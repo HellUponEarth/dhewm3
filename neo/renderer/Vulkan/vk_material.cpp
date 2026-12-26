@@ -851,6 +851,7 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	if ( !vkm.decals.empty() && vkm.decalPipeline ) {
 		VK_Graph_AddPass( "decals + G-buffer update", VKQ_GRAPHICS, VK_DecalPass, NULL );
 	}
+	VK_Decals_AddPasses( view );
 	// Code Modification - Vulkan Renderer Stage 6
 	if ( historyView && r_vkVRCS.GetBool() ) {
 		VK_Graph_AddPass( "VRCS history", VKQ_GRAPHICS, VK_VrcsHistoryPass, NULL );
@@ -920,6 +921,18 @@ nvrhi::ITexture *VK_Material_ViewDepth( void ) {
 
 bool VK_Material_HasView( void ) {
 	return vkm.haveView;
+}
+
+nvrhi::IBindingLayout *VK_Material_Layout( void ) {
+	return vkm.materialLayout;
+}
+
+nvrhi::IBindingSet *VK_Material_Set( void ) {
+	return vkm.materialSet;
+}
+
+size_t VK_Material_PushBytes( void ) {
+	return Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) );
 }
 
 nvrhi::ITexture *VK_Material_TileRates( void ) {

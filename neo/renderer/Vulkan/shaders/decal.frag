@@ -5,6 +5,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "material_common.glsl"
 #include "decal.glsl"
+#include "decal_blend.glsl"
 
 layout( set = 0, binding = 13 ) uniform utexture2D visibilityIds;	// Code Modification - Decals On Characters
 layout( set = 0, binding = 14 ) uniform texture2D sceneDepth;
@@ -87,43 +88,23 @@ void main() {
 	vec3 bumped = SafeNormalize( inTangent0 ) * local.x + SafeNormalize( inTangent1 ) * local.y + n * local.z;
 	n = dot( bumped, bumped ) > 1e-12 ? normalize( bumped ) : n;
 
-	// Code Modification - Joined Decals: wet decals are added up, weighted by a high power of their coverage, and
-	// gbuffer_update.comp divides by the weights. Coverage stands for the thickness of the blood: where the rim
-	// of one splat lies on the middle of another, the thicker one decides color and normal, so the inner rims
-	// disappear and the splats run together into one pool. The small linear part keeps the weight of nearly
-	// transparent pixels representable in half floats.
-	if ( parms.join != 0u ) {
-		float c2 = coverage * coverage;
-		float c4 = c2 * c2;
-		float weight = c4 * c4 * c4 + coverage * 0.001;
-		outAlbedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ) * weight, coverage );	// alpha: blended with max
-		// Code Modification - Decal Transmittance: the diffuse map is the liquid's thickness. The light that is left,
-		// mix( 1, 2 ^ -depth, coverage ), multiplies the surface's albedo; its logarithms add up, so overlapping
-		// splats give the product in any order. At least 1/65536 is left, so green and blue
-		// stay at 0 after r_vkLiquidMinLight has shrunk the depths.
-		if ( parms.join == 2u ) {
-			vec3 thickness = clamp( SampleStage( surf.diffuseTexture, surf.diffuseMatrix, inST ).rgb * surf.diffuseColor.rgb, 0.0, 1.0 );
-			vec3 left = mix( vec3( 1.0 ), exp2( -surf.layerScale.rgb * thickness ), coverage );
-			outAlbedo.rgb = -log2( max( left, vec3( 1.0 / 65536.0 ) ) );
-			// a fading decal loses coverage only, its reflectance stays the liquid's
-			specular = ( SampleStage( surf.specularTexture, surf.specularMatrix, inST ) * surf.specularColor ).rgb;
-		}
-		// End of Code Modification - Decal Transmittance
-		outNormal = vec4( n * weight, weight );
-		outSpecular = vec4( clamp( specular, 0.0, 1.0 ), clamp( surf.roughness, 0.0, 1.0 ) ) * weight;
-		outRoughness = vec4( coverage * 0.125 );	// how much blood lies here, up to 8 full layers
-		return;
+	DecalTexels texels;
+	texels.diffuse = diffuse;
+	texels.specular = specular;
+	texels.normal = n;
+	texels.roughness = surf.roughness;
+	texels.metalness = surf.metalness;
+	if ( parms.join == 2u ) {
+		texels.thickness = SampleStage( surf.diffuseTexture, surf.diffuseMatrix, inST ).rgb * surf.diffuseColor.rgb;
+		texels.liquidSpecular = ( SampleStage( surf.specularTexture, surf.specularMatrix, inST ) * surf.specularColor ).rgb;
+		texels.opticalDepth = surf.layerScale.rgb;
+	} else {
+		texels.thickness = texels.liquidSpecular = texels.opticalDepth = vec3( 0.0 );
 	}
-	// End of Code Modification - Joined Decals
-
-	outAlbedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ) * coverage, coverage );
-	outNormal = vec4( n * coverage, coverage );
-	outSpecular = vec4( clamp( specular, 0.0, 1.0 ) * coverage, coverage );
-	// Code Modification - Wet Decals: only materials with a pbrParms roughness replace the surface's roughness
-	float roughCoverage = surf.roughness >= 0.0 ? coverage : 0.0;
-	// Code Modification - Decal Metalness: these materials bring their metalness too (a negative one means "from the
-	// ORM map", which decals don't read). Blood on a metal floor kept the floor's and shone like red chrome.
-	outRoughness = vec4( clamp( surf.roughness, 0.0, 1.0 ), clamp( surf.metalness, 0.0, 1.0 ), 0.0, 1.0 ) * roughCoverage;
-	// End of Code Modification - Wet Decals
+	DecalLayer layer = MakeDecalLayer( texels, parms.join );
+	outAlbedo = layer.albedo;
+	outNormal = layer.normal;
+	outSpecular = layer.specular;
+	outRoughness = layer.rough;
 }
 // End of Code Modification - Vulkan Renderer Stage 4

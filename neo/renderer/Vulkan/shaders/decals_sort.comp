@@ -1,0 +1,65 @@
+#version 460
+// The pairs arrive in any order, which changes from frame to frame: stacked decals would flicker. Sorts each block's decals,
+// the newest first, and keeps the newest ones when there are more than the limit. The first ones of the block are a heap with
+// the oldest on top, so no other memory is needed however many there are.
+#extension GL_GOOGLE_include_directive : require
+#include "decals_bins.glsl"
+
+layout( local_size_x = 8 ) in;
+
+uint first;
+
+uint Order( uint i ) {
+	return volumes[indexes[first + i]].order;
+}
+
+void SiftDown( uint i, uint count ) {
+	uint moved = indexes[first + i];
+	uint order = volumes[moved].order;
+	while ( true ) {
+		uint child = i * 2u + 1u;
+		if ( child >= count ) {
+			break;
+		}
+		uint childOrder = Order( child );
+		if ( child + 1u < count && Order( child + 1u ) < childOrder ) {
+			child++;
+			childOrder = Order( child );
+		}
+		if ( childOrder >= order ) {
+			break;
+		}
+		indexes[first + i] = indexes[first + child];
+		i = child;
+	}
+	indexes[first + i] = moved;
+}
+
+void main() {
+	if ( gl_GlobalInvocationID.x >= numActive ) {
+		return;
+	}
+	uint block = activeBlocks[gl_GlobalInvocationID.x];
+	first = blocks[block].x;
+	uint count = blocks[block].y;
+	uint kept = min( count, parms.limit );
+	blocks[block].y = kept;
+	if ( count < 2u ) {
+		return;
+	}
+	for ( uint i = kept / 2u; i > 0u; i-- ) {
+		SiftDown( i - 1u, kept );
+	}
+	for ( uint i = kept; i < count; i++ ) {
+		if ( Order( i ) > Order( 0u ) ) {
+			indexes[first] = indexes[first + i];
+			SiftDown( 0u, kept );
+		}
+	}
+	for ( uint i = kept - 1u; i > 0u; i-- ) {
+		uint oldest = indexes[first];
+		indexes[first] = indexes[first + i];
+		indexes[first + i] = oldest;
+		SiftDown( 0u, i );
+	}
+}

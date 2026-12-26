@@ -138,6 +138,7 @@ bool idRenderModelDecal::CreateProjectionInfo( decalProjectionInfo_t &info, cons
 	info.startTime = startTime;
 	info.force = false;
 	info.decalId = 0;	// Code Modification - Joined Decals
+	info.translucentOnly = false;	// Code Modification - Decal Volumes
 
 	// get the winding plane and the depth of the projection volume
 	idPlane windingPlane;
@@ -238,6 +239,7 @@ void idRenderModelDecal::GlobalProjectionInfoToLocal( decalProjectionInfo_t &loc
 	localInfo.startTime = info.startTime;
 	localInfo.force = info.force;
 	localInfo.decalId = info.decalId;	// Code Modification - Joined Decals
+	localInfo.translucentOnly = info.translucentOnly;	// Code Modification - Decal Volumes
 }
 
 // Code Modification - Decal Normals: decals only had positions, texture coordinates and colors, because
@@ -627,6 +629,11 @@ void idRenderModelDecal::CreateDecal( const idRenderModel *model, const decalPro
 		if ( !localInfo.force && !surf->shader->AllowOverlays() ) {
 			continue;
 		}
+		// Code Modification - Decal Volumes
+		if ( localInfo.translucentOnly && surf->shader->Coverage() != MC_TRANSLUCENT ) {
+			continue;
+		}
+		// End of Code Modification - Decal Volumes
 
 		srfTriangles_t *stri = surf->geometry;
 

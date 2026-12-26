@@ -656,6 +656,7 @@ set(src_renderer
 	renderer/MegaTexture.cpp
 	renderer/Model.cpp
 	renderer/ModelDecal.cpp
+	renderer/DecalVolumes.cpp
 	renderer/ModelManager.cpp
 	renderer/ModelOverlay.cpp
 	renderer/Model_beam.cpp
@@ -753,6 +754,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
 	renderer/Vulkan/vk_skin.cpp			# Code Modification - GPU Skinning
 	renderer/Vulkan/vk_meshlod.cpp
+	renderer/Vulkan/vk_decals.cpp
 	renderer/Vulkan/vk_poseclusters.cpp	# Code Modification - Posed Clusters
 	renderer/Vulkan/vk_clusterlod.cpp	# Code Modification - Cluster LOD
 	renderer/Vulkan/vk_relief.cpp		# Code Modification - Texture Relief

@@ -2361,6 +2361,11 @@ R_FreeDeformInfo
 */
 void R_FreeDeformInfo( deformInfo_t *deformInfo ) {
 	R_MD5_ForgetDeformInfo( deformInfo );	// Code Modification - GPU Skinning
+	// Code Modification - Decal Volumes
+	if ( deformInfo->restXyz != NULL ) {
+		R_StaticFree( deformInfo->restXyz );
+	}
+	// End of Code Modification - Decal Volumes
 	if ( deformInfo->indexes != NULL ) {
 		triIndexAllocator.Free( deformInfo->indexes );
 	}

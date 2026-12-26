@@ -718,6 +718,7 @@ R_FreeEntityDefDecals
 ===================
 */
 void R_FreeEntityDefDecals( idRenderEntityLocal *def ) {
+	def->world->decalVolumes.RemoveFromEntity( def->index, false );	// Code Modification - Decal Volumes
 	while( def->decals ) {
 		idRenderModelDecal *next = def->decals->Next();
 		idRenderModelDecal::Free( def->decals );
@@ -740,6 +741,7 @@ R_FreeEntityDefOverlay
 ===================
 */
 void R_FreeEntityDefOverlay( idRenderEntityLocal *def ) {
+	def->world->decalVolumes.RemoveFromEntity( def->index, true );	// Code Modification - Decal Volumes
 	if ( def->overlay ) {
 		idRenderModelOverlay::Free( def->overlay );
 		def->overlay = NULL;

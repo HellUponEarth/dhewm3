@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Model_local.h"
 #include "framework/JobSystem.h" // Code Modification - Job System
 #include "renderer/GpuSkinning.h" // Code Modification - GPU Skinning
+#include "renderer/DecalVolumes.h"	// Code Modification - Decal Volumes
 
 static const char *MD5_SnapshotName = "_MD5_Snapshot_";
 
@@ -1234,6 +1235,72 @@ bool idRenderModelMD5::TracePose( const struct renderEntity_s *ent, const idVec3
 	return traced;
 }
 // End of Code Modification - Fast Model Traces
+
+// Code Modification - Decal Volumes
+/*
+====================
+idRenderModelMD5::RestJoint
+====================
+*/
+void idRenderModelMD5::RestJoint( int joint, float rows[12] ) const {
+	// the default pose is relative to the parents
+	idMat3 axis = mat3_identity;
+	idVec3 origin = vec3_origin;
+	for ( int i = joint; i >= 0; i = joints[i].parent ? (int)( joints[i].parent - joints.Ptr() ) : -1 ) {
+		const idMat3 parent = defaultPose[i].q.ToMat3();
+		origin = origin * parent + defaultPose[i].t;
+		axis *= parent;
+	}
+	for ( int r = 0; r < 3; r++ ) {
+		for ( int c = 0; c < 3; c++ ) {
+			rows[r * 4 + c] = axis[c][r];
+		}
+		rows[r * 4 + 3] = origin[r];
+	}
+}
+
+/*
+====================
+idRenderModelMD5::RestMeshes
+
+The vertexes are worked out once per mesh, for the first body of its kind that is hit, and go with the deform info.
+====================
+*/
+void idRenderModelMD5::RestMeshes( idList<decalRestMesh_s> &list ) const {
+	static uint32_t lastId;
+	for ( int m = 0; m < meshes.Num(); m++ ) {
+		deformInfo_t *deform = meshes[m].deformInfo;
+		if ( !deform ) {
+			continue;
+		}
+		if ( !deform->restXyz ) {
+			idJointMat *rest = (idJointMat *)Mem_Alloc16( joints.Num() * sizeof( idJointMat ) );
+			for ( int i = 0; i < joints.Num(); i++ ) {
+				RestJoint( i, rest[i].ToFloatPtr() );
+			}
+			idDrawVert *verts = (idDrawVert *)Mem_ClearedAlloc( deform->numOutputVerts * sizeof( idDrawVert ) );
+			SIMDProcessor->TransformVerts( verts, meshes[m].texCoords.Num(), rest, meshes[m].scaledWeights, meshes[m].weightIndex, meshes[m].numWeights );
+			const int base = deform->numOutputVerts - deform->numMirroredVerts;
+			for ( int i = 0; i < deform->numMirroredVerts; i++ ) {
+				verts[base + i].xyz = verts[deform->mirroredVerts[i]].xyz;
+			}
+			deform->restXyz = (idVec3 *)R_StaticAlloc( deform->numOutputVerts * sizeof( idVec3 ) );
+			for ( int i = 0; i < deform->numOutputVerts; i++ ) {
+				deform->restXyz[i] = verts[i].xyz;
+			}
+			deform->restId = ++lastId;
+			Mem_Free( verts );
+			Mem_Free16( rest );
+		}
+		decalRestMesh_t mesh;
+		mesh.indexes = deform->indexes;
+		mesh.id = deform->restId;
+		mesh.numVerts = deform->numOutputVerts;
+		mesh.xyz = deform->restXyz;
+		list.Append( mesh );
+	}
+}
+// End of Code Modification - Decal Volumes
 
 /*
 ====================

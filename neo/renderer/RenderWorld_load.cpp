@@ -45,6 +45,7 @@ idRenderWorldLocal::FreeWorld
 */
 void idRenderWorldLocal::FreeWorld() {
 	joinedDecals.Clear();	// Code Modification - Joined Decals
+	decalVolumes.Clear();	// Code Modification - Decal Volumes
 	int i;
 
 	// this will free all the lightDefs and entityDefs
@@ -534,6 +535,8 @@ void idRenderWorldLocal::FreeDefs() {
 			lightDefs[i] = NULL;
 		}
 	}
+
+	decalVolumes.Clear();	// Code Modification - Decal Volumes: a restarted map keeps the level
 
 	// free all entityDefs
 	for ( i = 0 ; i < entityDefs.Num() ; i++ ) {

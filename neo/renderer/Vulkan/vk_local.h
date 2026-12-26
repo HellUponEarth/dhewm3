@@ -513,7 +513,7 @@ typedef struct {
 	uint32_t	numMeshlets;	// clusters: meshlets, or linear runs of VK_LINEAR_TRIS triangles
 	uint32_t	numFullMeshlets;	// Code Modification - Cluster LOD
 	uint32_t	firstBounds;	// Code Modification - Posed Clusters: VK_GEOMETRY_POSED_CLUSTERS
-	uint32_t	pad;
+	uint32_t	restVertex;		// VK_Decals_RestVertex()
 } vkGpuGeometry_t;
 
 const uint32_t VK_GEOMETRY_DYNAMIC		= 1;	// in this frame's dynamic pool, not the static pool
@@ -620,6 +620,9 @@ const uint32_t VK_INSTANCE_BACK_TWIN	= 32768;
 // it, not the level's (decal.frag).
 const uint32_t VK_INSTANCE_ANIMATED		= 65536;
 // End of Code Modification - Decals On Characters
+// what the decal volumes need to know about the surface (vk_decals.cpp)
+const uint32_t VK_INSTANCE_NO_DECALS	= 4194304;	// noOverlays
+const uint32_t VK_INSTANCE_LEVEL		= 8388608;	// geometry of the level itself, not of an entity
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // Code Modification - Vulkan Renderer Stage 6: subviews and GUI 3D views (shaders/scene.glsl)
 const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips
@@ -715,6 +718,8 @@ nvrhi::IBuffer *		VK_Scene_DynamicIndexes( void );
 // Code Modification - Vulkan Renderer Stage 4: material inputs (one vkGpuSurface_t per instance) and
 // the lit decal instances, in draw order
 nvrhi::IBuffer *		VK_Scene_Surfaces( void );
+// the surface of a decal volume. filter: its only stage is an unlit one that multiplies; true = by one minus the texture
+bool					VK_Scene_DecalSurface( const idMaterial *material, const float *registers, bool filter, vkGpuSurface_t &out );
 const std::vector<uint32_t> &	VK_Scene_DecalInstances( void );
 // Code Modification - Joined Decals: this many at the end of the list are wet decals that merge (R_DecalJoins)
 int								VK_Scene_NumJoinedDecals( void );
@@ -775,6 +780,7 @@ bool					VK_Lighting_CanComposite( void );	// VK_Lighting_Composite will draw th
 // End of Code Modification - Depth Reuse
 nvrhi::ITexture *		VK_VisBuffer_IDs( void );
 nvrhi::ITexture *		VK_VisBuffer_Depth( void );
+nvrhi::ITexture *		VK_VisBuffer_HZB( void );		// of the history view only
 nvrhi::IBuffer *		VK_VisBuffer_Clusters( void );
 nvrhi::IBuffer *		VK_VisBuffer_ViewConstants( void );
 // Code Modification - Vulkan Renderer Stage 4
@@ -818,6 +824,18 @@ nvrhi::ITexture *		VK_Material_GBuffer( int index );	// VK_GBUFFER_*
 nvrhi::ITexture *		VK_Material_ViewDepth( void );
 bool					VK_Material_HasView( void );
 nvrhi::ITexture *		VK_Material_TileRates( void );
+// set 0 of the material passes, for others that change the G-buffer. Its whole push constant block has to be set
+nvrhi::IBindingLayout *	VK_Material_Layout( void );
+nvrhi::IBindingSet *	VK_Material_Set( void );
+size_t					VK_Material_PushBytes( void );
+
+// Decal volumes (vk_decals.cpp)
+void					VK_Decals_Init( void );
+void					VK_Decals_Shutdown( void );
+void					VK_Decals_BeginView( const viewDef_t *view );
+uint32_t				VK_Decals_RestVertex( const srfTriangles_t *tri );
+void					VK_Decals_AddPasses( const viewDef_t *view );
+uint64_t				VK_Decals_RayAddress( void );
 // End of Code Modification - Vulkan Renderer Stage 5
 
 enum {

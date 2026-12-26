@@ -1396,7 +1396,7 @@ static void VK_PlaceFluidGeometry( void ) {
 }
 // End of Code Modification - GPU Blood Fluid//////////////////////////////////////////////////////
 
-static int VK_SceneGeometry( const drawSurf_t *surf ) {
+static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 	const srfTriangles_t *tri = surf->geo;
 	// Code Modification - GPU Blood Fluid
 	if ( tri && tri->gpuMesh ) {
@@ -1574,6 +1574,19 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	}
 	// End of Code Modification - Animated Geometry
 	return index;
+}
+
+static int VK_SceneGeometry( const drawSurf_t *surf ) {
+	const int geometry = VK_FindSceneGeometry( surf );
+	if ( geometry >= 0 && surf->geo->deformedSurface ) {
+		vks.geometries[geometry].restVertex = VK_Decals_RestVertex( surf->geo );
+	}
+	return geometry;
+}
+
+// what the decal volumes need to know
+static uint32_t VK_DecalFlags( const drawSurf_t *surf ) {
+	return ( surf->material->AllowOverlays() ? 0 : VK_INSTANCE_NO_DECALS ) | ( surf->space->worldArea >= 0 ? VK_INSTANCE_LEVEL : 0 );
 }
 
 /*
@@ -2232,6 +2245,42 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	// End of Code Modification - Wet Surfaces
 }
 
+bool VK_Scene_DecalSurface( const idMaterial *material, const float *registers, bool filter, vkGpuSurface_t &out ) {
+	viewEntity_t space;
+	memset( &space, 0, sizeof( space ) );
+	space.modelMatrix[0] = space.modelMatrix[5] = space.modelMatrix[10] = space.modelMatrix[15] = 1.0f;
+	drawSurf_t surf;
+	memset( &surf, 0, sizeof( surf ) );
+	surf.material = material;
+	surf.shaderRegisters = registers;
+	surf.space = &space;
+	VK_WorkOutSurface( &surf, out );
+	if ( !filter ) {
+		return false;
+	}
+	const shaderStage_t *stage = material->GetStage( 0 );
+	idImage *image;
+	idVec4 matrix[2];
+	R_SetDrawInteraction( stage, registers, &image, matrix, out.diffuseColor );
+	VK_SetMatrix( out.diffuseMatrix, matrix );
+	out.diffuseTexture = VK_TextureCode( image, globalImages->whiteImage );
+	out.flags &= ~( VK_SURFACE_VERTEX_COLOR | VK_SURFACE_INVERSE_VERTEX_COLOR );
+	if ( stage->vertexColor == SVC_MODULATE ) {
+		out.flags |= VK_SURFACE_VERTEX_COLOR;
+	} else if ( stage->vertexColor == SVC_INVERSE_MODULATE ) {
+		out.flags |= VK_SURFACE_INVERSE_VERTEX_COLOR;
+	}
+	const bool inverse = ( stage->drawStateBits & GLS_DSTBLEND_BITS ) == GLS_DSTBLEND_ONE_MINUS_SRC_COLOR;
+	if ( !registers[stage->conditionRegister] ) {	// switched off: changes nothing
+		out.diffuseTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
+		for ( int i = 0; i < 4; i++ ) {
+			out.diffuseColor[i] = inverse ? 0.0f : 1.0f;
+		}
+		out.flags &= ~( VK_SURFACE_VERTEX_COLOR | VK_SURFACE_INVERSE_VERTEX_COLOR );
+	}
+	return inverse;
+}
+
 // Code Modification - Glowing Screens
 static void VK_BuildScreen( const float *color, vkGpuSurface_t &out ) {
 	memset( &out, 0, sizeof( out ) );
@@ -2396,6 +2445,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		return -1;
 	}
 	VK_BeginMaterialLooks( view );	// Code Modification - Wet Rooms
+	VK_Decals_BeginView( view );
 	// Code Modification - Vulkan Renderer Stage 6: every 3D view of a frame (mirrors, cameras and portal skies
 	// before the main view, GUI 3D views after it) builds its own GPU scene; its passes are submitted before
 	// the next view builds. Slot reclaiming and id recycling are per frame, and only the history view (the
@@ -2556,6 +2606,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		}
 		// End of Code Modification - Render Thread
 		inst.persistentId = VK_PersistentId( inst.entity, inst.material );
+		inst.flags |= VK_DecalFlags( surf );
 		// Code Modification - Vulkan Renderer Stage 4: pass flags and the material inputs
 		if ( isDecal ) {
 			inst.flags |= VK_INSTANCE_DECAL;
@@ -2670,6 +2721,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 					inst.entity = surf->space->entityDef ? (uint32_t)surf->space->entityIndex + 1 : 0;
 					// an id of its own (offset material key): the culling pass clears its visibility bit
 					inst.persistentId = VK_PersistentId( inst.entity, inst.material | 0x800000u );
+					inst.flags |= VK_DecalFlags( surf );
 					vkGpuSurface_t surface;
 					// Code Modification - Glass Reflections: textures for the mirror image in glass
 					if ( surf->space->notMirrored ) {
@@ -2729,6 +2781,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			}
 			inst.entity = surf->space->entityDef ? (uint32_t)surf->space->entityIndex + 1 : 0;
 			inst.persistentId = VK_PersistentId( inst.entity, inst.material | 0x800000u );
+			inst.flags |= screen ? VK_INSTANCE_NO_DECALS : VK_DecalFlags( surf );
 			vkGpuSurface_t surface;
 			// Code Modification - Glowing Screens: a black sheet that shines in one colour
 			if ( screen ) {
