@@ -83,7 +83,6 @@ void		idRenderWorldLocal::StartWritingDemo( idDemoFile *demo ) {
 }
 
 void idRenderWorldLocal::StopWritingDemo() {
-//	writeDemo = NULL;
 }
 
 /*

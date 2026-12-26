@@ -190,7 +190,6 @@ idCVar r_singleEntity( "r_singleEntity", "-1", CVAR_RENDERER | CVAR_INTEGER, "su
 idCVar r_singleSurface( "r_singleSurface", "-1", CVAR_RENDERER | CVAR_INTEGER, "suppress all but one surface on each entity" );
 idCVar r_singleArea( "r_singleArea", "0", CVAR_RENDERER | CVAR_BOOL, "only draw the portal area the view is actually in" );
 idCVar r_forceLoadImages( "r_forceLoadImages", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "draw all images to screen after registration" );
-idCVar r_orderIndexes( "r_orderIndexes", "1", CVAR_RENDERER | CVAR_BOOL, "perform index reorganization to optimize vertex use" );
 idCVar r_lightAllBackFaces( "r_lightAllBackFaces", "0", CVAR_RENDERER | CVAR_BOOL, "light all the back faces, even when they would be shadowed" );
 
 // DG: added this to support "nospecular" param of lights
@@ -2107,8 +2106,6 @@ void idRenderSystemLocal::Shutdown( void ) {
 	// End of Code Modification - Texture Streaming
 
 	common->SetRefreshOnPrint( false ); // without a renderer there's nothing to refresh
-
-	R_DoneFreeType( );
 
 	if ( glConfig.isInitialized ) {
 		globalImages->PurgeAllImages();

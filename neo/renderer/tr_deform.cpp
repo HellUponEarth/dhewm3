@@ -678,7 +678,6 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 
 		float ang = dir * plane.Normal();
 
-//		ac[i].xyz -= dir * spread * 2;
 		float newLen = -( distFromPlane / ang );
 
 		if ( newLen > 0 && newLen < len ) {

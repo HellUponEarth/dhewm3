@@ -187,13 +187,10 @@ void idChain::BuildChain( const idStr &name, const idVec3 &origin, float linkLen
 			if ( !lastBody ) {
 				uj = new idAFConstraint_UniversalJoint( name + idStr(i), body, lastBody );
 				uj->SetShafts( idVec3( 0, 0, -1 ), idVec3( 0, 0, 1 ) );
-				//uj->SetConeLimit( idVec3( 0, 0, -1 ), 30.0f );
-				//uj->SetPyramidLimit( idVec3( 0, 0, -1 ), idVec3( 1, 0, 0 ), 90.0f, 30.0f );
 			}
 			else {
 				uj = new idAFConstraint_UniversalJoint( name + idStr(i), lastBody, body );
 				uj->SetShafts( idVec3( 0, 0, 1 ), idVec3( 0, 0, -1 ) );
-				//uj->SetConeLimit( idVec3( 0, 0, 1 ), 30.0f );
 			}
 			uj->SetAnchor( org + idVec3( 0, 0, halfLinkLength ) );
 			uj->SetFriction( 0.9f );
@@ -2429,7 +2426,6 @@ void idAFEntity_SteamPipe::Think( void ) {
 		steamDir.z = steamUpForce;
 		force.SetForce( steamDir );
 		force.Evaluate( gameLocal.time );
-		//gameRenderWorld->DebugArrow( colorWhite, af.GetPhysics()->GetOrigin( steamBody ), af.GetPhysics()->GetOrigin( steamBody ) - 10.0f * steamDir, 4 );
 	}
 
 	if ( steamModelDefHandle >= 0 ){

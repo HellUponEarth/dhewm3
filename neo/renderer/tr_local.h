@@ -909,7 +909,6 @@ public:
 	performanceCounters_t	pc;					// performance counters
 
 	drawSurfsCommand_t		lockSurfacesCmd;	// use this when r_lockSurfaces = 1
-	//renderView_t			lockSurfacesRenderView;
 	viewDef_t				lockSurfacesViewDef; // of locked position/view
 	viewDef_t				lockSurfacesRealViewDef; // of actual player position
 
@@ -1101,7 +1100,6 @@ extern idCVar r_shadowPolygonFactor;	// scale value for stencil shadow drawing
 extern idCVar r_jitter;					// randomly subpixel jitter the projection matrix
 extern idCVar r_lightSourceRadius;		// for soft-shadow sampling
 extern idCVar r_lockSurfaces;
-extern idCVar r_orderIndexes;			// perform index reorganization to optimize vertex use
 
 extern idCVar r_debugLineDepthTest;		// perform depth test on debug lines
 extern idCVar r_debugLineWidth;			// width of debug lines
@@ -1173,7 +1171,6 @@ const int GLS_DEFAULT							= GLS_DEPTHFUNC_ALWAYS;
 void R_Init( void );
 void R_InitOpenGL( void );
 
-void R_DoneFreeType( void );
 
 void R_SetColorMappings( void );
 
@@ -1861,7 +1858,6 @@ TR_ORDERINDEXES
 =============================================================
 */
 
-void R_OrderIndexes( int numIndexes, glIndex_t *indexes );
 
 /*
 =============================================================

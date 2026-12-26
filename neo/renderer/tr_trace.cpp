@@ -368,7 +368,6 @@ static localTrace_t R_LocalTraceAll( const idVec3 &start, const idVec3 &end, con
 
 	// if we don't have any points between front and end, no intersection
 	if ( ( totalOr ^ ( totalOr >> 1 ) ) & 4 ) {
-		//common->Printf( "trace didn't reach any triangles\n" );
 		return hit;
 	}
 

@@ -1004,12 +1004,6 @@ void R_AddLightSurfaces( void ) {
 					lightRegs[ registers[2] ] = 0.0f;
 				}
 
-				// FIXME:	when using the following values the light shows up bright red when using nvidia drivers/hardware
-				//			this seems to have been fixed ?
-				//lightRegs[ registers[0] ] = 1.5143074e-005f;
-				//lightRegs[ registers[1] ] = 1.5483369e-005f;
-				//lightRegs[ registers[2] ] = 1.7014690e-005f;
-
 				if ( lightRegs[ registers[0] ] > 0.0f ||
 						lightRegs[ registers[1] ] > 0.0f ||
 							lightRegs[ registers[2] ] > 0.0f ) {
@@ -1550,8 +1544,6 @@ void R_AddDrawSurf( const srfTriangles_t *tri, const viewEntity_t *space, const 
 		idBounds ndcBounds;
 
 		if ( !R_PreciseCullSurface( drawSurf, ndcBounds ) ) {
-			// did we ever use this to forward an entity color to a gui that didn't set color?
-//			memcpy( tr.guiShaderParms, shaderParms, sizeof( tr.guiShaderParms ) );
 			R_RenderGuiSurf( gui, drawSurf );
 		}
 

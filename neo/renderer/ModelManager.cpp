@@ -567,8 +567,6 @@ void idRenderModelManagerLocal::EndLevelLoad() {
 
 		if ( !model->IsLevelLoadReferenced() && model->IsLoaded() && model->IsReloadable() ) {
 
-//			common->Printf( "purging %s\n", model->Name() );
-
 			purgeCount++;
 
 			R_CheckForEntityDefsUsingModel( model );
@@ -576,8 +574,6 @@ void idRenderModelManagerLocal::EndLevelLoad() {
 			model->PurgeModel();
 
 		} else {
-
-//			common->Printf( "keeping %s\n", model->Name() );
 
 			keepCount++;
 		}

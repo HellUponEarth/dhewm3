@@ -247,7 +247,6 @@ void R_SetLightProject( idPlane lightProject[4], const idVec3 origin, const idVe
 	up = upVector;
 	uLen = up.Normalize();
 	normal = up.Cross( right );
-//normal = right.Cross( up );
 	normal.Normalize();
 
 	dist = target * normal; //  - ( origin * normal );
@@ -800,7 +799,6 @@ void R_CheckForEntityDefsUsingModel( idRenderModel *model ) {
 				continue;
 			}
 			if ( def->parms.hModel == model ) {
-				//assert( 0 );
 				// this should never happen but Radiant messes it up all the time so just free the derived data
 				R_FreeEntityDefDerivedData( def, false, false );
 			}

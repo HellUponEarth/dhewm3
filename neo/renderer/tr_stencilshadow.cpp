@@ -109,7 +109,6 @@ If a high order bit is clear, the point is outside the plane (definately negativ
 
 #define TRIANGLE_CULLED(p1,p2,p3) ( pointCull[p1] & pointCull[p2] & pointCull[p3] & 0x3f )
 
-//#define TRIANGLE_CLIPPED(p1,p2,p3) ( ( pointCull[p1] | pointCull[p2] | pointCull[p3] ) & 0xfc0 )
 #define TRIANGLE_CLIPPED(p1,p2,p3) ( ( ( pointCull[p1] & pointCull[p2] & pointCull[p3] ) & 0xfc0 ) != 0xfc0 )
 
 // an edge that is on the plane is NOT culled
@@ -118,10 +117,8 @@ If a high order bit is clear, the point is outside the plane (definately negativ
 #define EDGE_CLIPPED(p1,p2) ( ( pointCull[p1] & pointCull[p2] & 0xfc0 ) != 0xfc0 )
 
 // a point that is on the plane is NOT culled
-//#define	POINT_CULLED(p1) ( ( pointCull[p1] ^ 0xfc0 ) & 0xfc0 )
 #define	POINT_CULLED(p1) ( ( pointCull[p1] & 0xfc0 ) != 0xfc0 )
 
-//#define	LIGHT_CLIP_EPSILON	0.001f
 #define	LIGHT_CLIP_EPSILON		0.1f
 
 #define	MAX_CLIP_SIL_EDGES		2048
@@ -901,10 +898,6 @@ static void R_CreateShadowVolumeInFrustum( const idRenderEntityLocal *ent,
 	// to remove internal sil edges and optimize the caps
 	if ( callOptimizer ) {
 		optimizedShadow_t opt;
-
-		// project all of the vertexes to the shadow plane, generating
-		// an equal number of back vertexes
-//		R_ProjectPointsToFarPlane( ent, light, farPlane, firstShadowVert, numShadowVerts );
 
 		opt = SuperOptimizeOccluders( shadowVerts, shadowIndexes + firstShadowIndex, numCapIndexes, farPlane, lightOrigin );
 

@@ -2228,9 +2228,6 @@ lwObject *lwGetObject5( const char *filename, unsigned int *failID, int *failpos
 
    /* open the file */
 
-   //fp = fopen( filename, "rb" );
-   //if ( !fp ) return NULL;
-
    /* read the first 12 bytes */
    fp = fileSystem->OpenFileRead( filename );
    if ( !fp ) {

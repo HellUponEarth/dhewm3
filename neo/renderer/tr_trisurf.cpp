@@ -780,12 +780,6 @@ void R_RangeCheckIndexes( const srfTriangles_t *tri ) {
 			common->Error( "R_RangeCheckIndexes: index out of range" );
 		}
 	}
-
-	// this should not be possible unless there are unused verts
-	if ( tri->numVerts > tri->numIndexes ) {
-		// FIXME: find the causes of these
-		// common->Printf( "R_RangeCheckIndexes: tri->numVerts > tri->numIndexes\n" );
-	}
 }
 
 /*
@@ -1062,9 +1056,6 @@ If the surface will not deform, coplanar edges (polygon interiors)
 can never create silhouette plains, and can be omited
 =================
 */
-int	c_coplanarSilEdges;
-int	c_totalSilEdges;
-
 void R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges ) {
 	int		i;
 	int		numTris;
@@ -1112,9 +1103,6 @@ void R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges ) {
 	// edges, because they are never silhouettes in the conventional sense,
 	// but they are still needed to balance out all the true sil edges
 	// for the shadow algorithm to function
-	int		c_coplanarCulled;
-
-	c_coplanarCulled = 0;
 	if ( omitCoplanarEdges ) {
 		for ( i = 0 ; i < numSilEdges ; i++ ) {
 			int			i1, i2, i3;
@@ -1147,18 +1135,11 @@ void R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges ) {
 			if ( j == 3 ) {
 				// we can cull this sil edge
 				memmove( &silEdges[i], &silEdges[i+1], (numSilEdges-i-1) * sizeof( silEdges[i] ) );
-				c_coplanarCulled++;
 				numSilEdges--;
 				i--;
 			}
 		}
-		if ( c_coplanarCulled ) {
-			c_coplanarSilEdges += c_coplanarCulled;
-//			common->Printf( "%i of %i sil edges coplanar culled\n", c_coplanarCulled,
-//				c_coplanarCulled + numSilEdges );
-		}
 	}
-	c_totalSilEdges += numSilEdges;
 
 	// sort the sil edges based on plane number
 	qsort( silEdges, numSilEdges, sizeof( silEdges[0] ), SilEdgeSort );
@@ -1812,32 +1793,6 @@ void R_RemoveDegenerateTriangles( srfTriangles_t *tri ) {
 
 /*
 =================
-R_TestDegenerateTextureSpace
-=================
-*/
-void R_TestDegenerateTextureSpace( srfTriangles_t *tri ) {
-	int		c_degenerate;
-	int		i;
-
-	// check for triangles with a degenerate texture space
-	c_degenerate = 0;
-	for ( i = 0; i < tri->numIndexes; i += 3 ) {
-		const idDrawVert &a = tri->verts[tri->indexes[i+0]];
-		const idDrawVert &b = tri->verts[tri->indexes[i+1]];
-		const idDrawVert &c = tri->verts[tri->indexes[i+2]];
-
-		if ( a.st == b.st || b.st == c.st || c.st == a.st ) {
-			c_degenerate++;
-		}
-	}
-
-	if ( c_degenerate ) {
-//		common->Printf( "%d triangles with a degenerate texture space\n", c_degenerate );
-	}
-}
-
-/*
-=================
 R_RemoveUnusedVerts
 =================
 */
@@ -2000,13 +1955,7 @@ void R_CleanupTriangles( srfTriangles_t *tri, bool createNormals, bool identifyS
 
 	R_CreateSilIndexes( tri );
 
-//	R_RemoveDuplicatedTriangles( tri );	// this may remove valid overlapped transparent triangles
-
 	R_RemoveDegenerateTriangles( tri );
-
-	R_TestDegenerateTextureSpace( tri );
-
-//	R_RemoveUnusedVerts( tri );
 
 	if ( identifySilEdges ) {
 		R_IdentifySilEdges( tri, true );	// assume it is non-deformable, and omit coplanar edges
@@ -2014,9 +1963,6 @@ void R_CleanupTriangles( srfTriangles_t *tri, bool createNormals, bool identifyS
 
 	// bust vertexes that share a mirrored edge into separate vertexes
 	R_DuplicateMirroredVertexes( tri );
-
-	// optimize the index order (not working?)
-//	R_OrderIndexes( tri->numIndexes, tri->indexes );
 
 	R_CreateDupVerts( tri );
 
@@ -2068,11 +2014,6 @@ deformInfo_t *R_BuildDeformInfo( int numVerts, const idDrawVert *verts, int numI
 	R_RangeCheckIndexes( &tri );
 	R_CreateSilIndexes( &tri );
 
-// should we order the indexes here?
-
-//	R_RemoveDuplicatedTriangles( &tri );
-//	R_RemoveDegenerateTriangles( &tri );
-//	R_RemoveUnusedVerts( &tri );
 	R_IdentifySilEdges( &tri, false );			// we cannot remove coplanar edges, because
 												// they can deform to silhouettes
 

@@ -1860,20 +1860,10 @@ bool idRenderModelStatic::ConvertMAToModelSurfaces (const struct maModel_s *ma )
 
 		// an MA allows the texture coordinates to be scaled, translated, and rotated
 		//BSM: Todo: Does Maya support this and if so how
-		//if ( ase->materials.Num() == 0 ) {
-			uOffset = vOffset = 0.0f;
-			uTiling = vTiling = 1.0f;
-			textureSin = 0.0f;
-			textureCos = 1.0f;
-		//} else {
-		//	material = ase->materials[object->materialRef];
-		//	uOffset = -material->uOffset;
-		//	vOffset = material->vOffset;
-		//	uTiling = material->uTiling;
-		//	vTiling = material->vTiling;
-		//	textureSin = idMath::Sin( material->angle );
-		//	textureCos = idMath::Cos( material->angle );
-		//}
+		uOffset = vOffset = 0.0f;
+		uTiling = vTiling = 1.0f;
+		textureSin = 0.0f;
+		textureCos = 1.0f;
 
 		// now allocate and generate the combined vertexes
 		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
@@ -2023,7 +2013,6 @@ bool idRenderModelStatic::LoadFLT( const char *fileName ) {
 	tgaName += ".tga";
 	R_WriteTGA( tgaName.c_str(), image, size, size, false );
 	R_StaticFree( image );
-//return false;
 
 	// find the island above sea level
 	int	minX, maxX, minY, maxY;
@@ -2077,7 +2066,6 @@ bool idRenderModelStatic::LoadFLT( const char *fileName ) {
 	int	width = maxX - minX + 1;
 	int height = maxY - minY + 1;
 
-//width /= 2;
 	// allocate triangle surface
 	srfTriangles_t *tri = R_AllocStaticTriSurf();
 	tri->numVerts = width * height;

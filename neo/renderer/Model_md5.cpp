@@ -279,7 +279,6 @@ Special transform to make the mesh seem fat or skinny.  May be used for zombie d
 */
 void idMD5Mesh::TransformScaledVerts( idDrawVert *verts, const idJointMat *entJoints, float scale ) {
 	idVec4 *tmpScaledWeights = (idVec4 *) _alloca16( numWeights * sizeof( scaledWeights[0] ) );
-	//SIMDProcessor->Mul( tmpScaledWeights[0].ToFloatPtr(), scale, this->scaledWeights[0].ToFloatPtr(), numWeights * 4 );
 	// DG: for this effect to work, we must scale x, y, z but not w (when also scaling w it just shrinks)
 	//     (still doesn't look right with all monsters, e.g. the fat zombies face looks real weird,
 	//      but I don't think that can be fixed here)

@@ -188,13 +188,10 @@ void idChain::BuildChain( const idStr &name, const idVec3 &origin, float linkLen
 			if ( !lastBody ) {
 				uj = new idAFConstraint_UniversalJoint( name + idStr(i), body, lastBody );
 				uj->SetShafts( idVec3( 0, 0, -1 ), idVec3( 0, 0, 1 ) );
-				//uj->SetConeLimit( idVec3( 0, 0, -1 ), 30.0f );
-				//uj->SetPyramidLimit( idVec3( 0, 0, -1 ), idVec3( 1, 0, 0 ), 90.0f, 30.0f );
 			}
 			else {
 				uj = new idAFConstraint_UniversalJoint( name + idStr(i), lastBody, body );
 				uj->SetShafts( idVec3( 0, 0, 1 ), idVec3( 0, 0, -1 ) );
-				//uj->SetConeLimit( idVec3( 0, 0, 1 ), 30.0f );
 			}
 			uj->SetAnchor( org + idVec3( 0, 0, halfLinkLength ) );
 			uj->SetFriction( 0.9f );
@@ -2708,7 +2705,6 @@ void idAFEntity_SteamPipe::Think( void ) {
 		steamDir.z = steamUpForce;
 		force.SetForce( steamDir );
 		force.Evaluate( gameLocal.time );
-		//gameRenderWorld->DebugArrow( colorWhite, af.GetPhysics()->GetOrigin( steamBody ), af.GetPhysics()->GetOrigin( steamBody ) - 10.0f * steamDir, 4 );
 	}
 
 	if ( steamModelDefHandle >= 0 ){
@@ -3362,7 +3358,6 @@ void idHarvestable::Think() {
 		if(fxEnt) {
 			idMat3 orientAxisLocal;
 			if(GetFxOrientationAxis(orientAxisLocal)) {
-				//gameRenderWorld->DebugAxis(fxEnt->GetPhysics()->GetOrigin(), orientAxisLocal);
 				fxEnt->GetPhysics()->SetAxis(orientAxisLocal);
 			}
 		}
@@ -3533,8 +3528,6 @@ bool idHarvestable::GetFxOrientationAxis(idMat3& mat) {
 		up = left.Cross(toPlayer);
 
 
-		//common->Printf("%.2f %.2f %.2f - %.2f %.2f %.2f - %.2f %.2f %.2f\n", toPlayer.x, toPlayer.y, toPlayer.z, left.x, left.y, left.z, up.x, up.y, up.z );
-
 		idMat3 temp(left.x, left.y, left.z, up.x, up.y, up.z, toPlayer.x, toPlayer.y, toPlayer.z);
 
 		mat = temp;
@@ -3617,7 +3610,6 @@ void idHarvestable::Event_Touch( idEntity *other, trace_t *trace ) {
 
 				idWeapon* weap = (idWeapon*)thePlayer->weapon.GetEntity();
 				if(weap) {
-					//weap->PostEventMS(&EV_Weapon_State, 0, "Charge", 8);
 					weap->ProcessEvent(&EV_Weapon_State, "Charge", 8);
 				}
 
@@ -3694,9 +3686,6 @@ idAFEntity_Harvest::Restore
 */
 void idAFEntity_Harvest::Restore( idRestoreGame *savefile ) {
 	harvestEnt.Restore(savefile);
-	//if(harvestEnt.GetEntity()) {
-	//	harvestEnt.GetEntity()->SetParent(this);
-	//}
 }
 
 /*
