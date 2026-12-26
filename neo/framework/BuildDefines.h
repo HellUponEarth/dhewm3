@@ -70,8 +70,6 @@ If you have questions concerning this license or the applicable additional terms
 // compiled out.
 //#define ID_DEDICATED
 
-// don't define ID_ALLOW_TOOLS when we don't want tool code in the executable. - DG: defined in cmake now
-
 #define ID_ENFORCE_KEY 0
 
 #ifndef ID_ENFORCE_KEY

@@ -940,13 +940,6 @@ idCommonLocal::Quit
 */
 void idCommonLocal::Quit( void ) {
 
-#ifdef ID_ALLOW_TOOLS
-	if ( com_editors & EDITOR_RADIANT ) {
-		RadiantInit();
-		return;
-	}
-#endif
-
 	// don't try to shutdown if we are in a recursive error
 	if ( !com_errorEntered ) {
 		Shutdown();
@@ -1184,17 +1177,6 @@ idCommonLocal::InitTool
 =================
 */
 void idCommonLocal::InitTool( const toolFlag_t tool, const idDict *dict ) {
-#ifdef ID_ALLOW_TOOLS
-	if ( tool & EDITOR_SOUND ) {
-		SoundEditorInit( dict );
-	} else if ( tool & EDITOR_LIGHT ) {
-		LightEditorInit( dict );
-	} else if ( tool & EDITOR_PARTICLE ) {
-		ParticleEditorInit( dict );
-	} else if ( tool & EDITOR_AF ) {
-		AFEditorInit( dict );
-	}
-#endif
 }
 
 /*
@@ -1336,58 +1318,6 @@ int	idCommonLocal::KeyState( int key ) {
 
 //============================================================================
 
-#ifdef ID_ALLOW_TOOLS
-/*
-==================
-Com_Editor_f
-
-  we can start the editor dynamically, but we won't ever get back
-==================
-*/
-static void Com_Editor_f( const idCmdArgs &args ) {
-	RadiantInit();
-}
-
-/*
-=============
-Com_ScriptDebugger_f
-=============
-*/
-static void Com_ScriptDebugger_f( const idCmdArgs &args ) {
-	// Make sure it wasnt on the command line
-	if ( !( com_editors & EDITOR_DEBUGGER ) ) {
-		
-		//start debugger server if needed
-		if ( !com_enableDebuggerServer.GetBool() )
-			com_enableDebuggerServer.SetBool( true );
-
-		//start debugger client.
-		DebuggerClientLaunch();
-
-	}
-}
-
-/*
-=============
-Com_EditGUIs_f
-=============
-*/
-static void Com_EditGUIs_f( const idCmdArgs &args ) {
-	GUIEditorInit();
-}
-
-/*
-=============
-Com_MaterialEditor_f
-=============
-*/
-static void Com_MaterialEditor_f( const idCmdArgs &args ) {
-	// Turn off sounds
-	soundSystem->SetMute( true );
-	MaterialEditorInit();
-}
-#endif // ID_ALLOW_TOOLS
-
 /*
 ============
 idCmdSystemLocal::PrintMemInfo_f
@@ -1428,73 +1358,6 @@ static void PrintMemInfo_f( const idCmdArgs &args ) {
 
 	fileSystem->CloseFile( f );
 }
-
-#ifdef ID_ALLOW_TOOLS
-/*
-==================
-Com_EditLights_f
-==================
-*/
-static void Com_EditLights_f( const idCmdArgs &args ) {
-	LightEditorInit( NULL );
-	cvarSystem->SetCVarInteger( "g_editEntityMode", 1 );
-}
-
-/*
-==================
-Com_EditSounds_f
-==================
-*/
-static void Com_EditSounds_f( const idCmdArgs &args ) {
-	SoundEditorInit( NULL );
-	cvarSystem->SetCVarInteger( "g_editEntityMode", 2 );
-}
-
-/*
-==================
-Com_EditDecls_f
-==================
-*/
-static void Com_EditDecls_f( const idCmdArgs &args ) {
-	DeclBrowserInit( NULL );
-}
-
-/*
-==================
-Com_EditAFs_f
-==================
-*/
-static void Com_EditAFs_f( const idCmdArgs &args ) {
-	AFEditorInit( NULL );
-}
-
-/*
-==================
-Com_EditParticles_f
-==================
-*/
-static void Com_EditParticles_f( const idCmdArgs &args ) {
-	ParticleEditorInit( NULL );
-}
-
-/*
-==================
-Com_EditScripts_f
-==================
-*/
-static void Com_EditScripts_f( const idCmdArgs &args ) {
-	ScriptEditorInit( NULL );
-}
-
-/*
-==================
-Com_EditPDAs_f
-==================
-*/
-static void Com_EditPDAs_f( const idCmdArgs &args ) {
-	PDAEditorInit( NULL );
-}
-#endif // ID_ALLOW_TOOLS
 
 /*
 ==================
@@ -2533,23 +2396,6 @@ void idCommonLocal::InitCommands( void ) {
 	cmdSystem->AddCommand( "roq", RoQFileEncode_f, CMD_FL_TOOL, "encodes a roq file" );
 #endif
 
-#ifdef ID_ALLOW_TOOLS
-	// editors
-	cmdSystem->AddCommand( "editor", Com_Editor_f, CMD_FL_TOOL, "launches the level editor Radiant" );
-	cmdSystem->AddCommand( "editLights", Com_EditLights_f, CMD_FL_TOOL, "launches the in-game Light Editor" );
-	cmdSystem->AddCommand( "editSounds", Com_EditSounds_f, CMD_FL_TOOL, "launches the in-game Sound Editor" );
-	cmdSystem->AddCommand( "editDecls", Com_EditDecls_f, CMD_FL_TOOL, "launches the in-game Declaration Editor" );
-	cmdSystem->AddCommand( "editAFs", Com_EditAFs_f, CMD_FL_TOOL, "launches the in-game Articulated Figure Editor" );
-	cmdSystem->AddCommand( "editParticles", Com_EditParticles_f, CMD_FL_TOOL, "launches the in-game Particle Editor" );
-	cmdSystem->AddCommand( "editScripts", Com_EditScripts_f, CMD_FL_TOOL, "launches the in-game Script Editor" );
-	cmdSystem->AddCommand( "editGUIs", Com_EditGUIs_f, CMD_FL_TOOL, "launches the GUI Editor" );
-	cmdSystem->AddCommand( "editPDAs", Com_EditPDAs_f, CMD_FL_TOOL, "launches the in-game PDA Editor" );
-	cmdSystem->AddCommand( "debugger", Com_ScriptDebugger_f, CMD_FL_TOOL, "launches the Script Debugger" );
-
-	//BSM Nerve: Add support for the material editor
-	cmdSystem->AddCommand( "materialEditor", Com_MaterialEditor_f, CMD_FL_TOOL, "launches the Material Editor" );
-#endif
-
 	cmdSystem->AddCommand( "printMemInfo", PrintMemInfo_f, CMD_FL_SYSTEM, "prints memory debugging data" );
 
 	// idLib commands
@@ -2736,13 +2582,6 @@ void idCommonLocal::Frame( void ) {
 		// set idLib frame number for frame based memory dumps
 		idLib::frameNumber = com_frameNumber;
 
-#if defined(_WIN32) && defined(ID_ALLOW_TOOLS)
-		// DG: when Radiant is open (unsure about other editors), sleeping here until
-		//   the next frame start somehow makes camera updates (in 2D and 3D windows) crawl?!
-		//   Doesn't *really* make sense (the editor updates run before common->Frame()),
-		//   but what can you do.. maybe MFC just doesn't like sleeping, maybe too many events pile up?
-		if ( com_editors == 0 )
-#endif
 		{
 			CrashReport_Phase( "waiting for the next frame" );	// Code Modification - Crash Reports
 			const double limitStart = Sys_MillisecondsPrecise();	// Code Modification - Slow Frame Log
@@ -3386,17 +3225,6 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		}
 		// End of Code Modification - Game Launcher
 
-#ifdef ID_ALLOW_TOOLS
-		// Code Modification - Launcher Editor: same tool mode setup as "+editor" in CheckToolMode()
-		// Code Modification - Studio Editor: only for Radiant; Studio runs in the normal game window
-		if ( Com_LauncherStartsEditor() && !Com_LauncherStartsStudio() ) {
-		// End of Code Modification - Studio Editor
-			com_editors |= EDITOR_RADIANT;
-			cvarSystem->SetCVarBool( "r_fullscreen", false );
-		}
-		// End of Code Modification - Launcher Editor
-#endif
-
 		// game specific initialization
 		InitGame();
 
@@ -3413,13 +3241,6 @@ void idCommonLocal::Init( int argc, char **argv ) {
 				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "studio\n" );
 			} else
 			// End of Code Modification - Studio Editor
-#ifdef ID_ALLOW_TOOLS
-			// Code Modification - Launcher Editor: open Radiant instead of the main menu, as "+editor" would
-			if ( Com_LauncherStartsEditor() ) {
-				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "editor\n" );
-			} else
-			// End of Code Modification - Launcher Editor
-#endif
 			// if the user didn't give any commands, run default action
 			session->StartMenu( true );
 		}

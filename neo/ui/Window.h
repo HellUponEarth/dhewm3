@@ -125,7 +125,6 @@ struct idRegEntry {
 	int index;
 };
 
-class rvGEWindowWrapper;
 #define Q4_GUI_INIT_EVENT "__q4OnInit" // Code Modification - Quake 4 Support: named event that holds onInit scripts
 #define Q4_GUI_ICON_PREFIX "__q4icon_" // Code Modification - Quake 4 Support: desktop vars made by defineicon
 
@@ -348,8 +347,7 @@ public:
 
 protected:
 
-	friend		class rvGEWindowWrapper;
-
+	friend		
 	idWindow*	FindChildByPoint	( float x, float y, idWindow** below );
 	void		SetDefaults			( void );
 

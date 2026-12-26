@@ -812,11 +812,7 @@ static void LoadSettings( launcherState_t &st ) {
 	st.showAtStartup = true;
 	st.originalDoom3 = false; // Code Modification - Original Doom 3
 	// Code Modification - Studio Editor: Radiant stays the default where it exists (original path)
-#ifdef ID_ALLOW_TOOLS
-	st.editorClassic = true;
-#else
 	st.editorClassic = false;
-#endif
 	// End of Code Modification - Studio Editor
 	idStr file = SettingsFile();
 	FILE *f = file.Length() ? fopen( file.c_str(), "rb" ) : NULL;
@@ -840,9 +836,6 @@ static void LoadSettings( launcherState_t &st ) {
 			st.showAtStartup = atoi( value.c_str() ) != 0;
 		// Code Modification - Studio Editor
 		} else if ( key == "editorClassic" ) {
-#ifdef ID_ALLOW_TOOLS
-			st.editorClassic = atoi( value.c_str() ) != 0;
-#endif
 		// End of Code Modification - Studio Editor
 		// Code Modification - Original Doom 3
 		} else if ( key == "originalDoom3" ) {
@@ -1787,28 +1780,10 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 		if ( ImGui::Button( "Editor", ImVec2( editorWidth, 0 ) ) ) {
 			result = LAUNCHER_EDITOR;
 		}
-#ifdef ID_ALLOW_TOOLS
-		if ( ImGui::BeginPopupContextItem( "##editorkind" ) ) {
-			if ( ImGui::RadioButton( "Studio (in-engine editor)", !st.editorClassic ) ) {
-				st.editorClassic = false;
-			}
-			if ( ImGui::RadioButton( "Radiant (classic editor)", st.editorClassic ) ) {
-				st.editorClassic = true;
-			}
-			ImGui::EndPopup();
-		}
-		if ( ImGui::IsItemHovered() ) {
-			ImGui::SetTooltip( st.editorClassic
-				? "Start the selected game and mods straight in the level editor (Radiant),\n"
-				  "like starting with \"+editor\". The game runs in a window.\nRight-click to use Studio, the in-engine editor, instead."
-				: "Start the selected game and mods in Studio, the in-engine level editor.\nRight-click to use Radiant instead." );
-		}
-#else
 		if ( ImGui::IsItemHovered() ) {
 			ImGui::SetTooltip( "Start the selected game and mods in Studio, the in-engine level editor\n"
 				"(same as the \"studio\" console command)." );
 		}
-#endif
 	} else {
 		ImGui::Dummy( ImVec2( editorWidth, 0 ) );
 	}

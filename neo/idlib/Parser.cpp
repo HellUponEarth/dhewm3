@@ -429,11 +429,6 @@ int idParser::ReadSourceToken( idToken *token ) {
 		// if there's a token to read from the script
 		if ( idParser::scriptstack->ReadToken( token ) ) {
 			token->linesCrossed += changedScript;
-
-			// set the marker based on the start of the token read in
-			if ( !marker_p ) {
-				marker_p = token->whiteSpaceEnd_p;
-			}
 			return true;
 		}
 		// if at the end of the script
@@ -2934,55 +2929,6 @@ int idParser::GetLastWhiteSpace( idStr &whiteSpace ) const {
 
 /*
 ================
-idParser::SetMarker
-================
-*/
-void idParser::SetMarker( void ) {
-	marker_p = NULL;
-}
-
-/*
-================
-idParser::GetStringFromMarker
-
-  FIXME: this is very bad code, the script isn't even garrenteed to still be around
-================
-*/
-void idParser::GetStringFromMarker( idStr& out, bool clean ) {
-	char*	p;
-	char	save;
-
-	if ( marker_p == NULL ) {
-		marker_p = scriptstack->buffer;
-	}
-
-	if ( tokens ) {
-		p = (char*)tokens->whiteSpaceStart_p;
-	} else {
-		p = (char*)scriptstack->script_p;
-	}
-
-	// Set the end character to NULL to give us a complete string
-	save = *p;
-	*p = 0;
-
-	// If cleaning then reparse
-	if ( clean ) {
-		idParser temp( marker_p, strlen( marker_p ), "temp", flags );
-		idToken token;
-		while ( temp.ReadToken ( &token ) ) {
-			out += token;
-		}
-	} else {
-		out = marker_p;
-	}
-
-	// restore the character we set to NULL
-	*p = save;
-}
-
-/*
-================
 idParser::SetIncludePath
 ================
 */
@@ -3204,7 +3150,6 @@ idParser::idParser() {
 	this->definehash = NULL;
 	this->defines = NULL;
 	this->tokens = NULL;
-	this->marker_p = NULL;
 }
 
 /*
@@ -3222,7 +3167,6 @@ idParser::idParser( int flags ) {
 	this->definehash = NULL;
 	this->defines = NULL;
 	this->tokens = NULL;
-	this->marker_p = NULL;
 }
 
 /*
@@ -3240,7 +3184,6 @@ idParser::idParser( const char *filename, int flags, bool OSPath ) {
 	this->definehash = NULL;
 	this->defines = NULL;
 	this->tokens = NULL;
-	this->marker_p = NULL;
 	LoadFile( filename, OSPath );
 }
 
@@ -3259,7 +3202,6 @@ idParser::idParser( const char *ptr, int length, const char *name, int flags ) {
 	this->definehash = NULL;
 	this->defines = NULL;
 	this->tokens = NULL;
-	this->marker_p = NULL;
 	LoadMemory( ptr, length, name );
 }
 

@@ -139,10 +139,6 @@ public:
 	int				Parse3DMatrix( int z, int y, int x, float *m );
 					// get the white space before the last read token
 	int				GetLastWhiteSpace( idStr &whiteSpace ) const;
-					// Set a marker in the source file (there is only one marker)
-	void			SetMarker( void );
-					// Get the string from the marker to the current position
-	void			GetStringFromMarker( idStr& out, bool clean = false );
 					// add a define to the source
 	int				AddDefine( const char *string );
 					// add builtin defines
@@ -194,7 +190,6 @@ private:
 	define_t **		definehash;					// hash chain with defines
 	indent_t *		indentstack;				// stack with indents
 	int				skip;						// > 0 if skipping conditional code
-	const char*		marker_p;
 
 	static define_t *globaldefines;				// list with global defines added to every source loaded
 

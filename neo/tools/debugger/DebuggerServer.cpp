@@ -30,16 +30,10 @@ If you have questions concerning this license or the applicable additional terms
 
 
 
-#if defined( ID_ALLOW_TOOLS )
-#include "tools/edit_gui_common.h"
-#include "DebuggerServer.h"
-#include "DebuggerApp.h"
-#else
 #include "DebuggerServer.h"
 #include "debugger_common.h"
 // we need a lot to be able to list all threads in mars_city1
 const int MAX_MSGLEN = 8600;
-#endif
 
 #if SDL_VERSION_ATLEAST(3, 0, 0)
   // compat with SDL2
@@ -706,18 +700,6 @@ void rvDebuggerServer::Break ( idInterpreter* interpreter, idProgram* program, i
 
 	// this should be platform specific
 	// TODO: maybe replace with SDL code? or does it not matter if debugger client runs on another machine?
-#if defined( ID_ALLOW_TOOLS )
-	// This is to give some time between the keypress that
-	// told us to resume and the setforeground window.  Otherwise the quake window
-	// would just flash
-	Sleep ( 150 );
-
-	// Bring the window back to the foreground
-	SetForegroundWindow ( win32.hWnd );
-	SetActiveWindow ( win32.hWnd );
-	UpdateWindow ( win32.hWnd );
-	SetFocus ( win32.hWnd );
-#endif
 
 	// Give the mouse cursor back to the game
 	// HVG_Note : there be dragons here. somewhere.

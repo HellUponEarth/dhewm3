@@ -51,10 +51,6 @@ include(TestBigEndian)
 option(CORE			"Build the core" ON)
 option(BASE			"Build the base game code" ON)
 option(D3XP			"Build the d3xp game code" ON)
-# Code Modification - Vulkan Renderer Stage 12: the old MFC editors (TOOLS) drew with OpenGL and were removed
-# with the OpenGL renderer; the in-engine Studio editor replaces them.
-set(TOOLS OFF)
-# End of Code Modification - Vulkan Renderer Stage 12
 option(DEDICATED	"Build the dedicated server" OFF)
 option(ONATIVE		"Optimize for the host CPU" OFF)
 option(SDL2			"Use SDL2 instead of SDL1.2" ON)
@@ -1272,18 +1268,11 @@ set(src_core
 	${src_renderbump}
 	${src_snd}
 	${src_ui}
-	${src_tools}
 )
 
 set(src_stub_openal		sys/stub/openal_stub.cpp)
 set(src_stub_gl			sys/stub/stub_gl.cpp)
 
-
-set(src_tools
-	tools/guied/GEWindowWrapper_stub.cpp
-)
-
-# TODO: add_globbed_headers(src_tools "tools/guied")
 
 # Code Modification - Vulkan Renderer Stage 12: the MFC editors were removed, the engine only has the stubs
 set(src_editor_tools "tools/edit_stub.cpp" "tools/edit_public.h" "tools/debugger/debugger_common.h")
@@ -1370,13 +1359,7 @@ elseif(WIN32)
 		sys/glimp.cpp
 	)
 
-	if(TOOLS)
-		set(src_sys_core ${src_sys_core} "sys/win32/rc/doom.rc")
-	else()
-		# adding both .rc files breaks the build, but I think it only contains the icon
-		# and doom.rc also contains that (+icons for editor etc, AFAIK), so this is fine
-		set(src_sys_core ${src_sys_core} "${CMAKE_SOURCE_DIR}/sys/win32/rc/dhewm3.rc" )
-	endif()
+	set(src_sys_core ${src_sys_core} "${CMAKE_SOURCE_DIR}/sys/win32/rc/dhewm3.rc" )
 
 else()
 	set(src_sys_base
@@ -1546,10 +1529,9 @@ if(CORE)
 	# End of Code Modification - Vulkan Renderer
 
 if(HARDLINK_GAME)
-	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "${TOOLS_DEFINES}")
 	target_include_directories(${DHEWM3BINARY} PRIVATE ${game_includes})
 else()
-	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "__DOOM_DLL__;${TOOLS_DEFINES}")
+	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "__DOOM_DLL__")
 endif()
 	set_target_properties(${DHEWM3BINARY} PROPERTIES LINK_FLAGS "${ldflags}")
 	# Code Modification - Vulkan Renderer: after COMPILE_DEFINITIONS was set above
