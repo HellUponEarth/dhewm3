@@ -1738,6 +1738,8 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkReflections", "Reflections (needs Global Illumination)", OT_BOOL ),
 	CVarOption( "r_vkSSR", "Screen Space Reflections", OT_BOOL ),
 	CVarOption( "r_vkReflRT", "Ray Traced Reflections", OT_BOOL ),
+	CVarOption( "r_vkDarkShine", "Shine of Blood and Glass in Dark Levels (0 = lost in the dark)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "r_vkGlassClean", "Reflections on Clean Glass (0 = only on its smudges)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_pbr", "PBR Materials (applies on the next map load)", OT_BOOL ),
 	// Code Modification - Texture Relief
 	CVarOption( "r_vkRelief", "3D Relief Geometry from Textures (applies on the next map load)", OT_BOOL ),

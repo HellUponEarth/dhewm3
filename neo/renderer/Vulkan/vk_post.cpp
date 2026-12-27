@@ -89,6 +89,8 @@ idCVar r_vkPeaceLight( "r_vkPeaceLight", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVA
 	"brightness of Mars City and Mars City Underground until the invasion: 0 = as dark as the other levels, 0.5 = half way, 1 = as bright as before the dark look", 0.0f, 1.0f );
 // set by the game (Horror.cpp), because only it knows when the invasion begins
 idCVar r_vkPeace( "r_vkPeace", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_NOCHEAT, "internal: 1 = before the invasion, falls to 0 when it begins", 0.0f, 1.0f );
+idCVar r_vkDarkShine( "r_vkDarkShine", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"keeps the shine of blood and glass visible in dark levels: 0 = only as much as the dark room gives, 1 = full", 0.0f, 1.0f );
 idCVar r_vkAutoExposure( "r_vkAutoExposure", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "eye adaptation to the scene's average luminance" );
 idCVar r_vkExposureKey( "r_vkExposureKey", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "average luminance auto exposure aims for" );
 idCVar r_vkExposureMin( "r_vkExposureMin", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "smallest auto exposure" );
@@ -903,6 +905,25 @@ static float VK_Look_Peace( const viewDef_t *view ) {
 float VK_Look_Value( const viewDef_t *view, float value, float former ) {
 	return value + ( former - value ) * VK_Look_Peace( view );
 }
+
+static float VK_Look_Exposure( const viewDef_t *view ) {
+	return VK_Look_Value( view, r_vkExposure.GetFloat(), Max( r_vkExposure.GetFloat(), 1.0f ) );
+}
+
+static float VK_Look_Contrast( const viewDef_t *view ) {
+	// twice, because the contrast hides far more than the other settings
+	const float former = Min( r_vkContrast.GetFloat(), 1.0f );
+	return VK_Look_Value( view, VK_Look_Value( view, r_vkContrast.GetFloat(), former ), former );
+}
+
+// The eye adaptation is left out: its value is only on the graphics card, and in a dark room it is at its maximum.
+void VK_Look_Shine( const viewDef_t *view, float shine[4] ) {
+	const bool graded = vkpp.active && vkpp.level;
+	shine[0] = graded ? VK_Look_Contrast( view ) : 1.0f;
+	shine[1] = graded ? VK_Look_Exposure( view ) : 1.0f;
+	shine[2] = graded && Com_IsDoom3Profile() ? r_vkDarkShine.GetFloat() : 0.0f;
+	shine[3] = 0.0f;
+}
 // End of Code Modification - Peace Light
 
 bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
@@ -1051,7 +1072,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.motionBlur[1] = r_vkMotionBlurMax.GetFloat();
 	c.motionBlur[2] = (float)r_vkMotionBlurSamples.GetInteger();
 	c.motionBlur[3] = lit && r_vkMotionBlur.GetFloat() > 0.0f ? 1.0f : 0.0f;
-	c.exposure[0] = vkpp.level ? VK_Look_Value( view, r_vkExposure.GetFloat(), Max( r_vkExposure.GetFloat(), 1.0f ) ) : 1.0f;	// Code Modification - Dark Look
+	c.exposure[0] = vkpp.level ? VK_Look_Exposure( view ) : 1.0f;	// Code Modification - Dark Look
 	c.exposure[1] = r_vkAutoExposure.GetBool() ? 1.0f : 0.0f;
 	c.exposure[2] = r_vkExposureKey.GetFloat();
 	c.exposure[3] = 1.0f - expf( -frameTime * r_vkExposureSpeed.GetFloat() );
@@ -1068,9 +1089,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.lens[2] = r_vkSaturation.GetFloat();
 	c.lens[3] = 1.0f;
 	if ( vkpp.level ) {	// Code Modification - Dark Look
-		// Code Modification - Peace Light: twice, because the contrast hides far more than the other settings
-		const float former = Min( r_vkContrast.GetFloat(), 1.0f );
-		c.lens[3] = VK_Look_Value( view, VK_Look_Value( view, r_vkContrast.GetFloat(), former ), former );
+		c.lens[3] = VK_Look_Contrast( view );
 	}
 	c.film[0] = r_vkFilmGrain.GetFloat();
 	c.film[1] = r_vkSharpen.GetFloat();

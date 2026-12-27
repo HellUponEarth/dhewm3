@@ -1478,6 +1478,8 @@ void					VK_Post_Shutdown( void );
 bool					VK_Post_BeginView( const viewDef_t *view, bool historyView );
 // Code Modification - Peace Light: a dark look cvar as this view's level shows it. former = its value before the dark look
 float					VK_Look_Value( const viewDef_t *view, float value, float former );
+// contrast and exposure that the view will get, and r_vkDarkShine: for KeepShine() in reflect_common.glsl
+void					VK_Look_Shine( const viewDef_t *view, float shine[4] );
 bool					VK_Post_Active( void );
 nvrhi::ITexture *		VK_Post_TonedView( int rect[4] );	// Code Modification - HDR Output: this frame's tone mapped 3D view, NULL = none
 void					VK_Post_SceneRect( int rect[4] );	// top down, in the window framebuffer

@@ -263,7 +263,22 @@ vec3 MirrorImage( vec3 pane, vec3 n, vec3 toEye, float viewDistance ) {
 		radiance = ( glass.options.y & GLASS_VOLUMES ) != 0u ? SampleIrradianceVolumes( inPosition, dir, toEye ) : vec3( 0.0 );
 	}
 	// Code Modification - Linear Light: the pane is added to the finished picture, in display values
-	return min( ToDisplay( radiance ), vec3( MAX_RADIANCE ) );
+	// Seen straight on, a pane shows 15% of the room, and of a dim room nobody would see that. So a dim mirror image gets
+	// brighter, a bright one stays as it is. Not for blood: on its dark red this looks like a grey film.
+	vec3 image = min( ToDisplay( radiance ), vec3( MAX_RADIANCE ) );
+	float peak = max( image.r, max( image.g, image.b ) );
+	return image * mix( 1.0, clamp( pow( max( peak, 1e-4 ), -0.6 ), 1.0, 9.0 ), glass.shine.z );
+}
+
+// The mirror image as it goes onto the picture. A window brings what is behind it along; for other panes the lit image has
+// it, without the smoke and glass in between.
+vec3 PaneShine( vec3 through, vec3 mirrored ) {
+	vec3 surface = through;
+	if ( ( glass.options.y & GLASS_WINDOW ) == 0u ) {
+		ivec2 here = clamp( ivec2( gl_FragCoord.xy - glass.sceneOffset.xy ), ivec2( 0 ), ivec2( lc.renderSize.xy ) - 1 );
+		surface = ToDisplay( texelFetch( litImage, here, 0 ).rgb );
+	}
+	return KeepShine( surface, mirrored, glass.shine );
 }
 
 void main() {
@@ -319,13 +334,13 @@ void main() {
 		if ( mirrored.w == 0.0 ) {
 			mirrored = vec4( MirrorImage( pane, n, toEye, viewDistance ), 1.0 );
 		}
-		outColor.rgb = through + mirrored.rgb / mirrored.w * tint;
+		outColor.rgb = through + PaneShine( through, mirrored.rgb / mirrored.w * tint );
 		return;
 	}
 	// End of Code Modification - Shared Glass Rays
 	if ( gl_HelperInvocation || dim ) {
 		return;
 	}
-	outColor.rgb = through + MirrorImage( pane, n, toEye, viewDistance ) * tint;
+	outColor.rgb = through + PaneShine( through, MirrorImage( pane, n, toEye, viewDistance ) * tint );
 }
 // End of Code Modification - Glass Reflections

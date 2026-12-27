@@ -110,6 +110,7 @@ typedef struct {
 	float		traceParams2[4];
 	float		ssrParams[4];
 	float		resolveParams[4];
+	float		shine[4];
 } vkReflectConstants_t;
 
 typedef void ( *vkReflFill_t )( nvrhi::BindingSetDesc &desc, int variant );
@@ -734,6 +735,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 	c.ssrParams[3] = 0.1f;			// share of the screen at its edges where screen space hits fade out
 	c.resolveParams[0] = 16.0f;		// most frames of history (rough surfaces)
 	c.resolveParams[1] = r_vkReflDenoise.GetBool() ? 1.0f : 0.0f;
+	VK_Look_Shine( view, c.shine );
 
 	for ( int p = 0; p < RFP_COUNT; p++ ) {
 		vkrfSets.sets[p] = NULL;

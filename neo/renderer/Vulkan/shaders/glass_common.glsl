@@ -13,6 +13,7 @@ layout( set = 0, binding = 259, std140 ) uniform GlassBlock {
 	uvec4	options;			// x: normal map code, y: GLASS_* bits, z: dirt map code, w: frame number (GLASS_SHARED)
 	vec4	window;				// refraction, dirt, frost, width of the frosted edge
 	vec4	copyRect;			// centers of the first and last pixel of the copied picture
+	vec4	shine;				// xyz: VK_Look_Shine(), see KeepShine() in reflect_common.glsl, w: least share of the mirror image where a mask has no smudge
 	vec4	sceneOffset;		// xy: the scene's top left pixel, zw: 1 / size of the copy
 	vec4	dirtScale;			// x: tiles of the dirt map per unit
 } glass;

@@ -145,6 +145,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkMotionBlur` / `r_vkMotionBlurMax` / `r_vkMotionBlurSamples` | `0.5` / `32` / `12` | Motion blur shutter (share of a frame's motion, `0` = off), longest streak in pixels, samples. |
 | `r_vkExposure` / `r_vkAutoExposure` | `0.8` / `0` | Manual exposure, lower = darker (menus keep 1); eye adaptation to the scene's average luminance. |
 | `r_vkPeaceLight` | `0.5` | Brightness of `mars_city1`, and of `mc_underground` until the invasion begins (then the light goes in five seconds): `0` = as dark as the other levels, `1` = as bright as before the dark look, without its fog. |
+| `r_vkDarkShine` | `1` | Keeps what blood and glass mirror visible in dark levels. The contrast of the dark look (`r_vkContrast` 1.35) turns everything below 13% black, which took the gloss off the blood. The reflected light now starts at that black point; the surfaces themselves and the rest of the room stay as dark. Glass also gets a dim mirror image brightened. `0` = without. |
 | `r_vkExposureKey` / `r_vkExposureMin` / `r_vkExposureMax` / `r_vkExposureSpeed` | `0.25` / `0.5` / `1` / `1.5` | Auto exposure target, limits and adaptation speed (per second). The largest exposure stays 1 so dark rooms stay as dark as the level was lit. |
 | `r_vkBloom` / `r_vkBloomThreshold` / `r_vkBloomKnee` | `0.15` / `0.8` / `0.3` | Bloom intensity (`0` = off), where it starts, softness of the threshold. |
 | `r_vkToneMap` | `2` | `2` Doom 3 (unchanged below `r_vkToneMapKnee`, highlights rolled off), `1` ACES filmic (brighter mid tones), `0` clamp. |
@@ -1033,6 +1034,7 @@ Animated MD5 models are posed by a compute shader (`r_vkGpuSkinning 1`, the defa
 | `r_vkClusterLod` | 1 | Distant level geometry and large props are drawn from coarser clusters of triangles. `r_vkClusterLodPixels` is the allowed error in pixels, `r_vkShowClusterLod 1` shows the levels. |
 | `r_vkHalfResParticles` | 1 | Smoke, particles and other translucent layers that cover much of the screen are drawn at half resolution. |
 | `r_vkGlassSharedRays` | 1 | Neighbouring pixels of glass share their reflection rays. |
+| `r_vkGlassClean` | 1 | How much clean glass reflects. id's panes show their cube map only through a picture of smudges and in a dark color, which leaves next to nothing of a true mirror image. `0` = as before. Broken panes keep the mask, because there it is the shape of the shards. |
 | `r_vkShadowMemory` | 1 | Pixels that are fully lit or fully in shadow for a light trace fewer shadow rays. |
 | `r_vkBlasCompact` | 1 | Static ray tracing data is compacted after it was built. Not archived. |
 | `r_vkOpacityMicromaps` | 0 | Rays through grates and fences skip most alpha tests on cards with `VK_EXT_opacity_micromap`. Needs a restart. Not tested on real hardware yet. |

@@ -172,7 +172,7 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bo
 	}
 	gloss = ( 1.0 - 0.85 * dirt ) * ( 1.0 - 0.7 * haze ) * ( 1.0 - 0.8 * frost );
 	if ( ( glass.options.y & GLASS_MASKED ) != 0u ) {
-		gloss *= textureLod( sampler2D( behindGlass, samplers[TRILINEAR_CLAMP] ), gl_FragCoord.xy * glass.sceneOffset.zw, 0.0 ).a;
+		gloss *= max( textureLod( sampler2D( behindGlass, samplers[TRILINEAR_CLAMP] ), gl_FragCoord.xy * glass.sceneOffset.zw, 0.0 ).a, glass.shine.w );
 	}
 	return color;
 }
