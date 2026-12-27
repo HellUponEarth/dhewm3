@@ -1809,7 +1809,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	c.gatherParams[3] = ( history && vkgi.haveHistory && r_vkGITemporal.GetBool() && !vkgi.referenceActive ? VK_GI_GATHER_HISTORY : 0 )	// Code Modification - Lumen GI: + referenceActive
 		| ( vkgi.cascadeUpdates >= vkgi.probeCascades ? VK_GI_GATHER_VOLUMES : 0 );
 	c.gatherParams2[0] = r_vkGIRayLength.GetFloat();
-	c.gatherParams2[1] = r_vkGIIntensity.GetFloat();
+	c.gatherParams2[1] = VK_Look_Value( view, r_vkGIIntensity.GetFloat(), Max( r_vkGIIntensity.GetFloat(), 0.4f ) );	// Code Modification - First Level Light
 	c.gatherParams2[2] = (float)r_vkGIMaxFrames.GetInteger() * ( vkgi.mode == 2 ? 2.0f : 1.0f );	// Code Modification - Fast GI: * 2, for its fewer rays
 	c.gatherParams2[3] = 0.05f;	// depth difference, relative to the view distance, that separates surfaces
 	memcpy( c.prevViewProj, history && vkgi.havePrevViewProj ? vkgi.prevViewProj : viewProj, sizeof( c.prevViewProj ) );
