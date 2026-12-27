@@ -165,8 +165,13 @@ bool R_IsReflectiveGlass( const drawSurf_t *surf ) {
 	if ( stage == GLASS_NONE || !surf->space || surf->space->weaponDepthHack || surf->space->modelDepthHack != 0.0f ) {
 		return false;
 	}
+	// Only what a GUI draws has no model (idGuiModel::EmitSurface). Many of id's screens end with a faint shine
+	// over the whole page (gui/fadeglass3): as a pane it would cover the text and buttons under it with dirt.
+	if ( !surf->space->hModel ) {
+		return false;
+	}
 	// a monster's part with the surface type glass but no cube map isn't a pane
-	return stage >= 0 || !surf->space->hModel || surf->space->hModel->IsDynamicModel() == DM_STATIC;
+	return stage >= 0 || surf->space->hModel->IsDynamicModel() == DM_STATIC;
 }
 
 // Glass that gets refraction, dirt and frosted edges (r_vkGlassDetail): panes one looks through. Not the glass over a
