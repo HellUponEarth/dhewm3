@@ -93,7 +93,9 @@ void main() {
 	vec4 lit = imageLoad( litImage, pixel );
 	// Code Modification - Linear Light: the blood's look was tuned in display values, so its reflection is added in them
 	if ( model == SHADING_WET ) {
-		lit.rgb = ToLinear( ToDisplay( lit.rgb ) + ToDisplay( reflected ) * weight * occlusion );
+		vec3 surface = ToDisplay( lit.rgb );
+		vec3 added = ToDisplay( reflected ) * weight * occlusion;
+		lit.rgb = ToLinear( surface + KeepShine( surface, added, rc.shine ) );
 	} else {
 		if ( linear && model != SHADING_PBR ) {
 			// the fit gives every surface the grazing shine of a dielectric; a black specular map says there is none
