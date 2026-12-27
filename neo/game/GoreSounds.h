@@ -81,6 +81,7 @@ private:
 	int					nextTime[GORE_NUM_SOUNDS];
 	idList<int>			playing[GORE_NUM_SOUNDS];	// when each one ends
 	idList<gurgle_t>	gurgles;
+	int					nextGurgle;		// msec, not before
 
 	static bool			Enabled( void );
 	static bool			CanBreathe( idEntity *body );

@@ -2515,7 +2515,7 @@ static CVarOption gameOptions[] = {
 	// Code Modification - Gore Sounds
 	CVarOption( "g_goreSounds", "Gore Sounds (tearing, breaking bones, dripping blood, dying breaths)", OT_BOOL ),
 	CVarOption( "g_goreSoundVolume", "Gore Sound Volume (decibels, 0 = normal)", OT_FLOAT, -30.0f, 12.0f ),
-	CVarOption( "g_gurgleChance", "How Many Dying Monsters Gurgle (0 = none, 1 = all)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_gurgleOdds", "How Many Dying Monsters Gurgle (0 = none, 1 = all, one a minute at most)", OT_FLOAT, 0.0f, 1.0f ),
 	// End of Code Modification - Gore Sounds
 	CVarOption( "g_organs", "Organs Slip Out of Torn Bodies", OT_BOOL ),	// Code Modification - Organs
 	CVarOption( "g_organsMax", "Most Organs Lying Around", OT_INT, 0, 200 ),	// Code Modification - Organs

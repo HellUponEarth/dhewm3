@@ -264,7 +264,7 @@ Losing the head ends it. Things with green or no blood don't gurgle; a def can n
 |---|---|---|
 | `g_goreSounds` | 1 | 0 = only the original sounds |
 | `g_goreSoundVolume` | 0 | louder or quieter, in decibels |
-| `g_gurgleChance` | 0.6 | how many of the monsters that die with their head on gurgle; two at the same time at most |
+| `g_gurgleOdds` | 0.05 | how many of the monsters that die with their head on gurgle; one a minute at most |
 | `g_goreSoundsDebug` | 0 | prints every sound, its place and length |
 
 They need two packs, which `tools/d3r/goresounds.py` builds: `zz_d3r_gurgle.pk4` (gurgles and drops) and
