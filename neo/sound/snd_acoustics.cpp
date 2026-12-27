@@ -632,6 +632,38 @@ void idAcousticScene::Transmission( const idVec3 &start, const idVec3 &end, floa
 }
 
 /*
+===============
+idAcousticScene::GlassBetween
+
+A window in an opening. The level's openings often lie exactly in the pane, so both ends reach a bit farther.
+===============
+*/
+bool idAcousticScene::GlassBetween( const idVec3 &start, const idVec3 &end ) const {
+	static const int	MAX_HITS = 16;
+	static const float	REACH = 8.0f;		// Doom units
+
+	if ( !SanePosition( start ) || !SanePosition( end ) ) {
+		return false;
+	}
+	idVec3 dir = end - start;
+	const float length = sqrtf( dir.LengthSqr() );
+	if ( length < 0.1f ) {
+		return false;
+	}
+	dir *= 1.0f / length;
+	const idVec3 from = start - dir * REACH;
+	float dist = 0.0f;
+	acousticHit_t hit;
+	for ( int i = 0; i < MAX_HITS && TraceScene( from, dir, dist, length + 2.0f * REACH, false, false, hit ); i++ ) {
+		if ( hit.material == ACOUSTIC_MAT_GLASS ) {
+			return true;
+		}
+		dist = hit.dist + SURFACE_EPSILON;
+	}
+	return false;
+}
+
+/*
 ================================================================================================
 
 	idAcousticListener

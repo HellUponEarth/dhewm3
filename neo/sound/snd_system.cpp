@@ -359,6 +359,7 @@ initialize the sound system
 */
 void idSoundSystemLocal::Init() {
 	common->Printf( "----- Initializing OpenAL -----\n" );
+	idSoundTracer::UpdateConfig();	// Code Modification - Ray Traced Sound
 
 	isInitialized = false;
 	muted = false;

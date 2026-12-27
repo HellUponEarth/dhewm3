@@ -865,7 +865,14 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		if ( fullDist < def->distance ) {
 			def->distance = fullDist;
 			def->spatializedOrigin = soundOrigin;
-			def->portalBlocked = prevStack && prevStack->blocked;	// Code Modification - Ray Traced Sound
+			// Code Modification - Ray Traced Sound
+			def->portalBlocked = prevStack && prevStack->blocked;
+			def->portalPoints.SetNum( stackDepth, false );
+			int i = stackDepth;
+			for ( const soundPortalTrace_t *stack = prevStack; stack; stack = stack->prevStack ) {
+				def->portalPoints[--i] = stack->point;
+			}
+			// End of Code Modification - Ray Traced Sound
 		}
 		return;
 	}
@@ -1000,6 +1007,7 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		idVec3 tlen = source - soundOrigin;
 		float tlenLength = tlen.LengthFast();
 
+		newStack.point = source;	// Code Modification - Ray Traced Sound
 		ResolveOrigin( stackDepth+1, &newStack, otherArea, dist+tlenLength+occlusionDistance, source, def );
 	}
 }

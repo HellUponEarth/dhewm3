@@ -161,6 +161,7 @@ public:
 	bool					OpenVia( const idVec3 &start, const idVec3 &middle, const idVec3 &end ) const;
 	// energy that makes it straight from start to end, through the walls
 	void					Transmission( const idVec3 &start, const idVec3 &end, float energy[ACOUSTIC_BANDS] ) const;
+	bool					GlassBetween( const idVec3 &start, const idVec3 &end ) const;
 
 	idAcousticArray<acousticInstance_t>	instances;
 	idAcousticArray<acousticNode_t>		nodes;

@@ -1,8 +1,9 @@
 # Ray Traced Sound
 
-Sounds are traced through the real level instead of only following its portals. Off by default, the original
-path is untouched then. Turn it on with `s_rayTracing 1` or in the dhewm3 settings menu under
-*Audio Options* > *Ray traced sound*. It can be switched while playing.
+Sounds are traced through the real level instead of only following its portals. On by default;
+`s_rayTracing 0` or the dhewm3 settings menu under *Audio Options* > *Ray traced sound* brings back the original
+sound. It can be switched while playing. A config from before it was the default is switched on once, together with
+`s_useEAXReverb` for the echoes (`s_rtVersion` remembers that); switching it off afterwards sticks.
 
 ## What it does
 
@@ -11,6 +12,9 @@ path is untouched then. Turn it on with `s_rayTracing 1` or in the dhewm3 settin
 - **Sound bends around corners** and comes from the opening it arrives through, not from behind the wall.
 - **Rooms echo by their size and materials.** The reverb is measured with rays around the listener and replaces
   the level's EFX presets while it's on. The first echoes come from the side of the nearest walls.
+- **Windows are closed.** The level's portals lead through glass, but a sound behind it only comes through the pane
+  or around it. Window materials are found by the surface type `glass`, or by `glass` in the name.
+- Sounds whose shader says `no_occlusion` or `global` (radio, announcements, some story lines) are played as before.
 - Doors, lifts and other solid models count while they move. Creatures don't block sound. Grates, liquids and
   decals let it pass, the sky swallows it.
 
@@ -42,7 +46,7 @@ level. Nothing runs on the GPU.
 
 | CVar | Default | |
 | --- | --- | --- |
-| `s_rayTracing` | 0 | everything below on or off |
+| `s_rayTracing` | 1 | everything below on or off |
 | `s_rtOcclusion` | 1 | walls, doors and corners |
 | `s_rtReverb` | 1 | room echo |
 | `s_rtReverbTime` | 1 | scales how long rooms echo |
@@ -52,4 +56,4 @@ level. Nothing runs on the GPU.
 | `s_rtUpdateHz` | 20 | updates per second |
 
 `s_alReverbGain` sets how loud the echo is. The console command `soundTraceInfo` prints the traced level, the room
-and every sound's way to the listener.
+and every sound's way to the listener, with how loud it is heard compared to one in plain sight.
