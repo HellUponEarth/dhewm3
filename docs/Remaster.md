@@ -403,11 +403,11 @@ where an ORM layer counts as well).
 The GLSL of the model lives in `neo/renderer/PBRShading.h` (`PBR_GLSL_BRDF`), written in the
 common subset of GLSL 1.10 and 4.50 so a Vulkan backend can compile the same functions to SPIR-V.
 
-## Glass (`glprogs/d3remaster_glass.vfp`, `r_currentRenderBlur`)
+## Glass (program `d3remaster_glass.vfp`, `r_currentRenderBlur`)
 
 `d3remaster.py` rebuilds every translucent material with the `glass` surface type (44 in Doom 3,
 including id's big windows that already used a heat haze stage) as one stage running our own
-program `mods/d3remaster/glprogs/d3remaster_glass.vfp`:
+program (on the Vulkan renderer `neo/renderer/Vulkan/shaders/remaster_glass.frag`):
 
 - refraction of the scene behind the pane, bent by the material's normal map;
 - Schlick Fresnel: almost no reflection looking straight through, a mirror at grazing angles,
@@ -434,7 +434,7 @@ frame; on materials whose texture repeats across a pane they repeat too (`--glas
 
 ## Glass and liquids on the Vulkan renderer
 
-The Vulkan renderer has no ARB programs, so it runs the two programs as GLSL shaders
+The Vulkan renderer has no ARB programs, so there are no `.vfp` files: it runs the two programs as GLSL shaders
 (`neo/renderer/Vulkan/shaders/remaster_glass.frag`, `remaster_liquid.frag`), chosen by the program name
 in the mod's materials; the material stages, images and vertexParms are the same. Differences:
 
@@ -448,7 +448,7 @@ in the mod's materials; the material stages, images and vertexParms are the same
 Cost: one draw per glass or liquid surface with one screen copy, as before; frosted glass reads up to
 17 screen texels per pixel on its frosted border.
 
-## Liquids and interactive water (`glprogs/d3remaster_liquid.vfp`, `r_liquidRipples`)
+## Liquids and interactive water (program `d3remaster_liquid.vfp`, `r_liquidRipples`)
 
 Doom 3's liquids (Hell lava, slime and blood pools, the dirty water, radioactive and teleporter goo,
 the washroom water) are flat, scrolling surfaces. The tool (1.2) finds them by name (`--no-liquids`

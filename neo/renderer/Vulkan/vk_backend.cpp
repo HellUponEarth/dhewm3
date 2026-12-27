@@ -122,8 +122,8 @@ enum {
 	VK_PROGRAM_LIGHT_VOLUME,	// lightvolume.frag: fog and blend lights
 	VK_PROGRAM_HEAT_HAZE,		// heathaze.frag: the stock heatHaze ARB programs
 	// Code Modification - Remaster Glass (Vulkan)
-	VK_PROGRAM_REMASTER_GLASS,	// remaster_glass.frag: mods/d3remaster/glprogs/d3remaster_glass.vfp
-	VK_PROGRAM_REMASTER_LIQUID,	// remaster_liquid.frag: mods/d3remaster/glprogs/d3remaster_liquid.vfp
+	VK_PROGRAM_REMASTER_GLASS,	// remaster_glass.frag: stages that name d3remaster_glass.vfp
+	VK_PROGRAM_REMASTER_LIQUID,	// remaster_liquid.frag: stages that name d3remaster_liquid.vfp
 	// End of Code Modification - Remaster Glass (Vulkan)
 	VK_NUM_PROGRAMS
 };
@@ -1876,8 +1876,8 @@ static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage
 
 // Code Modification - Remaster Glass (Vulkan) ///////////////////////////////////////////////////////
 // The d3remaster mod's glass and liquid ARB programs as GLSL shaders (remaster_glass.frag,
-// remaster_liquid.frag). The mod's materials name the .vfp files; only the stage's images and vertexParms
-// are taken from them. Nothing in the base game uses these programs.
+// remaster_liquid.frag). The mod's materials name a .vfp, which is only a name: no such file exists. The
+// stage's images and vertexParms are used. Nothing in the base game uses these programs.
 
 // the screen mapping both shaders share with heathaze.frag: extra[0] = projection[0][0], window height,
 // time; extra[2] = viewport origin and reciprocal size; extra[3] = _currentRender's used area

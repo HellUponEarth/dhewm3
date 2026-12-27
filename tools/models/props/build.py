@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Builds the high detail Mars City props: python3 build.py WORKDIR [scale] [prop ...]
+"""Builds the high detail Mars City props: python3 build.py WORKDIR [scale] [prop ...] [--game DIR]
 
 WORKDIR must lie outside the repository; scale divides the texture sizes (4 = quick test). Without props it builds all.
-Needs Python packages bpy, numpy, scipy and pillow. No game data is read. The files end up in WORKDIR/mod.
+Needs Python packages bpy, numpy, scipy and pillow. The files end up in WORKDIR/mod.
+Props that move with the game's animations (chair2, pda, the weapons, swinglight_long, storagecabinet) take their joints from the player's own
+copy of Doom 3: DIR is the folder that holds base. Nothing else of the game is read.
 """
 import importlib, os, subprocess, sys
 import numpy as np
@@ -64,18 +66,14 @@ def phone_print():
     for r, row in enumerate(('123', '456', '789', '*0#')): yield from ((c, '+z', -6.25+i*1.55, -.36-r*1.42, .62, INK) for i, c in enumerate(row))
     yield from ((t, '+z', -.15, .06-r*1.27, .4, INK) for r, t in ((0, 'HOLD'), (4, 'MUTE')))
     yield from (('MARS CITY', '+z', -6.0, -6.85, .4, PALE), ('EXT 4117', '+z', 5.9, -6.9, .42, PALE))
-# where the game's own animated versions of two things have their joints and lie: joints (name, parent, place, turn), turn, move, scale
-HELD_CHAIR = ('models/md5/props/soft_desk_chair2.md5mesh', [('origin', -1, (0, 0, 0), (0, 0, 0))], [[1, 0, 0], [0, 0, 1], [0, -1, 0]], (-.1601, .8, -1.2411), 1.04134, None)
-HELD_PDA = [('models/md5/items/pda_world/worldpda.md5mesh', [('origin', -1, (0, 0, 0), (0, 0, 0)), ('body', 0, (.7002664208, -2.53317976, 3.1468992233), (0, 0, 0))], [[-.60832, .37545, .69928], [.72757, .61585, .30228], [-.31716, .69265, -.6478]], (2.5021, -1.7128, 6.8392), .61626, GUI2),
-            ('models/md5/chars/receptionist/marscity/receptioncin1_smallpda.md5mesh', [('origin', -1, (0, 0, 0), (-.7071067095, 0, 0)), ('pda', 0, (109.2047119141, -14.3112783432, -5.586607933), (.6606329679, .3466621935, -.4100313485))], [[.36367, .90552, .21859], [.88543, -.40893, .22088], [.2894, .11322, -.95049]], (109.2047, -14.3113, -5.5866), .8, GUI2)]
-
-O4 = (0, 0, -.7071067691)
-HELD_MG = ('models/md5/weapons/machinegun_world/worldmachinegun.md5mesh', [('origin', -1, (0, 0, 0), O4), ('body', 0, (9.2633256912, -15.5994157791, 54.1487922668), (-.5130521059, -.0769693479, .275292933)), ('barrel', 1, (22.9452285767, -20.6002254486, 49.507144928), (-.5130521059, -.076969333, .2752929032)), ('eject', 0, (0, 0, 0), O4), ('flash', 0, (0, 0, 0), O4), ('guilight', 0, (0, 0, 0), O4)],
-    [[.14803, -.83894, .52371], [.87401, .35878, .32769], [-.46281, .40922, .78635]], (9.0539, -19.5152, 46.7469), .84949, None, (1,), [('models/weapons/machinegun/machinegun_mflash', (24.75, -22.02, 54.79), (19.61, -25.35, 47.8), (20.54, -17.29, 43.28), 2), ('models/weapons/machinegun/machinegun_mflashb', (24.6, -23.31, 55.51), (19.46, -26.63, 48.52), (20.39, -18.57, 44.0), 2), ('models/weapons/machinegun/machinegun_mflash2', (32.95, -24.77, 42.09), (20.95, -19.76, 48.54), (22.41, -18.82, 50.52), 2), ('models/weapons/machinegun/machinegun_mflash2b', (32.8, -26.05, 42.81), (20.8, -21.04, 49.26), (22.26, -20.1, 51.24), 2)])
-HELD_PISTOL = ('models/md5/weapons/pistol_world/worldpistol.md5mesh', [('origin', -1, (0, 0, 0), O4), ('barrel', 0, (0, 0, 0), O4), ('pbody', 0, (11.8824691772, -17.0425338745, 50.5086936951), (-.5466870666, -.2287020087, .0914246067)), ('eject', 2, (0, 0, 0), O4), ('flash', 2, (0, 0, 0), O4), ('pistolclip', 2, (6.6361603737, -19.3789138794, 48.197883606), (-.509352386, -.3028725088, .2023856491))],
-    [[.89079, -.23152, .39102], [.07237, .92178, .38091], [-.44862, -.31101, .83786]], (9.9384, -19.1448, 45.8507), .90115, None, (2,), [('models/weapons/pistol/pistol_mflash', (23.11, -18.32, 53.17), (19.22, -22.13, 45.5), (16.82, -13.55, 42.47), 2), ('models/weapons/pistol/pistol_mflash2', (28.39, -15.85, 41.46), (17.01, -16.82, 47.71), (18.37, -15.49, 50.4), 2)])
-HELD_SHOTGUN = ('models/md5/weapons/shotgun_world/worldshotgun.md5mesh', [('origin', -1, (0, 0, 0), O4), ('sgbody', 0, (10.1028652191, -18.4183330536, 53.7806053162), (-.3153202534, .4407764673, .5721646547)), ('barrel', 1, (33.4614524841, -19.3869762421, 45.355632782), (-.6102618575, -.2069386095, .1209820136)), ('eject', 1, (0, 0, 0), O4), ('flash', 1, (0, 0, 0), O4), ('sgtoob', 1, (25.4315433502, -19.9530315399, 45.5055885315), (-.3153202534, .4407764673, .5721646547))],
-    [[.00754, .92628, .37676], [-.95848, -.1007, .26677], [.28505, -.36313, .88706]], (16.3211, -20.8872, 45.8331), 1.1025, None, (1, 5, ((-2, 4.2, 3.2), (2, 10.9, 6.94))), [('models/weapons/shotgun/shotgun_mflash', (39.45, -29.21, 51.29), (31.87, -27.22, 35.79), (33.86, -10.01, 37.03), 2), ('models/weapons/shotgun/shotgun_mflashb', (35.56, -25.04, 49.72), (31.1, -23.87, 40.6), (32.27, -13.74, 41.33), 2), ('models/weapons/shotgun/shotgun_mflash2', (50.95, -20.58, 34.46), (30.96, -18.99, 44.43), (32.84, -19.49, 48.27), 2)])
+# things that people hold or sit on: the game's file whose joints they take, then how our model fits on them: turn, move, scale, gui, joints of the parts.
+# Move None: on the last joint. Joints and muzzle flashes come from the player's copy of the game, game.py
+HELD_CHAIR = ('models/md5/props/soft_desk_chair2.md5mesh', [[1, 0, 0], [0, 0, 1], [0, -1, 0]], (-.1601, .8, -1.2411), 1.04134, None)
+HELD_PDA = [('models/md5/items/pda_world/worldpda.md5mesh', [[-.60832, .37545, .69928], [.72757, .61585, .30228], [-.31716, .69265, -.6478]], (2.5021, -1.7128, 6.8392), .61626, GUI2),
+            ('models/md5/chars/receptionist/marscity/receptioncin1_smallpda.md5mesh', [[.36367, .90552, .21859], [.88543, -.40893, .22088], [.2894, .11322, -.95049]], None, .8, GUI2)]
+HELD_MG = ('models/md5/weapons/machinegun_world/worldmachinegun.md5mesh', [[.14803, -.83894, .52371], [.87401, .35878, .32769], [-.46281, .40922, .78635]], (9.0539, -19.5152, 46.7469), .84949, None, (1,))
+HELD_PISTOL = ('models/md5/weapons/pistol_world/worldpistol.md5mesh', [[.89079, -.23152, .39102], [.07237, .92178, .38091], [-.44862, -.31101, .83786]], (9.9384, -19.1448, 45.8507), .90115, None, (2,))
+HELD_SHOTGUN = ('models/md5/weapons/shotgun_world/worldshotgun.md5mesh', [[.00754, .92628, .37676], [-.95848, -.1007, .26677], [.28505, -.36313, .88706]], (16.3211, -20.8872, 45.8331), 1.1025, None, (1, 5, ((-2, 4.2, 3.2), (2, 10.9, 6.94))))
 
 # file: module, function, argument, texture size, how rusty, collision boxes, extra panels, materials {variant: original names}, colours
 COM = 'models/mapobjects/com/modconsole'
@@ -282,24 +280,22 @@ def bake(name, scale):
         return
     f = 'mod/'+p['path']; os.makedirs(os.path.dirname(f), exist_ok=True); lwo.COLOURS.update(FLARES)
     (ase if f.endswith('.ase') else lwo).write(f, out+[lwo.collision(p['solid'])])
-    for file, joints, R, t, k, gui, *more in p.get('held', ()): held('mod/'+file, joints, np.array(R), np.array(t), k, gui, out, *more)
+    for x in p.get('held', ()): held(x, out)
 
 def rigged(path, joints, surfs):
     """writes a .md5mesh whose parts move on their own joints"""
     import md5
     m = md5.Mesh.__new__(md5.Mesh); m.names, m.parents, m.pos, q = [list(x) for x in zip(*joints)]; m.pos = np.array(m.pos, 'f8'); m.quat = md5.full_quat(np.array(q, 'f8')); m.write(path, surfs, 'tools/models/props/build.py')
 
-def held(path, joints, R, t, k, gui, parts, own=None, sprites=()):
-    """the same model as .md5mesh, for things that people hold or sit on: turned by R, scaled by k, moved by t, all of it on the last joint, or on joint own[0] and the vertexes inside the box own[2] on joint own[1]. sprites are muzzle flashes: material, three corners, joint. joints and place are the game's own, its animations need them"""
-    import md5
-    m = md5.Mesh.__new__(md5.Mesh); m.names, m.parents, m.pos, q = [list(x) for x in zip(*joints)]; m.pos = np.array(m.pos, 'f8'); m.quat = md5.full_quat(np.array(q, 'f8')); surfs = []
+def held(place, parts):
+    """the same model as .md5mesh on the joints of the game's own, which its animations need. place is one of HELD_ above: turned by R, scaled by k, moved by t, all of it on the last joint, or on joint own[0] and the vertexes inside the box own[2] on joint own[1]"""
+    import game
+    file, R, t, k, gui, *own = place; own = own[0] if own else None; m = game.mesh(file); t = m.pos[-1] if t is None else np.array(t); surfs = []; path = 'mod/'+file
     for mat, P, N, U, T in parts:
-        W = np.zeros((len(P), len(joints))); W[:, own[0] if own else -1] = 1
+        W = np.zeros((len(P), len(m.names))); W[:, own[0] if own else -1] = 1
         if own and len(own) > 1: q = np.asarray(P); q = ((q > own[2][0]) & (q < own[2][1])).all(1); W[q] = 0; W[q, own[1]] = 1
-        surfs.append((gui or mat if 'gui' in mat.lower() else mat, np.asarray(P)@R.T*k+t, np.stack([U[:, 0], 1-U[:, 1]], 1), np.asarray(T)[:, ::-1], W))   # this format wants clockwise triangles and v pointing down
-    for mat, a, b, c, j in sprites:   # a = picture's top left, b = bottom left, c = bottom right
-        a, b, c = (np.array(v, 'f8') for v in (a, b, c)); W = np.zeros((4, len(joints))); W[:, j] = 1; surfs.append((mat, np.array([a, b, c, a+c-b]), np.array([(0., 0), (0, 1), (1, 1), (1, 0)]), np.array([(2, 1, 0), (2, 0, 3)]), W))
-    os.makedirs(os.path.dirname(path), exist_ok=True); m.write(path, surfs, 'tools/models/props/build.py')
+        surfs.append((gui or mat if 'gui' in mat.lower() else mat, np.asarray(P)@np.array(R).T*k+t, np.stack([U[:, 0], 1-U[:, 1]], 1), np.asarray(T)[:, ::-1], W))   # this format wants clockwise triangles and v pointing down
+    os.makedirs(os.path.dirname(path), exist_ok=True); m.write(path, surfs+game.flashes(m), 'tools/models/props/build.py')
 
 def texture(name, scale):
     import dds, skin
@@ -331,8 +327,11 @@ def decls():
 def main():
     if len(sys.argv) < 2: sys.exit(__doc__)
     if sys.argv[1] == '--step': return globals()[sys.argv[2]](sys.argv[3], int(sys.argv[4]))
+    if '--game' in sys.argv: i = sys.argv.index('--game'); os.environ['D3R_GAME'] = os.path.abspath(''.join(sys.argv[i+1:i+2])); del sys.argv[i:i+2]   # the steps inherit it
+    if len(sys.argv) < 2: sys.exit(__doc__)
     work = os.path.abspath(sys.argv[1]); scale = int(sys.argv[2]) if len(sys.argv) > 2 else 1
     if work.startswith(os.path.dirname(HERE)): sys.exit('choose a work folder outside the repository')
+    if any(PROPS[n].get('held') or PROPS[n].get('rig') for n in sys.argv[3:] or PROPS): import game; game.packs()   # stops here, not after an hour, without the game
     os.makedirs(work, exist_ok=True); os.chdir(work)
     for n in sys.argv[3:] or PROPS:
         for step in ('bake', 'texture'): subprocess.run([sys.executable, os.path.abspath(__file__), '--step', step, n, str(scale)], check=True)

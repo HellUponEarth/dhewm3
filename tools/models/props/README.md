@@ -1,7 +1,9 @@
 # High detail Mars City props
 
-`python3 build.py WORKDIR [scale] [prop...]` models, bakes and textures the props in `PROPS` and writes a mod tree in
-`WORKDIR/mod`. Needs the Python packages bpy, numpy, scipy and pillow. No game data is read.
+`python3 build.py WORKDIR [scale] [prop...] [--game DIR]` models, bakes and textures the props in `PROPS` and writes a mod tree in
+`WORKDIR/mod`. Needs the Python packages bpy, numpy, scipy and pillow. `chair2`, `pda`, the weapons,
+`swinglight_long` and `storagecabinet` move with the game's animations: `--game "D:/GOGGames/DOOM 3"` names the player's own copy of Doom 3, from
+which `game.py` reads their joints and muzzle flashes. No other prop needs the game, and no game data is in the repository.
 
 - `city_doors.py`, `lift.py`, `gates.py`: doors. `storage.py`, `seating.py`, `furniture.py`, `office.py`, `desk.py`,
   `machines.py`, `consoles.py`, `vending.py`, `washroom.py`, `wallgear.py`, `supplies.py`, `weapons.py`, `pickups.py`: everything else.
