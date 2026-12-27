@@ -1487,6 +1487,15 @@ void idSoundWorldLocal::ReadFromSaveGame( idFile *savefile ) {
 			// next command
 			savefile->ReadInt( channel );
 		}
+
+		// Code Modification - Silent Savegames: a game that was saved with sound off marks channels as playing but names no
+		// sound for them, and the first light that flickers with one crashed
+		for ( int k = 0; k < SOUND_MAX_CHANNELS; k++ ) {
+			if ( !def->channels[k].soundShader ) {
+				def->channels[k].triggerState = false;
+			}
+		}
+		// End of Code Modification - Silent Savegames
 	}
 
 	if ( session->GetSaveGameVersion() >= 17 ) {
