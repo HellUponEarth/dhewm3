@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - HDR Output: whole file is new.
 // Display values (sRGB like, 1 = paper white) to what an HDR monitor takes.
 const float HDR_PQ		= 1.0;	// HDR10: Rec. 2020, SMPTE ST 2084

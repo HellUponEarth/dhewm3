@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Things that Doom 3 only paints on flat walls: electrical boxes and the ceiling light. They are wall panels: x points out of the wall, y runs along the picture, z up, and the rim at x = 0 fills the picture exactly."""
 from kit import *
 from office import X, Y, Z

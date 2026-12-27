@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Rebuilds the rock walls of Mars City's hangar as real geometry.
 
 The hangar's rock is one model of the game (models/mapobjects/hangar/hangar1b.lwo): 489 triangles for a canyon 3,000 units

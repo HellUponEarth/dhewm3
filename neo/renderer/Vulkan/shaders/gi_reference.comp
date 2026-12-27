@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Lumen GI: the yardstick (r_vkGIReference 1): the indirect light of every gather pixel by brute force. Random
 // paths with the same ray tracing world, materials and lights as the real time passes, but no cache, no

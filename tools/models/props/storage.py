@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """File cabinet and shipping crates. The cabinet is modelled facing +x; build.py turns it to face -y."""
 from kit import *
 X, Z = (1, 0, 0), (0, 0, 1)

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Draws the pictures of the blood that gets carried around, and packs them for the game.
 
     python3 tracks.py OUT.pk4 [--preview PICTURE.png]

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Glass Reflections: the body of a window (r_vkGlassDetail): what is behind the pane, bent by the
 // glass and blurred where it is frosted, and the dirt on it, lit by the light that reaches the pane from both sides.
 // Everything is laid out in object space units (about 2.5 cm), so it sticks to a moving door.

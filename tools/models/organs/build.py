@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Builds the organs that fall out of torn bodies ( neo/game/Organs.h ): model, skeleton, textures, material and defs.
 #
 #   python build.py <mod folder> [organ ...]             all organs when none is named; about a minute each
@@ -310,10 +312,12 @@ def write_textures(out, name, maps):
 
 def write_decls(out):
     """one def and one material for each organ in the folder; built organs keep theirs when only some are built again"""
-    defs = '// The organs of the monsters, written by tools/models/organs/build.py ( CC BY-NC-SA 4.0 ), used by neo/game/Organs.cpp.\n' \
+    head = '// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster\n' \
+           '// SPDX-License-Identifier: CC-BY-NC-SA-4.0\n'
+    defs = head + '// The organs of the monsters, written by tools/models/organs/build.py ( CC BY-NC-SA 4.0 ), used by neo/game/Organs.cpp.\n' \
            '// "points": how many soft points the lump and its vessel have, then the radius of each\n\n'
-    mats = '// The organs of the monsters, written by tools/models/organs/build.py ( CC BY-NC-SA 4.0 )\n\n'
-    skins = '// The organs of monsters with green blood, written by tools/models/organs/build.py ( CC BY-NC-SA 4.0 )\n\n'
+    mats = head + '// The organs of the monsters, written by tools/models/organs/build.py ( CC BY-NC-SA 4.0 )\n\n'
+    skins = head + '// The organs of monsters with green blood, written by tools/models/organs/build.py ( CC BY-NC-SA 4.0 )\n\n'
     for name in shapes.ORGANS:
         try:
             shape = open(os.path.join(out, GAME, name + '.txt')).read().strip()

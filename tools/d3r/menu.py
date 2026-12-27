@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 menu.py - remasters the main menu and the in-game pause menu for 1080p and above, on the player's own copy
 of the game. Doom 3 lays its menus out on a 640x480 grid with 4:3 pictures and 12 pixel letters.

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Rebuilds the shape that id sculpted for a monster from its normal map, as real geometry on the original skeleton.
 
 A Doom 3 normal map holds the surface directions of a sculpt of several hundred thousand polygons, stored relative to the

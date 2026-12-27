@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Stage 6: fog and blend lights (RB_FogPass, RB_BlendLight of the old
 // renderer). Two textures with object space texgen planes, evaluated per pixel:

@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # The new Vulkan renderer
 
 dhewm3's renderer is a GPU-driven Vulkan pipeline. It was built next to the old OpenGL renderer over

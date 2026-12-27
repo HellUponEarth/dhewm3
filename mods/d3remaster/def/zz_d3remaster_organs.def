@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
 // The organs of the monsters, written by tools/models/organs/build.py ( CC BY-NC-SA 4.0 ), used by neo/game/Organs.cpp.
 // "points": how many soft points the lump and its vessel have, then the radius of each
 

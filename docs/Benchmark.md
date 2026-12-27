@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Benchmark
 
 Measures what each drawing step costs the graphics card in the heavy places of a level, the same way every time.

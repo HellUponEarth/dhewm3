@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Skin subsurface scattering
 
 > **Vulkan renderer (stage 12):** the scattering runs as two compute passes after deferred lighting

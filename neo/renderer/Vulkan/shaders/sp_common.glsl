@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Lumen GI: what the screen probe passes share (r_vkGIMode 1, the final gather in the style of
 // Unreal Engine's Lumen; written from its published description, no code of it).
 //

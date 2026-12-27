@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Builds the wall panels: python3 make_panels.py WORKDIR [scale] [panel ...]
 
 Same steps and Python packages as ../props/build.py, the files end up in WORKDIR/mod. No game data is read. The engine

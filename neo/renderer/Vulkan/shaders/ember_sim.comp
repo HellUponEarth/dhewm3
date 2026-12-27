@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Particles: the embers of burning bodies (vk_embers.cpp). One invocation
 // per ember: from its birth place and age it works out where the ember has risen to (a slowing rise, a drift

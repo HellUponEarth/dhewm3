@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
 // d3remaster overlay: subtitles for PDA audio logs and videos, and the labels of the map screen.
 // Drawn by the game code (idRemasterHud) over the HUD and the PDA. Our own file, no id content.
 // With hud_anchor 1 the subtitle box keeps its shape and sits at the bottom center of any screen;

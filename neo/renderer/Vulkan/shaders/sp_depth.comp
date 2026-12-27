@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Lumen GI: the pyramid the screen traces walk through: the nearest surface of 2x2, 4x4, 8x8 and 16x16
 // pixels as 1 / view distance, which is linear on screen (0 = nothing there). The culling pass has a pyramid of

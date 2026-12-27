@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Puts the decals into the G-buffer, before any light is added. Each pixel looks through the decals of its block. Pixels in
 // blocks without decals, which are most, cost one read of the distance and one of the block.

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Keeps the screens of remade models readable. The game draws an ammo counter or a computer screen on a flat piece of the
 model, so whatever the new shape puts in front of that piece hides it.
 

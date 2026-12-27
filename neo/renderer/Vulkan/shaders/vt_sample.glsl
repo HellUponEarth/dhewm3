@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 12: virtual texture sampling and feedback for the material
 // pass (material_eval.glsl). The includer declares textures2D / samplers (material_common.glsl) and a
 // push constant block "parms" with vtCache, vtLayers, vtFeedbackWidth, vtFeedbackScale, vtLodBias, vtFlags.

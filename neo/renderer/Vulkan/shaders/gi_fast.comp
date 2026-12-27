@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Fast GI: the gather of r_vkGIMode 2, after the talk "Fast as Hell: idTech 8 Global Illumination" (Tiago
 // Sousa, SIGGRAPH 2025; the idea, none of its code). Like gi_gather.comp it traces one ray per gather pixel and shades

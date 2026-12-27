@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Depth Reuse: the visibility buffer's depth into the view's depth buffer, so that walls, props and
 // monsters aren't rasterized a second time for the passes that follow (smoke, glass, decals, particles).

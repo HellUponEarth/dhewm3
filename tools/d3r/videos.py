@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 videos.py - remasters Doom 3's and Resurrection of Evil's video files for the D3R mod: the intro, the
 logos, the transmissions and PDA discs, and the clips on screens inside the levels.

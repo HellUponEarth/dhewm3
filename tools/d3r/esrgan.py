@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Code Modification - Remaster AI Upscaler
 """
 esrgan.py - Real-ESRGAN 4x upscaling for d3remaster.py, run by the tool itself.

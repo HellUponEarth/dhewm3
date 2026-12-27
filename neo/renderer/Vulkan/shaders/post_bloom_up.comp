@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Stage 9: bloom, dual Kawase upsample. Eight taps of the smaller
 // level (four a source texel away along the axes, four diagonal at half that, weighted 1 and 2), plus this

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Volumetric Gas: the light inside the gas, one sample per 2x2x2 cells: the level's lights with ray
 // traced shadows and the smoke's own shadow, and the irradiance volumes. A block is lit again every few frames.

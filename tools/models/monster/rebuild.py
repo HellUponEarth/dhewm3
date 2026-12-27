@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """High detail monsters and characters for Doom 3, made from the player's own copy of the game.
 
 python rebuild.py --game "D:/GOGGames/DOOM 3" --d3r WORK --out zz_d3r_monsters.pk4 [--only imp] [--jobs 4]

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 6: ray traced shadows shared by the deferred lighting pass
 // (lighting.comp) and the forward interaction pass (forward_interaction.frag): the scene buffers an alpha
 // tested candidate hit reads, the TLAS, and Doom 3's specular table. The including shader declares

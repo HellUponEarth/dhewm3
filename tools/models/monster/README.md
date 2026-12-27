@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # High detail monsters
 
 `python3 rebuild.py --game "DOOM 3 folder" --d3r WORK --out zz_d3r_monsters.pk4` makes dense versions of the player's own

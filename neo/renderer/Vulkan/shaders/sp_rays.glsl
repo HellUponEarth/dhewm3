@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Lumen GI: one ray of the bounce light: through the depth buffer as far as that knows the way, then through
 // the ray tracing world, its light from the radiance cache. Shared by the screen probes (sp_trace.glsl) and the fast
 // gather (gi_fast.comp). Needs viewDepth, ids, gNormal, gEmissive, gAlbedo, pyramid, gParams, RAY_WORLD, RAY_MISS and

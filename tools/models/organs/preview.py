@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 # A picture of built organs, to look at them without the game: python preview.py <mod folder> <picture> <organ> [yaw]
 import os
 import re

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Canteen table and chair, refrigerator, small cart, weapon rack, monitors that hang from walls and ceilings, and the ceiling gun. They face -y; the gun points to -x."""
 import random
 from kit import *
@@ -183,8 +185,8 @@ def locker():
 
 def shutter(parts):
     """the locker as the game animates it: the body on the root joint, eight real slats that bend round joint8 as they roll up. The slats keep the game's own material and picture layout, so every skin still shows its own lettering"""
-    import numpy as np
-    H = [86.7, 76.7, 66.5, 56.2, 45.9, 35.6, 25.3, 14.9]; J = [('origin', -1, (0, 0, 0), (-.5,)*3), ('joint9', 0, (-13.4, 0, 86.6), (-.5,)*3)]+[('joint%d' % (8-i), i+1, (14, 0, z), (-.5,)*3) for i, z in enumerate(H)]
+    import numpy as np, game
+    m = game.mesh('models/md5/environments/storagecabinet.md5mesh'); H = m.pos[2:, 2]; J = list(zip(m.names, m.parents, m.pos, m.quat[:, :3]))   # joints: origin, joint9 behind the door, joint8 to joint1 down its front
     out = []
     for mat, P, N, U, T in parts: P, N = (np.stack([-v[:, 1], v[:, 0], v[:, 2]], 1) for v in (np.asarray(P), np.asarray(N))); W = np.zeros((len(P), 10)); W[:, 0] = 1; out.append((mat, P, np.stack([U[:, 0], 1-U[:, 1]], 1), np.asarray(T)[:, ::-1], W))
     prof = []; pitch = 10.29
@@ -203,6 +205,6 @@ def shutter(parts):
     P = np.concatenate([p[0] for p in parts]); U = np.concatenate([p[1] for p in parts]); o = np.cumsum([0]+[len(p[0]) for p in parts]); want = [(1, 0, 0), (-1, 0, 0), (0, -1, 0), (0, 1, 0)]; T = []
     for (p, u, t), k, d in zip(parts, o, want):
         n = np.cross(p[t[:, 1]]-p[t[:, 0]], p[t[:, 2]]-p[t[:, 0]]).sum(0); T.append((t if n@np.array(d) < 0 else t[:, ::-1])+k)   # clockwise
-    T = np.concatenate(T); W = np.zeros((len(P), 10)); h = np.array(H); z = np.clip(P[:, 2], h[-1], h[0]); i = np.clip(np.searchsorted(-h, -z, 'right')-1, 0, 6); f = (h[i]-z)/(h[i]-h[i+1]); r = np.arange(len(P)); W[r, 2+i] = 1-f; W[r, 3+i] += f; W[W < .002] = 0; W /= W.sum(1, keepdims=True)
+    T = np.concatenate(T); W = np.zeros((len(P), 10)); h = H; z = np.clip(P[:, 2], h[-1], h[0]); i = np.clip(np.searchsorted(-h, -z, 'right')-1, 0, 6); f = (h[i]-z)/(h[i]-h[i+1]); r = np.arange(len(P)); W[r, 2+i] = 1-f; W[r, 3+i] += f; W[W < .002] = 0; W /= W.sum(1, keepdims=True)
     out.append(('textures/object/storagecabdoor', P, U, T, W)); S = np.zeros((4, 10)); S[:2, 9] = 1; S[2:, 1] = 1
     out.append(('textures/common/shadow', np.array([(14., -36, 15), (14, 26, 15), (-13.5, 26, 86.5), (-13.5, -36, 86.5)]), np.array([(0., 1), (1, 1), (1, 0), (0, 0)]), np.array([(0, 1, 2), (0, 2, 3)]), S)); return J, out

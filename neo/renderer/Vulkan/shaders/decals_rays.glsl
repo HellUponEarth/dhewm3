@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Blood and bullet holes where a ray ends, so that they are in the reflections and give the bounce light their color.
 // Included by gi_trace.glsl.
 //

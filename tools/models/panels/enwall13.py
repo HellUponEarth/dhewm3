@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The column of four blocks (textures/enpro/enwall13*): 40 wide, 160 high, up to 7 deep. Modelled facing +x with its
 rim at x = 0, y from 0 to 40, z from 0 to 160, because the engine sets it into the wall (neo/renderer/WallPanels.h)."""
 from kit import *

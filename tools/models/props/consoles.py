@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Control consoles that stand in rows along the walls of the command rooms, and the computer cart. They face -y.
 A console is one outline drawn at several rays (its two ends, and every bend between them); the controls are small modules laid on its flat faces."""
 import random

@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # The horror director
 
 `neo/game/Horror.cpp` decides when a scare may happen, `neo/game/Scares.cpp` holds the scares. The copies in `neo/d3xp`

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
 // d3remaster gore particles (our own art: CC BY-NC-SA 4.0). Used when g_goreTextures is 1.
 // gravity here is half the acceleration (the particle falls gravity * t * t units). Without
 // "world" it pulls along the emitter's -z axis, not down.

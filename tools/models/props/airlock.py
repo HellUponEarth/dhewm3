@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The airlock of Mars City Underground. Sizes are the originals', so that its doors, locks and screens still fit."""
 from kit import *
 from office import rr, X, Y, Z

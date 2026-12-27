@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 blood.py - remakes the blood that Doom 3's mappers put on walls and floors (splats, smears, hand and foot prints, bloody
 writing, the pentagram, running blood), from the player's own copy of the game.

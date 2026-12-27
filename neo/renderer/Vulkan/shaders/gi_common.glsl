@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 7: what the global illumination and volumetric fog passes share.
 //
 //  - the world light grid: camera centered cascades of 16^3 cells, each listing the lights that touch it,

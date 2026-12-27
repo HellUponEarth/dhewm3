@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 4: compute material evaluation (deferred texturing). Each
 // workgroup shades one 8x8 tile from its material type's list. A pixel's triangle comes from the
 // visibility buffer; position, texture coordinates, tangent frame and vertex color are interpolated with
@@ -115,6 +117,8 @@ vec4 ApplyBlendLayers( Surface surf, vec3 world, vec2 st, vec2 stdx, vec2 stdy,
 
 // Code Modification - Wet Rooms: standing water and drips. World space, so they run across the tiles of a floor and stay
 // where they are. The material decides how much (VK_MaterialLook, or its "wetness" keyword)
+// After a hash by David Hoskins, "Hash without Sine": https://www.shadertoy.com/view/4djSRW
+// Copyright (c) 2014 David Hoskins, MIT license, see README.md
 float WetHash( vec2 p ) {
 	p = fract( p * vec2( 0.1031, 0.1030 ) );
 	p += dot( p, p.yx + 33.33 );

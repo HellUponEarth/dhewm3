@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Remaster Liquids (Vulkan): GLSL version of mods/d3remaster/glprogs/d3remaster_liquid.vfp,
+// Code Modification - Remaster Liquids (Vulkan): the program that materials name d3remaster_liquid.vfp,
 // which the Vulkan renderer can't run. Drawn as the postProcessOverlay of a lava, slime, blood or water
 // surface: reads the liquid back from _currentRender at an offset made of the interactive ripple field
 // (_liquidRipples, r_liquidSim 1 + r_liquidRipples) and two drifting layers of a normal map, lets ripple

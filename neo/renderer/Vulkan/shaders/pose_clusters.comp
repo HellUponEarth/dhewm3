@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Posed Clusters: the bounding sphere and normal cone of each cluster of an animated model, from the
 // vertexes that skin.comp just posed. cluster_cull.comp needs them to skip the parts of a monster that face away, are

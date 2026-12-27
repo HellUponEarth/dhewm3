@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer: the visibility buffer mesh shader. One workgroup draws one
 // cluster: a meshoptimizer meshlet (<= 64 vertexes, <= 124 triangles) or a linear run of 64 triangles.
 // Triangles that face away, are outside the view or cover no pixel center are culled here, so the

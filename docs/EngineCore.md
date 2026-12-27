@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Engine core: jobs, memory, SIMD math, frame pipelining, streaming
 
 This document covers the engine services under the renderer and the game: the job system, the memory
