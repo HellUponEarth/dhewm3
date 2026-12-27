@@ -47,7 +47,8 @@ SHADERS = {     # volume dB, distances in metres
     'scream': (6, 4, 60), 'gasp': (-4, 1, 16),
     'horror_voice_hello': (0, 1, 12), 'horror_voice_here': (0, 1, 12), 'horror_voice_behind': (0, 1, 12),
     'horror_drag': (0, 5, 40), 'horror_light_dies': (-6, 1, 12),
-    'gurgle': (0, 1.5, 24), 'gurgle_deep': (1, 2, 28),
+    # quieter than the monsters' idle sounds: they last for seconds, and as loud as a death cry they drown everything
+    'gurgle': (-14, 1.5, 24), 'gurgle_deep': (-13, 2, 28),
 }
 
 

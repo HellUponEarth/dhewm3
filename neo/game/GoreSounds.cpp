@@ -37,8 +37,8 @@ static idCVar g_goreSounds( "g_goreSounds", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR
 	"tearing flesh, breaking bones, dripping blood and dying breaths can be heard (needs the gore sound pack)" );
 static idCVar g_goreSoundVolume( "g_goreSoundVolume", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"louder or quieter gore sounds, in decibels", -30.0f, 12.0f );
-static idCVar g_gurgleChance( "g_gurgleChance", "0.6", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"how many of the monsters that die with their head on gurgle until they are gone (0 = none, 1 = all)", 0.0f, 1.0f );
+static idCVar g_gurgleOdds( "g_gurgleOdds", "0.05", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"how many of the monsters that die with their head on gurgle until they are gone, one a minute at most (0 = none, 1 = all)", 0.0f, 1.0f );
 static idCVar g_goreSoundsDebug( "g_goreSoundsDebug", "0", CVAR_GAME | CVAR_BOOL, "print every gore sound" );
 
 struct goreSoundKind_t {
@@ -61,8 +61,8 @@ static const goreSoundKind_t kinds[GORE_NUM_SOUNDS] = {
 	{ "d3r_gore_drip_metal",	140,	3,	450.0f },
 };
 
-static const int	MAX_GURGLES		= 2;		// a room full of them is a noise, two are a horror
-static const int	GURGLE_WAIT		= 6000;		// no longer than this for a place among them
+static const int	GURGLE_PAUSE	= 60000;	// between two of them: rare, or it is only a noise
+static const int	GURGLE_WAIT		= 6000;		// no longer than this for the player to come near
 static const float	GURGLE_RANGE	= 1400.0f;
 
 idGoreSounds	goreSounds;
@@ -91,6 +91,7 @@ static bool Louder( const idSoundShader *shader, soundShaderParms_t &parms ) {
 
 idGoreSounds::idGoreSounds( void ) {
 	rnd.SetSeed( 0x50e5eed );
+	nextGurgle = 0;
 	memset( nextTime, 0, sizeof( nextTime ) );
 }
 
@@ -100,6 +101,7 @@ void idGoreSounds::Clear( void ) {
 		playing[i].Clear();
 	}
 	gurgles.Clear();
+	nextGurgle = 0;
 }
 
 bool idGoreSounds::Enabled( void ) {
@@ -195,10 +197,11 @@ Things that bleed red and have a throat. A def can name its own sound with "snd_
 ================
 */
 void idGoreSounds::Dying( idAI *body, int deathSound ) {
-	if ( !Enabled() || idGoreManager::BloodOf( body ) != BLOOD_RED || !body->spawnArgs.GetBool( "bleed" ) ||
-		rnd.RandomFloat() >= g_gurgleChance.GetFloat() ) {
+	if ( gameLocal.time < nextGurgle || !Enabled() || idGoreManager::BloodOf( body ) != BLOOD_RED || !body->spawnArgs.GetBool( "bleed" ) ||
+		rnd.RandomFloat() >= g_gurgleOdds.GetFloat() ) {
 		return;
 	}
+	nextGurgle = gameLocal.time + GURGLE_PAUSE;
 	gurgle_t &g = gurgles.Alloc();
 	g.body = body;
 	// it begins in the end of the cry
@@ -242,14 +245,12 @@ void idGoreSounds::Think( void ) {
 	if ( !gameLocal.isNewFrame ) {
 		return;
 	}
-	int breathing = 0;
 	for ( int i = gurgles.Num() - 1; i >= 0; i-- ) {
 		gurgle_t &g = gurgles[i];
 		idEntity *body = g.body.GetEntity();
 		const bool breathes = Enabled() && CanBreathe( body );
 		if ( g.endTime ) {
 			if ( breathes && gameLocal.time < g.endTime ) {
-				breathing++;
 				continue;
 			}
 			if ( body && gameLocal.time < g.endTime ) {
@@ -260,7 +261,7 @@ void idGoreSounds::Think( void ) {
 			gurgles.RemoveIndex( i );
 		}
 	}
-	for ( int i = 0; i < gurgles.Num() && breathing < MAX_GURGLES; i++ ) {
+	for ( int i = 0; i < gurgles.Num(); i++ ) {
 		gurgle_t &g = gurgles[i];
 		idEntity *body = g.body.GetEntity();
 		if ( g.endTime || gameLocal.time < g.startTime || !Hears( body->GetPhysics()->GetOrigin(), GURGLE_RANGE ) ) {
@@ -270,6 +271,5 @@ void idGoreSounds::Think( void ) {
 		const char *name = body->spawnArgs.GetString( "snd_gurgle", human ? "d3r_gore_gurgle" : "d3r_gore_gurgle_deep" );
 		const int length = Voice( body, name, SND_CHANNEL_VOICE2 );
 		g.endTime = gameLocal.time + Max( length, 1 );
-		breathing++;
 	}
 }
