@@ -7,7 +7,9 @@ are the same files. Single player only.
 
 The director waits for a moment that is quiet: no fight, no cutscene, no terminal or conversation, nobody friendly close
 by, no boss level, no level without monsters or with `"noscares" "1"` in its worldspawn, and not in the first minute and a half of a level. With `g_scares 1` something happens about every ten minutes
-of play. After a scare the same one rests for much longer than the others, so nothing becomes a pattern, and most of the
+of play. Nothing happens before the invasion:
+not in Mars City, not in Mars City Underground until the invasion has begun, and in the first level of Resurrection of Evil not
+before the first enemy (`IsPeace()`). Lamps don't fail there either, and that time doesn't count, so nothing piles up. After a scare the same one rests for much longer than the others, so nothing becomes a pattern, and most of the
 time nothing happens at all. The minutes played are kept in the config (`g_scareClock`), not in savegames, so loading an
 old game doesn't bring the same scares again.
 
