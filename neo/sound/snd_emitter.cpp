@@ -496,6 +496,7 @@ void idSoundEmitterLocal::Clear( void ) {
 	spatializedOrigin.Zero();
 	// Code Modification - Ray Traced Sound
 	portalBlocked = false;
+	portalPoints.SetNum( 0, false );
 	memset( (void *)&acoustics, 0, sizeof( acoustics ) );
 	// End of Code Modification - Ray Traced Sound
 

@@ -513,6 +513,7 @@ public:
 													// is not an open-portal path, distance will be > maxDistance
 	// Code Modification - Ray Traced Sound: what the rays found out about the way from this emitter to the listener
 	bool				portalBlocked;				// the portal chain goes through a closed door or a window
+	idList<idVec3>		portalPoints;				// where it leaves each area, the emitter's own first
 	emitterAcoustics_t	acoustics;
 	// End of Code Modification - Ray Traced Sound
 
@@ -569,7 +570,10 @@ public:
 typedef struct soundPortalTrace_s {
 	int		portalArea;
 	const struct soundPortalTrace_s	*prevStack;
-	bool	blocked;		// Code Modification - Ray Traced Sound: a closed door on the way to the next area
+	// Code Modification - Ray Traced Sound
+	bool	blocked;		// a closed door on the way to the next area
+	idVec3	point;			// where the sound leaves this area
+	// End of Code Modification - Ray Traced Sound
 } soundPortalTrace_t;
 
 class idSoundWorldLocal : public idSoundWorld {

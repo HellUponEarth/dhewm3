@@ -37,12 +37,16 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "sound/snd_local.h"
 #include "sound/snd_raytrace.h"
 
-// Off by default: the original sound stays as it was, and with 0 no thread runs and no level data is copied.
+// On by default (user's choice). With 0 the original sound plays, no thread runs and no level data is copied.
 // Costs when on, on its own thread: a few ms of one CPU core s_rtUpdateHz times a second. Main thread: copying
 // the level's triangles in the first moments of a level (RT_COPY_TRIS per frame), then well under 0.1 ms.
 // Memory: about 60 bytes per triangle of the level.
-static idCVar s_rayTracing( "s_rayTracing", "0", CVAR_SOUND | CVAR_BOOL | CVAR_ARCHIVE,
+static idCVar s_rayTracing( "s_rayTracing", "1", CVAR_SOUND | CVAR_BOOL | CVAR_ARCHIVE,
 	"trace sound through the level: walls and doors muffle it, it bends around corners, rooms echo by their size and materials; 0 = original sound" );
+// Configs archive every cvar, so the new default would never reach an existing config: this moves older ones once.
+// Turning it off afterwards sticks.
+static idCVar s_rtVersion( "s_rtVersion", "0", CVAR_SOUND | CVAR_INTEGER | CVAR_ARCHIVE | CVAR_NOCHEAT,
+	"internal: version of the ray traced sound defaults this config was moved to" );
 static idCVar s_rtOcclusion( "s_rtOcclusion", "1", CVAR_SOUND | CVAR_BOOL | CVAR_ARCHIVE,
 	"ray traced sound: walls and doors muffle the sounds behind them" );
 static idCVar s_rtReverb( "s_rtReverb", "1", CVAR_SOUND | CVAR_BOOL | CVAR_ARCHIVE,
@@ -219,6 +223,23 @@ void idSoundTracer::WaitUntilIdle( void ) {
 
 /*
 ===============
+idSoundTracer::WindowOnTheWay
+
+Follows the portals like the original sound system does. Only glass counts: the corners and crates that the
+straight lines between the portals cut through don't close an opening, and doors block their portal themselves.
+===============
+*/
+bool idSoundTracer::WindowOnTheWay( const idAcousticScene &scene, const idVec3 &source, const idVec3 *points, int numPoints, const idVec3 &listener ) {
+	for ( int i = 0; i <= numPoints && numPoints > 0; i++ ) {
+		if ( scene.GlassBetween( i ? points[i-1] : source, i < numPoints ? points[i] : listener ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+===============
 idSoundTracer::RunUpdate
 
 The tracer thread's work. The back half and the job belong to it until busy is false again.
@@ -241,6 +262,7 @@ void idSoundTracer::RunUpdate( void ) {
 		half.listener.Trace( half.scene, jobListener, jobRays, jobBounces, jobAbsorption, jobSeed );
 		for ( int i = 0; i < half.sources.Num(); i++ ) {
 			half.listener.TracePath( half.scene, half.sources[i].origin, false, jobSeed * 31 + i, half.sources[i].path );
+			half.sources[i].window = WindowOnTheWay( half.scene, half.sources[i].origin, half.sources[i].portalPoints, half.sources[i].numPortalPoints, jobListener );
 		}
 	}
 	jobMsec = Max( 0.0001, Sys_MillisecondsPrecise() - start );
@@ -326,8 +348,11 @@ static int AcousticMaterial( const idMaterial *shader ) {
 		return ACOUSTIC_MAT_SKY | ACOUSTIC_TWOSIDED;
 	}
 	if ( shader->Coverage() == MC_TRANSLUCENT ) {
-		// windows; every other translucent surface is a glow, a decal, a liquid, smoke ...
-		return shader->GetSurfaceType() == SURFTYPE_GLASS && shader->GetSort() != SS_DECAL ? ACOUSTIC_MAT_GLASS | ACOUSTIC_TWOSIDED : -1;
+		// Windows; every other translucent surface is a glow, a decal, a liquid, smoke ... Some of id's window
+		// materials don't have the surface type (textures/sfx/mc_medglass, vpalphaglass), only the name.
+		const bool pane = shader->GetSurfaceType() == SURFTYPE_GLASS
+			|| ( idStr::FindText( shader->GetName(), "glass", false ) >= 0 && ( shader->GetContentFlags() & CONTENTS_SOLID ) );
+		return pane && shader->GetSort() != SS_DECAL && !shader->TestMaterialFlag( MF_POLYGONOFFSET ) ? ACOUSTIC_MAT_GLASS | ACOUSTIC_TWOSIDED : -1;
 	}
 	if ( shader->Coverage() != MC_OPAQUE || shader->GetSort() == SS_DECAL ) {
 		return -1;		// grates and fences
@@ -445,6 +470,22 @@ idAcousticMesh *idSoundTracer::FindMesh( const idRenderModel *model, int &triBud
 ================================================================================================
 */
 
+/*
+===============
+idSoundTracer::UpdateConfig
+
+When the sound system starts: the configs and the command line have been read, OpenAL's reverb isn't set up yet
+===============
+*/
+void idSoundTracer::UpdateConfig( void ) {
+	if ( s_rtVersion.GetInteger() < 1 ) {
+		s_rtVersion.SetInteger( 1 );
+		s_rayTracing.SetBool( true );
+		// the rooms' echoes play through it, many older configs have it off
+		idSoundSystemLocal::s_useEAXReverb.SetBool( true );
+	}
+}
+
 bool idSoundTracer::IsEnabled( void ) {
 	return s_rayTracing.GetBool();
 }
@@ -491,6 +532,7 @@ void idSoundTracer::Collect( idSoundWorldLocal *world ) {
 			continue;
 		}
 		a.target = source.path;
+		a.window = source.window;
 		if ( !a.valid ) {
 			a.path = a.target;
 		}
@@ -531,6 +573,7 @@ void idSoundTracer::EmitterUpdate( idSoundEmitterLocal *emitter ) {
 			return;
 		}
 		half.listener.TracePath( half.scene, emitter->origin, true, nextSerial, a.target );
+		a.window = WindowOnTheWay( half.scene, emitter->origin, emitter->portalPoints.Ptr(), emitter->portalPoints.Num(), half.listener.origin );
 		a.serial = ++nextSerial;
 		a.path = a.target;
 		a.valid = true;
@@ -653,6 +696,10 @@ void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 			half.sources[slot].emitter = i;
 			half.sources[slot].serial = def->acoustics.serial;
 			half.sources[slot].origin = def->origin;
+			half.sources[slot].numPortalPoints = Min( def->portalPoints.Num(), RT_MAX_PORTALS );
+			for ( int j = 0; j < half.sources[slot].numPortalPoints; j++ ) {
+				half.sources[slot].portalPoints[j] = def->portalPoints[j];
+			}
 		}
 		for ( int i = 0; i < half.sources.Num(); i++ ) {
 			world->emitters[ half.sources[i].emitter ]->acoustics.lastUpdate = updateCount;
@@ -706,14 +753,25 @@ void idSoundTracer::PrintInfo( const idSoundWorldLocal *world ) {
 		}
 		const acousticPath_t &p = e->acoustics.path;
 		const char *name = "";
+		const char *note = "";
+		channelAcoustics_t heard;
+		heard.gain = heard.gainHF = 1.0f;
 		for ( int j = 0; j < SOUND_MAX_CHANNELS; j++ ) {
-			if ( e->channels[j].triggerState && e->channels[j].soundShader ) {
-				name = e->channels[j].soundShader->GetName();
+			const idSoundChannel &chan = e->channels[j];
+			if ( chan.triggerState && chan.soundShader ) {
+				name = chan.soundShader->GetName();
+				if ( chan.parms.soundShaderFlags & ( SSF_GLOBAL | SSF_NO_OCCLUSION ) ) {
+					note = ", plays through walls by its sound shader";
+				} else {
+					ChannelAcoustics( e, chan.parms.minDistance, chan.parms.maxDistance, heard );
+				}
 				break;
 			}
 		}
-		common->Printf( "%4d: %5.1f m, straight %.4f %.4f %.4f, reflected %.4f %.4f %.4f%s  %s\n", i, e->realDistance,
-			p.direct[0], p.direct[1], p.direct[2], p.indirect[0], p.indirect[1], p.indirect[2], e->portalBlocked ? ", door closed" : "", name );
+		common->Printf( "%4d: %5.1f m, straight %.4f %.4f %.4f, reflected %.4f %.4f %.4f, heard at %.1f dB, treble %.1f dB%s%s  %s\n", i, e->realDistance,
+			p.direct[0], p.direct[1], p.direct[2], p.indirect[0], p.indirect[1], p.indirect[2],
+			20.0f * log10f( Max( 1e-4f, heard.gain ) ), 20.0f * log10f( Max( 1e-4f, heard.gain * heard.gainHF ) ),
+			e->portalBlocked ? ", door closed" : e->acoustics.window ? ", window" : "", note, name );
 	}
 }
 
@@ -746,12 +804,13 @@ static float DistanceFalloff( float distance, float minDistance, float maxDistan
 }
 
 void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float minDistance, float maxDistance, channelAcoustics_t &out ) const {
-	// an open doorway passes on this much even when no ray of the listener finds the way
+	// An open doorway passes on this much even when no ray of the listener finds the way. The level's portals
+	// also lead through windows, whose glass must not count as open.
 	static const float doorway[ACOUSTIC_BANDS] = { 0.10f, 0.05f, 0.015f };
 	// Most of the reflected sound arrives late and is heard as the room's reverb, which gets its share through
 	// the effect slot. This is the most that the early part adds to the sound itself, so something behind a
 	// pillar is still duller and quieter than in sight, also in a room that reflects nearly everything
-	static const float earlyPart[ACOUSTIC_BANDS] = { 0.50f, 0.35f, 0.20f };
+	static const float earlyPart[ACOUSTIC_BANDS] = { 0.35f, 0.18f, 0.07f };
 
 	const acousticPath_t &p = emitter->acoustics.path;
 	const float straight = DistanceFalloff( emitter->realDistance, minDistance, maxDistance );
@@ -771,7 +830,7 @@ void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float 
 	float reflectedMid = 0.0f, doorwayMid = 0.0f;
 	for ( int b = 0; b < ACOUSTIC_BANDS; b++ ) {
 		const float reflected = earlyPart[b] * p.indirect[b] / ( 1.0f + p.indirect[b] );
-		const float opening = otherRoom && !emitter->portalBlocked ? Max( 0.0f, doorway[b] - reflected ) : 0.0f;
+		const float opening = otherRoom && !emitter->portalBlocked && !emitter->acoustics.window ? Max( 0.0f, doorway[b] - reflected ) : 0.0f;
 		energy[b] = idMath::ClampFloat( 0.0f, 1.0f, p.direct[b] * straightEnergy + ( reflected + opening ) * aroundEnergy );
 		if ( b == ACOUSTIC_MID ) {
 			reflectedMid = reflected * aroundEnergy;
