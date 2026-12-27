@@ -481,6 +481,7 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 		} else {
 			// if we are updating shadows, the prelight model is no longer valid
 			light->lightHasMoved = true;
+			light->lastMovedFrameNum = tr.frameCount;	// Code Modification - Moving Lights
 			R_Interp_LightUpdate( this, light, rlight );	// Code Modification - Uncapped Frame Rate
 			R_FreeLightDefDerivedData( light );
 		}

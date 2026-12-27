@@ -203,6 +203,7 @@ public:
 
 	bool					lightHasMoved;			// the light has changed its position since it was
 													// first added, so the prelight model is not valid
+	int						lastMovedFrameNum;		// Code Modification - Moving Lights: lastModifiedFrameNum also counts new colors
 
 	float					modelMatrix[16];		// this is just a rearrangement of parms.axis and parms.origin
 

@@ -628,6 +628,12 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	return vLight;
 }
 
+// Code Modification - Moving Lights: the game changes things 60 times a second, the frames between two tics count as well
+static bool R_ChangedJustNow( int frameNum ) {
+	return tr.frameCount - frameNum <= 2 + R_Interp_FramesSinceTic();
+}
+// End of Code Modification - Moving Lights
+
 /*
 =================
 idRenderWorldLocal::CreateLightDefInteractions
@@ -784,6 +790,14 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 				continue;
 			}
 			// End of Code Modification - Single Area Interactions
+
+			// Code Modification - Moving Lights: a move throws away everything the light had. The crane of Mars City
+			// Underground carries eight lamps past 900 entities, and 98 of 100 pairs made here for them in each frame were
+			// only a note that the two don't touch. Such a note pays off when both stay where they are.
+			if ( culled && ( R_ChangedJustNow( ldef->lastMovedFrameNum ) || R_ChangedJustNow( edef->lastModifiedFrameNum ) ) ) {
+				continue;
+			}
+			// End of Code Modification - Moving Lights
 
 			//
 			// create a new interaction, but don't do any work other than bbox to frustum culling
