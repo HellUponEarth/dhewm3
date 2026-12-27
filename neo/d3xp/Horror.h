@@ -98,6 +98,8 @@ private:
 	bool					begun;						// the first frame of the level is over
 	bool					allowed;					// on this level
 	bool					peace;						// nothing has gone wrong on the base yet
+	int						peaceEnd;					// when that was seen to happen, 0 = not in this session
+	float					sentPeace;
 	int						company;					// NOT_ALONE, BOSS
 	bool					fighting;					// an attacker is near
 	float					tension;					// 0..2, rises in a fight, falls afterwards
@@ -119,6 +121,7 @@ private:
 	void					Begin( idPlayer *player );
 	bool					IsPeace( void ) const;
 	void					WatchPeace( void );
+	void					UpdatePeaceLight( void );
 	void					ReadClock( void );
 	void					WriteClock( void );
 	void					UpdateTension( idPlayer *player );

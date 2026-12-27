@@ -1291,7 +1291,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	// the lit image is written by the row: pixels per unit from the vertical field of view
 	c.penumbra[0] = 0.5f * vkl.renderHeight * view->projectionMatrix[5];
 	c.penumbra[2] = cvarSystem->GetCVarBool( "g_ownShadow" ) ? 26.0f : 0.0f;	// Code Modification - Own Shadow
-	c.penumbra[3] = r_vkLinearLight.GetBool()	// Code Modification - Lamp Overlap, First Level Light
+	c.penumbra[3] = r_vkLinearLight.GetBool()	// Code Modification - Lamp Overlap, Peace Light
 		? VK_Look_Value( view, r_vkLampOverlap.GetFloat(), Max( r_vkLampOverlap.GetFloat(), 0.8f ) ) : 0.0f;
 	c.penumbra[1] = r_vkShadowFilter.GetFloat() * vkl.renderHeight / 1080.0f;
 	// End of Code Modification - Shadow Filter
@@ -1357,7 +1357,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	if ( VK_GI_Active() ) {
 		c.options[0] |= VK_LIGHTING_GI;
 		c.options[2] = (uint32_t)VK_GI_GatherScale();
-		c.ssdo[3] = VK_Look_Value( view, r_vkGIIntensity.GetFloat(), Max( r_vkGIIntensity.GetFloat(), 0.4f ) );	// Code Modification - First Level Light
+		c.ssdo[3] = VK_Look_Value( view, r_vkGIIntensity.GetFloat(), Max( r_vkGIIntensity.GetFloat(), 0.4f ) );	// Code Modification - Peace Light
 	}
 	// End of Code Modification - Vulkan Renderer Stage 7
 	// Code Modification - Vulkan Renderer Stage 10: the path tracer writes the lit image instead of the

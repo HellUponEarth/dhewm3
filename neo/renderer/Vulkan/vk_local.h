@@ -1475,7 +1475,7 @@ void					VK_Post_Shutdown( void );
 // before the view's passes: true when the view goes through the post chain. Then the view is drawn at render
 // resolution into VK_Post_SceneRect() and its projection matrix carries this frame's jitter.
 bool					VK_Post_BeginView( const viewDef_t *view, bool historyView );
-// Code Modification - First Level Light: a dark look cvar as this view's level shows it. former = its value before the dark look
+// Code Modification - Peace Light: a dark look cvar as this view's level shows it. former = its value before the dark look
 float					VK_Look_Value( const viewDef_t *view, float value, float former );
 bool					VK_Post_Active( void );
 nvrhi::ITexture *		VK_Post_TonedView( int rect[4] );	// Code Modification - HDR Output: this frame's tone mapped 3D view, NULL = none
