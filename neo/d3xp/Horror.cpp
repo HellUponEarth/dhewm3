@@ -64,6 +64,7 @@ static const float	HORROR_FIGHT_DIST		= 1500.0f;	// an attacker further away has
 static const int	SCARE_CHECK_MSEC		= 500;
 static const int	SCARE_LEVEL_MSEC		= 90000;	// the start of a level belongs to the level
 static const float	SCARE_CALM				= 0.15f;	// tension: half a minute after a fight
+static const int	PEACE_FADE_MSEC			= 5000;		// how long the light takes to go when the invasion begins
 static const float	PEACE_GAP				= 4.0f;		// minutes without a scare once the invasion has begun
 static const float	SCARE_PATIENCE			= 2.5f;		// minutes that a scare may wait for its moment
 
@@ -81,6 +82,8 @@ idHorrorDirector::idHorrorDirector( void ) {
 	testLamp = false;
 	begun = allowed = fighting = false;
 	peace = true;
+	peaceEnd = 0;
+	sentPeace = -1.0f;
 	company = 0;
 	tension = 0.0f;
 	levelStart = nextScareCheck = nextPeaceCheck = 0;
@@ -303,6 +306,7 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 		Begin( player );
 	}
 	WatchPeace();
+	UpdatePeaceLight();
 	UpdateLamps();
 	UpdateFear( player );
 	Direct( player );
@@ -512,11 +516,31 @@ void idHorrorDirector::WatchPeace( void ) {
 		return;
 	}
 	peace = false;
+	peaceEnd = gameLocal.time;
 	// Like the start of a level. A scare that was due when an earlier game was left must not come right now.
 	levelStart = gameLocal.time;
 	due = Max( due, (float)now + PEACE_GAP );
 	if ( g_showScares.GetBool() ) {
 		gameLocal.Printf( "scare: the peace is over\n" );
+	}
+}
+
+/*
+================
+idHorrorDirector::UpdatePeaceLight
+
+Tells the renderer how much of the light from before the invasion is left (r_vkPeaceLight). A game that was saved after the
+invasion has no peaceEnd, so it is dark from its first frame.
+================
+*/
+void idHorrorDirector::UpdatePeaceLight( void ) {
+	float light = peace ? 1.0f : 0.0f;
+	if ( peaceEnd ) {
+		light = idMath::ClampFloat( 0.0f, 1.0f, 1.0f - (float)( gameLocal.time - peaceEnd ) / PEACE_FADE_MSEC );
+	}
+	if ( light != sentPeace ) {
+		cvarSystem->SetCVarFloat( "r_vkPeace", light );
+		sentPeace = light;
 	}
 }
 
