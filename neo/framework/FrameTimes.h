@@ -80,6 +80,11 @@ const char *RenderStep_Name( renderStep_t step );
 // A single model can cost more than all others together, so the slowest one is remembered by name. Main thread only.
 void		ViewStep_Model( const char *name, double ms );
 
+// The same for the render thread's scene step: what a model took there, and how much of it was copied for this frame alone
+// because its mesh isn't on the graphics card. Only counted while SlowLog_Measuring().
+bool		SlowLog_Measuring( void );
+void		SceneStep_Model( const char *name, double ms, size_t copiedBytes );
+
 // adds the time since the last call (or since it was made) to a step
 class idStepWatch {
 public:

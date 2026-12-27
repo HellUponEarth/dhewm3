@@ -1248,6 +1248,7 @@ void					VK_Skin_PrepareView( nvrhi::IBuffer *dynamicVertices );
 void					VK_Skin_Record( nvrhi::ICommandList *cmd );
 int						VK_Skin_ViewSurfaces( void );
 uint64_t				VK_Skin_PoolBytes( void );
+uint64_t				VK_Skin_UsedBytes( void );
 // vk_scene.cpp: where this view has the posed vertexes and the drawn indexes of a surface, false = it has none
 bool					VK_Scene_PosedMesh( const drawSurf_t *surf, uint32_t &firstVertex, uint32_t &firstIndex, uint32_t &numIndexes );
 // the vertexes of a surface for the CPU, posed now when the graphics card was going to do it

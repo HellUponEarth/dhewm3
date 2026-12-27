@@ -1580,7 +1580,15 @@ static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 }
 
 static int VK_SceneGeometry( const drawSurf_t *surf ) {
+	const bool measure = SlowLog_Measuring() && surf->space && surf->space->hModel;
+	const double start = measure ? Sys_MillisecondsPrecise() : 0.0;
+	const size_t vertexes = vks.dynamicVertices.size();
+	const size_t indexes = vks.dynamicIndexes.size();
 	const int geometry = VK_FindSceneGeometry( surf );
+	if ( measure ) {
+		SceneStep_Model( surf->space->hModel->Name(), Sys_MillisecondsPrecise() - start,
+			( vks.dynamicVertices.size() - vertexes ) * sizeof( idDrawVert ) + ( vks.dynamicIndexes.size() - indexes ) * sizeof( uint32_t ) );
+	}
 	if ( geometry >= 0 && surf->geo->deformedSurface ) {
 		vks.geometries[geometry].restVertex = VK_Decals_RestVertex( surf->geo );
 	}
@@ -2865,8 +2873,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			posed += p.keptVertex >= 0 && p.pose ? (uint32_t)p.tri->numVerts : 0;
 		}
 		// End of Code Modification - Monster Crowds
-		common->Printf( "GPU scene: %d surfaces, %u vertexes posed on the graphics card, mesh pool %.1f MB\n",
-			VK_Skin_ViewSurfaces(), posed, VK_Skin_PoolBytes() / ( 1024.0f * 1024.0f ) );
+		common->Printf( "GPU scene: %d surfaces, %u vertexes posed on the graphics card, mesh pool %.1f of %.1f MB\n",
+			VK_Skin_ViewSurfaces(), posed, VK_Skin_UsedBytes() / ( 1024.0f * 1024.0f ), VK_Skin_PoolBytes() / ( 1024.0f * 1024.0f ) );
 	}
 	// End of Code Modification - GPU Skinning
 	if ( r_vkShowScene.GetBool() ) {

@@ -51,7 +51,7 @@ struct md5GpuMesh_t {
 	bool						dominant;		// unsmoothed tangents: one triangle per vertex
 	bool						usable;			// false = the weights can't be packed, stays on the CPU
 	std::vector<uint32_t>		vertexWeights;	// first weight << 8 | count, per output vertex; kept for single vertexes
-	std::vector<uint32_t>		words;			// see skin.comp; emptied after the upload
+	std::vector<uint32_t>		words;			// see skin.comp; kept, the pool may drop a mesh nobody sees
 	uint32_t					vertexOffset, weightOffset, triangleOffset, indexOffset;	// in words
 
 	// box of the weights' offsets in the space of each joint, for bounds without posing

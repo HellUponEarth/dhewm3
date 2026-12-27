@@ -24,7 +24,12 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // Code Modification - Slow Frame Log: see FrameTimes.h
 
+#include <algorithm>
 #include <atomic>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "sys/platform.h"
 #include "idlib/containers/List.h"
@@ -92,6 +97,53 @@ void ViewStep_Model( const char *name, double ms ) {
 		slowestModelMs = ms;
 		slowestModel = name;
 	}
+}
+
+typedef struct {
+	double		ms;
+	double		bytes;
+	int			surfaces;
+} sceneModel_t;
+
+static const int SLOWLOG_SCENE_MODELS = 4;
+static std::atomic<bool> sceneMeasuring;
+static std::mutex sceneMutex;				// the render thread writes, the main thread reads
+static std::unordered_map<std::string, sceneModel_t> sceneModels;
+
+bool SlowLog_Measuring( void ) {
+	return sceneMeasuring.load( std::memory_order_relaxed );
+}
+
+void SceneStep_Model( const char *name, double ms, size_t copiedBytes ) {
+	std::lock_guard<std::mutex> lock( sceneMutex );
+	sceneModel_t &m = sceneModels[name];		// starts at zero
+	m.ms += ms;
+	m.bytes += copiedBytes;
+	m.surfaces++;
+}
+
+static void MeasureScene( bool on ) {
+	std::lock_guard<std::mutex> lock( sceneMutex );
+	sceneModels.clear();
+	sceneMeasuring.store( on, std::memory_order_relaxed );
+}
+
+static void WriteSceneModels( double frames ) {
+	std::lock_guard<std::mutex> lock( sceneMutex );
+	double bytes = 0.0;
+	std::vector< std::pair<double, std::string> > order;
+	for ( const std::pair<const std::string, sceneModel_t> &m : sceneModels ) {
+		bytes += m.second.bytes;
+		order.push_back( std::make_pair( -m.second.ms, m.first ) );
+	}
+	std::sort( order.begin(), order.end() );
+	idStr line = va( "    scene: %.1f MB of meshes copied in each frame; most time:", bytes / frames / ( 1024.0 * 1024.0 ) );
+	for ( size_t i = 0; i < order.size() && i < SLOWLOG_SCENE_MODELS; i++ ) {
+		const sceneModel_t &m = sceneModels[order[i].second];
+		line += va( "%s %.2f ms %.1f MB in %.1f surfaces %s", i ? "," : "", m.ms / frames, m.bytes / frames / ( 1024.0 * 1024.0 ),
+			m.surfaces / frames, order[i].second.c_str() );
+	}
+	common->Printf( "%s\n", line.c_str() );
 }
 
 static idStr StepLine( const double *before, int first, int end, double frames ) {
@@ -182,6 +234,7 @@ static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t
 	double memoryMs;
 	VK_MemoryRequests( requests, memoryMs, live );
 	common->Printf( "%s; %.1f memory requests taking %.1f, %d held\n", line.c_str(), ( requests - w.memoryRequests ) / frames, ( memoryMs - w.memoryMs ) / frames, live );
+	WriteSceneModels( frames );
 
 	if ( stats.frames > 0 ) {
 		common->Printf( "  graphics card: %.1f ms (worst %.1f) spread over %.1f, at %dx%d, %d surfaces, memory %d of %d MB\n", stats.gpuMs, stats.gpuWorstMs, stats.gpuWholeMs,
@@ -233,6 +286,7 @@ void SlowLog_Frame( void ) {
 			renderStats_t stats;
 			idList<renderPassTime_t> passes;
 			R_Stats_End( stats, passes );
+			MeasureScene( false );
 		}
 		measuring = false;
 		fresh = true;
@@ -255,6 +309,7 @@ void SlowLog_Frame( void ) {
 			idList<renderPassTime_t> passes;
 			R_Stats_End( stats, passes );
 			WriteSlowLog( window, now, stats, passes );
+			MeasureScene( false );
 			measuring = false;
 			quietUntil = now + SLOWLOG_PAUSE_MS;
 			StartWindow( window, now );
@@ -268,6 +323,7 @@ void SlowLog_Frame( void ) {
 	StartWindow( window, now );
 	if ( slow && now >= quietUntil ) {
 		R_Stats_Begin();
+		MeasureScene( true );
 		measuring = true;
 	}
 }
