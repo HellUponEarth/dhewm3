@@ -56,6 +56,7 @@ public:
 	virtual int				Extras( const idRenderModel *model, const carveExtra_t **list );	// Code Modification - Deep Cuts
 	virtual int				Flaps( const idRenderModel *model, const carveFlap_t **list );
 	virtual void			SetLooks( const carveLook_t *looks, int num );
+	virtual idRenderModel *	Sinews( const idRenderModel *model, int seed, int num, float size, const idMaterial *flesh );
 	virtual int				SkinCenter( const idRenderModel *model, int joint, idVec3 &center );
 	void					Shutdown( void );
 	void					FreeNow( void );	// Code Modification - Flesh Tearing
@@ -82,6 +83,9 @@ private:
 		bool				tore;			// Code Modification - Flesh Tearing
 		softBody_t			soft;
 		sliceResult_t		sliced;			// Code Modification - Deep Cuts
+		int					numTies;
+		carveTie_t			ties[MAX_CARVE_TIES];
+		int					pits;
 		float				msec;
 		bool				done;			// guarded by lock
 		bool				cancelled;		// main thread only
@@ -310,7 +314,7 @@ bool idModelCarverLocal::Apply( idCarveModel &carve, const carveOp_t &op, bool &
 			changed |= carve.Hole( op.hole, &openings );
 		}
 		if ( op.slash ) {
-			carve.Slash( op.flaps );
+			carve.Slash( op.flaps, op.hole );
 			changed = true;
 		}
 		// End of Code Modification - Deep Cuts
@@ -520,7 +524,10 @@ void idModelCarverLocal::Work( task_t &task ) {
 	// End of Code Modification - Deep Cuts
 	bool burst = false;
 	if ( job.burst > 0 ) {
-		task.haveCut = burst = source.FitBurst( job.burst, job.burstAnywhere, job.tearHole, task.cut );
+		task.haveCut = burst = source.FitBurst( job.burst, job.burstAnywhere, job.burstAside, job.tearHole, task.cut );
+		job.ops[0].hole = job.tearHole;
+	} else if ( job.rend ) {
+		task.haveCut = burst = source.PlanRend( job.blade, job.rendUp, job.tearHole, task.cut );
 		job.ops[0].hole = job.tearHole;
 	} else if ( job.findCut && job.numOps > 0 ) {
 		// which bone is in the way has to be known before the chunk is gone
@@ -537,10 +544,10 @@ void idModelCarverLocal::Work( task_t &task ) {
 		Copy( source, task.built[1].carve );
 	}
 	// Code Modification - Flesh Tearing
-	if ( job.burst > 0 && !burst ) {
+	if ( ( job.burst > 0 || job.rend ) && !burst ) {
 		job.numOps = 0;		// no limb there
 	}
-	if ( job.tear && job.numOps == 1 && ( burst || source.FitTear( job.tearHole ) ) ) {
+	if ( job.tear && job.numOps == 1 && ( burst || source.FitTear( job.tearHole, job.tearDepth > 0.0f ? job.tearDepth : 0.37f ) ) ) {
 		built_t &piece = task.built[1];
 		Copy( source, piece.carve );
 		if ( piece.carve.Chunk( job.tearHole, task.soft ) ) {
@@ -555,8 +562,22 @@ void idModelCarverLocal::Work( task_t &task ) {
 	for ( int i = 0; i < job.numOps; i++ ) {
 		built_t &built = task.built[i];
 		bool changed = false;
-		if ( !Apply( built.carve, job.ops[i], changed, built.openings ) || !changed ) {
+		if ( !Apply( built.carve, job.ops[i], changed, built.openings ) ) {
 			continue;
+		}
+		for ( int p = 0; p < job.numPits && i == 0; p++ ) {
+			if ( built.carve.Hole( job.pits[p], &built.openings ) ) {
+				task.pits |= 1 << p;
+				changed = true;
+			}
+		}
+		if ( !changed ) {
+			continue;
+		}
+		if ( i == 0 && job.numTies > 0 && job.slice && !task.haveCut && job.ops[0].flaps.sides == 3 ) {
+			task.numTies = built.carve.SlitTies( job.ops[0].hole, job.ops[0].hole.seed, job.numTies, task.ties );
+		} else if ( i == 1 && job.numTies > 0 ) {
+			task.numTies = idCarveModel::HalfTies( source, built.carve, job.ops[0].cut, job.numTies, task.ties );
 		}
 		WriteMeshes( built );
 		for ( int b = 0; b < job.numBoxes; b++ ) {
@@ -605,6 +626,8 @@ int idModelCarverLocal::Start( const idRenderModel *model, const carveJob_t &job
 	task->cut = carveCut_t();
 	memset( &task->sliced, 0, sizeof( task->sliced ) );	// Code Modification - Deep Cuts
 	task->tore = false;
+	task->numTies = 0;
+	task->pits = 0;
 	task->msec = 0.0f;
 	task->done = false;
 	task->cancelled = false;
@@ -647,6 +670,8 @@ void idModelCarverLocal::FreeTask( task_t *task ) {
 bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResult_t &result ) {
 	result.haveCut = false;
 	result.tore = false;
+	result.numTies = 0;
+	result.pits = 0;
 	result.msec = 0.0f;
 	memset( &result.sliced, 0, sizeof( result.sliced ) );	// Code Modification - Deep Cuts
 	for ( int i = 0; i < 2; i++ ) {
@@ -689,6 +714,9 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 	result.haveCut = task->haveCut;
 	result.cut = task->cut;
 	result.msec = task->msec;
+	result.numTies = task->numTies;
+	memcpy( result.ties, task->ties, sizeof( result.ties ) );
+	result.pits = task->pits;
 	// Code Modification - Deep Cuts
 	result.sliced = task->sliced;
 	if ( task->sliced.cut ) {
@@ -812,6 +840,21 @@ void idModelCarverLocal::SetLooks( const carveLook_t *looks, int num ) {
 	for ( int i = 0; i < num && i < MAX_CARVE_LOOKS; i++ ) {
 		idCarveModel::looks[i] = looks[i];
 	}
+}
+
+idRenderModel *idModelCarverLocal::Sinews( const idRenderModel *model, int seed, int num, float size, const idMaterial *flesh ) {
+	const idRenderModelMD5 *md5 = MD5( model );
+	if ( !md5 || !flesh || num < 1 || num > MAX_CARVE_TIES ) {
+		return NULL;
+	}
+	built_t built;
+	built.meshes = NULL;
+	built.carve.fleshShader = flesh;
+	built.carve.Sinews( seed, num, size );
+	WriteMeshes( built );
+	idRenderModel *result = Assemble( *md5, built, true );
+	delete[] built.meshes;
+	return result;
 }
 
 int idModelCarverLocal::SkinCenter( const idRenderModel *model, int joint, idVec3 &center ) {

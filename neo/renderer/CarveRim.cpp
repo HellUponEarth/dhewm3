@@ -47,6 +47,9 @@ void idCarveModel::AddRim( const carveHole_t &hole ) {
 	}
 	const float size = Max( looks[hole.look].rimSize, 1.1f );
 	const idMat3 inverse = hole.axis.Transpose();
+	// one picture for all of them, so at least it is turned
+	const float turn = ( hole.seed % 628 ) * 0.01f;
+	const float c = idMath::Cos( turn ), s = idMath::Sin( turn );
 	idCarveMesh *rim = NULL;
 	const int numMeshes = meshes.Num();		// FleshMesh can add one
 	for ( int m = 0; m < numMeshes; m++ ) {
@@ -64,10 +67,10 @@ void idCarveModel::AddRim( const carveHole_t &hole ) {
 		for ( int v = 0; v < numVerts; v++ ) {
 			const idVec3 at = ( VertPos( mesh, v ) - hole.center ) * inverse;
 			const idVec3 unit( at.x / hole.extents.x, at.y / hole.extents.y, at.z / hole.extents.z );
-			dist[v] = unit.Length();
+			dist[v] = unit.Length() / hole.Lobe( unit.y, unit.z );
 			idVec2 around( unit.y, unit.z );
 			around.Normalize();
-			st[v] = around * ( dist[v] * 0.5f / size ) + idVec2( 0.5f, 0.5f );
+			st[v] = idVec2( around.x * c - around.y * s, around.x * s + around.y * c ) * ( dist[v] * 0.5f / size ) + idVec2( 0.5f, 0.5f );
 			copy[v] = -1;
 		}
 		for ( int t = 0; t < mesh.tris.Num(); t += 3 ) {

@@ -80,6 +80,11 @@ public:
 };
 
 const float BURST_NOISE = 0.4f;
+const int CARVE_LOBES = 8;
+
+// How far a torn cut strays from the way of the blade here, -1 to 1. It only depends on the place on the body, so all the
+// slits of a cut and the two halves in the end agree on it.
+float CarveRag( const idVec3 &p );
 
 // a chunk to remove, in bind pose model space: a ball stretched by the extents, with a torn surface
 typedef struct carveHole_s {
@@ -89,6 +94,22 @@ typedef struct carveHole_s {
 	float					noise;			// 0 = smooth, 0.15 = torn, BURST_NOISE = ragged
 	int						seed;
 	int						look;			// index in idCarveModel::looks, 0 = plain flesh
+	float					rag;			// for a slit: how far its wall strays along axis[2]
+	// The outline of a shotgun blast follows its pellets: how far it reaches in eight directions around the shot, from
+	// axis[1] to axis[2], 1 = as the extents say. lobe[0] = 0: round.
+	float					lobe[CARVE_LOBES];
+
+	float					Lobe( float y, float z ) const {
+		const float length = idMath::Sqrt( y * y + z * z );
+		if ( lobe[0] <= 0.0f || length < 1e-4f ) {
+			return 1.0f;
+		}
+		float at = atan2f( z, y ) * ( CARVE_LOBES / idMath::TWO_PI );
+		at += at < 0.0f ? CARVE_LOBES : 0.0f;
+		const int i = (int)at;
+		const float f = at - i, s = f * f * ( 3.0f - 2.0f * f );
+		return lobe[i % CARVE_LOBES] * ( 1.0f - s ) + lobe[( i + 1 ) % CARVE_LOBES] * s;
+	}
 } carveHole_t;
 
 // Weapon wounds: what a hole looks like depends on what made it. The skin around it is drawn a second time with a decal
@@ -122,6 +143,7 @@ typedef struct carveCut_s {
 	unsigned int			farSkin[2];
 	// End of Code Modification - Deep Cuts
 	int						seed;
+	float					rag;			// how ragged, see CarveRag; negative when near and far were swapped
 	int						farOwnVerts;	// vertexes of joint itself that go with the part that comes off
 	int						farVerts;
 	int						nearVerts;
@@ -276,6 +298,7 @@ typedef struct carveSlice_s {
 	int						numLine;		// the cut so far: where it began, then the end of every slit
 	idVec3					line[MAX_CUT_LINE];
 	idVec3					lineThrough;	// into the body, for all of it: every slit of a bent body has its own
+	float					rag;			// how ragged the cut is: at most for a new one, exactly for one that goes on
 	byte					body[MAX_CARVE_JOINTS];	// of the ragdoll, for every joint
 } carveSlice_t;
 
@@ -289,6 +312,16 @@ typedef struct sliceResult_s {
 	float					coverage;		// share of the body's width that is cut
 } sliceResult_t;
 // End of Code Modification - Deep Cuts
+
+// Strands of flesh between the two walls of a cut ( game/Sinew.h ): where each one holds on, bind pose
+const int MAX_CARVE_TIES = 16;
+
+typedef struct carveTie_s {
+	idVec3					pos[2];
+	int						joint[2];
+} carveTie_t;
+
+const int SINEW_JOINTS = 8;			// 4 from each end to the middle, where the two tips meet
 
 // where a hole breaks through the skin: blood comes out here
 typedef struct carveOpening_s {
@@ -321,7 +354,15 @@ public:
 	// the head, or is the bigger one. false = one of them would be next to nothing.
 	bool					CutAtLine( const carveSlice_t &in, const carveHole_t &slit, const carveSlash_t &slash, float left, carveCut_t &cut ) const;
 	// ties what is on both sides of a slit to flaps; the slit itself is a Hole
-	void					Slash( const carveSlash_t &slash );
+	void					Slash( const carveSlash_t &slash, const carveHole_t &slit );
+	// A hit tears the body in half where it went in, whatever bones are there: a ragged line across the body, through point.
+	// up = along the spine. Makes the hole go through the middle of the body.
+	bool					PlanRend( carveSlice_t &in, const idVec3 &up, carveHole_t &hole, carveCut_t &cut ) const;
+	// flesh on both walls of the slit that was made last, or on the ends of two halves
+	int						SlitTies( const carveHole_t &slit, int seed, int num, carveTie_t *ties ) const;
+	static int				HalfTies( const idCarveModel &a, const idCarveModel &b, const carveCut_t &cut, int num, carveTie_t *ties );
+	// makes this the model of num strands
+	void					Sinews( int seed, int num, float size );
 	// End of Code Modification - Deep Cuts
 
 	idVec3					VertPos( const idCarveMesh &mesh, int vert ) const;
@@ -334,7 +375,8 @@ public:
 	bool					FindCut( const carveHole_t &hole, float boneScale, const idList<int> &skipChildren, carveCut_t &cut ) const;
 	// Makes the shape take a whole piece out of the limb that starts at this joint, near the center it has, or anywhere
 	// along the bone, and finds the cut that parts what is on both sides of it.
-	bool					FitBurst( int limb, bool anywhere, carveHole_t &hole, carveCut_t &cut ) const;
+	// aside: it stays on the side that was hit, and the bone breaks askew; what is left on the other side is torn.
+	bool					FitBurst( int limb, bool anywhere, bool aside, carveHole_t &hole, carveCut_t &cut ) const;
 	// fills in the vertex counts of a cut; false when one of the sides would be next to nothing
 	bool					CheckCut( carveCut_t &cut ) const;
 	// keeps one side of the cut. Weights on joints that are not in keepJoint (numJoints bytes) move to the
@@ -347,7 +389,8 @@ public:
 	// Code Modification - Flesh Tearing
 	// Makes the shape no wider and no deeper than the part of the body it is in, so that it tears flesh off and
 	// not the whole limb. false = there is not enough flesh here.
-	bool					FitTear( carveHole_t &hole ) const;
+	// depth: at most this share of how thick the body is there
+	bool					FitTear( carveHole_t &hole, float depth = 0.37f ) const;
 	// The opposite of Hole: keeps only the chunk, closed on its inside, and makes it soft. The joints of the model
 	// are those of softBody_t afterwards. false = nothing usable.
 	bool					Chunk( const carveHole_t &hole, softBody_t &soft );
@@ -380,6 +423,8 @@ private:
 	void					AddStrands( const softBody_t &soft );
 	// End of Code Modification - Flesh Tearing
 	int						FindExtra( int base, const int *chain, int num );	// Code Modification - Deep Cuts
+	void					SkinCorners( const idBounds &area, idList<idVec3> &corners ) const;
+	static int				PairTies( const idList<carveTie_t> &a, const idList<carveTie_t> &b, bool moves, int seed, int num, carveTie_t *ties );
 	int						NearestJoint( const idVec3 &p ) const;
 	void					LimitWeights( idList<carveWeight_t> &list, int first ) const;
 	float					LimbRadius( const carveCut_t &cut, float reach, float *widest ) const;

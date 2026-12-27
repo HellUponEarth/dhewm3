@@ -64,6 +64,8 @@ typedef enum {
 	WOUND_KINDS
 } woundKind_t;
 
+const int MAX_BLAST_POINTS = 16;
+
 class idTearManager {
 public:
 						idTearManager( void );
@@ -97,6 +99,7 @@ public:
 
 	// for idTornFlesh
 	static idModelCarver *Carver( void );
+	const idMaterial *	FleshMaterial( const idDict &args );
 	static void			WriteTear( idDict &args, const carveHole_t &hole, const idList<carveOp_t> &ops, const char *modelName );
 	// Code Modification - Deep Cuts: the joints of a body whose model has extra ones ( carveExtra_t ), see Slash.cpp
 	static jointHandle_t BaseJoint( const idAnimatedEntity *ent, jointHandle_t joint );
@@ -144,6 +147,11 @@ private:
 		bool			anywhere;	// at a random place of it, not at localOrigin
 		int				more;		// bursts in the part that comes off
 		int				kind;		// woundKind_t
+		// where the pellets hit, world space from origin on: the wound gets its shape from them
+		int				numPoints;
+		idVec3			points[MAX_BLAST_POINTS];
+		bool			aside;		// a limb breaks where it was hit, not through its middle
+		bool			rend;		// the body is torn in half at the height of the hit
 
 		void			Init( idEntity *owner, jointHandle_t hitJoint );
 	} tearHit_t;
@@ -198,6 +206,7 @@ private:
 		jointHandle_t	joint;		// of the contact
 		int				prev;
 		carveSlash_t	last;
+		float			rag;		// of its slits
 	} tearBlade_t;
 	// End of Code Modification - Deep Cuts
 	// where the mouse went while the last slit was still being cut
@@ -247,6 +256,10 @@ private:
 		idVec3			dir;		// where the part flies to
 		float			push;
 		int				slit;		// STEP_SPLIT: the last one of the cut, -1 = a bone broke
+		int				numPits;	// STEP_TEAR: the single pellets around it
+		carveHole_t		pits[MAX_CARVE_PITS];
+
+		tearTask_s( void ) { slit = -1; numPits = 0; }
 	} tearTask_t;
 
 	typedef struct splitPlan_s {
@@ -317,7 +330,9 @@ private:
 	static float		BoneStrength( idAnimatedEntity *ent );
 	static bool			TraceHit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &end, tearHit_t &hit );
 	static bool			JointFrame( idAnimatedEntity *ent, int joint, idVec3 &origin, idMat3 &axis );
-	const idMaterial *	FleshMaterial( const idDict &args );
+	float				FitPellets( idAnimatedEntity *ent, tearHit_t &hit, idList<idVec3> &strays );
+	int					PelletHoles( idAnimatedEntity *ent, const tearHit_t &hit, const idList<idVec3> &strays, carveHole_t *pits );
+	static bool			RendPlan( idAFEntity_Base *ent, carveSlice_t &in, idVec3 &up );
 	tearBody_t &		Body( idEntity *ent );
 	tearArea_t &		Area( idAnimatedEntity *ent, const tearHit_t &hit, float radius );
 	void				Add( idAnimatedEntity *ent, const tearHit_t &hit );
@@ -377,7 +392,7 @@ private:
 	static bool			IsLiving( const idAnimatedEntity *ent );
 	static int			Zone( idAnimatedEntity *ent, jointHandle_t joint );
 	void				Shred( idAnimatedEntity *ent, const idVec3 &origin, float damage );
-	bool				GoThrough( idAnimatedEntity *ent, const tearHit_t &hit, float radius );
+	bool				GoThrough( idAnimatedEntity *ent, const tearHit_t &hit, float radius, float share );
 	void				ProcessThrough( const tearHit_t &hit );
 	void				ProcessBurst( const tearHit_t &hit );
 	void				LimbGone( idAFEntity_Base *ent, int child, const idVec3 &dir );

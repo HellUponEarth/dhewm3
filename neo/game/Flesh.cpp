@@ -37,7 +37,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // Code Modification - Flesh Tearing: see Flesh.h
 
-static idCVar g_tearStretch( "g_tearStretch", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+idCVar g_tearStretch( "g_tearStretch", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"how far flesh stretches before it splits: lower = small lumps, higher = long strips and big flaps", 0.1f, 5.0f );
 extern idCVar g_tearDangle;
 

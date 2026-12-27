@@ -1113,6 +1113,7 @@ set(src_game
 	game/Tear.cpp	# Code Modification - Flesh Tearing
 	game/Slash.cpp	# Code Modification - Deep Cuts
 	game/Flesh.cpp	# Code Modification - Flesh Tearing
+	game/Sinew.cpp	# Code Modification - Ripped Cuts
 	game/Wounds.cpp	# Code Modification - Weapon Wounds
 	game/Watchers.cpp	# Code Modification - Weapon Wounds
 	game/Guts.cpp	# Code Modification - Guts
@@ -1210,6 +1211,7 @@ set(src_d3xp
 	d3xp/Tear.cpp	# Code Modification - Flesh Tearing
 	d3xp/Slash.cpp	# Code Modification - Deep Cuts
 	d3xp/Flesh.cpp	# Code Modification - Flesh Tearing
+	d3xp/Sinew.cpp	# Code Modification - Ripped Cuts
 	d3xp/Wounds.cpp	# Code Modification - Weapon Wounds
 	d3xp/Watchers.cpp	# Code Modification - Weapon Wounds
 	d3xp/Guts.cpp	# Code Modification - Guts

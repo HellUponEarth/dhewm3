@@ -134,6 +134,12 @@ far as they turn, while they can see each other. That works for heads with eyes 
 workers, marines and most zombies. The imp, the hell knight, the maintenance zombie and a few others have eyes that are
 only painted on.
 
+A shotgun wound has the shape its pellets make: one ragged hole where they bunch up, small ones for the strays, larger the
+closer the shot was. A limb or a torso breaks at the place and on the side that was hit, and another blast somewhere else on
+the torso opens a new hole before the body gives way. Cuts have ragged edges, but still run exactly where the blade went.
+Strands of flesh (`Sinew.cpp`) hang between both sides, get thinner and snap. They hold nothing together: they are
+only drawn, and stop being calculated once they hang still.
+
 `g_tearMouse 1` is a test mode: the left mouse button cuts along the crosshair, the right one grabs a body and pulls it
 apart. Monsters stay on their feet there until something comes off or a deep cut kills them. `notarget` keeps them from attacking meanwhile.
 
@@ -156,6 +162,8 @@ a crowd costs nothing extra.
 | `g_tearWobble` | 1 | how soft it is: 0.2 = rubber, 3 = jelly |
 | `g_tearCut` | 1 | the chainsaw cuts bodies open; 0 = it tears flesh off like other weapons |
 | `g_tearSag` | 1 | how far cut halves hang open: 0.3 = stiff, 2 = limp |
+| `g_tearRip` | 1 | cuts look ripped: ragged edges, and strands that stretch between both sides until they snap; 0 = clean cuts, 2 = very ragged |
+| `g_tearPellets` | 4 | smaller holes of single pellets around a shotgun wound, at most 5; -1 = one even hole, and breaks go through the middle of the limb |
 | `g_tearMouse` | 0 | test mode: left mouse button cuts, right one pulls (not saved) |
 | `g_tearWounds` | 1 | wounds match the weapon; 0 = all the same |
 | `g_tearJaw` | 1 | how often a hit in the face leaves the jaw loose; 0 = never |
