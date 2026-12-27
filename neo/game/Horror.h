@@ -97,11 +97,13 @@ private:
 	enum					{ NOT_ALONE = 1, BOSS = 2 };
 	bool					begun;						// the first frame of the level is over
 	bool					allowed;					// on this level
+	bool					peace;						// nothing has gone wrong on the base yet
 	int						company;					// NOT_ALONE, BOSS
 	bool					fighting;					// an attacker is near
 	float					tension;					// 0..2, rises in a fight, falls afterwards
 	int						levelStart;
 	int						nextScareCheck;
+	int						nextPeaceCheck;
 	int						running;					// index into scares, -1 = none
 	bool					switchedOn;					// it was when the running one began ( the test command starts any )
 	int						wanted;						// the one that waits for its moment, -1 = none
@@ -115,6 +117,8 @@ private:
 	float					written;
 
 	void					Begin( idPlayer *player );
+	bool					IsPeace( void ) const;
+	void					WatchPeace( void );
 	void					ReadClock( void );
 	void					WriteClock( void );
 	void					UpdateTension( idPlayer *player );

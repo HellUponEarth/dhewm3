@@ -64,6 +64,7 @@ static const float	HORROR_FIGHT_DIST		= 1500.0f;	// an attacker further away has
 static const int	SCARE_CHECK_MSEC		= 500;
 static const int	SCARE_LEVEL_MSEC		= 90000;	// the start of a level belongs to the level
 static const float	SCARE_CALM				= 0.15f;	// tension: half a minute after a fight
+static const float	PEACE_GAP				= 4.0f;		// minutes without a scare once the invasion has begun
 static const float	SCARE_PATIENCE			= 2.5f;		// minutes that a scare may wait for its moment
 
 /*
@@ -79,9 +80,10 @@ idHorrorDirector::idHorrorDirector( void ) {
 	sentCutscene = false;
 	testLamp = false;
 	begun = allowed = fighting = false;
+	peace = true;
 	company = 0;
 	tension = 0.0f;
-	levelStart = nextScareCheck = 0;
+	levelStart = nextScareCheck = nextPeaceCheck = 0;
 	running = wanted = test = -1;
 	switchedOn = false;
 	giveUp = due = written = 0.0f;
@@ -300,6 +302,7 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 	if ( !begun ) {
 		Begin( player );
 	}
+	WatchPeace();
 	UpdateLamps();
 	UpdateFear( player );
 	Direct( player );
@@ -352,7 +355,7 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 	if ( running >= 0 ) {
 		return;		// one thing at a time
 	}
-	if ( often <= 0.0f || gameLocal.inCinematic || player->health <= 0 || gameLocal.time < nextFailure ) {
+	if ( often <= 0.0f || peace || gameLocal.inCinematic || player->health <= 0 || gameLocal.time < nextFailure ) {
 		return;
 	}
 	// chances per second
@@ -413,7 +416,8 @@ void idHorrorDirector::Begin( idPlayer *player ) {
 	levelStart = gameLocal.time;
 	ReadClock();
 	idFigure::LevelStart( player );
-	// no monsters, no fear: the peaceful start of Mars City. A map can say no with "noscares" "1" in its worldspawn.
+	peace = IsPeace();
+	// no monsters, no fear. A map can say no with "noscares" "1" in its worldspawn.
 	allowed = !gameLocal.world || !gameLocal.world->spawnArgs.GetBool( "noscares" );
 	bool monsters = false;
 	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL && !monsters; ent = ent->spawnNode.Next() ) {
@@ -454,6 +458,65 @@ void idHorrorDirector::ReadClock( void ) {
 	}
 	if ( num < 2 || due > now + 60.0f ) {
 		due = now + 6.0f + 5.0f * gameLocal.random.RandomFloat();
+	}
+}
+
+/*
+================
+idHorrorDirector::IsPeace
+
+The stories begin on a base where everything still works, and the first fright belongs to them. Looks at what is in the
+level, not at something noted earlier, so that it is right in a loaded game too.
+================
+*/
+bool idHorrorDirector::IsPeace( void ) const {
+	idStr map = gameLocal.GetMapName();
+	map.StripPath();
+	map.StripFileExtension();
+	if ( !map.Icmp( "mars_city1" ) ) {
+		return true;
+	}
+	if ( !map.Icmp( "mc_underground" ) ) {
+		// the level's script swaps these stairs for broken ones when the invasion has begun
+		const idEntity *steps = gameLocal.FindEntity( "preinvasion_steps" );
+		if ( steps ) {
+			return !steps->IsHidden();
+		}
+	} else if ( map.Icmp( "erebus1" ) ) {
+		return false;
+	}
+	// Resurrection of Evil, or a changed level: until the first enemy has come for the player or is dead
+	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
+		if ( !ent->IsType( idAI::Type ) || ent->IsHidden() ) {
+			continue;
+		}
+		const idAI *ai = static_cast<const idAI *>( ent );
+		if ( ai->team != 0 && !idFigure::IsFigure( ai ) && ( ai->health <= 0 || ai->GetEnemy() ) ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+================
+idHorrorDirector::WatchPeace
+================
+*/
+void idHorrorDirector::WatchPeace( void ) {
+	if ( !peace || gameLocal.time < nextPeaceCheck ) {
+		return;
+	}
+	nextPeaceCheck = gameLocal.time + SCARE_CHECK_MSEC;
+	if ( IsPeace() ) {
+		return;
+	}
+	peace = false;
+	// Like the start of a level. A scare that was due when an earlier game was left must not come right now.
+	levelStart = gameLocal.time;
+	due = Max( due, (float)now + PEACE_GAP );
+	if ( g_showScares.GetBool() ) {
+		gameLocal.Printf( "scare: the peace is over\n" );
 	}
 }
 
@@ -571,7 +634,10 @@ idHorrorDirector::Direct
 */
 void idHorrorDirector::Direct( idPlayer *player ) {
 	// without the director a body jerks up when its own clock says so
-	deathThroes.SetDirected( allowed && g_scares.GetFloat() > 0.0f );
+	deathThroes.SetDirected( peace || ( allowed && g_scares.GetFloat() > 0.0f ) );
+	if ( peace && test < 0 && running < 0 ) {
+		return;		// the minutes don't count either
+	}
 	if ( !allowed || ( g_scares.GetFloat() <= 0.0f && test < 0 && running < 0 ) ) {
 		return;
 	}
@@ -701,7 +767,7 @@ idHorrorDirector::PrintState
 */
 void idHorrorDirector::PrintState( void ) const {
 	gameLocal.Printf( "%.1f minutes played, next scare due in %.1f, tension %.2f%s%s\n", now, Max( 0.0, due - now ), tension,
-		allowed ? "" : ", none on this level", running >= 0 ? va( ", running: %s", scares[ running ]->Name() ) : "" );
+		peace ? ", none before the invasion" : allowed ? "" : ", none on this level", running >= 0 ? va( ", running: %s", scares[ running ]->Name() ) : "" );
 	for ( int i = 0; i < NUM_SCARES; i++ ) {
 		gameLocal.Printf( "  %-10s %s\n", scares[i]->Name(), scares[i]->Weight() <= 0.0f ? "off" :
 			last[i] <= 0.0f ? "never yet" : va( "%.1f minutes ago", now - last[i] ) );
