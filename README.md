@@ -330,6 +330,47 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
+## Shader functions under the MIT License
+
+- neo/renderer/Vulkan/shaders/post_edgeaa.comp, after [Rendu](https://github.com/kosua20/Rendu): Copyright (c) 2017 Simon Rodriguez
+- neo/renderer/Vulkan/shaders/post_taa.comp (SampleHistory), after
+  [SampleTextureCatmullRom](https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1): Copyright (c) 2019 MJP
+- neo/renderer/Vulkan/shaders/alpha_test.glsl (AlphaHash) and material_eval.glsl (WetHash), after
+  [Hash without Sine](https://www.shadertoy.com/view/4djSRW): Copyright (c) 2014 David Hoskins
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+## Real-Time Collision Detection
+
+ClosestOnTri in neo/framework/fluid/FluidSim.cpp and neo/renderer/Vulkan/shaders/fluid_collide.comp is
+"from Real-Time Collision Detection by Christer Ericson, published by Morgan Kaufmann Publishers, (c) 2005 Elsevier Inc".
+
+## Bundled libraries with their own license file
+
+| Library | Folder | License |
+|---|---|---|
+| [Jolt Physics](https://github.com/jrouwe/JoltPhysics) 5.7.0 | neo/libs/JoltPhysics | MIT, Copyright 2021 Jorrit Rouwe, see LICENSE there |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3 | neo/libs/meshoptimizer | MIT, Copyright (c) 2016-2026 Arseny Kapoulkine, see LICENSE.md there |
+| [NVRHI](https://github.com/NVIDIA-RTX/NVRHI), changed | neo/libs/nvrhi | MIT, Copyright (c) 2014-2021 NVIDIA CORPORATION, see LICENSE.txt and ThirdPartyLicenses.txt there |
+| [AMD FidelityFX Super Resolution 3](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) upscaler | neo/libs/fsr3upscaler | MIT, Copyright (C) 2024 Advanced Micro Devices, Inc., see LICENSE.txt there |
+| [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) 1.4.370 | neo/libs/vulkan | Apache-2.0 or MIT, Copyright The Khronos Group Inc. and others, see include/LICENSE.md there |
+
 ## PropTree
 
 neo/tools/common/PropTree/*

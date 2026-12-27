@@ -209,8 +209,8 @@ private:
 };
 
 // ---- triangles ----
+// "from Real-Time Collision Detection by Christer Ericson, published by Morgan Kaufmann Publishers, (c) 2005 Elsevier Inc", section 5.1.5
 static Vec3 ClosestOnTri( const Vec3 &p, const Vec3 &a, const Vec3 &b, const Vec3 &c ) {
-	// Ericson, Real-Time Collision Detection 5.1.5
 	Vec3 ab = b - a, ac = c - a, ap = p - a;
 	float d1 = Dot( ab, ap ), d2 = Dot( ac, ap );
 	if ( d1 <= 0.0f && d2 <= 0.0f ) return a;

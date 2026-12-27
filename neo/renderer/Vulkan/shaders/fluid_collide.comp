@@ -10,8 +10,8 @@ const uint MAX_LIST = 64u;
 uint list[MAX_LIST];
 uint numList;
 
+// "from Real-Time Collision Detection by Christer Ericson, published by Morgan Kaufmann Publishers, (c) 2005 Elsevier Inc", section 5.1.5
 vec3 ClosestOnTri( vec3 p, vec3 a, vec3 b, vec3 c ) {
-	// Ericson, Real-Time Collision Detection 5.1.5
 	vec3 ab = b - a, ac = c - a, ap = p - a;
 	float d1 = dot( ab, ap ), d2 = dot( ac, ap );
 	if ( d1 <= 0.0 && d2 <= 0.0 ) {
