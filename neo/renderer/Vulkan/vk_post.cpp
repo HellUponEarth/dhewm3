@@ -83,6 +83,10 @@ idCVar r_vkMotionBlurSamples( "r_vkMotionBlurSamples", "12", CVAR_RENDERER | CVA
 // this is the look the levels are meant to have: black where no lamp shines, so that the flashlight is needed. Both are left
 // out in pictures without a level (menus, vkpp.level), and VK_Post_Init moves older configs over.
 idCVar r_vkExposure( "r_vkExposure", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "manual exposure (scale before tone mapping): lower = darker" );
+// Code Modification - First Level Light: Mars City introduces the game before there is anything to fear, so it is lit half way back
+// to the former look. The fog stays thin: it greys the shadows instead of lighting the room.
+idCVar r_vkFirstLevelLight( "r_vkFirstLevelLight", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"brightness of Mars City, the first level: 0 = as dark as the other levels, 0.5 = half way, 1 = as bright as before the dark look", 0.0f, 1.0f );
 idCVar r_vkAutoExposure( "r_vkAutoExposure", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "eye adaptation to the scene's average luminance" );
 idCVar r_vkExposureKey( "r_vkExposureKey", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "average luminance auto exposure aims for" );
 idCVar r_vkExposureMin( "r_vkExposureMin", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "smallest auto exposure" );
@@ -554,6 +558,21 @@ void VK_Post_Init( void ) {
 			r_vkExposure.GetFloat(), r_vkContrast.GetFloat(), r_vkFogDensity.GetFloat(), r_vkLampOverlap.GetFloat(), r_vkGIIntensity.GetFloat() );
 	}
 	// End of Code Modification - Dark Look
+	// Code Modification - First Level Light: version 5. Mars City was brightened by hand (console) before r_vkFirstLevelLight did it,
+	// and configs keep that for every level. Only exactly those values go back, any others are the player's own choice
+	if ( r_vkLookVersion.GetInteger() < 5 ) {
+		const float exposure = r_vkExposure.GetFloat(), contrast = r_vkContrast.GetFloat();
+		if ( Com_IsDoom3Profile() && ( idMath::Fabs( contrast - 1.09f ) < 0.001f || idMath::Fabs( contrast - 1.02f ) < 0.001f
+			|| ( idMath::Fabs( exposure - 1.4f ) < 0.001f && idMath::Fabs( contrast - 1.35f ) < 0.001f ) ) ) {
+			r_vkExposure.SetFloat( 0.8f );
+			r_vkContrast.SetFloat( 1.35f );
+			r_vkLampOverlap.SetFloat( 0.0f );
+			r_vkGIIntensity.SetFloat( 0.1f );
+			common->Printf( "Vulkan: look settings version 5 (the dark look again, Mars City has r_vkFirstLevelLight)\n" );
+		}
+		r_vkLookVersion.SetInteger( 5 );
+	}
+	// End of Code Modification - First Level Light
 	memset( vkpp.sceneRect, 0, sizeof( vkpp.sceneRect ) );
 	vkpp.initialized = false;
 	vkpp.active = false;
@@ -863,6 +882,23 @@ static void VK_Post_LevelTint( const idStr &map, float tint[3] ) {
 }
 // End of Code Modification - Mood
 
+// Code Modification - First Level Light: 0 = the dark look as set, in every level but the first
+static float VK_Look_FirstLevel( const viewDef_t *view ) {
+	if ( r_vkFirstLevelLight.GetFloat() <= 0.0f || !Com_IsDoom3Profile() ) {
+		return 0.0f;
+	}
+	idStr map = view->renderWorld->mapName;
+	map.StripPath();
+	map.StripFileExtension();
+	// measured in the hangar: 0.5 gives half the brightness between the two looks, a straight line only a quarter
+	return map.Icmp( "mars_city1" ) == 0 ? 1.0f - Square( 1.0f - r_vkFirstLevelLight.GetFloat() ) : 0.0f;
+}
+
+float VK_Look_Value( const viewDef_t *view, float value, float former ) {
+	return value + ( former - value ) * VK_Look_FirstLevel( view );
+}
+// End of Code Modification - First Level Light
+
 bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	vkpp.active = false;
 	if ( !vkpp.initialized || !historyView || !r_vkPost.GetBool() || r_vkShowVisBuffer.GetInteger() != 0
@@ -1009,7 +1045,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.motionBlur[1] = r_vkMotionBlurMax.GetFloat();
 	c.motionBlur[2] = (float)r_vkMotionBlurSamples.GetInteger();
 	c.motionBlur[3] = lit && r_vkMotionBlur.GetFloat() > 0.0f ? 1.0f : 0.0f;
-	c.exposure[0] = vkpp.level ? r_vkExposure.GetFloat() : 1.0f;	// Code Modification - Dark Look
+	c.exposure[0] = vkpp.level ? VK_Look_Value( view, r_vkExposure.GetFloat(), Max( r_vkExposure.GetFloat(), 1.0f ) ) : 1.0f;	// Code Modification - Dark Look
 	c.exposure[1] = r_vkAutoExposure.GetBool() ? 1.0f : 0.0f;
 	c.exposure[2] = r_vkExposureKey.GetFloat();
 	c.exposure[3] = 1.0f - expf( -frameTime * r_vkExposureSpeed.GetFloat() );
@@ -1024,7 +1060,12 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.lens[0] = r_vkChromaticAberration.GetFloat();
 	c.lens[1] = r_vkVignette.GetFloat();
 	c.lens[2] = r_vkSaturation.GetFloat();
-	c.lens[3] = vkpp.level ? r_vkContrast.GetFloat() : 1.0f;	// Code Modification - Dark Look
+	c.lens[3] = 1.0f;
+	if ( vkpp.level ) {	// Code Modification - Dark Look
+		// Code Modification - First Level Light: twice, because the contrast hides far more than the other settings
+		const float former = Min( r_vkContrast.GetFloat(), 1.0f );
+		c.lens[3] = VK_Look_Value( view, VK_Look_Value( view, r_vkContrast.GetFloat(), former ), former );
+	}
 	c.film[0] = r_vkFilmGrain.GetFloat();
 	c.film[1] = r_vkSharpen.GetFloat();
 	c.film[2] = (float)( vkr.frameSerial & 1023 );

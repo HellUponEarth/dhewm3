@@ -144,6 +144,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkTAA` / `r_vkTAAFeedback` | `1` / `0.1` | Temporal anti-aliasing and upscaling (jittered frames); share of the new frame in the accumulation. `r_vkTAA 0` keeps a spatial upscale. |
 | `r_vkMotionBlur` / `r_vkMotionBlurMax` / `r_vkMotionBlurSamples` | `0.5` / `32` / `12` | Motion blur shutter (share of a frame's motion, `0` = off), longest streak in pixels, samples. |
 | `r_vkExposure` / `r_vkAutoExposure` | `0.8` / `0` | Manual exposure, lower = darker (menus keep 1); eye adaptation to the scene's average luminance. |
+| `r_vkFirstLevelLight` | `0.5` | Brightness of `mars_city1` only: `0` = as dark as the other levels, `1` = as bright as before the dark look, without its fog. |
 | `r_vkExposureKey` / `r_vkExposureMin` / `r_vkExposureMax` / `r_vkExposureSpeed` | `0.25` / `0.5` / `1` / `1.5` | Auto exposure target, limits and adaptation speed (per second). The largest exposure stays 1 so dark rooms stay as dark as the level was lit. |
 | `r_vkBloom` / `r_vkBloomThreshold` / `r_vkBloomKnee` | `0.15` / `0.8` / `0.3` | Bloom intensity (`0` = off), where it starts, softness of the threshold. |
 | `r_vkToneMap` | `2` | `2` Doom 3 (unchanged below `r_vkToneMapKnee`, highlights rolled off), `1` ACES filmic (brighter mid tones), `0` clamp. |
