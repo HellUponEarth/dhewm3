@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Renderer showcase level (`d3r_showcase`)
 
 A demo level in the `d3remaster` mod that shows the engine's new rendering and simulation features

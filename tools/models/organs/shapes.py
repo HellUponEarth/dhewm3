@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The shapes and colours of the organs, as signed distance fields. Everything is computed here: no scans, no photos,
 # no game data, so the result is ours to distribute (CC BY-NC-SA 4.0 like the rest of the mod content).
 #

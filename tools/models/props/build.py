@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Builds the high detail Mars City props: python3 build.py WORKDIR [scale] [prop ...] [--game DIR]
 
 WORKDIR must lie outside the repository; scale divides the texture sizes (4 = quick test). Without props it builds all.

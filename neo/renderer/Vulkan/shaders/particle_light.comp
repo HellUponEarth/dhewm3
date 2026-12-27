@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Particles: the light at the place of each lit particle system (steam,
 // smoke, dust): the Doom 3 lights of its light grid cell with ray traced shadows for the first few of them,

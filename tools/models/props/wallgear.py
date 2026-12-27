@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Equipment that hangs on walls: panel with a screen beside doors, ventilation heaters, emergency pull handle. They face -y."""
 from kit import *
 from office import rr, slab, frame_at, X, Y, Z

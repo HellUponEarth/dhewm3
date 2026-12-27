@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 7: Doom 3 lights at any world position, through the world light
 // grid: what the radiance cache and the volumetric fog light with. The same light model as the deferred
 // pass (projection image * falloff image * stage color), diffuse only. Needs gi_common.glsl, rt_shadow.glsl

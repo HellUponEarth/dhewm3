@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Volumetric Gas: what the passes of the live gas simulation share (vk_gas.cpp).
 //
 // Smoke, steam, dust and fire live in one sparse grid: blocks of 8x8x8 cells that only exist where there is gas.

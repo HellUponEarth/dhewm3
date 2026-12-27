@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer: hierarchical depth occlusion test. The HZB holds the farthest
 // depth of each texel's footprint (mip 0 = 2x2 pixels of the rendered area). A world space box is
 // occluded when its nearest point is behind the farthest depth of every texel it covers.

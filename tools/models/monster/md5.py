@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Doom 3 .md5mesh / .md5anim reading, posing and writing with numpy."""
 import re
 import numpy as np

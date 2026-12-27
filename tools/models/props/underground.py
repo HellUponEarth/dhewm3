@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Mars City Underground: air plant, electrical boxes, ceiling light and the sliding door with the kinked gap. Sizes and directions are the originals'."""
 from kit import *
 from office import rr, slab, X, Y, Z

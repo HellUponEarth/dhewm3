@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Half Resolution Particles: one depth per 2x2 pixels for the half resolution layer. The nearest and
 // the farthest of the four take turns in a checkerboard, so thin things in front of smoke and the gaps between them both

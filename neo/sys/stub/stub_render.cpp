@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The renderer front end is part of the dedicated server, the Vulkan back end is not. What the front end reads from the
 // back end is defined here: everything is off and nothing is ever measured. A new link error of the server that names a
 // VK_ or R_Stats_ function or an r_vk cvar is solved by adding it to this file.

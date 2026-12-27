@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Alpha Textures: the alpha test of perforated surfaces (grates, fences, foliage), shared by the
 // visibility buffer (visbuffer_alpha.frag) and the forward depth fill (stage.frag), which must agree about
 // which pixels a surface covers.

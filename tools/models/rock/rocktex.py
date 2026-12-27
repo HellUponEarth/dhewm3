@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Makes the picture set of the hangar rock from nothing but noise: colour, normals (green down) and AO/roughness/metal.
 
   rocktex.py --out D3R_folder [--size 4096]

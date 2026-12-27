@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Stage 7: blends this frame's probe rays into the irradiance volume
 // cascade updated this frame. One workgroup per probe, one invocation per texel of its 10x10 tiles (the

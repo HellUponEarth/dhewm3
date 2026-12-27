@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Machines that stand in the halls: drinks machine, snack machine, information terminal, information booth, tool chest.
 All face -y like the game's. Pictures that the game's skins change (advertisements, can buttons) are flat panels from build.py that lie in the recesses made here."""
 from kit import *

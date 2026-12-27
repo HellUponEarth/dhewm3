@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer DOF God Rays Edge AA: crepuscular rays, step 1: what shines. At half
 // resolution, the bright part of what glows by itself: the emissive G-buffer (lamp fixtures, screens, the

@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # High detail Mars City props
 
 `python3 build.py WORKDIR [scale] [prop...] [--game DIR]` models, bakes and textures the props in `PROPS` and writes a mod tree in
@@ -13,4 +14,5 @@ which `game.py` reads their joints and muzzle flashes. No other prop needs the g
   because the new texture layout doesn't fit the original materials, which other models share.
 - Textures are written block compressed to `imagecache/`, 3 to 13 MB of video memory for each prop.
 
-Our own work, CC BY-NC-SA 4.0 like the rest of the mod content (docs/Licensing.md).
+Our own work: the scripts are GPL v3, the models and textures they make CC BY-NC-SA 4.0 like the rest of the mod content
+(docs/Licensing.md).

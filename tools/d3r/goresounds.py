@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Builds the gore sound packs ( neo/game/GoreSounds.h plays them ).
 
     goresounds.py --pack WAProd_Gore_Sounds_FX.zip --gargle gargling-water.mp3 --out DIR [--voices DIR]

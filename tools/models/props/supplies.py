@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Small things to pick up or knock over: first aid boxes, a specimen jar, a ring binder."""
 import random
 from kit import *

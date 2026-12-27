@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Stage 9: temporal anti-aliasing and upscaling (TAAU). Every output
 // pixel takes the render resolution samples around it (each rendered with this frame's sub pixel jitter,

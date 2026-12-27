@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Wall panels of Mars City and its Underground: machinery walls, shutters, the X brace, pipe sets and the lattice column.
 
 Modelled facing +x (see neo/renderer/WallPanels.h). Walls are recessed: rim at x = 0, everything behind it. Pipe sets stand

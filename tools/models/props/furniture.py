@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Canteen table and chair, refrigerator, small cart, weapon rack, monitors that hang from walls and ceilings, and the ceiling gun. They face -y; the gun points to -x."""
 import random
 from kit import *

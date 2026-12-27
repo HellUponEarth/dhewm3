@@ -4,6 +4,11 @@
 Doom 3 GPL Source Code
 Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
 
+Changes and additions:
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
+Most of it is id Software's code, from renderer/tr_render.cpp, draw_arb2.cpp, draw_common.cpp and tr_light.cpp.
+
 This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
 
 Doom 3 Source Code is free software: you can redistribute it and/or modify

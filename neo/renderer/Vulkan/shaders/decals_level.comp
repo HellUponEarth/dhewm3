@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Puts the level's own decals into the G-buffer, before any light is added: each pixel with a number (decal_id.frag) looks up its
 // decal. Without a number, which is most of them, it costs one read of four bytes.

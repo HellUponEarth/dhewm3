@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Writes LightWave models the way Doom 3 reads them, with their own shading normals."""
 import struct
 import numpy as np

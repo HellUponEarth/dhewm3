@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Stage 6: forward interaction of a translucent surface with one light
 // stage (the old renderer's interaction vertex program): object space position, tangent frame and

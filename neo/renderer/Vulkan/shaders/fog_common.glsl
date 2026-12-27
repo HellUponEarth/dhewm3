@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 7: the froxel grid of the volumetric fog (Wronski 2014). Froxels
 // follow the view's pixels in x and y and are spaced exponentially in view distance between fogParams.z
 // (near) and fogParams.w (far), so close fog gets the most slices. Needs gi_common.glsl and

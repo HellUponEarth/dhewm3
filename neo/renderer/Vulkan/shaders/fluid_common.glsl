@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #ifndef FLUID_COMMON_GLSL
 #define FLUID_COMMON_GLSL
 // Code Modification - GPU Blood Fluid: what the fluid_*.comp shaders share. They do on the graphics card what

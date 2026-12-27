@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
 // d3remaster intestines ragdoll (made by tools/remaster/make_intestines.py; CC BY-NC-SA 4.0)
 // One bone body per gut segment, ball and socket joints with cone limits between them.
 

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 7: rays into the scene for GI (probe rays, the per pixel final
 // gather): the closest hit (alpha tested casters run their alpha test), the hit surface's position,
 // normal, albedo and emissive from the scene buffers and its surface record, and the world radiance

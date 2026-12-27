@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Paints the wounds of the weapons (neo/game/Wounds.cpp) for the gore pack: the charred inside of a plasma hole and
 the decals on the skin around a hole. Everything is computed here, no picture is used, so the result is our own art
 (CC BY-NC-SA 4.0).

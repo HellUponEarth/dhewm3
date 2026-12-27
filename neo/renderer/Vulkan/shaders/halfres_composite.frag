@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Half Resolution Particles: the half resolution layer over the picture. rgb is the light the layer
 // adds, a the share of the picture that still shows through. Each pixel mixes the four layer pixels around it; those

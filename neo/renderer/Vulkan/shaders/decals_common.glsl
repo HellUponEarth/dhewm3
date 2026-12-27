@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Decals as boxes: what the passes share. The records are made by renderer/DecalVolumes.cpp, the passes are run by
 // ../vk_decals.cpp, which has the C++ copies of these structures.
 //

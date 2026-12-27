@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 5: what the lighting passes share: the light list (one entry
 // per light stage, see vkGpuLight_t in vk_local.h), the lighting constants and the reconstruction of
 // a pixel's world position from its view distance.

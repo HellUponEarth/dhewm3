@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Shallow water, cloth and procedural animation
 
 Three optional features. Each one is off by default, or only affects maps that use it,

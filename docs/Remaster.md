@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Doom 3 Remaster features
 
 > **2026-12-23: the remaster installer is gone.** At the user's request the generator tool

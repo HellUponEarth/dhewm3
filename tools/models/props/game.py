@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Reads skeletons from the player's own copy of Doom 3, for models that must move with the game's animations.
 
 build.py --game DIR passes the folder on in the environment, because every step runs in its own process.

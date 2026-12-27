@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #ifndef VERTEX_FORMAT_GLSL
 #define VERTEX_FORMAT_GLSL
 // Code Modification - Packed Vertexes: the vertexes in the scene's static and dynamic pools. idDrawVert has 15 floats: xyz, st,

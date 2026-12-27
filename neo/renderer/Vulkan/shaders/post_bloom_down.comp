@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Stage 9: bloom, dual Kawase downsample (Bjorge, SIGGRAPH 2015).
 // Level 0 reads the image at output resolution, applies the exposure and the soft threshold, and writes

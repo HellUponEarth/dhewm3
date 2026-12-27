@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Stage 5: light tiles. Each 16x16 pixel tile finds the view distance
 // range of its pixels, then keeps the lights whose screen rectangle and distance range touch it. Tile t

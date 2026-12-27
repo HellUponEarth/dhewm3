@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Writes .ase models the way Doom 3 reads them. Some of the game's models have this format, and the maps name the file with its ending."""
 import numpy as np
 

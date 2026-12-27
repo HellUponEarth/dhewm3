@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Particles: the glowing streaks of the GPU embers and sparks. Needs a
 // float buffer named vertexes (the quads' idDrawVerts) before it.
 

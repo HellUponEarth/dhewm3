@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Ammunition, armour shard and the fuel barrel: the things that lie around in nearly every level. Sizes and directions are the originals'."""
 from kit import *
 from office import rr, slab, frame_at, X, Y, Z

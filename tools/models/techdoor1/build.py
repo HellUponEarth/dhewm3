@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Builds the high detail tech door as a mod pack: python3 build.py WORKDIR [scale]
 
 WORKDIR takes about 6 GB of temporary maps and must lie outside the repository.

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Machine gun, pistol and shotgun as they lie on the floor or sit in somebody's hands. The guns with a stock lie along y, the pistol along x."""
 from kit import *
 from office import rr, slab, X, Y, Z

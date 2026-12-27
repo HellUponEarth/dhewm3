@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 4: compute material evaluation (deferred texturing). Each
 // workgroup shades one 8x8 tile from its material type's list. A pixel's triangle comes from the
 // visibility buffer; position, texture coordinates, tangent frame and vertex color are interpolated with

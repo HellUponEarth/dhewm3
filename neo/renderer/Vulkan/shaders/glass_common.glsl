@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Glass Reflections: per draw constants of the glass pass (std140). Mirrors vkGlassUniforms_t in
 // vk_glass.cpp. Binding 259: 256-258 are the lighting, GI and reflection constants of the view.
 

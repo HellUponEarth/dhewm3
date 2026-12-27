@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 8: what the reflection passes share: their constants, the
 // reflection probe grid and the cube map face directions. Needs lighting_common.glsl first.
 //

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // How a decal becomes part of the surface below it. Shared by the decals drawn as meshes (decal.frag and gbuffer_update.comp)
 // and the ones drawn as boxes (decals_apply.comp), so that both look the same: change the look of blood here.
 //

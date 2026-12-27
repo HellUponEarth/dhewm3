@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Stage 7: volumetric fog, step 1 (Wronski 2014): the light scattered
 // towards the eye in every froxel. Each froxel takes a jittered point along its slice and adds the Doom 3

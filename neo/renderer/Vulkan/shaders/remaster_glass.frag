@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Remaster Glass (Vulkan): the program that materials name d3remaster_glass.vfp,
 // which the Vulkan renderer can't run (ARB programs are gone). Same look: refraction through the normal

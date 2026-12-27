@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Volumetric Gas: lays the gas over the lit scene: the scene dimmed by the smoke and its shadow, plus the
 // smoke's light and the fire. Where hot gas is in view the scene is read from a copy, shifted by the heat.

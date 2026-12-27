@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Remaster Liquids (Vulkan): the program that materials name d3remaster_liquid.vfp,
 // which the Vulkan renderer can't run. Drawn as the postProcessOverlay of a lava, slime, blood or water

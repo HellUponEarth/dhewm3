@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 10: the G-buffer as the path tracer's primary hit (the
 // visibility buffer and the material pass give the first surface of every path). Needs pt_common.glsl.
 

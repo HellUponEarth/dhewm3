@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Reads a LightWave model of the game into loose triangles, the way the engine sees it."""
 import struct
 import numpy as np
