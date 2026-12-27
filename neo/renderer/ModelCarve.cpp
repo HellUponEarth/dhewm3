@@ -48,6 +48,7 @@ public:
 	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh );
 	virtual void			Free( idRenderModel *model );
 	virtual void			BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis );
+	virtual void			SetRestPose( const idRenderModel *model, const idJointQuat *pose, int numJoints );
 	virtual int				Start( const idRenderModel *model, const carveJob_t &job, bool threaded );
 	virtual bool			Finish( int job, const idRenderModel *model, carveResult_t &result );
 	virtual void			Cancel( int job );
@@ -55,6 +56,7 @@ public:
 	virtual int				Extras( const idRenderModel *model, const carveExtra_t **list );	// Code Modification - Deep Cuts
 	virtual int				Flaps( const idRenderModel *model, const carveFlap_t **list );
 	virtual void			SetLooks( const carveLook_t *looks, int num );
+	virtual idRenderModel *	Sinews( const idRenderModel *model, int seed, int num, float size, const idMaterial *flesh );
 	virtual int				SkinCenter( const idRenderModel *model, int joint, idVec3 &center );
 	void					Shutdown( void );
 	void					FreeNow( void );	// Code Modification - Flesh Tearing
@@ -81,6 +83,9 @@ private:
 		bool				tore;			// Code Modification - Flesh Tearing
 		softBody_t			soft;
 		sliceResult_t		sliced;			// Code Modification - Deep Cuts
+		int					numTies;
+		carveTie_t			ties[MAX_CARVE_TIES];
+		int					pits;
 		float				msec;
 		bool				done;			// guarded by lock
 		bool				cancelled;		// main thread only
@@ -158,8 +163,8 @@ void idModelCarverLocal::BindJoints( const idRenderModelMD5 &model, idList<idJoi
 	joints.SetNum( model.joints.Num() );
 	for ( int i = 0; i < model.joints.Num(); i++ ) {
 		// LoadModel made the default pose relative to the parent
-		idMat3 axis = model.defaultPose[i].q.ToMat3();
-		idVec3 origin = model.defaultPose[i].t;
+		idMat3 axis = model.RestPose( i ).q.ToMat3();
+		idVec3 origin = model.RestPose( i ).t;
 		if ( model.joints[i].parent ) {
 			const idJointMat &parent = joints[ model.joints[i].parent - model.joints.Ptr() ];
 			origin = parent.ToVec3() + origin * parent.ToMat3();
@@ -309,7 +314,7 @@ bool idModelCarverLocal::Apply( idCarveModel &carve, const carveOp_t &op, bool &
 			changed |= carve.Hole( op.hole, &openings );
 		}
 		if ( op.slash ) {
-			carve.Slash( op.flaps );
+			carve.Slash( op.flaps, op.hole );
 			changed = true;
 		}
 		// End of Code Modification - Deep Cuts
@@ -391,6 +396,7 @@ idRenderModel *idModelCarverLocal::Assemble( const idRenderModelMD5 &source, bui
 		}
 	} else {
 		result->defaultPose = source.defaultPose;
+		result->restPose = source.restPose;
 		// Code Modification - Deep Cuts: the pose is relative to the parent, which is the joint they are a copy of
 		result->defaultPose.SetNum( numJoints );
 		for ( int i = carve.NumBase(); i < numJoints; i++ ) {
@@ -518,7 +524,10 @@ void idModelCarverLocal::Work( task_t &task ) {
 	// End of Code Modification - Deep Cuts
 	bool burst = false;
 	if ( job.burst > 0 ) {
-		task.haveCut = burst = source.FitBurst( job.burst, job.burstAnywhere, job.tearHole, task.cut );
+		task.haveCut = burst = source.FitBurst( job.burst, job.burstAnywhere, job.burstAside, job.tearHole, task.cut );
+		job.ops[0].hole = job.tearHole;
+	} else if ( job.rend ) {
+		task.haveCut = burst = source.PlanRend( job.blade, job.rendUp, job.tearHole, task.cut );
 		job.ops[0].hole = job.tearHole;
 	} else if ( job.findCut && job.numOps > 0 ) {
 		// which bone is in the way has to be known before the chunk is gone
@@ -535,10 +544,10 @@ void idModelCarverLocal::Work( task_t &task ) {
 		Copy( source, task.built[1].carve );
 	}
 	// Code Modification - Flesh Tearing
-	if ( job.burst > 0 && !burst ) {
+	if ( ( job.burst > 0 || job.rend ) && !burst ) {
 		job.numOps = 0;		// no limb there
 	}
-	if ( job.tear && job.numOps == 1 && ( burst || source.FitTear( job.tearHole ) ) ) {
+	if ( job.tear && job.numOps == 1 && ( burst || source.FitTear( job.tearHole, job.tearDepth > 0.0f ? job.tearDepth : 0.37f ) ) ) {
 		built_t &piece = task.built[1];
 		Copy( source, piece.carve );
 		if ( piece.carve.Chunk( job.tearHole, task.soft ) ) {
@@ -553,8 +562,22 @@ void idModelCarverLocal::Work( task_t &task ) {
 	for ( int i = 0; i < job.numOps; i++ ) {
 		built_t &built = task.built[i];
 		bool changed = false;
-		if ( !Apply( built.carve, job.ops[i], changed, built.openings ) || !changed ) {
+		if ( !Apply( built.carve, job.ops[i], changed, built.openings ) ) {
 			continue;
+		}
+		for ( int p = 0; p < job.numPits && i == 0; p++ ) {
+			if ( built.carve.Hole( job.pits[p], &built.openings ) ) {
+				task.pits |= 1 << p;
+				changed = true;
+			}
+		}
+		if ( !changed ) {
+			continue;
+		}
+		if ( i == 0 && job.numTies > 0 && job.slice && !task.haveCut && job.ops[0].flaps.sides == 3 ) {
+			task.numTies = built.carve.SlitTies( job.ops[0].hole, job.ops[0].hole.seed, job.numTies, task.ties );
+		} else if ( i == 1 && job.numTies > 0 ) {
+			task.numTies = idCarveModel::HalfTies( source, built.carve, job.ops[0].cut, job.numTies, task.ties );
 		}
 		WriteMeshes( built );
 		for ( int b = 0; b < job.numBoxes; b++ ) {
@@ -603,6 +626,8 @@ int idModelCarverLocal::Start( const idRenderModel *model, const carveJob_t &job
 	task->cut = carveCut_t();
 	memset( &task->sliced, 0, sizeof( task->sliced ) );	// Code Modification - Deep Cuts
 	task->tore = false;
+	task->numTies = 0;
+	task->pits = 0;
 	task->msec = 0.0f;
 	task->done = false;
 	task->cancelled = false;
@@ -645,6 +670,8 @@ void idModelCarverLocal::FreeTask( task_t *task ) {
 bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResult_t &result ) {
 	result.haveCut = false;
 	result.tore = false;
+	result.numTies = 0;
+	result.pits = 0;
 	result.msec = 0.0f;
 	memset( &result.sliced, 0, sizeof( result.sliced ) );	// Code Modification - Deep Cuts
 	for ( int i = 0; i < 2; i++ ) {
@@ -687,6 +714,9 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 	result.haveCut = task->haveCut;
 	result.cut = task->cut;
 	result.msec = task->msec;
+	result.numTies = task->numTies;
+	memcpy( result.ties, task->ties, sizeof( result.ties ) );
+	result.pits = task->pits;
 	// Code Modification - Deep Cuts
 	result.sliced = task->sliced;
 	if ( task->sliced.cut ) {
@@ -812,6 +842,21 @@ void idModelCarverLocal::SetLooks( const carveLook_t *looks, int num ) {
 	}
 }
 
+idRenderModel *idModelCarverLocal::Sinews( const idRenderModel *model, int seed, int num, float size, const idMaterial *flesh ) {
+	const idRenderModelMD5 *md5 = MD5( model );
+	if ( !md5 || !flesh || num < 1 || num > MAX_CARVE_TIES ) {
+		return NULL;
+	}
+	built_t built;
+	built.meshes = NULL;
+	built.carve.fleshShader = flesh;
+	built.carve.Sinews( seed, num, size );
+	WriteMeshes( built );
+	idRenderModel *result = Assemble( *md5, built, true );
+	delete[] built.meshes;
+	return result;
+}
+
 int idModelCarverLocal::SkinCenter( const idRenderModel *model, int joint, idVec3 &center ) {
 	center.Zero();
 	const idRenderModelMD5 *md5 = MD5( model );
@@ -841,6 +886,61 @@ int idModelCarverLocal::SkinCenter( const idRenderModel *model, int joint, idVec
 	}
 	center *= 1.0f / Max( num, 1 );
 	return num;
+}
+
+/*
+====================
+idModelCarverLocal::SetRestPose
+
+The model keeps the first pose it takes: savegames have the holes in it.
+====================
+*/
+void idModelCarverLocal::SetRestPose( const idRenderModel *model, const idJointQuat *pose, int numJoints ) {
+	idRenderModelMD5 *md5 = const_cast<idRenderModelMD5 *>( MD5( model ) );
+	if ( !md5 || md5->restPose.Num() || numJoints != md5->joints.Num() ) {
+		return;
+	}
+	idList<byte> skinned;
+	skinned.SetNum( numJoints );
+	memset( skinned.Ptr(), 0, numJoints );
+	for ( int m = 0; m < md5->meshes.Num(); m++ ) {
+		const idMD5Mesh &mesh = md5->meshes[m];
+		for ( int w = 0; w < mesh.numWeights; w++ ) {
+			if ( mesh.scaledWeights[w].w > 0.3f ) {
+				skinned[ mesh.weightIndex[w * 2] / (int)sizeof( idJointMat ) ] = 1;
+			}
+		}
+	}
+	idList<idJointMat> stored, offered;
+	BindJoints( *md5, stored );
+	md5->restPose.SetGranularity( 1 );
+	md5->restPose.SetNum( numJoints );
+	for ( int i = 0; i < numJoints; i++ ) {
+		md5->restPose[i] = pose[i];
+	}
+	BindJoints( *md5, offered );
+	// folded up = three parts of the body in one spot that are a hand's width away from each other in the other pose
+	for ( int i = 0; i < numJoints; i++ ) {
+		int others[2];
+		int num = 0;
+		for ( int j = 0; j < numJoints && skinned[i]; j++ ) {
+			if ( !skinned[j] || ( stored[i].ToVec3() - stored[j].ToVec3() ).LengthSqr() > Square( 0.1f ) ) {
+				continue;
+			}
+			bool apart = ( offered[i].ToVec3() - offered[j].ToVec3() ).LengthSqr() > Square( 4.0f );
+			for ( int k = 0; k < num; k++ ) {
+				apart &= ( offered[ others[k] ].ToVec3() - offered[j].ToVec3() ).LengthSqr() > Square( 4.0f );
+			}
+			if ( apart ) {
+				others[num++] = j;
+			}
+			if ( num == 2 ) {
+				common->DPrintf( "'%s' is stored folded up, holes are cut in its ragdoll pose\n", md5->Name() );
+				return;
+			}
+		}
+	}
+	md5->restPose.Clear();
 }
 
 void idModelCarverLocal::BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis ) {

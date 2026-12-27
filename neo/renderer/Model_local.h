@@ -221,6 +221,11 @@ private:
 	idList<idMD5Joint>			joints;
 	idList<idJointQuat>			defaultPose;
 	idList<idMD5Mesh>			meshes;
+	// Code Modification - Rest Pose: empty for nearly every model, see idModelCarver::SetRestPose. Relative to the parent,
+	// like defaultPose.
+	idList<idJointQuat>			restPose;
+	const idJointQuat &			RestPose( int joint ) const { return joint < restPose.Num() ? restPose[joint] : defaultPose[joint]; }
+	// End of Code Modification - Rest Pose
 	// Code Modification - Deep Cuts: of a carved model, see CarveMesh.h. The extra joints are the last ones in joints.
 	idList<carveExtra_t>		carveExtras;
 	idList<carveFlap_t>			carveFlaps;

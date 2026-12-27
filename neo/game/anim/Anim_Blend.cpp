@@ -2776,6 +2776,25 @@ bool idDeclModelDef::Parse( const char *text, const int textLength ) {
 	anims.SetGranularity( 1 );
 	anims.SetNum( anims.Num() );
 
+	// Code Modification - Rest Pose: the ragdoll pose, for a mesh that is stored folded up. All defs of a mesh use the
+	// same one, so it doesn't matter which is read first.
+	const int poseAnim = modelHandle ? GetAnim( "af_pose" ) : 0;
+	const idMD5Anim *md5anim = poseAnim ? GetAnim( poseAnim )->MD5Anim( 0 ) : NULL;
+	if ( md5anim && md5anim->NumJoints() == modelHandle->NumJoints() && idTearManager::Carver() ) {
+		idList<idJointQuat> pose;
+		idList<int> index;
+		pose.SetNum( md5anim->NumJoints() );
+		index.SetNum( md5anim->NumJoints() );
+		for ( i = 0; i < index.Num(); i++ ) {
+			index[i] = i;
+		}
+		frameBlend_t frame;		// GetSingleFrame has the base frame for frame 0, which can be another pose
+		md5anim->ConvertTimeToFrame( 0, 1, frame );
+		md5anim->GetInterpolatedFrame( frame, pose.Ptr(), index.Ptr(), index.Num() );
+		idTearManager::Carver()->SetRestPose( modelHandle, pose.Ptr(), pose.Num() );
+	}
+	// End of Code Modification - Rest Pose
+
 	return true;
 }
 

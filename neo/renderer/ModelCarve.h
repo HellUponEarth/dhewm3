@@ -61,11 +61,13 @@ typedef struct carveOp_s {
 //   3. boxOf: bounds of the skin of each new model that follows the joints of a box, in the space of its boxJoint
 const int MAX_CARVE_OPENINGS = 16;
 const int MAX_CARVE_BOXES = 12;
+const int MAX_CARVE_PITS = 5;
 
 typedef struct carveJob_s {
 	const idMaterial *		flesh;			// what the inside looks like
 	int						burst;			// > 0: tearHole takes a piece out of the limb from this joint, see idCarveModel::FitBurst
 	bool					burstAnywhere;
+	bool					burstAside;
 	bool					findCut;		// see idCarveModel::FindCut
 	float					boneScale;
 	byte					canCut[MAX_CARVE_JOINTS];	// false for children whose bone never separates
@@ -82,6 +84,14 @@ typedef struct carveJob_s {
 	// Code Modification - Deep Cuts: plans the slit and puts it into ops[0]; canCut and findCut work on it
 	bool					slice;
 	carveSlice_t			blade;
+	// The body is torn in half through tearHole, see idCarveModel::PlanRend. blade says what there is of limbs and ragdoll.
+	bool					rend;
+	idVec3					rendUp;
+	float					tearDepth;		// see FitTear, 0 = as always
+	// small holes of single pellets, in the same new model as ops[0]
+	int						numPits;
+	carveHole_t				pits[MAX_CARVE_PITS];
+	int						numTies;		// strands of flesh to look for between both walls of a slit, or both halves
 } carveJob_t;
 
 typedef struct carveHalf_s {
@@ -104,6 +114,9 @@ typedef struct carveResult_s {
 	sliceResult_t			sliced;			// Code Modification - Deep Cuts
 	carveHole_t				slit;			// as they were cut
 	carveSlash_t			flaps;
+	int						numTies;
+	carveTie_t				ties[MAX_CARVE_TIES];
+	int						pits;			// one bit for each of them that hit something
 	float					msec;			// work of the thread
 } carveResult_t;
 // End of Code Modification - Carving Thread
@@ -120,6 +133,10 @@ public:
 	virtual void			Free( idRenderModel *model ) = 0;
 
 	virtual void			BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis ) = 0;
+	// Holes are cut and blood is painted in the pose the mesh was made in. The mesh of the maintenance zombie is stored
+	// with its arms, neck and waist in one spot, so a hole in one arm went through all of them. The game offers a pose of
+	// its own ( relative to the parents ), and only a mesh that is folded up like that takes it.
+	virtual void			SetRestPose( const idRenderModel *model, const idJointQuat *pose, int numJoints ) = 0;
 
 	// Code Modification - Carving Thread: main thread only.
 	// threaded false = the work is done before Start returns. 0 = the model can't be carved.
@@ -141,6 +158,9 @@ public:
 
 	// Weapon wounds: what carveHole_t::look stands for. Call it before the first job, the threads read it.
 	virtual void			SetLooks( const carveLook_t *looks, int num ) = 0;
+	// num strands of flesh that can snap in the middle, with SINEW_JOINTS joints each. The same seed makes the same ones.
+	virtual idRenderModel *	Sinews( const idRenderModel *model, int seed, int num, float size, const idMaterial *flesh ) = 0;
+
 	// the middle of the skin that mostly follows this joint and those below it, bind pose. Returns how many vertexes.
 	virtual int				SkinCenter( const idRenderModel *model, int joint, idVec3 &center ) = 0;
 };

@@ -38,6 +38,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Guts.h"
 #include "Flesh.h"
 #include "Tear.h"
+#include "Sinew.h"
 #include "GoreSounds.h"
 
 // Code Modification - Deep Cuts: the chainsaw cuts a body open along the way it is moved, and the halves bend apart, sag
@@ -55,6 +56,7 @@ extern idCVar		g_tearDamage;
 extern idCVar		g_tearBone;
 extern idCVar		g_tearSize;
 extern idCVar		g_tearSag;
+extern idCVar		g_tearRip;
 extern idCVar		g_tearCut;
 extern idCVar		g_tearDebug;
 
@@ -596,6 +598,7 @@ bool idTearManager::Saw( idAnimatedEntity *ent, const tearHit_t &hit, const idVe
 				blade.started = true;
 				blade.prev = ordinal;
 				blade.last = old;
+				blade.rag = ops[i].hole.rag;
 				blade.dir = old.dir;
 			}
 			ordinal++;
@@ -763,6 +766,11 @@ bool idTearManager::StartSlash( idAnimatedEntity *ent ) {
 		}
 		in.open = blade.open;
 	}
+	in.rag = g_tearRip.GetFloat();
+	if ( in.prev >= 0 ) {
+		in.rag = blade.rag;
+	}
+	job.numTies = g_tearRip.GetFloat() > 0.0f ? 4 : 0;
 	in.canSever = g_tearBone.GetFloat() > 0.0f && MaySplit( ent );
 	if ( in.canSever ) {
 		MayCut( ent, job.canCut );
@@ -870,6 +878,7 @@ void idTearManager::FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveR
 		body.blade.started = true;
 		body.blade.prev = ordinal;
 		body.blade.last = result.flaps;
+		body.blade.rag = result.slit.rag;
 		body.blade.coverage = cut.opens ? cut.coverage : 0.0f;
 		if ( body.blade.mouse ) {
 			body.blade.time = gameLocal.time;	// a slow machine still finishes the cut of a swing that is over
@@ -888,6 +897,7 @@ void idTearManager::FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveR
 			mouseEnters |= mouseEnt.GetEntity() == ent;
 		}
 	}
+	idSinews::Create( ent, ent, result.ties, result.numTies, 0.8f );
 	if ( result.flaps.sides != 0 ) {
 		LinkHead( ent, result.flaps, ordinal, head );
 	}
