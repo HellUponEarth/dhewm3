@@ -293,7 +293,7 @@ static void WriteResults( void ) {
 				r.times[FRAMETIME_GAME], r.tics, r.times[FRAMETIME_SYNC], r.times[FRAMETIME_GPUWAIT], r.times[FRAMETIME_DISPLAY] );
 			// End of Code Modification - Slow Frame Log
 			file->Printf( "  recording:" );
-			for ( int j = 0; j < RENDERSTEP_COUNT; j++ ) {
+			for ( int j = 0; j < RENDERSTEP_FIRST_VIEW; j++ ) {
 				file->Printf( "%s %s %.2f", j ? "," : "", RenderStep_Name( (renderStep_t)j ), r.steps[j] );
 			}
 			file->Printf( " ms; %.2f memory requests taking %.2f ms, %d held\n", r.memoryRequests, r.memoryMs, r.memoryHeld );

@@ -79,8 +79,27 @@ double RenderStep_Ms( renderStep_t step ) {
 
 const char *RenderStep_Name( renderStep_t step ) {
 	static const char *names[RENDERSTEP_COUNT] = { "3D walls", "scene", "ray tracing structures", "lighting setup", "effects setup",
-		"recording passes", "submitting", "single surfaces", "post", "end of frame" };
+		"recording passes", "submitting", "single surfaces", "post", "end of frame",
+		"finding what is in sight", "lights", "smoke", "animated bodies", "other models", "decals", "glass", "mirrors and screens" };
 	return names[step];
+}
+
+static idStr	slowestModel;		// since the window started
+static double	slowestModelMs;
+
+void ViewStep_Model( const char *name, double ms ) {
+	if ( ms > slowestModelMs ) {
+		slowestModelMs = ms;
+		slowestModel = name;
+	}
+}
+
+static idStr StepLine( const double *before, int first, int end, double frames ) {
+	idStr line = "    ";
+	for ( int i = first; i < end; i++ ) {
+		line += va( "%s%s %.1f", i > first ? ", " : "", RenderStep_Name( (renderStep_t)i ), ( RenderStep_Ms( (renderStep_t)i ) - before[i] ) / frames );
+	}
+	return line;
 }
 
 idStepWatch::idStepWatch( void ) {
@@ -91,6 +110,24 @@ void idStepWatch::Step( renderStep_t step ) {
 	const double now = Sys_MillisecondsPrecise();
 	RenderStep_Add( step, now - last );
 	last = now;
+}
+
+idViewStepWatch::idViewStepWatch( bool on ) : on( on ), last( 0.0 ) {
+	Restart();
+}
+
+void idViewStepWatch::Restart( void ) {
+	if ( on ) {
+		last = Sys_MillisecondsPrecise();
+	}
+}
+
+void idViewStepWatch::Step( renderStep_t step ) {
+	if ( on ) {
+		const double now = Sys_MillisecondsPrecise();
+		RenderStep_Add( step, now - last );
+		last = now;
+	}
 }
 
 typedef struct {
@@ -116,6 +153,8 @@ static void StartWindow( slowWindow_t &w, double now ) {
 	for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
 		w.steps[i] = RenderStep_Ms( (renderStep_t)i );
 	}
+	slowestModel.Clear();
+	slowestModelMs = 0.0;
 	int live;
 	VK_MemoryRequests( w.memoryRequests, w.memoryMs, live );
 }
@@ -134,13 +173,11 @@ static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t
 		sessLocal.GetCurrentMapName(), origin.x, origin.y, origin.z, axis.ToAngles().yaw );
 	common->Printf( "  main thread: game logic %.1f ms in %.1f tics, building the view %.1f, waiting for the render thread %.1f, frame limit %.1f\n",
 		ms[FRAMETIME_GAME], ( FrameTimes_Tics() - w.tics ) / frames, ms[FRAMETIME_FRONTEND], ms[FRAMETIME_SYNC], ms[FRAMETIME_LIMIT] );
+	common->Printf( "%s; slowest model %.1f %s\n", StepLine( w.steps, RENDERSTEP_FIRST_VIEW, RENDERSTEP_COUNT, frames ).c_str(), slowestModelMs, slowestModel.c_str() );
 	common->Printf( "  render thread: recording %.1f ms, waiting for the graphics card %.1f, for the display %.1f\n",
 		ms[FRAMETIME_BACKEND], ms[FRAMETIME_GPUWAIT], ms[FRAMETIME_DISPLAY] );
 
-	idStr line = "    ";
-	for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
-		line += va( "%s%s %.1f", i ? ", " : "", RenderStep_Name( (renderStep_t)i ), ( RenderStep_Ms( (renderStep_t)i ) - w.steps[i] ) / frames );
-	}
+	const idStr line = StepLine( w.steps, 0, RENDERSTEP_FIRST_VIEW, frames );
 	int requests, live;
 	double memoryMs;
 	VK_MemoryRequests( requests, memoryMs, live );

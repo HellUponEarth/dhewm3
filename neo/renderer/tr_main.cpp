@@ -39,6 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/tr_local.h"
 #include "renderer/Vulkan/vk_particles.h"	// Code Modification - Volumetric Gas
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 
 //====================================================================
 
@@ -1181,28 +1182,36 @@ void R_RenderView( viewDef_t *parms ) {
 	// portal-to-screen scissor box calculations
 	R_SetupProjection( tr.viewDef );
 
+	// Code Modification - Slow Frame Log: a mirror or camera screen counts as one step of the main view
+	idViewStepWatch watch( !parms->isSubview );
+
 	// identify all the visible portalAreas, and the entityDefs and
 	// lightDefs that are in them and pass culling.
 	static_cast<idRenderWorldLocal *>(parms->renderWorld)->FindViewLightsAndEntities();
 
 	// constrain the view frustum to the view lights and entities
 	R_ConstrainViewFrustum();
+	watch.Step( VIEWSTEP_FIND );	// Code Modification - Slow Frame Log
 
 	// make sure that interactions exist for all light / entity combinations
 	// that are visible
 	// add any pre-generated light shadows, and calculate the light shader values
 	R_AddLightSurfaces();
+	watch.Step( VIEWSTEP_LIGHTS );	// Code Modification - Slow Frame Log
 
 	VK_Gas_FrontEnd( tr.viewDef );	// Code Modification - Volumetric Gas: before the particle models are made
 	VK_Fluid_FrontEnd();	// Code Modification - GPU Blood Fluid
+	watch.Step( VIEWSTEP_SMOKE );	// Code Modification - Slow Frame Log
 
 	// adds ambient surfaces and create any necessary interaction surfaces to add to the light
 	// lists
 	R_AddModelSurfaces();
+	watch.Restart();	// Code Modification - Slow Frame Log: it times itself
 
 	// Code Modification - Decal Volumes: after the animated models got their joints
 	tr.viewDef->decalVolumes = static_cast<idRenderWorldLocal *>( parms->renderWorld )->decalVolumes.AddView( tr.viewDef );
 	// End of Code Modification - Decal Volumes
+	watch.Step( VIEWSTEP_DECALS );	// Code Modification - Slow Frame Log
 
 	// Code Modification - Liquid Ripples: entities moving through the liquid surfaces just added
 	R_LiquidRipples_Update( tr.viewDef );
@@ -1214,6 +1223,7 @@ void R_RenderView( viewDef_t *parms ) {
 	// Code Modification - Glass Reflections: what windows in this view mirror from outside of it
 	static_cast<idRenderWorldLocal *>( parms->renderWorld )->AddGlassReflections();
 	// End of Code Modification - Glass Reflections
+	watch.Step( VIEWSTEP_GLASS );	// Code Modification - Slow Frame Log
 
 	// sort all the ambient surfaces for translucency ordering
 	R_SortDrawSurfs();
@@ -1226,6 +1236,8 @@ void R_RenderView( viewDef_t *parms ) {
 			return;
 		}
 	}
+
+	watch.Step( VIEWSTEP_SUBVIEWS );	// Code Modification - Slow Frame Log
 
 	// write everything needed to the demo file
 	if ( session->writeDemo ) {

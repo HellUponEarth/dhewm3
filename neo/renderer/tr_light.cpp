@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/tr_local.h"
 #include "framework/JobSystem.h"	// Code Modification - Parallel Monsters
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
 
@@ -1830,6 +1831,19 @@ idScreenRect R_CalcEntityScissorRectangle( viewEntity_t *vEntity ) {
 	return R_ScreenRectFromViewFrustumBounds( bounds );
 }
 
+// Code Modification - Slow Frame Log: the loop below leaves a model at several places, so the destructor takes the time
+class idModelStopwatch {
+public:
+	explicit idModelStopwatch( const idRenderModel *model ) : model( model ), start( Sys_MillisecondsPrecise() ) {}
+	~idModelStopwatch() {
+		ViewStep_Model( model ? model->Name() : "", Sys_MillisecondsPrecise() - start );
+	}
+private:
+	const idRenderModel *	model;
+	double					start;
+};
+// End of Code Modification - Slow Frame Log
+
 /*
 ===================
 R_AddModelSurfaces
@@ -1850,7 +1864,11 @@ void R_AddModelSurfaces( void ) {
 	tr.viewDef->numDrawSurfs = 0;
 	tr.viewDef->maxDrawSurfs = 0;	// will be set to INITIAL_DRAWSURFS on R_AddDrawSurf
 
+	idViewStepWatch watch( !tr.viewDef->isSubview );	// Code Modification - Slow Frame Log
+
 	R_PrepareAnimatedModels();	// Code Modification - Parallel Monsters
+
+	watch.Step( VIEWSTEP_BODIES );	// Code Modification - Slow Frame Log
 
 	// go through each entity that is either visible to the view, or to
 	// any light that intersects the view (for shadows)
@@ -1859,6 +1877,7 @@ void R_AddModelSurfaces( void ) {
 		const idRenderModel *entityModel = vEntity->entityDef->parms.hModel;
 		idCrashNote crashNote( CRASH_NOTE_MODEL, entityModel ? entityModel->Name() : NULL );
 		// End of Code Modification - Crash Reports
+		const idModelStopwatch modelWatch( entityModel );	// Code Modification - Slow Frame Log
 
 		if ( r_useEntityScissors.GetBool() ) {
 			// calculate the screen area covered by the entity
@@ -1958,6 +1977,7 @@ void R_AddModelSurfaces( void ) {
 		}
 
 	}
+	watch.Step( VIEWSTEP_MODELS );	// Code Modification - Slow Frame Log
 }
 
 /*
