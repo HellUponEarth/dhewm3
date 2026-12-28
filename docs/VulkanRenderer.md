@@ -69,6 +69,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkSSAO` | `1` | Ground truth ambient occlusion (horizon based, half resolution) of the GI bounce and Doom 3's ambient lights. Replaces SSDO's visibility for the bounce light while on. |
 | `r_vkSSAORadius` / `r_vkSSAOStrength` | `32` / `1` | SSAO search radius in world units; strength (0 none, 1 full). |
 | `r_vkSSAOMultiBounce` / `r_vkSSAOMaxPixels` | `1` / `96` | Albedo based multi bounce fit (bright surfaces lose less light); longest search on screen in render pixels. |
+| `r_vkRTAO` | `0` | Ambient occlusion with rays instead of the search on the screen, so it also knows what is off screen or behind something. Same light, same radius, strength and multi bounce as `r_vkSSAO`. Without ray tracing the setting falls back to `r_vkSSAO`. |
+| `r_vkRTAORays` / `r_vkRTAOFrames` | `2` / `16` | Rays per half resolution pixel and frame (1 to 16); most frames averaged (1 = none but this one). |
 | `r_vkMaxLights` / `r_vkLightsPerTile` | `1024` / `128` | Most light stages per view, and per 16x16 pixel tile. |
 | `r_vkVRCSLighting` | `1` | The lighting pass uses the material pass's VRCS rates (with `r_vkVRCS`). |
 | `r_vkShowLighting` | `0` | `1` shows the SSDO visibility instead of the lit image. |
@@ -772,6 +774,12 @@ or allocated while it is off.
   temporal upscaler averages the rest. The lighting pass multiplies the GI bounce and the ambient light
   shaders by it, with the albedo multi bounce fit. Direct lights keep SSDO's contact shadows. About 0.3 ms
   at 1080p, 1 MB. Not used by the path tracer.
+* **RTAO** (`r_vkRTAO`, `vk_rtao.cpp`, `rtao.comp`, `rtao_temporal.comp`): replaces the GTAO search, fills the same
+  image. Rays spread by the cosine around the normal, with lengths spread so that a blocker counts as much as GTAO's
+  distance falloff makes it count; averaged over frames along the motion vectors, held to what this frame's rays
+  allow (no trail behind monsters), then GTAO's blur. The view weapon keeps the GTAO search. Compare the two with
+  `r_vkShowLighting 2`. 9 MB at 1080p, only once it was turned on; its GPU time (`r_vkPassTimes`, "RTAO") was not
+  measured on a real card yet. Not used by the path tracer.
 * **Depth of field** (`post_dof_*.comp`, after motion blur, before the exposure): auto focus averages
   1 / distance over the middle of the view (not the weapon) and adapts over time; the circle of confusion
   grows with |d - F| / d outside the in focus range; the bokeh is a half resolution scatter as gather over a

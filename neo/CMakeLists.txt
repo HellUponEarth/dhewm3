@@ -737,6 +737,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_micromap.cpp
 	renderer/Vulkan/vk_raytrace.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_lighting.cpp		# Code Modification - Vulkan Renderer Stage 5
+	renderer/Vulkan/vk_rtao.cpp	# Code Modification - Ray Traced Ambient Occlusion
 	renderer/Vulkan/vk_forward.cpp		# Code Modification - Vulkan Renderer Stage 6
 	renderer/Vulkan/vk_gi.cpp			# Code Modification - Vulkan Renderer Stage 7
 	renderer/Vulkan/vk_particles.cpp	# Code Modification - Vulkan Renderer Stage 7b

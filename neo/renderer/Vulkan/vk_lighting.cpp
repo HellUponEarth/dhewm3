@@ -127,7 +127,7 @@ idCVar r_vkLightsPerTile( "r_vkLightsPerTile", "128", CVAR_RENDERER | CVAR_INTEG
 idCVar r_vkVRCSLighting( "r_vkVRCSLighting", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: the lighting pass uses the material pass's VRCS rates (with r_vkVRCS)" );
 idCVar r_vkShowLighting( "r_vkShowLighting", "0", CVAR_RENDERER | CVAR_INTEGER,
-	"Vulkan renderer: 1 shows the SSDO visibility instead of the lit image", 0, 1 );
+	"Vulkan renderer: instead of the lit image: 1 the SSDO visibility, 2 the ambient occlusion (r_vkSSAO or r_vkRTAO)", 0, 2 );
 
 extern idCVar r_vkVRCS;		// vk_material.cpp
 extern idCVar r_vkGIIntensity;	// Code Modification - Vulkan Renderer Stage 7: vk_gi.cpp
@@ -364,6 +364,7 @@ void VK_Lighting_Init( void ) {
 	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 2 ) );
 	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 3 ) );
 	composite.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ) );
+	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 4 ) );	// ambient occlusion, for r_vkShowLighting 2
 	// End of Code Modification - Vulkan Renderer Stage 7
 	composite.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkCompositeParms_t ) ) );
 	vkl.compositeLayout = vkr.device->createBindingLayout( composite );
@@ -618,6 +619,7 @@ static void VK_EnsureLightingSets( void ) {
 	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_Material_ViewDepth() ) );
 	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_GI_FogVolume() ) );
 	composite.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( 13 ) ) );	// linear, clamp
+	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 4, vkl.ssaoBlurred ) );
 	// End of Code Modification - Vulkan Renderer Stage 7
 	composite.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkCompositeParms_t ) ) );
 	vkl.compositeSet = vkr.device->createBindingSet( composite, vkl.compositeLayout );
@@ -1311,9 +1313,6 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.ssdo[2] = 0.5f;	// world units a sample must be behind the surface before it counts as occluded
 	// Code Modification - Vulkan Renderer SSAO
 	bool ssao = r_vkSSAO.GetBool() && r_vkSSAOStrength.GetFloat() > 0.0f && vkl.ssaoPipeline && vkl.ssaoBlurPipeline;
-	if ( ssao ) {
-		c.options[0] |= VK_LIGHTING_SSAO;
-	}
 	c.ssao[0] = r_vkSSAORadius.GetFloat();
 	c.ssao[1] = r_vkSSAOStrength.GetFloat();
 	c.ssao[2] = r_vkSSAOMultiBounce.GetBool() ? 1.0f : 0.0f;
@@ -1387,8 +1386,21 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 		VK_Graph_AddPass( "SSDO", VKQ_GRAPHICS, VK_SSDOPass, NULL );
 	}
 	// Code Modification - Vulkan Renderer SSAO
-	if ( ssao ) {
+	// with rays instead (r_vkRTAO), into the same image. The passes above only copy the constants when they are recorded,
+	// so the lighting still learns here that there is one
+	vkRTAOInputs_t ao;
+	ao.lightingConstants = vkl.constants;
+	ao.tlas = vkl.frameTlasReal ? vkl.frameTlas : NULL;
+	ao.tlasPass = tlasPass;
+	ao.output = vkl.ssaoBlurred;
+	ao.renderWidth = vkl.renderWidth;
+	ao.renderHeight = vkl.renderHeight;
+	const bool rtao = r_vkSSAOStrength.GetFloat() > 0.0f && VK_RTAO_AddPass( view, ao );
+	if ( ssao && !rtao ) {
 		VK_Graph_AddPass( "SSAO", VKQ_GRAPHICS, VK_SSAOPass, NULL );
+	}
+	if ( ssao || rtao ) {
+		c.options[0] |= VK_LIGHTING_SSAO;
 	}
 	// End of Code Modification - Vulkan Renderer SSAO
 	int lightingPass = VK_Graph_AddPass( "deferred lighting", VKQ_GRAPHICS, VK_LightingPass, NULL );
