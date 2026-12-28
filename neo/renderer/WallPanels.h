@@ -30,6 +30,14 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // The model's x axis points out of the wall (0 = the wall's surface), y runs along the picture's width from its left
 // edge at 0 and z is its height, 0 at the bottom. The rim of a recessed panel has to lie at x = 0, or there would be gaps to the
 // walls next to it.
+//
+// With "pipe <radius> <smallest> <largest>" the model is a joint that sits around a pipe, once for every length of its
+// picture. Its z axis runs along the pipe, which has the given radius in the model and between smallest and largest in the level:
+//
+//	textures/object/tecpipe3grn {
+//		model	models/mapobjects/d3r/pipe_joint.lwo
+//		pipe	10 4 24
+//	}
 
 #include "idlib/containers/List.h"
 #include "idlib/math/Matrix.h"

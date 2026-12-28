@@ -39,6 +39,8 @@ struct panelDef_t {
 	std::string					skin;
 	bool						entities;		// also on lights, doors and other entities made of brushes
 	float						width, height;
+	float						pipe;			// the model is a joint for pipes of this radius, 0 = a panel
+	float						pipeMin, pipeMax;
 };
 
 // one flat piece of wall with one placement of the picture
@@ -386,6 +388,70 @@ void AddToModel( const wallPanel_t &panel, idRenderModel *model ) {
 	}
 }
 
+// Puts a joint around a straight pipe wherever its picture starts anew. The pipe itself stays as it is.
+void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel ) {
+	const idRenderModel *source = renderModelManager->CheckModel( def.model.c_str() );
+	if ( !source ) {
+		return;
+	}
+	const float half = Max( source->Bounds()[1].z, -source->Bounds()[0].z );
+	std::vector<idVec3> placed;
+	for ( int i = 0; i < tri->numIndexes; i++ ) {
+		// an edge along the pipe has the same normal at both ends, the triangle's third corner tells the radius
+		const int first = i - i % 3;
+		const idDrawVert &a = tri->verts[tri->indexes[i]], &b = tri->verts[tri->indexes[first + ( i + 1 ) % 3]], &c = tri->verts[tri->indexes[first + ( i + 2 ) % 3]];
+		idVec3 along = b.xyz - a.xyz;
+		const float length = along.Normalize(), pictures = b.st.y - a.st.y;
+		if ( a.normal * b.normal < 0.999f || idMath::Fabs( along * a.normal ) > 0.01f || idMath::Fabs( pictures ) < 0.1f || idMath::Fabs( pictures ) > PANEL_MAX_COPIES ) {
+			continue;
+		}
+		const idVec3 turn = c.normal - a.normal;
+		if ( turn.LengthSqr() < 0.02f || idMath::Fabs( turn * along ) > 0.02f ) {
+			continue;	// flat, or a bend
+		}
+		const float radius = ( c.xyz - a.xyz ) * turn / turn.LengthSqr();
+		if ( radius < def.pipeMin || radius > def.pipeMax ) {
+			continue;	// also pipes seen from inside, their radius is negative
+		}
+		const float scale = radius / def.pipe, room = half * scale;
+		for ( int k = (int)ceilf( Min( a.st.y, b.st.y ) ); k <= (int)floorf( Max( a.st.y, b.st.y ) ); k++ ) {
+			const float at = ( k - a.st.y ) / pictures * length;
+			if ( at < room || at > length - room ) {
+				continue;
+			}
+			wallPanel_t p;
+			p.origin = a.xyz + along * at - a.normal * radius;
+			bool known = false;
+			for ( size_t j = 0; j < placed.size() && !known; j++ ) {
+				known = ( placed[j] - p.origin ).LengthSqr() < Square( 0.5f * radius );
+			}
+			if ( known ) {
+				continue;
+			}
+			placed.push_back( p.origin );
+			p.model = ScaledModel( def, radius, radius, false, NULL, models );
+			if ( !p.model ) {
+				return;
+			}
+			p.skin = def.skin.empty() ? NULL : declManager->FindSkin( def.skin.c_str() );
+			p.area = area;
+			// the model's x axis points up, or north on upright pipes
+			idVec3 up( 0.0f, 0.0f, 1.0f );
+			if ( idMath::Fabs( along.z ) > 0.9f ) {
+				up.Set( 0.0f, 1.0f, 0.0f );
+			}
+			up -= along * ( up * along );
+			up.Normalize();
+			p.axis = idMat3( up, along.Cross( up ), along );
+			if ( entityModel ) {
+				AddToModel( p, entityModel );
+			} else {
+				panels.Append( p );
+			}
+		}
+	}
+}
+
 void ParseFile( const char *fileName ) {
 	idLexer src( fileName, LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWPATHNAMES | LEXFL_NOFATALERRORS );
 	idToken token;
@@ -394,6 +460,7 @@ void ParseFile( const char *fileName ) {
 		material.ToLower();
 		panelDef_t def;
 		def.width = def.height = 0.0f;
+		def.pipe = def.pipeMin = def.pipeMax = 0.0f;
 		def.entities = false;
 		if ( !src.ExpectTokenString( "{" ) ) {
 			return;
@@ -407,11 +474,18 @@ void ParseFile( const char *fileName ) {
 			} else if ( !token.Icmp( "size" ) ) {
 				def.width = src.ParseFloat();
 				def.height = src.ParseFloat();
+			} else if ( !token.Icmp( "pipe" ) ) {
+				def.pipe = src.ParseFloat();
+				def.pipeMin = src.ParseFloat();
+				def.pipeMax = src.ParseFloat();
 			} else if ( !token.Icmp( "entities" ) ) {
 				def.entities = src.ParseBool();
 			} else {
 				src.Warning( "unknown wall panel keyword '%s'", token.c_str() );
 			}
+		}
+		if ( def.pipe > 0.0f ) {
+			def.width = def.height = def.pipe;	// ScaledModel() scales by the radius then
 		}
 		if ( def.model.empty() ) {
 			src.Warning( "wall panel '%s' has no model", material.c_str() );
@@ -449,6 +523,10 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 	}
 	panelDef_t &def = found->second;
 	if ( entityModel && !def.entities ) {
+		return;
+	}
+	if ( def.pipe > 0.0f ) {
+		AddJoints( def, tri, area, panels, models, entityModel );
 		return;
 	}
 	if ( def.width <= 0.0f || def.height <= 0.0f ) {
