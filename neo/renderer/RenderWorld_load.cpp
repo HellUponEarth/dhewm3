@@ -650,7 +650,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 
 	// Code Modification - Wall Panels
 	wallPanelsWanted = cvarSystem->GetCVarBool( "r_wallPanels" );
-	R_WallPanels_BeginMap();
+	R_WallPanels_BeginMap( name );
 	// End of Code Modification - Wall Panels
 
 	// parse the file

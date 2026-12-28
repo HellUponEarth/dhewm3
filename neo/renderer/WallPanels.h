@@ -25,6 +25,9 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //		skin	skins/d3r/enwall13b		// optional, other colours of the same model
 //		size	40 160					// optional, width and height the model was made for
 //		entities	1					// optional, also on lights, doors and other entities made of brushes
+//		ceiling	1						// optional, only on ceilings, not on walls and floors
+//		lettering	1					// optional, stays readable where a level shows the picture mirrored
+//		step	1						// for the treads of stairs, see below
 //	}
 //
 // The model's x axis points out of the wall (0 = the wall's surface), y runs along the picture's width from its left
@@ -38,6 +41,23 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //		model	models/mapobjects/d3r/pipe_joint.lwo
 //		pipe	10 4 24
 //	}
+//
+// A block with a level's name puts one model at one spot, for furniture that is part of the level. Opaque triangles that lie
+// completely inside the "clear" box (lowest corner, highest corner) are taken away, and the model only appears if there were some,
+// so an edited level keeps what it has. With "entity" the spot and the box are in that entity's own space:
+//
+//	maps/game/mars_city1 {
+//		model	models/mapobjects/d3r/desk_body.lwo
+//		origin	-1058 -1200 132
+//		angle	90						// optional, turns it counter-clockwise seen from above
+//		clear	-1121 -1223 132  -995 -1177 168
+//		entity	func_static_1			// optional
+//	}
+//
+// With "step" the model lies on the steps of stairs that have this picture on top: x points up (0 = the step's surface), y runs
+// along the step and z from its front edge to its back, size is its width and depth. A picture can have several of these blocks
+// for steps of different sizes, the one that fits best is taken. Only tops with a next step above or below count as steps, the
+// picture may have an ordinary block for walls as well.
 
 #include "idlib/containers/List.h"
 #include "idlib/math/Matrix.h"
@@ -56,7 +76,7 @@ typedef struct wallPanel_s {
 } wallPanel_t;
 
 // true if panels are wanted, call before a level's models are parsed
-bool	R_WallPanels_BeginMap( void );
+bool	R_WallPanels_BeginMap( const char *mapName );
 // Cuts the covered parts out of tri and appends their panels. tri is NULL afterwards if nothing of it is left. New
 // models are appended to models, which owns them. With entityModel the panels become surfaces of that model instead.
 void	R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel = NULL );
