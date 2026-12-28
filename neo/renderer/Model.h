@@ -83,8 +83,6 @@ typedef struct shadowCache_s {
 	idVec4						xyz;					// we use homogenous coordinate tricks
 } shadowCache_t;
 
-const int SHADOW_CAP_INFINITE	= 64;
-
 // our only drawing geometry type
 typedef struct srfTriangles_s {
 	idBounds					bounds;					// for culling
@@ -125,7 +123,6 @@ typedef struct srfTriangles_s {
 	int							shadowCapPlaneBits;		// bits 0-5 are set when that plane of the interacting light has triangles
 														// projected on it, which means that if the view is on the outside of that
 														// plane, we need to draw the rear caps of the shadow volume
-														// turboShadows will have SHADOW_CAP_INFINITE
 
 	shadowCache_t *				shadowVertexes;			// these will be copied to shadowCache when it is going to be drawn.
 														// these are NULL when vertex programs are available

@@ -1568,8 +1568,9 @@ typedef enum {
 
 TR_STENCILSHADOWS
 
-// Code Modification - Original Shadows Removed: the game never builds a shadow volume, its shadows are ray traced. dmap still
-// writes them into the .proc file, for the engines that need them
+Code Modification - Original Shadows Removed: the game never builds a shadow volume, its shadows are ray traced. dmap still
+writes them into the .proc file, for the engines that need them
+
 "facing" should have one more element than tri->numIndexes / 3, which should be set to 1
 
 ============================================================

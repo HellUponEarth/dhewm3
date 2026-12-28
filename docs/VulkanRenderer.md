@@ -61,7 +61,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkRayTracing` | `1` | Build the ray tracing world (BLASes, per frame TLAS); `0` turns every ray traced effect off. |
 | `r_vkLighting` | `1` | Deferred lighting; `0` shows the unlit preview of stages 1 to 4. |
 | `r_vkShadows` | `1` | Ray traced shadows of every shadow casting light. |
-| `r_vkShadowSoftness` | `4` | Light radius in world units for soft shadows (one ray per pixel and light, smoothed by the temporal upscaler); `0` = Doom 3's hard shadows. |
+| `r_vkShadowSoftness` | `4` | How soft shadows are. With `r_vkLampSizes` 1 it scales the size of every lamp (4 = as set by `r_vkLampScale`, 8 = twice as soft), else it is the light radius in world units; `0` = Doom 3's hard shadows. |
 | `r_vkShadowRays` | `3` | Most shadow rays per pixel in the deferred light pass. Where more shadowed lights overlap, the brightest keep their ray and the others take turns at random (a little noise, averaged by TAA). `0` traces one ray for every light. |
 | `r_vkShadowBias` / `r_vkShadowBiasScale` | `0.25` / `0.001` | How far (world units, plus a fraction of the view distance) a shadow ray starts off its surface. |
 | `r_vkSSDO` | `1` | Screen space directional occlusion: contact shadows of every light (half resolution). |
@@ -947,7 +947,9 @@ Everything here can be switched off on its own; the F10 menu has a row for each.
 |---|---|---|
 | `r_vkLinearLight` | 1 | light is added up as light (linear) in direct light, bounce light, reflections and path tracing; 0 = the display values of 2004 |
 | `r_vkLampOverlap` | 0 | the plain linear sum; 0.8 keeps most of the brightness the levels had where lamps overlap, brighter rooms |
-| `r_vkLampSizes`, `r_vkShadowFilter` | 1, 24 | soft shadows after the size of the lamp, and the filter for their noise |
+| `r_vkLampSizes`, `r_vkShadowFilter` | 1, 40 | soft shadows after the size of the lamp, and the filter for their noise |
+| `r_vkLampScale` | 3 | how large those lamps are: shadows are sharp where something stands on the floor and dissolve with the distance. 1 = small lamps, whose shadows look much like those of 2004 |
+| `r_vkFillLightShadows` | 1 | lamps that id marked `noshadows` for speed cast shadows too, unless they reach less than 64 units (glows on fixtures). Direct light only; complete after a level load |
 | `r_vkMaterialShine` | 1 | materials without a roughness map get one from their specular map |
 | `r_vkWetness` | 1 | puddles and dripping walls in sewers, caves and machine rooms |
 | `r_vkFlesh` | 1 | wet film on monsters, flesh and eyes |

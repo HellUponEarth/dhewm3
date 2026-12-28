@@ -94,16 +94,16 @@ idCVar r_vkLampSizes( "r_vkLampSizes", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARC
 	"soft shadows after the size of the lamp: hard ones from the flashlight, soft ones from big fixtures "
 	"(r_vkShadowSoftness 4 = as measured, 8 = twice as soft); 0 = r_vkShadowSoftness is the radius of every light" );
 // Code Modification - Visible Penumbras: half of id's lamps came out smaller than 1.3 units (3 cm), and half shadows of a
-// pixel or two look like the stencil shadows of 2004. At 3.5 a ceiling lamp is as wide as the fixtures it hangs in, so a
+// pixel or two look like the stencil shadows of 2004. At 3 a ceiling lamp is as wide as the fixtures it hangs in, so a
 // shadow is sharp where something touches the floor and dissolves with the distance.
-idCVar r_vkLampScale( "r_vkLampScale", "3.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+idCVar r_vkLampScale( "r_vkLampScale", "3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"with r_vkLampSizes, how large the lamps are for soft shadows: 1 = small ones, whose shadows look much like Doom 3's hard ones", 0.0f, 8.0f );
 // Code Modification - Flashlight Beam: a picture instead of the game's, same cost
 idCVar r_vkFlashlightBeam( "r_vkFlashlightBeam", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"the flashlight's beam looks like a real one: hot center, dim spill, the rings of its reflector; 0 = the game's own picture" );
 // Code Modification - Shadow Filter: about 0.4 ms at 1080p (an estimate, from the number of texture reads); 0 records
 // no pass, and the lighting pass writes the finished image as before
-idCVar r_vkShadowFilter( "r_vkShadowFilter", "24", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+idCVar r_vkShadowFilter( "r_vkShadowFilter", "40", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"smooths the noise of soft shadows: widest half shadow in pixels at 1080p that is filtered; 0 = off", 0.0f, 64.0f );
 // End of Code Modification - Shadow Filter
 // Code Modification - Vulkan Renderer SSAO: ground truth ambient occlusion (gtao.comp) of the light without a
