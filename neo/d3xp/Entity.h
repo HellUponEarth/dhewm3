@@ -508,7 +508,6 @@ typedef struct damageEffect_s {
 } damageEffect_t;
 
 class idAnimatedEntity : public idEntity {
-	friend class			idTearManager;	// Code Modification - Flesh Tearing
 public:
 	CLASS_PROTOTYPE( idAnimatedEntity );
 
@@ -544,7 +543,6 @@ public:
 protected:
 	idAnimator				animator;
 	damageEffect_t *		damageEffects;
-	idRenderModel *			carvedModel;	// Code Modification - Flesh Tearing: own copy of the model with holes in it, or NULL
 
 private:
 	void					Event_GetJointHandle( const char *jointname );

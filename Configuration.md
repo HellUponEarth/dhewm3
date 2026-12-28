@@ -43,7 +43,7 @@ The **Graphics** tab sets up the Vulkan renderer (see `docs/VulkanRenderer.md`):
 (with a softness slider), contact shadows (SSDO), global illumination, path tracing, volumetric fog,
 reflections (screen space and ray traced), temporal anti-aliasing, bloom, eye adaptation, motion blur,
 sharpen, a cinematic look (vignette, film grain, chromatic aberration), skin subsurface scattering,
-virtual texturing, particle collisions, interactive water, cloth, procedural animation, multithreading,
+virtual texturing, particle collisions, interactive water, multithreading,
 dynamic resolution, variable rate shading, async compute and parallel command recording. Each effect has
 one switch and at most one Quality or Strength slider, which sets several of the effect's `r_vk*` cvars to
 values that work together. Presets (Defaults, Low, Medium, High, Ultra) fill everything in at once:

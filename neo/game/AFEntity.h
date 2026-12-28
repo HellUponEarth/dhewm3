@@ -97,7 +97,6 @@ idAFAttachment
 */
 
 class idAFAttachment : public idAnimatedEntity {
-	friend class			idTearManager;	// Code Modification - Flesh Tearing: a head can move to another body
 public:
 	CLASS_PROTOTYPE( idAFAttachment );
 
@@ -149,7 +148,6 @@ idAFEntity_Base
 */
 
 class idAFEntity_Base : public idAnimatedEntity {
-	friend class			idTearManager;	// Code Modification - Flesh Tearing
 public:
 	CLASS_PROTOTYPE( idAFEntity_Base );
 
@@ -229,7 +227,6 @@ public:
 	virtual void			Present( void );
 	virtual	void			Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location );
 	virtual void			SpawnGibs( const idVec3 &dir, const char *damageDefName );
-	bool					IsGibbed( void ) const { return gibbed; }	// Code Modification - Gore Sounds
 
 protected:
 	idRenderModel *			skeletonModel;

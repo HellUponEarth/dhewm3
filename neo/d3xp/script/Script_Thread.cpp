@@ -33,7 +33,6 @@ If you have questions concerning this license or the applicable additional terms
 #include "Camera.h"
 
 #include "script/Script_Thread.h"
-#include "ai/AI.h"	// Code Modification - Entity Component System
 
 const idEventDef EV_Thread_Execute( "<execute>", NULL );
 const idEventDef EV_Thread_SetCallback( "<script_setcallback>", NULL );
@@ -1841,9 +1840,7 @@ idThread::Event_GetFrameTime
 ================
 */
 void idThread::Event_GetFrameTime( void ) {
-	// Code Modification - Entity Component System: scripts wait "one frame" with it, which is longer for a monster that decides in turns
-	idThread::ReturnFloat( MS2SEC( gameLocal.msec * idAI::ScriptFrameTics() ) );
-	// End of Code Modification - Entity Component System
+	idThread::ReturnFloat( MS2SEC( gameLocal.msec ) );
 }
 
 /*

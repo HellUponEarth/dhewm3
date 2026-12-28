@@ -360,7 +360,7 @@ top of these stay meshes.
 at least 1.5 times longer in one direction. When a decal material `NAME` has versions called `NAME_1x8`, `_1x4`, `_1x2`, `_1x1`,
 `_2x1`, `_4x1` or `_8x1` (width x height of the picture on the wall), each decal gets the closest one at load time. The texture
 coordinates stay, so the new picture fills the same place without being stretched. Materials without versions are not touched.
-`tools/d3r/blood.py` makes such versions of all blood decals from the player's own copy of the game, with normal, roughness and occlusion
+Our mod has a tool that makes such versions of all blood decals from the player's own copy of the game, with normal, roughness and occlusion
 maps, as `D3R/zz_d3r_blood.pk4`. Decal materials must not be `twoSided`: a lit two-sided surface is drawn once per side,
 and the two opposite normals ruin the reflections.
 
@@ -443,7 +443,7 @@ the stage 5 lighting test still passes with the corrected specular.
 
 Not yet: GPU particles with ray query collisions move to stage 7 with the rest of the async GPU
 simulation; particles draw as before (forward stages). Other custom ARB fragment programs than heat haze
-(and the d3remaster mod's glass and liquid programs, see docs/Remaster.md) still don't draw (their
+(and the glass and liquid programs of our mod) still don't draw (their
 stages are skipped). Translucent surfaces get no GI or volumetric light until
 stage 7.
 
@@ -902,6 +902,7 @@ headers), `framework/JoltPhysics.cpp` the implementation. Game DLLs get it throu
 `common->GetAdditionalFunction( idCommon::FT_PhysicsService, ... )`; engines built without it (`-DJOLT=OFF`)
 answer "unavailable" and the game keeps its own physics.
 
+The game side described here is not in this repository, see [GameCode.md](GameCode.md).
 `g_physicsJolt 1` (default `0`, read when a map starts; single player and multiplayer servers) puts every
 `idPhysics_RigidBody` on Jolt: moveables, barrels, debris, gibs, dropped items. In the base game and in d3xp.
 
@@ -940,7 +941,8 @@ the Quake 4 and Prey game code.
 
 ## Scarier, more realistic look
 
-Everything here can be switched off on its own; the F10 menu has a row for each. The gameplay parts are off in "Original Doom 3".
+Everything here can be switched off on its own; the F10 menu has a row for each. What starts with `g_`, `r_vkFearEffects` and `r_vkCinematicDOF`
+need a game library that supports them, see [GameCode.md](GameCode.md).
 
 | Cvar | Default | Effect |
 |---|---|---|
@@ -953,7 +955,7 @@ Everything here can be switched off on its own; the F10 menu has a row for each.
 | `r_vkLevelTint` | 1 | colour of the shadows by level |
 | `r_vkFlashlightBeam`, `g_flashlightLag` | 1, 1 | beam with a hot center and spill, trailing the view a little |
 | `r_vkScreenGlow` | 1 | monitors light the room with the mean colour of their picture (`r_vkGIMode 1`) |
-| `g_lampFailures` | 1 | lamps buzz and die for a few seconds near unseen monsters. `nofail 1` on a light keeps it out; lights that scripts use are never touched. `testLampFailure` tries one. The same director runs the scares, see [HorrorDirector.md](HorrorDirector.md) |
+| `g_lampFailures` | 1 | lamps buzz and die for a few seconds near unseen monsters. `nofail 1` on a light keeps it out; lights that scripts use are never touched. `testLampFailure` tries one. |
 | `g_fear`, `r_vkFearEffects` | 1, 0.6 | colours drain and the edges close in when hurt or threatened |
 | `r_vkCinematicDOF` | 1 | depth of field in cutscenes only |
 | `g_livingMonsters`, `g_ownShadow` | 1, 1 | monsters breathe and flinch; the player casts a shadow |

@@ -87,15 +87,6 @@ public:
 
 	virtual void	ShowEditingDialog( void );
 
-	// Code Modification - Horror Director
-	bool			IsScripted( void ) const { return scripted; }		// a script or trigger has changed it
-	bool			IsBurning( void ) const;							// gives light that the player can see things by
-	bool			MayFail( void ) const;
-	float			BrightnessAt( const idVec3 &point ) const;			// about 0..1, walls are not looked at
-	void			SetFailure( float brightness );						// 1 = burns normally. Not saved
-	void			SetFailureSound( idSoundEmitter *emitter );			// takes it over, ends with the failure
-	// End of Code Modification - Horror Director
-
 	enum {
 		EVENT_BECOMEBROKEN = idEntity::EVENT_MAXEVENTS,
 		EVENT_MAXEVENTS
@@ -124,11 +115,6 @@ private:
 	int				fadeStart;
 	int				fadeEnd;
 	bool			soundWasPlaying;
-	// Code Modification - Horror Director
-	float			failure;					// brightness left while the lamp fails, 1 = normal
-	bool			scripted;
-	idSoundEmitter *	failureSound;
-	// End of Code Modification - Horror Director
 
 private:
 	void			PresentLightDefChange( void );

@@ -22,7 +22,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 	Remastered videos (.d3v), played in place of the game's RoQ file.
 
-	tools/d3r/videos.py makes them and describes the file. idCinematicLocal
+	videos.py, a tool of our mod, makes them and describes the file. idCinematicLocal
 	owns the player and passes its calls on; it takes the speed from the RoQ
 	header, so both versions of a video keep the same time.
 

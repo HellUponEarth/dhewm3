@@ -32,34 +32,6 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "gamesys/SysCvar.h"
 #include "ai/AI.h"
-#include "Player.h"	// Code Modification - Burn Away
-
-// Code Modification - Burn Away: the demons burn away after death (def key "burnaway", run by
-// their script); zombies and soldiers just lie there. With g_burnAllEnemies the engine burns away
-// every dead enemy whose def does not already do it. Human materials need the burn stages the
-// d3remaster tool adds (shader parm 7), otherwise they only fade out with the burn particles.
-static idCVar g_burnAllEnemies( "g_burnAllEnemies", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
-	"every dead enemy burns away like the demons do (0 = original)" );
-static idCVar g_burnAwayDelay( "g_burnAwayDelay", "2.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"seconds a dead enemy lies before it burns away with g_burnAllEnemies", 0.0f, 60.0f );
-// End of Code Modification - Burn Away
-// Code Modification - Burn Away Embers: the stock burn-away particles (burn_imp.prt and the defs' own
-// smoke_burnParticleSystem) are large flat orange flakes that don't glow. The user wants small emissive
-// embers instead (2026-12-21); the Vulkan renderer draws those itself on every burning body (r_vkEmbers,
-// vk_embers.cpp), so while it does, the stock particles are left out. A dedicated server has no
-// r_vkEmbers and keeps them.
-static idCVar g_burnStockParticles( "g_burnStockParticles", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
-	"also spawn the original burn-away particles when the renderer draws its own embers (r_vkEmbers)" );
-// End of Code Modification - Burn Away Embers
-
-// Code Modification - Keep Corpses: dead monsters and demons stay where they fell for good (user,
-// 2026-12-22). The demons' death script burns them away and removes every body after a few seconds
-// ("burnaway", monster_base::state_Dead); with g_keepCorpses the burn and the script's remove() are
-// ignored while the body lies dead and visible. A resting ragdoll costs no physics, only drawing.
-// Gibs, red mist and other removals the game code posts directly still take the body.
-idCVar g_keepCorpses( "g_keepCorpses", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
-	"dead monsters and demons never burn away or vanish: corpses stay in the level (0 = original)" );
-// End of Code Modification - Keep Corpses
 
 /***********************************************************************
 
@@ -269,7 +241,6 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_TestAnimAttack,					idAI::Event_TestAnimAttack )
 	EVENT( AI_Shrivel,							idAI::Event_Shrivel )
 	EVENT( AI_Burn,								idAI::Event_Burn )
-	EVENT( EV_SafeRemove,						idAI::Event_SafeRemove )	// Code Modification - Keep Corpses
 	EVENT( AI_PreBurn,							idAI::Event_PreBurn )
 	EVENT( AI_SetSmokeVisibility,				idAI::Event_SetSmokeVisibility )
 	EVENT( AI_NumSmokeEmitters,					idAI::Event_NumSmokeEmitters )
@@ -521,7 +492,7 @@ idAI::Event_HeardSound
 */
 void idAI::Event_HeardSound( int ignore_team ) {
 	// check if we heard any sounds in the last frame
-	idActor	*actor = HeardEntity();	// Code Modification - Entity Component System: since its last turn
+	idActor	*actor = gameLocal.GetAlertEntity();
 	if ( actor && ( !ignore_team || ( ReactionTo( actor ) & ATTACK_ON_SIGHT ) ) && gameLocal.InPlayerPVS( this ) ) {
 		idVec3 pos = actor->GetPhysics()->GetOrigin();
 		idVec3 org = physicsObj.GetOrigin();
@@ -1243,7 +1214,7 @@ void idAI::Event_GetJumpVelocity( const idVec3 &pos, float speed, float max_heig
 	bool result;
 	idEntity *enemyEnt = enemy.GetEntity();
 
-	if ( !enemyEnt || woundReact.IsCrawling() ) {	// Code Modification - Wound Reactions: no leaps without legs
+	if ( !enemyEnt ) {
 		idThread::ReturnVector( vec3_zero );
 		return;
 	}
@@ -1517,13 +1488,6 @@ void idAI::Event_CanHitEnemyFromAnim( const char *animname ) {
 		return;
 	}
 
-	// Code Modification - Wound Reactions: no fireballs from a hand that is gone
-	if ( woundReact.CantThrow( animator.GetAnim( anim ) ) ) {
-		idThread::ReturnInt( false );
-		return;
-	}
-	// End of Code Modification - Wound Reactions
-
 	// just do a ray test if close enough
 	if ( enemyEnt->GetPhysics()->GetAbsBounds().IntersectsBounds( physicsObj.GetAbsBounds().Expand( 16.0f ) ) ) {
 		Event_CanHitEnemy();
@@ -1771,13 +1735,6 @@ void idAI::Event_TestAnimMove( const char *animname ) {
 		return;
 	}
 
-	// Code Modification - Wound Reactions: the scripts ask this before they dodge
-	if ( woundReact.IsCrawling() ) {
-		idThread::ReturnInt( false );
-		return;
-	}
-	// End of Code Modification - Wound Reactions
-
 	moveVec = animator.TotalMovementDelta( anim ) * idAngles( 0.0f, ideal_yaw, 0.0f ).ToMat3() * physicsObj.GetGravityAxis();
 	idAI::PredictPath( this, aas, physicsObj.GetOrigin(), moveVec, 1000, 1000, ( move.moveType == MOVETYPE_FLY ) ? SE_BLOCKED : ( SE_ENTER_OBSTACLE | SE_BLOCKED | SE_ENTER_LEDGE_AREA ), path );
 
@@ -1878,20 +1835,8 @@ idAI::Event_PreBurn
 =====================
 */
 void idAI::Event_PreBurn( void ) {
-	// Code Modification - Keep Corpses: no burn, and no burn sound from the script
-	if ( KeepCorpse() ) {
-		spawnArgs.Set( "snd_burn", "" );
-		return;
-	}
-	// End of Code Modification - Keep Corpses
 	// for now this just turns shadows off
 	renderEntity.noShadow = true;
-	// Code Modification - Burn Away: zombies and soldiers have a separate head entity
-	if ( g_burnAllEnemies.GetBool() && head.GetEntity() ) {
-		head.GetEntity()->GetRenderEntity()->noShadow = true;
-		head.GetEntity()->UpdateVisuals();
-	}
-	// End of Code Modification - Burn Away
 }
 
 /*
@@ -1900,95 +1845,10 @@ idAI::Event_Burn
 =====================
 */
 void idAI::Event_Burn( void ) {
-	// Code Modification - Keep Corpses: no burn at all, no embers (user, 2026-12-23)
-	if ( KeepCorpse() ) {
-		return;
-	}
-	// End of Code Modification - Keep Corpses
-	// Code Modification - Burn Away: hook for the renderer. A render entity whose shader parm 7
-	// (SHADERPARM_TIME_OF_DEATH) is not 0 is burning away since that time in seconds; its
-	// materials dissolve over about 3 seconds and it is removed after that. Renderer effects
-	// such as rising embers can key off this without any game code.
 	renderEntity.shaderParms[ SHADERPARM_TIME_OF_DEATH ] = gameLocal.time * 0.001f;
-	// Code Modification - Burn Away Embers: the renderer's emissive embers replace the stock particles
-	if ( g_burnStockParticles.GetBool() || !cvarSystem->GetCVarBool( "r_vkEmbers" ) ) {
-		SpawnParticles( "smoke_burnParticleSystem" );
-	}
-	// End of Code Modification - Burn Away Embers
+	SpawnParticles( "smoke_burnParticleSystem" );
 	UpdateVisuals();
-	if ( g_burnAllEnemies.GetBool() && head.GetEntity() ) {
-		head.GetEntity()->SetShaderParm( SHADERPARM_TIME_OF_DEATH, renderEntity.shaderParms[ SHADERPARM_TIME_OF_DEATH ] );
-	}
-	// End of Code Modification - Burn Away
 }
-
-// Code Modification - Burn Away
-/*
-=====================
-idAI::StartBurnAway
-
-Called when the enemy dies. Runs the same preBurn / burn / remove sequence the monster script
-runs for "burnaway" defs, as events, so it works whatever the character's script does.
-=====================
-*/
-void idAI::StartBurnAway( void ) {
-	if ( !g_burnAllEnemies.GetBool() || gameLocal.isMultiplayer || g_keepCorpses.GetBool() ) {	// Code Modification - Keep Corpses
-		return;
-	}
-	// the def burns already (its script does it), or the body is needed afterwards
-	if ( spawnArgs.GetFloat( "burnaway" ) != 0.0f || spawnArgs.GetBool( "harvest_on_death" ) || spawnArgs.GetBool( "noBurnAway" ) ) {
-		return;
-	}
-	idPlayer *player = gameLocal.GetLocalPlayer();
-	if ( !player || team == player->team ) {
-		return;
-	}
-	// the imp's burn particles, on the first torso joint the skeleton has
-	if ( spawnArgs.GetString( "smoke_burnParticleSystem" )[0] == '\0' ) {
-		static const char *torsoJoints[] = { "chest", "Chest", "spine_2", "spine_1", "waist", "Waist", "hips", "Hips", "Body" };
-		for ( int i = 0; i < sizeof( torsoJoints ) / sizeof( torsoJoints[0] ); i++ ) {
-			if ( animator.GetJointHandle( torsoJoints[i] ) != INVALID_JOINT ) {
-				spawnArgs.Set( "smoke_burnParticleSystem", va( "burn_imp.prt-%s", torsoJoints[i] ) );
-				break;
-			}
-		}
-	}
-	const float delay = g_burnAwayDelay.GetFloat();
-	PostEventSec( &AI_PreBurn, 0.0f );
-	PostEventSec( &AI_Burn, delay );
-	PostEventSec( &EV_Remove, delay + 3.0f );
-}
-// End of Code Modification - Burn Away
-
-// Code Modification - Keep Corpses
-/*
-=====================
-idAI::KeepCorpse
-
-True while this enemy lies dead and visible and corpses are kept. Hidden bodies (gibbed, or waiting
-to be resurrected) may still go.
-=====================
-*/
-bool idAI::KeepCorpse( void ) const {
-	// only ragdolls: a lost soul has no body to leave and shrivels away
-	return g_keepCorpses.GetBool() && !gameLocal.isMultiplayer && health <= 0 && !IsHidden() && af.IsLoaded() &&
-		spawnArgs.GetBool( "keepCorpse", "1" );
-}
-
-/*
-=====================
-idAI::Event_SafeRemove
-
-The script's remove(): ignored for a kept corpse.
-=====================
-*/
-void idAI::Event_SafeRemove( void ) {
-	if ( KeepCorpse() ) {
-		return;
-	}
-	PostEventMS( &EV_Remove, 0 );	// as idClass::Event_SafeRemove
-}
-// End of Code Modification - Keep Corpses
 
 /*
 =====================

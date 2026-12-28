@@ -39,7 +39,6 @@ If you have questions concerning this license or the applicable additional terms
 #include "Game_local.h"
 
 #include "anim/Anim.h"
-#include "Tear.h"	// Code Modification - Deep Cuts
 
 static const char *channelNames[ ANIM_NumAnimChannels ] = {
 	"all", "torso", "legs", "head", "eyelids"
@@ -2776,25 +2775,6 @@ bool idDeclModelDef::Parse( const char *text, const int textLength ) {
 	anims.SetGranularity( 1 );
 	anims.SetNum( anims.Num() );
 
-	// Code Modification - Rest Pose: the ragdoll pose, for a mesh that is stored folded up. All defs of a mesh use the
-	// same one, so it doesn't matter which is read first.
-	const int poseAnim = modelHandle ? GetAnim( "af_pose" ) : 0;
-	const idMD5Anim *md5anim = poseAnim ? GetAnim( poseAnim )->MD5Anim( 0 ) : NULL;
-	if ( md5anim && md5anim->NumJoints() == modelHandle->NumJoints() && idTearManager::Carver() ) {
-		idList<idJointQuat> pose;
-		idList<int> index;
-		pose.SetNum( md5anim->NumJoints() );
-		index.SetNum( md5anim->NumJoints() );
-		for ( i = 0; i < index.Num(); i++ ) {
-			index[i] = i;
-		}
-		frameBlend_t frame;		// GetSingleFrame has the base frame for frame 0, which can be another pose
-		md5anim->ConvertTimeToFrame( 0, 1, frame );
-		md5anim->GetInterpolatedFrame( frame, pose.Ptr(), index.Ptr(), index.Num() );
-		idTearManager::Carver()->SetRestPose( modelHandle, pose.Ptr(), pose.Num() );
-	}
-	// End of Code Modification - Rest Pose
-
 	return true;
 }
 
@@ -3032,7 +3012,6 @@ idAnimator::idAnimator() {
 	modelDef				= NULL;
 	entity					= NULL;
 	numJoints				= 0;
-	numExtraJoints			= 0;	// Code Modification - Deep Cuts
 	joints					= NULL;
 	lastTransformTime		= -1;
 	stoppedAnimatingUpdate	= false;
@@ -3251,7 +3230,6 @@ void idAnimator::FreeData( void ) {
 	Mem_Free16( joints );
 	joints = NULL;
 	numJoints = 0;
-	numExtraJoints = 0;	// Code Modification - Deep Cuts
 
 	modelDef = NULL;
 
@@ -3858,11 +3836,6 @@ bool idAnimator::GetBounds( int currentTime, idBounds &bounds ) {
 	if ( !count ) {
 		if ( !frameBounds.IsCleared() ) {
 			bounds = frameBounds;
-			// Code Modification - Deep Cuts
-			if ( numExtraJoints > 0 ) {
-				bounds.ExpandSelf( 20.0f );
-			}
-			// End of Code Modification - Deep Cuts
 			return true;
 		} else {
 			bounds.Zero();
@@ -3883,12 +3856,6 @@ bool idAnimator::GetBounds( int currentTime, idBounds &bounds ) {
 	}
 
 	frameBounds = bounds;
-
-	// Code Modification - Deep Cuts: halves that hang open reach farther than the animation
-	if ( numExtraJoints > 0 ) {
-		bounds.ExpandSelf( 20.0f );
-	}
-	// End of Code Modification - Deep Cuts
 
 	return true;
 }
@@ -4444,12 +4411,6 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 	// transform the rest of the hierarchy
 	SIMDProcessor->TransformJoints( joints, jointParent, i, numJoints - 1 );
 
-	// Code Modification - Deep Cuts
-	if ( numExtraJoints > 0 ) {
-		tearManager.PoseFlaps( entity, joints, numJoints );
-	}
-	// End of Code Modification - Deep Cuts
-
 	return true;
 }
 
@@ -4479,7 +4440,7 @@ idAnimator::GetJointTransform>	gamex86.dll!idAnimator::ForceUpdate()  Line 4268	
 =====================
 */
 bool idAnimator::GetJointTransform( jointHandle_t jointHandle, int currentTime, idVec3 &offset, idMat3 &axis ) {
-	if ( !modelDef || ( jointHandle < 0 ) || ( jointHandle >= modelDef->NumJoints() + numExtraJoints ) ) {	// Code Modification - Deep Cuts
+	if ( !modelDef || ( jointHandle < 0 ) || ( jointHandle >= modelDef->NumJoints() ) ) {
 		return false;
 	}
 
@@ -4610,32 +4571,9 @@ idAnimator::GetJoints
 =====================
 */
 void idAnimator::GetJoints( int *numJoints, idJointMat **jointsPtr ) {
-	*numJoints	= this->numJoints + numExtraJoints;	// Code Modification - Deep Cuts
+	*numJoints	= this->numJoints;
 	*jointsPtr	= this->joints;
 }
-
-// Code Modification - Deep Cuts
-/*
-=====================
-idAnimator::SetExtraJoints
-
-The renderer has the address of the joints: call GetJoints and update the entity afterwards.
-=====================
-*/
-void idAnimator::SetExtraJoints( int num ) {
-	if ( num == numExtraJoints || !joints ) {
-		return;
-	}
-	idJointMat *list = (idJointMat *) Mem_Alloc16( ( numJoints + num ) * sizeof( list[0] ) );
-	memcpy( list, joints, numJoints * sizeof( list[0] ) );
-	for ( int i = numJoints; i < numJoints + num; i++ ) {
-		list[i] = joints[0];
-	}
-	Mem_Free16( joints );
-	joints = list;
-	numExtraJoints = num;
-}
-// End of Code Modification - Deep Cuts
 
 /*
 =====================

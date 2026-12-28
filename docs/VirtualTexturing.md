@@ -40,7 +40,7 @@ textures/terrain/valley
 
 A virtual texture can have a fourth layer: one packed ORM texture (glTF layout: R = ambient
 occlusion, G = roughness, B = metalness). It is used like the material keywords `pbrMap` /
-`pbrParms` (see [Remaster.md](Remaster.md)), for reflections and, with `r_pbr 1`, for the GGX direct
+`pbrParms`, for reflections and, with `r_pbr 1`, for the GGX direct
 lighting of the virtual texture interaction shader:
 
 - With `r_pbr 1`, a virtual texture with an ORM layer is PBR: the screen space reflection mask (which
@@ -62,8 +62,7 @@ lighting of the virtual texture interaction shader:
 
 builds `<name>.vt` in `fs_savepath` (e.g. `vt_build vt/valley textures/terrain/big_d.tga
 textures/terrain/big_local.tga - textures/terrain/big_orm.tga`). The ORM image is one packed
-texture (R = AO, G = roughness, B = metalness), never separate maps. `tools/remaster/d3remaster.py`
-writes these commands from `mods/d3remaster/vt/*.vtlist`. Use `-` to leave a layer out. The images must be square, a power
+texture (R = AO, G = roughness, B = metalness), never separate maps. Use `-` to leave a layer out. The images must be square, a power
 of two and at least 128 texels; image programs such as `heightmap(...)` or `addnormals(...)` work.
 The builder keeps a whole layer in memory, so it is limited to 16384 x 16384 source images. Files are
 limited to 2 GB.

@@ -223,8 +223,6 @@ enum gfxEffect_t {
 	GFX_PARTICLECOLLISIONS,
 	GFX_GAS,	// Code Modification - Volumetric Gas
 	GFX_WATER,
-	GFX_CLOTH,
-	GFX_PROCANIM,
 	GFX_JOBS,
 	GFX_DYNRES,
 	GFX_FSR,			// Code Modification - Launcher FSR
@@ -349,12 +347,6 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	{ "water", "Interactive water", "Simulation", GFX_SLIDER_NONE, NULL, 0, false,
 		"Shallow water simulation for liquid surfaces: ripples and waves from the player and objects.\n"
 		"CPU cost: low, only where a map has simulated liquids." },
-	{ "cloth", "Cloth", NULL, GFX_SLIDER_NONE, NULL, 0, false,
-		"Simulated cloth (banners, flags) where a map or mod places it. CPU cost: low." },
-	// Code Modification - Scarier Visuals: on by default now. New key, so a choice saved while it was off by default is ignored once
-	{ "livingMonsters", "Living monsters", NULL, GFX_SLIDER_NONE, NULL, 0, true,
-		"Monsters breathe, flinch from hits and turn their head and upper body towards their target,\n"
-		"on top of their normal animations. Single player only. CPU cost: very low." },
 	// Code Modification - CPU Cores Default: on by default. The key was "jobs"; under the new one a choice saved while it was off by
 	// default is ignored once.
 	{ "cpuCores", "Multithreading", "Performance", GFX_SLIDER_THREADS, "Threads", 0, true,
@@ -1196,7 +1188,6 @@ static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 	st.gfx[ GFX_CINEMATIC ].on = false;
 	st.gfx[ GFX_JOBS ].on = true;
 	st.gfx[ GFX_WATER ].on = true;
-	st.gfx[ GFX_CLOTH ].on = true;
 	st.gfx[ GFX_GI ].value = q;
 	st.gfx[ GFX_FOG ].value = q;
 	st.gfx[ GFX_REFLECTIONS ].value = q;
@@ -1205,9 +1196,6 @@ static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 		st.gfx[ GFX_GODRAYS ].on = false;	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 		st.gfx[ GFX_FOG ].on = false;
 		st.gfx[ GFX_REFLRT ].on = false;
-	}
-	if ( preset >= GFX_PRESET_MEDIUM ) {
-		st.gfx[ GFX_PROCANIM ].on = true;
 	}
 	if ( preset >= GFX_PRESET_HIGH ) {
 		// Code Modification - Vulkan Renderer Doom Look: softer than the 50% default, not harder
@@ -1374,8 +1362,6 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 
 	// --- simulation ---
 	GFX_SET( "r_liquidSim", g[ GFX_WATER ].on ? "1" : "0" );
-	GFX_SET( "g_cloth", g[ GFX_CLOTH ].on ? "1" : "0" );
-	GFX_SET( "g_livingMonsters", g[ GFX_PROCANIM ].on ? "1" : "0" );
 
 	// --- performance ---
 	GFX_SET( "com_jobs", g[ GFX_JOBS ].on ? "1" : "0" );

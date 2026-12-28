@@ -1083,7 +1083,6 @@ set(src_game
 	game/AFEntity.cpp
 	game/Actor.cpp
 	game/Camera.cpp
-	game/Cloth.cpp
 	game/Entity.cpp
 	game/BrittleFracture.cpp
 	game/Fx.cpp
@@ -1101,28 +1100,6 @@ set(src_game
 	game/PlayerIcon.cpp
 	game/PlayerView.cpp
 	game/Projectile.cpp
-	game/ProcAnim.cpp
-	game/WoundReact.cpp	# Code Modification - Wound Reactions
-	game/DeathThroes.cpp	# Code Modification - Slow Deaths
-	game/Horror.cpp
-	game/Scares.cpp
-	game/ecs/AISystems.cpp	# Code Modification - Entity Component System
-	game/ecs/Ecs.cpp
-	game/Gore.cpp	# Code Modification - Gore
-	game/BloodFluid.cpp	# Code Modification - Blood Fluid
-	game/BloodTracks.cpp	# Code Modification - Blood Tracks
-	game/Tear.cpp	# Code Modification - Flesh Tearing
-	game/Slash.cpp	# Code Modification - Deep Cuts
-	game/Flesh.cpp	# Code Modification - Flesh Tearing
-	game/Sinew.cpp	# Code Modification - Ripped Cuts
-	game/Wounds.cpp	# Code Modification - Weapon Wounds
-	game/Watchers.cpp	# Code Modification - Weapon Wounds
-	game/Guts.cpp	# Code Modification - Guts
-	game/Organs.cpp	# Code Modification - Organs
-	game/Bleeding.cpp	# Code Modification - Bleed Damage
-	game/GoreSounds.cpp	# Code Modification - Gore Sounds
-	game/RemasterHud.cpp	# Code Modification - Remaster HUD
-	game/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	game/Pvs.cpp
 	game/SecurityCamera.cpp
 	game/SmokeParticles.cpp
@@ -1168,7 +1145,6 @@ set(src_game
 	game/physics/Physics_Parametric.cpp
 	game/physics/Physics_Player.cpp
 	game/physics/Physics_RigidBody.cpp
-	game/physics/JoltWorld.cpp # Code Modification - Jolt Physics
 	game/physics/Physics_Static.cpp
 	game/physics/Physics_StaticMulti.cpp
 	game/physics/Push.cpp
@@ -1181,7 +1157,6 @@ set(src_d3xp
 	d3xp/AFEntity.cpp
 	d3xp/Actor.cpp
 	d3xp/Camera.cpp
-	d3xp/Cloth.cpp
 	d3xp/Entity.cpp
 	d3xp/BrittleFracture.cpp
 	d3xp/Fx.cpp
@@ -1199,28 +1174,6 @@ set(src_d3xp
 	d3xp/PlayerIcon.cpp
 	d3xp/PlayerView.cpp
 	d3xp/Projectile.cpp
-	d3xp/ProcAnim.cpp
-	d3xp/WoundReact.cpp	# Code Modification - Wound Reactions
-	d3xp/DeathThroes.cpp	# Code Modification - Slow Deaths
-	d3xp/Horror.cpp
-	d3xp/Scares.cpp
-	d3xp/ecs/AISystems.cpp	# Code Modification - Entity Component System
-	d3xp/ecs/Ecs.cpp
-	d3xp/Gore.cpp	# Code Modification - Gore
-	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
-	d3xp/BloodTracks.cpp	# Code Modification - Blood Tracks
-	d3xp/Tear.cpp	# Code Modification - Flesh Tearing
-	d3xp/Slash.cpp	# Code Modification - Deep Cuts
-	d3xp/Flesh.cpp	# Code Modification - Flesh Tearing
-	d3xp/Sinew.cpp	# Code Modification - Ripped Cuts
-	d3xp/Wounds.cpp	# Code Modification - Weapon Wounds
-	d3xp/Watchers.cpp	# Code Modification - Weapon Wounds
-	d3xp/Guts.cpp	# Code Modification - Guts
-	d3xp/Organs.cpp	# Code Modification - Organs
-	d3xp/Bleeding.cpp	# Code Modification - Bleed Damage
-	d3xp/GoreSounds.cpp	# Code Modification - Gore Sounds
-	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD
-	d3xp/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	d3xp/Pvs.cpp
 	d3xp/SecurityCamera.cpp
 	d3xp/SmokeParticles.cpp
@@ -1266,7 +1219,6 @@ set(src_d3xp
 	d3xp/physics/Physics_Parametric.cpp
 	d3xp/physics/Physics_Player.cpp
 	d3xp/physics/Physics_RigidBody.cpp
-	d3xp/physics/JoltWorld.cpp # Code Modification - Jolt Physics
 	d3xp/physics/Physics_Static.cpp
 	d3xp/physics/Physics_StaticMulti.cpp
 	d3xp/physics/Push.cpp

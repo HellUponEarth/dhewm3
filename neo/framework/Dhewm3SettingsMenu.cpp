@@ -1445,6 +1445,14 @@ enum OptionType {
 	OT_CUSTOM,  // using a callback in Draw()
 };
 
+// Code Modification - Original Game Code: true if the engine or the loaded game library has this setting
+static bool IsDeclaredCVar( const char *name )
+{
+	const idCVar *cvar = cvarSystem->Find( name );
+	return cvar != nullptr && ( cvar->GetFlags() & CVAR_STATIC ) != 0;
+}
+// End of Code Modification - Original Game Code
+
 struct CVarOption {
 	typedef void (*DrawCallback)( idCVar& cvar ); // for OT_CUSTOM
 
@@ -1475,8 +1483,20 @@ struct CVarOption {
 	{
 		if (name != NULL) {
 			cvar = cvarSystem->Find(name);
+			// Code Modification - Original Game Code: a config written with another game library holds that library's settings
+			// too. Those exist here without being declared by any code, and changing them does nothing.
+			if ( cvar != nullptr && !( cvar->GetFlags() & CVAR_STATIC ) ) {
+				cvar = nullptr;
+			}
+			// These only do something while the game library tells the renderer about the player and the cutscenes
+			if ( ( !idStr::Icmp( name, "r_vkFearEffects" ) || !idStr::Icmp( name, "r_vkCinematicDOF" ) ) && !IsDeclaredCVar( "g_inCutscene" ) ) {
+				cvar = nullptr;
+			}
+			// End of Code Modification - Original Game Code
 		}
 	}
+
+	bool IsVisible() const { return type != OT_HEADING && cvar != nullptr; }	// Code Modification - Original Game Code
 
 	void Draw()
 	{
@@ -1540,6 +1560,17 @@ static void InitOptions(CVarOption options[], int numOptions)
 static void DrawOptions(CVarOption options[], int numOptions)
 {
 	for( int i=0; i < numOptions; ++i ) {
+		// Code Modification - Original Game Code: no heading over settings that are all missing
+		if ( options[i].type == OT_HEADING ) {
+			int next = i + 1;
+			while ( next < numOptions && options[next].type != OT_HEADING && !options[next].IsVisible() ) {
+				next++;
+			}
+			if ( next == numOptions || options[next].type == OT_HEADING ) {
+				continue;
+			}
+		}
+		// End of Code Modification - Original Game Code
 		options[i].Draw();
 	}
 }
