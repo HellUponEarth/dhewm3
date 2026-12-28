@@ -94,6 +94,7 @@ private:
 		float			total;			// seconds
 		float			left;
 		float			phase;			// of the pulse
+		int				beats;			// so far
 		float			fraction;		// of a particle not emitted yet
 		// Code Modification - Arterial Spray
 		bool			jet;			// sprays in pulses, besides pouring
@@ -124,6 +125,7 @@ private:
 	idFluidService *	service;
 	bool				serviceChecked;
 	bool				running;		// the level is loaded into the service
+	float				dropSize;		// that it was loaded for
 	const idMaterial *	material;
 	idRandom			rnd;
 	int					lastTime;

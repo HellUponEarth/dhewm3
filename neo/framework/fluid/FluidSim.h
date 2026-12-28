@@ -54,8 +54,9 @@ struct Settings {
 	float	drySeconds;			// how long resting blood stays 3D before it dries into its decal
 	float	cellSize;			// size of a surface mesh cell
 	float	viewDistance;		// no surface mesh beyond this
+	float	fineness;			// drops are this much smaller, against the level, than what stains and runs were made for
 	Settings() : gravity( 0.0f, 0.0f, -1066.0f ), maxParticles( 8192 ), maxSurfaces( 96 ), maxMsec( 8.0f ),
-		drySeconds( 6.0f ), cellSize( 0.8f ), viewDistance( 2000.0f ) {}
+		drySeconds( 6.0f ), cellSize( 0.8f ), viewDistance( 2000.0f ), fineness( 1.0f ) {}
 };
 
 struct Emit {

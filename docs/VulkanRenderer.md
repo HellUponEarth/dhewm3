@@ -46,7 +46,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkDecalJoin` | `1` | Overlapping wet decals (lit decal materials with a `pbrParms` roughness up to 0.35, like blood) merge into one layer; `0` stacks them like other decals. |
 | `r_vkDecalJoinDeepen` | `0.3` | How much darker joined blood gets at most where many splats overlap; thin spots fill up too. `0` = off. Not for `decalTransmittance` materials. |
 | `r_vkLiquidMinLight` | `0.22` | Part of the surface's color that the deepest `decalTransmittance` pool (blood) still lets through in its brightest channel; higher is a brighter red, `0` gets black where splats pile up. |
-| `r_vkLiquidBody` | `0.45` | Brightness of blood's own dark red, on stains and on the 3D blood. Higher is a brighter red; `0` = a clear liquid that only tints the surface below, which looks colorless on dark floors. |
+| `r_vkLiquidBody` | `0.28` | Brightness of blood's own dark red, on stains and on the 3D blood. Higher is a brighter red; `0` = a clear liquid that only tints the surface below, which looks colorless on dark floors. |
 | `r_vkLiquidGloss` | `0.12` | Share of the light such liquids (stains and the 3D blood) reflect when looked at straight on. `0` = the material's specular map (real blood: 0.022, hardly visible). A material whose specular stage is `_white` with an `rgb` asks for more with that value (the level blood: 0.35). |
 | `r_vkLiquidDepth` | `1.6` | How strongly the thickness of such liquids darkens the surface below; `1` = as measured. |
 | `r_decalMaxOverlap` | `8` | Wet decals that may lie on one spot of the world: a new one removes the oldest one it covers past this many. `0` = no limit. Needs `r_vkDecalJoin`, except for `decalTransmittance` materials. |

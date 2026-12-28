@@ -30,7 +30,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 namespace fluid {
 
-const int GPU_MAX_REGIONS	= 256;		// fluid_common.glsl MAX_REGIONS
+const int GPU_MAX_REGIONS	= 512;		// fluid_common.glsl MAX_REGIONS
 const int GPU_HISTOGRAM		= 128;		// HISTOGRAM
 const int GPU_MAX_TOUCHES	= 4096;
 
@@ -68,7 +68,7 @@ struct GpuPacket {
 	float		seconds, dt;
 	int			steps;
 	float		gravity[3], view[3];
-	float		viewDistance, drySeconds, cellSize, scale;
+	float		viewDistance, drySeconds, cellSize, scale, fineness;
 	int			maxDrops;		// never more than that
 	int			bound;			// no more can exist after this packet
 	bool		dryTick;

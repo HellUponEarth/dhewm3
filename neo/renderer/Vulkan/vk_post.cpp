@@ -112,6 +112,7 @@ static idCVar r_vkLookVersion( "r_vkLookVersion", "0", CVAR_RENDERER | CVAR_INTE
 extern idCVar r_vkGIIntensity;
 extern idCVar r_sss;	// Code Modification - Mood
 extern idCVar r_vkFogDensity, r_vkLampOverlap;	// Code Modification - Dark Look
+extern idCVar r_vkLiquidBody;	// Code Modification - Darker Blood
 extern idCVar r_vkShadowSoftness;
 extern idCVar r_vkDynResMin;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 // End of Code Modification - Vulkan Renderer Doom Look
@@ -562,6 +563,16 @@ void VK_Post_Init( void ) {
 		r_vkLookVersion.SetInteger( 5 );
 	}
 	// End of Code Modification - Peace Light
+	// Code Modification - Darker Blood: version 6. At 0.45 blood looked like ketchup. Only that former default moves,
+	// any other value is the player's own choice
+	if ( r_vkLookVersion.GetInteger() < 6 ) {
+		if ( idMath::Fabs( r_vkLiquidBody.GetFloat() - 0.45f ) < 0.001f ) {
+			r_vkLiquidBody.SetFloat( 0.28f );
+			common->Printf( "Vulkan: look settings version 6 (darker blood, r_vkLiquidBody 0.28)\n" );
+		}
+		r_vkLookVersion.SetInteger( 6 );
+	}
+	// End of Code Modification - Darker Blood
 	memset( vkpp.sceneRect, 0, sizeof( vkpp.sceneRect ) );
 	vkpp.initialized = false;
 	vkpp.active = false;
