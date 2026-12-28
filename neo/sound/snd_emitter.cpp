@@ -742,7 +742,8 @@ void idSoundEmitterLocal::UpdateEmitter( const idVec3 &origin, int listenerId, c
 
 	this->origin = origin;
 	this->listenerId = listenerId;
-	this->parms = *parms;
+	soundShaderParms_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	this->parms = *Com_StructFromGame( parms, whole );
 
 	// FIXME: change values on all channels?
 }
