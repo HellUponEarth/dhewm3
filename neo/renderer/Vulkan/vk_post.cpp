@@ -564,15 +564,15 @@ void VK_Post_Init( void ) {
 		r_vkLookVersion.SetInteger( 5 );
 	}
 	// End of Code Modification - Peace Light
-	// Code Modification - Visible Penumbras: version 6. The lamps are three times as large now; a slider that was turned up for the
+	// Code Modification - Visible Penumbras: version 7 (6 is the darker blood). The lamps are three times as large now; a slider that was turned up for the
 	// small ones would dissolve the shadows completely
-	if ( r_vkLookVersion.GetInteger() < 6 ) {
+	if ( r_vkLookVersion.GetInteger() < 7 ) {
 		r_vkShadowSoftness.SetFloat( Min( r_vkShadowSoftness.GetFloat(), 4.0f ) );
 		if ( r_vkShadowFilter.GetFloat() == 24.0f ) {
 			r_vkShadowFilter.SetFloat( 40.0f );
 		}
-		r_vkLookVersion.SetInteger( 6 );
-		common->Printf( "Vulkan: look settings version 6 (r_vkShadowSoftness %g, r_vkShadowFilter %g, r_vkLampScale %g)\n",
+		r_vkLookVersion.SetInteger( 7 );
+		common->Printf( "Vulkan: look settings version 7 (r_vkShadowSoftness %g, r_vkShadowFilter %g, r_vkLampScale %g)\n",
 			r_vkShadowSoftness.GetFloat(), r_vkShadowFilter.GetFloat(), r_vkLampScale.GetFloat() );
 	}
 	// End of Code Modification - Visible Penumbras
