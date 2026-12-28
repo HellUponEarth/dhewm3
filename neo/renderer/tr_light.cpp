@@ -533,6 +533,11 @@ static float R_LampRadius( const renderLight_t &parms, const idMaterial *shader,
 	if ( !parms.pointLight ) {
 		return 1.5f;		// spots
 	}
+	// Code Modification - Muzzle Flash Light: a flame the size of a fist, however far it shines
+	if ( shader && !idStr::Icmp( shader->GetName(), "muzzleflash" ) ) {
+		return 1.5f;
+	}
+	// End of Code Modification - Muzzle Flash Light
 	const float reach = Min( parms.lightRadius[0], Min( parms.lightRadius[1], parms.lightRadius[2] ) );
 	float radius = idMath::ClampFloat( 1.0f, 6.0f, reach * 0.016f );
 	const char *name = shader ? shader->GetName() : "";

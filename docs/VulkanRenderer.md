@@ -953,6 +953,7 @@ Everything here can be switched off on its own; the F10 menu has a row for each.
 | `r_vkFlesh` | 1 | wet film on monsters, flesh and eyes |
 | `r_vkLevelTint` | 1 | colour of the shadows by level |
 | `r_vkFlashlightBeam`, `g_flashlightLag` | 1, 1 | beam with a hot center and spill, trailing the view a little |
+| `g_muzzleFlashReach`, `g_muzzleFlashBrightness` | 3, 1.5 | how far and how bright the flash of every gun lights the room, the monsters' guns too; 1, 1 = the original game |
 | `r_vkScreenGlow` | 1 | monitors light the room with the mean colour of their picture (`r_vkGIMode 1`) |
 | `g_lampFailures` | 1 | lamps buzz and die for a few seconds near unseen monsters. `nofail 1` on a light keeps it out; lights that scripts use are never touched. `testLampFailure` tries one. The same director runs the scares, see [HorrorDirector.md](HorrorDirector.md) |
 | `g_fear`, `r_vkFearEffects` | 1, 0.6 | colours drain and the edges close in when hurt or threatened |

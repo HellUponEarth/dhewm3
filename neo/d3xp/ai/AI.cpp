@@ -1044,6 +1044,13 @@ void idAI::InitMuzzleFlash( void ) {
 	spawnArgs.GetString( "mtr_flashShader", "muzzleflash", &shader );
 	spawnArgs.GetVector( "flashColor", "0 0 0", flashColor );
 	float flashRadius = spawnArgs.GetFloat( "flashRadius" );
+	// Code Modification - Muzzle Flash Light: the launchers of these two show a flame, but id gave it no light
+	const char *className = spawnArgs.GetString( "classname" );
+	if ( flashRadius <= 0.0f && ( !idStr::Icmpn( className, "monster_demon_revenant", 22 ) || !idStr::Icmpn( className, "monster_boss_cyberdemon", 23 ) ) ) {
+		flashRadius = 120.0f;
+		flashColor.Set( 1.0f, 0.8f, 0.4f );
+	}
+	// End of Code Modification - Muzzle Flash Light
 	flashTime = SEC2MS( spawnArgs.GetFloat( "flashTime", "0.25" ) );
 
 	memset( &worldMuzzleFlash, 0, sizeof ( worldMuzzleFlash ) );
@@ -1058,6 +1065,11 @@ void idAI::InitMuzzleFlash( void ) {
 	worldMuzzleFlash.lightRadius[0] = flashRadius;
 	worldMuzzleFlash.lightRadius[1]	= flashRadius;
 	worldMuzzleFlash.lightRadius[2]	= flashRadius;
+	// Code Modification - Muzzle Flash Light
+	if ( flashRadius > 0.0f ) {
+		SetMuzzleFlashLight( worldMuzzleFlash, flashColor, flashRadius );
+	}
+	// End of Code Modification - Muzzle Flash Light
 
 	worldMuzzleFlashHandle = -1;
 }
@@ -4908,6 +4920,23 @@ void idAI::GetMuzzle( const char *jointname, idVec3 &muzzle, idMat3 &axis ) {
 	}
 }
 
+// Code Modification - Muzzle Flash Light
+/*
+================
+MuzzleFlashOrigin
+
+The flash joint of some guns sits inside the barrel, whose traced shadow would swallow the light: it goes a little ahead of
+it, but not into a wall.
+================
+*/
+static idVec3 MuzzleFlashOrigin( const idVec3 &flash, const idVec3 &forward, const idEntity *shooter ) {
+	const float ahead = 16.0f;
+	trace_t tr;
+	gameLocal.clip.TracePoint( tr, flash, flash + forward * ahead, MASK_SOLID, shooter );
+	return flash + forward * Max( 0.0f, tr.fraction * ahead - ( tr.fraction < 1.0f ? 4.0f : 0.0f ) );
+}
+// End of Code Modification - Muzzle Flash Light
+
 /*
 ================
 idAI::TriggerWeaponEffects
@@ -4926,20 +4955,25 @@ void idAI::TriggerWeaponEffects( const idVec3 &muzzle ) {
 	renderEntity.shaderParms[SHADERPARM_TIMEOFFSET] = -MS2SEC( gameLocal.time );
 	renderEntity.shaderParms[ SHADERPARM_DIVERSITY ] = gameLocal.random.CRandomFloat();
 
+	// Code Modification - Muzzle Flash Light: launchers have no flash joint
 	if ( flashJointWorld != INVALID_JOINT ) {
 		GetJointWorldTransform( flashJointWorld, gameLocal.time, org, axis );
-
-		if ( worldMuzzleFlash.lightRadius.x > 0.0f ) {
-			worldMuzzleFlash.axis = axis;
-			worldMuzzleFlash.shaderParms[SHADERPARM_TIMEOFFSET] = -MS2SEC( gameLocal.time );
-			if ( worldMuzzleFlashHandle != - 1 ) {
-				gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
-			} else {
-				worldMuzzleFlashHandle = gameRenderWorld->AddLightDef( &worldMuzzleFlash );
-			}
-			muzzleFlashEnd = gameLocal.time + flashTime;
-			UpdateVisuals();
+	} else {
+		org = muzzle;
+		axis = viewAxis;
+	}
+	if ( worldMuzzleFlash.lightRadius.x > 0.0f ) {
+		worldMuzzleFlash.origin = MuzzleFlashOrigin( org, viewAxis[0], this );	// it was only set a frame later: the first frame lit the place of the shot before
+		// End of Code Modification - Muzzle Flash Light
+		worldMuzzleFlash.axis = axis;
+		worldMuzzleFlash.shaderParms[SHADERPARM_TIMEOFFSET] = -MS2SEC( gameLocal.time );
+		if ( worldMuzzleFlashHandle != - 1 ) {
+			gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
+		} else {
+			worldMuzzleFlashHandle = gameRenderWorld->AddLightDef( &worldMuzzleFlash );
 		}
+		muzzleFlashEnd = gameLocal.time + flashTime;
+		UpdateVisuals();
 	}
 }
 
@@ -4953,12 +4987,12 @@ void idAI::UpdateMuzzleFlash( void ) {
 		if ( gameLocal.time >= muzzleFlashEnd ) {
 			gameRenderWorld->FreeLightDef( worldMuzzleFlashHandle );
 			worldMuzzleFlashHandle = -1;
-		} else {
+		} else if ( flashJointWorld != INVALID_JOINT ) {	// Code Modification - Muzzle Flash Light
 			idVec3 muzzle;
 			animator.GetJointTransform( flashJointWorld, gameLocal.time, muzzle, worldMuzzleFlash.axis );
 			animator.GetJointTransform( flashJointWorld, gameLocal.time, muzzle, worldMuzzleFlash.axis );
 			muzzle = physicsObj.GetOrigin() + ( muzzle + modelOffset ) * viewAxis * physicsObj.GetGravityAxis();
-			worldMuzzleFlash.origin = muzzle;
+			worldMuzzleFlash.origin = MuzzleFlashOrigin( muzzle, viewAxis[0], this );	// Code Modification - Muzzle Flash Light
 			gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
 		}
 	}

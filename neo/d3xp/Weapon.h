@@ -443,4 +443,9 @@ ID_INLINE idPlayer* idWeapon::GetOwner( void ) {
 	return owner;
 }
 
+// Code Modification - Muzzle Flash Light
+// size and colour of a muzzle flash light, for the weapons of the player and of monsters
+void SetMuzzleFlashLight( renderLight_t &light, const idVec3 &color, float radius );
+// End of Code Modification - Muzzle Flash Light
+
 #endif /* !__GAME_WEAPON_H__ */
