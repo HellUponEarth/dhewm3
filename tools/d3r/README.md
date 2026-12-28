@@ -32,9 +32,11 @@ A few decals are too small for any upscaler (a tyre's tread block was 8 pixels w
 from shapes and noise, where the original has its dirt, into `D3R/zz_d3r_redraw.pk4`:
 
 ```
-py -3 -m pip install numpy scipy "pillow>=11.2"
+py -3 -m pip install numpy scipy contourpy "pillow>=11.2"
 py -3 redraw.py --game "D:\GOGGames\DOOM 3"
 ```
 
 The office papers (notice board, whiteboard, wall calendar, desk papers, a letter) are drawn from nothing in `papers.py`,
 with our own text and free fonts, which it downloads and checks. To change a text, edit it there and run `redraw.py`.
+
+`letters.py` makes the alphabets of the painted signs (door, pipe and warning letters) sharp: same shapes, new worn paint.

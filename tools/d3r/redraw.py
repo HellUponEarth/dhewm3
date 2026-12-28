@@ -2,9 +2,10 @@
 """
 redraw.py - draws pictures of Doom 3 again that are too small for any upscaler: a tyre's tread block was 8 pixels
 wide in 2004, so x4 only gives bigger blobs. What is drawn here comes from shapes and noise; the original only says
-where the dirt lies, how dark it is and which color it has. The papers of the offices are in papers.py.
+where the dirt lies, how dark it is and which color it has. The papers of the offices are in papers.py,
+the alphabets of the painted signs in letters.py.
 
-    py -3 -m pip install numpy scipy "pillow>=11.2"
+    py -3 -m pip install numpy scipy contourpy "pillow>=11.2"
     py -3 redraw.py --game "D:/GOGGames/DOOM 3"
 
 writes <game>/D3R/zz_d3r_redraw.pk4, which goes on top of what d3r.py made. Remove that file to get the upscaled
@@ -15,7 +16,9 @@ The result is made from id Software's pictures: never commit it or upload it (do
 """
 
 import argparse
+import glob
 import os
+import shutil
 import tempfile
 import zipfile
 from concurrent.futures import ProcessPoolExecutor
@@ -26,6 +29,7 @@ from scipy import ndimage as ndi
 
 import d3cache
 import d3r
+import letters
 import maps as M
 import papers
 
@@ -178,6 +182,15 @@ SKID = (
 )
 
 
+# the alphabets: the painted picture, the clean one the editor shows, black letters on white
+ALPHABETS = (
+    ("textures/decals/alphabet4_d", "textures/decals/alphabet4", False),
+    ("textures/decals/alphabet4blk_d", "textures/decals/alphabet4", True),
+    ("textures/decals/alphabet6_d", "textures/decals/alphabet6", False),
+    ("textures/decals/alphabet6blk_d", "textures/decals/alphabet6", True),
+)
+
+
 def original(img, name):
     return img.load(img.leaf(name)).astype(np.float32) / 255.0
 
@@ -190,6 +203,21 @@ def draw(job):
         new = np.dstack([new, np.clip(np.asarray(a), 0.0, 1.0)])
     os.makedirs(os.path.dirname(path), exist_ok=True)
     Image.fromarray((new * 255.0 + 0.5).astype(np.uint8)).save(path)
+    return name, new.shape
+
+
+def draw_letters(job):
+    """one alphabet: the picture Doom 3 names and, for lit letters, the one with alpha that d3r.py names instead"""
+    name, old, shape, dark, src = job
+    old = old[..., :3]
+    new = letters.paint(1.0 - old if dark else old, shape, noise, 5)
+    out = {name: 1.0 - new if dark else new}
+    if not dark:
+        out[d3r.SET_DIR + name + "_c"] = d3r.added_decal(new)
+    for rel, p in out.items():
+        path = os.path.join(src, *rel.split("/")) + ".tga"
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        Image.fromarray((np.clip(p, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)).save(path)
     return name, new.shape
 
 
@@ -212,8 +240,8 @@ def draw_paper(job):
     return rel, s.color.shape
 
 
-def list_papers(src):
-    """d3cache.py finds pictures through materials: a list of the papers that never gets into the pack"""
+def list_new(src, more):
+    """d3cache.py finds pictures through materials: a list of the new names that never gets into the pack"""
     path = os.path.join(src, "materials", LIST)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
@@ -221,6 +249,11 @@ def list_papers(src):
             for name in (rel,) + papers.SAME.get(rel, ()):
                 bump = "\tbumpmap %s_n.tga\n" % name if own_normal else ""
                 f.write("redraw/%s\n{\n\tdiffusemap %s_d.tga\n%s\tpbrMap %s_orm.tga\n}\n" % (name, name, bump, name))
+        for name, _, dark in ALPHABETS:
+            if not dark:
+                more = more + [d3r.SET_DIR + name + "_c"]
+        for name in more:
+            f.write("redraw/%s\n{\n\ttranslucent\n\tdiffusemap %s.tga\n}\n" % (name, name))
 
 
 LIST = "zz_redraw_list.mtr"
@@ -231,6 +264,7 @@ def main():
     ap.add_argument("--game", required=True, help="the Doom 3 folder (the one with base in it)")
     ap.add_argument("--out", help="the file to write (default: <game>/D3R/zz_d3r_redraw.pk4)")
     ap.add_argument("--look", help="also save every new picture as .png in this folder")
+    ap.add_argument("--add", help="a folder with more finished pictures (.tga) for the pack, named as in the game")
     ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="pictures drawn at once, 1.5 GB of memory each")
     a = ap.parse_args()
     out = a.out or os.path.join(a.game, "D3R", "zz_d3r_redraw.pk4")
@@ -243,10 +277,18 @@ def main():
         with ProcessPoolExecutor(a.jobs) as pool:
             for name, shape in pool.map(draw, todo):
                 print("%s: %d x %d" % (name, shape[1], shape[0]), flush=True)
+            # the green channel leaves out the red lines between the letters
+            jobs = [(n, original(img, n), original(img, shape)[..., 1], dark, src) for n, shape, dark in ALPHABETS]
+            for name, shape in pool.map(draw_letters, jobs):
+                print("%s: %d x %d" % (name, shape[1], shape[0]), flush=True)
         with ProcessPoolExecutor(a.jobs, initializer=papers.get_fonts, initargs=(os.path.join(work, "fonts"),)) as pool:
             for name, shape in pool.map(draw_paper, [(n, src) for n in papers.PAPERS]):
                 print("%s: %d x %d" % (name, shape[1], shape[0]), flush=True)
-        list_papers(src)
+        more = []
+        if a.add:
+            more = [os.path.relpath(p, a.add).replace("\\", "/")[:-4] for p in glob.glob(os.path.join(a.add, "**", "*.tga"), recursive=True)]
+            shutil.copytree(a.add, src, dirs_exist_ok=True)
+        list_new(src, more)
         if a.look:
             for d, _, names in os.walk(src):
                 for n in names:

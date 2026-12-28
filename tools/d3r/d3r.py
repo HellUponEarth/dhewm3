@@ -383,9 +383,9 @@ def make_normal(job, img, net):
 
 
 def make_cutout(job, img, net):
-    """Doom 3 added the light of these see-through decals (logos, door numbers) to the wall, so their black
-    background never showed. The new renderer lays decals over the wall by their alpha, which these pictures don't
-    have: black boxes. The alpha is made from the brightness, and the colour is divided by it to look the same."""
+    """Doom 3 adds the light of these see-through decals (logos, door numbers) to the wall, so their black background
+    never shows. The renderer does the same and leaves out what has no alpha (R_DecalAdds): the color stays as it is,
+    fading into black, and the alpha only covers the background for engines that blend with it."""
     prog, rel, wrap = job
     if img.done(rel):
         return
@@ -394,9 +394,12 @@ def make_cutout(job, img, net):
     leaf = os.path.splitext(img.leaf(prog.leaves()[0]))[0]
     if leaf in LETTERING:
         rgb = M.lettering(rgb, *LETTERING[leaf])
-    a = np.clip((rgb.max(-1) - 0.02) / 0.4, 0.0, 1.0)
-    # 0.2: about what the wall underneath added
-    img.save(rel, np.dstack([rgb / np.maximum(a, 0.1)[..., None] + 0.2, a]))
+    img.save(rel, added_decal(rgb))
+
+
+def added_decal(rgb):
+    """a decal that adds light, with the alpha it needs: 0 only where there is nothing to add"""
+    return np.dstack([rgb, np.clip((rgb.max(-1) - 0.004) / 0.12, 0.0, 1.0)])
 
 
 def make_plain(job, img, net):
