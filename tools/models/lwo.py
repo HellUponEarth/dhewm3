@@ -67,6 +67,10 @@ def wedge(poly, x0, x1):
     for i in range(n): j = (i+1) % n; T += [(i, j, j+n), (i, j+n, i+n)]
     return P, np.array(T)
 
+def slab(poly, y0, y1):
+    """collision of a convex front view: (x,z) points, counter-clockwise seen from -y"""
+    P, T = wedge(poly, -y1, -y0); return np.stack([P[:, 1], -P[:, 0], P[:, 2]], 1), T
+
 def column(poly, z0, z1):
     """collision of a convex floor plan: (x,y) points, counter-clockwise seen from above"""
     n = len(poly); P = np.array([(x, y, z) for z in (z0, z1) for x, y in poly], 'f8'); T = [(0, i+1, i) for i in range(1, n-1)]+[(n, n+i, n+i+1) for i in range(1, n-1)]
@@ -95,9 +99,9 @@ def hull_size(solids):
     return len(key), len(side)-len(flat), len({top(k) for k in range(len(T))})
 
 def collision(solids):
-    """solids: boxes (lower, upper corner), prisms (w, c, z0, z1), wedges (side view, x0, x1), ('column', floor plan, z0, z1) or ('tapered', rings)"""
+    """solids: boxes (lower, upper corner), prisms (w, c, z0, z1), wedges (side view, x0, x1), ('column', floor plan, z0, z1), ('slab', front view, y0, y1) or ('tapered', rings)"""
     P, T, k = [], [], 0
-    for s in solids: p, t = {'column': column, 'tapered': tapered}[s[0]](*s[1:]) if isinstance(s[0], str) else {2: box, 3: wedge, 4: prism}[len(s)](*s); P.append(p); T.append(t+k); k += len(p)
+    for s in solids: p, t = {'column': column, 'slab': slab, 'tapered': tapered}[s[0]](*s[1:]) if isinstance(s[0], str) else {2: box, 3: wedge, 4: prism}[len(s)](*s); P.append(p); T.append(t+k); k += len(p)
     P, T = np.concatenate(P), np.concatenate(T); return 'textures/common/collision', P, np.tile([0., 0, 1], (len(P), 1)), np.zeros((len(P), 2)), T
 
 def quad(material, a, b, c, d, uv=((0, 0), (1, 0), (1, 1), (0, 1))):

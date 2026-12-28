@@ -38,6 +38,9 @@ DRUM, ITEM = 'models/mapobjects/fuel_barrel/exp_barrel', 'models/items/'
 JAR1 = 'models/mapobjects/lab/plasticjar1/plasticjar1'; DELSOLID = [((-2, -40, 0), (2, 48, 128)), ([(-48, 32), (-40, 16), (-40, 104), (-48, 96)], -2, 2)]
 Y1, K1, BLK = (214, 196, 40), (22, 22, 22), '\u2588'
 PANEL = 'models/mapobjects/d3r/'
+JUMBO = D+'jumbodoor/jumbodoor'
+HANGAR = dict(size=2048, turn=True, rusty=1.6, skins={'': None}, old=None, paint={'': (50, 68, 84)}, frame=(84, 88, 88), lamp=(206, 210, 206), look=dict(accent=(168, 172, 168)))
+DESK = dict(skins={'': None}, old=None, paint={'': (84, 86, 90)}, frame=(108, 110, 110), lamp=(176, 180, 168), look=dict(accent=(206, 118, 32), plain=3))
 WALL = dict(rusty=1.1, solid=[((-1, 1, 1), (0, 2, 2))], skins={'': None}, old=None)
 STRIP = ['textures/base_light/striplight2'+x for x in ('_ed', '_ed_noshadow', '_break', '_dirty', '_dirty_break')]
 ALARMS = (('BUS A/UNDERVOLT', 'BUS B/UNDERVOLT', 'XFMR 1/TEMP HIGH', 'XFMR 2/TEMP HIGH', 'BKR 52-1/TRIP', 'BKR 52-2/TRIP', 'GROUND/FAULT'), ('BUS C/UNDERVOLT', 'BUS D/UNDERVOLT', 'BATTERY/LOW', 'CHARGER/FAIL', 'FAN 1/STOPPED', 'FAN 2/STOPPED', 'SPARE/-'), ('PUMP/PRESSURE', 'COOLANT/LOW', 'FEEDER 3/OVERLOAD', 'FEEDER 4/OVERLOAD', 'DOOR/OPEN', 'TEST/LAMPS', '/'))
@@ -234,6 +237,21 @@ PROPS = {
     'elec_box3': dict(WALL, zoom=1.3, path=PANEL+'elec_box3.lwo', make=('boxes', 'alarm_box'), size=2048, panel=(['textures/object/elec_box3'], 64, 64), paint={'': (132, 122, 112)}, frame=(116, 110, 104), lamp=(202, 198, 182), glow=(.022, .021, .017),
         look=dict(accent=(140, 22, 14), print=1, lamps=[((0, 0, 33), (9, 64, 43), (190, 24, 12), (.95, .08, .03)), ((0, 0, 24), (9, 64, 31), (30, 150, 80), (.05, .75, .30)), ((0, 22, 44.5), (9, 34.8, 49.6), (214, 140, 80), (.30, .14, .05))]),
         decals=[(t, '+x', 12.55+k*6.35, 57.2-r*4.75+o, .72, (34, 32, 30)) for r, row in enumerate(ALARMS) for k, tile in enumerate(row) for o, t in zip((.6, -.6), tile.split('/'))]+[('UAC', '+x', 51.8, 7.6, 4.2, (150, 146, 138)), ('POWER DISTRIBUTION', '+x', 51.8, 4.3, .8, (150, 146, 138)), ('MAINS', '+x', 31.6, 61.5, .8, (220, 216, 206))]+[('%d KV' % v, '+x', y, 32.3, .7, (28, 28, 28)) for v, y in zip((4, 4, 12, 12, 33, 33), (6.4, 16.0, 25.9, 37.4, 47.4, 57.1))]+[('BUS %s' % c, '+x', y, 16.15, .7, (28, 28, 28)) for c, y in zip('ABCD', (6.6, 16.6, 26.5, 37.8))]),
+    # Hangar doors: four leaves and their frame. The leaves must be baked first, the frame carries copies of them
+    'jumbodoortop': dict(HANGAR, path=JUMBO+'top.lwo', make=('hangar', 'top'), mirror='turned', solid=('hangar', 'SOLID_TOP'), decals=[('MAINTENANCE', '+x', 0, 4.4, 1.5, (40, 44, 46))]),
+    'jumbodoorbottom': dict(HANGAR, path=JUMBO+'bottom.lwo', make=('hangar', 'bottom'), mirror='turned', solid=('hangar', 'SOLID_BOTTOM'), decals=[('UAC TM 433', '+x', 0, -3.6, 3.4, (186, 190, 190)), ('REGULATIONS REQUIRE', '+x', 0, -7.0, 1.5, (170, 174, 174)), ('USE OF CODE 3 CLEARANCE', '+x', 0, -9.2, 1.5, (170, 174, 174))]),
+    'jumbodoorside': dict(HANGAR, path=JUMBO+'side1.lwo', twin=JUMBO+'side2.lwo', make=('hangar', 'side'), mirror=True, solid=('hangar', 'SOLID_SIDE')),
+    'jumbodoorfrm': dict(HANGAR, path=JUMBO+'frm.lwo', make=('hangar', 'frame'), size=4096, mirror='quarter', solid=('hangar', 'SOLID_FRAME'), quads=('hangar', 'tubes'), more=('hangar', 'closed_doors'), old='textures/base_door/jumbofrm', skins={'': None, '_hangar': 'skins/jumbofrm_hangar'}, paint={'': (96, 96, 92), '_hangar': (164, 76, 26)}, frame={'': (70, 72, 72), '_hangar': (84, 62, 48)}, look=dict(accent=(150, 154, 152), plain=6)),
+    # closed: nothing is removed, light shines through from behind. The fourth panel value turns it, in degrees per second
+    'fan_housing': dict(WALL, path=PANEL+'fan_housing.lwo', make=('fans', 'housing'), size=1024, closed=True, panel=(['textures/decals/fanvent'], 26, 26), rusty=1.5, paint={'': (92, 84, 58)}, frame=(78, 80, 78), look={}),
+    'fan_blades': dict(WALL, path=PANEL+'fan_blades.lwo', make=('fans', 'blades'), size=1024, closed=True, panel=(['textures/object/fanspin'], 22, 22, 360), rusty=1.5, paint={'': (88, 90, 84)}, frame=(78, 80, 78), look={}),
+    'hangarlamp1': dict(path='models/mapobjects/hangar/hangarlamp1.lwo', make=('hangar', 'lamp'), size=2048, rusty=1.7, solid=[((-48, -17, -10), (48, 17, 0)), ((-28, -1, 0), (29.4, 1, 56.6))], skins={'': None}, old=None, quads=('hangar', 'lamp_tube'), paint={'': (74, 86, 92)}, frame=(122, 122, 114), lamp=(214, 214, 204), look=dict(accent=(178, 104, 28))),
+    # the security checkpoint, the reception and the common area
+    'bioscanner': dict(path='models/mapobjects/mcity/bioscanner/bioscanner.lwo', make=('checkpoint', 'scanner'), size=4096, rusty=.8, mirror=True, skins={'': None}, old=None, quads=('checkpoint', 'screens'), solid=('checkpoint', 'SOLID'), paint={'': (182, 176, 148)}, frame=(62, 60, 58), lamp=(214, 212, 200), look=dict(accent=(92, 106, 74), plain=6)),
+    'gendesk1': dict(path='models/mapobjects/tables/gendesk/gendesk1.lwo', make=('lounge', 'desk_wide'), size=2048, rusty=.9, mirror=True, solid=('lounge', 'SOLID_WIDE'), **DESK),
+    'gendesk2': dict(path='models/mapobjects/tables/gendesk/gendesk2.lwo', make=('lounge', 'desk_small'), size=2048, rusty=.9, mirror=True, solid=('lounge', 'SOLID_SMALL'), **DESK),
+    'bubbler2': dict(zoom=2.5, path='models/mapobjects/lab/bubbler2/bubbler2.lwo', make=('lounge', 'fountain'), size=2048, rusty=1.1, solid=[((-8.5, 3.7, .5), (8.5, 5.6, 19.4)), ((-9, -6.2, -12.5), (9, 5.6, .6)), ((-7.4, -4.8, -19), (7.4, 5.6, -12.5))], skins={'': None}, old=None, paint={'': (38, 50, 74)}, frame=(96, 98, 98), look=dict(accent=(150, 152, 148)), decals=[('PUSH', '-y', 0, -3.05, .5, (176, 178, 176))]),
+    'skoverhang': dict(path=SKM+'skoverhang.lwo', unlit=SKM+'skoverhang2.lwo', make=('service', 'arm'), turn=-1, size=4096, rusty=1.7, mirror=True, skins={'': None}, old=None, quads=('service', 'tubes'), solid=('service', 'SOLID'), paint={'': (34, 70, 76)}, frame=(82, 88, 94), lamp=(196, 194, 182), look=dict(accent=(196, 92, 34), plain=2)),
     'striplight2': dict(WALL, path=PANEL+'striplight2.lwo', make=('boxes', 'ceiling_light'), size=1024, panel=(STRIP, 64, 24), rusty=1.25, paint={'': (52, 62, 58)}, frame=(74, 80, 78), lamp=(214, 208, 188), glow=(.92, .90, .80), look=dict(broken=(1, 1, 1), hole=(31, 12.5, 11)), decals=[('TK 107', '+x', 25, 22.0, 1.1, (150, 152, 144)), ('NO.', '+x', 54, 22.0, 1.0, (150, 152, 144))]),
 }
 
@@ -248,13 +266,17 @@ def check_moveables():
     for n in MOVEABLE:
         size = lwo.hull_size(paths[n]['solid']); assert all(a <= b for a, b in zip(size, (32, 32, 16))), '%s: collision shape has %d points, %d edges, %d faces; a moveable may have 32, 32 and 16' % ((n,)+size)
 
+def solids(p):
+    """collision shapes, or (module, name of the list) for long ones"""
+    q = p['solid']; return getattr(importlib.import_module(q[0]), q[1]) if isinstance(q[0], str) and len(q) == 2 else q
+
 def bake(name, scale):
     from kit import bpy, reset, cull_hidden, unwrap, finish_normals, tris, link, Matrix, MATS
     import ase, lwo
     p = PROPS[name]; res = p['size']//scale; mod, fn, *arg = p['make']; mirror = p.get('mirror'); reset(); o = getattr(importlib.import_module(mod), fn)(*arg)
-    dead = cull_hidden(o) if mirror else cull_hidden(o, mirrored=False); unwrap(o, res, max(3, res//512), p.get('cuts', ())); finish_normals(o); S = bpy.context.scene; S.render.engine = 'CYCLES'; S.cycles.use_denoising = False
+    dead = 0 if p.get('closed') else cull_hidden(o) if mirror else cull_hidden(o, mirrored=False); unwrap(o, res, max(3, res//512), p.get('cuts', ())); finish_normals(o); S = bpy.context.scene; S.render.engine = 'CYCLES'; S.cycles.use_denoising = False
     print('INFO', name, tris(o)*(4 if mirror == 'quarter' else 2 if mirror else 1), 'triangles, hidden ones removed', dead, flush=True); me = o.data; objs = [o]; os.makedirs('maps', exist_ok=True)
-    for x, y in ([(-1, 1)] if mirror else [])+([(1, -1), (-1, -1)] if mirror == 'quarter' else []):
+    for x, y in ([(-1, -1)] if mirror == 'turned' else [(-1, 1)] if mirror else [])+([(1, -1), (-1, -1)] if mirror == 'quarter' else []):
         m = link(bpy.data.objects.new('twin', me.copy())); m.data.transform(Matrix.Diagonal((x, y, 1, 1))); objs.append(m)
         if x*y < 0: m.data.flip_normals()
     for x in S.objects: x.hide_render = x not in objs; x.select_set(x is o)
@@ -275,10 +297,12 @@ def bake(name, scale):
     uv = np.empty(L*2, 'f4'); me.uv_layers[0].data.foreach_get('uv', uv); no = np.empty(L*3, 'f4'); me.corner_normals.foreach_get('vector', no); t = np.empty(len(me.loop_triangles)*3, 'i4'); me.loop_triangles.foreach_get('loops', t); t = t.reshape(-1, 3)
     K = np.concatenate([co.reshape(-1, 3)[vi], uv.reshape(-1, 2), no.reshape(-1, 3)], 1); _, first, inv = np.unique(np.round(K*np.array([2000]*3+[16384]*2+[200]*3)).astype('i8'), axis=0, return_index=True, return_inverse=True); K = K[first]; T = inv.ravel()[t]
     T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
-    if mirror: M = K.copy(); M[:, [0, 5]] *= -1; T = np.concatenate([T, T[:, ::-1]+len(K)]); K = np.concatenate([K, M])
+    np.savez_compressed('maps/%s_mesh.npz' % name, K=K, T=T)
+    if mirror == 'turned': M = K.copy(); M[:, [0, 1, 5, 6]] *= -1; T = np.concatenate([T, T+len(K)]); K = np.concatenate([K, M])   # the back is the front turned round, so lettering reads right on both sides
+    elif mirror: M = K.copy(); M[:, [0, 5]] *= -1; T = np.concatenate([T, T[:, ::-1]+len(K)]); K = np.concatenate([K, M])
     if mirror == 'quarter': M = K.copy(); M[:, [1, 6]] *= -1; T = np.concatenate([T, T[:, ::-1]+len(K)]); K = np.concatenate([K, M])
     P, N = K[:, :3], K[:, 5:]
-    if p.get('turn'): P, N = (np.stack([v[:, 1], -v[:, 0], v[:, 2]], 1) for v in (P, N))   # modelled facing +x, the game's doors face -y
+    if p.get('turn'): t = p['turn']; P, N = (np.stack([v[:, 1]*t, v[:, 0]*-t, v[:, 2]], 1) for v in (P, N))   # modelled facing +x, the game's doors face -y; -1 = the other way round
     out = [('d3r_models/city/'+name, P, N, K[:, 3:5], T)]
     for mat, x0, x1, y, z0, z1, v0 in p.get('panels', ()):
         c = [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]; w = [(0, v0), (1, v0), (1, 1), (0, 1)]
@@ -287,12 +311,16 @@ def bake(name, scale):
         out.append(lwo.quad(mat, *c, uv=w))
     q = p.get('quads', ()); q = getattr(importlib.import_module(q[0]), q[1])() if len(q) == 2 and isinstance(q[0], str) else q   # (module, function) that lists them
     out += [lwo.quad(*x) for x in q]
+    if p.get('more'): out += getattr(importlib.import_module(p['more'][0]), p['more'][1])()
     if p.get('rig'):
         r = getattr(importlib.import_module(p['rig'][0]), p['rig'][1])(out)
         for path, J, surfs in [(p['path'],)+r] if isinstance(r, tuple) else r: os.makedirs(os.path.dirname('mod/'+path), exist_ok=True); rigged('mod/'+path, J, surfs)
         return
     f = 'mod/'+p['path']; os.makedirs(os.path.dirname(f), exist_ok=True); lwo.COLOURS.update(FLARES)
-    (ase if f.endswith('.ase') else lwo).write(f, out+[lwo.collision(p['solid'])])
+    (ase if f.endswith('.ase') else lwo).write(f, out+[lwo.collision(solids(p))])
+    if p.get('unlit'): lwo.write('mod/'+p['unlit'], out[:1]+[lwo.collision(solids(p))])   # the same model without its glowing parts
+    if p.get('twin'):   # a mirror image that shares the textures
+        c = out+[lwo.collision(solids(p))]; lwo.write('mod/'+p['twin'], [(m, a*np.array([-1, 1, 1]), b*np.array([-1, 1, 1]), u, np.asarray(t)[:, ::-1]) for m, a, b, u, t in c])
     for file, joints, R, t, k, gui, *more in p.get('held', ()): held('mod/'+file, joints, np.array(R), np.array(t), k, gui, out, *more)
 
 def rigged(path, joints, surfs):
@@ -323,6 +351,7 @@ def decls():
     """materials and skins of all props. The first definition of a skin wins, so the game's pairs are repeated."""
     game = {'skins/mcitydoor_hangar': [(D+'mcitydoortex', D+'mcitydoortex_hangar')], 'skins/mcitydoorframe_hangar': [(D+'mcitydoorframetex_white', D+'mcitydoorframetex_hangar'), (D+'mcitydoorframetex', D+'mcitydoorframetex_hangar')], 'skins/mcitydoor2_hangar': [(D+'mcitydoor2tex', D+'mcitydoor2tex_hangar')], 'skins/filecabinet1whi': [(FILE, FILE+'whi')], 'skins/sodamachinesq': [(FILL+'sodamachine'+x, FILL+'sodamachinesq'+x) for x in ('', '_add', '_add2')]}
     for n in ('diamondbox', 'diamondbox_sm', 'plasticjar2', 'mkeyboard', 'plasticjar1', 'heater', 'heater2'): game.update({s: [(PROPS[n]['old'], (PROPS[n]['old'] if n != 'diamondbox' else DBOX+'tex')+v)] for v, s in PROPS[n]['skins'].items() if s})
+    game['skins/jumbofrm_hangar'] = [('textures/base_door/jumbofrm', 'textures/base_door/jumbofrm_hangar')]+[('d3r_models/city/hangardoor'+x, 'd3r_models/city/jumbodoor'+x) for x in ('top', 'bottom', 'side')]
     game.update({'skins/exp_barrel'+c: [(DRUM+k, DRUM+k+c) for k in ('', '2', '2a')] for c in ('_red', '_blue', '_white')})
     game.update({'skins/'+k: [(SKM+'skcube', SKM+k), (SKM+'skcube2', SKM+(k+'2' if 'dirt' in k else 'skcube2'))] for k in (s[6:] for s in PROPS['skcube']['skins'].values() if s)})
     for n in ('techdr2lft', 'techdr2frame'): game.update({s: [(D+'techdoor2/'+n, D+'techdoor2/'+s[6:])] for s in PROPS[n]['skins'].values() if s})
@@ -332,10 +361,14 @@ def decls():
         for v, s in p['skins'].items():
             t += 'd3r_models/city/%s%s\n{\n\tnoDisplacement\n\tbumpmap\td3r_models/city/%s_n.tga\n\tdiffusemap\td3r_models/city/%s%s_d.tga\n\tpbrMap\td3r_models/city/%s_orm.tga\n%s}\n\n' % (n, v, n, n, v, n, '\t{\n\t\tblend\tadd\n\t\tmap\td3r_models/city/%s_glow.tga\n\t\tcolored\n\t}\n' % n if p.get('glow') else '')
             if s: game.setdefault(s, []).append(('d3r_models/city/'+n, 'd3r_models/city/'+n+v))
+    # The closed leaves in the hangar's door frame, and the flat picture that they replace: invisible unless a skin says otherwise
+    t += ''.join('%s\n{\n\tnoShadows\n\tnoImpact\n\tnonsolid\n}\n\n' % ('d3r_models/city/hangardoor'+x) for x in ('top', 'bottom', 'side'))+'textures/base_door/jumbodoor_hangar\n{\n\tnoShadows\n}\n\n'
     # Lights that can be shot: shader parameter 7 is set once they are broken
     for n in [n for n, p in PROPS.items() if (p.get('look') or {}).get('broken')]:
         a = 'd3r_models/city/'+n; t = t.replace('\tdiffusemap\t%s_d.tga\n' % a, '\t{\n\t\tif ( parm7 == 0 )\n\t\tblend\tdiffusemap\n\t\tmap\t%s_d.tga\n\t}\n\t{\n\t\tif ( parm7 != 0 )\n\t\tblend\tdiffusemap\n\t\tmap\t%s_broken_d.tga\n\t}\n' % (a, a)).replace('\t\tblend\tadd\n\t\tmap\t%s_glow' % a, '\t\tif ( parm7 == 0 )\n\t\tblend\tadd\n\t\tmap\t%s_glow' % a)
-    os.makedirs('mod/wallpanels', exist_ok=True); open('mod/wallpanels/d3r_props.txt', 'w', newline='\n').write('// D3R models: models in place of flat wall pictures, written by tools/models/props/build.py\n'+''.join('%s {\n\tmodel\t%s\n\tsize\t%g %g\n\tentities\t1\n}\n' % (m, p['path'], *p['panel'][1:]) for p in PROPS.values() if p.get('panel') for m in p['panel'][0]))
+    os.makedirs('mod/wallpanels', exist_ok=True); open('mod/wallpanels/d3r_props.txt', 'w', newline='\n').write('// D3R models: models in place of flat wall pictures, written by tools/models/props/build.py\n'+''.join('%s {\n\tmodel\t%s\n\tsize\t%g %g\n\tentities\t1\n}\n' % (m, p['path'], *p['panel'][1:3]) for p in PROPS.values() if len(p.get('panel') or ()) == 3 for m in p['panel'][0]))
+    # Turning panels need an engine that knows the word spin, so they have a file of their own
+    open('mod/wallpanels/d3r_fans.txt', 'w', newline='\n').write('// D3R models: turning models in place of flat pictures, written by tools/models/props/build.py\n'+''.join('%s {\n\tmodel\t%s\n\tsize\t%g %g\n\tentities\t1\n\tspin\t%g\n}\n' % (m, p['path'], *p['panel'][1:]) for p in PROPS.values() if len(p.get('panel') or ()) == 4 for m in p['panel'][0]))
     open('mod/materials/00_d3r_props.mtr', 'w', newline='\n').write('// D3R models: Mars City props, written by tools/models/props/build.py\n\n'+t)
     open('mod/skins/00_d3r_props.skin', 'w', newline='\n').write(''.join('skin %s\n{\n%s%s}\n\n' % (s, model.get(s, ''), ''.join('\t%s\t%s\n' % x for x in l)) for s, l in game.items()))
 
