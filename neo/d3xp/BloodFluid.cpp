@@ -58,16 +58,24 @@ static idCVar g_bloodFluidDebug( "g_bloodFluidDebug", "0", CVAR_GAME | CVAR_BOOL
 static const char *	FLUID_MATERIAL			= "d3remaster/gore/fluid";
 static const char *	FLUID_MATERIAL_GREEN	= "d3remaster/gore/green/fluid";
 static const int	FLUID_GREEN_DROPS		= 2048;		// the processor moves them: enough for a nest of spiders
-static const float	FLUID_PARTICLES_PER_FLOW = 75.0f;	// of the pour, per second; see ThinkWounds
-static const float	FLUID_JET_PARTICLES		= 260.0f;	// of a jet at its peak, per second
+static const float	FLUID_PARTICLES_PER_FLOW = 130.0f;	// of the pour, per second; see ThinkWounds
+static const float	FLUID_JET_PARTICLES		= 480.0f;	// of a jet at its peak, per second
 static const float	FLUID_BURST_PARTICLES	= 40.0f;	// per unit of amount
 static const float	FLUID_BURST_RATE		= 7000.0f;	// particles per second of one burst
-static const float	FLUID_PARTICLE_VOLUME	= 3.8f;		// cubic units
+static const float	FLUID_PARTICLE_VOLUME	= 2.2f;		// cubic units, of drops of size 1
+static const float	FLUID_JET_TIME			= 0.45f;	// share of a heartbeat: short spurts with a pause between them
+static const int	FLUID_MAX_SURFACES		= 384;		// small drops make small pieces of surface, so there are many
 static const float	FLUID_MAX_FLOW			= 14.0f;
 static const float	FLUID_VIEW_DISTANCE		= 2048.0f;
 static const float	STAIN_TIME_SHARE		= 0.1f;		// Code Modification - Dense Mesh Decals: of the real time, for making stains
 static const float	STAIN_MAX_MSEC			= 1.5f;		// at once
 static const float	FLUID_MAX_STEP			= 1.0f / 30.0f;	// longer frames slow the blood down instead
+
+// The engine's r_bloodDropSize; engines before it had drops of 1.2.
+static float FluidDropSize( void ) {
+	const float size = cvarSystem->GetCVarFloat( "r_bloodDropSize" );
+	return size > 0.0f ? size : 1.2f;
+}
 
 /*
 ================
@@ -79,6 +87,7 @@ idBloodFluid::idBloodFluid( bloodKind_t _kind ) : kind( _kind ) {
 	service = NULL;
 	serviceChecked = false;
 	running = false;
+	dropSize = 1.0f;
 	material = NULL;
 	rnd.SetSeed( 0xb100d );
 	lastTime = -1;
@@ -202,6 +211,7 @@ bool idBloodFluid::Start( void ) {
 		return false;
 	}
 	service->Reset();
+	dropSize = FluidDropSize();		// the service took it over in Reset
 	idList<float> points;
 	idList<int> indexes;
 	idList<const idMaterial *> materials;
@@ -393,6 +403,7 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 	w.fraction = 0.0f;
 	w.jet = jet;
 	w.localJetDir = localJetDir;
+	w.beats = rnd.RandomInt( 16 );
 	w.jetFraction = w.strayFraction = 0.0f;
 }
 
@@ -439,7 +450,7 @@ void idBloodFluid::ThinkBursts( float dt ) {
 	for ( int i = bursts.Num() - 1; i >= 0; i-- ) {
 		fluidBurst_t &b = bursts[i];
 		const int count = Min( b.count, Max( 24, idMath::FtoiFast( FLUID_BURST_RATE * dt ) ) );
-		AddEmit( b.origin, b.dir, vec3_zero, b.radius, b.spread, b.speed, count );
+		AddEmit( b.origin, b.dir, vec3_zero, b.radius * idMath::Sqrt( dropSize / 1.2f ), b.spread, b.speed, count );
 		b.count -= count;
 		b.speed *= 0.93f;		// what comes last is thrown less far, so the blood covers the way and not only its end
 		if ( b.count <= 0 ) {
@@ -541,6 +552,7 @@ idBloodFluid::ThinkWounds
 */
 void idBloodFluid::ThinkWounds( float dt ) {
 	const float amount = g_bloodFluidPour.GetFloat() * idMath::Sqrt( goreManager.Amount() );
+	const float dropVolume = FLUID_PARTICLE_VOLUME * dropSize * dropSize * dropSize;
 	// Code Modification - Arterial Spray: all wounds together get what the fluid can hold for a few seconds. Beyond that every
 	// stream gets thinner by the same share, which still looks like a stream; without it the fluid would drop
 	// particles at random and tear them all into drops.
@@ -552,7 +564,7 @@ void idBloodFluid::ThinkWounds( float dt ) {
 		float demand = 1.0f;
 		for ( int i = 0; i < wounds.Num(); i++ ) {
 			const float fade = idMath::Sqrt( idMath::ClampFloat( 0.0f, 1.0f, wounds[i].left / wounds[i].total ) );
-			demand += PourRate( wounds[i].flow ) * fade * 0.7f + ( wounds[i].jet ? JetRate( wounds[i].flow ) * 0.4f : 0.0f );
+			demand += PourRate( wounds[i].flow ) * fade * 0.7f + ( wounds[i].jet ? JetRate( wounds[i].flow ) * 0.3f : 0.0f );
 		}
 		share = Min( 1.0f, limit / ( 4.0f * demand * amount ) );
 	}
@@ -574,7 +586,7 @@ void idBloodFluid::ThinkWounds( float dt ) {
 		if ( det < 0.5f || det > 2.0f ) {
 			axis.Identity();
 		}
-		const idVec3 pos = origin + w.localOrigin * axis;
+		idVec3 pos = origin + w.localOrigin * axis;
 		idVec3 dir = w.localDir * axis;
 		dir.Normalize();
 		idVec3 velocity = ( pos - w.lastOrigin ) * ( 1.0f / dt );
@@ -586,10 +598,20 @@ void idBloodFluid::ThinkWounds( float dt ) {
 		// A beating heart pumps: jets that rise and fall. Without one the wound only empties itself.
 		const bool alive = ent && ent->health > 0;
 		w.phase += dt * ( alive ? 1.7f : 1.1f );
-		w.phase -= idMath::Floor( w.phase );
+		if ( w.phase >= 1.0f ) {
+			w.phase -= idMath::Floor( w.phase );
+			w.beats++;
+		}
 		const float beat = idMath::Sin( w.phase * idMath::TWO_PI );
-		const float pulse = alive ? 0.55f + 0.75f * Max( 0.0f, beat ) : 0.6f + 0.15f * beat;
+		const float pulse = 0.25f + ( alive ? 1.35f : 1.0f ) * Max( 0.0f, beat );
 		const float fade = idMath::Sqrt( idMath::ClampFloat( 0.0f, 1.0f, w.left / w.total ) );
+
+		// The blood finds its way out at another place of the opening with every beat, as a thin stream: a stream as wide as
+		// the opening looks like a hose.
+		idVec3 edge, edge2;
+		dir.NormalVectors( edge, edge2 );
+		const float turn = w.beats * 2.4f;
+		pos += ( edge * idMath::Cos( turn ) + edge2 * idMath::Sin( turn ) ) * ( Min( w.radius, 6.0f ) * 0.5f );
 
 		const float rate = PourRate( w.flow ) * amount * share;
 		w.fraction += rate * pulse * fade * dt;
@@ -598,24 +620,24 @@ void idBloodFluid::ThinkWounds( float dt ) {
 			w.fraction -= count;
 			const float speed = ( 50.0f + 30.0f * idMath::Sqrt( w.flow ) ) * pulse * ( 0.35f + 0.65f * fade );
 			// wide enough for that much blood at that speed; squeezed through less it would explode
-			const float need = idMath::Sqrt( rate * FLUID_PARTICLE_VOLUME / ( idMath::PI * Max( speed, 20.0f ) ) );
-			AddEmit( pos + dir * 0.5f, dir, velocity, Min( Max( w.radius * 0.6f, need ), 6.0f ), 0.16f, speed, count );
+			const float need = idMath::Sqrt( rate * dropVolume / ( idMath::PI * Max( speed, 20.0f ) ) );
+			AddEmit( pos + dir * 0.5f, dir, velocity, Min( Max( w.radius * 0.5f * dropSize, need ), 6.0f ), 0.05f, speed, count );
 		}
 
 		// Code Modification - Arterial Spray: every heartbeat drives a hard jet out of the wound that dies down again before the next
 		// one. A dead body does it too, a bit slower, until it has run dry: most monsters die from the shot that
 		// opened the wound, and would never spray otherwise.
-		if ( !w.jet || g_bloodFluidJets.GetFloat() <= 0.0f || w.phase > 0.62f ) {
+		if ( !w.jet || g_bloodFluidJets.GetFloat() <= 0.0f || w.phase > FLUID_JET_TIME ) {
 			continue;
 		}
-		const float push = idMath::Sin( w.phase * ( idMath::PI / 0.62f ) );
+		const float push = idMath::Sin( w.phase * ( idMath::PI / FLUID_JET_TIME ) );
 		const float pressure = ( 0.35f + 0.65f * push ) * ( 0.45f + 0.55f * fade );
 		const float jetRate = JetRate( w.flow ) * amount * share * g_bloodFluidJets.GetFloat();
 		w.jetFraction += jetRate * ( 0.3f + 0.7f * push ) * ( 0.5f + 0.5f * fade ) * dt;
 		const int jetCount = idMath::FtoiFast( w.jetFraction );
 		if ( jetCount > 0 ) {
 			w.jetFraction -= jetCount;
-			const float speed = Min( 380.0f + 70.0f * idMath::Sqrt( w.flow ), 620.0f ) * pressure;
+			const float speed = Min( 320.0f + 60.0f * idMath::Sqrt( w.flow ), 520.0f ) * pressure;
 			// it swings a little, so it draws lines on walls instead of hitting one point
 			idVec3 aim = w.localJetDir * axis;
 			aim.Normalize();
@@ -623,13 +645,13 @@ void idBloodFluid::ThinkWounds( float dt ) {
 			aim.NormalVectors( right, up );
 			aim += right * ( 0.10f * idMath::Sin( w.left * 5.3f ) ) + up * ( 0.07f * idMath::Sin( w.left * 3.1f ) );
 			aim.Normalize();
-			const float need = idMath::Sqrt( jetRate * FLUID_PARTICLE_VOLUME / ( idMath::PI * Max( speed, 60.0f ) ) );
-			AddEmit( pos + aim * 0.5f, aim, velocity, idMath::ClampFloat( 0.6f, 3.0f, need ), 0.035f, speed, jetCount );
+			const float need = idMath::Sqrt( jetRate * dropVolume / ( idMath::PI * Max( speed, 60.0f ) ) );
+			AddEmit( pos + aim * 0.5f, aim, velocity, idMath::ClampFloat( 0.5f * dropSize, 3.0f, need ), 0.012f, speed, jetCount );
 			// and some drops that fly off it
-			w.strayFraction += jetCount * 0.12f;
+			w.strayFraction += jetCount * 0.08f;
 			const int stray = idMath::FtoiFast( w.strayFraction );
 			w.strayFraction -= stray;
-			AddEmit( pos + aim * 0.5f, aim, velocity, 1.0f, 0.16f, speed, stray );
+			AddEmit( pos + aim * 0.5f, aim, velocity, dropSize, 0.12f, speed, stray );
 		}
 		// End of Code Modification - Arterial Spray
 	}
@@ -869,6 +891,9 @@ void idBloodFluid::Think( void ) {
 	if ( !gameLocal.isNewFrame ) {
 		return;
 	}
+	if ( running && dropSize != FluidDropSize() ) {
+		Clear();		// the level is stored in the drops' scale: start again with the new one
+	}
 	if ( kind != BLOOD_RED && !running ) {
 		// Only a level with spiders pays for the second fluid, and in its first frame, not in a fight. One that is spawned
 		// later starts it with its first wound.
@@ -931,7 +956,7 @@ void idBloodFluid::Think( void ) {
 		settings.gravity[i] = gravity[i];
 	}
 	settings.maxParticles = MaxDrops();
-	settings.maxSurfaces = 192;
+	settings.maxSurfaces = FLUID_MAX_SURFACES;
 	settings.maxMsec = g_bloodFluidStepTime.GetFloat();
 	settings.drySeconds = g_bloodFluidStayTime.GetFloat();
 	settings.cellSize = g_bloodFluidDetail.GetFloat();

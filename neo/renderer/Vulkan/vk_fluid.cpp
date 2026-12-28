@@ -559,6 +559,7 @@ static void Fluid_WriteParams( nvrhi::ICommandList *cmd, const fluid::GpuPacket 
 	c.surface[0] = p.cellSize;
 	c.surface[1] = 1.0f / p.cellSize;
 	c.surface[2] = p.scale;
+	c.surface[3] = p.fineness;
 	c.counts[0] = (uint32_t)p.drops.size();
 	c.counts[1] = Min( (uint32_t)p.maxDrops, vkfl.maxDrops );
 	c.counts[2] = (uint32_t)p.numColliders;

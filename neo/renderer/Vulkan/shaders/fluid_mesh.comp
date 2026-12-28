@@ -130,8 +130,8 @@ void main() {
 		Drop d = drops[brickRefs[firstRef + l]];
 		bool contact = ( d.bits.y & DROP_SHOWN_CONTACT ) != 0u;
 		vec3 axis;
-		float k, reach;
-		BlobShape( d.shape.xyz, contact, axis, k, reach );
+		float k, reach, width;
+		BlobShape( d.shape.xyz, contact, axis, k, reach, width );
 		if ( contact ) {
 			ivec3 n = ivec3( round( d.shape.xyz * 1024.0 ) );
 			for ( int a = 0; a < 3; a++ ) {
@@ -145,7 +145,7 @@ void main() {
 				for ( int x = lo.x; x <= hi.x; x++ ) {
 					precise vec3 to = vec3( base + ivec3( x, y, z ) ) * cell - d.shownPos.xyz;
 					precise float along = dot( to, axis );
-					precise float u = 1.0 - ( dot( to, to ) + along * along * k ) * ( 1.0 / ( BLOB_RADIUS * BLOB_RADIUS ) );
+					precise float u = 1.0 - ( dot( to, to ) + along * along * k ) * ( 1.0 / ( BLOB_RADIUS * BLOB_RADIUS * width * width ) );
 					if ( u > 0.0 ) {
 						atomicAdd( field[NodeAt( ivec3( x, y, z ) )], uint( d.shape.w * u * u * u * FIELD ) );
 					}
