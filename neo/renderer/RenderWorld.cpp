@@ -1023,6 +1023,7 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	}
 
 	R_Interp_ApplyWorld( this );	// Code Modification - Uncapped Frame Rate
+	TurnWallPanels( renderView->time );	// Code Modification - Turning Fans
 
 	// close any gui drawing
 	tr.guiModel->EmitFullScreen();

@@ -36,7 +36,7 @@ def leaf(windows=False):
     for z0, z1, y0 in ((0, 16, -40), (48, 64, -48), (112, 128, -40)):   # girders
         o = plate('girder', rect(y0, z0, 48, z1), 0, 1.86, 'frame'); m = (z0+z1)/2; cut(o, plate('c', rr(29.6, m-1.5, 46.6, m+1.5, .9, 4), 1.1, 3, 'dark', -.15), *[plate('c', rect(y0+6 if z0 != 48 else -30, v-.25, 27, v+.25), 1.6, 3, 'dark') for v in (z0+2.2, z1-2.2)]); P.append(bevel(o, .2, 2, 30))
         P += [b('lip', rr(y0+.6, v-.55, 47.2, v+.55, .3, 3), 1.6, 1.98, 'steel', .1) for v in (z0+.75, z1-.75)]+[bevel(cyl('pull', (1.35, 31, m), Y, .42, 14.2, 20, 'steel'), .08, 1)]+[b('end', rr(y, m-1.2, y+1.4, m+1.2, .3, 3), .9, 1.9, 'dark', .1) for y in (30.4, 44.4)]
-        P += [b('wear', rr(y0+7.4 if z0 != 48 else -26, m-3.0 if z0 != 48 else z0+2.9, y0+10.4 if z0 != 48 else 26, m+3.0 if z0 != 48 else z0+3.5, .25, 3), 1.8, 1.94, 'dark', .04, 1)]+[bolt((1.85, y, v), X, .42, .13, 'steel', 'socket') for y in (y0+3.2 if z0 != 48 else -28.5, -16, 0, 14, 27.9) for v in (z0+4.6, z1-4.6)]
+        P += ([b('wear', rr(y0+7.4, m-3.0, y0+10.4, m+3.0, .25, 3), 1.8, 1.94, 'dark', .04, 1)] if z0 != 48 else [])+[bolt((1.85, y, v), X, .42, .13, 'steel', 'socket') for y in (y0+3.2 if z0 != 48 else -28.5, -16, 0, 14, 27.9) for v in (z0+4.6, z1-4.6)]
     # lock in the closing edge
     q = [(-47.9, 45.5), (-41.2, 50.6), (-41.2, 61.4), (-47.9, 66.5)]; P.append(b('lock', q, 1.4, 1.97, 'dark', .2)); P += [b('block', rr(-46.6, z-1.6, -42.4, z+1.6, .4), 1.8, 2.0, 'steel', .08) for z in (52.8, 59.2)]+[b('bolt', rr(-47.6, 54.9, -40, 57.1, .4), 1.8, 2.0, 'steel', .08), b('catch', rr(-39.6, 52.6, -33.6, 59.4, .7), 1.8, 1.99, 'dark', .1), b('tongue', rr(-38.7, 53.7, -34.5, 58.3, .4), 1.85, 2.0, 'steel', .06)]
     if not windows:

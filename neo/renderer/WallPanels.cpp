@@ -43,6 +43,9 @@ struct panelDef_t {
 	bool						lettering;		// never mirrored, so that it can be read
 	bool						step;			// lies on the steps of stairs instead of standing in a wall
 	float						width, height;
+	float						spin;
+	std::string					light;
+	float						shafts;
 	float						pipe;			// the model is a joint for pipes of this radius, 0 = a panel
 	float						pipeMin, pipeMax;
 };
@@ -437,7 +440,7 @@ void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idLi
 			if ( at < room || at > length - room ) {
 				continue;
 			}
-			wallPanel_t p;
+			wallPanel_t p = {};
 			p.origin = a.xyz + along * at - a.normal * radius;
 			bool known = false;
 			for ( size_t j = 0; j < placed.size() && !known; j++ ) {
@@ -498,7 +501,7 @@ void PlaceModels( const idMaterial *material, srfTriangles_t *&tri, int area, id
 			panelDef_t def = {};
 			def.model = place.model;
 			def.width = def.height = 1.0f;		// as it is
-			wallPanel_t p;
+			wallPanel_t p = {};
 			p.model = ScaledModel( def, 1.0f, 1.0f, false, NULL, models );
 			if ( !p.model ) {
 				continue;
@@ -538,6 +541,7 @@ void ParseFile( const char *fileName ) {
 		place.angle = 0.0f;
 		place.clear.Zero();
 		place.placed = false;
+		def.spin = def.shafts = 0.0f;
 		if ( !src.ExpectTokenString( "{" ) ) {
 			return;
 		}
@@ -574,6 +578,12 @@ void ParseFile( const char *fileName ) {
 				def.ceiling = src.ParseBool();
 			} else if ( !token.Icmp( "lettering" ) ) {
 				def.lettering = src.ParseBool();
+			} else if ( !token.Icmp( "spin" ) ) {
+				def.spin = src.ParseFloat();
+			} else if ( !token.Icmp( "light" ) && src.ReadToken( &value ) ) {
+				def.light = value.c_str();
+			} else if ( !token.Icmp( "shafts" ) ) {
+				def.shafts = src.ParseFloat();
 			} else {
 				src.Warning( "unknown wall panel keyword '%s'", token.c_str() );
 			}
@@ -769,7 +779,7 @@ void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, in
 		if ( !model ) {
 			continue;
 		}
-		wallPanel_t p;
+		wallPanel_t p = {};	// these stand still and have no light
 		const idVec3 normal( 0.0f, 0.0f, 1.0f ), back = -top.front;
 		p.model = model;
 		p.skin = def->skin.empty() ? NULL : declManager->FindSkin( def->skin.c_str() );
@@ -952,9 +962,12 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 			const idVec3 s = f.s / width, up = f.t / -height;
 			const bool mirrored = f.normal.Cross( s ) * up < 0.0f;
 			// a second wall in the same place would count twice
-			if ( it->second > PANEL_LEAST && it->second < 2.0f - PANEL_COVERED && stretch > 0.4f && stretch < 2.5f ) {
+			// The light and its shafts are tuned for a duct of one size. The lamp above a fan three times as large fills a whole
+			// room with light, so that fan stays as the level has it.
+			const bool fits = def.light.empty() || idMath::Fabs( width / def.width - 1.0f ) < 0.25f;
+			if ( fits && it->second > PANEL_LEAST && it->second < 2.0f - PANEL_COVERED && stretch > 0.4f && stretch < 2.5f ) {
 				std::vector<panelPiece_t> pieces;
-				if ( it->second <= PANEL_COVERED ) {
+				if ( it->second <= PANEL_COVERED && def.spin == 0.0f ) {
 					pieces = f.pieces[it->first];
 					for ( size_t i = 0; i < pieces.size(); i++ ) {
 						float area = 0.0f;
@@ -993,12 +1006,17 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 				it = f.covered.erase( it );
 				continue;
 			}
-			wallPanel_t p;
+			wallPanel_t p = {};
 			p.model = model;
 			p.skin = def.skin.empty() ? NULL : declManager->FindSkin( def.skin.c_str() );
 			p.area = area;
 			p.axis = idMat3( f.normal, mirrored ? -s : s, up );
 			p.origin = f.origin + f.s * (float)( it->first.first + ( mirrored ? 1 : 0 ) ) + f.t * (float)( it->first.second + 1 );
+			p.spin = def.spin;
+			p.middle = f.origin + f.s * ( it->first.first + 0.5f ) + f.t * ( it->first.second + 0.5f );
+			p.radius = 0.5f * Min( width, height );
+			p.light = def.light.empty() ? NULL : declManager->FindMaterial( def.light.c_str() );
+			p.shafts = def.shafts;
 			if ( entityModel ) {
 				AddToModel( p, entityModel );
 			} else {
@@ -1076,6 +1094,30 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 		memcpy( (void *)tri->verts, (const void *)verts.data(), tri->numVerts * sizeof( tri->verts[0] ) );
 		memcpy( tri->indexes, indexes.data(), tri->numIndexes * sizeof( tri->indexes[0] ) );
 	}
+}
+
+void R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis ) {
+	// in double: after an hour a float only knows the angle to a tenth of a degree, and the blades would stutter
+	const float angle = (float)fmod( time * 0.001 * panel.spin, 360.0 );
+	const idMat3 turn = idRotation( vec3_origin, panel.axis[0], angle ).ToMat3();
+	axis = panel.axis * turn;
+	origin = panel.middle + ( panel.origin - panel.middle ) * turn;
+}
+
+const wallPanel_t *R_WallPanels_OfLight( const idList<wallPanel_t> &panels, const idVec3 &lightOrigin ) {
+	const float FARTHEST = 64.0f;	// a duct is not deeper
+	for ( int i = 0; i < panels.Num(); i++ ) {
+		const wallPanel_t &panel = panels[i];
+		if ( !panel.light && panel.shafts <= 0.0f ) {
+			continue;
+		}
+		const idVec3 d = lightOrigin - panel.middle;
+		const float behind = -( d * panel.axis[0] );
+		if ( behind > 0.0f && behind < FARTHEST && ( d + panel.axis[0] * behind ).LengthSqr() < Square( panel.radius ) ) {
+			return &panel;
+		}
+	}
+	return NULL;
 }
 
 void R_WallPanels_EndMap( const idList<wallPanel_t> &panels ) {

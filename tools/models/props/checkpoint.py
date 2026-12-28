@@ -59,9 +59,10 @@ def scanner():
     P += [front(box(9.2, z, 14.6, z+5, .7), -13.4, -12.2, 'dark', .15) for z in range(40, 190, 24)]
     P += [front([(-9, 9.2), (9, 9.2), (9, 13.4), (6, 14.6), (-6, 14.6), (-9, 13.4)], -13.4, -8.8, 'frame', .4, 3), front(box(-9, 205, 9, 208.5, 1), -13.4, -8.8, 'frame', .4, 3)]+[bolt((x, -8.8, z), Y, .7, .35) for x in (6.4,) for z in (11.4, 206.8)]
     P += [front(box(12, 8.6+0*k, 16.5, 12, .6), -13.4, -11.4, 'steel', .2) for k in (0,)]
-    # corner sensors where the column turns into the arm
+    # red warning lamps where the column turns into the arm
+    dome = lambda z, w, h, m, up: loft('dome', [[(38.2+w*c*math.cos(a), -1.0+up+w*h/.7*q, z+w*c*math.sin(a)) for a in [2*math.pi*i/36 for i in range(36)]] for c, q in ((1, 0), (.96, .3), (.82, .58), (.58, .82), (.3, .96), (.08, 1))], m)
     for z, r in ((112, 7.0), (128, 5.2)):
-        P += [disc((38.2, -5.6, z), Y, r, 3.2, 'frame', .35, 40), disc((38.2, -2.6, z), Y, r*.84, 1.7, 'steel', .2, 40), loft('dome', [[(38.2+r*.7*c*math.cos(a), -1.0+r*.42*q, z+r*.7*c*math.sin(a)) for a in [2*math.pi*i/36 for i in range(36)]] for c, q in ((1, 0), (.96, .3), (.82, .58), (.58, .82), (.3, .96), (.08, 1))], 'screen' if 'screen' in MATS else 'dark')]
+        P += [disc((38.2, -5.6, z), Y, r, 3.2, 'frame', .35, 40), disc((38.2, -2.6, z), Y, r*.84, 1.7, 'steel', .2, 40), dome(z, r*.7, .42, 'steel', 0), dome(z, r*.42, .3, 'lamp', r*.36), disc((38.2, -1+r*.22, z), Y, r*.5, r*.16, 'dark', .1, 36)]
         P += [bolt((38.2+r*.92*math.cos(a), -2.4, z+r*.92*math.sin(a)), Y, .42, .25) for a in [math.pi/4+math.pi/2*i for i in range(4)] if 38.2+r*.92*math.cos(a) < 43.6]
     P += [strip([(30.2, -5.4), (43.8, -5.4), (43.8, -4.6), (30.2, -4.6)], 102.3, 137.7, 'frame', .08, 1)]
     # cooling vents at the foot
@@ -71,7 +72,7 @@ def scanner():
     # sockets beside the channel, service hatch and fasteners
     P += [front(box(27, 38.6, 33.4, 45.4, .8), 9.4, 10.7, 'frame', .25, 3), disc((30.2, 10.6, 42), Y, 2.1, .7, 'steel', .15, 28), disc((30.2, 11.2, 42), Y, 1.3, .25, 'dark', .05, 24)]+[bolt((x, 10.7, z), Y, .35, .2) for x in (28, 32.4) for z in (39.6, 44.4)]
     P += [bolt((x, 10, z), Y, .75, .35, 'steel', 'socket') for x, z in ((27.6, 31), (41, 31), (41, 37.2), (28, 88.6), (41, 88.6), (28, 95.4), (41, 95.4), (28, 146), (41, 146), (27.6, 160), (41, 160), (27.6, 180), (38.4, 188), (31, 201), (17, 219.6))]
-    P += [disc((33.4, 9.9, 172), Y, 3.2, .7, 'steel', .2, 32), disc((33.4, 10.5, 172), Y, 2.5, .35, 'lamp', .1, 28), disc((8, 9.9, 219.5), Y, 1.6, .6, 'steel', .15, 24), disc((8, 10.4, 219.5), Y, 1.05, .3, 'dark', .08, 20)]
+    P += [disc((33.4, 9.9, 172), Y, 3.2, .7, 'steel', .2, 32), disc((33.4, 10.5, 172), Y, 2.5, .35, 'dark', .1, 28), disc((8, 9.9, 219.5), Y, 1.6, .6, 'steel', .15, 24), disc((8, 10.4, 219.5), Y, 1.05, .3, 'dark', .08, 20)]
     hatch = lambda y, z0, z1: bevel(loft('h', [[(x, a, z) for a, z in rr(-12, z0, 5, z1, 1)] for x in (43.7, 44.5)], 'paint'), .22, 2, 30)
     P += [hatch(0, 164, 180)]+[bolt((44.5, y, z), X, .5, .25) for y in (-10.6, 3.6) for z in (165.4, 178.6)]+[bevel(loft('lr', [[(x, a, z) for a, z in rr(-8, 169+3*k, 1, 170.2+3*k, .4)] for x in (44.3, 44.8)], 'dark'), .08, 1, 30) for k in range(3)]
     # back and top: cable duct with saddles, lifting eyes
@@ -83,7 +84,7 @@ def scanner():
     c, n = Vector((32.6, 20.5, 65)), Vector((-math.sin(math.radians(19)), math.cos(math.radians(19)), 0)); ring = lambda q, m, seg=64, at=(35.2, 0, 65), ax=Y: (lambda F: loft('r', [[Vector(at)+Vector(ax)*h+(F@Vector((r*math.cos(a), r*math.sin(a), 0))) for a in [2*math.pi*i/seg for i in range(seg)]] for r, h in q], m))(Vector(Z).rotation_difference(Vector(ax)).to_matrix())
     pod = ring([(26, BACK), (27, BACK+1), (27, -3), (26.4, -2.4), (26.4, -1.6), (27, -1), (27, 6.4), (26.2, 7.4), (23, 7.8)], 'paint'); cut(pod, channel(-30, 24.3)); P.append(pod)   # a little wider than the shell's channel, or the two would share its floor
     P += [ring([(21.5, 7.2), (21.5, 9.2), (20.2, 10.4), (19, 10.6)], 'steel', at=(38.4, 0, 65)), ring([(17.6, 9.8), (18.4, 10.6), (18.4, 12.4), (17.4, 13.0)], 'rubber', at=(36.6, 0, 65))]+[bolt((35.2+24.9*math.cos(a), 7.3, 65+24.9*math.sin(a)), Y, .75, .5) for a in [math.radians(k) for k in (-78, -52, -26, 0, 26, 52, 78)]]
-    b = c-n*8.4; P.append(ring([(12.4, 0), (14.2, .8), (15.1, 2.2), (15.1, 4.2), (14.7, 4.5), (14.7, 5.1), (15.1, 5.4), (15.1, 7.7), (14.6, 8.6), (13.9, 8.9), (13.3, 8.6), (13.1, 7.6)], 'paint', 72, b, n)); P.append(ring([(13.2, 7.4), (13.2, 7.7)], 'dark', 48, b, n))
+    b = c-n*8.4; P.append(ring([(12.4, 0), (14.2, .8), (15.1, 2.2), (15.1, 4.2), (14.7, 4.5), (14.7, 5.1), (15.1, 5.4), (15.1, 7.7), (14.6, 8.6), (13.9, 8.9), (13.3, 8.6), (13.1, 7.6)], 'paint', 72, b, n)); P.append(ring([(13.2, 7.3), (13.2, 8.1)], 'dark', 48, b, n))
     P += [disc(b+n*3.2+Vector((0, 0, s*15.0)), Vector((0, 0, s)), 1.6, .7, 'steel', .15, 24) for s in (-1, 1)]+[hose('lead', [(48, 9.8, 52), (50, 13, 51), (48.4, 16.2, 53), (44.6, 16.4, 56)], .75, 'rubber', 10, 8), hose('lead', [(51, 9.6, 54.4), (53, 13.4, 53.6), (50.6, 16.8, 55.8), (45.8, 17, 58)], .55, 'rubber', 10, 8)]
     o = join('bioscanner', P); halve(o, (1, 0, 0)); return o
 

@@ -170,6 +170,9 @@ public:
 
 	idList<idRenderModel *>	localModels;
 	idList<wallPanel_t>		wallPanels;			// Code Modification - Wall Panels: drawn in place of flat walls
+	struct turningPanel_t { int panel, def; };	// Code Modification - Turning Fans: in wallPanels, in entityDefs
+	idList<turningPanel_t>	turningPanels;
+	void					TurnWallPanels( int time );
 	bool					wallPanelsWanted;	// Code Modification - Wall Panels: r_wallPanels when the level was loaded
 
 	idList<idRenderEntityLocal*>	entityDefs;

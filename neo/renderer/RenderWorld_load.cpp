@@ -102,6 +102,7 @@ void idRenderWorldLocal::FreeWorld() {
 	}
 	localModels.Clear();
 	wallPanels.Clear();		// Code Modification - Wall Panels
+	turningPanels.Clear();	// Code Modification - Turning Fans
 	skyAreas.Clear();		// Code Modification - Quake 4 Portal Sky
 
 	areaReferenceAllocator.Shutdown();
@@ -808,6 +809,7 @@ void idRenderWorldLocal::AddWorldModelEntities() {
 
 	// Code Modification - Wall Panels: after the areas, whose entities are found by their number. Like the areas they are
 	// put into their area directly, because their bounds lie inside the solid wall.
+	turningPanels.Clear();	// Code Modification - Turning Fans
 	for ( i = 0 ; i < wallPanels.Num() ; i++ ) {
 		const wallPanel_t &panel = wallPanels[i];
 		if ( panel.area < 0 || panel.area >= numPortalAreas ) {
@@ -834,9 +836,36 @@ void idRenderWorldLocal::AddWorldModelEntities() {
 			def->parms.shaderParms[j] = 1;
 		}
 		AddEntityRefToArea( def, &portalAreas[panel.area] );
+		if ( panel.spin != 0.0f ) {
+			const turningPanel_t turning = { i, index };	// Code Modification - Turning Fans
+			turningPanels.Append( turning );
+		}
 	}
 	// End of Code Modification - Wall Panels
 }
+
+// Code Modification - Turning Fans: the game doesn't know the panels, so nobody else moves them. The time is that of the view, so
+// they stand still in a paused game and are where they were after a loaded one.
+void idRenderWorldLocal::TurnWallPanels( int time ) {
+	for ( int i = 0 ; i < turningPanels.Num() ; i++ ) {
+		const wallPanel_t &panel = wallPanels[turningPanels[i].panel];
+		idRenderEntityLocal *def = entityDefs[turningPanels[i].def];
+		idVec3 origin;
+		idMat3 axis;
+		R_WallPanels_Turned( panel, time, origin, axis );
+		if ( !def || ( def->parms.origin == origin && def->parms.axis == axis ) ) {
+			continue;
+		}
+		// as in UpdateEntityDef(), but the panel stays in its area
+		R_FreeEntityDefDerivedData( def, true, true );
+		def->parms.origin = origin;
+		def->parms.axis = axis;
+		R_AxisToModelMatrix( axis, origin, def->modelMatrix );
+		def->lastModifiedFrameNum = tr.frameCount;
+		AddEntityRefToArea( def, &portalAreas[panel.area] );
+	}
+}
+// End of Code Modification - Turning Fans
 
 /*
 =====================

@@ -124,6 +124,8 @@ idCVar r_vkMaxLights( "r_vkMaxLights", "1024", CVAR_RENDERER | CVAR_INTEGER | CV
 	"Vulkan renderer: most light stages lit per view", 16, 8192 );
 idCVar r_vkLightsPerTile( "r_vkLightsPerTile", "128", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: most lights per 16x16 pixel tile (further ones are dropped)", 8, 1024 );
+idCVar r_vkFanShafts( "r_vkFanShafts", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"strength of the light shafts below turning fans (\"shafts\" in wallpanels/*.txt), 0 = none; needs r_vkVolumetricFog 1" );	// Code Modification - Turning Fans
 idCVar r_vkVRCSLighting( "r_vkVRCSLighting", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: the lighting pass uses the material pass's VRCS rates (with r_vkVRCS)" );
 idCVar r_vkShowLighting( "r_vkShowLighting", "0", CVAR_RENDERER | CVAR_INTEGER,
@@ -942,7 +944,7 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 			if ( l.color[0] <= 0.0f && l.color[1] <= 0.0f && l.color[2] <= 0.0f ) {
 				continue;
 			}
-			l.color[3] = regs[ stage->color.registers[3] ];
+			l.color[3] = vLight->shafts * r_vkFanShafts.GetFloat();	// Code Modification - Turning Fans
 			// the stage's texture matrix is baked into the projection planes (RB_CreateSingleDrawInteractions)
 			idPlane project[3] = { vLight->lightProject[0], vLight->lightProject[1], vLight->lightProject[2] };
 			if ( stage->texture.hasMatrix ) {
@@ -1095,7 +1097,7 @@ static void VK_AddParticleLights( const viewDef_t *view ) {
 		l.color[0] = r_lightScale.GetFloat() * p.color.x;
 		l.color[1] = r_lightScale.GetFloat() * p.color.y;
 		l.color[2] = r_lightScale.GetFloat() * p.color.z;
-		l.color[3] = 1.0f;
+		l.color[3] = 0.0f;	// Code Modification - Turning Fans: no shafts
 		l.projectionTexture = discCode;
 		l.falloffTexture = falloffCode;
 		l.flags = p.shadows ? 0 : VK_LIGHT_NO_SHADOWS;
