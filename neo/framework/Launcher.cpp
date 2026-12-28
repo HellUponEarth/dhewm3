@@ -263,9 +263,11 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	// Code Modification - Launcher Vulkan Renderer: defaults (value, on) match the r_vk* cvar defaults,
 	// so the "Defaults" preset is exactly what the renderer does without a config
 	// Code Modification - Vulkan Renderer Doom Look: 50% = the soft default r_vkShadowSoftness 4
-	{ "vkShadows", "Ray traced shadows", "Lighting and shadows", GFX_SLIDER_STRENGTH, "Softness", 0.5f, true,
+	// Code Modification - Visible Penumbras: a new name in launcher.cfg, because the launcher sets this on every start and a value
+	// saved for the former small lamps (the Ultra preset had 70%) would make the shadows of the larger ones dissolve completely
+	{ "vkShadows2", "Ray traced shadows", "Lighting and shadows", GFX_SLIDER_STRENGTH, "Softness", 0.5f, true,
 		"Shadows of every shadow casting light, traced against the scene. Turning them off removes all shadows.\n"
-		"Softness widens the shadow edges with distance from the caster (0% = Doom 3's hard shadows,\n"
+		"Shadows are sharp at the feet and dissolve with distance, after the size of the lamp (0% = Doom 3's hard shadows,\n"
 		"more is softer but noisier before the denoiser settles). GPU cost: medium." },
 	{ "vkSSDO", "Contact shadows (SSDO)", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.57f, true,
 		"Small shadows in creases, corners and where objects touch, for every light (half resolution).\n"
@@ -1210,8 +1212,6 @@ static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 		st.gfx[ GFX_PROCANIM ].on = true;
 	}
 	if ( preset >= GFX_PRESET_HIGH ) {
-		// Code Modification - Vulkan Renderer Doom Look: softer than the 50% default, not harder
-		st.gfx[ GFX_SHADOWS ].value = ( preset == GFX_PRESET_ULTRA ) ? 0.7f : 0.6f;
 		st.gfx[ GFX_AUTOEXPOSURE ].on = true;
 		st.gfx[ GFX_SSS ].on = true;
 	}

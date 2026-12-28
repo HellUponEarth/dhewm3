@@ -114,6 +114,8 @@ extern idCVar r_sss;	// Code Modification - Mood
 extern idCVar r_vkFogDensity, r_vkLampOverlap;	// Code Modification - Dark Look
 extern idCVar r_vkLiquidBody;	// Code Modification - Darker Blood
 extern idCVar r_vkShadowSoftness;
+extern idCVar r_vkShadowFilter;	// Code Modification - Visible Penumbras
+extern idCVar r_vkLampScale;
 extern idCVar r_vkDynResMin;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 // End of Code Modification - Vulkan Renderer Doom Look
 idCVar r_vkChromaticAberration( "r_vkChromaticAberration", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "chromatic aberration strength", 0.0f, 4.0f );
@@ -573,6 +575,18 @@ void VK_Post_Init( void ) {
 		r_vkLookVersion.SetInteger( 6 );
 	}
 	// End of Code Modification - Darker Blood
+	// Code Modification - Visible Penumbras: version 7 (6 is the darker blood). The lamps are three times as large now; a slider that was turned up for the
+	// small ones would dissolve the shadows completely
+	if ( r_vkLookVersion.GetInteger() < 7 ) {
+		r_vkShadowSoftness.SetFloat( Min( r_vkShadowSoftness.GetFloat(), 4.0f ) );
+		if ( r_vkShadowFilter.GetFloat() == 24.0f ) {
+			r_vkShadowFilter.SetFloat( 40.0f );
+		}
+		r_vkLookVersion.SetInteger( 7 );
+		common->Printf( "Vulkan: look settings version 7 (r_vkShadowSoftness %g, r_vkShadowFilter %g, r_vkLampScale %g)\n",
+			r_vkShadowSoftness.GetFloat(), r_vkShadowFilter.GetFloat(), r_vkLampScale.GetFloat() );
+	}
+	// End of Code Modification - Visible Penumbras
 	memset( vkpp.sceneRect, 0, sizeof( vkpp.sceneRect ) );
 	vkpp.initialized = false;
 	vkpp.active = false;

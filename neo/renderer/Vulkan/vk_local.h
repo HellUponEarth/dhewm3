@@ -983,6 +983,8 @@ const uint32_t VK_LIGHT_HAS_SLOT		= 1u << 26;
 const uint32_t VK_LIGHT_SLOT_SHIFT		= 27;
 // End of Code Modification - Shadow Memory
 
+// Code Modification - Fill Light Shadows: only the direct light on surfaces looks at it, for all others it is a light without shadows
+const uint32_t VK_LIGHT_FILL_SHADOWS	= 256;
 const uint32_t VK_LIGHT_HELD			= 128;	// Code Modification - Own Shadow: carried by the player
 const uint32_t VK_LIGHT_FLASHLIGHT		= 64;	// Code Modification - Flashlight Beam: the player's, for whoever has to pick lights
 

@@ -56,6 +56,7 @@ const uint LIGHT_PARALLEL		= 8u;
 // Code Modification - Shadow Memory: the light's bit in the masks of a tile, when it has one
 const uint LIGHT_FLASHLIGHT		= 64u;	// Code Modification - Flashlight Beam
 const uint LIGHT_HELD			= 128u;	// Code Modification - Own Shadow: carried by the player
+const uint LIGHT_FILL_SHADOWS	= 256u;	// Code Modification - Fill Light Shadows: LIGHT_NO_SHADOWS for all but lighting.comp
 const uint LIGHT_HAS_SLOT		= 1u << 26u;
 const uint LIGHT_SLOT_SHIFT		= 27u;
 // End of Code Modification - Shadow Memory

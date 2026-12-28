@@ -55,7 +55,31 @@ static const float CHECK_BOUNDS_EPSILON = 1.0f;
 idCVar r_vkProjectileLightShadows( "r_vkProjectileLightShadows", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"ray traced shadows for projectile lights (light shaderParm 11 = 1), even with noshadows light materials" );
 
+// Code Modification - Fill Light Shadows: one in three of id's lamps has "noshadows", because a stencil shadow volume of every
+// monster per lamp was too slow in 2004. People stood in their light without a shadow, and light came through everything.
+// Costs no more rays than r_vkShadowRays allows a pixel. Lamps that reach less than 64 units are glows on a fixture, and
+// lights of the game itself (an id or a view of their own) are left as they are. The bounce light keeps id's rule.
+idCVar r_vkFillLightShadows( "r_vkFillLightShadows", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"lamps that id marked as casting no shadows cast them as well, except for small glows; complete after a level load" );
+
+bool R_IsShadowingFillLight( const idRenderLightLocal *light ) {
+	const renderLight_t &parms = light->parms;
+	const idMaterial *shader = light->lightShader;
+	return r_vkFillLightShadows.GetBool() && ( parms.noShadows || !shader->LightCastsShadows() )
+		&& parms.pointLight && !parms.parallel && !parms.lightId && !parms.allowLightInViewID && !parms.suppressLightInViewID
+		&& Min( parms.lightRadius[0], Min( parms.lightRadius[1], parms.lightRadius[2] ) ) >= 64.0f
+		&& !shader->IsAmbientLight() && !shader->IsFogLight() && !shader->IsBlendLight()
+		&& Com_IsDoom3Profile() && r_shadows.GetBool();
+}
+// End of Code Modification - Fill Light Shadows
+
 bool R_LightCastsShadows( const idRenderLightLocal *light ) {
+	if ( R_IsShadowingFillLight( light ) ) {
+		return true;
+	}
+	if ( light->parms.noShadows ) {
+		return false;
+	}
 	if ( light->lightShader->LightCastsShadows() ) {
 		return true;
 	}
@@ -166,65 +190,6 @@ bool R_CreateLightingCache( const idRenderEntityLocal *ent, const idRenderLightL
 		return false;
 	}
 	return true;
-}
-
-/*
-==================
-R_CreatePrivateShadowCache
-
-This is used only for a specific light
-==================
-*/
-void R_CreatePrivateShadowCache( srfTriangles_t *tri ) {
-	if ( !tri->shadowVertexes ) {
-		return;
-	}
-
-	vertexCache.Alloc( tri->shadowVertexes, tri->numVerts * sizeof( *tri->shadowVertexes ), &tri->shadowCache );
-}
-
-/*
-==================
-R_CreateVertexProgramShadowCache
-
-This is constant for any number of lights, the vertex program
-takes care of projecting the verts to infinity.
-==================
-*/
-void R_CreateVertexProgramShadowCache( srfTriangles_t *tri ) {
-	if ( tri->verts == NULL ) {
-		return;
-	}
-
-
-	// DG: use Mem_MallocA() instead of _alloca16() to avoid stack overflows with big models
-	bool tempOnStack;
-	shadowCache_t *temp = (shadowCache_t *)Mem_MallocA( tri->numVerts * 2 * sizeof( shadowCache_t ), tempOnStack );
-
-#if 1
-
-	SIMDProcessor->CreateVertexProgramShadowCache( &temp->xyz, tri->verts, tri->numVerts );
-
-#else
-
-	int numVerts = tri->numVerts;
-	const idDrawVert *verts = tri->verts;
-	for ( int i = 0; i < numVerts; i++ ) {
-		const float *v = verts[i].xyz.ToFloatPtr();
-		temp[i*2+0].xyz[0] = v[0];
-		temp[i*2+1].xyz[0] = v[0];
-		temp[i*2+0].xyz[1] = v[1];
-		temp[i*2+1].xyz[1] = v[1];
-		temp[i*2+0].xyz[2] = v[2];
-		temp[i*2+1].xyz[2] = v[2];
-		temp[i*2+0].xyz[3] = 1.0f;		// on the model surface
-		temp[i*2+1].xyz[3] = 0.0f;		// will be projected to infinity
-	}
-
-#endif
-
-	vertexCache.Alloc( temp, tri->numVerts * 2 * sizeof( shadowCache_t ), &tri->shadowCache );
-	Mem_FreeA( temp, tempOnStack );
 }
 
 /*
@@ -574,20 +539,7 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	// the scissorRect will be expanded as the light bounds is accepted into visible portal chains
 	vLight->scissorRect.Clear();
 
-	// calculate the shadow cap optimization states
 	vLight->viewInsideLight = R_TestPointInViewLight( tr.viewDef->renderView.vieworg, light );
-	if ( !vLight->viewInsideLight ) {
-		vLight->viewSeesShadowPlaneBits = 0;
-		for ( int i = 0 ; i < light->numShadowFrustums ; i++ ) {
-			float d = light->shadowFrustums[i].planes[5].Distance( tr.viewDef->renderView.vieworg );
-			if ( d < INSIDE_LIGHT_FRUSTUM_SLOP ) {
-				vLight->viewSeesShadowPlaneBits|= 1 << i;
-			}
-		}
-	} else {
-		// this should not be referenced in this case
-		vLight->viewSeesShadowPlaneBits = 63;
-	}
 
 	// see if the light center is in view, which will allow us to cull invisible shadows
 	vLight->viewSeesGlobalLightOrigin = R_PointInFrustum( light->globalLightOrigin, tr.viewDef->frustum, 4 );
@@ -613,6 +565,7 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	vLight->held = light->parms.lightId >= 100 && light->parms.lightId < 100 + 32;	// LIGHTID_VIEW_MUZZLE_FLASH + client number
 	vLight->lampRadius = R_LampRadius( light->parms, light->lightShader, vLight->flashlight );
 	// End of Code Modification - Lamp Sizes
+	vLight->fillShadows = R_IsShadowingFillLight( light );	// Code Modification - Fill Light Shadows
 	// Code Modification - Turning Fans: ten units above the blades, a lamp of the usual size would leave no shadow of them on the floor
 	vLight->shafts = light->shafts;
 	if ( vLight->shafts > 0.0f ) {
@@ -2013,17 +1966,6 @@ R_RemoveUnecessaryViewLights
 void R_RemoveUnecessaryViewLights( void ) {
 	viewLight_t		*vLight;
 
-	// go through each visible light
-	for ( vLight = tr.viewDef->viewLights ; vLight ; vLight = vLight->next ) {
-		// if the light didn't have any lit surfaces visible, there is no need to
-		// draw any of the shadows.  We still keep the vLight for debugging
-		// draws
-		if ( !vLight->localInteractions && !vLight->globalInteractions && !vLight->translucentInteractions ) {
-			vLight->localShadows = NULL;
-			vLight->globalShadows = NULL;
-		}
-	}
-
 	if ( r_useShadowSurfaceScissor.GetBool() ) {
 		// shrink the light scissor rect to only intersect the surfaces that will actually be drawn.
 		// This doesn't seem to actually help, perhaps because the surface scissor
@@ -2041,17 +1983,9 @@ void R_RemoveUnecessaryViewLights( void ) {
 			for ( surf = vLight->globalInteractions ; surf ; surf = surf->nextOnLight ) {
 				surfRect.Union( surf->scissorRect );
 			}
-			for ( surf = vLight->localShadows ; surf ; surf = surf->nextOnLight ) {
-				const_cast<drawSurf_t *>(surf)->scissorRect.Intersect( surfRect );
-			}
-
 			for ( surf = vLight->localInteractions ; surf ; surf = surf->nextOnLight ) {
 				surfRect.Union( surf->scissorRect );
 			}
-			for ( surf = vLight->globalShadows ; surf ; surf = surf->nextOnLight ) {
-				const_cast<drawSurf_t *>(surf)->scissorRect.Intersect( surfRect );
-			}
-
 			for ( surf = vLight->translucentInteractions ; surf ; surf = surf->nextOnLight ) {
 				surfRect.Union( surf->scissorRect );
 			}
