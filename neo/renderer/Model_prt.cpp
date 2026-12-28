@@ -180,6 +180,8 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 		int collisionSurface = gasStage >= 0 ? -1 : VK_Particles_BeginSurface( surf->geometry, stage, renderEntity );
 		// End of Code Modification - Vulkan Renderer Stage 7b
 
+		const int sparkStride = VK_SparkLights_BeginStage( stage, renderEntity );	// Code Modification - Spark Lights
+
 		for ( int index = 0; index < stage->totalParticles; index++ ) {
 			g.index = index;
 
@@ -244,6 +246,11 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 			}
 			numVerts += particleVerts;
 			// End of Code Modification - Vulkan Renderer Stage 7b
+			// Code Modification - Spark Lights: some of the sparks light the walls they fly past and bounce off
+			if ( sparkStride > 0 && particleVerts > 0 ) {
+				VK_SparkLights_AddParticle( sparkStride, stage, stageNum, &g, particleCycle );
+			}
+			// End of Code Modification - Spark Lights
 		}
 
 		// numVerts must be a multiple of 4

@@ -743,6 +743,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_particles.cpp	# Code Modification - Vulkan Renderer Stage 7b
 	renderer/Vulkan/vk_embers.cpp	# Code Modification - Vulkan Renderer Particles
 	renderer/Vulkan/vk_sparks.cpp	# Code Modification - Vulkan Renderer Particles
+	renderer/Vulkan/vk_spark_lights.cpp	# Code Modification - Spark Lights
 	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
 	renderer/Vulkan/vk_glass.cpp	# Code Modification - Glass Reflections
 	renderer/Vulkan/vk_gas.cpp	# Code Modification - Volumetric Gas

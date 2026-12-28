@@ -1309,6 +1309,7 @@ int idParticleStage::CreateParticle( particleGen_t *g, idDrawVert *verts ) const
 		return 0;
 	}
 	// End of Code Modification - Volumetric Gas
+	VK_SparkLights_AddSmoke( this, g );	// Code Modification - Spark Lights: bullets on metal
 
 	verts[0].Clear();
 	verts[1].Clear();

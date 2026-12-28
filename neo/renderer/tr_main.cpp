@@ -1207,6 +1207,7 @@ void R_RenderView( viewDef_t *parms ) {
 	// lists
 	R_AddModelSurfaces();
 	watch.Restart();	// Code Modification - Slow Frame Log: it times itself
+	VK_SparkLights_FrontEnd( tr.viewDef );	// Code Modification - Spark Lights
 
 	// Code Modification - Decal Volumes: after the animated models got their joints
 	tr.viewDef->decalVolumes = static_cast<idRenderWorldLocal *>( parms->renderWorld )->decalVolumes.AddView( tr.viewDef );

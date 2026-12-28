@@ -268,6 +268,48 @@ static void VK_Sparks_ForBursts( const vkSparkEmitter_t &e, float lifeAndLight, 
 	}
 }
 
+// a few sparks of every live burst, launched exactly as spark_sim.comp launches them, carry the light the
+// burst casts along its way (vk_spark_lights.cpp)
+void VK_Sparks_AddLeaders( void ) {
+	std::lock_guard<std::mutex> guard( vksp.lock );
+	if ( vksp.frontFrame != tr.frameCount || !r_vkSparks.GetBool() ) {
+		return;
+	}
+	const float cosMax = idMath::Cos( DEG2RAD( idMath::ClampFloat( 0.0f, 89.0f, r_vkSparkCone.GetFloat() ) ) );
+	for ( const vkSparkEmitter_t &e : vksp.emitters ) {
+		const int stride = Max( 8, e.count / 5 );
+		VK_Sparks_ForBursts( e, e.life + VK_SPARK_BURST_SPREAD, [&]( float start, int burst ) {
+			for ( int i = 0; i < e.count; i += stride ) {
+				uint32_t state = VK_Sparks_Hash( e.seed ^ VK_Sparks_Hash( (uint32_t)burst * 7919u + (uint32_t)i ) );
+				uint32_t launch = state;	// the shader draws its own numbers from the same seed
+				const float delay = VK_Sparks_Random( state ) * VK_SPARK_BURST_SPREAD;
+				vkSparkLeader_t l;
+				l.life = e.life * ( 0.55f + 0.45f * VK_Sparks_Random( state ) );
+				l.age = e.time - start - delay;
+				if ( l.age <= 0.0f || l.age >= l.life ) {
+					continue;
+				}
+				const float z = 1.0f + ( cosMax - 1.0f ) * VK_Sparks_Random( launch );
+				const float r = idMath::Sqrt( Max( 0.0f, 1.0f - z * z ) );
+				const float a = idMath::TWO_PI * VK_Sparks_Random( launch );
+				const idVec3 helper = idMath::Fabs( e.dir.z ) < 0.9f ? idVec3( 0.0f, 0.0f, 1.0f ) : idVec3( 1.0f, 0.0f, 0.0f );
+				idVec3 x = helper.Cross( e.dir );
+				x.Normalize();
+				const idVec3 y = e.dir.Cross( x );
+				const idVec3 dir = e.dir * z + ( x * idMath::Cos( a ) + y * idMath::Sin( a ) ) * r;
+				l.key = ( (uint64_t)e.seed << 32 ) ^ ( (uint64_t)(uint32_t)burst << 10 ) ^ (uint64_t)i;
+				l.stage = NULL;
+				l.origin = e.origin;
+				l.axis.Identity();
+				l.velocity = dir * ( e.speed * ( 0.6f + 0.55f * VK_Sparks_Random( launch ) ) );
+				l.accel = e.accel;
+				l.sparks = stride;
+				VK_SparkLights_AddLeader( l );
+			}
+		} );
+	}
+}
+
 /*
 ================================================================================================
 
