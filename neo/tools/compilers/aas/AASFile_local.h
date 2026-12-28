@@ -88,6 +88,8 @@ private:
 	bool						ParseNodes( idLexer &src );
 	bool						ParsePortals( idLexer &src );
 	bool						ParseClusters( idLexer &src );
+	bool						ParseFeatures( idLexer &src );	// Code Modification - Quake 4 Support
+	bool						fileHasFeatures;				// Code Modification - Quake 4 Support: version 1.08 file
 
 private:
 	int							BoundsReachableAreaNum_r( int nodeNum, const idBounds &bounds, const int areaFlags, const int excludeTravelFlags ) const;

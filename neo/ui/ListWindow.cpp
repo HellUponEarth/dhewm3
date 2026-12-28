@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/SliderWindow.h"
 
 #include "ui/ListWindow.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 // Number of pixels above the text that the rect starts
 static const int pixelOffset = 3;
@@ -430,12 +431,12 @@ This is the same as in idEditWindow
 */
 void idListWindow::InitScroller( bool horizontal )
 {
-	const char *thumbImage = "guis/assets/scrollbar_thumb.tga";
-	const char *barImage = "guis/assets/scrollbarv.tga";
+	const char *thumbImage = GUI_AssetName( "guis/assets/scrollbar_thumb.tga" ); // Code Modification - Quake 4 GUI Assets
+	const char *barImage = GUI_AssetName( "guis/assets/scrollbarv.tga" ); // Code Modification - Quake 4 GUI Assets
 	const char *scrollerName = "_scrollerWinV";
 
 	if (horizontal) {
-		barImage = "guis/assets/scrollbarh.tga";
+		barImage = GUI_AssetName( "guis/assets/scrollbarh.tga" ); // Code Modification - Quake 4 GUI Assets
 		scrollerName = "_scrollerWinH";
 	}
 
@@ -533,6 +534,14 @@ void idListWindow::Draw(int time, float x, float y) {
 
 						if ( iconMaterials.Get(work, &hashMat) == false ) {
 							iconMat = declManager->FindMaterial("_default");
+							// Code Modification - Quake 4 Support: icons declared with defineicon on the desktop
+							if ( Com_IsQuake4() ) {
+								idWinVar *icon = gui->GetDesktop()->GetWinVarByName( va( "%s%s", Q4_GUI_ICON_PREFIX, work.c_str() ) );
+								if ( icon ) {
+									iconMat = declManager->FindMaterial( icon->c_str() );
+								}
+							}
+							// End of Code Modification - Quake 4 Support
 						} else {
 							iconMat = *hashMat;
 						}

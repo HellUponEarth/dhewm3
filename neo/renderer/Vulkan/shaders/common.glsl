@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer: shared declarations of the stage 1 shaders.
 // Binding numbers follow NVRHI's Vulkan binding offsets: textures (SRV) 0+, samplers 128+,
 // constant buffers 256+. Set 0 is the per draw layout, set 1 the bindless texture table.

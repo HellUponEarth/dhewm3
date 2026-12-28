@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
 // d3remaster renderer showcase (maps/d3r_showcase.map): our own materials.
 //
 // Images are referenced by path from the player's own Doom 3 data (or generated ones like _white);

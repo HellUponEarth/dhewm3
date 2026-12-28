@@ -31,6 +31,11 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld.h"
 
 #include "sound/snd_local.h"
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
+
+// Code Modification - Game Profiles: picks Quake 4 shader pitch shifts
+static idRandom q4PitchRandom;
+// End of Code Modification - Game Profiles
 
 /*
 ===================
@@ -63,6 +68,113 @@ float idSoundFade::FadeDbAt44kHz( int current44kHz ) {
 	}
 	return fadeDb;
 }
+
+// Code Modification - Horror Director: turning sounds down for as long as something happens in the game
+/*
+===================
+idSoundFade::FadeTo
+===================
+*/
+void idSoundFade::FadeTo( float to, int start44kHz, int length44kHz ) {
+	if ( fadeEndVolume == to ) {
+		return;		// there or on its way
+	}
+	fadeStartVolume = FadeDbAt44kHz( start44kHz );
+	fadeStart44kHz = start44kHz;
+	fadeEnd44kHz = start44kHz + length44kHz;
+	fadeEndVolume = to;
+}
+
+/*
+===================
+idSoundEmitterLocal::Hush
+===================
+*/
+void idSoundEmitterLocal::Hush( const s_channelType channel, float to, float over ) {
+	if ( !soundWorld ) {
+		return;
+	}
+	Sys_EnterCriticalSection();
+	if ( !hushed || hushChannel != channel ) {
+		// goes on from what can be heard now
+		hush = soundWorld->hush;
+		hushed = true;
+		hushChannel = channel;
+	}
+	hush.FadeTo( to, soundWorld->HushStart(), soundSystemLocal.MillisecondsToSamples( over * 1000 ) );
+	Sys_LeaveCriticalSection();
+}
+
+/*
+===================
+idSoundWorldLocal::HushStart
+===================
+*/
+int idSoundWorldLocal::HushStart( void ) const {
+	// if we are recording an AVI demo, don't use hardware time
+	return ( fpa[0] ? lastAVI44kHz : soundSystemLocal.GetCurrent44kHzTime() ) + MIXBUFFER_SAMPLES;
+}
+
+/*
+===================
+idSoundWorldLocal::Hush
+===================
+*/
+void idSoundWorldLocal::Hush( float to, float over ) {
+	Sys_EnterCriticalSection();
+	hush.FadeTo( to, HushStart(), soundSystemLocal.MillisecondsToSamples( over * 1000 ) );
+	Sys_LeaveCriticalSection();
+}
+
+/*
+===================
+idSoundWorldLocal::EndHush
+
+An emitter keeps its setting at 0 dB until the emitter itself ends, so that each one comes back from where it is.
+===================
+*/
+void idSoundWorldLocal::EndHush( float over ) {
+	Sys_EnterCriticalSection();
+	const int start = HushStart();
+	const int length = soundSystemLocal.MillisecondsToSamples( over * 1000 );
+	hush.FadeTo( 0.0f, start, length );
+	for ( int i = 0; i < emitters.Num(); i++ ) {
+		if ( emitters[i] && emitters[i]->hushed ) {
+			emitters[i]->hush.FadeTo( 0.0f, start, length );
+		}
+	}
+	Sys_LeaveCriticalSection();
+}
+
+/*
+===================
+idSoundWorldLocal::HushDb
+
+What people say, radio messages and the sound of videos tell the story, they are never turned down.
+===================
+*/
+float idSoundWorldLocal::HushDb( idSoundEmitterLocal *sound, const idSoundChannel *chan, int current44kHz ) {
+	float db;
+	if ( sound->hushed ) {
+		if ( sound->hushChannel != SCHANNEL_ANY && sound->hushChannel != chan->triggerChannel ) {
+			return 0.0f;
+		}
+		db = sound->hush.FadeDbAt44kHz( current44kHz );
+	} else {
+		db = hush.FadeDbAt44kHz( current44kHz );
+	}
+	if ( db == 0.0f || !chan->leadinSample ) {
+		return 0.0f;
+	}
+	static const char * const speech[] = { "/vo/", "/voc/", "/voices/", "/video/", "/cinematics/" };
+	for ( int i = 0; i < (int)( sizeof( speech ) / sizeof( speech[0] ) ); i++ ) {
+		if ( chan->leadinSample->name.Find( speech[i], false ) >= 0 ) {
+			return 0.0f;
+		}
+	}
+	return db;
+}
+// End of Code Modification - Horror Director
 
 //========================================================================
 
@@ -180,6 +292,7 @@ void idSoundChannel::Clear( void ) {
 	leadinSample = NULL;
 	trigger44kHzTime = 0;
 	stopped = false;
+	q4Pitch = 1.0f; // Code Modification - Game Profiles
 	for( j = 0; j < 6; j++ ) {
 		lastV[j] = 0.0f;
 	}
@@ -381,8 +494,19 @@ void idSoundEmitterLocal::Clear( void ) {
 	amplitude = 0;
 	maxDistance = 10.0f;						// meters
 	spatializedOrigin.Zero();
+	// Code Modification - Ray Traced Sound
+	portalBlocked = false;
+	portalPoints.SetNum( 0, false );
+	memset( (void *)&acoustics, 0, sizeof( acoustics ) );
+	// End of Code Modification - Ray Traced Sound
 
 	memset( &parms, 0, sizeof( parms ) );
+
+	// Code Modification - Horror Director
+	hushed = false;
+	hushChannel = SCHANNEL_ANY;
+	hush.Clear();
+	// End of Code Modification - Horror Director
 }
 
 /*
@@ -422,6 +546,14 @@ void idSoundEmitterLocal::OverrideParms( const soundShaderParms_t *base,
 		out->soundClass = base->soundClass;
 	}
 	out->soundShaderFlags = base->soundShaderFlags | over->soundShaderFlags;
+	// Code Modification - Game Profiles: Quake 4 pitch override; Doom 3 game code never fills q4,
+	// so it is only read under the quake4 profile
+	if ( Com_IsQuake4() ) {
+		out->q4.frequencyShift = ( over->q4.frequencyShift > 0.0f ) ? over->q4.frequencyShift : base->q4.frequencyShift;
+		out->q4.shiftMin = base->q4.shiftMin;
+		out->q4.shiftMax = base->q4.shiftMax;
+	}
+	// End of Code Modification - Game Profiles
 }
 
 /*
@@ -825,6 +957,18 @@ int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channe
 		chan->disallowSlow = !allowSlow;
 	}
 
+	// Code Modification - Game Profiles: Quake 4 pitch, picked once per start like the shader's range implies
+	chan->q4Pitch = 1.0f;
+	if ( Com_IsQuake4() ) {
+		if ( chan->parms.q4.frequencyShift > 0.0f ) {
+			chan->q4Pitch = chan->parms.q4.frequencyShift;
+		} else if ( chan->parms.q4.shiftMax > 0.0f ) {
+			chan->q4Pitch = chan->parms.q4.shiftMin + ( chan->parms.q4.shiftMax - chan->parms.q4.shiftMin ) * q4PitchRandom.RandomFloat();
+		}
+		chan->q4Pitch = idMath::ClampFloat( 0.25f, 4.0f, chan->q4Pitch );
+	}
+	// End of Code Modification - Game Profiles
+
 	ResetSlowChannel( chan );
 
 	// the sound will start mixing in the next async mix block
@@ -844,6 +988,11 @@ int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channe
 	// spatialize it immediately, so it will start the next mix block
 	// even if that happens before the next PlaceOrigin()
 	Spatialize( soundWorld->listenerPos, soundWorld->listenerArea, soundWorld->rw );
+	// Code Modification - Ray Traced Sound: an emitter that was silent knows nothing about its way to the listener
+	if ( soundWorld->tracer && !acoustics.valid && idSoundTracer::OcclusionEnabled() ) {
+		soundWorld->tracer->EmitterUpdate( this );
+	}
+	// End of Code Modification - Ray Traced Sound
 
 	// return length of sound in milliseconds
 	int length = chan->leadinSample->LengthIn44kHzSamples();

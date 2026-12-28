@@ -75,6 +75,17 @@ namespace nvrhi::vulkan
         if (desc.isAccelStructStorage)
             usageFlags |= vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR;
 
+        // Code Modification - dhewm3 Opacity Micromaps: micromaps and their inputs live in buffers of the same kinds as
+        // acceleration structures, but need usage bits of their own
+        if (m_Context.extensions.EXT_opacity_micromap)
+        {
+            if (desc.isAccelStructBuildInput)
+                usageFlags |= vk::BufferUsageFlagBits::eMicromapBuildInputReadOnlyEXT;
+            if (desc.isAccelStructStorage)
+                usageFlags |= vk::BufferUsageFlagBits::eMicromapStorageEXT;
+        }
+        // End of Code Modification - dhewm3 Opacity Micromaps
+
         if (desc.isShaderBindingTable)
             usageFlags |= vk::BufferUsageFlagBits::eShaderBindingTableKHR;
 

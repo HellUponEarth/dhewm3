@@ -294,6 +294,18 @@ public:
 		// (GetAdditionalFunction returns false) when the engine was built without Jolt.
 		FT_PhysicsService,
 		// End of Code Modification - Jolt Physics
+		// Code Modification - Blood Fluid: the engine's 3D fluid (framework/FluidService.h).
+		// idFluidService *fn(void): the service, created on first call.
+		FT_FluidService,
+		// End of Code Modification - Blood Fluid
+		// Code Modification - Carving: cuts chunks out of skinned models (renderer/ModelCarve.h).
+		// idModelCarver *fn(void)
+		FT_ModelCarver,
+		// End of Code Modification - Carving
+		// Code Modification - Blood Kinds: a second fluid that never mixes with the first, always on the processor.
+		// idFluidService *fn(void)
+		FT_SecondFluidService,
+		// End of Code Modification - Blood Kinds
 	};
 
 	// returns true if that function is available in this version of dhewm3

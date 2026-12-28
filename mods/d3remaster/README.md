@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster SPDX-License-Identifier: CC-BY-NC-SA-4.0 -->
 # d3remaster mod folder
 
 The Doom 3 remaster lives in its own mod folder, `d3remaster`, next to `base` in the game

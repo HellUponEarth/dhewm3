@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Washroom and cleaning things: basin, toilet, urinal, soap, hand dryer, paper holder, pipe clamp, bin, mop and bucket.
 Things on a wall hang at y = 0 and face -y, like the game's; the toilet stands against x = 0 and faces +x."""
 import random

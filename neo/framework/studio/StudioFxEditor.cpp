@@ -4,6 +4,11 @@
 Doom 3 GPL Source Code
 Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
 
+The rest of this file:
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
+StageBounds is adapted from id Software's framework/DeclParticle.cpp.
+
 This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
 
 Doom 3 Source Code is free software: you can redistribute it and/or modify
@@ -964,6 +969,26 @@ void StudioFxEditor_Draw( void ) {
 			SaveParticle();
 		}
 	}
+
+	// Code Modification - Studio GPU Effects: the Vulkan renderer's embers and sparks get their own page
+	bool gpuPage = false;
+	if ( ImGui::BeginTabBar( "##fxpages" ) ) {
+		if ( ImGui::BeginTabItem( "Particles" ) ) {
+			ImGui::EndTabItem();
+		}
+		if ( ImGui::BeginTabItem( "GPU Embers & Sparks" ) ) {
+			gpuPage = true;
+			ImGui::EndTabItem();
+		}
+		ImGui::EndTabBar();
+	}
+	if ( gpuPage ) {
+		StudioGpuFx_DrawPage();
+		DrawPopups( decl );
+		ImGui::End();
+		return;
+	}
+	// End of Code Modification - Studio GPU Effects
 
 	DrawToolbarRow( decl );
 	ImGui::Separator();

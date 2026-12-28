@@ -32,6 +32,14 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld.h"
 
 #include "sound/snd_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
+
+// Code Modification - Quake 4 Support: Quake 4's settings menu sets these two (0 to 1). They only count in
+// Quake 4, on top of s_volume_dB. Every shader in its sound/music.sndshd has soundClass 3.
+static idCVar s_q4Volume( "s_volume", "1", CVAR_SOUND | CVAR_ARCHIVE | CVAR_FLOAT, "Quake 4: volume of everything", 0.0f, 1.0f );
+static idCVar s_q4MusicVolume( "s_musicVolume", "1", CVAR_SOUND | CVAR_ARCHIVE | CVAR_FLOAT, "Quake 4: volume of the music", 0.0f, 1.0f );
+static const int Q4_SOUNDCLASS_MUSIC = 3;
+// End of Code Modification - Quake 4 Support
 
 /*
 ==================
@@ -107,6 +115,7 @@ void idSoundWorldLocal::Init( idRenderWorld *renderWorld ) {
 	for ( int i = 0 ; i < SOUND_MAX_CLASSES ; i++ ) {
 		soundClassFade[i].Clear();
 	}
+	hush.Clear();	// Code Modification - Horror Director
 
 	// fill in the 0 index spot
 	idSoundEmitterLocal	*placeHolder = new idSoundEmitterLocal;
@@ -134,6 +143,10 @@ idSoundWorldLocal::idSoundWorldLocal() {
 	listenerSlot                  = 0;
 	listenerAreFiltersInitialized = false;
 	listenerSlotReverbGain = 1.0f;
+	// Code Modification - Ray Traced Sound
+	tracer = NULL;
+	tracedReverb = tracedFilters = false;
+	// End of Code Modification - Ray Traced Sound
 }
 
 /*
@@ -189,6 +202,15 @@ void idSoundWorldLocal::Shutdown() {
 		listenerSlotReverbGain = 1.0f;
 	}
 
+	// Code Modification - Ray Traced Sound: after the emitters and the effect slot, which use its OpenAL objects
+	if ( tracer ) {
+		tracer->FreeAL();
+		delete tracer;
+		tracer = NULL;
+	}
+	tracedReverb = tracedFilters = false;
+	// End of Code Modification - Ray Traced Sound
+
 	localSound = NULL;
 }
 
@@ -200,6 +222,12 @@ idSoundWorldLocal::ClearAllSoundEmitters
 void idSoundWorldLocal::ClearAllSoundEmitters() {
 	int i;
 
+	// Code Modification - Ray Traced Sound: a new level starts, this waits for the tracer thread
+	if ( tracer ) {
+		tracer->Reset();
+	}
+	// End of Code Modification - Ray Traced Sound
+
 	Sys_EnterCriticalSection();
 
 	AVIClose();
@@ -209,6 +237,7 @@ void idSoundWorldLocal::ClearAllSoundEmitters() {
 		sound->Clear();
 	}
 	localSound = NULL;
+	hush.Clear();	// Code Modification - Horror Director
 
 	Sys_LeaveCriticalSection();
 }
@@ -525,6 +554,28 @@ void idSoundWorldLocal::MixLoop( int current44kHz, int numSpeakers, float *final
 	alListenerfv( AL_POSITION, listenerPosition );
 	alListenerfv( AL_ORIENTATION, listenerOrientation );
 
+	// Code Modification - Ray Traced Sound: the traced room instead of the level's presets
+	const bool traceReverb = tracer && idSoundSystemLocal::useEFXReverb && listenerPrivateId > 0
+		&& idSoundTracer::ReverbEnabled() && tracer->HasRoom();
+	if ( traceReverb ) {
+		const float gain = soundSystemLocal.s_alReverbGain.GetFloat();
+		if ( listenerSlotReverbGain != gain ) {
+			listenerSlotReverbGain = gain;
+			soundSystemLocal.alAuxiliaryEffectSlotf( listenerSlot, AL_EFFECTSLOT_GAIN, gain );
+		}
+		tracer->UpdateReverb( listenerSlot, listenerAxis );
+		tracedReverb = true;
+	} else if ( tracedReverb ) {
+		// back to the original: no reverb until the code below sets a preset
+		soundSystemLocal.alAuxiliaryEffectSloti( listenerSlot, AL_EFFECTSLOT_EFFECT, AL_EFFECT_NULL );
+		listenerEffect = 0;
+		tracer->DetachReverb();
+		tracedReverb = false;
+	}
+	if ( traceReverb ) {
+		// nothing left to do
+	} else
+	// End of Code Modification - Ray Traced Sound
 	if (idSoundSystemLocal::useEFXReverb && soundSystemLocal.efxloaded) {
 		ALuint effect = 0;
 		idStr s(listenerArea);
@@ -536,6 +587,11 @@ void idSoundWorldLocal::MixLoop( int current44kHz, int numSpeakers, float *final
 			soundSystemLocal.alAuxiliaryEffectSlotf(listenerSlot, AL_EFFECTSLOT_GAIN, gain);
 		}
 
+		// Code Modification - Quake 4 Support: area preset from the map's .reverb table
+		if ( listenerArea >= 0 && listenerArea < soundSystemLocal.q4AreaReverbs.Num() && soundSystemLocal.q4AreaReverbs[listenerArea].Length() ) {
+			s = soundSystemLocal.q4AreaReverbs[listenerArea];
+		}
+		// End of Code Modification - Quake 4 Support
 		bool found = soundSystemLocal.EFXDatabase.FindEffect(s, &effect);
 		if (!found) {
 			s = listenerAreaName;
@@ -809,6 +865,14 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		if ( fullDist < def->distance ) {
 			def->distance = fullDist;
 			def->spatializedOrigin = soundOrigin;
+			// Code Modification - Ray Traced Sound
+			def->portalBlocked = prevStack && prevStack->blocked;
+			def->portalPoints.SetNum( stackDepth, false );
+			int i = stackDepth;
+			for ( const soundPortalTrace_t *stack = prevStack; stack; stack = stack->prevStack ) {
+				def->portalPoints[--i] = stack->point;
+			}
+			// End of Code Modification - Ray Traced Sound
 		}
 		return;
 	}
@@ -834,6 +898,7 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 			// continue;
 			occlusionDistance = idSoundSystemLocal::s_doorDistanceAdd.GetFloat();
 		}
+		newStack.blocked = occlusionDistance > 0.0f || ( prevStack && prevStack->blocked );	// Code Modification - Ray Traced Sound
 
 		// what area are we about to go look at
 		int otherArea = re.areas[0];
@@ -942,6 +1007,7 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		idVec3 tlen = source - soundOrigin;
 		float tlenLength = tlen.LengthFast();
 
+		newStack.point = source;	// Code Modification - Ray Traced Sound
 		ResolveOrigin( stackDepth+1, &newStack, otherArea, dist+tlenLength+occlusionDistance, source, def );
 	}
 }
@@ -1030,7 +1096,24 @@ void idSoundWorldLocal::ForegroundUpdate( int current44kHzTime ) {
 		return;
 	}
 
+	// Code Modification - Ray Traced Sound: menus have a sound world of their own, with no listener entity in it
+	const bool rayTraced = idSoundTracer::IsEnabled() && rw && listenerPrivateId > 0;
+	if ( rayTraced && !tracer ) {
+		// the mixer must never see one that is still being set up
+		idSoundTracer *newTracer = new idSoundTracer;
+		Sys_EnterCriticalSection();
+		tracer = newTracer;
+		Sys_LeaveCriticalSection();
+	}
+	// End of Code Modification - Ray Traced Sound
+
 	Sys_EnterCriticalSection();
+
+	// Code Modification - Ray Traced Sound
+	if ( rayTraced ) {
+		tracer->Collect( this );
+	}
+	// End of Code Modification - Ray Traced Sound
 
 	// if we are recording an AVI demo, don't use hardware time
 	if ( fpa[0] ) {
@@ -1054,11 +1137,19 @@ void idSoundWorldLocal::ForegroundUpdate( int current44kHzTime ) {
 		def->CheckForCompletion( current44kHzTime );
 
 		if ( !def->playing ) {
+			def->acoustics.valid = false;	// Code Modification - Ray Traced Sound: outdated when it plays again
 			continue;
 		}
 
 		// update virtual origin / distance, etc
 		def->Spatialize( listenerPos, listenerArea, rw );
+		// Code Modification - Ray Traced Sound
+		if ( rayTraced && idSoundTracer::OcclusionEnabled() ) {
+			tracer->EmitterUpdate( def );
+		} else {
+			def->acoustics.valid = false;
+		}
+		// End of Code Modification - Ray Traced Sound
 
 		// per-sound debug options
 		if ( idSoundSystemLocal::s_drawSounds.GetInteger() && rw ) {
@@ -1106,6 +1197,12 @@ void idSoundWorldLocal::ForegroundUpdate( int current44kHzTime ) {
 	}
 
 	Sys_LeaveCriticalSection();
+
+	// Code Modification - Ray Traced Sound: outside of the critical section, copying models would hold up the mixer
+	if ( rayTraced ) {
+		tracer->StartUpdate( this );
+	}
+	// End of Code Modification - Ray Traced Sound
 
 	//
 	// the sound meter
@@ -1398,6 +1495,15 @@ void idSoundWorldLocal::ReadFromSaveGame( idFile *savefile ) {
 			// next command
 			savefile->ReadInt( channel );
 		}
+
+		// Code Modification - Silent Savegames: a game that was saved with sound off marks channels as playing but names no
+		// sound for them, and the first light that flickers with one crashed
+		for ( int k = 0; k < SOUND_MAX_CHANNELS; k++ ) {
+			if ( !def->channels[k].soundShader ) {
+				def->channels[k].triggerState = false;
+			}
+		}
+		// End of Code Modification - Silent Savegames
 	}
 
 	if ( session->GetSaveGameVersion() >= 17 ) {
@@ -1742,6 +1848,7 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 
 	fadeDb = soundClassFade[parms->soundClass].FadeDbAt44kHz( current44kHz );
 	volume *= soundSystemLocal.dB2Scale( fadeDb );
+	volume *= soundSystemLocal.dB2Scale( HushDb( sound, chan, current44kHz ) );	// Code Modification - Horror Director
 
 
 	//
@@ -1750,6 +1857,10 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 	//
 	float	spatialize = 1;
 	idVec3 spatializedOriginInMeters;
+	// Code Modification - Ray Traced Sound
+	channelAcoustics_t acoustics;
+	acoustics.gain = acoustics.gainHF = 1.0f;
+	// End of Code Modification - Ray Traced Sound
 	if ( !global ) {
 		float	dlen;
 
@@ -1762,6 +1873,24 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			spatializedOriginInMeters = sound->spatializedOrigin * DOOM_TO_METERS;
 			dlen = sound->distance;
 		}
+
+		// Code Modification - Ray Traced Sound: walls, corners and the way through the rooms decide instead
+		if ( tracer && sound->acoustics.valid && !noOcclusion ) {
+			tracer->ChannelAcoustics( sound, mind, maxd, acoustics );
+			volume *= acoustics.volume;
+			if ( acoustics.useDir ) {
+				spatializedOriginInMeters = listenerPos + acoustics.dir * Max( 0.5f, sound->realDistance );
+			} else {
+				spatializedOriginInMeters = sound->origin * DOOM_TO_METERS;
+			}
+			if ( mind > 0.0f && sound->realDistance < mind ) {
+				spatialize = sound->realDistance / mind;
+			}
+			if ( idSoundSystemLocal::EFXAvailable <= 0 ) {
+				volume *= acoustics.gain;		// no filters, so at least quieter
+			}
+		} else
+		// End of Code Modification - Ray Traced Sound
 
 		// reduce volume based on distance
 		if ( dlen >= maxd ) {
@@ -1815,6 +1944,14 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 	// global volume scale - DG: now done after clamping to 1.0, so reducing the
 	// global volume doesn't cause the different weapon volume issues described above
 	volume *= soundSystemLocal.dB2Scale( idSoundSystemLocal::s_volume.GetFloat() );
+	// Code Modification - Quake 4 Support: the volume sliders of Quake 4's settings menu
+	if ( Com_IsQuake4() ) {
+		volume *= idMath::ClampFloat( 0.0f, 1.0f, s_q4Volume.GetFloat() );
+		if ( parms->soundClass == Q4_SOUNDCLASS_MUSIC ) {
+			volume *= idMath::ClampFloat( 0.0f, 1.0f, s_q4MusicVolume.GetFloat() );
+		}
+	}
+	// End of Code Modification - Quake 4 Support
 
 	//
 	// do we have anything to add?
@@ -1864,8 +2001,35 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			alSourcef( chan->openalSource, AL_REFERENCE_DISTANCE, mind );
 			alSourcef( chan->openalSource, AL_MAX_DISTANCE, maxd );
 #endif
-			alSourcef( chan->openalSource, AL_PITCH, ( slowmoActive && !chan->disallowSlow ) ? ( slowmoSpeed ) : ( 1.0f ) );
+			// Code Modification - Game Profiles: Quake 4 pitch shift (q4Pitch is 1 for Doom 3)
+			alSourcef( chan->openalSource, AL_PITCH, ( ( slowmoActive && !chan->disallowSlow ) ? ( slowmoSpeed ) : ( 1.0f ) ) * chan->q4Pitch );
+			// End of Code Modification - Game Profiles
 
+			// Code Modification - Ray Traced Sound: the filters of this channel, on top of the environment suit's
+			const bool filtered = acoustics.gain < 1.0f || acoustics.gainHF < 1.0f;
+			if ( idSoundSystemLocal::EFXAvailable > 0 && ( tracedReverb || filtered ) ) {
+				tracedFilters = true;
+				const bool suit = idSoundSystemLocal::useEFXReverb && enviroSuitActive;
+				tracer->SetFilter( acoustics.gain * ( suit ? 0.718208f : 1.0f ), acoustics.gainHF * ( suit ? 0.266073f : 1.0f ) );
+				alSourcei( chan->openalSource, AL_DIRECT_FILTER, tracer->GetFilter() );
+				if ( idSoundSystemLocal::useEFXReverb ) {
+					// what the listener makes echoes from about where the ears are, music and voices from
+					// nowhere (radio, PDA) don't
+					float send = 1.0f;
+					if ( tracedReverb ) {
+						if ( sound->listenerId == listenerPrivateId ) {
+							send = tracer->ReverbSend( 0.7f );
+						} else {
+							send = global ? 0.0f : tracer->ReverbSend( sound->realDistance );
+						}
+					}
+					tracer->SetFilter( send * acoustics.gain * ( suit ? 0.370467f : 1.0f ), acoustics.gainHF * ( suit ? 0.137246f : 1.0f ) );
+					alSource3i( chan->openalSource, AL_AUXILIARY_SEND_FILTER, listenerSlot, 0, tracer->GetFilter() );
+				}
+			} else if ( tracedFilters && !idSoundSystemLocal::useEFXReverb && idSoundSystemLocal::EFXAvailable > 0 ) {
+				alSourcei( chan->openalSource, AL_DIRECT_FILTER, AL_FILTER_NULL );
+			} else
+			// End of Code Modification - Ray Traced Sound
 			if (idSoundSystemLocal::useEFXReverb) {
 				if (enviroSuitActive) {
 					alSourcei(chan->openalSource, AL_DIRECT_FILTER, listenerFilters[0]);

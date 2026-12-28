@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Mars City's large sliding double door and its frame. Modelled facing +x (y across, z up); build.py turns them to face -y and mirrors the back."""
 from kit import *
 X, Z = (1, 0, 0), (0, 0, 1); H = 119.4

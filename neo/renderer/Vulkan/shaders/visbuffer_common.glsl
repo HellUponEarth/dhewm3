@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer: bindings shared by the GPU-driven culling and visibility buffer
 // shaders. NVRHI's Vulkan binding offsets: SRV 0+, samplers 128+, constant buffers 256+, UAV 384+.
 #include "scene.glsl"

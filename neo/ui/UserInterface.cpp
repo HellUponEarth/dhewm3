@@ -27,6 +27,7 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/FileSystem.h"
 #include "framework/DemoFile.h"
 #include "framework/KeyInput.h"
@@ -37,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/UserInterfaceLocal.h"
 
 #include "renderer/tr_local.h" // glConfig for winWidth/winHeight
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 extern idCVar r_skipGuiShaders;		// 1 = don't render any gui elements on surfaces
 extern idCVar r_scaleMenusTo43; // DG: for the "scale menus to 4:3" hack
@@ -309,6 +311,11 @@ bool idUserInterfaceLocal::InitFromFile( const char *qpath, bool rebuild, bool c
 				if ( desktop->Parse( &src, rebuild ) ) {
 					desktop->SetFlag( WIN_DESKTOP );
 					desktop->FixupParms();
+					// Code Modification - Quake 4 Support: run the onInit scripts once everything is resolved
+					if ( Com_IsQuake4() ) {
+						desktop->RunNamedEvent( Q4_GUI_INIT_EVENT );
+					}
+					// End of Code Modification - Quake 4 Support
 				}
 				continue;
 			}
@@ -367,6 +374,7 @@ bool idUserInterface::IsUserInterfaceScaledTo43( const idUserInterface* ui_ )
 }
 
 const char *idUserInterfaceLocal::HandleEvent( const sysEvent_t *event, int _time, bool *updateVisuals ) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 
 	time = _time;
 
@@ -521,10 +529,12 @@ const char *idUserInterfaceLocal::HandleEvent( const sysEvent_t *event, int _tim
 }
 
 void idUserInterfaceLocal::HandleNamedEvent ( const char* eventName ) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 	desktop->RunNamedEvent( eventName );
 }
 
 void idUserInterfaceLocal::Redraw( int _time ) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 	if ( r_skipGuiShaders.GetInteger() > 5 ) {
 		return;
 	}
@@ -630,6 +640,7 @@ float idUserInterfaceLocal::GetStateFloat( const char *varName, const char* defa
 }
 
 void idUserInterfaceLocal::StateChanged( int _time, bool redraw ) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 	time = _time;
 	if (desktop) {
 		// DG: little hack: allow game DLLs to do
@@ -666,6 +677,7 @@ void idUserInterfaceLocal::StateChanged( int _time, bool redraw ) {
 }
 
 const char *idUserInterfaceLocal::Activate(bool activate, int _time) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 	time = _time;
 	active = activate;
 	if ( desktop ) {

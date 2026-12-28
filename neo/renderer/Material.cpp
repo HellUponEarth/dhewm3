@@ -35,6 +35,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "sound/sound.h"
 
 #include "renderer/Material.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
+#include "framework/DeclQ4Types.h" // Code Modification - Quake 4 Support
 
 // Code Modification - PBR Materials
 idCVar r_pbr( "r_pbr", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "use the pbrMap / pbrParms of materials: GGX direct lighting from lamps and the flashlight (stock, clustered and virtual texture paths) and reflectivity for SSR, reflection probes and ray traced reflections; 0 = original diffuse / specular shading and reflectivity from specular maps" );
@@ -46,6 +48,26 @@ idCVar image_compressORM( "image_compressORM", "1", CVAR_RENDERER | CVAR_ARCHIVE
 	"block compress the packed PBR (ORM) maps; 0 = keep them uncompressed (more video memory, no banding); "
 	"takes effect for images loaded afterwards" );
 // End of Code Modification - Image Cache
+
+// Code Modification - Decal Transmittance
+/*
+=============
+idMaterial::GetDecalOpticalDepth
+
+Beer-Lambert: light left = transmittance ^ ( 2 * thickness / depth ); 2, as it goes in and comes out again.
+=============
+*/
+idVec3 idMaterial::GetDecalOpticalDepth( void ) const {
+	idVec3 depth( 0.0f, 0.0f, 0.0f );
+	if ( HasDecalTransmittance() ) {
+		const float scale = -2.0f * decalThickness / ( decalTransmittanceDepth * idMath::Log( 2.0f ) );
+		for ( int i = 0; i < 3; i++ ) {
+			depth[i] = scale * idMath::Log( Max( decalTransmittance[i], 1e-4f ) );
+		}
+	}
+	return depth;
+}
+// End of Code Modification - Decal Transmittance
 
 /*
 =================
@@ -69,124 +91,6 @@ idImage *idMaterial::GetPBRImage( void ) const {
 	return pbrImage;
 }
 // End of Code Modification - PBR Materials
-
-// Code Modification - Displacement Tessellation ///////////////////////////////////////////////////////
-// Why an automatic lookup: most of Doom 3's lit materials build their normal map from a grey height map
-// ("heightmap( textures/x/y_h, 4 )" or "addnormals( y_local, heightmap( y_h, 3 ) )"). That height map is
-// exactly what displacement needs, so with r_vkTessAuto those materials get depth without new data.
-// Generated height maps (tools/remaster/d3remaster.py) come with an explicit displacementMap instead.
-idCVar r_vkTessAuto( "r_vkTessAuto", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
-	"displace materials without a displacementMap by the height map of their heightmap() bump map" );
-idCVar r_vkTessAutoScale( "r_vkTessAutoScale", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"world units of displacement per unit of heightmap() strength for automatic height maps" );
-
-// the first image argument of heightmap( ... ) in an image program, and its strength
-static bool R_FindHeightmapArgument( const char *program, idStr &image, float &strength ) {
-	const char *p = program;
-	for ( int at = idStr::FindText( p, "heightmap", false ); at >= 0; at = idStr::FindText( p, "heightmap", false ) ) {
-		p += at;
-		const char *s = p + 9;
-		while ( *s == ' ' || *s == '\t' ) {
-			s++;
-		}
-		if ( *s != '(' ) {
-			p = s;
-			continue;
-		}
-		s++;
-		while ( *s == ' ' || *s == '\t' ) {
-			s++;
-		}
-		// the argument may itself be a program: keep its parentheses balanced
-		const char *start = s;
-		int depth = 0;
-		while ( *s && !( depth == 0 && ( *s == ',' || *s == ')' ) ) ) {
-			if ( *s == '(' ) {
-				depth++;
-			} else if ( *s == ')' ) {
-				depth--;
-			}
-			s++;
-		}
-		image.Clear();
-		image.Append( start, (int)( s - start ) );
-		image.StripTrailingWhitespace();
-		strength = 1.0f;
-		if ( *s == ',' ) {
-			strength = (float)atof( s + 1 );
-		}
-		return image.Length() > 0;
-	}
-	return false;
-}
-
-void idMaterial::ResolveDisplacement( void ) const {
-	int gen = r_vkTessAuto.GetBool() ? 1 : 0;	// the lookup is redone when the cvar flips
-	if ( displacementResolved && displacementAutoGen == gen ) {
-		return;
-	}
-	displacementResolved = true;
-	displacementAutoGen = gen;
-	displacementImage = NULL;
-	displacementIsAuto = false;
-	if ( noDisplacement ) {
-		return;
-	}
-	if ( displacementImageName.Length() ) {
-		// heights are linear data: no compression, which would band the surface into steps
-		displacementImage = globalImages->ImageFromFile( displacementImageName, TF_DEFAULT, true, TR_REPEAT, TD_HIGH_QUALITY );
-		return;
-	}
-	if ( !r_vkTessAuto.GetBool() || Coverage() == MC_TRANSLUCENT || !ReceivesLighting() ) {
-		return;
-	}
-	for ( int i = 0; i < numStages; i++ ) {
-		const shaderStage_t *stage = &stages[i];
-		if ( stage->lighting != SL_BUMP || !stage->texture.image ) {
-			continue;
-		}
-		idStr image;
-		float strength;
-		if ( R_FindHeightmapArgument( stage->texture.image->imgName.c_str(), image, strength ) ) {
-			displacementImage = globalImages->ImageFromFile( image, TF_DEFAULT, true, TR_REPEAT, TD_HIGH_QUALITY );
-			if ( displacementImage ) {
-				displacementIsAuto = true;
-				displacementAutoScale = Max( 0.0f, strength ) * r_vkTessAutoScale.GetFloat();
-			}
-		}
-		return;	// the first bump stage only, the one the G-buffer uses
-	}
-}
-
-bool idMaterial::HasDisplacement( void ) const {
-	return GetDisplacementImage() != NULL && GetDisplacementScale() > 0.0f;
-}
-
-idImage *idMaterial::GetDisplacementImage( void ) const {
-	ResolveDisplacement();
-	if ( displacementImage && displacementImage->defaulted ) {
-		return NULL;	// a missing file: the default image would make a checker pattern of bumps
-	}
-	return displacementImage;
-}
-
-float idMaterial::GetDisplacementScale( void ) const {
-	if ( displacementScale >= 0.0f ) {
-		return displacementScale;
-	}
-	ResolveDisplacement();
-	return displacementIsAuto ? displacementAutoScale : 2.0f;
-}
-
-float idMaterial::GetDisplacementBias( void ) const {
-	if ( displacementBias >= 0.0f ) {
-		return displacementBias;
-	}
-	ResolveDisplacement();
-	// Doom 3's _h maps are black with white raised details: black stays on the surface
-	return displacementIsAuto ? 0.0f : 0.5f;
-}
-// End of Code Modification - Displacement Tessellation /////////////////////////////////////////////////
 
 // Code Modification - Liquid Overlay
 /*
@@ -367,6 +271,7 @@ void idMaterial::CommonInit() {
 	contentFlags = CONTENTS_SOLID;
 	surfaceFlags = SURFTYPE_NONE;
 	materialFlags = 0;
+	glassStage = GLASS_UNKNOWN;	// Code Modification - Glass Reflections
 	sort = SS_BAD;
 	coverage = MC_BAD;
 	cullType = CT_FRONT_SIDED;
@@ -392,12 +297,19 @@ void idMaterial::CommonInit() {
 	unsmoothedTangents = false;
 	virtualTexture.Clear();	// Code Modification - Virtual Texturing
 	meshDecalMode = 0;		// Code Modification - Mesh Decals: automatic detection
+	wetness = -1.0f;		// Code Modification - Wet Rooms
+	particleStopAtHit = false;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials
 	pbrImageName.Clear();
 	pbrImage = NULL;
 	pbrRoughness = -1.0f;
 	pbrMetalness = -1.0f;
 	// End of Code Modification - PBR Materials
+	// Code Modification - Decal Transmittance
+	decalTransmittance.Set( 1.0f, 1.0f, 1.0f );
+	decalTransmittanceDepth = 0.0f;
+	decalThickness = 1.0f;
+	// End of Code Modification - Decal Transmittance
 	// Code Modification - Liquid Overlay
 	postOverlayName.Clear();
 	postOverlay = NULL;
@@ -417,17 +329,12 @@ void idMaterial::CommonInit() {
 	gpuDeform = GPUDEFORM_NONE;
 	gpuDeformParms[0] = gpuDeformParms[1] = gpuDeformParms[2] = 0.0f;
 	// End of Code Modification - GPU Deformation
-	// Code Modification - Displacement Tessellation
+	// Code Modification - Texture Relief
 	displacementImageName.Clear();
-	displacementScale = -1.0f;
-	displacementBias = -1.0f;
+	displacementScale = 2.0f;
+	displacementBias = 0.5f;
 	noDisplacement = false;
-	displacementResolved = false;
-	displacementAutoGen = -1;
-	displacementImage = NULL;
-	displacementAutoScale = 0.0f;
-	displacementIsAuto = false;
-	// End of Code Modification - Displacement Tessellation
+	// End of Code Modification - Texture Relief
 	subsurfaceImageName.Clear();
 	subsurfaceImage = NULL;
 	subsurfaceAutoGen = 0;
@@ -482,6 +389,18 @@ idMaterial::FreeData
 */
 void idMaterial::FreeData() {
 	int i;
+
+	// Code Modification - Render Thread: a level load purges every material while the last frame of the old level
+	// can still be waiting to be drawn, and drawing it reads the stages that are freed here
+	// (one that has nothing yet, parsed for the first time during play, can't be in that frame)
+	if ( stages || expressionRegisters || constantRegisters || ops ) {
+		R_RenderThread_Sync();
+	}
+	// End of Code Modification - Render Thread
+
+	// Code Modification - Quake 4 Support: forget the material type, a reparse sets it again
+	Q4_SetMaterialTypeInfo( this, NULL, NULL );
+	// End of Code Modification - Quake 4 Support
 
 	if ( stages ) {
 		// delete any idCinematic textures
@@ -613,6 +532,22 @@ static const infoParm_t	infoParms[] = {
 
 static const int numInfoParms = sizeof(infoParms) / sizeof (infoParms[0]);
 
+// Code Modification - Quake 4 Support: surface parms that only Quake 4 materials use, checked under the
+// quake4 game profile only, so a Doom 3 material using one of these words still gets the original warning.
+static const infoParm_t	quake4InfoParms[] = {
+	{"sightClip",			0,	0,	CONTENTS_SIGHTCLIP },
+	{"largeShotClip",		0,	0,	CONTENTS_LARGESHOTCLIP },
+	{"shotClip",			0,	0,	CONTENTS_SHOTCLIP },
+	{"vehicleClip",			0,	0,	CONTENTS_VEHICLECLIP },
+	{"itemClip",			0,	0,	CONTENTS_ITEMCLIP },
+	{"flyClip",				0,	0,	CONTENTS_FLYCLIP },
+	{"noTacticalFeatures",	0,	0,	CONTENTS_NOTACTICALFEATURES },
+	{"projectileClip",		0,	0,	CONTENTS_PROJECTILECLIP },
+	{"bounce",				0,	SURF_BOUNCE,	0 },
+};
+static const int numQuake4InfoParms = sizeof( quake4InfoParms ) / sizeof( quake4InfoParms[0] );
+// End of Code Modification - Quake 4 Support
+
 
 /*
 ===============
@@ -637,6 +572,17 @@ bool idMaterial::CheckSurfaceParm( idToken *token ) {
 			return true;
 		}
 	}
+	// Code Modification - Quake 4 Support
+	if ( Com_IsQuake4() ) {
+		for ( int i = 0; i < numQuake4InfoParms; i++ ) {
+			if ( !token->Icmp( quake4InfoParms[i].name ) ) {
+				surfaceFlags |= quake4InfoParms[i].surfaceFlags;
+				contentFlags |= quake4InfoParms[i].contents;
+				return true;
+			}
+		}
+	}
+	// End of Code Modification - Quake 4 Support
 	return false;
 }
 
@@ -934,6 +880,24 @@ int idMaterial::ParseTerm( idLexer &src ) {
 	if ( !token.Icmp( "fragmentPrograms" ) ) {
 		return GetExpressionConstant( (float) glConfig.ARBFragmentProgramAvailable );
 	}
+
+	// Code Modification - Quake 4 Support: Quake 4 materials pick between GLSL stages ("if glslPrograms")
+	// and ARB/fixed fallbacks. Raven's GLSL material programs aren't supported, so the fallbacks are used.
+	if ( Com_IsQuake4() && !token.Icmp( "glslPrograms" ) ) {
+		return GetExpressionConstant( 0.0f );
+	}
+	// Raven's other built-in terms, as constants until their engine features exist: textures are never
+	// padded to powers of two here (POTCorrection 1), decals use their full life, multiplayer state and the
+	// vertex randomizer aren't wired into materials yet.
+	if ( Com_IsQuake4() ) {
+		if ( !token.Icmp( "POTCorrectionX" ) || !token.Icmp( "POTCorrectionY" ) || !token.Icmp( "DecalLife" ) ) {
+			return GetExpressionConstant( 1.0f );
+		}
+		if ( !token.Icmp( "IsMultiplayer" ) || !token.Icmp( "VertexRandomizer" ) || !token.Icmp( "watermove" ) ) {
+			return GetExpressionConstant( 0.0f );
+		}
+	}
+	// End of Code Modification - Quake 4 Support
 
 	if ( !token.Icmp( "sound" ) ) {
 		pd->registersAreConstant = false;
@@ -1629,6 +1593,12 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 				texGenRegisters[0] = ParseExpression( src );
 				texGenRegisters[1] = ParseExpression( src );
 				texGenRegisters[2] = ParseExpression( src );
+			// Code Modification - Quake 4 Support: Raven's "potCorrection" scaled texture coordinates of
+			// screen images that were padded to a power of two. Images aren't padded here, so plain
+			// explicit coordinates are the same thing.
+			} else if ( Com_IsQuake4() && !token.Icmp( "potCorrection" ) ) {
+				ts->texgen = TG_EXPLICIT;
+			// End of Code Modification - Quake 4 Support
 			} else {
 				common->Warning( "bad texGen '%s' in material %s", token.c_str(), GetName() );
 				SetMaterialFlag( MF_DEFAULTED );
@@ -1865,6 +1835,26 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 			continue;
 		}
 
+
+		// Code Modification - Quake 4 Support: Raven stage keywords. nomips works like nopicmip, fp20Program is
+		// Quake 4's name for fragmentProgram, and the GLSL stage tokens are skipped (those stages fall back to
+		// the ARB / fixed path). Anything else unknown drops its line instead of defaulting the whole material.
+		if ( Com_IsQuake4() ) {
+			if ( !token.Icmp( "nomips" ) ) {
+				allowPicmip = false;
+				continue;
+			}
+			if ( !token.Icmp( "fp20Program" ) ) {
+				if ( src.ReadTokenOnLine( &token ) ) {
+					newStage.fragmentProgram = R_FindARBProgram( GL_FRAGMENT_PROGRAM_ARB, token.c_str() );
+				}
+				continue;
+			}
+			common->DPrintf( "skipping unknown stage token '%s' in material '%s'\n", token.c_str(), GetName() );
+			src.SkipRestOfLine();
+			continue;
+		}
+		// End of Code Modification - Quake 4 Support
 
 		common->Warning( "unknown token '%s' in material '%s'", token.c_str(), GetName() );
 		SetMaterialFlag( MF_DEFAULTED );
@@ -2205,6 +2195,38 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 
+		// Code Modification - Quake 4 Support: Raven's extra global material keywords. The hit/impact
+		// type (materialType <type>, or materialImage <image> coloured by type) is kept in a side table
+		// the game reads through Q4_GetMaterialType / Q4_GetMaterialTypeImage.
+		else if ( Com_IsQuake4() && !token.Icmp( "materialType" ) ) {
+			src.ReadTokenOnLine( &token );
+			Q4_SetMaterialTypeInfo( this, token.c_str(), Q4_GetMaterialTypeImage( this ) );
+			continue;
+		}
+		else if ( Com_IsQuake4() && !token.Icmp( "materialImage" ) ) {
+			src.ReadTokenOnLine( &token );
+			Q4_SetMaterialTypeInfo( this, Q4_GetMaterialTypeName( this ), token.c_str() );
+			continue;
+		}
+		else if ( Com_IsQuake4() && ( !token.Icmp( "portalImage" ) || !token.Icmp( "portalDistanceNear" ) || !token.Icmp( "portalDistanceFar" ) ) ) {
+			src.ReadTokenOnLine( &token );
+			continue;
+		}
+		else if ( Com_IsQuake4() && ( !token.Icmp( "notfix" ) || !token.Icmp( "needCurrentRender" ) ) ) {
+			continue;
+		}
+		else if ( Com_IsQuake4() && !token.Icmp( "sky" ) ) {
+			// Raven marks sky surfaces explicitly; this engine draws them like any other surface
+			continue;
+		}
+		// Quake 4 writes "decalInfo <staySeconds>, <maxAngle>", which the Doom 3 parser can't read.
+		// The decal keeps the default timing.
+		else if ( Com_IsQuake4() && !token.Icmp( "decalInfo" ) ) {
+			src.SkipRestOfLine();
+			continue;
+		}
+		// End of Code Modification - Quake 4 Support
+
 
 		// polygonOffset
 		else if ( !token.Icmp( "polygonOffset" ) ) {
@@ -2343,6 +2365,12 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 		// Code Modification - Mesh Decals: "meshDecal" forces a lit material into the mesh decal pass of
 		// r_meshDecals, "noMeshDecal" keeps a lit decal material on the original multipass path.
 		// Without either keyword, lit polygonOffset materials with sort decal are mesh decals.
+		// Code Modification - Wet Rooms: how much water lies on or runs down this material (0 = dry), instead of the guess from its name
+		else if ( !token.Icmp( "wetness" ) ) {
+			wetness = idMath::ClampFloat( 0.0f, 1.0f, src.ParseFloat() );
+			continue;
+		}
+		// End of Code Modification - Wet Rooms
 		else if ( !token.Icmp( "meshDecal" ) ) {
 			meshDecalMode = 1;
 			continue;
@@ -2352,6 +2380,13 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Mesh Decals
+		// Code Modification - Particle Stop At Hit: a keyword of its own, because stock sparks, blood sprays and
+		// debris use noImpact materials and should keep bouncing
+		else if ( !token.Icmp( "particleStopAtHit" ) ) {
+			particleStopAtHit = true;
+			continue;
+		}
+		// End of Code Modification - Particle Stop At Hit
 		// Code Modification - PBR Materials: pbrMap <imageprogram> / pbrParms <roughness> <metalness>
 		else if ( !token.Icmp( "pbrMap" ) ) {
 			str = R_ParsePastImageProgram( src );
@@ -2368,6 +2403,27 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - PBR Materials
+		// Code Modification - Decal Transmittance: decalTransmittance <r> <g> <b> <depthMM> / decalThickness <maxMM>
+		else if ( !token.Icmp( "decalTransmittance" ) ) {
+			for ( int i = 0; i < 3; i++ ) {
+				decalTransmittance[i] = idMath::ClampFloat( 0.0f, 1.0f, src.ParseFloat() );
+			}
+			decalTransmittanceDepth = src.ParseFloat();
+			if ( decalTransmittanceDepth <= 0.0f ) {
+				common->Warning( "decalTransmittance needs a depth above 0 mm in material '%s'", GetName() );
+				decalTransmittanceDepth = 0.0f;
+			}
+			continue;
+		}
+		else if ( !token.Icmp( "decalThickness" ) ) {
+			decalThickness = src.ParseFloat();
+			if ( decalThickness <= 0.0f ) {
+				common->Warning( "decalThickness needs to be above 0 mm in material '%s'", GetName() );
+				decalThickness = 0.0f;
+			}
+			continue;
+		}
+		// End of Code Modification - Decal Transmittance
 		// Code Modification - Liquid Overlay: postProcessOverlay <material>
 		else if ( !token.Icmp( "postProcessOverlay" ) ) {
 			if ( src.ReadTokenOnLine( &token ) ) {
@@ -2488,10 +2544,10 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - GPU Deformation
-		// Code Modification - Displacement Tessellation: displacementMap <imageprogram> /
+		// Code Modification - Texture Relief: displacementMap <imageprogram> /
 		// displacementParms <scale> <bias> / noDisplacement
 		else if ( !token.Icmp( "displacementMap" ) ) {
-			// loaded when the tessellation pass first needs it, so r_vkTessellation 0 costs no memory
+			// loaded at the end of a map load for the materials of its brushes (vk_relief.cpp)
 			displacementImageName = R_ParsePastImageProgram( src );
 			continue;
 		}
@@ -2504,7 +2560,7 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			noDisplacement = true;
 			continue;
 		}
-		// End of Code Modification - Displacement Tessellation
+		// End of Code Modification - Texture Relief
 		// decalInfo <staySeconds> <fadeSeconds> ( <start rgb> ) ( <end rgb> )
 		else if ( !token.Icmp( "decalInfo" ) ) {
 			ParseDecalInfo( src );
@@ -2567,6 +2623,14 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			ParseStage( src, trpDefault );
 			continue;
 		}
+		// Code Modification - Quake 4 Support: Raven tools wrote keywords this engine doesn't know (editor and
+		// console-port hints). Dropping the line keeps the material usable instead of turning it into the default.
+		else if ( Com_IsQuake4() ) {
+			common->DPrintf( "skipping unknown material parameter '%s' in '%s'\n", token.c_str(), GetName() );
+			src.SkipRestOfLine();
+			continue;
+		}
+		// End of Code Modification - Quake 4 Support
 		else {
 			common->Warning( "unknown general material parameter '%s' in '%s'", token.c_str(), GetName() );
 			SetMaterialFlag( MF_DEFAULTED );
@@ -2648,6 +2712,10 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 	CommonInit();
 
 	memset( &parsingData, 0, sizeof( parsingData ) );
+	// Code Modification - Constant Materials: the parser only ever cleared this flag, so no material counted as constant and
+	// every surface worked out its registers in every frame, once more for each light on it. r_useConstantMaterials 0 = as before.
+	parsingData.registersAreConstant = true;
+	// End of Code Modification - Constant Materials
 
 	pd = &parsingData;	// this is only valid during parse
 
@@ -2792,6 +2860,13 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 		if ( GetSurfaceFlags() & SURF_NOIMPACT ) {
 			allowOverlays = false;
 		}
+		// Code Modification - Joined Decals: lit decals count as opaque, so new decals were projected onto the
+		// level's decals as well as onto the wall right behind them: two copies of every splat, one slightly
+		// in front of the other. The wall's copy is enough.
+		if ( TestMaterialFlag( MF_POLYGONOFFSET ) && sort == SS_DECAL ) {
+			allowOverlays = false;
+		}
+		// End of Code Modification - Joined Decals
 	}
 
 	// add a tiny offset to the sort orders, so that different materials
@@ -3065,6 +3140,14 @@ idMaterial::UpdateCinematic
 =============
 */
 void idMaterial::UpdateCinematic( int time ) const {
+	// Code Modification - Cinematic Threading: guis call this from the game tics, while the render thread draws the
+	// last frame. Both decoded videos into the same buffers and crashed (Mars City reception). With r_renderThread 0
+	// the back end is idle by then, backEnd.viewDef is NULL and nothing is decoded here either: every video on
+	// screen gets its frame in R_RenderThread_Prepass().
+	if ( R_RenderThread_Pipelined() ) {
+		return;
+	}
+	// End of Code Modification - Cinematic Threading
 	if ( !stages || !stages[0].texture.cinematic || !backEnd.viewDef ) {
 		return;
 	}

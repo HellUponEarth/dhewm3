@@ -40,6 +40,11 @@ const int VIRTUAL_WIDTH = 640;
 const int VIRTUAL_HEIGHT = 480;
 const int BLINK_DIVISOR = 200;
 
+// Code Modification - Quake 4 GUI Assets: Quake 4 keeps the shared gui images (white, cursors,
+// scrollbars) in gfx/guis/ instead of guis/assets/ and ui/assets/. Returns the name to load.
+const char *GUI_AssetName( const char *doom3Name );
+// End of Code Modification - Quake 4 GUI Assets
+
 class idDeviceContext {
 public:
 	idDeviceContext();

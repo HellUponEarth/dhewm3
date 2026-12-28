@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The lift door of the Mars City corridors: sliding leaf (plain and with windows) and its frame. Drawn looking along x, like the game's."""
 from kit import *
 from office import rr, slab, frame_at, X, Y, Z
