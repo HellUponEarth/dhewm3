@@ -25,3 +25,13 @@ both games. On Linux the folder name has to be lower case (`--mod .../d3r`).
 
 The result is made from id Software's textures and materials: never commit it or upload it (docs/Licensing.md).
 Decals, glass, screens, particles and lights are upscaled but keep their materials: they are no solid surfaces.
+
+## Pictures drawn again
+
+A few decals are too small for any upscaler (a tyre's tread block was 8 pixels wide). `redraw.py` draws them again
+from shapes and noise, where the original has its dirt, into `D3R/zz_d3r_redraw.pk4`:
+
+```
+py -3 -m pip install numpy scipy "pillow>=11.2"
+py -3 redraw.py --game "D:\GOGGames\DOOM 3"
+```
