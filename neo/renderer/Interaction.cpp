@@ -46,15 +46,23 @@ idInteraction implementation
 
 // Code Modification - Moving Lights: a light that moves loses its interactions, so the list of lit triangles of every wall and
 // prop it touches was cut out again in every frame, on the CPU. The deferred renderer never draws those lists.
-static idCVar r_movingLightLists( "r_movingLightLists", "0", CVAR_RENDERER | CVAR_BOOL, "1 = cut out the lit triangles of walls and props again whenever a light or a prop moves (the original way), 0 = only where they are drawn: translucent surfaces, fog and blend lights" );
+static idCVar r_movingLightLists( "r_movingLightLists", "0", CVAR_RENDERER | CVAR_BOOL, "1 = cut out the lit triangles of walls and props again whenever a light or a prop moves, and for detailed props (the original way), 0 = only where they are drawn: translucent surfaces, fog and blend lights" );
 
-// Lights and entities at rest keep their lists: those are made once, and their bounds drop lights with nothing lit in view.
-static bool R_WholeSurfaceIsEnough( const idRenderEntityLocal *entityDef, const idRenderLightLocal *lightDef, const idMaterial *shader ) {
+// Code Modification - Detailed Props: a list is made once for things at rest, but remade walls, rocks and props have up to
+// a hundred times the triangles id's had, and a room full of them comes into view at once.
+static const int WHOLE_SURFACE_TRIANGLES = 256;
+
+// Small surfaces at rest keep their lists: those are made once, and their bounds drop lights with nothing lit in view.
+// So does the level itself, whose surfaces reach through whole rooms.
+static bool R_WholeSurfaceIsEnough( const idRenderEntityLocal *entityDef, const idRenderLightLocal *lightDef, const idMaterial *shader, const srfTriangles_t *tri ) {
 	if ( r_movingLightLists.GetBool() || entityDef->dynamicModel || shader->Coverage() == MC_TRANSLUCENT ) {
 		return false;
 	}
 	if ( lightDef->lightShader->IsFogLight() || lightDef->lightShader->IsBlendLight() ) {
 		return false;
+	}
+	if ( tri->numIndexes >= WHOLE_SURFACE_TRIANGLES * 3 && !entityDef->parms.hModel->IsStaticWorldModel() ) {
+		return true;
 	}
 	return lightDef->lightHasMoved || entityDef->lastModifiedFrameNum == tr.frameCount;
 }
@@ -915,7 +923,7 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 		if ( shader->ReceivesLighting() ) {
 			// Code Modification - Parallel Monsters: a monster's list is made only if AddActiveInteraction() needs it
 			// Code Modification - Moving Lights: the same for a wall or prop under a moving light
-			if ( tri->ambientViewCount == tr.viewCount && !entityDef->dynamicModel && !R_WholeSurfaceIsEnough( entityDef, lightDef, shader ) ) {
+			if ( tri->ambientViewCount == tr.viewCount && !entityDef->dynamicModel && !R_WholeSurfaceIsEnough( entityDef, lightDef, shader, tri ) ) {
 				sint->lightTris = R_CreateLightTris( entityDef, tri, lightDef, shader, sint->cullInfo );
 			} else {
 				// this will be calculated when sint->ambientTris is actually in view
@@ -1041,7 +1049,7 @@ void idInteraction::AddActiveInteraction( void ) {
 			// fog and blend lights. The deferred renderer asks no more than whether an opaque surface is lit at all, and
 			// for a monster that list was cut out again for every light in every frame. It gets the whole surface.
 			// Code Modification - Moving Lights
-			const bool wholeSurface = sint->lightTris == LIGHT_TRIS_DEFERRED && R_WholeSurfaceIsEnough( entityDef, lightDef, sint->shader );
+			const bool wholeSurface = sint->lightTris == LIGHT_TRIS_DEFERRED && R_WholeSurfaceIsEnough( entityDef, lightDef, sint->shader, sint->ambientTris );
 			if ( wholeSurface && !sint->ambientTris->ambientCache && !R_CreateAmbientCache( sint->ambientTris, sint->shader->ReceivesLighting() ) ) {
 				continue;	// out of vertex memory
 			}

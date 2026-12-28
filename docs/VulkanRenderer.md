@@ -1058,7 +1058,7 @@ Animated MD5 models are posed by a compute shader (`r_vkGpuSkinning 1`, the defa
 | `r_monsterFullRate` | 16 | In a crowd, this many monsters (the largest on screen) move in every frame, as many again 30 times a second and the others 20 times. 0 = no limit. |
 | `r_vkLodRays` | 4 | Monsters off screen, seen only as shadows or in reflections, may be this many times coarser. 1 = as on screen. |
 | `r_vkPoseClusters` | 1 | Animated monsters are split into clusters like walls and props, so parts that are off screen, turned away or hidden aren't drawn. Needs `r_vkKeepPoses 1`. Costs a small compute pass per new pose. Not archived. |
-| `r_movingLightLists` | 0 | 0 = a moving light (the flashlight) uses whole walls and props instead of cutting a list of the triangles it touches on the processor; the graphics card culls them anyway. 1 = cut the lists as before. |
+| `r_movingLightLists` | 0 | 0 = a moving light (the flashlight) uses whole walls and props instead of cutting a list of the triangles it touches on the processor; the graphics card culls them anyway. So does every light for props and 3D walls of 256 triangles and more. 1 = cut the lists as before. |
 | `r_vkAsyncBlas` | 1 | Ray tracing structures are built on the compute queue while the graphics queue draws the visibility buffer and the materials. Without a separate compute queue nothing changes. Not archived. |
 | `r_vkLightVolumes` | 1 | A 16x16 pixel light tile leaves out lights whose volume none of its pixels is in. Same picture. Not archived. |
 | `r_vkLightAreas` | 1 | No shadow rays between surfaces of the level and lamps whose light can't get there through the doorways. Doors count as open. Not archived. |

@@ -191,13 +191,30 @@ idRenderWorldLocal::~idRenderWorldLocal() {
 ResizeInteractionTable
 ===================
 */
+// Code Modification - Growing Interaction Table: the table was thrown away as soon as a level got 100 entities or lights
+// more than it started with. From then on every light searched the interaction list of every entity it might touch, in
+// every frame: 8 ms next to the crane of Mars City Underground.
 void idRenderWorldLocal::ResizeInteractionTable() {
-	// we overflowed the interaction table, so dump it
-	// we may want to resize this in the future if it turns out to be common
-	common->Printf( "idRenderWorldLocal::ResizeInteractionTable: overflowed interactionTableWidth, dumping\n" );
+	const int width = Max( interactionTableWidth, entityDefs.Num() + entityDefs.Num() / 4 );
+	const int height = Max( interactionTableHeight, lightDefs.Num() + lightDefs.Num() / 4 );
+	const size_t size = (size_t)width * height * sizeof( *interactionTable );
+
+	idInteraction **grown = NULL;
+	if ( size <= 256 * 1024 * 1024 ) {
+		grown = (idInteraction **)R_ClearedStaticAlloc( (int)size );
+		for ( int i = 0; i < interactionTableHeight; i++ ) {
+			memcpy( grown + (size_t)i * width, interactionTable + (size_t)i * interactionTableWidth, interactionTableWidth * sizeof( *grown ) );
+		}
+		common->DPrintf( "interaction table: %d x %d grows to %d x %d\n", interactionTableWidth, interactionTableHeight, width, height );
+	} else {
+		common->Printf( "idRenderWorldLocal::ResizeInteractionTable: overflowed interactionTableWidth, dumping\n" );
+	}
 	R_StaticFree( interactionTable );
-	interactionTable = NULL;
+	interactionTable = grown;
+	interactionTableWidth = width;
+	interactionTableHeight = height;
 }
+// End of Code Modification - Growing Interaction Table
 
 /*
 ===================
