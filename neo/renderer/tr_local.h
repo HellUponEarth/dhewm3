@@ -230,6 +230,7 @@ public:
 	uint64_t				reachAreas;
 	float					reachRadius;
 	// End of Code Modification - Light Reach
+	float					shafts;					// Code Modification - Turning Fans: see wallPanel_t
 
 
 	idPlane					frustum[6];				// in global space, positive side facing out, last two are front/back
@@ -424,6 +425,7 @@ typedef struct viewLight_s {
 	bool					flashlight;
 	bool					held;				// fixed to the player: his own hands and gun stand right in front of it
 	// End of Code Modification - Lamp Sizes
+	float					shafts;				// Code Modification - Turning Fans: what the air scatters of this light on top of the fog, per unit
 } viewLight_t;
 
 

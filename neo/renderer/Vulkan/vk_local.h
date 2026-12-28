@@ -959,7 +959,7 @@ typedef struct {
 	float		projectQ[4];
 	float		falloff[4];			// r of the falloff image
 	float		origin[4];			// xyz: globalLightOrigin, w: radius of the lamp (Code Modification - Lamp Sizes)
-	float		color[4];			// rgb: stage color * light scale
+	float		color[4];			// rgb: stage color * light scale, w: shafts (Turning Fans, viewLight_t::shafts)
 	uint32_t	projectionTexture;	// bindless slot | sampler << 24
 	uint32_t	falloffTexture;
 	uint32_t	flags;				// VK_LIGHT_*

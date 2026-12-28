@@ -13,6 +13,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 // The standard headers go first: MSVC cannot compile them after the string macros of idlib.
 #include <algorithm>
+#include <array>
 #include <map>
 #include <unordered_map>
 #include <string>
@@ -38,7 +39,13 @@ struct panelDef_t {
 	std::string					model;
 	std::string					skin;
 	bool						entities;		// also on lights, doors and other entities made of brushes
+	bool						ceiling;		// only on ceilings, for pictures that are on many floors too
+	bool						lettering;		// never mirrored, so that it can be read
+	bool						step;			// lies on the steps of stairs instead of standing in a wall
 	float						width, height;
+	float						spin;
+	std::string					light;
+	float						shafts;
 };
 
 // one flat piece of wall with one placement of the picture
@@ -53,6 +60,7 @@ struct panelFace_t {
 };
 
 std::unordered_map<std::string, panelDef_t>	panelDefs;
+std::unordered_map<std::string, std::vector<panelDef_t>> stepDefs;	// one for each size that has been modelled
 std::unordered_map<std::string, idRenderModel *> panelModels;	// this level's scaled copies
 
 const float PANEL_COVERED = 0.995f;		// the level compiler snaps corners a little
@@ -310,7 +318,7 @@ idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bo
 	idRenderModel *copy = NULL;
 	const idRenderModel *source = renderModelManager->CheckModel( def.model.c_str() );
 	if ( source && source->NumSurfaces() > 0 && source->IsDynamicModel() == DM_STATIC ) {
-		const float sy = width / def.width, sz = height / def.height, sx = Min( sy, sz );
+		const float sy = width / def.width, sz = height / def.height, sx = def.step ? 1.0f : Min( sy, sz );
 		copy = renderModelManager->AllocModel();
 		copy->InitEmpty( name );
 		for ( int i = 0; i < source->NumSurfaces(); i++ ) {
@@ -395,6 +403,8 @@ void ParseFile( const char *fileName ) {
 		panelDef_t def;
 		def.width = def.height = 0.0f;
 		def.entities = false;
+		def.ceiling = def.lettering = def.step = false;
+		def.spin = def.shafts = 0.0f;
 		if ( !src.ExpectTokenString( "{" ) ) {
 			return;
 		}
@@ -409,6 +419,18 @@ void ParseFile( const char *fileName ) {
 				def.height = src.ParseFloat();
 			} else if ( !token.Icmp( "entities" ) ) {
 				def.entities = src.ParseBool();
+			} else if ( !token.Icmp( "step" ) ) {
+				def.step = src.ParseBool();
+			} else if ( !token.Icmp( "ceiling" ) ) {
+				def.ceiling = src.ParseBool();
+			} else if ( !token.Icmp( "lettering" ) ) {
+				def.lettering = src.ParseBool();
+			} else if ( !token.Icmp( "spin" ) ) {
+				def.spin = src.ParseFloat();
+			} else if ( !token.Icmp( "light" ) && src.ReadToken( &value ) ) {
+				def.light = value.c_str();
+			} else if ( !token.Icmp( "shafts" ) ) {
+				def.shafts = src.ParseFloat();
 			} else {
 				src.Warning( "unknown wall panel keyword '%s'", token.c_str() );
 			}
@@ -417,7 +439,219 @@ void ParseFile( const char *fileName ) {
 			src.Warning( "wall panel '%s' has no model", material.c_str() );
 			continue;
 		}
+		if ( def.step ) {
+			if ( def.width > 0.0f && def.height > 0.0f ) {
+				stepDefs[material.c_str()].push_back( def );
+			} else {
+				src.Warning( "step '%s' needs a size", material.c_str() );
+			}
+			continue;
+		}
 		panelDefs.insert( std::make_pair( std::string( material.c_str() ), def ) );	// the first one wins, as with materials
+	}
+}
+
+// ---- stairs
+
+const float STEP_LEAST_RISE = 3.0f, STEP_MOST_RISE = 18.0f;		// what the player can walk up, and a little more
+const float STEP_LEAST_WIDTH = 24.0f;
+const float STEP_LEAST_DEPTH = 6.0f, STEP_MOST_DEPTH = 70.0f;	// the deepest ones are landings
+const float STEP_FILLED = 0.98f;								// of its rectangle, anything else is not a plain step
+const float STEP_MOST_STRETCH = 1.7f;
+
+// the flat top of one step
+struct stepTop_t {
+	std::vector<int>			tris;		// first index of each triangle
+	idVec3						center;
+	idVec3						along;		// the long side
+	idVec3						front;		// the way down
+	float						width, depth;
+	bool						valid;
+};
+
+int FindRoot( std::vector<int> &parent, int i ) {
+	while ( parent[i] != i ) {
+		i = parent[i] = parent[parent[i]];
+	}
+	return i;
+}
+
+// fits a rectangle around the triangles, one of its sides runs along one of their edges
+void MeasureStep( const srfTriangles_t *tri, stepTop_t &top ) {
+	float best = idMath::INFINITY, area = 0.0f;
+	top.valid = false;
+	for ( size_t i = 0; i < top.tris.size(); i++ ) {
+		const glIndex_t *index = &tri->indexes[top.tris[i]];
+		const idVec3 &a = tri->verts[index[0]].xyz;
+		area += ( tri->verts[index[1]].xyz - a ).Cross( tri->verts[index[2]].xyz - a ).Length() * 0.5f;
+		for ( int e = 0; e < 3; e++ ) {
+			idVec3 along = tri->verts[index[( e + 1 ) % 3]].xyz - tri->verts[index[e]].xyz;
+			along.z = 0.0f;
+			if ( along.Normalize() < 1.0f ) {
+				continue;
+			}
+			const idVec3 across( -along.y, along.x, 0.0f );
+			idBounds b;
+			b.Clear();
+			for ( size_t j = 0; j < top.tris.size(); j++ ) {
+				for ( int k = 0; k < 3; k++ ) {
+					const idVec3 &v = tri->verts[tri->indexes[top.tris[j] + k]].xyz;
+					b.AddPoint( idVec3( v * along, v * across, v.z ) );
+				}
+			}
+			const idVec3 size = b[1] - b[0], mid = b.GetCenter();
+			if ( size.x * size.y >= best - 0.01f ) {
+				continue;
+			}
+			best = size.x * size.y;
+			top.along = size.x >= size.y ? along : across;
+			top.width = Max( size.x, size.y );
+			top.depth = Min( size.x, size.y );
+			top.center = along * mid.x + across * mid.y + idVec3( 0.0f, 0.0f, mid.z );
+			top.valid = size.z < 0.1f;
+		}
+	}
+	top.valid = top.valid && area > STEP_FILLED * best && area < ( 2.0f - STEP_FILLED ) * best
+		&& top.width >= STEP_LEAST_WIDTH && top.depth >= STEP_LEAST_DEPTH && top.depth <= STEP_MOST_DEPTH;
+}
+
+// A step's front is where the next lower step lies. The lowest step looks away from the one above it. A lone flat piece could
+// be a shelf or a floor and stays as it is.
+bool FindFront( std::vector<stepTop_t> &tops, size_t self ) {
+	stepTop_t &top = tops[self];
+	const idVec3 across( -top.along.y, top.along.x, 0.0f );
+	bool found = false;
+	for ( size_t i = 0; i < tops.size(); i++ ) {
+		const idVec3 apart = tops[i].center - top.center;
+		const float rise = idMath::Fabs( apart.z ), run = apart * across;
+		if ( i == self || !tops[i].valid || rise < STEP_LEAST_RISE || rise > STEP_MOST_RISE || idMath::Fabs( apart * top.along ) > top.width * 0.3f
+			|| idMath::Fabs( run ) < STEP_LEAST_RISE || idMath::Fabs( run ) > ( top.depth + tops[i].depth ) * 0.8f + 4.0f ) {
+			continue;
+		}
+		const bool lower = apart.z < 0.0f;
+		if ( lower || !found ) {
+			top.front = ( run > 0.0f ) == lower ? across : -across;
+		}
+		if ( lower ) {
+			return true;
+		}
+		found = true;
+	}
+	return found;
+}
+
+// Puts modelled treads on the stairs in tri and takes the flat tops away. The risers and undersides stay.
+void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel ) {
+	// triangles that share an edge and look up belong to one top
+	std::vector<int> up, parent;
+	typedef std::array<int, 3> corner_t;
+	std::map<std::pair<corner_t, corner_t>, int> edges;
+	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
+		const idVec3 &a = tri->verts[tri->indexes[i]].xyz, &b = tri->verts[tri->indexes[i + 1]].xyz, &c = tri->verts[tri->indexes[i + 2]].xyz;
+		idVec3 normal = ( c - a ).Cross( b - a );
+		if ( normal.Normalize() < 1e-4f || normal.z < 0.999f ) {
+			continue;
+		}
+		const int self = (int)up.size();
+		up.push_back( i );
+		parent.push_back( self );
+		for ( int e = 0; e < 3; e++ ) {
+			const idVec3 &p = tri->verts[tri->indexes[i + e]].xyz, &q = tri->verts[tri->indexes[i + ( e + 1 ) % 3]].xyz;
+			corner_t from, to;
+			for ( int k = 0; k < 3; k++ ) {
+				from[k] = idMath::FtoiFast( p[k] * 8.0f );
+				to[k] = idMath::FtoiFast( q[k] * 8.0f );
+			}
+			if ( to < from ) {
+				std::swap( from, to );
+			}
+			const std::pair<std::map<std::pair<corner_t, corner_t>, int>::iterator, bool> added = edges.insert( std::make_pair( std::make_pair( from, to ), self ) );
+			if ( !added.second ) {
+				parent[FindRoot( parent, self )] = FindRoot( parent, added.first->second );
+			}
+		}
+	}
+	std::map<int, stepTop_t> groups;
+	for ( size_t i = 0; i < up.size(); i++ ) {
+		groups[FindRoot( parent, (int)i )].tris.push_back( up[i] );
+	}
+	std::vector<stepTop_t> tops;
+	for ( std::map<int, stepTop_t>::iterator it = groups.begin(); it != groups.end(); ++it ) {
+		MeasureStep( tri, it->second );
+		tops.push_back( it->second );
+	}
+
+	std::vector<bool> gone( tri->numIndexes / 3, false );
+	bool any = false;
+	for ( size_t i = 0; i < tops.size(); i++ ) {
+		stepTop_t &top = tops[i];
+		if ( !top.valid || !FindFront( tops, i ) ) {
+			continue;
+		}
+		// the size that has to be stretched least. Landings take several rows, very wide stairs several treads side by side.
+		const panelDef_t *def = NULL;
+		float least = STEP_MOST_STRETCH;
+		int rows = 1, columns = 1;
+		for ( size_t j = 0; j < defs.size(); j++ ) {
+			if ( entityModel && !defs[j].entities ) {
+				continue;
+			}
+			const int n = Max( 1, (int)idMath::Rint( top.depth / defs[j].height ) ), m = Max( 1, (int)idMath::Rint( top.width / defs[j].width ) );
+			const float w = top.width / ( m * defs[j].width ), d = top.depth / ( n * defs[j].height );
+			// a hair in favour of fewer pieces
+			const float stretch = Max( Max( w, 1.0f / w ), Max( d, 1.0f / d ) ) + 0.05f * ( m - 1 );
+			if ( stretch < least ) {
+				least = stretch;
+				def = &defs[j];
+				rows = n;
+				columns = m;
+			}
+		}
+		if ( !def ) {
+			continue;
+		}
+		const float width = top.width / columns, depth = top.depth / rows;
+		idRenderModel *model = ScaledModel( *def, width, depth, false, NULL, models );
+		if ( !model ) {
+			continue;
+		}
+		wallPanel_t p = {};	// these stand still and have no light
+		const idVec3 normal( 0.0f, 0.0f, 1.0f ), back = -top.front;
+		p.model = model;
+		p.skin = def->skin.empty() ? NULL : declManager->FindSkin( def->skin.c_str() );
+		p.area = area;
+		p.axis = idMat3( normal, back.Cross( normal ), back );
+		const idVec3 corner = top.center - p.axis[1] * ( top.width * 0.5f ) - back * ( top.depth * 0.5f );
+		for ( int row = 0; row < rows; row++ ) {
+			for ( int column = 0; column < columns; column++ ) {
+				p.origin = corner + p.axis[1] * ( width * column ) + back * ( depth * row );
+				if ( entityModel ) {
+					AddToModel( p, entityModel );
+				} else {
+					panels.Append( p );
+				}
+			}
+		}
+		for ( size_t j = 0; j < top.tris.size(); j++ ) {
+			gone[top.tris[j] / 3] = true;
+		}
+		any = true;
+	}
+	if ( !any ) {
+		return;
+	}
+	int left = 0;
+	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
+		if ( !gone[i / 3] ) {
+			for ( int j = 0; j < 3; j++ ) {
+				tri->indexes[left++] = tri->indexes[i + j];
+			}
+		}
+	}
+	tri->numIndexes = left;
+	if ( !left ) {
+		R_FreeStaticTriSurf( tri );
+		tri = NULL;
 	}
 }
 
@@ -425,6 +659,7 @@ void ParseFile( const char *fileName ) {
 
 bool R_WallPanels_BeginMap( void ) {
 	panelDefs.clear();
+	stepDefs.clear();
 	panelModels.clear();
 	if ( !r_wallPanels.GetBool() ) {
 		return false;
@@ -434,15 +669,22 @@ bool R_WallPanels_BeginMap( void ) {
 		ParseFile( files->GetFile( i ) );
 	}
 	fileSystem->FreeFileList( files );
-	return !panelDefs.empty();
+	return !panelDefs.empty() || !stepDefs.empty();
 }
 
 void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel ) {
-	if ( panelDefs.empty() || !material || !tri || tri->numIndexes < 3 ) {
+	if ( ( panelDefs.empty() && stepDefs.empty() ) || !material || !tri || tri->numIndexes < 3 ) {
 		return;
 	}
 	idStr name = material->GetName();
 	name.ToLower();
+	std::unordered_map<std::string, std::vector<panelDef_t>>::iterator steps = stepDefs.find( name.c_str() );
+	if ( steps != stepDefs.end() ) {
+		ReplaceSteps( steps->second, tri, area, panels, models, entityModel );
+		if ( !tri ) {
+			return;
+		}
+	}
 	std::unordered_map<std::string, panelDef_t>::iterator found = panelDefs.find( name.c_str() );
 	if ( found == panelDefs.end() ) {
 		return;
@@ -466,7 +708,7 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 	std::vector<int> triFace( tri->numIndexes / 3, -1 );
 	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
 		panelFace_t face;
-		if ( !TrianglePlacement( tri, i, face ) ) {
+		if ( !TrianglePlacement( tri, i, face ) || ( def.ceiling && face.normal.z > -0.7f ) ) {
 			continue;
 		}
 		int k;
@@ -542,9 +784,12 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 			const idVec3 s = f.s / width, up = f.t / -height;
 			const bool mirrored = f.normal.Cross( s ) * up < 0.0f;
 			// a second wall in the same place would count twice
-			if ( it->second > PANEL_LEAST && it->second < 2.0f - PANEL_COVERED && stretch > 0.4f && stretch < 2.5f ) {
+			// The light and its shafts are tuned for a duct of one size. The lamp above a fan three times as large fills a whole
+			// room with light, so that fan stays as the level has it.
+			const bool fits = def.light.empty() || idMath::Fabs( width / def.width - 1.0f ) < 0.25f;
+			if ( fits && it->second > PANEL_LEAST && it->second < 2.0f - PANEL_COVERED && stretch > 0.4f && stretch < 2.5f ) {
 				std::vector<panelPiece_t> pieces;
-				if ( it->second <= PANEL_COVERED ) {
+				if ( it->second <= PANEL_COVERED && def.spin == 0.0f ) {
 					pieces = f.pieces[it->first];
 					for ( size_t i = 0; i < pieces.size(); i++ ) {
 						float area = 0.0f;
@@ -577,7 +822,7 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 						pieces.assign( 1, whole );
 					}
 				}
-				model = ScaledModel( def, width, height, mirrored, pieces.empty() ? NULL : &pieces, models );
+				model = ScaledModel( def, width, height, mirrored && !def.lettering, pieces.empty() ? NULL : &pieces, models );
 			}
 			if ( !model ) {
 				it = f.covered.erase( it );
@@ -589,6 +834,11 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 			p.area = area;
 			p.axis = idMat3( f.normal, mirrored ? -s : s, up );
 			p.origin = f.origin + f.s * (float)( it->first.first + ( mirrored ? 1 : 0 ) ) + f.t * (float)( it->first.second + 1 );
+			p.spin = def.spin;
+			p.middle = f.origin + f.s * ( it->first.first + 0.5f ) + f.t * ( it->first.second + 0.5f );
+			p.radius = 0.5f * Min( width, height );
+			p.light = def.light.empty() ? NULL : declManager->FindMaterial( def.light.c_str() );
+			p.shafts = def.shafts;
 			if ( entityModel ) {
 				AddToModel( p, entityModel );
 			} else {
@@ -668,6 +918,30 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 	}
 }
 
+void R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis ) {
+	// in double: after an hour a float only knows the angle to a tenth of a degree, and the blades would stutter
+	const float angle = (float)fmod( time * 0.001 * panel.spin, 360.0 );
+	const idMat3 turn = idRotation( vec3_origin, panel.axis[0], angle ).ToMat3();
+	axis = panel.axis * turn;
+	origin = panel.middle + ( panel.origin - panel.middle ) * turn;
+}
+
+const wallPanel_t *R_WallPanels_OfLight( const idList<wallPanel_t> &panels, const idVec3 &lightOrigin ) {
+	const float FARTHEST = 64.0f;	// a duct is not deeper
+	for ( int i = 0; i < panels.Num(); i++ ) {
+		const wallPanel_t &panel = panels[i];
+		if ( !panel.light && panel.shafts <= 0.0f ) {
+			continue;
+		}
+		const idVec3 d = lightOrigin - panel.middle;
+		const float behind = -( d * panel.axis[0] );
+		if ( behind > 0.0f && behind < FARTHEST && ( d + panel.axis[0] * behind ).LengthSqr() < Square( panel.radius ) ) {
+			return &panel;
+		}
+	}
+	return NULL;
+}
+
 void R_WallPanels_EndMap( const idList<wallPanel_t> &panels ) {
 	if ( panels.Num() ) {
 		int tris = 0;
@@ -679,6 +953,7 @@ void R_WallPanels_EndMap( const idList<wallPanel_t> &panels ) {
 		common->Printf( "Wall panels: %d walls replaced, %d shapes of panels, %d triangles\n", panels.Num(), (int)panelModels.size(), tris );
 	}
 	panelDefs.clear();
+	stepDefs.clear();
 	panelModels.clear();
 }
 // End of Code Modification - Wall Panels

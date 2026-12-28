@@ -25,11 +25,31 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //		skin	skins/d3r/enwall13b		// optional, other colours of the same model
 //		size	40 160					// optional, width and height the model was made for
 //		entities	1					// optional, also on lights, doors and other entities made of brushes
+//		ceiling	1						// optional, only on ceilings, not on walls and floors
+//		lettering	1					// optional, stays readable where a level shows the picture mirrored
+//		step	1						// for the treads of stairs, see below
 //	}
+//
+//	textures/object/fanspin {
+//		model	models/mapobjects/d3r/fan_blades.lwo
+//		size	22 22
+//		spin	60						// optional, degrees per second around the x axis through the middle of the picture
+//		light	lights/d3r/fan_light	// optional, the material of a light of the level that shines out from behind the panel
+//		shafts	0.004					// optional, how much of that light the air scatters per unit, see r_vkFogDensity
+//	}
+//
+// A turning panel is never cut to the shape of its wall. Its light and shafts work through the shadows it casts, so the shafts
+// turn with it. The shafts are the light's own: the fog of the rest of the level stays as thin as it is.
+// A panel with a light only replaces pictures of about its own size.
 //
 // The model's x axis points out of the wall (0 = the wall's surface), y runs along the picture's width from its left
 // edge at 0 and z is its height, 0 at the bottom. The rim of a recessed panel has to lie at x = 0, or there would be gaps to the
 // walls next to it.
+//
+// With "step" the model lies on the steps of stairs that have this picture on top: x points up (0 = the step's surface), y runs
+// along the step and z from its front edge to its back, size is its width and depth. A picture can have several of these blocks
+// for steps of different sizes, the one that fits best is taken. Only tops with a next step above or below count as steps, the
+// picture may have an ordinary block for walls as well.
 
 #include "idlib/containers/List.h"
 #include "idlib/math/Matrix.h"
@@ -45,6 +65,11 @@ typedef struct wallPanel_s {
 	int						area;
 	idVec3					origin;
 	idMat3					axis;
+	float					spin;		// degrees per second, 0 = stands still
+	idVec3					middle;		// of the picture, what it turns around
+	float					radius;		// half of the picture's smaller side
+	const idMaterial *		light;		// for the light behind it, NULL = as in the level
+	float					shafts;
 } wallPanel_t;
 
 // true if panels are wanted, call before a level's models are parsed
@@ -52,6 +77,10 @@ bool	R_WallPanels_BeginMap( void );
 // Cuts the covered parts out of tri and appends their panels. tri is NULL afterwards if nothing of it is left. New
 // models are appended to models, which owns them. With entityModel the panels become surfaces of that model instead.
 void	R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel = NULL );
+// where a turning panel is at a time of the game in milliseconds
+void	R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis );
+// the panel whose light this is, NULL if there is none
+const wallPanel_t *R_WallPanels_OfLight( const idList<wallPanel_t> &panels, const idVec3 &lightOrigin );
 void	R_WallPanels_EndMap( const idList<wallPanel_t> &panels );
 // End of Code Modification - Wall Panels
 
