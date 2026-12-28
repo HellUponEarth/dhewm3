@@ -13,13 +13,14 @@ layout( set = 0, binding = 1 ) uniform texture2D ssdo;
 // Code Modification - Vulkan Renderer Stage 7: the volumetric fog
 layout( set = 0, binding = 2 ) uniform texture2D viewDepth;
 layout( set = 0, binding = 3 ) uniform texture3D fogVolume;		// rgb: scattered light, a: transmittance (fog_integrate.comp)
+layout( set = 0, binding = 4 ) uniform texture2D ambientOcclusion;
 layout( set = 0, binding = 128 ) uniform sampler linearClamp;
 // End of Code Modification - Vulkan Renderer Stage 7
 
 layout( push_constant ) uniform CompositeParms {
 	ivec4	viewport;		// x, y, width, height of the view in the window framebuffer (top down)
 	ivec2	renderSize;		// of the lit image contents (dynamic resolution)
-	uint	mode;			// 0 lit image, 1 SSDO visibility
+	uint	mode;			// 0 lit image, 1 SSDO visibility, 2 ambient occlusion
 	uint	hdr;			// Code Modification - Vulkan Renderer Stage 9: 1 = no clamp (post chain); 2 = the lit image is linear (Linear Light)
 	vec4	fog;			// Code Modification - Vulkan Renderer Stage 7: near, far, slices, enabled
 } parms;
@@ -50,9 +51,9 @@ void main() {
 		c = c * fog.a + fog.rgb;
 	}
 	// End of Code Modification - Vulkan Renderer Stage 7
-	if ( parms.mode == 1u ) {
-		ivec2 halfSize = ( parms.renderSize + 1 ) / 2;
-		c = vec3( texelFetch( ssdo, min( p / 2, halfSize - 1 ), 0 ).a );
+	if ( parms.mode != 0u ) {
+		ivec2 q = min( p / 2, ( parms.renderSize + 1 ) / 2 - 1 );
+		c = vec3( parms.mode == 1u ? texelFetch( ssdo, q, 0 ).a : texelFetch( ambientOcclusion, q, 0 ).r );
 	}
 	// Code Modification - Vulkan Renderer Stage 9: the window framebuffer is RGBA16F; without the post chain
 	// the values are clamped like the GL path did, with it they stay HDR for the tone map

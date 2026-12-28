@@ -1669,6 +1669,7 @@ static void VK_Cleanup( void ) {
 	VK_Reflections_Shutdown();	// Code Modification - Vulkan Renderer Stage 8
 	VK_GI_Shutdown();	// Code Modification - Vulkan Renderer Stage 7
 	// Code Modification - Vulkan Renderer Stage 5: lighting reads the G-buffer and the ray tracing world.
+	VK_RTAO_Shutdown();
 	VK_Lighting_Shutdown();
 	VK_RT_Shutdown();
 	// End of Code Modification - Vulkan Renderer Stage 5
@@ -1832,6 +1833,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Reflections_Init();	// Code Modification - Vulkan Renderer Stage 8: reflections (after GI)
 	VK_PT_Init();	// Code Modification - Vulkan Renderer Stage 10: path tracer (after GI)
 	VK_Lighting_Init();
+	VK_RTAO_Init();
 	// End of Code Modification - Vulkan Renderer Stage 5
 	VK_Forward_Init();	// Code Modification - Vulkan Renderer Stage 6: translucent interactions
 	VK_Glass_Init();	// Code Modification - Glass Reflections

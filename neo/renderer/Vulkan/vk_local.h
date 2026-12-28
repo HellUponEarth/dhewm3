@@ -997,6 +997,19 @@ void					VK_Lighting_Init( void );
 void					VK_Lighting_Shutdown( void );
 // adds the light tile, SSDO and lighting passes (after VK_Material_AddPasses)
 void					VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass );
+// Ambient occlusion with rays (vk_rtao.cpp, r_vkRTAO), into the image the screen space version fills otherwise.
+// False: it is off or can't run
+typedef struct {
+	nvrhi::IBuffer *			lightingConstants;
+	nvrhi::rt::IAccelStruct *	tlas;			// NULL when there is no ray tracing world
+	int							tlasPass;
+	nvrhi::ITexture *			output;			// R8, half the render resolution
+	int							renderWidth, renderHeight;
+} vkRTAOInputs_t;
+
+void					VK_RTAO_Init( void );
+void					VK_RTAO_Shutdown( void );
+bool					VK_RTAO_AddPass( const viewDef_t *view, const vkRTAOInputs_t &in );
 // draws the lit image into the view's area of the window framebuffer; false when there was none
 bool					VK_Lighting_Composite( nvrhi::ICommandList *cmd );
 // Code Modification - Vulkan Renderer Stage 6: the TLAS of this view's shadow rays (an empty one when the
