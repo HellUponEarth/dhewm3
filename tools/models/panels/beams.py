@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Steel structure of Mars City's hangar: girders, the upright support, the posts on the pillars, edge strips, stair treads.
 
 Girders and supports follow walls.py: rim at x = 0, the web lies deep behind it, so that the flat picture becomes a real

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Mars City's Reception and Marine Command: columns, the green ribbed wall, the long wall with its slanted pillars, ceiling
 grates and cover plates. Same conventions as walls.py, 8 drawing points to a unit."""
 from kit import *
