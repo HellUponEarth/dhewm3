@@ -132,6 +132,7 @@ idCVar r_vkShowLighting( "r_vkShowLighting", "0", CVAR_RENDERER | CVAR_INTEGER,
 	"Vulkan renderer: instead of the lit image: 1 the SSDO visibility, 2 the ambient occlusion (r_vkSSAO or r_vkRTAO)", 0, 2 );
 
 extern idCVar r_vkVRCS;		// vk_material.cpp
+extern idCVar r_vkVRCSSharp;	// vk_material.cpp
 extern idCVar r_vkGIIntensity;	// Code Modification - Vulkan Renderer Stage 7: vk_gi.cpp
 
 const int VK_LIGHT_TILE = 16;
@@ -170,6 +171,7 @@ const uint32_t VK_LIGHTING_GI			= 32;	// Code Modification - Vulkan Renderer Sta
 const uint32_t VK_LIGHTING_SSAO			= 64;	// Code Modification - Vulkan Renderer SSAO
 const uint32_t VK_LIGHTING_LINEAR		= 128;	// Code Modification - Linear Light
 const uint32_t VK_LIGHTING_FILTER		= 256;	// Code Modification - Shadow Filter
+const uint32_t VK_LIGHTING_SHARP		= 2048;
 
 typedef struct {
 	int32_t		viewport[4];
@@ -1285,6 +1287,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.options[0] = ( r_vkShadows.GetBool() && tlas ? VK_LIGHTING_SHADOWS : 0 )
 		| ( ssdo ? VK_LIGHTING_SSDO : 0 )
 		| ( r_vkVRCS.GetBool() && r_vkVRCSLighting.GetBool() ? VK_LIGHTING_VRCS : 0 )
+		| ( r_vkVRCSSharp.GetBool() ? VK_LIGHTING_SHARP : 0 )
 		| ( r_pbr.GetBool() ? VK_LIGHTING_PBR : 0 )
 		| ( r_skipSpecular.GetBool() ? 0 : VK_LIGHTING_SPECULAR )
 		| ( r_vkLinearLight.GetBool() ? VK_LIGHTING_LINEAR : 0 )	// Code Modification - Linear Light
@@ -1432,6 +1435,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	refl.renderWidth = vkl.renderWidth;
 	refl.renderHeight = vkl.renderHeight;
 	VK_Reflections_AddPasses( view, refl );
+	VK_Material_AddDetailPass( vkl.litImage );	// with the reflections: they are most of what a metal shows
 	VK_GI_AddDebugPass();	// Code Modification - Lumen GI
 	// End of Code Modification - Vulkan Renderer Stage 8
 	vkl.haveView = true;
