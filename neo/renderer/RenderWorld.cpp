@@ -870,8 +870,17 @@ void R_ProjectPendingOverlays( void ) {
 idRenderWorldLocal::ProjectOverlay
 ====================
 */
+void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material ) {
+	ProjectDryingOverlay( entityHandle, localTextureAxis, material, 0 );
+}
+
+/*
+====================
+idRenderWorldLocal::ProjectDryingOverlay
+====================
+*/
 // Code Modification - Blood Tracks: startTime, for overlays that dry
-void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime ) {
+void idRenderWorldLocal::ProjectDryingOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime ) {
 
 	if ( entityHandle < 0 || entityHandle >= entityDefs.Num() ) {
 		common->Error( "idRenderWorld::ProjectOverlay: index = %i", entityHandle );

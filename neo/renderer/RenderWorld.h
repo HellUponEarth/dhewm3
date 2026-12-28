@@ -363,8 +363,12 @@ public:
 	virtual void			ProjectDecal( qhandle_t entityHandle, const idFixedWinding &winding, const idVec3 &projectionOrigin, const bool parallel, const float fadeDepth, const idMaterial *material, const int startTime ) = 0;
 
 	// Creates overlays on dynamic models.
-	// Code Modification - Blood Tracks: startTime lets a decalInfo dry the blood on the player's gun. 0 = it stays
-	virtual void			ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime = 0 ) = 0;
+	virtual void			ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material ) = 0;
+	// Code Modification - Blood Tracks: with a start time, see ProjectDryingOverlay()
+	void					ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime ) {
+								ProjectDryingOverlay( entityHandle, localTextureAxis, material, startTime );
+							}
+	// End of Code Modification - Blood Tracks
 
 	// Removes all decals and overlays from the given entity def.
 	virtual void			RemoveDecals( qhandle_t entityHandle ) = 0;
@@ -485,6 +489,11 @@ public:
 	// Appended last so the Doom 3 vtable order is unchanged.
 	virtual bool			AreaHasSky( int areaNum ) const = 0;
 	// End of Code Modification - Quake 4 Portal Sky
+
+	// Code Modification - Blood Tracks: startTime lets a decalInfo dry the blood on the player's gun. 0 = it stays.
+	// Not an argument of ProjectOverlay: a game library that was built for dhewm3 would leave it undefined.
+	virtual void			ProjectDryingOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime ) = 0;
+	// End of Code Modification - Blood Tracks
 };
 
 #endif /* !__RENDERWORLD_H__ */
