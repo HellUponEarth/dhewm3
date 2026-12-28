@@ -425,6 +425,7 @@ typedef struct viewLight_s {
 	bool					flashlight;
 	bool					held;				// fixed to the player: his own hands and gun stand right in front of it
 	// End of Code Modification - Lamp Sizes
+	bool					fillShadows;		// Code Modification - Fill Light Shadows: R_IsShadowingFillLight()
 	float					shafts;				// Code Modification - Turning Fans: what the air scatters of this light on top of the fog, per unit
 } viewLight_t;
 
@@ -1357,6 +1358,7 @@ void R_AddModelSurfaces( void );
 // Code Modification - Projectile Light Shadows: the light's material casts shadows, or it is a marked projectile
 // light and r_vkProjectileLightShadows is on (tr_light.cpp)
 bool R_LightCastsShadows( const idRenderLightLocal *light );
+bool R_IsShadowingFillLight( const idRenderLightLocal *light );	// Code Modification - Fill Light Shadows
 // End of Code Modification - Projectile Light Shadows
 void R_RemoveUnecessaryViewLights( void );
 

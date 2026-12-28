@@ -684,7 +684,7 @@ idInteraction::HasShadows
 */
 ID_INLINE bool idInteraction::HasShadows( void ) const {
 	// Code Modification - Projectile Light Shadows: R_LightCastsShadows (was lightShader->LightCastsShadows())
-	return ( !lightDef->parms.noShadows && !entityDef->parms.noShadow && R_LightCastsShadows( lightDef ) );
+	return ( !entityDef->parms.noShadow && R_LightCastsShadows( lightDef ) );
 }
 
 /*

@@ -93,6 +93,11 @@ idCVar r_vkLampOverlap( "r_vkLampOverlap", "0", CVAR_RENDERER | CVAR_FLOAT | CVA
 idCVar r_vkLampSizes( "r_vkLampSizes", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"soft shadows after the size of the lamp: hard ones from the flashlight, soft ones from big fixtures "
 	"(r_vkShadowSoftness 4 = as measured, 8 = twice as soft); 0 = r_vkShadowSoftness is the radius of every light" );
+// Code Modification - Visible Penumbras: half of id's lamps came out smaller than 1.3 units (3 cm), and half shadows of a
+// pixel or two look like the stencil shadows of 2004. At 3.5 a ceiling lamp is as wide as the fixtures it hangs in, so a
+// shadow is sharp where something touches the floor and dissolves with the distance.
+idCVar r_vkLampScale( "r_vkLampScale", "3.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"with r_vkLampSizes, how large the lamps are for soft shadows: 1 = small ones, whose shadows look much like Doom 3's hard ones", 0.0f, 8.0f );
 // Code Modification - Flashlight Beam: a picture instead of the game's, same cost
 idCVar r_vkFlashlightBeam( "r_vkFlashlightBeam", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"the flashlight's beam looks like a real one: hot center, dim spill, the rings of its reflector; 0 = the game's own picture" );
@@ -721,7 +726,13 @@ float VK_LampRadius( const viewLight_t *vLight ) {
 	if ( !vLight || !r_vkLampSizes.GetBool() ) {
 		return r_vkShadowSoftness.GetFloat();
 	}
-	return vLight->lampRadius * r_vkShadowSoftness.GetFloat() * 0.25f;
+	const float softness = r_vkShadowSoftness.GetFloat() * 0.25f;
+	// Code Modification - Visible Penumbras
+	if ( vLight->parallel || vLight->shafts > 0.0f ) {
+		return vLight->lampRadius * softness;
+	}
+	return Min( Min( vLight->lampRadius * r_vkLampScale.GetFloat(), 16.0f ) * softness, 24.0f );
+	// End of Code Modification - Visible Penumbras
 }
 // End of Code Modification - Lamp Sizes
 
@@ -914,6 +925,11 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 		if ( mirrored ? vLight->castsNoShadows : ( !vLight->shadowMapCasters && !vLight->shadowMapLocalCasters ) ) {	// Code Modification - Glass Reflections
 			base.flags |= VK_LIGHT_NO_SHADOWS;
 		}
+		// Code Modification - Fill Light Shadows
+		else if ( vLight->fillShadows ) {
+			base.flags |= VK_LIGHT_NO_SHADOWS | VK_LIGHT_FILL_SHADOWS;
+		}
+		// End of Code Modification - Fill Light Shadows
 		// Code Modification - Render Thread: render snapshot of the lightDef's parms (r_renderThread)
 		if ( allowNoSpecular && vLight->lightDef && vLight->noSpecular ) {
 			base.flags |= VK_LIGHT_NO_SPECULAR;

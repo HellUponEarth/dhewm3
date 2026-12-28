@@ -263,6 +263,12 @@ float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penu
 		}
 	}
 	// End of Code Modification - Own Shadow
+	// Code Modification - Fill Light Shadows: id put these lamps into their fixtures and grates, as nothing blocked them
+	if ( ( l.flags & LIGHT_FILL_SHADOWS ) != 0u ) {
+		vec3 toLamp = target - rayOrigin;
+		target -= toLamp * min( 16.0 / max( length( toLamp ), 1.0 ), 0.25 );
+	}
+	// End of Code Modification - Fill Light Shadows
 	float blocker;
 	float visible = TraceShadowBlocker( rayOrigin, target, ShadowMaskOfLight( l.flags ), blocker );	// Code Modification - Quake 4 Vulkan: casters by light
 	if ( visible <= 0.0 ) {
@@ -448,7 +454,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 			color *= linear ? ToLinear( contactShadow ) : contactShadow;	// Code Modification - Linear Light
 		}
 		shown += sqrt( LightLuma( color ) );	// Code Modification - Lamp Overlap
-		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & LIGHT_NO_SHADOWS ) == 0u ) {
+		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & ( LIGHT_NO_SHADOWS | LIGHT_FILL_SHADOWS ) ) != LIGHT_NO_SHADOWS ) {	// Code Modification - Fill Light Shadows
 			// Code Modification - Light Reach: counts like a light whose ray was blocked, so the sums are those of the pixels beside it
 			if ( dark ) {
 				open += color;
