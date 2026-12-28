@@ -1214,6 +1214,24 @@ void idWeapon::UpdateFlashPosition( void ) {
 	GetGlobalJointTransform( false, flashJointWorld, worldMuzzleFlash.origin, worldMuzzleFlash.axis );
 }
 
+// Code Modification - Muzzle Flash Light
+/*
+================
+SetMuzzleFlashLight
+
+The original flashes reach 120 units and fade towards that, so once light adds up as light and the levels are dark, they
+light little more than the gun. A light that close to it can't throw a shadow anyone sees either.
+================
+*/
+void SetMuzzleFlashLight( renderLight_t &light, const idVec3 &color, float radius ) {
+	const float reach = Max( radius, 120.0f ) * g_muzzleFlashReach.GetFloat();	// the BFG's 32 units don't leave its barrel
+	light.lightRadius.Set( reach, reach, reach );
+	for ( int i = 0; i < 3; i++ ) {
+		light.shaderParms[ SHADERPARM_RED + i ] = color[i] * g_muzzleFlashBrightness.GetFloat();
+	}
+}
+// End of Code Modification - Muzzle Flash Light
+
 /*
 ================
 idWeapon::MuzzleFlashLight
@@ -1230,6 +1248,14 @@ void idWeapon::MuzzleFlashLight( void ) {
 	}
 
 	UpdateFlashPosition();
+
+	// Code Modification - Muzzle Flash Light: on every shot, a loaded game brings its old light along
+	if ( !lightOn && muzzleFlash.pointLight ) {
+		const float radius = weaponDef->dict.GetFloat( "flashRadius" );
+		SetMuzzleFlashLight( muzzleFlash, flashColor, radius );
+		SetMuzzleFlashLight( worldMuzzleFlash, flashColor, radius );
+	}
+	// End of Code Modification - Muzzle Flash Light
 
 	// these will be different each fire
 	muzzleFlash.shaderParms[ SHADERPARM_TIMEOFFSET ]	= -MS2SEC( gameLocal.time );

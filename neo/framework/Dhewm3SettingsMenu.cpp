@@ -1798,6 +1798,10 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "g_silenceMinutes", "Silence: Ends by Itself After (minutes)", OT_FLOAT, 1.0f, 15.0f ),
 	// End of Code Modification - Horror Director
 	CVarOption( "g_flashlightLag", "Flashlight Lag (0 = fixed to the view)", OT_FLOAT, 0.0f, 3.0f ),
+	// Code Modification - Muzzle Flash Light
+	CVarOption( "g_muzzleFlashReach", "Muzzle Flash Reach (1 = original game)", OT_FLOAT, 1.0f, 8.0f ),
+	CVarOption( "g_muzzleFlashBrightness", "Muzzle Flash Brightness (1 = original game)", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Muzzle Flash Light
 	CVarOption( "g_livingMonsters", "Monsters Breathe, Lean and Flinch", OT_BOOL ),
 	CVarOption( "g_ownShadow", "Own Shadow", OT_BOOL ),
 	CVarOption( "r_vkCinematicDOF", "Camera Focus in Cutscenes", OT_BOOL ),
