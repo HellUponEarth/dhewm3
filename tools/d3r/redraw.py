@@ -2,7 +2,7 @@
 """
 redraw.py - draws pictures of Doom 3 again that are too small for any upscaler: a tyre's tread block was 8 pixels
 wide in 2004, so x4 only gives bigger blobs. What is drawn here comes from shapes and noise; the original only says
-where the dirt lies, how dark it is and which color it has.
+where the dirt lies, how dark it is and which color it has. The papers of the offices are in papers.py.
 
     py -3 -m pip install numpy scipy "pillow>=11.2"
     py -3 redraw.py --game "D:/GOGGames/DOOM 3"
@@ -26,6 +26,8 @@ from scipy import ndimage as ndi
 
 import d3cache
 import d3r
+import maps as M
+import papers
 
 
 def smooth(a, lo, hi):
@@ -191,10 +193,44 @@ def draw(job):
     return name, new.shape
 
 
+def draw_paper(job):
+    """color, ORM and normal map of one set of papers.py"""
+    rel, src = job
+    make, own_normal = papers.PAPERS[rel]
+    s = make()
+    h, w = s.height.shape
+    small = np.asarray(Image.fromarray(s.height).resize((w // 4, h // 4), Image.BOX)) / 4.0
+    ao = np.asarray(Image.fromarray(M.occlusion(small, 12.0, wrap=False).astype(np.float32)).resize((w, h), Image.BICUBIC))
+    maps = {"_d": s.color, "_orm": np.dstack([ao, s.rough, s.metal])}
+    if own_normal:
+        maps["_n"] = M.normals_from_height(s.height) * 0.5 + 0.5
+    for name in (rel,) + papers.SAME.get(rel, ()):
+        for suffix, a in maps.items():
+            path = os.path.join(src, *name.split("/")) + suffix + ".tga"
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            Image.fromarray((np.clip(a, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)).save(path)
+    return rel, s.color.shape
+
+
+def list_papers(src):
+    """d3cache.py finds pictures through materials: a list of the papers that never gets into the pack"""
+    path = os.path.join(src, "materials", LIST)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        for rel, (_, own_normal) in papers.PAPERS.items():
+            for name in (rel,) + papers.SAME.get(rel, ()):
+                bump = "\tbumpmap %s_n.tga\n" % name if own_normal else ""
+                f.write("redraw/%s\n{\n\tdiffusemap %s_d.tga\n%s\tpbrMap %s_orm.tga\n}\n" % (name, name, bump, name))
+
+
+LIST = "zz_redraw_list.mtr"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", required=True, help="the Doom 3 folder (the one with base in it)")
     ap.add_argument("--out", help="the file to write (default: <game>/D3R/zz_d3r_redraw.pk4)")
+    ap.add_argument("--look", help="also save every new picture as .png in this folder")
     ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="pictures drawn at once, 1.5 GB of memory each")
     a = ap.parse_args()
     out = a.out or os.path.join(a.game, "D3R", "zz_d3r_redraw.pk4")
@@ -202,19 +238,33 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         src, cache = os.path.join(work, "files"), os.path.join(work, "cache")
         img = d3r.Images(fs, src)
+        papers.get_fonts(os.path.join(work, "fonts"))
         todo = [(n, original(img, n), os.path.join(src, *n.split("/")) + ".tga") for n in PICTURES]
         with ProcessPoolExecutor(a.jobs) as pool:
             for name, shape in pool.map(draw, todo):
                 print("%s: %d x %d" % (name, shape[1], shape[0]), flush=True)
+        with ProcessPoolExecutor(a.jobs, initializer=papers.get_fonts, initargs=(os.path.join(work, "fonts"),)) as pool:
+            for name, shape in pool.map(draw_paper, [(n, src) for n in papers.PAPERS]):
+                print("%s: %d x %d" % (name, shape[1], shape[0]), flush=True)
+        list_papers(src)
+        if a.look:
+            for d, _, names in os.walk(src):
+                for n in names:
+                    if n.endswith(".tga"):
+                        os.makedirs(a.look, exist_ok=True)
+                        Image.open(os.path.join(d, n)).save(os.path.join(a.look, n[:-4] + ".png"), compress_level=1)
         loose = d3cache.build_cache(fs, src, cache, a.jobs)
+        relief = d3r.relief_normals(src, os.path.join(work, "relief"), loose, a.jobs)
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         with zipfile.ZipFile(out + ".part", "w", zipfile.ZIP_STORED) as z:
             for root, skip in ((src, loose), (cache, ())):
                 for d, _, names in os.walk(root):
                     for n in sorted(names):
                         rel = os.path.relpath(os.path.join(d, n), root).replace("\\", "/")
-                        if rel.lower() not in skip:
+                        if rel.lower() not in skip and n != LIST:
                             z.write(os.path.join(d, n), rel, zipfile.ZIP_STORED if n.endswith(".dds") else zipfile.ZIP_DEFLATED)
+            for rel, p in relief:
+                z.write(p, rel, zipfile.ZIP_DEFLATED)
         os.replace(out + ".part", out)
     print("wrote %s" % out)
 
