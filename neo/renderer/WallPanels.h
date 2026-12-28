@@ -25,11 +25,19 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //		skin	skins/d3r/enwall13b		// optional, other colours of the same model
 //		size	40 160					// optional, width and height the model was made for
 //		entities	1					// optional, also on lights, doors and other entities made of brushes
+//		ceiling	1						// optional, only on ceilings, not on walls and floors
+//		lettering	1					// optional, stays readable where a level shows the picture mirrored
+//		step	1						// for the treads of stairs, see below
 //	}
 //
 // The model's x axis points out of the wall (0 = the wall's surface), y runs along the picture's width from its left
 // edge at 0 and z is its height, 0 at the bottom. The rim of a recessed panel has to lie at x = 0, or there would be gaps to the
 // walls next to it.
+//
+// With "step" the model lies on the steps of stairs that have this picture on top: x points up (0 = the step's surface), y runs
+// along the step and z from its front edge to its back, size is its width and depth. A picture can have several of these blocks
+// for steps of different sizes, the one that fits best is taken. Only tops with a next step above or below count as steps, the
+// picture may have an ordinary block for walls as well.
 
 #include "idlib/containers/List.h"
 #include "idlib/math/Matrix.h"
