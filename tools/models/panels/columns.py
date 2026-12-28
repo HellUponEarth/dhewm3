@@ -76,7 +76,7 @@ def stecolumn1a():
 # ---- Marine Command: the long wall, its edges are the slanted pillars (stewall3b)
 def stewall3b():
     scale(8, 128); b = body(128); P = []; h = hole
-    h(b, R(68, -24, 956, 541), 2.2, 'paint'); h(b, R(68, 541, 956, 1050), 1.7, 'paint')
+    h(b, R(68, -24, 956, 541), 1.3, 'paint'); h(b, R(68, 541, 956, 1050), 1.3, 'paint')
     for x0, x1 in ((-24, 17), (1007, 1048)):
         for y0, y1 in ((168, 428), (598, 854)): h(b, R(x0, y0, x1, y1, 3), 1.9, 'dark')
     for x in (39, 985): h(b, R(x-11, 886, x+11, 980, 3), 1.3, 'dark'); grv(b, x-30, 509, x+29, 513, .7)
@@ -86,7 +86,7 @@ def stewall3b():
         P += bolts((x-20, x+20), (80, 300, 440, 580, 720, 870, 1000), 0, .42, .24)
     P += [vp(x, 7, y0+4, y1-4, -.9, 'steel') for x in (4, 1020) for y0, y1 in ((168, 428), (598, 854))]
     # upper plates
-    F = -1.4
+    F = -.5
     a = plate('top', R(74, -24, 950, 218), -5, F, 'paint'); h(a, R(478, 10, 550, 30, 3), .9, 'dark', F)
     for x0, x1, y0, y1 in ((122, 152, 44, 70), (902, 872, 44, 70)): cut(a, beam((x0, y0), (x1, y1), 9, F-.8, F+1, 'dark', w2=0))
     grv(a, 511, 34, 514, 218, .3, F); P.append(bevel(a, .14, 1, 28)); P += screws((181, 848), (111,), F, 1.1)
@@ -96,21 +96,21 @@ def stewall3b():
     P += [slab(R(86, 233, 138, 270, 3), -2, F+.36, 'paint', w=.06), slab(R(900, 233, 942, 270, 3), -2, F+.36, 'paint', w=.06)]
     P += bolts((94, 306, 446, 578, 730, 930), (290, 380), F+.12, .44, .24); P += bolts((250, 400, 620, 770), (150,), F, .44, .24)
     # ledge at the bend, then the pale bumper
-    P.append(slab(R(74, 512, 950, 538, 0), -5, -1.05, 'frame', .2, .14)); g = plate('ledge', R(74, 545, 950, 604), -5, -1.3, 'paint')
-    for x0, x1 in ((208, 296), (728, 816)): h(g, R(x0, 588, x1, 600, 2), .9, 'dark', -1.3)
-    P.append(bevel(g, .12, 1, 28)); P += bolts((130, 400, 624, 894), (566,), -1.3, .42, .24)
-    P.append(across([(-4, 608), (-.75, 608), (-.25, 616), (-.12, 630), (-.12, 706), (-.3, 720), (-.85, 730), (-4, 730)], 72, 952, 'paint'))
-    P += [slab(R(280, 650, 362, 692, 3), -.5, .08, 'paint', w=.08), slab(R(664, 650, 746, 692, 3), -.5, .08, 'paint', w=.08)]; P += bolts((128, 384, 640, 896), (648, 692), -.12, .4, .24)
+    P.append(slab(R(74, 512, 950, 538, 0), -5, -.35, 'frame', .2, .14)); g = plate('ledge', R(74, 545, 950, 604), -5, -.5, 'paint')
+    for x0, x1 in ((208, 296), (728, 816)): h(g, R(x0, 588, x1, 600, 2), .9, 'dark', -.5)
+    P.append(bevel(g, .12, 1, 28)); P += bolts((130, 400, 624, 894), (566,), -.5, .42, .24)
+    P.append(across([(-4, 608), (-.42, 608), (-.08, 616), (.03, 630), (.03, 706), (-.1, 720), (-.42, 730), (-4, 730)], 72, 952, 'paint'))
+    P += [slab(R(280, 650, 362, 692, 3), -.5, .2, 'paint', w=.08), slab(R(664, 650, 746, 692, 3), -.5, .2, 'paint', w=.08)]; P += bolts((128, 384, 640, 896), (648, 692), .03, .4, .24)
     P += [bevel(cyl('bump', (-.7, *p2(x, 671)), X, 2.2, .85, 8, 'rubber', 1.7), .1, 1) for x in (80, 944)]
     # striped band with the blue lamp, olive hatch, dark foot
-    s = plate('band', R(74, 736, 950, 802), -5, -1.0, 'paint'); h(s, R(468, 730, 556, 758, 3), .5, 'dark', -1.0); P.append(bevel(s, .12, 1, 28)); P.append(slab(R(473, 734, 551, 753, 2), -1.8, -.75, 'paint', w=.1))
-    o = plate('hatch', R(74, 808, 950, 942), -5, -1.15, 'paint'); grv(o, 508, 830, 512, 942, .35, -1.15)
-    for x0, x1 in ((230, 288), (737, 798)): h(o, R(x0, 892, x1, 950, 3), .8, 'dark', -1.15)
-    P.append(bevel(o, .14, 1, 28)); P += [slab(R(x0, 897, x0+48, 958, 3), -3, -.7, 'steel', .1, .14) for x0 in (235, 743)]; P += screws((256, 770), (859,), -1.15, 1.0); P += bolts((110, 340, 430, 590, 690, 910), (832, 925), -1.15, .42, .24)
+    s = plate('band', R(74, 736, 950, 802), -5, -.45, 'paint'); h(s, R(468, 730, 556, 758, 3), .5, 'dark', -.45); P.append(bevel(s, .12, 1, 28)); P.append(slab(R(473, 734, 551, 753, 2), -1.4, -.2, 'paint', w=.1))
+    o = plate('hatch', R(74, 808, 950, 942), -5, -.5, 'paint'); grv(o, 508, 830, 512, 942, .35, -.5)
+    for x0, x1 in ((230, 288), (737, 798)): h(o, R(x0, 892, x1, 950, 3), .8, 'dark', -.5)
+    P.append(bevel(o, .14, 1, 28)); P += [slab(R(x0, 897, x0+48, 958, 3), -3, -.05, 'steel', .1, .14) for x0 in (235, 743)]; P += screws((256, 770), (859,), -.5, 1.0); P += bolts((110, 340, 430, 590, 690, 910), (832, 925), -.5, .42, .24)
     # quarter turn mark: a raised arc with two arrow heads
-    arc = [(512+130*math.sin(t), 990-130*math.cos(t)) for t in [math.radians(-50+10*k) for k in range(11)]]; P += [beam(p, q, 6, -1.3, -.98, 'steel', w2=0) for p, q in zip(arc, arc[1:])]
-    for p, d in ((arc[0], -1), (arc[-1], 1)): P.append(slab(poly(*[(p[0]+d*x, p[1]+y) for x, y in ((16, 20), (10, -8), (-10, 6))][::d]), -1.3, -.98, 'steel', w=0))
-    P.append(slab(R(74, 950, 950, 1050), -5, -1.45, 'paint', w=.14)); P += [slab(R(x0, 928, x0+46, 1050, 5), -2, -.35, 'frame', .15, .16) for x0 in (70, 908)]; P += [slab(R(x0, 958, x0+22, 966, 2), -.5, -.28, 'dark', w=0) for x0 in (82, 920)]; P += bolts((160, 420, 604, 864), (1000,), -1.45, .46, .26)
+    arc = [(512+130*math.sin(t), 990-130*math.cos(t)) for t in [math.radians(-50+10*k) for k in range(11)]]; P += [beam(p, q, 6, -.7, -.34, 'steel', w2=0) for p, q in zip(arc, arc[1:])]
+    for p, d in ((arc[0], -1), (arc[-1], 1)): P.append(slab(poly(*[(p[0]+d*x, p[1]+y) for x, y in ((16, 20), (10, -8), (-10, 6))][::d]), -.7, -.34, 'steel', w=0))
+    P.append(slab(R(74, 950, 950, 1050), -5, -.6, 'paint', w=.14)); P += [slab(R(x0, 928, x0+46, 1050, 5), -2, .1, 'frame', .15, .16) for x0 in (70, 908)]; P += [slab(R(x0, 958, x0+22, 966, 2), 0, .17, 'dark', w=0) for x0 in (82, 920)]; P += bolts((160, 420, 604, 864), (1000,), -.6, .46, .26)
     return done('stewall3b', P, 128, 128)
 def across(prof, x0, x1, mat):
     return loft('across', [[(d, x/8, 128-y/8) for d, y in prof] for x in (x0, x1)], mat)
@@ -147,3 +147,12 @@ def grate4():
     P = [b]+[slab(R(20, y-6, 492, y+6), -1.4, -.25, 'frame', w=0) for y in (182, 330)]; P += bolts((72, 256, 440), (182, 330), -.25, .5, .26); P += bolts((9, 503), (9, 256, 503), 0, .42, .24)
     P += [slab(R(170, y, 342, y+12, 3), -.4, .3, 'steel', .06, .1) for y in (3, 497)]
     return done('grate4', P, 64, 64)
+def open_grate():
+    """see-through floor grate, a real grid of bars in place of a cut-out picture"""
+    scale(8, 32); b = plate('grid', rect(-3, -3, 35, 35), -1.4, 0, 'frame')
+    for i in range(4):
+        for j in range(4): cut(b, plate('h', R(17+64*i, 17+64*j, 47+64*i, 47+64*j, 3), -3, 1, 'frame'))
+    P = [b]
+    for i in range(5):            # studs where the bars cross, against slipping
+        for j in range(5): P.append(cyl('stud', (-.05, *p2(64*i, 64*j)), X, .62, .22, 8, 'steel', .42))
+    return done('open_grate', P, 32, 32)
