@@ -1,39 +1,77 @@
-#  !!! ATTENTION: DO NOT PLAY DOOM3 ONLINE !!!
+# Dhewm3Enhanced
 
-It turned out that the **multiplayer** code in Doom3 and all sourceports (incl. dhewm3) is **fundamentally insecure**.
+**Doom 3 on a new ray tracing engine.** Dhewm3Enhanced is a free, fan-made fork of [dhewm3](https://dhewm3.org), the
+Doom 3 source port. The levels, story and gameplay are the ones you know. The light, shadows, reflections, smoke and sound
+are new.
 
-As in: remote code execution seems feasible, malicious servers you connect to or clients
-connecting to your server may infect your system.
+<!-- Picture: put a real in-game screenshot here (no HUD, taken on Windows). Host it with the release or in an issue
+     comment, not in this repository: docs/Licensing.md keeps everything made from id's files out of it. -->
 
-**Do not play** vanilla Doom3 or dhewm3 or any other Doom3 source port **on public servers**.
+> **You need your own copy of Doom 3**, the original game and not the BFG Edition. Nothing from the game is included here.
+> This is a fan project, not affiliated with id Software, Bethesda or the dhewm3 project.
 
-**Do not host public servers** either, at least not without *sandboxing them thoroughly*.
+## What's new
 
-*Singleplayer* is fine (as long as you're not using non-trustworthy mods),
-multiplayer in LAN (or VPN) with only trusted participants should also be fine.
+- **Ray traced light:** shadows, bounced light and reflections, plus an optional path tracer
+- **Volumetric smoke, gas and fire** that flow around walls, and around the player and monsters moving through them
+- **Real glass** with reflections and refraction, and level textures turned into real 3D geometry
+- **Ray traced sound:** walls and doors muffle it, it bends around corners, and rooms echo by their shape
+- **Several CPU cores in use**, dynamic resolution and optional AMD FSR 3.1 upscaling
+- **A startup launcher** that finds your installed games and lets you choose mods and graphics settings
 
-I'm not sure about *Doom3 BFG*, its netcode is quite different and I had no time to check.
+Most effects have their own setting, so you can turn off what you don't like. The full lists are in
+[docs/VulkanRenderer.md](docs/VulkanRenderer.md) and [Configuration.md](Configuration.md).
 
-Also no idea about *Quake 4 or other idtech4 games*, hard to tell with them being closed source,
-*you should probably assume that they're not safe either*.
+## What you need
 
-For dhewm3 I will try to fix those issues in the next update, if that's even possible, but for now it's not safe.
+| | |
+|---|---|
+| Game | Doom 3, patched to 1.3.1. Resurrection of Evil is optional |
+| Graphics card | Hardware ray tracing and mesh shaders: NVIDIA RTX 20 series, AMD RX 6000 series, Intel Arc, or newer |
+| Driver | Vulkan 1.3 |
 
-As far as I know the the vulnerabilities are currently not publicly known or actively exploited.
-I wouldn't bet on that though...
+There is no OpenGL fallback. On a card that can't run the renderer, the engine stops with a message that says why.
+Development and play-testing happen on Windows with an NVIDIA RTX card. Reports from AMD and Intel cards are very welcome.
 
-# THIS FORK
+## Download and install
 
-This is dhewm3 with a new engine: a Vulkan renderer with ray tracing, several CPU cores in use, ray traced sound,
-a startup launcher and more. See [docs/VulkanRenderer.md](docs/VulkanRenderer.md) and
-[Configuration.md](Configuration.md).
+There is no packaged download yet. It will appear under
+[Releases](https://github.com/HellUponEarth/dhewm3/releases). Until then you can [compile it](#compiling).
 
-**Engine only.** `neo/game` and `neo/d3xp` are dhewm3's own game code, unchanged, so Doom 3 and Resurrection of Evil
-play as they always did. Mods bring their own game library, see [docs/GameCode.md](docs/GameCode.md).
+1. Install Doom 3 and patch it to 1.3.1, see [dhewm3's guide](https://dhewm3.org/#how-to-install).
+2. Put the engine in a folder of its own. Your Doom 3 folder stays as it is.
+3. Start it. The launcher looks for your Doom 3 installation, and you can add the folder by hand if it isn't found.
 
-Everything below is dhewm3's README. Please don't report problems with this fork to the dhewm3 project.
+If you also use dhewm3 itself: both share one folder for settings and saved games, so back it up first.
 
-# ABOUT
+## Please don't play on public servers
+
+Doom 3's multiplayer code was never safe against hostile servers or players, in the original game and in its source ports.
+This engine checks what arrives from the network, but the original game code behind it has weak spots of its own. Don't join
+or host public servers. Single player is fine, as long as you trust the mods you install, and so is a LAN with people you
+trust.
+
+## How it is made
+
+HellUponEarth does the maths and research, directs how the code is organised, decides how the game should look and feel, and
+play-tests it. Claude, an AI, writes the new code from that, on top of the open-source work of id Software and the dhewm3
+team. Every new file says so at the top, and all of the source is here for you to judge.
+
+## Mods
+
+This repository is the engine only. `neo/game` and `neo/d3xp` are dhewm3's own game code, unchanged, and game libraries
+built for dhewm3 1.5.5 are meant to keep working. [docs/GameCode.md](docs/GameCode.md) explains how a mod brings its own.
+
+## Thanks
+
+To id Software for releasing the Doom 3 source code, and to the [dhewm3](https://github.com/dhewm/dhewm3) team for keeping
+it alive. Without their work this project would not exist. **Please don't report problems with this fork to them.**
+
+---
+
+The rest of this page is dhewm3's README, shortened and adjusted where this fork differs.
+
+# ABOUT DHEWM3
 
 _dhewm 3_ is a _Doom 3_ GPL source port, known to work on at least Windows, Linux, macOS and FreeBSD.
 
@@ -49,13 +87,9 @@ altering the original gameplay.
 
 **Mod SDK for dhewm3:**  https://github.com/dhewm/dhewm3-sdk
 
-**The project is hosted at:** https://github.com/dhewm
+**The dhewm3 project is hosted at:** https://github.com/dhewm
 
-**Download the latest release:** https://github.com/dhewm/dhewm3/releases/latest
-
-**Consult the FAQ at:** https://github.com/dhewm/dhewm3/wiki/FAQ
-
-**Report bugs here:** https://github.com/dhewm/dhewm3/issues
+**Its FAQ:** https://github.com/dhewm/dhewm3/wiki/FAQ
 
 
 # CHANGES
@@ -63,7 +97,7 @@ altering the original gameplay.
 Compared to the original _DOOM 3_, the changes of _dhewm 3_ worth mentioning are:
 
 - 64-bit port
-- SDL for low-level OS support, OpenGL and input handling
+- SDL for low-level OS support and input handling
 - OpenAL for audio output, all OS-specific audio backends are gone
 - OpenAL EFX for EAX reverb effects (read: EAX-like sound effects on all platforms/hardware)
 - Gamepad support
@@ -105,7 +139,7 @@ The build system is based on CMake: http://cmake.org/
 Required libraries are not part of the tree. These are:
 
 - OpenAL (OpenAL Soft required, Creative's and Apple's versions are made of fail)
-- SDL v1.2 or 2.0 (2.0 recommended)
+- SDL 2 or 3
 - libcurl (optional, required for server downloads)
 - Optionally, on non-Windows: libbacktrace (usually linked statically)
   - sometimes (e.g. on debian-based distros like Ubuntu) it's part of libgcc (=> always available),
@@ -151,7 +185,7 @@ Open a terminal and follow these steps:
     - Not strictly necessary, but I recommend making libbacktrace available. On distributions not
       based on Debian, you may have to manually install some kind of libbacktrace development package.
 * Use git to get the code from Github (alternatively you can also download the code as an archive and extract that):  
-  `git clone https://github.com/dhewm/dhewm3.git`
+  `git clone https://github.com/HellUponEarth/dhewm3.git`
 * Change into the dhewm3 directory, create a directory to build in and change into the build directory:  
   `cd dhewm3` then `mkdir build` then `cd build`
 * Create a Makefile with CMake: `cmake ../neo/`
@@ -222,30 +256,10 @@ in the toolchain file with `x86_64`.
 
 ## Contributing
 
-Contributions in the form of Pull Requests or by creating (meaningful) bugreports are welcome!
+Bug reports and pull requests for this fork belong in [this repository](https://github.com/HellUponEarth/dhewm3).
 
-But please note that **only human-written code** is accepted for dhewm3.
-
-#### Do not submit code developed with the assistance of generative "AI"!
-
-... like Microsoft Copilot, Anthropic Claude, ChatGPT, etc.
-
-Don't generate bugreports/issues or comments with "AI" either.
-
-Doing it anyway may get you banned from this project.
-
-This is not open for discussion.
-
-## Back End Rendering of Stencil Shadows
-
-The Doom 3 GPL source code release **did** not include functionality enabling rendering
-of stencil shadows via the "depth fail" method, a functionality commonly known as
-"Carmack's Reverse".  
-It has been restored in dhewm3 1.5.1 after Creative Labs' [patent](https://patents.google.com/patent/US6384822B1/en)
-finally expired.
-
-Note that this did not change the visual appearance of the game, and didn't seem to
-make a noticeable performance difference (on halfway-recent hardware) either.
+**Never send code from this fork to dhewm3.** Their project accepts only human-written code and bug reports, and most of the
+new code here was written with AI. That is their decision to make, so please respect it.
 
 ## MayaImport
 
