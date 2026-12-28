@@ -1420,6 +1420,26 @@ void lwFreeObject( lwObject *object )
 }
 
 
+// Code Modification - Fast Model Loading: the reader below jumps back inside the file. In a .pk4 each jump unpacked the file
+// again from its start, about half of the load time of a detailed model. Now it is unpacked once and read from memory.
+static idFile *OpenInMemory( const char *filename, ID_TIME_T *timeStamp ) {
+	void *data = NULL;
+	const int length = fileSystem->ReadFile( filename, &data, timeStamp );
+	if ( length <= 0 ) {
+		if ( data ) {
+			fileSystem->FreeFile( data );
+		}
+		return NULL;
+	}
+	idFile_Memory *file = new idFile_Memory( filename );
+	file->SetGranularity( length );
+	file->Write( data, length );
+	file->MakeReadOnly();
+	fileSystem->FreeFile( data );
+	return file;
+}
+// End of Code Modification - Fast Model Loading
+
 /*
 ======================================================================
 lwGetObject()
@@ -1450,7 +1470,8 @@ lwObject *lwGetObject( const char *filename, unsigned int *failID, int *failpos 
    int id, formsize, type, cksize;
    int i, rlen;
 
-   fp = fileSystem->OpenFileRead( filename );
+   ID_TIME_T fileTime = FILE_NOT_FOUND_TIMESTAMP;	// Code Modification - Fast Model Loading
+   fp = OpenInMemory( filename, &fileTime );
    if ( !fp ) {
 	   return NULL;
    }
@@ -1493,7 +1514,7 @@ lwObject *lwGetObject( const char *filename, unsigned int *failID, int *failpos 
    if ( !layer ) goto Fail;
    object->layer = layer;
 
-   object->timeStamp = fp->Timestamp();
+   object->timeStamp = fileTime;	// Code Modification - Fast Model Loading
 
    /* get the first chunk header */
 
@@ -2232,7 +2253,7 @@ lwObject *lwGetObject5( const char *filename, unsigned int *failID, int *failpos
    //if ( !fp ) return NULL;
 
    /* read the first 12 bytes */
-   fp = fileSystem->OpenFileRead( filename );
+   fp = OpenInMemory( filename, NULL );	// Code Modification - Fast Model Loading
    if ( !fp ) {
 	   return NULL;
    }

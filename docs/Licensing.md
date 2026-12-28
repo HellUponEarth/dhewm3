@@ -15,7 +15,7 @@ nothing made by id Software is shipped with the engine.
 |------|-------|---------|
 | Engine (dhewm3 based, idTech 4 GPL release) | `neo/` minus `neo/game` and `neo/d3xp` | GPL v3 with the id Software additional terms, see [COPYING.txt](../COPYING.txt) |
 | Game DLLs (base game and Resurrection of Evil) | `neo/game`, `neo/d3xp` | GPL v3 with the same additional terms |
-| Our scripts and shaders | `tools/remaster`, `tools/d3r`, `tools/gore`, `tools/models`, `neo/renderer/Vulkan/shaders` | GPL v3, see [COPYING.txt](../COPYING.txt). Models and textures that the scripts compute from nothing are mod content, see part 2 |
+| Our scripts and shaders | `tools/remaster`, `tools/d3r`, `tools/gore`, `tools/models`, `tools/blender`, `neo/renderer/Vulkan/shaders` | GPL v3, see [COPYING.txt](../COPYING.txt). Models and textures that the scripts compute from nothing are mod content, see part 2 |
 
 * Binaries of the engine and the game DLLs are distributed on their own, and the matching
   source code is always available from this repository.
@@ -23,6 +23,7 @@ nothing made by id Software is shipped with the engine.
   Vulkan headers, and the Real-ESRGAN weights (BSD-3-Clause), which the tool downloads.
 * The MPEG-1 decoder in `neo/libs/pl_mpeg` is Dominic Szablewski's, under the MIT license (stated in the file).
 * The FSR 3.1 shader headers in `neo/libs/fsr3upscaler` are AMD's, under the MIT license (`LICENSE.txt` there).
+* Zstandard in `neo/libs/zstd` is Meta Platforms', under the BSD-3-Clause license (`LICENSE` there).
 * Every file we added names its license and who wrote it at the top. "Dhewm3Enhanced contributors" is the copyright holder of
   our own work. Files that hold code of id Software keep id's notice and say which part it is.
 * Published code we copied or followed is credited where it stands and in the README. Give the README and COPYING.txt along with

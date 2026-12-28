@@ -121,7 +121,7 @@ is highly uneven.
 #define DERIVE_UNSMOOTHED_BITANGENT
 
 const int MAX_SIL_EDGES			= 0x10000;
-const int SILEDGE_HASH_SIZE		= 1024;
+const int SILEDGE_HASH_SIZE		= 0x4000;	// Code Modification - Fast Model Loading: was 1024, chains of 60 edges in detailed models
 
 // Code Modification - Carving Thread: the scratch data of R_IdentifySilEdges is per thread and the allocators
 // below are locked, so that R_BuildDeformInfo can run on the thread that cuts holes into monsters
@@ -2047,21 +2047,25 @@ void R_RemoveDegenerateTriangles( srfTriangles_t *tri ) {
 	int		a, b, c;
 
 	// check for completely degenerate triangles
-	c_removed = 0;
+	// Code Modification - Fast Model Loading: this moved the whole rest of the surface for each removed triangle, a large
+	// part of the load time of detailed models. The kept triangles move forward once now, in the same order.
+	int kept = 0;
 	for ( i = 0; i < tri->numIndexes; i += 3 ) {
 		a = tri->silIndexes[i];
 		b = tri->silIndexes[i+1];
 		c = tri->silIndexes[i+2];
 		if ( a == b || a == c || b == c ) {
-			c_removed++;
-			memmove( tri->indexes + i, tri->indexes + i + 3, ( tri->numIndexes - i - 3 ) * sizeof( tri->indexes[0] ) );
-			if ( tri->silIndexes ) {
-				memmove( tri->silIndexes + i, tri->silIndexes + i + 3, ( tri->numIndexes - i - 3 ) * sizeof( tri->silIndexes[0] ) );
-			}
-			tri->numIndexes -= 3;
-			i -= 3;
+			continue;
 		}
+		for ( int j = 0; j < 3; j++ ) {
+			tri->indexes[kept + j] = tri->indexes[i + j];
+			tri->silIndexes[kept + j] = tri->silIndexes[i + j];
+		}
+		kept += 3;
 	}
+	c_removed = ( tri->numIndexes - kept ) / 3;
+	tri->numIndexes = kept;
+	// End of Code Modification - Fast Model Loading
 
 	// this doesn't free the memory used by the unused verts
 

@@ -52,6 +52,10 @@ void				StreamIO_Shutdown( void );		// waits for the read in progress, closes al
 // file: opened by the caller, owned by the streaming system until the request is released (it is closed
 // then). Returns a handle > 0, or 0 when the queue is full (the file is still the caller's then).
 int					StreamIO_Read( idFile *file, int offset, int length, void *dest, int priority );
+// The same for data that has to be unpacked: reader does all the reading, on the I/O thread. It returns false when the
+// data is damaged. data must stay valid until the request is released. length is for the statistics.
+typedef bool		( *streamIOReader_t )( idFile *file, void *dest, void *data );
+int					StreamIO_ReadWith( idFile *file, int length, void *dest, int priority, streamIOReader_t reader, void *data );
 streamIOStatus_t	StreamIO_Status( int handle );
 void				StreamIO_Release( int handle );	// cancels a queued read, waits for one in progress
 int					StreamIO_Pending( void );		// queued and reading requests
