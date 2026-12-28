@@ -89,7 +89,8 @@ def scanner():
     o = join('bioscanner', P); halve(o, (1, 0, 0)); return o
 
 def screens():
-    """the two screens, exactly where the game has them"""
-    return [('textures/common/entitygui', (-20.4, 16.3, 52.1), (-44.8, 24.7, 52.1), (-44.8, 24.7, 77.9), (-20.4, 16.3, 77.9)), ('textures/common/entitygui2', (44.8, 24.7, 52.1), (20.4, 16.3, 52.1), (20.4, 16.3, 77.9), (44.8, 24.7, 77.9))]
+    """the two screens, a little further out than the game has them, in front of the rim around them"""
+    l, r = [(-20.2, 16.83), (-44.6, 25.23)], [(44.6, 25.23), (20.2, 16.83)]
+    return [(m, (*a, 52.1), (*b, 52.1), (*b, 77.9), (*a, 77.9)) for m, (a, b) in (('textures/common/entitygui', l), ('textures/common/entitygui2', r))]
 
 SOLID = [((-44, -17, -7), (44, 10, 88)), ((-61, -17, 38), (61, 7, 92)), ((-48, 7, 50), (-19, 24, 80)), ((19, 7, 50), (48, 24, 80)), ([(-17, 88), (10, 88), (19, 111), (0, 130)], -44, 44), ([(0, 130), (19, 111), (42, 120), (42, 147)], -44, 44), ('column', [(-44, 42), (44, 42), (44, 66), (33, 95), (13, 110), (-13, 110), (-33, 95), (-44, 66)], 120, 147)]
