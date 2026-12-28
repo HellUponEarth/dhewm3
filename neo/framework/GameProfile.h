@@ -87,6 +87,19 @@ inline bool					Com_IsDoom3Profile( void ) { return Com_GameProfile() == GAMEPRO
 inline bool					Com_IsQuake4( void ) { return Com_GameProfile() == GAMEPROFILE_QUAKE4; }
 inline bool					Com_IsPrey( void ) { return Com_GameProfile() == GAMEPROFILE_PREY; }
 
+// renderEntity_t, renderLight_t, renderView_t and soundShaderParms_t end with a "q4" block that a library built for plain
+// dhewm3 doesn't know: its structs stop before it, so reading the whole struct through the game's pointer runs past the end.
+// The engine takes such a struct through this: the same pointer for Quake 4, otherwise a copy with an empty q4 block.
+template< class type >
+const type *Com_StructFromGame( const type *fromGame, type &copy ) {
+	if ( Com_IsQuake4() ) {
+		return fromGame;
+	}
+	memset( (void *)&copy, 0, sizeof( copy ) );
+	memcpy( (void *)&copy, (const void *)fromGame, offsetof( type, q4 ) );
+	return &copy;
+}
+
 /*
 ===============================================================================
 

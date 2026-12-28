@@ -168,16 +168,21 @@ typedef struct aasArea_s {
 	int							travelFlags;		// travel flags for traveling through this area
 	idReachability *			reach;				// reachabilities that start from this area
 	idReachability *			rev_reach;			// reachabilities that lead to this area
-	// Code Modification - Quake 4 Support: tactical features in this area (version 1.08 files),
-	// indexes into the feature index; both 0 for Doom 3 files
+} aasArea_t;
+
+// Code Modification - Quake 4 Support: what Quake 4 adds to an area, idAASFile::GetAreaExtra(). Kept out of aasArea_t: the inline
+// functions of idAASFile are compiled into game libraries, and a library that was built for dhewm3 walks through the areas with
+// the original size of that struct.
+typedef struct aasAreaExtra_s {
+	// tactical features in this area (version 1.08 files), indexes into the feature index; both 0 for Doom 3 files
 	int							firstFeature;
 	int							numFeatures;
 	// top of the area volume (bounds[1].z), filled at load for every file
 	float						ceiling;
 	// head of a list the Quake 4 game keeps per area (obstacle avoidance); the engine never reads it
 	struct aasMarker_s *		firstMarker;
-	// End of Code Modification - Quake 4 Support
-} aasArea_t;
+} aasAreaExtra_t;
+// End of Code Modification - Quake 4 Support
 
 // Code Modification - Quake 4 Support: Quake 4 AAS files (version 1.08) carry tactical features,
 // spots an AI can use for cover or to look/shoot over something. Read from the file format:
@@ -345,6 +350,8 @@ public:
 	const idAASSettings &		GetSettings( void ) const { return settings; }
 
 	// Code Modification - Quake 4 Support: tactical features of Quake 4 AAS files (none in Doom 3 files)
+	aasAreaExtra_t &			GetAreaExtra( int index ) { return areaExtras[index]; }
+	const aasAreaExtra_t &		GetAreaExtra( int index ) const { return areaExtras[index]; }
 	int							GetNumFeatures( void ) const { return features.Num(); }
 	const aasFeature_t &		GetFeature( int index ) const { return features[index]; }
 	int							GetNumFeatureIndexes( void ) const { return featureIndex.Num(); }
@@ -389,6 +396,7 @@ protected:
 	// Code Modification - Quake 4 Support: appended so earlier members keep their offsets
 	idList<aasFeature_t>		features;
 	idList<aasIndex_t>			featureIndex;
+	idList<aasAreaExtra_t>		areaExtras;			// one for each of areas
 	// End of Code Modification - Quake 4 Support
 };
 

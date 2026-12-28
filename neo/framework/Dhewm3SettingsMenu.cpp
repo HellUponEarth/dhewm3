@@ -1710,6 +1710,7 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkSSDOStrength", "Contact Shadow Strength", OT_FLOAT, 0.0f, 1.0f ),
 	// Code Modification - Vulkan Renderer SSAO
 	CVarOption( "r_vkSSAO", "Ambient Occlusion (SSAO)", OT_BOOL ),
+	CVarOption( "r_vkRTAO", "Ray Traced Ambient Occlusion (instead of SSAO)", OT_BOOL ),	// Code Modification - Ray Traced Ambient Occlusion
 	CVarOption( "r_vkSSAOStrength", "Ambient Occlusion Strength", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_vkSSAORadius", "Ambient Occlusion Radius", OT_FLOAT, 8.0f, 128.0f ),
 	// End of Code Modification - Vulkan Renderer SSAO
