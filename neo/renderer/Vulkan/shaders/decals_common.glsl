@@ -24,6 +24,8 @@ struct DecalVolume {
 const uint DECAL_MATERIAL_MASK	= 255u;
 const uint DECAL_PERSPECTIVE	= 256u;		// s and t are divided by z
 const uint DECAL_BODY			= 512u;		// on the rest pose of an animated model, never fades with time
+const uint DECAL_DRIES			= 1024u;	// this one does
+const uint DECAL_WEAPON			= 2048u;	// on the player's gun
 const uint DECAL_FREE			= 0xffffffffu;
 
 struct DecalBox {
@@ -93,7 +95,7 @@ vec4 DecalColor( DecalVolume v, vec4 start, vec4 end, int stayTime, int fadeTime
 	float fade = clamp( max( 1.0 - ( 1.0 - z ) / depth, 1.0 - z / depth ), 0.0, 1.0 );
 	float left = fade > 0.99 ? 0.0 : 1.0 - fade;
 	left *= angleFade > 0.0 ? smoothstep( 0.0, angleFade, facing ) : ( facing > -0.1 ? 1.0 : 0.0 );
-	if ( ( v.info & DECAL_BODY ) != 0u ) {
+	if ( ( v.info & ( DECAL_BODY | DECAL_DRIES ) ) == DECAL_BODY ) {
 		return vec4( left );
 	}
 	float gone = clamp( float( time - v.startTime - stayTime ) / float( max( fadeTime, 1 ) ), 0.0, 1.0 );

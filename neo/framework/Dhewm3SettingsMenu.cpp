@@ -2474,6 +2474,10 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_bloodFluidJets", "3D Blood Spray From Wounds (0 = only pours)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
 	CVarOption( "g_bloodFluidStayTime", "3D Blood Drying Time (seconds)", OT_FLOAT, 1.0f, 120.0f ),
 	// End of Code Modification - Blood Fluid
+	// Code Modification - Blood Tracks
+	CVarOption( "g_bloodTracks", "Bloody Footprints and Smears", OT_INT, 0, 2 ),
+	CVarOption( "g_bloodOnGun", "Blood On Your Gun and Hands From Close Kills", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Blood Tracks
 	// Code Modification - Flesh Tearing
 	CVarOption( "g_tear", "Soft Body Tearing (monsters are blown to pieces)", OT_BOOL ),
 	CVarOption( "g_tearDamage", "Flesh Toughness (share of the enemy's health, lower = more gore)", OT_FLOAT, 0.05f, 1.0f ),

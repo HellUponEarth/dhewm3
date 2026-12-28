@@ -69,6 +69,22 @@ Souls, and the Forgotten Ones of Resurrection of Evil, have no blood, wounds or 
 can say it with `"blood_kind" "red"`, `"green"` or `"none"`. Green needs the gore pack with `d3remaster/gore/green/`; with an
 older one spiders bleed red. Code that lets something come out of a body asks `idGoreManager::BloodOf()`.
 
+### Prints, smears and blood on the gun (`g_bloodTracks`, default 2; `g_bloodOnGun`, default 1)
+
+Whoever walks through fresh blood leaves prints: boots, or claws for demons, fainter with every step, about ten per foot.
+What drags itself along the floor (a crawling half, guts that hang out) leaves a smear, and close kills splash onto the
+player's gun and hands, where the blood dries within a minute. All of it has the colour of the blood it came from.
+
+- `g_bloodTracks`: 0 = off, 1 = prints of the player only, 2 = of monsters too. `g_bloodOnGun`: how much, 0 = none, up to 4.
+- Needs `g_gore` and `zz_d3remaster_tracks.pk4` in `base`. Without the pack the console says so once and nothing changes.
+  `tools/d3r/tracks.py zz_d3remaster_tracks.pk4` draws the pictures, no game data is used (numpy, scipy, pillow).
+- Everything is a decal volume (`r_decalVolumes`), so it costs what other stains cost. With `r_decalVolumes 0` prints and
+  smears still work, the gun stays clean.
+- Only blood that ran in the game counts. The blood the level designers placed is part of the level and leaves no prints.
+- A def can choose its prints with `"footprint"`: `boot`, `claw`, `point` (spiders) or `none`.
+- The code is `neo/game/BloodTracks.cpp`. Anything new that crawls calls `bloodTracks.Drag()` once per tic for each part
+  that touches the floor. `bloodTracksTest [green]` lays a smear ahead of the player and splashes the gun.
+
 ### Flesh tearing (`g_tear`, default 1)
 
 Damage is added up for each area of a body. When an area has taken a good half of what it can take
