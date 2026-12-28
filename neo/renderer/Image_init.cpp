@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 #include "renderer/Image.h"
+#include "renderer/ImageCacheFile.h"		// Code Modification - Image Cache
 
 #include "framework/GameCallbacks_local.h"
 
@@ -1143,11 +1144,12 @@ static void R_BuildImageCache_f( const idCmdArgs &args ) {
 				fflush( NULL );
 			}
 		}
-		char cacheName[MAX_IMAGE_NAME];
+		idStr cacheName;
 		image->ImageCacheFileName( cacheName );
-		ID_TIME_T cacheTime;
-		fileSystem->ReadFile( cacheName, NULL, &cacheTime );
-		if ( cacheTime == FILE_NOT_FOUND_TIMESTAMP && !image->precompressedFile ) {
+		idFile *cacheFile = R_ImageCacheFile_Open( cacheName );
+		if ( cacheFile ) {
+			fileSystem->CloseFile( cacheFile );
+		} else if ( !image->precompressedFile ) {
 			uncached += image->imgName;
 			uncached += "\n";
 		}
@@ -2120,7 +2122,7 @@ void idImageManager::Init() {
 	currentDepthImage = ImageFromFunction( "_currentDepth", R_DepthImage ); // #3877. Allow shaders to access scene depth
 
 	cmdSystem->AddCommand( "reloadImages", R_ReloadImages_f, CMD_FL_RENDERER, "reloads images" );
-	cmdSystem->AddCommand( "buildImageCache", R_BuildImageCache_f, CMD_FL_RENDERER, "writes the image cache (imagecache/*.dds) for every image the materials use" );	// Code Modification - Image Cache
+	cmdSystem->AddCommand( "buildImageCache", R_BuildImageCache_f, CMD_FL_RENDERER, "writes the image cache (imagecache/*.ktx2) for every image the materials use" );	// Code Modification - Image Cache
 	cmdSystem->AddCommand( "listImages", R_ListImages_f, CMD_FL_RENDERER, "lists images" );
 	cmdSystem->AddCommand( "combineCubeImages", R_CombineCubeImages_f, CMD_FL_RENDERER, "combines six images for roq compression" );
 
@@ -2218,22 +2220,31 @@ void idImageManager::EndLevelLoad() {
 	}
 
 	// load the ones we do need, if we are preloading
+	// Code Modification - Image Cache: the list first, so the job system can read the files of the next images meanwhile
+	idList<idImage *> needed;
 	for ( int i = 0 ; i < images.Num() ; i++ ) {
 		idImage	*image = images[ i ];
-		if ( image->generatorFunction ) {
-			continue;
+		if ( !image->generatorFunction && image->levelLoadReferenced && image->texnum == idImage::TEXTURE_NOT_LOADED && !image->partialImage ) {
+			needed.Append( image );
 		}
-
-		if ( image->levelLoadReferenced && image->texnum == idImage::TEXTURE_NOT_LOADED && !image->partialImage ) {
-//			common->Printf( "Loading %s\n", image->imgName.c_str() );
+	}
+	int batchEnd = R_ImageCache_Prefetch( needed, 0 );
+	int nextBatchEnd = R_ImageCache_Prefetch( needed, batchEnd );
+	for ( int i = 0; i < needed.Num(); i++ ) {
+		if ( i == batchEnd ) {
+			batchEnd = nextBatchEnd;
+			nextBatchEnd = R_ImageCache_Prefetch( needed, batchEnd );
+		}
+		if ( needed[i]->texnum == idImage::TEXTURE_NOT_LOADED ) {	// the loading screen may have needed it by now
 			loadCount++;
-			image->ActuallyLoadImage( true, false );
-
+			needed[i]->ActuallyLoadImage( true, false );
 			if ( ( loadCount & 15 ) == 0 ) {
 				session->PacifierUpdate();
 			}
 		}
 	}
+	R_ImageCache_EndPrefetch();
+	// End of Code Modification - Image Cache
 
 	int	end = Sys_Milliseconds();
 	common->Printf( "%5i purged from previous\n", purgeCount );

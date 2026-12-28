@@ -670,6 +670,7 @@ set(src_renderer
 	renderer/Model_ma.cpp
 	renderer/Model_md3.cpp
 	renderer/Model_md5.cpp
+	renderer/Model_iqm.cpp		# Code Modification - IQM Models
 	renderer/GpuSkinning.cpp	# Code Modification - GPU Skinning: with the traces, which a server needs too
 	renderer/ModelCarve.cpp	# Code Modification - Carving
 	renderer/CarveMesh.cpp	# Code Modification - Carving
@@ -684,6 +685,7 @@ set(src_renderer
 	renderer/FrameInterpolation.cpp	# Code Modification - Uncapped Frame Rate
 	renderer/FrameInterpolation.h	# Code Modification - Uncapped Frame Rate
 	renderer/ImageStreaming.cpp		# Code Modification - Texture Streaming
+	renderer/ImageCacheFile.cpp		# Code Modification - KTX2 Textures
 	renderer/RenderWorld.cpp
 	renderer/RenderWorld_demo.cpp
 	renderer/RenderWorld_load.cpp
@@ -1515,6 +1517,10 @@ function(d3_add_jolt target)
 endfunction()
 # End of Code Modification - Jolt Physics
 
+# Code Modification - KTX2 Textures: Zstandard (BSD) packs the levels of the image cache files
+add_library(zstd STATIC libs/zstd/zstd.c)
+# End of Code Modification - KTX2 Textures
+
 if(CORE)
 	add_executable(${DHEWM3BINARY} WIN32 MACOSX_BUNDLE
 		${src_core}
@@ -1595,6 +1601,7 @@ endif()
 	set_target_properties(${DHEWM3BINARY} PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/sys/osx/Info.plist)
 
 	target_link_libraries(${DHEWM3BINARY}
+		zstd # Code Modification - KTX2 Textures
 		idlib
 		${OPENAL_LIBRARY}
 		${CURL_LIBRARY}
@@ -1636,6 +1643,7 @@ endif()
 	endif()
 	# End of Code Modification - Jolt Physics
 	target_link_libraries(${DHEWM3BINARY}ded
+		zstd # Code Modification - KTX2 Textures
 		idlib
 		${CURL_LIBRARY}
 		${SDLx_LIBRARY}

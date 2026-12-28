@@ -246,6 +246,17 @@ void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joi
 		c_numWeightJoints += weightIndex[i*2+1];
 	}
 
+	BuildDeformInfo( tris, joints );	// Code Modification - IQM Models: a function of its own, for LoadIQM()
+}
+
+/*
+====================
+idMD5Mesh::BuildDeformInfo
+====================
+*/
+void idMD5Mesh::BuildDeformInfo( const idList<int> &tris, const idJointMat *joints ) {
+	int i;
+
 	//
 	// build the information that will be common to all animations of this mesh:
 	// silhouette edge connectivity and normal / tangent generation information
@@ -677,34 +688,22 @@ void idRenderModelMD5::InitFromFile( const char *fileName ) {
 	LoadModel();
 }
 
+// Code Modification - IQM Models: the head and the joints of the file were part of LoadModel(). An .iqm needs them too.
 /*
 ====================
-idRenderModelMD5::LoadModel
+idRenderModelMD5::ParseSkeleton
 
-used for initial loads, reloadModel, and reloading the data of purged models
-Upon exit, the model will absolutely be valid, but possibly as a default model
+Returns the number of meshes that follow. poseMat3 gets a matrix per joint, to be freed with Mem_Free16().
 ====================
 */
-void idRenderModelMD5::LoadModel() {
+int idRenderModelMD5::ParseSkeleton( idLexer &parser, idJointMat *&poseMat3 ) {
 	int			version;
 	int			i;
-	int			num;
+	int			num, numMeshes;
 	int			parentNum;
 	idToken		token;
-	idLexer		parser( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS );
 	idJointQuat	*pose;
 	idMD5Joint	*joint;
-	idJointMat *poseMat3;
-
-	if ( !purged ) {
-		PurgeModel();
-	}
-	purged = false;
-
-	if ( !parser.LoadFile( name ) ) {
-		MakeDefaultModel();
-		return;
-	}
 
 	parser.ExpectTokenString( MD5_VERSION_STRING );
 	version = parser.ParseInt();
@@ -726,16 +725,14 @@ void idRenderModelMD5::LoadModel() {
 	joints.SetNum( num );
 	defaultPose.SetGranularity( 1 );
 	defaultPose.SetNum( num );
-	poseMat3 = ( idJointMat * )_alloca16( num * sizeof( *poseMat3 ) );
+	poseMat3 = ( idJointMat * )Mem_Alloc16( num * sizeof( *poseMat3 ) );
 
 	// parse num meshes
 	parser.ExpectTokenString( "numMeshes" );
-	num = parser.ParseInt();
-	if ( num < 0 ) {
-		parser.Error( "Invalid size: %d", num );
+	numMeshes = parser.ParseInt();
+	if ( numMeshes < 0 ) {
+		parser.Error( "Invalid size: %d", numMeshes );
 	}
-	meshes.SetGranularity( 1 );
-	meshes.SetNum( num );
 
 	//
 	// parse joints
@@ -755,6 +752,44 @@ void idRenderModelMD5::LoadModel() {
 		}
 	}
 	parser.ExpectTokenString( "}" );
+	return numMeshes;
+}
+// End of Code Modification - IQM Models
+
+/*
+====================
+idRenderModelMD5::LoadModel
+
+used for initial loads, reloadModel, and reloading the data of purged models
+Upon exit, the model will absolutely be valid, but possibly as a default model
+====================
+*/
+void idRenderModelMD5::LoadModel() {
+	int			i;
+	idLexer		parser( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS );
+	idJointMat *poseMat3;
+
+	if ( !purged ) {
+		PurgeModel();
+	}
+	purged = false;
+
+	// Code Modification - IQM Models: an .iqm of the same name replaces the file
+	if ( LoadIQM() ) {
+		return;
+	}
+	// End of Code Modification - IQM Models
+
+	if ( !parser.LoadFile( name ) ) {
+		MakeDefaultModel();
+		return;
+	}
+
+	// Code Modification - IQM Models
+	const int numMeshes = ParseSkeleton( parser, poseMat3 );
+	meshes.SetGranularity( 1 );
+	meshes.SetNum( numMeshes );
+	// End of Code Modification - IQM Models
 
 	for( i = 0; i < meshes.Num(); i++ ) {
 		parser.ExpectTokenString( "mesh" );
@@ -765,6 +800,7 @@ void idRenderModelMD5::LoadModel() {
 	// calculate the bounds of the model
 	//
 	CalculateBounds( poseMat3 );
+	Mem_Free16( poseMat3 );		// Code Modification - IQM Models
 
 	// set the timestamp for reloadmodels
 	fileSystem->ReadFile( name, NULL, &timeStamp );

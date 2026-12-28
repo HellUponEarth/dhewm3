@@ -156,8 +156,8 @@ happens when its status is asked for.
 
 ## Texture streaming (`renderer/ImageStreaming.cpp`, `renderer/Vulkan/vk_stream.cpp`)
 
-Built on the image cache (`imagecache/*.dds`, see `VulkanRenderer.md`): its files hold every mip level,
-largest first, so any set of the smaller levels is one contiguous read.
+Built on the image cache (`imagecache/*.ktx2` and `*.dds`, see `VulkanRenderer.md`): its files hold every mip
+level in order of size, so any set of the smaller levels is one contiguous read. The I/O thread also unpacks them.
 
 ```
 level load:  header + levels <= image_streamMinSize  ->  texture with those levels (fast, small)

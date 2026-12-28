@@ -246,6 +246,8 @@ you can obtain the SDK from Autodesk.
 
 See COPYING.txt for the GNU GENERAL PUBLIC LICENSE
 
+To put your own Blender models and textures in the game: [docs/OwnModels.md](docs/OwnModels.md).
+
 The engine and the d3remaster mod are licensed separately: see [docs/Licensing.md](docs/Licensing.md).
 
 ADDITIONAL TERMS:  The Doom 3 GPL Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU GPL which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
@@ -370,6 +372,7 @@ ClosestOnTri in neo/framework/fluid/FluidSim.cpp and neo/renderer/Vulkan/shaders
 | [NVRHI](https://github.com/NVIDIA-RTX/NVRHI), changed | neo/libs/nvrhi | MIT, Copyright (c) 2014-2021 NVIDIA CORPORATION, see LICENSE.txt and ThirdPartyLicenses.txt there |
 | [AMD FidelityFX Super Resolution 3](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) upscaler | neo/libs/fsr3upscaler | MIT, Copyright (C) 2024 Advanced Micro Devices, Inc., see LICENSE.txt there |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) 1.4.370 | neo/libs/vulkan | Apache-2.0 or MIT, Copyright The Khronos Group Inc. and others, see include/LICENSE.md there |
+| [Zstandard](https://github.com/facebook/zstd) 1.6.0 | neo/libs/zstd | BSD-3-Clause, Copyright (c) Meta Platforms, Inc. and affiliates, see LICENSE there |
 
 ## PropTree
 

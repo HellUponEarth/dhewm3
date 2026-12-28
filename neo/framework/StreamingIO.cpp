@@ -62,6 +62,8 @@ typedef struct {
 	int					offset;
 	int					length;
 	void *				dest;
+	streamIOReader_t	reader;			// NULL = the plain bytes at offset
+	void *				readerData;
 } streamIORequest_t;
 
 static struct {
@@ -119,11 +121,15 @@ static streamIORequest_t *StreamIO_Find( int handle ) {
 static bool StreamIO_DoRead( streamIORequest_t &r, double &msec ) {
 	const double start = Sys_MillisecondsPrecise();
 	bool ok = r.file && r.offset >= 0 && r.length >= 0;
-	if ( ok && r.file->Tell() != r.offset ) {
-		ok = r.file->Seek( r.offset, FS_SEEK_SET ) == 0;
-	}
-	if ( ok && r.length > 0 ) {
-		ok = r.file->Read( r.dest, r.length ) == r.length;
+	if ( ok && r.reader ) {
+		ok = r.reader( r.file, r.dest, r.readerData );
+	} else {
+		if ( ok && r.file->Tell() != r.offset ) {
+			ok = r.file->Seek( r.offset, FS_SEEK_SET ) == 0;
+		}
+		if ( ok && r.length > 0 ) {
+			ok = r.file->Read( r.dest, r.length ) == r.length;
+		}
 	}
 	msec = Sys_MillisecondsPrecise() - start;
 	return ok;
@@ -245,7 +251,7 @@ void StreamIO_Shutdown( void ) {
 	sio.initialized = false;
 }
 
-int StreamIO_Read( idFile *file, int offset, int length, void *dest, int priority ) {
+static int StreamIO_Queue( idFile *file, int offset, int length, void *dest, int priority, streamIOReader_t reader, void *readerData ) {
 	if ( !sio.initialized || !file || offset < 0 || length < 0 || ( length > 0 && !dest ) ) {
 		return 0;
 	}
@@ -267,6 +273,8 @@ int StreamIO_Read( idFile *file, int offset, int length, void *dest, int priorit
 		r.offset = offset;
 		r.length = length;
 		r.dest = dest;
+		r.reader = reader;
+		r.readerData = readerData;
 		r.status = STREAMIO_QUEUED;
 		sio.pending++;
 		handle = StreamIO_Handle( slot );
@@ -278,6 +286,14 @@ int StreamIO_Read( idFile *file, int offset, int length, void *dest, int priorit
 	}
 	StreamIO_Unlock();
 	return handle;
+}
+
+int StreamIO_Read( idFile *file, int offset, int length, void *dest, int priority ) {
+	return StreamIO_Queue( file, offset, length, dest, priority, NULL, NULL );
+}
+
+int StreamIO_ReadWith( idFile *file, int length, void *dest, int priority, streamIOReader_t reader, void *data ) {
+	return StreamIO_Queue( file, 0, length, dest, priority, reader, data );
 }
 
 streamIOStatus_t StreamIO_Status( int handle ) {
