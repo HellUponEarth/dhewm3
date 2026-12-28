@@ -43,7 +43,6 @@ If you have questions concerning this license or the applicable additional terms
 #include "Mover.h"
 #include "WorldSpawn.h"
 #include "SmokeParticles.h"
-#include "Gore.h"	// Code Modification - Gore
 
 #include "Entity.h"
 
@@ -4810,13 +4809,6 @@ void idEntity::ReadBindFromSnapshot( const idBitMsgDelta &msg ) {
 	if ( bindEntityNum != ENTITYNUM_NONE ) {
 		master = gameLocal.entities[ bindEntityNum ];
 
-		// Code Modification - Network Hardening: binding an entity to itself is a fatal error in InitBind, don't let a server trigger it.
-		if ( master == this ) {
-			gameLocal.Warning( "ReadBindFromSnapshot: entity %d bound to itself, ignored", entityNumber );
-			return;
-		}
-		// End of Code Modification - Network Hardening
-
 		bindOrientated = ( bindInfo >> GENTITYNUM_BITS ) & 1;
 		bindPos = ( bindInfo >> ( GENTITYNUM_BITS + 3 ) );
 		switch( ( bindInfo >> ( GENTITYNUM_BITS + 1 ) ) & 3 ) {
@@ -5385,11 +5377,6 @@ idAnimatedEntity::AddLocalDamageEffect
 ==============
 */
 void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec3 &localOrigin, const idVec3 &localNormal, const idVec3 &localDir, const idDeclEntityDef *def, const idMaterial *collisionMaterial ) {
-	// Code Modification - Network Hardening: jointNum can come from the network ( EVENT_ADD_DAMAGE_EFFECT ) and indexes renderEntity.joints.
-	if ( jointNum < 0 || jointNum >= renderEntity.numJoints || !renderEntity.joints ) {
-		return;
-	}
-	// End of Code Modification - Network Hardening
 	const char *sound, *splat, *decal, *bleed, *key;
 	damageEffect_t	*de;
 	idVec3 origin, dir;
@@ -5462,18 +5449,6 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 		de->type = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, bleed ) );
 		de->time = gameLocal.time;
 	}
-
-	// Code Modification - Gore: with g_gore the same blood the data defines for this surface
-	// sprays around, runs down walls and keeps dripping from the wound. Only surfaces that
-	// have a blood splat (mtr_splat_<type>) take part, so metal and bots stay clean.
-	if ( idGoreManager::Enabled() && *splat != '\0' ) {
-		const idDeclParticle *bleedParticle = NULL;
-		if ( *bleed != '\0' ) {
-			bleedParticle = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, bleed, false ) );
-		}
-		goreManager.WoundHit( this, jointNum, localOrigin, origin, dir, splat, bleedParticle );
-	}
-	// End of Code Modification - Gore
 }
 
 /*

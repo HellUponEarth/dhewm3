@@ -33,9 +33,6 @@ If you have questions concerning this license or the applicable additional terms
 #include "Entity.h"
 #include "Actor.h"
 #include "Projectile.h"
-// Code Modification - Procedural Animation: Spine / head procedural motion layer.
-#include "ProcAnim.h"
-// End of Code Modification - Procedural Animation
 
 /*
 ===============================================================================
@@ -367,9 +364,6 @@ protected:
 	idAngles				lookMin;
 	idAngles				lookMax;
 	idList<jointHandle_t>	lookJoints;
-	// Code Modification - Procedural Animation: Not saved, re-initialized from the spawn args on restore.
-	idProceduralAnim		procAnim;
-	// End of Code Modification - Procedural Animation
 	idList<idAngles>		lookJointAngles;
 	float					eyeVerticalOffset;
 	float					eyeHorizontalOffset;
@@ -621,9 +615,6 @@ protected:
 	void					Event_Burn( void );
 	void					Event_PreBurn( void );
 	void					Event_ClearBurn( void );
-	// Code Modification - Burn Away: every dead enemy burns away (g_burnAllEnemies)
-	void					StartBurnAway( void );
-	// End of Code Modification - Burn Away
 	void					Event_SetSmokeVisibility( int num, int on );
 	void					Event_NumSmokeEmitters( void );
 	void					Event_StopThinking( void );

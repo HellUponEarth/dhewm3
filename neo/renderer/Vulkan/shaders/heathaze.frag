@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Stage 6: replacement of the stock heatHaze, heatHazeWithMask and
 // heatHazeWithMaskAndVertex ARB programs. A scrolled normal map shifts the _currentRender lookup; the

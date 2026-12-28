@@ -48,15 +48,25 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/KeyInput.h"
 #include "framework/EventLoop.h"
 #include "framework/JobSystem.h" // Code Modification - Job System
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/EngineCore.h" // Code Modification - Engine Core
 #include "framework/Launcher.h" // Code Modification - Game Launcher
+#include "framework/OriginalDoom3.h" // Code Modification - Original Doom 3
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
+#include "framework/EngineModule.h" // Code Modification - Engine Modules
+#include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
+#include "framework/Automation.h" // Code Modification - DarkRadiant Link
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
+#include "framework/Benchmark.h"	// Code Modification - Benchmark
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
+#include "renderer/ModelCarve.h" // Code Modification - Carving
 #include "renderer/RenderSystem.h"
 #include "renderer/tr_local.h" // to get swapinterval and refreshrate
 #include "renderer/Vulkan/vk_public.h" // Code Modification - GPU Ray Queries
 #include "framework/PhysicsService.h" // Code Modification - Jolt Physics
+#include "framework/FluidService.h" // Code Modification - Blood Fluid
 #include "tools/compilers/compiler_public.h"
 #include "tools/compilers/aas/AASFileManager.h"
 #include "tools/edit_public.h"
@@ -111,6 +121,10 @@ idCVar com_showAsyncStats( "com_showAsyncStats", "0", CVAR_BOOL|CVAR_SYSTEM|CVAR
 idCVar com_showSoundDecoders( "com_showSoundDecoders", "0", CVAR_BOOL|CVAR_SYSTEM|CVAR_NOCHEAT, "show sound decoders" );
 idCVar com_timestampPrints( "com_timestampPrints", "0", CVAR_SYSTEM, "print time with each console print, 1 = msec, 2 = sec", 0, 2, idCmdSystem::ArgCompletion_Integer<0,2> );
 idCVar com_timescale( "timescale", "1", CVAR_SYSTEM | CVAR_FLOAT, "scales the time", 0.1f, 10.0f );
+// Code Modification - Uncapped Frame Rate
+idCVar com_maxFPS( "com_maxFPS", "0", CVAR_SYSTEM | CVAR_INTEGER | CVAR_ARCHIVE,
+	"with com_uncapFPS: the most frames per second to draw, 0 = no limit. Vsync limits it to the display's rate too", 0, 1000 );
+// End of Code Modification - Uncapped Frame Rate
 idCVar com_makingBuild( "com_makingBuild", "0", CVAR_BOOL | CVAR_SYSTEM, "1 when making a build" );
 idCVar com_updateLoadSize( "com_updateLoadSize", "0", CVAR_BOOL | CVAR_SYSTEM | CVAR_NOCHEAT, "update the load size after loading a map" );
 
@@ -287,7 +301,9 @@ void Com_UpdateTicNumber() {
 			// <=> 1 + timediff / (1000.0 / USERCMD_HZ) // 1000ms in one second
 			// <=> 1 + timediff * (USERCMD_HZ / 1000.0) // USERCMD_HZ = 60;
 			// <=> 1 + timediff * 0.06;
-			int numTics = 1 + timeDiff * 0.06;
+			// Code Modification - Uncapped Frame Rate: in units of the scaled tic length, like nextTicTime below. A frame
+			// that came late in slow motion (timescale 0.1) counted several tics at once and then waited them out.
+			int numTics = 1 + timeDiff * 0.06 * com_timescale.GetFloat();
 			com_ticNumber += numTics;
 
 			// the number of msec per tic can be varied with the timescale cvar
@@ -318,6 +334,35 @@ void Com_UpdateFrameTime() {
 }
 
 // DG: waits until com_ticNumber should be increased and then calls Com_UpdateFrameTime() to make that happen
+// Code Modification - Uncapped Frame Rate: how far the clock is into the given tic, 0 to 1. A tic that is not the
+// newest one (the game is behind, or paused) is over: 1.
+float Com_TicFraction( int tic ) {
+	if ( nextTicTime == 0.0 || tic != com_ticNumber ) {
+		return 1.0f;
+	}
+	const double length = com_preciseFrameLengthMS / com_timescale.GetFloat();
+	const double fraction = 1.0 - ( nextTicTime - Sys_MillisecondsPrecise() ) / length;
+	return (float)( fraction < 0.0 ? 0.0 : ( fraction > 1.0 ? 1.0 : fraction ) );
+}
+
+// com_maxFPS while frames are not tied to the tics
+static void Com_LimitFrameRate() {
+	static double nextFrameTime = 0.0;
+	const int maxFPS = Benchmark_Active() ? 0 : com_maxFPS.GetInteger();	// Code Modification - Benchmark
+	if ( maxFPS <= 0 ) {
+		return;
+	}
+	const double length = 1000.0 / maxFPS;
+	const double now = Sys_MillisecondsPrecise();
+	if ( nextFrameTime > now && nextFrameTime <= now + length ) {
+		Sys_SleepUntilPrecise( nextFrameTime );
+		nextFrameTime += length;
+	} else {
+		nextFrameTime = now + length;	// a slow frame, or the first one
+	}
+}
+// End of Code Modification - Uncapped Frame Rate
+
 void Com_WaitForNextTicStart() {
 	D3P_CPUSampleFn();
 	if ( nextTicTime != 0.0 ) {
@@ -449,6 +494,7 @@ void idCommonLocal::VPrintf( const char *fmt, va_list args ) {
 		return;
 	}
 	// End of Code Modification - Render Thread
+	CrashReport_Heartbeat();	// Code Modification - Crash Reports: work that prints isn't frozen
 
 	// optionally put a timestamp at the beginning of each print,
 	// so we can see how long different init sections are taking
@@ -477,6 +523,12 @@ void idCommonLocal::VPrintf( const char *fmt, va_list args ) {
 		strcat( rd_buffer, msg );
 		return;
 	}
+
+	// Code Modification - DarkRadiant Link: the editor gets the output of the commands it runs
+	if ( automationCapturesPrints ) {
+		Automation_CapturePrint( msg );
+	}
+	// End of Code Modification - DarkRadiant Link
 
 	// echo to console buffer
 	console->Print( msg );
@@ -810,6 +862,7 @@ void idCommonLocal::Error( const char *fmt, ... ) {
 		throw idException( errorMessage );
 	} else {
 		Printf( "********************\nERROR: %s\n********************\n", errorMessage );
+		CrashReport_Fatal( errorMessage );	// Code Modification - Crash Reports
 	}
 
 	if ( cvarSystem->GetCVarBool( "r_fullscreen" ) ) {
@@ -838,6 +891,7 @@ void idCommonLocal::FatalError( const char *fmt, ... ) {
 		idStr::vsnPrintf( threadMsg, sizeof( threadMsg ), fmt, argptr );
 		va_end( argptr );
 		threadMsg[sizeof( threadMsg ) - 1] = '\0';
+		CrashReport_Fatal( threadMsg );	// Code Modification - Crash Reports: this is the thread that failed
 		if ( EngineCore_DeferThreadError( threadMsg, true ) ) {
 			throw idException( threadMsg );
 		}
@@ -870,6 +924,10 @@ void idCommonLocal::FatalError( const char *fmt, ... ) {
 	idStr::vsnPrintf( errorMessage, sizeof(errorMessage), fmt, argptr );
 	va_end( argptr );
 	errorMessage[sizeof(errorMessage)-1] = '\0';
+
+	// Code Modification - Crash Reports: while everything is still there
+	CrashReport_Fatal( errorMessage );
+	// End of Code Modification - Crash Reports
 
 	if ( cvarSystem->GetCVarBool( "r_fullscreen" ) ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "vid_restart partial windowed\n" );
@@ -1003,7 +1061,9 @@ bool idCommonLocal::CommandLineSelectsGame( void ) const {
 		}
 		if ( line.Argc() > 1 ) {
 			const char *cvar = line.Argv( 1 );
-			if ( !idStr::Icmp( cvar, "fs_game" ) || !idStr::Icmp( cvar, "fs_game_base" ) || !idStr::Icmp( cvar, "fs_addons" ) ) {
+			if ( !idStr::Icmp( cvar, "fs_game" ) || !idStr::Icmp( cvar, "fs_game_base" ) || !idStr::Icmp( cvar, "fs_addons" )
+				|| !idStr::Icmp( cvar, "com_originalDoom3" ) // Code Modification - Original Doom 3: lets a shortcut start it directly
+				|| !idStr::Icmp( cvar, "com_gameProfile" ) ) { // Code Modification - Game Profiles: an explicit game choice
 				return true;
 			}
 		}
@@ -1512,7 +1572,7 @@ static void Com_Crash_f( const idCmdArgs &args ) {
 #ifdef __GNUC__
 	__builtin_trap();
 #else
-	* ( int * ) 0 = 0x12345678;
+	* ( volatile int * ) 0 = 0x12345678;	// Code Modification - Crash Reports: without volatile compilers may drop it
 #endif
 }
 
@@ -2519,6 +2579,7 @@ void idCommonLocal::InitCommands( void ) {
 	cmdSystem->AddCommand( "localizeMapsTest", Com_LocalizeMapsTest_f, CMD_FL_SYSTEM, "Create test files that shows which strings will be localized." );
 
 	// build helpers
+	Benchmark_Init();	// Code Modification - Benchmark
 	cmdSystem->AddCommand( "startBuild", Com_StartBuild_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "prepares to make a build" );
 	cmdSystem->AddCommand( "finishBuild", Com_FinishBuild_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "finishes the build process" );
 
@@ -2553,7 +2614,10 @@ void idCommonLocal::PrintLoadingMessage( const char *msg ) {
 	renderSystem->BeginFrame( renderSystem->GetScreenWidth(), renderSystem->GetScreenHeight() );
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 1, 1, declManager->FindMaterial( "splashScreen" ) );
 	int len = strlen( msg );
-	renderSystem->DrawSmallStringExt( ( 640 - len * SMALLCHAR_WIDTH ) / 2, 410, msg, idVec4( 0.0f, 0.81f, 0.94f, 1.0f ), true, declManager->FindMaterial( "textures/bigchars" ) );
+	// Code Modification - Quake 4 Console Font: Quake 4 has no textures/bigchars; its console font is fonts/english/bigchars.
+	const idMaterial *charSet = declManager->FindMaterial( Com_IsQuake4() ? "fonts/english/bigchars" : "textures/bigchars" );
+	renderSystem->DrawSmallStringExt( ( 640 - len * SMALLCHAR_WIDTH ) / 2, 410, msg, idVec4( 0.0f, 0.81f, 0.94f, 1.0f ), true, charSet );
+	// End of Code Modification - Quake 4 Console Font
 	renderSystem->EndFrame( NULL, NULL );
 }
 
@@ -2575,6 +2639,9 @@ idCommonLocal::Frame
 void idCommonLocal::Frame( void ) {
 	D3P_ScopedCPUSample(Common_Frame);
 	try {
+		CrashReport_Frame();	// Code Modification - Crash Reports
+		CrashReport_Phase( "events and commands" );	// Code Modification - Crash Reports
+
 		// DG: update tic number here for ticNumAtStart (used below to decide whether to sleep before next frame)
 		Com_UpdateTicNumber();
 		int ticNumAtStart = com_ticNumber;
@@ -2609,6 +2676,12 @@ void idCommonLocal::Frame( void ) {
 		}
 
 		eventLoop->RunEventLoop();
+
+		// Code Modification - DarkRadiant Link: here, because console commands of the player run at this point too
+		Automation_Frame();
+		Benchmark_Frame();	// Code Modification - Benchmark
+		SlowLog_Frame();	// Code Modification - Slow Frame Log
+		// End of Code Modification - DarkRadiant Link
 
 		// Code Modification - Render Thread: with the render thread, the previous frame's ImGui draw data is
 		// rendered by the back end while the game tics run (inside session->Frame()), so the new ImGui frame
@@ -2679,6 +2752,13 @@ void idCommonLocal::Frame( void ) {
 		if ( com_editors == 0 )
 #endif
 		{
+			CrashReport_Phase( "waiting for the next frame" );	// Code Modification - Crash Reports
+			const double limitStart = Sys_MillisecondsPrecise();	// Code Modification - Slow Frame Log
+			// Code Modification - Uncapped Frame Rate: the next frame starts at once, whether or not a tic is due
+			if ( Com_UncappedFrames() ) {
+				Com_LimitFrameRate();
+			} else
+			// End of Code Modification - Uncapped Frame Rate
 			if ( com_timescale.GetFloat() == 1.0f && GLimp_GetSwapInterval() != 0
 				&& fabsf(60.0f - GLimp_GetDisplayRefresh()) < 1.0f ) {
 				// if we're using vsync and the display is running at about 60Hz, start next tic
@@ -2692,6 +2772,7 @@ void idCommonLocal::Frame( void ) {
 				Com_WaitForNextTicStart();
 			}
 			// else the com_ticNumber has already been updated and it's past time to start the next frame
+			FrameTimes_Add( FRAMETIME_LIMIT, Sys_MillisecondsPrecise() - limitStart );	// Code Modification - Slow Frame Log
 		}
 
 		D3P_FRAMEMARK // tell profiler (tracy) that this is the end of a frame
@@ -2842,6 +2923,15 @@ void idCommonLocal::LoadGameDLL( void ) {
 	if (!fs_game || !fs_game[0])
 		fs_game = BASE_GAMEDIR;
 
+	// Code Modification - Game Profiles: Other games name their library after the game, not the base folder
+	// (Prey's base folder is "base" too, and its library must not be confused with Doom 3's).
+	const gameProfileInfo_t &profileInfo = Com_GameProfileInfo();
+	const char *baseGameLib = profileInfo.gameLibName;
+	if ( !Com_IsDoom3Profile() && ( !fs_game[0] || !idStr::Icmp( fs_game, BASE_GAMEDIR ) || !idStr::Icmp( fs_game, profileInfo.baseGameDir ) ) ) {
+		fs_game = baseGameLib;
+	}
+	// End of Code Modification - Game Profiles
+
 	gameDLL = 0;
 
 	sys->DLL_GetFileName(fs_game, dll, sizeof(dll));
@@ -2864,7 +2954,7 @@ void idCommonLocal::LoadGameDLL( void ) {
 		}
 
 		if ( !gameDLL ) {
-			sys->DLL_GetFileName(BASE_GAMEDIR, dll, sizeof(dll));
+			sys->DLL_GetFileName(baseGameLib, dll, sizeof(dll)); // Code Modification - Game Profiles: was BASE_GAMEDIR
 			LoadGameDLLbyName(dll, s);
 		}
 	}
@@ -2899,6 +2989,27 @@ void idCommonLocal::LoadGameDLL( void ) {
 	gameImport.AASFileManager			= ::AASFileManager;
 	gameImport.collisionModelManager	= ::collisionModelManager;
 	gameImport.jobSystem				= ::jobSystem; // Code Modification - Job System
+
+	// Code Modification - Game Profiles: Refuse a library made for another game before it runs any code
+	// against data it doesn't understand, and hand out the extension lookup.
+	{
+		GetGameProfile_t GetGameProfile = (GetGameProfile_t) Sys_DLL_GetProcAddress( gameDLL, "GetGameProfile" );
+		const int libProfile = GetGameProfile ? GetGameProfile() : GAMEPROFILE_DOOM3;
+		if ( libProfile != Com_GameProfile() ) {
+			Sys_DLL_Unload( gameDLL );
+			gameDLL = 0;
+			common->FatalError( "game library '%s' is for %s, but the engine runs %s (com_gameProfile)", s.c_str(),
+				Com_GameProfileInfo( (gameProfile_t)libProfile ).title, Com_GameProfileInfo().title );
+			return;
+		}
+	}
+	static gameImportEx_t gameImportEx;
+	gameImportEx.version				= GAME_IMPORT_EX_VERSION;
+	gameImportEx.structSize				= sizeof( gameImportEx );
+	gameImportEx.gameProfile			= Com_GameProfile();
+	gameImportEx.GetEngineExtension		= Com_GetEngineExtension;
+	gameImport.importEx					= &gameImportEx;
+	// End of Code Modification - Game Profiles
 
 	gameExport							= *GetGameAPI( &gameImport);
 
@@ -2987,6 +3098,7 @@ int idCommonLocal::AsyncThread(void* arg)
 	idCommonLocal* self = (idCommonLocal*)arg;
 
 	double nextTicTargetMsec = Sys_MillisecondsPrecise();
+	CrashReport_InitThread( "sound" );	// Code Modification - Crash Reports
 
 	while ( self->runAsyncThread ) {
 		D3P_ScopedCPUSample(Async_Frame);
@@ -3296,6 +3408,8 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		// game specific initialization
 		InitGame();
 
+		CrashReport_Init();	// Code Modification - Crash Reports: after the configs set its cvars
+
 		// don't add startup commands if no CD key is present
 #if ID_ENFORCE_KEY
 		if ( !session->CDKeysAreValid( false ) || !AddStartupCommands() ) {
@@ -3351,11 +3465,14 @@ idCommonLocal::Shutdown
 =================
 */
 void idCommonLocal::Shutdown( void ) {
+	CrashReport_Phase( "shutting down" );	// Code Modification - Crash Reports
 	if ( asyncThread.threadHandle != NULL ) {
 		runAsyncThread = false;
 		Sys_DestroyThread( asyncThread );
 		memset( &asyncThread, 0, sizeof(asyncThread) );
 	}
+
+	Automation_Shutdown(); // Code Modification - DarkRadiant Link
 
 	idAsyncNetwork::server.Kill();
 	idAsyncNetwork::client.Shutdown();
@@ -3426,6 +3543,9 @@ idCommonLocal::InitGame
 */
 void idCommonLocal::InitGame( void ) {
 	// initialize the file system
+	// Code Modification - Game Profiles: The profile picks the base folder, so it is fixed before the file system starts.
+	Com_LatchGameProfile();
+
 	fileSystem->Init();
 
 	// initialize the declaration manager
@@ -3486,6 +3606,8 @@ void idCommonLocal::InitGame( void ) {
 	const bool launcherGraphics = Com_ApplyLauncherGraphics();
 	// End of Code Modification - Launcher Graphics
 
+	Com_ApplyOriginalDoom3(); // Code Modification - Original Doom 3: after the configs, before the command line
+
 	// re-override anything from the config files with command line args
 	StartupVariable( NULL, false );
 
@@ -3532,6 +3654,14 @@ void idCommonLocal::InitGame( void ) {
 	uiManager->Init();
 
 	PrintLoadingMessage( common->GetLanguageDict()->GetString( "#str_04350" ) );
+
+	// Code Modification - Engine Modules: game-specific engine code comes up before its game library,
+	// which looks up the module's services while it initializes.
+	FX_Init(); // Code Modification - Quake 4 Effects: engine services come up before modules and the game look them up
+
+	EngineModules_List();
+	EngineModules_Init();
+	// End of Code Modification - Engine Modules
 
 	// load the game dll
 	LoadGameDLL();
@@ -3598,6 +3728,14 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 	// shut down the event loop
 	eventLoop->Shutdown();
 
+	// Code Modification - Blood Fluid: its models belong to the renderer's model manager, which frees them now
+	Fluid_ShutdownService();
+	// End of Code Modification - Blood Fluid
+
+	// Code Modification - Carving Thread: its unfinished meshes live in the renderer's allocators
+	R_ShutdownModelCarver();
+	// End of Code Modification - Carving Thread
+
 	// shut down the renderSystem
 	renderSystem->Shutdown();
 
@@ -3606,6 +3744,9 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 
 	// unload the game dll
 	UnloadGameDLL();
+
+	FX_Shutdown(); // Code Modification - Quake 4 Effects
+	EngineModules_Shutdown(); // Code Modification - Engine Modules
 
 	// dump warnings to "warnings.txt"
 #ifdef DEBUG
@@ -3700,6 +3841,22 @@ bool idCommonLocal::GetAdditionalFunction(idCommon::FunctionType ft, idCommon::F
 			return false;
 #endif
 		// End of Code Modification - Jolt Physics
+
+		// Code Modification - Blood Fluid
+		case idCommon::FT_FluidService:
+			*out_fnptr = (idCommon::FunctionPointer)Fluid_GetService;
+			return true;
+		// End of Code Modification - Blood Fluid
+		// Code Modification - Carving
+		case idCommon::FT_ModelCarver:
+			*out_fnptr = (idCommon::FunctionPointer)R_GetModelCarver;
+			return true;
+		// End of Code Modification - Carving
+		// Code Modification - Blood Kinds
+		case idCommon::FT_SecondFluidService:
+			*out_fnptr = (idCommon::FunctionPointer)Fluid_GetSecondService;
+			return true;
+		// End of Code Modification - Blood Kinds
 
 		default:
 			*out_fnptr = NULL;

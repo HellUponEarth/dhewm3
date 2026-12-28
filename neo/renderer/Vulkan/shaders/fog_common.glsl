@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 7: the froxel grid of the volumetric fog (Wronski 2014). Froxels
 // follow the view's pixels in x and y and are spaced exponentially in view distance between fogParams.z
 // (near) and fogParams.w (far), so close fog gets the most slices. Needs gi_common.glsl and
@@ -12,6 +14,9 @@ float FroxelSliceDistance( float slice ) {
 float FroxelSliceCoord( float w ) {
 	return log( max( w, gc.fogParams.z ) / gc.fogParams.z ) / log( gc.fogParams.w / gc.fogParams.z );
 }
+
+// A froxel nobody can see isn't lit; this extinction marks it, so the history doesn't take it for clear air.
+const float FROXEL_HIDDEN = -1.0;
 
 // Henyey-Greenstein phase function times 4 pi: 1 for isotropic fog, so a fog of density d lit by a light of
 // color c scatters d * c, the same units as a surface lit by that light

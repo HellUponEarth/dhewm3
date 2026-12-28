@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/containers/List.h"
 #include "idlib/containers/StrList.h"	// Code Modification - Blend Layers: blendLayerNames
 #include "idlib/Lexer.h"
+#include "idlib/math/Vector.h"	// Code Modification - Decal Transmittance
 #include "framework/DeclManager.h"
 
 /*
@@ -300,6 +301,18 @@ typedef enum {
 	CONTENTS_AAS_OBSTACLE		= BIT(14),	// used to compile an obstacle into AAS that can be enabled/disabled
 	CONTENTS_FLASHLIGHT_TRIGGER	= BIT(15),	// used for triggers that are activated by the flashlight
 
+	// Code Modification - Quake 4 Support: Quake 4's extra content types, in bits Doom 3 leaves unused.
+	// Only Quake 4 data (game profile quake4) sets them, so Doom 3 content masks never see them.
+	CONTENTS_SIGHTCLIP			= BIT(16),	// blocks AI sight only
+	CONTENTS_LARGESHOTCLIP		= BIT(17),	// blocks large projectiles
+	CONTENTS_SHOTCLIP			= BIT(18),	// blocks projectiles and hitscans
+	CONTENTS_VEHICLECLIP		= BIT(19),	// solid to vehicles
+	CONTENTS_ITEMCLIP			= BIT(22),	// solid to items
+	CONTENTS_FLYCLIP			= BIT(23),	// solid to flying AI
+	CONTENTS_NOTACTICALFEATURES	= BIT(24),	// AAS compiler hint: no tactical features here
+	CONTENTS_PROJECTILECLIP		= BIT(25),	// blocks projectiles but not hitscans (Quake 4 game code adds it to projectile clip masks)
+	// End of Code Modification - Quake 4 Support
+
 	// contents used by utils
 	CONTENTS_AREAPORTAL			= BIT(20),	// portal separating renderer areas
 	CONTENTS_NOCSG				= BIT(21),	// don't cut this brush with CSG operations in the editor
@@ -346,8 +359,9 @@ typedef enum {
 	SURF_NOSTEPS				= BIT(9),	// no footstep sounds
 	SURF_DISCRETE				= BIT(10),	// not clipped or merged by utilities
 	SURF_NOFRAGMENT				= BIT(11),	// dmap won't cut surface at each bsp boundary
-	SURF_NULLNORMAL				= BIT(12)	// renderbump will draw this surface as 0x80 0x80 0x80, which
+	SURF_NULLNORMAL				= BIT(12),	// renderbump will draw this surface as 0x80 0x80 0x80, which
 											// won't collect light from any angle
+	SURF_BOUNCE					= BIT(13)	// Code Modification - Quake 4 Support: projectiles bounce off it
 } surfaceFlags_t;
 
 class idSoundEmitter;
@@ -437,6 +451,11 @@ public:
 	// Code Modification - Mesh Decals: 1 = "meshDecal" keyword, -1 = "noMeshDecal" keyword, 0 = automatic
 	// (see R_MeshDecals_IsDecalMaterial in tr_meshdecals.cpp).
 	int					GetMeshDecalMode( void ) const { return meshDecalMode; }
+	float				GetWetness( void ) const { return wetness; }	// Code Modification - Wet Rooms: "wetness <0-1>", < 0 = not set
+	// Code Modification - Particle Stop At Hit: "particleStopAtHit" keyword, particles of this material vanish at
+	// their first hit with r_vkParticleCollisions instead of bouncing
+	bool				ParticleStopsAtHit( void ) const { return particleStopAtHit; }
+	// End of Code Modification - Particle Stop At Hit
 	// End of Code Modification - Mesh Decals
 
 	// Code Modification - PBR Materials: optional physically based reflectance data, read by the
@@ -451,6 +470,16 @@ public:
 	float				GetPBRRoughness( void ) const { return pbrRoughness; }	// < 0: from the map
 	float				GetPBRMetalness( void ) const { return pbrMetalness; }	// < 0: from the map
 	// End of Code Modification - PBR Materials
+
+	// Code Modification - Decal Transmittance: a lit decal that is a clear, coloured liquid (blood). It has no
+	// colour of its own: light passes it on the way to the surface below and back, so it tints that surface.
+	// An opaque material with it (the 3D blood) reflects like a liquid and gets blood's red from r_vkLiquidBody.
+	// "decalTransmittance <r> <g> <b> <depthMM>" is the light left after depthMM millimetres, "decalThickness
+	// <maxMM>" the thickness where the diffuse map is white (its rgb is the thickness, its alpha the coverage).
+	bool				HasDecalTransmittance( void ) const { return decalThickness > 0.0f && decalTransmittanceDepth > 0.0f; }
+	// optical depth of the way in and out where the diffuse map is white: light left = 2 ^ -( depth * map )
+	idVec3				GetDecalOpticalDepth( void ) const;
+	// End of Code Modification - Decal Transmittance
 
 	// Code Modification - Liquid Overlay: "postProcessOverlay <material>" draws a second material on
 	// the same geometry, sorted as a post process (it can sample _currentRender), while this
@@ -494,17 +523,17 @@ public:
 	const float *		GetGpuDeformParms( void ) const { return gpuDeformParms; }	// amplitude, frequency, height / length
 	// End of Code Modification - GPU Deformation
 
-	// Code Modification - Displacement Tessellation: real geometric depth from a height map, made by the
-	// Vulkan renderer's compute tessellation pass (vk_tessellation.cpp, r_vkTessellation).
-	// "displacementMap <image>" is a height map (red channel, white = high) in the bump map's texture space;
-	// "displacementParms <scale> <bias>" moves a vertex ( height - bias ) * scale world units along its
-	// normal (default 2 and 0.5: mid grey stays on the surface). "noDisplacement" turns it off for the
-	// material, also the automatic use of a "heightmap( image, n )" bump map (r_vkTessAuto).
-	bool				HasDisplacement( void ) const;
-	idImage *			GetDisplacementImage( void ) const;		// NULL when the material has none
-	float				GetDisplacementScale( void ) const;		// world units from height 0 to 1
-	float				GetDisplacementBias( void ) const;		// height that stays on the surface
-	// End of Code Modification - Displacement Tessellation
+	// Code Modification - Texture Relief: real 3D geometry from a texture, built by the Vulkan renderer for map brushes
+	// and patches (vk_relief.cpp, r_vkRelief).
+	// "displacementMap <image>" is a height map (white = high) in the bump map's texture space;
+	// "displacementParms <scale> <bias>": scale is the depth in world units from white to black (default 2), bias the
+	// height that stays on the surface when r_vkReliefOutward is on (default 0.5). Without a displacementMap the
+	// heights are recovered from the normal map (r_vkReliefAuto); "noDisplacement" turns both off.
+	const char *		GetDisplacementImageName( void ) const { return displacementImageName.c_str(); }	// "" = none
+	float				GetDisplacementScale( void ) const { return displacementScale; }
+	float				GetDisplacementBias( void ) const { return displacementBias; }
+	bool				NoDisplacement( void ) const { return noDisplacement; }
+	// End of Code Modification - Texture Relief
 
 						// by default, monsters can have blood overlays placed on them, but this can
 						// be overrided on a per-material basis with the "noOverlays" material command.
@@ -745,34 +774,6 @@ private:
 	bool				blendLight;
 	bool				ambientLight;
 	bool				unsmoothedTangents;
-	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
-	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
-	// Code Modification - PBR Materials
-	idStr				pbrImageName;		// empty = no map
-	mutable idImage *	pbrImage;			// loaded on first use unless r_pbr was on when parsed
-	float				pbrRoughness;		// < 0 = from the map
-	float				pbrMetalness;		// < 0 = from the map
-	// End of Code Modification - PBR Materials
-	// Code Modification - Liquid Overlay
-	idStr						postOverlayName;	// empty = none
-	mutable const idMaterial *	postOverlay;		// looked up on first use, so materials can be in any order
-	mutable bool				postOverlayResolved;
-	// End of Code Modification - Liquid Overlay
-	// Code Modification - Blend Layers
-	idStrList					blendLayerNames;
-	idList<float>				blendLayerScales;
-	float						blendContrast;
-	mutable const idMaterial *	blendLayers[MAX_BLEND_LAYERS];	// looked up on first use, so materials can be in any order
-	mutable bool				blendLayersResolved;
-	// End of Code Modification - Blend Layers
-	// Code Modification - Subsurface Scattering
-	float				subsurfaceStrength;		// < 0 = not set in the material (r_sssAutoMaterials decides), 0 = never
-	float				subsurfaceWidth;		// scale of r_sssWidth
-	idStr				subsurfaceImageName;	// empty = no map
-	mutable idImage *	subsurfaceImage;		// loaded on first use
-	mutable int			subsurfaceAutoGen;		// r_sssAutoMaterials generation the cached match belongs to
-	mutable bool		subsurfaceAutoMatch;
-	// End of Code Modification - Subsurface Scattering
 	bool				hasSubview;			// mirror, remote render, etc
 	bool				allowOverlays;
 
@@ -809,19 +810,56 @@ private:
 	float				gpuDeformParms[3];
 	// End of Code Modification - GPU Deformation
 
-	// Code Modification - Displacement Tessellation (appended, so the game DLLs' view of the earlier
-	// members stays the same)
-	void				ResolveDisplacement( void ) const;
-	idStr				displacementImageName;	// "displacementMap", empty = none (automatic lookup may find one)
-	float				displacementScale;		// < 0 = not set
-	float				displacementBias;		// < 0 = not set
+	// Code Modification - Texture Relief (appended, so the game DLLs' view of the earlier members stays the same)
+	idStr				displacementImageName;	// image program, empty = none
+	float				displacementScale;
+	float				displacementBias;
 	bool				noDisplacement;
-	mutable bool		displacementResolved;	// the image is loaded / the automatic lookup was done
-	mutable int			displacementAutoGen;	// r_vkTessAuto value of the cached lookup, -1 = none yet
-	mutable idImage *	displacementImage;
-	mutable float		displacementAutoScale;	// scale of an automatic height map, from its heightmap() strength
-	mutable bool		displacementIsAuto;
-	// End of Code Modification - Displacement Tessellation
+	// End of Code Modification - Texture Relief
+
+	// Keep everything of ours below refCount: inline accessors like HasSubview() are compiled into game libraries, and
+	// one that was built for dhewm3 would read the wrong member.
+	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
+	float				wetness;			// Code Modification - Wet Rooms
+	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
+	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
+	// Code Modification - PBR Materials
+	idStr				pbrImageName;		// empty = no map
+	mutable idImage *	pbrImage;			// loaded on first use unless r_pbr was on when parsed
+	float				pbrRoughness;		// < 0 = from the map
+	float				pbrMetalness;		// < 0 = from the map
+	// End of Code Modification - PBR Materials
+	// Code Modification - Decal Transmittance
+	idVec3				decalTransmittance;
+	float				decalTransmittanceDepth;	// mm, 0 = not a transmitting decal
+	float				decalThickness;		// mm where the diffuse map is white
+	// End of Code Modification - Decal Transmittance
+	// Code Modification - Liquid Overlay
+	idStr						postOverlayName;	// empty = none
+	mutable const idMaterial *	postOverlay;		// looked up on first use, so materials can be in any order
+	mutable bool				postOverlayResolved;
+	// End of Code Modification - Liquid Overlay
+	// Code Modification - Blend Layers
+	idStrList					blendLayerNames;
+	idList<float>				blendLayerScales;
+	float						blendContrast;
+	mutable const idMaterial *	blendLayers[MAX_BLEND_LAYERS];	// looked up on first use, so materials can be in any order
+	mutable bool				blendLayersResolved;
+	// End of Code Modification - Blend Layers
+	// Code Modification - Subsurface Scattering
+	float				subsurfaceStrength;		// < 0 = not set in the material (r_sssAutoMaterials decides), 0 = never
+	float				subsurfaceWidth;		// scale of r_sssWidth
+	idStr				subsurfaceImageName;	// empty = no map
+	mutable idImage *	subsurfaceImage;		// loaded on first use
+	mutable int			subsurfaceAutoGen;		// r_sssAutoMaterials generation the cached match belongs to
+	mutable bool		subsurfaceAutoMatch;
+	// End of Code Modification - Subsurface Scattering
+
+	// Code Modification - Glass Reflections: cache of R_GlassReflectStage(). At the end, so that the inline
+	// accessors compiled into game libraries keep their offsets.
+public:
+	mutable int			glassStage;
+	// End of Code Modification - Glass Reflections
 };
 
 typedef idList<const idMaterial *> idMatList;

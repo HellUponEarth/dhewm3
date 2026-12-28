@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer: r_vkShowVisBuffer: visibility buffer IDs as colors. 1 colors
 // clusters, 2 triangles, 3 instances; empty pixels stay as they were.

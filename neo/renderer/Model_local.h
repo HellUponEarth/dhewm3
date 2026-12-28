@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "idlib/geometry/JointTransform.h"
 #include "renderer/Model.h"
+#include "renderer/CarveMesh.h"	// Code Modification - Deep Cuts
 
 // Code Modification - Shallow Water Simulation: Needed by the liquid model's height field image.
 class idImage;
@@ -48,6 +49,7 @@ class idRenderModelStatic : public idRenderModel {
 public:
 	// the inherited public interface
 	static idRenderModel *		Alloc();
+	virtual int					GetSurfaceMask( const char *surfaceName ) const;	// Code Modification - Quake 4 Render Options
 
 								idRenderModelStatic();
 	virtual						~idRenderModelStatic();
@@ -144,6 +146,7 @@ protected:
 
 class idMD5Mesh {
 	friend class				idRenderModelMD5;
+	friend class				idModelCarverLocal;	// Code Modification - Carving
 
 public:
 								idMD5Mesh();
@@ -166,6 +169,10 @@ private:
 	int							numTris;			// number of triangles
 	struct deformInfo_s *		deformInfo;			// used to create srfTriangles_t from base frames and new vertexes
 	int							surfaceNum;			// number of the static surface created for this mesh
+	// Code Modification - Carving: carved copies of a model use the weights and the deform info of the meshes
+	// that have no hole. Number of meshes that use them, NULL = only this one
+	mutable int *				shared;
+	// End of Code Modification - Carving
 
 	void						TransformVerts( idDrawVert *verts, const idJointMat *joints );
 	void						TransformScaledVerts( idDrawVert *verts, const idJointMat *joints, float scale );
@@ -175,10 +182,12 @@ private:
 	// unchanged as the original single-threaded path.
 	srfTriangles_t *			PrepareSurfaceForJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents );
 	static void					SkinSurfacesJob( void *data, int begin, int end );
+	friend void					R_MD5_EndSkinBatch( void );	// Code Modification - Parallel Monsters
 	// End of Code Modification - Job System
 };
 
 class idRenderModelMD5 : public idRenderModelStatic {
+	friend class				idModelCarverLocal;	// Code Modification - Carving
 public:
 	virtual void				InitFromFile( const char *fileName );
 	virtual dynamicModel_t		IsDynamicModel() const;
@@ -196,11 +205,31 @@ public:
 	virtual const char *		GetJointName( jointHandle_t handle ) const;
 	virtual const idJointQuat *	GetDefaultPose( void ) const;
 	virtual int					NearestJoint( int surfaceNum, int a, int b, int c ) const;
+	virtual int					GetSurfaceMask( const char *surfaceName ) const;	// Code Modification - Quake 4 Render Options
+
+	// Code Modification - Fast Model Traces: a trace in the space of the model against the joints the entity has now,
+	// without the drawn snapshot. False = can't, the snapshot is needed.
+	bool						TracePose( const struct renderEntity_s *ent, const idVec3 &start, const idVec3 &end, const float radius,
+									struct localTrace_s &hit, const idMaterial *&hitShader, int &hitJoint ) const;
+
+	// Code Modification - Decal Volumes: blood on a body is stored on the rest pose, see DecalVolumes.h
+	void						RestJoint( int joint, float rows[12] ) const;		// in the space of the model
+	void						RestMeshes( idList<struct decalRestMesh_s> &list ) const;	// adds those of all meshes
+	// End of Code Modification - Decal Volumes
 
 private:
 	idList<idMD5Joint>			joints;
 	idList<idJointQuat>			defaultPose;
 	idList<idMD5Mesh>			meshes;
+	// Code Modification - Rest Pose: empty for nearly every model, see idModelCarver::SetRestPose. Relative to the parent,
+	// like defaultPose.
+	idList<idJointQuat>			restPose;
+	const idJointQuat &			RestPose( int joint ) const { return joint < restPose.Num() ? restPose[joint] : defaultPose[joint]; }
+	// End of Code Modification - Rest Pose
+	// Code Modification - Deep Cuts: of a carved model, see CarveMesh.h. The extra joints are the last ones in joints.
+	idList<carveExtra_t>		carveExtras;
+	idList<carveFlap_t>			carveFlaps;
+	// End of Code Modification - Deep Cuts
 
 	void						CalculateBounds( const idJointMat *joints );
 	void						GetFrameBounds( const renderEntity_t *ent, idBounds &bounds ) const;
@@ -363,6 +392,7 @@ public:
 	virtual int					Memory() const;
 
 	float						SofteningRadius( const int stage ) const;	// #3878 soft particles
+	const idDeclParticle *		ParticleSystem( void ) const { return particleSystem; }	// Code Modification - Volumetric Gas
 
 private:
 	void						SetSofteningRadii(); // #3878 soft particles

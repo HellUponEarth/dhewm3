@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Stage 4: screen tiles of the material passes. Every 8x8 pixel tile
 // of the visibility buffer is put into the list of each material type it contains, with its variable
 // rate (VRCS) shading rate; one indirect dispatch per type then shades only its own tiles.

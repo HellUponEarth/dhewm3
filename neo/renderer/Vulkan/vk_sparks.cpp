@@ -1,27 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -70,8 +55,11 @@ idCVar r_vkSparkLife( "r_vkSparkLife", "1.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_
 idCVar r_vkSparkSize( "r_vkSparkSize", "0.22", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "half width of a spark (units)" );
 idCVar r_vkSparkStreak( "r_vkSparkStreak", "0.025", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"length of a spark's streak, in seconds of its flight" );
-idCVar r_vkSparkBrightness( "r_vkSparkBrightness", "6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// Code Modification - Vulkan Renderer Spark Glow: as bright as the embers so they bloom the same way (user,
+// 2026-12-21). New name so an archived 6 doesn't keep the old brightness.
+idCVar r_vkSparkBrightness( "r_vkSparkIntensity", "9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"spark brightness (above 1 they reach the bloom)" );
+// End of Code Modification - Vulkan Renderer Spark Glow
 idCVar r_vkSparkSteps( "r_vkSparkSteps", "8", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "ray segments of a spark's flight", 2, 32 );
 // Code Modification - Vulkan Renderer Sparks Tuning: the first flash (r_vkSparkLight 2.5, 200 units) lit a
 // dark room five times brighter. New names so the archived old values don't keep the old strength.

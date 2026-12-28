@@ -1119,7 +1119,14 @@ static void R_BuildImageCache_f( const idCmdArgs &args ) {
 	idStr uncached;
 	int loaded = 0, skipped = 0;
 	const int numImages = globalImages->images.Num();
+	int lastEvents = Sys_Milliseconds();
 	for ( int i = 0; i < numImages; i++ ) {
+		// the build takes minutes: keep the window answering the OS, so it isn't shown as hung and closed,
+		// and keep the log written as it goes (its tail was lost when the process was ended)
+		if ( Sys_Milliseconds() - lastEvents > 100 ) {
+			Sys_GenerateEvents();
+			lastEvents = Sys_Milliseconds();
+		}
 		idImage *image = globalImages->images[i];
 		if ( image->generatorFunction || image->isPartialImage ) {
 			continue;
@@ -1133,6 +1140,7 @@ static void R_BuildImageCache_f( const idCmdArgs &args ) {
 			if ( ( loaded % 250 ) == 0 ) {
 				common->Printf( "buildImageCache: %d of %d images (%d written, %d already cached)\n", i + 1, numImages,
 					imageLoadStats.cacheWrites, imageLoadStats.cacheHits );
+				fflush( NULL );
 			}
 		}
 		char cacheName[MAX_IMAGE_NAME];

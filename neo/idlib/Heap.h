@@ -410,6 +410,7 @@ public:
 template<class type, int baseBlockSize, int minBlockSize>
 class idDynamicBlockAlloc {
 public:
+	bool							IsFreeBlock( const type *ptr ) const;	// Code Modification - Double Free Guard
 									idDynamicBlockAlloc( void );
 									~idDynamicBlockAlloc( void );
 
@@ -668,6 +669,20 @@ void idDynamicBlockAlloc<type, baseBlockSize, minBlockSize>::Free( type *ptr ) {
 	CheckMemory();
 #endif
 }
+
+// Code Modification - Double Free Guard: a block that is freed twice gets two entries in the tree of free blocks. The first
+// allocation takes one of them, the second one finds the other and crashes on it, long after the mistake and far from it.
+template<class type, int baseBlockSize, int minBlockSize>
+bool idDynamicBlockAlloc<type, baseBlockSize, minBlockSize>::IsFreeBlock( const type *ptr ) const {
+	const idDynamicBlock<type> *block = ( const idDynamicBlock<type> * ) ( ( (const byte *) ptr ) - (int)sizeof( idDynamicBlock<type> ) );
+
+	if ( block->node != NULL ) {
+		return true;
+	}
+	// a free block that became part of its free neighbour is not in the list any more
+	return ( block->prev != NULL && block->prev->next != block ) || ( block->next != NULL && block->next->prev != block );
+}
+// End of Code Modification - Double Free Guard
 
 template<class type, int baseBlockSize, int minBlockSize>
 const char *idDynamicBlockAlloc<type, baseBlockSize, minBlockSize>::CheckMemory( const type *ptr ) const {

@@ -382,6 +382,27 @@ ID_TIME_T idRenderModelStatic::Timestamp() const {
 
 /*
 ================
+idRenderModelStatic::GetSurfaceMask
+
+Code Modification - Quake 4 Render Options: bit i for surface i when its material is named surfaceName
+================
+*/
+int idRenderModelStatic::GetSurfaceMask( const char *surfaceName ) const {
+	int mask = 0;
+	if ( !surfaceName || !surfaceName[0] ) {
+		return 0;
+	}
+	for ( int i = 0; i < surfaces.Num() && i < 32; i++ ) {
+		if ( surfaces[i].shader && !idStr::Icmp( surfaces[i].shader->GetName(), surfaceName ) ) {
+			mask |= 1 << i;
+		}
+	}
+	return mask;
+}
+// End of Code Modification - Quake 4 Render Options
+
+/*
+================
 idRenderModelStatic::NumSurfaces
 ================
 */
@@ -1284,6 +1305,14 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 							color[chan] = 255 * vm->vmap->val[vm->index][chan];
 						}
 					}
+					// Code Modification - Detailed Models: a model may bring its own normals (LightWave's NORM vertex map).
+					// Averaged polygon normals bend the shading of big flat faces next to small bevels.
+					if ( vm->vmap->type == LWID_('N','O','R','M') && vm->vmap->dim == 3 ) {
+						const float *n = vm->vmap->val[vm->index];
+						normal.Set( n[0], n[2], n[1] );
+						normal.FixDegenerateNormal();
+					}
+					// End of Code Modification - Detailed Models
 				}
 
 				// then override with polygon attributes
@@ -1298,6 +1327,14 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 							color[chan] = 255 * vm->vmap->val[vm->index][chan];
 						}
 					}
+					// Code Modification - Detailed Models: a model may bring its own normals (LightWave's NORM vertex map).
+					// Averaged polygon normals bend the shading of big flat faces next to small bevels.
+					if ( vm->vmap->type == LWID_('N','O','R','M') && vm->vmap->dim == 3 ) {
+						const float *n = vm->vmap->val[vm->index];
+						normal.Set( n[0], n[2], n[1] );
+						normal.FixDegenerateNormal();
+					}
+					// End of Code Modification - Detailed Models
 				}
 
 				// find a matching vert

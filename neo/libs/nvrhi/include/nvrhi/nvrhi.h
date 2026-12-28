@@ -769,6 +769,7 @@ namespace nvrhi
         bool isDrawIndirectArgs = false;
         bool isAccelStructBuildInput = false;
         bool isAccelStructStorage = false;
+        bool isScratchMemory = false; // Code Modification - dhewm3 Shared Memory Blocks: for building those
         bool isShaderBindingTable = false;
 
         // A dynamic/upload buffer whose contents only live in the current command list
@@ -1787,6 +1788,9 @@ namespace nvrhi
             MinimizeMemory = 0x10,
             PerformUpdate = 0x20,
 
+            // Code Modification - dhewm3 Opacity Micromaps: instances may use InstanceFlags::DisableOMMs
+            AllowDisableOMMs = 0x40,
+
             // Removes the errors or warnings that NVRHI validation layer issues when a TLAS
             // includes an instance that points at a NULL BLAS or has a zero instance mask.
             // Only affects the validation layer, doesn't translate to Vk/DX12 AS build flags.
@@ -1811,6 +1815,12 @@ namespace nvrhi
             bool trackLiveness = true;
             bool isTopLevel = false;
             bool isVirtual = false;
+            // Code Modification - dhewm3 Ray Tracing Memory: a structure that is only ever the target of a
+            // compacting copy has a size of its own and lives inside a buffer it shares with others
+            IBuffer* storageBuffer = nullptr;
+            uint64_t storageOffset = 0;	// multiple of 256
+            uint64_t storageSize = 0;
+            // End of Code Modification - dhewm3 Ray Tracing Memory
 
             AccelStructDesc& setTopLevelMaxInstances(size_t value) { topLevelMaxInstances = value; isTopLevel = true; return *this; }
             AccelStructDesc& addBottomLevelGeometry(const GeometryDesc& value) { bottomLevelGeometries.push_back(value); isTopLevel = false; return *this; }

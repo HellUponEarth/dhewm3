@@ -170,6 +170,39 @@ typedef struct aasArea_s {
 	idReachability *			rev_reach;			// reachabilities that lead to this area
 } aasArea_t;
 
+// Code Modification - Quake 4 Support: what Quake 4 adds to an area, idAASFile::GetAreaExtra(). Kept out of aasArea_t: the inline
+// functions of idAASFile are compiled into game libraries, and a library that was built for dhewm3 walks through the areas with
+// the original size of that struct.
+typedef struct aasAreaExtra_s {
+	// tactical features in this area (version 1.08 files), indexes into the feature index; both 0 for Doom 3 files
+	int							firstFeature;
+	int							numFeatures;
+	// top of the area volume (bounds[1].z), filled at load for every file
+	float						ceiling;
+	// head of a list the Quake 4 game keeps per area (obstacle avoidance); the engine never reads it
+	struct aasMarker_s *		firstMarker;
+} aasAreaExtra_t;
+// End of Code Modification - Quake 4 Support
+
+// Code Modification - Quake 4 Support: Quake 4 AAS files (version 1.08) carry tactical features,
+// spots an AI can use for cover or to look/shoot over something. Read from the file format:
+//   features <count> { <index> ( <flags> <height> <normal x> <normal y> <x> <y> <z> ) }
+// with the normal stored as two bytes (0..254, 127 = 0) in the horizontal plane.
+typedef struct aasFeature_s {
+	unsigned short				flags;
+	unsigned char				height;
+	unsigned char				normalx;
+	unsigned char				normaly;
+	short						x;
+	short						y;
+	short						z;
+	float						weight;			// scratch score the Quake 4 game writes while picking cover, not in the file
+
+	idVec3						Origin( void ) const { return idVec3( x, y, z ); }
+	idVec3						Normal( void ) const { return idVec3( ( normalx - 127.0f ) / 127.0f, ( normaly - 127.0f ) / 127.0f, 0.0f ); }
+} aasFeature_t;
+// End of Code Modification - Quake 4 Support
+
 // nodes of the bsp tree
 typedef struct aasNode_s {
 	unsigned short				planeNum;			// number of the plane that splits the subspace at this node
@@ -239,6 +272,7 @@ public:
 	int							tt_startCrouching;
 	int							tt_waterJump;
 	int							tt_startWalkOffLedge;
+	bool						generateTacticalFeatures;	// Code Modification - Quake 4 Support: Quake 4 setting
 
 public:
 								idAASSettings( void );
@@ -315,6 +349,15 @@ public:
 
 	const idAASSettings &		GetSettings( void ) const { return settings; }
 
+	// Code Modification - Quake 4 Support: tactical features of Quake 4 AAS files (none in Doom 3 files)
+	aasAreaExtra_t &			GetAreaExtra( int index ) { return areaExtras[index]; }
+	const aasAreaExtra_t &		GetAreaExtra( int index ) const { return areaExtras[index]; }
+	int							GetNumFeatures( void ) const { return features.Num(); }
+	const aasFeature_t &		GetFeature( int index ) const { return features[index]; }
+	int							GetNumFeatureIndexes( void ) const { return featureIndex.Num(); }
+	const aasIndex_t &			GetFeatureIndex( int index ) const { return featureIndex[index]; }
+	// End of Code Modification - Quake 4 Support
+
 	void						SetPortalMaxTravelTime( int index, int time ) { portals[index].maxAreaTravelTime = time; }
 	void						SetAreaTravelFlag( int index, int flag ) { areas[index].travelFlags |= flag; }
 	void						RemoveAreaTravelFlag( int index, int flag ) { areas[index].travelFlags &= ~flag; }
@@ -350,6 +393,11 @@ protected:
 	idList<aasIndex_t>			portalIndex;
 	idList<aasCluster_t>		clusters;
 	idAASSettings				settings;
+	// Code Modification - Quake 4 Support: appended so earlier members keep their offsets
+	idList<aasFeature_t>		features;
+	idList<aasIndex_t>			featureIndex;
+	idList<aasAreaExtra_t>		areaExtras;			// one for each of areas
+	// End of Code Modification - Quake 4 Support
 };
 
 #endif /* !__AASFILE_H__ */

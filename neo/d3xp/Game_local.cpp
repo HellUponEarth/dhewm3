@@ -50,9 +50,6 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Licensee.h" // DG: for ID__DATE__
 
 #include "Game_local.h"
-#include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
-#include "RemasterHud.h"	// Code Modification - Remaster HUD
-#include "Gore.h"	// Code Modification - Gore
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
 
@@ -78,7 +75,6 @@ idUserInterfaceManager *	uiManager = NULL;
 idDeclManager *				declManager = NULL;
 idAASFileManager *			AASFileManager = NULL;
 idCollisionModelManager *	collisionModelManager = NULL;
-idJobSystem *				jobSystem = NULL; // Code Modification - Job System
 idCVar *					idCVar::staticVars = NULL;
 
 idCVar com_forceGenericSIMD( "com_forceGenericSIMD", "0", CVAR_BOOL|CVAR_SYSTEM, "force generic platform independent SIMD" );
@@ -160,7 +156,6 @@ extern "C" ID_GAME_API gameExport_t *GetGameAPI( gameImport_t *import ) {
 		declManager					= import->declManager;
 		AASFileManager				= import->AASFileManager;
 		collisionModelManager		= import->collisionModelManager;
-		jobSystem					= import->jobSystem; // Code Modification - Job System: NULL-safe, see framework/JobSystem.h
 	}
 
 	// set interface pointers used by idLib
@@ -199,7 +194,6 @@ void TestGameAPI( void ) {
 	testImport.declManager				= ::declManager;
 	testImport.AASFileManager			= ::AASFileManager;
 	testImport.collisionModelManager	= ::collisionModelManager;
-	testImport.jobSystem				= ::jobSystem; // Code Modification - Job System
 
 	testExport = *GetGameAPI( &testImport );
 }
@@ -429,8 +423,6 @@ void idGameLocal::Init( void ) {
 
 	//debugger support
 	common->GetAdditionalFunction( idCommon::FT_UpdateDebugger,( idCommon::FunctionPointer * ) &updateDebuggerFnPtr,NULL);
-
-	gameJolt.Init();	// Code Modification - Jolt Physics
 
 }
 
@@ -1086,9 +1078,6 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	if ( !sameMap ) {
 		mapFile->RemovePrimitiveData();
 	}
-
-	// Code Modification - Jolt Physics: the map's collision models are loaded: build the physics world
-	gameJolt.BeginMap();
 }
 
 /*
@@ -1669,11 +1658,6 @@ idGameLocal::MapClear
 ===========
 */
 void idGameLocal::MapClear( bool clearClients ) {
-	// Code Modification - Gore: running blood effects belong to the old map
-	goreManager.Clear();
-	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
-	// End of Code Modification - Gore
-
 	int i;
 
 	for( i = ( clearClients ? 0 : MAX_CLIENTS ); i < MAX_GENTITIES; i++ ) {
@@ -1740,8 +1724,6 @@ void idGameLocal::MapShutdown( void ) {
 	}
 
 	pvs.Shutdown();
-
-	gameJolt.EndMap();	// Code Modification - Jolt Physics
 
 	clip.Shutdown();
 	idClipModel::ClearTraceModelCache();
@@ -2586,10 +2568,6 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		// sort the active entity list
 		SortActiveEntityList();
 
-		// Code Modification - Jolt Physics: step the rigid bodies before the entities read their new state
-		gameJolt.RunFrame();
-		// End of Code Modification - Jolt Physics
-
 		timer_think.Clear();
 		timer_think.Start();
 
@@ -2661,10 +2639,6 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 
 		// service any pending events
 		idEvent::ServiceEvents();
-
-		// Code Modification - Gore: blood drops, wall runs and drips (g_gore)
-		goreManager.Think();
-		// End of Code Modification - Gore
 
 #ifdef _D3XP
 		// service pending fast events

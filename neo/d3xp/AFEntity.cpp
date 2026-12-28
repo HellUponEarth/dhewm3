@@ -35,7 +35,6 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 #include "Fx.h"
 #include "SmokeParticles.h"
-#include "Gore.h"	// Code Modification - Gore
 
 #include "AFEntity.h"
 
@@ -1253,9 +1252,6 @@ void idAFEntity_Gibbable::Gib( const idVec3 &dir, const char *damageDefName ) {
 		if ( gameLocal.time > gameLocal.GetGibTime() ) {
 			gameLocal.SetGibTime( gameLocal.time + GIB_DELAY );
 			SpawnGibs( dir, damageDefName );
-			// Code Modification - Gore: a burst of blood and a pool under the body (g_gore)
-			goreManager.GibBurst( this, dir, *damageDef );
-			// End of Code Modification - Gore
 			renderEntity.noShadow = true;
 			renderEntity.shaderParms[ SHADERPARM_TIME_OF_DEATH ] = gameLocal.time * 0.001f;
 			StartSound( "snd_gibbed", SND_CHANNEL_ANY, 0, false, NULL );

@@ -52,6 +52,7 @@ public:
 
 	void	EmitToCurrentView( float modelMatrix[16], bool depthHack );
 	void	EmitFullScreen();
+	void	AverageColor( idVec3 &color ) const;	// Code Modification - Glowing Screens: of all that was drawn, 0 = black
 
 	// these calls are forwarded from the renderer
 	void	SetColor( float r, float g, float b, float a );

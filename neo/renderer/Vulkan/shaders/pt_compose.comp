@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Stage 10: the path traced lit image: the denoised diffuse
 // illumination times the diffuse albedo, plus the denoised specular radiance, darkened by the material's
@@ -28,13 +30,13 @@ void main() {
 		return;
 	}
 	PTSurface s = LoadSurface( pixel );
-	vec3 emissive = texelFetch( gEmissive, pixel, 0 ).rgb;
+	vec3 emissive = ToLinear( texelFetch( gEmissive, pixel, 0 ).rgb );	// Code Modification - Linear Light
 	if ( s.unlit ) {
 		imageStore( litImage, pixel, vec4( emissive, 1.0 ) );
 		return;
 	}
 	vec3 albedoD = max( DiffuseAlbedo( s ), vec3( 0.01 ) );
 	vec3 lit = texelFetch( denoisedDiffuse, pixel, 0 ).rgb * albedoD + texelFetch( denoisedSpecular, pixel, 0 ).rgb;
-	imageStore( litImage, pixel, vec4( max( lit, vec3( 0.0 ) ) * s.occlusion + emissive, 1.0 ) );
+	imageStore( litImage, pixel, vec4( max( lit, vec3( 0.0 ) ) * ToLinear( s.occlusion ) + emissive, 1.0 ) );
 }
 // End of Code Modification - Vulkan Renderer Stage 10

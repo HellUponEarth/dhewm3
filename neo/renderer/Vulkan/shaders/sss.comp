@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Stage 12: separable screen space subsurface scattering for skin
 // (r_sss), the OpenGL post-process pass on the Vulkan lit image. After Jimenez et al., "Separable

@@ -601,6 +601,11 @@ int idAASFileLocal::MaxTreeDepth( void ) const {
 	int depth, maxDepth;
 
 	depth = maxDepth = 0;
+	// Code Modification - Quake 4 Support: Quake 4 ships placeholder .aas files with no nodes at all
+	if ( nodes.Num() <= 1 ) {
+		return 0;
+	}
+	// End of Code Modification - Quake 4 Support
 	MaxTreeDepth_r( 1, depth, maxDepth );
 	return maxDepth;
 }

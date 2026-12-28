@@ -458,12 +458,12 @@ This is the same as in idListWindow
 */
 void idEditWindow::InitScroller( bool horizontal )
 {
-	const char *thumbImage = "guis/assets/scrollbar_thumb.tga";
-	const char *barImage = "guis/assets/scrollbarv.tga";
+	const char *thumbImage = GUI_AssetName( "guis/assets/scrollbar_thumb.tga" ); // Code Modification - Quake 4 GUI Assets
+	const char *barImage = GUI_AssetName( "guis/assets/scrollbarv.tga" ); // Code Modification - Quake 4 GUI Assets
 	const char *scrollerName = "_scrollerWinV";
 
 	if (horizontal) {
-		barImage = "guis/assets/scrollbarh.tga";
+		barImage = GUI_AssetName( "guis/assets/scrollbarh.tga" ); // Code Modification - Quake 4 GUI Assets
 		scrollerName = "_scrollerWinH";
 	}
 

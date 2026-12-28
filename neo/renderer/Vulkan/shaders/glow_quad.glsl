@@ -1,9 +1,9 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Code Modification - Vulkan Renderer Particles: the glowing streaks of the GPU embers and sparks. Needs a
 // float buffer named vertexes (the quads' idDrawVerts) before it.
 
-#ifndef HAVE_DRAWVERT_FLOATS	// rt_shadow.glsl has it too
-const uint DRAWVERT_FLOATS = 15u;	// idDrawVert: xyz, st, normal, 2 tangents, color (60 bytes)
-#endif
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
 
 uint Hash( uint x ) {
 	// lowbias32 (Chris Wellons), the same as VK_Embers_Hash

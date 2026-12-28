@@ -140,6 +140,30 @@ typedef struct srfTriangles_s {
 	struct vertCache_s *		ambientCache;			// idDrawVert
 	struct vertCache_s *		lightingCache;			// lightingCache_t
 	struct vertCache_s *		shadowCache;			// shadowCache_t
+
+	// Code Modification - Texture Relief: brush or patch geometry of a map (.proc), gets real depth from its texture.
+	// Last member: the game DLLs know this struct.
+	bool						mapGeometry;
+	bool						propGeometry;			// the same for a surface of a static model in the level (vk_relief.cpp sets it)
+	// End of Code Modification - Texture Relief
+	// Code Modification - Double Free Guard: these fill padding, the size and the other offsets stay
+	bool						borrowedVerts;			// verts belong to another surface and are never freed with this one
+	bool						borrowedIndexes;		// the same for indexes
+	bool						freed;					// R_FreeStaticTriSurf() has it already
+	// End of Code Modification - Double Free Guard
+	// Code Modification - GPU Skinning: not NULL = the vertexes are posed on the graphics card. verts is out of date
+	// until R_MD5_PoseOnCpu() was called (renderer/GpuSkinning.h).
+	struct md5Pose_t *			pose;
+	// End of Code Modification - GPU Skinning
+	// Code Modification - Dense Mesh Decals: bounds of every few triangles, made by the first decal on a detailed surface
+	// (renderer/ModelDecal.cpp). NULL on all others.
+	struct decalClusters_s *	decalClusters;
+	// End of Code Modification - Dense Mesh Decals
+	// Code Modification - GPU Blood Fluid: not 0 = the real mesh was made on the graphics card (renderer/Vulkan/vk_fluid.cpp)
+	// and this is its name there. verts and indexes are one empty triangle, so everything that reads them has something to
+	// read; bounds are the real ones.
+	unsigned int				gpuMesh;
+	// End of Code Modification - GPU Blood Fluid
 } srfTriangles_t;
 
 typedef idList<srfTriangles_t *> idTriList;
@@ -312,6 +336,12 @@ public:
 	// Writing to and reading from a demo file.
 	virtual void				ReadFromDemoFile( class idDemoFile *f ) = 0;
 	virtual void				WriteToDemoFile( class idDemoFile *f ) = 0;
+
+	// Code Modification - Quake 4 Render Options: Quake 4 hides model parts by name through
+	// renderEntity_t::q4.suppressSurfaceMask. Returns the mask bits of the surfaces (MD5: meshes, by mesh
+	// index) whose material has this name. Appended last so the existing vtable order is unchanged.
+	virtual int					GetSurfaceMask( const char *surfaceName ) const = 0;
+	// End of Code Modification - Quake 4 Render Options
 };
 
 #endif /* !__MODEL_H__ */

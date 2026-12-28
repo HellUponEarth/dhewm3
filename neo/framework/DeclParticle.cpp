@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld.h"
 
 #include "framework/DeclParticle.h"
+#include "renderer/Vulkan/vk_particles.h"	// Code Modification - Volumetric Gas
 
 struct ParticleParmDesc {
 	const char *name;
@@ -1301,6 +1302,14 @@ Vertex order is:
 int idParticleStage::CreateParticle( particleGen_t *g, idDrawVert *verts ) const {
 	idVec3	origin;
 
+	// Code Modification - Volumetric Gas: the game's smoke (idSmokeParticles) comes through here one particle at a time,
+	// so it can become gas without a change to the game library
+	const int gasStage = VK_Gas_TakeSmoke( this, g );
+	if ( gasStage == VK_GAS_STAGE_HIDDEN ) {
+		return 0;
+	}
+	// End of Code Modification - Volumetric Gas
+
 	verts[0].Clear();
 	verts[1].Clear();
 	verts[2].Clear();
@@ -1318,6 +1327,12 @@ int idParticleStage::CreateParticle( particleGen_t *g, idDrawVert *verts ) const
 	ParticleTexCoords( g, verts );
 
 	int	numVerts = ParticleVerts( g, origin, verts );
+
+	// Code Modification - Volumetric Gas: the picture drifts with the gas around it
+	if ( gasStage >= 0 && numVerts > 0 ) {
+		VK_Gas_MoveSmokeSprite( this, g, verts, numVerts );
+	}
+	// End of Code Modification - Volumetric Gas
 
 	if ( animationFrames <= 1 ) {
 		return numVerts;
