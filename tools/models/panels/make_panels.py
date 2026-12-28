@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Builds the wall panels: python3 make_panels.py WORKDIR [scale] [panel ...]
 
 Same steps and Python packages as ../props/build.py, the files end up in WORKDIR/mod. No game data is read. The engine
@@ -37,8 +39,8 @@ def z_minwall4(v, P, c):
 def z_stewall3b(v, P, c):
     q = lambda *r: px(P, *r, s=8); o = full(c, P); f = P[:, 0]
     o[q(72, -30, 952, 220)] = lin(82, 88, 96); o[q(72, 541, 952, 606)] = lin(80, 86, 94); o[q(70, 606, 954, 732)] = lin(200, 199, 174); o[q(72, 806, 952, 948)] = lin(120, 115, 82); o[q(72, 948, 952, 1050)] = lin(78, 84, 92)
-    b = q(72, 734, 952, 804); o = np.where(b[:, None], lin(86, 83, 70)+(lin(152, 148, 128)-lin(86, 83, 70))*stripes(P, 6.4, 1.0), o); o[q(472, 733, 552, 754) & (f > -.98)] = lin(18, 128, 166)
-    o[q(85, 232, 139, 271) & (f > -1.2)] = lin(186, 132, 44); n = q(899, 232, 943, 271) & (f > -1.2); o[n] = lin(186, 182, 176); o[n & (P[:, 2] > 128-242/8)] = lin(*RED); return o
+    b = q(72, 734, 952, 804); o = np.where(b[:, None], lin(86, 83, 70)+(lin(152, 148, 128)-lin(86, 83, 70))*stripes(P, 6.4, 1.0), o); o[q(472, 733, 552, 754) & (f > -.42)] = lin(18, 128, 166)
+    o[q(85, 232, 139, 271) & (f > -.3)] = lin(186, 132, 44); n = q(899, 232, 943, 271) & (f > -.3); o[n] = lin(186, 182, 176); o[n & (P[:, 2] > 128-242/8)] = lin(*RED); return o
 def z_skpanel8(v, P, c):
     q = lambda *r: px(P, *r, s=8); o = full(c, P); o[q(39, 596, 129, 611) & (P[:, 0] > -.5)] = lin(176, 180, 176); o[q(39, 613, 143, 647) & (P[:, 0] > -.5)] = lin(26, 104, 108); return o
 def z_mcityc12(v, P, c):
@@ -74,7 +76,7 @@ PANELS = {
         decals=[('MIXOM', '+x', 15.4, 6.2, 3.0, T), ('E-13', '+x', 9.0, 25.95, 1.6, W), ('4 x 118 KV', '+x', 24.6, 25.95, 1.2, W)]+[('%02d' % (k+1), '+x', 20, 143.2-31.9*k-1.2, 3.4, T) for k in range(4)]),
     'mcityc5': dict(looks={'': ([MC+'mcityc5'], (120, 124, 120), (118, 118, 114))}, zones=z_mcityc5, rusty=1.6,
         decals=[('CAUTION', '+x', 18.6, 80.4, 1.1, BLACK), ('AIR 05', '+x', 15, 100.6, .9, BLACK), ('HIGH VOLTAGE', '+x', 49.3, 100.8, .75, RED), ('PRESS TO OPEN', '+x', 31.7, 99, .9, W), ('MIXOM', '+x', 50, 18, 2.2, (70, 74, 74))]),
-    'mcityc2': dict(looks={'': ([MC+'mcityc2'], (112, 119, 118), (100, 105, 110))}, zones=z_mcityc2, rusty=1.6),
+    'mcityc2': dict(looks={'': ([MC+'mcityc2'], (112, 119, 118), (150, 156, 162))}, zones=z_mcityc2, rusty=1.6),
     'mcityc12': dict(looks={'': ([MC+'mcityc12'], (100, 108, 102), (94, 92, 90))}, zones=z_mcityc12, rusty=2.0,
         decals=[('MIXOM', '+x', 44, 124.7, 2.1, T), ('CAUTION', '+x', 32, 38.9, 1.8, BLACK), ('NO STEP', '+x', 32, 36.6, 1.0, BLACK), ('DUCT 12', '+x', 32, 28.1, 1.6, BLACK), ('8-10', '+x', 13, 68, 3.0, (150, 156, 150))]),
     'enwall8a3': dict(looks={'': ([EN+'enwall8a3', EN+'enwall8a6'], GREY, (84, 80, 58)), 'a': ([EN+'enwall8a'], (92, 92, 72), (84, 80, 58)), '_br': ([EN+'enwall8a4'], (112, 94, 64), (92, 78, 54))}, zones=z_shutter, rusty=1.8),
@@ -87,17 +89,18 @@ PANELS = {
     'sopanel20': dict(size=(32, 128), solid=False, looks={'': ([BW+'sopanel20', 'textures/ice/sopanel20_ice'], (108, 110, 110), (72, 75, 82))}, zones=z_sopanel20, rusty=1.2, decals=[('▲ ! ▲', '+x', 23.5, 92.4, 1.7, RED), ('||| | || | |||', '+x', 23.5, 90.3, 1.1, BLACK), ('▲', '+x', 7.4, 17.4, 1.7, BLACK)]),
     'sopanel21': dict(size=(32, 128), solid=False, looks={'': ([BW+'sopanel21'], (120, 122, 120), STEEL), '_y': ([BW+'sopanel21_y'], (84, 82, 52), (74, 76, 78))}, zones=z_sopanel21, rusty=1.2, decals=[('▲ ! ▲', '+x', 8.2, 35.6, 1.2, RED), ('||| |||', '+x', 23.6, 35.4, 1.1, BLACK)]),
     'girder': dict(size=(32, 32), res=1024, looks={'': (['textures/base_trim/sgirder1a'], (98, 92, 62), (104, 62, 42))}, rusty=3),
-    'skpanel8': dict(make=('columns', 'skpanel8'), size=(32, 128), looks={'': ([BW+'skpanel8'], (88, 100, 94), (108, 120, 122))}, zones=z_skpanel8, rusty=1.6),
-    'minwall4': dict(make=('columns', 'minwall4'), size=(32, 128), looks={'': ([MC+'minwall4', BW+'minwall4'], (142, 147, 145), (104, 110, 114))}, zones=z_minwall4, rusty=1.6,
+    'skpanel8': dict(make=('columns', 'skpanel8'), size=(32, 128), looks={'': ([BW+'skpanel8'], (88, 100, 94), (152, 166, 168))}, zones=z_skpanel8, rusty=1.6),
+    'minwall4': dict(make=('columns', 'minwall4'), size=(32, 128), looks={'': ([MC+'minwall4', BW+'minwall4'], (142, 147, 145), (148, 154, 158))}, zones=z_minwall4, rusty=1.6,
         decals=[('MIXOM', '+x', 16, 66.9, 3.4, (66, 70, 74)), ('AIR 04', '+x', 16, 18.3, 2.2, (66, 70, 74))]),
     'stecolumn1a': dict(make=('columns', 'stecolumn1a'), size=(32, 128), looks={'': ([MC+'stecolumn1a'], (136, 140, 112), (88, 94, 100))}, rusty=1.8,
         decals=[('UAC TM 4403', '+x', 16, 7.0, 2.5, (206, 206, 196)), ('REGULATIONS REQUIRE', '+x', 16, 3.6, 1.35, (190, 190, 180))]),
-    'stewall3b': dict(make=('columns', 'stewall3b'), size=(128, 128), looks={'': ([MC+'stewall3b', BW+'stewall3b'], (134, 143, 138), (96, 102, 108))}, zones=z_stewall3b, rusty=1.8,
+    'stewall3b': dict(make=('columns', 'stewall3b'), size=(128, 128), looks={'': ([MC+'stewall3b', BW+'stewall3b'], (134, 143, 138), (136, 142, 148))}, zones=z_stewall3b, rusty=1.8,
         decals=[('MIXOM', '+x', 64, 43.9, 4.2, (150, 148, 128)), ('TURN TO CLOSE', '+x', 64, 23.2, 2.3, (186, 182, 156)), ('LIFT OUT', '+x', 33, 5.4, 2.8, (186, 188, 184)), ('LIFT OUT', '+x', 95, 5.4, 2.8, (186, 188, 184)), ('▲ ! ▲', '+x', 14, 96.8, 1.7, BLACK), ('NO STEP', '+x', 26, 66.0, 1.2, W)]),
     'grate2': dict(make=('columns', 'grate2'), size=(64, 64), res=1024, ceiling=True, looks={'': ([BF+'sflgrate2'], (84, 76, 68), (88, 80, 72))}, rusty=3),
     'grate4': dict(make=('columns', 'grate4'), size=(64, 64), res=1024, ceiling=True, looks={'': ([BF+'sflpanel4a'], (76, 74, 72), (82, 80, 76))}, rusty=3),
     'cover6': dict(make=('columns', 'cover6'), size=(64, 64), res=1024, ceiling=True, looks={'': ([BF+'sflpanel6'], (78, 70, 62), (102, 95, 86))}, rusty=3),
     'cover7': dict(make=('columns', 'cover7'), size=(64, 128), res=1024, ceiling=True, looks={'': ([BF+'sflpanel7'], (78, 70, 62), (102, 95, 86))}, rusty=3),
+    'open_grate': dict(make=('columns', 'open_grate'), size=(32, 32), res=1024, entities=True, keys='\tnoShadows\n', cuts=[], looks={'': ([BF+'sflgratetrans1'], (74, 73, 71), (82, 81, 78))}, rusty=2.6),
     'girder4': dict(make=('beams', 'girder4'), size=(128, 32), cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([MC+'mchangar4'], (84, 80, 66), (120, 117, 108))}, rusty=3),
     'support5': dict(make=('beams', 'support5'), size=(128, 64), cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([MC+'mchangar5'], (88, 82, 68), (120, 116, 106))}, rusty=3),
     'post20': dict(make=('beams', 'post20'), size=(32, 128), looks={'': ([EN+'enwall20a'], (104, 62, 36), (82, 77, 70))}, rusty=3),
@@ -118,7 +121,7 @@ def decls():
     mtr = skin = ''
     for n, p in PANELS.items():
         for v in p['looks']:
-            mtr += 'd3r_models/city/%s%s\n{\n\tnoDisplacement\n\tbumpmap\td3r_models/city/%s_n.tga\n\tdiffusemap\td3r_models/city/%s%s_d.tga\n\tpbrMap\td3r_models/city/%s_orm.tga\n}\n\n' % (n, v, n, n, v, n)
+            mtr += 'd3r_models/city/%s%s\n{\n\tnoDisplacement\n%s\tbumpmap\td3r_models/city/%s_n.tga\n\tdiffusemap\td3r_models/city/%s%s_d.tga\n\tpbrMap\td3r_models/city/%s_orm.tga\n}\n\n' % (n, v, p.get('keys', ''), n, n, v, n)
             if v: skin += 'skin skins/d3r/%s%s\n{\n\td3r_models/city/%s\td3r_models/city/%s%s\n}\n\n' % (n, v, n, n, v)
     for d, t in (('materials', mtr), ('skins', skin)):
         os.makedirs('mod/'+d, exist_ok=True); open('mod/%s/00_d3r_panels.%s' % (d, 'mtr' if d == 'materials' else 'skin'), 'w', newline='\n').write('// D3R models: wall panels, written by tools/models/panels/make_panels.py\n\n'+t)
@@ -130,7 +133,7 @@ def placements(folder):
             for n, p in PANELS.items():
                 for v, (pictures, _, _) in p['looks'].items():
                     if bool(p.get('step') or p.get('ceiling')) != new: continue
-                    for m in pictures: f.write('%s {\n\tmodel\t%s\n%s\tsize\t%g %g\n%s}\n' % (m, props.PROPS[n]['path'], '\tskin\t%s\n' % props.PROPS[n]['skins'][v] if v else '', *p['size'], '\tstep\t1\n\tentities\t1\n' if p.get('step') else '\tceiling\t1\n' if new else '\tlettering\t1\n' if any(any(ch.isalpha() for ch in d[0]) for d in p.get('decals', ())) else ''))
+                    for m in pictures: f.write('%s {\n\tmodel\t%s\n%s\tsize\t%g %g\n%s}\n' % (m, props.PROPS[n]['path'], '\tskin\t%s\n' % props.PROPS[n]['skins'][v] if v else '', *p['size'], '\tstep\t1\n\tentities\t1\n' if p.get('step') else '\tceiling\t1\n' if new else '\tentities\t1\n' if p.get('entities') else '\tlettering\t1\n' if any(any(ch.isalpha() for ch in d[0]) for d in p.get('decals', ())) else ''))
 
 def main():
     if len(sys.argv) < 2: sys.exit(__doc__)
