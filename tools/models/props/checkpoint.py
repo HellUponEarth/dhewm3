@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Body scanner of Mars City's security checkpoint. Faces +y, right half, mirrored at x = 0.
 It is modelled as a straight column, z along its length, and then bent forwards over the visitor: straight up to z = 88, a quarter circle around y = 42, z = 88, then level"""
 import bmesh
@@ -79,7 +81,7 @@ def scanner():
     P += [bevel(loft('foot', [[(x, y, z) for x, y in rr(-45.4+i, BACK, 45.4-i, FRONT+1.8-i, 1.2)] for z, i in ((-7, 0), (-3.2, 0), (-2.4, .8))], 'rubber'), .15, 2, 30)]+[bolt((x, FRONT+.9, -4.6), Y, .8, .5, 'steel') for x in (14, 30)]
     # screen pods: barrel through the column, dark swivel ring, head turned towards the visitor
     c, n = Vector((32.6, 20.5, 65)), Vector((-math.sin(math.radians(19)), math.cos(math.radians(19)), 0)); ring = lambda q, m, seg=64, at=(35.2, 0, 65), ax=Y: (lambda F: loft('r', [[Vector(at)+Vector(ax)*h+(F@Vector((r*math.cos(a), r*math.sin(a), 0))) for a in [2*math.pi*i/seg for i in range(seg)]] for r, h in q], m))(Vector(Z).rotation_difference(Vector(ax)).to_matrix())
-    pod = ring([(26, BACK), (27, BACK+1), (27, -3), (26.4, -2.4), (26.4, -1.6), (27, -1), (27, 6.4), (26.2, 7.4), (23, 7.8)], 'paint'); cut(pod, channel(-13.4)); P.append(pod)
+    pod = ring([(26, BACK), (27, BACK+1), (27, -3), (26.4, -2.4), (26.4, -1.6), (27, -1), (27, 6.4), (26.2, 7.4), (23, 7.8)], 'paint'); cut(pod, channel(-30, 24.3)); P.append(pod)   # a little wider than the shell's channel, or the two would share its floor
     P += [ring([(21.5, 7.2), (21.5, 9.2), (20.2, 10.4), (19, 10.6)], 'steel', at=(38.4, 0, 65)), ring([(17.6, 9.8), (18.4, 10.6), (18.4, 12.4), (17.4, 13.0)], 'rubber', at=(36.6, 0, 65))]+[bolt((35.2+24.9*math.cos(a), 7.3, 65+24.9*math.sin(a)), Y, .75, .5) for a in [math.radians(k) for k in (-78, -52, -26, 0, 26, 52, 78)]]
     b = c-n*8.4; P.append(ring([(12.4, 0), (14.2, .8), (15.1, 2.2), (15.1, 4.2), (14.7, 4.5), (14.7, 5.1), (15.1, 5.4), (15.1, 7.7), (14.6, 8.6), (13.9, 8.9), (13.3, 8.6), (13.1, 7.6)], 'paint', 72, b, n)); P.append(ring([(13.2, 7.4), (13.2, 7.7)], 'dark', 48, b, n))
     P += [disc(b+n*3.2+Vector((0, 0, s*15.0)), Vector((0, 0, s)), 1.6, .7, 'steel', .15, 24) for s in (-1, 1)]+[hose('lead', [(48, 9.8, 52), (50, 13, 51), (48.4, 16.2, 53), (44.6, 16.4, 56)], .75, 'rubber', 10, 8), hose('lead', [(51, 9.6, 54.4), (53, 13.4, 53.6), (50.6, 16.8, 55.8), (45.8, 17, 58)], .55, 'rubber', 10, 8)]

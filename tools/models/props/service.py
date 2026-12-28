@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Folded service arm that hangs from the ceiling of Mars City's reception. Right half, mirrored at x = 0; front is +y"""
 from kit import *
 from office import rr, X, Y, Z

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Ceiling fan: grille with its motor, and the blades as a model of their own so that they can turn. Both face +x (out of the ceiling) and have the fan's axis as x.
 The gaps are open and every part is closed, so light and its shadows pass between the blades."""
 from kit import *

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The big hangar door: frame, its four leaves and the caged tube lamp of the Mars City hangar.
 Doors face +x with y across. The leaves keep the originals' outlines, because the game derives how far they slide from their size."""
 from kit import *
