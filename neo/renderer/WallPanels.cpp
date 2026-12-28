@@ -615,7 +615,7 @@ void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, in
 		if ( !model ) {
 			continue;
 		}
-		wallPanel_t p;
+		wallPanel_t p = {};	// these stand still and have no light
 		const idVec3 normal( 0.0f, 0.0f, 1.0f ), back = -top.front;
 		p.model = model;
 		p.skin = def->skin.empty() ? NULL : declManager->FindSkin( def->skin.c_str() );
