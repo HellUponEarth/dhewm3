@@ -608,6 +608,12 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	vLight->held = light->parms.lightId >= 100 && light->parms.lightId < 100 + 32;	// LIGHTID_VIEW_MUZZLE_FLASH + client number
 	vLight->lampRadius = R_LampRadius( light->parms, light->lightShader, vLight->flashlight );
 	// End of Code Modification - Lamp Sizes
+	// Code Modification - Turning Fans: ten units above the blades, a lamp of the usual size would leave no shadow of them on the floor
+	vLight->shafts = light->shafts;
+	if ( vLight->shafts > 0.0f ) {
+		vLight->lampRadius = 0.3f;
+	}
+	// End of Code Modification - Turning Fans
 	// Code Modification - Light Reach: once per light, and again when it moves or its lamp changes size
 	if ( r_vkLightAreas.GetBool() && light->world ) {
 		const float radius = VK_LampRadius( vLight );

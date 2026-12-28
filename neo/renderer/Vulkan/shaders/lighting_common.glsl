@@ -14,7 +14,7 @@ struct Light {
 	vec4	projectQ;
 	vec4	falloff;			// s of the falloff image (t = 0.5)
 	vec4	origin;				// xyz: globalLightOrigin, w: radius of the lamp for soft shadows (Code Modification - Lamp Sizes)
-	vec4	color;				// rgb: stage color * r_lightScale
+	vec4	color;				// rgb: stage color * r_lightScale, w: shafts, what the air scatters of this light on top of the fog, per unit
 	uint	projectionTexture;	// bindless slot | sampler << 24
 	uint	falloffTexture;
 	uint	flags;				// LIGHT_*

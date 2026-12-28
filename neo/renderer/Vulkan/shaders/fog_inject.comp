@@ -81,6 +81,25 @@ vec4 FroxelHistory( vec3 p ) {
 	return vec4( 0.0, 0.0, 0.0, FROXEL_HIDDEN );
 }
 
+// Code Modification - Turning Fans: how much of a light with shafts gets to a froxel. A blade's shadow is about as wide as
+// a froxel, so a single ray made its edge a staircase: four, one in each quarter of the froxel. They move on every frame
+// by a sequence that fills the quarter evenly (R3), the history adds them up; plain random numbers left blotches.
+float ShaftVisibility( uvec3 f, vec3 target, uint mask ) {
+	uint h = ( f.x * 73856093u ) ^ ( f.y * 19349663u ) ^ ( f.z * 83492791u );
+	h = ( h ^ ( h >> 15u ) ) * 747796405u;
+	h ^= h >> 14u;
+	vec3 start = vec3( h & 1023u, ( h >> 10u ) & 1023u, ( h >> 20u ) & 1023u ) / 1024.0;
+	float lit = 0.0;
+	for ( uint i = 0u; i < 4u; i++ ) {
+		vec3 r = fract( start + float( ( lc.options.y & 255u ) * 4u + i ) * vec3( 0.8191725, 0.6710436, 0.5497005 ) );
+		vec3 at = vec3( f ) + vec3( ( vec2( i & 1u, i >> 1u ) + r.xy ) * 0.5, r.z );
+		vec2 ndc = vec2( at.x / float( gc.fogGrid.x ) * 2.0 - 1.0, 1.0 - at.y / float( gc.fogGrid.y ) * 2.0 );
+		lit += TraceShadowMask( ReconstructPosition( ndc, FroxelSliceDistance( at.z ) ), target, mask );
+	}
+	return lit * 0.25;
+}
+// End of Code Modification - Turning Fans
+
 void main() {
 	uvec3 f = gl_GlobalInvocationID;
 	if ( any( greaterThanEqual( f, gc.fogGrid.xyz ) ) ) {
@@ -110,6 +129,9 @@ void main() {
 
 	float density = gc.fogParams.x;
 	vec3 inScatter = vec3( 0.0 );
+	vec3 shafts = vec3( 0.0 );	// Code Modification - Turning Fans
+	bool hasShafts = false;		// also in the shadow of a blade
+	vec3 middle = ReconstructPosition( ndc, FroxelSliceDistance( float( f.z ) + 0.5 ) );
 	int cell = LightGridCell( p );
 	if ( cell >= 0 && density > 0.0 ) {
 		uint base = uint( cell ) * ( gc.gridParams.y + 1u );
@@ -118,30 +140,37 @@ void main() {
 		uint maxShadowed = ( gc.fogGrid.w & FOG_SHADOWS ) != 0u ? uint( gc.fogParams2.w ) : 0u;
 		for ( uint i = 0u; i < count; i++ ) {
 			Light l = lights[lightGrid[base + 1u + i]];
-			vec3 light = LightColorAt( l, p );
+			// Code Modification - Turning Fans: shafts keep less of the past, which would show the jitter of p as a chess board
+			bool shaftLight = l.color.w > 0.0;
+			vec3 at = shaftLight ? middle : p;
+			// End of Code Modification - Turning Fans
+			vec3 light = LightColorAt( l, at );
 			// Even 1000 units of fog in this light would add less than a quarter of what a display can show: no shadow ray
 			// for that. Thin fog has many such lights, at the edges of their volumes.
-			if ( max( light.r, max( light.g, light.b ) ) * density * 1000.0 <= 0.001 ) {
+			if ( max( light.r, max( light.g, light.b ) ) * ( density + l.color.w ) * 1000.0 <= 0.001 ) {
 				continue;
 			}
 			if ( ( l.flags & LIGHT_AMBIENT ) != 0u ) {
 				inScatter += light;
 				continue;
 			}
-			vec3 ld = normalize( l.origin.xyz - p );
+			vec3 ld = normalize( l.origin.xyz - at );
 			light *= PhaseHG4Pi( dot( -ld, -toEye ), gc.fogParams.y );
 			if ( ( l.flags & LIGHT_NO_SHADOWS ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
 				// Code Modification - Volumetric Gas: a light at the eye (the flashlight) always gets its ray. It had to
 				// queue with the others, so its beam vanished wherever enough lights overlapped
-				bool atEye = distance( l.origin.xyz, lc.viewOrigin.xyz ) < 64.0 && maxShadowed > 0u;
+				bool atEye = ( distance( l.origin.xyz, lc.viewOrigin.xyz ) < 64.0 || shaftLight ) && maxShadowed > 0u;	// Turning Fans: + shaftLight
 				if ( traced >= maxShadowed && !atEye ) {
 					continue;	// an unshadowed shaft would shine through walls: leave it out
 				}
 				traced += atEye ? 0u : 1u;
 				// End of Code Modification - Volumetric Gas
-				light *= TraceShadowMask( p, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
+				uint mask = ShadowMaskOfLight( l.flags );	// Code Modification - Quake 4 Vulkan: casters by light
+				light *= shaftLight ? ShaftVisibility( f, l.origin.xyz, mask ) : TraceShadowMask( p, l.origin.xyz, mask );	// Turning Fans: + shaftLight
+				hasShafts = hasShafts || shaftLight;
 			}
 			inScatter += light;
+			shafts += light * l.color.w;	// Code Modification - Turning Fans
 		}
 	}
 	if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
@@ -149,7 +178,7 @@ void main() {
 		vec3 up = vec3( 0.0, 0.0, 1.0 );
 		inScatter += 0.5 * ( SampleIrradianceVolumes( p, up, toEye ) + SampleIrradianceVolumes( p, -up, toEye ) ) * gc.fogParams2.x;
 	}
-	vec4 result = vec4( inScatter * density, density );
+	vec4 result = vec4( inScatter * density + shafts, density );	// Code Modification - Turning Fans: + shafts
 	// Code Modification - Volumetric Gas: beyond gas.march.y the ray march leaves the smoke to the fog
 	if ( gas.counts.x > 0u && w > gas.march.y ) {
 		ivec3 block = ivec3( floor( p / ( gas.cell.x * 8.0 ) ) );
@@ -160,9 +189,11 @@ void main() {
 	}
 	// End of Code Modification - Volumetric Gas
 
-	vec4 prev = FroxelHistory( p );
+	vec4 prev = FroxelHistory( hasShafts ? middle : p );	// Turning Fans: + middle
 	if ( prev.a >= 0.0 ) {
-		result = mix( result, prev, gc.fogParams2.y );
+		// Code Modification - Turning Fans: the usual share of the past would smear the shadows of the blades into an even cone
+		result = mix( result, prev, hasShafts ? min( gc.fogParams2.y, 0.6 ) : gc.fogParams2.y );
+		// End of Code Modification - Turning Fans
 	}
 	imageStore( froxels, ivec3( f ), Broken( result ) ? vec4( 0.0 ) : result );	// Code Modification - Broken Values
 }
