@@ -36,7 +36,7 @@ older gore pack without the fluid's material brings back the original blood effe
 Wounds, spilled guts, torn off parts and gibbed bodies pour real fluid: particles that fly, pool,
 run down walls and stairs, hang from ceilings until they drip, and flow over doors, lifts and corpses. Wherever
 it touches, it leaves the blood decals above, which stay after the fluid has dried. Wounds follow their
-bone, pour, and spray in pulses until the body has run dry, dead or alive. `neo/framework/fluid/FluidSim.*` is the simulation and the surface mesh,
+bone, pour in thin streams, and spray in short spurts until the body has run dry, dead or alive. `neo/framework/fluid/FluidSim.*` is the simulation and the surface mesh,
 `neo/framework/FluidService.*` its threads and render models, `neo/game/BloodFluid.*` the wounds. It needs
 the material `d3remaster/gore/fluid` of the current gore pack; with an older pack it stays off and says so in
 the console.
@@ -45,6 +45,8 @@ the console.
 |---|---|---|
 | `g_bloodFluid` | 1 | 3D blood on (needs `g_gore`) |
 | `g_bloodFluidPour` | 0.5 | how much a wound pours; grows with the square root of the gore amount too |
+| `r_bloodDropSize` | 0.5 | size of the drops, so how thick streams are; 1.2 = the thick blood of the first versions. Changing it removes the blood that is there |
+| `r_vkLiquidBody` | 0.28 | brightness of the blood's red, on the 3D blood and all stains; lower = darker |
 | `g_bloodFluidMaxDrops` | 8192 | particles at most; when it gets full, the oldest resting blood dries up at once (its decals stay) |
 | `r_vkBloodFluid` | 1 | 1 = the graphics card simulates the blood, 0 = the processor. The same look; changing it removes the blood that is there |
 | `r_vkBloodFluidMs` | 3 | ms per frame the graphics card may spend on it; above that the particle limit goes down by itself |
