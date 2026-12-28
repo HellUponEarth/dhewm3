@@ -380,11 +380,6 @@ typedef struct viewLight_s {
 	// be obscured by geometry.  This allows us to skip shadows from non-visible objects
 	bool					viewSeesGlobalLightOrigin;
 
-	// if !viewInsideLight, the corresponding bit for each of the shadowFrustum
-	// projection planes that the view is on the negative side of will be set,
-	// allowing us to skip drawing the projected caps of shadows if we can't see the face
-	int						viewSeesShadowPlaneBits;
-
 	idVec3					globalLightOrigin;			// global light origin used by backend
 	idPlane					lightProject[4];			// light project used by backend
 	idPlane					fogPlane;					// fog plane for backend fog volume rendering
@@ -393,9 +388,7 @@ typedef struct viewLight_s {
 	const float	*			shaderRegisters;			// shader registers used by backend
 	idImage *				falloffImage;				// falloff image used by backend
 
-	const struct drawSurf_s	*globalShadows;				// shadow everything
 	const struct drawSurf_s	*localInteractions;			// don't get local shadows
-	const struct drawSurf_s	*localShadows;				// don't shadow local Surfaces
 	const struct drawSurf_s	*globalInteractions;		// get shadows from everything
 	const struct drawSurf_s	*translucentInteractions;	// get shadows from everything
 
@@ -993,13 +986,7 @@ extern idCVar r_useEntityScissors;		// 1 = use custom scissor rectangle for each
 extern idCVar r_useInteractionCulling;	// 1 = cull interactions
 extern idCVar r_useInteractionScissors;	// 1 = use a custom scissor rectangle for each interaction
 extern idCVar r_useFrustumFarDistance;	// if != 0 force the view frustum far distance to this distance
-extern idCVar r_useShadowCulling;		// try to cull shadows from partially visible lights
 extern idCVar r_usePreciseTriangleInteractions;	// 1 = do winding clipping to determine if each ambiguous tri should be lit
-extern idCVar r_useTurboShadow;			// 1 = use the infinite projection with W technique for dynamic shadows
-extern idCVar r_useExternalShadows;		// 1 = skip drawing caps when outside the light volume
-extern idCVar r_useOptimizedShadows;	// 1 = use the dmap generated static shadow volumes
-extern idCVar r_useShadowVertexProgram;	// 1 = do the shadow projection in the vertex program on capable cards
-extern idCVar r_useShadowProjectedCull;	// 1 = discard triangles outside light volume before shadowing
 extern idCVar r_useDeferredTangents;	// 1 = don't always calc tangents after deform
 extern idCVar r_useCachedDynamicModels;	// 1 = cache snapshots of dynamic models
 extern idCVar r_useTwoSidedStencil;		// 1 = do stencil shadows in one pass with different ops on each side
@@ -1072,8 +1059,6 @@ extern idCVar r_showDominantTri;		// draw lines from vertexes to center of domin
 extern idCVar r_showTextureVectors;		// draw each triangles texture (tangent) vectors
 extern idCVar r_showLights;				// 1 = print light info, 2 = also draw volumes
 extern idCVar r_showLightCount;			// colors surfaces based on light count
-extern idCVar r_showShadows;			// visualize the stencil shadow volumes
-extern idCVar r_showShadowCount;		// colors screen based on shadow volume depth complexity
 extern idCVar r_showLightScissors;		// show light scissor rectangles
 extern idCVar r_showEntityScissors;		// show entity scissor rectangles
 extern idCVar r_showInteractionFrustums;// show a frustum for each interaction
@@ -1100,8 +1085,6 @@ extern idCVar r_singleLight;			// suppress all but one light
 extern idCVar r_singleEntity;			// suppress all but one entity
 extern idCVar r_singleArea;				// only draw the portal area the view is actually in
 extern idCVar r_singleSurface;			// suppress all but one surface on each entity
-extern idCVar r_shadowPolygonOffset;	// bias value added to depth test for stencil shadow drawing
-extern idCVar r_shadowPolygonFactor;	// scale value for stencil shadow drawing
 
 extern idCVar r_jitter;					// randomly subpixel jitter the projection matrix
 extern idCVar r_lightSourceRadius;		// for soft-shadow sampling
@@ -1335,8 +1318,6 @@ void R_LinkLightSurf( const drawSurf_t **link, const srfTriangles_t *tri, const 
 
 bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting );
 bool R_CreateLightingCache( const idRenderEntityLocal *ent, const idRenderLightLocal *light, srfTriangles_t *tri );
-void R_CreatePrivateShadowCache( srfTriangles_t *tri );
-void R_CreateVertexProgramShadowCache( srfTriangles_t *tri );
 
 /*
 ============================================================
@@ -1587,6 +1568,8 @@ typedef enum {
 
 TR_STENCILSHADOWS
 
+// Code Modification - Original Shadows Removed: the game never builds a shadow volume, its shadows are ray traced. dmap still
+// writes them into the .proc file, for the engines that need them
 "facing" should have one more element than tri->numIndexes / 3, which should be set to 1
 
 ============================================================
@@ -1595,7 +1578,6 @@ TR_STENCILSHADOWS
 void R_MakeShadowFrustums( idRenderLightLocal *def );
 
 typedef enum {
-	SG_DYNAMIC,		// use infinite projections
 	SG_STATIC,		// clip to bounds
 	SG_OFFLINE		// perform very time consuming optimizations
 } shadowGen_t;
@@ -1603,27 +1585,6 @@ typedef enum {
 srfTriangles_t *R_CreateShadowVolume( const idRenderEntityLocal *ent,
 									 const srfTriangles_t *tri, const idRenderLightLocal *light,
 									 shadowGen_t optimize, srfCullInfo_t &cullInfo );
-
-/*
-============================================================
-
-TR_TURBOSHADOW
-
-Fast, non-clipped overshoot shadow volumes
-
-"facing" should have one more element than tri->numIndexes / 3, which should be set to 1
-calling this function may modify "facing" based on culling
-
-============================================================
-*/
-
-srfTriangles_t *R_CreateVertexProgramTurboShadowVolume( const idRenderEntityLocal *ent,
-									 const srfTriangles_t *tri, const idRenderLightLocal *light,
-									 srfCullInfo_t &cullInfo );
-
-srfTriangles_t *R_CreateTurboShadowVolume( const idRenderEntityLocal *ent,
-									 const srfTriangles_t *tri, const idRenderLightLocal *light,
-									 srfCullInfo_t &cullInfo );
 
 /*
 ============================================================

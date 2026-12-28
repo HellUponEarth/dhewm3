@@ -557,14 +557,6 @@ void idInteraction::FreeSurfaces( void ) {
 				}
 				sint->lightTris = NULL;
 			}
-			if ( sint->shadowTris ) {
-				// if it doesn't have an entityDef, it is part of a prelight
-				// model, not a generated interaction
-				if ( this->entityDef ) {
-					R_FreeStaticTriSurf( sint->shadowTris );
-					sint->shadowTris = NULL;
-				}
-			}
 			R_FreeInteractionCullInfo( sint->cullInfo );
 		}
 
@@ -702,7 +694,6 @@ int idInteraction::MemoryUsed( void ) {
 		surfaceInteraction_t *inter = &surfaces[i];
 
 		total += R_TriSurfMemory( inter->lightTris );
-		total += R_TriSurfMemory( inter->shadowTris );
 	}
 
 	return total;
@@ -1171,9 +1162,6 @@ void R_ShowInteractionMemory_f( const idCmdArgs &args ) {
 	int lightTris = 0;
 	int lightTriVerts = 0;
 	int lightTriIndexes = 0;
-	int shadowTris = 0;
-	int shadowTriVerts = 0;
-	int shadowTriIndexes = 0;
 
 	for ( int i = 0; i < tr.primaryWorld->entityDefs.Num(); i++ ) {
 		idRenderEntityLocal	*def = tr.primaryWorld->entityDefs[i];
@@ -1206,11 +1194,6 @@ void R_ShowInteractionMemory_f( const idCmdArgs &args ) {
 					lightTriVerts += srf->lightTris->numVerts;
 					lightTriIndexes += srf->lightTris->numIndexes;
 				}
-				if ( srf->shadowTris ) {
-					shadowTris++;
-					shadowTriVerts += srf->shadowTris->numVerts;
-					shadowTriIndexes += srf->shadowTris->numIndexes;
-				}
 			}
 		}
 	}
@@ -1218,5 +1201,4 @@ void R_ShowInteractionMemory_f( const idCmdArgs &args ) {
 	common->Printf( "%i entities with %i total interactions totalling %ik\n", entities, interactions, total / 1024 );
 	common->Printf( "%i deferred interactions, %i empty interactions\n", deferredInteractions, emptyInteractions );
 	common->Printf( "%5i indexes %5i verts in %5i light tris\n", lightTriIndexes, lightTriVerts, lightTris );
-	common->Printf( "%5i indexes %5i verts in %5i shadow tris\n", shadowTriIndexes, shadowTriVerts, shadowTris );
 }
