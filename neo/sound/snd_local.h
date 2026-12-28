@@ -84,6 +84,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/UsercmdGen.h"
 #include "sound/efxlib.h"
 #include "sound/sound.h"
+#include "sound/snd_raytrace.h"	// Code Modification - Ray Traced Sound
 
 // demo sound commands
 typedef enum {
@@ -297,6 +298,7 @@ public:
 
 	void				Clear();
 	float				FadeDbAt44kHz( int current44kHz );
+	void				FadeTo( float to, int start44kHz, int length44kHz );	// Code Modification - Horror Director
 };
 
 class SoundFX {
@@ -437,6 +439,7 @@ public:
 	bool				paused;					// DG: currently paused, but generally still playing - for when menu is open etc
 
 	bool				disallowSlow;
+	float				q4Pitch;				// Code Modification - Game Profiles: Quake 4 pitch shift, 1 = none
 
 };
 
@@ -474,6 +477,8 @@ public:
 	// used for save games
 	virtual	int			Index( void ) const;
 
+	virtual void		Hush( const s_channelType channel, float to, float over );	// Code Modification - Horror Director
+
 	//----------------------------------------------
 
 	void				Clear( void );
@@ -506,6 +511,11 @@ public:
 	float				distance;					// in meters, this may be the straight-line distance, or
 													// it may go through a chain of portals.  If there
 													// is not an open-portal path, distance will be > maxDistance
+	// Code Modification - Ray Traced Sound: what the rays found out about the way from this emitter to the listener
+	bool				portalBlocked;				// the portal chain goes through a closed door or a window
+	idList<idVec3>		portalPoints;				// where it leaves each area, the emitter's own first
+	emitterAcoustics_t	acoustics;
+	// End of Code Modification - Ray Traced Sound
 
 	// a single soundEmitter can have many channels playing from the same point
 	idSoundChannel		channels[SOUND_MAX_CHANNELS];
@@ -522,6 +532,12 @@ public:
 	// last generated value
 	int					ampTime;
 	float				amplitude;
+
+	// Code Modification - Horror Director
+	bool				hushed;						// has a setting of its own, otherwise the world's counts
+	s_channelType		hushChannel;
+	idSoundFade			hush;
+	// End of Code Modification - Horror Director
 };
 
 
@@ -554,6 +570,10 @@ public:
 typedef struct soundPortalTrace_s {
 	int		portalArea;
 	const struct soundPortalTrace_s	*prevStack;
+	// Code Modification - Ray Traced Sound
+	bool	blocked;		// a closed door on the way to the next area
+	idVec3	point;			// where the sound leaves this area
+	// End of Code Modification - Ray Traced Sound
 } soundPortalTrace_t;
 
 class idSoundWorldLocal : public idSoundWorld {
@@ -612,6 +632,12 @@ public:
 	virtual void			SetSlowmo( bool active );
 	virtual void			SetSlowmoSpeed( float speed );
 	virtual void			SetEnviroSuit( bool active );
+	// Code Modification - Horror Director
+	virtual void			Hush( float to, float over );
+	virtual void			EndHush( float over );
+	int						HushStart( void ) const;
+	float					HushDb( idSoundEmitterLocal *sound, const idSoundChannel *chan, int current44kHz );
+	// End of Code Modification - Horror Director
 
 	//=======================================
 
@@ -649,6 +675,11 @@ public:
 	bool					listenerAreFiltersInitialized;
 	ALuint					listenerFilters[2]; // 0 - direct; 1 - send.
 	float					listenerSlotReverbGain;
+	// Code Modification - Ray Traced Sound
+	idSoundTracer *			tracer;				// NULL until s_rayTracing is on for the first time
+	bool					tracedReverb;		// mixer: the effect slot holds the tracer's reverb
+	bool					tracedFilters;		// mixer: sources may have the tracer's filter
+	// End of Code Modification - Ray Traced Sound
 
 	int						gameMsec;
 	int						game44kHz;
@@ -669,6 +700,8 @@ public:
 	bool					slowmoActive;
 	float					slowmoSpeed;
 	bool					enviroSuitActive;
+
+	idSoundFade				hush;				// Code Modification - Horror Director
 };
 
 /*
@@ -806,6 +839,10 @@ public:
 
 	idEFXFile				EFXDatabase;
 	bool					efxloaded;
+	// Code Modification - Quake 4 Support: Quake 4 maps name an EFX preset per portal area in
+	// maps/<map>.reverb instead of shipping efxs/<map>.efx; index = area number, "" = none
+	idList<idStr>			q4AreaReverbs;
+	// End of Code Modification - Quake 4 Support
 							// latches
 	static bool				useEFXReverb;
 							// mark available during initialization, or through an explicit test

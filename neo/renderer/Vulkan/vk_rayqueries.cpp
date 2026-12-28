@@ -1,27 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -108,7 +93,7 @@ typedef struct {
 	const void *			setKey[8];
 } vkRaySlot_t;
 
-static struct {
+static struct vkRayQueryState_t {	// Code Modification - Static Struct Names: a named type (was anonymous): MSVC gave this and vk_relief.cpp's anonymous vkrq one shared constructor, which never built the answers map (crash in VK_RayQueries_Poll)
 	bool							initialized;
 	nvrhi::ShaderHandle				shader;
 	nvrhi::BindingLayoutHandle		layout;
@@ -337,7 +322,7 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 static void VK_RayQueries_Poll( void ) {
 	for ( int i = 0; i < VK_RAY_SLOTS; i++ ) {
 		vkRaySlot_t &s = vkrq.slots[i];
-		if ( s.busy && s.submitted && vkr.device->pollEventQuery( s.query ) ) {
+		if ( s.busy && s.submitted && VK_PollEventQuery( s.query, NULL ) ) {	// Code Modification - Crash Reports: the wait for the frame reports a lost device
 			VK_RayQueries_Collect( s );
 		}
 	}

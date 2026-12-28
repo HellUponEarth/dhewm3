@@ -29,6 +29,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 
 #include "sound/snd_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
+#include "framework/FileSystem.h" // Code Modification - Quake 4 Support
 #include <limits.h>
 
 #ifdef ID_DEDICATED
@@ -321,6 +323,22 @@ void SoundSystemRestart_f( const idCmdArgs &args ) {
 	soundSystem->SetMute( false );
 }
 
+// Code Modification - Ray Traced Sound
+/*
+===============
+SoundTraceInfo_f
+===============
+*/
+static void SoundTraceInfo_f( const idCmdArgs &args ) {
+	const idSoundWorldLocal *sw = soundSystemLocal.currentSoundWorld;
+	if ( !sw || !sw->tracer || !idSoundTracer::IsEnabled() ) {
+		common->Printf( "ray traced sound is off (s_rayTracing 1 turns it on in a level)\n" );
+		return;
+	}
+	sw->tracer->PrintInfo( sw );
+}
+// End of Code Modification - Ray Traced Sound
+
 // DG: make this function callable from idSessionLocal::Frame() without having to
 // change the public idSoundSystem interface - that would break mod DLL compat,
 // and this is not relevant for gamecode.
@@ -341,6 +359,7 @@ initialize the sound system
 */
 void idSoundSystemLocal::Init() {
 	common->Printf( "----- Initializing OpenAL -----\n" );
+	idSoundTracer::UpdateConfig();	// Code Modification - Ray Traced Sound
 
 	isInitialized = false;
 	muted = false;
@@ -553,6 +572,7 @@ void idSoundSystemLocal::Init() {
 	cmdSystem->AddCommand( "listSoundDecoders", ListSoundDecoders_f, CMD_FL_SOUND, "list active sound decoders" );
 	cmdSystem->AddCommand( "reloadSounds", SoundReloadSounds_f, CMD_FL_SOUND|CMD_FL_CHEAT, "reloads all sounds" );
 	cmdSystem->AddCommand( "testSound", TestSound_f, CMD_FL_SOUND | CMD_FL_CHEAT, "tests a sound", idCmdSystem::ArgCompletion_SoundName );
+	cmdSystem->AddCommand( "soundTraceInfo", SoundTraceInfo_f, CMD_FL_SOUND, "ray traced sound: shows the traced level, the room and every sound's way to the listener" );	// Code Modification - Ray Traced Sound
 	cmdSystem->AddCommand( "s_restart", SoundSystemRestart_f, CMD_FL_SOUND, "restarts the sound system" );
 }
 
@@ -1229,6 +1249,7 @@ void idSoundSystemLocal::BeginLevelLoad() {
 		EFXDatabase.Clear();
 		efxloaded = false;
 	}
+	q4AreaReverbs.Clear(); // Code Modification - Quake 4 Support
 }
 
 /*
@@ -1253,6 +1274,46 @@ void idSoundSystemLocal::EndLevelLoad( const char *mapstring ) {
 	efxname += mapname;
 
 	efxloaded = EFXDatabase.LoadFile( efxname );
+
+	// Code Modification - Quake 4 Support: without a per-map .efx, use Quake 4's preset library
+	// (efxs/default.efx) and the map's area -> preset table (maps/<map>.reverb):
+	//   reverb { { <area> <presetName> } ... }
+	if ( !efxloaded && Com_IsQuake4() ) {
+		idStr reverbName( mapstring );
+		reverbName.SetFileExtension( ".reverb" );
+		char *text = NULL;
+		if ( fileSystem->ReadFile( reverbName, (void **)&text ) > 0 && text ) {
+			idLexer src( text, idStr::Length( text ), reverbName, LEXFL_NOSTRINGCONCAT | LEXFL_NOFATALERRORS | LEXFL_ALLOWPATHNAMES );
+			idToken token;
+			if ( src.ExpectTokenString( "reverb" ) && src.ExpectTokenString( "{" ) ) {
+				while ( src.ReadToken( &token ) && token != "}" ) {
+					if ( token != "{" ) {
+						continue;
+					}
+					int area = src.ParseInt();
+					src.ReadToken( &token );
+					if ( area >= 0 && area < 65536 && token != "}" ) {
+						while ( q4AreaReverbs.Num() <= area ) {
+							q4AreaReverbs.Append( "" );
+						}
+						q4AreaReverbs[area] = token;
+						src.ReadToken( &token );
+					}
+					while ( token != "}" && src.ReadToken( &token ) ) {
+					}
+				}
+			}
+			fileSystem->FreeFile( text );
+			if ( q4AreaReverbs.Num() ) {
+				efxname = "efxs/default.efx";
+				efxloaded = EFXDatabase.LoadFile( efxname );
+				if ( !efxloaded ) {
+					q4AreaReverbs.Clear();
+				}
+			}
+		}
+	}
+	// End of Code Modification - Quake 4 Support
 
 	if ( efxloaded ) {
 		common->Printf("sound: found %s\n", efxname.c_str() );

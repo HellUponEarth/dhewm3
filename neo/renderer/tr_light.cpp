@@ -29,16 +29,40 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include "idlib/math/Interpolate.h"
 #include "framework/Game.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
+#include "framework/Session.h"	// Code Modification - Monster Crowds
 #include "renderer/VertexCache.h"
 #include "renderer/RenderWorld_local.h"
 #include "ui/Window.h"
 
 #include "renderer/tr_local.h"
+#include "framework/JobSystem.h"	// Code Modification - Parallel Monsters
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
+#include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
 
 #include "Model_local.h"
 
 
 static const float CHECK_BOUNDS_EPSILON = 1.0f;
+
+
+// Code Modification - Projectile Light Shadows: the dynamic lights of projectiles (plasma bolts, rockets) have
+// "noshadows" light materials, which made sense for stencil shadow volumes. With ray traced shadows a small
+// moving light costs one shadow ray per lit pixel inside its radius, so they may cast shadows (user,
+// 2026-12-21). The game marks them with light shaderParm SHADERPARM_LIGHT_PROJECTILE = 1. Off keeps the
+// original no-shadow lights; the d3remaster mod turns it on.
+idCVar r_vkProjectileLightShadows( "r_vkProjectileLightShadows", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"ray traced shadows for projectile lights (light shaderParm 11 = 1), even with noshadows light materials" );
+
+bool R_LightCastsShadows( const idRenderLightLocal *light ) {
+	if ( light->lightShader->LightCastsShadows() ) {
+		return true;
+	}
+	return r_vkProjectileLightShadows.GetBool() && !light->lightShader->IsAmbientLight()
+		&& light->parms.shaderParms[SHADERPARM_LIGHT_PROJECTILE] == 1.0f;
+}
+// End of Code Modification - Projectile Light Shadows
 
 /*
 ===========================================================================================
@@ -59,6 +83,14 @@ bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting ) {
 	if ( tri->ambientCache ) {
 		return true;
 	}
+	// Code Modification - GPU Skinning: the vertexes are made on the graphics card. The block only stands for the pose,
+	// so it is as small as possible; the back end asks R_MD5_PoseOnCpu() in the cases where it needs the vertexes.
+	if ( tri->pose ) {
+		static byte token[16];
+		vertexCache.Alloc( token, sizeof( token ), &tri->ambientCache );
+		return tri->ambientCache != NULL;
+	}
+	// End of Code Modification - GPU Skinning
 	// we are going to use it for drawing, so make sure we have the tangents and normals
 	if ( needsLighting && !tri->tangentsCalculated ) {
 		R_DeriveTangents( tri );
@@ -408,9 +440,23 @@ viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def ) {
 
 	// Code Modification - Render Thread: the render snapshot, what the back end reads instead of the entityDef
 	vModel->hModel = def->parms.hModel;
+	// one frame of slack for a back end that runs behind the front end, one more as before, and the frames
+	// com_uncapFPS drew since the last tic, in which nothing is updated
+	vModel->animatedAge = 2 + R_Interp_FramesSinceTic();	// Code Modification - Uncapped Frame Rate
+	const int sinceKept = tr.frameCount - def->keptPoseFrame;
+	vModel->keptPose = sinceKept >= 0 && sinceKept <= vModel->animatedAge;
 	vModel->entityIndex = def->index;
 	vModel->xrayIndex = def->parms.xrayIndex;
+	vModel->worldArea = def->worldArea;	// Code Modification - Light Reach
+	// Code Modification - Quake 4 Vulkan: Doom 3 game code never fills renderEntity_t::q4
+	vModel->q4ShadowLODDistance = Com_IsQuake4() ? def->parms.q4.shadowLODDistance : 0.0f;
+	vModel->q4SuppressLOD = Com_IsQuake4() && def->parms.q4.suppressLOD != 0;
+	// End of Code Modification - Quake 4 Vulkan
 	vModel->noShadow = def->parms.noShadow;
+	// Code Modification - Glass Reflections: these can still be in the ray tracing world as shadow casters
+	vModel->notMirrored = ( def->parms.allowSurfaceInViewID != 0 && def->parms.allowSurfaceInViewID != ONLY_IN_MIRRORS ) || ( tr.viewDef && def->parms.suppressSurfaceInViewID
+		&& def->parms.suppressSurfaceInViewID == tr.viewDef->renderView.viewID && !r_vkGlassReflectPlayer.GetBool() );
+	// End of Code Modification - Glass Reflections
 	memcpy( vModel->shaderParms, def->parms.shaderParms, sizeof( vModel->shaderParms ) );
 	vModel->origin = def->parms.origin;
 	vModel->axis = def->parms.axis;
@@ -468,6 +514,38 @@ static bool R_PointInFrustum( idVec3 &p, idPlane *planes, int numPlanes ) {
 	return true;
 }
 
+// Code Modification - Lamp Sizes: Doom 3's lights are points and the levels don't say how big the lamp is that a light
+// stands for, but its reach and its material tell: a light that fills a hall is a big fixture, a flashlight is a bulb of
+// a few millimeters. Small lamps give the hard, long shadows, wide ones the soft ones. World units (about 2.5 cm).
+// Code Modification - Light Reach
+float VK_LampRadius( const viewLight_t *vLight );
+idCVar r_vkLightAreas( "r_vkLightAreas", "1", CVAR_RENDERER | CVAR_BOOL,
+	"Vulkan renderer: no shadow rays from walls and floors to lights whose light can't get into their part of the level through its doorways; 0 = every light in range is traced" );
+// End of Code Modification - Light Reach
+
+static float R_LampRadius( const renderLight_t &parms, const idMaterial *shader, bool flashlight ) {
+	if ( parms.parallel ) {
+		return 500.0f;		// 100000 units away: about the half degree of the sun
+	}
+	if ( flashlight ) {
+		return 0.4f;
+	}
+	if ( !parms.pointLight ) {
+		return 1.5f;		// spots
+	}
+	const float reach = Min( parms.lightRadius[0], Min( parms.lightRadius[1], parms.lightRadius[2] ) );
+	float radius = idMath::ClampFloat( 1.0f, 6.0f, reach * 0.016f );
+	const char *name = shader ? shader->GetName() : "";
+	static const char *wide[] = { "fluor", "tube", "strip", "panel", "long", "square", "biground", "fire", "flame" };
+	for ( int i = 0; i < (int)( sizeof( wide ) / sizeof( wide[0] ) ); i++ ) {
+		if ( idStr::FindText( name, wide[i], false ) >= 0 ) {
+			return Min( radius * 1.6f + 1.0f, 10.0f );
+		}
+	}
+	return radius;
+}
+// End of Code Modification - Lamp Sizes
+
 /*
 =============
 R_SetLightDefViewLight
@@ -523,7 +601,23 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	// Code Modification - Render Thread: the render snapshot, what the back end reads instead of the lightDef
 	vLight->noSpecular = light->parms.noSpecular;
 	vLight->parallel = light->parms.parallel;
+	vLight->q4NoDynamicShadows = Com_IsQuake4() && light->parms.q4.noDynamicShadows;	// Code Modification - Quake 4 Vulkan
 	// End of Code Modification - Render Thread
+	// Code Modification - Lamp Sizes
+	vLight->flashlight = light->lightShader && idStr::FindText( light->lightShader->GetName(), "flashlight", false ) >= 0;
+	vLight->held = light->parms.lightId >= 100 && light->parms.lightId < 100 + 32;	// LIGHTID_VIEW_MUZZLE_FLASH + client number
+	vLight->lampRadius = R_LampRadius( light->parms, light->lightShader, vLight->flashlight );
+	// End of Code Modification - Lamp Sizes
+	// Code Modification - Light Reach: once per light, and again when it moves or its lamp changes size
+	if ( r_vkLightAreas.GetBool() && light->world ) {
+		const float radius = VK_LampRadius( vLight );
+		if ( light->reachRadius != radius ) {
+			light->reachAreas = light->world->LightReachAreas( light, radius );
+			light->reachRadius = radius;
+		}
+		vLight->reachAreas = light->reachAreas;
+	}
+	// End of Code Modification - Light Reach
 
 	// link the view light
 	vLight->next = tr.viewDef->viewLights;
@@ -533,6 +627,12 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 
 	return vLight;
 }
+
+// Code Modification - Moving Lights: the game changes things 60 times a second, the frames between two tics count as well
+static bool R_ChangedJustNow( int frameNum ) {
+	return tr.frameCount - frameNum <= 2 + R_Interp_FramesSinceTic();
+}
+// End of Code Modification - Moving Lights
 
 /*
 =================
@@ -596,7 +696,8 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 			// if the entity isn't viewed
 			if ( tr.viewDef && edef->viewCount != tr.viewCount ) {
 				// if the light doesn't cast shadows, skip
-				if ( !ldef->lightShader->LightCastsShadows() ) {
+				// Code Modification - Projectile Light Shadows: R_LightCastsShadows (was lightShader->LightCastsShadows())
+				if ( !R_LightCastsShadows( ldef ) ) {
 					continue;
 				}
 				// if we are suppressing its shadow in this view, skip
@@ -689,6 +790,14 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 				continue;
 			}
 			// End of Code Modification - Single Area Interactions
+
+			// Code Modification - Moving Lights: a move throws away everything the light had. The crane of Mars City
+			// Underground carries eight lamps past 900 entities, and 98 of 100 pairs made here for them in each frame were
+			// only a note that the two don't touch. Such a note pays off when both stay where they are.
+			if ( culled && ( R_ChangedJustNow( ldef->lastMovedFrameNum ) || R_ChangedJustNow( edef->lastModifiedFrameNum ) ) ) {
+				continue;
+			}
+			// End of Code Modification - Moving Lights
 
 			//
 			// create a new interaction, but don't do any work other than bbox to frustum culling
@@ -960,7 +1069,8 @@ void R_AddLightSurfaces( void ) {
 				continue;
 			}
 			if ( light->parms.allowLightInViewID
-			&& light->parms.allowLightInViewID != tr.viewDef->renderView.viewID ) {
+			&& light->parms.allowLightInViewID != tr.viewDef->renderView.viewID
+			&& !( light->parms.allowLightInViewID == ONLY_IN_MIRRORS && tr.viewDef->isMirror ) ) {	// Code Modification - Horror Director
 				*ptr = vLight->next;
 				light->viewCount = -1;
 				continue;
@@ -1120,6 +1230,32 @@ bool R_IssueEntityDefCallback( idRenderEntityLocal *def ) {
 	return update;
 }
 
+// Code Modification - Parallel Monsters
+static idList<idRenderEntityLocal *> preparedModels;		// their snapshots wait for the skinning batch
+
+// moved out of R_EntityDefDynamicModel() unchanged, it reads the skinned vertexes
+static void R_FinishDynamicModel( idRenderEntityLocal *def ) {
+	// add any overlays to the snapshot of the dynamic model
+	if ( def->overlay && !r_skipOverlays.GetBool() ) {
+		def->overlay->AddOverlaySurfacesToModel( def->cachedDynamicModel );
+	} else {
+		idRenderModelOverlay::RemoveOverlaySurfacesFromModel( def->cachedDynamicModel );
+	}
+
+	if ( r_checkBounds.GetBool() ) {
+		idBounds b = def->cachedDynamicModel->Bounds();
+		if (	b[0][0] < def->referenceBounds[0][0] - CHECK_BOUNDS_EPSILON ||
+				b[0][1] < def->referenceBounds[0][1] - CHECK_BOUNDS_EPSILON ||
+				b[0][2] < def->referenceBounds[0][2] - CHECK_BOUNDS_EPSILON ||
+				b[1][0] > def->referenceBounds[1][0] + CHECK_BOUNDS_EPSILON ||
+				b[1][1] > def->referenceBounds[1][1] + CHECK_BOUNDS_EPSILON ||
+				b[1][2] > def->referenceBounds[1][2] + CHECK_BOUNDS_EPSILON ) {
+			common->Printf( "entity %i dynamic model exceeded reference bounds\n", def->index );
+		}
+	}
+}
+// End of Code Modification - Parallel Monsters
+
 /*
 ===================
 R_EntityDefDynamicModel
@@ -1130,8 +1266,124 @@ Returns the cached dynamic model if present, otherwise creates
 it and any necessary overlays
 ===================
 */
-idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
+// Code Modification - Monster Crowds: a monster that is small on screen, or only casts a shadow into the view, gets a new
+// pose 60, 30, 20 or 15 times a second instead of in every frame. In between it moves with its old pose, which saves
+// blending its animations, posing its vertexes and refitting its ray tracing data. The turns are spread by entity number.
+// Heads and guns are entities of their own that follow the joints in every frame, so the steps start at sizes where the
+// body lags behind them by about a pixel at 1080p.
+idCVar r_monsterUpdateLod( "r_monsterUpdateLod", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"distant monsters get a new pose less often: 0 = every monster in every frame, 1 = default, higher = starts closer to the player", 0.0f, 4.0f );
+
+// In a crowd the size alone doesn't help, most of them stand close by. The largest ones on screen keep every frame, the
+// next ones share the time of the rest, so that 60 monsters cost about as many poses and refits as 30.
+idCVar r_monsterFullRate( "r_monsterFullRate", "16", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"with r_monsterUpdateLod: this many monsters, the largest on screen, move in every frame, as many again 30 times a second and the others 20 times; 0 = no limit", 0, 200 );
+
+static float R_PoseSize( const idRenderEntityLocal *def ) {
+	const float distance = Max( 1.0f, ( def->parms.origin - tr.viewDef->renderView.vieworg ).Length() );
+	return def->referenceBounds.GetRadius() * tr.viewDef->projectionMatrix[5] / ( distance * r_monsterUpdateLod.GetFloat() );
+}
+
+static int R_ComparePoseSizes( const float *a, const float *b ) {
+	return *a > *b ? -1 : ( *a < *b ? 1 : 0 );
+}
+
+// how large a monster of this view must be for the full and the half rate
+static void R_CrowdSizes( float &fullRate, float &halfRate ) {
+	static int viewCount = -1;
+	static float full = 0.0f, half = 0.0f;
+	static idList<float> sizes;
+	if ( viewCount != tr.viewCount ) {
+		viewCount = tr.viewCount;
+		full = half = 0.0f;
+		const int limit = r_monsterFullRate.GetInteger();
+		sizes.SetNum( 0, false );
+		for ( const viewEntity_t *vEntity = tr.viewDef->viewEntitys; limit > 0 && vEntity; vEntity = vEntity->next ) {
+			const idRenderEntityLocal *def = vEntity->entityDef;
+			if ( def && def->parms.joints && !def->parms.weaponDepthHack && !vEntity->scissorRect.IsEmpty() ) {
+				sizes.Append( R_PoseSize( def ) );
+			}
+		}
+		if ( sizes.Num() > limit ) {
+			sizes.Sort( R_ComparePoseSizes );
+			full = sizes[limit - 1];
+			half = sizes[Min( limit * 2, sizes.Num() ) - 1];
+		}
+	}
+	fullRate = full;
+	halfRate = half;
+}
+
+// ms between two poses, 0 = every frame
+static int R_PoseInterval( const idRenderEntityLocal *def ) {
+	const renderEntity_t &parms = def->parms;
+	if ( r_monsterUpdateLod.GetFloat() <= 0.0f || !tr.viewDef || !parms.joints || !parms.hModel || parms.hModel->IsDynamicModel() != DM_CACHED
+		|| parms.weaponDepthHack || parms.modelDepthHack != 0.0f || parms.timeGroup || parms.xrayIndex || parms.forceUpdate
+		|| parms.allowSurfaceInViewID || def->viewCount != tr.viewCount || !def->viewEntity || session->readDemo || session->writeDemo ) {
+		return 0;
+	}
+	// height on screen, 1 = all of it
+	const float size = R_PoseSize( def );
+	if ( def->viewEntity->scissorRect.IsEmpty() ) {
+		return size > 0.4f ? 33 : 66;
+	}
+	const int interval = size > 0.3f ? 0 : ( size > 0.1f ? 16 : ( size > 0.06f ? 33 : ( size > 0.03f ? 50 : 66 ) ) );
+	float fullRate, halfRate;
+	R_CrowdSizes( fullRate, halfRate );
+	return Max( interval, size >= fullRate ? 0 : ( size >= halfRate ? 33 : 50 ) );
+}
+
+static bool R_KeepsDistantPose( idRenderEntityLocal *def ) {
+	const int interval = R_PoseInterval( def );
+	const int slice = interval > 0 ? ( tr.viewDef->renderView.time + def->index * 7 ) / interval : 0;
+	const renderEntity_t &parms = def->parms;
+	if ( interval > 0 && def->cachedDynamicModel && def->poseSlice == slice && def->poseInterval == interval && def->poseSliceModel == parms.hModel
+		&& def->poseSliceSkin == parms.customSkin && def->poseSliceShader == parms.customShader && def->poseSliceOverlay == def->overlay ) {
+		def->dynamicModel = def->cachedDynamicModel;
+		def->keptPoseFrame = tr.frameCount;
+		def->poseKept = true;
+		def->viewEntity->keptPose = true;	// its vertex blocks are older than those of the others
+		return true;
+	}
+	// the game may have blended the joints for this tic already, then its callback has nothing new to tell
+	if ( def->poseKept ) {
+		def->poseKept = false;
+		R_RenderThread_Sync();		// the back end may still draw it
+		R_ClearEntityDefDynamicModel( def );
+	}
+	def->poseSlice = slice;
+	def->poseInterval = interval;
+	def->poseSliceModel = parms.hModel;
+	def->poseSliceSkin = parms.customSkin;
+	def->poseSliceShader = parms.customShader;
+	def->poseSliceOverlay = def->overlay;
+	return false;
+}
+// End of Code Modification - Monster Crowds
+
+// Code Modification - Double Free Guard: the callbacks of glass, cloth and smoke throw the surfaces of their model away and
+// make new ones. What the lights had made for the old surfaces must go with them.
+static void R_ClearStaleInteractions( idRenderEntityLocal *def, const idRenderModel *model ) {
+	for ( idInteraction *inter = def->firstInteraction; inter != NULL && !inter->IsEmpty(); inter = inter->entityNext ) {
+		for ( int i = 0; i < inter->numSurfaces; i++ ) {
+			const srfTriangles_t *tri = inter->surfaces[i].ambientTris;
+			if ( tri && ( i >= model->NumSurfaces() || model->Surface( i )->geometry != tri ) ) {
+				inter->FreeSurfaces();
+				break;
+			}
+		}
+	}
+}
+// End of Code Modification - Double Free Guard
+
+static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferSkinning ) {	// Code Modification - Parallel Monsters
 	bool callbackUpdate;
+
+	// Code Modification - Monster Crowds
+	if ( R_KeepsDistantPose( def ) ) {
+		return def->dynamicModel;
+	}
+	// End of Code Modification - Monster Crowds
 
 	// allow deferred entities to construct themselves
 	if ( def->parms.callback ) {
@@ -1140,6 +1392,11 @@ idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
 		callbackUpdate = false;
 	}
 
+	// Code Modification - Uncapped Frame Rate: the pose between two tics while a scene is drawn
+	renderEntity_t interpCopy;
+	const renderEntity_t *poseParms = R_Interp_Pose( def, interpCopy );
+	// End of Code Modification - Uncapped Frame Rate
+
 	idRenderModel *model = def->parms.hModel;
 
 	if ( !model ) {
@@ -1147,6 +1404,11 @@ idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
 	}
 
 	if ( model->IsDynamicModel() == DM_STATIC ) {
+		// Code Modification - Double Free Guard
+		if ( def->parms.callback ) {
+			R_ClearStaleInteractions( def, model );
+		}
+		// End of Code Modification - Double Free Guard
 		def->dynamicModel = NULL;
 		def->dynamicModelFrameCount = 0;
 		return model;
@@ -1168,28 +1430,22 @@ idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
 		// End of Code Modification - Render Thread
 
 		// instantiate the snapshot of the dynamic model, possibly reusing memory from the cached snapshot
-		def->cachedDynamicModel = model->InstantiateDynamicModel( &def->parms, tr.viewDef, def->cachedDynamicModel );
+		R_MD5_QueueSkinning( deferSkinning );		// Code Modification - Parallel Monsters
+		R_MD5_AllowGpuPoses( true );				// Code Modification - GPU Skinning
+		def->cachedDynamicModel = model->InstantiateDynamicModel( poseParms, tr.viewDef, def->cachedDynamicModel );	// Code Modification - Uncapped Frame Rate
+		R_MD5_AllowGpuPoses( false );				// Code Modification - GPU Skinning
+		R_MD5_QueueSkinning( false );				// Code Modification - Parallel Monsters
 
 		if ( def->cachedDynamicModel ) {
 
-			// add any overlays to the snapshot of the dynamic model
-			if ( def->overlay && !r_skipOverlays.GetBool() ) {
-				def->overlay->AddOverlaySurfacesToModel( def->cachedDynamicModel );
+			// Code Modification - Parallel Monsters: a queued snapshot has no vertexes yet, R_PrepareAnimatedModels() does
+			// this part after the batch
+			if ( deferSkinning ) {
+				preparedModels.Append( def );
 			} else {
-				idRenderModelOverlay::RemoveOverlaySurfacesFromModel( def->cachedDynamicModel );
+				R_FinishDynamicModel( def );
 			}
-
-			if ( r_checkBounds.GetBool() ) {
-				idBounds b = def->cachedDynamicModel->Bounds();
-				if (	b[0][0] < def->referenceBounds[0][0] - CHECK_BOUNDS_EPSILON ||
-						b[0][1] < def->referenceBounds[0][1] - CHECK_BOUNDS_EPSILON ||
-						b[0][2] < def->referenceBounds[0][2] - CHECK_BOUNDS_EPSILON ||
-						b[1][0] > def->referenceBounds[1][0] + CHECK_BOUNDS_EPSILON ||
-						b[1][1] > def->referenceBounds[1][1] + CHECK_BOUNDS_EPSILON ||
-						b[1][2] > def->referenceBounds[1][2] + CHECK_BOUNDS_EPSILON ) {
-					common->Printf( "entity %i dynamic model exceeded reference bounds\n", def->index );
-				}
-			}
+			// End of Code Modification - Parallel Monsters
 		}
 
 		def->dynamicModel = def->cachedDynamicModel;
@@ -1210,6 +1466,54 @@ idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
 
 	return def->dynamicModel;
 }
+
+// Code Modification - Parallel Monsters
+static idScreenRect R_CalcEntityScissorRectangle( viewEntity_t *vEntity );
+
+idCVar r_jobsMonsters( "r_jobsMonsters", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"with com_jobs 1: skin all animated models of a view in one parallel batch before the surfaces are added, "
+	"0 = one model after the other" );
+
+idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
+	// asking the callback again could throw the prepared snapshot away
+	if ( tr.viewDef && def->preparedViewCount == tr.viewCount && def->dynamicModel ) {
+		return def->dynamicModel;
+	}
+	return R_BuildDynamicModel( def, false );
+}
+
+// Skins every animated model that is on screen, in parallel, before R_AddModelSurfaces() walks the entities.
+// The callbacks (the game's joint blending) and the allocations stay on the main thread, in the same order.
+static void R_PrepareAnimatedModels( void ) {
+	if ( !r_jobsMonsters.GetBool() || !jobSystem->IsMultithreaded() ) {
+		return;
+	}
+	preparedModels.SetNum( 0, false );
+	R_MD5_BeginSkinBatch();
+	for ( viewEntity_t *vEntity = tr.viewDef->viewEntitys; vEntity; vEntity = vEntity->next ) {
+		idRenderEntityLocal *def = vEntity->entityDef;
+		// plain MD5 monsters only: other models depend on the view or the time group's clock
+		if ( !def->parms.joints || !def->parms.hModel || def->parms.timeGroup || def->parms.xrayIndex
+			|| def->parms.hModel->IsDynamicModel() != DM_CACHED || vEntity->scissorRect.IsEmpty() ) {
+			continue;
+		}
+		if ( r_useEntityScissors.GetBool() ) {
+			idScreenRect rect = vEntity->scissorRect;
+			rect.Intersect( R_CalcEntityScissorRectangle( vEntity ) );
+			if ( rect.IsEmpty() ) {
+				continue;
+			}
+		}
+		game->SelectTimeGroup( def->parms.timeGroup );
+		R_BuildDynamicModel( def, true );
+		def->preparedViewCount = tr.viewCount;
+	}
+	R_MD5_EndSkinBatch();
+	for ( int i = 0; i < preparedModels.Num(); i++ ) {
+		R_FinishDynamicModel( preparedModels[i] );
+	}
+}
+// End of Code Modification - Parallel Monsters
 
 /*
 =================
@@ -1405,6 +1709,14 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 			continue;
 		}
 
+		// Code Modification - Game Profiles: Quake 4 hides model surfaces by index (e.g. gibbed body parts).
+		// Static models only: an MD5 drops hidden meshes when it is instantiated, because its dynamic
+		// surface order is not the mesh order the mask uses.
+		if ( i < 32 && !def->dynamicModel && ( def->parms.q4.suppressSurfaceMask & ( 1 << i ) ) && Com_IsQuake4() ) {
+			continue;
+		}
+		// End of Code Modification - Game Profiles
+
 		tri = surf->geometry;
 		if ( !tri ) {
 			continue;
@@ -1492,6 +1804,21 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 			}
 			// End of Code Modification - Liquid Overlay
 
+			// Code Modification - Quake 4 Render Options: Quake 4's entity overlay shader (shields, damage and
+			// spawn-in effects) draws over every surface of the model, on the same triangles. It is drawn like
+			// any other material on the surface, so the material's own blend and sort decide how it combines.
+			if ( Com_IsQuake4() && vEntity->entityDef->parms.q4.overlayShader ) {
+				const idMaterial *q4Overlay = vEntity->entityDef->parms.q4.overlayShader;
+				if ( q4Overlay->IsDrawn() ) {
+					R_AddDrawSurf( tri, vEntity, &vEntity->entityDef->parms, q4Overlay, vEntity->scissorRect, -1.0f );
+					// Code Modification - Quake 4 Vulkan: marked, so the Vulkan renderer keeps it out of the visibility
+					// buffer, where it would fight the base surface over the same pixels
+					tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1]->dsFlags |= DSF_Q4_OVERLAY;
+					// End of Code Modification - Quake 4 Vulkan
+				}
+			}
+			// End of Code Modification - Quake 4 Render Options
+
 			// ambientViewCount is used to allow light interactions to be rejected
 			// if the ambient surface isn't visible at all
 			tri->ambientViewCount = tr.viewCount;
@@ -1518,6 +1845,19 @@ idScreenRect R_CalcEntityScissorRectangle( viewEntity_t *vEntity ) {
 	return R_ScreenRectFromViewFrustumBounds( bounds );
 }
 
+// Code Modification - Slow Frame Log: the loop below leaves a model at several places, so the destructor takes the time
+class idModelStopwatch {
+public:
+	explicit idModelStopwatch( const idRenderModel *model ) : model( model ), start( Sys_MillisecondsPrecise() ) {}
+	~idModelStopwatch() {
+		ViewStep_Model( model ? model->Name() : "", Sys_MillisecondsPrecise() - start );
+	}
+private:
+	const idRenderModel *	model;
+	double					start;
+};
+// End of Code Modification - Slow Frame Log
+
 /*
 ===================
 R_AddModelSurfaces
@@ -1538,9 +1878,20 @@ void R_AddModelSurfaces( void ) {
 	tr.viewDef->numDrawSurfs = 0;
 	tr.viewDef->maxDrawSurfs = 0;	// will be set to INITIAL_DRAWSURFS on R_AddDrawSurf
 
+	idViewStepWatch watch( !tr.viewDef->isSubview );	// Code Modification - Slow Frame Log
+
+	R_PrepareAnimatedModels();	// Code Modification - Parallel Monsters
+
+	watch.Step( VIEWSTEP_BODIES );	// Code Modification - Slow Frame Log
+
 	// go through each entity that is either visible to the view, or to
 	// any light that intersects the view (for shadows)
 	for ( vEntity = tr.viewDef->viewEntitys; vEntity; vEntity = vEntity->next ) {
+		// Code Modification - Crash Reports
+		const idRenderModel *entityModel = vEntity->entityDef->parms.hModel;
+		idCrashNote crashNote( CRASH_NOTE_MODEL, entityModel ? entityModel->Name() : NULL );
+		// End of Code Modification - Crash Reports
+		const idModelStopwatch modelWatch( entityModel );	// Code Modification - Slow Frame Log
 
 		if ( r_useEntityScissors.GetBool() ) {
 			// calculate the screen area covered by the entity
@@ -1640,6 +1991,7 @@ void R_AddModelSurfaces( void ) {
 		}
 
 	}
+	watch.Step( VIEWSTEP_MODELS );	// Code Modification - Slow Frame Log
 }
 
 /*

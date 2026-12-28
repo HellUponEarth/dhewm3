@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/UserInterfaceLocal.h"
 
 #include "ui/GuiScript.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 /*
 =========================
@@ -215,6 +216,25 @@ void Script_Transition(idWindow *window, idList<idGSWinVar> *src) {
 		idWinVec4 *from = dynamic_cast<idWinVec4*>((*src)[1].var);
 		idWinVec4 *to = dynamic_cast<idWinVec4*>((*src)[2].var);
 		idWinStr *timeStr = dynamic_cast<idWinStr*>((*src)[3].var);
+		// Code Modification - Quake 4 Support: a transition of one component ("matcolor_w") runs as a
+		// transition of the whole var that keeps the other components where they are
+		idWinVec4Component *comp = dynamic_cast<idWinVec4Component *>( (*src)[0].var );
+		if ( comp && from && to && timeStr ) {
+			idVec4 start = comp->BaseValue();
+			idVec4 end = start;
+			start[comp->component] = ( (const idVec4 &)*from ).x;
+			end[comp->component] = ( (const idVec4 &)*to ).x;
+			float ac = 0.0f, dc = 0.0f;
+			if ( src->Num() > 5 ) {
+				ac = atof( (*src)[4].var->c_str() );
+				dc = atof( (*src)[5].var->c_str() );
+			}
+			comp->base->SetEval( false );
+			window->AddTransition( comp->base, start, end, atoi( *timeStr ), ac, dc );
+			window->StartTransition();
+			return;
+		}
+		// End of Code Modification - Quake 4 Support
 		//
 		//  added float variable
 		if (!((vec4 || rect || val) && from && to && timeStr)) {
@@ -271,6 +291,137 @@ guiCommandDef_t commandList[] = {
 };
 
 int	scriptCommandCount = sizeof(commandList) / sizeof(guiCommandDef_t);
+
+// Code Modification - Quake 4 Support: script calls the Quake 4 GUIs use on top of Doom 3's, written
+// from how the shipped .gui files use them. Only looked up under the Quake 4 game profile.
+
+/*
+=========================
+Q4Script_FindWindow
+
+"name" or empty = the calling window.
+=========================
+*/
+static idWindow *Q4Script_FindWindow( idWindow *window, idList<idGSWinVar> *src, int parm ) {
+	if ( src->Num() <= parm ) {
+		return window;
+	}
+	const char *name = (*src)[parm].var->c_str();
+	if ( name == NULL || !name[0] ) {
+		return window;
+	}
+	drawWin_t *dw = window->GetGui()->GetDesktop()->FindChildByName( name );
+	return ( dw && dw->win ) ? dw->win : NULL;
+}
+
+/*
+=========================
+Q4Script_StopTransitions
+
+stopTransitions [window]: cancels the running transitions of a window.
+=========================
+*/
+static void Q4Script_StopTransitions( idWindow *window, idList<idGSWinVar> *src ) {
+	idWindow *win = Q4Script_FindWindow( window, src, 0 );
+	if ( win ) {
+		win->ClearTransitions();
+	}
+}
+
+/*
+=========================
+Q4Script_NonInteractive
+
+nonInteractive "1"|"0": turns the whole gui's input handling off or on again.
+=========================
+*/
+static void Q4Script_NonInteractive( idWindow *window, idList<idGSWinVar> *src ) {
+	const bool on = ( src->Num() == 0 ) || atoi( (*src)[0].var->c_str() ) != 0;
+	idUserInterfaceLocal *gui = window->GetGui();
+	gui->SetStateBool( "noninteractive", on );
+	gui->StateChanged( gui->GetTime(), true );
+}
+
+/*
+=========================
+Q4Script_ConsoleCmd
+
+consoleCmd "text": runs a console command.
+=========================
+*/
+static void Q4Script_ConsoleCmd( idWindow *window, idList<idGSWinVar> *src ) {
+	if ( src->Num() > 0 ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "%s\n", (*src)[0].var->c_str() ) );
+	}
+}
+
+/*
+=========================
+Q4Script_NamedEvent
+
+namedEvent "[window::]event": runs a named event on a window, the desktop by default.
+=========================
+*/
+static void Q4Script_NamedEvent( idWindow *window, idList<idGSWinVar> *src ) {
+	if ( src->Num() == 0 ) {
+		return;
+	}
+	idStr name = (*src)[0].var->c_str();
+	idWindow *target = window->GetGui()->GetDesktop();
+	const int sep = name.Find( "::" );
+	if ( sep >= 0 ) {
+		idStr winName = name.Left( sep );
+		drawWin_t *dw = target->FindChildByName( winName );
+		if ( dw == NULL || dw->win == NULL ) {
+			return;
+		}
+		target = dw->win;
+		name = name.Right( name.Length() - sep - 2 );
+	} else if ( src->Num() > 1 ) {
+		drawWin_t *dw = target->FindChildByName( name );
+		if ( dw == NULL || dw->win == NULL ) {
+			return;
+		}
+		target = dw->win;
+		name = (*src)[1].var->c_str();
+	}
+	target->RunNamedEvent( name );
+}
+
+/*
+=========================
+Q4Script_ResetVideo
+
+resetVideo [window]: restarts the cinematics of a window.
+=========================
+*/
+static void Q4Script_ResetVideo( idWindow *window, idList<idGSWinVar> *src ) {
+	idWindow *win = Q4Script_FindWindow( window, src, 0 );
+	if ( win ) {
+		win->ResetCinematics();
+	}
+}
+
+/*
+=========================
+Q4Script_Ignore
+
+Calls that only matter to the Quake 4 game code (light colors on the entity) do nothing here.
+=========================
+*/
+static void Q4Script_Ignore( idWindow *window, idList<idGSWinVar> *src ) {
+}
+
+static guiCommandDef_t q4CommandList[] = {
+	{ "stopTransitions", Q4Script_StopTransitions, 0, 1 },
+	{ "nonInteractive", Q4Script_NonInteractive, 0, 1 },
+	{ "consoleCmd", Q4Script_ConsoleCmd, 1, 1 },
+	{ "namedEvent", Q4Script_NamedEvent, 1, 2 },
+	{ "resetVideo", Q4Script_ResetVideo, 0, 1 },
+	{ "setLightColor", Q4Script_Ignore, 0, 999 }
+};
+static const int q4CommandCount = sizeof( q4CommandList ) / sizeof( guiCommandDef_t );
+// End of Code Modification - Quake 4 Support
 
 
 /*
@@ -369,12 +520,25 @@ bool idGuiScript::Parse(idParser *src) {
 
 	handler	= NULL;
 
+	const guiCommandDef_t *cmd = NULL; // Code Modification - Quake 4 Support: the matching entry of either table
 	for ( i = 0; i < scriptCommandCount ; i++ ) {
 		if ( idStr::Icmp(token, commandList[i].name) == 0 ) {
 			handler = commandList[i].handler;
+			cmd = &commandList[i];
 			break;
 		}
 	}
+	// Code Modification - Quake 4 Support: Quake 4 script calls
+	if ( handler == NULL && Com_IsQuake4() ) {
+		for ( int j = 0; j < q4CommandCount; j++ ) {
+			if ( idStr::Icmp( token, q4CommandList[j].name ) == 0 ) {
+				handler = q4CommandList[j].handler;
+				cmd = &q4CommandList[j];
+				break;
+			}
+		}
+	}
+	// End of Code Modification - Quake 4 Support
 
 	if (handler == NULL) {
 		src->Error("Unknown script call %s", token.c_str());
@@ -407,8 +571,8 @@ bool idGuiScript::Parse(idParser *src) {
 
 	//
 	//  verify min/max params
-	if ( handler && (parms.Num() < commandList[i].mMinParms || parms.Num() > commandList[i].mMaxParms ) ) {
-		src->Error("incorrect number of parameters for script %s", commandList[i].name );
+	if ( handler && cmd && (parms.Num() < cmd->mMinParms || parms.Num() > cmd->mMaxParms ) ) {
+		src->Error("incorrect number of parameters for script %s", cmd->name );
 	}
 	//
 
@@ -519,12 +683,17 @@ void idGuiScript::FixupParms(idWindow *win) {
 	} else if (handler == &Script_Transition) {
 		if (parms.Num() < 4) {
 			common->Warning("Window %s in gui %s has a bad transition definition", win->GetName(), win->GetGui()->GetSourceFile());
+			// Code Modification - Quake 4 Support: the fixup below reads parms 0-2, a short transition
+			// would crash; drop it instead (it can't run anyway, Script_Transition needs 4 parms)
+			handler = NULL;
+			return;
+			// End of Code Modification - Quake 4 Support
 		}
 		idWinStr *str = dynamic_cast<idWinStr*>(parms[0].var);
 		assert(str);
 
 		//
-		drawWin_t *destowner;
+		drawWin_t *destowner = NULL; // Code Modification - Quake 4 Support: checked below
 		idWinVar *dest = win->GetWinVarByName(*str, true, &destowner );
 		//
 
@@ -546,7 +715,7 @@ void idGuiScript::FixupParms(idWindow *win) {
 			parms[c].var = v4;
 			parms[c].own = true;
 
-			drawWin_t* owner;
+			drawWin_t* owner = NULL; // Code Modification - Quake 4 Support: may stay unset
 
 			if ( (*str[0]) == '$' ) {
 				dest = win->GetWinVarByName ( (const char*)(*str) + 1, true, &owner );
@@ -557,7 +726,7 @@ void idGuiScript::FixupParms(idWindow *win) {
 			if ( dest ) {
 				idWindow* ownerparent;
 				idWindow* destparent;
-				if ( owner ) {
+				if ( owner && destowner ) { // Code Modification - Quake 4 Support: destowner is NULL when the destination var wasn't found
 					ownerparent = owner->simp?owner->simp->GetParent():owner->win->GetParent();
 					destparent  = destowner->simp?destowner->simp->GetParent():destowner->win->GetParent();
 

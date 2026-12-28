@@ -4,6 +4,11 @@
 Doom 3 GPL Source Code
 Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
 
+The rest of this file:
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
+The light interactions are adapted from id Software's renderer/tr_render.cpp.
+
 This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
 
 Doom 3 Source Code is free software: you can redistribute it and/or modify
@@ -52,7 +57,6 @@ idCVar r_vkTranslucentShadows( "r_vkTranslucentShadows", "1", CVAR_RENDERER | CV
 	"Vulkan renderer: ray traced shadows on lit translucent surfaces (the old renderer never shadowed them)" );
 
 extern idCVar r_vkShadows;
-extern idCVar r_vkShadowSoftness;
 extern idCVar r_vkShadowBias;
 extern idCVar r_vkShadowBiasScale;
 
@@ -85,6 +89,8 @@ typedef struct {
 const uint32_t VK_FORWARD_AMBIENT	= 1;
 const uint32_t VK_FORWARD_SHADOWS	= 2;
 const uint32_t VK_FORWARD_SPECULAR	= 4;
+const uint32_t VK_FORWARD_WORLD_SHADOWS	= 8;	// Code Modification - Quake 4 Vulkan
+const uint32_t VK_FORWARD_LINEAR			= 16;	// Code Modification - Linear Light
 
 enum {
 	VK_FORWARD_VERTEX_COLOR_IGNORE,
@@ -110,6 +116,7 @@ typedef struct {
 static struct {
 	bool							initialized;
 	nvrhi::ShaderHandle				vs;
+	nvrhi::ShaderHandle				packedVS;	// Code Modification - Packed Vertexes
 	nvrhi::ShaderHandle				ps;
 	nvrhi::BindingLayoutHandle		layout;
 	nvrhi::BufferHandle				cb;
@@ -140,8 +147,8 @@ static struct {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_ForwardShader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
+static nvrhi::ShaderHandle VK_ForwardShader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// Code Modification - Packed Vertexes: + packedInput
+	const vkShaderBinary_t *bin = VK_FindShaderBinary( name, packedInput );
 	if ( !bin ) {
 		common->Warning( "Vulkan: shader %s is missing", name );
 		return nullptr;
@@ -159,6 +166,7 @@ void VK_Forward_Init( void ) {
 		return;
 	}
 	vkf.vs = VK_ForwardShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex );
+	vkf.packedVS = VK_ForwardShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex, true );	// Code Modification - Packed Vertexes
 	vkf.ps = VK_ForwardShader( "forward_interaction.frag", nvrhi::ShaderType::Pixel );
 	if ( !vkf.vs || !vkf.ps ) {
 		return;
@@ -192,6 +200,7 @@ void VK_Forward_Shutdown( void ) {
 	vkf.layout = nullptr;
 	vkf.ps = nullptr;
 	vkf.vs = nullptr;
+	vkf.packedVS = nullptr;	// Code Modification - Packed Vertexes
 }
 
 /*
@@ -203,20 +212,20 @@ void VK_Forward_Shutdown( void ) {
 */
 
 // additive, depth tested (less) without depth writes: the old renderer's translucent interaction state
-static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull, int biasIndex ) {
+static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull, int biasIndex, bool packed ) {	// Code Modification - Packed Vertexes: + packed
 	if ( vkf.pipelinesFor != vkr.backFramebuffer.Get() ) {
 		vkf.pipelines.clear();
 		vkf.pipelinesFor = vkr.backFramebuffer.Get();
 	}
-	uint32_t key = (uint32_t)cull | ( (uint32_t)biasIndex << 4 );
+	uint32_t key = (uint32_t)cull | ( (uint32_t)biasIndex << 4 ) | ( packed ? 0x80000000u : 0u );
 	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle>::iterator it = vkf.pipelines.find( key );
 	if ( it != vkf.pipelines.end() ) {
 		return it->second;
 	}
 	nvrhi::GraphicsPipelineDesc desc;
 	desc.setPrimType( nvrhi::PrimitiveType::TriangleList );
-	desc.setInputLayout( VK_Backend_StageInput() );
-	desc.setVertexShader( vkf.vs );
+	desc.setInputLayout( VK_Backend_StageInput( packed ) );
+	desc.setVertexShader( packed ? vkf.packedVS : vkf.vs );
 	desc.setPixelShader( vkf.ps );
 	desc.addBindingLayout( vkf.layout );
 	desc.addBindingLayout( VK_BindlessLayout() );
@@ -349,7 +358,9 @@ static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindi
 	u.textures0[3] = VK_ForwardTextureCode( din.diffuseImage, globalImages->blackImage );
 	u.textures1[0] = VK_ForwardTextureCode( din.specularImage, globalImages->blackImage );
 	u.textures1[1] = ( vkf.ambient ? VK_FORWARD_AMBIENT : 0 ) | ( vkf.shadows ? VK_FORWARD_SHADOWS : 0 )
-		| ( vkf.allowSpecular && din.specularImage != globalImages->blackImage ? VK_FORWARD_SPECULAR : 0 );
+		| ( vkf.allowSpecular && din.specularImage != globalImages->blackImage ? VK_FORWARD_SPECULAR : 0 )
+		| ( vkf.vLight && vkf.vLight->q4NoDynamicShadows ? VK_FORWARD_WORLD_SHADOWS : 0 )
+		| ( VK_LinearLight() ? VK_FORWARD_LINEAR : 0 );	// Code Modification - Quake 4 Vulkan
 	switch ( din.vertexColor ) {
 		case SVC_MODULATE:			u.textures1[2] = VK_FORWARD_VERTEX_COLOR_MODULATE; break;
 		case SVC_INVERSE_MODULATE:	u.textures1[2] = VK_FORWARD_VERTEX_COLOR_INVERSE; break;
@@ -357,12 +368,12 @@ static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindi
 	}
 	u.shadow[0] = r_vkShadowBias.GetFloat();
 	u.shadow[1] = r_vkShadowBiasScale.GetFloat();
-	u.shadow[2] = r_vkShadowSoftness.GetFloat();
+	u.shadow[2] = VK_LampRadius( vkf.vLight );	// Code Modification - Lamp Sizes
 
 	const idMaterial *material = surf->material;
 	float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
 	nvrhi::IGraphicsPipeline *pipeline = VK_ForwardPipeline( VK_Backend_CullMode( material->GetCullType() ),
-		VK_Backend_DepthBiasIndex( polygonOffset ) );
+		VK_Backend_DepthBiasIndex( polygonOffset ), VK_Backend_PackedSurface( surf, false ) );	// Code Modification - Packed Vertexes
 	if ( VK_Backend_DrawSurfaceWith( surf, pipeline, set, vkf.cb, &u, sizeof( u ), false ) ) {
 		vkf.draws++;
 	}
@@ -422,7 +433,7 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 			continue;
 		}
 		memset( &din, 0, sizeof( din ) );
-		din.lightImage = lightStage->texture.image;
+		din.lightImage = VK_LightStageImage( vLight, lightStage->texture.image );	// Code Modification - Flashlight Beam
 		for ( int i = 0; i < 4; i++ ) {
 			din.lightProjection[i] = idVec4( lightProject[i][0], lightProject[i][1], lightProject[i][2], lightProject[i][3] );
 		}

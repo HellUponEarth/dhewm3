@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_EXT_samplerless_texture_functions : require
 // Code Modification - Vulkan Renderer: the window framebuffer to the swapchain image, with r_brightness

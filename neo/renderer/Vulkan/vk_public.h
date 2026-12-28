@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -77,9 +66,17 @@ int		VK_RayQuery_Result( int ticket, gpuRayResult_t *result );
 const uint32_t *VK_Stream_Feedback( int *count, uint64_t *sequence );
 // bindless slot of a GL texture name, -1 = none (vk_glemu.cpp); no side effects
 int		VK_GLEmu_TextureSlot( unsigned int texnum );
+// Code Modification - Glowing Screens: mean colour of a GL texture, grey while unknown
+void	VK_GLEmu_AverageColor( unsigned int texnum, float color[4] );
 // the material passes write the feedback only while something is streamed
 void	VK_Stream_Enable( bool enable );
 // End of Code Modification - Texture Streaming
+// Code Modification - Texture Relief: the map models of a render world were loaded / are about to be freed
+void	VK_Relief_LoadWorld( const idList<idRenderModel *> &models );
+void	VK_Relief_FreeWorld( const idList<idRenderModel *> &models );
+void	VK_Relief_FreeSurface( const srfTriangles_t *tri );	// a surface of a static model (propGeometry) goes away
+// End of Code Modification - Texture Relief
+bool	VK_Decals_Available( void );	// the decal volumes can be drawn (vk_decals.cpp)
 
 #else // !D3_VULKAN
 
@@ -101,6 +98,11 @@ inline int VK_RayQuery_Result( int, gpuRayResult_t * ) { return GPURAY_UNKNOWN; 
 inline const uint32_t *VK_Stream_Feedback( int *count, uint64_t *sequence ) { *count = 0; *sequence = 0; return NULL; }
 inline int VK_GLEmu_TextureSlot( unsigned int ) { return -1; }
 inline void VK_Stream_Enable( bool ) {}
+inline void VK_GLEmu_AverageColor( unsigned int, float color[4] ) { color[0] = color[1] = color[2] = 0.5f; color[3] = 1.0f; }	// Code Modification - Glowing Screens
+inline void VK_Relief_LoadWorld( const idList<idRenderModel *> & ) {}	// Code Modification - Texture Relief
+inline void VK_Relief_FreeWorld( const idList<idRenderModel *> & ) {}	// Code Modification - Texture Relief
+inline bool VK_Decals_Available( void ) { return false; }
+inline void VK_Relief_FreeSurface( const srfTriangles_t * ) {}			// Code Modification - Texture Relief
 // End of Code Modification - Texture Streaming
 
 #endif // D3_VULKAN

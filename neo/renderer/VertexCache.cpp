@@ -287,6 +287,7 @@ void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool inde
 	// Code Modification - Vulkan Renderer: new contents are not in the GPU scene's static pool yet.
 	block->vkSceneGeometry = -1;
 	// End of Code Modification - Vulkan Renderer
+	block->allocFrame = tr.frameCount;	// Code Modification - Animated Geometry: see vk_scene.cpp VK_IsFreshAnimatedBlock
 
 	// save data for debugging
 	staticAllocThisFrame += block->size;

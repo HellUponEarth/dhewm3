@@ -326,6 +326,15 @@ bool idSmokeParticles::UpdateRenderEntity( renderEntity_s *renderEntity, const r
 	g.renderEnt = renderEntity;
 	g.renderView = renderView;
 
+	// Code Modification - Uncapped Frame Rate: a frame between two tics shows a time before gameLocal.time, the smoke ages with it.
+	// The same time as before in every other frame (0).
+#ifdef _D3XP
+	const int viewDelay = idMath::ClampInt( -100, 0, renderView->time - gameLocal.slow.time );
+#else
+	const int viewDelay = idMath::ClampInt( -100, 0, renderView->time - gameLocal.time );
+#endif
+	// End of Code Modification - Uncapped Frame Rate
+
 	for ( int activeStageNum = 0; activeStageNum < activeStages.Num(); activeStageNum++ ) {
 		singleSmoke_t *smoke, *next, *last;
 
@@ -360,13 +369,13 @@ bool idSmokeParticles::UpdateRenderEntity( renderEntity_s *renderEntity, const r
 
 #ifdef _D3XP
 			if ( smoke->timeGroup ) {
-				g.frac = (float)( gameLocal.fast.time - smoke->privateStartTime ) / (stage->particleLife * 1000);
+				g.frac = (float)Max( 0, gameLocal.fast.time + viewDelay - smoke->privateStartTime ) / (stage->particleLife * 1000);
 			}
 			else {
-				g.frac = (float)( gameLocal.time - smoke->privateStartTime ) / (stage->particleLife * 1000);
+				g.frac = (float)Max( 0, gameLocal.time + viewDelay - smoke->privateStartTime ) / (stage->particleLife * 1000);
 			}
 #else
-			g.frac = (float)( gameLocal.time - smoke->privateStartTime ) / (stage->particleLife * 1000);
+			g.frac = (float)Max( 0, gameLocal.time + viewDelay - smoke->privateStartTime ) / (stage->particleLife * 1000);
 #endif
 			if ( g.frac >= 1.0f ) {
 				// remove the particle from the stage list

@@ -330,8 +330,9 @@ ID_INLINE idImage::idImage() {
 
 // Code Modification - Texture Streaming: renderer/ImageStreaming.cpp. Main thread, with the back end idle.
 // Images loaded from the image cache start with their small levels (image_streamMinSize) and get more
-// levels when the material pass's MIP feedback asks for them, within image_streamBudgetMB.
+// levels when the material pass's MIP feedback asks for them, within image_streamLimitMB.
 bool	R_ImageStreaming_Wanted( const idImage *image );
+bool	R_ImageStreaming_StartSmall( void );		// load the small levels first; false = load all and shrink only when memory runs out
 // level of a w x h image with levels levels that streaming keeps resident at least
 int		R_ImageStreaming_FloorLevel( int w, int h, int levels );
 // uploads levels firstLevel..levels-1 of a cache file's blocks as the image's whole texture

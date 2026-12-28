@@ -96,6 +96,44 @@ void pathNode_s::Init() {
 
 idBlockAlloc<pathNode_t, 128>	pathNodeAllocator;
 
+// Code Modification - Entity Component System: where a path tree gets its nodes from. The shared allocator is for one
+// thread only, ways that are worked out on several cores use an array of their own.
+struct pathNodes_t {
+	enum					{ MAX_OWN_NODES = MAX_PATH_NODES + 8 };	// a tree stops to grow at MAX_PATH_NODES, but a last step can add two
+
+	pathNode_t *			own;			// MAX_OWN_NODES, NULL = use pathNodeAllocator
+	pathNode_t *			freeNodes;
+	int						numUsed;		// of own, ever
+	int						numAllocated;	// now
+
+							pathNodes_t( pathNode_t *ownNodes ) { own = ownNodes; freeNodes = NULL; numUsed = numAllocated = 0; }
+
+	pathNode_t *			Alloc( void ) {
+		if ( own == NULL ) {
+			return pathNodeAllocator.Alloc();
+		}
+		numAllocated++;
+		if ( freeNodes != NULL ) {
+			pathNode_t *node = freeNodes;
+			freeNodes = node->next;
+			return node;
+		}
+		assert( numUsed < MAX_OWN_NODES );
+		return &own[ numUsed++ ];
+	}
+	void					Free( pathNode_t *node ) {
+		if ( own == NULL ) {
+			pathNodeAllocator.Free( node );
+			return;
+		}
+		numAllocated--;
+		node->next = freeNodes;
+		freeNodes = node;
+	}
+	int						GetAllocCount( void ) const { return own != NULL ? numAllocated : pathNodeAllocator.GetAllocCount(); }
+};
+// End of Code Modification - Entity Component System
+
 
 /*
 ============
@@ -154,7 +192,8 @@ int PointInsideObstacle( const obstacle_t *obstacles, const int numObstacles, co
 GetPointOutsideObstacles
 ============
 */
-void GetPointOutsideObstacles( const obstacle_t *obstacles, const int numObstacles, idVec2 &point, int *obstacle, int *edgeNum ) {
+// Code Modification - Entity Component System: "failed" replaces the warning, which only the main thread may print
+void GetPointOutsideObstacles( const obstacle_t *obstacles, const int numObstacles, idVec2 &point, int *obstacle, int *edgeNum, bool *failed = NULL ) {
 	int i, j, k, n, bestObstacle, bestEdgeNum, queueStart, queueEnd, edgeNums[2];
 	float d, bestd, scale[2];
 	idVec3 plane, bestPlane(0.0f, 0.0f, 0.0f); // DG: init it to shut up compiler
@@ -270,6 +309,10 @@ void GetPointOutsideObstacles( const obstacle_t *obstacles, const int numObstacl
 			return;
 		}
 	}
+	if ( failed != NULL ) {	// Code Modification - Entity Component System
+		*failed = true;
+		return;
+	}
 	gameLocal.Warning( "GetPointOutsideObstacles: no valid point found" );
 }
 
@@ -316,7 +359,7 @@ bool GetFirstBlockingObstacle( const obstacle_t *obstacles, int numObstacles, in
 GetObstacles
 ============
 */
-int GetObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, int areaNum, const idVec3 &startPos, const idVec3 &seekPos, obstacle_t *obstacles, int maxObstacles, idBounds &clipBounds ) {
+int GetObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, int areaNum, const idVec3 &startPos, const idVec3 &seekPos, obstacle_t *obstacles, int maxObstacles, idBounds &clipBounds, bool inJob ) {
 	int i, j, numListedClipModels, numObstacles, numVerts, clipMask, blockingObstacle, blockingEdgeNum;
 	int wallEdges[MAX_AAS_WALL_EDGES], numWallEdges, verts[2], lastVerts[2], nextVerts[2];
 	float stepHeight, headHeight, blockingScale, min, max;
@@ -345,6 +388,11 @@ int GetObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ig
 	clipMask = physics->GetClipMask();
 
 	// find all obstacles touching the clip bounds
+	// Code Modification - Entity Component System
+	if ( inJob ) {
+		numListedClipModels = gameLocal.clip.ObstaclesTouchingBounds( clipBounds, clipMask, clipModelList, MAX_GENTITIES );
+	} else
+	// End of Code Modification - Entity Component System
 	numListedClipModels = gameLocal.clip.ClipModelsTouchingBounds( clipBounds, clipMask, clipModelList, MAX_GENTITIES );
 
 	for ( i = 0; i < numListedClipModels && numObstacles < MAX_OBSTACLES; i++ ) {
@@ -497,14 +545,14 @@ int GetObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ig
 FreePathTree_r
 ============
 */
-void FreePathTree_r( pathNode_t *node ) {
+void FreePathTree_r( pathNode_t *node, pathNodes_t &nodes ) {
 	if ( node->children[0] ) {
-		FreePathTree_r( node->children[0] );
+		FreePathTree_r( node->children[0], nodes );
 	}
 	if ( node->children[1] ) {
-		FreePathTree_r( node->children[1] );
+		FreePathTree_r( node->children[1], nodes );
 	}
-	pathNodeAllocator.Free( node );
+	nodes.Free( node );
 }
 
 /*
@@ -600,14 +648,14 @@ bool GetPathNodeDelta( pathNode_t *node, const obstacle_t *obstacles, const idVe
 BuildPathTree
 ============
 */
-pathNode_t *BuildPathTree( const obstacle_t *obstacles, int numObstacles, const idBounds &clipBounds, const idVec2 &startPos, const idVec2 &seekPos, obstaclePath_t &path ) {
+pathNode_t *BuildPathTree( const obstacle_t *obstacles, int numObstacles, const idBounds &clipBounds, const idVec2 &startPos, const idVec2 &seekPos, obstaclePath_t &path, pathNodes_t &nodes ) {
 	int blockingEdgeNum, blockingObstacle, obstaclePoints, bestNumNodes = MAX_OBSTACLE_PATH;
 	float blockingScale;
 	pathNode_t *root, *node, *child;
 	// gcc 4.0
 	idQueueTemplate<pathNode_t, offsetof( pathNode_t, next ) > pathNodeQueue, treeQueue;
 
-	root = pathNodeAllocator.Alloc();
+	root = nodes.Alloc();
 	root->Init();
 	root->pos = startPos;
 
@@ -616,7 +664,7 @@ pathNode_t *BuildPathTree( const obstacle_t *obstacles, int numObstacles, const 
     
 	pathNodeQueue.Add( root );
 
-	for ( node = pathNodeQueue.Get(); node && pathNodeAllocator.GetAllocCount() < MAX_PATH_NODES; node = pathNodeQueue.Get() ) {
+	for ( node = pathNodeQueue.Get(); node && nodes.GetAllocCount() < MAX_PATH_NODES; node = pathNodeQueue.Get() ) {
 
 		treeQueue.Add( node );
 
@@ -642,9 +690,9 @@ pathNode_t *BuildPathTree( const obstacle_t *obstacles, int numObstacles, const 
 			node->delta *= blockingScale;
 
 			if ( node->edgeNum == -1 ) {
-				node->children[0] = pathNodeAllocator.Alloc();
+				node->children[0] = nodes.Alloc();
 				node->children[0]->Init();
-				node->children[1] = pathNodeAllocator.Alloc();
+				node->children[1] = nodes.Alloc();
 				node->children[1]->Init();
 				node->children[0]->dir = 0;
 				node->children[1]->dir = 1;
@@ -660,7 +708,7 @@ pathNode_t *BuildPathTree( const obstacle_t *obstacles, int numObstacles, const 
 					pathNodeQueue.Add( node->children[1] );
 				}
 			} else {
-				node->children[node->dir] = child = pathNodeAllocator.Alloc();
+				node->children[node->dir] = child = nodes.Alloc();
 				child->Init();
 				child->dir = node->dir;
 				child->parent = node;
@@ -673,7 +721,7 @@ pathNode_t *BuildPathTree( const obstacle_t *obstacles, int numObstacles, const 
 				}
 			}
 		} else {
-			node->children[node->dir] = child = pathNodeAllocator.Alloc();
+			node->children[node->dir] = child = nodes.Alloc();
 			child->Init();
 			child->dir = node->dir;
 			child->parent = node;
@@ -706,7 +754,7 @@ pathNode_t *BuildPathTree( const obstacle_t *obstacles, int numObstacles, const 
 PrunePathTree
 ============
 */
-void PrunePathTree( pathNode_t *root, const idVec2 &seekPos ) {
+void PrunePathTree( pathNode_t *root, const idVec2 &seekPos, pathNodes_t &nodes ) {
 	int i;
 	float bestDist;
 	pathNode_t *node, *lastNode, *n, *bestNode;
@@ -738,7 +786,7 @@ void PrunePathTree( pathNode_t *root, const idVec2 &seekPos ) {
 			// free tree down from the best node
 			for ( i = 0; i < 2; i++ ) {
 				if ( bestNode->children[i] ) {
-					FreePathTree_r( bestNode->children[i] );
+					FreePathTree_r( bestNode->children[i], nodes );
 					bestNode->children[i] = NULL;
 				}
 			}
@@ -938,13 +986,19 @@ idAI::FindPathAroundObstacles
   Finds a path around dynamic obstacles using a path tree with clockwise and counter clockwise edge walks.
 ============
 */
-bool idAI::FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, const idVec3 &startPos, const idVec3 &seekPos, obstaclePath_t &path ) {
+// Code Modification - Entity Component System: "failed" is given when this runs in a job, see GetPointOutsideObstacles
+bool idAI::FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, const idVec3 &startPos, const idVec3 &seekPos, obstaclePath_t &path, bool *failed ) {
 	int numObstacles, areaNum, insideObstacle;
 	obstacle_t obstacles[MAX_OBSTACLES];
 	idBounds clipBounds;
 	idBounds bounds;
 	pathNode_t *root;
 	bool pathToGoalExists;
+	// Code Modification - Entity Component System
+	const bool inJob = ( failed != NULL );
+	pathNode_t *ownNodes = inJob ? (pathNode_t *)_alloca16( pathNodes_t::MAX_OWN_NODES * sizeof( pathNode_t ) ) : NULL;
+	pathNodes_t nodes( ownNodes );
+	// End of Code Modification - Entity Component System
 
 	path.seekPos = seekPos;
 	path.firstObstacle = NULL;
@@ -966,16 +1020,16 @@ bool idAI::FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, 
 	aas->PushPointIntoAreaNum( areaNum, path.startPosOutsideObstacles );
 
 	// get all the nearby obstacles
-	numObstacles = GetObstacles( physics, aas, ignore, areaNum, path.startPosOutsideObstacles, path.seekPosOutsideObstacles, obstacles, MAX_OBSTACLES, clipBounds );
+	numObstacles = GetObstacles( physics, aas, ignore, areaNum, path.startPosOutsideObstacles, path.seekPosOutsideObstacles, obstacles, MAX_OBSTACLES, clipBounds, inJob );
 
 	// get a source position outside the obstacles
-	GetPointOutsideObstacles( obstacles, numObstacles, path.startPosOutsideObstacles.ToVec2(), &insideObstacle, NULL );
+	GetPointOutsideObstacles( obstacles, numObstacles, path.startPosOutsideObstacles.ToVec2(), &insideObstacle, NULL, failed );
 	if ( insideObstacle != -1 ) {
 		path.startPosObstacle = obstacles[insideObstacle].entity;
 	}
 
 	// get a goal position outside the obstacles
-	GetPointOutsideObstacles( obstacles, numObstacles, path.seekPosOutsideObstacles.ToVec2(), &insideObstacle, NULL );
+	GetPointOutsideObstacles( obstacles, numObstacles, path.seekPosOutsideObstacles.ToVec2(), &insideObstacle, NULL, failed );
 	if ( insideObstacle != -1 ) {
 		path.seekPosObstacle = obstacles[insideObstacle].entity;
 	}
@@ -988,7 +1042,7 @@ bool idAI::FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, 
 	}
 
 	// build a path tree
-	root = BuildPathTree( obstacles, numObstacles, clipBounds, path.startPosOutsideObstacles.ToVec2(), path.seekPosOutsideObstacles.ToVec2(), path );
+	root = BuildPathTree( obstacles, numObstacles, clipBounds, path.startPosOutsideObstacles.ToVec2(), path.seekPosOutsideObstacles.ToVec2(), path, nodes );
 
 	// draw the path tree
 	if ( ai_showObstacleAvoidance.GetBool() ) {
@@ -996,13 +1050,13 @@ bool idAI::FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, 
 	}
 
 	// prune the tree
-	PrunePathTree( root, path.seekPosOutsideObstacles.ToVec2() );
+	PrunePathTree( root, path.seekPosOutsideObstacles.ToVec2(), nodes );
 
 	// find the optimal path
 	pathToGoalExists = FindOptimalPath( root, obstacles, numObstacles, physics->GetOrigin().z, physics->GetLinearVelocity(), path.seekPos );
 
 	// free the tree
-	FreePathTree_r( root );
+	FreePathTree_r( root, nodes );
 
 	return pathToGoalExists;
 }

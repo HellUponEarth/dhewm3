@@ -1,27 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -35,6 +20,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/containers/List.h"
 #include "idlib/Str.h"
 #include "idlib/math/Math.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/CVarSystem.h"
 #include "framework/CmdSystem.h"
 #include "framework/Common.h"
@@ -147,8 +133,14 @@ static SDL_Thread *JobCreateThread( int ( SDLCALL *func )( void * ), const char 
 #endif
 // End of Code Modification - Render Thread
 
-idCVar com_jobs( "com_jobs", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL,
+idCVar com_jobs( "com_jobs", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL,
 	"use the multithreaded job system. 0 = original single-threaded path (jobs run inline on the calling thread), 1 = run jobs on worker threads" );
+// Code Modification - CPU Cores Default
+// Configs archive every cvar, so the new defaults of com_jobs and r_renderThread would never reach an existing
+// config: this moves older ones once. Turning them off afterwards sticks.
+static idCVar com_coresVersion( "com_coresVersion", "0", CVAR_SYSTEM | CVAR_INTEGER | CVAR_ARCHIVE | CVAR_NOCHEAT,
+	"internal: version of the multi-core defaults this config was moved to" );
+// End of Code Modification - CPU Cores Default
 idCVar com_jobThreads( "com_jobThreads", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"number of job worker threads when com_jobs is 1. 0 = automatic (logical CPU cores - 1)", 0, MAX_JOB_THREADS );
 // Code Modification - Job Graph: waking a sleeping thread costs several microseconds, more than many small
@@ -862,6 +854,11 @@ int SDLCALL idJobSystemLocal::WorkerThread( void *parm ) {
 	worker_t *self = (worker_t *)parm;
 	idJobSystemLocal *sys = self->system;
 	jobThreadIndex = 1 + self->index;
+	// Code Modification - Crash Reports: not va(), its buffer isn't safe here
+	char threadName[32];
+	idStr::snPrintf( threadName, sizeof( threadName ), "job worker %d", 1 + self->index );
+	CrashReport_InitThread( threadName );
+	// End of Code Modification - Crash Reports
 
 	int scanStart = self->index * 7;
 	while ( !sys->quit ) {
@@ -1120,6 +1117,15 @@ void idJobSystemLocal::BeginFrame( void ) {
 	if ( !initialized ) {
 		return;
 	}
+
+	// Code Modification - CPU Cores Default: the first frame, the configs and the command line have been read
+	if ( com_coresVersion.GetInteger() < 1 ) {
+		com_coresVersion.SetInteger( 1 );
+		com_jobs.SetBool( true );
+		cvarSystem->SetCVarBool( "r_renderThread", true );
+		cvarSystem->SetCVarBool( "r_vkParallelRecording", true );
+	}
+	// End of Code Modification - CPU Cores Default
 
 	// only the main thread changes the worker count, between frames, when no list is running
 	if ( com_jobs.IsModified() || com_jobThreads.IsModified() ) {

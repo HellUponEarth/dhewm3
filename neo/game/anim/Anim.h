@@ -512,6 +512,10 @@ public:
 
 	void						GetJoints( int *numJoints, idJointMat **jointsPtr );
 	int							NumJoints( void ) const;
+	// Code Modification - Deep Cuts: joints that only a cut model has, after those of the skeleton. GetJoints counts
+	// them, NumJoints doesn't; idTearManager::PoseFlaps moves them.
+	void						SetExtraJoints( int num );
+	int							NumExtraJoints( void ) const { return numExtraJoints; }
 	jointHandle_t				GetFirstChild( jointHandle_t jointnum ) const;
 	jointHandle_t				GetFirstChild( const char *name ) const;
 
@@ -542,14 +546,6 @@ public:
 	void						SetJointAxis( jointHandle_t jointnum, jointModTransform_t transform_type, const idMat3 &mat );
 	void						ClearJoint( jointHandle_t jointnum );
 	void						ClearAllJoints( void );
-
-	// Code Modification - Dismemberment: a collapsed joint and all joints below it are shrunk
-	// into the collapsed joint, so the limb they skin disappears and leaves a stump. Applied after
-	// animation, AF pose and joint mods, so it also holds on ragdolls.
-	void						CollapseJoint( jointHandle_t jointnum );
-	void						ClearCollapsedJoints( void );
-	bool						IsJointCollapsed( jointHandle_t jointnum ) const;
-	// End of Code Modification - Dismemberment
 
 	void						InitAFPose( void );
 	void						SetAFPoseJointMod( const jointHandle_t jointNum, const AFJointModType_t mod, const idMat3 &axis, const idVec3 &origin );
@@ -584,9 +580,9 @@ private:
 
 	idAnimBlend					channels[ ANIM_NumAnimChannels ][ ANIM_MaxAnimsPerChannel ];
 	idList<jointMod_t *>		jointMods;
-	idList<jointHandle_t>		collapsedJoints;	// Code Modification - Dismemberment
 	int							numJoints;
 	idJointMat *				joints;
+	int							numExtraJoints;		// Code Modification - Deep Cuts
 
 	mutable int					lastTransformTime;		// mutable because the value is updated in CreateFrame
 	mutable bool				stoppedAnimatingUpdate;

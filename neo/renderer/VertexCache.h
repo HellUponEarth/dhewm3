@@ -56,6 +56,7 @@ typedef struct vertCache_s {
 	// pool (renderer/Vulkan/vk_scene.cpp), -1 = not copied there. Released when the block is freed.
 	int				vkSceneGeometry;
 	// End of Code Modification - Vulkan Renderer
+	int				allocFrame;			// Code Modification - Animated Geometry: tr.frameCount when a static block was allocated
 } vertCache_t;
 
 

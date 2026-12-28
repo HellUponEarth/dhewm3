@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 #include "renderer/Image.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 /*
 
@@ -401,6 +402,25 @@ static bool R_ParseImageProgram_r( idLexer &src, byte **pic, int *width, int *he
 		MatchAndAppendToken( src, ")" );
 		return true;
 	}
+
+	// Code Modification - Quake 4 Support: Quake 4's "downsize( image, n )" lowered the texture resolution
+	// to save memory on 2005 hardware. Today's cards have the room, so the image keeps its full size;
+	// the factor is only read past.
+	if ( Com_IsQuake4() && !token.Icmp( "downsize" ) ) {
+		MatchAndAppendToken( src, "(" );
+
+		if ( !R_ParseImageProgram_r( src, pic, width, height, timestamps, depth ) ) {
+			return false;
+		}
+
+		MatchAndAppendToken( src, "," );
+		src.ReadToken( &token );
+		AppendToken( token );
+
+		MatchAndAppendToken( src, ")" );
+		return true;
+	}
+	// End of Code Modification - Quake 4 Support
 
 	if ( !token.Icmp( "addnormals" ) ) {
 		byte	*pic2 = NULL;

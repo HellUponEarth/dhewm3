@@ -1,8 +1,11 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer: one material stage, the fixed function pipeline of the old
 // renderer's shader passes (texgens, texture matrix, vertex color modes) as a shader.
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
 
 layout( location = 0 ) in vec3 inPosition;
 layout( location = 1 ) in vec2 inTexCoord;
@@ -34,7 +37,7 @@ void main() {
 	vec4 tc;
 	int texgen = parms.texInfo.w;
 	if ( texgen == TG_DIFFUSE_CUBE ) {
-		tc = vec4( inNormal, 1.0 );
+		tc = vec4( InputDirection( inNormal ), 1.0 );
 	} else if ( texgen == TG_SKYBOX_CUBE ) {
 		tc = vec4( inTexCoord3, 1.0 );
 	} else if ( texgen == TG_SCREEN ) {
@@ -46,7 +49,7 @@ void main() {
 	outTexCoord = vec4( dot( parms.texMatrixS, tc ), dot( parms.texMatrixT, tc ), tc.z, tc.w );
 
 	outColor = ( inColor * parms.vertexColorScale + parms.vertexColorAdd ) * parms.color;
-	outNormal = inNormal;
+	outNormal = InputDirection( inNormal );
 	outToEye = parms.localViewOrigin.xyz - inPosition;
 }
 // End of Code Modification - Vulkan Renderer

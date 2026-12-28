@@ -41,6 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #endif
 
 #include "idlib/hashing/MD4.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/Licensee.h"
 #include "framework/Unzip.h"
 #include "framework/EventLoop.h"
@@ -48,6 +49,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/DeclManager.h"
 
 #include "framework/FileSystem.h"
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
+#include "framework/OriginalDoom3.h" // Code Modification - Original Doom 3
 
 /*
 =============================================================================
@@ -861,17 +864,18 @@ const char *idFileSystemLocal::OSPathToRelativePath( const char *OSPath ) {
 	// "//Purgatory/purgatory/doom/base/models/mapobjects/bitch/hologirl.tga"
 	// which won't match any of our drive letter based search paths
 	// look for the first complete directory name
-	base = strstr( OSPath, BASE_GAMEDIR );
+	const char *baseGameDir = Com_GameBaseDir(); // Code Modification - Game Profiles: was BASE_GAMEDIR
+	base = strstr( OSPath, baseGameDir );
 	while ( base ) {
 		char c1 = '\0', c2;
 		if ( base > OSPath ) {
 			c1 = *(base - 1);
 		}
-		c2 = *( base + strlen( BASE_GAMEDIR ) );
+		c2 = *( base + strlen( baseGameDir ) );
 		if ( ( c1 == '/' || c1 == '\\' ) && ( c2 == '/' || c2 == '\\' ) ) {
 			break;
 		}
-		base = strstr( base + 1, BASE_GAMEDIR );
+		base = strstr( base + 1, baseGameDir );
 	}
 
 	// fs_game and fs_game_base support - look for first complete name with a mod path
@@ -1522,6 +1526,12 @@ int idFileSystemLocal::GetFileList( const char *relativePath, const idStrList &e
 				}
 			}
 
+			// Code Modification - Original Doom 3: loose game content isn't part of the original game
+			if ( !Com_OriginalAllowsLooseFile( search->dir->gamedir, relativePath, true ) ) {
+				continue;
+			}
+			// End of Code Modification - Original Doom 3
+
 			idStrList	sysFiles;
 			idStr		netpath;
 
@@ -1748,6 +1758,7 @@ idModList *idFileSystemLocal::ListMods( void ) {
 		dirs.Remove( "." );
 		dirs.Remove( ".." );
 		dirs.Remove( "base" );
+		dirs.Remove( Com_GameBaseDir() ); // Code Modification - Game Profiles: the base folder of the running game is no mod
 		dirs.Remove( "pb" );
 
 		// see if there are any pk4 files in each directory
@@ -2139,7 +2150,33 @@ void idFileSystemLocal::AddGameDirectory( const char *path, const char *dir ) {
 	// earlier ones. This makes pak1.pk4 override pak0.pk4
 	pakfiles.Sort();
 
+	// Code Modification - Quake 4 Support: Quake 4 installs zpak_<language>[_NN].pk4 for several languages side
+	// by side. Those of other languages also hold a default.cfg and guis, which by name alone would override the
+	// game's own files (the last one, Spanish, won). They go first, so they only add what nothing else has.
+	if ( Com_IsQuake4() ) {
+		common->StartupVariable( "sys_lang", false );
+		const idStr ownPrefix = va( "zpak_%s", cvarSystem->GetCVarString( "sys_lang" ) );
+		idStrList ordered;
+		for ( int pass = 0; pass < 2; pass++ ) {
+			for ( i = 0; i < pakfiles.Num(); i++ ) {
+				const bool otherLanguage = pakfiles[i].Icmpn( "zpak_", 5 ) == 0
+					&& pakfiles[i].Icmpn( ownPrefix, ownPrefix.Length() ) != 0;
+				if ( otherLanguage == ( pass == 0 ) ) {
+					ordered.Append( pakfiles[i] );
+				}
+			}
+		}
+		pakfiles = ordered;
+	}
+	// End of Code Modification - Quake 4 Support
+
 	for ( i = 0; i < pakfiles.Num(); i++ ) {
+		// Code Modification - Original Doom 3: leave out pk4s that don't belong to the game (our blood pack, other mods)
+		if ( !Com_OriginalAllowsPak( dir, pakfiles[i] ) ) {
+			common->Printf( "Original Doom 3: left out %s/%s\n", dir, pakfiles[i].c_str() );
+			continue;
+		}
+		// End of Code Modification - Original Doom 3
 		pakfile = BuildOSPath( path, dir, pakfiles[i] );
 		pak = LoadZipFile( pakfile );
 		if ( !pak ) {
@@ -2319,17 +2356,20 @@ void idFileSystemLocal::Startup( void ) {
 		common->Printf( "restarting filesystem with %d addon pak file(s) to include\n", addonChecksums.Num() );
 	}
 
-	SetupGameDirectories( BASE_GAMEDIR );
+	// Code Modification - Game Profiles: The base folder comes from the game profile ("q4base" for Quake 4),
+	// BASE_GAMEDIR for Doom 3.
+	const char *baseGameDir = Com_GameBaseDir();
+	SetupGameDirectories( baseGameDir );
 
 	// fs_game_base override
 	if ( fs_game_base.GetString()[0] &&
-		 idStr::Icmp( fs_game_base.GetString(), BASE_GAMEDIR ) ) {
+		 idStr::Icmp( fs_game_base.GetString(), baseGameDir ) ) {
 		SetupGameDirectories( fs_game_base.GetString() );
 	}
 
 	// fs_game override
 	if ( fs_game.GetString()[0] &&
-		 idStr::Icmp( fs_game.GetString(), BASE_GAMEDIR ) &&
+		 idStr::Icmp( fs_game.GetString(), baseGameDir ) &&
 		 idStr::Icmp( fs_game.GetString(), fs_game_base.GetString() ) ) {
 		SetupGameDirectories( fs_game.GetString() );
 	}
@@ -2793,7 +2833,8 @@ void idFileSystemLocal::Init( void ) {
 
 	if ( ReadFile( "default.cfg", NULL, NULL ) <= 0 ) {
 		// DG: the demo gamedata is in demo/ instead of base/. to make it "just work", add a fallback for that
-		if(fs_game.GetString()[0] == '\0' || idStr::Icmp(fs_game.GetString(), BASE_GAMEDIR) == 0) {
+		// Code Modification - Game Profiles: The Doom 3 demo fallback makes no sense for other games.
+		if(Com_IsDoom3Profile() && (fs_game.GetString()[0] == '\0' || idStr::Icmp(fs_game.GetString(), BASE_GAMEDIR) == 0)) {
 			common->Warning("Couldn't find default.cfg in %s/, trying again with demo/\n", BASE_GAMEDIR);
 			fs_game.SetString("demo");
 			fs_game_base.SetString("demo");
@@ -3074,6 +3115,8 @@ idFile *idFileSystemLocal::OpenFileReadFlags( const char *relativePath, int sear
 		common->FatalError( "idFileSystemLocal::OpenFileRead: NULL 'relativePath' parameter passed\n" );
 	}
 
+	CrashReport_File( relativePath );	// Code Modification - Crash Reports
+
 	if ( foundInPak ) {
 		*foundInPak = NULL;
 	}
@@ -3126,6 +3169,12 @@ idFile *idFileSystemLocal::OpenFileReadFlags( const char *relativePath, int sear
 					continue;
 				}
 			}
+
+			// Code Modification - Original Doom 3: loose game content isn't part of the original game
+			if ( !Com_OriginalAllowsLooseFile( dir->gamedir, relativePath, false ) ) {
+				continue;
+			}
+			// End of Code Modification - Original Doom 3
 
 			netpath = BuildOSPath( dir->path, dir->gamedir, relativePath );
 			fp = OpenOSFileCorrectName( netpath, "rb" );

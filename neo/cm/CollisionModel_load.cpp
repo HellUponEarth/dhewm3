@@ -52,6 +52,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld.h"
 
 #include "cm/CollisionModel_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 idCollisionModelManagerLocal	collisionModelManagerLocal;
 idCollisionModelManager *		collisionModelManager = &collisionModelManagerLocal;
@@ -126,11 +127,18 @@ void idCollisionModelManagerLocal::LoadProcBSP( const char *name ) {
 		return;
 	}
 
-	if ( !src->ReadToken( &token ) || token.Icmp( PROC_FILE_ID ) ) {
-		common->Warning( "idCollisionModelManagerLocal::LoadProcBSP: bad id '%s' instead of '%s'", token.c_str(), PROC_FILE_ID );
+	// Code Modification - Quake 4 Support: Quake 4 procs start with "PROC" "4" <crc>
+	const char *procFileId = Com_IsQuake4() ? "PROC" : PROC_FILE_ID;
+	if ( !src->ReadToken( &token ) || token.Icmp( procFileId ) ) {
+		common->Warning( "idCollisionModelManagerLocal::LoadProcBSP: bad id '%s' instead of '%s'", token.c_str(), procFileId );
 		delete src;
 		return;
 	}
+	if ( Com_IsQuake4() ) {
+		src->ReadToken( &token );	// version
+		src->ReadToken( &token );	// map crc
+	}
+	// End of Code Modification - Quake 4 Support
 
 	// parse the file
 	while ( 1 ) {
@@ -3883,5 +3891,17 @@ bool idCollisionModelManagerLocal::TrmFromModel( const char *modelName, idTraceM
 		return false;
 	}
 
-	return TrmFromModel( models[ handle ], trm );
+	// Code Modification - Remade Props: a remade model without a simple collision surface of its own doesn't fit into a trace
+	// model, and the game then refused to load the whole level (kitchen table, Alpha Labs 3, 2026-12-25). Its box is good
+	// enough to push the thing around.
+	if ( !TrmFromModel( models[ handle ], trm ) ) {
+		const idBounds &bounds = models[ handle ]->bounds;
+		if ( bounds.IsCleared() || bounds.GetVolume() <= 0.0f ) {
+			return false;
+		}
+		common->Warning( "'%s' is too detailed for a moving object's collision shape, using its box", modelName );
+		trm.SetupBox( bounds );
+	}
+	return true;
+	// End of Code Modification - Remade Props
 }

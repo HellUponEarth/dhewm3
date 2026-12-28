@@ -1,27 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -41,6 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/MemorySystem.h"
 #include "framework/StreamingIO.h"	// Code Modification - Streaming I/O
 
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/EngineCore.h"
 #include "idlib/containers/StrList.h"
 
@@ -171,6 +157,7 @@ void EngineCore_QueuePrint( const char *msg ) {
 		return;
 	}
 	SDL_LockMutex( printQueueLock );
+	CrashReport_Log( msg );	// Code Modification - Crash Reports: a crash would lose the queue
 	if ( printQueue.Num() < MAX_QUEUED_PRINTS ) {
 		printQueue.Append( msg );
 	}
@@ -223,8 +210,10 @@ void EngineCore_FlushPrints( void ) {
 	prints = printQueue;
 	printQueue.Clear();
 	SDL_UnlockMutex( printQueueLock );
+	CrashReport_SkipLog( true );	// Code Modification - Crash Reports: they are in its log since they were queued
 	for ( int i = 0; i < prints.Num(); i++ ) {
 		common->Printf( "%s", prints[i].c_str() );
 	}
+	CrashReport_SkipLog( false );	// Code Modification - Crash Reports
 }
 // End of Code Modification - Render Thread

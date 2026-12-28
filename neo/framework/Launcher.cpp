@@ -4,6 +4,11 @@
 Doom 3 GPL Source Code
 Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
 
+The rest of this file:
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
+The list of known mods is from dhewm3's framework/Session_menu.cpp.
+
 This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
 
 Doom 3 Source Code is free software: you can redistribute it and/or modify
@@ -38,6 +43,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "sys/sys_public.h"
 
 #include "framework/Launcher.h"
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
+#include "framework/OriginalDoom3.h" // Code Modification - Original Doom 3
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -159,6 +166,7 @@ struct launcherGame_t {
 	idStr	root;		// installation folder (becomes fs_basepath)
 	idStr	gameDir;	// BASE_GAMEDIR or "d3xp"
 	idStr	title;
+	int		profile;	// Code Modification - Game Profiles: gameProfile_t of this installation
 };
 
 struct launcherMod_t {
@@ -171,6 +179,7 @@ struct launcherMod_t {
 	bool	needsD3XP;
 	bool	caseWarning;	// uppercase folder name on a case sensitive OS: the file system lowercases it
 	bool	enabled;
+	int		profile;	// Code Modification - Game Profiles: game the mod was found next to (Doom 3 for user folders)
 };
 
 // Code Modification - Launcher Graphics
@@ -193,26 +202,33 @@ enum gfxEffect_t {
 	// paths, ...) are replaced by these. Rows in launcher.cfg with old keys are simply ignored.
 	GFX_SHADOWS,
 	GFX_SSDO,
+	GFX_SSAO,		// Code Modification - Vulkan Renderer SSAO
 	GFX_GI,
 	GFX_PATHTRACING,
 	GFX_FOG,
+	GFX_GODRAYS,	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	GFX_REFLECTIONS,
 	GFX_SSR,
 	GFX_REFLRT,
 	GFX_TAA,
+	GFX_EDGEAA,		// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	GFX_BLOOM,
 	GFX_AUTOEXPOSURE,
 	GFX_MOTIONBLUR,
+	GFX_DOF,		// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	GFX_SHARPEN,
 	GFX_CINEMATIC,
 	GFX_SSS,
 	GFX_VIRTUALTEXTURE,
 	GFX_PARTICLECOLLISIONS,
+	GFX_GAS,	// Code Modification - Volumetric Gas
 	GFX_WATER,
 	GFX_CLOTH,
 	GFX_PROCANIM,
 	GFX_JOBS,
 	GFX_DYNRES,
+	GFX_FSR,			// Code Modification - Launcher FSR
+	GFX_FSRSHARPNESS,	// Code Modification - Launcher FSR
 	GFX_VRCS,
 	GFX_ASYNCCOMPUTE,
 	GFX_PARALLELRECORDING,
@@ -227,7 +243,8 @@ enum gfxSlider_t {
 	GFX_SLIDER_THREADS,		// 0 = automatic, else worker thread count
 	// Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
 	GFX_SLIDER_FPS,			// target frame rate
-	GFX_SLIDER_SAMPLES		// 1..4: 4x, 8x, 16x, 32x
+	GFX_SLIDER_SAMPLES,		// 1..4: 4x, 8x, 16x, 32x
+	GFX_SLIDER_FSR			// Code Modification - Launcher FSR: 1..4, the values of r_vkFSR
 	// End of Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
 };
 
@@ -253,6 +270,11 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	{ "vkSSDO", "Contact shadows (SSDO)", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.57f, true,
 		"Small shadows in creases, corners and where objects touch, for every light (half resolution).\n"
 		"Strength sets how dark they get. GPU cost: low." },
+	// Code Modification - Vulkan Renderer SSAO: 100% = r_vkSSAOStrength 1
+	{ "vkSSAO", "Ambient occlusion (SSAO)", NULL, GFX_SLIDER_STRENGTH, "Strength", 1.0f, true,
+		"Darkens the bounce light and Doom 3's ambient lights in corners, creases and under objects\n"
+		"(horizon based GTAO, half resolution). Strength sets how dark they get. GPU cost: low." },
+	// End of Code Modification - Vulkan Renderer SSAO
 	{ "vkGI", "Global illumination", NULL, GFX_SLIDER_QUALITY, "Quality", 2, true,
 		"Ray traced bounce light: light reflects off walls and glowing surfaces into the rest of the room.\n"
 		"Reflections and path tracing need it. Quality sets the gather resolution and how far around\n"
@@ -264,6 +286,11 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	{ "vkFog", "Volumetric fog", NULL, GFX_SLIDER_QUALITY, "Quality", 2, true,
 		"Light shafts and glow in the air, lit by the map's lights and the bounce light.\n"
 		"Quality sets the fog grid resolution. GPU cost: medium." },
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: 21% = r_vkGodRays 0.4
+	{ "vkGodRays", "God rays", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.214f, true,
+		"Crepuscular rays: the glow of the brightest lamps and the sky streams out between the things\n"
+		"in front of it (screen space, up to four lights). GPU cost: low." },
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	{ "vkReflections", "Reflections", "Reflections", GFX_SLIDER_QUALITY, "Quality", 2, true,
 		"Reflections on shiny surfaces from the screen, ray tracing and reflection probes. Needs global\n"
 		"illumination (hidden without it). Quality sets the reflection resolution and the probe size. GPU cost: high." },
@@ -275,20 +302,32 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	{ "vkTAA", "Temporal anti-aliasing", "Post-processing", GFX_SLIDER_STRENGTH, "Smoothness", 0.75f, true,
 		"Removes jagged and shimmering edges by blending frames over time; also upscales the view\n"
 		"for dynamic resolution. Smoothness: higher is steadier but can ghost on fast motion. GPU cost: low." },
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	{ "vkEdgeAA", "Edge anti-aliasing", NULL, GFX_SLIDER_NONE, NULL, 0, false,
+		"Smooths jagged edges that are left in the final image (a post-process filter, like FXAA).\n"
+		"Mostly useful with temporal anti-aliasing off. GPU cost: very low." },
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	{ "vkBloom", "Bloom", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.25f, true,
 		"Bright lights bleed a soft glow into their surroundings. GPU cost: low." },
-	{ "vkAutoExposure", "Eye adaptation", NULL, GFX_SLIDER_STRENGTH, "Speed", 0.4f, false,
+	// Code Modification - Scarier Visuals: on by default now. New key, so a choice saved while it was off by default is ignored once
+	{ "vkEyes", "Eye adaptation", NULL, GFX_SLIDER_STRENGTH, "Speed", 0.4f, true,
 		"The exposure adapts to the scene brightness, like eyes getting used to the dark.\n"
 		"Speed sets how fast it adapts. GPU cost: very low." },
 	{ "vkMotionBlur", "Motion blur", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.29f, true,
 		"Blurs what moves fast on screen (camera turns and fast objects). GPU cost: low." },
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: 23% = r_vkDOFStrength 0.5
+	{ "vkDOF", "Depth of field (bokeh)", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.231f, false,
+		"Focuses on what the crosshair is on and blurs what is nearer or further away, with round\n"
+		"bokeh highlights. The weapon stays sharp. Strength sets how fast the blur grows. GPU cost: low." },
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	{ "vkSharpen", "Sharpen", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.2f, true,
 		"Contrast adaptive sharpening of the final image, useful with temporal anti-aliasing. GPU cost: very low." },
 	{ "vkCinematic", "Cinematic look", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f, false,
 		"Vignette, film grain and a little chromatic aberration. GPU cost: very low." },
 	// End of Code Modification - Launcher Vulkan Renderer
 	// Code Modification - Subsurface Scattering
-	{ "subsurface", "Skin subsurface scattering", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f, false,
+	// Code Modification - Scarier Visuals: on by default now. New key, so a choice saved while it was off by default is ignored once
+	{ "skinLight", "Skin subsurface scattering", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f, true,
 		"Light bleeds softly into skin (faces, hands, flesh), with red reaching furthest, instead of\n"
 		"the hard plastic look. Clothes and armor stay sharp. Strength sets how much light scatters.\n"
 		"GPU cost: low (only skin pixels do work)." },
@@ -299,22 +338,41 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	// Code Modification - Launcher Vulkan Renderer
 	{ "vkParticleCollisions", "Particle collisions", NULL, GFX_SLIDER_NONE, NULL, 0, true,
 		"Sparks, debris and smoke bounce off walls and floors (against the ray tracing world). GPU cost: low." },
+	// Code Modification - Volumetric Gas
+	{ "vkVolumetricParticles", "Volumetric smoke and fire", NULL, GFX_SLIDER_QUALITY, "Quality", 3, true,
+		"Smoke, steam, dust and fire are simulated as live gas that flows around walls, doors and monsters, lit by\n"
+		"the level's lights, with embers and heat distortion over fires. Off = Doom 3's flat sprites.\n"
+		"Quality sets the most GPU time it may take per frame (1.5, 2.5, 4 or 6 ms): over that it loses detail\n"
+		"by itself. It also needs up to 140 MB of video memory (200 MB at Ultra)." },
+	// End of Code Modification - Volumetric Gas
 	// End of Code Modification - Launcher Vulkan Renderer
 	{ "water", "Interactive water", "Simulation", GFX_SLIDER_NONE, NULL, 0, false,
 		"Shallow water simulation for liquid surfaces: ripples and waves from the player and objects.\n"
 		"CPU cost: low, only where a map has simulated liquids." },
 	{ "cloth", "Cloth", NULL, GFX_SLIDER_NONE, NULL, 0, false,
 		"Simulated cloth (banners, flags) where a map or mod places it. CPU cost: low." },
-	{ "procAnim", "Procedural animation", NULL, GFX_SLIDER_NONE, NULL, 0, false,
-		"Monsters flinch from hits and turn their head and upper body towards their target,\n"
+	// Code Modification - Scarier Visuals: on by default now. New key, so a choice saved while it was off by default is ignored once
+	{ "livingMonsters", "Living monsters", NULL, GFX_SLIDER_NONE, NULL, 0, true,
+		"Monsters breathe, flinch from hits and turn their head and upper body towards their target,\n"
 		"on top of their normal animations. Single player only. CPU cost: very low." },
-	{ "jobs", "Multithreading", "Performance", GFX_SLIDER_THREADS, "Threads", 0, false,
-		"Spreads work (e.g. character skinning, recording the renderer's passes) over several CPU cores.\n"
-		"Usually faster on modern CPUs." },
+	// Code Modification - CPU Cores Default: on by default. The key was "jobs"; under the new one a choice saved while it was off by
+	// default is ignored once.
+	{ "cpuCores", "Multithreading", "Performance", GFX_SLIDER_THREADS, "Threads", 0, true,
+		"Spreads work (posing the monsters, recording the renderer's passes) over several CPU cores and prepares\n"
+		"the next frame while the graphics card is fed the last one." },
+	// End of Code Modification - CPU Cores Default
 	// Code Modification - Launcher Vulkan Renderer
 	{ "vkDynamicResolution", "Dynamic resolution", NULL, GFX_SLIDER_FPS, "Target FPS", 60, true,
 		"When the graphics card can't keep the target frame rate, the 3D view is rendered at a lower\n"
 		"resolution (down to half per axis) and upscaled; the HUD and menus stay sharp. GPU cost: none." },
+	// Code Modification - Launcher FSR
+	{ "vkFSR", "FSR 3.1 upscaling", NULL, GFX_SLIDER_FSR, "Mode", 2, false,
+		"Draws the 3D view at a lower resolution and lets AMD FSR 3.1 scale it up; works on every card.\n"
+		"Quality: 67% per axis, the one to start with. Balanced: 59%. Performance: 50%, fastest and softest.\n"
+		"Native: full resolution, only smoother edges, no FPS gain." },
+	{ "vkFSRSharpness", "FSR sharpness", NULL, GFX_SLIDER_STRENGTH, "Sharpness", 0.3f, true,
+		"Only shown with FSR on: sharpens the upscaled picture." },
+	// End of Code Modification - Launcher FSR
 	{ "vkVRCS", "Variable rate shading", NULL, GFX_SLIDER_NONE, NULL, 0, true,
 		"Shades flat, dark or fast moving areas at a lower rate. Saves GPU time with little visible change." },
 	{ "vkAsyncCompute", "Async compute", NULL, GFX_SLIDER_NONE, NULL, 0, true,
@@ -358,11 +416,13 @@ struct launcherState_t {
 	// Code Modification - Launcher Graphics
 	bool					gfxApply;				// false = leave the graphics cvars alone (original behaviour)
 	launcherGfx_t			gfx[ GFX_COUNT ];
+	bool					fsrChosen;				// Code Modification - Launcher FSR: false = leave what the F10 menu has set
 	// End of Code Modification - Launcher Graphics
 	// Code Modification - Studio Editor: builds with the id tools can still open Radiant (their original
 	// Editor button); this remembers the choice. Builds without them only have Studio.
 	bool					editorClassic;
 	// End of Code Modification - Studio Editor
+	bool					originalDoom3;	// Code Modification - Original Doom 3: ticked; only counts while a Doom 3 game is selected
 };
 
 static void NormalizePath( idStr &path ) {
@@ -509,7 +569,27 @@ static void AddStoreInstallPaths( idStrList &roots ) {
 	}
 	for ( int i = 0; i < libraries.Num(); i++ ) {
 		roots.Append( JoinPath( libraries[i], "steamapps/common/Doom 3" ) );
+		roots.Append( JoinPath( libraries[i], "steamapps/common/Quake 4" ) ); // Code Modification - Game Profiles
 	}
+
+	// Code Modification - Game Profiles: Store and retail default folders of the other idTech 4 games.
+	// Prey has no store release today, so only the retail installer's folders are known.
+#ifdef _WIN32
+	if ( pf86 ) {
+		roots.Append( JoinPath( pf86, "GOG Galaxy/Games/Quake 4" ) );
+		roots.Append( JoinPath( pf86, "GOG.com/Quake 4" ) );
+		roots.Append( JoinPath( pf86, "id Software/Quake 4" ) );
+		roots.Append( JoinPath( pf86, "Prey" ) );
+		roots.Append( JoinPath( pf86, "Human Head Studios/Prey" ) );
+		roots.Append( JoinPath( pf86, "2K Games/Prey" ) );
+	}
+	if ( pf ) {
+		roots.Append( JoinPath( pf, "id Software/Quake 4" ) );
+		roots.Append( JoinPath( pf, "Prey" ) );
+	}
+	roots.Append( "C:/GOG Games/Quake 4" );
+#endif
+	// End of Code Modification - Game Profiles
 }
 
 // Same places LoadGameDLLbyName() looks in, so "has game code" matches what will really be loaded.
@@ -584,6 +664,7 @@ static idStr ReadModTitle( const idStr &modPath, const idStr &fallback ) {
 
 static bool IsReservedDir( const idStr &dir ) {
 	return dir.Icmp( BASE_GAMEDIR ) == 0 || dir.Icmp( "d3xp" ) == 0 || dir.Icmp( "demo" ) == 0
+		|| dir.Icmp( "q4base" ) == 0 // Code Modification - Game Profiles: Quake 4's base folder is no mod
 		|| dir.Icmp( "pb" ) == 0 || dir.Icmp( "addons" ) == 0;
 }
 
@@ -600,7 +681,8 @@ static bool LooksLikeLooseMod( const idStr &dirPath, const idStr &dirName ) {
 	}
 	static const char *assetDirs[] = {
 		"textures", "materials", "models", "maps", "def", "script", "guis", "sound", "sounds",
-		"particles", "skins", "env", "fonts", "newfonts", "video", "lights", "dds", "af", "strings"
+		"particles", "skins", "env", "fonts", "newfonts", "video", "lights", "dds", "af", "strings",
+		"effects", "guides", "lipsync", "playbacks" // Code Modification - Quake 4 Support: Quake 4 asset folders
 	};
 	idStrList subDirs;
 	ListDirs( dirPath, subDirs );
@@ -615,7 +697,7 @@ static bool LooksLikeLooseMod( const idStr &dirPath, const idStr &dirName ) {
 }
 // End of Code Modification - Launcher Loose Mods
 
-static void AddMod( launcherState_t &st, const idStr &root, const idStr &path, const idStr &dirName, bool isPk4 ) {
+static void AddMod( launcherState_t &st, const idStr &root, const idStr &path, const idStr &dirName, bool isPk4, int profile ) {
 	for ( int i = 0; i < st.mods.Num(); i++ ) {
 		if ( SamePath( st.mods[i].path, path ) ) {
 			return;
@@ -628,6 +710,7 @@ static void AddMod( launcherState_t &st, const idStr &root, const idStr &path, c
 	mod.isPk4 = isPk4;
 	mod.enabled = false;
 	mod.caseWarning = false;
+	mod.profile = profile; // Code Modification - Game Profiles
 	if ( isPk4 ) {
 		mod.title = dirName;
 		mod.hasGameCode = false;
@@ -651,25 +734,25 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 		return;
 	}
 
-	if ( lookForGames ) {
-		bool hasDoom3 = false;
-		for ( int i = 0; i < dirs.Num(); i++ ) {
-			if ( dirs[i].Icmp( BASE_GAMEDIR ) == 0 && FileExists( JoinPath( JoinPath( root, dirs[i] ), "pak000.pk4" ) ) ) {
-				hasDoom3 = true;
-			}
+	// Code Modification - Game Profiles: Besides Doom 3 / RoE, recognize Quake 4 and Prey installations.
+	// Prey's data also sits in base/pak000.pk4, so Com_IsGameInstalledAt() tells it apart by its executables.
+	const gameProfile_t detected = Com_DetectGameProfile( root.c_str() );
+	const int rootProfile = detected == GAMEPROFILE_NONE ? GAMEPROFILE_DOOM3 : detected;
+
+	if ( lookForGames && detected != GAMEPROFILE_NONE ) {
+		launcherGame_t game;
+		game.root = root;
+		game.profile = detected;
+		game.gameDir = Com_GameProfileInfo( detected ).baseGameDir;
+		game.title = Com_GameProfileInfo( detected ).title;
+		bool dup = false;
+		for ( int i = 0; i < st.games.Num(); i++ ) {
+			dup |= SamePath( st.games[i].root, root ) && st.games[i].gameDir.Icmp( game.gameDir ) == 0 && st.games[i].profile == game.profile;
 		}
-		if ( hasDoom3 ) {
-			launcherGame_t game;
-			game.root = root;
-			game.gameDir = BASE_GAMEDIR;
-			game.title = "Doom 3";
-			bool dup = false;
-			for ( int i = 0; i < st.games.Num(); i++ ) {
-				dup |= SamePath( st.games[i].root, root ) && st.games[i].gameDir.Icmp( BASE_GAMEDIR ) == 0;
-			}
-			if ( !dup ) {
-				st.games.Append( game );
-			}
+		if ( !dup ) {
+			st.games.Append( game );
+		}
+		if ( detected == GAMEPROFILE_DOOM3 ) {
 			for ( int i = 0; i < dirs.Num(); i++ ) {
 				if ( dirs[i].Icmp( "d3xp" ) == 0 && FileExists( JoinPath( JoinPath( root, dirs[i] ), "pak000.pk4" ) ) ) {
 					game.gameDir = "d3xp";
@@ -679,6 +762,7 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 			}
 		}
 	}
+	// End of Code Modification - Game Profiles
 
 	// mod folders: anything (but the games themselves) that holds pk4 files or loose mod files
 	for ( int i = 0; i < dirs.Num(); i++ ) {
@@ -687,7 +771,7 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 			// drop-in folder for single pk4 mods
 			ListPk4s( dirPath, pk4s );
 			for ( int j = 0; j < pk4s.Num(); j++ ) {
-				AddMod( st, root, JoinPath( dirPath, pk4s[j] ), pk4s[j], true );
+				AddMod( st, root, JoinPath( dirPath, pk4s[j] ), pk4s[j], true, rootProfile );
 			}
 			continue;
 		}
@@ -698,7 +782,7 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 		// Code Modification - Launcher Loose Mods: also accept mods made of loose files only
 		if ( pk4s.Num() || LooksLikeLooseMod( dirPath, dirs[i] ) ) {
 		// End of Code Modification - Launcher Loose Mods
-			AddMod( st, root, dirPath, dirs[i], false );
+			AddMod( st, root, dirPath, dirs[i], false, rootProfile );
 		}
 	}
 
@@ -711,12 +795,12 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 		idStr name = root;
 		name.StripPath();
 		if ( parent.Length() && name.Length() && !IsReservedDir( name ) && LooksLikeLooseMod( root, name ) ) {
-			AddMod( st, parent, root, name, false );
+			AddMod( st, parent, root, name, false, rootProfile );
 		}
 		// End of Code Modification - Launcher Loose Mods
 		ListPk4s( root, pk4s );
 		for ( int j = 0; j < pk4s.Num(); j++ ) {
-			AddMod( st, root, JoinPath( root, pk4s[j] ), pk4s[j], true );
+			AddMod( st, root, JoinPath( root, pk4s[j] ), pk4s[j], true, rootProfile );
 		}
 	}
 }
@@ -731,6 +815,7 @@ static idStr SettingsFile() {
 
 static void LoadSettings( launcherState_t &st ) {
 	st.showAtStartup = true;
+	st.originalDoom3 = false; // Code Modification - Original Doom 3
 	// Code Modification - Studio Editor: Radiant stays the default where it exists (original path)
 #ifdef ID_ALLOW_TOOLS
 	st.editorClassic = true;
@@ -764,6 +849,10 @@ static void LoadSettings( launcherState_t &st ) {
 			st.editorClassic = atoi( value.c_str() ) != 0;
 #endif
 		// End of Code Modification - Studio Editor
+		// Code Modification - Original Doom 3
+		} else if ( key == "originalDoom3" ) {
+			st.originalDoom3 = atoi( value.c_str() ) != 0;
+		// End of Code Modification - Original Doom 3
 		} else if ( key == "gameDir" ) {
 			st.wantedGameDir = value;
 		} else if ( key == "gameRoot" ) {
@@ -785,6 +874,7 @@ static void LoadSettings( launcherState_t &st ) {
 					if ( idStr::Icmp( name, gfxDefs[i].key ) == 0 ) {
 						st.gfx[i].on = on != 0;
 						st.gfx[i].value = v;
+						st.fsrChosen = st.fsrChosen || i == GFX_FSR;	// Code Modification - Launcher FSR
 					}
 				}
 			}
@@ -810,6 +900,7 @@ static void SaveSettings( const launcherState_t &st ) {
 	fprintf( f, "// dhewm3 startup launcher settings, written by the launcher\n" );
 	fprintf( f, "showAtStartup %d\n", st.showAtStartup ? 1 : 0 );
 	fprintf( f, "editorClassic %d\n", st.editorClassic ? 1 : 0 ); // Code Modification - Studio Editor
+	fprintf( f, "originalDoom3 %d\n", st.originalDoom3 ? 1 : 0 ); // Code Modification - Original Doom 3
 	if ( st.selectedGame >= 0 && st.selectedGame < st.games.Num() ) {
 		fprintf( f, "gameRoot %s\n", st.games[ st.selectedGame ].root.c_str() );
 		fprintf( f, "gameDir %s\n", st.games[ st.selectedGame ].gameDir.c_str() );
@@ -825,6 +916,11 @@ static void SaveSettings( const launcherState_t &st ) {
 	// Code Modification - Launcher Graphics
 	fprintf( f, "gfxApply %d\n", st.gfxApply ? 1 : 0 );
 	for ( int i = 0; i < GFX_COUNT; i++ ) {
+		// Code Modification - Launcher FSR
+		if ( !st.fsrChosen && ( i == GFX_FSR || i == GFX_FSRSHARPNESS ) ) {
+			continue;
+		}
+		// End of Code Modification - Launcher FSR
 		fprintf( f, "gfx %s %d %g\n", gfxDefs[i].key, st.gfx[i].on ? 1 : 0, st.gfx[i].value );
 	}
 	// End of Code Modification - Launcher Graphics
@@ -938,8 +1034,24 @@ static bool SelectedIsRoE( const launcherState_t &st ) {
 	return st.selectedGame >= 0 && st.games[ st.selectedGame ].gameDir.Icmp( "d3xp" ) == 0;
 }
 
+// Code Modification - Original Doom 3: only offered for Doom 3 and Resurrection of Evil
+static bool OriginalAvailable( const launcherState_t &st ) {
+	return st.selectedGame >= 0 && st.games[ st.selectedGame ].profile == GAMEPROFILE_DOOM3;
+}
+
+static bool OriginalActive( const launcherState_t &st ) {
+	return st.originalDoom3 && OriginalAvailable( st );
+}
+// End of Code Modification - Original Doom 3
+
 // Mods that can't run on the selected game are hidden instead of shown disabled.
 static bool ModVisible( const launcherState_t &st, const launcherMod_t &mod ) {
+	// Code Modification - Game Profiles: A mod only shows up for the game it was found next to.
+	const int selectedProfile = st.selectedGame >= 0 ? st.games[ st.selectedGame ].profile : GAMEPROFILE_DOOM3;
+	if ( mod.profile != selectedProfile ) {
+		return false;
+	}
+	// End of Code Modification - Game Profiles
 	return !mod.needsD3XP || SelectedIsRoE( st );
 }
 
@@ -958,13 +1070,19 @@ static void ApplySelection( launcherState_t &st ) {
 	if ( !st.basePathFromCommandLine ) {
 		cvarSystem->SetCVarString( "fs_basepath", game.root );
 	}
+	// Code Modification - Game Profiles: The chosen game decides the base folder and game library.
+	cvarSystem->SetCVarString( "com_gameProfile", Com_GameProfileInfo( (gameProfile_t)game.profile ).name );
 
 	// the (single) mod with its own game code becomes fs_game, everything else is layered via fs_addons
 	const launcherMod_t *gameMod = NULL;
 	idStr addons;
+	// Code Modification - Original Doom 3: no mods; they stay ticked for the next normal start
+	const bool original = OriginalActive( st );
+	cvarSystem->SetCVarBool( "com_originalDoom3", original );
+	// End of Code Modification - Original Doom 3
 	for ( int i = 0; i < st.mods.Num(); i++ ) {
 		const launcherMod_t &mod = st.mods[i];
-		if ( !mod.enabled || !ModVisible( st, mod ) ) {
+		if ( original || !mod.enabled || !ModVisible( st, mod ) ) { // Code Modification - Original Doom 3
 			continue;
 		}
 		if ( mod.hasGameCode && gameMod == NULL ) {
@@ -1000,6 +1118,7 @@ static void ApplySelection( launcherState_t &st ) {
 	}
 	cvarSystem->SetCVarString( "fs_addons", addons );
 
+	common->Printf( "Launcher: com_gameProfile \"%s\"\n", cvarSystem->GetCVarString( "com_gameProfile" ) ); // Code Modification - Game Profiles
 	common->Printf( "Launcher: fs_basepath \"%s\" fs_game \"%s\" fs_game_base \"%s\" fs_addons \"%s\"\n",
 		cvarSystem->GetCVarString( "fs_basepath" ), cvarSystem->GetCVarString( "fs_game" ),
 		cvarSystem->GetCVarString( "fs_game_base" ), cvarSystem->GetCVarString( "fs_addons" ) );
@@ -1047,6 +1166,7 @@ static void AddSearchPath( launcherState_t &st, const char *path ) {
 // Code Modification - Launcher Graphics
 static void GfxSetDefaults( launcherState_t &st ) {
 	st.gfxApply = false;
+	st.fsrChosen = false;	// Code Modification - Launcher FSR
 	for ( int i = 0; i < GFX_COUNT; i++ ) {
 		st.gfx[i].on = gfxDefs[i].defaultOn; // Code Modification - Launcher Vulkan Renderer
 		st.gfx[i].value = gfxDefs[i].defaultValue;
@@ -1057,6 +1177,7 @@ static void GfxSetDefaults( launcherState_t &st ) {
 // Presets are a starting point. "Defaults" is the renderer without a config. Motion blur and the
 // cinematic look are a matter of taste and stay off in Low..Ultra; path tracing is never in a preset.
 static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
+	const launcherGfx_t fsr = st.gfx[ GFX_FSR ], fsrSharpness = st.gfx[ GFX_FSRSHARPNESS ];	// Code Modification - Launcher FSR
 	for ( int i = 0; i < GFX_COUNT; i++ ) {
 		st.gfx[i].on = gfxDefs[i].defaultOn;
 		st.gfx[i].value = gfxDefs[i].defaultValue;
@@ -1064,6 +1185,11 @@ static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 	if ( preset == GFX_PRESET_ORIGINAL ) {
 		return;
 	}
+	// Code Modification - Launcher FSR
+	// the quality of the effects says nothing about the resolution
+	st.gfx[ GFX_FSR ] = fsr;
+	st.gfx[ GFX_FSRSHARPNESS ] = fsrSharpness;
+	// End of Code Modification - Launcher FSR
 	const int q = (int)preset; // Low = 1 ... Ultra = 4
 
 	st.gfx[ GFX_MOTIONBLUR ].on = false;
@@ -1076,6 +1202,7 @@ static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 	st.gfx[ GFX_REFLECTIONS ].value = q;
 	if ( preset == GFX_PRESET_LOW ) {
 		st.gfx[ GFX_SSDO ].on = false;
+		st.gfx[ GFX_GODRAYS ].on = false;	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 		st.gfx[ GFX_FOG ].on = false;
 		st.gfx[ GFX_REFLRT ].on = false;
 	}
@@ -1133,6 +1260,12 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	if ( g[ GFX_SSDO ].on ) {
 		GFX_SET( "r_vkSSDOStrength", va( "%.2f", GfxLerp( 0.3f, 1.0f, g[ GFX_SSDO ].value ) ) );
 	}
+	// Code Modification - Vulkan Renderer SSAO
+	GFX_SET( "r_vkSSAO", g[ GFX_SSAO ].on ? "1" : "0" );
+	if ( g[ GFX_SSAO ].on ) {
+		GFX_SET( "r_vkSSAOStrength", va( "%.2f", GfxLerp( 0.3f, 1.0f, g[ GFX_SSAO ].value ) ) );
+	}
+	// End of Code Modification - Vulkan Renderer SSAO
 
 	// reflections and path tracing are built on the GI's radiance cache, so they need it
 	const bool gi = g[ GFX_GI ].on;
@@ -1145,6 +1278,8 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		GFX_SET( "r_vkGIResolution", giRes[l] );
 		GFX_SET( "r_vkGIProbeCascades", giCascades[l] );
 		GFX_SET( "r_vkGIProbeRays", giRays[l] );
+		// Code Modification - Lumen GI: the quality slider sets the screen probes' level too
+		GFX_SET( "r_vkGIQuality", va( "%d", l ) );
 	}
 	const bool pathTracing = g[ GFX_PATHTRACING ].on && gi;
 	GFX_SET( "r_vkPathTracing", pathTracing ? "1" : "0" );
@@ -1165,6 +1300,9 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		GFX_SET( "r_vkFogGridHeight", fogH[l] );
 		GFX_SET( "r_vkFogSlices", fogSlices[l] );
 	}
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	GFX_SET( "r_vkGodRays", g[ GFX_GODRAYS ].on ? va( "%.2f", GfxLerp( 0.1f, 1.5f, g[ GFX_GODRAYS ].value ) ) : "0" );
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 
 	// --- reflections ---
 	const bool refl = g[ GFX_REFLECTIONS ].on && gi;
@@ -1188,12 +1326,19 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		const float feedback = GfxLerp( 0.4f, 0.0f, g[ GFX_TAA ].value );
 		GFX_SET( "r_vkTAAFeedback", va( "%.3f", feedback < 0.04f ? 0.04f : feedback ) );
 	}
+	GFX_SET( "r_vkEdgeAA", g[ GFX_EDGEAA ].on ? "1" : "0" );	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	GFX_SET( "r_vkBloom", g[ GFX_BLOOM ].on ? va( "%.2f", GfxLerp( 0.03f, 0.51f, g[ GFX_BLOOM ].value ) ) : "0" );
 	GFX_SET( "r_vkAutoExposure", g[ GFX_AUTOEXPOSURE ].on ? "1" : "0" );
 	if ( g[ GFX_AUTOEXPOSURE ].on ) {
 		GFX_SET( "r_vkExposureSpeed", va( "%.2f", GfxLerp( 0.5f, 3.0f, g[ GFX_AUTOEXPOSURE ].value ) ) );
 	}
 	GFX_SET( "r_vkMotionBlur", g[ GFX_MOTIONBLUR ].on ? va( "%.2f", GfxLerp( 0.1f, 1.5f, g[ GFX_MOTIONBLUR ].value ) ) : "0" );
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	GFX_SET( "r_vkDOF", g[ GFX_DOF ].on ? "1" : "0" );
+	if ( g[ GFX_DOF ].on ) {
+		GFX_SET( "r_vkDOFStrength", va( "%.2f", GfxLerp( 0.2f, 1.5f, g[ GFX_DOF ].value ) ) );
+	}
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	GFX_SET( "r_vkSharpen", g[ GFX_SHARPEN ].on ? va( "%.2f", g[ GFX_SHARPEN ].value ) : "0" );
 	if ( g[ GFX_CINEMATIC ].on ) {
 		const float t = g[ GFX_CINEMATIC ].value;
@@ -1216,14 +1361,28 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	// --- surfaces and particles ---
 	GFX_SET( "r_virtualTexture", g[ GFX_VIRTUALTEXTURE ].on ? "1" : "0" );
 	GFX_SET( "r_vkParticleCollisions", g[ GFX_PARTICLECOLLISIONS ].on ? "1" : "0" ); // Code Modification - Launcher Vulkan Renderer
+	// Code Modification - Volumetric Gas
+	GFX_SET( "r_vkVolumetricParticles", g[ GFX_GAS ].on ? "1" : "0" );
+	if ( g[ GFX_GAS ].on ) {
+		static const char *gasMs[4] = { "1.5", "2.5", "4", "6" };
+		static const char *gasBlocks[4] = { "1536", "2560", "3840", "5632" };
+		const int l = GfxLevel( g[ GFX_GAS ] ) - 1;
+		GFX_SET( "r_vkGasBudgetMs", gasMs[l] );
+		GFX_SET( "r_vkGasBlocks", gasBlocks[l] );
+	}
+	// End of Code Modification - Volumetric Gas
 
 	// --- simulation ---
 	GFX_SET( "r_liquidSim", g[ GFX_WATER ].on ? "1" : "0" );
 	GFX_SET( "g_cloth", g[ GFX_CLOTH ].on ? "1" : "0" );
-	GFX_SET( "g_proceduralAnim", g[ GFX_PROCANIM ].on ? "1" : "0" );
+	GFX_SET( "g_livingMonsters", g[ GFX_PROCANIM ].on ? "1" : "0" );
 
 	// --- performance ---
 	GFX_SET( "com_jobs", g[ GFX_JOBS ].on ? "1" : "0" );
+	// Code Modification - CPU Cores Default
+	GFX_SET( "r_renderThread", g[ GFX_JOBS ].on ? "1" : "0" );
+	GFX_SET( "com_coresVersion", "1" );	// the choice made here counts
+	// End of Code Modification - CPU Cores Default
 	if ( g[ GFX_JOBS ].on ) {
 		GFX_SET( "com_jobThreads", va( "%d", (int)( g[ GFX_JOBS ].value + 0.5f ) ) );
 	}
@@ -1232,6 +1391,14 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	if ( g[ GFX_DYNRES ].on ) {
 		GFX_SET( "r_vkDynResTargetMs", va( "%.2f", 1000.0f / GfxFps( g[ GFX_DYNRES ] ) ) );
 	}
+	// Code Modification - Launcher FSR
+	if ( st.fsrChosen ) {
+		GFX_SET( "r_vkFSR", g[ GFX_FSR ].on ? va( "%d", GfxLevel( g[ GFX_FSR ] ) ) : "0" );
+		if ( g[ GFX_FSR ].on ) {
+			GFX_SET( "r_vkFSRSharpness", g[ GFX_FSRSHARPNESS ].on ? va( "%.2f", g[ GFX_FSRSHARPNESS ].value ) : "0" );
+		}
+	}
+	// End of Code Modification - Launcher FSR
 	GFX_SET( "r_vkVRCS", g[ GFX_VRCS ].on ? "1" : "0" );
 	GFX_SET( "r_vkAsyncCompute", g[ GFX_ASYNCCOMPUTE ].on ? "1" : "0" );
 	// recording on worker threads needs the job system
@@ -1299,6 +1466,12 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 			continue;
 		}
 		// End of Code Modification - Launcher Vulkan Renderer
+		// Code Modification - Launcher FSR
+		if ( i == GFX_FSRSHARPNESS && !st.gfx[ GFX_FSR ].on ) {
+			continue;
+		}
+		const launcherGfx_t before = g;
+		// End of Code Modification - Launcher FSR
 		ImGui::PushID( i );
 		ImGui::Checkbox( def.label, &g.on );
 		if ( ImGui::IsItemHovered() ) {
@@ -1339,6 +1512,14 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 				if ( ImGui::SliderInt( def.sliderLabel, &step, 0, GFX_FPS_STEPS - 1, va( "%d fps", gfxFpsSteps[step] ), ImGuiSliderFlags_NoInput ) ) {
 					g.value = gfxFpsSteps[step];
 				}
+			// Code Modification - Launcher FSR
+			} else if ( def.slider == GFX_SLIDER_FSR ) {
+				static const char *modeNames[4] = { "Native", "Quality", "Balanced", "Performance" };
+				int mode = GfxLevel( g );
+				if ( ImGui::SliderInt( def.sliderLabel, &mode, 1, 4, modeNames[ mode - 1 ], ImGuiSliderFlags_NoInput ) ) {
+					g.value = mode;
+				}
+			// End of Code Modification - Launcher FSR
 			} else if ( def.slider == GFX_SLIDER_SAMPLES ) {
 				static const char *sampleNames[4] = { "4x", "8x", "16x", "32x" };
 				int level = GfxLevel( g );
@@ -1348,6 +1529,11 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 			// End of Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
 			}
 		}
+		// Code Modification - Launcher FSR
+		if ( i == GFX_FSR && ( before.on != g.on || before.value != g.value ) ) {
+			st.fsrChosen = true;
+		}
+		// End of Code Modification - Launcher FSR
 		ImGui::PopID();
 	}
 }
@@ -1387,7 +1573,8 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	// --- games ---
 	ImGui::SeparatorText( "Game" );
 	if ( st.games.Num() == 0 ) {
-		ImGui::TextWrapped( "No Doom 3 installation was found. Copy the game data (base/pak000.pk4 ...) next to the engine, "
+		// Code Modification - Game Profiles: Quake 4 and Prey are found too.
+		ImGui::TextWrapped( "No Doom 3, Quake 4 or Prey installation was found. Copy the game data (base/pak000.pk4 ..., or q4base/ for Quake 4) next to the engine, "
 			"or add the folder of an existing installation under \"Search folders\" below (you can also drag it onto this window)." );
 	} else if ( ImGui::BeginTable( "games", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp ) ) {
 		ImGui::TableSetupColumn( "Game", ImGuiTableColumnFlags_WidthStretch, 1.0f );
@@ -1414,6 +1601,32 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 		ImGui::EndTable();
 	}
 
+	// Code Modification - Game Profiles: Quake 4 and Prey only run with a game library rebuilt for this
+	// engine from the game's SDK on the player's own machine; nothing of it ships with the engine.
+	if ( st.selectedGame >= 0 && st.games[ st.selectedGame ].profile != GAMEPROFILE_DOOM3 ) {
+		const gameProfileInfo_t &info = Com_GameProfileInfo( (gameProfile_t)st.games[ st.selectedGame ].profile );
+		if ( !GameLibraryExists( info.gameLibName ) ) {
+			char dll[ MAX_OSPATH ];
+			sys->DLL_GetFileName( info.gameLibName, dll, sizeof( dll ) );
+			ImGui::PushStyleColor( ImGuiCol_Text, ImVec4( 1.0f, 0.75f, 0.3f, 1.0f ) );
+			ImGui::TextWrapped( "%s needs its game library (%s) next to the engine. It is not included: build it yourself "
+				"from the game's SDK for this engine.", info.title, dll );
+			ImGui::PopStyleColor();
+		}
+	}
+	// End of Code Modification - Game Profiles
+
+	// Code Modification - Original Doom 3
+	if ( OriginalAvailable( st ) ) {
+		ImGui::Checkbox( "Original Doom 3", &st.originalDoom3 );
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "Play the game as it shipped: no mods, and none of the added gameplay and gore\n"
+				"changes. Graphics stay as you set them. Your own settings and ticked mods are kept\n"
+				"and come back when you turn this off." );
+		}
+	}
+	if ( !OriginalActive( st ) ) { // the mods list has no effect in this mode, so it is hidden
+	// End of Code Modification - Original Doom 3
 	// --- mods ---
 	ImGui::SeparatorText( "Mods" );
 	int numVisible = 0;
@@ -1508,6 +1721,8 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 		}
 	}
 
+	} // Code Modification - Original Doom 3
+
 	// --- search folders ---
 	ImGui::Spacing();
 	if ( ImGui::CollapsingHeader( "Search folders", st.games.Num() == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0 ) ) {
@@ -1549,6 +1764,10 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	ImGui::Separator();
 	if ( st.status.Length() ) {
 		ImGui::TextUnformatted( st.status.c_str() );
+	// Code Modification - Original Doom 3
+	} else if ( OriginalActive( st ) ) {
+		ImGui::Text( "%s, original", st.games[ st.selectedGame ].title.c_str() );
+	// End of Code Modification - Original Doom 3
 	} else if ( st.selectedGame >= 0 ) {
 		int numMods = 0;
 		for ( int i = 0; i < st.mods.Num(); i++ ) {
@@ -1569,7 +1788,7 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	// right-click; Radiant stays their default so their original behaviour is unchanged.
 	const float editorWidth = ImGui::CalcTextSize( "Editor" ).x + ImGui::GetStyle().FramePadding.x * 4.0f;
 	ImGui::SameLine( ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - buttonWidth * 2.0f - editorWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f );
-	if ( st.selectedGame >= 0 ) {
+	if ( st.selectedGame >= 0 && !OriginalActive( st ) ) { // Code Modification - Original Doom 3: the editor needs loose files, which this mode ignores
 		if ( ImGui::Button( "Editor", ImVec2( editorWidth, 0 ) ) ) {
 			result = LAUNCHER_EDITOR;
 		}
@@ -1816,6 +2035,8 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 	GfxSetDefaults( *st ); // Code Modification - Launcher Graphics
 	LoadSettings( *st );
 	if ( !st->showAtStartup && mode != 2 ) {
+		// Code Modification - Original Doom 3: the choice also holds while the launcher is hidden
+		cvarSystem->SetCVarBool( "com_originalDoom3", st->originalDoom3 );
 		delete st;
 		return true;
 	}

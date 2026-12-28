@@ -30,6 +30,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/geometry/DrawVert.h"
 
 #include "ui/DeviceContext.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
+#include "framework/FileSystem.h" // Code Modification - Quake 4 GUI Assets
+#include "framework/DeclManager.h" // Code Modification - Quake 4 GUI Assets
 
 idVec4 idDeviceContext::colorPurple;
 idVec4 idDeviceContext::colorOrange;
@@ -119,10 +122,32 @@ void idDeviceContext::SetFont( int num ) {
 }
 
 
+// Code Modification - Quake 4 GUI Assets
+const char *GUI_AssetName( const char *doom3Name ) {
+	if ( !Com_IsQuake4() ) {
+		return doom3Name;
+	}
+	idStr base = doom3Name;
+	base.StripPath();
+	base.StripFileExtension();
+	// a few rotating buffers: callers keep two names alive at once (thumb + bar)
+	static idStr q4Names[4];
+	static int q4NameIndex = 0;
+	idStr &q4Name = q4Names[ q4NameIndex++ & 3 ];
+	q4Name = "gfx/guis/";
+	q4Name += base;
+	if ( fileSystem->ReadFile( q4Name + ".tga", NULL ) > 0 || fileSystem->ReadFile( q4Name + ".dds", NULL ) > 0
+		|| declManager->FindType( DECL_MATERIAL, q4Name.c_str(), false ) != NULL ) {
+		return q4Name.c_str();
+	}
+	return doom3Name;
+}
+// End of Code Modification - Quake 4 GUI Assets
+
 void idDeviceContext::Init() {
 	xScale = 0.0;
 	SetSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-	whiteImage = declManager->FindMaterial("guis/assets/white.tga");
+	whiteImage = declManager->FindMaterial( GUI_AssetName( "guis/assets/white.tga" ) ); // Code Modification - Quake 4 GUI Assets
 	whiteImage->SetSort( SS_GUI );
 	mbcs = false;
 	SetupFonts();
@@ -136,15 +161,15 @@ void idDeviceContext::Init() {
 	colorWhite = idVec4(1, 1, 1, 1);
 	colorBlack = idVec4(0, 0, 0, 1);
 	colorNone = idVec4(0, 0, 0, 0);
-	cursorImages[CURSOR_ARROW] = declManager->FindMaterial("ui/assets/guicursor_arrow.tga");
-	cursorImages[CURSOR_HAND] = declManager->FindMaterial("ui/assets/guicursor_hand.tga");
-	scrollBarImages[SCROLLBAR_HBACK] = declManager->FindMaterial("ui/assets/scrollbarh.tga");
-	scrollBarImages[SCROLLBAR_VBACK] = declManager->FindMaterial("ui/assets/scrollbarv.tga");
-	scrollBarImages[SCROLLBAR_THUMB] = declManager->FindMaterial("ui/assets/scrollbar_thumb.tga");
-	scrollBarImages[SCROLLBAR_RIGHT] = declManager->FindMaterial("ui/assets/scrollbar_right.tga");
-	scrollBarImages[SCROLLBAR_LEFT] = declManager->FindMaterial("ui/assets/scrollbar_left.tga");
-	scrollBarImages[SCROLLBAR_UP] = declManager->FindMaterial("ui/assets/scrollbar_up.tga");
-	scrollBarImages[SCROLLBAR_DOWN] = declManager->FindMaterial("ui/assets/scrollbar_down.tga");
+	cursorImages[CURSOR_ARROW] = declManager->FindMaterial( GUI_AssetName( "ui/assets/guicursor_arrow.tga" ) ); // Code Modification - Quake 4 GUI Assets
+	cursorImages[CURSOR_HAND] = declManager->FindMaterial( GUI_AssetName( "ui/assets/guicursor_hand.tga" ) ); // Code Modification - Quake 4 GUI Assets
+	scrollBarImages[SCROLLBAR_HBACK] = declManager->FindMaterial( GUI_AssetName( "ui/assets/scrollbarh.tga" ) ); // Code Modification - Quake 4 GUI Assets
+	scrollBarImages[SCROLLBAR_VBACK] = declManager->FindMaterial( GUI_AssetName( "ui/assets/scrollbarv.tga" ) ); // Code Modification - Quake 4 GUI Assets
+	scrollBarImages[SCROLLBAR_THUMB] = declManager->FindMaterial( GUI_AssetName( "ui/assets/scrollbar_thumb.tga" ) ); // Code Modification - Quake 4 GUI Assets
+	scrollBarImages[SCROLLBAR_RIGHT] = declManager->FindMaterial( GUI_AssetName( "ui/assets/scrollbar_right.tga" ) ); // Code Modification - Quake 4 GUI Assets
+	scrollBarImages[SCROLLBAR_LEFT] = declManager->FindMaterial( GUI_AssetName( "ui/assets/scrollbar_left.tga" ) ); // Code Modification - Quake 4 GUI Assets
+	scrollBarImages[SCROLLBAR_UP] = declManager->FindMaterial( GUI_AssetName( "ui/assets/scrollbar_up.tga" ) ); // Code Modification - Quake 4 GUI Assets
+	scrollBarImages[SCROLLBAR_DOWN] = declManager->FindMaterial( GUI_AssetName( "ui/assets/scrollbar_down.tga" ) ); // Code Modification - Quake 4 GUI Assets
 	cursorImages[CURSOR_ARROW]->SetSort( SS_GUI );
 	cursorImages[CURSOR_HAND]->SetSort( SS_GUI );
 	scrollBarImages[SCROLLBAR_HBACK]->SetSort( SS_GUI );
@@ -879,6 +904,11 @@ int idDeviceContext::DrawText(float x, float y, float scale, idVec4 color, const
 				continue;
 			} else {
 				float yadj = useScale * glyph->top;
+				// Code Modification - Quake 4 Support: Quake 4 glyphs carry a left offset (stored in pitch)
+				if ( Com_IsQuake4() ) {
+					PaintChar(x + glyph->pitch * useScale,y - yadj,glyph->imageWidth,glyph->imageHeight,useScale,glyph->s,glyph->t,glyph->s2,glyph->t2,glyph->glyph);
+				} else
+				// End of Code Modification - Quake 4 Support
 				PaintChar(x,y - yadj,glyph->imageWidth,glyph->imageHeight,useScale,glyph->s,glyph->t,glyph->s2,glyph->t2,glyph->glyph);
 
 				if (cursor == count) {

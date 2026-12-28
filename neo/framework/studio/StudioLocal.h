@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -476,6 +465,17 @@ void		Studio_ApplyMaterialToSelection( const char *material );
 void		Studio_MaterialsChanged( void );		// the material browser lists a new material
 void		Studio_PlaceParticle( const char *name );
 void		Studio_ParticleChanged( const char *name );	// rebuilds the map's emitters that show it
+// Code Modification - Studio GPU Effects: the FX editor's ember and spark tests go into the 3D view's world
+idRenderWorld *Studio_SceneWorld( void );			// NULL while Studio isn't editing
+idVec3		Studio_CameraOrigin( void );
+idVec3		Studio_TestEffectPoint( bool onFloor );	// in front of the camera, dropped to the floor below if asked
+
+// the "GPU Embers & Sparks" page of the FX editor (StudioGpuFx.cpp)
+void		StudioGpuFx_DrawPage( void );
+void		StudioGpuFx_Frame( void );		// every editor frame: keeps the test monster burning
+void		StudioGpuFx_Release( void );		// leaving Studio: the test effects go
+void		StudioGpuFx_Shutdown( void );
+// End of Code Modification - Studio GPU Effects
 
 // an ImGui text field, or a text box when multiline, that edits an idStr of any length (StudioPreview.cpp)
 bool		Studio_InputString( const char *label, idStr &value, bool multiline = false, float height = 0.0f, int imguiInputTextFlags = 0 );

@@ -28,6 +28,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
 #include "renderer/RenderWorld_local.h"
 #include "renderer/VertexCache.h"
 
@@ -42,6 +43,22 @@ idInteraction implementation
 */
 
 // FIXME: use private allocator for srfCullInfo_t
+
+// Code Modification - Moving Lights: a light that moves loses its interactions, so the list of lit triangles of every wall and
+// prop it touches was cut out again in every frame, on the CPU. The deferred renderer never draws those lists.
+static idCVar r_movingLightLists( "r_movingLightLists", "0", CVAR_RENDERER | CVAR_BOOL, "1 = cut out the lit triangles of walls and props again whenever a light or a prop moves (the original way), 0 = only where they are drawn: translucent surfaces, fog and blend lights" );
+
+// Lights and entities at rest keep their lists: those are made once, and their bounds drop lights with nothing lit in view.
+static bool R_WholeSurfaceIsEnough( const idRenderEntityLocal *entityDef, const idRenderLightLocal *lightDef, const idMaterial *shader ) {
+	if ( r_movingLightLists.GetBool() || entityDef->dynamicModel || shader->Coverage() == MC_TRANSLUCENT ) {
+		return false;
+	}
+	if ( lightDef->lightShader->IsFogLight() || lightDef->lightShader->IsBlendLight() ) {
+		return false;
+	}
+	return lightDef->lightHasMoved || entityDef->lastModifiedFrameNum == tr.frameCount;
+}
+// End of Code Modification - Moving Lights
 
 /*
 ================
@@ -291,6 +308,8 @@ static srfTriangles_t *R_CreateLightTris( const idRenderEntityLocal *ent,
 	idBounds	bounds;
 	bool		includeBackFaces;
 	int			faceNum;
+
+	R_MD5_PoseOnCpu( tri );	// Code Modification - GPU Skinning
 
 	tr.pc.c_createLightTris++;
 	c_backfaced = 0;
@@ -656,7 +675,8 @@ idInteraction::HasShadows
 ===============
 */
 ID_INLINE bool idInteraction::HasShadows( void ) const {
-	return ( !lightDef->parms.noShadows && !entityDef->parms.noShadow && lightDef->lightShader->LightCastsShadows() );
+	// Code Modification - Projectile Light Shadows: R_LightCastsShadows (was lightShader->LightCastsShadows())
+	return ( !lightDef->parms.noShadows && !entityDef->parms.noShadow && R_LightCastsShadows( lightDef ) );
 }
 
 /*
@@ -858,6 +878,12 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 			continue;
 		}
 
+		// Code Modification - Game Profiles: hidden Quake 4 surfaces get no light interactions either
+		if ( c < 32 && !entityDef->dynamicModel && ( entityDef->parms.q4.suppressSurfaceMask & ( 1 << c ) ) && Com_IsQuake4() ) {	// static models only, see tr_light.cpp
+			continue;
+		}
+		// End of Code Modification - Game Profiles
+
 		// determine the shader for this surface, possibly by skinning
 		shader = surf->shader;
 		shader = R_RemapShaderBySkin( shader, entityDef->parms.customSkin, entityDef->parms.customShader );
@@ -887,7 +913,9 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 
 		// generate a lighted surface and add it
 		if ( shader->ReceivesLighting() ) {
-			if ( tri->ambientViewCount == tr.viewCount ) {
+			// Code Modification - Parallel Monsters: a monster's list is made only if AddActiveInteraction() needs it
+			// Code Modification - Moving Lights: the same for a wall or prop under a moving light
+			if ( tri->ambientViewCount == tr.viewCount && !entityDef->dynamicModel && !R_WholeSurfaceIsEnough( entityDef, lightDef, shader ) ) {
 				sint->lightTris = R_CreateLightTris( entityDef, tri, lightDef, shader, sint->cullInfo );
 			} else {
 				// this will be calculated when sint->ambientTris is actually in view
@@ -948,6 +976,15 @@ void idInteraction::AddActiveInteraction( void ) {
 		// use the light scissor rectangle
 		shadowScissor = vLight->scissorRect;
 
+	// Code Modification - Visible Shadow Casters: the frustum tests below find out whether the shadow of something out of
+	// view reaches the view. What is in view is in the ray tracing scene anyway and its shadow starts in view, so
+	// a crowd paid for them once per monster and light without any effect.
+	} else if ( !vEntity->scissorRect.IsEmpty() && r_useInteractionScissors.GetInteger() > 0 && !r_showInteractionScissors.GetInteger()
+		&& !r_showInteractionFrustums.GetInteger() ) {
+
+		shadowScissor = vLight->scissorRect;
+
+	// End of Code Modification - Visible Shadow Casters
 	} else {
 
 		// try to cull the interaction
@@ -999,6 +1036,33 @@ void idInteraction::AddActiveInteraction( void ) {
 
 		// see if the base surface is visible, we may still need to add shadows even if empty
 		if ( !lightScissorsEmpty && sint->ambientTris && sint->ambientTris->ambientViewCount == tr.viewCount ) {
+
+			// Code Modification - Parallel Monsters: the list of triangles that face the light is only drawn for translucent surfaces,
+			// fog and blend lights. The deferred renderer asks no more than whether an opaque surface is lit at all, and
+			// for a monster that list was cut out again for every light in every frame. It gets the whole surface.
+			// Code Modification - Moving Lights
+			const bool wholeSurface = sint->lightTris == LIGHT_TRIS_DEFERRED && R_WholeSurfaceIsEnough( entityDef, lightDef, sint->shader );
+			if ( wholeSurface && !sint->ambientTris->ambientCache && !R_CreateAmbientCache( sint->ambientTris, sint->shader->ReceivesLighting() ) ) {
+				continue;	// out of vertex memory
+			}
+			if ( wholeSurface ) {
+				vertexCache.Touch( sint->ambientTris->ambientCache );
+			}
+			if ( ( entityDef->dynamicModel || wholeSurface ) && sint->lightTris == LIGHT_TRIS_DEFERRED && sint->ambientTris->ambientCache
+			// End of Code Modification - Moving Lights
+				&& sint->shader->Coverage() != MC_TRANSLUCENT
+				// Code Modification - GPU Skinning: cutting the list out needs the vertexes on the CPU. Fog and blend lights
+				// draw the whole surface instead, their textures leave what is outside the light alone.
+				&& ( sint->ambientTris->pose || sint->ambientTris->gpuMesh	// Code Modification - GPU Blood Fluid: + gpuMesh, there is nothing here to cut
+					|| ( !vLight->lightShader->IsFogLight() && !vLight->lightShader->IsBlendLight() ) ) ) {
+				// End of Code Modification - GPU Skinning
+				const idMaterial *shader = sint->shader;
+				R_GlobalShaderOverride( &shader );
+				const bool local = !lightDef->parms.noShadows && sint->shader->TestMaterialFlag( MF_NOSELFSHADOW );
+				R_LinkLightSurf( local ? &vLight->localInteractions : &vLight->globalInteractions, sint->ambientTris,
+					vEntity, lightDef, shader, lightScissor, false );
+			} else {
+			// End of Code Modification - Parallel Monsters
 
 			// make sure we have created this interaction, which may have been deferred
 			// on a previous use that only needed the shadow
@@ -1070,6 +1134,7 @@ void idInteraction::AddActiveInteraction( void ) {
 					}
 				}
 			}
+			}	// Code Modification - Parallel Monsters
 		}
 
 		// Code Modification - Vulkan Renderer Stage 12: collect the original surfaces as shadow casters; the

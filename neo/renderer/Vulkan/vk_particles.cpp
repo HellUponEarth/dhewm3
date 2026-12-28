@@ -1,27 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -72,6 +57,13 @@ If you have questions concerning this license or the applicable additional terms
 
 idCVar r_vkParticleCollisions( "r_vkParticleCollisions", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"particles bounce off the ray tracing world (Vulkan, needs r_vkRayTracing)" );
+// Code Modification - Particle Stop At Hit: blood drops bounced back up off the floor and flew on head first
+// (upside down) for the rest of their life, and the game already puts a splat where they land (2026-12-23).
+// A stage whose material has the particleStopAtHit keyword now vanishes at its first hit instead of bouncing
+// (not noImpact: 193 falling stock stages use noImpact materials, sparks and blood sprays among them).
+idCVar r_vkParticleStopAtHit( "r_vkParticleStopAtHit", "1", CVAR_RENDERER | CVAR_BOOL,
+	"particles of a stage whose material has the particleStopAtHit keyword vanish at their first hit instead of bouncing" );
+// End of Code Modification - Particle Stop At Hit
 idCVar r_vkParticleBounce( "r_vkParticleBounce", "0.35", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of a colliding particle's speed into the surface that it keeps, reversed" );
 idCVar r_vkParticleFriction( "r_vkParticleFriction", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
@@ -253,6 +245,11 @@ void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 	float size = stage->size.Eval( g->frac, random );
 	r.params[1] = Max( 0.5f, r_vkParticleLift.GetFloat() * size );
 	r.params[2] = (float)segments;
+	// Code Modification - Particle Stop At Hit: a negative segment count tells the shader
+	if ( r_vkParticleStopAtHit.GetBool() && stage->material && stage->material->ParticleStopsAtHit() ) {
+		r.params[2] = -r.params[2];
+	}
+	// End of Code Modification - Particle Stop At Hit
 	r.params[3] = 0.0f;
 	surf->particles.push_back( r );
 

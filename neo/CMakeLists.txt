@@ -67,11 +67,18 @@ set(VULKAN ON)
 # Code Modification - Jolt Physics
 option(JOLT			"Build the Jolt Physics service for game rigid bodies (libs/JoltPhysics, MIT) - requires C++17" ON)
 # End of Code Modification - Jolt Physics
+# Code Modification - Whole Program Optimization: off by default. Switching it compiles every file again, and each link takes longer.
+option(WHOLE_PROGRAM_OPT "Optimize the engine across source files (/GL and /LTCG, -flto): slower to build" OFF)
+# End of Code Modification - Whole Program Optimization
 option(REPRODUCIBLE_BUILD "Replace __DATE__ and __TIME__ by hardcoded values for reproducible builds" OFF)
 
 option(TRACY		"Build and integrate the Tracy profiler, requires HARDLINK_GAME" OFF)
 
 option(HARDLINK_GAME "Compile gamecode into executable (no game DLLs)" OFF)
+# Code Modification - Quake 4 Support: the Quake 4 game library (q4game) is built from the player's own
+# local port of the Quake 4 game code, which is never part of this repository. Point this at that folder.
+set(Q4_GAME_DIR "" CACHE PATH "Folder with the locally rebuilt Quake 4 game code (contains CMakeLists.txt); empty = don't build it")
+# End of Code Modification - Quake 4 Support
 
 if(NOT MSVC) # GCC/clang or compatible, hopefully
 	option(FORCE_COLORED_OUTPUT "Always produce ANSI-colored compiler warnings/errors (GCC/Clang only; esp. useful with ninja)." OFF)
@@ -546,6 +553,12 @@ elseif(MSVC)
 	set(CMAKE_C_FLAGS_MINSIZEREL "/Ox /Oy /Os /MD")
 	# use 8MB stack instead of 1MB, so big models don't overflow it with _alloca()
 	set(ldflags "${ldflags} /STACK:8388608")
+	# Code Modification - Crash Reports: a PDB next to the exe and the game DLLs, so that crash reports name the
+	# functions. Linker only: the generated code and the compile options (and so existing object files) stay as
+	# they were; /OPT brings back what /DEBUG would switch off.
+	set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} /DEBUG /OPT:REF /OPT:ICF")
+	set(CMAKE_SHARED_LINKER_FLAGS_RELEASE "${CMAKE_SHARED_LINKER_FLAGS_RELEASE} /DEBUG /OPT:REF /OPT:ICF")
+	# End of Code Modification - Crash Reports
 else()
 	message(FATAL_ERROR "Unsupported compiler")
 endif()
@@ -632,6 +645,7 @@ endif()
 
 set(src_renderer
 	renderer/Cinematic.cpp
+	renderer/CinematicHD.cpp		# Code Modification - HD Videos
 	renderer/GuiModel.cpp
 	renderer/Image_files.cpp
 	renderer/Image_init.cpp
@@ -643,22 +657,32 @@ set(src_renderer
 	renderer/MegaTexture.cpp
 	renderer/Model.cpp
 	renderer/ModelDecal.cpp
+	renderer/DecalVolumes.cpp
+	renderer/LevelDecals.cpp
 	renderer/ModelManager.cpp
 	renderer/ModelOverlay.cpp
 	renderer/Model_beam.cpp
 	renderer/Model_ase.cpp
 	renderer/Model_liquid.cpp
 	renderer/LiquidRipples.cpp
+	renderer/GlassReflections.cpp	# Code Modification - Glass Reflections
 	renderer/Model_lwo.cpp
 	renderer/Model_ma.cpp
 	renderer/Model_md3.cpp
 	renderer/Model_md5.cpp
+	renderer/GpuSkinning.cpp	# Code Modification - GPU Skinning: with the traces, which a server needs too
+	renderer/ModelCarve.cpp	# Code Modification - Carving
+	renderer/CarveMesh.cpp	# Code Modification - Carving
+	renderer/CarveRim.cpp	# Code Modification - Weapon Wounds
 	renderer/Model_prt.cpp
+	renderer/EffectSystem.cpp # Code Modification - Quake 4 Effects
 	renderer/Model_sprite.cpp
 	renderer/RenderEntity.cpp
 	renderer/RenderSystem.cpp
 	renderer/RenderSystem_init.cpp
 	renderer/RenderThread.cpp		# Code Modification - Render Thread
+	renderer/FrameInterpolation.cpp	# Code Modification - Uncapped Frame Rate
+	renderer/FrameInterpolation.h	# Code Modification - Uncapped Frame Rate
 	renderer/ImageStreaming.cpp		# Code Modification - Texture Streaming
 	renderer/RenderWorld.cpp
 	renderer/RenderWorld_demo.cpp
@@ -679,9 +703,11 @@ set(src_renderer
 	renderer/tr_stencilshadow.cpp
 	renderer/VirtualTexture.cpp
 	renderer/tr_blendlayers.cpp # Code Modification - Blend Layers
+	renderer/WallPanels.cpp # Code Modification - Wall Panels
 	renderer/tr_subview.cpp
 	renderer/tr_trace.cpp
 	renderer/tr_trisurf.cpp
+	renderer/SmoothCurves.cpp # Code Modification - Smooth Curves
 	renderer/tr_turboshadow.cpp
 
 	renderer/stblib_impls.c
@@ -707,6 +733,8 @@ set(src_vulkan
 	renderer/Vulkan/vk_scene.cpp
 	renderer/Vulkan/vk_visbuffer.cpp
 	renderer/Vulkan/vk_material.cpp
+	renderer/Vulkan/vk_blascompact.cpp
+	renderer/Vulkan/vk_micromap.cpp
 	renderer/Vulkan/vk_raytrace.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_lighting.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_forward.cpp		# Code Modification - Vulkan Renderer Stage 6
@@ -715,13 +743,26 @@ set(src_vulkan
 	renderer/Vulkan/vk_embers.cpp	# Code Modification - Vulkan Renderer Particles
 	renderer/Vulkan/vk_sparks.cpp	# Code Modification - Vulkan Renderer Particles
 	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
+	renderer/Vulkan/vk_glass.cpp	# Code Modification - Glass Reflections
+	renderer/Vulkan/vk_gas.cpp	# Code Modification - Volumetric Gas
+	renderer/Vulkan/vk_fluid.cpp	# Code Modification - GPU Blood Fluid
+	renderer/Vulkan/vk_gas_effects.cpp	# Code Modification - Volumetric Gas
+	renderer/Vulkan/vk_halfres.cpp	# Code Modification - Half Resolution Particles
 	renderer/Vulkan/vk_sss.cpp	# Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
 	renderer/Vulkan/vk_vt.cpp	# Code Modification - Vulkan Renderer Stage 12: virtual texturing
 	renderer/Vulkan/vk_stream.cpp	# Code Modification - Texture Streaming: MIP feedback
+	renderer/Vulkan/vk_fsr.cpp			# Code Modification - FSR Upscaling
 	renderer/Vulkan/vk_post.cpp			# Code Modification - Vulkan Renderer Stage 9
 	renderer/Vulkan/vk_pathtracer.cpp	# Code Modification - Vulkan Renderer Stage 10
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
-	renderer/Vulkan/vk_tessellation.cpp	# Code Modification - Displacement Tessellation
+	renderer/Vulkan/vk_skin.cpp			# Code Modification - GPU Skinning
+	renderer/Vulkan/vk_meshlod.cpp
+	renderer/Vulkan/vk_decals.cpp
+	renderer/Vulkan/vk_level_decals.cpp
+	renderer/Vulkan/vk_poseclusters.cpp	# Code Modification - Posed Clusters
+	renderer/Vulkan/vk_clusterlod.cpp	# Code Modification - Cluster LOD
+	renderer/Vulkan/vk_relief.cpp		# Code Modification - Texture Relief
+	renderer/ReliefMesh.cpp				# Code Modification - Texture Relief
 	renderer/Vulkan/vk_rayqueries.cpp	# Code Modification - GPU Ray Queries
 	renderer/Vulkan/vk_device.cpp
 	renderer/Vulkan/vk_glemu.cpp
@@ -763,8 +804,11 @@ set(src_framework
 	framework/Common.cpp
 	framework/Compressor.cpp
 	framework/JobSystem.cpp # Code Modification - Job System
+	framework/FluidService.cpp # Code Modification - Blood Fluid
+	framework/fluid/FluidSim.cpp # Code Modification - Blood Fluid
 	framework/MemorySystem.cpp # Code Modification - Memory System
 	framework/EngineCore.cpp # Code Modification - Engine Core
+	framework/CrashReport.cpp # Code Modification - Crash Reports
 	framework/StreamingIO.cpp # Code Modification - Streaming I/O
 	framework/Console.cpp
 	framework/DemoFile.cpp
@@ -778,6 +822,15 @@ set(src_framework
 	framework/DeclTable.cpp
 	framework/Dhewm3SettingsMenu.cpp
 	framework/Launcher.cpp # Code Modification - Game Launcher
+	framework/GameProfile.cpp # Code Modification - Game Profiles
+	framework/OriginalDoom3.cpp # Code Modification - Original Doom 3
+	framework/DeclGuide.cpp # Code Modification - Quake 4 Support
+	framework/EngineModule.cpp # Code Modification - Engine Modules
+	framework/DeclEffect.cpp # Code Modification - Quake 4 Effects
+	framework/DeclQ4Types.cpp # Code Modification - Quake 4 Support
+	framework/Automation.cpp # Code Modification - DarkRadiant Link
+	framework/Benchmark.cpp # Code Modification - Benchmark
+	framework/FrameTimes.cpp # Code Modification - Slow Frame Log
 	# Code Modification - Studio Editor: the in-engine level editor
 	framework/studio/Studio.cpp
 	framework/studio/StudioDoc.cpp
@@ -788,6 +841,7 @@ set(src_framework
 	framework/studio/StudioPreview.cpp
 	framework/studio/StudioMaterialEditor.cpp
 	framework/studio/StudioFxEditor.cpp
+	framework/studio/StudioGpuFx.cpp # Code Modification - Studio GPU Effects
 	framework/studio/Studio.h
 	framework/studio/StudioLocal.h
 	# End of Code Modification - Studio Editor
@@ -882,10 +936,12 @@ set(src_renderbump
 add_globbed_headers(src_renderbump "tools/compilers/renderbump")
 
 set(src_snd
+	sound/snd_acoustics.cpp # Code Modification - Ray Traced Sound
 	sound/snd_cache.cpp
 	sound/snd_decoder.cpp
 	sound/snd_efxfile.cpp
 	sound/snd_emitter.cpp
+	sound/snd_raytrace.cpp # Code Modification - Ray Traced Sound
 	sound/snd_shader.cpp
 	sound/snd_system.cpp
 	sound/snd_wavefile.cpp
@@ -1045,9 +1101,27 @@ set(src_game
 	game/PlayerView.cpp
 	game/Projectile.cpp
 	game/ProcAnim.cpp
+	game/WoundReact.cpp	# Code Modification - Wound Reactions
+	game/DeathThroes.cpp	# Code Modification - Slow Deaths
+	game/Horror.cpp
+	game/Scares.cpp
+	game/ecs/AISystems.cpp	# Code Modification - Entity Component System
+	game/ecs/Ecs.cpp
 	game/Gore.cpp	# Code Modification - Gore
-	game/Dismember.cpp	# Code Modification - Dismemberment
+	game/BloodFluid.cpp	# Code Modification - Blood Fluid
+	game/BloodTracks.cpp	# Code Modification - Blood Tracks
+	game/Tear.cpp	# Code Modification - Flesh Tearing
+	game/Slash.cpp	# Code Modification - Deep Cuts
+	game/Flesh.cpp	# Code Modification - Flesh Tearing
+	game/Sinew.cpp	# Code Modification - Ripped Cuts
+	game/Wounds.cpp	# Code Modification - Weapon Wounds
+	game/Watchers.cpp	# Code Modification - Weapon Wounds
+	game/Guts.cpp	# Code Modification - Guts
+	game/Organs.cpp	# Code Modification - Organs
+	game/Bleeding.cpp	# Code Modification - Bleed Damage
+	game/GoreSounds.cpp	# Code Modification - Gore Sounds
 	game/RemasterHud.cpp	# Code Modification - Remaster HUD
+	game/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	game/Pvs.cpp
 	game/SecurityCamera.cpp
 	game/SmokeParticles.cpp
@@ -1125,9 +1199,27 @@ set(src_d3xp
 	d3xp/PlayerView.cpp
 	d3xp/Projectile.cpp
 	d3xp/ProcAnim.cpp
+	d3xp/WoundReact.cpp	# Code Modification - Wound Reactions
+	d3xp/DeathThroes.cpp	# Code Modification - Slow Deaths
+	d3xp/Horror.cpp
+	d3xp/Scares.cpp
+	d3xp/ecs/AISystems.cpp	# Code Modification - Entity Component System
+	d3xp/ecs/Ecs.cpp
 	d3xp/Gore.cpp	# Code Modification - Gore
-	d3xp/Dismember.cpp	# Code Modification - Dismemberment
+	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
+	d3xp/BloodTracks.cpp	# Code Modification - Blood Tracks
+	d3xp/Tear.cpp	# Code Modification - Flesh Tearing
+	d3xp/Slash.cpp	# Code Modification - Deep Cuts
+	d3xp/Flesh.cpp	# Code Modification - Flesh Tearing
+	d3xp/Sinew.cpp	# Code Modification - Ripped Cuts
+	d3xp/Wounds.cpp	# Code Modification - Weapon Wounds
+	d3xp/Watchers.cpp	# Code Modification - Weapon Wounds
+	d3xp/Guts.cpp	# Code Modification - Guts
+	d3xp/Organs.cpp	# Code Modification - Organs
+	d3xp/Bleeding.cpp	# Code Modification - Bleed Damage
+	d3xp/GoreSounds.cpp	# Code Modification - Gore Sounds
 	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD
+	d3xp/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	d3xp/Pvs.cpp
 	d3xp/SecurityCamera.cpp
 	d3xp/SmokeParticles.cpp
@@ -1208,7 +1300,7 @@ set(src_core
 )
 
 set(src_stub_openal		sys/stub/openal_stub.cpp)
-set(src_stub_gl			sys/stub/stub_gl.cpp)
+set(src_stub_gl			sys/stub/stub_gl.cpp sys/stub/stub_render.cpp)
 
 
 set(src_tools
@@ -1260,6 +1352,7 @@ elseif(APPLE)
 		sys/sys_local.cpp
 		sys/posix/posix_net.cpp
 		sys/posix/posix_main.cpp
+		sys/stub/crash_stub.cpp # Code Modification - Crash Reports
 	)
 
 	set(src_sys_core
@@ -1276,6 +1369,7 @@ elseif(WIN32)
 		sys/threads.cpp
 		sys/events.cpp
 		sys/sys_local.cpp
+		sys/win32/win_crash.cpp # Code Modification - Crash Reports
 		sys/win32/win_input.cpp
 		sys/win32/win_main.cpp
 		sys/win32/win_net.cpp
@@ -1316,6 +1410,7 @@ else()
 		sys/sys_local.cpp
 		sys/posix/posix_net.cpp
 		sys/posix/posix_main.cpp
+		sys/stub/crash_stub.cpp # Code Modification - Crash Reports
 		sys/linux/main.cpp
 	)
 
@@ -1359,6 +1454,22 @@ if(HARDLINK_GAME)
 	endif()
 endif()# HARDLINK_GAME
 
+# Code Modification - Engine Modules: Engine code for other idTech 4 games that must stay out of this
+# repository (see framework/EngineModule.h) is compiled in from folders on the builder's machine.
+# Each folder's module.cmake appends to DHEWM3_PRIVATE_MODULE_SOURCES and may add include dirs.
+set(DHEWM3_PRIVATE_MODULES "" CACHE STRING "';'-separated folders with private engine modules (module.cmake in each), empty = none")
+set(DHEWM3_PRIVATE_MODULE_SOURCES "")
+foreach(module_dir ${DHEWM3_PRIVATE_MODULES})
+	if(NOT EXISTS "${module_dir}/module.cmake")
+		message(FATAL_ERROR "private engine module folder ${module_dir} has no module.cmake")
+	endif()
+	set(DHEWM3_MODULE_DIR "${module_dir}")
+	include("${module_dir}/module.cmake")
+	message(STATUS "Private engine module: ${module_dir}")
+endforeach()
+# kept out of src_core: source_group(TREE) only accepts files inside this source tree
+source_group("private modules" FILES ${DHEWM3_PRIVATE_MODULE_SOURCES})
+# End of Code Modification - Engine Modules
 # Code Modification - Jolt Physics: Jolt Physics 5.7 (MIT) with its own CMake file, pinned to what the
 # engine needs: no GPU compute, debug renderer, profiler, object streams or install rules; the DLL MSVC runtime
 # like the rest of dhewm3; cross platform determinism (the same simulation on every platform, for demos and
@@ -1406,6 +1517,7 @@ endfunction()
 if(CORE)
 	add_executable(${DHEWM3BINARY} WIN32 MACOSX_BUNDLE
 		${src_core}
+		${DHEWM3_PRIVATE_MODULE_SOURCES} # Code Modification - Engine Modules
 		${src_sys_base}
 		${src_sys_core}
 		${src_imgui}
@@ -1452,7 +1564,7 @@ if(CORE)
 		file(GLOB src_meshoptimizer "libs/meshoptimizer/src/*.cpp")
 		add_library(meshoptimizer STATIC ${src_meshoptimizer})
 		set_target_properties(meshoptimizer PROPERTIES POSITION_INDEPENDENT_CODE ON)
-		target_include_directories(meshoptimizer PUBLIC "${CMAKE_SOURCE_DIR}/libs/meshoptimizer/src")
+		target_include_directories(meshoptimizer PUBLIC "${CMAKE_SOURCE_DIR}/libs/meshoptimizer/src" "${CMAKE_SOURCE_DIR}/libs/meshoptimizer")
 		target_link_libraries(${DHEWM3BINARY} meshoptimizer)
 	endif()
 	# End of Code Modification - Vulkan Renderer
@@ -1474,6 +1586,11 @@ endif()
 		d3_add_jolt(${DHEWM3BINARY})
 	endif()
 	# End of Code Modification - Jolt Physics
+	# Code Modification - Whole Program Optimization: Release only
+	if(WHOLE_PROGRAM_OPT)
+		set_target_properties(${DHEWM3BINARY} idlib PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+	endif()
+	# End of Code Modification - Whole Program Optimization
 	set_target_properties(${DHEWM3BINARY} PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/sys/osx/Info.plist)
 
 	target_link_libraries(${DHEWM3BINARY}
@@ -1496,6 +1613,7 @@ endif()
 if(DEDICATED)
 	add_executable(${DHEWM3BINARY}ded WIN32 MACOSX_BUNDLE
 		${src_core}
+		${DHEWM3_PRIVATE_MODULE_SOURCES} # Code Modification - Engine Modules
 		${src_stub_openal}
 		${src_stub_gl}
 		${src_sys_base}
@@ -1591,3 +1709,16 @@ if(D3XP AND NOT HARDLINK_GAME)
 		)
 	endif()
 endif()
+
+# Code Modification - Quake 4 Support: build the private Quake 4 game library (q4game) when its folder is
+# given. The folder's CMakeLists.txt defines the target; it can use the idlib target and the engine source
+# tree (DHEWM3_NEO_DIR), and DHEWM3_GAME_LDFLAGS for the same link flags as the Doom 3 game libraries.
+if(Q4_GAME_DIR AND NOT HARDLINK_GAME)
+	if(NOT EXISTS "${Q4_GAME_DIR}/CMakeLists.txt")
+		message(FATAL_ERROR "Q4_GAME_DIR is set to ${Q4_GAME_DIR}, but there is no CMakeLists.txt in it")
+	endif()
+	set(DHEWM3_NEO_DIR "${CMAKE_SOURCE_DIR}")
+	set(DHEWM3_GAME_LDFLAGS "${ldflags}")
+	add_subdirectory("${Q4_GAME_DIR}" "${CMAKE_BINARY_DIR}/q4game")
+endif()
+# End of Code Modification - Quake 4 Support

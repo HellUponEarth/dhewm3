@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Code Modification - Vulkan Renderer Particles: the light at the place of each lit particle system (steam,
 // smoke, dust): the Doom 3 lights of its light grid cell with ray traced shadows for the first few of them,
@@ -10,6 +12,7 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #include "lighting_common.glsl"
 #define GI_SAMPLE_VOLUMES
+#define GI_VOLUMES_FOR_DISPLAY	// Code Modification - Linear Light
 layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
 layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
 layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
@@ -55,7 +58,7 @@ void main() {
 					continue;	// an unshadowed light would light steam behind walls: leave it out
 				}
 				traced++;
-				light *= TraceShadow( p, l.origin.xyz );
+				light *= TraceShadowMask( p, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
 			}
 			total += light;
 		}

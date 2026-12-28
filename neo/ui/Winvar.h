@@ -839,6 +839,46 @@ protected:
 	const idMaterial **mat;
 };
 
+// Code Modification - Quake 4 Support: Quake 4 guis address one component of a color or rect,
+// e.g. "win::matcolor_w". This var forwards reads and writes to that component of the real var;
+// transitions on it are turned into transitions of the whole var (Script_Transition).
+class idWinVec4Component : public idWinVar {
+public:
+	idWinVec4Component( idWinVar *_base, int _component ) : idWinVar(), base( _base ), component( _component ) {}
+	virtual void Init( const char *_name, idWindow *win ) {}
+	idVec4 BaseValue() const {
+		if ( idWinVec4 *v = dynamic_cast<idWinVec4 *>( base ) ) {
+			return *v;
+		}
+		if ( idWinRectangle *r = dynamic_cast<idWinRectangle *>( base ) ) {
+			return ( (const idRectangle &)*r ).ToVec4();
+		}
+		return vec4_zero;
+	}
+	void SetBaseValue( const idVec4 &value ) {
+		if ( idWinVec4 *v = dynamic_cast<idWinVec4 *>( base ) ) {
+			*v = value;
+		} else if ( idWinRectangle *r = dynamic_cast<idWinRectangle *>( base ) ) {
+			*r = value;
+		}
+	}
+	virtual void Set( const char *val ) {
+		idVec4 v = BaseValue();
+		v[component] = atof( val );
+		SetBaseValue( v );
+		base->SetEval( false );
+	}
+	virtual void Update() {}
+	virtual const char *c_str() const { return va( "%f", BaseValue()[component] ); }
+	virtual float x( void ) const { return BaseValue()[component]; }
+	virtual void WriteToSaveGame( idFile *savefile ) {}		// the base var saves the value
+	virtual void ReadFromSaveGame( idFile *savefile ) {}
+
+	idWinVar *		base;
+	int				component;
+};
+// End of Code Modification - Quake 4 Support
+
 /*
 ================
 idMultiWinVar

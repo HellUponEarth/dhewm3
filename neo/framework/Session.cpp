@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include "idlib/hashing/CRC32.h"
 #include "idlib/LangDict.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/async/AsyncNetwork.h"
 #include "framework/Console.h"
 #include "framework/Game.h"
@@ -36,7 +37,12 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/ModelManager.h"
 
 #include "framework/EngineCore.h" // Code Modification - Render Thread
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Loading Screen
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "framework/Session_local.h"
+#include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
+#include "framework/EngineModule.h" // Code Modification - Engine Modules
+#include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 #include "framework/studio/Studio.h" // Code Modification - Studio Editor
 
 #if defined(__AROS__)
@@ -430,6 +436,7 @@ void idSessionLocal::Stop() {
 
 	insideUpdateScreen = false;
 	insideExecuteMapChange = false;
+	CrashReport_Map( "", false );	// Code Modification - Crash Reports
 
 	// drop all guis
 	SetGUI( NULL, NULL );
@@ -455,7 +462,10 @@ void idSessionLocal::Shutdown() {
 	Stop();
 
 	if ( rw ) {
-		delete rw;
+		// Code Modification - Flesh Tearing: a plain delete left the world in the renderer's list, where the torn
+		// models that are freed after this looked for it: quitting with a torn body around crashed
+		renderSystem->FreeRenderWorld( rw );
+		// End of Code Modification - Flesh Tearing
 		rw = NULL;
 	}
 
@@ -949,7 +959,14 @@ void idSessionLocal::StartPlayingRenderDemo( idStr demoName ) {
 	// bring up the loading screen manually, since demos won't
 	// call ExecuteMapChange()
 	guiLoading = uiManager->FindGui( "guis/map/loading.gui", true, false, true );
-	guiLoading->SetStateString( "demo", common->GetLanguageDict()->GetString( "#str_02087" ) );
+	// Code Modification - Quake 4 Loading Screen: games without guis/map/loading.gui (Quake 4) get NULL here.
+	if ( guiLoading == NULL ) {
+		guiLoading = uiManager->FindGui( "guis/loading/generic.gui", true, false, true );
+	}
+	if ( guiLoading ) {
+		guiLoading->SetStateString( "demo", common->GetLanguageDict()->GetString( "#str_02087" ) );
+	}
+	// End of Code Modification - Quake 4 Loading Screen
 	readDemo = new idDemoFile;
 	demoName.DefaultFileExtension( ".demo" );
 	if ( !readDemo->OpenForReading( demoName ) ) {
@@ -965,7 +982,11 @@ void idSessionLocal::StartPlayingRenderDemo( idStr demoName ) {
 	insideExecuteMapChange = true;
 	UpdateScreen();
 	insideExecuteMapChange = false;
-	guiLoading->SetStateString( "demo", "" );
+	// Code Modification - Quake 4 Loading Screen: may be NULL (see above).
+	if ( guiLoading ) {
+		guiLoading->SetStateString( "demo", "" );
+	}
+	// End of Code Modification - Quake 4 Loading Screen
 
 	// setup default render demo settings
 	// that's default for <= Doom3 v1.1
@@ -993,7 +1014,9 @@ void idSessionLocal::TimeRenderDemo( const char *demoName, bool twice ) {
 
 	StartPlayingRenderDemo( demo );
 
-	if ( twice && readDemo ) {
+	// Code Modification - Quake 4 Loading Screen: guiLoading may be NULL in games without the Doom 3 loading gui.
+	if ( twice && readDemo && guiLoading ) {
+	// End of Code Modification - Quake 4 Loading Screen
 		// cycle through once to precache everything
 		guiLoading->SetStateString( "demo", common->GetLanguageDict()->GetString( "#str_04852" ) );
 		guiLoading->StateChanged( com_frameTime );
@@ -1468,6 +1491,44 @@ void idSessionLocal::UnloadMap() {
 	Sys_SetInteractiveIngameGuiActive( false, NULL );
 }
 
+// Code Modification - Quake 4 Loading Screen: Quake 4 picks its loading screen from the map's mapDef
+// instead of guis/map/<map>.gui. A mapDef either names its own gui ("loadgui") or only a picture
+// ("loadimage"), which the shared guis/loading/generic.gui shows through gui::loading_bkgnd.
+static const idDict *Q4_LoadingMapDefDict( const char *mapName ) {
+	const idDecl *mapDecl = declManager->FindType( DECL_MAPDEF, mapName, false );
+	const idDeclEntityDef *mapDef = static_cast<const idDeclEntityDef *>( mapDecl );
+	return mapDef ? &mapDef->dict : NULL;
+}
+
+static void Q4_PickLoadingGui( const char *mapName, const idStr &strippedName, char guiMap[ MAX_STRING_CHARS ] ) {
+	const idDict *dict = Q4_LoadingMapDefDict( mapName );
+	const char *loadGui = dict ? dict->GetString( "loadgui" ) : "";
+	if ( loadGui[0] != '\0' && uiManager->CheckGui( loadGui ) ) {
+		idStr::Copynz( guiMap, loadGui, MAX_STRING_CHARS );
+		return;
+	}
+	// multiplayer maps use their own default layout (server info, no "click to continue")
+	const char *defaultGui = ( idAsyncNetwork::IsActive() && uiManager->CheckGui( "guis/loading/mplevel.gui" ) )
+		? "guis/loading/mplevel.gui" : "guis/loading/generic.gui";
+	idStr::Copynz( guiMap, defaultGui, MAX_STRING_CHARS );
+}
+
+static void Q4_SetLoadingGuiState( idUserInterface *gui, const char *mapName, const idStr &strippedName ) {
+	const idDict *dict = Q4_LoadingMapDefDict( mapName );
+	idStr image = dict ? dict->GetString( "loadimage" ) : "";
+	if ( image.Length() == 0 ) {
+		image = "gfx/guis/loadscreens/generic";
+	}
+	idStr levelName = dict ? dict->GetString( "name", strippedName.c_str() ) : strippedName.c_str();
+	if ( levelName.Icmpn( "#str_", 5 ) == 0 ) {
+		levelName = common->GetLanguageDict()->GetString( levelName.c_str() );
+	}
+	gui->SetStateString( "loading_bkgnd", image.c_str() );
+	gui->SetStateString( "loading_levelname", levelName.c_str() );
+	gui->StateChanged( com_frameTime );
+}
+// End of Code Modification - Quake 4 Loading Screen
+
 /*
 ===============
 idSessionLocal::LoadLoadingGui
@@ -1484,12 +1545,31 @@ void idSessionLocal::LoadLoadingGui( const char *mapName ) {
 	// give the gamecode a chance to override
 	game->GetMapLoadingGUI( guiMap );
 
+	// Code Modification - Quake 4 Loading Screen: Quake 4 names its loading screen in the mapDef
+	// ("loadgui") and keeps the defaults in guis/loading/, not guis/map/.
+	if ( Com_IsQuake4() && !uiManager->CheckGui( guiMap ) ) {
+		Q4_PickLoadingGui( mapName, stripped, guiMap );
+	}
+	// End of Code Modification - Quake 4 Loading Screen
+
 	if ( uiManager->CheckGui( guiMap ) ) {
 		guiLoading = uiManager->FindGui( guiMap, true, false, true );
 	} else {
 		guiLoading = uiManager->FindGui( "guis/map/loading.gui", true, false, true );
 	}
+	// Code Modification - Quake 4 Loading Screen: a game without any loading gui must not crash the map load.
+	if ( guiLoading == NULL ) {
+		common->Warning( "no loading gui for map '%s'", mapName );
+		return;
+	}
+	// End of Code Modification - Quake 4 Loading Screen
 	guiLoading->SetStateFloat( "map_loading", 0.0f );
+
+	// Code Modification - Quake 4 Loading Screen: fill the state the Quake 4 loading guis read.
+	if ( Com_IsQuake4() ) {
+		Q4_SetLoadingGuiState( guiLoading, mapName, stripped );
+	}
+	// End of Code Modification - Quake 4 Loading Screen
 }
 
 /*
@@ -1593,6 +1673,8 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	// shut down the existing game if it is running
 	UnloadMap();
+	CrashReport_Map( fullMapName, true );	// Code Modification - Crash Reports
+	CrashReport_Phase( "loading the level" );	// Code Modification - Crash Reports
 
 	// don't do the deferred caching if we are reloading the same map
 	if ( fullMapName == currentMapName ) {
@@ -1607,6 +1689,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		declManager->BeginLevelLoad();
 		renderSystem->BeginLevelLoad();
 		soundSystem->BeginLevelLoad();
+		EngineModules_BeginLevelLoad(); // Code Modification - Engine Modules
 	}
 
 	uiManager->BeginLevelLoad();
@@ -1651,6 +1734,13 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	common->Printf( "Map: %s\n", mapString.c_str() );
 
 	// let the renderSystem load all the geometry
+	// Code Modification - Quake 4 Effects: InitFromMap frees every entity and light def of the world,
+	// so effects holding defs must let go of them first.
+	if ( effectSystem ) {
+		effectSystem->FreeAll();
+	}
+	// End of Code Modification - Quake 4 Effects
+
 	if ( !rw->InitFromMap( fullMapName ) ) {
 		common->Error( "couldn't load %s", fullMapName.c_str() );
 	}
@@ -1696,6 +1786,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		renderSystem->EndLevelLoad();
 		soundSystem->EndLevelLoad( mapString.c_str() );
 		declManager->EndLevelLoad();
+		EngineModules_EndLevelLoad(); // Code Modification - Engine Modules
 		SetBytesNeededForMapLoad( mapString.c_str(), fileSystem->GetReadCount() );
 	}
 	uiManager->EndLevelLoad();
@@ -1747,6 +1838,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	// stop drawing the laoding screen
 	insideExecuteMapChange = false;
+	CrashReport_Map( currentMapName, false );	// Code Modification - Crash Reports
 
 	Sys_SetPhysicalWorkMemory( -1, -1 );
 
@@ -2458,12 +2550,18 @@ void idSessionLocal::DrawCmdGraph() {
 	}
 }
 
+// Code Modification - Render Thread: true while a scene or a cropped render is being built (RenderWorld.cpp)
+bool R_FrontEndBusy( void );
+bool R_RenderThread_Syncing( void );
+// End of Code Modification - Render Thread
+
 /*
 ===============
 idSessionLocal::PacifierUpdate
 ===============
 */
 void idSessionLocal::PacifierUpdate() {
+	CrashReport_Heartbeat();	// Code Modification - Crash Reports: a level load that gets on isn't frozen
 	if ( !insideExecuteMapChange ) {
 		// Code Modification - Studio Map Loading: Studio loads a map's images as one batch, outside a map
 		// change, from inside its frame; the window's events are still handled meanwhile (input only goes
@@ -2484,6 +2582,14 @@ void idSessionLocal::PacifierUpdate() {
 	if ( insideUpdateScreen ) {
 		return;
 	}
+	// Code Modification - Render Thread: the wipe and game tics that take a camera shot draw outside UpdateScreen().
+	// A print from there must not start a whole frame in the middle: it would release the memory of the view that is
+	// being built, and its commands would then be drawn from memory that belongs to something else.
+	// The same goes for a print (a warning, a pass time) of the back end itself when a level load waits for it.
+	if ( R_FrontEndBusy() || R_RenderThread_Syncing() ) {
+		return;
+	}
+	// End of Code Modification - Render Thread
 
 	int	time = eventLoop->Milliseconds();
 
@@ -2557,6 +2663,7 @@ void idSessionLocal::Draw() {
 		bool gameDraw = false;
 		// normal drawing for both single and multi player
 		if ( !com_skipGameDraw.GetBool() && GetLocalClientNum() >= 0 ) {
+			R_Interp_BeginFrame( rw, Com_TicFraction( lastGameTic ) );	// Code Modification - Uncapped Frame Rate
 			// draw the game view
 			int	start = Sys_Milliseconds();
 			gameDraw = game->Draw( GetLocalClientNum() );
@@ -2654,7 +2761,9 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 	D3P_EndCPUSample(Render_BeginFrame);
 
 	// draw everything
+	const char *oldPhase = CrashReport_Phase( "preparing the picture" );	// Code Modification - Crash Reports
 	Draw();
+	CrashReport_Phase( "drawing, or waiting for the graphics card" );	// Code Modification - Crash Reports
 
 	D3P_BeginCPUSample(Render_EndFrame);
 	if ( com_speeds.GetBool() ) {
@@ -2663,9 +2772,35 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 		renderSystem->EndFrame( NULL, NULL );
 	}
 	D3P_EndCPUSample(Render_EndFrame);
+	CrashReport_Phase( oldPhase );	// Code Modification - Crash Reports
 
 	insideUpdateScreen = false;
 }
+
+// Code Modification - Uncapped Frame Rate
+int GLimp_GetSwapInterval();
+float GLimp_GetDisplayRefresh();
+
+idCVar com_uncapFPS( "com_uncapFPS", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE,
+	"1 = draw as many frames as the machine manages, smoothed between the game's 60 updates a second (shows the "
+	"world up to 1/60 s later, costs CPU time for every extra frame), 0 = one frame per game update, 60 at most" );
+
+// Only single player gameplay: the menus have nothing to smooth, multiplayer has its own prediction, and demos,
+// AVI captures and the debug pacing cvars need one frame per tic.
+bool Com_UncappedFrames() {
+	if ( !com_uncapFPS.GetBool() || !sessLocal.IsPlayingSinglePlayer() ) {
+		return false;
+	}
+	// a 60 Hz display with vsync shows 60 frames either way, so it keeps the original pacing and its lower delay
+	return GLimp_GetSwapInterval() == 0 || fabsf( 60.0f - GLimp_GetDisplayRefresh() ) >= 1.0f;
+}
+
+bool idSessionLocal::IsPlayingSinglePlayer( bool allowFixedTic ) const {
+	return mapSpawned && !guiActive && !insideExecuteMapChange && !readDemo && !writeDemo && !cmdDemoFile && !aviCaptureMode
+		&& ( allowFixedTic || com_fixedTic.GetInteger() == 0 ) && com_minTics.GetInteger() <= 1 && !com_editorActive && com_editors == 0
+		&& !Studio_IsEditing() && !idAsyncNetwork::IsActive();
+}
+// End of Code Modification - Uncapped Frame Rate
 
 /*
 ===============
@@ -2755,6 +2890,15 @@ void idSessionLocal::Frame() {
 	if ( com_fixedTic.GetInteger() ) {
 		minTic = latchedTicNumber;
 	}
+
+	// Code Modification - Uncapped Frame Rate: don't wait for the next tic. Without a new one no game logic runs below, and
+	// the frame shows the world a bit further on the way to the last tic.
+	const bool uncapped = Com_UncappedFrames();
+	R_Interp_SetActive( rw, uncapped );
+	if ( uncapped ) {
+		minTic = latchedTicNumber;
+	}
+	// End of Code Modification - Uncapped Frame Rate
 
 	while( 1 ) {
 		latchedTicNumber = com_ticNumber;
@@ -2864,7 +3008,7 @@ void idSessionLocal::Frame() {
 	// force only one game frame update this frame.  the game code requests this after skipping cinematics
 	// so we come back immediately after the cinematic is done instead of a few frames later which can
 	// cause sounds played right after the cinematic to not play.
-	if ( syncNextGameFrame ) {
+	if ( syncNextGameFrame && ( !uncapped || latchedTicNumber > lastGameTic ) ) {	// Code Modification - Uncapped Frame Rate: only when a tic is due
 		lastGameTic = latchedTicNumber - 1;
 		syncNextGameFrame = false;
 	}
@@ -2886,6 +3030,7 @@ void idSessionLocal::Frame() {
 	}
 	// End of Code Modification - Render Thread
 	for ( i = 0 ; i < gameTicsToRun ; i++ ) {
+		R_Interp_BeginTic( rw );	// Code Modification - Uncapped Frame Rate
 		RunGameTic();
 		if ( !mapSpawned ) {
 			// exited game play
@@ -2940,7 +3085,14 @@ void idSessionLocal::RunGameTic() {
 
 	// run the game logic every player move
 	int	start = Sys_Milliseconds();
+	const char *oldPhase = CrashReport_Phase( "game logic" );	// Code Modification - Crash Reports
+	const double ticStart = Sys_MillisecondsPrecise();	// Code Modification - Slow Frame Log
 	gameReturn_t	ret = game->RunFrame( &cmd );
+	// Code Modification - Slow Frame Log
+	FrameTimes_Add( FRAMETIME_GAME, Sys_MillisecondsPrecise() - ticStart );
+	FrameTimes_AddTic();
+	// End of Code Modification - Slow Frame Log
+	CrashReport_Phase( oldPhase );	// Code Modification - Crash Reports
 
 	int end = Sys_Milliseconds();
 	time_gameFrame += end - start;	// note time used for com_speeds
@@ -3063,7 +3215,14 @@ void idSessionLocal::Init() {
 	menuSoundWorld = soundSystem->AllocSoundWorld( rw );
 
 	// we have a single instance of the main menu
-	guiMainMenu = uiManager->FindGui( "guis/mainmenu.gui", true, false, true );
+	// Code Modification - Widescreen Menus: an addon folder such as D3R serves Doom 3 and Resurrection of Evil,
+	// but its pk4s win over both games' own files. A menu for the expansion needs a name of its own there.
+	const bool expansion = !idStr::Icmp( cvarSystem->GetCVarString( "fs_game" ), "d3xp" )
+		|| !idStr::Icmp( cvarSystem->GetCVarString( "fs_game_base" ), "d3xp" );
+	const char *mainMenu = expansion && uiManager->CheckGui( "guis/d3xp/mainmenu.gui" )
+		? "guis/d3xp/mainmenu.gui" : "guis/mainmenu.gui";
+	guiMainMenu = uiManager->FindGui( mainMenu, true, false, true );
+	// End of Code Modification - Widescreen Menus
 	if (!guiMainMenu) {
 		guiMainMenu = uiManager->FindGui( "guis/demo_mainmenu.gui", true, false, true );
 		demoversion = (guiMainMenu != NULL);

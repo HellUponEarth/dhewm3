@@ -417,6 +417,8 @@ void R_DeriveLightData( idRenderLightLocal *light ) {
 		R_LocalPlaneToGlobal( light->modelMatrix, temp, light->lightProject[i] );
 	}
 
+	light->reachRadius = -1.0f;	// Code Modification - Light Reach: the flags below are for another place
+
 	// adjust global light origin for off center projections and parallel projections
 	// we are just faking parallel by making it a very far off center for now
 	if ( light->parms.parallel ) {
@@ -716,6 +718,7 @@ R_FreeEntityDefDecals
 ===================
 */
 void R_FreeEntityDefDecals( idRenderEntityLocal *def ) {
+	def->world->decalVolumes.RemoveFromEntity( def->index, false );	// Code Modification - Decal Volumes
 	while( def->decals ) {
 		idRenderModelDecal *next = def->decals->Next();
 		idRenderModelDecal::Free( def->decals );
@@ -738,6 +741,7 @@ R_FreeEntityDefOverlay
 ===================
 */
 void R_FreeEntityDefOverlay( idRenderEntityLocal *def ) {
+	def->world->decalVolumes.RemoveFromEntity( def->index, true );	// Code Modification - Decal Volumes
 	if ( def->overlay ) {
 		idRenderModelOverlay::Free( def->overlay );
 		def->overlay = NULL;
@@ -836,6 +840,8 @@ void R_ReCreateWorldReferences( void ) {
 			// area, instead of just pushing their bounds into the tree
 			if ( i < rw->numPortalAreas ) {
 				rw->AddEntityRefToArea( def, &rw->portalAreas[i] );
+			} else if ( def->wallPanelArea >= 0 ) {	// Code Modification - Wall Panels: they lie inside the walls
+				rw->AddEntityRefToArea( def, &rw->portalAreas[def->wallPanelArea] );
 			} else {
 				R_CreateEntityRefs( def );
 			}
