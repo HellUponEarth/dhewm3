@@ -715,7 +715,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idDecalVolumes::nextExpiry`
 - member `int idDecalVolumes::numUsed`
 - member `int idDecalVolumes::viewCount`
-- member `struct (unnamed struct at /home/user/chk/neo/renderer/DecalVolumes.h:214:2) idDecalVolumes::pending`
+- member `struct idDecalVolumes::pending`
 - member `uint32_t idDecalVolumes::id`
 - member `uint32_t idDecalVolumes::lastOrder`
 - member `uint32_t idDecalVolumes::serial`
@@ -1392,7 +1392,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void R_ImageStreaming_Shutdown( void )`
 - function `void R_ImageStreaming_Update( void )` once a frame (BeginFrame)
 - function `void R_ImageStreaming_UploadLevels( idImage *image, const byte *levels, const struct imageCacheFile_s &info, int first )` uploads the levels from first down to 1x1 (largest first in memory) as the image's whole texture
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/ImageStreaming.cpp:107:8) streaming`
+- variable `static struct streaming`
 - member `bool initialized`
 - member `bool tight` the budget was reached: levels follow the feedback from here on
 - member `double uploadedMB`
@@ -1743,7 +1743,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idInteraction::IsDeferred( void ) const` returns true if the interaction is not yet completely created
 - method `bool idInteraction::IsEmpty( void ) const` returns true if the interaction is empty
 - member `areaNumRef_t *idInteraction::frustumAreas` numbers of the areas the frustum touches
-- member `enum (unnamed enum at /home/user/chk/neo/renderer/Interaction.h:149:2) idInteraction::frustumState`
+- member `enum idInteraction::frustumState`
 - member `idFrustum idInteraction::frustum` frustum which contains the interaction
 - member `idInteraction *idInteraction::entityNext` for entityDef chains
 - member `idInteraction *idInteraction::entityPrev`
@@ -1850,7 +1850,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void R_LiquidRipples_SetPreviewWorld( const idRenderWorld *world )` / R_LiquidRipples_Splash The level editor's liquid preview: its world runs the field like a map's main view, and clicks on a liquid push it down like a falling body would.
 - function `void R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount )`
 - function `void R_LiquidRipples_Update( viewDef_t *viewDef )` Front end, R_RenderView after the surfaces are added: once per frame, in the main view.
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/LiquidRipples.cpp:68:8) lr`
+- variable `static struct lr`
 - member `bool active` field has data
 - member `bool flatUploaded`
 - member `byte[262144] texels`
@@ -2379,7 +2379,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void R_EmptyLevelImage( idImage *image )`
 - function `static void ReadTGAPixel( const char *name, idFile *file, int pixelSize, byte[4] rgba )` One 8 (gray), 24 or 32 bit pixel, stored as BGRA in the file, as RGBA
 - variable `static byte[8][4] colors`
-- variable `static union (unnamed union at /home/user/chk/neo/renderer/MegaTexture.cpp:58:8) fillColor`
+- variable `static union fillColor`
 - member `byte[4] color`
 - member `int intVal`
 - method `bool idMegaTexture::InitFromMegaFile( const char *fileBase )`
@@ -3626,7 +3626,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `lwPlugin *st_lwClip::pfilter`
 - member `struct st_lwClip *st_lwClip::next`
 - member `struct st_lwClip *st_lwClip::prev`
-- member `union (unnamed union at /home/user/chk/neo/renderer/Model_lwo.h:302:4) st_lwClip::source` unsigned int type; ID_STIL, ID_ISEQ, etc.
+- member `union st_lwClip::source` unsigned int type; ID_STIL, ID_ISEQ, etc.
 - member `unsigned int st_lwClip::type`
 - struct `struct st_lwClipAnim`
 - member `char *st_lwClipAnim::name`
@@ -3841,7 +3841,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `short st_lwTexture::opac_type`
 - member `struct st_lwTexture *st_lwTexture::next`
 - member `struct st_lwTexture *st_lwTexture::prev`
-- member `union (unnamed union at /home/user/chk/neo/renderer/Model_lwo.h:397:4) st_lwTexture::param`
+- member `union st_lwTexture::param`
 - member `unsigned int st_lwTexture::chan`
 - member `unsigned int st_lwTexture::type`
 - struct `struct st_lwVMap` vertex maps
@@ -4999,7 +4999,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int renderEntity_s::suppressSurfaceMask` bit n hides surface n of the model (first 32 surfaces)
 - member `int renderEntity_s::timeGroup`
 - member `int renderEntity_s::xrayIndex`
-- member `struct (unnamed struct at /home/user/chk/neo/renderer/RenderWorld.h:177:2) renderEntity_s::q4` Quake 4 render entity extras. Appended after everything Doom 3 game code knows, so the layout before it is unchanged; the engine reads it only under the Quake 4 profile. Prey's block, when added, goes before this one (agreed between the two ports).
+- member `struct renderEntity_s::q4` Quake 4 render entity extras. Appended after everything Doom 3 game code knows, so the layout before it is unchanged; the engine reads it only under the Quake 4 profile. Prey's block, when added, goes before this one (agreed between the two ports).
 - member `struct renderView_s *renderEntity_s::remoteRenderView` any remote camera surfaces will use this
 - member `void *renderEntity_s::callbackData` used for whatever the callback wants
 - struct `struct renderLight_s`
@@ -5026,7 +5026,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int renderLight_s::allowLightInViewID` if non-zero, the light will only show up in the specific view which can allow player gun gui lights and such to not effect everyone or ONLY_IN_MIRRORS
 - member `int renderLight_s::lightId` muzzle flash lights will not cast shadows from player and weapon world models
 - member `int renderLight_s::suppressLightInViewID` if non-zero, the light will not show up in the specific view, which may be used if we want to have slightly different muzzle flash lights for the player and other views
-- member `struct (unnamed struct at /home/user/chk/neo/renderer/RenderWorld.h:235:2) renderLight_s::q4` Quake 4 render light extras, appended like renderEntity_t::q4.
+- member `struct renderLight_s::q4` Quake 4 render light extras, appended like renderEntity_t::q4.
 - struct `struct renderView_s`
 - member `bool renderView_s::cramZNear` for cinematics, we want to set ZNear much lower
 - member `bool renderView_s::forceUpdate` for an update
@@ -5043,7 +5043,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int renderView_s::width` sized from 0 to SCREEN_WIDTH / SCREEN_HEIGHT (640/480), not actual resolution
 - member `int renderView_s::x` sized from 0 to SCREEN_WIDTH / SCREEN_HEIGHT (640/480), not actual resolution
 - member `int renderView_s::y` sized from 0 to SCREEN_WIDTH / SCREEN_HEIGHT (640/480), not actual resolution
-- member `struct (unnamed struct at /home/user/chk/neo/renderer/RenderWorld.h:267:2) renderView_s::q4` Quake 4 view flags (RF_* in the Quake 4 game), appended so Doom 3 code that fills the fields above is unaffected. The engine sets this itself from idRenderWorld::RenderSceneWithFlags; whatever the game leaves here is ignored.
+- member `struct renderView_s::q4` Quake 4 view flags (RF_* in the Quake 4 game), appended so Doom 3 code that fills the fields above is unaffected. The engine sets this itself from idRenderWorld::RenderSceneWithFlags; whatever the game leaves here is ignored.
 
 ## neo/renderer/RenderWorld_demo.cpp
 

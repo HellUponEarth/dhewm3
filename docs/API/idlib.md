@@ -1294,7 +1294,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idTimer::Clear( void )`
 - method `void idTimer::Start( void )`
 - method `void idTimer::Stop( void )`
-- member `enum (unnamed enum at /home/user/chk/neo/idlib/Timer.h:61:2) idTimer::state`
+- member `enum idTimer::state`
 - member `unsigned int idTimer::ms`
 - member `unsigned int idTimer::start`
 - constant `idTimer::TS_STARTED = 0`

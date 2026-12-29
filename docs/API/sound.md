@@ -675,7 +675,7 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct waveformatextensible_s`
 - member `dword waveformatextensible_s::dwChannelMask`
 - member `int waveformatextensible_s::SubFormat` present in stream
-- member `union (unnamed union at /home/user/chk/neo/sound/snd_local.h:179:2) waveformatextensible_s::Samples`
+- member `union waveformatextensible_s::Samples`
 - member `waveformatex_t waveformatextensible_s::Format`
 - member `word waveformatextensible_s::wReserved` word wSamplesPerBlock; valid if wBitsPerSample==0
 - member `word waveformatextensible_s::wSamplesPerBlock` word wValidBitsPerSample; bits of precision
@@ -1365,7 +1365,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float soundShaderParms_t::volume` in dB, unfortunately.  Negative values get quieter
 - member `int soundShaderParms_t::soundClass` for global fading of sounds
 - member `int soundShaderParms_t::soundShaderFlags` SSF_* bit flags
-- member `struct (unnamed struct at /home/user/chk/neo/sound/sound.h:85:2) soundShaderParms_t::q4` Quake 4 pitch shift, appended so Doom 3 code that fills the fields above is unaffected. Only read under the quake4 profile. frequencyShift is the game's per-sound override (0 = none); shiftMin/shiftMax is the shader's random range (0 = none).
+- member `struct soundShaderParms_t::q4` Quake 4 pitch shift, appended so Doom 3 code that fills the fields above is unaffected. Only read under the quake4 profile. frequencyShift is the game's per-sound override (0 = none); shiftMin/shiftMax is the shader's random range (0 = none).
 
 ## neo/sound/stbvorbis_impl.c
 

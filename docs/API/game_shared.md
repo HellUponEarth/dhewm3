@@ -2126,7 +2126,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `jointHandle_t idTearManager::joint`
 - member `jointHandle_t idTearManager::mouseJoint` where it touched mouseEnt last
 - member `jointHandle_t idTearManager::pullJoint`
-- member `struct (unnamed struct at /home/user/chk/neo/game_shared/Tear.h:316:2) idTearManager::lastExit` the last answer of FindExit, the blood and the hole ask for the same shot
+- member `struct idTearManager::lastExit` the last answer of FindExit, the blood and the hole ask for the same shot
 - constant `idTearManager::STEP_LINK = 3` a separate head follows
 - constant `idTearManager::STEP_SLASH = 2`
 - constant `idTearManager::STEP_SPLIT = 1`
@@ -2447,7 +2447,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `jointHandle_t idWoundReact::spine`
 - member `limb_t[2] idWoundReact::arms`
 - member `limb_t[2] idWoundReact::legs`
-- member `struct (unnamed struct at /home/user/chk/neo/game_shared/WoundReact.h:120:2)[10] idWoundReact::turns`
+- member `struct[10] idWoundReact::turns`
 - constant `idWoundReact::HOLD_GUTS = 3`
 - constant `idWoundReact::HOLD_NOTHING = 0`
 - constant `idWoundReact::HOLD_STUMP = 2`

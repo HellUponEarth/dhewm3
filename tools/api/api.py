@@ -125,6 +125,7 @@ def Read( job ):
 		lines = Source( file ).split( '\n' )
 		start, end = cursor.extent.start.line, cursor.extent.end.line
 		isBody = kind in ( 'class', 'struct', 'enum', 'function', 'method' ) and cursor.is_definition()
+		text = re.sub( r'(?:(struct|union|enum) )?\(unnamed (struct|union|enum) at [^)]*\)', r'\2', text )
 		item = dict( kind = kind, name = cursor.spelling, scope = scope, text = text, file = file[len( ROOT ):], line = cursor.location.line,
 			usr = cursor.get_usr(), what = Describe( lines, start, start if isBody else end, cursor.spelling ), body = '' )
 		if extra:

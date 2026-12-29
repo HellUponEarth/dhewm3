@@ -918,7 +918,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idCompressor_LZW::oldCode` Used by the decompressor
 - member `int idCompressor_LZW::w`
 - member `int idCompressor_LZW::w` Used by the compressor
-- member `struct (unnamed struct at /home/user/chk/neo/framework/Compressor.cpp:2270:2)[4096] idCompressor_LZW::dictionary` Dictionary data
+- member `struct[4096] idCompressor_LZW::dictionary` Dictionary data
 - constant `static const int idCompressor_LZW::LZW_BLOCK_SIZE`
 - constant `static const int idCompressor_LZW::LZW_DICT_BITS`
 - constant `static const int idCompressor_LZW::LZW_DICT_SIZE`
@@ -1187,7 +1187,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `const idVec3 &idAFVector::ToVec3( void ) const`
 - method `idVec3 &idAFVector::ToVec3( void )`
 - member `bool idAFVector::negate`
-- member `enum (unnamed enum at /home/user/chk/neo/framework/DeclAF.h:69:2) idAFVector::type`
+- member `enum idAFVector::type`
 - member `idStr idAFVector::joint1`
 - member `idStr idAFVector::joint2`
 - member `idVec3 idAFVector::vec`
@@ -1240,7 +1240,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idDeclAF_Body::numSides`
 - class `class idDeclAF_Constraint`
 - member `declAFConstraintType_t idDeclAF_Constraint::type`
-- member `enum (unnamed enum at /home/user/chk/neo/framework/DeclAF.h:136:2) idDeclAF_Constraint::limit`
+- member `enum idDeclAF_Constraint::limit`
 - member `float idDeclAF_Constraint::compress`
 - member `float idDeclAF_Constraint::damping`
 - member `float idDeclAF_Constraint::friction`
@@ -4868,7 +4868,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void StreamIO_Init( void )`
 - function `void StreamIO_Release( int handle )` cancels a queued read, waits for one in progress
 - function `void StreamIO_Shutdown( void )` waits for the read in progress, closes all files
-- variable `static struct (unnamed struct at /home/user/chk/neo/framework/StreamingIO.cpp:50:8) sio`
+- variable `static struct sio`
 - member `SDL_Thread *thread`
 - member `bool initialized`
 - member `bool quit`

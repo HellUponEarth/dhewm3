@@ -94,7 +94,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static int vkNumSubviewCopies`
 - variable `static int vkPortalSkyHeight`
 - variable `static int vkPortalSkyWidth`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_backend.cpp:174:8) vkb`
+- variable `static struct vkb`
 - variable `static uint64_t vkPortalSkySerial` frame whose sky view the image holds (0: none)
 - variable `static uint64_t vkSubviewCopySerial`
 - variable `static vkSubviewCopy_t[4] vkSubviewCopies`
@@ -392,7 +392,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Decals_Init( void )` Decal volumes (vk_decals.cpp)
 - function `void VK_Decals_Shutdown( void )`
 - variable `static const char *[5] decalPassNames`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_decals.cpp:110:8) vkdv`
+- variable `static struct vkdv`
 - member `bool initialized`
 - member `bool raysReady`
 - member `bool sendAll`
@@ -450,7 +450,6 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_decalVolumesGroups "1"` r_decalVolumes: each 8x8 pixels drop the decals that don't reach them first. The picture is the same, 0 is only for comparing the speed
 - cvar `r_decalVolumesPerBlock "64"` r_decalVolumes: decals that a block of the view (32 pixels wide) can have, the newest are kept. Higher = no gaps in piles of blood, lower = a fixed cost for the worst pixel
 - cvar `r_decalVolumesRays "1"` r_decalVolumes: decals are in reflections and tint the bounce light
-- cvar `r_vkShowDecalBlocks "0"` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - struct `struct decalGrid_t` one of the two grids
 - member `const void *[6] decalGrid_t::setKey`
 - member `nvrhi::BindingSetHandle decalGrid_t::set`
@@ -511,7 +510,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *dynamicVertices )` Main thread, after the view's scene is built: buffers and the binding set for the upload pass
 - function `void VK_Deform_Record( nvrhi::ICommandList *cmd )` In the scene upload pass, after the dynamic pool's upload: the deformed vertexes overwrite their reserved ranges
 - function `void VK_Deform_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_deform.cpp:59:8) vkd`
+- variable `static struct vkd`
 - member `bool initialized`
 - member `bool ready` the view's set and buffers exist
 - member `nvrhi::BindingLayoutHandle layout`
@@ -595,7 +594,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static int vkMessagesDropped`
 - variable `static std::mutex vkMessageLock`
 - variable `static std::vector<vkQueuedMessage_t> vkMessageQueue`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_device.cpp:71:8) native` the native objects NVRHI doesn't own
+- variable `static struct native` the native objects NVRHI doesn't own
 - variable `static struct vkCrashShot_t vkShot` A few times per second the frame is also copied to a small picture that the CPU can read, fetched when the frame slot is reused, so nothing ever waits for it. The GPU scales the frame down (a blit with linear filter), so the CPU copies only 2 MB.
 - member `bool checkpoints` optional extensions VK_NV_device_diagnostic_checkpoints
 - member `bool deviceFault` VK_EXT_device_fault
@@ -662,7 +661,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Embers_Init( void )` Embers of burning bodies (vk_embers.cpp)
 - function `void VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out )` One flickering orange light per burning body for its embers, above the middle of its bounds, rising and fading with the burn
 - function `void VK_Embers_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_embers.cpp:121:8) vke`
+- variable `static struct vke`
 - member `bool initialized`
 - member `idImage *image`
 - member `nvrhi::BindingLayoutHandle layout`
@@ -755,8 +754,8 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static std::deque<std::unique_ptr<fluid::gpuResult_t>> vkFluidResults`
 - variable `static std::mutex vkFluidListenerLock`
 - variable `static std::mutex vkFluidLock`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_fluid.cpp:136:8)[8] vkFluidFrames`
 - variable `static struct vkFluid_s vkfl`
+- variable `static struct[8] vkFluidFrames`
 - variable `static uint64_t vkFluidCollected` main thread
 - variable `static void (*)() vkFluidListener`
 - member `int frameCount`
@@ -895,7 +894,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Forward_DrawTranslucentInteractions( const viewDef_t *view )`
 - function `void VK_Forward_Init( void )` Forward lighting of translucent surfaces (vk_forward.cpp) The light interactions of the view lights' translucent surfaces, drawn additively on the frame list after the lit image (the old renderer's translucent interaction passes, with ray traced shadows).
 - function `void VK_Forward_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_forward.cpp:115:8) vkf`
+- variable `static struct vkf`
 - member `bool allowSpecular`
 - member `bool ambient`
 - member `bool initialized`
@@ -1608,7 +1607,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static const float[4] vkgiProbeExtra` extra probes, as a share of the regular ones
 - variable `static const int[4] vkgiProbeSides` the screen probes' resources, for the window's size like the other targets pixels per probe by r_vkGIQuality
 - variable `static int[26] vkgiSpans`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_gi.cpp:288:8) vkgi`
+- variable `static struct vkgi`
 - variable `static vkGIFrameSets_t vkgiSets`
 - member `bool clearWorld` new world resources: keys, states and counter start at 0
 - member `bool compact` and r_vkGICompact
@@ -1889,7 +1888,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Glass_BeginView( const viewDef_t *view, bool lit )` before the translucent surfaces of a view that was lit
 - function `void VK_Glass_Init( void )` Real-time reflections on glass (vk_glass.cpp, the front end's part is GlassReflections.cpp) after VK_Reflections_Init
 - function `void VK_Glass_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_glass.cpp:100:8) vkgl`
+- variable `static struct vkgl`
 - member `bool initialized`
 - member `const viewDef_t *view` the view that glass can be drawn in, NULL: none
 - member `float copyBudget` pixels left for this view
@@ -2030,8 +2029,8 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static nvrhi::SamplerHandle[36] vkSamplers`
 - variable `static std::vector<nvrhi::ITexture *> vkSlotTextures` bindless slot -> what it shows
 - variable `static std::vector<vkPendingTexture_t> vkPendingTextures`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_glemu.cpp:737:8)[4] vkExternal` the handle keeps the texture alive, so a new texture can never reuse its address while the slot names it
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_glemu.cpp:936:8) vkCompress`
+- variable `static struct vkCompress`
+- variable `static struct[4] vkExternal` the handle keeps the texture alive, so a new texture can never reuse its address while the slot names it
 - member `bool ready`
 - member `int slot`
 - member `nvrhi::BindingLayoutHandle layout`
@@ -2124,8 +2123,8 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static bool vkHoldResolution`
 - variable `static float vkFluidPassMs` the same for r_vkBloodFluidMs
 - variable `static float vkGasPassMs` what the gas passes took, for their own limit (r_vkGasBudgetMs)
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_graph.cpp:557:8) vkStats`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_graph.cpp:85:8) vkg`
+- variable `static struct vkStats`
+- variable `static struct vkg`
 - member `bool begun`
 - member `bool collecting`
 - member `bool[2] spansLost` ran out of timers: not a sample
@@ -2196,7 +2195,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_HalfRes_Clear( nvrhi::ICommandList *cmd )`
 - function `void VK_HalfRes_Composite( nvrhi::ICommandList *cmd, const nvrhi::Rect &rect, const float *projection )` rect: window pixels that the layer covers
 - function `void VK_HalfRes_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_halfres.cpp:40:8) vkhr`
+- variable `static struct vkhr`
 - member `bool failed`
 - member `nvrhi::BindingLayoutHandle layout`
 - member `nvrhi::BindingSetHandle compositeSet`
@@ -2218,7 +2217,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width, int height )` Dear ImGui renderer (vk_imgui.cpp)
 - function `void VK_ImGui_RenderDrawData( ImDrawData *drawData )` Dear ImGui renderer (called by D3::ImGuiHooks::EndFrame() inside the frame's swap command)
 - function `void VK_ImGui_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_imgui.cpp:42:8) vki`
+- variable `static struct vki`
 - member `ImDrawData *drawData` from the last ImGuiHooks::EndFrame(), valid until NewFrame()
 - member `nvrhi::BindingLayoutHandle layout`
 - member `nvrhi::BindingSetHandle set`
@@ -2241,6 +2240,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked )` Takes the pieces that get a number out of the stacked decals, which are the first numStacked of the list, and the ones that are out of view.
 - function `void VK_LevelDecals_Init( void )` The level's own decals by number (vk_level_decals.cpp)
 - function `void VK_LevelDecals_Shutdown( void )`
+- variable `idCVar r_vkShowDecalBlocks` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - variable `static vkLevelDecals_t vkld`
 - constant `const int MAX_NUMBERS` of a byte: 0 is no decal, 255 stays free
 - constant `const uint32_t LEVEL_BUFFERS` binding numbers no other set of the material passes has
@@ -2900,7 +2900,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar r_vkLiquidBody` brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)
 - variable `static const char *[6] vkGBufferNames`
 - variable `static const nvrhi::Format[6] vkGBufferFormats`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_material.cpp:150:8) vkm`
+- variable `static struct vkm`
 - member `bool haveView`
 - member `bool initialized`
 - member `const void *[23] setKey` 23 with the MIP feedback buffer + virtual texturing buffers
@@ -3183,7 +3183,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Particles_AddPasses( int tlasPass )` once per frame, in the first 3D view with a TLAS: the collision pass of the particles the front end registered this frame (vk_particles.h)
 - function `void VK_Particles_Init( void )` Particle collisions (vk_particles.cpp)
 - function `void VK_Particles_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_particles.cpp:103:8) vkp`
+- variable `static struct vkp`
 - member `bool active` this frame's collision pass is recorded
 - member `bool initialized`
 - member `int frontFrame`
@@ -3259,8 +3259,8 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_PT_SetupPass( int index, const char *shader, bool bindless, int pushBytes )`
 - function `void VK_PT_Init( void )` after VK_GI_Init
 - function `void VK_PT_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_pathtracer.cpp:184:8) vkpt`
 - variable `static struct vkPTLoad_t vkptLoad`
+- variable `static struct vkpt`
 - member `bool denoise`
 - member `bool historyDenoised`
 - member `bool historyReused`
@@ -3386,7 +3386,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_PoseClusters_Record( nvrhi::ICommandList *cmd )` In the scene upload pass, after skin.comp
 - function `void VK_PoseClusters_Shutdown( void )` The GPU scene's pools are gone or about to go
 - variable `static idVkWorkerThread<vkPoseBuild_t> poseThread`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_poseclusters.cpp:97:8) vkpc`
+- variable `static struct vkpc`
 - member `bool initialized`
 - member `bool ready`
 - member `idVkRangeAllocator alloc`
@@ -3488,7 +3488,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit )` after all of the view's surfaces: temporal upscale and the post chain into the view's area
 - function `void VK_Post_SceneRect( int[4] rect )` top down, in the window framebuffer
 - function `void VK_Post_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_post.cpp:238:8) vkpp`
+- variable `static struct vkpp`
 - member `bool active` this view
 - member `bool cinematicDof`
 - member `bool clearExposure`
@@ -3735,7 +3735,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_RT_FreeSlot( int slot )` the vertex cache freed a static geometry slot: its BLAS goes once the GPU can't use it anymore
 - function `void VK_RT_Init( void )`
 - function `void VK_RT_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_raytrace.cpp:110:8) vkrt`
+- variable `static struct vkrt`
 - member `bool initialized`
 - member `nvrhi::rt::AccelStructHandle[2] tlas`
 - member `nvrhi::rt::IAccelStruct *builtTlas` what VK_RT_TLAS() returns
@@ -3811,7 +3811,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Reflections_Init( void )` after VK_GI_Init
 - function `void VK_Reflections_Shutdown( void )`
 - variable `static const int[3] VK_REFL_DIMS`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_reflections.cpp:124:8) vkrf`
+- variable `static struct vkrf`
 - variable `static vkReflFrameSets_t vkrfSets`
 - member `bool capture`
 - member `bool clearProbes`
@@ -4265,7 +4265,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static bool vkPackedVertexes`
 - variable `static idStr vkMaterialLookMap`
 - variable `static std::vector<vkMaterialLook_t> vkMaterialLooks` by material index
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_scene.cpp:219:8) vks`
+- variable `static struct vks`
 - member `bool initialized`
 - member `bool meshletPoolFullWarned`
 - member `bool poolFullWarned`
@@ -4530,7 +4530,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_SparkLights_AddSmoke( const idParticleStage *stage, const particleGen_t *g )`
 - function `void VK_SparkLights_FrontEnd( const struct viewDef_s *view )` The main view, after its models are made
 - function `void VK_SparkLights_Lights( std::vector<vkParticleLight_t> &out )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_spark_lights.cpp:76:8) vksl`
+- variable `static struct vksl`
 - member `int frame` tr.frameCount of leaders and lights
 - member `std::mutex lock` particle models may be made on several threads
 - member `std::unordered_map<uint64_t, sparkFlight_t> flights`
@@ -4576,7 +4576,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Sparks_Init( void )` GPU sparks (vk_sparks.cpp)
 - function `void VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out )` The flash of each burst that is still lit: at the emitter, a little way out along its direction
 - function `void VK_Sparks_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_sparks.cpp:113:8) vksp`
+- variable `static struct vksp`
 - member `bool initialized`
 - member `int frontFrame`
 - member `nvrhi::BindingLayoutHandle layout`
@@ -4648,7 +4648,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_SSS_FillSet( nvrhi::BindingSetDesc &d, nvrhi::ITexture *src, nvrhi::ITexture *dst )`
 - function `void VK_SSS_Init( void )` skin subsurface scattering (vk_sss.cpp)
 - function `void VK_SSS_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_sss.cpp:54:8) vksss`
+- variable `static struct vksss`
 - member `bool initialized`
 - member `const void *[6] setKey`
 - member `float[25][4] kernel`
@@ -4683,7 +4683,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Stream_Enable( bool enable )` the material passes write the feedback only while something is streamed
 - function `void VK_Stream_Init( void )` MIP feedback of the material passes (vk_stream.cpp)
 - function `void VK_Stream_Shutdown( void )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_stream.cpp:42:8) vkst`
+- variable `static struct vkst`
 - member `bool enabled` ImageStreaming.cpp has images that want feedback
 - member `bool initialized`
 - member `int recordSlot` this view's readback, -1 = none
@@ -4735,7 +4735,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_VisBuffer_RenderSize( int *width, int *height )`
 - function `void VK_VisBuffer_Shutdown( void )`
 - function `void VK_VisBuffer_ViewportRect( int[4] rect )` top down, in the window framebuffer
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_visbuffer.cpp:74:8) vkv`
+- variable `static struct vkv`
 - member `bool clearVisible` requested: the visibility buffers were (re)created
 - member `bool havePrevViewProj`
 - member `bool haveView`
@@ -4840,7 +4840,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_VT_NoteSurface( void )` a virtual textured surface is in this frame's scene (feedback is only written then)
 - function `void VK_VT_Shutdown( void )`
 - function `void VK_VT_WriteTable( int index, int firstEntry, int numEntries, const void *entries )`
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_vt.cpp:48:8) vkvt`
+- variable `static struct vkvt`
 - member `bool initialized`
 - member `int recordSlot` slot the current frame's feedback goes into, -1 = none
 - member `nvrhi::BufferHandle feedback`
