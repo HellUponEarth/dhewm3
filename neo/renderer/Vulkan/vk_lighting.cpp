@@ -1383,7 +1383,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	gi.renderHeight = vkl.renderHeight;
 	int giPass = VK_GI_AddPasses( view, gi );
 	if ( VK_GI_Active() ) {
-		c.options[0] |= VK_LIGHTING_GI | ( VK_GI_HasContact() ? VK_LIGHTING_BOUNCE_OPEN : 0 )
+		c.options[0] |= VK_LIGHTING_GI | ( VK_GI_BounceOpen() ? VK_LIGHTING_BOUNCE_OPEN : 0 )
 			| ( r_vkShowLighting.GetInteger() == 3 ? VK_LIGHTING_SHOW_BOUNCE : 0 );
 		c.options[2] = (uint32_t)VK_GI_GatherScale();
 		c.ssdo[3] = VK_Look_Value( view, r_vkGIIntensity.GetFloat(), Max( r_vkGIIntensity.GetFloat(), 0.4f ) );	// Code Modification - Peace Light

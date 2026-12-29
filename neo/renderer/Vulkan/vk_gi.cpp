@@ -128,10 +128,11 @@ idCVar r_vkGIAutoMs( "r_vkGIAutoMs", "16.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_A
 idCVar r_vkGILateTextures( "r_vkGILateTextures", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"bounce light rays read the textures of what they hit only where the radiance cache has no fresh light yet (same picture); 0 = always" );
 // End of Code Modification - Late Textures
-// Cost: one short ray for every second gather pixel and the blur of gi_denoise.comp, about half of the gather on top.
-// With the dark look's r_vkGIIntensity 0.1 (1 % of the light) nobody sees the difference, so it doesn't run there. See sp_near.glsl
+// The ambient occlusion on top of the probes' light made corners darker than the reference. 1 costs nothing. 2 is one short ray
+// for every second gather pixel and the blur of gi_denoise.comp, about half of the gather on top: right at the foot of
+// things too, but in the levels it measured no better than 1. See sp_near.glsl
 idCVar r_vkGIContact( "r_vkGIContact", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"r_vkGIMode 1: pixels look for what is close to them, so the bounce light in corners and under things is right by itself. 0 = never, the ambient occlusion darkens it; 1 = where the bounce light is 0.2 or stronger (r_vkGIIntensity, r_vkPeaceLight); 2 = always", 0, 2 );
+	"r_vkGIMode 1, bounce light in corners and under things: 0 = darkened by the ambient occlusion, 1 = as the probes see it (closer to the reference), 2 = short rays look for what is close to each pixel (slower)", 0, 2 );
 idCVar r_vkGIReference( "r_vkGIReference", "0", CVAR_RENDERER | CVAR_BOOL,
 	"brute force bounce light that converges while the camera stands still, to compare the real time ones with (very slow)" );
 idCVar r_vkShowGI( "r_vkShowGI", "0", CVAR_RENDERER | CVAR_INTEGER,
@@ -295,7 +296,7 @@ enum {
 	GIP_SP_AIM,				// these three do the work of GIP_SP_TRACE with r_vkGICompact 1
 	GIP_SP_WORLD,
 	GIP_SP_BLEND,
-	GIP_SP_INTEGRATE_NEAR,	// the place of GIP_SP_INTEGRATE with r_vkGIContact 1
+	GIP_SP_INTEGRATE_NEAR,	// the place of GIP_SP_INTEGRATE with r_vkGIContact 2
 	GIP_FAST_GATHER,		// Code Modification - Fast GI: the place of GIP_GATHER in r_vkGIMode 2
 	// End of Code Modification - Lumen GI
 	GIP_COUNT
@@ -344,7 +345,7 @@ static struct {
 	int								spGrid[2], spGridRows;	// this view's tiles, and rows of the atlas with the extra probes
 	int								mode;				// this view's r_vkGIMode
 	bool							compact;			// and r_vkGICompact
-	bool							contact;			// and r_vkGIContact
+	bool							contact;			// and r_vkGIContact 2
 	int								load;				// r_vkGIAuto: 0 full, 1 and 2 cheaper
 	int								loadFrames;			// since it changed or was last needed
 	float							loadMs;				// average GPU time of the frames
@@ -1644,8 +1645,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	vkgi.showMode = gi && VK_Backend_IsHistoryView() ? r_vkShowGI.GetInteger() : 0;
 	vkgi.litImage = in.litImage;
 	vkgi.compact = vkgi.mode == 1 && r_vkGICompact.GetBool();
-	const float strength = VK_Look_Value( view, r_vkGIIntensity.GetFloat(), Max( r_vkGIIntensity.GetFloat(), 0.4f ) );
-	vkgi.contact = vkgi.mode == 1 && ( r_vkGIContact.GetInteger() == 2 || ( r_vkGIContact.GetInteger() == 1 && strength >= 0.2f ) );
+	vkgi.contact = vkgi.mode == 1 && r_vkGIContact.GetInteger() == 2;
 	if ( VK_Backend_IsHistoryView() ) {
 		VK_GI_UpdateLoad();
 	}
@@ -1932,8 +1932,8 @@ int VK_GI_Load( void ) {
 	return vkgi.load;
 }
 
-bool VK_GI_HasContact( void ) {
-	return vkgi.referenceActive || ( vkgi.mode == 1 && vkgi.contact );
+bool VK_GI_BounceOpen( void ) {
+	return vkgi.referenceActive || ( vkgi.mode == 1 && r_vkGIContact.GetInteger() > 0 );
 }
 
 int VK_GI_Mode( void ) {

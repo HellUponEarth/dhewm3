@@ -75,7 +75,7 @@ const uint GIF_CLAMP			= 8u;	// the pixel history is kept within what its neighb
 const uint GIF_SCREENS			= 32u;	// Code Modification - Glowing Screens: there are monitors around
 const uint GIF_LATE_TEXTURES	= 64u;	// Code Modification - Late Textures
 const uint GIF_ONE_RAY			= 128u;	// Code Modification - Fast GI: the gather pixels hold single rays, not blended probes
-const uint GIF_CONTACT			= 256u;	// r_vkGIContact
+const uint GIF_CONTACT			= 256u;	// r_vkGIContact 2
 const uint GIF_RELOCATE			= 16u;	// irradiance volume probes move out of walls
 // End of Code Modification - Lumen GI
 const uint FOG_HISTORY			= 1u;	// temporal reprojection of the froxels

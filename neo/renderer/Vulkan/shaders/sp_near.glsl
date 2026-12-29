@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Bounce light in corners and under things (r_vkGIContact). The screen probes are up to 16 pixels apart, and what one of them
+// Bounce light in corners and under things (r_vkGIContact 2). The screen probes are up to 16 pixels apart, and what one of them
 // sees next to a box isn't what the floor at the box's edge sees: light got in where the box is in the way, and the ambient
 // occlusion that covered it darkens everything within its radius, lit by the box or not.
 //

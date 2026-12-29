@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// The same with r_vkGIContact 1: each gather pixel also checks what is close to it. See sp_integrate.glsl and sp_near.glsl.
+// The same with r_vkGIContact 2: each gather pixel also checks what is close to it. See sp_integrate.glsl and sp_near.glsl.
 #extension GL_GOOGLE_include_directive : require
 #define SP_NEAR
 #include "sp_integrate.glsl"
