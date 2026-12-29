@@ -10,7 +10,7 @@ of it: map, script, signs and materials. It needs no change in the engine.
 | Pen, south | monsters that are awake |
 | East room | ray traced mirror, balls from chrome to matte, soft shadows of a fan and of posts at five distances, a red and green corner for bounced light |
 
-The signs are buttons. You can't die, and ammunition refills itself. CLEAN THE ROOM loads the level again. The ray tracing
+The signs are buttons. Health and ammunition refill themselves. CLEAN THE ROOM loads the level again. The ray tracing
 buttons change a setting for six seconds and then put the player's own value back; quitting the game within those six
 seconds keeps the changed value.
 

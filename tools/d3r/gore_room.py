@@ -288,7 +288,7 @@ def build():
     for x in (px0 + 260, px1 - 324):
         lv.solid((x, -Y - 640, 0), (x + 64, -Y - 576, 96))      # something to limp around and to throw blood at
     b = [('NEW ' + label if label[0] != '5' else label, 'gr_live_%d' % n) for n, (label, _) in enumerate(LIVE)]
-    lv.screen('live', gui('LIVE MONSTERS', ['They fight back, but you can not die here.', 'Shoot a leg: they limp and crawl.'],
+    lv.screen('live', gui('LIVE MONSTERS', ['They fight back. Your health refills itself.', 'Shoot a leg: they limp and crawl.'],
                           b + [('REMOVE ALL', 'gr_live_clear')] + ROOM_BUTTONS),
               (px0 + 230, -Y, 34), (px0 + 302, -Y + 2, 88), 'north')
 
@@ -455,7 +455,7 @@ void gr_put( string name, string class, string brain, string place, string angle
     s += [tell(key, off, ['gr_gui_rays']) for key, off, _ in rt]
     s.append('\tgr_show_slow();\n\tgr_show_scalpel();')
     s += ['\tthread %s();\n\tsys.wait( 0.2 );' % f for f in first.values()]
-    s.append('\t// nobody dies here and nobody runs dry; ammo comes seldom, because the HUD lists it each time\n\tfloat i;\n\twhile( 1 ) {\n\t\tsys.trigger( $gr_ammo );\n\t\tfor ( i = 0; i < 20; i++ ) {\n\t\t\tsys.trigger( $gr_health );\n\t\t\tsys.wait( 0.5 );\n\t\t}\n\t}\n}\n')
+    s.append('\t// health and ammunition refill themselves; ammo comes seldom, because the HUD lists it each time\n\tfloat i;\n\twhile( 1 ) {\n\t\tsys.trigger( $gr_ammo );\n\t\tfor ( i = 0; i < 20; i++ ) {\n\t\t\tsys.trigger( $gr_health );\n\t\t\tsys.wait( 0.5 );\n\t\t}\n\t}\n}\n')
     return '\n'.join(s)
 
 
