@@ -35,6 +35,8 @@ idCVar r_decalVolumesPerBlock( "r_decalVolumesPerBlock", "64", CVAR_RENDERER | C
 	"r_decalVolumes: decals that a block of the view (32 pixels wide) can have, the newest are kept. Higher = no gaps in piles of blood, lower = a fixed cost for the worst pixel", 8, 256 );
 idCVar r_decalVolumesAngleFade( "r_decalVolumesAngleFade", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"r_decalVolumes: decals fade out on surfaces that turn away from them by more than this cosine, so they don't smear across corners. 0 = only not on back sides", 0.0f, 1.0f );
+idCVar r_decalVolumesGroups( "r_decalVolumesGroups", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"r_decalVolumes: each 8x8 pixels drop the decals that don't reach them first. The picture is the same, 0 is only for comparing the speed" );
 idCVar r_decalVolumesRays( "r_decalVolumesRays", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"r_decalVolumes: decals are in reflections and tint the bounce light" );
 idCVar r_vkShowDecalBlocks( "r_vkShowDecalBlocks", "0", CVAR_RENDERER | CVAR_INTEGER,
@@ -485,6 +487,7 @@ static void VK_DecalApplyPass( nvrhi::ICommandList *cmd, void * ) {
 	// the layout is the material passes', and all of its block has to be set
 	std::vector<uint32_t> block( VK_Material_PushBytes() / sizeof( uint32_t ), 0 );
 	block[0] = r_vkShowDecalBlocks.GetInteger() == 1 ? 1 : 0;
+	block[1] = r_decalVolumesGroups.GetBool() ? 1 : 0;
 	cmd->setPushConstants( block.data(), block.size() * sizeof( uint32_t ) );
 	cmd->dispatch( ( vkdv.renderWidth + 7 ) / 8, ( vkdv.renderHeight + 7 ) / 8 );
 }
