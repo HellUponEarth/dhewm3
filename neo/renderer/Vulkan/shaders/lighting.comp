@@ -172,6 +172,7 @@ shared uint sharedKnownLit;		// what last frame's tiles agree on
 shared uint sharedKnownDark;
 shared uint sharedMixedLow;
 shared uint sharedMixedHigh;
+shared uint sharedHalfShadow;	// lamps with a half shadow in this tile or next to it
 uint reachedBits = 0u;
 uint blockedBits = 0u;
 
@@ -181,6 +182,7 @@ void ReadShadowMemory( ivec2 center ) {
 	sharedKnownDark = 0u;
 	sharedMixedLow = 0u;
 	sharedMixedHigh = 0u;
+	sharedHalfShadow = 0u;
 	if ( lc.shadowMemory.w == 0u || lc.prevRenderSize.z == 0.0 ) {
 		return;
 	}
@@ -215,6 +217,7 @@ void ReadShadowMemory( ivec2 center ) {
 			}
 		}
 	}
+	sharedHalfShadow = mixed | ( lit & blocked );
 	sharedKnownLit = seen & lit & ~blocked & ~mixed;
 	sharedKnownDark = seen & blocked & ~lit & ~mixed;
 }
@@ -606,6 +609,11 @@ void main() {
 	// End of Code Modification - Shadow Memory
 	barrier();
 
+	// one ray for 2x2 pixels leaves the filter a quarter of the samples and a hatched pattern, so where last frame saw a half
+	// shadow every pixel sends its own; the material keeps its rate
+	if ( ( lc.options.x & LIGHTING_SHARP ) != 0u && sharedHalfShadow != 0u ) {
+		rate = uvec2( 1u );
+	}
 	uvec2 leaderLocal = local & ~( rate - 1u );
 	uint leaderQuad = ( leaderLocal.x >> 1u ) + ( leaderLocal.y >> 1u ) * 4u;
 	uint leader = leaderQuad * 4u + ( leaderLocal.x & 1u ) + ( leaderLocal.y & 1u ) * 2u;

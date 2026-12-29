@@ -824,6 +824,8 @@ void					VK_Material_Init( void );
 void					VK_Material_Shutdown( void );
 // adds the material, decal and G-buffer update passes (after VK_VisBuffer_AddPasses)
 void					VK_Material_AddPasses( const viewDef_t *view );
+// after the lighting passes: measures the view for the next frame's VRCS rates
+void					VK_Material_AddDetailPass( nvrhi::ITexture *litImage );
 // r_vkShowGBuffer
 void					VK_Material_DrawDebug( nvrhi::ICommandList *cmd );
 nvrhi::ITexture *		VK_Material_GBuffer( int index );	// VK_GBUFFER_*

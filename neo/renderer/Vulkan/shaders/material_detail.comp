@@ -1,0 +1,112 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Which tiles need every pixel shaded. Runs on the finished G-buffer (decals included) and leaves a verdict per 8x8 tile
+// for next frame's material_classify.comp.
+//
+// A tile may only be shaded coarsely (VRCS) where nobody can see it, so this looks at all a surface shows: color of the
+// diffuse and the metallic reflection, glow, bumps and roughness. Albedo alone called every bare metal and every screen
+// "dark" and halved their resolution. A difference counts as the part of the surface's color it is, because 0.03 is
+// nothing on a white wall and the whole texture on Doom 3's brown ones, times how bright the lit tile is on the screen:
+// half of Doom 3 is too dark to show any texture, and that half pays for the rest.
+//
+// A coarse tile can't be measured, its detail is gone. It stays coarse unless its steps got too large for a gradient, and
+// material_classify.comp shades it in full now and then to find out. Without that, tiles near the limit switched every frame.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D gAlbedo;
+layout( set = 0, binding = 1 ) uniform texture2D gNormal;
+layout( set = 0, binding = 2 ) uniform texture2D gSpecular;
+layout( set = 0, binding = 3 ) uniform texture2D gEmissive;
+layout( set = 0, binding = 4 ) uniform texture2D gMotion;
+layout( set = 0, binding = 5 ) uniform texture2D tileRates;
+layout( set = 0, binding = 6 ) uniform texture2D litImage;		// linear, before the exposure (at most 1)
+layout( set = 0, binding = 384, rgba8 ) uniform writeonly image2D tileDetail;	// rg: x, y need every pixel; b: moves fast
+
+layout( push_constant ) uniform DetailParms {
+	ivec2	renderSize;
+	float	contrastLimit;
+	float	motionLimit;	// pixels per frame
+	float	darkLimit;
+	uint	sharp;			// 0: only the luminance of the albedo, as before r_vkVRCSSharp
+} parms;
+
+// what a difference does to the lit color, as a part of it
+const float NORMAL_WEIGHT	= 4.0;		// octahedral: 0.01 is about 1.5 degrees
+const float ROUGH_WEIGHT	= 1.0;
+
+shared vec4 sharedColor[64];	// a: roughness
+shared vec2 sharedNormal[64];
+shared uint sharedStepX, sharedStepY;	// float bits
+shared uint sharedMotion;
+shared uint sharedLuma, sharedLit, sharedPixels;	// sums, 1/4096
+
+float Step( uint a, uint b, float luma ) {
+	vec3 c = abs( sharedColor[a].rgb - sharedColor[b].rgb );
+	if ( parms.sharp == 0u ) {
+		return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+	}
+	vec2 n = abs( sharedNormal[a] - sharedNormal[b] );
+	return max( max( c.r, max( c.g, c.b ) ) / max( luma, 0.004 ),
+		max( max( n.x, n.y ) * NORMAL_WEIGHT, abs( sharedColor[a].a - sharedColor[b].a ) * ROUGH_WEIGHT ) );
+}
+
+void main() {
+	uint i = gl_LocalInvocationIndex;
+	if ( i == 0u ) {
+		sharedStepX = sharedStepY = sharedMotion = sharedLuma = sharedLit = sharedPixels = 0u;
+	}
+	memoryBarrierShared();
+	barrier();
+
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	bool inside = all( lessThan( pixel, parms.renderSize ) );
+	if ( inside ) {
+		vec3 color = texelFetch( gAlbedo, pixel, 0 ).rgb;
+		vec4 specular = texelFetch( gSpecular, pixel, 0 );
+		if ( parms.sharp != 0u ) {
+			color += specular.rgb + min( texelFetch( gEmissive, pixel, 0 ).rgb, vec3( 1.0 ) );
+		}
+		sharedColor[i] = vec4( color, specular.a );
+		sharedNormal[i] = texelFetch( gNormal, pixel, 0 ).rg;
+		atomicAdd( sharedLuma, uint( min( dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ), 4.0 ) * 4096.0 ) );
+		vec3 lit = clamp( texelFetch( litImage, pixel, 0 ).rgb, vec3( 0.0 ), vec3( 1.0 ) );
+		atomicAdd( sharedLit, uint( dot( lit, vec3( 0.2126, 0.7152, 0.0722 ) ) * 4096.0 ) );
+		atomicAdd( sharedPixels, 1u );
+		vec2 motion = texelFetch( gMotion, pixel, 0 ).rg * vec2( textureSize( gMotion, 0 ) );
+		atomicMax( sharedMotion, floatBitsToUint( length( motion ) ) );
+	}
+	memoryBarrierShared();
+	barrier();
+
+	float luma = float( sharedLuma ) / ( 4096.0 * float( max( sharedPixels, 1u ) ) );
+	if ( inside ) {
+		if ( gl_LocalInvocationID.x < 7u && pixel.x + 1 < parms.renderSize.x ) {
+			atomicMax( sharedStepX, floatBitsToUint( Step( i, i + 1u, luma ) ) );
+		}
+		if ( gl_LocalInvocationID.y < 7u && pixel.y + 1 < parms.renderSize.y ) {
+			atomicMax( sharedStepY, floatBitsToUint( Step( i, i + 8u, luma ) ) );
+		}
+	}
+	memoryBarrierShared();
+	barrier();
+	if ( i != 0u ) {
+		return;
+	}
+	vec2 steps = vec2( uintBitsToFloat( sharedStepX ), uintBitsToFloat( sharedStepY ) );
+	if ( parms.sharp != 0u ) {
+		// pairs of equal pixels: the same gradient takes steps twice as large
+		steps /= texelFetch( tileRates, ivec2( gl_WorkGroupID.xy ), 0 ).rg + 1.0;
+		// about what the screen shows. 3: tried in Mars City Underground, from there on rust and scratches keep their shape
+		steps *= 3.0 * sqrt( float( sharedLit ) / ( 4096.0 * float( max( sharedPixels, 1u ) ) ) );
+	}
+	bvec2 fine = greaterThanEqual( steps, vec2( parms.contrastLimit ) );
+	if ( parms.sharp == 0u && luma < parms.darkLimit ) {
+		fine = bvec2( false );
+	}
+	bool fast = uintBitsToFloat( sharedMotion ) > parms.motionLimit;
+	imageStore( tileDetail, ivec2( gl_WorkGroupID.xy ), vec4( vec2( fine ), fast ? 1.0 : 0.0, 1.0 ) );
+}

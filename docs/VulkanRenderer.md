@@ -38,7 +38,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkOcclusionCulling` | `1` | Two phase HZB occlusion culling; `0` draws everything in the frustum (for comparisons). |
 | `r_vkShowVisBuffer` | `0` | Show the visibility buffer: `1` clusters, `2` triangles, `3` instances. |
 | `r_vkVRCS` | `1` | Variable rate compute shading of the material pass; `0` shades every pixel. |
-| `r_vkVRCSContrast` | `0.03` | Luminance difference between neighbors below which VRCS halves the rate along that axis. |
+| `r_vkVRCSContrast` | `0.03` | Relative difference between neighbors, times the tile's brightness on the screen, below which VRCS halves the rate along that axis (with `r_vkVRCSSharp 0`: luminance of the albedo). |
+| `r_vkVRCSSharp` | `1` | VRCS keeps the detail of dark walls, metal, bumps and screens, and half shadows get their rays per pixel. `0` = coarser and faster, but textures blur in blinking squares and soft shadows are grainy. |
 | `r_vkVRCSMotion` / `r_vkVRCSDark` | `12` / `0.02` | Pixels of motion per frame above which, and average luminance below which, a tile shades 2x2. |
 | `r_vkShowGBuffer` | `0` | Show the G-buffer: `1` albedo, `2` normal, `3` specular, `4` roughness / metalness / occlusion, `5` emissive, `6` motion, `7` VRCS rates. |
 | `r_vkDecalDepthTolerance` / `r_vkDecalDepthScale` | `0.5` / `0.002` | How far (world units, plus a fraction of the distance) a decal may be off the surface below it. |
@@ -273,8 +274,10 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
 * **Material tiles**: an 8x8 classification pass puts each tile into the list of every material type it
   contains (lit, unlit), and one indirect dispatch per type shades only its own tiles.
 * **VRCS** (variable rate compute shading, the software VRS of DOOM: The Dark Ages): the same pass picks
-  a rate per tile (1x1, 2x1, 1x2, 2x2) from last frame's image: low contrast along an axis, dark tiles and
-  fast motion get coarse rates. A coarse group shades one pixel and shares it within the wave; edges
+  a rate per tile (1x1, 2x1, 1x2, 2x2) from last frame's G-buffer: little detail along an axis, dark tiles and
+  fast motion get coarse rates. `material_detail.comp` measures that on the finished G-buffer (color, metallic
+  color, glow, bumps, roughness), weighs it by how bright the lit tile is, and keeps one verdict per tile. A coarse tile has lost its detail, so one tile in
+  eight is shaded in full each frame to be measured again. In tiles with a half shadow the lighting is per pixel. A coarse group shades one pixel and shares it within the wave; edges
   between surfaces still shade per pixel, and motion vectors are always per pixel.
 * **Decals and the deferred G-buffer update**: lit decals (blood, scorch marks, bullet holes; the same
   materials and coplanar test as the mesh decal pass) are drawn into premultiplied albedo, normal and
@@ -339,7 +342,7 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
   * `r_decalMaxOverlap` bounds how many wet decals pile up on one spot.
 
 Not yet: only the first interaction group of a surface goes into the G-buffer; unlit filter decals,
-texgen and cinematic stages stay on the forward path (stage 6). VRCS reads last frame's albedo (the final
+texgen and cinematic stages stay on the forward path (stage 6). VRCS measures last frame's G-buffer (the final
 image takes over with the post chain, stage 9).
 
 ### Decal volumes (`r_decalVolumes 1`)
@@ -438,7 +441,7 @@ light origin like point lights. The soft shadow option is noisy until the denois
 
 Cost: one forward draw per light and lit translucent surface (one ray per pixel with shadows on), a full
 visibility buffer, material and lighting pass per subview (as the old renderer redrew the whole view), and
-two copies of the rendered area per frame (albedo and motion, 8 bytes a pixel) to keep the VRCS history.
+one pass over the G-buffer per frame to keep the VRCS history (one verdict per 8x8 tile).
 
 Headless tests (lavapipe, no game data): a mirrored view with a clip plane matched a CPU ray cast on every
 pixel, depth included, and left the main view's visibility untouched (without the winding flip it fails on

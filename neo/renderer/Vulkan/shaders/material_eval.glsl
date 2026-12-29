@@ -32,7 +32,7 @@ layout( set = 0, binding = 390, r32f ) uniform writeonly image2D gViewDepth;
 
 layout( push_constant ) uniform MaterialParms {
 	uint	tileCapacity;
-	uint	vrcs;				// 0: shade every pixel
+	uint	vrcs;				// 0: shade every pixel, 2: r_vkVRCSSharp
 	// Code Modification - Vulkan Renderer Stage 12: blend layers
 	uint	blendVolume;		// 1: the paint volume is bound
 	uint	blendDebug;			// 1: tint the painted weights (r_showBlendLayers 2)
@@ -203,7 +203,9 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	vec4 c0 = view.viewProj * vec4( TransformPoint( inst.model, v0.position ), 1.0 );
 	vec4 c1 = view.viewProj * vec4( TransformPoint( inst.model, v1.position ), 1.0 );
 	vec4 c2 = view.viewProj * vec4( TransformPoint( inst.model, v2.position ), 1.0 );
-	Barycentrics b = ComputeBarycentrics( c0, c1, c2, PixelToNdc( pixel ),
+	Barycentrics b = ComputeBarycentrics( c0, c1, c2, PixelToNdc( pixel )
+		// the middle of a coarse group, not its corner: else the texture jumps by half a pixel when the rate changes
+		+ ( parms.vrcs > 1u ? ( rate - 1.0 ) * vec2( view.renderSize.z, -view.renderSize.w ) : vec2( 0.0 ) ),
 		vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) * parms.textureDetail );	// Code Modification - FSR Upscaling
 	// a coarse VRCS group shades for all its pixels: a footprint as large as the group
 	b.ddx *= rate.x;
