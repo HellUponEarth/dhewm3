@@ -52,6 +52,7 @@ void idRenderWorldLocal::FreeWorld() {
 
 	// this will free all the lightDefs and entityDefs
 	FreeDefs();
+	wallHoles.Restore( this );	// Code Modification - Wall Holes: needs the portals
 
 	// free all the portals and check light/model references
 	for ( i = 0 ; i < numPortalAreas ; i++ ) {
@@ -355,7 +356,7 @@ void idRenderWorldLocal::ParseInterAreaPortals( idLexer *src ) {
 		return;
 	}
 
-	doublePortals = (doublePortal_t *)R_ClearedStaticAlloc( numInterAreaPortals *
+	doublePortals = (doublePortal_t *)R_ClearedStaticAlloc( ( numInterAreaPortals + MAX_HOLE_PORTALS ) *	// Code Modification - Wall Holes
 		sizeof( doublePortals [0] ) );
 
 	for ( i = 0 ; i < numInterAreaPortals ; i++ ) {
@@ -591,6 +592,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 		if ( currentTimeStamp != FILE_NOT_FOUND_TIMESTAMP && currentTimeStamp == mapTimeStamp ) {
 			common->Printf( "idRenderWorldLocal::InitFromMap: retaining existing map\n" );
 			FreeDefs();
+			wallHoles.Restore( this );	// Code Modification - Wall Holes
 			TouchWorldModels();
 			AddWorldModelEntities();
 			ClearPortalStates();

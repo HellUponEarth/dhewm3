@@ -148,6 +148,7 @@ typedef struct srfTriangles_s {
 	bool						borrowedIndexes;		// the same for indexes
 	bool						freed;					// R_FreeStaticTriSurf() has it already
 	// End of Code Modification - Double Free Guard
+	bool						cutGeometry;			// Code Modification - Wall Holes: made during play, so no time for meshlets. Fills padding too.
 	// Code Modification - GPU Skinning: not NULL = the vertexes are posed on the graphics card. verts is out of date
 	// until R_MD5_PoseOnCpu() was called (renderer/GpuSkinning.h).
 	struct md5Pose_t *			pose;

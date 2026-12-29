@@ -654,6 +654,12 @@ void R_AllocStaticTriSurfShadowVerts( srfTriangles_t *tri, int numVerts ) {
 	tri->shadowVertexes = triShadowVertexAllocator.Alloc( numVerts );
 }
 
+// Code Modification - Wall Holes
+silEdge_t *R_AllocStaticTriSurfSilEdges( int numSilEdges ) {
+	return triSilEdgeAllocator.Alloc( numSilEdges );
+}
+// End of Code Modification - Wall Holes
+
 /*
 =================
 R_AllocStaticTriSurfPlanes

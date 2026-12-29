@@ -774,6 +774,43 @@ void VK_Relief_FreeSurface( const srfTriangles_t *tri ) {
 	vkrl.drawn.clear();
 }
 
+// Code Modification - Wall Holes
+void VK_Relief_CopySurface( const srfTriangles_t *from, srfTriangles_t *to ) {
+	std::unordered_map<const srfTriangles_t *, reliefProp_t>::const_iterator prop = vkrl.props.find( from );
+	if ( prop != vkrl.props.end() ) {
+		const reliefProp_t copy = prop->second;		// the insertion can move what the iterator points to
+		vkrl.props[to] = copy;
+		to->propGeometry = true;
+	}
+}
+
+void VK_Relief_MoveSurface( const srfTriangles_t *from, srfTriangles_t *to ) {
+	VK_Relief_CopySurface( from, to );
+	std::vector<std::pair<reliefKey_t, reliefEntry_t> > moved;
+	for ( reliefEntries_t::iterator it = vkrl.entries.begin(); it != vkrl.entries.end(); ) {
+		if ( it->first.tri == from ) {
+			moved.push_back( *it );
+			it = vkrl.entries.erase( it );
+		} else {
+			++it;
+		}
+	}
+	for ( size_t i = 0; i < moved.size(); i++ ) {
+		moved[i].first.tri = to;
+		reliefEntry_t &e = moved[i].second;
+		e.outdated = true;
+		// a mesh that is in work still has the triangles of the hole, under a new number nobody waits for it
+		vkrl.byId.erase( e.id );
+		vkrl.pending -= e.pending ? 1 : 0;
+		e.pending = false;
+		e.id = ++vkrl.nextId;
+		vkrl.byId[e.id] = moved[i].first;
+		vkrl.entries.insert( moved[i] );
+	}
+	vkrl.drawn.clear();
+}
+// End of Code Modification - Wall Holes
+
 void VK_Relief_LoadWorld( const idList<idRenderModel *> &models ) {
 	if ( !vkrl.initialized || !r_vkRelief.GetBool() || !vkrl.poolTriangles ) {
 		return;
