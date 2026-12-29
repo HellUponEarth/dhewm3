@@ -41,26 +41,6 @@ struct SceneHitSource {
 
 /*
 ====================
-SampleLod
-====================
-*/
-vec4 SampleLod( uint code, vec2 uv, float lod ) {
-	uint slot = code & 0xffffffu;
-	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
-	return textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, lod );
-}
-
-/*
-====================
-TransformSTRows
-====================
-*/
-vec2 TransformSTRows( const vec4 rows[2], vec2 st ) {
-	return vec2( dot( rows[0].xy, st ) + rows[0].w, dot( rows[1].xy, st ) + rows[1].w );
-}
-
-/*
-====================
 SceneVertexPosition
 ====================
 */
@@ -173,14 +153,14 @@ void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	hit.mirror = ( s.flags & SURFACE_SCREEN ) != 0u ? s.emissiveColor.a : 1.0;
 	hit.albedo = vec3( 0.0 );
 	if ( ( s.flags & SURFACE_LIT ) != 0u ) {
-		hit.albedo = ToLinear( SampleLod( s.diffuseTexture, TransformSTRows( s.diffuseMatrix, st ), lod ).rgb * s.diffuseColor.rgb );
+		hit.albedo = ToLinear( SampleLod( s.diffuseTexture, TransformST( s.diffuseMatrix, st ), lod ).rgb * s.diffuseColor.rgb );
 		if ( ( s.flags & SURFACE_PBR ) != 0u && s.metalness > 0.0 ) {
 			hit.albedo *= 1.0 - s.metalness;	// metals reflect, they don't scatter diffusely
 		}
 	}
 	hit.emissive = vec3( 0.0 );
 	if ( ( s.flags & SURFACE_EMISSIVE ) != 0u ) {
-		hit.emissive = ToLinear( SampleLod( s.emissiveTexture, TransformSTRows( s.emissiveMatrix, st ), lod ).rgb * s.emissiveColor.rgb );
+		hit.emissive = ToLinear( SampleLod( s.emissiveTexture, TransformST( s.emissiveMatrix, st ), lod ).rgb * s.emissiveColor.rgb );
 	}
 	if ( ( gc.decals.x | gc.decals.y ) != 0u ) {
 		DecalsAtHit( instanceIndex, vi, SceneVertexPosition( dynamicPool, vi.x ), SceneVertexPosition( dynamicPool, vi.y ),
@@ -426,11 +406,12 @@ uint CacheNeighbor( uint index, vec3 p, vec3 n, vec2 random ) {
 	if ( index == ~0u ) {
 		return index;
 	}
-	vec3 t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
+	vec3 t, b;
+	Basis( n, t, b );
 	random = ( random - 0.5 ) * cacheEntries[index].positionSize.w;
 	uint key, bucket;
 	float size;
-	CacheCell( p + t * random.x + cross( n, t ) * random.y, n, key, bucket, size );
+	CacheCell( p + t * random.x + b * random.y, n, key, bucket, size );
 	for ( uint i = 0u; i < GI_CACHE_BUCKET; i++ ) {
 		if ( cacheKeys[bucket + i] == key ) {
 			return cacheEntries[bucket + i].lastShaded != GI_NEVER ? bucket + i : index;
@@ -468,7 +449,7 @@ CosineDirection
 vec3 CosineDirection( vec3 n, vec2 u ) {
 	float r = sqrt( u.x );
 	float phi = 6.28318531 * u.y;
-	vec3 t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
-	vec3 b = cross( n, t );
+	vec3 t, b;
+	Basis( n, t, b );
 	return normalize( t * ( r * cos( phi ) ) + b * ( r * sin( phi ) ) + n * sqrt( max( 1.0 - u.x, 0.0 ) ) );
 }

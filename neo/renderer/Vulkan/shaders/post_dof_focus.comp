@@ -22,7 +22,7 @@ void main() {
 	uint i = gl_LocalInvocationIndex;
 	vec2 grid = vec2( float( i & 7u ), float( i >> 3u ) ) - 3.5;
 	vec2 uv = 0.5 + grid * ( 0.03 / 3.5 );
-	ivec2 r = SceneRenderPixel( uv );
+	ivec2 r = RenderPixel( uv );
 	uint id = texelFetch( ids, r, 0 ).r;
 	float w = texelFetch( viewDepth, r, 0 ).r;
 	bool valid = id != VIS_EMPTY && w > 0.0 && !IsWeaponPixel( id );

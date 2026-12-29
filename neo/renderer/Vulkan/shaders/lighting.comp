@@ -55,19 +55,6 @@ vec3 AOMultiBounce( float visibility, vec3 albedo ) {
 
 /*
 ====================
-GIOctDecode
-====================
-*/
-vec3 GIOctDecode( vec2 e ) {
-	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
-	float t = clamp( -n.z, 0.0, 1.0 );
-	n.x += n.x >= 0.0 ? -t : t;
-	n.y += n.y >= 0.0 ? -t : t;
-	return normalize( n );
-}
-
-/*
-====================
 GIPlaneDistance
 
 	How far a point is from the plane of a gather sample. gi_fast.comp traced from another pixel
@@ -77,7 +64,7 @@ GIPlaneDistance
 float GIPlaneDistance( ivec2 q, vec4 s, vec3 p, int scale ) {
 	int cell = int( lc.options.y % uint( scale * scale ) );
 	ivec2 px = min( q * scale + ivec2( cell % scale, cell / scale ), ivec2( lc.renderSize.xy ) - 1 );
-	return abs( dot( p - ReconstructPosition( PixelToNdc( px ), s.z ), GIOctDecode( s.xy ) ) );
+	return abs( dot( p - ReconstructPosition( PixelToNdc( px ), s.z ), OctDecode( s.xy ) ) );
 }
 
 /*
@@ -113,7 +100,7 @@ vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
 		}
 		float wb = ( o.x == 1 ? f.x : 1.0 - f.x ) * ( o.y == 1 ? f.y : 1.0 - f.y ) + 1e-3;
 		wb *= exp( -( sparse ? GIPlaneDistance( q, s, position, scale ) : abs( s.z - w ) ) / tolerance );
-		wb *= pow( max( dot( GIOctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4;
+		wb *= pow( max( dot( OctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4;
 		r += texelFetch( giR, q, 0 ) * wb;
 		g += texelFetch( giG, q, 0 ) * wb;
 		b += texelFetch( giB, q, 0 ) * wb;
@@ -132,7 +119,7 @@ vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
 			if ( s.z <= 0.0 ) {
 				continue;
 			}
-			float wb = exp( -( sparse ? GIPlaneDistance( q, s, position, scale ) : abs( s.z - w ) ) / tolerance ) * ( pow( max( dot( GIOctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4 );
+			float wb = exp( -( sparse ? GIPlaneDistance( q, s, position, scale ) : abs( s.z - w ) ) / tolerance ) * ( pow( max( dot( OctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4 );
 			r += texelFetch( giR, q, 0 ) * wb;
 			g += texelFetch( giG, q, 0 ) * wb;
 			b += texelFetch( giB, q, 0 ) * wb;
@@ -277,8 +264,8 @@ float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penu
 	if ( radius > 0.0 ) {
 		// soft shadows: one point of a light sized disc facing the surface, per pixel and frame
 		vec3 ld = normalize( l.origin.xyz - p );
-		vec3 t = normalize( abs( ld.z ) < 0.9 ? cross( ld, vec3( 0.0, 0.0, 1.0 ) ) : cross( ld, vec3( 1.0, 0.0, 0.0 ) ) );
-		vec3 b = cross( ld, t );
+		vec3 t, b;
+		Basis( ld, t, b );
 		float a = noise * 6.28318531;
 		float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * radius;
 		target += ( t * cos( a ) + b * sin( a ) ) * r;
@@ -436,7 +423,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 		}
 		float q = dot( l.projectQ, p4 );
 		vec2 st = vec2( dot( l.projectS, p4 ), dot( l.projectT, p4 ) ) / q;
-		vec3 light = SampleLod0( l.projectionTexture, st ).rgb * SampleLod0( l.falloffTexture, vec2( dot( l.falloff, p4 ), 0.5 ) ).rgb * l.color.rgb;
+		vec3 light = SampleLod( l.projectionTexture, st, 0.0 ).rgb * SampleLod( l.falloffTexture, vec2( dot( l.falloff, p4 ), 0.5 ), 0.0 ).rgb * l.color.rgb;
 		if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
 			continue;
 		}
@@ -449,7 +436,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 		if ( ( l.flags & LIGHT_AMBIENT ) != 0u ) {
 			// ambient light shaders: no direction, so no normal and no specular
 			total += albedoOcc.rgb * light * ambientOcclusion;
-			shown += sqrt( LightLuma( albedoOcc.rgb * light * ambientOcclusion ) );
+			shown += sqrt( Luminance( albedoOcc.rgb * light * ambientOcclusion ) );
 			continue;
 		}
 		vec3 lv = l.origin.xyz - p;
@@ -479,7 +466,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 			float contactShadow = mix( 1.0, open, lc.ssdo.y );
 			color *= linear ? ToLinear( contactShadow ) : contactShadow;
 		}
-		shown += sqrt( LightLuma( color ) );
+		shown += sqrt( Luminance( color ) );
 		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & ( LIGHT_NO_SHADOWS | LIGHT_FILL_SHADOWS ) ) != LIGHT_NO_SHADOWS ) {
 			// counts like a light whose ray was blocked, so the sums are those of the pixels beside it
 			if ( dark ) {
@@ -575,7 +562,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 			visibility = useSsao ? visibility : ToLinear( visibility );
 			bounce *= albedoOcc.rgb * ( visibility * ToLinear( lc.ssdo.w ) );
 			total += bounce;
-			shown += sqrt( LightLuma( bounce ) );
+			shown += sqrt( Luminance( bounce ) );
 		} else {
 			total += albedoOcc.rgb * ToDisplay( bounce ) * ( visibility * lc.ssdo.w );	// the blood; without r_vkLinearLight ToDisplay() does nothing
 		}
@@ -585,7 +572,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 	if ( split ) {
 		result.rest = total * occlusion + ToLinear( emissive );
 		result.open = open * occlusion;
-		result.overlap = LampOverlap( shown + sqrt( LightLuma( ToLinear( emissive ) ) ), total + open + ToLinear( emissive ) );
+		result.overlap = LampOverlap( shown + sqrt( Luminance( ToLinear( emissive ) ) ), total + open + ToLinear( emissive ) );
 		// a channel no lamp shines in has no share: whatever, it is multiplied by 0
 		result.share.rgb = min( passed / max( open, vec3( 1e-7 ) ), vec3( 8.0 ) );
 		result.share.a = penumbra * lc.penumbra.x / max( w, 1.0 );
@@ -595,8 +582,8 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 	result.rest = linear ? result.rest + ToLinear( emissive ) : ToLinear( result.rest + emissive );
 	if ( linear ) {
 		vec3 glow = ToLinear( emissive );
-		result.rest *= OverlapGain( LampOverlap( shown + sqrt( LightLuma( glow ) ), total + open + glow ),
-			LightLuma( total + passed + glow ), LightLuma( total + open + glow ) );
+		result.rest *= OverlapGain( LampOverlap( shown + sqrt( Luminance( glow ) ), total + open + glow ),
+			Luminance( total + passed + glow ), Luminance( total + open + glow ) );
 	}
 	return result;
 }

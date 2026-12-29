@@ -30,17 +30,6 @@ const uint FORWARD_SPECULAR		= 4u;	// r_skipSpecular 0 and the light allows spec
 const uint FORWARD_LINEAR			= 16u;
 const uint FORWARD_WORLD_SHADOWS	= 8u;	// only world geometry casts shadows
 
-/*
-====================
-DecodeNormalMapTexel
-
-	Doom 3 normal maps keep x in alpha (RXGB)
-====================
-*/
-vec3 DecodeNormalMapTexel( vec4 texel ) {
-	return vec3( texel.a, texel.g, texel.b ) * 2.0 - 1.0;
-}
-
 const uint VERTEX_COLOR_IGNORE	= 0u;
 const uint VERTEX_COLOR_MODULATE	= 1u;
 const uint VERTEX_COLOR_INVERSE	= 2u;

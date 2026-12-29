@@ -27,13 +27,12 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include <nvrhi/nvrhi.h>
 #include <nvrhi/utils.h>
 #include <atomic>
-#include <condition_variable>
-#include <deque>
 #include <memory>
-#include <mutex>
-#include <thread>
 #include <unordered_map>
 #include <vector>
+
+// before idlib, whose macros the standard headers do not survive
+#include "renderer/Vulkan/vk_workerthread.h"
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
@@ -95,16 +94,6 @@ struct vkPoseOld_t {
 	uint64_t				serial;
 };
 
-struct vkPoseThread_s {
-	std::mutex						lock;
-	std::condition_variable			wake;
-	std::thread						thread;
-	std::deque<vkPoseBuild_t *>		todo;
-	std::vector<vkPoseBuild_t *>	done;
-	bool							quit;
-};
-static vkPoseThread_s vkpcThread;
-
 static struct {
 	bool										initialized;
 	nvrhi::ShaderHandle							shader;
@@ -130,53 +119,16 @@ static struct {
 
 /*
 ====================
-VK_PoseClusters_Thread
-
-	Must not use common, idStr or the frame memory
+VK_PoseClusters_Work
 ====================
 */
-static void VK_PoseClusters_Thread( void ) {
-	std::unique_lock<std::mutex> guard( vkpcThread.lock );
-	while ( true ) {
-		vkpcThread.wake.wait( guard, [] { return vkpcThread.quit || !vkpcThread.todo.empty(); } );
-		if ( vkpcThread.quit ) {
-			return;
-		}
-		vkPoseBuild_t *job = vkpcThread.todo.front();
-		vkpcThread.todo.pop_front();
-		guard.unlock();
-		VK_ComputeMeshlets( job->verts.data(), job->verts.size(), job->indexes.data(), job->indexes.size(), job->data );
-		std::vector<idDrawVert>().swap( job->verts );
-		std::vector<uint32_t>().swap( job->indexes );
-		guard.lock();
-		vkpcThread.done.push_back( job );
-	}
+static void VK_PoseClusters_Work( vkPoseBuild_t &job ) {
+	VK_ComputeMeshlets( job.verts.data(), job.verts.size(), job.indexes.data(), job.indexes.size(), job.data );
+	std::vector<idDrawVert>().swap( job.verts );
+	std::vector<uint32_t>().swap( job.indexes );
 }
 
-/*
-====================
-VK_PoseClusters_StopThread
-====================
-*/
-static void VK_PoseClusters_StopThread( void ) {
-	{
-		std::lock_guard<std::mutex> guard( vkpcThread.lock );
-		vkpcThread.quit = true;
-	}
-	vkpcThread.wake.notify_all();
-	if ( vkpcThread.thread.joinable() ) {
-		vkpcThread.thread.join();
-	}
-	for ( size_t i = 0; i < vkpcThread.todo.size(); i++ ) {
-		delete vkpcThread.todo[i];
-	}
-	for ( size_t i = 0; i < vkpcThread.done.size(); i++ ) {
-		delete vkpcThread.done[i];
-	}
-	vkpcThread.todo.clear();
-	vkpcThread.done.clear();
-	vkpcThread.quit = false;
-}
+static idVkWorkerThread<vkPoseBuild_t> poseThread( VK_PoseClusters_Work );
 
 /*
 ====================
@@ -212,7 +164,7 @@ VK_PoseClusters_Shutdown
 ====================
 */
 void VK_PoseClusters_Shutdown( void ) {
-	VK_PoseClusters_StopThread();
+	poseThread.Stop();
 	vkpc.initialized = false;
 	vkpc.ready = false;
 	vkpc.set = nullptr;
@@ -269,13 +221,7 @@ VK_PoseClusters_Collect
 ====================
 */
 static void VK_PoseClusters_Collect( void ) {
-	std::vector<vkPoseBuild_t *> done;
-	{
-		std::lock_guard<std::mutex> guard( vkpcThread.lock );
-		done.swap( vkpcThread.done );
-	}
-	for ( size_t i = 0; i < done.size(); i++ ) {
-		vkPoseBuild_t *job = done[i];
+	while ( vkPoseBuild_t *job = poseThread.Finished() ) {
 		std::unordered_map<uint64_t, vkPoseMesh_t>::iterator it = vkpc.meshes.find( job->key );
 		if ( it != vkpc.meshes.end() && it->second.ticket == job->ticket ) {
 			it->second.ready = true;
@@ -376,14 +322,7 @@ bool VK_PoseClusters_Use( const srfTriangles_t *tri, int lod, const uint32_t *in
 		mesh.ticket = job->ticket;
 		mesh.lastSerial = vkr.frameSerial;
 		vkpc.meshes[key] = mesh;
-		{
-			std::lock_guard<std::mutex> guard( vkpcThread.lock );
-			vkpcThread.todo.push_back( job );
-		}
-		if ( !vkpcThread.thread.joinable() ) {
-			vkpcThread.thread = std::thread( VK_PoseClusters_Thread );
-		}
-		vkpcThread.wake.notify_all();
+		poseThread.Add( job );
 		return false;
 	}
 	m->second.lastSerial = vkr.frameSerial;

@@ -1151,6 +1151,35 @@ void					VK_Particles_AddPasses( int tlasPass );
 bool					VK_Particles_Geometry( const srfTriangles_t *tri, nvrhi::IBuffer **buffer, uint64_t *offset );
 
 /*
+====================
+VK_Hash
+
+	lowbias32 (Chris Wellons), the same as Hash in glow_quad.glsl
+====================
+*/
+inline uint32_t VK_Hash( uint32_t x ) {
+	x ^= x >> 16;
+	x *= 0x7feb352dU;
+	x ^= x >> 15;
+	x *= 0x846ca68bU;
+	x ^= x >> 16;
+	return x;
+}
+
+/*
+====================
+VK_RandomFloat
+
+	From 0 to 1. Not idRandom2: sparks and embers are worked out again every frame, on the graphics card too, and
+	have to come out the same from the same seed.
+====================
+*/
+inline float VK_RandomFloat( uint32_t &state ) {
+	state = VK_Hash( state + 0x9e3779b9U );
+	return (float)( state >> 8 ) * ( 1.0f / 16777216.0f );
+}
+
+/*
 ================================================================================================
 
 	Embers of burning bodies (vk_embers.cpp)

@@ -15,6 +15,8 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 
+#include "math.glsl"
+
 layout( local_size_x = 8, local_size_y = 8 ) in;
 
 layout( set = 0, binding = 0 ) uniform texture2D gAlbedo;
@@ -52,7 +54,7 @@ Step
 float Step( uint a, uint b, float luma ) {
 	vec3 c = abs( sharedColor[a].rgb - sharedColor[b].rgb );
 	if ( parms.sharp == 0u ) {
-		return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+		return Luminance( c );
 	}
 	vec2 n = abs( sharedNormal[a] - sharedNormal[b] );
 	return max( max( c.r, max( c.g, c.b ) ) / max( luma, 0.004 ),
@@ -77,9 +79,9 @@ void main() {
 		}
 		sharedColor[i] = vec4( color, specular.a );
 		sharedNormal[i] = texelFetch( gNormal, pixel, 0 ).rg;
-		atomicAdd( sharedLuma, uint( min( dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ), 4.0 ) * 4096.0 ) );
+		atomicAdd( sharedLuma, uint( min( Luminance( color ), 4.0 ) * 4096.0 ) );
 		vec3 lit = clamp( texelFetch( litImage, pixel, 0 ).rgb, vec3( 0.0 ), vec3( 1.0 ) );
-		atomicAdd( sharedLit, uint( dot( lit, vec3( 0.2126, 0.7152, 0.0722 ) ) * 4096.0 ) );
+		atomicAdd( sharedLit, uint( Luminance( lit ) * 4096.0 ) );
 		atomicAdd( sharedPixels, 1u );
 		vec2 motion = texelFetch( gMotion, pixel, 0 ).rg * vec2( textureSize( gMotion, 0 ) );
 		atomicMax( sharedMotion, floatBitsToUint( length( motion ) ) );

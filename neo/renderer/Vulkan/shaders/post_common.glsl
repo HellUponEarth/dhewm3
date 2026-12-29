@@ -7,6 +7,8 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 
+#include "math.glsl"
+
 struct PostConstants {
 	ivec4	sceneRect;		// x, y, width, height of the render resolution image in the window framebuffer (top down)
 	ivec4	outRect;		// x, y, width, height of the view in the window framebuffer (output resolution)
@@ -34,11 +36,13 @@ layout( set = 0, binding = 256, std140 ) uniform PostBlock { PostConstants pc; }
 
 /*
 ====================
-Luminance
+RenderPixel
+
+	Render resolution pixel of an output uv of the view (the scene is in the corner at render resolution)
 ====================
 */
-float Luminance( vec3 c ) {
-	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+ivec2 RenderPixel( vec2 u ) {
+	return clamp( ivec2( u * vec2( pc.sceneRect.zw ) ), ivec2( 0 ), pc.sceneRect.zw - 1 );
 }
 
 /*

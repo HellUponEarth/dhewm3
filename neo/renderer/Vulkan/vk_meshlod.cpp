@@ -25,11 +25,10 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include <unordered_map>
 #include <vector>
 #include <algorithm>
-#include <condition_variable>
-#include <deque>
-#include <mutex>
-#include <thread>
 #include <meshoptimizer.h>
+
+// before idlib, whose macros the standard headers do not survive
+#include "renderer/Vulkan/vk_workerthread.h"
 
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
@@ -79,8 +78,7 @@ typedef struct {
 	std::vector<uint32_t>	lodIndexes[VK_MAX_LODS];	// animated meshes only, for the streamed copies
 } vkShape_t;
 
-// the simplifier runs on its own thread, because one large mesh takes longer than
-// a whole frame may. A job owns copies of all it reads, so the mesh may go away meanwhile.
+// the simplifier runs on its own thread, because one large mesh takes longer than a whole frame may
 struct vkLodJob_t {
 	uint64_t				key;
 	uint32_t				numVerts;
@@ -92,15 +90,9 @@ struct vkLodJob_t {
 	float					lodError[VK_MAX_LODS];
 };
 
-struct vkLodThread_s {
-	std::mutex					lock;
-	std::condition_variable		wake;
-	std::thread					thread;
-	std::deque<vkLodJob_t *>	todo;
-	std::vector<vkLodJob_t *>	done;
-	bool						quit;
-};
-static vkLodThread_s vklThread;
+static void VK_Lod_Simplify( vkLodJob_t &job );
+
+static idVkWorkerThread<vkLodJob_t> lodThread( VK_Lod_Simplify );
 
 // named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two
 // files that use the same variable name
@@ -121,40 +113,13 @@ static struct meshLodState_s {
 
 static void VK_Shape_FreeAll( void );
 
-static void VK_Lod_Thread( void );
-
-/*
-====================
-VK_Lod_StopThread
-====================
-*/
-static void VK_Lod_StopThread( void ) {
-	{
-		std::lock_guard<std::mutex> guard( vklThread.lock );
-		vklThread.quit = true;
-	}
-	vklThread.wake.notify_all();
-	if ( vklThread.thread.joinable() ) {
-		vklThread.thread.join();
-	}
-	for ( size_t i = 0; i < vklThread.todo.size(); i++ ) {
-		delete vklThread.todo[i];
-	}
-	for ( size_t i = 0; i < vklThread.done.size(); i++ ) {
-		delete vklThread.done[i];
-	}
-	vklThread.todo.clear();
-	vklThread.done.clear();
-	vklThread.quit = false;
-}
-
 /*
 ====================
 VK_Lod_Init
 ====================
 */
 void VK_Lod_Init( void ) {
-	VK_Lod_StopThread();
+	lodThread.Stop();
 	VK_Shape_FreeAll();
 	vkl.lastSweep = 0;
 	vkl.lastFrame = 0;
@@ -168,7 +133,7 @@ VK_Lod_Shutdown
 ====================
 */
 void VK_Lod_Shutdown( void ) {
-	VK_Lod_StopThread();
+	lodThread.Stop();
 	// the scene's static index pool goes away after this (vk_device.cpp): the simplified levels with it
 	VK_Shape_FreeAll();
 	vkl.view = NULL;
@@ -386,29 +351,6 @@ static void VK_Lod_Simplify( vkLodJob_t &job ) {
 
 /*
 ====================
-VK_Lod_Thread
-====================
-*/
-static void VK_Lod_Thread( void ) {
-	std::unique_lock<std::mutex> guard( vklThread.lock );
-	for ( ;; ) {
-		while ( !vklThread.quit && vklThread.todo.empty() ) {
-			vklThread.wake.wait( guard );
-		}
-		if ( vklThread.quit ) {
-			return;
-		}
-		vkLodJob_t *job = vklThread.todo.front();
-		vklThread.todo.pop_front();
-		guard.unlock();
-		VK_Lod_Simplify( *job );
-		guard.lock();
-		vklThread.done.push_back( job );
-	}
-}
-
-/*
-====================
 VK_Shape_RequestLods
 ====================
 */
@@ -436,14 +378,7 @@ static void VK_Shape_RequestLods( vkShape_t *shape, const idDrawVert *verts, con
 		out[6] = verts[i].normal[1];
 		out[7] = verts[i].normal[2];
 	}
-	{
-		std::lock_guard<std::mutex> guard( vklThread.lock );
-		vklThread.todo.push_back( job );
-	}
-	if ( !vklThread.thread.joinable() ) {
-		vklThread.thread = std::thread( VK_Lod_Thread );
-	}
-	vklThread.wake.notify_all();
+	lodThread.Add( job );
 }
 
 /*
@@ -454,13 +389,7 @@ VK_Lod_Collect
 ====================
 */
 static void VK_Lod_Collect( void ) {
-	std::vector<vkLodJob_t *> done;
-	{
-		std::lock_guard<std::mutex> guard( vklThread.lock );
-		done.swap( vklThread.done );
-	}
-	for ( size_t i = 0; i < done.size(); i++ ) {
-		vkLodJob_t *job = done[i];
+	while ( vkLodJob_t *job = lodThread.Finished() ) {
 		std::unordered_map<uint64_t, vkShape_t *>::iterator it = vkl.shapes.find( job->key );
 		if ( it != vkl.shapes.end() && it->second->lodsPending ) {
 			vkShape_t *shape = it->second;

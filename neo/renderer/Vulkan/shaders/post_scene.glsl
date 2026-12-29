@@ -20,14 +20,3 @@ bool IsWeaponPixel( uint id ) {
 	}
 	return ( instances[clusters[id >> VIS_TRI_BITS].instance].flags & INSTANCE_WEAPON ) != 0u;
 }
-
-/*
-====================
-SceneRenderPixel
-
-	Render resolution pixel of an output uv of the view (the scene is in the corner at render resolution)
-====================
-*/
-ivec2 SceneRenderPixel( vec2 u ) {
-	return clamp( ivec2( u * vec2( pc.sceneRect.zw ) ), ivec2( 0 ), pc.sceneRect.zw - 1 );
-}

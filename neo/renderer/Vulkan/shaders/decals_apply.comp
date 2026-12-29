@@ -98,15 +98,6 @@ vec3 RestVertex( uint index ) {
 
 /*
 ====================
-SampleDecal
-====================
-*/
-vec4 SampleDecal( uint code, const vec4 rows[2], vec2 st, vec2 dx, vec2 dy ) {
-	return SampleTexture( code, TransformST( rows, st ), TransformGradient( rows, dx ), TransformGradient( rows, dy ) );
-}
-
-/*
-====================
 TakeLast
 
 	Takes the highest bit out of the set, -1 = it is empty
@@ -312,7 +303,7 @@ void main() {
 		if ( ( v.info & DECAL_BODY ) != 0u ) {
 			vertexScale = color;	// overlays have no colors, but they do end somewhere
 		}
-		vec4 diffuseMap = SampleDecal( decalMaterials[m].surface.diffuseTexture, decalMaterials[m].surface.diffuseMatrix, st, dx, dy )
+		vec4 diffuseMap = SampleStage( decalMaterials[m].surface.diffuseTexture, decalMaterials[m].surface.diffuseMatrix, st, dx, dy )
 			* decalMaterials[m].surface.diffuseColor;
 		vec4 diffuse = diffuseMap * vertexScale;
 		if ( mode == DECALMODE_FILTER ) {
@@ -333,9 +324,9 @@ void main() {
 		if ( diffuse.a <= 0.0 ) {
 			continue;
 		}
-		vec4 specularMap = SampleDecal( decalMaterials[m].surface.specularTexture, decalMaterials[m].surface.specularMatrix, st, dx, dy )
+		vec4 specularMap = SampleStage( decalMaterials[m].surface.specularTexture, decalMaterials[m].surface.specularMatrix, st, dx, dy )
 			* decalMaterials[m].surface.specularColor;
-		vec3 local = DecodeNormalMap( SampleDecal( decalMaterials[m].surface.bumpTexture, decalMaterials[m].surface.bumpMatrix, st, dx, dy ) );
+		vec3 local = DecodeNormalMap( SampleStage( decalMaterials[m].surface.bumpTexture, decalMaterials[m].surface.bumpMatrix, st, dx, dy ) );
 		// the directions in which the texture grows, along the surface
 		vec3 along[2] = vec3[2]( toObject * v.s.xyz, toObject * v.t.xyz );
 		vec3 tangents[2];
@@ -348,7 +339,7 @@ void main() {
 		texels.specular = ( specularMap * vertexScale ).rgb;
 		texels.roughness = decalMaterials[m].surface.roughness;
 		if ( texels.roughness < 0.0 && ( flags & SURFACE_PBR ) != 0u ) {	// ORM map
-			texels.roughness = SampleDecal( decalMaterials[m].surface.pbrTexture, decalMaterials[m].surface.diffuseMatrix, st, dx, dy ).g;
+			texels.roughness = SampleStage( decalMaterials[m].surface.pbrTexture, decalMaterials[m].surface.diffuseMatrix, st, dx, dy ).g;
 		}
 		texels.metalness = decalMaterials[m].surface.metalness;
 		texels.thickness = diffuseMap.rgb;

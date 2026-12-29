@@ -74,7 +74,7 @@ void main() {
 		return;
 	}
 	vec2 sigma = sqrt( FilteredVariance( pixel, size ) );
-	float ld = Luma( cd.rgb ), ls = Luma( cs.rgb );
+	float ld = Luminance( cd.rgb ), ls = Luminance( cs.rgb );
 	float rough = texelFetch( gSpecular, pixel, 0 ).a;
 	// smooth surfaces keep sharp reflections: a stricter normal test for the specular signal
 	float normalPowerS = mix( 4.0, 1.0, clamp( rough * 2.0, 0.0, 1.0 ) ) * pt.denoise.w;
@@ -99,8 +99,8 @@ void main() {
 			float nd = max( dot( gq.n, g.n ), 0.0 );
 			float wnD = pow( nd, pt.denoise.w );
 			float wnS = pow( nd, normalPowerS );
-			float wlD = exp( -abs( Luma( qd.rgb ) - ld ) / ( pt.denoise.z * sigma.x + 1e-4 ) );
-			float wlS = exp( -abs( Luma( qs.rgb ) - ls ) / ( pt.denoise.z * sigma.y + 1e-4 ) );
+			float wlD = exp( -abs( Luminance( qd.rgb ) - ld ) / ( pt.denoise.z * sigma.x + 1e-4 ) );
+			float wlS = exp( -abs( Luminance( qs.rgb ) - ls ) / ( pt.denoise.z * sigma.y + 1e-4 ) );
 			vec2 w = vec2( k * wz * wnD * wlD, k * wz * wnS * wlS );
 			sumD += qd.rgb * w.x;
 			sumS += qs.rgb * w.y;

@@ -90,10 +90,7 @@ SP_SolidAngle
 */
 float SP_SolidAngle( vec2 texel ) {
 	vec2 e = texel / float( SP_SIDE ) * 2.0 - 1.0;
-	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
-	float t = clamp( -n.z, 0.0, 1.0 );
-	n.x += n.x >= 0.0 ? -t : t;
-	n.y += n.y >= 0.0 ? -t : t;
+	vec3 n = OctUnfold( e );
 	float r = inversesqrt( dot( n, n ) );
 	return r * r * r * 4.0 / float( SP_SIDE * SP_SIDE );
 }
@@ -122,13 +119,4 @@ float SP_Weight( vec3 probePos, vec3 probeNormal, vec3 p, vec3 n, float footprin
 	float facing = max( dot( probeNormal, n ), 0.0 );
 	facing *= facing;
 	return exp2( -6.0 * plane / footprint ) * facing * facing;
-}
-
-/*
-====================
-SP_Luminance
-====================
-*/
-float SP_Luminance( vec3 c ) {
-	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 }

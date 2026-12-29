@@ -33,18 +33,6 @@ shared vec2 texelMoments[64];
 
 /*
 ====================
-SphericalFibonacci
-====================
-*/
-vec3 SphericalFibonacci( uint i, uint n ) {
-	float phi = 6.28318531 * fract( float( i ) * 0.61803398875 );
-	float z = 1.0 - ( 2.0 * float( i ) + 1.0 ) / float( n );
-	float r = sqrt( max( 1.0 - z * z, 0.0 ) );
-	return vec3( r * cos( phi ), r * sin( phi ), z );
-}
-
-/*
-====================
 InteriorTexel
 
 	Interior texel (1..8) a border texel copies (the octahedral map continues mirrored across its edges)

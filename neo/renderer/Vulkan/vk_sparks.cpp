@@ -135,30 +135,6 @@ static struct {
 } vksp;
 
 /*
-====================
-VK_Sparks_Hash
-====================
-*/
-static uint32_t VK_Sparks_Hash( uint32_t x ) {
-	x ^= x >> 16;
-	x *= 0x7feb352dU;
-	x ^= x >> 15;
-	x *= 0x846ca68bU;
-	x ^= x >> 16;
-	return x;
-}
-
-/*
-====================
-VK_Sparks_Random
-====================
-*/
-static float VK_Sparks_Random( uint32_t &state ) {
-	state = VK_Sparks_Hash( state + 0x9e3779b9U );
-	return (float)( state >> 8 ) * ( 1.0f / 16777216.0f );
-}
-
-/*
 ================================================================================================
 
 	Front end
@@ -198,9 +174,9 @@ bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const r
 		e.color.Set( ent->shaderParms[SHADERPARM_RED], ent->shaderParms[SHADERPARM_GREEN], ent->shaderParms[SHADERPARM_BLUE], 1.0f );
 	}
 	e.time = view->time * 0.001f + ent->shaderParms[SHADERPARM_TIMEOFFSET] - stage->timeOffset;
-	uint32_t seed = VK_Sparks_Hash( (uint32_t)stageNum * 977u ^ (uint32_t)idMath::FtoiFast( e.origin.x * 7.0f ) );
-	seed = VK_Sparks_Hash( seed ^ (uint32_t)idMath::FtoiFast( e.origin.y * 13.0f ) );
-	seed = VK_Sparks_Hash( seed ^ (uint32_t)idMath::FtoiFast( e.origin.z * 17.0f ) );
+	uint32_t seed = VK_Hash( (uint32_t)stageNum * 977u ^ (uint32_t)idMath::FtoiFast( e.origin.x * 7.0f ) );
+	seed = VK_Hash( seed ^ (uint32_t)idMath::FtoiFast( e.origin.y * 13.0f ) );
+	seed = VK_Hash( seed ^ (uint32_t)idMath::FtoiFast( e.origin.z * 17.0f ) );
 	e.seed = seed;
 	e.count = idMath::ClampInt( 1, 512, r_vkSparkCount.GetInteger() );
 
@@ -258,7 +234,7 @@ VK_Sparks_Interval
 */
 static float VK_Sparks_Interval( const vkSparkEmitter_t &e ) {
 	uint32_t state = e.seed;
-	return Max( 0.25f, r_vkSparkInterval.GetFloat() ) * ( 0.85f + 0.3f * VK_Sparks_Random( state ) );
+	return Max( 0.25f, r_vkSparkInterval.GetFloat() ) * ( 0.85f + 0.3f * VK_RandomFloat( state ) );
 }
 
 /*
@@ -267,8 +243,8 @@ VK_Sparks_Phase
 ====================
 */
 static float VK_Sparks_Phase( const vkSparkEmitter_t &e, float interval ) {
-	uint32_t state = VK_Sparks_Hash( e.seed ^ 0x51ed27u );
-	return VK_Sparks_Random( state ) * interval;
+	uint32_t state = VK_Hash( e.seed ^ 0x51ed27u );
+	return VK_RandomFloat( state ) * interval;
 }
 
 /*
@@ -314,18 +290,18 @@ void VK_Sparks_AddLeaders( void ) {
 		const int stride = Max( 8, e.count / 5 );
 		VK_Sparks_ForBursts( e, e.life + VK_SPARK_BURST_SPREAD, [&]( float start, int burst ) {
 			for ( int i = 0; i < e.count; i += stride ) {
-				uint32_t state = VK_Sparks_Hash( e.seed ^ VK_Sparks_Hash( (uint32_t)burst * 7919u + (uint32_t)i ) );
+				uint32_t state = VK_Hash( e.seed ^ VK_Hash( (uint32_t)burst * 7919u + (uint32_t)i ) );
 				uint32_t launch = state;	// the shader draws its own numbers from the same seed
-				const float delay = VK_Sparks_Random( state ) * VK_SPARK_BURST_SPREAD;
+				const float delay = VK_RandomFloat( state ) * VK_SPARK_BURST_SPREAD;
 				vkSparkLeader_t l;
-				l.life = e.life * ( 0.55f + 0.45f * VK_Sparks_Random( state ) );
+				l.life = e.life * ( 0.55f + 0.45f * VK_RandomFloat( state ) );
 				l.age = e.time - start - delay;
 				if ( l.age <= 0.0f || l.age >= l.life ) {
 					continue;
 				}
-				const float z = 1.0f + ( cosMax - 1.0f ) * VK_Sparks_Random( launch );
+				const float z = 1.0f + ( cosMax - 1.0f ) * VK_RandomFloat( launch );
 				const float r = idMath::Sqrt( Max( 0.0f, 1.0f - z * z ) );
-				const float a = idMath::TWO_PI * VK_Sparks_Random( launch );
+				const float a = idMath::TWO_PI * VK_RandomFloat( launch );
 				const idVec3 helper = idMath::Fabs( e.dir.z ) < 0.9f ? idVec3( 0.0f, 0.0f, 1.0f ) : idVec3( 1.0f, 0.0f, 0.0f );
 				idVec3 x = helper.Cross( e.dir );
 				x.Normalize();
@@ -335,7 +311,7 @@ void VK_Sparks_AddLeaders( void ) {
 				l.stage = NULL;
 				l.origin = e.origin;
 				l.axis.Identity();
-				l.velocity = dir * ( e.speed * ( 0.6f + 0.55f * VK_Sparks_Random( launch ) ) );
+				l.velocity = dir * ( e.speed * ( 0.6f + 0.55f * VK_RandomFloat( launch ) ) );
 				l.accel = e.accel;
 				l.sparks = stride;
 				VK_SparkLights_AddLeader( l );
@@ -481,10 +457,10 @@ void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass ) {
 		for ( const vkSparkEmitter_t &e : vksp.emitters ) {
 			VK_Sparks_ForBursts( e, e.life + VK_SPARK_BURST_SPREAD, [&]( float start, int burst ) {
 				for ( int i = 0; i < e.count; i++ ) {
-					uint32_t state = VK_Sparks_Hash( e.seed ^ VK_Sparks_Hash( (uint32_t)burst * 7919u + (uint32_t)i ) );
+					uint32_t state = VK_Hash( e.seed ^ VK_Hash( (uint32_t)burst * 7919u + (uint32_t)i ) );
 					const uint32_t seed = state;
-					const float delay = VK_Sparks_Random( state ) * VK_SPARK_BURST_SPREAD;
-					const float life = e.life * ( 0.55f + 0.45f * VK_Sparks_Random( state ) );
+					const float delay = VK_RandomFloat( state ) * VK_SPARK_BURST_SPREAD;
+					const float life = e.life * ( 0.55f + 0.45f * VK_RandomFloat( state ) );
 					const float age = e.time - start - delay;
 					if ( age <= 0.0f || age >= life ) {
 						continue;

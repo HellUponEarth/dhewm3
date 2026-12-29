@@ -4,7 +4,10 @@
 // r_vkShowGBuffer, the G-buffer drawn over the view:
 // 1 albedo, 2 normal, 3 specular color, 4 roughness / metalness / occlusion, 5 emissive, 6 motion,
 // 7 VRCS rates (red: half rate in x, green: half rate in y, yellow: 2x2).
+#extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
+
+#include "math.glsl"
 
 layout( set = 0, binding = 0 ) uniform texture2D gAlbedo;
 layout( set = 0, binding = 1 ) uniform texture2D gNormal;
@@ -22,20 +25,6 @@ layout( push_constant ) uniform DebugParms {
 } parms;
 
 layout( location = 0 ) out vec4 outColor;
-
-/*
-====================
-DecodeNormal
-====================
-*/
-vec3 DecodeNormal( vec2 e ) {
-	e = e * 2.0 - 1.0;
-	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
-	float t = clamp( -n.z, 0.0, 1.0 );
-	n.x += n.x >= 0.0 ? -t : t;
-	n.y += n.y >= 0.0 ? -t : t;
-	return normalize( n );
-}
 
 void main() {
 	vec2 f = ( gl_FragCoord.xy - vec2( parms.viewport.xy ) ) / vec2( parms.viewport.zw );

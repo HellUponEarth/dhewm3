@@ -170,7 +170,9 @@ vec3 ToDisplay( vec3 c ) {
 
 /*
 ====================
-LightLuma
+LampOverlap
+
+	How many times the light of the linear sum the old sum shows: 1 for one lamp, 2 for two equal ones.
 
 	id's levels were lit with sums of display values, where two equal lamps show twice as
 	bright as one; as amounts of light they show 1.4 times as bright. Rooms with many lamps came out a fifth darker than the
@@ -179,19 +181,8 @@ LightLuma
 	Cost: one square root per light and pixel, no reads.
 ====================
 */
-float LightLuma( vec3 c ) {
-	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-}
-
-/*
-====================
-LampOverlap
-
-	How many times the light of the linear sum the old sum shows: 1 for one lamp, 2 for two equal ones
-====================
-*/
 float LampOverlap( float shown, vec3 sum ) {
-	return max( shown * shown / max( LightLuma( sum ), 1e-7 ), 1.0 );
+	return max( shown * shown / max( Luminance( sum ), 1e-7 ), 1.0 );
 }
 
 /*
@@ -224,20 +215,6 @@ ReconstructPosition
 vec3 ReconstructPosition( vec2 ndc, float w ) {
 	vec3 r = vec3( ndc.x * w - lc.w0.x, ndc.y * w - lc.w0.y, w - lc.w0.z );
 	return vec3( dot( lc.invRows[0].xyz, r ), dot( lc.invRows[1].xyz, r ), dot( lc.invRows[2].xyz, r ) );
-}
-
-/*
-====================
-DecodeNormal
-====================
-*/
-vec3 DecodeNormal( vec2 e ) {
-	e = e * 2.0 - 1.0;
-	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
-	float t = clamp( -n.z, 0.0, 1.0 );
-	n.x += n.x >= 0.0 ? -t : t;
-	n.y += n.y >= 0.0 ? -t : t;
-	return normalize( n );
 }
 
 /*

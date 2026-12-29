@@ -10,14 +10,8 @@
 #extension GL_EXT_samplerless_texture_functions : require
 
 #include "visbuffer_common.glsl"
+#include "scene_geometry.glsl"
 
-layout( std430, set = 0, binding = 3 ) readonly buffer MeshletVertices { uint meshletVertices[]; };
-layout( std430, set = 0, binding = 4 ) readonly buffer MeshletTriangles { uint meshletTriangles[]; };
-layout( std430, set = 0, binding = 5 ) readonly buffer StaticVertices { float staticVertices[]; };
-layout( std430, set = 0, binding = 6 ) readonly buffer DynamicVertices { float dynamicVertices[]; };
-layout( std430, set = 0, binding = 7 ) readonly buffer StaticIndexes { uint staticIndexes[]; };
-layout( std430, set = 0, binding = 8 ) readonly buffer DynamicIndexes { uint dynamicIndexes[]; };
-layout( std430, set = 0, binding = 9 ) readonly buffer Clusters { Cluster clusters[]; };
 layout( std430, set = 0, binding = 10 ) readonly buffer Surfaces { Surface surfaces[]; };
 
 #define NUM_SAMPLERS 36
@@ -34,24 +28,6 @@ struct Vertex {
 	vec3	tangent1;	// along t
 	vec4	color;
 };
-
-/*
-====================
-VertexFloat
-====================
-*/
-float VertexFloat( bool dynamicPool, uint index ) {
-	return dynamicPool ? dynamicVertices[index] : staticVertices[index];
-}
-
-/*
-====================
-GeometryIndex
-====================
-*/
-uint GeometryIndex( bool dynamicPool, uint index ) {
-	return dynamicPool ? dynamicIndexes[index] : staticIndexes[index];
-}
 
 /*
 ====================
@@ -185,18 +161,9 @@ vec4 SampleTexture( uint code, vec2 uv, vec2 dx, vec2 dy ) {
 
 /*
 ====================
-TransformST
-
-	A stage's texture matrix applied to coordinates and to their gradients
-====================
-*/
-vec2 TransformST( const vec4 rows[2], vec2 st ) {
-	return vec2( dot( rows[0].xy, st ) + rows[0].w, dot( rows[1].xy, st ) + rows[1].w );
-}
-
-/*
-====================
 TransformGradient
+
+	TransformST for the difference between two coordinates
 ====================
 */
 vec2 TransformGradient( const vec4 rows[2], vec2 d ) {
@@ -214,42 +181,6 @@ vec3 TransformVector( const vec4 rows[3], vec3 v ) {
 
 /*
 ====================
-OctWrap
-
-	Octahedral normal encoding into [0, 1]^2
-====================
-*/
-vec2 OctWrap( vec2 v ) {
-	return ( 1.0 - abs( v.yx ) ) * vec2( v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0 );
-}
-
-/*
-====================
-EncodeNormal
-====================
-*/
-vec2 EncodeNormal( vec3 n ) {
-	n /= abs( n.x ) + abs( n.y ) + abs( n.z );
-	vec2 e = n.z >= 0.0 ? n.xy : OctWrap( n.xy );
-	return e * 0.5 + 0.5;
-}
-
-/*
-====================
-DecodeNormal
-====================
-*/
-vec3 DecodeNormal( vec2 e ) {
-	e = e * 2.0 - 1.0;
-	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
-	float t = clamp( -n.z, 0.0, 1.0 );
-	n.x += n.x >= 0.0 ? -t : t;
-	n.y += n.y >= 0.0 ? -t : t;
-	return normalize( n );
-}
-
-/*
-====================
 SafeNormalize
 ====================
 */
@@ -260,20 +191,9 @@ vec3 SafeNormalize( vec3 v ) {
 
 /*
 ====================
-DecodeNormalMap
-
-	Doom 3 normal maps keep x in alpha (RXGB), see interaction.vfp
+SampleStage
 ====================
 */
-vec3 DecodeNormalMap( vec4 texel ) {
-	return vec3( texel.a, texel.g, texel.b ) * 2.0 - 1.0;
-}
-
-/*
-====================
-Luminance
-====================
-*/
-float Luminance( vec3 c ) {
-	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+vec4 SampleStage( uint code, const vec4 rows[2], vec2 st, vec2 dx, vec2 dy ) {
+	return SampleTexture( code, TransformST( rows, st ), TransformGradient( rows, dx ), TransformGradient( rows, dy ) );
 }

@@ -30,7 +30,7 @@ void main() {
 	}
 	vec2 uv = ( vec2( o ) + 0.5 ) / vec2( pc.outRect.zw );
 	vec3 sharp = texelFetch( image, o, 0 ).rgb;
-	float coc = abs( CircleOfConfusion( SceneRenderPixel( uv ) ) );
+	float coc = abs( CircleOfConfusion( RenderPixel( uv ) ) );
 	vec2 buv = clamp( uv * hp.halfScale, hp.halfTexel * 0.5, hp.halfScale - hp.halfTexel * 0.5 );
 	vec4 bokeh = textureLod( sampler2D( blurred, linearClamp ), buv, 0.0 );
 	float f = max( smoothstep( 0.5, 2.0, coc ), bokeh.a );

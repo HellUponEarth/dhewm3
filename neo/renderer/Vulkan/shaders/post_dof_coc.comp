@@ -37,5 +37,5 @@ void main() {
 		weights += wgt;
 	}
 	vec2 uv = ( vec2( h ) + 0.5 ) / vec2( hp.halfSize );
-	imageStore( halfOut, h, vec4( sum / weights, CircleOfConfusion( SceneRenderPixel( uv ) ) ) );
+	imageStore( halfOut, h, vec4( sum / weights, CircleOfConfusion( RenderPixel( uv ) ) ) );
 }

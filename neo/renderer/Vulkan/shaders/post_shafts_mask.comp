@@ -29,7 +29,7 @@ void main() {
 		return;
 	}
 	vec2 uv = ( vec2( h ) + 0.5 ) / vec2( hp.halfSize );
-	ivec2 r = SceneRenderPixel( uv );
+	ivec2 r = RenderPixel( uv );
 	uint id = texelFetch( ids, r, 0 ).r;
 	vec3 c = vec3( 0.0 );
 	if ( id == VIS_EMPTY ) {

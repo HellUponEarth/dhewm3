@@ -19,13 +19,7 @@ out gl_MeshPerVertexEXT {
 	float	gl_ClipDistance[1];
 } gl_MeshVerticesEXT[];
 
-layout( std430, set = 0, binding = 3 ) readonly buffer MeshletVertices { uint meshletVertices[]; };
-layout( std430, set = 0, binding = 4 ) readonly buffer MeshletTriangles { uint meshletTriangles[]; };
-layout( std430, set = 0, binding = 5 ) readonly buffer StaticVertices { float staticVertices[]; };
-layout( std430, set = 0, binding = 6 ) readonly buffer DynamicVertices { float dynamicVertices[]; };
-layout( std430, set = 0, binding = 7 ) readonly buffer StaticIndexes { uint staticIndexes[]; };
-layout( std430, set = 0, binding = 8 ) readonly buffer DynamicIndexes { uint dynamicIndexes[]; };
-layout( std430, set = 0, binding = 9 ) readonly buffer Clusters { Cluster clusters[]; };
+#include "scene_geometry.glsl"
 layout( std430, set = 0, binding = 10 ) readonly buffer Counters { uint counters[]; };
 
 layout( push_constant ) uniform DrawParms {
@@ -42,24 +36,6 @@ layout( location = 2 ) out vec2 outTexCoord[];
 #endif
 
 shared vec4 clipPositions[192];
-
-/*
-====================
-VertexFloat
-====================
-*/
-float VertexFloat( bool dynamicPool, uint index ) {
-	return dynamicPool ? dynamicVertices[index] : staticVertices[index];
-}
-
-/*
-====================
-GeometryIndex
-====================
-*/
-uint GeometryIndex( bool dynamicPool, uint index ) {
-	return dynamicPool ? dynamicIndexes[index] : staticIndexes[index];
-}
 
 void main() {
 	uint group = gl_WorkGroupID.x + gl_WorkGroupID.y * 65535u;
@@ -113,7 +89,7 @@ void main() {
 #ifdef ALPHA_TESTED
 		// through the stage's texture matrix, like the material pass samples the diffuse
 		// map. Without it a "scale 2, 2" fence was cut out with holes that didn't line up with its wires.
-		outTexCoord[v] = TransformAlphaST( inst.alphaMatrix, vec2( VertexFloat( dynamicPool, base + 3u ), VertexFloat( dynamicPool, base + 4u ) ) );
+		outTexCoord[v] = TransformST( inst.alphaMatrix, vec2( VertexFloat( dynamicPool, base + 3u ), VertexFloat( dynamicPool, base + 4u ) ) );
 #endif
 	}
 	barrier();

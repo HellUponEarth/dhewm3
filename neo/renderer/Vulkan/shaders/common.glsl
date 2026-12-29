@@ -62,3 +62,12 @@ layout( set = 0, binding = 256, std140 ) uniform StageParms {
 #define ATEST_EQ_255		2
 #define ATEST_LT_128		3
 #define ATEST_GE_128		4
+
+/*
+====================
+Tex2D
+====================
+*/
+vec4 Tex2D( ivec4 info, vec2 uv ) {
+	return texture( sampler2D( textures2D[info.x], samplers[info.y] ), uv );
+}

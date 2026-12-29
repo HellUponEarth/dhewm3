@@ -11,7 +11,7 @@ Hash
 ====================
 */
 uint Hash( uint x ) {
-	// lowbias32 (Chris Wellons), the same as VK_Embers_Hash
+	// lowbias32 (Chris Wellons), the same as VK_Hash
 	x ^= x >> 16;
 	x *= 0x7feb352du;
 	x ^= x >> 15;

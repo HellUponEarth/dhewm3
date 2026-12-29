@@ -21,15 +21,6 @@ layout( location = 3 ) in vec3 inToEye;
 
 layout( location = 0 ) out vec4 outColor;
 
-/*
-====================
-Tex2D
-====================
-*/
-vec4 Tex2D( ivec4 info, vec2 uv ) {
-	return texture( sampler2D( textures2D[info.x], samplers[info.y] ), uv );
-}
-
 void main() {
 	const vec4 l0 = parms.prog[0];	// flow scale (per world unit), flow strength, flow scroll u, v
 	const vec4 l1 = parms.prog[1];	// distortion, ripple strength, F0, reflection strength

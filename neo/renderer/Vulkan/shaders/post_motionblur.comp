@@ -20,15 +20,6 @@ layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outImage;
 
 /*
 ====================
-RenderPixel
-====================
-*/
-ivec2 RenderPixel( vec2 u ) {
-	return clamp( ivec2( u * vec2( pc.sceneRect.zw ) ), ivec2( 0 ), pc.sceneRect.zw - 1 );
-}
-
-/*
-====================
 PixelMotion
 
 	Motion of the surface at output uv u, in output pixels for the shutter

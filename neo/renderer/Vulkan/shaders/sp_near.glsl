@@ -49,8 +49,9 @@ void NearLight( ivec2 at, vec3 p, vec3 n, float w, uint probe, inout vec4 r, ino
 	float u1 = fract( InterleavedGradientNoise( vec2( at ), frame ) + float( frame ) * 0.7548777 );
 	float u2 = fract( InterleavedGradientNoise( vec2( at ) + vec2( 37.0, 11.0 ), frame ) + float( frame ) * 0.5698403 );
 	float phi = 6.28318531 * u2;
-	vec3 t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
-	vec3 dir = normalize( ( t * cos( phi ) + cross( n, t ) * sin( phi ) ) * sqrt( u1 ) + n * sqrt( 1.0 - u1 ) );
+	vec3 t, side;
+	Basis( n, t, side );
+	vec3 dir = normalize( ( t * cos( phi ) + side * sin( phi ) ) * sqrt( u1 ) + n * sqrt( 1.0 - u1 ) );
 	vec3 v = normalize( lc.viewOrigin.xyz - p );
 	vec3 origin = p + ( n + v ) * ( lc.shadow.x + lc.shadow.y * w );
 	float reach = min( max( NEAR_TILES * float( gc.spGrid.z ) * SP_PixelSize( w ), NEAR_LEAST ), gc.spParams2.w );

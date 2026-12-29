@@ -44,13 +44,13 @@ const uint RT_CLOSEST_HIT_FLAGS = gl_RayFlagsCullFrontFacingTrianglesEXT;
 
 /*
 ====================
-SampleLod0
+SampleLod
 ====================
 */
-vec4 SampleLod0( uint code, vec2 uv ) {
+vec4 SampleLod( uint code, vec2 uv, float lod ) {
 	uint slot = code & 0xffffffu;
 	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
-	return textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, 0.0 );
+	return textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, lod );
 }
 
 /*
@@ -94,7 +94,7 @@ bool CandidateBlocks( rayQueryEXT q ) {
 	// the stage's texture matrix, as in the visibility buffer
 	st = vec2( dot( instances[instanceIndex].alphaMatrix[0].xy, st ) + instances[instanceIndex].alphaMatrix[0].w,
 		dot( instances[instanceIndex].alphaMatrix[1].xy, st ) + instances[instanceIndex].alphaMatrix[1].w );
-	return SampleLod0( instances[instanceIndex].alphaTexture, st ).a > instances[instanceIndex].alphaRef;
+	return SampleLod( instances[instanceIndex].alphaTexture, st, 0.0 ).a > instances[instanceIndex].alphaRef;
 }
 
 /*

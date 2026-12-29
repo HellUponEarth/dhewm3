@@ -77,15 +77,6 @@ float Rand( inout uint state ) {
 	return float( ( word >> 22u ) ^ word ) * ( 1.0 / 4294967296.0 );
 }
 
-/*
-====================
-Luma
-====================
-*/
-float Luma( vec3 c ) {
-	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-}
-
 // the G-buffer surface of a pixel
 struct PTSurface {
 	vec3	p;
@@ -180,7 +171,7 @@ TargetOf
 */
 float TargetOf( Light l, PTSurface s ) {
 	vec3 total, diffuse;
-	return EvalLight( l, s, total, diffuse ) ? Luma( total ) : 0.0;
+	return EvalLight( l, s, total, diffuse ) ? Luminance( total ) : 0.0;
 }
 
 /*

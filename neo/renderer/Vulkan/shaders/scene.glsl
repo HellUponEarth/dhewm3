@@ -3,6 +3,8 @@
 // GPU scene structures (std430). Mirrors vkGpuGeometry_t and
 // vkGpuInstance_t in vk_local.h; change both together.
 
+#include "math.glsl"
+
 struct Geometry {
 	uint	firstVertex;	// in the static pool, or this frame's dynamic pool (GEOMETRY_DYNAMIC)
 	uint	numVerts;
@@ -184,12 +186,12 @@ vec3 TransformPoint( const vec4 rows[3], vec3 p ) {
 
 /*
 ====================
-TransformAlphaST
+TransformST
 
 	A stage's texture matrix applied to texture coordinates
 ====================
 */
-vec2 TransformAlphaST( const vec4 rows[2], vec2 st ) {
+vec2 TransformST( const vec4 rows[2], vec2 st ) {
 	return vec2( dot( rows[0].xy, st ) + rows[0].w, dot( rows[1].xy, st ) + rows[1].w );
 }
 

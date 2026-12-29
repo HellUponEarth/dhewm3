@@ -3,7 +3,7 @@
 // Doom 3 lights at any world position, through the world light
 // grid: what the radiance cache and the volumetric fog light with. The same light model as the deferred
 // pass (projection image * falloff image * stage color), diffuse only. Needs gi_common.glsl, rt_shadow.glsl
-// (SampleLod0, TraceShadow) and the light list.
+// (SampleLod, TraceShadow) and the light list.
 
 layout( std430, set = 0, binding = 0 ) readonly buffer Lights { Light lights[]; };
 layout( std430, set = 0, binding = 21 ) readonly buffer GridLights { uint lightGrid[]; };
@@ -23,7 +23,7 @@ vec3 LightColorAt( Light l, vec3 p ) {
 	}
 	float q = dot( l.projectQ, p4 );
 	vec2 st = vec2( dot( l.projectS, p4 ), dot( l.projectT, p4 ) ) / q;
-	return SampleLod0( l.projectionTexture, st ).rgb * SampleLod0( l.falloffTexture, vec2( dot( l.falloff, p4 ), 0.5 ) ).rgb * l.color.rgb;
+	return SampleLod( l.projectionTexture, st, 0.0 ).rgb * SampleLod( l.falloffTexture, vec2( dot( l.falloff, p4 ), 0.5 ), 0.0 ).rgb * l.color.rgb;
 }
 
 /*

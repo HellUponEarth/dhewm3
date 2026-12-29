@@ -29,14 +29,13 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include <assert.h>
 #include <float.h>
 #include <algorithm>
-#include <condition_variable>
-#include <deque>
-#include <mutex>
-#include <thread>
 #include <vector>
 #include <meshoptimizer.h>
 #define CLUSTERLOD_IMPLEMENTATION
 #include <clusterlod.h>
+
+// before idlib, whose macros the standard headers do not survive
+#include "renderer/Vulkan/vk_workerthread.h"
 
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
@@ -66,16 +65,6 @@ struct vkClusterJob_t {
 	std::vector<uint32_t>		levelTris;
 	int							msec;
 };
-
-struct vkClusterThread_s {
-	std::mutex						lock;
-	std::condition_variable			wake;
-	std::thread						thread;
-	std::deque<vkClusterJob_t *>	todo;
-	std::vector<vkClusterJob_t *>	done;
-	bool							quit;
-};
-static vkClusterThread_s vkcThread;
 
 /*
 ====================
@@ -184,55 +173,18 @@ static void VK_ClusterLod_Build( vkClusterJob_t &job ) {
 
 /*
 ====================
-VK_ClusterLod_Thread
+VK_ClusterLod_Work
 ====================
 */
-static void VK_ClusterLod_Thread( void ) {
-	std::unique_lock<std::mutex> guard( vkcThread.lock );
-	for ( ;; ) {
-		while ( !vkcThread.quit && vkcThread.todo.empty() ) {
-			vkcThread.wake.wait( guard );
-		}
-		if ( vkcThread.quit ) {
-			return;
-		}
-		vkClusterJob_t *job = vkcThread.todo.front();
-		vkcThread.todo.pop_front();
-		guard.unlock();
-		const int start = Sys_Milliseconds();
-		VK_ClusterLod_Build( *job );
-		job->msec = Sys_Milliseconds() - start;
-		std::vector<float>().swap( job->vertexes );
-		std::vector<unsigned int>().swap( job->indexes );
-		guard.lock();
-		vkcThread.done.push_back( job );
-	}
+static void VK_ClusterLod_Work( vkClusterJob_t &job ) {
+	const int start = Sys_Milliseconds();
+	VK_ClusterLod_Build( job );
+	job.msec = Sys_Milliseconds() - start;
+	std::vector<float>().swap( job.vertexes );
+	std::vector<unsigned int>().swap( job.indexes );
 }
 
-/*
-====================
-VK_ClusterLod_StopThread
-====================
-*/
-static void VK_ClusterLod_StopThread( void ) {
-	{
-		std::lock_guard<std::mutex> guard( vkcThread.lock );
-		vkcThread.quit = true;
-	}
-	vkcThread.wake.notify_all();
-	if ( vkcThread.thread.joinable() ) {
-		vkcThread.thread.join();
-	}
-	for ( size_t i = 0; i < vkcThread.todo.size(); i++ ) {
-		delete vkcThread.todo[i];
-	}
-	for ( size_t i = 0; i < vkcThread.done.size(); i++ ) {
-		delete vkcThread.done[i];
-	}
-	vkcThread.todo.clear();
-	vkcThread.done.clear();
-	vkcThread.quit = false;
-}
+static idVkWorkerThread<vkClusterJob_t> clusterThread( VK_ClusterLod_Work );
 
 /*
 ====================
@@ -240,7 +192,7 @@ VK_ClusterLod_Init
 ====================
 */
 void VK_ClusterLod_Init( void ) {
-	VK_ClusterLod_StopThread();
+	clusterThread.Stop();
 }
 
 /*
@@ -249,7 +201,7 @@ VK_ClusterLod_Shutdown
 ====================
 */
 void VK_ClusterLod_Shutdown( void ) {
-	VK_ClusterLod_StopThread();
+	clusterThread.Stop();
 }
 
 /*
@@ -302,14 +254,7 @@ void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, 
 			out[8 + k] = v.color[k] * ( 1.0f / 255.0f );
 		}
 	}
-	{
-		std::lock_guard<std::mutex> guard( vkcThread.lock );
-		vkcThread.todo.push_back( job );
-	}
-	if ( !vkcThread.thread.joinable() ) {
-		vkcThread.thread = std::thread( VK_ClusterLod_Thread );
-	}
-	vkcThread.wake.notify_all();
+	clusterThread.Add( job );
 }
 
 /*
@@ -324,14 +269,7 @@ void VK_ClusterLod_Cancel( uint32_t ticket ) {
 	if ( !ticket ) {
 		return;
 	}
-	std::lock_guard<std::mutex> guard( vkcThread.lock );
-	for ( std::deque<vkClusterJob_t *>::iterator it = vkcThread.todo.begin(); it != vkcThread.todo.end(); ++it ) {
-		if ( ( *it )->ticket == ticket ) {
-			delete *it;
-			vkcThread.todo.erase( it );
-			return;
-		}
-	}
+	clusterThread.Cancel( [ticket]( const vkClusterJob_t &job ) { return job.ticket == ticket; } );
 }
 
 /*
@@ -340,21 +278,15 @@ VK_ClusterLod_Collect
 ====================
 */
 void VK_ClusterLod_Collect( void ) {
-	std::vector<vkClusterJob_t *> done;
-	{
-		std::lock_guard<std::mutex> guard( vkcThread.lock );
-		// a few per frame, so that uploading them is not felt
-		size_t bytes = 0, count = 0;
-		while ( count < vkcThread.done.size() && bytes < 4 * 1024 * 1024 ) {
-			const vkMeshletData_t &data = vkcThread.done[count]->data;
-			bytes += data.meshlets.size() * sizeof( vkGpuMeshlet_t ) + ( data.verts.size() + data.tris.size() ) * sizeof( uint32_t );
-			count++;
+	// a few per frame, so that uploading them is not felt
+	size_t bytes = 0;
+	while ( bytes < 4 * 1024 * 1024 ) {
+		vkClusterJob_t *job = clusterThread.Finished();
+		if ( !job ) {
+			break;
 		}
-		done.assign( vkcThread.done.begin(), vkcThread.done.begin() + count );
-		vkcThread.done.erase( vkcThread.done.begin(), vkcThread.done.begin() + count );
-	}
-	for ( size_t i = 0; i < done.size(); i++ ) {
-		vkClusterJob_t *job = done[i];
+		const vkMeshletData_t &data = job->data;
+		bytes += data.meshlets.size() * sizeof( vkGpuMeshlet_t ) + ( data.verts.size() + data.tris.size() ) * sizeof( uint32_t );
 		if ( job->numFull > 0 && job->data.meshlets.size() > job->numFull ) {
 			VK_Scene_SetClusterLod( job->slot, job->ticket, job->data, job->numFull );
 		}

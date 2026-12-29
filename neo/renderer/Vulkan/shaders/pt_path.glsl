@@ -11,18 +11,6 @@ const float PT_MAX_RADIANCE = 16.0;	// indirect radiance clamp (fireflies)
 
 /*
 ====================
-Basis
-
-	Shading frame around n
-====================
-*/
-void Basis( vec3 n, out vec3 t, out vec3 b ) {
-	t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
-	b = cross( n, t );
-}
-
-/*
-====================
 SmithG1
 ====================
 */
@@ -111,7 +99,7 @@ ClampRadiance
 ====================
 */
 vec3 ClampRadiance( vec3 c ) {
-	float l = Luma( c );
+	float l = Luminance( c );
 	return l > PT_MAX_RADIANCE ? c * ( PT_MAX_RADIANCE / l ) : c;
 }
 

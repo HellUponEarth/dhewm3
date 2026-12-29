@@ -95,11 +95,17 @@ vec3 CubeDirection( uint face, vec2 texel, float size ) {
 
 /*
 ====================
-Luminance
+ImportanceSampleGGX
 ====================
 */
-float Luminance( vec3 c ) {
-	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+vec3 ImportanceSampleGGX( vec2 u, vec3 n, float roughness ) {
+	float a = roughness * roughness;
+	float phi = 6.28318531 * u.x;
+	float cosTheta = sqrt( ( 1.0 - u.y ) / ( 1.0 + ( a * a - 1.0 ) * u.y ) );
+	float sinTheta = sqrt( max( 1.0 - cosTheta * cosTheta, 0.0 ) );
+	vec3 t, b;
+	Basis( n, t, b );
+	return normalize( t * ( sinTheta * cos( phi ) ) + b * ( sinTheta * sin( phi ) ) + n * cosTheta );
 }
 
 /*

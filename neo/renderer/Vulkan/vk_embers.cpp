@@ -359,31 +359,6 @@ static bool VK_Embers_Ensure( uint32_t count ) {
 	return vke.set != nullptr;
 }
 
-/*
-====================
-VK_Embers_Hash
-====================
-*/
-static uint32_t VK_Embers_Hash( uint32_t x ) {
-	// lowbias32 (Chris Wellons)
-	x ^= x >> 16;
-	x *= 0x7feb352dU;
-	x ^= x >> 15;
-	x *= 0x846ca68bU;
-	x ^= x >> 16;
-	return x;
-}
-
-/*
-====================
-VK_Embers_Random
-====================
-*/
-static float VK_Embers_Random( uint32_t &state ) {
-	state = VK_Embers_Hash( state + 0x9e3779b9U );
-	return (float)( state >> 8 ) * ( 1.0f / 16777216.0f );
-}
-
 // the triangles of one burning body this frame
 typedef struct {
 	const drawSurf_t *				surf;
@@ -512,7 +487,7 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 			continue;
 		}
 		// render snapshot
-		const uint32_t bodySeed = VK_Embers_Hash( (uint32_t)body.entityIndex * 7919u + 17u );
+		const uint32_t bodySeed = VK_Hash( (uint32_t)body.entityIndex * 7919u + 17u );
 		// every ember is born once, spread evenly over the burn
 		// (was: reborn every life seconds), so with long lives the whole cloud of r_vkEmberParticles rises
 		// together and each ember lives its full r_vkEmberLifetime
@@ -524,10 +499,10 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 			if ( age < 0.0f || age > life ) {
 				continue;
 			}
-			uint32_t state = VK_Embers_Hash( bodySeed ^ VK_Embers_Hash( (uint32_t)k * 65537u + (uint32_t)(int)cycle ) );
+			uint32_t state = VK_Hash( bodySeed ^ VK_Hash( (uint32_t)k * 65537u + (uint32_t)(int)cycle ) );
 			const uint32_t seed = state;
 			// a random triangle of the body (uniform by count), a random point on it
-			const int tri = Min( (int)( VK_Embers_Random( state ) * body.numTris ), body.numTris - 1 );
+			const int tri = Min( (int)( VK_RandomFloat( state ) * body.numTris ), body.numTris - 1 );
 			int s = (int)body.surfaces.size() - 1;
 			while ( s > 0 && body.surfaces[s].firstTri > tri ) {
 				s--;
@@ -542,7 +517,7 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 			const idVec3 &a = geo->verts[geo->indexes[first]].xyz;
 			const idVec3 &b = geo->verts[geo->indexes[first + 1]].xyz;
 			const idVec3 &c = geo->verts[geo->indexes[first + 2]].xyz;
-			float u = VK_Embers_Random( state ), v = VK_Embers_Random( state );
+			float u = VK_RandomFloat( state ), v = VK_RandomFloat( state );
 			if ( u + v > 1.0f ) {
 				u = 1.0f - u;
 				v = 1.0f - v;
@@ -679,8 +654,8 @@ void VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &ou
 			k *= 1.0f - ( burnAge - burnTime ) / life;
 		}
 		// render snapshot
-		uint32_t state = VK_Embers_Hash( (uint32_t)v->entityIndex * 31u + (uint32_t)idMath::FtoiFast( now * 20.0f ) );
-		k *= 0.8f + 0.2f * VK_Embers_Random( state );
+		uint32_t state = VK_Hash( (uint32_t)v->entityIndex * 31u + (uint32_t)idMath::FtoiFast( now * 20.0f ) );
+		k *= 0.8f + 0.2f * VK_RandomFloat( state );
 		if ( k <= 0.02f ) {
 			continue;
 		}

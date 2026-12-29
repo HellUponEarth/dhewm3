@@ -123,8 +123,8 @@ SpecularShare
 ====================
 */
 float SpecularShare( PTSurface s, vec3 f0 ) {
-	float pd = Luma( DiffuseAlbedo( s ) );
-	float ps = Luma( f0 );
+	float pd = Luminance( DiffuseAlbedo( s ) );
+	float ps = Luminance( f0 );
 	return ( pd + ps ) > 0.0 ? clamp( ps / ( pd + ps ), 0.1, 0.9 ) : 0.5;
 }
 
@@ -134,7 +134,7 @@ TargetOfLight
 ====================
 */
 float TargetOfLight( PTSurface s, vec3 light, bool specular ) {
-	float t = Luma( specular ? light : light * max( DiffuseAlbedo( s ), vec3( 0.01 ) ) );
+	float t = Luminance( specular ? light : light * max( DiffuseAlbedo( s ), vec3( 0.01 ) ) );
 	return Broken( vec3( t ) ) ? 0.0 : t;
 }
 

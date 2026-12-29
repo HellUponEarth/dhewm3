@@ -248,14 +248,14 @@ void main() {
 	if ( self == 0u ) {
 		float sum = 0.0;
 		for ( uint i = 0u; i < RAYS; i++ ) {
-			sum += SP_Luminance( expected[i].rgb );
+			sum += Luminance( expected[i].rgb );
 		}
 		expectedSum = sum;
 	}
 	barrier();
 	float light = 1.0;
 	if ( ( gc.spParams.z & SPF_IMPORTANCE ) != 0u && expectedSum > 1e-4 ) {
-		light = SP_Luminance( old.rgb ) * float( RAYS ) / expectedSum + 0.2;
+		light = Luminance( old.rgb ) * float( RAYS ) / expectedSum + 0.2;
 	}
 	float mine = myTurn ? facing * light : 0.0;
 	importance[self] = mine;

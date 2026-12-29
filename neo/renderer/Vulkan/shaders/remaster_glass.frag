@@ -26,15 +26,6 @@ layout( location = 0 ) out vec4 outColor;
 
 /*
 ====================
-Tex2D
-====================
-*/
-vec4 Tex2D( ivec4 info, vec2 uv ) {
-	return texture( sampler2D( textures2D[info.x], samplers[info.y] ), uv );
-}
-
-/*
-====================
 SceneAt
 ====================
 */

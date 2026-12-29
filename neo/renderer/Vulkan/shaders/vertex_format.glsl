@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #ifndef VERTEX_FORMAT_GLSL
 #define VERTEX_FORMAT_GLSL
+#include "math.glsl"
+
 // the vertexes in the scene's static and dynamic pools. idDrawVert has 15 floats: xyz, st,
 // normal, 2 tangents, color (60 bytes). Packed ones have 9 words (36 bytes): xyz and st as they are, then the normal and the
 // tangents as points on an octahedron in two 16 bit numbers each (0.002 degrees off at most), and the color.
@@ -24,11 +26,7 @@ vec3 UnpackDirection( vec2 e ) {
 	if ( e.x <= -1.0 && e.y <= -1.0 ) {
 		return vec3( 0.0 );
 	}
-	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
-	float t = max( -n.z, 0.0 );
-	n.x += n.x >= 0.0 ? -t : t;
-	n.y += n.y >= 0.0 ? -t : t;
-	return normalize( n );
+	return OctDecode( e );
 }
 
 /*
@@ -50,12 +48,7 @@ float PackDirection( vec3 v ) {
 	if ( !( sum > 1e-20 ) ) {
 		return uintBitsToFloat( packSnorm2x16( vec2( -1.0 ) ) );
 	}
-	v /= sum;
-	vec2 e = v.xy;
-	if ( v.z < 0.0 ) {
-		e = ( 1.0 - abs( v.yx ) ) * vec2( v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0 );
-	}
-	uint word = packSnorm2x16( e );
+	uint word = packSnorm2x16( OctEncode( v ) );
 	// straight down has four corners, one of them is taken
 	return uintBitsToFloat( word == packSnorm2x16( vec2( -1.0 ) ) ? packSnorm2x16( vec2( 1.0 ) ) : word );
 }

@@ -47,7 +47,7 @@ void main() {
 	}
 	vec3 d = texelFetch( noisyDiffuse, pixel, 0 ).rgb;
 	vec3 s = texelFetch( noisySpecular, pixel, 0 ).rgb;
-	float ld = Luma( d ), ls = Luma( s );
+	float ld = Luminance( d ), ls = Luminance( s );
 
 	// reprojection: bilinear over the four last frame pixels around the position, same surface only
 	vec3 hd = vec3( 0.0 ), hs = vec3( 0.0 );
@@ -128,8 +128,8 @@ void main() {
 				if ( gq.w <= 0.0 || abs( gq.w - g.w ) > 0.1 * g.w ) {
 					continue;
 				}
-				float a = Luma( texelFetch( noisyDiffuse, q, 0 ).rgb );
-				float b = Luma( texelFetch( noisySpecular, q, 0 ).rgb );
+				float a = Luminance( texelFetch( noisyDiffuse, q, 0 ).rgb );
+				float b = Luminance( texelFetch( noisySpecular, q, 0 ).rgb );
 				m += vec4( a, a * a, b, b * b );
 				n += 1.0;
 			}

@@ -124,14 +124,14 @@ bool TraceGlass( vec3 origin, vec3 dir, float tMax, float viewDistance, out Glas
 		vec2 size = vec2( textureSize( textures2D[nonuniformEXT( code & 0xffffffu )], 0 ) );
 		float lod = max( footprint + 0.5 * log2( size.x * size.y ), 0.0 );
 		vec4 rows[2] = { surfaces[instanceIndex].diffuseMatrix[0], surfaces[instanceIndex].diffuseMatrix[1] };
-		hit.albedo = ToLinear( SampleLod( code, TransformSTRows( rows, st ), lod ).rgb * surfaces[instanceIndex].diffuseColor.rgb );
+		hit.albedo = ToLinear( SampleLod( code, TransformST( rows, st ), lod ).rgb * surfaces[instanceIndex].diffuseColor.rgb );
 	}
 	if ( ( flags & SURFACE_EMISSIVE ) != 0u ) {
 		uint code = surfaces[instanceIndex].emissiveTexture;
 		vec2 size = vec2( textureSize( textures2D[nonuniformEXT( code & 0xffffffu )], 0 ) );
 		float lod = max( footprint + 0.5 * log2( size.x * size.y ), 0.0 );
 		vec4 rows[2] = { surfaces[instanceIndex].emissiveMatrix[0], surfaces[instanceIndex].emissiveMatrix[1] };
-		hit.emissive = ToLinear( SampleLod( code, TransformSTRows( rows, st ), lod ).rgb * surfaces[instanceIndex].emissiveColor.rgb );
+		hit.emissive = ToLinear( SampleLod( code, TransformST( rows, st ), lod ).rgb * surfaces[instanceIndex].emissiveColor.rgb );
 	}
 	return true;
 }
@@ -170,17 +170,6 @@ vec3 ScreenRadiance( vec3 p, out float coverage ) {
 
 /*
 ====================
-GlassCacheKey
-====================
-*/
-void GlassCacheKey( ivec3 q, uint level, uint face, out uint key, out uint bucket ) {
-	uint h = PcgHash( uint( q.x ) ^ PcgHash( uint( q.y ) ^ PcgHash( uint( q.z ) ^ PcgHash( ( level * 6u + face ) ^ GLASS_CACHE_SALT ) ) ) );
-	key = h | 1u;
-	bucket = ( PcgHash( h ^ 0x9e3779b9u ) & ( gc.cacheParams.x - 1u ) ) & ~( GI_CACHE_BUCKET - 1u );
-}
-
-/*
-====================
 GlassCacheRead
 
 	The light in a cell that some glass ray has asked for; false when there is none yet
@@ -215,7 +204,7 @@ vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 	// lifted off the surface: Doom 3's walls lie on the borders of these cells and would flicker between two of them
 	ivec3 q = ivec3( floor( ( p + n * ( 0.25 * size ) ) / size ) );
 	uint key, bucket;
-	GlassCacheKey( q, uint( level ), face, key, bucket );
+	CacheKey( q, ( uint( level ) * 6u + face ) ^ GLASS_CACHE_SALT, key, bucket );
 	if ( !gl_HelperInvocation ) {	// a helper can't write, and reads nonsense back
 		CacheFindOrInsertKey( key, bucket, size, p, n, vec3( 1.0 ), vec3( 0.0 ), 1u );
 	}
@@ -233,7 +222,7 @@ vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 		ivec3 c = q;
 		c[u] = base.x + o.x;
 		c[v] = base.y + o.y;
-		GlassCacheKey( c, uint( level ), face, key, bucket );
+		CacheKey( c, ( uint( level ) * 6u + face ) ^ GLASS_CACHE_SALT, key, bucket );
 		vec3 light;
 		if ( GlassCacheRead( key, bucket, light ) ) {
 			sum += light * weight;

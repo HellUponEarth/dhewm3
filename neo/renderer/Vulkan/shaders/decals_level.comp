@@ -63,15 +63,6 @@ vec2 TexCoordAt( vec2 pixel, vec3 eye, LevelDecal d ) {
 
 /*
 ====================
-SampleDecal
-====================
-*/
-vec4 SampleDecal( uint code, const vec4 rows[2], vec2 st, vec2 dx, vec2 dy ) {
-	return SampleTexture( code, TransformST( rows, st ), TransformGradient( rows, dx ), TransformGradient( rows, dy ) );
-}
-
-/*
-====================
 AddDecal
 
 	One decal on top of what is there
@@ -84,11 +75,11 @@ void AddDecal( uint number, vec2 center, vec3 eye, inout DecalSurface surface ) 
 	vec2 dy = TexCoordAt( center + vec2( 0.0, 1.0 ), eye, d ) - st;
 
 	Surface surf = surfaces[d.instance];
-	vec4 diffuse = SampleDecal( surf.diffuseTexture, surf.diffuseMatrix, st, dx, dy ) * surf.diffuseColor;
+	vec4 diffuse = SampleStage( surf.diffuseTexture, surf.diffuseMatrix, st, dx, dy ) * surf.diffuseColor;
 	if ( diffuse.a <= 0.0 ) {
 		return;
 	}
-	vec3 local = DecodeNormalMap( SampleDecal( surf.bumpTexture, surf.bumpMatrix, st, dx, dy ) );
+	vec3 local = DecodeNormalMap( SampleStage( surf.bumpTexture, surf.bumpMatrix, st, dx, dy ) );
 
 	// the directions in which one texture coordinate grows and the other stays, as the tangents of a mesh are
 	vec3 n = d.plane.xyz;
@@ -101,11 +92,11 @@ void AddDecal( uint number, vec2 center, vec3 eye, inout DecalSurface surface ) 
 
 	DecalTexels texels;
 	texels.diffuse = diffuse;
-	texels.specular = ( SampleDecal( surf.specularTexture, surf.specularMatrix, st, dx, dy ) * surf.specularColor ).rgb;
+	texels.specular = ( SampleStage( surf.specularTexture, surf.specularMatrix, st, dx, dy ) * surf.specularColor ).rgb;
 	texels.normal = dot( bumped, bumped ) > 1e-12 ? normalize( bumped ) : n;
 	texels.roughness = surf.roughness;
 	if ( surf.roughness < 0.0 && ( surf.flags & SURFACE_PBR ) != 0u ) {
-		texels.roughness = SampleDecal( surf.pbrTexture, surf.diffuseMatrix, st, dx, dy ).g;	// ORM map
+		texels.roughness = SampleStage( surf.pbrTexture, surf.diffuseMatrix, st, dx, dy ).g;	// ORM map
 	}
 	texels.metalness = surf.metalness;
 	texels.thickness = texels.liquidSpecular = texels.opticalDepth = vec3( 0.0 );

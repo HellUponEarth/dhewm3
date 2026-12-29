@@ -135,35 +135,20 @@ uint GridWorldCount( uint cell ) {
 */
 
 /*
-====================
-OctEncode
-====================
-*/
-vec2 OctEncode( vec3 n ) {
-	n /= abs( n.x ) + abs( n.y ) + abs( n.z );
-	vec2 e = n.xy;
-	if ( n.z < 0.0 ) {
-		e = ( 1.0 - abs( n.yx ) ) * vec2( n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0 );
-	}
-	return e;	// [-1, 1]
-}
-
-/*
-====================
-OctDecode
-====================
-*/
-vec3 OctDecode( vec2 e ) {
-	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
-	float t = clamp( -n.z, 0.0, 1.0 );
-	n.x += n.x >= 0.0 ? -t : t;
-	n.y += n.y >= 0.0 ? -t : t;
-	return normalize( n );
-}
-
-/*
 	irradiance volumes
 */
+
+/*
+====================
+SphericalFibonacci
+====================
+*/
+vec3 SphericalFibonacci( uint i, uint n ) {
+	float phi = 6.28318531 * fract( float( i ) * 0.61803398875 );
+	float z = 1.0 - ( 2.0 * float( i ) + 1.0 ) / float( n );
+	float r = sqrt( max( 1.0 - z * z, 0.0 ) );
+	return vec3( r * cos( phi ), r * sin( phi ), z );
+}
 
 /*
 ====================
@@ -348,13 +333,16 @@ struct CacheEntry {
 
 /*
 ====================
-PcgHash
+CacheKey
+
+	Where the entry of cell q is looked for. kind: the level and the side the surface faces, or whatever else has entries
+	of its own.
 ====================
 */
-uint PcgHash( uint v ) {
-	uint state = v * 747796405u + 2891336453u;
-	uint word = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
-	return ( word >> 22u ) ^ word;
+void CacheKey( ivec3 q, uint kind, out uint key, out uint bucket ) {
+	uint h = PcgHash( uint( q.x ) ^ PcgHash( uint( q.y ) ^ PcgHash( uint( q.z ) ^ PcgHash( kind ) ) ) );
+	key = h | 1u;	// 0 marks a free slot
+	bucket = ( PcgHash( h ^ 0x9e3779b9u ) & ( gc.cacheParams.x - 1u ) ) & ~( GI_CACHE_BUCKET - 1u );
 }
 
 /*
@@ -373,7 +361,5 @@ void CacheCell( vec3 p, vec3 n, out uint key, out uint bucket, out float size ) 
 	vec3 a = abs( n );
 	uint axis = a.x >= a.y && a.x >= a.z ? 0u : ( a.y >= a.z ? 1u : 2u );
 	uint sgn = ( axis == 0u ? n.x : ( axis == 1u ? n.y : n.z ) ) < 0.0 ? 1u : 0u;
-	uint h = PcgHash( uint( q.x ) ^ PcgHash( uint( q.y ) ^ PcgHash( uint( q.z ) ^ PcgHash( uint( level ) * 6u + axis * 2u + sgn ) ) ) );
-	key = h | 1u;	// 0 marks a free slot
-	bucket = ( PcgHash( h ^ 0x9e3779b9u ) & ( gc.cacheParams.x - 1u ) ) & ~( GI_CACHE_BUCKET - 1u );
+	CacheKey( q, uint( level ) * 6u + axis * 2u + sgn, key, bucket );
 }
