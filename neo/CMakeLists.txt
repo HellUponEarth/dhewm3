@@ -671,6 +671,7 @@ set(src_renderer
 	renderer/ModelCarve.cpp	# Code Modification - Carving
 	renderer/CarveMesh.cpp	# Code Modification - Carving
 	renderer/CarveRim.cpp	# Code Modification - Weapon Wounds
+	renderer/CarveTetra.cpp
 	renderer/Model_prt.cpp
 	renderer/EffectSystem.cpp # Code Modification - Quake 4 Effects
 	renderer/Model_sprite.cpp
@@ -1097,6 +1098,7 @@ set(src_game_shared
 	game_shared/GlassPane.cpp
 	game_shared/GlassSheet.cpp
 	game_shared/Gore.cpp
+	game_shared/GoreLevel.cpp
 	game_shared/GoreSounds.cpp
 	game_shared/Guts.cpp
 	game_shared/Horror.cpp
@@ -1109,7 +1111,9 @@ set(src_game_shared
 	game_shared/Scares.cpp
 	game_shared/Sinew.cpp
 	game_shared/Slash.cpp
+	game_shared/SoftTets.cpp
 	game_shared/Tear.cpp
+	game_shared/TetFlesh.cpp
 	game_shared/Watchers.cpp
 	game_shared/WoundReact.cpp
 	game_shared/Wounds.cpp

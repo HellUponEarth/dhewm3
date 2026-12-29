@@ -34,6 +34,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // mesh is never rebuilt. A piece that lies still costs no simulation. Only the level stops it: it goes through
 // monsters and players, and shots don't hit it.
 const int MAX_DANGLING = 5;		// on one body
+const int MAX_STRANDS = 14;
 
 /*
 ===============================================================================
@@ -41,6 +42,9 @@ const int MAX_DANGLING = 5;		// on one body
 	idTornFlesh
 
 	One piece of flesh, hanging on or torn off. Made by idTearManager.
+
+	With g_tearTetra the same piece is made of tetrahedra: idTetFlesh ( TetFlesh.h ) replaces what moves and draws
+	the flesh, and shares how it hangs, rips off, dangles and sleeps.
 
 ===============================================================================
 */
@@ -71,7 +75,7 @@ public:
 	void					Shake( const idVec3 &dir );
 	void					Rip( const idVec3 &dir, float force, bool burst = false );
 
-private:
+protected:
 	enum {
 		MAX_PARTICLES = MAX_SOFT_CELLS * SOFT_CELL_JOINTS,
 		MAX_FACES = 12			// between neighbours in a 3 x 3 grid
@@ -102,7 +106,7 @@ private:
 	idMat3					cells[MAX_SOFT_CELLS];	// turns bind pose directions into the world
 	face_t					faces[MAX_FACES];
 	int						numFaces;
-	strand_t				strands[MAX_SOFT_CELLS];
+	strand_t				strands[MAX_STRANDS];
 	int						state;
 	int						startTime;		// of the state
 	int						stillFrames;
@@ -129,12 +133,32 @@ private:
 	idVec3					homes[MAX_SOFT_CORNERS];	// where the corners would be if nothing had happened
 	int						cluster[MAX_PARTICLES];		// the first particle each one is held together with
 
-	void					SetPiece( idRenderModel *model );
-	bool					Homes( idVec3 &out );
+	static idTornFlesh *	SpawnPiece( const idTypeInfo &type, idAnimatedEntity *body, idRenderModel *model, const carveHole_t &hole,
+								const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir );
+	void					SetPiece( idRenderModel *model, int numJoints );
+	bool					Hinge( void );
+	static void				SquareAxes( idVec3 axes[3], float mirror );
+	void					PoseStrand( int s, const idVec3 &out, const idVec3 &center, idJointMat *mats, idBounds &bounds ) const;
+	bool					SkinCorner( const softCorner_t &corner, const renderEntity_t *re, idVec3 &world ) const;
+	const renderEntity_t *	BodyPose( void ) const;
+
+	// what the flesh is made of. A strand belongs to a cell here.
+	virtual int				NumStrands( void ) const { return soft.NumCells(); }
+	virtual bool			HasStrand( int s ) const { return soft.used[s] != 0; }
+	virtual idVec3			StrandEnd( int s, bool home ) const;
+	virtual idMat3			StrandTurn( int s ) const { return cells[s]; }
+	virtual idVec3			StrandCenter( int s ) const { return CellCenter( s ); }
+	virtual idVec3			SkinHome( void ) const;
+	virtual void			Shift( const idVec3 &move );
+	virtual void			Push( const idVec3 &speed );
+	virtual void			Throw( const idVec3 &push, const idVec3 &lead, float stray );
+	virtual void			Kick( const idVec3 &speed, float stray );
+	virtual void			Shatter( float share );
+
+	virtual bool			Homes( idVec3 &out );
 	bool					Used( int particle ) const { return soft.used[ particle / SOFT_CELL_JOINTS ] != 0; }
-	idVec3					Center( void ) const;
+	virtual idVec3			Center( void ) const;
 	idVec3					CellCenter( int cell ) const;
-	idVec3					StrandEnd( int cell, bool home ) const;
 	int						Holding( void ) const;
 	void					Clusters( void );
 	void					Weld( idVec3 *values ) const;
@@ -143,8 +167,11 @@ private:
 	void					LetGo( void );
 	void					Collide( const idVec3 &from, idVec3 &to );
 	void					CellAxes( int cell, idVec3 axes[3] ) const;
-	void					Simulate( const idVec3 &out );
-	void					Pose( const idVec3 &out );
+	void					CountStill( float fastest, int age );
+	void					Splat( void );
+	float					HangLength( void ) const;
+	virtual void			Simulate( const idVec3 &out );
+	virtual void			Pose( const idVec3 &out );
 };
 
 #endif /* !__GAME_FLESH_H__ */

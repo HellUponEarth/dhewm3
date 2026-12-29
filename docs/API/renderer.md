@@ -55,7 +55,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `idCarveMesh::idCarveMesh( void )`
 - method `int idCarveMesh::AddVert( const idVec2 &uv, const carveWeight_t *w, int numWeights )`
 - method `bool idCarveModel::CheckCut( carveCut_t &cut ) const` fills in the vertex counts of a cut; false when one of the sides would be next to nothing
-- method `bool idCarveModel::Chunk( const carveHole_t &hole, softBody_t &soft )` The opposite of Hole: keeps only the chunk, closed on its inside, and makes it soft. The joints of the model are those of softBody_t afterwards. false = nothing usable.
+- method `bool idCarveModel::Chunk( const carveHole_t &hole, softBody_t &soft, tetraFlesh_t *tetra )` The opposite of Hole: keeps only the chunk, closed on its inside, and makes it soft. The joints of the model are those of softBody_t afterwards, or of tetraFlesh_t if there is one. false = nothing usable.
 - method `bool idCarveModel::Cut( const idField &field, idList<capPoint_t> &points, idList<int> &segments )` Removes everything the field says is gone. Triangles across the border are clipped; their new edges are returned as segments ( pairs of indexes in points ) that run in the direction of the triangle that stays.
 - method `bool idCarveModel::CutAtLine( const carveSlice_t &in, const carveHole_t &slit, const carveSlash_t &slash, float left, carveCut_t &cut ) const` Makes one cut of all the slits, right through the body, and finds out what is on which side of it. The near side has the head, or is the bigger one. false = one of them would be next to nothing.
 - method `bool idCarveModel::CutWhole( idCarveMesh &mesh, const idList<idVec3> &pos, const idList<float> &wFar, const idList<float> &wOther, const idField &field ) const` For meshes that only work whole: a quad, or the entire mesh, goes when its middle is gone. The vertexes that are left keep their order, which the renderer's sprites depend on.
@@ -65,6 +65,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idCarveModel::Hole( const carveHole_t &hole, idList<carveOpening_t> *openings )` removes the chunk; false when it doesn't reach any surface
 - method `bool idCarveModel::PlanRend( carveSlice_t &in, const idVec3 &up, carveHole_t &hole, carveCut_t &cut ) const` The line goes from one side of the body to the other at the height of the hit, askew and jagged: a spine doesn't break straight. CutAtLine finds out what is above and below it, as for a blade.
 - method `bool idCarveModel::PlanSlash( const carveSlice_t &in, const byte *canCut, carveHole_t &slit, carveSlash_t &slash, sliceResult_t &out ) const` Decides where the slit goes: from the edge of the body, or the end of the last slit, along the way of the blade. canCut: see FindCut.
+- method `bool idCarveModel::SkinCorner( const idList<vertRef_t> &all, softCorner_t &corner ) const` A corner of the grid moves with the skin around it.
 - method `bool idCarveModel::Soften( const carveHole_t &hole, softBody_t &soft )` Divides the chunk into cells and ties the skin and flesh of each to the corners of its cell.
 - method `bool idCarveModel::Split( const carveCut_t &cut, bool keepFar, const byte *keepJoint, int fallback, idList<carveOpening_t> *openings )` keeps one side of the cut. Weights on joints that are not in keepJoint (numJoints bytes) move to the fallback joint, because those joints belong to the other body from now on.
 - method `float idCarveModel::LimbRadius( const carveCut_t &cut, float reach, float *widest ) const` How thick the limb is at the cut: the mean of the skin within reach along the bone. widest = the farthest of it. The side of a jacket can follow the upper arm all the way down to the belt. So the fifth of the skin that is closest to the bone has a say: it is the arm itself.
@@ -76,15 +77,17 @@ Made by tools/api/api.py, see [README](README.md).
 - method `int idCarveModel::JointBounds( const byte *joints, int joint, idBounds &bounds ) const` bounds, in the space of joint, of the skin that mostly follows the joints in the mask
 - method `int idCarveModel::NearestJoint( const idVec3 &p ) const` The joint that has most of the vertex closest to p
 - method `int idCarveModel::SlitTies( const carveHole_t &slit, int seed, int num, carveTie_t *ties ) const` flesh on both walls of the slit that was made last, or on the ends of two halves
+- method `static idCarveMesh *idCarveModel::MergeInto( idList<idCarveMesh *> &list, const idCarveMesh &mesh )` the mesh in the list that has the same material and origin as this one, a new one if there is none
 - method `static int idCarveModel::HalfTies( const idCarveModel &a, const idCarveModel &b, const carveCut_t &cut, int num, carveTie_t *ties )`
 - method `static int idCarveModel::PairTies( const idList<carveTie_t> &a, const idList<carveTie_t> &b, bool moves, int seed, int num, carveTie_t *ties )` Picks num places on one wall, some way apart, and the nearest one on the other for each. a and b only use the first end.
-- method `void idCarveModel::AddStrands( const softBody_t &soft )` Each strand is two cones of flesh that touch with their tips: it is thin in the middle, and that is where it snaps.
+- method `void idCarveModel::AddStrands( int firstJoint, int num, const int *used, float size )` Each strand is two cones of flesh that touch with their tips: it is thin in the middle, and that is where it snaps.
 - method `void idCarveModel::BuildCap( idCarveMesh &flesh, const idList<capPoint_t> &points, const idList<int> &rimPoints, const idList<idVec3> &pos, const idList<idVec2> &st, const idList<int> &tris )` Turns a triangulated patch into flesh. The rim keeps exactly the vertexes of the skin; the points inside follow a mix of the joints around them.
 - method `void idCarveModel::CapHole( const carveHole_t &hole, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings )` The wall of the hole is the part of the shape's surface inside the body. A closed curve on a ball has two sides; the direction the rim runs in tells which one is the wall, without having to test what is inside of a model that is rarely closed. The ball is unrolled around the bottom of the hole, the wall is filled there as a flat shape and put back on the ball. A chunk that goes in at the front ...
-- method `void idCarveModel::CapPlane( const carveCut_t &cut, bool keepFar, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings )` The torn flesh where a body came apart, uneven.
+- method `void idCarveModel::CapPlane( const carveCut_t &cut, bool keepFar, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings, float capCell )` The torn flesh where a body came apart, uneven.
 - method `void idCarveModel::Compact( idCarveMesh &mesh ) const` Drops vertexes no triangle uses any more; they would still be skinned every frame.
 - method `void idCarveModel::CutMask( const carveCut_t &cut, idList<byte> &mask ) const` For every joint: 0 = its skin is cut, 1 = far side, 2 = near side
 - method `void idCarveModel::CutWeights( const idCarveMesh &mesh, const idList<byte> &mask, idList<float> &wFar, idList<float> &wOther ) const`
+- method `void idCarveModel::Flatten( const idList<vertRef_t> &all )` From here on the vertexes are plain positions. all has to be in the order of the meshes.
 - method `void idCarveModel::JointMask( int joint, idList<byte> &mask ) const` The joint and everything below it. Parents come before their children in an MD5 skeleton.
 - method `void idCarveModel::KeepOffOthers( const carveCut_t &cut, float narrowest, carveHole_t &hole ) const` Makes a burst narrower until it doesn't reach the head or another limb, but never narrower than the limb it is for.
 - method `void idCarveModel::LimitWeights( idList<carveWeight_t> &list, int first ) const` Each cut would add more joints to the vertexes around it. The ones with the least influence go; the vertex stays where it is in the bind pose. These are the last weights in the list, from first on.
@@ -93,8 +96,9 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idCarveModel::Sinews( int seed, int num, float size )` Flat, uneven strings. Each is made of two halves whose closed tips are in the same place until it snaps, so the mesh never changes. The [0] axis of the joints points from the first end to the other.
 - method `void idCarveModel::SkinCorners( const idBounds &area, idList<idVec3> &corners ) const` The triangles of the skin around there, for ExitDistance
 - method `void idCarveModel::Slash( const carveSlash_t &slash, const carveHole_t &slit )` Every weight of the skin and flesh is shared out between the joint it had and that joint with the new flap on it.
-- method `void idCarveModel::Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed )` Cuts the chunk with a ragged plane and closes the side that stays.
+- method `void idCarveModel::Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed, float capCell )` Cuts the chunk with a ragged plane and closes the side that stays.
 - method `void idCarveModel::Subdivide( idCarveMesh &mesh, idList<idVec3> &pos, idList<float> &wFar, idList<float> &wOther, const idField &field )` Monster triangles can be larger than a bullet hole. Edges near the cut are halved until the rim has enough points. Whether an edge is split depends on the edge alone, so both triangles at it agree and no gap opens.
+- method `void idCarveModel::Take( const idCarveModel &from )` a copy of what is left of another model, to be cut further
 - class `class idEdgeVerts` New vertexes on edges, found again by the edge's two ends
 - typedef `typedef struct edge_s idEdgeVerts::edge_t`
 - method `idEdgeVerts::idEdgeVerts( void )`
@@ -150,6 +154,8 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct sliceResult_s sliceResult_t`
 - typedef `typedef struct softBody_s softBody_t` The chunk's model has SOFT_CELL_JOINTS joints for every cell of the grid, then SOFT_STRAND_JOINTS for the strand of each. Their axes are the identity in the bind pose; the [0] axis of a strand's joints points from body to chunk.
 - typedef `typedef struct softCorner_s softCorner_t`
+- typedef `typedef struct tetraFlesh_s tetraFlesh_t`
+- typedef `typedef struct tetraJoint_s tetraJoint_t`
 - constant `CARVE_FLESH = 1` inside of a hole, and where a body came apart
 - constant `CARVE_RIM = 2` the skin around a hole once more, with what the weapon did to it
 - constant `CARVE_SKIN = 0` original surface of the model
@@ -171,6 +177,10 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const int MAX_SLASH_LIMBS`
 - constant `const int MAX_SOFT_CELLS` a chunk that is torn out keeps the skin and flesh the hole takes away. It is divided into a grid of up to 3 x 3 cells, one layer deep, each a closed piece of its own. The game moves the eight corners of every cell like soft flesh ( Flesh.h ) and holds neighbours together until they are pulled too far apart; then the chunk splits there. The idea is from Tim McGraw, "Mesh Mortal Kombat: ...
 - constant `const int MAX_SOFT_CORNERS`
+- constant `const int MAX_TETRA_GRAINS`
+- constant `const int MAX_TETRA_JOINTS`
+- constant `const int MAX_TETRA_NODES` The same chunk filled with tetrahedra instead ( game_shared/SoftTets.h ). It is divided into grains, uneven lumps that can come off each other, and every grain is a closed piece of its own. A vertex follows the four nodes of the tetrahedron it is in, also where that one belongs to the grain next door: no gap shows as long as both hold together. So the model has a joint for every pair of a node ...
+- constant `const int MAX_TETRA_TETS`
 - constant `const int SINEW_JOINTS` 4 from each end to the middle, where the two tips meet
 - constant `const int SOFT_CELL_JOINTS` corners: bit 0 along the shot, bit 1 and 2 across it
 - constant `const int SOFT_STRAND_JOINTS` at the body, two in the middle where it snaps, at the chunk
@@ -278,6 +288,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idCarveMesh::whole` CARVE_WHOLE_*
 - class `class idCarveModel` A whole model that can be cut. Start here: holes, cuts and chunks are its methods.
 - typedef `typedef struct capPoint_s idCarveModel::capPoint_t`
+- typedef `typedef struct vertRef_s idCarveModel::vertRef_t`
 - method `int idCarveModel::Base( int joint ) const`
 - method `int idCarveModel::NumBase( void ) const`
 - variable `static carveLook_t[8] idCarveModel::looks` set once by the game, before anything is carved
@@ -292,6 +303,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 idCarveModel::capPoint_s::pos`
 - member `int idCarveModel::capPoint_s::mesh`
 - member `int idCarveModel::capPoint_s::vert`
+- struct `struct idCarveModel::vertRef_s`
+- member `idVec3 idCarveModel::vertRef_s::pos`
+- member `int idCarveModel::vertRef_s::mesh`
+- member `int idCarveModel::vertRef_s::vert`
 - struct `struct sliceResult_s`
 - member `bool sliceResult_s::cut` false = no flesh there
 - member `bool sliceResult_s::opens` not only a gash in the skin
@@ -317,10 +332,48 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec4[4] softCorner_s::sw` joint space offset * weight, weight
 - member `int softCorner_s::numJoints`
 - member `int[4] softCorner_s::joint` of the body
+- struct `struct tetraFlesh_s`
+- method `int tetraFlesh_s::NumJoints( void ) const`
+- member `float tetraFlesh_s::size` mean radius of the chunk
+- member `idMat3 tetraFlesh_s::axis` of the hole in the bind pose. [0] = the shot, [1] = along the limb and its muscles
+- member `idVec4[14] tetraFlesh_s::strandWeight`
+- member `int tetraFlesh_s::numGrains`
+- member `int tetraFlesh_s::numJoints` without the strands
+- member `int tetraFlesh_s::numNodes`
+- member `int tetraFlesh_s::numTets`
+- member `int[14] tetraFlesh_s::strandTet` where the strand is attached
+- member `short[160] tetraFlesh_s::grain`
+- member `short[160][4] tetraFlesh_s::tets`
+- member `softCorner_t[75] tetraFlesh_s::nodes`
+- member `tetraJoint_t[480] tetraFlesh_s::joints`
+- struct `struct tetraJoint_s`
+- member `short tetraJoint_s::corner` of tet, -1 = the grain doesn't have the node
+- member `short tetraJoint_s::grain`
+- member `short tetraJoint_s::node`
+- member `short tetraJoint_s::tet` of that grain: where the node would be when the grain is torn off
 
 ## neo/renderer/CarveRim.cpp (ours)
 
 - method `void idCarveModel::AddRim( const carveHole_t &hole )` Copies the triangles around the hole into a mesh with the decal of its look. The copies have the weights of the originals, so they lie exactly on them in every pose. The decal is mapped by the distance from the middle of the hole, not flat along the shot, or it would be smeared down the side of an arm.
+
+## neo/renderer/CarveTetra.cpp (ours)
+
+- typedef `typedef struct tetShape_s tetShape_t` Finds the four weights of a point in a tetrahedron. Every vertex asks this of many of them, so what doesn't depend on the point is worked out once.
+- function `static idVec3 TetCenter( const tetraFlesh_t &tetra, const int tet )`
+- function `static int FindTetraJoint( tetraFlesh_t &tetra, const int node, const int grain )` The joint for a node as this grain sees it, a new one if there is none
+- variable `static const int[5][4] cubeTets` a cube is five tetrahedra. Every other cube is mirrored, so that the faces of neighbours fit
+- constant `static const float TETRA_CAP_CELL` size of the triangles between the grains. They only show once it tears
+- constant `static const float TETRA_CELL` Tetra Flesh Turns a chunk that was cut out of a monster into something idSoftTets can stretch and tear: tetrahedra on a coarse grid, grains of flesh, and vertices that follow them. wanted size of a cell, units
+- constant `static const float TETRA_FIBRE` grains are this much longer along the muscle
+- constant `static const float TETRA_GRAIN_VOLUME` wanted size of a grain, units^3
+- constant `static const int TETRA_MOST_CELLS` across a chunk, 4 at most. With 4 a large piece costs almost twice as much per frame
+- constant `static const int TETRA_MOST_GRAINS` every grain is cut by most of the others, so this costs time squared
+- method `bool idCarveModel::FillTetra( const carveHole_t &hole, tetraFlesh_t &tetra )` CarveTetra.cpp
+- struct `struct tetShape_s` tetShape_t Finds the four weights of a point in a tetrahedron. Every vertex asks this of many of them, so what doesn't depend on the point is worked out once.
+- method `float tetShape_s::Weights( const idVec3 &p, float[4] weight ) const` returns how far outside the point is ( 0 = inside )
+- method `void tetShape_s::Init( const tetraFlesh_t &tetra, const int tet )`
+- member `idVec3 tetShape_s::origin`
+- member `idVec3[3] tetShape_s::rows`
 
 ## neo/renderer/Cinematic.cpp
 
@@ -2582,7 +2635,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResult_t &result )`
 - method `virtual idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh )`
 - method `virtual idRenderModel *idModelCarverLocal::Sinews( const idRenderModel *model, int seed, int num, float size, const idMaterial *flesh )`
-- method `virtual idRenderModel *idModelCarverLocal::Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft )`
+- method `virtual idRenderModel *idModelCarverLocal::Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft, tetraFlesh_t *tetra )`
 - method `virtual int idModelCarverLocal::Extras( const idRenderModel *model, const carveExtra_t **list )`
 - method `virtual int idModelCarverLocal::Flaps( const idRenderModel *model, const carveFlap_t **list )`
 - method `virtual int idModelCarverLocal::SkinCenter( const idRenderModel *model, int joint, idVec3 &center )`
@@ -2627,6 +2680,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idModelCarverLocal::task_s::pits`
 - member `sliceResult_t idModelCarverLocal::task_s::sliced`
 - member `softBody_t idModelCarverLocal::task_s::soft`
+- member `tetraFlesh_t idModelCarverLocal::task_s::tets`
 
 ## neo/renderer/ModelCarve.h (ours)
 
@@ -2652,6 +2706,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool carveJob_s::rend` The body is torn in half through tearHole, see idCarveModel::PlanRend. blade says what there is of limbs and ragdoll.
 - member `bool carveJob_s::slice` plans the slit and puts it into ops[0]; canCut and findCut work on it
 - member `bool carveJob_s::tear` tears this out instead of ops[0], together with the piece that comes off. It is made to fit the body first; without enough flesh there, ops[0] is cut as if tear was false.
+- member `bool carveJob_s::tetra` fills the piece with tetrahedra, false = with 3 x 3 cells
 - member `byte[256] carveJob_s::boxOf` number of the box + 1, 0 = none
 - member `byte[256] carveJob_s::canCut` false for children whose bone never separates
 - member `carveHole_t carveJob_s::tearHole`
@@ -2681,6 +2736,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int carveOp_s::fallback` joint that takes over the skin of joints that are not kept
 - struct `struct carveResult_s`
 - member `bool carveResult_s::haveCut` both sides of it are big enough
+- member `bool carveResult_s::tetra` which of the two describes the piece
 - member `bool carveResult_s::tore` halves[1] is the piece
 - member `carveCut_t carveResult_s::cut`
 - member `carveHalf_t[2] carveResult_s::halves`
@@ -2695,13 +2751,14 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int carveResult_s::pits` one bit for each of them that hit something
 - member `sliceResult_t carveResult_s::sliced`
 - member `softBody_t carveResult_s::soft`
+- member `tetraFlesh_t carveResult_s::tets`
 - class `class idModelCarver` What a game library sees of the carving. The implementation is in ModelCarve.cpp.
 - method `idModelCarver::~idModelCarver( void )`
 - method `virtual bool idModelCarver::CanCarve( const idRenderModel *model ) const`
 - method `virtual bool idModelCarver::Finish( int job, const idRenderModel *model, carveResult_t &result )` false = not ready yet. model has to be the one the job was started with, because the meshes without a hole are shared with it; when it is gone, or carved in the meantime, call Cancel instead.
 - method `virtual idRenderModel *idModelCarver::Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh )` Applies the operations in order, at once, for savegames. Returns a new model, or NULL when nothing changed or nothing is left.
 - method `virtual idRenderModel *idModelCarver::Sinews( const idRenderModel *model, int seed, int num, float size, const idMaterial *flesh )` num strands of flesh that can snap in the middle, with SINEW_JOINTS joints each. The same seed makes the same ones.
-- method `virtual idRenderModel *idModelCarver::Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft )` the piece that hole tears out after ops, for savegames
+- method `virtual idRenderModel *idModelCarver::Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft, tetraFlesh_t *tetra )` the piece that hole tears out after ops, for savegames
 - method `virtual int idModelCarver::Extras( const idRenderModel *model, const carveExtra_t **list )` a cut model has more joints than the one it was made from, these come last. The lists live as long as the model.
 - method `virtual int idModelCarver::Flaps( const idRenderModel *model, const carveFlap_t **list )`
 - method `virtual int idModelCarver::SkinCenter( const idRenderModel *model, int joint, idVec3 &center )` the middle of the skin that mostly follows this joint and those below it, bind pose. Returns how many vertexes.

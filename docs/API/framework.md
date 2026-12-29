@@ -2216,7 +2216,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar imgui_style` Which ImGui style to use. 0: Dhewm3 theme, 1: Default ImGui theme, 2: User theme
 - variable `idList<VidMode> vidModes`
 - variable `static BindingEntry *rebindOtherEntry` ditto
-- variable `static CVarOption[108] gameOptions`
+- variable `static CVarOption[109] gameOptions`
 - variable `static CVarOption[110] videoOptionsImmediately`
 - variable `static CVarOption[19] controlOptions`
 - variable `static ImU32 displayNameBGColor` background color for the first column of the binding table, that contains the name of the command

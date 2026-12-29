@@ -24,6 +24,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "Flesh.h"
 #include "Gore.h"
 #include "Tear.h"
+#include "GoreLevel.h"
 
 // Wounds that match the weapon, jaws out of their joint and flesh that dangles. All of it belongs to idTearManager
 // ( Tear.h ), which decides what tears; this file only decides what that looks like.
@@ -298,7 +299,7 @@ idTearManager::Dangle
 void idTearManager::Dangle( idAnimatedEntity *ent, idTornFlesh *piece, const tearTask_t &task, const carveResult_t &result ) {
 	static const float chances[WOUND_KINDS] = { 0.35f, 0.7f, 0.2f, 0.7f, 0.4f, 0.3f };
 	const bool burst = task.hit.limb != INVALID_JOINT;
-	const float chance = ( chances[task.hit.kind] + ( burst ? 0.2f : 0.0f ) ) * g_tearDangle.GetFloat();
+	const float chance = ( chances[task.hit.kind] + ( burst ? 0.2f : 0.0f ) ) * g_tearDangle.GetFloat() * GoreLevel().dangle;
 	if ( gameLocal.random.RandomFloat() >= chance || NumDangling( ent ) >= MAX_DANGLING ) {
 		return;
 	}
@@ -453,7 +454,7 @@ void idTearManager::HurtJaw( idAnimatedEntity *ent, const tearHit_t &hit, float 
 	if ( g_tearJaw.GetFloat() <= 0.0f || level < 0.2f || Zone( ent, hit.joint ) != ZONE_HEAD || ent->spawnArgs.FindKey( JAW_KEY ) ) {
 		return;
 	}
-	float chance = chances[hit.kind] * g_tearJaw.GetFloat();
+	float chance = chances[hit.kind] * g_tearJaw.GetFloat() * GoreLevel().dangle;
 	// right on it
 	const char *name = ent->animator.GetJointName( BaseJoint( ent, hit.joint ) );
 	if ( idStr::FindText( name, "jaw", false ) >= 0 || idStr::FindText( name, "lip", false ) >= 0 || idStr::FindText( name, "tongue", false ) >= 0 ) {

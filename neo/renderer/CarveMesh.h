@@ -223,6 +223,39 @@ typedef struct softBody_s {
 	static float			CornerWeight( int i, const idVec3 &at ) { return ( i & 1 ? at.x : 1.0f - at.x ) * ( i & 2 ? at.y : 1.0f - at.y ) * ( i & 4 ? at.z : 1.0f - at.z ); }
 } softBody_t;
 
+// The same chunk filled with tetrahedra instead ( game_shared/SoftTets.h ). It is divided into grains, uneven lumps that
+// can come off each other, and every grain is a closed piece of its own. A vertex follows the four nodes of the
+// tetrahedron it is in, also where that one belongs to the grain next door: no gap shows as long as both hold together.
+// So the model has a joint for every pair of a node and a grain that needs it, then SOFT_STRAND_JOINTS per grain.
+const int MAX_TETRA_NODES = 75;			// 3 x 5 x 5
+const int MAX_TETRA_TETS = 160;
+const int MAX_TETRA_GRAINS = 14;
+const int MAX_TETRA_JOINTS = 480;
+
+typedef struct tetraJoint_s {
+	short					node;
+	short					grain;
+	short					tet;			// of that grain: where the node would be when the grain is torn off
+	short					corner;			// of tet, -1 = the grain doesn't have the node
+} tetraJoint_t;
+
+typedef struct tetraFlesh_s {
+	int						numNodes;
+	softCorner_t			nodes[MAX_TETRA_NODES];
+	int						numTets;
+	short					tets[MAX_TETRA_TETS][4];
+	short					grain[MAX_TETRA_TETS];
+	int						numGrains;
+	int						strandTet[MAX_TETRA_GRAINS];	// where the strand is attached
+	idVec4					strandWeight[MAX_TETRA_GRAINS];
+	int						numJoints;		// without the strands
+	tetraJoint_t			joints[MAX_TETRA_JOINTS];
+	idMat3					axis;			// of the hole in the bind pose. [0] = the shot, [1] = along the limb and its muscles
+	float					size;			// mean radius of the chunk
+
+	int						NumJoints( void ) const { return numJoints + numGrains * SOFT_STRAND_JOINTS; }
+} tetraFlesh_t;
+
 // a cut goes through a body along the path of a blade. It is a chain of slits, each a very
 // thin hole ( carveHole_t ) with flesh on both sides, so the inside is solid. What opens it is a flap on each side:
 // the skin and flesh there follow extra joints, copies of the body's own that the game turns around the end of the slit.
@@ -396,8 +429,8 @@ public:
 	bool					FitTear( carveHole_t &hole, float depth = 0.37f ) const;
 	void					PutOnSkin( carveHole_t *const *holes, int num ) const;
 	// The opposite of Hole: keeps only the chunk, closed on its inside, and makes it soft. The joints of the model
-	// are those of softBody_t afterwards. false = nothing usable.
-	bool					Chunk( const carveHole_t &hole, softBody_t &soft );
+	// are those of softBody_t afterwards, or of tetraFlesh_t if there is one. false = nothing usable.
+	bool					Chunk( const carveHole_t &hole, softBody_t &soft, tetraFlesh_t *tetra = NULL );
 
 private:
 	class idField;
@@ -419,10 +452,20 @@ private:
 	void					Compact( idCarveMesh &mesh ) const;
 	void					CapHole( const carveHole_t &hole, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings );
 	void					BuildCap( idCarveMesh &flesh, const idList<capPoint_t> &points, const idList<int> &rimPoints, const idList<idVec3> &pos, const idList<idVec2> &st, const idList<int> &tris );
-	void					CapPlane( const carveCut_t &cut, bool keepFar, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings );
+	void					CapPlane( const carveCut_t &cut, bool keepFar, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings, float capCell = 0.0f );
+	typedef struct vertRef_s {
+		int					mesh;
+		int					vert;
+		idVec3				pos;
+	} vertRef_t;
 	bool					Soften( const carveHole_t &hole, softBody_t &soft );
-	void					Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed );
-	void					AddStrands( const softBody_t &soft );
+	bool					FillTetra( const carveHole_t &hole, tetraFlesh_t &tetra );	// CarveTetra.cpp
+	bool					SkinCorner( const idList<vertRef_t> &all, softCorner_t &corner ) const;
+	void					Flatten( const idList<vertRef_t> &all );
+	void					Take( const idCarveModel &from );
+	static idCarveMesh *	MergeInto( idList<idCarveMesh *> &list, const idCarveMesh &mesh );
+	void					Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed, float capCell = 0.0f );
+	void					AddStrands( int firstJoint, int num, const int *used, float size );
 	int						FindExtra( int base, const int *chain, int num );
 	void					SkinCorners( const idBounds &area, idList<idVec3> &corners ) const;
 	static int				PairTies( const idList<carveTie_t> &a, const idList<carveTie_t> &b, bool moves, int seed, int num, carveTie_t *ties );

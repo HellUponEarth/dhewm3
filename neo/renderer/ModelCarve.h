@@ -68,6 +68,7 @@ typedef struct carveJob_s {
 	// tears this out instead of ops[0], together with the piece that comes off.
 	// It is made to fit the body first; without enough flesh there, ops[0] is cut as if tear was false.
 	bool					tear;
+	bool					tetra;			// fills the piece with tetrahedra, false = with 3 x 3 cells
 	carveHole_t				tearHole;
 	// plans the slit and puts it into ops[0]; canCut and findCut work on it
 	bool					slice;
@@ -97,7 +98,9 @@ typedef struct carveResult_s {
 	carveHalf_t				halves[2];
 	bool					tore;			// halves[1] is the piece
 	carveHole_t				tearHole;		// as it was cut
+	bool					tetra;			// which of the two describes the piece
 	softBody_t				soft;
+	tetraFlesh_t			tets;
 	sliceResult_t			sliced;
 	carveHole_t				slit;			// as they were cut
 	carveSlash_t			flaps;
@@ -145,7 +148,7 @@ public:
 	virtual void			Cancel( int job ) = 0;
 
 	// the piece that hole tears out after ops, for savegames
-	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft ) = 0;
+	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft, tetraFlesh_t *tetra = NULL ) = 0;
 
 	// a cut model has more joints than the one it was made from, these come last. The
 	// lists live as long as the model.

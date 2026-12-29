@@ -115,7 +115,7 @@ public:
 	void				Mouse( idPlayer *player );
 	// tearCut, tearPull: the same for a line on the screen, in degrees from the middle, over some frames
 	void				Stroke( const idVec4 &line, int frames, bool pull );
-	idRenderModel *		TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft );
+	idRenderModel *		TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft, tetraFlesh_t *tetra = NULL );
 	void				AddFlesh( idTornFlesh *piece );
 
 	// weapon wounds, all in Wounds.cpp. A key "wound" in a damage def names the kind.

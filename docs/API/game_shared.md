@@ -609,8 +609,6 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game_shared/Flesh.cpp (ours)
 
-- function `static float HangLength( const softBody_t &soft )`
-- function `static void SquareAxes( idVec3[3] axes, float mirror )` Makes three axes square to each other, each giving way as much as the others, and one unit long. Flat or inverted cells get a valid turn too, so that they unfold again.
 - variable `idCVar g_tearDangle` how much torn flesh stays dangling from the body by a strand (0 = all of it falls off)
 - constant `static const float FLESH_PULL` of a strand while the piece is torn off, 1/s^2
 - constant `static const float FLESH_RADIUS` of a corner against the level
@@ -623,43 +621,63 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const int SWING_TIME` ms that dangling flesh swings at most after what it hangs on has moved
 - cvar `g_tearStretch "1"` how far flesh stretches before it splits: lower = small lumps, higher = long strips and big flaps
 - cvar `g_tearWobble "1"` how soft torn flesh is: 0.2 = like rubber, 1 = flesh, 3 = jelly
-- method `bool idTornFlesh::Homes( idVec3 &out )` False when the piece has nothing to hang on any more.
+- method `bool idTornFlesh::Hinge( void )` The side it hangs on while it is loose. false = nothing to hang on.
 - method `bool idTornFlesh::Hook( idVec3 &out )` Where the strand holds on now. False when there is nothing left to hang on.
 - method `bool idTornFlesh::IsNear( const idVec3 &point ) const`
+- method `bool idTornFlesh::SkinCorner( const softCorner_t &corner, const renderEntity_t *re, idVec3 &world ) const`
+- method `const renderEntity_t *idTornFlesh::BodyPose( void ) const` what it hangs on as it is now, NULL when that is gone
+- method `float idTornFlesh::HangLength( void ) const`
 - method `idTornFlesh::idTornFlesh( void )`
 - method `idTornFlesh::~idTornFlesh( void )`
 - method `idVec3 idTornFlesh::CellCenter( int cell ) const`
-- method `idVec3 idTornFlesh::Center( void ) const`
-- method `idVec3 idTornFlesh::StrandEnd( int cell, bool home ) const`
 - method `int idTornFlesh::Holding( void ) const`
 - method `static idClass *idTornFlesh::CreateInstance( void )`
 - method `static idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, const softBody_t &soft, const carveHole_t &hole, const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force, bool burst, int kind )` Owns the model. ops are the holes the body had before this one. dir = the shot, in the world; off = torn off at once instead of hanging loose
+- method `static idTornFlesh *idTornFlesh::SpawnPiece( const idTypeInfo &type, idAnimatedEntity *body, idRenderModel *model, const carveHole_t &hole, const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir )` idTornFlesh::Create idTornFlesh::SpawnPiece Everything that doesn't depend on what the flesh is made of. Owns the model, also when it fails.
+- method `static void idTornFlesh::SquareAxes( idVec3[3] axes, float mirror )` Makes three axes square to each other, each giving way as much as the others, and one unit long. Flat or inverted cells get a valid turn too, so that they unfold again.
+- method `virtual bool idTornFlesh::Homes( idVec3 &out )` False when the piece has nothing to hang on any more.
 - method `virtual idTypeInfo *idTornFlesh::GetType( void ) const`
+- method `virtual idVec3 idTornFlesh::Center( void ) const`
+- method `virtual idVec3 idTornFlesh::SkinHome( void ) const` the middle of the skin of the piece, where it was on the body
+- method `virtual idVec3 idTornFlesh::StrandEnd( int s, bool home ) const`
+- method `virtual void idTornFlesh::Kick( const idVec3 &speed, float stray )` every cell in a direction of its own
+- method `virtual void idTornFlesh::Pose( const idVec3 &out )`
+- method `virtual void idTornFlesh::Push( const idVec3 &speed )`
+- method `virtual void idTornFlesh::Shatter( float share )` only this share of it still holds together
+- method `virtual void idTornFlesh::Shift( const idVec3 &move )`
+- method `virtual void idTornFlesh::Simulate( const idVec3 &out )` Position based dynamics: move everything, then put it right again as well as flesh of this softness does.
 - method `virtual void idTornFlesh::Think( void )`
+- method `virtual void idTornFlesh::Throw( const idVec3 &push, const idVec3 &lead, float stray )` one side comes off first
 - method `void idTornFlesh::CellAxes( int cell, idVec3[3] axes ) const` From the middle of one side of the cell to the middle of the other, as it is now
 - method `void idTornFlesh::Clusters( void )` Which corners are still one: those that a chain of whole faces holds together.
 - method `void idTornFlesh::Collide( const idVec3 &from, idVec3 &to )` Wet flesh sticks more than it slides.
+- method `void idTornFlesh::CountStill( float fastest, int age )` fastest = the longest way a point went in this frame, squared
 - method `void idTornFlesh::Dangle( idAnimatedEntity *from, jointHandle_t joint, const idVec3 &at, const idVec3 &out, bool skin )` Lets go of the wound with all strands but one, which stays on the body: it dangles from there for good, or until that part of the body is torn off too. at = world space; skin = it hangs in front of the skin, not from a stump
 - method `void idTornFlesh::LetGo( void )`
-- method `void idTornFlesh::Pose( const idVec3 &out )`
+- method `void idTornFlesh::PoseStrand( int s, const idVec3 &out, const idVec3 &center, idJointMat *mats, idBounds &bounds ) const`
 - method `void idTornFlesh::Restore( idRestoreGame *savefile )`
 - method `void idTornFlesh::Rip( const idVec3 &dir, float force, bool burst )`
 - method `void idTornFlesh::Save( idSaveGame *savefile ) const`
-- method `void idTornFlesh::SetPiece( idRenderModel *model )`
+- method `void idTornFlesh::SetPiece( idRenderModel *model, int numJoints )`
 - method `void idTornFlesh::Shake( const idVec3 &dir )` A hit on flesh that hangs loose
-- method `void idTornFlesh::Simulate( const idVec3 &out )` Position based dynamics: move everything, then put it right again as well as flesh of this softness does.
 - method `void idTornFlesh::Snap( int strand )`
+- method `void idTornFlesh::Splat( void )`
 - method `void idTornFlesh::Weld( idVec3 *values ) const` Corners that are one share the average
 
 ## neo/game_shared/Flesh.h (ours)
 
 - constant `const int MAX_DANGLING` a piece of flesh that is torn from a body, a soft body of its own. idTearManager ( Tear.h ) adds up the damage each area of a monster takes. When it is about half of what the area can take, the flesh there comes loose: it is cut out of the monster ( idCarveModel::Chunk ) but still hangs on one side of its wound, and sags and shakes with every step and hit. When the area has taken enough, it is ...
-- class `class idTornFlesh : idEntity` One piece of flesh, hanging on or torn off. Made by idTearManager.
+- constant `const int MAX_STRANDS`
+- class `class idTornFlesh : idEntity` One piece of flesh, hanging on or torn off. Made by idTearManager. With g_tearTetra the same piece is made of tetrahedra: idTetFlesh ( TetFlesh.h ) replaces what moves and draws the flesh, and shares how it hangs, rips off, dangles and sleeps.
 - typedef `typedef struct face_s idTornFlesh::face_t`
 - typedef `typedef struct strand_s idTornFlesh::strand_t`
 - method `bool idTornFlesh::Dangles( const idEntity *ent ) const`
 - method `bool idTornFlesh::HangsOn( const idEntity *ent ) const` true while it still hangs in the wound of ent
 - method `bool idTornFlesh::Used( int particle ) const`
+- method `virtual bool idTornFlesh::HasStrand( int s ) const`
+- method `virtual idMat3 idTornFlesh::StrandTurn( int s ) const`
+- method `virtual idVec3 idTornFlesh::StrandCenter( int s ) const`
+- method `virtual int idTornFlesh::NumStrands( void ) const` what the flesh is made of. A strand belongs to a cell here.
 - variable `static idEventFunc<idTornFlesh>[] idTornFlesh::eventCallbacks`
 - variable `static idTypeInfo idTornFlesh::Type`
 - member `bool idTornFlesh::hangSkin`
@@ -691,7 +709,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `jointHandle_t idTornFlesh::hangJoint`
 - member `jointHandle_t idTornFlesh::joint` out of the body, in the space of this joint
 - member `softBody_t idTornFlesh::soft`
-- member `strand_t[9] idTornFlesh::strands`
+- member `strand_t[14] idTornFlesh::strands`
 - constant `idTornFlesh::FLESH_DANGLING = 3` by one strand
 - constant `idTornFlesh::FLESH_FREE = 2`
 - constant `idTornFlesh::FLESH_LOOSE = 0` hangs in the wound
@@ -914,13 +932,14 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `g_bloodExitWounds "1"` blood spurts out of the far side of a body, where the shot leaves it (0 = out of the side that was hit)
 - cvar `g_bloodKinds "1"` spiders bleed green, and lost souls just explode, without blood, wounds or pieces (0 = all monsters bleed red)
 - cvar `g_bodyBlood "1"` how much blood runs down bodies from their wounds and stains skin and clothes, living or dead (0 = only a streak where liquid blood touches a dead body)
-- cvar `g_gore "3"` amount of 3D blood: 0 = original blood effects, 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood
+- cvar `g_gore "3"` how much gore there is, blood, wounds and guts: 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x
 - method `bool idGoreManager::AddBodyTrail( idEntity *ent, const idVec3 &from, const idVec3 &to, float width, float length, int delay, bloodKind_t kind )` Blood starts to run where the line from..to meets the skin
 - method `bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length, bloodKind_t kind )` The picture of a streak projected onto the model: s across the streak, t from its top (0) down the body (1), along the world's down direction as seen from the shot.
 - method `bool idGoreManager::StepTrail( goreTrail_t &trail )` Returns false when the blood has come to its end
 - method `float idGoreManager::Amount( void ) const` 1, 2, 4, 8 or 16 times the standard amount of blood
 - method `float idGoreManager::CeilingReachSpeed( const idVec3 &origin, float minSpeed )` Launch speed that carries a drop from origin up to the ceiling above it (minSpeed when there is no ceiling within CEILING_RANGE).
 - method `idGoreManager::idGoreManager( void )`
+- method `int idGoreManager::Level( void ) const` g_gore: 0 = off, 1 = Standard to 5 = 16X. What it means for wounds is in GoreLevel.cpp
 - method `static bloodKind_t idGoreManager::BloodOf( const idEntity *ent )` What an entity bleeds. A def can say it with "blood_kind" "red", "green" or "none"; torn off pieces and guts carry the key of their monster. Everything that comes out of a body has to ask here.
 - method `static bloodKind_t idGoreManager::BloodOfArgs( const idDict &args )`
 - method `static bool idGoreManager::Enabled( void )`
@@ -979,6 +998,32 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idGoreManager::goreTrail_t::nextTime`
 - member `int idGoreManager::goreTrail_t::piece` ids of the last piece and the drop, see idRenderWorld::ProjectSkinOverlay()
 - member `jointHandle_t idGoreManager::goreTrail_t::joint`
+
+## neo/game_shared/GoreLevel.cpp (ours)
+
+- function `const goreLevel_t &GoreLevel( void )` the row of g_gore. With 0 there is no gore at all, see idTearManager::CanTear
+- variable `static const goreLevel_t[5] goreLevels` 16X has to stay all ones ( and the full counts ): it is the gore as it was before there were levels
+- constant `static const int NUM_GORE_LEVELS`
+
+## neo/game_shared/GoreLevel.h (ours)
+
+- typedef `typedef struct goreLevel_t goreLevel_t` Gore level One setting for all of the gore: g_gore, "Gore Amount" in the menu. Standard is a calm look of its own, in which a weapon marks a body where it hits and only the heavy ones take it apart. 2X, 4X and 8X are the steps up to 16X, where every factor is 1: the look all the g_tear* settings were made for. To tune a level, change its row in GoreLevel.cpp. Blood asks idGoreManager::Amount() ...
+- struct `struct goreLevel_t` Gore level One setting for all of the gore: g_gore, "Gore Amount" in the menu. Standard is a calm look of its own, in which a weapon marks a body where it hits and only the heavy ones take it apart. 2X, 4X and 8X are the steps up to 16X, where every factor is 1: the look all the g_tear* settings were made for. To tune a level, change its row in GoreLevel.cpp. Blood asks idGoreManager::Amount() ...
+- member `float goreLevel_t::boost` how much a shotgun or an explosion tears on top of its damage
+- member `float goreLevel_t::bullet` size of a hole a bullet makes
+- member `float goreLevel_t::dangle` how often flesh or a jaw stays hanging
+- member `float goreLevel_t::exit` how much wider it is on the way out
+- member `float goreLevel_t::gutsOnKill` chance that a killing shot into the body brings the guts out, without a tear
+- member `float goreLevel_t::hole` size of what a shotgun or an explosion tears out
+- member `float goreLevel_t::organs` chance that organs come out of a hole
+- member `float goreLevel_t::parts` how many pieces an explosion or the super shotgun makes of a body
+- member `float goreLevel_t::rip` ragged edges and strands along a cut
+- member `float goreLevel_t::speed` of the parts that fly off
+- member `float goreLevel_t::stretch` how far flesh stretches before it tears
+- member `float goreLevel_t::through` how much harder it is on top of that to blow a hole right through or a body in two
+- member `float goreLevel_t::toughness` damage it takes to tear flesh off or to break a bone
+- member `int goreLevel_t::gutStrands` at once, out of a belly that is open
+- member `int goreLevel_t::organsAtOnce`
 
 ## neo/game_shared/GoreSounds.cpp (ours)
 
@@ -1775,11 +1820,87 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idTearManager::Stroke( const idVec4 &line, int frames, bool pull )` tearCut, tearPull: the same for a line on the screen, in degrees from the middle, over some frames
 - method `void idTearManager::ThinkBlades( void )`
 
+## neo/game_shared/SoftTets.cpp (ours)
+
+- variable `static const int[4][3] faceNodes` the nodes of the face opposite of each node
+- constant `static const float COARSE_STEP`
+- constant `static const float MAX_NODE_SPEED`
+- constant `static const float SMALL_STEP` four of them in a frame of 60
+- constant `static const float TEAR_RUNS_ON` what a tear leaves of the strength next to it
+- constant `static const int MAX_SMALL_STEPS`
+- method `bool idSoftTets::Step( const float deltaTime, const idVec3 &gravity, const bool coarse )` moves everything, returns true when something tore. The caller stops nodes at walls
+- method `bool idSoftTets::Tear( void )` A face between two grains gives way when the flesh is stretched too far across it. What it was attached to is weaker then, so a tear runs on
+- method `idSoftTets::idSoftTets( void )`
+- method `idVec3 idSoftTets::Center( void ) const`
+- method `idVec3 idSoftTets::Point( const int tet, const float[4] weight ) const`
+- method `int idSoftTets::AddNode( const idVec3 &rest )` builds the body at rest, returns the index or -1 when it is full
+- method `int idSoftTets::AddTet( const int a, const int b, const int c, const int d, const int grain )`
+- method `void idSoftTets::Clear( void )`
+- method `void idSoftTets::Damp( const float amount )` Takes the speed out of the edges that get longer or shorter. Falling and turning stay as they are
+- method `void idSoftTets::Finish( const softMaterial_t &fromMaterial, const int seed )` call it once after the last tetrahedron. The seed makes every body tear differently
+- method `void idSoftTets::Gradient( const int tet, idVec3[3] columns ) const` columns are where the axes at rest point now, stretched
+- method `void idSoftTets::Shatter( const float chance, idRandom &random )` tears the faces between two grains, each with this chance
+- method `void idSoftTets::Solve( const softTet_t &tet, const float stretchGive, const float squashGive )` Two rules for each tetrahedron: it doesn't want to be longer, and it wants to keep its volume. The second one asks for a little more than the volume, which balances the first at rest. Both are solved together: one after the other, the two big pushes never cancel completely, and a body that lies still would start to turn by itself. give = how much a rule gives way, 0 = not at all
+- method `void idSoftTets::SplitNodes( void )` The tetrahedra around a node that no longer hang together through faces get a node of their own each
+- method `void idSoftTets::TearFace( const int tet, const int face )`
+- method `void idSoftTets::Weigh( void )`
+
+## neo/game_shared/SoftTets.h (ours)
+
+- typedef `typedef struct softMaterial_s softMaterial_t`
+- typedef `typedef struct softNode_s softNode_t`
+- typedef `typedef struct softTet_s softTet_t`
+- typedef `typedef struct softTie_s softTie_t`
+- constant `const int MAX_SOFT_NODES` a node on a tear is doubled
+- constant `const int MAX_SOFT_TETS` Soft Tets Something soft that stretches, then tears where it is pulled the hardest. No game code in here: TetFlesh.cpp fills torn flesh with this and draws it. The body is filled with tetrahedra. Each one resists being stretched and being squashed. They come in grains: a grain never breaks, but the faces between two grains give way when they are stretched too far. Muscle is strong along its ...
+- constant `const int MAX_SOFT_TIES`
+- class `class idSoftTets`
+- method `bool idSoftTets::IsWhole( const int source ) const` true while the node is still in one piece with all of its tetrahedra
+- member `int idSoftTets::numNodes`
+- member `int idSoftTets::numSources` nodes before anything was torn
+- member `int idSoftTets::numTets`
+- member `int idSoftTets::numTies`
+- member `int[320] idSoftTets::copies` how many nodes came from this one
+- member `softMaterial_t idSoftTets::material`
+- member `softNode_t[320] idSoftTets::nodes`
+- member `softTet_t[160] idSoftTets::tets`
+- member `softTie_t[16] idSoftTets::ties`
+- struct `struct softMaterial_s`
+- member `float softMaterial_s::damping` of the wobble, per second
+- member `float softMaterial_s::drag` of all movement, per second
+- member `float softMaterial_s::limitAcross`
+- member `float softMaterial_s::limitAlong` tears when stretched to this, 1 = at rest
+- member `float softMaterial_s::stiffness` against stretching, units^2 / s^2
+- member `float softMaterial_s::volume` against squashing, times stiffness
+- member `idVec3 softMaterial_s::fibre` direction at rest, one unit long
+- struct `struct softNode_s`
+- member `float softNode_s::mass`
+- member `idVec3 softNode_s::pos`
+- member `idVec3 softNode_s::start` where the last step began
+- member `idVec3 softNode_s::vel`
+- member `int softNode_s::source` the node this was split from, as numbered by AddNode
+- struct `struct softTet_s`
+- member `float softTet_s::volume`
+- member `float[4] softTet_s::limit` stretch at which that face tears, 0 = never
+- member `idVec3[4] softTet_s::shape` gradients of the four weights
+- member `short softTet_s::grain`
+- member `short[4] softTet_s::next` across the face opposite of node i, -1 = nothing or torn
+- member `short[4] softTet_s::node`
+- struct `struct softTie_s`
+- member `bool softTie_s::holds`
+- member `float softTie_s::slack` bends freely up to this length
+- member `float softTie_s::strength` 0 to 1, how much of the gap one small step closes
+- member `float[4] softTie_s::weight`
+- member `idVec3 softTie_s::target`
+- member `int softTie_s::tet` the point that is held
+
 ## neo/game_shared/Tear.cpp (ours)
 
 - function `static bool IsBlade( const idDict &damageDef )` The chainsaw, or whatever weapon has "tear_cut" "1" in its damage def
 - function `static bool IsShotgun( const idDict &damageDef )` Every damage def knows its own name. All shotguns of the game and Resurrection of Evil have it there.
 - function `static float BulletSize( float damage )` 9 to 20 damage: about as wide as a thumb
+- function `static float HoleSize( void )` of what tears flesh out
+- function `static int Parts( int num )` of a body that is blown apart
 - function `static void AddBodyName( idDict &args, const char *name )` "|a|b|" lists of body names; names can contain spaces
 - function `static void SetCarveBox( idDict &args, const char *bodyName, idBounds skin, int numVerts, bool empty )` The collision box for what is left of a bone: a bit smaller than the skin, like the boxes of the .af files, because the skin is round and a box is not.
 - variable `static const char *CUT_KEY` + name of the joint below the cut
@@ -1807,6 +1928,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `g_tearPellets "4"` a shotgun wound has the shape its pellets make: up to this many smaller holes around the big one, which is larger the closer the shot was. Limbs and bodies break where they are hit (-1 = one even hole, breaks through the middle; costs less)
 - cvar `g_tearPieces "128"` torn pieces of flesh that can lie around; the oldest one goes when there are more. Bodies and what came off them always stay
 - cvar `g_tearShotgun "3"` how much harder a close shotgun blast tears than its damage (1 = like any other weapon). A single pellet, from far away, gets nothing extra
+- cvar `g_tearTetra "0"` torn flesh is made of tetrahedra: it stretches, then rips where it is pulled the hardest; 0 = of 3 x 3 soft boxes
 - cvar `g_tearThread "1"` cut the meshes on a thread of their own (0 = in the frame of the hit, for debugging)
 - cvar `g_tearThrow "1"` how fast torn off parts fly along with the shot or away from the explosion
 - method `static idClass *idCarvedPiece::CreateInstance( void )` idCarvedPiece
@@ -1826,7 +1948,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `const idMaterial *idTearManager::FleshMaterial( const idDict &args )` What the inside of this body looks like. It comes with the gore pack (mods/d3remaster).
 - method `float idTearManager::FitPellets( idAnimatedEntity *ent, tearHit_t &hit, idList<idVec3> &strays )` Moves the hit to where most of the pellets are. The others become strays, world space. Returns how close together they all were: 1 = a full blast from point blank.
 - method `idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const idVec3 &dir, float push, int slit, const carveResult_t &result )` Both halves of the mesh are ready: makes two bodies of them. Owns the models.
-- method `idRenderModel *idTearManager::TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft )`
+- method `idRenderModel *idTearManager::TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft, tetraFlesh_t *tetra )`
 - method `idTearManager::idTearManager( void )`
 - method `int idTearManager::FindTask( const idEntity *ent ) const`
 - method `int idTearManager::PelletHoles( idAnimatedEntity *ent, const tearHit_t &hit, const idList<idVec3> &strays, carveHole_t *pits )` Small and deep, one for pellets that are next to each other. Returns how many.
@@ -2101,6 +2223,54 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idTearManager::tearTask_s::slit` STEP_SPLIT: the last one of the cut, -1 = a bone broke
 - member `int idTearManager::tearTask_s::step`
 - member `tearHit_t idTearManager::tearTask_s::hit`
+
+## neo/game_shared/TetFlesh.cpp (ours)
+
+- constant `static const float FLESH_DAMPING`
+- constant `static const float FLESH_STIFFNESS` it sags a little under its own weight
+- constant `static const float FLESH_VOLUME`
+- constant `static const float RESTING_MOVE` units a node next to a wall may want to move in a frame and still rest
+- constant `static const float RIP_TIE` how hard the wound holds on while a piece is torn off, for all of its grains:
+- constant `static const float RIP_TIE_HINGE` hardly at all on one side, hard on the other. It peels off and is drawn out
+- constant `static const float SKIN_RADIUS`
+- constant `static const float SPLAT_SPEED` units/s that the level has to take off a piece for it to be heard
+- constant `static const float STRETCH_ACROSS`
+- constant `static const float STRETCH_ALONG` how much longer it can get before it tears
+- method `bool idTetFlesh::StopAtWalls( const float deltaTime )` Returns true when it hit something hard enough to be heard
+- method `idTetFlesh::idTetFlesh( void )`
+- method `static idClass *idTetFlesh::CreateInstance( void )`
+- method `static idTetFlesh *idTetFlesh::CreateTetra( idAnimatedEntity *body, idRenderModel *model, const tetraFlesh_t &tetra, const carveHole_t &hole, const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force, bool burst, int kind )` see idTornFlesh::Create. Owns the model
+- method `virtual bool idTetFlesh::Homes( idVec3 &out )`
+- method `virtual idTypeInfo *idTetFlesh::GetType( void ) const`
+- method `virtual idVec3 idTetFlesh::SkinHome( void ) const`
+- method `virtual idVec3 idTetFlesh::StrandEnd( int s, bool home ) const`
+- method `virtual void idTetFlesh::Kick( const idVec3 &speed, float stray )` Every grain goes in a direction of its own, that is what pulls them apart
+- method `virtual void idTetFlesh::Pose( const idVec3 &out )` Every joint is a node as one grain sees it. As long as nothing tore there, all the grains around a node share it, and no gap shows between them. A grain that lost a node to its neighbour goes on as if the flesh there still moved along with it
+- method `virtual void idTetFlesh::Push( const idVec3 &speed )`
+- method `virtual void idTetFlesh::Shatter( float share )`
+- method `virtual void idTetFlesh::Shift( const idVec3 &move )`
+- method `virtual void idTetFlesh::Simulate( const idVec3 &out )`
+- method `virtual void idTetFlesh::Throw( const idVec3 &push, const idVec3 &lead, float stray )`
+- method `void idTetFlesh::FindTurns( void )`
+- method `void idTetFlesh::HangInWound( const idVec3 &out, const float deltaTime )` Loose flesh is held at the hinge, and sags further out of the wound on the other side the longer it hangs there
+- method `void idTetFlesh::Restore( idRestoreGame *savefile )` idTornFlesh::Restore came before this one and left the model to us
+- method `void idTetFlesh::Save( idSaveGame *savefile ) const`
+- method `void idTetFlesh::SetTies( void )` The strands: they hold each grain back while the piece is torn off, and snap one after the other. The last one of a piece that dangles bends but doesn't stretch
+
+## neo/game_shared/TetFlesh.h (ours)
+
+- class `class idTetFlesh : idTornFlesh` Tet Flesh A piece of torn flesh made of tetrahedra ( g_tearTetra ). idTornFlesh decides when it hangs loose, rips off, dangles and rests. This class moves the flesh with idSoftTets and poses the model that idCarveModel::FillTetra made of it. It stretches first. Then grains of flesh come off each other where the pull is the strongest, along the muscle rather than across it.
+- method `virtual bool idTetFlesh::HasStrand( int s ) const`
+- method `virtual idMat3 idTetFlesh::StrandTurn( int s ) const`
+- method `virtual idVec3 idTetFlesh::Center( void ) const`
+- method `virtual idVec3 idTetFlesh::StrandCenter( int s ) const`
+- method `virtual int idTetFlesh::NumStrands( void ) const`
+- variable `static idEventFunc<idTetFlesh>[] idTetFlesh::eventCallbacks`
+- variable `static idTypeInfo idTetFlesh::Type`
+- member `idMat3[160] idTetFlesh::turns` turns bind pose directions into the world
+- member `idSoftTets idTetFlesh::flesh`
+- member `idVec3[75] idTetFlesh::nodeHomes` not saved where the nodes would be if nothing had happened
+- member `tetraFlesh_t idTetFlesh::tetra`
 
 ## neo/game_shared/Watchers.cpp (ours)
 
