@@ -80,6 +80,7 @@ typedef struct carveJob_s {
 	// small holes of single pellets, in the same new model as ops[0]
 	int						numPits;
 	carveHole_t				pits[MAX_CARVE_PITS];
+	bool					onlyPits;		// ops[0] is one of them, see idCarveModel::PutOnSkin
 	int						numTies;		// strands of flesh to look for between both walls of a slit, or both halves
 } carveJob_t;
 
@@ -106,6 +107,8 @@ typedef struct carveResult_s {
 	int						numTies;
 	carveTie_t				ties[MAX_CARVE_TIES];
 	int						pits;			// one bit for each of them that hit something
+	carveHole_t				firstPit;		// ops[0] of a job with onlyPits and the others, as they were cut
+	carveHole_t				pitHoles[MAX_CARVE_PITS];
 	float					msec;			// work of the thread
 } carveResult_t;
 // End of Code Modification - Carving Thread

@@ -27,6 +27,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 static const int	MAX_CAP_JOINTS		= 8;		// joints a cap vertex follows at most
 static const int	MAX_SUBDIVISIONS	= 6;
+static const int	MAX_SMALL_SUBDIVISIONS = 9;		// for a bullet hole in a large triangle
 static const float	WELD_DIST			= 0.02f;	// rim points of neighbouring meshes closer than this are one
 static const float	FLESH_TILE			= 14.0f;	// units one repeat of the flesh texture covers
 static const int	MAX_SKELETON		= 768;		// Code Modification - Deep Cuts: with the extra joints
@@ -189,6 +190,21 @@ public:
 	// what NeedsSplit wants to know about a point: a vertex is part of many edges, and the noise takes time
 	idVec3 Place( const idVec3 &p ) const {
 		return hole ? ToUnit( p ) : idVec3( Height( p ), 0.0f, 0.0f );
+	}
+
+	// A hole can be smaller than the triangle it is in and touch none of its edges. Where in there is its middle?
+	bool Inside( const idVec3 &qa, const idVec3 &qb, const idVec3 &qc, float &b, float &c ) const {
+		if ( !hole || hole->rag != 0.0f ) {
+			return false;
+		}
+		const idVec3 e1 = qb - qa, e2 = qc - qa, n = e1.Cross( e2 );
+		const float area = n.LengthSqr();
+		if ( area < 1e-8f || Square( qa * n ) >= nearDist * nearDist * area ) {
+			return false;
+		}
+		b = -( qa.Cross( e2 ) * n ) / area;
+		c = -( e1.Cross( qa ) * n ) / area;
+		return b > 0.01f && c > 0.01f && b + c < 0.99f;
 	}
 
 	bool NeedsSplit( const idVec3 &a, const idVec3 &b, const idVec3 &qa, const idVec3 &qb, float wFar, float wOther ) const {
@@ -441,7 +457,8 @@ void idCarveModel::Subdivide( idCarveMesh &mesh, idList<idVec3> &pos, idList<flo
 		place[v] = field.Place( pos[v] );
 	}
 
-	for ( int pass = 0; pass < MAX_SUBDIVISIONS; pass++ ) {
+	const int most = field.hole && field.maxEdge < 1.0f ? MAX_SMALL_SUBDIVISIONS : MAX_SUBDIVISIONS;
+	for ( int pass = 0; pass < most; pass++ ) {
 		idEdgeVerts edgeVerts;
 		out.SetNum( 0, false );
 		bool split = false;
@@ -469,6 +486,29 @@ void idCarveModel::Subdivide( idCarveMesh &mesh, idList<idVec3> &pos, idList<flo
 					edgeVerts.Add( a, b, m[e] );
 				}
 				num++;
+			}
+			float b, c;
+			if ( num == 0 && field.Inside( place[v[0]], place[v[1]], place[v[2]], b, c ) && ( pos[v[1]] - pos[v[0]] ).LengthSqr() + ( pos[v[2]] - pos[v[0]] ).LengthSqr() > 2.0f * Square( field.maxEdge ) ) {
+				// a corner in there: the neighbours don't notice, and the next pass has edges to split
+				const int side = LerpVert( mesh, v[0], v[1], b / ( 1.0f - c ) );
+				const int middle = LerpVert( mesh, side, v[2], c );
+				for ( int i = 0; i < 2; i++ ) {
+					const float t = i ? c : b / ( 1.0f - c );
+					const int from = i ? side : v[0], to = i ? v[2] : v[1];
+					pos.Append( pos[from] + ( pos[to] - pos[from] ) * t );
+					place.Append( field.Place( pos[ pos.Num() - 1 ] ) );
+					if ( haveWeights ) {
+						wFar.Append( wFar[from] + ( wFar[to] - wFar[from] ) * t );
+						wOther.Append( wOther[from] + ( wOther[to] - wOther[from] ) * t );
+					}
+				}
+				for ( int e = 0; e < 3; e++ ) {
+					out.Append( v[e] );
+					out.Append( v[( e + 1 ) % 3] );
+					out.Append( middle );
+				}
+				split = true;
+				continue;
 			}
 			SplitTri( v, m, num, out );
 			split |= num > 0;
@@ -1963,6 +2003,86 @@ static float ExitDistance( const idList<idVec3> &corners, const idVec3 &start, c
 		}
 	}
 	return best;
+}
+
+/*
+=====================
+idCarveModel::PutOnSkin
+
+The game knows where a shot hit in the pose of that moment and only one of the joints the skin there follows. Next to a
+bend that is a unit or more beside the skin of the bind pose, and a bullet hole is smaller than that: it cut nothing.
+Moves each hole to the nearest skin that faces the shot. In a wound, where flesh is nearer, it stays.
+=====================
+*/
+static idVec3 NearestOnTri( const idVec3 &p, const idVec3 &a, const idVec3 &b, const idVec3 &c ) {
+	const idVec3 ab = b - a, ac = c - a, ap = p - a, bp = p - b, cp = p - c;
+	const float d1 = ab * ap, d2 = ac * ap, d3 = ab * bp, d4 = ac * bp, d5 = ab * cp, d6 = ac * cp;
+	if ( d1 <= 0.0f && d2 <= 0.0f ) {
+		return a;
+	}
+	if ( d3 >= 0.0f && d4 <= d3 ) {
+		return b;
+	}
+	if ( d6 >= 0.0f && d5 <= d6 ) {
+		return c;
+	}
+	const float vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
+	if ( vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f ) {
+		return a + ab * ( d1 / ( d1 - d3 ) );
+	}
+	if ( vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f ) {
+		return a + ac * ( d2 / ( d2 - d6 ) );
+	}
+	if ( va <= 0.0f && d4 >= d3 && d5 >= d6 ) {
+		return b + ( c - b ) * ( ( d4 - d3 ) / ( ( d4 - d3 ) + ( d5 - d6 ) ) );
+	}
+	const float scale = 1.0f / ( va + vb + vc );
+	return a + ab * ( vb * scale ) + ac * ( vc * scale );
+}
+
+void idCarveModel::PutOnSkin( carveHole_t *const *holes, int num ) const {
+	const float REACH = 10.0f;
+	idList<float> best;
+	idList<idVec3> contact, move;
+	for ( int h = 0; h < num; h++ ) {
+		best.Append( Square( REACH ) );
+		contact.Append( holes[h]->center - holes[h]->axis[0] * ( holes[h]->extents.x * CARVE_PIT_DEPTH ) );
+		move.Append( vec3_origin );
+	}
+	for ( int m = 0; m < meshes.Num(); m++ ) {
+		const idCarveMesh &mesh = *meshes[m];
+		const bool skin = mesh.kind == CARVE_SKIN;
+		if ( skin && ( !mesh.capped || mesh.whole != CARVE_WHOLE_NO ) ) {
+			continue;
+		}
+		idList<idVec3> pos;
+		pos.SetNum( mesh.NumVerts() );
+		for ( int v = 0; v < mesh.NumVerts(); v++ ) {
+			pos[v] = VertPos( mesh, v );
+		}
+		for ( int t = 0; t < mesh.tris.Num(); t += 3 ) {
+			const idVec3 &a = pos[ mesh.tris[t] ], &b = pos[ mesh.tris[t + 1] ], &c = pos[ mesh.tris[t + 2] ];
+			const idVec3 normal = ( c - a ).Cross( b - a );		// front faces are clockwise
+			const float area = normal.LengthSqr();
+			if ( area < 1e-10f ) {
+				continue;
+			}
+			for ( int h = 0; h < num; h++ ) {
+				const float side = normal * holes[h]->axis[0];
+				if ( Square( normal * ( contact[h] - a ) ) >= best[h] * area || ( skin && side >= 0.0f ) ) {
+					continue;
+				}
+				const idVec3 way = NearestOnTri( contact[h], a, b, c ) - contact[h];
+				if ( way.LengthSqr() < best[h] ) {
+					best[h] = way.LengthSqr();
+					move[h] = skin ? way : vec3_origin;
+				}
+			}
+		}
+	}
+	for ( int h = 0; h < num; h++ ) {
+		holes[h]->center += move[h];
+	}
 }
 
 /*

@@ -2524,6 +2524,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_tearSag", "How Far Cut Halves Hang Open", OT_FLOAT, 0.2f, 3.0f ),
 	CVarOption( "g_tearRip", "Ripped Cuts With Strands (0 = clean)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_tearBullets", "Bullet Hole Size (0 = bullets tear out chunks)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_tearExit", "Exit Wounds, Times The Entry Wound (0 = none)", OT_FLOAT, 0.0f, 5.0f ),
 	CVarOption( "g_tearPellets", "Small Holes Around Shotgun Wounds (-1 = one even hole)", OT_INT, -1.0f, 5.0f ),
 	CVarOption( "g_tearMouse", "Test Mode: Left Mouse Button Cuts, Right One Pulls", OT_BOOL ),
 	CVarOption( "g_tearSize", "Size Of Torn Pieces", OT_FLOAT, 0.5f, 2.0f ),
