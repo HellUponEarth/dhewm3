@@ -163,7 +163,8 @@ typedef struct {
 	idBounds		bounds;
 	uint64_t		freedSerial;	// frame that freed it; ranges return once that frame finished
 	// Code Modification - Cluster LOD
-	uint32_t		lodTicket;		// names the mesh for the thread that makes its levels, 0 = none wanted
+	uint32_t		lodTicket;		// names the mesh for the thread that makes its meshlets and levels, 0 = none wanted
+	bool			clusterLod;		// levels wanted: whole mesh levels are not used
 	uint32_t		numFullMeshlets;	// > 0: the meshlets hold levels, the first ones are the full mesh
 	// End of Code Modification - Cluster LOD
 	float			texCoordArea;	// Code Modification - Opacity Micromaps: mean area of a triangle in the picture
@@ -655,7 +656,7 @@ void VK_AppendMeshlet( const void *verts, size_t stride, size_t numVerts, const 
 // Splits static geometry into meshlets (meshoptimizer): per meshlet the bounding sphere and normal cone for
 // culling, its vertex list and its triangles as packed 8 bit local indexes.
 // Code Modification - Texture Relief: apart from the upload, so that the relief's threads can do this part
-void VK_ComputeMeshlets( const void *verts, size_t numVerts, const uint32_t *indexes, size_t numIndexes, vkMeshletData_t &out ) {
+void VK_ComputeMeshlets( const void *verts, size_t numVerts, const uint32_t *indexes, size_t numIndexes, vkMeshletData_t &out, size_t stride ) {
 	out.meshlets.clear();
 	out.verts.clear();
 	out.tris.clear();
@@ -663,16 +664,16 @@ void VK_ComputeMeshlets( const void *verts, size_t numVerts, const uint32_t *ind
 	std::vector<meshopt_Meshlet> meshlets( maxMeshlets );
 	std::vector<unsigned int> meshletVertices( numIndexes );
 	std::vector<unsigned char> meshletTriangles( numIndexes );
-	const float *positions = (const float *)verts;		// idDrawVert::xyz is first
+	const float *positions = (const float *)verts;		// the position is first
 	size_t count = meshopt_buildMeshlets( meshlets.data(), meshletVertices.data(), meshletTriangles.data(), indexes, numIndexes,
-		positions, numVerts, sizeof( idDrawVert ), VK_MESHLET_MAX_VERTS, VK_MESHLET_MAX_TRIS, 0.25f );
+		positions, numVerts, stride, VK_MESHLET_MAX_VERTS, VK_MESHLET_MAX_TRIS, 0.25f );
 	if ( count == 0 ) {
 		return;
 	}
 	for ( size_t i = 0; i < count; i++ ) {
 		const meshopt_Meshlet &m = meshlets[i];
 		meshopt_optimizeMeshlet( &meshletVertices[m.vertex_offset], &meshletTriangles[m.triangle_offset], m.triangle_count, m.vertex_count );
-		VK_AppendMeshlet( verts, sizeof( idDrawVert ), numVerts, &meshletVertices[m.vertex_offset], m.vertex_count,
+		VK_AppendMeshlet( verts, stride, numVerts, &meshletVertices[m.vertex_offset], m.vertex_count,
 			&meshletTriangles[m.triangle_offset], m.triangle_count, out );
 	}
 }
@@ -884,6 +885,7 @@ static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *i
 	geo.owner = NULL;					// Code Modification - Growing Model Memory
 	geo.usedSerial = vkr.frameSerial;	// Code Modification - Growing Model Memory
 	geo.lodTicket = 0;			// Code Modification - Cluster LOD
+	geo.clusterLod = false;
 	geo.numFullMeshlets = 0;	// Code Modification - Cluster LOD
 	// Code Modification - Opacity Micromaps: the vertexes aren't kept on this side
 	double area = 0.0;
@@ -898,9 +900,9 @@ static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *i
 	return slot;
 }
 
-// Code Modification - Cluster LOD: the levels of a slot's mesh are ready: they replace its plain meshlets. Without room
-// for them the slot keeps what it has.
-void VK_Scene_SetClusterLod( int slot, uint32_t ticket, const vkMeshletData_t &data, uint32_t numFullMeshlets ) {
+// Code Modification - Cluster LOD: the meshlets of a slot's mesh are ready, or later its levels, which replace them. Without
+// room for them the slot keeps what it has.
+void VK_Scene_SetMeshlets( int slot, uint32_t ticket, const vkMeshletData_t &data, uint32_t numFullMeshlets ) {
 	if ( !vks.initialized || slot >= vks.slots.Num() || !vks.slots[slot].inUse || vks.slots[slot].lodTicket != ticket ) {
 		return;
 	}
@@ -1426,14 +1428,19 @@ static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 			// 86,000 triangles, again for each piece torn off it. The picture is the same either way.
 			const bool dynamicModel = surf->space && surf->space->hModel && surf->space->hModel->IsDynamicModel() != DM_STATIC;
 			// Stains of blood get no meshlets either: they are made in the middle of a fight, and lie flat on what is drawn anyway.
-			slot = VK_RegisterStatic( block, tri, verts, indexes, !dynamicModel && !( surf->dsFlags & DSF_PROJECTED_DECAL ) );
-			// Code Modification - Cluster LOD: drawn as it is until a thread has made the coarser versions of its pieces
-			if ( slot >= 0 && !dynamicModel && !VK_IsGBufferDecal( surf ) && VK_ClusterLod_Wanted( surf, tri->numIndexes ) ) {
+			const bool meshlets = !dynamicModel && !( surf->dsFlags & DSF_PROJECTED_DECAL );
+			// what fits into one meshlet is quicker made than copied for the thread
+			const bool onThread = meshlets && tri->numIndexes / 3 > VK_MESHLET_MAX_TRIS;
+			slot = VK_RegisterStatic( block, tri, verts, indexes, meshlets && !onThread );
+			// Code Modification - Cluster LOD: drawn as it is until a thread has made its meshlets, then the coarser versions of them
+			if ( slot >= 0 && onThread ) {
 				if ( ++vks.nextLodTicket == 0 ) {
 					vks.nextLodTicket = 1;
 				}
 				vks.slots[slot].lodTicket = vks.nextLodTicket;
-				VK_ClusterLod_Request( slot, vks.nextLodTicket, (const idDrawVert *)verts, tri->numVerts, (const uint32_t *)indexes, tri->numIndexes );
+				vks.slots[slot].clusterLod = !VK_IsGBufferDecal( surf ) && VK_ClusterLod_Wanted( surf, tri->numIndexes );
+				VK_ClusterLod_Request( slot, vks.nextLodTicket, (const idDrawVert *)verts, tri->numVerts, (const uint32_t *)indexes, tri->numIndexes,
+					vks.slots[slot].clusterLod );
 			}
 			// End of Code Modification - Cluster LOD
 			// End of Code Modification - Changing Meshes
@@ -1457,7 +1464,7 @@ static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 			}
 			// End of Code Modification - Texture Relief
 			// Code Modification - Cluster LOD: takes the place of the whole mesh levels
-			if ( vks.slots[slot].lodTicket && VK_ClusterLod_Enabled() ) {
+			if ( vks.slots[slot].clusterLod && VK_ClusterLod_Enabled() ) {
 				return VK_StaticGeometryIndex( slot );
 			}
 			// End of Code Modification - Cluster LOD

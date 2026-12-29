@@ -1324,7 +1324,7 @@ typedef struct {
 	std::vector<uint32_t>		verts;
 	std::vector<uint32_t>		tris;		// 3 packed 8 bit local indexes
 } vkMeshletData_t;
-void					VK_ComputeMeshlets( const void *drawVerts, size_t numVerts, const uint32_t *indexes, size_t numIndexes, vkMeshletData_t &out );
+void					VK_ComputeMeshlets( const void *drawVerts, size_t numVerts, const uint32_t *indexes, size_t numIndexes, vkMeshletData_t &out, size_t stride = sizeof( idDrawVert ) );
 // one cluster of a mesh with all it needs for culling, appended to out; any thread
 void					VK_AppendMeshlet( const void *drawVerts, size_t stride, size_t numVerts, const unsigned int *clusterVerts, unsigned int numClusterVerts,
 							const unsigned char *clusterTris, unsigned int numTris, vkMeshletData_t &out );
@@ -1350,14 +1350,14 @@ int						VK_PoseClusters_ViewJobs( void );
 void					VK_ClusterLod_Init( void );
 void					VK_ClusterLod_Shutdown( void );
 bool					VK_ClusterLod_Wanted( const drawSurf_t *surf, int numIndexes );
-// queues the work; ticket names the slot's current mesh (slots are reused)
-void					VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, int numVerts, const uint32_t *indexes, int numIndexes );
+// queues the plain meshlets, then the levels if wanted; ticket names the slot's current mesh (slots are reused)
+void					VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, int numVerts, const uint32_t *indexes, int numIndexes, bool levels );
 void					VK_ClusterLod_Cancel( uint32_t ticket );
-// render thread, once per frame: hands finished ones to VK_Scene_SetClusterLod
+// render thread, once per frame: hands finished ones to VK_Scene_SetMeshlets
 void					VK_ClusterLod_Collect( void );
 float					VK_ClusterLod_ViewScale( const viewDef_t *view, int renderWidth );
 bool					VK_ClusterLod_Enabled( void );
-void					VK_Scene_SetClusterLod( int slot, uint32_t ticket, const vkMeshletData_t &data, uint32_t numFullMeshlets );
+void					VK_Scene_SetMeshlets( int slot, uint32_t ticket, const vkMeshletData_t &data, uint32_t numFullMeshlets );
 // End of Code Modification - Cluster LOD
 // a mesh of its own in the static pools, not tied to a vertex cache block; -1 = no room
 int						VK_Scene_AddStaticMesh( const void *drawVerts, uint32_t numVerts, const uint32_t *indexes, uint32_t numIndexes,
