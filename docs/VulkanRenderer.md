@@ -181,6 +181,12 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkPTSpatial` / `r_vkPTSpatialSamples` / `r_vkPTSpatialRadius` | `1` / `4` / `16` | Spatial reservoir reuse: neighbors and their radius in pixels. |
 | `r_vkPTCache` | `1` | End paths in the world radiance cache where it has light. |
 | `r_vkPTRayLength` | `4096` | Longest indirect ray. |
+| `r_vkPTReuse` | `1` | Pixels share their paths of indirect light: 1 = ReSTIR GI, 2 = ReSTIR PT (smooth reflections and near hits too), 0 = every pixel keeps its own, as before. |
+| `r_vkPTReuseTemporal` / `r_vkPTReuseHistory` | `1` / `10` | Take last frame's path along; how many frames' worth of confidence it may have. |
+| `r_vkPTReuseCheck` | `4` | Every so many frames a ray checks that a kept path's hit is still there. |
+| `r_vkPTReuseNeighbors` / `r_vkPTReuseRadius` | `3` / `20` | Neighbors whose paths a pixel looks at (0 = none), and how many pixels away. |
+| `r_vkPTReuseRays` | `1` | Ask with rays which neighbors see the chosen path; 0 is faster and darkens corners. |
+| `r_vkPTReuseRoughness` / `r_vkPTReuseDistance` | `0.25` / `8` | Reflections at least this rough and hits at least this far (world units) are shared by their hit, the others by their random numbers (ReSTIR PT) or not at all (ReSTIR GI). |
 | `r_vkPTDenoise` / `r_vkPTFilterIterations` / `r_vkPTHistoryFrames` | `1` / `4` / `32` | Denoiser on/off, a-trous iterations, longest temporal history. |
 | `r_vkPTDiffuseAlpha` / `r_vkPTSpecularAlpha` | `0.05` / `0.1` | Least share of the new frame in the denoiser history. |
 | `r_vkPTPhiLuminance` / `r_vkPTPhiNormal` | `4` / `128` | Denoiser edge stopping: luminance tolerance in standard deviations, normal power. |
@@ -833,6 +839,18 @@ the temporal upscale brings the result to the output resolution. Subviews keep t
   grid cell with a shadow ray. The path ends in the world radiance cache of stage 7 when its cell has light
   (the cache holds several bounces, the idea of NVIDIA's SHaRC) or else the irradiance volumes.
   `r_vkPTBounces 2` adds one more diffuse bounce. Indirect radiance is clamped against fireflies.
+* **Shared light paths** (`r_vkPTReuse`): the indirect path goes into a reservoir, together with the path the same surface
+  kept last frame and those of 3 neighbors; the pixel shows the one chosen in proportion to the light it brings. Adapted
+  from [Lumen](https://github.com/yuphin/Lumen) by Yunus Can Cakir (MIT; not Epic's Lumen). ReSTIR GI connects a neighbor's
+  hit to this surface; ReSTIR PT also replays a neighbor's random numbers where that fails, on smooth surfaces and right
+  next to a wall. Hits scatter diffusely, so a path is kept as its first hit and the light that leaves it (32 bytes).
+  `pt_reuse_trace.comp` replaces `pt_trace.comp`, `pt_reuse_spatial.comp` follows it. A kept path's light is read again
+  from the radiance cache every frame. The neighbors' choice is not kept for the next frame: feeding on each other's choice ends in blotches.
+  It adds up to 4 short rays per pixel (does the pixel see the chosen hit, do the 3 neighbors), more where paths are
+  replayed, and 64 bytes per pixel (127 MB at 1080p), taken only while path tracing runs with it.
+  Measured on two levels with the software driver (320x180): the same average light as without it (within 3 percent for
+  ReSTIR GI), the bounce light flickers about 40 to 45 percent less after the denoiser, and the path tracing pass takes 1.8 (GI) to
+  2.1 (PT) times as long. ReSTIR PT was not clearly cleaner than GI there, hence the default. Not measured on a GPU yet.
 * **Our own ray reconstruction (denoiser)**, after SVGF (Schied et al. 2017): diffuse illumination (divided
   by the albedo, so texture detail isn't blurred) and specular radiance are filtered separately. Temporal
   accumulation with motion vectors, a history length and luminance moments per pixel (young histories take
