@@ -95,7 +95,8 @@ for people who want the original game.
 | What happens then; a new scare goes here | `game_shared/Scares.cpp` |
 | Subtitles and what is drawn over the HUD | `game_shared/RemasterHud.cpp` |
 | Supplies on and off the main path | `game_shared/RemasterExplore.cpp` |
-| Cloth, sway and bob of the view | `game_shared/Cloth.cpp`, `game_shared/ProcAnim.cpp` |
+| Cloth | `game_shared/Cloth.cpp` |
+| Monsters that flinch and breathe on top of their animations | `game_shared/ProcAnim.cpp` |
 
 ### Graphics
 
