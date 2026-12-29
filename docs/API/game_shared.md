@@ -711,8 +711,9 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game_shared/GlassPane.cpp (ours)
 
-- function `static void AddGlassFace( srfTriangles_t *tris, const idVec3 *xyz, const idVec2 *st, const int num, const idVec3 &normal, const dword color, const bool backSides )` A triangle or a four sided face, seen from the front.
-- function `static void SetGlassVert( idDrawVert &v, const idVec3 &xyz, const idVec2 &st, const idMat3 &tangents, const dword color )`
+- function `static void AddBrokenEdge( srfTriangles_t *tris, const idVec3 &a, const idVec3 &b, const idVec2 &stA, const idVec2 &stB, const idVec3 &normal, const dword color, const bool backSides )` The broken edge shows how thick the glass is.
+- function `static void AddCrack( srfTriangles_t *tris, const idVec3 &a, const idVec3 &b, const idVec3 &normal, const bool backSides )` Light from either side of the pane shows it, and the dark tint of the pane doesn't.
+- function `static void AddGlassQuad( srfTriangles_t *tris, const idVec3 *xyz, const idVec2 *st, const idVec3 &normal, const dword color, const bool backSides )`
 - variable `static const char *CRACK_MATERIAL` A crack scatters the light that reaches it: white paint, a lit picture that adds to what is behind it. The pictures made for glass take the dark tint of the pane and would leave nothing to see.
 - constant `static const float BLAST_SPEED` how fast an explosion throws them at most
 - constant `static const float CRACK_HALF_WIDTH`
@@ -720,66 +721,45 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const float MIN_PIECE_AREA` smaller ones are dust
 - constant `static const idVec2 CRACK_ST` on the paint, the middle of the picture is empty
 - constant `static const int CRACK_STEPS_PER_TIC` for all the glass of the level, about 1 ms each
-- constant `static const int FALLING_CLIP_ID` what stands is numbered from 0, what falls from here
 - constant `static const int MAX_FALLING_PIECES`
 - constant `static const int MAX_GLASS_PLANES`
 - constant `static const int MAX_WAITING_HITS`
-- constant `static const int PIECE_ALIVE_TIME`
-- constant `static const int PIECE_FADE_TIME`
 - method `bool idGlassPane::FindIntruder( idVec3 &point ) const` Someone coming through the pane while a force field of the level breaks it.
-- method `bool idGlassPane::Init( idEntity *owner, idPhysics_StaticMulti *ownerPhysics, const idRenderModel *model )` takes the undamaged model of the entity apart. False if it isn't made of flat panes
-- method `bool idGlassPane::Think( void )` false once all the glass is gone
+- method `bool idGlassPane::GetHull( const glassPlane_t &plane, const int pieceNum, idFixedWinding &hull ) const`
+- method `bool idGlassPane::Init( idBrittleFracture *owner, const idRenderModel *model )` takes the undamaged model of the entity apart. False if it isn't made of flat panes
+- method `bool idGlassPane::Think( void )` false if nothing is about to happen
 - method `idGlassPane::idGlassPane( void )`
 - method `idGlassPane::~idGlassPane( void )`
 - method `int idGlassPane::NearestPlane( const idVec3 &point ) const`
+- method `int idGlassPane::NumBrokenEdges( void ) const` the shards draw themselves, this is what is between them
 - method `void idGlassPane::AddBlast( void )` Puts the pushes of one blast together again. They all point away from the blast, so the place that is pushed most squarely is the one closest to it.
+- method `void idGlassPane::AddBrokenEdges( srfTriangles_t *tris, const renderEntity_t *renderEntity, const bool backSides ) const` For the same surface as the shards.
+- method `void idGlassPane::AddCracks( idRenderModel *model ) const`
 - method `void idGlassPane::AddHit( const idVec3 &point, const idVec3 &dir, const float radius, const float impulse, const float duration, const bool through, const float maxSpeed, const idVec3 &drift )`
-- method `void idGlassPane::AddMark( const idVec3 &center, const idPlane &s, const idPlane &t )` bullet mark from before the glass broke: s = x * plane, t = y * plane
-- method `void idGlassPane::AddSurfaces( idRenderModel *model, const float *shaderParms, const idMaterial *material, const idMaterial *markMaterial ) const`
-- method `void idGlassPane::ClipPieces( const glassPlane_t &plane, idList<idFixedWinding> &windings ) const` Joins the triangles of each piece into as few convex polygons as a simple search finds.
 - method `void idGlassPane::DropLoose( const int plane )` The cracks have stopped. What the frame doesn't hold falls, what it barely holds follows a little later.
-- method `void idGlassPane::DropPiece( const int plane, const int piece )`
-- method `void idGlassPane::Push( idEntity *pusher, const int id, const idVec3 &point, const idVec3 &impulse )` The game measures pushes to suit crates and bodies. For the glass only the kind of blow counts: how wide, how sudden, and roughly how hard.
-- method `void idGlassPane::Restore( idRestoreGame *savefile, idEntity *owner, idPhysics_StaticMulti *ownerPhysics )`
+- method `void idGlassPane::DropPiece( const int plane, const int piece )` It falls as a shard, and those are convex. A piece that is nearly convex keeps its outline, one that goes around a hole or a corner breaks up on the way.
+- method `void idGlassPane::GetConvexParts( const glassPlane_t &plane, const int pieceNum, idList<idFixedWinding> &windings ) const` Joins the triangles of a piece into as few convex polygons as a simple search finds. All corners stay, so that polygons next to each other meet without gaps.
+- method `void idGlassPane::Push( idEntity *pusher, const idVec3 &point, const idVec3 &impulse )` The game measures pushes to suit crates and bodies. For the glass only the kind of blow counts: how wide, how sudden, and roughly how hard.
+- method `void idGlassPane::Restore( idRestoreGame *savefile, idBrittleFracture *owner )` In savegame version 2 the pane kept bullet marks and falling pieces itself. They are read over: the pieces were only there for some seconds.
 - method `void idGlassPane::Save( idSaveGame *savefile ) const`
-- method `void idGlassPane::Touch( idEntity *other, const int id )` Broken glass doesn't stop anyone, so whoever walks into it has to clear it away.
-- method `void idGlassPane::UpdateClip( void )` Collision models for what still stands.
+- method `void idGlassPane::Touch( idEntity *other, const idVec3 &origin )` Broken glass doesn't stop anyone, so whoever walks into it has to clear it away.
+- method `void idGlassPane::UpdateShards( void )` What still stands, as shards.
 
 ## neo/game_shared/GlassPane.h (ours)
 
-- class `class idGlassPane` Glass Pane The glass of an idBrittleFracture once something has broken it. The entity still decides when glass may break, with which sound, and what that triggers. From the first blow on this class takes over: it turns blows into hits on the glass sheets, lets the cracks run over a few tics, drops what has come loose and keeps the collision models in step, so that shots, sight and sound go ...
-- typedef `typedef struct fallingPiece_s idGlassPane::fallingPiece_t`
-- typedef `typedef struct fallingVert_s idGlassPane::fallingVert_t`
+- class `class idGlassPane`
 - typedef `typedef struct glassHit_s idGlassPane::glassHit_t`
-- typedef `typedef struct glassMark_s idGlassPane::glassMark_t`
 - typedef `typedef struct glassPlane_s idGlassPane::glassPlane_t`
 - typedef `typedef struct glassPush_s idGlassPane::glassPush_t`
 - typedef `typedef struct looseSpot_s idGlassPane::looseSpot_t` a piece that hangs on for a moment
-- method `bool idGlassPane::IsActive( void ) const`
-- method `bool idGlassPane::IsChanged( void ) const`
-- method `const idBounds &idGlassPane::GetBounds( void ) const`
-- member `bool idGlassPane::active`
-- member `bool idGlassPane::changed`
-- member `bool idGlassPane::standing` our collision models have replaced the ones of the owner
-- member `idBounds idGlassPane::bounds`
-- member `idEntity *idGlassPane::self`
-- member `idList<fallingPiece_t *> idGlassPane::falling`
+- member `bool idGlassPane::standing` the shards are ours, not the ones the entity started with
+- member `idBrittleFracture *idGlassPane::self`
 - member `idList<glassHit_t> idGlassPane::hits` waiting for their turn
-- member `idList<glassMark_t> idGlassPane::marks`
 - member `idList<glassPlane_t *> idGlassPane::planes`
 - member `idList<glassPush_t> idGlassPane::pushes` parts of one blast
 - member `idList<looseSpot_t> idGlassPane::loose`
-- member `idPhysics_StaticMulti *idGlassPane::physicsObj` of the owner: what still stands
 - member `idRandom2 idGlassPane::random`
 - member `int idGlassPane::soundTime` of the last crash of glass
-- struct `struct idGlassPane::fallingPiece_s`
-- member `idList<fallingVert_t> idGlassPane::fallingPiece_s::rim` two per edge
-- member `idList<fallingVert_t> idGlassPane::fallingPiece_s::verts` three per triangle
-- member `idPhysics_RigidBody idGlassPane::fallingPiece_s::physicsObj`
-- member `int idGlassPane::fallingPiece_s::time`
-- struct `struct idGlassPane::fallingVert_s`
-- member `idVec2 idGlassPane::fallingVert_s::st`
-- member `idVec3 idGlassPane::fallingVert_s::xyz`
 - struct `struct idGlassPane::glassHit_s`
 - member `bool idGlassPane::glassHit_s::through`
 - member `float idGlassPane::glassHit_s::duration`
@@ -789,11 +769,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec2 idGlassPane::glassHit_s::point`
 - member `idVec3 idGlassPane::glassHit_s::drift`
 - member `int idGlassPane::glassHit_s::plane`
-- struct `struct idGlassPane::glassMark_s`
-- member `idPlane idGlassPane::glassMark_s::s`
-- member `idPlane idGlassPane::glassMark_s::t`
-- member `idVec3 idGlassPane::glassMark_s::center`
 - struct `struct idGlassPane::glassPlane_s`
+- method `idVec3 idGlassPane::glassPlane_s::Point( const idVec2 &xy ) const`
 - member `float idGlassPane::glassPlane_s::maxSpeed` of what the current hit breaks off
 - member `idGlassSheet idGlassPane::glassPlane_s::sheet`
 - member `idMat3 idGlassPane::glassPlane_s::axis` the glass lies in the first two, the third is its normal

@@ -6224,6 +6224,9 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/stb_image_write.h
 
+- typedef `typedef int[1] stb_image_write_test`
+- typedef `typedef struct stbi__write_context stbi__write_context`
+- typedef `typedef unsigned int stbiw_uint32`
 - typedef `typedef void (void *, void *, int) stbi_write_func`
 - function `int stbi_write_bmp( const char *filename, int w, int h, int comp, const void *data )`
 - function `int stbi_write_bmp_to_func( stbi_write_func *func, void *context, int w, int h, int comp, const void *data )`
@@ -6235,10 +6238,44 @@ Made by tools/api/api.py, see [README](README.md).
 - function `int stbi_write_png_to_func( stbi_write_func *func, void *context, int w, int h, int comp, const void *data, int stride_in_bytes )`
 - function `int stbi_write_tga( const char *filename, int w, int h, int comp, const void *data )`
 - function `int stbi_write_tga_to_func( stbi_write_func *func, void *context, int w, int h, int comp, const void *data )`
+- function `static FILE *stbiw__fopen( const char *filename, const char *mode )`
+- function `static int stbi__start_write_file( stbi__write_context *s, const char *filename )`
+- function `static int stbi_write_bmp_core( stbi__write_context *s, int x, int y, int comp, const void *data )`
+- function `static int stbi_write_hdr_core( stbi__write_context *s, int x, int y, int comp, float *data )`
+- function `static int stbi_write_jpg_core( stbi__write_context *s, int width, int height, int comp, const void *data, int quality )`
+- function `static int stbi_write_tga_core( stbi__write_context *s, int x, int y, int comp, void *data )`
+- function `static int stbiw__jpg_processDU( stbi__write_context *s, int *bitBuf, int *bitCnt, float *CDU, int du_stride, float *fdtbl, int DC, const unsigned short[256][2] HTDC, const unsigned short[256][2] HTAC )`
+- function `static int stbiw__outfile( stbi__write_context *s, int rgb_dir, int vdir, int x, int y, int comp, int expand_mono, void *data, int alpha, int pad, const char *fmt )`
+- function `static unsigned char stbiw__paeth( int a, int b, int c )`
+- function `static unsigned int stbiw__crc32( unsigned char *buffer, int len )`
+- function `static void stbi__end_write_file( stbi__write_context *s )`
+- function `static void stbi__start_write_callbacks( stbi__write_context *s, stbi_write_func *c, void *context )` initialize a callback-based context
+- function `static void stbi__stdio_write( void *context, void *data, int size )`
+- function `static void stbiw__encode_png_line( unsigned char *pixels, int stride_bytes, int width, int height, int y, int n, int filter_type, signed char *line_buffer )` @OPTIMIZE: provide an option that always forces left-predict or paeth predict
+- function `static void stbiw__jpg_DCT( float *d0p, float *d1p, float *d2p, float *d3p, float *d4p, float *d5p, float *d6p, float *d7p )`
+- function `static void stbiw__jpg_calcBits( int val, unsigned short[2] bits )`
+- function `static void stbiw__jpg_writeBits( stbi__write_context *s, int *bitBufP, int *bitCntP, const unsigned short *bs )`
+- function `static void stbiw__linear_to_rgbe( unsigned char *rgbe, float *linear )`
+- function `static void stbiw__putc( stbi__write_context *s, unsigned char c )`
+- function `static void stbiw__wpcrc( unsigned char **data, int len )`
+- function `static void stbiw__write1( stbi__write_context *s, unsigned char a )`
+- function `static void stbiw__write3( stbi__write_context *s, unsigned char a, unsigned char b, unsigned char c )`
+- function `static void stbiw__write_dump_data( stbi__write_context *s, int length, unsigned char *data )`
+- function `static void stbiw__write_flush( stbi__write_context *s )`
+- function `static void stbiw__write_hdr_scanline( stbi__write_context *s, int width, int ncomp, unsigned char *scratch, float *scanline )`
+- function `static void stbiw__write_pixel( stbi__write_context *s, int rgb_dir, int comp, int write_alpha, int expand_mono, unsigned char *d )`
+- function `static void stbiw__write_pixels( stbi__write_context *s, int rgb_dir, int vdir, int x, int y, int comp, void *data, int write_alpha, int scanline_pad, int expand_mono )`
+- function `static void stbiw__write_run_data( stbi__write_context *s, int length, unsigned char databyte )`
+- function `static void stbiw__writef( stbi__write_context *s, const char *fmt )`
+- function `static void stbiw__writefv( stbi__write_context *s, const char *fmt, va_list v )`
+- function `unsigned char *stbi_write_png_to_mem( const unsigned char *pixels, int stride_bytes, int x, int y, int n, int *out_len )`
+- function `unsigned char *stbi_zlib_compress( unsigned char *data, int data_len, int *out_len, int quality )`
 - function `void stbi_flip_vertically_on_write( int flip_boolean )`
 - variable `int stbi_write_force_png_filter`
 - variable `int stbi_write_png_compression_level`
 - variable `int stbi_write_tga_with_rle`
+- variable `static const unsigned char[64] stbiw__jpg_ZigZag` JPEG writer This is based on Jon Olick's jo_jpeg.cpp: public domain Simple, Minimalistic JPEG writer - http://www.jonolick.com/code.html
+- variable `static int stbi__flip_vertically_on_write`
 - macro `#define STBIWDEF`
 - macro `#define STBIW_ASSERT(x)`
 - macro `#define STBIW_EXTERN`
@@ -6271,6 +6308,11 @@ Made by tools/api/api.py, see [README](README.md).
 - macro `#define stbiw__zlib_huff4(n)`
 - macro `#define stbiw__zlib_huffa(b,c)`
 - macro `#define stbiw__zlib_huffb(n)`
+- struct `struct stbi__write_context`
+- member `int stbi__write_context::buf_used`
+- member `stbi_write_func *stbi__write_context::func`
+- member `unsigned char[64] stbi__write_context::buffer`
+- member `void *stbi__write_context::context`
 
 ## neo/renderer/stblib_impls.c
 

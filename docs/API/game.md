@@ -591,14 +591,19 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/game/BrittleFracture.cpp
 
 - variable `static const char *brittleFracture_SnapshotName`
+- constant `const int GLASS_ALIVE_TIME` there are fewer pieces, and they are worth looking at
+- constant `const int GLASS_FADE_START`
 - constant `const int SHARD_ALIVE_TIME`
 - constant `const int SHARD_FADE_START`
 - cvar `g_glassFracture "1"` breaking windows crack where the glass is overloaded, different every time. 0 = original shards. Takes effect on glass that isn't broken yet, single player only
 - method `bool idBrittleFracture::IsBroken( void ) const`
 - method `bool idBrittleFracture::StartGlass( void )` False if this pane has to break the original way.
 - method `bool idBrittleFracture::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView_t *renderView ) const`
+- method `dword idBrittleFracture::ShardColor( const shard_t *shard, const renderEntity_s *renderEntity ) const` NULL = glass that still stands.
 - method `idBrittleFracture::idBrittleFracture( void )`
 - method `idBrittleFracture::~idBrittleFracture( void )`
+- method `int idBrittleFracture::NumDroppedShards( void ) const`
+- method `shard_t *idBrittleFracture::CreateShard( idFixedWinding &w, const idVec3 &shardOrigin, const idMat3 &shardAxis )` The winding is relative to the given origin and axis.
 - method `static bool idBrittleFracture::ModelCallback( renderEntity_s *renderEntity, const renderView_t *renderView )`
 - method `static idClass *idBrittleFracture::CreateInstance( void )`
 - method `virtual bool idBrittleFracture::ClientReceiveEvent( int event, int time, const idBitMsg &msg )`
@@ -614,6 +619,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idBrittleFracture::Break( void )`
 - method `void idBrittleFracture::CreateFractures( const idRenderModel *renderModel )`
 - method `void idBrittleFracture::DropFloatingIslands( const idVec3 &point, const idVec3 &impulse, const int time )`
+- method `void idBrittleFracture::DropGlass( idFixedWinding &w, const idVec3 &normal, const idVec3 &velocity, const idVec3 &spin, const float mass )`
 - method `void idBrittleFracture::DropShard( shard_t *shard, const idVec3 &point, const idVec3 &dir, const float impulse, const int time )`
 - method `void idBrittleFracture::Event_Activate( idEntity *activator )`
 - method `void idBrittleFracture::Event_Touch( idEntity *other, trace_t *trace )`
@@ -623,9 +629,9 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idBrittleFracture::RemoveShard( int index )`
 - method `void idBrittleFracture::Restore( idRestoreGame *savefile )`
 - method `void idBrittleFracture::Save( idSaveGame *savefile ) const`
+- method `void idBrittleFracture::SetStandingShards( idList<idFixedWinding> &windings, const idList<int> &islands )` The cracks have moved: other shards for what is still in the frame. Bullet marks stay where they are.
 - method `void idBrittleFracture::Shatter( const idVec3 &point, const idVec3 &impulse, const int time, idEntity *pusher )` who pushed
 - method `void idBrittleFracture::Spawn( void )`
-- method `void idBrittleFracture::SwapShardsForGlass( void )` Nobody holds on to our clip models while we think, so this is the time to let them go.
 
 ## neo/game/BrittleFracture.h
 
@@ -648,7 +654,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float idBrittleFracture::minShatterRadius`
 - member `float idBrittleFracture::shardMass`
 - member `idBounds idBrittleFracture::bounds`
-- member `idGlassPane *idBrittleFracture::glass` takes over once the glass is broken, NULL = the shards above
+- member `idGlassPane *idBrittleFracture::glass`
 - member `idList<shard_t *> idBrittleFracture::shards`
 - member `idPhysics_StaticMulti idBrittleFracture::physicsObj` state
 - member `idStr idBrittleFracture::fxFracture`
@@ -1657,7 +1663,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `usercmd_t[32] idGameLocal::usercmds` client input commands
 - constant `static const float idGameLocal::msecPrecise` DG: unlike msec, msecPrecise remains constant (in the base game, in d3xp it might be scaled for slowmo) so it can be used when the correct time for multiple frames must be calculated, or when setting an int-timer for next frame (where it rounds down which is safe for that case) 16.66666
 - constant `static const int idGameLocal::INITIAL_SPAWN_COUNT`
-- constant `static const int idGameLocal::INTERNAL_SAVEGAME_VERSION` DG: added this for >= 1305 savegames. 2 = broken glass, bent doors
+- constant `static const int idGameLocal::INTERNAL_SAVEGAME_VERSION` DG: added this for >= 1305 savegames. 2 = broken glass, bent doors. 3 = glass as shards
 - struct `struct snapshot_s`
 - member `entityState_t *snapshot_s::firstEntityState`
 - member `int snapshot_s::sequence`

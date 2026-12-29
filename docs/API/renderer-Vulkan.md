@@ -450,6 +450,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_decalVolumesGroups "1"` r_decalVolumes: each 8x8 pixels drop the decals that don't reach them first. The picture is the same, 0 is only for comparing the speed
 - cvar `r_decalVolumesPerBlock "64"` r_decalVolumes: decals that a block of the view (32 pixels wide) can have, the newest are kept. Higher = no gaps in piles of blood, lower = a fixed cost for the worst pixel
 - cvar `r_decalVolumesRays "1"` r_decalVolumes: decals are in reflections and tint the bounce light
+- cvar `r_vkShowDecalBlocks "0"` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - struct `struct decalGrid_t` one of the two grids
 - member `const void *[6] decalGrid_t::setKey`
 - member `nvrhi::BindingSetHandle decalGrid_t::set`
@@ -1888,6 +1889,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Glass_BeginView( const viewDef_t *view, bool lit )` before the translucent surfaces of a view that was lit
 - function `void VK_Glass_Init( void )` Real-time reflections on glass (vk_glass.cpp, the front end's part is GlassReflections.cpp) after VK_Reflections_Init
 - function `void VK_Glass_Shutdown( void )`
+- variable `idCVar r_vkReflRayLength` length of the reflection rays (world units)
 - variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_glass.cpp:100:8) vkgl`
 - member `bool initialized`
 - member `const viewDef_t *view` the view that glass can be drawn in, NULL: none
@@ -2240,7 +2242,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked )` Takes the pieces that get a number out of the stacked decals, which are the first numStacked of the list, and the ones that are out of view.
 - function `void VK_LevelDecals_Init( void )` The level's own decals by number (vk_level_decals.cpp)
 - function `void VK_LevelDecals_Shutdown( void )`
-- variable `idCVar r_vkShowDecalBlocks` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - variable `static vkLevelDecals_t vkld`
 - constant `const int MAX_NUMBERS` of a byte: 0 is no decal, 255 stays free
 - constant `const uint32_t LEVEL_BUFFERS` binding numbers no other set of the material passes has
@@ -2897,7 +2898,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Material_DrawDebug( nvrhi::ICommandList *cmd )` r_vkShowGBuffer
 - function `void VK_Material_Init( void )` Materials (vk_material.cpp) Compute material evaluation from the visibility buffer into the G-buffer: 1. classify: 8x8 tiles -> per material type tile lists, VRCS shading rate per tile 2. one indirect dispatch per material type: reconstruct the pixel's triangle, interpolate its attributes with analytic gradients, evaluate the material (once per VRCS group), write the G-buffer and per pixel ...
 - function `void VK_Material_Shutdown( void )`
-- variable `idCVar r_vkLiquidBody` brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)
 - variable `static const char *[6] vkGBufferNames`
 - variable `static const nvrhi::Format[6] vkGBufferFormats`
 - variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_material.cpp:150:8) vkm`
@@ -3876,7 +3876,6 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkReflProbes "1"` reflection probes (ray traced captures)
 - cvar `r_vkReflRT "1"` ray traced reflections on smooth surfaces
 - cvar `r_vkReflRTRoughness "0.3"` roughest surface that gets ray traced reflections
-- cvar `r_vkReflRayLength "4096"` length of the reflection rays (world units)
 - cvar `r_vkReflResolution "2"` pixels per reflection ray along each side (1 = every pixel, 2 = a quarter of them)
 - cvar `r_vkReflTemporal "1"` temporal accumulation of the reflections
 - cvar `r_vkReflections "1"` reflections: screen space, ray traced on smooth surfaces, reflection probes (Vulkan, needs r_vkGI)
@@ -4357,6 +4356,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkFlesh "1"` wet film on the skin of monsters, on flesh and on eyes; with r_sss demons' skin also lets light through. 0 = off
 - cvar `r_vkKeepPoses "1"` keep posed monsters and their index lists on the graphics card until the pose changes; 0 = send and pose them in every frame
 - cvar `r_vkKeepScene "1"` Vulkan renderer: send only the parts of the surface tables that changed, and work out materials and shadow casters once per view
+- cvar `r_vkLiquidBody "0.28"` brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)
 - cvar `r_vkLiquidDepth "1.6"` blood and other decalTransmittance materials: how strongly their thickness darkens the surface below, 1 = as measured, higher = darker
 - cvar `r_vkLiquidGloss "0.12"` blood and other decalTransmittance materials: share of the light reflected when looked at straight on, 0 = the material's specular map (real blood: 0.022)
 - cvar `r_vkPackedVertexes "1"` Vulkan renderer: keep the vertexes of walls, props and monsters in 36 instead of 60 bytes (needs vid_restart)
