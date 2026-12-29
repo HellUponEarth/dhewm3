@@ -39,14 +39,16 @@ def gotcgate():
 
 # ---- truss girder (a_sgirder2)
 def sgirder2():
-    scale(1, 64); P = [ground(128, 64, 3.4)]
-    P += boxes([(0, 0, 128, 7, .2, 'paint', 0, .3), (0, 57.5, 128, 64, .2, 'paint', 0, .3)], -3.6, 128, 64)
-    for a, b in (((9, 6), (58, 59)), ((119, 6), (70, 59))):
-        P.append(beam(a, b, 11, -3.6, -1.1, 'paint', w2=.25)); P.append(beam(a, b, 4, -1.4, -.45, 'paint', w2=.2))
-        d = 1 if b[0] > a[0] else -1
-        P.append(slab([p2(*q) for q in ((a[0]-6*d, 5), (a[0]+21*d, 5), (a[0]+14*d, 15), (a[0]-1*d, 15))][::-d], -3.6, -.55, 'frame', .2, .2)); P.append(slab([p2(*q) for q in ((b[0]+6*d, 59.5), (b[0]-21*d, 59.5), (b[0]-14*d, 49), (b[0]+1*d, 49))][::-d], -3.6, -.55, 'frame', .2, .2))
-        P += bolts((a[0]+1*d, a[0]+7*d, a[0]+13*d), (10,), -.55, .8, .4); P += bolts((b[0]-1*d, b[0]-7*d, b[0]-13*d), (54,), -.55, .8, .4)
-    P += [slab(R(61.5, -4, 66.5, 68, 0), -.6, .55, 'frame', .2, .2), slab(R(-4, -4, 1, 68), -.6, .55, 'frame', .2, .2), slab(R(127, -4, 132, 68), -.6, .55, 'frame', .2, .2)]
+    """open truss: the original picture has holes and casts no shadow. Less than 1 deep, or the engine closes its rim"""
+    scale(1, 64); a = -.95; P = []
+    for y0, y1, e in ((-4, 7, 5.6), (57.5, 68, 58.9)):
+        P += [slab(R(-4, y0, 132, y1, 0), a, -.1, 'paint', w=0), slab(R(-4, min(e, y1 if y0 < 0 else y0), 132, max(e, y1 if y0 < 0 else y0), 0), a-.02, .35, 'paint', w=0)]
+    for (x0, y0), (x1, y1) in (((9, 4), (58, 60)), ((119, 4), (70, 60))):
+        d = 1 if x1 > x0 else -1; P += [beam((x0, y0), (x1, y1), 11, a+.1, -.35, 'paint', w2=.1), beam((x0, y0), (x1, y1), 4, a+.05, .2, 'paint', w2=.2)]
+        P.append(slab([p2(*q) for q in ((x0-6*d, 3), (x0+21*d, 3), (x0+14*d, 15), (x0-1*d, 15))][::-d], a+.03, .1, 'frame', .2, .2)); P.append(slab([p2(*q) for q in ((x1+6*d, 61), (x1-21*d, 61), (x1-14*d, 49), (x1+1*d, 49))][::-d], a+.03, .1, 'frame', .2, .2))
+        P += bolts((x0+1*d, x0+7*d, x0+13*d), (10,), .1, .8, .4); P += bolts((x1-1*d, x1-7*d, x1-13*d), (54,), .1, .8, .4)
+        rod = [(x0+27*d, 6), (x0+27*d, 11), (x0+31*d, 14), (128 if d > 0 else 64, 14)] if d < 0 else [(x0+27*d, 6), (x0+27*d, 11), (x0+31*d, 14), (64, 14)]
+        P.append(tube([rod[0], rod[1], rod[2], (64, 14)], .9, -.4, 'frame', 6, 6))
     return done('sgirder2', P, 128, 64)
 
 # ---- plain steel plate with eight bolts (stelabwafer1)
