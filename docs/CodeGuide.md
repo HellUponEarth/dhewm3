@@ -136,7 +136,7 @@ edit that file by hand. More in [VulkanRenderer.md](VulkanRenderer.md).
 | New kind of GUI window | `ui/Window.cpp`, `AllocWindow` |
 | How GUIs are drawn | `ui/DeviceContext.cpp` |
 | Sound volume, echo, streaming | `sound/snd_world.cpp`, `sound/snd_system.cpp` |
-| Ray traced sound | `sound/snd_raytrace.cpp` |
+| Ray traced sound | `sound/snd_raytrace.cpp`; the sound waves of a level, worked out beforehand: `sound/snd_wavebake.cpp`, `sound/snd_waves.cpp` |
 | Keys and gamepad | `sys/events.cpp`, `framework/KeyInput.cpp`, `framework/UsercmdGen.cpp` |
 
 ### Engine
@@ -151,6 +151,29 @@ edit that file by hand. More in [VulkanRenderer.md](VulkanRenderer.md).
 | Measuring speed | `framework/Benchmark.cpp`, `framework/FrameTimes.cpp` |
 | Studio's editors | `framework/studio/Studio.cpp`, `StudioFxEditor.cpp`, `StudioMaterialEditor.cpp` next to it |
 | Crash reports | `sys/crash_public.h`, [CrashReports.md](CrashReports.md) |
+
+## Before you write something new
+
+Most of what you need is here already, from id or from us. Search the list of everything the code has:
+
+```
+python3 tools/api/api.py find nearest point triangle
+```
+
+It looks in names and descriptions, and knows words that mean the same. The whole list is in [API](API/README.md).
+If one of id's classes does nearly what you want, extend it. A second system beside it has to be kept working twice.
+
+Shared pieces that are easy to miss:
+
+| What | Where |
+| --- | --- |
+| Small shader functions: brightness, random numbers, packing of normals | `renderer/Vulkan/shaders/math.glsl` |
+| Triangles of the scene, for shaders that trace rays | `renderer/Vulkan/shaders/scene_geometry.glsl` |
+| Work on a thread of its own, picked up when it is done | `renderer/Vulkan/vk_workerthread.h` |
+| Flesh that slides along walls, or hangs from a wound | `SlidePoint` and `WoundOrigin` of `idTearManager`, `game_shared/Tear.cpp` |
+| Bending an arm or a leg | `idIK::SolveTwoBones`, `game/IK.cpp` |
+
+After adding or renaming something, make the list again. [API](API/README.md) says how.
 
 ## How to add...
 
@@ -170,8 +193,8 @@ full of small ones to copy. Anything `Save` writes, `Restore` must read in the s
 **A script call.** An `idEventDef` and an `EVENT` line in the entity's `CLASS_DECLARATION`, then the line in
 `script/doom_events.script` in the pk4.
 
-**A source file.** Its line in `neo/CMakeLists.txt`, in both the `src_game` and the `src_d3xp` list if it is
-game code. Then run CMake again.
+**A source file.** Its line in `neo/CMakeLists.txt`, in `src_game_shared` if it is
+game code of ours. Then run CMake again.
 
 ## Style
 

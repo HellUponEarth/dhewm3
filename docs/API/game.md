@@ -1717,10 +1717,10 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/game/IK.cpp
 
 - method `bool idIK::IsInitialized( void ) const`
-- method `bool idIK::SolveTwoBones( const idVec3 &startPos, const idVec3 &endPos, const idVec3 &dir, float len0, float len1, idVec3 &jointPos )`
 - method `float idIK::GetBoneAxis( const idVec3 &startPos, const idVec3 &endPos, const idVec3 &dir, idMat3 &axis )`
 - method `idIK::idIK( void )`
 - method `idIK::~idIK( void )`
+- method `static bool idIK::SolveTwoBones( const idVec3 &startPos, const idVec3 &endPos, const idVec3 &dir, float len0, float len1, idVec3 &jointPos )` static, the hands of the wounded ( WoundReact.cpp ) use it without an idIK
 - method `virtual bool idIK::Init( idEntity *self, const char *anim, const idVec3 &modelOffset )`
 - method `virtual void idIK::ClearJointMods( void )`
 - method `virtual void idIK::Evaluate( void )`

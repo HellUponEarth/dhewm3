@@ -379,12 +379,14 @@ int idSoundWaves::LevelHash( const idRenderWorldLocal *rw ) {
 }
 
 /*
-====================
-idSoundWaveLoad
+===============================================================================
+
+	idSoundWaveLoad
 
 	Reads and unpacks a level's waves on a thread of its own. They are large, and the game would stand still
 	for half a second right after the loading screen otherwise.
-====================
+
+===============================================================================
 */
 class idSoundWaveLoad {
 public:

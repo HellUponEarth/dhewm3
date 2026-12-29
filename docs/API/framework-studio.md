@@ -195,7 +195,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void RefreshMaterialList( void )`
 - function `static void RefreshPrefabList( void )`
 - function `static void RegroupSelection( void )` Copies made by duplicate or prefab insertion get groups of their own
-- function `static void RenderAssetPreview( void )` Renders the selected model or particle system into a 256x256 corner of the frame and copies it into the "_studioPreview" image before the editor's main view is drawn over it.
 - function `static void ReplaceWorldBrushes( idStudioEntity *world, const idList<idStudioBrush> &brushes, const idList<int> &select )` Replaces the world's brush list and selects the given new indices
 - function `static void RequestAction( int action, const char *map )`
 - function `static void ResetViewsToStart( void )`
@@ -216,7 +215,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void StudioExit_f( const idCmdArgs &args )`
 - function `static void StudioLeave_f( const idCmdArgs &args )`
 - function `static void StudioPlayBuilt_f( const idCmdArgs &args )`
-- function `static void StudioPreviewImage( idImage *image )` The capture target exists from the start, so looking it up never tries to load a file of that name
 - function `static void Studio_f( const idCmdArgs &args )`
 - function `static void TransformEntity( idStudioEntity *ent, const studioXform_t &x )`
 - function `static void TransformWorldBrush( idStudioEntity *world, int b, const studioXform_t &x )`
@@ -363,8 +361,6 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool idStudioEditor::playFromCamera`
 - member `bool idStudioEditor::prefabAsGroup`
 - member `bool idStudioEditor::pressOnSelection`
-- member `bool idStudioEditor::previewReady`
-- member `bool idStudioEditor::previewWanted`
 - member `bool idStudioEditor::showBottom`
 - member `bool idStudioEditor::showInspector`
 - member `bool idStudioEditor::showOutliner`
@@ -388,9 +384,6 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float idStudioEditor::paintHardness`
 - member `float idStudioEditor::paintRadius`
 - member `float idStudioEditor::paintStrength`
-- member `float idStudioEditor::previewPitch`
-- member `float idStudioEditor::previewYaw`
-- member `float idStudioEditor::previewZoom`
 - member `float idStudioEditor::rightWidth`
 - member `float idStudioEditor::rotateSnap`
 - member `float idStudioEditor::splashRadius`
@@ -409,14 +402,13 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idList<studioMessage_t> idStudioEditor::messages`
 - member `idList<studioSel_t> idStudioEditor::selection`
 - member `idRandom idStudioEditor::fxRandom`
-- member `idRenderWorld *idStudioEditor::previewWorld`
 - member `idStr idStudioEditor::assetListFilter`
 - member `idStr idStudioEditor::assetSelected`
 - member `idStr idStudioEditor::goreMaterial`
 - member `idStr idStudioEditor::materialListFilter`
 - member `idStr idStudioEditor::pendingMap`
 - member `idStr idStudioEditor::playMap`
-- member `idStr idStudioEditor::previewModel`
+- member `idStr idStudioEditor::previewModel` the one it shows
 - member `idStrList idStudioEditor::assetModels`
 - member `idStrList idStudioEditor::entityClasses`
 - member `idStrList idStudioEditor::goreMaterials`
@@ -428,6 +420,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idStr[4] idStudioEditor::blendSlots` base, layer 1-3
 - member `idStudioDoc idStudioEditor::doc`
 - member `idStudioPaint idStudioEditor::paint` painting and previews (stage 4)
+- member `idStudioPreview idStudioEditor::assetPreview`
 - member `idStudioScene idStudioEditor::scene`
 - member `idVec3 idStudioEditor::drawEnd`
 - member `idVec3 idStudioEditor::drawStart`
@@ -456,11 +449,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idStudioEditor::pendingAction` what to do after "discard changes?" is answered
 - member `int idStudioEditor::playBuildTime`
 - member `int idStudioEditor::pressView` -2 none, -1 3D, 0..2 grid views
-- member `int idStudioEditor::previewStart`
-- member `qhandle_t idStudioEditor::previewEntity`
-- member `qhandle_t idStudioEditor::previewLight`
 - member `qhandle_t idStudioEditor::unlitLight`
-- member `renderEntity_t idStudioEditor::previewRent`
 - member `studioCamera_t idStudioEditor::cam`
 - member `studioDrag_t idStudioEditor::drag`
 - member `studioEditMode_t idStudioEditor::editMode` brush modeling (stage 2)

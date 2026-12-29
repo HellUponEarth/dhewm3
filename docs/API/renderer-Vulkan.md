@@ -327,14 +327,13 @@ Made by tools/api/api.py, see [README](README.md).
 - function `float VK_ClusterLod_ViewScale( const viewDef_t *view, int renderWidth )` Pixels one unit covers at distance 1, over the pixels an error may cover
 - function `static void VK_ClusterLod_Build( vkClusterJob_t &job )` Must not use common, idStr or the frame memory: it runs on the thread
 - function `static void VK_ClusterLod_LockBorders( const vkClusterJob_t &job, size_t numVerts, std::vector<unsigned char> &locks )` Vertexes on an open edge of the mesh: another surface may continue there, and it knows nothing of this one's levels
-- function `static void VK_ClusterLod_StopThread( void )`
-- function `static void VK_ClusterLod_Thread( void )`
+- function `static void VK_ClusterLod_Work( vkClusterJob_t &job )`
 - function `void VK_ClusterLod_Cancel( uint32_t ticket )` The mesh was freed (a level change frees them all): don't spend time on it. One already being worked on is thrown away by VK_Scene_SetClusterLod.
 - function `void VK_ClusterLod_Collect( void )` render thread, once per frame: hands finished ones to VK_Scene_SetClusterLod
 - function `void VK_ClusterLod_Init( void )`
 - function `void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, int numVerts, const uint32_t *indexes, int numIndexes )` queues the work; ticket names the slot's current mesh (slots are reused)
 - function `void VK_ClusterLod_Shutdown( void )`
-- variable `static vkClusterThread_s vkcThread`
+- variable `static idVkWorkerThread<vkClusterJob_t> clusterThread`
 - constant `const int VKC_FLOATS` position 3, texture coordinate 2, normal 3, color 4
 - cvar `r_vkClusterLod "1"` detailed walls, pipes and props are simplified piece by piece with distance (0 = always every triangle, or whole mesh levels)
 - cvar `r_vkClusterLodMinTriangles "512"` only meshes with at least this many triangles are cut into levels
@@ -349,13 +348,6 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t vkClusterJob_t::numFull`
 - member `uint32_t vkClusterJob_t::ticket`
 - member `vkMeshletData_t vkClusterJob_t::data` result
-- struct `struct vkClusterThread_s`
-- member `bool vkClusterThread_s::quit`
-- member `std::condition_variable vkClusterThread_s::wake`
-- member `std::deque<vkClusterJob_t *> vkClusterThread_s::todo`
-- member `std::mutex vkClusterThread_s::lock`
-- member `std::thread vkClusterThread_s::thread`
-- member `std::vector<vkClusterJob_t *> vkClusterThread_s::done`
 
 ## neo/renderer/Vulkan/vk_common.cpp
 
@@ -458,7 +450,6 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_decalVolumesGroups "1"` r_decalVolumes: each 8x8 pixels drop the decals that don't reach them first. The picture is the same, 0 is only for comparing the speed
 - cvar `r_decalVolumesPerBlock "64"` r_decalVolumes: decals that a block of the view (32 pixels wide) can have, the newest are kept. Higher = no gaps in piles of blood, lower = a fixed cost for the worst pixel
 - cvar `r_decalVolumesRays "1"` r_decalVolumes: decals are in reflections and tint the bounce light
-- cvar `r_vkShowDecalBlocks "0"` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - struct `struct decalGrid_t` one of the two grids
 - member `const void *[6] decalGrid_t::setKey`
 - member `nvrhi::BindingSetHandle decalGrid_t::set`
@@ -661,9 +652,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool VK_Embers_Enabled( void )`
 - function `static bool VK_Embers_Ensure( uint32_t count )` Grows the buffers to hold count embers (power of two)
 - function `static bool VK_Embers_IsBurning( const viewEntity_t *space, float now, float &burnAge )` Reads the render snapshot (viewEntity_t), the entityDef may be gone
-- function `static float VK_Embers_Random( uint32_t &state )`
 - function `static idImage *VK_EmberGlow( void )`
-- function `static uint32_t VK_Embers_Hash( uint32_t x )`
 - function `static void VK_EmberGlowImage( idImage *image )`
 - function `static void VK_Embers_Pass( nvrhi::ICommandList *cmd, void * )`
 - function `static void VK_GlowCapsuleImage( idImage *image )` A capsule 1 wide and 4 long (round ends in the first and last eighth of t), hot white in the middle; the GPU embers and sparks draw their streaks with it (glow_quad.glsl)
@@ -898,7 +887,6 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct vkInteraction_t vkInteraction_t` the old renderer's drawInteraction_t, reduced to what the forward pass needs
 - function `static nvrhi::IBindingSet *VK_ForwardSet( nvrhi::rt::IAccelStruct *tlas )`
 - function `static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull, int biasIndex, bool packed )` Additive, depth tested (less) without depth writes: the old renderer's translucent interaction state + packed
-- function `static uint32_t VK_ForwardTextureCode( idImage *image, idImage *fallback )` A 2D image as a bindless code; cube and 3D images (not valid here) become the fallback
 - function `static void VK_CopyVec4( float[4] dst, const idVec4 &v )`
 - function `static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindingSet *set )` RB_ARB2_DrawInteraction for the forward pass: one draw of the surface with one interaction
 - function `static void VK_SubmitInteraction( vkInteraction_t &din, nvrhi::IBindingSet *set )` RB_SubmittInteraction
@@ -1603,7 +1591,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_GI_RandomRotation( uint32_t seed, float[3][4] rows )` A uniformly distributed random rotation (Shoemake's quaternion method)
 - function `static void VK_GI_SceneItems( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas, bool surfaces )` The ray tracing world (instances, geometry, TLAS), the samplers and optionally the surface records
 - function `static void VK_GI_SetupPass( int index, const char *shader, vkGIFill_t fill, bool bindless )`
-- function `static void VK_GI_SurfaceItems( nvrhi::BindingSetDesc &d )`
 - function `static void VK_GI_SwapHistories( void )` What the last main view made was copied into the textures the next one reads as its history. Instead the two change places, and with them the binding sets, so none is made again. The resolved irradiance and its guide are still copied: the lighting and the reflections hold on to those.
 - function `static void VK_GI_TrackLights( const vkGIInputs_t &in, vkGIConstants_t &c )` The world boxes of lights that were switched, changed their brightness or moved within the last frames
 - function `static void VK_GI_UpdateLoad( void )` r_vkGIAuto: a step cheaper when the frames get long, back when they have been short for two seconds. It acts before dynamic resolution does (that starts at the full time), because fewer rays are harder to see than fewer pixels
@@ -1614,6 +1601,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_GI_Init( void )`
 - function `void VK_GI_LightGridItems( nvrhi::BindingSetDesc &desc )` The path tracer samples lights from the world light grid
 - function `void VK_GI_Shutdown( void )`
+- function `void VK_GI_SurfaceItems( nvrhi::BindingSetDesc &desc )` depth, ids and normals of the pixels (slots 1 to 3)
 - function `void VK_GI_WorldItems( nvrhi::BindingSetDesc &desc )` The reflection passes trace into the same world: the GI constants, the surface records, the irradiance volumes and the radiance cache at the GI shaders' slots
 - variable `static const char *const[26] vkgiStepNames` r_vkPassTimes and the benchmark show the steps inside the two GI passes. The timers are taken on the main thread (VK_GI_AddPasses) because the passes are recorded on workers; none while nobody measures
 - variable `static const float[4] vkgiProbeExtra` extra probes, as a share of the regular ones
@@ -2252,6 +2240,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked )` Takes the pieces that get a number out of the stacked decals, which are the first numStacked of the list, and the ones that are out of view.
 - function `void VK_LevelDecals_Init( void )` The level's own decals by number (vk_level_decals.cpp)
 - function `void VK_LevelDecals_Shutdown( void )`
+- variable `idCVar r_vkShowDecalBlocks` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - variable `static vkLevelDecals_t vkld`
 - constant `const int MAX_NUMBERS` of a byte: 0 is no decal, 255 stays free
 - constant `const uint32_t LEVEL_BUFFERS` binding numbers no other set of the material passes has
@@ -2496,6 +2485,8 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct vkViewConstants_t vkViewConstants_t` per view constants of the GPU-driven passes (std140); mirrors ViewConstants in shaders/scene.glsl
 - typedef `typedef void (*)(nvrhi::ICommandList *, void *) vkPassFunc_t`
 - function `const vkShaderBinary_t *VK_FindGeneratedShader( const char *name )` + packedInput, the variant of a vertex shader for vertexes from the scene pools
+- function `float VK_RandomFloat( uint32_t &state )` From 0 to 1. Not idRandom2: sparks and embers are worked out again every frame, on the graphics card too, and have to come out the same from the same seed.
+- function `uint32_t VK_Hash( uint32_t x )` lowbias32 (Chris Wellons), the same as Hash in glow_quad.glsl
 - variable `idCVar r_vkAsyncCompute` Vulkan renderer: run the async passes (TLAS, light grid, GI, particles) on a compute-only queue so they overlap the graphics passes; 0 runs them on the graphics queue (needs vid_restart)
 - variable `idCVar r_vkDevice` Vulkan renderer: index of the physical device to use, -1 picks the best one (needs vid_restart)
 - variable `idCVar r_vkHDROutput` send HDR to the monitor when it is in HDR mode: lamps, fire and sparks shine brighter than white, the rest of the picture stays as dark as it is
@@ -2906,6 +2897,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Material_DrawDebug( nvrhi::ICommandList *cmd )` r_vkShowGBuffer
 - function `void VK_Material_Init( void )` Materials (vk_material.cpp) Compute material evaluation from the visibility buffer into the G-buffer: 1. classify: 8x8 tiles -> per material type tile lists, VRCS shading rate per tile 2. one indirect dispatch per material type: reconstruct the pixel's triangle, interpolate its attributes with analytic gradients, evaluate the material (once per VRCS group), write the G-buffer and per pixel ...
 - function `void VK_Material_Shutdown( void )`
+- variable `idCVar r_vkLiquidBody` brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)
 - variable `static const char *[6] vkGBufferNames`
 - variable `static const nvrhi::Format[6] vkGBufferFormats`
 - variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_material.cpp:150:8) vkm`
@@ -3045,8 +3037,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static vkShape_t *VK_Shape_Get( const drawSurf_t *surf, int slot, const void *verts, int numVerts, const void *indexes, int numIndexes )` The shape of a slot's mesh, made when first needed. Static meshes are told apart by their indexes and positions; animated ones by their indexes and their model (their positions change every frame).
 - function `static void VK_Lod_Collect( void )` Render thread, once per frame: finished levels go into the static index pool
 - function `static void VK_Lod_Simplify( vkLodJob_t &job )` Simplified levels: each about half the triangles of the one before, borders locked (another surface or material continues there), position error plus a little texture coordinate and normal error moved off the render thread. It must not use common, idStr or the frame memory.
-- function `static void VK_Lod_StopThread( void )`
-- function `static void VK_Lod_Thread( void )`
 - function `static void VK_Shape_Free( vkShape_t *shape )`
 - function `static void VK_Shape_FreeAll( void )`
 - function `static void VK_Shape_RequestLods( vkShape_t *shape, const idDrawVert *verts, const glIndex_t *indexes, bool keepIndexes )`
@@ -3055,8 +3045,8 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Lod_FreeSlot( int slot )` The vertex cache freed a static slot and no frame reads it any more
 - function `void VK_Lod_Init( void )` Simplified levels of far away meshes (vk_meshlod.cpp)
 - function `void VK_Lod_Shutdown( void )`
+- variable `static idVkWorkerThread<vkLodJob_t> lodThread`
 - variable `static struct meshLodState_s vkl` named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two files that use the same variable name
-- variable `static vkLodThread_s vklThread`
 - constant `const int VK_MAX_LODS` what is learned about a mesh once, shared by every slot, entity and frame that draws the same index list over the same vertex layout
 - cvar `r_vkLodBuildsPerFrame "4"` most meshes handed to the simplifier thread per frame (spreads the copying when many meshes first go far)
 - cvar `r_vkLodMinTriangles "128"` meshes with fewer triangles are never simplified (r_vkMeshLod)
@@ -3077,7 +3067,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `std::unordered_map<uint64_t, vkShape_t *> meshLodState_s::shapes`
 - member `uint64_t meshLodState_s::lastFrame`
 - member `uint64_t meshLodState_s::lastSweep`
-- struct `struct vkLodJob_t` the simplifier runs on its own thread, because one large mesh takes longer than a whole frame may. A job owns copies of all it reads, so the mesh may go away meanwhile.
+- struct `struct vkLodJob_t` the simplifier runs on its own thread, because one large mesh takes longer than a whole frame may
 - member `bool vkLodJob_t::keepIndexes`
 - member `float[6] vkLodJob_t::lodError`
 - member `int vkLodJob_t::numLods`
@@ -3086,13 +3076,6 @@ Made by tools/api/api.py, see [README](README.md).
 - member `std::vector<uint32_t>[6] vkLodJob_t::lodIndexes`
 - member `uint32_t vkLodJob_t::numVerts`
 - member `uint64_t vkLodJob_t::key`
-- struct `struct vkLodThread_s`
-- member `bool vkLodThread_s::quit`
-- member `std::condition_variable vkLodThread_s::wake`
-- member `std::deque<vkLodJob_t *> vkLodThread_s::todo`
-- member `std::mutex vkLodThread_s::lock`
-- member `std::thread vkLodThread_s::thread`
-- member `std::vector<vkLodJob_t *> vkLodThread_s::done`
 - struct `struct vkShape_t`
 - member `bool vkShape_t::lodsPending` at the simplifier thread
 - member `bool vkShape_t::lodsTried`
@@ -3395,16 +3378,15 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_PoseClusters_Collect( void )`
 - function `static void VK_PoseClusters_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride )`
 - function `static void VK_PoseClusters_Retire( const vkPoseMesh_t &mesh )`
-- function `static void VK_PoseClusters_StopThread( void )`
-- function `static void VK_PoseClusters_Thread( void )` Must not use common, idStr or the frame memory
+- function `static void VK_PoseClusters_Work( vkPoseBuild_t &job )`
 - function `void VK_PoseClusters_BeginView( void )`
 - function `void VK_PoseClusters_Clear( void )` The index lists the clusters were made from are thrown away (vk_scene.cpp). Work under way is recognized by its ticket.
 - function `void VK_PoseClusters_Init( void )`
 - function `void VK_PoseClusters_PrepareView( nvrhi::IBuffer *dynamicVertices )` The view's buffers exist and it will be drawn
 - function `void VK_PoseClusters_Record( nvrhi::ICommandList *cmd )` In the scene upload pass, after skin.comp
 - function `void VK_PoseClusters_Shutdown( void )` The GPU scene's pools are gone or about to go
-- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_poseclusters.cpp:108:8) vkpc`
-- variable `static vkPoseThread_s vkpcThread`
+- variable `static idVkWorkerThread<vkPoseBuild_t> poseThread`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_poseclusters.cpp:97:8) vkpc`
 - member `bool initialized`
 - member `bool ready`
 - member `idVkRangeAllocator alloc`
@@ -3470,13 +3452,6 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct vkPosePush_t`
 - member `uint32_t vkPosePush_t::groupsPerRow`
 - member `uint32_t vkPosePush_t::numChunks`
-- struct `struct vkPoseThread_s`
-- member `bool vkPoseThread_s::quit`
-- member `std::condition_variable vkPoseThread_s::wake`
-- member `std::deque<vkPoseBuild_t *> vkPoseThread_s::todo`
-- member `std::mutex vkPoseThread_s::lock`
-- member `std::thread vkPoseThread_s::thread`
-- member `std::vector<vkPoseBuild_t *> vkPoseThread_s::done`
 
 ## neo/renderer/Vulkan/vk_post.cpp (ours)
 
@@ -3829,10 +3804,10 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_Refl_FillResolve( nvrhi::BindingSetDesc &d, int )`
 - function `static void VK_Refl_FillTrace( nvrhi::BindingSetDesc &d, int )`
 - function `static void VK_Refl_ForgetSets( void )`
-- function `static void VK_Refl_GBufferItems( nvrhi::BindingSetDesc &d )`
 - function `static void VK_Refl_ProbePass( nvrhi::ICommandList *cmd, void * )`
 - function `static void VK_Refl_SetupPass( int index, const char *shader, vkReflFill_t fill, bool bindless )`
 - function `static void VK_Refl_ViewPass( nvrhi::ICommandList *cmd, void * )`
+- function `void VK_Refl_GBufferItems( nvrhi::BindingSetDesc &desc )` these and albedo, specular, parameters (slots 5 to 7)
 - function `void VK_Reflections_Init( void )` after VK_GI_Init
 - function `void VK_Reflections_Shutdown( void )`
 - variable `static const int[3] VK_REFL_DIMS`
@@ -4241,7 +4216,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static nvrhi::BufferHandle VK_CreateSceneBuffer( const char *name, uint64_t bytes, uint32_t stride, bool vertex, bool index, bool uav )`
 - function `static uint32_t VK_DecalFlags( const drawSurf_t *surf )` What the decal volumes need to know
 - function `static uint32_t VK_PersistentId( uint32_t entity, uint32_t material )` The persistent id of a surface: entity, material and how many surfaces with that material the entity had before it in this view. Survives the per frame rebuild of drawSurfs and frame temporary geometry.
-- function `static uint32_t VK_TextureCode( idImage *image, idImage *fallback )`
 - function `static uint64_t VK_DepthKey( const drawSurf_t *surf )`
 - function `static uint64_t VK_PoolBytes( void )`
 - function `static vkGpuInstance_t VK_RayOnlyInstance( const drawSurf_t *surf, int geometry, uint32_t flags )` An instance that only rays see: something off screen that casts a shadow or is mirrored
@@ -4274,6 +4248,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out )`
 - function `static void VK_WriteSceneVertexes( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buffer, const idDrawVert *verts, size_t count, uint32_t first )`
 - function `uint32_t VK_SceneVertexBytes( void )` one vertex in the scene's pools
+- function `uint32_t VK_TextureCode( idImage *image, idImage *fallback )` loads an image, for the shaders' SampleTexture() and SampleLod(): table slot | sampler &lt;&lt; 24. fallback also stands in for cube maps
 - function `uint64_t VK_Scene_GeometryRefitKey( int geometry )` 0 = not a refittable geometry
 - function `uint64_t VK_Scene_GeometryRefitVersion( int geometry )` Identity of the skinned snapshot a refittable geometry was copied from; the same value next frame means the same vertexes
 - function `vkSceneStats_t &VK_Scene_MutableStats( void )` the visibility buffer fills in the visible count
@@ -4382,7 +4357,6 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkFlesh "1"` wet film on the skin of monsters, on flesh and on eyes; with r_sss demons' skin also lets light through. 0 = off
 - cvar `r_vkKeepPoses "1"` keep posed monsters and their index lists on the graphics card until the pose changes; 0 = send and pose them in every frame
 - cvar `r_vkKeepScene "1"` Vulkan renderer: send only the parts of the surface tables that changed, and work out materials and shadow casters once per view
-- cvar `r_vkLiquidBody "0.28"` brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)
 - cvar `r_vkLiquidDepth "1.6"` blood and other decalTransmittance materials: how strongly their thickness darkens the surface below, 1 = as measured, higher = darker
 - cvar `r_vkLiquidGloss "0.12"` blood and other decalTransmittance materials: share of the light reflected when looked at straight on, 0 = the material's specular map (real blood: 0.022)
 - cvar `r_vkPackedVertexes "1"` Vulkan renderer: keep the vertexes of walls, props and monsters in 36 instead of 60 bytes (needs vid_restart)
@@ -4594,8 +4568,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool VK_Sparks_Ensure( uint32_t count, nvrhi::rt::IAccelStruct *tlas )`
 - function `static float VK_Sparks_Interval( const vkSparkEmitter_t &e )` An emitter's bursts: every interval seconds (its own, 0.85 to 1.15 times the average) from its own phase up to 30% let an emitter wait almost 4 s between bursts, which read as "only one burst"; 15% keeps neighbouring emitters out of step without long gaps.
 - function `static float VK_Sparks_Phase( const vkSparkEmitter_t &e, float interval )`
-- function `static float VK_Sparks_Random( uint32_t &state )`
-- function `static uint32_t VK_Sparks_Hash( uint32_t x )`
 - function `static void VK_Sparks_Pass( nvrhi::ICommandList *cmd, void * )`
 - function `void VK_Sparks_AddLeaders( void )` A few sparks of every live burst, launched exactly as spark_sim.comp launches them, carry the light the burst casts along its way (vk_spark_lights.cpp)
 - function `void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass )` the main view: the live sparks of this frame's emitters, their flight pass after the TLAS build
@@ -4892,3 +4864,21 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::BufferHandle vkVTSlot_t::readback`
 - member `uint32_t vkVTSlot_t::capacity` texels
 - member `uint64_t vkVTSlot_t::serial` frame the feedback was written in
+
+## neo/renderer/Vulkan/vk_workerthread.h (ours)
+
+- class `class idVkWorkerThread` One thread that works through jobs in the order they come in, for work that may take longer than a frame (simplifying a mesh, splitting it into clusters). idJobSystem is for work that is waited for within the frame. A job is made with new and belongs to the thread from Add() until Finished() hands it back. It owns copies of all it reads, so the mesh may go away meanwhile. The work function ...
+- typedef `typedef void (*)(type &) idVkWorkerThread::work_t`
+- method `idVkWorkerThread::idVkWorkerThread<type>( work_t work )` idVkWorkerThread::idVkWorkerThread
+- method `type *idVkWorkerThread::Finished( void )` NULL if none is, delete it after use
+- method `void idVkWorkerThread::Add( type *job )` the first one starts the thread
+- method `void idVkWorkerThread::Cancel( match_t match )` the first waiting job for which match( job ) is true
+- method `void idVkWorkerThread::Run( void )`
+- method `void idVkWorkerThread::Stop( void )` throws all jobs away
+- member `bool idVkWorkerThread::quit`
+- member `std::condition_variable idVkWorkerThread::wake`
+- member `std::deque<type *> idVkWorkerThread::done`
+- member `std::deque<type *> idVkWorkerThread::todo`
+- member `std::mutex idVkWorkerThread::lock`
+- member `std::thread idVkWorkerThread::thread`
+- member `work_t idVkWorkerThread::work`

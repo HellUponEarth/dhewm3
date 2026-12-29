@@ -22,14 +22,14 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [framework-fluid](framework-fluid.md) | 3 | 24 |  |  |  | 74 |  | 238 | 36 | 1 |  |  |  |
 | [framework-miniz](framework-miniz.md) |  | 6 | 3 | 39 | 59 |  | 9 | 94 | 79 | 151 |  |  |  |
 | [framework-minizip](framework-minizip.md) |  | 13 |  | 25 | 60 |  | 1 | 98 |  | 47 |  |  |  |
-| [framework-studio](framework-studio.md) | 11 | 30 | 18 | 1 | 385 | 94 | 30 | 388 | 127 | 2 | 15 | 4 |  |
+| [framework-studio](framework-studio.md) | 11 | 30 | 18 | 1 | 383 | 94 | 30 | 379 | 127 | 2 | 15 | 4 |  |
 | [game](game.md) | 140 | 37 | 21 | 51 | 19 | 2357 | 266 | 1235 | 565 | 44 | 28 |  |  |
 | [game-ai](game-ai.md) | 13 | 12 | 5 | 17 | 18 | 395 | 10 | 243 | 193 | 11 | 4 |  |  |
 | [game-anim](game-anim.md) | 9 | 7 | 3 | 10 | 2 | 240 | 9 | 111 | 57 | 6 |  |  |  |
 | [game-gamesys](game-gamesys.md) | 10 | 7 |  | 9 | 93 | 214 | 232 | 61 | 3 | 24 | 29 | 106 |  |
 | [game-physics](game-physics.md) | 39 | 19 | 6 | 19 | 13 | 1117 | 44 | 443 | 109 | 14 |  |  |  |
 | [game-script](game-script.md) | 11 | 5 | 2 | 11 |  | 361 | 39 | 130 | 226 | 12 |  |  |  |
-| [game_shared](game_shared.md) | 32 | 68 | 9 | 60 | 73 | 618 | 79 | 803 | 330 | 1 | 93 |  |  |
+| [game_shared](game_shared.md) | 32 | 68 | 9 | 60 | 70 | 620 | 79 | 803 | 330 | 1 | 93 |  |  |
 | [game_shared-ecs](game_shared-ecs.md) | 3 | 4 | 1 | 5 | 11 | 22 | 8 | 33 | 8 |  | 3 |  |  |
 | [game_shared-physics](game_shared-physics.md) | 1 | 4 |  |  | 3 | 48 | 1 | 62 | 14 |  | 3 |  |  |
 | [idlib](idlib.md) | 28 | 11 | 2 | 10 | 81 | 722 | 39 | 192 | 49 | 142 |  |  |  |
@@ -38,9 +38,9 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [idlib-geometry](idlib-geometry.md) | 10 | 6 | 1 | 8 | 2 | 211 |  | 70 | 10 | 12 |  |  |  |
 | [idlib-hashing](idlib-hashing.md) |  | 2 |  | 5 | 17 |  | 2 | 6 |  | 26 |  |  |  |
 | [idlib-math](idlib-math.md) | 58 | 3 | 3 | 11 | 117 | 1370 | 36 | 170 | 51 | 337 | 1 |  |  |
-| [renderer](renderer.md) | 61 | 267 | 39 | 298 | 952 | 1124 | 676 | 2595 | 646 | 342 | 81 | 42 |  |
-| [renderer-Vulkan](renderer-Vulkan.md) | 7 | 212 | 4 | 174 | 1003 | 45 | 128 | 2336 | 480 | 16 | 347 | 4 |  |
-| [shaders](shaders.md) |  |  |  |  |  |  |  |  |  |  |  |  | 402 |
+| [renderer](renderer.md) | 61 | 266 | 39 | 295 | 920 | 1124 | 674 | 2591 | 646 | 342 | 81 | 42 |  |
+| [renderer-Vulkan](renderer-Vulkan.md) | 8 | 209 | 4 | 175 | 996 | 51 | 130 | 2325 | 480 | 16 | 345 | 4 |  |
+| [shaders](shaders.md) |  |  |  |  |  |  |  |  |  |  |  |  | 382 |
 | [sound](sound.md) | 34 | 56 | 4 | 73 | 152 | 393 | 62 | 673 | 127 | 91 | 16 | 7 |  |
 | [sys](sys.md) | 5 | 14 | 13 | 24 | 84 | 66 | 41 | 161 | 176 | 164 | 7 | 1 |  |
 | [sys-aros](sys-aros.md) |  |  |  |  | 72 | 11 |  |  |  | 14 |  |  |  |
@@ -56,4 +56,4 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [tools-compilers-roqvq](tools-compilers-roqvq.md) | 4 | 6 |  | 6 | 5 | 74 | 1 | 133 | 2 | 58 |  |  |  |
 | [tools-debugger](tools-debugger.md) | 2 |  | 1 |  | 5 | 30 | 4 | 26 | 19 | 6 |  |  |  |
 | [ui](ui.md) | 51 | 16 | 5 | 15 | 24 | 919 | 38 | 533 | 160 | 31 | 9 |  |  |
-| **All** | 699 | 1015 | 209 | 1122 | 4506 | 13572 | 2200 | 13106 | 4522 | 1900 | 715 | 280 | 402 |
+| **All** | 700 | 1011 | 209 | 1120 | 4462 | 13580 | 2200 | 13082 | 4522 | 1900 | 713 | 280 | 382 |

@@ -19,6 +19,10 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `bool FineEnough( vec4 sphere, float error, const vec4 rows[3], float scale )` True while a version of a piece is off by no more than the allowed pixels. The error is seen from the nearest point of the sphere, and the sphere and error of a coarser version always contain those of the finer ones, so every cluster of a piece comes to the same answer and exactly one version is drawn, without cracks.
 - shader function `void Append( uint instanceIndex, uint cluster, bool alpha )`
 
+## neo/renderer/Vulkan/shaders/common.glsl (ours)
+
+- shader function `vec4 Tex2D( ivec4 info, vec2 uv )`
+
 ## neo/renderer/Vulkan/shaders/decal.frag (ours)
 
 - shader function `vec4 SampleStage( uint code, const vec4 rows[2], vec2 st )`
@@ -43,7 +47,6 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `int TakeLast( inout uint bits[8] )` Takes the highest bit out of the set, -1 = it is empty
 - shader function `uint SortableFloat( float f )` Uints that sort like the floats
 - shader function `vec3 RestVertex( uint index )`
-- shader function `vec4 SampleDecal( uint code, const vec4 rows[2], vec2 st, vec2 dx, vec2 dy )`
 
 ## neo/renderer/Vulkan/shaders/decals_common.glsl (ours)
 
@@ -66,7 +69,6 @@ Made by tools/api/api.py, see [README](README.md).
 
 - shader function `vec2 TexCoordAt( vec2 pixel, vec3 eye, LevelDecal d )` Texture coordinates where the line of sight through a pixel meets the decal
 - shader function `vec3 PositionAt( vec2 ndc, float w )`
-- shader function `vec4 SampleDecal( uint code, const vec4 rows[2], vec2 st, vec2 dx, vec2 dy )`
 - shader function `void AddDecal( uint number, vec2 center, vec3 eye, inout DecalSurface surface )` One decal on top of what is there
 
 ## neo/renderer/Vulkan/shaders/decals_rays.glsl (ours)
@@ -153,13 +155,8 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `float ShaftVisibility( uvec3 f, vec3 target, uint mask )` How much of a light with shafts gets to a froxel. A blade's shadow is about as wide as a froxel, so a single ray made its edge a staircase: four, one in each quarter of the froxel. They move on every frame by a sequence that fills the quarter evenly (R3), the history adds them up; plain random numbers left blotches.
 - shader function `vec4 FroxelHistory( vec3 p )` Last frame's froxel at a world position, less than 0 in a: there is none
 
-## neo/renderer/Vulkan/shaders/forward_common.glsl (ours)
-
-- shader function `vec3 DecodeNormalMapTexel( vec4 texel )` Doom 3 normal maps keep x in alpha (RXGB)
-
 ## neo/renderer/Vulkan/shaders/forward_interaction.frag (ours)
 
-- shader function `vec2 TransformST( const vec4 rows[2], vec2 st )`
 - shader function `vec3 ObjectToWorldVector( vec3 v )`
 - shader function `vec3 SafeNormalize( vec3 v )`
 - shader function `vec4 Sample( uint code, vec2 uv )`
@@ -219,16 +216,6 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `float GasBlockExit( vec3 p, vec3 invDir, ivec3 block, float blockSize )` Distance along dir (world units) to where the ray leaves the block
 - shader function `vec3 GasShadedUV( uint slot, ivec3 block, vec3 cells )`
 
-## neo/renderer/Vulkan/shaders/gbuffer_debug.frag (ours)
-
-- shader function `vec3 DecodeNormal( vec2 e )`
-
-## neo/renderer/Vulkan/shaders/gbuffer_update.comp (ours)
-
-- shader function `vec2 EncodeNormal( vec3 n )`
-- shader function `vec2 OctWrap( vec2 v )`
-- shader function `vec3 DecodeNormal( vec2 e )`
-
 ## neo/renderer/Vulkan/shaders/ggx_vndf.glsl
 
 - shader function `of this software and associated documentation files(the "Software")`
@@ -240,15 +227,14 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `int LightGridCell( vec3 p )` Cell index of a world position in the finest cascade that holds it, -1 outside the grid
 - shader function `ivec2 ProbeTileOrigin( uint slot )` Top left texel of a probe's tile (border included) in the atlases
 - shader function `uint GridWorldCount( uint cell )` Where the light grid keeps a cell's number of lights of the surroundings
-- shader function `uint PcgHash( uint v )`
 - shader function `uint ProbeSlot( uint cascade, ivec3 coord )` Storage slot of a probe (toroidal: probes keep their data while the volume scrolls with the camera)
-- shader function `vec2 OctEncode( vec3 n )`
 - shader function `vec2 ProbeAtlasUV( uint slot, vec3 dir, vec2 atlasSize )`
-- shader function `vec3 OctDecode( vec2 e )`
 - shader function `vec3 ProbeOffset( uint cascade, int stateBits )`
 - shader function `vec3 ProbePosition( uint cascade, ivec3 coord )`
 - shader function `vec3 SampleIrradianceVolumes( vec3 p, vec3 n, vec3 viewDir )` Irradiance (cosine weighted average radiance) arriving at p around the normal n; DDGI's weighting: trilinear, a smooth backface term and a Chebyshev visibility test against the probe's distances the fog and the particles add light in display values and define GI_VOLUMES_FOR_DISPLAY; everybody else gets linear light
+- shader function `vec3 SphericalFibonacci( uint i, uint n )`
 - shader function `void CacheCell( vec3 p, vec3 n, out uint key, out uint bucket, out float size )` Cell of a world position: size doubles with every doubling of the distance past cacheParams2.y; the normal's dominant axis is part of the key, so the two sides of a thin wall don't share an entry
+- shader function `void CacheKey( ivec3 q, uint kind, out uint key, out uint bucket )` Where the entry of cell q is looked for. kind: the level and the side the surface faces, or whatever else has entries of its own.
 
 ## neo/renderer/Vulkan/shaders/gi_denoise.comp (ours)
 
@@ -257,12 +243,10 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/renderer/Vulkan/shaders/gi_probe_trace.comp (ours)
 
 - shader function `vec3 ProbeRayDirection( uint i )`
-- shader function `vec3 SphericalFibonacci( uint i, uint n )`
 
 ## neo/renderer/Vulkan/shaders/gi_probe_update.comp (ours)
 
 - shader function `ivec2 InteriorTexel( ivec2 t )` Interior texel (1..8) a border texel copies (the octahedral map continues mirrored across its edges)
-- shader function `vec3 SphericalFibonacci( uint i, uint n )`
 
 ## neo/renderer/Vulkan/shaders/gi_reference.comp (ours)
 
@@ -284,13 +268,11 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `uint CacheNeighbor( uint index, vec3 p, vec3 n, vec2 random )` An entry near p that has light, or index when there is none: a random step of up to half a cell blends the cells into each other over the frames instead of showing them as squares
 - shader function `uint PackAlbedo( vec3 c )` Stored in display values: 8 bits of a linear color would lose the dark ones
 - shader function `vec2 SceneVertexST( bool dynamicPool, uint v )`
-- shader function `vec2 TransformSTRows( const vec4 rows[2], vec2 st )`
 - shader function `vec3 CacheRadiance( uint index, out bool shaded )` Radiance leaving a hit towards the ray: the cache's when it has been shaded, else its emissive only
 - shader function `vec3 CacheRadianceSharp( uint index, SceneHit hit, out bool shaded )` The same light on the texture as it is at the hit: an entry holds one color for its whole cell, which is what bounce light needs, but in a mirror the pattern of the wall was missing
 - shader function `vec3 CosineDirection( vec3 n, vec2 u )` Cosine weighted direction around n from two uniform numbers
 - shader function `vec3 SceneVertexPosition( bool dynamicPool, uint v )`
 - shader function `vec3 UnpackAlbedo( uint c )`
-- shader function `vec4 SampleLod( uint code, vec2 uv, float lod )`
 - shader function `void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit )`
 
 ## neo/renderer/Vulkan/shaders/glass_reflect.frag (ours)
@@ -303,7 +285,6 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `vec3 PaneShine( vec3 through, vec3 mirrored )` The mirror image as it goes onto the picture. A window brings what is behind it along; for other panes the lit image has it, without the smoke and glass in between.
 - shader function `vec3 ScreenRadiance( vec3 p, out float coverage )` This frame's lit image at a world position; coverage falls to 0 at the edges of the screen and is 0 where something else is in front
 - shader function `vec4 QuadSum( vec4 v )`
-- shader function `void GlassCacheKey( ivec3 q, uint level, uint face, out uint key, out uint bucket )`
 
 ## neo/renderer/Vulkan/shaders/glass_reflect.vert (ours)
 
@@ -367,7 +348,6 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penumbra )` A shadow ray towards the light's disc, see LightPixel() every lamp has its own disc (l.origin.w), it was the same one for all + penumbra: the width of the half shadow here in world units
 - shader function `vec3 AOMultiBounce( float visibility, vec3 albedo )` Jimenez et al. 2016: light bouncing inside the occluded crease gives back some of what the visibility takes away, more for bright albedos (their cubic fit), so occlusion doesn't grey out light surfaces
 - shader function `vec3 GIIrradiance( ivec2 pixel, float w, vec3 n )` Cosine weighted average of the incoming radiance (E / pi) at a pixel: a joint bilateral upsample of the four nearest gather pixels (bilinear weights times view distance and normal similarity), then the SH for the normal. The coefficients already carry Y0 and Y1 (gi_gather.comp): E / pi = Y0 * c0 + 2 / 3 * Y1 * c1 . n
-- shader function `vec3 GIOctDecode( vec2 e )`
 - shader function `void ReadShadowMemory( ivec2 center )` Where the tile was last frame. Its own movement is unknown; the neighbours and the checks cover that.
 - shader function `void ReservoirAdd( vec4 color, uint light, float sum, inout float pick, inout vec4 pickedColor, inout uint pickedLight )` The budget: with more shadowed lights on a pixel than lc.shadow.w rays, the brightest ones (all but one ray) are traced as always. The last ray goes to one of the others, picked at random by brightness and weighted up by how unlikely the pick was, so the average over the frames TAA blends is the same light as with every ray. A pixel with no more lights than rays is lit exactly as before. ...
 - shader function `void WriteShadowMemory()`
@@ -378,13 +358,11 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `bool Broken( vec4 v )` Infinite or not a number. Everything that averages over time has to ask: one such value stays in an average for good, the blurs hand it to its neighbors, and walls turn white or black patch by patch. By the bits, as compilers may assume that isnan() is never true.
 - shader function `bool LightContains( Light l, vec4 p4 )` The light images are clamped, so a light whose images aren't black at their edges has a color at any distance. The light tiles and the light grid only list a light near its volume: without this test, whatever shares a tile or cell with the volume gets that light and its neighbors don't, which showed as bright 16 pixel steps on the far wall around everything standing in front of it.
 - shader function `float InterleavedGradientNoise( vec2 pixel, uint frame )` Interleaved gradient noise (Jimenez 2014): per pixel rotation of sample patterns
-- shader function `float LampOverlap( float shown, vec3 sum )` How many times the light of the linear sum the old sum shows: 1 for one lamp, 2 for two equal ones
+- shader function `float LampOverlap( float shown, vec3 sum )` How many times the light of the linear sum the old sum shows: 1 for one lamp, 2 for two equal ones. id's levels were lit with sums of display values, where two equal lamps show twice as bright as one; as amounts of light they show 1.4 times as bright. Rooms with many lamps came out a fifth darker than the level designers left them. This gives most of that back (lc.penumbra.w, r_vkLampOverlap), ...
 - shader function `float LampRadius( Light l, vec3 p )` The light's radius as a surface at p sees it. A lamp mostly hangs a few units off a wall or ceiling: seen from close up its disc must not reach into them, or their backs would shadow it.
-- shader function `float LightLuma( vec3 c )` id's levels were lit with sums of display values, where two equal lamps show twice as bright as one; as amounts of light they show 1.4 times as bright. Rooms with many lamps came out a fifth darker than the level designers left them. This gives most of that back (lc.penumbra.w, r_vkLampOverlap), evenly over a pixel, so the colours and shapes of the linear sum stay. Where one lamp shines alone, ...
 - shader function `float OverlapGain( float overlap, float arrived, float possible )` Arrived, possible: the light with and without the shadows
 - shader function `float ToLinear( float c )`
 - shader function `vec2 PixelToNdc( ivec2 pixel )`
-- shader function `vec3 DecodeNormal( vec2 e )`
 - shader function `vec3 ReconstructPosition( vec2 ndc, float w )` Clip x = row0 . p + w0.x, clip y = row1 . p + w0.y, clip w = row3 . p + w0.z: solved for p
 - shader function `vec3 ToDisplay( vec3 c )`
 - shader function `vec3 ToLinear( vec3 c )` Doom 3 multiplied and added the values of its textures and lights as they are stored, which is the gamma encoded scale of a monitor. A product survives that, a sum doesn't: two lamps of 0.5 gave 1.0, four times the light, so rooms with several lights burned out and surfaces fell off to black too early. The lighting passes convert each texture and light color where they read it, add up amounts ...
@@ -393,18 +371,11 @@ Made by tools/api/api.py, see [README](README.md).
 
 - shader function `Barycentrics ComputeBarycentrics( vec4 clip0, vec4 clip1, vec4 clip2, vec2 ndc, vec2 pixelToNdc )` clip: the three clip space vertexes; ndc: the pixel center; pixelToNdc: d(ndc) per pixel in x and y (y is negative: pixel rows go down, clip space y goes up). Barycentrics are linear in screen space when divided by w, so the 1/w weighted screen space barycentrics are interpolated and divided by the interpolated 1/w, for the pixel and for its right and lower neighbors.
 - shader function `Vertex LoadVertex( bool dynamicPool, uint vertexIndex )`
-- shader function `float Luminance( vec3 c )`
-- shader function `float VertexFloat( bool dynamicPool, uint index )`
-- shader function `uint GeometryIndex( bool dynamicPool, uint index )`
 - shader function `uvec3 TriangleVertexes( Cluster cluster, Geometry geo, uint tri )` The three vertexes (pool indexes) of triangle tri of a visibility buffer cluster entry
-- shader function `vec2 EncodeNormal( vec3 n )`
-- shader function `vec2 OctWrap( vec2 v )` Octahedral normal encoding into [0, 1]^2
-- shader function `vec2 TransformGradient( const vec4 rows[2], vec2 d )`
-- shader function `vec2 TransformST( const vec4 rows[2], vec2 st )` A stage's texture matrix applied to coordinates and to their gradients
-- shader function `vec3 DecodeNormal( vec2 e )`
-- shader function `vec3 DecodeNormalMap( vec4 texel )` Doom 3 normal maps keep x in alpha (RXGB), see interaction.vfp
+- shader function `vec2 TransformGradient( const vec4 rows[2], vec2 d )` TransformST for the difference between two coordinates
 - shader function `vec3 SafeNormalize( vec3 v )`
 - shader function `vec3 TransformVector( const vec4 rows[3], vec3 v )`
+- shader function `vec4 SampleStage( uint code, const vec4 rows[2], vec2 st, vec2 dx, vec2 dy )`
 - shader function `vec4 SampleTexture( uint code, vec2 uv, vec2 dx, vec2 dy )`
 - shader function `void StreamFeedbackWrite( uint slot, vec2 dx, vec2 dy )`
 
@@ -431,6 +402,18 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `uint MaterialType( Surface s )`
 - shader function `uint PackTile( uvec2 tile, uvec2 rate )` List entry: tile x | tile y &lt;&lt; 12 | ( rate x - 1 ) &lt;&lt; 24 | ( rate y - 1 ) &lt;&lt; 25
 - shader function `void UnpackTile( uint entry, out uvec2 tile, out uvec2 rate )`
+
+## neo/renderer/Vulkan/shaders/math.glsl (ours)
+
+- shader function `float Luminance( vec3 c )` Of a linear color
+- shader function `uint PcgHash( uint v )` A random number for v, the same one every time
+- shader function `vec2 EncodeNormal( vec3 n )` For the G-buffer, from 0 to 1
+- shader function `vec2 OctEncode( vec3 n )` From -1 to 1
+- shader function `vec3 DecodeNormal( vec2 e )`
+- shader function `vec3 DecodeNormalMap( vec4 texel )` Doom 3 normal maps keep x in alpha (RXGB), see interaction.vfp
+- shader function `vec3 OctDecode( vec2 e )`
+- shader function `vec3 OctUnfold( vec2 e )` The point on the octahedron, not normalized
+- shader function `void Basis( vec3 n, out vec3 t, out vec3 b )` Two directions that stand at right angles on n and on each other
 
 ## neo/renderer/Vulkan/shaders/micromap_bake.comp (ours)
 
@@ -472,8 +455,8 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/Vulkan/shaders/post_common.glsl (ours)
 
-- shader function `float Luminance( vec3 c )`
 - shader function `float PostNoise( vec2 pixel, float frame )` Interleaved gradient noise (Jimenez 2014)
+- shader function `ivec2 RenderPixel( vec2 u )` Render resolution pixel of an output uv of the view (the scene is in the corner at render resolution)
 - shader function `vec3 RGBToYCoCg( vec3 c )`
 - shader function `vec3 YCoCgToRGB( vec3 c )`
 
@@ -501,13 +484,11 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/renderer/Vulkan/shaders/post_motionblur.comp (ours)
 
 - shader function `float Depth( ivec2 r )`
-- shader function `ivec2 RenderPixel( vec2 u )`
 - shader function `vec2 PixelMotion( ivec2 r )` Motion of the surface at output uv u, in output pixels for the shutter
 
 ## neo/renderer/Vulkan/shaders/post_scene.glsl (ours)
 
 - shader function `bool IsWeaponPixel( uint id )`
-- shader function `ivec2 SceneRenderPixel( vec2 u )` Render resolution pixel of an output uv of the view (the scene is in the corner at render resolution)
 
 ## neo/renderer/Vulkan/shaders/post_taa.comp (ours)
 
@@ -529,7 +510,6 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `bool CellLights( vec3 p, out uint base, out uint count )` The lights of the world light grid cell around p: first list index and count
 - shader function `bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse )` Light l at the surface without shadow: total, its diffuse part, and false when it adds nothing
 - shader function `bool ReservoirAdd( inout float weightSum, float w, inout uint state )` Weighted reservoir sampling: add a candidate of weight w
-- shader function `float Luma( vec3 c )`
 - shader function `float Rand( inout uint state )`
 - shader function `float TargetOf( Light l, PTSurface s )` The target function of the reservoirs: the luminance of the unshadowed contribution
 - shader function `uint LightKey( Light l )`
@@ -548,11 +528,13 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/Vulkan/shaders/pt_path.glsl (ours)
 
+- shader function `bool MonitorCell( uint index )` A wall that shares its cache cell with a monitor finds the monitor's light in it, which is far too bright for a reflection. Nothing else glows brighter than white.
+- shader function `float LobeCone( PTSurface s, bool specular )` How much of a texture a ray sees at its hit, for giRayCone: a pixel, widened by the roughness, in a reflection
+- shader function `float LobeScale( SceneHit h, bool specular )` The light a hit sends into a diffuse or a specular ray. Monitors light the room with many times the light of their picture (SCREEN_LIGHT in GlassReflections.cpp); a reflection takes that back, like reflect_trace.comp, and shows the picture itself.
 - shader function `float SmithG1( float nx, float a2 )`
 - shader function `vec3 ClampRadiance( vec3 c )`
 - shader function `vec3 HitDirect( SceneHit h, inout uint state )` One light of the cell at a hit, diffuse, with its shadow ray (next event estimation)
-- shader function `vec3 HitRadiance( SceneHit h, vec3 dir, int bouncesLeft, inout uint state )` Radiance leaving a hit towards the ray; bouncesLeft more diffuse bounces follow it
-- shader function `void Basis( vec3 n, out vec3 t, out vec3 b )` Shading frame around n
+- shader function `vec3 HitRadiance( SceneHit h, vec3 dir, bool reflection, int bouncesLeft, inout uint state )` Radiance leaving a hit towards the ray; bouncesLeft more diffuse bounces follow it. A reflection needs its light on the texture at the hit: the cache has one color for a whole cell, which showed as colored squares on smooth metal.
 - shader function `void ReservoirLight( ivec2 pixel, PTSurface s, vec3 origin, vec3 albedoD, inout uint state, out vec3 diffuse, out vec3 specular )` The direct light of the pixel's reservoir, with its shadow ray: diffuse divided by the diffuse albedo, and specular
 
 ## neo/renderer/Vulkan/shaders/pt_restir.comp (ours)
@@ -589,16 +571,15 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/Vulkan/shaders/reflect_common.glsl (ours)
 
-- shader function `float Luminance( vec3 c )`
 - shader function `uint ProbeGridSlot( ivec3 cell )` Toroidal slot of a cell (a cell keeps its slot while the grid follows the camera)
 - shader function `vec3 CubeDirection( uint face, vec2 texel, float size )` Direction through texel ( x, y ) of a cube face, Vulkan's face order and orientation
 - shader function `vec3 EnvironmentBRDF( vec3 f0, float roughness, float nv )` Karis' analytic fit of the split sum environment BRDF (Unreal Engine 4 mobile)
+- shader function `vec3 ImportanceSampleGGX( vec2 u, vec3 n, float roughness )`
 - shader function `vec3 KeepShine( vec3 surface, vec3 added, vec4 shine )` What to add to a surface so that the added light is still there after the contrast
 
 ## neo/renderer/Vulkan/shaders/reflect_probe_filter.comp (ours)
 
 - shader function `vec2 Hammersley( uint i, uint n )`
-- shader function `vec3 ImportanceSampleGGX( vec2 u, vec3 n, float roughness )`
 
 ## neo/renderer/Vulkan/shaders/reflect_probes.glsl (ours)
 
@@ -614,17 +595,11 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `bool TraceScreen( vec3 origin, vec3 dir, float jitter, out vec3 color, out float fade, out float dist )` Screen space march: true with the lit color and an edge fade when the ray meets the depth buffer
 - shader function `ivec2 NdcToPixel( vec2 ndc )`
 - shader function `vec3 GatheredRadiance( ivec2 pixel, vec3 dir, float roughness )` What a rough surface reflects, from the pixel's gathered light: its spherical harmonics towards dir
-- shader function `vec3 ImportanceSampleGGX( vec2 u, vec3 n, float roughness )`
 - shader function `vec3 VisibleNormal( vec2 u, vec3 n, vec3 v, float roughness )` Half vector of the normals that the eye can see (ggx_vndf.glsl): no rays wasted on facets that face away, which is where grazing reflections got their noise from
 
 ## neo/renderer/Vulkan/shaders/remaster_glass.frag (ours)
 
 - shader function `vec3 SceneAt( vec2 uv )`
-- shader function `vec4 Tex2D( ivec4 info, vec2 uv )`
-
-## neo/renderer/Vulkan/shaders/remaster_liquid.frag (ours)
-
-- shader function `vec4 Tex2D( ivec4 info, vec2 uv )`
 
 ## neo/renderer/Vulkan/shaders/rt_shadow.glsl (ours)
 
@@ -634,7 +609,7 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `float TraceShadowBlocker( vec3 origin, vec3 target, uint mask, out float blocker )` 1 lit, 0 in shadow + the instance mask of the casters (ShadowMaskOfLight) + blocker: how far along the way to the target the blocker is, 0..1. Any blocker (the ray ends at the first one it finds), which is close enough for the width of a penumbra
 - shader function `float TraceShadowMask( vec3 origin, vec3 target, uint mask )`
 - shader function `uint ShadowMaskOfLight( uint lightFlags )`
-- shader function `vec4 SampleLod0( uint code, vec2 uv )`
+- shader function `vec4 SampleLod( uint code, vec2 uv, float lod )`
 
 ## neo/renderer/Vulkan/shaders/rtao.comp (ours)
 
@@ -642,9 +617,14 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/Vulkan/shaders/scene.glsl (ours)
 
-- shader function `vec2 TransformAlphaST( const vec4 rows[2], vec2 st )` A stage's texture matrix applied to texture coordinates
+- shader function `vec2 TransformST( const vec4 rows[2], vec2 st )` A stage's texture matrix applied to texture coordinates
 - shader function `vec3 TransformPoint( const vec4 rows[3], vec3 p )`
 - shader function `void TransformBounds( const vec4 rows[3], vec3 bmin, vec3 bmax, out vec3 center, out vec3 extents )` World space box of an object space box (Arvo: center moves with the matrix, extents with |matrix|)
+
+## neo/renderer/Vulkan/shaders/scene_geometry.glsl (ours)
+
+- shader function `float VertexFloat( bool dynamicPool, uint index )`
+- shader function `uint GeometryIndex( bool dynamicPool, uint index )`
 
 ## neo/renderer/Vulkan/shaders/shadow_filter.comp (ours)
 
@@ -660,7 +640,6 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/Vulkan/shaders/sp_common.glsl (ours)
 
-- shader function `float SP_Luminance( vec3 c )`
 - shader function `float SP_PixelSize( float w )` World size of a pixel at view distance w
 - shader function `float SP_SolidAngle( vec2 texel )`
 - shader function `float SP_Weight( vec3 probePos, vec3 probeNormal, vec3 p, vec3 n, float footprint )` How well a probe stands for a surface sample: both on one plane, facing the same way
@@ -717,11 +696,6 @@ Made by tools/api/api.py, see [README](README.md).
 
 - shader function `bool BoxInFrustum( vec3 center, vec3 extents )` A world space box against the frustum planes (normals point out)
 - shader function `float InstanceScale( const vec4 rows[3] )` World space box of a sphere under an instance transform (uniform scale assumed by the radius)
-
-## neo/renderer/Vulkan/shaders/visbuffer_mesh.glsl (ours)
-
-- shader function `float VertexFloat( bool dynamicPool, uint index )`
-- shader function `uint GeometryIndex( bool dynamicPool, uint index )`
 
 ## neo/renderer/Vulkan/shaders/visdebug.frag (ours)
 

@@ -1086,7 +1086,6 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir )` Three strands slump out of the wound. The first comes out towards the shooter, where it is seen, the second is a loop with both ends in the wound, the third goes where the shot left the body.
 - method `virtual idTypeInfo *idGutStrand::GetType( void ) const`
 - method `virtual void idGutStrand::Think( void )`
-- method `void idGutStrand::Collide( const idVec3 &from, idVec3 &to )` Moves a point through the level with one slide along what it hits. It lies still sooner than it slides: wet guts stick.
 - method `void idGutStrand::Pose( void )` Every joint points at the next one, like in the model's bind pose.
 - method `void idGutStrand::Restore( idRestoreGame *savefile )`
 - method `void idGutStrand::Save( idSaveGame *savefile ) const`
@@ -1209,7 +1208,6 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct organType_s organType_t`
 - function `static const idDeclModelDef *OrganModel( const idDict *def )`
 - function `static const idDict *OrganDef( int type )`
-- function `static void Rotate( idMat3 &axis, const idVec3 &around, float angle )`
 - variable `idCVar g_tearDebug` prints every tear and every cut
 - variable `static const char *OUT_KEY` bits of organTypes
 - variable `static const char *SCALE_KEY`
@@ -1762,7 +1760,6 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game_shared/Slash.cpp (ours)
 
-- function `static idMat3 TurnMatrix( const idVec3 &axis, float angle )` Turns a point to the right around the axis: p * mat
 - variable `idCVar g_tearBone` how many times more than the flesh the bone in it takes: then that part of the arm, leg, neck or body bursts and what is beyond it comes off (0 = never)
 - variable `idCVar g_tearCut` the chainsaw cuts bodies open along its path, and the halves sag and hang by their flesh (0 = it tears like other weapons). Costs CPU time on a thread of its own for every cut
 - variable `idCVar g_tearDamage` the chainsaw cuts a body open along the way it is moved, and the halves bend apart, sag and hang by their flesh until it gives way. It is a part of idTearManager. Every hit of the blade adds its damage to what the blade has left ( tearBlade_t ). As soon as that is enough for the next slit, a job of the engine's carving thread cuts it: it goes on from the end of the last one towards the blade, ...
@@ -1848,6 +1845,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idTearManager::MustWait( const tearHit_t &hit )` A blast is complete when its last pellets are there, and bullets are collected for a moment.
 - method `bool idTearManager::StartSplit( idAFEntity_Base *ent, tearTask_t &task, const carveCut_t &cut )`
 - method `bool idTearManager::StartTask( idAnimatedEntity *ent, tearTask_t &task, const carveJob_t &job )`
+- method `bool idTearManager::WoundOrigin( idEntity *ent, jointHandle_t joint, const idVec3 &local, idVec3 &origin ) const` where a point in the space of a joint is now, for what hangs from it. False when the body or that part of it is gone.
 - method `const idMaterial *idTearManager::FleshMaterial( const idDict &args )` What the inside of this body looks like. It comes with the gore pack (mods/d3remaster).
 - method `float idTearManager::FitPellets( idAnimatedEntity *ent, tearHit_t &hit, idList<idVec3> &strays )` Moves the hit to where most of the pellets are. The others become strays, world space. Returns how close together they all were: 1 = a full blast from point blank.
 - method `idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const idVec3 &dir, float push, int slit, const carveResult_t &result )` Both halves of the mesh are ready: makes two bodies of them. Owns the models.
@@ -1866,6 +1864,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static bool idTearManager::PlanSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan )` Who gets what when a body is cut: joints, ragdoll bodies and skin.
 - method `static bool idTearManager::ReadOp( const char *text, carveOp_t &op )`
 - method `static bool idTearManager::RendPlan( idAFEntity_Base *ent, carveSlice_t &in, idVec3 &up )` What idCarveModel::PlanRend has to know about a body that is torn in half.
+- method `static bool idTearManager::SlidePoint( const idEntity *self, const idVec3 &from, idVec3 &to, float radius, float slide, trace_t &hit )` moves a point of something soft through the level, with one slide along what it hits. True when hit is what it touched.
 - method `static bool idTearManager::SpineOnly( idAnimatedEntity *ent, byte *canCut )` Leaves only the bones between the hips and the neck in canCut. False when there are none.
 - method `static bool idTearManager::TraceHit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &end, tearHit_t &hit )` Where a line hits the skin; false when it misses.
 - method `static bool idTearManager::WillBurst( const idEntity *ent, const idDict *damageDef )` Does this damage def make an overkilled body burst? The flying heads still do it with everything, they bleed nothing.
@@ -1873,6 +1872,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static float idTearManager::FullHealth( idAnimatedEntity *ent )` What the monster spawned with. A separate head counts as a part of its body.
 - method `static float idTearManager::Strength( idAnimatedEntity *ent )` The damage that tears flesh off. Not without limits: a boss should lose some as well, and an imp not to every pellet
 - method `static float idTearManager::ThrowSpeed( float raw )` A pistol drops a limb beside the body, a close shotgun blast or a rocket throws it across the room.
+- method `static idMat3 idTearManager::TurnMatrix( const idVec3 &axis, float angle )` the right handed turn around an axis, in radians: point * matrix
 - method `static idModelCarver *idTearManager::Carver( void )` for idTornFlesh
 - method `static int idTearManager::OrganPlace( idAnimatedEntity *ent, jointHandle_t joint )` Which organs are behind the skin there. A piece of a body has no damage zones any more, so it goes by its joints.
 - method `static int idTearManager::Zone( idAnimatedEntity *ent, jointHandle_t joint )`
@@ -1976,7 +1976,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `jointHandle_t idTearManager::joint`
 - member `jointHandle_t idTearManager::mouseJoint` where it touched mouseEnt last
 - member `jointHandle_t idTearManager::pullJoint`
-- member `struct (unnamed struct at /home/user/chk/neo/game_shared/Tear.h:310:2) idTearManager::lastExit` the last answer of FindExit, the blood and the hole ask for the same shot
+- member `struct (unnamed struct at /home/user/chk/neo/game_shared/Tear.h:316:2) idTearManager::lastExit` the last answer of FindExit, the blood and the hole ask for the same shot
 - constant `idTearManager::STEP_LINK = 3` a separate head follows
 - constant `idTearManager::STEP_SLASH = 2`
 - constant `idTearManager::STEP_SPLIT = 1`
@@ -2274,7 +2274,6 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/game_shared/Wounds.cpp (ours)
 
 - typedef `typedef struct woundLook_s woundLook_t`
-- function `static idMat3 Turn( const idVec3 &axis, float angle )` Right handed: v * matrix
 - function `static jointHandle_t JawJoint( idAnimatedEntity *ent )`
 - variable `static const char *JAW_KEY` how crooked it hangs, in radians
 - variable `static const woundLook_t[5] woundLooks`
