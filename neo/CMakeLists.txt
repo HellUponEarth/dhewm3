@@ -1381,6 +1381,7 @@ elseif(APPLE)
 		sys/sys_local.cpp
 		sys/posix/posix_net.cpp
 		sys/posix/posix_main.cpp
+		sys/OldLogs.cpp # Code Modification - Slow Frame Log
 		sys/stub/crash_stub.cpp # Code Modification - Crash Reports
 	)
 
@@ -1401,6 +1402,7 @@ elseif(WIN32)
 		sys/win32/win_crash.cpp # Code Modification - Crash Reports
 		sys/win32/win_input.cpp
 		sys/win32/win_main.cpp
+		sys/OldLogs.cpp # Code Modification - Slow Frame Log
 		sys/win32/win_net.cpp
 		sys/win32/win_shared.cpp
 		sys/win32/win_syscon.cpp
@@ -1439,6 +1441,7 @@ else()
 		sys/sys_local.cpp
 		sys/posix/posix_net.cpp
 		sys/posix/posix_main.cpp
+		sys/OldLogs.cpp # Code Modification - Slow Frame Log
 		sys/stub/crash_stub.cpp # Code Modification - Crash Reports
 		sys/linux/main.cpp
 	)

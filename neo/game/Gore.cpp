@@ -38,6 +38,11 @@ static idCVar g_bodyBlood( "g_bodyBlood", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_F
 static idCVar g_bloodExitWounds( "g_bloodExitWounds", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"blood spurts out of the far side of a body, where the shot leaves it (0 = out of the side that was hit)" );
 
+static idCVar g_bodySoak( "g_bodySoak", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"how far blood spreads over a body around each wound while it bleeds (0 = a small stain that doesn't grow)", 0.0f, 3.0f );
+static idCVar g_bloodPools( "g_bloodPools", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"how large the pools get that spread under bleeding bodies (0 = none)", 0.0f, 3.0f );
+
 static const float	SPRAY_SPEED		= 360.0f;	// units per second
 static const float	SPLAT_SIZE		= 20.0f;	// stains bigger than this are pools
 static const float	CEILING_RANGE	= 512.0f;	// highest ceiling blood is thrown up to
@@ -46,6 +51,13 @@ static const int	RUN_STEPS		= 3;
 static const int	MAX_TRAILS		= 64;		// blood running down bodies
 static const int	MAX_BODY_TRAILS	= 10;		// on one body
 static const int	TRAIL_STEPS		= 8;		// per frame: each one traces against the model
+static const int	MAX_SOAKS		= 64;		// patches that still grow
+static const int	MAX_BODY_SOAKS	= 10;
+static const int	SOAK_TIME		= 150;		// ms between two looks at one
+static const int	MAX_POOLS		= 64;		// that can still grow; their stains stay
+static const float	POOL_SPEED		= 2.5f;		// units per second the edge creeps on
+static const float	POOL_RADIUS		= 34.0f;	// largest at g_bloodPools 1
+static const float	POOL_DROP		= 9.0f;		// least blood that shows on the floor, as gorePool_t::blood
 static const float	TRAIL_STEP		= 1.2f;		// units
 static const float	TRAIL_PIECE		= 7.0f;		// longest straight piece
 
@@ -79,6 +91,7 @@ idGoreManager::idGoreManager( void ) {
 	decalsThisFrame = 0;
 	lastSkinId = 0;
 	lastEntryTime = -1;
+	lastThinkTime = 0;
 }
 
 bool idGoreManager::Enabled( void ) {
@@ -88,6 +101,9 @@ bool idGoreManager::Enabled( void ) {
 void idGoreManager::Clear( void ) {
 	runs.Clear();
 	trails.Clear();
+	soaks.Clear();
+	pools.Clear();
+	lastThinkTime = 0;
 	bloodFluid.Clear();
 	bloodTracks.Clear();
 }
@@ -195,7 +211,7 @@ idGoreManager::WoundHit
 
 A shot that goes through the body takes the blood along: it spurts out of the far side, the way the shot went. Where the
 shot went in the cloth is only soaked and some drops run down. What doesn't go through, like a fist, makes the blood come
-out where it hit.
+out where it hit. With g_bloodWoundSpeed nothing spurts but arteries, which idBloodFluid::AddWound() finds.
 ================
 */
 void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir, const idDict *damageDef ) {
@@ -243,7 +259,9 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 		wound.through = true;
 		wound.entry = origin;
 		bloodFluid.AddWound( wound );
-		bloodFluid.Burst( exitSkin, exit + d * 0.5f, d, 0.3f, SPRAY_SPEED * 0.8f, 1.0f );
+		if ( bloodFluid.WoundSpeed() <= 0.0f ) {
+			bloodFluid.Burst( exitSkin, exit + d * 0.5f, d, 0.3f, SPRAY_SPEED * 0.8f, 1.0f );
+		}
 		return;
 	}
 	if ( joint != INVALID_JOINT ) {
@@ -256,6 +274,9 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 		wound.flow = own ? 0.6f : 2.0f;
 		wound.seconds = own ? 2.0f : 14.0f;
 		bloodFluid.AddWound( wound );
+	}
+	if ( bloodFluid.WoundSpeed() > 0.0f ) {
+		return;
 	}
 	// narrow: wide bursts are lone drops, which make many stains and little liquid
 	bloodFluid.Burst( ent, origin, d, 0.18f, SPRAY_SPEED * 0.8f, own ? 0.3f : 1.0f );
@@ -524,7 +545,7 @@ bool idGoreManager::AddBodyTrail( idEntity *ent, const idVec3 &from, const idVec
 idGoreManager::BodyBlood
 ================
 */
-void idGoreManager::BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3 &out, float flow, bloodKind_t kind ) {
+void idGoreManager::BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3 &out, float flow, bloodKind_t kind, float seconds ) {
 	const float amount = g_bodyBlood.GetFloat();
 	if ( !Enabled() || amount <= 0.0f || !ent || ent->IsHidden() || !ent->GetRenderEntity() || ( ent->IsType( idPlayer::Type ) && ent->entityNumber == gameLocal.localClientNum ) ) {
 		return;
@@ -532,6 +553,10 @@ void idGoreManager::BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3
 	const idVec3 from = out * 10.0f, to = out * -14.0f;
 	modelTrace_t tr;
 	if ( SkinTrace( ent, origin + from, origin + to, tr ) ) {
+		if ( g_bodySoak.GetFloat() > 0.0f ) {
+			AddSoak( ent, tr, flow, seconds, idMath::FtoiFast( ( 2.0f + 2.0f * idMath::Sqrt( flow ) ) * amount ), kind );
+			return;
+		}
 		// the cloth around the hole is soaked, a bit further down than to the sides
 		const float size = ( 2.5f + 1.2f * idMath::Sqrt( flow ) + 1.5f * rnd.RandomFloat() ) * idMath::Sqrt( amount );
 		SkinStain( ent, GoreDecalMaterial( "splat_drop1", kind ), tr.point + GoreGravityDir() * ( size * 0.2f ), tr.normal, GoreGravityDir() + out * 0.01f, size, size * 1.5f, tr.jointNumber,
@@ -544,6 +569,249 @@ void idGoreManager::BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3
 		const idVec3 start = origin + side * ( i ? 3.5f * rnd.CRandomFloat() : 0.0f );
 		AddBodyTrail( ent, start + from, start + to, ( i ? 0.6f : 0.9f ) + 0.3f * rnd.RandomFloat(),
 			i ? 5.0f + 16.0f * rnd.RandomFloat() : 26.0f + 14.0f * rnd.RandomFloat(), i * 700 + rnd.RandomInt( 400 ), kind );
+	}
+}
+
+/*
+================
+idGoreManager::AddSoak
+================
+*/
+void idGoreManager::AddSoak( idEntity *ent, const modelTrace_t &tr, float flow, float seconds, int numTrails, bloodKind_t kind ) {
+	const renderEntity_t *re = ent->GetRenderEntity();
+	const float part = ent->IsType( idAFAttachment::Type ) ? 0.6f : 1.0f;		// heads are small
+	const float scale = part * idMath::Sqrt( g_bodySoak.GetFloat() );
+	const float most = ( 8.0f + 3.0f * idMath::Sqrt( flow ) + 2.0f * rnd.RandomFloat() ) * scale;
+	const int endTime = gameLocal.time + SEC2MS( seconds );
+	int nearest = -1, oldest = -1, onBody = 0;
+	float nearestDist = idMath::INFINITY;
+	for ( int i = 0; i < soaks.Num(); i++ ) {
+		goreSoak_t &soak = soaks[i];
+		if ( oldest < 0 || soak.endTime < soaks[oldest].endTime ) {
+			oldest = i;
+		}
+		if ( soak.ent.GetEntity() != ent || soak.joint >= re->numJoints ) {
+			continue;
+		}
+		onBody++;
+		const idJointMat &joint = re->joints[soak.joint];
+		const float dist = ( re->origin + ( joint.ToVec3() + soak.pos * joint.ToMat3() ) * re->axis - tr.point ).Length();
+		if ( dist < nearestDist ) {
+			nearestDist = dist;
+			nearest = i;
+		}
+	}
+	if ( nearest >= 0 && ( nearestDist < soaks[nearest].most * 0.35f || onBody >= MAX_BODY_SOAKS ) ) {
+		// hit there again: the same patch gets larger
+		goreSoak_t &soak = soaks[nearest];
+		soak.most = Min( soak.most + 0.25f * most, 22.0f * scale );
+		soak.startTime = gameLocal.time;
+		soak.endTime = Max( soak.endTime, endTime );
+		soak.trails = Min( soak.trails + 1, 8 );
+		return;
+	}
+	if ( soaks.Num() >= MAX_SOAKS ) {
+		soaks.RemoveIndex( oldest );
+	}
+	const idJointMat &joint = re->joints[tr.jointNumber];
+	const idMat3 axis = joint.ToMat3() * re->axis;
+	if ( idMath::Fabs( axis.Determinant() ) < 0.5f ) {
+		return;
+	}
+	idVec3 down = GoreGravityDir() - tr.normal * ( GoreGravityDir() * tr.normal );
+	if ( down.Normalize() < 0.05f ) {
+		idVec3 other;
+		tr.normal.NormalVectors( down, other );
+	}
+	goreSoak_t &soak = soaks.Alloc();
+	soak.ent = ent;
+	soak.joint = (jointHandle_t)tr.jointNumber;
+	axis.ProjectVector( tr.point - ( re->origin + joint.ToVec3() * re->axis ), soak.pos );
+	axis.ProjectVector( tr.normal, soak.normal );
+	axis.ProjectVector( down, soak.down );
+	soak.id = ++lastSkinId;
+	soak.width = 3.5f * part;
+	soak.drawn = 0.0f;
+	soak.most = most;
+	soak.tall = 1.3f + 0.5f * rnd.RandomFloat();
+	soak.startTime = gameLocal.time;
+	soak.endTime = endTime;
+	soak.trails = numTrails;
+	soak.nextTrail = gameLocal.time + 200;
+	soak.nextTime = gameLocal.time;
+	soak.owed = 0.0f;
+	soak.kind = kind;
+}
+
+/*
+================
+idGoreManager::ThinkSoak
+
+Returns false when the wound has run dry
+================
+*/
+bool idGoreManager::ThinkSoak( goreSoak_t &soak ) {
+	idEntity *ent = soak.ent.GetEntity();
+	const renderEntity_t *re = ent ? ent->GetRenderEntity() : NULL;
+	if ( !re || !re->joints || soak.joint >= re->numJoints || gameLocal.time >= soak.endTime ) {
+		return false;
+	}
+	if ( ent->IsHidden() ) {
+		return true;
+	}
+	const idJointMat &joint = re->joints[soak.joint];
+	const idMat3 axis = joint.ToMat3() * re->axis;
+	if ( idMath::Fabs( axis.Determinant() ) < 0.5f ) {
+		return false;	// that limb is gone
+	}
+	const idVec3 point = re->origin + joint.ToVec3() * re->axis + soak.pos * axis;
+	idVec3 normal = soak.normal * axis, down = soak.down * axis;
+	normal.Normalize();
+	down.Normalize();
+
+	// fast at first, then slower with the pressure
+	const float left = (float)( soak.endTime - gameLocal.time ) / Max( soak.endTime - soak.startTime, 1 );
+	soak.width += ( soak.most - soak.width ) * MS2SEC( SOAK_TIME ) * 0.6f;
+	if ( soak.width - soak.drawn > 0.2f ) {
+		soak.drawn = soak.width;
+		const float length = soak.width * soak.tall;
+		SkinStain( ent, GoreDecalMaterial( "splat_drop1", soak.kind ), point + down * ( length * 0.5f - soak.width * 0.4f ), normal, down, soak.width, length, soak.joint,
+			idRenderWorld::SKIN_PATCH, soak.id );
+	}
+	if ( soak.trails > 0 && gameLocal.time >= soak.nextTrail ) {
+		// out of the lower half of the patch, the way gravity points now
+		const idVec3 gravity = GoreGravityDir();
+		const idVec3 start = point + normal.Cross( gravity ) * ( soak.width * 0.35f * rnd.CRandomFloat() ) + gravity * ( soak.width * 0.2f );
+		if ( AddBodyTrail( ent, start + normal * 8.0f, start - normal * 10.0f, 1.0f + 1.8f * rnd.RandomFloat() * rnd.RandomFloat(), 25.0f + 65.0f * rnd.RandomFloat(), 0, soak.kind ) ) {
+			soak.trails--;
+		}
+		soak.nextTrail = gameLocal.time + 350 + rnd.RandomInt( 1100 );
+	}
+	// what ran off arrives on the floor a little later
+	if ( gameLocal.time > soak.startTime + 1500 ) {
+		soak.owed += 40.0f * MS2SEC( SOAK_TIME ) * left * Square( soak.most / 10.0f );
+		if ( soak.owed >= POOL_DROP * 0.5f ) {
+			FeedPool( point + normal * 2.0f, soak.owed, soak.kind );
+		}
+	}
+	return true;
+}
+
+void idGoreManager::ThinkSoaks( void ) {
+	for ( int i = soaks.Num() - 1; i >= 0; i-- ) {
+		if ( gameLocal.time < soaks[i].nextTime ) {
+			continue;
+		}
+		soaks[i].nextTime = gameLocal.time + SOAK_TIME;
+		if ( !ThinkSoak( soaks[i] ) ) {
+			soaks.RemoveIndex( i );
+		}
+	}
+}
+
+/*
+================
+idGoreManager::FeedPool
+
+Blood lands on the floor below a point: in the pool that is there already, or as the start of one. Takes what it used.
+================
+*/
+bool idGoreManager::FeedPool( const idVec3 &above, float &blood, bloodKind_t kind ) {
+	if ( g_bloodPools.GetFloat() <= 0.0f || !g_decals.GetBool() ) {
+		blood = 0.0f;
+		return false;
+	}
+	const idVec3 gravity = GoreGravityDir();
+	trace_t tr;
+	// a wound of a body that lies on it can be a little below the floor
+	if ( !gameLocal.clip.TracePoint( tr, above - gravity * 8.0f, above + gravity * 160.0f, CONTENTS_SOLID, NULL ) || tr.c.entityNum != ENTITYNUM_WORLD || tr.c.normal * gravity > -0.8f ) {
+		return false;	// lifts would leave it behind, and it doesn't stand on slopes
+	}
+	int oldest = -1;
+	for ( int i = 0; i < pools.Num(); i++ ) {
+		gorePool_t &pool = pools[i];
+		if ( pool.kind == kind && ( pool.pos - tr.endpos ).LengthSqr() < Square( Max( pool.radius, 9.0f ) + 5.0f ) ) {
+			pool.blood = Min( pool.blood + blood, Square( pool.limit ) );
+			blood = 0.0f;
+			return true;
+		}
+		// the ones that have come to an end go first
+		if ( oldest < 0 || pool.blood - Square( pool.radius ) < pools[oldest].blood - Square( pools[oldest].radius ) ) {
+			oldest = i;
+		}
+	}
+	if ( blood < POOL_DROP ) {
+		return false;
+	}
+	if ( pools.Num() >= MAX_POOLS ) {
+		pools.RemoveIndex( oldest );
+	}
+	gorePool_t &pool = pools.Alloc();
+	pool.pos = tr.endpos;
+	pool.normal = tr.c.normal;
+	pool.id = ++lastSkinId;
+	pool.blood = blood;
+	pool.radius = 1.5f;
+	pool.drawn = 0.0f;
+	pool.checked = 3.0f;
+	pool.limit = POOL_RADIUS * idMath::Sqrt( g_bloodPools.GetFloat() );
+	pool.kind = kind;
+	blood = 0.0f;
+	return true;
+}
+
+/*
+================
+idGoreManager::ThinkPools
+================
+*/
+void idGoreManager::ThinkPools( float dt ) {
+	for ( int i = 0; i < pools.Num(); i++ ) {
+		gorePool_t &pool = pools[i];
+		const float full = Min( idMath::Sqrt( pool.blood * g_bloodPools.GetFloat() ), pool.limit );
+		if ( pool.radius >= full - 0.05f ) {
+			continue;
+		}
+		// slower and slower towards its end
+		pool.radius = Min( full, pool.radius + POOL_SPEED * dt * idMath::ClampFloat( 0.15f, 1.0f, ( full - pool.radius ) * 0.25f ) );
+		if ( pool.radius > pool.checked ) {
+			// a wall or a ledge on more than two of eight sides ends it
+			pool.checked += 4.0f;
+			idVec3 s, t;
+			pool.normal.NormalVectors( s, t );
+			int open = 0;
+			for ( int k = 0; k < 8; k++ ) {
+				const float angle = k * idMath::TWO_PI / 8.0f;
+				const idVec3 from = pool.pos + pool.normal * 4.0f;
+				const idVec3 rim = from + ( s * idMath::Cos( angle ) + t * idMath::Sin( angle ) ) * pool.checked;
+				trace_t tr;
+				if ( !gameLocal.clip.TracePoint( tr, from, rim, CONTENTS_SOLID, NULL ) && gameLocal.clip.TracePoint( tr, rim, rim - pool.normal * 6.0f, CONTENTS_SOLID, NULL ) ) {
+					open++;
+				}
+			}
+			if ( open < 6 ) {
+				pool.limit = pool.radius;
+				pool.blood = Square( pool.radius );
+			}
+		}
+		if ( pool.radius - pool.drawn < 0.12f ) {
+			continue;
+		}
+		// the outline lies between 0.62 and 0.98 of the picture's half
+		const float size = pool.radius / 0.8f;
+		const idMaterial *material = GoreDecalMaterial( "splat_floor1", pool.kind );
+		if ( !material ) {
+			continue;
+		}
+		if ( gameRenderWorld->ProjectPool( pool.pos, pool.normal, size, 3.0f, material, gameLocal.time, pool.id ) ) {
+			if ( idMath::FtoiFast( pool.radius / 5.0f ) != idMath::FtoiFast( pool.drawn / 5.0f ) ) {
+				bloodTracks.AddBlood( pool.pos, pool.radius * 0.8f, 1.0f, pool.kind );
+			}
+			pool.drawn = pool.radius;
+		} else if ( pool.radius > pool.drawn * 1.5f + 2.0f ) {
+			gameLocal.ProjectDecal( pool.pos, -pool.normal, 8.0f, true, size * 2.0f, material->GetName(), 1.0f );
+			pool.drawn = pool.radius;
+		}
 	}
 }
 
@@ -592,6 +860,8 @@ bool idGoreManager::StepTrail( goreTrail_t &trail ) {
 			idEntity *body = ent->IsType( idAFAttachment::Type ) ? static_cast<idAFAttachment *>( ent )->GetBody() : NULL;
 			if ( !body || !SkinTrace( body, pos + normal * 3.0f, pos - normal * 5.0f + gravity * 14.0f, tr ) ) {
 				bloodFluid.Burst( ent, pos + normal, gravity, 0.0f, 5.0f, 0.1f );	// off the body
+				float drop = POOL_DROP * 1.5f;
+				FeedPool( pos + normal, drop, trail.kind );
 				return false;
 			}
 			trail.ent = ent = body;
@@ -657,14 +927,20 @@ void idGoreManager::Think( void ) {
 		bloodFluid.Think();	// lets it clean up
 		runs.Clear();
 		trails.Clear();
+		soaks.Clear();
+		pools.Clear();
 		return;
 	}
 	if ( !gameLocal.isNewFrame ) {
 		return;	// client prediction re-runs: effects advance once per real frame
 	}
 	decalsThisFrame = 0;
+	const float dt = MS2SEC( idMath::ClampInt( 0, 250, gameLocal.time - lastThinkTime ) );
+	lastThinkTime = gameLocal.time;
 	ThinkRuns();
+	ThinkSoaks();
 	ThinkTrails();
+	ThinkPools( dt );
 	bloodFluid.Think();
 	bloodTracks.Think();
 }
