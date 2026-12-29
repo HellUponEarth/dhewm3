@@ -51,8 +51,9 @@ void main() {
 	// Code Modification - Fast GI: the blur reaches 32 pixels, over whatever is behind an edge; the distance to the surface's plane
 	// keeps that out, and lets it follow floors seen at a flat angle
 	bool oneRay = ( gc.cacheParams3.y & GIF_ONE_RAY ) != 0u;
-	vec3 p0 = oneRay ? SamplePosition( g, center.z ) : vec3( 0.0 );
-	if ( oneRay ) {
+	bool planes = oneRay || ( gc.cacheParams3.y & GIF_CONTACT ) != 0u;	// the short rays of sp_near.glsl are about edges, so they need it too
+	vec3 p0 = planes ? SamplePosition( g, center.z ) : vec3( 0.0 );
+	if ( planes ) {
 		tolerance = 0.01 * center.z;
 	}
 	// End of Code Modification - Fast GI
@@ -68,7 +69,7 @@ void main() {
 			continue;
 		}
 		float w = exp( -float( i * i ) / 8.0 );
-		w *= exp( -( oneRay ? abs( dot( SamplePosition( q, s.z ) - p0, n0 ) ) : abs( s.z - center.z ) ) / max( tolerance, 1e-3 ) );
+		w *= exp( -( planes ? abs( dot( SamplePosition( q, s.z ) - p0, n0 ) ) : abs( s.z - center.z ) ) / max( tolerance, 1e-3 ) );
 		// Code Modification - Fast GI: 4 pixels apart, a body or a pipe has hardly two samples with the same normal, and none would
 		// be left to average. The harmonics know where their light comes from, so a slightly turned neighbor is fine.
 		w *= pow( max( dot( OctDecode( s.xy ), n0 ), 0.0 ), oneRay ? 3.0 : 16.0 );

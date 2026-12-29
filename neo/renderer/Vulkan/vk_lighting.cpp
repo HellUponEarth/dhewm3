@@ -134,7 +134,7 @@ idCVar r_vkFanShafts( "r_vkFanShafts", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_AR
 idCVar r_vkVRCSLighting( "r_vkVRCSLighting", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: the lighting pass uses the material pass's VRCS rates (with r_vkVRCS)" );
 idCVar r_vkShowLighting( "r_vkShowLighting", "0", CVAR_RENDERER | CVAR_INTEGER,
-	"Vulkan renderer: instead of the lit image: 1 the SSDO visibility, 2 the ambient occlusion (r_vkSSAO or r_vkRTAO)", 0, 2 );
+	"Vulkan renderer: instead of the lit image: 1 the SSDO visibility, 2 the ambient occlusion (r_vkSSAO or r_vkRTAO), 3 the bounce light alone, as strong as it would be on white surfaces with r_vkGIIntensity 1", 0, 3 );
 
 extern idCVar r_vkVRCS;		// vk_material.cpp
 extern idCVar r_vkVRCSSharp;	// vk_material.cpp
@@ -177,6 +177,8 @@ const uint32_t VK_LIGHTING_SSAO			= 64;	// Code Modification - Vulkan Renderer S
 const uint32_t VK_LIGHTING_LINEAR		= 128;	// Code Modification - Linear Light
 const uint32_t VK_LIGHTING_FILTER		= 256;	// Code Modification - Shadow Filter
 const uint32_t VK_LIGHTING_SHARP		= 2048;
+const uint32_t VK_LIGHTING_BOUNCE_OPEN	= 4096;
+const uint32_t VK_LIGHTING_SHOW_BOUNCE	= 8192;
 
 typedef struct {
 	int32_t		viewport[4];
@@ -1381,7 +1383,8 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	gi.renderHeight = vkl.renderHeight;
 	int giPass = VK_GI_AddPasses( view, gi );
 	if ( VK_GI_Active() ) {
-		c.options[0] |= VK_LIGHTING_GI;
+		c.options[0] |= VK_LIGHTING_GI | ( VK_GI_BounceOpen() ? VK_LIGHTING_BOUNCE_OPEN : 0 )
+			| ( r_vkShowLighting.GetInteger() == 3 ? VK_LIGHTING_SHOW_BOUNCE : 0 );
 		c.options[2] = (uint32_t)VK_GI_GatherScale();
 		c.ssdo[3] = VK_Look_Value( view, r_vkGIIntensity.GetFloat(), Max( r_vkGIIntensity.GetFloat(), 0.4f ) );	// Code Modification - Peace Light
 	}
@@ -1539,7 +1542,7 @@ bool VK_Lighting_Composite( nvrhi::ICommandList *cmd ) {
 	parms.hdr |= ( vkl.frameConstants.options[0] & VK_LIGHTING_LINEAR ) != 0 ? 2 : 0;	// Code Modification - Linear Light
 	parms.renderSize[0] = vkl.renderWidth;
 	parms.renderSize[1] = vkl.renderHeight;
-	parms.mode = (uint32_t)r_vkShowLighting.GetInteger();
+	parms.mode = r_vkShowLighting.GetInteger() == 3 ? 0u : (uint32_t)r_vkShowLighting.GetInteger();	// 3 is in the lit image
 	VK_GI_Fog( parms.fog );	// Code Modification - Vulkan Renderer Stage 7
 	cmd->setPushConstants( &parms, sizeof( parms ) );
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );

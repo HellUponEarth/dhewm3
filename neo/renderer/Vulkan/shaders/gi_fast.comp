@@ -81,9 +81,9 @@ void main() {
 	vec3 origin = p + ( n + v ) * ( lc.shadow.x + lc.shadow.y * w );
 	vec4 result;
 	float change, start;
-	if ( !ScreenRay( origin, dir, result, change, start ) ) {
+	if ( !ScreenRay( origin, dir, gc.spParams2.x, result, change, start ) ) {
 		uint kind;
-		result = WorldRay( origin, dir, start, kind, change );
+		result = WorldRay( origin, dir, start, gc.spParams2.w, kind, change );
 	}
 	if ( Broken( result ) || Broken( vec3( change, 0.0, 0.0 ) ) ) {
 		result = vec4( 0.0 );	// would stay in the history

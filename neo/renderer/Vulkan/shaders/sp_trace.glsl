@@ -180,7 +180,7 @@ void main() {
 	uint kind;
 	float change;
 	vec3 dir = OctDecode( unpackSnorm2x16( ray.x ) );
-	vec4 result = WorldRay( RayOrigin( probes[at / RAYS] ), dir, uintBitsToFloat( ray.y ), kind, change );
+	vec4 result = WorldRay( RayOrigin( probes[at / RAYS] ), dir, uintBitsToFloat( ray.y ), gc.spParams2.w, kind, change );
 	rays[at] = PackRay( result, change, kind, ray.w >> 8u );
 }
 #else
@@ -280,11 +280,11 @@ void main() {
 		if ( dot( dir, n ) > 0.01 ) {
 			vec3 origin = RayOrigin( probe );
 			float start;
-			if ( ScreenRay( origin, dir, result, change, start ) ) {
+			if ( ScreenRay( origin, dir, gc.spParams2.x, result, change, start ) ) {
 				kind = RAY_SCREEN;
 			} else {
 #if SP_STAGE == 0
-				result = WorldRay( origin, dir, start, kind, change );
+				result = WorldRay( origin, dir, start, gc.spParams2.w, kind, change );
 #else
 				rays[index * RAYS + self] = uvec4( packSnorm2x16( OctEncode( dir ) ), floatBitsToUint( start ), 0u, RAY_PENDING | place << 8u );
 				uint at = atomicAdd( probeCounter[1], 1u );
