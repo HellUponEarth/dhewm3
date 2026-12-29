@@ -100,7 +100,7 @@ idSoundTracer::idSoundTracer( void ) {
 	halves[0].ready = halves[1].ready = false;
 	halves[0].hasWaves = halves[1].hasWaves = false;
 	jobWaves = false;
-	waveSlot = waveEffect = 0;
+	waveSlot = waveEffect = waveCenterSlot = waveCenterEffect = 0;
 	waveFailed = false;
 	halves[0].listener.numRays = halves[1].listener.numRays = 0;
 	jobReady = false;
@@ -955,8 +955,9 @@ void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float 
 	const float more = waveEnergy - out.gain * out.gain;
 	if ( more > 0.0f ) {
 		out.waveGain = Min( 1.0f, sqrtf( more ) * wave.weight );
-		// it only has the low part of the sound, which tells less about the direction
-		out.dir += wave.dir * ( 0.5f * more * wave.weight );
+		if ( directMid + reflectedMid + doorwayMid <= 1e-6f ) {
+			out.dir = wave.dir;		// low sounds tell little about the direction, so only when nothing else does
+		}
 	}
 	out.useDir = out.dir.Normalize() > 1e-6f;
 }
@@ -1087,6 +1088,10 @@ idSoundTracer::SendWaves
 
 The low part of a source, around its own filter. OpenAL's filters can't let only low sounds through that steeply,
 so they go over an equalizer that turns everything else down and a slot that turns all of it down once more.
+
+Waves this long reach both ears equally loud. OpenAL would pan them like any other sound, on headphones nearly
+all to one ear, so a second slot plays them from the middle. The rest of the sound tells where it comes from.
+Surround speakers don't need that: every ear hears each of them, and the middle would be the center speaker alone.
 ===============
 */
 bool idSoundTracer::SendWaves( ALuint source, float gain ) {
@@ -1111,6 +1116,20 @@ bool idSoundTracer::SendWaves( ALuint source, float gain ) {
 			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_HIGH_CUTOFF, 4000.0f );
 			soundSystemLocal.alAuxiliaryEffectSloti( waveSlot, AL_EFFECTSLOT_EFFECT, waveEffect );
 			soundSystemLocal.alAuxiliaryEffectSlotf( waveSlot, AL_EFFECTSLOT_GAIN, 0.126f );
+			ALCint mode = 0;
+			if ( idSoundSystemLocal::alOutputModeAvailable ) {
+				alcGetIntegerv( soundSystemLocal.openalDevice, ALC_OUTPUT_MODE_SOFT, 1, &mode );
+			}
+			const bool surround = mode >= 0x1503 && mode <= ALC_SURROUND_7_1_SOFT;		// from four speakers on
+			if ( !surround && alcIsExtensionPresent( soundSystemLocal.openalDevice, "ALC_EXT_DEDICATED" ) && alIsExtensionPresent( "AL_SOFT_effect_target" )
+					&& alGetError() == AL_NO_ERROR ) {
+				soundSystemLocal.alGenEffects( 1, &waveCenterEffect );
+				soundSystemLocal.alGenAuxiliaryEffectSlots( 1, &waveCenterSlot );
+				soundSystemLocal.alEffecti( waveCenterEffect, AL_EFFECT_TYPE, AL_EFFECT_DEDICATED_DIALOGUE );
+				soundSystemLocal.alEffectf( waveCenterEffect, AL_DEDICATED_GAIN, 1.0f );
+				soundSystemLocal.alAuxiliaryEffectSloti( waveCenterSlot, AL_EFFECTSLOT_EFFECT, waveCenterEffect );
+				soundSystemLocal.alAuxiliaryEffectSloti( waveSlot, AL_EFFECTSLOT_TARGET_SOFT, waveCenterSlot );
+			}
 		}
 		if ( sends < 2 || alGetError() != AL_NO_ERROR ) {
 			common->Warning( "Baked sound waves: this OpenAL has no second effect for them" );
@@ -1141,6 +1160,16 @@ void idSoundTracer::FreeWaveEffect( void ) {
 	if ( waveEffect ) {
 		soundSystemLocal.alDeleteEffects( 1, &waveEffect );
 		waveEffect = 0;
+	}
+	// only after the slot that plays into it
+	if ( waveCenterSlot ) {
+		soundSystemLocal.alAuxiliaryEffectSloti( waveCenterSlot, AL_EFFECTSLOT_EFFECT, AL_EFFECT_NULL );
+		soundSystemLocal.alDeleteAuxiliaryEffectSlots( 1, &waveCenterSlot );
+		waveCenterSlot = 0;
+	}
+	if ( waveCenterEffect ) {
+		soundSystemLocal.alDeleteEffects( 1, &waveCenterEffect );
+		waveCenterEffect = 0;
 	}
 }
 
