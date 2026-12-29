@@ -170,7 +170,7 @@ bool idBleeding::Bleed( bleeder_t &b, float share ) {
 
 	if ( points > 0 ) {
 #ifdef _D3XP
-		SetTimeState ts( actor->timeGroup );
+		const SetTimeState ts( actor->timeGroup );
 #endif
 		actor->health -= points;
 #ifdef _D3XP

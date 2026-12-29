@@ -449,7 +449,7 @@ void idGutStrand::Simulate( bool pinned, const idVec3 &wound ) {
 	// in front of the legs of a monster that stands, not inside them
 	idEntity *ent = pinned ? body.GetEntity() : NULL;
 	if ( ent && ent->health > 0 ) {
-		idVec3 middle = ent->GetPhysics()->GetOrigin();
+		const idVec3 middle = ent->GetPhysics()->GetOrigin();
 		idVec3 d = wound - middle;
 		d.z = 0.0f;
 		const float radius = Min( d.Length(), 32.0f );

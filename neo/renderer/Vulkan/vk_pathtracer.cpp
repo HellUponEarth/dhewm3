@@ -193,8 +193,8 @@ static void VK_PT_Common( nvrhi::BindingSetDesc &d, bool scene ) {
 }
 
 static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
-	int cur = variant & 1, prev = cur ^ 1;
-	vkPTPass_t &p = vkpt.passes[pass];
+	const int cur = variant & 1, prev = cur ^ 1;
+	const vkPTPass_t &p = vkpt.passes[pass];
 	VK_PT_Common( d, p.bindless );
 	if ( p.pushBytes > 0 ) {
 		d.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, p.pushBytes ) );
@@ -233,7 +233,7 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 17, vkpt.length[cur] ) );
 			break;
 		case PTP_ATROUS: {
-			int iteration = variant >> 1;
+			const int iteration = variant >> 1;
 			nvrhi::ITexture *inD = iteration == 0 ? vkpt.accD.Get() : vkpt.pingD[( iteration - 1 ) & 1].Get();
 			nvrhi::ITexture *inS = iteration == 0 ? vkpt.accS.Get() : vkpt.pingS[( iteration - 1 ) & 1].Get();
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 31, inD ) );
@@ -247,7 +247,7 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 		}
 		case PTP_COMPOSE: {
 			// source: 0 raw samples, 1 temporal accumulation, 2 + n the n-th a-trous output
-			int source = variant >> 1;
+			const int source = variant >> 1;
 			nvrhi::ITexture *d0 = source == 0 ? vkpt.noisyD.Get() : source == 1 ? vkpt.accD.Get() : vkpt.pingD[( source - 2 ) & 1].Get();
 			nvrhi::ITexture *s0 = source == 0 ? vkpt.noisyS.Get() : source == 1 ? vkpt.accS.Get() : vkpt.pingS[( source - 2 ) & 1].Get();
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 8, VK_Material_GBuffer( VK_GBUFFER_EMISSIVE ) ) );
@@ -293,7 +293,7 @@ static void VK_PT_SetupPass( int index, const char *shader, bool bindless, int p
 		return;
 	}
 	// the layout comes from a description of the set (only slots and types count, resources may be missing)
-	vkPathTracerInputs_t saved = vkpt.in;
+	const vkPathTracerInputs_t saved = vkpt.in;
 	memset( &vkpt.in, 0, sizeof( vkpt.in ) );
 	nvrhi::BindingSetDesc probe;
 	VK_PT_Fill( index, 2, probe );
@@ -422,7 +422,7 @@ static void VK_PT_Dispatch( nvrhi::ICommandList *cmd, int pass, int variant, boo
 
 static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkpt.constants, &vkpt.frameConstants, sizeof( vkpt.frameConstants ) );
-	int cur = vkpt.cur;
+	const int cur = vkpt.cur;
 	VK_PT_Dispatch( cmd, PTP_RESTIR, cur, true );
 	VK_PT_Dispatch( cmd, PTP_SPATIAL, cur, true );
 	VK_PT_Dispatch( cmd, PTP_TRACE, cur, true );
@@ -442,7 +442,7 @@ static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 		}
 	}
 	// compose variants: the source's index into the ping-pong chain matters only by parity past the first two
-	int composeSource = source < 2 ? source : 2 + ( ( source - 2 ) & 1 );
+	const int composeSource = source < 2 ? source : 2 + ( ( source - 2 ) & 1 );
 	VK_PT_Dispatch( cmd, PTP_COMPOSE, composeSource * 2 + cur, false );
 }
 
@@ -475,7 +475,7 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 
 	// last frame's reservoirs and history: same size, path traced the frame before; the denoiser's history
 	// also needs the a-trous pass that writes it
-	bool history = vkpt.historySerial != 0 && vkpt.historySerial + 1 == vkr.frameSerial
+	const bool history = vkpt.historySerial != 0 && vkpt.historySerial + 1 == vkr.frameSerial
 		&& vkpt.historyWidth == vkpt.width && vkpt.historyHeight == vkpt.height;
 
 	vkPTConstants_t &c = vkpt.frameConstants;
@@ -503,7 +503,7 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 		c.params[2] |= VK_PT_DENOISE_HISTORY;
 	}
 
-	int pass = VK_Graph_AddPass( "path tracing", VKQ_GRAPHICS, VK_PT_Pass, NULL );
+	const int pass = VK_Graph_AddPass( "path tracing", VKQ_GRAPHICS, VK_PT_Pass, NULL );
 	if ( in.tlasPass >= 0 ) {
 		VK_Graph_DependsOn( pass, in.tlasPass );
 	}

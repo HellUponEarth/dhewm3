@@ -902,7 +902,7 @@ static int Gas_WantBlock( int level, const int c[3], int &created, const vkGasFr
 static void Gas_ReadReports( void ) {
 	int newest = -1;
 	for ( int i = 0; i < GAS_READBACKS; i++ ) {
-		gasReadback_t &r = vkgas.readbacks[i];
+		const gasReadback_t &r = vkgas.readbacks[i];
 		if ( r.busy && r.serial <= vkr.completedSerial && ( newest < 0 || r.step > vkgas.readbacks[newest].step ) ) {
 			newest = i;
 		}
@@ -987,7 +987,7 @@ static void Gas_UpdateBlocks( const vkGasFrame_t &frame ) {
 	}
 	vkgas.movers.swap( now );
 	if ( !dirty.empty() ) {
-		for ( int i : used ) {
+		for ( const int i : used ) {
 			const idBounds b = Gas_BlockBounds( vkgas.slots[i].level, vkgas.slots[i].coord );
 			for ( const idBounds &d : dirty ) {
 				if ( d.IntersectsBounds( b ) ) {
@@ -1020,7 +1020,7 @@ static void Gas_UpdateBlocks( const vkGasFrame_t &frame ) {
 			}
 		}
 	}
-	for ( int i : used ) {
+	for ( const int i : used ) {
 		const gasBlock_t b = vkgas.slots[i];
 		if ( !b.statStep || !Gas_HoldsGas( b ) ) {
 			continue;
@@ -1034,7 +1034,7 @@ static void Gas_UpdateBlocks( const vkGasFrame_t &frame ) {
 			}
 		}
 	}
-	for ( int i : used ) {
+	for ( const int i : used ) {
 		const gasBlock_t &b = vkgas.slots[i];
 		// wanted by nobody for a while, and a report from after that says that it is empty
 		if ( b.wanted + 6 < vkgas.step && b.statStep > b.wanted && !Gas_HoldsGas( b ) ) {
@@ -1248,14 +1248,14 @@ static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 				cmd->writeBuffer( vkgas.bodies, vkgas.gpuBodies.data(), vkgas.gpuBodies.size() * sizeof( vkGasBody_t ) );
 			}
 			{
-				gasStepTimer_t timer( cmd, GASS_MOVE );
+				const gasStepTimer_t timer( cmd, GASS_MOVE );
 				Gas_State( cmd, GASP_CLEAR );
 				cmd->dispatch( blocks, 1, 1 );
 				Gas_State( cmd, GASP_ADVECT );
 				cmd->dispatch( listed, 1, 1 );
 			}
 			{
-				gasStepTimer_t timer( cmd, GASS_PRESSURE );
+				const gasStepTimer_t timer( cmd, GASS_PRESSURE );
 				Gas_State( cmd, GASP_DIVERGENCE );
 				cmd->dispatch( blocks, 1, 1 );
 				const int solves = vkgas.quality < 2 ? r_vkGasSolves.GetInteger() : Min( r_vkGasSolves.GetInteger(), 3 );
@@ -1270,12 +1270,12 @@ static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 				cmd->dispatch( blocks, 1, 1 );
 			}
 			if ( vkgas.sets[GASP_LIGHT] ) {
-				gasStepTimer_t timer( cmd, GASS_LIGHT );
+				const gasStepTimer_t timer( cmd, GASS_LIGHT );
 				Gas_State( cmd, GASP_LIGHT );
 				cmd->dispatch( blocks, 1, 1 );
 			}
 			{
-				gasStepTimer_t timer( cmd, GASS_SHADE );
+				const gasStepTimer_t timer( cmd, GASS_SHADE );
 				Gas_State( cmd, GASP_SHADE );
 				cmd->dispatch( blocks, 1, 1 );
 			}
@@ -1295,7 +1295,7 @@ static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 		}
 	}
 	if ( vkgas.sets[GASP_EMBERS] ) {
-		gasStepTimer_t timer( cmd, GASS_EMBERS );
+		const gasStepTimer_t timer( cmd, GASS_EMBERS );
 		if ( !vkgas.gpuEmbers.empty() ) {
 			const uint32_t first = (uint32_t)vkgas.emberFirst, count = (uint32_t)vkgas.gpuEmbers.size();
 			const uint32_t head = Min( count, (uint32_t)GAS_EMBERS - first );

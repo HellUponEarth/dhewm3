@@ -512,7 +512,7 @@ void idModelCarverLocal::Copy( const idCarveModel &in, idCarveModel &out ) {
 void idModelCarverLocal::Work( task_t &task ) {
 	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 	carveJob_t &job = task.job;
-	idCarveModel &source = task.built[0].carve;
+	const idCarveModel &source = task.built[0].carve;
 	if ( job.slice ) {
 		if ( !source.PlanSlash( job.blade, job.canCut, job.ops[0].hole, job.ops[0].flaps, task.sliced ) ) {
 			task.msec = std::chrono::duration<float, std::milli>( std::chrono::steady_clock::now() - start ).count();

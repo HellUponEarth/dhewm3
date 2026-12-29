@@ -294,7 +294,7 @@ static void VK_EnsureTargets( void ) {
 	vkv.framebuffer = vkr.device->createFramebuffer( nvrhi::FramebufferDesc().addColorAttachment( vkv.ids ).setDepthAttachment( vkv.depth ) );
 
 	// HZB mip 0 covers 2x2 pixels
-	int w = Max( 1, ( vkr.width + 1 ) / 2 ), h = Max( 1, ( vkr.height + 1 ) / 2 );
+	const int w = Max( 1, ( vkr.width + 1 ) / 2 ), h = Max( 1, ( vkr.height + 1 ) / 2 );
 	int mips = 1;
 	while ( ( ( w >> mips ) > 0 || ( h >> mips ) > 0 ) && mips < VK_MAX_HZB_MIPS ) {
 		mips++;
@@ -537,7 +537,7 @@ static void VK_RasterPhase1Pass( nvrhi::ICommandList *cmd, void * ) {
 */
 
 static void VK_ReadStats( void ) {
-	int slot = vkr.frameIndex;
+	const int slot = vkr.frameIndex;
 	if ( !vkv.readbackPending[slot] ) {
 		return;
 	}
@@ -583,11 +583,11 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 
 	// the view's size in the window framebuffer, scaled by dynamic resolution
 	const idScreenRect &vp = view->viewport;
-	int viewW = vp.x2 + 1 - vp.x1, viewH = vp.y2 + 1 - vp.y1;
+	const int viewW = vp.x2 + 1 - vp.x1, viewH = vp.y2 + 1 - vp.y1;
 	VK_Graph_RenderSize( viewW, viewH, &vkv.renderWidth, &vkv.renderHeight );
 	vkv.renderWidth = Min( vkv.renderWidth, vkv.targetWidth );
 	vkv.renderHeight = Min( vkv.renderHeight, vkv.targetHeight );
-	nvrhi::Rect rect = VK_GLRectToTopDown( vp.x1, vp.y1, viewW, viewH, vkr.height );
+	const nvrhi::Rect rect = VK_GLRectToTopDown( vp.x1, vp.y1, viewW, viewH, vkr.height );
 	vkv.viewportRect[0] = rect.minX;
 	vkv.viewportRect[1] = rect.minY;
 	vkv.viewportRect[2] = rect.maxX - rect.minX;
@@ -670,7 +670,7 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	vkv.clearVisible = false;
 	vkv.recordVisible = vkv.visibleCurrent;
 
-	int setup = VK_Graph_AddPass( "vis setup", VKQ_GRAPHICS, VK_VisSetupPass, NULL );
+	const int setup = VK_Graph_AddPass( "vis setup", VKQ_GRAPHICS, VK_VisSetupPass, NULL );
 	VK_Graph_AddPass( "cull phase 0", VKQ_GRAPHICS, VK_CullPhase0Pass, NULL );
 	VK_Graph_AddPass( "visibility buffer phase 0", VKQ_GRAPHICS, VK_RasterPhase0Pass, NULL );
 	(void)setup;
@@ -696,7 +696,7 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 */
 
 void VK_VisBuffer_DrawDebug( nvrhi::ICommandList *cmd ) {
-	int mode = r_vkShowVisBuffer.GetInteger();
+	const int mode = r_vkShowVisBuffer.GetInteger();
 	if ( mode <= 0 || !vkv.haveView || !vkv.debugSet || !vkr.backFramebuffer ) {
 		return;
 	}

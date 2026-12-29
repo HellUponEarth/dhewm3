@@ -258,13 +258,13 @@ void idDeclPlayback::GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const 
 		out.rotation.Zero();
 		return;
 	}
-	float f = Max( 0, timeMS ) * frameRate / 1000.0f;
-	int i = idMath::FtoiFast( idMath::Floor( f ) );
+	const float f = Max( 0, timeMS ) * frameRate / 1000.0f;
+	const int i = idMath::FtoiFast( idMath::Floor( f ) );
 	if ( i >= frames.Num() - 1 ) {
 		out = frames[frames.Num() - 1];
 		return;
 	}
-	float lerp = f - i;
+	const float lerp = f - i;
 	const q4PlaybackFrame_t &a = frames[i];
 	const q4PlaybackFrame_t &b = frames[i + 1];
 	out.flags = a.flags;
@@ -325,7 +325,7 @@ void Q4_SetMaterialTypeInfo( const idMaterial *material, const char *typeName, c
 }
 
 const idDeclMaterialType *Q4_GetMaterialType( const idMaterial *material ) {
-	int index = Q4_FindMaterialTypeInfo( material );
+	const int index = Q4_FindMaterialTypeInfo( material );
 	if ( index < 0 || !q4MaterialTypes[index].typeName.Length() ) {
 		return NULL;
 	}
@@ -334,12 +334,12 @@ const idDeclMaterialType *Q4_GetMaterialType( const idMaterial *material ) {
 }
 
 const char *Q4_GetMaterialTypeImage( const idMaterial *material ) {
-	int index = Q4_FindMaterialTypeInfo( material );
+	const int index = Q4_FindMaterialTypeInfo( material );
 	return index < 0 ? "" : q4MaterialTypes[index].typeImage.c_str();
 }
 
 const char *Q4_GetMaterialTypeName( const idMaterial *material ) {
-	int index = Q4_FindMaterialTypeInfo( material );
+	const int index = Q4_FindMaterialTypeInfo( material );
 	return index < 0 ? "" : q4MaterialTypes[index].typeName.c_str();
 }
 

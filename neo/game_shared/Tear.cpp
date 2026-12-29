@@ -562,7 +562,7 @@ void idTearManager::TearApart( idAFEntity_Base *ent, const idVec3 &dir, const id
 	if ( !WillBurst( ent, damageDef ) || ( damageDef && CanTear( ent ) && IsShotgun( *damageDef ) ) ) {
 		return;			// a shotgun does it with its whole blast, see Process
 	}
-	idDict none;
+	const idDict none;
 	BlowApart( ent, dir, damageDef ? damageDef->GetFloat( "damage", "100" ) : 100.0f, damageDef ? *damageDef : none );
 }
 

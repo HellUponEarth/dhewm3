@@ -354,7 +354,7 @@ bool R_BlendLayers_SurfaceInVolume( const drawSurf_t *surf ) {
 		return false;
 	}
 	const float *m = surf->space->modelMatrix;
-	idMat3 axis( m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10] );
+	const idMat3 axis( m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10] );
 	idBounds world;
 	world.FromTransformedBounds( surf->geo->bounds, idVec3( m[12], m[13], m[14] ), axis );
 	return world.IntersectsBounds( bl.volume.bounds );

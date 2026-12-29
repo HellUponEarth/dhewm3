@@ -139,8 +139,8 @@ void VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[16], 
 	job.parms[3] = material->GetGpuDeform() == GPUDEFORM_SWAY ? bounds[0][2] : bounds[1][2];
 	// the wind blows horizontally in the world; the model sees it through the inverse of its rotation
 	// (Doom 3 model matrices are rotations and translations, so the inverse is the transpose)
-	float yaw = DEG2RAD( r_vkWindYaw.GetFloat() );
-	idVec3 windWorld( idMath::Cos( yaw ), idMath::Sin( yaw ), 0.0f );
+	const float yaw = DEG2RAD( r_vkWindYaw.GetFloat() );
+	const idVec3 windWorld( idMath::Cos( yaw ), idMath::Sin( yaw ), 0.0f );
 	idVec3 windModel;
 	for ( int i = 0; i < 3; i++ ) {
 		// modelMatrix is column major (OpenGL): column i is the model's axis i in the world
@@ -163,7 +163,7 @@ void VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[16], 
 // how far a deformed surface can leave its bounds (for the culling bounds)
 float VK_Deform_MaxOffset( const idMaterial *material ) {
 	const float *parms = material->GetGpuDeformParms();
-	float strength = Max( 0.0f, r_vkWindStrength.GetFloat() );
+	const float strength = Max( 0.0f, r_vkWindStrength.GetFloat() );
 	// sway: the height factor is clamped to 2, squared 4, and the lean plus oscillation reach 1.5
 	return parms[0] * strength * ( material->GetGpuDeform() == GPUDEFORM_SWAY ? 6.0f : 1.35f );
 }

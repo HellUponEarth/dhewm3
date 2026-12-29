@@ -283,7 +283,7 @@ static void VK_Refl_SetupPass( int index, const char *shader, vkReflFill_t fill,
 		return;
 	}
 	// the layout comes from a description with no resources yet (variant 1: a filter mip)
-	vkReflectionInputs_t saved = vkrf.in;
+	const vkReflectionInputs_t saved = vkrf.in;
 	memset( &vkrf.in, 0, sizeof( vkrf.in ) );
 	nvrhi::BindingSetDesc probe;
 	fill( probe, 1 );
@@ -391,9 +391,9 @@ static void VK_Refl_EnsureProbes( void ) {
 }
 
 static void VK_Refl_EnsureTargets( void ) {
-	int scale = idMath::ClampInt( 1, 4, r_vkReflResolution.GetInteger() );
-	int width = ( vkr.width + scale - 1 ) / scale;
-	int height = ( vkr.height + scale - 1 ) / scale;
+	const int scale = idMath::ClampInt( 1, 4, r_vkReflResolution.GetInteger() );
+	const int width = ( vkr.width + scale - 1 ) / scale;
+	const int height = ( vkr.height + scale - 1 ) / scale;
 	if ( vkrf.raw && vkrf.targetScale == scale && vkrf.targetWidth == width && vkrf.targetHeight == height ) {
 		return;
 	}
@@ -440,15 +440,15 @@ static int VK_Refl_ScheduleProbes( const idVec3 &viewOrigin, float spacing, int 
 		for ( int y = 0; y < VK_REFL_DIMS[1]; y++ ) {
 			for ( int x = 0; x < VK_REFL_DIMS[0]; x++ ) {
 				int cell[3] = { origin[0] + x, origin[1] + y, origin[2] + z };
-				int slot = VK_Refl_Slot( cell );
+				const int slot = VK_Refl_Slot( cell );
 				if ( !vkrf.slotUsed[slot] || vkrf.slotCell[slot][0] != cell[0] || vkrf.slotCell[slot][1] != cell[1] || vkrf.slotCell[slot][2] != cell[2] ) {
 					vkrf.slotUsed[slot] = true;
 					vkrf.slotCaptured[slot] = false;
 					memcpy( vkrf.slotCell[slot], cell, sizeof( cell ) );
 				}
 				if ( !vkrf.slotCaptured[slot] ) {
-					idVec3 p( cell[0] * spacing, cell[1] * spacing, cell[2] * spacing );
-					float d = ( p - viewOrigin ).LengthSqr();
+					const idVec3 p( cell[0] * spacing, cell[1] * spacing, cell[2] * spacing );
+					const float d = ( p - viewOrigin ).LengthSqr();
 					if ( best < 0 || d < bestDistance ) {
 						best = slot;
 						bestDistance = d;
@@ -553,19 +553,19 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 	vkrf.in = in;
 	VK_Refl_EnsureProbes();
 	VK_Refl_EnsureTargets();
-	int scale = vkrf.targetScale;
+	const int scale = vkrf.targetScale;
 	vkrf.traceWidth = Min( ( in.renderWidth + scale - 1 ) / scale, vkrf.targetWidth );
 	vkrf.traceHeight = Min( ( in.renderHeight + scale - 1 ) / scale, vkrf.targetHeight );
 	vkrf.historyView = VK_Backend_IsHistoryView();
 
-	bool continuous = vkrf.lastHistorySerial + 1 == vkr.frameSerial && vkrf.historyWidth == in.renderWidth
+	const bool continuous = vkrf.lastHistorySerial + 1 == vkr.frameSerial && vkrf.historyWidth == in.renderWidth
 		&& vkrf.historyHeight == in.renderHeight;
-	bool history = vkrf.historyView && continuous && vkrf.haveHistory && r_vkReflTemporal.GetBool();
+	const bool history = vkrf.historyView && continuous && vkrf.haveHistory && r_vkReflTemporal.GetBool();
 	bool probes = r_vkReflProbes.GetBool();
 
 	vkReflectConstants_t &c = vkrf.frameConstants;
 	memset( &c, 0, sizeof( c ) );
-	float spacing = Max( r_vkReflProbeSpacing.GetFloat(), 16.0f );
+	const float spacing = Max( r_vkReflProbeSpacing.GetFloat(), 16.0f );
 	int origin[3] = { 0, 0, 0 }, captureCell[3] = { 0, 0, 0 };
 	int captureSlot = -1;
 	if ( probes ) {
@@ -651,14 +651,14 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 
 	// after the deferred lighting on the graphics queue; the GI world pass (radiance cache) and the TLAS
 	// come from the async queue
-	int worldPass = VK_GI_WorldPassHandle();
+	const int worldPass = VK_GI_WorldPassHandle();
 	if ( vkrf.capture ) {
-		int probePass = VK_Graph_AddPass( "reflection probe", VKQ_GRAPHICS, VK_Refl_ProbePass, NULL );
+		const int probePass = VK_Graph_AddPass( "reflection probe", VKQ_GRAPHICS, VK_Refl_ProbePass, NULL );
 		VK_Graph_DependsOn( probePass, in.tlasPass );
 		VK_Graph_DependsOn( probePass, worldPass );
 	}
 	vkrf.viewProbes = probes;
-	int pass = VK_Graph_AddPass( "reflections", VKQ_GRAPHICS, VK_Refl_ViewPass, NULL );
+	const int pass = VK_Graph_AddPass( "reflections", VKQ_GRAPHICS, VK_Refl_ViewPass, NULL );
 	VK_Graph_DependsOn( pass, in.tlasPass );
 	VK_Graph_DependsOn( pass, worldPass );
 

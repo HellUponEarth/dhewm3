@@ -185,7 +185,7 @@ static void CopyTextureFrom( studioBrushSide_t &dst, const idStudioBrush *source
 	float bestDot = -2.0f;
 	if ( source ) {
 		for ( int i = 0; i < source->sides.Num(); i++ ) {
-			float d = source->sides[i].plane.Normal() * dst.plane.Normal();
+			const float d = source->sides[i].plane.Normal() * dst.plane.Normal();
 			if ( d > bestDot ) {
 				bestDot = d;
 				best = i;
@@ -392,7 +392,7 @@ void Studio_HollowBrush( const idStudioBrush &b, float thickness, idList<idStudi
 		}
 		const idPlane &face = b.sides[i].plane;
 		// keep what lies within thickness of this face: in front of the plane moved inward
-		idPlane inner( face.Normal(), face.Dist() - thickness );
+		const idPlane inner( face.Normal(), face.Dist() - thickness );
 		idStudioBrush wall;
 		if ( Studio_ClipBrush( b, inner, true, NULL, wall ) ) {
 			walls.Append( wall );

@@ -318,7 +318,7 @@ static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindi
 	u.shadow[2] = VK_LampRadius( vkf.vLight );
 
 	const idMaterial *material = surf->material;
-	float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
+	const float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
 	nvrhi::IGraphicsPipeline *pipeline = VK_ForwardPipeline( VK_Backend_CullMode( material->GetCullType() ),
 		VK_Backend_DepthBiasIndex( polygonOffset ), VK_Backend_PackedSurface( surf, false ) );
 	if ( VK_Backend_DrawSurfaceWith( surf, pipeline, set, vkf.cb, &u, sizeof( u ), false ) ) {
@@ -341,8 +341,8 @@ static void VK_SubmitInteraction( vkInteraction_t &din, nvrhi::IBindingSet *set 
 		din.bumpImage = globalImages->flatNormalMap;
 	}
 	// if we wouldn't draw anything, don't draw
-	bool diffuse = ( din.diffuseColor[0] > 0 || din.diffuseColor[1] > 0 || din.diffuseColor[2] > 0 ) && din.diffuseImage != globalImages->blackImage;
-	bool specular = ( din.specularColor[0] > 0 || din.specularColor[1] > 0 || din.specularColor[2] > 0 ) && din.specularImage != globalImages->blackImage;
+	const bool diffuse = ( din.diffuseColor[0] > 0 || din.diffuseColor[1] > 0 || din.diffuseColor[2] > 0 ) && din.diffuseImage != globalImages->blackImage;
+	const bool specular = ( din.specularColor[0] > 0 || din.specularColor[1] > 0 || din.specularColor[2] > 0 ) && din.specularImage != globalImages->blackImage;
 	if ( diffuse || specular ) {
 		VK_DrawForwardInteraction( din, set );
 	}
@@ -368,10 +368,10 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 		R_GlobalPlaneToLocal( surf->space->modelMatrix, vLight->lightProject[i], lightProject[i] );
 	}
 
-	int noSpecVar = r_supportNoSpecular.GetInteger();
-	bool allowNoSpecular = noSpecVar == 1 || ( noSpecVar == -1 && tr.allowNoSpecular );
+	const int noSpecVar = r_supportNoSpecular.GetInteger();
+	const bool allowNoSpecular = noSpecVar == 1 || ( noSpecVar == -1 && tr.allowNoSpecular );
 	// render snapshot, the lightDef may be gone (r_renderThread)
-	bool lightNoSpecular = allowNoSpecular && vLight->noSpecular;
+	const bool lightNoSpecular = allowNoSpecular && vLight->noSpecular;
 
 	vkInteraction_t din;
 	for ( int lightStageNum = 0; lightStageNum < lightShader->GetNumStages(); lightStageNum++ ) {

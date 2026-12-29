@@ -78,15 +78,15 @@ bool idStudioBrush::RayIntersection( const idVec3 &start, const idVec3 &dir, flo
 	}
 	for ( int i = 0; i < sides.Num(); i++ ) {
 		const idPlane &p = sides[i].plane;
-		float d = p.Distance( start );
-		float denom = p.Normal() * dir;
+		const float d = p.Distance( start );
+		const float denom = p.Normal() * dir;
 		if ( idMath::Fabs( denom ) < 1e-6f ) {
 			if ( d > 0.0f ) {
 				return false;	// parallel and outside
 			}
 			continue;
 		}
-		float t = -d / denom;
+		const float t = -d / denom;
 		if ( denom < 0.0f ) {
 			if ( t > enter ) {
 				enter = t;
@@ -156,11 +156,11 @@ void idStudioBrush::Transform( const idVec3 &pivot, const idMat3 &linear ) {
 		const idVec3 n = p.Normal();
 		// p' . n' + d' = 0 with p = pivot + ( p' - pivot ) * inv  =>  n' = inv * n
 		idVec3 nn = inv * n;
-		float len = nn.Normalize();
+		const float len = nn.Normalize();
 		if ( len < 1e-8f ) {
 			continue;
 		}
-		float d = ( n * pivot + p[3] ) / len - nn * pivot;
+		const float d = ( n * pivot + p[3] ) / len - nn * pivot;
 		p.SetNormal( nn );
 		p[3] = d;
 	}
@@ -204,7 +204,7 @@ idMat3 idStudioEntity::Axis( void ) const {
 	if ( data.args.GetMatrix( "rotation", "1 0 0 0 1 0 0 0 1", axis ) ) {
 		return axis;
 	}
-	float angle = data.args.GetFloat( "angle" );
+	const float angle = data.args.GetFloat( "angle" );
 	if ( angle != 0.0f ) {
 		return idAngles( 0.0f, angle, 0.0f ).ToMat3();
 	}
@@ -475,7 +475,7 @@ bool idStudioDoc::Save( const char *name ) {
 
 	if ( backedUp.FindIndex( qpath ) < 0 ) {
 		void *buffer = NULL;
-		int len = fileSystem->ReadFile( qpath, &buffer );
+		const int len = fileSystem->ReadFile( qpath, &buffer );
 		if ( len > 0 && buffer ) {
 			fileSystem->WriteFile( qpath + ".studiobak", buffer, len, "fs_devpath" );
 			common->Printf( "Studio: backed up the previous %s as %s.studiobak\n", qpath.c_str(), qpath.c_str() );
@@ -527,7 +527,7 @@ idStudioEntity *idStudioDoc::FindByName( const char *name ) const {
 }
 
 idStr idStudioDoc::UniqueName( const char *classname ) const {
-	idStr base = classname;
+	const idStr base = classname;
 	// "info_player_start" -> "info_player_start_1", like the game's GetUniqueEntityName
 	for ( int n = 1; ; n++ ) {
 		idStr name = va( "%s_%d", base.c_str(), n );
@@ -550,7 +550,7 @@ idStudioEntity *idStudioDoc::CreateEntity( const idDict &args, int index ) {
 }
 
 void idStudioDoc::DeleteEntity( int uid ) {
-	int index = IndexOfUid( uid );
+	const int index = IndexOfUid( uid );
 	if ( index <= 0 ) {
 		return;	// never delete worldspawn
 	}
@@ -567,7 +567,7 @@ void idStudioDoc::CollectLayers( void ) {
 		layers.Insert( "Default", 0 );
 	}
 	for ( int i = 0; i < entities.Num(); i++ ) {
-		idStr layer = entities[i]->Layer();
+		const idStr layer = entities[i]->Layer();
 		if ( layers.FindIndex( layer ) < 0 ) {
 			layers.Append( layer );
 		}
@@ -696,11 +696,11 @@ void idStudioDoc::EndChange( void ) {
 void idStudioDoc::ApplyStep( studioUndoStep_t *step, bool undo ) {
 	// undo walks the entries backwards so creation/deletion order is reversed too
 	for ( int n = 0; n < step->entries.Num(); n++ ) {
-		int i = undo ? step->entries.Num() - 1 - n : n;
+		const int i = undo ? step->entries.Num() - 1 - n : n;
 		const studioUndoEntry_t &e = step->entries[i];
-		bool exists = undo ? e.existedBefore : e.existsAfter;
+		const bool exists = undo ? e.existedBefore : e.existsAfter;
 		const studioEntityData_t &state = undo ? e.before : e.after;
-		int index = undo ? e.indexBefore : e.indexAfter;
+		const int index = undo ? e.indexBefore : e.indexAfter;
 
 		idStudioEntity *ent = FindByUid( e.uid );
 		if ( !exists ) {

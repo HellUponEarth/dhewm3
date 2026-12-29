@@ -630,7 +630,7 @@ static bool MaterialBody( const idMaterial *mat, idStr &body ) {
 	const int length = mat->GetTextLength();
 	char *text = (char *)Mem_Alloc( length + 1 );
 	mat->GetText( text );
-	idStr source = text;
+	const idStr source = text;
 	Mem_Free( text );
 	const int open = source.Find( '{' );
 	const int close = source.Last( '}' );
@@ -1215,7 +1215,7 @@ static void DrawStages( void ) {
 	ImGui::BeginDisabled( !valid );
 	ImGui::SameLine();
 	if ( ImGui::Button( "Duplicate" ) ) {
-		matEdStage_t copy = me->stages[ me->selectedStage ];
+		const matEdStage_t copy = me->stages[ me->selectedStage ];
 		me->stages.Insert( copy, me->selectedStage + 1 );
 		me->selectedStage++;
 		changed = true;

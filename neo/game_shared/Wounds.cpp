@@ -450,7 +450,7 @@ bool idTearManager::LooseJaw( idAnimatedEntity *ent, float tilt ) {
 		}
 	}
 	Carver()->BindPose( model, jaw.joint, origin, axis );
-	idVec3 chin = center - origin;
+	const idVec3 chin = center - origin;
 	const float length = chin.Length();
 	jaw.parent = (jointHandle_t)ent->animator.ModelDef()->JointParents()[jaw.joint];
 	if ( jaw.parent < 0 ) {

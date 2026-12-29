@@ -420,7 +420,7 @@ void VK_Lod_BeginView( const viewDef_t *view ) {
 	}
 	vkl.viewOrigin = view->renderView.vieworg;
 	// projectionMatrix[0] is cot( fov_x / 2 ): half the viewport width in pixels per unit at distance 1
-	float width = (float)( view->viewport.x2 - view->viewport.x1 + 1 );
+	const float width = (float)( view->viewport.x2 - view->viewport.x1 + 1 );
 	vkl.pixelsPerUnit = fabsf( view->projectionMatrix[0] ) * width * 0.5f;
 	if ( vkl.lastFrame != vkr.frameSerial ) {
 		vkl.lastFrame = vkr.frameSerial;
@@ -457,7 +457,7 @@ static const vkShape_t *VK_Lod_Pick( const drawSurf_t *surf, int slot, const idB
 	}
 	idVec3 localEye;
 	R_GlobalPointToLocal( surf->space->modelMatrix, vkl.viewOrigin, localEye );
-	float dist = VK_BoundsDistance( localBounds, localEye );
+	const float dist = VK_BoundsDistance( localBounds, localEye );
 	// world units one pixel covers there, times the allowed pixels
 	const float pixels = VK_Lod_IsAnimated( surf ) ? r_vkLodPixelsAnimated.GetFloat() : r_vkLodPixels.GetFloat();
 	float allowed = pixels * Max( dist, 1.0f ) / Max( vkl.pixelsPerUnit, 1e-3f );

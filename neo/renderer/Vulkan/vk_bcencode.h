@@ -26,9 +26,9 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 namespace vkbc {
 
 inline uint32_t Pack565( const float c[3] ) {
-	float r = c[0] < 0.0f ? 0.0f : ( c[0] > 1.0f ? 1.0f : c[0] );
-	float g = c[1] < 0.0f ? 0.0f : ( c[1] > 1.0f ? 1.0f : c[1] );
-	float b = c[2] < 0.0f ? 0.0f : ( c[2] > 1.0f ? 1.0f : c[2] );
+	const float r = c[0] < 0.0f ? 0.0f : ( c[0] > 1.0f ? 1.0f : c[0] );
+	const float g = c[1] < 0.0f ? 0.0f : ( c[1] > 1.0f ? 1.0f : c[1] );
+	const float b = c[2] < 0.0f ? 0.0f : ( c[2] > 1.0f ? 1.0f : c[2] );
 	return ( (uint32_t)( r * 31.0f + 0.5f ) << 11 ) | ( (uint32_t)( g * 63.0f + 0.5f ) << 5 ) | (uint32_t)( b * 31.0f + 0.5f );
 }
 
@@ -51,11 +51,11 @@ inline void EncodeColor( const float texels[16][3], uint32_t out[2] ) {
 			mean[c] += texels[i][c] / 16.0f;
 		}
 	}
-	float extent[3] = { hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2] };
-	int main = ( extent[1] >= extent[0] && extent[1] >= extent[2] ) ? 1 : ( extent[0] >= extent[2] ? 0 : 2 );
+	const float extent[3] = { hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2] };
+	const int main = ( extent[1] >= extent[0] && extent[1] >= extent[2] ) ? 1 : ( extent[0] >= extent[2] ? 0 : 2 );
 	float cov[3] = { 0.0f, 0.0f, 0.0f };
 	for ( int i = 0; i < 16; i++ ) {
-		float dm = texels[i][main] - mean[main];
+		const float dm = texels[i][main] - mean[main];
 		for ( int c = 0; c < 3; c++ ) {
 			cov[c] += ( texels[i][c] - mean[c] ) * dm;
 		}
@@ -64,7 +64,7 @@ inline void EncodeColor( const float texels[16][3], uint32_t out[2] ) {
 	for ( int c = 0; c < 3; c++ ) {
 		a[c] = cov[c] < 0.0f ? hi[c] : lo[c];
 		b[c] = cov[c] < 0.0f ? lo[c] : hi[c];
-		float inset = ( b[c] - a[c] ) / 16.0f;
+		const float inset = ( b[c] - a[c] ) / 16.0f;
 		a[c] += inset;
 		b[c] -= inset;
 	}
@@ -91,7 +91,7 @@ inline void EncodeColor( const float texels[16][3], uint32_t out[2] ) {
 			for ( uint32_t k = 0; k < 4; k++ ) {
 				float dist = 0.0f;
 				for ( int c = 0; c < 3; c++ ) {
-					float d = texels[i][c] - palette[k][c];
+					const float d = texels[i][c] - palette[k][c];
 					dist += d * d;
 				}
 				if ( dist < bestDist ) {
@@ -115,7 +115,7 @@ inline void EncodeAlpha( const float alphas[16], uint32_t out[2] ) {
 	uint32_t a0 = (uint32_t)( hi * 255.0f + 0.5f ), a1 = (uint32_t)( lo * 255.0f + 0.5f );
 	uint64_t bits = a0 | ( a1 << 8 );
 	if ( a0 != a1 ) {
-		float f0 = a0 / 255.0f, f1 = a1 / 255.0f;
+		const float f0 = a0 / 255.0f, f1 = a1 / 255.0f;
 		for ( int i = 0; i < 16; i++ ) {
 			float t = ( alphas[i] - f1 ) / ( f0 - f1 );
 			t = t < 0.0f ? 0.0f : ( t > 1.0f ? 1.0f : t );
@@ -172,7 +172,7 @@ inline float ColorIndices( const float texels[16][3], uint32_t c0, uint32_t c1, 
 		float err = 0.0f;
 		for ( int i = 0; i < 16; i++ ) {
 			for ( int c = 0; c < 3; c++ ) {
-				float d = texels[i][c] - e0[c];
+				const float d = texels[i][c] - e0[c];
 				err += d * d;
 			}
 		}
@@ -191,7 +191,7 @@ inline float ColorIndices( const float texels[16][3], uint32_t c0, uint32_t c1, 
 		for ( uint32_t k = 0; k < 4; k++ ) {
 			float dist = 0.0f;
 			for ( int c = 0; c < 3; c++ ) {
-				float d = texels[i][c] - palette[k][c];
+				const float d = texels[i][c] - palette[k][c];
 				dist += d * d;
 			}
 			if ( dist < bestDist ) {
@@ -217,7 +217,7 @@ inline void EncodeColorRefined( const float texels[16][3], uint32_t out[2] ) {
 	for ( int iteration = 0; iteration < 2 && bestErr > 0.0f && c0 != c1; iteration++ ) {
 		float aa = 0.0f, ab = 0.0f, bb = 0.0f, at[3] = { 0.0f, 0.0f, 0.0f }, bt[3] = { 0.0f, 0.0f, 0.0f };
 		for ( int i = 0; i < 16; i++ ) {
-			float w = weight[( indices >> ( 2 * i ) ) & 3], v = 1.0f - w;
+			const float w = weight[( indices >> ( 2 * i ) ) & 3], v = 1.0f - w;
 			aa += w * w;
 			ab += w * v;
 			bb += v * v;
@@ -226,7 +226,7 @@ inline void EncodeColorRefined( const float texels[16][3], uint32_t out[2] ) {
 				bt[c] += v * texels[i][c];
 			}
 		}
-		float det = aa * bb - ab * ab;
+		const float det = aa * bb - ab * ab;
 		if ( det < 1e-6f ) {
 			break;
 		}
@@ -244,7 +244,7 @@ inline void EncodeColorRefined( const float texels[16][3], uint32_t out[2] ) {
 			n1 = t;
 		}
 		uint32_t newIndices;
-		float err = ColorIndices( texels, n0, n1, newIndices );
+		const float err = ColorIndices( texels, n0, n1, newIndices );
 		if ( err >= bestErr ) {
 			break;
 		}

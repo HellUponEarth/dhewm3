@@ -663,7 +663,7 @@ static bool VK_Relief_IsAtlas( const srfTriangles_t *tri, float &surfaceArea ) {
 	for ( int i = 0; i < tri->numVerts; i++ ) {
 		part[i] = i;
 	}
-	auto find = [&]( int v ) {
+	const auto find = [&]( int v ) {
 		while ( part[v] != v ) {
 			part[v] = part[part[v]];
 			v = part[v];

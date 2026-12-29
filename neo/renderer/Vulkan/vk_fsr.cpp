@@ -136,9 +136,9 @@ float VK_Fsr_Scale( void ) {
 static void VK_Fsr_Fill( int pass, nvrhi::BindingSetDesc &d ) {
 	const int read = vkfsr.odd, write = vkfsr.odd ^ 1;
 	int srv = 0, uav = 0;
-	auto in = [&]( nvrhi::ITexture *t ) { d.addItem( nvrhi::BindingSetItem::Texture_SRV( srv++, t ) ); };
-	auto out = [&]( nvrhi::ITexture *t ) { d.addItem( nvrhi::BindingSetItem::Texture_UAV( uav++, t ) ); };
-	auto outMips = [&]() {
+	const auto in = [&]( nvrhi::ITexture *t ) { d.addItem( nvrhi::BindingSetItem::Texture_SRV( srv++, t ) ); };
+	const auto out = [&]( nvrhi::ITexture *t ) { d.addItem( nvrhi::BindingSetItem::Texture_UAV( uav++, t ) ); };
+	const auto outMips = [&]() {
 		for ( int i = 0; i < 6; i++ ) {
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( uav++, vkfsr.spdMips, nvrhi::Format::UNKNOWN, nvrhi::TextureSubresourceSet( i, 1, 0, 1 ) ) );
 		}

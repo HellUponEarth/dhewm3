@@ -234,13 +234,13 @@ void idJoltWorld::EndMap( void ) {
 }
 
 void idJoltWorld::Register( idPhysics_RigidBody *body, int handle ) {
-	int index = bodies.Append( body );
+	const int index = bodies.Append( body );
 	bodyHandles.Append( handle );
 	bodyHash.Add( handle, index );
 }
 
 void idJoltWorld::Unregister( idPhysics_RigidBody *body, int handle ) {
-	int index = bodies.FindIndex( body );
+	const int index = bodies.FindIndex( body );
 	if ( index < 0 ) {
 		return;
 	}
@@ -283,7 +283,7 @@ bool idJoltWorld::MoverTouches( const idBounds &bounds ) const {
 // simulated here: no proxy
 void idJoltWorld::RemoveProxies( int entityNum ) {
 	for ( int i = entityProxies[entityNum]; i >= 0; ) {
-		int next = proxies[i].next;
+		const int next = proxies[i].next;
 		RemoveProxy( i );
 		i = next;
 	}
@@ -298,9 +298,9 @@ idJoltWorld::SyncEntityProxies
 */
 void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 	idPhysics *phys = ent->GetPhysics();
-	int entityNum = ent->entityNumber;
-	int numClips = phys ? phys->GetNumClipModels() : 0;
-	bool isStatic = phys && phys->IsType( idPhysics_Static::Type ) && ent->GetBindMaster() == NULL;
+	const int entityNum = ent->entityNumber;
+	const int numClips = phys ? phys->GetNumClipModels() : 0;
+	const bool isStatic = phys && phys->IsType( idPhysics_Static::Type ) && ent->GetBindMaster() == NULL;
 	// doors, lifts and other movers: idPush leaves what Jolt simulates to their kinematic bodies
 	const bool pusher = phys && phys->IsType( idPhysics_Parametric::Type );
 	const idEntity *master = ent->GetTeamMaster();
@@ -309,7 +309,7 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 	// drop proxies of a different entity in this slot, of clip models that went away or changed
 	for ( int i = entityProxies[entityNum]; i >= 0; ) {
 		proxy_t &p = proxies[i];
-		int next = p.next;
+		const int next = p.next;
 		const idClipModel *clip = p.clipIndex < numClips ? phys->GetClipModel( p.clipIndex ) : NULL;
 		if ( p.spawnId != gameLocal.spawnIds[entityNum] || clip == NULL || clip != p.clip || clip->Handle() != p.cmHandle || p.isStatic != isStatic ) {
 			RemoveProxy( i );
@@ -328,7 +328,7 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 		while ( index >= 0 && proxies[index].clipIndex != c ) {
 			index = proxies[index].next;
 		}
-		bool want = clip->IsLinked() && clip->IsEnabled() && ( clip->GetContents() & JOLT_PROXY_CONTENTS ) != 0;
+		const bool want = clip->IsLinked() && clip->IsEnabled() && ( clip->GetContents() & JOLT_PROXY_CONTENTS ) != 0;
 		if ( index < 0 ) {
 			if ( !want ) {
 				continue;
@@ -344,7 +344,7 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 			const idMat3 &a = clip->GetAxis();
 			memcpy( desc.origin, o.ToFloatPtr(), sizeof( desc.origin ) );
 			memcpy( desc.axis, a.ToFloatPtr(), sizeof( desc.axis ) );
-			int body = service->CreateBody( desc );
+			const int body = service->CreateBody( desc );
 			if ( body == 0 ) {
 				continue;
 			}
@@ -386,7 +386,7 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 		}
 		const idVec3 &o = clip->GetOrigin();
 		const idMat3 &a = clip->GetAxis();
-		bool changed = o != p.origin || a != p.axis;
+		const bool changed = o != p.origin || a != p.axis;
 		if ( p.contents != clip->GetContents() || p.group != group ) {
 			p.contents = clip->GetContents();
 			p.group = group;
@@ -447,7 +447,7 @@ void idJoltWorld::SyncProxies( float seconds ) {
 
 void idJoltWorld::DistributeContacts( void ) {
 	contacts.SetNum( 4096, false );
-	int n = service->GetContacts( contacts.Ptr(), contacts.Num() );
+	const int n = service->GetContacts( contacts.Ptr(), contacts.Num() );
 	for ( int i = 0; i < n; i++ ) {
 		const physContact_t &c = contacts[i];
 		idEntity *ent = EntityFromUserData( c.userData );
@@ -476,7 +476,7 @@ void idJoltWorld::RunFrame( void ) {
 		worldGravity = gameLocal.GetGravity();
 		service->SetWorldGravity( worldGravity.ToFloatPtr() );
 	}
-	float seconds = MS2SEC( gameLocal.msec );
+	const float seconds = MS2SEC( gameLocal.msec );
 	SyncProxies( seconds );
 	service->Step( seconds, 1 );
 	DistributeContacts();

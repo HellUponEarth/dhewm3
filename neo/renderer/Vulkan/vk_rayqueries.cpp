@@ -190,7 +190,7 @@ int VK_RayQuery_Submit( const float start[3], const float end[3], int flags ) {
 	}
 	idVec3 s( start[0], start[1], start[2] ), e( end[0], end[1], end[2] );
 	idVec3 dir = e - s;
-	float length = dir.Normalize();
+	const float length = dir.Normalize();
 	if ( !std::isfinite( length ) || !std::isfinite( s.x ) || !std::isfinite( s.y ) || !std::isfinite( s.z ) ) {
 		return -1;
 	}
@@ -396,7 +396,7 @@ void VK_RayQueries_AddPasses( int tlasPass ) {
 	s.busy = true;
 	s.submitted = false;
 	vkrq.recordSlot = slot;
-	int pass = VK_Graph_AddPass( "ray queries", VKQ_GRAPHICS, VK_RayQueries_Pass, (void *)(intptr_t)slot );
+	const int pass = VK_Graph_AddPass( "ray queries", VKQ_GRAPHICS, VK_RayQueries_Pass, (void *)(intptr_t)slot );
 	VK_Graph_DependsOn( pass, tlasPass );
 }
 
@@ -420,9 +420,9 @@ static void VK_RayQueries_Test_f( const idCmdArgs &args ) {
 		return;
 	}
 	const renderView_t &view = tr.primaryRenderView;
-	float length = args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 4096.0f;
+	const float length = args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 4096.0f;
 	idVec3 end = view.vieworg + view.viewaxis[0] * length;
-	int ticket = VK_RayQuery_Submit( view.vieworg.ToFloatPtr(), end.ToFloatPtr(), args.Argc() > 2 ? atoi( args.Argv( 2 ) ) : GPURAY_SOLID );
+	const int ticket = VK_RayQuery_Submit( view.vieworg.ToFloatPtr(), end.ToFloatPtr(), args.Argc() > 2 ? atoi( args.Argv( 2 ) ) : GPURAY_SOLID );
 	if ( ticket < 0 ) {
 		common->Printf( "testGpuRay: not queued (r_vkRayQueries 0?)\n" );
 		return;

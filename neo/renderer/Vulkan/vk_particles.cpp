@@ -147,7 +147,7 @@ static bool VK_Particles_StageCollides( const idParticleStage *stage ) {
 	if ( stage->orientation == POR_AIMED && stage->animationFrames > 1 ) {
 		return false;
 	}
-	bool moves = stage->gravity != 0.0f || stage->speed.from != 0.0f || stage->speed.to != 0.0f
+	const bool moves = stage->gravity != 0.0f || stage->speed.from != 0.0f || stage->speed.to != 0.0f
 		|| stage->customPathType != PPATH_STANDARD;
 	return moves;
 }
@@ -186,7 +186,7 @@ int VK_Particles_BeginSurface( const srfTriangles_t *tri, const idParticleStage 
 	}
 	// ParticleOrigin() adds gravity * age^2: an acceleration of twice the gravity, straight down in the
 	// world (worldGravity) or along the model's -Z
-	idVec3 accel = stage->worldGravity ? idVec3( 0.0f, 0.0f, -2.0f * stage->gravity ) : axis[2] * ( -2.0f * stage->gravity );
+	const idVec3 accel = stage->worldGravity ? idVec3( 0.0f, 0.0f, -2.0f * stage->gravity ) : axis[2] * ( -2.0f * stage->gravity );
 	gpu.accel[0] = accel.x;
 	gpu.accel[1] = accel.y;
 	gpu.accel[2] = accel.z;
@@ -238,7 +238,7 @@ void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 	r.info[3] = 0;
 	r.params[0] = g->age;
 	idRandom random = g->originalRandom;
-	float size = stage->size.Eval( g->frac, random );
+	const float size = stage->size.Eval( g->frac, random );
 	r.params[1] = Max( 0.5f, r_vkParticleLift.GetFloat() * size );
 	r.params[2] = (float)segments;
 	// a negative segment count tells the shader
@@ -256,7 +256,7 @@ void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 			sample.frac = g->frac;
 			sample.age = g->age;
 		} else {
-			float t = (float)k / segments;
+			const float t = (float)k / segments;
 			sample.frac = g->frac * t;
 			sample.age = g->age * t;
 		}
@@ -463,7 +463,7 @@ void VK_Particles_AddPasses( int tlasPass ) {
 		return;
 	}
 
-	bool ok = VK_Particles_Ensure( vkp.vertexes, vkp.vertexCapacity, vkp.vertexData.size(), sizeof( idDrawVert ), true, "particle vertexes" )
+	const bool ok = VK_Particles_Ensure( vkp.vertexes, vkp.vertexCapacity, vkp.vertexData.size(), sizeof( idDrawVert ), true, "particle vertexes" )
 		&& VK_Particles_Ensure( vkp.records, vkp.recordCapacity, vkp.recordData.size(), sizeof( vkParticleRecord_t ), false, "particle records" )
 		&& VK_Particles_Ensure( vkp.samples, vkp.sampleCapacity, vkp.sampleData.size(), sizeof( idVec4 ), false, "particle paths" )
 		&& VK_Particles_Ensure( vkp.surfaces, vkp.surfaceCapacity, vkp.surfaceData.size(), sizeof( vkParticleSurface_t ), false, "particle surfaces" );
@@ -489,7 +489,7 @@ void VK_Particles_AddPasses( int tlasPass ) {
 	c.params[2] = 8.0f;		// slower than this (world units per second) after a bounce: the particle rests
 	c.params[3] = 0.0f;
 
-	int pass = VK_Graph_AddPass( "particle collisions", VKQ_GRAPHICS, VK_Particles_Pass, NULL );
+	const int pass = VK_Graph_AddPass( "particle collisions", VKQ_GRAPHICS, VK_Particles_Pass, NULL );
 	VK_Graph_DependsOn( pass, tlasPass );
 	vkp.active = true;
 }

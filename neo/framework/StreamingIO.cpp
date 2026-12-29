@@ -99,7 +99,7 @@ static streamIORequest_t *StreamIO_Find( int handle ) {
 }
 
 // any thread, without the lock: only the thread that set STREAMIO_READING touches the request
-static bool StreamIO_DoRead( streamIORequest_t &r, double &msec ) {
+static bool StreamIO_DoRead( const streamIORequest_t &r, double &msec ) {
 	const double start = Sys_MillisecondsPrecise();
 	bool ok = r.file && r.offset >= 0 && r.length >= 0;
 	if ( ok && r.reader ) {

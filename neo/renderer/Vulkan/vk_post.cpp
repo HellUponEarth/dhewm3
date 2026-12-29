@@ -628,7 +628,7 @@ static void VK_Post_EnsureTargets( void ) {
 
 // made when an effect is first turned on
 static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA ) {
-	int halfW = ( vkr.width + 1 ) / 2, halfH = ( vkr.height + 1 ) / 2;
+	const int halfW = ( vkr.width + 1 ) / 2, halfH = ( vkr.height + 1 ) / 2;
 	if ( dof && !vkpp.dofOut ) {
 		vkpp.dofHalf = VK_CreateImage( "dof half", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
 		vkpp.dofBlur = VK_CreateImage( "dof bokeh", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
@@ -646,7 +646,7 @@ static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA ) {
 // the half resolution area of the view and its share of a half resolution texture
 static vkHalfParms_t VK_Post_HalfParms( void ) {
 	vkHalfParms_t hp;
-	int texW = ( vkpp.targetWidth + 1 ) / 2, texH = ( vkpp.targetHeight + 1 ) / 2;
+	const int texW = ( vkpp.targetWidth + 1 ) / 2, texH = ( vkpp.targetHeight + 1 ) / 2;
 	hp.halfSize[0] = Min( ( vkpp.outRect[2] + 1 ) / 2, texW );
 	hp.halfSize[1] = Min( ( vkpp.outRect[3] + 1 ) / 2, texH );
 	hp.halfScale[0] = (float)hp.halfSize[0] / texW;
@@ -668,7 +668,7 @@ static void VK_Post_FindShaftSources( const viewDef_t *view ) {
 	VK_ViewProjection( view, viewProj );	// column major, Vulkan clip space (rows top down)
 	const idVec3 &viewOrigin = view->renderView.vieworg;
 	float score[VK_POST_MAX_SHAFT_SOURCES];
-	int maxSources = idMath::ClampInt( 1, VK_POST_MAX_SHAFT_SOURCES, r_vkGodRaysSources.GetInteger() );
+	const int maxSources = idMath::ClampInt( 1, VK_POST_MAX_SHAFT_SOURCES, r_vkGodRaysSources.GetInteger() );
 	for ( const viewLight_t *vLight = view->viewLights; vLight; vLight = vLight->next ) {
 		const idMaterial *shader = vLight->lightShader;
 		const float *regs = vLight->shaderRegisters;
@@ -687,7 +687,7 @@ static void VK_Post_FindShaftSources( const viewDef_t *view ) {
 				color[c] = Max( color[c], regs[ stage->color.registers[c] ] );
 			}
 		}
-		float brightest = Max( color[0], Max( color[1], color[2] ) );
+		const float brightest = Max( color[0], Max( color[1], color[2] ) );
 		if ( brightest <= 0.01f ) {
 			continue;
 		}
@@ -699,16 +699,16 @@ static void VK_Post_FindShaftSources( const viewDef_t *view ) {
 		if ( clip[3] <= 1.0f ) {
 			continue;
 		}
-		float u = clip[0] / clip[3] * 0.5f + 0.5f;
-		float v = 0.5f - clip[1] / clip[3] * 0.5f;
+		const float u = clip[0] / clip[3] * 0.5f + 0.5f;
+		const float v = 0.5f - clip[1] / clip[3] * 0.5f;
 		// the reach on screen: a quarter of the light's radius at its distance (the sun: half the view)
-		float dist = ( o - viewOrigin ).Length();
+		const float dist = ( o - viewOrigin ).Length();
 		float radius = 256.0f;
 		if ( vLight->frustumTris ) {
 			radius = vLight->frustumTris->bounds.GetRadius() * 0.5f;
 		}
-		float reach = vLight->parallel ? 0.5f : idMath::ClampFloat( 0.05f, 0.5f, 0.25f * radius / dist * view->projectionMatrix[5] * 0.5f );
-		float sc = brightest * ( vLight->parallel ? 1.0f : 1.0f / ( 1.0f + dist / Max( radius, 1.0f ) ) );
+		const float reach = vLight->parallel ? 0.5f : idMath::ClampFloat( 0.05f, 0.5f, 0.25f * radius / dist * view->projectionMatrix[5] * 0.5f );
+		const float sc = brightest * ( vLight->parallel ? 1.0f : 1.0f / ( 1.0f + dist / Max( radius, 1.0f ) ) );
 		// keep the strongest maxSources, sorted
 		int at = vkpp.numShaftSources;
 		while ( at > 0 && score[at - 1] < sc ) {
@@ -717,7 +717,7 @@ static void VK_Post_FindShaftSources( const viewDef_t *view ) {
 		if ( at >= maxSources ) {
 			continue;
 		}
-		int last = Min( vkpp.numShaftSources, maxSources - 1 );
+		const int last = Min( vkpp.numShaftSources, maxSources - 1 );
 		for ( int i = last; i > at; i-- ) {
 			score[i] = score[i - 1];
 			memcpy( vkpp.shaftSource[i], vkpp.shaftSource[i - 1], sizeof( vkpp.shaftSource[i] ) );
@@ -728,7 +728,7 @@ static void VK_Post_FindShaftSources( const viewDef_t *view ) {
 		vkpp.shaftSource[at][1] = v;
 		vkpp.shaftSource[at][2] = reach;
 		// fades in from the screen's edges so a light turning into view doesn't pop
-		float edge = Min( Min( u, 1.0f - u ), Min( v, 1.0f - v ) );
+		const float edge = Min( Min( u, 1.0f - u ), Min( v, 1.0f - v ) );
 		vkpp.shaftSource[at][3] = idMath::ClampFloat( 0.0f, 1.0f, edge * 8.0f );
 		for ( int c = 0; c < 3; c++ ) {
 			vkpp.shaftColor[at][c] = color[c] / brightest;
@@ -860,7 +860,7 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	VK_Post_EnsureTargets();
 
 	const idScreenRect &vp = view->viewport;
-	int viewW = vp.x2 + 1 - vp.x1, viewH = vp.y2 + 1 - vp.y1;
+	const int viewW = vp.x2 + 1 - vp.x1, viewH = vp.y2 + 1 - vp.y1;
 	if ( viewW <= 0 || viewH <= 0 ) {
 		return false;
 	}
@@ -870,7 +870,7 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	renderH = Min( renderH, viewH );
 
 	// output: the view's area; scene: its bottom left corner at render resolution (top down rows)
-	nvrhi::Rect rect = VK_GLRectToTopDown( vp.x1, vp.y1, viewW, viewH, vkr.height );
+	const nvrhi::Rect rect = VK_GLRectToTopDown( vp.x1, vp.y1, viewW, viewH, vkr.height );
 	vkpp.outRect[0] = rect.minX;
 	vkpp.outRect[1] = rect.minY;
 	vkpp.outRect[2] = rect.maxX - rect.minX;
@@ -890,8 +890,8 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	float jx = 0.0f, jy = 0.0f;
 	const bool fsr = VK_Fsr_BeginView( renderW, renderH, viewW );	// it needs the jitter too
 	if ( r_vkTAA.GetBool() || fsr ) {
-		float ratio = (float)viewW / renderW;
-		int phases = idMath::ClampInt( 8, 32, (int)( 8.0f * ratio * ratio + 0.5f ) );
+		const float ratio = (float)viewW / renderW;
+		const int phases = idMath::ClampInt( 8, 32, (int)( 8.0f * ratio * ratio + 0.5f ) );
 		vkpp.jitterIndex = ( vkpp.jitterIndex % phases ) + 1;
 		jx = VK_Post_Halton( vkpp.jitterIndex, 2 ) - 0.5f;
 		jy = VK_Post_Halton( vkpp.jitterIndex, 3 ) - 0.5f;
@@ -958,7 +958,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 		vkpp.clearExposure = false;
 	}
 
-	int outW = vkpp.outRect[2], outH = vkpp.outRect[3];
+	const int outW = vkpp.outRect[2], outH = vkpp.outRect[3];
 	vkpp.tonedSerial = vkr.frameSerial;
 	memcpy( vkpp.tonedRect, vkpp.outRect, sizeof( vkpp.tonedRect ) );
 	// bloom levels while the smallest stays at least 2 pixels
@@ -970,8 +970,8 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	}
 
 	// frame time for the exposure adaptation
-	int now = Sys_Milliseconds();
-	float frameTime = vkpp.lastTime ? Min( ( now - vkpp.lastTime ) * 0.001f, 0.25f ) : 0.0f;
+	const int now = Sys_Milliseconds();
+	const float frameTime = vkpp.lastTime ? Min( ( now - vkpp.lastTime ) * 0.001f, 0.25f ) : 0.0f;
 	vkpp.lastTime = now;
 
 	vkPostConstants_t c;

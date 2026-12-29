@@ -332,8 +332,8 @@ static bool VK_CreateInstance( void ) {
 	}
 #endif
 
-	std::vector<vk::ExtensionProperties> available = vk::enumerateInstanceExtensionProperties();
-	bool debugUtils = r_vkValidation.GetBool() && VK_HasExtension( available, VK_EXT_DEBUG_UTILS_EXTENSION_NAME );
+	const std::vector<vk::ExtensionProperties> available = vk::enumerateInstanceExtensionProperties();
+	const bool debugUtils = r_vkValidation.GetBool() && VK_HasExtension( available, VK_EXT_DEBUG_UTILS_EXTENSION_NAME );
 	if ( debugUtils ) {
 		native.instanceExtensions.Append( VK_EXT_DEBUG_UTILS_EXTENSION_NAME );
 	}
@@ -376,7 +376,7 @@ static bool VK_CreateInstance( void ) {
 	info.enabledLayerCount = layers.Num();
 	info.ppEnabledLayerNames = layers.Ptr();
 
-	vk::Result res = vk::createInstance( &info, NULL, &native.instance );
+	const vk::Result res = vk::createInstance( &info, NULL, &native.instance );
 	if ( res != vk::Result::eSuccess ) {
 		common->Warning( "Vulkan: vkCreateInstance() failed: %s", vk::to_string( res ).c_str() );
 		return false;
@@ -452,12 +452,12 @@ static int VK_FindAsyncComputeFamily( vk::PhysicalDevice pd ) {
 }
 
 static const char *VK_CheckDevice( vk::PhysicalDevice pd, uint32_t *queueFamily ) {
-	vk::PhysicalDeviceProperties props = pd.getProperties();
+	const vk::PhysicalDeviceProperties props = pd.getProperties();
 	if ( props.apiVersion < VK_API_VERSION_1_3 ) {
 		return "Vulkan 1.3 is not supported";
 	}
 
-	std::vector<vk::ExtensionProperties> exts = pd.enumerateDeviceExtensionProperties();
+	const std::vector<vk::ExtensionProperties> exts = pd.enumerateDeviceExtensionProperties();
 	for ( size_t i = 0; i < sizeof( vkRequiredDeviceExtensions ) / sizeof( vkRequiredDeviceExtensions[0] ); i++ ) {
 		if ( !VK_HasExtension( exts, vkRequiredDeviceExtensions[i] ) ) {
 			if ( !strcmp( vkRequiredDeviceExtensions[i], VK_KHR_RAY_QUERY_EXTENSION_NAME )
@@ -585,7 +585,7 @@ static bool VK_PickPhysicalDevice( void ) {
 
 static void VK_LoadPipelineCache( void ) {
 	void *data = NULL;
-	int len = fileSystem->ReadFile( VK_PIPELINE_CACHE_FILE, &data );
+	const int len = fileSystem->ReadFile( VK_PIPELINE_CACHE_FILE, &data );
 	vk::PipelineCacheCreateInfo info;
 	if ( len > 0 && data ) {
 		info.initialDataSize = (size_t)len;
@@ -624,8 +624,8 @@ void VK_SavePipelineCache( void ) {
 }
 
 static bool VK_CreateDevice( void ) {
-	vk::PhysicalDevice pd = native.physicalDevice;
-	std::vector<vk::ExtensionProperties> exts = pd.enumerateDeviceExtensionProperties();
+	const vk::PhysicalDevice pd = native.physicalDevice;
+	const std::vector<vk::ExtensionProperties> exts = pd.enumerateDeviceExtensionProperties();
 
 	native.deviceExtensions.Clear();
 	for ( size_t i = 0; i < sizeof( vkRequiredDeviceExtensions ) / sizeof( vkRequiredDeviceExtensions[0] ); i++ ) {
@@ -711,7 +711,7 @@ static bool VK_CreateDevice( void ) {
 	emesh.meshShader = VK_TRUE;
 	emesh.taskShader = smesh.taskShader;
 
-	float priority = 1.0f;
+	const float priority = 1.0f;
 	vk::DeviceQueueCreateInfo qinfos[2];
 	qinfos[0].queueFamilyIndex = native.queueFamily;
 	qinfos[0].queueCount = 1;
@@ -778,7 +778,7 @@ static bool VK_CreateDevice( void ) {
 	dinfo.enabledExtensionCount = extNames.Num();
 	dinfo.ppEnabledExtensionNames = extNames.Ptr();
 
-	vk::Result res = pd.createDevice( &dinfo, NULL, &native.device );
+	const vk::Result res = pd.createDevice( &dinfo, NULL, &native.device );
 	if ( res != vk::Result::eSuccess ) {
 		common->Warning( "Vulkan: vkCreateDevice() failed: %s", vk::to_string( res ).c_str() );
 		return false;
@@ -897,7 +897,7 @@ static void VK_DestroySwapchain( void ) {
 }
 
 static bool VK_CreateSwapchain( void ) {
-	vk::SurfaceCapabilitiesKHR caps = native.physicalDevice.getSurfaceCapabilitiesKHR( native.surface );
+	const vk::SurfaceCapabilitiesKHR caps = native.physicalDevice.getSurfaceCapabilitiesKHR( native.surface );
 
 	int w = 0, h = 0;
 #if SDL_VERSION_ATLEAST(3, 0, 0)
@@ -979,7 +979,7 @@ static bool VK_CreateSwapchain( void ) {
 	info.oldSwapchain = native.swapchain;
 
 	vk::SwapchainKHR newSwapchain;
-	vk::Result res = native.device.createSwapchainKHR( &info, NULL, &newSwapchain );
+	const vk::Result res = native.device.createSwapchainKHR( &info, NULL, &newSwapchain );
 	VK_DestroySwapchain();
 	if ( res != vk::Result::eSuccess ) {
 		common->Warning( "Vulkan: vkCreateSwapchainKHR() failed: %s", vk::to_string( res ).c_str() );
@@ -1020,7 +1020,7 @@ static bool VK_CreateSwapchain( void ) {
 }
 
 static void VK_CreateSemaphores( void ) {
-	vk::SemaphoreCreateInfo info;
+	const vk::SemaphoreCreateInfo info;
 	for ( int i = 0; i < VK_MAX_SWAPCHAIN_IMAGES + 1; i++ ) {
 		native.acquireSemaphores[i] = native.device.createSemaphore( info );
 	}
@@ -1054,8 +1054,8 @@ static void VK_DestroySemaphores( void ) {
 */
 
 void VK_EnsureBackBuffer( void ) {
-	int w = Max( glConfig.vidWidth, 1 );
-	int h = Max( glConfig.vidHeight, 1 );
+	const int w = Max( glConfig.vidWidth, 1 );
+	const int h = Max( glConfig.vidHeight, 1 );
 	if ( vkr.backColor && vkr.width == w && vkr.height == h ) {
 		return;
 	}
@@ -1332,7 +1332,7 @@ static void VK_CrashShot( nvrhi::ICommandList *cmd ) {
 	region.dstSubresource = region.srcSubresource;
 	region.srcOffsets[1] = vk::Offset3D( vkr.width, vkr.height, 1 );
 	region.dstOffsets[1] = vk::Offset3D( (int32_t)w, (int32_t)h, 1 );
-	vk::CommandBuffer buffer( (VkCommandBuffer)cmd->getNativeObject( nvrhi::ObjectTypes::VK_CommandBuffer ) );
+	const vk::CommandBuffer buffer( (VkCommandBuffer)cmd->getNativeObject( nvrhi::ObjectTypes::VK_CommandBuffer ) );
 	buffer.blitImage( vk::Image( (VkImage)vkr.backColor->getNativeObject( nvrhi::ObjectTypes::VK_Image ) ), vk::ImageLayout::eTransferSrcOptimal,
 		vk::Image( (VkImage)vkShot.texture->getNativeObject( nvrhi::ObjectTypes::VK_Image ) ), vk::ImageLayout::eTransferDstOptimal, 1, &region, vk::Filter::eLinear );
 	cmd->copyTexture( staging, nvrhi::TextureSlice(), vkShot.texture, nvrhi::TextureSlice() );
@@ -1439,7 +1439,7 @@ void VK_SubmitAndWait( void ) {
 		return;
 	}
 	VK_ExecuteUploads();
-	bool reopen = vkr.frameOpen;
+	const bool reopen = vkr.frameOpen;
 	if ( vkr.frameOpen ) {
 		VK_Graph_EndSpan( vkr.frameList, vkr.frameListSpan );
 		vkr.frameList->close();
@@ -1486,10 +1486,10 @@ static bool VK_AcquireImage( void ) {
 				return false;
 			}
 		}
-		vk::Semaphore sem = native.acquireSemaphores[native.acquireIndex];
+		const vk::Semaphore sem = native.acquireSemaphores[native.acquireIndex];
 		uint32_t index = 0;
 		const double acquireStart = Sys_MillisecondsPrecise();
-		vk::Result res = native.device.acquireNextImageKHR( native.swapchain, UINT64_MAX, sem, vk::Fence(), &index );
+		const vk::Result res = native.device.acquireNextImageKHR( native.swapchain, UINT64_MAX, sem, vk::Fence(), &index );
 		FrameTimes_Add( FRAMETIME_DISPLAY, Sys_MillisecondsPrecise() - acquireStart );
 		if ( res == vk::Result::eSuccess || res == vk::Result::eSuboptimalKHR ) {
 			if ( res == vk::Result::eSuboptimalKHR ) {
@@ -1523,7 +1523,7 @@ void VK_EndFrame( void ) {
 	VK_FlushFrameList();
 	nvrhi::ICommandList *cmd = VK_FrameList();
 
-	bool present = VK_AcquireImage();	// its wait counts as FRAMETIME_DISPLAY
+	const bool present = VK_AcquireImage();	// its wait counts as FRAMETIME_DISPLAY
 	if ( present ) {
 		VK_Backend_Present( cmd, vkr.swapIndex );
 	}
@@ -1549,7 +1549,7 @@ void VK_EndFrame( void ) {
 
 	if ( present ) {
 		vk::PresentInfoKHR info;
-		vk::Semaphore wait = native.presentSemaphores[vkr.swapIndex];
+		const vk::Semaphore wait = native.presentSemaphores[vkr.swapIndex];
 		uint32_t index = (uint32_t)vkr.swapIndex;
 		info.waitSemaphoreCount = 1;
 		info.pWaitSemaphores = &wait;
@@ -1557,7 +1557,7 @@ void VK_EndFrame( void ) {
 		info.pSwapchains = &native.swapchain;
 		info.pImageIndices = &index;
 		const double presentStart = Sys_MillisecondsPrecise();
-		vk::Result res = native.queue.presentKHR( &info );
+		const vk::Result res = native.queue.presentKHR( &info );
 		FrameTimes_Add( FRAMETIME_DISPLAY, Sys_MillisecondsPrecise() - presentStart );
 		if ( res == vk::Result::eErrorOutOfDateKHR || res == vk::Result::eSuboptimalKHR ) {
 			native.swapchainDirty = true;
@@ -1726,7 +1726,7 @@ bool VK_Init( void *sdlWindow ) {
 	}
 
 	vkr.depthFormat = nvrhi::Format::D24S8;
-	nvrhi::FormatSupport need = nvrhi::FormatSupport::DepthStencil | nvrhi::FormatSupport::Texture;
+	const nvrhi::FormatSupport need = nvrhi::FormatSupport::DepthStencil | nvrhi::FormatSupport::Texture;
 	if ( ( vkr.device->queryFormatSupport( vkr.depthFormat ) & need ) != need ) {
 		vkr.depthFormat = nvrhi::Format::D32S8;
 	}

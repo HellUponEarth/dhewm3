@@ -160,14 +160,14 @@ static void FromJoltPos( JPH::RVec3Arg v, float out[3] ) { out[0] = (float)v.Get
 
 // Doom's axis rows are the body's local axes in world space: the columns of the rotation matrix
 static JPH::Quat ToJoltRot( const float a[9] ) {
-	JPH::Mat44 m( JPH::Vec4( a[0], a[1], a[2], 0 ), JPH::Vec4( a[3], a[4], a[5], 0 ), JPH::Vec4( a[6], a[7], a[8], 0 ), JPH::Vec4( 0, 0, 0, 1 ) );
-	JPH::Quat q = m.GetQuaternion();
+	const JPH::Mat44 m( JPH::Vec4( a[0], a[1], a[2], 0 ), JPH::Vec4( a[3], a[4], a[5], 0 ), JPH::Vec4( a[6], a[7], a[8], 0 ), JPH::Vec4( 0, 0, 0, 1 ) );
+	const JPH::Quat q = m.GetQuaternion();
 	return q.LengthSq() > 1e-12f ? q.Normalized() : JPH::Quat::sIdentity();
 }
 static void FromJoltRot( JPH::QuatArg q, float a[9] ) {
-	JPH::Mat44 m = JPH::Mat44::sRotation( q );
+	const JPH::Mat44 m = JPH::Mat44::sRotation( q );
 	for ( int i = 0; i < 3; i++ ) {
-		JPH::Vec3 c = m.GetColumn3( i );
+		const JPH::Vec3 c = m.GetColumn3( i );
 		a[i * 3 + 0] = c.GetX(); a[i * 3 + 1] = c.GetY(); a[i * 3 + 2] = c.GetZ();
 	}
 }
@@ -331,7 +331,7 @@ idPhysicsServiceJolt::idPhysicsServiceJolt() {
 	JPH::RegisterTypes();
 
 	tempAllocator = new JPH::TempAllocatorImpl( 32 * 1024 * 1024 );
-	int threads = Phys_NumThreads();
+	const int threads = Phys_NumThreads();
 	jobs = new JPH::JobSystemThreadPool( JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, threads );
 	float g[3] = { 0, 0, 0 };
 	CreateSystem( g );
@@ -412,7 +412,7 @@ void idPhysicsServiceJolt::ResetWorld( const float gravity[3] ) {
 	}
 	separated.clear();
 	gravityBodies.clear();
-	for ( constraintSlot_t &c : constraints ) {
+	for ( const constraintSlot_t &c : constraints ) {
 		if ( c.used && !c.broken ) {
 			system->RemoveConstraint( c.constraint );
 		}
@@ -458,7 +458,7 @@ JPH::RefConst<JPH::Shape> idPhysicsServiceJolt::BuildShape( const physBodyDesc_t
 	switch ( d.shape ) {
 		case PHYS_SHAPE_BOX: {
 			half = JPH::Vec3::sMax( half, JPH::Vec3::sReplicate( minSize ) );
-			float radius = std::min( JPH::cDefaultConvexRadius, 0.5f * half.ReduceMin() );
+			const float radius = std::min( JPH::cDefaultConvexRadius, 0.5f * half.ReduceMin() );
 			JPH::BoxShapeSettings *s = new JPH::BoxShapeSettings( half, radius, mat0 );
 			if ( d.mass <= 0.0f && d.density > 0.0f ) {
 				s->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
@@ -476,7 +476,7 @@ JPH::RefConst<JPH::Shape> idPhysicsServiceJolt::BuildShape( const physBodyDesc_t
 		}
 		case PHYS_SHAPE_CAPSULE:
 		case PHYS_SHAPE_CYLINDER: {
-			float radius = std::max( half.GetX(), minSize ), halfHeight = std::max( half.GetZ(), minSize );
+			const float radius = std::max( half.GetX(), minSize ), halfHeight = std::max( half.GetZ(), minSize );
 			JPH::ConvexShapeSettings *inner;
 			if ( d.shape == PHYS_SHAPE_CAPSULE ) {
 				inner = new JPH::CapsuleShapeSettings( halfHeight, radius, mat0 );
@@ -526,7 +526,7 @@ JPH::RefConst<JPH::Shape> idPhysicsServiceJolt::BuildShape( const physBodyDesc_t
 			const bool manyMaterials = d.materials && d.numMaterials > 32;
 			std::vector<uint32_t> known;
 			for ( int i = 0; manyMaterials && i < d.numMaterials; i++ ) {
-				auto it = std::find( meshMaterials.begin(), meshMaterials.end(), d.materials[i] );
+				const auto it = std::find( meshMaterials.begin(), meshMaterials.end(), d.materials[i] );
 				known.push_back( (uint32_t)( it - meshMaterials.begin() ) + 1 );
 				if ( it == meshMaterials.end() ) {
 					meshMaterials.push_back( d.materials[i] );
@@ -591,7 +591,7 @@ int idPhysicsServiceJolt::CreateBody( const physBodyDesc_t &d ) {
 		Phys_Printf( "physics: body with a non finite transform\n" );
 		return 0;
 	}
-	JPH::RefConst<JPH::Shape> shape = BuildShape( d );
+	const JPH::RefConst<JPH::Shape> shape = BuildShape( d );
 	if ( shape == nullptr ) {
 		return 0;
 	}
@@ -632,12 +632,12 @@ int idPhysicsServiceJolt::CreateBody( const physBodyDesc_t &d ) {
 	}
 	bodySlot_t &s = bodies[index];
 	s.generation = ( s.generation + 1 ) & 0x3ff;
-	int handle = ( s.generation << HANDLE_INDEX_BITS ) | ( index + 1 );
+	const int handle = ( s.generation << HANDLE_INDEX_BITS ) | ( index + 1 );
 	bcs.mUserData = (JPH::uint64)handle;
 
 	JPH::BodyInterface &bi = system->GetBodyInterfaceNoLock();
-	bool awake = d.motion != PHYS_MOTION_STATIC && d.startAwake;
-	JPH::BodyID id = bi.CreateAndAddBody( bcs, awake ? JPH::EActivation::Activate : JPH::EActivation::DontActivate );
+	const bool awake = d.motion != PHYS_MOTION_STATIC && d.startAwake;
+	const JPH::BodyID id = bi.CreateAndAddBody( bcs, awake ? JPH::EActivation::Activate : JPH::EActivation::DontActivate );
 	if ( id.IsInvalid() ) {
 		Phys_Printf( "physics: out of bodies (%d)\n", MAX_BODIES );
 		freeBodies.push_back( index );
@@ -669,7 +669,7 @@ void idPhysicsServiceJolt::Separate( int index, bool on ) {
 		separated.erase( PairKey( c.bodyA, c.bodyB ) );
 	}
 	// Jolt keeps the answer for pairs that don't move against each other
-	for ( int handle : { c.bodyA, c.bodyB } ) {
+	for ( const int handle : { c.bodyA, c.bodyB } ) {
 		const bodySlot_t *s = Slot( handle );
 		if ( s ) {
 			system->GetBodyInterfaceNoLock().InvalidateContactCache( s->id );
@@ -725,10 +725,10 @@ void idPhysicsServiceJolt::SetBodyEnabled( int body, bool enabled ) {
 	}
 	JPH::BodyInterface &bi = system->GetBodyInterfaceNoLock();
 	// constraints must not act on a body that left the world
-	for ( constraintSlot_t &c : constraints ) {
+	for ( const constraintSlot_t &c : constraints ) {
 		if ( c.used && !c.broken && ( c.bodyA == body || c.bodyB == body ) ) {
 			const bodySlot_t *a = Slot( c.bodyA ), *b = Slot( c.bodyB );
-			bool on = enabled && ( a == nullptr || a == s || a->enabled ) && ( b == nullptr || b == s || b->enabled );
+			const bool on = enabled && ( a == nullptr || a == s || a->enabled ) && ( b == nullptr || b == s || b->enabled );
 			c.constraint->SetEnabled( on );
 		}
 	}
@@ -752,7 +752,7 @@ bool idPhysicsServiceJolt::GetBodyState( int body, physBodyState_t &st ) const {
 	FromJoltPos( pos, st.origin );
 	FromJoltRot( rot, st.axis );
 	FromJolt( bi.GetLinearVelocity( s->id ), st.linearVelocity );
-	JPH::Vec3 w = bi.GetAngularVelocity( s->id );
+	const JPH::Vec3 w = bi.GetAngularVelocity( s->id );
 	st.angularVelocity[0] = w.GetX(); st.angularVelocity[1] = w.GetY(); st.angularVelocity[2] = w.GetZ();
 	st.awake = s->enabled && bi.IsActive( s->id );
 	return true;
@@ -860,7 +860,7 @@ int idPhysicsServiceJolt::CreateConstraint( const physConstraintDesc_t &d ) {
 		normal = axis.GetNormalizedPerpendicular();
 	}
 	normal = normal.Normalized();
-	bool limited = d.limits[0] != 0.0f || d.limits[1] != 0.0f;
+	const bool limited = d.limits[0] != 0.0f || d.limits[1] != 0.0f;
 
 	JPH::Ref<JPH::TwoBodyConstraintSettings> settings;
 	switch ( d.type ) {
@@ -921,11 +921,11 @@ int idPhysicsServiceJolt::CreateConstraint( const physConstraintDesc_t &d ) {
 			Phys_Printf( "physics: unknown constraint type %d\n", d.type );
 			return 0;
 	}
-	JPH::Ref<JPH::Constraint> c = settings->Create( *bodyA, *bodyB );
+	const JPH::Ref<JPH::Constraint> c = settings->Create( *bodyA, *bodyB );
 	if ( c == nullptr ) {
 		return 0;
 	}
-	int handle = StoreConstraint( c, d.bodyA, d.bodyB );
+	const int handle = StoreConstraint( c, d.bodyA, d.bodyB );
 	if ( a && a->enabled ) {
 		system->GetBodyInterfaceNoLock().ActivateBody( a->id );
 	}
@@ -963,7 +963,7 @@ int idPhysicsServiceJolt::StoreConstraint( JPH::Constraint *c, int bodyA, int bo
 }
 
 const idPhysicsServiceJolt::constraintSlot_t *idPhysicsServiceJolt::FindConstraint( int handle ) const {
-	int index = ( handle & HANDLE_INDEX_MASK ) - 1;
+	const int index = ( handle & HANDLE_INDEX_MASK ) - 1;
 	if ( handle <= 0 || index < 0 || index >= (int)constraints.size() ) {
 		return nullptr;
 	}
@@ -1048,7 +1048,7 @@ void idPhysicsServiceJolt::SetBodyGravity( int body, const float *gravity ) {
 	if ( gravity ) {
 		s->gravity = ToJoltVec( gravity );
 	}
-	for ( vehicleSlot_t &v : vehicles ) {
+	for ( const vehicleSlot_t &v : vehicles ) {
 		if ( v.used && v.body == body ) {
 			if ( gravity ) {
 				v.constraint->OverrideGravity( s->gravity );
@@ -1108,7 +1108,7 @@ int idPhysicsServiceJolt::CreateJoint( const physJointDesc_t &in ) {
 	const JPH::RVec3 p1 = ToJoltPos( d.anchorB ) - ( parent ? parentBody->GetShape()->GetCenterOfMass() : JPH::Vec3::sZero() );
 	const JPH::RVec3 p2 = ToJoltPos( d.anchorA ) - childBody->GetShape()->GetCenterOfMass();
 	JPH::Vec3 axis1, axis2, normal1, normal2;
-	auto frame = []( const float a[3], const float n[3], JPH::Vec3 &axis, JPH::Vec3 &normal ) {
+	const auto frame = []( const float a[3], const float n[3], JPH::Vec3 &axis, JPH::Vec3 &normal ) {
 		axis = JPH::Vec3( a[0], a[1], a[2] ).NormalizedOr( JPH::Vec3::sAxisX() );
 		normal = JPH::Vec3( n[0], n[1], n[2] );
 		normal = ( normal - axis * normal.Dot( axis ) ).NormalizedOr( axis.GetNormalizedPerpendicular() );
@@ -1184,7 +1184,7 @@ int idPhysicsServiceJolt::CreateJoint( const physJointDesc_t &in ) {
 			Phys_Printf( "physics: unknown joint type %d\n", d.type );
 			return 0;
 	}
-	int handle = StoreConstraint( settings->Create( *parentBody, *childBody ), d.bodyA, d.bodyB );
+	const int handle = StoreConstraint( settings->Create( *parentBody, *childBody ), d.bodyA, d.bodyB );
 	const int index = ( handle & HANDLE_INDEX_MASK ) - 1;
 	constraintSlot_t &c = constraints[index];
 	c.joint = true;
@@ -1253,7 +1253,7 @@ void idPhysicsServiceJolt::UpdateJointLoads( float seconds ) {
 }
 
 const idPhysicsServiceJolt::vehicleSlot_t *idPhysicsServiceJolt::FindVehicle( int handle ) const {
-	int index = ( handle & HANDLE_INDEX_MASK ) - 1;
+	const int index = ( handle & HANDLE_INDEX_MASK ) - 1;
 	if ( handle <= 0 || index < 0 || index >= (int)vehicles.size() ) {
 		return nullptr;
 	}
@@ -1377,7 +1377,7 @@ bool idPhysicsServiceJolt::GetWheelState( int vehicle, int wheel, physWheelState
 	JPH::RMat44 m = v->constraint->GetWheelWorldTransform( wheel, -JPH::Vec3::sAxisY(), JPH::Vec3::sAxisZ() );
 	FromJoltPos( m.GetTranslation(), st.origin );
 	for ( int i = 0; i < 3; i++ ) {
-		JPH::Vec3 c = m.GetColumn3( i );
+		const JPH::Vec3 c = m.GetColumn3( i );
 		st.axis[i * 3 + 0] = c.GetX(); st.axis[i * 3 + 1] = c.GetY(); st.axis[i * 3 + 2] = c.GetZ();
 	}
 	st.speed = w->GetAngularVelocity();
@@ -1404,7 +1404,7 @@ void idPhysicsServiceJolt::Step( float seconds, int subSteps ) {
 		optimizeBroadPhase = false;
 	}
 	ApplyBodyGravity( seconds );
-	JPH::EPhysicsUpdateError err = system->Update( seconds, subSteps, tempAllocator, jobs );
+	const JPH::EPhysicsUpdateError err = system->Update( seconds, subSteps, tempAllocator, jobs );
 	if ( err != JPH::EPhysicsUpdateError::None ) {
 		Phys_Printf( "physics: step overflowed (error bits %u): raise the body pair or contact limits\n", (unsigned)err );
 	}
@@ -1412,15 +1412,15 @@ void idPhysicsServiceJolt::Step( float seconds, int subSteps ) {
 }
 
 void idPhysicsServiceJolt::OnContactAdded( const JPH::Body &b1, const JPH::Body &b2, const JPH::ContactManifold &m, JPH::ContactSettings & ) {
-	int h1 = HandleOfBody( b1 ), h2 = HandleOfBody( b2 );
+	const int h1 = HandleOfBody( b1 ), h2 = HandleOfBody( b2 );
 	const bodySlot_t *s1 = Slot( h1 ), *s2 = Slot( h2 );
-	bool r1 = s1 && s1->reports, r2 = s2 && s2->reports;
+	const bool r1 = s1 && s1->reports, r2 = s2 && s2->reports;
 	if ( ( !r1 && !r2 ) || m.mRelativeContactPointsOn1.empty() ) {
 		return;
 	}
 	JPH::RVec3 p = m.GetWorldSpaceContactPointOn1( 0 );
-	JPH::Vec3 n = m.mWorldSpaceNormal;	// from body 1 to body 2
-	float speed = ( b1.GetPointVelocity( p ) - b2.GetPointVelocity( p ) ).Dot( n ) * METERS_TO_UNITS;
+	const JPH::Vec3 n = m.mWorldSpaceNormal;	// from body 1 to body 2
+	const float speed = ( b1.GetPointVelocity( p ) - b2.GetPointVelocity( p ) ).Dot( n ) * METERS_TO_UNITS;
 	physContact_t c[2];
 	int count = 0;
 	if ( r1 ) {
@@ -1453,7 +1453,7 @@ void idPhysicsServiceJolt::OnContactAdded( const JPH::Body &b1, const JPH::Body 
 
 int idPhysicsServiceJolt::GetContacts( physContact_t *out, int maxContacts ) {
 	std::lock_guard<std::mutex> lock( contactLock );
-	int n = std::min( (int)contactQueue.size(), std::max( maxContacts, 0 ) );
+	const int n = std::min( (int)contactQueue.size(), std::max( maxContacts, 0 ) );
 	for ( int i = 0; i < n; i++ ) {
 		out[i] = contactQueue[i];
 	}
@@ -1475,10 +1475,10 @@ bool idPhysicsServiceJolt::CastRay( const float start[3], const float end[3], in
 	}
 	result.point[0] = end[0]; result.point[1] = end[1]; result.point[2] = end[2];
 	result.normal[0] = result.normal[1] = result.normal[2] = 0.0f;
-	JPH::RRayCast ray( ToJoltPos( start ), ToJoltVec( end ) - ToJoltVec( start ) );
+	const JPH::RRayCast ray( ToJoltPos( start ), ToJoltVec( end ) - ToJoltVec( start ) );
 	const bodySlot_t *ignore = Slot( ignoreBody );
-	JPH::IgnoreSingleBodyFilter bodyFilter( ignore ? ignore->id : JPH::BodyID() );
-	idJoltLayerMaskFilter layers( layerMask );
+	const JPH::IgnoreSingleBodyFilter bodyFilter( ignore ? ignore->id : JPH::BodyID() );
+	const idJoltLayerMaskFilter layers( layerMask );
 	// the short CastRay hits the back of mesh triangles; Doom 3 world surfaces are one sided
 	JPH::RayCastSettings settings;
 	settings.SetBackFaceMode( JPH::EBackFaceMode::IgnoreBackFaces );
@@ -1489,13 +1489,13 @@ bool idPhysicsServiceJolt::CastRay( const float start[3], const float end[3], in
 		return false;
 	}
 	const JPH::RayCastResult &hit = collector.mHit;
-	JPH::BodyLockRead lock( system->GetBodyLockInterface(), hit.mBodyID );
+	const JPH::BodyLockRead lock( system->GetBodyLockInterface(), hit.mBodyID );
 	if ( !lock.Succeeded() ) {
 		return false;
 	}
 	const JPH::Body &body = lock.GetBody();
 	JPH::RVec3 p = ray.GetPointOnRay( hit.mFraction );
-	JPH::Vec3 n = body.GetWorldSpaceSurfaceNormal( hit.mSubShapeID2, p );
+	const JPH::Vec3 n = body.GetWorldSpaceSurfaceNormal( hit.mSubShapeID2, p );
 	result.body = HandleOfBody( body );
 	const bodySlot_t *s = Slot( result.body );
 	result.userData = s ? s->userData : 0;

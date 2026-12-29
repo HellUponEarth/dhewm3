@@ -385,7 +385,7 @@ void VK_BlasCompact_Record( nvrhi::ICommandList *cmd ) {
 	}
 	cmd->commitBarriers();
 
-	vk::CommandBuffer buffer( (VkCommandBuffer)cmd->getNativeObject( nvrhi::ObjectTypes::VK_CommandBuffer ) );
+	const vk::CommandBuffer buffer( (VkCommandBuffer)cmd->getNativeObject( nvrhi::ObjectTypes::VK_CommandBuffer ) );
 	for ( size_t i = 0; i < vkCompact.copies.size(); i++ ) {
 		vk::CopyAccelerationStructureInfoKHR info;
 		info.setSrc( CompactNative( vkCompact.copies[i].from ) ).setDst( CompactNative( vkCompact.copies[i].to ) )

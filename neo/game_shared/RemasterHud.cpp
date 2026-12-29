@@ -73,7 +73,7 @@ public:
 			Flush();
 		}
 		curColor = color;
-		int base = verts.Num();
+		const int base = verts.Num();
 		AddVert( a ); AddVert( b ); AddVert( c );
 		indexes.Append( base ); indexes.Append( base + 1 ); indexes.Append( base + 2 );
 		if ( verts.Num() > 6000 ) {
@@ -86,12 +86,12 @@ public:
 	}
 	// a line of the given width in screen pixels (pxW / pxH: screen pixels per virtual unit)
 	void Line( const idVec2 &a, const idVec2 &b, float width, float pxW, float pxH, const idVec4 &color ) {
-		idVec2 d( ( b.x - a.x ) * pxW, ( b.y - a.y ) * pxH );
-		float len = d.Length();
+		const idVec2 d( ( b.x - a.x ) * pxW, ( b.y - a.y ) * pxH );
+		const float len = d.Length();
 		if ( len < 0.01f ) {
 			return;
 		}
-		idVec2 n( -d.y / len * width * 0.5f / pxW, d.x / len * width * 0.5f / pxH );
+		const idVec2 n( -d.y / len * width * 0.5f / pxW, d.x / len * width * 0.5f / pxH );
 		Quad( a + n, b + n, b - n, a - n, color );
 	}
 	void Flush( void ) {
@@ -152,7 +152,7 @@ static float DrawTextCentered( float x, float y, const char *text, const idVec4 
 	PixelScale( pxW, pxH );
 	const float charW = SMALLCHAR_WIDTH * scale;
 	const int len = idStr::LengthWithoutColors( text );
-	int sx = idMath::FtoiFast( x - len * charW * 0.5f );
+	const int sx = idMath::FtoiFast( x - len * charW * 0.5f );
 	renderSystem->DrawSmallStringExt( sx, idMath::FtoiFast( y ), text, color, true, declManager->FindMaterial( "textures/bigchars" ) );
 	return SMALLCHAR_HEIGHT * scale;
 }

@@ -172,10 +172,10 @@ bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const r
 	e.origin = ent->origin + ent->axis * stage->offset;
 	e.dir = ent->axis[2];
 	e.dir.Normalize();
-	float g = stage->gravity != 0.0f ? stage->gravity : 150.0f;		// a spark always falls
+	const float g = stage->gravity != 0.0f ? stage->gravity : 150.0f;		// a spark always falls
 	// ParticleOrigin() adds gravity * age^2: an acceleration of twice the gravity
 	e.accel = stage->worldGravity || stage->gravity == 0.0f ? idVec3( 0.0f, 0.0f, -2.0f * g ) : ent->axis[2] * ( -2.0f * g );
-	float speed = 0.5f * ( idMath::Fabs( stage->speed.from ) + idMath::Fabs( stage->speed.to ) );
+	const float speed = 0.5f * ( idMath::Fabs( stage->speed.from ) + idMath::Fabs( stage->speed.to ) );
 	e.speed = ( speed > 1.0f ? speed : 160.0f ) * Max( 0.0f, r_vkSparkSpeed.GetFloat() );
 	e.life = Min( Max( 0.2f, stage->particleLife ), Max( 0.2f, r_vkSparkLife.GetFloat() ) );
 	e.color = stage->color;
@@ -251,9 +251,9 @@ static void VK_Sparks_ForBursts( const vkSparkEmitter_t &e, float lifeAndLight, 
 	const float interval = VK_Sparks_Interval( e );
 	const float phase = VK_Sparks_Phase( e, interval );
 	const float local = e.time - phase;
-	int latest = (int)idMath::Floor( local / interval );
+	const int latest = (int)idMath::Floor( local / interval );
 	for ( int b = latest; b >= latest - 8; b-- ) {
-		float start = phase + b * interval;
+		const float start = phase + b * interval;
 		if ( start > e.time ) {
 			continue;
 		}
@@ -419,9 +419,9 @@ void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass ) {
 				for ( int i = 0; i < e.count; i++ ) {
 					uint32_t state = VK_Sparks_Hash( e.seed ^ VK_Sparks_Hash( (uint32_t)burst * 7919u + (uint32_t)i ) );
 					const uint32_t seed = state;
-					float delay = VK_Sparks_Random( state ) * VK_SPARK_BURST_SPREAD;
-					float life = e.life * ( 0.55f + 0.45f * VK_Sparks_Random( state ) );
-					float age = e.time - start - delay;
+					const float delay = VK_Sparks_Random( state ) * VK_SPARK_BURST_SPREAD;
+					const float life = e.life * ( 0.55f + 0.45f * VK_Sparks_Random( state ) );
+					const float age = e.time - start - delay;
 					if ( age <= 0.0f || age >= life ) {
 						continue;
 					}
@@ -476,7 +476,7 @@ void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.counts[1] = (uint32_t)idMath::ClampInt( 2, 32, r_vkSparkSteps.GetInteger() );
 	c.counts[2] = (uint32_t)idMath::ClampInt( 1, 8, r_vkParticleMaxBounces.GetInteger() );
 
-	int pass = VK_Graph_AddPass( "sparks", VKQ_GRAPHICS, VK_Sparks_Pass, NULL );
+	const int pass = VK_Graph_AddPass( "sparks", VKQ_GRAPHICS, VK_Sparks_Pass, NULL );
 	VK_Graph_DependsOn( pass, tlasPass );
 	vksp.drawSerial = vkr.frameSerial;
 	vksp.drawCount = (uint32_t)vksp.recordData.size();
@@ -503,16 +503,16 @@ void VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &ou
 	}
 	for ( const vkSparkEmitter_t &e : vksp.emitters ) {
 		VK_Sparks_ForBursts( e, fadeTime * 4.0f, [&]( float start, int ) {
-			float t = e.time - start;
+			const float t = e.time - start;
 			// a flash that fades to a third every fadeTime seconds, rising over the burst's spread
-			float k = Min( 1.0f, t / VK_SPARK_BURST_SPREAD ) * idMath::Exp( -t / fadeTime );
+			const float k = Min( 1.0f, t / VK_SPARK_BURST_SPREAD ) * idMath::Exp( -t / fadeTime );
 			if ( k < 0.02f ) {
 				return;
 			}
 			vkParticleLight_t l;
 			l.origin = e.origin + e.dir * 12.0f;
 			l.radius = radius;
-			float scale = strength * k;
+			const float scale = strength * k;
 			// white hot, tinted by the stage's color
 			l.color.Set( scale * ( 0.6f + 0.4f * e.color.x ), scale * ( 0.45f + 0.35f * e.color.y ), scale * ( 0.25f + 0.25f * e.color.z ) );
 			l.shadows = true;

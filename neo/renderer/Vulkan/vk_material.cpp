@@ -386,8 +386,8 @@ static void VK_EnsureMaterialTargets( void ) {
 	vkm.decalFramebuffer = vkr.device->createFramebuffer( nvrhi::FramebufferDesc().addColorAttachment( vkm.decalTargets[0] )
 		.addColorAttachment( vkm.decalTargets[1] ).addColorAttachment( vkm.decalTargets[2] ).addColorAttachment( vkm.decalTargets[3] ) );
 
-	int tilesX = ( vkr.width + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
-	int tilesY = ( vkr.height + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
+	const int tilesX = ( vkr.width + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
+	const int tilesY = ( vkr.height + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
 	vkm.tileRates = VK_MaterialTarget( "VRCS tile rates", tilesX, tilesY, nvrhi::Format::RGBA8_UNORM, true, false );
 	vkm.tileDetail = VK_MaterialTarget( "VRCS tile details", tilesX, tilesY, nvrhi::Format::RGBA8_UNORM, true, false );
 	vkm.tileCapacity = (uint32_t)( tilesX * tilesY );
@@ -809,7 +809,7 @@ void VK_Material_AddDetailPass( nvrhi::ITexture *litImage ) {
 */
 
 void VK_Material_DrawDebug( nvrhi::ICommandList *cmd ) {
-	int mode = r_vkShowGBuffer.GetInteger();
+	const int mode = r_vkShowGBuffer.GetInteger();
 	if ( mode <= 0 || !vkm.haveView || !vkm.debugSet || !vkr.backFramebuffer || !vkm.debugPS ) {
 		return;
 	}

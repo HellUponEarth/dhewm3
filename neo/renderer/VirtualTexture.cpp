@@ -429,7 +429,7 @@ static void VT_EvictSlot( int slot ) {
 // a free slot, or the least recently used one that wasn't needed by the latest feedback
 static int VT_AllocSlot( void ) {
 	if ( vt.freeSlots.Num() ) {
-		int slot = vt.freeSlots[vt.freeSlots.Num() - 1];
+		const int slot = vt.freeSlots[vt.freeSlots.Num() - 1];
 		vt.freeSlots.RemoveIndex( vt.freeSlots.Num() - 1 );
 		return slot;
 	}
@@ -645,7 +645,7 @@ static idVTFile *VT_LoadTexture( const char *name ) {
 		return NULL;
 	}
 
-	idStr fileName = VT_FileName( name );
+	const idStr fileName = VT_FileName( name );
 	idFile *f = fileSystem->OpenFileRead( fileName.c_str() );
 	if ( !f ) {
 		common->Warning( "Virtual texturing: couldn't open '%s'", fileName.c_str() );
@@ -861,7 +861,7 @@ static void VT_Touch( int slot ) {
 
 // one page request out of the feedback (deduplicated); returns false if it was seen this frame
 static bool VT_HashInsert( unsigned int key ) {
-	unsigned int h = ( key * 2654435761u ) & ( VT_HASH_SIZE - 1 );
+	const unsigned int h = ( key * 2654435761u ) & ( VT_HASH_SIZE - 1 );
 	for ( int probe = 0; probe < 64; probe++ ) {
 		const int i = ( h + probe ) & ( VT_HASH_SIZE - 1 );
 		if ( vt.hashStamp[i] != vt.hashGeneration ) {
@@ -1028,7 +1028,7 @@ static void VT_BuildWritePage( vtBuilder_t &b, int layerSlot, int level, int px,
 }
 
 // cuts a padded page out of a mip image (wrapping at the edges, like the sampling does)
-static void VT_BuildExtractPage( vtBuilder_t &b, const byte *image, int size, int px, int py ) {
+static void VT_BuildExtractPage( const vtBuilder_t &b, const byte *image, int size, int px, int py ) {
 	for ( int y = 0; y < VT_PADDED; y++ ) {
 		int sy = py * VT_PAGE_SIZE + y - VT_BORDER;
 		sy = ( sy % size + size ) % size;
@@ -1092,7 +1092,7 @@ static bool VT_BuildBegin( vtBuilder_t &b, const char *name, int pagesWide, int 
 		total += ( pagesWide >> l ) * ( pagesWide >> l );
 	}
 
-	idStr fileName = VT_FileName( name );
+	const idStr fileName = VT_FileName( name );
 	b.file = fileSystem->OpenFileWrite( fileName.c_str() );
 	if ( !b.file ) {
 		common->Warning( "vt_build: couldn't write '%s'", fileName.c_str() );
@@ -1255,7 +1255,7 @@ static void VT_BuildTest_f( const idCmdArgs &args ) {
 		common->Printf( "usage: vt_buildTest <name> [pages per side, power of two, default 32]\n" );
 		return;
 	}
-	int pagesWide = args.Argc() > 2 ? atoi( args.Argv( 2 ) ) : 32;
+	const int pagesWide = args.Argc() > 2 ? atoi( args.Argv( 2 ) ) : 32;
 	if ( pagesWide < 1 || pagesWide > VT_MAX_PAGES || ( pagesWide & ( pagesWide - 1 ) ) != 0 ) {
 		common->Printf( "vt_buildTest: pages per side must be a power of two from 1 to %d\n", VT_MAX_PAGES );
 		return;

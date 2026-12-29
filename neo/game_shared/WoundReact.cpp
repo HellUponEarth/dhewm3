@@ -521,7 +521,7 @@ void idWoundReact::Move( idVec3 &delta ) {
 	}
 	const int numArms = HasArm( LEFT ) + HasArm( RIGHT );
 	idVec2 step = delta.ToVec2();
-	float dist = step.Normalize();
+	const float dist = step.Normalize();
 	float speed = 0.0f;
 	if ( dist > 0.0f && dt > 0.0f && fall >= 1.0f && numArms ) {
 		speed = g_crawlSpeed.GetFloat();

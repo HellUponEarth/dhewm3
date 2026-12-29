@@ -171,7 +171,7 @@ idRenderModel *idStudioScene::BuildBrushModel( idStudioEntity *ent ) {
 			tmp.SetTextureMatrix( side.texMat );
 			tmp.GetTextureVectors( tv );
 
-			int firstVert = surf->verts.Num();
+			const int firstVert = surf->verts.Num();
 			for ( int k = 0; k < w.GetNumPoints(); k++ ) {
 				idDrawVert &dv = surf->verts.Alloc();
 				dv.Clear();
@@ -210,7 +210,7 @@ idRenderModel *idStudioScene::BuildBrushModel( idStudioEntity *ent ) {
 		const idMaterial *mat = declManager->FindMaterial( patch.material );
 		matSurf_t *surf;
 		STUDIO_SURF_FOR( mat, surf );
-		int firstVert = surf->verts.Num();
+		const int firstVert = surf->verts.Num();
 		for ( int k = 0; k < cp.GetNumVertices(); k++ ) {
 			idDrawVert &dv = surf->verts.Alloc();
 			dv = cp[k];

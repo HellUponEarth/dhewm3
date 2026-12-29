@@ -697,7 +697,7 @@ static idBounds SelectionBounds( void ) {
 	idBounds b;
 	b.Clear();
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
-		idBounds ib = ItemBounds( fe->selection[i] );
+		const idBounds ib = ItemBounds( fe->selection[i] );
 		if ( !ib.IsCleared() ) {
 			b.AddBounds( ib );
 		}
@@ -715,7 +715,7 @@ static idVec3 SelectionPivot( void ) {
 	if ( single ) {
 		return single->Origin();
 	}
-	idBounds b = SelectionBounds();
+	const idBounds b = SelectionBounds();
 	return b.IsCleared() ? vec3_origin : b.GetCenter();
 }
 
@@ -785,7 +785,7 @@ static void TransformEntity( idStudioEntity *ent, const studioXform_t &x ) {
 				// scale the brushes (and patch control points) around the pivot expressed in entity space
 				const idMat3 axis = ent->Axis();
 				const idVec3 localPivot = ( x.pivot - ent->Origin() ) * axis.Transpose();
-				idMat3 s( x.scale.x, 0, 0, 0, x.scale.y, 0, 0, 0, x.scale.z );
+				const idMat3 s( x.scale.x, 0, 0, 0, x.scale.y, 0, 0, 0, x.scale.z );
 				const idMat3 linear = axis * x.scaleAxis.Transpose() * s * x.scaleAxis * axis.Transpose();
 				for ( int i = 0; i < ent->data.brushes.Num(); i++ ) {
 					ent->data.brushes[i].Transform( localPivot, linear );
@@ -813,7 +813,7 @@ static void TransformWorldBrush( idStudioEntity *world, int b, const studioXform
 			brush.Transform( x.pivot, x.rotation );
 			break;
 		case XFORM_SCALE: {
-			idMat3 s( x.scale.x, 0, 0, 0, x.scale.y, 0, 0, 0, x.scale.z );
+			const idMat3 s( x.scale.x, 0, 0, 0, x.scale.y, 0, 0, 0, x.scale.z );
 			brush.Transform( x.pivot, x.scaleAxis.Transpose() * s * x.scaleAxis );
 			break;
 		}
@@ -1099,7 +1099,7 @@ static void UpdateCameraFov( void ) {
 	const studioRect_t &r = fe->cam.rect;
 	fe->cam.fovX = studio_fov.GetFloat();
 	if ( r.Width() > 1.0f && r.Height() > 1.0f ) {
-		float x = r.Width() / idMath::Tan( DEG2RAD( fe->cam.fovX * 0.5f ) );
+		const float x = r.Width() / idMath::Tan( DEG2RAD( fe->cam.fovX * 0.5f ) );
 		fe->cam.fovY = RAD2DEG( idMath::ATan( r.Height(), x ) ) * 2.0f;
 	} else {
 		fe->cam.fovY = fe->cam.fovX;
@@ -1125,8 +1125,8 @@ static bool Project( const idVec3 &p, ImVec2 &out ) {
 // segment clipped against the near plane, then projected
 static bool ProjectSegment( idVec3 a, idVec3 b, ImVec2 &sa, ImVec2 &sb ) {
 	const float nearDist = 1.5f;
-	float da = ( a - fe->cam.origin ) * fe->cam.axis[0] - nearDist;
-	float db = ( b - fe->cam.origin ) * fe->cam.axis[0] - nearDist;
+	const float da = ( a - fe->cam.origin ) * fe->cam.axis[0] - nearDist;
+	const float db = ( b - fe->cam.origin ) * fe->cam.axis[0] - nearDist;
 	if ( da < 0.0f && db < 0.0f ) {
 		return false;
 	}
@@ -1226,8 +1226,8 @@ static bool PickRay( const idVec3 &start, const idVec3 &dir, studioSel_t &hit, f
 
 // where a newly placed entity goes: what the view centre looks at, else in front of the camera
 static idVec3 PlacementPoint( void ) {
-	idVec3 start = fe->cam.origin;
-	idVec3 dir = fe->cam.axis[0];
+	const idVec3 start = fe->cam.origin;
+	const idVec3 dir = fe->cam.axis[0];
 	studioSel_t hit;
 	float dist;
 	idVec3 p;
@@ -1240,7 +1240,7 @@ static idVec3 PlacementPoint( void ) {
 }
 
 static void FocusSelection( void ) {
-	idBounds b = SelectionBounds();
+	const idBounds b = SelectionBounds();
 	if ( b.IsCleared() ) {
 		return;
 	}
@@ -1270,7 +1270,7 @@ static void Line3D( ImDrawList *dl, const idVec3 &a, const idVec3 &b, ImU32 colo
 static void Box3D( ImDrawList *dl, const idBounds &b, const idVec3 &org, const idMat3 &axis, ImU32 color, float thickness = 1.0f ) {
 	idVec3 p[8];
 	for ( int i = 0; i < 8; i++ ) {
-		idVec3 local( b[ ( i ^ ( i >> 1 ) ) & 1 ].x, b[ ( i >> 1 ) & 1 ].y, b[ ( i >> 2 ) & 1 ].z );
+		const idVec3 local( b[ ( i ^ ( i >> 1 ) ) & 1 ].x, b[ ( i >> 1 ) & 1 ].y, b[ ( i >> 2 ) & 1 ].z );
 		p[i] = org + local * axis;
 	}
 	for ( int i = 0; i < 4; i++ ) {
@@ -1369,7 +1369,7 @@ static idMat3 GizmoAxis( void ) {
 
 static float GizmoLength( const idVec3 &pivot ) {
 	// constant size on screen: proportional to the distance from the camera
-	float d = ( pivot - fe->cam.origin ) * fe->cam.axis[0];
+	const float d = ( pivot - fe->cam.origin ) * fe->cam.axis[0];
 	return Max( d, 8.0f ) * 0.18f;
 }
 
@@ -1377,7 +1377,7 @@ static void CirclePoints( const idVec3 &pivot, const idVec3 &axis, float radius,
 	idVec3 u, v;
 	axis.NormalVectors( u, v );
 	for ( int i = 0; i < num; i++ ) {
-		float a = idMath::TWO_PI * i / num;
+		const float a = idMath::TWO_PI * i / num;
 		pts[i] = pivot + ( u * idMath::Cos( a ) + v * idMath::Sin( a ) ) * radius;
 	}
 }
@@ -1417,7 +1417,7 @@ static studioHandle_t GizmoHitTest( const ImVec2 &mouse ) {
 			for ( int i = 0; i < num; i++ ) {
 				ImVec2 s0, s1;
 				if ( ProjectSegment( pts[i], pts[ ( i + 1 ) % num ], s0, s1 ) ) {
-					float d = DistToSegment2D( mouse, s0, s1 );
+					const float d = DistToSegment2D( mouse, s0, s1 );
 					if ( d < bestDist ) {
 						bestDist = d;
 						best = (studioHandle_t)( HANDLE_X + a );
@@ -1449,7 +1449,7 @@ static studioHandle_t GizmoHitTest( const ImVec2 &mouse ) {
 	for ( int a = 0; a < 3; a++ ) {
 		ImVec2 s0, s1;
 		if ( ProjectSegment( pivot, pivot + axis[a] * len, s0, s1 ) ) {
-			float d = DistToSegment2D( mouse, s0, s1 );
+			const float d = DistToSegment2D( mouse, s0, s1 );
 			if ( d < bestDist ) {
 				bestDist = d;
 				best = (studioHandle_t)( HANDLE_X + a );
@@ -1605,7 +1605,7 @@ static void UpdateGizmoDrag( const ImVec2 &mouse ) {
 			x.delta = hit - d.startHit;
 			if ( fe->snap ) {
 				// snap in the gizmo frame so local-space moves stay on its axes
-				idVec3 local = d.gizmoAxis * x.delta;
+				const idVec3 local = d.gizmoAxis * x.delta;
 				x.delta = SnapVec( local, grid ) * d.gizmoAxis;
 			}
 		}
@@ -1633,7 +1633,7 @@ static void UpdateGizmoDrag( const ImVec2 &mouse ) {
 		x.type = XFORM_SCALE;
 		if ( d.handle >= HANDLE_X && d.handle <= HANDLE_Z ) {
 			const float len = GizmoLength( d.pivot );
-			float t = AxisParam( d.pivot, d.axisDir, rs, rd );
+			const float t = AxisParam( d.pivot, d.axisDir, rs, rd );
 			float factor = ( len + ( t - d.startParam ) ) / len;
 			if ( factor < 0.01f ) {
 				factor = 0.01f;
@@ -1693,8 +1693,8 @@ static idVec2 ScreenToOrtho( const studioOrtho_t &v, const studioRect_t &r, cons
 
 // a 2D rectangle in view units for the visible area, to cull outlines that can't be seen
 static void OrthoVisible( const studioOrtho_t &v, const studioRect_t &r, idVec2 &mins, idVec2 &maxs ) {
-	idVec2 a = ScreenToOrtho( v, r, r.min );
-	idVec2 b = ScreenToOrtho( v, r, r.max );
+	const idVec2 a = ScreenToOrtho( v, r, r.min );
+	const idVec2 b = ScreenToOrtho( v, r, r.max );
 	mins.Set( Min( a.x, b.x ), Min( a.y, b.y ) );
 	maxs.Set( Max( a.x, b.x ), Max( a.y, b.y ) );
 }
@@ -1704,7 +1704,7 @@ static bool BoundsVisible2D( const idBounds &b, int ax, int ay, const idVec2 &mi
 }
 
 static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
-	studioOrtho_t &v = fe->ortho[index];
+	const studioOrtho_t &v = fe->ortho[index];
 	int ax, ay, dz;
 	OrthoAxes( v.type, ax, ay, dz );
 
@@ -1722,19 +1722,19 @@ static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
 		const float s = pass ? major : step;
 		const ImU32 c = pass ? IM_COL32( 70, 74, 82, 255 ) : IM_COL32( 44, 47, 53, 255 );
 		for ( float x = idMath::Floor( vmin.x / s ) * s; x <= vmax.x; x += s ) {
-			float sx = OrthoToScreen( v, r, idVec3( ax == 0 ? x : 0, ax == 1 ? x : 0, 0 ) ).x;
+			const float sx = OrthoToScreen( v, r, idVec3( ax == 0 ? x : 0, ax == 1 ? x : 0, 0 ) ).x;
 			dl->AddLine( ImVec2( sx, r.min.y ), ImVec2( sx, r.max.y ), c );
 		}
 		for ( float y = idMath::Floor( vmin.y / s ) * s; y <= vmax.y; y += s ) {
 			idVec3 p( 0, 0, 0 );
 			p[ay] = y;
-			float sy = OrthoToScreen( v, r, p ).y;
+			const float sy = OrthoToScreen( v, r, p ).y;
 			dl->AddLine( ImVec2( r.min.x, sy ), ImVec2( r.max.x, sy ), c );
 		}
 	}
 	// world axes through the origin
 	{
-		ImVec2 o = OrthoToScreen( v, r, vec3_origin );
+		const ImVec2 o = OrthoToScreen( v, r, vec3_origin );
 		dl->AddLine( ImVec2( o.x, r.min.y ), ImVec2( o.x, r.max.y ), ( COLOR_AXIS[ay] & 0x00FFFFFF ) | 0x80000000 );
 		dl->AddLine( ImVec2( r.min.x, o.y ), ImVec2( r.max.x, o.y ), ( COLOR_AXIS[ax] & 0x00FFFFFF ) | 0x80000000 );
 	}
@@ -1816,30 +1816,30 @@ static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
 		}
 		const bool sel = IsEntitySelected( ent->data.uid );
 		const ImU32 c = sel ? COLOR_SELECTED : ColorU32( ent->editorColor );
-		ImVec2 a = OrthoToScreen( v, r, wb[0] );
-		ImVec2 b = OrthoToScreen( v, r, wb[1] );
+		const ImVec2 a = OrthoToScreen( v, r, wb[0] );
+		const ImVec2 b = OrthoToScreen( v, r, wb[1] );
 		dl->AddRect( ImVec2( Min( a.x, b.x ), Min( a.y, b.y ) ), ImVec2( Max( a.x, b.x ), Max( a.y, b.y ) ), c, 0.0f, 0, sel ? 2.0f : 1.0f );
 		if ( ent->isLight && sel && !ent->data.args.GetString( "light_target", NULL ) ) {
 			const idVec3 radius = ent->data.args.GetVector( "light_radius", "320 320 320" );
 			const idVec3 center = ent->Origin() + ent->data.args.GetVector( "light_center" );
-			ImVec2 ra = OrthoToScreen( v, r, center - radius );
-			ImVec2 rb = OrthoToScreen( v, r, center + radius );
+			const ImVec2 ra = OrthoToScreen( v, r, center - radius );
+			const ImVec2 rb = OrthoToScreen( v, r, center + radius );
 			dl->AddRect( ImVec2( Min( ra.x, rb.x ), Min( ra.y, rb.y ) ), ImVec2( Max( ra.x, rb.x ), Max( ra.y, rb.y ) ), IM_COL32( 255, 220, 120, 140 ) );
 		}
 		if ( !ent->isLight ) {
 			// facing direction
 			const idVec3 c3 = wb.GetCenter();
 			const idVec3 dir = ent->Axis()[0];
-			ImVec2 s0 = OrthoToScreen( v, r, c3 );
-			ImVec2 s1 = OrthoToScreen( v, r, c3 + dir * ( wb.GetRadius() + 8.0f ) );
+			const ImVec2 s0 = OrthoToScreen( v, r, c3 );
+			const ImVec2 s1 = OrthoToScreen( v, r, c3 + dir * ( wb.GetRadius() + 8.0f ) );
 			dl->AddLine( s0, s1, c );
 		}
 	}
 
 	// the 3D camera
 	{
-		ImVec2 cp = OrthoToScreen( v, r, fe->cam.origin );
-		ImVec2 fwd = OrthoToScreen( v, r, fe->cam.origin + fe->cam.axis[0] * ( 24.0f / v.zoom ) );
+		const ImVec2 cp = OrthoToScreen( v, r, fe->cam.origin );
+		const ImVec2 fwd = OrthoToScreen( v, r, fe->cam.origin + fe->cam.axis[0] * ( 24.0f / v.zoom ) );
 		dl->AddCircle( cp, 5.0f, IM_COL32( 120, 220, 255, 255 ), 12, 2.0f );
 		dl->AddLine( cp, fwd, IM_COL32( 120, 220, 255, 255 ), 2.0f );
 	}
@@ -1882,7 +1882,7 @@ static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, st
 				if ( p.x < wb[0][ax] - tol || p.x > wb[1][ax] + tol || p.y < wb[0][ay] - tol || p.y > wb[1][ay] + tol ) {
 					continue;
 				}
-				float area = ( wb[1][ax] - wb[0][ax] ) * ( wb[1][ay] - wb[0][ay] );
+				const float area = ( wb[1][ax] - wb[0][ax] ) * ( wb[1][ay] - wb[0][ay] );
 				if ( area < bestArea ) {
 					bestArea = area;
 					hit.uid = ent->data.uid;
@@ -1900,7 +1900,7 @@ static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, st
 			continue;
 		}
 		// point entities win over the brushes around them
-		float area = ( wb[1][ax] - wb[0][ax] ) * ( wb[1][ay] - wb[0][ay] ) * 0.01f;
+		const float area = ( wb[1][ax] - wb[0][ax] ) * ( wb[1][ay] - wb[0][ay] ) * 0.01f;
 		if ( area < bestArea ) {
 			bestArea = area;
 			hit.uid = ent->data.uid;
@@ -1967,7 +1967,7 @@ static void CreateBoxBrush( void ) {
 	idStudioEntity *world = fe->doc.World();
 	fe->doc.BeginChange( "Create box brush" );
 	fe->doc.Touch( world );
-	int index = world->data.brushes.Append( MakeBoxBrush( idBounds( c - idVec3( size, size, size ) * 0.5f, c + idVec3( size, size, size ) * 0.5f ), studio_defaultMaterial.GetString() ) );
+	const int index = world->data.brushes.Append( MakeBoxBrush( idBounds( c - idVec3( size, size, size ) * 0.5f, c + idVec3( size, size, size ) * 0.5f ), studio_defaultMaterial.GetString() ) );
 	MarkEntityChanged( world, true );
 	fe->doc.EndChange();
 	SelectItem( world->data.uid, index, false, false );
@@ -1994,7 +1994,7 @@ static void CreateRoom( void ) {
 			} else {
 				b[1][axis] = inner[0][axis];
 			}
-			int index = world->data.brushes.Append( MakeBoxBrush( b, mat ) );
+			const int index = world->data.brushes.Append( MakeBoxBrush( b, mat ) );
 			SelectItem( world->data.uid, index, true, false );
 		}
 	}
@@ -3144,7 +3144,7 @@ static bool ClipPlane( idPlane &plane ) {
 }
 
 static float ClipDepth( int dz ) {
-	idBounds b = SelectionBounds();
+	const idBounds b = SelectionBounds();
 	return b.IsCleared() ? 0.0f : b.GetCenter()[dz];
 }
 
@@ -3154,7 +3154,7 @@ static void ClipToolPress( int view, const studioRect_t &r, const ImVec2 &mouse 
 		// grab a point that is already there
 		if ( fe->clipView == view ) {
 			for ( int i = 0; i < fe->clipPoints.Num(); i++ ) {
-				ImVec2 s = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[i] );
+				const ImVec2 s = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[i] );
 				if ( idMath::Fabs( s.x - mouse.x ) < 7.0f && idMath::Fabs( s.y - mouse.y ) < 7.0f ) {
 					fe->clipDragPoint = i;
 					return;
@@ -3898,8 +3898,8 @@ static void DrawBrushToolOverlay( int view, const studioRect_t &r, ImDrawList *d
 			} else {
 				int ax, ay, dz;
 				OrthoAxes( fe->ortho[ view ].type, ax, ay, dz );
-				ImVec2 a = OrthoToScreen( fe->ortho[ view ], r, b[0] );
-				ImVec2 c = OrthoToScreen( fe->ortho[ view ], r, b[1] );
+				const ImVec2 a = OrthoToScreen( fe->ortho[ view ], r, b[0] );
+				const ImVec2 c = OrthoToScreen( fe->ortho[ view ], r, b[1] );
 				dl->AddRect( ImVec2( Min( a.x, c.x ), Min( a.y, c.y ) ), ImVec2( Max( a.x, c.x ), Max( a.y, c.y ) ), IM_COL32( 120, 255, 140, 255 ), 0.0f, 0, 2.0f );
 				const idVec3 size = b[1] - b[0];
 				dl->AddText( ImVec2( Max( a.x, c.x ) + 4.0f, Min( a.y, c.y ) ), IM_COL32( 120, 255, 140, 255 ), va( "%.0f x %.0f", size[ax], size[ay] ) );
@@ -3923,8 +3923,8 @@ static void DrawBrushToolOverlay( int view, const studioRect_t &r, ImDrawList *d
 		}
 		if ( view >= 0 && view == fe->clipView && fe->clipPoints.Num() == 2 ) {
 			// the plane seen edge-on: a line through both points across the view
-			ImVec2 a = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[0] );
-			ImVec2 b = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[1] );
+			const ImVec2 a = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[0] );
+			const ImVec2 b = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[1] );
 			ImVec2 d = b - a;
 			const float len = idMath::Sqrt( d.x * d.x + d.y * d.y );
 			if ( len > 0.5f ) {
@@ -4314,7 +4314,7 @@ static bool CreateBlendMaterial( void ) {
 	const int length = base->GetTextLength();
 	char *text = (char *)Mem_Alloc( length + 1 );
 	base->GetText( text );
-	idStr source = text;
+	const idStr source = text;
 	Mem_Free( text );
 	const int open = source.Find( '{' );
 	const int close = source.Last( '}' );
@@ -4322,7 +4322,7 @@ static bool CreateBlendMaterial( void ) {
 		fe->Message( true, "couldn't read the definition of %s", base->GetName() );
 		return false;
 	}
-	idStr body = source.Mid( open + 1, close - open - 1 );
+	const idStr body = source.Mid( open + 1, close - open - 1 );
 
 	idStr def = name;
 	def += "\n{\n";
@@ -4571,7 +4571,7 @@ static bool BrushToolPress( int view, const studioRect_t &r, const ImVec2 &mouse
 
 // follows a draw or clip-point drag in its view; a press that didn't move selects like a click
 static void BrushToolUpdate( int view, const studioRect_t &r, const ImVec2 &mouse ) {
-	ImGuiIO &io = ImGui::GetIO();
+	const ImGuiIO &io = ImGui::GetIO();
 	// stage 4 brush circle and paint strokes
 	if ( fe->tool == TOOL_PAINT || fe->tool == TOOL_FX ) {
 		PaintToolUpdate( view, r, mouse );
@@ -4920,7 +4920,7 @@ static idStr NewGroupName( void ) {
 	idStrList groups;
 	CollectGroups( groups );
 	for ( int n = 1; ; n++ ) {
-		idStr name = va( "group_%d", n );
+		const idStr name = va( "group_%d", n );
 		if ( groups.FindIndex( name ) < 0 ) {
 			return name;
 		}
@@ -4977,7 +4977,7 @@ static void RegroupSelection( void ) {
 	CollectGroups( taken );
 	for ( int i = 0; i < oldGroups.Num(); i++ ) {
 		for ( int n = 1; ; n++ ) {
-			idStr name = va( "group_%d", n );
+			const idStr name = va( "group_%d", n );
 			if ( taken.FindIndex( name ) < 0 ) {
 				newGroups.Append( name );
 				taken.Append( name );
@@ -5540,7 +5540,7 @@ static void RenderAssetPreview( void ) {
 	}
 	const float radius = Max( b.GetRadius(), 16.0f );
 	const idVec3 center = b.GetCenter();
-	idAngles angles( fe->previewPitch, fe->previewYaw, 0.0f );
+	const idAngles angles( fe->previewPitch, fe->previewYaw, 0.0f );
 	const idMat3 axis = angles.ToMat3();
 	// 60 degree view: twice the radius fits the whole model
 	const idVec3 eye = center - axis[0] * ( radius * 2.0f * fe->previewZoom );
@@ -5589,7 +5589,7 @@ static void RenderAssetPreview( void ) {
 */
 
 static void HandleView3D( const studioRect_t &r ) {
-	ImGuiIO &io = ImGui::GetIO();
+	const ImGuiIO &io = ImGui::GetIO();
 	ImGui::SetCursorScreenPos( r.min );
 	ImGui::InvisibleButton( "##view3d", ImVec2( Max( r.Width(), 1.0f ), Max( r.Height(), 1.0f ) ),
 		ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle );
@@ -5651,8 +5651,8 @@ static void HandleView3D( const studioRect_t &r ) {
 		fe->orbiting = false;
 	}
 	if ( fe->orbiting ) {
-		idVec3 pivot = fe->selection.Num() ? SelectionPivot() : fe->cam.origin + fe->cam.axis[0] * 256.0f;
-		float dist = ( pivot - fe->cam.origin ).Length();
+		const idVec3 pivot = fe->selection.Num() ? SelectionPivot() : fe->cam.origin + fe->cam.axis[0] * 256.0f;
+		const float dist = ( pivot - fe->cam.origin ).Length();
 		fe->cam.yaw -= io.MouseDelta.x * 0.25f;
 		fe->cam.pitch += io.MouseDelta.y * 0.25f;
 		UpdateCameraAxis();
@@ -5681,7 +5681,7 @@ static void HandleView3D( const studioRect_t &r ) {
 		}
 	}
 	if ( fe->pressView == -1 && ImGui::IsMouseReleased( ImGuiMouseButton_Left ) ) {
-		ImVec2 d = mouse - fe->pressMouse;
+		const ImVec2 d = mouse - fe->pressMouse;
 		if ( d.x * d.x + d.y * d.y < 16.0f && !( ComponentMode() && ComponentClick( -1, r, mouse, io.KeyShift, io.KeyCtrl ) ) ) {
 			idVec3 rs, rd;
 			MouseRay( mouse, rs, rd );
@@ -5709,7 +5709,7 @@ static void HandleView3D( const studioRect_t &r ) {
 }
 
 static void HandleOrthoView( int index, const studioRect_t &r ) {
-	ImGuiIO &io = ImGui::GetIO();
+	const ImGuiIO &io = ImGui::GetIO();
 	studioOrtho_t &v = fe->ortho[index];
 	int ax, ay, dz;
 	OrthoAxes( v.type, ax, ay, dz );
@@ -5725,9 +5725,9 @@ static void HandleOrthoView( int index, const studioRect_t &r ) {
 
 	// zoom around the mouse
 	if ( hovered && io.MouseWheel != 0.0f ) {
-		idVec2 before = ScreenToOrtho( v, r, mouse );
+		const idVec2 before = ScreenToOrtho( v, r, mouse );
 		v.zoom = idMath::ClampFloat( 0.005f, 64.0f, v.zoom * idMath::Pow( 1.25f, io.MouseWheel ) );
-		idVec2 after = ScreenToOrtho( v, r, mouse );
+		const idVec2 after = ScreenToOrtho( v, r, mouse );
 		v.center += before - after;
 	}
 	// pan with the right or middle button
@@ -5760,10 +5760,10 @@ static void HandleOrthoView( int index, const studioRect_t &r ) {
 		}
 	}
 	if ( fe->pressView == index && ImGui::IsMouseDown( ImGuiMouseButton_Left ) && fe->pressOnSelection && !fe->drag.active ) {
-		ImVec2 d = mouse - fe->pressMouse;
+		const ImVec2 d = mouse - fe->pressMouse;
 		if ( d.x * d.x + d.y * d.y > 16.0f ) {
 			BeginDrag( HANDLE_SCREEN, index, "Move" );
-			idVec2 p = ScreenToOrtho( v, r, fe->pressMouse );
+			const idVec2 p = ScreenToOrtho( v, r, fe->pressMouse );
 			fe->drag.startHit.Zero();
 			fe->drag.startHit[ax] = p.x;
 			fe->drag.startHit[ay] = p.y;
@@ -5771,7 +5771,7 @@ static void HandleOrthoView( int index, const studioRect_t &r ) {
 	}
 	if ( fe->drag.active && fe->drag.view == index ) {
 		if ( ImGui::IsMouseDown( ImGuiMouseButton_Left ) ) {
-			idVec2 p = ScreenToOrtho( v, r, mouse );
+			const idVec2 p = ScreenToOrtho( v, r, mouse );
 			studioXform_t x;
 			x.type = XFORM_TRANSLATE;
 			x.delta.Zero();
@@ -5787,7 +5787,7 @@ static void HandleOrthoView( int index, const studioRect_t &r ) {
 	}
 	BrushToolUpdate( index, r, mouse );
 	if ( fe->pressView == index && ImGui::IsMouseReleased( ImGuiMouseButton_Left ) ) {
-		ImVec2 d = mouse - fe->pressMouse;
+		const ImVec2 d = mouse - fe->pressMouse;
 		if ( d.x * d.x + d.y * d.y < 16.0f && !( ComponentMode() && ComponentClick( index, r, mouse, io.KeyShift, io.KeyCtrl ) ) ) {
 			studioSel_t hit;
 			if ( PickOrtho( index, r, mouse, hit ) ) {
@@ -6182,7 +6182,7 @@ static void DrawEntityInspector( idStudioEntity *ent ) {
 			TransformEntity( ent, x );
 			fe->doc.EndChange();
 		}
-		idAngles ang = ent->Axis().ToAngles();
+		const idAngles ang = ent->Axis().ToAngles();
 		idVec3 pyr( ang.pitch, ang.yaw, ang.roll );
 		if ( ImGui::DragFloat3( "Pitch/Yaw/Roll", pyr.ToFloatPtr(), 0.5f, 0.0f, 0.0f, "%.1f" ) ) {
 			fe->doc.BeginChange( "Rotate", true );
@@ -6322,7 +6322,7 @@ static void DrawInspector( void ) {
 	ImGui::Text( "%d brush(es), %d entit%s selected", brushes, ents, ents == 1 ? "y" : "ies" );
 	idBounds b = SelectionBounds();
 	if ( !b.IsCleared() ) {
-		idVec3 size = b[1] - b[0];
+		const idVec3 size = b[1] - b[0];
 		ImGui::TextDisabled( "Size %.0f x %.0f x %.0f", size.x, size.y, size.z );
 	}
 	ImGui::Separator();
@@ -6787,7 +6787,7 @@ static void DrawPopups( void ) {
 		ImGui::TextUnformatted( "prefabs/" );
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth( 320 );
-		bool enter = ImGui::InputText( ".map##prefab", fe->prefabName, sizeof( fe->prefabName ), ImGuiInputTextFlags_EnterReturnsTrue );
+		const bool enter = ImGui::InputText( ".map##prefab", fe->prefabName, sizeof( fe->prefabName ), ImGuiInputTextFlags_EnterReturnsTrue );
 		if ( ( ImGui::Button( "Save" ) || enter ) && fe->prefabName[0] ) {
 			SavePrefab( fe->prefabName );
 			ImGui::CloseCurrentPopup();
@@ -6804,7 +6804,7 @@ static void DrawPopups( void ) {
 		ImGui::TextUnformatted( "maps/" );
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth( 320 );
-		bool enter = ImGui::InputText( ".map", fe->saveAsName, sizeof( fe->saveAsName ), ImGuiInputTextFlags_EnterReturnsTrue );
+		const bool enter = ImGui::InputText( ".map", fe->saveAsName, sizeof( fe->saveAsName ), ImGuiInputTextFlags_EnterReturnsTrue );
 		if ( ( ImGui::Button( "Save" ) || enter ) && fe->saveAsName[0] ) {
 			SaveMap( fe->saveAsName );
 			ImGui::CloseCurrentPopup();
@@ -6819,7 +6819,7 @@ static void DrawPopups( void ) {
 	ImGui::SetNextWindowPos( center, ImGuiCond_Appearing, ImVec2( 0.5f, 0.5f ) );
 	if ( ImGui::BeginPopupModal( ids[ POPUP_DISCARD ], NULL, ImGuiWindowFlags_AlwaysAutoResize ) ) {
 		ImGui::TextUnformatted( "The map has unsaved changes." );
-		int action = fe->pendingAction;
+		const int action = fe->pendingAction;
 		bool go = false;
 		if ( ImGui::Button( "Save" ) ) {
 			go = fe->doc.mapName.Length() ? SaveMap( fe->doc.mapName ) : false;
@@ -6902,7 +6902,7 @@ static void DrawPopups( void ) {
 }
 
 static void HandleShortcuts( void ) {
-	ImGuiIO &io = ImGui::GetIO();
+	const ImGuiIO &io = ImGui::GetIO();
 	if ( io.WantTextInput || fe->flying || console->Active() || ImGui::IsPopupOpen( "", ImGuiPopupFlags_AnyPopupId ) ) {
 		return;
 	}
@@ -7191,7 +7191,7 @@ static void DrawUIFrame( void ) {
 	}
 	{
 		struct splitter_t { bool on; ImVec2 pos, size; float *value; float sign; bool vertical; };
-		splitter_t splits[3] = {
+		const splitter_t splits[3] = {
 			{ fe->showOutliner, ImVec2( area.min.x, area.min.y ), ImVec2( gutter, area.Height() ), &fe->leftWidth, 1.0f, false },
 			{ fe->showInspector, ImVec2( area.max.x - gutter, area.min.y ), ImVec2( gutter, area.Height() ), &fe->rightWidth, -1.0f, false },
 			{ fe->showBottom, ImVec2( area.min.x, area.max.y - gutter ), ImVec2( area.Width(), gutter ), &fe->bottomHeight, -1.0f, true },
@@ -7227,7 +7227,7 @@ static void DrawUIFrame( void ) {
 		rects[0] = inner;
 	}
 	for ( int i = 0; i < numViews; i++ ) {
-		studioRect_t r = rects[i];
+		const studioRect_t r = rects[i];
 		if ( r.Width() < 8.0f || r.Height() < 8.0f ) {
 			if ( i == 0 ) {
 				fe->cam.rect.min = fe->cam.rect.max = ImVec2( 0, 0 );

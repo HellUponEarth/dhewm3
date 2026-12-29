@@ -259,7 +259,7 @@ srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiec
 		for ( size_t e = 0; e < sides && back < -1.0f; e++ ) {
 			const idVec2 &a = piece[e], &b = piece[( e + 1 ) % sides];
 			const idVec2 mid = ( a + b ) * 0.5f;
-			idVec2 d = b - a;
+			const idVec2 d = b - a;
 			const float length = d.Length();
 			bool open = length > 0.05f;
 			// a whole panel ends at the picture's edge by itself

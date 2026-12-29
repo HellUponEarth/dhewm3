@@ -70,9 +70,9 @@ public:
 		return ( state >> 8 ) * ( 1.0f / 16777216.0f );
 	}
 	idVec3	Direction( void ) {
-		float z = Float() * 2.0f - 1.0f;
-		float a = Float() * idMath::TWO_PI;
-		float r = sqrtf( Max( 0.0f, 1.0f - z * z ) );
+		const float z = Float() * 2.0f - 1.0f;
+		const float a = Float() * idMath::TWO_PI;
+		const float r = sqrtf( Max( 0.0f, 1.0f - z * z ) );
 		return idVec3( r * cosf( a ), r * sinf( a ), z );
 	}
 private:
@@ -122,7 +122,7 @@ static float BinArea( const buildBin_t &b ) {
 	if ( !b.count ) {
 		return 0.0f;
 	}
-	float x = b.maxs[0] - b.mins[0], y = b.maxs[1] - b.mins[1], z = b.maxs[2] - b.mins[2];
+	const float x = b.maxs[0] - b.mins[0], y = b.maxs[1] - b.mins[1], z = b.maxs[2] - b.mins[2];
 	return x * y + y * z + z * x;
 }
 
@@ -201,7 +201,7 @@ static void BuildNodes_r( idAcousticArray<acousticNode_t> &nodes, buildItem_t *i
 		middle = first;
 		for ( int i = first; i < first + count; i++ ) {
 			if ( BinForCenter( items[i].center[bestAxis], centers.mins[bestAxis], scale ) < bestSplit ) {
-				buildItem_t t = items[i];
+				const buildItem_t t = items[i];
 				items[i] = items[middle];
 				items[middle] = t;
 				middle++;
@@ -701,7 +701,7 @@ void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &list
 		const idVec3 firstDir = dir;
 		idVec3 start = origin;
 		float energy[ACOUSTIC_BANDS] = { 1.0f, 1.0f, 1.0f };
-		float minDist = 0.0f;
+		const float minDist = 0.0f;
 
 		for ( int k = 0; k < numBounces; k++ ) {
 			acousticHit_t hit;
@@ -788,11 +788,11 @@ void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &list
 	// the first echo comes from the nearest walls: the distance a tenth of the rays stay below
 	room.firstEcho = 0.0f;
 	if ( firstDist.Num() ) {
-		int below = firstDist.Num() / 10;
+		const int below = firstDist.Num() / 10;
 		for ( int i = 0; i <= below; i++ ) {
 			for ( int j = i + 1; j < firstDist.Num(); j++ ) {
 				if ( firstDist[j] < firstDist[i] ) {
-					float t = firstDist[i];
+					const float t = firstDist[i];
 					firstDist[i] = firstDist[j];
 					firstDist[j] = t;
 				}
@@ -821,7 +821,7 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 
 	idAcousticRandom random( seed );
 
-	idVec3 toSource = source - origin;
+	const idVec3 toSource = source - origin;
 	const float dist = sqrtf( toSource.LengthSqr() );
 	const idVec3 straight = dist > 0.1f ? toSource * ( 1.0f / dist ) : idVec3( 0.0f, 0.0f, 1.0f );
 	path.directDir = straight;
@@ -911,7 +911,7 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 			bentMid = e;
 		}
 	}
-	idVec3 dir = straight * straightMid + bentDir * bentMid;
+	const idVec3 dir = straight * straightMid + bentDir * bentMid;
 	const float dirLength = sqrtf( dir.LengthSqr() );
 	if ( dirLength > 1e-6f ) {
 		path.directDir = dir * ( 1.0f / dirLength );
@@ -930,7 +930,7 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 	float dirWeight = 0.0f;
 	for ( int i = (int)( random.Float() * step ); i < bounces.Num(); i += step ) {
 		const acousticBounce_t &bounce = bounces[i];
-		idVec3 leg = source - bounce.point;
+		const idVec3 leg = source - bounce.point;
 		const float legLength = sqrtf( leg.LengthSqr() );
 		const float cosine = ( leg * bounce.normal ) / Max( 0.01f, legLength );
 		if ( cosine <= 0.0f || !scene.Open( source, bounce.point ) ) {

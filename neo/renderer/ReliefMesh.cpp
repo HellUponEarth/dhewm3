@@ -32,7 +32,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 
 static int Relief_FieldSize( int width, int height, int size ) {
-	int source = std::max( width, height );
+	const int source = std::max( width, height );
 	int n = 8;
 	while ( n < size && n < source ) {
 		n *= 2;
@@ -51,14 +51,14 @@ static void Relief_Resample( const std::vector<float> &src, int width, int heigh
 			for ( int j = 0; j < ny; j++ ) {
 				for ( int i = 0; i < nx; i++ ) {
 					// texel centres are at + 0.5; the field's vertex x is at the texture coordinate x / n
-					double fx = ( x + ( i + 0.5 ) / nx - 0.5 ) * sx - 0.5;
-					double fy = ( y + ( j + 0.5 ) / ny - 0.5 ) * sy - 0.5;
-					double ix = floor( fx ), iy = floor( fy );
-					double tx = fx - ix, ty = fy - iy;
-					int x0 = ( (int)ix % width + width ) % width, y0 = ( (int)iy % height + height ) % height;
-					int x1 = ( x0 + 1 ) % width, y1 = ( y0 + 1 ) % height;
-					double a = src[(size_t)y0 * width + x0] * ( 1.0 - tx ) + src[(size_t)y0 * width + x1] * tx;
-					double b = src[(size_t)y1 * width + x0] * ( 1.0 - tx ) + src[(size_t)y1 * width + x1] * tx;
+					const double fx = ( x + ( i + 0.5 ) / nx - 0.5 ) * sx - 0.5;
+					const double fy = ( y + ( j + 0.5 ) / ny - 0.5 ) * sy - 0.5;
+					const double ix = floor( fx ), iy = floor( fy );
+					const double tx = fx - ix, ty = fy - iy;
+					const int x0 = ( (int)ix % width + width ) % width, y0 = ( (int)iy % height + height ) % height;
+					const int x1 = ( x0 + 1 ) % width, y1 = ( y0 + 1 ) % height;
+					const double a = src[(size_t)y0 * width + x0] * ( 1.0 - tx ) + src[(size_t)y0 * width + x1] * tx;
+					const double b = src[(size_t)y1 * width + x0] * ( 1.0 - tx ) + src[(size_t)y1 * width + x1] * tx;
 					sum += a * ( 1.0 - ty ) + b * ty;
 				}
 			}
@@ -110,7 +110,7 @@ static bool Relief_Quantize( const std::vector<float> &h, float outliers, relief
 	field.heights.resize( h.size() );
 	const float k = 65535.0f / ( field.hi - field.lo );
 	for ( size_t i = 0; i < h.size(); i++ ) {
-		float v = ( h[i] - field.lo ) * k;
+		const float v = ( h[i] - field.lo ) * k;
 		field.heights[i] = (uint16_t)( std::min( std::max( v, 0.0f ), 65535.0f ) + 0.5f );
 	}
 	return true;
@@ -441,7 +441,7 @@ struct rvec_t {
 	double Dot( const rvec_t &o ) const { return x * o.x + y * o.y + z * o.z; }
 	rvec_t Cross( const rvec_t &o ) const { return rvec_t( y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x ); }
 	double Length() const { return sqrt( Dot( *this ) ); }
-	rvec_t Normalized() const { double l = Length(); return l > 1e-12 ? *this * ( 1.0 / l ) : *this; }
+	rvec_t Normalized() const { const double l = Length(); return l > 1e-12 ? *this * ( 1.0 / l ) : *this; }
 };
 
 static rvec_t Lerp( const rvec_t &a, const rvec_t &b, double t ) {

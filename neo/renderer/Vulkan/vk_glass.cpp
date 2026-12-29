@@ -410,7 +410,7 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 		R_SetDrawInteraction( bumpStage, regs, &image, matrix, NULL );
 		if ( image && image != globalImages->flatNormalMap ) {
 			image->Bind();	// loads it and puts it into the bindless table
-			vkTextureRef_t ref = VK_GetTexture( image->texnum );
+			const vkTextureRef_t ref = VK_GetTexture( image->texnum );
 			if ( !ref.cube && !ref.is3D ) {
 				u.options[0] = (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
 				u.options[1] |= VK_GLASS_BUMP;

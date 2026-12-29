@@ -281,8 +281,8 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 		mxx[i] = mnx[i] + rnd.RandomFloat() * 256.0f; mxy[i] = mny[i] + rnd.RandomFloat() * 256.0f; mxz[i] = mnz[i] + rnd.RandomFloat() * 256.0f;
 		rad[i] = rnd.RandomFloat() * 128.0f;
 	}
-	boundsSoA_t boxes = { mnx, mny, mnz, mxx, mxy, mxz, num };
-	spheresSoA_t spheres = { mnx, mny, mnz, rad, num };
+	const boundsSoA_t boxes = { mnx, mny, mnz, mxx, mxy, mxz, num };
+	const spheresSoA_t spheres = { mnx, mny, mnz, rad, num };
 
 	// a frustum like box of 6 outward facing planes, slightly rotated
 	idPlane planes[6];
@@ -295,8 +295,8 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 	for ( int i = 0; i < 6; i++ ) {
 		planes[i].Normalize();
 	}
-	idMat3 axis = idAngles( 20.0f, 35.0f, 10.0f ).ToMat3();
-	idVec3 center( 300.0f, -200.0f, 100.0f ), extents( 800.0f, 300.0f, 200.0f );
+	const idMat3 axis = idAngles( 20.0f, 35.0f, 10.0f ).ToMat3();
+	const idVec3 center( 300.0f, -200.0f, 100.0f ), extents( 800.0f, 300.0f, 200.0f );
 	float mat[12] = { 0.8f, -0.6f, 0.0f, 10.0f, 0.6f, 0.8f, 0.0f, -20.0f, 0.0f, 0.0f, 1.0f, 30.0f };
 
 	bool ok = true;

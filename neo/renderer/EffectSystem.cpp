@@ -270,14 +270,14 @@ static idVec3 FX_SampleDomain( const fxDomain_t &dom, int parmId, idRandom &rnd,
 			break;
 		case FXDOMAIN_LINE:
 			for ( int i = 0; i < 3; i++ ) {
-				int c = Min( i, comps - 1 );
+				const int c = Min( i, comps - 1 );
 				v[i] = a[c] + ( b[c] - a[c] ) * r;
 			}
 			break;
 		case FXDOMAIN_BOX:
 			for ( int i = 0; i < 3; i++ ) {
-				int c = Min( i, comps - 1 );
-				float t = ( dom.flags & FXDF_LINEARSPACING ) ? r : rnd.RandomFloat();
+				const int c = Min( i, comps - 1 );
+				const float t = ( dom.flags & FXDF_LINEARSPACING ) ? r : rnd.RandomFloat();
 				v[i] = a[c] + ( b[c] - a[c] ) * t;
 			}
 			break;
@@ -291,7 +291,7 @@ static idVec3 FX_SampleDomain( const fxDomain_t &dom, int parmId, idRandom &rnd,
 			if ( dir.Normalize() < 0.0001f ) {
 				dir.Set( 1.0f, 0.0f, 0.0f );
 			}
-			float radius = ( dom.flags & FXDF_SURFACE ) ? 1.0f : idMath::Pow( rnd.RandomFloat(), 1.0f / 3.0f );
+			const float radius = ( dom.flags & FXDF_SURFACE ) ? 1.0f : idMath::Pow( rnd.RandomFloat(), 1.0f / 3.0f );
 			for ( int i = 0; i < 3; i++ ) {
 				v[i] = center[i] + dir[i] * ext[i] * radius;
 			}
@@ -304,7 +304,7 @@ static idVec3 FX_SampleDomain( const fxDomain_t &dom, int parmId, idRandom &rnd,
 				center[i] = ( dom.values[i] + dom.values[3 + i] ) * 0.5f;
 				ext[i] = idMath::Fabs( dom.values[3 + i] - dom.values[i] ) * 0.5f;
 			}
-			float x = dom.values[0] + ( dom.values[3] - dom.values[0] ) * r;
+			const float x = dom.values[0] + ( dom.values[3] - dom.values[0] ) * r;
 			float s, c;
 			if ( dom.type == FXDOMAIN_SPIRAL ) {
 				// the radius is the y/z value, the angle follows the distance along x and the beam
@@ -320,7 +320,7 @@ static idVec3 FX_SampleDomain( const fxDomain_t &dom, int parmId, idRandom &rnd,
 				v.Set( x, c * radius, s * radius );
 			} else {
 				idMath::SinCos( rnd.RandomFloat() * idMath::TWO_PI, s, c );
-				float radius = ( dom.flags & FXDF_SURFACE ) ? 1.0f : idMath::Sqrt( rnd.RandomFloat() );
+				const float radius = ( dom.flags & FXDF_SURFACE ) ? 1.0f : idMath::Sqrt( rnd.RandomFloat() );
 				v.Set( x, center[1] + c * ext[1] * radius, center[2] + s * ext[2] * radius );
 			}
 			break;
@@ -371,7 +371,7 @@ static idVec3 FX_EvalParm( const fxParm_t &parm, const idVec3 &start, const idVe
 	const float base = ( env.rate != 0.0f ) ? age * env.rate : frac;
 	idVec3 v;
 	for ( int i = 0; i < 3; i++ ) {
-		float t = env.table->TableLookup( base * env.count[i] + env.offset[i] );
+		const float t = env.table->TableLookup( base * env.count[i] + env.offset[i] );
 		v[i] = start[i] + ( end[i] - start[i] ) * t;
 	}
 	return v;
@@ -668,7 +668,7 @@ void idEffectSystemLocal::BuildGeometry( idFxInstance *inst, const viewDef_t *vi
 					}
 					const int numSegs = idMath::ClampInt( 2, 32, idMath::Ftoi( len / 24.0f ) + 2 );
 					const int tick = ( part.jitterRate > 0.0f ) ? idMath::Ftoi( time * 0.001f * part.jitterRate ) : 0;
-					idVec3 dir = st.length / len;
+					const idVec3 dir = st.length / len;
 					idVec3 side, up;
 					dir.NormalVectors( side, up );
 					for ( int fork = 0; fork <= part.fork; fork++ ) {
@@ -715,7 +715,7 @@ void idEffectSystemLocal::BuildGeometry( idFxInstance *inst, const viewDef_t *vi
 						const int base = b->verts.Num();
 						for ( int v = 0; v < surf->geometry->numVerts; v++ ) {
 							idDrawVert dv = surf->geometry->verts[v];
-							idVec3 scaled( dv.xyz.x * st.size.x, dv.xyz.y * st.size.y, dv.xyz.z * st.size.z );
+							const idVec3 scaled( dv.xyz.x * st.size.x, dv.xyz.y * st.size.y, dv.xyz.z * st.size.z );
 							dv.xyz = st.pos + scaled * rot;
 							dv.normal = dv.normal * rot;
 							idFxGeometry::Color( dv, st.tint, st.fade, additive );
@@ -907,7 +907,7 @@ fxHandle_t idEffectSystemLocal::Play( const fxPlayParms_t &parms, int time ) {
 	for ( int i = 0; i < decl->segments.Num(); i++ ) {
 		const fxSegment_t *seg = decl->segments[i];
 		if ( seg->hasParticle && seg->particle.trailType == FXTRAIL_EFFECT ) {
-			int trailSeg = decl->FindSegment( seg->particle.trailName );
+			const int trailSeg = decl->FindSegment( seg->particle.trailName );
 			if ( trailSeg >= 0 && trailSeg != i ) {
 				inst->segs[trailSeg].skipped = true;
 				inst->segs[trailSeg].started = true;	// keeps its particle list alive
@@ -1405,11 +1405,11 @@ void idEffectSystemLocal::AdvanceSegment( idFxInstance *inst, int segNum, int ti
 		if ( s.started && s.active && !stopped && ( seg->type == FXSEG_EMITTER || seg->type == FXSEG_TRAIL ) ) {
 			const int t1 = Min( time, s.cycleEnd );
 			if ( t1 > s.lastEmit ) {
-				float atten = ( seg->flags & FXSF_ATTENUATEEMITTER ) ? inst->parms.attenuation : 1.0f;
+				const float atten = ( seg->flags & FXSF_ATTENUATEEMITTER ) ? inst->parms.attenuation : 1.0f;
 				if ( seg->density[1] > 0.0f || seg->type == FXSEG_TRAIL ) {
 					// spawn along the distance the effect travelled
 					const float moved = ( inst->parms.origin - s.lastOrigin ).Length();
-					float density = seg->density[1] > 0.0f ? ( seg->density[0] + seg->density[1] ) * 0.5f : ( seg->count[0] + seg->count[1] ) * 0.5f;
+					const float density = seg->density[1] > 0.0f ? ( seg->density[0] + seg->density[1] ) * 0.5f : ( seg->count[0] + seg->count[1] ) * 0.5f;
 					s.emitAccum += density * moved / fx_densityUnits.GetFloat() * atten;
 					// trails spread their particles along the path
 					const int n = idMath::Ftoi( s.emitAccum );

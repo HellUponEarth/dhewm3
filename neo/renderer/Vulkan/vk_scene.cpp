@@ -373,7 +373,7 @@ static bool VK_GrowPool( nvrhi::BufferHandle &buffer, vkRangeAllocator &alloc, u
 	}
 	VK_FrameList()->copyBuffer( larger, 0, buffer, 0, (uint64_t)alloc.Capacity() * old.structStride );
 	buffer = larger;
-	vkRange_t range = { alloc.Capacity(), (uint32_t)added };
+	const vkRange_t range = { alloc.Capacity(), (uint32_t)added };
 	alloc.Grow( range );
 	common->Printf( "Vulkan: %s grew from %d to %d MB\n", old.debugName.c_str(), (int)( old.byteSize / MB ), (int)( desc.byteSize / MB ) );
 	return true;
@@ -540,7 +540,7 @@ static int VK_SlotOfBlock( int blockValue ) {
 	if ( blockValue < 0 || ( ( blockValue >> VK_SLOT_GENERATION_SHIFT ) & VK_SLOT_GENERATION_MASK ) != vks.generation ) {
 		return -1;
 	}
-	int slot = blockValue & VK_SLOT_MASK;
+	const int slot = blockValue & VK_SLOT_MASK;
 	if ( slot >= vks.slots.Num() || !vks.slots[slot].inUse ) {
 		return -1;
 	}
@@ -551,7 +551,7 @@ void VK_Scene_FreeCacheBlock( int blockValue ) {
 	if ( !vks.initialized ) {
 		return;
 	}
-	int geometrySlot = VK_SlotOfBlock( blockValue );
+	const int geometrySlot = VK_SlotOfBlock( blockValue );
 	if ( geometrySlot < 0 ) {
 		return;
 	}
@@ -575,7 +575,7 @@ static void VK_ReclaimSlots( void ) {
 		vks.oldMeshlets.pop_back();
 	}
 	for ( int i = 0; i < vks.pendingFree.Num(); ) {
-		int slot = vks.pendingFree[i];
+		const int slot = vks.pendingFree[i];
 		vkStaticGeometry_t &geo = vks.slots[slot];
 		if ( geo.freedSerial > vkr.completedSerial ) {
 			i++;
@@ -879,7 +879,7 @@ void VK_Scene_SetClusterLod( int slot, uint32_t ticket, const vkMeshletData_t &d
 		return;
 	}
 	if ( geo.meshlets.count ) {
-		vkOldMeshlets_t old = { geo.meshlets, geo.meshletVerts, geo.meshletTris, vkr.frameSerial };
+		const vkOldMeshlets_t old = { geo.meshlets, geo.meshletVerts, geo.meshletTris, vkr.frameSerial };
 		vks.oldMeshlets.push_back( old );
 	}
 	geo.meshlets = mr;
@@ -992,7 +992,7 @@ static int VK_DeformedGeometry( const drawSurf_t *surf, int slot, const void *in
 		vks.dynamicIndexes.push_back( (uint32_t)ix[i] );
 	}
 	VK_Deform_AddJob( surf->material, surf->space->modelMatrix, geo.bounds, geo.vertexes.first, g.firstVertex, geo.vertexes.count );
-	int index = (int)vks.geometries.size();
+	const int index = (int)vks.geometries.size();
 	vks.geometries.push_back( g );
 	vks.geometrySlots.push_back( -1 );
 	vks.deformedGeometry[key] = index;
@@ -1032,7 +1032,7 @@ static int VK_LodGeometry( const drawSurf_t *surf, int slot, const void *verts, 
 	g.flags = VK_GEOMETRY_LINEAR;
 	g.numMeshlets = ( count / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
 	VK_SetGeometryBounds( g, geo.bounds );
-	int index = (int)vks.geometries.size();
+	const int index = (int)vks.geometries.size();
 	vks.geometries.push_back( g );
 	vks.geometrySlots.push_back( slot | ( lod << VK_SLOT_LOD_SHIFT ) );
 	vks.lodGeometry[key] = index;
@@ -1086,7 +1086,7 @@ static int VK_StaticGeometryIndex( int slot ) {
 		g.numMeshlets = ( geo.indexes.count / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
 	}
 	VK_SetGeometryBounds( g, geo.bounds );
-	int index = (int)vks.geometries.size();
+	const int index = (int)vks.geometries.size();
 	vks.geometries.push_back( g );
 	vks.geometrySlots.push_back( slot );
 	known = index;
@@ -1398,7 +1398,7 @@ static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 				return VK_StaticGeometryIndex( slot );
 			}
 			// far away, a simplified level with fewer triangles
-			int lodGeometry = VK_LodGeometry( surf, slot, verts, indexes );
+			const int lodGeometry = VK_LodGeometry( surf, slot, verts, indexes );
 			if ( lodGeometry >= 0 ) {
 				return lodGeometry;
 			}
@@ -1473,7 +1473,7 @@ static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 		out[i] = (uint32_t)ix[i];
 	}
 	}
-	int index = (int)vks.geometries.size();
+	const int index = (int)vks.geometries.size();
 	vks.geometries.push_back( g );
 	vks.geometrySlots.push_back( -1 );
 	// the same entity's surface next frame has the same topology, so
@@ -1730,7 +1730,7 @@ static void VK_SetAlphaInfo( const drawSurf_t *surf, vkGpuInstance_t &inst ) {
 			continue;
 		}
 		image->Bind();	// makes sure it is loaded (and in the bindless table)
-		vkTextureRef_t ref = VK_GetTexture( image->texnum );
+		const vkTextureRef_t ref = VK_GetTexture( image->texnum );
 		inst.alphaTexture = (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
 		// the holes were cut with the untransformed texture coordinates, so they
 		// didn't line up with the picture of materials that scale or scroll the stage (wire_fence2)
@@ -1745,7 +1745,7 @@ static void VK_SetAlphaInfo( const drawSurf_t *surf, vkGpuInstance_t &inst ) {
 	// only faded out stages, the reference can't be passed
 	if ( transparentStage ) {
 		globalImages->whiteImage->Bind();
-		vkTextureRef_t ref = VK_GetTexture( globalImages->whiteImage->texnum );
+		const vkTextureRef_t ref = VK_GetTexture( globalImages->whiteImage->texnum );
 		inst.alphaTexture = (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
 		inst.alphaRef = 2.0f;
 		return;
@@ -1790,8 +1790,8 @@ static bool VK_IsEmissiveStage( const shaderStage_t *stage, bool unlitBase ) {
 	if ( stage->texture.texgen != TG_EXPLICIT ) {
 		return false;	// screen / cube texgens are drawn by the forward passes
 	}
-	int src = stage->drawStateBits & GLS_SRCBLEND_BITS;
-	int dst = stage->drawStateBits & GLS_DSTBLEND_BITS;
+	const int src = stage->drawStateBits & GLS_SRCBLEND_BITS;
+	const int dst = stage->drawStateBits & GLS_DSTBLEND_BITS;
 	if ( src == GLS_SRCBLEND_ONE && dst == GLS_DSTBLEND_ONE ) {
 		return true;
 	}
@@ -1804,7 +1804,7 @@ static int VK_FindEmissiveStage( const idMaterial *material, const float *regs )
 	if ( !regs ) {
 		return -1;
 	}
-	bool unlit = !material->ReceivesLighting();
+	const bool unlit = !material->ReceivesLighting();
 	for ( int i = 0; i < material->GetNumStages(); i++ ) {
 		const shaderStage_t *stage = material->GetStage( i );
 		if ( regs[ stage->conditionRegister ] && VK_IsEmissiveStage( stage, unlit ) ) {
@@ -1892,7 +1892,7 @@ static void VK_BeginMaterialLooks( const viewDef_t *view ) {
 static const vkMaterialLook_t &VK_MaterialLook( const idMaterial *material ) {
 	const size_t index = (size_t)material->Index();
 	if ( index >= vkMaterialLooks.size() ) {
-		vkMaterialLook_t none = {};
+		const vkMaterialLook_t none = {};
 		vkMaterialLooks.resize( index + 256, none );
 	}
 	vkMaterialLook_t &look = vkMaterialLooks[index];
@@ -2018,7 +2018,7 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 
 	idImage *bump = NULL, *diffuse = NULL, *specular = NULL, *emissive = NULL;
 	bool haveGroup = false;		// a complete bump group was seen: later stages belong to other groups
-	int emissiveStage = VK_FindEmissiveStage( material, regs );
+	const int emissiveStage = VK_FindEmissiveStage( material, regs );
 	for ( int i = 0; i < material->GetNumStages() && regs; i++ ) {
 		const shaderStage_t *stage = material->GetStage( i );
 		if ( !regs[ stage->conditionRegister ] ) {
@@ -2431,7 +2431,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		if ( !isDecal && !isVisBuffer && tri && !tri->gpuMesh && !tri->pose && tri->ambientCache && tri->ambientCache->tag == TAG_TEMP ) {
 			continue;
 		}
-		int geometry = VK_SceneGeometry( surf );
+		const int geometry = VK_SceneGeometry( surf );
 		if ( geometry < 0 ) {
 			continue;
 		}
@@ -2569,7 +2569,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 					if ( keep && vks.casters.Get( caster ) >= 0 ) {
 						continue;
 					}
-					int geometry = VK_SceneGeometry( surf );
+					const int geometry = VK_SceneGeometry( surf );
 					if ( geometry < 0 ) {
 						continue;
 					}

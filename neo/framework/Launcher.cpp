@@ -464,7 +464,7 @@ static void AddUniquePath( idStrList &list, const idStr &path ) {
 static void AddSteamLibraries( const idStr &steamRoot, idStrList &libraries ) {
 	AddUniquePath( libraries, steamRoot );
 
-	idStr vdf = JoinPath( steamRoot, "steamapps/libraryfolders.vdf" );
+	const idStr vdf = JoinPath( steamRoot, "steamapps/libraryfolders.vdf" );
 	FILE *f = fopen( vdf.c_str(), "rb" );
 	if ( !f ) {
 		return;
@@ -724,7 +724,7 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 
 	// mod folders: anything (but the games themselves) that holds pk4 files or loose mod files
 	for ( int i = 0; i < dirs.Num(); i++ ) {
-		idStr dirPath = JoinPath( root, dirs[i] );
+		const idStr dirPath = JoinPath( root, dirs[i] );
 		if ( dirs[i].Icmp( "addons" ) == 0 ) {
 			// drop-in folder for single pk4 mods
 			ListPk4s( dirPath, pk4s );
@@ -774,7 +774,7 @@ static void LoadSettings( launcherState_t &st ) {
 	st.originalDoom3 = false;
 	// Radiant stays the default where it exists (original path)
 	st.editorClassic = false;
-	idStr file = SettingsFile();
+	const idStr file = SettingsFile();
 	FILE *f = file.Length() ? fopen( file.c_str(), "rb" ) : NULL;
 	if ( !f ) {
 		return;
@@ -786,12 +786,12 @@ static void LoadSettings( launcherState_t &st ) {
 		if ( l.Length() == 0 || l[0] == '/' ) {
 			continue;
 		}
-		int space = l.Find( ' ' );
+		const int space = l.Find( ' ' );
 		if ( space < 0 ) {
 			continue;
 		}
-		idStr key = l.Left( space );
-		idStr value = l.Right( l.Length() - space - 1 );
+		const idStr key = l.Left( space );
+		const idStr value = l.Right( l.Length() - space - 1 );
 		if ( key == "showAtStartup" ) {
 			st.showAtStartup = atoi( value.c_str() ) != 0;
 		} else if ( key == "editorClassic" ) {
@@ -827,7 +827,7 @@ static void LoadSettings( launcherState_t &st ) {
 }
 
 static void SaveSettings( const launcherState_t &st ) {
-	idStr file = SettingsFile();
+	const idStr file = SettingsFile();
 	if ( file.Length() == 0 ) {
 		return;
 	}
@@ -1001,7 +1001,7 @@ static bool ModVisible( const launcherState_t &st, const launcherMod_t &mod ) {
 
 static void ApplySelection( launcherState_t &st ) {
 	const launcherGame_t &game = st.games[ st.selectedGame ];
-	bool roe = SelectedIsRoE( st );
+	const bool roe = SelectedIsRoE( st );
 
 	if ( !st.basePathFromCommandLine ) {
 		cvarSystem->SetCVarString( "fs_basepath", game.root );
@@ -1151,7 +1151,7 @@ static float GfxLerp( float a, float b, float t ) {
 }
 
 static int GfxLevel( const launcherGfx_t &g ) {
-	int level = (int)( g.value + 0.5f );
+	const int level = (int)( g.value + 0.5f );
 	return level < 1 ? 1 : ( level > 4 ? 4 : level );
 }
 
@@ -1160,7 +1160,7 @@ static const int gfxFpsSteps[] = { 30, 45, 60, 75, 90, 120, 144, 165, 240 };
 static const int GFX_FPS_STEPS = sizeof( gfxFpsSteps ) / sizeof( gfxFpsSteps[0] );
 
 static int GfxFps( const launcherGfx_t &g ) {
-	int fps = (int)( g.value + 0.5f );
+	const int fps = (int)( g.value + 0.5f );
 	return fps < 20 ? 20 : ( fps > 360 ? 360 : fps );
 }
 
@@ -1321,7 +1321,7 @@ static int GfxMaxThreads() {
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 	int cores = SDL_GetNumLogicalCPUCores();
 #else
-	int cores = SDL_GetCPUCount();
+	const int cores = SDL_GetCPUCount();
 #endif
 	return cores > 2 ? cores - 1 : 1;
 }
@@ -1439,7 +1439,7 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 
 static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	launcherResult_t result = LAUNCHER_RUNNING;
-	ImGuiIO &io = ImGui::GetIO();
+	const ImGuiIO &io = ImGui::GetIO();
 
 	ImGui::SetNextWindowPos( ImVec2( 0, 0 ) );
 	ImGui::SetNextWindowSize( io.DisplaySize );
@@ -1609,7 +1609,7 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 			ImGui::EndTable();
 		}
 		if ( moveFrom >= 0 ) {
-			launcherMod_t tmp = st.mods[ moveFrom ];
+			const launcherMod_t tmp = st.mods[ moveFrom ];
 			st.mods[ moveFrom ] = st.mods[ moveTo ];
 			st.mods[ moveTo ] = tmp;
 		}
@@ -1796,7 +1796,7 @@ static launcherResult_t RunLauncherWindow( launcherState_t &st ) {
 			scale = 1.0f;
 		}
 	}
-	float userScale = cvarSystem->GetCVarFloat( "imgui_scale" );
+	const float userScale = cvarSystem->GetCVarFloat( "imgui_scale" );
 	if ( userScale > 0.0f ) {
 		scale = userScale;
 	}
@@ -1887,7 +1887,7 @@ static launcherResult_t RunLauncherWindow( launcherState_t &st ) {
 } // anonymous namespace
 
 bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
-	int mode = com_launcher.GetInteger();
+	const int mode = com_launcher.GetInteger();
 	if ( mode == 0 ) {
 		return true;
 	}
@@ -1914,10 +1914,10 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 	Rescan( *st );
 	common->Printf( "Launcher: found %d game(s) and %d mod(s)\n", st->games.Num(), st->mods.Num() );
 
-	launcherResult_t result = RunLauncherWindow( *st );
+	const launcherResult_t result = RunLauncherWindow( *st );
 
 	// the editor starts the same game and mods as Play
-	bool play = ( result == LAUNCHER_PLAY || result == LAUNCHER_EDITOR );
+	const bool play = ( result == LAUNCHER_PLAY || result == LAUNCHER_EDITOR );
 	launcherStartsEditor = ( result == LAUNCHER_EDITOR );
 	launcherEditorIsStudio = !st->editorClassic;
 	if ( play && st->selectedGame >= 0 ) {

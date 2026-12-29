@@ -79,7 +79,7 @@ static jointHandle_t FindFirstJoint( const idAnimator *animator, const char *ove
 		return animator->GetJointHandle( override );
 	}
 	for ( int i = 0; names[i]; i++ ) {
-		jointHandle_t joint = animator->GetJointHandle( names[i] );
+		const jointHandle_t joint = animator->GetJointHandle( names[i] );
 		if ( joint != INVALID_JOINT ) {
 			return joint;
 		}
@@ -138,7 +138,7 @@ void idProceduralAnim::OnPain( const idVec3 &dir, int damage, const idMat3 &mode
 		return;
 	}
 
-	float kick = Min( damage * PROC_FLINCH_PER_DAMAGE, PROC_FLINCH_MAX_KICK ) * g_procAnimFlinch.GetFloat();
+	const float kick = Min( damage * PROC_FLINCH_PER_DAMAGE, PROC_FLINCH_MAX_KICK ) * g_procAnimFlinch.GetFloat();
 	// a positive pitch tilts the upper body towards +x (forward), a positive roll tilts it towards -y (right)
 	flinchVel.x += localDir.x * kick;
 	flinchVel.y -= localDir.y * kick;
@@ -161,7 +161,7 @@ void idProceduralAnim::Update( int msec, float yaw, float speed ) {
 		return;
 	}
 
-	float dt = idMath::ClampFloat( 0.0f, 0.1f, MS2SEC( msec ) );
+	const float dt = idMath::ClampFloat( 0.0f, 0.1f, MS2SEC( msec ) );
 	if ( dt <= 0.0f ) {
 		return;
 	}
@@ -186,7 +186,7 @@ void idProceduralAnim::Update( int msec, float yaw, float speed ) {
 	// lean into turns: turning left (yaw increasing) tilts the body to the left, which is a negative roll
 	float targetLean = 0.0f;
 	if ( hasLastYaw ) {
-		float yawRate = idMath::AngleNormalize180( yaw - lastYaw ) / dt;
+		const float yawRate = idMath::AngleNormalize180( yaw - lastYaw ) / dt;
 		targetLean = idMath::ClampFloat( -PROC_LEAN_MAX_ANGLE, PROC_LEAN_MAX_ANGLE, -yawRate * speed * PROC_LEAN_FACTOR );
 	}
 	lastYaw = yaw;
@@ -200,7 +200,7 @@ idProceduralAnim::JointAngles
 ================
 */
 idAngles idProceduralAnim::JointAngles( float flinchFrac, float breathFrac, float leanFrac ) const {
-	float breath = idMath::Sin( breathPhase ) * PROC_BREATH_ANGLE * g_procAnimBreath.GetFloat();
+	const float breath = idMath::Sin( breathPhase ) * PROC_BREATH_ANGLE * g_procAnimBreath.GetFloat();
 	return idAngles( flinch.x * flinchFrac + breath * breathFrac, twist * flinchFrac, flinch.y * flinchFrac + lean * leanFrac * g_procAnimLean.GetFloat() );
 }
 

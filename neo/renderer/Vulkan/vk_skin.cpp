@@ -217,7 +217,7 @@ static bool VK_Skin_GrowPool( uint32_t count ) {
 	}
 	if ( vksk.pool ) {
 		VK_FrameList()->copyBuffer( pool, 0, vksk.pool, 0, (uint64_t)vksk.poolWords * sizeof( uint32_t ) );
-		vkRange_t added = { vksk.poolWords, words - vksk.poolWords };
+		const vkRange_t added = { vksk.poolWords, words - vksk.poolWords };
 		vksk.alloc.Grow( added );
 	} else {
 		vksk.alloc.Init( words );
@@ -251,7 +251,7 @@ static void VK_Skin_EvictUnseen( uint32_t count ) {
 	uint64_t freed = 0;
 	for ( size_t i = 0; i < unseen.size() && freed < wanted; i++ ) {
 		// holding it keeps the destructor from giving the range back a second time
-		const std::shared_ptr<md5GpuMesh_t> mesh = vksk.residents[unseen[i].second].mesh.lock();
+		std::shared_ptr<md5GpuMesh_t> mesh = vksk.residents[unseen[i].second].mesh.lock();
 		vksk.residents.erase( unseen[i].second );
 		if ( !mesh || mesh->generation != vkSkinGeneration || mesh->words.empty() ) {
 			continue;

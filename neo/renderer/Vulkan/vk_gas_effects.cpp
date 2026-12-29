@@ -194,7 +194,7 @@ static gasClass_t Gas_Classify( const idParticleStage *stage ) {
 	if ( Gas_HasWord( name, never ) ) {
 		return GAS_CLASS_NONE;
 	}
-	gasClass_t type = Gas_HasWord( name, smoke ) ? GAS_CLASS_SMOKE : Gas_HasWord( name, fire ) ? GAS_CLASS_FIRE : GAS_CLASS_NONE;
+	const gasClass_t type = Gas_HasWord( name, smoke ) ? GAS_CLASS_SMOKE : Gas_HasWord( name, fire ) ? GAS_CLASS_FIRE : GAS_CLASS_NONE;
 	if ( type == GAS_CLASS_FIRE && stage->orientation != POR_VIEW && stage->orientation != POR_AIMED ) {
 		return GAS_CLASS_NONE;		// a flat picture on the floor
 	}
@@ -711,7 +711,7 @@ static void Gas_ForParticles( const idParticleStage *stage, const renderEntity_t
 
 // the pressure wave of an explosion, in its first tenth of a second
 static void Gas_Blast( const idParticleStage *stage, const renderEntity_t *ent, const renderView_t *view, int level ) {
-	idRandom unused( 0 );
+	const idRandom unused( 0 );
 	const float size = Max( idMath::Fabs( stage->size.from ), idMath::Fabs( stage->size.to ) );
 	if ( stage->cycles <= 0.0f || stage->cycles > 1.01f || size < 20.0f ) {
 		return;
@@ -913,7 +913,7 @@ static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &ey
 	bool player = false;
 	f.playerSpeed = -1.0f;
 	// velocity comes from the origin's way since the last step. slowest: below this speed it isn't one
-	auto addBody = [&]( int id, const idVec3 &origin, const idVec3 &center, const idVec3 &extents, float slowest ) {
+	const auto addBody = [&]( int id, const idVec3 &origin, const idVec3 &center, const idVec3 &extents, float slowest ) {
 		gasBodyState_t &s = gasf.bodies[id];
 		if ( time != s.time ) {
 			const float dt = ( time - s.time ) * 0.001f;
@@ -972,7 +972,7 @@ static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &ey
 		if ( def->referenceBounds.GetRadius() < 10.0f ) {
 			continue;	// a bottle doesn't stop smoke
 		}
-		const std::shared_ptr<const idVkGasMesh> &mesh = Gas_ModelMesh( ent.hModel );
+		std::shared_ptr<const idVkGasMesh> &mesh = Gas_ModelMesh( ent.hModel );
 		if ( !mesh ) {
 			continue;
 		}

@@ -210,7 +210,7 @@ nvrhi::rt::IAccelStruct *VK_RT_TLAS( void ) {
 */
 
 static nvrhi::rt::GeometryDesc VK_BlasGeometry( const vkGpuGeometry_t &geo, bool opaque ) {
-	bool dynamic = ( geo.flags & VK_GEOMETRY_DYNAMIC ) != 0;
+	const bool dynamic = ( geo.flags & VK_GEOMETRY_DYNAMIC ) != 0;
 	nvrhi::rt::GeometryTriangles tris;
 	tris.setVertexBuffer( dynamic ? VK_Scene_DynamicVertices() : VK_Scene_StaticVertices() )
 		.setVertexOffset( (uint64_t)geo.firstVertex * VK_SceneVertexBytes() )
@@ -299,7 +299,7 @@ static nvrhi::rt::IAccelStruct *VK_StaticBlas( int slot, const vkGpuGeometry_t &
 		return NULL;
 	}
 	vkrt.staticBlas[slot] = as;
-	vkBlasBuild_t build = { as, geometry, desc.buildFlags };
+	const vkBlasBuild_t build = { as, geometry, desc.buildFlags };
 	vkrt.builds.push_back( build );
 	if ( compact ) {
 		VK_BlasCompact_Add( slot, as );
@@ -363,7 +363,7 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, co
 	geometry.setFlags( nvrhi::rt::GeometryFlags::None );
 	const nvrhi::rt::AccelStructBuildFlags base = nvrhi::rt::AccelStructBuildFlags::AllowUpdate
 		| nvrhi::rt::AccelStructBuildFlags::PreferFastTrace;
-	bool update = entry.as && entry.numVerts == geo.numVerts && entry.numIndexes == geo.numIndexes
+	const bool update = entry.as && entry.numVerts == geo.numVerts && entry.numIndexes == geo.numIndexes
 		&& entry.refits < r_vkBlasRefitRebuild.GetInteger();
 	if ( !entry.as || entry.numVerts != geo.numVerts || entry.numIndexes != geo.numIndexes ) {
 		nvrhi::rt::AccelStructDesc desc;
@@ -390,7 +390,7 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, co
 	entry.lastSerial = vkr.frameSerial;
 	entry.version = version;
 	group.current = pick;
-	vkBlasBuild_t build = { entry.as, geometry, update ? ( base | nvrhi::rt::AccelStructBuildFlags::PerformUpdate ) : base };
+	const vkBlasBuild_t build = { entry.as, geometry, update ? ( base | nvrhi::rt::AccelStructBuildFlags::PerformUpdate ) : base };
 	vkrt.builds.push_back( build );
 	return entry.as;
 }
@@ -491,7 +491,7 @@ int VK_RT_AddPasses( int scenePass ) {
 		if ( geo.numIndexes < 3 || geo.numVerts == 0 ) {
 			continue;
 		}
-		bool opaque = ( inst.flags & VK_INSTANCE_PERFORATED ) == 0;
+		const bool opaque = ( inst.flags & VK_INSTANCE_PERFORATED ) == 0;
 		nvrhi::rt::IAccelStruct *blas = NULL;
 		vkMicromapUse_t micromap = VK_MICROMAP_NONE;
 		if ( geo.flags & VK_GEOMETRY_DYNAMIC ) {
@@ -512,7 +512,7 @@ int VK_RT_AddPasses( int scenePass ) {
 				frameDynamic[inst.geometry] = blas;
 			}
 		} else {
-			int slot = VK_Scene_GeometrySlot( (int)inst.geometry );
+			const int slot = VK_Scene_GeometrySlot( (int)inst.geometry );
 			if ( slot < 0 ) {
 				continue;
 			}
@@ -578,7 +578,7 @@ int VK_RT_AddPasses( int scenePass ) {
 	}
 
 	// this frame slot's TLAS, grown as needed
-	int slot = vkr.frameIndex;
+	const int slot = vkr.frameIndex;
 	if ( !vkrt.tlas[slot] || vkrt.tlasCapacity[slot] < vkrt.instances.size() ) {
 		uint32_t capacity = VK_RoundUpPow2( (uint32_t)vkrt.instances.size() );
 		nvrhi::rt::AccelStructDesc desc;
@@ -641,7 +641,7 @@ int VK_RT_AddPasses( int scenePass ) {
 		}
 		VK_Graph_DependsOn( blasPass, scenePass );
 	}
-	int tlasPass = VK_Graph_AddPass( "TLAS build", VKQ_ASYNC, VK_TlasPass, NULL );
+	const int tlasPass = VK_Graph_AddPass( "TLAS build", VKQ_ASYNC, VK_TlasPass, NULL );
 	VK_Graph_DependsOn( tlasPass, scenePass );
 	if ( blasPass >= 0 ) {
 		VK_Graph_DependsOn( tlasPass, blasPass );

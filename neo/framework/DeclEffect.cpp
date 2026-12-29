@@ -69,7 +69,7 @@ static bool FX_PeekIsNumber( idLexer &src ) {
 	if ( !src.ReadToken( &token ) ) {
 		return false;
 	}
-	bool result = ( token.type == TT_NUMBER || token == "-" );
+	const bool result = ( token.type == TT_NUMBER || token == "-" );
 	src.UnreadToken( &token );
 	return result;
 }
@@ -113,7 +113,7 @@ Timing keys hold "min,max"; a single value means min == max.
 */
 static void FX_ReadRange( idLexer &src, float range[2] ) {
 	float v[2] = { 0.0f, 0.0f };
-	int n = FX_ReadNumberList( src, v, 2 );
+	const int n = FX_ReadNumberList( src, v, 2 );
 	range[0] = v[0];
 	range[1] = ( n > 1 ) ? v[1] : v[0];
 }
@@ -347,17 +347,17 @@ bool idDeclEffect::ParseEnvelope( idLexer &src, fxEnvelope_t &env ) {
 		}
 		float v[3];
 		if ( !token.Icmp( "count" ) ) {
-			int n = FX_ReadNumberList( src, v, 3 );
+			const int n = FX_ReadNumberList( src, v, 3 );
 			for ( int i = 0; i < 3; i++ ) {
 				env.count[i] = ( n > 0 ) ? v[Min( i, n - 1 )] : 1.0f;
 			}
 		} else if ( !token.Icmp( "offset" ) ) {
-			int n = FX_ReadNumberList( src, v, 3 );
+			const int n = FX_ReadNumberList( src, v, 3 );
 			for ( int i = 0; i < 3; i++ ) {
 				env.offset[i] = ( n > 0 ) ? v[Min( i, n - 1 )] : 0.0f;
 			}
 		} else if ( !token.Icmp( "rate" ) ) {
-			int n = FX_ReadNumberList( src, v, 3 );
+			const int n = FX_ReadNumberList( src, v, 3 );
 			env.rate = ( n > 0 ) ? v[0] : 0.0f;
 		} else {
 			common->DPrintf( "effect '%s': unknown envelope key '%s'\n", GetName(), token.c_str() );
@@ -494,7 +494,7 @@ bool idDeclEffect::ParseParticle( idLexer &src, fxParticle_t *part ) {
 			FX_ReadNumber( src, part->jitterRate );
 		} else if ( !token.Icmp( "jitterSize" ) ) {
 			float v[3] = { 0.0f, 0.0f, 0.0f };
-			int n = FX_ReadNumberList( src, v, 3 );
+			const int n = FX_ReadNumberList( src, v, 3 );
 			for ( int i = 0; i < 3; i++ ) {
 				part->jitterSize[i] = ( n > 0 ) ? v[Min( i, n - 1 )] : 0.0f;
 			}

@@ -100,7 +100,7 @@ void CrashReport_Init( void ) {
 		return;
 	}
 	idStr::Copynz( crs->version, cvarSystem->GetCVarString( "si_version" ), sizeof( crs->version ) );
-	idStr config = fileSystem->RelativePathToOSPath( CONFIG_FILE, "fs_configpath" );
+	const idStr config = fileSystem->RelativePathToOSPath( CONFIG_FILE, "fs_configpath" );
 	idStr::Copynz( crs->configPath, config.c_str(), sizeof( crs->configPath ) );
 	CrashReport_InitThread( "main" );
 	CrashReport_Settings();

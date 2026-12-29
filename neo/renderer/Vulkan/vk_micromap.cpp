@@ -369,7 +369,7 @@ void VK_Micromap_Record( nvrhi::ICommandList *cmd ) {
 	}
 	bool built = false;
 	for ( size_t i = 0; i < vkMicro.view.size(); i++ ) {
-		micromapData_t &data = *vkMicro.view[i];
+		const micromapData_t &data = *vkMicro.view[i];
 		nvrhi::ComputeState state;
 		state.pipeline = vkMicro.pipeline;
 		state.bindings = { data.set, VK_BindlessTable() };
@@ -400,7 +400,7 @@ void VK_Micromap_Record( nvrhi::ICommandList *cmd ) {
 	}
 	// all states first, then all builds: one wait for the shader instead of one per surface
 	for ( size_t i = 0; i < vkMicro.view.size(); i++ ) {
-		micromapData_t &data = *vkMicro.view[i];
+		const micromapData_t &data = *vkMicro.view[i];
 		if ( data.micromap ) {
 			cmd->setBufferState( data.states, nvrhi::ResourceStates::OpacityMicromapBuildInput );
 			cmd->setBufferState( data.triangles, nvrhi::ResourceStates::OpacityMicromapBuildInput );
@@ -409,7 +409,7 @@ void VK_Micromap_Record( nvrhi::ICommandList *cmd ) {
 	}
 	cmd->commitBarriers();
 	for ( size_t i = 0; i < vkMicro.view.size(); i++ ) {
-		micromapData_t &data = *vkMicro.view[i];
+		const micromapData_t &data = *vkMicro.view[i];
 		if ( data.micromap ) {
 			cmd->buildOpacityMicromap( data.micromap, data.desc );
 			built = true;

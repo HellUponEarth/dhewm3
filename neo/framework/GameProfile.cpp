@@ -57,7 +57,7 @@ gameProfile_t Com_GameProfile( void ) {
 	if ( latchedProfile >= 0 ) {
 		return (gameProfile_t)latchedProfile;
 	}
-	gameProfile_t p = Com_GameProfileFromName( com_gameProfile.GetString() );
+	const gameProfile_t p = Com_GameProfileFromName( com_gameProfile.GetString() );
 	return p == GAMEPROFILE_NONE ? GAMEPROFILE_DOOM3 : p;
 }
 

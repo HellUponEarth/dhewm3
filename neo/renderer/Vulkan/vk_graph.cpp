@@ -217,7 +217,7 @@ static nvrhi::CommandQueue VK_NvrhiQueue( vkQueue_t queue ) {
 // the command list of a pass for the current frame slot, created on first use
 static nvrhi::ICommandList *VK_PassList( vkGraphPass_t &pass ) {
 	nvrhi::CommandListHandle &list = pass.lists[vkr.frameIndex];
-	nvrhi::CommandQueue queue = VK_NvrhiQueue( pass.queue );
+	const nvrhi::CommandQueue queue = VK_NvrhiQueue( pass.queue );
 	if ( list && list->getDesc().queueType != queue ) {
 		list = nullptr;		// r_vkAsyncCompute changed with vid_restart; never mid frame
 	}
@@ -233,7 +233,7 @@ static nvrhi::ICommandList *VK_PassList( vkGraphPass_t &pass ) {
 static void VK_RecordPassesJob( void *data, int begin, int end ) {
 	nvrhi::ICommandList **lists = (nvrhi::ICommandList **)data;
 	for ( int i = begin; i < end; i++ ) {
-		vkGraphPass_t &pass = vkg.passes[i];
+		const vkGraphPass_t &pass = vkg.passes[i];
 		nvrhi::ICommandList *cmd = lists[i];
 		cmd->open();
 		VK_Graph_BeginSpan( cmd, pass.timer );
@@ -322,7 +322,7 @@ void VK_Graph_Execute( void ) {
 	for ( int i = 0; i <= vkg.numPasses; i++ ) {
 		bool flush = ( i == vkg.numPasses );
 		if ( !flush && batchCount > 0 ) {
-			vkGraphPass_t &pass = vkg.passes[i];
+			const vkGraphPass_t &pass = vkg.passes[i];
 			if ( VK_NvrhiQueue( pass.queue ) != batchQueue ) {
 				flush = true;
 			}
@@ -337,7 +337,7 @@ void VK_Graph_Execute( void ) {
 			}
 			// a pass that waits for the other queue starts a new batch, the wait goes in front of it
 			for ( int w = 0; w < 4 && !flush; w++ ) {
-				int dep = pass.waitFor[w];
+				const int dep = pass.waitFor[w];
 				if ( dep >= 0 && VK_NvrhiQueue( vkg.passes[dep].queue ) != batchQueue ) {
 					flush = true;
 				}
@@ -357,18 +357,18 @@ void VK_Graph_Execute( void ) {
 			break;
 		}
 
-		vkGraphPass_t &pass = vkg.passes[i];
-		nvrhi::CommandQueue queue = VK_NvrhiQueue( pass.queue );
+		const vkGraphPass_t &pass = vkg.passes[i];
+		const nvrhi::CommandQueue queue = VK_NvrhiQueue( pass.queue );
 		if ( batchCount == 0 ) {
 			batchQueue = queue;
 			batchFirst = i;
 			// cross queue waits go in front of the batch
 			for ( int w = 0; w < 4; w++ ) {
-				int dep = pass.waitFor[w];
+				const int dep = pass.waitFor[w];
 				if ( dep < 0 ) {
 					continue;
 				}
-				nvrhi::CommandQueue depQueue = VK_NvrhiQueue( vkg.passes[dep].queue );
+				const nvrhi::CommandQueue depQueue = VK_NvrhiQueue( vkg.passes[dep].queue );
 				if ( depQueue != queue && vkg.passes[dep].submitted ) {
 					vkr.device->queueWaitForCommandList( queue, depQueue, vkg.passes[dep].submitted );
 				}
@@ -671,7 +671,7 @@ float VK_Graph_FluidMs( void ) {
 static float VK_DynResTargetMs( void ) {
 	float target = r_vkDynResTargetMs.GetFloat();
 	if ( target <= 0.0f ) {
-		int hz = r_displayRefresh.GetInteger();
+		const int hz = r_displayRefresh.GetInteger();
 		target = 1000.0f / ( hz > 0 ? hz : 60 );
 	}
 	return target;
@@ -825,7 +825,7 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	}
 	avg /= VK_DYNRES_HISTORY;
 
-	float target = VK_DynResTargetMs();
+	const float target = VK_DynResTargetMs();
 	float wanted = vkr.renderScale;
 	if ( avg > target ) {
 		wanted = Max( vkr.renderScale * idMath::Sqrt( target / avg ), vkr.renderScale * 0.9f );
@@ -843,7 +843,7 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 }
 
 void VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height ) {
-	float scale = vkr.renderScale > 0.0f ? vkr.renderScale : 1.0f;
+	const float scale = vkr.renderScale > 0.0f ? vkr.renderScale : 1.0f;
 	*width = Max( 1, (int)( outputWidth * scale + 0.5f ) );
 	*height = Max( 1, (int)( outputHeight * scale + 0.5f ) );
 }

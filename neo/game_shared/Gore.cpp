@@ -429,8 +429,8 @@ bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const
 	const idVec3 side = down.Cross( into );
 
 	idPlane planes[2];
-	idVec3 sAxis = side * ( 1.0f / width );
-	idVec3 tAxis = down * ( 1.0f / length );
+	const idVec3 sAxis = side * ( 1.0f / width );
+	const idVec3 tAxis = down * ( 1.0f / length );
 	planes[0] = sAxis;
 	planes[0][3] = -( localPos * sAxis ) + 0.5f;
 	planes[1] = tAxis;

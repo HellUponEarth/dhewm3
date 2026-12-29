@@ -157,7 +157,7 @@ void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width
 				continue;
 			}
 
-			vkTextureRef_t tex = VK_GetTexture( (unsigned int)dc->GetTexID() );
+			const vkTextureRef_t tex = VK_GetTexture( (unsigned int)dc->GetTexID() );
 
 			nvrhi::GraphicsState state;
 			state.setPipeline( vki.pipeline );

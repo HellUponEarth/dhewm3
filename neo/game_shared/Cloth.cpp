@@ -169,15 +169,15 @@ void idCloth::InitCloth( void ) {
 	normals.SetNum( numParticles );
 	invMass.SetNum( numParticles );
 
-	idStr pin = spawnArgs.GetString( "pin", "top" );
+	const idStr pin = spawnArgs.GetString( "pin", "top" );
 	const idVec3 &origin = GetPhysics()->GetOrigin();
 	const idMat3 &axis = GetPhysics()->GetAxis();
 
 	for ( y = 0; y < numY; y++ ) {
 		for ( x = 0; x < numX; x++ ) {
-			int i = Index( x, y );
-			float fx = (float)x / ( numX - 1 );
-			float fy = (float)y / ( numY - 1 );
+			const int i = Index( x, y );
+			const float fx = (float)x / ( numX - 1 );
+			const float fy = (float)y / ( numY - 1 );
 
 			// x runs from the cloth's left (+y) edge to its right edge, y runs down
 			restLocal[i].Set( 0.0f, ( 0.5f - fx ) * width, -fy * height );
@@ -186,7 +186,7 @@ void idCloth::InitCloth( void ) {
 			normals[i] = axis[0];
 
 			bool pinned = false;
-			bool corner = ( x == 0 || x == numX - 1 );
+			const bool corner = ( x == 0 || x == numX - 1 );
 			if ( !pin.Icmp( "top" ) ) {
 				pinned = ( y == 0 );
 			} else if ( !pin.Icmp( "topcorners" ) ) {
@@ -283,7 +283,7 @@ void idCloth::GatherPushers( void ) {
 	worldBounds.FromTransformedBounds( localBounds, GetPhysics()->GetOrigin(), GetPhysics()->GetAxis() );
 	worldBounds.ExpandSelf( 16.0f );
 
-	int num = gameLocal.clip.EntitiesTouchingBounds( worldBounds, -1, touching, MAX_GENTITIES );
+	const int num = gameLocal.clip.EntitiesTouchingBounds( worldBounds, -1, touching, MAX_GENTITIES );
 	for ( int i = 0; i < num; i++ ) {
 		idEntity *ent = touching[i];
 		if ( ent == this || ent->IsHidden() || ent->GetPhysics() == NULL ) {
@@ -325,13 +325,13 @@ void idCloth::Step( float dt, float time ) {
 			continue;
 		}
 
-		idVec3 velocity = ( pos[i] - prevPos[i] ) * keep;
+		const idVec3 velocity = ( pos[i] - prevPos[i] ) * keep;
 		idVec3 accel = gravity;
 
 		if ( windScale != 0.0f && wind.LengthSqr() > 0.0f ) {
 			// gusting: a slow wave across the cloth so it ripples instead of moving as a sheet
-			float gust = 1.0f + turbulence * idMath::Sin( time * 3.1f + ( i % numX ) * 0.7f + ( i / numX ) * 0.45f );
-			idVec3 relative = wind * gust - velocity / dt;
+			const float gust = 1.0f + turbulence * idMath::Sin( time * 3.1f + ( i % numX ) * 0.7f + ( i / numX ) * 0.45f );
+			const idVec3 relative = wind * gust - velocity / dt;
 			// the wind only pushes on the cloth along its normal, like air on a sail
 			accel += normals[i] * ( ( relative * normals[i] ) * windScale / dt );
 		}
@@ -344,18 +344,18 @@ void idCloth::Step( float dt, float time ) {
 	for ( it = 0; it < iterations; it++ ) {
 		for ( i = 0; i < constraints.Num(); i++ ) {
 			const clothConstraint_t &c = constraints[i];
-			float wa = invMass[c.a];
-			float wb = invMass[c.b];
-			float wSum = wa + wb;
+			const float wa = invMass[c.a];
+			const float wb = invMass[c.b];
+			const float wSum = wa + wb;
 			if ( wSum == 0.0f ) {
 				continue;
 			}
-			idVec3 delta = pos[c.b] - pos[c.a];
-			float length = delta.Length();
+			const idVec3 delta = pos[c.b] - pos[c.a];
+			const float length = delta.Length();
 			if ( length < 1e-4f ) {
 				continue;
 			}
-			idVec3 correction = delta * ( ( length - c.restLength ) / ( length * wSum ) * c.stiffness );
+			const idVec3 correction = delta * ( ( length - c.restLength ) / ( length * wSum ) * c.stiffness );
 			pos[c.a] += correction * wa;
 			pos[c.b] -= correction * wb;
 		}
@@ -373,7 +373,7 @@ void idCloth::Step( float dt, float time ) {
 				continue;
 			}
 			idVec2 d( pos[i].x - pusher.center.x, pos[i].y - pusher.center.y );
-			float distSqr = d.LengthSqr();
+			const float distSqr = d.LengthSqr();
 			if ( distSqr >= pusher.radius * pusher.radius ) {
 				continue;
 			}
@@ -396,7 +396,7 @@ void idCloth::Step( float dt, float time ) {
 			if ( invMass[i] == 0.0f ) {
 				continue;
 			}
-			idVec3 move = pos[i] - prevPos[i];
+			const idVec3 move = pos[i] - prevPos[i];
 			if ( move.LengthSqr() < 0.01f ) {
 				continue;
 			}
@@ -575,10 +575,10 @@ bool idCloth::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView
 	srfTriangles_t *tris = renderEntity->hModel->AllocSurfaceTriangles( numParticles * numSides, numQuads * 6 * numSides );
 
 	for ( int side = 0; side < numSides; side++ ) {
-		float sign = ( side == 0 ) ? 1.0f : -1.0f;
+		const float sign = ( side == 0 ) ? 1.0f : -1.0f;
 		for ( int y = 0; y < numY; y++ ) {
 			for ( int x = 0; x < numX; x++ ) {
-				int i = Index( x, y );
+				const int i = Index( x, y );
 				idDrawVert *v = &tris->verts[ tris->numVerts++ ];
 				v->Clear();
 				v->xyz = ( pos[i] - renderEntity->origin ) * axisT;
@@ -586,7 +586,7 @@ bool idCloth::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView
 				v->st[1] = (float)y / ( numY - 1 );
 
 				// tangent space: s runs along the width, t down the cloth
-				idVec3 normal = normals[i] * axisT * sign;
+				const idVec3 normal = normals[i] * axisT * sign;
 				idVec3 sDir = ( pos[ Index( Min( x + 1, numX - 1 ), y ) ] - pos[ Index( Max( x - 1, 0 ), y ) ] ) * axisT;
 				sDir -= normal * ( sDir * normal );
 				if ( sDir.Normalize() == 0.0f ) {
@@ -601,13 +601,13 @@ bool idCloth::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView
 	}
 
 	for ( int side = 0; side < numSides; side++ ) {
-		int base = side * numParticles;
+		const int base = side * numParticles;
 		for ( int y = 0; y < numY - 1; y++ ) {
 			for ( int x = 0; x < numX - 1; x++ ) {
-				int i00 = base + Index( x, y );
-				int i10 = base + Index( x + 1, y );
-				int i01 = base + Index( x, y + 1 );
-				int i11 = base + Index( x + 1, y + 1 );
+				const int i00 = base + Index( x, y );
+				const int i10 = base + Index( x + 1, y );
+				const int i01 = base + Index( x, y + 1 );
+				const int i11 = base + Index( x + 1, y + 1 );
 				if ( side == 0 ) {
 					tris->indexes[ tris->numIndexes++ ] = i00;
 					tris->indexes[ tris->numIndexes++ ] = i01;

@@ -140,7 +140,7 @@ void idRemasterExplore::MapSpawned( void ) {
 		idStr gui = ent->spawnArgs.GetString( "gui" );
 		gui.ToLower();
 		if ( gui.Find( "healthstation" ) >= 0 && g_healthStationScale.GetFloat() != 1.0f && ResourcesScaled() ) {
-			int charge = ScaleAmount( ent->spawnArgs.GetInt( "gui_parm1" ), g_healthStationScale.GetFloat() );
+			const int charge = ScaleAmount( ent->spawnArgs.GetInt( "gui_parm1" ), g_healthStationScale.GetFloat() );
 			ent->spawnArgs.SetInt( "gui_parm1", charge );
 			if ( ent->GetRenderEntity() && ent->GetRenderEntity()->gui[ 0 ] ) {
 				ent->GetRenderEntity()->gui[ 0 ]->SetStateInt( "gui_parm1", charge );
@@ -240,12 +240,12 @@ void idRemasterExplore::UpdateMaxHealth( idPlayer *player ) {
 	if ( !ExploreActive() || player == NULL ) {
 		return;
 	}
-	int per = g_logMaxHealthBonus.GetInteger();
-	int base = player->spawnArgs.GetInt( "maxhealth", "100" );
+	const int per = g_logMaxHealthBonus.GetInteger();
+	const int base = player->spawnArgs.GetInt( "maxhealth", "100" );
 	int bonus = 0;
 	if ( per > 0 ) {
 		// the personal PDA every player starts with doesn't count
-		int found = Max( 0, player->inventory.pdas.Num() - 1 ) + player->inventory.videos.Num();
+		const int found = Max( 0, player->inventory.pdas.Num() - 1 ) + player->inventory.videos.Num();
 		bonus = Min( found * per, g_logMaxHealthCap.GetInteger() );
 	}
 	player->inventory.maxHealth = base + bonus;
@@ -261,7 +261,7 @@ void idRemasterExplore::LogFound( idPlayer *player ) {
 		return;		// not for what a level load hands out
 	}
 	UpdateMaxHealth( player );
-	int heal = g_logHealBonus.GetInteger();
+	const int heal = g_logHealBonus.GetInteger();
 	if ( heal > 0 && player->health > 0 && player->health < player->inventory.maxHealth ) {
 		player->health = Min( player->health + heal, player->inventory.maxHealth );
 	}
@@ -276,7 +276,7 @@ bool idRemasterExplore::HealthStationPowered( idPlayer *player ) {
 	if ( !ResourcesScaled() || !g_healthStationNeedsPDA.GetBool() || player == NULL || gameLocal.world == NULL ) {
 		return true;
 	}
-	idStr list = gameLocal.world->spawnArgs.GetString( MAP_PDAS_KEY );
+	const idStr list = gameLocal.world->spawnArgs.GetString( MAP_PDAS_KEY );
 	if ( list.Length() == 0 ) {
 		return true;		// a level without a PDA keeps its stations
 	}
@@ -286,7 +286,7 @@ bool idRemasterExplore::HealthStationPowered( idPlayer *player ) {
 		if ( end < 0 ) {
 			end = list.Length();
 		}
-		idStr name = list.Mid( start, end - start );
+		const idStr name = list.Mid( start, end - start );
 		for ( int i = 0; i < player->inventory.pdas.Num(); i++ ) {
 			if ( !name.Icmp( player->inventory.pdas[ i ] ) ) {
 				return true;

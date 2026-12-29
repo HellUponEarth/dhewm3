@@ -275,7 +275,7 @@ static void LR_FindDisturbers( const idRenderWorldLocal *world, float dt ) {
 			const float speedZ = idMath::Fabs( move.z ) / dt;
 			// crossing the surface from above is a splash
 			const float splash = ( prevBottom > surfaceZ && gb[0].z <= surfaceZ + 2.0f ) ? 1.0f : 0.0f;
-			float amount = ( Min( speedXY, 400.0f ) * 0.02f + Min( speedZ, 600.0f ) * 0.04f + splash * 12.0f )
+			const float amount = ( Min( speedXY, 400.0f ) * 0.02f + Min( speedZ, 600.0f ) * 0.04f + splash * 12.0f )
 				* r_liquidRippleStrength.GetFloat();
 			if ( amount <= 0.05f ) {
 				break;

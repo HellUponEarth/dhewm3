@@ -235,7 +235,7 @@ void idGoreSounds::Think( void ) {
 		return;
 	}
 	for ( int i = gurgles.Num() - 1; i >= 0; i-- ) {
-		gurgle_t &g = gurgles[i];
+		const gurgle_t &g = gurgles[i];
 		idEntity *body = g.body.GetEntity();
 		const bool breathes = Enabled() && CanBreathe( body );
 		if ( g.endTime ) {

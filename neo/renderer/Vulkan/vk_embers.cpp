@@ -145,9 +145,9 @@ static void VK_GlowCapsuleImage( idImage *image ) {
 	const float radius = width * 0.5f;
 	for ( int y = 0; y < height; y++ ) {
 		for ( int x = 0; x < width; x++ ) {
-			float px = x + 0.5f - radius;
-			float py = idMath::ClampFloat( radius, height - radius, y + 0.5f ) - ( y + 0.5f );
-			float d = idMath::Sqrt( px * px + py * py ) / radius;
+			const float px = x + 0.5f - radius;
+			const float py = idMath::ClampFloat( radius, height - radius, y + 0.5f ) - ( y + 0.5f );
+			const float d = idMath::Sqrt( px * px + py * py ) / radius;
 			float v = idMath::ClampFloat( 0.0f, 1.0f, 1.0f - d );
 			v = v * v * ( 3.0f - 2.0f * v );
 			byte b = (byte)idMath::FtoiFast( v * 255.0f );
@@ -180,20 +180,20 @@ static void VK_EmberGlowImage( idImage *image ) {
 	const float radius = width * 0.5f;
 	for ( int y = 0; y < height; y++ ) {
 		for ( int x = 0; x < width; x++ ) {
-			float px = x + 0.5f - radius;
-			float py = idMath::ClampFloat( radius, height - radius, y + 0.5f ) - ( y + 0.5f );
-			float d = idMath::Sqrt( px * px + py * py ) / radius;	// 0 in the middle, 1 at the quad's edge
+			const float px = x + 0.5f - radius;
+			const float py = idMath::ClampFloat( radius, height - radius, y + 0.5f ) - ( y + 0.5f );
+			const float d = idMath::Sqrt( px * px + py * py ) / radius;	// 0 in the middle, 1 at the quad's edge
 			// the core: full white, a smooth edge
 			float core = idMath::ClampFloat( 0.0f, 1.0f, ( EMBER_CORE - d ) / ( 0.35f * EMBER_CORE ) + 0.5f );
 			core = core * core * ( 3.0f - 2.0f * core );
 			// the halo: falls off exponentially from the core and reaches 0 at the edge
-			float h = idMath::ClampFloat( 0.0f, 1.0f, ( d - EMBER_CORE ) / ( 1.0f - EMBER_CORE ) );
+			const float h = idMath::ClampFloat( 0.0f, 1.0f, ( d - EMBER_CORE ) / ( 1.0f - EMBER_CORE ) );
 			// (stronger and wider than first written: in game only the core was seen)
-			float halo = 0.55f * idMath::Exp( -2.5f * h ) * ( 1.0f - h );
+			const float halo = 0.55f * idMath::Exp( -2.5f * h ) * ( 1.0f - h );
 			// the halo is redder than the core (orange-red against yellow-white once the ember colour multiplies)
-			float r = Max( core, halo );
-			float g = Max( core, halo * 0.35f );
-			float b = Max( core, halo * 0.08f );
+			const float r = Max( core, halo );
+			const float g = Max( core, halo * 0.35f );
+			const float b = Max( core, halo * 0.08f );
 			data[y][x][0] = (byte)idMath::FtoiFast( r * 255.0f );
 			data[y][x][1] = (byte)idMath::FtoiFast( g * 255.0f );
 			data[y][x][2] = (byte)idMath::FtoiFast( b * 255.0f );
@@ -444,22 +444,22 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 		bodyRecords.clear();
 		const int cycle = 0;
 		for ( int k = 0; k < perBody; k++ ) {
-			float born = burnTime * ( (float)k / perBody );
-			float age = body.burnAge - born;
+			const float born = burnTime * ( (float)k / perBody );
+			const float age = body.burnAge - born;
 			if ( age < 0.0f || age > life ) {
 				continue;
 			}
 			uint32_t state = VK_Embers_Hash( bodySeed ^ VK_Embers_Hash( (uint32_t)k * 65537u + (uint32_t)(int)cycle ) );
 			const uint32_t seed = state;
 			// a random triangle of the body (uniform by count), a random point on it
-			int tri = Min( (int)( VK_Embers_Random( state ) * body.numTris ), body.numTris - 1 );
+			const int tri = Min( (int)( VK_Embers_Random( state ) * body.numTris ), body.numTris - 1 );
 			int s = (int)body.surfaces.size() - 1;
 			while ( s > 0 && body.surfaces[s].firstTri > tri ) {
 				s--;
 			}
 			const drawSurf_t *surf = body.surfaces[s].surf;
 			const srfTriangles_t *geo = surf->geo;
-			int first = ( tri - body.surfaces[s].firstTri ) * 3;
+			const int first = ( tri - body.surfaces[s].firstTri ) * 3;
 			if ( first + 2 >= geo->numIndexes ) {
 				continue;
 			}
@@ -472,7 +472,7 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 				u = 1.0f - u;
 				v = 1.0f - v;
 			}
-			idVec3 local = a + ( b - a ) * u + ( c - a ) * v;
+			const idVec3 local = a + ( b - a ) * u + ( c - a ) * v;
 			idVec3 world;
 			R_LocalPointToGlobal( surf->space->modelMatrix, local, world );
 			vkEmberRecord_t r;
@@ -599,7 +599,7 @@ void VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &ou
 		}
 		// render snapshot
 		const idBounds &b = v->referenceBounds;
-		idVec3 local( 0.5f * ( b[0].x + b[1].x ), 0.5f * ( b[0].y + b[1].y ), b[0].z + 0.6f * ( b[1].z - b[0].z ) );
+		const idVec3 local( 0.5f * ( b[0].x + b[1].x ), 0.5f * ( b[0].y + b[1].y ), b[0].z + 0.6f * ( b[1].z - b[0].z ) );
 		vkParticleLight_t l;
 		l.origin = v->origin + v->axis * local;
 		l.radius = radius;

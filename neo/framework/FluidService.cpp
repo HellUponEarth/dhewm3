@@ -539,7 +539,7 @@ void idFluidServiceLocal::GpuForget( void ) {
 
 // r_vkBloodFluid was changed: the blood that is there goes, the level stays. Game thread, no step is running.
 void idFluidServiceLocal::SwitchTo( bool gpu ) {
-	const std::unique_lock<std::mutex> threadIsIdle = Wait();
+	std::unique_lock<std::mutex> threadIsIdle = Wait();
 	useGpu = gpu;
 	sim.Reset();
 	GpuForget();
@@ -587,7 +587,7 @@ std::unique_lock<std::mutex> idFluidServiceLocal::Wait( void ) {
 }
 
 void idFluidServiceLocal::Reset( void ) {
-	const std::unique_lock<std::mutex> threadIsIdle = Wait();
+	std::unique_lock<std::mutex> threadIsIdle = Wait();
 	scale = r_bloodDropSize.GetFloat();
 	world.reset();
 	GpuForget();
@@ -614,7 +614,7 @@ void idFluidServiceLocal::Reset( void ) {
 }
 
 void idFluidServiceLocal::SetWorld( const float *points, int numPoints, const int *indexes, const unsigned char *triangleFlags, int numTriangles ) {
-	const std::unique_lock<std::mutex> threadIsIdle = Wait();
+	std::unique_lock<std::mutex> threadIsIdle = Wait();
 	std::unique_ptr<triangleInput_t> in( new triangleInput_t );
 	in->points.resize( numPoints );
 	for ( int i = 0; i < numPoints; i++ ) {
