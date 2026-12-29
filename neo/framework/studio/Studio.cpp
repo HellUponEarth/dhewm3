@@ -7180,9 +7180,15 @@ static void DrawUIFrame( void ) {
 	// splitters in a 4 pixel gutter on the inner edges, to resize the side and bottom panels
 	const float gutter = 4.0f;
 	studioRect_t inner = area;
-	if ( fe->showOutliner ) inner.min.x += gutter;
-	if ( fe->showInspector ) inner.max.x -= gutter;
-	if ( fe->showBottom ) inner.max.y -= gutter;
+	if ( fe->showOutliner ) {
+		inner.min.x += gutter;
+	}
+	if ( fe->showInspector ) {
+		inner.max.x -= gutter;
+	}
+	if ( fe->showBottom ) {
+		inner.max.y -= gutter;
+	}
 	{
 		struct splitter_t { bool on; ImVec2 pos, size; float *value; float sign; bool vertical; };
 		splitter_t splits[3] = {

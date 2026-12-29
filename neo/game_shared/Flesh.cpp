@@ -973,8 +973,9 @@ void idTornFlesh::Think( void ) {
 						at += homes[i] * ( 1.0f / ( ( soft.num[0] + 1 ) * ( soft.num[1] + 1 ) ) );
 					}
 					Dangle( from, joint, at + side * ( soft.size * 0.8f ), out, true );
-				} else
-				Rip( -out, 0.5f );		// its own weight
+				} else {
+					Rip( -out, 0.5f );		// its own weight
+				}
 			}
 		} else if ( ent && ( gameLocal.time - startTime > STRAND_SHRINK || !Homes( out ) ) ) {
 			body = NULL;				// the ends of the strands in the wound are gone

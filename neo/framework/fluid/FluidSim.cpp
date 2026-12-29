@@ -214,17 +214,27 @@ private:
 static vec3_t ClosestOnTri( const vec3_t &p, const vec3_t &a, const vec3_t &b, const vec3_t &c ) {
 	vec3_t ab = b - a, ac = c - a, ap = p - a;
 	float d1 = Dot( ab, ap ), d2 = Dot( ac, ap );
-	if ( d1 <= 0.0f && d2 <= 0.0f ) return a;
+	if ( d1 <= 0.0f && d2 <= 0.0f ) {
+		return a;
+	}
 	vec3_t bp = p - b;
 	float d3 = Dot( ab, bp ), d4 = Dot( ac, bp );
-	if ( d3 >= 0.0f && d4 <= d3 ) return b;
+	if ( d3 >= 0.0f && d4 <= d3 ) {
+		return b;
+	}
 	float vc = d1 * d4 - d3 * d2;
-	if ( vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f ) return a + ab * ( d1 / ( d1 - d3 ) );
+	if ( vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f ) {
+		return a + ab * ( d1 / ( d1 - d3 ) );
+	}
 	vec3_t cp = p - c;
 	float d5 = Dot( ab, cp ), d6 = Dot( ac, cp );
-	if ( d6 >= 0.0f && d5 <= d6 ) return c;
+	if ( d6 >= 0.0f && d5 <= d6 ) {
+		return c;
+	}
 	float vb = d5 * d2 - d1 * d6;
-	if ( vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f ) return a + ac * ( d2 / ( d2 - d6 ) );
+	if ( vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f ) {
+		return a + ac * ( d2 / ( d2 - d6 ) );
+	}
 	float va = d3 * d6 - d5 * d4;
 	if ( va <= 0.0f && ( d4 - d3 ) >= 0.0f && ( d5 - d6 ) >= 0.0f ) {
 		return b + ( c - b ) * ( ( d4 - d3 ) / ( ( d4 - d3 ) + ( d5 - d6 ) ) );

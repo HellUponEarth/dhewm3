@@ -968,8 +968,9 @@ static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, 
 			if ( !VK_Compress_Write( obj, VK_CubeFace( target ), level, width, height, rgba ) ) {
 				common->Warning( "Vulkan: couldn't compress a %d x %d texture level", width, height );
 			}
-		} else
-		VK_WriteRegion( obj, VK_CubeFace( target ), level, 0, 0, 0, width, height, depth, rgba, 0 );
+		} else {
+			VK_WriteRegion( obj, VK_CubeFace( target ), level, 0, 0, 0, width, height, depth, rgba, 0 );
+		}
 		Mem_Free( rgba );
 	}
 	if ( !( obj->definedLevels & ( 1u << level ) ) ) {

@@ -572,64 +572,66 @@ static void DrawMap( idPlayer *player ) {
 
 	// floors: the player's floor bright, the ones above and below faint, far away ones hidden
 	// faint floors first, then the bright ones, one colour each
-	for ( int pass = 0; pass < 2; pass++ )
-	for ( int i = 0; i < mapPolys.Num(); i++ ) {
-		const mapPoly_t &poly = mapPolys[i];
-		const float dz = poly.z - feet;
-		float alpha;
-		if ( dz > -96.0f && dz < 128.0f ) {
-			alpha = 0.55f;
-		} else if ( dz > -600.0f && dz < 600.0f ) {
-			alpha = 0.12f;
-		} else {
-			continue;
-		}
-		if ( ( alpha > 0.3f ) != ( pass == 1 ) ) {
-			continue;
-		}
-		const idVec4 color( 0.08f, 0.26f, 0.58f, alpha );	// blue PDA theme
-		// only floors on screen are sent; a whole level
-		// at once (delta1: ~40k verts) overflowed the renderer's 1 MB frame memory blocks.
-		idBounds screenBounds;
-		screenBounds.Clear();
-		for ( int v = 0; v < poly.numVerts; v++ ) {
-			const idVec2 sp = MAP_POINT( mapVerts[ poly.firstVert + v ] );
-			screenBounds.AddPoint( idVec3( sp.x, sp.y, 0.0f ) );
-		}
-		if ( screenBounds[1].x < areaX0 || screenBounds[0].x > areaX1 || screenBounds[1].y < areaY0 || screenBounds[0].y > areaY1 ) {
-			continue;
-		}
-		const idVec2 p0 = MAP_POINT( mapVerts[ poly.firstVert ] );
-		for ( int v = 1; v + 1 < poly.numVerts; v++ ) {
-			hudTris.Tri( p0, MAP_POINT( mapVerts[ poly.firstVert + v ] ), MAP_POINT( mapVerts[ poly.firstVert + v + 1 ] ), color );
+	for ( int pass = 0; pass < 2; pass++ ) {
+		for ( int i = 0; i < mapPolys.Num(); i++ ) {
+			const mapPoly_t &poly = mapPolys[i];
+			const float dz = poly.z - feet;
+			float alpha;
+			if ( dz > -96.0f && dz < 128.0f ) {
+				alpha = 0.55f;
+			} else if ( dz > -600.0f && dz < 600.0f ) {
+				alpha = 0.12f;
+			} else {
+				continue;
+			}
+			if ( ( alpha > 0.3f ) != ( pass == 1 ) ) {
+				continue;
+			}
+			const idVec4 color( 0.08f, 0.26f, 0.58f, alpha );	// blue PDA theme
+			// only floors on screen are sent; a whole level
+			// at once (delta1: ~40k verts) overflowed the renderer's 1 MB frame memory blocks.
+			idBounds screenBounds;
+			screenBounds.Clear();
+			for ( int v = 0; v < poly.numVerts; v++ ) {
+				const idVec2 sp = MAP_POINT( mapVerts[ poly.firstVert + v ] );
+				screenBounds.AddPoint( idVec3( sp.x, sp.y, 0.0f ) );
+			}
+			if ( screenBounds[1].x < areaX0 || screenBounds[0].x > areaX1 || screenBounds[1].y < areaY0 || screenBounds[0].y > areaY1 ) {
+				continue;
+			}
+			const idVec2 p0 = MAP_POINT( mapVerts[ poly.firstVert ] );
+			for ( int v = 1; v + 1 < poly.numVerts; v++ ) {
+				hudTris.Tri( p0, MAP_POINT( mapVerts[ poly.firstVert + v ] ), MAP_POINT( mapVerts[ poly.firstVert + v + 1 ] ), color );
+			}
 		}
 	}
 	hudTris.Flush();
 
 	// outlines
 	const float lineWidth = Max( 1.0f, renderSystem->GetScreenHeight() / 720.0f );
-	for ( int pass = 0; pass < 2; pass++ )	// faint outlines first
-	for ( int i = 0; i < mapWalls.Num(); i++ ) {
-		const mapEdge_t &w = mapWalls[i];
-		const float dz = ( w.a.z + w.b.z ) * 0.5f - feet;
-		float alpha;
-		if ( dz > -96.0f && dz < 128.0f ) {
-			alpha = 0.95f;
-		} else if ( dz > -600.0f && dz < 600.0f ) {
-			alpha = 0.2f;
-		} else {
-			continue;
+	for ( int pass = 0; pass < 2; pass++ ) {	// faint outlines first
+		for ( int i = 0; i < mapWalls.Num(); i++ ) {
+			const mapEdge_t &w = mapWalls[i];
+			const float dz = ( w.a.z + w.b.z ) * 0.5f - feet;
+			float alpha;
+			if ( dz > -96.0f && dz < 128.0f ) {
+				alpha = 0.95f;
+			} else if ( dz > -600.0f && dz < 600.0f ) {
+				alpha = 0.2f;
+			} else {
+				continue;
+			}
+			if ( ( alpha > 0.5f ) != ( pass == 1 ) ) {
+				continue;
+			}
+			// skip outlines that are entirely off screen.
+			const idVec2 la = MAP_POINT( w.a ), lb = MAP_POINT( w.b );
+			if ( ( la.x < areaX0 && lb.x < areaX0 ) || ( la.x > areaX1 && lb.x > areaX1 ) ||
+				 ( la.y < areaY0 && lb.y < areaY0 ) || ( la.y > areaY1 && lb.y > areaY1 ) ) {
+				continue;
+			}
+			hudTris.Line( la, lb, lineWidth, pxW, pxH, idVec4( 0.55f, 0.85f, 1.0f, alpha ) );	// blue PDA theme
 		}
-		if ( ( alpha > 0.5f ) != ( pass == 1 ) ) {
-			continue;
-		}
-		// skip outlines that are entirely off screen.
-		const idVec2 la = MAP_POINT( w.a ), lb = MAP_POINT( w.b );
-		if ( ( la.x < areaX0 && lb.x < areaX0 ) || ( la.x > areaX1 && lb.x > areaX1 ) ||
-			 ( la.y < areaY0 && lb.y < areaY0 ) || ( la.y > areaY1 && lb.y > areaY1 ) ) {
-			continue;
-		}
-		hudTris.Line( la, lb, lineWidth, pxW, pxH, idVec4( 0.55f, 0.85f, 1.0f, alpha ) );	// blue PDA theme
 	}
 	hudTris.Flush();
 

@@ -491,18 +491,18 @@ static memTag_t Mem_TagForName( const char *name ) {
 static void Mem_Budgets_f( const idCmdArgs &args ) {
 	common->Printf( "%-16s %10s %10s %10s %9s\n", "tag", "MB", "peak MB", "budget MB", "overruns" );
 	for ( int i = 0; i < MEMTAG_COUNT; i++ ) {
-		const memTagStats_t &t = memTags[i];
-		const long long budget = ATOMIC_GET64( const_cast<idAtomicInt64_t *>( &t.budget ) );
-		const long long size = ATOMIC_GET64( const_cast<idAtomicInt64_t *>( &t.size ) );
+		memTagStats_t &t = memTags[i];
+		const long long budget = ATOMIC_GET64( &t.budget );
+		const long long size = ATOMIC_GET64( &t.size );
 		common->Printf( "%s%-16s %10.2f %10.2f %10s %9d\n", ( budget > 0 && size > budget ) ? S_COLOR_RED : "",
 			memTagNames[i], size / ( 1024.0 * 1024.0 ),
-			ATOMIC_GET64( const_cast<idAtomicInt64_t *>( &t.peak ) ) / ( 1024.0 * 1024.0 ),
+			ATOMIC_GET64( &t.peak ) / ( 1024.0 * 1024.0 ),
 			budget > 0 ? va( "%.1f", budget / ( 1024.0 * 1024.0 ) ) : "-",
-			ATOMIC_GET( const_cast<idAtomicInt_t *>( &t.overruns ) ) );
+			ATOMIC_GET( &t.overruns ) );
 	}
-	const frameArena_t &a = frameArenas[frameCurrent];
+	frameArena_t &a = frameArenas[frameCurrent];
 	common->Printf( "frame arena %d: %.2f of %.2f MB used this frame (64 KB chunks per thread)\n", frameCurrent,
-		Min( (long long)a.size, ATOMIC_GET64( const_cast<idAtomicInt64_t *>( &a.used ) ) ) / ( 1024.0 * 1024.0 ), a.size / ( 1024.0 * 1024.0 ) );
+		Min( (long long)a.size, ATOMIC_GET64( &a.used ) ) / ( 1024.0 * 1024.0 ), a.size / ( 1024.0 * 1024.0 ) );
 }
 
 static void Mem_Budget_f( const idCmdArgs &args ) {

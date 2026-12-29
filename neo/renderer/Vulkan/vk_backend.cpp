@@ -1470,26 +1470,27 @@ void VK_Backend_PrecompileMaterial( const idMaterial *material ) {
 
 	// once for vertexes of the frame, once for those of the scene pools
 	const int numFormats = vkb.packedInput ? 2 : 1;
-	for ( int packed = 0; packed < numFormats; packed++ )
-	for ( int mirror = 0; mirror < 2; mirror++ ) {
-		nvrhi::RasterCullMode cull = VK_CullMode( material->GetCullType(), mirror != 0 );
-		// depth fill and preview lighting
-		if ( material->Coverage() != MC_TRANSLUCENT ) {
-			VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
-			VK_StagePipeline( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
-			VK_StagePipeline( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | GLS_DEPTHFUNC_EQUAL, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
-		}
-		for ( int i = 0; i < material->GetNumStages(); i++ ) {
-			const shaderStage_t *stage = material->GetStage( i );
-			float offset = stage->privatePolygonOffset != 0.0f ? stage->privatePolygonOffset : polygonOffset;
-			int bias = offset != 0.0f ? VK_DepthBiasIndex( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() * offset ) : 0;
-			VK_StagePipeline( stage->drawStateBits, cull, true, bias, VK_PROGRAM_STAGE, packed != 0 );
-			if ( material->Coverage() == MC_PERFORATED && stage->hasAlphaTest ) {
-				VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, bias, VK_PROGRAM_STAGE, packed != 0 );
+	for ( int packed = 0; packed < numFormats; packed++ ) {
+		for ( int mirror = 0; mirror < 2; mirror++ ) {
+			nvrhi::RasterCullMode cull = VK_CullMode( material->GetCullType(), mirror != 0 );
+			// depth fill and preview lighting
+			if ( material->Coverage() != MC_TRANSLUCENT ) {
+				VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
+				VK_StagePipeline( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
+				VK_StagePipeline( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | GLS_DEPTHFUNC_EQUAL, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
 			}
-			if ( !mirror && !packed ) {
-				// GUIs and the HUD: no depth test, no depth writes
-				VK_StagePipeline( stage->drawStateBits | GLS_DEPTHMASK, cull, false, bias );
+			for ( int i = 0; i < material->GetNumStages(); i++ ) {
+				const shaderStage_t *stage = material->GetStage( i );
+				float offset = stage->privatePolygonOffset != 0.0f ? stage->privatePolygonOffset : polygonOffset;
+				int bias = offset != 0.0f ? VK_DepthBiasIndex( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() * offset ) : 0;
+				VK_StagePipeline( stage->drawStateBits, cull, true, bias, VK_PROGRAM_STAGE, packed != 0 );
+				if ( material->Coverage() == MC_PERFORATED && stage->hasAlphaTest ) {
+					VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, bias, VK_PROGRAM_STAGE, packed != 0 );
+				}
+				if ( !mirror && !packed ) {
+					// GUIs and the HUD: no depth test, no depth writes
+					VK_StagePipeline( stage->drawStateBits | GLS_DEPTHMASK, cull, false, bias );
+				}
 			}
 		}
 	}

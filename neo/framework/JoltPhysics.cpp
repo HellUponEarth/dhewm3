@@ -268,6 +268,7 @@ private:
 		bool				used = false;
 	};
 
+	int						SlotIndex( int handle ) const;
 	bodySlot_t *				Slot( int handle );
 	const bodySlot_t *		Slot( int handle ) const;
 	int						HandleOfBody( const JPH::Body &b ) const { return (int)b.GetUserData(); }
@@ -363,17 +364,23 @@ idPhysicsServiceJolt::~idPhysicsServiceJolt() {
 	JPH::Factory::sInstance = nullptr;
 }
 
-idPhysicsServiceJolt::bodySlot_t *idPhysicsServiceJolt::Slot( int handle ) {
-	int index = ( handle & HANDLE_INDEX_MASK ) - 1;
+// -1 = the handle is not, or no longer, that of a body
+int idPhysicsServiceJolt::SlotIndex( int handle ) const {
+	const int index = ( handle & HANDLE_INDEX_MASK ) - 1;
 	if ( handle <= 0 || index < 0 || index >= (int)bodies.size() ) {
-		return nullptr;
+		return -1;
 	}
-	bodySlot_t &s = bodies[index];
-	return ( s.used && s.generation == ( handle >> HANDLE_INDEX_BITS ) ) ? &s : nullptr;
+	return ( bodies[index].used && bodies[index].generation == ( handle >> HANDLE_INDEX_BITS ) ) ? index : -1;
+}
+
+idPhysicsServiceJolt::bodySlot_t *idPhysicsServiceJolt::Slot( int handle ) {
+	const int index = SlotIndex( handle );
+	return index >= 0 ? &bodies[index] : nullptr;
 }
 
 const idPhysicsServiceJolt::bodySlot_t *idPhysicsServiceJolt::Slot( int handle ) const {
-	return const_cast<idPhysicsServiceJolt *>( this )->Slot( handle );
+	const int index = SlotIndex( handle );
+	return index >= 0 ? &bodies[index] : nullptr;
 }
 
 const JPH::PhysicsMaterial *idPhysicsServiceJolt::Material( const idMaterial *m ) {
@@ -453,13 +460,17 @@ JPH::RefConst<JPH::Shape> idPhysicsServiceJolt::BuildShape( const physBodyDesc_t
 			half = JPH::Vec3::sMax( half, JPH::Vec3::sReplicate( minSize ) );
 			float radius = std::min( JPH::cDefaultConvexRadius, 0.5f * half.ReduceMin() );
 			JPH::BoxShapeSettings *s = new JPH::BoxShapeSettings( half, radius, mat0 );
-			if ( d.mass <= 0.0f && d.density > 0.0f ) s->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
+			if ( d.mass <= 0.0f && d.density > 0.0f ) {
+				s->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
+			}
 			settings = s;
 			break;
 		}
 		case PHYS_SHAPE_SPHERE: {
 			JPH::SphereShapeSettings *s = new JPH::SphereShapeSettings( std::max( half.GetX(), minSize ), mat0 );
-			if ( d.mass <= 0.0f && d.density > 0.0f ) s->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
+			if ( d.mass <= 0.0f && d.density > 0.0f ) {
+				s->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
+			}
 			settings = s;
 			break;
 		}
@@ -472,7 +483,9 @@ JPH::RefConst<JPH::Shape> idPhysicsServiceJolt::BuildShape( const physBodyDesc_t
 			} else {
 				inner = new JPH::CylinderShapeSettings( halfHeight, radius, std::min( JPH::cDefaultConvexRadius, 0.5f * std::min( radius, halfHeight ) ), mat0 );
 			}
-			if ( d.mass <= 0.0f && d.density > 0.0f ) inner->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
+			if ( d.mass <= 0.0f && d.density > 0.0f ) {
+				inner->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
+			}
 			// Jolt's capsules and cylinders run along y; the interface's run along local z
 			settings = new JPH::RotatedTranslatedShapeSettings( JPH::Vec3::sZero(), JPH::Quat::sRotation( JPH::Vec3::sAxisX(), 0.5f * JPH::JPH_PI ), inner );
 			break;
@@ -489,7 +502,9 @@ JPH::RefConst<JPH::Shape> idPhysicsServiceJolt::BuildShape( const physBodyDesc_t
 			}
 			// Jolt's default rounds the corners off by over an inch: they would sink into the floor
 			JPH::ConvexHullShapeSettings *s = new JPH::ConvexHullShapeSettings( pts, 0.01f, mat0 );
-			if ( d.mass <= 0.0f && d.density > 0.0f ) s->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
+			if ( d.mass <= 0.0f && d.density > 0.0f ) {
+				s->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
+			}
 			settings = s;
 			break;
 		}
@@ -554,7 +569,9 @@ JPH::RefConst<JPH::Shape> idPhysicsServiceJolt::BuildShape( const physBodyDesc_t
 		}
 		half = JPH::Vec3::sMax( box.GetExtent(), JPH::Vec3::sReplicate( minSize ) );
 		JPH::BoxShapeSettings *s = new JPH::BoxShapeSettings( half, std::min( JPH::cDefaultConvexRadius, 0.5f * half.ReduceMin() ), mat0 );
-		if ( d.mass <= 0.0f && d.density > 0.0f ) s->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
+		if ( d.mass <= 0.0f && d.density > 0.0f ) {
+			s->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
+		}
 		settings = new JPH::RotatedTranslatedShapeSettings( box.GetCenter(), JPH::Quat::sIdentity(), s );
 		result = settings->Create();
 	}
@@ -593,8 +610,12 @@ int idPhysicsServiceJolt::CreateBody( const physBodyDesc_t &d ) {
 			bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
 			bcs.mMassPropertiesOverride.mMass = d.mass;
 		}
-		if ( Finite3( d.linearVelocity ) ) bcs.mLinearVelocity = ToJoltVec( d.linearVelocity );
-		if ( Finite3( d.angularVelocity ) ) bcs.mAngularVelocity = JPH::Vec3( d.angularVelocity[0], d.angularVelocity[1], d.angularVelocity[2] );
+		if ( Finite3( d.linearVelocity ) ) {
+			bcs.mLinearVelocity = ToJoltVec( d.linearVelocity );
+		}
+		if ( Finite3( d.angularVelocity ) ) {
+			bcs.mAngularVelocity = JPH::Vec3( d.angularVelocity[0], d.angularVelocity[1], d.angularVelocity[2] );
+		}
 	}
 
 	int index;
@@ -830,10 +851,14 @@ int idPhysicsServiceJolt::CreateConstraint( const physConstraintDesc_t &d ) {
 	}
 	JPH::RVec3 anchor = ToJoltPos( d.anchor );
 	JPH::Vec3 axis( d.axis[0], d.axis[1], d.axis[2] ), normal( d.normal[0], d.normal[1], d.normal[2] );
-	if ( axis.LengthSq() < 1e-6f ) axis = JPH::Vec3::sAxisZ();
+	if ( axis.LengthSq() < 1e-6f ) {
+		axis = JPH::Vec3::sAxisZ();
+	}
 	axis = axis.Normalized();
 	normal = normal - axis * normal.Dot( axis );
-	if ( normal.LengthSq() < 1e-6f ) normal = axis.GetNormalizedPerpendicular();
+	if ( normal.LengthSq() < 1e-6f ) {
+		normal = axis.GetNormalizedPerpendicular();
+	}
 	normal = normal.Normalized();
 	bool limited = d.limits[0] != 0.0f || d.limits[1] != 0.0f;
 
@@ -901,8 +926,12 @@ int idPhysicsServiceJolt::CreateConstraint( const physConstraintDesc_t &d ) {
 		return 0;
 	}
 	int handle = StoreConstraint( c, d.bodyA, d.bodyB );
-	if ( a && a->enabled ) system->GetBodyInterfaceNoLock().ActivateBody( a->id );
-	if ( b->enabled ) system->GetBodyInterfaceNoLock().ActivateBody( b->id );
+	if ( a && a->enabled ) {
+		system->GetBodyInterfaceNoLock().ActivateBody( a->id );
+	}
+	if ( b->enabled ) {
+		system->GetBodyInterfaceNoLock().ActivateBody( b->id );
+	}
 	return handle;
 }
 
@@ -1168,9 +1197,9 @@ int idPhysicsServiceJolt::CreateJoint( const physJointDesc_t &in ) {
 }
 
 void idPhysicsServiceJolt::SetJointFriction( int joint, float friction ) {
-	constraintSlot_t *c = const_cast<constraintSlot_t *>( FindConstraint( joint ) );
+	const constraintSlot_t *c = FindConstraint( joint );
 	if ( c != nullptr && c->joint ) {
-		c->friction = std::max( friction, 0.0f ) * UNITS_TO_METERS;
+		constraints[ c - constraints.data() ].friction = std::max( friction, 0.0f ) * UNITS_TO_METERS;
 	}
 }
 

@@ -1058,7 +1058,7 @@ bool idScareSteps::Run( idPlayer *player ) {
 	if ( InStage() <= 500 ) {
 		ahead = -Flat( player->viewAngles.ToForward() );		// where they will look when they turn back
 	}
-	switch( ending ) {
+	switch ( ending ) {
 		case VOICE:
 			if ( !said && InStage() > 800 ) {
 				said = Say( player, "horror_voice_behind" );

@@ -291,8 +291,8 @@ void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfa
 			// it doesn't currently look worth it.
 			if ( color[i] < 0 ) {
 				color[i] = 0;
-			} else if ( color[i] > 1.0 ) {
-				color[i] = 1.0;
+			} else if ( color[i] > 1.0f ) {
+				color[i] = 1.0f;
 			}
 		}
 	}

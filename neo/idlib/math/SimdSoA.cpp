@@ -309,25 +309,39 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 		double maxErr = 0.0;
 
 		double t0 = SoA_Seconds();
-		for ( int r = 0; r < reps; r++ ) counts[0] = SoA_CullBoxesLevel( level, planes, 6, boxes, out );
+		for ( int r = 0; r < reps; r++ ) {
+			counts[0] = SoA_CullBoxesLevel( level, planes, 6, boxes, out );
+		}
 		times[0] = SoA_Seconds() - t0;
 		SoA_CullBoxesLevel( 0, planes, 6, boxes, ref );
-		for ( int i = 0; i < num; i++ ) mismatches += ref[i] != out[i];
+		for ( int i = 0; i < num; i++ ) {
+			mismatches += ref[i] != out[i];
+		}
 
 		t0 = SoA_Seconds();
-		for ( int r = 0; r < reps; r++ ) counts[1] = SoA_CullSpheresLevel( level, planes, 6, spheres, out );
+		for ( int r = 0; r < reps; r++ ) {
+			counts[1] = SoA_CullSpheresLevel( level, planes, 6, spheres, out );
+		}
 		times[1] = SoA_Seconds() - t0;
 		SoA_CullSpheresLevel( 0, planes, 6, spheres, ref );
-		for ( int i = 0; i < num; i++ ) mismatches += ref[i] != out[i];
+		for ( int i = 0; i < num; i++ ) {
+			mismatches += ref[i] != out[i];
+		}
 
 		t0 = SoA_Seconds();
-		for ( int r = 0; r < reps; r++ ) counts[2] = SoA_OBBLevel( level, center, axis, extents, boxes, out );
+		for ( int r = 0; r < reps; r++ ) {
+			counts[2] = SoA_OBBLevel( level, center, axis, extents, boxes, out );
+		}
 		times[2] = SoA_Seconds() - t0;
 		SoA_OBBLevel( 0, center, axis, extents, boxes, ref );
-		for ( int i = 0; i < num; i++ ) mismatches += ref[i] != out[i];
+		for ( int i = 0; i < num; i++ ) {
+			mismatches += ref[i] != out[i];
+		}
 
 		t0 = SoA_Seconds();
-		for ( int r = 0; r < reps; r++ ) SoA_TransformLevel( level, mat, mnx, mny, mnz, tx, ty, tz, num );
+		for ( int r = 0; r < reps; r++ ) {
+			SoA_TransformLevel( level, mat, mnx, mny, mnz, tx, ty, tz, num );
+		}
 		times[3] = SoA_Seconds() - t0;
 		SoA_TransformLevel( 0, mat, mnx, mny, mnz, rx, ry, rz, num );
 		for ( int i = 0; i < num; i++ ) {
@@ -335,7 +349,9 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 		}
 
 		t0 = SoA_Seconds();
-		for ( int r = 0; r < reps; r++ ) SoA_LerpLevel( level, mnx, mxx, 0.3f, tx, num );
+		for ( int r = 0; r < reps; r++ ) {
+			SoA_LerpLevel( level, mnx, mxx, 0.3f, tx, num );
+		}
 		times[4] = SoA_Seconds() - t0;
 		SoA_LerpLevel( 0, mnx, mxx, 0.3f, rx, num );
 		for ( int i = 0; i < num; i++ ) {
