@@ -3100,6 +3100,7 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/framework/FrameTimes.cpp (ours)
 
 - typedef `typedef struct frameSums_t frameSums_t`
+- typedef `typedef struct levelTotals_t levelTotals_t` The blocks and stops only show the bad moments. This line says how much of the time in a level they were, and it comes every minute, so that a crash takes little of it away.
 - typedef `typedef struct sceneModel_t sceneModel_t`
 - typedef `typedef struct slowWindow_t slowWindow_t`
 - function `bool SlowLog_Measuring( void )` The same for the render thread's scene step: what a model took there, and how much of it was copied for this frame alone because its mesh isn't on the graphics card. Only counted while SlowLog_Measuring().
@@ -3107,9 +3108,12 @@ Made by tools/api/api.py, see [README](README.md).
 - function `double FrameTimes_Ms( frameTime_t what )` since the program started: take the difference
 - function `double RenderStep_Ms( renderStep_t step )` since the program started
 - function `int FrameTimes_Tics( void )`
+- function `static const char *Slowest( const double *ms )` what the frame had to wait for most; the threads work side by side, so the longest one decides
 - function `static idStr StepLine( const double *before, int first, int end, double frames )`
+- function `static void CountLevelFrame( double ms )`
 - function `static void MeasureScene( bool on )`
 - function `static void StartWindow( slowWindow_t &w, double now )`
+- function `static void WriteLevel( void )`
 - function `static void WriteSceneModels( double frames )`
 - function `static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t &stats, const idList<renderPassTime_t> &passes )`
 - function `static void WriteStop( double frameMs, frameSums_t &before )` One long frame between fast ones hardly shows in the averages of a window, and often no window is open at all, so it gets its own line. The render thread is a frame behind: what it did can be in the line of the next frame.
@@ -3117,18 +3121,24 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void FrameTimes_AddTic( void )`
 - function `void RenderStep_Add( renderStep_t step, double ms )`
 - function `void SceneStep_Model( const char *name, double ms, size_t copiedBytes )`
+- function `void SlowLog_File( const char *name )` a file was opened; from any thread
 - function `void SlowLog_Frame( void )` The pass times need a few extra timers on the graphics card, so they are only taken for the frames that get logged.
 - function `void SlowLog_LevelStarts( void )` a level is loaded, its first frame comes next
 - function `void ViewStep_Model( const char *name, double ms )` A single model can cost more than all others together, so the slowest one is remembered by name. Main thread only.
 - variable `static bool slowLogFresh` what was measured so far doesn't count
 - variable `static double slowestModelMs`
 - variable `static idStr slowestModel` since the window started
+- variable `static levelTotals_t level`
 - variable `static std::atomic<bool> sceneMeasuring`
+- variable `static std::atomic<int> filesOpened` Files opened since the last frame. The first name is enough to see what was loaded: a monster's model comes before its textures and sounds.
 - variable `static std::atomic<int> ticSum`
 - variable `static std::atomic<long long>[18] stepSums` microseconds
 - variable `static std::atomic<long long>[7] timeSums` microseconds
+- variable `static std::mutex firstFileLock`
 - variable `static std::mutex sceneMutex` the render thread writes, the main thread reads
+- variable `static std::string firstFile`
 - variable `static std::unordered_map<std::string, sceneModel_t> sceneModels`
+- constant `static const double SLOWLOG_LEVEL_MS` the line about the whole level comes this often
 - constant `static const double SLOWLOG_LONGEST_MS` ... or this long
 - constant `static const double SLOWLOG_PAUSE_MS` a long fight must not fill the log
 - constant `static const double SLOWLOG_STOP_MS` a single frame this long gets a line of its own
@@ -3149,6 +3159,18 @@ Made by tools/api/api.py, see [README](README.md).
 - method `idViewStepWatch::idViewStepWatch( bool on )`
 - method `void idViewStepWatch::Restart( void )`
 - method `void idViewStepWatch::Step( renderStep_t step )`
+- struct `struct levelTotals_t` The blocks and stops only show the bad moments. This line says how much of the time in a level they were, and it comes every minute, so that a crash takes little of it away.
+- member `double levelTotals_t::longestStop`
+- member `double levelTotals_t::ms`
+- member `double levelTotals_t::second` the second that is being counted
+- member `double levelTotals_t::written` ms at the last line
+- member `idStr levelTotals_t::map` kept, because the line may be written when the next level is already named
+- member `int levelTotals_t::frames`
+- member `int levelTotals_t::secondFrames`
+- member `int levelTotals_t::seconds`
+- member `int levelTotals_t::stops`
+- member `int levelTotals_t::under30`
+- member `int levelTotals_t::under55` not 60: with vsync a perfect second can have 59
 - struct `struct sceneModel_t`
 - member `double sceneModel_t::bytes`
 - member `double sceneModel_t::ms`

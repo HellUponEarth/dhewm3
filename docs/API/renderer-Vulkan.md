@@ -326,12 +326,12 @@ Made by tools/api/api.py, see [README](README.md).
 - function `bool VK_ClusterLod_Wanted( const drawSurf_t *surf, int numIndexes )`
 - function `float VK_ClusterLod_ViewScale( const viewDef_t *view, int renderWidth )` Pixels one unit covers at distance 1, over the pixels an error may cover
 - function `static void VK_ClusterLod_Build( vkClusterJob_t &job )` Must not use common, idStr or the frame memory: it runs on the thread
-- function `static void VK_ClusterLod_LockBorders( const vkClusterJob_t &job, size_t numVerts, std::vector<unsigned char> &locks )` Vertexes on an open edge of the mesh: another surface may continue there, and it knows nothing of this one's levels
+- function `static void VK_ClusterLod_LockBorders( const vkClusterSource_t &source, size_t numVerts, std::vector<unsigned char> &locks )` Vertexes on an open edge of the mesh: another surface may continue there, and it knows nothing of this one's levels
 - function `static void VK_ClusterLod_Work( vkClusterJob_t &job )`
-- function `void VK_ClusterLod_Cancel( uint32_t ticket )` The mesh was freed (a level change frees them all): don't spend time on it. One already being worked on is thrown away by VK_Scene_SetClusterLod.
-- function `void VK_ClusterLod_Collect( void )` render thread, once per frame: hands finished ones to VK_Scene_SetClusterLod
+- function `void VK_ClusterLod_Cancel( uint32_t ticket )` The mesh was freed (a level change frees them all): don't spend time on it. One already being worked on is thrown away by VK_Scene_SetMeshlets.
+- function `void VK_ClusterLod_Collect( void )` render thread, once per frame: hands finished ones to VK_Scene_SetMeshlets
 - function `void VK_ClusterLod_Init( void )`
-- function `void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, int numVerts, const uint32_t *indexes, int numIndexes )` queues the work; ticket names the slot's current mesh (slots are reused)
+- function `void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, int numVerts, const uint32_t *indexes, int numIndexes, bool levels )` queues the plain meshlets, then the levels if wanted; ticket names the slot's current mesh (slots are reused)
 - function `void VK_ClusterLod_Shutdown( void )`
 - variable `static idVkWorkerThread<vkClusterJob_t> clusterThread`
 - constant `const int VKC_FLOATS` position 3, texture coordinate 2, normal 3, color 4
@@ -340,14 +340,17 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkClusterLodPixels "1"` how far, in pixels, a simplified piece may be off the original
 - cvar `r_vkShowClusterLod "0"` print each mesh whose levels are finished, with its triangles per level and the time taken
 - struct `struct vkClusterJob_t`
+- member `bool vkClusterJob_t::levels` the coarser versions as well, not only the plain meshlets
 - member `int vkClusterJob_t::msec`
 - member `int vkClusterJob_t::slot`
-- member `std::vector<float> vkClusterJob_t::vertexes` VKC_FLOATS each: a copy, the vertex cache may free or reuse the block
+- member `std::shared_ptr<const vkClusterSource_t> vkClusterJob_t::source`
 - member `std::vector<uint32_t> vkClusterJob_t::levelTris`
-- member `std::vector<unsigned int> vkClusterJob_t::indexes`
-- member `uint32_t vkClusterJob_t::numFull`
+- member `uint32_t vkClusterJob_t::numFull` 0 = plain meshlets
 - member `uint32_t vkClusterJob_t::ticket`
 - member `vkMeshletData_t vkClusterJob_t::data` result
+- struct `struct vkClusterSource_t` a copy, the vertex cache may free or reuse the block
+- member `std::vector<float> vkClusterSource_t::vertexes` VKC_FLOATS each
+- member `std::vector<unsigned int> vkClusterSource_t::indexes`
 
 ## neo/renderer/Vulkan/vk_common.cpp
 
@@ -450,6 +453,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_decalVolumesGroups "1"` r_decalVolumes: each 8x8 pixels drop the decals that don't reach them first. The picture is the same, 0 is only for comparing the speed
 - cvar `r_decalVolumesPerBlock "64"` r_decalVolumes: decals that a block of the view (32 pixels wide) can have, the newest are kept. Higher = no gaps in piles of blood, lower = a fixed cost for the worst pixel
 - cvar `r_decalVolumesRays "1"` r_decalVolumes: decals are in reflections and tint the bounce light
+- cvar `r_vkShowDecalBlocks "0"` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - struct `struct decalGrid_t` one of the two grids
 - member `const void *[6] decalGrid_t::setKey`
 - member `nvrhi::BindingSetHandle decalGrid_t::set`
@@ -2240,7 +2244,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked )` Takes the pieces that get a number out of the stacked decals, which are the first numStacked of the list, and the ones that are out of view.
 - function `void VK_LevelDecals_Init( void )` The level's own decals by number (vk_level_decals.cpp)
 - function `void VK_LevelDecals_Shutdown( void )`
-- variable `idCVar r_vkShowDecalBlocks` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - variable `static vkLevelDecals_t vkld`
 - constant `const int MAX_NUMBERS` of a byte: 0 is no decal, 255 stays free
 - constant `const uint32_t LEVEL_BUFFERS` binding numbers no other set of the material passes has
@@ -4253,14 +4256,14 @@ Made by tools/api/api.py, see [README](README.md).
 - function `uint64_t VK_Scene_GeometryRefitVersion( int geometry )` Identity of the skinned snapshot a refittable geometry was copied from; the same value next frame means the same vertexes
 - function `vkSceneStats_t &VK_Scene_MutableStats( void )` the visibility buffer fills in the visible count
 - function `void VK_AppendMeshlet( const void *drawVerts, size_t stride, size_t numVerts, const unsigned int *clusterVerts, unsigned int numClusterVerts, const unsigned char *clusterTris, unsigned int numTris, vkMeshletData_t &out )` one cluster of a mesh with all it needs for culling, appended to out; any thread
-- function `void VK_ComputeMeshlets( const void *drawVerts, size_t numVerts, const uint32_t *indexes, size_t numIndexes, vkMeshletData_t &out )` Splits static geometry into meshlets (meshoptimizer): per meshlet the bounding sphere and normal cone for culling, its vertex list and its triangles as packed 8 bit local indexes. apart from the upload, so that the relief's threads can do this part
+- function `void VK_ComputeMeshlets( const void *drawVerts, size_t numVerts, const uint32_t *indexes, size_t numIndexes, vkMeshletData_t &out, size_t stride )` Splits static geometry into meshlets (meshoptimizer): per meshlet the bounding sphere and normal cone for culling, its vertex list and its triangles as packed 8 bit local indexes. apart from the upload, so that the relief's threads can do this part
 - function `void VK_LatchVertexFormat( void )` when the device starts, before any shader is made
 - function `void VK_Scene_FreeCacheBlock( int geometrySlot )` the vertex cache released a block that the GPU scene copied into its static pool (slot >= 0)
 - function `void VK_Scene_FreeIndexes( const vkRange_t &range )` The caller makes sure no frame in flight still reads the range
 - function `void VK_Scene_FreeMeshlets( const vkMeshletRanges_t &ranges )` at once: no frame in flight may use them
 - function `void VK_Scene_FreeStaticMesh( int slot )` The ranges return once the frames that may still read them finished
 - function `void VK_Scene_Init( void )`
-- function `void VK_Scene_SetClusterLod( int slot, uint32_t ticket, const vkMeshletData_t &data, uint32_t numFullMeshlets )` The levels of a slot's mesh are ready: they replace its plain meshlets. Without room for them the slot keeps what it has.
+- function `void VK_Scene_SetMeshlets( int slot, uint32_t ticket, const vkMeshletData_t &data, uint32_t numFullMeshlets )` The meshlets of a slot's mesh are ready, or later its levels, which replace them. Without room for them the slot keeps what it has.
 - function `void VK_Scene_Shutdown( void )`
 - variable `static bool vkPackedVertexes`
 - variable `static idStr vkMaterialLookMap`
@@ -4424,12 +4427,13 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::IBuffer *vkSentTable_t::buffer`
 - member `std::vector<uint8_t> vkSentTable_t::bytes`
 - struct `struct vkStaticGeometry_t` a static geometry slot (one vertex cache block with the index list it was first drawn with)
+- member `bool vkStaticGeometry_t::clusterLod` levels wanted: whole mesh levels are not used
 - member `bool vkStaticGeometry_t::inUse`
 - member `const void *vkStaticGeometry_t::indexSource` the index data it was registered with; another list is dynamic
 - member `float vkStaticGeometry_t::texCoordArea` mean area of a triangle in the picture
 - member `idBounds vkStaticGeometry_t::bounds`
 - member `int vkStaticGeometry_t::numIndexes`
-- member `uint32_t vkStaticGeometry_t::lodTicket` names the mesh for the thread that makes its levels, 0 = none wanted
+- member `uint32_t vkStaticGeometry_t::lodTicket` names the mesh for the thread that makes its meshlets and levels, 0 = none wanted
 - member `uint32_t vkStaticGeometry_t::numFullMeshlets` > 0: the meshlets hold levels, the first ones are the full mesh
 - member `uint64_t vkStaticGeometry_t::freedSerial` frame that freed it; ranges return once that frame finished
 - member `uint64_t vkStaticGeometry_t::usedSerial` last frame a view had it
@@ -4867,17 +4871,18 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/Vulkan/vk_workerthread.h (ours)
 
-- class `class idVkWorkerThread` One thread that works through jobs in the order they come in, for work that may take longer than a frame (simplifying a mesh, splitting it into clusters). idJobSystem is for work that is waited for within the frame. A job is made with new and belongs to the thread from Add() until Finished() hands it back. It owns copies of all it reads, so the mesh may go away meanwhile. The work function ...
+- class `class idVkWorkerThread` One thread that works through jobs in the order they come in, and through those added as "later" when there are no others, for work that may take longer than a frame (simplifying a mesh, splitting it into clusters). idJobSystem is for work that is waited for within the frame. A job is made with new and belongs to the thread from Add() until Finished() hands it back. It owns copies of all it ...
 - typedef `typedef void (*)(type &) idVkWorkerThread::work_t`
 - method `idVkWorkerThread::idVkWorkerThread<type>( work_t work )` idVkWorkerThread::idVkWorkerThread
 - method `type *idVkWorkerThread::Finished( void )` NULL if none is, delete it after use
-- method `void idVkWorkerThread::Add( type *job )` the first one starts the thread
-- method `void idVkWorkerThread::Cancel( match_t match )` the first waiting job for which match( job ) is true
+- method `void idVkWorkerThread::Add( type *job, bool later )` the first one starts the thread
+- method `void idVkWorkerThread::Cancel( match_t match )` all waiting jobs for which match( job ) is true
 - method `void idVkWorkerThread::Run( void )`
 - method `void idVkWorkerThread::Stop( void )` throws all jobs away
 - member `bool idVkWorkerThread::quit`
 - member `std::condition_variable idVkWorkerThread::wake`
 - member `std::deque<type *> idVkWorkerThread::done`
+- member `std::deque<type *> idVkWorkerThread::later`
 - member `std::deque<type *> idVkWorkerThread::todo`
 - member `std::mutex idVkWorkerThread::lock`
 - member `std::thread idVkWorkerThread::thread`

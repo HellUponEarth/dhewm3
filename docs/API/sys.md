@@ -2,6 +2,13 @@
 
 Made by tools/api/api.py, see [README](README.md).
 
+## neo/sys/OldLogs.cpp (ours)
+
+- function `static bool IsOldLog( const std::string &name )` only files named by OldLogs_Keep are ever deleted, whatever else the player puts into the folder
+- function `static void DeleteOldest( const fs::path &logs )`
+- function `void OldLogs_Keep( const char *folder, const char *logName )` Call it before a new log is started: puts a copy of the finished one into the folder "logs" beside it, named after the time it was last written to, such as 2026-12-29_19-39-05.txt. The game itself only keeps the last two sessions, which is too few to look back on a whole playthrough. Never fails the start of the game: what can't be copied is left out.
+- constant `static const size_t OLDLOGS_KEPT` a playthrough in short sittings, at some hundred KB each
+
 ## neo/sys/cpu.cpp
 
 - function `int Sys_GetProcessorId( void )` returns a selection of the CPUID_* flags

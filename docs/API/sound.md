@@ -356,6 +356,7 @@ Made by tools/api/api.py, see [README](README.md).
 - macro `#define ALC_SURROUND_5_1_SOFT`
 - macro `#define ALC_SURROUND_6_1_SOFT`
 - macro `#define ALC_SURROUND_7_1_SOFT`
+- macro `#define AL_EFFECTSLOT_TARGET_SOFT`
 - macro `#define fourcc_riff`
 - macro `#define mmioFOURCC( ch0, ch1, ch2, ch3 )`
 - class `class FracTime`
@@ -992,7 +993,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static idStr idSoundWaves::FileName( const idRenderWorldLocal *rw )`
 - method `static int idSoundWaves::LevelHash( const idRenderWorldLocal *rw )` Tells an edited level from the one that was baked. The tree of its areas changes with every wall that moves, but not with a texture or model pack.
 - method `void idSoundWaves::FinishLoad( void )`
-- method `void idSoundWaves::Free( void )` The render world is about to lose all its entities or already has, so the view must not touch it any more
+- method `void idSoundWaves::Free( void )` The render world is about to lose all its entities or already has, so the view must not touch it any more. Defined after idSoundWaveLoad so that deleting a running loader waits for its thread and closes the file.
 - method `void idSoundWaves::Hide( void )`
 - method `void idSoundWaves::Load( const idRenderWorldLocal *rw )` main thread, all of them in the background
 - method `void idSoundWaves::PrintInfo( void ) const`
