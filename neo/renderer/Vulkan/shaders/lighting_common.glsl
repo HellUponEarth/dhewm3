@@ -104,6 +104,8 @@ const uint LIGHTING_TIGHT		= 512u;	// r_vkLightVolumes
 const uint LIGHTING_AREAS		= 1024u;	// r_vkLightAreas
 // End of Code Modification - Light Reach
 const uint LIGHTING_FILTER		= 256u;	// Code Modification - Shadow Filter: shadow_filter.comp finishes the lit image
+const uint LIGHTING_BOUNCE_OPEN	= 4096u;	// the bounce light knows what is close to a pixel already (r_vkGIContact)
+const uint LIGHTING_SHOW_BOUNCE	= 8192u;	// r_vkShowLighting 3
 const uint LIGHTING_SHARP		= 2048u;	// r_vkVRCSSharp: half shadows get their rays per pixel
 
 layout( set = 0, binding = 256, std140 ) uniform LightingBlock { LightingConstants lc; };

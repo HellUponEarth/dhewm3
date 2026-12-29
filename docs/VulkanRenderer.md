@@ -74,12 +74,13 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkRTAORays` / `r_vkRTAOFrames` | `2` / `16` | Rays per half resolution pixel and frame (1 to 16); most frames averaged (1 = none but this one). |
 | `r_vkMaxLights` / `r_vkLightsPerTile` | `1024` / `128` | Most light stages per view, and per 16x16 pixel tile. |
 | `r_vkVRCSLighting` | `1` | The lighting pass uses the material pass's VRCS rates (with `r_vkVRCS`). |
-| `r_vkShowLighting` | `0` | `1` shows the SSDO visibility instead of the lit image. |
+| `r_vkShowLighting` | `0` | Instead of the lit image: `1` the SSDO visibility, `2` the ambient occlusion, `3` the bounce light alone, on white surfaces at full strength. |
 | `r_vkTranslucentLighting` | `1` | Light translucent surfaces (glass, liquids) with forward interaction passes. |
 | `r_vkTranslucentShadows` | `1` | Ray traced shadows on lit translucent surfaces; `0` leaves them unshadowed like the old renderer. |
 | `r_vkGI` | `1` | Ray traced global illumination: irradiance volumes, world radiance cache, per pixel final gather. |
 | `r_vkGIIntensity` | `0.1` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
 | `r_vkGIMode` | `1` | How the bounce light is gathered: `1` screen probes (Lumen style), `0` one ray per gather pixel as before, `2` fast: one ray per 4x4 pixels, better aimed, the depth buffer first. Can be switched while playing. |
+| `r_vkGIContact` | `1` | With `r_vkGIMode 1`, pixels trace a short ray to what is close to them, which gives corners and the foot of objects their own bounce light; no ambient occlusion is multiplied on top. `1` where the bounce light is 0.2 or stronger (`r_vkGIIntensity`, `r_vkPeaceLight`), `2` always, `0` never. |
 | `r_vkGILateTextures` | `1` | Bounce light rays read the textures of what they hit only where the radiance cache has no fresh light (same picture). `0` = at every hit. |
 | `r_vkGIQuality` | `2` | Mode 1: `0` a probe per 24 pixels, `1` 16 pixels with fewer extra probes, `2` 16 pixels, `3` 10 pixels. Also the roughness limit of ray traced reflections (0.2 / 0.3 / 0.4 / 0.5) and, at `0`, half the cache updates. The launcher's GI slider sets it. |
 | `r_vkGIProbeReach` | `768` | Mode 1: length of the probes' rays; the irradiance volumes answer for what is further away. |
@@ -507,6 +508,9 @@ The irradiance volumes, the radiance cache and the light grid stay; the final ga
 * A ray tries the depth pyramid, then the ray tracing world, then the volumes. Hits read the radiance cache.
 * Probes share rays with neighbors on the same surface, keep a history, and each pixel blends the probes around
   it into the same spherical harmonics as mode 0, so the lighting pass doesn't change.
+* Corners and the foot of objects (`r_vkGIContact`, sp_near.glsl): on every second gather pixel a short ray compares what
+  is close to the pixel with what its probe believed, and the difference goes into the pixel's harmonics. gi_denoise.comp
+  and the history take the noise out. About 45 % more time for the gather on the software rasterizer.
 * Changed lights shorten the histories around them. The surroundings the camera doesn't see are in the ray
   tracing world with their own instance masks (64 and 128: **all 8 mask bits are used now**).
 * Reflections sample the visible GGX normals, read textures at the hit, reproject by the reflected image's depth

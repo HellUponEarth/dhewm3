@@ -128,6 +128,10 @@ idCVar r_vkGIAutoMs( "r_vkGIAutoMs", "16.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_A
 idCVar r_vkGILateTextures( "r_vkGILateTextures", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"bounce light rays read the textures of what they hit only where the radiance cache has no fresh light yet (same picture); 0 = always" );
 // End of Code Modification - Late Textures
+// Cost: one short ray for every second gather pixel and the blur of gi_denoise.comp, about half of the gather on top.
+// With the dark look's r_vkGIIntensity 0.1 (1 % of the light) nobody sees the difference, so it doesn't run there. See sp_near.glsl
+idCVar r_vkGIContact( "r_vkGIContact", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"r_vkGIMode 1: pixels look for what is close to them, so the bounce light in corners and under things is right by itself. 0 = never, the ambient occlusion darkens it; 1 = where the bounce light is 0.2 or stronger (r_vkGIIntensity, r_vkPeaceLight); 2 = always", 0, 2 );
 idCVar r_vkGIReference( "r_vkGIReference", "0", CVAR_RENDERER | CVAR_BOOL,
 	"brute force bounce light that converges while the camera stands still, to compare the real time ones with (very slow)" );
 idCVar r_vkShowGI( "r_vkShowGI", "0", CVAR_RENDERER | CVAR_INTEGER,
@@ -191,6 +195,7 @@ const uint32_t VK_GIF_RELOCATE		= 16;
 const uint32_t VK_GIF_SCREENS		= 32;	// Code Modification - Glowing Screens
 const uint32_t VK_GIF_LATE_TEXTURES	= 64;	// Code Modification - Late Textures
 const uint32_t VK_GIF_ONE_RAY		= 128;	// Code Modification - Fast GI
+const uint32_t VK_GIF_CONTACT		= 256;
 const uint32_t VK_SPF_HISTORY		= 1;
 const uint32_t VK_SPF_SCREEN_TRACE	= 2;
 const uint32_t VK_SPF_FILTER		= 4;
@@ -290,6 +295,7 @@ enum {
 	GIP_SP_AIM,				// these three do the work of GIP_SP_TRACE with r_vkGICompact 1
 	GIP_SP_WORLD,
 	GIP_SP_BLEND,
+	GIP_SP_INTEGRATE_NEAR,	// the place of GIP_SP_INTEGRATE with r_vkGIContact 1
 	GIP_FAST_GATHER,		// Code Modification - Fast GI: the place of GIP_GATHER in r_vkGIMode 2
 	// End of Code Modification - Lumen GI
 	GIP_COUNT
@@ -338,6 +344,7 @@ static struct {
 	int								spGrid[2], spGridRows;	// this view's tiles, and rows of the atlas with the extra probes
 	int								mode;				// this view's r_vkGIMode
 	bool							compact;			// and r_vkGICompact
+	bool							contact;			// and r_vkGIContact
 	int								load;				// r_vkGIAuto: 0 full, 1 and 2 cheaper
 	int								loadFrames;			// since it changed or was last needed
 	float							loadMs;				// average GPU time of the frames
@@ -655,6 +662,14 @@ static void VK_GI_FillSpIntegrate( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelSt
 	VK_GI_GatherOutputs( d );
 }
 
+static void VK_GI_FillSpIntegrateNear( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
+	VK_GI_FillFastGather( d, tlas );	// the same rays into the same result
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 23, vkgi.spProbes ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkgi.spTiles ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 25, vkgi.spSH ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 26, vkgi.spFiltered[1] ) );
+}
+
 static void VK_GI_FillReference( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
 	VK_GI_Constants( d );
 	VK_GI_SceneItems( d, tlas, true );
@@ -693,6 +708,8 @@ static bool VK_GI_PassNeeded( int pass ) {
 			return vkgi.mode == 1 && !( pass == GIP_SP_TRACE && vkgi.compact );
 		case GIP_SP_AIM: case GIP_SP_WORLD: case GIP_SP_BLEND:
 			return vkgi.mode == 1 && vkgi.compact;
+		case GIP_SP_INTEGRATE_NEAR:
+			return vkgi.mode == 1 && vkgi.contact;
 		case GIP_REFERENCE:
 			return vkgi.referenceActive;
 		case GIP_DEBUG:
@@ -831,6 +848,7 @@ void VK_GI_Init( void ) {
 	VK_GI_SetupPass( GIP_SP_FILTER1, "sp_filter.comp", VK_GI_FillSpFilter1, false );
 	VK_GI_SetupPass( GIP_SP_FILTER2, "sp_filter.comp", VK_GI_FillSpFilter2, false );
 	VK_GI_SetupPass( GIP_SP_INTEGRATE, "sp_integrate.comp", VK_GI_FillSpIntegrate, false );
+	VK_GI_SetupPass( GIP_SP_INTEGRATE_NEAR, "sp_integrate_near.comp", VK_GI_FillSpIntegrateNear, true );
 	VK_GI_SetupPass( GIP_REFERENCE, "gi_reference.comp", VK_GI_FillReference, true );
 	VK_GI_SetupPass( GIP_DEBUG, "gi_debug.comp", VK_GI_FillDebug, false );
 	VK_GI_SetupPass( GIP_SP_AIM, "sp_aim.comp", VK_GI_FillSpAim, true );
@@ -1254,7 +1272,7 @@ static const char *const vk_giStepNames[GIP_COUNT] = {
 	"  GI light grid", "  GI volume rays", NULL, "  GI cache shading", "  GI volume update",
 	"  GI gather rays", NULL, NULL, "  GI pixel history", "  fog lighting", NULL, NULL,
 	"  GI depth pyramid", "  GI probe placement", "  GI extra probes", "  GI probe rays",
-	"  GI probe filter 1", "  GI probe filter 2", "  GI probes to pixels", NULL, NULL, "  GI probe rays, screen", "  GI probe rays, world", "  GI probe blend", "  GI fast gather rays" };
+	"  GI probe filter 1", "  GI probe filter 2", "  GI probes to pixels", NULL, NULL, "  GI probe rays, screen", "  GI probe rays, world", "  GI probe blend", "  GI probes to pixels", "  GI fast gather rays" };
 static int vkgiSpans[GIP_COUNT];
 
 class vkGIStepTimer {
@@ -1376,7 +1394,7 @@ static void VK_GI_ProbePasses( nvrhi::ICommandList *cmd ) {
 		cmd->dispatch( tilesX, rows );
 	}
 	if ( !vkgi.referenceActive ) {	// the reference has written its result there
-		VK_GI_Dispatch( cmd, GIP_SP_INTEGRATE, ( vkgi.gatherWidth + 7 ) / 8, ( vkgi.gatherHeight + 7 ) / 8, 1 );
+		VK_GI_Dispatch( cmd, vkgi.contact ? GIP_SP_INTEGRATE_NEAR : GIP_SP_INTEGRATE, ( vkgi.gatherWidth + 7 ) / 8, ( vkgi.gatherHeight + 7 ) / 8, 1 );
 	}
 	if ( vkgi.historyView && !vkgi.swapPending ) {	// Code Modification - Swapped Histories: + swapPending
 		cmd->copyTexture( vkgi.spOldAtlas, nvrhi::TextureSlice(), vkgi.spAtlas, nvrhi::TextureSlice() );
@@ -1415,7 +1433,7 @@ static void VK_GI_GatherPass( nvrhi::ICommandList *cmd, void * ) {
 	} else if ( !vkgi.referenceActive ) {
 		VK_GI_Dispatch( cmd, GIP_GATHER, gx, gy, 1 );
 	}
-	if ( r_vkGIDenoise.GetBool() && vkgi.mode != 1 && !vkgi.referenceActive ) {
+	if ( r_vkGIDenoise.GetBool() && ( vkgi.mode != 1 || vkgi.contact ) && !vkgi.referenceActive ) {	// the probes alone have no noise, the short rays do
 	// End of Code Modification - Lumen GI
 		// Code Modification - Fast GI: twice, the second time with wider steps: few rays need more neighbors, and at a 16th
 		// of the pixels both rounds together cost less than one of mode 0
@@ -1626,6 +1644,8 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	vkgi.showMode = gi && VK_Backend_IsHistoryView() ? r_vkShowGI.GetInteger() : 0;
 	vkgi.litImage = in.litImage;
 	vkgi.compact = vkgi.mode == 1 && r_vkGICompact.GetBool();
+	const float strength = VK_Look_Value( view, r_vkGIIntensity.GetFloat(), Max( r_vkGIIntensity.GetFloat(), 0.4f ) );
+	vkgi.contact = vkgi.mode == 1 && ( r_vkGIContact.GetInteger() == 2 || ( r_vkGIContact.GetInteger() == 1 && strength >= 0.2f ) );
 	if ( VK_Backend_IsHistoryView() ) {
 		VK_GI_UpdateLoad();
 	}
@@ -1739,6 +1759,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 		c.spParams3[2] = (uint32_t)( vkr.frameSerial / (uint64_t)vkgi.probeCascades );
 	}
 	c.cacheParams3[1] |= r_vkGILateTextures.GetBool() ? VK_GIF_LATE_TEXTURES : 0;	// Code Modification - Late Textures
+	c.cacheParams3[1] |= vkgi.contact && !vkgi.referenceActive ? VK_GIF_CONTACT : 0;
 	c.cacheParams3[1] |= vkgi.mode == 2 ? VK_GIF_ONE_RAY : 0;	// Code Modification - Fast GI
 	if ( view->giSurroundings ) {
 		c.gridParams[3] = (uint32_t)in.numWorldLights;
@@ -1909,6 +1930,10 @@ void VK_GI_AddDebugPass( void ) {
 
 int VK_GI_Load( void ) {
 	return vkgi.load;
+}
+
+bool VK_GI_HasContact( void ) {
+	return vkgi.referenceActive || ( vkgi.mode == 1 && vkgi.contact );
 }
 
 int VK_GI_Mode( void ) {

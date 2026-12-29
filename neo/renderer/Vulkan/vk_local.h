@@ -1089,6 +1089,7 @@ bool					VK_GI_Active( void );				// this view has a GI result
 void					VK_GI_AddDebugPass( void );			// Code Modification - Lumen GI: r_vkShowGI, after the lit image is complete
 int						VK_GI_Load( void );					// Code Modification - Lumen GI: r_vkGIAuto: 0 full, 1 fewer rays, 2 fewest
 bool					VK_Graph_ResolutionHeld( void );	// Code Modification - Lumen GI: a benchmark wants equal work every frame
+bool					VK_GI_HasContact( void );			// this view's bounce light needs no ambient occlusion (r_vkGIContact)
 int						VK_GI_Mode( void );					// Code Modification - Lumen GI: r_vkGIMode of this view
 nvrhi::ITexture *		VK_GI_Irradiance( int channel );	// 0..2: SH of red, green, blue; 3: gather guide
 int						VK_GI_GatherScale( void );

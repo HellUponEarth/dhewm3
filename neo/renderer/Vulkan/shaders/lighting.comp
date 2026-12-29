@@ -546,8 +546,17 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 		// Code Modification - Vulkan Renderer SSAO: the horizon based occlusion replaces SSDO's 8 sample
 		// visibility for the bounce light when it is on (both would darken the same creases twice)
 		vec3 visibility = useSsao ? ambientOcclusion : vec3( useSsdo ? mix( 1.0, contact.w, lc.ssdo.y ) : 1.0 );
+		// the bounce light has the shade of near things in it: no second one on top
+		if ( ( lc.options.x & LIGHTING_BOUNCE_OPEN ) != 0u ) {
+			visibility = vec3( 1.0 );
+		}
 		// Code Modification - Linear Light: r_vkGIIntensity keeps its meaning, a scale of what the screen shows
 		vec3 bounce = GIIrradiance( pixel, w, n );
+		if ( ( lc.options.x & LIGHTING_SHOW_BOUNCE ) != 0u ) {	// on white surfaces, at full strength
+			result.rest = bounce * ( linear && !useSsao ? ToLinear( visibility ) : visibility );
+			result.open = vec3( 0.0 );
+			return result;
+		}
 		if ( linear ) {
 			visibility = useSsao ? visibility : ToLinear( visibility );
 			bounce *= albedoOcc.rgb * ( visibility * ToLinear( lc.ssdo.w ) );

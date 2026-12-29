@@ -94,8 +94,9 @@ vec3 EntryRadiance( uint index, vec3 p, vec3 n, vec3 albedo, vec3 emissive, vec3
 	return radiance;
 }
 
-// the part of a ray that the depth buffer can answer. rgb: radiance, a: distance; false: go on in the world from start
-bool ScreenRay( vec3 origin, vec3 dir, out vec4 result, out float change, out float start ) {
+// the part of a ray that the depth buffer can answer. rgb: radiance, a: distance; false: go on in the world from start.
+// reach: how far to walk, gc.spParams2.x at most is what the depth buffer is good for
+bool ScreenRay( vec3 origin, vec3 dir, float reach, out vec4 result, out float change, out float start ) {
 	result = vec4( 0.0 );
 	change = 0.0;
 	start = 0.0;
@@ -104,7 +105,7 @@ bool ScreenRay( vec3 origin, vec3 dir, out vec4 result, out float change, out fl
 	}
 	float t;
 	ivec2 px;
-	if ( !TraceScreen( origin, dir, gc.spParams2.x, t, px ) ) {
+	if ( !TraceScreen( origin, dir, reach, t, px ) ) {
 		start = max( t * 0.98 - 1.0, 0.0 );
 		return false;
 	}
@@ -131,12 +132,11 @@ bool ScreenRay( vec3 origin, vec3 dir, out vec4 result, out float change, out fl
 	return true;
 }
 
-// the rest of it. kind: RAY_WORLD or RAY_MISS
-vec4 WorldRay( vec3 origin, vec3 dir, float start, out uint kind, out float change ) {
+// the rest of it, up to reach. kind: RAY_WORLD or RAY_MISS
+vec4 WorldRay( vec3 origin, vec3 dir, float start, float reach, out uint kind, out float change ) {
 	change = 0.0;
 	SceneHit hit;
 	SceneHitSource source;	// Code Modification - Late Textures
-	float reach = gc.spParams2.w;
 	if ( TraceSceneSurface( origin + dir * start, dir, max( reach - start, 1.0 ), hit, source ) ) {
 		kind = RAY_WORLD;
 		float t = hit.t + start;
