@@ -1,0 +1,259 @@
+# framework-minizip
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/framework/minizip/ioapi.c
+
+- function `ZPOS64_T call_ztell64( const zlib_filefunc64_32_def *pfilefunc, voidpf filestream )`
+- function `long call_zseek64( const zlib_filefunc64_32_def *pfilefunc, voidpf filestream, ZPOS64_T offset, int origin )`
+- function `static ZPOS64_T ftell64_file_func( voidpf opaque, voidpf stream )`
+- function `static int fclose_file_func( voidpf opaque, voidpf stream )`
+- function `static int ferror_file_func( voidpf opaque, voidpf stream )`
+- function `static long fseek64_file_func( voidpf opaque, voidpf stream, ZPOS64_T offset, int origin )`
+- function `static long fseek_file_func( voidpf opaque, voidpf stream, uLong offset, int origin )`
+- function `static long ftell_file_func( voidpf opaque, voidpf stream )`
+- function `static uLong fread_file_func( voidpf opaque, voidpf stream, void *buf, uLong size )`
+- function `static uLong fwrite_file_func( voidpf opaque, voidpf stream, const void *buf, uLong size )`
+- function `static voidpf fopen64_file_func( voidpf opaque, const void *filename, int mode )`
+- function `static voidpf fopen_file_func( voidpf opaque, const char *filename, int mode )`
+- function `void fill_fopen64_filefunc( zlib_filefunc64_def *pzlib_filefunc_def )`
+- function `void fill_fopen_filefunc( zlib_filefunc_def *pzlib_filefunc_def )`
+- function `void fill_zlib_filefunc64_32_def_from_filefunc32( zlib_filefunc64_32_def *p_filefunc64_32, const zlib_filefunc_def *p_filefunc32 )`
+- function `voidpf call_zopen64( const zlib_filefunc64_32_def *pfilefunc, const void *filename, int mode )`
+- macro `#define FOPEN_FUNC(filename, mode)` In darwin and perhaps other BSD variants off_t is a 64 bit value, hence no need for specific 64 bit functions
+- macro `#define FSEEKO_FUNC(stream, offset, origin)`
+- macro `#define FTELLO_FUNC(stream)`
+
+## neo/framework/minizip/ioapi.h
+
+- typedef `typedef ZPOS64_T (*)(voidpf, voidpf) tell64_file_func`
+- typedef `typedef int (*)(voidpf, voidpf) close_file_func`
+- typedef `typedef int (*)(voidpf, voidpf) testerror_file_func`
+- typedef `typedef long (*)(voidpf, voidpf) tell_file_func`
+- typedef `typedef long (*)(voidpf, voidpf, ZPOS64_T, int) seek64_file_func`
+- typedef `typedef long (*)(voidpf, voidpf, uLong, int) seek_file_func`
+- typedef `typedef struct zlib_filefunc64_32_def_s zlib_filefunc64_32_def` now internal definition, only for zip.c and unzip.h
+- typedef `typedef struct zlib_filefunc64_def_s zlib_filefunc64_def`
+- typedef `typedef struct zlib_filefunc_def_s zlib_filefunc_def` here is the "old" 32 bits structure
+- typedef `typedef uLong (*)(voidpf, voidpf, const void *, uLong) write_file_func`
+- typedef `typedef uLong (*)(voidpf, voidpf, void *, uLong) read_file_func`
+- typedef `typedef unsigned long long ZPOS64_T`
+- typedef `typedef voidpf (*)(voidpf, const char *, int) open_file_func`
+- typedef `typedef voidpf (*)(voidpf, const void *, int) open64_file_func`
+- macro `#define MAXU32` Maximum unsigned 32-bit value used as placeholder for zip64
+- macro `#define OF(x)`
+- macro `#define ZCALLBACK`
+- macro `#define ZCLOSE64(filefunc,filestream)` #define ZTELL64(filefunc,filestream) ((*((filefunc).ztell64_file)) ((filefunc).opaque,filestream)) #define ZSEEK64(filefunc,filestream,pos,mode) ((*((filefunc).zseek64_file)) ((filefunc).opaque,filestream,pos,mode))
+- macro `#define ZERROR64(filefunc,filestream)`
+- macro `#define ZLIB_FILEFUNC_MODE_CREATE`
+- macro `#define ZLIB_FILEFUNC_MODE_EXISTING`
+- macro `#define ZLIB_FILEFUNC_MODE_READ`
+- macro `#define ZLIB_FILEFUNC_MODE_READWRITEFILTER`
+- macro `#define ZLIB_FILEFUNC_MODE_WRITE`
+- macro `#define ZLIB_FILEFUNC_SEEK_CUR`
+- macro `#define ZLIB_FILEFUNC_SEEK_END`
+- macro `#define ZLIB_FILEFUNC_SEEK_SET`
+- macro `#define ZOPEN64(filefunc,filename,mode)`
+- macro `#define ZPOS64_T`
+- macro `#define ZREAD64(filefunc,filestream,buf,size)`
+- macro `#define ZSEEK64(filefunc,filestream,pos,mode)`
+- macro `#define ZTELL64(filefunc,filestream)`
+- macro `#define ZWRITE64(filefunc,filestream,buf,size)`
+- macro `#define _FILE_OFFSET_BIT`
+- macro `#define fopen64`
+- macro `#define fseeko64`
+- macro `#define ftello64`
+- struct `struct zlib_filefunc64_32_def_s` now internal definition, only for zip.c and unzip.h
+- member `open_file_func zlib_filefunc64_32_def_s::zopen32_file`
+- member `seek_file_func zlib_filefunc64_32_def_s::zseek32_file`
+- member `tell_file_func zlib_filefunc64_32_def_s::ztell32_file`
+- member `zlib_filefunc64_def zlib_filefunc64_32_def_s::zfile_func64`
+- struct `struct zlib_filefunc64_def_s`
+- member `close_file_func zlib_filefunc64_def_s::zclose_file`
+- member `open64_file_func zlib_filefunc64_def_s::zopen64_file`
+- member `read_file_func zlib_filefunc64_def_s::zread_file`
+- member `seek64_file_func zlib_filefunc64_def_s::zseek64_file`
+- member `tell64_file_func zlib_filefunc64_def_s::ztell64_file`
+- member `testerror_file_func zlib_filefunc64_def_s::zerror_file`
+- member `voidpf zlib_filefunc64_def_s::opaque`
+- member `write_file_func zlib_filefunc64_def_s::zwrite_file`
+- struct `struct zlib_filefunc_def_s` here is the "old" 32 bits structure
+- member `close_file_func zlib_filefunc_def_s::zclose_file`
+- member `open_file_func zlib_filefunc_def_s::zopen_file`
+- member `read_file_func zlib_filefunc_def_s::zread_file`
+- member `seek_file_func zlib_filefunc_def_s::zseek_file`
+- member `tell_file_func zlib_filefunc_def_s::ztell_file`
+- member `testerror_file_func zlib_filefunc_def_s::zerror_file`
+- member `voidpf zlib_filefunc_def_s::opaque`
+- member `write_file_func zlib_filefunc_def_s::zwrite_file`
+
+## neo/framework/minizip/unzip.cpp
+
+- typedef `typedef struct file_in_zip64_read_info_s file_in_zip64_read_info_s` file_in_zip_read_info_s contain internal information about a file in zipfile, when reading and decompress it
+- typedef `typedef struct unz64_s unz64_s` contain internal information about the zipfile
+- typedef `typedef struct unz_file_info64_internal_s unz_file_info64_internal` contain internal info about a file in zipfile
+- function `ZPOS64_T unzGetCurrentFileZStreamPos64( unzFile file )` Addition for GDAL : START
+- function `ZPOS64_T unzGetOffset64( unzFile file )` Get the current file offset
+- function `ZPOS64_T unztell64( unzFile file )`
+- function `int unzClose( unzFile file )` Close a ZipFile opened with unzOpen. If there is files inside the .Zip opened with unzOpenCurrentFile (see later), these files MUST be closed with unzCloseCurrentFile before call unzClose. return UNZ_OK if there is no problem.
+- function `int unzCloseCurrentFile( unzFile file )` Same than unzOpenCurrentFile, but open for read raw the file (not uncompress) if raw==1 method will receive method of compression, *level will receive level of compression note : you can set level parameter as NULL (if you did not want known level, but you CANNOT set method parameter as NULL
+- function `int unzGetCurrentFileInfo( unzFile file, unz_file_info *pfile_info, char *szFileName, uLong fileNameBufferSize, void *extraField, uLong extraFieldBufferSize, char *szComment, uLong commentBufferSize )`
+- function `int unzGetCurrentFileInfo64( unzFile file, unz_file_info64 *pfile_info, char *szFileName, uLong fileNameBufferSize, void *extraField, uLong extraFieldBufferSize, char *szComment, uLong commentBufferSize )` Write info about the ZipFile in the *pglobal_info structure. No preparation of the structure is needed return UNZ_OK if there is no problem.
+- function `int unzGetFilePos( unzFile file, unz_file_pos *file_pos )`
+- function `int unzGetFilePos64( unzFile file, unz64_file_pos *file_pos )` typedef struct unz_file_pos_s { ZPOS64_T pos_in_zip_directory; // offset in file ZPOS64_T num_of_file; // # of file } unz_file_pos;
+- function `int unzGetGlobalComment( unzFile file, char *szComment, uLong uSizeBuf )` Get the global comment string of the ZipFile, in the szComment buffer. uSizeBuf is the size of the szComment buffer. return the number of byte copied or an error code &lt;0
+- function `int unzGetGlobalInfo( unzFile file, unz_global_info *pglobal_info )` Close a ZipFile opened with unzOpen. If there is files inside the .Zip opened with unzOpenCurrentFile (see later), these files MUST be closed with unzCloseCurrentFile before call unzClose. return UNZ_OK if there is no problem.
+- function `int unzGetGlobalInfo64( unzFile file, unz_global_info64 *pglobal_info )` Write info about the ZipFile in the *pglobal_info structure. No preparation of the structure is needed return UNZ_OK if there is no problem.
+- function `int unzGetLocalExtrafield( unzFile file, voidp buf, unsigned int len )` Read extra field from the current file (opened by unzOpenCurrentFile) This is the local-header version of the extra field (sometimes, there is more info in the local-header version than in the central-header) if buf==NULL, it return the size of the local extra field that can be read if buf!=NULL, len is the size of the buffer, the extra header is copied in buf. the return value is the number ...
+- function `int unzGoToFilePos( unzFile file, unz_file_pos *file_pos )`
+- function `int unzGoToFilePos64( unzFile file, const unz64_file_pos *file_pos )`
+- function `int unzGoToFirstFile( unzFile file )` Set the current file of the zipfile to the first file. return UNZ_OK if there is no problem
+- function `int unzGoToNextFile( unzFile file )` Set the current file of the zipfile to the next file. return UNZ_OK if there is no problem return UNZ_END_OF_LIST_OF_FILE if the actual file was the latest.
+- function `int unzLocateFile( unzFile file, const char *szFileName, int iCaseSensitivity )` Try locate the file szFileName in the zipfile. For the iCaseSensitivity signification, see unzStringFileNameCompare return value : UNZ_OK if the file is found. It becomes the current file. UNZ_END_OF_LIST_OF_FILE if the file is not found
+- function `int unzOpenCurrentFile( unzFile file )` for reading the content of the current zipfile, you can open it, read data from it, and close it (you can close it before reading all the file)
+- function `int unzOpenCurrentFile2( unzFile file, int *method, int *level, int raw )` Open for reading data the current file in the zipfile. password is a crypting password If there is no error, the return value is UNZ_OK.
+- function `int unzOpenCurrentFile3( unzFile file, int *method, int *level, int raw, const char *password )` Same than unzOpenCurrentFile, but open for read raw the file (not uncompress) if raw==1 method will receive method of compression, *level will receive level of compression note : you can set level parameter as NULL (if you did not want known level, but you CANNOT set method parameter as NULL
+- function `int unzOpenCurrentFilePassword( unzFile file, const char *password )` Open for reading data the current file in the zipfile. If there is no error, the return value is UNZ_OK.
+- function `int unzReadCurrentFile( unzFile file, voidp buf, unsigned int len )` Read bytes from the current file. buf contain buffer where data must be copied len the size of buf. return the number of byte copied if some bytes are copied return 0 if the end of file was reached return &lt;0 with error code if there is an error (UNZ_ERRNO for IO error, or zLib error for uncompress error)
+- function `int unzSetOffset( unzFile file, uLong pos )`
+- function `int unzSetOffset64( unzFile file, ZPOS64_T pos )` Set the current file offset
+- function `int unzStringFileNameCompare( const char *fileName1, const char *fileName2, int iCaseSensitivity )` Compare two filenames (fileName1,fileName2). If iCaseSensitivity = 1, comparison is case sensitive (like strcmp) If iCaseSensitivity = 2, comparison is not case sensitive (like strcmpi or strcasecmp) If iCaseSensitivity = 0, case sensitivity is default of your operating system (like 1 on Unix, 2 on Windows)
+- function `int unzeof( unzFile file )` return 1 if the end of file was reached, 0 elsewhere
+- function `off_t unztell( unzFile file )` Read bytes from the current file (opened by unzOpenCurrentFile) buf contain buffer where data must be copied len the size of buf. return the number of byte copied if some bytes are copied return 0 if the end of file was reached return &lt;0 with error code if there is an error (UNZ_ERRNO for IO error, or zLib error for uncompress error)
+- function `static ZPOS64_T unz64local_SearchCentralDir( const zlib_filefunc64_32_def *pzlib_filefunc_def, voidpf filestream )` Locate the Central directory of a zipfile (at the end, just before the global comment)
+- function `static ZPOS64_T unz64local_SearchCentralDir64( const zlib_filefunc64_32_def *pzlib_filefunc_def, voidpf filestream )` Locate the Central directory 64 of a zipfile (at the end, just before the global comment)
+- function `static int strcmpcasenosensitive_internal( const char *fileName1, const char *fileName2 )` My own strcmpi / strcasecmp
+- function `static int unz64local_CheckCurrentFileCoherencyHeader( unz64_s *s, uInt *piSizeVar, ZPOS64_T *poffset_local_extrafield, uInt *psize_local_extrafield )` Read the local header of the current zipfile Check the coherency of the local header and info in the end of central directory about this file store in *piSizeVar the size of extra info in local header (filename and size of extra field data)
+- function `static int unz64local_GetCurrentFileInfoInternal( unzFile file, unz_file_info64 *pfile_info, unz_file_info64_internal *pfile_info_internal, char *szFileName, uLong fileNameBufferSize, void *extraField, uLong extraFieldBufferSize, char *szComment, uLong commentBufferSize )` Get Info about the current file in the zipfile, with internal only info
+- function `static int unz64local_getLong( const zlib_filefunc64_32_def *pzlib_filefunc_def, voidpf filestream, uLong *pX )`
+- function `static int unz64local_getLong64( const zlib_filefunc64_32_def *pzlib_filefunc_def, voidpf filestream, ZPOS64_T *pX )`
+- function `static int unz64local_getShort( const zlib_filefunc64_32_def *pzlib_filefunc_def, voidpf filestream, uLong *pX )` Reads a long in LSB order from the given gz_stream. Sets
+- function `static unzFile unzOpenInternal( const void *path, zlib_filefunc64_32_def *pzlib_filefunc64_32_def, int is64bitOpenFunction )` Open a Zip file. path contain the full pathname (by example, on a Windows NT computer "c:\\test\\zlib114.zip" or on an Unix computer "zlib/zlib114.zip". If the zipfile cannot be opened (file doesn't exist or in not valid), the return value is NULL. Else, the return value is a unzFile Handle, usable with other function of this unzip package.
+- function `static void unz64local_DosDateToTmuDate( ZPOS64_T ulDosDate, tm_unz *ptm )` Translate date/time from Dos format to tm_unz (readable more easily)
+- function `uLong unzGetOffset( unzFile file )`
+- function `unzFile unzOpen( const char *path )` Compare two filenames (fileName1,fileName2). If iCaseSensitivity = 1, comparison is case sensitive (like strcmp) If iCaseSensitivity = 2, comparison is not case sensitive (like strcmpi or strcasecmp) If iCaseSensitivity = 0, case sensitivity is default of your operating system (like 1 on Unix, 2 on Windows)
+- function `unzFile unzOpen2( const char *path, zlib_filefunc_def *pzlib_filefunc_def )` Open a Zip file. path contain the full pathname (by example, on a Windows XP computer "c:\\zlib\\zlib113.zip" or on an Unix computer "zlib/zlib113.zip". If the zipfile cannot be opened (file don't exist or in not valid), the return value is NULL. Else, the return value is a unzFile Handle, usable with other function of this unzip package. the "64" function take a const void* pointer, because ...
+- function `unzFile unzOpen2_64( const void *path, zlib_filefunc64_def *pzlib_filefunc_def )` Open a Zip file, like unzOpen, but provide a set of file low level API for read/write the zip file (see ioapi.h)
+- function `unzFile unzOpen64( const void *path )`
+- function `unzFile unzReOpen( const char *path, unzFile file )`
+- variable `const char[81] unz_copyright` www.winimage.com/zLibDll";
+- macro `#define ALLOC(size)`
+- macro `#define BUFREADCOMMENT`
+- macro `#define CASESENSITIVITYDEFAULTVALUE`
+- macro `#define CENTRALDIRINVALID`
+- macro `#define NOUNCRYPT` we don't need crypt support
+- macro `#define SIZECENTRALDIRITEM`
+- macro `#define SIZEZIPLOCALHEADER`
+- macro `#define STRCMPCASENOSENTIVEFUNCTION`
+- macro `#define TRYFREE(p)` Mem_Free - as well as free() - check for NULL themselves, no need to do it here
+- macro `#define UNZ_BUFSIZE`
+- macro `#define UNZ_MAXFILENAMEINZIP`
+- macro `#define local`
+- struct `struct file_in_zip64_read_info_s` file_in_zip_read_info_s contain internal information about a file in zipfile, when reading and decompress it
+- member `ZPOS64_T file_in_zip64_read_info_s::byte_before_the_zipfile` uLong compression_method; compression method (0==store)
+- member `ZPOS64_T file_in_zip64_read_info_s::offset_local_extrafield` uLong stream_initialised; flag set if stream structure is initialised
+- member `ZPOS64_T file_in_zip64_read_info_s::pos_in_zipfile` bz_stream bstream; bzLib stream structure for bziped
+- member `ZPOS64_T file_in_zip64_read_info_s::pos_local_extrafield` uInt size_local_extrafield; size of the local extra field
+- member `ZPOS64_T file_in_zip64_read_info_s::rest_read_compressed` uLong crc32_wait; crc32 we must obtain after decompress all
+- member `ZPOS64_T file_in_zip64_read_info_s::rest_read_uncompressed` ZPOS64_T rest_read_compressed; number of byte to be decompressed
+- member `ZPOS64_T file_in_zip64_read_info_s::total_out_64` ZPOS64_T pos_local_extrafield; position in the local extra field in read
+- member `char *file_in_zip64_read_info_s::read_buffer`
+- member `int file_in_zip64_read_info_s::raw` ZPOS64_T byte_before_the_zipfile; byte before the zipfile, (>0 for sfx)
+- member `mz_stream file_in_zip64_read_info_s::stream` char *read_buffer; internal buffer for compressed data
+- member `uInt file_in_zip64_read_info_s::size_local_extrafield` ZPOS64_T offset_local_extrafield; offset of the local extra field
+- member `uLong file_in_zip64_read_info_s::compression_method` voidpf filestream; io structure of the zipfile
+- member `uLong file_in_zip64_read_info_s::crc32_wait` uLong crc32; crc32 of all data uncompressed
+- member `uLong file_in_zip64_read_info_s::mz_crc32`
+- member `uLong file_in_zip64_read_info_s::stream_initialised` ZPOS64_T pos_in_zipfile; position in byte on the zipfile, for fseek
+- member `voidpf file_in_zip64_read_info_s::filestream`
+- member `zlib_filefunc64_32_def file_in_zip64_read_info_s::z_filefunc` ZPOS64_T rest_read_uncompressed;number of byte to be obtained after decomp
+- struct `struct unz64_s` contain internal information about the zipfile
+- member `ZPOS64_T unz64_s::byte_before_the_zipfile` unz_global_info64 gi; public global information
+- member `ZPOS64_T unz64_s::central_pos` ZPOS64_T current_file_ok; flag about the usability of the current file
+- member `ZPOS64_T unz64_s::current_file_ok` ZPOS64_T pos_in_central_dir; pos of the current file in the central dir
+- member `ZPOS64_T unz64_s::num_file` ZPOS64_T byte_before_the_zipfile; byte before the zipfile, (>0 for sfx)
+- member `ZPOS64_T unz64_s::offset_central_dir` ZPOS64_T size_central_dir; size of the central directory
+- member `ZPOS64_T unz64_s::pos_in_central_dir` ZPOS64_T num_file; number of the current file in the zipfile
+- member `ZPOS64_T unz64_s::size_central_dir` ZPOS64_T central_pos; position of the beginning of the central dir
+- member `file_in_zip64_read_info_s *unz64_s::pfile_in_zip_read` unz_file_info64_internal cur_file_info_internal; private info about it
+- member `int unz64_s::encrypted` file_in_zip64_read_info_s* pfile_in_zip_read; structure about the current file if we are decompressing it
+- member `int unz64_s::is64bitOpenFunction`
+- member `int unz64_s::isZip64`
+- member `unz_file_info64 unz64_s::cur_file_info` ZPOS64_T offset_central_dir; offset of start of central directory with respect to the starting disk number
+- member `unz_file_info64_internal unz64_s::cur_file_info_internal` unz_file_info64 cur_file_info; public info about the current file in zip
+- member `unz_global_info64 unz64_s::gi` voidpf filestream; io structure of the zipfile
+- member `voidpf unz64_s::filestream`
+- member `zlib_filefunc64_32_def unz64_s::z_filefunc`
+- struct `struct unz_file_info64_internal_s` unz_file_info64_internal contain internal info about a file in zipfile
+- member `ZPOS64_T unz_file_info64_internal_s::offset_curfile`
+
+## neo/framework/minizip/unzip.h
+
+- typedef `typedef struct tm_unz_s tm_unz` contain date/time info
+- typedef `typedef struct unz64_file_pos_s unz64_file_pos`
+- typedef `typedef struct unz_file_info64_s unz_file_info64` unz_file_info contain information about a file in the zipfile
+- typedef `typedef struct unz_file_info_s unz_file_info`
+- typedef `typedef struct unz_file_pos_s unz_file_pos` unz_file_info contain information about a file in the zipfile
+- typedef `typedef struct unz_global_info64_s unz_global_info64` unz_global_info structure contain global data about the ZIPfile These data comes from the end of central dir
+- typedef `typedef struct unz_global_info_s unz_global_info`
+- typedef `typedef voidp unzFile`
+- macro `#define UNZ_BADZIPFILE`
+- macro `#define UNZ_CRCERROR`
+- macro `#define UNZ_END_OF_LIST_OF_FILE`
+- macro `#define UNZ_EOF`
+- macro `#define UNZ_ERRNO`
+- macro `#define UNZ_INTERNALERROR`
+- macro `#define UNZ_OK`
+- macro `#define UNZ_PARAMERROR`
+- macro `#define Z_BZIP2ED`
+- struct `struct tm_unz_s` tm_unz contain date/time info
+- member `int tm_unz_s::tm_hour` int tm_min; minutes after the hour - [0,59]
+- member `int tm_unz_s::tm_mday` int tm_hour; hours since midnight - [0,23]
+- member `int tm_unz_s::tm_min` int tm_sec; seconds after the minute - [0,59]
+- member `int tm_unz_s::tm_mon` int tm_mday; day of the month - [1,31]
+- member `int tm_unz_s::tm_sec`
+- member `int tm_unz_s::tm_year` int tm_mon; months since January - [0,11]
+- struct `struct unz64_file_pos_s`
+- member `ZPOS64_T unz64_file_pos_s::num_of_file` ZPOS64_T pos_in_zip_directory; offset in zip file directory
+- member `ZPOS64_T unz64_file_pos_s::pos_in_zip_directory`
+- struct `struct unz_file_info64_s` unz_file_info contain information about a file in the zipfile
+- member `ZPOS64_T unz_file_info64_s::compressed_size` uLong crc; crc-32 4 bytes
+- member `ZPOS64_T unz_file_info64_s::uncompressed_size` ZPOS64_T compressed_size; compressed size 8 bytes
+- member `tm_unz unz_file_info64_s::tmu_date` uLong external_fa; external file attributes 4 bytes
+- member `uLong unz_file_info64_s::compression_method` uLong flag; general purpose bit flag 2 bytes
+- member `uLong unz_file_info64_s::crc` uLong dosDate; last mod file date in Dos fmt 4 bytes
+- member `uLong unz_file_info64_s::disk_num_start` uLong size_file_comment; file comment length 2 bytes
+- member `uLong unz_file_info64_s::dosDate` uLong compression_method; compression method 2 bytes
+- member `uLong unz_file_info64_s::external_fa` uLong internal_fa; internal file attributes 2 bytes
+- member `uLong unz_file_info64_s::flag` uLong version_needed; version needed to extract 2 bytes
+- member `uLong unz_file_info64_s::internal_fa` uLong disk_num_start; disk number start 2 bytes
+- member `uLong unz_file_info64_s::size_file_comment` uLong size_file_extra; extra field length 2 bytes
+- member `uLong unz_file_info64_s::size_file_extra` uLong size_filename; filename length 2 bytes
+- member `uLong unz_file_info64_s::size_filename` ZPOS64_T uncompressed_size; uncompressed size 8 bytes
+- member `uLong unz_file_info64_s::version`
+- member `uLong unz_file_info64_s::version_needed` uLong version; version made by 2 bytes
+- struct `struct unz_file_info_s`
+- member `tm_unz unz_file_info_s::tmu_date` uLong external_fa; external file attributes 4 bytes
+- member `uLong unz_file_info_s::compressed_size` uLong crc; crc-32 4 bytes
+- member `uLong unz_file_info_s::compression_method` uLong flag; general purpose bit flag 2 bytes
+- member `uLong unz_file_info_s::crc` uLong dosDate; last mod file date in Dos fmt 4 bytes
+- member `uLong unz_file_info_s::disk_num_start` uLong size_file_comment; file comment length 2 bytes
+- member `uLong unz_file_info_s::dosDate` uLong compression_method; compression method 2 bytes
+- member `uLong unz_file_info_s::external_fa` uLong internal_fa; internal file attributes 2 bytes
+- member `uLong unz_file_info_s::flag` uLong version_needed; version needed to extract 2 bytes
+- member `uLong unz_file_info_s::internal_fa` uLong disk_num_start; disk number start 2 bytes
+- member `uLong unz_file_info_s::size_file_comment` uLong size_file_extra; extra field length 2 bytes
+- member `uLong unz_file_info_s::size_file_extra` uLong size_filename; filename length 2 bytes
+- member `uLong unz_file_info_s::size_filename` uLong uncompressed_size; uncompressed size 4 bytes
+- member `uLong unz_file_info_s::uncompressed_size` uLong compressed_size; compressed size 4 bytes
+- member `uLong unz_file_info_s::version`
+- member `uLong unz_file_info_s::version_needed` uLong version; version made by 2 bytes
+- struct `struct unz_file_pos_s` unz_file_info contain information about a file in the zipfile
+- member `uLong unz_file_pos_s::num_of_file` uLong pos_in_zip_directory; offset in zip file directory
+- member `uLong unz_file_pos_s::pos_in_zip_directory`
+- struct `struct unz_global_info64_s` unz_global_info structure contain global data about the ZIPfile These data comes from the end of central dir
+- member `ZPOS64_T unz_global_info64_s::number_entry`
+- member `uLong unz_global_info64_s::size_comment` ZPOS64_T number_entry; total number of entries in the central dir on this disk
+- struct `struct unz_global_info_s`
+- member `uLong unz_global_info_s::number_entry`
+- member `uLong unz_global_info_s::size_comment` uLong number_entry; total number of entries in the central dir on this disk

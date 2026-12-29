@@ -1,0 +1,148 @@
+# game_shared-physics
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/game_shared/physics/JoltRagdoll.cpp (ours)
+
+- function `static idVec3 Perpendicular( const idVec3 &axis )`
+- function `static idVec3 TurnWith( const idVec3 &v, const idVec3 &from, const idVec3 &to )` Turns v the shortest way that takes from to to (unit length)
+- function `static void SetVec( float[3] out, const idVec3 &v )`
+- constant `static const float CREEP_LOSS`
+- constant `static const float CREEP_SPEED` Bodies in a pile can push each other to and fro for long. Once one only crept (units per second) for so many seconds it loses this share of its speed every frame. Not if it hangs on the world: lamps and chains swing.
+- constant `static const float CREEP_TIME`
+- constant `static const float DISTURB_ANGULAR`
+- constant `static const float DISTURB_LINEAR` what a resting figure may be moved by before it counts as disturbed (units per second, radians per second): something lying down on it must not start it again, or two bodies would keep each other awake forever
+- constant `static const float FREED_DISTANCE`
+- constant `static const float MIN_TIME_SCALE` slower than this the figure keeps its pose instead
+- constant `static const float STUCK_DISTANCE` A limb that hangs behind a wall or under another body, this far out of its joint (units), collides with nothing until the joint pulled it back to the second distance. The game's solver lets the contacts give way there.
+- constant `static const float TWIST_SLACK` a universal joint keeps a limb from turning around itself; skin gives a little
+- constant `static const int MAX_STUCK_FRAMES` it may come to rest like that after all
+- cvar `g_physicsJoltRagdolls "1"` with g_physicsJolt 1: simulate ragdolls with Jolt Physics, too; 0 = Doom 3's own ragdolls
+- method `virtual bool idAFConstraint::DescribeJoint( physJointDesc_t &desc ) const` the joint for the physics service (JoltRagdoll.cpp); false: it has none like it
+- method `virtual bool idAFConstraint_BallAndSocketJoint::DescribeJoint( physJointDesc_t &desc ) const` Jolt Ragdolls
+- method `void idAFConstraint_ConeLimit::DescribeHingeLimit( const idVec3 &hinge1, const idVec3 &hinge2, physJointDesc_t &desc ) const` The game limits a hinge with a cone, too: the angle between an axis of the limb and the cone's axis. Only the parts of both across the hinge change with its angle.
+- method `void idAFConstraint_ConeLimit::DescribeLimit( physJointDesc_t &desc ) const` Jolt Ragdolls
+- method `virtual bool idAFConstraint_Fixed::DescribeJoint( physJointDesc_t &desc ) const` Jolt Ragdolls
+- method `virtual bool idAFConstraint_Hinge::DescribeJoint( physJointDesc_t &desc ) const` Jolt Ragdolls
+- method `void idAFConstraint_PyramidLimit::DescribeLimit( physJointDesc_t &desc ) const` Jolt Ragdolls
+- method `virtual bool idAFConstraint_Spring::DescribeJoint( physJointDesc_t &desc ) const` Only the shortest and longest it may be: idPhysics_AF::JoltBeforeStep adds the force of the spring
+- method `virtual bool idAFConstraint_UniversalJoint::DescribeJoint( physJointDesc_t &desc ) const` Jolt Ragdolls
+- method `bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp )` for idJoltWorld, all in JoltRagdoll.cpp hands the changed state to Jolt, false: the game's own solver has this figure
+- method `bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints, float seconds )`
+- method `bool idPhysics_AF::JoltEvaluate( float timeStep, bool &moved )` false: Jolt did nothing for this figure this frame (it is new, or a cinematic holds the world), the game's solver goes on from the same state
+- method `bool idPhysics_AF::JoltFindJoints( idList<joltFigureJoint_t> &joints ) const` false: this figure needs the game's own solver
+- method `bool idPhysics_AF::JoltFits( const idList<joltFigureJoint_t> &joints ) const`
+- method `bool idPhysics_AF::JoltImpacts( void )` what CollisionImpulse does for the game's solver, without the impulse on the figure: Jolt did that part. true: the figure should come to rest
+- method `float idPhysics_AF::JoltTimeScale( int endTimeMSec ) const`
+- method `int idPhysics_AF::JoltBodyId( int handle ) const` -1: not one of this figure
+- method `int idPhysics_AF::JoltStamp( void ) const`
+- method `void idPhysics_AF::JoltAddContact( const physContact_t &contact )`
+- method `void idPhysics_AF::JoltAfterStep( void )` Before any entity thinks, so what they do to the figure this frame comes on top of the new state.
+- method `void idPhysics_AF::JoltFindStuck( void )` Finds the limbs that something holds back
+- method `void idPhysics_AF::JoltForget( void )` Jolt's world is gone
+- method `void idPhysics_AF::JoltRelease( void )` takes its bodies out of Jolt
+- struct `struct joltFigureBody_t`
+- member `bool joltFigureBody_t::stuck` out of its joint
+- member `const idAFBody *joltFigureBody_t::body` only compared: the figure may have deleted it
+- member `const idClipModel *joltFigureBody_t::clip`
+- member `float joltFigureBody_t::angularFriction`
+- member `float joltFigureBody_t::bouncyness`
+- member `float joltFigureBody_t::friction`
+- member `float joltFigureBody_t::linearFriction`
+- member `float joltFigureBody_t::mass`
+- member `idMat3 joltFigureBody_t::axis`
+- member `idVec3 joltFigureBody_t::origin` what Jolt has
+- member `int joltFigureBody_t::handle`
+- struct `struct joltFigureJoint_t`
+- member `const idAFConstraint *joltFigureJoint_t::constraint` only compared
+- member `int joltFigureJoint_t::handle`
+- member `physJointDesc_t joltFigureJoint_t::desc` friction 0: that one changes all the time
+- struct `struct joltFigure_t`
+- member `bool joltFigure_t::asleep` put to sleep in Jolt
+- member `bool joltFigure_t::evaluated` Evaluate ran since the last step
+- member `bool joltFigure_t::hangs` one of its joints is on the world
+- member `bool joltFigure_t::held` this frame the figure stands still
+- member `bool joltFigure_t::pushPose` Jolt may have moved it while the game didn't
+- member `bool joltFigure_t::stepped` this frame has a new state for Evaluate
+- member `float joltFigure_t::creepTime`
+- member `float joltFigure_t::timeScale` Jolt's velocities are the figure's times this
+- member `idList<joltFigureBody_t> joltFigure_t::bodies`
+- member `idList<joltFigureJoint_t> joltFigure_t::joints`
+- member `idList<physContact_t> joltFigure_t::contacts`
+- member `int joltFigure_t::stamp` last frame the world saw it
+- member `int joltFigure_t::stuckFrames` how long limbs have been out of their joints
+
+## neo/game_shared/physics/JoltWorld.cpp (ours)
+
+- constant `static const float MAX_MOVE_PER_FRAME` farther than this in one frame (units) is a teleport and must not kick everything on its way
+- constant `static const int JOLT_PROXY_CONTENTS` what rigid bodies collide with: the same as the rigid body clip masks of the game's moveables
+- cvar `g_physicsJolt "0"` simulate rigid bodies (props, barrels, debris, gibs) with Jolt Physics; read at map start (server / single player)
+- cvar `g_physicsJoltStats "0"` print Jolt Physics body counts every second
+- method `bool idJoltWorld::DescribeClipModel( const idClipModel *clip, physBodyDesc_t &desc )` Trace models are convex polytopes (flat polygons become a one triangle fan mesh); other clip models are collision models (brush models, map models) and become triangle meshes, which only static and kinematic bodies can use.
+- method `bool idJoltWorld::DescribeCollisionModel( cmHandle_t model, physBodyDesc_t &desc, int contents )` the surfaces with one of the contents
+- method `bool idJoltWorld::MoverTouches( const idBounds &bounds ) const` true if a door, lift or other mover moved there in this frame
+- method `idJoltWorld::idJoltWorld( void )`
+- method `int idJoltWorld::CreateWorldBody( int contents )` The surfaces of the map's world model (collision model 0) with the given contents
+- method `static bool idJoltWorld::IsSimulated( const idEntity *ent )` Jolt moves this entity, so it already felt every hit
+- method `static idEntity *idJoltWorld::EntityFromUserData( int userData )`
+- method `static int idJoltWorld::EntityUserData( const idEntity *ent )`
+- method `void idJoltWorld::BeginMap( void )` after the map's collision models were loaded / before they are freed
+- method `void idJoltWorld::DistributeContacts( void )`
+- method `void idJoltWorld::EndMap( void )`
+- method `void idJoltWorld::Init( void )` game init: asks the engine for the service (NULL on engines without it)
+- method `void idJoltWorld::PrintStats( void ) const`
+- method `void idJoltWorld::Register( idPhysics_RigidBody *body, int handle )` rigid bodies that have a Jolt body
+- method `void idJoltWorld::RemoveProxies( int entityNum )` Simulated here: no proxy
+- method `void idJoltWorld::RemoveProxy( int index )`
+- method `void idJoltWorld::RunFrame( void )` once per game frame, before the entities think
+- method `void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds )` one proxy body per solid clip model of an entity that Jolt doesn't simulate
+- method `void idJoltWorld::SyncProxies( float seconds )`
+- method `void idJoltWorld::Unregister( idPhysics_RigidBody *body, int handle )`
+
+## neo/game_shared/physics/JoltWorld.h (ours)
+
+- variable `idJoltWorld gameJolt`
+- constant `const float JOLT_DEFAULT_FRICTION` DescribeClipModel gives this to everything; Jolt uses the root of the product of two bodies' frictions
+- constant `const float JOLT_WAKE_SPEED` Slower than this (units per second) nothing wakes what lies on it. Without it two things that touch keep each other awake forever; with it they still notice when their support moves away.
+- class `class idJoltWorld` Keeps the bodies of the game and of the physics service in step.
+- method `bool idJoltWorld::IsActive( void ) const` true while this map's rigid bodies run on Jolt
+- method `idPhysicsService *idJoltWorld::Service( void ) const`
+- method `int idJoltWorld::WorldBody( void ) const` the static world, for joints that hang on it; 0: none
+- method `void idJoltWorld::RegisterFigure( idPhysics_AF *figure )` articulated figures that have Jolt bodies
+- method `void idJoltWorld::UnregisterFigure( idPhysics_AF *figure )`
+- member `bool idJoltWorld::active`
+- member `idHashIndex idJoltWorld::bodyHash` body handle -> bodies index
+- member `idList<const idMaterial *> idJoltWorld::scratchMaterials`
+- member `idList<const idMaterial *> idJoltWorld::scratchTriMaterials`
+- member `idList<float> idJoltWorld::scratchPoints` scratch for DescribeClipModel
+- member `idList<idBounds> idJoltWorld::movedBounds` of the movers that moved this frame
+- member `idList<idPhysics_AF *> idJoltWorld::figures`
+- member `idList<idPhysics_RigidBody *> idJoltWorld::bodies` registered rigid bodies
+- member `idList<int> idJoltWorld::bodyHandles`
+- member `idList<int> idJoltWorld::scratchIndexes`
+- member `idList<int> idJoltWorld::scratchMaterialIndexes`
+- member `idList<physContact_t> idJoltWorld::contacts`
+- member `idList<proxy_t> idJoltWorld::proxies`
+- member `idPhysicsService *idJoltWorld::service`
+- member `idVec3 idJoltWorld::worldGravity`
+- member `int idJoltWorld::frameSyncCount`
+- member `int idJoltWorld::freeProxy`
+- member `int idJoltWorld::worldBody`
+- member `int[4096] idJoltWorld::entityProxies` first proxy of each entity, -1: none
+- member `physicsServiceFunc_t idJoltWorld::serviceFunc`
+- struct `struct idJoltWorld::proxy_t`
+- member `bool idJoltWorld::proxy_t::enabled`
+- member `bool idJoltWorld::proxy_t::isStatic`
+- member `bool idJoltWorld::proxy_t::moving` moved last frame (kinematic)
+- member `const idClipModel *idJoltWorld::proxy_t::clip`
+- member `idMat3 idJoltWorld::proxy_t::axis`
+- member `idVec3 idJoltWorld::proxy_t::origin`
+- member `int idJoltWorld::proxy_t::body`
+- member `int idJoltWorld::proxy_t::clipIndex`
+- member `int idJoltWorld::proxy_t::cmHandle`
+- member `int idJoltWorld::proxy_t::contents`
+- member `int idJoltWorld::proxy_t::entityNum`
+- member `int idJoltWorld::proxy_t::group` parts bound to a simulated entity don't hit it
+- member `int idJoltWorld::proxy_t::next` next proxy of the entity, or in the free list
+- member `int idJoltWorld::proxy_t::spawnId`
+- member `int idJoltWorld::proxy_t::stamp` frame it was last seen

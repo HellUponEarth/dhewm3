@@ -1,0 +1,1357 @@
+# idlib
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/idlib/Base64.cpp
+
+- variable `static const char[65] sixtet_to_base64` idBase64::Encode
+- method `int idBase64::Decode( byte *to ) const` does not append a \0 - needs a DecodeLength() bytes buffer
+- method `int idBase64::DecodeLength( void ) const` returns the minimum size in bytes of the target buffer for decoding 4 base64 digits &lt;-> 3 bytes
+- method `void idBase64::Decode( idFile *dest ) const`
+- method `void idBase64::Decode( idStr &dest ) const` decodes the binary content to an idStr (a bit dodgy, \0 and other non-ascii are possible in the decoded content)
+- method `void idBase64::Encode( const byte *from, int size )`
+- method `void idBase64::Encode( const idStr &src )`
+
+## neo/idlib/Base64.h
+
+- class `class idBase64` base64
+- method `const char *idBase64::c_str( void ) const`
+- method `idBase64::idBase64( const idStr &s )`
+- method `idBase64::idBase64( void )`
+- method `idBase64::~idBase64( void )`
+- method `void idBase64::EnsureAlloced( int size )`
+- method `void idBase64::Init( void )`
+- method `void idBase64::Release( void )`
+- method `void idBase64::operator=( const idStr &s )`
+- member `byte *idBase64::data`
+- member `int idBase64::alloced`
+- member `int idBase64::len`
+
+## neo/idlib/BitMsg.cpp
+
+- constant `const int MAX_DATA_BUFFER` idBitMsgDelta
+- method `bool idBitMsg::CheckOverflow( int numBits )`
+- method `bool idBitMsg::ReadDeltaDict( idDict &dict, const idDict *base ) const`
+- method `bool idBitMsg::WriteDeltaDict( const idDict &dict, const idDict *base )`
+- method `byte *idBitMsg::GetByteSpace( int length )`
+- method `idBitMsg::idBitMsg( void )`
+- method `int idBitMsg::ReadBits( int numBits ) const` If the number of bits is negative a sign is included.
+- method `int idBitMsg::ReadData( void *data, int length ) const`
+- method `int idBitMsg::ReadDelta( int oldValue, int numBits ) const`
+- method `int idBitMsg::ReadDeltaByteCounter( int oldValue ) const`
+- method `int idBitMsg::ReadDeltaIntCounter( int oldValue ) const`
+- method `int idBitMsg::ReadDeltaShortCounter( int oldValue ) const`
+- method `int idBitMsg::ReadString( char *buffer, int bufferSize ) const`
+- method `static idVec3 idBitMsg::BitsToDir( int bits, int numBits )`
+- method `static int idBitMsg::DirToBits( const idVec3 &dir, int numBits )`
+- method `void idBitMsg::ReadNetadr( netadr_t *adr ) const`
+- method `void idBitMsg::WriteBits( int value, int numBits )` If the number of bits is negative a sign is included.
+- method `void idBitMsg::WriteData( const void *data, int length )`
+- method `void idBitMsg::WriteDelta( int oldValue, int newValue, int numBits )`
+- method `void idBitMsg::WriteDeltaByteCounter( int oldValue, int newValue )`
+- method `void idBitMsg::WriteDeltaIntCounter( int oldValue, int newValue )`
+- method `void idBitMsg::WriteDeltaShortCounter( int oldValue, int newValue )`
+- method `void idBitMsg::WriteNetadr( const netadr_t adr )`
+- method `void idBitMsg::WriteString( const char *s, int maxLength, bool make7Bit )`
+- method `int idBitMsgDelta::ReadBits( int numBits ) const`
+- method `int idBitMsgDelta::ReadDelta( int oldValue, int numBits ) const`
+- method `int idBitMsgDelta::ReadDeltaByteCounter( int oldValue ) const`
+- method `int idBitMsgDelta::ReadDeltaIntCounter( int oldValue ) const`
+- method `int idBitMsgDelta::ReadDeltaShortCounter( int oldValue ) const`
+- method `void idBitMsgDelta::ReadData( void *data, int length ) const`
+- method `void idBitMsgDelta::ReadDict( idDict &dict )`
+- method `void idBitMsgDelta::ReadString( char *buffer, int bufferSize ) const`
+- method `void idBitMsgDelta::WriteBits( int value, int numBits )`
+- method `void idBitMsgDelta::WriteData( const void *data, int length )`
+- method `void idBitMsgDelta::WriteDelta( int oldValue, int newValue, int numBits )`
+- method `void idBitMsgDelta::WriteDeltaByteCounter( int oldValue, int newValue )`
+- method `void idBitMsgDelta::WriteDeltaIntCounter( int oldValue, int newValue )`
+- method `void idBitMsgDelta::WriteDeltaShortCounter( int oldValue, int newValue )`
+- method `void idBitMsgDelta::WriteDict( const idDict &dict )`
+- method `void idBitMsgDelta::WriteString( const char *s, int maxLength )`
+
+## neo/idlib/BitMsg.h
+
+- class `class idBitMsg` Handles byte ordering and avoids alignment errors. Allows concurrent writing and reading. The data set with Init is never freed.
+- method `bool idBitMsg::IsOverflowed( void ) const` returns true if the message was overflowed
+- method `byte *idBitMsg::GetData( void )` get data for writing
+- method `const byte *idBitMsg::GetData( void ) const` get data for reading
+- method `float idBitMsg::ReadAngle16( void ) const`
+- method `float idBitMsg::ReadAngle8( void ) const`
+- method `float idBitMsg::ReadDeltaFloat( float oldValue ) const`
+- method `float idBitMsg::ReadDeltaFloat( float oldValue, int exponentBits, int mantissaBits ) const`
+- method `float idBitMsg::ReadFloat( int exponentBits, int mantissaBits ) const`
+- method `float idBitMsg::ReadFloat( void ) const`
+- method `idBitMsg::~idBitMsg( void )`
+- method `idVec3 idBitMsg::ReadDir( int numBits ) const`
+- method `int idBitMsg::GetMaxSize( void ) const` get the maximum message size
+- method `int idBitMsg::GetNumBitsRead( void ) const` returns number of bits read
+- method `int idBitMsg::GetNumBitsWritten( void ) const` returns number of bits written
+- method `int idBitMsg::GetReadBit( void ) const` get current read bit
+- method `int idBitMsg::GetReadCount( void ) const` bytes read so far
+- method `int idBitMsg::GetRemaingData( void ) const` number of bytes left to read
+- method `int idBitMsg::GetRemainingReadBits( void ) const` number of bits left to read
+- method `int idBitMsg::GetRemainingSpace( void ) const` space left in bytes
+- method `int idBitMsg::GetRemainingWriteBits( void ) const` space left in bits for writing
+- method `int idBitMsg::GetSize( void ) const` size of the message in bytes
+- method `int idBitMsg::GetWriteBit( void ) const` get current write bit
+- method `int idBitMsg::ReadByte( void ) const`
+- method `int idBitMsg::ReadChar( void ) const`
+- method `int idBitMsg::ReadDeltaByte( int oldValue ) const`
+- method `int idBitMsg::ReadDeltaChar( int oldValue ) const`
+- method `int idBitMsg::ReadDeltaInt( int oldValue ) const`
+- method `int idBitMsg::ReadDeltaShort( int oldValue ) const`
+- method `int idBitMsg::ReadInt( void ) const`
+- method `int idBitMsg::ReadShort( void ) const`
+- method `int idBitMsg::ReadUShort( void ) const`
+- method `void idBitMsg::BeginReading( void ) const` begin reading.
+- method `void idBitMsg::BeginWriting( void )` begin writing
+- method `void idBitMsg::Init( byte *data, int length )`
+- method `void idBitMsg::Init( const byte *data, int length )`
+- method `void idBitMsg::ReadByteAlign( void ) const` read up to the next byte boundary
+- method `void idBitMsg::RestoreReadState( int c, int b )` restore the read state
+- method `void idBitMsg::RestoreWriteState( int s, int b )` restore the write state
+- method `void idBitMsg::SaveReadState( int &c, int &b ) const` save the read state
+- method `void idBitMsg::SaveWriteState( int &s, int &b ) const` save the write state
+- method `void idBitMsg::SetAllowOverflow( bool set )` generate error if not set and message is overflowed
+- method `void idBitMsg::SetReadBit( int bit )` set current read bit
+- method `void idBitMsg::SetReadCount( int bytes )` set the number of bytes and bits read
+- method `void idBitMsg::SetSize( int size )` set the message size
+- method `void idBitMsg::SetWriteBit( int bit )` set current write bit
+- method `void idBitMsg::WriteAngle16( float f )`
+- method `void idBitMsg::WriteAngle8( float f )`
+- method `void idBitMsg::WriteByte( int c )`
+- method `void idBitMsg::WriteByteAlign( void )` write up to the next byte boundary
+- method `void idBitMsg::WriteChar( int c )`
+- method `void idBitMsg::WriteDeltaByte( int oldValue, int newValue )`
+- method `void idBitMsg::WriteDeltaChar( int oldValue, int newValue )`
+- method `void idBitMsg::WriteDeltaFloat( float oldValue, float newValue )`
+- method `void idBitMsg::WriteDeltaFloat( float oldValue, float newValue, int exponentBits, int mantissaBits )`
+- method `void idBitMsg::WriteDeltaInt( int oldValue, int newValue )`
+- method `void idBitMsg::WriteDeltaShort( int oldValue, int newValue )`
+- method `void idBitMsg::WriteDir( const idVec3 &dir, int numBits )`
+- method `void idBitMsg::WriteFloat( float f )`
+- method `void idBitMsg::WriteFloat( float f, int exponentBits, int mantissaBits )`
+- method `void idBitMsg::WriteInt( int c )`
+- method `void idBitMsg::WriteShort( int c )`
+- method `void idBitMsg::WriteUShort( int c )`
+- member `bool idBitMsg::allowOverflow` if false, generate an error when the message is overflowed
+- member `bool idBitMsg::overflowed` set to true if the buffer size failed (with allowOverflow set)
+- member `byte *idBitMsg::writeData` pointer to data for writing
+- member `const byte *idBitMsg::readData` pointer to data for reading
+- member `int idBitMsg::curSize` current size of message in bytes
+- member `int idBitMsg::maxSize` maximum size of message in bytes
+- member `int idBitMsg::readBit` number of bits read from the last read byte
+- member `int idBitMsg::readCount` number of bytes read so far
+- member `int idBitMsg::writeBit` number of bits written to the last written byte
+- class `class idBitMsgDelta`
+- method `bool idBitMsgDelta::HasChanged( void ) const`
+- method `float idBitMsgDelta::ReadAngle16( void ) const`
+- method `float idBitMsgDelta::ReadAngle8( void ) const`
+- method `float idBitMsgDelta::ReadDeltaFloat( float oldValue ) const`
+- method `float idBitMsgDelta::ReadDeltaFloat( float oldValue, int exponentBits, int mantissaBits ) const`
+- method `float idBitMsgDelta::ReadFloat( int exponentBits, int mantissaBits ) const`
+- method `float idBitMsgDelta::ReadFloat( void ) const`
+- method `idBitMsgDelta::idBitMsgDelta( void )`
+- method `idBitMsgDelta::~idBitMsgDelta( void )`
+- method `idVec3 idBitMsgDelta::ReadDir( int numBits ) const`
+- method `int idBitMsgDelta::ReadByte( void ) const`
+- method `int idBitMsgDelta::ReadChar( void ) const`
+- method `int idBitMsgDelta::ReadDeltaByte( int oldValue ) const`
+- method `int idBitMsgDelta::ReadDeltaChar( int oldValue ) const`
+- method `int idBitMsgDelta::ReadDeltaInt( int oldValue ) const`
+- method `int idBitMsgDelta::ReadDeltaShort( int oldValue ) const`
+- method `int idBitMsgDelta::ReadInt( void ) const`
+- method `int idBitMsgDelta::ReadShort( void ) const`
+- method `int idBitMsgDelta::ReadUShort( void ) const`
+- method `void idBitMsgDelta::Init( const idBitMsg *base, idBitMsg *newBase, const idBitMsg *delta )`
+- method `void idBitMsgDelta::Init( const idBitMsg *base, idBitMsg *newBase, idBitMsg *delta )`
+- method `void idBitMsgDelta::WriteAngle16( float f )`
+- method `void idBitMsgDelta::WriteAngle8( float f )`
+- method `void idBitMsgDelta::WriteByte( int c )`
+- method `void idBitMsgDelta::WriteChar( int c )`
+- method `void idBitMsgDelta::WriteDeltaByte( int oldValue, int newValue )`
+- method `void idBitMsgDelta::WriteDeltaChar( int oldValue, int newValue )`
+- method `void idBitMsgDelta::WriteDeltaFloat( float oldValue, float newValue )`
+- method `void idBitMsgDelta::WriteDeltaFloat( float oldValue, float newValue, int exponentBits, int mantissaBits )`
+- method `void idBitMsgDelta::WriteDeltaInt( int oldValue, int newValue )`
+- method `void idBitMsgDelta::WriteDeltaShort( int oldValue, int newValue )`
+- method `void idBitMsgDelta::WriteDir( const idVec3 &dir, int numBits )`
+- method `void idBitMsgDelta::WriteFloat( float f )`
+- method `void idBitMsgDelta::WriteFloat( float f, int exponentBits, int mantissaBits )`
+- method `void idBitMsgDelta::WriteInt( int c )`
+- method `void idBitMsgDelta::WriteShort( int c )`
+- method `void idBitMsgDelta::WriteUShort( int c )`
+- member `bool idBitMsgDelta::changed` true if the new base is different from the base
+- member `const idBitMsg *idBitMsgDelta::base` base
+- member `const idBitMsg *idBitMsgDelta::readDelta` delta from base to new base for reading
+- member `idBitMsg *idBitMsgDelta::newBase` new base
+- member `idBitMsg *idBitMsgDelta::writeDelta` delta from base to new base for writing
+
+## neo/idlib/CmdArgs.cpp
+
+- method `const char **idCmdArgs::GetArgs( int *argc )`
+- method `const char *idCmdArgs::Args( int start, int end, bool escapeArgs ) const` Returns a single string containing argv(start) to argv(end) escapeArgs is a fugly way to put the string back into a state ready to tokenize again
+- method `void idCmdArgs::AppendArg( const char *text )`
+- method `void idCmdArgs::TokenizeString( const char *text, bool keepAsStrings )` Takes a null terminated string and breaks the string up into arg tokens. Does not need to be /n terminated. Set keepAsStrings to true to only seperate tokens from whitespace and comments, ignoring punctuation
+- method `void idCmdArgs::operator=( const idCmdArgs &args )`
+
+## neo/idlib/CmdArgs.h
+
+- class `class idCmdArgs` Command arguments.
+- method `const char *idCmdArgs::Argv( int arg ) const` will return an empty string, not NULL if arg >= argc.
+- method `idCmdArgs::idCmdArgs( const char *text, bool keepAsStrings )`
+- method `idCmdArgs::idCmdArgs( void )`
+- method `int idCmdArgs::Argc( void ) const` The functions that execute commands get their parameters with these functions.
+- method `void idCmdArgs::Clear( void )`
+- member `char *[64] idCmdArgs::argv` points into tokenized
+- member `char[2048] idCmdArgs::tokenized` will have 0 bytes inserted
+- member `int idCmdArgs::argc` number of arguments
+- constant `static const int idCmdArgs::MAX_COMMAND_ARGS`
+- constant `static const int idCmdArgs::MAX_COMMAND_STRING`
+
+## neo/idlib/Dict.cpp
+
+- function `int KeyCompare( const idKeyValue *a, const idKeyValue *b )`
+- function `int idListSortCompare( const idPoolStr *const *a, const idPoolStr *const *b )` NOTE: the const wonkyness is required to make msvc happy
+- function `static idStr ReadString( idFile *f )`
+- function `static void WriteString( const char *s, idFile *f )`
+- method `bool idDict::GetAngles( const char *key, const char *defaultString, idAngles &out ) const`
+- method `bool idDict::GetBool( const char *key, const char *defaultString, bool &out ) const`
+- method `bool idDict::GetFloat( const char *key, const char *defaultString, float &out ) const`
+- method `bool idDict::GetInt( const char *key, const char *defaultString, int &out ) const`
+- method `bool idDict::GetMatrix( const char *key, const char *defaultString, idMat3 &out ) const`
+- method `bool idDict::GetVec2( const char *key, const char *defaultString, idVec2 &out ) const`
+- method `bool idDict::GetVec4( const char *key, const char *defaultString, idVec4 &out ) const`
+- method `bool idDict::GetVector( const char *key, const char *defaultString, idVec3 &out ) const`
+- method `bool idDict::Parse( idParser &parser )` parse dict from parser
+- method `const char *idDict::RandomPrefix( const char *prefix, idRandom &random ) const` randomly chooses one of the key/value pairs with the given key prefix and returns it's value
+- method `const idKeyValue *idDict::FindKey( const char *key ) const` returns the key/value pair with the given key returns NULL if the key/value pair does not exist
+- method `const idKeyValue *idDict::MatchPrefix( const char *prefix, const idKeyValue *lastMatch ) const` finds the next key/value pair with the given key prefix. lastMatch can be used to do additional searches past the first match.
+- method `idDict &idDict::operator=( const idDict &other )` clear existing key/value pairs and copy all key/value pairs from other
+- method `int idDict::Checksum( void ) const` returns a unique checksum for this dictionary's content
+- method `int idDict::FindKeyIndex( const char *key ) const` returns the index to the key/value pair with the given key returns -1 if the key/value pair does not exist
+- method `size_t idDict::Allocated( void ) const`
+- method `static void idDict::Init( void )`
+- method `static void idDict::ListKeys_f( const idCmdArgs &args )`
+- method `static void idDict::ListValues_f( const idCmdArgs &args )`
+- method `static void idDict::ShowMemoryUsage_f( const idCmdArgs &args )`
+- method `static void idDict::Shutdown( void )`
+- method `void idDict::Clear( void )` clear dict freeing up memory
+- method `void idDict::Copy( const idDict &other )` copy all key value pairs without removing existing key/value pairs not present in the other dict
+- method `void idDict::Delete( const char *key )` delete the key/value pair with the given key
+- method `void idDict::Print( void ) const` print the dict
+- method `void idDict::ReadFromFileHandle( idFile *f )`
+- method `void idDict::Set( const char *key, const char *value )`
+- method `void idDict::SetDefaults( const idDict *dict )` copy key/value pairs from other dict not present in this dict
+- method `void idDict::TransferKeyValues( idDict &other )` clear existing key/value pairs and transfer key/value pairs from other
+- method `void idDict::WriteToFileHandle( idFile *f ) const`
+
+## neo/idlib/Dict.h
+
+- class `class idDict`
+- method `bool idDict::GetBool( const char *key, const char *defaultString ) const`
+- method `bool idDict::GetString( const char *key, const char *defaultString, const char **out ) const`
+- method `bool idDict::GetString( const char *key, const char *defaultString, idStr &out ) const`
+- method `const char *idDict::GetString( const char *key, const char *defaultString ) const` these return default values of 0.0, 0 and false
+- method `const idKeyValue *idDict::GetKeyVal( int index ) const`
+- method `float idDict::GetFloat( const char *key, const char *defaultString ) const`
+- method `idAngles idDict::GetAngles( const char *key, const char *defaultString ) const`
+- method `idDict::idDict( const idDict &other )` allow declaration with assignment
+- method `idDict::idDict( void )`
+- method `idDict::~idDict( void )`
+- method `idMat3 idDict::GetMatrix( const char *key, const char *defaultString ) const`
+- method `idVec2 idDict::GetVec2( const char *key, const char *defaultString ) const`
+- method `idVec3 idDict::GetVector( const char *key, const char *defaultString ) const`
+- method `idVec4 idDict::GetVec4( const char *key, const char *defaultString ) const`
+- method `int idDict::GetInt( const char *key, const char *defaultString ) const`
+- method `int idDict::GetNumKeyVals( void ) const`
+- method `size_t idDict::Size( void ) const`
+- method `void idDict::SetAngles( const char *key, const idAngles &val )`
+- method `void idDict::SetBool( const char *key, bool val )`
+- method `void idDict::SetFloat( const char *key, float val )`
+- method `void idDict::SetGranularity( int granularity )` set the granularity for the index
+- method `void idDict::SetHashSize( int hashSize )` set hash size
+- method `void idDict::SetInt( const char *key, int val )`
+- method `void idDict::SetMatrix( const char *key, const idMat3 &val )`
+- method `void idDict::SetVec2( const char *key, const idVec2 &val )`
+- method `void idDict::SetVec4( const char *key, const idVec4 &val )`
+- method `void idDict::SetVector( const char *key, const idVec3 &val )`
+- variable `static idStrPool idDict::globalKeys`
+- variable `static idStrPool idDict::globalValues`
+- member `idHashIndex idDict::argHash`
+- member `idList<idKeyValue> idDict::args`
+- class `class idKeyValue` Key/value dictionary This is a dictionary class that tracks an arbitrary number of key / value pair combinations. It is used for map entity spawning, GUI state management, and other things. Keys are compared case-insensitive. Does not allocate memory until the first key/value pair is added.
+- method `bool idKeyValue::operator==( const idKeyValue &kv ) const`
+- method `const idStr &idKeyValue::GetKey( void ) const`
+- method `const idStr &idKeyValue::GetValue( void ) const`
+- method `size_t idKeyValue::Allocated( void ) const`
+- method `size_t idKeyValue::Size( void ) const`
+- member `const idPoolStr *idKeyValue::key`
+- member `const idPoolStr *idKeyValue::value`
+
+## neo/idlib/Heap.cpp
+
+- function `char *Mem_CopyString( const char *in )`
+- function `void *Mem_Alloc( const int size )`
+- function `void *Mem_Alloc16( const int size )`
+- function `void *Mem_ClearedAlloc( const int size )`
+- function `void Mem_AllocDefragBlock( void )` Mem_ClearedAlloc
+- function `void Mem_ClearFrameStats( void )`
+- function `void Mem_DumpCompressed_f( const class idCmdArgs &args )`
+- function `void Mem_Dump_f( const class idCmdArgs &args )`
+- function `void Mem_EnableLeakTest( const char *name )`
+- function `void Mem_Free( void *ptr )`
+- function `void Mem_Free16( void *ptr )`
+- function `void Mem_GetFrameStats( memoryStats_t &allocs, memoryStats_t &frees )`
+- function `void Mem_GetStats( memoryStats_t &stats )`
+- function `void Mem_Init( void )`
+- function `void Mem_Shutdown( void )`
+- function `void Mem_UpdateAllocStats( int size )`
+- function `void Mem_UpdateFreeStats( int size )`
+- function `void Mem_UpdateStats( memoryStats_t &stats, int size )`
+- variable `static idAtomicPtr_t mem_heapLock`
+- variable `static idHeap *mem_heap`
+- variable `static memoryStats_t mem_frame_allocs`
+- variable `static memoryStats_t mem_frame_frees`
+- variable `static memoryStats_t mem_total_allocs`
+- macro `#define ALIGN_SIZE( bytes )`
+- macro `#define LARGE_HEADER_SIZE`
+- macro `#define MEDIUM_HEADER_SIZE`
+- macro `#define MEDIUM_SMALLEST_SIZE`
+- macro `#define SMALL_ALIGN( bytes )`
+- macro `#define SMALL_HEADER_SIZE`
+- macro `#define USE_LIBC_MALLOC`
+- class `class idHeap`
+- method `dword idHeap::Msize( void *p )` returns size of allocated memory block p = pointer to memory block Notes: size may not be the same as the size in the original allocation request (due to block alignment reasons).
+- method `idHeap::idHeap( void )`
+- method `idHeap::~idHeap( void )` returns all allocated memory back to OS
+- method `page_s *idHeap::AllocatePage( dword bytes )` allocates memory from the OS bytes = page size in bytes returns pointer to page
+- method `void *idHeap::Allocate( const dword bytes )` allocate memory
+- method `void *idHeap::Allocate16( const dword bytes )` allocate 16 byte aligned memory
+- method `void *idHeap::LargeAllocate( dword bytes )` allocates a block of memory from the operating system bytes = number of bytes to allocate returns pointer to allocated memory
+- method `void *idHeap::MediumAllocate( dword bytes )` allocate memory (256-32768 bytes) from medium heap manager bytes = number of bytes to allocate returns pointer to allocated memory
+- method `void *idHeap::MediumAllocateFromPage( idHeap::page_s *p, dword sizeNeeded )` performs allocation using the medium heap manager from a given page p = page sizeNeeded = # of bytes needed returns pointer to allocated memory
+- method `void *idHeap::SmallAllocate( dword bytes )` allocate memory (1-255 bytes) from the small heap manager bytes = number of bytes to allocate returns pointer to allocated memory
+- method `void idHeap::AllocDefragBlock( void )` hack for huge renderbumps
+- method `void idHeap::Dump( void )` dump contents of the heap
+- method `void idHeap::Free( void *p )` free memory
+- method `void idHeap::Free16( void *p )` free 16 byte aligned memory
+- method `void idHeap::FreePage( idHeap::page_s *p )` frees a page back to the operating system p = pointer to page
+- method `void idHeap::FreePageReal( idHeap::page_s *p )` frees page to be used by the OS p = page to free
+- method `void idHeap::Init( void )` initialize
+- method `void idHeap::LargeFree( void *ptr )` frees a block of memory allocated by the 'large memory allocator' p = pointer to allocated memory
+- method `void idHeap::MediumFree( void *ptr )` frees a block allocated by the medium heap manager ptr = pointer to data block
+- method `void idHeap::ReleaseSwappedPages( void )` releases the swap page to OS
+- method `void idHeap::SmallFree( void *ptr )` frees a block of memory allocated by SmallAllocate() call data = pointer to block of memory
+- member `dword idHeap::OSAllocs` number of allocs made to the OS
+- member `dword idHeap::pageRequests` page requests
+- member `dword idHeap::pageSize` size of one alloc page in bytes
+- member `dword idHeap::pagesAllocated` number of pages currently allocated
+- member `dword idHeap::smallCurPageOffset` byte offset in current page
+- member `int idHeap::c_heapAllocRunningCount`
+- member `page_s *idHeap::largeFirstUsedPage` first page used by the large heap manager
+- member `page_s *idHeap::mediumFirstFreePage` first partially free page
+- member `page_s *idHeap::mediumFirstUsedPage` completely used page
+- member `page_s *idHeap::mediumLastFreePage` last partially free page
+- member `page_s *idHeap::smallCurPage` current page for small allocations
+- member `page_s *idHeap::smallFirstUsedPage` first used page of the small heap manager
+- member `page_s *idHeap::swapPage`
+- member `void *[33] idHeap::smallFirstFree` variables small heap allocator lists (for allocs of 1-255 bytes)
+- member `void *idHeap::defragBlock` a single huge block that can be allocated
+- constant `idHeap::ALIGN = 8` memory alignment in bytes
+- constant `idHeap::INVALID_ALLOC = 221`
+- constant `idHeap::LARGE_ALLOC = 204` large allocaction
+- constant `idHeap::MEDIUM_ALLOC = 187` medium allocaction
+- constant `idHeap::SMALL_ALLOC = 170` small allocation
+- struct `struct idHeap::mediumHeapEntry_s`
+- member `dword idHeap::mediumHeapEntry_s::freeBlock` non-zero if free block
+- member `dword idHeap::mediumHeapEntry_s::size` size of block
+- member `mediumHeapEntry_s *idHeap::mediumHeapEntry_s::next` next block
+- member `mediumHeapEntry_s *idHeap::mediumHeapEntry_s::nextFree` next free block
+- member `mediumHeapEntry_s *idHeap::mediumHeapEntry_s::prev` previous block
+- member `mediumHeapEntry_s *idHeap::mediumHeapEntry_s::prevFree` previous free block
+- member `page_s *idHeap::mediumHeapEntry_s::page` pointer to page
+- struct `struct idHeap::page_s` allocation page
+- member `dword idHeap::page_s::dataSize` number of bytes of memory 'data' points to
+- member `dword idHeap::page_s::largestFree` this data used by the medium-size heap manager
+- member `page_s *idHeap::page_s::next` next free page in same page manager
+- member `page_s *idHeap::page_s::prev` used only when allocated
+- member `void *idHeap::page_s::data` data pointer to allocated memory
+- member `void *idHeap::page_s::firstFree` pointer to first free entry
+- class `class idScopedHeapLock` Holds the heap for as long as it is in scope.
+- method `idScopedHeapLock::idScopedHeapLock( void )`
+- method `idScopedHeapLock::~idScopedHeapLock( void )`
+
+## neo/idlib/Heap.h
+
+- typedef `typedef struct memoryStats_t memoryStats_t` Memory Management This is a replacement for the compiler heap code (i.e. "C" malloc() and free() calls). On average 2.5-3.0 times faster than MSVC malloc()/free(). Worst case performance is 1.65 times faster and best case > 70 times.
+- function `void Mem_FreeA( void *ptr, bool onStack )` free memory allocated with Mem_MallocA()
+- macro `#define ID_DEBUG_NEW`
+- macro `#define Mem_Alloc( size )`
+- macro `#define Mem_Alloc16( size )`
+- macro `#define Mem_ClearedAlloc( size )`
+- macro `#define Mem_CopyString( s )`
+- macro `#define Mem_Free( ptr )`
+- macro `#define Mem_Free16( ptr )`
+- macro `#define Mem_MallocA( SIZE, ON_STACK )` allocate SIZE bytes, aligned to 16 bytes - possibly on the stack (like _alloca16()) if it's too big (> ID_MAX_ALLOCA_SIZE, 1MB), it gets allocated on the Heap instead. ON_STACK should be a bool and will be set to true if it was allocated on the stack and false if it was allocated on the heap. if ON_STACK is false, you must free this with Mem_FreeA() or Mem_Free16()! (just pass your ON_STACK ...
+- macro `#define new`
+- class `class idBlockAlloc` Block based allocator for fixed size objects. All objects of the 'type' are properly constructed. However, the constructor is not called for re-used objects.
+- typedef `typedef struct block_s idBlockAlloc::block_t`
+- typedef `typedef struct element_s idBlockAlloc::element_t`
+- method `idBlockAlloc::idBlockAlloc<type, blockSize>( void )`
+- method `idBlockAlloc::~idBlockAlloc<type, blockSize>( void )`
+- method `int idBlockAlloc::GetAllocCount( void ) const`
+- method `int idBlockAlloc::GetFreeCount( void ) const`
+- method `int idBlockAlloc::GetTotalCount( void ) const`
+- method `type *idBlockAlloc::Alloc( void )`
+- method `void idBlockAlloc::Free( type *element )`
+- method `void idBlockAlloc::Shutdown( void )`
+- member `block_t *idBlockAlloc::blocks`
+- member `element_t *idBlockAlloc::free`
+- member `int idBlockAlloc::active`
+- member `int idBlockAlloc::total`
+- struct `struct idBlockAlloc::block_s`
+- member `element_t[blockSize] idBlockAlloc::block_s::elements`
+- member `struct block_s *idBlockAlloc::block_s::next`
+- struct `struct idBlockAlloc::element_s`
+- member `struct element_s *idBlockAlloc::element_s::next`
+- member `type idBlockAlloc::element_s::t`
+- class `class idDynamicAlloc` Dynamic allocator, simple wrapper for normal allocations which can be interchanged with idDynamicBlockAlloc. No constructor is called for the 'type'. Allocated blocks are always 16 byte aligned.
+- method `const char *idDynamicAlloc::CheckMemory( const type *ptr ) const`
+- method `idDynamicAlloc::idDynamicAlloc<type, baseBlockSize, minBlockSize>( void )`
+- method `idDynamicAlloc::~idDynamicAlloc<type, baseBlockSize, minBlockSize>( void )`
+- method `int idDynamicAlloc::GetBaseBlockMemory( void ) const`
+- method `int idDynamicAlloc::GetFreeBlockMemory( void ) const`
+- method `int idDynamicAlloc::GetNumBaseBlocks( void ) const`
+- method `int idDynamicAlloc::GetNumEmptyBaseBlocks( void ) const`
+- method `int idDynamicAlloc::GetNumFreeBlocks( void ) const`
+- method `int idDynamicAlloc::GetNumUsedBlocks( void ) const`
+- method `int idDynamicAlloc::GetUsedBlockMemory( void ) const`
+- method `type *idDynamicAlloc::Alloc( const int num )`
+- method `type *idDynamicAlloc::Resize( type *ptr, const int num )`
+- method `void idDynamicAlloc::Clear( void )`
+- method `void idDynamicAlloc::Free( type *ptr )`
+- method `void idDynamicAlloc::FreeEmptyBaseBlocks( void )`
+- method `void idDynamicAlloc::Init( void )`
+- method `void idDynamicAlloc::SetFixedBlocks( int numBlocks )`
+- method `void idDynamicAlloc::SetLockMemory( bool lock )`
+- method `void idDynamicAlloc::Shutdown( void )`
+- member `int idDynamicAlloc::numAllocs`
+- member `int idDynamicAlloc::numFrees`
+- member `int idDynamicAlloc::numResizes`
+- member `int idDynamicAlloc::numUsedBlocks` number of used blocks
+- member `int idDynamicAlloc::usedBlockMemory` total memory in used blocks
+- class `class idDynamicBlock`
+- method `bool idDynamicBlock::IsBaseBlock( void ) const`
+- method `int idDynamicBlock::GetSize( void ) const`
+- method `type *idDynamicBlock::GetMemory( void ) const`
+- method `void idDynamicBlock::SetSize( int s, bool isBaseBlock )`
+- member `idBTreeNode<idDynamicBlock<type>, int> *idDynamicBlock::node` node in the B-Tree with free blocks
+- member `idDynamicBlock<type> *idDynamicBlock::next` next memory block
+- member `idDynamicBlock<type> *idDynamicBlock::prev` previous memory block
+- member `int idDynamicBlock::size` size in bytes of the block
+- class `class idDynamicBlockAlloc`
+- method `bool idDynamicBlockAlloc::IsFreeBlock( const type *ptr ) const` a block that is freed twice gets two entries in the tree of free blocks. The first allocation takes one of them, the second one finds the other and crashes on it, long after the mistake and far from it.
+- method `const char *idDynamicBlockAlloc::CheckMemory( const type *ptr ) const`
+- method `idDynamicBlock<type> *idDynamicBlockAlloc::AllocInternal( const int num )`
+- method `idDynamicBlock<type> *idDynamicBlockAlloc::ResizeInternal( idDynamicBlock<type> *block, const int num )`
+- method `idDynamicBlockAlloc::idDynamicBlockAlloc<type, baseBlockSize, minBlockSize>( void )`
+- method `idDynamicBlockAlloc::~idDynamicBlockAlloc<type, baseBlockSize, minBlockSize>( void )`
+- method `int idDynamicBlockAlloc::GetBaseBlockMemory( void ) const`
+- method `int idDynamicBlockAlloc::GetFreeBlockMemory( void ) const`
+- method `int idDynamicBlockAlloc::GetNumBaseBlocks( void ) const`
+- method `int idDynamicBlockAlloc::GetNumEmptyBaseBlocks( void ) const`
+- method `int idDynamicBlockAlloc::GetNumFreeBlocks( void ) const`
+- method `int idDynamicBlockAlloc::GetNumUsedBlocks( void ) const`
+- method `int idDynamicBlockAlloc::GetUsedBlockMemory( void ) const`
+- method `type *idDynamicBlockAlloc::Alloc( const int num )`
+- method `type *idDynamicBlockAlloc::Resize( type *ptr, const int num )`
+- method `void idDynamicBlockAlloc::CheckMemory( void ) const`
+- method `void idDynamicBlockAlloc::Clear( void )`
+- method `void idDynamicBlockAlloc::Free( type *ptr )`
+- method `void idDynamicBlockAlloc::FreeEmptyBaseBlocks( void )`
+- method `void idDynamicBlockAlloc::FreeInternal( idDynamicBlock<type> *block )`
+- method `void idDynamicBlockAlloc::Init( void )`
+- method `void idDynamicBlockAlloc::LinkFreeInternal( idDynamicBlock<type> *block )`
+- method `void idDynamicBlockAlloc::SetFixedBlocks( int numBlocks )`
+- method `void idDynamicBlockAlloc::SetLockMemory( bool lock )`
+- method `void idDynamicBlockAlloc::Shutdown( void )`
+- method `void idDynamicBlockAlloc::UnlinkFreeInternal( idDynamicBlock<type> *block )`
+- member `bool idDynamicBlockAlloc::allowAllocs` allow base block allocations
+- member `bool idDynamicBlockAlloc::lockMemory` lock memory so it cannot get swapped out
+- member `idBTree<idDynamicBlock<type>, int, 4> idDynamicBlockAlloc::freeTree` B-Tree with free memory blocks
+- member `idDynamicBlock<type> *idDynamicBlockAlloc::firstBlock` first block in list in order of increasing address
+- member `idDynamicBlock<type> *idDynamicBlockAlloc::lastBlock` last block in list in order of increasing address
+- member `int idDynamicBlockAlloc::baseBlockMemory` total memory in base blocks
+- member `int idDynamicBlockAlloc::freeBlockMemory` total memory in free blocks
+- member `int idDynamicBlockAlloc::numAllocs`
+- member `int idDynamicBlockAlloc::numBaseBlocks` number of base blocks
+- member `int idDynamicBlockAlloc::numFreeBlocks` number of free blocks
+- member `int idDynamicBlockAlloc::numFrees`
+- member `int idDynamicBlockAlloc::numResizes`
+- member `int idDynamicBlockAlloc::numUsedBlocks` number of used blocks
+- member `int idDynamicBlockAlloc::usedBlockMemory` total memory in used blocks
+- struct `struct memoryStats_t` Memory Management This is a replacement for the compiler heap code (i.e. "C" malloc() and free() calls). On average 2.5-3.0 times faster than MSVC malloc()/free(). Worst case performance is 1.65 times faster and best case > 70 times.
+- member `int memoryStats_t::maxSize`
+- member `int memoryStats_t::minSize`
+- member `int memoryStats_t::num`
+- member `long long memoryStats_t::totalSize` DG: prevent overflows by using a 64bit int for totalSize
+
+## neo/idlib/LangDict.cpp
+
+- method `bool idLangDict::ExcludeString( const char *str ) const`
+- method `bool idLangDict::Load( const char *fileName, bool clear )`
+- method `const char *idLangDict::AddString( const char *str )`
+- method `const char *idLangDict::GetString( const char *str ) const`
+- method `const idLangKeyValue *idLangDict::GetKeyVal( int i ) const`
+- method `idLangDict::idLangDict( void )`
+- method `idLangDict::~idLangDict( void )`
+- method `int idLangDict::GetHashKey( const char *str ) const`
+- method `int idLangDict::GetNextId( void ) const`
+- method `int idLangDict::GetNumKeyVals( void ) const`
+- method `void idLangDict::AddKeyVal( const char *key, const char *val )` adds the value and key as passed (doesn't generate a "#str_xxxxx" key or ensure the key/value pair is unique)
+- method `void idLangDict::Clear( void )`
+- method `void idLangDict::Save( const char *fileName )`
+
+## neo/idlib/LangDict.h
+
+- class `class idLangDict`
+- method `void idLangDict::SetBaseID( int id )`
+- member `idHashIndex idLangDict::hash`
+- member `idList<idLangKeyValue> idLangDict::args`
+- member `int idLangDict::baseID`
+- class `class idLangKeyValue` Simple dictionary specifically for the localized string tables.
+- member `idStr idLangKeyValue::key`
+- member `idStr idLangKeyValue::value`
+
+## neo/idlib/Lexer.cpp
+
+- variable `int default_setup`
+- variable `int[256] default_punctuationtable`
+- variable `int[53] default_nextpunctuation`
+- variable `static const punctuation_t[53] default_punctuations` longer punctuations first
+- method `bool idLexer::HadError( void ) const` returns true if Error() was called with LEXFL_NOFATALERRORS or LEXFL_NOERRORS set
+- method `bool idLexer::ParseBool( void )` read a boolean
+- method `const char *idLexer::GetPunctuationFromId( int id )` returns a pointer to the punctuation with the given id
+- method `const char *idLexer::ParseBracedSection( idStr &out )` The next token should be an open brace. Parses until a matching close brace is found. Internal brace depths are properly skipped.
+- method `const char *idLexer::ParseBracedSectionExact( idStr &out, int tabs )` idParser::ParseBracedSection The next token should be an open brace. Parses until a matching close brace is found. Maintains exact characters between braces. FIXME: this should use ReadToken and replace the token white space with correct indents and newlines
+- method `const char *idLexer::ParseRestOfLine( idStr &out )` parse the rest of the line
+- method `const char *idLexer::ReadRestOfLine( idStr &out )` Returns the rest of the current line
+- method `float idLexer::ParseFloat( bool *errorFlag )` read a floating point number. If errorFlag is NULL, a non-numeric token will issue an Error(). If it isn't NULL, it will issue a Warning() and set *errorFlag = true
+- method `idLexer::idLexer( const char *filename, int flags, bool OSPath )`
+- method `idLexer::idLexer( const char *ptr, int length, const char *name, int flags )`
+- method `idLexer::idLexer( int flags )`
+- method `idLexer::idLexer( void )` constructor
+- method `idLexer::~idLexer( void )` destructor
+- method `int idLexer::CheckString( const char *str ) const`
+- method `int idLexer::CheckTokenString( const char *string )` returns true when the token is available
+- method `int idLexer::CheckTokenType( int type, int subtype, idToken *token )` returns true an reads the token when a token with the given type is available
+- method `int idLexer::EndOfFile( void )` returns true if at the end of the file
+- method `int idLexer::ExpectAnyToken( idToken *token )` expect a token
+- method `int idLexer::ExpectTokenString( const char *string )` expect a certain token, reads the token when available
+- method `int idLexer::ExpectTokenType( int type, int subtype, idToken *token )` expect a certain token type
+- method `int idLexer::GetLastWhiteSpace( idStr &whiteSpace ) const` retrieves the white space characters before the last read token
+- method `int idLexer::GetLastWhiteSpaceEnd( void ) const` returns end index into text buffer of last white space
+- method `int idLexer::GetLastWhiteSpaceStart( void ) const` returns start index into text buffer of last white space
+- method `int idLexer::GetPunctuationId( const char *p )` get the id for the given punctuation
+- method `int idLexer::LoadFile( const char *filename, bool OSPath )` load a script from the given file at the given offset with the given length
+- method `int idLexer::LoadMemory( const char *ptr, int length, const char *name, int startLine )` load a script from the given memory with the given length and a specified line offset, so source strings extracted from a file can still refer to proper line numbers in the file NOTE: the ptr is expected to point at a valid C string: ptr[length] == '\0'
+- method `int idLexer::NumLinesCrossed( void )`
+- method `int idLexer::Parse1DMatrix( int x, float *m )` parse matrices with floats
+- method `int idLexer::Parse2DMatrix( int y, int x, float *m )`
+- method `int idLexer::Parse3DMatrix( int z, int y, int x, float *m )`
+- method `int idLexer::ParseInt( void )` read a signed integer
+- method `int idLexer::PeekTokenString( const char *string )` returns true if the next token equals the given string but does not remove the token from the source
+- method `int idLexer::PeekTokenType( int type, int subtype, idToken *token )` returns true if the next token equals the given type but does not remove the token from the source
+- method `int idLexer::ReadEscapeCharacter( char *ch )`
+- method `int idLexer::ReadName( idToken *token )`
+- method `int idLexer::ReadNumber( idToken *token )`
+- method `int idLexer::ReadPunctuation( idToken *token )`
+- method `int idLexer::ReadString( idToken *token, int quote )` Escape characters are interpretted. Reads two strings with only a white space between them as one string.
+- method `int idLexer::ReadToken( idToken *token )` read a token
+- method `int idLexer::ReadTokenOnLine( idToken *token )` read a token only if on the same line
+- method `int idLexer::ReadWhiteSpace( void )` Reads spaces, tabs, C-like comments etc. When a newline character is found the scripts line counter is increased.
+- method `int idLexer::SkipBracedSection( bool parseFirstBrace )` Skips until a matching close brace is found. Internal brace depths are properly skipped.
+- method `int idLexer::SkipRestOfLine( void )` skip the rest of the current line
+- method `int idLexer::SkipUntilString( const char *string )` skip tokens until the given token string is read
+- method `static void idLexer::SetBaseFolder( const char *path )` set the base folder to load files from
+- method `void idLexer::CreatePunctuationTable( const punctuation_t *punctuations )`
+- method `void idLexer::Error( const char *str )` print an error message
+- method `void idLexer::FreeSource( void )` free the script
+- method `void idLexer::Reset( void )` reset the lexer
+- method `void idLexer::SetPunctuations( const punctuation_t *p )` set an array with punctuations, NULL restores default C/C++ set, see default_punctuations for an example
+- method `void idLexer::UnreadToken( const idToken *token )` unread the given token
+- method `void idLexer::Warning( const char *str )` print a warning message
+
+## neo/idlib/Lexer.h
+
+- enum `enum lexerFlags_t` lexer flags
+- typedef `typedef enum lexerFlags_t lexerFlags_t` lexer flags
+- typedef `typedef struct punctuation_s punctuation_t` punctuation
+- constant `LEXFL_ALLOWBACKSLASHSTRINGCONCAT = 4096` allow multiple strings seperated by '\' to be concatenated
+- constant `LEXFL_ALLOWFLOATEXCEPTIONS = 1024` allow float exceptions like 1.#INF or 1.#IND to be parsed
+- constant `LEXFL_ALLOWIPADDRESSES = 512` allow ip addresses to be parsed as numbers
+- constant `LEXFL_ALLOWMULTICHARLITERALS = 2048` allow multi character literals
+- constant `LEXFL_ALLOWNUMBERNAMES = 256` allow names to start with a number
+- constant `LEXFL_ALLOWPATHNAMES = 128` allow path seperators in names
+- constant `LEXFL_NOBASEINCLUDES = 64` don't include files embraced with &lt; >
+- constant `LEXFL_NODOLLARPRECOMPILE = 32` don't use the $ sign for precompilation
+- constant `LEXFL_NOERRORS = 1` don't print any errors
+- constant `LEXFL_NOFATALERRORS = 4` errors aren't fatal
+- constant `LEXFL_NOSTRINGCONCAT = 8` multiple strings seperated by whitespaces are not concatenated
+- constant `LEXFL_NOSTRINGESCAPECHARS = 16` no escape characters inside strings
+- constant `LEXFL_NOWARNINGS = 2` don't print any warnings
+- constant `LEXFL_ONLYSTRINGS = 8192` parse as whitespace deliminated strings (quoted strings keep quotes)
+- macro `#define P_ADD`
+- macro `#define P_ADD_ASSIGN`
+- macro `#define P_ASSIGN`
+- macro `#define P_BACKSLASH`
+- macro `#define P_BIN_AND`
+- macro `#define P_BIN_AND_ASSIGN`
+- macro `#define P_BIN_NOT`
+- macro `#define P_BIN_OR`
+- macro `#define P_BIN_OR_ASSIGN`
+- macro `#define P_BIN_XOR`
+- macro `#define P_BIN_XOR_ASSIGN`
+- macro `#define P_BRACECLOSE`
+- macro `#define P_BRACEOPEN`
+- macro `#define P_COLON`
+- macro `#define P_COMMA`
+- macro `#define P_CPP1`
+- macro `#define P_CPP2`
+- macro `#define P_DEC`
+- macro `#define P_DIV`
+- macro `#define P_DIV_ASSIGN`
+- macro `#define P_DOLLAR`
+- macro `#define P_INC`
+- macro `#define P_LOGIC_AND`
+- macro `#define P_LOGIC_EQ`
+- macro `#define P_LOGIC_GEQ`
+- macro `#define P_LOGIC_GREATER`
+- macro `#define P_LOGIC_LEQ`
+- macro `#define P_LOGIC_LESS`
+- macro `#define P_LOGIC_NOT`
+- macro `#define P_LOGIC_OR`
+- macro `#define P_LOGIC_UNEQ`
+- macro `#define P_LSHIFT`
+- macro `#define P_LSHIFT_ASSIGN`
+- macro `#define P_MOD`
+- macro `#define P_MOD_ASSIGN`
+- macro `#define P_MUL`
+- macro `#define P_MUL_ASSIGN`
+- macro `#define P_PARENTHESESCLOSE`
+- macro `#define P_PARENTHESESOPEN`
+- macro `#define P_PARMS`
+- macro `#define P_POINTERREF`
+- macro `#define P_PRECOMP`
+- macro `#define P_PRECOMPMERGE`
+- macro `#define P_QUESTIONMARK`
+- macro `#define P_REF`
+- macro `#define P_RSHIFT`
+- macro `#define P_RSHIFT_ASSIGN` punctuation ids
+- macro `#define P_SEMICOLON`
+- macro `#define P_SQBRACKETCLOSE`
+- macro `#define P_SQBRACKETOPEN`
+- macro `#define P_SUB`
+- macro `#define P_SUB_ASSIGN`
+- class `class idLexer`
+- method `const char *idLexer::GetFileName( void )` returns the current filename
+- method `const int idLexer::GetFileOffset( void )` get offset in script
+- method `const int idLexer::GetLineNum( void )` returns the current line number
+- method `const time_t idLexer::GetFileTime( void )` get file time
+- method `int idLexer::GetFlags( void )` get lexer flags
+- method `int idLexer::IsLoaded( void )` returns true if a script is loaded
+- method `int idLexer::ReadPrimitive( idToken *token )`
+- method `void idLexer::SetFlags( int flags )` set lexer flags
+- variable `static char[256] idLexer::baseFolder` base folder to load files from
+- member `bool idLexer::hadError` set by idLexer::Error, even if the error is supressed
+- member `const char *idLexer::buffer` buffer containing the script
+- member `const char *idLexer::end_p` pointer to the end of the script
+- member `const char *idLexer::lastScript_p` script pointer before reading token
+- member `const char *idLexer::script_p` current pointer in the script
+- member `const char *idLexer::whiteSpaceEnd_p` end of last white space
+- member `const char *idLexer::whiteSpaceStart_p` start of last white space
+- member `const punctuation_t *idLexer::punctuations` the punctuations used in the script
+- member `idLexer *idLexer::next` next script in a chain
+- member `idStr idLexer::filename` file name of the script
+- member `idToken idLexer::token` available token
+- member `int *idLexer::nextpunctuation` next punctuation in chain
+- member `int *idLexer::punctuationtable` ASCII table with punctuations
+- member `int idLexer::allocated` true if buffer memory was allocated
+- member `int idLexer::flags` several script flags
+- member `int idLexer::lastline` line before reading token
+- member `int idLexer::length` length of the script in bytes
+- member `int idLexer::line` current line in script
+- member `int idLexer::loaded` set when a script file is loaded from file or memory
+- member `int idLexer::tokenavailable` set by unreadToken
+- member `time_t idLexer::fileTime` file time
+- struct `struct punctuation_s` punctuation
+- member `const char *punctuation_s::p` punctuation character(s)
+- member `int punctuation_s::n` punctuation id
+
+## neo/idlib/Lib.cpp
+
+- function `bool Swap_IsBigEndian( void )`
+- function `dword PackColor( const idVec3 &color )` packs color floats in the range [0,1] into an integer
+- function `dword PackColor( const idVec4 &color )`
+- function `float BigFloat( float l )`
+- function `float LittleFloat( float l )`
+- function `int BigInt( int l )`
+- function `int IntForSixtets( byte *in )`
+- function `int LittleInt( int l )`
+- function `short BigShort( short l )` little/big endian conversion
+- function `short LittleShort( short l )`
+- function `static byte ColorFloatToByte( float c )`
+- function `static float FloatSwap( float f )`
+- function `static int IntForSixtetsBig( byte *in )` TTimo: untested - that's the version from initial base64 decode
+- function `static int IntForSixtetsLittle( byte *in )`
+- function `static void RevBitFieldSwap( void *bp, int elsize )` RevBytesSwap Reverses byte order in place, then reverses bits in those bytes INPUTS bp bitfield structure to reverse elsize size of the underlying data type RESULTS Reverses the bitfield of size elsize.
+- function `static void RevBytesSwap( void *bp, int elsize, int elcount )` Reverses byte order in place. INPUTS bp bytes to reverse elsize size of the underlying data type elcount number of elements to swap RESULTS Reverses the byte order in each of elcount elements.
+- function `static void SixtetsForIntBig( byte *out, int src )` TTimo: untested - that's the version from initial base64 encode
+- function `static void SixtetsForIntLittle( byte *out, int src )`
+- function `void AssertFailed( const char *file, int line, const char *expression )` Assertion
+- function `void BigRevBytes( void *bp, int elsize, int elcount )`
+- function `void LittleBitField( void *bp, int elsize )`
+- function `void LittleRevBytes( void *bp, int elsize, int elcount )`
+- function `void SixtetsForInt( byte *out, int src )` for base64
+- function `void UnpackColor( const dword color, idVec3 &unpackedColor )`
+- function `void UnpackColor( const dword color, idVec4 &unpackedColor )`
+- variable `static dword[2] colorMask`
+- macro `#define SDL_SwapBE16(X)` some defines for backwards-compat with SDL2
+- macro `#define SDL_SwapBE32(X)`
+- macro `#define SDL_SwapLE16(X)`
+- macro `#define SDL_SwapLE32(X)`
+- method `static void idLib::Error( const char *fmt )` wrapper to idCommon functions
+- method `static void idLib::Init( void )`
+- method `static void idLib::ShutDown( void )`
+- method `static void idLib::Warning( const char *fmt )`
+
+## neo/idlib/Lib.h
+
+- function `T Max( T x, T y )` move from Math.h to keep gcc happy
+- function `T Min( T x, T y )`
+- function `void Swap_Init( void )`
+- variable `idVec4 colorBlack` basic colors
+- variable `idVec4 colorBlue`
+- variable `idVec4 colorBrown`
+- variable `idVec4 colorCyan`
+- variable `idVec4 colorDkGrey`
+- variable `idVec4 colorGreen`
+- variable `idVec4 colorLtGrey`
+- variable `idVec4 colorMagenta`
+- variable `idVec4 colorMdGrey`
+- variable `idVec4 colorOrange`
+- variable `idVec4 colorPink`
+- variable `idVec4 colorPurple`
+- variable `idVec4 colorRed`
+- variable `idVec4 colorWhite`
+- variable `idVec4 colorYellow`
+- macro `#define assert( X )` DG: change assert to use ?: so I can use it in _alloca()/_alloca16() (MSVC didn't like if() in there)
+- class `class idException`
+- method `idException::idException( const char *text )`
+- member `char[1024] idException::error`
+- class `class idLib`
+- variable `static class idCVarSystem *idLib::cvarSystem`
+- variable `static class idCommon *idLib::common`
+- variable `static class idFileSystem *idLib::fileSystem`
+- variable `static class idSys *idLib::sys`
+- variable `static int idLib::frameNumber`
+
+## neo/idlib/MapFile.cpp
+
+- function `static void ComputeAxisBase( const idVec3 &normal, idVec3 &texS, idVec3 &texT )` WARNING : special case behaviour of atan2(y,x) &lt;-> atan(y/x) might not be the same everywhere when x == 0 rotation by (0,RotY,RotZ) assigns X to normal
+- function `unsigned int FloatCRC( float f )`
+- function `unsigned int StringCRC( const char *str )`
+- method `bool idMapBrush::Write( idFile *fp, int primitiveNum, const idVec3 &origin ) const`
+- method `static idMapBrush *idMapBrush::Parse( idLexer &src, const idVec3 &origin, bool newFormat, float version )`
+- method `static idMapBrush *idMapBrush::ParseQ3( idLexer &src, const idVec3 &origin )`
+- method `unsigned int idMapBrush::GetGeometryCRC( void ) const`
+- method `void idMapBrushSide::GetTextureVectors( idVec4[2] v ) const`
+- method `bool idMapEntity::Write( idFile *fp, int entityNum ) const`
+- method `static idMapEntity *idMapEntity::Parse( idLexer &src, bool worldSpawn, float version )`
+- method `unsigned int idMapEntity::GetGeometryCRC( void ) const`
+- method `void idMapEntity::RemovePrimitiveData( void )`
+- method `bool idMapFile::NeedsReload( void )` returns true if the file on disk changed
+- method `bool idMapFile::Parse( const char *filename, bool ignoreRegion, bool osPath )` filename does not require an extension normally this will use a .reg file instead of a .map file if it exists, which is what the game and dmap want, but the editor will want to always load a .map file
+- method `bool idMapFile::Write( const char *fileName, const char *ext, bool fromBasePath )`
+- method `idMapEntity *idMapFile::FindEntity( const char *name )`
+- method `int idMapFile::AddEntity( idMapEntity *mapentity )`
+- method `void idMapFile::RemoveAllEntities( void )`
+- method `void idMapFile::RemoveEntities( const char *classname )` idMapFile::RemoveEntity
+- method `void idMapFile::RemoveEntity( idMapEntity *mapEnt )`
+- method `void idMapFile::RemovePrimitiveData( void )`
+- method `void idMapFile::SetGeometryCRC( void )`
+- method `bool idMapPatch::Write( idFile *fp, int primitiveNum, const idVec3 &origin ) const`
+- method `static idMapPatch *idMapPatch::Parse( idLexer &src, const idVec3 &origin, bool patchDef3, float version )`
+- method `unsigned int idMapPatch::GetGeometryCRC( void ) const`
+
+## neo/idlib/MapFile.h
+
+- constant `const float DEFAULT_CURVE_MAX_ERROR`
+- constant `const float DEFAULT_CURVE_MAX_ERROR_CD`
+- constant `const float DEFAULT_CURVE_MAX_LENGTH`
+- constant `const float DEFAULT_CURVE_MAX_LENGTH_CD`
+- constant `const int CURRENT_MAP_VERSION`
+- constant `const int DEFAULT_CURVE_SUBDIVISION`
+- constant `const int OLD_MAP_VERSION` Reads or writes the contents of .map files into a standard internal format, which can then be moved into private formats for collision detection, map processing, or editor use. No validation (duplicate planes, null area brushes, etc) is performed. There are no limits to the number of any of the elements in maps. The order of entities, brushes, and sides is maintained.
+- class `class idMapBrush : idMapPrimitive`
+- method `idMapBrush::idMapBrush( void )`
+- method `idMapBrush::~idMapBrush( void )`
+- method `idMapBrushSide *idMapBrush::GetSide( int i ) const`
+- method `int idMapBrush::AddSide( idMapBrushSide *side )`
+- method `int idMapBrush::GetNumSides( void ) const`
+- member `idList<idMapBrushSide *> idMapBrush::sides`
+- member `int idMapBrush::numSides`
+- class `class idMapBrushSide`
+- method `const char *idMapBrushSide::GetMaterial( void ) const`
+- method `const idPlane &idMapBrushSide::GetPlane( void ) const`
+- method `idMapBrushSide::idMapBrushSide( void )`
+- method `idMapBrushSide::~idMapBrushSide( void )`
+- method `void idMapBrushSide::GetTextureMatrix( idVec3 &mat1, idVec3 &mat2 )`
+- method `void idMapBrushSide::SetMaterial( const char *p )`
+- method `void idMapBrushSide::SetPlane( const idPlane &p )`
+- method `void idMapBrushSide::SetTextureMatrix( const idVec3[2] mat )`
+- member `idPlane idMapBrushSide::plane`
+- member `idStr idMapBrushSide::material`
+- member `idVec3 idMapBrushSide::origin`
+- member `idVec3[2] idMapBrushSide::texMat`
+- class `class idMapEntity`
+- method `idMapEntity::idMapEntity( void )`
+- method `idMapEntity::~idMapEntity( void )`
+- method `idMapPrimitive *idMapEntity::GetPrimitive( int i ) const`
+- method `int idMapEntity::GetNumPrimitives( void ) const`
+- method `void idMapEntity::AddPrimitive( idMapPrimitive *p )`
+- member `idDict idMapEntity::epairs`
+- member `idList<idMapPrimitive *> idMapEntity::primitives`
+- class `class idMapFile`
+- method `bool idMapFile::HasPrimitiveData( void )`
+- method `const char *idMapFile::GetName( void ) const` get the name without file extension
+- method `idMapEntity *idMapFile::GetEntity( int i ) const` get the specified entity
+- method `idMapFile::idMapFile( void )`
+- method `idMapFile::~idMapFile( void )`
+- method `int idMapFile::GetNumEntities( void ) const` get the number of entities in the map
+- method `time_t idMapFile::GetFileTime( void ) const` get the file time
+- method `unsigned int idMapFile::GetGeometryCRC( void ) const` get CRC for the map geometry texture coordinates and entity key/value pairs are not taken into account
+- member `bool idMapFile::hasPrimitiveData`
+- member `float idMapFile::version`
+- member `idList<idMapEntity *> idMapFile::entities`
+- member `idStr idMapFile::name`
+- member `time_t idMapFile::fileTime`
+- member `unsigned int idMapFile::geometryCRC`
+- class `class idMapPatch : idMapPrimitive, idSurface_Patch`
+- method `bool idMapPatch::GetExplicitlySubdivided( void ) const`
+- method `const char *idMapPatch::GetMaterial( void ) const`
+- method `idMapPatch::idMapPatch( int maxPatchWidth, int maxPatchHeight )`
+- method `idMapPatch::idMapPatch( void )`
+- method `idMapPatch::~idMapPatch( void )`
+- method `int idMapPatch::GetHorzSubdivisions( void ) const`
+- method `int idMapPatch::GetVertSubdivisions( void ) const`
+- method `void idMapPatch::SetExplicitlySubdivided( bool b )`
+- method `void idMapPatch::SetHorzSubdivisions( int n )`
+- method `void idMapPatch::SetMaterial( const char *p )`
+- method `void idMapPatch::SetVertSubdivisions( int n )`
+- member `bool idMapPatch::explicitSubdivisions`
+- member `idStr idMapPatch::material`
+- member `int idMapPatch::horzSubdivisions`
+- member `int idMapPatch::vertSubdivisions`
+- class `class idMapPrimitive`
+- method `idMapPrimitive::idMapPrimitive( void )`
+- method `idMapPrimitive::~idMapPrimitive( void )`
+- method `int idMapPrimitive::GetType( void ) const`
+- member `idDict idMapPrimitive::epairs`
+- member `int idMapPrimitive::type`
+- constant `idMapPrimitive::TYPE_BRUSH = 0`
+- constant `idMapPrimitive::TYPE_INVALID = -1`
+- constant `idMapPrimitive::TYPE_PATCH = 1`
+
+## neo/idlib/Parser.cpp
+
+- typedef `typedef struct operator_s operator_t` idParser::EvaluateTokens
+- typedef `typedef struct value_s value_t`
+- function `int PC_NameHash( const char *name )`
+- function `int PC_OperatorPriority( int op )`
+- function `static bool my_localtime( const time_t *t, struct tm *ts )` simple abstraction around localtime()/localtime_r() or whatever
+- macro `#define AllocOperator(op)`
+- macro `#define AllocValue(val)`
+- macro `#define DEFINEHASHSIZE`
+- macro `#define MAX_DEFINEPARMS` #define DEBUG_EVAL
+- macro `#define MAX_OPERATORS`
+- macro `#define MAX_VALUES`
+- macro `#define TOKEN_FL_RECURSIVE_DEFINE`
+- method `bool idParser::ParseBool( void )` read a boolean
+- method `const char *idParser::GetPunctuationFromId( int id )` returns a pointer to the punctuation with the given id
+- method `const char *idParser::ParseBracedSection( idStr &out, int tabs )` The next token should be an open brace. Parses until a matching close brace is found. Internal brace depths are properly skipped.
+- method `const char *idParser::ParseBracedSectionExact( idStr &out, int tabs )` The next token should be an open brace. Parses until a matching close brace is found. Maintains the exact formating of the braced section FIXME: what about precompilation ?
+- method `const char *idParser::ParseRestOfLine( idStr &out )` parse the rest of the line
+- method `define_t *idParser::CopyDefine( define_t *define )`
+- method `define_t *idParser::CopyFirstDefine( void )`
+- method `define_t *idParser::FindHashedDefine( define_t **definehash, const char *name )`
+- method `float idParser::ParseFloat( void )` read a floating point number
+- method `idParser::idParser( const char *filename, int flags, bool OSPath )`
+- method `idParser::idParser( const char *ptr, int length, const char *name, int flags )`
+- method `idParser::idParser( int flags )`
+- method `idParser::idParser( void )` constructor
+- method `idParser::~idParser( void )` destructor
+- method `int idParser::AddDefine( const char *string )` add a define to the source
+- method `int idParser::CheckTokenString( const char *string )` returns true if the next token equals the given string and removes the token from the source
+- method `int idParser::CheckTokenType( int type, int subtype, idToken *token )` returns true if the next token equals the given type and removes the token from the source
+- method `int idParser::Directive_define( void )`
+- method `int idParser::Directive_elif( void )`
+- method `int idParser::Directive_else( void )`
+- method `int idParser::Directive_endif( void )`
+- method `int idParser::Directive_error( void )`
+- method `int idParser::Directive_eval( void )`
+- method `int idParser::Directive_evalfloat( void )`
+- method `int idParser::Directive_if( void )`
+- method `int idParser::Directive_if_def( int type )`
+- method `int idParser::Directive_ifdef( void )`
+- method `int idParser::Directive_ifndef( void )`
+- method `int idParser::Directive_include( void )`
+- method `int idParser::Directive_line( void )`
+- method `int idParser::Directive_pragma( void )`
+- method `int idParser::Directive_undef( void )`
+- method `int idParser::Directive_warning( void )`
+- method `int idParser::DollarDirective_evalfloat( void )`
+- method `int idParser::DollarDirective_evalint( void )`
+- method `int idParser::DollarEvaluate( int *intvalue, double *floatvalue, int integer )` The value of the expression after $evalint and $evalfloat, up to the closing parenthesis
+- method `int idParser::Evaluate( int *intvalue, double *floatvalue, int integer )` The value of the expression after #if and #elif, up to the end of the line
+- method `int idParser::EvaluateExpression( idToken &token, bool dollar, int *intvalue, double *floatvalue, int integer )` Collects the tokens of an expression, starting with token, and expands the defines in it.
+- method `int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue, int integer )`
+- method `int idParser::ExpandBuiltinDefine( idToken *deftoken, define_t *define, idToken **firsttoken, idToken **lasttoken )`
+- method `int idParser::ExpandDefine( idToken *deftoken, define_t *define, idToken **firsttoken, idToken **lasttoken )`
+- method `int idParser::ExpandDefineIntoSource( idToken *deftoken, define_t *define )`
+- method `int idParser::ExpectAnyToken( idToken *token )` expect a token
+- method `int idParser::ExpectTokenString( const char *string )` expect a certain token, reads the token when available
+- method `int idParser::ExpectTokenType( int type, int subtype, idToken *token )` expect a certain token type
+- method `int idParser::FindDefineParm( define_t *define, const char *name )`
+- method `int idParser::GetFlags( void ) const` get lexer flags
+- method `int idParser::GetLastWhiteSpace( idStr &whiteSpace ) const` get the white space before the last read token
+- method `int idParser::GetPunctuationId( const char *p )` get the id for the given punctuation
+- method `int idParser::LoadFile( const char *filename, bool OSPath )` load a source file
+- method `int idParser::LoadMemory( const char *ptr, int length, const char *name )` load a source from the given memory with the given length NOTE: the ptr is expected to point at a valid C string: ptr[length] == '\0'
+- method `int idParser::MergeTokens( idToken *t1, idToken *t2 )`
+- method `int idParser::Parse1DMatrix( int x, float *m )` parse matrices with floats
+- method `int idParser::Parse2DMatrix( int y, int x, float *m )`
+- method `int idParser::Parse3DMatrix( int z, int y, int x, float *m )`
+- method `int idParser::ParseInt( void )` read a signed integer
+- method `int idParser::PeekTokenString( const char *string )` returns true if the next token equals the given string but does not remove the token from the source
+- method `int idParser::PeekTokenType( int type, int subtype, idToken *token )` returns true if the next token equals the given type but does not remove the token from the source
+- method `int idParser::ReadDefineParms( define_t *define, idToken **parms, int maxparms )`
+- method `int idParser::ReadDirective( void )`
+- method `int idParser::ReadDollarDirective( void )`
+- method `int idParser::ReadLine( idToken *token )` reads a token from the current line, continues reading on the next line only if a backslash '\' is found
+- method `int idParser::ReadSourceToken( idToken *token )`
+- method `int idParser::ReadToken( idToken *token )` read a token from the source
+- method `int idParser::ReadTokenOnLine( idToken *token )` read a token only if on the current line
+- method `int idParser::SkipBracedSection( bool parseFirstBrace )` Skips until a matching close brace is found. Internal brace depths are properly skipped.
+- method `int idParser::SkipRestOfLine( void )` skip the rest of the current line
+- method `int idParser::SkipUntilString( const char *string )` skip tokens until the given token string is read
+- method `int idParser::StringizeTokens( idToken *tokens, idToken *token )`
+- method `int idParser::UnreadSourceToken( idToken *token )`
+- method `static define_t *idParser::DefineFromString( const char *string )`
+- method `static define_t *idParser::FindDefine( define_t *defines, const char *name )`
+- method `static int idParser::AddGlobalDefine( const char *string )` add a global define that will be added to all opened sources
+- method `static int idParser::RemoveGlobalDefine( const char *name )` remove the given global define
+- method `static void idParser::FreeDefine( define_t *define )`
+- method `static void idParser::PrintDefine( define_t *define )`
+- method `static void idParser::RemoveAllGlobalDefines( void )` remove all global defines
+- method `static void idParser::SetBaseFolder( const char *path )` set the base folder to load files from
+- method `void idParser::AddBuiltinDefines( void )` add builtin defines
+- method `void idParser::AddDefineToHash( define_t *define, define_t **definehash )`
+- method `void idParser::AddGlobalDefinesToSource( void )`
+- method `void idParser::Error( const char *str ) const` print an error message
+- method `void idParser::FreeSource( bool keepDefines )` free the current source
+- method `void idParser::PopIndent( int *type, int *skip )`
+- method `void idParser::PushIndent( int type, int skip )`
+- method `void idParser::PushScript( idLexer *script )`
+- method `void idParser::SetFlags( int flags )` set lexer flags
+- method `void idParser::SetIncludePath( const char *path )` set the source include path
+- method `void idParser::SetPunctuations( const punctuation_t *p )` set the punctuation set
+- method `void idParser::UnreadSignToken( void )`
+- method `void idParser::UnreadToken( idToken *token )` unread the given token
+- method `void idParser::Warning( const char *str ) const` print a warning message
+- struct `struct operator_s` idParser::EvaluateTokens
+- member `int operator_s::op`
+- member `int operator_s::parentheses`
+- member `int operator_s::priority`
+- member `struct operator_s *operator_s::next`
+- member `struct operator_s *operator_s::prev`
+- struct `struct value_s`
+- member `double value_s::floatvalue`
+- member `int value_s::intvalue`
+- member `int value_s::parentheses`
+- member `struct value_s *value_s::next`
+- member `struct value_s *value_s::prev`
+
+## neo/idlib/Parser.h
+
+- typedef `typedef struct define_s define_t` macro definitions
+- typedef `typedef struct indent_s indent_t` indents used for conditional compilation directives: #if, #else, #elif, #ifdef, #ifndef
+- macro `#define BUILTIN_DATE`
+- macro `#define BUILTIN_FILE`
+- macro `#define BUILTIN_LINE`
+- macro `#define BUILTIN_STDC`
+- macro `#define BUILTIN_TIME`
+- macro `#define DEFINE_FIXED` C/C++ compatible pre-compiler
+- macro `#define INDENT_ELIF`
+- macro `#define INDENT_ELSE`
+- macro `#define INDENT_IF`
+- macro `#define INDENT_IFDEF`
+- macro `#define INDENT_IFNDEF`
+- struct `struct define_s` macro definitions
+- member `char *define_s::name` define name
+- member `idToken *define_s::parms` define parameters
+- member `idToken *define_s::tokens` macro tokens (possibly containing parm tokens)
+- member `int define_s::builtin` > 0 if builtin define
+- member `int define_s::flags` define flags
+- member `int define_s::numparms` number of define parameters
+- member `struct define_s *define_s::hashnext` next define in the hash chain
+- member `struct define_s *define_s::next` next defined macro in a list
+- class `class idParser`
+- method `const char *idParser::GetFileName( void ) const` returns the current filename
+- method `const int idParser::GetFileOffset( void ) const` get current offset in current script
+- method `const int idParser::GetLineNum( void ) const` returns the current line number
+- method `const time_t idParser::GetFileTime( void ) const` get file time for current script
+- method `int idParser::IsLoaded( void ) const` returns true if a source is loaded
+- variable `static define_t *idParser::globaldefines` list with global defines added to every source loaded
+- member `bool idParser::OSPath` true if the file was loaded from an OS path
+- member `const punctuation_t *idParser::punctuations` punctuations to use
+- member `define_t **idParser::definehash` hash chain with defines
+- member `define_t *idParser::defines` list with macro definitions
+- member `idLexer *idParser::scriptstack` stack with scripts of the source
+- member `idStr idParser::filename` file name of the script
+- member `idStr idParser::includepath` path to include files
+- member `idToken *idParser::tokens` tokens to read first
+- member `indent_t *idParser::indentstack` stack with indents
+- member `int idParser::flags` flags used for script parsing
+- member `int idParser::loaded` set when a source file is loaded from file or memory
+- member `int idParser::skip` > 0 if skipping conditional code
+- struct `struct indent_s` indents used for conditional compilation directives: #if, #else, #elif, #ifdef, #ifndef
+- member `idLexer *indent_s::script` script the indent was in
+- member `int indent_s::skip` true if skipping current indent
+- member `int indent_s::type` indent type
+- member `struct indent_s *indent_s::next` next indent on the indent stack
+
+## neo/idlib/Str.cpp
+
+- function `char *D3_ISO8859_1toUTF8( const char *isoStr, char *utf8buf, int utf8bufLen )` convert ISO8859-1 (the "High ASCII" 8-bit encoding Doom3 uses) to UTF-8 returns NULL on error (need more than utf8bufLen chars in utf8buf) based on stb_to_utf8 from https://github.com/nothings/stb/blob/master/deprecated/stb.h#L1060
+- function `char *D3_UTF8toISO8859_1( const char *utf8str, char *isobuf, int n, char invalidChar )` convert UTF-8 to ISU8859-1 (the "High ASCII" 8-bit encoding Doom3 uses) invalidChar is inserted into the output buffer for unicode characters that can't be represented by ISO8859-1; if it's 0, those will just be skipped returns NULL on error (need more than n chars in isobuf or invalid encoding in utf8str) based on stb_from_utf8 from ...
+- function `char *va( const char *fmt )` does a varargs printf into a temp buffer the buffers belong to the calling thread, so the text is gone when that thread ends or calls va() four more times
+- function `int D3_snprintfC99( char *dst, size_t size, const char *format )` behaves like C99's snprintf() by returning the amount of bytes that *would* have been written into a big enough buffer, even if that's > size unlike idStr::snPrintf() which returns the written bytes in that case and also calls common->Warning() in case of overflows
+- function `int D3_vsnprintfC99( char *dst, size_t size, const char *format, va_list ap )` behaves like C99's vsnprintf() by returning the amount of bytes that *would* have been written into a big enough buffer, even if that's > size unlike idStr::vsnPrintf() which returns -1 in that case
+- function `int sprintf( idStr &string, const char *fmt )` Sets the value of the string using a printf interface.
+- function `int vsprintf( idStr &string, const char *fmt, va_list argptr )` Sets the value of the string using a vprintf interface.
+- function `size_t D3_UTF8CountCodepoints( const char *str, size_t n )` returns number of Unicode codepoints (UTF32 char) in given UTF-8 string. if n >= 0, it only looks at the first n bytes of str (but still stops at the first \0) that's not necessarily the number of printed characters (as unicode allows graphemes that consist of multiple codepoints), but for our purposes (limiting to Latin1 subset) it is.. based on utf8nlen from ...
+- function `size_t D3_UTF8CutOffAfterNCodepoints( char *str, size_t n )` cuts off str (by writing \0 char) after n Unicode codepoints returns number of bytes that remain in string => returns strlen(str) (after cutting off) if str contains &lt;= n codepoints, it's not modified and the number of bytes in it is still returned (excluding terminating \0) based on utf8nlen from https://github.com/sheredom/utf8.h/blob/master/utf8.h
+- function `static bool isDirSeparator( int c )` DG: helper-function that returns true if the character c is a directory separator on the current platform
+- variable `const char *[2][4] units`
+- variable `formatList_t[3] formatList` elements of list need to decend in size
+- variable `idVec4[16] g_color_table`
+- variable `int numFormatList`
+- macro `#define _vsnprintf`
+- macro `#define vsnprintf`
+- struct `struct formatList_t` idStr::FormatNumber
+- member `int formatList_t::count`
+- member `int formatList_t::gran`
+- method `bool idStr::StripLeadingOnce( const char *string )` strip string from front just once if it occurs
+- method `bool idStr::StripTrailingOnce( const char *string )` strip string from end just once if it occurs
+- method `const char *idStr::Mid( int start, int len, idStr &result ) const` store 'len' characters starting at 'start' in result
+- method `idStr &idStr::BackSlashesToSlashes( void )` convert slashes
+- method `idStr &idStr::DefaultFileExtension( const char *extension )` if there's no file extension use the default
+- method `idStr &idStr::DefaultPath( const char *basepath )` if there's no path use the default
+- method `idStr &idStr::SetFileExtension( const char *extension )` set the given file extension
+- method `idStr &idStr::StripAbsoluteFileExtension( void )` remove any file extension looking from front (useful if there are multiple .'s)
+- method `idStr &idStr::StripFileExtension( void )` remove any file extension
+- method `idStr &idStr::StripFilename( void )` remove the filename from a path
+- method `idStr &idStr::StripPath( void )` remove the path from the filename
+- method `idStr &idStr::StripQuotes( void )` Removes the quotes from the beginning and end of the string
+- method `idStr idStr::Mid( int start, int len ) const` return 'len' characters starting at 'start'
+- method `int idStr::BestUnit( const char *format, float value, Measure_t measure )` format value in the given measurement with the best unit, returns the best unit
+- method `int idStr::FileNameHash( void ) const` file name methods hash key for the filename (skips extension)
+- method `int idStr::Last( const char c ) const` return the index to the last occurance of 'c', returns -1 if not found
+- method `static bool idStr::CheckExtension( const char *name, const char *ext )`
+- method `static bool idStr::Filter( const char *filter, const char *name, bool casesensitive )` Returns true if the string conforms the given filter. Several metacharacter may be used in the filter. match any string of zero or more characters ? match any single character [abc...] match any of the enclosed characters; a hyphen can be used to specify a range (e.g. a-z, A-Z, 0-9)
+- method `static bool idStr::HasLower( const char *s )` Checks if a string has any lowercase chars
+- method `static bool idStr::HasUpper( const char *s )` Checks if a string has any uppercase chars
+- method `static bool idStr::IsNumeric( const char *s )` Checks a string to see if it contains only numerical values.
+- method `static char *idStr::RemoveColors( char *s )`
+- method `static const char *idStr::FloatArrayToString( const float *array, const int length, const int precision )`
+- method `static idStr idStr::Format( const char *format )`
+- method `static idStr idStr::FormatNumber( int number )`
+- method `static idStr idStr::VFormat( const char *format, va_list argptr )`
+- method `static idVec4 &idStr::ColorForIndex( int i )`
+- method `static int idStr::Cmp( const char *s1, const char *s2 )`
+- method `static int idStr::Cmpn( const char *s1, const char *s2, int n )`
+- method `static int idStr::FindChar( const char *str, const char c, int start, int end )` returns -1 if not found otherwise the index of the char
+- method `static int idStr::FindText( const char *str, const char *text, bool casesensitive, int start, int end )` returns -1 if not found otherwise the index of the text
+- method `static int idStr::Icmp( const char *s1, const char *s2 )`
+- method `static int idStr::IcmpNoColor( const char *s1, const char *s2 )` idStr::Icmp
+- method `static int idStr::IcmpPath( const char *s1, const char *s2 )` compares paths and makes sure folders come first
+- method `static int idStr::Icmpn( const char *s1, const char *s2, int n )`
+- method `static int idStr::IcmpnPath( const char *s1, const char *s2, int n )` compares paths and makes sure folders come first
+- method `static int idStr::LengthWithoutColors( const char *s )`
+- method `static int idStr::snPrintf( char *dest, int size, const char *fmt )`
+- method `static int idStr::vsnPrintf( char *dest, int size, const char *fmt, va_list argptr )` vsnprintf portability: C99 standard: vsnprintf returns the number of characters (excluding the trailing '\0') which would have been written to the final string if enough space had been available snprintf and vsnprintf do not write more than size bytes (including the trailing '\0') win32: _vsnprintf returns the number of characters written, not including the terminating null character, or a ...
+- method `static void idStr::Append( char *dest, int size, const char *src )` never goes past bounds or leaves without a terminating 0
+- method `static void idStr::Copynz( char *dest, const char *src, int destsize )` Safe strncpy that ensures a trailing zero
+- method `static void idStr::InitMemory( void )`
+- method `static void idStr::PurgeMemory( void )`
+- method `static void idStr::ShowMemoryUsage_f( const idCmdArgs &args )`
+- method `static void idStr::ShutdownMemory( void )`
+- method `static void idStr::StripMediaName( const char *name, idStr &mediaName )` makes the string lower case, replaces backslashes with forward slashes, and removes extension
+- method `void idStr::AppendPath( const char *text )` append a partial path
+- method `void idStr::ExtractFileBase( idStr &dest ) const` copy the filename minus the extension to another string
+- method `void idStr::ExtractFileExtension( idStr &dest ) const` copy the file extension to another string
+- method `void idStr::ExtractFileName( idStr &dest ) const` copy the filename to another string
+- method `void idStr::ExtractFilePath( idStr &dest ) const` copy the file path to another string
+- method `void idStr::FreeData( void )` free allocated string memory
+- method `void idStr::ReAllocate( int amount, bool keepold )` reallocate string data buffer
+- method `void idStr::Replace( const char *old, const char *nw )`
+- method `void idStr::SetUnit( const char *format, float value, int unit, Measure_t measure )` format value in the requested unit and measurement
+- method `void idStr::StripLeading( const char *string )` strip string from front as many times as the string occurs
+- method `void idStr::StripLeading( const char c )` strip char from front as many times as the char occurs
+- method `void idStr::StripTrailing( const char *string )` strip string from end as many times as the string occurs
+- method `void idStr::StripTrailing( const char c )` strip char from end as many times as the char occurs
+- method `void idStr::StripTrailingWhitespace( void )` strip trailing white space characters
+- method `void idStr::operator=( const char *text )`
+
+## neo/idlib/Str.h
+
+- enum `enum Measure_t`
+- typedef `typedef enum Measure_t Measure_t`
+- function `bool operator!=( const char *a, const idStr &b )`
+- function `bool operator!=( const idStr &a, const char *b )`
+- function `bool operator!=( const idStr &a, const idStr &b )`
+- function `bool operator==( const char *a, const idStr &b )`
+- function `bool operator==( const idStr &a, const char *b )`
+- function `bool operator==( const idStr &a, const idStr &b )`
+- function `idStr operator+( const char *a, const idStr &b )`
+- function `idStr operator+( const idStr &a, const bool b )`
+- function `idStr operator+( const idStr &a, const char *b )`
+- function `idStr operator+( const idStr &a, const char b )`
+- function `idStr operator+( const idStr &a, const float b )`
+- function `idStr operator+( const idStr &a, const idStr &b )`
+- function `idStr operator+( const idStr &a, const int b )`
+- function `idStr operator+( const idStr &a, const unsigned int b )`
+- constant `MEASURE_BANDWIDTH = 1`
+- constant `MEASURE_SIZE = 0`
+- constant `const int C_COLOR_BLACK`
+- constant `const int C_COLOR_BLUE`
+- constant `const int C_COLOR_CYAN`
+- constant `const int C_COLOR_DEFAULT`
+- constant `const int C_COLOR_ESCAPE` color escape character
+- constant `const int C_COLOR_GRAY`
+- constant `const int C_COLOR_GREEN`
+- constant `const int C_COLOR_MAGENTA`
+- constant `const int C_COLOR_RED`
+- constant `const int C_COLOR_WHITE`
+- constant `const int C_COLOR_YELLOW`
+- constant `const int STR_ALLOC_BASE` make idStr a multiple of 16 bytes long don't make too large to keep memory requirements to a minimum
+- constant `const int STR_ALLOC_GRAN`
+- macro `#define FILE_HASH_SIZE`
+- macro `#define S_COLOR_BLACK`
+- macro `#define S_COLOR_BLUE`
+- macro `#define S_COLOR_CYAN`
+- macro `#define S_COLOR_DEFAULT` color escape string
+- macro `#define S_COLOR_GRAY`
+- macro `#define S_COLOR_GREEN`
+- macro `#define S_COLOR_MAGENTA`
+- macro `#define S_COLOR_RED`
+- macro `#define S_COLOR_WHITE`
+- macro `#define S_COLOR_YELLOW`
+- macro `#define StrCmpI`
+- macro `#define StrCmpN`
+- macro `#define StrCmpNI`
+- macro `#define _memicmp`
+- macro `#define _snprintf`
+- macro `#define _stricmp`
+- macro `#define _strnicmp`
+- macro `#define _vsnprintf`
+- macro `#define snprintf`
+- macro `#define strcasecmp`
+- macro `#define strcmp` use_idStr_Cmp
+- macro `#define strcmpi`
+- macro `#define stricmp` use_idStr_Icmp
+- macro `#define strncmp`
+- macro `#define strnicmp`
+- macro `#define vsnprintf`
+- class `class idStr`
+- method `bool idStr::CheckExtension( const char *ext )`
+- method `bool idStr::Filter( const char *filter, bool casesensitive ) const`
+- method `bool idStr::HasLower( void ) const`
+- method `bool idStr::HasUpper( void ) const`
+- method `bool idStr::IsColor( void ) const`
+- method `bool idStr::IsEmpty( void ) const`
+- method `bool idStr::IsNumeric( void ) const`
+- method `char &idStr::operator[]( int index )`
+- method `char idStr::operator[]( int index ) const`
+- method `const char *idStr::Left( int len, idStr &result ) const` store the leftmost 'len' characters in the result
+- method `const char *idStr::Right( int len, idStr &result ) const` store the rightmost 'len' characters in the result
+- method `const char *idStr::c_str( void ) const`
+- method `const char *idStr::operator const char *( void )`
+- method `const char *idStr::operator const char *( void )`
+- method `idStr &idStr::RemoveColors( void )`
+- method `idStr &idStr::operator+=( const bool a )`
+- method `idStr &idStr::operator+=( const char *a )`
+- method `idStr &idStr::operator+=( const char a )`
+- method `idStr &idStr::operator+=( const float a )`
+- method `idStr &idStr::operator+=( const idStr &a )`
+- method `idStr &idStr::operator+=( const int a )`
+- method `idStr &idStr::operator+=( const unsigned int a )`
+- method `idStr idStr::Left( int len ) const` return the leftmost 'len' characters
+- method `idStr idStr::Right( int len ) const` return the rightmost 'len' characters
+- method `idStr::idStr( const bool b )`
+- method `idStr::idStr( const char *text )`
+- method `idStr::idStr( const char *text, int start, int end )`
+- method `idStr::idStr( const char c )`
+- method `idStr::idStr( const float f )`
+- method `idStr::idStr( const idStr &text )`
+- method `idStr::idStr( const idStr &text, int start, int end )`
+- method `idStr::idStr( const int i )`
+- method `idStr::idStr( const unsigned int u )`
+- method `idStr::idStr( void )`
+- method `idStr::~idStr( void )`
+- method `int idStr::Allocated( void ) const`
+- method `int idStr::Cmp( const char *text ) const` case sensitive compare
+- method `int idStr::CmpPrefix( const char *text ) const`
+- method `int idStr::Cmpn( const char *text, int n ) const`
+- method `int idStr::DynamicMemoryUsed( void ) const`
+- method `int idStr::Find( const char *text, bool casesensitive, int start, int end ) const`
+- method `int idStr::Find( const char c, int start, int end ) const`
+- method `int idStr::Icmp( const char *text ) const` case insensitive compare
+- method `int idStr::IcmpNoColor( const char *text ) const` case insensitive compare ignoring color
+- method `int idStr::IcmpPath( const char *text ) const` compares paths and makes sure folders come first
+- method `int idStr::IcmpPrefix( const char *text ) const`
+- method `int idStr::IcmpPrefixPath( const char *text ) const`
+- method `int idStr::Icmpn( const char *text, int n ) const`
+- method `int idStr::IcmpnPath( const char *text, int n ) const`
+- method `int idStr::Length( void ) const`
+- method `int idStr::LengthWithoutColors( void ) const`
+- method `size_t idStr::Size( void ) const`
+- method `static bool idStr::CharIsAlpha( int c )`
+- method `static bool idStr::CharIsLower( int c )`
+- method `static bool idStr::CharIsNewLine( char c )`
+- method `static bool idStr::CharIsNumeric( int c )`
+- method `static bool idStr::CharIsPrintable( int c )`
+- method `static bool idStr::CharIsTab( char c )`
+- method `static bool idStr::CharIsUpper( int c )`
+- method `static bool idStr::IsColor( const char *s )`
+- method `static char *idStr::ToLower( char *s )`
+- method `static char *idStr::ToUpper( char *s )`
+- method `static char idStr::ToLower( char c )` character methods
+- method `static char idStr::ToUpper( char c )`
+- method `static int idStr::ColorIndex( int c )`
+- method `static int idStr::Hash( const char *string )` hash keys
+- method `static int idStr::Hash( const char *string, int length )`
+- method `static int idStr::IHash( const char *string )` case insensitive
+- method `static int idStr::IHash( const char *string, int length )` case insensitive
+- method `static int idStr::Length( const char *s )` char * methods to replace library functions
+- method `void idStr::Append( const char *text )`
+- method `void idStr::Append( const char *text, int len )`
+- method `void idStr::Append( const char a )`
+- method `void idStr::Append( const idStr &text )`
+- method `void idStr::CapLength( int )`
+- method `void idStr::Clear( void )`
+- method `void idStr::Empty( void )`
+- method `void idStr::EnsureAlloced( int amount, bool keepold )` ensure string data buffer is large anough
+- method `void idStr::Fill( const char ch, int newlen )`
+- method `void idStr::Init( void )` initialize string using base buffer
+- method `void idStr::Insert( const char *text, int index )`
+- method `void idStr::Insert( const char a, int index )`
+- method `void idStr::Strip( const char *string )` strip string from front and end as many times as the string occurs
+- method `void idStr::Strip( const char c )` strip char from front and end as many times as the char occurs
+- method `void idStr::ToLower( void )`
+- method `void idStr::ToUpper( void )`
+- method `void idStr::operator=( const idStr &text )`
+- member `char *idStr::data`
+- member `char[20] idStr::baseBuffer`
+- member `int idStr::alloced`
+- member `int idStr::len`
+
+## neo/idlib/Timer.cpp
+
+- method `idTimerReport::idTimerReport( void )`
+- method `idTimerReport::~idTimerReport( void )`
+- method `int idTimerReport::AddReport( const char *name )`
+- method `void idTimerReport::AddTime( const char *name, idTimer *time )`
+- method `void idTimerReport::Clear( void )`
+- method `void idTimerReport::PrintReport( void )`
+- method `void idTimerReport::Reset( void )`
+- method `void idTimerReport::SetReportName( const char *name )`
+
+## neo/idlib/Timer.h
+
+- class `class idTimer` Clock tick counter. Should only be used for profiling.
+- method `idTimer &idTimer::operator+=( const idTimer &t )`
+- method `idTimer &idTimer::operator-=( const idTimer &t )`
+- method `idTimer idTimer::operator+( const idTimer &t ) const`
+- method `idTimer idTimer::operator-( const idTimer &t ) const`
+- method `idTimer::idTimer( unsigned int ms )`
+- method `idTimer::idTimer( void )`
+- method `idTimer::~idTimer( void )`
+- method `unsigned int idTimer::Milliseconds( void ) const`
+- method `void idTimer::Clear( void )`
+- method `void idTimer::Start( void )`
+- method `void idTimer::Stop( void )`
+- member `enum (unnamed enum at /home/user/chk/neo/idlib/Timer.h:61:2) idTimer::state`
+- member `unsigned int idTimer::ms`
+- member `unsigned int idTimer::start`
+- constant `idTimer::TS_STARTED = 0`
+- constant `idTimer::TS_STOPPED = 1`
+- class `class idTimerReport` Report of multiple named timers.
+- member `idList<idTimer *> idTimerReport::timers`
+- member `idStr idTimerReport::reportName`
+- member `idStrList idTimerReport::names`
+
+## neo/idlib/Token.cpp
+
+- method `void idToken::ClearTokenWhiteSpace( void )` forget whitespace before token
+- method `void idToken::NumberValue( void )` calculate values for a TT_NUMBER
+
+## neo/idlib/Token.h
+
+- macro `#define TT_BINARY` binary number
+- macro `#define TT_DECIMAL` decimal number
+- macro `#define TT_DOUBLE_PRECISION` double
+- macro `#define TT_EXTENDED_PRECISION` long double
+- macro `#define TT_FLOAT` floating point number
+- macro `#define TT_HEX` hexadecimal number
+- macro `#define TT_INDEFINITE` indefinite 1.#IND
+- macro `#define TT_INFINITE` infinite 1.#INF
+- macro `#define TT_INTEGER` number sub types integer
+- macro `#define TT_IPADDRESS` ip address
+- macro `#define TT_IPPORT` ip port
+- macro `#define TT_LITERAL` literal
+- macro `#define TT_LONG` long int
+- macro `#define TT_NAME` name
+- macro `#define TT_NAN` NaN
+- macro `#define TT_NUMBER` number
+- macro `#define TT_OCTAL` octal number
+- macro `#define TT_PUNCTUATION` punctuation
+- macro `#define TT_SINGLE_PRECISION` float
+- macro `#define TT_STRING` token types string
+- macro `#define TT_UNSIGNED` unsigned int
+- macro `#define TT_VALUESVALID` set if intvalue and floatvalue are valid
+- class `class idToken : idStr`
+- method `double idToken::GetDoubleValue( void )` double value of TT_NUMBER
+- method `float idToken::GetFloatValue( void )` float value of TT_NUMBER
+- method `idToken::idToken( const idToken *token )`
+- method `idToken::idToken( void )`
+- method `idToken::~idToken( void )`
+- method `int idToken::GetIntValue( void )` int value of TT_NUMBER
+- method `int idToken::WhiteSpaceBeforeToken( void ) const` returns length of whitespace before token
+- method `unsigned int idToken::GetUnsignedIntValue( void )` unsigned int value of TT_NUMBER
+- method `void idToken::AppendDirty( const char a )` append character without adding trailing zero
+- method `void idToken::operator=( const char *text )`
+- method `void idToken::operator=( const idStr &text )`
+- member `const char *idToken::whiteSpaceEnd_p` end of white space before token, only used by idLexer
+- member `const char *idToken::whiteSpaceStart_p` start of white space before token, only used by idLexer
+- member `double idToken::floatvalue` floating point value
+- member `idToken *idToken::next` next token in chain, only used by idParser
+- member `int idToken::flags` token flags, used for recursive defines
+- member `int idToken::line` line in script the token was on
+- member `int idToken::linesCrossed` number of lines crossed in white space before token
+- member `int idToken::subtype` token sub type
+- member `int idToken::type` token type
+- member `unsigned int idToken::intvalue` integer value

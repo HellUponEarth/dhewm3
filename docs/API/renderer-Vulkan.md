@@ -1,0 +1,4894 @@
+# renderer-Vulkan
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/renderer/Vulkan/vk_backend.cpp (ours)
+
+- typedef `typedef struct vkGeometryKey_t vkGeometryKey_t` geometry is keyed by its vertexes and its indexes, because the light interaction surfaces (fog, blend lights, translucent interactions) share the vertexes of their surface but have their own index lists
+- typedef `typedef struct vkGeometry_t vkGeometry_t` geometry of a surface copied into the stream buffer this frame
+- typedef `typedef struct vkStageUniforms_t vkStageUniforms_t` must match StageParms in shaders/common.glsl (std140, every member 16 byte aligned)
+- typedef `typedef struct vkSubviewCopy_t vkSubviewCopy_t`
+- typedef `typedef struct vkTargetFramebuffer_t vkTargetFramebuffer_t` a framebuffer for drawing into one mip level / cube face of a texture (copies)
+- function `bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipeline *pipeline, nvrhi::IBindingSet *set0, nvrhi::IBuffer *volatileCB, const void *uniforms, size_t uniformBytes, bool needSkyCoords )` draws a surface of the current view with a pipeline whose set 0 holds one volatile constant buffer (written with the uniforms) and set 1 the bindless table; false when nothing was drawn
+- function `bool VK_Backend_IsHistoryView( void )` true while the view whose results the next frame reuses is drawn (the first main 3D view of the frame); subviews and GUI 3D views go through the same passes but keep the frame history untouched
+- function `bool VK_Backend_PackedSurface( const drawSurf_t *surf, bool needSkyCoords )`
+- function `bool VK_Backend_SurfaceRect( const drawSurf_t *surf, nvrhi::Rect &rect )`
+- function `const viewDef_t *VK_Backend_View( void )`
+- function `float VK_WeaponFovScale( const viewDef_t *view )`
+- function `int VK_Backend_DepthBiasIndex( float polygonOffset )` depth bias of a material's polygon offset: an index for pipeline keys, and its values
+- function `nvrhi::GraphicsPipelineHandle VK_Backend_CreateSurfacePipeline( nvrhi::IShader *vs, nvrhi::IShader *ps, nvrhi::IBindingLayout *layout, bool packed, nvrhi::RasterCullMode cull, int biasIndex, nvrhi::ComparisonFunc depthFunc, nvrhi::BlendFactor src, nvrhi::BlendFactor dst )` For surfaces that are added to the picture: tested against the depth buffer but not written to it, the alpha stays
+- function `nvrhi::IInputLayout *VK_Backend_StageInput( bool packed )` idDrawVert input layout: position, st, normal, color, sky coordinates (stream 1), tangents (5, 6) does the surface draw from the scene pools, with packed vertexes? Then the pipeline must, too
+- function `nvrhi::RasterCullMode VK_Backend_CullMode( int cullType )` a material cull type in the current view (mirrors swap the culled side)
+- function `static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t *pStage, const char *name )` The stock heatHaze, heatHazeWithMask and heatHazeWithMaskAndVertex programs: a scrolled normal map shifts the _currentRender lookup, scaled down with distance. Same math as the old renderer's distortion map port (RB_PostProcess_DrawDistortion), drawn directly with the stage's own blend state like the stock programs. Other ARB program stages stay undrawn.
+- function `static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeometry_t &out )`
+- function `static bool VK_HalfResSurface( const drawSurf_t *surf, nvrhi::Rect &rect )` Whether a surface can go into the layer: soft particles (the layer has no depth test, their shader does it), large enough on screen that the picture on them is magnified, with stages that add or cover.
+- function `static bool VK_IsFramebufferSubview( const drawSurf_t *surf )`
+- function `static bool VK_IsPortalSkyView( const viewDef_t *view )`
+- function `static bool VK_IsSparkParticleStage( const drawSurf_t *surf, const shaderStage_t *pStage, int blendBits )`
+- function `static bool VK_PortalSkyReplaces( const drawSurf_t *surf )` true: this surface shows this frame's portal sky picture instead of its own stages
+- function `static bool VK_PresentHDR( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb )` Everything is made when it is first needed: a normal monitor doesn't pay for it.
+- function `static bool VK_ScissorRect( const idScreenRect &sc, nvrhi::Rect &scissor )` The draw of a surface with any pipeline whose set 0 has one volatile constant buffer (the stage programs and the forward interaction pass): geometry, viewport with the weapon depth range, the surface's scissor, uniforms and the indexed draw. False when nothing drew. the scissor of VK_Backend_DrawSurfaceWith, shared with the ember draw; false when it is empty
+- function `static const char *VK_DrawResultName( int result )`
+- function `static const vkSubviewCopy_t *VK_FindSubviewCopy( const drawSurf_t *surf )`
+- function `static int VK_DepthBiasIndex( float factor, float units )`
+- function `static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs )` RB_STD_DrawShaderPasses()
+- function `static int VK_SceneDepthSlot( void )`
+- function `static nvrhi::BlendFactor VK_DstBlend( int bits )`
+- function `static nvrhi::BlendFactor VK_SrcBlend( int bits )`
+- function `static nvrhi::GraphicsPipelineDesc VK_BlitPipelineDesc( nvrhi::IShader *fs )`
+- function `static nvrhi::IBindingSet *VK_BlitSet( nvrhi::ITexture *texture )`
+- function `static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterCullMode cull, bool depthTest, int biasIndex, int program, bool packed )` Program selects the fragment shader (VK_PROGRAM_*) + packed
+- function `static nvrhi::RasterCullMode VK_CullMode( int cullType, bool mirror )` GL_Cull() as a Vulkan cull mode: Doom 3's triangles are clockwise, so "front sided" materials cull the front faces of OpenGL's default (counter clockwise) winding, and mirrors swap the culled side
+- function `static nvrhi::ShaderHandle VK_CreateShader( const char *name, nvrhi::ShaderType type, bool packedInput )` + packedInput
+- function `static vkTextureRef_t VK_ImageRef( idImage *image )`
+- function `static vkTextureRef_t VK_StageTexture( const textureStage_t *texture, const float *regs )` RB_BindVariableStageImage() for the new renderer: the texture of a stage, cinematics are uploaded first
+- function `static void VK_BlendLight( const viewLight_t *vLight )` RB_BlendLight: the light's projected and falloff images, blended with each stage's blend mode
+- function `static void VK_DrawDiffusePreview( const drawSurf_t *surf )` Preview lighting: the diffuse stage of a lit material with a headlight term, added on the black depth pass
+- function `static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage )`
+- function `static void VK_DrawPortalSky( drawSurf_t **drawSurfs, int numDrawSurfs )` After the composite (like the mirror copies): the sky picture into the portal sky surfaces
+- function `static void VK_DrawSubviewCopies( drawSurf_t **drawSurfs, int numDrawSurfs )` After the composite: the subview pictures into their surfaces (same depth as the depth fill drew)
+- function `static void VK_DrawSurface( const drawSurf_t *surf, const vkStageUniforms_t &u, int stateBits, float polygonOffset, bool needSkyCoords, int program, int cullType )` Records one draw of a surface with the given uniforms and GL state bits; program is a VK_PROGRAM_*, cullType overrides the material's cull type when >= 0 (the fog volume's back faces)
+- function `static void VK_DrawView( const viewDef_t *view )`
+- function `static void VK_DumpSurface( int index, const drawSurf_t *surf, int fillResult )` One line per surface: what it is, the depth fill result, and where its first vertex and its bounds centre land in clip space with the matrix the stage passes use (depth in Vulkan's 0..1)
+- function `static void VK_DumpSurfaces_f( const idCmdArgs &args )`
+- function `static void VK_FillDepth( const drawSurf_t *surf )` RB_T_FillDepthBuffer(): opaque surfaces black, perforated ones through their alpha tested stages
+- function `static void VK_FogAllLights( void )` RB_STD_FogAllLights
+- function `static void VK_FogLight( const viewLight_t *vLight )` RB_FogPass
+- function `static void VK_FogSurface( const viewLight_t *vLight, const drawSurf_t *surf, const idPlane[4] fogPlanes, const float[4] color, const vkTextureRef_t &fog, const vkTextureRef_t &fogEnter, int stateBits, int cullType )` RB_T_BasicFog: the fog image along the view direction, faded by the fog enter image at the light's top plane
+- function `static void VK_HalfResChoose( const drawSurf_t *surf )` Decides where the surface is drawn; keeps the order of everything that overlaps
+- function `static void VK_HalfResFlush( void )` The layer goes over the picture
+- function `static void VK_RemasterImage( int[4] info, const newShaderStage_t *newStage, int unit )`
+- function `static void VK_RemasterScreenUniforms( vkStageUniforms_t &u, idImage *current )` The screen mapping both shaders share with heathaze.frag: extra[0] = projection[0][0], window height, time; extra[2] = viewport origin and reciprocal size; extra[3] = _currentRender's used area
+- function `static void VK_RenderShaderPasses( const drawSurf_t *surf )` RB_STD_T_RenderShaderPasses(): the ambient stages of a surface
+- function `static void VK_SavePortalSky( const viewDef_t *view )` End of a portal sky view: keep its picture for the primary view
+- function `static void VK_SaveSubview( const viewDef_t *view )` End of a subview: keep its picture for the parent view
+- function `static void VK_ScreenMapping( vkStageUniforms_t &u, const idImage *current )` For shaders that read what is behind the surface: extra[2] = viewport origin and reciprocal size, extra[3] = the part of _currentRender that holds the view
+- function `static void VK_SetAlphaTest( int stateBits, vkStageUniforms_t &u )`
+- function `static void VK_SetBehindGas( int blendBits, vkStageUniforms_t &u )` prog[0] = ( slot + 1 of the smoke's transmittance, corner of the scene in rays, rays per pixel ), prog[1] = channels kept (1) or dimmed (0). The smoke is drawn before the translucent surfaces, so those behind it have to be dimmed by it here. Cost: a texel fetch per translucent pixel, only while smoke is in view.
+- function `static void VK_SetBuffer( const setBufferCommand_t *cmd )`
+- function `static void VK_SetParticleLight( const drawSurf_t *surf, const shaderStage_t *pStage, vkStageUniforms_t &u )` extra[3] = ( enable, light table slot, entry, least light ): steam, smoke and dust take the light of their place (vk_gi.cpp works out which particle surfaces are a medium and lights them)
+- function `static void VK_SetPlane( float[4] dst, const idPlane &p )`
+- function `static void VK_SetReliefLightVolume( const drawSurf_t *surf, const viewLight_t *vLight, vkStageUniforms_t &u )` See lightvolume.frag
+- function `static void VK_SetSoftParticle( const drawSurf_t *surf, const shaderStage_t *pStage, vkStageUniforms_t &u )` extra[0] = ( enable, depth slot, 1 / fade range, 1 / near fade ), extra[1] = channels kept (1) or faded (0), extra[2] = ( projection [10], projection [14] ) to turn the stored depth back into view distance
+- function `static void VK_SetStageTexture( const shaderStage_t *pStage, const drawSurf_t *surf, vkStageUniforms_t &u, bool *needSkyCoords )`
+- function `static void VK_SetTextureInfo( int[4] info, const vkTextureRef_t &ref )`
+- function `static void VK_SetVec4( float *dst, float x, float y, float z, float w )`
+- function `static void VK_SetVertexColor( stageVertexColor_t vertexColor, const float[4] color, vkStageUniforms_t &u )`
+- function `static void VK_SetupSurfaceUniforms( const drawSurf_t *surf, vkStageUniforms_t &u )` The uniforms every draw of a surface shares (matrices, clip plane, view origin)
+- function `static void VK_SubviewImage( idImage *image )`
+- function `void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds )` the back end
+- function `void VK_Backend_CopyToTexture( nvrhi::ITexture *dst, int dstLevel, int dstFace, int dstX, int dstY, nvrhi::ITexture *src, int srcX, int srcY, int w, int h )` draws src (top-down render target) into a texture region keeping OpenGL's row order (see above)
+- function `void VK_Backend_DrawGlowQuads( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes, uint32_t numIndexes, idImage *image, float brightness )` The GPU embers and sparks (vk_embers.cpp, vk_sparks.cpp): world space quads that their compute passes wrote, drawn additively with depth test and no depth write, through the plain stage program
+- function `void VK_Backend_Init( void )` Back end (vk_backend.cpp)
+- function `void VK_Backend_PrecompileMaterial( const idMaterial *material )` Creates the pipelines VK_FillDepth, VK_DrawDiffusePreview and VK_DrawShaderPasses ask for when they draw the material in a 3D view (normal and mirrored) or in 2D, so a level never compiles one mid game. Called for every material the level loaded; the depth biases come from the current r_offset cvars.
+- function `void VK_Backend_Present( nvrhi::ICommandList *cmd, int swapIndex )` presents backColor into the acquired swapchain image (gamma applied), then ImGui draws on top
+- function `void VK_Backend_SceneViewport( float *minX, float *minY )` top left corner of the scene in the framebuffer; the pixels a surface may touch
+- function `void VK_Backend_Shutdown( void )`
+- function `void VK_Backend_SurfaceMVP( const drawSurf_t *surf, float[16] mvp )` what the forward interaction pass shares with the stage draws OpenGL clip space transform of a surface with the depth hacks (the stage and forward vertex shaders)
+- function `void VK_EndLevelLoad( void )` end of a level load: creates the pipelines the level needs and saves the pipeline cache
+- function `void VK_InitGLEmulation( void )` called by R_InitOpenGL() instead of loading the GL entry points and checking extensions
+- function `void VK_SetupGLConfig( void )`
+- variable `static bool vkDumpSurfacesNextView`
+- variable `static idImage *[4] vkSubviewImages`
+- variable `static idImage *vkPortalSkyImage` portal skies. Quake 4 renders the portal sky camera as a view of its own (Q4VIEW_PORTAL_SKY) before the primary view; the surfaces with a portalSky material (SS_PORTAL_SKY) show that picture. The sky view's finished image is copied like a mirror's, and the primary view draws it into those surfaces in screen space after the composite, instead of their own stages.
+- variable `static int vkNumSubviewCopies`
+- variable `static int vkPortalSkyHeight`
+- variable `static int vkPortalSkyWidth`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_backend.cpp:174:8) vkb`
+- variable `static uint64_t vkPortalSkySerial` frame whose sky view the image holds (0: none)
+- variable `static uint64_t vkSubviewCopySerial`
+- variable `static vkSubviewCopy_t[4] vkSubviewCopies`
+- member `bool foundSky`
+- member `bool halfDrawing` stage draws go into the layer
+- member `bool halfUsed` the layer holds something that isn't in the picture yet
+- member `bool historyView` the view whose results the next frame reuses (the first main view of a frame; subviews and GUI 3D views come before or after it)
+- member `bool initialized`
+- member `bool is3D`
+- member `bool lit` the lit image was composited
+- member `bool sceneDepthCopied` tried this view
+- member `const drawSurf_t *foundSurf` VK_Backend_PackedSurface() found its geometry for the draw that follows
+- member `const viewDef_t *view` current view
+- member `idList<idVec2> depthBiases` (factor, units) pairs, indexed by the pipeline key
+- member `int draws` stage draws this frame
+- member `int halfComposites` of this view
+- member `int halfDepthSlot` bindless slot of the layer's depth
+- member `int halfState` this view: 0 = not tried yet, 1 = ready, -1 = full resolution only
+- member `int lastDrawResult` why the last stage draw did (or didn't) draw
+- member `int sceneDepthSlot` bindless slot of the copy, -1 none this view
+- member `nvrhi::BindingLayoutHandle blitLayout` present / copies: one texture and push constants
+- member `nvrhi::BindingLayoutHandle hdrLayout`
+- member `nvrhi::BindingLayoutHandle stageLayout`
+- member `nvrhi::BindingSetHandle hdrSet`
+- member `nvrhi::BindingSetHandle stageSet`
+- member `nvrhi::BufferHandle stageCB`
+- member `nvrhi::Format hdrFormat`
+- member `nvrhi::Format presentFormat`
+- member `nvrhi::GraphicsPipelineHandle hdrPipeline`
+- member `nvrhi::GraphicsPipelineHandle presentPipeline`
+- member `nvrhi::ITexture *[2] hdrSetFor`
+- member `nvrhi::ITexture *blitSetsFor` backColor the blit sets were made for
+- member `nvrhi::InputLayoutHandle packedInput`
+- member `nvrhi::InputLayoutHandle stageInput` material stages
+- member `nvrhi::Rect halfRect` where, in window pixels
+- member `nvrhi::ShaderHandle copyFS`
+- member `nvrhi::ShaderHandle fullscreenVS`
+- member `nvrhi::ShaderHandle hdrFS`
+- member `nvrhi::ShaderHandle packedVS`
+- member `nvrhi::ShaderHandle presentFS`
+- member `nvrhi::ShaderHandle stageFS`
+- member `nvrhi::ShaderHandle stageVS` shaders
+- member `nvrhi::ShaderHandle[5] programFS`
+- member `nvrhi::TextureHandle sceneDepthCopy` soft particles read a copy of the view's opaque depth, made once per view at its first soft particle surface (backDepth itself is the bound attachment)
+- member `nvrhi::Viewport viewport` top-down window framebuffer pixels
+- member `std::unordered_map<int, nvrhi::GraphicsPipelineHandle> copyPipelines` by format
+- member `std::unordered_map<nvrhi::ITexture *, nvrhi::BindingSetHandle> blitSets`
+- member `std::unordered_map<uint64_t, nvrhi::GraphicsPipelineHandle> stagePipelines`
+- member `std::unordered_map<uint64_t, vkTargetFramebuffer_t> copyTargets`
+- member `std::unordered_map<vkGeometryKey_t, vkGeometry_t, vkGeometryKeyHash_t, vkGeometryKeyEqual_t> geometry` per frame geometry of the surfaces, keyed by the vertex cache blocks of vertexes and indexes
+- member `uint64_t foundSerial`
+- member `uint64_t geometrySerial`
+- member `uint64_t historyViewSerial` frame that has its history view
+- member `vkGeometry_t foundGeometry`
+- constant `VK_ATEST_EQ_255 = 2`
+- constant `VK_ATEST_GE_128 = 4`
+- constant `VK_ATEST_GREATER = 1`
+- constant `VK_ATEST_LT_128 = 3`
+- constant `VK_ATEST_NONE = 0`
+- constant `VK_DRAW_EMPTY_SCISSOR = 3`
+- constant `VK_DRAW_NO_GEOMETRY = 2`
+- constant `VK_DRAW_NO_PIPELINE = 1`
+- constant `VK_DRAW_OK = 0`
+- constant `VK_DRAW_RING_FULL = 4`
+- constant `VK_DRAW_SKIPPED = -1` the material rules drew nothing (no enabled stage, translucent, ...)
+- constant `VK_NUM_PROGRAMS = 5`
+- constant `VK_PROGRAM_HEAT_HAZE = 2` heathaze.frag: the stock heatHaze ARB programs
+- constant `VK_PROGRAM_LIGHT_VOLUME = 1` lightvolume.frag: fog and blend lights
+- constant `VK_PROGRAM_REMASTER_GLASS = 3` remaster_glass.frag: stages that name d3remaster_glass.vfp
+- constant `VK_PROGRAM_REMASTER_LIQUID = 4` remaster_liquid.frag: stages that name d3remaster_liquid.vfp
+- constant `VK_PROGRAM_STAGE = 0` stage.frag: one material stage
+- constant `VK_TG_DIFFUSE_CUBE = 1`
+- constant `VK_TG_EXPLICIT = 0`
+- constant `VK_TG_REFLECT_CUBE = 4`
+- constant `VK_TG_SCREEN = 3`
+- constant `VK_TG_SKYBOX_CUBE = 2`
+- constant `VK_TT_2D = 0`
+- constant `VK_TT_3D = 2`
+- constant `VK_TT_CUBE = 1`
+- constant `static const int VK_HALFRES_MAX_COMPOSITES` a view that keeps switching between the layer and other surfaces would pay more for the switches than it saves
+- constant `static const int VK_MAX_SUBVIEW_COPIES` Mirrors and other framebuffer subviews: the old renderer drew the subview into the framebuffer first and the main view kept those pixels (its depth fill multiplies the subview surface by 1). The new pipeline composites the lit image over the whole view afterwards, which erased the picture. So the subview's area is copied into a texture when the subview is done, and the main view draws its ...
+- constant `static const int VK_PIPELINE_STATE_BITS` the state bits that are pipeline state (the alpha test bits are handled in the shader)
+- constant `static const uint32_t VK_MAX_STAGE_DRAWS` stage draws per frame; every draw writes a new version of the volatile constant buffer, and NVRHI keeps the versions of all frames in flight in one ring
+- cvar `r_vkDepthReuse "1"` take the depth of walls, props and monsters from the visibility buffer; 0 = draw them a second time for it
+- cvar `r_vkHalfResParticles "1"` draw large smoke, steam and fire particles with a quarter of the pixels, 0 = all particles at full resolution
+- cvar `r_vkHalfResParticlesLayers "2"` r_vkHalfResParticles: particles that cover their part of the screen fewer times than this stay at full resolution, because putting the layer over the picture would cost more than it saves
+- cvar `r_vkHalfResParticlesSize "48"` r_vkHalfResParticles: smallest width of a particle on the screen in pixels, smaller ones stay at full resolution
+- cvar `r_vkReuseStatic "1"` draw walls and props from the copy in video memory; 0 = copy their vertexes to the graphics card again in every frame
+- cvar `r_vkSoftParticles "1"` fade particles against the scene depth (needs r_useSoftParticles)
+- cvar `r_vkSparkParticleIntensity "9"` brightness of the game's spark particles (1 = original; above 1 they reach the bloom)
+- cvar `r_weaponFov "0"` field of view of the view weapon in g_fov's degrees (0 = same as the world)
+- command `vkDumpSurfaces = VK_DumpSurfaces_f` prints the next main view's surfaces and their depth fill results
+- struct `struct vkGeometryKeyEqual_t`
+- method `bool vkGeometryKeyEqual_t::operator()( const vkGeometryKey_t &a, const vkGeometryKey_t &b ) const`
+- struct `struct vkGeometryKeyHash_t`
+- method `size_t vkGeometryKeyHash_t::operator()( const vkGeometryKey_t &k ) const`
+- struct `struct vkGeometryKey_t` geometry is keyed by its vertexes and its indexes, because the light interaction surfaces (fog, blend lights, translucent interactions) share the vertexes of their surface but have their own index lists
+- member `const void *vkGeometryKey_t::indexes`
+- member `const void *vkGeometryKey_t::vertexes`
+- struct `struct vkGeometry_t` geometry of a surface copied into the stream buffer this frame
+- member `bool vkGeometry_t::packed` from the scene pools
+- member `nvrhi::IBuffer *vkGeometry_t::indexBuffer`
+- member `nvrhi::IBuffer *vkGeometry_t::texCoordBuffer` skybox texgen coordinates, NULL when not needed
+- member `nvrhi::IBuffer *vkGeometry_t::vertexBuffer`
+- member `uint32_t vkGeometry_t::numIndexes` the relief mesh has its own
+- member `uint64_t vkGeometry_t::indexOffset`
+- member `uint64_t vkGeometry_t::texCoordOffset`
+- member `uint64_t vkGeometry_t::vertexOffset`
+- struct `struct vkStageUniforms_t` must match StageParms in shaders/common.glsl (std140, every member 16 byte aligned)
+- member `float[16] vkStageUniforms_t::mvp`
+- member `float[4] vkStageUniforms_t::alphaTest`
+- member `float[4] vkStageUniforms_t::clipPlane`
+- member `float[4] vkStageUniforms_t::color`
+- member `float[4] vkStageUniforms_t::localViewOrigin`
+- member `float[4] vkStageUniforms_t::modelMatrixX`
+- member `float[4] vkStageUniforms_t::modelMatrixY`
+- member `float[4] vkStageUniforms_t::modelMatrixZ`
+- member `float[4] vkStageUniforms_t::texGenQ`
+- member `float[4] vkStageUniforms_t::texGenS`
+- member `float[4] vkStageUniforms_t::texGenT`
+- member `float[4] vkStageUniforms_t::texMatrixS`
+- member `float[4] vkStageUniforms_t::texMatrixT`
+- member `float[4] vkStageUniforms_t::vertexColorAdd`
+- member `float[4] vkStageUniforms_t::vertexColorScale`
+- member `float[4][4] vkStageUniforms_t::extra`
+- member `float[4][4] vkStageUniforms_t::prog`
+- member `int[4] vkStageUniforms_t::bumpInfo`
+- member `int[4] vkStageUniforms_t::tex1Info` the second and third texture and four program specific vectors of the light volume (fog / blend light) and heat haze programs
+- member `int[4] vkStageUniforms_t::tex2Info`
+- member `int[4] vkStageUniforms_t::tex3Info` the fourth and fifth texture and the stage's vertexParms of the remaster glass and liquid programs
+- member `int[4] vkStageUniforms_t::tex4Info`
+- member `int[4] vkStageUniforms_t::texInfo`
+- struct `struct vkSubviewCopy_t`
+- member `const drawSurf_t *vkSubviewCopy_t::surf` the parent view's surface the subview was made for
+- member `idImage *vkSubviewCopy_t::image`
+- member `int vkSubviewCopy_t::height`
+- member `int vkSubviewCopy_t::width`
+- struct `struct vkTargetFramebuffer_t` a framebuffer for drawing into one mip level / cube face of a texture (copies)
+- member `nvrhi::FramebufferHandle vkTargetFramebuffer_t::fb`
+- member `uint64_t vkTargetFramebuffer_t::lastUsed`
+
+## neo/renderer/Vulkan/vk_bcencode.h (ours)
+
+- method `float vkbc::ColorIndices( const float[16][3] texels, uint32_t c0, uint32_t c1, uint32_t &indices )` Palette indices (2 bits per texel) and the summed squared error for the endpoints c0 > c1 (565)
+- method `uint32_t vkbc::Pack565( const float[3] c )`
+- method `void vkbc::EncodeAlpha( const float[16] alphas, uint32_t[2] out )`
+- method `void vkbc::EncodeColor( const float[16][3] texels, uint32_t[2] out )` texels: 16 RGB in 0..1; out: endpoints word, indices
+- method `void vkbc::EncodeColorRefined( const float[16][3] texels, uint32_t[2] out )`
+- method `void vkbc::EncodeLevel( const uint8_t *rgba, int w, int h, bool bc3, uint8_t *blocks )` A whole level: rgba (w * h * 4 bytes) into BC1 (8 bytes per block) or BC3 (16 bytes per block) blocks
+- method `void vkbc::EncodeRowsRefined( const uint8_t *rgba, int w, int h, bool bc3, uint8_t *blocks, int rowBegin, int rowEnd )` Block rows [rowBegin, rowEnd) of a level, with the refined color encoder (the image cache splits a level's rows over worker threads)
+- method `void vkbc::Unpack565( uint32_t v, float[3] c )`
+
+## neo/renderer/Vulkan/vk_blascompact.cpp (ours)
+
+- typedef `typedef struct compactChunk_t compactChunk_t`
+- typedef `typedef struct compactCopy_t compactCopy_t`
+- typedef `typedef struct compactItem_t compactItem_t`
+- typedef `typedef struct compactLive_t compactLive_t`
+- typedef `typedef struct compactRange_t compactRange_t`
+- typedef `typedef struct compactRetired_t compactRetired_t`
+- typedef `typedef struct compactSlot_t compactSlot_t`
+- typedef `typedef struct compactState_t compactState_t`
+- function `bool VK_BlasCompact_Enabled( void )`
+- function `bool VK_BlasCompact_EndView( void )` All structures of the view are known: which sizes this view's pass asks for. True when the pass has work.
+- function `static bool AllocateRange( uint64_t size, compactRange_t &range )` First fit; the structures of a level are made in one go and freed in one go, so the buffers don't fragment much
+- function `static vk::AccelerationStructureKHR CompactNative( nvrhi::rt::IAccelStruct *as )`
+- function `static vk::Device CompactDevice( void )`
+- function `static void FreeRange( const compactRange_t &range )`
+- function `static void Retire( nvrhi::rt::IAccelStruct *as, const compactRange_t *range )`
+- function `void VK_BlasCompact_Add( int key, nvrhi::rt::IAccelStruct *as )`
+- function `void VK_BlasCompact_BeginView( void )` Reads the sizes the frame slot asked for the last time it was used and sets up the copies of this view
+- function `void VK_BlasCompact_Free( int key )` The geometry slot was freed: its place in the shared buffer can be used again when no frame in flight reads it
+- function `void VK_BlasCompact_Keep( nvrhi::rt::IAccelStruct *as )` A structure that is replaced while frames in flight still use it
+- function `void VK_BlasCompact_Print( void )`
+- function `void VK_BlasCompact_Record( nvrhi::ICommandList *cmd )` After the view's builds, in the same pass
+- function `void VK_BlasCompact_Shutdown( void )`
+- variable `static compactState_t vkCompact`
+- constant `static const uint32_t COMPACT_COPIES` copies per frame, a level start is spread over a few
+- constant `static const uint32_t COMPACT_QUERIES` sizes asked for per frame
+- constant `static const uint64_t COMPACT_ALIGN` VkAccelerationStructureCreateInfoKHR::offset
+- constant `static const uint64_t COMPACT_CHUNK`
+- macro `#define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC` NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
+- cvar `r_vkBlasCompact "1"` Vulkan renderer: shrink the ray tracing structures of level geometry and props after they are built, which saves video memory; 0 = keep them as built (for structures built from then on)
+- struct `struct compactChunk_t`
+- member `nvrhi::BufferHandle compactChunk_t::buffer`
+- member `std::map<uint64_t, uint64_t> compactChunk_t::free` offset -> size
+- member `uint64_t compactChunk_t::size`
+- struct `struct compactCopy_t`
+- member `nvrhi::rt::AccelStructHandle compactCopy_t::from`
+- member `nvrhi::rt::AccelStructHandle compactCopy_t::to`
+- member `uint64_t compactCopy_t::size`
+- struct `struct compactItem_t`
+- member `int compactItem_t::key`
+- member `nvrhi::rt::AccelStructHandle compactItem_t::as`
+- struct `struct compactLive_t`
+- member `compactRange_t compactLive_t::range`
+- member `nvrhi::rt::AccelStructHandle compactLive_t::as`
+- struct `struct compactRange_t`
+- member `compactChunk_t *compactRange_t::chunk`
+- member `uint64_t compactRange_t::offset`
+- member `uint64_t compactRange_t::size`
+- struct `struct compactRetired_t`
+- member `compactRange_t compactRetired_t::range`
+- member `nvrhi::rt::AccelStructHandle compactRetired_t::as`
+- member `uint64_t compactRetired_t::serial` last frame that may use it
+- struct `struct compactSlot_t`
+- member `std::vector<compactItem_t> compactSlot_t::asked` query index -> structure
+- member `uint64_t compactSlot_t::serial` frame the queries belong to
+- member `vk::QueryPool compactSlot_t::pool`
+- struct `struct compactState_t`
+- member `compactSlot_t[2] compactState_t::slots`
+- member `int compactState_t::numCompacted`
+- member `std::unordered_map<int, compactLive_t> compactState_t::live` geometry slot -> its compacted structure
+- member `std::vector<compactCopy_t> compactState_t::copies` this view, read by the thread that records the pass
+- member `std::vector<compactItem_t> compactState_t::waiting` built, size not asked for yet
+- member `std::vector<compactRetired_t> compactState_t::retired`
+- member `std::vector<std::pair<compactItem_t, uint64_t>> compactState_t::sized` size known, not copied yet
+- member `std::vector<std::unique_ptr<compactChunk_t>> compactState_t::chunks`
+- member `uint32_t compactState_t::firstQuery`
+- member `uint32_t compactState_t::frameCopies`
+- member `uint32_t compactState_t::numQueries`
+- member `uint64_t compactState_t::bytesAfter`
+- member `uint64_t compactState_t::bytesBefore`
+- member `uint64_t compactState_t::copySerial`
+
+## neo/renderer/Vulkan/vk_clusterlod.cpp (ours)
+
+- function `bool VK_ClusterLod_Enabled( void )`
+- function `bool VK_ClusterLod_Wanted( const drawSurf_t *surf, int numIndexes )`
+- function `float VK_ClusterLod_ViewScale( const viewDef_t *view, int renderWidth )` Pixels one unit covers at distance 1, over the pixels an error may cover
+- function `static void VK_ClusterLod_Build( vkClusterJob_t &job )` Must not use common, idStr or the frame memory: it runs on the thread
+- function `static void VK_ClusterLod_LockBorders( const vkClusterJob_t &job, size_t numVerts, std::vector<unsigned char> &locks )` Vertexes on an open edge of the mesh: another surface may continue there, and it knows nothing of this one's levels
+- function `static void VK_ClusterLod_StopThread( void )`
+- function `static void VK_ClusterLod_Thread( void )`
+- function `void VK_ClusterLod_Cancel( uint32_t ticket )` The mesh was freed (a level change frees them all): don't spend time on it. One already being worked on is thrown away by VK_Scene_SetClusterLod.
+- function `void VK_ClusterLod_Collect( void )` render thread, once per frame: hands finished ones to VK_Scene_SetClusterLod
+- function `void VK_ClusterLod_Init( void )`
+- function `void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, int numVerts, const uint32_t *indexes, int numIndexes )` queues the work; ticket names the slot's current mesh (slots are reused)
+- function `void VK_ClusterLod_Shutdown( void )`
+- variable `static vkClusterThread_s vkcThread`
+- constant `const int VKC_FLOATS` position 3, texture coordinate 2, normal 3, color 4
+- cvar `r_vkClusterLod "1"` detailed walls, pipes and props are simplified piece by piece with distance (0 = always every triangle, or whole mesh levels)
+- cvar `r_vkClusterLodMinTriangles "512"` only meshes with at least this many triangles are cut into levels
+- cvar `r_vkClusterLodPixels "1"` how far, in pixels, a simplified piece may be off the original
+- cvar `r_vkShowClusterLod "0"` print each mesh whose levels are finished, with its triangles per level and the time taken
+- struct `struct vkClusterJob_t`
+- member `int vkClusterJob_t::msec`
+- member `int vkClusterJob_t::slot`
+- member `std::vector<float> vkClusterJob_t::vertexes` VKC_FLOATS each: a copy, the vertex cache may free or reuse the block
+- member `std::vector<uint32_t> vkClusterJob_t::levelTris`
+- member `std::vector<unsigned int> vkClusterJob_t::indexes`
+- member `uint32_t vkClusterJob_t::numFull`
+- member `uint32_t vkClusterJob_t::ticket`
+- member `vkMeshletData_t vkClusterJob_t::data` result
+- struct `struct vkClusterThread_s`
+- member `bool vkClusterThread_s::quit`
+- member `std::condition_variable vkClusterThread_s::wake`
+- member `std::deque<vkClusterJob_t *> vkClusterThread_s::todo`
+- member `std::mutex vkClusterThread_s::lock`
+- member `std::thread vkClusterThread_s::thread`
+- member `std::vector<vkClusterJob_t *> vkClusterThread_s::done`
+
+## neo/renderer/Vulkan/vk_common.cpp
+
+- function `nvrhi::BindingLayoutDesc VK_LayoutDesc( nvrhi::ShaderType visibility )` an empty layout with the binding numbers our shaders use
+- function `nvrhi::BindingLayoutHandle VK_LayoutFromSet( const nvrhi::BindingSetDesc &set, nvrhi::ShaderType visibility )` the layout a set fits into: only its slots and types count, the resources may still be NULL
+- function `nvrhi::BufferHandle VK_CreateBuffer( const char *name, uint64_t bytes, uint32_t stride, bool written, nvrhi::ResourceStates state )` written = shaders write it
+- function `nvrhi::BufferHandle VK_CreateConstants( const char *name, uint64_t bytes )`
+- function `nvrhi::BufferHandle VK_CreateIndirectArgs( const char *name, uint64_t bytes, nvrhi::ResourceStates state )`
+- function `nvrhi::BufferHandle VK_CreateReadback( const char *name, uint64_t bytes )`
+- function `nvrhi::ComputePipelineHandle VK_CreateComputePipeline( nvrhi::IShader *shader, nvrhi::IBindingLayout *layout, bool bindless )` NULL without shader or layout; bindless = the shader also reads the texture table (set 1)
+- function `nvrhi::IBindingSet *VK_KeepSet( nvrhi::BindingSetHandle &set, nvrhi::BindingSetDesc &madeFrom, const nvrhi::BindingSetDesc &desc, nvrhi::IBindingLayout *layout )` makes the set again only when desc differs from what it was made from; NULL while a resource is missing
+- function `nvrhi::ShaderHandle VK_LoadShader( const char *name, nvrhi::ShaderType type, bool packedInput )` NULL (with a warning) when the shader isn't in vk_shaders.cpp; packedInput as in VK_FindShaderBinary
+- function `nvrhi::TextureHandle VK_CreateImage( const char *name, int width, int height, nvrhi::Format format, int mips, int depth )` an image that shaders write; depth 0 = 2D
+- function `void VK_AddSamplers( nvrhi::BindingSetDesc &set )`
+- function `void VK_AddSceneItems( nvrhi::BindingSetDesc &set, nvrhi::rt::IAccelStruct *tlas )`
+- function `void VK_AddSceneLayout( nvrhi::BindingLayoutDesc &layout )`
+- function `void VK_SceneBuffers( nvrhi::IBuffer *[6] buffers )`
+
+## neo/renderer/Vulkan/vk_decals.cpp (ours)
+
+- typedef `typedef struct decalGrid_t decalGrid_t` one of the two grids
+- typedef `typedef struct decalRun_t decalRun_t`
+- typedef `typedef struct vkDecalBinParms_t vkDecalBinParms_t`
+- typedef `typedef struct vkDecalConstants_t vkDecalConstants_t`
+- typedef `typedef struct vkDecalMaterial_t vkDecalMaterial_t` mirrors of the structures in shaders/decals_common.glsl
+- typedef `typedef struct vkDecalRays_t vkDecalRays_t` what a ray's hit needs: found through its address in the constants of the bounce light, decals_rays.glsl
+- function `bool VK_Decals_Available( void )` the decal volumes can be drawn (vk_decals.cpp)
+- function `static bool VK_DecalBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride, bool uav )` true = it is a new one, with nothing in it
+- function `static nvrhi::BindingLayoutDesc VK_DecalLayoutDesc( void )`
+- function `static nvrhi::ComputePipelineHandle VK_DecalPipeline( const char *name, const nvrhi::BindingLayoutVector &layouts )`
+- function `static void VK_DecalApplyPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_DecalBarriers( nvrhi::ICommandList *cmd, const decalGrid_t &grid )` written: what the next dispatch reads. NVRHI places barriers only when the bindings change.
+- function `static void VK_DecalGrid( decalGrid_t &grid, const char *name, uint32_t numBlocks, uint32_t numPairs )`
+- function `static void VK_DecalSort( nvrhi::ICommandList *cmd, const decalGrid_t &grid, bool world )`
+- function `static void VK_DecalSortPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_Decals_TakeRestMeshes( const decalVolumesView_t *v )`
+- function `uint32_t VK_Decals_RestVertex( const srfTriangles_t *tri )` Where the rest pose of an animated surface begins + 1, 0 = there is no blood on it
+- function `uint64_t VK_Decals_RayAddress( void )` Address of the vkDecalRays_t for this view's rays, 0 = there are no decals in them
+- function `void VK_DecalUnproject( const float[16] viewProj, float[3][4] rows )` Clip x, y and w back to the world, DecalPosition()
+- function `void VK_Decals_AddPasses( const viewDef_t *view )` After the materials and the decals of the level are in the G-buffer.
+- function `void VK_Decals_BeginView( const viewDef_t *view )` Before the GPU scene is built, which asks for the rest poses.
+- function `void VK_Decals_Init( void )` Decal volumes (vk_decals.cpp)
+- function `void VK_Decals_Shutdown( void )`
+- variable `static const char *[5] decalPassNames`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_decals.cpp:110:8) vkdv`
+- member `bool initialized`
+- member `bool raysReady`
+- member `bool sendAll`
+- member `bool useHzb`
+- member `bool worldDirty` the world's grid is kept until something in it changes
+- member `bool worldValid` the world's grid is kept until something in it changes
+- member `const decalVolumesView_t *current`
+- member `const void *[6] applyKey`
+- member `decalGrid_t view`
+- member `decalGrid_t world`
+- member `int renderHeight`
+- member `int renderWidth`
+- member `nvrhi::BindingLayoutHandle applyLayout`
+- member `nvrhi::BindingLayoutHandle binLayout`
+- member `nvrhi::BindingSetHandle applySet`
+- member `nvrhi::BufferHandle boxBuffer`
+- member `nvrhi::BufferHandle materialBuffer`
+- member `nvrhi::BufferHandle rayBuffer`
+- member `nvrhi::BufferHandle restBuffer`
+- member `nvrhi::BufferHandle spaceBuffer`
+- member `nvrhi::BufferHandle volumeBuffer`
+- member `nvrhi::ComputePipelineHandle applyPipeline`
+- member `nvrhi::ComputePipelineHandle[5] binPipelines`
+- member `std::unordered_map<const glIndex_t *, std::pair<uint32_t, int>> viewRest` this view's
+- member `std::unordered_map<uint32_t, uint32_t> restFirst` decalRestMesh_t::id -> first vertex
+- member `std::vector<decalBox_t> boxes`
+- member `std::vector<decalRun_t> runs` changed since the last view
+- member `std::vector<decalVolume_t> volumes`
+- member `std::vector<float> spaces`
+- member `std::vector<float> worldSpaces`
+- member `std::vector<std::pair<uint32_t, decalRestMesh_t>> restUploads`
+- member `std::vector<vkDecalMaterial_t> materials`
+- member `uint32_t restUsed`
+- member `uint32_t serial` what the buffers hold
+- member `uint32_t store` what the buffers hold
+- member `uint32_t worldSerial`
+- constant `DECALPASS_ALLOC = 1`
+- constant `DECALPASS_ARGS = 2`
+- constant `DECALPASS_CULL = 0`
+- constant `DECALPASS_FILL = 3`
+- constant `DECALPASS_SORT = 4`
+- constant `NUM_DECALPASSES = 5`
+- constant `const float WORLD_CUBE` units
+- constant `const uint32_t APPLY_BUFFERS`
+- constant `const uint32_t APPLY_CONSTANTS` bindings of decals_apply.comp's own set
+- constant `const uint32_t DECALS_HZB`
+- constant `const uint32_t DECAL_SLICES`
+- constant `const uint32_t DECAL_TILE` pixels, decals_common.glsl
+- constant `const uint32_t MAX_REST_VERTS` 72 MB, dozens of kinds of remade monsters
+- constant `const uint32_t VIEW_PAIRS`
+- constant `const uint32_t WORLD_LIMIT`
+- constant `const uint32_t WORLD_PAIRS`
+- constant `const uint32_t WORLD_SIDE` cubes
+- cvar `r_decalVolumesAngleFade "0.25"` r_decalVolumes: decals fade out on surfaces that turn away from them by more than this cosine, so they don't smear across corners. 0 = only not on back sides
+- cvar `r_decalVolumesGroups "1"` r_decalVolumes: each 8x8 pixels drop the decals that don't reach them first. The picture is the same, 0 is only for comparing the speed
+- cvar `r_decalVolumesPerBlock "64"` r_decalVolumes: decals that a block of the view (32 pixels wide) can have, the newest are kept. Higher = no gaps in piles of blood, lower = a fixed cost for the worst pixel
+- cvar `r_decalVolumesRays "1"` r_decalVolumes: decals are in reflections and tint the bounce light
+- cvar `r_vkShowDecalBlocks "0"` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
+- struct `struct decalGrid_t` one of the two grids
+- member `const void *[6] decalGrid_t::setKey`
+- member `nvrhi::BindingSetHandle decalGrid_t::set`
+- member `nvrhi::BufferHandle decalGrid_t::active`
+- member `nvrhi::BufferHandle decalGrid_t::blocks`
+- member `nvrhi::BufferHandle decalGrid_t::constants`
+- member `nvrhi::BufferHandle decalGrid_t::counters`
+- member `nvrhi::BufferHandle decalGrid_t::indexes`
+- member `nvrhi::BufferHandle decalGrid_t::pairs`
+- member `uint32_t decalGrid_t::numBlocks`
+- member `uint32_t decalGrid_t::numPairs`
+- member `vkDecalConstants_t decalGrid_t::parms`
+- struct `struct decalRun_t`
+- member `int decalRun_t::count`
+- member `int decalRun_t::first`
+- struct `struct vkDecalBinParms_t`
+- member `uint32_t vkDecalBinParms_t::limit`
+- member `uint32_t vkDecalBinParms_t::numBlocks`
+- member `uint32_t vkDecalBinParms_t::pad`
+- member `uint32_t vkDecalBinParms_t::worldGrid`
+- struct `struct vkDecalConstants_t`
+- member `float vkDecalConstants_t::joinDeepen`
+- member `float vkDecalConstants_t::liquidBody`
+- member `float vkDecalConstants_t::liquidDeepen`
+- member `float[3][4] vkDecalConstants_t::invRows`
+- member `float[4] vkDecalConstants_t::slices`
+- member `float[4] vkDecalConstants_t::worldGrid`
+- member `int vkDecalConstants_t::time`
+- member `uint32_t[4] vkDecalConstants_t::counts`
+- member `uint32_t[4] vkDecalConstants_t::grid`
+- member `uint32_t[4] vkDecalConstants_t::worldSize`
+- struct `struct vkDecalMaterial_t` mirrors of the structures in shaders/decals_common.glsl
+- member `float[4] vkDecalMaterial_t::end`
+- member `float[4] vkDecalMaterial_t::start`
+- member `int vkDecalMaterial_t::fadeTime`
+- member `int vkDecalMaterial_t::stayTime`
+- member `uint32_t vkDecalMaterial_t::filterSource`
+- member `uint32_t vkDecalMaterial_t::mode`
+- member `vkGpuSurface_t vkDecalMaterial_t::surface`
+- struct `struct vkDecalRays_t` what a ray's hit needs: found through its address in the constants of the bounce light, decals_rays.glsl
+- member `uint64_t vkDecalRays_t::blocks`
+- member `uint64_t vkDecalRays_t::indexes`
+- member `uint64_t vkDecalRays_t::materials`
+- member `uint64_t vkDecalRays_t::pad`
+- member `uint64_t vkDecalRays_t::restVertices`
+- member `uint64_t vkDecalRays_t::volumes`
+- member `vkDecalConstants_t vkDecalRays_t::constants`
+
+## neo/renderer/Vulkan/vk_deform.cpp (ours)
+
+- typedef `typedef struct vkDeformConstants_t vkDeformConstants_t`
+- typedef `typedef struct vkDeformJob_t vkDeformJob_t` GPU records, mirrored in deform.comp
+- function `bool VK_Deform_Wanted( const idMaterial *material )`
+- function `float VK_Deform_MaxOffset( const idMaterial *material )` How far a deformed surface can leave its bounds (for the culling bounds)
+- function `void VK_Deform_AddJob( const idMaterial *material, const float[16] modelMatrix, const idBounds &bounds, uint32_t staticFirst, uint32_t dynamicFirst, uint32_t count )`
+- function `void VK_Deform_BeginView( void )` the GPU scene, per view: start, a job per deformed copy, buffers on the main thread, the dispatch in the scene upload pass
+- function `void VK_Deform_Init( void )` Wind deformation of sway / flutter materials (vk_deform.cpp)
+- function `void VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *dynamicVertices )` Main thread, after the view's scene is built: buffers and the binding set for the upload pass
+- function `void VK_Deform_Record( nvrhi::ICommandList *cmd )` In the scene upload pass, after the dynamic pool's upload: the deformed vertexes overwrite their reserved ranges
+- function `void VK_Deform_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_deform.cpp:59:8) vkd`
+- member `bool initialized`
+- member `bool ready` the view's set and buffers exist
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetDesc setDesc` what the set was made from
+- member `nvrhi::BindingSetHandle set`
+- member `nvrhi::BufferHandle constants`
+- member `nvrhi::BufferHandle jobs`
+- member `nvrhi::ComputePipelineHandle pipeline`
+- member `nvrhi::ShaderHandle shader`
+- member `std::vector<vkDeformJob_t> viewJobs` this view's jobs, recorded by the scene upload pass
+- member `uint32_t maxCount`
+- member `uint64_t jobCapacity`
+- member `vkDeformConstants_t viewConstants`
+- cvar `r_vkDeform "1"` GPU wind motion of materials with sway or flutter (Vulkan)
+- cvar `r_vkWindGust "0.5"` how much of the sway lean comes and goes in slow gusts (0..1)
+- cvar `r_vkWindStrength "1"` scale of the sway and flutter amplitudes (0 = still)
+- cvar `r_vkWindYaw "30"` direction the wind blows towards, degrees around the world z axis
+- struct `struct vkDeformConstants_t`
+- member `float[4] vkDeformConstants_t::time` seconds, gust, unused, unused
+- struct `struct vkDeformJob_t` GPU records, mirrored in deform.comp
+- member `float[3][4] vkDeformJob_t::model`
+- member `float[4] vkDeformJob_t::parms` amplitude, frequency, height / wavelength, lowest z (sway) / top z (flutter)
+- member `float[4] vkDeformJob_t::wind` model space direction, strength
+- member `uint32_t[4] vkDeformJob_t::range` static first vertex, dynamic first vertex, count, mode
+
+## neo/renderer/Vulkan/vk_device.cpp (ours)
+
+- typedef `typedef vk::StructureChain<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features, vk::PhysicalDeviceVulkan12Features, vk::PhysicalDeviceVulkan13Features, vk::PhysicalDeviceAccelerationStructureFeaturesKHR, vk::PhysicalDeviceRayQueryFeaturesKHR, vk::PhysicalDeviceMeshShaderFeaturesEXT> vkFeatureChain_t` the feature structs the renderer enables (also used to query support)
+- function `bool VK_Init( void *sdlWindow )` creates instance, device and swapchain for an SDL window; false = the system can't run the renderer
+- function `bool VK_IsActive( void )` true between a successful VK_Init() and VK_Shutdown()
+- function `bool VK_PollEventQuery( nvrhi::IEventQuery *query, bool *lost )` NVRHI asks the driver how far a queue is with a call that throws when the device is lost. Nothing caught that, so the game ended with "abort was called" and a report that didn't name the GPU step.
+- function `double VK_GpuWaitMs( void )` so far, since it was taken
+- function `double VK_TakeGpuWaitMs( void )`
+- function `nvrhi::ICommandList *VK_FrameList( void )` the frame list, opened on first use in a frame
+- function `nvrhi::ICommandList *VK_UploadList( void )` where texture uploads go right now: the frame list while a frame is recorded, else the upload list
+- function `nvrhi::Rect VK_GLRectToTopDown( int x, int y, int w, int h, int targetHeight )` converts a rectangle with OpenGL's bottom-left origin in a target of the given height
+- function `static VkBool32 VK_DebugCallback( VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT *data, void * )`
+- function `static bool VK_AcquireImage( void )`
+- function `static bool VK_CreateDevice( void )`
+- function `static bool VK_CreateInstance( void )`
+- function `static bool VK_CreateSurface( void )`
+- function `static bool VK_CreateSwapchain( void )`
+- function `static bool VK_HasExtension( const std::vector<vk::ExtensionProperties> &list, const char *name )`
+- function `static bool VK_PickPhysicalDevice( void )`
+- function `static const char *VK_CheckDevice( vk::PhysicalDevice pd, uint32_t *queueFamily )`
+- function `static int VK_FindAsyncComputeFamily( vk::PhysicalDevice pd )` Returns NULL if the device qualifies, otherwise why not a family that has compute but not graphics: work submitted there overlaps the graphics queue
+- function `static void VK_Cleanup( void )`
+- function `static void VK_CollectGarbageChecked( const char *where )`
+- function `static void VK_CrashShot( nvrhi::ICommandList *cmd )`
+- function `static void VK_CreateSemaphores( void )`
+- function `static void VK_DestroySemaphores( void )`
+- function `static void VK_DestroySwapchain( void )`
+- function `static void VK_ExecuteUploads( void )`
+- function `static void VK_FetchCrashShot( int frameIndex )`
+- function `static void VK_LoadPipelineCache( void )`
+- function `static void VK_NoteCheckpoints( vk::Queue queue, const char *queueName )`
+- function `static void VK_NoteFault( void )`
+- function `static void VK_NoteMemoryUse( void )` Once per second: how much graphics memory the game uses and how much Windows lets it use right now
+- function `static void VK_QueueMessage( bool warning, const char *prefix, const char *text )`
+- function `static void VK_WaitEventQueryChecked( nvrhi::IEventQuery *query )`
+- function `static void VK_WaitForFrame( vkFrame_t &frame )`
+- function `unsigned int VK_SDLWindowFlag( void )` SDL window flag the window must be created with (SDL_WINDOW_VULKAN)
+- function `vkFrame_t &VK_CurrentFrame( void )`
+- function `void VK_Checkpoint( nvrhi::ICommandList *cmd, const char *name )` A lost device (GPU hang, driver timeout) used to leave the engine waiting on a frame's fence forever with nothing in the log. The frame wait now polls; after 10 s it waits for the device to go idle, which reports a lost device, and quits with an error that says so.
+- function `void VK_DeviceLost( const char *where )` notes everything the driver tells about a lost device for the crash report, then quits with an error
+- function `void VK_EndFrame( void )` executes the frame, presents it and advances to the next frame
+- function `void VK_EnsureBackBuffer( void )` (re)creates the window framebuffer textures for glConfig.vidWidth / vidHeight
+- function `void VK_FlushFrameList( void )` executes what the frame list recorded so far without waiting; the next VK_FrameList() opens a fresh one. Used in front of the frame graph so its command lists run after the earlier commands.
+- function `void VK_FlushMessages( void )` prints the queued NVRHI / validation layer messages (main thread only)
+- function `void VK_MemoryRequests( int &requests, double &ms, int &live )`
+- function `void VK_NoteUpload( uint64_t bytes )` counts staged upload bytes and executes the upload list early when it grew large (not during a frame)
+- function `void VK_SavePipelineCache( void )` writes the driver's pipeline cache to VK_PIPELINE_CACHE_FILE
+- function `void VK_SetSwapInterval( int interval )` swap interval for the next swapchain (0 = immediate / mailbox, 1 = fifo)
+- function `void VK_Shutdown( void )`
+- function `void VK_SubmitAndWait( void )` executes everything recorded so far and waits for the GPU (glReadPixels, glFinish, shutdown); a frame that was being recorded continues in a fresh frame list
+- function `void VK_WaitIdleChecked( const char *where )` quits with an error on a lost device
+- variable `static const char *[5] vkOptionalDeviceExtensions`
+- variable `static const char *[5] vkRequiredDeviceExtensions` extensions every device must have (see the minimum spec at the top of this file)
+- variable `static double vkGpuWaitMs` CPU time the back end spent waiting for the GPU since it was last asked
+- variable `static idVkMessageCallback vkMessages`
+- variable `static int vkMessagesDropped`
+- variable `static std::mutex vkMessageLock`
+- variable `static std::vector<vkQueuedMessage_t> vkMessageQueue`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_device.cpp:71:8) native` the native objects NVRHI doesn't own
+- variable `static struct vkCrashShot_t vkShot` A few times per second the frame is also copied to a small picture that the CPU can read, fetched when the frame slot is reused, so nothing ever waits for it. The GPU scales the frame down (a blit with linear filter), so the CPU copies only 2 MB.
+- member `bool checkpoints` optional extensions VK_NV_device_diagnostic_checkpoints
+- member `bool deviceFault` VK_EXT_device_fault
+- member `bool lost`
+- member `bool memoryBudget` VK_EXT_memory_budget
+- member `bool swapchainDirty`
+- member `idStrList deviceExtensions`
+- member `idStrList instanceExtensions`
+- member `int acquireIndex`
+- member `int computeFamily` a queue family that computes but doesn't draw (AMD, NVIDIA, Intel all have one): async compute -1 = none, async passes run on the graphics queue
+- member `int createdSwapInterval`
+- member `int swapInterval`
+- member `nvrhi::vulkan::DeviceHandle nvrhiDevice` unwrapped, for the semaphore functions
+- member `uint32_t queueFamily`
+- member `vk::DebugUtilsMessengerEXT messenger`
+- member `vk::Device device`
+- member `vk::Format swapFormat`
+- member `vk::Image[8] swapImages`
+- member `vk::Instance instance`
+- member `vk::PhysicalDevice physicalDevice`
+- member `vk::PipelineCache pipelineCache` loaded from / saved to VK_PIPELINE_CACHE_FILE
+- member `vk::Queue computeQueue`
+- member `vk::Queue queue`
+- member `vk::Semaphore[8] presentSemaphores`
+- member `vk::Semaphore[9] acquireSemaphores`
+- member `vk::SurfaceKHR surface`
+- member `vk::SwapchainKHR swapchain`
+- constant `static const size_t VK_MAX_QUEUED_MESSAGES`
+- macro `#define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC` Vulkan first: SDL_vulkan.h defines its own handle types (with VK_NULL_HANDLE 0) when vulkan.h isn't included yet, which breaks Vulkan-Hpp. Same configuration as NVRHI's sources (src/vulkan/vulkan-backend.h).
+- cvar `r_vkMemoryBlocks "1"` Vulkan renderer: ray tracing structures share large blocks of video memory; 0 = each asks the driver for memory of its own, which can take milliseconds in a frame with many new ones
+- class `class idVkMessageCallback : nvrhi::IMessageCallback` Passes the messages of the graphics library on to the console.
+- method `virtual void idVkMessageCallback::message( nvrhi::MessageSeverity severity, const char *messageText )`
+- method `nvrhi::IBuffer *idVkStreamBuffer::Alloc( const void *data, uint64_t size, uint64_t align, uint64_t *offset )` copies data and returns the buffer / offset to bind, NULL on failure
+- method `uint64_t idVkStreamBuffer::BytesUsed( void ) const`
+- method `void idVkStreamBuffer::Init( uint64_t chunkSize )`
+- method `void idVkStreamBuffer::Reset( void )`
+- method `void idVkStreamBuffer::Shutdown( void )`
+- variable `DispatchLoaderDynamic vk::detail::defaultDispatchLoaderDynamic` the storage of Vulkan-Hpp's default dispatcher, shared with NVRHI (its static library doesn't define it)
+- struct `struct vkCrashShot_t` A few times per second the frame is also copied to a small picture that the CPU can read, fetched when the frame slot is reused, so nothing ever waits for it. The GPU scales the frame down (a blit with linear filter), so the CPU copies only 2 MB.
+- member `bool[2] vkCrashShot_t::pending`
+- member `nvrhi::StagingTextureHandle[2] vkCrashShot_t::staging`
+- member `nvrhi::TextureHandle vkCrashShot_t::texture`
+- struct `struct vkQueuedMessage_t` the validation layer and NVRHI call these while they hold their own locks, often on worker threads. Printing from there is unsafe: during a level load common->Printf updates the loading screen, which renders a whole frame and re-enters the layer (it threw std::system_error from its mutex). So the callbacks only queue the text, VK_FlushMessages() prints it from the main thread.
+- member `bool vkQueuedMessage_t::warning`
+- member `std::string vkQueuedMessage_t::text`
+
+## neo/renderer/Vulkan/vk_embers.cpp (ours)
+
+- typedef `typedef struct vkEmberBody_t vkEmberBody_t`
+- typedef `typedef struct vkEmberConstants_t vkEmberConstants_t`
+- typedef `typedef struct vkEmberRecord_t vkEmberRecord_t` GPU records, mirrored in ember_sim.comp
+- typedef `typedef struct vkEmberSurface_t vkEmberSurface_t` the triangles of one burning body this frame
+- function `bool VK_GlowQuadBuffers( uint32_t count, uint32_t recordStride, const char *name, nvrhi::BufferHandle &records, nvrhi::BufferHandle &vertexes, nvrhi::BufferHandle &indexes )` The buffers of count glow quads: records of recordStride bytes for the simulation, the quads' vertexes it writes and their index buffer, which never changes (shared by the embers and the sparks)
+- function `idImage *VK_GlowCapsule( void )` the capsule shaped glow texture of the embers and sparks
+- function `static bool VK_Embers_Enabled( void )`
+- function `static bool VK_Embers_Ensure( uint32_t count )` Grows the buffers to hold count embers (power of two)
+- function `static bool VK_Embers_IsBurning( const viewEntity_t *space, float now, float &burnAge )` Reads the render snapshot (viewEntity_t), the entityDef may be gone
+- function `static float VK_Embers_Random( uint32_t &state )`
+- function `static idImage *VK_EmberGlow( void )`
+- function `static uint32_t VK_Embers_Hash( uint32_t x )`
+- function `static void VK_EmberGlowImage( idImage *image )`
+- function `static void VK_Embers_Pass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_GlowCapsuleImage( idImage *image )` A capsule 1 wide and 4 long (round ends in the first and last eighth of t), hot white in the middle; the GPU embers and sparks draw their streaks with it (glow_quad.glsl)
+- function `void VK_Embers_AddPasses( const viewDef_t *view )` the main view: births on the CPU, the GPU simulation pass; the draw after the view's shader passes
+- function `void VK_Embers_Draw( void )` After the main view's shader passes
+- function `void VK_Embers_Init( void )` Embers of burning bodies (vk_embers.cpp)
+- function `void VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out )` One flickering orange light per burning body for its embers, above the middle of its bounds, rising and fading with the burn
+- function `void VK_Embers_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_embers.cpp:121:8) vke`
+- member `bool initialized`
+- member `idImage *image`
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetHandle set`
+- member `nvrhi::BufferHandle constants`
+- member `nvrhi::BufferHandle indexes`
+- member `nvrhi::BufferHandle records`
+- member `nvrhi::BufferHandle vertexes`
+- member `nvrhi::ComputePipelineHandle pipeline`
+- member `std::unordered_map<int, cachedBody_t> cache`
+- member `std::vector<vkEmberRecord_t> recordData` this frame
+- member `uint32_t capacity` embers the buffers hold
+- member `uint32_t drawCount`
+- member `uint64_t drawSerial` frame whose history view has embers to draw
+- member `vkEmberConstants_t frameConstants`
+- constant `static const float EMBER_CORE` the user's glow reference (2026-12-21) shows each ember as a small hot yellow-white core inside a soft orange-red halo. Same capsule layout as VK_GlowCapsuleImage (1 wide, 4 long, round ends in the first and last eighth of t), but the core fills only the inner EMBER_CORE of the width and a dimmer, redder halo falls off around it to the edge. The ember's colour multiplies it, so the core (white ...
+- constant `static const int SHADERPARM_SMOULDER_TIME` how much each ember's path bends and curls as it rises (user, 2026-12-21: embers should bend and swirl in the air). 0 = straight paths, as before. embers from kept corpses (entity shaderParm 9, set by the game's g_keepCorpses) game: AI_events.cpp
+- cvar `r_vkEmberBurnTime "3"` seconds after a body starts to burn that it gives off embers
+- cvar `r_vkEmberIntensity "9"` ember brightness (above 1 they reach the bloom)
+- cvar `r_vkEmberLifetime "5"` seconds an ember glows
+- cvar `r_vkEmberLightLevel "1.5"` brightness of the red light a burning body's embers give off (0 = none)
+- cvar `r_vkEmberLightRadius "256"` radius of that light (units)
+- cvar `r_vkEmberMax "32768"` most embers per frame
+- cvar `r_vkEmberParticles "4000"` embers a burning body gives off over its burn (all alive at once when r_vkEmberLifetime >= r_vkEmberBurnTime)
+- cvar `r_vkEmberRise "48"` rising speed of an ember (units per second)
+- cvar `r_vkEmberScatter "32"` sideways scatter speed of an ember (units per second)
+- cvar `r_vkEmberSmoulder "1"` embers also rise from a smouldering corpse the game keeps (entity shaderParm 9 = smoulder start time, md5 bodies only)
+- cvar `r_vkEmberSwirl "1"` how much an ember's path bends and curls as it rises (0 = straight)
+- cvar `r_vkEmberTrail "0.025"` length of an ember's streak, in seconds of its travel
+- cvar `r_vkEmberWidth "0.15"` half width of an ember (units)
+- cvar `r_vkEmbers "1"` GPU embers rise from burning bodies
+- cvar `r_vkQuake4Embers "0"` allow r_vkEmbers in Quake 4 too
+- struct `struct cachedBody_t` the embers of each burning body as last picked, with their birth times, so they keep rising for their whole (now long) lives after the body is removed or leaves the view; keyed by entity index
+- member `float cachedBody_t::lastSeen`
+- member `std::vector<vkEmberRecord_t> cachedBody_t::records` spawn[3] = birth time (view time, seconds)
+- struct `struct vkEmberBody_t`
+- member `float vkEmberBody_t::burnAge`
+- member `int vkEmberBody_t::entityIndex` the entity's index from the render snapshot, the entityDef may be gone
+- member `int vkEmberBody_t::numTris`
+- member `std::vector<vkEmberSurface_t> vkEmberBody_t::surfaces`
+- struct `struct vkEmberConstants_t`
+- member `float[4] vkEmberConstants_t::camera` camera position
+- member `float[4] vkEmberConstants_t::params` half width, view time, streak seconds, drift speed
+- member `float[4] vkEmberConstants_t::right` camera right, life
+- member `float[4] vkEmberConstants_t::up` camera up, rise speed
+- member `uint32_t[4] vkEmberConstants_t::counts` embers
+- struct `struct vkEmberRecord_t` GPU records, mirrored in ember_sim.comp
+- member `float[4] vkEmberRecord_t::spawn` world position at birth, age (seconds)
+- member `uint32_t[4] vkEmberRecord_t::info` seed, unused
+- struct `struct vkEmberSurface_t` the triangles of one burning body this frame
+- member `const drawSurf_t *vkEmberSurface_t::surf`
+- member `int vkEmberSurface_t::firstTri` triangles of the body before this surface
+
+## neo/renderer/Vulkan/vk_fluid.cpp (ours)
+
+- typedef `typedef struct fluidParams_s fluidParams_t`
+- typedef `typedef struct fluidPush_s fluidPush_t`
+- typedef `typedef struct fluidReadback_s fluidReadback_t`
+- typedef `typedef struct fluidSet_s fluidSet_t`
+- function `bool VK_Fluid_BeginView( uint32_t *numVerts, uint32_t *numIndexes )` the scene, per view: size of the surface this frame shows, its pieces, and the copy into the scene's buffers
+- function `bool VK_Fluid_TakeResult( std::unique_ptr<fluid::gpuResult_t> &result )`
+- function `bool VK_Fluid_Wanted( void )` any thread r_vkBloodFluid, and the graphics card can do it
+- function `const struct fluid::gpuRegion_t *VK_Fluid_FindRegion( uint32_t key )`
+- function `float VK_Fluid_BudgetMs( void )`
+- function `int VK_Fluid_Backlog( void )` packets no frame has taken yet
+- function `static bool Fluid_EnsureBuffers( uint32_t maxDrops )`
+- function `static bool Fluid_EnsureMeshRoom( nvrhi::BufferHandle &buffer, size_t &room, size_t need, const char *name, uint32_t stride )` Room for all triangles; what is in them has to be written again after they grew
+- function `static bool Fluid_EnsureMeshes( void )`
+- function `static bool Fluid_EnsureSet( fluidSet_t &set )`
+- function `static nvrhi::BindingLayoutHandle Fluid_CreateLayout( void )`
+- function `static nvrhi::BufferHandle Fluid_Buffer( const char *name, uint64_t bytes, uint32_t stride, bool writable )`
+- function `static uint64_t Fluid_FrameSet( void )`
+- function `static void Fluid_Dispatch( nvrhi::ICommandList *cmd, int pass, const fluidPush_t &push, uint32_t groups, uint32_t written )` written: what later dispatches read. NVRHI places barriers only when the bindings change, and they hardly do.
+- function `static void Fluid_DropBindings( void )`
+- function `static void Fluid_Pass( nvrhi::ICommandList *cmd, void * )`
+- function `static void Fluid_ReadResults( void )`
+- function `static void Fluid_Write( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buffer, const void *data, size_t bytes, uint64_t offset, nvrhi::ResourceStates after )`
+- function `static void Fluid_WriteParams( nvrhi::ICommandList *cmd, const fluid::gpuPacket_t &p, const fluidSet_t &set )`
+- function `void VK_Fluid_AddPasses( void )` the main view, once per frame: simulates and makes the surface a later frame shows
+- function `void VK_Fluid_Collected( uint64_t set )` main thread: the game has shown the meshes of this result to the renderer
+- function `void VK_Fluid_CopySet( nvrhi::ICommandList *cmd, nvrhi::IBuffer *verts, uint32_t firstVert, nvrhi::IBuffer *indexes, uint32_t firstIndex )`
+- function `void VK_Fluid_DropQueues( void )` packets and results
+- function `void VK_Fluid_FrontEnd( void )` The back end may be a frame behind the game: what the game had collected goes along with the frame.
+- function `void VK_Fluid_Init( void )`
+- function `void VK_Fluid_SetListener( void (*)() listener )` called from the renderer's back end when there is a result; NULL = nobody listens. It returns after a running call ended.
+- function `void VK_Fluid_Shutdown( void )` The meshes the blood collides with stay in memory: a restarted device gets them again, with no blood on them.
+- function `void VK_Fluid_Submit( std::unique_ptr<fluid::gpuPacket_t> packet )`
+- variable `static std::atomic<bool> vkFluidReady` ---- between the threads ----
+- variable `static std::deque<std::unique_ptr<fluid::gpuPacket_t>> vkFluidPackets`
+- variable `static std::deque<std::unique_ptr<fluid::gpuResult_t>> vkFluidResults`
+- variable `static std::mutex vkFluidListenerLock`
+- variable `static std::mutex vkFluidLock`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_fluid.cpp:136:8)[8] vkFluidFrames`
+- variable `static struct vkFluid_s vkfl`
+- variable `static uint64_t vkFluidCollected` main thread
+- variable `static void (*)() vkFluidListener`
+- member `int frameCount`
+- member `uint64_t set`
+- constant `FC_AWAKE = 1`
+- constant `FC_BRICKS = 3`
+- constant `FC_DROPS = 0`
+- constant `FC_HISTOGRAM = 32`
+- constant `FC_INDEXES = 5`
+- constant `FC_RECYCLED = 6`
+- constant `FC_REGIONS_FULL = 7`
+- constant `FC_TOUCHES = 2`
+- constant `FC_VERTEXES = 4`
+- constant `FP_CLEAR = 2`
+- constant `FP_COLLIDE = 8`
+- constant `FP_COUNT = 0`
+- constant `FP_DENSITY = 6`
+- constant `FP_EMIT = 12`
+- constant `FP_MESH = 11`
+- constant `FP_NUM = 13`
+- constant `FP_PREDICT = 3`
+- constant `FP_PRESSURE = 7`
+- constant `FP_REST = 9`
+- constant `FP_SCAN = 4`
+- constant `FP_SHOWN = 10`
+- constant `FP_SORT = 5`
+- constant `FP_SPAWN = 1`
+- constant `FU_ARGS = 20`
+- constant `FU_BRICKS = 9`
+- constant `FU_BRICK_KEYS = 8`
+- constant `FU_BRICK_LIST = 11`
+- constant `FU_BRICK_REFS = 10`
+- constant `FU_COUNTERS = 6`
+- constant `FU_DROPS = 0`
+- constant `FU_DROP_MESHES = 19`
+- constant `FU_GRID = 2`
+- constant `FU_GRID_ITEMS = 4`
+- constant `FU_GRID_SUMS = 3`
+- constant `FU_MESH_COUNTS = 12`
+- constant `FU_MESH_SUMS = 13`
+- constant `FU_NUM = 21`
+- constant `FU_OTHER_DROPS = 1`
+- constant `FU_OUT_INDEXES = 18`
+- constant `FU_OUT_VERTS = 17`
+- constant `FU_REGIONS = 14`
+- constant `FU_SCRATCH_INDEXES = 16`
+- constant `FU_SCRATCH_VERTS = 15`
+- constant `FU_SHIFTS = 5`
+- constant `FU_TOUCHES = 7`
+- constant `const int FLUID_FRAME_PACKETS` more than that wait for the next frame
+- constant `const int FLUID_READBACKS`
+- constant `const int FLUID_SETS`
+- constant `const uint32_t FLUID_COUNTERS`
+- constant `const uint32_t FLUID_FIRST_VERTS`
+- constant `const uint32_t FLUID_GRID` the constants of fluid_common.glsl
+- constant `const uint32_t FLUID_MESH_PLACES`
+- constant `const uint32_t FLUID_MOST_VERTS`
+- constant `const uint32_t FLUID_REFS_PER_DROP`
+- macro `#define FLUID_BIT( x )`
+- cvar `r_vkBloodFluid "1"` 3D blood is simulated by 1 = the graphics card, 0 = the processor
+- cvar `r_vkBloodFluidMs "3"` milliseconds per frame the graphics card may spend on 3D blood before the oldest blood dries sooner
+- struct `struct fluidParams_s`
+- member `float[4] fluidParams_s::gravity`
+- member `float[4] fluidParams_s::recycle`
+- member `float[4] fluidParams_s::surface`
+- member `float[4] fluidParams_s::time`
+- member `float[4] fluidParams_s::view`
+- member `uint32_t[4] fluidParams_s::counts`
+- member `uint32_t[4] fluidParams_s::limits`
+- member `uint32_t[4] fluidParams_s::world`
+- struct `struct fluidPush_s`
+- member `uint32_t fluidPush_s::firstCollider`
+- member `uint32_t fluidPush_s::numDrops`
+- member `uint32_t fluidPush_s::op`
+- member `uint32_t fluidPush_s::value`
+- struct `struct fluidReadback_s`
+- member `bool fluidReadback_s::busy`
+- member `int fluidReadback_s::set` -1 = no surface was made
+- member `nvrhi::BufferHandle fluidReadback_s::buffer`
+- member `uint32_t fluidReadback_s::epoch`
+- member `uint32_t fluidReadback_s::maxVerts`
+- member `uint32_t fluidReadback_s::number`
+- member `uint64_t fluidReadback_s::frameSerial`
+- member `uint64_t fluidReadback_s::setSerial`
+- struct `struct fluidSet_s`
+- member `nvrhi::BindingSetHandle[2] fluidSet_s::bindings` by which of the drop buffers is the current one
+- member `nvrhi::BufferHandle fluidSet_s::indexes`
+- member `nvrhi::BufferHandle fluidSet_s::verts`
+- member `std::unordered_map<uint32_t, fluid::gpuRegion_t> fluidSet_s::regions` known when the result was read
+- member `uint32_t fluidSet_s::epoch`
+- member `uint32_t fluidSet_s::maxVerts`
+- member `uint32_t fluidSet_s::numIndexes`
+- member `uint32_t fluidSet_s::numVerts`
+- member `uint64_t fluidSet_s::serial` 0 = never written
+- struct `struct vkFluid_s`
+- member `bool vkFluid_s::clear` no blood on the graphics card yet, or another level
+- member `bool vkFluid_s::initialized`
+- member `fluidReadback_t[4] vkFluid_s::readbacks`
+- member `fluidSet_t[8] vkFluid_s::sets`
+- member `int vkFluid_s::current` which drop buffer
+- member `int vkFluid_s::readback`
+- member `int vkFluid_s::viewSet` the one the scene of this view shows, -1 = none
+- member `int vkFluid_s::writeSet`
+- member `nvrhi::BindingLayoutHandle vkFluid_s::layout`
+- member `nvrhi::BufferHandle vkFluid_s::cells`
+- member `nvrhi::BufferHandle vkFluid_s::colliders`
+- member `nvrhi::BufferHandle vkFluid_s::newDrops`
+- member `nvrhi::BufferHandle vkFluid_s::oldDrops` to be copied, the buffers grew
+- member `nvrhi::BufferHandle vkFluid_s::params`
+- member `nvrhi::BufferHandle vkFluid_s::refs`
+- member `nvrhi::BufferHandle vkFluid_s::tris`
+- member `nvrhi::BufferHandle[21] vkFluid_s::buffers` the out buffers are in the sets
+- member `nvrhi::ComputePipelineHandle[13] vkFluid_s::pipelines`
+- member `size_t vkFluid_s::cellsRoom`
+- member `size_t vkFluid_s::refsRoom`
+- member `size_t vkFluid_s::trisRoom`
+- member `size_t vkFluid_s::uploadedMeshes`
+- member `std::vector<std::shared_ptr<const fluid::gpuMesh_t>> vkFluid_s::meshes` of the epoch, for larger buffers and a restarted device
+- member `std::vector<std::unique_ptr<fluid::gpuPacket_t>> vkFluid_s::packets` this frame's pass
+- member `uint32_t vkFluid_s::epoch`
+- member `uint32_t vkFluid_s::maxDrops` room in the buffers
+- member `uint32_t vkFluid_s::maxVerts` of a set
+- member `uint32_t vkFluid_s::oldDropsSize`
+- member `uint64_t vkFluid_s::nextSet`
+
+## neo/renderer/Vulkan/vk_forward.cpp (ours)
+
+- typedef `typedef struct vkForwardUniforms_t vkForwardUniforms_t` must match ForwardBlock in shaders/forward_common.glsl (std140)
+- typedef `typedef struct vkInteraction_t vkInteraction_t` the old renderer's drawInteraction_t, reduced to what the forward pass needs
+- function `static nvrhi::IBindingSet *VK_ForwardSet( nvrhi::rt::IAccelStruct *tlas )`
+- function `static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull, int biasIndex, bool packed )` Additive, depth tested (less) without depth writes: the old renderer's translucent interaction state + packed
+- function `static uint32_t VK_ForwardTextureCode( idImage *image, idImage *fallback )` A 2D image as a bindless code; cube and 3D images (not valid here) become the fallback
+- function `static void VK_CopyVec4( float[4] dst, const idVec4 &v )`
+- function `static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindingSet *set )` RB_ARB2_DrawInteraction for the forward pass: one draw of the surface with one interaction
+- function `static void VK_SubmitInteraction( vkInteraction_t &din, nvrhi::IBindingSet *set )` RB_SubmittInteraction
+- function `static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *set )` RB_CreateSingleDrawInteractions: every light stage times every bump / diffuse / specular group
+- function `void VK_Forward_DrawTranslucentInteractions( const viewDef_t *view )`
+- function `void VK_Forward_Init( void )` Forward lighting of translucent surfaces (vk_forward.cpp) The light interactions of the view lights' translucent surfaces, drawn additively on the frame list after the lit image (the old renderer's translucent interaction passes, with ray traced shadows).
+- function `void VK_Forward_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_forward.cpp:115:8) vkf`
+- member `bool allowSpecular`
+- member `bool ambient`
+- member `bool initialized`
+- member `bool shadows`
+- member `const drawSurf_t *surf`
+- member `const viewLight_t *vLight` the light and surface being drawn
+- member `idVec3 localLightOrigin`
+- member `idVec3 localViewOrigin`
+- member `int draws`
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetDesc setDesc`
+- member `nvrhi::BindingSetHandle set` binding set of the scene buffers and TLAS it was made for
+- member `nvrhi::BufferHandle cb`
+- member `nvrhi::IFramebuffer *pipelinesFor`
+- member `nvrhi::ShaderHandle packedVS`
+- member `nvrhi::ShaderHandle ps`
+- member `nvrhi::ShaderHandle vs`
+- member `std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle> pipelines` by cull mode and depth bias
+- member `uint64_t drawsSerial`
+- constant `VK_FORWARD_VERTEX_COLOR_IGNORE = 0`
+- constant `VK_FORWARD_VERTEX_COLOR_INVERSE = 2`
+- constant `VK_FORWARD_VERTEX_COLOR_MODULATE = 1`
+- constant `const uint32_t VK_FORWARD_AMBIENT`
+- constant `const uint32_t VK_FORWARD_LINEAR`
+- constant `const uint32_t VK_FORWARD_SHADOWS`
+- constant `const uint32_t VK_FORWARD_SPECULAR`
+- constant `const uint32_t VK_FORWARD_WORLD_SHADOWS`
+- constant `static const uint32_t VK_MAX_FORWARD_DRAWS` draws per frame of the forward pass; NVRHI keeps the constant buffer versions of all frames in flight
+- cvar `r_vkTranslucentLighting "1"` Vulkan renderer: light translucent surfaces (glass, liquids) with forward interaction passes
+- cvar `r_vkTranslucentShadows "1"` Vulkan renderer: ray traced shadows on lit translucent surfaces (the old renderer never shadowed them)
+- struct `struct vkForwardUniforms_t` must match ForwardBlock in shaders/forward_common.glsl (std140)
+- member `float[16] vkForwardUniforms_t::mvp`
+- member `float[2][4] vkForwardUniforms_t::bumpMatrix`
+- member `float[2][4] vkForwardUniforms_t::diffuseMatrix`
+- member `float[2][4] vkForwardUniforms_t::specularMatrix`
+- member `float[3][4] vkForwardUniforms_t::modelRows`
+- member `float[4] vkForwardUniforms_t::clipPlane`
+- member `float[4] vkForwardUniforms_t::diffuseColor`
+- member `float[4] vkForwardUniforms_t::globalLightOrigin`
+- member `float[4] vkForwardUniforms_t::localLightOrigin`
+- member `float[4] vkForwardUniforms_t::localViewOrigin`
+- member `float[4] vkForwardUniforms_t::shadow`
+- member `float[4] vkForwardUniforms_t::specularColor`
+- member `float[4][4] vkForwardUniforms_t::lightProject`
+- member `uint32_t[4] vkForwardUniforms_t::textures0` light image, falloff, bump, diffuse
+- member `uint32_t[4] vkForwardUniforms_t::textures1` specular, VK_FORWARD_* flags, vertex color mode, unused
+- struct `struct vkInteraction_t` the old renderer's drawInteraction_t, reduced to what the forward pass needs
+- member `idImage *vkInteraction_t::bumpImage`
+- member `idImage *vkInteraction_t::diffuseImage`
+- member `idImage *vkInteraction_t::lightImage`
+- member `idImage *vkInteraction_t::specularImage`
+- member `idVec4 vkInteraction_t::diffuseColor`
+- member `idVec4 vkInteraction_t::specularColor`
+- member `idVec4[2] vkInteraction_t::bumpMatrix`
+- member `idVec4[2] vkInteraction_t::diffuseMatrix`
+- member `idVec4[2] vkInteraction_t::specularMatrix`
+- member `idVec4[4] vkInteraction_t::lightProjection`
+- member `stageVertexColor_t vkInteraction_t::vertexColor`
+
+## neo/renderer/Vulkan/vk_fsr.cpp (ours)
+
+- typedef `typedef struct vkFsrConstants_t vkFsrConstants_t` cbFSR3UPSCALER_t in ffx_fsr3upscaler_callbacks_glsl.h (std140)
+- typedef `typedef struct vkFsrInputParms_t vkFsrInputParms_t`
+- typedef `typedef struct vkFsrPass_t vkFsrPass_t`
+- typedef `typedef struct vkFsrSpdConstants_t vkFsrSpdConstants_t` cbSPD_t
+- typedef `typedef struct vkFsr_t vkFsr_t`
+- function `bool VK_Fsr_BeginView( int renderWidth, int renderHeight, int outWidth )` Called before the passes of a view that goes through the post chain. False: our own upscaler does it.
+- function `bool VK_Fsr_Upscale( nvrhi::ICommandList *cmd, const viewDef_t *view, nvrhi::ITexture *output, int outWidth, int outHeight, const float[2] jitter, const float[2] previousJitter, float frameTime, bool reset )` Upscales the view into output (from texel 0 on). reset: there is no usable last frame. False when nothing was written.
+- function `float VK_Fsr_Scale( void )` The largest render resolution per axis, 0 when FSR is off
+- function `float VK_Fsr_TextureDetail( void )` size of an output pixel in render pixels, for the current view
+- function `static bool VK_Fsr_Dispatch( nvrhi::ICommandList *cmd, int pass, int groupsX, int groupsY, const void *push, int pushBytes )`
+- function `static void VK_Fsr_CreatePipelines( void )`
+- function `static void VK_Fsr_EnsureTargets( void )`
+- function `static void VK_Fsr_Fill( int pass, nvrhi::BindingSetDesc &d )`
+- function `static void VK_Fsr_FreeTargets( void )`
+- function `void VK_Fsr_KeepSolidScene( nvrhi::ICommandList *cmd )` The scene before anything translucent is drawn over it
+- function `void VK_Fsr_MaskTranslucent( nvrhi::ICommandList *cmd )` After the translucent surfaces, before the fog lights: fog covers the solid scene and moves with it
+- function `void VK_Fsr_Shutdown( void )` AMD FSR 3.1's upscaler in place of our own (vk_fsr.cpp, r_vkFSR)
+- variable `static const char *[11] vkFsrShaders`
+- variable `static vkFsr_t vkfsr`
+- constant `FSR_ACCUMULATE = 8`
+- constant `FSR_ACCUMULATE_SHARPEN = 9`
+- constant `FSR_COUNT = 11`
+- constant `FSR_INPUTS = 1`
+- constant `FSR_LUMA_INSTABILITY = 7`
+- constant `FSR_LUMA_PYRAMID = 3`
+- constant `FSR_MASK = 0`
+- constant `FSR_PREPARE_INPUTS = 2`
+- constant `FSR_PREPARE_REACTIVITY = 6`
+- constant `FSR_RCAS = 10`
+- constant `FSR_SHADING_CHANGE = 5`
+- constant `FSR_SHADING_CHANGE_PYRAMID = 4`
+- cvar `r_vkFSR "0"` Vulkan renderer: upscale with AMD FSR 3.1 instead of our own upscaler. 0 = off, 1 = native: full resolution, better edges, 2 = quality: 67% per axis, 3 = balanced: 59%, 4 = performance: 50%. With r_vkDynamicResolution the resolution can go down to half per axis from there
+- cvar `r_vkFSRSharpness "0.3"` Vulkan renderer: sharpening of the FSR picture, 0 = none, 1 = most (on top of r_vkSharpen)
+- struct `struct vkFsrConstants_t` cbFSR3UPSCALER_t in ffx_fsr3upscaler_callbacks_glsl.h (std140)
+- member `float vkFsrConstants_t::accumulationAddedPerFrame`
+- member `float vkFsrConstants_t::deltaPreExposure`
+- member `float vkFsrConstants_t::deltaTime`
+- member `float vkFsrConstants_t::frameIndex`
+- member `float vkFsrConstants_t::jitterSequenceLength`
+- member `float vkFsrConstants_t::minDisocclusionAccumulation`
+- member `float vkFsrConstants_t::reactivenessScale`
+- member `float vkFsrConstants_t::shadingChangeScale`
+- member `float vkFsrConstants_t::tanHalfFov`
+- member `float vkFsrConstants_t::velocityFactor`
+- member `float vkFsrConstants_t::viewSpaceToMeters`
+- member `float[2] vkFsrConstants_t::downscaleFactor`
+- member `float[2] vkFsrConstants_t::jitter`
+- member `float[2] vkFsrConstants_t::motionVectorJitterCancellation`
+- member `float[2] vkFsrConstants_t::motionVectorScale`
+- member `float[2] vkFsrConstants_t::previousJitter`
+- member `float[3] vkFsrConstants_t::pad`
+- member `float[4] vkFsrConstants_t::deviceToViewDepth`
+- member `int32_t[2] vkFsrConstants_t::maxRenderSize`
+- member `int32_t[2] vkFsrConstants_t::maxUpscaleSize`
+- member `int32_t[2] vkFsrConstants_t::previousRenderSize`
+- member `int32_t[2] vkFsrConstants_t::previousUpscaleSize`
+- member `int32_t[2] vkFsrConstants_t::renderSize`
+- member `int32_t[2] vkFsrConstants_t::upscaleSize`
+- struct `struct vkFsrInputParms_t`
+- member `float[3][4] vkFsrInputParms_t::toPrevious`
+- member `float[4] vkFsrInputParms_t::jitter`
+- member `int32_t[4] vkFsrInputParms_t::sceneRect`
+- struct `struct vkFsrPass_t`
+- member `nvrhi::BindingLayoutHandle vkFsrPass_t::layout`
+- member `nvrhi::BindingSetDesc[2] vkFsrPass_t::setDescs`
+- member `nvrhi::BindingSetHandle[2] vkFsrPass_t::sets` even and odd frames read and write the two halves of the history
+- member `nvrhi::ComputePipelineHandle vkFsrPass_t::pipeline`
+- struct `struct vkFsrSpdConstants_t` cbSPD_t
+- member `uint32_t vkFsrSpdConstants_t::mips`
+- member `uint32_t vkFsrSpdConstants_t::numWorkGroups`
+- member `uint32_t[2] vkFsrSpdConstants_t::pad`
+- member `uint32_t[2] vkFsrSpdConstants_t::renderSize`
+- member `uint32_t[2] vkFsrSpdConstants_t::workGroupOffset`
+- struct `struct vkFsr_t`
+- member `bool vkFsr_t::active` this view goes through FSR
+- member `bool vkFsr_t::clearTargets`
+- member `bool vkFsr_t::failed` don't try (and warn) again every frame
+- member `bool vkFsr_t::maskMade` ... and has a mask of its translucent surfaces
+- member `bool vkFsr_t::ready`
+- member `float vkFsr_t::detail` size of an output pixel in render pixels
+- member `float vkFsr_t::lastTanX`
+- member `float vkFsr_t::lastTanY`
+- member `float[3][3] vkFsr_t::lastAxis`
+- member `int vkFsr_t::height` the window: the largest view after upscaling
+- member `int vkFsr_t::odd`
+- member `int vkFsr_t::renderHeight` the largest view before it
+- member `int vkFsr_t::renderWidth` the largest view before it
+- member `int vkFsr_t::width` the window: the largest view after upscaling
+- member `nvrhi::BufferHandle vkFsr_t::constants`
+- member `nvrhi::BufferHandle vkFsr_t::rcasConstants`
+- member `nvrhi::BufferHandle vkFsr_t::spdConstants`
+- member `nvrhi::ITexture *vkFsr_t::output`
+- member `nvrhi::TextureHandle vkFsr_t::color` inputs, render resolution
+- member `nvrhi::TextureHandle vkFsr_t::depth` inputs, render resolution
+- member `nvrhi::TextureHandle vkFsr_t::dilatedDepth`
+- member `nvrhi::TextureHandle vkFsr_t::dilatedMasks` within the frame
+- member `nvrhi::TextureHandle vkFsr_t::dilatedMotion`
+- member `nvrhi::TextureHandle vkFsr_t::farthestDepthMip1` within the frame
+- member `nvrhi::TextureHandle vkFsr_t::frameInfo` kept from frame to frame
+- member `nvrhi::TextureHandle vkFsr_t::intermediate` within the frame
+- member `nvrhi::TextureHandle vkFsr_t::mask` inputs, render resolution
+- member `nvrhi::TextureHandle vkFsr_t::motion` inputs, render resolution
+- member `nvrhi::TextureHandle vkFsr_t::newLocks` within the frame
+- member `nvrhi::TextureHandle vkFsr_t::noMask`
+- member `nvrhi::TextureHandle vkFsr_t::previousDepth`
+- member `nvrhi::TextureHandle vkFsr_t::shadingChange` within the frame
+- member `nvrhi::TextureHandle vkFsr_t::solid` inputs, render resolution
+- member `nvrhi::TextureHandle vkFsr_t::spdAtomic` within the frame
+- member `nvrhi::TextureHandle vkFsr_t::spdMips` within the frame
+- member `nvrhi::TextureHandle[2] vkFsr_t::accumulation` kept from frame to frame
+- member `nvrhi::TextureHandle[2] vkFsr_t::luma` kept from frame to frame
+- member `nvrhi::TextureHandle[2] vkFsr_t::lumaHistory` kept from frame to frame
+- member `nvrhi::TextureHandle[2] vkFsr_t::upscaled` kept from frame to frame
+- member `vkFsrConstants_t vkFsr_t::c` the values of the last frame are part of this one's
+- member `vkFsrPass_t[11] vkFsr_t::passes`
+
+## neo/renderer/Vulkan/vk_gas.cpp (ours)
+
+- typedef `typedef std::array<uint8_t, 512> gasFaces_t`
+- typedef `typedef struct gasBlock_t gasBlock_t`
+- typedef `typedef struct gasCompositeParms_t gasCompositeParms_t`
+- typedef `typedef struct gasEmberParms_t gasEmberParms_t`
+- typedef `typedef struct gasGpuBlock_t gasGpuBlock_t` mirrored in gas_common.glsl
+- typedef `typedef struct gasMoverFaces_t gasMoverFaces_t` what one door, lift or prop adds to the walls of a block
+- typedef `typedef struct gasParams_t gasParams_t`
+- typedef `typedef struct gasPass_t gasPass_t`
+- typedef `typedef struct gasRaster_t gasRaster_t` Walls
+- typedef `typedef struct gasReadback_t gasReadback_t`
+- typedef `typedef struct gasShadowParms_t gasShadowParms_t`
+- function `bool VK_Gas_SpriteParms( float[4] parms )` What a translucent surface behind the smoke needs to be dimmed by it (stage.frag): bindless slot + 1, corner of the scene in the framebuffer, pixels per ray; false when there is no smoke in view
+- function `bool VK_Gas_Visible( void )`
+- function `const void *VK_Gas_FogKey( void )` changes when those do
+- function `int VK_Gas_MaxBlocks( void )`
+- function `static bool Gas_AddWalls( const idVkGasMesh &mesh, const idVec3 *origin, const idMat3 *axis, int level, const int[3] coord, gasFaces_t &faces )` Adds the walls of one mesh to a block's faces; false when it has none there
+- function `static bool Gas_BuildTiles( const viewDef_t *view, int width, int height )` The distance range of the blocks in every 16x16 pixel tile, and the box of all smoke; false when none is in view
+- function `static bool Gas_EnsureResources( void )`
+- function `static bool Gas_HoldsGas( const gasBlock_t &b )`
+- function `static bool Gas_InSight( const gasBlock_t &b, const vkGasFrame_t &frame )` The view may reach the block, or will if it turns a little
+- function `static bool Gas_InWindow( int level, const int[3] c )`
+- function `static bool Gas_IsBindless( int pass )`
+- function `static bool Gas_SameMover( const vkGasMover_t &a, const vkGasMover_t &b )`
+- function `static idBounds Gas_BlockBounds( int level, const int[3] coord )`
+- function `static int Gas_FindBlock( int level, const int[3] c )` The slot of a block, -1 when there is none
+- function `static int Gas_PageIndex( int level, const int[3] c )`
+- function `static int Gas_WantBlock( int level, const int[3] c, int &created, const vkGasFrame_t &frame )` The block is needed this step; made when there is room
+- function `static nvrhi::BindingSetHandle Gas_Set( int pass, nvrhi::rt::IAccelStruct *tlas )`
+- function `static uint64_t Gas_BlockKey( int level, const int[3] coord )`
+- function `static void Gas_BuildLists( const vkGasFrame_t &frame )` The GPU's lists of blocks, puffs and changes
+- function `static void Gas_BuildWalls( int slot, const vkGasFrame_t &frame )` Works out a block's walls and queues them for the GPU. One part that turns, a fan or a wheel, brings its blocks back in here in every step, so what the things that stand still add to them is kept: with detailed models that is most of the work
+- function `static void Gas_CompositeItems( nvrhi::BindingSetDesc &d )`
+- function `static void Gas_Fill( int pass, nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void Gas_FreeBlock( int slot )`
+- function `static void Gas_FreeResources( void )`
+- function `static void Gas_GridItems( nvrhi::BindingSetDesc &d )` What every pass binds of the grid
+- function `static void Gas_LightItems( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )` The scene and its lights for ray traced lighting (set 1: the bindless table)
+- function `static void Gas_PicturePass( nvrhi::ICommandList *cmd, void * )`
+- function `static void Gas_RasterTriangle( const double[3][3] p, gasRaster_t &r )` Marks the faces of a block that a triangle (in cells, relative to the block) lies across: those where the line between the centers of the two cells goes through it
+- function `static void Gas_ReadReports( void )`
+- function `static void Gas_Reset( void )` All blocks go: another level
+- function `static void Gas_SetPage( int index, uint32_t value )`
+- function `static void Gas_ShadowPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void Gas_SimItems( nvrhi::BindingSetDesc &d )`
+- function `static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void Gas_State( nvrhi::ICommandList *cmd, int pass )`
+- function `static void Gas_UpdateBlocks( const vkGasFrame_t &frame )` This step's blocks: around the puffs, and where gas flows to
+- function `static void Gas_UpdateQuality( void )` Over budget: a step cheaper; well below it for three seconds: a step back
+- function `void VK_Gas_AddPasses( const viewDef_t *view )` the main view, after the lighting passes: the simulation step, the ray march and the smoke's shadows
+- function `void VK_Gas_Composite( nvrhi::ICommandList *cmd )` lays the gas over the lit scene (frame list, before the translucent surfaces)
+- function `void VK_Gas_DrawEmbers( void )`
+- function `void VK_Gas_FogItems( nvrhi::BindingSetDesc &desc )` fog_inject.comp: distant smoke as a part of the fog; what it reads is the frame before's
+- function `void VK_Gas_Init( void )` Smoke, steam, dust and fire as live gas (vk_gas.cpp, vk_gas_effects.cpp)
+- function `void VK_Gas_Shutdown( void )`
+- variable `static const char *const[5] gasStepNames`
+- variable `static int[5] gasSpans`
+- variable `static struct vkGasBack_s vkgas`
+- constant `GASP_ADVECT = 2`
+- constant `GASP_CLEAR = 1`
+- constant `GASP_COUNT = 12`
+- constant `GASP_DIVERGENCE = 3`
+- constant `GASP_EMBERS = 10`
+- constant `GASP_LIGHT = 6`
+- constant `GASP_MARCH = 8`
+- constant `GASP_PAGES = 0`
+- constant `GASP_PRESSURE = 4`
+- constant `GASP_PROJECT = 5`
+- constant `GASP_SHADE = 7`
+- constant `GASP_SHADOW = 9`
+- constant `GASP_SPRITES = 11`
+- constant `GASS_COUNT = 5` the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the pass is recorded on any
+- constant `GASS_EMBERS = 4` the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the pass is recorded on any
+- constant `GASS_LIGHT = 2` the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the pass is recorded on any
+- constant `GASS_MOVE = 0` the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the pass is recorded on any
+- constant `GASS_PRESSURE = 1` the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the pass is recorded on any
+- constant `GASS_SHADE = 3` the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the pass is recorded on any
+- constant `const int GAS_EMBERS`
+- constant `const int GAS_MAX_INDEXES`
+- constant `const int GAS_NEW_PER_FRAME` room for one large effect on top of a full turn of new ones (VK_GAS_FILL_PER_FRAME), and for gas that spreads
+- constant `const int GAS_PAGES` per level
+- constant `const int GAS_READBACKS`
+- constant `const int GAS_ROW` bricks along x and y of an atlas
+- constant `const uint32_t GASF_LIGHTS`
+- constant `const uint32_t GASF_VOLUMES`
+- constant `const uint32_t GAS_BLOCK_KEEP`
+- constant `const uint32_t GAS_BLOCK_LIGHT`
+- constant `const uint32_t GAS_BLOCK_NEW`
+- constant `const uint32_t GAS_BLOCK_WALLS`
+- constant `const uint32_t GAS_NONE`
+- cvar `r_vkFireEmberBrightness "9"` brightness of the embers that rise from fires (above 1 they reach the bloom)
+- cvar `r_vkGasBlocks "3840"` most blocks of volumetric gas (8x8x8 cells, about 34 KB each)
+- cvar `r_vkGasBudgetMs "4"` GPU milliseconds the volumetric gas may take per frame before it lowers its quality, 0 = no limit
+- cvar `r_vkGasBuoyancy "260"` how fast hot gas rises (units / s^2)
+- cvar `r_vkGasDensity "1"` thickness of the volumetric smoke (1 = about as thick as the original effects)
+- cvar `r_vkGasFire "0.05"` brightness of volumetric fire, per unit of flame
+- cvar `r_vkGasHaze "1"` strength of the heat distortion over volumetric fire
+- cvar `r_vkGasHiddenRate "8"` smoke that is out of sight moves only in every this many steps, in longer ones, 1 = like the rest
+- cvar `r_vkGasQuality "-1"` fixes the quality step of the volumetric gas for comparisons: 0 best .. 6, -1 = automatic
+- cvar `r_vkGasShadows "1"` volumetric smoke throws shadows on the level
+- cvar `r_vkGasSolves "3"` rounds of the pressure that keeps volumetric gas from piling up, the dearest part of the simulation (at most 3 once it is over budget)
+- cvar `r_vkGasTurbulence "220"` how hard volumetric gas swirls (units / s^2)
+- cvar `r_vkShowGas "0"` prints the state of the volumetric gas every this many frames, 0 = off
+- struct `struct gasBlock_t`
+- member `bool gasBlock_t::hasWalls`
+- member `bool gasBlock_t::settled` velocity[0] and [1] etc. hold the same: it may be left out of a step
+- member `bool gasBlock_t::used`
+- member `float gasBlock_t::waited` seconds since its gas last moved
+- member `int gasBlock_t::level`
+- member `int gasBlock_t::numAreas`
+- member `int[3] gasBlock_t::coord`
+- member `int[4] gasBlock_t::areas` of the level that it reaches into
+- member `uint32_t gasBlock_t::puffCount`
+- member `uint32_t gasBlock_t::puffFirst`
+- member `uint32_t gasBlock_t::stats` newest report of the GPU
+- member `uint64_t gasBlock_t::born` step
+- member `uint64_t gasBlock_t::statStep` step of that report, 0 = none yet
+- member `uint64_t gasBlock_t::wanted` step that last needed it
+- struct `struct gasCompositeParms_t`
+- member `int32_t[4] gasCompositeParms_t::options`
+- member `int32_t[4] gasCompositeParms_t::size`
+- member `int32_t[4] gasCompositeParms_t::viewport`
+- struct `struct gasEmberParms_t`
+- member `float[4] gasEmberParms_t::camera`
+- member `float[4] gasEmberParms_t::parms`
+- member `float[4] gasEmberParms_t::right`
+- member `float[4] gasEmberParms_t::up`
+- struct `struct gasGpuBlock_t` mirrored in gas_common.glsl
+- member `float gasGpuBlock_t::dt` seconds this step lasts for it
+- member `int32_t[4] gasGpuBlock_t::coord`
+- member `uint32_t gasGpuBlock_t::colliders`
+- member `uint32_t gasGpuBlock_t::flags`
+- member `uint32_t gasGpuBlock_t::puffCount`
+- member `uint32_t gasGpuBlock_t::puffFirst`
+- member `uint32_t gasGpuBlock_t::slot`
+- member `uint32_t[6] gasGpuBlock_t::neighbors`
+- struct `struct gasMoverFaces_t` what one door, lift or prop adds to the walls of a block
+- member `std::shared_ptr<const gasFaces_t> gasMoverFaces_t::faces` null: nothing
+- member `vkGasMover_t gasMoverFaces_t::mover` where it stood then
+- struct `struct gasParams_t`
+- member `float[4] gasParams_t::atlas`
+- member `float[4] gasParams_t::atlas2`
+- member `float[4] gasParams_t::cell`
+- member `float[4] gasParams_t::look`
+- member `float[4] gasParams_t::march`
+- member `float[4] gasParams_t::sim`
+- member `int32_t[2][4] gasParams_t::windowMin`
+- member `uint32_t[4] gasParams_t::counts`
+- member `uint32_t[4] gasParams_t::size`
+- struct `struct gasPass_t`
+- member `nvrhi::BindingLayoutHandle gasPass_t::layout`
+- member `nvrhi::ComputePipelineHandle gasPass_t::pipeline`
+- struct `struct gasRaster_t` Walls
+- member `bool gasRaster_t::any`
+- member `float[3][9][8][8] gasRaster_t::above` depth of the crossing nearest to the cell above the face, and which way it faces
+- member `float[3][9][8][8] gasRaster_t::below`
+- member `int8_t[3][9][8][8] gasRaster_t::aboveFront`
+- member `int8_t[3][9][8][8] gasRaster_t::belowFront`
+- struct `struct gasReadback_t`
+- member `bool gasReadback_t::busy`
+- member `bool gasReadback_t::hasSprites`
+- member `nvrhi::BufferHandle gasReadback_t::buffer`
+- member `nvrhi::BufferHandle gasReadback_t::sprites` drift of the particles
+- member `uint64_t gasReadback_t::serial` frame it was recorded in
+- member `uint64_t gasReadback_t::step`
+- struct `struct gasShadowParms_t`
+- member `float[4] gasShadowParms_t::maxs`
+- member `float[4] gasShadowParms_t::mins`
+- struct `struct gasStepTimer_t`
+- method `gasStepTimer_t::gasStepTimer_t( nvrhi::ICommandList *cmd, int step )`
+- method `gasStepTimer_t::~gasStepTimer_t( void )`
+- member `int gasStepTimer_t::span`
+- member `nvrhi::ICommandList *gasStepTimer_t::list`
+- struct `struct vkGasBack_s`
+- member `bool vkGasBack_s::active` this frame there is gas to draw
+- member `bool vkGasBack_s::clearPages`
+- member `bool vkGasBack_s::drawShadow`
+- member `bool vkGasBack_s::haze`
+- member `bool vkGasBack_s::initialized`
+- member `bool vkGasBack_s::simulate`
+- member `const idRenderWorld *vkGasBack_s::world`
+- member `float vkGasBack_s::averageMs` budget
+- member `float vkGasBack_s::emberTime` the last ember is out at this time
+- member `gasEmberParms_t vkGasBack_s::emberParms`
+- member `gasParams_t vkGasBack_s::frameParams`
+- member `gasPass_t[12] vkGasBack_s::passes`
+- member `gasReadback_t[4] vkGasBack_s::readbacks`
+- member `gasShadowParms_t vkGasBack_s::shadowParms`
+- member `int vkGasBack_s::current` velocity[current] etc. hold the newest state
+- member `int vkGasBack_s::emberFirst` where the new ones go
+- member `int vkGasBack_s::emberNext`
+- member `int vkGasBack_s::imageHeight`
+- member `int vkGasBack_s::imageWidth`
+- member `int vkGasBack_s::level` of the front end's levels
+- member `int vkGasBack_s::marchScale`
+- member `int vkGasBack_s::maxBlocks` 0: no memory taken
+- member `int vkGasBack_s::moving` of them
+- member `int vkGasBack_s::quality`
+- member `int vkGasBack_s::qualityFrames`
+- member `int vkGasBack_s::readback` -1 = none
+- member `int vkGasBack_s::refused`
+- member `int vkGasBack_s::usedBlocks`
+- member `int[2][3] vkGasBack_s::windowMin`
+- member `nvrhi::BindingLayoutHandle vkGasBack_s::compositeLayout`
+- member `nvrhi::BindingSetHandle[12] vkGasBack_s::sets`
+- member `nvrhi::BufferHandle vkGasBack_s::blockBuffer`
+- member `nvrhi::BufferHandle vkGasBack_s::bodies`
+- member `nvrhi::BufferHandle vkGasBack_s::emberIndexes`
+- member `nvrhi::BufferHandle vkGasBack_s::emberVertexes`
+- member `nvrhi::BufferHandle vkGasBack_s::embers`
+- member `nvrhi::BufferHandle vkGasBack_s::faces`
+- member `nvrhi::BufferHandle vkGasBack_s::noPages` what the fog reads when there is no gas
+- member `nvrhi::BufferHandle vkGasBack_s::noParams` what the fog reads when there is no gas
+- member `nvrhi::BufferHandle vkGasBack_s::pageChanges`
+- member `nvrhi::BufferHandle vkGasBack_s::pages`
+- member `nvrhi::BufferHandle vkGasBack_s::params`
+- member `nvrhi::BufferHandle vkGasBack_s::puffIndexes`
+- member `nvrhi::BufferHandle vkGasBack_s::puffs`
+- member `nvrhi::BufferHandle vkGasBack_s::spriteOffsets` this frame's particles, and the drift per slot
+- member `nvrhi::BufferHandle vkGasBack_s::sprites` this frame's particles, and the drift per slot
+- member `nvrhi::BufferHandle vkGasBack_s::stats`
+- member `nvrhi::BufferHandle vkGasBack_s::tiles`
+- member `nvrhi::GraphicsPipelineHandle vkGasBack_s::compositePipeline`
+- member `nvrhi::IFramebuffer *vkGasBack_s::compositeFor`
+- member `nvrhi::ShaderHandle vkGasBack_s::compositePS`
+- member `nvrhi::ShaderHandle vkGasBack_s::compositeVS`
+- member `nvrhi::TextureHandle vkGasBack_s::divergence`
+- member `nvrhi::TextureHandle vkGasBack_s::extra`
+- member `nvrhi::TextureHandle vkGasBack_s::heat`
+- member `nvrhi::TextureHandle vkGasBack_s::image`
+- member `nvrhi::TextureHandle vkGasBack_s::light`
+- member `nvrhi::TextureHandle vkGasBack_s::noHeat`
+- member `nvrhi::TextureHandle vkGasBack_s::noShaded`
+- member `nvrhi::TextureHandle vkGasBack_s::pressure`
+- member `nvrhi::TextureHandle vkGasBack_s::sceneCopy`
+- member `nvrhi::TextureHandle vkGasBack_s::shaded`
+- member `nvrhi::TextureHandle vkGasBack_s::shadow`
+- member `nvrhi::TextureHandle[2] vkGasBack_s::density`
+- member `nvrhi::TextureHandle[2] vkGasBack_s::medium`
+- member `nvrhi::TextureHandle[2] vkGasBack_s::velocity`
+- member `std::unordered_map<int, vkGasMover_t> vkGasBack_s::movers`
+- member `std::unordered_map<uint64_t, std::shared_ptr<const gasFaces_t>> vkGasBack_s::wallCache` null: open
+- member `std::vector<float> vkGasBack_s::gpuTiles`
+- member `std::vector<gasBlock_t> vkGasBack_s::slots` blocks
+- member `std::vector<gasGpuBlock_t> vkGasBack_s::gpuBlocks` first the ones that move, then the ones that are only kept
+- member `std::vector<int> vkGasBack_s::freeSlots`
+- member `std::vector<std::pair<int, std::shared_ptr<const gasFaces_t>>> vkGasBack_s::gpuFaces` slot, faces
+- member `std::vector<std::vector<gasMoverFaces_t>> vkGasBack_s::moverFaces` per slot
+- member `std::vector<uint32_t> vkGasBack_s::changedPages`
+- member `std::vector<uint32_t> vkGasBack_s::gpuIndexes`
+- member `std::vector<uint32_t> vkGasBack_s::gpuPages` index, value pairs
+- member `std::vector<uint32_t> vkGasBack_s::pageTable` both levels: slot + 1, 0 = none
+- member `std::vector<uint8_t> vkGasBack_s::pageChanged`
+- member `std::vector<vkGasBody_t> vkGasBack_s::gpuBodies`
+- member `std::vector<vkGasEmber_t> vkGasBack_s::gpuEmbers`
+- member `std::vector<vkGasPuff_t> vkGasBack_s::gpuPuffs`
+- member `std::vector<vkGasSprite_t> vkGasBack_s::gpuSprites`
+- member `uint64_t vkGasBack_s::activeSerial`
+- member `uint64_t vkGasBack_s::step`
+
+## neo/renderer/Vulkan/vk_gas.h (ours)
+
+- typedef `typedef struct vkGasBody_t vkGasBody_t`
+- typedef `typedef struct vkGasEmber_t vkGasEmber_t`
+- typedef `typedef struct vkGasFrame_t vkGasFrame_t`
+- typedef `typedef struct vkGasMover_t vkGasMover_t` a door, lift or static model
+- typedef `typedef struct vkGasPuff_t vkGasPuff_t` one puff of one step, mirrored in gas_common.glsl
+- typedef `typedef struct vkGasSprite_t vkGasSprite_t` one of the effect's own particles this frame, mirrored in gas_sprites.comp. The GPU works out how far the gas has carried it off its scripted path, and the front end moves its quad by that a few frames later
+- function `float VK_Gas_CellSize( int level )`
+- variable `idCVar r_vkFireEmbers` embers that rise from burning fires (never from bodies): scale of their number, 0 = none
+- variable `idCVar r_vkGasSprites` how much of the original smoke and fire pictures is drawn in the volumetric gas, carried by it (0 = gas alone)
+- variable `idCVar r_vkVolumetricParticles` smoke, steam, dust and fire as live gas that flows around the level (0 = the original sprites, no cost)
+- variable `std::atomic<bool> vkGasReady` the pipelines exist
+- variable `std::atomic<int> vkGasQuality` what the back end tells the front end 0 .. VK_GAS_QUALITIES - 1
+- constant `const float VK_GAS_BODY_REACH` how far a moving body stirs the gas, in its own radii; gas_common.glsl
+- constant `const int VK_GAS_BLOCK` blocks of 8x8x8 cells; level 0 has cells of 4 units, level 1 (fire, small puffs) of 2
+- constant `const int VK_GAS_FILL_PER_FRAME` blocks that effects coming into view may take in one frame
+- constant `const int VK_GAS_MAX_BODIES`
+- constant `const int VK_GAS_MAX_PUFFS`
+- constant `const int VK_GAS_MAX_SPRITES` particles that drift with the gas
+- constant `const int VK_GAS_QUALITIES` 0 = best
+- constant `const int VK_GAS_WINDOW_XY` blocks around the camera, gas_common.glsl GAS_WINDOW
+- constant `const int VK_GAS_WINDOW_Z`
+- class `class idVkGasMesh` Triangles that hold gas, in their model's space, sorted into 32 unit cells. Never changes once built.
+- method `static uint64_t idVkGasMesh::Key( int x, int y, int z )`
+- member `idBounds idVkGasMesh::bounds`
+- member `std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> idVkGasMesh::cells` first, count in lists
+- member `std::vector<idVec3> idVkGasMesh::verts` three per triangle, clockwise seen from the front
+- member `std::vector<uint32_t> idVkGasMesh::lists` triangle numbers, grouped by cell
+- constant `static const int idVkGasMesh::CELL`
+- struct `struct vkGasBody_t`
+- member `float[4] vkGasBody_t::center`
+- member `float[4] vkGasBody_t::extents`
+- member `float[4] vkGasBody_t::velocity`
+- struct `struct vkGasEmber_t`
+- member `float[4] vkGasEmber_t::place` position, age
+- member `float[4] vkGasEmber_t::velocity` velocity, life
+- struct `struct vkGasFrame_t`
+- member `bool vkGasFrame_t::active`
+- member `float vkGasFrame_t::dt` 0 while the game is paused
+- member `float vkGasFrame_t::playerSpeed` of the body that pushes for the player, -1 = there is none
+- member `float vkGasFrame_t::time` seconds
+- member `idPlane[5] vkGasFrame_t::frustum` of the view, positive sides face outward
+- member `idVec3 vkGasFrame_t::viewOrigin`
+- member `int vkGasFrame_t::frameCount` tr.frameCount it was built in
+- member `int vkGasFrame_t::level` changes with every level load
+- member `std::shared_ptr<const idVkGasMesh> vkGasFrame_t::world`
+- member `std::vector<uint8_t> vkGasFrame_t::puffLevels`
+- member `std::vector<uint8_t> vkGasFrame_t::seenAreas` per area of the level: the view reaches into it
+- member `std::vector<vkGasBody_t> vkGasFrame_t::bodies`
+- member `std::vector<vkGasEmber_t> vkGasFrame_t::embers`
+- member `std::vector<vkGasMover_t> vkGasFrame_t::movers`
+- member `std::vector<vkGasPuff_t> vkGasFrame_t::puffs`
+- member `std::vector<vkGasSprite_t> vkGasFrame_t::sprites`
+- struct `struct vkGasMover_t` a door, lift or static model
+- member `idBounds vkGasMover_t::bounds` world
+- member `idMat3 vkGasMover_t::axis`
+- member `idVec3 vkGasMover_t::origin`
+- member `int vkGasMover_t::id` render entity
+- member `std::shared_ptr<const idVkGasMesh> vkGasMover_t::mesh`
+- struct `struct vkGasPuff_t` one puff of one step, mirrored in gas_common.glsl
+- member `float[4] vkGasPuff_t::density` albedo * extinction, extinction
+- member `float[4] vkGasPuff_t::heat` heat, fade per second, lift, expansion per second
+- member `float[4] vkGasPuff_t::place` center, radius
+- member `float[4] vkGasPuff_t::velocity` how much of it the gas takes on
+- struct `struct vkGasSprite_t` one of the effect's own particles this frame, mirrored in gas_sprites.comp. The GPU works out how far the gas has carried it off its scripted path, and the front end moves its quad by that a few frames later
+- member `float[3] vkGasSprite_t::place` where the script has it now
+- member `float[3] vkGasSprite_t::velocity` of the script
+- member `uint32_t vkGasSprite_t::id` another particle in the same slot has another one, never 0
+- member `uint32_t vkGasSprite_t::slot`
+
+## neo/renderer/Vulkan/vk_gas_effects.cpp (ours)
+
+- enum `enum gasClass_t`
+- typedef `typedef enum gasClass_t gasClass_t`
+- typedef `typedef struct gasBodyState_t gasBodyState_t`
+- typedef `typedef struct gasCandidate_t gasCandidate_t`
+- typedef `typedef struct gasModel_t gasModel_t`
+- typedef `typedef struct gasSprite_t gasSprite_t`
+- typedef `typedef struct gasStage_t gasStage_t` an effect stage of the level that was looked at
+- function `bool VK_Gas_Wanted( void )`
+- function `const vkGasFrame_t *VK_Gas_Frame( int frameCount )` the front end's frame of that number, NULL when there is none
+- function `int VK_Gas_Stage( int stageNum, const struct renderEntity_s *ent, const struct viewDef_s *view )` idRenderModelPrt: what becomes of the quads of a stage in this view. VK_GAS_STAGE_SPRITES: nothing happens to them; VK_GAS_STAGE_HIDDEN: the gas shows it instead; else VK_Gas_MoveStageSprite() wants them, with this number
+- function `int VK_Gas_TakeSmoke( const idParticleStage *stage, const particleGen_t *g )` idParticleStage::CreateParticle: smoke of the game's own emitters (guns, gibs, projectiles, idSmokeParticles) becomes gas here. Returns what VK_Gas_Stage() returns, 0 when VK_Gas_MoveSmokeSprite() wants the quad
+- function `static bool Gas_FillFits( size_t firstPuff )` A newly seen effect puts all its living smoke in at once. Only a limited number of blocks is made per frame, and what lies in a refused block is lost: the smoke would end at a flat, straight edge until it has flowed on. So the effects that come into view together take turns, nearest first. false: this one waits for the next frame
+- function `static bool Gas_HasWord( const char *name, const char *const *words )`
+- function `static bool Gas_IsAdditive( const idMaterial *material )`
+- function `static bool Gas_IsFlat( const idParticleStage *stage )` Smoke pictures that lie flat along a wall, floor or ceiling were the artists' way to have smoke crawl over it. The gas does that for real, and the pictures would only show as a sliding texture
+- function `static bool Gas_IsWall( const idMaterial *material )` Gas goes through grates and fences, and through what the player goes through
+- function `static bool Gas_NearBody( const idVec3 &p )`
+- function `static const std::shared_ptr<const idVkGasMesh> &Gas_ModelMesh( const idRenderModel *model )`
+- function `static float Gas_BirthTime( const idParticleStage *stage )`
+- function `static float Gas_PictureShare( const idParticleStage *stage, gasClass_t type )` How much of a stage's original pictures is drawn. Smoke is mostly the gas itself; fire needs their detail
+- function `static gasClass_t Gas_Class( const idParticleStage *stage )`
+- function `static gasClass_t Gas_Classify( const idParticleStage *stage )`
+- function `static std::shared_ptr<const idVkGasMesh> Gas_WorldMesh( const idRenderWorldLocal *world )`
+- function `static uint64_t Gas_SmokeKey( const idParticleStage *stage, const particleGen_t *g )` Of a particle of idSmokeParticles: its emitter's place, its number and its random seed stay the same all its life
+- function `static uint64_t Gas_SpriteKey( uint64_t stageKey, int index, int cycle )`
+- function `static void Gas_AddRenderModel( const idRenderModel *model, std::vector<idVec3> &verts )` Adds the solid triangles of a render model. Like the collision models, a model with an invisible collision surface is only as solid as that surface, which also keeps models of half a million triangles out of this
+- function `static void Gas_BeginSprites( void )`
+- function `static void Gas_Blast( const idParticleStage *stage, const renderEntity_t *ent, const renderView_t *view, int level )` The pressure wave of an explosion, in its first tenth of a second
+- function `static void Gas_ChooseEffects( const idRenderWorldLocal *world, const viewDef_t *view, int quality )` Takes over the nearest smoke and fire effects, as many as fit in the grid
+- function `static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &eye, int viewID, int time )` Doors, lifts and props the gas goes round; bodies that push it
+- function `static void Gas_Emit( const gasCandidate_t &c, const renderView_t *view, float dt )`
+- function `static void Gas_ListStages_f( const idCmdArgs &args )` Lists every particle stage with what becomes of it, for judging the word lists above
+- function `static void Gas_MoveSprite( uint64_t key, const idParticleStage *stage, const idMat3 *axis, idDrawVert *verts, int numVerts )` Moves a finished particle by its drift and thins smoke that the volume shows as well. axis: of the space of the vertexes, NULL = the world
+- function `static void Gas_Puff( const idParticleStage *stage, const particleGen_t &g, const renderEntity_t *ent, bool gameSmoke, gasClass_t type, int level, float dt, bool all )` The puff of one particle for this frame. g is at the particle's current age; all: the effect was just taken over, so the particle is put in whole, where it is now
+- function `static void Gas_ScriptedPath( const idParticleStage *stage, const particleGen_t &g, float at, const renderEntity_t *ent, idVec3 &origin, idVec3 &velocity )` Where the script has a particle, and how fast it goes there
+- function `static void Gas_TrackSprite( uint64_t key, const idVec3 &origin, const idVec3 &velocity )` Has the GPU follow a particle through the gas. origin and velocity are the script's, in the world
+- function `static void Gas_UpdateGust( const gasCandidate_t &c, float dt )` The wind that a passing body leaves at an effect. A fire or a steam pipe makes new gas all the time, which would cover up at once what the body did to the old: the new gas starts with this wind, so the flame leans over and recovers slowly
+- function `void Gas_ForParticles( const idParticleStage *stage, const renderEntity_t *ent, const renderView_t *view, F func )` The live particles of a stage, as idRenderModelPrt::InstantiateDynamicModel goes through them
+- function `void VK_Gas_FrontEnd( const struct viewDef_s *view )` the main view before its models are made; what becomes of a stage of a particle model in this view, and its finished quads; the same for a particle of the game's smoke; a level is loaded
+- function `void VK_Gas_InitCommands( void )`
+- function `void VK_Gas_LevelChanged( void )` A map is about to be loaded: models may go away
+- function `void VK_Gas_MoveSmokeSprite( const idParticleStage *stage, const particleGen_t *g, idDrawVert *verts, int numVerts )`
+- function `void VK_Gas_MoveStageSprite( int gasStage, int index, int cycle, idDrawVert *verts, int numVerts )`
+- function `void VK_Gas_SetSpriteOffsets( const float *offsets )` VK_GAS_MAX_SPRITES times xyz, id
+- variable `static struct vkGasFront_s gasf`
+- variable `static struct vkGasOffsets_s gasOffsets` the newest drift of the particles, from the back end
+- constant `GAS_CLASS_FIRE = 2`
+- constant `GAS_CLASS_NONE = 0`
+- constant `GAS_CLASS_SMOKE = 1`
+- cvar `r_vkGasDistance "1600"` particle effects further away than this stay sprites (units)
+- cvar `r_vkGasPush "1"` how hard the player, monsters and moving things push volumetric gas, 0 = not at all
+- cvar `r_vkQuake4Gas "0"` allow r_vkVolumetricParticles in Quake 4 too
+- command `vkGasListStages = Gas_ListStages_f` lists which particle stages become volumetric gas
+- struct `struct gasBodyState_t`
+- member `idVec3 gasBodyState_t::origin`
+- member `idVec3 gasBodyState_t::velocity`
+- member `int gasBodyState_t::time`
+- struct `struct gasCandidate_t`
+- member `const idParticleStage *gasCandidate_t::stage`
+- member `const renderEntity_t *gasCandidate_t::ent`
+- member `float gasCandidate_t::distance`
+- member `gasClass_t gasCandidate_t::type`
+- member `gasStage_t *gasCandidate_t::state`
+- member `int gasCandidate_t::blocks`
+- member `int gasCandidate_t::level`
+- member `int gasCandidate_t::stageNum`
+- member `uint64_t gasCandidate_t::key` of its particles, see Gas_SpriteKey()
+- struct `struct gasModel_t`
+- member `int gasModel_t::changes`
+- member `int gasModel_t::signature` surfaces and indexes: a freed model's address can come back as another one
+- member `std::shared_ptr<const idVkGasMesh> gasModel_t::mesh` null: nothing solid in it
+- struct `struct gasSprite_t`
+- member `int gasSprite_t::lastFrame`
+- member `int gasSprite_t::slot`
+- member `uint32_t gasSprite_t::id`
+- struct `struct gasStage_t` an effect stage of the level that was looked at
+- member `bool gasStage_t::filled` its living particles were put in when it was taken over
+- member `bool gasStage_t::moved` it is on something loose: a thrown barrel, a piece of a body
+- member `bool gasStage_t::owned`
+- member `bool gasStage_t::wasOwned` in the frame before
+- member `const idRenderModel *gasStage_t::model`
+- member `float gasStage_t::emberDebt`
+- member `idVec3 gasStage_t::gust` wind of what moved past, dies down in about a second
+- member `idVec3 gasStage_t::origin`
+- member `int gasStage_t::lastFrame` gasf.turn
+- member `int gasStage_t::lastSeen` msec, when it was last in view
+- member `int gasStage_t::stillSince` msec
+- method `bool idVkGasMesh::Blocks( const idVec3 &from, const idVec3 &to ) const` a triangle lies between the two
+- method `void idVkGasMesh::Finish( void )` after verts are filled in
+- struct `struct vkGasFront_s`
+- member `idRandom2 vkGasFront_s::random`
+- member `int vkGasFront_s::builtLevel`
+- member `int vkGasFront_s::lastTime` msec
+- member `int vkGasFront_s::level`
+- member `int vkGasFront_s::stepMsec`
+- member `int vkGasFront_s::turn` counts these frames: without a 3D view (a menu, loading) the gas stands still
+- member `std::shared_ptr<const idVkGasMesh> vkGasFront_s::world`
+- member `std::unordered_map<const idParticleStage *, gasClass_t> vkGasFront_s::classes`
+- member `std::unordered_map<const idRenderModel *, gasModel_t> vkGasFront_s::models`
+- member `std::unordered_map<int, gasBodyState_t> vkGasFront_s::bodies`
+- member `std::unordered_map<uint64_t, gasSprite_t> vkGasFront_s::sprites`
+- member `std::unordered_map<uint64_t, gasStage_t> vkGasFront_s::stages`
+- member `std::unordered_set<uint64_t> vkGasFront_s::fillBlocks` that this frame's newly seen effects need
+- member `std::vector<float> vkGasFront_s::offsets`
+- member `std::vector<gasCandidate_t> vkGasFront_s::candidates`
+- member `std::vector<idBounds> vkGasFront_s::bodyBounds`
+- member `std::vector<int> vkGasFront_s::freeSprites`
+- member `uint32_t vkGasFront_s::nextSprite`
+- member `vkGasFrame_t *vkGasFront_s::open` takes the game's smoke until the next frame
+- member `vkGasFrame_t[4] vkGasFront_s::frames`
+- struct `struct vkGasOffsets_s` the newest drift of the particles, from the back end
+- member `bool vkGasOffsets_s::fresh`
+- member `std::mutex vkGasOffsets_s::lock`
+- member `std::vector<float> vkGasOffsets_s::values`
+
+## neo/renderer/Vulkan/vk_gi.cpp (ours)
+
+- typedef `typedef struct vkGIConstants_t vkGIConstants_t` mirrors GIConstants in shaders/gi_common.glsl (std140)
+- typedef `typedef struct vkGIFrameSets_t vkGIFrameSets_t` Passes (recorded on worker threads: see the rules in vk_local.h)
+- typedef `typedef struct vkGIPass_t vkGIPass_t`
+- typedef `typedef struct vkGITrackedLight_t vkGITrackedLight_t` what a light looked like when it last counted as changed
+- typedef `typedef void (*)(nvrhi::BindingSetDesc &, nvrhi::rt::IAccelStruct *) vkGIFill_t` a pass's shader, its binding layout (derived from its binding set description) and its sets per TLAS
+- function `bool VK_GI_Active( void )` this view has a GI result
+- function `bool VK_GI_BounceOpen( void )` this view's bounce light gets no ambient occlusion on top (r_vkGIContact)
+- function `bool VK_GI_Fog( float[4] params )` fog of this view: params = near, far, slices, enabled
+- function `bool VK_GI_ParticleLight( const drawSurf_t *surf, int &slot, int &index )` the light table entry of a lit particle surface of the current view (bindless slot of the table, entry index); false when the surface isn't lit
+- function `bool VK_GI_VolumesValid( void )` the irradiance volumes hold light
+- function `float VK_GI_ParticleLightMin( void )`
+- function `int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in )` adds the GI world, fog and gather passes; returns the pass the deferred lighting waits for, -1 for none
+- function `int VK_GI_GatherScale( void )`
+- function `int VK_GI_Load( void )` r_vkGIAuto: 0 full, 1 fewer rays, 2 fewest
+- function `int VK_GI_Mode( void )` r_vkGIMode of this view
+- function `int VK_GI_WorldPassHandle( void )` the pass that shades the radiance cache, -1 for none
+- function `nvrhi::ITexture *VK_GI_FogVolume( void )`
+- function `nvrhi::ITexture *VK_GI_Irradiance( int channel )` 0..2: the resolved SH of red, green, blue, 3: the gather guide
+- function `static bool VK_GI_IsLitParticle( const drawSurf_t *surf )` Particles that are a medium the light passes through (steam, smoke, dust) rather than a light source (fire, sparks, flares, muzzle flashes, energy): blended particles unless their name says they glow, and additive ones whose name says they are a medium (Doom 3 draws much of its steam additively)
+- function `static bool VK_GI_NameHas( const char *name, const char *const *words )`
+- function `static bool VK_GI_PassNeeded( int pass )` The passes of the way that isn't used have no resources
+- function `static float VK_GI_Halton2( uint32_t i )` Radical inverse in base 2 of the frame: a well spread depth jitter for the froxels
+- function `static nvrhi::IBindingSet *VK_GI_Set( int index, nvrhi::rt::IAccelStruct *tlas )` The binding set of a pass for a TLAS, made once per resource change
+- function `static uint32_t VK_GI_PowerOfTwo( int value, uint32_t minimum )`
+- function `static void VK_GI_CacheItems( nvrhi::BindingSetDesc &d )`
+- function `static void VK_GI_CheckSetKey( void )` Binding sets made for other resources are dropped
+- function `static void VK_GI_CollectParticles( const viewDef_t *view )` The lit particle surfaces of the view get a place in the light table (their bounds center in world space)
+- function `static void VK_GI_Constants( nvrhi::BindingSetDesc &d )`
+- function `static void VK_GI_DebugPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_GI_Dispatch( nvrhi::ICommandList *cmd, int pass, uint32_t x, uint32_t y, uint32_t z )`
+- function `static void VK_GI_EnsureProbes( void )`
+- function `static void VK_GI_EnsurePyramid( void )` Moved out of VK_GI_EnsureProbes, the fast gather walks it too
+- function `static void VK_GI_EnsureWorld( int numLights )`
+- function `static void VK_GI_FillArgs( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_FillDebug( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_FillDenoise( nvrhi::BindingSetDesc &d, nvrhi::TextureHandle *in, nvrhi::TextureHandle *out )`
+- function `static void VK_GI_FillDenoiseH( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_FillDenoiseV( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_FillFastGather( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillFogInject( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillFogIntegrate( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_FillGather( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillGrid( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_FillParticleLight( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillReference( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillResolve( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_FillShade( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillSpAdaptive( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillSpAim( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillSpDepth( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_FillSpFilter( nvrhi::BindingSetDesc &d, nvrhi::ITexture *in, nvrhi::ITexture *out )`
+- function `static void VK_GI_FillSpFilter1( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_FillSpFilter2( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_FillSpIntegrate( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_FillSpIntegrateNear( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillSpPlace( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_FillSpTrace( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillSpWorld( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )` The three passes that share the work of VK_GI_FillSpTrace's
+- function `static void VK_GI_FillTrace( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillUpdate( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_ForgetSets( void )`
+- function `static void VK_GI_GatherOutputs( nvrhi::BindingSetDesc &d )`
+- function `static void VK_GI_GatherPass( nvrhi::ICommandList *cmd, void * )` The view passes: final gather, denoise, resolve
+- function `static void VK_GI_LightItems( nvrhi::BindingSetDesc &d )`
+- function `static void VK_GI_ProbePasses( nvrhi::ICommandList *cmd )`
+- function `static void VK_GI_RandomRotation( uint32_t seed, float[3][4] rows )` A uniformly distributed random rotation (Shoemake's quaternion method)
+- function `static void VK_GI_SceneItems( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas, bool surfaces )` The ray tracing world (instances, geometry, TLAS), the samplers and optionally the surface records
+- function `static void VK_GI_SetupPass( int index, const char *shader, vkGIFill_t fill, bool bindless )`
+- function `static void VK_GI_SurfaceItems( nvrhi::BindingSetDesc &d )`
+- function `static void VK_GI_SwapHistories( void )` What the last main view made was copied into the textures the next one reads as its history. Instead the two change places, and with them the binding sets, so none is made again. The resolved irradiance and its guide are still copied: the lighting and the reflections hold on to those.
+- function `static void VK_GI_TrackLights( const vkGIInputs_t &in, vkGIConstants_t &c )` The world boxes of lights that were switched, changed their brightness or moved within the last frames
+- function `static void VK_GI_UpdateLoad( void )` r_vkGIAuto: a step cheaper when the frames get long, back when they have been short for two seconds. It acts before dynamic resolution does (that starts at the full time), because fewer rays are harder to see than fewer pixels
+- function `static void VK_GI_VolumeItems( nvrhi::BindingSetDesc &d )`
+- function `static void VK_GI_WorldPass( nvrhi::ICommandList *cmd, void * )` The world passes: light grid, probe cascade and radiance cache, fog
+- function `void VK_GI_AddDebugPass( void )` r_vkShowGI, after the lit image is complete
+- function `void VK_GI_EnsureTargets( void )` The gather resolution targets and the fog volumes; called by the lighting module before it makes its binding sets (the lighting pass and the composite bind them whether GI and fog run or not)
+- function `void VK_GI_Init( void )`
+- function `void VK_GI_LightGridItems( nvrhi::BindingSetDesc &desc )` The path tracer samples lights from the world light grid
+- function `void VK_GI_Shutdown( void )`
+- function `void VK_GI_WorldItems( nvrhi::BindingSetDesc &desc )` The reflection passes trace into the same world: the GI constants, the surface records, the irradiance volumes and the radiance cache at the GI shaders' slots
+- variable `static const char *const[26] vkgiStepNames` r_vkPassTimes and the benchmark show the steps inside the two GI passes. The timers are taken on the main thread (VK_GI_AddPasses) because the passes are recorded on workers; none while nobody measures
+- variable `static const float[4] vkgiProbeExtra` extra probes, as a share of the regular ones
+- variable `static const int[4] vkgiProbeSides` the screen probes' resources, for the window's size like the other targets pixels per probe by r_vkGIQuality
+- variable `static int[26] vkgiSpans`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_gi.cpp:288:8) vkgi`
+- variable `static vkGIFrameSets_t vkgiSets`
+- member `bool clearWorld` new world resources: keys, states and counter start at 0
+- member `bool compact` and r_vkGICompact
+- member `bool contact` and r_vkGIContact 2
+- member `bool fogActive`
+- member `bool giActive`
+- member `bool haveFogHistory`
+- member `bool haveHistory`
+- member `bool havePrevViewProj`
+- member `bool haveProbeHistory`
+- member `bool historyView`
+- member `bool initialized`
+- member `bool referenceActive`
+- member `bool swapPending` the last main view's results become the history
+- member `bool worldUpdate`
+- member `const viewDef_t *particleView`
+- member `const void *[27] otherSetKey`
+- member `const void *[27] setKey` one entry for each of the key VK_GI builds: with less room it never compares equal, and all binding sets are made again for every view
+- member `float loadMs` average GPU time of the frames
+- member `float referenceFov`
+- member `float[16] prevViewProj`
+- member `idMat3 referenceAxis`
+- member `idVec3 referenceOrigin` it starts over when the camera moves
+- member `int cascadeUpdates` cascades updated since the volumes were created
+- member `int gatherHeight`
+- member `int gatherScale`
+- member `int gatherWidth`
+- member `int gridCascades`
+- member `int gridLights`
+- member `int historyHeight`
+- member `int historyWidth`
+- member `int load` r_vkGIAuto: 0 full, 1 and 2 cheaper
+- member `int loadFrames` since it changed or was last needed
+- member `int mode` this view's r_vkGIMode
+- member `int nextCascade`
+- member `int probeCascades`
+- member `int renderHeight`
+- member `int renderWidth`
+- member `int showMode`
+- member `int spGridRows` this view's tiles, and rows of the atlas with the extra probes
+- member `int spHeight` what they were made for
+- member `int spRows` what they were made for
+- member `int spSide` what they were made for
+- member `int spWidth` what they were made for
+- member `int targetHeight`
+- member `int targetWidth`
+- member `int updatedCascade` -1 none this view
+- member `int worldPass` this view's world pass, -1 none
+- member `int[2] spGrid` this view's tiles, and rows of the atlas with the extra probes
+- member `int[3] fogSize`
+- member `int[3] historyGrid` tiles and pixels per tile of the probes in spOldProbes
+- member `nvrhi::BufferHandle cacheArgs`
+- member `nvrhi::BufferHandle cacheCounter`
+- member `nvrhi::BufferHandle cacheEntries`
+- member `nvrhi::BufferHandle cacheKeys`
+- member `nvrhi::BufferHandle cacheRequests`
+- member `nvrhi::BufferHandle constants`
+- member `nvrhi::BufferHandle grid`
+- member `nvrhi::BufferHandle lightBounds` world
+- member `nvrhi::BufferHandle particlePoints` the places of this view's lit particle surfaces and their light (read by the stage shader through the bindless table)
+- member `nvrhi::BufferHandle probeRays`
+- member `nvrhi::BufferHandle probeStates`
+- member `nvrhi::BufferHandle reference` r_vkGIReference's sums
+- member `nvrhi::BufferHandle spCounter`
+- member `nvrhi::BufferHandle spOldProbes`
+- member `nvrhi::BufferHandle spOldTiles`
+- member `nvrhi::BufferHandle spProbes`
+- member `nvrhi::BufferHandle spRays` r_vkGICompact
+- member `nvrhi::BufferHandle spSH`
+- member `nvrhi::BufferHandle spTiles`
+- member `nvrhi::BufferHandle spWorldArgs` r_vkGICompact
+- member `nvrhi::BufferHandle spWorldList` r_vkGICompact
+- member `nvrhi::IBuffer *lightingConstants`
+- member `nvrhi::IBuffer *lights`
+- member `nvrhi::ITexture *litImage`
+- member `nvrhi::TextureHandle count`
+- member `nvrhi::TextureHandle fogVolume` fog
+- member `nvrhi::TextureHandle froxelHistory` fog
+- member `nvrhi::TextureHandle froxels` fog
+- member `nvrhi::TextureHandle guide` gather resolution (window size / r_vkGIResolution)
+- member `nvrhi::TextureHandle historyCount`
+- member `nvrhi::TextureHandle historyGuide`
+- member `nvrhi::TextureHandle particleLight`
+- member `nvrhi::TextureHandle probeIrradiance`
+- member `nvrhi::TextureHandle probeVisibility`
+- member `nvrhi::TextureHandle spAtlas`
+- member `nvrhi::TextureHandle spDepth` screen probes, made when r_vkGIMode 1 first runs nearest depth, 4 mips
+- member `nvrhi::TextureHandle spOldAtlas`
+- member `nvrhi::TextureHandle[2] spFiltered`
+- member `nvrhi::TextureHandle[3] gatherA` gather resolution (window size / r_vkGIResolution)
+- member `nvrhi::TextureHandle[3] gatherB` gather resolution (window size / r_vkGIResolution)
+- member `nvrhi::TextureHandle[3] history`
+- member `nvrhi::TextureHandle[3] irradiance`
+- member `nvrhi::rt::IAccelStruct *tlas`
+- member `std::unordered_map<const drawSurf_t *, int> particleIndex`
+- member `std::unordered_map<uint32_t, vkGITrackedLight_t> trackedLights`
+- member `std::vector<idVec4> particlePlaces`
+- member `std::vector<vkLightBounds_t> bounds`
+- member `uint32_t boundsCapacity`
+- member `uint32_t cacheCapacity`
+- member `uint32_t referenceFrames`
+- member `uint32_t requestCapacity`
+- member `uint64_t lastHistorySerial` history
+- member `vkGIConstants_t frameConstants` this view (main thread -> recording threads)
+- member `vkGIPass_t[26] passes`
+- constant `GIP_ARGS = 2`
+- constant `GIP_COUNT = 26`
+- constant `GIP_DEBUG = 20`
+- constant `GIP_DENOISE_H = 6`
+- constant `GIP_DENOISE_V = 7`
+- constant `GIP_FAST_GATHER = 25` the place of GIP_GATHER in r_vkGIMode 2
+- constant `GIP_FOG_INJECT = 9`
+- constant `GIP_FOG_INTEGRATE = 10`
+- constant `GIP_GATHER = 5`
+- constant `GIP_GRID = 0`
+- constant `GIP_PARTICLE_LIGHT = 11`
+- constant `GIP_REFERENCE = 19`
+- constant `GIP_RESOLVE = 8`
+- constant `GIP_SHADE = 3`
+- constant `GIP_SP_ADAPTIVE = 14`
+- constant `GIP_SP_AIM = 21` these three do the work of GIP_SP_TRACE with r_vkGICompact 1
+- constant `GIP_SP_BLEND = 23`
+- constant `GIP_SP_DEPTH = 12`
+- constant `GIP_SP_FILTER1 = 16`
+- constant `GIP_SP_FILTER2 = 17`
+- constant `GIP_SP_INTEGRATE = 18`
+- constant `GIP_SP_INTEGRATE_NEAR = 24` the place of GIP_SP_INTEGRATE with r_vkGIContact 2
+- constant `GIP_SP_PLACE = 13`
+- constant `GIP_SP_TRACE = 15`
+- constant `GIP_SP_WORLD = 22`
+- constant `GIP_TRACE = 1`
+- constant `GIP_UPDATE = 4`
+- constant `const float VK_FOG_NEAR`
+- constant `const int VK_GI_CACHE_ENTRY` bytes, CacheEntry in gi_common.glsl
+- constant `const int VK_GI_GRID` light grid cells per cascade side
+- constant `const int VK_GI_MAX_CASCADES`
+- constant `const int VK_GI_MAX_CHANGED` GIF_* in gi_common.glsl, SPF_* in sp_common.glsl
+- constant `const int VK_GI_MAX_GRID`
+- constant `const int VK_GI_MAX_PARTICLE_LIGHTS` lit particle surfaces per view
+- constant `const int VK_GI_PROBES` probes per cascade side
+- constant `const int VK_GI_PROBE_TILE` octahedral tile with border
+- constant `const int VK_SP_PROBE` bytes, ScreenProbe
+- constant `const int VK_SP_SH` bytes, ScreenProbeSH
+- constant `const int VK_SP_SIDE` texels per side of a screen probe's map
+- constant `const uint32_t VK_FOG_HALF`
+- constant `const uint32_t VK_FOG_HISTORY`
+- constant `const uint32_t VK_FOG_OTHER_HALF`
+- constant `const uint32_t VK_FOG_SHADOWS`
+- constant `const uint32_t VK_GIF_BEST_LIGHTS`
+- constant `const uint32_t VK_GIF_CLAMP`
+- constant `const uint32_t VK_GIF_CONTACT`
+- constant `const uint32_t VK_GIF_LATE_TEXTURES`
+- constant `const uint32_t VK_GIF_ONE_RAY`
+- constant `const uint32_t VK_GIF_REFRESH`
+- constant `const uint32_t VK_GIF_RELOCATE`
+- constant `const uint32_t VK_GIF_SCREENS`
+- constant `const uint32_t VK_GIF_WORLD`
+- constant `const uint32_t VK_GI_GATHER_HISTORY`
+- constant `const uint32_t VK_GI_GATHER_VOLUMES`
+- constant `const uint32_t VK_SPF_FILTER`
+- constant `const uint32_t VK_SPF_HISTORY`
+- constant `const uint32_t VK_SPF_IMPORTANCE`
+- constant `const uint32_t VK_SPF_SCREEN_TRACE`
+- cvar `r_vkFogAmbient "1"` scale of the irradiance volumes' light in the fog
+- cvar `r_vkFogAnisotropy "0.3"` Henyey-Greenstein g of the fog (0 even, towards 1 bright towards the lights)
+- cvar `r_vkFogDensity "0.00002"` fog extinction per world unit (0.0002 = thick, greys out the dark)
+- cvar `r_vkFogDistance "4096"` far end of the fog volume (world units)
+- cvar `r_vkFogGridHeight "90"` froxels down the view
+- cvar `r_vkFogGridWidth "160"` froxels across the view
+- cvar `r_vkFogInterleave "1"` light half of the fog in every frame, the halves take turns (0 = all of it, slower; needs r_vkFogTemporal)
+- cvar `r_vkFogShadowedLights "4"` lights with shadow rays per froxel (more lights of a cell are left out)
+- cvar `r_vkFogSkipHidden "1"` don't light the fog behind walls (0 = light all of it, slower; for comparisons)
+- cvar `r_vkFogSlices "64"` froxel depth slices
+- cvar `r_vkFogTemporal "0.9"` share of last frame's froxels kept (0 = no temporal filter)
+- cvar `r_vkGIAsync "1"` run the GI world passes and the fog on the async compute queue (needs r_vkAsyncCompute)
+- cvar `r_vkGIAuto "1"` r_vkGIMode 1 and 2: fewer bounce light and reflection rays while the GPU needs more than 90% of r_vkGIAutoMs per frame
+- cvar `r_vkGIAutoMs "16.6"` GPU time per frame that r_vkGIAuto aims for
+- cvar `r_vkGIBounce "1"` scale of the further bounces (0 = one bounce)
+- cvar `r_vkGICacheCell "10"` radiance cache cell size near the camera (world units, grows with distance)
+- cvar `r_vkGICacheEntries "262144"` world radiance cache entries (rounded to a power of 2, 64 bytes each)
+- cvar `r_vkGICacheLights "4"` lights with shadow rays per radiance cache entry (more lights of a cell are left out)
+- cvar `r_vkGICacheRequests "32768"` most radiance cache entries shaded per frame
+- cvar `r_vkGICacheReshade "8"` frames a radiance cache entry is reused before it is shaded again
+- cvar `r_vkGICompact "1"` r_vkGIMode 1: collect the rays that the depth buffer couldn't answer and trace only those, instead of probe by probe (same picture, 16 MB at 1080p)
+- cvar `r_vkGIContact "1"` r_vkGIMode 1, bounce light in corners and under things: 0 = darkened by the ambient occlusion, 1 = as the probes see it (closer to the reference), 2 = short rays look for what is close to each pixel (slower)
+- cvar `r_vkGIDenoise "1"` bilateral blur of the gathered GI
+- cvar `r_vkGIGridCascades "6"` light grid cascades
+- cvar `r_vkGIGridCell "128"` light grid cell size of the finest cascade (world units, doubles per cascade)
+- cvar `r_vkGIGridLights "32"` most lights per light grid cell
+- cvar `r_vkGIImportance "1"` r_vkGIMode 1: more rays towards where last frame's light came from
+- cvar `r_vkGILateTextures "1"` bounce light rays read the textures of what they hit only where the radiance cache has no fresh light yet (same picture); 0 = always
+- cvar `r_vkGIMaxFrames "16"` most frames the temporal filter averages (more: smoother, slower to react)
+- cvar `r_vkGIProbeCascades "4"` irradiance volume cascades of 16^3 probes around the camera
+- cvar `r_vkGIProbeFilter "1"` r_vkGIMode 1: neighboring screen probes share their rays
+- cvar `r_vkGIProbeFrames "8"` r_vkGIMode 1: most frames a screen probe averages (more: smoother, slower to react)
+- cvar `r_vkGIProbeHysteresis "0.97"` share of a probe's old irradiance kept per update
+- cvar `r_vkGIProbeRays "64"` rays per probe update (16, 32 or 64)
+- cvar `r_vkGIProbeReach "768"` r_vkGIMode 1: length of the screen probes' rays; what is further away comes from the irradiance volumes (world units)
+- cvar `r_vkGIProbeSpacing "64"` distance between the probes of the finest cascade (world units, doubles per cascade)
+- cvar `r_vkGIQuality "2"` r_vkGIMode 1: 0 = low (a probe per 24 pixels, 0.4x the rays), 1 = medium (16 pixels, fewer extra probes), 2 = high (16 pixels), 3 = ultra (10 pixels, 2.5x the rays); r_vkGIMode 2: 3 = four times the rays
+- cvar `r_vkGIRayLength "2048"` length of the final gather rays (world units)
+- cvar `r_vkGIRayShare "2"` r_vkGIMode 1: a screen probe traces 1 = all, 2 = every other, 4 = every fourth direction per frame and keeps the others from the frames before
+- cvar `r_vkGIReact "1"` r_vkGIMode 1 and 2: the bounce light of lights that switch, flicker or move is updated at once
+- cvar `r_vkGIReference "0"` brute force bounce light that converges while the camera stands still, to compare the real time ones with (very slow)
+- cvar `r_vkGIRelocate "1"` r_vkGIMode 1 and 2: irradiance volume probes in or right at a wall step aside
+- cvar `r_vkGIResolution "2"` pixels per final gather ray in x and y (1 full resolution, 2 a quarter of the rays, 4 a sixteenth)
+- cvar `r_vkGIScreenTrace "1"` r_vkGIMode 1 and 2: rays look at the depth buffer first, which has details the ray tracing world lacks
+- cvar `r_vkGITemporal "1"` temporal accumulation of the GI
+- cvar `r_vkGIVolumeShare "2"` r_vkGIMode 1 and 2: 1 = all irradiance volume probes of a cascade are updated at its turn, 2 = half, 4 = a quarter; always all near changing lights
+- cvar `r_vkParticleLightMin "0.05"` least light a lit particle gets (keeps smoke in pitch dark places faintly visible)
+- cvar `r_vkParticleLighting "1"` light smoke, steam and dust particles with the scene lights and the indirect light (needs r_vkGI or the fog)
+- cvar `r_vkParticleShadowedLights "4"` lights with a shadow ray per lit particle system
+- cvar `r_vkQuake4Fog "0"` allow r_vkVolumetricFog in Quake 4 too
+- cvar `r_vkShowGI "0"` 1 = bounce light alone, 2 = screen probes, 3 = what they see, 4 = radiance cache cells, 5 = ray lengths, 6 = ray ends (red screen, green world, blue none), 7 = averaged frames (2, 3, 5, 6 need r_vkGIMode 1)
+- cvar `r_vkSwapHistory "1"` Vulkan renderer: the bounce light, fog and reflections of the last frame change places with this frame's instead of being copied
+- cvar `r_vkVolumetricFog "1"` froxel volumetric fog lit by the Doom 3 lights and the irradiance volumes
+- class `class idVkGIStepTimer` Times one step of the bounce light for r_vkPassTimes.
+- method `idVkGIStepTimer::idVkGIStepTimer( nvrhi::ICommandList *cmd, int pass )`
+- method `idVkGIStepTimer::~idVkGIStepTimer( void )`
+- member `int idVkGIStepTimer::span`
+- member `nvrhi::ICommandList *idVkGIStepTimer::list`
+- struct `struct vkGIConstants_t` mirrors GIConstants in shaders/gi_common.glsl (std140)
+- member `float[16] vkGIConstants_t::prevViewProj`
+- member `float[3][4] vkGIConstants_t::rayRotation`
+- member `float[4] vkGIConstants_t::cacheParams2`
+- member `float[4] vkGIConstants_t::fogHidden`
+- member `float[4] vkGIConstants_t::fogParams`
+- member `float[4] vkGIConstants_t::fogParams2`
+- member `float[4] vkGIConstants_t::gatherParams2`
+- member `float[4] vkGIConstants_t::probeParams2`
+- member `float[4] vkGIConstants_t::spParams2`
+- member `float[6][4] vkGIConstants_t::probeSpacing`
+- member `float[8][4] vkGIConstants_t::changedMaxs`
+- member `float[8][4] vkGIConstants_t::changedMins`
+- member `float[8][4] vkGIConstants_t::gridCascades`
+- member `int32_t[4] vkGIConstants_t::fogHzb`
+- member `int32_t[6][4] vkGIConstants_t::probeOrigin`
+- member `uint32_t[4] vkGIConstants_t::cacheParams`
+- member `uint32_t[4] vkGIConstants_t::cacheParams3`
+- member `uint32_t[4] vkGIConstants_t::changedCount`
+- member `uint32_t[4] vkGIConstants_t::decals`
+- member `uint32_t[4] vkGIConstants_t::fogGrid`
+- member `uint32_t[4] vkGIConstants_t::gatherParams`
+- member `uint32_t[4] vkGIConstants_t::gridParams`
+- member `uint32_t[4] vkGIConstants_t::probeParams`
+- member `uint32_t[4] vkGIConstants_t::refParams`
+- member `uint32_t[4] vkGIConstants_t::spGrid`
+- member `uint32_t[4] vkGIConstants_t::spParams`
+- member `uint32_t[4] vkGIConstants_t::spParams3`
+- struct `struct vkGIFrameSets_t` Passes (recorded on worker threads: see the rules in vk_local.h)
+- member `nvrhi::IBindingSet *[26] vkGIFrameSets_t::sets`
+- struct `struct vkGIPass_t`
+- member `bool vkGIPass_t::bindless`
+- member `const char *vkGIPass_t::shader`
+- member `const void *[4] vkGIPass_t::otherSetTlas`
+- member `const void *[4] vkGIPass_t::setTlas`
+- member `nvrhi::BindingLayoutHandle vkGIPass_t::layout`
+- member `nvrhi::BindingSetHandle[4] vkGIPass_t::otherSets` the sets for the other role of the swapped textures
+- member `nvrhi::BindingSetHandle[4] vkGIPass_t::sets`
+- member `nvrhi::ComputePipelineHandle vkGIPass_t::pipeline`
+- member `vkGIFill_t vkGIPass_t::fill`
+- struct `struct vkGITrackedLight_t` what a light looked like when it last counted as changed
+- member `idVec3 vkGITrackedLight_t::color`
+- member `idVec3 vkGITrackedLight_t::origin`
+- member `uint64_t vkGITrackedLight_t::changed` frame
+- member `uint64_t vkGITrackedLight_t::seen` frame
+- member `vkLightBounds_t vkGITrackedLight_t::bounds`
+
+## neo/renderer/Vulkan/vk_glass.cpp (ours)
+
+- typedef `typedef struct vkGlassUniforms_t vkGlassUniforms_t` must match GlassBlock in shaders/glass_common.glsl (std140)
+- function `bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float polygonOffset, bool window )` draws the traced reflection of a glass surface with a stage's blend bits, tint and vertex color mode; false: nothing drawn, the caller draws the original stage. stage NULL: glass without a reflection stage. window: the surface is drawn whole, with the refracted picture behind it, dirt and frosted edges (after VK_Glass_WindowReady() agreed)
+- function `bool VK_Glass_WindowReady( const drawSurf_t *surf )`
+- function `static bool VK_Glass_CoveredRect( const drawSurf_t *surf, nvrhi::Rect &rect )` The framebuffer pixels that the surface covers: its scissor rectangle is often the whole doorway or screen
+- function `static bool VK_Glass_FillSet( nvrhi::BindingSetDesc &d, nvrhi::IBuffer *lightingConstants, nvrhi::ITexture *litImage, nvrhi::ITexture *viewDepth, nvrhi::rt::IAccelStruct *tlas )` Everything the shader reads; returns whether the reflection probes are valid for the view
+- function `static nvrhi::BindingLayoutHandle VK_Glass_Layout( void )`
+- function `static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, int biasIndex, nvrhi::BlendFactor src, bool window, bool packed )` Added to what is behind the glass, scaled by the source blend of the material's stage: textures/glass masks the reflection with the destination alpha that an earlier stage wrote + packed
+- function `void VK_Glass_BeginView( const viewDef_t *view, bool lit )` before the translucent surfaces of a view that was lit
+- function `void VK_Glass_Init( void )` Real-time reflections on glass (vk_glass.cpp, the front end's part is GlassReflections.cpp) after VK_Reflections_Init
+- function `void VK_Glass_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_glass.cpp:100:8) vkgl`
+- member `bool initialized`
+- member `const viewDef_t *view` the view that glass can be drawn in, NULL: none
+- member `float copyBudget` pixels left for this view
+- member `float pixelAngle` width of a pixel at distance 1
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetDesc setDesc`
+- member `nvrhi::BindingSetHandle set`
+- member `nvrhi::BufferHandle cb`
+- member `nvrhi::IFramebuffer *pipelinesFor`
+- member `nvrhi::ShaderHandle packedVS`
+- member `nvrhi::ShaderHandle ps`
+- member `nvrhi::ShaderHandle vs`
+- member `nvrhi::TextureHandle behind` copy of the picture so far, where a window is about to be drawn
+- member `std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle> pipelines` by cull mode, depth bias and source blend
+- member `uint32_t draws`
+- member `uint32_t viewFlags`
+- member `uint64_t drawsSerial`
+- constant `const uint32_t VK_GLASS_BUMP`
+- constant `const uint32_t VK_GLASS_DIRTMAP`
+- constant `const uint32_t VK_GLASS_MASKED`
+- constant `const uint32_t VK_GLASS_PROBES`
+- constant `const uint32_t VK_GLASS_SCREEN`
+- constant `const uint32_t VK_GLASS_SHARED`
+- constant `const uint32_t VK_GLASS_VOLUMES`
+- constant `const uint32_t VK_GLASS_WINDOW`
+- constant `static const float VK_GLASS_COPY_SCREENS` windows copy the picture behind them: most pixels a view copies, in screens. Windows after that only reflect.
+- constant `static const uint32_t VK_MAX_GLASS_DRAWS` draws per frame; NVRHI keeps the constant buffer versions of all frames in flight
+- cvar `r_vkGlassClean "1"` how much clean glass reflects: 0 = only the smudges on a pane, as in 2004, 1 = the whole pane
+- cvar `r_vkGlassDirt "1"` amount of dirt on windows
+- cvar `r_vkGlassDirtSize "20"` world units that one tile of r_vkGlassDirtTexture covers (20 = half a meter)
+- cvar `r_vkGlassFrost "1"` strength of the frosted edges of windows
+- cvar `r_vkGlassFrostWidth "9"` width of the frosted edges of windows (world units)
+- cvar `r_vkGlassReflectBase "0.15"` share of the light that glass reflects when seen straight on (real window glass: 0.08); it rises to 1 at grazing angles
+- cvar `r_vkGlassReflectIntensity "1"` scale of the reflections on glass
+- cvar `r_vkGlassReflectScreen "1"` glass reflections take what is on screen from the lit picture, 0 = always from the radiance cache
+- cvar `r_vkGlassRefract "1"` how far windows bend the view through them
+- cvar `r_vkGlassSharedRays "1"` glass: every 2x2 pixels share the rays of one (mirror image at half resolution, everything else stays sharp), 0 = rays for every pixel
+- struct `struct vkGlassUniforms_t` must match GlassBlock in shaders/glass_common.glsl (std140)
+- member `float[16] vkGlassUniforms_t::mvp`
+- member `float[2][4] vkGlassUniforms_t::bumpMatrix`
+- member `float[3][4] vkGlassUniforms_t::modelRows`
+- member `float[4] vkGlassUniforms_t::clipPlane`
+- member `float[4] vkGlassUniforms_t::color`
+- member `float[4] vkGlassUniforms_t::copyRect`
+- member `float[4] vkGlassUniforms_t::dirtScale`
+- member `float[4] vkGlassUniforms_t::params`
+- member `float[4] vkGlassUniforms_t::sceneOffset`
+- member `float[4] vkGlassUniforms_t::shine`
+- member `float[4] vkGlassUniforms_t::vertexColorAdd`
+- member `float[4] vkGlassUniforms_t::vertexColorScale`
+- member `float[4] vkGlassUniforms_t::window`
+- member `uint32_t[4] vkGlassUniforms_t::options`
+
+## neo/renderer/Vulkan/vk_glemu.cpp (ours)
+
+- typedef `typedef struct vkCompressPush_t vkCompressPush_t`
+- typedef `typedef struct vkFormatInfo_t vkFormatInfo_t`
+- typedef `typedef struct vkPendingSlot_t vkPendingSlot_t`
+- typedef `typedef struct vkPendingTexture_t vkPendingTexture_t` textures that were replaced or deleted, until no frame reads them
+- typedef `typedef struct vkTexObj_t vkTexObj_t` Texture objects
+- function `int VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture )`
+- function `int VK_GLEmu_TextureSlot( unsigned int texnum )` The slot the material pass's MIP feedback is indexed by (ImageStreaming.cpp). Unlike VK_GetTexture() it doesn't write the descriptor or mark the slot used.
+- function `nvrhi::IBindingLayout *VK_BindlessLayout( void )` the bindless table and the sampler array (bound as set 1 and as part of set 0)
+- function `nvrhi::IDescriptorTable *VK_BindlessTable( void )`
+- function `nvrhi::ISampler *VK_Sampler( int index )`
+- function `nvrhi::ITexture *VK_GLEmu_SlotTexture( int slot )` Valid for a slot VK_GetTexture() returned in this frame
+- function `static GLboolean VKGL_IsTexture( GLuint texture )`
+- function `static GLuint VK_MakeWhite( GLenum target )`
+- function `static bool VK_Compress_Format( GLint internalFormat, vkFormatInfo_t &fmt )` The format an uncompressed upload with this compressed internal format is encoded to
+- function `static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int h, const byte *rgba )` Encodes one level of RGBA8 pixels into the compressed texture (face of a cube, or 0)
+- function `static bool VK_DefineTexture( vkTexObj_t *obj, GLenum target, const vkFormatInfo_t &fmt, int w, int h, int d, int level )` (re)creates the texture of a texture object; data written before is lost
+- function `static bool VK_IsDepthFormat( GLint internalformat )`
+- function `static const GLubyte *VKGL_GetString( GLenum name )`
+- function `static float VK_HalfToFloat( unsigned short h )`
+- function `static int VK_AlignUp( int v, int a )`
+- function `static int VK_AllocSlot( void )`
+- function `static int VK_CubeFace( GLenum target )`
+- function `static int VK_MipCount( int w, int h, int d )`
+- function `static int VK_SamplerIndex( const vkTexObj_t *obj )`
+- function `static int VK_TargetKind( GLenum target )`
+- function `static int VK_TargetToDimension( GLenum target )`
+- function `static vkFormatInfo_t VK_FormatForInternal( GLint internalFormat )`
+- function `static vkTexObj_t *VK_BoundTexture( GLenum target )`
+- function `static void VKGL_ActiveTexture( GLenum texture )`
+- function `static void VKGL_BindTexture( GLenum target, GLuint texture )`
+- function `static void VKGL_CompressedTexImage2D( GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data )`
+- function `static void VKGL_CopyTexImage2D( GLenum target, GLint level, GLenum internalformat, GLint x, GLint y, GLsizei width, GLsizei height, GLint border )`
+- function `static void VKGL_CopyTexSubImage2D( GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint x, GLint y, GLsizei width, GLsizei height )`
+- function `static void VKGL_DeleteTextures( GLsizei n, const GLuint *textures )`
+- function `static void VKGL_Finish( void )`
+- function `static void VKGL_GenTextures( GLsizei n, GLuint *textures )`
+- function `static void VKGL_GetFloatv( GLenum pname, GLfloat *params )`
+- function `static void VKGL_GetIntegerv( GLenum pname, GLint *params )`
+- function `static void VKGL_PixelStorei( GLenum pname, GLint param )`
+- function `static void VKGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels )`
+- function `static void VKGL_TexImage2D( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid *pixels )`
+- function `static void VKGL_TexImage3D( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels )`
+- function `static void VKGL_TexParameterf( GLenum target, GLenum pname, GLfloat param )`
+- function `static void VKGL_TexParameterfv( GLenum target, GLenum pname, const GLfloat *params )`
+- function `static void VKGL_TexParameteri( GLenum target, GLenum pname, GLint param )`
+- function `static void VKGL_TexParameteriv( GLenum target, GLenum pname, const GLint *params )`
+- function `static void VKGL_TexSubImage2D( GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels )`
+- function `static void VK_AverageOfBlocks( vkTexObj_t *obj, const byte *data, int width, int height, int blockBytes, bool endAlpha )` BC1, BC2 and BC3: the middle of each block's end colours. BC7 stays "not known". BC2 (half of id's precompressed files) counts its alpha as solid: its 16 values per block aren't worth reading for this.
+- function `static void VK_AverageOfPixels( vkTexObj_t *obj, const byte *rgba, int width, int height )` What a picture looks like from afar, for the light a screen gives (GlassReflections.cpp). A few hundred samples of the largest level, so it costs nothing worth measuring.
+- function `static void VK_Compress_Init( void )`
+- function `static void VK_Compress_Shutdown( void )`
+- function `static void VK_ConvertPixels( byte *out, const void *pixels, int w, int h, int d, GLenum format, GLenum type )` Converts client pixels of glTexImage / glTexSubImage to tightly packed RGBA8
+- function `static void VK_CopyFromScreen( vkTexObj_t *obj, int face, int level, int xoffset, int yoffset, int x, int y, int w, int h )` Copies from the window framebuffer (the engine never reads other framebuffers through GL)
+- function `static void VK_GLEmu_ResetExternal( void )`
+- function `static void VK_ReleaseSlot( int slot, uint64_t usedSerial )` The descriptor may still be read by frames in flight
+- function `static void VK_ReleaseTexture( nvrhi::TextureHandle &tex, uint64_t usedSerial )` Shaders reach these textures through the bindless table, and NVRHI does not know which entries of a table a command list reads. It freed the memory of a replaced texture at once, although frames in flight still sampled it, or even the frame being recorded: a security camera that sees its own monitor draws it with the placeholder of "textures/dynamic/camera1", then the capture of that view ...
+- function `static void VK_TexImage( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels )`
+- function `static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels )` times every upload for imageLoadStats
+- function `static void VK_UpdateDescriptor( vkTexObj_t *obj )`
+- function `static void VK_WriteRegion( vkTexObj_t *obj, int face, int level, int x, int y, int z, int w, int h, int d, const byte *data, int blockBytes )` Writes tightly packed data (RGBA8 or BC blocks) into a region of one subresource
+- function `vkTextureRef_t VK_GetTexture( unsigned int texnum )` texture of a GL texture name; unknown names give the white texture
+- function `vkTextureRef_t VK_WhiteTexture( bool cube )`
+- function `void VK_GLEmu_AverageColor( unsigned int texnum, float[4] color )` mean colour of a GL texture, grey while unknown
+- function `void VK_GLEmu_FrameFinished( uint64_t completedSerial )` bindless slots freed by redefined textures are reused once the frames that used them finished
+- function `void VK_GLEmu_Init( void )`
+- function `void VK_GLEmu_InstallProcs( void )` installs the emulated / no-op qgl entry points
+- function `void VK_GLEmu_Shutdown( void )`
+- variable `static GLuint vkWhite2D`
+- variable `static GLuint vkWhiteCube`
+- variable `static GLuint[32][3] vkBound` per unit: 2D, cube, 3D
+- variable `static idList<int> vkFreeNames`
+- variable `static idList<int> vkFreeSlots`
+- variable `static idList<vkPendingSlot_t> vkPendingSlots`
+- variable `static idList<vkTexObj_t *> vkTextures` indexed by GL name, 0 is unused
+- variable `static int vkActiveUnit` the GL state that matters for textures
+- variable `static int vkNextSlot`
+- variable `static int vkPackAlignment`
+- variable `static int vkTableCapacity`
+- variable `static int vkUnpackAlignment`
+- variable `static int vkUnpackRowLength` GL_UNPACK_ROW_LENGTH (ImGui's atlas updates)
+- variable `static nvrhi::BindingLayoutHandle vkBindlessLayout`
+- variable `static nvrhi::DescriptorTableHandle vkBindlessTable`
+- variable `static nvrhi::SamplerHandle[36] vkSamplers`
+- variable `static std::vector<nvrhi::ITexture *> vkSlotTextures` bindless slot -> what it shows
+- variable `static std::vector<vkPendingTexture_t> vkPendingTextures`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_glemu.cpp:737:8)[4] vkExternal` the handle keeps the texture alive, so a new texture can never reuse its address while the slot names it
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_glemu.cpp:936:8) vkCompress`
+- member `bool ready`
+- member `int slot`
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::ComputePipelineHandle pipeline`
+- member `nvrhi::TextureHandle dummyBC1` the output that a dispatch doesn't write
+- member `nvrhi::TextureHandle dummyBC3` the output that a dispatch doesn't write
+- member `nvrhi::TextureHandle texture`
+- macro `#define GL_BGRA_EXT`
+- macro `#define GL_BGR_EXT`
+- macro `#define GL_COMPRESSED_RGBA_BPTC_UNORM`
+- macro `#define GL_HALF_FLOAT`
+- macro `#define GL_MAX_TEXTURE_COORDS_ARB`
+- macro `#define GL_MAX_TEXTURE_IMAGE_UNITS_ARB`
+- macro `#define GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT`
+- macro `#define GL_MAX_TEXTURE_UNITS_ARB`
+- macro `#define GL_TEXTURE_MAX_ANISOTROPY_EXT`
+- macro `#define QGLPROC( name, rettype, args )` everything does nothing first...
+- macro `#define VK_NULLPROC( ptr )`
+- cvar `r_vkCompressTextures "1"` Vulkan: block compress (BC1 / BC3) the images the engine asks to have compressed (image_useCompression); 0 = keep them uncompressed; takes effect for images loaded afterwards (vid_restart or reloadImages)
+- struct `struct vkCompressPush_t`
+- member `int32_t[4] vkCompressPush_t::size` width, height, mode (1 = BC1, 3 = BC3), unused
+- struct `struct vkFormatInfo_t`
+- member `int vkFormatInfo_t::blockBytes` 0 = uncompressed RGBA8
+- member `nvrhi::ComponentMapping vkFormatInfo_t::mapping`
+- member `nvrhi::Format vkFormatInfo_t::format`
+- struct `struct vkPendingSlot_t`
+- member `int vkPendingSlot_t::slot`
+- member `uint64_t vkPendingSlot_t::serial` free once this frame finished
+- struct `struct vkPendingTexture_t` textures that were replaced or deleted, until no frame reads them
+- member `nvrhi::TextureHandle vkPendingTexture_t::tex`
+- member `uint64_t vkPendingTexture_t::serial` let go once this frame finished
+- struct `struct vkTexObj_t` Texture objects
+- member `GLenum vkTexObj_t::target` GL_TEXTURE_2D, GL_TEXTURE_CUBE_MAP_EXT, GL_TEXTURE_3D, 0 = undefined
+- member `GLint vkTexObj_t::magFilter`
+- member `GLint vkTexObj_t::minFilter`
+- member `GLint vkTexObj_t::wrapS`
+- member `GLint vkTexObj_t::wrapT`
+- member `bool vkTexObj_t::allocated` the name was generated
+- member `bool vkTexObj_t::descDirty` the slot's descriptor must be (re)written before use
+- member `bool vkTexObj_t::renderTarget` created as render target (copies from the screen)
+- member `bool vkTexObj_t::wantRenderTarget` sticky: a copy from the screen went into it once
+- member `float vkTexObj_t::anisotropy`
+- member `float[4] vkTexObj_t::average` mean colour of the picture, all 0 = not known
+- member `int vkTexObj_t::depth`
+- member `int vkTexObj_t::height`
+- member `int vkTexObj_t::levels` mip levels the texture was created with
+- member `int vkTexObj_t::slot` bindless slot, -1 = none
+- member `int vkTexObj_t::width`
+- member `nvrhi::ComponentMapping vkTexObj_t::mapping`
+- member `nvrhi::Format vkTexObj_t::format`
+- member `nvrhi::TextureHandle vkTexObj_t::tex`
+- member `uint32_t vkTexObj_t::definedLevels` bit per level that received data
+- member `uint64_t vkTexObj_t::slotUsedSerial` last frame that used the slot, 0 = never
+
+## neo/renderer/Vulkan/vk_graph.cpp (ours)
+
+- typedef `typedef struct vkGraphPass_t vkGraphPass_t`
+- typedef `typedef struct vkPassSum_t vkPassSum_t` The numbers of a capture. The back end (render thread) adds to them and the benchmark reads them on the main thread, hence the lock; it is only taken while a capture runs.
+- function `bool R_Stats_Collecting( void )` called by the renderer
+- function `bool R_Stats_View( idVec3 &origin, idMat3 &axis )` the camera of the last main view, false = there was none
+- function `bool VK_Graph_ResolutionHeld( void )` a benchmark wants equal work every frame
+- function `float VK_Graph_FluidMs( void )` GPU time of the "blood" passes of the last finished frame
+- function `float VK_Graph_GasMs( void )` GPU time of the "gas" passes of the last finished frame
+- function `int R_Stats_Frames( void )` frames collected so far
+- function `int VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void *data )` adds a pass and returns its handle
+- function `int VK_Graph_TakeDetailSpan( const char *name )` A time that isn't added to the frame's total, because it is a part of another span (glass or particles in the frame list) or overlaps the graphics queue (async compute). Only taken while somebody looks at the pass times: each one splits the frame list's rendering in two.
+- function `int VK_Graph_TakeSpan( const char *name )` frame timing for the dynamic resolution scaler (called by vk_device.cpp) timed spans of the frame's GPU work named for r_vkPassTimes
+- function `static float VK_DynResTargetMs( void )`
+- function `static nvrhi::CommandQueue VK_NvrhiQueue( vkQueue_t queue )`
+- function `static nvrhi::ICommandList *VK_PassList( vkGraphPass_t &pass )` The command list of a pass for the current frame slot, created on first use
+- function `static void VK_RecordPassesJob( void *data, int begin, int end )` job: records the passes [begin, end)
+- function `static void VK_Stats_AddFrame( int slot, int used, const float *spanMs, float ms, float wholeMs )`
+- function `void R_Stats_AddBackEnd( double ms )`
+- function `void R_Stats_AddFrontEnd( double ms )`
+- function `void R_Stats_Begin( void )` starts collecting; frames that are already on the GPU are left out
+- function `void R_Stats_End( renderStats_t &stats, idList<renderPassTime_t> &passes )`
+- function `void R_Stats_HoldResolution( bool hold )` the 3D view is drawn at the largest resolution the settings allow, whatever it costs
+- function `void VK_Graph_AddCopiedBytes( uint64_t bytes )`
+- function `void VK_Graph_AddSceneStats( int clusters, int instances )` the clusters and instances that survived the culling of a finished frame
+- function `void VK_Graph_Begin( void )` starts collecting the passes of one graph execution (one per rendered view)
+- function `void VK_Graph_BeginSpan( nvrhi::ICommandList *cmd, int span )`
+- function `void VK_Graph_CountAsync( int pass )` an async pass whose time the frame has to wait for as far as the graphics passes beside it are shorter; the dynamic resolution counts that part
+- function `void VK_Graph_DependsOn( int pass, int mustFinish )` pass may only start once mustFinish (an earlier pass on the other queue) finished
+- function `void VK_Graph_EndSpan( nvrhi::ICommandList *cmd, int span )`
+- function `void VK_Graph_Execute( void )` records all passes and submits them after the commands the frame list recorded so far
+- function `void VK_Graph_FrameSlotReused( int frameIndex )`
+- function `void VK_Graph_Init( void )`
+- function `void VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height )` resolution of a view of the given output size this frame (dynamic resolution applied)
+- function `void VK_Graph_Shutdown( void )`
+- variable `static bool vkHoldResolution`
+- variable `static float vkFluidPassMs` the same for r_vkBloodFluidMs
+- variable `static float vkGasPassMs` what the gas passes took, for their own limit (r_vkGasBudgetMs)
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_graph.cpp:557:8) vkStats`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_graph.cpp:85:8) vkg`
+- member `bool begun`
+- member `bool collecting`
+- member `bool[2] spansLost` ran out of timers: not a sample
+- member `bool[2][256] spanDetail` not part of the frame's sum
+- member `byte[2][256] spanBeside` 1 = async work the frame waits for, 2 = graphics passes that run beside it
+- member `const char *[2][256] spanNames`
+- member `double backEndMs`
+- member `double clusters`
+- member `double copiedBytes`
+- member `double frontEndMs`
+- member `double gpuMs`
+- member `double gpuWholeMs`
+- member `double instances`
+- member `float gpuWorstMs`
+- member `float[8] history` dynamic resolution
+- member `int backEndFrames`
+- member `int copiedFrames`
+- member `int frames`
+- member `int frontEndFrames`
+- member `int historyCount`
+- member `int historyNext`
+- member `int numPasses`
+- member `int renderHeight`
+- member `int renderWidth`
+- member `int settleFrames`
+- member `int skipFrames` recorded before the capture started
+- member `int statFrames`
+- member `int[2] spansUsed`
+- member `nvrhi::TimerQueryHandle[2][256] spanTimers`
+- member `std::mutex lock`
+- member `std::unordered_map<std::string, vkPassSum_t> passes`
+- member `vkGraphPass_t[64] passes`
+- constant `const int VK_DYNRES_HISTORY` frame times averaged by the dynamic resolution scaler longer average (was 4)
+- constant `const int VK_MAX_PASSES`
+- constant `const int VK_MAX_TIMED_SPANS` timed spans per frame slot (the frame list's submissions and the graphics queue passes of every view)
+- cvar `r_vkDynResMax "1"` Vulkan renderer: largest dynamic resolution scale per axis (below 1 renders below the output size all the time)
+- cvar `r_vkDynResMin "0.75"` Vulkan renderer: smallest dynamic resolution scale per axis
+- cvar `r_vkDynResTargetMs "0"` Vulkan renderer: GPU frame time the dynamic resolution aims for, in milliseconds; 0 = the display refresh rate (r_displayRefresh, 60 Hz when unset)
+- cvar `r_vkDynamicResolution "1"` Vulkan renderer: lower the 3D render resolution when the GPU can't hold r_vkDynResTargetMs; the temporal upscaler brings it back to the output size
+- cvar `r_vkParallelRecording "1"` Vulkan renderer: record the command lists of the frame's passes in parallel on the job system (needs com_jobs 1 to have worker threads)
+- cvar `r_vkPassTimes "0"` Vulkan renderer: every this many frames, print each pass's average GPU time (ms per frame), 0 = off
+- cvar `r_vkShowGraph "0"` Vulkan renderer: print the passes of the next frame graph and the dynamic resolution state
+- struct `struct vkGraphPass_t`
+- member `bool vkGraphPass_t::countAsync`
+- member `const char *vkGraphPass_t::name`
+- member `int vkGraphPass_t::timer` its timed span, -1 = none
+- member `int[4] vkGraphPass_t::waitFor` passes on the other queue, -1 = unused
+- member `nvrhi::CommandListHandle[2] vkGraphPass_t::lists` per frame slot, reused
+- member `uint64_t vkGraphPass_t::submitted` submission instance once submitted, 0 = not yet
+- member `vkPassFunc_t vkGraphPass_t::func`
+- member `vkQueue_t vkGraphPass_t::queue`
+- member `void *vkGraphPass_t::data`
+- struct `struct vkPassSum_t` The numbers of a capture. The back end (render thread) adds to them and the benchmark reads them on the main thread, hence the lock; it is only taken while a capture runs.
+- member `bool vkPassSum_t::counted`
+- member `double vkPassSum_t::total`
+- member `float vkPassSum_t::worst`
+
+## neo/renderer/Vulkan/vk_halfres.cpp (ours)
+
+- typedef `typedef struct vkHalfResParms_t vkHalfResParms_t`
+- function `bool VK_HalfRes_BeginView( nvrhi::ICommandList *cmd, nvrhi::ITexture *sceneDepth, const nvrhi::Rect &view )` The layer's depth picture for the part of the window that the view covers
+- function `nvrhi::IFramebuffer *VK_HalfRes_Framebuffer( void )`
+- function `nvrhi::ITexture *VK_HalfRes_Depth( void )`
+- function `static bool VK_HalfRes_Ensure( nvrhi::ITexture *sceneDepth )` Textures of the window's size, pipelines and sets; false when the driver refuses something
+- function `static nvrhi::GraphicsPipelineHandle VK_HalfRes_Pipeline( const char *fragment, bool blend, const nvrhi::FramebufferInfo &info )`
+- function `static nvrhi::TextureHandle VK_HalfRes_Texture( nvrhi::Format format, const char *name, const nvrhi::Color &clear )`
+- function `static void VK_HalfRes_Fullscreen( nvrhi::ICommandList *cmd, nvrhi::IGraphicsPipeline *pipeline, nvrhi::IFramebuffer *framebuffer, nvrhi::IBindingSet *set, const nvrhi::Rect &rect, const vkHalfResParms_t &parms )`
+- function `void VK_HalfRes_Clear( nvrhi::ICommandList *cmd )`
+- function `void VK_HalfRes_Composite( nvrhi::ICommandList *cmd, const nvrhi::Rect &rect, const float *projection )` rect: window pixels that the layer covers
+- function `void VK_HalfRes_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_halfres.cpp:40:8) vkhr`
+- member `bool failed`
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetHandle compositeSet`
+- member `nvrhi::BindingSetHandle depthSet`
+- member `nvrhi::FramebufferHandle colorFramebuffer`
+- member `nvrhi::FramebufferHandle depthFramebuffer`
+- member `nvrhi::GraphicsPipelineHandle compositePipeline`
+- member `nvrhi::GraphicsPipelineHandle depthPipeline`
+- member `nvrhi::ITexture *setsFor` the full resolution depth that the sets read
+- member `nvrhi::TextureHandle color`
+- member `nvrhi::TextureHandle depth`
+- struct `struct vkHalfResParms_t`
+- member `float[4] vkHalfResParms_t::projection`
+- member `int[4] vkHalfResParms_t::rect`
+
+## neo/renderer/Vulkan/vk_imgui.cpp (ours)
+
+- function `static bool VK_ImGui_CreateObjects( nvrhi::IFramebuffer *fb )`
+- function `void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width, int height )` Dear ImGui renderer (vk_imgui.cpp)
+- function `void VK_ImGui_RenderDrawData( ImDrawData *drawData )` Dear ImGui renderer (called by D3::ImGuiHooks::EndFrame() inside the frame's swap command)
+- function `void VK_ImGui_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_imgui.cpp:42:8) vki`
+- member `ImDrawData *drawData` from the last ImGuiHooks::EndFrame(), valid until NewFrame()
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetHandle set`
+- member `nvrhi::Format pipelineFormat`
+- member `nvrhi::GraphicsPipelineHandle pipeline`
+- member `nvrhi::InputLayoutHandle inputLayout`
+- member `nvrhi::ShaderHandle fs`
+- member `nvrhi::ShaderHandle vs`
+
+## neo/renderer/Vulkan/vk_level_decals.cpp (ours)
+
+- typedef `typedef struct vkLevelDecalTable_t vkLevelDecalTable_t`
+- typedef `typedef struct vkLevelDecal_t vkLevelDecal_t` mirror of LevelDecal in shaders/decals_level.comp
+- typedef `typedef struct vkLevelDecals_t vkLevelDecals_t`
+- function `static bool VK_LevelDecalTargets( void )`
+- function `static bool VK_LevelDecalVisible( const viewDef_t *view, const idBounds &bounds )`
+- function `static nvrhi::ShaderHandle VK_LevelDecalShader( const char *name, nvrhi::ShaderType type )`
+- function `static void VK_AddDecalRun( std::vector<vkDecalDraw_t> &draws, uint32_t instance, uint32_t firstIndex, uint32_t numIndexes )` The same run of triangles goes on, or a new one starts
+- function `static void VK_LevelDecalPass( nvrhi::ICommandList *cmd, void * )`
+- function `void VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked )` Takes the pieces that get a number out of the stacked decals, which are the first numStacked of the list, and the ones that are out of view.
+- function `void VK_LevelDecals_Init( void )` The level's own decals by number (vk_level_decals.cpp)
+- function `void VK_LevelDecals_Shutdown( void )`
+- variable `static vkLevelDecals_t vkld`
+- constant `const int MAX_NUMBERS` of a byte: 0 is no decal, 255 stays free
+- constant `const uint32_t LEVEL_BUFFERS` binding numbers no other set of the material passes has
+- cvar `r_decalLevelIds "1"` r_decalVolumes: the level's own decals are drawn through one byte per pixel and layer, 0 = as meshes that are blended together
+- struct `struct vkLevelDecalTable_t`
+- member `float[3][4] vkLevelDecalTable_t::invRows` VK_DecalUnproject()
+- member `vkLevelDecal_t[255] vkLevelDecalTable_t::decals`
+- struct `struct vkLevelDecal_t` mirror of LevelDecal in shaders/decals_level.comp
+- member `float[4] vkLevelDecal_t::plane`
+- member `float[4] vkLevelDecal_t::s`
+- member `float[4] vkLevelDecal_t::t`
+- member `uint32_t vkLevelDecal_t::instance` for its surface
+- member `uint32_t[3] vkLevelDecal_t::pad`
+- struct `struct vkLevelDecals_t`
+- member `bool vkLevelDecals_t::initialized`
+- member `int vkLevelDecals_t::renderHeight`
+- member `int vkLevelDecals_t::renderWidth`
+- member `nvrhi::BindingLayoutHandle vkLevelDecals_t::layout`
+- member `nvrhi::BindingSetHandle vkLevelDecals_t::set`
+- member `nvrhi::BufferHandle vkLevelDecals_t::tableBuffer`
+- member `nvrhi::ComputePipelineHandle vkLevelDecals_t::applyPipeline`
+- member `nvrhi::FramebufferHandle vkLevelDecals_t::framebuffer`
+- member `nvrhi::GraphicsPipelineHandle[4] vkLevelDecals_t::idPipelines` each writes one of the bytes
+- member `nvrhi::ShaderHandle vkLevelDecals_t::ps`
+- member `nvrhi::ShaderHandle vkLevelDecals_t::vs`
+- member `nvrhi::TextureHandle vkLevelDecals_t::ids`
+- member `std::vector<int> vkLevelDecals_t::layers` of the draws
+- member `std::vector<vkDecalDraw_t> vkLevelDecals_t::draws` the number of each is its place + 1
+- member `vkDecalParms_t vkLevelDecals_t::parms`
+- member `vkLevelDecalTable_t vkLevelDecals_t::table` the view
+
+## neo/renderer/Vulkan/vk_lighting.cpp (ours)
+
+- typedef `typedef struct vkCompositeParms_t vkCompositeParms_t`
+- typedef `typedef struct vkLightingConstants_t vkLightingConstants_t` mirrors LightingConstants in shaders/lighting_common.glsl (std140)
+- function `bool VK_Lighting_CanComposite( void )` VK_Lighting_Composite will draw this view
+- function `bool VK_Lighting_Composite( nvrhi::ICommandList *cmd )` draws the lit image into the view's area of the window framebuffer; false when there was none
+- function `bool VK_LinearLight( void )` r_vkLinearLight
+- function `float VK_LampRadius( const viewLight_t *vLight )` Doom 3's lights are points and the levels don't say how big the lamp is that a light stands for, but its reach and its material tell: a light that fills a hall is a big fixture, a flashlight is a bulb of a few millimeters. Small lamps give the hard, long shadows, wide ones the soft ones. World units (about 2.5 cm). Light Reach
+- function `idImage *VK_LightStageImage( const viewLight_t *vLight, idImage *image )` the picture a light stage throws (r_vkFlashlightBeam)
+- function `nvrhi::IBuffer *VK_Lighting_Constants( void )`
+- function `nvrhi::IBuffer *VK_Lighting_Lights( void )` this view's vkGpuLight_t list
+- function `nvrhi::ITexture *VK_Lighting_LitImage( void )`
+- function `nvrhi::rt::IAccelStruct *VK_Lighting_FrameTlas( bool *real )` the TLAS of this view's shadow rays (an empty one when the view has none: *real is false then); NULL when the lighting passes didn't run
+- function `static bool VK_ParticleLightRect( const viewDef_t *view, const idBounds &b, int[4] rect )` The light's pixels at render resolution (top down) from its bounds; the whole view when the camera is inside or close to them
+- function `static bool VK_ShadowFilterOn( void )`
+- function `static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas )` The lighting set of a TLAS (one per frame slot, plus the empty one), made once per resource change
+- function `static uint32_t VK_LightTextureCode( idImage *image )` A light image as a 2D bindless code; cube and 3D projections (rare in light shaders) light as white
+- function `static uint32_t VK_ShadowSlot( const void *light, int stage )` A light keeps its bit while it is in view. A bit is given to another light only after eight frames, when nothing of the old one is left in the tiles. Without a free bit (more than 32 lights at once) the light is traced by every pixel, as before.
+- function `static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, bool mirrored, int maxLights, bool single )`
+- function `static void VK_AddParticleLights( const viewDef_t *view )`
+- function `static void VK_BuildLightList( const viewDef_t *view )`
+- function `static void VK_CopyPlane( float[4] dest, const idPlane &p )`
+- function `static void VK_EnsureLightingResources( int numLights, int lightsPerTile )`
+- function `static void VK_EnsureLightingSets( void )`
+- function `static void VK_FlashlightImage( idImage *image )` What a cheap bulb and a dented reflector throw on a wall. Black at the rim, as the light's volume ends there. The brightness of the middle is that of the game's picture, so monsters stay as visible.
+- function `static void VK_LightTilePass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_LightingPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_PointDiscImage( idImage *image )` A soft round spot, 0 at its rim (the projection of the particle lights)
+- function `static void VK_PointFalloffImage( idImage *image )` 1 - z^2 across the light's height, 0 at both ends (its falloff)
+- function `static void VK_SSAOPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_SSDOPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_SetReconstruction( vkLightingConstants_t &c )` Rows 0, 1 and 3 of the view projection, inverted: world position from ndc and clip w
+- function `static void VK_ShadowFilterPass( nvrhi::ICommandList *cmd, void * )`
+- function `void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass )` adds the light tile, SSDO and lighting passes (after VK_Material_AddPasses)
+- function `void VK_Lighting_Init( void )`
+- function `void VK_Lighting_RenderSize( int *width, int *height )`
+- function `void VK_Lighting_Shutdown( void )`
+- variable `idCVar r_vkGIIntensity` scale of the indirect diffuse light (1 = physically full bounce, brighter than Doom 3 was lit for)
+- variable `static std::vector<const viewLight_t *> vklOffScreenLights` also for the lights that only a mirror image sees (mirrored): they have no place on screen + single: only this light, not the chain behind it; lights of the view that have nothing to light on screen are remembered, they still light the surroundings
+- variable `static struct vkLightingState_t vkl` type
+- constant `const int VK_LIGHTING_GROUP`
+- constant `const int VK_LIGHT_TILE`
+- constant `const uint32_t VK_LIGHTING_AREAS`
+- constant `const uint32_t VK_LIGHTING_BOUNCE_OPEN`
+- constant `const uint32_t VK_LIGHTING_FILTER`
+- constant `const uint32_t VK_LIGHTING_GI` indirect diffuse
+- constant `const uint32_t VK_LIGHTING_LINEAR`
+- constant `const uint32_t VK_LIGHTING_PBR`
+- constant `const uint32_t VK_LIGHTING_SHADOWS`
+- constant `const uint32_t VK_LIGHTING_SHARP`
+- constant `const uint32_t VK_LIGHTING_SHOW_BOUNCE`
+- constant `const uint32_t VK_LIGHTING_SPECULAR`
+- constant `const uint32_t VK_LIGHTING_SSAO`
+- constant `const uint32_t VK_LIGHTING_SSDO`
+- constant `const uint32_t VK_LIGHTING_TIGHT`
+- constant `const uint32_t VK_LIGHTING_VRCS`
+- constant `static const int VK_MAX_MIRRORED_LIGHTS` every cache entry of a glass ray tests them all
+- cvar `r_vkFanShafts "1"` strength of the light shafts below turning fans (\"shafts\" in wallpanels/*.txt), 0 = none; needs r_vkVolumetricFog 1
+- cvar `r_vkFlashlightBeam "1"` the flashlight's beam looks like a real one: hot center, dim spill, the rings of its reflector; 0 = the game's own picture
+- cvar `r_vkLampOverlap "0"` with r_vkLinearLight, how much of the brightness that Doom 3's levels had where lamps overlap is kept: 1 = all, 0 = none (darker rooms)
+- cvar `r_vkLampScale "3"` with r_vkLampSizes, how large the lamps are for soft shadows: 1 = small ones, whose shadows look much like Doom 3's hard ones
+- cvar `r_vkLampSizes "1"` soft shadows after the size of the lamp: hard ones from the flashlight, soft ones from big fixtures (r_vkShadowSoftness 4 = as measured, 8 = twice as soft); 0 = r_vkShadowSoftness is the radius of every light
+- cvar `r_vkLightVolumes "1"` Vulkan renderer: a light tile leaves out the lights whose volume none of its pixels is in; 0 = it only looks at their screen rectangle and distance
+- cvar `r_vkLighting "1"` Vulkan renderer: deferred lighting of the visibility buffer surfaces; 0 shows the unlit preview
+- cvar `r_vkLightsPerTile "128"` Vulkan renderer: most lights per 16x16 pixel tile (further ones are dropped)
+- cvar `r_vkLinearLight "1"` light is added up as light: overlapping lamps don't burn out and shapes are rounder; 0 = Doom 3's way, which adds the values that the monitor shows
+- cvar `r_vkMaxLights "1024"` Vulkan renderer: most light stages lit per view
+- cvar `r_vkSSAO "1"` Vulkan renderer: screen space ambient occlusion (GTAO) of the ambient lights and the bounce light
+- cvar `r_vkSSAOMaxPixels "96"` Vulkan renderer: longest SSAO search on screen in render pixels (close surfaces)
+- cvar `r_vkSSAOMultiBounce "1"` Vulkan renderer: SSAO gives back the light bright surfaces bounce inside a crease
+- cvar `r_vkSSAORadius "32"` Vulkan renderer: SSAO search radius in world units
+- cvar `r_vkSSAOStrength "1"` Vulkan renderer: SSAO strength (0 = none, 1 = full occlusion)
+- cvar `r_vkSSDO "1"` Vulkan renderer: screen space directional occlusion (contact shadows of every light, half resolution)
+- cvar `r_vkSSDORadius "12"` Vulkan renderer: SSDO sample radius in world units
+- cvar `r_vkSSDOStrength "0.7"` Vulkan renderer: how much SSDO darkens the light from occluded directions
+- cvar `r_vkShadowBias "0.25"` Vulkan renderer: world units a shadow ray starts off its surface
+- cvar `r_vkShadowBiasScale "0.001"` Vulkan renderer: plus this fraction of the view distance
+- cvar `r_vkShadowFilter "40"` smooths the noise of soft shadows: widest half shadow in pixels at 1080p that is filtered; 0 = off
+- cvar `r_vkShadowMemory "1"` where the last frame found a light fully visible or fully blocked, only some pixels trace its shadow again; 0 = every pixel does
+- cvar `r_vkShadowRays "3"` most shadow rays per pixel: where more lights than this overlap, the brightest keep their own ray and the others take turns, which adds a little noise there. 0 = one ray for every light
+- cvar `r_vkShadowSoftness "4"` Vulkan renderer: radius in world units of the lights for soft ray traced shadows (one ray per pixel per light, smoothed by the temporal upscaler); 0 gives Doom 3's hard shadows
+- cvar `r_vkShadows "1"` Vulkan renderer: ray traced shadows of every shadow casting light
+- cvar `r_vkShowLighting "0"` Vulkan renderer: instead of the lit image: 1 the SSDO visibility, 2 the ambient occlusion (r_vkSSAO or r_vkRTAO), 3 the bounce light alone, as strong as it would be on white surfaces with r_vkGIIntensity 1
+- cvar `r_vkVRCSLighting "1"` Vulkan renderer: the lighting pass uses the material pass's VRCS rates (with r_vkVRCS)
+- struct `struct vkCompositeParms_t`
+- member `float[4] vkCompositeParms_t::fog` near, far, slices, enabled
+- member `int32_t[2] vkCompositeParms_t::renderSize`
+- member `int32_t[4] vkCompositeParms_t::viewport`
+- member `uint32_t vkCompositeParms_t::hdr` 1 = no clamp (the post chain tone maps)
+- member `uint32_t vkCompositeParms_t::mode`
+- struct `struct vkLightingConstants_t` mirrors LightingConstants in shaders/lighting_common.glsl (std140)
+- member `float[16] vkLightingConstants_t::prevViewProj`
+- member `float[16] vkLightingConstants_t::viewProj`
+- member `float[3][4] vkLightingConstants_t::invRows`
+- member `float[4] vkLightingConstants_t::penumbra` pixels per unit at distance 1, widest blur in pixels
+- member `float[4] vkLightingConstants_t::prevRenderSize` width, height, 1 = last frame's half holds something
+- member `float[4] vkLightingConstants_t::renderSize`
+- member `float[4] vkLightingConstants_t::shadow` bias, bias per view distance, light radius
+- member `float[4] vkLightingConstants_t::ssao` radius, strength, multi bounce, most pixels
+- member `float[4] vkLightingConstants_t::ssdo` radius, strength, depth tolerance, GI intensity
+- member `float[4] vkLightingConstants_t::viewOrigin`
+- member `float[4] vkLightingConstants_t::w0`
+- member `uint32_t[4] vkLightingConstants_t::counts` lights, tiles x, tiles y, lights per tile
+- member `uint32_t[4] vkLightingConstants_t::options` VK_LIGHTING_* bits, frame number, GI gather scale
+- member `uint32_t[4] vkLightingConstants_t::shadowMemory` first tile of last frame's half, of this frame's half, tiles per row, 1 = in use
+- struct `struct vkLightingState_t` type a named type (was anonymous): MSVC gives anonymous structs of the same variable name in different files one shared constructor (vk_meshlod.cpp also has a vkl)
+- member `bool vkLightingState_t::buildEmptyTlas`
+- member `bool vkLightingState_t::filterTargets`
+- member `bool vkLightingState_t::frameTlasReal`
+- member `bool vkLightingState_t::haveView`
+- member `bool vkLightingState_t::initialized`
+- member `const void *[19] vkLightingState_t::setKey` + the SSAO target; Shadow Filter: + the share
+- member `const void *[32] vkLightingState_t::slotLight` which light has which bit (compared only, it may be gone)
+- member `const void *[3] vkLightingState_t::lightSetTlas`
+- member `float[16] vkLightingState_t::shadowPrevViewProj`
+- member `int vkLightingState_t::numViewLights` the lights after these are only for mirror images
+- member `int vkLightingState_t::renderHeight`
+- member `int vkLightingState_t::renderWidth`
+- member `int vkLightingState_t::targetHeight`
+- member `int vkLightingState_t::targetWidth`
+- member `int[2] vkLightingState_t::shadowPrevSize`
+- member `int[32] vkLightingState_t::slotStage`
+- member `int[4] vkLightingState_t::viewportRect`
+- member `nvrhi::BindingLayoutHandle vkLightingState_t::blurLayout`
+- member `nvrhi::BindingLayoutHandle vkLightingState_t::compositeLayout`
+- member `nvrhi::BindingLayoutHandle vkLightingState_t::cullLayout`
+- member `nvrhi::BindingLayoutHandle vkLightingState_t::filterLayout`
+- member `nvrhi::BindingLayoutHandle vkLightingState_t::lightLayout`
+- member `nvrhi::BindingLayoutHandle vkLightingState_t::ssdoLayout`
+- member `nvrhi::BindingSetHandle vkLightingState_t::blurSet`
+- member `nvrhi::BindingSetHandle vkLightingState_t::compositeSet`
+- member `nvrhi::BindingSetHandle vkLightingState_t::cullSet`
+- member `nvrhi::BindingSetHandle vkLightingState_t::frameLightSet`
+- member `nvrhi::BindingSetHandle vkLightingState_t::ssaoBlurSet`
+- member `nvrhi::BindingSetHandle vkLightingState_t::ssaoSet`
+- member `nvrhi::BindingSetHandle vkLightingState_t::ssdoSet`
+- member `nvrhi::BindingSetHandle[2] vkLightingState_t::filterSets`
+- member `nvrhi::BindingSetHandle[3] vkLightingState_t::lightSets`
+- member `nvrhi::BufferHandle vkLightingState_t::constants`
+- member `nvrhi::BufferHandle vkLightingState_t::lightBuffer`
+- member `nvrhi::BufferHandle vkLightingState_t::shadowMemory` two halves, last frame's and this frame's
+- member `nvrhi::BufferHandle vkLightingState_t::tileLights`
+- member `nvrhi::ComputePipelineHandle vkLightingState_t::blurPipeline`
+- member `nvrhi::ComputePipelineHandle vkLightingState_t::cullPipeline`
+- member `nvrhi::ComputePipelineHandle vkLightingState_t::filterPipeline`
+- member `nvrhi::ComputePipelineHandle vkLightingState_t::lightPipeline`
+- member `nvrhi::ComputePipelineHandle vkLightingState_t::ssaoBlurPipeline`
+- member `nvrhi::ComputePipelineHandle vkLightingState_t::ssaoPipeline`
+- member `nvrhi::ComputePipelineHandle vkLightingState_t::ssdoPipeline`
+- member `nvrhi::GraphicsPipelineHandle vkLightingState_t::compositePipeline`
+- member `nvrhi::IFramebuffer *vkLightingState_t::compositePipelineFor`
+- member `nvrhi::ShaderHandle vkLightingState_t::blurCS`
+- member `nvrhi::ShaderHandle vkLightingState_t::compositePS`
+- member `nvrhi::ShaderHandle vkLightingState_t::compositeVS`
+- member `nvrhi::ShaderHandle vkLightingState_t::cullCS`
+- member `nvrhi::ShaderHandle vkLightingState_t::filterCS` 50 MB at 1080p while r_vkShadowFilter is on, one texel each while it is off
+- member `nvrhi::ShaderHandle vkLightingState_t::lightCS`
+- member `nvrhi::ShaderHandle vkLightingState_t::ssaoBlurCS` GTAO and its blur share the SSDO passes' layouts
+- member `nvrhi::ShaderHandle vkLightingState_t::ssaoCS` GTAO and its blur share the SSDO passes' layouts
+- member `nvrhi::ShaderHandle vkLightingState_t::ssdoCS`
+- member `nvrhi::TextureHandle vkLightingState_t::litImage` window sized targets
+- member `nvrhi::TextureHandle vkLightingState_t::ssaoBlurred`
+- member `nvrhi::TextureHandle vkLightingState_t::ssaoRaw`
+- member `nvrhi::TextureHandle vkLightingState_t::ssdoBlurred`
+- member `nvrhi::TextureHandle vkLightingState_t::ssdoRaw`
+- member `nvrhi::TextureHandle vkLightingState_t::unshadowed`
+- member `nvrhi::TextureHandle[2] vkLightingState_t::share`
+- member `nvrhi::rt::AccelStructHandle vkLightingState_t::emptyTlas` bound when there is no ray tracing world
+- member `nvrhi::rt::IAccelStruct *vkLightingState_t::frameTlas` the TLAS this view's shadow rays use (the empty one when there is none), for the forward interaction pass
+- member `std::vector<vkGpuLight_t> vkLightingState_t::lights` this view (main thread -> recording threads)
+- member `std::vector<vkLightBounds_t> vkLightingState_t::lightBounds` world bounds per light (light grid)
+- member `uint32_t vkLightingState_t::lightCapacity`
+- member `uint32_t vkLightingState_t::shadowMemoryHalf`
+- member `uint32_t vkLightingState_t::shadowMemoryTiles` per half
+- member `uint64_t vkLightingState_t::shadowMemorySerial` frame that filled a half last
+- member `uint64_t vkLightingState_t::tileLightsBytes`
+- member `uint64_t[32] vkLightingState_t::slotSerial` frame it was last seen
+- member `vkLightingConstants_t vkLightingState_t::frameConstants`
+
+## neo/renderer/Vulkan/vk_local.h (ours)
+
+- enum `enum vkMicromapUse_t` IGNORE: the BLAS holds one for another picture
+- enum `enum vkQueue_t` Frame graph (vk_graph.cpp) A frame is a list of passes. Each pass records its own command list; the lists are recorded in parallel on the job system (r_vkParallelRecording) and then submitted in the order the passes were added. Passes go to one of two queues: VKQ_GRAPHICS the main chain (culling, visibility buffer, materials, lighting, post, UI) VKQ_ASYNC work that can overlap it (TLAS build, ...
+- typedef `typedef char[1] vkGpuSurfaceSizeCheck_t` std430 size of Surface
+- typedef `typedef enum vkQueue_t vkQueue_t` Frame graph (vk_graph.cpp) A frame is a list of passes. Each pass records its own command list; the lists are recorded in parallel on the job system (r_vkParallelRecording) and then submitted in the order the passes were added. Passes go to one of two queues: VKQ_GRAPHICS the main chain (culling, visibility buffer, materials, lighting, post, UI) VKQ_ASYNC work that can overlap it (TLAS build, ...
+- typedef `typedef struct vkDecalDraw_t vkDecalDraw_t`
+- typedef `typedef struct vkDecalParms_t vkDecalParms_t` the push constants of decal.glsl
+- typedef `typedef struct vkFrame_t vkFrame_t`
+- typedef `typedef struct vkGIInputs_t vkGIInputs_t`
+- typedef `typedef struct vkGpuCluster_t vkGpuCluster_t`
+- typedef `typedef struct vkGpuGeometry_t vkGpuGeometry_t` mirrors of the shader structures in shaders/scene.glsl (std430)
+- typedef `typedef struct vkGpuInstance_t vkGpuInstance_t`
+- typedef `typedef struct vkGpuLight_t vkGpuLight_t` one light stage (std430); mirrors Light in shaders/lighting_common.glsl
+- typedef `typedef struct vkGpuMeshlet_t vkGpuMeshlet_t`
+- typedef `typedef struct vkGpuSurface_t vkGpuSurface_t` The material inputs of one instance (std430, 16 byte aligned): the textures, colors and texture matrices of its first bump / diffuse / specular interaction, its PBR data and one emissive stage, with the shader registers of this frame already evaluated. Mirrors Surface in shaders/scene.glsl.
+- typedef `typedef struct vkLightBounds_t vkLightBounds_t` world bounds of a light (std430); mirrors LightBounds in shaders/light_grid.comp, one per vkGpuLight_t
+- typedef `typedef struct vkMeshletData_t vkMeshletData_t` meshlets of a mesh, offsets relative to its own lists (vk_scene.cpp); any thread
+- typedef `typedef struct vkMeshletRanges_t vkMeshletRanges_t`
+- typedef `typedef struct vkParticleLight_t vkParticleLight_t` a point light that a particle effect gives off this frame (embers, spark bursts); VK_BuildLightList adds them to the view's light list after the level's lights
+- typedef `typedef struct vkPathTracerInputs_t vkPathTracerInputs_t` Path tracer (vk_pathtracer.cpp)
+- typedef `typedef struct vkRTAOInputs_t vkRTAOInputs_t` Ambient occlusion with rays (vk_rtao.cpp, r_vkRTAO), into the image the screen space version fills otherwise. False: it is off or can't run
+- typedef `typedef struct vkRange_t vkRange_t` a range of a pool, in elements
+- typedef `typedef struct vkReflectionInputs_t vkReflectionInputs_t` Reflections (vk_reflections.cpp)
+- typedef `typedef struct vkSceneStats_t vkSceneStats_t`
+- typedef `typedef struct vkShaderBinary_t vkShaderBinary_t` shader byte code (vk_shaders.cpp, generated SPIR-V from renderer/Vulkan/shaders)
+- typedef `typedef struct vkSparkLeader_t vkSparkLeader_t` Lights of flying sparks (vk_spark_lights.cpp). A leader is a spark that carries a light for itself and its neighbors: a particle of a stage, or a spark of vk_sparks.cpp (no stage) launched from origin with velocity.
+- typedef `typedef struct vkState_t vkState_t`
+- typedef `typedef struct vkStreamChunk_t vkStreamChunk_t` host visible, persistently mapped buffer chunk for per frame vertices / indexes
+- typedef `typedef struct vkTextureRef_t vkTextureRef_t`
+- typedef `typedef struct vkVTViewParms_t vkVTViewParms_t`
+- typedef `typedef struct vkViewConstants_t vkViewConstants_t` per view constants of the GPU-driven passes (std140); mirrors ViewConstants in shaders/scene.glsl
+- typedef `typedef void (*)(nvrhi::ICommandList *, void *) vkPassFunc_t`
+- function `const vkShaderBinary_t *VK_FindGeneratedShader( const char *name )` + packedInput, the variant of a vertex shader for vertexes from the scene pools
+- variable `idCVar r_vkAsyncCompute` Vulkan renderer: run the async passes (TLAS, light grid, GI, particles) on a compute-only queue so they overlap the graphics passes; 0 runs them on the graphics queue (needs vid_restart)
+- variable `idCVar r_vkDevice` Vulkan renderer: index of the physical device to use, -1 picks the best one (needs vid_restart)
+- variable `idCVar r_vkHDROutput` send HDR to the monitor when it is in HDR mode: lamps, fire and sparks shine brighter than white, the rest of the picture stays as dark as it is
+- variable `idCVar r_vkHDRPaperWhite` r_vkHDROutput: brightness of plain white, the menus and the HUD, in nits
+- variable `idCVar r_vkHDRPeak` r_vkHDROutput: the brightest the monitor can show, in nits
+- variable `idCVar r_vkValidation` Vulkan renderer: enable the Khronos validation layer and NVRHI's validation (slow, needs vid_restart)
+- variable `vkState_t vkr`
+- constant `VKQ_ASYNC = 1`
+- constant `VKQ_GRAPHICS = 0`
+- constant `VKR_FILTER_ANISOTROPIC = 3`
+- constant `VKR_FILTER_LINEAR = 1` no mipmaps
+- constant `VKR_FILTER_NEAREST = 0`
+- constant `VKR_FILTER_TRILINEAR = 2`
+- constant `VKR_NUM_FILTERS = 4`
+- constant `VKR_NUM_WRAPS = 3`
+- constant `VKR_WRAP_BORDER = 2` clamp to transparent black
+- constant `VKR_WRAP_CLAMP = 1` clamp to edge
+- constant `VKR_WRAP_REPEAT = 0`
+- constant `VK_GBUFFER_ALBEDO = 0`
+- constant `VK_GBUFFER_COUNT = 6`
+- constant `VK_GBUFFER_EMISSIVE = 4`
+- constant `VK_GBUFFER_MOTION = 5`
+- constant `VK_GBUFFER_NORMAL = 1`
+- constant `VK_GBUFFER_PARAMS = 3`
+- constant `VK_GBUFFER_SPECULAR = 2`
+- constant `VK_MICROMAP_IGNORE = 2` IGNORE: the BLAS holds one for another picture
+- constant `VK_MICROMAP_NONE = 0` IGNORE: the BLAS holds one for another picture
+- constant `VK_MICROMAP_USE = 1` IGNORE: the BLAS holds one for another picture
+- constant `const int VK_BINDLESS_RESERVE` sampled image slots left for the textures a pass binds next to the bindless table
+- constant `const int VK_GLEMU_EXTERNAL_KEYS` a renderer owned texture (scene depth copy, particle light) in the bindless table; key 0..VK_GLEMU_EXTERNAL_KEYS-1 names the user, a new texture takes a new slot
+- constant `const int VK_INITIAL_BINDLESS_CAPACITY`
+- constant `const int VK_LINEAR_TRIS`
+- constant `const int VK_MAX_FRAMES`
+- constant `const int VK_MAX_SWAPCHAIN_IMAGES`
+- constant `const int VK_MESHLET_MAX_TRIS`
+- constant `const int VK_MESHLET_MAX_VERTS`
+- constant `const int VK_NUM_SAMPLERS`
+- constant `const int VK_NUM_SCENE_BUFFERS` the tables a ray tracing shader finds the scene in
+- constant `const int VK_SAMPLER_LINEAR_CLAMP` linear filtering, clamped (filter * 9 + wrap s * 3 + wrap t)
+- constant `const int VK_SLOT_LOD_SHIFT` a simplified level's geometry gives slot | level &lt;&lt; VK_SLOT_LOD_SHIFT (its BLAS is a separate static one); levels go up to VK_SLOT_MAX_LODS
+- constant `const int VK_SLOT_MAX_LODS`
+- constant `const uint32_t VIS_FLAG_MIRROR` subviews and GUI 3D views (shaders/scene.glsl) the view matrix mirrors: screen winding flips
+- constant `const uint32_t VIS_FLAG_NO_HISTORY` do not write the visibility the next frame reads
+- constant `const uint32_t VIS_FLAG_NO_OCCLUSION` ViewConstants counts[3]: r_vkOcclusionCulling 0
+- constant `const uint32_t VK_GEOMETRY_CLUSTER_LOD` holds coarser versions of its pieces too
+- constant `const uint32_t VK_GEOMETRY_DYNAMIC` in this frame's dynamic pool, not the static pool
+- constant `const uint32_t VK_GEOMETRY_LINEAR` no meshlets (dynamic geometry, full meshlet pool)
+- constant `const uint32_t VK_GEOMETRY_POSED_CLUSTERS` the clusters' bounds follow the pose, vk_poseclusters.cpp
+- constant `const uint32_t VK_INSTANCE_ANIMATED` an animated mesh; only decals of its own entity (blood overlays) may paint it, not the level's (decal.frag).
+- constant `const uint32_t VK_INSTANCE_BACK_SIDED`
+- constant `const uint32_t VK_INSTANCE_BACK_TWIN` a lit two sided material: a second instance draws the other side in the same plane (idMaterial::ShouldCreateBackSides), rays skip the one that faces away
+- constant `const uint32_t VK_INSTANCE_CASTS_SHADOWS` in a light's caster list this frame
+- constant `const uint32_t VK_INSTANCE_DECAL` lit decal: blended into the G-buffer by the decal pass
+- constant `const uint32_t VK_INSTANCE_GI_SHADOW`
+- constant `const uint32_t VK_INSTANCE_GI_WORLD` seen by the bounce light's rays although it is off screen; shadows the bounce light's lights
+- constant `const uint32_t VK_INSTANCE_GLASS_ONLY` collected for the glass rays only (viewDef_t::reflectionSurfs), always with VK_INSTANCE_RT_ONLY; the second one shadows the reflected room
+- constant `const uint32_t VK_INSTANCE_GLASS_SHADOW`
+- constant `const uint32_t VK_INSTANCE_LEVEL` geometry of the level itself, not of an entity
+- constant `const uint32_t VK_INSTANCE_MODEL_HACK` model depth hack
+- constant `const uint32_t VK_INSTANCE_NOT_MIRRORED` glass rays pass through it
+- constant `const uint32_t VK_INSTANCE_NO_DECALS` what the decal volumes need to know about the surface (vk_decals.cpp) noOverlays
+- constant `const uint32_t VK_INSTANCE_NO_SHADOWS`
+- constant `const uint32_t VK_INSTANCE_OPAQUE`
+- constant `const uint32_t VK_INSTANCE_OWN_DEPTH` a later pass draws it with an equal depth test (glow stages, fog), or its depth isn't the visibility buffer's (weapon, polygon offset): VK_FillDepth still rasterizes it into the view's depth buffer
+- constant `const uint32_t VK_INSTANCE_PERFORATED` alpha tested
+- constant `const uint32_t VK_INSTANCE_POLYGON_OFFSET` material with polygonOffset (overlay meshes, coplanar detail), pulled towards the eye in the visibility buffer like glPolygonOffset did in the old renderer
+- constant `const uint32_t VK_INSTANCE_RT_ONLY` a shadow caster outside the view, only in the ray tracing world
+- constant `const uint32_t VK_INSTANCE_TRANSLUCENT`
+- constant `const uint32_t VK_INSTANCE_TWO_SIDED`
+- constant `const uint32_t VK_INSTANCE_VISBUFFER` which pass draws the instance. opaque / alpha tested: visibility buffer and material passes
+- constant `const uint32_t VK_INSTANCE_WEAPON` weapon depth hack (own field of view / depth range)
+- constant `const uint32_t VK_LIGHT_AMBIENT` ambient light shader: no normal, no specular, no shadow
+- constant `const uint32_t VK_LIGHT_FILL_SHADOWS` only the direct light on surfaces looks at it, for all others it is a light without shadows
+- constant `const uint32_t VK_LIGHT_FLASHLIGHT` the player's, for whoever has to pick lights
+- constant `const uint32_t VK_LIGHT_HAS_SLOT` bits 27 to 31 are the light's bit in the shadow masks of a tile
+- constant `const uint32_t VK_LIGHT_HELD` carried by the player
+- constant `const uint32_t VK_LIGHT_NO_SHADOWS`
+- constant `const uint32_t VK_LIGHT_NO_SPECULAR`
+- constant `const uint32_t VK_LIGHT_PARALLEL`
+- constant `const uint32_t VK_LIGHT_SLOT_SHIFT`
+- constant `const uint32_t VK_LIGHT_WORLD_SHADOWS` only world geometry casts shadows
+- constant `const uint32_t VK_PUSH_CONSTANT_SLOT` NVRHI's validation layer counts push constants as a constant buffer register ("b" slot), so a layout with ConstantBuffer( 0 ) and PushConstants( 0 ) is rejected as a duplicate b0 (and the engine then crashes on the null layout). The Vulkan backend ignores the push constant slot, so every push constant block uses this otherwise unused slot.
+- constant `const uint32_t VK_RT_MASK_GI_SHADOW`
+- constant `const uint32_t VK_RT_MASK_GI_WORLD` r_vkGIMode 1: what the bounce light is made of (solid surfaces on screen and the collected surroundings; not the view weapon, not translucent surfaces and particles, which VK_RT_MASK_VISIBLE has), and what shadows the lights around the view
+- constant `const uint32_t VK_RT_MASK_GLASS` what glass mirrors (everything solid but the view weapon), and what only shadows the lights inside the mirror image
+- constant `const uint32_t VK_RT_MASK_GLASS_SHADOW`
+- constant `const uint32_t VK_RT_MASK_SHADOW` Ray tracing world (vk_raytrace.cpp) Hardware ray tracing (ray queries) for shadows now, GI and reflections later. BLAS: one per static geometry slot, built the first time the slot is seen and kept until the vertex cache frees it; per frame geometry (CPU skinning, deforms) gets a fast build every frame. TLAS: rebuilt every frame from the view's instances plus the shadow casters outside the ...
+- constant `const uint32_t VK_RT_MASK_SOLID` solid surfaces (opaque and alpha tested, not the view weapon or depth hacked models) for particle collisions; translucent surfaces, particles included, are only VK_RT_MASK_VISIBLE.
+- constant `const uint32_t VK_RT_MASK_VISIBLE`
+- constant `const uint32_t VK_RT_MASK_WORLD_SHADOW` shadow casters that are world geometry; lights with renderLight_t::q4.noDynamicShadows (VK_LIGHT_WORLD_SHADOWS) trace only these
+- constant `const uint32_t VK_SURFACE_ADDS` a decal that lightens what is below and never covers it (R_DecalAdds)
+- constant `const uint32_t VK_SURFACE_ADDS_LINEAR` ... in amounts of light (r_vkLinearLight)
+- constant `const uint32_t VK_SURFACE_BLEND` painted blend layers
+- constant `const uint32_t VK_SURFACE_EMISSIVE` emissiveTexture is used
+- constant `const uint32_t VK_SURFACE_EMISSIVE_VERTEX_COLOR` emissive modulated by the vertex color
+- constant `const uint32_t VK_SURFACE_INVERSE_VERTEX_COLOR` ... by one minus the vertex color
+- constant `const uint32_t VK_SURFACE_LIT` has interaction stages
+- constant `const uint32_t VK_SURFACE_PBR` pbrMap / pbrParms
+- constant `const uint32_t VK_SURFACE_RT_ONLY` a filled record of an off screen instance; GI still takes it as a neutral grey
+- constant `const uint32_t VK_SURFACE_SCREEN`
+- constant `const uint32_t VK_SURFACE_SSS` skin subsurface scattering (vk_sss.cpp) writes the scattering mask (G-buffer params.ba)
+- constant `const uint32_t VK_SURFACE_SSS_TONE` only skin colored diffuse texels scatter
+- constant `const uint32_t VK_SURFACE_VERTEX_COLOR` diffuse / specular modulated by the vertex color
+- constant `const uint32_t VK_SURFACE_VT` virtual textured (vtBase / vtInfo)
+- constant `const uint32_t VK_SURFACE_WET` a clear liquid (decalTransmittance)
+- constant `const uint32_t VK_VT_FEEDBACK` virtual texturing (vk_vt.cpp, VirtualTexture.cpp) write the page requests of this view
+- constant `const uint32_t VK_VT_SHOW_LEVELS` vt_showLevels tint
+- macro `#define VK_PIPELINE_CACHE_FILE` the driver's compiled pipelines, kept between runs (written to fs_savepath)
+- class `class idVkDetailTimer` Times a part of the frame list while pass times are being measured (nothing happens otherwise)
+- method `idVkDetailTimer::idVkDetailTimer( const char *name )`
+- method `idVkDetailTimer::~idVkDetailTimer( void )`
+- member `int idVkDetailTimer::span`
+- class `class idVkRangeAllocator` First fit allocator of element ranges (vertexes or indexes) of a pool
+- method `bool idVkRangeAllocator::Alloc( uint32_t count, vkRange_t &out )`
+- method `bool idVkRangeAllocator::HasRoom( uint32_t count ) const`
+- method `uint32_t idVkRangeAllocator::Capacity( void ) const`
+- method `uint32_t idVkRangeAllocator::Used( void ) const`
+- method `void idVkRangeAllocator::Free( const vkRange_t &range )`
+- method `void idVkRangeAllocator::Grow( const vkRange_t &added )` room right after the old capacity
+- method `void idVkRangeAllocator::Init( uint32_t capacity )`
+- member `idList<vkRange_t> idVkRangeAllocator::freeRanges` sorted by first, never adjacent
+- member `uint32_t idVkRangeAllocator::capacity`
+- member `uint32_t idVkRangeAllocator::used`
+- class `class idVkStreamBuffer` Per frame linear allocator of vertex and index data (reset when the frame is known to be finished)
+- member `idList<vkStreamChunk_t *> idVkStreamBuffer::chunks`
+- member `int idVkStreamBuffer::current`
+- member `uint64_t idVkStreamBuffer::chunkSize`
+- struct `struct vkDecalDraw_t`
+- member `uint32_t vkDecalDraw_t::firstIndex` within the geometry
+- member `uint32_t vkDecalDraw_t::instance`
+- member `uint32_t vkDecalDraw_t::numIndexes`
+- struct `struct vkDecalParms_t` the push constants of decal.glsl
+- member `float vkDecalParms_t::depthAlpha`
+- member `float vkDecalParms_t::depthBeta`
+- member `float vkDecalParms_t::depthScale`
+- member `float vkDecalParms_t::depthTolerance`
+- member `float[2] vkDecalParms_t::pad`
+- member `uint32_t vkDecalParms_t::instance`
+- member `uint32_t vkDecalParms_t::join` decal_id.frag: the decal's number
+- struct `struct vkFrame_t`
+- member `bool vkFrame_t::submitted`
+- member `idVkStreamBuffer vkFrame_t::stream`
+- member `nvrhi::EventQueryHandle vkFrame_t::done` signaled when the GPU finished the frame
+- struct `struct vkGIInputs_t`
+- member `bool vkGIInputs_t::shadows` r_vkShadows
+- member `bool vkGIInputs_t::tlasReal`
+- member `const vkGpuLight_t *vkGIInputs_t::lightList` the CPU's copy of lights, numLights + numWorldLights
+- member `const vkLightBounds_t *vkGIInputs_t::bounds`
+- member `int vkGIInputs_t::lightTilePass`
+- member `int vkGIInputs_t::numLights`
+- member `int vkGIInputs_t::numWorldLights` lights after numLights that don't reach into the view
+- member `int vkGIInputs_t::renderHeight`
+- member `int vkGIInputs_t::renderWidth`
+- member `int vkGIInputs_t::tlasPass`
+- member `nvrhi::IBuffer *vkGIInputs_t::lightingConstants` LightingConstants (binding 256), uploaded by the light tile pass
+- member `nvrhi::IBuffer *vkGIInputs_t::lights` vkGpuLight_t list
+- member `nvrhi::ITexture *vkGIInputs_t::litImage` r_vkShowGI draws over it
+- member `nvrhi::rt::IAccelStruct *vkGIInputs_t::tlas` the frame's TLAS or an empty one
+- struct `struct vkGpuCluster_t`
+- member `uint32_t vkGpuCluster_t::instance`
+- member `uint32_t vkGpuCluster_t::meshlet` cluster index within the instance's geometry
+- struct `struct vkGpuGeometry_t` mirrors of the shader structures in shaders/scene.glsl (std430)
+- member `float[3] vkGpuGeometry_t::boundsMax`
+- member `float[3] vkGpuGeometry_t::boundsMin`
+- member `uint32_t vkGpuGeometry_t::firstBounds` VK_GEOMETRY_POSED_CLUSTERS
+- member `uint32_t vkGpuGeometry_t::firstIndex`
+- member `uint32_t vkGpuGeometry_t::firstMeshlet` in the meshlet pool (VK_GEOMETRY_LINEAR: unused)
+- member `uint32_t vkGpuGeometry_t::firstVertex` in the pool selected by flags
+- member `uint32_t vkGpuGeometry_t::flags` VK_GEOMETRY_*
+- member `uint32_t vkGpuGeometry_t::numFullMeshlets`
+- member `uint32_t vkGpuGeometry_t::numIndexes`
+- member `uint32_t vkGpuGeometry_t::numMeshlets` clusters: meshlets, or linear runs of VK_LINEAR_TRIS triangles
+- member `uint32_t vkGpuGeometry_t::numVerts`
+- member `uint32_t vkGpuGeometry_t::restVertex` VK_Decals_RestVertex()
+- struct `struct vkGpuInstance_t`
+- member `float vkGpuInstance_t::alphaRef` perforated: alpha test reference
+- member `float[12] vkGpuInstance_t::model` rows 0..2 of the object to world matrix
+- member `float[12] vkGpuInstance_t::prevModel` last frame's, for velocity (equals model for new instances)
+- member `float[2][4] vkGpuInstance_t::alphaMatrix` perforated: the alpha tested stage's texture matrix (s and t rows)
+- member `uint32_t vkGpuInstance_t::alphaTexture` perforated: bindless slot | sampler &lt;&lt; 24
+- member `uint32_t vkGpuInstance_t::area` the area of the level this is the geometry of + 1, 0 = anything else
+- member `uint32_t vkGpuInstance_t::entity` render entity index + 1, 0 = world / none
+- member `uint32_t vkGpuInstance_t::flags` VK_INSTANCE_*
+- member `uint32_t vkGpuInstance_t::geometry` index into the geometry table of this frame
+- member `uint32_t vkGpuInstance_t::material` material decl index
+- member `uint32_t vkGpuInstance_t::persistentId` stable across frames, indexes the last frame visibility bits
+- struct `struct vkGpuLight_t` one light stage (std430); mirrors Light in shaders/lighting_common.glsl
+- member `float[2] vkGpuLight_t::depthRange` min, max view distance of the light volume
+- member `float[4] vkGpuLight_t::color` rgb: stage color * light scale, w: shafts (Turning Fans, viewLight_t::shafts)
+- member `float[4] vkGpuLight_t::falloff` r of the falloff image
+- member `float[4] vkGpuLight_t::origin` xyz: globalLightOrigin, w: radius of the lamp
+- member `float[4] vkGpuLight_t::projectQ`
+- member `float[4] vkGpuLight_t::projectS` world space planes: s, t, q of the projection image
+- member `float[4] vkGpuLight_t::projectT`
+- member `float[4] vkGpuLight_t::volumeS` the projection planes before the stage's texture matrix (LightContains)
+- member `float[4] vkGpuLight_t::volumeT`
+- member `int32_t[4] vkGpuLight_t::rect` render pixels: x1, y1, x2, y2 (inclusive, top down)
+- member `uint32_t vkGpuLight_t::falloffTexture`
+- member `uint32_t vkGpuLight_t::flags` VK_LIGHT_*
+- member `uint32_t vkGpuLight_t::pad` which light and stage this is, the same every frame (CPU only)
+- member `uint32_t vkGpuLight_t::projectionTexture` bindless slot | sampler &lt;&lt; 24
+- member `uint32_t[2] vkGpuLight_t::areas` viewLight_t::reachAreas
+- struct `struct vkGpuMeshlet_t`
+- member `float vkGpuMeshlet_t::lodError` object space units; negative = full detail
+- member `float vkGpuMeshlet_t::parentError` huge = nothing coarser exists
+- member `float[4] vkGpuMeshlet_t::coneApex`
+- member `float[4] vkGpuMeshlet_t::coneAxisCutoff`
+- member `float[4] vkGpuMeshlet_t::lodSphere` the piece this cluster is a version of, and the coarser one that replaces it
+- member `float[4] vkGpuMeshlet_t::parentSphere`
+- member `float[4] vkGpuMeshlet_t::sphere` object space center, radius
+- member `uint32_t vkGpuMeshlet_t::triangleCount`
+- member `uint32_t vkGpuMeshlet_t::triangleOffset` into the meshlet triangle pool (one uint per triangle)
+- member `uint32_t vkGpuMeshlet_t::vertexCount`
+- member `uint32_t vkGpuMeshlet_t::vertexOffset` into the meshlet vertex pool
+- member `uint32_t[2] vkGpuMeshlet_t::lodPad`
+- struct `struct vkGpuSurface_t` The material inputs of one instance (std430, 16 byte aligned): the textures, colors and texture matrices of its first bump / diffuse / specular interaction, its PBR data and one emissive stage, with the shader registers of this frame already evaluated. Mirrors Surface in shaders/scene.glsl.
+- member `float vkGpuSurface_t::blendContrast`
+- member `float vkGpuSurface_t::metalness` &lt; 0: from the ORM map
+- member `float vkGpuSurface_t::roughness` &lt; 0: from the ORM map
+- member `float[2][4] vkGpuSurface_t::bumpMatrix`
+- member `float[2][4] vkGpuSurface_t::diffuseMatrix` s, t rows: dot( row.xy, st ) + row.w
+- member `float[2][4] vkGpuSurface_t::emissiveMatrix`
+- member `float[2][4] vkGpuSurface_t::specularMatrix`
+- member `float[4] vkGpuSurface_t::diffuseColor`
+- member `float[4] vkGpuSurface_t::emissiveColor`
+- member `float[4] vkGpuSurface_t::layerScale` blend layers (BlendLayers.h), VK_SURFACE_BLEND only st scale of layer 1-3, w = number of layers
+- member `float[4] vkGpuSurface_t::specularColor`
+- member `uint32_t vkGpuSurface_t::bumpTexture` flat normal map when missing
+- member `uint32_t vkGpuSurface_t::diffuseTexture` bindless slot | sampler &lt;&lt; 24 (black when missing)
+- member `uint32_t vkGpuSurface_t::emissiveTexture`
+- member `uint32_t vkGpuSurface_t::flags` VK_SURFACE_*
+- member `uint32_t vkGpuSurface_t::pbrTexture` ORM: occlusion, roughness, metalness (white when missing)
+- member `uint32_t vkGpuSurface_t::sheen` unorm16 wet film on flesh and eyes
+- member `uint32_t vkGpuSurface_t::specularTexture` black when missing
+- member `uint32_t vkGpuSurface_t::sssParms` unorm16 strength | unorm16 width / 4 &lt;&lt; 16
+- member `uint32_t vkGpuSurface_t::sssTexture` skin subsurface scattering (vk_sss.cpp), VK_SURFACE_SSS only subsurfaceMap, diffuse texture space
+- member `uint32_t vkGpuSurface_t::vtBase` virtual texturing: page table region and texture index | max level &lt;&lt; 4 | layers &lt;&lt; 8 | log2( pages ) &lt;&lt; 12
+- member `uint32_t vkGpuSurface_t::vtInfo`
+- member `uint32_t vkGpuSurface_t::wetness` unorm16 water on floors | unorm16 on walls &lt;&lt; 16
+- member `uint32_t[9] vkGpuSurface_t::layerTextures` bump, diffuse, specular of layer 1, 2, 3
+- struct `struct vkLightBounds_t` world bounds of a light (std430); mirrors LightBounds in shaders/light_grid.comp, one per vkGpuLight_t
+- member `float[4] vkLightBounds_t::maxs`
+- member `float[4] vkLightBounds_t::mins`
+- struct `struct vkMeshletData_t` meshlets of a mesh, offsets relative to its own lists (vk_scene.cpp); any thread
+- member `std::vector<uint32_t> vkMeshletData_t::tris` 3 packed 8 bit local indexes
+- member `std::vector<uint32_t> vkMeshletData_t::verts`
+- member `std::vector<vkGpuMeshlet_t> vkMeshletData_t::meshlets`
+- struct `struct vkMeshletRanges_t`
+- member `vkRange_t vkMeshletRanges_t::meshlets`
+- member `vkRange_t vkMeshletRanges_t::tris`
+- member `vkRange_t vkMeshletRanges_t::verts`
+- struct `struct vkParticleLight_t` a point light that a particle effect gives off this frame (embers, spark bursts); VK_BuildLightList adds them to the view's light list after the level's lights
+- member `bool vkParticleLight_t::shadows`
+- member `float vkParticleLight_t::radius`
+- member `idVec3 vkParticleLight_t::color`
+- member `idVec3 vkParticleLight_t::origin`
+- struct `struct vkPathTracerInputs_t` Path tracer (vk_pathtracer.cpp)
+- member `bool vkPathTracerInputs_t::tlasReal`
+- member `const float *vkPathTracerInputs_t::invRows` 3 x 4, 4 and 4 values of the lighting constants
+- member `const float *vkPathTracerInputs_t::viewOrigin`
+- member `const float *vkPathTracerInputs_t::w0`
+- member `int vkPathTracerInputs_t::giPass` the GI world pass (light grid, volumes, radiance cache)
+- member `int vkPathTracerInputs_t::renderHeight`
+- member `int vkPathTracerInputs_t::renderWidth`
+- member `int vkPathTracerInputs_t::tlasPass`
+- member `nvrhi::IBuffer *vkPathTracerInputs_t::lightingConstants` LightingConstants (binding 256)
+- member `nvrhi::IBuffer *vkPathTracerInputs_t::lights` this view's light list (the world light grid indexes it)
+- member `nvrhi::ITexture *vkPathTracerInputs_t::litImage` written instead of the deferred lighting pass
+- member `nvrhi::rt::IAccelStruct *vkPathTracerInputs_t::tlas`
+- struct `struct vkRTAOInputs_t` Ambient occlusion with rays (vk_rtao.cpp, r_vkRTAO), into the image the screen space version fills otherwise. False: it is off or can't run
+- member `int vkRTAOInputs_t::renderHeight`
+- member `int vkRTAOInputs_t::renderWidth`
+- member `int vkRTAOInputs_t::tlasPass`
+- member `nvrhi::IBuffer *vkRTAOInputs_t::lightingConstants`
+- member `nvrhi::ITexture *vkRTAOInputs_t::output` R8, half the render resolution
+- member `nvrhi::rt::IAccelStruct *vkRTAOInputs_t::tlas` NULL when there is no ray tracing world
+- struct `struct vkRange_t` a range of a pool, in elements
+- member `uint32_t vkRange_t::count`
+- member `uint32_t vkRange_t::first`
+- struct `struct vkReflectionInputs_t` Reflections (vk_reflections.cpp)
+- member `bool vkReflectionInputs_t::tlasReal`
+- member `int vkReflectionInputs_t::renderHeight`
+- member `int vkReflectionInputs_t::renderWidth`
+- member `int vkReflectionInputs_t::tlasPass`
+- member `nvrhi::IBuffer *vkReflectionInputs_t::lightingConstants` LightingConstants (binding 256)
+- member `nvrhi::ITexture *vkReflectionInputs_t::litImage` read by the screen space reflections, the result is added to it
+- member `nvrhi::ITexture *vkReflectionInputs_t::ssdo` blurred SSDO (specular occlusion)
+- member `nvrhi::rt::IAccelStruct *vkReflectionInputs_t::tlas`
+- struct `struct vkSceneStats_t`
+- member `int vkSceneStats_t::numDecals` lit decal instances
+- member `int vkSceneStats_t::numGeometries`
+- member `int vkSceneStats_t::numInstances`
+- member `int vkSceneStats_t::numMeshlets` in the static pool
+- member `int vkSceneStats_t::numPersistentIds`
+- member `int vkSceneStats_t::numScreens`
+- member `int vkSceneStats_t::numShadowOnly` casters outside the view
+- member `int vkSceneStats_t::visibleInstances` read back from the culling pass, VK_MAX_FRAMES frames late
+- member `uint64_t vkSceneStats_t::dynamicPoolBytes`
+- member `uint64_t vkSceneStats_t::staticPoolBytes`
+- struct `struct vkShaderBinary_t` shader byte code (vk_shaders.cpp, generated SPIR-V from renderer/Vulkan/shaders)
+- member `const char *vkShaderBinary_t::name`
+- member `const unsigned int *vkShaderBinary_t::code`
+- member `size_t vkShaderBinary_t::size`
+- struct `struct vkSparkLeader_t` Lights of flying sparks (vk_spark_lights.cpp). A leader is a spark that carries a light for itself and its neighbors: a particle of a stage, or a spark of vk_sparks.cpp (no stage) launched from origin with velocity.
+- member `const idParticleStage *vkSparkLeader_t::stage`
+- member `float vkSparkLeader_t::age` seconds
+- member `float vkSparkLeader_t::life`
+- member `idMat3 vkSparkLeader_t::axis`
+- member `idVec3 vkSparkLeader_t::accel`
+- member `idVec3 vkSparkLeader_t::origin` launch, or the entity of the stage
+- member `idVec3 vkSparkLeader_t::velocity`
+- member `int vkSparkLeader_t::sparks` that it stands for
+- member `particleGen_t vkSparkLeader_t::gen`
+- member `uint64_t vkSparkLeader_t::key` the same in every frame of its flight
+- struct `struct vkState_t`
+- member `bool vkState_t::active`
+- member `bool vkState_t::asyncCompute` capabilities (all required by the minimum spec, kept for reporting) a compute-only queue exists (r_vkAsyncCompute)
+- member `bool vkState_t::frameOpen`
+- member `bool vkState_t::meshShader`
+- member `bool vkState_t::quadOperations` pixels of a 2x2 block can talk to each other
+- member `bool vkState_t::rayQuery`
+- member `bool vkState_t::uploadOpen`
+- member `char[256] vkState_t::deviceName`
+- member `char[32] vkState_t::apiVersion`
+- member `char[64] vkState_t::driverVersion`
+- member `float vkState_t::gpuFrameMs` last measured frame, 0 = none yet
+- member `float vkState_t::maxAnisotropy`
+- member `float vkState_t::renderScale` dynamic resolution: fraction of the output size rendered (0..1]
+- member `int vkState_t::frameIndex`
+- member `int vkState_t::frameListSpan` GPU time of whole frames (the sum of the frame's timed spans, vk_graph.cpp), for the dynamic resolution scaler; read when the frame slot is reused, so it lags VK_MAX_FRAMES frames behind timed span of the open frame list, -1 = none
+- member `int vkState_t::hdrOutput` 0 = normal monitor, 1 = HDR10, 2 = scRGB
+- member `int vkState_t::height` the "window framebuffer" that the old renderer's commands draw into (vidWidth x vidHeight)
+- member `int vkState_t::maxBindlessTextures` size of the bindless texture array, below the device's sampled image limits
+- member `int vkState_t::numSwapImages` swapchain images wrapped as NVRHI textures (owned by vk_device.cpp's native swapchain)
+- member `int vkState_t::swapHeight`
+- member `int vkState_t::swapIndex` acquired image, -1 = none
+- member `int vkState_t::swapWidth`
+- member `int vkState_t::width` the "window framebuffer" that the old renderer's commands draw into (vidWidth x vidHeight)
+- member `nvrhi::CommandListHandle vkState_t::frameList` see the top of this file
+- member `nvrhi::CommandListHandle vkState_t::uploadList`
+- member `nvrhi::DeviceHandle vkState_t::device` validation wrapped when r_vkValidation is set
+- member `nvrhi::Format vkState_t::depthFormat`
+- member `nvrhi::Format vkState_t::swapFormat`
+- member `nvrhi::FramebufferHandle vkState_t::backFramebuffer`
+- member `nvrhi::FramebufferHandle[8] vkState_t::swapFramebuffers`
+- member `nvrhi::TextureHandle vkState_t::backColor` RGBA8
+- member `nvrhi::TextureHandle vkState_t::backDepth` D24S8 or D32S8
+- member `nvrhi::TextureHandle[8] vkState_t::swapTextures`
+- member `uint32_t vkState_t::maxMicromapLevel` 0 = the device was made without them
+- member `uint64_t vkState_t::completedSerial` last frame known to be finished on the GPU
+- member `uint64_t vkState_t::frameSerial` serial of the frame being recorded (starts at 1)
+- member `uint64_t vkState_t::uploadBytes` bytes recorded into the upload list since it was opened
+- member `vkFrame_t[2] vkState_t::frames`
+- member `void *vkState_t::window` SDL_Window
+- struct `struct vkStreamChunk_t` host visible, persistently mapped buffer chunk for per frame vertices / indexes
+- member `byte *vkStreamChunk_t::mapped`
+- member `nvrhi::BufferHandle vkStreamChunk_t::buffer`
+- member `uint64_t vkStreamChunk_t::size`
+- member `uint64_t vkStreamChunk_t::used`
+- struct `struct vkTextureRef_t`
+- member `bool vkTextureRef_t::cube`
+- member `bool vkTextureRef_t::is3D`
+- member `int vkTextureRef_t::sampler` index into the sampler array
+- member `int vkTextureRef_t::slot` index into the bindless texture table
+- struct `struct vkVTViewParms_t`
+- member `float vkVTViewParms_t::lodBias`
+- member `float[4] vkVTViewParms_t::cache` padded / size, border / size, page / size, trilinear
+- member `uint32_t vkVTViewParms_t::feedbackScale`
+- member `uint32_t vkVTViewParms_t::feedbackWidth`
+- member `uint32_t vkVTViewParms_t::flags` VK_VT_*
+- member `uint32_t[4] vkVTViewParms_t::cacheTextures` texture codes of the diffuse, normal, specular, ORM cache layers
+- struct `struct vkViewConstants_t` per view constants of the GPU-driven passes (std140); mirrors ViewConstants in shaders/scene.glsl
+- member `float[16] vkViewConstants_t::prevViewProj`
+- member `float[16] vkViewConstants_t::viewProj` column major, world to Vulkan clip space
+- member `float[4] vkViewConstants_t::clipPlane` world space mirror plane, (0,0,0,1) when unused
+- member `float[4] vkViewConstants_t::hzbSize` mip 0 width, height, mips, weapon FOV clip scale
+- member `float[4] vkViewConstants_t::lodParms` pixels per unit at distance 1 / allowed pixels
+- member `float[4] vkViewConstants_t::renderSize` width, height, 1 / width, 1 / height
+- member `float[4] vkViewConstants_t::viewOrigin`
+- member `float[5][4] vkViewConstants_t::frustum`
+- member `uint32_t[4] vkViewConstants_t::counts` instances, cluster capacity per list, frame number, VIS_FLAG_* bits
+
+## neo/renderer/Vulkan/vk_material.cpp (ours)
+
+- typedef `typedef struct vkClassifyParms_t vkClassifyParms_t`
+- typedef `typedef struct vkDetailParms_t vkDetailParms_t`
+- typedef `typedef struct vkGBufferDebugParms_t vkGBufferDebugParms_t`
+- typedef `typedef struct vkMaterialArgsParms_t vkMaterialArgsParms_t`
+- typedef `typedef struct vkMaterialParms_t vkMaterialParms_t`
+- typedef `typedef struct vkUpdateParms_t vkUpdateParms_t`
+- function `bool VK_Material_HasView( void )`
+- function `nvrhi::IBindingLayout *VK_Material_Layout( void )` set 0 of the material passes, for others that change the G-buffer. Its whole push constant block has to be set
+- function `nvrhi::IBindingSet *VK_Material_Set( void )`
+- function `nvrhi::ITexture *VK_Material_GBuffer( int index )` VK_GBUFFER_*
+- function `nvrhi::ITexture *VK_Material_TileRates( void )`
+- function `nvrhi::ITexture *VK_Material_ViewDepth( void )` per pixel view distance (clip w, R32F), unaffected by depth hacks: the lighting passes reconstruct world positions from it
+- function `size_t VK_Material_PushBytes( void )`
+- function `static nvrhi::TextureHandle VK_MaterialTarget( const char *name, int width, int height, nvrhi::Format format, bool uav, bool renderTarget )`
+- function `static void VK_DecalPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count, int join )` The decal pass runs in up to two rounds (it was one). First the decals that are stacked in order (bullet holes, scorch marks, the level's decals), then the wet ones, whose blending gives the same result in any order: sums of color, normal, specular and roughness weighted by coverage, and the largest coverage. The G-buffer update divides by the weights, so a pool made of many splats is one ...
+- function `static void VK_EnsureMaterialSets( void )`
+- function `static void VK_EnsureMaterialTargets( void )`
+- function `static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_TileDetailPass( nvrhi::ICommandList *cmd, void * )` Measures the history view's finished G-buffer (after decals) for the next frame's VRCS classification: six reads per pixel, instead of the two copies of the picture kept for it before.
+- function `static void VK_UpdatePaintVolume( void )`
+- function `void VK_Material_AddDetailPass( nvrhi::ITexture *litImage )` after the lighting passes: measures the view for the next frame's VRCS rates
+- function `void VK_Material_AddPasses( const viewDef_t *view )` adds the material, decal and G-buffer update passes (after VK_VisBuffer_AddPasses)
+- function `void VK_Material_DrawDebug( nvrhi::ICommandList *cmd )` r_vkShowGBuffer
+- function `void VK_Material_Init( void )` Materials (vk_material.cpp) Compute material evaluation from the visibility buffer into the G-buffer: 1. classify: 8x8 tiles -> per material type tile lists, VRCS shading rate per tile 2. one indirect dispatch per material type: reconstruct the pixel's triangle, interpolate its attributes with analytic gradients, evaluate the material (once per VRCS group), write the G-buffer and per pixel ...
+- function `void VK_Material_Shutdown( void )`
+- variable `static const char *[6] vkGBufferNames`
+- variable `static const nvrhi::Format[6] vkGBufferFormats`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_material.cpp:150:8) vkm`
+- member `bool haveView`
+- member `bool initialized`
+- member `const void *[23] setKey` 23 with the MIP feedback buffer + virtual texturing buffers
+- member `float depthAlpha`
+- member `float depthBeta`
+- member `int numJoinedDecals` at the end of decals
+- member `int numTransmittingDecals` the last ones of those
+- member `int paintGeneration`
+- member `int prevRenderHeight`
+- member `int prevRenderWidth`
+- member `int renderHeight` this view
+- member `int renderWidth` this view
+- member `int targetHeight`
+- member `int targetWidth`
+- member `int vtSlot` feedback readback, -1 = none
+- member `int[3] paintSize`
+- member `int[4] viewportRect`
+- member `nvrhi::BindingLayoutHandle argsLayout`
+- member `nvrhi::BindingLayoutHandle classifyLayout`
+- member `nvrhi::BindingLayoutHandle debugLayout`
+- member `nvrhi::BindingLayoutHandle detailLayout`
+- member `nvrhi::BindingLayoutHandle materialLayout`
+- member `nvrhi::BindingLayoutHandle updateLayout`
+- member `nvrhi::BindingSetHandle argsSet`
+- member `nvrhi::BindingSetHandle classifySet`
+- member `nvrhi::BindingSetHandle debugSet`
+- member `nvrhi::BindingSetHandle detailSet`
+- member `nvrhi::BindingSetHandle materialSet`
+- member `nvrhi::BindingSetHandle updateSet`
+- member `nvrhi::BufferHandle args`
+- member `nvrhi::BufferHandle tileCounts`
+- member `nvrhi::BufferHandle tiles`
+- member `nvrhi::ComputePipelineHandle argsPipeline`
+- member `nvrhi::ComputePipelineHandle classifyPipeline`
+- member `nvrhi::ComputePipelineHandle detailPipeline`
+- member `nvrhi::ComputePipelineHandle updatePipeline`
+- member `nvrhi::ComputePipelineHandle[2] typePipelines`
+- member `nvrhi::FramebufferHandle decalFramebuffer`
+- member `nvrhi::GraphicsPipelineHandle debugPipeline`
+- member `nvrhi::GraphicsPipelineHandle decalPipeline`
+- member `nvrhi::GraphicsPipelineHandle joinedDecalPipeline`
+- member `nvrhi::IFramebuffer *debugPipelineFor`
+- member `nvrhi::ITexture *detailLit` the lit image detailSet was made for
+- member `nvrhi::ShaderHandle argsCS`
+- member `nvrhi::ShaderHandle classifyCS`
+- member `nvrhi::ShaderHandle debugPS`
+- member `nvrhi::ShaderHandle debugVS`
+- member `nvrhi::ShaderHandle decalPS`
+- member `nvrhi::ShaderHandle decalVS`
+- member `nvrhi::ShaderHandle detailCS`
+- member `nvrhi::ShaderHandle litCS`
+- member `nvrhi::ShaderHandle unlitCS`
+- member `nvrhi::ShaderHandle updateCS`
+- member `nvrhi::TextureHandle paintVolume` the painted blend layer volume (BlendLayers.h) as an RGBA8 3D texture; 1x1x1 black when there is none, so the binding set never changes shape
+- member `nvrhi::TextureHandle tileDetail` what the history view's tiles showed, the VRCS rate source of the next frame (subviews drawn before the main view overwrite the G-buffer itself)
+- member `nvrhi::TextureHandle tileRates`
+- member `nvrhi::TextureHandle viewDepth` R32F clip w
+- member `nvrhi::TextureHandle[4] decalTargets` a fourth target carries the decal's own roughness (was decalTargets[3]) premultiplied albedo, normal, specular, roughness
+- member `nvrhi::TextureHandle[6] gbuffer` window sized targets
+- member `std::vector<vkDecalDraw_t> decals` copied for the recording thread
+- member `uint32_t tileCapacity` per material type
+- member `vkClassifyParms_t classifyParms`
+- member `vkDecalParms_t decalParms` what all of them have in common
+- member `vkDetailParms_t detailParms`
+- member `vkMaterialParms_t materialParms`
+- constant `const int VK_MATERIAL_TILE`
+- constant `const int VK_NUM_MATERIAL_TYPES` MATERIAL_TYPE_LIT, MATERIAL_TYPE_UNLIT (material_tiles.glsl)
+- constant `static const int VK_DECAL_TARGETS` decal accumulation targets. The fourth holds the roughness of decal materials that give one ("pbrParms &lt;roughness> &lt;metalness>"), so blood and other wet decals can make the surface below them glossy for the reflection passes (user, 2026-12-21: blood "less rough and more reflective"). Decals without pbrParms write zero coverage there and keep the surface's roughness, as before. Cost: one more ...
+- cvar `r_vkDecalDepthScale "0.002"` Vulkan renderer: plus this fraction of the view distance
+- cvar `r_vkDecalDepthTolerance "0.5"` Vulkan renderer: world units a decal may be off the surface below it
+- cvar `r_vkDecalJoinDeepen "0.3"` how much darker joined wet decals get at most where many overlap; thin spots fill up too (0 = off). Not for decalTransmittance materials (blood), which darken by their thickness
+- cvar `r_vkLiquidMinLight "0.22"` decalTransmittance materials (blood): part of the surface's color that the deepest pool still lets through in its brightest channel; higher = brighter red, 0 = the material's exact values, which get nearly black
+- cvar `r_vkMaterialShine "1"` materials without a roughness map get their roughness from the specular map, and distant bumps stop glittering; 0 = every original material reflects like a mirror
+- cvar `r_vkShowGBuffer "0"` Vulkan renderer: show the G-buffer: 1 albedo, 2 normal, 3 specular, 4 roughness / metalness / occlusion, 5 emissive, 6 motion, 7 VRCS rates
+- cvar `r_vkVRCS "1"` Vulkan renderer: variable rate compute shading of the material pass (coarse rates on low contrast, dark or fast moving tiles); 0 shades every pixel
+- cvar `r_vkVRCSContrast "0.03"` Vulkan renderer: VRCS halves the rate along an axis when neighboring pixels differ less than this: relative difference times the brightness on the screen (r_vkVRCSSharp 0: luminance of the material alone)
+- cvar `r_vkVRCSDark "0.02"` Vulkan renderer: VRCS shades 2x2 where the tile's average luminance is below this
+- cvar `r_vkVRCSMotion "12"` Vulkan renderer: VRCS shades 2x2 where the image moves more than this many pixels per frame
+- cvar `r_vkVRCSSharp "1"` Vulkan renderer: VRCS keeps the detail of dark walls, metal, bumps and screens, and half shadows get their rays per pixel; 0 = coarser: faster, but textures blur in blinking squares and soft shadows are grainy
+- struct `struct vkClassifyParms_t`
+- member `float[2] vkClassifyParms_t::previousScale`
+- member `int32_t[2] vkClassifyParms_t::previousTiles`
+- member `uint32_t vkClassifyParms_t::pad`
+- member `uint32_t vkClassifyParms_t::refresh`
+- member `uint32_t vkClassifyParms_t::tileCapacity`
+- member `uint32_t vkClassifyParms_t::vrcs`
+- struct `struct vkDetailParms_t`
+- member `float vkDetailParms_t::contrastLimit`
+- member `float vkDetailParms_t::darkLimit`
+- member `float vkDetailParms_t::motionLimit`
+- member `int32_t[2] vkDetailParms_t::renderSize`
+- member `uint32_t vkDetailParms_t::sharp`
+- struct `struct vkGBufferDebugParms_t`
+- member `int32_t[2] vkGBufferDebugParms_t::renderSize`
+- member `int32_t[4] vkGBufferDebugParms_t::viewport`
+- member `uint32_t vkGBufferDebugParms_t::mode`
+- member `uint32_t vkGBufferDebugParms_t::pad`
+- struct `struct vkMaterialArgsParms_t`
+- member `uint32_t vkMaterialArgsParms_t::numTypes`
+- member `uint32_t vkMaterialArgsParms_t::tileCapacity`
+- member `uint32_t[2] vkMaterialArgsParms_t::pad`
+- struct `struct vkMaterialParms_t`
+- member `float vkMaterialParms_t::textureDetail`
+- member `float vkMaterialParms_t::vtLodBias`
+- member `float[4] vkMaterialParms_t::volumeBias`
+- member `float[4] vkMaterialParms_t::volumeScale`
+- member `float[4] vkMaterialParms_t::vtCache` virtual texturing (vkVTViewParms_t)
+- member `uint32_t vkMaterialParms_t::blendDebug`
+- member `uint32_t vkMaterialParms_t::blendVolume` blend layers (material_eval.glsl)
+- member `uint32_t vkMaterialParms_t::streamFlags` MIP feedback (VK_Stream_BeginView)
+- member `uint32_t vkMaterialParms_t::tileCapacity`
+- member `uint32_t vkMaterialParms_t::vrcs`
+- member `uint32_t vkMaterialParms_t::vtFeedbackScale`
+- member `uint32_t vkMaterialParms_t::vtFeedbackWidth`
+- member `uint32_t vkMaterialParms_t::vtFlags`
+- member `uint32_t[4] vkMaterialParms_t::vtLayers`
+- struct `struct vkUpdateParms_t`
+- member `float vkUpdateParms_t::body` see r_vkLiquidBody
+- member `float vkUpdateParms_t::deepen` largest optical depth, 0 = no limit
+- member `int32_t vkUpdateParms_t::join`
+- member `int32_t[2] vkUpdateParms_t::size`
+
+## neo/renderer/Vulkan/vk_meshlod.cpp (ours)
+
+- typedef `typedef struct vkShape_t vkShape_t`
+- function `bool VK_Lod_Select( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts, const void *indexes, int numIndexes, int &lod, uint32_t &firstIndex, uint32_t &count )` a simplified index list (in the static index pool, relative to the slot's first vertex) whose error stays under r_vkLodPixels at the surface's distance; false = draw the original. lod is 1 for the first simplified level.
+- function `bool VK_Lod_SelectStreamed( const drawSurf_t *surf, const idBounds &localBounds, const void *verts, int numVerts, const void *indexes, int numIndexes, int &lod, const uint32_t *&list, uint32_t &count )` the same for an animated mesh that has no static slot because its vertexes are streamed every frame: list points at the level's indexes in CPU memory (valid until the next view)
+- function `int VK_Lod_Surfaces( void )`
+- function `static bool VK_Lod_IsAnimated( const drawSurf_t *surf )` Animated models (MD5) move their vertexes every frame; their shape is learned from one frame's pose
+- function `static const vkShape_t *VK_Lod_Pick( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts, const void *indexes, int numIndexes, int &best )` Split out of VK_Lod_Select, shared with VK_Lod_SelectStreamed (slot -1)
+- function `static float VK_BoundsDistance( const idBounds &bounds, const idVec3 &p )`
+- function `static uint64_t VK_Fnv( uint64_t h, const void *data, size_t bytes )`
+- function `static uint64_t VK_Shape_AnimatedKey( const drawSurf_t *surf, int numVerts, const void *indexes, int numIndexes )` The identity of an animated mesh. Every instance of an MD5 model points at the index list its mesh owns, so the address and a few samples (a reloaded model may get the same address) tell meshes apart without hashing the whole list for every monster and frame. Streamed and static copies of a mesh get the same key, so a monster that stops moving keeps its level.
+- function `static vkShape_t *VK_Shape_Get( const drawSurf_t *surf, int slot, const void *verts, int numVerts, const void *indexes, int numIndexes )` The shape of a slot's mesh, made when first needed. Static meshes are told apart by their indexes and positions; animated ones by their indexes and their model (their positions change every frame).
+- function `static void VK_Lod_Collect( void )` Render thread, once per frame: finished levels go into the static index pool
+- function `static void VK_Lod_Simplify( vkLodJob_t &job )` Simplified levels: each about half the triangles of the one before, borders locked (another surface or material continues there), position error plus a little texture coordinate and normal error moved off the render thread. It must not use common, idStr or the frame memory.
+- function `static void VK_Lod_StopThread( void )`
+- function `static void VK_Lod_Thread( void )`
+- function `static void VK_Shape_Free( vkShape_t *shape )`
+- function `static void VK_Shape_FreeAll( void )`
+- function `static void VK_Shape_RequestLods( vkShape_t *shape, const idDrawVert *verts, const glIndex_t *indexes, bool keepIndexes )`
+- function `static void VK_Shape_Sweep( void )` Shapes no frame has used for a while, and that no frame in flight reads, go away (once a second)
+- function `void VK_Lod_BeginView( const viewDef_t *view )`
+- function `void VK_Lod_FreeSlot( int slot )` The vertex cache freed a static slot and no frame reads it any more
+- function `void VK_Lod_Init( void )` Simplified levels of far away meshes (vk_meshlod.cpp)
+- function `void VK_Lod_Shutdown( void )`
+- variable `static struct meshLodState_s vkl` named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two files that use the same variable name
+- variable `static vkLodThread_s vklThread`
+- constant `const int VK_MAX_LODS` what is learned about a mesh once, shared by every slot, entity and frame that draws the same index list over the same vertex layout
+- cvar `r_vkLodBuildsPerFrame "4"` most meshes handed to the simplifier thread per frame (spreads the copying when many meshes first go far)
+- cvar `r_vkLodMinTriangles "128"` meshes with fewer triangles are never simplified (r_vkMeshLod)
+- cvar `r_vkLodPixels "1"` most geometric error in pixels of a simplified mesh level (r_vkMeshLod)
+- cvar `r_vkLodPixelsAnimated "0.5"` like r_vkLodPixels, for monsters and characters
+- cvar `r_vkLodRays "4"` Vulkan renderer: monsters off screen, seen only as shadows and in reflections, may be this many times coarser; 1 = as on screen
+- cvar `r_vkLodStableFrames "30"` frames a dynamic model must keep the same triangles before it gets simplified levels
+- cvar `r_vkMeshLod "1"` far away meshes draw simplified versions (fewer triangles than the original) whose error stays under r_vkLodPixels
+- cvar `r_vkMeshLodAnimated "1"` far away moving monsters and characters use simplified meshes too (needs r_vkMeshLod)
+- struct `struct meshLodState_s` named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two files that use the same variable name
+- member `bool meshLodState_s::initialized`
+- member `const viewDef_t *meshLodState_s::view` this view
+- member `float meshLodState_s::pixelsPerUnit` at distance 1
+- member `idVec3 meshLodState_s::viewOrigin`
+- member `int meshLodState_s::lodBuildsThisFrame`
+- member `int meshLodState_s::lodSurfaces`
+- member `std::unordered_map<int, uint64_t> meshLodState_s::slotShapes` static slot -> shape key
+- member `std::unordered_map<uint64_t, vkShape_t *> meshLodState_s::shapes`
+- member `uint64_t meshLodState_s::lastFrame`
+- member `uint64_t meshLodState_s::lastSweep`
+- struct `struct vkLodJob_t` the simplifier runs on its own thread, because one large mesh takes longer than a whole frame may. A job owns copies of all it reads, so the mesh may go away meanwhile.
+- member `bool vkLodJob_t::keepIndexes`
+- member `float[6] vkLodJob_t::lodError`
+- member `int vkLodJob_t::numLods`
+- member `std::vector<float> vkLodJob_t::vertexes` 8 per vertex: position, texture coordinate, normal
+- member `std::vector<uint32_t> vkLodJob_t::indexes`
+- member `std::vector<uint32_t>[6] vkLodJob_t::lodIndexes`
+- member `uint32_t vkLodJob_t::numVerts`
+- member `uint64_t vkLodJob_t::key`
+- struct `struct vkLodThread_s`
+- member `bool vkLodThread_s::quit`
+- member `std::condition_variable vkLodThread_s::wake`
+- member `std::deque<vkLodJob_t *> vkLodThread_s::todo`
+- member `std::mutex vkLodThread_s::lock`
+- member `std::thread vkLodThread_s::thread`
+- member `std::vector<vkLodJob_t *> vkLodThread_s::done`
+- struct `struct vkShape_t`
+- member `bool vkShape_t::lodsPending` at the simplifier thread
+- member `bool vkShape_t::lodsTried`
+- member `float[6] vkShape_t::lodError` object space units
+- member `int vkShape_t::framesSeen`
+- member `int vkShape_t::numLods`
+- member `std::vector<uint32_t>[6] vkShape_t::lodIndexes` animated meshes only, for the streamed copies
+- member `uint32_t vkShape_t::numTris`
+- member `uint32_t vkShape_t::numVerts`
+- member `uint64_t vkShape_t::key`
+- member `uint64_t vkShape_t::lastUsed` frame serial
+- member `vkRange_t[6] vkShape_t::lodRanges` static index pool
+
+## neo/renderer/Vulkan/vk_micromap.cpp (ours)
+
+- typedef `typedef std::shared_ptr<micromapData_t> micromapRef_t`
+- typedef `typedef struct micromapKey_t micromapKey_t`
+- typedef `typedef struct micromapPush_t micromapPush_t`
+- typedef `typedef struct micromapTriangle_t micromapTriangle_t`
+- function `bool VK_Micromap_Attach( int slot, nvrhi::rt::GeometryDesc &geometry )` The slot's BLAS is being built: with its micromap, if it has one whose build data is still there
+- function `bool VK_Micromap_HasWork( void )`
+- function `static micromapRef_t MakeData( int slot, const micromapKey_t &key, const vkGpuGeometry_t &geo, const nvrhi::TextureDesc &tex )`
+- function `static nvrhi::BufferHandle MicromapBuffer( const char *name, uint64_t bytes, uint32_t stride, bool written, nvrhi::ResourceStates state )`
+- function `static void PrintStates( const micromapData_t &data )` r_vkOpacityMicromaps 2: what the states of a surface hold
+- function `static void RetireData( micromapRef_t &data )`
+- function `vkMicromapUse_t VK_Micromap_Instance( int slot, const vkGpuInstance_t &inst, const vkGpuGeometry_t &geo, bool &rebuild )` An alpha tested instance of a static slot is about to go into the ray tracing world. VK_MICROMAP_USE when the slot's BLAS holds the states of exactly this alpha test. rebuild is set when the caller has to let go of the slot's BLAS and build it anew, because a micromap was made for it just now.
+- function `void VK_Micromap_BeginView( void )`
+- function `void VK_Micromap_Free( int slot )` The geometry slot was freed
+- function `void VK_Micromap_Init( void )` vk_micromap.cpp, slot is what VK_Scene_GeometrySlot() returns
+- function `void VK_Micromap_Print( void )`
+- function `void VK_Micromap_Record( nvrhi::ICommandList *cmd )` Works out the states and builds the micromaps, in front of the view's BLAS builds in the same pass
+- function `void VK_Micromap_Shutdown( void )`
+- variable `static micromapState_t vkMicro`
+- constant `static const float MICROMAP_PART_TEXELS` area of a part; most of a fence is known at that size
+- constant `static const int MICROMAP_WAIT` frames the alpha test must stay the same
+- constant `static const uint32_t MICROMAP_GROUPS` smallest maximum a Vulkan device may have
+- constant `static const uint32_t MICROMAP_MAX_LEVEL`
+- constant `static const uint32_t MICROMAP_MAX_WORDS` 512 KB per surface
+- constant `static const uint32_t MICROMAP_MIN_LEVEL` 16 parts, one word
+- constant `static const uint32_t MICROMAP_VIEW_WORDS` worked out per view, a level start is spread out
+- macro `#define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC` NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
+- cvar `r_vkOpacityMicromaps "0"` Vulkan renderer: store the holes of grates and fences with the ray tracing structures, so rays don't have to look them up in the texture; 0 = off, 1 = on where the driver supports it (needs a restart to turn on), 2 = only work them out and print what they would hold
+- struct `struct micromapData_t` the part of a micromap that only its build and the BLAS build read, and the micromap itself
+- member `micromapPush_t micromapData_t::push`
+- member `nvrhi::BindingSetHandle micromapData_t::set`
+- member `nvrhi::BufferHandle micromapData_t::indexes`
+- member `nvrhi::BufferHandle micromapData_t::readback` r_vkOpacityMicromaps 2
+- member `nvrhi::BufferHandle micromapData_t::states`
+- member `nvrhi::BufferHandle micromapData_t::triangles`
+- member `nvrhi::rt::OpacityMicromapDesc micromapData_t::desc`
+- member `nvrhi::rt::OpacityMicromapHandle micromapData_t::micromap`
+- member `uint32_t micromapData_t::numTriangles`
+- member `uint64_t micromapData_t::serial`
+- struct `struct micromapKey_t`
+- member `const void *micromapKey_t::texture`
+- member `float micromapKey_t::alphaRef`
+- member `float[2][4] micromapKey_t::matrix`
+- member `uint32_t micromapKey_t::alphaTexture`
+- struct `struct micromapPush_t`
+- member `float micromapPush_t::alphaRef`
+- member `float[2][4] micromapPush_t::matrix`
+- member `uint32_t micromapPush_t::alphaTexture`
+- member `uint32_t micromapPush_t::firstIndex`
+- member `uint32_t micromapPush_t::firstVertex`
+- member `uint32_t micromapPush_t::firstWord`
+- member `uint32_t micromapPush_t::level`
+- member `uint32_t micromapPush_t::numWords`
+- member `uint32_t micromapPush_t::pad`
+- struct `struct micromapSlot_t`
+- method `micromapSlot_t::micromapSlot_t( void )`
+- member `bool micromapSlot_t::baked`
+- member `int micromapSlot_t::same` frames in a row
+- member `micromapKey_t micromapSlot_t::bakedKey`
+- member `micromapKey_t micromapSlot_t::key` what the slot was drawn with
+- member `micromapRef_t micromapSlot_t::data`
+- member `uint64_t micromapSlot_t::serial`
+- struct `struct micromapState_t`
+- method `micromapState_t::micromapState_t( void )`
+- member `bool micromapState_t::ready`
+- member `nvrhi::BindingLayoutHandle micromapState_t::layout`
+- member `nvrhi::ComputePipelineHandle micromapState_t::pipeline`
+- member `std::unordered_map<int, micromapSlot_t> micromapState_t::slots`
+- member `std::vector<micromapRef_t> micromapState_t::finished` their build buffers can go
+- member `std::vector<micromapRef_t> micromapState_t::retired`
+- member `std::vector<micromapRef_t> micromapState_t::view` to work out in this view's BLAS pass
+- member `uint32_t micromapState_t::viewWords`
+- struct `struct micromapTriangle_t` VkMicromapTriangleEXT
+- member `uint16_t micromapTriangle_t::format`
+- member `uint16_t micromapTriangle_t::level`
+- member `uint32_t micromapTriangle_t::dataOffset`
+
+## neo/renderer/Vulkan/vk_particles.cpp (ours)
+
+- typedef `typedef struct vkParticleConstants_t vkParticleConstants_t`
+- typedef `typedef struct vkParticleFrontSurface_t vkParticleFrontSurface_t` a surface the front end registered this frame
+- typedef `typedef struct vkParticleRecord_t vkParticleRecord_t` GPU records, mirrored in particle_collide.comp
+- typedef `typedef struct vkParticleSurface_t vkParticleSurface_t`
+- function `bool VK_Particles_Geometry( const srfTriangles_t *tri, nvrhi::IBuffer **buffer, uint64_t *offset )` the collided vertexes of a registered particle surface this frame; false: draw tri's own vertexes
+- function `int VK_Particles_BeginSurface( const struct srfTriangles_s *tri, const idParticleStage *stage, const struct renderEntity_s *ent )` starts the surface of a stage whose particles collide this frame: returns its handle, or -1 when the stage doesn't collide (no Vulkan, collisions off, not translucent, trails, speed tables, no motion)
+- function `static bool VK_Particles_Ensure( nvrhi::BufferHandle &buffer, uint64_t &capacity, uint64_t needed, uint32_t stride, bool vertexes, const char *name )` Grows a buffer to the next power of two elements; the binding set is made again
+- function `static bool VK_Particles_StageCollides( const idParticleStage *stage )`
+- function `static void VK_Particles_FillSet( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_Particles_Pass( nvrhi::ICommandList *cmd, void * )`
+- function `void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const particleGen_t *g, int firstVert, int numVerts )` a particle that CreateParticle() just wrote: numVerts vertexes from firstVert of the surface
+- function `void VK_Particles_AddPasses( int tlasPass )` once per frame, in the first 3D view with a TLAS: the collision pass of the particles the front end registered this frame (vk_particles.h)
+- function `void VK_Particles_Init( void )` Particle collisions (vk_particles.cpp)
+- function `void VK_Particles_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_particles.cpp:103:8) vkp`
+- member `bool active` this frame's collision pass is recorded
+- member `bool initialized`
+- member `int frontFrame`
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetDesc setDesc` what the set was made from
+- member `nvrhi::BindingSetHandle set`
+- member `nvrhi::BufferHandle constants` back end
+- member `nvrhi::BufferHandle records`
+- member `nvrhi::BufferHandle samples`
+- member `nvrhi::BufferHandle surfaces`
+- member `nvrhi::BufferHandle vertexes`
+- member `nvrhi::ComputePipelineHandle pipeline`
+- member `nvrhi::ShaderHandle shader`
+- member `std::deque<vkParticleFrontSurface_t> front`
+- member `std::mutex lock` front end: this frame's surfaces (one thread per surface while it adds particles)
+- member `std::unordered_map<const void *, int> frontIndex`
+- member `std::unordered_map<const void *, uint32_t> vertexBase` tri -> first vertex in vertexes
+- member `std::vector<idDrawVert> vertexData`
+- member `std::vector<idVec4> sampleData`
+- member `std::vector<vkParticleRecord_t> recordData`
+- member `std::vector<vkParticleSurface_t> surfaceData`
+- member `uint64_t passSerial` frame that decided about collisions
+- member `uint64_t recordCapacity` elements
+- member `uint64_t sampleCapacity` elements
+- member `uint64_t surfaceCapacity` elements
+- member `uint64_t vertexCapacity` elements
+- member `vkParticleConstants_t frameConstants`
+- cvar `r_vkParticleBounce "0.35"` share of a colliding particle's speed into the surface that it keeps, reversed
+- cvar `r_vkParticleCollisions "1"` particles bounce off the ray tracing world (Vulkan, needs r_vkRayTracing)
+- cvar `r_vkParticleFriction "0.3"` share of a colliding particle's speed along the surface that it loses per bounce
+- cvar `r_vkParticleLift "0.5"` a collided particle stays this share of its size off the surface (at least half a unit)
+- cvar `r_vkParticleMax "65536"` most colliding particles per frame
+- cvar `r_vkParticleMaxBounces "3"` bounces before a particle stops where it hits
+- cvar `r_vkParticleSteps "8"` ray segments along a particle's path (and half the ballistic steps after a bounce)
+- cvar `r_vkParticleStopAtHit "1"` particles of a stage whose material has the particleStopAtHit keyword vanish at their first hit instead of bouncing
+- struct `struct vkParticleConstants_t`
+- member `float[4] vkParticleConstants_t::params` bounce, friction, rest speed, unused
+- member `uint32_t[4] vkParticleConstants_t::counts` particles, most bounces, ballistic steps, unused
+- struct `struct vkParticleFrontSurface_t` a surface the front end registered this frame
+- member `const srfTriangles_t *vkParticleFrontSurface_t::tri`
+- member `int vkParticleFrontSurface_t::segments`
+- member `std::vector<idVec4> vkParticleFrontSurface_t::samples`
+- member `std::vector<vkParticleRecord_t> vkParticleFrontSurface_t::particles` info.x and info.z relative to the surface
+- member `vkParticleSurface_t vkParticleFrontSurface_t::gpu`
+- struct `struct vkParticleRecord_t` GPU records, mirrored in particle_collide.comp
+- member `float[4] vkParticleRecord_t::params` age, lift, segments, trail points (0: one quad, not aimed)
+- member `uint32_t[4] vkParticleRecord_t::info` first vertex, vertex count, first sample, surface
+- struct `struct vkParticleSurface_t`
+- member `float[3][4] vkParticleSurface_t::inverse`
+- member `float[3][4] vkParticleSurface_t::model`
+- member `float[4] vkParticleSurface_t::accel`
+
+## neo/renderer/Vulkan/vk_particles.h (ours)
+
+- constant `const int VK_GAS_STAGE_HIDDEN` left out, the gas shows it instead
+- constant `const int VK_GAS_STAGE_SPRITES` answers of VK_Gas_Stage() and VK_Gas_TakeSmoke(); 0 and up: the gas moves the quads nothing happens to them
+
+## neo/renderer/Vulkan/vk_pathtracer.cpp (ours)
+
+- typedef `typedef struct vkPTConstants_t vkPTConstants_t` std140, mirrors PTConstants in pt_common.glsl
+- typedef `typedef struct vkPTPass_t vkPTPass_t`
+- function `bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in )` after the GI passes: true when the path tracer lights this view (the deferred lighting and the reflection passes are then left out)
+- function `static int VK_PT_UpdateLoad( void )` Slower to come back each time: a room that is too much for the card must not flip between two kinds of lighting.
+- function `static nvrhi::BufferHandle VK_PT_Reservoirs( const char *name, int bytes )`
+- function `static nvrhi::IBindingSet *VK_PT_Set( int pass, int variant )`
+- function `static void VK_PT_Common( nvrhi::BindingSetDesc &d, bool scene )`
+- function `static void VK_PT_Dispatch( nvrhi::ICommandList *cmd, int pass, int variant, bool bindless, const void *push, int pushBytes )`
+- function `static void VK_PT_EnsurePaths( void )` 64 bytes per pixel, 127 MB at 1080p, that only its users pay for
+- function `static void VK_PT_EnsureTargets( void )`
+- function `static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d )`
+- function `static void VK_PT_ForgetSets( void )`
+- function `static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_PT_SetupPass( int index, const char *shader, bool bindless, int pushBytes )`
+- function `void VK_PT_Init( void )` after VK_GI_Init
+- function `void VK_PT_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_pathtracer.cpp:184:8) vkpt`
+- variable `static struct vkPTLoad_t vkptLoad`
+- member `bool denoise`
+- member `bool historyDenoised`
+- member `bool historyReused`
+- member `bool initialized`
+- member `bool reuse`
+- member `float[3][4] prevInvRows` of the last path traced frame
+- member `float[4] prevViewOrigin` of the last path traced frame
+- member `float[4] prevW0` of the last path traced frame
+- member `int cur`
+- member `int height`
+- member `int historyHeight`
+- member `int historyWidth`
+- member `int iterations`
+- member `int targetHeight`
+- member `int targetWidth`
+- member `int width`
+- member `nvrhi::BufferHandle constants`
+- member `nvrhi::BufferHandle resInitial` render resolution targets (window size)
+- member `nvrhi::BufferHandle[2] paths` while r_vkPTReuse is on
+- member `nvrhi::BufferHandle[2] resFinal` render resolution targets (window size)
+- member `nvrhi::TextureHandle accD`
+- member `nvrhi::TextureHandle accS`
+- member `nvrhi::TextureHandle noisyD`
+- member `nvrhi::TextureHandle noisyS`
+- member `nvrhi::TextureHandle[2] guide`
+- member `nvrhi::TextureHandle[2] histD`
+- member `nvrhi::TextureHandle[2] histS`
+- member `nvrhi::TextureHandle[2] length`
+- member `nvrhi::TextureHandle[2] moments`
+- member `nvrhi::TextureHandle[2] pingD`
+- member `nvrhi::TextureHandle[2] pingS`
+- member `uint64_t historySerial` history
+- member `vkPTConstants_t frameConstants`
+- member `vkPTPass_t[8] passes`
+- member `vkPathTracerInputs_t in` this view (main thread -> recording thread)
+- constant `PTP_ATROUS = 6` variant: iteration * 2 + parity
+- constant `PTP_COMPOSE = 7` variant: final source * 2 + parity
+- constant `PTP_COUNT = 8`
+- constant `PTP_RESTIR = 0`
+- constant `PTP_REUSE_SPATIAL = 4`
+- constant `PTP_REUSE_TRACE = 3` these two instead of PTP_TRACE
+- constant `PTP_SPATIAL = 1`
+- constant `PTP_TEMPORAL = 5`
+- constant `PTP_TRACE = 2`
+- constant `const int VK_PT_PATH_BYTES`
+- constant `const uint32_t VK_PT_CACHE`
+- constant `const uint32_t VK_PT_DENOISE_HISTORY`
+- constant `const uint32_t VK_PT_HISTORY`
+- constant `const uint32_t VK_PT_REUSE_ASK`
+- constant `const uint32_t VK_PT_REUSE_REPLAY` REUSE_* in pt_reuse_common.glsl, and the size of a PackedPath
+- constant `const uint32_t VK_PT_REUSE_SPATIAL`
+- constant `const uint32_t VK_PT_REUSE_TEMPORAL`
+- constant `const uint32_t VK_PT_SPATIAL`
+- constant `const uint32_t VK_PT_TEMPORAL`
+- constant `const uint32_t VK_PT_VOLUMES`
+- constant `static const int VK_PT_LOAD_OFF` 0 = as set, 1 and 2 = fewer samples, 3 = the normal lighting
+- constant `static const int VK_PT_MAX_ITERATIONS`
+- constant `static const int VK_PT_VARIANTS`
+- cvar `r_vkPTAuto "1"` path tracing uses fewer samples while the GPU needs more than 90% of r_vkPTAutoMs per frame, and hands over to the normal lighting when that isn't enough
+- cvar `r_vkPTAutoMs "16.6"` GPU time per frame that r_vkPTAuto aims for
+- cvar `r_vkPTBounces "1"` indirect bounces before the radiance cache ends a path
+- cvar `r_vkPTCache "1"` end paths at the world radiance cache where it has radiance
+- cvar `r_vkPTCandidates "8"` light candidates per pixel (ReSTIR)
+- cvar `r_vkPTDenoise "1"` denoise the path traced lighting (0 shows the raw samples)
+- cvar `r_vkPTDiffuseAlpha "0.05"` least share of a new frame in the diffuse history
+- cvar `r_vkPTFilterIterations "4"` a-trous filter iterations of the denoiser
+- cvar `r_vkPTHistory "20"` most samples a reused reservoir keeps, in multiples of this frame's candidates
+- cvar `r_vkPTHistoryFrames "32"` most frames the denoiser accumulates
+- cvar `r_vkPTPhiLuminance "4"` denoiser luminance edge stopping (standard deviations)
+- cvar `r_vkPTPhiNormal "128"` denoiser normal edge stopping (power of N.N)
+- cvar `r_vkPTRayLength "4096"` length of the indirect rays (world units)
+- cvar `r_vkPTReuse "1"` pixels share the paths of their bounce light: 0 = each keeps its own, 1 = all but smooth reflections and near hits (ReSTIR GI), 2 = all (ReSTIR PT)
+- cvar `r_vkPTReuseCheck "4"` path reuse: every this many frames a ray checks that a kept path's hit is still there
+- cvar `r_vkPTReuseDistance "8"` path reuse: hits nearer than this are traced again instead of shared (world units)
+- cvar `r_vkPTReuseHistory "10"` path reuse: a kept path counts as at most this many new ones; more = less noise, slower to follow changes
+- cvar `r_vkPTReuseNeighbors "3"` path reuse: neighbors whose paths a pixel looks at, 0 = none
+- cvar `r_vkPTReuseRadius "20"` path reuse: how far away the neighbors may be (pixels)
+- cvar `r_vkPTReuseRays "1"` path reuse: ask with rays which neighbors see the chosen path; 0 = assume all do, faster, corners get a little too dark
+- cvar `r_vkPTReuseRoughness "0.25"` path reuse: reflections of smoother surfaces are traced again instead of sharing a hit
+- cvar `r_vkPTReuseTemporal "1"` path reuse: keep good paths from the last frames
+- cvar `r_vkPTSpatial "1"` spatial reuse of the light reservoirs
+- cvar `r_vkPTSpatialRadius "16"` radius of the spatial reuse (pixels)
+- cvar `r_vkPTSpatialSamples "4"` neighbors merged by the spatial reuse
+- cvar `r_vkPTSpecularAlpha "0.1"` least share of a new frame in the specular history (rough surfaces)
+- cvar `r_vkPTTemporal "1"` temporal reuse of the light reservoirs
+- cvar `r_vkPathTracing "0"` path trace the main view's lighting (ReSTIR direct light, indirect bounces, own denoiser; Vulkan, needs r_vkGI)
+- struct `struct vkPTConstants_t` std140, mirrors PTConstants in pt_common.glsl
+- member `float[3][4] vkPTConstants_t::prevInvRows`
+- member `float[4] vkPTConstants_t::denoise`
+- member `float[4] vkPTConstants_t::params2`
+- member `float[4] vkPTConstants_t::prevViewOrigin`
+- member `float[4] vkPTConstants_t::prevW0`
+- member `float[4] vkPTConstants_t::reuse2`
+- member `uint32_t[4] vkPTConstants_t::denoise2`
+- member `uint32_t[4] vkPTConstants_t::params`
+- member `uint32_t[4] vkPTConstants_t::reuse`
+- struct `struct vkPTLoad_t`
+- member `float vkPTLoad_t::ms`
+- member `int vkPTLoad_t::frames` since the last step
+- member `int vkPTLoad_t::load`
+- member `int vkPTLoad_t::wait` frames of normal lighting before the next try
+- struct `struct vkPTPass_t`
+- member `bool vkPTPass_t::bindless`
+- member `const char *vkPTPass_t::shader`
+- member `int vkPTPass_t::pushBytes`
+- member `nvrhi::BindingLayoutHandle vkPTPass_t::layout`
+- member `nvrhi::BindingSetDesc[12] vkPTPass_t::setDescs`
+- member `nvrhi::BindingSetHandle[12] vkPTPass_t::sets`
+- member `nvrhi::ComputePipelineHandle vkPTPass_t::pipeline`
+
+## neo/renderer/Vulkan/vk_poseclusters.cpp (ours)
+
+- function `bool VK_PoseClusters_Use( const srfTriangles_t *tri, int lod, const uint32_t *indexes, uint32_t numIndexes, uint64_t poseKey, uint64_t version, uint32_t firstVertex, vkGpuGeometry_t &g )` tri: posed on the graphics card, its vertexes kept at firstVertex. poseKey and version name the pose, indexes is the kept list that all models with this mesh id and level share. False = no clusters (yet), draw it whole.
+- function `nvrhi::IBuffer *VK_PoseClusters_Bounds( void )` The culling shader binds it in every frame, so there is one even if nothing animated was ever in view
+- function `static void VK_PoseClusters_Collect( void )`
+- function `static void VK_PoseClusters_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride )`
+- function `static void VK_PoseClusters_Retire( const vkPoseMesh_t &mesh )`
+- function `static void VK_PoseClusters_StopThread( void )`
+- function `static void VK_PoseClusters_Thread( void )` Must not use common, idStr or the frame memory
+- function `void VK_PoseClusters_BeginView( void )`
+- function `void VK_PoseClusters_Clear( void )` The index lists the clusters were made from are thrown away (vk_scene.cpp). Work under way is recognized by its ticket.
+- function `void VK_PoseClusters_Init( void )`
+- function `void VK_PoseClusters_PrepareView( nvrhi::IBuffer *dynamicVertices )` The view's buffers exist and it will be drawn
+- function `void VK_PoseClusters_Record( nvrhi::ICommandList *cmd )` In the scene upload pass, after skin.comp
+- function `void VK_PoseClusters_Shutdown( void )` The GPU scene's pools are gone or about to go
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_poseclusters.cpp:108:8) vkpc`
+- variable `static vkPoseThread_s vkpcThread`
+- member `bool initialized`
+- member `bool ready`
+- member `idVkRangeAllocator alloc`
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetDesc setDesc` what the set was made from
+- member `nvrhi::BindingSetHandle set`
+- member `nvrhi::BufferHandle bounds`
+- member `nvrhi::BufferHandle chunks`
+- member `nvrhi::BufferHandle jobs`
+- member `nvrhi::ComputePipelineHandle pipeline`
+- member `nvrhi::ShaderHandle shader`
+- member `std::unordered_map<uint64_t, vkPoseKept_t> kept` the key of the kept pose
+- member `std::unordered_map<uint64_t, vkPoseMesh_t> meshes` ( mesh id, level )
+- member `std::vector<vkPoseChunk_t> viewChunks`
+- member `std::vector<vkPoseCommit_t> viewCommits`
+- member `std::vector<vkPoseJob_t> viewJobs`
+- member `std::vector<vkPoseOld_t> old`
+- member `uint32_t capacity`
+- member `uint32_t missing`
+- member `uint32_t nextTicket`
+- member `uint64_t requestSerial`
+- member `uint64_t sweepSerial`
+- constant `const uint32_t VKPC_GROUPS_PER_ROW`
+- constant `const uint32_t VKPC_MAX_BOUNDS` 32 MB; monsters beyond that are drawn whole
+- constant `const uint64_t VKPC_FRAMES_IN_FLIGHT`
+- constant `const uint64_t VKPC_MESH_FRAMES` the same for the cluster list of a kind
+- constant `const uint64_t VKPC_POSE_FRAMES` a monster out of view this long gives its bounds back
+- cvar `r_vkPoseClusters "1"` skip the parts of animated models that face away, are off screen or hidden (needs r_vkKeepPoses 1); 0 = draw them whole
+- struct `struct vkPoseBounds_t` mirrored in scene.glsl (PosedBounds)
+- member `float[4] vkPoseBounds_t::cone`
+- member `float[4] vkPoseBounds_t::sphere`
+- struct `struct vkPoseBuild_t`
+- member `std::vector<idDrawVert> vkPoseBuild_t::verts`
+- member `std::vector<uint32_t> vkPoseBuild_t::indexes`
+- member `uint32_t vkPoseBuild_t::ticket`
+- member `uint64_t vkPoseBuild_t::key`
+- member `vkMeshletData_t vkPoseBuild_t::data`
+- struct `struct vkPoseChunk_t`
+- member `uint32_t vkPoseChunk_t::firstCluster`
+- member `uint32_t vkPoseChunk_t::job`
+- struct `struct vkPoseCommit_t`
+- member `uint64_t vkPoseCommit_t::key`
+- member `uint64_t vkPoseCommit_t::version`
+- struct `struct vkPoseJob_t`
+- member `uint32_t vkPoseJob_t::firstBounds`
+- member `uint32_t vkPoseJob_t::firstMeshlet`
+- member `uint32_t vkPoseJob_t::firstVertex`
+- member `uint32_t vkPoseJob_t::numClusters`
+- struct `struct vkPoseKept_t`
+- member `uint32_t vkPoseKept_t::ticket` of the cluster list
+- member `uint64_t vkPoseKept_t::lastSerial`
+- member `uint64_t vkPoseKept_t::version` of the pose the bounds are from, 0 = none
+- member `vkRange_t vkPoseKept_t::range`
+- struct `struct vkPoseMesh_t`
+- member `bool vkPoseMesh_t::failed` no room in the pools
+- member `bool vkPoseMesh_t::ready`
+- member `uint32_t vkPoseMesh_t::ticket`
+- member `uint64_t vkPoseMesh_t::lastSerial`
+- member `vkMeshletRanges_t vkPoseMesh_t::ranges`
+- struct `struct vkPoseOld_t`
+- member `uint64_t vkPoseOld_t::serial`
+- member `vkMeshletRanges_t vkPoseOld_t::ranges`
+- struct `struct vkPosePush_t`
+- member `uint32_t vkPosePush_t::groupsPerRow`
+- member `uint32_t vkPosePush_t::numChunks`
+- struct `struct vkPoseThread_s`
+- member `bool vkPoseThread_s::quit`
+- member `std::condition_variable vkPoseThread_s::wake`
+- member `std::deque<vkPoseBuild_t *> vkPoseThread_s::todo`
+- member `std::mutex vkPoseThread_s::lock`
+- member `std::thread vkPoseThread_s::thread`
+- member `std::vector<vkPoseBuild_t *> vkPoseThread_s::done`
+
+## neo/renderer/Vulkan/vk_post.cpp (ours)
+
+- typedef `typedef struct vkBloomParms_t vkBloomParms_t` push constants of the bloom passes (post_bloom_down / up)
+- typedef `typedef struct vkHalfParms_t vkHalfParms_t` push constants of the half resolution passes
+- typedef `typedef struct vkPostConstants_t vkPostConstants_t` std140, mirrors PostConstants in post_common.glsl
+- typedef `typedef struct vkPostPass_t vkPostPass_t`
+- function `bool VK_Post_Active( void )`
+- function `bool VK_Post_BeginView( const viewDef_t *view, bool historyView )` before the view's passes: true when the view goes through the post chain. Then the view is drawn at render resolution into VK_Post_SceneRect() and its projection matrix carries this frame's jitter.
+- function `float VK_Look_Value( const viewDef_t *view, float value, float former )` a dark look cvar as this view's level shows it. former = its value before the dark look
+- function `nvrhi::ITexture *VK_Post_TonedView( int[4] rect )` this frame's tone mapped 3D view, NULL = none
+- function `static float VK_Look_Contrast( const viewDef_t *view )`
+- function `static float VK_Look_Exposure( const viewDef_t *view )`
+- function `static float VK_Look_Peace( const viewDef_t *view )` 0 = the dark look as set, 1 = the former look
+- function `static float VK_Post_Halton( int index, int base )`
+- function `static nvrhi::IBindingSet *VK_Post_Set( int pass, int level )`
+- function `static nvrhi::ITexture *VK_Post_Image( void )` The input of the exposure, bloom, god ray and tone map passes: the depth of field's output, or the above
+- function `static nvrhi::ITexture *VK_Post_PreDofImage( void )` The input of the depth of field: motion blur's output, or the TAA output
+- function `static nvrhi::TextureSubresourceSet VK_Post_Mip( int mip )`
+- function `static vkHalfParms_t VK_Post_HalfParms( void )` The half resolution area of the view and its share of a half resolution texture
+- function `static void VK_Post_BloomLevel( int level, int *texW, int *texH, int *usedW, int *usedH )` Size of a bloom mip level's texture, and the part of it this view uses
+- function `static void VK_Post_Common( nvrhi::BindingSetDesc &d, int pushBytes )`
+- function `static void VK_Post_Dispatch( nvrhi::ICommandList *cmd, int pass, int level, int width, int height, int groupSize, const void *push, int pushBytes )`
+- function `static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA )` Made when an effect is first turned on
+- function `static void VK_Post_EnsureTargets( void )`
+- function `static void VK_Post_Fill( int pass, int level, nvrhi::BindingSetDesc &d )`
+- function `static void VK_Post_FindShaftSources( const viewDef_t *view )` The lights that throw god rays this view: the brightest ones whose origin is in the view frustum (parallel lights: their origin is 100000 units along their direction, so the sun projects to its place)
+- function `static void VK_Post_ForgetSets( void )`
+- function `static void VK_Post_LevelTint( const idStr &map, float[3] tint )` Brightness neutral: it moves the hue of the shadows, not how dark they are
+- function `static void VK_Post_SceneItems( nvrhi::BindingSetDesc &d )` What the depth of field and god ray passes read of the visibility buffer (post_scene.glsl)
+- function `static void VK_Post_SetupPass( int index, const char *shader, int pushBytes )`
+- function `void VK_Look_Shine( const viewDef_t *view, float[4] shine )` The eye adaptation is left out: its value is only on the graphics card, and in a dark room it is at its maximum.
+- function `void VK_Post_Init( void )` Resolve and post-processing (vk_post.cpp)
+- function `void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit )` after all of the view's surfaces: temporal upscale and the post chain into the view's area
+- function `void VK_Post_SceneRect( int[4] rect )` top down, in the window framebuffer
+- function `void VK_Post_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_post.cpp:238:8) vkpp`
+- member `bool active` this view
+- member `bool cinematicDof`
+- member `bool clearExposure`
+- member `bool clearFocus`
+- member `bool haveHistory` history
+- member `bool initialized`
+- member `bool level` the view shows a level, not a menu's model
+- member `bool useBlur` motion blur runs: later passes read its output
+- member `bool useDof`
+- member `bool useEdgeAA`
+- member `bool useShafts`
+- member `float[2] jitter` render uv, top down
+- member `float[2] prevJitter`
+- member `float[4] fear`
+- member `float[4] mood`
+- member `float[4][4] shaftColor`
+- member `float[4][4] shaftSource`
+- member `int bloomLevels`
+- member `int current` history[current] is written this frame
+- member `int jitterIndex`
+- member `int lastTime`
+- member `int numShaftSources`
+- member `int targetHeight`
+- member `int targetWidth`
+- member `int[2] historyOut`
+- member `int[4] outRect` top down
+- member `int[4] sceneRect` top down
+- member `int[4] tonedRect`
+- member `nvrhi::BindingLayoutHandle finalLayout`
+- member `nvrhi::BindingSetDesc finalSetDesc`
+- member `nvrhi::BindingSetHandle finalSet`
+- member `nvrhi::BufferHandle constants`
+- member `nvrhi::BufferHandle exposure`
+- member `nvrhi::BufferHandle focus`
+- member `nvrhi::GraphicsPipelineHandle finalPipeline`
+- member `nvrhi::IFramebuffer *finalPipelineFor`
+- member `nvrhi::ShaderHandle finalPS` final pass (graphics, into the window framebuffer)
+- member `nvrhi::ShaderHandle finalVS` final pass (graphics, into the window framebuffer)
+- member `nvrhi::TextureHandle bloomDown` output resolution targets (window size)
+- member `nvrhi::TextureHandle bloomUp` output resolution targets (window size)
+- member `nvrhi::TextureHandle blurred` output resolution targets (window size)
+- member `nvrhi::TextureHandle dofBlur` made the first time each effect runs (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays, 16 MB for edge AA)
+- member `nvrhi::TextureHandle dofHalf` made the first time each effect runs (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays, 16 MB for edge AA)
+- member `nvrhi::TextureHandle dofOut` made the first time each effect runs (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays, 16 MB for edge AA)
+- member `nvrhi::TextureHandle edgeOut` made the first time each effect runs (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays, 16 MB for edge AA)
+- member `nvrhi::TextureHandle shaftMask` made the first time each effect runs (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays, 16 MB for edge AA)
+- member `nvrhi::TextureHandle shafts` made the first time each effect runs (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays, 16 MB for edge AA)
+- member `nvrhi::TextureHandle toned` output resolution targets (window size)
+- member `nvrhi::TextureHandle[2] history` output resolution targets (window size)
+- member `uint64_t historySerial` frame that wrote history[current ^ 1]
+- member `uint64_t tonedSerial` the frame that toned belongs to
+- member `vkPostPass_t[13] passes`
+- constant `PP_BLOOM_DOWN = 3` one set per level
+- constant `PP_BLOOM_UP = 4` one set per level
+- constant `PP_COUNT = 13`
+- constant `PP_DOF_BLUR = 8`
+- constant `PP_DOF_COC = 7`
+- constant `PP_DOF_COMPOSITE = 9`
+- constant `PP_DOF_FOCUS = 6`
+- constant `PP_EDGE_AA = 12`
+- constant `PP_EXPOSURE = 2`
+- constant `PP_MOTION_BLUR = 1`
+- constant `PP_SHAFTS = 11`
+- constant `PP_SHAFT_MASK = 10`
+- constant `PP_TAA = 0`
+- constant `PP_TONEMAP = 5`
+- constant `static const int VK_POST_BLOOM_MIPS`
+- constant `static const int VK_POST_MAX_SHAFT_SOURCES`
+- cvar `r_vkAutoExposure "0"` eye adaptation to the scene's average luminance
+- cvar `r_vkBloom "0.15"` bloom intensity (0 = off)
+- cvar `r_vkBloomKnee "0.3"` softness of the bloom threshold
+- cvar `r_vkBloomThreshold "0.8"` brightness where bloom starts
+- cvar `r_vkChromaticAberration "0"` chromatic aberration strength
+- cvar `r_vkCinematicDOF "1"` depth of field in cutscenes only (about 0.4 ms there, nothing during play); r_vkDOF turns it on everywhere
+- cvar `r_vkContrast "1.35"` contrast after tone mapping: above 1, dark grey falls to black
+- cvar `r_vkDOF "0"` bokeh depth of field (Vulkan): auto focus on what the crosshair is on, or r_vkDOFFocusDistance
+- cvar `r_vkDOFBokeh "4"` depth of field: how much bright highlights stand out as bokeh discs (0 = plain blur)
+- cvar `r_vkDOFBokehThreshold "0.8"` depth of field: brightness above which highlights form bokeh discs
+- cvar `r_vkDOFFocusDistance "0"` depth of field focus distance in world units (0 = auto focus)
+- cvar `r_vkDOFFocusRange "96"` depth of field: world units around the focus that stay sharp
+- cvar `r_vkDOFFocusSpeed "4"` depth of field: auto focus speed (per second)
+- cvar `r_vkDOFMaxBlur "16"` depth of field: largest blur radius in pixels at 1080p (scaled with the resolution)
+- cvar `r_vkDOFStrength "0.5"` depth of field: aperture (how fast the blur grows away from the focus)
+- cvar `r_vkDarkShine "1"` keeps the shine of blood and glass visible in dark levels: 0 = only as much as the dark room gives, 1 = full
+- cvar `r_vkEdgeAA "0"` post-process edge anti-aliasing after the tone map (on top of, or instead of, r_vkTAA)
+- cvar `r_vkEdgeAAMinContrast "0.04"` edge AA: smallest contrast that counts as an edge (keeps dark noise out)
+- cvar `r_vkEdgeAASubpixel "0.75"` edge AA: softening of single pixel details (0 = edges only)
+- cvar `r_vkEdgeAAThreshold "0.125"` edge AA: local contrast (share of the brightest neighbor) that counts as an edge (lower = more edges)
+- cvar `r_vkExposure "0.8"` manual exposure (scale before tone mapping): lower = darker
+- cvar `r_vkExposureKey "0.25"` average luminance auto exposure aims for
+- cvar `r_vkExposureMax "1"` largest auto exposure (above 1 brightens dark scenes)
+- cvar `r_vkExposureMin "0.5"` smallest auto exposure
+- cvar `r_vkExposureSpeed "1.5"` auto exposure adaptation speed (per second)
+- cvar `r_vkFear "0"` internal: how afraid the player is right now
+- cvar `r_vkFearEffects "0.6"` colours drain and the edges close in when you are badly hurt or something is right on you: 0 = off, 1 = strong
+- cvar `r_vkFilmGrain "0"` film grain strength
+- cvar `r_vkGodRays "0.4"` screen space crepuscular rays from the brightest lights on screen (0 = off)
+- cvar `r_vkGodRaysDecay "0.96"` god rays: fade per sample along a ray (lower = shorter rays)
+- cvar `r_vkGodRaysLength "0.8"` god rays: share of the way to the light a pixel looks for glow
+- cvar `r_vkGodRaysSamples "48"` god rays: samples per ray
+- cvar `r_vkGodRaysSources "4"` god rays: most lights that throw rays at once
+- cvar `r_vkGodRaysThreshold "0.6"` god rays: brightness of a glow (emissive surface, sky) where it starts to throw rays
+- cvar `r_vkLevelTint "1"` colour of the shadows by level (cold in Delta Labs, sickly in the recycling plant, red in hell): 0 = off
+- cvar `r_vkLookVersion "0"` internal: version of the default look settings this config was moved to
+- cvar `r_vkMotionBlur "0.5"` motion blur shutter (share of a frame's motion, 0 = off)
+- cvar `r_vkMotionBlurMax "32"` longest motion blur streak in output pixels
+- cvar `r_vkMotionBlurSamples "12"` motion blur samples per pixel
+- cvar `r_vkPeace "0"` internal: 1 = before the invasion, falls to 0 when it begins
+- cvar `r_vkPeaceLight "0.5"` brightness of Mars City and Mars City Underground until the invasion: 0 = as dark as the other levels, 0.5 = half way, 1 = as bright as before the dark look
+- cvar `r_vkPost "1"` temporal upscaling and post-processing of the main 3D view (Vulkan)
+- cvar `r_vkSaturation "1"` color saturation after tone mapping
+- cvar `r_vkSharpen "0.2"` contrast adaptive sharpening (0 = off)
+- cvar `r_vkTAA "1"` temporal anti-aliasing and upscaling (jittered frames accumulated); 0 = spatial upscale only
+- cvar `r_vkTAAFeedback "0.1"` share of the new frame in the temporal accumulation (smaller = smoother, more ghosting)
+- cvar `r_vkToneMap "2"` tone mapping: 0 = clamp, 1 = ACES filmic (brighter mid tones), 2 = Doom 3 (unchanged below r_vkToneMapKnee, highlights rolled off)
+- cvar `r_vkToneMapKnee "0.8"` r_vkToneMap 2: brightness where the highlight roll off starts
+- cvar `r_vkVignette "0"` vignette strength
+- struct `struct vkBloomParms_t` push constants of the bloom passes (post_bloom_down / up)
+- member `float[2] vkBloomParms_t::sourceScale`
+- member `float[2] vkBloomParms_t::sourceTexel`
+- member `int32_t vkBloomParms_t::level`
+- member `int32_t vkBloomParms_t::pad`
+- member `int32_t[2] vkBloomParms_t::destSize`
+- struct `struct vkHalfParms_t` push constants of the half resolution passes
+- member `float[2] vkHalfParms_t::halfScale` half uv to texture uv
+- member `float[2] vkHalfParms_t::halfTexel`
+- member `float[2] vkHalfParms_t::pad`
+- member `int32_t[2] vkHalfParms_t::halfSize` used area
+- struct `struct vkPostConstants_t` std140, mirrors PostConstants in post_common.glsl
+- member `float[4] vkPostConstants_t::bloom`
+- member `float[4] vkPostConstants_t::dof` on, manual focus distance, in focus range, strength
+- member `float[4] vkPostConstants_t::dof2` largest blur (output pixels), highlight boost, highlight threshold, focus adaptation
+- member `float[4] vkPostConstants_t::edgeAA` on, threshold, smallest contrast, sub pixel
+- member `float[4] vkPostConstants_t::exposure`
+- member `float[4] vkPostConstants_t::exposure2`
+- member `float[4] vkPostConstants_t::fear` fear, heart beat, time
+- member `float[4] vkPostConstants_t::film`
+- member `float[4] vkPostConstants_t::jitter`
+- member `float[4] vkPostConstants_t::lens`
+- member `float[4] vkPostConstants_t::mood` tint, on
+- member `float[4] vkPostConstants_t::motionBlur`
+- member `float[4] vkPostConstants_t::shafts` intensity, sources, threshold, decay
+- member `float[4] vkPostConstants_t::shafts2` samples, length
+- member `float[4] vkPostConstants_t::sizes`
+- member `float[4] vkPostConstants_t::taa`
+- member `float[4][4] vkPostConstants_t::shaftColor` tint
+- member `float[4][4] vkPostConstants_t::shaftSource` uv, reach, fade
+- member `int32_t[4] vkPostConstants_t::outRect`
+- member `int32_t[4] vkPostConstants_t::sceneRect`
+- struct `struct vkPostPass_t`
+- member `const char *vkPostPass_t::shader`
+- member `int vkPostPass_t::pushBytes`
+- member `nvrhi::BindingLayoutHandle vkPostPass_t::layout`
+- member `nvrhi::BindingSetDesc[6] vkPostPass_t::setDescs`
+- member `nvrhi::BindingSetHandle[6] vkPostPass_t::sets`
+- member `nvrhi::ComputePipelineHandle vkPostPass_t::pipeline`
+
+## neo/renderer/Vulkan/vk_rayqueries.cpp (ours)
+
+- typedef `typedef struct vkQueuedRay_t vkQueuedRay_t`
+- typedef `typedef struct vkRayAnswer_t vkRayAnswer_t`
+- typedef `typedef struct vkRayRequest_t vkRayRequest_t` GPU records, mirrored in ray_query.comp
+- typedef `typedef struct vkRayResult_t vkRayResult_t`
+- typedef `typedef struct vkRaySlot_t vkRaySlot_t`
+- function `int VK_RayQuery_Result( int ticket, gpuRayResult_t *result )`
+- function `int VK_RayQuery_Submit( const float[3] start, const float[3] end, int flags )` rays against the main view's ray tracing world, answered a frame or two later (vk_rayqueries.cpp, idCommon::FT_GpuRayQuery). Any thread.
+- function `static void VK_RayQueries_Collect( vkRaySlot_t &s )` A finished batch's answers into the table (lock held)
+- function `static void VK_RayQueries_Pass( nvrhi::ICommandList *cmd, void *data )`
+- function `static void VK_RayQueries_Poll( void )` Collects every finished batch without waiting, and ages the answers and the queue (lock held)
+- function `static void VK_RayQueries_Test_f( const idCmdArgs &args )` A ray along the view, its answer printed when it arrives
+- function `void VK_RayQueries_AddPasses( int tlasPass )` once per frame, in the first 3D view with a TLAS: the batch of queued rays
+- function `void VK_RayQueries_AfterExecute( void )` After the view's graph was submitted: the batch is finished when the graphics queue passes this point
+- function `void VK_RayQueries_Init( void )` Batched gameplay ray queries (vk_rayqueries.cpp)
+- function `void VK_RayQueries_Shutdown( void )`
+- variable `static struct vkRayQueryState_t vkrq` type
+- constant `static const int VK_RAY_KEEP_FRAMES` answers and queued rays live this long
+- constant `static const int VK_RAY_SLOTS` batches in flight
+- constant `static const int VK_RAY_TICKET_MASK`
+- cvar `r_vkRayQueries "1"` answer GPU ray queries of the game and engine (Vulkan, needs ray tracing)
+- cvar `r_vkRayQueryMax "8192"` most GPU ray queries per frame, the rest wait for the next frame
+- command `testGpuRay = VK_RayQueries_Test_f` queues a GPU ray query along the view and prints its answer
+- struct `struct vkQueuedRay_t`
+- member `float vkQueuedRay_t::length` start -> end, for the fraction
+- member `int vkQueuedRay_t::ticket`
+- member `uint64_t vkQueuedRay_t::serial` frame it was queued in
+- member `vkRayRequest_t vkQueuedRay_t::request`
+- struct `struct vkRayAnswer_t`
+- member `gpuRayResult_t vkRayAnswer_t::result`
+- member `int vkRayAnswer_t::materialIndex` answers are collected by the back end, which may run on the render thread while the game parses decls; the material is looked up by the caller of VK_RayQuery_Result() -1 none
+- member `uint64_t vkRayAnswer_t::serial` frame it was answered in
+- struct `struct vkRayQueryState_t` type a named type (was anonymous): MSVC gave this and vk_relief.cpp's anonymous vkrq one shared constructor, which never built the answers map (crash in VK_RayQueries_Poll)
+- member `bool vkRayQueryState_t::initialized`
+- member `idList<int> vkRayQueryState_t::testTickets` testGpuRay
+- member `int vkRayQueryState_t::nextTicket`
+- member `int vkRayQueryState_t::recordSlot` the batch recorded this frame, -1 none
+- member `nvrhi::BindingLayoutHandle vkRayQueryState_t::layout`
+- member `nvrhi::BufferHandle vkRayQueryState_t::constants`
+- member `nvrhi::ComputePipelineHandle vkRayQueryState_t::pipeline`
+- member `nvrhi::ShaderHandle vkRayQueryState_t::shader`
+- member `std::mutex vkRayQueryState_t::lock` the queue, the answers and the ticket counter
+- member `std::unordered_map<int, uint64_t> vkRayQueryState_t::inFlight` tickets recorded into a batch
+- member `std::unordered_map<int, vkRayAnswer_t> vkRayQueryState_t::answers`
+- member `std::vector<vkQueuedRay_t> vkRayQueryState_t::queued`
+- member `uint64_t vkRayQueryState_t::passSerial`
+- member `uint64_t vkRayQueryState_t::serial` the back end's frame serial, for ageing
+- member `vkRaySlot_t[4] vkRayQueryState_t::slots`
+- struct `struct vkRayRequest_t` GPU records, mirrored in ray_query.comp
+- member `float[4] vkRayRequest_t::dir` unit direction, length
+- member `float[4] vkRayRequest_t::start`
+- member `uint32_t[4] vkRayRequest_t::info` ray mask
+- struct `struct vkRayResult_t`
+- member `float[4] vkRayResult_t::normal` facing the ray, 1 = front
+- member `float[4] vkRayResult_t::point` position, distance (-1: no hit)
+- member `uint32_t[4] vkRayResult_t::ids` instance, material, entity + 1, triangle
+- struct `struct vkRaySlot_t`
+- member `bool vkRaySlot_t::busy` recorded, answers not read yet
+- member `bool vkRaySlot_t::submitted` the event query is set
+- member `nvrhi::BindingSetDesc vkRaySlot_t::setDesc` what the set was made from
+- member `nvrhi::BindingSetHandle vkRaySlot_t::set`
+- member `nvrhi::BufferHandle vkRaySlot_t::readback`
+- member `nvrhi::BufferHandle vkRaySlot_t::requests`
+- member `nvrhi::BufferHandle vkRaySlot_t::results`
+- member `nvrhi::EventQueryHandle vkRaySlot_t::query`
+- member `std::vector<vkQueuedRay_t> vkRaySlot_t::rays`
+- member `uint32_t vkRaySlot_t::capacity`
+
+## neo/renderer/Vulkan/vk_raytrace.cpp (ours)
+
+- typedef `typedef struct vkBlasBuild_t vkBlasBuild_t`
+- typedef `typedef struct vkDynamicBlas_t vkDynamicBlas_t`
+- typedef `typedef struct vkRefitBlas_t vkRefitBlas_t` the refittable BLAS of an animated entity surface
+- function `bool VK_RT_ReplaceStaticBlas( int key, nvrhi::rt::IAccelStruct *from, nvrhi::rt::IAccelStruct *to )` The compacted copy takes the place of the structure it was made from, unless the slot was freed (or freed and used again) while the size was on its way back from the GPU
+- function `int VK_RT_AddPasses( int scenePass )` adds the BLAS and TLAS build passes of this view; returns the TLAS pass (-1: no TLAS this frame)
+- function `nvrhi::rt::IAccelStruct *VK_RT_TLAS( void )` null until the first build
+- function `static nvrhi::rt::GeometryDesc VK_BlasGeometry( const vkGpuGeometry_t &geo, bool opaque )`
+- function `static nvrhi::rt::IAccelStruct *VK_DynamicBlas( const vkGpuGeometry_t &geo )` A BLAS of the frame slot's pool big enough for this geometry (each one is used once per frame) one pool per power of two size. With a single list, a large body moving through the positions left a BLAS of its size at each of them, and every change of order made new ones.
+- function `static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, const vkGpuGeometry_t &geo )` This frame slot's BLAS of an animated entity surface, refit when the topology is the one it was built with, else built anew. Another view of the same frame reuses it as is (same pose). NULL when r_vkBlasRefit is off, so the caller uses the per frame pool.
+- function `static nvrhi::rt::IAccelStruct *VK_StaticBlas( int slot, const vkGpuGeometry_t &geo, bool opaque )`
+- function `static uint32_t VK_RoundUpPow2( uint32_t v )`
+- function `static void VK_BlasPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_EvictRefitBlas( void )` The BLASes of entities that left the view (or died and settled) for a few frames are dropped; NVRHI keeps each alive until the command lists that use it have finished
+- function `static void VK_RT_DropStaticBlas( int key )` The slot's BLAS is built anew at its next use. Views of this frame that were set up already still point to the old one.
+- function `static void VK_TlasPass( nvrhi::ICommandList *cmd, void * )`
+- function `void VK_RT_FreeSlot( int slot )` the vertex cache freed a static geometry slot: its BLAS goes once the GPU can't use it anymore
+- function `void VK_RT_Init( void )`
+- function `void VK_RT_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_raytrace.cpp:110:8) vkrt`
+- member `bool initialized`
+- member `nvrhi::rt::AccelStructHandle[2] tlas`
+- member `nvrhi::rt::IAccelStruct *builtTlas` what VK_RT_TLAS() returns
+- member `nvrhi::rt::IAccelStruct *frameTlas`
+- member `std::unordered_map<int, nvrhi::rt::AccelStructHandle> staticBlas` geometry slot -> BLAS
+- member `std::unordered_map<uint32_t, vkDynamicBlasPool_t>[2] dynamicBlas` by size
+- member `std::unordered_map<uint64_t, vkRefitGroup_t> refitBlas` was one per frame slot
+- member `std::vector<nvrhi::rt::InstanceDesc> instances`
+- member `std::vector<vkBlasBuild_t> builds` this frame, captured on the main thread for the recording threads
+- member `uint32_t firstBuildTris` this view, see VK_RefitBlas
+- member `uint32_t[2] tlasCapacity`
+- constant `const int VK_REFIT_AFTER` frames a mesh is seen before it gets a BLAS of its own
+- constant `const uint32_t VK_REFIT_FIRST_TRIS` most triangles per view in such first builds; a larger mesh goes alone
+- cvar `r_vkAsyncBlas "1"` Vulkan renderer: build the ray tracing structures on the async compute queue, while the graphics queue draws the visibility buffer and the materials; 0 = one after the other
+- cvar `r_vkBlasBatch "1"` Vulkan renderer: one barrier for all BLAS builds of a view, so the GPU runs them side by side; 0 = a barrier per build
+- cvar `r_vkBlasRefit "1"` Vulkan renderer: refit the BLASes of animated models from frame to frame instead of building new ones
+- cvar `r_vkBlasRefitRebuild "30"` Vulkan renderer: refits of an animated model's BLAS before a full rebuild (a tree refit for poses far from the one it was built for traces slower)
+- cvar `r_vkShowBlas "0"` Vulkan renderer: print the BLAS builds of every view (static / dynamic counts and triangles, instances)
+- struct `struct vkBlasBuild_t`
+- member `nvrhi::rt::AccelStructBuildFlags vkBlasBuild_t::flags` PerformUpdate for a refit
+- member `nvrhi::rt::GeometryDesc vkBlasBuild_t::geometry`
+- member `nvrhi::rt::IAccelStruct *vkBlasBuild_t::as`
+- struct `struct vkDynamicBlasPool_t` the BLASes of one size, see VK_DynamicBlas
+- method `vkDynamicBlasPool_t::vkDynamicBlasPool_t( void )`
+- member `size_t vkDynamicBlasPool_t::used` by this view
+- member `std::vector<vkDynamicBlas_t> vkDynamicBlasPool_t::entries`
+- struct `struct vkDynamicBlas_t`
+- member `nvrhi::rt::AccelStructHandle vkDynamicBlas_t::as`
+- member `uint32_t vkDynamicBlas_t::maxTriangles`
+- member `uint32_t vkDynamicBlas_t::maxVertexes`
+- member `uint64_t vkDynamicBlas_t::lastSerial`
+- struct `struct vkRefitBlas_t` the refittable BLAS of an animated entity surface
+- member `int vkRefitBlas_t::refits` since the last full build
+- member `nvrhi::rt::AccelStructHandle vkRefitBlas_t::as`
+- member `uint32_t vkRefitBlas_t::numIndexes`
+- member `uint32_t vkRefitBlas_t::numVerts`
+- member `uint64_t vkRefitBlas_t::lastSerial` frame that last built, refit or used it
+- member `uint64_t vkRefitBlas_t::version` snapshot it was built from
+- struct `struct vkRefitGroup_t` there was one BLAS per frame slot, so a pose that lasts two frames (distant monsters, a crowd) was refit twice all the same. Now a frame may use the one of an earlier frame while the pose is the same, and refits one that no frame in flight uses.
+- method `vkRefitGroup_t::vkRefitGroup_t( void )`
+- member `int vkRefitGroup_t::current` of the last frame that wanted it, -1 = none
+- member `int vkRefitGroup_t::seen` frames it was wanted before it got a BLAS
+- member `uint64_t vkRefitGroup_t::lastSerial`
+- member `vkRefitBlas_t[3] vkRefitGroup_t::entries`
+
+## neo/renderer/Vulkan/vk_reflections.cpp (ours)
+
+- typedef `typedef struct vkReflFrameSets_t vkReflFrameSets_t` Passes (recorded on worker threads: see the rules in vk_local.h)
+- typedef `typedef struct vkReflPass_t vkReflPass_t`
+- typedef `typedef struct vkReflectConstants_t vkReflectConstants_t` std140, mirrors ReflectConstants in reflect_common.glsl
+- typedef `typedef void (*)(nvrhi::BindingSetDesc &, int) vkReflFill_t`
+- function `bool VK_Reflections_ProbeItems( nvrhi::BindingSetDesc &desc )` constants (258), probe cubes (26) and infos (27); true when the reflections of the current view filled them in with valid probes. The items are there either way, once the probes exist.
+- function `int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t &in )` adds the probe capture and reflection passes after the deferred lighting; returns the reflection pass, -1 for none
+- function `static int VK_Refl_ScheduleProbes( const idVec3 &viewOrigin, float spacing, int[3] origin, int[3] captureCell )` The grid around the camera and the probe to capture this frame (-1: none)
+- function `static int VK_Refl_Slot( const int[3] cell )`
+- function `static nvrhi::IBindingSet *VK_Refl_Set( int index, int variant )` A pass's set for this frame's resources, made again only when one of them changed
+- function `static nvrhi::TextureSubresourceSet VK_Refl_Mip( int mip )`
+- function `static void VK_Refl_Common( nvrhi::BindingSetDesc &d, bool scene )`
+- function `static void VK_Refl_Dispatch( nvrhi::ICommandList *cmd, int pass, nvrhi::IBindingSet *set, uint32_t x, uint32_t y, uint32_t z )`
+- function `static void VK_Refl_EnsureProbes( void )`
+- function `static void VK_Refl_EnsureTargets( void )`
+- function `static void VK_Refl_FillApply( nvrhi::BindingSetDesc &d, int )`
+- function `static void VK_Refl_FillProbeAverage( nvrhi::BindingSetDesc &d, int )`
+- function `static void VK_Refl_FillProbeFilter( nvrhi::BindingSetDesc &d, int mip )`
+- function `static void VK_Refl_FillProbeTrace( nvrhi::BindingSetDesc &d, int )`
+- function `static void VK_Refl_FillResolve( nvrhi::BindingSetDesc &d, int )`
+- function `static void VK_Refl_FillTrace( nvrhi::BindingSetDesc &d, int )`
+- function `static void VK_Refl_ForgetSets( void )`
+- function `static void VK_Refl_GBufferItems( nvrhi::BindingSetDesc &d )`
+- function `static void VK_Refl_ProbePass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_Refl_SetupPass( int index, const char *shader, vkReflFill_t fill, bool bindless )`
+- function `static void VK_Refl_ViewPass( nvrhi::ICommandList *cmd, void * )`
+- function `void VK_Reflections_Init( void )` after VK_GI_Init
+- function `void VK_Reflections_Shutdown( void )`
+- variable `static const int[3] VK_REFL_DIMS`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_reflections.cpp:124:8) vkrf`
+- variable `static vkReflFrameSets_t vkrfSets`
+- member `bool capture`
+- member `bool clearProbes`
+- member `bool haveGrid`
+- member `bool haveHistory`
+- member `bool historyView`
+- member `bool initialized`
+- member `bool swapPending` the last main view's results become the history
+- member `bool viewProbes` valid probes and constants for this view
+- member `bool[32] slotCaptured`
+- member `bool[32] slotUsed`
+- member `int historyHeight`
+- member `int historyWidth`
+- member `int nextRefresh`
+- member `int probeMips`
+- member `int probeSize`
+- member `int targetHeight`
+- member `int targetScale`
+- member `int targetWidth`
+- member `int traceHeight`
+- member `int traceWidth`
+- member `int[32][3] slotCell`
+- member `int[3] gridOrigin` of the main view: subviews read the same probes
+- member `nvrhi::BufferHandle captureCounter`
+- member `nvrhi::BufferHandle constants`
+- member `nvrhi::BufferHandle probeInfos`
+- member `nvrhi::BufferHandle[6] filterConstants` per mip (roughness of the mip)
+- member `nvrhi::TextureHandle count` trace resolution targets (window size / scale)
+- member `nvrhi::TextureHandle guide` trace resolution targets (window size / scale)
+- member `nvrhi::TextureHandle history` trace resolution targets (window size / scale)
+- member `nvrhi::TextureHandle historyCount` trace resolution targets (window size / scale)
+- member `nvrhi::TextureHandle historyGuide` trace resolution targets (window size / scale)
+- member `nvrhi::TextureHandle probeCubes` probes
+- member `nvrhi::TextureHandle raw` trace resolution targets (window size / scale)
+- member `nvrhi::TextureHandle resolved` trace resolution targets (window size / scale)
+- member `uint64_t lastHistorySerial` history
+- member `vkReflPass_t[6] passes`
+- member `vkReflectConstants_t frameConstants` this view (main thread -> recording threads)
+- member `vkReflectionInputs_t in`
+- constant `RFP_APPLY = 5`
+- constant `RFP_COUNT = 6`
+- constant `RFP_PROBE_AVERAGE = 2`
+- constant `RFP_PROBE_FILTER = 1` one set per mip
+- constant `RFP_PROBE_TRACE = 0`
+- constant `RFP_RESOLVE = 4`
+- constant `RFP_TRACE = 3`
+- constant `const uint32_t VK_REFL_FAST`
+- constant `const uint32_t VK_REFL_HISTORY`
+- constant `const uint32_t VK_REFL_LUMEN`
+- constant `const uint32_t VK_REFL_PROBES`
+- constant `const uint32_t VK_REFL_RT`
+- constant `const uint32_t VK_REFL_SSR`
+- constant `const uint32_t VK_REFL_VOLUMES`
+- constant `static const int VK_REFL_MAX_MIPS`
+- constant `static const int VK_REFL_SLOTS`
+- cvar `r_vkReflDenoise "1"` bilateral filter of the reflections
+- cvar `r_vkReflFast "1"` with r_vkReflLumen: fewer reflection rays: a lower roughness limit, and none for surfaces that hardly reflect (most of Doom 3's specular maps)
+- cvar `r_vkReflIntensity "1"` scale of the reflections
+- cvar `r_vkReflLumen "1"` with r_vkGIMode 1: textured, steadier ray traced reflections; rough surfaces reflect the screen probes' light. Its roughness limit follows r_vkGIQuality
+- cvar `r_vkReflProbeSize "64"` reflection probe cube face size (16, 32, 64 or 128)
+- cvar `r_vkReflProbeSpacing "384"` distance between reflection probes (world units)
+- cvar `r_vkReflProbes "1"` reflection probes (ray traced captures)
+- cvar `r_vkReflRT "1"` ray traced reflections on smooth surfaces
+- cvar `r_vkReflRTRoughness "0.3"` roughest surface that gets ray traced reflections
+- cvar `r_vkReflRayLength "4096"` length of the reflection rays (world units)
+- cvar `r_vkReflResolution "2"` pixels per reflection ray along each side (1 = every pixel, 2 = a quarter of them)
+- cvar `r_vkReflTemporal "1"` temporal accumulation of the reflections
+- cvar `r_vkReflections "1"` reflections: screen space, ray traced on smooth surfaces, reflection probes (Vulkan, needs r_vkGI)
+- cvar `r_vkSSR "1"` screen space reflections before the rays
+- cvar `r_vkSSRDistance "1024"` longest screen space reflection march (world units)
+- cvar `r_vkSSRRoughness "0.6"` roughest surface that gets screen space reflections
+- cvar `r_vkSSRSteps "32"` screen space reflection steps
+- cvar `r_vkSSRThickness "16"` how far behind the depth buffer a screen space ray still hits (world units, grows with distance)
+- struct `struct vkReflFrameSets_t` Passes (recorded on worker threads: see the rules in vk_local.h)
+- member `nvrhi::IBindingSet *[6] vkReflFrameSets_t::filterSets`
+- member `nvrhi::IBindingSet *[6] vkReflFrameSets_t::sets`
+- struct `struct vkReflPass_t`
+- member `bool vkReflPass_t::bindless`
+- member `const char *vkReflPass_t::shader`
+- member `nvrhi::BindingLayoutHandle vkReflPass_t::layout`
+- member `nvrhi::BindingSetDesc[6] vkReflPass_t::otherSetDescs`
+- member `nvrhi::BindingSetDesc[6] vkReflPass_t::setDescs`
+- member `nvrhi::BindingSetHandle[6] vkReflPass_t::otherSets` the sets for the other role of the swapped textures
+- member `nvrhi::BindingSetHandle[6] vkReflPass_t::sets`
+- member `nvrhi::ComputePipelineHandle vkReflPass_t::pipeline`
+- member `vkReflFill_t vkReflPass_t::fill`
+- struct `struct vkReflectConstants_t` std140, mirrors ReflectConstants in reflect_common.glsl
+- member `float[4] vkReflectConstants_t::probeParams`
+- member `float[4] vkReflectConstants_t::resolveParams`
+- member `float[4] vkReflectConstants_t::shine`
+- member `float[4] vkReflectConstants_t::ssrParams`
+- member `float[4] vkReflectConstants_t::traceParams2`
+- member `int32_t[4] vkReflectConstants_t::captureCell`
+- member `int32_t[4] vkReflectConstants_t::probeDims`
+- member `int32_t[4] vkReflectConstants_t::probeOrigin`
+- member `uint32_t[4] vkReflectConstants_t::traceParams`
+
+## neo/renderer/Vulkan/vk_relief.cpp (ours)
+
+- enum `enum reliefSourceState_t` Background threads
+- typedef `typedef char[1] reliefIndexSizeCheck_t`
+- typedef `typedef char[1] reliefVertColorCheck_t`
+- typedef `typedef char[1] reliefVertSizeCheck_t`
+- typedef `typedef enum reliefSourceState_t reliefSourceState_t` Background threads
+- typedef `typedef std::shared_ptr<reliefJob_t> reliefJobPtr_t`
+- typedef `typedef std::unordered_map<reliefKey_t, reliefEntry_t, reliefKeyHash_t> reliefEntries_t`
+- typedef `typedef struct reliefBudget_t reliefBudget_t` Walls and props have separate budgets: a room full of machinery must not make the walls coarser.
+- typedef `typedef struct reliefEntry_t reliefEntry_t` a surface with (or waiting for) a relief mesh
+- typedef `typedef struct reliefJob_t reliefJob_t`
+- typedef `typedef struct reliefMaterial_t reliefMaterial_t` Height data of the materials (main thread, back end idle)
+- typedef `typedef struct reliefRequest_t reliefRequest_t`
+- typedef `typedef struct reliefSource_s reliefSource_t` the heights of one texture. Written by one thread, then published through state.
+- function `float VK_Relief_DecalTolerance( void )` deepest relief of the view
+- function `int VK_Relief_DrawnSlot( const drawSurf_t *surf )` the slot VK_Relief_Slot gave this view for the vertexes of a surface (also of its light interactions), -1 = none
+- function `int VK_Relief_Slot( const drawSurf_t *surf, const idBounds &localBounds, const void *verts, const void *indexes )` the static slot of the surface's relief mesh, -1 = draw the original
+- function `static bool VK_Relief_IsAtlas( const srfTriangles_t *tri, float &surfaceArea )` Do most of a surface's parts use only a piece of the image, or is it covered or tiled like on a wall? The heights of the latter can keep their widest shapes, the ones of an atlas can't (Relief_FieldFromNormals).
+- function `static bool VK_Relief_IsProp( const idRenderModel *model )` Monsters and weapons stay as they are (user), so do the pieces of the former
+- function `static bool VK_Relief_MaterialSource( const idMaterial *material, idStr &program, bool &isHeightMap )` Can this material have relief, and where do its heights come from
+- function `static bool VK_Relief_ReadCache( reliefSource_t &src, time_t sourceTime, bool &flat )` false: not cached, or older than its image
+- function `static float VK_Relief_PropDistance( int level )` The nearest distance of a range, where the mesh must be good enough
+- function `static idStr VK_Relief_CacheName( const reliefSource_t &src )`
+- function `static int VK_Relief_PropLevel( float distance )`
+- function `static int VK_Relief_TextureSize( void )`
+- function `static std::shared_ptr<reliefSource_t> VK_Relief_Source( const char *program, bool isHeightMap, bool prop )` The heights of an image program, from memory, the cache or the image; NULL = no such image
+- function `static uint32_t VK_Relief_Settings( void )`
+- function `static void VK_Relief_AddMaterial( std::unordered_map<const idMaterial *, reliefMaterial_t> &table, const idMaterial *material, bool prop )` Looks up the heights of a material once
+- function `static void VK_Relief_ClearEntries( void )`
+- function `static void VK_Relief_CollectOthers( reliefJob_t &job )` The world triangles near a surface, in its space: one pass over all triangles of the level. On the thread that builds the mesh, because with a dozen new meshes in a frame of a moving camera these passes held up the render thread.
+- function `static void VK_Relief_EraseEntry( reliefEntries_t::iterator &it )`
+- function `static void VK_Relief_FreeEntry( reliefEntry_t &e )`
+- function `static void VK_Relief_HalfImage( std::vector<uint8_t> &rgba, int &width, int &height )` Halves an image, so that the queue doesn't hold hundreds of 4K images (the heights are coarser anyway)
+- function `static void VK_Relief_Integrate( reliefJob_t &job )` A finished mesh takes the place of the one it was made for
+- function `static void VK_Relief_LoadProps( void )` The static models that the level loaded. Entities don't exist in the renderer yet, so the models count, with every skin that was asked for.
+- function `static void VK_Relief_RunField( reliefSource_t &src )`
+- function `static void VK_Relief_RunMesh( reliefJob_t &job )`
+- function `static void VK_Relief_StartThreads( void )`
+- function `static void VK_Relief_StopThreads( void )`
+- function `static void VK_Relief_Thread( int number )`
+- function `static void VK_Relief_WriteCache( reliefSource_t &src )`
+- function `static void VK_ReloadRelief_f( const idCmdArgs &args )`
+- function `uint32_t VK_Relief_PoolTriangles( void )` Asked by VK_Scene_Init, before VK_Relief_Init
+- function `void VK_Relief_BeginFrame( void )` first view of a frame: finished meshes replace the ones they were made for
+- function `void VK_Relief_BeginView( const viewDef_t *view, bool historyView )`
+- function `void VK_Relief_EndLevelLoad( void )` waits for the height fields and caches them
+- function `void VK_Relief_EndView( void )` hands new work to the background threads
+- function `void VK_Relief_FreeSurface( const srfTriangles_t *tri )` a surface of a static model (propGeometry) goes away
+- function `void VK_Relief_FreeWorld( const idList<idRenderModel *> &models )`
+- function `void VK_Relief_Init( void )`
+- function `void VK_Relief_LoadWorld( const idList<idRenderModel *> &models )` the map models of a render world were loaded / are about to be freed
+- function `void VK_Relief_Shutdown( void )` Before VK_Scene_Shutdown. The height data doesn't live on the GPU and stays for a vid_restart.
+- variable `static struct reliefState_s vkrl` named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two files that use the same variable name
+- variable `static struct reliefThreads_s vkrq` named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two files that use the same variable name
+- constant `RSRC_NONE = 2` flat, or the image is missing
+- constant `RSRC_READY = 1`
+- constant `RSRC_WORKING = 0`
+- constant `const int PROP_LEVELS` distance ranges of props: below 64 units, then doubling
+- constant `const int RELIEF_CACHE_MAGIC`
+- cvar `r_vkRelief "1"` real 3D geometry from the height or normal maps of map brushes, seen by path tracing and ray tracing too (turning it on needs vid_restart and a map load)
+- cvar `r_vkReliefAuto "1"` materials without a displacementMap get their heights from the normal map (reloadRelief or a map load applies it)
+- cvar `r_vkReliefAutoScale "1"` scale of the depth recovered from normal maps (1 = as deep as their slopes say)
+- cvar `r_vkReliefCache "1"` keep the height data of textures in reliefcache/ for the next load
+- cvar `r_vkReliefDistance "2048"` world units beyond which surfaces stay flat
+- cvar `r_vkReliefFade "1"` world units over which the relief fades in next to the edges of a surface, which can't move
+- cvar `r_vkReliefMaxDepth "4"` deepest relief in world units
+- cvar `r_vkReliefMaxTriangles "4000000"` most triangles of the relief meshes of walls and floors; over it they get coarser (pool memory, needs vid_restart)
+- cvar `r_vkReliefMinError "0.05"` relief meshes are never more precise than this, in world units
+- cvar `r_vkReliefOutward "0"` let heights above the material's bias stand out of the original surface instead of only going into it
+- cvar `r_vkReliefPixels "1"` allowed error of a relief mesh in pixels (larger = fewer triangles)
+- cvar `r_vkReliefPropPixels "2"` the same for props, of which many are in view
+- cvar `r_vkReliefPropTriangles "1000000"` most triangles of all props' relief meshes, on top of r_vkReliefMaxTriangles (pool memory, needs vid_restart)
+- cvar `r_vkReliefProps "1"` static models of the level (crates, pipes, machinery) get real 3D geometry too (turning it on needs reloadRelief or a map load)
+- cvar `r_vkReliefScale "1"` scale of every relief's depth
+- cvar `r_vkReliefTextureSize "512"` resolution of the height data of a texture (power of two; reloadRelief or a map load applies it)
+- cvar `r_vkReliefThreads "0"` background threads that build relief meshes while playing, 0 = by the number of CPU cores (needs vid_restart)
+- cvar `r_vkReliefUploadTriangles "150000"` most new relief triangles per frame (a bigger mesh comes alone), limits the cost of a frame's BLAS builds
+- cvar `r_vkShowRelief "0"` print the state of the relief meshes every frame
+- command `reloadRelief = VK_ReloadRelief_f` reads the height data of the map's textures again
+- struct `struct reliefBudget_t` Walls and props have separate budgets: a room full of machinery must not make the walls coarser.
+- member `float reliefBudget_t::quality` error multiplier while over the budget
+- member `int reliefBudget_t::liveTris`
+- member `uint64_t reliefBudget_t::lastQuality`
+- struct `struct reliefDrawnHash_t`
+- method `size_t reliefDrawnHash_t::operator()( const reliefDrawnKey_t &k ) const`
+- struct `struct reliefDrawnKey_t` what a view drew: the light passes find it by vertexes and entity, instances of a prop can have different meshes
+- method `bool reliefDrawnKey_t::operator==( const reliefDrawnKey_t &o ) const`
+- member `const void *reliefDrawnKey_t::block`
+- member `const void *reliefDrawnKey_t::space`
+- struct `struct reliefEntry_t` a surface with (or waiting for) a relief mesh
+- member `bool reliefEntry_t::built` there was a result, maybe that it looks flat from there
+- member `bool reliefEntry_t::outdated` built with other settings
+- member `bool reliefEntry_t::pending`
+- member `float reliefEntry_t::askedError`
+- member `float reliefEntry_t::askedReuse`
+- member `float reliefEntry_t::boost` coarser because the surface alone was too big
+- member `float reliefEntry_t::depth`
+- member `float reliefEntry_t::errorPerUnit`
+- member `float reliefEntry_t::reuseRadius`
+- member `idVec3 reliefEntry_t::askedCamera` of the pending job
+- member `idVec3 reliefEntry_t::camera` it was built for, object space
+- member `int reliefEntry_t::group` of the budget
+- member `int reliefEntry_t::slot` static mesh of the GPU scene, -1 = none
+- member `int reliefEntry_t::tris`
+- member `uint64_t reliefEntry_t::id` finds it again when a job is done
+- member `uint64_t reliefEntry_t::lastBuilt`
+- member `uint64_t reliefEntry_t::lastUsed` frame serial
+- struct `struct reliefJob_t`
+- member `float[16] reliefJob_t::modelMatrix`
+- member `reliefMesh_t reliefJob_t::mesh`
+- member `reliefParms_t reliefJob_t::parms`
+- member `reliefResult_t reliefJob_t::result` output
+- member `std::shared_ptr<const std::vector<idVec3>> reliefJob_t::worldTris` that others is picked from, null = none
+- member `std::shared_ptr<reliefSource_t> reliefJob_t::source`
+- member `std::shared_ptr<std::vector<float>> reliefJob_t::solid` parms.solid
+- member `std::vector<float> reliefJob_t::others` parms.others (Relief Contact Fix)
+- member `std::vector<int> reliefJob_t::indexes`
+- member `std::vector<reliefVert_t> reliefJob_t::verts`
+- member `uint64_t reliefJob_t::ticket` input 0: a height field job (source), else a mesh
+- member `vkMeshletData_t reliefJob_t::meshlets`
+- struct `struct reliefKeyHash_t`
+- method `size_t reliefKeyHash_t::operator()( const reliefKey_t &k ) const`
+- struct `struct reliefKey_t` what a mesh is made for
+- method `bool reliefKey_t::operator==( const reliefKey_t &o ) const`
+- member `const idMaterial *reliefKey_t::material` a skin can change it
+- member `const srfTriangles_t *reliefKey_t::tri`
+- member `int reliefKey_t::level` of distance, props only; -1 = made for a camera position (map geometry)
+- struct `struct reliefMaterial_t` Height data of the materials (main thread, back end idle)
+- member `float reliefMaterial_t::bias`
+- member `float reliefMaterial_t::scale`
+- member `std::shared_ptr<reliefSource_t> reliefMaterial_t::source`
+- struct `struct reliefProp_t`
+- member `bool reliefProp_t::atlas` its parts use separate pieces of the image
+- member `float reliefProp_t::area`
+- member `std::shared_ptr<std::vector<float>> reliefProp_t::solid` the triangles of its whole model
+- struct `struct reliefRequest_t`
+- member `const glIndex_t *reliefRequest_t::indexes`
+- member `const idDrawVert *reliefRequest_t::verts`
+- member `float reliefRequest_t::distance`
+- member `float reliefRequest_t::errorPerUnit`
+- member `float reliefRequest_t::reuseRadius`
+- member `float[16] reliefRequest_t::modelMatrix` where the surface is in the world
+- member `idVec3 reliefRequest_t::camera`
+- member `reliefKey_t reliefRequest_t::key`
+- struct `struct reliefSource_s` the heights of one texture. Written by one thread, then published through state.
+- method `reliefSource_s::reliefSource_s( void )`
+- member `bool reliefSource_s::atlas` of a prop, from a normal map
+- member `bool reliefSource_s::isHeightMap`
+- member `bool reliefSource_s::saveCache` main thread: not in the cache yet
+- member `int reliefSource_s::height`
+- member `int reliefSource_s::size`
+- member `int reliefSource_s::width`
+- member `reliefField_t reliefSource_s::field`
+- member `std::atomic<int> reliefSource_s::state`
+- member `std::string reliefSource_s::program` image program
+- member `std::vector<uint8_t> reliefSource_s::rgba` input, empty when the heights came from the cache
+- struct `struct reliefState_s` named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two files that use the same variable name
+- member `bool reliefState_s::historyView`
+- member `bool reliefState_s::initialized`
+- member `const viewDef_t *reliefState_s::view`
+- member `float reliefState_s::decalTolerance`
+- member `float reliefState_s::pixelsPerUnit`
+- member `int reliefState_s::loadMsec` what the level load spent here
+- member `int reliefState_s::pending`
+- member `reliefBudget_t[2] reliefState_s::budget` [0] map geometry, [1] props
+- member `reliefEntries_t reliefState_s::entries`
+- member `std::shared_ptr<std::vector<idVec3>> reliefState_s::worldTris` opaque triangles of the areas, 3 corners each. The threads read it: never changed while a job holds it.
+- member `std::unordered_map<const idMaterial *, reliefMaterial_t> reliefState_s::materials`
+- member `std::unordered_map<const idMaterial *, reliefMaterial_t>[2] reliefState_s::propMaterials` [1]: heights for an atlas
+- member `std::unordered_map<const srfTriangles_t *, reliefProp_t> reliefState_s::props`
+- member `std::unordered_map<reliefDrawnKey_t, std::pair<const idMaterial *, int>, reliefDrawnHash_t> reliefState_s::drawn` -> material, slot
+- member `std::unordered_map<std::string, std::shared_ptr<reliefSource_t>> reliefState_s::sources`
+- member `std::unordered_map<uint64_t, reliefKey_t> reliefState_s::byId`
+- member `std::vector<reliefRequest_t> reliefState_s::requests`
+- member `uint32_t reliefState_s::poolTriangles` what the static pools have room for
+- member `uint32_t reliefState_s::settings` checksum of the cvars that shape a mesh
+- member `uint64_t reliefState_s::nextId`
+- member `uint64_t reliefState_s::viewSerial` this view
+- struct `struct reliefThreads_s` named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two files that use the same variable name
+- member `bool reliefThreads_s::quit`
+- member `int reliefThreads_s::fieldsLeft` queued or running
+- member `int reliefThreads_s::playThreads` that take mesh jobs; the others only help with the height fields
+- member `size_t reliefThreads_s::fieldBytes` of the images waiting
+- member `std::condition_variable reliefThreads_s::finished` for the main thread
+- member `std::condition_variable reliefThreads_s::wake` for the threads
+- member `std::deque<reliefJobPtr_t> reliefThreads_s::done` meshes
+- member `std::deque<reliefJobPtr_t> reliefThreads_s::fieldJobs`
+- member `std::deque<reliefJobPtr_t> reliefThreads_s::meshJobs`
+- member `std::mutex reliefThreads_s::lock`
+- member `std::vector<std::thread> reliefThreads_s::threads`
+
+## neo/renderer/Vulkan/vk_rtao.cpp (ours)
+
+- typedef `typedef struct vkRTAOPass_t vkRTAOPass_t`
+- typedef `typedef struct vkRTAOPush_t vkRTAOPush_t` mirrors RTAOParms in shaders/rtao_common.glsl
+- function `bool VK_RTAO_AddPass( const viewDef_t *view, const vkRTAOInputs_t &in )` Fills in.output, half the render resolution, 1 = open. False: r_vkRTAO is off or there is no ray tracing world, and the caller has to do without.
+- function `static bool VK_RTAO_EnsureSet( int pass, int turn, const nvrhi::BindingSetDesc &desc )` Makes a pass's binding set again when something in it was replaced
+- function `static bool VK_RTAO_EnsureTargets( void )`
+- function `static nvrhi::BindingLayoutDesc VK_RTAO_LayoutDesc( void )`
+- function `static nvrhi::TextureHandle VK_RTAO_Target( const char *name, nvrhi::Format format )`
+- function `static void VK_RTAOPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_RTAO_Dispatch( nvrhi::ICommandList *cmd, int pass, int turn )`
+- function `static void VK_RTAO_Pipeline( int pass, const char *shader, const nvrhi::BindingLayoutDesc &layout, bool bindless )`
+- function `void VK_RTAO_Init( void )`
+- function `void VK_RTAO_Shutdown( void )`
+- variable `static struct vkRTAOState_t vkao`
+- constant `RTAO_BLUR = 2`
+- constant `RTAO_NUM_PASSES = 3`
+- constant `RTAO_TEMPORAL = 1`
+- constant `RTAO_TRACE = 0`
+- cvar `r_vkRTAO "0"` Vulkan renderer: ambient occlusion with rays instead of a search on the screen: also finds what is off screen or behind something; 0 = r_vkSSAO
+- cvar `r_vkRTAOFrames "16"` Vulkan renderer: most frames that r_vkRTAO averages, 1 = none but this one
+- cvar `r_vkRTAORays "2"` Vulkan renderer: r_vkRTAO rays per half resolution pixel and frame
+- struct `struct vkRTAOPass_t`
+- member `nvrhi::BindingLayoutHandle vkRTAOPass_t::layout`
+- member `nvrhi::BindingSetDesc vkRTAOPass_t::setDesc` what set was made of
+- member `nvrhi::BindingSetHandle vkRTAOPass_t::set`
+- member `nvrhi::ComputePipelineHandle vkRTAOPass_t::pipeline`
+- struct `struct vkRTAOPush_t` mirrors RTAOParms in shaders/rtao_common.glsl
+- member `float vkRTAOPush_t::mostFrames`
+- member `float[2] vkRTAOPush_t::prevSize`
+- member `float[4] vkRTAOPush_t::prevForward`
+- member `uint32_t vkRTAOPush_t::mask`
+- member `uint32_t vkRTAOPush_t::rays`
+- struct `struct vkRTAOState_t`
+- member `bool vkRTAOState_t::initialized`
+- member `bool vkRTAOState_t::temporal` this view, for the recording thread
+- member `float[4] vkRTAOState_t::forward` ... its view distance plane
+- member `int vkRTAOState_t::current` the history that was written last
+- member `int vkRTAOState_t::turn`
+- member `int[2] vkRTAOState_t::groups`
+- member `int[2] vkRTAOState_t::size` ... its render size
+- member `nvrhi::TextureHandle vkRTAOState_t::rays` this frame's, R8
+- member `nvrhi::TextureHandle[2] vkRTAOState_t::history` visibility, frames in it, view distance
+- member `uint64_t vkRTAOState_t::serial` the frame that wrote it
+- member `vkRTAOPass_t[3][2] vkRTAOState_t::passes` two of each, as the TLAS and the history take turns
+- member `vkRTAOPush_t vkRTAOState_t::push`
+
+## neo/renderer/Vulkan/vk_scene.cpp (ours)
+
+- typedef `typedef char[1] packedVertexSizeCheck_t`
+- typedef `typedef struct vkOldMeshlets_t vkOldMeshlets_t`
+- typedef `typedef struct vkPackedVertex_t vkPackedVertex_t`
+- typedef `typedef struct vkPersistentId_t vkPersistentId_t` a surface's identity across frames, for the last frame visibility of two phase occlusion culling
+- typedef `typedef struct vkPrevTransform_t vkPrevTransform_t`
+- typedef `typedef struct vkStaticGeometry_t vkStaticGeometry_t` a static geometry slot (one vertex cache block with the index list it was first drawn with)
+- function `bool VK_Scene_AddMeshlets( const vkMeshletData_t &data, vkMeshletRanges_t &ranges )` false = the pools are full
+- function `bool VK_Scene_AllocIndexes( const uint32_t *indexes, uint32_t count, vkRange_t &range )` the static index pool of the GPU scene (vk_scene.cpp), for the simplified levels
+- function `bool VK_Scene_DecalSurface( const idMaterial *material, const float *registers, bool filter, vkGpuSurface_t &out )` the surface of a decal volume. filter: its only stage is an unlit one that multiplies; true = by one minus the texture
+- function `bool VK_Scene_DepthInVisBuffer( int index )` true: the copy holds the depth of view->drawSurfs[index], which needs no drawing for it
+- function `bool VK_Scene_HasScreens( void )` The view entity of an instance of this view's table (NULL when unknown)
+- function `bool VK_Scene_IsVisBufferSurface( const drawSurf_t *surf )` true when the surface is drawn by the visibility buffer and material passes
+- function `bool VK_Scene_PosedMesh( const drawSurf_t *surf, uint32_t &firstVertex, uint32_t &firstIndex, uint32_t &numIndexes )` vk_scene.cpp: where this view has the posed vertexes and the drawn indexes of a surface, false = it has none
+- function `bool VK_Scene_StaticMeshRanges( int slot, vkRange_t &vertexes, vkRange_t &indexes )`
+- function `bool VK_Scene_StaticSurface( const drawSurf_t *surf, const void *indexes, vkRange_t &vertexes, vkRange_t &indexRange )` The depth, glow, fog and decal draws of the frame list copied the vertexes and indexes of every surface to the graphics card in every frame, walls and props included. A surface that is in the static pools is drawn from there instead: the same vertexes and the same index list, so the depths stay equal.
+- function `const std::vector<const srfTriangles_t *> &VK_Scene_DecalMeshes( void )` of the same
+- function `const std::vector<uint32_t> &VK_Scene_DecalInstances( void )`
+- function `const std::vector<vkGpuGeometry_t> &VK_Scene_GeometryTable( void )`
+- function `const std::vector<vkGpuInstance_t> &VK_Scene_InstanceTable( void )`
+- function `const viewEntity_t *VK_Scene_InstanceSpace( int instance )`
+- function `const vkShaderBinary_t *VK_FindShaderBinary( const char *name, bool packedInput )` The shaders have the format as specialization constants. NVRHI would want them at every place that makes a pipeline, so the defaults in the byte code are changed instead: a boolean one is the instruction OpSpecConstantFalse or OpSpecConstantTrue.
+- function `float VK_Scene_SlotTexCoordArea( int slot )` mean of the slot's triangles, 1 = the whole picture
+- function `int VK_Scene_AddStaticMesh( const void *drawVerts, uint32_t numVerts, const uint32_t *indexes, uint32_t numIndexes, const vkMeshletData_t &meshlets, const idBounds &bounds )` a mesh of its own in the static pools, not tied to a vertex cache block; -1 = no room
+- function `int VK_Scene_BuildView( const viewDef_t *view )` builds the instances of a view and adds the scene upload pass to the graph; returns that pass, -1 when the view has nothing to draw
+- function `int VK_Scene_EmissiveStage( const drawSurf_t *surf )` the ambient stage of a surface that the material pass took as its emissive (-1: none); the forward ambient passes skip it so it isn't added twice
+- function `int VK_Scene_GeometrySlot( int geometry )` static geometry slot of a geometry table entry (-1: dynamic), for the BLAS cache
+- function `int VK_Scene_NumInstances( void )`
+- function `int VK_Scene_NumJoinedDecals( void )` this many at the end of the list are wet decals that merge (R_DecalJoins)
+- function `int VK_Scene_NumTransmittingDecals( void )` the last ones of those
+- function `int VK_Scene_PersistentIdCapacity( void )`
+- function `nvrhi::IBuffer *VK_Scene_DynamicIndexes( void )`
+- function `nvrhi::IBuffer *VK_Scene_DynamicVertices( void )`
+- function `nvrhi::IBuffer *VK_Scene_Geometries( void )`
+- function `nvrhi::IBuffer *VK_Scene_Instances( void )` buffers of the current view, for the passes that follow the culling pass
+- function `nvrhi::IBuffer *VK_Scene_MeshletTriangles( void )`
+- function `nvrhi::IBuffer *VK_Scene_MeshletVertices( void )`
+- function `nvrhi::IBuffer *VK_Scene_Meshlets( void )`
+- function `nvrhi::IBuffer *VK_Scene_StaticIndexes( void )`
+- function `nvrhi::IBuffer *VK_Scene_StaticVertices( void )`
+- function `nvrhi::IBuffer *VK_Scene_Surfaces( void )` material inputs (one vkGpuSurface_t per instance) and the lit decal instances, in draw order
+- function `static bool VK_GrowPool( nvrhi::BufferHandle &buffer, idVkRangeAllocator &alloc, uint32_t count )` A larger buffer with the same contents. The copy goes into the frame list, after the writes that filled the old buffer and in front of every pass that reads the new one; the binding sets follow, they are looked up by buffer.
+- function `static bool VK_HasForwardStage( const drawSurf_t *surf )` The stages VK_RenderShaderPasses will draw over the lit image
+- function `static bool VK_IsEmissiveStage( const shaderStage_t *stage, bool unlitBase )` An ambient stage that ends up as emitted light in the G-buffer: added light (glow of lamps and screens), or the base stage of an unlit opaque material
+- function `static bool VK_IsFreshAnimatedBlock( const drawSurf_t *surf, const vertCache_t *block )`
+- function `static bool VK_IsGBufferDecal( const drawSurf_t *surf )` Lit decals (blood, scorch marks): blended into the G-buffer instead of being drawn as geometry, like the mesh decal pass of the OpenGL renderer; the same materials qualify. Depth hacked spaces don't.
+- function `static bool VK_IsKeptPoseBlock( const drawSurf_t *surf )` A block a dynamic model allocated in the last two frames (the back end may run a frame behind the front end with r_renderThread) r_skipUnchangedPose keeps the skinned snapshot of an entity whose pose did not change (a corpse at rest), so its block grows old and the scene used to take it for a static mesh: copied into the static pools with meshlets, LOD levels and a static BLAS. Skinned ...
+- function `static bool VK_IsRemadeModel( const drawSurf_t *surf )` Dynamic models without joints, like the pieces of the blood's surface, get a whole new mesh when they change. Drops keep moving in most pieces, so one that looks settled usually changes again: it is streamed for some frames more before it is worth meshlets, static memory and a static BLAS.
+- function `static bool VK_IsVisBufferSurface( const drawSurf_t *surf )` Opaque and alpha tested surfaces go into the visibility buffer; translucent ones, GUIs and post process surfaces stay with the forward passes
+- function `static bool VK_KeepIndexes( uint32_t mesh, int lod, const void *indexes, uint32_t count, uint32_t &firstIndex )`
+- function `static bool VK_NameHas( const idStr &name, const char *const *parts )`
+- function `static bool VK_PoolAlloc( nvrhi::BufferHandle &buffer, idVkRangeAllocator &alloc, uint32_t count, vkRange_t &range )`
+- function `static bool VK_StaticRoom( uint32_t numVerts, uint32_t numIndexes )` Room for a mesh in the static pools, before any work is put into it
+- function `static const vkMaterialLook_t &VK_MaterialLook( const idMaterial *material )`
+- function `static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *indexes, uint32_t numIndexes, const vkMeshletData_t &meshlets, const idBounds &bounds )` The pool part of VK_RegisterStatic, also for meshes without a cache block
+- function `static int VK_DeformedGeometry( const drawSurf_t *surf, int slot, const void *indexes )` A wind deformed copy of a static geometry for one entity of this view: indexes copied into the dynamic pool, vertexes reserved there and written by deform.comp in the upload pass (vk_deform.cpp)
+- function `static int VK_FindEmissiveStage( const idMaterial *material, const float *regs )` The one stage VK_BuildSurface() takes as emissive, so the forward ambient passes can leave it out
+- function `static int VK_FindSceneGeometry( const drawSurf_t *surf )`
+- function `static int VK_FluidGeometry( const srfTriangles_t *tri )` A piece of the blood's surface. All pieces are copied as one block behind the view's other dynamic geometry.
+- function `static int VK_LodGeometry( const drawSurf_t *surf, int slot, const void *verts, const void *indexes )` A simplified level of a static geometry, far from the camera: the slot's vertexes with a shorter index list from the static index pool (vk_meshlod.cpp keeps it per mesh shape). The ray tracing world uses the same level (its BLAS is keyed by slot and level), so shadows match what is drawn.
+- function `static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, const void *verts, const void *indexes, bool withMeshlets )` Copies a static block into the pools; -1 when they are full (the caller streams it instead)
+- function `static int VK_SceneGeometry( const drawSurf_t *surf )`
+- function `static int VK_SlotOfBlock( int blockValue )` The slot a vertex cache block occupies in the current pools, -1 = none
+- function `static int VK_StaticGeometryIndex( int slot )` Index of the surface's geometry in this view's table, -1 = nothing to draw the geometry table entry of a static slot, added once per view
+- function `static nvrhi::BufferHandle VK_CreateSceneBuffer( const char *name, uint64_t bytes, uint32_t stride, bool vertex, bool index, bool uav )`
+- function `static uint32_t VK_DecalFlags( const drawSurf_t *surf )` What the decal volumes need to know
+- function `static uint32_t VK_PersistentId( uint32_t entity, uint32_t material )` The persistent id of a surface: entity, material and how many surfaces with that material the entity had before it in this view. Survives the per frame rebuild of drawSurfs and frame temporary geometry.
+- function `static uint32_t VK_TextureCode( idImage *image, idImage *fallback )`
+- function `static uint64_t VK_DepthKey( const drawSurf_t *surf )`
+- function `static uint64_t VK_PoolBytes( void )`
+- function `static vkGpuInstance_t VK_RayOnlyInstance( const drawSurf_t *surf, int geometry, uint32_t flags )` An instance that only rays see: something off screen that casts a shadow or is mirrored
+- function `static void VK_BeginMaterialLooks( const viewDef_t *view )` A new level: how wet the same material is also depends on where it is
+- function `static void VK_BuildBlendLayers( const drawSurf_t *surf, vkGpuSurface_t &out )` Blend layers (the OpenGL BL_BindLayers): the first bump, diffuse and specular map of each layer material, mixed in by the material pass with the weights of the painted volume. Only for surfaces that reach into the volume, so the others pay nothing.
+- function `static void VK_BuildScreen( const float *color, vkGpuSurface_t &out )`
+- function `static void VK_BuildSubsurface( const drawSurf_t *surf, bool hasDiffuse, vkGpuSurface_t &out )`
+- function `static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out )` Meshes that something draws over with an equal depth test: fog and blend lights, and surfaces outside the visibility buffer that share the mesh of one inside it (overlay shaders) hundreds of surfaces of a level share a material whose values never change. The first one in each view still works it out, which keeps its textures marked as used for the texture streaming.
+- function `static void VK_BuildVirtualTexture( const drawSurf_t *surf, vkGpuSurface_t &out )` Virtual texturing. The virtual texture coordinates are the first diffusemap stage's (VT_TextureMatrix in VirtualTexture.cpp), which is the diffuse matrix here; only lit surfaces, as the OpenGL path draws the virtual texture in the interaction pass.
+- function `static void VK_ClearViewLists( void )` What is collected anew for every view
+- function `static void VK_CollectOwnDepth( const viewDef_t *view )`
+- function `static void VK_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride, bool vertex, bool index, bool uav )`
+- function `static void VK_EvictUnseen( uint32_t numVerts, uint32_t numIndexes )` The pools may not grow any more: the meshes that no view has had for longest leave. Their room returns when the frames in flight are done, until then the new mesh is streamed. One that comes back into view is copied again.
+- function `static void VK_KeepPose( const drawSurf_t *surf, vkPosedGeometry_t &p )`
+- function `static void VK_KeptPoses_BeginView( void )` The size of the kept parts only changes here, the offsets of a view's own data start behind them
+- function `static void VK_KeptPoses_Clear( void )`
+- function `static void VK_KeptPoses_EndView( void )` The buffers of the view exist and it will be drawn
+- function `static void VK_ModelRows( const float[16] m, float[12] rows )`
+- function `static void VK_PackDirection( const idVec3 &v, int16_t[2] out )` PackDirection() of vertex_format.glsl
+- function `static void VK_PlaceFluidGeometry( void )`
+- function `static void VK_PlacePosedGeometry( void )`
+- function `static void VK_ReclaimSlots( void )` Returns ranges of freed slots whose last possible reader finished
+- function `static void VK_RecyclePersistentIds( void )` Ids unused for a while are recycled; a recycled id starts with whatever visibility its last owner had, which costs at most one phase of culling accuracy, never correctness
+- function `static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_SendTable( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buffer, vkSentTable_t &sent, const void *data, size_t bytes )` Graphics queue: copies this view's tables and dynamic geometry into GPU buffers only the blocks that differ from what the card has. Many small copies would cost more than they save, so a table that changed in many places goes whole.
+- function `static void VK_SetAlphaInfo( const drawSurf_t *surf, vkGpuInstance_t &inst )` The alpha tested stage of a perforated surface: texture, texture matrix and reference for the visibility buffer and the rays
+- function `static void VK_SetGeometryBounds( vkGpuGeometry_t &g, const idBounds &b )`
+- function `static void VK_SetMatrix( float[2][4] dest, const idVec4[2] matrix )`
+- function `static void VK_UploadMeshlets( const vkMeshletData_t &data, vkRange_t &meshletRange, vkRange_t &vertRange, vkRange_t &triRange )` Uploads meshlets; when the pools are full the ranges stay empty and the geometry is drawn as linear clusters
+- function `static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out )`
+- function `static void VK_WriteSceneVertexes( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buffer, const idDrawVert *verts, size_t count, uint32_t first )`
+- function `uint32_t VK_SceneVertexBytes( void )` one vertex in the scene's pools
+- function `uint64_t VK_Scene_GeometryRefitKey( int geometry )` 0 = not a refittable geometry
+- function `uint64_t VK_Scene_GeometryRefitVersion( int geometry )` Identity of the skinned snapshot a refittable geometry was copied from; the same value next frame means the same vertexes
+- function `vkSceneStats_t &VK_Scene_MutableStats( void )` the visibility buffer fills in the visible count
+- function `void VK_AppendMeshlet( const void *drawVerts, size_t stride, size_t numVerts, const unsigned int *clusterVerts, unsigned int numClusterVerts, const unsigned char *clusterTris, unsigned int numTris, vkMeshletData_t &out )` one cluster of a mesh with all it needs for culling, appended to out; any thread
+- function `void VK_ComputeMeshlets( const void *drawVerts, size_t numVerts, const uint32_t *indexes, size_t numIndexes, vkMeshletData_t &out )` Splits static geometry into meshlets (meshoptimizer): per meshlet the bounding sphere and normal cone for culling, its vertex list and its triangles as packed 8 bit local indexes. apart from the upload, so that the relief's threads can do this part
+- function `void VK_LatchVertexFormat( void )` when the device starts, before any shader is made
+- function `void VK_Scene_FreeCacheBlock( int geometrySlot )` the vertex cache released a block that the GPU scene copied into its static pool (slot >= 0)
+- function `void VK_Scene_FreeIndexes( const vkRange_t &range )` The caller makes sure no frame in flight still reads the range
+- function `void VK_Scene_FreeMeshlets( const vkMeshletRanges_t &ranges )` at once: no frame in flight may use them
+- function `void VK_Scene_FreeStaticMesh( int slot )` The ranges return once the frames that may still read them finished
+- function `void VK_Scene_Init( void )`
+- function `void VK_Scene_SetClusterLod( int slot, uint32_t ticket, const vkMeshletData_t &data, uint32_t numFullMeshlets )` The levels of a slot's mesh are ready: they replace its plain meshlets. Without room for them the slot keeps what it has.
+- function `void VK_Scene_Shutdown( void )`
+- variable `static bool vkPackedVertexes`
+- variable `static idStr vkMaterialLookMap`
+- variable `static std::vector<vkMaterialLook_t> vkMaterialLooks` by material index
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_scene.cpp:219:8) vks`
+- member `bool initialized`
+- member `bool meshletPoolFullWarned`
+- member `bool poolFullWarned`
+- member `idList<int> freeSlots`
+- member `idList<int> pendingFree` slots freed by the vertex cache, waiting for the GPU
+- member `idList<uint32_t> freeIds`
+- member `idList<vkStaticGeometry_t> slots`
+- member `idVkRangeAllocator indexAlloc`
+- member `idVkRangeAllocator keptAlloc`
+- member `idVkRangeAllocator meshletAlloc`
+- member `idVkRangeAllocator meshletTriAlloc`
+- member `idVkRangeAllocator meshletVertAlloc`
+- member `idVkRangeAllocator vertexAlloc`
+- member `idVkViewMap casters` ( mesh, space, material ) of a static shadow caster -> instance
+- member `idVkViewMap drawn` ( geometry, space ) -> instance
+- member `idVkViewMap occurrences` per view scratch (was std::unordered_map)
+- member `idVkViewMap slotToGeometry`
+- member `int generation` of the pools, changes with every shutdown
+- member `int numJoinedDecals`
+- member `int numTransmittingDecals`
+- member `nvrhi::BufferHandle dynamicIndexBuffer`
+- member `nvrhi::BufferHandle dynamicVertexBuffer`
+- member `nvrhi::BufferHandle geometryBuffer`
+- member `nvrhi::BufferHandle instanceBuffer`
+- member `nvrhi::BufferHandle meshletTriangles`
+- member `nvrhi::BufferHandle meshletVertices`
+- member `nvrhi::BufferHandle meshlets`
+- member `nvrhi::BufferHandle staticIndexes`
+- member `nvrhi::BufferHandle staticVertices` static pools
+- member `nvrhi::BufferHandle surfaceBuffer`
+- member `nvrhi::IBuffer *keptIndexBuffer`
+- member `nvrhi::IBuffer *keptVertexBuffer` the buffer that holds them
+- member `std::unordered_map<const vertCache_t *, int> freshAnimated` streamed blocks of animated models this view, so a surface drawn again (shadow casters, other passes) shares one copy, and the refit identity of each such geometry block -> index in geometries
+- member `std::unordered_map<const vertCache_t *, int> freshIndexCounts` block -> indexes of its full mesh
+- member `std::unordered_map<int, uint64_t> refitKeys` index in geometries -> ( entity, surface ) identity
+- member `std::unordered_map<int, uint64_t> refitVersions` index in geometries -> source snapshot
+- member `std::unordered_map<int, vkPrevTransform_t> prevTransforms` last frame's transforms, by render entity index
+- member `std::unordered_map<uint32_t, int> fluidGeometry` behind those, all of the blood's surface srfTriangles_t::gpuMesh -> index in geometries
+- member `std::unordered_map<uint64_t, int> deformedGeometry` ( static slot, space ) -> index in geometries
+- member `std::unordered_map<uint64_t, int> lodGeometry` ( static slot, level ) -> index in geometries
+- member `std::unordered_map<uint64_t, vkKeptIndexes_t> keptIndexes` ( mesh, level ) -> index list
+- member `std::unordered_map<uint64_t, vkKeptPose_t> keptPoses` the front of the two dynamic buffers keeps its contents from frame to frame ( entity, mesh, material ) -> posed vertexes
+- member `std::unordered_map<uint64_t, vkPersistentId_t> persistentIds` persistent surface ids: key (entity, material, occurrence) -> id
+- member `std::unordered_set<uint64_t> ownDepth` meshes a later pass draws over with an equal depth test
+- member `std::vector<const srfTriangles_t *> decalMeshes` of decals
+- member `std::vector<const viewEntity_t *> instanceSpaces` per instance
+- member `std::vector<idDrawVert> dynamicVertices`
+- member `std::vector<int> geometrySlots` geometries -> static slot, -1 dynamic
+- member `std::vector<std::pair<uint64_t, std::pair<uint32_t, const srfTriangles_t *>>> decalOrder` sort key, instance, its mesh
+- member `std::vector<uint32_t> decals` decal instances
+- member `std::vector<uint32_t> dynamicIndexes`
+- member `std::vector<uint32_t> keptIndexData`
+- member `std::vector<uint8_t> depthInVisBuffer` per drawSurf of the view
+- member `std::vector<vkGpuGeometry_t> geometries`
+- member `std::vector<vkGpuInstance_t> instances` per view data, built on the main thread, uploaded by the upload pass
+- member `std::vector<vkGpuSurface_t> surfaces` per instance
+- member `std::vector<vkKeptSurface_t> keptSurfaces` by material index
+- member `std::vector<vkOldMeshlets_t> oldMeshlets` the plain meshlets a slot had before its levels were ready
+- member `std::vector<vkPosedGeometry_t> posedGeometry`
+- member `uint32_t fluidFirstIndex`
+- member `uint32_t fluidFirstVertex`
+- member `uint32_t fluidIndexes`
+- member `uint32_t fluidVertices`
+- member `uint32_t keptIndexMissing`
+- member `uint32_t keptIndexRoom`
+- member `uint32_t keptIndexUpload` what this view's upload pass sends
+- member `uint32_t keptIndexUploadEnd` what this view's upload pass sends
+- member `uint32_t keptSurfaceView`
+- member `uint32_t keptVertices` size of the front part
+- member `uint32_t keptVerticesMissing` what didn't fit in the last view
+- member `uint32_t nextId`
+- member `uint32_t nextLodTicket`
+- member `uint32_t numPosedVertices` after the dynamicVertices in the buffer
+- member `uint64_t evictSerial` last frame that looked for unseen meshes
+- member `uint64_t keptSweepSerial`
+- member `uint64_t lastViewSerial`
+- member `vkSceneStats_t stats`
+- member `vkSentTable_t sentGeometries`
+- member `vkSentTable_t sentInstances`
+- member `vkSentTable_t sentSurfaces`
+- constant `const int VK_EVICT_UNSEEN_FRAMES`
+- constant `const int VK_KEPT_FRAMES`
+- constant `const int VK_REMADE_SETTLE_FRAMES`
+- constant `const int VK_SLOT_GENERATION_MASK`
+- constant `const int VK_SLOT_GENERATION_SHIFT` vertCache_t::vkSceneGeometry holds slot | generation &lt;&lt; VK_SLOT_GENERATION_SHIFT
+- constant `const int VK_SLOT_MASK`
+- constant `const uint32_t VK_KEPT_MAX_INDEXES` 128 MB
+- constant `const uint32_t VK_KEPT_MAX_VERTICES` 240 MB, the rest is posed per view as before
+- cvar `r_vkFlesh "1"` wet film on the skin of monsters, on flesh and on eyes; with r_sss demons' skin also lets light through. 0 = off
+- cvar `r_vkKeepPoses "1"` keep posed monsters and their index lists on the graphics card until the pose changes; 0 = send and pose them in every frame
+- cvar `r_vkKeepScene "1"` Vulkan renderer: send only the parts of the surface tables that changed, and work out materials and shadow casters once per view
+- cvar `r_vkLiquidBody "0.28"` brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)
+- cvar `r_vkLiquidDepth "1.6"` blood and other decalTransmittance materials: how strongly their thickness darkens the surface below, 1 = as measured, higher = darker
+- cvar `r_vkLiquidGloss "0.12"` blood and other decalTransmittance materials: share of the light reflected when looked at straight on, 0 = the material's specular map (real blood: 0.022)
+- cvar `r_vkPackedVertexes "1"` Vulkan renderer: keep the vertexes of walls, props and monsters in 36 instead of 60 bytes (needs vid_restart)
+- cvar `r_vkSceneIndexMB "96"` Vulkan renderer: size of the static index pool of the GPU scene in MB, it grows when needed (needs vid_restart)
+- cvar `r_vkSceneMaxMB "0"` Vulkan renderer: the memory for level and model meshes may grow to this many MB, then meshes unseen for long make room. 0 = a quarter of the card's memory, 1 = never grow
+- cvar `r_vkSceneMeshletMB "160"` Vulkan renderer: size of the meshlet pools of the GPU scene in MB, they grow when needed (needs vid_restart)
+- cvar `r_vkSceneVertexMB "256"` Vulkan renderer: size of the static vertex pool of the GPU scene in MB, it grows when needed (needs vid_restart)
+- cvar `r_vkShowScene "0"` Vulkan renderer: print GPU scene statistics every frame (visible count lags a few frames)
+- cvar `r_vkStreamAnimated "1"` stream the geometry of animated models that changed in the last two frames instead of copying it into the static pools
+- cvar `r_vkWetness "1"` puddles and dripping walls where a level would have them (sewers, caves, machine rooms): 0 = dry, 2 = twice as much. The material keyword \"wetness &lt;0-1>\" sets the amount for one material
+- class `class idVkViewMap` ( 64 bit key -> int ) for one view. std::unordered_map allocates and frees memory for every surface in it.
+- method `entry_t &idVkViewMap::Find( uint64_t key )`
+- method `int &idVkViewMap::Get( uint64_t key )` the value of the key, -1 for one that is new
+- method `void idVkViewMap::Clear( void )`
+- method `void idVkViewMap::Grow( void )`
+- member `size_t idVkViewMap::used`
+- member `std::vector<entry_t> idVkViewMap::entries`
+- member `uint32_t idVkViewMap::stamp` entries of other views don't count, so clearing touches nothing
+- struct `struct idVkViewMap::entry_t`
+- member `int idVkViewMap::entry_t::value`
+- member `uint32_t idVkViewMap::entry_t::stamp`
+- member `uint64_t idVkViewMap::entry_t::key`
+- struct `struct vkKeptIndexes_t`
+- member `const void *vkKeptIndexes_t::source`
+- member `uint32_t vkKeptIndexes_t::count`
+- member `uint32_t vkKeptIndexes_t::first`
+- struct `struct vkKeptPose_t`
+- member `uint64_t vkKeptPose_t::lastSerial`
+- member `uint64_t vkKeptPose_t::version` the snapshot that was posed there, 0 = none
+- member `vkRange_t vkKeptPose_t::range`
+- struct `struct vkKeptSurface_t` the record of a material whose values don't change, for surfaces of the level [0] and of moved things [1]
+- member `uint32_t[2] vkKeptSurface_t::view`
+- member `vkGpuSurface_t[2] vkKeptSurface_t::surface`
+- struct `struct vkMaterialLook_t`
+- member `bool vkMaterialLook_t::flesh`
+- member `bool vkMaterialLook_t::known`
+- member `float vkMaterialLook_t::floorWater`
+- member `float vkMaterialLook_t::sheen`
+- member `float vkMaterialLook_t::wallWater`
+- struct `struct vkOldMeshlets_t`
+- member `uint64_t vkOldMeshlets_t::freedSerial`
+- member `vkRange_t vkOldMeshlets_t::meshlets`
+- member `vkRange_t vkOldMeshlets_t::tris`
+- member `vkRange_t vkOldMeshlets_t::verts`
+- struct `struct vkPackedVertex_t`
+- member `byte[4] vkPackedVertex_t::color`
+- member `float[2] vkPackedVertex_t::st`
+- member `float[3] vkPackedVertex_t::xyz`
+- member `int16_t[2] vkPackedVertex_t::normal`
+- member `int16_t[2][2] vkPackedVertex_t::tangents`
+- struct `struct vkPersistentId_t` a surface's identity across frames, for the last frame visibility of two phase occlusion culling
+- member `uint32_t vkPersistentId_t::id`
+- member `uint64_t vkPersistentId_t::serial` last frame it was drawn
+- struct `struct vkPosedGeometry_t`
+- member `bool vkPosedGeometry_t::pose` they are not up to date there
+- member `const srfTriangles_t *vkPosedGeometry_t::tri`
+- member `int vkPosedGeometry_t::geometry` index in the view's table
+- member `int vkPosedGeometry_t::keptVertex` where its vertexes stay in the dynamic pool, -1 = only for this view
+- member `uint64_t vkPosedGeometry_t::key`
+- member `uint64_t vkPosedGeometry_t::version`
+- struct `struct vkPrevTransform_t`
+- member `float[12] vkPrevTransform_t::rows`
+- member `uint64_t vkPrevTransform_t::serial` frame it was last seen
+- struct `struct vkSentTable_t` what a table buffer on the card holds
+- member `nvrhi::IBuffer *vkSentTable_t::buffer`
+- member `std::vector<uint8_t> vkSentTable_t::bytes`
+- struct `struct vkStaticGeometry_t` a static geometry slot (one vertex cache block with the index list it was first drawn with)
+- member `bool vkStaticGeometry_t::inUse`
+- member `const void *vkStaticGeometry_t::indexSource` the index data it was registered with; another list is dynamic
+- member `float vkStaticGeometry_t::texCoordArea` mean area of a triangle in the picture
+- member `idBounds vkStaticGeometry_t::bounds`
+- member `int vkStaticGeometry_t::numIndexes`
+- member `uint32_t vkStaticGeometry_t::lodTicket` names the mesh for the thread that makes its levels, 0 = none wanted
+- member `uint32_t vkStaticGeometry_t::numFullMeshlets` > 0: the meshlets hold levels, the first ones are the full mesh
+- member `uint64_t vkStaticGeometry_t::freedSerial` frame that freed it; ranges return once that frame finished
+- member `uint64_t vkStaticGeometry_t::usedSerial` last frame a view had it
+- member `vertCache_t *vkStaticGeometry_t::owner` the block it was copied from, NULL = a relief mesh (never dropped here)
+- member `vkRange_t vkStaticGeometry_t::indexes`
+- member `vkRange_t vkStaticGeometry_t::meshletTris`
+- member `vkRange_t vkStaticGeometry_t::meshletVerts`
+- member `vkRange_t vkStaticGeometry_t::meshlets` empty when the meshlet pools were full: drawn as linear clusters
+- member `vkRange_t vkStaticGeometry_t::vertexes`
+
+## neo/renderer/Vulkan/vk_skin.cpp (ours)
+
+- function `bool VK_Skin_Accept( const srfTriangles_t *tri )` false = the surface has no pose for the GPU, or no room: its vertexes come from the CPU
+- function `const void *VK_SurfaceVertexes( const srfTriangles_t *tri )` the vertexes of a surface for the CPU, posed now when the graphics card was going to do it
+- function `int VK_Skin_ViewSurfaces( void )`
+- function `static bool VK_Skin_GrowPool( uint32_t count )` More room: a larger pool with the old contents at the same places
+- function `static bool VK_Skin_Upload( const std::shared_ptr<md5GpuMesh_t> &shared )`
+- function `static uint32_t VK_Skin_PoolLimit( void )`
+- function `static void VK_Skin_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride )`
+- function `static void VK_Skin_EvictUnseen( uint32_t count )` The pool may not grow any more: the meshes that no view has had for longest leave. Their words are still in memory, so one that comes back into view is only sent again. The room returns when the frames in flight are done.
+- function `static void VK_Skin_Reclaim( void )`
+- function `uint32_t VK_Skin_Generation( void )`
+- function `uint64_t VK_Skin_PoolBytes( void )`
+- function `uint64_t VK_Skin_UsedBytes( void )`
+- function `void VK_Skin_AddJob( const srfTriangles_t *tri, uint32_t dynamicFirst )`
+- function `void VK_Skin_BeginView( void )` the GPU scene, per view, like the wind deformation above
+- function `void VK_Skin_FreeMesh( md5GpuMesh_t *mesh )` Any thread: the range is reused once no frame in flight can read it
+- function `void VK_Skin_Init( void )`
+- function `void VK_Skin_PrepareView( nvrhi::IBuffer *dynamicVertices )` Main thread or render thread, after the view's scene is built
+- function `void VK_Skin_Record( nvrhi::ICommandList *cmd )` In the scene upload pass, after the dynamic pool's upload
+- function `void VK_Skin_Shutdown( void )`
+- variable `static std::atomic<uint32_t> vkSkinGeneration` read by the front end, which decides whether a surface keeps its vertexes
+- variable `static std::mutex vkSkinFreeLock`
+- variable `static std::vector<vkSkinFree_t> vkSkinFreed`
+- variable `static uint32_t vkSkinLastGeneration`
+- variable `static vkSkin_t vksk`
+- constant `const int VK_SKIN_UNSEEN_FRAMES`
+- constant `const uint32_t VK_SKIN_GROUPS_PER_ROW`
+- constant `const uint32_t VK_SKIN_MEGABYTE` in words
+- constant `const uint32_t VK_SKIN_POOL_WORDS` to start with
+- cvar `r_vkSkinPoolMB "0"` memory for the meshes of animated models on the graphics card may grow to this many MB, then the ones unseen for longest leave. 0 = a sixteenth of the card's memory
+- struct `struct vkSkinChunk_t`
+- member `uint32_t vkSkinChunk_t::firstVertex`
+- member `uint32_t vkSkinChunk_t::job`
+- struct `struct vkSkinFree_t`
+- member `uint32_t vkSkinFree_t::generation`
+- member `uint64_t vkSkinFree_t::serial`
+- member `vkRange_t vkSkinFree_t::range`
+- struct `struct vkSkinJob_t` mirrored in skin.comp
+- member `float[4] vkSkinJob_t::parms`
+- member `uint32_t[4] vkSkinJob_t::offsets`
+- member `uint32_t[4] vkSkinJob_t::range`
+- struct `struct vkSkinPush_t`
+- member `uint32_t vkSkinPush_t::groupsPerRow`
+- member `uint32_t vkSkinPush_t::numChunks`
+- member `uint32_t vkSkinPush_t::pass`
+- member `uint32_t vkSkinPush_t::unused`
+- struct `struct vkSkinResident_t`
+- member `std::weak_ptr<md5GpuMesh_t> vkSkinResident_t::mesh` the front end may let go of it at any time
+- member `uint64_t vkSkinResident_t::usedSerial`
+- struct `struct vkSkin_t`
+- member `bool vkSkin_t::initialized`
+- member `bool vkSkin_t::ready`
+- member `idVkRangeAllocator vkSkin_t::alloc`
+- member `nvrhi::BindingLayoutHandle vkSkin_t::layout`
+- member `nvrhi::BindingSetDesc vkSkin_t::setDesc` what the set was made from
+- member `nvrhi::BindingSetHandle vkSkin_t::set`
+- member `nvrhi::BufferHandle vkSkin_t::chunks`
+- member `nvrhi::BufferHandle vkSkin_t::jobs`
+- member `nvrhi::BufferHandle vkSkin_t::joints`
+- member `nvrhi::BufferHandle vkSkin_t::pool`
+- member `nvrhi::ComputePipelineHandle vkSkin_t::pipeline`
+- member `nvrhi::IBuffer *vkSkin_t::viewVertices`
+- member `nvrhi::ShaderHandle vkSkin_t::shader`
+- member `std::unordered_map<uint32_t, vkSkinResident_t> vkSkin_t::residents` by mesh id: what is in the pool
+- member `std::vector<float> vkSkin_t::viewJoints`
+- member `std::vector<vkSkinChunk_t> vkSkin_t::viewChunks`
+- member `std::vector<vkSkinJob_t> vkSkin_t::viewJobs`
+- member `uint32_t vkSkin_t::poolWords`
+- member `uint64_t vkSkin_t::evictSerial`
+
+## neo/renderer/Vulkan/vk_spark_lights.cpp (ours)
+
+- typedef `typedef struct sparkFlight_t sparkFlight_t`
+- function `bool VK_SparkLights_Wanted( void )`
+- function `int VK_SparkLights_BeginStage( const idParticleStage *stage, const struct renderEntity_s *ent )` the light that flying sparks cast (vk_spark_lights.cpp): how many particles of a stage share one light, 0 when it has no sparks; a live particle of such a stage; a particle of the game's smoke; the main view after its models are made
+- function `static bool SparkIsHot( const idVec4 &color )` The light of a spark: white hot metal cools to orange and red. Blue and green "sparks" (plasma, the BFG) belong to effects that have a light of their own.
+- function `static bool SparkStage( const idParticleStage *stage, const renderEntity_t *ent )`
+- function `static bool SparkTrace( const idRenderWorldLocal *world, const idVec3 &start, const idVec3 &end, idVec3 &point, idVec3 &normal )` The first surface of the level, a door or another solid thing between two points
+- function `static idVec3 FreeFlight( const vkSparkLeader_t &l, float age )` Where the spark would be if nothing were in its way
+- function `static int LeaderStride( int sparks )`
+- function `static uint64_t SparkKey( const void *owner, uint32_t a, uint32_t b, uint32_t c )`
+- function `static void AddParticleLeader( const idParticleStage *stage, const particleGen_t *g, int sparks, uint64_t key )`
+- function `static void FlyLeader( const idRenderWorldLocal *world, const vkSparkLeader_t &l, sparkFlight_t &f )`
+- function `static void LightLeader( const idRenderWorldLocal *world, const vkSparkLeader_t &l, const sparkFlight_t &f, const idVec3 &eye )`
+- function `void VK_SparkLights_AddLeader( const vkSparkLeader_t &leader )`
+- function `void VK_SparkLights_AddParticle( int stride, const idParticleStage *stage, int stageNum, const particleGen_t *g, int cycle )`
+- function `void VK_SparkLights_AddSmoke( const idParticleStage *stage, const particleGen_t *g )`
+- function `void VK_SparkLights_FrontEnd( const struct viewDef_s *view )` The main view, after its models are made
+- function `void VK_SparkLights_Lights( std::vector<vkParticleLight_t> &out )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_spark_lights.cpp:76:8) vksl`
+- member `int frame` tr.frameCount of leaders and lights
+- member `std::mutex lock` particle models may be made on several threads
+- member `std::unordered_map<uint64_t, sparkFlight_t> flights`
+- member `std::vector<vkParticleLight_t> lights`
+- member `std::vector<vkSparkLeader_t> leaders`
+- constant `static const float HOVER` a light in the wall's own plane would not light the wall
+- constant `static const float LEADER_LIGHT` of a dozen sparks. The levels are nearly black, a brighter light floods the room
+- constant `static const float LONGEST_STEP` seconds of flight per trace
+- constant `static const float MAX_DISTANCE` from the eye; the last quarter fades
+- constant `static const float MERGE_DISTANCE` leaders this close share a light: at the launch all of them do
+- constant `static const float MIN_SPEED` slower "sparks" are glows and drips that go nowhere
+- constant `static const int BOX_TRIANGLES` a denser surface is traced as its box: remade doors have 100,000
+- constant `static const int MAX_LEADERS` of one stage or burst
+- constant `static const int MAX_STEPS` for a leader first seen in the middle of its flight
+- constant `static const int SPARKS_PER_LEADER`
+- cvar `r_vkSparkGlow "1"` brightness of the orange light that flying sparks cast on walls, doors and floors (0 = none)
+- cvar `r_vkSparkGlowLights "16"` most lights of flying sparks in one picture, the brightest and nearest first
+- cvar `r_vkSparkGlowRadius "110"` how far that light reaches (units)
+- struct `struct sparkFlight_t`
+- member `bool sparkFlight_t::resting`
+- member `float sparkFlight_t::age`
+- member `float sparkFlight_t::hitAge` negative before the first bounce: the particle stage still says where the spark is
+- member `idVec3 sparkFlight_t::normal` of the last surface hit
+- member `idVec3 sparkFlight_t::origin`
+- member `idVec3 sparkFlight_t::velocity`
+- member `int sparkFlight_t::lastFrame`
+
+## neo/renderer/Vulkan/vk_sparks.cpp (ours)
+
+- typedef `typedef struct vkSparkConstants_t vkSparkConstants_t`
+- typedef `typedef struct vkSparkEmitter_t vkSparkEmitter_t` an emitter the front end registered this frame
+- typedef `typedef struct vkSparkRecord_t vkSparkRecord_t` GPU records, mirrored in spark_sim.comp
+- typedef `typedef struct vkSparkSeen_t vkSparkSeen_t` where an emitter was seen, to tell emitters that stand still from moving trails
+- function `bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const struct renderEntity_s *ent, const struct renderView_s *view )` true when the GPU sparks take over this stage (a continuous spark emitter of the world): the particle model then skips its quads
+- function `static bool VK_Sparks_Ensure( uint32_t count, nvrhi::rt::IAccelStruct *tlas )`
+- function `static float VK_Sparks_Interval( const vkSparkEmitter_t &e )` An emitter's bursts: every interval seconds (its own, 0.85 to 1.15 times the average) from its own phase up to 30% let an emitter wait almost 4 s between bursts, which read as "only one burst"; 15% keeps neighbouring emitters out of step without long gaps.
+- function `static float VK_Sparks_Phase( const vkSparkEmitter_t &e, float interval )`
+- function `static float VK_Sparks_Random( uint32_t &state )`
+- function `static uint32_t VK_Sparks_Hash( uint32_t x )`
+- function `static void VK_Sparks_Pass( nvrhi::ICommandList *cmd, void * )`
+- function `void VK_Sparks_AddLeaders( void )` A few sparks of every live burst, launched exactly as spark_sim.comp launches them, carry the light the burst casts along its way (vk_spark_lights.cpp)
+- function `void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass )` the main view: the live sparks of this frame's emitters, their flight pass after the TLAS build
+- function `void VK_Sparks_Draw( void )`
+- function `void VK_Sparks_ForBursts( const vkSparkEmitter_t &e, float lifeAndLight, F func )` Calls func( burstStart, burstIndex ) for the bursts of an emitter that may still be visible or lit
+- function `void VK_Sparks_Init( void )` GPU sparks (vk_sparks.cpp)
+- function `void VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out )` The flash of each burst that is still lit: at the emitter, a little way out along its direction
+- function `void VK_Sparks_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_sparks.cpp:113:8) vksp`
+- member `bool initialized`
+- member `int frontFrame`
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetDesc setDesc` what the set was made from
+- member `nvrhi::BindingSetHandle set`
+- member `nvrhi::BufferHandle constants`
+- member `nvrhi::BufferHandle indexes`
+- member `nvrhi::BufferHandle records`
+- member `nvrhi::BufferHandle vertexes`
+- member `nvrhi::ComputePipelineHandle pipeline`
+- member `std::mutex lock` front end
+- member `std::unordered_map<uint64_t, int> emitterIndex`
+- member `std::unordered_map<uint64_t, vkSparkSeen_t> seen`
+- member `std::vector<vkSparkEmitter_t> emitters`
+- member `std::vector<vkSparkRecord_t> recordData` back end, this frame
+- member `uint32_t capacity`
+- member `uint32_t drawCount`
+- member `uint64_t drawSerial`
+- member `vkSparkConstants_t frameConstants`
+- constant `const float VK_SPARK_BURST_SPREAD` seconds over which a burst's sparks leave the emitter
+- cvar `r_vkSparkCone "14"` half angle (degrees) of the cone around the emitter's direction that the sparks fly in
+- cvar `r_vkSparkCount "40"` sparks per burst
+- cvar `r_vkSparkFlash "0.9"` brightness of the flash a burst lights its surroundings with (0 = none)
+- cvar `r_vkSparkFlashRadius "140"` radius of that flash (units)
+- cvar `r_vkSparkIntensity "9"` spark brightness (above 1 they reach the bloom)
+- cvar `r_vkSparkInterval "3"` average seconds between two bursts of a spark emitter (each emitter varies it by up to 15%)
+- cvar `r_vkSparkLife "1.2"` longest life of a spark (seconds)
+- cvar `r_vkSparkLightTime "0.18"` seconds the flash takes to fade to a third
+- cvar `r_vkSparkSize "0.22"` half width of a spark (units)
+- cvar `r_vkSparkSpeed "1"` scale of the sparks' launch speed (the particle stage's speed, 160 units per second when it has none)
+- cvar `r_vkSparkSteps "8"` ray segments of a spark's flight
+- cvar `r_vkSparkStreak "0.025"` length of a spark's streak, in seconds of its flight
+- cvar `r_vkSparks "1"` GPU sparks replace the level's continuous spark emitters (Vulkan, needs ray tracing)
+- struct `struct vkSparkConstants_t`
+- member `float[4] vkSparkConstants_t::camera` camera position, streak (seconds)
+- member `float[4] vkSparkConstants_t::params` bounce, friction, rest speed, lift
+- member `float[4] vkSparkConstants_t::right` camera right, cone half angle (radians)
+- member `float[4] vkSparkConstants_t::up` camera up, half width
+- member `uint32_t[4] vkSparkConstants_t::counts` sparks, ray segments, most bounces, unused
+- struct `struct vkSparkEmitter_t` an emitter the front end registered this frame
+- member `float vkSparkEmitter_t::life`
+- member `float vkSparkEmitter_t::speed`
+- member `float vkSparkEmitter_t::time` the emitter's own time (seconds), as the particle model would see it
+- member `idVec3 vkSparkEmitter_t::accel`
+- member `idVec3 vkSparkEmitter_t::dir`
+- member `idVec3 vkSparkEmitter_t::origin`
+- member `idVec4 vkSparkEmitter_t::color`
+- member `int vkSparkEmitter_t::count`
+- member `uint32_t vkSparkEmitter_t::seed`
+- struct `struct vkSparkRecord_t` GPU records, mirrored in spark_sim.comp
+- member `float[4] vkSparkRecord_t::accel` gravity (world units / s^2), life (seconds)
+- member `float[4] vkSparkRecord_t::color` the stage's color
+- member `float[4] vkSparkRecord_t::dir` emitter direction (world, unit), launch speed
+- member `float[4] vkSparkRecord_t::origin` launch position (world), age (seconds)
+- member `uint32_t[4] vkSparkRecord_t::info` seed, unused
+- struct `struct vkSparkSeen_t` where an emitter was seen, to tell emitters that stand still from moving trails
+- member `idVec3 vkSparkSeen_t::origin`
+- member `int vkSparkSeen_t::lastFrame`
+- member `int vkSparkSeen_t::stillSince` front end frame since which it hasn't moved
+
+## neo/renderer/Vulkan/vk_sss.cpp (ours)
+
+- typedef `typedef struct vkSSSConstants_t vkSSSConstants_t` std140, mirrors SSSConstants in shaders/sss.comp
+- typedef `typedef struct vkSSSPush_t vkSSSPush_t`
+- function `int VK_SSS_AddPasses( const viewDef_t *view, nvrhi::ITexture *litImage, int renderWidth, int renderHeight )` After the lit image of the main view is complete (deferred lighting or the path tracer), before the reflections are added. Returns the last pass, -1 when scattering is off.
+- function `static int VK_SSS_SampleCount( void )`
+- function `static void VK_SSSPass( nvrhi::ICommandList *cmd, void *data )`
+- function `static void VK_SSS_BuildKernel( int samples )` 1D kernel of the skin diffusion profile as a sum of six gaussians (variances in mm^2 and RGB weights from d'Eon and Luebke, GPU Gems 3 chapter 14), the same as the OpenGL version's. The offsets cover three standard deviations of the widest gaussian and are spaced quadratically, so most samples sit near the center where the profile changes fastest. Each sample's weight is the profile times the ...
+- function `static void VK_SSS_FillSet( nvrhi::BindingSetDesc &d, nvrhi::ITexture *src, nvrhi::ITexture *dst )`
+- function `void VK_SSS_Init( void )` skin subsurface scattering (vk_sss.cpp)
+- function `void VK_SSS_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_sss.cpp:54:8) vksss`
+- member `bool initialized`
+- member `const void *[6] setKey`
+- member `float[25][4] kernel`
+- member `int kernelSamples`
+- member `int renderHeight`
+- member `int renderWidth`
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetHandle[2] sets` lit -> temp, temp -> lit
+- member `nvrhi::BufferHandle constants`
+- member `nvrhi::ComputePipelineHandle pipeline`
+- member `nvrhi::ShaderHandle cs`
+- member `nvrhi::TextureHandle temp`
+- member `vkSSSConstants_t frameConstants` copied for the recording thread
+- struct `struct vkSSSConstants_t` std140, mirrors SSSConstants in shaders/sss.comp
+- member `float[25][4] vkSSSConstants_t::kernel`
+- member `float[4] vkSSSConstants_t::parms`
+- member `float[4] vkSSSConstants_t::proj`
+- member `float[4] vkSSSConstants_t::size`
+- struct `struct vkSSSPush_t`
+- member `uint32_t vkSSSPush_t::horizontal`
+- member `uint32_t vkSSSPush_t::last`
+
+## neo/renderer/Vulkan/vk_stream.cpp (ours)
+
+- typedef `typedef struct vkStreamSlot_t vkStreamSlot_t`
+- function `const uint32_t *VK_Stream_Feedback( int *count, uint64_t *sequence )` the material pass's MIP feedback (vk_stream.cpp), per bindless texture slot 1 + log2 of the texture size the samples wanted (0 = not sampled); the newest finished readback. sequence changes with each new readback. Main thread while the back end is idle.
+- function `nvrhi::IBuffer *VK_Stream_FeedbackBuffer( void )`
+- function `static void VK_Stream_Poll( void )` Finished readbacks into the CPU copy, newest wins
+- function `uint32_t VK_Stream_BeginView( bool historyView )` push constant flags of the material passes for this view (0 = no feedback); polls finished readbacks
+- function `void VK_Stream_ClearFeedback( nvrhi::ICommandList *cmd )` before the material passes
+- function `void VK_Stream_CopyFeedback( nvrhi::ICommandList *cmd )` after them
+- function `void VK_Stream_Enable( bool enable )` the material passes write the feedback only while something is streamed
+- function `void VK_Stream_Init( void )` MIP feedback of the material passes (vk_stream.cpp)
+- function `void VK_Stream_Shutdown( void )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_stream.cpp:42:8) vkst`
+- member `bool enabled` ImageStreaming.cpp has images that want feedback
+- member `bool initialized`
+- member `int recordSlot` this view's readback, -1 = none
+- member `nvrhi::BufferHandle feedback`
+- member `std::vector<uint32_t> latest` newest finished feedback
+- member `uint32_t entries`
+- member `uint64_t polledSerial`
+- member `uint64_t sequence`
+- member `vkStreamSlot_t[3] slots`
+- constant `static const int VK_STREAM_SLOTS` readbacks in flight
+- constant `static const uint32_t VK_STREAM_MAX_ENTRIES`
+- struct `struct vkStreamSlot_t`
+- member `bool vkStreamSlot_t::busy`
+- member `nvrhi::BufferHandle vkStreamSlot_t::readback`
+- member `uint64_t vkStreamSlot_t::serial` frame the feedback was written in
+
+## neo/renderer/Vulkan/vk_visbuffer.cpp (ours)
+
+- typedef `typedef struct vkHzbParms_t vkHzbParms_t`
+- typedef `typedef struct vkPhaseParms_t vkPhaseParms_t`
+- typedef `typedef struct vkVisDebugParms_t vkVisDebugParms_t`
+- typedef `typedef struct vkVisDepthParms_t vkVisDepthParms_t`
+- function `bool VK_VisBuffer_DepthToView( nvrhi::ICommandList *cmd )` copies the visibility buffer's depth into the view's depth buffer; false = not possible, the caller rasterizes every surface as before
+- function `bool VK_VisBuffer_HasView( void )` What the material passes need of this frame's view
+- function `nvrhi::IBuffer *VK_VisBuffer_Clusters( void )`
+- function `nvrhi::IBuffer *VK_VisBuffer_ViewConstants( void )`
+- function `nvrhi::ITexture *VK_VisBuffer_Depth( void )`
+- function `nvrhi::ITexture *VK_VisBuffer_HZB( void )` of the history view only
+- function `nvrhi::ITexture *VK_VisBuffer_IDs( void )`
+- function `static nvrhi::IBindingSet *VK_HzbSet( int mip )` The HZB pass of a mip: mip 0 reads the depth buffer, every other mip the one above it
+- function `static void VK_CullPhase( nvrhi::ICommandList *cmd, uint32_t phase )`
+- function `static void VK_CullPhase0Pass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_CullPhase1Pass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_DispatchInstances( nvrhi::ICommandList *cmd )`
+- function `static void VK_EnsureBuffers( void )`
+- function `static void VK_EnsureSets( void )` Rebuilds the binding sets when one of the buffers or textures they name changed
+- function `static void VK_EnsureTargets( void )` Render targets at the window size (dynamic resolution renders into the top left part)
+- function `static void VK_HzbPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_RasterPhase( nvrhi::ICommandList *cmd, uint32_t phase )`
+- function `static void VK_RasterPhase0Pass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_RasterPhase1Pass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_ReadStats( void )`
+- function `static void VK_VisSetupPass( nvrhi::ICommandList *cmd, void * )`
+- function `void VK_ViewProjection( const viewDef_t *view, float[16] out )` World to Vulkan clip space: Doom 3's OpenGL projection times the view matrix, depth moved to [0, 1]
+- function `void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass )` adds the culling, raster and HZB passes of a view to the graph (after VK_Scene_BuildView)
+- function `void VK_VisBuffer_DrawDebug( nvrhi::ICommandList *cmd )` r_vkShowVisBuffer: draws the IDs as colors into the window framebuffer
+- function `void VK_VisBuffer_HzbSize( int[3] size )` used part of the first level, levels
+- function `void VK_VisBuffer_Init( void )` Visibility buffer (vk_visbuffer.cpp) Two phase GPU-driven occlusion culling and the visibility buffer raster: 1. cull: instances visible last frame -> frustum / cone culled clusters 2. raster those clusters (mesh shaders): depth + 32 bit ID per pixel 3. HZB from that depth 4. cull: every instance against the HZB (its visibility for the next frame); the ones not drawn in 1 -> clusters, each ...
+- function `void VK_VisBuffer_RenderSize( int *width, int *height )`
+- function `void VK_VisBuffer_Shutdown( void )`
+- function `void VK_VisBuffer_ViewportRect( int[4] rect )` top down, in the window framebuffer
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_visbuffer.cpp:74:8) vkv`
+- member `bool clearVisible` requested: the visibility buffers were (re)created
+- member `bool havePrevViewProj`
+- member `bool haveView`
+- member `bool initialized`
+- member `bool recordClearVisible` this frame's setup pass clears them
+- member `bool[2] readbackPending`
+- member `const void *[16] setKey`
+- member `float[16] prevViewProj`
+- member `int hzbHeight`
+- member `int hzbLevels`
+- member `int hzbMips`
+- member `int hzbWidth`
+- member `int recordVisible` index this frame's passes read (last frame's)
+- member `int renderHeight`
+- member `int renderWidth`
+- member `int targetHeight`
+- member `int targetWidth`
+- member `int visibleCurrent` index of the visibility the next view reads
+- member `int[4] viewportRect` of the last view, top down in the window framebuffer
+- member `nvrhi::BindingLayoutHandle argsLayout`
+- member `nvrhi::BindingLayoutHandle cullLayout`
+- member `nvrhi::BindingLayoutHandle debugLayout`
+- member `nvrhi::BindingLayoutHandle depthLayout`
+- member `nvrhi::BindingLayoutHandle hzbLayout`
+- member `nvrhi::BindingLayoutHandle meshLayout`
+- member `nvrhi::BindingSetHandle argsSet`
+- member `nvrhi::BindingSetHandle debugSet`
+- member `nvrhi::BindingSetHandle depthSet`
+- member `nvrhi::BindingSetHandle meshSet`
+- member `nvrhi::BindingSetHandle[16] hzbSets`
+- member `nvrhi::BindingSetHandle[2] cullSets` binding sets, rebuilt when a buffer they use changed
+- member `nvrhi::BufferHandle args`
+- member `nvrhi::BufferHandle clusters`
+- member `nvrhi::BufferHandle counters`
+- member `nvrhi::BufferHandle viewConstants` resources
+- member `nvrhi::BufferHandle[2] readback`
+- member `nvrhi::BufferHandle[2] visible` per persistent id, swapped every frame
+- member `nvrhi::ComputePipelineHandle argsPipeline`
+- member `nvrhi::ComputePipelineHandle cullPipeline`
+- member `nvrhi::ComputePipelineHandle hzbPipeline`
+- member `nvrhi::FramebufferHandle framebuffer`
+- member `nvrhi::GraphicsPipelineHandle debugPipeline`
+- member `nvrhi::GraphicsPipelineHandle depthPipeline`
+- member `nvrhi::IFramebuffer *debugPipelineFor`
+- member `nvrhi::IFramebuffer *depthPipelineFor`
+- member `nvrhi::MeshletPipelineHandle alphaPipeline`
+- member `nvrhi::MeshletPipelineHandle meshPipeline`
+- member `nvrhi::Rect scissor` the part of the render size that is drawn
+- member `nvrhi::ShaderHandle alphaMS`
+- member `nvrhi::ShaderHandle alphaPS`
+- member `nvrhi::ShaderHandle argsCS` shaders and pipelines
+- member `nvrhi::ShaderHandle cullCS` shaders and pipelines
+- member `nvrhi::ShaderHandle debugPS`
+- member `nvrhi::ShaderHandle debugVS`
+- member `nvrhi::ShaderHandle depthPS`
+- member `nvrhi::ShaderHandle hzbCS` shaders and pipelines
+- member `nvrhi::ShaderHandle meshMS`
+- member `nvrhi::ShaderHandle meshPS`
+- member `nvrhi::TextureHandle depth`
+- member `nvrhi::TextureHandle hzb`
+- member `nvrhi::TextureHandle ids`
+- member `uint32_t clusterCapacity`
+- member `uint32_t visibleCapacity`
+- member `vkViewConstants_t constants` this view
+- constant `const int VK_MAX_HZB_MIPS`
+- constant `const int VK_NUM_COUNTERS`
+- cvar `r_vkMaxClusters "1048576"` Vulkan renderer: clusters the visibility buffer can draw per frame and list (opaque, alpha tested); more are dropped
+- cvar `r_vkOcclusionCulling "1"` Vulkan renderer: two phase HZB occlusion culling; 0 draws everything in the frustum (for comparisons)
+- cvar `r_vkShowVisBuffer "0"` Vulkan renderer: show the visibility buffer: 1 clusters, 2 triangles, 3 instances
+- cvar `r_vkSubviewScissor "1"` Vulkan renderer: draw and light only the part of a mirror's view that the mirror shows
+- struct `struct vkHzbParms_t`
+- member `int32_t[2] vkHzbParms_t::destSize`
+- member `int32_t[2] vkHzbParms_t::sourceSize`
+- struct `struct vkPhaseParms_t`
+- member `uint32_t vkPhaseParms_t::list`
+- member `uint32_t vkPhaseParms_t::phase`
+- member `uint32_t[2] vkPhaseParms_t::pad`
+- struct `struct vkVisDebugParms_t`
+- member `int32_t[4] vkVisDebugParms_t::viewport`
+- member `uint32_t vkVisDebugParms_t::mode`
+- member `uint32_t[3] vkVisDebugParms_t::pad`
+- struct `struct vkVisDepthParms_t`
+- member `int32_t[2] vkVisDepthParms_t::pad`
+- member `int32_t[2] vkVisDepthParms_t::renderSize`
+- member `int32_t[4] vkVisDepthParms_t::viewport`
+
+## neo/renderer/Vulkan/vk_vt.cpp (ours)
+
+- typedef `typedef struct vkVTSlot_t vkVTSlot_t`
+- function `bool VK_VT_CreateTable( int index, int numEntries )`
+- function `int VK_VT_RecordSlot( void )`
+- function `nvrhi::IBuffer *VK_VT_FeedbackBuffer( void )`
+- function `nvrhi::IBuffer *VK_VT_TableBuffer( void )`
+- function `static void VK_VT_MarkDirty( uint32_t first, uint32_t end )`
+- function `static void VK_VT_Poll( void )` Finished feedback into the streaming code (once per frame, before the material pass reads the tables)
+- function `uint32_t VK_VT_TableBase( int index )`
+- function `void VK_VT_BeginView( bool historyView, int renderWidth, int renderHeight, vkVTViewParms_t &out )` The material pass's virtual texturing parameters for this view; starts a feedback for the history view
+- function `void VK_VT_ClearFeedback( nvrhi::ICommandList *cmd )` Recorded by the material pass: before its dispatches (every texel "no request") and after them
+- function `void VK_VT_CopyFeedback( nvrhi::ICommandList *cmd, int slot )`
+- function `void VK_VT_FreeTable( int index )`
+- function `void VK_VT_Init( void )`
+- function `void VK_VT_NoteSurface( void )` a virtual textured surface is in this frame's scene (feedback is only written then)
+- function `void VK_VT_Shutdown( void )`
+- function `void VK_VT_WriteTable( int index, int firstEntry, int numEntries, const void *entries )`
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/Vulkan/vk_vt.cpp:48:8) vkvt`
+- member `bool initialized`
+- member `int recordSlot` slot the current frame's feedback goes into, -1 = none
+- member `nvrhi::BufferHandle feedback`
+- member `nvrhi::BufferHandle table` page tables
+- member `std::vector<uint64_t> mirror` what the buffer should hold
+- member `uint32_t capacity` entries
+- member `uint32_t dirtyEnd` entries to upload, first >= end = none
+- member `uint32_t dirtyFirst` entries to upload, first >= end = none
+- member `uint32_t feedbackCapacity`
+- member `uint32_t[16] base`
+- member `uint32_t[16] count` 0 = no region
+- member `uint64_t polledSerial`
+- member `uint64_t surfaceSerial` last frame a virtual textured surface was in the scene
+- member `vkVTSlot_t[4] slots`
+- constant `static const int VK_VT_MAX_TEXTURES`
+- constant `static const int VK_VT_SLOTS` feedback readbacks in flight
+- struct `struct vkVTSlot_t`
+- member `bool vkVTSlot_t::busy`
+- member `int vkVTSlot_t::height`
+- member `int vkVTSlot_t::width`
+- member `nvrhi::BufferHandle vkVTSlot_t::readback`
+- member `uint32_t vkVTSlot_t::capacity` texels
+- member `uint64_t vkVTSlot_t::serial` frame the feedback was written in

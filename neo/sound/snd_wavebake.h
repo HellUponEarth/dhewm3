@@ -36,6 +36,16 @@ class idSoundWaveBake;
 
 const int WAVE_MAX_FRONTS = 8;			// sounds the debug view follows at once
 
+/*
+===============================================================================
+
+	idSoundWaves
+
+	The waves of the loaded level: loads them, bakes them in the background and draws them for the debug view.
+
+===============================================================================
+*/
+
 class idSoundWaves {
 public:
 	idAcousticWaves *		waves;			// NULL: this level has none. Only changes while the tracer thread is idle

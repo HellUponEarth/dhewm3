@@ -1,0 +1,4940 @@
+# game
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/game/AF.cpp
+
+- function `static bool GetJointTransform( void *model, const idJointMat *frame, const char *jointName, idVec3 &origin, idMat3 &axis )`
+- macro `#define ARTICULATED_FIGURE_ANIM` Articulated figure controller.
+- macro `#define POSE_BOUNDS_EXPANSION` Articulated figure controller.
+- method `bool idAF::IsDropped( const char *bodyName ) const` Carving
+- method `bool idAF::Load( idEntity *ent, const char *fileName )`
+- method `bool idAF::LoadBody( const idDeclAF_Body *fb, const idJointMat *joints )`
+- method `bool idAF::LoadConstraint( const idDeclAF_Constraint *fc )`
+- method `bool idAF::TestSolid( void ) const`
+- method `bool idAF::UpdateAnimation( void )`
+- method `idAF::idAF( void )`
+- method `idAF::~idAF( void )`
+- method `idBounds idAF::GetBounds( void ) const` returns bounds for the current pose
+- method `int idAF::BodyForClipModelId( int id ) const`
+- method `int idAF::EntitiesTouchingAF( afTouch_t[4096] touchList ) const`
+- method `void idAF::AddBindConstraints( void )`
+- method `void idAF::AddBody( idAFBody *body, const idJointMat *joints, const char *jointName, const AFJointModType_t mod )` Adds a body.
+- method `void idAF::AddForce( idEntity *ent, int id, const idVec3 &point, const idVec3 &force )`
+- method `void idAF::ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec3 &impulse )`
+- method `void idAF::ChangePose( idEntity *ent, int time )` Change the articulated figure to match the current animation pose of the given entity and set the velocity relative to the previous pose.
+- method `void idAF::GetImpactInfo( idEntity *ent, int id, const idVec3 &point, impactInfo_t *info )`
+- method `void idAF::GetJointFrames( idList<afJointFrame_t> &frames )`
+- method `void idAF::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis ) const`
+- method `void idAF::LoadState( const idDict &args )`
+- method `void idAF::MatchPose( idEntity *ent, int time, bool setVelocity )` Transforms the articulated figure to match the animation pose of the given entity, if wanted with the velocity relative to the previous pose.
+- method `void idAF::Reload( void )` a body that was cut in two is a ragdoll without some of its bodies. Which ones is in the entity's spawnArgs ( carve_drop, carve_base, carve_box_&lt;body> ), and Load leaves them out. after those keys changed; the caller sets the frames again
+- method `void idAF::RemoveBindConstraints( void )`
+- method `void idAF::Rest( void )`
+- method `void idAF::Restore( idRestoreGame *savefile )`
+- method `void idAF::Save( idSaveGame *savefile ) const`
+- method `void idAF::SaveState( idDict &args ) const`
+- method `void idAF::SetBase( idAFBody *body, const idJointMat *joints )` Sets the base body.
+- method `void idAF::SetConstraintPosition( const char *name, const idVec3 &pos )` Only moves constraints that bind the entity to another entity.
+- method `void idAF::SetJointFrames( const idList<afJointFrame_t> &frames )`
+- method `void idAF::SetupPose( idEntity *ent, int time )` Transforms the articulated figure to match the current animation pose of the given entity.
+- method `void idAF::Start( void )`
+- method `void idAF::StartFromCurrentPose( int inheritVelocityTime )`
+- method `void idAF::Stop( void )`
+
+## neo/game/AF.h
+
+- typedef `typedef struct afJointFrame_s afJointFrame_t` where a body of the ragdoll is, expressed by the joint it moves. That stays right when the ragdoll is loaded again with other bodies or another base body.
+- typedef `typedef struct afTouch_s afTouch_t`
+- typedef `typedef struct jointConversion_s jointConversion_t` Articulated figure controller.
+- struct `struct afJointFrame_s` where a body of the ragdoll is, expressed by the joint it moves. That stays right when the ragdoll is loaded again with other bodies or another base body.
+- member `idMat3 afJointFrame_s::axis`
+- member `idStr afJointFrame_s::body`
+- member `idVec3 afJointFrame_s::angularVelocity`
+- member `idVec3 afJointFrame_s::linearVelocity`
+- member `idVec3 afJointFrame_s::origin` of the joint, world space
+- member `int afJointFrame_s::clipMask`
+- member `int afJointFrame_s::contents`
+- struct `struct afTouch_s`
+- member `idAFBody *afTouch_s::touchedByBody`
+- member `idClipModel *afTouch_s::touchedClipModel`
+- member `idEntity *afTouch_s::touchedEnt`
+- class `class idAF`
+- method `bool idAF::IsActive( void ) const`
+- method `bool idAF::IsLoaded( void ) const`
+- method `const char *idAF::GetName( void ) const`
+- method `const idPhysics_AF *idAF::GetPhysics( void ) const`
+- method `idPhysics_AF *idAF::GetPhysics( void )`
+- method `void idAF::SetAnimator( idAnimator *a )`
+- member `bool idAF::hasBindConstraints` true if the bind constraints have been added
+- member `bool idAF::isActive` true if the articulated figure physics is active
+- member `bool idAF::isLoaded` true when the articulated figure is properly loaded
+- member `idAnimator *idAF::animator` animator on entity
+- member `idEntity *idAF::self` entity using the animated model
+- member `idList<int> idAF::jointBody` table to find the nearest articulated figure body for a joint of the skeletal model
+- member `idList<jointConversion_t> idAF::jointMods` list with transforms from skeletal model joints to articulated figure bodies
+- member `idMat3 idAF::baseAxis` axis of base body relative to skeletal model origin
+- member `idPhysics_AF idAF::physicsObj` articulated figure physics
+- member `idStr idAF::name` name of the loaded .af file
+- member `idVec3 idAF::baseOrigin` offset of base body relative to skeletal model origin
+- member `int idAF::modifiedAnim` anim to modify
+- member `int idAF::poseTime` last time the articulated figure was transformed to reflect the current animation pose
+- member `int idAF::restStartTime` time the articulated figure came to rest
+- struct `struct jointConversion_s` Articulated figure controller.
+- member `AFJointModType_t jointConversion_s::jointMod` modify joint axis, origin or both
+- member `idMat3 jointConversion_s::jointBodyAxis` axis of body relative to joint
+- member `idVec3 jointConversion_s::jointBodyOrigin` origin of body relative to joint
+- member `int jointConversion_s::bodyId` id of the body
+- member `jointHandle_t jointConversion_s::jointHandle` handle of joint this body modifies
+
+## neo/game/AFEntity.cpp
+
+- typedef `typedef struct jointTransformData_t jointTransformData_t` GetJointTransform
+- function `static bool GetJointTransform( void *model, const idJointMat *frame, const char *jointName, idVec3 &origin, idMat3 &axis )`
+- function `static const char *GetArgString( const idDict &args, const idDict *defArgs, const char *key )`
+- variable `static const char *[4] clawConstraintNames`
+- constant `const idEventDef EV_SetConstraintPosition` idAFEntity_Base
+- constant `const idEventDef EV_SetFingerAngle` idAFEntity_ClawFourFingers
+- constant `const idEventDef EV_StopFingers`
+- constant `static const float BOUNCE_SOUND_MAX_VELOCITY`
+- constant `static const float BOUNCE_SOUND_MIN_VELOCITY`
+- method `idAFAttachment::idAFAttachment( void )`
+- method `idAFAttachment::~idAFAttachment( void )`
+- method `idClipModel *idAFAttachment::GetCombatModel( void ) const`
+- method `idEntity *idAFAttachment::GetBody( void ) const`
+- method `static idClass *idAFAttachment::CreateInstance( void )` idAFAttachment
+- method `virtual idTypeInfo *idAFAttachment::GetType( void ) const` idAFAttachment
+- method `virtual void idAFAttachment::AddDamageEffect( const trace_t &collision, const idVec3 &velocity, const char *damageDefName )`
+- method `virtual void idAFAttachment::AddForce( idEntity *ent, int id, const idVec3 &point, const idVec3 &force )`
+- method `virtual void idAFAttachment::ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec3 &impulse )`
+- method `virtual void idAFAttachment::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location )` Pass damage to body at the bindjoint
+- method `virtual void idAFAttachment::GetImpactInfo( idEntity *ent, int id, const idVec3 &point, impactInfo_t *info )`
+- method `virtual void idAFAttachment::Hide( void )`
+- method `virtual void idAFAttachment::LinkCombat( void )`
+- method `virtual void idAFAttachment::Show( void )`
+- method `virtual void idAFAttachment::Think( void )`
+- method `virtual void idAFAttachment::UnlinkCombat( void )`
+- method `void idAFAttachment::ClearBody( void )`
+- method `void idAFAttachment::PlayIdleAnim( int blendTime )`
+- method `void idAFAttachment::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idAFAttachment::Save( idSaveGame *savefile ) const` archive object for savegame file
+- method `void idAFAttachment::SetBody( idEntity *bodyEnt, const char *headModel, jointHandle_t attachJoint )`
+- method `void idAFAttachment::SetCombatModel( void )`
+- method `void idAFAttachment::Spawn( void )`
+- method `idAFEntity_Base::idAFEntity_Base( void )`
+- method `idAFEntity_Base::~idAFEntity_Base( void )`
+- method `idClipModel *idAFEntity_Base::GetCombatModel( void ) const`
+- method `int idAFEntity_Base::BodyForClipModelId( int id ) const`
+- method `static idClass *idAFEntity_Base::CreateInstance( void )`
+- method `static void idAFEntity_Base::DropAFs( idEntity *ent, const char *type, idList<idEntity *> *list )` The entity should have the following key/value pairs set: "def_drop&lt;type>AF" "af def" "drop&lt;type>Skin" "skin name" To drop multiple articulated figures the following key/value pairs can be used: "def_drop&lt;type>AF*" "af def" where * is an aribtrary string.
+- method `virtual bool idAFEntity_Base::Collide( const trace_t &collision, const idVec3 &velocity )`
+- method `virtual bool idAFEntity_Base::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis )`
+- method `virtual bool idAFEntity_Base::LoadAF( void )`
+- method `virtual bool idAFEntity_Base::UpdateAnimationControllers( void )`
+- method `virtual idTypeInfo *idAFEntity_Base::GetType( void ) const`
+- method `virtual void idAFEntity_Base::AddForce( idEntity *ent, int id, const idVec3 &point, const idVec3 &force )`
+- method `virtual void idAFEntity_Base::ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec3 &impulse )`
+- method `virtual void idAFEntity_Base::FreeModelDef( void )`
+- method `virtual void idAFEntity_Base::GetImpactInfo( idEntity *ent, int id, const idVec3 &point, impactInfo_t *info )`
+- method `virtual void idAFEntity_Base::LinkCombat( void )`
+- method `virtual void idAFEntity_Base::ShowEditingDialog( void )`
+- method `virtual void idAFEntity_Base::Think( void )`
+- method `virtual void idAFEntity_Base::UnlinkCombat( void )`
+- method `void idAFEntity_Base::ActivateWithVelocity( void )` wakes up the figure and gives it the velocities of the spawn args
+- method `void idAFEntity_Base::AddBindConstraints( void )`
+- method `void idAFEntity_Base::Event_SetConstraintPosition( const char *name, const idVec3 &pos )`
+- method `void idAFEntity_Base::LoadState( const idDict &args )`
+- method `void idAFEntity_Base::RemoveBindConstraints( void )`
+- method `void idAFEntity_Base::Restore( idRestoreGame *savefile )`
+- method `void idAFEntity_Base::Save( idSaveGame *savefile ) const`
+- method `void idAFEntity_Base::SaveState( idDict &args ) const`
+- method `void idAFEntity_Base::SetCombatContents( bool enable )` contents of combatModel can be set to 0 or re-enabled (mp)
+- method `void idAFEntity_Base::SetCombatModel( void )`
+- method `void idAFEntity_Base::Spawn( void )`
+- method `idAFEntity_ClawFourFingers::idAFEntity_ClawFourFingers( void )`
+- method `static idClass *idAFEntity_ClawFourFingers::CreateInstance( void )`
+- method `virtual idTypeInfo *idAFEntity_ClawFourFingers::GetType( void ) const`
+- method `void idAFEntity_ClawFourFingers::Event_SetFingerAngle( float angle )`
+- method `void idAFEntity_ClawFourFingers::Event_StopFingers( void )`
+- method `void idAFEntity_ClawFourFingers::Restore( idRestoreGame *savefile )`
+- method `void idAFEntity_ClawFourFingers::Save( idSaveGame *savefile ) const`
+- method `void idAFEntity_ClawFourFingers::Spawn( void )`
+- method `idAFEntity_Generic::idAFEntity_Generic( void )`
+- method `idAFEntity_Generic::~idAFEntity_Generic( void )`
+- method `static idClass *idAFEntity_Generic::CreateInstance( void )` idAFEntity_Generic
+- method `virtual idTypeInfo *idAFEntity_Generic::GetType( void ) const` idAFEntity_Generic
+- method `virtual void idAFEntity_Generic::Think( void )`
+- method `void idAFEntity_Generic::Event_Activate( idEntity *activator )`
+- method `void idAFEntity_Generic::Restore( idRestoreGame *savefile )`
+- method `void idAFEntity_Generic::Save( idSaveGame *savefile ) const`
+- method `void idAFEntity_Generic::Spawn( void )`
+- method `idAFEntity_Gibbable::idAFEntity_Gibbable( void )`
+- method `idAFEntity_Gibbable::~idAFEntity_Gibbable( void )`
+- method `static idClass *idAFEntity_Gibbable::CreateInstance( void )`
+- method `virtual idTypeInfo *idAFEntity_Gibbable::GetType( void ) const`
+- method `virtual void idAFEntity_Gibbable::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location )`
+- method `virtual void idAFEntity_Gibbable::Gib( const idVec3 &dir, const char *damageDefName )`
+- method `virtual void idAFEntity_Gibbable::Present( void )`
+- method `virtual void idAFEntity_Gibbable::SpawnGibs( const idVec3 &dir, const char *damageDefName )`
+- method `void idAFEntity_Gibbable::Event_Gib( const char *damageDefName )`
+- method `void idAFEntity_Gibbable::InitSkeletonModel( void )`
+- method `void idAFEntity_Gibbable::Restore( idRestoreGame *savefile )`
+- method `void idAFEntity_Gibbable::Save( idSaveGame *savefile ) const`
+- method `void idAFEntity_Gibbable::Spawn( void )`
+- method `idAFEntity_SteamPipe::idAFEntity_SteamPipe( void )`
+- method `idAFEntity_SteamPipe::~idAFEntity_SteamPipe( void )`
+- method `static idClass *idAFEntity_SteamPipe::CreateInstance( void )` idAFEntity_SteamPipe
+- method `virtual idTypeInfo *idAFEntity_SteamPipe::GetType( void ) const` idAFEntity_SteamPipe
+- method `virtual void idAFEntity_SteamPipe::Think( void )`
+- method `void idAFEntity_SteamPipe::InitSteamRenderEntity( void )`
+- method `void idAFEntity_SteamPipe::Restore( idRestoreGame *savefile )`
+- method `void idAFEntity_SteamPipe::Save( idSaveGame *savefile ) const`
+- method `void idAFEntity_SteamPipe::Spawn( void )`
+- method `float idAFEntity_Vehicle::GetSteerAngle( void )`
+- method `idAFEntity_Vehicle::idAFEntity_Vehicle( void )`
+- method `static idClass *idAFEntity_Vehicle::CreateInstance( void )` idAFEntity_Vehicle
+- method `virtual idTypeInfo *idAFEntity_Vehicle::GetType( void ) const` idAFEntity_Vehicle
+- method `void idAFEntity_Vehicle::GetInput( float &velocity, float &force, float &steerAngle )`
+- method `void idAFEntity_Vehicle::RunWheels( idAFBody *const[] wheels, const jointHandle_t[] wheelJoints, float[] wheelAngles, int numWheels, float velocity, float force, float steerAngle )` runs the physics, then turns the joints of the steering wheel and the wheels and raises some dust
+- method `void idAFEntity_Vehicle::Spawn( void )`
+- method `void idAFEntity_Vehicle::Use( idPlayer *player )`
+- method `idAFEntity_VehicleFourWheels::idAFEntity_VehicleFourWheels( void )`
+- method `static idClass *idAFEntity_VehicleFourWheels::CreateInstance( void )` idAFEntity_VehicleFourWheels
+- method `virtual idTypeInfo *idAFEntity_VehicleFourWheels::GetType( void ) const` idAFEntity_VehicleFourWheels
+- method `virtual void idAFEntity_VehicleFourWheels::Think( void )`
+- method `void idAFEntity_VehicleFourWheels::Spawn( void )`
+- method `idAFEntity_VehicleSimple::idAFEntity_VehicleSimple( void )`
+- method `idAFEntity_VehicleSimple::~idAFEntity_VehicleSimple( void )`
+- method `static idClass *idAFEntity_VehicleSimple::CreateInstance( void )` idAFEntity_VehicleSimple
+- method `virtual idTypeInfo *idAFEntity_VehicleSimple::GetType( void ) const` idAFEntity_VehicleSimple
+- method `virtual void idAFEntity_VehicleSimple::Think( void )`
+- method `void idAFEntity_VehicleSimple::Spawn( void )`
+- method `idAFEntity_VehicleSixWheels::idAFEntity_VehicleSixWheels( void )`
+- method `static idClass *idAFEntity_VehicleSixWheels::CreateInstance( void )` idAFEntity_VehicleSixWheels
+- method `virtual idTypeInfo *idAFEntity_VehicleSixWheels::GetType( void ) const` idAFEntity_VehicleSixWheels
+- method `virtual void idAFEntity_VehicleSixWheels::Think( void )`
+- method `void idAFEntity_VehicleSixWheels::Spawn( void )`
+- method `idAFEntity_WithAttachedHead::idAFEntity_WithAttachedHead( void )`
+- method `idAFEntity_WithAttachedHead::~idAFEntity_WithAttachedHead( void )`
+- method `static idClass *idAFEntity_WithAttachedHead::CreateInstance( void )` idAFEntity_WithAttachedHead
+- method `virtual idTypeInfo *idAFEntity_WithAttachedHead::GetType( void ) const` idAFEntity_WithAttachedHead
+- method `virtual void idAFEntity_WithAttachedHead::Gib( const idVec3 &dir, const char *damageDefName )`
+- method `virtual void idAFEntity_WithAttachedHead::Hide( void )`
+- method `virtual void idAFEntity_WithAttachedHead::LinkCombat( void )`
+- method `virtual void idAFEntity_WithAttachedHead::ProjectOverlay( const idVec3 &origin, const idVec3 &dir, float size, const char *material )`
+- method `virtual void idAFEntity_WithAttachedHead::Show( void )`
+- method `virtual void idAFEntity_WithAttachedHead::Think( void )`
+- method `virtual void idAFEntity_WithAttachedHead::UnlinkCombat( void )`
+- method `void idAFEntity_WithAttachedHead::Event_Activate( idEntity *activator )`
+- method `void idAFEntity_WithAttachedHead::Event_Gib( const char *damageDefName )`
+- method `void idAFEntity_WithAttachedHead::Restore( idRestoreGame *savefile )`
+- method `void idAFEntity_WithAttachedHead::Save( idSaveGame *savefile ) const`
+- method `void idAFEntity_WithAttachedHead::SetupHead( void )`
+- method `void idAFEntity_WithAttachedHead::Spawn( void )`
+- method `static idClass *idChain::CreateInstance( void )` idChain
+- method `virtual idTypeInfo *idChain::GetType( void ) const` idChain
+- method `void idChain::BuildChain( const idStr &name, const idVec3 &origin, float linkLength, float linkWidth, float density, int numLinks, bool bindToWorld )` builds a chain hanging down from the ceiling the highest link is a child of the link below it etc. this allows an object to be attached to multiple chains while keeping a single tree structure
+- method `void idChain::Spawn( void )`
+- method `virtual bool idGameEdit::AF_SpawnEntity( const char *fileName )` Articulated Figure calls for AF editor and Radiant.
+- method `virtual idRenderModel *idGameEdit::AF_CreateMesh( const idDict &args, idVec3 &meshOrigin, idMat3 &meshAxis, bool &poseIsSet )`
+- method `virtual void idGameEdit::AF_UndoChanges( void )`
+- method `virtual void idGameEdit::AF_UpdateEntities( const char *fileName )`
+- method `idMultiModelAF::~idMultiModelAF( void )`
+- method `static idClass *idMultiModelAF::CreateInstance( void )` idMultiModelAF
+- method `virtual idTypeInfo *idMultiModelAF::GetType( void ) const` idMultiModelAF
+- method `virtual void idMultiModelAF::Present( void )`
+- method `virtual void idMultiModelAF::Think( void )`
+- method `void idMultiModelAF::SetModelForId( int id, const idStr &modelName )`
+- method `void idMultiModelAF::Spawn( void )`
+- struct `struct jointTransformData_t` GetJointTransform
+- member `const idMD5Joint *jointTransformData_t::joints`
+- member `renderEntity_t *jointTransformData_t::ent`
+
+## neo/game/AFEntity.h
+
+- constant `const idEventDef EV_Gib` idAFEntity_Gibbable
+- constant `const idEventDef EV_Gibbed`
+- constant `const int GIB_DELAY` idMultiModelAF Entity using multiple separate visual models animated with a single articulated figure. Only used for debugging! only gib this often to keep performace hits when blowing up several mobs
+- class `class idAFAttachment : idAnimatedEntity`
+- variable `static idEventFunc<idAFAttachment>[] idAFAttachment::eventCallbacks`
+- variable `static idTypeInfo idAFAttachment::Type`
+- member `idClipModel *idAFAttachment::combatModel` render model for hit detection of head
+- member `idEntity *idAFAttachment::body`
+- member `int idAFAttachment::idleAnim`
+- member `jointHandle_t idAFAttachment::attachJoint`
+- class `class idAFEntity_Base : idAnimatedEntity`
+- method `bool idAFEntity_Base::IsActiveAF( void ) const`
+- method `const char *idAFEntity_Base::GetAFName( void ) const`
+- method `idPhysics_AF *idAFEntity_Base::GetAFPhysics( void )`
+- variable `static idEventFunc<idAFEntity_Base>[] idAFEntity_Base::eventCallbacks`
+- variable `static idTypeInfo idAFEntity_Base::Type`
+- member `idAF idAFEntity_Base::af` articulated figure
+- member `idClipModel *idAFEntity_Base::combatModel` render model for hit detection
+- member `idMat3 idAFEntity_Base::spawnAxis` rotation axis used when spawned
+- member `idVec3 idAFEntity_Base::spawnOrigin` spawn origin
+- member `int idAFEntity_Base::combatModelContents`
+- member `int idAFEntity_Base::nextSoundTime` next time this can make a sound
+- class `class idAFEntity_ClawFourFingers : idAFEntity_Base`
+- variable `static idEventFunc<idAFEntity_ClawFourFingers>[] idAFEntity_ClawFourFingers::eventCallbacks`
+- variable `static idTypeInfo idAFEntity_ClawFourFingers::Type`
+- member `idAFConstraint_Hinge *[4] idAFEntity_ClawFourFingers::fingers`
+- class `class idAFEntity_Generic : idAFEntity_Gibbable`
+- method `void idAFEntity_Generic::KeepRunningPhysics( void )`
+- variable `static idEventFunc<idAFEntity_Generic>[] idAFEntity_Generic::eventCallbacks`
+- variable `static idTypeInfo idAFEntity_Generic::Type`
+- member `bool idAFEntity_Generic::keepRunningPhysics`
+- class `class idAFEntity_Gibbable : idAFEntity_Base`
+- method `bool idAFEntity_Gibbable::IsGibbed( void ) const` Gore Sounds
+- variable `static idEventFunc<idAFEntity_Gibbable>[] idAFEntity_Gibbable::eventCallbacks`
+- variable `static idTypeInfo idAFEntity_Gibbable::Type`
+- member `bool idAFEntity_Gibbable::gibbed`
+- member `idRenderModel *idAFEntity_Gibbable::skeletonModel`
+- member `int idAFEntity_Gibbable::skeletonModelDefHandle`
+- class `class idAFEntity_SteamPipe : idAFEntity_Base`
+- variable `static idEventFunc<idAFEntity_SteamPipe>[] idAFEntity_SteamPipe::eventCallbacks`
+- variable `static idTypeInfo idAFEntity_SteamPipe::Type`
+- member `float idAFEntity_SteamPipe::steamForce`
+- member `float idAFEntity_SteamPipe::steamUpForce`
+- member `idForce_Constant idAFEntity_SteamPipe::force`
+- member `int idAFEntity_SteamPipe::steamBody`
+- member `qhandle_t idAFEntity_SteamPipe::steamModelDefHandle`
+- member `renderEntity_t idAFEntity_SteamPipe::steamRenderEntity`
+- class `class idAFEntity_Vehicle : idAFEntity_Base`
+- variable `static idEventFunc<idAFEntity_Vehicle>[] idAFEntity_Vehicle::eventCallbacks`
+- variable `static idTypeInfo idAFEntity_Vehicle::Type`
+- member `const idDeclParticle *idAFEntity_Vehicle::dustSmoke`
+- member `float idAFEntity_Vehicle::steerAngle`
+- member `float idAFEntity_Vehicle::steerSpeed`
+- member `float idAFEntity_Vehicle::wheelRadius`
+- member `idPlayer *idAFEntity_Vehicle::player`
+- member `jointHandle_t idAFEntity_Vehicle::eyesJoint`
+- member `jointHandle_t idAFEntity_Vehicle::steeringWheelJoint`
+- class `class idAFEntity_VehicleFourWheels : idAFEntity_Vehicle`
+- variable `static idEventFunc<idAFEntity_VehicleFourWheels>[] idAFEntity_VehicleFourWheels::eventCallbacks`
+- variable `static idTypeInfo idAFEntity_VehicleFourWheels::Type`
+- member `float[4] idAFEntity_VehicleFourWheels::wheelAngles`
+- member `idAFBody *[4] idAFEntity_VehicleFourWheels::wheels`
+- member `idAFConstraint_Hinge *[2] idAFEntity_VehicleFourWheels::steering`
+- member `jointHandle_t[4] idAFEntity_VehicleFourWheels::wheelJoints`
+- class `class idAFEntity_VehicleSimple : idAFEntity_Vehicle`
+- variable `static idEventFunc<idAFEntity_VehicleSimple>[] idAFEntity_VehicleSimple::eventCallbacks`
+- variable `static idTypeInfo idAFEntity_VehicleSimple::Type`
+- member `float[4] idAFEntity_VehicleSimple::wheelAngles`
+- member `idAFConstraint_Suspension *[4] idAFEntity_VehicleSimple::suspension`
+- member `idClipModel *idAFEntity_VehicleSimple::wheelModel`
+- member `jointHandle_t[4] idAFEntity_VehicleSimple::wheelJoints`
+- class `class idAFEntity_VehicleSixWheels : idAFEntity_Vehicle`
+- variable `static idEventFunc<idAFEntity_VehicleSixWheels>[] idAFEntity_VehicleSixWheels::eventCallbacks`
+- variable `static idTypeInfo idAFEntity_VehicleSixWheels::Type`
+- member `float[6] idAFEntity_VehicleSixWheels::wheelAngles`
+- member `idAFBody *[6] idAFEntity_VehicleSixWheels::wheels`
+- member `idAFConstraint_Hinge *[4] idAFEntity_VehicleSixWheels::steering`
+- member `jointHandle_t[6] idAFEntity_VehicleSixWheels::wheelJoints`
+- class `class idAFEntity_WithAttachedHead : idAFEntity_Gibbable`
+- variable `static idEventFunc<idAFEntity_WithAttachedHead>[] idAFEntity_WithAttachedHead::eventCallbacks`
+- variable `static idTypeInfo idAFEntity_WithAttachedHead::Type`
+- member `idEntityPtr<idAFAttachment> idAFEntity_WithAttachedHead::head`
+- class `class idChain : idMultiModelAF` Chain hanging down from the ceiling. Only used for debugging!
+- variable `static idEventFunc<idChain>[] idChain::eventCallbacks`
+- variable `static idTypeInfo idChain::Type`
+- class `class idMultiModelAF : idEntity`
+- variable `static idEventFunc<idMultiModelAF>[] idMultiModelAF::eventCallbacks`
+- variable `static idTypeInfo idMultiModelAF::Type`
+- member `idList<idRenderModel *> idMultiModelAF::modelHandles`
+- member `idList<int> idMultiModelAF::modelDefHandles`
+- member `idPhysics_AF idMultiModelAF::physicsObj`
+
+## neo/game/Actor.cpp
+
+- function `static bool HeadshotKills( const idEntity *ent )`
+- constant `const idEventDef AI_AnimDistance`
+- constant `const idEventDef AI_AnimLength`
+- constant `const idEventDef AI_AnimState`
+- constant `const idEventDef AI_CheckAnim`
+- constant `const idEventDef AI_ChooseAnim`
+- constant `const idEventDef AI_ClosestEnemyToPoint`
+- constant `const idEventDef AI_DisablePain`
+- constant `const idEventDef AI_EnableAnim`
+- constant `const idEventDef AI_EnablePain`
+- constant `const idEventDef AI_FinishAction`
+- constant `const idEventDef AI_GetAnimState`
+- constant `const idEventDef AI_GetHead`
+- constant `const idEventDef AI_GetPainAnim`
+- constant `const idEventDef AI_GetState`
+- constant `const idEventDef AI_HasAnim`
+- constant `const idEventDef AI_HasEnemies`
+- constant `const idEventDef AI_IdleAnim`
+- constant `const idEventDef AI_InAnimState`
+- constant `const idEventDef AI_NextEnemy`
+- constant `const idEventDef AI_OverrideAnim`
+- constant `const idEventDef AI_PreventPain`
+- constant `const idEventDef AI_SetNextState`
+- constant `const idEventDef AI_SetState`
+- constant `const idEventDef AI_SetSyncedAnimWeight`
+- constant `const idEventDef AI_StopAnim`
+- cvar `g_headshotKillClasses "monster_zombie monster_zsec"` entity def name prefixes of the enemies that g_oneHeadshotKill kills with one head hit
+- cvar `g_headshotScale "1"` damage multiplier for the player's hits on an enemy's head (1 = original)
+- cvar `g_oneHeadshotKill "1"` the player's head hits kill human enemies (zombies, Z-Sec) at once, not demons (0 = original)
+- cvar `g_playerDamageScale "1"` multiplier for the damage the player does with every weapon in single player (1 = original)
+- cvar `g_ragdollTension "1"` muscles of the dying hold on for a moment, and limbs stop softly at their limits; 0 = original, limp at once
+- method `bool idActor::CanSee( idEntity *ent, bool useFOV ) const`
+- method `bool idActor::CheckFOV( const idVec3 &pos ) const`
+- method `bool idActor::HasEnemies( void ) const`
+- method `bool idActor::InAnimState( int channel, const char *name ) const`
+- method `bool idActor::StartRagdoll( void )`
+- method `const char *idActor::GetAnimState( int channel ) const`
+- method `const char *idActor::GetDamageGroup( int location )`
+- method `const char *idActor::WaitState( void ) const`
+- method `const function_t *idActor::GetScriptFunction( const char *funcname )`
+- method `const idAngles &idActor::GetDeltaViewAngles( void ) const` delta view angles to allow movers to rotate the view of the actor
+- method `float idActor::EyeHeight( void ) const`
+- method `idActor *idActor::ClosestEnemyToPoint( const idVec3 &pos )`
+- method `idActor *idActor::EnemyWithMostHealth( void )`
+- method `idActor::idActor( void )`
+- method `idActor::~idActor( void )`
+- method `idClipModel *idActor::GetCombatModel( void ) const`
+- method `idVec3 idActor::EyeOffset( void ) const`
+- method `idVec3 idActor::GetEyePosition( void ) const`
+- method `int idActor::GetAnim( int channel, const char *name )` animation state control
+- method `int idActor::GetDamageForLocation( int damage, int location )`
+- method `static idClass *idActor::CreateInstance( void )`
+- method `virtual bool idActor::GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis )`
+- method `virtual bool idActor::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis )`
+- method `virtual bool idActor::LoadAF( void )`
+- method `virtual bool idActor::OnLadder( void ) const`
+- method `virtual bool idActor::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `virtual bool idActor::ShouldConstructScriptObjectAtSpawn( void ) const` Called during idEntity::Spawn to see if it should construct the script object or not. Overridden by subclasses that need to spawn the script object themselves.
+- method `virtual bool idActor::UpdateAnimationControllers( void )`
+- method `virtual idThread *idActor::ConstructScriptObject( void )` Called during idEntity::Spawn. Calls the constructor on the script object. Can be overridden by subclasses when a thread doesn't need to be allocated.
+- method `virtual idTypeInfo *idActor::GetType( void ) const`
+- method `virtual int idActor::GetDefaultSurfaceType( void ) const`
+- method `virtual renderView_t *idActor::GetRenderView( void )`
+- method `virtual void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location )` this entity that is being damaged inflictor entity that is causing the damage attacker entity that caused the inflictor to damage targ example: this=monster, inflictor=rocket, attacker=player dir direction of the attack for knockback in global space point point at which the damage is being inflicted, used for headshots damage amount of damage being inflicted inflictor, attacker, dir, and point ...
+- method `virtual void idActor::GetAASLocation( idAAS *aas, idVec3 &pos, int &areaNum ) const`
+- method `virtual void idActor::GetAIAimTargets( const idVec3 &lastSightPos, idVec3 &headPos, idVec3 &chestPos )` Returns positions for the AI to aim at.
+- method `virtual void idActor::GetViewPos( idVec3 &origin, idMat3 &axis ) const`
+- method `virtual void idActor::Gib( const idVec3 &dir, const char *damageDefName )`
+- method `virtual void idActor::Hide( void )`
+- method `virtual void idActor::LinkCombat( void )`
+- method `virtual void idActor::ProjectOverlay( const idVec3 &origin, const idVec3 &dir, float size, const char *material )`
+- method `virtual void idActor::Restart( void )`
+- method `virtual void idActor::Show( void )`
+- method `virtual void idActor::SpawnGibs( const idVec3 &dir, const char *damageDefName )`
+- method `virtual void idActor::Teleport( const idVec3 &origin, const idAngles &angles, idEntity *destination )`
+- method `virtual void idActor::UnlinkCombat( void )`
+- method `void idActor::Attach( idEntity *ent )`
+- method `void idActor::BlendIdleChannelsWith( int channel )` The torso or the legs have started an anim: the parts of the body that only idle follow it.
+- method `void idActor::BlendWith( idAnimState &state, int channel, const idAnimState &from, int fromChannel )`
+- method `void idActor::CheckBlink( void )`
+- method `void idActor::ClearPain( void )`
+- method `void idActor::CopyJointsFromBodyToHead( void )` copies animation from body to head joints
+- method `void idActor::Event_AnimDistance( int channel, const char *animname )`
+- method `void idActor::Event_AnimDone( int channel, int blendFrames )`
+- method `void idActor::Event_AnimLength( int channel, const char *animname )`
+- method `void idActor::Event_AnimState( int channel, const char *name, int blendFrames )`
+- method `void idActor::Event_CheckAnim( int channel, const char *animname )`
+- method `void idActor::Event_ChooseAnim( int channel, const char *animname )`
+- method `void idActor::Event_ClosestEnemyToPoint( const idVec3 &pos )`
+- method `void idActor::Event_DisableEyeFocus( void )`
+- method `void idActor::Event_DisableLegIK( int num )`
+- method `void idActor::Event_DisablePain( void )`
+- method `void idActor::Event_DisableWalkIK( void )`
+- method `void idActor::Event_EnableAnim( int channel, int blendFrames )`
+- method `void idActor::Event_EnableEyeFocus( void )`
+- method `void idActor::Event_EnableLegIK( int num )`
+- method `void idActor::Event_EnablePain( void )`
+- method `void idActor::Event_EnableWalkIK( void )`
+- method `void idActor::Event_FinishAction( const char *name )`
+- method `void idActor::Event_Footstep( void )`
+- method `void idActor::Event_GetAnimState( int channel )`
+- method `void idActor::Event_GetBlendFrames( int channel )`
+- method `void idActor::Event_GetHead( void )`
+- method `void idActor::Event_GetPainAnim( void )`
+- method `void idActor::Event_GetState( void )`
+- method `void idActor::Event_HasAnim( int channel, const char *name )`
+- method `void idActor::Event_HasEnemies( void )`
+- method `void idActor::Event_IdleAnim( int channel, const char *name )`
+- method `void idActor::Event_InAnimState( int channel, const char *name )`
+- method `void idActor::Event_NextEnemy( idEntity *ent )`
+- method `void idActor::Event_OverrideAnim( int channel )`
+- method `void idActor::Event_PlayAnim( int channel, const char *name )`
+- method `void idActor::Event_PlayCycle( int channel, const char *name )`
+- method `void idActor::Event_PreventPain( float duration )`
+- method `void idActor::Event_SetAnimPrefix( const char *name )`
+- method `void idActor::Event_SetBlendFrames( int channel, int blendFrames )`
+- method `void idActor::Event_SetNextState( const char *name )`
+- method `void idActor::Event_SetState( const char *name )`
+- method `void idActor::Event_SetSyncedAnimWeight( int channel, int anim, float weight )`
+- method `void idActor::Event_StopAnim( int channel, int frames )`
+- method `void idActor::Event_StopSound( int channel, int netsync )`
+- method `void idActor::FinishSetup( void )`
+- method `void idActor::PlayFootStepSound( void )` idActor::Event_EnableEyeFocus
+- method `void idActor::RemoveAttachments( void )` removes attachments with "remove" set for when character dies
+- method `void idActor::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idActor::Save( idSaveGame *savefile ) const` archive object for savegame file
+- method `void idActor::SetAnimState( int channel, const char *name, int blendFrames )`
+- method `void idActor::SetCombatModel( void )` model/combat model/ragdoll
+- method `void idActor::SetDeltaViewAngles( const idAngles &delta )`
+- method `void idActor::SetEyeHeight( float height )` vision testing
+- method `void idActor::SetFOV( float fov )` idActor::setFov
+- method `void idActor::SetState( const char *statename )`
+- method `void idActor::SetState( const function_t *newState )`
+- method `void idActor::SetWaitState( const char *_waitstate )`
+- method `void idActor::SetupBody( void )`
+- method `void idActor::SetupDamageGroups( void )` FIXME: only store group names once and store an index for each joint
+- method `void idActor::SetupHead( void )`
+- method `void idActor::ShutdownThreads( void )` script state management
+- method `void idActor::Spawn( void )`
+- method `void idActor::StopRagdoll( void )`
+- method `void idActor::SyncAnimChannels( int channel, int syncToChannel, int blendFrames )`
+- method `void idActor::UpdateAnimState( void )`
+- method `void idActor::UpdateScript( void )`
+- method `animFlags_t idAnimState::GetAnimFlags( void ) const`
+- method `bool idAnimState::AnimDone( int blendFrames ) const`
+- method `bool idAnimState::Disabled( void ) const`
+- method `bool idAnimState::IsIdle( void ) const`
+- method `bool idAnimState::UpdateState( void )`
+- method `idAnimState::idAnimState( void )`
+- method `idAnimState::~idAnimState( void )`
+- method `void idAnimState::BecomeIdle( void )`
+- method `void idAnimState::CycleAnim( int anim )`
+- method `void idAnimState::Disable( void )`
+- method `void idAnimState::Enable( int blendFrames )`
+- method `void idAnimState::Init( idActor *owner, idAnimator *_animator, int animchannel )`
+- method `void idAnimState::PlayAnim( int anim )`
+- method `void idAnimState::Restore( idRestoreGame *savefile )`
+- method `void idAnimState::Save( idSaveGame *savefile ) const`
+- method `void idAnimState::SetState( const char *name, int blendFrames )`
+- method `void idAnimState::Shutdown( void )`
+- method `void idAnimState::StopAnim( int frames )`
+
+## neo/game/Actor.h
+
+- typedef `typedef struct copyJoints_t copyJoints_t`
+- constant `const idEventDef AI_AnimDone`
+- constant `const idEventDef AI_DisableEyeFocus`
+- constant `const idEventDef AI_EnableEyeFocus` idActor
+- constant `const idEventDef AI_GetBlendFrames`
+- constant `const idEventDef AI_PlayAnim`
+- constant `const idEventDef AI_PlayCycle`
+- constant `const idEventDef AI_SetAnimPrefix`
+- constant `const idEventDef AI_SetBlendFrames`
+- constant `const idEventDef EV_DisableLegIK`
+- constant `const idEventDef EV_DisableWalkIK`
+- constant `const idEventDef EV_EnableLegIK`
+- constant `const idEventDef EV_EnableWalkIK`
+- constant `const idEventDef EV_Footstep`
+- constant `const idEventDef EV_FootstepLeft`
+- constant `const idEventDef EV_FootstepRight`
+- struct `struct copyJoints_t`
+- member `jointHandle_t copyJoints_t::from`
+- member `jointHandle_t copyJoints_t::to`
+- member `jointModTransform_t copyJoints_t::mod`
+- class `class idActor : idAFEntity_Gibbable`
+- method `bool idActor::AnimDone( int channel, int blendFrames ) const`
+- method `void idActor::Event_LookAtEntity( idEntity *ent, float duration )`
+- variable `static idEventFunc<idActor>[] idActor::eventCallbacks`
+- variable `static idTypeInfo idActor::Type`
+- member `bool idActor::allowEyeFocus`
+- member `bool idActor::allowPain`
+- member `bool idActor::finalBoss`
+- member `bool idActor::use_combat_bbox` whether to use the bounding box for combat collision
+- member `const function_t *idActor::idealState`
+- member `const function_t *idActor::state` variables
+- member `float idActor::fovDot` cos( fovDegrees )
+- member `idAngles idActor::deltaViewAngles` delta angles relative to view input angles
+- member `idAnimState idActor::headAnim`
+- member `idAnimState idActor::legsAnim`
+- member `idAnimState idActor::torsoAnim`
+- member `idEntityPtr<idAFAttachment> idActor::head`
+- member `idIK_Walk idActor::walkIK`
+- member `idLinkList<idActor> idActor::enemyList` list of characters that have targeted the player as their enemy
+- member `idLinkList<idActor> idActor::enemyNode` node linked into an entity's enemy list for quick lookups of who is attacking him
+- member `idList<copyJoints_t> idActor::copyJoints` copied from the body animation to the head model
+- member `idList<float> idActor::damageScale` damage scale per damage gruop
+- member `idList<idAttachInfo> idActor::attachments`
+- member `idMat3 idActor::viewAxis` view axis of the actor
+- member `idStr idActor::animPrefix`
+- member `idStr idActor::painAnim`
+- member `idStr idActor::waitState`
+- member `idStrList idActor::damageGroups` body damage groups
+- member `idThread *idActor::scriptThread` script variables
+- member `idVec3 idActor::eyeOffset` offset of eye relative to physics origin
+- member `idVec3 idActor::modelOffset` offset of visual model relative to the physics origin
+- member `int idActor::blink_anim` blinking
+- member `int idActor::blink_max`
+- member `int idActor::blink_min`
+- member `int idActor::blink_time`
+- member `int idActor::painTime`
+- member `int idActor::pain_debounce_time` next time the actor can show pain
+- member `int idActor::pain_delay` time between playing pain sound
+- member `int idActor::pain_threshold` how much damage monster can take at any one time before playing pain animation
+- member `int idActor::rank` monsters don't fight back if the attacker's rank is higher
+- member `int idActor::team`
+- member `jointHandle_t idActor::leftEyeJoint` joint handles
+- member `jointHandle_t idActor::rightEyeJoint`
+- member `jointHandle_t idActor::soundJoint`
+- class `class idAnimState`
+- member `bool idAnimState::disabled`
+- member `bool idAnimState::idleAnim`
+- member `idActor *idAnimState::self`
+- member `idAnimator *idAnimState::animator`
+- member `idStr idAnimState::state`
+- member `idThread *idAnimState::thread`
+- member `int idAnimState::animBlendFrames`
+- member `int idAnimState::channel`
+- member `int idAnimState::lastAnimBlendFrames` allows override anims to blend based on the last transition time
+- class `class idAttachInfo`
+- member `idEntityPtr<idEntity> idAttachInfo::ent`
+- member `int idAttachInfo::channel`
+
+## neo/game/BrittleFracture.cpp
+
+- variable `static const char *brittleFracture_SnapshotName`
+- constant `const int SHARD_ALIVE_TIME`
+- constant `const int SHARD_FADE_START`
+- cvar `g_glassFracture "1"` breaking windows crack where the glass is overloaded, different every time. 0 = original shards. Takes effect on glass that isn't broken yet, single player only
+- method `bool idBrittleFracture::IsBroken( void ) const`
+- method `bool idBrittleFracture::StartGlass( void )` False if this pane has to break the original way.
+- method `bool idBrittleFracture::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView_t *renderView ) const`
+- method `idBrittleFracture::idBrittleFracture( void )`
+- method `idBrittleFracture::~idBrittleFracture( void )`
+- method `static bool idBrittleFracture::ModelCallback( renderEntity_s *renderEntity, const renderView_t *renderView )`
+- method `static idClass *idBrittleFracture::CreateInstance( void )`
+- method `virtual bool idBrittleFracture::ClientReceiveEvent( int event, int time, const idBitMsg &msg )`
+- method `virtual idTypeInfo *idBrittleFracture::GetType( void ) const`
+- method `virtual void idBrittleFracture::AddDamageEffect( const trace_t &collision, const idVec3 &velocity, const char *damageDefName )`
+- method `virtual void idBrittleFracture::AddForce( idEntity *ent, int id, const idVec3 &point, const idVec3 &force )`
+- method `virtual void idBrittleFracture::ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec3 &impulse )`
+- method `virtual void idBrittleFracture::ClientPredictionThink( void )`
+- method `virtual void idBrittleFracture::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `virtual void idBrittleFracture::Present( void )`
+- method `virtual void idBrittleFracture::Think( void )`
+- method `void idBrittleFracture::AddShard( idClipModel *clipModel, idFixedWinding &w )`
+- method `void idBrittleFracture::Break( void )`
+- method `void idBrittleFracture::CreateFractures( const idRenderModel *renderModel )`
+- method `void idBrittleFracture::DropFloatingIslands( const idVec3 &point, const idVec3 &impulse, const int time )`
+- method `void idBrittleFracture::DropShard( shard_t *shard, const idVec3 &point, const idVec3 &dir, const float impulse, const int time )`
+- method `void idBrittleFracture::Event_Activate( idEntity *activator )`
+- method `void idBrittleFracture::Event_Touch( idEntity *other, trace_t *trace )`
+- method `void idBrittleFracture::FindNeighbours( void )`
+- method `void idBrittleFracture::Fracture_r( idFixedWinding &w )`
+- method `void idBrittleFracture::ProjectDecal( const idVec3 &point, const idVec3 &dir, const int time, const char *damageDefName )`
+- method `void idBrittleFracture::RemoveShard( int index )`
+- method `void idBrittleFracture::Restore( idRestoreGame *savefile )`
+- method `void idBrittleFracture::Save( idSaveGame *savefile ) const`
+- method `void idBrittleFracture::Shatter( const idVec3 &point, const idVec3 &impulse, const int time, idEntity *pusher )` who pushed
+- method `void idBrittleFracture::Spawn( void )`
+- method `void idBrittleFracture::SwapShardsForGlass( void )` Nobody holds on to our clip models while we think, so this is the time to let them go.
+
+## neo/game/BrittleFracture.h
+
+- typedef `typedef struct shard_s shard_t` B-rep Brittle Fracture - Static entity using the boundary representation of the render model which can fracture.
+- class `class idBrittleFracture : idEntity`
+- variable `static idEventFunc<idBrittleFracture>[] idBrittleFracture::eventCallbacks`
+- variable `static idTypeInfo idBrittleFracture::Type`
+- member `bool idBrittleFracture::changed`
+- member `bool idBrittleFracture::disableFracture`
+- member `const idMaterial *idBrittleFracture::decalMaterial`
+- member `const idMaterial *idBrittleFracture::material` setttings
+- member `float idBrittleFracture::angularVelocityScale`
+- member `float idBrittleFracture::bouncyness`
+- member `float idBrittleFracture::decalSize`
+- member `float idBrittleFracture::density`
+- member `float idBrittleFracture::friction`
+- member `float idBrittleFracture::linearVelocityScale`
+- member `float idBrittleFracture::maxShardArea`
+- member `float idBrittleFracture::maxShatterRadius`
+- member `float idBrittleFracture::minShatterRadius`
+- member `float idBrittleFracture::shardMass`
+- member `idBounds idBrittleFracture::bounds`
+- member `idGlassPane *idBrittleFracture::glass` takes over once the glass is broken, NULL = the shards above
+- member `idList<shard_t *> idBrittleFracture::shards`
+- member `idPhysics_StaticMulti idBrittleFracture::physicsObj` state
+- member `idStr idBrittleFracture::fxFracture`
+- member `idVec3 idBrittleFracture::blowImpulse`
+- member `idVec3 idBrittleFracture::blowPoint`
+- member `int idBrittleFracture::blowTime` last blow against glass that still held
+- member `int idBrittleFracture::lastRenderEntityUpdate` for rendering
+- constant `idBrittleFracture::EVENT_MAXEVENTS = 4`
+- constant `idBrittleFracture::EVENT_PROJECT_DECAL = 2`
+- constant `idBrittleFracture::EVENT_SHATTER = 3`
+- struct `struct shard_s` B-rep Brittle Fracture - Static entity using the boundary representation of the render model which can fracture.
+- member `bool shard_s::atEdge`
+- member `idClipModel *shard_s::clipModel`
+- member `idFixedWinding shard_s::winding`
+- member `idList<bool> shard_s::edgeHasNeighbour`
+- member `idList<idFixedWinding *> shard_s::decals`
+- member `idList<struct shard_s *> shard_s::neighbours`
+- member `idPhysics_RigidBody shard_s::physicsObj`
+- member `int shard_s::droppedTime`
+- member `int shard_s::islandNum`
+
+## neo/game/Camera.cpp
+
+- constant `const idEventDef EV_Camera_SetAttachments` idCameraView
+- constant `const idEventDef EV_Camera_Start` idCameraAnim
+- constant `const idEventDef EV_Camera_Stop`
+- method `static idClass *idCamera::CreateInstance( void )` idCamera Base class for cameras
+- method `virtual idTypeInfo *idCamera::GetType( void ) const` idCamera Base class for cameras
+- method `virtual renderView_t *idCamera::GetRenderView( void )`
+- method `void idCamera::Spawn( void )`
+- method `idCameraAnim::idCameraAnim( void )`
+- method `idCameraAnim::~idCameraAnim( void )`
+- method `static idClass *idCameraAnim::CreateInstance( void )`
+- method `virtual idTypeInfo *idCameraAnim::GetType( void ) const`
+- method `virtual void idCameraAnim::GetViewParms( renderView_t *view )`
+- method `virtual void idCameraAnim::Stop( void )`
+- method `virtual void idCameraAnim::Think( void )`
+- method `void idCameraAnim::Event_Activate( idEntity *activator )`
+- method `void idCameraAnim::Event_SetCallback( void )`
+- method `void idCameraAnim::Event_Start( void )`
+- method `void idCameraAnim::Event_Stop( void )`
+- method `void idCameraAnim::LoadAnim( void )` idCameraAnim::Load
+- method `void idCameraAnim::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idCameraAnim::Save( idSaveGame *savefile ) const` save games archives object for save game file
+- method `void idCameraAnim::Spawn( void )`
+- method `void idCameraAnim::Start( void )`
+- method `idCameraView::idCameraView( void )`
+- method `static idClass *idCameraView::CreateInstance( void )`
+- method `virtual idTypeInfo *idCameraView::GetType( void ) const`
+- method `virtual void idCameraView::GetViewParms( renderView_t *view )`
+- method `virtual void idCameraView::Stop( void )`
+- method `void idCameraView::Event_Activate( idEntity *activator )`
+- method `void idCameraView::Event_SetAttachments( void )`
+- method `void idCameraView::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idCameraView::Save( idSaveGame *savefile ) const` save games archives object for save game file
+- method `void idCameraView::SetAttachment( idEntity **e, const char *p )` idCameraView::Spawn
+- method `void idCameraView::Spawn( void )`
+
+## neo/game/Camera.h
+
+- typedef `typedef struct cameraFrame_t cameraFrame_t` A camera which follows a path defined by an animation.
+- struct `struct cameraFrame_t` A camera which follows a path defined by an animation.
+- member `float cameraFrame_t::fov`
+- member `idCQuat cameraFrame_t::q`
+- member `idVec3 cameraFrame_t::t`
+- class `class idCamera : idEntity` Camera providing an alternative view of the level.
+- method `virtual void idCamera::GetViewParms( renderView_t *view )`
+- method `virtual void idCamera::Stop( void )`
+- variable `static idEventFunc<idCamera>[] idCamera::eventCallbacks`
+- variable `static idTypeInfo idCamera::Type`
+- class `class idCameraAnim : idCamera`
+- variable `static idEventFunc<idCameraAnim>[] idCameraAnim::eventCallbacks`
+- variable `static idTypeInfo idCameraAnim::Type`
+- member `idEntityPtr<idEntity> idCameraAnim::activator`
+- member `idList<cameraFrame_t> idCameraAnim::camera`
+- member `idList<int> idCameraAnim::cameraCuts`
+- member `idVec3 idCameraAnim::offset`
+- member `int idCameraAnim::cycle`
+- member `int idCameraAnim::frameRate`
+- member `int idCameraAnim::starttime`
+- member `int idCameraAnim::threadNum`
+- class `class idCameraView : idCamera`
+- variable `static idEventFunc<idCameraView>[] idCameraView::eventCallbacks`
+- variable `static idTypeInfo idCameraView::Type`
+- member `float idCameraView::fov`
+- member `idEntity *idCameraView::attachedTo`
+- member `idEntity *idCameraView::attachedView`
+
+## neo/game/Entity.cpp
+
+- function `void AddRenderGui( const char *name, idUserInterface **gui, const idDict *args )`
+- function `void UpdateGuiParms( idUserInterface *gui, const idDict *args )`
+- constant `const idEventDef EV_Bind`
+- constant `const idEventDef EV_BindPosition`
+- constant `const idEventDef EV_BindToJoint`
+- constant `const idEventDef EV_CallFunction`
+- constant `const idEventDef EV_ClearAllJoints`
+- constant `const idEventDef EV_ClearJoint`
+- constant `const idEventDef EV_ClearSignal`
+- constant `const idEventDef EV_DistanceTo`
+- constant `const idEventDef EV_DistanceToPoint`
+- constant `const idEventDef EV_FadeSound`
+- constant `const idEventDef EV_GetAngularVelocity`
+- constant `const idEventDef EV_GetColor`
+- constant `const idEventDef EV_GetEntityKey`
+- constant `const idEventDef EV_GetFloatKey`
+- constant `const idEventDef EV_GetIntKey`
+- constant `const idEventDef EV_GetJointAngle`
+- constant `const idEventDef EV_GetJointHandle` idAnimatedEntity
+- constant `const idEventDef EV_GetJointPos`
+- constant `const idEventDef EV_GetKey`
+- constant `const idEventDef EV_GetLinearVelocity`
+- constant `const idEventDef EV_GetMaxs`
+- constant `const idEventDef EV_GetMins`
+- constant `const idEventDef EV_GetName`
+- constant `const idEventDef EV_GetNextKey`
+- constant `const idEventDef EV_GetOrigin`
+- constant `const idEventDef EV_GetSize`
+- constant `const idEventDef EV_GetTarget`
+- constant `const idEventDef EV_GetVectorKey`
+- constant `const idEventDef EV_GetWorldOrigin`
+- constant `const idEventDef EV_HasFunction`
+- constant `const idEventDef EV_IsHidden`
+- constant `const idEventDef EV_NumTargets`
+- constant `const idEventDef EV_RandomTarget`
+- constant `const idEventDef EV_RemoveBinds`
+- constant `const idEventDef EV_RestorePosition`
+- constant `const idEventDef EV_SetColor`
+- constant `const idEventDef EV_SetGuiFloat`
+- constant `const idEventDef EV_SetGuiParm`
+- constant `const idEventDef EV_SetJointAngle`
+- constant `const idEventDef EV_SetJointPos`
+- constant `const idEventDef EV_SetKey`
+- constant `const idEventDef EV_SetModel`
+- constant `const idEventDef EV_SetName`
+- constant `const idEventDef EV_SetNeverDormant`
+- constant `const idEventDef EV_SetOrigin`
+- constant `const idEventDef EV_SetShaderParms`
+- constant `const idEventDef EV_SetSize`
+- constant `const idEventDef EV_SetWorldOrigin`
+- constant `const idEventDef EV_SpawnBind`
+- constant `const idEventDef EV_StartFx`
+- constant `const idEventDef EV_StartSound`
+- constant `const idEventDef EV_Touches`
+- constant `const idEventDef EV_Unbind`
+- constant `const idEventDef EV_UpdateCameraTarget`
+- method `bool idAnimatedEntity::GetJointTransformForAnim( jointHandle_t jointHandle, int animNum, int currentTime, idVec3 &offset, idMat3 &axis ) const`
+- method `bool idAnimatedEntity::GetJointWorldTransform( jointHandle_t jointHandle, int currentTime, idVec3 &offset, idMat3 &axis )`
+- method `idAnimatedEntity::idAnimatedEntity( void )`
+- method `idAnimatedEntity::~idAnimatedEntity( void )`
+- method `static idClass *idAnimatedEntity::CreateInstance( void )`
+- method `virtual bool idAnimatedEntity::ClientReceiveEvent( int event, int time, const idBitMsg &msg )`
+- method `virtual idAnimator *idAnimatedEntity::GetAnimator( void )`
+- method `virtual idTypeInfo *idAnimatedEntity::GetType( void ) const`
+- method `virtual int idAnimatedEntity::GetDefaultSurfaceType( void ) const`
+- method `virtual void idAnimatedEntity::AddDamageEffect( const trace_t &collision, const idVec3 &velocity, const char *damageDefName )` Dammage effects track the animating impact position, spitting out particles.
+- method `virtual void idAnimatedEntity::ClientPredictionThink( void )`
+- method `virtual void idAnimatedEntity::SetModel( const char *modelname )`
+- method `virtual void idAnimatedEntity::Think( void )`
+- method `void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec3 &localPoint, const idVec3 &localNormal, const idVec3 &localDir, const idDeclEntityDef *def, const idMaterial *collisionMaterial )`
+- method `void idAnimatedEntity::Event_ClearAllJoints( void )` removes any custom transforms on all joints
+- method `void idAnimatedEntity::Event_ClearJoint( jointHandle_t jointnum )` removes any custom transforms on the specified joint
+- method `void idAnimatedEntity::Event_GetJointAngle( jointHandle_t jointnum )` returns the orientation of the joint in worldspace
+- method `void idAnimatedEntity::Event_GetJointHandle( const char *jointname )` looks up the number of the specified joint. returns INVALID_JOINT if the joint is not found.
+- method `void idAnimatedEntity::Event_GetJointPos( jointHandle_t jointnum )` returns the position of the joint in worldspace
+- method `void idAnimatedEntity::Event_SetJointAngle( jointHandle_t jointnum, jointModTransform_t transform_type, const idAngles &angles )` modifies the orientation of the joint based on the transform type
+- method `void idAnimatedEntity::Event_SetJointPos( jointHandle_t jointnum, jointModTransform_t transform_type, const idVec3 &pos )` modifies the position of the joint based on the transform type
+- method `void idAnimatedEntity::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idAnimatedEntity::Save( idSaveGame *savefile ) const` archives object for save game file
+- method `void idAnimatedEntity::UpdateAnimation( void )`
+- method `void idAnimatedEntity::UpdateDamageEffects( void )`
+- method `bool idEntity::CheckDormant( void )` Monsters and other expensive entities that are completely closed off from the player can skip all of their work
+- method `bool idEntity::DoDormantTests( void )` Monsters and other expensive entities that are completely closed off from the player can skip all of their work
+- method `bool idEntity::GetFloorPos( float max_dist, idVec3 &floorpos ) const` get the floor position underneath the physics object
+- method `bool idEntity::GetMasterPosition( idVec3 &masterOrigin, idMat3 &masterAxis ) const`
+- method `bool idEntity::HandleGuiCommands( idEntity *entityGui, const char *cmds )`
+- method `bool idEntity::HasSignal( signalNum_t signalnum ) const`
+- method `bool idEntity::InitBind( idEntity *master )` entity binding initialize an entity binding
+- method `bool idEntity::IsActive( void ) const`
+- method `bool idEntity::IsBound( void ) const`
+- method `bool idEntity::IsBoundTo( idEntity *master ) const`
+- method `bool idEntity::IsHidden( void ) const`
+- method `bool idEntity::PhysicsTeamInPVS( pvsHandle_t pvsHandle )` FIXME: for networking also return true if any of the entity shadows is in the PVS
+- method `bool idEntity::RunPhysics( void )` run the physics for this entity
+- method `bool idEntity::StartSound( const char *soundName, const s_channelType channel, int soundShaderFlags, bool broadcast, int *length )`
+- method `bool idEntity::StartSoundShader( const idSoundShader *shader, const s_channelType channel, int soundShaderFlags, bool broadcast, int *length )`
+- method `bool idEntity::TouchTriggers( void ) const` Activate all trigger entities touched at the current position.
+- method `bool idEntity::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView_t *renderView )`
+- method `const char *idEntity::GetEntityDefName( void ) const`
+- method `const char *idEntity::GetName( void ) const`
+- method `const idDeclSkin *idEntity::GetSkin( void ) const`
+- method `const int *idEntity::GetPVSAreas( void )`
+- method `idCurve_Spline<idVec3> *idEntity::GetSpline( void ) const`
+- method `idEntity *idEntity::GetBindMaster( void ) const`
+- method `idEntity *idEntity::GetNextTeamEntity( void ) const`
+- method `idEntity *idEntity::GetTeamMaster( void ) const`
+- method `idEntity::idEntity( void )`
+- method `idEntity::~idEntity( void )`
+- method `idPhysics *idEntity::GetPhysics( void ) const` get the physics object used by this entity
+- method `idSoundEmitter *idEntity::GetSoundEmitter( void ) const`
+- method `idVec3 idEntity::GetLocalCoordinates( const idVec3 &vec ) const` Takes a vector in world coordinates and transforms it into the parent object's local coordinates.
+- method `idVec3 idEntity::GetLocalVector( const idVec3 &vec ) const` Takes a vector in worldspace and transforms it into the parent object's localspace. Note: Does not take origin into acount. Use getLocalCoordinate to convert coordinates.
+- method `idVec3 idEntity::GetWorldCoordinates( const idVec3 &vec ) const` Takes a vector in the parent object's local coordinates and transforms it into world coordinates.
+- method `idVec3 idEntity::GetWorldVector( const idVec3 &vec ) const` Takes a vector in the parent object's local coordinates and transforms it into world coordinates. Note: Does not take origin into acount. Use getWorldCoordinate to convert coordinates.
+- method `int idEntity::GetBindBody( void ) const`
+- method `int idEntity::GetListenerId( void ) const`
+- method `int idEntity::GetNumPVSAreas( void )`
+- method `jointHandle_t idEntity::GetBindJoint( void ) const`
+- method `static bool idEntity::ModelCallback( renderEntity_s *renderEntity, const renderView_t *renderView )` NOTE: may not change the game state whatsoever!
+- method `static idClass *idEntity::CreateInstance( void )`
+- method `virtual bool idEntity::CanDamage( const idVec3 &origin, idVec3 &damagePoint ) const` Returns true if the inflictor can directly damage the target. Used for explosions and melee attacks.
+- method `virtual bool idEntity::CanPlayChatterSounds( void ) const` Used for playing chatter sounds on monsters.
+- method `virtual bool idEntity::ClientReceiveEvent( int event, int time, const idBitMsg &msg )`
+- method `virtual bool idEntity::Collide( const trace_t &collision, const idVec3 &velocity )` called from the physics object when colliding, should return true if the physics simulation should stop
+- method `virtual bool idEntity::GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis )` retrieves the transformation going from the physics origin/axis to the sound origin/axis
+- method `virtual bool idEntity::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis )` retrieves the transformation going from the physics origin/axis to the visual origin/axis
+- method `virtual bool idEntity::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src )`
+- method `virtual bool idEntity::IsAtRest( void ) const` returns true if the physics object is at rest
+- method `virtual bool idEntity::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )` Called whenever an entity recieves damage. Returns whether the entity responds to the pain. This is a virtual function that subclasses are expected to implement.
+- method `virtual bool idEntity::ServerReceiveEvent( int event, int time, const idBitMsg &msg )`
+- method `virtual bool idEntity::ShouldConstructScriptObjectAtSpawn( void ) const` Called during idEntity::Spawn to see if it should construct the script object or not. Overridden by subclasses that need to spawn the script object themselves.
+- method `virtual bool idEntity::UpdateAnimationControllers( void )` animation
+- method `virtual idAnimator *idEntity::GetAnimator( void )` Subclasses will be responsible for allocating animator.
+- method `virtual idThread *idEntity::ConstructScriptObject( void )` Called during idEntity::Spawn. Calls the constructor on the script object. Can be overridden by subclasses when a thread doesn't need to be allocated.
+- method `virtual idTypeInfo *idEntity::GetType( void ) const`
+- method `virtual int idEntity::GetModelDefHandle( void )`
+- method `virtual int idEntity::GetRestStartTime( void ) const` returns the time the physics object came to rest
+- method `virtual renderEntity_t *idEntity::GetRenderEntity( void )`
+- method `virtual renderView_t *idEntity::GetRenderView( void )` clients generate views based on all the player specific options, cameras have custom code, and everything else just uses the axis orientation
+- method `virtual void idEntity::ActivatePhysics( idEntity *ent )` activate the physics object, 'ent' is the entity activating this entity
+- method `virtual void idEntity::AddContactEntity( idEntity *ent )` add a contact entity
+- method `virtual void idEntity::AddDamageEffect( const trace_t &collision, const idVec3 &velocity, const char *damageDefName )` adds a damage effect like overlays, blood, sparks, debris etc.
+- method `virtual void idEntity::AddForce( idEntity *ent, int id, const idVec3 &point, const idVec3 &force )` add a force to the physics object, 'ent' is the entity adding the force
+- method `virtual void idEntity::ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec3 &impulse )` apply an impulse to the physics object, 'ent' is the entity applying the impulse
+- method `virtual void idEntity::ClientPredictionThink( void )`
+- method `virtual void idEntity::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location )` this entity that is being damaged inflictor entity that is causing the damage attacker entity that caused the inflictor to damage targ example: this=monster, inflictor=rocket, attacker=player dir direction of the attack for knockback in global space point point at which the damage is being inflicted, used for headshots damage amount of damage being inflicted inflictor, attacker, dir, and point ...
+- method `virtual void idEntity::DamageFeedback( idEntity *victim, idEntity *inflictor, int &damage )` callback function for when another entity received damage from this entity. damage can be adjusted and returned to the caller.
+- method `virtual void idEntity::DeconstructScriptObject( void )` Called during idEntity::~idEntity. Calls the destructor on the script object. Can be overridden by subclasses when a thread doesn't need to be allocated. Not called during idGameLocal::MapShutdown.
+- method `virtual void idEntity::DormantBegin( void )` called when entity becomes dormant
+- method `virtual void idEntity::DormantEnd( void )` called when entity wakes from being dormant
+- method `virtual void idEntity::FreeLightDef( void )`
+- method `virtual void idEntity::FreeModelDef( void )`
+- method `virtual void idEntity::GetColor( idVec3 &out ) const`
+- method `virtual void idEntity::GetColor( idVec4 &out ) const`
+- method `virtual void idEntity::GetImpactInfo( idEntity *ent, int id, const idVec3 &point, impactInfo_t *info )` retrieves impact information, 'ent' is the entity retrieving the info
+- method `virtual void idEntity::Hide( void )`
+- method `virtual void idEntity::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )` Called whenever an entity's health is reduced to 0 or less. This is a virtual function that subclasses are expected to implement.
+- method `virtual void idEntity::PostBind( void )`
+- method `virtual void idEntity::PostUnbind( void )`
+- method `virtual void idEntity::PreBind( void )` entity binding
+- method `virtual void idEntity::PreUnbind( void )`
+- method `virtual void idEntity::Present( void )` Present is called to allow entities to generate refEntities, lights, etc for the renderer.
+- method `virtual void idEntity::ProjectOverlay( const idVec3 &origin, const idVec3 &dir, float size, const char *material )`
+- method `virtual void idEntity::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idEntity::RemoveContactEntity( idEntity *ent )` remove a touching entity
+- method `virtual void idEntity::SetColor( const idVec3 &color )`
+- method `virtual void idEntity::SetColor( const idVec4 &color )`
+- method `virtual void idEntity::SetColor( float red, float green, float blue )`
+- method `virtual void idEntity::SetModel( const char *modelname )`
+- method `virtual void idEntity::Show( void )`
+- method `virtual void idEntity::ShowEditingDialog( void )`
+- method `virtual void idEntity::Teleport( const idVec3 &origin, const idAngles &angles, idEntity *destination )` misc
+- method `virtual void idEntity::Think( void )` thinking
+- method `virtual void idEntity::UpdateChangeableSpawnArgs( const idDict *source )` Any key val pair that might change during the course of the game ( via a gui or whatever ) should be initialize here so a gui or other trigger can change something and have it updated properly. An optional source may be provided if the values reside in an outside dictionary and first need copied over to spawnArgs
+- method `virtual void idEntity::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idEntity::ActivateTargets( idEntity *activator ) const` "activator" should be set to the entity that initiated the firing.
+- method `void idEntity::BecomeActive( int flags )`
+- method `void idEntity::BecomeInactive( int flags )`
+- method `void idEntity::Bind( idEntity *master, bool orientated )` bind relative to the visual position of the master
+- method `void idEntity::BindToBody( idEntity *master, int bodyId, bool orientated )` bind relative to a collision model used by the physics of the master
+- method `void idEntity::BindToJoint( idEntity *master, const char *jointname, bool orientated )` bind relative to a joint of the md5 model used by the master
+- method `void idEntity::BindToJoint( idEntity *master, jointHandle_t jointnum, bool orientated )` bind relative to a joint of the md5 model used by the master
+- method `void idEntity::ClearPVSAreas( void )`
+- method `void idEntity::ClearSignalThread( signalNum_t signalnum, idThread *thread )`
+- method `void idEntity::ClientSendEvent( int eventId, const idBitMsg *msg ) const`
+- method `void idEntity::ConvertLocalToWorldTransform( idVec3 &offset, idMat3 &axis )`
+- method `void idEntity::Event_ActivateTargets( idEntity *activator )` Activates any entities targeted by this entity. Mainly used as an event to delay activating targets.
+- method `void idEntity::Event_Bind( idEntity *master )`
+- method `void idEntity::Event_BindPosition( idEntity *master )`
+- method `void idEntity::Event_BindToJoint( idEntity *master, const char *jointname, float orientated )`
+- method `void idEntity::Event_CacheSoundShader( const char *soundName )`
+- method `void idEntity::Event_CallFunction( const char *name )`
+- method `void idEntity::Event_DistanceTo( idEntity *ent )`
+- method `void idEntity::Event_DistanceToPoint( const idVec3 &point )`
+- method `void idEntity::Event_FadeSound( int channel, float to, float over )`
+- method `void idEntity::Event_FindTargets( void )`
+- method `void idEntity::Event_GetAngles( void )`
+- method `void idEntity::Event_GetAngularVelocity( void )`
+- method `void idEntity::Event_GetColor( void )`
+- method `void idEntity::Event_GetEntityKey( const char *key )`
+- method `void idEntity::Event_GetFloatKey( const char *key )`
+- method `void idEntity::Event_GetIntKey( const char *key )`
+- method `void idEntity::Event_GetKey( const char *key )`
+- method `void idEntity::Event_GetLinearVelocity( void )`
+- method `void idEntity::Event_GetMaxs( void )`
+- method `void idEntity::Event_GetMins( void )`
+- method `void idEntity::Event_GetName( void )` events
+- method `void idEntity::Event_GetNextKey( const char *prefix, const char *lastMatch )`
+- method `void idEntity::Event_GetOrigin( void )`
+- method `void idEntity::Event_GetShaderParm( int parmnum )`
+- method `void idEntity::Event_GetSize( void )`
+- method `void idEntity::Event_GetTarget( float index )`
+- method `void idEntity::Event_GetVectorKey( const char *key )`
+- method `void idEntity::Event_GetWorldOrigin( void )`
+- method `void idEntity::Event_HasFunction( const char *name )`
+- method `void idEntity::Event_Hide( void )`
+- method `void idEntity::Event_IsHidden( void )`
+- method `void idEntity::Event_NumTargets( void )`
+- method `void idEntity::Event_RandomTarget( const char *ignore )`
+- method `void idEntity::Event_RemoveBinds( void )`
+- method `void idEntity::Event_RestorePosition( void )`
+- method `void idEntity::Event_SetAngles( const idAngles &ang )`
+- method `void idEntity::Event_SetAngularVelocity( const idVec3 &velocity )`
+- method `void idEntity::Event_SetColor( float red, float green, float blue )`
+- method `void idEntity::Event_SetGuiFloat( const char *key, float f )` idEntity::Event_SetGuiParm
+- method `void idEntity::Event_SetGuiParm( const char *key, const char *val )`
+- method `void idEntity::Event_SetKey( const char *key, const char *value )`
+- method `void idEntity::Event_SetLinearVelocity( const idVec3 &velocity )`
+- method `void idEntity::Event_SetModel( const char *modelname )`
+- method `void idEntity::Event_SetName( const char *name )`
+- method `void idEntity::Event_SetNeverDormant( int enable )`
+- method `void idEntity::Event_SetOrigin( const idVec3 &org )`
+- method `void idEntity::Event_SetOwner( idEntity *owner )`
+- method `void idEntity::Event_SetShaderParm( int parmnum, float value )`
+- method `void idEntity::Event_SetShaderParms( float parm0, float parm1, float parm2, float parm3 )`
+- method `void idEntity::Event_SetSize( const idVec3 &mins, const idVec3 &maxs )`
+- method `void idEntity::Event_SetSkin( const char *skinname )`
+- method `void idEntity::Event_SetWorldOrigin( const idVec3 &org )`
+- method `void idEntity::Event_Show( void )`
+- method `void idEntity::Event_SpawnBind( void )`
+- method `void idEntity::Event_StartFx( const char *fx )`
+- method `void idEntity::Event_StartSound( const char *soundName, int channel, int netSync )`
+- method `void idEntity::Event_StartSoundShader( const char *soundName, int channel )`
+- method `void idEntity::Event_StopSound( int channel, int netSync )`
+- method `void idEntity::Event_Touches( idEntity *ent )`
+- method `void idEntity::Event_Unbind( void )`
+- method `void idEntity::Event_UpdateCameraTarget( void )`
+- method `void idEntity::Event_Wait( float time )`
+- method `void idEntity::Event_WaitFrame( void )`
+- method `void idEntity::FindTargets( void )` We have to wait until all entities are spawned Used to build lists of targets after the entity is spawned. Since not all entities have been spawned when the entity is created at map load time, we have to wait
+- method `void idEntity::FinishBind( void )` finish an entity binding
+- method `void idEntity::FixupLocalizedStrings( void )`
+- method `void idEntity::FreeSoundEmitter( bool immediate )`
+- method `void idEntity::GetWorldVelocities( idVec3 &linearVelocity, idVec3 &angularVelocity ) const`
+- method `void idEntity::InitDefaultPhysics( const idVec3 &origin, const idMat3 &axis )` physics initialize the default physics
+- method `void idEntity::JoinTeam( idEntity *teammember )`
+- method `void idEntity::QuitTeam( void )` leave the current team
+- method `void idEntity::ReadBindFromSnapshot( const idBitMsgDelta &msg )`
+- method `void idEntity::ReadColorFromSnapshot( const idBitMsgDelta &msg )`
+- method `void idEntity::ReadGUIFromSnapshot( const idBitMsgDelta &msg )`
+- method `void idEntity::RemoveBinds( void )` deletes any entities bound to this object
+- method `void idEntity::RemoveNullTargets( void )`
+- method `void idEntity::Restore( idRestoreGame *savefile )`
+- method `void idEntity::RestorePhysics( idPhysics *phys )` restore physics pointer for save games
+- method `void idEntity::Save( idSaveGame *savefile ) const`
+- method `void idEntity::ServerSendEvent( int eventId, const idBitMsg *msg, bool saveEvent, int excludeClient ) const` Saved events are also sent to any client that connects late so all clients always receive the events nomatter what time they join the game.
+- method `void idEntity::SetAngles( const idAngles &ang )` use angles to set the axis of the physics object (relative to bindMaster if not NULL)
+- method `void idEntity::SetAxis( const idMat3 &axis )` set the axis of the physics object (relative to bindMaster if not NULL)
+- method `void idEntity::SetName( const char *name )`
+- method `void idEntity::SetOrigin( const idVec3 &org )` set the origin of the physics object (relative to bindMaster if not NULL)
+- method `void idEntity::SetPhysics( idPhysics *phys )` physics set a new physics object to be used by this entity
+- method `void idEntity::SetShaderParm( int parmnum, float value )`
+- method `void idEntity::SetSignal( signalNum_t signalnum, idThread *thread, const function_t *function )`
+- method `void idEntity::SetSkin( const idDeclSkin *skin )`
+- method `void idEntity::SetSoundVolume( float volume )` Must be called before starting a new sound.
+- method `void idEntity::Signal( signalNum_t signalnum )`
+- method `void idEntity::Spawn( void )`
+- method `void idEntity::StopSound( const s_channelType channel, bool broadcast )` pass SND_CHANNEL_ANY to stop all sounds
+- method `void idEntity::TriggerGuis( void )` gui
+- method `void idEntity::Unbind( void )`
+- method `void idEntity::UpdateFromPhysics( bool moveBack )` update visual position from the physics
+- method `void idEntity::UpdateModel( void )`
+- method `void idEntity::UpdateModelTransform( void )`
+- method `void idEntity::UpdatePVSAreas( const idVec3 &pos )`
+- method `void idEntity::UpdatePVSAreas( void )`
+- method `void idEntity::UpdateSound( void )`
+- method `void idEntity::UpdateVisuals( void )`
+- method `void idEntity::WriteBindToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idEntity::WriteColorToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idEntity::WriteEvent( idBitMsg &outMsg, int eventId, const idBitMsg *msg ) const` Server and client events look the same on the wire. idGameLocal reads them.
+- method `void idEntity::WriteGUIToSnapshot( idBitMsgDelta &msg ) const`
+- method `virtual void idGameEdit::ParseSpawnArgsToRefSound( const idDict *args, refSound_t *refSound )` parse the sound parameters this is the canonical refSound parm parsing, which should be used by dmap and the editor
+- method `virtual void idGameEdit::ParseSpawnArgsToRenderEntity( const idDict *args, renderEntity_t *renderEntity )` parse the static model parameters this is the canonical renderEntity parm parsing, which should be used by dmap and the editor
+
+## neo/game/Entity.h
+
+- enum `enum signalNum_t` Signals make sure to change script/doom_defs.script if you add any, or change their order
+- typedef `typedef enum signalNum_t signalNum_t` Signals make sure to change script/doom_defs.script if you add any, or change their order
+- typedef `typedef struct damageEffect_s damageEffect_t` Animated entity base class.
+- constant `NUM_SIGNALS = 10`
+- constant `SIG_BLOCKED = 5` object was blocked
+- constant `SIG_DAMAGE = 4` object was damaged
+- constant `SIG_MOVER_1TO2 = 8` mover changing from position 1 to 2
+- constant `SIG_MOVER_2TO1 = 9` mover changing from position 2 to 1
+- constant `SIG_MOVER_POS1 = 6` mover at position 1 (door closed)
+- constant `SIG_MOVER_POS2 = 7` mover at position 2 (door open)
+- constant `SIG_REMOVED = 3` object was removed from the game
+- constant `SIG_TOUCH = 0` object was touched
+- constant `SIG_TRIGGER = 2` object was activated
+- constant `SIG_USE = 1` object was used
+- constant `TH_ALL = -1`
+- constant `TH_ANIMATE = 4` update animation each frame
+- constant `TH_PHYSICS = 2` run physics each frame
+- constant `TH_THINK = 1` run think function each frame
+- constant `TH_UPDATEPARTICLES = 16`
+- constant `TH_UPDATEVISUALS = 8` update renderEntity
+- constant `const idEventDef EV_Activate`
+- constant `const idEventDef EV_ActivateTargets`
+- constant `const idEventDef EV_CacheSoundShader`
+- constant `const idEventDef EV_FindTargets`
+- constant `const idEventDef EV_GetAngles`
+- constant `const idEventDef EV_GetShaderParm`
+- constant `const idEventDef EV_Hide`
+- constant `const idEventDef EV_PostSpawn` overridable events
+- constant `const idEventDef EV_SetAngles`
+- constant `const idEventDef EV_SetAngularVelocity`
+- constant `const idEventDef EV_SetLinearVelocity`
+- constant `const idEventDef EV_SetOwner`
+- constant `const idEventDef EV_SetShaderParm`
+- constant `const idEventDef EV_SetSkin`
+- constant `const idEventDef EV_Show`
+- constant `const idEventDef EV_StartSoundShader`
+- constant `const idEventDef EV_StopSound`
+- constant `const idEventDef EV_Touch`
+- constant `const idEventDef EV_Use`
+- constant `static const int DELAY_DORMANT_TIME` Game entity base class.
+- macro `#define MAX_SIGNAL_THREADS` FIXME: At some point we may want to just limit it to one thread per signal, but for now, I'm allowing multiple threads. We should reevaluate this later in the project probably overkill, but idList uses a granularity of 16
+- struct `struct damageEffect_s` Animated entity base class.
+- member `const idDeclParticle *damageEffect_s::type`
+- member `idVec3 damageEffect_s::localNormal`
+- member `idVec3 damageEffect_s::localOrigin`
+- member `int damageEffect_s::time`
+- member `jointHandle_t damageEffect_s::jointNum`
+- member `struct damageEffect_s *damageEffect_s::next`
+- class `class idAnimatedEntity : idEntity`
+- variable `static idEventFunc<idAnimatedEntity>[] idAnimatedEntity::eventCallbacks`
+- variable `static idTypeInfo idAnimatedEntity::Type`
+- member `damageEffect_t *idAnimatedEntity::damageEffects`
+- member `idAnimator idAnimatedEntity::animator`
+- member `idRenderModel *idAnimatedEntity::carvedModel` own copy of the model with holes in it, or NULL
+- constant `idAnimatedEntity::EVENT_ADD_DAMAGE_EFFECT = 2`
+- constant `idAnimatedEntity::EVENT_MAXEVENTS = 3`
+- class `class idEntity : idClass`
+- variable `static idEventFunc<idEntity>[] idEntity::eventCallbacks`
+- variable `static idTypeInfo idEntity::Type`
+- member `bool idEntity::cinematic` during cinematics, entity will only think if cinematic is set
+- member `idDict idEntity::spawnArgs` key/value pairs used to spawn and initialize entity
+- member `idEntity *idEntity::bindMaster` entity bound to if unequal NULL
+- member `idEntity *idEntity::cameraTarget` any remoteRenderMap shaders will use this
+- member `idEntity *idEntity::teamChain` next entity in physics team
+- member `idEntity *idEntity::teamMaster` master of the physics team
+- member `idLinkList<idEntity> idEntity::activeNode` for being linked into activeEntities list
+- member `idLinkList<idEntity> idEntity::snapshotNode` for being linked into snapshotEntities list
+- member `idLinkList<idEntity> idEntity::spawnNode` for being linked into spawnedEntities list
+- member `idList<idEntityPtr<idEntity>> idEntity::targets` when this entity is activated these entities entity are activated
+- member `idPhysics *idEntity::physics` physics used for this entity
+- member `idPhysics_Static idEntity::defaultPhysicsObj` default physics object
+- member `idScriptObject idEntity::scriptObject` contains all script defined data for this entity
+- member `idStr idEntity::name` name of entity
+- member `int idEntity::bindBody` body bound to if unequal -1
+- member `int idEntity::dormantStart` time that the entity was first closed off from player
+- member `int idEntity::entityDefNumber` index into the entity def list
+- member `int idEntity::entityNumber` index into the entity list
+- member `int idEntity::health` FIXME: do all objects really need health?
+- member `int idEntity::modelDefHandle` handle to static renderer model
+- member `int idEntity::mpGUIState` local cache to avoid systematic SetStateInt
+- member `int idEntity::numPVSAreas` number of renderer areas the entity covers
+- member `int idEntity::snapshotBits` number of bits this entity occupied in the last snapshot
+- member `int idEntity::snapshotSequence` last snapshot this entity was in
+- member `int idEntity::thinkFlags` TH_? flags
+- member `int[4] idEntity::PVSAreas` numbers of the renderer areas the entity covers
+- member `jointHandle_t idEntity::bindJoint` joint bound to if unequal INVALID_JOINT
+- member `refSound_t idEntity::refSound` used to present sound to the audio engine
+- member `renderEntity_t idEntity::renderEntity` used to present a model to the renderer
+- member `renderView_t *idEntity::renderView` for camera views from this entity
+- member `signalList_t *idEntity::signals`
+- member `struct entityFlags_s idEntity::fl`
+- constant `idEntity::EVENT_MAXEVENTS = 2`
+- constant `idEntity::EVENT_STARTSOUNDSHADER = 0`
+- constant `idEntity::EVENT_STOPSOUNDSHADER = 1`
+- constant `static const int idEntity::MAX_PVS_AREAS`
+- struct `struct idEntity::entityFlags_s`
+- member `bool idEntity::entityFlags_s::bindOrientated` if true both the master orientation is used for binding
+- member `bool idEntity::entityFlags_s::forcePhysicsUpdate` if true always update from the physics whether the object moved or not
+- member `bool idEntity::entityFlags_s::hasAwakened` before a monster has been awakened the first time, use full PVS for dormant instead of area-connected
+- member `bool idEntity::entityFlags_s::hidden` if true this entity is not visible
+- member `bool idEntity::entityFlags_s::isDormant` if true the entity is dormant
+- member `bool idEntity::entityFlags_s::networkSync` if true the entity is synchronized over the network
+- member `bool idEntity::entityFlags_s::neverDormant` if true the entity never goes dormant
+- member `bool idEntity::entityFlags_s::noknockback` if true no knockback from hits
+- member `bool idEntity::entityFlags_s::notarget` if true never attack or target this entity
+- member `bool idEntity::entityFlags_s::selected` if true the entity is selected for editing
+- member `bool idEntity::entityFlags_s::solidForTeam` if true this entity is considered solid when a physics team mate pushes entities
+- member `bool idEntity::entityFlags_s::takedamage` if true this entity can be damaged
+- class `class signalList_t`
+- member `idList<signal_t>[10] signalList_t::signal`
+- struct `struct signal_t`
+- member `const function_t *signal_t::function`
+- member `int signal_t::threadnum`
+
+## neo/game/Fx.cpp
+
+- constant `const idEventDef EV_Fx_Action` implemented by subclasses
+- constant `const idEventDef EV_Fx_KillFx` idEntityFx
+- method `const bool idEntityFx::Done( void )`
+- method `const char *idEntityFx::Joint( void )`
+- method `const int idEntityFx::Duration( void )`
+- method `idEntityFx::idEntityFx( void )`
+- method `idEntityFx::~idEntityFx( void )`
+- method `static idClass *idEntityFx::CreateInstance( void )`
+- method `static idEntityFx *idEntityFx::StartFx( const char *fx, const idVec3 *useOrigin, const idMat3 *useAxis, idEntity *ent, bool bind )`
+- method `virtual idTypeInfo *idEntityFx::GetType( void ) const`
+- method `virtual void idEntityFx::ClientPredictionThink( void )`
+- method `virtual void idEntityFx::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idEntityFx::Think( void )` Clears any visual fx started when {item,mob,player} was spawned
+- method `virtual void idEntityFx::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idEntityFx::ApplyFade( const idFXSingleAction &fxaction, idFXLocalAction &laction, const int time, const int actualStart )`
+- method `void idEntityFx::CleanUp( void )`
+- method `void idEntityFx::CleanUpSingleAction( const idFXSingleAction &fxaction, idFXLocalAction &laction )`
+- method `void idEntityFx::Event_ClearFx( void )` Clears any visual fx started when item(mob) was spawned
+- method `void idEntityFx::Event_Trigger( idEntity *activator )`
+- method `void idEntityFx::Restore( idRestoreGame *savefile )`
+- method `void idEntityFx::Run( int time )`
+- method `void idEntityFx::Save( idSaveGame *savefile ) const`
+- method `void idEntityFx::Setup( const char *fx )`
+- method `void idEntityFx::Spawn( void )`
+- method `void idEntityFx::Start( int time )`
+- method `void idEntityFx::Stop( void )`
+- method `static idClass *idTeleporter::CreateInstance( void )` idTeleporter
+- method `virtual idTypeInfo *idTeleporter::GetType( void ) const` idTeleporter
+- method `void idTeleporter::Event_DoAction( idEntity *activator )` teleporters to this location
+
+## neo/game/Fx.h
+
+- typedef `typedef struct idFXLocalAction idFXLocalAction` Special effects.
+- class `class idEntityFx : idEntity`
+- variable `static idEventFunc<idEntityFx>[] idEntityFx::eventCallbacks`
+- variable `static idTypeInfo idEntityFx::Type`
+- member `const idDeclFX *idEntityFx::fxEffect` GetFX() should be called before using fxEffect as a pointer
+- member `idList<idFXLocalAction> idEntityFx::actions`
+- member `idStr idEntityFx::systemName`
+- member `int idEntityFx::nextTriggerTime`
+- member `int idEntityFx::started`
+- struct `struct idFXLocalAction` Special effects.
+- member `bool idFXLocalAction::decalDropped`
+- member `bool idFXLocalAction::launched`
+- member `bool idFXLocalAction::shakeStarted`
+- member `bool idFXLocalAction::soundStarted`
+- member `float idFXLocalAction::delay`
+- member `int idFXLocalAction::modelDefHandle` handle to static renderer model
+- member `int idFXLocalAction::particleSystem`
+- member `int idFXLocalAction::start`
+- member `qhandle_t idFXLocalAction::lightDefHandle` handle to renderer light def
+- member `renderEntity_t idFXLocalAction::renderEntity` used to present a model to the renderer
+- member `renderLight_t idFXLocalAction::renderLight` light presented to the renderer
+- class `class idTeleporter : idEntityFx`
+- variable `static idEventFunc<idTeleporter>[] idTeleporter::eventCallbacks`
+- variable `static idTypeInfo idTeleporter::Type`
+
+## neo/game/GameBase.h
+
+- macro `#define ASYNC_WRITE_PVS`
+- macro `#define DEFAULT_GRAVITY_STRING`
+- macro `#define ENTITYNUM_MAX_NORMAL`
+- macro `#define ENTITYNUM_NONE`
+- macro `#define ENTITYNUM_WORLD`
+- macro `#define ENTITY_PVS_SIZE`
+- macro `#define GAME_VERSION` the "gameversion" client command will print this plus compile date
+- macro `#define GENTITYNUM_BITS`
+- macro `#define LAGO_HEIGHT`
+- macro `#define LAGO_IMAGE`
+- macro `#define LAGO_IMG_HEIGHT`
+- macro `#define LAGO_IMG_WIDTH`
+- macro `#define LAGO_MATERIAL`
+- macro `#define LAGO_WIDTH`
+- macro `#define MASK_ALL` content masks
+- macro `#define MASK_DEADSOLID`
+- macro `#define MASK_MONSTERSOLID`
+- macro `#define MASK_OPAQUE`
+- macro `#define MASK_PLAYERSOLID`
+- macro `#define MASK_SHOT_BOUNDINGBOX`
+- macro `#define MASK_SHOT_RENDERMODEL`
+- macro `#define MASK_SOLID`
+- macro `#define MASK_WATER`
+- macro `#define MAX_CLIENTS`
+- macro `#define MAX_ENTITY_STATE_SIZE`
+- macro `#define MAX_GAME_MESSAGE_SIZE`
+- macro `#define MAX_GENTITIES`
+- macro `#define SCRIPT_DEFAULT`
+- macro `#define SCRIPT_DEFAULTDEFS` default scripts
+- macro `#define SCRIPT_DEFAULTFUNC`
+
+## neo/game/GameEdit.cpp
+
+- variable `idGameEditExt gameEditLocal` idGameEdit
+- macro `#define MAX_DRAG_TRACE_DISTANCE` Allows entities to be dragged through the world with physics.
+- method `idCursor3D::idCursor3D( void )`
+- method `idCursor3D::~idCursor3D( void )`
+- method `static idClass *idCursor3D::CreateInstance( void )` Ingame cursor.
+- method `virtual idTypeInfo *idCursor3D::GetType( void ) const` Ingame cursor.
+- method `virtual void idCursor3D::Present( void )`
+- method `virtual void idCursor3D::Think( void )`
+- method `void idCursor3D::Spawn( void )`
+- method `idDragEntity::idDragEntity( void )`
+- method `idDragEntity::~idDragEntity( void )`
+- method `void idDragEntity::BindSelected( void )`
+- method `void idDragEntity::Clear( void )`
+- method `void idDragEntity::DeleteSelected( void )`
+- method `void idDragEntity::SetSelected( idEntity *ent )`
+- method `void idDragEntity::StopDrag( void )`
+- method `void idDragEntity::UnbindSelected( void )`
+- method `void idDragEntity::Update( idPlayer *player )`
+- method `bool idEditEntities::EntityIsSelectable( idEntity *ent, idVec4 *color, idStr *text )`
+- method `bool idEditEntities::SelectEntity( const idVec3 &origin, const idVec3 &dir, const idEntity *skip )`
+- method `idEditEntities::idEditEntities( void )`
+- method `void idEditEntities::AddSelectedEntity( idEntity *ent )`
+- method `void idEditEntities::ClearSelectedEntities( void )`
+- method `void idEditEntities::DisplayEntities( void )`
+- method `void idEditEntities::RemoveSelectedEntity( idEntity *ent )`
+- method `virtual bool idGameEdit::PlayerIsValid( void ) const` Player methods.
+- method `virtual const char *idGameEdit::GetUniqueEntityName( const char *classname ) const` generates a unique name for a given classname
+- method `virtual const idDict *idGameEdit::EntityGetSpawnArgs( idEntity *ent ) const`
+- method `virtual const idDict *idGameEdit::FindEntityDefDict( const char *name, bool makeDefault ) const` Entity defs and spawning.
+- method `virtual const idDict *idGameEdit::MapGetEntityDict( const char *name ) const` In game map editing support.
+- method `virtual idEntity *idGameEdit::FindEntity( const char *name ) const`
+- method `virtual int idGameEdit::GetSelectedEntities( idEntity *[] list, int max )`
+- method `virtual int idGameEdit::MapGetEntitiesMatchingClassWithString( const char *classname, const char *match, const char *[] list, const int max ) const` idGameEdit::MapGetEntitiesMatchignClassWithString
+- method `virtual int idGameEdit::MapGetUniqueMatchingKeyVals( const char *key, const char *[] list, int max ) const`
+- method `virtual void idGameEdit::AddSelectedEntity( idEntity *ent )`
+- method `virtual void idGameEdit::ClearEntitySelection( void )` Entity selection.
+- method `virtual void idGameEdit::EntityChangeSpawnArgs( idEntity *ent, const idDict *newArgs )`
+- method `virtual void idGameEdit::EntityDelete( idEntity *ent )`
+- method `virtual void idGameEdit::EntityGetAxis( idEntity *ent, idMat3 &axis ) const`
+- method `virtual void idGameEdit::EntityGetOrigin( idEntity *ent, idVec3 &org ) const` Entity methods.
+- method `virtual void idGameEdit::EntitySetAxis( idEntity *ent, const idMat3 &axis )`
+- method `virtual void idGameEdit::EntitySetColor( idEntity *ent, const idVec3 color )`
+- method `virtual void idGameEdit::EntitySetModel( idEntity *ent, const char *val )`
+- method `virtual void idGameEdit::EntitySetOrigin( idEntity *ent, const idVec3 &org )`
+- method `virtual void idGameEdit::EntityStopSound( idEntity *ent )`
+- method `virtual void idGameEdit::EntityTranslate( idEntity *ent, const idVec3 &org )`
+- method `virtual void idGameEdit::EntityUpdateChangeableSpawnArgs( idEntity *ent, const idDict *dict )`
+- method `virtual void idGameEdit::EntityUpdateVisuals( idEntity *ent )`
+- method `virtual void idGameEdit::MapAddEntity( const idDict *dict ) const`
+- method `virtual void idGameEdit::MapCopyDictToEntity( const char *name, const idDict *dict ) const`
+- method `virtual void idGameEdit::MapEntityTranslate( const char *name, const idVec3 &v ) const`
+- method `virtual void idGameEdit::MapRemoveEntity( const char *name ) const`
+- method `virtual void idGameEdit::MapSave( const char *path ) const`
+- method `virtual void idGameEdit::MapSetEntityKeyVal( const char *name, const char *key, const char *val ) const`
+- method `virtual void idGameEdit::PlayerGetAxis( idMat3 &axis ) const`
+- method `virtual void idGameEdit::PlayerGetEyePosition( idVec3 &org ) const`
+- method `virtual void idGameEdit::PlayerGetOrigin( idVec3 &org ) const`
+- method `virtual void idGameEdit::PlayerGetViewAngles( idAngles &angles ) const`
+- method `virtual void idGameEdit::SpawnEntityDef( const idDict &args, idEntity **ent )`
+- method `virtual void idGameEdit::TriggerSelected( void )` Selection methods
+- method `virtual bool idGameEditExt::IsLineCode( const char *filename, int linenumber ) const` Debugger
+- method `virtual const char *idGameEditExt::GetFilenameForStatement( idProgram *program, int index ) const`
+- method `virtual int idGameEditExt::GetLineNumberForStatement( idProgram *program, int index ) const`
+- method `virtual void idGameEditExt::GetLoadedScripts( idStrList **result )` IdProgram
+- method `virtual void idGameEditExt::MSG_WriteScriptList( idBitMsg *msg )`
+
+## neo/game/GameEdit.h
+
+- typedef `typedef struct selectedTypeInfo_s selectedTypeInfo_t` Handles ingame entity editing.
+- class `class idCursor3D : idEntity` Ingame cursor.
+- variable `static idEventFunc<idCursor3D>[] idCursor3D::eventCallbacks`
+- variable `static idTypeInfo idCursor3D::Type`
+- member `idForce_Drag idCursor3D::drag`
+- member `idVec3 idCursor3D::draggedPosition`
+- class `class idDragEntity` Allows entities to be dragged through the world with physics.
+- method `idEntity *idDragEntity::GetSelected( void ) const`
+- member `idCursor3D *idDragEntity::cursor` cursor entity
+- member `idEntityPtr<idEntity> idDragEntity::dragEnt` entity being dragged
+- member `idEntityPtr<idEntity> idDragEntity::selected` last dragged entity
+- member `idStr idDragEntity::bodyName` name of the body being dragged
+- member `idVec3 idDragEntity::localEntityPoint` dragged point in entity space
+- member `idVec3 idDragEntity::localPlayerPoint` dragged point in player space
+- member `int idDragEntity::id` id of body being dragged
+- member `jointHandle_t idDragEntity::joint` joint being dragged
+- class `class idEditEntities`
+- member `idList<idEntity *> idEditEntities::selectedEntities`
+- member `idList<selectedTypeInfo_t> idEditEntities::selectableEntityClasses`
+- member `int idEditEntities::nextSelectTime`
+- struct `struct selectedTypeInfo_s` Handles ingame entity editing.
+- member `idStr selectedTypeInfo_s::textKey`
+- member `idTypeInfo *selectedTypeInfo_s::typeInfo`
+
+## neo/game/Game_local.cpp
+
+- function `bool IsDoom3DemoVersion( void )` DG: hack to support the Demo version of Doom3
+- function `bool updateGameDebugger( idInterpreter *interpreter, idProgram *program, int instructionPointer )` HvG: Debugger support
+- function `gameExport_t *GetGameAPI( gameImport_t *import )`
+- function `static int CalcMSec( long long framenum )` dezo2/DG: returns number of milliseconds for this frame, either 1000/gameHz or 1000/gameHz + 1, (16 or 17) so the frametimes of gameHz frames add up to 1000ms. This prevents animations or videos from running slightly to slow or running out of sync with audio in cutscenes (those only worked right at 62.5fps with exactly 16ms frames, but now even without vsync we're enforcing 16.666ms frames for ...
+- function `void TestGameAPI( void )`
+- function `void gameError( const char *fmt )`
+- variable `const screenColorService_t *screenColors` NULL with an engine that doesn't have it
+- variable `static bool (*)() isDemoFnPtr` DG: hack to support the Demo version of Doom3 NOTE: I couldn't just make this a global bool variable that's initialized in idGameLocal::Init(), because we decide whether it's the demo after loading and initializing the game DLL (when loading the main menu)
+- variable `static bool (*)(idInterpreter *, idProgram *, int) updateDebuggerFnPtr`
+- variable `static gameExport_t gameExport`
+- method `bool idGameLocal::CheatsOk( bool requirePlayer )`
+- method `bool idGameLocal::InPlayerConnectedArea( idEntity *ent ) const` should only be called during entity thinking and event handling
+- method `bool idGameLocal::InPlayerPVS( idEntity *ent ) const` should only be called during entity thinking and event handling
+- method `bool idGameLocal::InhibitEntitySpawn( idDict &spawnArgs )` returns true if the entity shouldn't be spawned at all in this game type or difficulty level
+- method `bool idGameLocal::NeedRestart( void )`
+- method `bool idGameLocal::NextMap( void )` returns wether serverinfo settings have been modified
+- method `bool idGameLocal::RemoveEntityFromHash( const char *name, idEntity *ent )`
+- method `bool idGameLocal::RequirementMet( idEntity *activator, const idStr &requires, int removeItem )`
+- method `bool idGameLocal::SkipCinematic( void )`
+- method `bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDefaults )` Finds the spawn function for the entity and calls it, returning false if not found
+- method `const char *idGameLocal::GetMapName( void ) const`
+- method `const idDeclEntityDef *idGameLocal::FindEntityDef( const char *name, bool makeDefault ) const`
+- method `const idDict *idGameLocal::FindEntityDefDict( const char *name, bool makeDefault ) const`
+- method `const idMaterial *idGameLocal::GetGlobalMaterial( void )`
+- method `const idVec3 &idGameLocal::GetGravity( void ) const`
+- method `gameState_t idGameLocal::GameState( void ) const` Used to allow entities to know if they're being spawned during the initial spawn.
+- method `idAAS *idGameLocal::GetAAS( const char *name ) const`
+- method `idAAS *idGameLocal::GetAAS( int num ) const`
+- method `idActor *idGameLocal::GetAlertEntity( void )`
+- method `idCamera *idGameLocal::GetCamera( void ) const`
+- method `idEntity *idGameLocal::FindEntity( const char *name ) const` Returns the entity whose name matches the specified string.
+- method `idEntity *idGameLocal::FindEntityUsingDef( idEntity *from, const char *match ) const` Searches all active entities for the next one using the specified entityDef. Searches beginning at the entity after from, or the beginning if NULL NULL will be returned if the end of the list is reached.
+- method `idEntity *idGameLocal::FindTraceEntity( idVec3 start, idVec3 end, const idTypeInfo &c, const idEntity *skip ) const` Searches all active entities for the closest ( to start ) match that intersects the line start,end
+- method `idEntity *idGameLocal::GetTraceEntity( const trace_t &trace ) const` returns the master entity of a trace. for example, if the trace entity is the player's head, it will return the player.
+- method `idEntity *idGameLocal::SelectInitialSpawnPoint( idPlayer *player )` spectators are spawned randomly anywhere in-game clients are spawned based on distance to active players (randomized on the first half) upon map restart, initial spawns are used (randomized ordered list of spawns flagged "initial") if there are more players than initial spots, overflow to regular spawning
+- method `idEntity *idGameLocal::SpawnEntityType( const idTypeInfo &classdef, const idDict *args, bool bIsClientReadSnapshot )`
+- method `idGameLocal::idGameLocal( void )`
+- method `idLocationEntity *idGameLocal::LocationForPoint( const idVec3 &point )` The player checks the location each frame to update the HUD text display May return NULL
+- method `idMapFile *idGameLocal::GetLevelMap( void )` should only be used for in-game level editing
+- method `idPlayer *idGameLocal::GetClientByCmdArgs( const idCmdArgs &args ) const`
+- method `idPlayer *idGameLocal::GetClientByName( const char *name ) const`
+- method `idPlayer *idGameLocal::GetClientByNum( int current ) const`
+- method `idPlayer *idGameLocal::GetLocalPlayer( void ) const` Nothing in the game tic should EVER make a decision based on what the local client number is, it shouldn't even be aware that there is a draw phase even happening. This just returns client 0, which will be correct for single player.
+- method `int idGameLocal::EntitiesWithinRadius( const idVec3 org, float radius, idEntity **entityList, int maxCount ) const`
+- method `int idGameLocal::GetNextClientNum( int current ) const`
+- method `int idGameLocal::GetSpawnId( const idEntity *ent ) const`
+- method `int idGameLocal::GetTargets( const idDict &args, idList<idEntityPtr<idEntity>> &list, const char *ref ) const`
+- method `int idGameLocal::NumAAS( void ) const`
+- method `pvsHandle_t idGameLocal::GetClientPVS( idPlayer *player, pvsType_t type )` idGameLocal::SetupClientPVS
+- method `static int idGameLocal::sortSpawnPoints( const void *ptr1, const void *ptr2 )`
+- method `static void idGameLocal::ArgCompletion_EntityName( const idCmdArgs &args, void (*)(const char *) callback )` Argument completion for entity names
+- method `static void idGameLocal::MapRestart_f( const idCmdArgs &args )`
+- method `static void idGameLocal::NextMap_f( const idCmdArgs &args )`
+- method `virtual bool idGameLocal::Draw( int clientNum )` makes rendering and sound system calls
+- method `virtual bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWorld, idSoundWorld *soundWorld, idFile *saveGameFile )`
+- method `virtual const char *idGameLocal::HandleGuiCommands( const char *menuCommand )`
+- method `virtual const idDict &idGameLocal::GetPersistentPlayerInfo( int clientNum )`
+- method `virtual const idDict *idGameLocal::GetUserInfo( int clientNum )`
+- method `virtual const idDict *idGameLocal::SetUserInfo( int clientNum, const idDict &userInfo, bool isClient, bool canModify )`
+- method `virtual escReply_t idGameLocal::HandleESC( idUserInterface **gui )`
+- method `virtual gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds )`
+- method `virtual idUserInterface *idGameLocal::StartMenu( void )`
+- method `virtual int idGameLocal::GetTimeGroupTime( int timeGroup )`
+- method `virtual void idGameLocal::CacheDictionaryMedia( const idDict *dict )` This is called after parsing an EntityDef and for each entity spawnArgs before merging the entitydef. It could be done post-merge, but that would avoid the fast pre-cache check associated with each entityDef
+- method `virtual void idGameLocal::GetBestGameType( const char *map, const char *gametype, char[1024] buf )`
+- method `virtual void idGameLocal::GetClientStats( int clientNum, char *data, const int len )`
+- method `virtual void idGameLocal::GetMapLoadingGUI( char[1024] gui )`
+- method `virtual void idGameLocal::HandleMainMenuCommands( const char *menuCommand, idUserInterface *gui )`
+- method `virtual void idGameLocal::Init( void )` initialize the game object, only happens once at startup, not each level load
+- method `virtual void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorld, idSoundWorld *soundWorld, bool isServer, bool isClient, int randSeed )`
+- method `virtual void idGameLocal::MapShutdown( void )`
+- method `virtual void idGameLocal::SaveGame( idFile *saveGameFile )` save the current player state, level name, and level state the session may have written some data to the file already
+- method `virtual void idGameLocal::SelectTimeGroup( int timeGroup )`
+- method `virtual void idGameLocal::SetLocalClient( int clientNum )`
+- method `virtual void idGameLocal::SetPersistentPlayerInfo( int clientNum, const idDict &playerInfo )`
+- method `virtual void idGameLocal::SetServerInfo( const idDict &serverInfo )`
+- method `virtual void idGameLocal::Shutdown( void )` shut down the entire game
+- method `virtual void idGameLocal::SpawnPlayer( int clientNum )`
+- method `virtual void idGameLocal::SwitchTeam( int clientNum, int team )`
+- method `virtual void idGameLocal::ThrottleUserInfo( void )`
+- method `void idGameLocal::AddEntityToHash( const char *name, idEntity *ent )`
+- method `void idGameLocal::AlertAI( idEntity *ent )`
+- method `void idGameLocal::BloodSplat( const idVec3 &origin, const idVec3 &dir, float size, const char *material )`
+- method `void idGameLocal::CalcFov( float base_fov, float &fov_x, float &fov_y ) const` Calculates the horizontal and vertical field of view based on a horizontal field of view and custom aspect ratio
+- method `void idGameLocal::CallFrameCommand( idEntity *ent, const function_t *frameCommand )`
+- method `void idGameLocal::CallObjectFrameCommand( idEntity *ent, const char *frameCommand )`
+- method `void idGameLocal::Clear( void )`
+- method `void idGameLocal::DPrintf( const char *fmt ) const`
+- method `void idGameLocal::DWarning( const char *fmt ) const`
+- method `void idGameLocal::DumpOggSounds( void )`
+- method `void idGameLocal::Error( const char *fmt ) const`
+- method `void idGameLocal::FreePlayerPVS( void )`
+- method `void idGameLocal::GetShakeSounds( const idDict *dict )`
+- method `void idGameLocal::InitScriptForMap( void )`
+- method `void idGameLocal::KillBox( idEntity *ent, bool catch_teleport )` Kills all entities that would touch the proposed new positioning of ent. The ent itself will not being killed. Checks if player entities are in the teleporter, and marks them to die at teleport exit instead of immediately. If catch_teleport, this only marks teleport players for death on exit
+- method `void idGameLocal::LoadMap( const char *mapName, int randseed )` Initializes all map variables common to both save games and spawned games.
+- method `void idGameLocal::LocalMapRestart( void )`
+- method `void idGameLocal::MapClear( bool clearClients )`
+- method `void idGameLocal::MapPopulate( void )` commons used by init, shutdown, and restart
+- method `void idGameLocal::MapRestart( void )`
+- method `void idGameLocal::Printf( const char *fmt ) const`
+- method `void idGameLocal::ProjectDecal( const idVec3 &origin, const idVec3 &dir, float depth, bool parallel, float size, const char *material, float angle )`
+- method `void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEntity *attacker, idEntity *ignoreDamage, idEntity *ignorePush, const char *damageDefName, float dmgPower )`
+- method `void idGameLocal::RadiusPush( const idVec3 &origin, const float radius, const float push, const idEntity *inflictor, const idEntity *ignore, float inflictorScale, const bool quake )`
+- method `void idGameLocal::RadiusPushClipModel( const idVec3 &origin, const float push, const idClipModel *clipModel )`
+- method `void idGameLocal::RandomizeInitialSpawns( void )` randomize the order of the initial spawns prepare for a sequence of initial player spawns
+- method `void idGameLocal::RegisterEntity( idEntity *ent )`
+- method `void idGameLocal::RunDebugInfo( void )`
+- method `void idGameLocal::SetAASAreaState( const idBounds &bounds, const int areaContents, bool closed )`
+- method `void idGameLocal::SetCamera( idCamera *cam )`
+- method `void idGameLocal::SetGlobalMaterial( const idMaterial *mat )`
+- method `void idGameLocal::SetPortalState( qhandle_t portal, int blockingBits )`
+- method `void idGameLocal::SetSkill( int value )`
+- method `void idGameLocal::SetupPlayerPVS( void )`
+- method `void idGameLocal::ShowTargets( void )`
+- method `void idGameLocal::SortActiveEntityList( void )` Sorts the active entity list such that pushing entities come first, actors come next and physics team slaves appear after their master.
+- method `void idGameLocal::SpawnMapEntities( void )` Parses textual entity definitions out of an entstring and spawns gentities.
+- method `void idGameLocal::SpreadLocations( void )` Now that everything has been spawned, associate areas with location entities
+- method `void idGameLocal::UnregisterEntity( idEntity *ent )`
+- method `void idGameLocal::UpdateGravity( void )`
+- method `void idGameLocal::UpdateServerInfoFlags( void )` call after any change to serverInfo. Will update various quick-access flags
+- method `void idGameLocal::Warning( const char *fmt ) const`
+
+## neo/game/Game_local.h
+
+- enum `enum gameSoundChannel_t` these defines work for all startsounds from all entity types make sure to change script/doom_defs.script if you add any channels, or change their order
+- enum `enum gameState_t`
+- typedef `typedef enum gameSoundChannel_t gameSoundChannel_t` these defines work for all startsounds from all entity types make sure to change script/doom_defs.script if you add any channels, or change their order
+- typedef `typedef enum gameState_t gameState_t`
+- typedef `typedef struct entityNetEvent_s entityNetEvent_t`
+- typedef `typedef struct entityState_s entityState_t` Local implementation of the public game interface.
+- typedef `typedef struct snapshot_s snapshot_t`
+- typedef `typedef struct spawnSpot_t spawnSpot_t`
+- variable `idAnimManager animationLib` global animation lib
+- variable `idGameLocal gameLocal` the rest of the engine will only reference the "game" variable, while all local aspects stay hidden
+- variable `idRenderWorld *gameRenderWorld` all drawing is done to this world
+- variable `idSoundWorld *gameSoundWorld` all audio goes to this world
+- constant `GAMESTATE_ACTIVE = 3` normal gameplay
+- constant `GAMESTATE_NOMAP = 1` no map loaded
+- constant `GAMESTATE_SHUTDOWN = 4` inside MapShutdown().  clearing memory.
+- constant `GAMESTATE_STARTUP = 2` inside InitFromNewMap().  spawning map entities.
+- constant `GAMESTATE_UNINITIALIZED = 0` prior to Init being called
+- constant `GAME_RELIABLE_MESSAGE_CALLVOTE = 14`
+- constant `GAME_RELIABLE_MESSAGE_CASTVOTE = 15`
+- constant `GAME_RELIABLE_MESSAGE_CHAT = 4`
+- constant `GAME_RELIABLE_MESSAGE_DB = 8`
+- constant `GAME_RELIABLE_MESSAGE_DELETE_ENT = 3`
+- constant `GAME_RELIABLE_MESSAGE_DROPWEAPON = 10`
+- constant `GAME_RELIABLE_MESSAGE_EVENT = 24`
+- constant `GAME_RELIABLE_MESSAGE_INIT_DECL_REMAP = 0`
+- constant `GAME_RELIABLE_MESSAGE_KILL = 9`
+- constant `GAME_RELIABLE_MESSAGE_MENU = 22`
+- constant `GAME_RELIABLE_MESSAGE_PORTAL = 19`
+- constant `GAME_RELIABLE_MESSAGE_PORTALSTATES = 18`
+- constant `GAME_RELIABLE_MESSAGE_REMAP_DECL = 1`
+- constant `GAME_RELIABLE_MESSAGE_RESTART = 11`
+- constant `GAME_RELIABLE_MESSAGE_SERVERINFO = 12`
+- constant `GAME_RELIABLE_MESSAGE_SOUND_EVENT = 6`
+- constant `GAME_RELIABLE_MESSAGE_SOUND_INDEX = 7`
+- constant `GAME_RELIABLE_MESSAGE_SPAWN_PLAYER = 2`
+- constant `GAME_RELIABLE_MESSAGE_STARTSTATE = 21`
+- constant `GAME_RELIABLE_MESSAGE_STARTVOTE = 16`
+- constant `GAME_RELIABLE_MESSAGE_TCHAT = 5`
+- constant `GAME_RELIABLE_MESSAGE_TOURNEYLINE = 13`
+- constant `GAME_RELIABLE_MESSAGE_UPDATEVOTE = 17`
+- constant `GAME_RELIABLE_MESSAGE_VCHAT = 20`
+- constant `GAME_RELIABLE_MESSAGE_WARMUPTIME = 23`
+- constant `SND_CHANNEL_AMBIENT = 12` internal use only. not exposed to script or framecommands.
+- constant `SND_CHANNEL_ANY = 0`
+- constant `SND_CHANNEL_BODY = 3`
+- constant `SND_CHANNEL_BODY2 = 4`
+- constant `SND_CHANNEL_BODY3 = 5`
+- constant `SND_CHANNEL_DAMAGE = 13`
+- constant `SND_CHANNEL_DEMONIC = 10`
+- constant `SND_CHANNEL_HEART = 8`
+- constant `SND_CHANNEL_ITEM = 7`
+- constant `SND_CHANNEL_PDA = 9`
+- constant `SND_CHANNEL_RADIO = 11`
+- constant `SND_CHANNEL_VOICE = 1`
+- constant `SND_CHANNEL_VOICE2 = 2`
+- constant `SND_CHANNEL_WEAPON = 6`
+- constant `const float DEFAULT_GRAVITY`
+- constant `const idVec3 DEFAULT_GRAVITY_VEC3`
+- constant `const int CINEMATIC_SKIP_DELAY`
+- constant `const int MAX_EVENT_PARAM_SIZE`
+- constant `const int NUM_RENDER_PORTAL_BITS`
+- macro `#define private` This is real evil but allows the code to inspect arbitrary class variables.
+- macro `#define protected`
+- struct `struct entityNetEvent_s`
+- member `byte[128] entityNetEvent_s::paramsBuf`
+- member `int entityNetEvent_s::event`
+- member `int entityNetEvent_s::paramsSize`
+- member `int entityNetEvent_s::spawnId`
+- member `int entityNetEvent_s::time`
+- member `struct entityNetEvent_s *entityNetEvent_s::next`
+- member `struct entityNetEvent_s *entityNetEvent_s::prev`
+- struct `struct entityState_s` Local implementation of the public game interface.
+- member `byte[512] entityState_s::stateBuf`
+- member `idBitMsg entityState_s::state`
+- member `int entityState_s::entityNumber`
+- member `struct entityState_s *entityState_s::next`
+- class `class idEntityPtr`
+- method `bool idEntityPtr::IsValid( void ) const`
+- method `bool idEntityPtr::SetSpawnId( int id )`
+- method `bool idEntityPtr::UpdateSpawnId( void )`
+- method `idEntityPtr::idEntityPtr<type>( void )`
+- method `idEntityPtr<type> &idEntityPtr::operator=( type *ent )`
+- method `int idEntityPtr::GetEntityNum( void ) const`
+- method `int idEntityPtr::GetSpawnId( void ) const` synchronize entity pointers over the network
+- method `type *idEntityPtr::GetEntity( void ) const`
+- method `void idEntityPtr::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idEntityPtr::Save( idSaveGame *savefile ) const` save games archives object for save game file
+- member `int idEntityPtr::spawnId`
+- class `class idEventQueue`
+- enum `enum idEventQueue::outOfOrderBehaviour_t`
+- typedef `typedef enum outOfOrderBehaviour_t idEventQueue::outOfOrderBehaviour_t`
+- method `entityNetEvent_t *idEventQueue::Start( void )`
+- method `idEventQueue::idEventQueue( void )`
+- member `entityNetEvent_t *idEventQueue::end`
+- member `entityNetEvent_t *idEventQueue::start`
+- member `idBlockAlloc<entityNetEvent_t, 32> idEventQueue::eventAllocator`
+- constant `idEventQueue::OUTOFORDER_DROP = 1`
+- constant `idEventQueue::OUTOFORDER_IGNORE = 0`
+- constant `idEventQueue::OUTOFORDER_SORT = 2`
+- class `class idGameError : idException`
+- method `idGameError::idGameError( const char *text )`
+- class `class idGameLocal : idGame`
+- method `int idGameLocal::GetFrameNum( void ) const` added the following to assist licensees with merge issues
+- method `int idGameLocal::GetGibTime( void )`
+- method `int idGameLocal::GetMSec( void ) const`
+- method `int idGameLocal::GetTime( void ) const`
+- method `void idGameLocal::SetGibTime( int _time )`
+- variable `static const char *[16] idGameLocal::sufaceTypeNames` text names for surface types
+- member `bool idGameLocal::inCinematic` game is playing cinematic (player controls frozen)
+- member `bool idGameLocal::influenceActive` true when a phantasm is happening
+- member `bool idGameLocal::isClient` set if the game is run for a client
+- member `bool idGameLocal::isMultiplayer` set if the game is run in multiplayer mode
+- member `bool idGameLocal::isNewFrame` true if this is a new game frame, not a rerun due to prediction
+- member `bool idGameLocal::isServer` set if the game is run for a dedicated or listen server
+- member `bool idGameLocal::mapCycleLoaded`
+- member `bool idGameLocal::skipCinematic`
+- member `bool idGameLocal::sortPushers` true if active lists needs to be reordered to place pushers at the front
+- member `bool idGameLocal::sortTeamMasters` true if active lists needs to be reordered to place physics team masters before their slaves
+- member `byte[64][64][4] idGameLocal::lagometer`
+- member `const idMaterial *idGameLocal::globalMaterial` for overriding everything
+- member `entityState_t *[32][4096] idGameLocal::clientEntityStates`
+- member `float idGameLocal::clientSmoothing` smoothing of other clients in the view
+- member `float[12] idGameLocal::globalShaderParms` can be used to automatically effect every material in the world that references globalParms
+- member `gameState_t idGameLocal::gamestate` keeps track of whether we're spawning, shutting down, or normal gameplay
+- member `gameType_t idGameLocal::gameType`
+- member `idBlockAlloc<entityState_t, 256> idGameLocal::entityStateAllocator`
+- member `idBlockAlloc<snapshot_t, 64> idGameLocal::snapshotAllocator`
+- member `idCamera *idGameLocal::camera`
+- member `idClip idGameLocal::clip` collision detection
+- member `idDict idGameLocal::newInfo`
+- member `idDict idGameLocal::persistentLevelInfo` contains args that are kept around between levels
+- member `idDict idGameLocal::serverInfo` all the tunable parameters, like numclients, etc
+- member `idDict idGameLocal::spawnArgs` spawn args used during entity spawning  FIXME: shouldn't be necessary anymore
+- member `idDict[32] idGameLocal::persistentPlayerInfo`
+- member `idDict[32] idGameLocal::userInfo` client specific settings
+- member `idEditEntities *idGameLocal::editEntities` in game editing
+- member `idEntity *[4096] idGameLocal::entities` index to entities
+- member `idEntityFx *idGameLocal::testFx` for development testing of fx
+- member `idEntityPtr<idActor> idGameLocal::lastAIAlertEntity`
+- member `idEntityPtr<idEntity> idGameLocal::lastGUIEnt` last entity with a GUI, used by Cmd_NextGUI_f
+- member `idEventQueue idGameLocal::eventQueue`
+- member `idEventQueue idGameLocal::savedEventQueue`
+- member `idHashIndex idGameLocal::entityHash` hash table to quickly find entities by name
+- member `idLinkList<idEntity> idGameLocal::activeEntities` all thinking entities (idEntity::thinkFlags != 0)
+- member `idLinkList<idEntity> idGameLocal::snapshotEntities` entities from the last snapshot
+- member `idLinkList<idEntity> idGameLocal::spawnedEntities` all spawned entities
+- member `idList<idAAS *> idGameLocal::aasList` area system
+- member `idList<int>[32][32] idGameLocal::clientDeclRemap`
+- member `idLocationEntity **idGameLocal::locationEntities` for location names, etc
+- member `idMapFile *idGameLocal::mapFile` will be NULL during the game unless in-game editing is used
+- member `idMultiplayerGame idGameLocal::mpGame` handles rules for standard dm
+- member `idPVS idGameLocal::pvs` potential visible set
+- member `idProgram idGameLocal::program` currently loaded script and data space
+- member `idPush idGameLocal::push` geometric pushing
+- member `idRandom idGameLocal::random` random number generator used throughout the game
+- member `idSmokeParticles *idGameLocal::smokeParticles` global smoke trails
+- member `idStaticList<idEntity *, (1 << 12)> idGameLocal::initialSpots`
+- member `idStaticList<spawnSpot_t, (1 << 12)> idGameLocal::spawnSpots`
+- member `idStr idGameLocal::mapFileName` name of the map, empty string if no map loaded
+- member `idStr idGameLocal::sessionCommand` a target_sessionCommand can set this to return something to the session
+- member `idStrList idGameLocal::aasNames`
+- member `idStrList idGameLocal::shakeSounds`
+- member `idTestModel *idGameLocal::testmodel` for development testing of models
+- member `idThread *idGameLocal::frameCommandThread`
+- member `idVec3 idGameLocal::gravity` global gravity vector
+- member `idWorldspawn *idGameLocal::world` world entity
+- member `int idGameLocal::cinematicMaxSkipTime` time to end cinematic when skipping.  there's a possibility of an infinite loop if the map isn't set up right.
+- member `int idGameLocal::cinematicSkipTime` don't allow skipping cinemetics until this time has passed so player doesn't skip out accidently from a firefight
+- member `int idGameLocal::cinematicStopTime` cinematics have several camera changes, so keep track of when we stop them so that we don't reset cinematicSkipTime unnecessarily
+- member `int idGameLocal::currentInitialSpot`
+- member `int idGameLocal::entityDefBits` bits required to store an entity def number
+- member `int idGameLocal::firstFreeIndex` first free index in the entities array
+- member `int idGameLocal::framenum` are kept up to date with changes to serverInfo
+- member `int idGameLocal::lastAIAlertTime`
+- member `int idGameLocal::lastGUI` last GUI on the lastGUIEnt
+- member `int idGameLocal::localClientNum` discriminates between the RunFrame path and the ClientPrediction path NOTE: on a listen server, isClient is false number of the local client. MP: -1 on a dedicated
+- member `int idGameLocal::mapSpawnCount` it's handy to know which entities are part of the map
+- member `int idGameLocal::msec` DG: msec used to be static const, making it mutable so it can be set to 16 or 17 in different frames so 60 frames add up to 1000ms time since last update in milliseconds
+- member `int idGameLocal::nextGibTime`
+- member `int idGameLocal::numClients` pulled from serverInfo and verified
+- member `int idGameLocal::numEntitiesToDeactivate` number of entities that became inactive in current frame
+- member `int idGameLocal::num_entities` current number &lt;= MAX_GENTITIES
+- member `int idGameLocal::previousTime` time in msec of last frame
+- member `int idGameLocal::realClientTime` real client time
+- member `int idGameLocal::spawnCount`
+- member `int idGameLocal::time` in msec
+- member `int idGameLocal::vacuumAreaNum` -1 if level doesn't have any outside areas
+- member `int[32][128] idGameLocal::clientPVS`
+- member `int[4096] idGameLocal::spawnIds` for use in idEntityPtr
+- member `pvsHandle_t idGameLocal::playerConnectedAreas` all areas connected to any player area
+- member `pvsHandle_t idGameLocal::playerPVS` merged pvs of all players
+- member `snapshot_t *[32] idGameLocal::clientSnapshots`
+- member `usercmd_t[32] idGameLocal::usercmds` client input commands
+- constant `static const float idGameLocal::msecPrecise` DG: unlike msec, msecPrecise remains constant (in the base game, in d3xp it might be scaled for slowmo) so it can be used when the correct time for multiple frames must be calculated, or when setting an int-timer for next frame (where it rounds down which is safe for that case) 16.66666
+- constant `static const int idGameLocal::INITIAL_SPAWN_COUNT`
+- constant `static const int idGameLocal::INTERNAL_SAVEGAME_VERSION` DG: added this for >= 1305 savegames. 2 = broken glass, bent doors
+- struct `struct snapshot_s`
+- member `entityState_t *snapshot_s::firstEntityState`
+- member `int snapshot_s::sequence`
+- member `int[128] snapshot_s::pvs`
+- member `struct snapshot_s *snapshot_s::next`
+- struct `struct spawnSpot_t`
+- member `idEntity *spawnSpot_t::ent`
+- member `int spawnSpot_t::dist`
+
+## neo/game/Game_network.cpp
+
+- macro `#define ASYNC_WRITE_TAGS`
+- cvar `net_clientMaxPrediction "1000"` maximum number of milliseconds a client can predict ahead of server.
+- cvar `net_clientShowSnapshot "0"`
+- cvar `net_clientShowSnapshotRadius "128"`
+- cvar `net_clientSmoothing "0.8"` smooth other clients angles and position.
+- method `entityNetEvent_t *idEventQueue::Alloc( void )`
+- method `entityNetEvent_t *idEventQueue::Dequeue( void )`
+- method `entityNetEvent_t *idEventQueue::RemoveLast( void )`
+- method `void idEventQueue::Enqueue( entityNetEvent_t *event, outOfOrderBehaviour_t oooBehaviour )`
+- method `void idEventQueue::Free( entityNetEvent_t *event )`
+- method `void idEventQueue::Init( void )`
+- method `void idEventQueue::Shutdown( void )`
+- method `bool idGameLocal::ApplySnapshot( int clientNum, int sequence )`
+- method `int idGameLocal::ClientRemapDecl( declType_t type, int index )`
+- method `int idGameLocal::ServerRemapDecl( int clientNum, declType_t type, int index )`
+- method `virtual allowReply_t idGameLocal::ServerAllowClient( int numClients, const char *IP, const char *guid, const char *password, char[1024] reason )`
+- method `virtual bool idGameLocal::ClientApplySnapshot( int clientNum, int sequence )`
+- method `virtual bool idGameLocal::DownloadRequest( const char *IP, const char *guid, const char *paks, char[1024] urls )`
+- method `virtual bool idGameLocal::ServerApplySnapshot( int clientNum, int sequence )`
+- method `virtual gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clientCmds, bool lastPredictFrame )`
+- method `virtual void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &msg )`
+- method `virtual void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gameFrame, const int gameTime, const int dupeUsercmds, const int aheadOfServer, const idBitMsg &msg )`
+- method `virtual void idGameLocal::ServerClientBegin( int clientNum )`
+- method `virtual void idGameLocal::ServerClientConnect( int clientNum, const char *guid )`
+- method `virtual void idGameLocal::ServerClientDisconnect( int clientNum )`
+- method `virtual void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &msg )`
+- method `virtual void idGameLocal::ServerWriteInitialReliableMessages( int clientNum )` Send reliable messages to initialize the client game up to a certain initial state.
+- method `virtual void idGameLocal::ServerWriteSnapshot( int clientNum, int sequence, idBitMsg &msg, byte *clientInPVS, int numPVSClients )` Write a snapshot of the current game state for the given client.
+- method `void idGameLocal::ClientProcessEntityNetworkEventQueue( void )`
+- method `void idGameLocal::ClientShowSnapshot( int clientNum ) const`
+- method `void idGameLocal::FreeSnapshotsOlderThanSequence( int clientNum, int sequence )`
+- method `void idGameLocal::InitAsyncNetwork( void )`
+- method `void idGameLocal::InitClientDeclRemap( int clientNum )`
+- method `void idGameLocal::InitLocalClient( int clientNum )`
+- method `void idGameLocal::NetworkEventWarning( const entityNetEvent_t *event, const char *fmt )`
+- method `void idGameLocal::ReadGameStateFromSnapshot( const idBitMsgDelta &msg )`
+- method `void idGameLocal::SaveEntityNetworkEvent( const idEntity *ent, int event, const idBitMsg *msg )`
+- method `void idGameLocal::ServerProcessEntityNetworkEventQueue( void )`
+- method `void idGameLocal::ServerSendChatMessage( int to, const char *name, const char *text )`
+- method `void idGameLocal::ServerSendDeclRemapToClient( int clientNum, declType_t type, int index )`
+- method `void idGameLocal::ShutdownAsyncNetwork( void )`
+- method `void idGameLocal::Tokenize( idStrList &out, const char *in )`
+- method `void idGameLocal::UpdateLagometer( int aheadOfServer, int dupeUsercmds )`
+- method `void idGameLocal::WriteGameStateToSnapshot( idBitMsgDelta &msg ) const`
+
+## neo/game/IK.cpp
+
+- method `bool idIK::IsInitialized( void ) const`
+- method `bool idIK::SolveTwoBones( const idVec3 &startPos, const idVec3 &endPos, const idVec3 &dir, float len0, float len1, idVec3 &jointPos )`
+- method `float idIK::GetBoneAxis( const idVec3 &startPos, const idVec3 &endPos, const idVec3 &dir, idMat3 &axis )`
+- method `idIK::idIK( void )`
+- method `idIK::~idIK( void )`
+- method `virtual bool idIK::Init( idEntity *self, const char *anim, const idVec3 &modelOffset )`
+- method `virtual void idIK::ClearJointMods( void )`
+- method `virtual void idIK::Evaluate( void )`
+- method `void idIK::Restore( idRestoreGame *savefile )`
+- method `void idIK::Save( idSaveGame *savefile ) const`
+- method `idIK_Reach::idIK_Reach( void )`
+- method `idIK_Reach::~idIK_Reach( void )`
+- method `virtual bool idIK_Reach::Init( idEntity *self, const char *anim, const idVec3 &modelOffset )`
+- method `virtual void idIK_Reach::ClearJointMods( void )`
+- method `virtual void idIK_Reach::Evaluate( void )`
+- method `void idIK_Reach::Restore( idRestoreGame *savefile )`
+- method `void idIK_Reach::Save( idSaveGame *savefile ) const`
+- method `float idIK_Walk::GetLimp( void ) const` how much the worst leg limps
+- method `idIK_Walk::idIK_Walk( void )`
+- method `idIK_Walk::~idIK_Walk( void )`
+- method `virtual bool idIK_Walk::Init( idEntity *self, const char *anim, const idVec3 &modelOffset )`
+- method `virtual void idIK_Walk::ClearJointMods( void )`
+- method `virtual void idIK_Walk::Evaluate( void )`
+- method `void idIK_Walk::DisableAll( void )`
+- method `void idIK_Walk::DisableLeg( int num )`
+- method `void idIK_Walk::EnableAll( void )`
+- method `void idIK_Walk::EnableLeg( int num )`
+- method `void idIK_Walk::Restore( idRestoreGame *savefile )`
+- method `void idIK_Walk::Save( idSaveGame *savefile ) const`
+- method `void idIK_Walk::SetLimp( jointHandle_t hipJoint, float amount )` none of this is saved, it is set again as the monster goes on. the leg with this hip joint gives way under weight, 0 = healthy
+- method `void idIK_Walk::WarpStride( const idVec3 &animated, const idVec3 &moved )` Stride warping: the steps get as long as the way the body really went ( moved ), where the animation wanted to go another ( animated ). Once per game tic.
+
+## neo/game/IK.h
+
+- macro `#define IK_ANIM` IK base class with a simple fast two bone solver.
+- class `class idIK`
+- member `bool idIK::ik_activate`
+- member `bool idIK::initialized`
+- member `idAnimator *idIK::animator` animator on entity
+- member `idEntity *idIK::self` entity using the animated model
+- member `idVec3 idIK::modelOffset`
+- member `int idIK::modifiedAnim` animation modified by the IK
+- class `class idIK_Reach : idIK` IK controller for reaching a position with an arm or leg.
+- member `float[2] idIK_Reach::lowerArmLength`
+- member `float[2] idIK_Reach::upperArmLength`
+- member `idMat3[2] idIK_Reach::lowerArmToElbowJoint`
+- member `idMat3[2] idIK_Reach::upperArmToShoulderJoint`
+- member `idVec3[2] idIK_Reach::elbowForward`
+- member `idVec3[2] idIK_Reach::shoulderForward`
+- member `int idIK_Reach::enabledArms`
+- member `int idIK_Reach::numArms`
+- member `jointHandle_t[2] idIK_Reach::dirJoints`
+- member `jointHandle_t[2] idIK_Reach::elbowJoints`
+- member `jointHandle_t[2] idIK_Reach::handJoints`
+- member `jointHandle_t[2] idIK_Reach::shoulderJoints`
+- constant `static const int idIK_Reach::MAX_ARMS`
+- class `class idIK_Walk : idIK` IK controller for a walking character with an arbitrary number of legs.
+- method `void idIK_Walk::SetBodyShift( const idVec3 &shift )` moves the body, but not the feet; world space
+- member `bool idIK_Walk::oldHeightsValid`
+- member `bool idIK_Walk::tiltWaist`
+- member `bool idIK_Walk::usePivot`
+- member `float idIK_Walk::footDownTrace`
+- member `float idIK_Walk::footShift`
+- member `float idIK_Walk::footUpTrace`
+- member `float idIK_Walk::limpDip` 1 = all weight on a hurt leg
+- member `float idIK_Walk::minWaistAnkleDist`
+- member `float idIK_Walk::minWaistFloorDist`
+- member `float idIK_Walk::oldWaistHeight`
+- member `float idIK_Walk::pivotYaw`
+- member `float idIK_Walk::smoothing`
+- member `float idIK_Walk::strideScale`
+- member `float idIK_Walk::waistShift`
+- member `float idIK_Walk::waistSmoothing`
+- member `float[8] idIK_Walk::limp` Wound Reactions
+- member `float[8] idIK_Walk::lowerLegLength`
+- member `float[8] idIK_Walk::oldAnkleHeights`
+- member `float[8] idIK_Walk::upperLegLength`
+- member `idClipModel *idIK_Walk::footModel`
+- member `idMat3[8] idIK_Walk::lowerLegToKneeJoint`
+- member `idMat3[8] idIK_Walk::upperLegToHipJoint`
+- member `idVec3 idIK_Walk::bodyShift`
+- member `idVec3 idIK_Walk::pivotPos`
+- member `idVec3 idIK_Walk::strideDir`
+- member `idVec3 idIK_Walk::waistOffset`
+- member `idVec3[8] idIK_Walk::hipForward`
+- member `idVec3[8] idIK_Walk::kneeForward`
+- member `int idIK_Walk::enabledLegs`
+- member `int idIK_Walk::numLegs`
+- member `int idIK_Walk::pivotFoot` state
+- member `jointHandle_t idIK_Walk::waistJoint`
+- member `jointHandle_t[8] idIK_Walk::ankleJoints`
+- member `jointHandle_t[8] idIK_Walk::dirJoints`
+- member `jointHandle_t[8] idIK_Walk::footJoints`
+- member `jointHandle_t[8] idIK_Walk::hipJoints`
+- member `jointHandle_t[8] idIK_Walk::kneeJoints`
+- constant `static const int idIK_Walk::MAX_LEGS`
+
+## neo/game/Item.cpp
+
+- constant `const idEventDef EV_CamShot`
+- constant `const idEventDef EV_DropToFloor` idItem
+- constant `const idEventDef EV_GetPlayerPos`
+- constant `const idEventDef EV_HideObjective`
+- constant `const idEventDef EV_RespawnFx`
+- constant `const idEventDef EV_RespawnItem`
+- method `bool idItem::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView_t *renderView ) const`
+- method `idItem::idItem( void )`
+- method `idItem::~idItem( void )`
+- method `static bool idItem::ModelCallback( renderEntity_s *renderEntity, const renderView_t *renderView )`
+- method `static idClass *idItem::CreateInstance( void )`
+- method `virtual bool idItem::ClientReceiveEvent( int event, int time, const idBitMsg &msg )`
+- method `virtual bool idItem::GiveToPlayer( idPlayer *player )`
+- method `virtual bool idItem::Pickup( idPlayer *player )`
+- method `virtual idTypeInfo *idItem::GetType( void ) const`
+- method `virtual void idItem::ClientPredictionThink( void )`
+- method `virtual void idItem::Present( void )`
+- method `virtual void idItem::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idItem::Think( void )`
+- method `virtual void idItem::WriteToSnapshot( idBitMsgDelta &msg ) const` idItem::WriteFromSnapshot
+- method `void idItem::Event_DropToFloor( void )`
+- method `void idItem::Event_Respawn( void )`
+- method `void idItem::Event_RespawnFx( void )`
+- method `void idItem::Event_Touch( idEntity *other, trace_t *trace )`
+- method `void idItem::Event_Trigger( idEntity *activator )`
+- method `void idItem::GetAttributes( idDict &attributes )`
+- method `void idItem::Restore( idRestoreGame *savefile )`
+- method `void idItem::Save( idSaveGame *savefile ) const`
+- method `void idItem::Spawn( void )`
+- method `idItemPowerup::idItemPowerup( void )`
+- method `static idClass *idItemPowerup::CreateInstance( void )` idItemPowerup
+- method `virtual bool idItemPowerup::GiveToPlayer( idPlayer *player )`
+- method `virtual idTypeInfo *idItemPowerup::GetType( void ) const` idItemPowerup
+- method `void idItemPowerup::Restore( idRestoreGame *savefile )`
+- method `void idItemPowerup::Save( idSaveGame *savefile ) const`
+- method `void idItemPowerup::Spawn( void )`
+- method `static idClass *idItemRemover::CreateInstance( void )` idItemRemover
+- method `virtual idTypeInfo *idItemRemover::GetType( void ) const` idItemRemover
+- method `void idItemRemover::Event_Trigger( idEntity *activator )`
+- method `void idItemRemover::RemoveItem( idPlayer *player )`
+- method `void idItemRemover::Spawn( void )`
+- method `idMoveableItem::idMoveableItem( void )`
+- method `idMoveableItem::~idMoveableItem( void )`
+- method `static idClass *idMoveableItem::CreateInstance( void )` idMoveableItem
+- method `static idEntity *idMoveableItem::DropItem( const char *classname, const idVec3 &origin, const idMat3 &axis, const idVec3 &velocity, int activateDelay, int removeDelay )`
+- method `static void idMoveableItem::DropItems( idAnimatedEntity *ent, const char *type, idList<idEntity *> *list )` The entity should have the following key/value pairs set: "def_drop&lt;type>Item" "item def" "drop&lt;type>ItemJoint" "joint name" "drop&lt;type>ItemRotation" "pitch yaw roll" "drop&lt;type>ItemOffset" "x y z" "skin_drop&lt;type>" "skin name" To drop multiple items the following key/value pairs can be used: "def_drop&lt;type>Item&lt;X>" "item def" "drop&lt;type>Item&lt;X>Joint" "joint name" "drop&lt;type>Item&lt;X>Rotation" ...
+- method `virtual bool idMoveableItem::Pickup( idPlayer *player )`
+- method `virtual idTypeInfo *idMoveableItem::GetType( void ) const` idMoveableItem
+- method `virtual void idMoveableItem::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idMoveableItem::Think( void )`
+- method `virtual void idMoveableItem::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idMoveableItem::Event_DropToFloor( void )`
+- method `void idMoveableItem::Event_Gib( const char *damageDefName )`
+- method `void idMoveableItem::Gib( const idVec3 &dir, const char *damageDefName )`
+- method `void idMoveableItem::Restore( idRestoreGame *savefile )`
+- method `void idMoveableItem::Save( idSaveGame *savefile ) const`
+- method `void idMoveableItem::Spawn( void )`
+- method `static idClass *idMoveablePDAItem::CreateInstance( void )` idMoveablePDAItem
+- method `virtual bool idMoveablePDAItem::GiveToPlayer( idPlayer *player )`
+- method `virtual idTypeInfo *idMoveablePDAItem::GetType( void ) const` idMoveablePDAItem
+- method `idObjective::idObjective( void )`
+- method `idStr idObjective::ShotName( void ) const` the picture of this objective
+- method `static idClass *idObjective::CreateInstance( void )` idObjective
+- method `virtual idTypeInfo *idObjective::GetType( void ) const` idObjective
+- method `void idObjective::Event_CamShot( void )` idObjective::Event_Screenshot
+- method `void idObjective::Event_GetPlayerPos( void )`
+- method `void idObjective::Event_HideObjective( idEntity *e )`
+- method `void idObjective::Event_Trigger( idEntity *activator )`
+- method `void idObjective::Restore( idRestoreGame *savefile )`
+- method `void idObjective::Save( idSaveGame *savefile ) const`
+- method `void idObjective::Spawn( void )`
+- method `idObjectiveComplete::idObjectiveComplete( void )`
+- method `static idClass *idObjectiveComplete::CreateInstance( void )` idObjectiveComplete
+- method `virtual idTypeInfo *idObjectiveComplete::GetType( void ) const` idObjectiveComplete
+- method `void idObjectiveComplete::Event_GetPlayerPos( void )`
+- method `void idObjectiveComplete::Event_HideObjective( idEntity *e )`
+- method `void idObjectiveComplete::Event_Trigger( idEntity *activator )`
+- method `void idObjectiveComplete::Restore( idRestoreGame *savefile )`
+- method `void idObjectiveComplete::Save( idSaveGame *savefile ) const`
+- method `void idObjectiveComplete::Spawn( void )`
+- method `static idClass *idPDAItem::CreateInstance( void )` idPDAItem
+- method `virtual bool idPDAItem::GiveToPlayer( idPlayer *player )`
+- method `virtual idTypeInfo *idPDAItem::GetType( void ) const` idPDAItem
+- method `static idClass *idVideoCDItem::CreateInstance( void )` idVideoCDItem
+- method `virtual bool idVideoCDItem::GiveToPlayer( idPlayer *player )`
+- method `virtual idTypeInfo *idVideoCDItem::GetType( void ) const` idVideoCDItem
+- method `void idVideoCDItem::Spawn( void )`
+
+## neo/game/Item.h
+
+- class `class idItem : idEntity` Items the player can pick up or use.
+- variable `static idEventFunc<idItem>[] idItem::eventCallbacks`
+- variable `static idTypeInfo idItem::Type`
+- member `bool idItem::canPickUp`
+- member `bool idItem::inView` used to update the item pulse effect
+- member `bool idItem::pulse`
+- member `bool idItem::spin`
+- member `const idMaterial *idItem::shellMaterial`
+- member `idVec3 idItem::orgOrigin`
+- member `int idItem::inViewTime`
+- member `int idItem::itemShellHandle` for item pulse effect
+- member `int idItem::lastCycle`
+- member `int idItem::lastRenderViewTime`
+- constant `idItem::EVENT_MAXEVENTS = 5`
+- constant `idItem::EVENT_PICKUP = 2`
+- constant `idItem::EVENT_RESPAWN = 3`
+- constant `idItem::EVENT_RESPAWNFX = 4`
+- class `class idItemPowerup : idItem`
+- variable `static idEventFunc<idItemPowerup>[] idItemPowerup::eventCallbacks`
+- variable `static idTypeInfo idItemPowerup::Type`
+- member `int idItemPowerup::time`
+- member `int idItemPowerup::type`
+- class `class idItemRemover : idEntity` Item removers.
+- variable `static idEventFunc<idItemRemover>[] idItemRemover::eventCallbacks`
+- variable `static idTypeInfo idItemRemover::Type`
+- class `class idMoveableItem : idItem`
+- variable `static idEventFunc<idMoveableItem>[] idMoveableItem::eventCallbacks`
+- variable `static idTypeInfo idMoveableItem::Type`
+- member `const idDeclParticle *idMoveableItem::smoke`
+- member `idClipModel *idMoveableItem::trigger`
+- member `idPhysics_RigidBody idMoveableItem::physicsObj`
+- member `int idMoveableItem::smokeTime`
+- class `class idMoveablePDAItem : idMoveableItem`
+- variable `static idEventFunc<idMoveablePDAItem>[] idMoveablePDAItem::eventCallbacks`
+- variable `static idTypeInfo idMoveablePDAItem::Type`
+- class `class idObjective : idItem`
+- variable `static idEventFunc<idObjective>[] idObjective::eventCallbacks`
+- variable `static idTypeInfo idObjective::Type`
+- member `idVec3 idObjective::playerPos`
+- class `class idObjectiveComplete : idItemRemover`
+- variable `static idEventFunc<idObjectiveComplete>[] idObjectiveComplete::eventCallbacks`
+- variable `static idTypeInfo idObjectiveComplete::Type`
+- member `idVec3 idObjectiveComplete::playerPos`
+- class `class idPDAItem : idItem`
+- variable `static idEventFunc<idPDAItem>[] idPDAItem::eventCallbacks`
+- variable `static idTypeInfo idPDAItem::Type`
+- class `class idVideoCDItem : idItem`
+- variable `static idEventFunc<idVideoCDItem>[] idVideoCDItem::eventCallbacks`
+- variable `static idTypeInfo idVideoCDItem::Type`
+
+## neo/game/Light.cpp
+
+- constant `const idEventDef EV_Light_FadeIn`
+- constant `const idEventDef EV_Light_FadeOut`
+- constant `const idEventDef EV_Light_Off`
+- constant `const idEventDef EV_Light_On`
+- constant `const idEventDef EV_Light_SetRadius`
+- constant `const idEventDef EV_Light_SetRadiusXYZ`
+- constant `const idEventDef EV_Light_SetShader` idLight
+- cvar `g_ambientLightScale "1"` brightness of ambient (fill) lights (1 = original, smaller = darker shadows); applied when a light changes or the map loads
+- cvar `g_screenLights "1"` lights that belong to a monitor or door panel (\"screen\" in the map) take the colour it shows, 0 = the map's colour
+- method `virtual void idGameEdit::ParseSpawnArgsToRenderLight( const idDict *args, renderLight_t *renderLight )` parse the light parameters this is the canonical renderLight parm parsing, which should be used by dmap and the editor
+- method `bool idLight::IsBurning( void ) const` gives light that the player can see things by
+- method `bool idLight::MayFail( void ) const` Not what a script or trigger controls, not a lamp that moves, not a tiny glow or a whole hall's light. "nofail" "1" in the map keeps a lamp out of it.
+- method `float idLight::BrightnessAt( const idVec3 &point ) const` about 0..1, walls are not looked at
+- method `idLight::idLight( void )`
+- method `idLight::~idLight( void )`
+- method `static idClass *idLight::CreateInstance( void )`
+- method `virtual bool idLight::ClientReceiveEvent( int event, int time, const idBitMsg &msg )`
+- method `virtual bool idLight::GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis )`
+- method `virtual idTypeInfo *idLight::GetType( void ) const`
+- method `virtual void idLight::ClientPredictionThink( void )`
+- method `virtual void idLight::FreeLightDef( void )`
+- method `virtual void idLight::GetColor( idVec3 &out ) const`
+- method `virtual void idLight::GetColor( idVec4 &out ) const`
+- method `virtual void idLight::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `virtual void idLight::Present( void )`
+- method `virtual void idLight::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idLight::SetColor( const idVec3 &color )`
+- method `virtual void idLight::SetColor( const idVec4 &color )`
+- method `virtual void idLight::SetColor( float red, float green, float blue )`
+- method `virtual void idLight::ShowEditingDialog( void )`
+- method `virtual void idLight::Think( void )`
+- method `virtual void idLight::UpdateChangeableSpawnArgs( const idDict *source )`
+- method `virtual void idLight::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idLight::BecomeBroken( idEntity *activator )`
+- method `void idLight::Event_FadeIn( float time )`
+- method `void idLight::Event_FadeOut( float time )`
+- method `void idLight::Event_GetLightParm( int parmnum )`
+- method `void idLight::Event_Hide( void )`
+- method `void idLight::Event_Off( void )`
+- method `void idLight::Event_On( void )`
+- method `void idLight::Event_SetLightParm( int parmnum, float value )`
+- method `void idLight::Event_SetLightParms( float parm0, float parm1, float parm2, float parm3 )`
+- method `void idLight::Event_SetRadius( float radius )`
+- method `void idLight::Event_SetRadiusXYZ( float x, float y, float z )`
+- method `void idLight::Event_SetShader( const char *shadername )`
+- method `void idLight::Event_SetSoundHandles( void )` set the same sound def handle on all targeted lights
+- method `void idLight::Event_Show( void )`
+- method `void idLight::Event_ToggleOnOff( idEntity *activator )`
+- method `void idLight::Fade( const idVec4 &to, float fadeTime )`
+- method `void idLight::FadeIn( float time )`
+- method `void idLight::FadeOut( float time )`
+- method `void idLight::FollowScreen( void )` A light with "screen" "&lt;entity>" belongs to that entity's monitor or door panel ("screen_num" 1..3 = its gui, gui2 or gui3) and takes the colour the panel shows: a door that turns red lights its frame red. The map's _color stays the brightness, and the colour until the panel was drawn for the first time. "bind" the light to the entity as well when that moves. "screen_num" "0" is for a door ...
+- method `void idLight::Off( void )`
+- method `void idLight::On( void )`
+- method `void idLight::PresentLightDefChange( void )`
+- method `void idLight::PresentModelDefChange( void )`
+- method `void idLight::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idLight::Save( idSaveGame *savefile ) const` archives object for save game file
+- method `void idLight::SaveState( idDict *args )`
+- method `void idLight::SetFailure( float brightness )` 1 = burns normally. Not saved
+- method `void idLight::SetFailureSound( idSoundEmitter *emitter )` takes it over, ends with the failure
+- method `void idLight::SetLightLevel( void )`
+- method `void idLight::SetLightParm( int parmnum, float value )`
+- method `void idLight::SetLightParms( float parm0, float parm1, float parm2, float parm3 )`
+- method `void idLight::SetRadius( float radius )`
+- method `void idLight::SetRadiusXYZ( float x, float y, float z )`
+- method `void idLight::SetShader( const char *shadername )`
+- method `void idLight::Spawn( void )`
+
+## neo/game/Light.h
+
+- constant `const idEventDef EV_Light_GetLightParm` Generic light.
+- constant `const idEventDef EV_Light_SetLightParm`
+- constant `const idEventDef EV_Light_SetLightParms`
+- class `class idLight : idEntity`
+- method `bool idLight::IsScripted( void ) const` Horror Director a script or trigger has changed it
+- method `const idVec3 &idLight::GetBaseColor( void ) const`
+- method `qhandle_t idLight::GetLightDefHandle( void ) const`
+- method `void idLight::SetLightParent( idEntity *lparent )`
+- variable `static idEventFunc<idLight>[] idLight::eventCallbacks`
+- variable `static idTypeInfo idLight::Type`
+- member `bool idLight::breakOnTrigger`
+- member `bool idLight::screenSearched`
+- member `bool idLight::scripted`
+- member `bool idLight::soundWasPlaying`
+- member `float idLight::failure` Horror Director brightness left while the lamp fails, 1 = normal
+- member `idEntity *idLight::lightParent`
+- member `idEntityPtr<idEntity> idLight::screen` not saved, found again after loading whose monitor or panel gives the colour
+- member `idMat3 idLight::localLightAxis` light axis relative to physics axis
+- member `idSoundEmitter *idLight::failureSound`
+- member `idStr idLight::brokenModel`
+- member `idVec3 idLight::baseColor`
+- member `idVec3 idLight::localLightOrigin` light origin relative to the physics origin
+- member `idVec3 idLight::screenColor` hue it shows, 1 = the map colour's brightness, below 0 = none
+- member `idVec4 idLight::fadeFrom`
+- member `idVec4 idLight::fadeTo`
+- member `int idLight::count`
+- member `int idLight::currentLevel`
+- member `int idLight::fadeEnd`
+- member `int idLight::fadeStart`
+- member `int idLight::levels`
+- member `int idLight::triggercount`
+- member `qhandle_t idLight::lightDefHandle` handle to renderer light def
+- member `renderLight_t idLight::renderLight` light presented to the renderer
+- constant `idLight::EVENT_BECOMEBROKEN = 2`
+- constant `idLight::EVENT_MAXEVENTS = 3`
+
+## neo/game/Misc.cpp
+
+- constant `const idEventDef EV_AnimDone`
+- constant `const idEventDef EV_Animated_Start` idAnimated
+- constant `const idEventDef EV_LaunchMissiles`
+- constant `const idEventDef EV_LaunchMissilesUpdate`
+- constant `const idEventDef EV_ResetRadioHud` idFuncRadioChatter
+- constant `const idEventDef EV_RestoreDamagable` idDamagable
+- constant `const idEventDef EV_Splat` idFuncSplat
+- constant `const idEventDef EV_StartRagdoll`
+- constant `const idEventDef EV_TeleportStage` idPlayerStart
+- constant `const idEventDef EV_Toggle` idForceField
+- method `static idClass *idActivator::CreateInstance( void )` idActivator
+- method `virtual idTypeInfo *idActivator::GetType( void ) const` idActivator
+- method `virtual void idActivator::Think( void )`
+- method `void idActivator::Event_Activate( idEntity *activator )` idActivator::Activate
+- method `void idActivator::Restore( idRestoreGame *savefile )`
+- method `void idActivator::Save( idSaveGame *savefile ) const`
+- method `void idActivator::Spawn( void )`
+- method `bool idAnimated::StartRagdoll( void )`
+- method `idAnimated::idAnimated( void )`
+- method `idAnimated::~idAnimated( void )`
+- method `static idClass *idAnimated::CreateInstance( void )`
+- method `virtual bool idAnimated::GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis )`
+- method `virtual bool idAnimated::LoadAF( void )`
+- method `virtual idTypeInfo *idAnimated::GetType( void ) const`
+- method `virtual void idAnimated::Present( void )`
+- method `virtual void idAnimated::Think( void )` Bending Metal
+- method `void idAnimated::Event_Activate( idEntity *activator )`
+- method `void idAnimated::Event_AnimDone( int animIndex )`
+- method `void idAnimated::Event_Footstep( void )`
+- method `void idAnimated::Event_LaunchMissiles( const char *projectilename, const char *sound, const char *launchjoint, const char *targetjoint, int numshots, int framedelay )`
+- method `void idAnimated::Event_LaunchMissilesUpdate( int launchjoint, int targetjoint, int numshots, int framedelay )`
+- method `void idAnimated::Event_Start( void )`
+- method `void idAnimated::Event_StartRagdoll( void )`
+- method `void idAnimated::PlayNextAnim( void )`
+- method `void idAnimated::Restore( idRestoreGame *savefile )`
+- method `void idAnimated::Save( idSaveGame *savefile ) const`
+- method `void idAnimated::Spawn( void )`
+- method `idBeam::idBeam( void )`
+- method `static idClass *idBeam::CreateInstance( void )` idBeam
+- method `virtual idTypeInfo *idBeam::GetType( void ) const` idBeam
+- method `virtual void idBeam::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idBeam::Show( void )`
+- method `virtual void idBeam::Think( void )`
+- method `virtual void idBeam::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idBeam::Event_Activate( idEntity *activator )`
+- method `void idBeam::Event_MatchTarget( void )`
+- method `void idBeam::Restore( idRestoreGame *savefile )`
+- method `void idBeam::Save( idSaveGame *savefile ) const`
+- method `void idBeam::SetBeamTarget( const idVec3 &origin )`
+- method `void idBeam::SetMaster( idBeam *masterbeam )`
+- method `void idBeam::Spawn( void )`
+- method `idDamagable::idDamagable( void )`
+- method `static idClass *idDamagable::CreateInstance( void )`
+- method `virtual idTypeInfo *idDamagable::GetType( void ) const`
+- method `virtual void idDamagable::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `void idDamagable::BecomeBroken( idEntity *activator )`
+- method `void idDamagable::Event_BecomeBroken( idEntity *activator )`
+- method `void idDamagable::Event_RestoreDamagable( void )`
+- method `void idDamagable::Restore( idRestoreGame *savefile )`
+- method `void idDamagable::Save( idSaveGame *savefile ) const`
+- method `void idDamagable::Spawn( void )`
+- method `idEarthQuake::idEarthQuake( void )`
+- method `static idClass *idEarthQuake::CreateInstance( void )` idEarthQuake
+- method `virtual idTypeInfo *idEarthQuake::GetType( void ) const` idEarthQuake
+- method `virtual void idEarthQuake::Think( void )`
+- method `void idEarthQuake::Event_Activate( idEntity *activator )`
+- method `void idEarthQuake::Restore( idRestoreGame *savefile )`
+- method `void idEarthQuake::Save( idSaveGame *savefile ) const`
+- method `void idEarthQuake::Spawn( void )`
+- method `static idClass *idExplodable::CreateInstance( void )` idExplodable
+- method `virtual idTypeInfo *idExplodable::GetType( void ) const` idExplodable
+- method `void idExplodable::Event_Explode( idEntity *activator )`
+- method `void idExplodable::Spawn( void )`
+- method `static idClass *idForceField::CreateInstance( void )`
+- method `virtual idTypeInfo *idForceField::GetType( void ) const`
+- method `virtual void idForceField::Think( void )`
+- method `void idForceField::Event_Activate( idEntity *activator )`
+- method `void idForceField::Event_FindTargets( void )`
+- method `void idForceField::Event_Toggle( void )`
+- method `void idForceField::Restore( idRestoreGame *savefile )`
+- method `void idForceField::Save( idSaveGame *savefile ) const`
+- method `void idForceField::Spawn( void )`
+- method `void idForceField::Toggle( void )`
+- method `idFuncAASObstacle::idFuncAASObstacle( void )`
+- method `static idClass *idFuncAASObstacle::CreateInstance( void )` idFuncAASObstacle
+- method `virtual idTypeInfo *idFuncAASObstacle::GetType( void ) const` idFuncAASObstacle
+- method `void idFuncAASObstacle::Event_Activate( idEntity *activator )`
+- method `void idFuncAASObstacle::Restore( idRestoreGame *savefile )`
+- method `void idFuncAASObstacle::Save( idSaveGame *savefile ) const`
+- method `void idFuncAASObstacle::Spawn( void )`
+- method `idFuncAASPortal::idFuncAASPortal( void )`
+- method `static idClass *idFuncAASPortal::CreateInstance( void )` idFuncAASPortal
+- method `virtual idTypeInfo *idFuncAASPortal::GetType( void ) const` idFuncAASPortal
+- method `void idFuncAASPortal::Event_Activate( idEntity *activator )`
+- method `void idFuncAASPortal::Restore( idRestoreGame *savefile )`
+- method `void idFuncAASPortal::Save( idSaveGame *savefile ) const`
+- method `void idFuncAASPortal::Spawn( void )`
+- method `idFuncEmitter::idFuncEmitter( void )`
+- method `static idClass *idFuncEmitter::CreateInstance( void )` idFuncEmitter
+- method `virtual idTypeInfo *idFuncEmitter::GetType( void ) const` idFuncEmitter
+- method `virtual void idFuncEmitter::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idFuncEmitter::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idFuncEmitter::Event_Activate( idEntity *activator )`
+- method `void idFuncEmitter::Restore( idRestoreGame *savefile )`
+- method `void idFuncEmitter::Save( idSaveGame *savefile ) const`
+- method `void idFuncEmitter::Spawn( void )`
+- method `idFuncPortal::idFuncPortal( void )`
+- method `static idClass *idFuncPortal::CreateInstance( void )` idFuncPortal
+- method `virtual idTypeInfo *idFuncPortal::GetType( void ) const` idFuncPortal
+- method `void idFuncPortal::Event_Activate( idEntity *activator )`
+- method `void idFuncPortal::Restore( idRestoreGame *savefile )`
+- method `void idFuncPortal::Save( idSaveGame *savefile ) const`
+- method `void idFuncPortal::Spawn( void )`
+- method `idFuncRadioChatter::idFuncRadioChatter( void )`
+- method `static idClass *idFuncRadioChatter::CreateInstance( void )`
+- method `virtual idTypeInfo *idFuncRadioChatter::GetType( void ) const`
+- method `void idFuncRadioChatter::Event_Activate( idEntity *activator )`
+- method `void idFuncRadioChatter::Event_ResetRadioHud( idEntity *activator )`
+- method `void idFuncRadioChatter::Restore( idRestoreGame *savefile )`
+- method `void idFuncRadioChatter::Save( idSaveGame *savefile ) const`
+- method `void idFuncRadioChatter::Spawn( void )`
+- method `idFuncSmoke::idFuncSmoke( void )`
+- method `static idClass *idFuncSmoke::CreateInstance( void )` idFuncSmoke
+- method `virtual idTypeInfo *idFuncSmoke::GetType( void ) const` idFuncSmoke
+- method `virtual void idFuncSmoke::Think( void )`
+- method `void idFuncSmoke::Event_Activate( idEntity *activator )`
+- method `void idFuncSmoke::Restore( idRestoreGame *savefile )`
+- method `void idFuncSmoke::Save( idSaveGame *savefile ) const`
+- method `void idFuncSmoke::Spawn( void )`
+- method `idFuncSplat::idFuncSplat( void )`
+- method `static idClass *idFuncSplat::CreateInstance( void )`
+- method `virtual idTypeInfo *idFuncSplat::GetType( void ) const`
+- method `void idFuncSplat::Event_Activate( idEntity *activator )`
+- method `void idFuncSplat::Event_Splat( void )`
+- method `void idFuncSplat::Spawn( void )`
+- method `static idClass *idLiquid::CreateInstance( void )` idLiquid
+- method `virtual idTypeInfo *idLiquid::GetType( void ) const` idLiquid
+- method `virtual void idLiquid::Think( void )` Finds the moving entities that touch the liquid surface and passes the (up to) two biggest ones to the liquid render model through the shader parms. The game side only reads positions, so this is purely visual and never changes gameplay or network state.
+- method `void idLiquid::ClearDisturbers( void )` Clears the disturber parms when interaction stops.
+- method `void idLiquid::Event_Touch( idEntity *other, trace_t *trace )`
+- method `void idLiquid::Restore( idRestoreGame *savefile )`
+- method `void idLiquid::Save( idSaveGame *savefile ) const`
+- method `void idLiquid::Spawn( void )`
+- method `const char *idLocationEntity::GetLocation( void ) const`
+- method `static idClass *idLocationEntity::CreateInstance( void )` idLocationEntity
+- method `virtual idTypeInfo *idLocationEntity::GetType( void ) const` idLocationEntity
+- method `void idLocationEntity::Spawn( void )`
+- method `static idClass *idLocationSeparatorEntity::CreateInstance( void )` idLocationSeparatorEntity
+- method `virtual idTypeInfo *idLocationSeparatorEntity::GetType( void ) const` idLocationSeparatorEntity
+- method `void idLocationSeparatorEntity::Spawn( void )`
+- method `static idClass *idPathCorner::CreateInstance( void )` idPathCorner
+- method `static idPathCorner *idPathCorner::RandomPath( const idEntity *source, const idEntity *ignore )`
+- method `static void idPathCorner::DrawDebugInfo( void )`
+- method `virtual idTypeInfo *idPathCorner::GetType( void ) const` idPathCorner
+- method `void idPathCorner::Event_RandomPath( void )`
+- method `void idPathCorner::Spawn( void )`
+- method `idPhantomObjects::idPhantomObjects( void )`
+- method `static idClass *idPhantomObjects::CreateInstance( void )` idPhantomObjects
+- method `virtual idTypeInfo *idPhantomObjects::GetType( void ) const` idPhantomObjects
+- method `virtual void idPhantomObjects::Think( void )`
+- method `void idPhantomObjects::Event_Activate( idEntity *activator )`
+- method `void idPhantomObjects::Restore( idRestoreGame *savefile )`
+- method `void idPhantomObjects::Save( idSaveGame *savefile ) const`
+- method `void idPhantomObjects::Spawn( void )`
+- method `idPlayerStart::idPlayerStart( void )`
+- method `static idClass *idPlayerStart::CreateInstance( void )`
+- method `virtual bool idPlayerStart::ClientReceiveEvent( int event, int time, const idBitMsg &msg )`
+- method `virtual idTypeInfo *idPlayerStart::GetType( void ) const`
+- method `void idPlayerStart::Event_TeleportPlayer( idEntity *activator )`
+- method `void idPlayerStart::Event_TeleportStage( idEntity *player )` FIXME: add functionality to fx system ( could be done with player scripting too )
+- method `void idPlayerStart::Restore( idRestoreGame *savefile )`
+- method `void idPlayerStart::Save( idSaveGame *savefile ) const`
+- method `void idPlayerStart::Spawn( void )`
+- method `void idPlayerStart::TeleportPlayer( idPlayer *player )`
+- method `idShaking::idShaking( void )`
+- method `static idClass *idShaking::CreateInstance( void )` idShaking
+- method `virtual idTypeInfo *idShaking::GetType( void ) const` idShaking
+- method `void idShaking::BeginShaking( void )`
+- method `void idShaking::Event_Activate( idEntity *activator )`
+- method `void idShaking::Restore( idRestoreGame *savefile )`
+- method `void idShaking::Save( idSaveGame *savefile ) const`
+- method `void idShaking::Spawn( void )`
+- method `static idClass *idSpawnableEntity::CreateInstance( void )` idSpawnableEntity A simple, spawnable entity with a model and no functionable ability of it's own. For example, it can be used as a placeholder during development, for marking locations on maps for script, or for simple placed models without any behavior that can be bound to other entities. Should not be subclassed.
+- method `virtual idTypeInfo *idSpawnableEntity::GetType( void ) const` idSpawnableEntity A simple, spawnable entity with a model and no functionable ability of it's own. For example, it can be used as a placeholder during development, for marking locations on maps for script, or for simple placed models without any behavior that can be bound to other entities. Should not be subclassed.
+- method `void idSpawnableEntity::Spawn( void )`
+- method `idSpring::idSpring( void )` ivan
+- method `static idClass *idSpring::CreateInstance( void )` idSpring Enhancements (like Save/Restore functions) taken from FraggingFree by IvanTheB https://github.com/IvanTheB/fraggingfree-dhewm3-sdk https://www.moddb.com/mods/fragging-free
+- method `virtual idTypeInfo *idSpring::GetType( void ) const` idSpring Enhancements (like Save/Restore functions) taken from FraggingFree by IvanTheB https://github.com/IvanTheB/fraggingfree-dhewm3-sdk https://www.moddb.com/mods/fragging-free
+- method `virtual void idSpring::Think( void )`
+- method `void idSpring::Event_Activate( idEntity *activator )` idSpring::Activate
+- method `void idSpring::Event_LinkSpring( void )`
+- method `void idSpring::Restore( idRestoreGame *savefile )` ivan
+- method `void idSpring::Save( idSaveGame *savefile ) const` ivan
+- method `void idSpring::Spawn( void )`
+- method `idStaticEntity::idStaticEntity( void )`
+- method `static idClass *idStaticEntity::CreateInstance( void )` idStaticEntity Some static entities may be optimized into inline geometry by dmap
+- method `virtual idTypeInfo *idStaticEntity::GetType( void ) const` idStaticEntity Some static entities may be optimized into inline geometry by dmap
+- method `virtual void idStaticEntity::Hide( void )`
+- method `virtual void idStaticEntity::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idStaticEntity::Show( void )`
+- method `virtual void idStaticEntity::ShowEditingDialog( void )`
+- method `virtual void idStaticEntity::Think( void )`
+- method `virtual void idStaticEntity::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idStaticEntity::Event_Activate( idEntity *activator )`
+- method `void idStaticEntity::Fade( const idVec4 &to, float fadeTime )`
+- method `void idStaticEntity::Restore( idRestoreGame *savefile )`
+- method `void idStaticEntity::Save( idSaveGame *savefile ) const`
+- method `void idStaticEntity::Spawn( void )`
+- method `static idClass *idTextEntity::CreateInstance( void )` idTextEntity
+- method `virtual idTypeInfo *idTextEntity::GetType( void ) const` idTextEntity
+- method `virtual void idTextEntity::Think( void )`
+- method `void idTextEntity::Restore( idRestoreGame *savefile )`
+- method `void idTextEntity::Save( idSaveGame *savefile ) const`
+- method `void idTextEntity::Spawn( void )`
+- method `static idClass *idVacuumEntity::CreateInstance( void )` idVacuumEntity Levels should only have a single vacuum entity.
+- method `virtual idTypeInfo *idVacuumEntity::GetType( void ) const` idVacuumEntity Levels should only have a single vacuum entity.
+- method `void idVacuumEntity::Spawn( void )`
+- method `idVacuumSeparatorEntity::idVacuumSeparatorEntity( void )`
+- method `static idClass *idVacuumSeparatorEntity::CreateInstance( void )` idVacuumSeperatorEntity Can be triggered to let vacuum through a portal (blown out window)
+- method `virtual idTypeInfo *idVacuumSeparatorEntity::GetType( void ) const` idVacuumSeperatorEntity Can be triggered to let vacuum through a portal (blown out window)
+- method `void idVacuumSeparatorEntity::Event_Activate( idEntity *activator )`
+- method `void idVacuumSeparatorEntity::Restore( idRestoreGame *savefile )`
+- method `void idVacuumSeparatorEntity::Save( idSaveGame *savefile ) const`
+- method `void idVacuumSeparatorEntity::Spawn( void )`
+
+## neo/game/Misc.h
+
+- class `class idActivator : idEntity` Non-displayed entity used to activate triggers when it touches them. Bind to a mover to have the mover activate a trigger as it moves. When target by triggers, activating the trigger will toggle the activator on and off. Check "start_off" to have it spawn disabled.
+- variable `static idEventFunc<idActivator>[] idActivator::eventCallbacks`
+- variable `static idTypeInfo idActivator::Type`
+- member `bool idActivator::stay_on`
+- class `class idAnimated : idAFEntity_Gibbable`
+- variable `static idEventFunc<idAnimated>[] idAnimated::eventCallbacks`
+- variable `static idTypeInfo idAnimated::Type`
+- member `bool idAnimated::activated`
+- member `idBendDoor *idAnimated::bendDoor` draws this model bent by blows, NULL = the animation
+- member `idEntityPtr<idEntity> idAnimated::activator`
+- member `int idAnimated::anim`
+- member `int idAnimated::blendFrames`
+- member `int idAnimated::current_anim_index`
+- member `int idAnimated::num_anims`
+- member `jointHandle_t idAnimated::soundJoint`
+- class `class idBeam : idEntity`
+- variable `static idEventFunc<idBeam>[] idBeam::eventCallbacks`
+- variable `static idTypeInfo idBeam::Type`
+- member `idEntityPtr<idBeam> idBeam::master`
+- member `idEntityPtr<idBeam> idBeam::target`
+- class `class idDamagable : idEntity` Object that fires targets and changes shader parms when damaged.
+- variable `static idEventFunc<idDamagable>[] idDamagable::eventCallbacks`
+- variable `static idTypeInfo idDamagable::Type`
+- member `int idDamagable::count`
+- member `int idDamagable::nextTriggerTime`
+- class `class idEarthQuake : idEntity`
+- variable `static idEventFunc<idEarthQuake>[] idEarthQuake::eventCallbacks`
+- variable `static idTypeInfo idEarthQuake::Type`
+- member `bool idEarthQuake::disabled`
+- member `bool idEarthQuake::playerOriented`
+- member `bool idEarthQuake::triggered`
+- member `float idEarthQuake::random`
+- member `float idEarthQuake::shakeTime`
+- member `float idEarthQuake::wait`
+- member `int idEarthQuake::nextTriggerTime`
+- member `int idEarthQuake::shakeStopTime`
+- class `class idExplodable : idEntity` Hidden object that explodes when activated
+- variable `static idEventFunc<idExplodable>[] idExplodable::eventCallbacks`
+- variable `static idTypeInfo idExplodable::Type`
+- class `class idForceField : idEntity`
+- variable `static idEventFunc<idForceField>[] idForceField::eventCallbacks`
+- variable `static idTypeInfo idForceField::Type`
+- member `idForce_Field idForceField::forceField`
+- class `class idFuncAASObstacle : idEntity`
+- variable `static idEventFunc<idFuncAASObstacle>[] idFuncAASObstacle::eventCallbacks`
+- variable `static idTypeInfo idFuncAASObstacle::Type`
+- member `bool idFuncAASObstacle::state`
+- class `class idFuncAASPortal : idEntity`
+- variable `static idEventFunc<idFuncAASPortal>[] idFuncAASPortal::eventCallbacks`
+- variable `static idTypeInfo idFuncAASPortal::Type`
+- member `bool idFuncAASPortal::state`
+- class `class idFuncEmitter : idStaticEntity`
+- variable `static idEventFunc<idFuncEmitter>[] idFuncEmitter::eventCallbacks`
+- variable `static idTypeInfo idFuncEmitter::Type`
+- member `bool idFuncEmitter::hidden`
+- class `class idFuncPortal : idEntity`
+- variable `static idEventFunc<idFuncPortal>[] idFuncPortal::eventCallbacks`
+- variable `static idTypeInfo idFuncPortal::Type`
+- member `bool idFuncPortal::state`
+- member `qhandle_t idFuncPortal::portal`
+- class `class idFuncRadioChatter : idEntity`
+- variable `static idEventFunc<idFuncRadioChatter>[] idFuncRadioChatter::eventCallbacks`
+- variable `static idTypeInfo idFuncRadioChatter::Type`
+- member `float idFuncRadioChatter::time`
+- class `class idFuncSmoke : idEntity`
+- variable `static idEventFunc<idFuncSmoke>[] idFuncSmoke::eventCallbacks`
+- variable `static idTypeInfo idFuncSmoke::Type`
+- member `bool idFuncSmoke::restart`
+- member `const idDeclParticle *idFuncSmoke::smoke`
+- member `int idFuncSmoke::smokeTime`
+- class `class idFuncSplat : idFuncEmitter`
+- variable `static idEventFunc<idFuncSplat>[] idFuncSplat::eventCallbacks`
+- variable `static idTypeInfo idFuncSplat::Type`
+- class `class idLiquid : idEntity`
+- variable `static idEventFunc<idLiquid>[] idLiquid::eventCallbacks`
+- variable `static idTypeInfo idLiquid::Type`
+- member `idRenderModelLiquid *idLiquid::model`
+- class `class idLocationEntity : idEntity`
+- variable `static idEventFunc<idLocationEntity>[] idLocationEntity::eventCallbacks`
+- variable `static idTypeInfo idLocationEntity::Type`
+- class `class idLocationSeparatorEntity : idEntity`
+- variable `static idEventFunc<idLocationSeparatorEntity>[] idLocationSeparatorEntity::eventCallbacks`
+- variable `static idTypeInfo idLocationSeparatorEntity::Type`
+- class `class idPathCorner : idEntity` Path entities for monsters to follow.
+- variable `static idEventFunc<idPathCorner>[] idPathCorner::eventCallbacks`
+- variable `static idTypeInfo idPathCorner::Type`
+- class `class idPhantomObjects : idEntity`
+- method `void idPhantomObjects::Event_ShakeObject( idEntity *object, int starttime )`
+- method `void idPhantomObjects::Event_Throw( void )`
+- variable `static idEventFunc<idPhantomObjects>[] idPhantomObjects::eventCallbacks`
+- variable `static idTypeInfo idPhantomObjects::Type`
+- member `float idPhantomObjects::shake_time`
+- member `float idPhantomObjects::speed`
+- member `float idPhantomObjects::throw_time`
+- member `idEntityPtr<idActor> idPhantomObjects::target`
+- member `idList<idVec3> idPhantomObjects::lastTargetPos`
+- member `idList<int> idPhantomObjects::targetTime`
+- member `idVec3 idPhantomObjects::shake_ang`
+- member `int idPhantomObjects::end_time`
+- member `int idPhantomObjects::max_wait`
+- member `int idPhantomObjects::min_wait`
+- class `class idPlayerStart : idEntity` Potential spawning position for players. The first time a player enters the game, they will be at an 'initial' spot. Targets will be fired when someone spawns in on them. When triggered, will cause player to be teleported to spawn spot.
+- variable `static idEventFunc<idPlayerStart>[] idPlayerStart::eventCallbacks`
+- variable `static idTypeInfo idPlayerStart::Type`
+- member `int idPlayerStart::teleportStage`
+- constant `idPlayerStart::EVENT_MAXEVENTS = 3`
+- constant `idPlayerStart::EVENT_TELEPORTPLAYER = 2`
+- class `class idShaking : idEntity`
+- variable `static idEventFunc<idShaking>[] idShaking::eventCallbacks`
+- variable `static idTypeInfo idShaking::Type`
+- member `bool idShaking::active`
+- member `idPhysics_Parametric idShaking::physicsObj`
+- class `class idSpawnableEntity : idEntity` A simple, spawnable entity with a model and no functionable ability of it's own. For example, it can be used as a placeholder during development, for marking locations on maps for script, or for simple placed models without any behavior that can be bound to other entities. Should not be subclassed.
+- variable `static idEventFunc<idSpawnableEntity>[] idSpawnableEntity::eventCallbacks`
+- variable `static idTypeInfo idSpawnableEntity::Type`
+- class `class idSpring : idEntity` Enhancements (like Save/Restore functions) taken from FraggingFree by IvanTheB https://github.com/IvanTheB/fraggingfree-dhewm3-sdk https://www.moddb.com/mods/fragging-free
+- variable `static idEventFunc<idSpring>[] idSpring::eventCallbacks`
+- variable `static idTypeInfo idSpring::Type`
+- member `bool idSpring::enabled` ivan
+- member `idEntityPtr<idEntity> idSpring::ent1`
+- member `idEntityPtr<idEntity> idSpring::ent2`
+- member `idForce_Spring idSpring::spring`
+- member `idVec3 idSpring::p1`
+- member `idVec3 idSpring::p2`
+- member `int idSpring::id1`
+- member `int idSpring::id2`
+- class `class idStaticEntity : idEntity`
+- variable `static idEventFunc<idStaticEntity>[] idStaticEntity::eventCallbacks`
+- variable `static idTypeInfo idStaticEntity::Type`
+- member `bool idStaticEntity::active`
+- member `bool idStaticEntity::runGui`
+- member `idVec4 idStaticEntity::fadeFrom`
+- member `idVec4 idStaticEntity::fadeTo`
+- member `int idStaticEntity::fadeEnd`
+- member `int idStaticEntity::fadeStart`
+- member `int idStaticEntity::spawnTime`
+- class `class idTextEntity : idEntity`
+- variable `static idEventFunc<idTextEntity>[] idTextEntity::eventCallbacks`
+- variable `static idTypeInfo idTextEntity::Type`
+- member `bool idTextEntity::playerOriented`
+- member `idStr idTextEntity::text`
+- class `class idVacuumEntity : idEntity`
+- variable `static idEventFunc<idVacuumEntity>[] idVacuumEntity::eventCallbacks`
+- variable `static idTypeInfo idVacuumEntity::Type`
+- class `class idVacuumSeparatorEntity : idEntity`
+- variable `static idEventFunc<idVacuumSeparatorEntity>[] idVacuumSeparatorEntity::eventCallbacks`
+- variable `static idTypeInfo idVacuumSeparatorEntity::Type`
+- member `qhandle_t idVacuumSeparatorEntity::portal`
+
+## neo/game/Moveable.cpp
+
+- constant `const idEventDef EV_EnableDamage`
+- constant `const idEventDef EV_Respawn` idExplodingBarrel
+- constant `const idEventDef EV_SetOwnerFromSpawnArgs`
+- constant `const idEventDef EV_TriggerTargets`
+- constant `static const float BOUNCE_SOUND_MAX_VELOCITY`
+- constant `static const float BOUNCE_SOUND_MIN_VELOCITY`
+- method `idBarrel::idBarrel( void )`
+- method `static idClass *idBarrel::CreateInstance( void )` idBarrel
+- method `virtual bool idBarrel::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis )`
+- method `virtual idTypeInfo *idBarrel::GetType( void ) const` idBarrel
+- method `virtual void idBarrel::ClientPredictionThink( void )`
+- method `virtual void idBarrel::Think( void )`
+- method `void idBarrel::BarrelThink( void )`
+- method `void idBarrel::Restore( idRestoreGame *savefile )`
+- method `void idBarrel::Save( idSaveGame *savefile ) const`
+- method `void idBarrel::Spawn( void )`
+- method `idExplodingBarrel::idExplodingBarrel( void )`
+- method `idExplodingBarrel::~idExplodingBarrel( void )`
+- method `static idClass *idExplodingBarrel::CreateInstance( void )`
+- method `virtual bool idExplodingBarrel::ClientReceiveEvent( int event, int time, const idBitMsg &msg )`
+- method `virtual idTypeInfo *idExplodingBarrel::GetType( void ) const`
+- method `virtual void idExplodingBarrel::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location )`
+- method `virtual void idExplodingBarrel::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `virtual void idExplodingBarrel::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idExplodingBarrel::Think( void )`
+- method `virtual void idExplodingBarrel::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idExplodingBarrel::AddLight( const char *name, bool burn )`
+- method `void idExplodingBarrel::AddParticles( const char *name, bool burn )`
+- method `void idExplodingBarrel::Event_Activate( idEntity *activator )`
+- method `void idExplodingBarrel::Event_Explode( void )`
+- method `void idExplodingBarrel::Event_Respawn( void )`
+- method `void idExplodingBarrel::Event_TriggerTargets( void )`
+- method `void idExplodingBarrel::ExplodingEffects( void )`
+- method `void idExplodingBarrel::Restore( idRestoreGame *savefile )`
+- method `void idExplodingBarrel::Save( idSaveGame *savefile ) const`
+- method `void idExplodingBarrel::Spawn( void )`
+- method `bool idMoveable::FollowInitialSplinePath( void )`
+- method `const idMaterial *idMoveable::GetRenderModelMaterial( void ) const`
+- method `idMoveable::idMoveable( void )`
+- method `idMoveable::~idMoveable( void )`
+- method `static idClass *idMoveable::CreateInstance( void )`
+- method `virtual bool idMoveable::Collide( const trace_t &collision, const idVec3 &velocity )`
+- method `virtual idTypeInfo *idMoveable::GetType( void ) const`
+- method `virtual void idMoveable::Hide( void )`
+- method `virtual void idMoveable::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `virtual void idMoveable::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idMoveable::Show( void )`
+- method `virtual void idMoveable::Think( void )`
+- method `virtual void idMoveable::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idMoveable::BecomeNonSolid( void )`
+- method `void idMoveable::EnableDamage( bool enable, float duration )`
+- method `void idMoveable::Event_Activate( idEntity *activator )`
+- method `void idMoveable::Event_BecomeNonSolid( void )`
+- method `void idMoveable::Event_EnableDamage( float enable )`
+- method `void idMoveable::Event_IsAtRest( void )`
+- method `void idMoveable::Event_SetOwnerFromSpawnArgs( void )`
+- method `void idMoveable::InitInitialSpline( int startTime )`
+- method `void idMoveable::Restore( idRestoreGame *savefile )`
+- method `void idMoveable::Save( idSaveGame *savefile ) const`
+- method `void idMoveable::Spawn( void )`
+
+## neo/game/Moveable.h
+
+- constant `const idEventDef EV_BecomeNonSolid` Entity using rigid body physics.
+- constant `const idEventDef EV_IsAtRest`
+- class `class idBarrel : idMoveable` A barrel using rigid body physics. The barrel has special handling of the view model orientation to make it look like it rolls instead of slides.
+- variable `static idEventFunc<idBarrel>[] idBarrel::eventCallbacks`
+- variable `static idTypeInfo idBarrel::Type`
+- member `float idBarrel::additionalRotation` additional rotation of the barrel about it's axis
+- member `float idBarrel::radius` radius of barrel
+- member `idMat3 idBarrel::additionalAxis` additional rotation axis
+- member `idMat3 idBarrel::lastAxis` axis of the barrel the last think frame
+- member `idVec3 idBarrel::lastOrigin` origin of the barrel the last think frame
+- member `int idBarrel::barrelAxis` one of the coordinate axes the barrel cylinder is parallel to
+- class `class idExplodingBarrel : idBarrel` A barrel using rigid body physics and special handling of the view model orientation to make it look like it rolls instead of slides. The barrel can burn and explode when damaged.
+- enum `enum idExplodingBarrel::explode_state_t`
+- typedef `typedef enum explode_state_t idExplodingBarrel::explode_state_t`
+- variable `static idEventFunc<idExplodingBarrel>[] idExplodingBarrel::eventCallbacks`
+- variable `static idTypeInfo idExplodingBarrel::Type`
+- member `explode_state_t idExplodingBarrel::state`
+- member `float idExplodingBarrel::time`
+- member `idMat3 idExplodingBarrel::spawnAxis`
+- member `idVec3 idExplodingBarrel::spawnOrigin`
+- member `int idExplodingBarrel::lightTime`
+- member `int idExplodingBarrel::particleTime`
+- member `qhandle_t idExplodingBarrel::lightDefHandle`
+- member `qhandle_t idExplodingBarrel::particleModelDefHandle`
+- member `renderEntity_t idExplodingBarrel::particleRenderEntity`
+- member `renderLight_t idExplodingBarrel::light`
+- constant `idExplodingBarrel::BURNEXPIRED = 2`
+- constant `idExplodingBarrel::BURNING = 1`
+- constant `idExplodingBarrel::EVENT_EXPLODE = 2`
+- constant `idExplodingBarrel::EVENT_MAXEVENTS = 3`
+- constant `idExplodingBarrel::EXPLODING = 3`
+- constant `idExplodingBarrel::NORMAL = 0`
+- class `class idMoveable : idEntity`
+- variable `static idEventFunc<idMoveable>[] idMoveable::eventCallbacks`
+- variable `static idTypeInfo idMoveable::Type`
+- member `bool idMoveable::allowStep` allow monsters to step on the object
+- member `bool idMoveable::canDamage` only apply damage when this is set
+- member `bool idMoveable::explode` entity explodes when health drops down to or below zero
+- member `bool idMoveable::unbindOnDeath` unbind from master when health drops down to or below zero
+- member `float idMoveable::maxDamageVelocity` velocity at which the maximum damage is applied
+- member `float idMoveable::minDamageVelocity` minimum velocity before moveable applies damage
+- member `idCurve_Spline<idVec3> *idMoveable::initialSpline` initial spline path the moveable follows
+- member `idPhysics_RigidBody idMoveable::physicsObj` physics object
+- member `idStr idMoveable::brokenModel` model set when health drops down to or below zero
+- member `idStr idMoveable::damage` if > 0 apply damage to hit entities
+- member `idStr idMoveable::fxCollide` fx system to start when collides with something
+- member `idVec3 idMoveable::initialSplineDir` initial relative direction along the spline path
+- member `int idMoveable::nextCollideFxTime` next time it is ok to spawn collision fx
+- member `int idMoveable::nextDamageTime` next time the movable can hurt the player
+- member `int idMoveable::nextSoundTime` next time the moveable can make a sound
+
+## neo/game/Mover.cpp
+
+- variable `static const char *[4] guiBinaryMoverStates` a mover will update any gui entities in it's target list with a key/val pair of "mover" "state" from below.. guis can represent realtime info like this binary only
+- constant `const idEventDef EV_AccelSound`
+- constant `const idEventDef EV_AccelTime`
+- constant `const idEventDef EV_Bob`
+- constant `const idEventDef EV_DecelSound`
+- constant `const idEventDef EV_DecelTime`
+- constant `const idEventDef EV_DisableSplineAngles`
+- constant `const idEventDef EV_Door_Close`
+- constant `const idEventDef EV_Door_IsLocked`
+- constant `const idEventDef EV_Door_IsOpen`
+- constant `const idEventDef EV_Door_Lock`
+- constant `const idEventDef EV_Door_Open`
+- constant `const idEventDef EV_Door_SpawnDoorTrigger`
+- constant `const idEventDef EV_Door_SpawnSoundTrigger`
+- constant `const idEventDef EV_Door_StartOpen` idDoor A use can be triggered either by a touch function, by being shot, or by being targeted by another entity.
+- constant `const idEventDef EV_EnableSplineAngles`
+- constant `const idEventDef EV_FindGuiTargets` idMover
+- constant `const idEventDef EV_GotoFloor`
+- constant `const idEventDef EV_IsMoving`
+- constant `const idEventDef EV_IsRotating`
+- constant `const idEventDef EV_Move`
+- constant `const idEventDef EV_MoveAccelerateTo`
+- constant `const idEventDef EV_MoveDecelerateTo`
+- constant `const idEventDef EV_MoveSound`
+- constant `const idEventDef EV_MoveTo`
+- constant `const idEventDef EV_MoveToPos`
+- constant `const idEventDef EV_Mover_ClosePortal`
+- constant `const idEventDef EV_Mover_Disable`
+- constant `const idEventDef EV_Mover_Enable`
+- constant `const idEventDef EV_Mover_InitGuiTargets`
+- constant `const idEventDef EV_Mover_MatchTeam`
+- constant `const idEventDef EV_Mover_OpenPortal`
+- constant `const idEventDef EV_Mover_ReturnToPos1` idMover_Binary Doors, plats, and buttons are all binary (two position) movers Pos1 is "at rest", pos2 is "activated"
+- constant `const idEventDef EV_PostArrival` idElevator
+- constant `const idEventDef EV_PostRestore`
+- constant `const idEventDef EV_RemoveInitialSplineAngles`
+- constant `const idEventDef EV_Rotate`
+- constant `const idEventDef EV_RotateDownTo`
+- constant `const idEventDef EV_RotateOnce`
+- constant `const idEventDef EV_RotateTo`
+- constant `const idEventDef EV_RotateUpTo`
+- constant `const idEventDef EV_Speed`
+- constant `const idEventDef EV_StartSpline`
+- constant `const idEventDef EV_StopMoving`
+- constant `const idEventDef EV_StopRotating`
+- constant `const idEventDef EV_StopSpline`
+- constant `const idEventDef EV_Sway`
+- constant `const idEventDef EV_Time`
+- method `idBobber::idBobber( void )`
+- method `static idClass *idBobber::CreateInstance( void )` idBobber
+- method `virtual idTypeInfo *idBobber::GetType( void ) const` idBobber
+- method `void idBobber::Spawn( void )`
+- method `bool idDoor::IsNoTouch( void )`
+- method `bool idDoor::IsOpen( void )`
+- method `idDoor::idDoor( void )`
+- method `idDoor::~idDoor( void )`
+- method `int idDoor::IsLocked( void )`
+- method `static idClass *idDoor::CreateInstance( void )`
+- method `virtual idTypeInfo *idDoor::GetType( void ) const`
+- method `virtual void idDoor::Hide( void )`
+- method `virtual void idDoor::PostBind( void )`
+- method `virtual void idDoor::PreBind( void )`
+- method `virtual void idDoor::Show( void )`
+- method `virtual void idDoor::Think( void )`
+- method `void idDoor::CalcTriggerBounds( float size, idBounds &bounds )` Calcs bounds for a trigger.
+- method `void idDoor::Close( void )`
+- method `void idDoor::Event_Activate( idEntity *activator )`
+- method `void idDoor::Event_Close( void )`
+- method `void idDoor::Event_ClosePortal( void )` Sets the portal associtated with this door to be closed
+- method `void idDoor::Event_IsOpen( void )`
+- method `void idDoor::Event_Lock( int f )`
+- method `void idDoor::Event_Locked( void )`
+- method `void idDoor::Event_Open( void )`
+- method `void idDoor::Event_OpenPortal( void )` Sets the portal associtated with this door to be open
+- method `void idDoor::Event_PartBlocked( idEntity *blockingEntity )`
+- method `void idDoor::Event_Reached_BinaryMover( void )`
+- method `void idDoor::Event_SpawnDoorTrigger( void )` All of the parts of a door have been spawned, so create a trigger that encloses all of them.
+- method `void idDoor::Event_SpawnSoundTrigger( void )` Spawn a sound trigger to activate locked sound if it exists.
+- method `void idDoor::Event_SpectatorTouch( idEntity *other, trace_t *trace )`
+- method `void idDoor::Event_StartOpen( void )` if "start_open", reverse position 1 and 2
+- method `void idDoor::Event_TeamBlocked( idEntity *blockedEntity, idEntity *blockingEntity )` idDoor::Blocked_Door
+- method `void idDoor::Event_Touch( idEntity *other, trace_t *trace )`
+- method `void idDoor::GetLocalTriggerPosition( const idClipModel *trigger )`
+- method `void idDoor::Lock( int f )`
+- method `void idDoor::Open( void )`
+- method `void idDoor::Restore( idRestoreGame *savefile )`
+- method `void idDoor::Save( idSaveGame *savefile ) const`
+- method `void idDoor::SetAASAreaState( bool closed )`
+- method `void idDoor::SetCompanion( idDoor *door )`
+- method `void idDoor::Spawn( void )`
+- method `void idDoor::Use( idEntity *other, idEntity *activator )`
+- method `class idDoor *idElevator::GetDoor( const char *name )`
+- method `floorInfo_s *idElevator::GetFloorInfo( int floor )`
+- method `idElevator::idElevator( void )`
+- method `static idClass *idElevator::CreateInstance( void )`
+- method `virtual bool idElevator::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src )`
+- method `virtual idTypeInfo *idElevator::GetType( void ) const`
+- method `virtual void idElevator::BeginMove( idThread *thread )`
+- method `virtual void idElevator::DoneMoving( void )`
+- method `virtual void idElevator::Think( void )`
+- method `void idElevator::CloseAllDoors( void )`
+- method `void idElevator::DisableAllDoors( void )`
+- method `void idElevator::EnableProperDoors( void )`
+- method `void idElevator::Event_Activate( idEntity *activator )`
+- method `void idElevator::Event_GotoFloor( int floor )`
+- method `void idElevator::Event_PostFloorArrival( void )`
+- method `void idElevator::Event_TeamBlocked( idEntity *blockedEntity, idEntity *blockingEntity )`
+- method `void idElevator::Event_Touch( idEntity *other, trace_t *trace )`
+- method `void idElevator::OpenFloorDoor( int floor )`
+- method `void idElevator::OpenInnerDoor( void )`
+- method `void idElevator::Restore( idRestoreGame *savefile )`
+- method `void idElevator::Save( idSaveGame *savefile ) const`
+- method `void idElevator::Spawn( void )`
+- method `idMover::idMover( void )`
+- method `static idClass *idMover::CreateInstance( void )`
+- method `virtual idTypeInfo *idMover::GetType( void ) const`
+- method `virtual void idMover::BeginMove( idThread *thread )`
+- method `virtual void idMover::BeginRotation( idThread *thread, bool stopwhendone )`
+- method `virtual void idMover::DoneMoving( void )`
+- method `virtual void idMover::DoneRotating( void )`
+- method `virtual void idMover::Hide( void )`
+- method `virtual void idMover::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `virtual void idMover::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idMover::Show( void )`
+- method `virtual void idMover::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idMover::Event_Activate( idEntity *activator )`
+- method `void idMover::Event_Bob( float speed, float phase, idVec3 &depth )`
+- method `void idMover::Event_ClosePortal( void )` Sets the portal associtated with this mover to be closed
+- method `void idMover::Event_DisableSplineAngles( void )`
+- method `void idMover::Event_EnableSplineAngles( void )`
+- method `void idMover::Event_FindGuiTargets( void )` idMover::Event_InitGuiTargets
+- method `void idMover::Event_InitGuiTargets( void )`
+- method `void idMover::Event_IsMoving( void )`
+- method `void idMover::Event_IsRotating( void )`
+- method `void idMover::Event_MoveAccelerateTo( float speed, float time )`
+- method `void idMover::Event_MoveDecelerateTo( float speed, float time )`
+- method `void idMover::Event_MoveDir( float angle, float distance )`
+- method `void idMover::Event_MoveTo( idEntity *ent )`
+- method `void idMover::Event_MoveToPos( idVec3 &pos )`
+- method `void idMover::Event_OpenPortal( void )` Sets the portal associtated with this mover to be open
+- method `void idMover::Event_PartBlocked( idEntity *blockingEntity )`
+- method `void idMover::Event_PostRestore( int start, int total, int accel, int decel, int useSplineAng )`
+- method `void idMover::Event_RemoveInitialSplineAngles( void )`
+- method `void idMover::Event_Rotate( idAngles &angles )`
+- method `void idMover::Event_RotateDownTo( int axis, float angle )`
+- method `void idMover::Event_RotateOnce( idAngles &angles )`
+- method `void idMover::Event_RotateTo( idAngles &angles )`
+- method `void idMover::Event_RotateUpTo( int axis, float angle )`
+- method `void idMover::Event_SetAccelSound( const char *sound )`
+- method `void idMover::Event_SetAccellerationTime( float time )`
+- method `void idMover::Event_SetCallback( void )`
+- method `void idMover::Event_SetDecelSound( const char *sound )`
+- method `void idMover::Event_SetDecelerationTime( float time )`
+- method `void idMover::Event_SetMoveSound( const char *sound )`
+- method `void idMover::Event_SetMoveSpeed( float speed )`
+- method `void idMover::Event_SetMoveTime( float time )`
+- method `void idMover::Event_StartSpline( idEntity *splineEntity )`
+- method `void idMover::Event_StopMoving( void )`
+- method `void idMover::Event_StopRotating( void )`
+- method `void idMover::Event_StopSpline( void )`
+- method `void idMover::Event_Sway( float speed, float phase, idAngles &depth )`
+- method `void idMover::Event_TeamBlocked( idEntity *blockedPart, idEntity *blockingEntity )`
+- method `void idMover::Event_UpdateMove( void )`
+- method `void idMover::Event_UpdateRotation( void )`
+- method `void idMover::FindGuiTargets( void )`
+- method `void idMover::MoveToPos( const idVec3 &pos )`
+- method `void idMover::Restore( idRestoreGame *savefile )`
+- method `void idMover::Save( idSaveGame *savefile ) const`
+- method `void idMover::SetGuiState( const char *key, const char *val ) const` key/val will be set to any renderEntity->gui's on the list
+- method `void idMover::SetGuiStates( const char *state )`
+- method `void idMover::SetPortalState( bool open )`
+- method `void idMover::Spawn( void )`
+- method `void idMover::UpdateMoveSound( moveStage_t stage )`
+- method `void idMover::VectorForDir( float dir, idVec3 &vec )`
+- method `bool idMover_Binary::IsBlocked( void )`
+- method `idEntity *idMover_Binary::GetActivator( void ) const`
+- method `idMover_Binary::idMover_Binary( void )`
+- method `idMover_Binary::~idMover_Binary( void )`
+- method `static idClass *idMover_Binary::CreateInstance( void )`
+- method `static void idMover_Binary::GetMovedir( float dir, idVec3 &movedir )` The editor only specifies a single value for angles (yaw), but we have special constants to generate an up or down direction. Angles will be cleared, because it is being used to represent a direction instead of an orientation.
+- method `virtual idTypeInfo *idMover_Binary::GetType( void ) const`
+- method `virtual void idMover_Binary::PostBind( void )`
+- method `virtual void idMover_Binary::PreBind( void )`
+- method `virtual void idMover_Binary::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idMover_Binary::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idMover_Binary::BindTeam( idEntity *bindTo )` All entities in a mover team will be bound
+- method `void idMover_Binary::Enable( bool b )`
+- method `void idMover_Binary::Event_ClosePortal( void )` Sets the portal associtated with this mover to be closed
+- method `void idMover_Binary::Event_Disable( void )` Set all entities in a mover team to be disabled
+- method `void idMover_Binary::Event_Enable( void )` Set all entities in a mover team to be enabled
+- method `void idMover_Binary::Event_FindGuiTargets( void )` idMover_Binary::Event_InitGuiTargets
+- method `void idMover_Binary::Event_InitGuiTargets( void )`
+- method `void idMover_Binary::Event_MatchActivateTeam( moverState_t newstate, int time )`
+- method `void idMover_Binary::Event_OpenPortal( void )` Sets the portal associtated with this mover to be open
+- method `void idMover_Binary::Event_Reached_BinaryMover( void )`
+- method `void idMover_Binary::Event_ReturnToPos1( void )`
+- method `void idMover_Binary::Event_SetCallback( void )`
+- method `void idMover_Binary::Event_Use_BinaryMover( idEntity *activator )`
+- method `void idMover_Binary::FindGuiTargets( void )`
+- method `void idMover_Binary::GotoPosition1( void )`
+- method `void idMover_Binary::GotoPosition2( void )`
+- method `void idMover_Binary::InitSpeed( idVec3 &mpos1, idVec3 &mpos2, float mspeed, float maccelTime, float mdecelTime )` pos1, pos2, and speed are passed in so the movement delta can be calculated
+- method `void idMover_Binary::InitTime( idVec3 &mpos1, idVec3 &mpos2, float mtime, float maccelTime, float mdecelTime )` pos1, pos2, and time are passed in so the movement delta can be calculated
+- method `void idMover_Binary::JoinActivateTeam( idMover_Binary *master )` Set all entities in a mover team to be enabled
+- method `void idMover_Binary::MatchActivateTeam( moverState_t newstate, int time )` All entities in a mover team will move from pos1 to pos2 in the same amount of time
+- method `void idMover_Binary::Restore( idRestoreGame *savefile )`
+- method `void idMover_Binary::Save( idSaveGame *savefile ) const`
+- method `void idMover_Binary::SetBlocked( bool b )`
+- method `void idMover_Binary::SetGuiState( const char *key, const char *val ) const` key/val will be set to any renderEntity->gui's on the list
+- method `void idMover_Binary::SetGuiStates( const char *state )`
+- method `void idMover_Binary::SetMoverState( moverState_t newstate, int time )`
+- method `void idMover_Binary::SetPortalState( bool open )`
+- method `void idMover_Binary::Spawn( void )` Base class for all movers. "wait" wait before returning (3 default, -1 = never return) "speed" movement speed
+- method `void idMover_Binary::UpdateBuddies( int val )`
+- method `void idMover_Binary::UpdateMoverSound( moverState_t state )`
+- method `void idMover_Binary::Use_BinaryMover( idEntity *activator )`
+- method `idMover_Periodic::idMover_Periodic( void )`
+- method `static idClass *idMover_Periodic::CreateInstance( void )` idMover_Periodic
+- method `virtual idTypeInfo *idMover_Periodic::GetType( void ) const` idMover_Periodic
+- method `virtual void idMover_Periodic::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idMover_Periodic::Think( void )`
+- method `virtual void idMover_Periodic::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idMover_Periodic::Event_PartBlocked( idEntity *blockingEntity )`
+- method `void idMover_Periodic::Event_TeamBlocked( idEntity *blockedEntity, idEntity *blockingEntity )`
+- method `void idMover_Periodic::Restore( idRestoreGame *savefile )`
+- method `void idMover_Periodic::Save( idSaveGame *savefile ) const`
+- method `void idMover_Periodic::Spawn( void )`
+- method `idPendulum::idPendulum( void )`
+- method `static idClass *idPendulum::CreateInstance( void )` idPendulum
+- method `virtual idTypeInfo *idPendulum::GetType( void ) const` idPendulum
+- method `void idPendulum::Spawn( void )`
+- method `idPlat::idPlat( void )`
+- method `idPlat::~idPlat( void )`
+- method `static idClass *idPlat::CreateInstance( void )` idPlat
+- method `virtual idTypeInfo *idPlat::GetType( void ) const` idPlat
+- method `virtual void idPlat::PostBind( void )`
+- method `virtual void idPlat::PreBind( void )`
+- method `virtual void idPlat::Think( void )`
+- method `void idPlat::Event_PartBlocked( idEntity *blockingEntity )`
+- method `void idPlat::Event_TeamBlocked( idEntity *blockedEntity, idEntity *blockingEntity )`
+- method `void idPlat::Event_Touch( idEntity *other, trace_t *trace )`
+- method `void idPlat::GetLocalTriggerPosition( const idClipModel *trigger )`
+- method `void idPlat::Restore( idRestoreGame *savefile )`
+- method `void idPlat::Save( idSaveGame *savefile ) const`
+- method `void idPlat::Spawn( void )`
+- method `void idPlat::SpawnPlatTrigger( idVec3 &pos )`
+- method `idRiser::idRiser( void )`
+- method `static idClass *idRiser::CreateInstance( void )` idBobber
+- method `virtual idTypeInfo *idRiser::GetType( void ) const` idBobber
+- method `void idRiser::Event_Activate( idEntity *activator )`
+- method `void idRiser::Spawn( void )`
+- method `idRotater::idRotater( void )`
+- method `static idClass *idRotater::CreateInstance( void )` idRotater
+- method `virtual idTypeInfo *idRotater::GetType( void ) const` idRotater
+- method `void idRotater::Event_Activate( idEntity *activator )`
+- method `void idRotater::Restore( idRestoreGame *savefile )`
+- method `void idRotater::Save( idSaveGame *savefile ) const`
+- method `void idRotater::Spawn( void )`
+- method `idSplinePath::idSplinePath( void )`
+- method `static idClass *idSplinePath::CreateInstance( void )` idSplinePath, holds a spline path to be used by an idMover
+- method `virtual idTypeInfo *idSplinePath::GetType( void ) const` idSplinePath, holds a spline path to be used by an idMover
+- method `void idSplinePath::Spawn( void )`
+
+## neo/game/Mover.h
+
+- enum `enum moverState_t` Binary movers.
+- typedef `typedef enum moverState_t moverState_t` Binary movers.
+- constant `MOVER_1TO2 = 2`
+- constant `MOVER_2TO1 = 3`
+- constant `MOVER_POS1 = 0`
+- constant `MOVER_POS2 = 1`
+- constant `const idEventDef EV_PartBlocked`
+- constant `const idEventDef EV_ReachedAng`
+- constant `const idEventDef EV_ReachedPos`
+- constant `const idEventDef EV_TeamBlocked`
+- struct `struct floorInfo_s`
+- member `idStr floorInfo_s::door`
+- member `idVec3 floorInfo_s::pos`
+- member `int floorInfo_s::floor`
+- class `class idBobber : idMover_Periodic`
+- variable `static idEventFunc<idBobber>[] idBobber::eventCallbacks`
+- variable `static idTypeInfo idBobber::Type`
+- class `class idDoor : idMover_Binary`
+- variable `static idEventFunc<idDoor>[] idDoor::eventCallbacks`
+- variable `static idTypeInfo idDoor::Type`
+- member `bool idDoor::aas_area_closed`
+- member `bool idDoor::crusher`
+- member `bool idDoor::noTouch`
+- member `float idDoor::triggersize`
+- member `idClipModel *idDoor::sndTrigger`
+- member `idClipModel *idDoor::trigger`
+- member `idDoor *idDoor::companionDoor`
+- member `idMat3 idDoor::localTriggerAxis`
+- member `idStr idDoor::buddyStr`
+- member `idStr idDoor::requires`
+- member `idStr idDoor::syncLock`
+- member `idVec3 idDoor::localTriggerOrigin`
+- member `int idDoor::nextSndTriggerTime`
+- member `int idDoor::normalAxisIndex` door faces X or Y for spectator teleports
+- member `int idDoor::removeItem`
+- class `class idElevator : idMover`
+- enum `enum idElevator::elevatorState_t`
+- typedef `typedef enum elevatorState_t idElevator::elevatorState_t`
+- method `void idElevator::GetLocalTriggerPosition( void )`
+- method `void idElevator::SpawnTrigger( const idVec3 &pos )`
+- variable `static idEventFunc<idElevator>[] idElevator::eventCallbacks`
+- variable `static idTypeInfo idElevator::Type`
+- member `bool idElevator::controlsDisabled`
+- member `elevatorState_t idElevator::state`
+- member `float idElevator::returnTime`
+- member `idList<floorInfo_s> idElevator::floorInfo`
+- member `int idElevator::currentFloor`
+- member `int idElevator::lastFloor`
+- member `int idElevator::lastTouchTime`
+- member `int idElevator::pendingFloor`
+- member `int idElevator::returnFloor`
+- constant `idElevator::IDLE = 1`
+- constant `idElevator::INIT = 0`
+- constant `idElevator::WAITING_ON_DOORS = 2`
+- class `class idMover : idEntity` General movers.
+- enum `enum idMover::moveStage_t`
+- enum `enum idMover::moverCommand_t`
+- enum `enum idMover::moverDir_t` mover directions. make sure to change script/doom_defs.script if you add any, or change their order
+- typedef `typedef enum moveStage_t idMover::moveStage_t`
+- typedef `typedef enum moverCommand_t idMover::moverCommand_t`
+- typedef `typedef enum moverDir_t idMover::moverDir_t` mover directions. make sure to change script/doom_defs.script if you add any, or change their order
+- typedef `typedef struct moveState_t idMover::moveState_t`
+- typedef `typedef struct rotationState_t idMover::rotationState_t`
+- method `idCurve_Spline<idVec3> *idMover::GetSpline( idEntity *splineEntity ) const`
+- variable `static idEventFunc<idMover>[] idMover::eventCallbacks`
+- variable `static idTypeInfo idMover::Type`
+- member `bool idMover::stopRotation`
+- member `bool idMover::useSplineAngles`
+- member `float idMover::damage`
+- member `float idMover::move_speed`
+- member `idAngles idMover::angle_delta`
+- member `idAngles idMover::dest_angles`
+- member `idEntityPtr<idEntity> idMover::splineEnt`
+- member `idList<idEntityPtr<idEntity>> idMover::guiTargets`
+- member `idPhysics_Parametric idMover::physicsObj`
+- member `idVec3 idMover::dest_position`
+- member `idVec3 idMover::move_delta`
+- member `int idMover::acceltime`
+- member `int idMover::deceltime`
+- member `int idMover::move_thread`
+- member `int idMover::move_time`
+- member `int idMover::rotate_thread`
+- member `moveState_t idMover::move`
+- member `moverCommand_t idMover::lastCommand`
+- member `qhandle_t idMover::areaPortal` 0 = no portal
+- member `rotationState_t idMover::rot`
+- constant `idMover::ACCELERATION_STAGE = 0`
+- constant `idMover::DECELERATION_STAGE = 2`
+- constant `idMover::DIR_BACK = -6`
+- constant `idMover::DIR_DOWN = -2`
+- constant `idMover::DIR_FORWARD = -5`
+- constant `idMover::DIR_LEFT = -3`
+- constant `idMover::DIR_REL_BACK = -12`
+- constant `idMover::DIR_REL_DOWN = -8`
+- constant `idMover::DIR_REL_FORWARD = -11`
+- constant `idMover::DIR_REL_LEFT = -9`
+- constant `idMover::DIR_REL_RIGHT = -10`
+- constant `idMover::DIR_REL_UP = -7`
+- constant `idMover::DIR_RIGHT = -4`
+- constant `idMover::DIR_UP = -1`
+- constant `idMover::FINISHED_STAGE = 3`
+- constant `idMover::LINEAR_STAGE = 1`
+- constant `idMover::MOVER_MOVING = 2`
+- constant `idMover::MOVER_NONE = 0`
+- constant `idMover::MOVER_ROTATING = 1`
+- constant `idMover::MOVER_SPLINE = 3`
+- struct `struct idMover::moveState_t`
+- member `idVec3 idMover::moveState_t::dir`
+- member `int idMover::moveState_t::acceleration`
+- member `int idMover::moveState_t::deceleration`
+- member `int idMover::moveState_t::movetime`
+- member `moveStage_t idMover::moveState_t::stage`
+- struct `struct idMover::rotationState_t`
+- member `idAngles idMover::rotationState_t::rot`
+- member `int idMover::rotationState_t::acceleration`
+- member `int idMover::rotationState_t::deceleration`
+- member `int idMover::rotationState_t::movetime`
+- member `moveStage_t idMover::rotationState_t::stage`
+- class `class idMover_Binary : idEntity`
+- method `idMover_Binary *idMover_Binary::GetActivateChain( void ) const`
+- method `idMover_Binary *idMover_Binary::GetMoveMaster( void ) const`
+- method `moverState_t idMover_Binary::GetMoverState( void ) const`
+- variable `static idEventFunc<idMover_Binary>[] idMover_Binary::eventCallbacks`
+- variable `static idTypeInfo idMover_Binary::Type`
+- member `bool idMover_Binary::blocked`
+- member `bool idMover_Binary::enabled`
+- member `float idMover_Binary::damage`
+- member `float idMover_Binary::wait`
+- member `idEntityPtr<idEntity> idMover_Binary::activatedBy`
+- member `idList<idEntityPtr<idEntity>> idMover_Binary::guiTargets`
+- member `idMover_Binary *idMover_Binary::activateChain`
+- member `idMover_Binary *idMover_Binary::moveMaster`
+- member `idPhysics_Parametric idMover_Binary::physicsObj`
+- member `idStr idMover_Binary::team`
+- member `idStrList idMover_Binary::buddies`
+- member `idVec3 idMover_Binary::pos1`
+- member `idVec3 idMover_Binary::pos2`
+- member `int idMover_Binary::accelTime`
+- member `int idMover_Binary::decelTime`
+- member `int idMover_Binary::duration`
+- member `int idMover_Binary::move_thread`
+- member `int idMover_Binary::sound1to2`
+- member `int idMover_Binary::sound2to1`
+- member `int idMover_Binary::soundLoop`
+- member `int idMover_Binary::soundPos1`
+- member `int idMover_Binary::soundPos2`
+- member `int idMover_Binary::stateStartTime`
+- member `int idMover_Binary::updateStatus` 1 = lock behaviour, 2 = open close status
+- member `moverState_t idMover_Binary::moverState`
+- member `qhandle_t idMover_Binary::areaPortal` 0 = no portal
+- class `class idMover_Periodic : idEntity` Special periodic movers.
+- variable `static idEventFunc<idMover_Periodic>[] idMover_Periodic::eventCallbacks`
+- variable `static idTypeInfo idMover_Periodic::Type`
+- member `float idMover_Periodic::damage`
+- member `idPhysics_Parametric idMover_Periodic::physicsObj`
+- class `class idPendulum : idMover_Periodic`
+- variable `static idEventFunc<idPendulum>[] idPendulum::eventCallbacks`
+- variable `static idTypeInfo idPendulum::Type`
+- class `class idPlat : idMover_Binary`
+- variable `static idEventFunc<idPlat>[] idPlat::eventCallbacks`
+- variable `static idTypeInfo idPlat::Type`
+- member `idClipModel *idPlat::trigger`
+- member `idMat3 idPlat::localTriggerAxis`
+- member `idVec3 idPlat::localTriggerOrigin`
+- class `class idRiser : idMover_Periodic`
+- variable `static idEventFunc<idRiser>[] idRiser::eventCallbacks`
+- variable `static idTypeInfo idRiser::Type`
+- class `class idRotater : idMover_Periodic`
+- variable `static idEventFunc<idRotater>[] idRotater::eventCallbacks`
+- variable `static idTypeInfo idRotater::Type`
+- member `idEntityPtr<idEntity> idRotater::activatedBy`
+- class `class idSplinePath : idEntity`
+- variable `static idEventFunc<idSplinePath>[] idSplinePath::eventCallbacks`
+- variable `static idTypeInfo idSplinePath::Type`
+
+## neo/game/MultiplayerGame.cpp
+
+- constant `const int ASYNC_PLAYER_FRAG_BITS` D3XP: Adding one to frag count to allow for the negative flag in numbers greater than 255 player can have negative frags
+- constant `const int ASYNC_PLAYER_PING_BITS`
+- constant `const int ASYNC_PLAYER_WINS_BITS`
+- macro `#define LASTMAN_NOLIVES` could be a problem if players manage to go down sudden deaths till this .. oh well
+- cvar `g_spectatorChat "0"` let spectators talk to everyone during game
+- method `bool idMultiplayerGame::AllPlayersReady( void )`
+- method `bool idMultiplayerGame::CanPlay( idPlayer *p )`
+- method `bool idMultiplayerGame::Draw( int clientNum )` draws mp hud, scoredboard, etc..
+- method `bool idMultiplayerGame::EnoughClientsToPlay( void )`
+- method `bool idMultiplayerGame::TimeLimitHit( void )`
+- method `bool idMultiplayerGame::WantRespawn( idPlayer *p )`
+- method `bool idMultiplayerGame::Warmup( void )`
+- method `const char *idMultiplayerGame::GameTime( void )`
+- method `const char *idMultiplayerGame::HandleGuiCommands( const char *menuCommand )`
+- method `idMultiplayerGame::idMultiplayerGame( void )`
+- method `idPlayer *idMultiplayerGame::FragLeader( void )` return the current winner ( or a player from the winning team ) NULL if even
+- method `idPlayer *idMultiplayerGame::FragLimitHit( void )` return the winning player (team player) if there is no FragLeader(), the game is tied and we return NULL
+- method `idUserInterface *idMultiplayerGame::StartMenu( void )`
+- method `int idMultiplayerGame::NumActualClients( bool countSpectators, int *teamcount )`
+- method `static void idMultiplayerGame::DropWeapon_f( const idCmdArgs &args )`
+- method `static void idMultiplayerGame::ForceReady_f( const idCmdArgs &args )`
+- method `static void idMultiplayerGame::MessageMode_f( const idCmdArgs &args )`
+- method `static void idMultiplayerGame::VoiceChatTeam_f( const idCmdArgs &args )` idMultiplayerGame::VoiceChatTeam
+- method `static void idMultiplayerGame::VoiceChat_f( const idCmdArgs &args )` idMultiplayerGame::VoiceChat
+- method `void idMultiplayerGame::AddChatLine( const char *fmt )`
+- method `void idMultiplayerGame::CastVote( int clientNum, bool vote )`
+- method `void idMultiplayerGame::CheckAbortGame( void )` when clients disconnect or join spectate during game, check if we need to end the game
+- method `void idMultiplayerGame::CheckRespawns( idPlayer *spectator )` go through the clients, and see if they want to be respawned, and if the game allows it called during normal gameplay for death -> respawn cycles and for a spectator who want back in the game (see param)
+- method `void idMultiplayerGame::CheckVote( void )`
+- method `void idMultiplayerGame::Clear( void )`
+- method `void idMultiplayerGame::ClearChatData( void )`
+- method `void idMultiplayerGame::ClearGuis( void )`
+- method `void idMultiplayerGame::ClientCallVote( vote_flags_t voteIndex, const char *voteValue )`
+- method `void idMultiplayerGame::ClientReadStartState( const idBitMsg &msg )`
+- method `void idMultiplayerGame::ClientReadWarmupTime( const idBitMsg &msg )`
+- method `void idMultiplayerGame::ClientStartVote( int clientNum, const char *voteString )`
+- method `void idMultiplayerGame::ClientUpdateVote( vote_result_t result, int yesCount, int noCount )`
+- method `void idMultiplayerGame::CycleTourneyPlayers( void )`
+- method `void idMultiplayerGame::DisableMenu( void )`
+- method `void idMultiplayerGame::DisconnectClient( int clientNum )`
+- method `void idMultiplayerGame::DrawChat( void )`
+- method `void idMultiplayerGame::DrawScoreBoard( idPlayer *player )`
+- method `void idMultiplayerGame::DropWeapon( int clientNum )`
+- method `void idMultiplayerGame::EnterGame( int clientNum )`
+- method `void idMultiplayerGame::ExecuteVote( void )` the votes are checked for validity/relevance before they are started we assume that they are still legit when reaching here
+- method `void idMultiplayerGame::FillTourneySlots( void )` NOTE: called each frame during warmup to keep the tourney slots filled
+- method `void idMultiplayerGame::ForceReady( void )`
+- method `void idMultiplayerGame::MapRestart( void )`
+- method `void idMultiplayerGame::MessageMode( const idCmdArgs &args )`
+- method `void idMultiplayerGame::NewState( gameState_t news, idPlayer *player )`
+- method `void idMultiplayerGame::PlayGlobalSound( int to, snd_evt_t evt, const char *shader )`
+- method `void idMultiplayerGame::PlayerDeath( idPlayer *dead, idPlayer *killer, bool telefrag )` updates frag counts and potentially ends the match in sudden death
+- method `void idMultiplayerGame::PlayerStats( int clientNum, char *data, const int len )`
+- method `void idMultiplayerGame::Precache( void )`
+- method `void idMultiplayerGame::PrintMessageEvent( int to, msg_evt_t evt, int parm1, int parm2 )`
+- method `void idMultiplayerGame::ProcessChatMessage( int clientNum, bool team, const char *name, const char *text, const char *sound )`
+- method `void idMultiplayerGame::ProcessVoiceChat( int clientNum, bool team, int index )`
+- method `void idMultiplayerGame::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `void idMultiplayerGame::Reset( void )` resets everything and prepares for a match
+- method `void idMultiplayerGame::Run( void )` checks rules and updates state of the mp game
+- method `void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg )`
+- method `void idMultiplayerGame::ServerClientConnect( int clientNum )`
+- method `void idMultiplayerGame::ServerStartVote( int clientNum, vote_flags_t voteIndex, const char *voteValue )`
+- method `void idMultiplayerGame::ServerWriteInitialReliableMessages( int clientNum )`
+- method `void idMultiplayerGame::SetMapShot( void )`
+- method `void idMultiplayerGame::SetMenuSkin( void )`
+- method `void idMultiplayerGame::Shutdown( void )`
+- method `void idMultiplayerGame::SpawnPlayer( int clientNum )` setup local data for a new player
+- method `void idMultiplayerGame::SuddenRespawn( void )` idMultiplayerGame::SuddenRespawns solely for LMN if an end game ( fragLimitTimeout ) was entered and aborted before expiration LMN players which still have lives left need to be respawned without being marked lastManOver
+- method `void idMultiplayerGame::SwitchToTeam( int clientNum, int oldteam, int newteam )` called by idPlayer whenever it detects a team change (init or switch)
+- method `void idMultiplayerGame::TeamScore( int entityNumber, int team, int delta )` scores in TDM
+- method `void idMultiplayerGame::ThrottleUserInfo( void )` idMultiplayerGame::ToggleUserInfo
+- method `void idMultiplayerGame::ToggleReady( void )`
+- method `void idMultiplayerGame::ToggleSpectate( void )`
+- method `void idMultiplayerGame::ToggleTeam( void )`
+- method `void idMultiplayerGame::UpdateHud( idPlayer *player, idUserInterface *hud )`
+- method `void idMultiplayerGame::UpdateMainGui( void )`
+- method `void idMultiplayerGame::UpdatePlayerRanks( void )`
+- method `void idMultiplayerGame::UpdateRankColor( idUserInterface *gui, const char *mask, int i, const idVec3 &vec )` updates the passed gui with current score information
+- method `void idMultiplayerGame::UpdateScoreboard( idUserInterface *scoreBoard, idPlayer *player )`
+- method `void idMultiplayerGame::UpdateTourneyLine( void )` we manipulate tourneyRank on player entities for internal ranking. it's easier to deal with. but we need a real wait list to be synced down to clients for GUI ignore current players, ignore wantSpectate
+- method `void idMultiplayerGame::UpdateWinsLosses( idPlayer *winner )`
+- method `void idMultiplayerGame::VoiceChat( const idCmdArgs &args, bool team )`
+- method `void idMultiplayerGame::WantKilled( int clientNum )`
+- method `void idMultiplayerGame::WriteToSnapshot( idBitMsgDelta &msg ) const`
+
+## neo/game/MultiplayerGame.h
+
+- enum `enum gameType_t`
+- enum `enum playerVote_t`
+- enum `enum snd_evt_t`
+- typedef `typedef enum gameType_t gameType_t`
+- typedef `typedef enum playerVote_t playerVote_t`
+- typedef `typedef enum snd_evt_t snd_evt_t`
+- typedef `typedef struct mpChatLine_s mpChatLine_t`
+- typedef `typedef struct mpPlayerState_s mpPlayerState_t`
+- constant `GAME_DM = 1`
+- constant `GAME_LASTMAN = 4`
+- constant `GAME_SP = 0`
+- constant `GAME_TDM = 3`
+- constant `GAME_TOURNEY = 2`
+- constant `PLAYER_VOTE_NO = 1`
+- constant `PLAYER_VOTE_NONE = 0`
+- constant `PLAYER_VOTE_WAIT = 3` mark a player allowed to vote
+- constant `PLAYER_VOTE_YES = 2`
+- constant `SND_COUNT = 10`
+- constant `SND_FIGHT = 2`
+- constant `SND_ONE = 8`
+- constant `SND_SUDDENDEATH = 9`
+- constant `SND_THREE = 6`
+- constant `SND_TWO = 7`
+- constant `SND_VOTE = 3`
+- constant `SND_VOTE_FAILED = 5`
+- constant `SND_VOTE_PASSED = 4`
+- constant `SND_YOULOSE = 1`
+- constant `SND_YOUWIN = 0`
+- constant `const int CHAT_FADE_TIME`
+- constant `const int FRAGLIMIT_DELAY`
+- constant `const int MP_PLAYER_MAXFRAGS` in CTF frags are player points
+- constant `const int MP_PLAYER_MAXPING`
+- constant `const int MP_PLAYER_MAXWINS`
+- constant `const int MP_PLAYER_MINFRAGS`
+- constant `const int NUM_CHAT_NOTIFY`
+- class `class idMultiplayerGame`
+- enum `enum idMultiplayerGame::gameState_t` game state
+- enum `enum idMultiplayerGame::msg_evt_t` more compact than a chat line
+- enum `enum idMultiplayerGame::vote_flags_t`
+- enum `enum idMultiplayerGame::vote_result_t`
+- typedef `typedef enum gameState_t idMultiplayerGame::gameState_t` game state
+- typedef `typedef enum msg_evt_t idMultiplayerGame::msg_evt_t` more compact than a chat line
+- typedef `typedef enum vote_flags_t idMultiplayerGame::vote_flags_t`
+- typedef `typedef enum vote_result_t idMultiplayerGame::vote_result_t`
+- method `bool idMultiplayerGame::IsInGame( int clientNum )`
+- method `bool idMultiplayerGame::IsPureReady( void ) const`
+- method `idMultiplayerGame::gameState_t idMultiplayerGame::GetGameState( void ) const`
+- method `void idMultiplayerGame::ClearFrags( int clientNum )`
+- variable `static const char *[10] idMultiplayerGame::GlobalSoundStrings`
+- variable `static const char *[7] idMultiplayerGame::GameStateStrings`
+- variable `static const char *[] idMultiplayerGame::MPGuis`
+- variable `static const char *[] idMultiplayerGame::ThrottleVars`
+- variable `static const char *[] idMultiplayerGame::ThrottleVarsInEnglish`
+- variable `static const int[] idMultiplayerGame::ThrottleDelay`
+- member `bool idMultiplayerGame::bCurrentMenuMsg` send menu state updates to server
+- member `bool idMultiplayerGame::chatDataUpdated`
+- member `bool idMultiplayerGame::one` keeps count down voice from repeating
+- member `bool idMultiplayerGame::pureReady` defaults to false, set to true once server game is running with pure checksums
+- member `bool idMultiplayerGame::three` keeps count down voice from repeating
+- member `bool idMultiplayerGame::two` keeps count down voice from repeating
+- member `bool idMultiplayerGame::voted` hide vote box ( client )
+- member `float idMultiplayerGame::noVotes` and for no votes
+- member `float idMultiplayerGame::yesVotes` counter for yes votes
+- member `gameState_t idMultiplayerGame::gameState` state vars what state the current game is in
+- member `gameState_t idMultiplayerGame::nextState` state to switch to when nextStateSwitch is hit
+- member `gameType_t idMultiplayerGame::lastGameType` for restarts
+- member `idListGUI *idMultiplayerGame::mapList`
+- member `idPlayer *[32] idMultiplayerGame::rankedPlayers`
+- member `idStr idMultiplayerGame::voteString` the vote string ( client )
+- member `idStr idMultiplayerGame::voteValue` the data voted upon ( server )
+- member `idStr idMultiplayerGame::warmupText` warmup text shown in warmup area of screen
+- member `idUserInterface *idMultiplayerGame::guiChat` chat text
+- member `idUserInterface *idMultiplayerGame::mainGui` ready / nick / votes etc.
+- member `idUserInterface *idMultiplayerGame::msgmodeGui` message mode
+- member `idUserInterface *idMultiplayerGame::scoreBoard` guis scoreboard
+- member `idUserInterface *idMultiplayerGame::spectateGui` spectate info
+- member `int idMultiplayerGame::chatHistoryIndex`
+- member `int idMultiplayerGame::chatHistorySize` 0 &lt;= x &lt; NUM_CHAT_NOTIFY
+- member `int idMultiplayerGame::currentMenu` 0 - none, 1 - mainGui, 2 - msgmodeGui
+- member `int idMultiplayerGame::fragLimitTimeout`
+- member `int idMultiplayerGame::lastChatLineTime`
+- member `int idMultiplayerGame::lastWinner` plays again
+- member `int idMultiplayerGame::matchStartedTime` time current match started
+- member `int idMultiplayerGame::nextMenu` if 0, will do mainGui
+- member `int idMultiplayerGame::nextStateSwitch` time related time next state switch
+- member `int idMultiplayerGame::numRankedPlayers` rankings are used by UpdateScoreboard and UpdateHud ranked players, others may be empty slots or spectators
+- member `int idMultiplayerGame::pingUpdateTime` time to update ping
+- member `int idMultiplayerGame::startFragLimit` synchronize to clients in initial state, set on -> GAMEON
+- member `int idMultiplayerGame::voiceChatThrottle`
+- member `int idMultiplayerGame::voteExecTime` delay between vote passed msg and execute
+- member `int idMultiplayerGame::voteTimeOut` when the current vote expires
+- member `int idMultiplayerGame::warmupEndTime` warmup till..
+- member `int[2] idMultiplayerGame::currentTourneyPlayer` tourney our current set of players
+- member `int[32] idMultiplayerGame::kickVoteMap`
+- member `int[3] idMultiplayerGame::switchThrottle`
+- member `mpChatLine_t[5] idMultiplayerGame::chatHistory` chat data
+- member `mpPlayerState_t[32] idMultiplayerGame::playerState`
+- member `vote_flags_t idMultiplayerGame::vote` vars active vote or VOTE_NONE
+- constant `idMultiplayerGame::COUNTDOWN = 2` post warmup pre-game
+- constant `idMultiplayerGame::GAMEON = 3` game is on
+- constant `idMultiplayerGame::GAMEREVIEW = 5` game is over, scoreboard is up. we wait si_gameReviewPause seconds (which has a min value)
+- constant `idMultiplayerGame::INACTIVE = 0` not running
+- constant `idMultiplayerGame::MSG_COUNT = 15`
+- constant `idMultiplayerGame::MSG_DIED = 3`
+- constant `idMultiplayerGame::MSG_FORCEREADY = 8`
+- constant `idMultiplayerGame::MSG_FRAGLIMIT = 11`
+- constant `idMultiplayerGame::MSG_HOLYSHIT = 14`
+- constant `idMultiplayerGame::MSG_JOINEDSPEC = 9`
+- constant `idMultiplayerGame::MSG_JOINTEAM = 13`
+- constant `idMultiplayerGame::MSG_KILLED = 1`
+- constant `idMultiplayerGame::MSG_KILLEDTEAM = 2`
+- constant `idMultiplayerGame::MSG_SUDDENDEATH = 7`
+- constant `idMultiplayerGame::MSG_SUICIDE = 0`
+- constant `idMultiplayerGame::MSG_TELEFRAGGED = 12`
+- constant `idMultiplayerGame::MSG_TIMELIMIT = 10`
+- constant `idMultiplayerGame::MSG_VOTE = 4`
+- constant `idMultiplayerGame::MSG_VOTEFAILED = 6`
+- constant `idMultiplayerGame::MSG_VOTEPASSED = 5`
+- constant `idMultiplayerGame::NEXTGAME = 6`
+- constant `idMultiplayerGame::STATE_COUNT = 7`
+- constant `idMultiplayerGame::SUDDENDEATH = 4` game is on but in sudden death, first frag wins
+- constant `idMultiplayerGame::VOTE_ABORTED = 3`
+- constant `idMultiplayerGame::VOTE_COUNT = 8`
+- constant `idMultiplayerGame::VOTE_FAILED = 1`
+- constant `idMultiplayerGame::VOTE_FRAGLIMIT = 2`
+- constant `idMultiplayerGame::VOTE_GAMETYPE = 3`
+- constant `idMultiplayerGame::VOTE_KICK = 4`
+- constant `idMultiplayerGame::VOTE_MAP = 5`
+- constant `idMultiplayerGame::VOTE_NEXTMAP = 7`
+- constant `idMultiplayerGame::VOTE_NONE = 9`
+- constant `idMultiplayerGame::VOTE_PASSED = 2` passed, but no reset yet
+- constant `idMultiplayerGame::VOTE_RESET = 4` tell clients to reset vote state
+- constant `idMultiplayerGame::VOTE_RESTART = 0`
+- constant `idMultiplayerGame::VOTE_SPECTATORS = 6`
+- constant `idMultiplayerGame::VOTE_TIMELIMIT = 1`
+- constant `idMultiplayerGame::VOTE_UPDATE = 0`
+- constant `idMultiplayerGame::WARMUP = 1` warming up
+- struct `struct mpChatLine_s`
+- member `idStr mpChatLine_s::line`
+- member `short mpChatLine_s::fade` starts high and decreases, line is removed once reached 0
+- struct `struct mpPlayerState_s`
+- member `bool mpPlayerState_s::ingame`
+- member `bool mpPlayerState_s::scoreBoardUp` toggle based on player scoreboard button, used to activate de-activate the scoreboard gui
+- member `int mpPlayerState_s::fragCount` kills
+- member `int mpPlayerState_s::ping` player ping
+- member `int mpPlayerState_s::teamFragCount` team kills
+- member `int mpPlayerState_s::wins` wins
+- member `playerVote_t mpPlayerState_s::vote` player's vote
+
+## neo/game/Player.cpp
+
+- function `static bool AmmoIsUnlimited( ammo_t type )` The Soul Cube and the Artifact count their charge as ammo: they'd always be ready.
+- variable `static bool scaleAmmoPickup` ::GiveItem hands out an item's contents
+- variable `static float itemSupplyScale` path, stash or drop factor of the item being picked up
+- constant `const float MIN_BOB_SPEED` minimum speed to bob and play run/walk animations at
+- constant `const idEventDef EV_Player_GetCurrentWeapon`
+- constant `const idEventDef EV_Player_GetIdealWeapon`
+- constant `const idEventDef EV_Player_GetPreviousWeapon`
+- constant `const idEventDef EV_Player_GetWeaponEntity`
+- constant `const idEventDef EV_Player_HideTip`
+- constant `const idEventDef EV_Player_InPDA`
+- constant `const idEventDef EV_Player_LevelTrigger`
+- constant `const idEventDef EV_Player_OpenPDA`
+- constant `const idEventDef EV_Player_StopAudioLog`
+- constant `const idEventDef EV_Player_StopFxFov`
+- constant `const int HEALTHPULSE_TIME`
+- constant `const int HEALTH_PER_DOSE` amount of health per dose from the health station
+- constant `const int LADDER_RUNG_DISTANCE` distance between ladder rungs (actually is half that distance, but this sounds better)
+- constant `const int MAX_INVENTORY_ITEMS`
+- constant `const int MAX_PDAS`
+- constant `const int MAX_PDA_ITEMS`
+- constant `const int MAX_RESPAWN_TIME`
+- constant `const int RAGDOLL_DEATH_TIME`
+- constant `const int SPECTATE_RAISE` how many units to raise spectator above default view height so it's in the head of someone
+- constant `const int STEPUP_TIME`
+- constant `const int WEAPON_DROP_TIME` time before a weapon dropped to the floor disappears
+- constant `const int WEAPON_SWITCH_DELAY` time before a next or prev weapon switch happens
+- constant `static const int REGEN_DELAY` msec without damage before health comes back
+- constant `static const int UNLIMITED_AMMO_MIN` what an empty weapon counts as holding
+- cvar `g_ammoPickupScale "1"` multiplier for ammo from pickups and dropped weapons (1 = original)
+- cvar `g_enemyDamageScale "1"` multiplier for the damage enemies do to the player in single player, on top of the skill level (1 = original)
+- cvar `g_fallDamage "1"` 0 = the player lands unhurt from any height. Pits that are meant to kill still do
+- cvar `g_headBob "1"` walking head bob: 0 = off, 1 = original, 2 = gentle
+- cvar `g_healthRegen "0"` health points that come back every second, starting 5 seconds after the last damage (0 = off, the original)
+- cvar `g_jumpScale "1"` multiplier for the player's jump height (1 = original)
+- cvar `g_runSpeedScale "1"` multiplier for the player's running speed (1 = original)
+- cvar `g_unlimitedAmmo "0"` weapons never run out of ammo but still have to be reloaded. The Soul Cube and the Artifact are charged as usual
+- cvar `g_unlimitedSprint "0"` running never uses up stamina
+- method `ammo_t idInventory::AmmoIndexForAmmoClass( const char *ammo_classname ) const`
+- method `ammo_t idInventory::AmmoIndexForWeaponClass( const char *weapon_classname, int *ammoRequired )`
+- method `bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *statname, const char *value, int *idealWeapon, bool updateHud )`
+- method `bool idInventory::UseAmmo( ammo_t type, int amount )`
+- method `const char *idInventory::AmmoPickupNameForIndex( ammo_t ammonum ) const`
+- method `int idInventory::HasAmmo( ammo_t type, int amount )`
+- method `int idInventory::HasAmmo( const char *weapon_classname )` looks up the ammo information for the weapon class first
+- method `int idInventory::MaxAmmoForAmmoClass( idPlayer *owner, const char *ammo_classname ) const` idInventory::AmmoIndexForAmmoClass
+- method `int idInventory::WeaponIndexForAmmoClass( const idDict &spawnArgs, const char *ammo_classname ) const` mapping could be prepared in the constructor
+- method `void idInventory::AddPickupName( const char *name, const char *icon )`
+- method `void idInventory::Clear( void )`
+- method `void idInventory::ClearPowerUps( void )`
+- method `void idInventory::Drop( const idDict &spawnArgs, const char *weapon_classname, int weapon_index )`
+- method `void idInventory::GetPersistantData( idDict &dict )`
+- method `void idInventory::GivePowerUp( idPlayer *player, int powerup, int msec )`
+- method `void idInventory::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idInventory::RestoreInventory( idPlayer *owner, const idDict &dict )`
+- method `void idInventory::Save( idSaveGame *savefile ) const` save games archives object for save game file
+- method `void idInventory::UpdateArmor( void )`
+- method `bool idPlayer::BalanceTDM( void )`
+- method `bool idPlayer::CanShowWeaponViewmodel( void ) const`
+- method `bool idPlayer::Give( const char *statname, const char *value )`
+- method `bool idPlayer::GiveInventoryItem( idDict *item )`
+- method `bool idPlayer::GiveItem( idItem *item )` Returns false if the item shouldn't be picked up
+- method `bool idPlayer::GivePowerUp( int powerup, int time )`
+- method `bool idPlayer::HandleESC( void )`
+- method `bool idPlayer::NeedsIcon( void )`
+- method `bool idPlayer::PowerUpActive( int powerup ) const`
+- method `bool idPlayer::SkipCinematic( void )`
+- method `bool idPlayer::UserInfoChanged( bool canModify )`
+- method `const idDeclPDA *idPlayer::GetPDA( void ) const`
+- method `const idDeclVideo *idPlayer::GetVideo( int index )`
+- method `float idPlayer::CalcFov( bool honorZoom )` Fixed fov at intermissions, otherwise account for fov variable and zooms.
+- method `float idPlayer::DefaultFov( void ) const` Returns the base FOV
+- method `float idPlayer::PowerUpModifier( int type )`
+- method `idAngles idPlayer::GunTurningOffset( void )` generate a rotational offset for the gun based on the view angle history in loggedViewAngles
+- method `idDict *idPlayer::FindInventoryItem( const char *name )`
+- method `idDict *idPlayer::GetUserInfo( void )`
+- method `idPlayer::idPlayer( void )`
+- method `idPlayer::~idPlayer( void )` Release any resources used by the player.
+- method `idUserInterface *idPlayer::ActiveGui( void )`
+- method `idVec3 idPlayer::GetEyePosition( void ) const`
+- method `idVec3 idPlayer::GunAcceleratingOffset( void )` generate a positional offset for the gun based on the movement history in loggedAccelerations
+- method `int idPlayer::AddGuiPDAData( const declType_t dataType, const char *listName, const idDeclPDA *src, idUserInterface *gui )`
+- method `int idPlayer::GetBaseHeartRate( void )`
+- method `int idPlayer::SlotForWeapon( const char *weaponName )`
+- method `static idClass *idPlayer::CreateInstance( void )`
+- method `virtual bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg )`
+- method `virtual bool idPlayer::Collide( const trace_t &collision, const idVec3 &velocity )`
+- method `virtual bool idPlayer::GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis )`
+- method `virtual bool idPlayer::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis )`
+- method `virtual bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src )`
+- method `virtual bool idPlayer::OnLadder( void ) const`
+- method `virtual bool idPlayer::ServerReceiveEvent( int event, int time, const idBitMsg &msg )`
+- method `virtual idTypeInfo *idPlayer::GetType( void ) const`
+- method `virtual renderView_t *idPlayer::GetRenderView( void )` Returns the renderView that was calculated for this tic
+- method `virtual void idPlayer::ClientPredictionThink( void )`
+- method `virtual void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location )` this entity that is being damaged inflictor entity that is causing the damage attacker entity that caused the inflictor to damage targ example: this=monster, inflictor=rocket, attacker=player dir direction of the attack for knockback in global space damageDef an idDict with all the options for damage effects inflictor, attacker, dir, and point can be NULL for environmental effects
+- method `virtual void idPlayer::DamageFeedback( idEntity *victim, idEntity *inflictor, int &damage )` callback function for when another entity received damage from this entity. damage can be adjusted and returned to the caller.
+- method `virtual void idPlayer::DrawPlayerIcons( void )`
+- method `virtual void idPlayer::GetAASLocation( idAAS *aas, idVec3 &pos, int &areaNum ) const`
+- method `virtual void idPlayer::GetAIAimTargets( const idVec3 &lastSightPos, idVec3 &headPos, idVec3 &chestPos )` Returns positions for the AI to aim at.
+- method `virtual void idPlayer::GetViewPos( idVec3 &origin, idMat3 &axis ) const`
+- method `virtual void idPlayer::Hide( void )`
+- method `virtual void idPlayer::HidePlayerIcons( void )`
+- method `virtual void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `virtual void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idPlayer::Restart( void )`
+- method `virtual void idPlayer::Show( void )`
+- method `virtual void idPlayer::Teleport( const idVec3 &origin, const idAngles &angles, idEntity *destination )` use exitEntityNum to specify a teleport with private camera view and delayed exit
+- method `virtual void idPlayer::Think( void )` Called every tic for each player
+- method `virtual void idPlayer::UpdatePlayerIcons( void )`
+- method `virtual void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idPlayer::AddAIKill( void )`
+- method `void idPlayer::AddProjectileHits( int count )` idPlayer::AddProjectileHites
+- method `void idPlayer::AddProjectilesFired( int count )`
+- method `void idPlayer::AdjustBodyAngles( void )`
+- method `void idPlayer::AdjustHeartRate( int target, float timeInSecs, float delay, bool force )` Player heartrate works as follows DEF_HEARTRATE is resting heartrate Taking damage when health is above 75 adjusts heart rate by 1 beat per second Taking damage when health is below 75 adjusts heart rate by 5 beats per second Maximum heartrate from damage is MAX_HEARTRATE Firing a weapon adds 1 beat per second up to a maximum of COMBAT_HEARTRATE Being at less than 25% stamina adds 5 beats per ...
+- method `void idPlayer::AdjustSpeed( void )`
+- method `void idPlayer::BobCycle( const idVec3 &pushVelocity )`
+- method `void idPlayer::CacheWeapons( void )`
+- method `void idPlayer::CalcDamagePoints( idEntity *inflictor, idEntity *attacker, const idDict *damageDef, const float damageScale, const int location, int *health, int *armor )` Calculates how many health and armor points will be inflicted, but doesn't actually do anything with them. This is used to tell when an attack would have killed the player, possibly allowing a "saving throw"
+- method `void idPlayer::CalculateFirstPersonView( void )`
+- method `void idPlayer::CalculateRenderView( void )` create the renderView for the current tic
+- method `void idPlayer::CalculateViewWeaponPos( idVec3 &origin, idMat3 &axis )` Calculate the bobbing position of the view weapon
+- method `void idPlayer::ClearFocus( void )` Clears the focus cursor
+- method `void idPlayer::ClearPowerUps( void )`
+- method `void idPlayer::ClearPowerup( int i )`
+- method `void idPlayer::CompleteObjective( const char *title )`
+- method `void idPlayer::CrashLand( const idVec3 &oldOrigin, const idVec3 &oldVelocity )` Check for hard landings that generate sound events
+- method `void idPlayer::CycleWeapon( int step )` To the next (1) or previous (-1) weapon that has ammo.
+- method `void idPlayer::DrawHUD( idUserInterface *hud )`
+- method `void idPlayer::DropWeapon( bool died )`
+- method `void idPlayer::EnterCinematic( void )`
+- method `void idPlayer::EvaluateControls( void )`
+- method `void idPlayer::Event_DisableWeapon( void )`
+- method `void idPlayer::Event_EnableWeapon( void )`
+- method `void idPlayer::Event_ExitTeleporter( void )`
+- method `void idPlayer::Event_GetButtons( void )`
+- method `void idPlayer::Event_GetCurrentWeapon( void )`
+- method `void idPlayer::Event_GetIdealWeapon( void )`
+- method `void idPlayer::Event_GetMove( void )`
+- method `void idPlayer::Event_GetPreviousWeapon( void )`
+- method `void idPlayer::Event_GetViewAngles( void )`
+- method `void idPlayer::Event_GetWeaponEntity( void )`
+- method `void idPlayer::Event_Gibbed( void )`
+- method `void idPlayer::Event_HideTip( void )`
+- method `void idPlayer::Event_InPDA( void )`
+- method `void idPlayer::Event_LevelTrigger( void )`
+- method `void idPlayer::Event_OpenPDA( void )`
+- method `void idPlayer::Event_SelectWeapon( const char *weaponName )`
+- method `void idPlayer::Event_StopAudioLog( void )`
+- method `void idPlayer::Event_StopFxFov( void )`
+- method `void idPlayer::ExitCinematic( void )`
+- method `void idPlayer::FireWeapon( void )`
+- method `void idPlayer::GiveEmail( const char *emailName )`
+- method `void idPlayer::GiveHealthPool( float amt )` adds health to the player health pool
+- method `void idPlayer::GiveItem( const char *name )`
+- method `void idPlayer::GiveObjective( const char *title, const char *text, const char *screenshot )`
+- method `void idPlayer::GivePDA( const char *pdaName, idDict *item )`
+- method `void idPlayer::GiveSecurity( const char *security )`
+- method `void idPlayer::GiveVideo( const char *videoName, idDict *item )`
+- method `void idPlayer::HideObjective( void )`
+- method `void idPlayer::HideTip( void )`
+- method `void idPlayer::Init( void )`
+- method `void idPlayer::InitAASLocation( void )`
+- method `void idPlayer::Kill( bool delayRespawn, bool nodamage )`
+- method `void idPlayer::LinkScriptVariables( void )` set up conditions for animation
+- method `void idPlayer::LookAtKiller( idEntity *inflictor, idEntity *attacker )`
+- method `void idPlayer::LowerWeapon( void )`
+- method `void idPlayer::Move( void )`
+- method `void idPlayer::NextBestWeapon( void )`
+- method `void idPlayer::NextWeapon( void )`
+- method `void idPlayer::OffsetThirdPersonView( float angle, float range, float height, bool clip )`
+- method `void idPlayer::PerformImpulse( int impulse )`
+- method `void idPlayer::PrepareForRestart( void )`
+- method `void idPlayer::PrevWeapon( void )`
+- method `void idPlayer::RaiseWeapon( void )`
+- method `void idPlayer::ReadPlayerStateFromSnapshot( const idBitMsgDelta &msg )`
+- method `void idPlayer::Reload( void )`
+- method `void idPlayer::RemoveInventoryItem( const char *name )`
+- method `void idPlayer::RemoveInventoryItem( idDict *item )`
+- method `void idPlayer::RemoveWeapon( const char *weap )`
+- method `void idPlayer::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idPlayer::RestorePersistantInfo( void )` Restores any inventory and player stats when changing levels.
+- method `void idPlayer::RouteGuiMouse( idUserInterface *gui )`
+- method `void idPlayer::Save( idSaveGame *savefile ) const` save games archives object for save game file
+- method `void idPlayer::SavePersistantInfo( void )` Saves any inventory and player stats when changing levels.
+- method `void idPlayer::SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles )` Try to find a spawn point marked 'initial', otherwise use normal spawn selection.
+- method `void idPlayer::SelectWeapon( int num, bool force )`
+- method `void idPlayer::ServerSpectate( bool spectate )` server side work for in/out of spectate. takes care of spawning it into the world as well
+- method `void idPlayer::SetAASLocation( void )`
+- method `void idPlayer::SetClipModel( void )` spectator mode uses a different bbox size
+- method `void idPlayer::SetCurrentHeartRate( void )`
+- method `void idPlayer::SetInfluenceFov( float fov )`
+- method `void idPlayer::SetInfluenceLevel( int level )`
+- method `void idPlayer::SetInfluenceView( const char *mtr, const char *skinname, float radius, idEntity *ent )`
+- method `void idPlayer::SetLastHitTime( int time )`
+- method `void idPlayer::SetLevelTrigger( const char *levelName, const char *triggerName )`
+- method `void idPlayer::SetPrivateCameraView( idCamera *camView )`
+- method `void idPlayer::SetSoulCubeProjectile( idProjectile *projectile )`
+- method `void idPlayer::SetSpectateOrigin( void )`
+- method `void idPlayer::SetViewAngles( const idAngles &angles )`
+- method `void idPlayer::SetupWeaponEntity( void )`
+- method `void idPlayer::ShowObjective( const char *obj )`
+- method `void idPlayer::ShowTip( const char *title, const char *tip, bool autoHide )`
+- method `void idPlayer::Spawn( void )` Prepare any resources used by the player.
+- method `void idPlayer::SpawnFromSpawnSpot( void )` Chooses a spawn location and spawns the player
+- method `void idPlayer::SpawnToPoint( const idVec3 &spawn_origin, const idAngles &spawn_angles )` Called every time a client is placed fresh in the world: after the first ClientBegin, and after each respawn Initializes all non-persistant parts of playerState when called here with spectating set to true, just place yourself and init
+- method `void idPlayer::Spectate( bool spectate )`
+- method `void idPlayer::SpectateCycle( void )`
+- method `void idPlayer::SpectateFreeFly( bool force )` ignore the timeout to force when followed spec is no longer valid
+- method `void idPlayer::StartAudioLog( void )`
+- method `void idPlayer::StartFxOnBone( const char *fx, const char *bone )`
+- method `void idPlayer::StealWeapon( idPlayer *player )` steal the target player's current weapon
+- method `void idPlayer::StopAudioLog( void )`
+- method `void idPlayer::StopFiring( void )`
+- method `void idPlayer::TeleportDeath( int killer )`
+- method `void idPlayer::TogglePDA( void )`
+- method `void idPlayer::UpdateAir( void )`
+- method `void idPlayer::UpdateConditions( void )`
+- method `void idPlayer::UpdateDeathSkin( bool state_hitch )`
+- method `void idPlayer::UpdateDeltaViewAngles( const idAngles &angles )` delta view angles to allow movers to rotate the view of the player
+- method `void idPlayer::UpdateFocus( void )` Searches nearby entities for interactive guis, possibly making one of them the focus and sending it a mouse move event
+- method `void idPlayer::UpdateHeadAndShadows( void )` The player's own view shows neither the shadow of the body nor shadows from the muzzle flash.
+- method `void idPlayer::UpdateHud( void )`
+- method `void idPlayer::UpdateHudAmmo( idUserInterface *hud )`
+- method `void idPlayer::UpdateHudStats( idUserInterface *hud )`
+- method `void idPlayer::UpdateHudWeapon( bool flashWeapon )`
+- method `void idPlayer::UpdateLocation( void )` Searches nearby locations
+- method `void idPlayer::UpdateObjectiveInfo( void )`
+- method `void idPlayer::UpdatePDAInfo( bool updatePDASel )`
+- method `void idPlayer::UpdatePowerUps( void )`
+- method `void idPlayer::UpdateSkinSetup( bool restart )`
+- method `void idPlayer::UpdateSpectating( void )`
+- method `void idPlayer::UpdateViewAngles( void )`
+- method `void idPlayer::UpdateWeapon( void )`
+- method `void idPlayer::UseVehicle( void )`
+- method `void idPlayer::WeaponFireFeedback( const idDict *weaponDef )` Called when a weapon fires, generates head twitches, etc
+- method `void idPlayer::WeaponLoweringCallback( void )`
+- method `void idPlayer::WeaponRisingCallback( void )`
+- method `void idPlayer::Weapon_Combat( void )`
+- method `void idPlayer::Weapon_GUI( void )`
+- method `void idPlayer::Weapon_NPC( void )`
+- method `void idPlayer::WritePlayerStateToSnapshot( idBitMsgDelta &msg ) const`
+
+## neo/game/Player.h
+
+- typedef `typedef struct aasLocation_t aasLocation_t`
+- typedef `typedef struct loggedAccel_t loggedAccel_t`
+- constant `ADRENALINE = 3`
+- constant `BERSERK = 0`
+- constant `INFLUENCE_LEVEL1 = 1` no gun or hud
+- constant `INFLUENCE_LEVEL2 = 2` no gun, hud, movement
+- constant `INFLUENCE_LEVEL3 = 3` slow player movement
+- constant `INFLUENCE_NONE = 0` none
+- constant `INVISIBILITY = 1`
+- constant `MAX_POWERUPS = 4`
+- constant `MEGAHEALTH = 2`
+- constant `MELEE_DAMAGE = 2`
+- constant `MELEE_DISTANCE = 3`
+- constant `PROJECTILE_DAMAGE = 1`
+- constant `SPEED = 0`
+- constant `const float THIRD_PERSON_FOCUS_DISTANCE`
+- constant `const idEventDef EV_Player_DisableWeapon`
+- constant `const idEventDef EV_Player_EnableWeapon`
+- constant `const idEventDef EV_Player_ExitTeleporter`
+- constant `const idEventDef EV_Player_GetButtons` Player entity.
+- constant `const idEventDef EV_Player_GetMove`
+- constant `const idEventDef EV_Player_GetViewAngles`
+- constant `const idEventDef EV_Player_SelectWeapon`
+- constant `const idEventDef EV_SpectatorTouch`
+- constant `const int ASYNC_PLAYER_INV_AMMO_BITS` 9 bits to cover the range [0, 999]
+- constant `const int ASYNC_PLAYER_INV_CLIP_BITS` -7 bits to cover the range [-1, 60]
+- constant `const int BASE_HEARTRATE` default
+- constant `const int DEAD_HEARTRATE` fall to as you die
+- constant `const int DEATH_VOLUME` volume at death
+- constant `const int DMG_VOLUME` volume when taking damage
+- constant `const int DYING_HEARTRATE` used for volumen calc when dying/dead
+- constant `const int FOCUS_GUI_TIME`
+- constant `const int FOCUS_TIME`
+- constant `const int LAND_DEFLECT_TIME`
+- constant `const int LAND_RETURN_TIME`
+- constant `const int LOWHEALTH_HEARTRATE_ADJ`
+- constant `const int MAX_HEARTRATE` maximum
+- constant `const int MAX_WEAPONS`
+- constant `const int SAVING_THROW_TIME` maximum one "saving throw" every five seconds
+- constant `const int ZEROSTAMINA_HEARTRATE` no stamina
+- constant `const int ZERO_VOLUME` volume at zero
+- struct `struct aasLocation_t`
+- member `idVec3 aasLocation_t::pos`
+- member `int aasLocation_t::areaNum`
+- class `class idInventory`
+- method `idInventory::idInventory( void )`
+- method `idInventory::~idInventory( void )`
+- member `bool idInventory::ammoPulse`
+- member `bool idInventory::armorPulse`
+- member `bool idInventory::pdaOpened`
+- member `bool idInventory::turkeyScore`
+- member `bool idInventory::weaponPulse`
+- member `float idInventory::deplete_rate`
+- member `idList<idDict *> idInventory::items`
+- member `idList<idItemInfo> idInventory::pickupItemNames`
+- member `idList<idLevelTriggerInfo> idInventory::levelTriggers`
+- member `idList<idObjectiveInfo> idInventory::objectiveNames`
+- member `idStrList idInventory::emails`
+- member `idStrList idInventory::pdaSecurity`
+- member `idStrList idInventory::pdas`
+- member `idStrList idInventory::videos`
+- member `int idInventory::ammoPredictTime` mp
+- member `int idInventory::armor`
+- member `int idInventory::deplete_ammount`
+- member `int idInventory::deplete_armor`
+- member `int idInventory::lastGiveTime`
+- member `int idInventory::maxHealth`
+- member `int idInventory::maxarmor`
+- member `int idInventory::nextArmorDepleteTime`
+- member `int idInventory::nextItemNum`
+- member `int idInventory::nextItemPickup`
+- member `int idInventory::onePickupTime`
+- member `int idInventory::powerups`
+- member `int idInventory::selAudio`
+- member `int idInventory::selEMail`
+- member `int idInventory::selPDA`
+- member `int idInventory::selVideo`
+- member `int idInventory::weapons`
+- member `int[16] idInventory::ammo`
+- member `int[16] idInventory::clip`
+- member `int[4] idInventory::pdasViewed` 128 bit flags for indicating if a pda has been viewed
+- member `int[4] idInventory::powerupEndTime`
+- struct `struct idItemInfo`
+- member `idStr idItemInfo::icon`
+- member `idStr idItemInfo::name`
+- struct `struct idLevelTriggerInfo`
+- member `idStr idLevelTriggerInfo::levelName`
+- member `idStr idLevelTriggerInfo::triggerName`
+- struct `struct idObjectiveInfo`
+- member `idStr idObjectiveInfo::screenshot`
+- member `idStr idObjectiveInfo::text`
+- member `idStr idObjectiveInfo::title`
+- class `class idPlayer : idActor`
+- method `bool idPlayer::GuiActive( void )`
+- method `bool idPlayer::IsInTeleport( void )`
+- method `bool idPlayer::IsLeader( void )`
+- method `bool idPlayer::IsReady( void )`
+- method `bool idPlayer::IsRespawning( void )`
+- method `bool idPlayer::IsTipVisible( void )`
+- method `bool idPlayer::IsUndisturbed( void ) const` alive, and not at a screen, in the PDA, talking to someone or in a vision
+- method `bool idPlayer::SelfSmooth( void )`
+- method `const idMaterial *idPlayer::GetInfluenceMaterial( void )`
+- method `float idPlayer::GetInfluenceRadius( void )`
+- method `idCamera *idPlayer::GetPrivateCameraView( void ) const`
+- method `idEntity *idPlayer::GetInfluenceEntity( void )`
+- method `idPhysics *idPlayer::GetPlayerPhysics( void )` for very specific usage. != GetPhysics()
+- method `int idPlayer::GetInfluenceLevel( void )`
+- method `void idPlayer::Event_PDAAvailable( void )`
+- method `void idPlayer::ExtractEmailInfo( const idStr &email, const char *scan, idStr &out )`
+- method `void idPlayer::SetLeader( bool lead )`
+- method `void idPlayer::SetSelfSmooth( bool b )`
+- method `void idPlayer::UseObjects( void )`
+- variable `static idEventFunc<idPlayer>[] idPlayer::eventCallbacks`
+- variable `static idTypeInfo idPlayer::Type`
+- variable `static idVec3[5] idPlayer::colorBarTable` mp stuff
+- member `bool idPlayer::MPAimHighlight`
+- member `bool idPlayer::airless`
+- member `bool idPlayer::doingDeathSkin`
+- member `bool idPlayer::forceRespawn`
+- member `bool idPlayer::forceScoreBoard`
+- member `bool idPlayer::forcedReady`
+- member `bool idPlayer::fxFov`
+- member `bool idPlayer::gibDeath`
+- member `bool idPlayer::gibsLaunched`
+- member `bool idPlayer::godmode`
+- member `bool idPlayer::healthPulse`
+- member `bool idPlayer::healthTake`
+- member `bool idPlayer::hiddenWeapon` if the weapon is hidden ( in noWeapons maps )
+- member `bool idPlayer::isChatting` replicated from server, true if the player is chatting.
+- member `bool idPlayer::isLagged` replicated from server, true if packets haven't been received from client.
+- member `bool idPlayer::isTelefragged` proper obituaries
+- member `bool idPlayer::lastHitToggle`
+- member `bool idPlayer::lastManOver` can't respawn in last man anymore (srv only)
+- member `bool idPlayer::lastManPlayAgain` play again when end game delay is cancelled out before expiring (srv only)
+- member `bool idPlayer::lastManPresent` true when player was in when game started (spectators can't join a running LMS)
+- member `bool idPlayer::leader` for sudden death situations
+- member `bool idPlayer::legsForward`
+- member `bool idPlayer::noclip`
+- member `bool idPlayer::objectiveSystemOpen`
+- member `bool idPlayer::objectiveUp`
+- member `bool idPlayer::ready` mp from userInfo
+- member `bool idPlayer::respawning` set to true while in SpawnToPoint for telefrag checks
+- member `bool idPlayer::scoreBoardOpen`
+- member `bool idPlayer::selfSmooth`
+- member `bool idPlayer::showWeaponViewModel`
+- member `bool idPlayer::smoothedOriginUpdated`
+- member `bool idPlayer::spawnAnglesSet` on first usercmd, we must set deltaAngles
+- member `bool idPlayer::spectating`
+- member `bool idPlayer::tipUp`
+- member `bool idPlayer::useInitialSpawns` toggled by a map restart to be active for the first game spawn
+- member `bool idPlayer::wantSpectate` from userInfo
+- member `bool idPlayer::weaponCatchup` raise up the weapon silently ( state catchups )
+- member `bool idPlayer::weaponEnabled`
+- member `bool idPlayer::weaponGone` force stop firing
+- member `class idPlayerView idPlayer::playerView` handles damage kicks and effects
+- member `const idDeclSkin *idPlayer::influenceSkin`
+- member `const idDeclSkin *idPlayer::powerUpSkin`
+- member `const idDeclSkin *idPlayer::skin`
+- member `const idMaterial *idPlayer::influenceMaterial`
+- member `float idPlayer::bobFrac`
+- member `float idPlayer::bobfracsin`
+- member `float idPlayer::gentleBobAmount`
+- member `float idPlayer::gentleBobPhase` state of the gentle bob (g_headBob 2), not saved
+- member `float idPlayer::healthPool` amount of health to give over time
+- member `float idPlayer::idealLegsYaw`
+- member `float idPlayer::influenceFov`
+- member `float idPlayer::influenceRadius`
+- member `float idPlayer::legsYaw`
+- member `float idPlayer::oldViewYaw`
+- member `float idPlayer::stamina`
+- member `float idPlayer::stepUpDelta`
+- member `float idPlayer::xyspeed`
+- member `idAFEntity_Vehicle *idPlayer::focusVehicle`
+- member `idAI *idPlayer::focusCharacter`
+- member `idAngles idPlayer::cmdAngles` player cmd angles
+- member `idAngles idPlayer::smoothedAngles`
+- member `idAngles idPlayer::spawnAngles`
+- member `idAngles idPlayer::viewAngles` player view angles
+- member `idAngles idPlayer::viewBobAngles`
+- member `idAngles[64] idPlayer::loggedViewAngles` [gameLocal.framenum&(LOGGED_VIEW_ANGLES-1)]
+- member `idCamera *idPlayer::privateCameraView`
+- member `idDragEntity idPlayer::dragEntity`
+- member `idEntity *idPlayer::focusGUIent` if there is a focusGUIent, the attack button will be changed into mouse clicks
+- member `idEntity *idPlayer::influenceEntity`
+- member `idEntityPtr<idEntity> idPlayer::teleportEntity` while being teleported, this is set to the entity we'll use for exit
+- member `idEntityPtr<idProjectile> idPlayer::soulCubeProjectile`
+- member `idEntityPtr<idWeapon> idPlayer::weapon`
+- member `idInterpolate<float> idPlayer::centerView`
+- member `idInterpolate<float> idPlayer::heartInfo`
+- member `idInterpolate<float> idPlayer::zoomFov`
+- member `idInventory idPlayer::inventory`
+- member `idList<aasLocation_t> idPlayer::aasLocation` for AI tracking the player
+- member `idMat3 idPlayer::firstPersonViewAxis`
+- member `idPhysics_Player idPlayer::physicsObj` player physics
+- member `idPlayerIcon idPlayer::playerIcon`
+- member `idScriptBool idPlayer::AI_ATTACK_HELD`
+- member `idScriptBool idPlayer::AI_BACKWARD`
+- member `idScriptBool idPlayer::AI_CROUCH`
+- member `idScriptBool idPlayer::AI_DEAD`
+- member `idScriptBool idPlayer::AI_FORWARD`
+- member `idScriptBool idPlayer::AI_HARDLANDING`
+- member `idScriptBool idPlayer::AI_JUMP`
+- member `idScriptBool idPlayer::AI_ONGROUND`
+- member `idScriptBool idPlayer::AI_ONLADDER`
+- member `idScriptBool idPlayer::AI_PAIN`
+- member `idScriptBool idPlayer::AI_RELOAD`
+- member `idScriptBool idPlayer::AI_RUN`
+- member `idScriptBool idPlayer::AI_SOFTLANDING`
+- member `idScriptBool idPlayer::AI_STRAFE_LEFT`
+- member `idScriptBool idPlayer::AI_STRAFE_RIGHT`
+- member `idScriptBool idPlayer::AI_TELEPORT`
+- member `idScriptBool idPlayer::AI_TURN_LEFT`
+- member `idScriptBool idPlayer::AI_TURN_RIGHT`
+- member `idScriptBool idPlayer::AI_WEAPON_FIRED`
+- member `idStr idPlayer::baseSkinName`
+- member `idStr idPlayer::pdaAudio`
+- member `idStr idPlayer::pdaVideo`
+- member `idStr idPlayer::pdaVideoWave`
+- member `idUserInterface *idPlayer::cursor`
+- member `idUserInterface *idPlayer::focusUI` focusGUIent->renderEntity.gui, gui2, or gui3
+- member `idUserInterface *idPlayer::hud` MP: is NULL if not local player
+- member `idUserInterface *idPlayer::objectiveSystem`
+- member `idVec3 idPlayer::colorBar` used for scoreboard and hud display
+- member `idVec3 idPlayer::firstPersonViewOrigin` the first person view values are always calculated, even if a third person view is used
+- member `idVec3 idPlayer::gibsDir`
+- member `idVec3 idPlayer::lastDamageDir`
+- member `idVec3 idPlayer::smoothedOrigin`
+- member `idVec3 idPlayer::viewBob`
+- member `int idPlayer::MPAim` player num in aim
+- member `int idPlayer::MPAimFadeTime` for GUI fade
+- member `int idPlayer::airTics` set to pm_airTics at start, drops in vacuum
+- member `int idPlayer::bobCycle` for view bobbing and footstep generation
+- member `int idPlayer::bobFoot`
+- member `int idPlayer::buttonMask`
+- member `int idPlayer::colorBarIndex`
+- member `int idPlayer::currentLoggedAccel`
+- member `int idPlayer::currentWeapon`
+- member `int idPlayer::deathClearContentsTime`
+- member `int idPlayer::focusTime`
+- member `int idPlayer::heartRate`
+- member `int idPlayer::idealWeapon`
+- member `int idPlayer::influenceActive` level of influence.. 1 == no gun or hud .. 2 == 1 + no movement
+- member `int idPlayer::landChange`
+- member `int idPlayer::landTime`
+- member `int idPlayer::lastAirDamage`
+- member `int idPlayer::lastArmorPulse` lastDmgTime if we had armor at time of hit
+- member `int idPlayer::lastDamageDef`
+- member `int idPlayer::lastDamageLocation`
+- member `int idPlayer::lastDmgTime`
+- member `int idPlayer::lastHeartAdjust`
+- member `int idPlayer::lastHeartBeat`
+- member `int idPlayer::lastHitTime` last time projectile fired by player hit target
+- member `int idPlayer::lastMPAim`
+- member `int idPlayer::lastMPAimTime` last time the aim changed
+- member `int idPlayer::lastSavingThrowTime` for the "free miss" effect
+- member `int idPlayer::lastSndHitTime` MP hit sound - != lastHitTime because we throttle
+- member `int idPlayer::lastSpectateChange`
+- member `int idPlayer::lastSpectateTeleport`
+- member `int idPlayer::lastTeleFX`
+- member `int idPlayer::latchedTeam` need to track when team gets changed
+- member `int idPlayer::maxRespawnTime` force respawn after this time
+- member `int idPlayer::minRespawnTime` timers can respawn when time > this, force after g_forcerespawn
+- member `int idPlayer::nextHealthPulse`
+- member `int idPlayer::nextHealthTake`
+- member `int idPlayer::numProjectileHits` number of hits on mobs
+- member `int idPlayer::numProjectilesFired` number of projectiles fired
+- member `int idPlayer::oldButtons`
+- member `int idPlayer::oldFlags`
+- member `int idPlayer::oldMouseX` full screen guis track mouse movements directly
+- member `int idPlayer::oldMouseY`
+- member `int idPlayer::previousWeapon`
+- member `int idPlayer::smoothedFrame`
+- member `int idPlayer::spawnedTime` when client first enters the game
+- member `int idPlayer::spectator`
+- member `int idPlayer::stepUpTime`
+- member `int idPlayer::talkCursor` show the state of the focusCharacter (0 == can't talk/dead, 1 == ready to talk, 2 == busy talking)
+- member `int idPlayer::teleportKiller` entity number of an entity killing us at teleporter exit
+- member `int idPlayer::tourneyLine` client side - our spot in the wait line. 0 means no info.
+- member `int idPlayer::tourneyRank` for tourney cycling - the higher, the more likely to play next - server
+- member `int idPlayer::weaponSwitchTime`
+- member `int idPlayer::weapon_fists`
+- member `int idPlayer::weapon_pda`
+- member `int idPlayer::weapon_soulcube`
+- member `jointHandle_t idPlayer::chestJoint`
+- member `jointHandle_t idPlayer::headJoint`
+- member `jointHandle_t idPlayer::hipJoint`
+- member `loggedAccel_t[16] idPlayer::loggedAccel` [currentLoggedAccel & (NUM_LOGGED_ACCELS-1)]
+- member `unsigned int idPlayer::lastSnapshotSequence` track state hitches on clients
+- member `usercmd_t idPlayer::usercmd`
+- constant `idPlayer::EVENT_ABORT_TELEPORTER = 4`
+- constant `idPlayer::EVENT_EXIT_TELEPORTER = 3`
+- constant `idPlayer::EVENT_IMPULSE = 2`
+- constant `idPlayer::EVENT_MAXEVENTS = 7`
+- constant `idPlayer::EVENT_POWERUP = 5`
+- constant `idPlayer::EVENT_SPECTATE = 6`
+- constant `static const int idPlayer::NUM_LOGGED_ACCELS` for weapon turning angle offsets
+- constant `static const int idPlayer::NUM_LOGGED_VIEW_ANGLES` for weapon turning angle offsets
+- struct `struct loggedAccel_t`
+- member `idVec3 loggedAccel_t::dir` scaled larger for running
+- member `int loggedAccel_t::time`
+
+## neo/game/PlayerIcon.cpp
+
+- variable `static const char *[2] iconKeys`
+- method `bool idPlayerIcon::CreateIcon( idPlayer *player, playerIconType_t type, const char *mtr, const idVec3 &origin, const idMat3 &axis )`
+- method `bool idPlayerIcon::CreateIcon( idPlayer *player, playerIconType_t type, const idVec3 &origin, const idMat3 &axis )`
+- method `idPlayerIcon::idPlayerIcon( void )`
+- method `idPlayerIcon::~idPlayerIcon( void )`
+- method `void idPlayerIcon::Draw( idPlayer *player, const idVec3 &origin )`
+- method `void idPlayerIcon::Draw( idPlayer *player, jointHandle_t joint )`
+- method `void idPlayerIcon::FreeIcon( void )`
+- method `void idPlayerIcon::UpdateIcon( idPlayer *player, const idVec3 &origin, const idMat3 &axis )`
+
+## neo/game/PlayerIcon.h
+
+- enum `enum playerIconType_t`
+- typedef `typedef enum playerIconType_t playerIconType_t`
+- constant `ICON_CHAT = 1`
+- constant `ICON_LAG = 0`
+- constant `ICON_NONE = 2`
+- class `class idPlayerIcon`
+- member `playerIconType_t idPlayerIcon::iconType`
+- member `qhandle_t idPlayerIcon::iconHandle`
+- member `renderEntity_t idPlayerIcon::renderEnt`
+
+## neo/game/PlayerView.cpp
+
+- constant `const int IMPULSE_DELAY`
+- method `idAngles idPlayerView::AngleOffset( void ) const` kickVector, a world space direction that the attack should
+- method `idMat3 idPlayerView::ShakeAxis( void ) const` returns the current shake angle
+- method `idPlayerView::idPlayerView( void )`
+- method `screenBlob_t *idPlayerView::GetScreenBlob( void )`
+- method `void idPlayerView::BerserkVision( idUserInterface *hud, const renderView_t *view )`
+- method `void idPlayerView::CalculateShake( void )`
+- method `void idPlayerView::ClearEffects( void )`
+- method `void idPlayerView::DamageImpulse( idVec3 localKickDir, const idDict *damageDef )` LocalKickDir is the direction of force in the player's coordinate system, which will determine the head kick direction
+- method `void idPlayerView::DoubleVision( idUserInterface *hud, const renderView_t *view, int offset )`
+- method `void idPlayerView::Fade( idVec4 color, int time )` used for level transition fades assumes: color.w is 0 or 1
+- method `void idPlayerView::Flash( idVec4 color, int time )` flashes the player view with the given color
+- method `void idPlayerView::InfluenceVision( idUserInterface *hud, const renderView_t *view )`
+- method `void idPlayerView::RenderPlayerView( idUserInterface *hud )` this may involve rendering to a texture and displaying that with a warp model or in double vision mode
+- method `void idPlayerView::Restore( idRestoreGame *savefile )`
+- method `void idPlayerView::Save( idSaveGame *savefile ) const`
+- method `void idPlayerView::ScreenFade( void )`
+- method `void idPlayerView::SetPlayerEntity( class idPlayer *playerEnt )`
+- method `void idPlayerView::SingleView( idUserInterface *hud, const renderView_t *view )`
+- method `void idPlayerView::WeaponFireFeedback( const idDict *weaponDef )` Called when a weapon fires, generates head twitches, etc
+
+## neo/game/PlayerView.h
+
+- typedef `typedef struct screenBlob_t screenBlob_t` are for the on-screen damage claw marks, etc
+- macro `#define MAX_SCREEN_BLOBS`
+- class `class idPlayerView`
+- method `void idPlayerView::EnableBFGVision( bool b )` temp for view testing
+- member `bool idPlayerView::bfgVision`
+- member `const idMaterial *idPlayerView::armorMaterial` armor damage view effect
+- member `const idMaterial *idPlayerView::berserkMaterial` berserk effect
+- member `const idMaterial *idPlayerView::bfgMaterial` when targeted with BFG
+- member `const idMaterial *idPlayerView::bloodSprayMaterial` blood spray
+- member `const idMaterial *idPlayerView::dvMaterial` material to take the double vision screen shot
+- member `const idMaterial *idPlayerView::irGogglesMaterial` ir effect
+- member `const idMaterial *idPlayerView::lagoMaterial` lagometer drawing
+- member `const idMaterial *idPlayerView::tunnelMaterial` health tunnel vision
+- member `float idPlayerView::fadeRate` fade rate
+- member `float idPlayerView::lastDamageTime` accentuate the tunnel effect for a while
+- member `idAngles idPlayerView::kickAngles`
+- member `idAngles idPlayerView::shakeAng` from the sound sources
+- member `idPlayer *idPlayerView::player`
+- member `idVec4 idPlayerView::fadeColor` fade color
+- member `idVec4 idPlayerView::fadeFromColor` color to fade from
+- member `idVec4 idPlayerView::fadeToColor` color to fade to
+- member `int idPlayerView::dvFinishTime` double vision will be stopped at this time
+- member `int idPlayerView::fadeTime` fade time
+- member `int idPlayerView::kickFinishTime` view kick will be stopped at this time
+- member `renderView_t idPlayerView::view`
+- member `screenBlob_t[8] idPlayerView::screenBlobs`
+- struct `struct screenBlob_t` are for the on-screen damage claw marks, etc
+- member `const idMaterial *screenBlob_t::material`
+- member `float screenBlob_t::driftAmount`
+- member `float screenBlob_t::h`
+- member `float screenBlob_t::s1`
+- member `float screenBlob_t::s2`
+- member `float screenBlob_t::t1`
+- member `float screenBlob_t::t2`
+- member `float screenBlob_t::w`
+- member `float screenBlob_t::x`
+- member `float screenBlob_t::y`
+- member `int screenBlob_t::finishTime`
+- member `int screenBlob_t::startFadeTime`
+
+## neo/game/Projectile.cpp
+
+- constant `const idEventDef EV_Fizzle`
+- constant `const idEventDef EV_GetProjectileState`
+- constant `const idEventDef EV_RadiusDamage`
+- constant `const idEventDef EV_RemoveBeams` idBFGProjectile
+- constant `static const float BOUNCE_SOUND_MAX_VELOCITY`
+- constant `static const float BOUNCE_SOUND_MIN_VELOCITY`
+- constant `static const int BFG_DAMAGE_FREQUENCY` idProjectile
+- macro `#define SHADERPARM_LIGHT_PROJECTILE`
+- method `bool idBFGProjectile::InitSecondModel( void )` The glow around the ball. Returns false if the entity has none.
+- method `idBFGProjectile::idBFGProjectile( void )`
+- method `idBFGProjectile::~idBFGProjectile( void )`
+- method `static idClass *idBFGProjectile::CreateInstance( void )`
+- method `virtual idTypeInfo *idBFGProjectile::GetType( void ) const`
+- method `virtual void idBFGProjectile::Explode( const trace_t &collision, idEntity *ignore )`
+- method `virtual void idBFGProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 &pushVelocity, const float timeSinceFire, const float launchPower, const float dmgPower )`
+- method `virtual void idBFGProjectile::Think( void )`
+- method `void idBFGProjectile::Event_RemoveBeams( void )`
+- method `void idBFGProjectile::FreeBeams( void )`
+- method `void idBFGProjectile::Restore( idRestoreGame *savefile )`
+- method `void idBFGProjectile::Save( idSaveGame *savefile ) const`
+- method `void idBFGProjectile::Spawn( void )`
+- method `idDebris::idDebris( void )`
+- method `idDebris::~idDebris( void )`
+- method `static idClass *idDebris::CreateInstance( void )` idDebris
+- method `virtual bool idDebris::Collide( const trace_t &collision, const idVec3 &velocity )`
+- method `virtual idTypeInfo *idDebris::GetType( void ) const` idDebris
+- method `virtual void idDebris::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `virtual void idDebris::Think( void )`
+- method `void idDebris::Create( idEntity *owner, const idVec3 &start, const idMat3 &axis )`
+- method `void idDebris::Event_Explode( void )`
+- method `void idDebris::Event_Fizzle( void )`
+- method `void idDebris::Explode( void )`
+- method `void idDebris::Fizzle( void )`
+- method `void idDebris::Launch( void )`
+- method `void idDebris::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idDebris::Save( idSaveGame *savefile ) const` save games archives object for save game file
+- method `void idDebris::Spawn( void )`
+- method `idGuidedProjectile::idGuidedProjectile( void )`
+- method `idGuidedProjectile::~idGuidedProjectile( void )`
+- method `static idClass *idGuidedProjectile::CreateInstance( void )` idGuidedProjectile
+- method `virtual idTypeInfo *idGuidedProjectile::GetType( void ) const` idGuidedProjectile
+- method `virtual void idGuidedProjectile::GetSeekPos( idVec3 &out )`
+- method `virtual void idGuidedProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 &pushVelocity, const float timeSinceFire, const float launchPower, float dmgPower )`
+- method `virtual void idGuidedProjectile::Think( void )`
+- method `void idGuidedProjectile::Restore( idRestoreGame *savefile )`
+- method `void idGuidedProjectile::Save( idSaveGame *savefile ) const`
+- method `void idGuidedProjectile::Spawn( void )`
+- method `idEntity *idProjectile::GetOwner( void ) const`
+- method `idProjectile::idProjectile( void )`
+- method `idProjectile::~idProjectile( void )`
+- method `static bool idProjectile::ClientPredictionCollide( idEntity *soundEnt, const idDict &projectileDef, const trace_t &collision, const idVec3 &velocity, bool addDamageEffect )`
+- method `static idClass *idProjectile::CreateInstance( void )`
+- method `static idVec3 idProjectile::GetGravity( const idDict *projectile )`
+- method `static idVec3 idProjectile::GetVelocity( const idDict *projectile )`
+- method `static void idProjectile::DefaultDamageEffect( idEntity *soundEnt, const idDict &projectileDef, const trace_t &collision, const idVec3 &velocity )`
+- method `virtual bool idProjectile::ClientReceiveEvent( int event, int time, const idBitMsg &msg )`
+- method `virtual bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity )`
+- method `virtual idTypeInfo *idProjectile::GetType( void ) const`
+- method `virtual void idProjectile::ClientPredictionThink( void )`
+- method `virtual void idProjectile::Explode( const trace_t &collision, idEntity *ignore )`
+- method `virtual void idProjectile::FreeLightDef( void )`
+- method `virtual void idProjectile::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `virtual void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 &pushVelocity, const float timeSinceFire, const float launchPower, const float dmgPower )`
+- method `virtual void idProjectile::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idProjectile::Think( void )`
+- method `virtual void idProjectile::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idProjectile::AddDefaultDamageEffect( const trace_t &collision, const idVec3 &velocity )`
+- method `void idProjectile::Create( idEntity *owner, const idVec3 &start, const idVec3 &dir )`
+- method `void idProjectile::Event_Explode( void )`
+- method `void idProjectile::Event_Fizzle( void )`
+- method `void idProjectile::Event_GetProjectileState( void )` idProjectile::Event_RadiusDamage
+- method `void idProjectile::Event_RadiusDamage( idEntity *ignore )`
+- method `void idProjectile::Event_Touch( idEntity *other, trace_t *trace )`
+- method `void idProjectile::Fizzle( void )`
+- method `void idProjectile::Restore( idRestoreGame *savefile )`
+- method `void idProjectile::Save( idSaveGame *savefile ) const`
+- method `void idProjectile::Spawn( void )`
+- method `idSoulCubeMissile::~idSoulCubeMissile( void )`
+- method `static idClass *idSoulCubeMissile::CreateInstance( void )` idSoulCubeMissile
+- method `virtual idTypeInfo *idSoulCubeMissile::GetType( void ) const` idSoulCubeMissile
+- method `virtual void idSoulCubeMissile::GetSeekPos( idVec3 &out )`
+- method `virtual void idSoulCubeMissile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 &pushVelocity, const float timeSinceFire, const float launchPower, float dmgPower )`
+- method `virtual void idSoulCubeMissile::Think( void )`
+- method `void idSoulCubeMissile::KillTarget( const idVec3 &dir )`
+- method `void idSoulCubeMissile::Restore( idRestoreGame *savefile )`
+- method `void idSoulCubeMissile::ReturnToOwner( void )` idSoulCubeMissile::Event_ReturnToOwner
+- method `void idSoulCubeMissile::Save( idSaveGame *savefile ) const`
+- method `void idSoulCubeMissile::Spawn( void )` idSoulCubeMissile::Spawn( void )
+
+## neo/game/Projectile.h
+
+- constant `const idEventDef EV_Explode` idProjectile
+- struct `struct beamTarget_t`
+- member `idEntityPtr<idEntity> beamTarget_t::target`
+- member `qhandle_t beamTarget_t::modelDefHandle`
+- member `renderEntity_t beamTarget_t::renderEntity`
+- class `class idBFGProjectile : idProjectile`
+- method `void idBFGProjectile::ApplyDamage( void )`
+- variable `static idEventFunc<idBFGProjectile>[] idBFGProjectile::eventCallbacks`
+- variable `static idTypeInfo idBFGProjectile::Type`
+- member `idList<beamTarget_t> idBFGProjectile::beamTargets`
+- member `idStr idBFGProjectile::damageFreq`
+- member `int idBFGProjectile::nextDamageTime`
+- member `qhandle_t idBFGProjectile::secondModelDefHandle`
+- member `renderEntity_t idBFGProjectile::secondModel`
+- class `class idDebris : idEntity`
+- variable `static idEventFunc<idDebris>[] idDebris::eventCallbacks`
+- variable `static idTypeInfo idDebris::Type`
+- member `const idDeclParticle *idDebris::smokeFly`
+- member `const idSoundShader *idDebris::sndBounce`
+- member `idEntityPtr<idEntity> idDebris::owner`
+- member `idPhysics_RigidBody idDebris::physicsObj`
+- member `int idDebris::smokeFlyTime`
+- class `class idGuidedProjectile : idProjectile`
+- method `virtual void idGuidedProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 &pushVelocity, const float timeSinceFire, const float launchPower, const float dmgPower )`
+- variable `static idEventFunc<idGuidedProjectile>[] idGuidedProjectile::eventCallbacks`
+- variable `static idTypeInfo idGuidedProjectile::Type`
+- member `bool idGuidedProjectile::burstMode`
+- member `bool idGuidedProjectile::unGuided`
+- member `float idGuidedProjectile::burstDist`
+- member `float idGuidedProjectile::burstVelocity`
+- member `float idGuidedProjectile::clamp_dist`
+- member `float idGuidedProjectile::speed`
+- member `float idGuidedProjectile::turn_max`
+- member `idAngles idGuidedProjectile::angles`
+- member `idAngles idGuidedProjectile::rndAng`
+- member `idAngles idGuidedProjectile::rndScale`
+- member `idEntityPtr<idEntity> idGuidedProjectile::enemy`
+- member `int idGuidedProjectile::rndUpdateTime`
+- class `class idProjectile : idEntity`
+- enum `enum idProjectile::projectileState_t`
+- typedef `typedef enum projectileState_t idProjectile::projectileState_t`
+- variable `static idEventFunc<idProjectile>[] idProjectile::eventCallbacks`
+- variable `static idTypeInfo idProjectile::Type`
+- member `bool idProjectile::netSyncPhysics`
+- member `const idDeclParticle *idProjectile::smokeFly`
+- member `float idProjectile::damagePower`
+- member `float idProjectile::thrust`
+- member `idEntityPtr<idEntity> idProjectile::owner`
+- member `idForce_Constant idProjectile::thruster`
+- member `idPhysics_RigidBody idProjectile::physicsObj`
+- member `idVec3 idProjectile::lightColor`
+- member `idVec3 idProjectile::lightOffset`
+- member `int idProjectile::lightEndTime`
+- member `int idProjectile::lightStartTime`
+- member `int idProjectile::smokeFlyTime`
+- member `int idProjectile::thrust_end`
+- member `projectileState_t idProjectile::state`
+- member `qhandle_t idProjectile::lightDefHandle` handle to renderer light def
+- member `renderLight_t idProjectile::renderLight`
+- member `struct projectileFlags_s idProjectile::projectileFlags`
+- constant `idProjectile::CREATED = 1`
+- constant `idProjectile::EVENT_DAMAGE_EFFECT = 2`
+- constant `idProjectile::EVENT_MAXEVENTS = 3`
+- constant `idProjectile::EXPLODED = 4`
+- constant `idProjectile::FIZZLED = 3`
+- constant `idProjectile::LAUNCHED = 2`
+- constant `idProjectile::SPAWNED = 0` must update these in script/doom_defs.script if changed
+- struct `struct idProjectile::projectileFlags_s`
+- member `bool idProjectile::projectileFlags_s::detonate_on_actor`
+- member `bool idProjectile::projectileFlags_s::detonate_on_world`
+- member `bool idProjectile::projectileFlags_s::isTracer`
+- member `bool idProjectile::projectileFlags_s::noSplashDamage`
+- member `bool idProjectile::projectileFlags_s::randomShaderSpin`
+- class `class idSoulCubeMissile : idGuidedProjectile`
+- method `virtual void idSoulCubeMissile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 &pushVelocity, const float timeSinceFire, const float power, const float dmgPower )`
+- variable `static idEventFunc<idSoulCubeMissile>[] idSoulCubeMissile::eventCallbacks`
+- variable `static idTypeInfo idSoulCubeMissile::Type`
+- member `bool idSoulCubeMissile::killPhase`
+- member `bool idSoulCubeMissile::returnPhase`
+- member `const idDeclParticle *idSoulCubeMissile::smokeKill`
+- member `float idSoulCubeMissile::accelTime`
+- member `idVec3 idSoulCubeMissile::destOrg`
+- member `idVec3 idSoulCubeMissile::endingVelocity`
+- member `idVec3 idSoulCubeMissile::orbitOrg`
+- member `idVec3 idSoulCubeMissile::startingVelocity`
+- member `int idSoulCubeMissile::launchTime`
+- member `int idSoulCubeMissile::orbitTime`
+- member `int idSoulCubeMissile::smokeKillTime`
+
+## neo/game/Pvs.cpp
+
+- typedef `typedef struct pvsArea_s pvsArea_t`
+- typedef `typedef struct pvsPassage_s pvsPassage_t`
+- typedef `typedef struct pvsPortal_s pvsPortal_t`
+- typedef `typedef struct pvsStack_s pvsStack_t`
+- macro `#define MAX_BOUNDS_AREAS`
+- macro `#define MAX_PASSAGE_BOUNDS` idPVS::CreatePassages
+- method `bool idPVS::InCurrentPVS( const pvsHandle_t handle, const idBounds &target ) const`
+- method `bool idPVS::InCurrentPVS( const pvsHandle_t handle, const idVec3 &target ) const` returns true if the target is within the current PVS
+- method `bool idPVS::InCurrentPVS( const pvsHandle_t handle, const int *targetAreas, int numTargetAreas ) const`
+- method `bool idPVS::InCurrentPVS( const pvsHandle_t handle, const int targetArea ) const`
+- method `idPVS::idPVS( void )`
+- method `idPVS::~idPVS( void )`
+- method `int idPVS::AreaPVSFromPortalPVS( void ) const`
+- method `int idPVS::GetPVSArea( const idVec3 &point ) const` get the area(s) the source is in returns the area number
+- method `int idPVS::GetPVSAreas( const idBounds &bounds, int *areas, int maxAreas ) const` returns number of areas
+- method `int idPVS::GetPortalCount( void ) const`
+- method `pvsHandle_t idPVS::AllocCurrentPVS( unsigned int h ) const`
+- method `pvsHandle_t idPVS::MergeCurrentPVS( pvsHandle_t pvs1, pvsHandle_t pvs2 ) const`
+- method `pvsHandle_t idPVS::SetupCurrentPVS( const idBounds &source, const pvsType_t type ) const`
+- method `pvsHandle_t idPVS::SetupCurrentPVS( const idVec3 &source, const pvsType_t type ) const` setup current PVS for the source
+- method `pvsHandle_t idPVS::SetupCurrentPVS( const int *sourceAreas, const int numSourceAreas, const pvsType_t type ) const`
+- method `pvsHandle_t idPVS::SetupCurrentPVS( const int sourceArea, const pvsType_t type ) const`
+- method `struct pvsStack_s *idPVS::FloodPassagePVS_r( struct pvsPortal_s *source, const struct pvsPortal_s *portal, struct pvsStack_s *prevStack ) const`
+- method `void idPVS::AddPassageBoundaries( const idWinding &source, const idWinding &pass, bool flipClip, idPlane *bounds, int &numBounds, int maxBounds ) const`
+- method `void idPVS::CopyPortalPVSToMightSee( void ) const`
+- method `void idPVS::CreatePVSData( void )`
+- method `void idPVS::CreatePassages( void ) const`
+- method `void idPVS::DestroyPVSData( void )`
+- method `void idPVS::DestroyPassages( void ) const`
+- method `void idPVS::DrawAreas( const pvsHandle_t handle, const int *sourceAreas, int numSourceAreas ) const` Draws the portals of all areas in the PVS, those of the source areas in red.
+- method `void idPVS::DrawCurrentPVS( const pvsHandle_t handle, const idVec3 &source ) const` visualize the PVS the handle points to
+- method `void idPVS::DrawPVS( const idBounds &source, const pvsType_t type ) const`
+- method `void idPVS::DrawPVS( const idVec3 &source, const pvsType_t type ) const` draw all portals that are within the PVS of the source
+- method `void idPVS::FloodFrontPortalPVS_r( struct pvsPortal_s *portal, int areaNum ) const`
+- method `void idPVS::FreeCurrentPVS( pvsHandle_t handle ) const`
+- method `void idPVS::FrontPortalPVS( void ) const`
+- method `void idPVS::GetConnectedAreas( int srcArea, bool *connectedAreas ) const` assumes the 'areas' array is initialized to false
+- method `void idPVS::Init( void )` setup for the current map
+- method `void idPVS::PassagePVS( void ) const`
+- method `void idPVS::Shutdown( void )`
+- struct `struct pvsArea_s`
+- member `idBounds pvsArea_s::bounds` bounds of the whole area
+- member `int pvsArea_s::numPortals` number of portals in this area
+- member `pvsPortal_t **pvsArea_s::portals` array with pointers to the portals of this area
+- struct `struct pvsPassage_s`
+- member `byte *pvsPassage_s::canSee` bit set for all portals that can be seen through this passage
+- struct `struct pvsPortal_s`
+- member `bool pvsPortal_s::done` true if pvs is calculated for this portal
+- member `byte *pvsPortal_s::mightSee` used during construction
+- member `byte *pvsPortal_s::vis` PVS for this portal
+- member `idBounds pvsPortal_s::bounds` winding bounds
+- member `idPlane pvsPortal_s::plane` winding plane, normal points towards the area this portal leads to
+- member `idWinding *pvsPortal_s::w` winding goes counter clockwise seen from the area this portal is part of
+- member `int pvsPortal_s::areaNum` area this portal leads to
+- member `pvsPassage_t *pvsPortal_s::passages` passages to portals in the area this portal leads to
+- struct `struct pvsStack_s`
+- member `byte *pvsStack_s::mightSee` bit set for all portals that might be visible through this passage/portal stack
+- member `struct pvsStack_s *pvsStack_s::next` next stack entry
+
+## neo/game/Pvs.h
+
+- enum `enum pvsType_t`
+- typedef `typedef enum pvsType_t pvsType_t`
+- typedef `typedef struct pvsCurrent_s pvsCurrent_t`
+- typedef `typedef struct pvsHandle_s pvsHandle_t` PVS Note: mirrors and other special view portals are not taken into account
+- constant `PVS_ALL_PORTALS_OPEN = 1` PVS through portals assuming all portals are open
+- constant `PVS_CONNECTED_AREAS = 2` PVS considering all topologically connected areas visible
+- constant `PVS_NORMAL = 0` PVS through portals taking portal states into account
+- macro `#define MAX_CURRENT_PVS` must be a power of 2
+- class `class idPVS`
+- member `bool *idPVS::connectedAreas`
+- member `byte *idPVS::areaPVS`
+- member `int *idPVS::areaQueue`
+- member `int idPVS::areaVisBytes`
+- member `int idPVS::areaVisInts`
+- member `int idPVS::numAreas`
+- member `int idPVS::numPortals`
+- member `int idPVS::portalVisBytes` used to create PVS
+- member `int idPVS::portalVisInts`
+- member `pvsCurrent_t[8] idPVS::currentPVS` current PVS for a specific source possibly taking portal states (open/closed) into account
+- member `struct pvsArea_s *idPVS::pvsAreas`
+- member `struct pvsPortal_s *idPVS::pvsPortals`
+- struct `struct pvsCurrent_s`
+- member `byte *pvsCurrent_s::pvs` current pvs bit string
+- member `pvsHandle_t pvsCurrent_s::handle` current pvs handle
+- struct `struct pvsHandle_s` PVS Note: mirrors and other special view portals are not taken into account
+- member `int pvsHandle_s::i` index to current pvs
+- member `unsigned int pvsHandle_s::h` handle for current pvs
+
+## neo/game/SecurityCamera.cpp
+
+- constant `const idEventDef EV_SecurityCam_AddLight`
+- constant `const idEventDef EV_SecurityCam_Alert`
+- constant `const idEventDef EV_SecurityCam_ContinueSweep`
+- constant `const idEventDef EV_SecurityCam_Pause`
+- constant `const idEventDef EV_SecurityCam_ReverseSweep` idSecurityCamera Security camera that triggers targets when player is in view
+- method `bool idSecurityCamera::CanSeePlayer( void )`
+- method `const idVec3 idSecurityCamera::GetAxis( void ) const`
+- method `float idSecurityCamera::SweepSpeed( void ) const`
+- method `static idClass *idSecurityCamera::CreateInstance( void )`
+- method `virtual bool idSecurityCamera::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `virtual idTypeInfo *idSecurityCamera::GetType( void ) const`
+- method `virtual renderView_t *idSecurityCamera::GetRenderView( void )`
+- method `virtual void idSecurityCamera::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `virtual void idSecurityCamera::Present( void )` Present is called to allow entities to generate refEntities, lights, etc for the renderer.
+- method `virtual void idSecurityCamera::Think( void )`
+- method `void idSecurityCamera::DrawFov( void )`
+- method `void idSecurityCamera::Event_AddLight( void )`
+- method `void idSecurityCamera::Event_Alert( void )`
+- method `void idSecurityCamera::Event_ContinueSweep( void )`
+- method `void idSecurityCamera::Event_Pause( void )`
+- method `void idSecurityCamera::Event_ReverseSweep( void )`
+- method `void idSecurityCamera::Restore( idRestoreGame *savefile )`
+- method `void idSecurityCamera::Save( idSaveGame *savefile ) const`
+- method `void idSecurityCamera::SetAlertMode( int status )`
+- method `void idSecurityCamera::Spawn( void )`
+- method `void idSecurityCamera::StartSweep( void )`
+
+## neo/game/SecurityCamera.h
+
+- class `class idSecurityCamera : idEntity` Security camera
+- variable `static idEventFunc<idSecurityCamera>[] idSecurityCamera::eventCallbacks`
+- variable `static idTypeInfo idSecurityCamera::Type`
+- member `bool idSecurityCamera::flipAxis`
+- member `bool idSecurityCamera::negativeSweep`
+- member `bool idSecurityCamera::sweeping`
+- member `float idSecurityCamera::angle`
+- member `float idSecurityCamera::scanDist`
+- member `float idSecurityCamera::scanFov`
+- member `float idSecurityCamera::scanFovCos`
+- member `float idSecurityCamera::stopSweeping`
+- member `float idSecurityCamera::sweepAngle`
+- member `float idSecurityCamera::sweepEnd`
+- member `float idSecurityCamera::sweepStart`
+- member `idPhysics_RigidBody idSecurityCamera::physicsObj`
+- member `idTraceModel idSecurityCamera::trm`
+- member `idVec3 idSecurityCamera::viewOffset`
+- member `int idSecurityCamera::alertMode`
+- member `int idSecurityCamera::modelAxis`
+- member `int idSecurityCamera::pvsArea`
+- constant `idSecurityCamera::ACTIVATED = 3`
+- constant `idSecurityCamera::ALERT = 2`
+- constant `idSecurityCamera::LOSINGINTEREST = 1`
+- constant `idSecurityCamera::SCANNING = 0`
+
+## neo/game/SmokeParticles.cpp
+
+- variable `static const char *smokeParticle_SnapshotName`
+- method `bool idSmokeParticles::EmitSmoke( const idDeclParticle *smoke, const int startTime, const float diversity, const idVec3 &origin, const idMat3 &axis )` spits out a particle, returning false if the system will not emit any more particles in the future
+- method `bool idSmokeParticles::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView_t *renderView )`
+- method `idSmokeParticles::idSmokeParticles( void )`
+- method `static bool idSmokeParticles::ModelCallback( renderEntity_s *renderEntity, const renderView_t *renderView )`
+- method `void idSmokeParticles::FreeSmokes( void )` free old smokes
+- method `void idSmokeParticles::Init( void )` creats an entity covering the entire world that will call back each rendering
+- method `void idSmokeParticles::Shutdown( void )`
+
+## neo/game/SmokeParticles.h
+
+- typedef `typedef struct activeSmokeStage_t activeSmokeStage_t`
+- typedef `typedef struct singleSmoke_s singleSmoke_t` Smoke systems are for particles that are emitted off of things that are constantly changing position and orientation, like muzzle smoke coming from a bone on a weapon, blood spurting from a wound, or particles trailing from a monster limb. The smoke particles are always evaluated and rendered each tic, so there is a performance cost with using them for continuous effects. The general particle ...
+- struct `struct activeSmokeStage_t`
+- member `const idParticleStage *activeSmokeStage_t::stage`
+- member `singleSmoke_t *activeSmokeStage_t::smokes`
+- class `class idSmokeParticles`
+- member `bool idSmokeParticles::initialized`
+- member `idList<activeSmokeStage_t> idSmokeParticles::activeStages`
+- member `int idSmokeParticles::currentParticleTime` don't need to recalculate if == view time
+- member `int idSmokeParticles::numActiveSmokes`
+- member `int idSmokeParticles::renderEntityHandle` handle to static renderer model
+- member `renderEntity_t idSmokeParticles::renderEntity` used to present a model to the renderer
+- member `singleSmoke_t *idSmokeParticles::freeSmokes`
+- member `singleSmoke_t[10000] idSmokeParticles::smokes`
+- constant `static const int idSmokeParticles::MAX_SMOKE_PARTICLES`
+- struct `struct singleSmoke_s` Smoke systems are for particles that are emitted off of things that are constantly changing position and orientation, like muzzle smoke coming from a bone on a weapon, blood spurting from a wound, or particles trailing from a monster limb. The smoke particles are always evaluated and rendered each tic, so there is a performance cost with using them for continuous effects. The general particle ...
+- member `idMat3 singleSmoke_s::axis`
+- member `idRandom singleSmoke_s::random`
+- member `idVec3 singleSmoke_s::origin`
+- member `int singleSmoke_s::index` particle index in system, 0 &lt;= index &lt; stage->totalParticles
+- member `int singleSmoke_s::privateStartTime` start time for this particular particle
+- member `struct singleSmoke_s *singleSmoke_s::next`
+
+## neo/game/Sound.cpp
+
+- constant `const idEventDef EV_Speaker_Off`
+- constant `const idEventDef EV_Speaker_On` SOUND
+- constant `const idEventDef EV_Speaker_Timer`
+- method `idSound::idSound( void )`
+- method `static idClass *idSound::CreateInstance( void )`
+- method `virtual idTypeInfo *idSound::GetType( void ) const`
+- method `virtual void idSound::ShowEditingDialog( void )`
+- method `virtual void idSound::Think( void )`
+- method `virtual void idSound::UpdateChangeableSpawnArgs( const idDict *source )` idSound::UpdateChangableSpawnArgs
+- method `void idSound::DoSound( bool play )`
+- method `void idSound::Event_Off( void )`
+- method `void idSound::Event_On( void )`
+- method `void idSound::Event_Timer( void )`
+- method `void idSound::Event_Trigger( idEntity *activator )` this will toggle the idle idSound on and off
+- method `void idSound::Restore( idRestoreGame *savefile )`
+- method `void idSound::Save( idSaveGame *savefile ) const`
+- method `void idSound::SetSound( const char *sound, int channel )`
+- method `void idSound::Spawn( void )`
+
+## neo/game/Sound.h
+
+- class `class idSound : idEntity` Generic sound emitter.
+- method `void idSound::ToggleOnOff( idEntity *other, idEntity *activator )`
+- variable `static idEventFunc<idSound>[] idSound::eventCallbacks`
+- variable `static idTypeInfo idSound::Type`
+- member `bool idSound::timerOn`
+- member `float idSound::lastSoundVol`
+- member `float idSound::random`
+- member `float idSound::soundVol`
+- member `float idSound::wait`
+- member `idAngles idSound::shakeRotate`
+- member `idVec3 idSound::shakeTranslate`
+- member `int idSound::playingUntilTime`
+
+## neo/game/Target.cpp
+
+- function `static void FadeTargetLights( idEntity *self, void (idLight::*)(float) fade )`
+- constant `const idEventDef EV_ClearFlash`
+- constant `const idEventDef EV_Flash`
+- constant `const idEventDef EV_GatherEntities`
+- constant `const idEventDef EV_GetPlayerPos`
+- constant `const idEventDef EV_RestoreInfluence` idTarget_SetInfluence
+- constant `const idEventDef EV_RestoreVolume` idTarget_FadeSoundClass
+- constant `const idEventDef EV_TipOff` idTarget_Tip
+- method `static idClass *idTarget::CreateInstance( void )` idTarget Invisible entities that affect other entities or the world when activated.
+- method `virtual idTypeInfo *idTarget::GetType( void ) const` idTarget Invisible entities that affect other entities or the world when activated.
+- method `static idClass *idTarget_CallObjectFunction::CreateInstance( void )` idTarget_CallObjectFunction
+- method `virtual idTypeInfo *idTarget_CallObjectFunction::GetType( void ) const` idTarget_CallObjectFunction
+- method `void idTarget_CallObjectFunction::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_Damage::CreateInstance( void )` idTarget_Damage
+- method `virtual idTypeInfo *idTarget_Damage::GetType( void ) const` idTarget_Damage
+- method `void idTarget_Damage::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_EnableLevelWeapons::CreateInstance( void )` idTarget_EnableLevelWeapons
+- method `virtual idTypeInfo *idTarget_EnableLevelWeapons::GetType( void ) const` idTarget_EnableLevelWeapons
+- method `void idTarget_EnableLevelWeapons::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_EnableStamina::CreateInstance( void )` idTarget_EnableStamina
+- method `virtual idTypeInfo *idTarget_EnableStamina::GetType( void ) const` idTarget_EnableStamina
+- method `void idTarget_EnableStamina::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_EndLevel::CreateInstance( void )` idTarget_EndLevel Just a modified form of idTarget_SessionCommand
+- method `virtual idTypeInfo *idTarget_EndLevel::GetType( void ) const` idTarget_EndLevel Just a modified form of idTarget_SessionCommand
+- method `void idTarget_EndLevel::Event_Activate( idEntity *activator )`
+- method `idTarget_FadeEntity::idTarget_FadeEntity( void )`
+- method `static idClass *idTarget_FadeEntity::CreateInstance( void )` idTarget_FadeEntity
+- method `virtual idTypeInfo *idTarget_FadeEntity::GetType( void ) const` idTarget_FadeEntity
+- method `virtual void idTarget_FadeEntity::Think( void )`
+- method `void idTarget_FadeEntity::Event_Activate( idEntity *activator )`
+- method `void idTarget_FadeEntity::Restore( idRestoreGame *savefile )`
+- method `void idTarget_FadeEntity::Save( idSaveGame *savefile ) const`
+- method `static idClass *idTarget_FadeSoundClass::CreateInstance( void )`
+- method `virtual idTypeInfo *idTarget_FadeSoundClass::GetType( void ) const`
+- method `void idTarget_FadeSoundClass::Event_Activate( idEntity *activator )`
+- method `void idTarget_FadeSoundClass::Event_RestoreVolume( void )`
+- method `static idClass *idTarget_Give::CreateInstance( void )` idTarget_Give
+- method `virtual idTypeInfo *idTarget_Give::GetType( void ) const` idTarget_Give
+- method `void idTarget_Give::Event_Activate( idEntity *activator )`
+- method `void idTarget_Give::Spawn( void )`
+- method `static idClass *idTarget_GiveEmail::CreateInstance( void )` idTarget_GiveEmail
+- method `virtual idTypeInfo *idTarget_GiveEmail::GetType( void ) const` idTarget_GiveEmail
+- method `void idTarget_GiveEmail::Event_Activate( idEntity *activator )`
+- method `void idTarget_GiveEmail::Spawn( void )`
+- method `static idClass *idTarget_GiveSecurity::CreateInstance( void )` idTarget_GiveSecurity
+- method `virtual idTypeInfo *idTarget_GiveSecurity::GetType( void ) const` idTarget_GiveSecurity
+- method `void idTarget_GiveSecurity::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_LevelTrigger::CreateInstance( void )` idTarget_LevelTrigger
+- method `virtual idTypeInfo *idTarget_LevelTrigger::GetType( void ) const` idTarget_LevelTrigger
+- method `void idTarget_LevelTrigger::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_LightFadeIn::CreateInstance( void )` idTarget_LightFadeIn
+- method `virtual idTypeInfo *idTarget_LightFadeIn::GetType( void ) const` idTarget_LightFadeIn
+- method `void idTarget_LightFadeIn::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_LightFadeOut::CreateInstance( void )` idTarget_LightFadeOut
+- method `virtual idTypeInfo *idTarget_LightFadeOut::GetType( void ) const` idTarget_LightFadeOut
+- method `void idTarget_LightFadeOut::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_LockDoor::CreateInstance( void )` idTarget_LockDoor
+- method `virtual idTypeInfo *idTarget_LockDoor::GetType( void ) const` idTarget_LockDoor
+- method `void idTarget_LockDoor::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_Remove::CreateInstance( void )` idTarget_Remove
+- method `virtual idTypeInfo *idTarget_Remove::GetType( void ) const` idTarget_Remove
+- method `void idTarget_Remove::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_RemoveWeapons::CreateInstance( void )` idTarget_RemoveWeapons
+- method `virtual idTypeInfo *idTarget_RemoveWeapons::GetType( void ) const` idTarget_RemoveWeapons
+- method `void idTarget_RemoveWeapons::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_SessionCommand::CreateInstance( void )` idTarget_SessionCommand
+- method `virtual idTypeInfo *idTarget_SessionCommand::GetType( void ) const` idTarget_SessionCommand
+- method `void idTarget_SessionCommand::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_SetFov::CreateInstance( void )` idTarget_SetFov
+- method `virtual idTypeInfo *idTarget_SetFov::GetType( void ) const` idTarget_SetFov
+- method `virtual void idTarget_SetFov::Think( void )`
+- method `void idTarget_SetFov::Event_Activate( idEntity *activator )`
+- method `void idTarget_SetFov::Restore( idRestoreGame *savefile )`
+- method `void idTarget_SetFov::Save( idSaveGame *savefile ) const`
+- method `static idClass *idTarget_SetGlobalShaderTime::CreateInstance( void )` idTarget_SetGlobalShaderParm
+- method `virtual idTypeInfo *idTarget_SetGlobalShaderTime::GetType( void ) const` idTarget_SetGlobalShaderParm
+- method `void idTarget_SetGlobalShaderTime::Event_Activate( idEntity *activator )`
+- method `idTarget_SetInfluence::idTarget_SetInfluence( void )`
+- method `static idClass *idTarget_SetInfluence::CreateInstance( void )`
+- method `virtual idTypeInfo *idTarget_SetInfluence::GetType( void ) const`
+- method `virtual void idTarget_SetInfluence::Think( void )`
+- method `void idTarget_SetInfluence::Event_Activate( idEntity *activator )`
+- method `void idTarget_SetInfluence::Event_ClearFlash( float flash )`
+- method `void idTarget_SetInfluence::Event_Flash( float flash, int out )`
+- method `void idTarget_SetInfluence::Event_GatherEntities( void )`
+- method `void idTarget_SetInfluence::Event_RestoreInfluence( void )`
+- method `void idTarget_SetInfluence::Restore( idRestoreGame *savefile )`
+- method `void idTarget_SetInfluence::Save( idSaveGame *savefile ) const`
+- method `void idTarget_SetInfluence::Spawn( void )`
+- method `static idClass *idTarget_SetKeyVal::CreateInstance( void )` idTarget_SetKeyVal
+- method `virtual idTypeInfo *idTarget_SetKeyVal::GetType( void ) const` idTarget_SetKeyVal
+- method `void idTarget_SetKeyVal::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_SetModel::CreateInstance( void )` idTarget_SetModel
+- method `virtual idTypeInfo *idTarget_SetModel::GetType( void ) const` idTarget_SetModel
+- method `void idTarget_SetModel::Event_Activate( idEntity *activator )`
+- method `void idTarget_SetModel::Spawn( void )`
+- method `static idClass *idTarget_SetPrimaryObjective::CreateInstance( void )` idTarget_SetPrimaryObjective
+- method `virtual idTypeInfo *idTarget_SetPrimaryObjective::GetType( void ) const` idTarget_SetPrimaryObjective
+- method `void idTarget_SetPrimaryObjective::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_SetShaderParm::CreateInstance( void )` idTarget_SetShaderParm
+- method `virtual idTypeInfo *idTarget_SetShaderParm::GetType( void ) const` idTarget_SetShaderParm
+- method `void idTarget_SetShaderParm::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_SetShaderTime::CreateInstance( void )` idTarget_SetShaderTime
+- method `virtual idTypeInfo *idTarget_SetShaderTime::GetType( void ) const` idTarget_SetShaderTime
+- method `void idTarget_SetShaderTime::Event_Activate( idEntity *activator )`
+- method `static idClass *idTarget_Show::CreateInstance( void )` idTarget_Show
+- method `virtual idTypeInfo *idTarget_Show::GetType( void ) const` idTarget_Show
+- method `void idTarget_Show::Event_Activate( idEntity *activator )`
+- method `idTarget_Tip::idTarget_Tip( void )`
+- method `static idClass *idTarget_Tip::CreateInstance( void )`
+- method `virtual idTypeInfo *idTarget_Tip::GetType( void ) const`
+- method `void idTarget_Tip::Event_Activate( idEntity *activator )`
+- method `void idTarget_Tip::Event_GetPlayerPos( void )` idTarget_Tip::Event_Activate
+- method `void idTarget_Tip::Event_TipOff( void )`
+- method `void idTarget_Tip::Restore( idRestoreGame *savefile )`
+- method `void idTarget_Tip::Save( idSaveGame *savefile ) const`
+- method `void idTarget_Tip::Spawn( void )`
+- method `static idClass *idTarget_WaitForButton::CreateInstance( void )` idTarget_WaitForButton
+- method `virtual idTypeInfo *idTarget_WaitForButton::GetType( void ) const` idTarget_WaitForButton
+- method `virtual void idTarget_WaitForButton::Think( void )`
+- method `void idTarget_WaitForButton::Event_Activate( idEntity *activator )`
+
+## neo/game/Target.h
+
+- class `class idTarget : idEntity`
+- variable `static idEventFunc<idTarget>[] idTarget::eventCallbacks`
+- variable `static idTypeInfo idTarget::Type`
+- class `class idTarget_CallObjectFunction : idTarget`
+- variable `static idEventFunc<idTarget_CallObjectFunction>[] idTarget_CallObjectFunction::eventCallbacks`
+- variable `static idTypeInfo idTarget_CallObjectFunction::Type`
+- class `class idTarget_Damage : idTarget`
+- variable `static idEventFunc<idTarget_Damage>[] idTarget_Damage::eventCallbacks`
+- variable `static idTypeInfo idTarget_Damage::Type`
+- class `class idTarget_EnableLevelWeapons : idTarget` idTarget_LockDoor
+- variable `static idEventFunc<idTarget_EnableLevelWeapons>[] idTarget_EnableLevelWeapons::eventCallbacks`
+- variable `static idTypeInfo idTarget_EnableLevelWeapons::Type`
+- class `class idTarget_EnableStamina : idTarget`
+- variable `static idEventFunc<idTarget_EnableStamina>[] idTarget_EnableStamina::eventCallbacks`
+- variable `static idTypeInfo idTarget_EnableStamina::Type`
+- class `class idTarget_EndLevel : idTarget`
+- variable `static idEventFunc<idTarget_EndLevel>[] idTarget_EndLevel::eventCallbacks`
+- variable `static idTypeInfo idTarget_EndLevel::Type`
+- class `class idTarget_FadeEntity : idTarget`
+- variable `static idEventFunc<idTarget_FadeEntity>[] idTarget_FadeEntity::eventCallbacks`
+- variable `static idTypeInfo idTarget_FadeEntity::Type`
+- member `idVec4 idTarget_FadeEntity::fadeFrom`
+- member `int idTarget_FadeEntity::fadeEnd`
+- member `int idTarget_FadeEntity::fadeStart`
+- class `class idTarget_FadeSoundClass : idTarget`
+- variable `static idEventFunc<idTarget_FadeSoundClass>[] idTarget_FadeSoundClass::eventCallbacks`
+- variable `static idTypeInfo idTarget_FadeSoundClass::Type`
+- class `class idTarget_Give : idTarget`
+- variable `static idEventFunc<idTarget_Give>[] idTarget_Give::eventCallbacks`
+- variable `static idTypeInfo idTarget_Give::Type`
+- class `class idTarget_GiveEmail : idTarget`
+- variable `static idEventFunc<idTarget_GiveEmail>[] idTarget_GiveEmail::eventCallbacks`
+- variable `static idTypeInfo idTarget_GiveEmail::Type`
+- class `class idTarget_GiveSecurity : idTarget`
+- variable `static idEventFunc<idTarget_GiveSecurity>[] idTarget_GiveSecurity::eventCallbacks`
+- variable `static idTypeInfo idTarget_GiveSecurity::Type`
+- class `class idTarget_LevelTrigger : idTarget`
+- variable `static idEventFunc<idTarget_LevelTrigger>[] idTarget_LevelTrigger::eventCallbacks`
+- variable `static idTypeInfo idTarget_LevelTrigger::Type`
+- class `class idTarget_LightFadeIn : idTarget`
+- variable `static idEventFunc<idTarget_LightFadeIn>[] idTarget_LightFadeIn::eventCallbacks`
+- variable `static idTypeInfo idTarget_LightFadeIn::Type`
+- class `class idTarget_LightFadeOut : idTarget`
+- variable `static idEventFunc<idTarget_LightFadeOut>[] idTarget_LightFadeOut::eventCallbacks`
+- variable `static idTypeInfo idTarget_LightFadeOut::Type`
+- class `class idTarget_LockDoor : idTarget`
+- variable `static idEventFunc<idTarget_LockDoor>[] idTarget_LockDoor::eventCallbacks`
+- variable `static idTypeInfo idTarget_LockDoor::Type`
+- class `class idTarget_Remove : idTarget`
+- variable `static idEventFunc<idTarget_Remove>[] idTarget_Remove::eventCallbacks`
+- variable `static idTypeInfo idTarget_Remove::Type`
+- class `class idTarget_RemoveWeapons : idTarget`
+- variable `static idEventFunc<idTarget_RemoveWeapons>[] idTarget_RemoveWeapons::eventCallbacks`
+- variable `static idTypeInfo idTarget_RemoveWeapons::Type`
+- class `class idTarget_SessionCommand : idTarget`
+- variable `static idEventFunc<idTarget_SessionCommand>[] idTarget_SessionCommand::eventCallbacks`
+- variable `static idTypeInfo idTarget_SessionCommand::Type`
+- class `class idTarget_SetFov : idTarget`
+- variable `static idEventFunc<idTarget_SetFov>[] idTarget_SetFov::eventCallbacks`
+- variable `static idTypeInfo idTarget_SetFov::Type`
+- member `idInterpolate<int> idTarget_SetFov::fovSetting`
+- class `class idTarget_SetGlobalShaderTime : idTarget`
+- variable `static idEventFunc<idTarget_SetGlobalShaderTime>[] idTarget_SetGlobalShaderTime::eventCallbacks`
+- variable `static idTypeInfo idTarget_SetGlobalShaderTime::Type`
+- class `class idTarget_SetInfluence : idTarget`
+- variable `static idEventFunc<idTarget_SetInfluence>[] idTarget_SetInfluence::eventCallbacks`
+- variable `static idTypeInfo idTarget_SetInfluence::Type`
+- member `bool idTarget_SetInfluence::restoreOnTrigger`
+- member `bool idTarget_SetInfluence::soundFaded`
+- member `float idTarget_SetInfluence::delay`
+- member `float idTarget_SetInfluence::flashIn`
+- member `float idTarget_SetInfluence::flashOut`
+- member `idEntity *idTarget_SetInfluence::switchToCamera`
+- member `idInterpolate<float> idTarget_SetInfluence::fovSetting`
+- member `idList<int> idTarget_SetInfluence::genericList`
+- member `idList<int> idTarget_SetInfluence::guiList`
+- member `idList<int> idTarget_SetInfluence::lightList`
+- member `idList<int> idTarget_SetInfluence::soundList`
+- member `idStr idTarget_SetInfluence::flashInSound`
+- member `idStr idTarget_SetInfluence::flashOutSound`
+- class `class idTarget_SetKeyVal : idTarget`
+- variable `static idEventFunc<idTarget_SetKeyVal>[] idTarget_SetKeyVal::eventCallbacks`
+- variable `static idTypeInfo idTarget_SetKeyVal::Type`
+- class `class idTarget_SetModel : idTarget`
+- variable `static idEventFunc<idTarget_SetModel>[] idTarget_SetModel::eventCallbacks`
+- variable `static idTypeInfo idTarget_SetModel::Type`
+- class `class idTarget_SetPrimaryObjective : idTarget`
+- variable `static idEventFunc<idTarget_SetPrimaryObjective>[] idTarget_SetPrimaryObjective::eventCallbacks`
+- variable `static idTypeInfo idTarget_SetPrimaryObjective::Type`
+- class `class idTarget_SetShaderParm : idTarget`
+- variable `static idEventFunc<idTarget_SetShaderParm>[] idTarget_SetShaderParm::eventCallbacks`
+- variable `static idTypeInfo idTarget_SetShaderParm::Type`
+- class `class idTarget_SetShaderTime : idTarget`
+- variable `static idEventFunc<idTarget_SetShaderTime>[] idTarget_SetShaderTime::eventCallbacks`
+- variable `static idTypeInfo idTarget_SetShaderTime::Type`
+- class `class idTarget_Show : idTarget`
+- variable `static idEventFunc<idTarget_Show>[] idTarget_Show::eventCallbacks`
+- variable `static idTypeInfo idTarget_Show::Type`
+- class `class idTarget_Tip : idTarget`
+- variable `static idEventFunc<idTarget_Tip>[] idTarget_Tip::eventCallbacks`
+- variable `static idTypeInfo idTarget_Tip::Type`
+- member `idVec3 idTarget_Tip::playerPos`
+- class `class idTarget_WaitForButton : idTarget`
+- variable `static idEventFunc<idTarget_WaitForButton>[] idTarget_WaitForButton::eventCallbacks`
+- variable `static idTypeInfo idTarget_WaitForButton::Type`
+
+## neo/game/Trigger.cpp
+
+- constant `const idEventDef EV_Timer` idTrigger_Timer
+- constant `const idEventDef EV_TriggerAction` idTrigger_Multi
+- method `const function_t *idTrigger::GetScriptFunction( void ) const`
+- method `idTrigger::idTrigger( void )`
+- method `static idClass *idTrigger::CreateInstance( void )`
+- method `static void idTrigger::DrawDebugInfo( void )`
+- method `virtual idTypeInfo *idTrigger::GetType( void ) const`
+- method `virtual void idTrigger::Disable( void )`
+- method `virtual void idTrigger::Enable( void )`
+- method `void idTrigger::CallScript( void ) const`
+- method `void idTrigger::Event_Disable( void )`
+- method `void idTrigger::Event_Enable( void )`
+- method `void idTrigger::Restore( idRestoreGame *savefile )`
+- method `void idTrigger::Save( idSaveGame *savefile ) const`
+- method `void idTrigger::Spawn( void )`
+- method `idTrigger_Count::idTrigger_Count( void )`
+- method `static idClass *idTrigger_Count::CreateInstance( void )` idTrigger_Count
+- method `virtual idTypeInfo *idTrigger_Count::GetType( void ) const` idTrigger_Count
+- method `void idTrigger_Count::Event_Trigger( idEntity *activator )`
+- method `void idTrigger_Count::Event_TriggerAction( idEntity *activator )`
+- method `void idTrigger_Count::Restore( idRestoreGame *savefile )`
+- method `void idTrigger_Count::Save( idSaveGame *savefile ) const`
+- method `void idTrigger_Count::Spawn( void )`
+- method `idTrigger_EntityName::idTrigger_EntityName( void )`
+- method `static idClass *idTrigger_EntityName::CreateInstance( void )` idTrigger_EntityName
+- method `virtual idTypeInfo *idTrigger_EntityName::GetType( void ) const` idTrigger_EntityName
+- method `void idTrigger_EntityName::Event_Touch( idEntity *other, trace_t *trace )`
+- method `void idTrigger_EntityName::Event_Trigger( idEntity *activator )` the trigger was just activated activated should be the entity that originated the activation sequence (ie. the original target) activator should be set to the activator so it can be held through a delay so wait for the delay time before firing
+- method `void idTrigger_EntityName::Event_TriggerAction( idEntity *activator )`
+- method `void idTrigger_EntityName::Restore( idRestoreGame *savefile )`
+- method `void idTrigger_EntityName::Save( idSaveGame *savefile ) const`
+- method `void idTrigger_EntityName::Spawn( void )`
+- method `void idTrigger_EntityName::TriggerAction( idEntity *activator )`
+- method `static idClass *idTrigger_Fade::CreateInstance( void )` idTrigger_Fade
+- method `virtual idTypeInfo *idTrigger_Fade::GetType( void ) const` idTrigger_Fade
+- method `void idTrigger_Fade::Event_Trigger( idEntity *activator )`
+- method `idTrigger_Hurt::idTrigger_Hurt( void )`
+- method `static idClass *idTrigger_Hurt::CreateInstance( void )` idTrigger_Hurt
+- method `virtual idTypeInfo *idTrigger_Hurt::GetType( void ) const` idTrigger_Hurt
+- method `void idTrigger_Hurt::Event_Toggle( idEntity *activator )`
+- method `void idTrigger_Hurt::Event_Touch( idEntity *other, trace_t *trace )`
+- method `void idTrigger_Hurt::Restore( idRestoreGame *savefile )`
+- method `void idTrigger_Hurt::Save( idSaveGame *savefile ) const`
+- method `void idTrigger_Hurt::Spawn( void )` Damages activator Can be turned on or off by using.
+- method `bool idTrigger_Multi::CheckFacing( idEntity *activator )`
+- method `idTrigger_Multi::idTrigger_Multi( void )`
+- method `static idClass *idTrigger_Multi::CreateInstance( void )`
+- method `virtual idTypeInfo *idTrigger_Multi::GetType( void ) const`
+- method `void idTrigger_Multi::Event_Touch( idEntity *other, trace_t *trace )`
+- method `void idTrigger_Multi::Event_Trigger( idEntity *activator )` the trigger was just activated activated should be the entity that originated the activation sequence (ie. the original target) activator should be set to the activator so it can be held through a delay so wait for the delay time before firing
+- method `void idTrigger_Multi::Event_TriggerAction( idEntity *activator )`
+- method `void idTrigger_Multi::Restore( idRestoreGame *savefile )`
+- method `void idTrigger_Multi::Save( idSaveGame *savefile ) const`
+- method `void idTrigger_Multi::Spawn( void )` "wait" : Seconds between triggerings, 0.5 default, -1 = one time only. "call" : Script function to call when triggered "random" wait variance, default is 0 Variable sized repeatable trigger. Must be targeted at one or more entities. so, the basic time between firing is a random time between (wait - random) and (wait + random)
+- method `void idTrigger_Multi::TriggerAction( idEntity *activator )`
+- method `idTrigger_Timer::idTrigger_Timer( void )`
+- method `static idClass *idTrigger_Timer::CreateInstance( void )`
+- method `virtual idTypeInfo *idTrigger_Timer::GetType( void ) const`
+- method `virtual void idTrigger_Timer::Disable( void )`
+- method `virtual void idTrigger_Timer::Enable( void )`
+- method `void idTrigger_Timer::Event_Timer( void )`
+- method `void idTrigger_Timer::Event_Use( idEntity *activator )`
+- method `void idTrigger_Timer::Restore( idRestoreGame *savefile )`
+- method `void idTrigger_Timer::Save( idSaveGame *savefile ) const`
+- method `void idTrigger_Timer::Spawn( void )` Repeatedly fires its targets. Can be turned on or off by using.
+- method `idTrigger_Touch::idTrigger_Touch( void )`
+- method `static idClass *idTrigger_Touch::CreateInstance( void )` idTrigger_Touch
+- method `virtual idTypeInfo *idTrigger_Touch::GetType( void ) const` idTrigger_Touch
+- method `virtual void idTrigger_Touch::Disable( void )`
+- method `virtual void idTrigger_Touch::Enable( void )`
+- method `virtual void idTrigger_Touch::Think( void )`
+- method `void idTrigger_Touch::Event_Trigger( idEntity *activator )`
+- method `void idTrigger_Touch::Restore( idRestoreGame *savefile )`
+- method `void idTrigger_Touch::Save( idSaveGame *savefile )`
+- method `void idTrigger_Touch::Spawn( void )`
+- method `void idTrigger_Touch::TouchEntities( void )`
+
+## neo/game/Trigger.h
+
+- constant `const idEventDef EV_Disable`
+- constant `const idEventDef EV_Enable` idTrigger
+- class `class idTrigger : idEntity` Trigger base.
+- variable `static idEventFunc<idTrigger>[] idTrigger::eventCallbacks`
+- variable `static idTypeInfo idTrigger::Type`
+- member `const function_t *idTrigger::scriptFunction`
+- class `class idTrigger_Count : idTrigger` Trigger which fires targets after being activated a specific number of times.
+- variable `static idEventFunc<idTrigger_Count>[] idTrigger_Count::eventCallbacks`
+- variable `static idTypeInfo idTrigger_Count::Type`
+- member `float idTrigger_Count::delay`
+- member `int idTrigger_Count::count`
+- member `int idTrigger_Count::goal`
+- class `class idTrigger_EntityName : idTrigger` Trigger which can only be activated by an entity with a specific name.
+- variable `static idEventFunc<idTrigger_EntityName>[] idTrigger_EntityName::eventCallbacks`
+- variable `static idTypeInfo idTrigger_EntityName::Type`
+- member `bool idTrigger_EntityName::triggerFirst`
+- member `float idTrigger_EntityName::delay`
+- member `float idTrigger_EntityName::random`
+- member `float idTrigger_EntityName::random_delay`
+- member `float idTrigger_EntityName::wait`
+- member `idStr idTrigger_EntityName::entityName`
+- member `int idTrigger_EntityName::nextTriggerTime`
+- class `class idTrigger_Fade : idTrigger` Trigger which fades the player view.
+- variable `static idEventFunc<idTrigger_Fade>[] idTrigger_Fade::eventCallbacks`
+- variable `static idTypeInfo idTrigger_Fade::Type`
+- class `class idTrigger_Hurt : idTrigger` Trigger which hurts touching entities.
+- variable `static idEventFunc<idTrigger_Hurt>[] idTrigger_Hurt::eventCallbacks`
+- variable `static idTypeInfo idTrigger_Hurt::Type`
+- member `bool idTrigger_Hurt::on`
+- member `float idTrigger_Hurt::delay`
+- member `int idTrigger_Hurt::nextTime`
+- class `class idTrigger_Multi : idTrigger` Trigger which can be activated multiple times.
+- variable `static idEventFunc<idTrigger_Multi>[] idTrigger_Multi::eventCallbacks`
+- variable `static idTypeInfo idTrigger_Multi::Type`
+- member `bool idTrigger_Multi::touchClient`
+- member `bool idTrigger_Multi::touchOther`
+- member `bool idTrigger_Multi::triggerFirst`
+- member `bool idTrigger_Multi::triggerWithSelf`
+- member `float idTrigger_Multi::delay`
+- member `float idTrigger_Multi::random`
+- member `float idTrigger_Multi::random_delay`
+- member `float idTrigger_Multi::wait`
+- member `idStr idTrigger_Multi::requires`
+- member `int idTrigger_Multi::nextTriggerTime`
+- member `int idTrigger_Multi::removeItem`
+- class `class idTrigger_Timer : idTrigger` Trigger which repeatedly fires targets.
+- variable `static idEventFunc<idTrigger_Timer>[] idTrigger_Timer::eventCallbacks`
+- variable `static idTypeInfo idTrigger_Timer::Type`
+- member `bool idTrigger_Timer::on`
+- member `float idTrigger_Timer::delay`
+- member `float idTrigger_Timer::random`
+- member `float idTrigger_Timer::wait`
+- member `idStr idTrigger_Timer::offName`
+- member `idStr idTrigger_Timer::onName`
+- class `class idTrigger_Touch : idTrigger` Trigger which continuously tests whether other entities are touching it.
+- variable `static idEventFunc<idTrigger_Touch>[] idTrigger_Touch::eventCallbacks`
+- variable `static idTypeInfo idTrigger_Touch::Type`
+- member `idClipModel *idTrigger_Touch::clipModel`
+
+## neo/game/Weapon.cpp
+
+- function `static bool IsPistolDef( const idDeclEntityDef *def )`
+- function `static bool IsShotgunDef( const idDeclEntityDef *def )` weapon_shotgun, and weapon_shotgun_double in Resurrection of Evil
+- function `static int ScaledClipSize( int value )` two shells or fewer are barrels, not a magazine: one shell less would leave the double barrel half loaded
+- function `static int ScaledClipValue( int value )` at least 1, so a weapon with a clip never becomes clipless. Multiplayer keeps the original sizes: the clip count is sent in a few bits, and server and clients have to agree on it.
+- function `void SetMuzzleFlashLight( renderLight_t &light, const idVec3 &color, float radius )` The original flashes reach 120 units and fade towards that, so once light adds up as light and the levels are dark, they light little more than the gun. A light that close to it can't throw a shadow anyone sees either.
+- constant `const idEventDef EV_Weapon_AddToClip`
+- constant `const idEventDef EV_Weapon_AllowDrop`
+- constant `const idEventDef EV_Weapon_AmmoAvailable`
+- constant `const idEventDef EV_Weapon_AmmoInClip`
+- constant `const idEventDef EV_Weapon_AutoReload`
+- constant `const idEventDef EV_Weapon_Clear`
+- constant `const idEventDef EV_Weapon_ClipSize`
+- constant `const idEventDef EV_Weapon_CreateProjectile`
+- constant `const idEventDef EV_Weapon_EjectBrass`
+- constant `const idEventDef EV_Weapon_Flashlight`
+- constant `const idEventDef EV_Weapon_GetOwner`
+- constant `const idEventDef EV_Weapon_GetWorldModel`
+- constant `const idEventDef EV_Weapon_IsInvisible`
+- constant `const idEventDef EV_Weapon_LaunchProjectiles`
+- constant `const idEventDef EV_Weapon_Melee`
+- constant `const idEventDef EV_Weapon_NetEndReload`
+- constant `const idEventDef EV_Weapon_NetReload`
+- constant `const idEventDef EV_Weapon_Next`
+- constant `const idEventDef EV_Weapon_State`
+- constant `const idEventDef EV_Weapon_TotalAmmoCount`
+- constant `const idEventDef EV_Weapon_UseAmmo`
+- constant `const idEventDef EV_Weapon_WeaponHolstered`
+- constant `const idEventDef EV_Weapon_WeaponLowering`
+- constant `const idEventDef EV_Weapon_WeaponOutOfAmmo`
+- constant `const idEventDef EV_Weapon_WeaponReady`
+- constant `const idEventDef EV_Weapon_WeaponReloading`
+- constant `const idEventDef EV_Weapon_WeaponRising`
+- cvar `g_flashlightConeScale "1"` width of the flashlight beam (1 = original, smaller = narrower); takes effect when the flashlight is (re)selected
+- cvar `g_flashlightLag "1"` how far the flashlight's beam lags behind the view (0 = glued to it, as in the original)
+- cvar `g_magazineScale "0.6667"` single player magazine size (1 = original, 0.6667 = shotgun 5 instead of 8); takes effect when a weapon is (re)selected
+- cvar `g_pistolDamageScale "1"` damage multiplier for the pistol (1 = original)
+- cvar `g_shotgunDamageScale "1"` damage multiplier for shotgun pellets (1 = original)
+- cvar `g_shotgunSpreadScale "1"` spread multiplier for shotgun pellets (1 = original, smaller = tighter)
+- method `ammo_t idWeapon::GetAmmoType( void ) const`
+- method `bool idWeapon::BloodSplat( float size )`
+- method `bool idWeapon::CanDrop( void ) const`
+- method `bool idWeapon::GetGlobalJointTransform( bool viewModel, const jointHandle_t jointHandle, idVec3 &offset, idMat3 &axis )` This returns the offset and axis of a weapon bone in world space, suitable for attaching models or lights
+- method `bool idWeapon::IsHolstered( void ) const`
+- method `bool idWeapon::IsReady( void ) const` idWeapon::isReady
+- method `bool idWeapon::IsReloading( void ) const`
+- method `bool idWeapon::ShowCrosshair( void ) const`
+- method `bool idWeapon::UpdateSkin( void )`
+- method `const char *idWeapon::Icon( void ) const` GUIs
+- method `idEntity *idWeapon::DropItem( const idVec3 &velocity, int activateDelay, int removeDelay, bool died )`
+- method `idWeapon::idWeapon( void )`
+- method `idWeapon::~idWeapon( void )`
+- method `int idWeapon::AmmoAvailable( void ) const`
+- method `int idWeapon::AmmoInClip( void ) const`
+- method `int idWeapon::ClipSize( void ) const`
+- method `int idWeapon::GetZoomFov( void )`
+- method `int idWeapon::LowAmmo( void ) const`
+- method `static ammo_t idWeapon::GetAmmoNumForName( const char *ammoname )` Ammo
+- method `static const char *idWeapon::GetAmmoNameForNum( ammo_t ammonum )`
+- method `static const char *idWeapon::GetAmmoPickupNameForNum( ammo_t ammonum )`
+- method `static idClass *idWeapon::CreateInstance( void )` class def
+- method `static void idWeapon::CacheWeapon( const char *weaponName )`
+- method `virtual bool idWeapon::ClientReceiveEvent( int event, int time, const idBitMsg &msg )`
+- method `virtual bool idWeapon::ShouldConstructScriptObjectAtSpawn( void ) const` Called during idEntity::Spawn to see if it should construct the script object or not. Overridden by subclasses that need to spawn the script object themselves.
+- method `virtual idThread *idWeapon::ConstructScriptObject( void )` Called during idEntity::Spawn. Calls the constructor on the script object. Can be overridden by subclasses when a thread doesn't need to be allocated.
+- method `virtual idTypeInfo *idWeapon::GetType( void ) const` class def
+- method `virtual void idWeapon::ClientPredictionThink( void )`
+- method `virtual void idWeapon::DeconstructScriptObject( void )` Called during idEntity::~idEntity. Calls the destructor on the script object. Can be overridden by subclasses when a thread doesn't need to be allocated. Not called during idGameLocal::MapShutdown.
+- method `virtual void idWeapon::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idWeapon::SetModel( const char *modelname )`
+- method `virtual void idWeapon::Think( void )` State control/player interface
+- method `virtual void idWeapon::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idWeapon::AlertMonsters( void )` flashlight
+- method `void idWeapon::BeginAttack( void )`
+- method `void idWeapon::Clear( void )` Weapon definition management
+- method `void idWeapon::EndAttack( void )`
+- method `void idWeapon::EnterCinematic( void )`
+- method `void idWeapon::Event_AddToClip( int amount )`
+- method `void idWeapon::Event_AllowDrop( int allow )`
+- method `void idWeapon::Event_AmmoAvailable( void )`
+- method `void idWeapon::Event_AmmoInClip( void )`
+- method `void idWeapon::Event_AnimDone( int channel, int blendFrames )`
+- method `void idWeapon::Event_AutoReload( void )`
+- method `void idWeapon::Event_Clear( void )` script events
+- method `void idWeapon::Event_ClipSize( void )`
+- method `void idWeapon::Event_CreateProjectile( void )`
+- method `void idWeapon::Event_EjectBrass( void )` Toss a shell model out from the breach if the bone is present
+- method `void idWeapon::Event_Flashlight( int enable )`
+- method `void idWeapon::Event_GetBlendFrames( int channel )`
+- method `void idWeapon::Event_GetLightParm( int parmnum )`
+- method `void idWeapon::Event_GetOwner( void )`
+- method `void idWeapon::Event_GetWorldModel( void )`
+- method `void idWeapon::Event_IsInvisible( void )`
+- method `void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float fuseOffset, float launchPower, float dmgPower )`
+- method `void idWeapon::Event_Melee( void )`
+- method `void idWeapon::Event_NetEndReload( void )`
+- method `void idWeapon::Event_NetReload( void )`
+- method `void idWeapon::Event_Next( void )`
+- method `void idWeapon::Event_PlayAnim( int channel, const char *animname )`
+- method `void idWeapon::Event_PlayCycle( int channel, const char *animname )`
+- method `void idWeapon::Event_SetBlendFrames( int channel, int blendFrames )`
+- method `void idWeapon::Event_SetLightParm( int parmnum, float value )`
+- method `void idWeapon::Event_SetLightParms( float parm0, float parm1, float parm2, float parm3 )`
+- method `void idWeapon::Event_SetSkin( const char *skinname )`
+- method `void idWeapon::Event_TotalAmmoCount( void )`
+- method `void idWeapon::Event_UseAmmo( int amount )`
+- method `void idWeapon::Event_WeaponHolstered( void )`
+- method `void idWeapon::Event_WeaponLowering( void )`
+- method `void idWeapon::Event_WeaponOutOfAmmo( void )`
+- method `void idWeapon::Event_WeaponReady( void )`
+- method `void idWeapon::Event_WeaponReloading( void )`
+- method `void idWeapon::Event_WeaponRising( void )`
+- method `void idWeapon::Event_WeaponState( const char *statename, int blendFrames )`
+- method `void idWeapon::ExitCinematic( void )`
+- method `void idWeapon::GetWeaponAngleOffsets( int *average, float *scale, float *max )`
+- method `void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip )`
+- method `void idWeapon::GetWeaponTimeOffsets( float *time, float *scale )`
+- method `void idWeapon::HideWeapon( void )`
+- method `void idWeapon::HideWorldModel( void )`
+- method `void idWeapon::InitWorldModel( const idDeclEntityDef *def )` Visual presentation
+- method `void idWeapon::LowerWeapon( void )`
+- method `void idWeapon::MuzzleFlashLight( void )`
+- method `void idWeapon::MuzzleRise( idVec3 &origin, idMat3 &axis )` The machinegun and chaingun will incrementally back up as they are being fired
+- method `void idWeapon::NetCatchup( void )`
+- method `void idWeapon::OwnerDied( void )`
+- method `void idWeapon::PresentWeapon( bool showViewModel )` Visual presentation
+- method `void idWeapon::PutAway( void )`
+- method `void idWeapon::Raise( void )`
+- method `void idWeapon::RaiseWeapon( void )`
+- method `void idWeapon::Reload( void )` NOTE: this is only for impulse-triggered reload, auto reload is scripted
+- method `void idWeapon::ResetAmmoClip( void )`
+- method `void idWeapon::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idWeapon::Save( idSaveGame *savefile ) const` save games archives object for save game file
+- method `void idWeapon::SetOwner( idPlayer *owner )` Only called at player spawn time, not each weapon switch
+- method `void idWeapon::SetPushVelocity( const idVec3 &pushVelocity )`
+- method `void idWeapon::SetState( const char *statename, int blendFrames )`
+- method `void idWeapon::ShowWorldModel( void )`
+- method `void idWeapon::Spawn( void )` Init
+- method `void idWeapon::UpdateFlashLights( void )` A failing flashlight dims copies, so that the weapon's own colours come back by themselves.
+- method `void idWeapon::UpdateFlashPosition( void )`
+- method `void idWeapon::UpdateGUI( void )`
+- method `void idWeapon::UpdateNozzleFx( void )` idWeapon::UpdateNozzelFx
+- method `void idWeapon::UpdateScript( void )`
+- method `void idWeapon::WeaponStolen( void )`
+
+## neo/game/Weapon.h
+
+- enum `enum weaponStatus_t` Player Weapon
+- typedef `typedef enum weaponStatus_t weaponStatus_t` Player Weapon
+- typedef `typedef int ammo_t`
+- constant `WP_HOLSTERED = 3`
+- constant `WP_LOWERING = 5`
+- constant `WP_OUTOFAMMO = 1`
+- constant `WP_READY = 0`
+- constant `WP_RELOAD = 2`
+- constant `WP_RISING = 4`
+- constant `static const int AMMO_NUMTYPES`
+- constant `static const int LIGHTID_VIEW_MUZZLE_FLASH`
+- constant `static const int LIGHTID_WORLD_MUZZLE_FLASH`
+- class `class idWeapon : idAnimatedEntity`
+- method `bool idWeapon::IsLightOn( void ) const` Horror Director
+- method `bool idWeapon::IsLinked( void )`
+- method `bool idWeapon::IsWorldModelReady( void )`
+- method `idPlayer *idWeapon::GetOwner( void )`
+- method `void idWeapon::Event_SetWeaponStatus( float newStatus )`
+- method `void idWeapon::SetLightFailure( float brightness )` 1 = burns normally. Not saved
+- variable `static idEventFunc<idWeapon>[] idWeapon::eventCallbacks`
+- variable `static idTypeInfo idWeapon::Type`
+- member `ammo_t idWeapon::ammoType` ammo management
+- member `bool idWeapon::allowDrop`
+- member `bool idWeapon::continuousSmoke` if smoke is continuous ( chainsaw )
+- member `bool idWeapon::disabled`
+- member `bool idWeapon::hasBloodSplat` effects
+- member `bool idWeapon::hide`
+- member `bool idWeapon::isFiring` a projectile is launched mp client
+- member `bool idWeapon::isLinked`
+- member `bool idWeapon::lightOn`
+- member `bool idWeapon::nozzleFx` nozzle effects does this use nozzle effects ( parm5 at rest, parm6 firing )
+- member `bool idWeapon::powerAmmo` true if the clip reduction is a factor of the power setting when
+- member `bool idWeapon::silent_fire`
+- member `const idDeclEntityDef *idWeapon::meleeDef`
+- member `const idDeclEntityDef *idWeapon::weaponDef` weapon definition we maintain local copies of the projectile and brass dictionaries so they do not have to be copied across the DLL boundary when entities are spawned
+- member `const idDeclParticle *idWeapon::strikeSmoke` striking something in melee
+- member `const idDeclParticle *idWeapon::weaponSmoke` new style muzzle smokes null if it doesn't smoke
+- member `const idMaterial *idWeapon::nozzleGlowShader` shader for glow light
+- member `const idSoundShader *idWeapon::sndHum` sound
+- member `float idWeapon::hideDistance`
+- member `float idWeapon::hideEnd`
+- member `float idWeapon::hideOffset`
+- member `float idWeapon::hideStart`
+- member `float idWeapon::lightFailure` Horror Director
+- member `float idWeapon::meleeDistance`
+- member `float idWeapon::nozzleGlowRadius` radius of glow light
+- member `float idWeapon::weaponAngleOffsetMax`
+- member `float idWeapon::weaponAngleOffsetScale`
+- member `float idWeapon::weaponOffsetScale`
+- member `float idWeapon::weaponOffsetTime`
+- member `idAngles idWeapon::muzzle_kick_angles`
+- member `idDict idWeapon::brassDict`
+- member `idDict idWeapon::projectileDict`
+- member `idEntity *idWeapon::projectileEnt` precreated projectile
+- member `idEntityPtr<idAnimatedEntity> idWeapon::worldModel`
+- member `idMat3 idWeapon::muzzleAxis`
+- member `idMat3 idWeapon::playerViewAxis`
+- member `idMat3 idWeapon::strikeAxis` axis of last melee strike
+- member `idMat3 idWeapon::viewWeaponAxis`
+- member `idPlayer *idWeapon::owner`
+- member `idQuat idWeapon::flashLagQuat` not saved
+- member `idScriptBool idWeapon::WEAPON_ATTACK` script control
+- member `idScriptBool idWeapon::WEAPON_LOWERWEAPON`
+- member `idScriptBool idWeapon::WEAPON_NETENDRELOAD`
+- member `idScriptBool idWeapon::WEAPON_NETFIRING`
+- member `idScriptBool idWeapon::WEAPON_NETRELOAD`
+- member `idScriptBool idWeapon::WEAPON_RAISEWEAPON`
+- member `idScriptBool idWeapon::WEAPON_RELOAD`
+- member `idStr idWeapon::icon`
+- member `idStr idWeapon::idealState`
+- member `idStr idWeapon::meleeDefName`
+- member `idStr idWeapon::state`
+- member `idThread *idWeapon::thread`
+- member `idVec3 idWeapon::flashColor`
+- member `idVec3 idWeapon::muzzleOrigin` the muzzle bone's position, used for launching projectiles and trailing smoke
+- member `idVec3 idWeapon::muzzle_kick_offset`
+- member `idVec3 idWeapon::nozzleGlowColor` color of the nozzle glow
+- member `idVec3 idWeapon::playerViewOrigin` these are the player render view parms, which include bobbing
+- member `idVec3 idWeapon::pushVelocity`
+- member `idVec3 idWeapon::strikePos` position of last melee strike
+- member `idVec3 idWeapon::viewWeaponOrigin` the view weapon render entity parms
+- member `int idWeapon::ammoClip`
+- member `int idWeapon::ammoRequired` amount of ammo to use each shot.  0 means weapon doesn't need ammo.
+- member `int idWeapon::animBlendFrames`
+- member `int idWeapon::animDoneTime`
+- member `int idWeapon::berserk`
+- member `int idWeapon::brassDelay`
+- member `int idWeapon::clipSize` 0 means no reload
+- member `int idWeapon::flashLagTime`
+- member `int idWeapon::flashTime`
+- member `int idWeapon::guiLightHandle`
+- member `int idWeapon::hideStartTime`
+- member `int idWeapon::hideTime` hiding (for GUIs and NPCs)
+- member `int idWeapon::kick_endtime` weapon kick
+- member `int idWeapon::lastAttack` last time an attack occured
+- member `int idWeapon::lowAmmo` if ammo in clip hits this threshold, snd_
+- member `int idWeapon::muzzleFlashEnd`
+- member `int idWeapon::muzzleFlashHandle`
+- member `int idWeapon::muzzle_kick_maxtime`
+- member `int idWeapon::muzzle_kick_time`
+- member `int idWeapon::nextStrikeFx` used for sound and decal ( may use for strike smoke too )
+- member `int idWeapon::nozzleFxFade` this also assumes a nozzle light atm time it takes to fade between the effects
+- member `int idWeapon::nozzleGlowHandle` handle for nozzle light
+- member `int idWeapon::strikeSmokeStartTime` timing
+- member `int idWeapon::weaponAngleOffsetAverages` weighting for viewmodel angles
+- member `int idWeapon::weaponSmokeStartTime` set to gameLocal.time every weapon fire
+- member `int idWeapon::worldMuzzleFlashHandle`
+- member `int idWeapon::zoomFov` zoom variable zoom fov per weapon
+- member `jointHandle_t idWeapon::barrelJointView` joints from models
+- member `jointHandle_t idWeapon::barrelJointWorld`
+- member `jointHandle_t idWeapon::ejectJointView`
+- member `jointHandle_t idWeapon::ejectJointWorld`
+- member `jointHandle_t idWeapon::flashJointView`
+- member `jointHandle_t idWeapon::flashJointWorld`
+- member `jointHandle_t idWeapon::guiLightJointView`
+- member `jointHandle_t idWeapon::ventLightJointView`
+- member `renderLight_t idWeapon::guiLight` view weapon gui light
+- member `renderLight_t idWeapon::muzzleFlash` muzzle flash positioned on view weapon bone
+- member `renderLight_t idWeapon::nozzleGlow` nozzle light
+- member `renderLight_t idWeapon::worldMuzzleFlash` positioned on world weapon bone
+- member `weaponStatus_t idWeapon::status`
+- constant `idWeapon::EVENT_CHANGESKIN = 4`
+- constant `idWeapon::EVENT_ENDRELOAD = 3`
+- constant `idWeapon::EVENT_MAXEVENTS = 5`
+- constant `idWeapon::EVENT_RELOAD = 2`
+
+## neo/game/WorldSpawn.cpp
+
+- method `idWorldspawn::~idWorldspawn( void )`
+- method `static idClass *idWorldspawn::CreateInstance( void )` idWorldspawn Worldspawn class. Each map has one worldspawn which handles global spawnargs. Every map should have exactly one worldspawn.
+- method `virtual idTypeInfo *idWorldspawn::GetType( void ) const` idWorldspawn Worldspawn class. Each map has one worldspawn which handles global spawnargs. Every map should have exactly one worldspawn.
+- method `void idWorldspawn::Event_Remove( void )`
+- method `void idWorldspawn::Restore( idRestoreGame *savefile )`
+- method `void idWorldspawn::Save( idRestoreGame *savefile )`
+- method `void idWorldspawn::Spawn( void )`
+
+## neo/game/WorldSpawn.h
+
+- class `class idWorldspawn : idEntity` World entity.
+- variable `static idEventFunc<idWorldspawn>[] idWorldspawn::eventCallbacks`
+- variable `static idTypeInfo idWorldspawn::Type`

@@ -1,0 +1,38 @@
+# Words that mean about the same, one group per line. A search for one of them finds the others too.
+glass window pane shatter fracture brittle shard crack
+debris gib piece chunk fragment
+destroy destruct break smash explode burst
+door gate mover lift elevator
+bend deform dent lattice buckle
+soft tetra tetrahedra cloth flesh squash
+gore wound tear carve cut slash bullet hole
+blood bleed splat stain
+gut intestine organ sinew tendon
+decal mark overlay projected
+smoke gas fog volumetric mist
+fire flame ember spark burn
+particle emitter effect fx
+water liquid fluid wet
+light lamp glow muzzle flash
+shadow occlusion
+reflect mirror gloss
+bounce gi irradiance probe indirect
+sound audio acoustic reverb echo doppler
+music voice speech lip
+physics rigid collide collision trace clip
+ragdoll af articulated corpse
+joint bone skeleton skin pose
+ik leg foot elbow knee
+rotate rotation turn quat axis
+interpolate lerp blend smooth curve
+random noise hash
+sort search find lookup
+thread job worker task parallel atomic
+memory alloc heap pool cache
+file pak pk4 path directory
+image texture mipmap ktx dds
+model mesh surface triangle vertex
+menu gui window screen hud
+monster ai enemy zombie path
+weapon gun ammo magazine projectile
+save restore load snapshot

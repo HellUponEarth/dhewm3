@@ -54,7 +54,7 @@ typedef struct {
 
 // a listening point
 typedef struct {
-	idVec3					origin;					// Doom units
+	idVec3							origin;	// Doom units
 	idAcousticArray<waveRun_t> *	runs;
 	idAcousticArray<waveCell_t> *	results;
 } waveProbe_t;
@@ -184,6 +184,16 @@ typedef struct {
 	idAcousticArray<float>		sights;				// squared distance of the cells in sight
 	double						updates;			// points times steps, to measure the speed
 } waveScratch_t;
+
+/*
+===============================================================================
+
+	idAcousticWaveBaker
+
+	Works out the waves of a level: Prepare() once, then BakeProbe() for each listening point, on any thread.
+
+===============================================================================
+*/
 
 class idAcousticWaveBaker {
 public:

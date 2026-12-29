@@ -1,0 +1,671 @@
+# framework-async
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/framework/async/AsyncClient.cpp
+
+- constant `const int EMPTY_RESEND_TIME`
+- constant `const int PREDICTION_FAST_ADJUST`
+- constant `const int SETUP_CONNECTION_RESEND_TIME`
+- method `bool idAsyncClient::CheckTimeout( void )`
+- method `bool idAsyncClient::InitPort( void )`
+- method `bool idAsyncClient::SendAuthCheck( const char *cdkey, const char *xpkey )` pass NULL for the keys you don't care to auth for returns false if internet link doesn't appear to be available
+- method `bool idAsyncClient::ValidatePureServerChecksums( const netadr_t from, const idBitMsg &msg )`
+- method `const char *idAsyncClient::HandleGuiCommandInternal( const char *cmd )`
+- method `float idAsyncClient::GetIncomingCompression( void ) const`
+- method `float idAsyncClient::GetIncomingPacketLoss( void ) const`
+- method `float idAsyncClient::GetOutgoingCompression( void ) const`
+- method `idAsyncClient::idAsyncClient( void )`
+- method `int idAsyncClient::GetDownloadRequest( const int[128] checksums, int count )`
+- method `int idAsyncClient::GetIncomingRate( void ) const`
+- method `int idAsyncClient::GetOutgoingRate( void ) const`
+- method `int idAsyncClient::GetPrediction( void ) const`
+- method `int idAsyncClient::GetTimeSinceLastPacket( void ) const`
+- method `int idAsyncClient::UpdateTime( int clamp )`
+- method `static const char *idAsyncClient::HandleGuiCommand( const char *cmd )`
+- method `void idAsyncClient::Clear( void )`
+- method `void idAsyncClient::ClearPendingPackets( void )`
+- method `void idAsyncClient::ClearServers( void )`
+- method `void idAsyncClient::ClosePort( void )`
+- method `void idAsyncClient::ConnectToServer( const char *address )`
+- method `void idAsyncClient::ConnectToServer( const netadr_t adr )`
+- method `void idAsyncClient::ConnectionlessMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncClient::DisconnectFromServer( void )`
+- method `void idAsyncClient::DuplicateUsercmds( int frame, int time )`
+- method `void idAsyncClient::GetLANServers( void )`
+- method `void idAsyncClient::GetNETServers( void )`
+- method `void idAsyncClient::GetServerInfo( const char *address )`
+- method `void idAsyncClient::GetServerInfo( const netadr_t adr )`
+- method `void idAsyncClient::HandleDownloads( void )`
+- method `void idAsyncClient::Idle( void )`
+- method `void idAsyncClient::InitGame( int serverGameInitId, int serverGameFrame, int serverGameTime, const idDict &serverSI )`
+- method `void idAsyncClient::ListServers( void )`
+- method `void idAsyncClient::PacifierUpdate( void )`
+- method `void idAsyncClient::ProcessAuthKeyMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncClient::ProcessChallengeResponseMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncClient::ProcessConnectResponseMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncClient::ProcessDisconnectMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncClient::ProcessDownloadInfoMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncClient::ProcessInfoResponseMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncClient::ProcessMessage( const netadr_t from, idBitMsg &msg )`
+- method `void idAsyncClient::ProcessPrintMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncClient::ProcessPureMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncClient::ProcessReliableMessagePure( const idBitMsg &msg )`
+- method `void idAsyncClient::ProcessReliableServerMessages( void )`
+- method `void idAsyncClient::ProcessServersListMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncClient::ProcessUnreliableServerMessage( const idBitMsg &msg )`
+- method `void idAsyncClient::ProcessVersionMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncClient::ReadLocalizedServerString( const idBitMsg &msg, char *out, int maxLen )`
+- method `void idAsyncClient::Reconnect( void )`
+- method `void idAsyncClient::RemoteConsole( const char *command )`
+- method `void idAsyncClient::RunFrame( void )`
+- method `void idAsyncClient::SendEmptyToServer( bool force, bool mapLoad )`
+- method `void idAsyncClient::SendPingResponseToServer( int time )`
+- method `void idAsyncClient::SendReliableGameMessage( const idBitMsg &msg )`
+- method `void idAsyncClient::SendUserInfoToServer( void )`
+- method `void idAsyncClient::SendUsercmdsToServer( void )`
+- method `void idAsyncClient::SendVersionCheck( bool fromMenu )`
+- method `void idAsyncClient::SendVersionDLUpdate( int state )` sending those packets is not strictly necessary. just a way to tell the update server about what is going on. allows the update server to have a more precise view of the overall network load for the updates
+- method `void idAsyncClient::SetupConnection( void )`
+- method `void idAsyncClient::Shutdown( void )`
+
+## neo/framework/async/AsyncClient.h
+
+- enum `enum authBadKeyStatus_t`
+- enum `enum authKeyMsg_t`
+- enum `enum clientState_t` Network Client for asynchronous networking.
+- enum `enum clientUpdateState_t`
+- typedef `typedef enum authBadKeyStatus_t authBadKeyStatus_t`
+- typedef `typedef enum authKeyMsg_t authKeyMsg_t`
+- typedef `typedef enum clientState_t clientState_t` Network Client for asynchronous networking.
+- typedef `typedef enum clientUpdateState_t clientUpdateState_t`
+- typedef `typedef struct pakDlEntry_t pakDlEntry_t`
+- constant `AUTHKEY_BADKEY = 0`
+- constant `AUTHKEY_BAD_BANNED = 1`
+- constant `AUTHKEY_BAD_INUSE = 2`
+- constant `AUTHKEY_BAD_INVALID = 0`
+- constant `AUTHKEY_BAD_MSG = 3`
+- constant `AUTHKEY_GUID = 1`
+- constant `CS_CHALLENGING = 2`
+- constant `CS_CONNECTED = 4`
+- constant `CS_CONNECTING = 3`
+- constant `CS_DISCONNECTED = 0`
+- constant `CS_INGAME = 5`
+- constant `CS_PURERESTART = 1`
+- constant `UPDATE_DLING = 3`
+- constant `UPDATE_DONE = 4`
+- constant `UPDATE_NONE = 0`
+- constant `UPDATE_READY = 2`
+- constant `UPDATE_SENT = 1`
+- class `class idAsyncClient`
+- method `bool idAsyncClient::IsActive( void ) const`
+- method `bool idAsyncClient::IsPortInitialized( void )`
+- method `int idAsyncClient::GetLocalClientNum( void ) const`
+- method `int idAsyncClient::GetPredictedFrames( void ) const`
+- member `backgroundDownload_t idAsyncClient::backgroundDownload`
+- member `bool idAsyncClient::active` true if client is active
+- member `bool idAsyncClient::showUpdateMessage`
+- member `bool idAsyncClient::updateDirectDownload`
+- member `clientState_t idAsyncClient::clientState` client state
+- member `clientUpdateState_t idAsyncClient::updateState`
+- member `dlMime_t idAsyncClient::updateMime`
+- member `idList<pakDlEntry_t> idAsyncClient::dlList` list of paks to download, with url and name
+- member `idMsgChannel idAsyncClient::channel` message channel to server
+- member `idPort idAsyncClient::clientPort` UDP port
+- member `idServerScan idAsyncClient::serverList`
+- member `idStr idAsyncClient::updateFallback`
+- member `idStr idAsyncClient::updateFile`
+- member `idStr idAsyncClient::updateMSG`
+- member `idStr idAsyncClient::updateURL`
+- member `idUserInterface *idAsyncClient::guiNetMenu`
+- member `int idAsyncClient::clientDataChecksum` checksum of the data used by the client
+- member `int idAsyncClient::clientId` client identification
+- member `int idAsyncClient::clientNum` client number on server
+- member `int idAsyncClient::clientPredictTime` prediction time used to send user commands
+- member `int idAsyncClient::clientPrediction` how far the client predicts ahead
+- member `int idAsyncClient::clientTime` client local time
+- member `int idAsyncClient::currentDlSize`
+- member `int idAsyncClient::dlCount` total number of paks we request download for ( including the game pak )
+- member `int idAsyncClient::dlRequest` randomized number to keep track of the requests
+- member `int idAsyncClient::dlnow`
+- member `int idAsyncClient::dltotal`
+- member `int idAsyncClient::gameFrame` local game frame
+- member `int idAsyncClient::gameInitId` game initialization identification
+- member `int idAsyncClient::gameTime` local game time
+- member `int idAsyncClient::gameTimeResidual` left over time from previous frame
+- member `int idAsyncClient::lastConnectTime` last time a connect message was sent
+- member `int idAsyncClient::lastEmptyTime` last time an empty message was sent
+- member `int idAsyncClient::lastFrameDelta`
+- member `int idAsyncClient::lastPacketTime` last time a packet was received from the server
+- member `int idAsyncClient::lastRconTime` when last rcon emitted
+- member `int idAsyncClient::lastSnapshotTime` last time a snapshot was received
+- member `int idAsyncClient::realTime` absolute time
+- member `int idAsyncClient::serverChallenge` challenge from server
+- member `int idAsyncClient::serverId` server identification
+- member `int idAsyncClient::serverMessageSequence` sequence number of last server message
+- member `int idAsyncClient::snapshotGameFrame` game frame number of the last received snapshot
+- member `int idAsyncClient::snapshotGameTime` game time of the last received snapshot
+- member `int idAsyncClient::snapshotSequence` sequence number of the last received snapshot
+- member `int idAsyncClient::totalDlSize` for partial progress stuff
+- member `int idAsyncClient::updateSentTime`
+- member `int[128] idAsyncClient::dlChecksums` 0-terminated, first element is the game pak checksum or 0
+- member `netadr_t idAsyncClient::lastRconAddress` last rcon address we emitted to
+- member `netadr_t idAsyncClient::serverAddress` IP address of server
+- member `usercmd_t[256][32] idAsyncClient::userCmds`
+- struct `struct pakDlEntry_t`
+- member `idStr pakDlEntry_t::filename`
+- member `idStr pakDlEntry_t::url`
+- member `int pakDlEntry_t::checksum`
+- member `int pakDlEntry_t::size`
+
+## neo/framework/async/AsyncNetwork.cpp
+
+- command `LANScan = GetLANServers_f` scans LAN for servers
+- command `checkNewVersion = CheckNewVersion_f` check if a new version of the game is available
+- command `connect = Connect_f` connects to a server
+- command `heartbeat = Heartbeat_f` send a heartbeat to the the master servers
+- command `kick = Kick_f` kick a client by connection number
+- command `listServers = ListServers_f` lists scanned servers
+- command `nextMap = NextMap_f` loads the next map on the server
+- command `rcon = RemoteConsole_f` sends remote console command to server
+- command `reconnect = Reconnect_f` reconnect to the last server we tried to connect to
+- command `serverInfo = GetServerInfo_f` shows server info
+- command `spawnServer = SpawnServer_f` spawns a server
+- command `updateUI = UpdateUI_f` internal - cause a sync down of game-modified userinfo
+- method `idAsyncNetwork::idAsyncNetwork( void )`
+- method `static bool idAsyncNetwork::DuplicateUsercmd( const usercmd_t &previousUserCmd, usercmd_t &currentUserCmd, int frame, int time )`
+- method `static bool idAsyncNetwork::GetMasterAddress( int index, netadr_t &adr )` returns true if the corresponding master is set to something (and could be resolved)
+- method `static bool idAsyncNetwork::IsSafeDownloadPath( const char *path )` Download file names come from the server and get appended to fs_savepath. Only accept a plain relative path to a .pk4 inside a game directory, so a malicious server cannot write files anywhere else on the client's disk.
+- method `static bool idAsyncNetwork::IsSafeGameDirName( const char *name )` fs_game / fs_game_base values can be pushed by a server. They are used to build file system and game library paths, so restrict them to a single directory name.
+- method `static bool idAsyncNetwork::IsSafeRedirectURL( const char *url )` Only allow web links when a server asks the client to open a download page, never file:// or other local handlers.
+- method `static bool idAsyncNetwork::UsercmdInputChanged( const usercmd_t &previousUserCmd, const usercmd_t &currentUserCmd )`
+- method `static idStr idAsyncNetwork::SanitizeCommandArg( const char *text )` Names and reasons sent over the network get embedded into console command text ( e.g. addChatLine "name reason" ). Strip anything that could close the quoted argument or start a new command, so a remote peer can never inject commands.
+- method `static netadr_t idAsyncNetwork::GetMasterAddress( void )` get the hardcoded idnet master, equivalent to GetMasterAddress( 0, .. )
+- method `static void idAsyncNetwork::BuildInvalidKeyMsg( idStr &msg, bool[2] valid )` same message used for offline check and network reply
+- method `static void idAsyncNetwork::CheckNewVersion_f( const idCmdArgs &args )`
+- method `static void idAsyncNetwork::Connect_f( const idCmdArgs &args )`
+- method `static void idAsyncNetwork::ExecuteSessionCommand( const char *sessCmd )`
+- method `static void idAsyncNetwork::GetLANServers_f( const idCmdArgs &args )`
+- method `static void idAsyncNetwork::GetNETServers( void )`
+- method `static void idAsyncNetwork::GetServerInfo_f( const idCmdArgs &args )`
+- method `static void idAsyncNetwork::Heartbeat_f( const idCmdArgs &args )`
+- method `static void idAsyncNetwork::Init( void )`
+- method `static void idAsyncNetwork::Kick_f( const idCmdArgs &args )`
+- method `static void idAsyncNetwork::ListServers_f( const idCmdArgs &args )`
+- method `static void idAsyncNetwork::NextMap_f( const idCmdArgs &args )`
+- method `static void idAsyncNetwork::ReadUserCmdDelta( const idBitMsg &msg, usercmd_t &cmd, const usercmd_t *base )`
+- method `static void idAsyncNetwork::Reconnect_f( const idCmdArgs &args )`
+- method `static void idAsyncNetwork::RemoteConsole_f( const idCmdArgs &args )`
+- method `static void idAsyncNetwork::RunFrame( void )`
+- method `static void idAsyncNetwork::SetCVarsFromNetworkDict( const idDict &dict, int requiredFlags )` idCVarSystem::SetCVarsFromDict sets any cvar named in the dictionary, with force, even read-only or init ones. When the dictionary comes from a server only cvars carrying the expected flag ( user info / network synced ) may be changed.
+- method `static void idAsyncNetwork::Shutdown( void )`
+- method `static void idAsyncNetwork::SpawnServer_f( const idCmdArgs &args )`
+- method `static void idAsyncNetwork::UpdateUI_f( const idCmdArgs &args )`
+- method `static void idAsyncNetwork::WriteUserCmdDelta( idBitMsg &msg, const usercmd_t &cmd, const usercmd_t *base )`
+
+## neo/framework/async/AsyncNetwork.h
+
+- typedef `typedef struct master_s master_t`
+- constant `CLIENT_RELIABLE_MESSAGE_CLIENTINFO = 1`
+- constant `CLIENT_RELIABLE_MESSAGE_DISCONNECT = 3`
+- constant `CLIENT_RELIABLE_MESSAGE_GAME = 4`
+- constant `CLIENT_RELIABLE_MESSAGE_PRINT = 2`
+- constant `CLIENT_RELIABLE_MESSAGE_PURE = 0`
+- constant `CLIENT_UNRELIABLE_MESSAGE_EMPTY = 0`
+- constant `CLIENT_UNRELIABLE_MESSAGE_PINGRESPONSE = 1`
+- constant `CLIENT_UNRELIABLE_MESSAGE_USERCMD = 2`
+- constant `SERVER_DL_LIST = 2`
+- constant `SERVER_DL_NONE = 3`
+- constant `SERVER_DL_REDIRECT = 1`
+- constant `SERVER_PAK_END = 2`
+- constant `SERVER_PAK_NO = 0`
+- constant `SERVER_PAK_YES = 1`
+- constant `SERVER_PRINT_BADCHALLENGE = 4`
+- constant `SERVER_PRINT_BADPROTOCOL = 1`
+- constant `SERVER_PRINT_GAMEDENY = 3`
+- constant `SERVER_PRINT_MISC = 0`
+- constant `SERVER_PRINT_RCON = 2`
+- constant `SERVER_RELIABLE_MESSAGE_APPLYSNAPSHOT = 6`
+- constant `SERVER_RELIABLE_MESSAGE_CLIENTINFO = 2`
+- constant `SERVER_RELIABLE_MESSAGE_DISCONNECT = 5`
+- constant `SERVER_RELIABLE_MESSAGE_ENTERGAME = 8`
+- constant `SERVER_RELIABLE_MESSAGE_GAME = 7`
+- constant `SERVER_RELIABLE_MESSAGE_PRINT = 4`
+- constant `SERVER_RELIABLE_MESSAGE_PURE = 0`
+- constant `SERVER_RELIABLE_MESSAGE_RELOAD = 1`
+- constant `SERVER_RELIABLE_MESSAGE_SYNCEDCVARS = 3`
+- constant `SERVER_UNRELIABLE_MESSAGE_EMPTY = 0`
+- constant `SERVER_UNRELIABLE_MESSAGE_GAMEINIT = 2`
+- constant `SERVER_UNRELIABLE_MESSAGE_PING = 1`
+- constant `SERVER_UNRELIABLE_MESSAGE_SNAPSHOT = 3`
+- class `class idAsyncNetwork`
+- method `static bool idAsyncNetwork::IsActive( void )`
+- variable `static idAsyncClient idAsyncNetwork::client`
+- variable `static idAsyncServer idAsyncNetwork::server`
+- variable `static idCVar idAsyncNetwork::LANServer` LAN mode
+- variable `static idCVar idAsyncNetwork::allowCheats` allow cheats
+- variable `static idCVar idAsyncNetwork::clientDownload` preferred download policy
+- variable `static idCVar idAsyncNetwork::clientMaxPrediction` max milliseconds into the future a client can run prediction
+- variable `static idCVar idAsyncNetwork::clientMaxRate` maximum rate from server requested by client
+- variable `static idCVar idAsyncNetwork::clientPrediction` how many additional milliseconds the clients runs ahead
+- variable `static idCVar idAsyncNetwork::clientRemoteConsoleAddress` remote console address
+- variable `static idCVar idAsyncNetwork::clientRemoteConsolePassword` remote console password
+- variable `static idCVar idAsyncNetwork::clientServerTimeout` time out in seconds for server
+- variable `static idCVar idAsyncNetwork::clientUsercmdBackup` how many usercmds the client sends from previous frames
+- variable `static idCVar idAsyncNetwork::idleServer` serverinfo reply, indicates all clients are idle
+- variable `static idCVar idAsyncNetwork::master0` idnet master server
+- variable `static idCVar idAsyncNetwork::master1` 1st master server
+- variable `static idCVar idAsyncNetwork::master2` 2nd master server
+- variable `static idCVar idAsyncNetwork::master3` 3rd master server
+- variable `static idCVar idAsyncNetwork::master4` 4th master server
+- variable `static idCVar idAsyncNetwork::serverAllowServerMod` let a pure server start with a different game code than what is referenced in game code
+- variable `static idCVar idAsyncNetwork::serverClientTimeout` time out in seconds for connected clients
+- variable `static idCVar idAsyncNetwork::serverDedicated` if set run a dedicated server
+- variable `static idCVar idAsyncNetwork::serverDrawClient` the server draws the view of this client
+- variable `static idCVar idAsyncNetwork::serverMaxClientRate` maximum outgoing rate to clients
+- variable `static idCVar idAsyncNetwork::serverMaxUsercmdRelay` maximum number of usercmds relayed to other clients
+- variable `static idCVar idAsyncNetwork::serverReloadEngine` reload engine on map change instead of growing the referenced paks
+- variable `static idCVar idAsyncNetwork::serverRemoteConsolePassword` remote console password
+- variable `static idCVar idAsyncNetwork::serverSnapshotDelay` number of milliseconds between snapshots
+- variable `static idCVar idAsyncNetwork::serverZombieTimeout` time out in seconds for zombie clients
+- variable `static idCVar idAsyncNetwork::verbose` verbose output
+- variable `static int idAsyncNetwork::realTime`
+- variable `static master_t[5] idAsyncNetwork::masters` master1 etc.
+- struct `struct master_s`
+- member `bool master_s::resolved`
+- member `idCVar *master_s::var`
+- member `netadr_t master_s::address`
+
+## neo/framework/async/AsyncServer.cpp
+
+- typedef `typedef struct rconFailure_s rconFailure_t`
+- function `static rconFailure_t *RCon_FindFailureSlot( const netadr_t from, int now, bool create )`
+- function `void RConRedirect( const char *string )`
+- variable `const char *[4] authReplyStr`
+- variable `const char *[5] authReplyMsg` must be kept in sync with authReplyMsg_t
+- variable `static rconFailure_t[32] rconFailures`
+- constant `const int EMPTY_RESEND_TIME`
+- constant `const int HEARTBEAT_MSEC`
+- constant `const int MIN_RECONNECT_TIME`
+- constant `const int NOINPUT_IDLE_TIME`
+- constant `const int PING_RESEND_TIME`
+- constant `static const int RCON_FAILURE_WINDOW_MSEC`
+- constant `static const int RCON_LOCKOUT_MSEC`
+- constant `static const int RCON_MAX_FAILURES`
+- constant `static const int RCON_MAX_TRACKED` rcon brute force protection. rcon passwords used to be checked without any limit, so a remote attacker could try thousands of passwords per second. Remember recent failures per IP and lock the address out for a while after a few wrong passwords.
+- method `bool idAsyncServer::ConnectionlessMessage( const netadr_t from, const idBitMsg &msg )`
+- method `bool idAsyncServer::InitPort( void )`
+- method `bool idAsyncServer::IsClientInGame( int clientNum ) const`
+- method `bool idAsyncServer::ProcessMessage( const netadr_t from, idBitMsg &msg )`
+- method `bool idAsyncServer::SendEmptyToClient( int clientNum, bool force )`
+- method `bool idAsyncServer::SendPingToClient( int clientNum )`
+- method `bool idAsyncServer::SendPureServerMessage( const netadr_t to )` returns false if no pure paks on the list
+- method `bool idAsyncServer::SendReliablePureToClient( int clientNum )`
+- method `bool idAsyncServer::SendSnapshotToClient( int clientNum )`
+- method `bool idAsyncServer::VerifyChecksumMessage( int clientNum, const netadr_t *from, const idBitMsg &msg, idStr &reply )` if from is NULL, clientNum is used for error messages
+- method `float idAsyncServer::GetClientIncomingCompression( int clientNum ) const`
+- method `float idAsyncServer::GetClientIncomingPacketLoss( int clientNum ) const`
+- method `float idAsyncServer::GetClientOutgoingCompression( int clientNum ) const`
+- method `idAsyncServer::idAsyncServer( void )`
+- method `int idAsyncServer::GetClientIncomingRate( int clientNum ) const`
+- method `int idAsyncServer::GetClientOutgoingRate( int clientNum ) const`
+- method `int idAsyncServer::GetClientPing( int clientNum ) const`
+- method `int idAsyncServer::GetClientPrediction( int clientNum ) const`
+- method `int idAsyncServer::GetClientTimeSinceLastInput( int clientNum ) const`
+- method `int idAsyncServer::GetClientTimeSinceLastPacket( int clientNum ) const`
+- method `int idAsyncServer::GetIncomingRate( void ) const`
+- method `int idAsyncServer::GetNumClients( void ) const`
+- method `int idAsyncServer::GetNumIdleClients( void ) const`
+- method `int idAsyncServer::GetOutgoingRate( void ) const`
+- method `int idAsyncServer::GetPort( void ) const`
+- method `int idAsyncServer::UpdateTime( int clamp )`
+- method `int idAsyncServer::ValidateChallenge( const netadr_t from, int challenge, int clientId )` returns -1 if validate failed
+- method `void idAsyncServer::BeginLocalClient( void )`
+- method `void idAsyncServer::CheckClientTimeouts( void )`
+- method `void idAsyncServer::ClearClient( int clientNum )`
+- method `void idAsyncServer::ClosePort( void )`
+- method `void idAsyncServer::DropClient( int clientNum, const char *reason )`
+- method `void idAsyncServer::DuplicateUsercmds( int frame, int time )`
+- method `void idAsyncServer::ExecuteMapChange( void )`
+- method `void idAsyncServer::GetAsyncStatsAvgMsg( idStr &msg )`
+- method `void idAsyncServer::InitClient( int clientNum, int clientId, int clientRate )`
+- method `void idAsyncServer::InitLocalClient( int clientNum )`
+- method `void idAsyncServer::Kill( void )`
+- method `void idAsyncServer::LocalClientInput( void )`
+- method `void idAsyncServer::LocalClientSendReliableMessage( const idBitMsg &msg )`
+- method `void idAsyncServer::MasterHeartbeat( bool force )`
+- method `void idAsyncServer::PacifierUpdate( void )`
+- method `void idAsyncServer::PrintLocalServerInfo( void )` see (client) "getInfo" -> (server) "infoResponse" -> (client)ProcessGetInfoMessage
+- method `void idAsyncServer::PrintOOB( const netadr_t to, int opcode, const char *string )`
+- method `void idAsyncServer::ProcessAuthMessage( const idBitMsg &msg )`
+- method `void idAsyncServer::ProcessChallengeMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncServer::ProcessConnectMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncServer::ProcessConnectionLessMessages( void )`
+- method `void idAsyncServer::ProcessDownloadRequestMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncServer::ProcessGetInfoMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncServer::ProcessPureMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncServer::ProcessReliableClientMessages( int clientNum )`
+- method `void idAsyncServer::ProcessReliablePure( int clientNum, const idBitMsg &msg )`
+- method `void idAsyncServer::ProcessRemoteConsoleMessage( const netadr_t from, const idBitMsg &msg )`
+- method `void idAsyncServer::ProcessUnreliableClientMessage( int clientNum, const idBitMsg &msg )`
+- method `void idAsyncServer::RemoteConsoleOutput( const char *string )`
+- method `void idAsyncServer::RunFrame( void )`
+- method `void idAsyncServer::SendApplySnapshotToClient( int clientNum, int sequence )`
+- method `void idAsyncServer::SendEnterGameToClient( int clientNum )`
+- method `void idAsyncServer::SendGameInitToClient( int clientNum )`
+- method `void idAsyncServer::SendReliableGameMessage( int clientNum, const idBitMsg &msg )`
+- method `void idAsyncServer::SendReliableGameMessageExcluding( int clientNum, const idBitMsg &msg )` idAsyncServer::LocalClientSendReliableMessageExcluding
+- method `void idAsyncServer::SendReliableMessage( int clientNum, const idBitMsg &msg )` checks for overflow and disconnects the faulty client
+- method `void idAsyncServer::SendSyncedCvarsBroadcast( const idDict &cvars )`
+- method `void idAsyncServer::SendSyncedCvarsToClient( int clientNum, const idDict &cvars )`
+- method `void idAsyncServer::SendUserInfoBroadcast( int userInfoNum, const idDict &info, bool sendToAll )`
+- method `void idAsyncServer::SendUserInfoToClient( int clientNum, int userInfoNum, const idDict &info )`
+- method `void idAsyncServer::Spawn( void )`
+- method `void idAsyncServer::UpdateAsyncStatsAvg( void )`
+- method `void idAsyncServer::UpdateUI( int clientNum )` if the game modifies userInfo, it will call this through command system we then need to get the info from the game, and broadcast to clients ( using DeltaDict and our current mapSpawnData as a base )
+- struct `struct rconFailure_s`
+- member `int rconFailure_s::failures`
+- member `int rconFailure_s::lastFailureTime`
+- member `int rconFailure_s::lockedUntil`
+- member `netadr_t rconFailure_s::address`
+
+## neo/framework/async/AsyncServer.h
+
+- enum `enum authReplyMsg_t` message from auth to be forwarded back to the client some are locally hardcoded to save space, auth has the possibility to send a custom reply
+- enum `enum authReply_t` states from the auth server, while the client is in CDK_WAIT
+- enum `enum authState_t` states for the server's authorization process
+- enum `enum serverClientState_t`
+- typedef `typedef enum authReplyMsg_t authReplyMsg_t` message from auth to be forwarded back to the client some are locally hardcoded to save space, auth has the possibility to send a custom reply
+- typedef `typedef enum authReply_t authReply_t` states from the auth server, while the client is in CDK_WAIT
+- typedef `typedef enum authState_t authState_t` states for the server's authorization process
+- typedef `typedef enum serverClientState_t serverClientState_t`
+- typedef `typedef struct challenge_s challenge_t`
+- typedef `typedef struct serverClient_s serverClient_t`
+- constant `AUTH_DENY = 3` denied - don't send me anything about this client anymore
+- constant `AUTH_MAXSTATES = 4`
+- constant `AUTH_NONE = 0` no reply yet
+- constant `AUTH_OK = 1` this client is good
+- constant `AUTH_REPLY_DENIED = 2` access denied
+- constant `AUTH_REPLY_MAXSTATES = 5`
+- constant `AUTH_REPLY_PRINT = 3` custom message
+- constant `AUTH_REPLY_SRVWAIT = 4` auth server replied and tells us he's working on it
+- constant `AUTH_REPLY_UNKNOWN = 1` client unknown to auth
+- constant `AUTH_REPLY_WAITING = 0` waiting on an initial reply from auth
+- constant `AUTH_WAIT = 2` wait - keep sending me srvAuth though
+- constant `CDK_MAXSTATES = 5`
+- constant `CDK_OK = 1` this is subject to timeout if we don't hear from auth or a permanent wait if auth said so
+- constant `CDK_ONLYLAN = 2`
+- constant `CDK_PUREOK = 4`
+- constant `CDK_PUREWAIT = 3`
+- constant `CDK_WAIT = 0` we are waiting for a confirm/deny from auth
+- constant `SCS_CONNECTED = 3` client is connected
+- constant `SCS_FREE = 0` can be reused for a new connection
+- constant `SCS_INGAME = 4` client is in the game
+- constant `SCS_PUREWAIT = 2` client needs to update it's pure checksums before we can go further
+- constant `SCS_ZOMBIE = 1` client has been disconnected, but don't reuse connection for a couple seconds
+- constant `const int AUTHORIZE_TIMEOUT` if we don't hear from authorize server, assume it is down
+- constant `const int MAX_CHALLENGES` is made large to prevent a denial of service attack that could cycle all of them out before legitimate users connected
+- struct `struct challenge_s`
+- member `authReplyMsg_t challenge_s::authReplyMsg` default auth messages
+- member `authReply_t challenge_s::authReply` cd key check replies
+- member `authState_t challenge_s::authState` local state regarding the client
+- member `bool challenge_s::connected` true if the client is connected
+- member `char[12] challenge_s::guid` guid
+- member `idStr challenge_s::authReplyPrint` custom msg
+- member `int challenge_s::challenge` challenge code
+- member `int challenge_s::clientId` client identification
+- member `int challenge_s::pingTime` time the challenge response was sent to client
+- member `int challenge_s::time` time the challenge was created
+- member `netadr_t challenge_s::address` client address
+- class `class idAsyncServer`
+- method `bool idAsyncServer::IsActive( void ) const`
+- method `int idAsyncServer::GetDelay( void ) const`
+- method `int idAsyncServer::GetLocalClientNum( void ) const`
+- member `bool idAsyncServer::active` true if server is active
+- member `bool idAsyncServer::noRconOutput` for default rcon response when command is silent
+- member `bool idAsyncServer::serverReloadingEngine` flip-flop to not loop over when net_serverReloadEngine is on
+- member `challenge_t[1024] idAsyncServer::challenges` to prevent invalid IPs from connecting
+- member `idPort idAsyncServer::serverPort` UDP port
+- member `int idAsyncServer::gameFrame` local game frame
+- member `int idAsyncServer::gameInitId` game initialization identification
+- member `int idAsyncServer::gameTime` local game time
+- member `int idAsyncServer::gameTimeResidual` left over time from previous frame
+- member `int idAsyncServer::lastAuthTime` global for auth server timeout
+- member `int idAsyncServer::localClientNum` local client on listen server
+- member `int idAsyncServer::nextAsyncStatsTime`
+- member `int idAsyncServer::nextHeartbeatTime`
+- member `int idAsyncServer::realTime` absolute time
+- member `int idAsyncServer::serverDataChecksum` checksum of the data used by the server
+- member `int idAsyncServer::serverId` server identification
+- member `int idAsyncServer::serverTime` local server time
+- member `int idAsyncServer::stats_average_sum`
+- member `int idAsyncServer::stats_current`
+- member `int idAsyncServer::stats_max`
+- member `int idAsyncServer::stats_max_index`
+- member `int[60] idAsyncServer::stats_outrate`
+- member `netadr_t idAsyncServer::rconAddress`
+- member `serverClient_t[32] idAsyncServer::clients` clients
+- member `usercmd_t[256][32] idAsyncServer::userCmds`
+- constant `static const int idAsyncServer::stats_numsamples` track the max outgoing rate over the last few secs to watch for spikes dependent on net_serverSnapshotDelay. 50ms, for a 3 seconds backlog -> 60 samples
+- struct `struct serverClient_s`
+- member `char[12] serverClient_s::guid` Even Balance - M. Quinn
+- member `idMsgChannel serverClient_s::channel`
+- member `int serverClient_s::acknowledgeSnapshotSequence`
+- member `int serverClient_s::clientAheadTime`
+- member `int serverClient_s::clientId`
+- member `int serverClient_s::clientPing`
+- member `int serverClient_s::clientPrediction`
+- member `int serverClient_s::clientRate`
+- member `int serverClient_s::gameFrame`
+- member `int serverClient_s::gameInitSequence`
+- member `int serverClient_s::gameTime`
+- member `int serverClient_s::lastConnectTime`
+- member `int serverClient_s::lastEmptyTime`
+- member `int serverClient_s::lastInputTime`
+- member `int serverClient_s::lastPacketTime`
+- member `int serverClient_s::lastPingTime`
+- member `int serverClient_s::lastSnapshotTime`
+- member `int serverClient_s::numDuplicatedUsercmds`
+- member `int serverClient_s::snapshotSequence`
+- member `serverClientState_t serverClient_s::clientState`
+
+## neo/framework/async/MsgChannel.cpp
+
+- macro `#define FRAGMENT_BIT`
+- macro `#define FRAGMENT_SIZE`
+- macro `#define MAX_PACKETLEN` packet header 2 bytes id 4 bytes outgoing sequence. high bit will be set if this is a fragmented message. 2 bytes optional fragment start byte if fragment bit is set. 2 bytes optional fragment length if fragment bit is set. if &lt; FRAGMENT_SIZE, this is the last fragment. If the id is -1, the packet should be handled as an out-of-band message instead of as part of the message channel. All ...
+- cvar `net_channelShowDrop "0"` show dropped packets
+- cvar `net_channelShowPackets "0"` show all packets
+- method `bool idMsgChannel::GetReliableMessage( idBitMsg &msg )` Returns true if a new reliable message is available and stores the message.
+- method `bool idMsgChannel::Process( const netadr_t from, int time, idBitMsg &msg, int &sequence )` Returns false if the message should not be processed due to being out of order or a fragment. msg must be large enough to hold MAX_MESSAGE_SIZE, because if this is the final fragment of a multi-part message, the entire thing will be copied out.
+- method `bool idMsgChannel::ReadMessageData( idBitMsg &out, const idBitMsg &msg )`
+- method `bool idMsgChannel::ReadyToSend( const int time ) const` Returns true if the channel is ready to send new data based on the maximum rate.
+- method `bool idMsgChannel::SendReliableMessage( const idBitMsg &msg )` Sends a reliable message, in order and without duplicates.
+- method `float idMsgChannel::GetIncomingPacketLoss( void ) const` Returns the average incoming packet loss over the last 5 seconds.
+- method `idMsgChannel::idMsgChannel( void )`
+- method `int idMsgChannel::SendMessage( idPort &port, const int time, const idBitMsg &msg )` Sends a message to a connection, fragmenting if necessary A 0 length will still generate a packet.
+- method `void idMsgChannel::ClearReliableMessages( void )` Removes any pending outgoing or incoming reliable messages.
+- method `void idMsgChannel::Init( const netadr_t adr, const int id )` Opens a channel to a remote system.
+- method `void idMsgChannel::ResetRate( void )`
+- method `void idMsgChannel::SendNextFragment( idPort &port, const int time )` Sends the next fragment if the last message was too large to send at once.
+- method `void idMsgChannel::Shutdown( void )`
+- method `void idMsgChannel::UpdateIncomingRate( const int time, const int size )`
+- method `void idMsgChannel::UpdateOutgoingRate( const int time, const int size )`
+- method `void idMsgChannel::UpdatePacketLoss( const int time, const int numReceived, const int numDropped )`
+- method `void idMsgChannel::WriteMessageData( idBitMsg &out, const idBitMsg &msg )`
+- method `bool idMsgQueue::Add( const byte *data, const int size )`
+- method `bool idMsgQueue::Get( byte *data, int &size )`
+- method `byte idMsgQueue::ReadByte( void )`
+- method `idMsgQueue::idMsgQueue( void )`
+- method `int idMsgQueue::GetSpaceLeft( void ) const`
+- method `int idMsgQueue::GetTotalSize( void ) const`
+- method `int idMsgQueue::ReadInt( void )`
+- method `int idMsgQueue::ReadShort( void )`
+- method `void idMsgQueue::CopyToBuffer( byte *buf ) const`
+- method `void idMsgQueue::Init( int sequence )`
+- method `void idMsgQueue::ReadData( byte *data, const int size )`
+- method `void idMsgQueue::WriteByte( byte b )`
+- method `void idMsgQueue::WriteData( const byte *data, const int size )`
+- method `void idMsgQueue::WriteInt( int l )`
+- method `void idMsgQueue::WriteShort( int s )`
+
+## neo/framework/async/MsgChannel.h
+
+- macro `#define CONNECTIONLESS_MESSAGE_ID` be fragmented into multiple packets id for connectionless messages
+- macro `#define CONNECTIONLESS_MESSAGE_ID_MASK` value to mask away connectionless message id
+- macro `#define MAX_MESSAGE_SIZE` Network channel. Handles message fragmentation and out of order / duplicate suppression. Unreliable messages are not garrenteed to arrive but when they do, they arrive in order and without duplicates. Reliable messages always arrive, and they also arrive in order without duplicates. Reliable messages piggy back on unreliable messages. As such an unreliable message stream is required for the ...
+- macro `#define MAX_MSG_QUEUE_SIZE` must be a power of 2
+- class `class idMsgChannel`
+- method `bool idMsgChannel::UnsentFragmentsLeft( void ) const` Returns true if there are unsent fragments left.
+- method `float idMsgChannel::GetIncomingCompression( void ) const` Returns the average incoming compression ratio over the last second.
+- method `float idMsgChannel::GetOutgoingCompression( void ) const` Returns the average outgoing compression ratio over the last second.
+- method `int idMsgChannel::GetIncomingRate( void ) const` Returns the average incoming rate over the last second.
+- method `int idMsgChannel::GetMaxOutgoingRate( void )` Gets the maximum outgoing rate.
+- method `int idMsgChannel::GetOutgoingRate( void ) const` Returns the average outgoing rate over the last second.
+- method `netadr_t idMsgChannel::GetRemoteAddress( void ) const` Returns the address of the entity at the other side of the channel.
+- method `void idMsgChannel::SetMaxOutgoingRate( int rate )` Sets the maximum outgoing rate.
+- member `bool idMsgChannel::unsentFragments` outgoing fragment buffer
+- member `byte[16384] idMsgChannel::fragmentBuffer`
+- member `byte[16384] idMsgChannel::unsentBuffer`
+- member `float idMsgChannel::incomingCompression`
+- member `float idMsgChannel::incomingDroppedPackets`
+- member `float idMsgChannel::incomingReceivedPackets` variables to keep track of the incoming packet loss
+- member `float idMsgChannel::outgoingCompression` variables to keep track of the compression ratio
+- member `idBitMsg idMsgChannel::unsentMsg`
+- member `idCompressor *idMsgChannel::compressor` compressor used for data compression
+- member `idMsgQueue idMsgChannel::reliableReceive`
+- member `idMsgQueue idMsgChannel::reliableSend` reliable messages
+- member `int idMsgChannel::fragmentLength`
+- member `int idMsgChannel::fragmentSequence` incoming fragment assembly buffer
+- member `int idMsgChannel::id` our identification used instead of port number
+- member `int idMsgChannel::incomingPacketLossTime`
+- member `int idMsgChannel::incomingRateBytes`
+- member `int idMsgChannel::incomingRateTime`
+- member `int idMsgChannel::incomingSequence`
+- member `int idMsgChannel::lastDataBytes` bytes left to send at last send time
+- member `int idMsgChannel::lastSendTime` variables to control the outgoing rate last time data was sent out
+- member `int idMsgChannel::maxRate` maximum number of bytes that may go out per second
+- member `int idMsgChannel::outgoingRateBytes`
+- member `int idMsgChannel::outgoingRateTime` variables to keep track of the rate
+- member `int idMsgChannel::outgoingSequence` sequencing variables
+- member `int idMsgChannel::unsentFragmentStart`
+- member `netadr_t idMsgChannel::remoteAddress` address of remote host
+- class `class idMsgQueue`
+- method `int idMsgQueue::GetFirst( void ) const`
+- method `int idMsgQueue::GetLast( void ) const`
+- member `byte[16384] idMsgQueue::buffer`
+- member `int idMsgQueue::endIndex` index pointing to the first byte after the last message
+- member `int idMsgQueue::first` sequence number of first message in queue
+- member `int idMsgQueue::last` sequence number of last message in queue
+- member `int idMsgQueue::startIndex` index pointing to the first byte of the first message
+
+## neo/framework/async/NetworkSystem.cpp
+
+- variable `idNetworkSystem networkSystemLocal`
+- method `virtual float idNetworkSystem::ClientGetIncomingPacketLoss( void )`
+- method `virtual float idNetworkSystem::ServerGetClientIncomingPacketLoss( int clientNum )`
+- method `virtual int idNetworkSystem::ClientGetIncomingRate( void )`
+- method `virtual int idNetworkSystem::ClientGetOutgoingRate( void )`
+- method `virtual int idNetworkSystem::ClientGetPrediction( void )`
+- method `virtual int idNetworkSystem::ClientGetTimeSinceLastPacket( void )`
+- method `virtual int idNetworkSystem::ServerGetClientIncomingRate( int clientNum )`
+- method `virtual int idNetworkSystem::ServerGetClientOutgoingRate( int clientNum )`
+- method `virtual int idNetworkSystem::ServerGetClientPing( int clientNum )`
+- method `virtual int idNetworkSystem::ServerGetClientPrediction( int clientNum )`
+- method `virtual int idNetworkSystem::ServerGetClientTimeSinceLastInput( int clientNum )`
+- method `virtual int idNetworkSystem::ServerGetClientTimeSinceLastPacket( int clientNum )`
+- method `virtual void idNetworkSystem::ClientSendReliableMessage( const idBitMsg &msg )`
+- method `virtual void idNetworkSystem::ServerSendReliableMessage( int clientNum, const idBitMsg &msg )`
+- method `virtual void idNetworkSystem::ServerSendReliableMessageExcluding( int clientNum, const idBitMsg &msg )`
+
+## neo/framework/async/NetworkSystem.h
+
+- variable `idNetworkSystem *networkSystem`
+- class `class idNetworkSystem` Network System.
+- method `idNetworkSystem::~idNetworkSystem( void )`
+
+## neo/framework/async/ServerScan.cpp
+
+- variable `const char *[6] l_gameTypes`
+- variable `static idServerScan *l_serverScan`
+- cvar `gui_filter_game "0"` Game filter
+- cvar `gui_filter_gameType "0"` Gametype filter
+- cvar `gui_filter_idle "0"` Idle servers filter
+- cvar `gui_filter_password "0"` Password filter
+- cvar `gui_filter_players "0"` Players filter
+- method `bool idServerScan::IsFiltered( const networkServer_t server )`
+- method `idServerScan::idServerScan( void )`
+- method `int idServerScan::GetChallenge( void )`
+- method `int idServerScan::InfoResponse( networkServer_t &server )`
+- method `static int idServerScan::Cmp( const int *a, const int *b )`
+- method `void idServerScan::AddServer( int id, const char *srv )` add an internet server - ( store a numeric id along with it )
+- method `void idServerScan::ApplyFilter( void )`
+- method `void idServerScan::Clear( void )` clear
+- method `void idServerScan::EmitGetInfo( netadr_t &serv )`
+- method `void idServerScan::EndServers( void )` we are done filling up the list of server entries
+- method `void idServerScan::GUIAdd( int id, const networkServer_t server )`
+- method `void idServerScan::GUIConfig( idUserInterface *pGUI, const char *name )`
+- method `void idServerScan::GUIUpdateSelected( void )` update the GUI fields with information about the currently selected server
+- method `void idServerScan::LocalClear( void )` we need to clear some internal data as well
+- method `void idServerScan::NetScan( void )` scan the current list of servers - used for refreshes and while receiving a fresh list
+- method `void idServerScan::RunFrame( void )` called each game frame. Updates the scanner state, takes care of ongoing scans
+- method `void idServerScan::SetSorting( serverSort_t sort )` there is an internal toggle, call twice with same sort to switch
+- method `void idServerScan::SetupLANScan( void )` prepare for a LAN scan. idAsyncClient does the network job (UDP broadcast), we do the storage
+- method `void idServerScan::Shutdown( void )`
+- method `void idServerScan::StartServers( bool timeout )` we are going to feed server entries to be pinged if timeout is true, use a timeout once we start AddServer to trigger EndServers and decide the scan is done
+
+## neo/framework/async/ServerScan.h
+
+- enum `enum serverSort_t`
+- typedef `typedef enum serverSort_t serverSort_t`
+- typedef `typedef struct inServer_t inServer_t` storage for incoming servers / server scan
+- typedef `typedef struct networkServer_t networkServer_t` the menu gui uses a hard-coded control type to display a list of network games
+- constant `SORT_GAME = 5`
+- constant `SORT_GAMETYPE = 3`
+- constant `SORT_MAP = 4`
+- constant `SORT_PING = 0`
+- constant `SORT_PLAYERS = 2`
+- constant `SORT_SERVERNAME = 1`
+- class `class idServerScan : idList<networkServer_t>`
+- enum `enum idServerScan::scan_state_t`
+- typedef `typedef enum scan_state_t idServerScan::scan_state_t`
+- method `scan_state_t idServerScan::GetState( void )`
+- method `void idServerScan::SetState( scan_state_t )`
+- member `bool idServerScan::incoming_net` set to true while new servers are fed through AddServer
+- member `bool idServerScan::incoming_useTimeout`
+- member `bool idServerScan::m_sortAscending`
+- member `idDict idServerScan::net_info` servers we're waiting for a reply from won't exceed MAX_PINGREQUESTS elements holds index of net_servers elements, indexed by 'from' string
+- member `idList<inServer_t> idServerScan::net_servers`
+- member `idList<int> idServerScan::m_sortedServers` use ascending for the walking order
+- member `idListGUI *idServerScan::listGUI`
+- member `idStr idServerScan::screenshot`
+- member `idUserInterface *idServerScan::m_pGUI`
+- member `int idServerScan::challenge` challenge for current scan
+- member `int idServerScan::cur_info` where we are in net_servers list for getInfo emissions ( NET_SCAN only ) we may either be waiting on MAX_PINGREQUESTS, or for net_servers to grow some more ( through AddServer )
+- member `int idServerScan::endWaitTime` when to stop waiting on a port init
+- member `int idServerScan::incoming_lastTime`
+- member `int idServerScan::lan_pingtime` holds the time of LAN scan
+- member `scan_state_t idServerScan::scan_state`
+- member `serverSort_t idServerScan::m_sort`
+- constant `idServerScan::IDLE = 0`
+- constant `idServerScan::LAN_SCAN = 2`
+- constant `idServerScan::NET_SCAN = 3`
+- constant `idServerScan::WAIT_ON_INIT = 1`
+- constant `static const int idServerScan::INCOMING_TIMEOUT` when we got an incoming server list, how long till we decide the list is done
+- constant `static const int idServerScan::MAX_PINGREQUESTS` how many servers to query at once
+- constant `static const int idServerScan::REFRESH_START` how long to wait when sending the initial refresh request
+- constant `static const int idServerScan::REPLY_TIMEOUT` how long should we wait for a reply from a game server
+- struct `struct inServer_t` storage for incoming servers / server scan
+- member `int inServer_t::id`
+- member `int inServer_t::time`
+- member `netadr_t inServer_t::adr`
+- struct `struct networkServer_t` the menu gui uses a hard-coded control type to display a list of network games
+- member `char[32][32] networkServer_t::nickname`
+- member `idDict networkServer_t::serverInfo`
+- member `int networkServer_t::challenge`
+- member `int networkServer_t::clients`
+- member `int networkServer_t::id` idnet mode sends an id for each server in list
+- member `int networkServer_t::ping`
+- member `int[32] networkServer_t::rate`
+- member `netadr_t networkServer_t::adr`
+- member `short[32] networkServer_t::pings`

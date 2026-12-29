@@ -547,14 +547,19 @@ bool idSoundTracer::ReverbEnabled( void ) {
 	return s_rayTracing.GetBool() && s_rtReverb.GetBool();
 }
 
+/*
+====================
+idSoundTracer::WavesEnabled
+====================
+*/
 bool idSoundTracer::WavesEnabled( void ) {
 	return s_rayTracing.GetBool() && s_rtOcclusion.GetBool() && s_waves.GetBool();
 }
 
 /*
-===============
+====================
 FollowWave
-===============
+====================
 */
 static void FollowWave( wavePath_t &wave, const wavePath_t &target, float blend ) {
 	if ( target.weight > 0.0f ) {
@@ -1132,16 +1137,16 @@ void idSoundTracer::UpdateReverb( ALuint slot, const idMat3 &listenerAxis ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::SendWaves
 
-The low part of a source, around its own filter. OpenAL's filters can't let only low sounds through that steeply,
-so they go over an equalizer that turns everything else down and a slot that turns all of it down once more.
+	The low part of a source, around its own filter. OpenAL's filters can't let only low sounds through that steeply,
+	so they go over an equalizer that turns everything else down and a slot that turns all of it down once more.
 
-Waves this long reach both ears equally loud. OpenAL would pan them like any other sound, on headphones nearly
-all to one ear, so a second slot plays them from the middle. The rest of the sound tells where it comes from.
-Surround speakers don't need that: every ear hears each of them, and the middle would be the center speaker alone.
-===============
+	Waves this long reach both ears equally loud. OpenAL would pan them like any other sound, on headphones nearly
+	all to one ear, so a second slot plays them from the middle. The rest of the sound tells where it comes from.
+	Surround speakers don't need that: every ear hears each of them, and the middle would be the center speaker alone.
+====================
 */
 bool idSoundTracer::SendWaves( ALuint source, float gain ) {
 	if ( !waveSlot && !waveFailed && gain > 0.0f ) {
@@ -1196,9 +1201,9 @@ bool idSoundTracer::SendWaves( ALuint source, float gain ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::FreeWaveEffect
-===============
+====================
 */
 void idSoundTracer::FreeWaveEffect( void ) {
 	if ( waveSlot ) {
@@ -1223,9 +1228,9 @@ void idSoundTracer::FreeWaveEffect( void ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::ShowWaves
-===============
+====================
 */
 void idSoundTracer::ShowWaves( idSoundWorldLocal *world ) {
 	if ( halves[front].ready ) {
@@ -1234,9 +1239,9 @@ void idSoundTracer::ShowWaves( idSoundWorldLocal *world ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::BakeWaves
-===============
+====================
 */
 void idSoundTracer::BakeWaves( const idSoundWorldLocal *world, bool stop ) {
 	if ( stop ) {
@@ -1247,7 +1252,7 @@ void idSoundTracer::BakeWaves( const idSoundWorldLocal *world, bool stop ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::FreeAL
 ====================
 */

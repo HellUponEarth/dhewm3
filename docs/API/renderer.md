@@ -1,0 +1,7447 @@
+# renderer
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/renderer/BlendLayers.h (ours)
+
+- constant `const int BLEND_PAINT_MAX_CELLS` per axis (8 MB of RGBA8 at most)
+- macro `#define BLEND_PAINT_FILE_EXT`
+- struct `struct blendPaintVolume_t` RGBA8 cells, x fastest then y then z; cell (x,y,z) covers bounds[0] + ( x .. x + 1, y .. y + 1, z .. z + 1 ) * ( bounds[1] - bounds[0] ) / size. R, G, B = weight of blend layer 1, 2, 3, A = wetness.
+- member `idBounds blendPaintVolume_t::bounds`
+- member `idList<byte> blendPaintVolume_t::texels`
+- member `int[3] blendPaintVolume_t::size`
+
+## neo/renderer/CarveMesh.cpp (ours)
+
+- function `float CarveRag( const idVec3 &p )` How far a torn cut strays from the way of the blade here, -1 to 1. It only depends on the place on the body, so all the slits of a cut and the two halves in the end agree on it.
+- function `static bool InLoop2( const idVec2 *p, int num, const idVec2 &q )`
+- function `static bool PosLess( const idVec3 &a, const idVec3 &b )` Edges shared by two meshes (or by the two sides of a texture seam) have to be treated in the same direction
+- function `static float Area2( const idVec2 &a, const idVec2 &b, const idVec2 &c )`
+- function `static float CarveHash( int x, int y, int z, int seed )`
+- function `static float CarveNoise( const idVec3 &p, int seed )`
+- function `static float CarveNoise2( const idVec3 &p, int seed )`
+- function `static float ExitDistance( const idList<idVec3> &corners, const idVec3 &start, const idVec3 &dir, float skip )` See softBody_t How far it is from a point inside the body to where the ray leaves it, corners has the triangles; hits nearer than skip don't count.
+- function `static float LoopArea2( const idVec2 *p, int num )`
+- function `static float SmoothStep( float x )`
+- function `static idVec3 NearestOnTri( const idVec3 &p, const idVec3 &a, const idVec3 &b, const idVec3 &c )`
+- function `static int AddBlendVert( const idCarveModel &model, idCarveMesh &mesh, const idVec3 &p, const idVec2 &uv, const idJointBlend &blend )` Adds a vertex at the bind pose position p that follows the joints of the blend
+- function `static int EdgeKey( int a, int b )`
+- function `static int LerpVert( idCarveMesh &mesh, int a, int b, float t )` The point at fraction t of the edge a -> b, as a vertex of its own
+- function `static void AddTri( idCarveMesh &mesh, int a, int b, int c )`
+- function `static void AddWeight( idList<carveWeight_t> &list, const carveWeight_t &w, float scale )` Adds w to the list, joining it with an entry of the same joint: ( a * wa + b * wb ) stays exact
+- function `static void SplitTri( const int[3] v, const int[3] m, int num, idList<int> &out )` Cuts the triangle v at the middles m of num of its edges ( edge i runs from v[i] to v[i + 1], -1 = whole )
+- constant `static const float BESIDE_EDGE` for edges that run along a ragged cut without crossing it
+- constant `static const float FLESH_TILE` units one repeat of the flesh texture covers
+- constant `static const float JOINT_FIELD` turns a joint weight into a distance, see idField::Eval
+- constant `static const float WELD_DIST` rim points of neighbouring meshes closer than this are one
+- constant `static const int MAX_CAP_JOINTS` joints a cap vertex follows at most
+- constant `static const int MAX_SKELETON` with the extra joints
+- constant `static const int MAX_SMALL_SUBDIVISIONS` for a bullet hole in a large triangle
+- constant `static const int MAX_SUBDIVISIONS`
+- constant `static const int MAX_VERT_WEIGHTS` after a cut
+- class `class idCapPatch` Closes a hole in the plane of a cut: takes the loops of its rim and makes triangles.
+- method `bool idCapPatch::IsRim( int a, int b ) const`
+- method `bool idCapPatch::Refine( float maxEdge )` Halves the long edges inside; the rim stays as it is, because the skin has the same points. Slivers have no say: where an outline crosses itself Flip can't get rid of them, and one with three long edges and no width would become hundreds of others. They are only split along with a neighbour.
+- method `float idCapPatch::LoopArea( int l ) const`
+- method `idCapPatch::idCapPatch( void )`
+- method `int idCapPatch::LoopNum( int l ) const`
+- method `static bool idCapPatch::InCircle( const idVec2 &a, const idVec2 &b, const idVec2 &c, const idVec2 &d )`
+- method `void idCapPatch::ClipEars( idList<int> &poly )`
+- method `void idCapPatch::Fill( float maxEdge, idList<int> *left )` Loops that run counter clockwise are filled, loops that run the other way are holes in them. A loop that is a hole in nothing is returned in left.
+- method `void idCapPatch::Flip( int maxPasses )` every pair of triangles across an edge gets the shorter of the two possible edges
+- member `idList<idVec2> idCapPatch::p` the rim points come first, in the order they were added
+- member `idList<int> idCapPatch::loopStart` first point of every loop, and the end of the last
+- member `idList<int> idCapPatch::tris` counter clockwise
+- method `idCarveMesh::idCarveMesh( void )`
+- method `int idCarveMesh::AddVert( const idVec2 &uv, const carveWeight_t *w, int numWeights )`
+- method `bool idCarveModel::CheckCut( carveCut_t &cut ) const` fills in the vertex counts of a cut; false when one of the sides would be next to nothing
+- method `bool idCarveModel::Chunk( const carveHole_t &hole, softBody_t &soft )` The opposite of Hole: keeps only the chunk, closed on its inside, and makes it soft. The joints of the model are those of softBody_t afterwards. false = nothing usable.
+- method `bool idCarveModel::Cut( const idField &field, idList<capPoint_t> &points, idList<int> &segments )` Removes everything the field says is gone. Triangles across the border are clipped; their new edges are returned as segments ( pairs of indexes in points ) that run in the direction of the triangle that stays.
+- method `bool idCarveModel::CutAtLine( const carveSlice_t &in, const carveHole_t &slit, const carveSlash_t &slash, float left, carveCut_t &cut ) const` Makes one cut of all the slits, right through the body, and finds out what is on which side of it. The near side has the head, or is the bigger one. false = one of them would be next to nothing.
+- method `bool idCarveModel::CutWhole( idCarveMesh &mesh, const idList<idVec3> &pos, const idList<float> &wFar, const idList<float> &wOther, const idField &field ) const` For meshes that only work whole: a quad, or the entire mesh, goes when its middle is gone. The vertexes that are left keep their order, which the renderer's sprites depend on.
+- method `bool idCarveModel::FindCut( const carveHole_t &hole, float boneScale, const idList<int> &skipChildren, carveCut_t &cut ) const` the bone the chunk goes through, if any. boneScale: how far past the bone the chunk has to reach, as a share of the limb's thickness there. false = no bone was cut.
+- method `bool idCarveModel::FitBurst( int limb, bool anywhere, bool aside, carveHole_t &hole, carveCut_t &cut ) const` Makes the shape take a whole piece out of the limb that starts at this joint, near the center it has, or anywhere along the bone, and finds the cut that parts what is on both sides of it. aside: it stays on the side that was hit, and the bone breaks askew; what is left on the other side is torn.
+- method `bool idCarveModel::FitTear( carveHole_t &hole, float depth ) const` Makes the shape no wider and no deeper than the part of the body it is in, so that it tears flesh off and not the whole limb. false = there is not enough flesh here. depth: at most this share of how thick the body is there
+- method `bool idCarveModel::Hole( const carveHole_t &hole, idList<carveOpening_t> *openings )` removes the chunk; false when it doesn't reach any surface
+- method `bool idCarveModel::PlanRend( carveSlice_t &in, const idVec3 &up, carveHole_t &hole, carveCut_t &cut ) const` The line goes from one side of the body to the other at the height of the hit, askew and jagged: a spine doesn't break straight. CutAtLine finds out what is above and below it, as for a blade.
+- method `bool idCarveModel::PlanSlash( const carveSlice_t &in, const byte *canCut, carveHole_t &slit, carveSlash_t &slash, sliceResult_t &out ) const` Decides where the slit goes: from the edge of the body, or the end of the last slit, along the way of the blade. canCut: see FindCut.
+- method `bool idCarveModel::Soften( const carveHole_t &hole, softBody_t &soft )` Divides the chunk into cells and ties the skin and flesh of each to the corners of its cell.
+- method `bool idCarveModel::Split( const carveCut_t &cut, bool keepFar, const byte *keepJoint, int fallback, idList<carveOpening_t> *openings )` keeps one side of the cut. Weights on joints that are not in keepJoint (numJoints bytes) move to the fallback joint, because those joints belong to the other body from now on.
+- method `float idCarveModel::LimbRadius( const carveCut_t &cut, float reach, float *widest ) const` How thick the limb is at the cut: the mean of the skin within reach along the bone. widest = the farthest of it. The side of a jacket can follow the upper arm all the way down to the belt. So the fifth of the skin that is closest to the bone has a say: it is the arm itself.
+- method `idCarveMesh *idCarveModel::FleshMesh( int kind, int look )`
+- method `idCarveModel::~idCarveModel( void )`
+- method `idVec3 idCarveModel::VertPos( const idCarveMesh &mesh, int vert ) const`
+- method `int idCarveModel::DominantJoint( const capPoint_t &point ) const`
+- method `int idCarveModel::FindExtra( int base, const int *chain, int num )` The joint that is base with these flaps on it. It is made when there is none; -1 = no room.
+- method `int idCarveModel::JointBounds( const byte *joints, int joint, idBounds &bounds ) const` bounds, in the space of joint, of the skin that mostly follows the joints in the mask
+- method `int idCarveModel::NearestJoint( const idVec3 &p ) const` The joint that has most of the vertex closest to p
+- method `int idCarveModel::SlitTies( const carveHole_t &slit, int seed, int num, carveTie_t *ties ) const` flesh on both walls of the slit that was made last, or on the ends of two halves
+- method `static int idCarveModel::HalfTies( const idCarveModel &a, const idCarveModel &b, const carveCut_t &cut, int num, carveTie_t *ties )`
+- method `static int idCarveModel::PairTies( const idList<carveTie_t> &a, const idList<carveTie_t> &b, bool moves, int seed, int num, carveTie_t *ties )` Picks num places on one wall, some way apart, and the nearest one on the other for each. a and b only use the first end.
+- method `void idCarveModel::AddStrands( const softBody_t &soft )` Each strand is two cones of flesh that touch with their tips: it is thin in the middle, and that is where it snaps.
+- method `void idCarveModel::BuildCap( idCarveMesh &flesh, const idList<capPoint_t> &points, const idList<int> &rimPoints, const idList<idVec3> &pos, const idList<idVec2> &st, const idList<int> &tris )` Turns a triangulated patch into flesh. The rim keeps exactly the vertexes of the skin; the points inside follow a mix of the joints around them.
+- method `void idCarveModel::CapHole( const carveHole_t &hole, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings )` The wall of the hole is the part of the shape's surface inside the body. A closed curve on a ball has two sides; the direction the rim runs in tells which one is the wall, without having to test what is inside of a model that is rarely closed. The ball is unrolled around the bottom of the hole, the wall is filled there as a flat shape and put back on the ball. A chunk that goes in at the front ...
+- method `void idCarveModel::CapPlane( const carveCut_t &cut, bool keepFar, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings )` The torn flesh where a body came apart, uneven.
+- method `void idCarveModel::Compact( idCarveMesh &mesh ) const` Drops vertexes no triangle uses any more; they would still be skinned every frame.
+- method `void idCarveModel::CutMask( const carveCut_t &cut, idList<byte> &mask ) const` For every joint: 0 = its skin is cut, 1 = far side, 2 = near side
+- method `void idCarveModel::CutWeights( const idCarveMesh &mesh, const idList<byte> &mask, idList<float> &wFar, idList<float> &wOther ) const`
+- method `void idCarveModel::JointMask( int joint, idList<byte> &mask ) const` The joint and everything below it. Parents come before their children in an MD5 skeleton.
+- method `void idCarveModel::KeepOffOthers( const carveCut_t &cut, float narrowest, carveHole_t &hole ) const` Makes a burst narrower until it doesn't reach the head or another limb, but never narrower than the limb it is for.
+- method `void idCarveModel::LimitWeights( idList<carveWeight_t> &list, int first ) const` Each cut would add more joints to the vertexes around it. The ones with the least influence go; the vertex stays where it is in the bind pose. These are the last weights in the list, from first on.
+- method `void idCarveModel::Loops( const idList<capPoint_t> &points, const idList<int> &segments, idList<int> &loopStart, idList<int> &loopPoints ) const` Joins the segments into closed loops. A sheet with a front and a back side cancels itself out. Where the model has an open border (sleeves, meshes that end inside another one) the loop is closed straight across.
+- method `void idCarveModel::PutOnSkin( carveHole_t *const *holes, int num ) const` The game knows where a shot hit in the pose of that moment and only one of the joints the skin there follows. Next to a bend that is a unit or more beside the skin of the bind pose, and a bullet hole is smaller than that: it cut nothing. Moves each hole to the nearest skin that faces the shot. In a wound, where flesh is nearer, it stays.
+- method `void idCarveModel::Sinews( int seed, int num, float size )` Flat, uneven strings. Each is made of two halves whose closed tips are in the same place until it snaps, so the mesh never changes. The [0] axis of the joints points from the first end to the other.
+- method `void idCarveModel::SkinCorners( const idBounds &area, idList<idVec3> &corners ) const` The triangles of the skin around there, for ExitDistance
+- method `void idCarveModel::Slash( const carveSlash_t &slash, const carveHole_t &slit )` Every weight of the skin and flesh is shared out between the joint it had and that joint with the new flap on it.
+- method `void idCarveModel::Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed )` Cuts the chunk with a ragged plane and closes the side that stays.
+- method `void idCarveModel::Subdivide( idCarveMesh &mesh, idList<idVec3> &pos, idList<float> &wFar, idList<float> &wOther, const idField &field )` Monster triangles can be larger than a bullet hole. Edges near the cut are halved until the rim has enough points. Whether an edge is split depends on the edge alone, so both triangles at it agree and no gap opens.
+- class `class idEdgeVerts` New vertexes on edges, found again by the edge's two ends
+- typedef `typedef struct edge_s idEdgeVerts::edge_t`
+- method `idEdgeVerts::idEdgeVerts( void )`
+- method `int idEdgeVerts::Find( int a, int b ) const`
+- method `static int idEdgeVerts::Key( int a, int b )`
+- method `void idEdgeVerts::Add( int a, int b, int vert )`
+- member `idHashIndex idEdgeVerts::hash`
+- member `idList<edge_t> idEdgeVerts::edges`
+- struct `struct idEdgeVerts::edge_s`
+- member `int idEdgeVerts::edge_s::a`
+- member `int idEdgeVerts::edge_s::b`
+- member `int idEdgeVerts::edge_s::vert`
+- class `class idField` What is removed. Positive = gone, negative = stays, linear enough for a bisection.
+- method `bool idField::Inside( const idVec3 &qa, const idVec3 &qb, const idVec3 &qc, float &b, float &c ) const` A hole can be smaller than the triangle it is in and touch none of its edges. Where in there is its middle?
+- method `bool idField::NeedsSplit( const idVec3 &a, const idVec3 &b, const idVec3 &qa, const idVec3 &qb, float wFar, float wOther ) const`
+- method `float idField::Eval( const idVec3 &p, float wFar, float wOther ) const`
+- method `float idField::Height( const idVec3 &p ) const` over the ragged surface of a cut
+- method `float idField::Radius( const idVec3 &u ) const` distance of the torn wall along the direction u (unit length), in unit space
+- method `idField::idField( const carveCut_t &c, bool keepFarSide )`
+- method `idField::idField( const carveHole_t &h )`
+- method `idVec3 idField::FromUnit( const idVec3 &q ) const`
+- method `idVec3 idField::Place( const idVec3 &p ) const` what NeedsSplit wants to know about a point: a vertex is part of many edges, and the noise takes time
+- method `idVec3 idField::ToUnit( const idVec3 &p ) const`
+- member `bool idField::invert` everything outside of the shape goes
+- member `bool idField::keepFar`
+- member `const carveCut_t *idField::cut`
+- member `const carveHole_t *idField::hole`
+- member `float idField::longEdge` the same for edges along a slit
+- member `float idField::maxEdge` edges near the cut are split until they are shorter
+- member `float idField::nearDist` unit space distance that counts as near
+- member `idMat3 idField::invAxis`
+- member `idVec3 idField::invExtents`
+- class `class idJointBlend` Which joints a point of the flesh follows, without the offsets
+- method `idJointBlend::idJointBlend( void )`
+- method `void idJointBlend::Add( int j, float w )`
+- method `void idJointBlend::AddBlend( const idJointBlend &b, float scale )`
+- member `float[8] idJointBlend::weight`
+- member `int idJointBlend::num`
+- member `int[8] idJointBlend::joint`
+
+## neo/renderer/CarveMesh.h (ours)
+
+- typedef `typedef struct carveCut_s carveCut_t` Where a body comes apart: either across the bone from joint to child, or, when numLine is set, along the way a blade went. Such a cut knows nothing of bones. It is the line of the blade, as deep as the body, and whatever it goes through ends there; the skeleton is parted to match ( idTearManager::PlanSplit ).
+- typedef `typedef struct carveExtra_s carveExtra_t` an extra joint: base, turned by the flaps from the last to the first
+- typedef `typedef struct carveFlap_s carveFlap_t` one side of a slit, for the game to move
+- typedef `typedef struct carveHole_s carveHole_t` a chunk to remove, in bind pose model space: a ball stretched by the extents, with a torn surface
+- typedef `typedef struct carveLook_s carveLook_t`
+- typedef `typedef struct carveOpening_s carveOpening_t` where a hole breaks through the skin: blood comes out here
+- typedef `typedef struct carveSlash_s carveSlash_t`
+- typedef `typedef struct carveSlice_s carveSlice_t` what the blade does next; the slit is made to fit the body ( idCarveModel::PlanSlash )
+- typedef `typedef struct carveTie_s carveTie_t`
+- typedef `typedef struct carveWeight_s carveWeight_t`
+- typedef `typedef struct sliceResult_s sliceResult_t`
+- typedef `typedef struct softBody_s softBody_t` The chunk's model has SOFT_CELL_JOINTS joints for every cell of the grid, then SOFT_STRAND_JOINTS for the strand of each. Their axes are the identity in the bind pose; the [0] axis of a strand's joints points from body to chunk.
+- typedef `typedef struct softCorner_s softCorner_t`
+- constant `CARVE_FLESH = 1` inside of a hole, and where a body came apart
+- constant `CARVE_RIM = 2` the skin around a hole once more, with what the weapon did to it
+- constant `CARVE_SKIN = 0` original surface of the model
+- constant `CARVE_WHOLE_MESH = 3`
+- constant `CARVE_WHOLE_NO = 0` any triangle can be cut
+- constant `CARVE_WHOLE_QUADS = 2`
+- constant `CARVE_WHOLE_TRIS = 1` every triangle emits its own particles: more triangles would mean more of them
+- constant `SLASH_LIMB_FIXED = 2` legs have to stand
+- constant `SLASH_LIMB_OWN = 0` the cut goes through it
+- constant `SLASH_LIMB_RIGID = 1`
+- constant `const float BURST_NOISE`
+- constant `const float CARVE_PIT_DEPTH` how far under the skin the middle of a small hole is, 1 = extents.x
+- constant `const int CARVE_LOBES`
+- constant `const int MAX_CARVE_JOINTS`
+- constant `const int MAX_CARVE_LOOKS` Weapon wounds: what a hole looks like depends on what made it. The skin around it is drawn a second time with a decal on top, as a mesh of the model: it moves, splits, saves and loads with the body like everything else that is carved.
+- constant `const int MAX_CARVE_TIES` Strands of flesh between the two walls of a cut ( game/Sinew.h ): where each one holds on, bind pose
+- constant `const int MAX_CUT_LINE`
+- constant `const int MAX_FLAP_CHAIN` a cut goes through a body along the path of a blade. It is a chain of slits, each a very thin hole ( carveHole_t ) with flesh on both sides, so the inside is solid. What opens it is a flap on each side: the skin and flesh there follow extra joints, copies of the body's own that the game turns around the end of the slit. The next slit goes deeper and has flaps of its own that carry the ones ...
+- constant `const int MAX_SLASH_LIMBS`
+- constant `const int MAX_SOFT_CELLS` a chunk that is torn out keeps the skin and flesh the hole takes away. It is divided into a grid of up to 3 x 3 cells, one layer deep, each a closed piece of its own. The game moves the eight corners of every cell like soft flesh ( Flesh.h ) and holds neighbours together until they are pulled too far apart; then the chunk splits there. The idea is from Tim McGraw, "Mesh Mortal Kombat: ...
+- constant `const int MAX_SOFT_CORNERS`
+- constant `const int SINEW_JOINTS` 4 from each end to the middle, where the two tips meet
+- constant `const int SOFT_CELL_JOINTS` corners: bit 0 along the shot, bit 1 and 2 across it
+- constant `const int SOFT_STRAND_JOINTS` at the body, two in the middle where it snaps, at the chunk
+- struct `struct carveCut_s` Where a body comes apart: either across the bone from joint to child, or, when numLine is set, along the way a blade went. Such a cut knows nothing of bones. It is the line of the blade, as deep as the body, and whatever it goes through ends there; the skeleton is parted to match ( idTearManager::PlanSplit ).
+- method `float carveCut_s::Height( const idVec3 &p ) const` distance from the cut, positive on the far side. The line goes on straight at both ends.
+- member `float carveCut_s::rag` how ragged, see CarveRag; negative when near and far were swapped
+- member `idVec3 carveCut_s::normal` along the bone, towards the child; out of the near side of a line
+- member `idVec3 carveCut_s::point` on the bone, bind pose; the middle of a line
+- member `idVec3 carveCut_s::through` the direction the blade pointed
+- member `idVec3[26] carveCut_s::line`
+- member `int carveCut_s::child` everything from here down comes off
+- member `int carveCut_s::farOwnVerts` vertexes of joint itself that go with the part that comes off
+- member `int carveCut_s::farVerts`
+- member `int carveCut_s::joint` for a line only the nearest one
+- member `int carveCut_s::nearVerts`
+- member `int carveCut_s::numLine`
+- member `int carveCut_s::seed`
+- member `signed char[256] carveCut_s::side` An arm that the blade didn't touch goes with its shoulder, even if the line would meet it farther on. 0 = the line decides, 1 = far, -1 = near
+- member `unsigned int[2] carveCut_s::farSkin`
+- member `unsigned int[2] carveCut_s::nearSkin` one bit for each body of the ragdoll that has skin on this side
+- struct `struct carveExtra_s` an extra joint: base, turned by the flaps from the last to the first
+- member `int carveExtra_s::base`
+- member `int carveExtra_s::num`
+- member `int[12] carveExtra_s::flap`
+- struct `struct carveFlap_s` one side of a slit, for the game to move
+- member `bool carveFlap_s::used`
+- member `float carveFlap_s::limit` widest angle
+- member `idVec3 carveFlap_s::axis` turning around it to the right opens the cut
+- member `idVec3 carveFlap_s::center` middle of what hangs on it
+- member `idVec3 carveFlap_s::probe` the farthest point of it
+- member `idVec3 carveFlap_s::tip` the hinge, bind pose
+- member `int carveFlap_s::joint` of the body, the hinge moves with it
+- member `int carveFlap_s::link` index of the flap of the body this one copies, -1 = none
+- struct `struct carveHole_s` a chunk to remove, in bind pose model space: a ball stretched by the extents, with a torn surface
+- method `float carveHole_s::Lobe( float y, float z ) const`
+- member `float carveHole_s::noise` 0 = smooth, 0.15 = torn, BURST_NOISE = ragged
+- member `float carveHole_s::rag` for a slit: how far its wall strays along axis[2]
+- member `float[8] carveHole_s::lobe` The outline of a shotgun blast follows its pellets: how far it reaches in eight directions around the shot, from axis[1] to axis[2], 1 = as the extents say. lobe[0] = 0: round.
+- member `idMat3 carveHole_s::axis` [0] = the direction of the shot, into the body
+- member `idVec3 carveHole_s::center`
+- member `idVec3 carveHole_s::extents` half size along each axis
+- member `int carveHole_s::look` index in idCarveModel::looks, 0 = plain flesh
+- member `int carveHole_s::seed`
+- struct `struct carveLook_s`
+- member `const idMaterial *carveLook_s::inside` NULL = the flesh of the body
+- member `const idMaterial *carveLook_s::rim` a decal whose middle is the hole, NULL = none
+- member `float carveLook_s::rimSize` how far out it goes, 1 = the edge of the hole
+- struct `struct carveOpening_s` where a hole breaks through the skin: blood comes out here
+- member `float carveOpening_s::radius`
+- member `idVec3 carveOpening_s::center` bind pose
+- member `idVec3 carveOpening_s::normal` out of the body
+- member `int carveOpening_s::joint`
+- struct `struct carveSlash_s`
+- member `bool carveSlash_s::all` for a separate head: every bit of it moves along with the first flap
+- member `float carveSlash_s::depth` of the whole cut
+- member `float carveSlash_s::ramp` how much of the flesh bends
+- member `idVec3 carveSlash_s::dir` the way the blade went
+- member `idVec3 carveSlash_s::normal` across the slit; for a cut bone towards the part that hangs on it
+- member `idVec3 carveSlash_s::tip` deepest point of the slit, in the middle of the body, bind pose
+- member `int carveSlash_s::child` > 0: the bone to this joint is cut, everything below hangs by its flesh
+- member `int carveSlash_s::link` >= 0: a separate head, moves like this slit of its body
+- member `int carveSlash_s::numLimbs` Arms and legs that are not cut themselves go with the flesh at their start, or they would be torn lengthwise.
+- member `int carveSlash_s::prev` the slit this one goes on from, counted in the order they were made, -1 = none
+- member `int carveSlash_s::sides` bit 0: the flap towards normal, bit 1: the other one
+- member `int[8] carveSlash_s::limb`
+- member `int[8] carveSlash_s::limbMode`
+- struct `struct carveSlice_s` what the blade does next; the slit is made to fit the body ( idCarveModel::PlanSlash )
+- member `bool carveSlice_s::anyDir` nobody moves the blade: it comes in from the nearest side
+- member `bool carveSlice_s::canSever` the body can come apart
+- member `bool carveSlice_s::hold` must not come out on the other side yet
+- member `bool carveSlice_s::open` comes out of a separate head: there is no skin at the start
+- member `byte[256] carveSlice_s::body` of the ragdoll, for every joint
+- member `carveSlash_t carveSlice_s::last` that slit
+- member `float carveSlice_s::length`
+- member `float carveSlice_s::maxEntry` a slit that starts closer to an edge than this goes in from there
+- member `float carveSlice_s::rag` how ragged the cut is: at most for a new one, exactly for one that goes on
+- member `idVec3 carveSlice_s::dir` across through
+- member `idVec3 carveSlice_s::lineThrough` into the body, for all of it: every slit of a bent body has its own
+- member `idVec3 carveSlice_s::point` where the blade is on the skin
+- member `idVec3 carveSlice_s::through` into the body
+- member `idVec3[26] carveSlice_s::line`
+- member `int carveSlice_s::headLimb` index in limb, -1 = none
+- member `int carveSlice_s::numLimbs`
+- member `int carveSlice_s::numLine` the cut so far: where it began, then the end of every slit
+- member `int carveSlice_s::prev` goes on from this slit, -1 = a new cut
+- member `int[8] carveSlice_s::limb`
+- member `int[8] carveSlice_s::limbMode`
+- struct `struct carveTie_s`
+- member `idVec3[2] carveTie_s::pos`
+- member `int[2] carveTie_s::joint`
+- struct `struct carveWeight_s`
+- member `idVec4 carveWeight_s::sw` joint space offset * weight, weight
+- member `int carveWeight_s::joint`
+- class `class idCarveMesh` One mesh of a carved model: its triangles, and the joints that move them.
+- method `int idCarveMesh::NumVerts( void ) const`
+- member `bool idCarveMesh::capped` holes in this mesh get flesh (not in glass, hair cards, glows)
+- member `bool idCarveMesh::touched` differs from the mesh it was made from
+- member `const idMaterial *idCarveMesh::shader`
+- member `idList<carveWeight_t> idCarveMesh::weights`
+- member `idList<idVec2> idCarveMesh::st`
+- member `idList<int> idCarveMesh::firstWeight` numVerts + 1 entries
+- member `idList<int> idCarveMesh::tris`
+- member `int idCarveMesh::kind` CARVE_*
+- member `int idCarveMesh::sourceMesh` index in the model it was made from, -1 = new
+- member `int idCarveMesh::whole` CARVE_WHOLE_*
+- class `class idCarveModel` A whole model that can be cut. Start here: holes, cuts and chunks are its methods.
+- typedef `typedef struct capPoint_s idCarveModel::capPoint_t`
+- method `int idCarveModel::Base( int joint ) const`
+- method `int idCarveModel::NumBase( void ) const`
+- variable `static carveLook_t[8] idCarveModel::looks` set once by the game, before anything is carved
+- member `const idMaterial *idCarveModel::fleshShader`
+- member `idList<carveExtra_t> idCarveModel::extras` the extra joints are the last ones in the lists above
+- member `idList<carveFlap_t> idCarveModel::flaps` two for every slit
+- member `idList<idCarveMesh *> idCarveModel::meshes`
+- member `idList<idMat3> idCarveModel::jointAxis` bind pose, model space
+- member `idList<idVec3> idCarveModel::jointOrigin`
+- member `idList<int> idCarveModel::jointParent` -1 for the root
+- struct `struct idCarveModel::capPoint_s`
+- member `idVec3 idCarveModel::capPoint_s::pos`
+- member `int idCarveModel::capPoint_s::mesh`
+- member `int idCarveModel::capPoint_s::vert`
+- struct `struct sliceResult_s`
+- member `bool sliceResult_s::cut` false = no flesh there
+- member `bool sliceResult_s::opens` not only a gash in the skin
+- member `bool sliceResult_s::sever` the body comes apart along the cut
+- member `bool sliceResult_s::through` came out on the other side
+- member `bool sliceResult_s::torso` not only an arm, a leg or the head
+- member `float sliceResult_s::coverage` share of the body's width that is cut
+- member `float sliceResult_s::left` flesh between the end of the cut and the far side
+- struct `struct softBody_s` The chunk's model has SOFT_CELL_JOINTS joints for every cell of the grid, then SOFT_STRAND_JOINTS for the strand of each. Their axes are the identity in the bind pose; the [0] axis of a strand's joints points from body to chunk.
+- method `int softBody_s::Corner( int c, int i ) const`
+- method `int softBody_s::NumCells( void ) const`
+- method `int softBody_s::NumJoints( void ) const`
+- method `static float softBody_s::CornerWeight( int i, const idVec3 &at )`
+- member `float softBody_s::size` mean radius of the chunk
+- member `idMat3 softBody_s::axis` of the grid in the bind pose, [0] = the shot, into the body
+- member `idVec3 softBody_s::cell` size of a cell
+- member `idVec3[9] softBody_s::strandAt` where the strand is attached, 0 to 1 in the cell
+- member `int[2] softBody_s::num` cells across the shot
+- member `int[9] softBody_s::used` cell y + num[0] * z has flesh in it
+- member `softCorner_t[32] softBody_s::corners`
+- struct `struct softCorner_s`
+- member `idVec3 softCorner_s::rest` bind pose
+- member `idVec4[4] softCorner_s::sw` joint space offset * weight, weight
+- member `int softCorner_s::numJoints`
+- member `int[4] softCorner_s::joint` of the body
+
+## neo/renderer/CarveRim.cpp (ours)
+
+- method `void idCarveModel::AddRim( const carveHole_t &hole )` Copies the triangles around the hole into a mesh with the decal of its look. The copies have the weights of the originals, so they lie exactly on them in every pose. The decal is mapped by the distance from the middle of the hole, not flat along the shot, or it would be smeared down the side of an arm.
+
+## neo/renderer/Cinematic.cpp
+
+- function `int JPEGBlit( byte *wStatus, byte *data, int datasize )`
+- variable `static byte *file`
+- variable `static int[256] ROQ_UB_tab`
+- variable `static int[256] ROQ_UG_tab`
+- variable `static int[256] ROQ_VG_tab`
+- variable `static int[256] ROQ_VR_tab`
+- variable `static int[256] ROQ_YY_tab` temporary buffers used by all cinematics
+- variable `static unsigned short *vq2`
+- variable `static unsigned short *vq4`
+- variable `static unsigned short *vq8`
+- constant `const int DEFAULT_CIN_HEIGHT`
+- constant `const int DEFAULT_CIN_WIDTH`
+- constant `const int MAXSIZE`
+- constant `const int MINSIZE`
+- constant `const int ROQ_CODEBOOK`
+- constant `const int ROQ_FILE`
+- constant `const int ROQ_PACKET`
+- constant `const int ROQ_QUAD`
+- constant `const int ROQ_QUAD_HANG`
+- constant `const int ROQ_QUAD_INFO`
+- constant `const int ROQ_QUAD_JPEG`
+- constant `const int ROQ_QUAD_VQ`
+- constant `const int ZA_SOUND_MONO`
+- constant `const int ZA_SOUND_STEREO`
+- macro `#define CIN_hold`
+- macro `#define CIN_loop`
+- macro `#define CIN_shader`
+- macro `#define CIN_silent`
+- macro `#define CIN_system`
+- macro `#define VQ2TO2(a,b,c,d)`
+- macro `#define VQ2TO4(a,b,c,d)`
+- method `idCinematic::~idCinematic( void )` frees all allocated memory
+- method `static idCinematic *idCinematic::Alloc( void )` allocates and returns a private subclass that implements the methods This should be used instead of new
+- method `static void idCinematic::InitCinematic( void )` initialize cinematic play back data
+- method `static void idCinematic::ShutdownCinematic( void )` shutdown cinematic play back data
+- method `virtual bool idCinematic::InitFromFile( const char *qpath, bool looping )` returns false if it failed to load
+- method `virtual cinData_t idCinematic::ImageForTime( int milliseconds )` the pointers in cinData_t will remain valid until the next UpdateForTime() call
+- method `virtual int idCinematic::AnimationLength( void )` returns the length of the animation in milliseconds
+- method `virtual void idCinematic::Close( void )` closes the file and frees all allocated memory
+- method `virtual void idCinematic::ResetTime( int time )` closes the file and frees all allocated memory
+- class `class idCinematicLocal : idCinematic`
+- method `cinData_t idCinematicLocal::DecodeForTime( int milliseconds )` the old ImageForTime()
+- method `idCinematicLocal::idCinematicLocal( void )`
+- method `idCinematicLocal::~idCinematicLocal( void )`
+- method `unsigned int idCinematicLocal::yuv_to_rgb24( int y, int u, int v )`
+- method `unsigned short idCinematicLocal::yuv_to_rgb( int y, int u, int v )`
+- method `virtual bool idCinematicLocal::InitFromFile( const char *qpath, bool looping )`
+- method `virtual cinData_t idCinematicLocal::ImageForTime( int milliseconds )`
+- method `virtual cinData_t idCinematicLocal::LatestImage( int milliseconds )` Cinematic Threading
+- method `virtual idImage *idCinematicLocal::LatestTexture( void )` HD Videos
+- method `virtual int idCinematicLocal::AnimationLength( void )`
+- method `virtual void idCinematicLocal::Close( void )`
+- method `virtual void idCinematicLocal::ResetTime( int time )`
+- method `void idCinematicLocal::RoQInterrupt( void )`
+- method `void idCinematicLocal::RoQPrepMcomp( int xoff, int yoff )`
+- method `void idCinematicLocal::RoQReset( void )`
+- method `void idCinematicLocal::RoQShutdown( void )`
+- method `void idCinematicLocal::RoQ_init( void )`
+- method `void idCinematicLocal::blit2_32( byte *src, byte *dst, int spl )`
+- method `void idCinematicLocal::blit4_32( byte *src, byte *dst, int spl )`
+- method `void idCinematicLocal::blit8_32( byte *src, byte *dst, int spl )`
+- method `void idCinematicLocal::blitVQQuad32fs( byte **status, unsigned char *data )`
+- method `void idCinematicLocal::decodeCodeBook( byte *input, unsigned short roq_flags )`
+- method `void idCinematicLocal::move4_32( byte *src, byte *dst, int spl )`
+- method `void idCinematicLocal::move8_32( byte *src, byte *dst, int spl )`
+- method `void idCinematicLocal::readQuadInfo( byte *qData )`
+- method `void idCinematicLocal::recurseQuad( int startX, int startY, int quadSize, int xOff, int yOff )`
+- method `void idCinematicLocal::setupQuad( int xOff, int yOff )`
+- member `bool idCinematicLocal::dirty`
+- member `bool idCinematicLocal::half`
+- member `bool idCinematicLocal::inMemory`
+- member `bool idCinematicLocal::looping`
+- member `bool idCinematicLocal::smootheddouble`
+- member `byte **[2] idCinematicLocal::qStatus`
+- member `byte *idCinematicLocal::buf`
+- member `byte *idCinematicLocal::image`
+- member `cinData_t idCinematicLocal::latest` see LatestImage()
+- member `cinStatus_t idCinematicLocal::status`
+- member `float idCinematicLocal::frameRate`
+- member `idCinematic *idCinematicLocal::hd` plays instead of the RoQ file when set
+- member `idFile *idCinematicLocal::iFile`
+- member `idStr idCinematicLocal::fileName`
+- member `int idCinematicLocal::CIN_HEIGHT`
+- member `int idCinematicLocal::CIN_WIDTH`
+- member `int idCinematicLocal::ROQSize`
+- member `int idCinematicLocal::RoQPlayed`
+- member `int idCinematicLocal::animationLength`
+- member `int idCinematicLocal::drawX`
+- member `int idCinematicLocal::drawY`
+- member `int idCinematicLocal::normalBuffer0`
+- member `int idCinematicLocal::numQuads`
+- member `int idCinematicLocal::onQuad`
+- member `int idCinematicLocal::roqF0`
+- member `int idCinematicLocal::roqF1`
+- member `int idCinematicLocal::roqFPS`
+- member `int idCinematicLocal::roq_flags`
+- member `int idCinematicLocal::samplesPerLine`
+- member `int idCinematicLocal::samplesPerPixel` defaults to 2
+- member `int idCinematicLocal::screenDelta`
+- member `int idCinematicLocal::startTime`
+- member `int idCinematicLocal::tfps`
+- member `int[2] idCinematicLocal::t`
+- member `size_t[256] idCinematicLocal::mcomp`
+- member `unsigned int idCinematicLocal::RoQFrameSize`
+- member `unsigned int idCinematicLocal::maxsize`
+- member `unsigned int idCinematicLocal::minsize`
+- member `unsigned int idCinematicLocal::roq_id`
+- member `unsigned int idCinematicLocal::xsize`
+- member `unsigned int idCinematicLocal::ysize`
+- method `virtual bool idSndWindow::InitFromFile( const char *qpath, bool looping )`
+- method `virtual cinData_t idSndWindow::ImageForTime( int milliseconds )`
+- method `virtual int idSndWindow::AnimationLength( void )`
+
+## neo/renderer/Cinematic.h
+
+- enum `enum cinStatus_t` cinematic states
+- typedef `typedef enum cinStatus_t cinStatus_t` cinematic states
+- typedef `typedef struct cinData_t cinData_t` a cinematic stream generates an image buffer, which the caller will upload to a texture
+- constant `FMV_EOF = 2` all other conditions, i.e. stop/EOF/abort
+- constant `FMV_IDLE = 0`
+- constant `FMV_ID_BLT = 3`
+- constant `FMV_ID_IDLE = 4`
+- constant `FMV_ID_WAIT = 6`
+- constant `FMV_LOOPED = 5`
+- constant `FMV_PLAY = 1` play
+- struct `struct cinData_t` a cinematic stream generates an image buffer, which the caller will upload to a texture
+- member `const byte *cinData_t::image` RGBA format, alpha will be 255
+- member `int cinData_t::imageHeight` will be a power of 2
+- member `int cinData_t::imageWidth` will be a power of 2
+- member `int cinData_t::status`
+- class `class idCinematic`
+- method `virtual cinData_t idCinematic::LatestImage( int milliseconds )` the frame the last ImageForTime() call returned, without decoding. The decoder has no lock (all videos share its file and codebook buffers), so with r_renderThread 1 the back end only reads what the main thread decoded for it. Keep this last: the game DLL calls ResetTime() through the vtable. Classes with a thread safe ImageForTime() don't need their own version.
+- method `virtual class idImage *idCinematic::LatestTexture( void )` a texture that already holds LatestImage(), or NULL when the back end has to upload the picture. After LatestImage() for the same reason.
+- class `class idSndWindow : idCinematic` Sound meter.
+- method `idSndWindow::idSndWindow( void )`
+- method `idSndWindow::~idSndWindow( void )`
+- member `bool idSndWindow::showWaveform`
+
+## neo/renderer/CinematicHD.cpp (ours)
+
+- typedef `typedef struct hdvGroup_t hdvGroup_t`
+- typedef `typedef struct hdvPicture_t hdvPicture_t`
+- function `idCinematic *R_OpenHDCinematic( const char *roqName, bool looping, float frameRate )` NULL when there is no remastered version of this RoQ file, or r_hdVideos is 0. frameRate is what idCinematicLocal read from the RoQ header
+- function `static void HDV_DecoderThread( void )`
+- function `static void HDV_EmptyImage( idImage *image )`
+- function `void R_ShutdownHDCinematics( void )` stops the decoder thread and lets go of the textures, before the images are deleted
+- variable `static struct hdvDecoder_s hdv`
+- constant `static const int HDV_FIRST_WAIT_MS` a video that starts waits this long at most for its first frame
+- constant `static const int HDV_GROUP_BYTES`
+- constant `static const int HDV_HEADER_BYTES`
+- constant `static const int HDV_MAX_GROUPS`
+- constant `static const int HDV_MAX_GROUP_BYTES`
+- constant `static const int HDV_MAX_SIZE` pixels, width and height
+- cvar `r_hdVideos "1"` play the remastered version of a video (.d3v, made by tools/d3r/videos.py) where there is one; 0 = always the game's RoQ files. Counts for videos that load afterwards
+- struct `struct hdvDecoder_s`
+- member `bool hdvDecoder_s::quit`
+- member `idCinematicHD *hdvDecoder_s::busy` the thread works on this one without the lock
+- member `std::condition_variable hdvDecoder_s::done` a frame is ready, or a video is no longer in use
+- member `std::condition_variable hdvDecoder_s::wake` something is wanted, or quit
+- member `std::mutex hdvDecoder_s::lock`
+- member `std::thread hdvDecoder_s::thread`
+- member `std::vector<idCinematicHD *> hdvDecoder_s::textureOwners` main thread: who uses the image _hdVideo&lt;index>, or NULL
+- member `std::vector<idCinematicHD *> hdvDecoder_s::videos` the ones with a wanted frame, oldest request first
+- struct `struct hdvGroup_t`
+- member `int hdvGroup_t::firstFrame`
+- member `int hdvGroup_t::offset` in the file
+- member `int hdvGroup_t::size`
+- struct `struct hdvPicture_t`
+- member `int hdvPicture_t::frame` -1 = nothing in it
+- member `std::vector<byte> hdvPicture_t::rgba`
+- class `class idCinematicHD : idCinematic` One remastered video. It answers like the original player, the frames come from the decoder thread.
+- method `bool idCinematicHD::Open( const char *name, bool looping, float frameRate )` Reads the table of groups. Pictures and decoder are made when the video plays: a level loads the materials of many videos that nobody looks at.
+- method `bool idCinematicHD::OpenGroup( int index )`
+- method `idCinematicHD::idCinematicHD( void )`
+- method `idCinematicHD::~idCinematicHD( void )`
+- method `int idCinematicHD::FrameForTime( int milliseconds )` The frame to show, or -1 when the video is over. Counted like the RoQ player does, which shows the first frame twice as long and never gets to the last one, so that everything timed to a video still fits.
+- method `virtual cinData_t idCinematicHD::ImageForTime( int milliseconds )`
+- method `virtual cinData_t idCinematicHD::LatestImage( int milliseconds )`
+- method `virtual idImage *idCinematicHD::LatestTexture( void )` Back end: the picture as a texture of this video's own. Without it every screen in view would copy a few megabytes to the graphics card per frame, also when the video hasn't moved on.
+- method `virtual void idCinematicHD::Close( void )`
+- method `virtual void idCinematicHD::ResetTime( int time )` Called from the game tics while the back end may draw the current picture, so that stays until the next ImageForTime().
+- method `void idCinematicHD::ConvertFrame( const plm_frame_t *frame, byte *rgba ) const` Full range BT.601 to RGBA. The colour planes have half the size; colours in between are averaged, because the red and blue lights of these videos show every step.
+- method `void idCinematicHD::Decode( int frame )` Fills next with the frame, or leaves it empty when the file is damaged.
+- method `void idCinematicHD::ForgetTexture( void )`
+- method `void idCinematicHD::PrepareTexture( void )` Images are made and loaded here on the main thread, the back end only fills them.
+- method `void idCinematicHD::Request( int frame )` hdv.lock is held. A frame that is being decoded is finished first.
+- method `void idCinematicHD::Stop( void )` The decoder thread lets go of this video. All that playing took is freed, the texture excepted.
+- member `bool idCinematicHD::damaged` the file can't be decoded
+- member `bool idCinematicHD::filled` next holds a picture the main thread hasn't taken
+- member `bool idCinematicHD::looping`
+- member `cinData_t idCinematicHD::latest`
+- member `cinStatus_t idCinematicHD::status` main thread
+- member `float idCinematicHD::frameRate`
+- member `hdvPicture_t idCinematicHD::front`
+- member `hdvPicture_t idCinematicHD::next`
+- member `idFile *idCinematicHD::file` read by the decoder thread only once the video plays
+- member `idImage *idCinematicHD::texture` back end so that a frame is uploaded once, not for every draw
+- member `int idCinematicHD::decodedFrame`
+- member `int idCinematicHD::group`
+- member `int idCinematicHD::height`
+- member `int idCinematicHD::numFrames`
+- member `int idCinematicHD::startTime` -1 = the next frame drawn is the first one
+- member `int idCinematicHD::textureFrame` what is in it
+- member `int idCinematicHD::textureSlot`
+- member `int idCinematicHD::wanted` under hdv.lock: what the thread shall do frame to put into next, -1 = nothing
+- member `int idCinematicHD::width`
+- member `plm_video_t *idCinematicHD::decoder` thread at decodedFrame + 1 of group
+- member `std::vector<byte> idCinematicHD::groupData`
+- member `std::vector<hdvGroup_t> idCinematicHD::groups`
+
+## neo/renderer/DecalVolumes.cpp (ours)
+
+- function `decalMode_t R_DecalVolumeMode( const idMaterial *material )` Lit decals keep to the rules of the G-buffer decals. Of the unlit ones only those that multiply what is below them can go into the G-buffer: that is what Doom 3's bullet holes and scorch marks do.
+- function `static void R_JoinRows( const float[12] a, const float[12] b, float[12] out )` A * b, both rows of 3x4 matrices
+- function `static void R_RestToPose( const idJointMat &joint, const float[12] rest, float[12] out )` From the rest pose to where a joint has its vertexes now: pose * inverse( rest )
+- function `void R_DecalVolumesInfo_f( const idCmdArgs &args )`
+- function `void R_DecalVolumes_SetSent( uint32_t store, uint32_t serial )` The last change the back end has on the graphics card. Until it says so, every view brings the change again, so a view that is never drawn loses nothing.
+- variable `static std::atomic<uint64_t> decalVolumesSent`
+- constant `static const int NEVER_ENDS`
+- cvar `r_decalVolumes "1"` bullet holes and blood as boxes that the graphics card sorts into blocks of the view (0 = as pieces cut from the meshes below them, as before)
+- cvar `r_decalVolumesMax "16384"` decals kept at once with r_decalVolumes. When it is full, far away ones that are out of sight go first. 128 bytes each
+- cvar `r_decalVolumesPerBody "256"` blood stains one body can have with r_decalVolumes, the oldest go first
+- method `bool idDecalVolumes::AddToBody( idRenderEntityLocal *def, const idPlane[2] axis, const idMaterial *material, int startTime )` An overlay goes through the whole body along a line. Where the line enters and where it leaves, a stain is put onto the skin, in the rest pose of the model. The skin under it stretches and bends with the body, and no vertex has to be read: the traces work from the joints, so this never waits for the render thread.
+- method `bool idDecalVolumes::AddToSkin( idRenderEntityLocal *def, const idPlane[2] axis, const idMaterial *material, const idVec3 &point, const idVec3 &inward, int joint, int shape, int id )` The same for the skin around one point, without a trace. inward: into the body. shape and id: see idRenderWorld::ProjectSkinOverlay()
+- method `bool idDecalVolumes::BeginDecal( const idFixedWinding &winding, const idVec3 &origin, bool parallel, float fadeDepth, const idMaterial *material, int startTime, int decalId )` The winding lies behind the surface, the origin in front of it. Texture coordinates and depth are linear in space, with one division for decals that spread from a point.
+- method `decalVolumesView_t *idDecalVolumes::AddView( const viewDef_s *view )` Runs after the animated models of the view have their joints. Costs a pass over the slots and a matrix per receiver.
+- method `idDecalVolumes::idDecalVolumes( void )`
+- method `int idDecalVolumes::Add( const decalVolume_t &volume, const decalBox_t &box, int entity, int endTime, int decalId )`
+- method `int idDecalVolumes::AllocSlot( void )`
+- method `int idDecalVolumes::FindMaterial( const idMaterial *material )`
+- method `int idDecalVolumes::FindSpace( int entity, int joint )`
+- method `static bool idDecalVolumes::Enabled( void )` r_decalVolumes, and a renderer that can draw them
+- method `void idDecalVolumes::AddToEntity( const idRenderEntityLocal *def )`
+- method `void idDecalVolumes::AddToLevel( const idRenderWorldLocal *world )` then puts it onto the level or an entity
+- method `void idDecalVolumes::ChangeModel( const idRenderEntityLocal *def, const idRenderModel *next )` The entity gets another model: a carved copy has the same rest pose, so the blood can stay
+- method `void idDecalVolumes::Clear( void )`
+- method `void idDecalVolumes::Evict( void )` A ring buffer would drop the oldest decals, which may be the pool the player stands in. Decals out of sight are worth less the farther away they are, and one in sight goes only when there is nothing else. Makes room for many at once, so that a long fight does this rarely.
+- method `void idDecalVolumes::Expire( int decalId )`
+- method `void idDecalVolumes::FollowSwitch( idRenderWorldLocal *world )`
+- method `void idDecalVolumes::FreeSlot( int slot )`
+- method `void idDecalVolumes::LimitBody( int entity )`
+- method `void idDecalVolumes::MakeVolume( const idVec3 &origin, const idMat3 &axis, decalVolume_t &volume, decalBox_t &box ) const` The decal from BeginDecal() in the space of an entity
+- method `void idDecalVolumes::Note( const decalRequest_t &request )` for the switch
+- method `void idDecalVolumes::PrintStats( void ) const`
+- method `void idDecalVolumes::PutOnSkin( const idRenderEntityLocal *def, const class idRenderModelMD5 *model, const idPlane[2] axis, int material, const idVec3 &point, const idVec3 &inward, int joint, float halfDepth, uint32_t flags, uint32_t order, int startTime, int endTime, int decalId )` One stain on the skin around a point, stored in the rest pose of the joint that moves the skin there
+- method `void idDecalVolumes::RemoveExpired( int time )`
+- method `void idDecalVolumes::RemoveFromEntity( int entity, bool body )`
+
+## neo/renderer/DecalVolumes.h (ours)
+
+- enum `enum decalMode_t` how a decal's material goes onto the surface. Mirrored in shaders/decals_common.glsl.
+- typedef `typedef enum decalMode_t decalMode_t` how a decal's material goes onto the surface. Mirrored in shaders/decals_common.glsl.
+- typedef `typedef struct decalBox_t decalBox_t` what the sorting into blocks needs, 64 bytes
+- typedef `typedef struct decalRequest_t decalRequest_t` a decal as the game asked for it, so that r_decalVolumes can be switched with decals around
+- typedef `typedef struct decalRestMesh_s decalRestMesh_t` a mesh of a body with blood on it: the vertexes in the rest pose. Found by the index list, which all poses share.
+- typedef `typedef struct decalVolume_t decalVolume_t` what a pixel needs, 64 bytes. Mirrored in shaders/decals_common.glsl.
+- typedef `typedef struct decalVolumesView_s decalVolumesView_t` everything the back end needs, in frame memory: it runs while the game makes the next decals
+- constant `DECALMODE_FILTER = 3` unlit, multiplies the surface: id's bullet holes and scorch marks
+- constant `DECALMODE_JOINED = 1` wet: overlapping ones become one layer
+- constant `DECALMODE_LIQUID = 2` the same for a clear liquid that tints what is below (blood)
+- constant `DECALMODE_NONE = -1` can't be a volume: the old way draws it
+- constant `DECALMODE_STACKED = 0` covers what is below it, newer ones on top
+- constant `const int MAX_DECAL_MATERIALS` in use at once; 8 bits in a record
+- constant `const uint32_t DECAL_BEAD` a drop on it
+- constant `const uint32_t DECAL_BODY` in the rest pose. Neither fades nor takes the material's decalInfo colors
+- constant `const uint32_t DECAL_DRIES` DECAL_BODY that does fade by the decalInfo
+- constant `const uint32_t DECAL_FREE` this slot has no decal
+- constant `const uint32_t DECAL_PERSPECTIVE` info of a record: material | DECAL_* | fade depth / box depth as unorm16 &lt;&lt; 16 s and t are divided by z
+- constant `const uint32_t DECAL_SOAKED` blood in the cloth of a body; the shader makes the shape
+- constant `const uint32_t DECAL_WEAPON` on the player's gun, whose depth isn't the real one
+- struct `struct decalBox_t` what the sorting into blocks needs, 64 bytes
+- member `float[3] decalBox_t::center`
+- member `float[3][4] decalBox_t::axis` from the center to the middle of three sides
+- member `uint32_t decalBox_t::space` index into the view's spaces
+- struct `struct decalRequest_t` a decal as the game asked for it, so that r_decalVolumes can be switched with decals around
+- member `bool decalRequest_t::parallel`
+- member `const idMaterial *decalRequest_t::material`
+- member `float decalRequest_t::fadeDepth`
+- member `idFixedWinding decalRequest_t::winding`
+- member `idVec3 decalRequest_t::origin`
+- member `int decalRequest_t::decalId`
+- member `int decalRequest_t::endTime`
+- member `int decalRequest_t::entity` -1 = everything around it
+- member `int decalRequest_t::startTime`
+- struct `struct decalRestMesh_s` a mesh of a body with blood on it: the vertexes in the rest pose. Found by the index list, which all poses share.
+- member `const glIndex_t *decalRestMesh_s::indexes`
+- member `const idVec3 *decalRestMesh_s::xyz`
+- member `int decalRestMesh_s::numVerts`
+- member `uint32_t decalRestMesh_s::id` never used again for another mesh
+- struct `struct decalVolume_t` what a pixel needs, 64 bytes. Mirrored in shaders/decals_common.glsl.
+- member `float[4] decalVolume_t::s` dot( row, ( p, 1 ) ): inside the box when all are in 0..1. z grows into the surface
+- member `float[4] decalVolume_t::t` dot( row, ( p, 1 ) ): inside the box when all are in 0..1. z grows into the surface
+- member `float[4] decalVolume_t::z` dot( row, ( p, 1 ) ): inside the box when all are in 0..1. z grows into the surface
+- member `int decalVolume_t::startTime`
+- member `uint32_t decalVolume_t::info`
+- member `uint32_t decalVolume_t::order` newer decals have larger ones
+- member `uint32_t decalVolume_t::receiver` entity index + 1, 0 = the level
+- struct `struct decalVolumesView_s` everything the back end needs, in frame memory: it runs while the game makes the next decals
+- member `const float **decalVolumesView_s::registers`
+- member `const idMaterial **decalVolumesView_s::materials`
+- member `decalBox_t *decalVolumesView_s::updateBoxes`
+- member `decalRestMesh_t *decalVolumesView_s::restMeshes`
+- member `decalVolume_t *decalVolumesView_s::updateVolumes`
+- member `float (*)[12] decalVolumesView_s::spaces` rows of the matrix to world space
+- member `int *decalVolumesView_s::updateSlots`
+- member `int decalVolumesView_s::numMaterials`
+- member `int decalVolumesView_s::numRestMeshes`
+- member `int decalVolumesView_s::numSlots` slots after this one were never used
+- member `int decalVolumesView_s::numSpaces` 0 = the world
+- member `int decalVolumesView_s::numUpdates` changed since the back end's last answer
+- member `int decalVolumesView_s::time`
+- member `uint32_t decalVolumesView_s::serial` of the newest change that is included
+- member `uint32_t decalVolumesView_s::store` which world's decals
+- class `class idDecalVolumes` All decal boxes of a level.
+- typedef `typedef struct slotInfo_t idDecalVolumes::slotInfo_t`
+- typedef `typedef struct space_t idDecalVolumes::space_t`
+- member `bool idDecalVolumes::wasEnabled`
+- member `decalVolume_t idDecalVolumes::volume`
+- member `idList<const idMaterial *> idDecalVolumes::materials`
+- member `idList<decalBox_t> idDecalVolumes::boxes`
+- member `idList<decalRequest_t> idDecalVolumes::requests`
+- member `idList<decalVolume_t> idDecalVolumes::volumes` these three have the same indexes
+- member `idList<int> idDecalVolumes::entityDecals` how many an entity has, so that the many without any are dealt with at once
+- member `idList<int> idDecalVolumes::freeSlots`
+- member `idList<slotInfo_t> idDecalVolumes::slots`
+- member `idList<space_t> idDecalVolumes::spaces`
+- member `idVec3 idDecalVolumes::center`
+- member `idVec3 idDecalVolumes::viewOrigin` of the last view
+- member `idVec3[3] idDecalVolumes::axis`
+- member `int idDecalVolumes::decalId`
+- member `int idDecalVolumes::endTime`
+- member `int idDecalVolumes::keptBody` ChangeModel(): entity whose blood outlives its model
+- member `int idDecalVolumes::nextExpiry`
+- member `int idDecalVolumes::numUsed`
+- member `int idDecalVolumes::viewCount`
+- member `struct (unnamed struct at /home/user/chk/neo/renderer/DecalVolumes.h:209:2) idDecalVolumes::pending`
+- member `uint32_t idDecalVolumes::id`
+- member `uint32_t idDecalVolumes::lastOrder`
+- member `uint32_t idDecalVolumes::serial`
+- struct `struct idDecalVolumes::slotInfo_t`
+- member `bool idDecalVolumes::slotInfo_t::body`
+- member `bool idDecalVolumes::slotInfo_t::used`
+- member `int idDecalVolumes::slotInfo_t::area` of the level, -1 = not known
+- member `int idDecalVolumes::slotInfo_t::decalId`
+- member `int idDecalVolumes::slotInfo_t::endTime`
+- member `int idDecalVolumes::slotInfo_t::entity` -1 = the level
+- member `int idDecalVolumes::slotInfo_t::space`
+- member `uint32_t idDecalVolumes::slotInfo_t::serial` of the last change
+- struct `struct idDecalVolumes::space_t`
+- member `float[12] idDecalVolumes::space_t::rest` the joint in the rest pose
+- member `int idDecalVolumes::space_t::entity` -1 = the world
+- member `int idDecalVolumes::space_t::joint` -1 = the entity's own space
+- member `int idDecalVolumes::space_t::users` 0 = free
+
+## neo/renderer/EffectSystem.cpp (ours)
+
+- typedef `typedef struct fxLiveParticle_s fxLiveParticle_t` Per particle data
+- typedef `typedef struct fxParticleState_s fxParticleState_t` evaluated particle state
+- typedef `typedef struct fxSegmentState_s fxSegmentState_t`
+- typedef `typedef struct fxSurfBuild_s fxSurfBuild_t` Geometry building
+- function `static idVec3 FX_DefaultStart( int parmId )`
+- function `static idVec3 FX_EvalParm( const fxParm_t &parm, const idVec3 &start, const idVec3 &end, float frac, float age )`
+- function `static idVec3 FX_SampleDomain( const fxDomain_t &dom, int parmId, idRandom &rnd, int index, int count, const idVec3 &endLocal, float attenuation, const idVec3 &defaultValue )` Picks a value from a domain. "r" is the position along lines and beams: random, or the spawn index spread evenly with linearSpacing. endLocal is the effect's end origin in effect space.
+- function `static int FX_DomainComponents( const fxDomain_t &dom )` How many components a domain holds, from its value count.
+- function `static void FX_EvalParticle( const idFxInstance *inst, const fxSegment_t *seg, const fxLiveParticle_t &p, int time, fxParticleState_t &out )`
+- function `static void FX_Play_f( const idCmdArgs &args )` Plays an effect in front of the last rendered view, for checking effects in a running game.
+- function `static void FX_Print_f( const idCmdArgs &args )`
+- function `static void FX_TestParse_f( const idCmdArgs &args )` Parses every effect and reports how many failed, to check the parser against a game's files.
+- function `void FX_Init( void )`
+- function `void FX_Shutdown( void )`
+- variable `static idEffectSystemLocal effectSystemLocal`
+- constant `static const int FX_MAX_INSTANCES`
+- cvar `fx_debug "0"` Quake 4 profile: print effect starts and stops
+- cvar `fx_densityUnits "100"` Quake 4 profile: 'density' spawns that many particles per this many units of beam length or travel
+- cvar `fx_detail "1"` Quake 4 profile: effect segments whose detail is above this are skipped
+- cvar `fx_enable "1"` Quake 4 profile: play .fx effects
+- cvar `fx_maxParticles "1024"` Quake 4 profile: live particle limit per effect segment
+- cvar `fx_persistTime "5000"` Quake 4 profile: ms that 'persist' particles of a one-shot effect stay after their life; looping effects hold them until stopped
+- cvar `fx_showBounds "0"` Quake 4 profile: draw effect bounds
+- command `fx_play = FX_Play_f` plays a Quake 4 effect in front of the view
+- command `fx_print = FX_Print_f` prints a Quake 4 effect
+- command `fx_testParse = FX_TestParse_f` parses every Quake 4 effect and reports failures
+- struct `struct fxLiveParticle_s` Per particle data
+- member `float fxLiveParticle_s::gravity`
+- member `float fxLiveParticle_s::trailAccum` FXTRAIL_EFFECT spawning
+- member `idMat3 fxLiveParticle_s::axis`
+- member `idVec3 fxLiveParticle_s::lastWorldPos`
+- member `idVec3 fxLiveParticle_s::origin` spawn frame, used when the segment isn't locked
+- member `idVec3[11] fxLiveParticle_s::end`
+- member `idVec3[11] fxLiveParticle_s::start`
+- member `int fxLiveParticle_s::birth` ms
+- member `int fxLiveParticle_s::life` ms
+- member `int fxLiveParticle_s::seed`
+- struct `struct fxParticleState_s` evaluated particle state
+- member `float fxParticleState_s::fade`
+- member `float fxParticleState_s::frac`
+- member `float fxParticleState_s::rotate` turns
+- member `idVec3 fxParticleState_s::angle` turns
+- member `idVec3 fxParticleState_s::length` world space
+- member `idVec3 fxParticleState_s::pos` world
+- member `idVec3 fxParticleState_s::size`
+- member `idVec3 fxParticleState_s::tint`
+- struct `struct fxSegmentState_s`
+- member `bool fxSegmentState_s::active` emitting
+- member `bool fxSegmentState_s::skipped` detail or trail-only segment
+- member `bool fxSegmentState_s::soundPlaying`
+- member `bool fxSegmentState_s::started`
+- member `float fxSegmentState_s::emitAccum`
+- member `fxHandle_t fxSegmentState_s::child`
+- member `fxLiveParticle_t fxSegmentState_s::lightParticle`
+- member `idList<fxLiveParticle_t> fxSegmentState_s::particles`
+- member `idVec3 fxSegmentState_s::lastOrigin`
+- member `int fxSegmentState_s::cycleEnd` ms
+- member `int fxSegmentState_s::cycleStart` ms
+- member `int fxSegmentState_s::lastEmit` ms
+- member `int fxSegmentState_s::lightBirth`
+- member `int fxSegmentState_s::lightLife`
+- member `int fxSegmentState_s::shakeEnd`
+- member `int fxSegmentState_s::shakeStart`
+- member `int fxSegmentState_s::spawnSerial`
+- member `qhandle_t fxSegmentState_s::light`
+- struct `struct fxSurfBuild_s` Geometry building
+- member `const idMaterial *fxSurfBuild_s::material`
+- member `idList<glIndex_t> fxSurfBuild_s::indexes`
+- member `idList<idDrawVert> fxSurfBuild_s::verts`
+- class `class idEffectSystemLocal : idEffectSystem`
+- method `float idEffectSystemLocal::DistanceAttenuation( const fxSegment_t *seg, const idVec3 &origin, const idVec3 &viewOrigin ) const` 1 inside the near distance, 0 beyond the far distance.
+- method `fxHandle_t idEffectSystemLocal::PlayChild( idFxInstance *inst, const char *effectName, const idVec3 &origin, const idMat3 &axis, bool autoFree, int time )`
+- method `idEffectSystemLocal::idEffectSystemLocal( void )`
+- method `idFxInstance *idEffectSystemLocal::GetInstance( fxHandle_t handle ) const`
+- method `virtual bool idEffectSystemLocal::IsActive( fxHandle_t handle ) const`
+- method `virtual bool idEffectSystemLocal::Update( fxHandle_t handle, const fxPlayParms_t &parms, int time )`
+- method `virtual const idDeclEffect *idEffectSystemLocal::FindEffect( const char *name ) const`
+- method `virtual float idEffectSystemLocal::GetDoubleVision( const idVec3 &viewOrigin, int time ) const`
+- method `virtual float idEffectSystemLocal::GetShake( const idVec3 &viewOrigin, int time ) const`
+- method `virtual fxHandle_t idEffectSystemLocal::Play( const fxPlayParms_t &parms, int time )`
+- method `virtual int idEffectSystemLocal::GetDuration( const idDeclEffect *effect ) const`
+- method `virtual void idEffectSystemLocal::Free( fxHandle_t handle )`
+- method `virtual void idEffectSystemLocal::FreeAll( void )`
+- method `virtual void idEffectSystemLocal::RunFrame( int time )`
+- method `virtual void idEffectSystemLocal::SetCallbacks( const fxCallbacks_t *callbacks )`
+- method `virtual void idEffectSystemLocal::Stop( fxHandle_t handle, int time )`
+- method `void idEffectSystemLocal::AdvanceInstance( idFxInstance *inst, int time )`
+- method `void idEffectSystemLocal::AdvanceSegment( idFxInstance *inst, int segNum, int time )`
+- method `void idEffectSystemLocal::BuildGeometry( idFxInstance *inst, const viewDef_t *view, idRenderModelStatic *out )` used by the dynamic model
+- method `void idEffectSystemLocal::FreeInstance( idFxInstance *inst )`
+- method `void idEffectSystemLocal::InitParticle( idFxInstance *inst, int segNum, fxLiveParticle_t &p, int birth, int index, int count, const idVec3 *spawnOrigin )`
+- method `void idEffectSystemLocal::ProjectDecal( idFxInstance *inst, const fxSegment_t *seg, int time )`
+- method `void idEffectSystemLocal::Purge( void )` At shutdown the render and sound worlds may already be gone: only release our own memory.
+- method `void idEffectSystemLocal::SpawnParticles( idFxInstance *inst, int segNum, int count, int time0, int time1, const idVec3 *spawnOrigin )` Spawns count particles with birth times spread between time0 and time1.
+- method `void idEffectSystemLocal::StartSegment( idFxInstance *inst, int segNum, int time )` Starts a cycle of a segment at the given time.
+- method `void idEffectSystemLocal::UpdateLight( idFxInstance *inst, int segNum, int time )`
+- member `fxCallbacks_t idEffectSystemLocal::callbacks`
+- member `idList<idFxInstance *> idEffectSystemLocal::instances` slot list, NULL = free
+- member `idList<int> idEffectSystemLocal::serials`
+- member `int idEffectSystemLocal::currentTime`
+- class `class idFxGeometry` Collects the triangles of an effect, one surface for each material.
+- method `fxSurfBuild_t *idFxGeometry::Get( const idMaterial *material )`
+- method `idFxGeometry::~idFxGeometry( void )`
+- method `static void idFxGeometry::Color( idDrawVert &v, const idVec3 &tint, float fade, bool additive )`
+- method `void idFxGeometry::Beam( const idMaterial *material, const idVec3 &a, const idVec3 &b, float w, float s0, float s1, const idVec3 &tint, float fade, bool additive )` quad from a to b, width w, turned to face the view around the line
+- method `void idFxGeometry::OrientedQuad( const idMaterial *material, const idVec3 &center, const idVec3 &left, const idVec3 &up, const idVec3 &normal, const idVec3 &tint, float fade, bool additive )`
+- method `void idFxGeometry::Quad( const idMaterial *material, const idVec3[4] p, const idVec2[4] st, const idVec3 &normal, const idVec3 &tint, float fade, bool additive )`
+- method `void idFxGeometry::Sprite( const idMaterial *material, const idVec3 &center, float sx, float sy, float rotateTurns, const idVec3 &tint, float fade, bool additive )` view facing quad around a center
+- member `idList<fxSurfBuild_t *> idFxGeometry::surfs`
+- member `idMat3 idFxGeometry::viewAxis`
+- member `idVec3 idFxGeometry::viewOrigin`
+- class `class idFxInstance` Instance
+- member `bool idFxInstance::finished`
+- member `fxHandle_t idFxInstance::handle`
+- member `fxPlayParms_t idFxInstance::parms`
+- member `idBounds idFxInstance::bounds`
+- member `idFxRenderModel *idFxInstance::model`
+- member `idList<fxSegmentState_t> idFxInstance::segs`
+- member `idRandom idFxInstance::random`
+- member `idSoundEmitter *idFxInstance::emitter`
+- member `int idFxInstance::lastTime`
+- member `int idFxInstance::startTime`
+- member `int idFxInstance::stopTime` -1 = playing
+- member `qhandle_t idFxInstance::entityHandle`
+- member `renderEntity_t idFxInstance::renderEntity`
+- class `class idFxRenderModel : idRenderModelStatic` Dynamic model
+- method `idFxRenderModel::idFxRenderModel( idFxInstance *inst )`
+- method `virtual dynamicModel_t idFxRenderModel::IsDynamicModel( void ) const`
+- method `virtual float idFxRenderModel::DepthHack( void ) const`
+- method `virtual idBounds idFxRenderModel::Bounds( const struct renderEntity_s *ent ) const`
+- method `virtual idRenderModel *idFxRenderModel::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
+- member `idFxInstance *idFxRenderModel::instance`
+
+## neo/renderer/EffectSystem.h (ours)
+
+- typedef `typedef int fxHandle_t` 0 = no effect
+- typedef `typedef struct fxCallbacks_s fxCallbacks_t` things only the game can do
+- typedef `typedef struct fxPlayParms_s fxPlayParms_t`
+- variable `idEffectSystem *effectSystem` NULL unless the Quake 4 profile is active
+- macro `#define FX_SYSTEM_EXTENSION`
+- macro `#define FX_SYSTEM_VERSION`
+- struct `struct fxCallbacks_s` things only the game can do
+- member `void (*)(void *, const char *, const idVec3 &, const idMat3 &, const idVec3 &) fxCallbacks_s::SpawnEntity` spawn a debris entity; velocity is in world space
+- member `void *fxCallbacks_s::userData`
+- struct `struct fxPlayParms_s`
+- member `bool fxPlayParms_s::autoFree` free the handle when the effect has finished
+- member `bool fxPlayParms_s::hasEndOrigin`
+- member `bool fxPlayParms_s::loop` restart non-constant segments when they end
+- member `bool fxPlayParms_s::weaponDepthHack`
+- member `const idDeclEffect *fxPlayParms_s::effect`
+- member `float fxPlayParms_s::attenuation` 0..1, the game's distance attenuation
+- member `float[12] fxPlayParms_s::shaderParms` 0-3 tint every particle
+- member `idMat3 fxPlayParms_s::axis` [0] is the effect's forward direction
+- member `idRenderWorld *fxPlayParms_s::renderWorld`
+- member `idSoundWorld *fxPlayParms_s::soundWorld` NULL = no sounds
+- member `idVec3 fxPlayParms_s::endOrigin` beams and other useEndOrigin values
+- member `idVec3 fxPlayParms_s::gravity` world gravity vector, e.g. ( 0, 0, -1066 )
+- member `idVec3 fxPlayParms_s::origin`
+- member `int fxPlayParms_s::allowSurfaceInViewID`
+- member `int fxPlayParms_s::soundListenerId`
+- member `int fxPlayParms_s::suppressSurfaceInViewID`
+- class `class idEffectSystem` What a game library sees of the effects.
+- method `idEffectSystem::~idEffectSystem( void )`
+- method `virtual bool idEffectSystem::IsActive( fxHandle_t handle ) const`
+- method `virtual bool idEffectSystem::Update( fxHandle_t handle, const fxPlayParms_t &parms, int time )` moves the effect; returns false when the handle is no longer valid
+- method `virtual const idDeclEffect *idEffectSystem::FindEffect( const char *name ) const`
+- method `virtual float idEffectSystem::GetDoubleVision( const idVec3 &viewOrigin, int time ) const`
+- method `virtual float idEffectSystem::GetShake( const idVec3 &viewOrigin, int time ) const` strength of the camera shake and double vision at the view origin, 0 = none
+- method `virtual fxHandle_t idEffectSystem::Play( const fxPlayParms_t &parms, int time )` returns 0 when the effect couldn't start
+- method `virtual int idEffectSystem::GetDuration( const idDeclEffect *effect ) const` longest time the effect can run in ms, -1 = loops
+- method `virtual void idEffectSystem::Free( fxHandle_t handle )` removes the effect at once and invalidates the handle
+- method `virtual void idEffectSystem::FreeAll( void )`
+- method `virtual void idEffectSystem::RunFrame( int time )` advances every effect to the given game time, call once per game frame
+- method `virtual void idEffectSystem::SetCallbacks( const fxCallbacks_t *callbacks )`
+- method `virtual void idEffectSystem::Stop( fxHandle_t handle, int time )` stops spawning; live particles finish their life
+
+## neo/renderer/FrameInterpolation.cpp (ours)
+
+- function `const renderEntity_s *R_Interp_Pose( idRenderEntityLocal *def, renderEntity_s &copy )` the joints to skin the entity with in this frame; clears its dynamic model when that shows another pose
+- function `int R_Interp_FramesSinceTic( void )` called by the renderer frames drawn since the last tic: 0 without com_uncapFPS
+- function `static bool R_Interp_IsJump( const idVec3 &origin0, const idMat3 &axis0, const idVec3 &origin1, const idMat3 &axis1, int tics )`
+- function `static void R_Interp_Transform( const idVec3 &origin0, const idMat3 &axis0, const idVec3 &origin1, const idMat3 &axis1, float t, idVec3 &origin, idMat3 &axis )` The weapon and the camera are blended with the same linear formula on purpose: with two different ones the weapon would shake in the hand while turning.
+- function `void R_Interp_ApplyWorld( idRenderWorldLocal *world )`
+- function `void R_Interp_BeginFrame( idRenderWorld *world, float fraction )` 0 = the previous tic, 1 = the current one
+- function `void R_Interp_BeginTic( idRenderWorld *world )` before each game tic
+- function `void R_Interp_EntityUpdate( idRenderWorldLocal *world, idRenderEntityLocal *def, const renderEntity_s *re )`
+- function `void R_Interp_FreePose( idRenderEntityLocal *def )`
+- function `void R_Interp_LightUpdate( idRenderWorldLocal *world, idRenderLightLocal *light, const renderLight_s *rl )`
+- function `void R_Interp_RestoreWorld( idRenderWorldLocal *world )`
+- function `void R_Interp_SetActive( idRenderWorld *world, bool active )` called by the session
+- function `void R_Interp_View( idRenderWorldLocal *world, renderView_s &view )`
+- variable `static int interpFramesSinceTic`
+- constant `static const float INTERP_MAX_FOV_CHANGE`
+- constant `static const float INTERP_MAX_MOVE` a longer way in one tic is a teleport, not a movement: 7680 units a second, the fastest projectiles do 2000
+- constant `static const float INTERP_MIN_ROW_DOT` 60 degrees in one tic: a camera cut
+- constant `static const int INTERP_MAX_TICS` older states are not blended
+
+## neo/renderer/FrameInterpolation.h (ours)
+
+- constant `static const int INTERP_MAX_VIEWS` scenes the game draws per frame that get a smooth camera
+
+## neo/renderer/GlassReflections.cpp (ours)
+
+- function `bool R_IsReflectiveGlass( const drawSurf_t *surf )` A drawn surface that gets a traced reflection
+- function `bool R_IsWindowGlass( const drawSurf_t *surf )` Glass that gets refraction, dirt and frosted edges (r_vkGlassDetail): panes one looks through. Not the glass over a picture or a screen, which must stay readable, and nothing that a character wears.
+- function `idImage *R_GlassDirtImage( void )` NULL: there is none
+- function `int R_GlassReflectStage( const idMaterial *material )` The stage of a glass material that the traced reflection replaces, GLASS_ADD_STAGE when the material has none and the reflection goes on top, GLASS_NONE when it isn't glass.
+- function `static bool R_GetScreenColor( const idUserInterface *gui, idVec3 &color )`
+- function `static bool R_IsFramedPicture( const idMaterial *material )` id's posters hang in frames; only one of them has a reflection stage. The D3R texture mod keeps the names.
+- function `static bool R_IsGlassName( const char *name )`
+- function `static bool R_ScreenGlow( const renderEntity_t &parms, const idMaterial *shader, idVec3 &color )` The colour of an entity's gui surface; false = dark or not known
+- function `static bool R_ViewHasGlass( const viewDef_t *view )`
+- function `static int R_FindGlassStage( const idMaterial *material )`
+- function `static screenGlow_t &R_ScreenGlowSlot( const idUserInterface *gui )`
+- function `static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool forGI )` Off screen, or on screen with some of its surfaces culled + for whom the entity is collected
+- function `static void R_AddReflectionLight( idRenderLightLocal *light )`
+- function `void R_InitScreenColor( void )` registers the service
+- function `void R_LoadGlassDirt( void )` before the image manager ends the level load
+- function `void R_NoteScreenGlow( const idUserInterface *gui )` Glowing Screens
+- variable `idCVar r_vkGI` ray traced global illumination (irradiance volumes, radiance cache, final gather); 0 = direct light only
+- variable `idCVar r_vkGIMode` how the bounce light is gathered: 1 = screen probes (Lumen style), 0 = one ray per pixel (the former way), 2 = fast: one ray per 4x4 pixels, better aimed, the depth buffer first
+- variable `idCVar r_vkRayTracing` Vulkan renderer: build the ray tracing world (needed by the ray traced shadows); 0 turns every ray traced effect off
+- variable `static idImage *glassDirtImage` R_LoadGlassDirt During the level load, so that the images that the level keeps include it and the first window doesn't wait for it. The picture isn't part of the engine: without the file nothing is loaded, and no default image shows up on the glass.
+- variable `static int screenColorAsked` frame in which a light last asked for a screen's colour
+- variable `static struct screenGlow_t[256] screenGlows`
+- constant `static const float SCREEN_LIGHT` A screen is the brightest thing around it, but its picture is stored no brighter than white paint in the light. The room gets this many times the picture's light; reflections show the screen as the eye sees it.
+- constant `static const int SCREEN_GLOWS` a level has a few dozen; when two share a slot the last one drawn wins
+- cvar `r_vkGIWorld "1"` bounce light also comes from the surroundings outside the screen (needs r_vkGIMode 1 or 2); 0 = only what the view and its lights reach
+- cvar `r_vkGIWorldDistance "1024"` how far from the view things outside the screen are still collected for the bounce light (world units)
+- cvar `r_vkGlassDetail "1"` window glass bends the view, is dirty and has frosted edges, 0 = only the reflections (needs r_vkGlassReflections)
+- cvar `r_vkGlassDirtTexture "textures/glass/window_dirt"` tiling picture of the dirt on windows: red = dirt, green = roughness; read at level load, windows get computed dirt without it
+- cvar `r_vkGlassReflectDistance "1536"` how far from the view things outside the screen are still collected for glass reflections (world units)
+- cvar `r_vkScreenGlow "1"` monitors and panels light the room and show in reflections: brightness, 0 = off (needs r_vkGIMode 1 or 2)
+- method `void idRenderWorldLocal::AddGlassReflections( void )` Fills viewDef->reflectionSurfs and reflectionLights when the view shows reflective glass. After the view's own surfaces and lights are known.
+- struct `struct screenGlow_t`
+- member `const idUserInterface *screenGlow_t::gui`
+- member `idVec3 screenGlow_t::color`
+
+## neo/renderer/GpuSkinning.cpp (ours)
+
+- function `bool R_MD5_TraceGroups( const srfTriangles_t *tri, const idVec3 &start, const idVec3 &end, float radius, md5TraceCache_t &cache, std::vector<std::pair<float, int>> &groups )` the groups of triangles a line of this radius can touch (tri->pose->mesh->traceGroups) with the fraction of the line at which it reaches them, nearest first. False = has none, look at all triangles
+- function `const float *R_MD5_TraceVerts( const srfTriangles_t *tri, md5TraceCache_t &cache, int group )` the vertexes of a group in this pose, in rows of ( numVerts + 3 ) & ~3
+- function `idVec3 R_MD5_PosedVertex( const srfTriangles_t *tri, int vertexNum )` One vertex of the pose, for overlays
+- function `static bool R_MD5_GpuMaterial( const idMaterial *shader )`
+- function `static bool R_TraceGroupHit( const md5GpuMesh_t &mesh, const md5GpuMesh_t::traceGroup_t &group, idBounds &bounds, const idJointMat *joints, float scale, float margin, const idVec3 &start, const idVec3 &end, float &fraction )`
+- function `static std::shared_ptr<md5GpuMesh_t> R_FindGpuMesh( const deformInfo_t *deform, uint32_t generation, const idVec4 *weights, const int *weightIndex, int numWeights, const idVec2 *texCoords )`
+- function `static uint32_t R_FloatBits( float f )`
+- function `static uint32_t R_SpreadBits( uint32_t v )` 10 bits, two zeros between them
+- function `static void R_AddJointBox( idBounds &bounds, const md5GpuMesh_t::jointBox_t &box, const idJointMat *joints, const float scale )` The box of a joint's weights in the space of the model
+- function `static void R_AddTraceBoxes( std::vector<md5GpuMesh_t::jointBox_t> &boxes, size_t firstBox, int joint, const idBounds &bounds )`
+- function `static void R_BuildTraceGroups( md5GpuMesh_t &mesh, const glIndex_t *indexes, int numIndexes, const idVec4 *weights, const int *weightIndex )` Once per mesh, main thread. Triangles of the same joint that lie next to each other in the space of that joint stay together in every pose, which is what keeps the boxes small.
+- function `static void R_JointBoxBounds( idBounds &bounds, const md5GpuMesh_t::jointBox_t *boxes, uint32_t numBoxes, const idJointMat *joints, const float scale )` All boxes of a group. The callers leave room for rounding
+- function `static void R_PackGpuMesh( md5GpuMesh_t &mesh, const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights, const idVec2 *texCoords )` Everything skin.comp needs, so that it can do what TransformVerts() and R_DeriveTangents() do: the normals still come from the posed triangles, not from rotated normals of the bind pose, and look the same as before.
+- function `std::shared_ptr<md5GpuMesh_t> R_MD5_GpuMesh( const deformInfo_t *deform, const idMaterial *shader, const idVec4 *weights, const int *weightIndex, int numWeights, const idVec2 *texCoords )` for Model_md5.cpp. The packed mesh, NULL = pose this one on the CPU
+- function `std::shared_ptr<md5GpuMesh_t> R_MD5_TraceMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights, const idVec2 *texCoords )` the packed mesh for a trace, whatever its material is
+- function `void R_MD5_AllowGpuPoses( bool allow )` Only the snapshots of render entities are left without vertexes. The game instantiates models for itself too (ragdolls, collision bounds) and reads their vertexes at once.
+- function `void R_MD5_ForgetDeformInfo( const struct deformInfo_s *deform )`
+- function `void R_MD5_FreePose( srfTriangles_t *tri )`
+- function `void R_MD5_PoseOnCpu( const srfTriangles_t *tri )` Brings tri->verts up to date, as idMD5Mesh::SkinSurfacesJob() does. Nothing to do for any other surface.
+- function `void R_MD5_PoseOnGpu( srfTriangles_t *tri, const std::shared_ptr<md5GpuMesh_t> &mesh, const deformInfo_t *deform, const idJointMat *joints, int numJoints, float skinScale, const idVec4 *weights, const int *weightIndex, int numWeights )` keeps the pose with a surface that has its counts and indexes, and sets the bounds
+- function `void R_MD5_PrepareMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights, const idVec2 *texCoords )` A torn body gets a new mesh with every hit, and the next shot at it had to pack that mesh and sort its triangles into groups on the main thread: 8 ms for a monster of 50,000 triangles. The thread that made the mesh does it instead.
+- variable `static bool gpuPosesAllowed`
+- variable `static int packFrame`
+- variable `static int packedVerts`
+- variable `static std::atomic<uint32_t> gpuMeshIds`
+- variable `static std::mutex cpuPoseLock` the front end and the render thread can want the same pose
+- variable `static std::mutex gpuMeshLock` models may be freed by another thread
+- variable `static std::unordered_map<const deformInfo_t *, gpuMeshEntry_t> gpuMeshes` by deform info: carved copies of a model share it with the meshes that have no hole
+- constant `const int GPUSKIN_MIN_USES` a mesh is packed once it was drawn this often: carved bodies get new meshes with every hit
+- constant `const int GPUSKIN_VERTS_PER_FRAME` packing 50,000 triangles takes about a millisecond, so a new room full of monsters is spread over frames
+- cvar `r_vkGpuSkinning "1"` pose animated models in a compute shader (Vulkan). 0 = the original skinning on the CPU
+- struct `struct gpuMeshEntry_t`
+- member `int gpuMeshEntry_t::uses`
+- member `std::shared_ptr<md5GpuMesh_t> gpuMeshEntry_t::mesh`
+- method `md5GpuMesh_t::md5GpuMesh_t( void )`
+- method `md5GpuMesh_t::~md5GpuMesh_t( void )` gives the pool range back
+- method `void md5TraceCache_t::Reset( const md5GpuMesh_t &mesh )`
+
+## neo/renderer/GpuSkinning.h (ours)
+
+- constant `const int MD5_TRACE_GROUP` triangles
+- struct `struct md5GpuMesh_t` what the GPU needs of a mesh, packed once. Shared by the poses, freed with the last one.
+- method `md5GpuMesh_t::md5GpuMesh_t( const md5GpuMesh_t & )`
+- method `void md5GpuMesh_t::operator=( const md5GpuMesh_t & )`
+- member `bool md5GpuMesh_t::dominant` unsmoothed tangents: one triangle per vertex
+- member `bool md5GpuMesh_t::traceReady`
+- member `bool md5GpuMesh_t::usable` false = the weights can't be packed, stays on the CPU
+- member `float md5GpuMesh_t::weightError` how far the weights of a vertex are from a sum of 1
+- member `int md5GpuMesh_t::numVerts` output vertexes, mirrored ones included
+- member `std::atomic<uint32_t> md5GpuMesh_t::generation` of the pool that has it, 0 = not uploaded
+- member `std::vector<int> md5GpuMesh_t::traceTris` index of the first corner in tri->indexes
+- member `std::vector<int> md5GpuMesh_t::traceVerts`
+- member `std::vector<jointBox_t> md5GpuMesh_t::jointBoxes`
+- member `std::vector<jointBox_t> md5GpuMesh_t::traceBoxes`
+- member `std::vector<traceGroup_t> md5GpuMesh_t::traceGroups`
+- member `std::vector<traceGroup_t> md5GpuMesh_t::traceParents` firstTri and numTris count groups here
+- member `std::vector<uint32_t> md5GpuMesh_t::vertexWeights` first weight &lt;&lt; 8 | count, per output vertex; kept for single vertexes
+- member `std::vector<uint32_t> md5GpuMesh_t::words` see skin.comp; kept, the pool may drop a mesh nobody sees
+- member `std::vector<uint8_t> md5GpuMesh_t::traceCorners` of the group's vertexes
+- member `uint32_t md5GpuMesh_t::id` never used again for another mesh
+- member `uint32_t md5GpuMesh_t::indexOffset` in words
+- member `uint32_t md5GpuMesh_t::poolCount` owned by vk_skin.cpp (back end)
+- member `uint32_t md5GpuMesh_t::poolFirst` owned by vk_skin.cpp (back end)
+- member `uint32_t md5GpuMesh_t::triangleOffset` in words
+- member `uint32_t md5GpuMesh_t::vertexOffset` in words
+- member `uint32_t md5GpuMesh_t::weightOffset` in words
+- struct `struct md5GpuMesh_t::jointBox_t` box of the weights' offsets in the space of each joint, for bounds without posing
+- member `idBounds md5GpuMesh_t::jointBox_t::bounds`
+- member `int md5GpuMesh_t::jointBox_t::joint`
+- struct `struct md5GpuMesh_t::traceGroup_t` made at the first trace. The triangles in groups that lie close together, each with the boxes of its own weights: a trace skips a group without posing any of its vertexes.
+- member `uint32_t md5GpuMesh_t::traceGroup_t::firstBox` traceBoxes
+- member `uint32_t md5GpuMesh_t::traceGroup_t::firstTri` traceTris, and three traceCorners each
+- member `uint32_t md5GpuMesh_t::traceGroup_t::firstVert` traceVerts
+- member `uint32_t md5GpuMesh_t::traceGroup_t::numBoxes` traceBoxes
+- member `uint32_t md5GpuMesh_t::traceGroup_t::numTris` traceTris, and three traceCorners each
+- member `uint32_t md5GpuMesh_t::traceGroup_t::numVerts` traceVerts
+- struct `struct md5Pose_t`
+- member `const idVec4 *md5Pose_t::weights` the mesh's own arrays, for posing on the CPU. They live as long as tri->indexes, which is the mesh's as well.
+- member `const int *md5Pose_t::weightIndex`
+- member `float md5Pose_t::skinScale` 0 = none
+- member `int md5Pose_t::numSourceVerts`
+- member `int md5Pose_t::numWeights`
+- member `std::atomic<bool> md5Pose_t::onCpu` tri->verts has this pose too
+- member `std::shared_ptr<md5GpuMesh_t> md5Pose_t::mesh`
+- member `std::unique_ptr<md5TraceCache_t> md5Pose_t::trace` NULL = traces keep nothing
+- member `std::vector<idJointMat> md5Pose_t::joints`
+- struct `struct md5TraceCache_t` what traces worked out for one pose. In a crowd many monsters look past the same one in the same tic, so most traces find everything here.
+- member `std::vector<float> md5TraceCache_t::verts` x, y and z of a group each in one row, rows filled up to a multiple of 4
+- member `std::vector<idBounds> md5TraceCache_t::bounds` the parents, then the groups. Cleared = not made yet
+- member `std::vector<int> md5TraceCache_t::firstVert` of each group in verts, -1 = not posed yet
+
+## neo/renderer/GuiModel.cpp
+
+- function `void R_QuadFor2D( idDrawVert[4] verts, glIndex_t[6] indexes, float x, float y, float w, float h, float s1, float t1, float s2, float t2 )` the corners of a flat picture for idRenderSystem::DrawStretchPic
+- method `idGuiModel::idGuiModel( void )`
+- method `void idGuiModel::AdvanceSurf( void )`
+- method `void idGuiModel::AppendToSurf( const idDrawVert *newVerts, const glIndex_t *newIndexes, int vertCount, int indexCount )`
+- method `void idGuiModel::AverageColor( idVec3 &color ) const` What the panel looks like from across the room: every rectangle covers its share of the 640x480 page with its picture's mean colour.
+- method `void idGuiModel::Clear( void )` Begins collecting draw commands into surfaces
+- method `void idGuiModel::DrawStretchPic( const idDrawVert *verts, const glIndex_t *indexes, int vertCount, int indexCount, const idMaterial *hShader, bool clip, float min_x, float min_y, float max_x, float max_y )`
+- method `void idGuiModel::DrawStretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, const idMaterial *hShader )` x/y/w/h are in the 0,0 to 640,480 range
+- method `void idGuiModel::DrawStretchTri( idVec2 p1, idVec2 p2, idVec2 p3, idVec2 t1, idVec2 t2, idVec2 t3, const idMaterial *material )` x/y/w/h are in the 0,0 to 640,480 range
+- method `void idGuiModel::EmitFullScreen( void )` Creates a view that covers the screen and emit the surfaces
+- method `void idGuiModel::EmitSurface( guiModelSurface_t *surf, float[16] modelMatrix, float[16] modelViewMatrix, bool depthHack )`
+- method `void idGuiModel::EmitToCurrentView( float[16] modelMatrix, bool depthHack )`
+- method `void idGuiModel::ReadFromDemo( idDemoFile *demo )`
+- method `void idGuiModel::SetColor( float r, float g, float b, float a )` these calls are forwarded from the renderer
+- method `void idGuiModel::WriteToDemo( idDemoFile *demo )`
+
+## neo/renderer/GuiModel.h
+
+- typedef `typedef struct guiModelSurface_t guiModelSurface_t`
+- struct `struct guiModelSurface_t`
+- member `const idMaterial *guiModelSurface_t::material`
+- member `float[4] guiModelSurface_t::color`
+- member `int guiModelSurface_t::firstIndex`
+- member `int guiModelSurface_t::firstVert`
+- member `int guiModelSurface_t::numIndexes`
+- member `int guiModelSurface_t::numVerts`
+- class `class idGuiModel`
+- member `guiModelSurface_t *idGuiModel::surf`
+- member `idList<glIndex_t> idGuiModel::indexes`
+- member `idList<guiModelSurface_t> idGuiModel::surfaces`
+- member `idList<idDrawVert> idGuiModel::verts`
+- constant `static const int idGuiModel::GUI_MAX_SURFACE_INDEXES`
+- constant `static const int idGuiModel::GUI_MAX_SURFACE_VERTS` per surface size limits, see GuiModel.cpp.
+
+## neo/renderer/Image.h
+
+- enum `enum cubeFiles_t`
+- enum `enum imageState_t` IMAGE idImage have a one to one correspondance with OpenGL textures. No texture is ever used that does not have a corresponding idImage. no code outside this unit should call any of these OpenGL functions: qglGenTextures qglDeleteTextures qglBindTexture qglTexParameter qglTexImage qglTexSubImage qglCopyTexImage qglCopyTexSubImage qglEnable( GL_TEXTURE_* ) qglDisable( GL_TEXTURE_* )
+- enum `enum textureDepth_t` increasing numeric values imply more information is stored
+- enum `enum textureType_t`
+- typedef `typedef enum cubeFiles_t cubeFiles_t`
+- typedef `typedef enum imageState_t imageState_t` IMAGE idImage have a one to one correspondance with OpenGL textures. No texture is ever used that does not have a corresponding idImage. no code outside this unit should call any of these OpenGL functions: qglGenTextures qglDeleteTextures qglBindTexture qglTexParameter qglTexImage qglTexSubImage qglCopyTexImage qglCopyTexSubImage qglEnable( GL_TEXTURE_* ) qglDisable( GL_TEXTURE_* )
+- typedef `typedef enum textureDepth_t textureDepth_t` increasing numeric values imply more information is stored
+- typedef `typedef enum textureType_t textureType_t`
+- typedef `typedef struct ddsDXT10addHeader_t ddsDXT10addHeader_t` DG: additional header that's right behind the ddsFileHeader_t ONLY IF ddsHeader.ddspf.dwFourCC == 'DX10' https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dds-header-dxt10
+- typedef `typedef struct ddsFileHeader_t ddsFileHeader_t`
+- typedef `typedef struct ddsFilePixelFormat_t ddsFilePixelFormat_t`
+- typedef `typedef struct imageLoadStats_t imageLoadStats_t` where a level's image load time goes (printed by EndLevelLoad); the remaster mod's levels took about a minute to load
+- variable `idImageManager *globalImages` pointer to global list for the rest of the system
+- variable `imageLoadStats_t imageLoadStats` Image Load Profiling
+- constant `CF_2D = 0` not a cube map
+- constant `CF_CAMERA = 2` _forward, _back, etc, rotated and flipped as needed before sending to GL
+- constant `CF_NATIVE = 1` _px, _nx, _py, etc, directly sent to GL
+- constant `IS_LOADED = 2` has a texture number and the full mip hierarchy
+- constant `IS_PARTIAL = 1` has a texture number and the low mip levels loaded
+- constant `IS_UNLOADED = 0` no gl texture number
+- constant `TD_BUMP = 3` may be compressed with 8 bit lookup
+- constant `TD_DEFAULT = 2` will use compressed formats when possible
+- constant `TD_DIFFUSE = 1` may be compressed
+- constant `TD_HIGH_QUALITY = 4` either 32 bit or a component format, no loss at all
+- constant `TD_SPECULAR = 0` may be compressed, and always zeros the alpha channel
+- constant `TT_2D = 1`
+- constant `TT_3D = 2`
+- constant `TT_CUBIC = 3`
+- constant `TT_DISABLED = 0`
+- constant `TT_RECT = 4`
+- constant `const unsigned int DDSF_ALPHAPIXELS` pixel format flags
+- constant `const unsigned int DDSF_CAPS` surface description flags
+- constant `const unsigned int DDSF_COMPLEX` dwCaps1 flags
+- constant `const unsigned int DDSF_DEPTH`
+- constant `const unsigned int DDSF_FOURCC`
+- constant `const unsigned int DDSF_HEIGHT`
+- constant `const unsigned int DDSF_ID_INDEXCOLOR` our extended flags
+- constant `const unsigned int DDSF_ID_MONOCHROME`
+- constant `const unsigned int DDSF_LINEARSIZE`
+- constant `const unsigned int DDSF_MIPMAP`
+- constant `const unsigned int DDSF_MIPMAPCOUNT`
+- constant `const unsigned int DDSF_PITCH`
+- constant `const unsigned int DDSF_PIXELFORMAT`
+- constant `const unsigned int DDSF_RGB`
+- constant `const unsigned int DDSF_RGBA`
+- constant `const unsigned int DDSF_TEXTURE`
+- constant `const unsigned int DDSF_WIDTH`
+- constant `static const int MAX_TEXTURE_LEVELS`
+- macro `#define DDS_MAKEFOURCC(a, b, c, d)`
+- macro `#define MAX_IMAGE_NAME`
+- struct `struct ddsDXT10addHeader_t` DG: additional header that's right behind the ddsFileHeader_t ONLY IF ddsHeader.ddspf.dwFourCC == 'DX10' https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dds-header-dxt10
+- member `unsigned int ddsDXT10addHeader_t::arraySize` number of elements in texture array
+- member `unsigned int ddsDXT10addHeader_t::dxgiFormat` https://learn.microsoft.com/en-us/windows/win32/api/dxgiformat/ne-dxgiformat-dxgi_format we only support DXGI_FORMAT_BC7_UNORM = 98;
+- member `unsigned int ddsDXT10addHeader_t::miscFlag` 4 if 2D texture is cubemap, else 0
+- member `unsigned int ddsDXT10addHeader_t::miscFlags2` must be 0 for DX10, for DX11 has info about alpha channel (in lower 3 bits)
+- member `unsigned int ddsDXT10addHeader_t::resourceDimension` 0: unknown, 2: Texture1D, 3: Texture2D, 4: Texture3D
+- struct `struct ddsFileHeader_t`
+- member `ddsFilePixelFormat_t ddsFileHeader_t::ddspf`
+- member `unsigned int ddsFileHeader_t::dwCaps1`
+- member `unsigned int ddsFileHeader_t::dwCaps2`
+- member `unsigned int ddsFileHeader_t::dwDepth`
+- member `unsigned int ddsFileHeader_t::dwFlags`
+- member `unsigned int ddsFileHeader_t::dwHeight`
+- member `unsigned int ddsFileHeader_t::dwMipMapCount`
+- member `unsigned int ddsFileHeader_t::dwPitchOrLinearSize`
+- member `unsigned int ddsFileHeader_t::dwSize`
+- member `unsigned int ddsFileHeader_t::dwWidth`
+- member `unsigned int[11] ddsFileHeader_t::dwReserved1`
+- member `unsigned int[3] ddsFileHeader_t::dwReserved2`
+- struct `struct ddsFilePixelFormat_t`
+- member `unsigned int ddsFilePixelFormat_t::dwABitMask`
+- member `unsigned int ddsFilePixelFormat_t::dwBBitMask`
+- member `unsigned int ddsFilePixelFormat_t::dwFlags`
+- member `unsigned int ddsFilePixelFormat_t::dwFourCC`
+- member `unsigned int ddsFilePixelFormat_t::dwGBitMask`
+- member `unsigned int ddsFilePixelFormat_t::dwRBitMask`
+- member `unsigned int ddsFilePixelFormat_t::dwRGBBitCount`
+- member `unsigned int ddsFilePixelFormat_t::dwSize`
+- class `class idImage`
+- method `idImage::idImage( void )`
+- method `void idImage::AddReference( void )`
+- member `GLuint idImage::texnum` gl texture binding, will be TEXTURE_NOT_LOADED if not loaded
+- member `backgroundDownload_t idImage::bgl`
+- member `bool idImage::allowDownSize` this also doubles as a don't-partially-load flag
+- member `bool idImage::backgroundLoadInProgress` true if another thread is reading the complete d3t file
+- member `bool idImage::defaulted` true if the default image was generated because a file couldn't be loaded
+- member `bool idImage::isPartialImage` true if this is pointed to by another image
+- member `bool idImage::levelLoadReferenced` for determining if it needs to be purged
+- member `bool idImage::precompressedFile` true when it was loaded from a .d3t file
+- member `bool idImage::referencedOutsideLevelLoad`
+- member `cubeFiles_t idImage::cubeFiles` determines the naming and flipping conventions for the six images
+- member `idImage *idImage::bglNext` linked from tr.backgroundImageLoads
+- member `idImage *idImage::cacheUsageNext` for dynamic cache purging of old images
+- member `idImage *idImage::cacheUsagePrev` for dynamic cache purging of old images
+- member `idImage *idImage::hashNext` for hash chains to speed lookup
+- member `idImage *idImage::partialImage` background loading information shrunken, space-saving version
+- member `idStr idImage::imgName` parameters that define this image game path, including extension (except for cube maps), may be an image program
+- member `int idImage::bindCount` incremented each bind
+- member `int idImage::classification` just for resource profiling
+- member `int idImage::frameUsed` for texture usage in frame statistics
+- member `int idImage::imageHash` for identical-image checking
+- member `int idImage::internalFormat`
+- member `int idImage::refCount` overall ref count
+- member `int idImage::uploadDepth` data for listImages after power of two, downsample, and MAX_TEXTURE_SIZE
+- member `int idImage::uploadHeight` data for listImages after power of two, downsample, and MAX_TEXTURE_SIZE
+- member `int idImage::uploadWidth` data for listImages after power of two, downsample, and MAX_TEXTURE_SIZE
+- member `struct imageStream_t *idImage::stream` residency state of a streamed image (renderer/ImageStreaming.cpp), NULL when the whole image is loaded. uploadWidth / uploadHeight keep the full size while fewer levels are resident, because GUIs and materials take image sizes from them.
+- member `textureDepth_t idImage::depth`
+- member `textureFilter_t idImage::filter`
+- member `textureRepeat_t idImage::repeat`
+- member `textureType_t idImage::type`
+- member `time_t idImage::timestamp` the most recent of all images used in creation, for reloadImages command
+- member `void (*)(idImage *) idImage::generatorFunction` NULL for files
+- constant `static const int idImage::TEXTURE_NOT_LOADED` data commonly accessed is grouped here
+- class `class idImageManager`
+- variable `static idCVar idImageManager::image_anisotropy` set the maximum texture anisotropy if available
+- variable `static idCVar idImageManager::image_cacheCompressed` write and load imagecache/
+- variable `static idCVar idImageManager::image_cacheKtx2` write .ktx2, not .dds
+- variable `static idCVar idImageManager::image_cacheMegs` the remainder will be dynamically cached maximum bytes set aside for temporary loading of full-sized precompressed images
+- variable `static idCVar idImageManager::image_cacheMinK` maximum K of precompressed files to read at specification time,
+- variable `static idCVar idImageManager::image_colorMipLevels` development aid to see texture mip usage
+- variable `static idCVar idImageManager::image_downSize` controls texture downsampling
+- variable `static idCVar idImageManager::image_downSizeBump` downsize bump maps
+- variable `static idCVar idImageManager::image_downSizeBumpLimit` downsize bump limit
+- variable `static idCVar idImageManager::image_downSizeLimit` downsize diffuse limit
+- variable `static idCVar idImageManager::image_downSizeSpecular` downsize specular
+- variable `static idCVar idImageManager::image_downSizeSpecularLimit` downsize specular limit
+- variable `static idCVar idImageManager::image_filter` changes texture filtering on mipmapped images
+- variable `static idCVar idImageManager::image_forceDownSize` allows the ability to force a downsize
+- variable `static idCVar idImageManager::image_ignoreHighQuality` ignore high quality on materials
+- variable `static idCVar idImageManager::image_lodbias` change lod bias on mipmapped images
+- variable `static idCVar idImageManager::image_preload` if 0, dynamically load all images
+- variable `static idCVar idImageManager::image_roundDown` cvars round bad sizes down to nearest power of two
+- variable `static idCVar idImageManager::image_showBackgroundLoads` 1 = print number of outstanding background loads
+- variable `static idCVar idImageManager::image_useAllFormats` allow alpha/intensity/luminance/luminance+alpha
+- variable `static idCVar idImageManager::image_useCache` 1 = do background load image caching
+- variable `static idCVar idImageManager::image_useCompression` 0 = force everything to high quality 1 = compress with S3TC (DXT) 2 = compress with BPTC if possible
+- variable `static idCVar idImageManager::image_useNormalCompression` 1 = use 256 color compression for normal maps if available, 2 = use rxgb compression
+- variable `static idCVar idImageManager::image_useOffLineCompression` will write a batch file with commands for the offline compression
+- variable `static idCVar idImageManager::image_usePrecompressedTextures` use .dds files if present
+- variable `static idCVar idImageManager::image_writeNormalTGA` debug tool to write out .tgas of the final normal maps
+- variable `static idCVar idImageManager::image_writeNormalTGAPalletized` debug tool to write out palletized versions of the final normal maps
+- variable `static idCVar idImageManager::image_writePrecompressedTextures` write .dds files if necessary
+- variable `static idCVar idImageManager::image_writeTGA` debug tool to write out .tgas of the non normal maps
+- member `GLenum idImageManager::textureMaxFilter`
+- member `GLenum idImageManager::textureMinFilter` default filter modes for images
+- member `bool idImageManager::insideLevelLoad` don't actually load images now
+- member `byte[256] idImageManager::originalToCompressed` maps normal maps to 8 bit textures
+- member `byte[768] idImageManager::compressedPalette` the palette that normal maps use
+- member `float idImageManager::textureAnisotropy`
+- member `float idImageManager::textureLODBias`
+- member `idHashIndex idImageManager::ddsHash`
+- member `idImage *[1024] idImageManager::imageHashTable`
+- member `idImage *idImageManager::accumImage`
+- member `idImage *idImageManager::alphaNotchImage` 2x1 texture with just 1110 and 1111 with point sampling
+- member `idImage *idImageManager::alphaRampImage` 0-255 in alpha, 255 in RGB
+- member `idImage *idImageManager::ambientNormalMap` tr.ambientLightVector encoded in all pixels
+- member `idImage *idImageManager::backgroundImageLoads` chain of images that have background file loads active
+- member `idImage *idImageManager::blackImage` full of 0x00
+- member `idImage *idImageManager::borderClampImage` white inside, black outside
+- member `idImage *idImageManager::cinematicImage`
+- member `idImage *idImageManager::currentDepthImage` #3877. Allow shaders to access scene depth
+- member `idImage *idImageManager::currentRenderBlurImage` mipmapped scene copy
+- member `idImage *idImageManager::currentRenderImage` for SS_POST_PROCESS shaders
+- member `idImage *idImageManager::defaultImage` built-in images
+- member `idImage *idImageManager::flatNormalMap` 128 128 255 in all pixels
+- member `idImage *idImageManager::fogEnterImage` adjust fogImage alpha based on terminator plane
+- member `idImage *idImageManager::fogImage` increasing alpha is denser fog
+- member `idImage *idImageManager::liquidRipplesImage` world ripple field
+- member `idImage *idImageManager::noFalloffImage` all 255, but zero clamped
+- member `idImage *idImageManager::normalCubeMapImage` cube map to normalize STR into RGB
+- member `idImage *idImageManager::rampImage` 0-255 in RGBA in S
+- member `idImage *idImageManager::scratchCubeMapImage`
+- member `idImage *idImageManager::scratchImage`
+- member `idImage *idImageManager::scratchImage2`
+- member `idImage *idImageManager::specular2DTableImage` 2D intensity texture with our specular function with variable specularity
+- member `idImage *idImageManager::specularTableImage` 1D intensity texture with our specular function
+- member `idImage *idImageManager::whiteImage` full of 0xff
+- member `idImage idImageManager::cacheLRU` head/tail of doubly linked list
+- member `idList<idImage *> idImageManager::images`
+- member `idStrList idImageManager::ddsList`
+- member `int idImageManager::numActiveBackgroundImageLoads`
+- member `int idImageManager::totalCachedImageSize` for determining when something should be purged
+- constant `static const int idImageManager::MAX_BACKGROUND_IMAGE_LOADS`
+- struct `struct imageLoadStats_t` where a level's image load time goes (printed by EndLevelLoad); the remaster mod's levels took about a minute to load
+- member `double imageLoadStats_t::cacheMB` their size
+- member `double imageLoadStats_t::cacheReadMs` Image Cache reading and uploading imagecache/*.dds files
+- member `double imageLoadStats_t::generateMs` GenerateImage / GenerateCubeImage: resampling, mipmaps and the uploads below
+- member `double imageLoadStats_t::hashMs` MD4 of every loaded image
+- member `double imageLoadStats_t::readDecodeMs` R_LoadImageProgram: file reads, decoding, image programs
+- member `double imageLoadStats_t::sourceMB` decoded RGBA8 megabytes
+- member `double imageLoadStats_t::uploadMs` texture uploads (Vulkan: pixel conversion, staging, GPU compression)
+- member `double imageLoadStats_t::writeMs` WritePrecompressedImage
+- member `int imageLoadStats_t::cacheHits` images loaded from the cache
+- member `int imageLoadStats_t::cacheWrites` images encoded and written to the cache
+- member `int imageLoadStats_t::images`
+
+## neo/renderer/ImageCacheFile.cpp (ours)
+
+- typedef `typedef struct ktx2Format_t ktx2Format_t` VkFormat, the same with sRGB, GL name, bytes of a block, and the color model of the data format descriptor. The engine converts colors itself, so both variants of a format are the same to it.
+- function `bool R_ImageCacheFile_ReadHeader( idFile *file, const char *name, imageCacheFile_t &info )` reads the header. name is for the warnings.
+- function `bool R_ImageCacheFile_ReadLevels( idFile *file, const imageCacheFile_t &info, int first, byte *buffer )`
+- function `bool R_ImageCacheFile_Write( idStr &name, imageCacheFile_t &info, const byte *levels, bool ktx2 )` writes name + ".ktx2" or ".dds" from all levels, largest first. Takes width, height, levels, blockBytes, internalFormat, key, depth and hash from info and fills in the rest. Returns false when the file could not be written.
+- function `idFile *R_ImageCacheFile_Open( idStr &name )` main thread: opens the .ktx2 or the .dds of an image, whichever the search path finds first. name comes without extension and leaves with the one of the file.
+- function `int R_ImageCacheFile_BufferBytes( const imageCacheFile_t &info, int first )` any thread: reads the levels from first down to 1x1 and unpacks them to the start of buffer, largest first. The buffer takes R_ImageCacheFile_BufferBytes() bytes. False = damaged.
+- function `int R_ImageCacheFile_BytesFrom( const imageCacheFile_t &info, int first )`
+- function `int R_ImageCacheFile_CountLevels( int width, int height )`
+- function `int R_ImageCacheFile_LevelBytes( const imageCacheFile_t &info, int level )` size of one level, and of the levels from first down to 1x1, when they are not packed
+- function `static bool BuildKTX2( idList<byte> &file, imageCacheFile_t &info, const byte *levels )`
+- function `static bool ReadDDSHeader( idFile *f, const byte *start, imageCacheFile_t &info )`
+- function `static bool ReadKTX2Header( idFile *f, const byte *start, const char *name, imageCacheFile_t &info )`
+- function `static bool SkipTo( idFile *f, int offset )` Forward where possible: going back inside a .pk4 opens the file again, which only the main thread may do.
+- function `static const char *FindValue( const byte *data, int size, const char *key )` Finds a value in the key/value block; values are strings that end with a 0
+- function `static int Get64( const byte *p )` 64 bit in the file. Nothing we read is that large: too large values come back as -1.
+- function `static unsigned int Get32( const byte *p )` The files are little endian, like every platform the Vulkan renderer runs on
+- function `static void Append32( idList<byte> &list, unsigned int v )`
+- function `static void AppendBytes( idList<byte> &list, const void *data, int size )`
+- function `static void AppendFormatDescriptor( idList<byte> &list, const ktx2Format_t &format )` Khronos' basic data format descriptor: which bits of a block hold which channel. Required by the specification, not read by us.
+- function `static void AppendPadding( idList<byte> &list, int alignment )`
+- function `static void AppendValue( idList<byte> &list, const char *key, const char *value )`
+- function `static void BuildDDS( idList<byte> &file, imageCacheFile_t &info, const byte *levels )`
+- function `static void PieceOf( const imageCacheFile_t &info, int first, int &offset, int &bytes )` The one piece of the file that holds the levels from first down to 1x1
+- function `static void Put32( byte *p, unsigned int v )`
+- variable `static const byte[12] KTX2_IDENTIFIER`
+- variable `static const char *KTX2_CACHE_KEY` Our own metadata: "1 key depth hash glformat", numbers in decimal. Tools write "1 tool depth 0 0".
+- variable `static const char *KTX2_NORMAL_SWIZZLE`
+- variable `static const char *KTX2_SWIZZLE_KEY` How to show a normal map that keeps x in alpha: red from alpha, green, blue, opaque.
+- variable `static const ktx2Format_t[5] ktx2Formats`
+- constant `static const int DDS_HEADER_BYTES`
+- constant `static const int KTX2_HEADER_BYTES`
+- constant `static const int KTX2_LEVEL_BYTES`
+- constant `static const int KTX2_MAX_VALUES` more metadata than this is not a texture for us
+- constant `static const int NUM_KTX2_FORMATS`
+- constant `static const unsigned int DDS_CACHE_MAGIC`
+- constant `static const unsigned int DDS_CACHE_TOOL`
+- constant `static const unsigned int KTX2_PACK_NONE`
+- constant `static const unsigned int KTX2_PACK_ZSTD`
+- macro `#define GL_COMPRESSED_RGBA_BPTC_UNORM`
+- struct `struct ktx2Format_t` VkFormat, the same with sRGB, GL name, bytes of a block, and the color model of the data format descriptor. The engine converts colors itself, so both variants of a format are the same to it.
+- member `int ktx2Format_t::blockBytes`
+- member `int ktx2Format_t::colorModel`
+- member `int ktx2Format_t::internalFormat`
+- member `int ktx2Format_t::vkFormat`
+- member `int ktx2Format_t::vkFormatSrgb`
+
+## neo/renderer/ImageCacheFile.h (ours)
+
+- typedef `typedef struct imageCacheFile_s imageCacheFile_t`
+- constant `const int IMAGECACHE_MAX_LEVELS` The files of the image cache: block compressed textures with all their mip levels, ready for the graphics card. .ktx2 Khronos' texture container. Each level is packed with Zstandard on its own, so the file is about a third smaller than the .dds and texture streaming still reads only the levels it needs. .dds the former format, not packed. Still read. To add a pixel format: the table in ...
+- struct `struct imageCacheFile_s`
+- member `bool imageCacheFile_s::ktx2`
+- member `bool imageCacheFile_s::madeByTool` what the engine needs to know to trust the file good for any settings, and always full size
+- member `bool imageCacheFile_s::packed` the levels are Zstandard frames
+- member `int imageCacheFile_s::blockBytes` of 4x4 pixels: 8, 16, or 64 = RGBA8, whose levels aren't padded to whole blocks
+- member `int imageCacheFile_s::depth` textureDepth_t. TD_BUMP: a normal map with x in alpha
+- member `int imageCacheFile_s::height`
+- member `int imageCacheFile_s::internalFormat` GL name of the format
+- member `int imageCacheFile_s::levels` always down to 1x1
+- member `int imageCacheFile_s::width`
+- member `int[15] imageCacheFile_s::bytes` in the file
+- member `int[15] imageCacheFile_s::offset` in the file, level 0 = the largest
+- member `unsigned int imageCacheFile_s::hash` of the source picture
+- member `unsigned int imageCacheFile_s::key` settings the engine made the file with
+
+## neo/renderer/ImageStreaming.cpp (ours)
+
+- function `bool R_ImageStreaming_StartSmall( void )` load the small levels first; false = load all and shrink only when memory runs out
+- function `bool R_ImageStreaming_Wanted( const idImage *image )` renderer/ImageStreaming.cpp. Main thread, with the back end idle. Images loaded from the image cache start with their small levels (image_streamMinSize) and get more levels when the material pass's MIP feedback asks for them, within image_streamLimitMB.
+- function `int R_ImageStreaming_FloorLevel( int w, int h, int levels )` level of a w x h image with levels levels that streaming keeps resident at least
+- function `static bool OnScreen( const imageStream_t &s )` True while the screen asks for an image
+- function `static bool ReadLevels( idFile *f, void *dest, void *data )` I/O thread
+- function `static bool StartRead( imageStream_t &s, int level, int priority )` Starts the read of the levels from level down; false if the read can't start now
+- function `static int CeilLog2( int v )`
+- function `static int SortByOrder( imageStream_t *const *a, imageStream_t *const *b )`
+- function `static int TargetLevel( const imageStream_t &s )` The level an image should have resident, ignoring the budget
+- function `static int UnusedFrames( const imageStream_t &s )` Frames since an image was drawn; one that was only loaded so far counts as unused for ever
+- function `static void ApplyFeedback( void )`
+- function `static void CancelRequest( imageStream_t &s )`
+- function `static void FinishReads( long long &uploadBudget )` Uploads finished reads, at most uploadBudget bytes
+- function `static void ImageStreamingInfo_f( const idCmdArgs &args )`
+- function `static void UpdateBudget( void )` Two times a second: the driver call is not free. Windows lowers what a game may use when other programs want memory, so the limit follows it at once on the way down; on the way up only in steps, or a texture would be dropped and read again over and over.
+- function `void R_ImageStreaming_Forget( idImage *image )` PurgeImage
+- function `void R_ImageStreaming_Init( void )`
+- function `void R_ImageStreaming_Register( idImage *image, const char *cacheFile, const struct imageCacheFile_s &info, int residentLevel )`
+- function `void R_ImageStreaming_Shutdown( void )`
+- function `void R_ImageStreaming_Update( void )` once a frame (BeginFrame)
+- function `void R_ImageStreaming_UploadLevels( idImage *image, const byte *levels, const struct imageCacheFile_s &info, int first )` uploads the levels from first down to 1x1 (largest first in memory) as the image's whole texture
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/ImageStreaming.cpp:107:8) streaming`
+- member `bool initialized`
+- member `bool tight` the budget was reached: levels follow the feedback from here on
+- member `double uploadedMB`
+- member `idList<imageStream_t *> images`
+- member `int budgetTime`
+- member `int downgrades` statistics since the last report
+- member `int lastReport`
+- member `int upgrades` statistics since the last report
+- member `long long budget` bytes, see UpdateBudget()
+- member `long long inflightBytes` read buffers
+- member `long long residentBytes` of all streamed images
+- member `uint64_t feedbackSequence`
+- cvar `image_showStreaming "0"` prints once a second how many images are streamed, their resident megabytes and the reads in flight
+- cvar `image_streamBias "0"` texture streaming: levels sharper (positive) or blurrier (negative) than the MIP feedback asks for
+- cvar `image_streamHoldFrames "120"` texture streaming: frames a feedback request is kept (the feedback samples each pixel once in 64 frames)
+- cvar `image_streamKeepFrames "600"` texture streaming: frames without being drawn after which an image may go back to its small levels
+- cvar `image_streamLimitMB "0"` texture streaming: video memory for streamed images (megabytes); their small levels always stay. 0 = what the graphics card has left after everything else, less image_streamReserveMB
+- cvar `image_streamMinSize "256"` texture streaming: levels at or below this size (pixels, larger side) are always resident
+- cvar `image_streamMode "2"` texture streaming: 0 = every level is loaded and stays (original). 1 = images from the image cache load their small levels and stream the larger ones in as they are seen up close. 2 = like 1 on graphics cards with less than image_streamSmallCardMB; other cards load everything and only give levels back when video memory runs out. Takes effect for images loaded after the change (vid_restart or a level load).
+- cvar `image_streamReserveMB "512"` texture streaming: video memory kept free when image_streamLimitMB is 0
+- cvar `image_streamSmallCardMB "9000"` texture streaming: graphics memory below which image_streamMode 2 starts images small
+- cvar `image_streamUploadMB "48"` texture streaming: megabytes of levels read and uploaded per frame at most
+- command `imageStreamingInfo = ImageStreamingInfo_f` prints the texture streaming state; any argument lists every streamed image
+- struct `struct imageStream_t`
+- member `bool imageStream_t::failed` a read failed: stays at what it has
+- member `byte *imageStream_t::requestBuffer`
+- member `idImage *imageStream_t::image`
+- member `idStr imageStream_t::cacheFile`
+- member `imageCacheFile_t imageStream_t::file` its header
+- member `int imageStream_t::floorLevel` R_ImageStreaming_FloorLevel(): always resident
+- member `int imageStream_t::ignoreFeedbackUntil` after a new texture: the feedback in flight names the old bindless slot
+- member `int imageStream_t::lastFeedbackFrame` -1 = never
+- member `int imageStream_t::order` sort key, scratch
+- member `int imageStream_t::request` StreamIO handle, 0 = none
+- member `int imageStream_t::requestBytes`
+- member `int imageStream_t::requestLevel`
+- member `int imageStream_t::residentBytes`
+- member `int imageStream_t::residentLevel` largest resident level
+- member `int imageStream_t::sizeLog2` log2 of the larger side of level 0, rounded up
+- member `int imageStream_t::wantFrame` tr.frameCount of the request that set wantLevel
+- member `int imageStream_t::wantLevel` from the feedback, held; -1 = no feedback yet
+
+## neo/renderer/Image_files.cpp
+
+- typedef `typedef struct BMPHeader_t BMPHeader_t` BMP LOADING
+- typedef `typedef struct _TargaHeader TargaHeader` TGA files are used for 24/32 bit images
+- typedef `typedef struct pcx_t pcx_t` PCX files are used for 8 bit images
+- function `bool R_LoadCubeImages( const char *cname, cubeFiles_t extensions, byte *[6] pic, int *size, time_t *timestamp )` Loads six files with proper extensions
+- function `static void LoadBMP( const char *name, byte **pic, int *width, int *height, time_t *timestamp )`
+- function `static void LoadJPG( const char *name, byte **pic, int *width, int *height, time_t *timestamp )`
+- function `static void LoadPCX( const char *filename, byte **pic, byte **palette, int *width, int *height, time_t *timestamp )`
+- function `static void LoadPCX32( const char *filename, byte **pic, int *width, int *height, time_t *timestamp )`
+- function `static void LoadTGA( const char *name, byte **pic, int *width, int *height, time_t *timestamp )`
+- function `static void ReadTGAPixel( const char *name, byte *&in, int pixelSize, byte[4] rgba )` One 8 (gray), 24 or 32 bit pixel, stored as BGRA in the file, as RGBA
+- function `void R_LoadImage( const char *name, byte **pic, int *width, int *height, time_t *timestamp, bool makePowerOf2 )` Loads any of the supported image types into a cannonical 32 bit format. Automatically attempts to load .jpg files if .tga files fail to load. pic will be NULL if the load failed. Anything that is going to make this into a texture would use makePowerOf2 = true, but something loading an image as a lookup table of some sort would leave it in identity form. It is important to do this at image load ...
+- function `void R_WritePalTGA( const char *filename, const byte *data, const byte *palette, int width, int height, bool flipVertical )` data is an 8 bit index into palette, which is RGB (no A)
+- function `void R_WriteTGA( const char *filename, const byte *data, int width, int height, bool flipVertical )` data is RGBA
+- macro `#define STBI_NO_STDIO` images are passed as buffers
+- macro `#define STBI_ONLY_JPEG` at least for now, only use it for JPEG
+- struct `struct BMPHeader_t` BMP LOADING
+- member `char[2] BMPHeader_t::id`
+- member `unsigned char[256][4] BMPHeader_t::palette`
+- member `unsigned int BMPHeader_t::bitmapDataOffset`
+- member `unsigned int BMPHeader_t::bitmapDataSize`
+- member `unsigned int BMPHeader_t::bitmapHeaderSize`
+- member `unsigned int BMPHeader_t::colors`
+- member `unsigned int BMPHeader_t::compression`
+- member `unsigned int BMPHeader_t::fileSize`
+- member `unsigned int BMPHeader_t::hRes`
+- member `unsigned int BMPHeader_t::height`
+- member `unsigned int BMPHeader_t::importantColors`
+- member `unsigned int BMPHeader_t::reserved0`
+- member `unsigned int BMPHeader_t::vRes`
+- member `unsigned int BMPHeader_t::width`
+- member `unsigned short BMPHeader_t::bitsPerPixel`
+- member `unsigned short BMPHeader_t::planes`
+- struct `struct _TargaHeader` TGA files are used for 24/32 bit images
+- member `unsigned char _TargaHeader::attributes`
+- member `unsigned char _TargaHeader::colormap_size`
+- member `unsigned char _TargaHeader::colormap_type`
+- member `unsigned char _TargaHeader::id_length`
+- member `unsigned char _TargaHeader::image_type`
+- member `unsigned char _TargaHeader::pixel_size`
+- member `unsigned short _TargaHeader::colormap_index`
+- member `unsigned short _TargaHeader::colormap_length`
+- member `unsigned short _TargaHeader::height`
+- member `unsigned short _TargaHeader::width`
+- member `unsigned short _TargaHeader::x_origin`
+- member `unsigned short _TargaHeader::y_origin`
+- struct `struct pcx_t` PCX files are used for 8 bit images
+- member `char pcx_t::bits_per_pixel`
+- member `char pcx_t::color_planes`
+- member `char pcx_t::encoding`
+- member `char pcx_t::manufacturer`
+- member `char pcx_t::reserved`
+- member `char pcx_t::version`
+- member `char[58] pcx_t::filler`
+- member `unsigned char pcx_t::data` unbounded
+- member `unsigned char[48] pcx_t::palette`
+- member `unsigned short pcx_t::bytes_per_line`
+- member `unsigned short pcx_t::hres`
+- member `unsigned short pcx_t::palette_type`
+- member `unsigned short pcx_t::vres`
+- member `unsigned short pcx_t::xmax`
+- member `unsigned short pcx_t::xmin`
+- member `unsigned short pcx_t::ymax`
+- member `unsigned short pcx_t::ymin`
+
+## neo/renderer/Image_init.cpp
+
+- enum `enum IMAGE_CLASSIFICATION`
+- typedef `typedef idList<int> intList`
+- typedef `typedef struct filterName_t filterName_t`
+- typedef `typedef struct sortedImage_t sortedImage_t`
+- function `static bool CleanImageName( const char *_name, idStr &name )` The name that images are listed under. Returns false if it stands for the default image.
+- function `static float FogFraction( float viewHeight, float targetHeight )`
+- function `static int ClassifyImage( const char *name )`
+- function `static int R_QsortImageSizes( const void *a, const void *b )`
+- function `static void R_AlphaNotchImage( idImage *image )`
+- function `static void R_AmbientNormalImage( idImage *image )`
+- function `static void R_BlackImage( idImage *image )`
+- function `static void R_BorderClampImage( idImage *image )`
+- function `static void R_BuildImageCache_f( const idCmdArgs &args )` Loads every image that a material can use, so the image cache (image_cacheCompressed, Image_load.cpp) holds all of them: every declared material, plus the images under guis/, gfx/ and fonts/ that GUIs use by name. Images that are already loaded stay; the others are purged again after their cache file is written, so video memory doesn't fill up. Writes imagecache/uncached.txt: the images that ...
+- function `static void R_CreateNoFalloffImage( idImage *image )` This is a solid white texture that is zero clamped.
+- function `static void R_DefaultImage( idImage *image )`
+- function `static void R_DepthImage( idImage *image )`
+- function `static void R_FlatNormalImage( idImage *image )`
+- function `static void R_RGBA8Image( idImage *image )`
+- function `static void R_RampImage( idImage *image )` Creates a 0-255 ramp image
+- function `static void R_Specular2DTableImage( idImage *image )` Create a 2D table that calculates ( reflection dot , specularity )
+- function `static void R_SpecularTableImage( idImage *image )` Creates a ramp that matches our fudged specular calculation
+- function `static void R_WhiteImage( idImage *image )`
+- function `static void getCubeVector( int i, int cubesize, int x, int y, float *vector )` Given a cube map face index, cube map size, and integer 2D face position, return the cooresponding normalized vector.
+- function `static void makeNormalizeVectorCubeMap( idImage *image )` Initialize a cube map texture object that generates RGB values that when expanded to a [-1,1] range in the register combiners form a normalized vector matching the per-pixel vector used to access the cube map.
+- function `void R_CombineCubeImages_f( const idCmdArgs &args )` Used to combine animations of six separate tga files into a serials of 6x taller tga files, for preparation to roq compress
+- function `void R_FogEnterImage( idImage *image )` Modulate the fog alpha density based on the distance of the start and end points to the terminator plane
+- function `void R_FogImage( idImage *image )`
+- function `void R_ListImages_f( const idCmdArgs &args )`
+- function `void R_QuadraticImage( idImage *image )`
+- function `void R_ReloadImages_f( const idCmdArgs &args )` Regenerate all images that came directly from files that have changed, so any saved changes will show up in place. New r_texturesize/r_texturedepth variables will take effect on reload reloadImages &lt;all>
+- variable `const char *[7] imageFilter`
+- variable `const imageClassificate_t[9] IC_Info`
+- variable `idImageManager imageManager` do this with a pointer, in case we want to make the actual manager a private virtual subclass
+- constant `IC_COUNT = 9`
+- constant `IC_GUIS = 6`
+- constant `IC_ITEMS = 4`
+- constant `IC_MODELGEOMETRY = 3`
+- constant `IC_MODELSOTHER = 5`
+- constant `IC_MONSTER = 2`
+- constant `IC_NPC = 0`
+- constant `IC_OTHER = 8`
+- constant `IC_WEAPON = 1`
+- constant `IC_WORLDGEOMETRY = 7`
+- constant `const int FOG_SIZE` R_FogImage We calculate distance correctly in two planes, but the third will still be projection based
+- constant `static const float DEEP_RANGE`
+- constant `static const float RAMP_RANGE` FogFraction Height values below zero are inside the fog volume
+- constant `static const int BORDER_CLAMP_SIZE` the size determines how far away from the edge the blocks start fading
+- constant `static const int QUADRATIC_HEIGHT`
+- constant `static const int QUADRATIC_WIDTH` R_QuadraticImage
+- macro `#define DEFAULT_SIZE` R_CreateDefaultImage the default image will be grey with a white box outline to allow you to see the mapping coordinates on a surface
+- macro `#define NORMAL_MAP_SIZE`
+- command `buildImageCache = R_BuildImageCache_f` writes the image cache (imagecache/*.ktx2) for every image the materials use
+- command `combineCubeImages = R_CombineCubeImages_f` combines six images for roq compression
+- command `listImages = R_ListImages_f` lists images
+- command `reloadImages = R_ReloadImages_f` reloads images
+- struct `struct filterName_t`
+- member `const char *filterName_t::name`
+- member `int filterName_t::maximize`
+- member `int filterName_t::minimize`
+- method `void idImage::MakeDefault( void )` R_CreateDefaultImage the default image will be grey with a white box outline to allow you to see the mapping coordinates on a surface
+- method `void idImage::Reload( bool checkPrecompressed, bool force )` check for changed timestamp on disk and reload if necessary
+- method `void idImage::StartBackgroundImageLoad( void )`
+- method `idImage *idImageManager::AllocImage( const char *name )` Allocates an idImage, adds it to the list, copies the name, and adds it to the hash chain.
+- method `idImage *idImageManager::GetImage( const char *name ) const` look for a loaded image, whatever the parameters
+- method `idImage *idImageManager::ImageFromFile( const char *name, textureFilter_t filter, bool allowDownSize, textureRepeat_t repeat, textureDepth_t depth, cubeFiles_t cubeMap )` If the exact combination of parameters has been asked for already, an existing image will be returned, otherwise a new image will be created. Be careful not to use the same image file with different filter / repeat / etc parameters if possible, because it will cause a second copy to be loaded. If the load fails for any reason, the image will be filled in with the default grid pattern. Will ...
+- method `idImage *idImageManager::ImageFromFunction( const char *name, void (*)(idImage *) generatorFunction )` The callback will be issued immediately, and later if images are reloaded or vid_restart The callback function should call one of the idImage::Generate* functions to fill in the data
+- method `int idImageManager::SumOfUsedImages( void )` returns the number of bytes of image data bound in the previous frame
+- method `void idImageManager::AddDDSCommand( const char *cmd )`
+- method `void idImageManager::BeginLevelLoad( void )` Mark all file based images as currently unused, but don't free anything. Calls to ImageFromFile() will either mark the image as used, or create a new image without loading the actual data. Called only by renderSystem::BeginLevelLoad
+- method `void idImageManager::ChangeTextureFilter( void )` This resets filtering on all loaded images New images will automatically pick up the current values.
+- method `void idImageManager::CheckCvars( void )` called each frame to allow some cvars to automatically force changes
+- method `void idImageManager::CompleteBackgroundImageLoads( void )` called once a frame to allow any background loads that have been completed to turn into textures.
+- method `void idImageManager::EndLevelLoad( void )` Free all images marked as unused, and load all images that are necessary. This architecture prevents us from having the union of two level's worth of data present at one time. preload everything, never free preload everything, free unused after level load blocking load on demand preload low mip levels, background load remainder on demand
+- method `void idImageManager::FinishBuild( bool removeDups )`
+- method `void idImageManager::Init( void )`
+- method `void idImageManager::PrintMemInfo( MemInfo_t *mi )`
+- method `void idImageManager::PurgeAllImages( void )` purges all the images before a vid_restart
+- method `void idImageManager::ReloadAllImages( void )` reloads all apropriate images after a vid_restart
+- method `void idImageManager::SetNormalPalette( void )` Create a 256 color palette to be used by compressed normal maps
+- method `void idImageManager::Shutdown( void )`
+- method `void idImageManager::StartBuild( void )` used to clear and then write the dds conversion batch file
+- struct `struct imageClassificate_t`
+- member `const char *imageClassificate_t::desc`
+- member `const char *imageClassificate_t::rootPath`
+- member `int imageClassificate_t::maxHeight`
+- member `int imageClassificate_t::maxWidth`
+- member `int imageClassificate_t::type`
+- struct `struct sortedImage_t`
+- member `idImage *sortedImage_t::image`
+- member `int sortedImage_t::size`
+
+## neo/renderer/Image_load.cpp
+
+- typedef `typedef struct imageCacheEncodeJob_t imageCacheEncodeJob_t`
+- typedef `typedef struct imagePrefetch_t imagePrefetch_t`
+- function `int MakePowerOfTwo( int num )`
+- function `int R_ImageCache_Prefetch( const idList<idImage *> &images, int from )` has the job system read the cache files of the images from index from on. Returns the index after the last one it took. Two batches can wait at a time.
+- function `static bool FormatIsDXT( int internalFormat )` PROBLEM: compressed textures may break the zero clamp rule!
+- function `static bool ImageCacheWanted( const idImage *image )`
+- function `static int UseCompression( void )` Every PC of today gets the Ultra preset, which turns compression off (image_useCompression 0). Only compressed images can stream, and uncompressed ones need four to eight times the video memory, so on cards where images start small (R_ImageStreaming_StartSmall) they are compressed anyway. Images marked highquality stay uncompressed.
+- function `static int UseNormalCompression( void )`
+- function `static unsigned int ImageCacheKey( textureDepth_t requestedDepth, bool allowDownSize, textureRepeat_t repeat )` everything besides the source image that changes the cached result
+- function `static void ImageCacheEncodeRows( void *data, int begin, int end )`
+- function `static void ImageCacheFree( imageCacheLoad_t *load )`
+- function `static void ImageCacheRead( void *data, int, int )`
+- function `static void ImagePrefetchFinish( imagePrefetch_t &batch )` frees what nobody took and leaves the batch empty
+- function `void R_ImageCache_EndPrefetch( void )`
+- variable `static byte[16][4] mipBlendColors`
+- variable `static idImage *imageCacheTarget` the image whose GenerateImage call goes through GenerateCachedImage, and the depth it was asked for (see ActuallyLoadImage)
+- variable `static imagePrefetch_t[2] prefetched` one batch is uploaded while the next one is read
+- variable `static int prefetchNext`
+- variable `static textureDepth_t imageCacheDepth`
+- constant `static const unsigned int IMAGE_CACHE_VERSION` raise it when the encoder's results change
+- cvar `image_prefetch "1"` read and unpack the cache files of several images at the same time while a level loads. 0 = one after the other
+- method `GLenum idImage::SelectInternalFormat( const byte **dataPtrs, int numDataPtrs, int width, int height, textureDepth_t minimumDepth ) const` This may need to scan six cube map images
+- method `bool idImage::CheckPrecompressedImage( bool fullLoad )` If fullLoad is false, only the small mip levels of the image will be loaded
+- method `bool idImage::LoadCachedImage( void )`
+- method `bool idImage::PrepareToBind( void (idImage::*)() bind )` What Bind and BindFragment share: keeps the image cache in order and loads the image if it is missing. Returns false if another image was bound in its place, with the bind function that was passed.
+- method `bool idImage::ShouldImageBePartialCached( void )` Returns true if there is a precompressed image, and it is large enough to be worth caching
+- method `int idImage::BitsForInternalFormat( int internalFormat ) const` Used for determining memory utilization
+- method `int idImage::NumLevelsForImageSize( int width, int height ) const`
+- method `int idImage::StorageSize( void ) const` estimates size of the GL image based on dimensions and storage type
+- method `struct imageCacheLoad_t *idImage::OpenCachedImage( void )` NULL when the image has no usable cache file
+- method `void idImage::ActuallyLoadImage( bool checkForPrecompressed, bool fromBackEnd )` Absolutely every image goes through this path On exit, the idImage will have a valid OpenGL texture number that can be bound
+- method `void idImage::Bind( void )` Makes this image active on the current GL texture unit. automatically enables or disables cube mapping or texture3D May perform file loading if the image was not preloaded. May start a background image read.
+- method `void idImage::BindFragment( void )` Fragment programs explicitly say which type of map they want, so we don't need to do any enable / disable changes
+- method `void idImage::CopyFramebuffer( int x, int y, int width, int height, bool useOversizedBuffer )`
+- method `void idImage::GenerateCachedImage( byte *scaledBuffer, int width, int height, bool preserveBorder )` Called by GenerateImage for the level it would upload, after resampling, border clearing and the normal map channel swap. Encodes every mipmap level, uploads the blocks and writes the cache file. Frees scaledBuffer.
+- method `void idImage::GenerateCubeImage( const byte *[6] pic, int size, textureFilter_t filter, bool allowDownSize, textureDepth_t depth )` Non-square cube sides are not allowed
+- method `void idImage::GenerateImage( const byte *pic, int width, int height, textureFilter_t filter, bool allowDownSize, textureRepeat_t repeat, textureDepth_t depth )` The alpha channel bytes should be 255 if you don't want the channel. We need a material characteristic to ask for specific texture modes. Designed limitations of flexibility: No support for texture borders. No support for texture border color. No support for texture environment colors or GL_BLEND or GL_DECAL texture environments, because the automatic optimization to single or dual component ...
+- method `void idImage::GetDownsize( int &scaled_width, int &scaled_height ) const` idImage::Downsize helper function that takes the current width/height and might make them smaller
+- method `void idImage::ImageCacheFileName( idStr &name ) const` block compressed copies of loaded images, see Image_load.cpp without extension
+- method `void idImage::ImageProgramStringToCompressedFileName( const char *imageProg, char *fileName ) const` the whole function is rewritten. An image program can be up to MAX_IMAGE_NAME - 1 characters (parseBuffer), and "dds/" plus ".dds" around it overran the caller's MAX_IMAGE_NAME stack buffer: a stack cookie crash loading a d3remaster map (mc_underground, 2026-12-21), whose generated materials have long addnormals/heightmap programs. Long names are now cut and end in "~" and eight hex digits of ...
+- method `void idImage::Print( void ) const` print a one line summary of the image
+- method `void idImage::PurgeImage( void )` deletes the texture object, but leaves the structure so it can be reloaded
+- method `void idImage::SetClassification( int tag )` just for resource tracking
+- method `void idImage::SetImageFilterAndRepeat( void ) const`
+- method `void idImage::UploadCachedImage( const struct imageCacheLoad_t &load )`
+- method `void idImage::UploadCompressedNormalMap( int width, int height, const byte *rgba, int mipLevel )` Create a 256 color palette to be used by compressed normal maps
+- method `void idImage::UploadPrecompressedImage( byte *data, int len )` This can be called by the front end during nromal loading, or by the backend after a background read of the file has completed
+- method `void idImage::UploadScratch( const byte *pic, int width, int height )` RB_UploadScratchImage if rows = cols * 6, assume it is a cube map animation
+- method `void idImage::WritePrecompressedImage( void )` When we are happy with our source data, we can write out precompressed versions of everything to speed future load times.
+- struct `struct imageCacheEncodeJob_t`
+- member `bool imageCacheEncodeJob_t::bc3`
+- member `byte *imageCacheEncodeJob_t::blocks`
+- member `const byte *imageCacheEncodeJob_t::rgba`
+- member `int imageCacheEncodeJob_t::height`
+- member `int imageCacheEncodeJob_t::width`
+- struct `struct imageCacheLoad_t` A cache file on its way into an image. The main thread opens it and uploads it; reading and unpacking in between run anywhere, so EndLevelLoad() has the next images read by the job system while it uploads.
+- member `bool imageCacheLoad_t::ok`
+- member `bool imageCacheLoad_t::streamed` the levels above come later
+- member `byte *imageCacheLoad_t::buffer`
+- member `idFile *imageCacheLoad_t::file`
+- member `idStr imageCacheLoad_t::name`
+- member `imageCacheFile_t imageCacheLoad_t::info`
+- member `int imageCacheLoad_t::bufferBytes`
+- member `int imageCacheLoad_t::first` largest level to load
+- member `time_t imageCacheLoad_t::timestamp`
+- struct `struct imagePrefetch_t`
+- member `idJobList *imagePrefetch_t::jobs`
+- member `idList<const idImage *> imagePrefetch_t::images`
+- member `idList<imageCacheLoad_t *> imagePrefetch_t::loads` NULL = has no usable file, or was taken
+
+## neo/renderer/Image_process.cpp
+
+- function `byte *R_Dropsample( const byte *in, int inwidth, int inheight, int outwidth, int outheight )` Used to resample images in a more general than quartering fashion. Normal maps and such should not be bilerped.
+- function `byte *R_MipMap( const byte *in, int width, int height, bool preserveBorder )` Returns a new copy of the texture, quartered in size and filtered. If a texture is intended to be used in GL_CLAMP or GL_CLAMP_TO_EDGE mode with a completely transparent border, we must prevent any blurring into the outer ring of texels by filling it with the border from the previous level. This will result in a slight shrinking of the texture as it mips, but better than smeared clamps...
+- function `byte *R_MipMap3D( const byte *in, int width, int height, int depth, bool preserveBorder )` Returns a new copy of the texture, eigthed in size and filtered. If a texture is intended to be used in GL_CLAMP or GL_CLAMP_TO_EDGE mode with a completely transparent border, we must prevent any blurring into the outer ring of texels by filling it with the border from the previous level. This will result in a slight shrinking of the texture as it mips, but better than smeared clamps...
+- function `byte *R_ResampleTexture( const byte *in, int inwidth, int inheight, int &outwidth, int &outheight )` Used to resample images in a more general than quartering fashion. This will only have filter coverage if the resampled size is greater than half the original size. If a larger shrinking is needed, use the mipmap function after resampling to the next lower power of two.
+- function `void R_BlendOverTexture( byte *data, int pixelCount, const byte[4] blend )` Apply a color blend over a set of pixels
+- function `void R_HorizontalFlip( byte *data, int width, int height )` Flip the image in place
+- function `void R_RotatePic( byte *data, int width )`
+- function `void R_SetBorderTexels( byte *inBase, int width, int height, const byte[4] border )` these operate in-place on the provided pixels
+- function `void R_SetBorderTexels3D( byte *inBase, int width, int height, int depth, const byte[4] border )`
+- function `void R_VerticalFlip( byte *data, int width, int height )`
+- macro `#define MAX_DIMENSION` R_ResampleTexture Used to resample images in a more general than quartering fashion. This will only have filter coverage if the resampled size is greater than half the original size. If a larger shrinking is needed, use the mipmap function after resampling to the next lower power of two.
+- macro `#define MIP_MIN(a,b)` R_MipMapWithAlphaSpecularity Returns a new copy of the texture, quartered in size and filtered. The alpha channel is taken to be the minimum of the dots of all surrounding normals.
+
+## neo/renderer/Image_program.cpp
+
+- function `const char *R_ParsePastImageProgram( idLexer &src )`
+- function `static bool ParseTwoImages( idLexer &src, byte **pic, int *width, int *height, byte **pic2, int *width2, int *height2, time_t *timestamps, textureDepth_t *depth )` "( image, image" of add and addnormals. The caller reads the closing bracket.
+- function `static bool R_ParseImageProgram_r( idLexer &src, byte **pic, int *width, int *height, time_t *timestamps, textureDepth_t *depth )` If pic is NULL, the timestamps will be filled in, but no image will be generated If both pic and timestamps are NULL, it will just advance past it, which can be used to parse an image program from a text stream.
+- function `static void AppendToken( idToken &token )`
+- function `static void MatchAndAppendToken( idLexer &src, const char *match )`
+- function `static void R_AddNormalMaps( byte *data1, int width1, int height1, byte *data2, int width2, int height2 )`
+- function `static void R_HeightmapToNormalMap( byte *data, int width, int height, float scale )` it is not possible to convert a heightmap into a normal map properly without knowing the texture coordinate stretching. We can assume constant and equal ST vectors for walls, but not for characters.
+- function `static void R_ImageAdd( byte *data1, int width1, int height1, byte *data2, int width2, int height2 )`
+- function `static void R_ImageScale( byte *data, int width, int height, float[4] scale )`
+- function `static void R_InvertAlpha( byte *data, int width, int height )`
+- function `static void R_InvertColor( byte *data, int width, int height )`
+- function `static void R_SmoothNormalMap( byte *data, int width, int height )`
+- function `void R_LoadImageProgram( const char *name, byte **pic, int *width, int *height, time_t *timestamp, textureDepth_t *depth )` IMAGEPROGRAM
+- variable `static char[256] parseBuffer` we build a canonical token form of the image program here
+
+## neo/renderer/Interaction.cpp
+
+- typedef `typedef struct clipTri_t clipTri_t`
+- function `static bool R_ClipTriangleToLight( const idVec3 &a, const idVec3 &b, const idVec3 &c, int planeBits, const idPlane[6] frustum )` Returns false if nothing is left after clipping
+- function `static bool R_WholeSurfaceIsEnough( const idRenderEntityLocal *entityDef, const idRenderLightLocal *lightDef, const idMaterial *shader, const srfTriangles_t *tri )` Small surfaces at rest keep their lists: those are made once, and their bounds drop lights with nothing lit in view. So does the level itself, whose surfaces reach through whole rooms.
+- function `static int R_ChopWinding( clipTri_t[2] clipTris, int inNum, const idPlane plane )` Clips a triangle from one buffer to another, setting edge flags The returned buffer may be the same as inNum if no clipping is done If entirely clipped away, clipTris[returned].numVerts == 0 I have some worries about edge flag cases when polygons are clipped multiple times near the epsilon.
+- function `static srfTriangles_t *R_CreateLightTris( const idRenderEntityLocal *ent, const srfTriangles_t *tri, const idRenderLightLocal *light, const idMaterial *shader, srfCullInfo_t &cullInfo )` The resulting surface will be a subset of the original triangles, it will never clip triangles, but it may cull on a per-triangle basis.
+- function `void R_CalcInteractionCullBits( const idRenderEntityLocal *ent, const srfTriangles_t *tri, const idRenderLightLocal *light, srfCullInfo_t &cullInfo )` We want to cull a little on the sloppy side, because the pre-clipping of geometry to the lights in dmap will give many cases that are right at the border we throw things out on the border, because if any one vertex is clearly inside, the entire triangle will be accepted.
+- function `void R_CalcInteractionFacing( const idRenderEntityLocal *ent, const srfTriangles_t *tri, const idRenderLightLocal *light, srfCullInfo_t &cullInfo )` Determines which triangles of the surface are facing towards the light origin. The facing array should be allocated with one extra index than the number of surface triangles, which will be used to handle dangling edge silhouettes.
+- function `void R_FreeInteractionCullInfo( srfCullInfo_t &cullInfo )`
+- function `void R_ShowInteractionMemory_f( const idCmdArgs &args )`
+- constant `static const int WHOLE_SURFACE_TRIANGLES` a list is made once for things at rest, but remade walls, rocks and props have up to a hundred times the triangles id's had, and a room full of them comes into view at once.
+- macro `#define MAX_CLIPPED_POINTS`
+- cvar `r_movingLightLists "0"` 1 = cut out the lit triangles of walls and props again whenever a light or a prop moves, and for detailed props (the original way), 0 = only where they are drawn: translucent surfaces, fog and blend lights
+- struct `struct clipTri_t`
+- member `idVec3[20] clipTri_t::verts`
+- member `int clipTri_t::numVerts`
+- method `bool idInteraction::CullInteractionByViewFrustum( const idFrustum &viewFrustum )` try to determine if the entire interaction, including shadows, is guaranteed to be outside the view frustum
+- method `bool idInteraction::HasShadows( void ) const` returns true if the interaction has shadows
+- method `idInteraction::idInteraction( void )`
+- method `idScreenRect idInteraction::CalcInteractionScissorRectangle( const idFrustum &viewFrustum )` determine the minimum scissor rect that will include the interaction shadows projected to the bounds of the light
+- method `int idInteraction::MemoryUsed( void )` Counts up the memory used by all the surfaceInteractions, which will be used to determine when we need to start purging old interactions.
+- method `static idInteraction *idInteraction::AllocAndLink( idRenderEntityLocal *edef, idRenderLightLocal *ldef )` because these are generated and freed each game tic for active elements all over the world, we use a custom pool allocater to avoid memory allocation overhead and fragmentation
+- method `void idInteraction::AddActiveInteraction( void )` Create and add any necessary light and shadow triangles If the model doesn't have any surfaces that need interactions with this type of light, it can be skipped, but we might need to instantiate the dynamic model to find out
+- method `void idInteraction::CreateInteraction( const idRenderModel *model )` Called when a entityDef and a lightDef are both present in a portalArea, and might be visible. Performs cull checking before doing the expensive computations. References tr.viewCount so lighting surfaces will only be created if the ambient surface is visible, otherwise it will be marked as deferred. The results of this are cached and valid until the light or entity change.
+- method `void idInteraction::FreeSurfaces( void )` Frees the surfaces, but leaves the interaction linked in, so it will be regenerated automatically
+- method `void idInteraction::MakeEmpty( void )` makes the interaction empty for when the light and entity do not actually intersect all empty interactions are linked at the end of the light's and entity's interaction list
+- method `void idInteraction::Unlink( void )` unlink from entity and light lists
+- method `void idInteraction::UnlinkAndFree( void )` unlinks from the entity and light, frees all surfaceInteractions, and puts it back on the free list
+
+## neo/renderer/Interaction.h
+
+- typedef `typedef struct areaNumRef_s areaNumRef_t`
+- typedef `typedef struct srfCullInfo_t srfCullInfo_t`
+- typedef `typedef struct surfaceInteraction_t surfaceInteraction_t`
+- macro `#define LIGHT_CLIP_EPSILON`
+- macro `#define LIGHT_CULL_ALL_FRONT` Interaction between entityDef surfaces and a lightDef. Interactions with no lightTris are still valid, because they show that a given entityDef / lightDef do not interact, even though they share one or more areas.
+- macro `#define LIGHT_TRIS_DEFERRED` Interaction between entityDef surfaces and a lightDef. Interactions with no lightTris are still valid, because they show that a given entityDef / lightDef do not interact, even though they share one or more areas.
+- struct `struct areaNumRef_s`
+- member `int areaNumRef_s::areaNum`
+- member `struct areaNumRef_s *areaNumRef_s::next`
+- class `class idInteraction`
+- method `bool idInteraction::IsDeferred( void ) const` returns true if the interaction is not yet completely created
+- method `bool idInteraction::IsEmpty( void ) const` returns true if the interaction is empty
+- member `areaNumRef_t *idInteraction::frustumAreas` numbers of the areas the frustum touches
+- member `enum (unnamed enum at /home/user/chk/neo/renderer/Interaction.h:149:2) idInteraction::frustumState`
+- member `idFrustum idInteraction::frustum` frustum which contains the interaction
+- member `idInteraction *idInteraction::entityNext` for entityDef chains
+- member `idInteraction *idInteraction::entityPrev`
+- member `idInteraction *idInteraction::lightNext` for lightDef chains
+- member `idInteraction *idInteraction::lightPrev`
+- member `idRenderEntityLocal *idInteraction::entityDef` get space from here, if NULL, it is a pre-generated shadow volume from dmap
+- member `idRenderLightLocal *idInteraction::lightDef`
+- member `int idInteraction::dynamicModelFrameCount` so we can tell if a callback model animated
+- member `int idInteraction::numSurfaces` this may be 0 if the light and entity do not actually intersect -1 = an untested interaction
+- member `surfaceInteraction_t *idInteraction::surfaces` if there is a whole-entity optimized shadow hull, it will be present as a surfaceInteraction_t with a NULL ambientTris, but possibly having a shader to specify the shadow sorting order
+- constant `idInteraction::FRUSTUM_INVALID = 1`
+- constant `idInteraction::FRUSTUM_UNINITIALIZED = 0`
+- constant `idInteraction::FRUSTUM_VALID = 2`
+- constant `idInteraction::FRUSTUM_VALIDAREAS = 3`
+- struct `struct srfCullInfo_t`
+- member `byte *srfCullInfo_t::cullBits` For each vertex a byte with the bits [0-5] set if the vertex is at the back side of the corresponding clip plane. If the 'cullBits' pointer equals LIGHT_CULL_ALL_FRONT all vertices are at the front of all the clip planes.
+- member `byte *srfCullInfo_t::facing` For each triangle a byte set to 1 if facing the light origin.
+- member `idPlane[6] srfCullInfo_t::localClipPlanes` Clip planes in surface space used to calculate the cull bits.
+- struct `struct surfaceInteraction_t`
+- member `const idMaterial *surfaceInteraction_t::shader`
+- member `srfCullInfo_t surfaceInteraction_t::cullInfo`
+- member `srfTriangles_t *surfaceInteraction_t::ambientTris` so we can check ambientViewCount before adding lightTris, and get at the shared vertex cache
+- member `srfTriangles_t *surfaceInteraction_t::lightTris` if lightTris == LIGHT_TRIS_DEFERRED, then the calculation of the lightTris has been deferred, and must be done if ambientTris is visible
+
+## neo/renderer/LevelDecals.cpp (ours)
+
+- function `bool R_AddDecalShapes( const modelSurface_t &surf, idRenderModel *model )` Many decals are far from the proportions of their picture, which turns round drops of blood into stripes. A material can have versions of its picture for other proportions, named after them: textures/decals/splat6_1x2, _1x1, _2x1 and so on (width x height on the wall, 1x8 to 8x1; tools/d3r/blood.py makes them). Adds the surface to the model with the version that fits each of its decals best, ...
+- function `static bool R_DecalLayout( const idDrawVert &a, const idDrawVert &b, const idDrawVert &c, levelDecalPiece_t &out )` How a triangle lies and how its texture is laid out. False when it has no area or no texture.
+- function `static bool R_FitsPiece( const levelDecalPiece_t &piece, const idDrawVert &v )`
+- function `static bool R_PiecesOverlap( const idBounds &a, const idBounds &b )` Whether both could be at the same pixel of the same wall. Boxes, so it can say yes once too often, which only costs speed.
+- function `static bool R_UsesVertexColors( const idMaterial *material )` The table that the numbers point into has no colors of vertexes
+- function `static float R_RowAt( const float[4] row, const idVec3 &p )`
+- function `static int R_DecalRoot( idList<int> &decalOfVertex, int vertex )` The end of a vertex's chain, which gets shorter on the way
+- function `static srfTriangles_t *R_CopyShape( const srfTriangles_t *tri, const idList<int> &shapeOfTriangle, int shape )` The triangles of one shape, NULL = none
+- function `static void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVertex )` One surface holds all decals of a material in a room. Gives the vertexes of each decal the same number.
+- variable `static const char *[7] shapeNames`
+- constant `const float FLAT_NORMAL` cosine, 2 degrees
+- constant `const float OVERLAP` neighbors share an edge, and that is no overlap
+- constant `const float SAME_PLANE` units
+- constant `const float SAME_ST` half a texel of a 512 texture
+- constant `const float SAME_WALL` decals closer than this can cover the same pixel
+- constant `const int NUM_SHAPES`
+- constant `const int SQUARE_SHAPE` each one is twice as wide as the one before
+- cvar `r_decalShapes "1"` level decals that are stretched use the version of their picture with the right proportions, when their material has any; read when a level is loaded, 0 = always the original
+- method `const levelDecalPiece_t *idLevelDecals::Find( const srfTriangles_t *tri, int &numPieces ) const` the pieces of a surface in the order of its indexes, NULL = none of the level's
+- method `void idLevelDecals::AddSurface( const srfTriangles_t *tri, bool numbers )`
+- method `void idLevelDecals::Build( const idList<const idRenderModel *> &models )` models: one for each area
+- method `void idLevelDecals::Clear( void )`
+- method `void idLevelDecals::PrintStats( void ) const`
+
+## neo/renderer/LevelDecals.h (ours)
+
+- typedef `typedef struct levelDecalPiece_t levelDecalPiece_t`
+- constant `const int LEVEL_DECAL_LAYERS` Level decals: the grime, edge wear and signs that the mapper put on the walls. They never move, so all that a pixel has to know is which one lies on it: one byte (Vulkan/vk_level_decals.cpp). A number stands for a piece, a flat run of triangles with one way of laying its texture out, whose texture coordinates are therefore two dot products with the position. The pieces are found once, when the ...
+- class `class idLevelDecals` All level decals of a map, and the list of flat pieces that stands for them.
+- typedef `typedef struct surface_t idLevelDecals::surface_t`
+- method `static int idLevelDecals::Key( const srfTriangles_t *tri )`
+- member `idHashIndex idLevelDecals::hash`
+- member `idList<levelDecalPiece_t> idLevelDecals::pieces`
+- member `idList<surface_t> idLevelDecals::surfaces`
+- struct `struct idLevelDecals::surface_t`
+- member `const srfTriangles_t *idLevelDecals::surface_t::tri`
+- member `int idLevelDecals::surface_t::firstPiece`
+- member `int idLevelDecals::surface_t::numIndexes`
+- member `int idLevelDecals::surface_t::numPieces`
+- struct `struct levelDecalPiece_t`
+- member `float[4] levelDecalPiece_t::plane` the normal points out of the wall
+- member `float[4] levelDecalPiece_t::s` dot( row, vec4( position, 1 ) ), world space
+- member `float[4] levelDecalPiece_t::t` dot( row, vec4( position, 1 ) ), world space
+- member `idBounds levelDecalPiece_t::bounds`
+- member `int levelDecalPiece_t::firstIndex`
+- member `int levelDecalPiece_t::layer` which byte its number goes into, -1 = always a mesh
+- member `int levelDecalPiece_t::numIndexes`
+
+## neo/renderer/LiquidInteraction.h (ours)
+
+- function `bool Liquid_UnpackPosition( float packed, float &u, float &v )`
+- function `float Liquid_PackPosition( float u, float v )`
+- function `float Liquid_PackShape( float radius, float depth )`
+- function `void Liquid_UnpackShape( float packed, float &radius, float &depth )`
+- constant `const float LIQUID_PACK_MAX_DEPTH` depth in world units, 12 bits
+- constant `const int LIQUID_MAX_DISTURBERS`
+- constant `const int LIQUID_PACK_POS_STEPS` 11 bits per axis
+- constant `const int LIQUID_PACK_RADIUS_STEPS` radius in [0, 1] grid space, 10 bits
+- constant `const int SHADERPARM_LIQUID_POS0`
+- constant `const int SHADERPARM_LIQUID_POS1`
+- constant `const int SHADERPARM_LIQUID_SHAPE0`
+- constant `const int SHADERPARM_LIQUID_SHAPE1`
+
+## neo/renderer/LiquidRipples.cpp (ours)
+
+- typedef `typedef struct liquidRect_t liquidRect_t`
+- typedef `typedef struct liquidTrack_t liquidTrack_t`
+- function `static void LR_Clear( void )`
+- function `static void LR_Disturb( float wx, float wy, float radius, float amount )` Pushes the velocity down in a smooth disc around a world position.
+- function `static void LR_FindDisturbers( const idRenderWorldLocal *world, float dt )` Moving render entities that reach into a liquid surface of this view.
+- function `static void LR_Recenter( const idVec3 &viewOrg )` Keeps the field centred on the viewer, moving the data in whole cells.
+- function `static void LR_Step( float dt )` Damped wave equation, borders held at rest.
+- function `static void LR_Upload( void )`
+- function `static void LR_UploadFlat( void )`
+- function `void R_LiquidRipplesImage( idImage *image )` Liquid Ripples (LiquidRipples.cpp)
+- function `void R_LiquidRipples_GetMapping( float[4] out )` world xy to _liquidRipples uv (scale x, y, offset x, y)
+- function `void R_LiquidRipples_NoteSurface( const srfTriangles_t *tri, const viewEntity_t *vEntity )` Front end, R_AddAmbientDrawsurfs: a liquid surface of the view being built.
+- function `void R_LiquidRipples_SetPreviewWorld( const idRenderWorld *world )` / R_LiquidRipples_Splash The level editor's liquid preview: its world runs the field like a map's main view, and clicks on a liquid push it down like a falling body would.
+- function `void R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount )`
+- function `void R_LiquidRipples_Update( viewDef_t *viewDef )` Front end, R_RenderView after the surfaces are added: once per frame, in the main view.
+- variable `static struct (unnamed struct at /home/user/chk/neo/renderer/LiquidRipples.cpp:68:8) lr`
+- member `bool active` field has data
+- member `bool flatUploaded`
+- member `byte[262144] texels`
+- member `const idRenderWorld *previewWorld` editor world that may run the field
+- member `const idRenderWorld *world`
+- member `float cell`
+- member `float stepRemainder`
+- member `float[4] env` world xy -> texture uv: scale x, scale y, offset x, offset y
+- member `float[65536] height`
+- member `float[65536] velocity`
+- member `idList<liquidTrack_t> tracks` by entityDef index
+- member `int frameCount`
+- member `int lastTime` renderView.time of the last update
+- member `int numRects`
+- member `int originX` world cell index of the field's corner
+- member `int originY` world cell index of the field's corner
+- member `int rectsView` tr.viewCount the rects belong to
+- member `int updates`
+- member `liquidRect_t[256] rects`
+- constant `static const float LR_STEP`
+- constant `static const int LR_BORDER` cells faded out towards the edge of the field
+- constant `static const int LR_MAX_DISTURBERS`
+- constant `static const int LR_MAX_RECTS`
+- constant `static const int LR_MAX_STEPS`
+- constant `static const int LR_SIZE`
+- cvar `r_liquidRippleCell "6"` size of one ripple cell in world units (the field is 256 cells wide around the viewer)
+- cvar `r_liquidRippleDamping "1.2"` how fast ripples die down, per second
+- cvar `r_liquidRippleSpeed "140"` ripple wave speed in world units per second
+- cvar `r_liquidRippleStrength "1"` how hard moving entities push the liquid
+- cvar `r_liquidRipples "1"` with r_liquidSim 1, entities moving through lava, slime and water make ripples that liquid overlay materials (_liquidRipples) show. 0 = the field stays flat
+- struct `struct liquidRect_t`
+- member `idBounds liquidRect_t::bounds` world bounds of a liquid surface of the main view
+- struct `struct liquidTrack_t`
+- member `float liquidTrack_t::bottom`
+- member `idVec3 liquidTrack_t::center`
+- member `int liquidTrack_t::stamp` update count when it was stored
+
+## neo/renderer/Material.cpp
+
+- typedef `typedef struct infoParm_t infoParm_t` info parms
+- typedef `typedef struct mtrParsingData_s mtrParsingData_t` keep all of these on the stack, when they are static it makes material parsing non-reentrant
+- function `static bool ParseImageKeyword( const idToken &token, textureFilter_t &tf, textureRepeat_t &trp, textureDepth_t &td, bool &allowPicmip )` How an image is filtered, repeated and compressed: the words that map and fragmentMap share. Returns false if the token is none of them.
+- variable `static const char *[14] opNames` idMaterial::Print
+- variable `static const infoParm_t[38] infoParms`
+- variable `static const infoParm_t[9] quake4InfoParms` surface parms that only Quake 4 materials use, checked under the quake4 game profile only, so a Doom 3 material using one of these words still gets the original warning.
+- variable `static int subsurfaceAutoGeneration` bumped whenever r_sssAutoMaterials changes, so every material redoes its cached name match once
+- constant `static const int numInfoParms`
+- constant `static const int numQuake4InfoParms`
+- macro `#define TOP_PRIORITY` idMaterial::ParseExpressionPriority Returns a register index
+- cvar `image_compressORM "1"` block compress the packed PBR (ORM) maps; 0 = keep them uncompressed (more video memory, no banding); takes effect for images loaded afterwards
+- method `bool idMaterial::CheckSurfaceParm( idToken *token )` See if the current token matches one of the surface parm bit flags
+- method `bool idMaterial::IsSubsurfaceAuto( void ) const` strength comes from r_sssAutoMaterials (skin tone test applies)
+- method `bool idMaterial::MatchToken( idLexer &src, const char *match )` Sets defaultShader and returns false if the next token doesn't match
+- method `bool idMaterial::Save( const char *fileName )` BSM Nerve: Added for material editor
+- method `const float *idMaterial::ConstantRegisters( void ) const` if a material only uses constants (no entityParm or globalparm references), this will return a pointer to an internal table, and EvaluateRegisters will not need to be called. If NULL is returned, EvaluateRegisters must be used.
+- method `const idMaterial *idMaterial::GetBlendLayer( int index ) const` NULL if missing (looked up on first use)
+- method `const idMaterial *idMaterial::GetPostProcessOverlay( void ) const` "postProcessOverlay &lt;material>" draws a second material on the same geometry, sorted as a post process (it can sample _currentRender), while this material keeps its own sort, coverage and lighting. Used by the d3remaster liquids to ripple and reflect lava, slime and water that are drawn and lit normally. NULL when none
+- method `expOp_t *idMaterial::GetExpressionOp( void )`
+- method `float idMaterial::GetSubsurfaceStrength( void ) const` screen space skin scattering (r_sss, tr_postprocess.cpp). "subsurface" marks a material as skin, "subsurfaceParms &lt;strength> &lt;width>" sets how much light scatters (0..1) and the scatter radius relative to r_sssWidth, "subsurfaceMap &lt;image>" scales the strength per texel in the diffuse map's texture space (e.g. black for teeth, eyes, eyebrows), and "noSubsurface" stops r_sssAutoMaterials from ...
+- method `idImage *idMaterial::GetEditorImage( void ) const` gets an image for the editor to use
+- method `idImage *idMaterial::GetPBRImage( void ) const` white when the material only has pbrParms
+- method `idImage *idMaterial::GetSubsurfaceImage( void ) const` white when the material has no subsurfaceMap
+- method `idMaterial::idMaterial( void )`
+- method `idMaterial::~idMaterial( void )`
+- method `idVec3 idMaterial::GetDecalOpticalDepth( void ) const` Beer-Lambert: light left = transmittance ^ ( 2 * thickness / depth ); 2, as it goes in and comes out again.
+- method `int idMaterial::CinematicLength( void ) const` returns the length, in milliseconds, of the videoMap on this material, or zero if it doesn't have one
+- method `int idMaterial::EmitOp( int a, int b, expOpType_t opType )`
+- method `int idMaterial::GetExpressionConstant( float f )`
+- method `int idMaterial::GetExpressionTemporary( void )`
+- method `int idMaterial::GetImageHeight( void ) const`
+- method `int idMaterial::GetImageWidth( void ) const`
+- method `int idMaterial::NameToDstBlendMode( const idStr &name )`
+- method `int idMaterial::NameToSrcBlendMode( const idStr &name )`
+- method `int idMaterial::ParseEmitOp( idLexer &src, int a, expOpType_t opType, int priority )`
+- method `int idMaterial::ParseExpression( idLexer &src )` Returns a register index
+- method `int idMaterial::ParseExpressionPriority( idLexer &src, int priority )` Returns a register index
+- method `int idMaterial::ParseTerm( idLexer &src )` Returns a register index
+- method `texgen_t idMaterial::Texgen( void ) const` currently a surface can only have one unique texgen for all the stages
+- method `virtual bool idMaterial::Parse( const char *text, const int textLength )` Parses the current material definition and finds all necessary images.
+- method `virtual bool idMaterial::SetDefaultText( void )`
+- method `virtual const char *idMaterial::DefaultDefinition( void ) const`
+- method `virtual const char *idMaterial::ImageName( void ) const` returns the internal image name for stage 0, which can be used for the renderer CaptureRenderToImage() call I'm not really sure why this needs to be virtual...
+- method `virtual size_t idMaterial::Size( void ) const`
+- method `virtual void idMaterial::FreeData( void )`
+- method `virtual void idMaterial::Print( void ) const`
+- method `void idMaterial::AddImplicitStages( const textureRepeat_t trpDefault )` If a material has diffuse or specular stages without any bump stage, add an implicit _flat bumpmap stage. If a material has a bump stage but no diffuse or specular stage, add a _white diffuse stage. It is valid to have either a diffuse or specular without the other. It is valid to have a reflection map and a bump map for bumpy reflection
+- method `void idMaterial::AddReference( void )`
+- method `void idMaterial::AddVirtualTextureStages( const textureRepeat_t trpDefault )` Adds a _white diffusemap and a _black specularmap stage to a material with a virtual texture if it has none, so its interactions are drawn and carry a specular color for the virtual texture's specular layer. With r_virtualTexture 0 such a material is drawn plain white without specular (_black as specular map is the same as having none), so authors should give real fallback stages.
+- method `void idMaterial::CheckForConstantRegisters( void )` As of 5/2/03, about half of the unique materials loaded on typical maps are constant, but 2/3 of the surface references are. This is probably an optimization of dubious value.
+- method `void idMaterial::ClearStage( shaderStage_t *ss )`
+- method `void idMaterial::CommonInit( void )` parse the entire material
+- method `void idMaterial::EvaluateRegisters( float *regs, const float[12] entityParms, const struct viewDef_s *view, idSoundEmitter *soundEmitter ) const` Parameters are taken from the localSpace and the renderView, then all expressions are evaluated, leaving the material registers set to their apropriate values.
+- method `void idMaterial::MultiplyTextureMatrix( textureStage_t *ts, int[2][3] registers )` FIXME: for some reason the const is bad for gcc and Mac
+- method `void idMaterial::ParseBlend( idLexer &src, shaderStage_t *stage )`
+- method `void idMaterial::ParseDecalInfo( idLexer &src )`
+- method `void idMaterial::ParseDeform( idLexer &src )`
+- method `void idMaterial::ParseFragmentMap( idLexer &src, newShaderStage_t *newStage )`
+- method `void idMaterial::ParseMaterial( idLexer &src )` The current text pointer is at the explicit text definition of the Parse it into the global material variable. Later functions will optimize it. If there is any error during parsing, defaultShader will be set.
+- method `void idMaterial::ParseSort( idLexer &src )`
+- method `void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault )` An open brace has been parsed { if &lt;expression> map &lt;imageprogram> "nearest" "linear" "clamp" "zeroclamp" "uncompressed" "highquality" "nopicmip" scroll, scale, rotate }
+- method `void idMaterial::ParseVertexParm( idLexer &src, newShaderStage_t *newStage )` If there is a single value, it will be repeated across all elements If there are two values, 3 = 0.0, 4 = 1.0 if there are three values, 4 = 1.0
+- method `void idMaterial::ReloadImages( bool force ) const`
+- method `void idMaterial::ResetCinematicTime( int time ) const`
+- method `void idMaterial::SetImageClassifications( int tag ) const` Just for image resource tracking.
+- method `void idMaterial::SortInteractionStages( void )` The renderer expects bump, then diffuse, then specular There can be multiple bump maps, followed by additional diffuse and specular stages, which allows cross-faded bump mapping. Ambient stages can be interspersed anywhere, but they are ignored during interactions, and all the interaction stages are ignored during ambient drawing.
+- method `void idMaterial::UpdateCinematic( int time ) const`
+- struct `struct infoParm_t` info parms
+- member `const char *infoParm_t::name`
+- member `int infoParm_t::clearSolid`
+- member `int infoParm_t::contents`
+- member `int infoParm_t::surfaceFlags`
+- struct `struct mtrParsingData_s` keep all of these on the stack, when they are static it makes material parsing non-reentrant
+- member `bool mtrParsingData_s::forceOverlays`
+- member `bool mtrParsingData_s::registersAreConstant`
+- member `bool[4096] mtrParsingData_s::registerIsTemporary`
+- member `expOp_t[4096] mtrParsingData_s::shaderOps`
+- member `float[4096] mtrParsingData_s::shaderRegisters`
+- member `shaderStage_t[256] mtrParsingData_s::parseStages`
+
+## neo/renderer/Material.h
+
+- enum `enum contentsFlags_t` contents flags, NOTE: make sure to keep the defines in doom_defs.script up to date with these!
+- enum `enum cullType_t`
+- enum `enum deform_t`
+- enum `enum dynamicidImage_t`
+- enum `enum expOpType_t` note: keep opNames[] in sync with changes
+- enum `enum expRegister_t`
+- enum `enum gpuDeform_t` see idMaterial::GetGpuDeform()
+- enum `enum materialCoverage_t`
+- enum `enum materialFlags_t` material flags
+- enum `enum materialSort_t`
+- enum `enum stageLighting_t` the order BUMP / DIFFUSE / SPECULAR is necessary for interactions to draw correctly on low end cards
+- enum `enum stageVertexColor_t` cross-blended terrain textures need to modulate the color by the vertex color to smoothly blend between two textures
+- enum `enum surfTypes_t`
+- enum `enum surfaceFlags_t` surface flags
+- enum `enum texgen_t`
+- enum `enum textureFilter_t` moved from image.h for default parm
+- enum `enum textureRepeat_t`
+- typedef `typedef enum contentsFlags_t contentsFlags_t` contents flags, NOTE: make sure to keep the defines in doom_defs.script up to date with these!
+- typedef `typedef enum cullType_t cullType_t`
+- typedef `typedef enum deform_t deform_t`
+- typedef `typedef enum dynamicidImage_t dynamicidImage_t`
+- typedef `typedef enum expOpType_t expOpType_t` note: keep opNames[] in sync with changes
+- typedef `typedef enum expRegister_t expRegister_t`
+- typedef `typedef enum gpuDeform_t gpuDeform_t` see idMaterial::GetGpuDeform()
+- typedef `typedef enum materialCoverage_t materialCoverage_t`
+- typedef `typedef enum materialFlags_t materialFlags_t` material flags
+- typedef `typedef enum materialSort_t materialSort_t`
+- typedef `typedef enum stageLighting_t stageLighting_t` the order BUMP / DIFFUSE / SPECULAR is necessary for interactions to draw correctly on low end cards
+- typedef `typedef enum stageVertexColor_t stageVertexColor_t` cross-blended terrain textures need to modulate the color by the vertex color to smoothly blend between two textures
+- typedef `typedef enum surfTypes_t surfTypes_t`
+- typedef `typedef enum surfaceFlags_t surfaceFlags_t` surface flags
+- typedef `typedef enum texgen_t texgen_t`
+- typedef `typedef enum textureFilter_t textureFilter_t` moved from image.h for default parm
+- typedef `typedef enum textureRepeat_t textureRepeat_t`
+- typedef `typedef idList<const idMaterial *> idMatList`
+- typedef `typedef struct colorStage_t colorStage_t`
+- typedef `typedef struct decalInfo_t decalInfo_t`
+- typedef `typedef struct expOp_t expOp_t`
+- typedef `typedef struct newShaderStage_t newShaderStage_t`
+- typedef `typedef struct shaderStage_t shaderStage_t`
+- typedef `typedef struct textureStage_t textureStage_t`
+- constant `CONTENTS_AAS_OBSTACLE = 16384` used to compile an obstacle into AAS that can be enabled/disabled
+- constant `CONTENTS_AAS_SOLID = 8192` solid for AAS
+- constant `CONTENTS_AREAPORTAL = 1048576` contents used by utils portal separating renderer areas
+- constant `CONTENTS_BLOOD = 128` used to detect blood decals
+- constant `CONTENTS_BODY = 256` used for actors
+- constant `CONTENTS_CORPSE = 1024` used for dead bodies
+- constant `CONTENTS_FLASHLIGHT_TRIGGER = 32768` used for triggers that are activated by the flashlight
+- constant `CONTENTS_FLYCLIP = 8388608` solid to flying AI
+- constant `CONTENTS_IKCLIP = 64` solid to IK
+- constant `CONTENTS_ITEMCLIP = 4194304` solid to items
+- constant `CONTENTS_LARGESHOTCLIP = 131072` blocks large projectiles
+- constant `CONTENTS_MONSTERCLIP = 16` solid to monsters
+- constant `CONTENTS_MOVEABLECLIP = 32` solid to moveable entities
+- constant `CONTENTS_NOCSG = 2097152` don't cut this brush with CSG operations in the editor
+- constant `CONTENTS_NOTACTICALFEATURES = 16777216` AAS compiler hint: no tactical features here
+- constant `CONTENTS_OPAQUE = 2` blocks visibility (for ai)
+- constant `CONTENTS_PLAYERCLIP = 8` solid to players
+- constant `CONTENTS_PROJECTILE = 512` used for projectiles
+- constant `CONTENTS_PROJECTILECLIP = 33554432` blocks projectiles but not hitscans (Quake 4 game code adds it to projectile clip masks)
+- constant `CONTENTS_REMOVE_UTIL = -3145729`
+- constant `CONTENTS_RENDERMODEL = 2048` used for render models for collision detection
+- constant `CONTENTS_SHOTCLIP = 262144` blocks projectiles and hitscans
+- constant `CONTENTS_SIGHTCLIP = 65536` Quake 4's extra content types, in bits Doom 3 leaves unused. Only Quake 4 data (game profile quake4) sets them, so Doom 3 content masks never see them. blocks AI sight only
+- constant `CONTENTS_SOLID = 1` an eye is never valid in a solid
+- constant `CONTENTS_TRIGGER = 4096` used for triggers
+- constant `CONTENTS_VEHICLECLIP = 524288` solid to vehicles
+- constant `CONTENTS_WATER = 4` used for water
+- constant `CT_BACK_SIDED = 1`
+- constant `CT_FRONT_SIDED = 0`
+- constant `CT_TWO_SIDED = 2`
+- constant `DFRM_EXPAND = 4`
+- constant `DFRM_EYEBALL = 6`
+- constant `DFRM_FLARE = 3`
+- constant `DFRM_MOVE = 5`
+- constant `DFRM_NONE = 0`
+- constant `DFRM_PARTICLE = 7`
+- constant `DFRM_PARTICLE2 = 8`
+- constant `DFRM_SPRITE = 1`
+- constant `DFRM_TUBE = 2`
+- constant `DFRM_TURB = 9`
+- constant `DI_CUBE_RENDER = 2`
+- constant `DI_MIRROR_RENDER = 3`
+- constant `DI_REMOTE_RENDER = 5`
+- constant `DI_SCRATCH = 1` video, screen wipe, etc
+- constant `DI_STATIC = 0`
+- constant `DI_XRAY_RENDER = 4`
+- constant `EXP_REG_GLOBAL0 = 13`
+- constant `EXP_REG_GLOBAL1 = 14`
+- constant `EXP_REG_GLOBAL2 = 15`
+- constant `EXP_REG_GLOBAL3 = 16`
+- constant `EXP_REG_GLOBAL4 = 17`
+- constant `EXP_REG_GLOBAL5 = 18`
+- constant `EXP_REG_GLOBAL6 = 19`
+- constant `EXP_REG_GLOBAL7 = 20`
+- constant `EXP_REG_NUM_PREDEFINED = 21`
+- constant `EXP_REG_PARM0 = 1`
+- constant `EXP_REG_PARM1 = 2`
+- constant `EXP_REG_PARM10 = 11`
+- constant `EXP_REG_PARM11 = 12`
+- constant `EXP_REG_PARM2 = 3`
+- constant `EXP_REG_PARM3 = 4`
+- constant `EXP_REG_PARM4 = 5`
+- constant `EXP_REG_PARM5 = 6`
+- constant `EXP_REG_PARM6 = 7`
+- constant `EXP_REG_PARM7 = 8`
+- constant `EXP_REG_PARM8 = 9`
+- constant `EXP_REG_PARM9 = 10`
+- constant `EXP_REG_TIME = 0`
+- constant `GPUDEFORM_FLUTTER = 2`
+- constant `GPUDEFORM_NONE = 0`
+- constant `GPUDEFORM_SWAY = 1`
+- constant `MC_BAD = 0`
+- constant `MC_OPAQUE = 1` completely fills the triangle, will have black drawn on fillDepthBuffer
+- constant `MC_PERFORATED = 2` may have alpha tested holes
+- constant `MC_TRANSLUCENT = 3` blended with background
+- constant `MF_DEFAULTED = 1`
+- constant `MF_EDITOR_VISIBLE = 64` in use (visible) per editor
+- constant `MF_FORCESHADOWS = 8`
+- constant `MF_NOPORTALFOG = 32` this fog volume won't ever consider a portal fogged out
+- constant `MF_NOSELFSHADOW = 16`
+- constant `MF_NOSHADOWS = 4`
+- constant `MF_POLYGONOFFSET = 2`
+- constant `OP_TYPE_ADD = 0`
+- constant `OP_TYPE_AND = 12`
+- constant `OP_TYPE_DIVIDE = 3`
+- constant `OP_TYPE_EQ = 10`
+- constant `OP_TYPE_GE = 7`
+- constant `OP_TYPE_GT = 6`
+- constant `OP_TYPE_LE = 9`
+- constant `OP_TYPE_LT = 8`
+- constant `OP_TYPE_MOD = 4`
+- constant `OP_TYPE_MULTIPLY = 2`
+- constant `OP_TYPE_NE = 11`
+- constant `OP_TYPE_OR = 13`
+- constant `OP_TYPE_SOUND = 14`
+- constant `OP_TYPE_SUBTRACT = 1`
+- constant `OP_TYPE_TABLE = 5`
+- constant `SL_AMBIENT = 0` execute after lighting
+- constant `SL_BUMP = 1`
+- constant `SL_DIFFUSE = 2`
+- constant `SL_SPECULAR = 3`
+- constant `SS_ALMOST_NEAREST = 6` gun smoke puffs
+- constant `SS_BAD = -1`
+- constant `SS_CLOSE = 5`
+- constant `SS_DECAL = 2` scorch marks, etc.
+- constant `SS_FAR = 3`
+- constant `SS_GUI = -2` guis
+- constant `SS_MEDIUM = 4` normal translucent
+- constant `SS_NEAREST = 7` screen blood blobs
+- constant `SS_OPAQUE = 0` opaque
+- constant `SS_PORTAL_SKY = 1`
+- constant `SS_POST_PROCESS = 100` after a screen copy to texture
+- constant `SS_SUBVIEW = -3` mirrors, viewscreens, etc
+- constant `SURFTYPE_10 = 10`
+- constant `SURFTYPE_11 = 11`
+- constant `SURFTYPE_12 = 12`
+- constant `SURFTYPE_13 = 13`
+- constant `SURFTYPE_14 = 14`
+- constant `SURFTYPE_15 = 15`
+- constant `SURFTYPE_CARDBOARD = 5`
+- constant `SURFTYPE_FLESH = 3`
+- constant `SURFTYPE_GLASS = 7`
+- constant `SURFTYPE_LIQUID = 6`
+- constant `SURFTYPE_METAL = 1`
+- constant `SURFTYPE_NONE = 0` default type
+- constant `SURFTYPE_PLASTIC = 8`
+- constant `SURFTYPE_RICOCHET = 9`
+- constant `SURFTYPE_STONE = 2`
+- constant `SURFTYPE_WOOD = 4`
+- constant `SURF_BOUNCE = 8192` won't collect light from any angle projectiles bounce off it
+- constant `SURF_COLLISION = 64` collision surface
+- constant `SURF_DISCRETE = 1024` not clipped or merged by utilities
+- constant `SURF_LADDER = 128` player can climb up this surface
+- constant `SURF_NODAMAGE = 16` never give falling damage
+- constant `SURF_NOFRAGMENT = 2048` dmap won't cut surface at each bsp boundary
+- constant `SURF_NOIMPACT = 256` don't make missile explosions
+- constant `SURF_NOSTEPS = 512` no footstep sounds
+- constant `SURF_NULLNORMAL = 4096` renderbump will draw this surface as 0x80 0x80 0x80, which
+- constant `SURF_SLICK = 32` effects game physics
+- constant `SURF_TYPE_BIT0 = 1` encodes the material type (metal, flesh, concrete, etc.)
+- constant `SURF_TYPE_BIT1 = 2` "
+- constant `SURF_TYPE_BIT2 = 4` "
+- constant `SURF_TYPE_BIT3 = 8` "
+- constant `SURF_TYPE_MASK = 15`
+- constant `SVC_IGNORE = 0`
+- constant `SVC_INVERSE_MODULATE = 2`
+- constant `SVC_MODULATE = 1`
+- constant `TF_DEFAULT = 2` use the user-specified r_textureFilter
+- constant `TF_LINEAR = 0`
+- constant `TF_NEAREST = 1`
+- constant `TG_DIFFUSE_CUBE = 1`
+- constant `TG_EXPLICIT = 0`
+- constant `TG_GLASSWARP = 7`
+- constant `TG_REFLECT_CUBE = 2`
+- constant `TG_SCREEN = 5` screen aligned, for mirrorRenders and screen space temporaries
+- constant `TG_SCREEN2 = 6`
+- constant `TG_SKYBOX_CUBE = 3`
+- constant `TG_WOBBLESKY_CUBE = 4`
+- constant `TR_CLAMP = 1`
+- constant `TR_CLAMP_TO_BORDER = 2` this should replace TR_CLAMP_TO_ZERO and TR_CLAMP_TO_ZERO_ALPHA,
+- constant `TR_CLAMP_TO_ZERO = 3` but I don't want to risk changing it right now guarantee 0,0,0,255 edge for projected textures,
+- constant `TR_CLAMP_TO_ZERO_ALPHA = 4` set AFTER image format selection guarantee 0 alpha edge for projected textures,
+- constant `TR_REPEAT = 0`
+- constant `const int MAX_ENTITY_SHADER_PARMS`
+- constant `const int MAX_SHADER_STAGES` these don't effect per-material storage, so they can be very large
+- constant `const int MAX_SURFACE_TYPES`
+- constant `const int MAX_TEXGEN_REGISTERS`
+- constant `const int NUM_SURFACE_BITS` surface types
+- constant `static const int MAX_FRAGMENT_IMAGES`
+- constant `static const int MAX_VERTEX_PARMS`
+- struct `struct colorStage_t`
+- member `int[4] colorStage_t::registers`
+- struct `struct decalInfo_t`
+- member `float[4] decalInfo_t::end` vertex color at fade-out (possibly out of 0.0 - 1.0 range, will clamp after calc)
+- member `float[4] decalInfo_t::start` vertex color at spawn (possibly out of 0.0 - 1.0 range, will clamp after calc)
+- member `int decalInfo_t::fadeTime` msec to fade vertex colors over
+- member `int decalInfo_t::stayTime` msec for no change
+- struct `struct expOp_t`
+- member `expOpType_t expOp_t::opType`
+- member `int expOp_t::a`
+- member `int expOp_t::b`
+- member `int expOp_t::c`
+- class `class idMaterial : idDecl`
+- method `bool idMaterial::AllowOverlays( void ) const` by default, monsters can have blood overlays placed on them, but this can be overrided on a per-material basis with the "noOverlays" material command. This will always return false for translucent surfaces
+- method `bool idMaterial::HasAmbient( void ) const` returns true if the material will draw any non light interaction stages
+- method `bool idMaterial::HasDecalTransmittance( void ) const` a lit decal that is a clear, coloured liquid (blood). It has no colour of its own: light passes it on the way to the surface below and back, so it tints that surface. An opaque material with it (the 3D blood) reflects like a liquid and gets blood's red from r_vkLiquidBody. "decalTransmittance &lt;r> &lt;g> &lt;b> &lt;depthMM>" is the light left after depthMM millimetres, "decalThickness &lt;maxMM>" the ...
+- method `bool idMaterial::HasGui( void ) const` returns true if material has a gui
+- method `bool idMaterial::HasHigherDmapPriority( const idMaterial &other ) const` returns true if this material takes precedence over other in coplanar cases
+- method `bool idMaterial::HasPBR( void ) const` optional physically based reflectance data, read by the reflection passes (SSR, reflection probes, ray traced reflections) when r_pbr is enabled. "pbrMap &lt;image>" is an ORM image in the diffuse map's texture space (glTF convention: R = ambient occlusion, G = roughness, B = metalness); "pbrParms &lt;roughness> &lt;metalness>" gives constants that override the map's channels (-1 = from the map). with ...
+- method `bool idMaterial::HasSubview( void ) const` returns true if the material will generate another view, either as a mirror or dynamic rendered image
+- method `bool idMaterial::IsAmbientLight( void ) const` an ambient light has non-directional bump mapping and no specular
+- method `bool idMaterial::IsBlendLight( void ) const` perform simple blending of the projection, instead of interacting with bumps and textures
+- method `bool idMaterial::IsDiscrete( void ) const` a discrete surface will never be merged with other surfaces by dmap, which is necessary to prevent mutliple gui surfaces, mirrors, autosprites, and some other special effects from being combined into a single surface guis, merging sprites or other effects, mirrors and remote views are always discrete
+- method `bool idMaterial::IsDrawn( void ) const` returns true if the material will draw anything at all. Triggers, portals, etc, will not have anything to draw. A not drawn surface can still castShadow, which can be used to make a simplified shadow hull for a complex object set as noShadow
+- method `bool idMaterial::IsFogLight( void ) const` lightshader option to fill with fog from viewer instead of light from center
+- method `bool idMaterial::IsPortalSky( void ) const`
+- method `bool idMaterial::LightCastsShadows( void ) const` implicitly no-shadows lights (ambients, fogs, etc) will never cast shadows but individual light entities can also override this value
+- method `bool idMaterial::LightEffectsBackSides( void ) const` fog lights, blend lights, ambient lights, etc will all have to have interaction triangles generated for sides facing away from the light as well as those facing towards the light. It is debatable if noshadow lights should effect back sides, making everything "noSelfShadow", but that would make noshadow lights potentially slower than normal lights, which detracts from their optimization ...
+- method `bool idMaterial::NoDisplacement( void ) const`
+- method `bool idMaterial::NoFragment( void ) const` Normally, dmap chops each surface by every BSP boundary, then reoptimizes. For gigantic polygons like sky boxes, this can cause a huge number of planar triangles that make the optimizer take forever to turn back into a single triangle. The "noFragment" option causes dmap to only break the polygons at area boundaries, instead of every BSP boundary. This has the negative effect of not ...
+- method `bool idMaterial::ParticleStopsAtHit( void ) const` "particleStopAtHit" keyword, particles of this material vanish at their first hit with r_vkParticleCollisions instead of bouncing
+- method `bool idMaterial::ReceivesFog( void ) const` returns true if the material will generate interactions with fog/blend lights All non-translucent surfaces receive fog unless they are explicitly noFog
+- method `bool idMaterial::ReceivesLighting( void ) const` returns true if the material will generate interactions with normal lights Many special effect surfaces don't have any bump/diffuse/specular stages, and don't interact with lights at all
+- method `bool idMaterial::ReceivesLightingOnBackSides( void ) const` returns true if the material should generate interactions on sides facing away from light centers, as with noshadow and noselfshadow options
+- method `bool idMaterial::ShouldCreateBackSides( void ) const` Standard two-sided triangle rendering won't work with bump map lighting, because the normal and tangent vectors won't be correct for the back sides. When two sided lighting is desired. typically for alpha tested surfaces, this is addressed by having CleanupModelSurfaces() create duplicates of all the triangles with apropriate order reversal.
+- method `bool idMaterial::SuppressInSubview( void ) const`
+- method `bool idMaterial::SurfaceCastsShadow( void ) const` returns true if the material will generate shadows, not making a distinction between global and no-self shadows
+- method `bool idMaterial::TestMaterialFlag( const int flag ) const` test for existance of specific material flag(s)
+- method `bool idMaterial::UseUnsmoothedTangents( void ) const` characters and models that are created by a complete renderbump can use a faster method of tangent and normal vector generation than surfaces which have a flat renderbump wrapped over them.
+- method `const char *idMaterial::GetBlendLayerName( int index ) const`
+- method `const char *idMaterial::GetDescription( void ) const` get material description
+- method `const char *idMaterial::GetDisplacementImageName( void ) const` real 3D geometry from a texture, built by the Vulkan renderer for map brushes and patches (vk_relief.cpp, r_vkRelief). "displacementMap &lt;image>" is a height map (white = high) in the bump map's texture space; "displacementParms &lt;scale> &lt;bias>": scale is the depth in world units from white to black (default 2), bias the height that stays on the surface when r_vkReliefOutward is on (default ...
+- method `const char *idMaterial::GetRenderBump( void ) const` returns the renderbump command line for this shader, or an empty string if not present
+- method `const char *idMaterial::GetVirtualTexture( void ) const` name of the virtual texture ("virtualTexture &lt;name>" keyword) the light interactions sample when r_virtualTexture is on, NULL if the material has none.
+- method `const cullType_t idMaterial::GetCullType( void ) const` get cull type
+- method `const float *idMaterial::GetGpuDeformParms( void ) const` amplitude, frequency, height / length
+- method `const float idMaterial::GetSort( void ) const` get sort order
+- method `const idDecl *idMaterial::GetDeformDecl( void ) const` particle system to emit from surface and table for turbulent
+- method `const int *idMaterial::GetTexGenRegisters( void ) const` wobble sky parms
+- method `const int idMaterial::GetContentFlags( void ) const` get content flags
+- method `const int idMaterial::GetDeformRegister( int index ) const` flare size, expansion size, etc
+- method `const int idMaterial::GetNumRegisters( void ) const` returns number of registers this material contains
+- method `const int idMaterial::GetNumStages( void ) const` returns number of stages this material contains
+- method `const int idMaterial::GetSurfaceFlags( void ) const` get surface flags
+- method `const shaderStage_t *idMaterial::GetStage( const int index ) const` get a specific stage
+- method `const surfTypes_t idMaterial::GetSurfaceType( void ) const` gets name for surface type (stone, metal, flesh, etc.)
+- method `decalInfo_t idMaterial::GetDecalInfo( void ) const`
+- method `deform_t idMaterial::Deform( void ) const` DFRM_NONE, DFRM_SPRITE, etc
+- method `float idMaterial::GetBlendContrast( void ) const`
+- method `float idMaterial::GetBlendLayerScale( int index ) const`
+- method `float idMaterial::GetDisplacementBias( void ) const`
+- method `float idMaterial::GetDisplacementScale( void ) const`
+- method `float idMaterial::GetEditorAlpha( void ) const`
+- method `float idMaterial::GetPBRMetalness( void ) const` &lt; 0: from the map
+- method `float idMaterial::GetPBRRoughness( void ) const` &lt; 0: from the map
+- method `float idMaterial::GetPolygonOffset( void ) const`
+- method `float idMaterial::GetSubsurfaceWidth( void ) const`
+- method `float idMaterial::GetSurfaceArea( void ) const`
+- method `float idMaterial::GetWetness( void ) const` "wetness &lt;0-1>", &lt; 0 = not set
+- method `gpuDeform_t idMaterial::GetGpuDeform( void ) const` wind motion of foliage and cloth, computed on the GPU by the Vulkan renderer every frame (vk_deform.cpp, r_vkDeform). The CPU deforms above stay as they are. "sway &lt;amplitude> &lt;frequency> &lt;height>": plants and trees bend in the wind, held at their base: the displacement grows with the square of the height above the model's lowest point, amplitude world units at &lt;height> units up. "flutter ...
+- method `idImage *idMaterial::LightFalloffImage( void ) const` NULL unless an image is explicitly specified in the shader with "lightFalloffShader &lt;image>"
+- method `idUserInterface *idMaterial::GlobalGui( void ) const` returns a idUserInterface if it has a global gui, or NULL if no gui
+- method `int idMaterial::GetEntityGui( void ) const`
+- method `int idMaterial::GetMeshDecalMode( void ) const` 1 = "meshDecal" keyword, -1 = "noMeshDecal" keyword, 0 = automatic (see R_MeshDecals_IsDecalMaterial in tr_meshdecals.cpp).
+- method `int idMaterial::GetNumBlendLayers( void ) const`
+- method `int idMaterial::Spectrum( void ) const` spectrums are used for "invisible writing" that can only be illuminated by a light of matching spectrum
+- method `materialCoverage_t idMaterial::Coverage( void ) const` MC_OPAQUE, MC_PERFORATED, or MC_TRANSLUCENT, for interaction list linking and dmap flood filling The depth buffer will not be filled for MC_TRANSLUCENT surfaces FIXME: what do nodraw surfaces return?
+- method `void idMaterial::AddToSurfaceArea( float area )`
+- method `void idMaterial::ClearMaterialFlag( const int flag ) const` clear specific material flag(s)
+- method `void idMaterial::SetMaterialFlag( const int flag ) const` set specific material flag(s)
+- method `void idMaterial::SetSort( float s ) const` this is only used by the gui system to force sorting order on images referenced from tga's instead of materials. this is done this way as there are 2000 tgas the guis use
+- member `bool idMaterial::allowOverlays`
+- member `bool idMaterial::ambientLight`
+- member `bool idMaterial::blendLayersResolved`
+- member `bool idMaterial::blendLight`
+- member `bool idMaterial::fogLight`
+- member `bool idMaterial::hasSubview` mirror, remote render, etc
+- member `bool idMaterial::noDisplacement`
+- member `bool idMaterial::noFog` surface does not create fog interactions
+- member `bool idMaterial::particleStopAtHit` Particle Stop At Hit
+- member `bool idMaterial::portalSky`
+- member `bool idMaterial::postOverlayResolved`
+- member `bool idMaterial::shouldCreateBackSides`
+- member `bool idMaterial::subsurfaceAutoMatch`
+- member `bool idMaterial::suppressInSubview`
+- member `bool idMaterial::unsmoothedTangents`
+- member `const idDecl *idMaterial::deformDecl` for surface emitted particle deforms and tables
+- member `const idMaterial *[3] idMaterial::blendLayers` looked up on first use, so materials can be in any order
+- member `const idMaterial *idMaterial::postOverlay` looked up on first use, so materials can be in any order
+- member `cullType_t idMaterial::cullType` CT_FRONT_SIDED, CT_BACK_SIDED, or CT_TWO_SIDED
+- member `decalInfo_t idMaterial::decalInfo`
+- member `deform_t idMaterial::deform`
+- member `expOp_t *idMaterial::ops` evaluate to make expressionRegisters
+- member `float *idMaterial::constantRegisters` NULL if ops ever reference globalParms or entityParms
+- member `float *idMaterial::expressionRegisters`
+- member `float idMaterial::blendContrast`
+- member `float idMaterial::decalThickness` mm where the diffuse map is white
+- member `float idMaterial::decalTransmittanceDepth` mm, 0 = not a transmitting decal
+- member `float idMaterial::displacementBias`
+- member `float idMaterial::displacementScale`
+- member `float idMaterial::editorAlpha`
+- member `float idMaterial::pbrMetalness` &lt; 0 = from the map
+- member `float idMaterial::pbrRoughness` &lt; 0 = from the map
+- member `float idMaterial::polygonOffset`
+- member `float idMaterial::sort` lower numbered shaders draw before higher numbered
+- member `float idMaterial::subsurfaceStrength`
+- member `float idMaterial::subsurfaceWidth` scale of r_sssWidth
+- member `float idMaterial::surfaceArea` only for listSurfaceAreas
+- member `float idMaterial::wetness` Wet Rooms
+- member `float[3] idMaterial::gpuDeformParms`
+- member `gpuDeform_t idMaterial::gpuDeform` GPU Deformation
+- member `idImage *idMaterial::editorImage` image used for non-shaded preview
+- member `idImage *idMaterial::lightFalloffImage`
+- member `idImage *idMaterial::pbrImage` loaded on first use unless r_pbr was on when parsed
+- member `idImage *idMaterial::subsurfaceImage` loaded on first use
+- member `idList<float> idMaterial::blendLayerScales`
+- member `idStr idMaterial::desc` description
+- member `idStr idMaterial::displacementImageName` Texture Relief (appended, so the game DLLs' view of the earlier members stays the same) image program, empty = none
+- member `idStr idMaterial::editorImageName` we defer loading of the editor image until it is asked for, so the game doesn't load up all the invisible and uncompressed images. If editorImage is NULL, it will atempt to load editorImageName, and set editorImage to that or defaultImage
+- member `idStr idMaterial::pbrImageName` PBR Materials empty = no map
+- member `idStr idMaterial::postOverlayName`
+- member `idStr idMaterial::renderBump` renderbump command options, without the "renderbump" at the start
+- member `idStr idMaterial::subsurfaceImageName` empty = no map
+- member `idStr idMaterial::virtualTexture` Keep everything of ours below refCount: inline accessors like HasSubview() are compiled into game libraries, and one that was built for dhewm3 would read the wrong member. empty = none
+- member `idStrList idMaterial::blendLayerNames`
+- member `idUserInterface *idMaterial::gui` non zero will draw gui, gui2, or gui3 from renderEnitty_t non-custom guis are shared by all users of a material
+- member `idVec3 idMaterial::decalTransmittance`
+- member `int idMaterial::contentFlags` content flags
+- member `int idMaterial::entityGui` draw a gui with the idUserInterface from the renderEntity_t
+- member `int idMaterial::glassStage`
+- member `int idMaterial::materialFlags` material flags
+- member `int idMaterial::meshDecalMode` 1 force, -1 never, 0 automatic
+- member `int idMaterial::numAmbientStages`
+- member `int idMaterial::numOps`
+- member `int idMaterial::numRegisters`
+- member `int idMaterial::numStages`
+- member `int idMaterial::refCount`
+- member `int idMaterial::spectrum` for invisible writing, used for both lights and surfaces
+- member `int idMaterial::subsurfaceAutoGen` r_sssAutoMaterials generation the cached match belongs to
+- member `int idMaterial::surfaceFlags` surface flags
+- member `int[4] idMaterial::deformRegisters` numeric parameter for deforms
+- member `int[4] idMaterial::texGenRegisters` for wobbleSky
+- member `materialCoverage_t idMaterial::coverage`
+- member `shaderStage_t *idMaterial::stages`
+- member `struct mtrParsingData_s *idMaterial::pd` only used during parsing
+- constant `static const int idMaterial::MAX_BLEND_LAYERS` "blendLayer &lt;material> [scale]" (up to MAX_BLEND_LAYERS) adds materials that are painted over this one with the level editor's paint tool, Doom Eternal style. The painted weights live in a per map volume (maps/&lt;map>.blendpaint) and are only drawn with r_blendLayers 1; otherwise the material renders exactly as its own stages say. "blendContrast &lt;value>" sets how much the layers' height (diffuse ...
+- struct `struct newShaderStage_t`
+- member `idImage *[8] newShaderStage_t::fragmentProgramImages`
+- member `idMegaTexture *newShaderStage_t::megaTexture` handles all the binding and parameter setting
+- member `int newShaderStage_t::fragmentProgram`
+- member `int newShaderStage_t::numFragmentProgramImages`
+- member `int newShaderStage_t::numVertexParms`
+- member `int newShaderStage_t::vertexProgram`
+- member `int[4][4] newShaderStage_t::vertexParms` evaluated register indexes
+- struct `struct shaderStage_t`
+- member `bool shaderStage_t::hasAlphaTest`
+- member `bool shaderStage_t::ignoreAlphaTest` this stage should act as translucent, even
+- member `colorStage_t shaderStage_t::color`
+- member `float shaderStage_t::privatePolygonOffset` if the surface is alpha tested a per-stage polygon offset
+- member `int shaderStage_t::alphaTestRegister`
+- member `int shaderStage_t::conditionRegister` if registers[conditionRegister] == 0, skip stage
+- member `int shaderStage_t::drawStateBits`
+- member `newShaderStage_t *shaderStage_t::newStage` vertex / fragment program based stage
+- member `stageLighting_t shaderStage_t::lighting` determines which passes interact with lights
+- member `stageVertexColor_t shaderStage_t::vertexColor`
+- member `textureStage_t shaderStage_t::texture`
+- struct `struct textureStage_t`
+- member `bool textureStage_t::hasMatrix`
+- member `dynamicidImage_t textureStage_t::dynamic` image variables
+- member `idCinematic *textureStage_t::cinematic`
+- member `idImage *textureStage_t::image`
+- member `int textureStage_t::dynamicFrameCount`
+- member `int textureStage_t::height`
+- member `int textureStage_t::width`
+- member `int[2][3] textureStage_t::matrix` we only allow a subset of the full projection matrix
+- member `texgen_t textureStage_t::texgen`
+
+## neo/renderer/MegaTexture.cpp
+
+- typedef `typedef struct _TargaHeader TargaHeader`
+- function `int RoundDownToPowerOfTwo( int num )` allow sparse population of the upper detail tiles
+- function `static byte ReadByte( idFile *f )`
+- function `static short ReadShort( idFile *f )`
+- function `static void R_EmptyLevelImage( idImage *image )`
+- function `static void ReadTGAPixel( const char *name, idFile *file, int pixelSize, byte[4] rgba )` One 8 (gray), 24 or 32 bit pixel, stored as BGRA in the file, as RGBA
+- variable `static byte[8][4] colors`
+- variable `static union (unnamed union at /home/user/chk/neo/renderer/MegaTexture.cpp:58:8) fillColor`
+- member `byte[4] color`
+- member `int intVal`
+- method `bool idMegaTexture::InitFromMegaFile( const char *fileBase )`
+- method `static void idMegaTexture::GenerateMegaMipMaps( megaTextureHeader_t *header, idFile *file )`
+- method `static void idMegaTexture::GenerateMegaPreview( const char *fileName )` Make a 2k x 2k preview image for a mega texture that can be used in modeling programs
+- method `static void idMegaTexture::MakeMegaTexture_f( const idCmdArgs &args )` Incrementally load a giant tga file and process into the mega texture block format
+- method `void idTextureLevel::Invalidate( void )` Forces all tiles to be regenerated
+
+## neo/renderer/MegaTexture.h
+
+- typedef `typedef struct megaTextureHeader_t megaTextureHeader_t`
+- constant `static const int MAX_LEVELS`
+- constant `static const int MAX_LEVEL_WIDTH`
+- constant `static const int MAX_MEGA_CHANNELS` normal, diffuse, specular
+- constant `static const int TILE_PER_LEVEL`
+- constant `static const int TILE_SIZE`
+- class `class idMegaTexture`
+- member `const srfTriangles_t *idMegaTexture::currentTriMapping`
+- member `float[2][4] idMegaTexture::localViewToTextureCenter`
+- member `idFile *idMegaTexture::fileHandle`
+- member `idTextureLevel[12] idMegaTexture::levels` 0 is the highest resolution
+- member `idVec3 idMegaTexture::currentViewOrigin`
+- member `int idMegaTexture::numLevels`
+- member `megaTextureHeader_t idMegaTexture::header`
+- class `class idTextureLevel`
+- member `float[4] idTextureLevel::parms`
+- member `idImage *idTextureLevel::image`
+- member `idMegaTexture *idTextureLevel::mega`
+- member `idTextureTile[4][4] idTextureLevel::tileMap`
+- member `int idTextureLevel::tileOffset`
+- member `int idTextureLevel::tilesHigh`
+- member `int idTextureLevel::tilesWide`
+- class `class idTextureTile`
+- member `int idTextureTile::x`
+- member `int idTextureTile::y`
+- struct `struct megaTextureHeader_t`
+- member `int megaTextureHeader_t::tileSize`
+- member `int megaTextureHeader_t::tilesHigh`
+- member `int megaTextureHeader_t::tilesWide`
+
+## neo/renderer/Model.cpp
+
+- typedef `typedef struct matchVert_s matchVert_t` ASE, LWO and MA files keep positions, texture coordinates, normals and colors in lists of their own. The three Convert functions below turn them into one vertex list per surface with the same steps: 1. FindOrAddSurface one surface per material 2. R_RemapVertexes, R_RemapTexCoords merge what is almost at the same place 3. R_AddMatchVert one vertex for each combination that is really used 4. ...
+- function `static int *R_RemapTexCoords( const idVec2 *texCoords, int numTexCoords, float epsilon, bool fastLoad )` The same for texture coordinates.
+- function `static int *R_RemapVertexes( const idVec3 *verts, int numVerts, float epsilon, bool fastLoad )` It seems like the tools our artists are using often generate verts and texcoords slightly separated that should be merged note that we really should combine the surfaces with common materials before doing this operation, because we can miss a slop combination if they are in different surfaces Returns for each vertex the first one at the same place, free it with R_StaticFree.
+- function `static void AddCubeFace( srfTriangles_t *tri, idVec3 v1, idVec3 v2, idVec3 v3, idVec3 v4 )`
+- function `static void R_AddMatchVert( srfTriangles_t *tri, matchVert_t *mvTable, matchVert_t **mvHash, int v, int tv, const idVec3 &normal, const byte *color, float normalEpsilon )` Adds one corner of a triangle: finds the vertex with this position, texcoord, color and normal, or makes a new one. mvTable has room for every corner, mvHash is a chain for each position.
+- function `static void R_GetLWOVertexMaps( const lwVMapPt *vm, int numMaps, const int *tvRemap, int &tv, byte[4] color, idVec3 &normal )` LightWave hangs everything but the position on a vertex as "vertex maps". What isn't there is left as it is.
+- method `bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *ase )`
+- method `bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *lwo )`
+- method `bool idRenderModelStatic::ConvertMAToModelSurfaces( const struct maModel_s *ma )`
+- method `bool idRenderModelStatic::DeleteSurfaceWithId( int id )`
+- method `bool idRenderModelStatic::FindSurfaceWithId( int id, int &surfaceNum )`
+- method `bool idRenderModelStatic::LoadASE( const char *fileName )`
+- method `bool idRenderModelStatic::LoadFLT( const char *fileName )` USGS height map data for megaTexture experiments
+- method `bool idRenderModelStatic::LoadLWO( const char *fileName )`
+- method `bool idRenderModelStatic::LoadMA( const char *filename )`
+- method `idRenderModelStatic::idRenderModelStatic( void )`
+- method `idRenderModelStatic::~idRenderModelStatic( void )`
+- method `int idRenderModelStatic::FindOrAddSurface( const idMaterial *shader )` The modeling programs can save out multiple surfaces with a common material, but we would like to merge them together where possible. Flares, autosprites, etc always get a surface of their own.
+- method `struct aseModel_s *idRenderModelStatic::ConvertLWOToASE( const struct st_lwObject *obj, const char *fileName )`
+- method `virtual bool idRenderModelStatic::IsDefaultModel( void ) const`
+- method `virtual bool idRenderModelStatic::IsLevelLoadReferenced( void )`
+- method `virtual bool idRenderModelStatic::IsLoaded( void ) const`
+- method `virtual bool idRenderModelStatic::IsReloadable( void ) const`
+- method `virtual bool idRenderModelStatic::IsStaticWorldModel( void ) const`
+- method `virtual const char *idRenderModelStatic::GetJointName( jointHandle_t handle ) const`
+- method `virtual const char *idRenderModelStatic::Name( void ) const`
+- method `virtual const idJointQuat *idRenderModelStatic::GetDefaultPose( void ) const`
+- method `virtual const idMD5Joint *idRenderModelStatic::GetJoints( void ) const`
+- method `virtual const modelSurface_t *idRenderModelStatic::Surface( int surfaceNum ) const`
+- method `virtual dynamicModel_t idRenderModelStatic::IsDynamicModel( void ) const`
+- method `virtual float idRenderModelStatic::DepthHack( void ) const`
+- method `virtual idBounds idRenderModelStatic::Bounds( const struct renderEntity_s *ent ) const`
+- method `virtual idRenderModel *idRenderModelStatic::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
+- method `virtual int idRenderModelStatic::GetSurfaceMask( const char *surfaceName ) const` bit i for surface i when its material is named surfaceName
+- method `virtual int idRenderModelStatic::Memory( void ) const`
+- method `virtual int idRenderModelStatic::NearestJoint( int surfaceNum, int a, int b, int c ) const`
+- method `virtual int idRenderModelStatic::NumBaseSurfaces( void ) const`
+- method `virtual int idRenderModelStatic::NumJoints( void ) const`
+- method `virtual int idRenderModelStatic::NumSurfaces( void ) const`
+- method `virtual jointHandle_t idRenderModelStatic::GetJointHandle( const char *name ) const`
+- method `virtual srfTriangles_t *idRenderModelStatic::AllocSurfaceTriangles( int numVerts, int numIndexes ) const`
+- method `virtual srfTriangles_t *idRenderModelStatic::ShadowHull( void ) const`
+- method `virtual time_t idRenderModelStatic::Timestamp( void ) const`
+- method `virtual void idRenderModelStatic::AddSurface( modelSurface_t surface )`
+- method `virtual void idRenderModelStatic::FinishSurfaces( void )` The mergeShadows option allows surfaces with different textures to share silhouette edges for shadow calculation, instead of leaving shared edges hanging. If any of the original shaders have the noSelfShadow flag set, the surfaces can't be merged, because they will need to be drawn in different order. If there is only one surface, a separate merged surface won't be generated. A model with ...
+- method `virtual void idRenderModelStatic::FreeSurfaceTriangles( srfTriangles_t *tris ) const`
+- method `virtual void idRenderModelStatic::FreeVertexCache( void )` We are about to restart the vertex cache, so dump everything
+- method `virtual void idRenderModelStatic::InitEmpty( const char *name )`
+- method `virtual void idRenderModelStatic::InitFromFile( const char *fileName )`
+- method `virtual void idRenderModelStatic::List( void ) const`
+- method `virtual void idRenderModelStatic::LoadModel( void )`
+- method `virtual void idRenderModelStatic::PartialInitFromFile( const char *fileName )`
+- method `virtual void idRenderModelStatic::Print( void ) const`
+- method `virtual void idRenderModelStatic::PurgeModel( void )`
+- method `virtual void idRenderModelStatic::ReadFromDemoFile( class idDemoFile *f )`
+- method `virtual void idRenderModelStatic::SetLevelLoadReferenced( bool referenced )`
+- method `virtual void idRenderModelStatic::TouchData( void )`
+- method `virtual void idRenderModelStatic::WriteToDemoFile( class idDemoFile *f )`
+- method `void idRenderModelStatic::DeleteSurfacesWithNegativeId( void )`
+- method `void idRenderModelStatic::MakeDefaultModel( void )`
+- method `void idRenderModelStatic::MergeTriSurf( int surfaceNum, srfTriangles_t *tri )` Gives the triangles to a surface, which may already have some from another object of the file.
+- struct `struct matchVert_s` ASE, LWO and MA files keep positions, texture coordinates, normals and colors in lists of their own. The three Convert functions below turn them into one vertex list per surface with the same steps: 1. FindOrAddSurface one surface per material 2. R_RemapVertexes, R_RemapTexCoords merge what is almost at the same place 3. R_AddMatchVert one vertex for each combination that is really used 4. ...
+- member `byte[4] matchVert_s::color`
+- member `idVec3 matchVert_s::normal`
+- member `int matchVert_s::tv`
+- member `int matchVert_s::v`
+- member `struct matchVert_s *matchVert_s::next`
+
+## neo/renderer/Model.h
+
+- enum `enum dynamicModel_t`
+- enum `enum jointHandle_t`
+- typedef `typedef enum dynamicModel_t dynamicModel_t`
+- typedef `typedef enum jointHandle_t jointHandle_t`
+- typedef `typedef idList<srfTriangles_t *> idTriList`
+- typedef `typedef int glIndex_t`
+- typedef `typedef struct dominantTri_s dominantTri_t` this is used for calculating unsmoothed normals and tangents for deformed models
+- typedef `typedef struct modelSurface_s modelSurface_t`
+- typedef `typedef struct shadowCache_s shadowCache_t`
+- typedef `typedef struct silEdge_t silEdge_t`
+- typedef `typedef struct srfTriangles_s srfTriangles_t` our only drawing geometry type
+- constant `DM_CACHED = 1` once created, stays constant until the entity is updated (animating characters)
+- constant `DM_CONTINUOUS = 2` must be recreated for every single view (time dependent things like particles)
+- constant `DM_STATIC = 0` never creates a dynamic model
+- constant `INVALID_JOINT = -1`
+- macro `#define GL_INDEX_TYPE`
+- macro `#define MD5_ANIM_EXT`
+- macro `#define MD5_CAMERA_EXT`
+- macro `#define MD5_MESH_EXT`
+- macro `#define MD5_VERSION`
+- macro `#define MD5_VERSION_STRING` shared between the renderer, game, and Maya export DLL
+- struct `struct dominantTri_s` this is used for calculating unsmoothed normals and tangents for deformed models
+- member `float[3] dominantTri_s::normalizationScale`
+- member `glIndex_t dominantTri_s::v2`
+- member `glIndex_t dominantTri_s::v3`
+- class `class idMD5Joint`
+- method `idMD5Joint::idMD5Joint( void )`
+- member `const idMD5Joint *idMD5Joint::parent`
+- member `idStr idMD5Joint::name`
+- class `class idRenderModel`
+- method `idRenderModel::~idRenderModel( void )`
+- method `virtual bool idRenderModel::IsDefaultModel( void ) const` if the load failed for any reason, this will return true
+- method `virtual bool idRenderModel::IsLevelLoadReferenced( void )`
+- method `virtual bool idRenderModel::IsLoaded( void ) const` internal use
+- method `virtual bool idRenderModel::IsReloadable( void ) const` models parsed from inside map files or dynamically created cannot be reloaded by reloadmodels
+- method `virtual bool idRenderModel::IsStaticWorldModel( void ) const` models of the form "_area*" may have a prelight shadow model associated with it
+- method `virtual const char *idRenderModel::GetJointName( jointHandle_t handle ) const` Returns the name for the joint with the given handle.
+- method `virtual const char *idRenderModel::Name( void ) const` returns the name of the model
+- method `virtual const idJointQuat *idRenderModel::GetDefaultPose( void ) const` Returns the default animation pose or NULL if the model is not an MD5.
+- method `virtual const idMD5Joint *idRenderModel::GetJoints( void ) const` Returns the MD5 joints or NULL if the model is not an MD5
+- method `virtual const modelSurface_t *idRenderModel::Surface( int surfaceNum ) const` get a pointer to a surface
+- method `virtual dynamicModel_t idRenderModel::IsDynamicModel( void ) const` md3, md5, particles, etc
+- method `virtual float idRenderModel::DepthHack( void ) const` returns value != 0.0f if the model requires the depth hack
+- method `virtual idBounds idRenderModel::Bounds( const struct renderEntity_s *ent ) const` dynamic models should return a fast, conservative approximation static models should usually return the exact value
+- method `virtual idRenderModel *idRenderModel::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )` returns a static model based on the definition and view currently, this will be regenerated for every view, even though some models, like character meshes, could be used for multiple (mirror) views in a frame, or may stay static for multiple frames (corpses) The renderer will delete the returned dynamic model the next view This isn't const, because it may need to reload a purged model if it ...
+- method `virtual int idRenderModel::GetSurfaceMask( const char *surfaceName ) const` Quake 4 hides model parts by name through renderEntity_t::q4.suppressSurfaceMask. Returns the mask bits of the surfaces (MD5: meshes, by mesh index) whose material has this name. Appended last so the existing vtable order is unchanged.
+- method `virtual int idRenderModel::Memory( void ) const` reports the amount of memory (roughly) consumed by the model
+- method `virtual int idRenderModel::NearestJoint( int surfaceNum, int a, int c, int b ) const` Returns number of the joint nearest to the given triangle.
+- method `virtual int idRenderModel::NumBaseSurfaces( void ) const` will not count any overlays added to dynamic models
+- method `virtual int idRenderModel::NumJoints( void ) const` Returns the number of joints or 0 if the model is not an MD5
+- method `virtual int idRenderModel::NumSurfaces( void ) const` returns the number of surfaces
+- method `virtual jointHandle_t idRenderModel::GetJointHandle( const char *name ) const` Returns the handle for the joint with the given name.
+- method `virtual srfTriangles_t *idRenderModel::AllocSurfaceTriangles( int numVerts, int numIndexes ) const` Allocates surface triangles. Allocates memory for srfTriangles_t::verts and srfTriangles_t::indexes The allocated memory is not initialized. srfTriangles_t::numVerts and srfTriangles_t::numIndexes are set to zero.
+- method `virtual srfTriangles_t *idRenderModel::ShadowHull( void ) const` created at load time by stitching together all surfaces and sharing the maximum number of edges. This may be incorrect if a skin file remaps surfaces between shadow casting and non-shadow casting, or if some surfaces are noSelfShadow and others aren't
+- method `virtual time_t idRenderModel::Timestamp( void ) const` for reloadModels
+- method `virtual void idRenderModel::AddSurface( modelSurface_t surface )` dynamic model instantiations will be created with this the geometry data will be owned by the model, and freed when it is freed the geoemtry should be raw triangles, with no extra processing
+- method `virtual void idRenderModel::FinishSurfaces( void )` cleans all the geometry and performs cross-surface processing like shadow hulls Creates the duplicated back side geometry for two sided, alpha tested, lit materials This does not need to be called if none of the surfaces added with AddSurface require light interaction, and all the triangles are already well formed.
+- method `virtual void idRenderModel::FreeSurfaceTriangles( srfTriangles_t *tris ) const` Frees surfaces triangles.
+- method `virtual void idRenderModel::FreeVertexCache( void )` dump any ambient caches on the model surfaces
+- method `virtual void idRenderModel::InitEmpty( const char *name )` this is used for dynamically created surfaces, which are assumed to not be reloadable. It can be called again to clear out the surfaces of a dynamic model for regeneration.
+- method `virtual void idRenderModel::InitFromFile( const char *fileName )` Loads static models only, dynamic models must be loaded by the modelManager
+- method `virtual void idRenderModel::List( void ) const` prints a single line report for listModels
+- method `virtual void idRenderModel::LoadModel( void )` used for initial loads, reloadModel, and reloading the data of purged models Upon exit, the model will absolutely be valid, but possibly as a default model
+- method `virtual void idRenderModel::PartialInitFromFile( const char *fileName )` renderBump uses this to load the very high poly count models, skipping the shadow and tangent generation, along with some surface cleanup to make it load faster
+- method `virtual void idRenderModel::Print( void ) const` prints a detailed report on the model for printModel
+- method `virtual void idRenderModel::PurgeModel( void )` frees all the data, but leaves the class around for dangling references, which can regenerate the data with LoadModel()
+- method `virtual void idRenderModel::ReadFromDemoFile( class idDemoFile *f )` Writing to and reading from a demo file.
+- method `virtual void idRenderModel::Reset( void )` resets any model information that needs to be reset on a same level load etc.. currently only implemented for liquids
+- method `virtual void idRenderModel::SetLevelLoadReferenced( bool referenced )`
+- method `virtual void idRenderModel::TouchData( void )` models that are already loaded at level start time will still touch their data to make sure they are kept loaded
+- method `virtual void idRenderModel::WriteToDemoFile( class idDemoFile *f )`
+- struct `struct modelSurface_s`
+- member `const idMaterial *modelSurface_s::shader`
+- member `int modelSurface_s::id`
+- member `srfTriangles_t *modelSurface_s::geometry`
+- struct `struct shadowCache_s`
+- member `idVec4 shadowCache_s::xyz` we use homogenous coordinate tricks
+- struct `struct silEdge_t`
+- member `glIndex_t silEdge_t::p1` NOTE: making this a glIndex is dubious, as there can be 2x the faces as verts planes defining the edge
+- member `glIndex_t silEdge_t::p2` NOTE: making this a glIndex is dubious, as there can be 2x the faces as verts planes defining the edge
+- member `glIndex_t silEdge_t::v1` verts defining the edge
+- member `glIndex_t silEdge_t::v2` verts defining the edge
+- struct `struct srfTriangles_s` our only drawing geometry type
+- member `bool srfTriangles_s::borrowedIndexes` the same for indexes
+- member `bool srfTriangles_s::borrowedVerts` these fill padding, the size and the other offsets stay verts belong to another surface and are never freed with this one
+- member `bool srfTriangles_s::deformedSurface` if true, indexes, silIndexes, mirrorVerts, and silEdges are
+- member `bool srfTriangles_s::facePlanesCalculated` set when the face planes have been calculated
+- member `bool srfTriangles_s::freed` R_FreeStaticTriSurf() has it already
+- member `bool srfTriangles_s::generateNormals` create normals from geometry, instead of using explicit ones
+- member `bool srfTriangles_s::mapGeometry` brush or patch geometry of a map (.proc), gets real depth from its texture. Last member: the game DLLs know this struct.
+- member `bool srfTriangles_s::perfectHull` true if there aren't any dangling edges
+- member `bool srfTriangles_s::propGeometry` the same for a surface of a static model in the level (vk_relief.cpp sets it)
+- member `bool srfTriangles_s::tangentsCalculated` set when the vertex tangents have been calculated
+- member `dominantTri_t *srfTriangles_s::dominantTris` [numVerts] for deformed surface fast tangent calculation
+- member `glIndex_t *srfTriangles_s::indexes` indexes, allocated with special allocator
+- member `glIndex_t *srfTriangles_s::silIndexes` indexes changed to be the first vertex with same XYZ, ignoring normal and texcoords
+- member `idBounds srfTriangles_s::bounds` for culling
+- member `idDrawVert *srfTriangles_s::verts` vertices, allocated with special allocator
+- member `idPlane *srfTriangles_s::facePlanes` [numIndexes/3] plane equations
+- member `int *srfTriangles_s::dupVerts` pairs of the number of the first vertex and the number of the duplicate vertex
+- member `int *srfTriangles_s::mirroredVerts` tri->mirroredVerts[0] is the mirror of tri->numVerts - tri->numMirroredVerts + 0
+- member `int srfTriangles_s::ambientViewCount` if == tr.viewCount, it is visible this view
+- member `int srfTriangles_s::numDupVerts` number of duplicate vertexes
+- member `int srfTriangles_s::numIndexes` for shadows, this has both front and rear end caps and silhouette planes
+- member `int srfTriangles_s::numMirroredVerts` this many verts at the end of the vert list are tangent mirrors
+- member `int srfTriangles_s::numShadowIndexesNoCaps` shadow volumes with the front and rear caps omitted
+- member `int srfTriangles_s::numShadowIndexesNoFrontCaps` shadow volumes with front caps omitted
+- member `int srfTriangles_s::numSilEdges` number of silhouette edges
+- member `int srfTriangles_s::numVerts` number of vertices
+- member `int srfTriangles_s::shadowCapPlaneBits` bits 0-5 are set when that plane of the interacting light has triangles
+- member `shadowCache_t *srfTriangles_s::shadowVertexes` the shadow volumes dmap makes
+- member `silEdge_t *srfTriangles_s::silEdges` silhouette edges
+- member `struct decalClusters_s *srfTriangles_s::decalClusters` bounds of every few triangles, made by the first decal on a detailed surface (renderer/ModelDecal.cpp). NULL on all others.
+- member `struct md5Pose_t *srfTriangles_s::pose` not NULL = the vertexes are posed on the graphics card. verts is out of date until R_MD5_PoseOnCpu() was called (renderer/GpuSkinning.h).
+- member `struct srfTriangles_s *srfTriangles_s::ambientSurface` for light interactions, point back at the original surface that generated
+- member `struct srfTriangles_s *srfTriangles_s::nextDeferredFree` chain of tris to free next frame
+- member `struct vertCache_s *srfTriangles_s::ambientCache` data in the vertex cache (VertexCache.h) idDrawVert
+- member `unsigned int srfTriangles_s::gpuMesh` not 0 = the real mesh was made on the graphics card (renderer/Vulkan/vk_fluid.cpp) and this is its name there. verts and indexes are one empty triangle, so everything that reads them has something to read; bounds are the real ones.
+
+## neo/renderer/ModelCarve.cpp (ours)
+
+- function `idModelCarver *R_GetModelCarver( void )` engine only
+- function `void R_FreeCarvedModels( void )` once per scene, when no older frame is being drawn
+- function `void R_ShutdownModelCarver( void )`
+- variable `static idModelCarverLocal *modelCarver` not a static object: a fatal error exits without stopping the thread
+- class `class idModelCarverLocal : idModelCarver` Converts between the renderer's MD5 meshes and CarveMesh, see ModelCarve.h
+- typedef `typedef struct built_s idModelCarverLocal::built_t` one new model without the parts only the main thread can make
+- typedef `typedef struct task_s idModelCarverLocal::task_t`
+- method `idModelCarverLocal::idModelCarverLocal( void )`
+- method `static bool idModelCarverLocal::Apply( idCarveModel &carve, const carveOp_t &op, bool &changed, idList<carveOpening_t> &openings )` false = this operation leaves nothing to draw
+- method `static bool idModelCarverLocal::WriteMesh( const idCarveMesh &in, const idCarveModel &model, idMD5Mesh &out )`
+- method `static const idRenderModelMD5 *idModelCarverLocal::Cut( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh, built_t &built, bool &changed )` Applies the cuts to a copy of the model. Returns the model, NULL if it can't be carved.
+- method `static const idRenderModelMD5 *idModelCarverLocal::MD5( const idRenderModel *model )`
+- method `static idRenderModel *idModelCarverLocal::Assemble( const idRenderModelMD5 &source, built_t &built, bool soft )` The cheap half, on the main thread: idStr and the counters of shared meshes are not safe anywhere else.
+- method `static void idModelCarverLocal::BindJoints( const idRenderModelMD5 &model, idList<idJointMat> &joints )`
+- method `static void idModelCarverLocal::Copy( const idCarveModel &in, idCarveModel &out )`
+- method `static void idModelCarverLocal::FreeTask( task_t *task )`
+- method `static void idModelCarverLocal::MoveMesh( idMD5Mesh &in, idMD5Mesh &out )`
+- method `static void idModelCarverLocal::Read( const idRenderModelMD5 &model, const idMaterial *flesh, idCarveModel &out )`
+- method `static void idModelCarverLocal::ShareMesh( const idMD5Mesh &in, idMD5Mesh &out )`
+- method `static void idModelCarverLocal::Work( task_t &task )` Any thread
+- method `static void idModelCarverLocal::WriteMeshes( built_t &built )` The expensive half of making a model; any thread
+- method `virtual bool idModelCarverLocal::CanCarve( const idRenderModel *model ) const`
+- method `virtual bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResult_t &result )`
+- method `virtual idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh )`
+- method `virtual idRenderModel *idModelCarverLocal::Sinews( const idRenderModel *model, int seed, int num, float size, const idMaterial *flesh )`
+- method `virtual idRenderModel *idModelCarverLocal::Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft )`
+- method `virtual int idModelCarverLocal::Extras( const idRenderModel *model, const carveExtra_t **list )`
+- method `virtual int idModelCarverLocal::Flaps( const idRenderModel *model, const carveFlap_t **list )`
+- method `virtual int idModelCarverLocal::SkinCenter( const idRenderModel *model, int joint, idVec3 &center )`
+- method `virtual int idModelCarverLocal::Start( const idRenderModel *model, const carveJob_t &job, bool threaded )`
+- method `virtual void idModelCarverLocal::BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis )`
+- method `virtual void idModelCarverLocal::Cancel( int job )` The thread may be in the middle of it, so the task goes when it is done.
+- method `virtual void idModelCarverLocal::Free( idRenderModel *model )` With a render thread, freeing a model waits until the last frame is drawn. The game does this in its tic for every tear, which cost it a good part of a frame each time. The next scene has to wait for the same thing anyway, so the models go there.
+- method `virtual void idModelCarverLocal::SetLooks( const carveLook_t *looks, int num )`
+- method `virtual void idModelCarverLocal::SetRestPose( const idRenderModel *model, const idJointQuat *pose, int numJoints )` The model keeps the first pose it takes: savegames have the holes in it.
+- method `void idModelCarverLocal::FreeNow( void )`
+- method `void idModelCarverLocal::Run( void )`
+- method `void idModelCarverLocal::Shutdown( void )`
+- member `bool idModelCarverLocal::quit`
+- member `idList<idRenderModel *> idModelCarverLocal::freed` see Free()
+- member `idList<task_t *> idModelCarverLocal::tasks` Everything the thread touches is in the task, a copy: the game can free or replace the model any time. main thread only
+- member `int idModelCarverLocal::nextId`
+- member `int idModelCarverLocal::numThreads`
+- member `std::condition_variable idModelCarverLocal::wake`
+- member `std::deque<task_t *> idModelCarverLocal::queue`
+- member `std::mutex idModelCarverLocal::lock`
+- member `std::thread[4] idModelCarverLocal::threads` start with the first hole
+- constant `idModelCarverLocal::MAX_CARVE_THREADS = 4` an explosion in a crowd is dozens of jobs. Each body has one at a time, so different threads never work on the same model.
+- struct `struct idModelCarverLocal::built_s` one new model without the parts only the main thread can make
+- member `bool idModelCarverLocal::built_s::valid`
+- member `idBounds[12] idModelCarverLocal::built_s::box`
+- member `idCarveModel idModelCarverLocal::built_s::carve`
+- member `idList<carveOpening_t> idModelCarverLocal::built_s::openings`
+- member `idMD5Mesh *idModelCarverLocal::built_s::meshes` one per mesh of carve; empty where the source's is shared
+- member `int[12] idModelCarverLocal::built_s::boxVerts`
+- struct `struct idModelCarverLocal::task_s`
+- member `bool idModelCarverLocal::task_s::cancelled` main thread only
+- member `bool idModelCarverLocal::task_s::done` guarded by lock
+- member `bool idModelCarverLocal::task_s::haveCut`
+- member `bool idModelCarverLocal::task_s::tore`
+- member `built_t[2] idModelCarverLocal::task_s::built` [0] starts as the copy of the source model
+- member `carveCut_t idModelCarverLocal::task_s::cut`
+- member `carveJob_t idModelCarverLocal::task_s::job`
+- member `carveTie_t[16] idModelCarverLocal::task_s::ties`
+- member `float idModelCarverLocal::task_s::msec`
+- member `int idModelCarverLocal::task_s::id`
+- member `int idModelCarverLocal::task_s::numTies`
+- member `int idModelCarverLocal::task_s::pits`
+- member `sliceResult_t idModelCarverLocal::task_s::sliced`
+- member `softBody_t idModelCarverLocal::task_s::soft`
+
+## neo/renderer/ModelCarve.h (ours)
+
+- typedef `typedef idModelCarver *(*)() modelCarverFunc_t`
+- typedef `typedef struct carveHalf_s carveHalf_t`
+- typedef `typedef struct carveJob_s carveJob_t`
+- typedef `typedef struct carveOp_s carveOp_t`
+- typedef `typedef struct carveResult_s carveResult_t`
+- constant `const int MAX_CARVE_BOXES`
+- constant `const int MAX_CARVE_OPENINGS` a hole takes several milliseconds of mesh work, which cost whole frames when it ran inside the frame of the hit. A job copies the model once, on the calling thread, and does the rest on a thread of its own; the game goes on with the old model and puts the new one in when it is ready, usually in the next frame. The steps of a job, each of them optional: 1. finds the cut: where a limb bursts, or ...
+- constant `const int MAX_CARVE_PITS`
+- struct `struct carveHalf_s`
+- member `carveOpening_t[16] carveHalf_s::openings`
+- member `idBounds[12] carveHalf_s::box`
+- member `idRenderModel *carveHalf_s::model` NULL = nothing changed or nothing is left; belongs to the caller
+- member `int carveHalf_s::numOpenings`
+- member `int[12] carveHalf_s::boxVerts`
+- struct `struct carveJob_s`
+- member `bool carveJob_s::burstAnywhere`
+- member `bool carveJob_s::burstAside`
+- member `bool carveJob_s::findCut` see idCarveModel::FindCut
+- member `bool carveJob_s::onlyPits` ops[0] is one of them, see idCarveModel::PutOnSkin
+- member `bool carveJob_s::rend` The body is torn in half through tearHole, see idCarveModel::PlanRend. blade says what there is of limbs and ragdoll.
+- member `bool carveJob_s::slice` plans the slit and puts it into ops[0]; canCut and findCut work on it
+- member `bool carveJob_s::tear` tears this out instead of ops[0], together with the piece that comes off. It is made to fit the body first; without enough flesh there, ops[0] is cut as if tear was false.
+- member `byte[256] carveJob_s::boxOf` number of the box + 1, 0 = none
+- member `byte[256] carveJob_s::canCut` false for children whose bone never separates
+- member `carveHole_t carveJob_s::tearHole`
+- member `carveHole_t[5] carveJob_s::pits`
+- member `carveOp_t[2] carveJob_s::ops`
+- member `carveSlice_t carveJob_s::blade`
+- member `const idMaterial *carveJob_s::flesh` what the inside looks like
+- member `float carveJob_s::boneScale`
+- member `float carveJob_s::tearDepth` see FitTear, 0 = as always
+- member `idVec3 carveJob_s::rendUp`
+- member `int carveJob_s::burst` > 0: tearHole takes a piece out of the limb from this joint, see idCarveModel::FitBurst
+- member `int carveJob_s::numBoxes`
+- member `int carveJob_s::numOps` 0 to 2
+- member `int carveJob_s::numPits` small holes of single pellets, in the same new model as ops[0]
+- member `int carveJob_s::numTies` strands of flesh to look for between both walls of a slit, or both halves
+- member `int[12] carveJob_s::boxJoint`
+- struct `struct carveOp_s`
+- method `bool carveOp_s::KeepsJoint( int j ) const`
+- method `void carveOp_s::SetKeepJoint( int j )`
+- member `bool carveOp_s::keepFar` which side of the cut stays
+- member `bool carveOp_s::slash` the hole is a slit with flaps; without a hole when extents.x is 0
+- member `bool carveOp_s::split` false = remove hole, true = keep one side of cut
+- member `byte[32] carveOp_s::keepJoint`
+- member `carveCut_t carveOp_s::cut`
+- member `carveHole_t carveOp_s::hole`
+- member `carveSlash_t carveOp_s::flaps`
+- member `int carveOp_s::fallback` joint that takes over the skin of joints that are not kept
+- struct `struct carveResult_s`
+- member `bool carveResult_s::haveCut` both sides of it are big enough
+- member `bool carveResult_s::tore` halves[1] is the piece
+- member `carveCut_t carveResult_s::cut`
+- member `carveHalf_t[2] carveResult_s::halves`
+- member `carveHole_t carveResult_s::firstPit` ops[0] of a job with onlyPits and the others, as they were cut
+- member `carveHole_t carveResult_s::slit` as they were cut
+- member `carveHole_t carveResult_s::tearHole` as it was cut
+- member `carveHole_t[5] carveResult_s::pitHoles`
+- member `carveSlash_t carveResult_s::flaps`
+- member `carveTie_t[16] carveResult_s::ties`
+- member `float carveResult_s::msec` work of the thread
+- member `int carveResult_s::numTies`
+- member `int carveResult_s::pits` one bit for each of them that hit something
+- member `sliceResult_t carveResult_s::sliced`
+- member `softBody_t carveResult_s::soft`
+- class `class idModelCarver` What a game library sees of the carving. The implementation is in ModelCarve.cpp.
+- method `idModelCarver::~idModelCarver( void )`
+- method `virtual bool idModelCarver::CanCarve( const idRenderModel *model ) const`
+- method `virtual bool idModelCarver::Finish( int job, const idRenderModel *model, carveResult_t &result )` false = not ready yet. model has to be the one the job was started with, because the meshes without a hole are shared with it; when it is gone, or carved in the meantime, call Cancel instead.
+- method `virtual idRenderModel *idModelCarver::Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh )` Applies the operations in order, at once, for savegames. Returns a new model, or NULL when nothing changed or nothing is left.
+- method `virtual idRenderModel *idModelCarver::Sinews( const idRenderModel *model, int seed, int num, float size, const idMaterial *flesh )` num strands of flesh that can snap in the middle, with SINEW_JOINTS joints each. The same seed makes the same ones.
+- method `virtual idRenderModel *idModelCarver::Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft )` the piece that hole tears out after ops, for savegames
+- method `virtual int idModelCarver::Extras( const idRenderModel *model, const carveExtra_t **list )` a cut model has more joints than the one it was made from, these come last. The lists live as long as the model.
+- method `virtual int idModelCarver::Flaps( const idRenderModel *model, const carveFlap_t **list )`
+- method `virtual int idModelCarver::SkinCenter( const idRenderModel *model, int joint, idVec3 &center )` the middle of the skin that mostly follows this joint and those below it, bind pose. Returns how many vertexes.
+- method `virtual int idModelCarver::Start( const idRenderModel *model, const carveJob_t &job, bool threaded )` main thread only. threaded false = the work is done before Start returns. 0 = the model can't be carved.
+- method `virtual void idModelCarver::BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis )`
+- method `virtual void idModelCarver::Cancel( int job )`
+- method `virtual void idModelCarver::Free( idRenderModel *model )`
+- method `virtual void idModelCarver::SetLooks( const carveLook_t *looks, int num )` Weapon wounds: what carveHole_t::look stands for. Call it before the first job, the threads read it.
+- method `virtual void idModelCarver::SetRestPose( const idRenderModel *model, const idJointQuat *pose, int numJoints )` Holes are cut and blood is painted in the pose the mesh was made in. The mesh of the maintenance zombie is stored with its arms, neck and waist in one spot, so a hole in one arm went through all of them. The game offers a pose of its own ( relative to the parents ), and only a mesh that is folded up like that takes it.
+
+## neo/renderer/ModelDecal.cpp
+
+- typedef `typedef struct decalClusters_s decalClusters_t`
+- typedef `typedef struct decalWriter_s decalWriter_t` where the triangles of one decal go
+- function `static bool R_DecalFadeSplits( const idWinding &w, const idPlane &plane )` a fade plane goes through the triangle, as idFixedWinding::Split() sees it
+- function `static const decalClusters_t *R_DecalClusters( srfTriangles_t *tri )`
+- function `static void R_DecalVertexFrame( idDrawVert &v, const decalBaseTri_t &base )` Normal and tangents of a decal vertex: the surface's own (smooth) normal at that point, and the directions in which the decal's texture coordinates grow along the surface.
+- function `static void R_MarkProjectedDecal( const srfTriangles_t *tri )` Tells the back end that the drawSurf just added holds decals made during play (blood, bullet holes), which belong on top of the level's own decals
+- function `void R_FreeDecalClusters( srfTriangles_t *tri )` with the surface it belongs to
+- constant `const int EXPIRED_DECALS_MSEC` stains under newer ones are taken out together, this long after the first
+- constant `const int KEEP_DECALS_AFTER` frames without a change: while blood still lands, every change would be a new upload
+- constant `const int KEEP_DECALS_PER_FRAME` chunks copied in one frame, the others wait for the next one
+- constant `const int MAX_CHUNK_LINKS` up to 8192 vertexes
+- constant `const int MAX_LOOSE_LINKS` new ones that are copied in every frame before they are worth a new upload
+- constant `static const int DECAL_CLUSTER_INDEXES` remade models have 100 times the triangles of the originals, and one blood stain covers thousands of them. Every one of those walked the whole chain of links again to find a free place, every decal looked at all vertexes of the model, and every triangle got three vertexes of its own. Blood on a detailed crate took over 400 ms per frame and filled gigabytes. Now the chain is walked once per ...
+- constant `static const int DECAL_CLUSTER_MIN_INDEXES` smaller surfaces are quicker to test as a whole
+- cvar `r_keepDecals "1"` blood stains and bullet holes that no longer change stay on the graphics card. 0 = copy all of them again in every frame
+- struct `struct decalChain_s`
+- method `decalChain_s::~decalChain_s( void )`
+- method `int decalChain_s::LastChunk( const idMaterial *material ) const` the newest chunk of a material, or -1 - the place where its first one goes
+- member `bool decalChain_s::expired` ExpireDecal() marked some
+- member `idList<decalChunk_s *> decalChain_s::chunks` by material, then by age: the order they are drawn in
+- member `idRenderModelDecal *decalChain_s::tail` last link
+- member `int decalChain_s::cleanTime` when they are taken out, 0 = not decided
+- struct `struct decalChunk_s` Up to 32 links of a chain with the same material, in the order they were made. The first ones are kept on the graphics card as one surface, the rest is copied in every frame until there are enough of them. A fight adds stains for minutes, and with the whole chain as one piece each new stain meant copying every stain of the room again in every frame.
+- method `void decalChunk_s::DropKept( void )`
+- member `const idMaterial *decalChunk_s::material`
+- member `idRenderModelDecal *[32] decalChunk_s::links`
+- member `int decalChunk_s::changedFrame` tr.frameCount of the last new stain
+- member `int decalChunk_s::fadedFrame` ... and when it was last fading, which changes it in every frame
+- member `int decalChunk_s::numKept` links in the kept surface
+- member `int decalChunk_s::numLinks`
+- member `int decalChunk_s::oldestStartTime` of all links
+- member `srfTriangles_t *decalChunk_s::kept` NULL = none
+- struct `struct decalClusters_s`
+- member `idBounds *decalClusters_s::bounds`
+- member `int decalClusters_s::num`
+- member `int decalClusters_s::numIndexes` of the surface when this was made
+- struct `struct decalWriter_s` where the triangles of one decal go
+- method `void decalWriter_s::ForgetShared( void )`
+- member `idRenderModelDecal *decalWriter_s::head`
+- member `idRenderModelDecal *decalWriter_s::target`
+- member `int[512] decalWriter_s::place`
+- member `int[512] decalWriter_s::source` vertexes of the surface that are in target already
+- constant `decalWriter_s::NUM_SHARED = 512`
+- method `idRenderModelDecal::idRenderModelDecal( void )`
+- method `idRenderModelDecal::~idRenderModelDecal( void )`
+- method `static bool idRenderModelDecal::CreateProjectionInfo( decalProjectionInfo_t &info, const idFixedWinding &winding, const idVec3 &projectionOrigin, const bool parallel, const float fadeDepth, const idMaterial *material, const int startTime )` Creates decal projection info.
+- method `static bool idRenderModelDecal::Reserve( const decalProjectionInfo_t &localInfo, int numVerts, int numIndexes, struct decalWriter_s &writer )` Dense Mesh Decals Makes sure the writer's link has room.
+- method `static idRenderModelDecal *idRenderModelDecal::Alloc( void )` idRenderModelDecal::idRenderModelDecal
+- method `static idRenderModelDecal *idRenderModelDecal::RemoveFadedDecals( idRenderModelDecal *decals, int time )` iterative (the original recursed down the whole chain), runs once per chain and time however many areas and views reach the entity, and skips links whose oldest triangle has not faded yet instead of compacting every link every frame.
+- method `static srfTriangles_t *idRenderModelDecal::DrawLinks( const struct decalChunk_s &chunk, int first, int end, bool keep, struct viewEntity_s *space )` The faded vertexes and the indexes of some links as one drawSurf, which is kept or lives for this frame only
+- method `static void idRenderModelDecal::AddDecalDrawSurfs( idRenderModelDecal *decals, struct viewEntity_s *space )` one drawSurf for up to 32 chain links of a material instead of one per link, so thousands of decals on an entity (or a world area) cost a few draws, not thousands.
+- method `static void idRenderModelDecal::AddDepthFadedWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base, struct decalWriter_s &writer )` Adds depth faded triangles for the winding to the appropriate decal in the chain, creating a new one if necessary. The part of the winding at the front side of both fade planes is not faded. The parts at the back sides of the fade planes are faded with the given depth. base
+- method `static void idRenderModelDecal::AddDrawSurf( srfTriangles_t *tri, bool keep, const idMaterial *material, struct viewEntity_s *space )`
+- method `static void idRenderModelDecal::AddWholeTriangle( const srfTriangles_t *stri, int triNum, const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base, struct decalWriter_s &writer )` Adds a triangle that lies inside the decal as a whole.
+- method `static void idRenderModelDecal::AddWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base, struct decalWriter_s &writer )` Adds the winding triangles to the appropriate decal in the chain, creating a new one if necessary. base
+- method `static void idRenderModelDecal::ExpireDecal( idRenderModelDecal *decals, int decalId )` makes the triangles of one decal count as completely faded, so the next RemoveFadedDecals() drops them.
+- method `static void idRenderModelDecal::Free( idRenderModelDecal *decal )` idRenderModelDecal::idRenderModelDecal
+- method `static void idRenderModelDecal::GlobalProjectionInfoToLocal( decalProjectionInfo_t &localInfo, const decalProjectionInfo_t &info, const idVec3 &origin, const idMat3 &axis )` Transform the projection info from global space to local.
+- method `static void idRenderModelDecal::ProjectTriangles( const srfTriangles_t *stri, int firstIndex, int endIndex, const byte *cullBits, const decalProjectionInfo_t &localInfo, struct decalWriter_s &writer )` Projects the decal onto some of the triangles of a surface.
+- method `void idRenderModelDecal::CreateDecal( const idRenderModel *model, const decalProjectionInfo_t &localInfo )` Creates a deal on the given model.
+- method `void idRenderModelDecal::ReadFromDemoFile( class idDemoFile *f )`
+- method `void idRenderModelDecal::SetVertex( int index, const idVec3 &xyz, float s, float t, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base )` Fills in vertex number index and its depth fade.
+- method `void idRenderModelDecal::UpdateFade( int time )` Fades the vertex colors of the triangles past their stay time.
+- method `void idRenderModelDecal::WriteToDemoFile( class idDemoFile *f ) const`
+
+## neo/renderer/ModelDecal.h
+
+- typedef `typedef struct decalBaseTri_s decalBaseTri_t` the surface triangle a decal winding was clipped from
+- typedef `typedef struct decalProjectionInfo_s decalProjectionInfo_t`
+- constant `const int NUM_DECAL_BOUNDING_PLANES` Decals are lightweight primitives for bullet / blood marks. Decals with common materials will be merged together, but additional decals will be allocated as needed. No light interactions are generated for these lightweight surfaces; the Vulkan renderer blends the ones whose material receives lighting into the G-buffer. FIXME: Decals on models in portalled off areas do not get freed until the ...
+- struct `struct decalBaseTri_s` the surface triangle a decal winding was clipped from
+- member `const idDrawVert *[3] decalBaseTri_s::verts`
+- member `idVec3 decalBaseTri_s::faceNormal`
+- member `idVec3[2] decalBaseTri_s::textureDir` directions in which s and t grow
+- struct `struct decalProjectionInfo_s`
+- member `bool decalProjectionInfo_s::force`
+- member `bool decalProjectionInfo_s::parallel`
+- member `bool decalProjectionInfo_s::translucentOnly` glass has no place in the G-buffer
+- member `const idMaterial *decalProjectionInfo_s::material`
+- member `float decalProjectionInfo_s::fadeDepth`
+- member `idBounds decalProjectionInfo_s::projectionBounds`
+- member `idPlane[2] decalProjectionInfo_s::fadePlanes`
+- member `idPlane[2] decalProjectionInfo_s::textureAxis`
+- member `idPlane[6] decalProjectionInfo_s::boundingPlanes`
+- member `idVec3 decalProjectionInfo_s::projectionOrigin`
+- member `int decalProjectionInfo_s::decalId` 0 = none, see ExpireDecal()
+- member `int decalProjectionInfo_s::startTime`
+- class `class idRenderModelDecal`
+- method `idRenderModelDecal *idRenderModelDecal::Next( void ) const` Returns the next decal in the chain.
+- member `const idMaterial *idRenderModelDecal::material`
+- member `float[256] idRenderModelDecal::vertDepthFade`
+- member `glIndex_t[900] idRenderModelDecal::indexes`
+- member `idDrawVert[256] idRenderModelDecal::verts`
+- member `idRenderModelDecal *idRenderModelDecal::nextDecal`
+- member `int idRenderModelDecal::lastFadeCheckTime`
+- member `int idRenderModelDecal::maxDecalId`
+- member `int idRenderModelDecal::minDecalId` range of the ids in triDecalId, so that ExpireDecal() can pass over a link
+- member `int idRenderModelDecal::oldestStartTime` the oldest triangle's start time (nothing to fade or remove before it stays its stayTime), and the last time RemoveFadedDecals looked at this chain (a head checked once per time, however many areas and views reach its entity)
+- member `int[300] idRenderModelDecal::triDecalId` Joined Decals
+- member `int[900] idRenderModelDecal::indexStartTime`
+- member `srfTriangles_t idRenderModelDecal::tri`
+- member `struct decalChain_s *idRenderModelDecal::chain` see AddDecalDrawSurfs() only the head of a chain has it
+- member `struct decalChunk_s *idRenderModelDecal::chunk` the one this link belongs to, NULL without a material
+- constant `static const int idRenderModelDecal::MAX_DECAL_INDEXES` was 384, but triangles share vertexes now
+- constant `static const int idRenderModelDecal::MAX_DECAL_VERTS` was 40 / 60, which split every few decals into a new chain link, and every link was walked, faded and drawn on its own each frame. A link is about 25 KB now.
+
+## neo/renderer/ModelManager.cpp
+
+- function `void R_ListLoadedModels( idList<idRenderModel *> &list )` The level's static models get real geometry from their textures (vk_relief.cpp). Not a method of idRenderModelManager, whose interface the game DLLs share.
+- variable `idRenderModelManagerLocal localModelManager`
+- command `listModels = ListModels_f` lists all models
+- command `printModel = PrintModel_f` prints model info
+- command `reloadModels = ReloadModels_f` reloads models
+- command `touchModel = TouchModel_f` touches a model
+- class `class idRenderModelManagerLocal : idRenderModelManager`
+- method `idRenderModel *idRenderModelManagerLocal::GetModel( const char *modelName, bool createIfNotFound )`
+- method `idRenderModelManagerLocal::idRenderModelManagerLocal( void )`
+- method `idRenderModelManagerLocal::~idRenderModelManagerLocal( void )`
+- method `static void idRenderModelManagerLocal::ListModels_f( const idCmdArgs &args )`
+- method `static void idRenderModelManagerLocal::PrintModel_f( const idCmdArgs &args )`
+- method `static void idRenderModelManagerLocal::ReloadModels_f( const idCmdArgs &args )`
+- method `static void idRenderModelManagerLocal::TouchModel_f( const idCmdArgs &args )` Precache a specific model
+- method `virtual idRenderModel *idRenderModelManagerLocal::AllocModel( void )`
+- method `virtual idRenderModel *idRenderModelManagerLocal::CheckModel( const char *modelName )`
+- method `virtual idRenderModel *idRenderModelManagerLocal::DefaultModel( void )`
+- method `virtual idRenderModel *idRenderModelManagerLocal::FindModel( const char *modelName )`
+- method `virtual void idRenderModelManagerLocal::AddModel( idRenderModel *model )`
+- method `virtual void idRenderModelManagerLocal::BeginLevelLoad( void )`
+- method `virtual void idRenderModelManagerLocal::EndLevelLoad( void )`
+- method `virtual void idRenderModelManagerLocal::FreeModel( idRenderModel *model )`
+- method `virtual void idRenderModelManagerLocal::FreeModelVertexCaches( void )`
+- method `virtual void idRenderModelManagerLocal::Init( void )`
+- method `virtual void idRenderModelManagerLocal::PrintMemInfo( MemInfo_t *mi )`
+- method `virtual void idRenderModelManagerLocal::ReloadModels( bool forceAll )`
+- method `virtual void idRenderModelManagerLocal::RemoveModel( idRenderModel *model )`
+- method `virtual void idRenderModelManagerLocal::Shutdown( void )`
+- method `virtual void idRenderModelManagerLocal::WritePrecacheCommands( idFile *file )`
+- method `void idRenderModelManagerLocal::ListLoadedModels( idList<idRenderModel *> &list ) const` Texture Relief
+- member `bool idRenderModelManagerLocal::insideLevelLoad` don't actually load now
+- member `idHashIndex idRenderModelManagerLocal::hash`
+- member `idList<idRenderModel *> idRenderModelManagerLocal::models`
+- member `idRenderModel *idRenderModelManagerLocal::beamModel`
+- member `idRenderModel *idRenderModelManagerLocal::defaultModel`
+- member `idRenderModel *idRenderModelManagerLocal::spriteModel`
+- member `idRenderModel *idRenderModelManagerLocal::trailModel`
+
+## neo/renderer/ModelManager.h
+
+- variable `idRenderModelManager *renderModelManager` this will be statically pointed at a private implementation
+- class `class idRenderModelManager` Model Manager Temporarily created models do not need to be added to the model manager.
+- method `idRenderModelManager::~idRenderModelManager( void )`
+- method `virtual idRenderModel *idRenderModelManager::AllocModel( void )` allocates a new empty render model.
+- method `virtual idRenderModel *idRenderModelManager::CheckModel( const char *modelName )` returns NULL if not loadable
+- method `virtual idRenderModel *idRenderModelManager::DefaultModel( void )` returns the default cube model
+- method `virtual idRenderModel *idRenderModelManager::FindModel( const char *modelName )` returns NULL if modelName is NULL or an empty string, otherwise it will create a default model if not loadable
+- method `virtual void idRenderModelManager::AddModel( idRenderModel *model )` world map parsing will add all the inline models with this call
+- method `virtual void idRenderModelManager::BeginLevelLoad( void )` called only by renderer::BeginLevelLoad
+- method `virtual void idRenderModelManager::EndLevelLoad( void )` called only by renderer::EndLevelLoad
+- method `virtual void idRenderModelManager::FreeModel( idRenderModel *model )` frees a render model
+- method `virtual void idRenderModelManager::FreeModelVertexCaches( void )` called during vid_restart
+- method `virtual void idRenderModelManager::Init( void )` registers console commands and clears the list
+- method `virtual void idRenderModelManager::PrintMemInfo( MemInfo_t *mi )` print memory info
+- method `virtual void idRenderModelManager::ReloadModels( bool forceAll )` the reloadModels console command calls this, but it can also be explicitly invoked
+- method `virtual void idRenderModelManager::RemoveModel( idRenderModel *model )` when a world map unloads, it removes its internal models from the list before freeing them. There may be an issue with multiple renderWorlds that share data...
+- method `virtual void idRenderModelManager::Shutdown( void )` frees all the models
+- method `virtual void idRenderModelManager::WritePrecacheCommands( idFile *f )` write "touchModel &lt;model>" commands for each non-world-map model
+
+## neo/renderer/ModelOverlay.cpp
+
+- method `idRenderModelOverlay::idRenderModelOverlay( void )`
+- method `idRenderModelOverlay::~idRenderModelOverlay( void )`
+- method `static idRenderModelOverlay *idRenderModelOverlay::Alloc( void )`
+- method `static void idRenderModelOverlay::Free( idRenderModelOverlay *overlay )`
+- method `static void idRenderModelOverlay::RemoveOverlaySurfacesFromModel( idRenderModel *baseModel )` Removes overlay surfaces from the model.
+- method `void idRenderModelOverlay::AddOverlaySurfacesToModel( idRenderModel *baseModel )` Creates new model surfaces for baseModel, which should be a static instantiation of a dynamic model.
+- method `void idRenderModelOverlay::CreateOverlay( const idRenderModel *model, const idPlane[2] localTextureAxis, const idMaterial *material )` Projects an overlay onto deformable geometry and can be added to a render entity to allow decals on top of dynamic models. This does not generate tangent vectors, so it can't be used with light interaction shaders. Materials for overlays should always be clamped, because the projected texcoords can run well off the texture since no new clip vertexes are generated.
+- method `void idRenderModelOverlay::FreeSurface( overlaySurface_t *surface )`
+- method `void idRenderModelOverlay::ReadFromDemoFile( class idDemoFile *f )`
+- method `void idRenderModelOverlay::WriteToDemoFile( class idDemoFile *f ) const`
+
+## neo/renderer/ModelOverlay.h
+
+- typedef `typedef struct overlayMaterial_s overlayMaterial_t`
+- typedef `typedef struct overlaySurface_s overlaySurface_t`
+- typedef `typedef struct overlayVertex_s overlayVertex_t`
+- constant `const int MAX_OVERLAY_SURFACES` Render model overlay for adding decals on top of dynamic models.
+- class `class idRenderModelOverlay`
+- member `idList<overlayMaterial_t *> idRenderModelOverlay::materials`
+- struct `struct overlayMaterial_s`
+- member `const idMaterial *overlayMaterial_s::material`
+- member `idList<overlaySurface_t *> overlayMaterial_s::surfaces`
+- struct `struct overlaySurface_s`
+- member `glIndex_t *overlaySurface_s::indexes`
+- member `int overlaySurface_s::numIndexes`
+- member `int overlaySurface_s::numVerts`
+- member `int overlaySurface_s::surfaceId`
+- member `int overlaySurface_s::surfaceNum`
+- member `overlayVertex_t *overlaySurface_s::verts`
+- struct `struct overlayVertex_s`
+- member `float[2] overlayVertex_s::st`
+- member `int overlayVertex_s::vertexNum`
+
+## neo/renderer/Model_ase.cpp
+
+- typedef `typedef struct ase_t ase_t` working variables used during parsing
+- function `aseModel_t *ASE_Load( const char *fileName )`
+- function `aseModel_t *ASE_Parse( const char *buffer, bool verbose )`
+- function `static aseMesh_t *ASE_GetCurrentMesh( void )`
+- function `static int ASE_GetToken( bool restOfLine )`
+- function `static int CharIsTokenDelimiter( int ch )`
+- function `static void ASE_FreeMesh( aseMesh_t *mesh )`
+- function `static void ASE_KeyCFACE_LIST( const char *token )`
+- function `static void ASE_KeyGEOMOBJECT( const char *token )`
+- function `static void ASE_KeyGROUP( const char *token )`
+- function `static void ASE_KeyMAP_DIFFUSE( const char *token )`
+- function `static void ASE_KeyMATERIAL( const char *token )`
+- function `static void ASE_KeyMATERIAL_LIST( const char *token )`
+- function `static void ASE_KeyMESH( const char *token )`
+- function `static void ASE_KeyMESH_ANIMATION( const char *token )`
+- function `static void ASE_KeyMESH_CVERTLIST( const char *token )`
+- function `static void ASE_KeyMESH_FACE_LIST( const char *token )`
+- function `static void ASE_KeyMESH_NORMALS( const char *token )`
+- function `static void ASE_KeyMESH_TVERTLIST( const char *token )`
+- function `static void ASE_KeyMESH_VERTEX_LIST( const char *token )`
+- function `static void ASE_KeyNODE_TM( const char *token )`
+- function `static void ASE_KeyTFACE_LIST( const char *token )`
+- function `static void ASE_ParseBracedBlock( void (*)(const char *) parser )`
+- function `static void ASE_SkipEnclosingBraces( void )`
+- function `static void ASE_SkipRestOfLine( void )`
+- function `void ASE_Free( aseModel_t *ase )`
+- function `void ASE_ParseGeomObject( void )`
+- variable `static ase_t ase`
+- macro `#define VERBOSE( x )` Parses 3D Studio Max ASCII export files. The goal is to parse the information into memory exactly as it is represented in the file. Users of the data will then move it into a form that is more convenient for them.
+- struct `struct ase_t` working variables used during parsing
+- member `aseMaterial_t *ase_t::currentMaterial`
+- member `aseMesh_t *ase_t::currentMesh`
+- member `aseModel_t *ase_t::model`
+- member `aseObject_t *ase_t::currentObject`
+- member `bool ase_t::verbose`
+- member `char[1024] ase_t::token`
+- member `const char *ase_t::buffer`
+- member `const char *ase_t::curpos`
+- member `int ase_t::currentFace`
+- member `int ase_t::currentVertex`
+- member `int ase_t::len`
+
+## neo/renderer/Model_ase.h
+
+- typedef `typedef struct aseFace_t aseFace_t` ASE loader. (3D Studio Max ASCII Export)
+- typedef `typedef struct aseMaterial_t aseMaterial_t`
+- typedef `typedef struct aseMesh_t aseMesh_t`
+- typedef `typedef struct aseModel_s aseModel_t`
+- typedef `typedef struct aseObject_t aseObject_t`
+- struct `struct aseFace_t` ASE loader. (3D Studio Max ASCII Export)
+- member `byte[3][4] aseFace_t::vertexColors`
+- member `idVec3 aseFace_t::faceNormal`
+- member `idVec3[3] aseFace_t::vertexNormals`
+- member `int[3] aseFace_t::tVertexNum`
+- member `int[3] aseFace_t::vertexNum`
+- struct `struct aseMaterial_t`
+- member `char[128] aseMaterial_t::name`
+- member `float aseMaterial_t::angle` in clockwise radians
+- member `float aseMaterial_t::uOffset` max lets you offset by material without changing texCoords
+- member `float aseMaterial_t::uTiling` multiply tex coords by this
+- member `float aseMaterial_t::vOffset` max lets you offset by material without changing texCoords
+- member `float aseMaterial_t::vTiling` multiply tex coords by this
+- struct `struct aseMesh_t`
+- member `aseFace_t *aseMesh_t::faces`
+- member `bool aseMesh_t::colorsParsed`
+- member `bool aseMesh_t::normalsParsed`
+- member `idVec2 *aseMesh_t::tvertexes`
+- member `idVec3 *aseMesh_t::cvertexes`
+- member `idVec3 *aseMesh_t::vertexes`
+- member `idVec3[4] aseMesh_t::transform` applied to normals
+- member `int aseMesh_t::numCVFaces`
+- member `int aseMesh_t::numCVertexes`
+- member `int aseMesh_t::numFaces`
+- member `int aseMesh_t::numTVFaces`
+- member `int aseMesh_t::numTVertexes`
+- member `int aseMesh_t::numVertexes`
+- member `int aseMesh_t::timeValue`
+- struct `struct aseModel_s`
+- member `idList<aseMaterial_t *> aseModel_s::materials`
+- member `idList<aseObject_t *> aseModel_s::objects`
+- member `time_t aseModel_s::timeStamp`
+- struct `struct aseObject_t`
+- member `aseMesh_t aseObject_t::mesh`
+- member `char[128] aseObject_t::name`
+- member `idList<aseMesh_t *> aseObject_t::frames` are only present with animations aseMesh_t
+- member `int aseObject_t::materialRef`
+
+## neo/renderer/Model_beam.cpp
+
+- variable `static const char *beam_SnapshotName` This is a simple dynamic model that just creates a stretched quad between two points that faces the view, like a dynamic deform tube.
+- method `virtual bool idRenderModelBeam::IsLoaded( void ) const`
+- method `virtual dynamicModel_t idRenderModelBeam::IsDynamicModel( void ) const`
+- method `virtual idBounds idRenderModelBeam::Bounds( const struct renderEntity_s *ent ) const`
+- method `virtual idRenderModel *idRenderModelBeam::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
+
+## neo/renderer/Model_iqm.cpp (ours)
+
+- enum `enum iqmAttribute_t`
+- enum `enum iqmFormat_t`
+- typedef `typedef enum iqmAttribute_t iqmAttribute_t`
+- typedef `typedef enum iqmFormat_t iqmFormat_t`
+- typedef `typedef struct iqmArray_t iqmArray_t`
+- typedef `typedef struct iqmHeader_t iqmHeader_t`
+- typedef `typedef struct iqmJoint_t iqmJoint_t`
+- typedef `typedef struct iqmMesh_t iqmMesh_t`
+- function `float Whole( const byte *in, int i, float scale )`
+- function `static bool IQM_Open( const char *modelName, idStr &iqmName, idFile *&file )`
+- function `static bool InFile( unsigned int at, unsigned int count, unsigned int bytes, unsigned int size )`
+- function `static bool Sane( const float *numbers, int count )` A single vertex at infinity makes the engine build shadows and lookup tables without end. Tested as whole numbers, because we compile with -ffinite-math-only, where a comparison doesn't find a NaN.
+- function `static float HalfToFloat( unsigned short h )`
+- function `time_t R_ModelFileTime( const char *modelName )` the newer one of the model's file and the .iqm that replaces it
+- variable `static const char[16] IQM_MAGIC` The file: a header of 32 bit numbers, then tables it points to. Little endian.
+- variable `static const int[9] iqmFormatBytes`
+- constant `IQM_ATTRIBUTES = 7`
+- constant `IQM_BYTE = 0`
+- constant `IQM_COLOR = 6`
+- constant `IQM_DOUBLE = 8`
+- constant `IQM_FLOAT = 7`
+- constant `IQM_FORMATS = 9`
+- constant `IQM_HALF = 6`
+- constant `IQM_INT = 4`
+- constant `IQM_JOINTS = 4`
+- constant `IQM_NORMAL = 2`
+- constant `IQM_POSITION = 0`
+- constant `IQM_SHORT = 2`
+- constant `IQM_TANGENT = 3`
+- constant `IQM_TEXCOORD = 1`
+- constant `IQM_UBYTE = 1`
+- constant `IQM_UINT = 5`
+- constant `IQM_USHORT = 3`
+- constant `IQM_WEIGHTS = 5`
+- constant `static const int IQM_MAX_WEIGHTS`
+- constant `static const unsigned int IQM_VERSION`
+- class `class idIQMFile` An IQM file in memory, with every offset checked before it is used.
+- method `bool idIQMFile::Check( int size )` Everything the functions below read without looking again. The numbers are little endian like every platform we run on.
+- method `bool idIQMFile::Has( iqmAttribute_t a ) const`
+- method `bool idIQMFile::Open( const char *modelName )` false when the model should come from the file with the original name
+- method `const char *idIQMFile::Text( unsigned int at ) const`
+- method `const idMaterial *idIQMFile::Material( const iqmMesh_t &mesh ) const`
+- method `const iqmJoint_t &idIQMFile::Joint( int i ) const`
+- method `const iqmMesh_t &idIQMFile::Mesh( int i ) const`
+- method `idIQMFile::idIQMFile( void )`
+- method `idIQMFile::~idIQMFile( void )`
+- method `int idIQMFile::Size( iqmAttribute_t a ) const`
+- method `void idIQMFile::Get( iqmAttribute_t a, int vertex, float *out, int count ) const` reads up to count numbers of a vertex, the rest of out stays as it is. Whole numbers become 0..1 or -1..1, except joints
+- method `void idIQMFile::Triangles( const iqmMesh_t &mesh, bool keepOrder, idList<int> &indexes ) const` the triangles of a mesh, counted from its first vertex, in the winding of the engine and in a good order for the card
+- member `byte *idIQMFile::data`
+- member `const iqmArray_t *[7] idIQMFile::arrays`
+- member `idStr idIQMFile::name`
+- member `iqmHeader_t idIQMFile::header`
+- member `time_t idIQMFile::timestamp`
+- method `bool idRenderModelMD5::LoadIQM( void )` The file has the vertexes in the bind pose and the engine wants an offset from each joint, like in .md5mesh files. The offsets are made with the bind pose of the skeleton the engine will use, not with the one in the file. So it doesn't matter how the modelling program turned the bones, as long as the body stands in the original pose.
+- method `bool idRenderModelMD5::LoadReplacedSkeleton( idJointMat *&bind )` The skeleton of the .md5mesh that the model replaces: the game's animations and definitions fit no other. Returns false when there is no such file. bind gets a matrix per joint in the space of the model, to be freed with Mem_Free16().
+- method `void idRenderModelMD5::LoadIQMSkeleton( const class idIQMFile &file, idJointMat *&bind )`
+- method `bool idRenderModelStatic::LoadIQM( const char *fileName )` false = no usable .iqm replaces the file
+- struct `struct iqmArray_t`
+- member `unsigned int iqmArray_t::at` size = numbers per vertex
+- member `unsigned int iqmArray_t::flags` size = numbers per vertex
+- member `unsigned int iqmArray_t::format` size = numbers per vertex
+- member `unsigned int iqmArray_t::size` size = numbers per vertex
+- member `unsigned int iqmArray_t::type` size = numbers per vertex
+- struct `struct iqmHeader_t`
+- member `char[16] iqmHeader_t::magic`
+- member `unsigned int iqmHeader_t::adjacencyAt`
+- member `unsigned int iqmHeader_t::arrays`
+- member `unsigned int iqmHeader_t::arraysAt`
+- member `unsigned int iqmHeader_t::fileSize`
+- member `unsigned int iqmHeader_t::flags`
+- member `unsigned int iqmHeader_t::joints`
+- member `unsigned int iqmHeader_t::jointsAt`
+- member `unsigned int iqmHeader_t::meshes`
+- member `unsigned int iqmHeader_t::meshesAt`
+- member `unsigned int iqmHeader_t::textAt`
+- member `unsigned int iqmHeader_t::textBytes`
+- member `unsigned int iqmHeader_t::triangles`
+- member `unsigned int iqmHeader_t::trianglesAt`
+- member `unsigned int iqmHeader_t::version`
+- member `unsigned int iqmHeader_t::vertexes`
+- member `unsigned int[14] iqmHeader_t::animation` poses, animations, frames, bounds, comments, extensions
+- struct `struct iqmJoint_t`
+- member `float[3] iqmJoint_t::scale` relative to the parent
+- member `float[3] iqmJoint_t::translate` relative to the parent
+- member `float[4] iqmJoint_t::rotate` relative to the parent
+- member `int iqmJoint_t::parent` -1 = none
+- member `unsigned int iqmJoint_t::name`
+- struct `struct iqmMesh_t`
+- member `unsigned int iqmMesh_t::firstTriangle`
+- member `unsigned int iqmMesh_t::firstVertex`
+- member `unsigned int iqmMesh_t::material` in the text block
+- member `unsigned int iqmMesh_t::name` in the text block
+- member `unsigned int iqmMesh_t::triangles`
+- member `unsigned int iqmMesh_t::vertexes`
+
+## neo/renderer/Model_liquid.cpp
+
+- function `static void R_LiquidHeightFieldImage( idImage *image )` Placeholder contents of a liquid height field image until the first simulation step uploads real data, and after a vid_restart / reloadImages: a flat normal at rest height. Uses the same red/alpha layout as the engine's normal maps (see R_FlatNormalImage).
+- constant `static const float LIQUID_SW_MIN_AMPLITUDE` minimum half height of the culling bounds of a shallow water surface; disturbers can push the surface much further than the random drops of the original solver
+- macro `#define LIQUID_MAX_SKIP_FRAMES`
+- macro `#define LIQUID_MAX_TYPES`
+- cvar `r_liquidSim "0"` liquid model (.liquid) simulation: 0 = original id solver, 1 = shallow water height field solver with entity interaction and an optional height field image
+- cvar `r_liquidSimImage "1"` with r_liquidSim 1, update the 2D height field image of liquid models that declare a heightfield_image
+- method `float idRenderModelLiquid::SampleHeight( float fx, float fy ) const` Bilinear sample of the current heights at grid coordinates, clamped to the grid.
+- method `idRenderModelLiquid::idRenderModelLiquid( void )`
+- method `modelSurface_t idRenderModelLiquid::GenerateSurface( const float *current, const float *previous, float lerp, bool flat )` Makes the mesh from the heights of the last two steps of either solver. A flat mesh is for the shallow water solver, which can put the heights into an image instead.
+- method `virtual dynamicModel_t idRenderModelLiquid::IsDynamicModel( void ) const`
+- method `virtual idBounds idRenderModelLiquid::Bounds( const struct renderEntity_s *ent ) const`
+- method `virtual idRenderModel *idRenderModelLiquid::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
+- method `virtual void idRenderModelLiquid::InitFromFile( const char *fileName )`
+- method `virtual void idRenderModelLiquid::Reset( void )`
+- method `void idRenderModelLiquid::ApplyDisturbers( float dt )` Pulls the columns under each disturber towards a smooth depression of the disturber's depth. Only columns above the target are pushed, so the water is displaced, never sucked up.
+- method `void idRenderModelLiquid::InitShallowWater( void )` Height field solver that runs when r_liquidSim is 1. The original id solver above stays untouched and is still used when r_liquidSim is 0.
+- method `void idRenderModelLiquid::ReadDisturbers( const struct renderEntity_s *ent )` Collects the disturbers that the game code put into the entity's shader parms. The model is shared by every entity that uses it, and an entity can be instantiated several times per frame (subviews), so duplicates are skipped and the list is only cleared once a simulation step consumed it.
+- method `void idRenderModelLiquid::Update( void )`
+- method `void idRenderModelLiquid::UpdateHeightFieldImage( void )` Writes the height field into its 2D image: a tangent space normal map laid out like the engine's own normal maps (x in alpha when the red/alpha swap for RXGB is active), with the height in the otherwise unused red channel for materials and shaders that want it. The upload happens here, in the front end, because dhewm3 runs the front end on the thread that owns the GL context. If the front end ...
+- method `void idRenderModelLiquid::UpdateShallowWater( void )`
+- method `void idRenderModelLiquid::WaterDrop( int x, int y, float *page )`
+
+## neo/renderer/Model_local.h
+
+- macro `#define MAX_TRAIL_PTS` Beam model
+- struct `struct Trail_t` Beam model
+- member `idVec3[20] Trail_t::pts`
+- member `int Trail_t::duration`
+- member `int Trail_t::lastUpdateTime`
+- member `int Trail_t::numPoints`
+- class `class idMD5Mesh`
+- member `const idMaterial *idMD5Mesh::shader` material applied to mesh
+- member `idList<idVec2> idMD5Mesh::texCoords` texture coordinates
+- member `idVec4 *idMD5Mesh::scaledWeights` joint weights
+- member `int *idMD5Mesh::shared` carved copies of a model use the weights and the deform info of the meshes that have no hole. Number of meshes that use them, NULL = only this one
+- member `int *idMD5Mesh::weightIndex` pairs of: joint offset + bool true if next weight is for next vertex
+- member `int idMD5Mesh::numTris` number of triangles
+- member `int idMD5Mesh::numWeights` number of weights
+- member `int idMD5Mesh::surfaceNum` number of the static surface created for this mesh
+- member `struct deformInfo_s *idMD5Mesh::deformInfo` used to create srfTriangles_t from base frames and new vertexes
+- class `class idRenderModelBeam : idRenderModelStatic` Beam model
+- class `class idRenderModelLightning : idRenderModelStatic` Lightning model
+- method `virtual bool idRenderModelLightning::IsLoaded( void ) const`
+- method `virtual dynamicModel_t idRenderModelLightning::IsDynamicModel( void ) const`
+- method `virtual idBounds idRenderModelLightning::Bounds( const struct renderEntity_s *ent ) const`
+- method `virtual idRenderModel *idRenderModelLightning::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
+- class `class idRenderModelLiquid : idRenderModelStatic` Liquid model
+- member `bool idRenderModelLiquid::heightImageDirty`
+- member `bool idRenderModelLiquid::swActive` shallow water state is initialized and current
+- member `bool idRenderModelLiquid::swFlatMesh` keep the mesh flat and only put the waves into the height field image
+- member `const idMaterial *idRenderModelLiquid::shader`
+- member `float *idRenderModelLiquid::page1`
+- member `float *idRenderModelLiquid::page2`
+- member `float idRenderModelLiquid::density`
+- member `float idRenderModelLiquid::drop_delay`
+- member `float idRenderModelLiquid::drop_height`
+- member `float idRenderModelLiquid::scale_x`
+- member `float idRenderModelLiquid::scale_y`
+- member `float idRenderModelLiquid::swDamping` velocity damping per second (0 = none)
+- member `float idRenderModelLiquid::swDisturbStrength` how strongly disturbers push the surface
+- member `float idRenderModelLiquid::swWaveSpeed` wave propagation speed in world units per second
+- member `idImage *idRenderModelLiquid::heightImage`
+- member `idList<byte> idRenderModelLiquid::heightImageData`
+- member `idList<float> idRenderModelLiquid::pages`
+- member `idList<float> idRenderModelLiquid::swHeight` column heights (world units, relative to the rest plane)
+- member `idList<float> idRenderModelLiquid::swPrevHeight` heights of the previous step, for interpolating between steps
+- member `idList<float> idRenderModelLiquid::swVelocity` vertical column velocities
+- member `idList<idDrawVert> idRenderModelLiquid::verts`
+- member `idRandom idRenderModelLiquid::random`
+- member `idStr idRenderModelLiquid::heightImageName` "heightfield_image" parameter, empty when not used
+- member `int idRenderModelLiquid::drop_radius`
+- member `int idRenderModelLiquid::heightImageSize` power of two
+- member `int idRenderModelLiquid::liquid_type`
+- member `int idRenderModelLiquid::nextDropTime`
+- member `int idRenderModelLiquid::seed`
+- member `int idRenderModelLiquid::swDisturberFrame` renderView.time of the last disturber read
+- member `int idRenderModelLiquid::swNumDisturbers`
+- member `int idRenderModelLiquid::time`
+- member `int idRenderModelLiquid::update_tics`
+- member `int idRenderModelLiquid::verts_x`
+- member `int idRenderModelLiquid::verts_y`
+- member `liquidDisturber_t[8] idRenderModelLiquid::swDisturbers`
+- member `struct deformInfo_s *idRenderModelLiquid::deformInfo` used to create srfTriangles_t from base frames
+- struct `struct idRenderModelLiquid::liquidDisturber_t`
+- member `float idRenderModelLiquid::liquidDisturber_t::depth` world units
+- member `float idRenderModelLiquid::liquidDisturber_t::radiusX` footprint radii in grid cells
+- member `float idRenderModelLiquid::liquidDisturber_t::radiusY` footprint radii in grid cells
+- member `float idRenderModelLiquid::liquidDisturber_t::x` grid coordinates
+- member `float idRenderModelLiquid::liquidDisturber_t::y` grid coordinates
+- class `class idRenderModelMD3 : idRenderModelStatic`
+- member `idList<const idMaterial *> idRenderModelMD3::shaders` DG: md3Shader_t::shaderIndex indexes into this array
+- member `idList<silInfo_t> idRenderModelMD3::silInfos` DG: added the following so we can generate/store sil edges for shadows used to create srfTriangles_t from base frames and new vertexes (md3->numSurfaces entries)
+- member `int idRenderModelMD3::dataSize` just for listing purposes
+- member `int idRenderModelMD3::index` model = tr.models[model->index]
+- member `int idRenderModelMD3::numLods`
+- member `struct md3Header_s *idRenderModelMD3::md3` only if type == MOD_MESH
+- class `class idRenderModelMD5 : idRenderModelStatic`
+- method `const idJointQuat &idRenderModelMD5::RestPose( int joint ) const`
+- method `void idRenderModelMD5::GetFrameBounds( const renderEntity_t *ent, idBounds &bounds ) const`
+- member `idList<carveExtra_t> idRenderModelMD5::carveExtras` of a carved model, see CarveMesh.h. The extra joints are the last ones in joints.
+- member `idList<carveFlap_t> idRenderModelMD5::carveFlaps`
+- member `idList<idJointQuat> idRenderModelMD5::defaultPose`
+- member `idList<idJointQuat> idRenderModelMD5::restPose` empty for nearly every model, see idModelCarver::SetRestPose. Relative to the parent, like defaultPose.
+- member `idList<idMD5Joint> idRenderModelMD5::joints`
+- member `idList<idMD5Mesh> idRenderModelMD5::meshes`
+- class `class idRenderModelPrt : idRenderModelStatic` PRT model
+- method `const idDeclParticle *idRenderModelPrt::ParticleSystem( void ) const` Volumetric Gas
+- member `const idDeclParticle *idRenderModelPrt::particleSystem`
+- member `idList<float> idRenderModelPrt::softeningRadii` #3878 soft particles
+- class `class idRenderModelSprite : idRenderModelStatic`
+- class `class idRenderModelStatic : idRenderModel` Static model
+- method `static idRenderModel *idRenderModelStatic::Alloc( void )` the inherited public interface
+- method `virtual void idRenderModelStatic::Reset( void )`
+- variable `static idCVar idRenderModelStatic::r_mergeModelSurfaces` combine model surfaces with the same material
+- variable `static idCVar idRenderModelStatic::r_slopNormal` merge normals that dot less than this
+- variable `static idCVar idRenderModelStatic::r_slopTexCoord` merge texture coordinates this far apart
+- variable `static idCVar idRenderModelStatic::r_slopVertex` merge xyz coordinates this far apart
+- member `bool idRenderModelStatic::defaulted`
+- member `bool idRenderModelStatic::fastLoad` don't generate tangents and shadow data
+- member `bool idRenderModelStatic::isStaticWorldModel`
+- member `bool idRenderModelStatic::levelLoadReferenced` for determining if it needs to be freed
+- member `bool idRenderModelStatic::purged` eventually we will have dynamic reloading
+- member `bool idRenderModelStatic::reloadable` if not, reloadModels won't check timestamp
+- member `idBounds idRenderModelStatic::bounds`
+- member `idList<modelSurface_t> idRenderModelStatic::surfaces`
+- member `idStr idRenderModelStatic::name`
+- member `int idRenderModelStatic::lastArchivedFrame`
+- member `int idRenderModelStatic::overlaysAdded`
+- member `srfTriangles_t *idRenderModelStatic::shadowHull`
+- member `time_t idRenderModelStatic::timeStamp`
+- class `class idRenderModelTrail : idRenderModelStatic`
+- method `idRenderModelTrail::idRenderModelTrail( void )`
+- method `int idRenderModelTrail::NewTrail( idVec3 pt, int duration )`
+- method `virtual bool idRenderModelTrail::IsLoaded( void ) const`
+- method `virtual dynamicModel_t idRenderModelTrail::IsDynamicModel( void ) const`
+- method `virtual idBounds idRenderModelTrail::Bounds( const struct renderEntity_s *ent ) const`
+- method `virtual idRenderModel *idRenderModelTrail::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
+- method `void idRenderModelTrail::DrawTrail( int index, const struct renderEntity_s *ent, srfTriangles_t *tri, float globalAlpha )`
+- method `void idRenderModelTrail::UpdateTrail( int index, idVec3 pt )`
+- member `idList<Trail_t> idRenderModelTrail::trails`
+- member `int idRenderModelTrail::numActive`
+- struct `struct silInfo_t`
+- member `glIndex_t *silInfo_t::indexes`
+- member `glIndex_t *silInfo_t::silIndexes`
+- member `int silInfo_t::numIndexes`
+- member `int silInfo_t::numSilEdges`
+- member `silEdge_t *silInfo_t::silEdges`
+
+## neo/renderer/Model_lwo.cpp
+
+- function `char *getS0( idFile *fp )`
+- function `char *sgetS0( unsigned char **bp )`
+- function `float dot( float[] a, float[] b )` vecmath.c
+- function `float getF4( idFile *fp )`
+- function `float sgetF4( unsigned char **bp )`
+- function `int getI4( idFile *fp )`
+- function `int getVX( idFile *fp )`
+- function `int get_flen( void )`
+- function `int lwAllocPolygons( lwPolygonList *plist, int npols, int nverts )` Allocate or extend the polygon arrays to hold new records.
+- function `int lwGetGradient( idFile *fp, int rsz, lwTexture *tex )` Read an lwGradient from a SURF.BLOK in an LWO2 file.
+- function `int lwGetImageMap( idFile *fp, int rsz, lwTexture *tex )` Read an lwImageMap from a SURF.BLOK in an LWO2 file.
+- function `int lwGetPointPolygons( lwPointList *point, lwPolygonList *polygon )` For each point, fill in the indexes of the polygons that share the point. Returns 0 if any of the memory allocations fail, otherwise returns 1.
+- function `int lwGetPointVMaps( lwPointList *point, lwVMap *vmap )` Fill in the lwVMapPt structure for each point.
+- function `int lwGetPoints( idFile *fp, int cksize, lwPointList *point )` Read point records from a PNTS chunk in an LWO2 file. The points are added to the array in the lwPointList.
+- function `int lwGetPolyVMaps( lwPolygonList *polygon, lwVMap *vmap )` Fill in the lwVMapPt structure for each polygon vertex.
+- function `int lwGetPolygonTags( idFile *fp, int cksize, lwTagList *tlist, lwPolygonList *plist )` Read polygon tags from a PTAG chunk in an LWO2 file.
+- function `int lwGetPolygons( idFile *fp, int cksize, lwPolygonList *plist, int ptoffset )` Read polygon records from a POLS chunk in an LWO2 file. The polygons are added to the array in the lwPolygonList.
+- function `int lwGetPolygons5( idFile *fp, int cksize, lwPolygonList *plist, int ptoffset )` Read polygon records from a POLS chunk in an LWOB file. The polygons are added to the array in the lwPolygonList.
+- function `int lwGetProcedural( idFile *fp, int rsz, lwTexture *tex )` Read an lwProcedural from a SURF.BLOK in an LWO2 file.
+- function `int lwGetTHeader( idFile *fp, int hsz, lwTexture *tex )` Read a texture map header from a SURF.BLOK in an LWO2 file. This is the first subchunk in a BLOK, and its contents are common to all three texture types.
+- function `int lwGetTMap( idFile *fp, int tmapsz, lwTMap *tmap )` Read a texture map from a SURF.BLOK in an LWO2 file. The TMAP defines the mapping from texture to world or object coordinates.
+- function `int lwGetTags( idFile *fp, int cksize, lwTagList *tlist )` Read tag strings from a TAGS chunk in an LWO2 file. The tags are added to the lwTagList array.
+- function `int lwResolvePolySurfaces( lwPolygonList *polygon, lwTagList *tlist, lwSurface **surf, int *nsurfs )` Convert tag indexes into actual lwSurface pointers. If any polygons point to tags for which no corresponding surface can be found, a default surface is created.
+- function `int sgetVX( unsigned char **bp )`
+- function `lwClip *lwGetClip( idFile *fp, int cksize )` Read image references from a CLIP chunk in an LWO2 file.
+- function `lwEnvelope *lwGetEnvelope( idFile *fp, int cksize )` Read an ENVL chunk from an LWO2 file.
+- function `lwObject *lwGetObject( const char *filename, unsigned int *failID, int *failpos )` Returns the contents of a LightWave object, given its filename, or NULL if the file couldn't be loaded. On failure, failID and failpos can be used to diagnose the cause. 1. If the file isn't an LWO2 or an LWOB, failpos will contain 12 and failID will be unchanged. 2. If an error occurs while reading, failID will contain the most recently read IFF chunk ID, and failpos will contain the value ...
+- function `lwObject *lwGetObject5( const char *filename, unsigned int *failID, int *failpos )` getLWObject5() Returns the contents of an LWOB, given its filename, or NULL if the file couldn't be loaded. On failure, failID and failpos can be used to diagnose the cause. 1. If the file isn't an LWOB, failpos will contain 12 and failID will be unchanged. 2. If an error occurs while reading an LWOB, failID will contain the most recently read IFF chunk ID, and failpos will contain the value ...
+- function `lwPlugin *lwGetShader( idFile *fp, int bloksz )` Read a shader record from a SURF.BLOK in an LWO2 file.
+- function `lwSurface *lwDefaultSurface( void )` Allocate and initialize a surface.
+- function `lwSurface *lwGetSurface( idFile *fp, int cksize )` Read an lwSurface from an LWO2 file.
+- function `lwSurface *lwGetSurface5( idFile *fp, int cksize, lwObject *obj )` Read an lwSurface from an LWOB file.
+- function `lwTexture *lwGetTexture( idFile *fp, int bloksz, unsigned int type )` Read an lwTexture from a SURF.BLOK in an LWO2 file.
+- function `lwVMap *lwGetVMap( idFile *fp, int cksize, int ptoffset, int poloffset, int perpoly )` Read an lwVMap from a VMAP or VMAD chunk in an LWO2.
+- function `short getI2( idFile *fp )`
+- function `short sgetI2( unsigned char **bp )`
+- function `static float bez2( lwKey *key0, lwKey *key1, float time )` Interpolate the value of a BEZ2 curve.
+- function `static float bez2_time( float x0, float x1, float x2, float x3, float time, float *t0, float *t1 )` Find the t for which bezier() returns the input time. The handle endpoints of a BEZ2 curve represent the control points, and these have (time, value) coordinates, so time is used as both a coordinate and a parameter for this curve type.
+- function `static float bezier( float x0, float x1, float x2, float x3, float t )` Interpolate the value of a 1D Bezier curve.
+- function `static float incoming( lwKey *key0, lwKey *key1 )` Return the incoming tangent to the curve at key1. The value returned for the BEZ2 case is used when extrapolating a linear post behavior.
+- function `static float outgoing( lwKey *key0, lwKey *key1 )` Return the outgoing tangent to the curve at key0. The value returned for the BEZ2 case is used when extrapolating a linear pre behavior and when interpolating a non-BEZ2 span.
+- function `static float range( float v, float lo, float hi, int *i )` Given the value v of a periodic function, returns the equivalent value v2 in the principal interval [lo, hi]. If i isn't NULL, it receives the number of wavelengths between v and v2. v2 = v - i * (hi - lo) For example, range( 3 pi, 0, 2 pi, i ) returns pi, with i = 1.
+- function `static idFile *OpenInMemory( const char *filename, time_t *timeStamp )` The reader below jumps back inside the file. In a .pk4 each jump unpacked the file again from its start, about half of the load time of a detailed model. Now it is unpacked once and read from memory.
+- function `static int add_clip( char *s, lwClip **clist, int *nclips )` Add a clip to the clip list. Used to store the contents of an RIMG or TIMG surface subchunk.
+- function `static int add_texture( lwSurface *surf, lwTexture *tex )` Finds the surface channel (lwTParam or lwCParam) to which a texture is applied, then calls lwListInsert().
+- function `static int add_tvel( float[] pos, float[] vel, lwEnvelope **elist, int *nenvs )` Add a triple of envelopes to simulate the old texture velocity parameters.
+- function `static int compare_keys( lwKey *k1, lwKey *k2 )`
+- function `static int compare_shaders( lwPlugin *a, lwPlugin *b )`
+- function `static int compare_textures( lwTexture *a, lwTexture *b )` compare_shaders() Callbacks for the lwListInsert() function, which is called to add textures to surface channels and shaders to surfaces.
+- function `static lwTexture *get_texture( char *s )` Create a new texture for BTEX, CTEX, etc. subchunks.
+- function `static void hermite( float t, float *h1, float *h2, float *h3, float *h4 )` Calculate the Hermite coefficients.
+- function `unsigned char getU1( idFile *fp )`
+- function `unsigned int getU4( idFile *fp )`
+- function `unsigned int sgetU4( unsigned char **bp )`
+- function `unsigned short getU2( idFile *fp )`
+- function `unsigned short sgetU2( unsigned char **bp )`
+- function `void *getbytes( idFile *fp, int size )`
+- function `void cross( float[] a, float[] b, float[] c )`
+- function `void lwFree( void *ptr )` lwFreeEnvelope() Free the memory used by an lwEnvelope.
+- function `void lwFreeClip( lwClip *clip )` Free memory used by an lwClip.
+- function `void lwFreeEnvelope( lwEnvelope *env )` envelope.c
+- function `void lwFreeLayer( lwLayer *layer )` Free memory used by an lwLayer.
+- function `void lwFreeObject( lwObject *object )` Free memory used by an lwObject.
+- function `void lwFreePlugin( lwPlugin *p )` Free the memory used by an lwPlugin.
+- function `void lwFreePoints( lwPointList *point )` Free the memory used by an lwPointList.
+- function `void lwFreePolygons( lwPolygonList *plist )` Free the memory used by an lwPolygonList.
+- function `void lwFreeSurface( lwSurface *surf )` Free the memory used by an lwSurface.
+- function `void lwFreeTags( lwTagList *tlist )` Free memory used by an lwTagList.
+- function `void lwFreeTexture( lwTexture *t )` Free the memory used by an lwTexture.
+- function `void lwFreeVMap( lwVMap *vmap )` Free memory used by an lwVMap.
+- function `void lwGetBoundingBox( lwPointList *point, float[] bbox )` Calculate the bounding box for a point list, but only if the bounding box hasn't already been initialized.
+- function `void lwGetPolyNormals( lwPointList *point, lwPolygonList *polygon )` Calculate the polygon normals. By convention, LW's polygon normals are found as the cross product of the first and last edges. It's undefined for one- and two-point polygons.
+- function `void lwGetVertNormals( lwPointList *point, lwPolygonList *polygon )` Calculate the vertex normals. For each polygon vertex, sum the normals of the polygons that share the point. If the normals of the current and adjacent polygons form an angle greater than the max smoothing angle for the current polygon's surface, the normal of the adjacent polygon is excluded from the sum. It's also excluded if the polygons aren't in the same smoothing group. Assumes that ...
+- function `void lwListAdd( void **list, void *node )` Append a node to a list.
+- function `void lwListFree( void *list, void (*)(void *) freeNode )` Free the items in a list.
+- function `void lwListInsert( void **vlist, void *vitem, int (*)(void *, void *) compare )` Insert a node into a list in sorted order.
+- function `void normalize( float[] v )`
+- function `void set_flen( int i )` lwio.c
+- variable `static int flen`
+- macro `#define FLEN_ERROR` flen This accumulates a count of the number of bytes read. Callers can set it at the beginning of a sequence of reads and then retrieve it to get the number of bytes actually read. If one of the I/O functions fails, flen is set to an error code, after which the I/O functions ignore read requests until flen is reset.
+- macro `#define ID_BTEX`
+- macro `#define ID_CTEX`
+- macro `#define ID_DTEX`
+- macro `#define ID_FLAG` IDs specific to LWOB
+- macro `#define ID_LTEX`
+- macro `#define ID_RFLT`
+- macro `#define ID_RTEX`
+- macro `#define ID_SDAT`
+- macro `#define ID_SRFS` IDs specific to LWOB
+- macro `#define ID_STEX`
+- macro `#define ID_TAAS`
+- macro `#define ID_TAMP`
+- macro `#define ID_TCLR`
+- macro `#define ID_TCTR`
+- macro `#define ID_TFAL`
+- macro `#define ID_TFLG`
+- macro `#define ID_TFP0`
+- macro `#define ID_TFP1`
+- macro `#define ID_TIMG`
+- macro `#define ID_TOPC`
+- macro `#define ID_TREF`
+- macro `#define ID_TSIZ`
+- macro `#define ID_TTEX`
+- macro `#define ID_TVAL`
+- macro `#define ID_TVEL`
+- macro `#define ID_VDIF`
+- macro `#define ID_VLUM`
+- macro `#define ID_VSPC`
+
+## neo/renderer/Model_lwo.h
+
+- typedef `typedef struct st_lwCParam lwCParam`
+- typedef `typedef struct st_lwClip lwClip`
+- typedef `typedef struct st_lwClipAnim lwClipAnim`
+- typedef `typedef struct st_lwClipCycle lwClipCycle`
+- typedef `typedef struct st_lwClipSeq lwClipSeq`
+- typedef `typedef struct st_lwClipStill lwClipStill` clips
+- typedef `typedef struct st_lwClipXRef lwClipXRef`
+- typedef `typedef struct st_lwEParam lwEParam` values that can be enveloped
+- typedef `typedef struct st_lwEnvelope lwEnvelope`
+- typedef `typedef struct st_lwGlow Glow` surfaces
+- typedef `typedef struct st_lwGradKey lwGradKey`
+- typedef `typedef struct st_lwGradient lwGradient`
+- typedef `typedef struct st_lwImageMap lwImageMap`
+- typedef `typedef struct st_lwKey lwKey` envelopes
+- typedef `typedef struct st_lwLayer lwLayer` geometry layers
+- typedef `typedef struct st_lwLine lwLine`
+- typedef `typedef struct st_lwNode lwNode` generic linked list
+- typedef `typedef struct st_lwObject lwObject` an object
+- typedef `typedef struct st_lwPlugin lwPlugin` plug-in reference
+- typedef `typedef struct st_lwPoint lwPoint` points and polygons
+- typedef `typedef struct st_lwPointList lwPointList`
+- typedef `typedef struct st_lwPolVert lwPolVert`
+- typedef `typedef struct st_lwPolygon lwPolygon`
+- typedef `typedef struct st_lwPolygonList lwPolygonList`
+- typedef `typedef struct st_lwProcedural lwProcedural`
+- typedef `typedef struct st_lwRMap lwRMap`
+- typedef `typedef struct st_lwSurface lwSurface`
+- typedef `typedef struct st_lwTMap lwTMap` textures
+- typedef `typedef struct st_lwTParam lwTParam` values that can be textured
+- typedef `typedef struct st_lwTagList lwTagList` tag strings
+- typedef `typedef struct st_lwTexture lwTexture`
+- typedef `typedef struct st_lwVMap lwVMap` vertex maps
+- typedef `typedef struct st_lwVMapPt lwVMapPt`
+- typedef `typedef struct st_lwVParam lwVParam`
+- function `float lwEvalEnvelope( lwEnvelope *env, float time )`
+- macro `#define BEH_CONSTANT`
+- macro `#define BEH_LINEAR`
+- macro `#define BEH_OFFSET`
+- macro `#define BEH_OSCILLATE`
+- macro `#define BEH_REPEAT`
+- macro `#define BEH_RESET`
+- macro `#define ID_AAST`
+- macro `#define ID_ADTR`
+- macro `#define ID_ALPH`
+- macro `#define ID_ANIM` clips
+- macro `#define ID_AVAL`
+- macro `#define ID_AXIS` texture coordinates
+- macro `#define ID_BBOX`
+- macro `#define ID_BEZ2`
+- macro `#define ID_BEZI`
+- macro `#define ID_BLOK`
+- macro `#define ID_BONE`
+- macro `#define ID_BRIT`
+- macro `#define ID_BUMP`
+- macro `#define ID_CHAN` texture layer
+- macro `#define ID_CLIP`
+- macro `#define ID_CLRF`
+- macro `#define ID_CLRH`
+- macro `#define ID_CNTR` texture coordinates
+- macro `#define ID_COLR` procedural
+- macro `#define ID_CONT`
+- macro `#define ID_CSYS`
+- macro `#define ID_CURV` polygon types
+- macro `#define ID_DATA` shader
+- macro `#define ID_DESC`
+- macro `#define ID_DIFF` surfaces
+- macro `#define ID_ENAB`
+- macro `#define ID_ENVL`
+- macro `#define ID_ETPS`
+- macro `#define ID_FACE` polygon types
+- macro `#define ID_FALL`
+- macro `#define ID_FKEY`
+- macro `#define ID_FLAG`
+- macro `#define ID_FORM`
+- macro `#define ID_FTPS`
+- macro `#define ID_FUNC`
+- macro `#define ID_GAMM`
+- macro `#define ID_GLOS`
+- macro `#define ID_GRAD` gradient
+- macro `#define ID_GREN` gradient
+- macro `#define ID_GRPT`
+- macro `#define ID_GRST` gradient
+- macro `#define ID_GVAL`
+- macro `#define ID_HERM`
+- macro `#define ID_HUE`
+- macro `#define ID_ICON`
+- macro `#define ID_IFLT`
+- macro `#define ID_IKEY`
+- macro `#define ID_IMAG` image map
+- macro `#define ID_IMAP` image map
+- macro `#define ID_INAM`
+- macro `#define ID_ISEQ` clips
+- macro `#define ID_ITPS`
+- macro `#define ID_KEY` envelopes
+- macro `#define ID_LAYR` top-level chunks
+- macro `#define ID_LINE`
+- macro `#define ID_LSIZ`
+- macro `#define ID_LUMI` surfaces
+- macro `#define ID_LWO2`
+- macro `#define ID_LWOB`
+- macro `#define ID_MBAL`
+- macro `#define ID_NAME` texture layer
+- macro `#define ID_NEGA`
+- macro `#define ID_OPAC`
+- macro `#define ID_OREF`
+- macro `#define ID_PART` polygon tags
+- macro `#define ID_PFLT`
+- macro `#define ID_PIXB`
+- macro `#define ID_PNAM`
+- macro `#define ID_PNTS` top-level chunks
+- macro `#define ID_POLS`
+- macro `#define ID_POST` envelopes
+- macro `#define ID_PRE` envelopes
+- macro `#define ID_PROC` procedural
+- macro `#define ID_PROJ`
+- macro `#define ID_PTAG`
+- macro `#define ID_PTCH` polygon types
+- macro `#define ID_REFL`
+- macro `#define ID_RFOP`
+- macro `#define ID_RIMG`
+- macro `#define ID_RIND`
+- macro `#define ID_ROTA`
+- macro `#define ID_RSAN`
+- macro `#define ID_SATR`
+- macro `#define ID_SHDR` shader
+- macro `#define ID_SHRP`
+- macro `#define ID_SIDE`
+- macro `#define ID_SIZE`
+- macro `#define ID_SMAN`
+- macro `#define ID_SMGP` polygon tags
+- macro `#define ID_SPAN`
+- macro `#define ID_SPEC`
+- macro `#define ID_STCC`
+- macro `#define ID_STCK`
+- macro `#define ID_STEP`
+- macro `#define ID_STIL` clips
+- macro `#define ID_SURF` polygon tags
+- macro `#define ID_TAGS` top-level chunks
+- macro `#define ID_TAMP`
+- macro `#define ID_TCB`
+- macro `#define ID_TEXT`
+- macro `#define ID_TIME`
+- macro `#define ID_TIMG`
+- macro `#define ID_TMAP` texture coordinates
+- macro `#define ID_TRAN`
+- macro `#define ID_TRNL`
+- macro `#define ID_TROP`
+- macro `#define ID_TYPE` texture layer
+- macro `#define ID_VALU` procedural
+- macro `#define ID_VMAD`
+- macro `#define ID_VMAP`
+- macro `#define ID_WRAP` image map
+- macro `#define ID_WRPH`
+- macro `#define ID_WRPW`
+- macro `#define ID_XREF`
+- macro `#define LWID_(a,b,c,d)` chunk and subchunk IDs
+- macro `#define PROJ_CUBIC`
+- macro `#define PROJ_CYLINDRICAL`
+- macro `#define PROJ_FRONT`
+- macro `#define PROJ_PLANAR`
+- macro `#define PROJ_SPHERICAL`
+- macro `#define WRAP_EDGE`
+- macro `#define WRAP_MIRROR`
+- macro `#define WRAP_NONE`
+- macro `#define WRAP_REPEAT`
+- macro `#define vecangle( a, b )`
+- struct `struct st_lwCParam`
+- member `float[3] st_lwCParam::rgb`
+- member `int st_lwCParam::eindex`
+- member `lwTexture *st_lwCParam::tex`
+- struct `struct st_lwClip`
+- member `float st_lwClip::duration`
+- member `float st_lwClip::frame_rate`
+- member `float st_lwClip::start_time`
+- member `int st_lwClip::index`
+- member `int st_lwClip::negative`
+- member `int st_lwClip::nifilters` lwPlugin *ifilter; linked list of image filters
+- member `int st_lwClip::npfilters` lwPlugin *pfilter; linked list of pixel filters
+- member `lwClipAnim st_lwClip::anim`
+- member `lwClipCycle st_lwClip::cycle`
+- member `lwClipSeq st_lwClip::seq`
+- member `lwClipStill st_lwClip::still`
+- member `lwClipXRef st_lwClip::xref`
+- member `lwEParam st_lwClip::brightness`
+- member `lwEParam st_lwClip::contrast`
+- member `lwEParam st_lwClip::gamma`
+- member `lwEParam st_lwClip::hue`
+- member `lwEParam st_lwClip::saturation`
+- member `lwPlugin *st_lwClip::ifilter`
+- member `lwPlugin *st_lwClip::pfilter`
+- member `struct st_lwClip *st_lwClip::next`
+- member `struct st_lwClip *st_lwClip::prev`
+- member `union (unnamed union at /home/user/chk/neo/renderer/Model_lwo.h:302:4) st_lwClip::source` unsigned int type; ID_STIL, ID_ISEQ, etc.
+- member `unsigned int st_lwClip::type`
+- struct `struct st_lwClipAnim`
+- member `char *st_lwClipAnim::name`
+- member `char *st_lwClipAnim::server`
+- member `void *st_lwClipAnim::data` char *server; anim loader plug-in
+- struct `struct st_lwClipCycle`
+- member `char *st_lwClipCycle::name`
+- member `int st_lwClipCycle::hi`
+- member `int st_lwClipCycle::lo`
+- struct `struct st_lwClipSeq`
+- member `char *st_lwClipSeq::prefix`
+- member `char *st_lwClipSeq::suffix` char *prefix; filename before sequence digits
+- member `int st_lwClipSeq::digits` char *suffix; after digits, e.g. extensions
+- member `int st_lwClipSeq::end`
+- member `int st_lwClipSeq::flags`
+- member `int st_lwClipSeq::offset`
+- member `int st_lwClipSeq::start`
+- struct `struct st_lwClipStill` clips
+- member `char *st_lwClipStill::name`
+- struct `struct st_lwClipXRef`
+- member `char *st_lwClipXRef::string`
+- member `int st_lwClipXRef::index`
+- member `struct st_lwClip *st_lwClipXRef::clip`
+- struct `struct st_lwEParam` values that can be enveloped
+- member `float st_lwEParam::val`
+- member `int st_lwEParam::eindex`
+- struct `struct st_lwEnvelope`
+- member `char *st_lwEnvelope::name`
+- member `int st_lwEnvelope::index`
+- member `int st_lwEnvelope::ncfilters` lwPlugin *cfilter; linked list of channel filters
+- member `int st_lwEnvelope::nkeys` lwKey *key; linked list of keys
+- member `int st_lwEnvelope::type`
+- member `int[2] st_lwEnvelope::behavior`
+- member `lwKey *st_lwEnvelope::key`
+- member `lwPlugin *st_lwEnvelope::cfilter` int behavior[ 2 ]; pre and post (extrapolation)
+- member `struct st_lwEnvelope *st_lwEnvelope::next`
+- member `struct st_lwEnvelope *st_lwEnvelope::prev`
+- struct `struct st_lwGlow` surfaces
+- member `lwEParam st_lwGlow::intensity`
+- member `lwEParam st_lwGlow::size`
+- member `short st_lwGlow::enabled`
+- member `short st_lwGlow::type`
+- struct `struct st_lwGradKey`
+- member `float st_lwGradKey::value`
+- member `float[4] st_lwGradKey::rgba`
+- member `struct st_lwGradKey *st_lwGradKey::next`
+- member `struct st_lwGradKey *st_lwGradKey::prev`
+- struct `struct st_lwGradient`
+- member `char *st_lwGradient::itemname`
+- member `char *st_lwGradient::paramname`
+- member `float st_lwGradient::end`
+- member `float st_lwGradient::start`
+- member `int st_lwGradient::repeat`
+- member `lwGradKey *st_lwGradient::key`
+- member `short *st_lwGradient::ikey` lwGradKey *key; array of gradient keys
+- struct `struct st_lwImageMap`
+- member `char *st_lwImageMap::vmap_name`
+- member `float st_lwImageMap::aa_strength`
+- member `int st_lwImageMap::aas_flags`
+- member `int st_lwImageMap::axis`
+- member `int st_lwImageMap::cindex`
+- member `int st_lwImageMap::pblend`
+- member `int st_lwImageMap::projection`
+- member `int st_lwImageMap::wraph_type`
+- member `int st_lwImageMap::wrapw_type`
+- member `lwEParam st_lwImageMap::amplitude`
+- member `lwEParam st_lwImageMap::stck`
+- member `lwEParam st_lwImageMap::wraph`
+- member `lwEParam st_lwImageMap::wrapw`
+- struct `struct st_lwKey` envelopes
+- member `float st_lwKey::bias`
+- member `float st_lwKey::continuity`
+- member `float st_lwKey::tension` unsigned int shape; ID_TCB, ID_BEZ2, etc.
+- member `float st_lwKey::time`
+- member `float st_lwKey::value`
+- member `float[4] st_lwKey::param`
+- member `struct st_lwKey *st_lwKey::next`
+- member `struct st_lwKey *st_lwKey::prev`
+- member `unsigned int st_lwKey::shape`
+- struct `struct st_lwLayer` geometry layers
+- member `char *st_lwLayer::name`
+- member `float[3] st_lwLayer::pivot`
+- member `float[6] st_lwLayer::bbox`
+- member `int st_lwLayer::flags`
+- member `int st_lwLayer::index`
+- member `int st_lwLayer::nvmaps`
+- member `int st_lwLayer::parent`
+- member `lwPointList st_lwLayer::point`
+- member `lwPolygonList st_lwLayer::polygon`
+- member `lwVMap *st_lwLayer::vmap`
+- member `struct st_lwLayer *st_lwLayer::next`
+- member `struct st_lwLayer *st_lwLayer::prev`
+- struct `struct st_lwLine`
+- member `lwEParam st_lwLine::size`
+- member `short st_lwLine::enabled`
+- member `unsigned short st_lwLine::flags`
+- struct `struct st_lwNode` generic linked list
+- member `struct st_lwNode *st_lwNode::next`
+- member `struct st_lwNode *st_lwNode::prev`
+- member `void *st_lwNode::data`
+- struct `struct st_lwObject` an object
+- member `int st_lwObject::nclips`
+- member `int st_lwObject::nenvs`
+- member `int st_lwObject::nlayers`
+- member `int st_lwObject::nsurfs`
+- member `lwClip *st_lwObject::clip` lwEnvelope * env; linked list of envelopes
+- member `lwEnvelope *st_lwObject::env` lwLayer * layer; linked list of layers
+- member `lwLayer *st_lwObject::layer`
+- member `lwSurface *st_lwObject::surf` lwClip * clip; linked list of clips
+- member `lwTagList st_lwObject::taglist` lwSurface * surf; linked list of surfaces
+- member `time_t st_lwObject::timeStamp`
+- struct `struct st_lwPlugin` plug-in reference
+- member `char *st_lwPlugin::name`
+- member `char *st_lwPlugin::ord`
+- member `int st_lwPlugin::flags`
+- member `struct st_lwPlugin *st_lwPlugin::next`
+- member `struct st_lwPlugin *st_lwPlugin::prev`
+- member `void *st_lwPlugin::data`
+- struct `struct st_lwPoint` points and polygons
+- member `float[3] st_lwPoint::pos`
+- member `int *st_lwPoint::pol` int npols; number of polygons sharing the point
+- member `int st_lwPoint::npols`
+- member `int st_lwPoint::nvmaps` int *pol; array of polygon indexes
+- member `lwVMapPt *st_lwPoint::vm`
+- struct `struct st_lwPointList`
+- member `int st_lwPointList::count`
+- member `int st_lwPointList::offset`
+- member `lwPoint *st_lwPointList::pt` int offset; only used during reading
+- struct `struct st_lwPolVert`
+- member `float[3] st_lwPolVert::norm` int index; index into the point array
+- member `int st_lwPolVert::index`
+- member `int st_lwPolVert::nvmaps`
+- member `lwVMapPt *st_lwPolVert::vm`
+- struct `struct st_lwPolygon`
+- member `float[3] st_lwPolygon::norm`
+- member `int st_lwPolygon::flags` int smoothgrp; smoothing group
+- member `int st_lwPolygon::nverts`
+- member `int st_lwPolygon::part`
+- member `int st_lwPolygon::smoothgrp` int part; part index
+- member `lwPolVert *st_lwPolygon::v`
+- member `lwSurface *st_lwPolygon::surf`
+- member `unsigned int st_lwPolygon::type`
+- struct `struct st_lwPolygonList`
+- member `int st_lwPolygonList::count`
+- member `int st_lwPolygonList::offset`
+- member `int st_lwPolygonList::vcount` int offset; only used during reading
+- member `int st_lwPolygonList::voffset` int vcount; total number of vertices
+- member `lwPolygon *st_lwPolygonList::pol` int voffset; only used during reading
+- struct `struct st_lwProcedural`
+- member `char *st_lwProcedural::name`
+- member `float[3] st_lwProcedural::value`
+- member `int st_lwProcedural::axis`
+- member `void *st_lwProcedural::data`
+- struct `struct st_lwRMap`
+- member `float st_lwRMap::seam_angle`
+- member `int st_lwRMap::cindex`
+- member `int st_lwRMap::options`
+- member `lwTParam st_lwRMap::val`
+- struct `struct st_lwSurface`
+- member `char *st_lwSurface::name`
+- member `char *st_lwSurface::srcname`
+- member `float st_lwSurface::alpha`
+- member `float st_lwSurface::smooth`
+- member `int st_lwSurface::alpha_mode`
+- member `int st_lwSurface::nshaders` lwPlugin *shader; linked list of shaders
+- member `int st_lwSurface::sideflags`
+- member `lwCParam st_lwSurface::color`
+- member `lwEParam st_lwSurface::add_trans`
+- member `lwEParam st_lwSurface::color_filter`
+- member `lwEParam st_lwSurface::color_hilite`
+- member `lwEParam st_lwSurface::dif_sharp`
+- member `lwEParam st_lwSurface::glow`
+- member `lwLine st_lwSurface::line`
+- member `lwPlugin *st_lwSurface::shader`
+- member `lwRMap st_lwSurface::reflection`
+- member `lwRMap st_lwSurface::transparency`
+- member `lwTParam st_lwSurface::bump`
+- member `lwTParam st_lwSurface::diffuse`
+- member `lwTParam st_lwSurface::eta`
+- member `lwTParam st_lwSurface::glossiness`
+- member `lwTParam st_lwSurface::luminosity`
+- member `lwTParam st_lwSurface::specularity`
+- member `lwTParam st_lwSurface::translucency`
+- member `struct st_lwSurface *st_lwSurface::next`
+- member `struct st_lwSurface *st_lwSurface::prev`
+- struct `struct st_lwTMap` textures
+- member `char *st_lwTMap::ref_object`
+- member `int st_lwTMap::coord_sys`
+- member `int st_lwTMap::fall_type`
+- member `lwVParam st_lwTMap::center`
+- member `lwVParam st_lwTMap::falloff`
+- member `lwVParam st_lwTMap::rotate`
+- member `lwVParam st_lwTMap::size`
+- struct `struct st_lwTParam` values that can be textured
+- member `float st_lwTParam::val`
+- member `int st_lwTParam::eindex`
+- member `lwTexture *st_lwTParam::tex`
+- struct `struct st_lwTagList` tag strings
+- member `char **st_lwTagList::tag` int offset; only used during reading
+- member `int st_lwTagList::count`
+- member `int st_lwTagList::offset`
+- struct `struct st_lwTexture`
+- member `char *st_lwTexture::ord`
+- member `lwEParam st_lwTexture::opacity`
+- member `lwGradient st_lwTexture::grad`
+- member `lwImageMap st_lwTexture::imap`
+- member `lwProcedural st_lwTexture::proc`
+- member `lwTMap st_lwTexture::tmap`
+- member `short st_lwTexture::axis`
+- member `short st_lwTexture::enabled`
+- member `short st_lwTexture::negative`
+- member `short st_lwTexture::opac_type`
+- member `struct st_lwTexture *st_lwTexture::next`
+- member `struct st_lwTexture *st_lwTexture::prev`
+- member `union (unnamed union at /home/user/chk/neo/renderer/Model_lwo.h:397:4) st_lwTexture::param`
+- member `unsigned int st_lwTexture::chan`
+- member `unsigned int st_lwTexture::type`
+- struct `struct st_lwVMap` vertex maps
+- member `char *st_lwVMap::name`
+- member `float **st_lwVMap::val` int *pindex; array of polygon indexes
+- member `int *st_lwVMap::pindex` int *vindex; array of point indexes
+- member `int *st_lwVMap::vindex`
+- member `int st_lwVMap::dim`
+- member `int st_lwVMap::nverts`
+- member `int st_lwVMap::offset` added by duffy
+- member `int st_lwVMap::perpoly`
+- member `struct st_lwVMap *st_lwVMap::next`
+- member `struct st_lwVMap *st_lwVMap::prev`
+- member `unsigned int st_lwVMap::type`
+- struct `struct st_lwVMapPt`
+- member `int st_lwVMapPt::index`
+- member `lwVMap *st_lwVMapPt::vmap`
+- struct `struct st_lwVParam`
+- member `float[3] st_lwVParam::val`
+- member `int st_lwVParam::eindex`
+
+## neo/renderer/Model_ma.cpp
+
+- typedef `typedef struct ma_t ma_t` working variables used during parsing
+- function `bool IsNodeComplete( idToken &token )`
+- function `bool MA_ParseAttribHeader( idParser &parser, maAttribHeader_t *header )`
+- function `bool MA_ParseColor( idParser &parser, maAttribHeader_t *header )`
+- function `bool MA_ParseConnectAttr( idParser &parser )`
+- function `bool MA_ParseEdge( idParser &parser, maAttribHeader_t *header )`
+- function `bool MA_ParseFace( idParser &parser, maAttribHeader_t *header )`
+- function `bool MA_ParseHeaderIndex( maAttribHeader_t *header, int &minIndex, int &maxIndex, const char *headerType, const char *skipString )`
+- function `bool MA_ParseNormal( idParser &parser, maAttribHeader_t *header )`
+- function `bool MA_ParseTVert( idParser &parser, maAttribHeader_t *header )`
+- function `bool MA_ParseTransform( idParser &parser )`
+- function `bool MA_ParseVertex( idParser &parser, maAttribHeader_t *header )`
+- function `bool MA_ParseVertexTransforms( idParser &parser, maAttribHeader_t *header )`
+- function `bool MA_QuickIsVertShared( int faceIndex, int vertIndex )` Quick check to see if the vert participates in a shared normal
+- function `bool MA_ReadVec3( idParser &parser, idVec3 &vec )`
+- function `int MA_AddMaterial( const char *materialName )`
+- function `maModel_t *MA_Load( const char *fileName )`
+- function `maModel_t *MA_Parse( const char *buffer, const char *filename, bool verbose )`
+- function `static void MA_SkipFloat3Type( idParser &parser )` Skips the optional: -type "float3"
+- function `void MA_ApplyTransformation( maModel_t *model )`
+- function `void MA_BuildAxisRotation( idMat4 &mat, float ang, int axis )`
+- function `void MA_BuildScale( idMat4 &mat, float x, float y, float z )`
+- function `void MA_Free( maModel_t *ma )`
+- function `void MA_GetSharedFace( int faceIndex, int vertIndex, int &sharedFace, int &sharedVert )`
+- function `void MA_ParseCreateNode( idParser &parser )`
+- function `void MA_ParseFileNode( idParser &parser )`
+- function `void MA_ParseMaterialNode( idParser &parser )`
+- function `void MA_ParseMesh( idParser &parser )`
+- function `void MA_ParseNodeHeader( idParser &parser, maNodeHeader_t *header )`
+- variable `static ma_t maGlobal`
+- struct `struct ma_t` working variables used during parsing
+- member `bool ma_t::verbose`
+- member `maModel_t *ma_t::model`
+- member `maObject_t *ma_t::currentObject`
+
+## neo/renderer/Model_ma.h
+
+- typedef `typedef struct maAttribHeader_t maAttribHeader_t`
+- typedef `typedef struct maFace_t maFace_t`
+- typedef `typedef struct maFileNode_t maFileNode_t`
+- typedef `typedef struct maMaterialNode_s maMaterialNode_t`
+- typedef `typedef struct maMaterial_t maMaterial_t`
+- typedef `typedef struct maMesh_t maMesh_t`
+- typedef `typedef struct maModel_s maModel_t`
+- typedef `typedef struct maNodeHeader_t maNodeHeader_t` MA loader. (Maya Ascii Format)
+- typedef `typedef struct maObject_t maObject_t`
+- typedef `typedef struct maTransform_s maTransform_t`
+- struct `struct maAttribHeader_t`
+- member `char[128] maAttribHeader_t::name`
+- member `int maAttribHeader_t::size`
+- struct `struct maFace_t`
+- member `idVec3[3] maFace_t::vertexNormals`
+- member `int[3] maFace_t::edge`
+- member `int[3] maFace_t::tVertexNum`
+- member `int[3] maFace_t::vertexColors`
+- member `int[3] maFace_t::vertexNum`
+- struct `struct maFileNode_t`
+- member `char[1024] maFileNode_t::path`
+- member `char[128] maFileNode_t::name`
+- struct `struct maMaterialNode_s`
+- member `char[128] maMaterialNode_s::name`
+- member `maFileNode_t *maMaterialNode_s::file`
+- member `maMaterialNode_s *maMaterialNode_s::child`
+- struct `struct maMaterial_t`
+- member `char[128] maMaterial_t::name`
+- member `float maMaterial_t::angle` in clockwise radians
+- member `float maMaterial_t::uOffset` max lets you offset by material without changing texCoords
+- member `float maMaterial_t::uTiling` multiply tex coords by this
+- member `float maMaterial_t::vOffset` max lets you offset by material without changing texCoords
+- member `float maMaterial_t::vTiling` multiply tex coords by this
+- struct `struct maMesh_t`
+- member `bool maMesh_t::normalsParsed`
+- member `byte *maMesh_t::colors`
+- member `idVec2 *maMesh_t::tvertexes`
+- member `idVec3 *maMesh_t::edges`
+- member `idVec3 *maMesh_t::normals`
+- member `idVec3 *maMesh_t::vertexes`
+- member `idVec4 *maMesh_t::vertTransforms`
+- member `int maMesh_t::nextNormal`
+- member `int maMesh_t::nextVertTransformIndex`
+- member `int maMesh_t::numColors` Colors
+- member `int maMesh_t::numEdges` Edges
+- member `int maMesh_t::numFaces` Faces
+- member `int maMesh_t::numNormals` Normals
+- member `int maMesh_t::numTVertexes` Texture Coordinates
+- member `int maMesh_t::numVertTransforms`
+- member `int maMesh_t::numVertexes` Verts
+- member `maFace_t *maMesh_t::faces`
+- member `maTransform_t *maMesh_t::transform` Transform to be applied
+- struct `struct maModel_s`
+- member `idHashTable<maFileNode_t *> maModel_s::fileNodes` Material Resolution
+- member `idHashTable<maMaterialNode_t *> maModel_s::materialNodes`
+- member `idHashTable<maTransform_t *> maModel_s::transforms`
+- member `idList<maMaterial_t *> maModel_s::materials`
+- member `idList<maObject_t *> maModel_s::objects`
+- member `time_t maModel_s::timeStamp`
+- struct `struct maNodeHeader_t` MA loader. (Maya Ascii Format)
+- member `char[128] maNodeHeader_t::name`
+- member `char[128] maNodeHeader_t::parent`
+- struct `struct maObject_t`
+- member `char[128] maObject_t::materialName`
+- member `char[128] maObject_t::name`
+- member `int maObject_t::materialRef`
+- member `maMesh_t maObject_t::mesh`
+- struct `struct maTransform_s`
+- member `idVec3 maTransform_s::rotate`
+- member `idVec3 maTransform_s::scale`
+- member `idVec3 maTransform_s::translate`
+- member `maTransform_s *maTransform_s::parent`
+
+## neo/renderer/Model_md3.cpp
+
+- macro `#define LL(x)`
+- method `idRenderModelMD3::idRenderModelMD3( void )` DG: added constructor to make sure all members are initialized
+- method `idRenderModelMD3::~idRenderModelMD3( void )` DG: added destructor to clean up the newly added silInfos (and md3 which used to leak)
+- method `struct silInfo_t idRenderModelMD3::BuildSilInfo( struct md3Surface_s *surf )`
+- method `virtual dynamicModel_t idRenderModelMD3::IsDynamicModel( void ) const`
+- method `virtual idBounds idRenderModelMD3::Bounds( const struct renderEntity_s *ent ) const`
+- method `virtual idRenderModel *idRenderModelMD3::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
+- method `virtual void idRenderModelMD3::InitFromFile( const char *fileName )`
+- method `void idRenderModelMD3::LerpMeshVertexes( srfTriangles_t *tri, const struct md3Surface_s *surf, const float backlerp, const int frame, const int oldframe ) const`
+
+## neo/renderer/Model_md3.h
+
+- typedef `typedef struct md3Frame_s md3Frame_t`
+- typedef `typedef struct md3Header_s md3Header_t`
+- typedef `typedef struct md3Shader_t md3Shader_t`
+- typedef `typedef struct md3St_t md3St_t`
+- typedef `typedef struct md3Surface_s md3Surface_t` CHUNK SIZE header sizeof( md3Surface_t ) shaders sizeof( md3Shader_t ) * numShaders triangles[0] sizeof( md3Triangle_t ) * numTriangles st sizeof( md3St_t ) * numVerts XyzNormals sizeof( md3XyzNormal_t ) * numVerts * numFrames
+- typedef `typedef struct md3Tag_s md3Tag_t`
+- typedef `typedef struct md3Triangle_t md3Triangle_t`
+- typedef `typedef struct md3XyzNormal_t md3XyzNormal_t`
+- macro `#define MAX_MD3PATH` from quake3
+- macro `#define MD3_IDENT` .MD3 triangle model file format Private structures used by the MD3 loader.
+- macro `#define MD3_MAX_FRAMES` per model
+- macro `#define MD3_MAX_LODS` limits
+- macro `#define MD3_MAX_SHADERS` per surface
+- macro `#define MD3_MAX_SURFACES` per model
+- macro `#define MD3_MAX_TAGS` per frame
+- macro `#define MD3_MAX_TRIANGLES` per surface
+- macro `#define MD3_MAX_VERTS` per surface
+- macro `#define MD3_VERSION` .MD3 triangle model file format Private structures used by the MD3 loader.
+- macro `#define MD3_XYZ_SCALE` vertex scales
+- macro `#define SHADER_MAX_INDEXES`
+- macro `#define SHADER_MAX_VERTEXES` surface geometry should not exceed these limits
+- struct `struct md3Frame_s`
+- member `char[16] md3Frame_s::name`
+- member `float md3Frame_s::radius`
+- member `idVec3 md3Frame_s::localOrigin`
+- member `idVec3[2] md3Frame_s::bounds`
+- struct `struct md3Header_s`
+- member `char[64] md3Header_s::name` model name
+- member `int md3Header_s::flags`
+- member `int md3Header_s::ident`
+- member `int md3Header_s::numFrames`
+- member `int md3Header_s::numSkins`
+- member `int md3Header_s::numSurfaces`
+- member `int md3Header_s::numTags`
+- member `int md3Header_s::ofsEnd` end of file
+- member `int md3Header_s::ofsFrames` offset for first frame
+- member `int md3Header_s::ofsSurfaces` first surface, others follow
+- member `int md3Header_s::ofsTags` numFrames * numTags
+- member `int md3Header_s::version`
+- struct `struct md3Shader_t`
+- member `char[64] md3Shader_t::name`
+- member `int md3Shader_t::shaderIndex` const idMaterial * shader; // for in-game use DG: can't use a pointer, that breaks on 64bit!
+- struct `struct md3St_t`
+- member `float[2] md3St_t::st`
+- struct `struct md3Surface_s` md3Surface_t CHUNK SIZE header sizeof( md3Surface_t ) shaders sizeof( md3Shader_t ) * numShaders triangles[0] sizeof( md3Triangle_t ) * numTriangles st sizeof( md3St_t ) * numVerts XyzNormals sizeof( md3XyzNormal_t ) * numVerts * numFrames
+- member `char[64] md3Surface_s::name` polyset name
+- member `int md3Surface_s::flags`
+- member `int md3Surface_s::ident`
+- member `int md3Surface_s::numFrames` all surfaces in a model should have the same
+- member `int md3Surface_s::numShaders` all surfaces in a model should have the same
+- member `int md3Surface_s::numTriangles`
+- member `int md3Surface_s::numVerts`
+- member `int md3Surface_s::ofsEnd` next surface follows
+- member `int md3Surface_s::ofsShaders` offset from start of md3Surface_t
+- member `int md3Surface_s::ofsSt` texture coords are common for all frames
+- member `int md3Surface_s::ofsTriangles`
+- member `int md3Surface_s::ofsXyzNormals` numVerts * numFrames
+- struct `struct md3Tag_s`
+- member `char[64] md3Tag_s::name` tag name
+- member `idVec3 md3Tag_s::origin`
+- member `idVec3[3] md3Tag_s::axis`
+- struct `struct md3Triangle_t`
+- member `int[3] md3Triangle_t::indexes`
+- struct `struct md3XyzNormal_t`
+- member `short md3XyzNormal_t::normal`
+- member `short[3] md3XyzNormal_t::xyz`
+
+## neo/renderer/Model_md5.cpp
+
+- typedef `typedef struct md5SkinBatch_t md5SkinBatch_t` while the batch is open, InstantiateDynamicModel() only allocates and queues its meshes. One job list then skins the meshes of every monster in view, so the cores share a crowd evenly instead of taking turns monster by monster. The snapshots have no vertexes and no bounds before the batch ends.
+- typedef `typedef struct md5SkinJob_s md5SkinJob_t`
+- typedef `typedef struct vertexWeight_s vertexWeight_t`
+- function `void R_MD5_BeginSkinBatch( void )` Parallel Monsters (Model_md5.cpp)
+- function `void R_MD5_EndSkinBatch( void )`
+- function `void R_MD5_QueueSkinning( bool queue )` The batch is only open around the calls whose snapshots wait for R_MD5_EndSkinBatch(). An entity callback can instantiate a model for the game, which needs its vertexes at once and may free the model before the batch runs.
+- variable `static const char *MD5_SnapshotName`
+- variable `static int c_numVerts` idMD5Mesh
+- variable `static int c_numWeightJoints`
+- variable `static int c_numWeights`
+- variable `static md5SkinBatch_t md5Batch`
+- cvar `r_jobsSkinningMinVerts "1500"` with com_jobs 1: minimum number of deformed vertexes of an MD5 model with several meshes before its meshes are skinned in parallel on job threads. 0 = never use jobs for skinning
+- method `idBounds idMD5Mesh::CalcBounds( const idJointMat *joints )`
+- method `idMD5Mesh::idMD5Mesh( void )`
+- method `idMD5Mesh::~idMD5Mesh( void )`
+- method `int idMD5Mesh::NearestJoint( int a, int b, int c ) const`
+- method `int idMD5Mesh::NumTris( void ) const`
+- method `int idMD5Mesh::NumVerts( void ) const`
+- method `int idMD5Mesh::NumWeights( void ) const`
+- method `static void idMD5Mesh::SkinSurfacesJob( void *data, int begin, int end )` The compute half. Every job owns its srfTriangles_t; the mesh, deformInfo and joints are only read, so jobs never write shared memory.
+- method `void idMD5Mesh::BuildDeformInfo( const idList<int> &tris, const idJointMat *joints )` IQM Models
+- method `void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints )`
+- method `void idMD5Mesh::PrepareSkinJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents, struct md5SkinJob_s &job )` The serial half of posing a mesh: everything that allocates memory or updates shared counters. That includes the face planes R_DeriveTangents() would otherwise allocate on the job thread.
+- method `void idMD5Mesh::TransformScaledVerts( idDrawVert *verts, const idJointMat *joints, float scale )` Special transform to make the mesh seem fat or skinny. May be used for zombie deaths
+- method `void idMD5Mesh::TransformVerts( idDrawVert *verts, const idJointMat *joints )`
+- method `bool idRenderModelMD5::TracePose( const struct renderEntity_s *ent, const idVec3 &start, const idVec3 &end, const float radius, struct localTrace_s &hit, const idMaterial *&hitShader, int &hitJoint ) const` The game's traces went against the snapshot that is drawn. A monster that moved since needs a new one, and the snapshot is rebuilt in place, so the first sight check of a tic waited until the render thread, and with it the graphics card and vsync, had finished the frame before. That undid the frame pipelining in every fight. The surfaces are the ones that InstantiateDynamicModel() makes and ...
+- method `int idRenderModelMD5::ParseSkeleton( idLexer &parser, idJointMat *&poseMat3 )` Returns the number of meshes that follow. poseMat3 gets a matrix per joint, to be freed with Mem_Free16().
+- method `virtual const char *idRenderModelMD5::GetJointName( jointHandle_t handle ) const`
+- method `virtual const idJointQuat *idRenderModelMD5::GetDefaultPose( void ) const`
+- method `virtual const idMD5Joint *idRenderModelMD5::GetJoints( void ) const`
+- method `virtual dynamicModel_t idRenderModelMD5::IsDynamicModel( void ) const`
+- method `virtual idBounds idRenderModelMD5::Bounds( const struct renderEntity_s *ent ) const` This calculates a rough bounds by using the joint radii without transforming all the points
+- method `virtual idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
+- method `virtual int idRenderModelMD5::GetSurfaceMask( const char *surfaceName ) const` MD5 bits are mesh indices, matched by the mesh material's name
+- method `virtual int idRenderModelMD5::Memory( void ) const`
+- method `virtual int idRenderModelMD5::NearestJoint( int surfaceNum, int a, int b, int c ) const`
+- method `virtual int idRenderModelMD5::NumJoints( void ) const`
+- method `virtual jointHandle_t idRenderModelMD5::GetJointHandle( const char *name ) const`
+- method `virtual void idRenderModelMD5::InitFromFile( const char *fileName )`
+- method `virtual void idRenderModelMD5::List( void ) const`
+- method `virtual void idRenderModelMD5::LoadModel( void )` used for initial loads, reloadModel, and reloading the data of purged models Upon exit, the model will absolutely be valid, but possibly as a default model
+- method `virtual void idRenderModelMD5::Print( void ) const`
+- method `virtual void idRenderModelMD5::PurgeModel( void )` frees all the data, but leaves the class around for dangling references, which can regenerate the data with LoadModel()
+- method `virtual void idRenderModelMD5::TouchData( void )` models that are already loaded at level start time will still touch their materials to make sure they are kept loaded
+- method `void idRenderModelMD5::CalculateBounds( const idJointMat *joints )`
+- method `void idRenderModelMD5::DrawJoints( const renderEntity_t *ent, const struct viewDef_s *view ) const`
+- method `void idRenderModelMD5::ParseJoint( idLexer &parser, idMD5Joint *joint, idJointQuat *defaultPose )`
+- method `void idRenderModelMD5::RestJoint( int joint, float[12] rows ) const` blood on a body is stored on the rest pose, see DecalVolumes.h in the space of the model
+- method `void idRenderModelMD5::RestMeshes( idList<struct decalRestMesh_s> &list ) const` The vertexes are worked out once per mesh, for the first body of its kind that is hit, and go with the deform info.
+- struct `struct md5SkinBatch_t` while the batch is open, InstantiateDynamicModel() only allocates and queues its meshes. One job list then skins the meshes of every monster in view, so the cores share a crowd evenly instead of taking turns monster by monster. The snapshots have no vertexes and no bounds before the batch ends.
+- member `bool md5SkinBatch_t::open`
+- member `idList<idRenderModelStatic *> md5SkinBatch_t::models` the snapshot each job belongs to
+- member `idList<md5SkinJob_t> md5SkinBatch_t::jobs`
+- struct `struct md5SkinJob_s`
+- member `bool md5SkinJob_s::deriveTangents`
+- member `const idJointMat *md5SkinJob_s::joints`
+- member `float md5SkinJob_s::skinScale`
+- member `idMD5Mesh *md5SkinJob_s::mesh`
+- member `srfTriangles_t *md5SkinJob_s::tri`
+- struct `struct vertexWeight_s`
+- member `float vertexWeight_s::jointWeight`
+- member `idVec3 vertexWeight_s::offset`
+- member `int vertexWeight_s::joint`
+- member `int vertexWeight_s::vert`
+
+## neo/renderer/Model_prt.cpp
+
+- variable `static const char *parametricParticle_SnapshotName`
+- method `float idRenderModelPrt::SofteningRadius( const int stage ) const` Return the max radius of the individual quads that make up this stage. Added for soft particles #3878.
+- method `idRenderModelPrt::idRenderModelPrt( void )`
+- method `virtual dynamicModel_t idRenderModelPrt::IsDynamicModel( void ) const`
+- method `virtual float idRenderModelPrt::DepthHack( void ) const`
+- method `virtual idBounds idRenderModelPrt::Bounds( const struct renderEntity_s *ent ) const`
+- method `virtual idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
+- method `virtual int idRenderModelPrt::Memory( void ) const`
+- method `virtual void idRenderModelPrt::InitFromFile( const char *fileName )`
+- method `virtual void idRenderModelPrt::TouchData( void )`
+- method `void idRenderModelPrt::SetSofteningRadii( void )` Calculate "depth" of each particle stage that represents a 3d volume, so the particle can be allowed to overdraw solid geometry by the right amount, and the particle "thickness" (visibility) can be adjusted by how much of it is visible in front of the background surface. "depth" is by default 0.8 of the particle radius, and particles less than 2 units in size won't be softened. The particles ...
+
+## neo/renderer/Model_sprite.cpp
+
+- variable `static const char *sprite_SnapshotName` A simple sprite model that always faces the view axis.
+- method `virtual bool idRenderModelSprite::IsLoaded( void ) const`
+- method `virtual dynamicModel_t idRenderModelSprite::IsDynamicModel( void ) const`
+- method `virtual idBounds idRenderModelSprite::Bounds( const struct renderEntity_s *ent ) const`
+- method `virtual idRenderModel *idRenderModelSprite::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
+
+## neo/renderer/PBRShading.h (ours)
+
+- macro `#define PBR_GLSL_BRDF` GLSL source of the direct lighting model, kept in one place so the stock interaction path (tr_pbr.cpp), clustered forward (tr_clustered.cpp), virtual texturing (VirtualTexture.cpp) and any later backend (Vulkan / SPIR-V) shade a PBR material the same way. Written in the common subset of GLSL 1.10 and GLSL 4.50: plain functions on floats and vectors, no texture lookups, no #version line, no ...
+
+## neo/renderer/ReliefMesh.cpp (ours)
+
+- enum `enum reliefEdgeKind_t`
+- enum `enum reliefPolyType_t` a vertex of a clipped network triangle
+- typedef `typedef enum reliefEdgeKind_t reliefEdgeKind_t`
+- typedef `typedef enum reliefPolyType_t reliefPolyType_t` a vertex of a clipped network triangle
+- typedef `typedef std::complex<float> reliefComplex_t`
+- typedef `typedef struct reliefComponent_t reliefComponent_t`
+- typedef `typedef struct reliefEdge_t reliefEdge_t`
+- typedef `typedef struct reliefPoint_t reliefPoint_t` a corner of a network triangle, in cells; not wrapped
+- typedef `typedef struct reliefPolyVert_t reliefPolyVert_t`
+- typedef `typedef struct reliefSegment_t reliefSegment_t`
+- typedef `typedef struct reliefTri_t reliefTri_t`
+- function `bool Relief_FieldFromHeights( const uint8_t *rgba, int width, int height, int size, reliefField_t &field )` heights from an RGBA image: the average of r, g and b. size is the largest cell count (a power of two)
+- function `bool Relief_FieldFromNormals( const uint8_t *rgba, int width, int height, int size, reliefField_t &field, bool atlas )` heights from an RGBA tangent space normal map in Doom 3's convention, by integrating its slopes atlas: unrelated parts of a model share the image. Heights can't be followed from one part to the next, so only shapes up to about a third of the image are kept; slower waves are errors that would tilt and bulge whole parts.
+- function `reliefResult_t Relief_BuildMesh( const reliefField_t &field, const reliefVert_t *verts, int numVerts, const int *indexes, int numIndexes, const reliefParms_t &parms, reliefMesh_t &out )`
+- function `static bool Overlap( const double[3][2] a, double signA, const double[3][2] b, double signB )`
+- function `static bool Relief_Quantize( const std::vector<float> &h, float outliers, reliefField_t &field )` 16 bit heights between the lowest and highest value, leaving out the given share of outliers at both ends (a few stray texels would push the whole surface away from its original plane)
+- function `static bool TrianglesOverlap( const rvec_t[3] a, const rvec_t &normal, const rvec_t[3] b )` Do two triangles cover a common area when seen along the first one's normal? Shared edges don't count.
+- function `static double Cross2( double ax, double ay, double bx, double by )`
+- function `static double EdgeDistance( const reliefTri_t &t, int k, double u, double v )` In cells, positive on the triangle's side
+- function `static double PolyArea( const reliefPolyVert_t *poly, int count )`
+- function `static double Relief_Wave( int i, int n )` Keep flat areas flat and outlines smooth.
+- function `static double SegmentDistance( const rvec_t &p, const reliefSegment_t &s )`
+- function `static int Relief_FieldSize( int width, int height, int size )`
+- function `static int UnionFind( std::vector<int> &parent, int i )`
+- function `static rvec_t Lerp( const rvec_t &a, const rvec_t &b, double t )`
+- function `static uint64_t PointKey( const reliefPoint_t &p )`
+- function `static uint64_t VertexKey( int kind, int owner, uint64_t extra )`
+- function `static void Barycentric( const reliefTri_t &t, double u, double v, double[3] w )`
+- function `static void Relief_FFT2D( std::vector<reliefComplex_t> &data, int n, bool inverse )` The result of the forward transform is transposed, the inverse one takes such a spectrum and turns it back
+- function `static void Relief_FFTGroups( float *data, int n, int count, bool inverse )` Transform whole rows at a time, the robust solver needs dozens of transforms. In place radix 2 FFT of n groups of "count" complex values, where neighbours of a group are transformed side by side.
+- function `static void Relief_Integrate( const std::vector<float> &gx, const std::vector<float> &gy, int n, bool atlas, bool staggered, std::vector<float> &out )` Heights whose slopes fit gx, gy (height per cell) best in the least squares sense, by a Fourier transform staggered: the slopes are the differences to the next cell, which is what a solver that measures them again needs
+- function `static void Relief_IntegrateRobust( const std::vector<float> &gx, const std::vector<float> &gy, int n, bool atlas, std::vector<float> &h )` Painted normal maps are not the slopes of any surface: a bevel is often missing on one side of a panel. Least squares spreads such an error over everything around it, which bends straight ribs and flat plates like melted wax. The sum of absolute errors instead of squared ones leaves the whole error at the few texels that cause it (split Bregman iterations, each one the same Fourier solve).
+- function `static void Relief_Resample( const std::vector<float> &src, int width, int height, int n, std::vector<float> &out )` Box filtered (or, for smaller sources, bilinear) resampling of a wrapping image with 1 float per texel
+- function `static void Relief_ResampleGrid( const std::vector<float> &src, int m, int n, std::vector<float> &out )` Catmull-Rom upsampling of a wrapping square grid by a power of 2; vertex x of the grid is at x / m for both sizes
+- function `static void Relief_SmoothContours( std::vector<float> &h, int n, int iterations )` Moves the height contours by their curvature, which takes the stairs that a coarse picture makes of a slanted or round edge out of it and leaves straight edges and the height of plateaus alone.
+- function `void Relief_BuildErrors( reliefField_t &field )` The network's vertexes are the middles of the longest edges ("hypotenuses") of its triangles. With step s = 1, 2, 4... size / 2 there are two kinds per step: edge vertex: one coordinate an odd multiple of s, the other a multiple of 2 s; its hypotenuse runs along the axis center vertex: both coordinates odd multiples of s; its hypotenuse is a diagonal Splitting a triangle at an edge vertex of ...
+- constant `EDGE_BORDER = 0` can't move
+- constant `EDGE_FLAT = 1` between two triangles of one chart
+- constant `EDGE_SMOOTH = 2` between two triangles of a curved surface
+- constant `KEY_CORNER = 3` keys of the vertex table: what a vertex is, not where it is, so neighbours share it exactly
+- constant `KEY_CROSS = 2` keys of the vertex table: what a vertex is, not where it is, so neighbours share it exactly
+- constant `KEY_ON_EDGE = 5` keys of the vertex table: what a vertex is, not where it is, so neighbours share it exactly
+- constant `KEY_POINT = 1` keys of the vertex table: what a vertex is, not where it is, so neighbours share it exactly
+- constant `KEY_SOURCE = 4` keys of the vertex table: what a vertex is, not where it is, so neighbours share it exactly
+- constant `PV_CORNER = 2` corner a of the surface triangle
+- constant `PV_CROSS = 1` edge a of the network triangle meets edge b of the surface triangle
+- constant `PV_POINT = 0` corner a of the network triangle
+- constant `const double CELL_EPSILON` texture coordinates are floats: this many cells are the same place
+- constant `const int MAX_POLY`
+- macro `#define AT( x, y )`
+- macro `#define CELL_KEY( x, y, z )`
+- class `class idReliefMesher` Turns one height field into triangles, as few as the wanted accuracy allows.
+- method `bool idReliefMesher::Split( const reliefPoint_t &mid, int level, int firstSeg, int numSegs ) const` Everything here may only depend on the vertex, its level and the surface, not on which of the two triangles that share it asks, and must hold for the levels above whenever it holds below (see levelReach); then no gap can open.
+- method `double idReliefMesher::AllowedError( double distance ) const`
+- method `double idReliefMesher::Fade( const rvec_t &p ) const`
+- method `double idReliefMesher::GapBehind( const reliefComponent_t &c ) const` The distance to the nearest surface that lies behind a part and faces the same way: the wall behind a poster, a notice board or a light strip. Relief deeper than that would come out behind the wall.
+- method `double idReliefMesher::PointDepth( const reliefPoint_t &p )` Distance from the original surface at a network vertex of a flat chart
+- method `double idReliefMesher::RawDepth( const reliefPoint_t &p ) const`
+- method `double idReliefMesher::Thickness( const reliefComponent_t &c ) const` How far it is from a part of a prop through the model to its other side, where it is thinnest
+- method `idReliefMesher::idReliefMesher( const reliefField_t &f, const reliefVert_t *v, int nv, const int *ix, int ni, const reliefParms_t &p, reliefMesh_t &o )`
+- method `int idReliefMesher::Clip( const reliefPoint_t[3] p, const reliefTri_t &t, reliefPolyVert_t *poly ) const` The part of a network triangle inside a surface triangle, counter clockwise in texture space
+- method `reliefResult_t idReliefMesher::Build( void )`
+- method `rvec_t idReliefMesher::ChartPosition( double u, double v ) const`
+- method `uint32_t idReliefMesher::AddVertex( const rvec_t &pos, const rvec_t &dir, double depth, double u, double v, const reliefVert_t &a, const reliefVert_t &b, const reliefVert_t &c, const double[3] w )`
+- method `uint32_t idReliefMesher::PointVertex( const reliefPoint_t &p )` A network vertex inside a flat chart
+- method `uint32_t idReliefMesher::PolyVertex( const reliefPoint_t[3] p, const reliefTri_t &t, const reliefPolyVert_t &pv )` The output vertex of a corner of a clipped network triangle. A corner on an edge that two surface triangles share is worked out from the edge and the network alone, never from one of the two triangles, so both get the same vertex.
+- method `uint32_t idReliefMesher::SourceVertex( int component, int v )`
+- method `void idReliefMesher::AddContacts( reliefComponent_t &c ) const` Where other brushes stand on a flat part, the relief must fade out like next to its outline: they end at the original plane, and with the wall sunk away one could look under a picture frame.
+- method `void idReliefMesher::Connect( void )` Triangles, their mapping from texture space to space, the edges between them, and what belongs together
+- method `void idReliefMesher::EmitFlat( const reliefComponent_t &c )`
+- method `void idReliefMesher::HeightRange( const reliefComponent_t &c, int &lowest, int &highest ) const` How deep each connected part may go, and what is seen of it from the camera the heights that a part of a prop really uses out of its atlas
+- method `void idReliefMesher::Leaf( const reliefPoint_t[3] p, int firstTri, int numTris )`
+- method `void idReliefMesher::Measure( void )`
+- method `void idReliefMesher::MeshChart( const std::vector<int> &chart )`
+- method `void idReliefMesher::Recurse_r( const reliefPoint_t &a, const reliefPoint_t &b, const reliefPoint_t &c, int level, int firstTri, int numTris, int firstSeg, int numSegs )` The network triangle with the hypotenuse a b and the right angle at c, counter clockwise
+- method `void idReliefMesher::Triangle( uint32_t a, uint32_t b, uint32_t c, bool flip )`
+- method `void idReliefMesher::Weld( void )` Vertexes at the same place (dmap writes positions that are equal or a tiny rounding apart)
+- member `bool idReliefMesher::tooBig`
+- member `const int *idReliefMesher::srcIndexes`
+- member `const reliefComponent_t *idReliefMesher::comp` of the chart being meshed
+- member `const reliefField_t &idReliefMesher::field`
+- member `const reliefParms_t &idReliefMesher::parms`
+- member `const reliefTri_t *idReliefMesher::chartTri` gives the chart its mapping
+- member `const reliefVert_t *idReliefMesher::src`
+- member `double idReliefMesher::curvedError` curved surfaces: one allowed error and size for all of it
+- member `double idReliefMesher::curvedLength`
+- member `double[2] idReliefMesher::shift` whole tiles taken off the texture coordinates, in cells
+- member `idReliefTable<float> idReliefMesher::depthTable`
+- member `idReliefTable<uint32_t> idReliefMesher::vertTable`
+- member `int idReliefMesher::chartId`
+- member `int idReliefMesher::mask`
+- member `int idReliefMesher::n`
+- member `int idReliefMesher::numSrc`
+- member `int idReliefMesher::numSrcIndexes`
+- member `reliefMesh_t &idReliefMesher::out`
+- member `rvec_t idReliefMesher::camera`
+- member `std::vector<double> idReliefMesher::levelLength` per level: length of the hypotenuse in cells
+- member `std::vector<double> idReliefMesher::levelReach` per level: how far, in cells, the vertexes below one can be from it
+- member `std::vector<int> idReliefMesher::arena` candidate lists of the recursion
+- member `std::vector<int> idReliefMesher::weld` source vertex -> welded
+- member `std::vector<reliefComponent_t> idReliefMesher::comps`
+- member `std::vector<reliefEdge_t> idReliefMesher::edges`
+- member `std::vector<reliefTri_t> idReliefMesher::tris`
+- member `std::vector<rvec_t> idReliefMesher::weldNormal` of curved surfaces
+- class `class idReliefTable` Open addressing hash of two 64 bit keys
+- method `T *idReliefTable::Find( uint64_t a, uint64_t b, bool &isNew )` returns the entry, isNew when the caller has to fill it in
+- method `idReliefTable::idReliefTable<T>( void )`
+- method `size_t idReliefTable::Probe( uint64_t a, uint64_t b ) const`
+- member `size_t idReliefTable::used`
+- member `std::vector<slot_t> idReliefTable::slots`
+- struct `struct idReliefTable::slot_t`
+- method `idReliefTable::slot_t::slot_t( void )`
+- member `T idReliefTable::slot_t::value`
+- member `bool idReliefTable::slot_t::inUse`
+- member `uint64_t idReliefTable::slot_t::a`
+- member `uint64_t idReliefTable::slot_t::b`
+- struct `struct reliefComponent_t`
+- member `bool reliefComponent_t::curved`
+- member `bool reliefComponent_t::flat`
+- member `double reliefComponent_t::area`
+- member `double reliefComponent_t::borderLength`
+- member `double reliefComponent_t::cells`
+- member `double reliefComponent_t::curveRadius` tightest bend
+- member `double reliefComponent_t::highest` props: limits of the depth
+- member `double reliefComponent_t::lowest` props: limits of the depth
+- member `double reliefComponent_t::offset` world units, of height value 0
+- member `double reliefComponent_t::scale` world units per 16 bit height step
+- member `double reliefComponent_t::stretch` most world units per cell
+- member `rvec_t reliefComponent_t::maxs`
+- member `rvec_t reliefComponent_t::mins`
+- member `std::vector<int> reliefComponent_t::tris`
+- member `std::vector<reliefSegment_t> reliefComponent_t::borders`
+- member `std::vector<reliefSegment_t> reliefComponent_t::cellBorders` the same in texture space, z = 0
+- struct `struct reliefEdge_t`
+- member `int reliefEdge_t::count`
+- member `int[2] reliefEdge_t::tri`
+- member `int[2] reliefEdge_t::v` welded vertexes, v[0] &lt; v[1]
+- member `reliefEdgeKind_t reliefEdge_t::kind`
+- struct `struct reliefPoint_t` a corner of a network triangle, in cells; not wrapped
+- member `int reliefPoint_t::u`
+- member `int reliefPoint_t::v`
+- struct `struct reliefPolyVert_t`
+- member `double reliefPolyVert_t::u`
+- member `double reliefPolyVert_t::v`
+- member `int reliefPolyVert_t::a`
+- member `int reliefPolyVert_t::b`
+- member `int reliefPolyVert_t::line` of the edge to the next vertex: 0..2 network triangle, 3..5 surface triangle
+- member `reliefPolyType_t reliefPolyVert_t::type`
+- struct `struct reliefSegment_t`
+- member `rvec_t reliefSegment_t::a`
+- member `rvec_t reliefSegment_t::b`
+- struct `struct reliefTri_t`
+- member `bool reliefTri_t::valid`
+- member `double reliefTri_t::area` world units squared
+- member `double reliefTri_t::det` twice the area in cells, signed
+- member `double[3][2] reliefTri_t::uv` in cells of the field
+- member `int reliefTri_t::chart`
+- member `int reliefTri_t::component`
+- member `int[3] reliefTri_t::e` edge c: corner c to corner c + 1
+- member `int[3] reliefTri_t::v` source vertexes
+- member `int[3] reliefTri_t::w` welded
+- member `rvec_t reliefTri_t::normal` Doom's front
+- member `rvec_t reliefTri_t::origin` position = origin + uAxis * u + vAxis * v
+- member `rvec_t reliefTri_t::uAxis` position = origin + uAxis * u + vAxis * v
+- member `rvec_t reliefTri_t::vAxis` position = origin + uAxis * u + vAxis * v
+- struct `struct rvec_t` Meshing
+- method `double rvec_t::Dot( const rvec_t &o ) const`
+- method `double rvec_t::Length( void ) const`
+- method `rvec_t rvec_t::Cross( const rvec_t &o ) const`
+- method `rvec_t rvec_t::Normalized( void ) const`
+- method `rvec_t rvec_t::operator*( double k ) const`
+- method `rvec_t rvec_t::operator+( const rvec_t &o ) const`
+- method `rvec_t rvec_t::operator-( const rvec_t &o ) const`
+- method `rvec_t::rvec_t( const float *f )`
+- method `rvec_t::rvec_t( double a, double b, double c )`
+- method `rvec_t::rvec_t( void )`
+- member `double rvec_t::x`
+- member `double rvec_t::y`
+- member `double rvec_t::z`
+
+## neo/renderer/ReliefMesh.h (ours)
+
+- enum `enum reliefResult_t`
+- typedef `typedef enum reliefResult_t reliefResult_t`
+- typedef `typedef struct reliefField_t reliefField_t` the height field of one texture tile, wrapping around at its borders
+- typedef `typedef struct reliefMesh_t reliefMesh_t`
+- typedef `typedef struct reliefParms_t reliefParms_t`
+- typedef `typedef struct reliefVert_t reliefVert_t` same layout as idDrawVert (vk_relief.cpp checks it)
+- constant `RELIEF_FLAT = 1` nothing deep enough to see from there: draw the original surface
+- constant `RELIEF_OK = 0`
+- constant `RELIEF_TOO_BIG = 2` over maxTriangles: try again with a larger error
+- struct `struct reliefField_t` the height field of one texture tile, wrapping around at its borders
+- member `bool reliefField_t::inTexels` lo and hi are in texels of the source (from a normal map), else in 0..1
+- member `float reliefField_t::hi` height of value 65535
+- member `float reliefField_t::lo` height of value 0
+- member `int reliefField_t::size` cells along each side, a power of two
+- member `int reliefField_t::sourceHeight`
+- member `int reliefField_t::sourceWidth` of the image it was made from
+- member `std::vector<uint16_t> reliefField_t::errors` size * size: largest height error, here and in all finer levels, of
+- member `std::vector<uint16_t> reliefField_t::heights` size * size
+- struct `struct reliefMesh_t`
+- member `float reliefMesh_t::depth` largest distance of a vertex from the original surface
+- member `float[3] reliefMesh_t::maxs`
+- member `float[3] reliefMesh_t::mins`
+- member `std::vector<reliefVert_t> reliefMesh_t::verts`
+- member `std::vector<uint32_t> reliefMesh_t::indexes`
+- struct `struct reliefParms_t`
+- member `bool reliefParms_t::outward` false: the highest point stays on the surface, everything else goes into it
+- member `bool reliefParms_t::prop` props: many instances share one mesh, their textures are atlases, and parts can be thin
+- member `const float *reliefParms_t::others` the opaque world triangles around the surface (9 floats each, in its space). Without them a poster 0.25 units in front of a wall sank through the wall, and the wall sank away under picture frames.
+- member `const float *reliefParms_t::solid` props: triangles of the whole model (9 floats each), to find how thick its parts are
+- member `float reliefParms_t::bias` as the normals say) outward only: height that stays on the surface
+- member `float reliefParms_t::errorPerUnit` allowed error in world units at distance 1
+- member `float reliefParms_t::fade` world units over which the relief fades in next to edges that can't move
+- member `float reliefParms_t::maxDepth` world units
+- member `float reliefParms_t::minError` never finer than this, world units
+- member `float reliefParms_t::reuseRadius` the mesh must stay good enough while the camera is this close to there
+- member `float reliefParms_t::scale` world units per unit of height (height map: from 0 to 1; normal map: 1 = as deep
+- member `float reliefParms_t::uniformDistance` props: the whole mesh is made for this distance, camera and reuseRadius don't matter
+- member `float[3] reliefParms_t::camera` in the surface's space
+- member `int reliefParms_t::numOthers`
+- member `int reliefParms_t::numSolidTris`
+- member `uint32_t reliefParms_t::maxTriangles` gives up above it
+- struct `struct reliefVert_t` same layout as idDrawVert (vk_relief.cpp checks it)
+- member `float[2] reliefVert_t::st`
+- member `float[2][3] reliefVert_t::tangents`
+- member `float[3] reliefVert_t::normal`
+- member `float[3] reliefVert_t::xyz`
+- member `uint8_t[4] reliefVert_t::color`
+
+## neo/renderer/RenderCommon.cpp (ours)
+
+- typedef `typedef struct progDef_t progDef_t` Material programs Materials name ARB programs ("program", "vertexProgram", "fragmentProgram"). Nothing compiles them any more, but each name still gets a stable identifier, because the Vulkan back end recognizes the stock programs (heat haze, glass warp) by name to replace them with its own shaders.
+- function `bool R_DecalAdds( const idMaterial *material )` Doom 3 only ever adds the light of translucent surfaces to the picture, whatever their alpha. Wall letters and logos count on it: their textures have no alpha, only a black background, which covered the wall when it was blended like other decals. So these add their colors to those of the surface. Materials written for this renderer (meshDecal, pbrParms, decalTransmittance) have an alpha and ...
+- function `bool R_DecalJoins( const idMaterial *material )` Liquids: the gore materials and the level blood that the remaster tool converts have pbrParms 0.05 - 0.18.
+- function `bool R_DecalTransmits( const idMaterial *material )` Decals that tint the surface below instead of covering it (decalTransmittance).
+- function `bool R_MeshDecals_IsDecalMaterial( const idMaterial *material )` lit decal materials that the material pass blends into the surface below
+- function `const char *R_ARBProgramName( GLenum target, int ident )` the file name of a program the material parser registered
+- function `int R_FindARBProgram( GLenum target, const char *program )` Returns the identifier of a program name, adding the name to the table the first time.
+- function `void RB_BakeTextureMatrixIntoTexgen( idPlane[3] lightProject, const float[16] textureMatrix )` DRAW_STANDARD
+- function `void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds )` The Vulkan back end executes the render command list (renderer/Vulkan/vk_backend.cpp).
+- function `void RB_GetShaderTextureMatrix( const float *shaderRegisters, const textureStage_t *texture, float[16] matrix )` RENDER
+- function `void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfaceRegs, idImage **image, idVec4[2] matrix, float[4] color )` defined in RenderCommon.cpp (texture matrix and clamped color of an interaction stage)
+- function `void R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const idRenderLightLocal *lightDef, const idMaterial *shader, srfTriangles_t *tri, bool noSelfShadow, const idScreenRect &scissor )` Adds a shadow casting surface of an interaction to the light's caster list. Mirrors the checks the stencil path does for its shadow volumes.
+- variable `static progDef_t[200] progs` a single file can have both a vertex program and a fragment program
+- constant `static const int MAX_GLPROGS`
+- cvar `r_sss "0"` Screen space subsurface scattering for skin: light bleeds softly through skin materials (\"subsurface\" keyword or r_sssAutoMaterials), with the red reaching furthest. GPU cost: two separable blur passes after deferred lighting that only do work on skin pixels
+- cvar `r_sssDebug "0"` 1 = show the subsurface scattering mask (red = strength, green = width)
+- cvar `r_sssDepthTolerance "2.0"` Depth difference, in multiples of the scatter width, at which a neighboring pixel stops contributing (keeps the light from bleeding over silhouettes)
+- cvar `r_sssQuality "2"` Samples of the scattering kernel per pass: 1 = 7, 2 = 11, 3 = 17, 4 = 25 (cost scales linearly)
+- cvar `r_sssSkinTone "1"` For automatically detected materials (r_sssAutoMaterials), only texels whose diffuse color is a skin tone scatter, so clothes, hair and armor in the same texture stay sharp
+- cvar `r_sssStrength "1.0"` Overall amount of subsurface scattering (0 = none, 1 = the full skin profile)
+- cvar `r_sssWidth "0.35"` Largest distance light travels under the skin, in world units (1 unit = about 1 inch); materials scale it with subsurfaceParms
+- cvar `r_vkDecalJoin "1"` overlapping wet decals (lit decal materials with a pbrParms roughness up to 0.35, like blood) merge into one layer instead of being stacked
+- struct `struct progDef_t` Material programs Materials name ARB programs ("program", "vertexProgram", "fragmentProgram"). Nothing compiles them any more, but each name still gets a stable identifier, because the Vulkan back end recognizes the stock programs (heat haze, glass warp) by name to replace them with its own shaders.
+- member `GLenum progDef_t::target`
+- member `GLuint progDef_t::ident`
+- member `char[64] progDef_t::name`
+
+## neo/renderer/RenderEntity.cpp
+
+- method `idRenderEntityLocal::idRenderEntityLocal( void )`
+- method `virtual int idRenderEntityLocal::GetIndex( void )`
+- method `virtual void idRenderEntityLocal::ForceUpdate( void )`
+- method `virtual void idRenderEntityLocal::FreeRenderEntity( void )`
+- method `virtual void idRenderEntityLocal::GetRenderEntity( renderEntity_t *re )`
+- method `virtual void idRenderEntityLocal::ProjectOverlay( const idPlane[2] localTextureAxis, const idMaterial *material )` overlays are extra polygons that deform with animating models for blood and damage marks
+- method `virtual void idRenderEntityLocal::RemoveDecals( void )`
+- method `virtual void idRenderEntityLocal::UpdateRenderEntity( const renderEntity_t *re, bool forceUpdate )`
+- method `idRenderLightLocal::idRenderLightLocal( void )`
+- method `virtual int idRenderLightLocal::GetIndex( void )`
+- method `virtual void idRenderLightLocal::ForceUpdate( void )`
+- method `virtual void idRenderLightLocal::FreeRenderLight( void )`
+- method `virtual void idRenderLightLocal::GetRenderLight( renderLight_t *re )`
+- method `virtual void idRenderLightLocal::UpdateRenderLight( const renderLight_t *re, bool forceUpdate )`
+
+## neo/renderer/RenderStats.h (ours)
+
+- typedef `typedef struct renderPassTime_t renderPassTime_t`
+- typedef `typedef struct renderStats_t renderStats_t`
+- struct `struct renderPassTime_t`
+- member `bool renderPassTime_t::counted` part of the frame's GPU total; false = overlaps it (async compute) or is a detail of another line
+- member `char[64] renderPassTime_t::name`
+- member `float renderPassTime_t::avgMs`
+- member `float renderPassTime_t::worstMs`
+- struct `struct renderStats_t`
+- member `char[256] renderStats_t::gpuName`
+- member `char[64] renderStats_t::driver`
+- member `float renderStats_t::backEndMs` average CPU time per frame of recording and submitting them, waits for the GPU not included
+- member `float renderStats_t::copiedMB` vertexes and indexes copied to the graphics card per frame, for draws outside the visibility buffer
+- member `float renderStats_t::frontEndMs` average CPU time per frame of building the views
+- member `float renderStats_t::gpuMs` average GPU time of a frame
+- member `float renderStats_t::gpuWholeMs` average time from the start of its first pass to the end of its last one
+- member `float renderStats_t::gpuWorstMs`
+- member `int renderStats_t::clusters` average clusters (up to 124 triangles each) that survived culling
+- member `int renderStats_t::frames` frames the GPU times come from
+- member `int renderStats_t::memoryBudgetMB` what the system lets it use right now
+- member `int renderStats_t::memoryCardMB` what the card has
+- member `int renderStats_t::memoryUsedMB` video memory of this process, 0 = the driver doesn't tell
+- member `int renderStats_t::outputHeight`
+- member `int renderStats_t::outputWidth`
+- member `int renderStats_t::renderHeight`
+- member `int renderStats_t::renderWidth`
+- member `int renderStats_t::visibleInstances`
+
+## neo/renderer/RenderSystem.cpp
+
+- function `static int RoundDownToPowerOfTwo( int v )`
+- function `static void R_CheckCvars( void )` See if some cvars that we watch have changed
+- function `static void R_IssueRenderCommands( void )` Called by R_EndFrame each frame
+- function `static void R_PerformanceCounters( void )` This prints both front and back end counters, so it should only be called when the back end thread is idle.
+- function `static void R_RenderThread_FrameDone( void )` What EndFrame does after the back end in the original order, run by the main thread once the render thread's back end has finished (R_RenderThread_Sync)
+- function `static void R_ViewStatistics( viewDef_t *parms )`
+- function `void *R_GetCommandBuffer( int bytes )` Returns memory for a command buffer (stretchPicCommand_t, drawSurfsCommand_t, etc) and links it to the end of the current command chain.
+- function `void R_AddDrawViewCmd( viewDef_t *parms )` This is the main 3D rendering command. A single scene may have multiple views if a mirror, portal, or dynamic texture is present.
+- function `void R_ClearCommandChain( void )` Called after every buffer submission and by R_ToggleSmpFrame
+- method `idRenderSystemLocal::idRenderSystemLocal( void )` internal functions
+- method `idRenderSystemLocal::~idRenderSystemLocal( void )`
+- method `virtual bool idRenderSystemLocal::UploadImage( const char *imageName, const byte *data, int width, int height )`
+- method `virtual idRenderWorld *idRenderSystemLocal::AllocRenderWorld( void )`
+- method `virtual void idRenderSystemLocal::BeginFrame( int windowWidth, int windowHeight )`
+- method `virtual void idRenderSystemLocal::CaptureRenderToFile( const char *fileName, bool fixAlpha )`
+- method `virtual void idRenderSystemLocal::CaptureRenderToImage( const char *imageName )`
+- method `virtual void idRenderSystemLocal::CropRenderSize( int width, int height, bool makePowerOfTwo, bool forceDimensions )` This automatically halves sizes until it fits in the current window size, so if you specify a power of two size for a texture copy, it may be shrunk down, but still valid.
+- method `virtual void idRenderSystemLocal::DrawBigChar( int x, int y, int ch, const idMaterial *material )`
+- method `virtual void idRenderSystemLocal::DrawBigStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material )`
+- method `virtual void idRenderSystemLocal::DrawDemoPics( void )`
+- method `virtual void idRenderSystemLocal::DrawSmallChar( int x, int y, int ch, const idMaterial *material )` small chars are drawn at native screen resolution
+- method `virtual void idRenderSystemLocal::DrawSmallStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material )`
+- method `virtual void idRenderSystemLocal::DrawStretchPic( const idDrawVert *verts, const glIndex_t *indexes, int vertCount, int indexCount, const idMaterial *material, bool clip, float x, float y, float w, float h )`
+- method `virtual void idRenderSystemLocal::DrawStretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, const idMaterial *material )` x/y/w/h are in the 0,0 to 640,480 range
+- method `virtual void idRenderSystemLocal::DrawStretchTri( idVec2 p1, idVec2 p2, idVec2 p3, idVec2 t1, idVec2 t2, idVec2 t3, const idMaterial *material )` x/y/w/h are in the 0,0 to 640,480 range
+- method `virtual void idRenderSystemLocal::EndFrame( int *frontEndMsec, int *backEndMsec )` Returns the number of msec spent in the back end
+- method `virtual void idRenderSystemLocal::FreeRenderWorld( idRenderWorld *rw )`
+- method `virtual void idRenderSystemLocal::GetGLSettings( int &width, int &height )` GlobalToNormalizedDeviceCoordinates
+- method `virtual void idRenderSystemLocal::GlobalToNormalizedDeviceCoordinates( const idVec3 &global, idVec3 &ndc )`
+- method `virtual void idRenderSystemLocal::PrintMemInfo( MemInfo_t *mi )`
+- method `virtual void idRenderSystemLocal::SetColor( const idVec4 &rgba )` This can be used to pass general information to the current material, not just colors
+- method `virtual void idRenderSystemLocal::SetColor4( float r, float g, float b, float a )`
+- method `virtual void idRenderSystemLocal::UnCrop( void )`
+- method `virtual void idRenderSystemLocal::WriteDemoPics( void )`
+- method `void idRenderSystemLocal::DrawConsoleChar( int x, int y, int width, int height, int ch, const idMaterial *material )` One character of the 16 by 16 table that a font material holds
+- method `void idRenderSystemLocal::DrawConsoleString( int x, int y, int width, int height, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material )` Draws a multi-colored string, optionally forcing to a fixed color. Coordinates are at 640 by 480 virtual resolution
+- method `void idRenderSystemLocal::RenderViewToViewport( const renderView_t *renderView, idScreenRect *viewport )` Converts from SCREEN_WIDTH / SCREEN_HEIGHT coordinates to current cropped pixel coordinates
+
+## neo/renderer/RenderSystem.h
+
+- typedef `typedef struct fontInfoEx_t fontInfoEx_t`
+- typedef `typedef struct fontInfo_t fontInfo_t`
+- typedef `typedef struct glconfig_s glconfig_t` Contains variables specific to the OpenGL configuration being run right now. These are constant once the OpenGL subsystem is initialized.
+- typedef `typedef struct glyphInfo_t glyphInfo_t`
+- variable `idRenderSystem *renderSystem`
+- constant `const int BIGCHAR_HEIGHT`
+- constant `const int BIGCHAR_WIDTH`
+- constant `const int GLYPHS_PER_FONT`
+- constant `const int GLYPH_CHAREND`
+- constant `const int GLYPH_CHARSTART`
+- constant `const int GLYPH_END`
+- constant `const int GLYPH_START` font support
+- constant `const int SCREEN_HEIGHT`
+- constant `const int SCREEN_WIDTH` all drawing is done to a 640 x 480 virtual screen size and will be automatically scaled to the real resolution
+- constant `const int SMALLCHAR_HEIGHT`
+- constant `const int SMALLCHAR_WIDTH`
+- struct `struct fontInfoEx_t`
+- member `char[64] fontInfoEx_t::name`
+- member `fontInfo_t fontInfoEx_t::fontInfoLarge`
+- member `fontInfo_t fontInfoEx_t::fontInfoMedium`
+- member `fontInfo_t fontInfoEx_t::fontInfoSmall`
+- member `int fontInfoEx_t::maxHeight`
+- member `int fontInfoEx_t::maxHeightLarge`
+- member `int fontInfoEx_t::maxHeightMedium`
+- member `int fontInfoEx_t::maxHeightSmall`
+- member `int fontInfoEx_t::maxWidth`
+- member `int fontInfoEx_t::maxWidthLarge`
+- member `int fontInfoEx_t::maxWidthMedium`
+- member `int fontInfoEx_t::maxWidthSmall`
+- struct `struct fontInfo_t`
+- member `char[64] fontInfo_t::name`
+- member `float fontInfo_t::glyphScale`
+- member `glyphInfo_t[256] fontInfo_t::glyphs`
+- struct `struct glconfig_s` Contains variables specific to the OpenGL configuration being run right now. These are constant once the OpenGL subsystem is initialized.
+- member `bool glconfig_s::ARBFragmentProgramAvailable`
+- member `bool glconfig_s::anisotropicAvailable`
+- member `bool glconfig_s::bptcTextureCompressionAvailable` DG: for GL_ARB_texture_compression_bptc (BC7)
+- member `bool glconfig_s::cubeMapAvailable`
+- member `bool glconfig_s::isFullscreen`
+- member `bool glconfig_s::isInitialized`
+- member `bool glconfig_s::isWayland` DG: for other wayland-specific hacks.. (does *not* detect XWayland!)
+- member `bool glconfig_s::sharedTexturePaletteAvailable`
+- member `bool glconfig_s::textureCompressionAvailable`
+- member `bool glconfig_s::textureLODBiasAvailable`
+- member `const char *glconfig_s::extensions_string`
+- member `const char *glconfig_s::renderer_string`
+- member `const char *glconfig_s::vendor_string`
+- member `const char *glconfig_s::version_string`
+- member `float glconfig_s::maxTextureAnisotropy`
+- member `float glconfig_s::winHeight` logical window size (different to vidWidth/height in HighDPI cases)
+- member `float glconfig_s::winWidth` logical window size (different to vidWidth/height in HighDPI cases)
+- member `int glconfig_s::displayFrequency`
+- member `int glconfig_s::maxTextureSize` queried from GL
+- member `int glconfig_s::maxTextureUnits`
+- member `int glconfig_s::vidHeight` GL framebuffer size, see also winWidth and winHeight passed to R_BeginFrame
+- member `int glconfig_s::vidWidth` GL framebuffer size, see also winWidth and winHeight passed to R_BeginFrame
+- struct `struct glyphInfo_t`
+- member `char[32] glyphInfo_t::shaderName`
+- member `const idMaterial *glyphInfo_t::glyph` shader with the glyph
+- member `float glyphInfo_t::s` x offset in image where glyph starts
+- member `float glyphInfo_t::s2`
+- member `float glyphInfo_t::t` y offset in image where glyph starts
+- member `float glyphInfo_t::t2`
+- member `int glyphInfo_t::bottom` bottom of glyph in buffer
+- member `int glyphInfo_t::height` number of scan lines
+- member `int glyphInfo_t::imageHeight` height of actual image
+- member `int glyphInfo_t::imageWidth` width of actual image
+- member `int glyphInfo_t::pitch` width for copying
+- member `int glyphInfo_t::top` top of glyph in buffer
+- member `int glyphInfo_t::xSkip` x adjustment
+- class `class idRenderSystem`
+- method `idRenderSystem::~idRenderSystem( void )`
+- method `virtual bool idRenderSystem::IsFullScreen( void ) const`
+- method `virtual bool idRenderSystem::IsOpenGLRunning( void ) const`
+- method `virtual bool idRenderSystem::RegisterFont( const char *fontName, fontInfoEx_t &font )` font support
+- method `virtual bool idRenderSystem::UploadImage( const char *imageName, const byte *data, int width, int height )` the image has to be already loaded ( most straightforward way would be through a FindMaterial ) texture filter / mipmapping / repeat won't be modified by the upload returns false if the image wasn't found
+- method `virtual idRenderWorld *idRenderSystem::AllocRenderWorld( void )` allocate a renderWorld to be used for drawing
+- method `virtual int idRenderSystem::GetScreenHeight( void ) const` NOTE: this is the physical height of the GL drawable (framebuffer) in pixels, *not* the logical window size (in case of HighDPI that's not the same!)
+- method `virtual int idRenderSystem::GetScreenWidth( void ) const` NOTE: this is the physical width of the GL drawable (framebuffer) in pixels, *not* the logical window size (in case of HighDPI that's not the same!)
+- method `virtual void idRenderSystem::BeginFrame( int windowWidth, int windowHeight )` a frame cam consist of 2D drawing and potentially multiple 3D scenes window sizes are needed to convert SCREEN_WIDTH / SCREEN_HEIGHT values
+- method `virtual void idRenderSystem::BeginLevelLoad( void )` All data that will be used in a level should be registered before rendering any frames to prevent disk hits, but they can still be registered at a later time if necessary.
+- method `virtual void idRenderSystem::CaptureRenderToFile( const char *fileName, bool fixAlpha )` fixAlpha will set all the alpha channel values to 0xff, which allows screen captures to use the default tga loading code without having dimmed down areas in many places
+- method `virtual void idRenderSystem::CaptureRenderToImage( const char *imageName )`
+- method `virtual void idRenderSystem::CropRenderSize( int width, int height, bool makePowerOfTwo, bool forceDimensions )` to render to a texture, first set the crop size with makePowerOfTwo = true, then perform all desired rendering, then capture to an image if the specified physical dimensions are larger than the current cropped region, they will be cut down to fit
+- method `virtual void idRenderSystem::DrawBigChar( int x, int y, int ch, const idMaterial *material )`
+- method `virtual void idRenderSystem::DrawBigStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material )`
+- method `virtual void idRenderSystem::DrawDemoPics( void )` draw the 2D pics that were saved out with the current demo frame
+- method `virtual void idRenderSystem::DrawSmallChar( int x, int y, int ch, const idMaterial *material )`
+- method `virtual void idRenderSystem::DrawSmallStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material )`
+- method `virtual void idRenderSystem::DrawStretchPic( const idDrawVert *verts, const glIndex_t *indexes, int vertCount, int indexCount, const idMaterial *material, bool clip, float min_x, float min_y, float max_x, float max_y )`
+- method `virtual void idRenderSystem::DrawStretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, const idMaterial *material )`
+- method `virtual void idRenderSystem::DrawStretchTri( idVec2 p1, idVec2 p2, idVec2 p3, idVec2 t1, idVec2 t2, idVec2 t3, const idMaterial *material )`
+- method `virtual void idRenderSystem::EndFrame( int *frontEndMsec, int *backEndMsec )` if the pointers are not NULL, timing info will be returned
+- method `virtual void idRenderSystem::EndLevelLoad( void )`
+- method `virtual void idRenderSystem::FreeRenderWorld( idRenderWorld *rw )`
+- method `virtual void idRenderSystem::GetGLSettings( int &width, int &height )`
+- method `virtual void idRenderSystem::GlobalToNormalizedDeviceCoordinates( const idVec3 &global, idVec3 &ndc )`
+- method `virtual void idRenderSystem::Init( void )` set up cvars and basic data structures, but don't init OpenGL, so it can also be used for dedicated servers
+- method `virtual void idRenderSystem::InitOpenGL( void )`
+- method `virtual void idRenderSystem::PrintMemInfo( MemInfo_t *mi )`
+- method `virtual void idRenderSystem::SetColor( const idVec4 &rgba )` GUI drawing just involves shader parameter setting and axial image subsections
+- method `virtual void idRenderSystem::SetColor4( float r, float g, float b, float a )`
+- method `virtual void idRenderSystem::Shutdown( void )` only called before quitting
+- method `virtual void idRenderSystem::ShutdownOpenGL( void )`
+- method `virtual void idRenderSystem::TakeScreenshot( int width, int height, const char *fileName, int samples, struct renderView_s *ref )` aviDemo uses this. Will automatically tile render large screen shots if necessary Samples is the number of jittered frames for anti-aliasing If ref == NULL, session->updateScreen will be used This will perform swapbuffers, so it is NOT an approppriate way to generate image files that happen during gameplay, as for savegame markers. Use WriteRender() instead.
+- method `virtual void idRenderSystem::UnCrop( void )`
+- method `virtual void idRenderSystem::WriteDemoPics( void )` dump all 2D drawing so far this frame to the demo file
+
+## neo/renderer/RenderSystem_init.cpp
+
+- typedef `typedef struct vidmode_s vidmode_t` R_GetModeInfo r_mode is normally a small non-negative integer that looks resolutions up in a table, but if it is set to -1, the values from r_customWidth, and r_customHeight will be used instead.
+- function `bool R_GetModeInfo( int *width, int *height, int mode )`
+- function `idStr R_GetVidModeListString( bool addCustom )` "r_custom*;640x480;800x600;1024x768;..."
+- function `idStr R_GetVidModeValsString( bool addCustom )` r_mode values for resolutions from R_GetVidModeListString(): "-1;3;4;5;..."
+- function `static const char *R_ImageSettings( void )` The settings that textures and samplers are made with
+- function `static float R_RenderingFPS( const renderView_t *renderView )`
+- function `static int R_QsortSurfaceAreas( const void *a, const void *b )`
+- function `static int vidModeCmp( const void *vm1, const void *vm2 )`
+- function `static void GfxInfo_f( const idCmdArgs &args )`
+- function `static void R_ListModes_f( const idCmdArgs &args )`
+- function `static void R_ReloadSurface_f( const idCmdArgs &args )` Reload the material under the crosshair
+- function `static void R_SizeDown_f( const idCmdArgs &args )` Keybinding command
+- function `static void R_SizeUp_f( const idCmdArgs &args )` Keybinding command
+- function `static void WriteScreenshotForSTBIW( void *context, void *data, int size )` Callback to each stbi_write_* function
+- function `static void initSortedVidModes( void )`
+- function `void GL_CheckErrors( void )` GL wrapper/helper functions
+- function `void R_Benchmark_f( const idCmdArgs &args )`
+- function `void R_EnvShot_f( const idCmdArgs &args )` envshot &lt;basename> Saves out env/&lt;basename>_ft.tga, etc
+- function `void R_InitCommands( void )`
+- function `void R_InitCvars( void )`
+- function `void R_InitMaterials( void )`
+- function `void R_InitOpenGL( void )` This function is responsible for initializing a valid OpenGL subsystem for rendering. This is done by calling the system specific GLimp_Init, which gives us a working OGL subsystem, then setting all necessary openGL state, including images, vertex programs, and display lists. Changes to the vertex cache size or smp state require a vid_restart. If glConfig.isInitialized is false, no rendering ...
+- function `void R_MakeAmbientMap_f( const idCmdArgs &args )` R_MakeAmbientMap_f &lt;basename> [size] Saves out env/&lt;basename>_amb_ft.tga, etc
+- function `void R_ReadTiledPixels( int width, int height, byte *buffer, renderView_t *ref )` Allows the rendering of an image larger than the actual window by tiling it into window-sized chunks and rendering each chunk separately If ref isn't specified, the full session UpdateScreen will be done.
+- function `void R_ReportImageDuplication_f( const idCmdArgs &args )` Checks for images with the same hash value and does a better comparison
+- function `void R_ReportSurfaceAreas_f( const idCmdArgs &args )` Prints a list of the materials sorted by surface area
+- function `void R_SampleCubeMap( const idVec3 &dir, int size, byte *[6] buffers, byte[4] result )`
+- function `void R_ScreenShot_f( const idCmdArgs &args )` R_BlendedScreenShot screenshot screenshot [filename] screenshot [width] [height] screenshot [width] [height] [samples]
+- function `void R_ScreenshotFilename( int &lastNumber, const char *base, idStr &fileName )` Returns a filename with digits appended if we have saved a previous screenshot, don't scan from the beginning, because recording demo avis can involve thousands of shots
+- function `void R_SetColorMappings( void )`
+- function `void R_TestImage_f( const idCmdArgs &args )` Display the given image centered on the screen. testimage &lt;number> testimage &lt;filename>
+- function `void R_TestVideo_f( const idCmdArgs &args )` Plays the cinematic file in a testImage
+- function `void R_TouchGui_f( const idCmdArgs &args )` TouchGui_f this is called from the main thread
+- function `void R_VidRestart_f( const idCmdArgs &args )`
+- variable `int g_screenshotFormat` eez: This is a slight hack for letting us select the desired screenshot format in other functions This is a hack to avoid adding another function parameter to idRenderSystem::TakeScreenshot(), which would break the API of the dhewm3 SDK for mods. Note that this is reset to -1 (which means: use value of r_screenshotFormat) at the end of idRenderSystemLocal::TakeScreenshot(), so if your code ...
+- variable `static idMat3[6] cubeAxis`
+- variable `static idStr r_loadedImageSettings` what they were when the renderer started
+- variable `static vidModePtr[33] sortedVidModes`
+- variable `vidmode_t[33] r_vidModes`
+- constant `s_numVidModes = 33` DG: made this an enum so even stupid compilers accept it as array length below
+- macro `#define MAX_BLENDS` R_BlendedScreenShot screenshot screenshot [filename] screenshot [width] [height] screenshot [width] [height] [samples] to keep the accumulation in shorts
+- macro `#define QGLPROC(name, rettype, args)` define qgl functions
+- cvar `r_customHeight "486"` custom screen height. set r_mode to -1 to activate
+- cvar `r_customWidth "720"` custom screen width. set r_mode to -1 to activate
+- cvar `r_multiSamples "0"` no effect: the Vulkan renderer has no MSAA, use r_vkTAA and r_vkEdgeAA for smooth edges
+- cvar `r_scaleMenusTo43 "1"` Scale menus, fullscreen videos and PDA to 4:3 aspect ratio
+- cvar `r_screenshotFormat "0"` Screenshot format. 0 = TGA (default), 1 = BMP, 2 = PNG, 3 = JPG
+- cvar `r_screenshotJpgQuality "75"` Screenshot quality for JPG images (1-100). Lower value means smaller file but worse quality
+- cvar `r_screenshotPngCompression "3"` Compression level when using PNG screenshots (0-9). Higher levels generate smaller files, but take noticeably longer
+- cvar `r_vidRestartAlwaysFull "Always do a full vid_restart (ignore 'partial' argument), e.g. when changing window size"`
+- command `MakeMegaTexture = idMegaTexture::MakeMegaTexture_f` processes giant images
+- command `benchmark = R_Benchmark_f` benchmark
+- command `decalVolumes_info = R_DecalVolumesInfo_f` how many bullet holes and blood stains there are
+- command `envshot = R_EnvShot_f` takes an environment shot
+- command `gfxInfo = GfxInfo_f` show graphics info
+- command `listGuis = R_ListGuis_f` lists guis
+- command `listModes = R_ListModes_f` lists all video modes
+- command `listRenderEntityDefs = R_ListRenderEntityDefs_f` lists the entity defs
+- command `listRenderLightDefs = R_ListRenderLightDefs_f` lists the light defs
+- command `makeAmbientMap = R_MakeAmbientMap_f` makes an ambient map
+- command `modulateLights = R_ModulateLights_f` modifies shader parms on all lights
+- command `regenerateWorld = R_RegenerateWorld_f` regenerates all interactions
+- command `reloadGuis = R_ReloadGuis_f` reloads guis
+- command `reloadSurface = R_ReloadSurface_f` reloads the decl and images for selected surface
+- command `reportImageDuplication = R_ReportImageDuplication_f` checks all referenced images for duplications
+- command `reportSurfaceAreas = R_ReportSurfaceAreas_f` lists all used materials sorted by surface area
+- command `screenshot = R_ScreenShot_f` takes a screenshot
+- command `showInteractionMemory = R_ShowInteractionMemory_f` shows memory used by interactions
+- command `showTriSurfMemory = R_ShowTriSurfMemory_f` shows memory used by triangle surfaces
+- command `sizeDown = R_SizeDown_f` makes the rendered view smaller
+- command `sizeUp = R_SizeUp_f` makes the rendered view larger
+- command `testImage = R_TestImage_f` displays the given image centered on screen
+- command `testVideo = R_TestVideo_f` displays the given cinematic
+- command `touchGui = R_TouchGui_f` touches a gui
+- command `vid_restart = R_VidRestart_f` restarts renderSystem
+- method `virtual bool idRenderSystemLocal::IsFullScreen( void ) const`
+- method `virtual bool idRenderSystemLocal::IsOpenGLRunning( void ) const`
+- method `virtual int idRenderSystemLocal::GetScreenHeight( void ) const`
+- method `virtual int idRenderSystemLocal::GetScreenWidth( void ) const`
+- method `virtual void idRenderSystemLocal::BeginLevelLoad( void )`
+- method `virtual void idRenderSystemLocal::EndLevelLoad( void )`
+- method `virtual void idRenderSystemLocal::Init( void )` external functions
+- method `virtual void idRenderSystemLocal::InitOpenGL( void )`
+- method `virtual void idRenderSystemLocal::Shutdown( void )`
+- method `virtual void idRenderSystemLocal::ShutdownOpenGL( void )`
+- method `virtual void idRenderSystemLocal::TakeScreenshot( int width, int height, const char *fileName, int downSample, renderView_t *ref )` Move to tr_imagefiles.c... Will automatically tile render large screen shots if necessary Downsample is the number of steps to mipmap the image before saving it If ref == NULL, session->updateScreen will be used
+- method `void idRenderSystemLocal::Clear( void )`
+- struct `struct vidModePtr`
+- member `int vidModePtr::modeIndex`
+- member `vidmode_t *vidModePtr::vidMode`
+- struct `struct vidmode_s` R_GetModeInfo r_mode is normally a small non-negative integer that looks resolutions up in a table, but if it is set to -1, the values from r_customWidth, and r_customHeight will be used instead.
+- member `const char *vidmode_s::description`
+- member `int vidmode_s::height`
+- member `int vidmode_s::width`
+
+## neo/renderer/RenderThread.cpp (ours)
+
+- typedef `typedef struct renderThread_t renderThread_t`
+- function `bool R_RenderThread_BeginHandOff( void )` EndFrame: applies r_renderThread, true when this frame's back end goes to the render thread
+- function `bool R_RenderThread_Busy( void )` true while a kicked back end has not finished, main thread only
+- function `bool R_RenderThread_IsCurrent( void )` renderer/RenderThread.cpp
+- function `bool R_RenderThread_IsForeign( void )` true on every thread but the main one, once the renderer is initialized
+- function `bool R_RenderThread_MustDeferLoads( void )` true where the back end may run off the main thread (render thread, job workers while it is on): no file loads
+- function `bool R_RenderThread_Pipelined( void )` true while frames are handed to the render thread (r_renderThread as applied at the last EndFrame), also when the main thread ends up running one of these back ends itself
+- function `bool R_RenderThread_Syncing( void )` True while the main thread runs the back end inside a sync
+- function `static bool R_RenderThread_HookActive( void )`
+- function `static bool R_RenderThread_Start( void )` The thread is made the first time r_renderThread is on and lives until the renderer shuts down (it owns no GPU resources, so vid_restart keeps it)
+- function `static int R_RenderThread_Main( void * )`
+- function `static void R_RenderThread_CloseWindow( void )`
+- function `static void R_RenderThread_LoadQueuedImages( void )` Images the back end met unloaded on the render thread; loaded here, the back end is idle
+- function `static void R_RenderThread_OpenWindow( void )`
+- function `static void R_RenderThread_PreloadImage( idImage *image )` A material's images and cinematic frames for one view, on the main thread before the hand-off
+- function `static void R_RenderThread_PreloadMaterial( const idMaterial *material, const viewDef_t *viewDef )`
+- function `static void R_RenderThread_Report( void )`
+- function `void R_RenderThread_Init( void )` RENDER THREAD (RenderThread.cpp) frame pipelining. With r_renderThread 1 the back end of frame n runs on its own thread while the game logic (the session's game tics) of frame n+1 runs. The main thread waits for the back end (R_RenderThread_Sync) before anything else touches renderer state: the front end, image, model and level loads, renderer commands. See docs/EngineCore.md.
+- function `void R_RenderThread_Kick( const emptyCommand_t *cmds, void (*)() afterBackEnd )` EndFrame: the commands wait for the overlap window; afterBackEnd runs on the main thread once they ran
+- function `void R_RenderThread_Prepass( const emptyCommand_t *cmds )` EndFrame: images and cinematic frames the commands need are loaded here, on the main thread
+- function `void R_RenderThread_QueueImageLoad( idImage *image )` render thread: an image the back end found unloaded, loaded by the main thread at the next sync
+- function `void R_RenderThread_Shutdown( void )`
+- function `void R_RenderThread_Sync( void )` main thread: the back end is idle when this returns (runs a pending one here); no-op on the render thread
+- variable `static bool rtIsMainThread`
+- variable `static bool rtIsRenderThread`
+- variable `static bool rtMainThreadKnown` set once by R_RenderThread_Init(), before any other thread uses the renderer
+- variable `static renderThread_t rt`
+- constant `static const size_t RT_STACK_SIZE` the size of the main thread's stack (see the linker flags in CMakeLists.txt), the back end used to run there
+- macro `#define RT_HAVE_THREADS`
+- cvar `r_renderThread "1"` frame pipelining: 1 = the back end of a frame runs on its own thread while the game logic of the next frame runs, 0 = original order (back end inside EndFrame)
+- cvar `r_showRenderThread "0"` prints once a second how many back ends ran on the render thread and how long the main thread waited for them
+- struct `struct renderThread_t`
+- member `SDL_Thread *renderThread_t::thread`
+- member `bool renderThread_t::active` r_renderThread as applied at the last EndFrame (main thread)
+- member `bool renderThread_t::busy` a kicked back end has not been synced yet (main thread only)
+- member `bool renderThread_t::handed` the render thread may take pending
+- member `bool renderThread_t::quit`
+- member `bool renderThread_t::running` the render thread runs the back end
+- member `bool renderThread_t::syncing` R_RenderThread_Sync() is on the stack (main thread only)
+- member `const emptyCommand_t *renderThread_t::pending` under lock kicked, not started
+- member `double renderThread_t::waitMsec` main thread time spent waiting for the render thread
+- member `idList<idImage *> renderThread_t::imageLoads` images the back end found unloaded off the main thread
+- member `int renderThread_t::inlineFrames` back ends the main thread ran at a sync
+- member `int renderThread_t::lastReport`
+- member `int renderThread_t::threadFrames` statistics, main thread back ends that ran on the render thread
+- member `sdlCond_t *renderThread_t::done` the main thread waits here for the back end to finish
+- member `sdlCond_t *renderThread_t::wake` the render thread waits here for handed commands or quit
+- member `sdlMutex_t *renderThread_t::lock`
+- member `void (*)() renderThread_t::afterBackEnd` main thread only
+- member `volatile int renderThread_t::numImageLoads` imageLoads.Num(), read without the lock as a hint
+
+## neo/renderer/RenderWorld.cpp
+
+- typedef `typedef struct pendingOverlay_t pendingOverlay_t` blood that runs down a body needs its posed vertexes, and posing them again in the middle of a game tic waited for the render thread and the graphics card. Such an overlay is put on after the last tic of the frame instead, before anything is drawn, so nobody sees a difference.
+- function `bool R_FrontEndBusy( void )` true while a scene or a cropped render is being built (RenderWorld.cpp)
+- function `bool R_GlobalShaderOverride( const idMaterial **shader )` this allows a global override of all materials
+- function `const idMaterial *R_RemapShaderBySkin( const idMaterial *shader, const idDeclSkin *customSkin, const idMaterial *customShader )` this does various checks before calling the idDeclSkin
+- function `static bool R_HasTranslucentSurface( const idRenderModel *model )`
+- function `static bool R_NameInList( const char *name, const char *const *list )`
+- function `static int R_ModelTracePose( idRenderEntityLocal *def, const idVec3 &start, const idVec3 &end, const float radius, modelTrace_t &trace )`
+- function `static uint64_t R_JointsHash( const renderEntity_t *re )` 0 = no joints; never 0 otherwise
+- function `static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t entity )` Render Thread
+- function `void R_ListRenderEntityDefs_f( const idCmdArgs &args )`
+- function `void R_ListRenderLightDefs_f( const idCmdArgs &args )` LIGHT
+- function `void R_ProjectPendingOverlays( void )` after the last game tic of a frame, see idRenderWorldLocal::ProjectOverlay()
+- variable `idCVar r_fastModelTrace` traces against animated models: 1 = pose only the parts of the model the line comes near, 0 = the drawn model, 2 = both, and report every difference (slow)
+- variable `int c_callbackUpdate` UpdateEntityDef Does not write to the demo file, which will only be updated for visible entities
+- variable `static const char *[2] playerMaterialExcludeList`
+- variable `static const char *[4] playerModelExcludeList` FIXME: _D3XP added those.
+- variable `static idList<pendingOverlay_t> pendingOverlays`
+- variable `static int sceneDepth` see R_FrontEndBusy(). A destructor also counts down when an error leaves the scene.
+- constant `static const int MAX_JOINED_DECALS`
+- cvar `r_decalMaxOverlap "8"` wet decals (blood) that may lie on one spot; the oldest one covered by a new decal is removed (0 = no limit)
+- cvar `r_skipUnchangedPose "1"` keep the skinned snapshot of an animated entity whose update has the same pose and parms as the last one
+- method `idRenderWorldLocal::idRenderWorldLocal( void )`
+- method `idRenderWorldLocal::~idRenderWorldLocal( void )`
+- method `int idRenderWorldLocal::NoteJoinedDecal( const idFixedWinding &winding, const idVec3 &projectionOrigin, const idMaterial *material, int startTime, int &replacedId )` Returns the id for a new decal (0 = it isn't tracked) and the id of the decal it replaces (0 = none).
+- method `virtual bool idRenderWorldLocal::FastWorldTrace( modelTrace_t &trace, const idVec3 &start, const idVec3 &end ) const`
+- method `virtual bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle, const idVec3 &start, const idVec3 &end, const float radius ) const`
+- method `virtual bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, bool skipDynamic, bool skipPlayer ) const`
+- method `virtual const renderEntity_t *idRenderWorldLocal::GetRenderEntity( qhandle_t entityHandle ) const`
+- method `virtual const renderLight_t *idRenderWorldLocal::GetRenderLight( qhandle_t lightHandle ) const`
+- method `virtual exitPortal_t idRenderWorldLocal::GetPortal( int areaNum, int portalNum )`
+- method `virtual guiPoint_t idRenderWorldLocal::GuiTrace( qhandle_t entityHandle, const idVec3 start, const idVec3 end ) const` checks a ray trace against any gui surfaces in an entity, returning the fraction location of the trace on the gui surface, or -1,-1 if no hit. this doesn't do any occlusion testing, simply ignoring non-gui surfaces. start / end are in global world coordinates.
+- method `virtual int idRenderWorldLocal::BoundsInAreas( const idBounds &bounds, int *areas, int maxAreas ) const` fills the *areas array with the number of the areas the bounds are in returns the total number of areas the bounds are in
+- method `virtual int idRenderWorldLocal::NumAreas( void ) const`
+- method `virtual int idRenderWorldLocal::NumPortalsInArea( int areaNum )`
+- method `virtual int idRenderWorldLocal::PointInArea( const idVec3 &point ) const` PointInAreaNum Will return -1 if the point is not in an area, otherwise it will return 0 &lt;= value &lt; tr.world->numPortalAreas
+- method `virtual qhandle_t idRenderWorldLocal::AddEntityDef( const renderEntity_t *re )`
+- method `virtual qhandle_t idRenderWorldLocal::AddLightDef( const renderLight_t *rlight )`
+- method `virtual void idRenderWorldLocal::DebugArrow( const idVec4 &color, const idVec3 &start, const idVec3 &end, int size, const int lifetime )`
+- method `virtual void idRenderWorldLocal::DebugAxis( const idVec3 &origin, const idMat3 &axis )`
+- method `virtual void idRenderWorldLocal::DebugBounds( const idVec4 &color, const idBounds &bounds, const idVec3 &org, const int lifetime )`
+- method `virtual void idRenderWorldLocal::DebugBox( const idVec4 &color, const idBox &box, const int lifetime )`
+- method `virtual void idRenderWorldLocal::DebugCircle( const idVec4 &color, const idVec3 &origin, const idVec3 &dir, const float radius, const int numSteps, const int lifetime, const bool depthTest )`
+- method `virtual void idRenderWorldLocal::DebugClearLines( int time )`
+- method `virtual void idRenderWorldLocal::DebugClearPolygons( int time )`
+- method `virtual void idRenderWorldLocal::DebugCone( const idVec4 &color, const idVec3 &apex, const idVec3 &dir, float radius1, float radius2, const int lifetime )` dir is the cone axis radius1 is the radius at the apex radius2 is the radius at apex+dir
+- method `virtual void idRenderWorldLocal::DebugFrustum( const idVec4 &color, const idFrustum &frustum, const bool showFromOrigin, const int lifetime )`
+- method `virtual void idRenderWorldLocal::DebugLine( const idVec4 &color, const idVec3 &start, const idVec3 &end, const int lifetime, const bool depthTest )`
+- method `virtual void idRenderWorldLocal::DebugPolygon( const idVec4 &color, const idWinding &winding, const int lifeTime, const bool depthTest )`
+- method `virtual void idRenderWorldLocal::DebugScreenRect( const idVec4 &color, const idScreenRect &rect, const viewDef_t *viewDef, const int lifetime )`
+- method `virtual void idRenderWorldLocal::DebugSphere( const idVec4 &color, const idSphere &sphere, const int lifetime, const bool depthTest )`
+- method `virtual void idRenderWorldLocal::DebugWinding( const idVec4 &color, const idWinding &w, const idVec3 &origin, const idMat3 &axis, const int lifetime, const bool depthTest )`
+- method `virtual void idRenderWorldLocal::DrawText( const char *text, const idVec3 &origin, float scale, const idVec4 &color, const idMat3 &viewAxis, const int align, const int lifetime, const bool depthTest )` oriented on the viewaxis align can be 0-left, 1-center (default), 2-right
+- method `virtual void idRenderWorldLocal::FreeEntityDef( qhandle_t entityHandle )` Frees all references and lit surfaces from the model, and NULL's out it's entry in the world list
+- method `virtual void idRenderWorldLocal::FreeLightDef( qhandle_t lightHandle )` Frees all references and lit surfaces from the light, and NULL's out it's entry in the world list
+- method `virtual void idRenderWorldLocal::GenerateAllInteractions( void )` Force the generation of all light / surface interactions at the start of a level If this isn't called, they will all be dynamically generated This really isn't all that helpful anymore, because the calculation of shadows and light interactions is deferred from idRenderWorldLocal::CreateLightDefInteractions(), but we use it as an oportunity to size the interactionTable
+- method `virtual void idRenderWorldLocal::ProjectDecal( qhandle_t entityHandle, const idFixedWinding &winding, const idVec3 &projectionOrigin, const bool parallel, const float fadeDepth, const idMaterial *material, const int startTime )`
+- method `virtual void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, const idVec3 &projectionOrigin, const bool parallel, const float fadeDepth, const idMaterial *material, const int startTime )`
+- method `virtual void idRenderWorldLocal::ProjectDryingOverlay( qhandle_t entityHandle, const idPlane[2] localTextureAxis, const idMaterial *material, const int startTime )` startTime, for overlays that dry
+- method `virtual void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane[2] localTextureAxis, const idMaterial *material )` startTime
+- method `virtual void idRenderWorldLocal::ProjectSkinOverlay( qhandle_t entityHandle, const idPlane[2] localTextureAxis, const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id )` Blood On Bodies
+- method `virtual void idRenderWorldLocal::RegenerateWorld( void )`
+- method `virtual void idRenderWorldLocal::RemoveDecals( qhandle_t entityHandle )`
+- method `virtual void idRenderWorldLocal::RenderScene( const renderView_t *renderView )`
+- method `virtual void idRenderWorldLocal::RenderSceneWithFlags( const renderView_t *renderView, int viewFlags )` Quake 4 renders its portal sky as a view of its own before the primary view. The flags reach the renderer through viewDef_t::renderView.q4.viewFlags.
+- method `virtual void idRenderWorldLocal::SetRenderView( const renderView_t *renderView )` Sets the current view so any calls to the render world will use the correct parms.
+- method `virtual void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEntity_t *re )`
+- method `virtual void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLight_t *rlight )` The generation of all the derived interaction data will usually be deferred until it is visible in a scene Does not write to the demo file, which will only be done for visible lights
+- method `void idRenderWorldLocal::AddEntityRefToArea( idRenderEntityLocal *def, portalArea_t *area )` This is called by R_PushVolumeIntoTree and also directly for the world model references that are precalculated.
+- method `void idRenderWorldLocal::AddLightRefToArea( idRenderLightLocal *light, portalArea_t *area )`
+- method `void idRenderWorldLocal::BoundsInAreas_r( int nodeNum, const idBounds &bounds, int *areas, int *numAreas, int maxAreas ) const`
+- method `void idRenderWorldLocal::FreeInteractions( void )`
+- method `void idRenderWorldLocal::PushVolumeIntoTree( idRenderEntityLocal *def, idRenderLightLocal *light, int numPoints, const idVec3 (*) points )`
+- method `void idRenderWorldLocal::PushVolumeIntoTree_r( idRenderEntityLocal *def, idRenderLightLocal *light, const idSphere *sphere, int numPoints, const idVec3 (*) points, int nodeNum )` PushVolumeIntoTree Used for both light volumes and model volumes. This does not clip the points by the planes, so some slop occurs. tr.viewCount should be bumped before calling, allowing it to prevent double checking areas. We might alternatively choose to do this with an area flow.
+- method `void idRenderWorldLocal::RecurseProcBSP_r( modelTrace_t *results, int parentNodeNum, int nodeNum, float p1f, float p2f, const idVec3 &p1, const idVec3 &p2 ) const` idRenderWorldLocal::RecurseProcBSP
+- method `void idRenderWorldLocal::ResizeInteractionTable( void )` the table was thrown away as soon as a level got 100 entities or lights more than it started with. From then on every light searched the interaction list of every entity it might touch, in every frame: 8 ms next to the crane of Mars City Underground.
+- struct `struct pendingOverlay_t` blood that runs down a body needs its posed vertexes, and posing them again in the middle of a game tic waited for the render thread and the graphics card. Such an overlay is put on after the last tic of the frame instead, before anything is drawn, so nobody sees a difference.
+- member `const idMaterial *pendingOverlay_t::material`
+- member `const idRenderModel *pendingOverlay_t::model`
+- member `idPlane[2] pendingOverlay_t::axis`
+- member `idRenderWorldLocal *pendingOverlay_t::world`
+- member `qhandle_t pendingOverlay_t::entity`
+- struct `struct sceneScope_t`
+- method `sceneScope_t::sceneScope_t( void )`
+- method `sceneScope_t::~sceneScope_t( void )`
+
+## neo/renderer/RenderWorld.h
+
+- enum `enum portalConnection_t`
+- typedef `typedef bool (*)(renderEntity_s *, const renderView_s *) deferredEntityCallback_t`
+- typedef `typedef enum portalConnection_t portalConnection_t`
+- typedef `typedef struct exitPortal_t exitPortal_t` is returned by idRenderWorld::GetPortal()
+- typedef `typedef struct guiPoint_t guiPoint_t` is returned by idRenderWorld::GuiTrace()
+- typedef `typedef struct modelTrace_s modelTrace_t` is for tracing vs. visual geometry
+- typedef `typedef struct renderLight_s renderLight_t`
+- constant `PS_BLOCK_AIR = 4` windows between pressurized and unpresurized areas
+- constant `PS_BLOCK_ALL = 7`
+- constant `PS_BLOCK_LOCATION = 2` game map location strings often stop in hallways
+- constant `PS_BLOCK_NONE = 0`
+- constant `PS_BLOCK_VIEW = 1`
+- constant `Q4VIEW_DEFER_COMMAND_SUBMIT = 1` more views follow before the frame's commands go out
+- constant `Q4VIEW_PORTAL_SKY = 2` this view is the portal sky seen through SS_PORTAL_SKY surfaces
+- constant `Q4VIEW_PRIMARY_VIEW = 4` the player's main view
+- constant `const int MAX_GLOBAL_SHADER_PARMS` shader parms
+- constant `const int MAX_RENDERENTITY_GUI` guis
+- constant `const int ONLY_IN_MIRRORS` for allowSurfaceInViewID and allowLightInViewID. No view shows the entity or light directly, only mirrors and reflective glass do: somebody in the reflection who isn't in the room.
+- constant `const int SHADERPARM_ALPHA`
+- constant `const int SHADERPARM_BEAM_END_X` for _beam models
+- constant `const int SHADERPARM_BEAM_END_Y`
+- constant `const int SHADERPARM_BEAM_END_Z`
+- constant `const int SHADERPARM_BEAM_WIDTH`
+- constant `const int SHADERPARM_BLUE`
+- constant `const int SHADERPARM_DIVERSITY` random between 0.0 and 1.0 for some effects (muzzle flashes, etc)
+- constant `const int SHADERPARM_GREEN`
+- constant `const int SHADERPARM_LIGHT_PROJECTILE` a light whose shaderParms[11] is 1 is a projectile's light (set by idProjectile); the renderer gives it ray traced shadows even when its material says noshadows (r_vkProjectileLightShadows, R_LightCastsShadows).
+- constant `const int SHADERPARM_MD3_BACKLERP`
+- constant `const int SHADERPARM_MD3_FRAME`
+- constant `const int SHADERPARM_MD3_LASTFRAME`
+- constant `const int SHADERPARM_MD5_SKINSCALE` model parms for scaling vertex offsets on md5 models (jack skellington effect)
+- constant `const int SHADERPARM_MODE` for selecting which shader passes to enable
+- constant `const int SHADERPARM_PARTICLE_STOPTIME` don't spawn any more particles after this time
+- constant `const int SHADERPARM_RED`
+- constant `const int SHADERPARM_SPRITE_HEIGHT`
+- constant `const int SHADERPARM_SPRITE_WIDTH`
+- constant `const int SHADERPARM_TIMEOFFSET`
+- constant `const int SHADERPARM_TIMESCALE`
+- constant `const int SHADERPARM_TIME_OF_DEATH` for the monster skin-burn-away effect enable and time offset
+- constant `static const int NUM_PORTAL_ATTRIBUTES`
+- macro `#define PROC_FILE_EXT` Render World
+- macro `#define PROC_FILE_ID` Render World
+- struct `struct exitPortal_t` is returned by idRenderWorld::GetPortal()
+- member `const idWinding *exitPortal_t::w` winding points have counter clockwise ordering seen from areas[0]
+- member `int exitPortal_t::blockingBits` PS_BLOCK_VIEW, PS_BLOCK_AIR, etc
+- member `int[2] exitPortal_t::areas` areas connected by this portal
+- member `qhandle_t exitPortal_t::portalHandle`
+- struct `struct guiPoint_t` is returned by idRenderWorld::GuiTrace()
+- member `float guiPoint_t::x` 0.0 to 1.0 range if trace hit a gui, otherwise -1
+- member `float guiPoint_t::y` 0.0 to 1.0 range if trace hit a gui, otherwise -1
+- member `int guiPoint_t::guiId` id of gui ( 0, 1, or 2 ) that the trace happened against
+- class `class idRenderWorld`
+- enum `enum idRenderWorld::skinShape_t` Blood On Bodies
+- typedef `typedef enum skinShape_t idRenderWorld::skinShape_t` Blood On Bodies
+- method `idRenderWorld::~idRenderWorld( void )`
+- method `virtual bool idRenderWorld::AreaHasSky( int areaNum ) const` true if the .proc marks the area as seeing the portal sky. Appended last so the Doom 3 vtable order is unchanged.
+- method `virtual bool idRenderWorld::AreasAreConnected( int areaNum1, int areaNum2, portalConnection_t connection )` returns true only if a chain of portals without the given connection bits set exists between the two areas (a door doesn't separate them, etc)
+- method `virtual bool idRenderWorld::CheckAreaForPortalSky( int areaNum )` returns true if this area model needs portal sky to draw
+- method `virtual bool idRenderWorld::FastWorldTrace( modelTrace_t &trace, const idVec3 &start, const idVec3 &end ) const` Traces vs the world model bsp tree.
+- method `virtual bool idRenderWorld::InitFromMap( const char *mapName )` The same render world can be reinitialized as often as desired a NULL or empty mapName will create an empty, single area world
+- method `virtual bool idRenderWorld::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle, const idVec3 &start, const idVec3 &end, const float radius ) const` Traces vs the render model, possibly instantiating a dynamic version, and returns true if something was hit
+- method `virtual bool idRenderWorld::ProcessDemoCommand( idDemoFile *readDemo, renderView_t *demoRenderView, int *demoTimeOffset )` Returns true when demoRenderView has been filled in. adds/updates/frees entityDefs and lightDefs based on the current demo file and returns the renderView to be used to render this frame. a demo file may need to be advanced multiple times if the framerate is less than 30hz demoTimeOffset will be set if a new map load command was processed before the next renderScene
+- method `virtual bool idRenderWorld::Trace( modelTrace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, bool skipDynamic, bool skipPlayer ) const` Traces vs the whole rendered world. FIXME: we need some kind of material flags.
+- method `virtual const renderEntity_t *idRenderWorld::GetRenderEntity( qhandle_t entityHandle ) const`
+- method `virtual const renderLight_t *idRenderWorld::GetRenderLight( qhandle_t lightHandle ) const`
+- method `virtual exitPortal_t idRenderWorld::GetPortal( int areaNum, int portalNum )` returns one portal from an area
+- method `virtual guiPoint_t idRenderWorld::GuiTrace( qhandle_t entityHandle, const idVec3 start, const idVec3 end ) const` Checks a ray trace against any gui surfaces in an entity, returning the fraction location of the trace on the gui surface, or -1,-1 if no hit. This doesn't do any occlusion testing, simply ignoring non-gui surfaces. start / end are in global world coordinates.
+- method `virtual int idRenderWorld::BoundsInAreas( const idBounds &bounds, int *areas, int maxAreas ) const` fills the *areas array with the numbers of the areas the bounds cover returns the total number of areas the bounds cover
+- method `virtual int idRenderWorld::GetPortalState( qhandle_t portal )`
+- method `virtual int idRenderWorld::NumAreas( void ) const` returns the number of portal areas in a map, so game code can build information tables for the different areas
+- method `virtual int idRenderWorld::NumPortals( void ) const` returns the number of portals
+- method `virtual int idRenderWorld::NumPortalsInArea( int areaNum )` Used by the sound system to do area flowing
+- method `virtual int idRenderWorld::PointInArea( const idVec3 &point ) const` Will return -1 if the point is not in an area, otherwise it will return 0 &lt;= value &lt; NumAreas()
+- method `virtual qhandle_t idRenderWorld::AddEntityDef( const renderEntity_t *re )` entityDefs and lightDefs are added to a given world to determine what will be drawn for a rendered scene. Most update work is defered until it is determined that it is actually needed for a given view.
+- method `virtual qhandle_t idRenderWorld::AddLightDef( const renderLight_t *rlight )`
+- method `virtual qhandle_t idRenderWorld::FindPortal( const idBounds &b ) const` returns 0 if no portal contacts the bounds This is used by the game to identify portals that are contained inside doors, so the connection between areas can be topologically terminated when the door shuts.
+- method `virtual void idRenderWorld::DebugArrow( const idVec4 &color, const idVec3 &start, const idVec3 &end, int size, const int lifetime )`
+- method `virtual void idRenderWorld::DebugAxis( const idVec3 &origin, const idMat3 &axis )`
+- method `virtual void idRenderWorld::DebugBounds( const idVec4 &color, const idBounds &bounds, const idVec3 &org, const int lifetime )`
+- method `virtual void idRenderWorld::DebugBox( const idVec4 &color, const idBox &box, const int lifetime )`
+- method `virtual void idRenderWorld::DebugCircle( const idVec4 &color, const idVec3 &origin, const idVec3 &dir, const float radius, const int numSteps, const int lifetime, const bool depthTest )`
+- method `virtual void idRenderWorld::DebugClearLines( int time )` Line drawing for debug visualization a time of 0 will clear all lines and text
+- method `virtual void idRenderWorld::DebugClearPolygons( int time )` Polygon drawing for debug visualization. a time of 0 will clear all polygons
+- method `virtual void idRenderWorld::DebugCone( const idVec4 &color, const idVec3 &apex, const idVec3 &dir, float radius1, float radius2, const int lifetime )`
+- method `virtual void idRenderWorld::DebugFrustum( const idVec4 &color, const idFrustum &frustum, const bool showFromOrigin, const int lifetime )`
+- method `virtual void idRenderWorld::DebugLine( const idVec4 &color, const idVec3 &start, const idVec3 &end, const int lifetime, const bool depthTest )`
+- method `virtual void idRenderWorld::DebugPolygon( const idVec4 &color, const idWinding &winding, const int lifeTime, const bool depthTest )`
+- method `virtual void idRenderWorld::DebugSphere( const idVec4 &color, const idSphere &sphere, const int lifetime, bool depthTest )`
+- method `virtual void idRenderWorld::DebugWinding( const idVec4 &color, const idWinding &w, const idVec3 &origin, const idMat3 &axis, const int lifetime, const bool depthTest )`
+- method `virtual void idRenderWorld::DrawText( const char *text, const idVec3 &origin, float scale, const idVec4 &color, const idMat3 &viewAxis, const int align, const int lifetime, bool depthTest )` Text drawing for debug visualization.
+- method `virtual void idRenderWorld::FreeEntityDef( qhandle_t entityHandle )`
+- method `virtual void idRenderWorld::FreeLightDef( qhandle_t lightHandle )`
+- method `virtual void idRenderWorld::GenerateAllInteractions( void )` Force the generation of all light / surface interactions at the start of a level If this isn't called, they will all be dynamically generated
+- method `virtual void idRenderWorld::ProjectDecal( qhandle_t entityHandle, const idFixedWinding &winding, const idVec3 &projectionOrigin, const bool parallel, const float fadeDepth, const idMaterial *material, const int startTime )` Creates decals on static models.
+- method `virtual void idRenderWorld::ProjectDecalOntoWorld( const idFixedWinding &winding, const idVec3 &projectionOrigin, const bool parallel, const float fadeDepth, const idMaterial *material, const int startTime )` Creates decals on all world surfaces that the winding projects onto. The projection origin should be infront of the winding plane. The decals are projected onto world geometry between the winding plane and the projection origin. The decals are depth faded from the winding plane to a certain distance infront of the winding plane and the same distance from the projection origin towards the winding.
+- method `virtual void idRenderWorld::ProjectDryingOverlay( qhandle_t entityHandle, const idPlane[2] localTextureAxis, const idMaterial *material, const int startTime )` startTime lets a decalInfo dry the blood on the player's gun. 0 = it stays. Not an argument of ProjectOverlay: a game library that was built for dhewm3 would leave it undefined.
+- method `virtual void idRenderWorld::ProjectOverlay( qhandle_t entityHandle, const idPlane[2] localTextureAxis, const idMaterial *material )` Creates overlays on dynamic models.
+- method `virtual void idRenderWorld::ProjectSkinOverlay( qhandle_t entityHandle, const idPlane[2] localTextureAxis, const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id )` An overlay for the skin around one point only, where the game has traced already. ProjectOverlay goes through the whole body and stains the back as well. Point, normal (out of the body) and axes are in the entity's space. id: not 0 = takes the place of the one that had this id before, for blood that runs. Appended last so the vtable order is unchanged.
+- method `virtual void idRenderWorld::RegenerateWorld( void )` this is used to regenerate all interactions ( which is currently only done during influences ), there may be a less expensive way to do it
+- method `virtual void idRenderWorld::RemoveDecals( qhandle_t entityHandle )` Removes all decals and overlays from the given entity def.
+- method `virtual void idRenderWorld::RenderScene( const renderView_t *renderView )` rendering a scene may actually render multiple subviews for mirrors and portals, and may render composite textures for gui console screens and light projections It would also be acceptable to render a scene multiple times, for "rear view mirrors", etc
+- method `virtual void idRenderWorld::RenderSceneWithFlags( const renderView_t *renderView, int viewFlags )` RenderScene with Quake 4 view flags (Q4VIEW_*), used by the Quake 4 game for its portal sky and primary views. Appended last so the Doom 3 vtable order is unchanged.
+- method `virtual void idRenderWorld::SetPortalState( qhandle_t portal, int blockingBits )` doors explicitly close off portals when shut multiple bits can be set to block multiple things, ie: ( PS_VIEW | PS_LOCATION | PS_AIR )
+- method `virtual void idRenderWorld::SetRenderView( const renderView_t *renderView )` some calls to material functions use the current renderview time when servicing cinematics. this function ensures that any parms accessed (such as time) are properly set.
+- method `virtual void idRenderWorld::StartWritingDemo( idDemoFile *demo )` Writes a loadmap command to the demo, and clears archive counters.
+- method `virtual void idRenderWorld::StopWritingDemo( void )`
+- method `virtual void idRenderWorld::UpdateEntityDef( qhandle_t entityHandle, const renderEntity_t *re )`
+- method `virtual void idRenderWorld::UpdateLightDef( qhandle_t lightHandle, const renderLight_t *rlight )`
+- method `void idRenderWorld::ProjectOverlay( qhandle_t entityHandle, const idPlane[2] localTextureAxis, const idMaterial *material, const int startTime )` with a start time, see ProjectDryingOverlay()
+- constant `idRenderWorld::SKIN_BEAD = 2` a glossy drop, t down
+- constant `idRenderWorld::SKIN_PICTURE = 0` the material's own
+- constant `idRenderWorld::SKIN_SOAKED = 1` blood in the cloth: a soft oval as large as the axes say, the weave stays visible
+- struct `struct modelTrace_s` modelTrace_t is for tracing vs. visual geometry
+- member `const idMaterial *modelTrace_s::material` material of hit surface
+- member `const renderEntity_t *modelTrace_s::entity` render entity that was hit
+- member `float modelTrace_s::fraction` fraction of trace completed
+- member `idVec3 modelTrace_s::normal` hit triangle normal vector in global space
+- member `idVec3 modelTrace_s::point` end point of trace in global space
+- member `int modelTrace_s::jointNumber` md5 joint nearest to the hit triangle
+- struct `struct renderEntity_s`
+- member `bool renderEntity_s::noDynamicInteractions` don't create any light / shadow interactions after
+- member `bool renderEntity_s::noSelfShadow` options to override surface shader flags (replace with material parameters?) cast shadows onto other objects,but not self
+- member `bool renderEntity_s::noShadow` no shadow at all
+- member `bool renderEntity_s::weaponDepthHack` squash depth range so view weapons don't poke into walls
+- member `class idSoundEmitter *renderEntity_s::referenceSound` for shader sound tables, allowing effects to vary with sounds
+- member `class idUserInterface *[3] renderEntity_s::gui` networking: see WriteGUIToSnapshot / ReadGUIFromSnapshot
+- member `const idDeclSkin *renderEntity_s::customSkin` 0 for no remappings
+- member `const idMaterial *renderEntity_s::customShader` texturing if non-0, all surfaces will use this
+- member `const idMaterial *renderEntity_s::overlayShader` model drawn a second time with this material (powerup shells)
+- member `const idMaterial *renderEntity_s::referenceShader` used so flares can reference the proper light shader
+- member `deferredEntityCallback_t renderEntity_s::callback`
+- member `float renderEntity_s::modelDepthHack` squash depth range so particle effects don't clip into walls
+- member `float renderEntity_s::shadowLODDistance` unused: no shadow LODs here
+- member `float[12] renderEntity_s::shaderParms` can be used in any way by shader or model generation
+- member `idBounds renderEntity_s::bounds` Entities that are expensive to generate, like skeletal models, can be deferred until their bounds are found to be in view, in the frustum of a shadowing light that is in view, or contacted by a trace / overlay test. This is also used to do visual cueing on items in the view The renderView may be NULL if the callback is being issued for a non-view related source. The callback function should ...
+- member `idJointMat *renderEntity_s::joints` array of joints that will modify vertices.
+- member `idMat3 renderEntity_s::axis`
+- member `idRenderModel *renderEntity_s::hModel` this can only be null if callback is set
+- member `idVec3 renderEntity_s::origin` positioning axis rotation vectors must be unit length for many R_LocalToGlobal functions to work, so don't scale models! axis vectors are [0] = forward, [1] = left, [2] = up
+- member `int renderEntity_s::allowSurfaceInViewID` if non-zero, the surface and shadow (if it casts one) will only show up in the specific view, ie: player weapons or ONLY_IN_MIRRORS
+- member `int renderEntity_s::bodyId`
+- member `int renderEntity_s::entityNum`
+- member `int renderEntity_s::forceUpdate` this automatically implies noShadow force an update (NOTE: not a bool to keep this struct a multiple of 4 bytes)
+- member `int renderEntity_s::numJoints`
+- member `int renderEntity_s::suppressLOD` keep full detail; this engine has no model LODs
+- member `int renderEntity_s::suppressShadowInLightID` world models for the player and weapons will not cast shadows from view weapon muzzle flashes
+- member `int renderEntity_s::suppressShadowInViewID`
+- member `int renderEntity_s::suppressSurfaceInViewID` player bodies and possibly player shadows should be suppressed in views from that player's eyes, but will show up in mirrors and other subviews security cameras could suppress their model in their subviews if we add a way of specifying a view number for a remoteRenderMap view
+- member `int renderEntity_s::suppressSurfaceMask` bit n hides surface n of the model (first 32 surfaces)
+- member `int renderEntity_s::timeGroup`
+- member `int renderEntity_s::xrayIndex`
+- member `struct (unnamed struct at /home/user/chk/neo/renderer/RenderWorld.h:177:2) renderEntity_s::q4` Quake 4 render entity extras. Appended after everything Doom 3 game code knows, so the layout before it is unchanged; the engine reads it only under the Quake 4 profile. Prey's block, when added, goes before this one (agreed between the two ports).
+- member `struct renderView_s *renderEntity_s::remoteRenderView` any remote camera surfaces will use this
+- member `void *renderEntity_s::callbackData` used for whatever the callback wants
+- struct `struct renderLight_s`
+- member `bool renderLight_s::globalLight` map-wide light, not limited to the areas it touches
+- member `bool renderLight_s::noDynamicShadows` only the static world casts shadows from this light
+- member `bool renderLight_s::noShadows` I am sticking the four bools together so there are no unused gaps in the padded structure, which could confuse the memcmp that checks for redundant updates (should we replace this with material parameters on the shader?)
+- member `bool renderLight_s::noSpecular` (should we replace this with material parameters on the shader?)
+- member `bool renderLight_s::parallel` lightCenter gives the direction to the light at infinity
+- member `bool renderLight_s::pointLight` otherwise a projection light (should probably invert the sense of this, because points are way more common)
+- member `const idMaterial *renderLight_s::shader` NULL = either lights/defaultPointLight or lights/defaultProjectedLight
+- member `float renderLight_s::detailLevel` light LOD level set by the game; every light is drawn here
+- member `float[12] renderLight_s::shaderParms` can be used in any way by shader
+- member `idMat3 renderLight_s::axis` rotation vectors, must be unit length
+- member `idRenderModel *renderLight_s::prelightModel` Dmap will generate an optimized shadow volume named _prelight_&lt;lightName> for the light against all the _area* models in the map. The renderer will ignore this value if the light has been moved after initial creation
+- member `idSoundEmitter *renderLight_s::referenceSound` for shader sound tables, allowing effects to vary with sounds
+- member `idVec3 renderLight_s::end`
+- member `idVec3 renderLight_s::lightCenter` offset the lighting direction for shading and
+- member `idVec3 renderLight_s::lightRadius` xyz radius for point lights
+- member `idVec3 renderLight_s::origin`
+- member `idVec3 renderLight_s::right`
+- member `idVec3 renderLight_s::start`
+- member `idVec3 renderLight_s::target` frustum definition for projected lights, all reletive to origin FIXME: we should probably have real plane equations here, and offer a helper function for conversion from this format
+- member `idVec3 renderLight_s::up`
+- member `int renderLight_s::allowLightInViewID` if non-zero, the light will only show up in the specific view which can allow player gun gui lights and such to not effect everyone or ONLY_IN_MIRRORS
+- member `int renderLight_s::lightId` muzzle flash lights will not cast shadows from player and weapon world models
+- member `int renderLight_s::suppressLightInViewID` if non-zero, the light will not show up in the specific view, which may be used if we want to have slightly different muzzle flash lights for the player and other views
+- member `struct (unnamed struct at /home/user/chk/neo/renderer/RenderWorld.h:235:2) renderLight_s::q4` Quake 4 render light extras, appended like renderEntity_t::q4.
+- struct `struct renderView_s`
+- member `bool renderView_s::cramZNear` for cinematics, we want to set ZNear much lower
+- member `bool renderView_s::forceUpdate` for an update
+- member `const idMaterial *renderView_s::globalMaterial` used to override everything draw
+- member `float renderView_s::fov_x`
+- member `float renderView_s::fov_y`
+- member `float[12] renderView_s::shaderParms` can be used in any way by shader
+- member `idMat3 renderView_s::viewaxis` transformation matrix, view looks down the positive X axis
+- member `idVec3 renderView_s::vieworg`
+- member `int renderView_s::height` sized from 0 to SCREEN_WIDTH / SCREEN_HEIGHT (640/480), not actual resolution
+- member `int renderView_s::time` in milliseconds for shader effects and other time dependent rendering issues
+- member `int renderView_s::viewFlags`
+- member `int renderView_s::viewID` player views will set this to a non-zero integer for model suppress / allow subviews (mirrors, cameras, etc) will always clear it to zero
+- member `int renderView_s::width` sized from 0 to SCREEN_WIDTH / SCREEN_HEIGHT (640/480), not actual resolution
+- member `int renderView_s::x` sized from 0 to SCREEN_WIDTH / SCREEN_HEIGHT (640/480), not actual resolution
+- member `int renderView_s::y` sized from 0 to SCREEN_WIDTH / SCREEN_HEIGHT (640/480), not actual resolution
+- member `struct (unnamed struct at /home/user/chk/neo/renderer/RenderWorld.h:267:2) renderView_s::q4` Quake 4 view flags (RF_* in the Quake 4 game), appended so Doom 3 code that fills the fields above is unaffected. The engine sets this itself from idRenderWorld::RenderSceneWithFlags; whatever the game leaves here is ignored.
+
+## neo/renderer/RenderWorld_demo.cpp
+
+- typedef `typedef struct demoHeader_t demoHeader_t`
+- struct `struct demoHeader_t`
+- member `char[256] demoHeader_t::mapname`
+- member `int demoHeader_t::sizeofRenderEntity`
+- member `int demoHeader_t::sizeofRenderLight`
+- member `int demoHeader_t::version`
+- method `virtual bool idRenderWorldLocal::ProcessDemoCommand( idDemoFile *readDemo, renderView_t *demoRenderView, int *demoTimeOffset )`
+- method `virtual void idRenderWorldLocal::StartWritingDemo( idDemoFile *demo )`
+- method `virtual void idRenderWorldLocal::StopWritingDemo( void )`
+- method `void idRenderWorldLocal::ReadRenderEntity( void )`
+- method `void idRenderWorldLocal::ReadRenderLight( void )`
+- method `void idRenderWorldLocal::WriteFreeEntity( qhandle_t handle )`
+- method `void idRenderWorldLocal::WriteFreeLight( qhandle_t handle )` WriteFreeLightEntity
+- method `void idRenderWorldLocal::WriteLoadMap( void )`
+- method `void idRenderWorldLocal::WriteRenderEntity( qhandle_t handle, const renderEntity_t *ent )`
+- method `void idRenderWorldLocal::WriteRenderLight( qhandle_t handle, const renderLight_t *light )`
+- method `void idRenderWorldLocal::WriteRenderView( const renderView_t *renderView )`
+- method `void idRenderWorldLocal::WriteVisibleDefs( const viewDef_t *viewDef )`
+
+## neo/renderer/RenderWorld_load.cpp
+
+- method `idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src )`
+- method `idRenderModel *idRenderWorldLocal::ParseShadowModel( idLexer *src )`
+- method `int idRenderWorldLocal::CommonChildrenArea_r( areaNode_t *node )`
+- method `virtual bool idRenderWorldLocal::CheckAreaForPortalSky( int areaNum )`
+- method `virtual bool idRenderWorldLocal::InitFromMap( const char *mapName )` A NULL or empty name will make a world without a map model, which is still useful for displaying a bare model
+- method `void idRenderWorldLocal::AddWorldModelEntities( void )`
+- method `void idRenderWorldLocal::ClearPortalStates( void )`
+- method `void idRenderWorldLocal::ClearWorld( void )` Sets up for a single area world
+- method `void idRenderWorldLocal::FreeDefs( void )` dump all the interactions
+- method `void idRenderWorldLocal::FreeWorld( void )`
+- method `void idRenderWorldLocal::ParseInterAreaPortals( idLexer *src )`
+- method `void idRenderWorldLocal::ParseNodes( idLexer *src )`
+- method `void idRenderWorldLocal::SetupAreaRefs( void )`
+- method `void idRenderWorldLocal::TouchWorldModels( void )`
+- method `void idRenderWorldLocal::TurnWallPanels( int time )` The game doesn't know the panels, so nobody else moves them. The time is that of the view, so they stand still in a paused game and are where they were after a loaded one.
+
+## neo/renderer/RenderWorld_local.h
+
+- typedef `typedef struct areaNode_t areaNode_t`
+- typedef `typedef struct doublePortal_s doublePortal_t`
+- typedef `typedef struct portalArea_s portalArea_t`
+- typedef `typedef struct portal_s portal_t`
+- constant `const int LUDICROUS_INDEX` assume any lightDef or entityDef index above this is an internal error was 10000, but the walls of a Hell level alone take that many panels.
+- constant `static const int AREANUM_SOLID`
+- constant `static const int CHILDREN_HAVE_MULTIPLE_AREAS`
+- struct `struct areaNode_t`
+- member `idPlane areaNode_t::plane`
+- member `int areaNode_t::commonChildrenArea` if all children are either solid or a single area,
+- member `int[2] areaNode_t::children` negative numbers are (-1 - areaNumber), 0 = solid
+- struct `struct doublePortal_s`
+- member `idRenderLightLocal *doublePortal_s::fogLight` A portal will be considered closed if it is past the fog-out point in a fog volume. We only support a single fog volume over each portal.
+- member `int doublePortal_s::blockingBits` PS_BLOCK_VIEW, PS_BLOCK_AIR, etc, set by doors that shut them off
+- member `struct doublePortal_s *doublePortal_s::nextFoggedPortal`
+- member `struct portal_s *[2] doublePortal_s::portals`
+- class `class idRenderWorldLocal : idRenderWorld`
+- typedef `typedef struct frameInterp_t idRenderWorldLocal::frameInterp_t`
+- typedef `typedef struct interpView_t idRenderWorldLocal::interpView_t` see FrameInterpolation.cpp
+- typedef `typedef struct joinedDecal_t idRenderWorldLocal::joinedDecal_t` the wet decals on the world, so a spot that is hit again and again doesn't collect an unlimited stack of them (r_decalMaxOverlap)
+- method `idScreenRect &idRenderWorldLocal::GetAreaScreenRect( int areaNum ) const`
+- method `virtual bool idRenderWorldLocal::AreaHasSky( int areaNum ) const` Quake 4 Portal Sky
+- method `virtual void idRenderWorldLocal::DebugSphere( const idVec4 &color, const idSphere &sphere, const int lifetime, bool depthTest )`
+- method `virtual void idRenderWorldLocal::DrawText( const char *text, const idVec3 &origin, float scale, const idVec4 &color, const idMat3 &viewAxis, const int align, const int lifetime, bool depthTest )`
+- member `areaNode_t *idRenderWorldLocal::areaNodes`
+- member `bool idRenderWorldLocal::generateAllInteractionsCalled`
+- member `bool idRenderWorldLocal::wallPanelsWanted` r_wallPanels when the level was loaded
+- member `doublePortal_t *idRenderWorldLocal::doublePortals`
+- member `frameInterp_t idRenderWorldLocal::interp`
+- member `idBlockAlloc<areaNumRef_t, 1024> idRenderWorldLocal::areaNumRefAllocator`
+- member `idBlockAlloc<areaReference_t, 1024> idRenderWorldLocal::areaReferenceAllocator`
+- member `idBlockAlloc<idInteraction, 256> idRenderWorldLocal::interactionAllocator`
+- member `idDecalVolumes idRenderWorldLocal::decalVolumes` Decal Volumes
+- member `idInteraction **idRenderWorldLocal::interactionTable` all light / entity interactions are referenced here for fast lookup without having to crawl the doubly linked lists. EnntityDefs are sequential for better cache access, because the table is accessed by light in idRenderWorldLocal::CreateLightDefInteractions() Growing this table is time consuming, so we add a pad value to the number of entityDefs and lightDefs
+- member `idLevelDecals idRenderWorldLocal::levelDecals` Decal Volumes
+- member `idList<idRenderEntityLocal *> idRenderWorldLocal::entityDefs`
+- member `idList<idRenderLightLocal *> idRenderWorldLocal::lightDefs`
+- member `idList<idRenderModel *> idRenderWorldLocal::localModels`
+- member `idList<int> idRenderWorldLocal::skyAreas` areas the .proc marks with the sky flag
+- member `idList<joinedDecal_t> idRenderWorldLocal::joinedDecals`
+- member `idList<turningPanel_t> idRenderWorldLocal::turningPanels`
+- member `idList<wallPanel_t> idRenderWorldLocal::wallPanels` drawn in place of flat walls
+- member `idScreenRect *idRenderWorldLocal::areaScreenRect`
+- member `idStr idRenderWorldLocal::mapName` ie: maps/tim_dm2.proc, written to demoFile
+- member `int idRenderWorldLocal::connectedAreaNum` incremented every time a door portal state changes
+- member `int idRenderWorldLocal::interactionTableHeight` lightDefs
+- member `int idRenderWorldLocal::interactionTableWidth` entityDefs
+- member `int idRenderWorldLocal::lastDecalId`
+- member `int idRenderWorldLocal::numAreaNodes`
+- member `int idRenderWorldLocal::numInterAreaPortals`
+- member `int idRenderWorldLocal::numPortalAreas`
+- member `int idRenderWorldLocal::pendingViewFlags`
+- member `portalArea_t *idRenderWorldLocal::portalAreas`
+- member `time_t idRenderWorldLocal::mapTimeStamp` for fast reloads of the same level
+- struct `struct idRenderWorldLocal::frameInterp_t`
+- member `bool idRenderWorldLocal::frameInterp_t::active`
+- member `bool idRenderWorldLocal::frameInterp_t::applied` the moving definitions hold in-between transforms
+- member `float idRenderWorldLocal::frameInterp_t::fraction`
+- member `idList<int> idRenderWorldLocal::frameInterp_t::entities` definitions that moved in this tic or the one before
+- member `idList<int> idRenderWorldLocal::frameInterp_t::lights`
+- member `int idRenderWorldLocal::frameInterp_t::numViews` scenes drawn this frame
+- member `int idRenderWorldLocal::frameInterp_t::pass`
+- member `int idRenderWorldLocal::frameInterp_t::tic`
+- member `interpView_t[4] idRenderWorldLocal::frameInterp_t::views`
+- struct `struct idRenderWorldLocal::interpView_t` see FrameInterpolation.cpp
+- member `int idRenderWorldLocal::interpView_t::drawnTime`
+- member `int idRenderWorldLocal::interpView_t::prevTic`
+- member `int idRenderWorldLocal::interpView_t::tic`
+- member `renderView_t idRenderWorldLocal::interpView_t::cur` the camera the game asked for in the last two tics it drew
+- member `renderView_t idRenderWorldLocal::interpView_t::prev` the camera the game asked for in the last two tics it drew
+- struct `struct idRenderWorldLocal::joinedDecal_t` the wet decals on the world, so a spot that is hit again and again doesn't collect an unlimited stack of them (r_decalMaxOverlap)
+- member `float idRenderWorldLocal::joinedDecal_t::radius`
+- member `idVec3 idRenderWorldLocal::joinedDecal_t::normal`
+- member `idVec3 idRenderWorldLocal::joinedDecal_t::origin`
+- member `int idRenderWorldLocal::joinedDecal_t::endTime`
+- member `int idRenderWorldLocal::joinedDecal_t::id`
+- member `int idRenderWorldLocal::joinedDecal_t::startTime`
+- struct `struct idRenderWorldLocal::turningPanel_t` in wallPanels, in entityDefs
+- member `int idRenderWorldLocal::turningPanel_t::def` in wallPanels, in entityDefs
+- member `int idRenderWorldLocal::turningPanel_t::panel` in wallPanels, in entityDefs
+- struct `struct portalArea_s`
+- member `areaReference_t portalArea_s::entityRefs` head/tail of doubly linked list, may change
+- member `areaReference_t portalArea_s::lightRefs` head/tail of doubly linked list, may change
+- member `int portalArea_s::areaNum`
+- member `int portalArea_s::viewCount` not separated by a portal with the apropriate PS_BLOCK_* blockingBits set by R_FindViewLightsAndEntities
+- member `int[3] portalArea_s::connectedAreaNum` if two areas have matching connectedAreaNum, they are
+- member `portal_t *portalArea_s::portals` never changes after load
+- struct `struct portal_s`
+- member `idPlane portal_s::plane` view must be on the positive side of the plane to cross
+- member `idWinding *portal_s::w` winding points have counter clockwise ordering seen this area
+- member `int portal_s::intoArea` area this portal leads to
+- member `struct doublePortal_s *portal_s::doublePortal`
+- member `struct portal_s *portal_s::next` next portal of the area
+
+## neo/renderer/RenderWorld_portals.cpp
+
+- typedef `typedef struct portalStack_s portalStack_t`
+- function `static bool R_ClipToPortalPlanes( idFixedWinding &w, const portalStack_t *ps )` False if nothing of the winding is left
+- function `static bool R_PortalInStack( const portal_t *p, const portalStack_t *ps )` True if the flood came through this portal already. It must not enter it again.
+- function `static void R_SetPortalPlanes( portalStack_t &stack, const idFixedWinding &w, const idVec3 &origin )` Makes a plane through the origin and each edge of the winding, facing in
+- constant `const int MAX_PORTAL_PLANES` if we hit this many planes, we will just stop cropping the view down, which is still correct, just conservative
+- constant `const int MAX_REACH_STEPS` levels with rings of areas have very many paths
+- cvar `r_lightDetailLevel "10"` Quake 4 only: lights with a higher detail level than this are not drawn
+- method `areaNumRef_t *idRenderWorldLocal::FloodFrustumAreas( const idFrustum &frustum, areaNumRef_t *areas )` Retrieves all the portal areas the frustum floods into where the frustum starts in the given areas. All portals are assumed to be open.
+- method `areaNumRef_t *idRenderWorldLocal::FloodFrustumAreas_r( const idFrustum &frustum, const int areaNum, const idBounds &bounds, areaNumRef_t *areas )`
+- method `bool idRenderWorldLocal::CullEntityByPortals( const idRenderEntityLocal *entity, const struct portalStack_s *ps )` Return true if the entity reference bounds do not intersect the current portal chain.
+- method `bool idRenderWorldLocal::CullLightByPortals( const idRenderLightLocal *light, const struct portalStack_s *ps )` Return true if the light frustum does not intersect the current portal chain. The last stack plane is not used because lights are not near clipped.
+- method `bool idRenderWorldLocal::FloodLightReach_r( const idRenderLightLocal *light, float radius, int areaNum, const struct portalStack_s *ps, int &steps, uint64_t &areas ) const` false: gave up
+- method `bool idRenderWorldLocal::PortalIsFoggedOut( const portal_t *p )`
+- method `idScreenRect idRenderWorldLocal::ScreenRectFromWinding( const idWinding *w, viewEntity_t *space )` idRenderWorldLocal::ScreenRectForWinding
+- method `uint64_t idRenderWorldLocal::LightReachAreas( const idRenderLightLocal *light, float radius ) const` bit n: light can get to areas n, n + 64, n + 128...; 0 = not known, it may get anywhere
+- method `virtual bool idRenderWorldLocal::AreasAreConnected( int areaNum1, int areaNum2, portalConnection_t connection )`
+- method `virtual int idRenderWorldLocal::GetPortalState( qhandle_t portal )`
+- method `virtual int idRenderWorldLocal::NumPortals( void ) const`
+- method `virtual qhandle_t idRenderWorldLocal::FindPortal( const idBounds &b ) const` Game code uses this to identify which portals are inside doors. Returns 0 if no portal contacts the bounds
+- method `virtual void idRenderWorldLocal::SetPortalState( qhandle_t portal, int blockingBits )` doors explicitly close off portals when shut
+- method `void idRenderWorldLocal::AddAreaEntityRefs( int areaNum, const struct portalStack_s *ps )` Any models that are visible through the current portalStack will have their scissor
+- method `void idRenderWorldLocal::AddAreaLightRefs( int areaNum, const struct portalStack_s *ps )` This is the only point where lights get added to the viewLights list
+- method `void idRenderWorldLocal::AddAreaRefs( int areaNum, const struct portalStack_s *ps )` This may be entered multiple times with different planes if more than one portal sees into the area
+- method `void idRenderWorldLocal::BuildConnectedAreas( void )` This is only valid for a given view, not all views in a frame
+- method `void idRenderWorldLocal::BuildConnectedAreas_r( int areaNum )`
+- method `void idRenderWorldLocal::FindViewLightsAndEntities( void )` FindViewLightsAndEntites All the modelrefs and lightrefs that are in visible areas will have viewEntitys and viewLights created for them. The scissorRects on the viewEntitys and viewLights may be empty if they were considered, but not actually visible.
+- method `void idRenderWorldLocal::FloodConnectedAreas( portalArea_t *area, int portalAttributeIndex )`
+- method `void idRenderWorldLocal::FloodLightThroughArea_r( idRenderLightLocal *light, int areaNum, const struct portalStack_s *ps )`
+- method `void idRenderWorldLocal::FloodViewThroughArea_r( const idVec3 origin, int areaNum, const struct portalStack_s *ps )`
+- method `void idRenderWorldLocal::FlowLightThroughPortals( idRenderLightLocal *light )` Adds an arearef in each area that the light center flows into. This can only be used for shadow casting lights that have a generated prelight, because shadows are cast from back side which may not be in visible areas.
+- method `void idRenderWorldLocal::FlowViewThroughPortals( const idVec3 origin, int numPlanes, const idPlane *planes )` Finds viewLights and viewEntities by flowing from an origin through the visible portals. origin point can see into. The planes array defines a volume (positive sides facing in) that should contain the origin, such as a view frustum or a point light box. Zero planes assumes an unbounded volume.
+- struct `struct portalStack_s`
+- member `const struct portalStack_s *portalStack_s::next`
+- member `idPlane[21] portalStack_s::portalPlanes`
+- member `idScreenRect portalStack_s::rect`
+- member `int portalStack_s::numPortalPlanes`
+- member `portal_t *portalStack_s::p`
+
+## neo/renderer/ScreenColor.h (ours)
+
+- typedef `typedef struct screenColorService_s screenColorService_t`
+- macro `#define SCREEN_COLOR_EXTENSION` What colour a monitor or door panel shows, for lights that belong to one ("screen" on a light, game/Light.cpp). The game library gets it through gameImportEx_t::GetEngineExtension( SCREEN_COLOR_EXTENSION, SCREEN_COLOR_VERSION ). That leaves every shared struct as it is, so libraries built for plain dhewm3 aren't affected.
+- macro `#define SCREEN_COLOR_VERSION` What colour a monitor or door panel shows, for lights that belong to one ("screen" on a light, game/Light.cpp). The game library gets it through gameImportEx_t::GetEngineExtension( SCREEN_COLOR_EXTENSION, SCREEN_COLOR_VERSION ). That leaves every shared struct as it is, so libraries built for plain dhewm3 aren't affected.
+- struct `struct screenColorService_s`
+- member `bool (*)(const idUserInterface *, idVec3 &) screenColorService_s::GetColor` The mean colour of the screen's picture, each part 0..1, as it was when the screen was last drawn. False when it hasn't been drawn yet: a gui only runs, and only changes its look, while it is in view.
+
+## neo/renderer/SmoothCurves.cpp (ours)
+
+- typedef `typedef unsigned long long edgeKey_t`
+- function `bool HasCurves( const srfTriangles_t *tri )` Most brush models are boxes, find that out before anything is copied
+- function `bool PlaneST( const idDrawVert &a, const idDrawVert &b, const idDrawVert &c, const idVec3 &p, idVec2 &st )` Texture coordinates of a point in the plane of a triangle
+- function `edgeKey_t EdgeKey( int a, int b )`
+- function `edgeKey_t PlaceKey( const idVec3 &p, int dx, int dy, int dz )`
+- function `void R_SmoothCurves( idRenderModel *model )` replaces the triangles of the model's curved surfaces by finer ones, before FinishSurfaces
+- function `void SplitSurface( const idCurveSmoother &smoother, curveSurface_t &surf )`
+- constant `const float CURVE_MAX_ANGLE` railings are squares with round normals: 90 degrees
+- constant `const float CURVE_MIN_ANGLE` degrees between the normals of an edge's ends, finer curves look round already
+- constant `const float CURVE_MIN_BULGE` units, less is not visible
+- constant `const float CURVE_SAME_NORMAL` cosine, normals in one place that belong to the same curve
+- macro `#define SMOOTH_TRI( x, y, z )`
+- cvar `r_smoothCurves "3"` how often the facets of curved level surfaces such as pipes are halved, 0 = original facets, used when a level loads
+- struct `struct curveMiddle_t`
+- member `float curveMiddle_t::radius`
+- member `idVec3 curveMiddle_t::bulge`
+- member `idVec3 curveMiddle_t::xyz`
+- member `int curveMiddle_t::place`
+- struct `struct curvePlace_t`
+- member `float curvePlace_t::radius` of the tightest curve that goes through here
+- member `idVec3 curvePlace_t::xyz`
+- member `std::vector<idVec3> curvePlace_t::normals` sums, one for each curve that meets here
+- struct `struct curveSurface_t`
+- member `bool curveSurface_t::changed`
+- member `srfTriangles_t *curveSurface_t::tri`
+- member `std::vector<curveVert_t> curveSurface_t::verts`
+- member `std::vector<glIndex_t> curveSurface_t::indexes`
+- struct `struct curveVert_t`
+- member `idDrawVert curveVert_t::v`
+- member `idVec3 curveVert_t::shape` normal that decides the curve: the same for all vertexes in this place that belong to it
+- member `int curveVert_t::place`
+- class `class idCurveSmoother` Halves the facets of one curved surface, see SmoothCurves.h.
+- method `bool idCurveSmoother::Bulge( const curveVert_t &a, const curveVert_t &b, idVec3 &bulge ) const` the same for edges that are part of a curve
+- method `bool idCurveSmoother::CollectMiddles( const std::vector<curveSurface_t> &surfaces )` notes the curves of all edges, true if there are any
+- method `bool idCurveSmoother::Middle( const curveVert_t &a, const curveVert_t &b, const idVec3 &faceNormal, curveVert_t &mid ) const` the new vertex of an edge, false if it stays straight. faceNormal: of the triangle that asks
+- method `idVec3 idCurveSmoother::ShapeNormal( int place, const idVec3 &normal ) const`
+- method `int idCurveSmoother::FindPlace( const idVec3 &p )` looks for a place within 0.02 units, or makes a new one
+- method `static bool idCurveSmoother::Arc( const curveVert_t &a, const curveVert_t &b, idVec3 &bulge, float &radius )` the way an arc through both vertexes rises above the middle of their edge, false if there is none
+- method `static bool idCurveSmoother::Close( const idVec3 &a, const idVec3 &b )`
+- method `void idCurveSmoother::AddNormal( int place, const idVec3 &normal )` where several patches meet, their normals can differ a little: the curve needs one for all of them
+- method `void idCurveSmoother::CollectRadii( const std::vector<curveSurface_t> &surfaces )`
+- member `std::unordered_map<edgeKey_t, std::vector<curveMiddle_t>> idCurveSmoother::middles` places of an edge's ends -> its curves
+- member `std::unordered_map<edgeKey_t, std::vector<int>> idCurveSmoother::cells`
+- member `std::vector<curvePlace_t> idCurveSmoother::places`
+
+## neo/renderer/VertexCache.cpp
+
+- function `static void R_ListVertexCache_f( const idCmdArgs &args )`
+- constant `static const int EXPAND_HEADERS`
+- constant `static const int FRAME_MEMORY_BYTES` was 2 MB. Thousands of decals, gore and skinned characters overflowed it, and every overflowing surface became a static block allocated and freed each frame, which the Vulkan scene then registered as new static geometry (pool copy and meshlet build) every frame. Under Vulkan the cache is CPU memory copied into the frame's dynamic pool, so 16 MB per frame costs only memory.
+- command `listVertexCache = R_ListVertexCache_f` lists vertex cache
+- method `vertCache_t *idVertexCache::AllocFrameTemp( void *data, int bytes )` A frame temp allocation must never be allowed to fail due to overflow. We can't simply sync with the GPU and overwrite what we have, because there may still be future references to dynamically created surfaces.
+- method `void *idVertexCache::Position( vertCache_t *buffer )` The data. The back end copies it to the graphics card when it draws the surface.
+- method `void idVertexCache::ActuallyFree( vertCache_t *block )`
+- method `void idVertexCache::Alloc( void *data, int bytes, vertCache_t **buffer )` Allocates space for the given data and copies it over. Alloc does NOT do a touch, which allows purging of things created at level load time even if a frame hasn't passed yet. These allocations can be purged, which will zero the pointer.
+- method `void idVertexCache::EndFrame( void )` updates the counter for determining which temp space to use and which blocks can be purged Also prints debugging info when enabled
+- method `void idVertexCache::Free( vertCache_t *buffer )` this block won't have to zero a buffer pointer when it is purged, but it must still wait for the frames to pass, in case the GPU is still referencing it
+- method `void idVertexCache::Init( void )`
+- method `void idVertexCache::List( void )` listVertexCache calls this
+- method `void idVertexCache::PurgeAll( void )` frees every static block, the owners' pointers go back to NULL
+- method `void idVertexCache::Shutdown( void )`
+- method `void idVertexCache::Touch( vertCache_t *buffer )` notes that a buffer is used this frame, so it can't be purged out from under the GPU
+
+## neo/renderer/VertexCache.h
+
+- enum `enum vertBlockTag_t`
+- typedef `typedef enum vertBlockTag_t vertBlockTag_t`
+- typedef `typedef struct vertCache_s vertCache_t`
+- variable `idVertexCache vertexCache`
+- constant `TAG_FIXED = 2` for the temp buffers
+- constant `TAG_FREE = 0`
+- constant `TAG_TEMP = 3` in frame temp area, not static area
+- constant `TAG_USED = 1`
+- constant `const int NUM_VERTEX_FRAMES`
+- class `class idVertexCache`
+- variable `static idCVar idVertexCache::r_showVertexCache`
+- variable `static idCVar idVertexCache::r_vertexBufferMegs`
+- member `bool idVertexCache::tempOverflow` had to alloc a temp in static memory
+- member `idBlockAlloc<vertCache_t, 1024> idVertexCache::headerAllocator`
+- member `int idVertexCache::currentFrame` for purgable block tracking
+- member `int idVertexCache::dynamicAllocThisFrame`
+- member `int idVertexCache::dynamicCountThisFrame`
+- member `int idVertexCache::frameBytes` for each of NUM_VERTEX_FRAMES frames
+- member `int idVertexCache::listNum` currentFrame % NUM_VERTEX_FRAMES, determines which tempBuffers to use
+- member `int idVertexCache::staticAllocThisFrame` debug counter
+- member `int idVertexCache::staticAllocTotal` for end of frame purging
+- member `int idVertexCache::staticCountThisFrame`
+- member `int idVertexCache::staticCountTotal`
+- member `vertCache_t *[2] idVertexCache::tempBuffers` allocated at startup
+- member `vertCache_t idVertexCache::deferredFreeList` head of doubly linked list
+- member `vertCache_t idVertexCache::dynamicHeaders` head of doubly linked list
+- member `vertCache_t idVertexCache::freeDynamicHeaders` head of doubly linked list
+- member `vertCache_t idVertexCache::freeStaticHeaders` head of doubly linked list
+- member `vertCache_t idVertexCache::staticHeaders` head of doubly linked list in MRU order,
+- struct `struct vertCache_s`
+- member `int vertCache_s::allocFrame` tr.frameCount when a static block was allocated
+- member `int vertCache_s::frameUsed` it can't be purged if near the current frame
+- member `int vertCache_s::size` may be larger than the amount asked for, due
+- member `int vertCache_s::tag` to round up and minimum fragment sizes a tag of 0 is a free block
+- member `int vertCache_s::vkSceneGeometry` slot of this (static) block in the GPU scene's static geometry pool (renderer/Vulkan/vk_scene.cpp), -1 = not copied there. Released when the block is freed.
+- member `intptr_t vertCache_s::offset` into virtMem, for the frame temp blocks that share one buffer
+- member `struct vertCache_s **vertCache_s::user` will be set to zero when purged
+- member `struct vertCache_s *vertCache_s::next` may be on the static list or one of the frame lists
+- member `struct vertCache_s *vertCache_s::prev` may be on the static list or one of the frame lists
+- member `void *vertCache_s::virtMem`
+
+## neo/renderer/VirtualTexture.cpp (ours)
+
+- typedef `typedef struct vtBuilder_t vtBuilder_t` Building virtual textures
+- typedef `typedef struct vtEntry_t vtEntry_t` one page table texel (GL_RGBA16): physical slot x / y, page x at its level, page y + level * 4096. The page coordinates are stored rather than recomputed in the shader, so a page table lookup that lands one sub texel across a page edge still addresses its own page (and reads into the border).
+- typedef `typedef struct vtFileHeader_t vtFileHeader_t`
+- typedef `typedef struct vtLoad_t vtLoad_t` page being streamed in: read on the main thread, decompressed by the job system
+- typedef `typedef struct vtRequest_t vtRequest_t`
+- typedef `typedef struct vtSlot_t vtSlot_t`
+- function `bool R_VirtualTexture_VkSurface( const class idMaterial *material, vtVkSurface_t *out )` the virtual texture of a material, loading it on first use; false = none (or r_virtualTexture 0)
+- function `int R_VirtualTexture_VkFeedbackScale( void )` feedback buffer size divisor
+- function `static bool VT_Active( void )`
+- function `static bool VT_Allocate( void )`
+- function `static bool VT_BuildBegin( vtBuilder_t &b, const char *name, int pagesWide, int layerMask )`
+- function `static bool VT_EnsureLayerTexture( int layer )`
+- function `static bool VT_HashInsert( unsigned int key )` One page request out of the feedback (deduplicated); returns false if it was seen this frame
+- function `static bool VT_ReadHeader( idFile *f, vtFileHeader_t &h, const char *fileName )`
+- function `static bool VT_ReadPage( vtLoad_t &ld )` Reads the compressed layers of a page (main thread, the file system isn't thread safe)
+- function `static byte *VT_BuildDownsample( const byte *src, int size, bool normals )` 2x2 box filter; normals are averaged as vectors and renormalized
+- function `static idStr VT_FileName( const char *name )`
+- function `static idVTFile *VT_ForMaterial( const idMaterial *material )` The loaded virtual texture of a material, loading it on first use
+- function `static idVTFile *VT_LoadTexture( const char *name )`
+- function `static int VT_AllocSlot( void )` A free slot, or the least recently used one that wasn't needed by the latest feedback
+- function `static int VT_EntryLevel( const vtEntry_t &e )`
+- function `static int VT_LoadPages( idVTFile **vtfs, const int *levels, const int *xs, const int *ys, int count, bool pin )` Streams in a batch of pages: read (main thread), decompress (jobs), upload + page table (main thread)
+- function `static int VT_SortMissing( const void *a, const void *b )`
+- function `static unsigned int VT_Key( int index, int level, int x, int y )`
+- function `static void VT_AnalyzeFeedback( const byte *pixels, int w, int h )` Vulkan renderer interface
+- function `static void VT_BindTexture( int unit, GLuint tex )` Binds a raw GL texture and invalidates the engine's binding cache for that unit
+- function `static void VT_BuildEnd( vtBuilder_t &b )`
+- function `static void VT_BuildExtractPage( const vtBuilder_t &b, const byte *image, int size, int px, int py )` Cuts a padded page out of a mip image (wrapping at the edges, like the sampling does)
+- function `static void VT_BuildTest_f( const idCmdArgs &args )` vt_buildTest &lt;name> [pages per side]: a procedural virtual texture to check streaming and filtering
+- function `static void VT_BuildWritePage( vtBuilder_t &b, int layerSlot, int level, int px, int py )` Compresses and appends one page, records it in the directory
+- function `static void VT_Build_f( const idCmdArgs &args )` vt_build &lt;name> &lt;diffuse image> [normal image|-] [specular image|-]
+- function `static void VT_DecompressJob( void *data, int begin, int end )` job: decompress the pages (no allocation, no engine calls)
+- function `static void VT_EvictSlot( int slot )`
+- function `static void VT_FreeAll( void )` Frees every GL object and all loaded virtual textures; the next active frame reallocates
+- function `static void VT_FreeTexture( int i )` Page cache
+- function `static void VT_Info_f( const idCmdArgs &args )`
+- function `static void VT_MarkDirty( idVTFile *vtf, int level, int x1, int y1, int x2, int y2 )`
+- function `static void VT_Purge_f( const idCmdArgs &args )`
+- function `static void VT_Request_r( int index, int level, int x, int y )`
+- function `static void VT_TableInsert( idVTFile *vtf, int level, int x, int y, int slot )` Page (level, x, y) became resident in slot: every texel in its footprint that currently points to a coarser page (or nothing) now points to it
+- function `static void VT_TableRemove( idVTFile *vtf, int level, int x, int y )` Page (level, x, y) left the cache: texels that pointed to it fall back to whatever covers the parent
+- function `static void VT_TableReplace( idVTFile *vtf, int level, int x, int y, bool coarser, const vtEntry_t &e )` Writes the entry to every texel in the footprint of page (level, x, y) that points to a coarser page, or to this one
+- function `static void VT_Touch( int slot )`
+- function `static void VT_UploadPage( const vtLoad_t &ld )`
+- function `static void VT_UploadTable( idVTFile *vtf, bool all )`
+- function `void R_VirtualTexture_RegisterCommands( void )` vt_build, vt_buildTest, vt_info, vt_purge
+- function `void R_VirtualTexture_ShutdownGL( void )` lifetime (called from the renderer init / shutdown code)
+- function `void R_VirtualTexture_VkFeedback( const unsigned char *pixels, int w, int h )` GPU feedback of an earlier frame (VT_AnalyzeFeedback encoding, w * h texels): streams the pages in and writes the changed page table entries
+- function `void R_VirtualTexture_VkParms( float[4] cache, unsigned int[4] cacheTextures, float *lodBias, bool *showLevels )` cache addressing ( padded / size, border / size, page / size, trilinear ), the GL texture names of the cache layers (0 = not created) and the sampling bias
+- variable `static const char *[4] vtLayerNames`
+- variable `static struct vtState_t vt`
+- constant `VT_LAYER_DIFFUSE = 0`
+- constant `VT_LAYER_NORMAL = 1`
+- constant `VT_LAYER_ORM = 3` R = ambient occlusion, G = roughness, B = metalness
+- constant `VT_LAYER_SPECULAR = 2`
+- constant `static const int VT_BORDER` texels of neighbour content around each page (bilinear + headroom)
+- constant `static const int VT_FILE_VERSION` .vt file: header, page directory, zlib compressed RGBA8 pages of VT_PADDED x VT_PADDED texels. The directory has, for every page of every level (level 0 first, rows top to bottom), an (offset, size) pair per present layer. All integers are little endian. version 2 files may have the ORM layer (bit 3 of layerMask); files without it are still written as version 1, so older builds keep reading them.
+- constant `static const int VT_FILE_VERSION_ORM`
+- constant `static const int VT_HASH_SIZE` feedback dedupe table (power of two)
+- constant `static const int VT_LEVEL_NONE` page table level for "nothing resident" (never sampled once pinned)
+- constant `static const int VT_MAX_LEVELS` log2( VT_MAX_PAGES ) + 1
+- constant `static const int VT_MAX_PAGES` pages per side at mip 0 (128k x 128k texels)
+- constant `static const int VT_MAX_TEXTURES` feedback encodes the texture index in 4 bits, 15 = nothing
+- constant `static const int VT_NUM_LAYERS` fourth layer, a packed ORM map (one texture, glTF channel order)
+- constant `static const int VT_PADDED`
+- constant `static const int VT_PAGE_BYTES`
+- constant `static const int VT_PAGE_SIZE` Constants and file format texels of real content per page side
+- constant `static const int VT_PIN_MAX_PAGES` levels with at most this many pages stay resident
+- macro `#define VT_GL_TEXTURE_MAX_LEVEL` the cache layers still go through the GL texture emulation
+- macro `#define VT_GL_UNPACK_ALIGNMENT`
+- cvar `r_virtualTexture "0"` Sparse virtual texturing (MegaTexture) for materials with a 'virtualTexture' keyword. 0 keeps the original renderer path and uses the materials' fallback stages
+- cvar `vt_cachePages "24"` Physical page cache size in pages per side (24 = 576 pages of 128x128, about 42 MB per layer)
+- cvar `vt_feedbackScale "8"` Feedback buffer size divisor relative to the view (bigger = cheaper, but small surfaces can be missed)
+- cvar `vt_freeze "0"` Stop processing the feedback (pages neither load nor get evicted)
+- cvar `vt_lodBias "0"` Mip level bias of virtual texture sampling and page requests (negative = sharper, needs more pages)
+- cvar `vt_maxPagesPerFrame "8"` Pages streamed in per frame (each page is read, decompressed and uploaded for every layer)
+- cvar `vt_showLevels "0"` Tint virtual textured surfaces by the mip level of the page they sample
+- cvar `vt_trilinear "1"` Blend between two virtual texture mip levels (two page table lookups per sample)
+- command `vt_build = VT_Build_f` builds a virtual texture (.vt) from images: vt_build &lt;name> &lt;diffuse> [normal] [specular] [orm]
+- command `vt_buildTest = VT_BuildTest_f` builds a procedural test virtual texture: vt_buildTest &lt;name> [pages per side]
+- command `vt_info = VT_Info_f` prints virtual texture cache statistics
+- command `vt_purge = VT_Purge_f` unloads all virtual textures and frees the page cache
+- class `class idVTFile` State
+- method `idVTFile::idVTFile( void )`
+- method `idVTFile::~idVTFile( void )`
+- method `int idVTFile::PageIndex( int level, int x, int y ) const`
+- member `idFile *idVTFile::file`
+- member `idStr idVTFile::name`
+- member `int idVTFile::index` in vt.textures, written into the feedback
+- member `int idVTFile::numLayers`
+- member `int idVTFile::totalPages`
+- member `int[11] idVTFile::levelFirst` first page of the level in the flat arrays
+- member `int[11] idVTFile::levelPages` pages per side
+- member `int[11][4] idVTFile::dirty` x1, y1, x2, y2 of the changed texels, x1 > x2 = clean
+- member `int[4] idVTFile::layerIndex` position in the directory record, -1 = absent
+- member `short *idVTFile::slotOf` resident slot per page, -1 = not resident
+- member `unsigned int *idVTFile::dir` totalPages * numLayers * ( offset, size )
+- member `vtEntry_t *idVTFile::table` CPU copy of the page table, all levels
+- member `vtFileHeader_t idVTFile::header`
+- struct `struct vtBuilder_t` Building virtual textures
+- member `bool vtBuilder_t::ok`
+- member `byte *vtBuilder_t::compressed`
+- member `byte *vtBuilder_t::page`
+- member `idFile *vtBuilder_t::file`
+- member `int vtBuilder_t::numLayers`
+- member `int vtBuilder_t::numLevels`
+- member `int vtBuilder_t::pagesWide`
+- member `int[11] vtBuilder_t::levelFirst`
+- member `mz_ulong vtBuilder_t::compressedMax`
+- member `unsigned int *vtBuilder_t::dir`
+- struct `struct vtEntry_t` one page table texel (GL_RGBA16): physical slot x / y, page x at its level, page y + level * 4096. The page coordinates are stored rather than recomputed in the shader, so a page table lookup that lands one sub texel across a page edge still addresses its own page (and reads into the border).
+- member `unsigned short vtEntry_t::pageX`
+- member `unsigned short vtEntry_t::pageYLevel`
+- member `unsigned short vtEntry_t::slotX`
+- member `unsigned short vtEntry_t::slotY`
+- struct `struct vtFileHeader_t`
+- member `char[4] vtFileHeader_t::magic` "DVT1"
+- member `int vtFileHeader_t::border`
+- member `int vtFileHeader_t::layerMask` 1 &lt;&lt; VT_LAYER_*
+- member `int vtFileHeader_t::numLevels` log2( pagesWide ) + 1
+- member `int vtFileHeader_t::pageSize`
+- member `int vtFileHeader_t::pagesWide` pages per side at mip 0, power of two
+- member `int vtFileHeader_t::version`
+- member `int[9] vtFileHeader_t::reserved`
+- struct `struct vtLoad_t` page being streamed in: read on the main thread, decompressed by the job system
+- member `bool vtLoad_t::ok`
+- member `byte *[4] vtLoad_t::compressed`
+- member `byte *[4] vtLoad_t::pixels`
+- member `idVTFile *vtLoad_t::vtf`
+- member `int vtLoad_t::level`
+- member `int vtLoad_t::slot`
+- member `int vtLoad_t::x`
+- member `int vtLoad_t::y`
+- member `int[4] vtLoad_t::compressedSize`
+- struct `struct vtRequest_t`
+- member `int vtRequest_t::count`
+- member `unsigned int vtRequest_t::key`
+- struct `struct vtSlot_t`
+- member `bool vtSlot_t::pinned`
+- member `int vtSlot_t::lastUsed`
+- member `int vtSlot_t::level`
+- member `int vtSlot_t::vt` -1 = free
+- member `int vtSlot_t::x`
+- member `int vtSlot_t::y`
+- struct `struct vtState_t`
+- member `GLuint[4] vtState_t::cacheTex` physical cache
+- member `bool vtState_t::allocated`
+- member `bool vtState_t::failed` resources could not be created; retried after vid_restart
+- member `byte *vtState_t::loadBuffer` decompressed pixels for all loads of a frame
+- member `idList<int> vtState_t::freeSlots`
+- member `idList<vtRequest_t> vtState_t::missing`
+- member `idStrList vtState_t::failedNames` not retried every frame
+- member `idVTFile *[15] vtState_t::textures`
+- member `int *vtState_t::hashStamp`
+- member `int vtState_t::cachePagesPerSide`
+- member `int vtState_t::cacheSize` texels per side
+- member `int vtState_t::frame` increments per processed feedback
+- member `int vtState_t::hashGeneration`
+- member `int vtState_t::lastFeedbackFrame` backEnd.frameCount of the last feedback pass
+- member `int vtState_t::loadBufferSize`
+- member `int vtState_t::numSlots`
+- member `int vtState_t::statCacheFull`
+- member `int vtState_t::statEvicted`
+- member `int vtState_t::statLoaded` stats (vt_info)
+- member `int vtState_t::statRequested`
+- member `unsigned int *vtState_t::hashKeys` feedback analysis scratch
+- member `vtLoad_t[256] vtState_t::loads` streaming scratch
+- member `vtSlot_t *vtState_t::slots`
+
+## neo/renderer/VirtualTexture.h (ours)
+
+- typedef `typedef struct vtVkSurface_t vtVkSurface_t` what the back end (Vulkan/vk_vt.cpp) asks for: it keeps the page tables in one storage buffer, samples the cache in the material pass and writes the feedback from there
+- constant `static const int VT_LAYER_BIT_DIFFUSE` the layers a virtual texture can have; ORM: R = ambient occlusion, G = roughness, B = metalness, as the pbrMap material keyword
+- constant `static const int VT_LAYER_BIT_NORMAL`
+- constant `static const int VT_LAYER_BIT_ORM`
+- constant `static const int VT_LAYER_BIT_SPECULAR`
+- struct `struct vtVkSurface_t` what the back end (Vulkan/vk_vt.cpp) asks for: it keeps the page tables in one storage buffer, samples the cache in the material pass and writes the feedback from there
+- member `int vtVkSurface_t::index` texture index (feedback and page table region)
+- member `int vtVkSurface_t::layerMask` VT_LAYER_BIT_*
+- member `int vtVkSurface_t::numLevels`
+- member `int vtVkSurface_t::pagesWide` pages per side at mip 0
+
+## neo/renderer/WallPanels.cpp (ours)
+
+- typedef `typedef std::vector<idDrawVert> panelPoly_t`
+- typedef `typedef std::vector<idVec2> panelPiece_t` One convex piece of wall inside a copy of the picture, in the panel's own y and z, counter-clockwise seen from the room.
+- function `bool FindFront( std::vector<stepTop_t> &tops, size_t self )` A step's front is where the next lower step lies. The lowest step looks away from the one above it. A lone flat piece could be a shelf or a floor and stays as it is.
+- function `bool R_WallPanels_BeginMap( const char *mapName )` true if panels are wanted, call before a level's models are parsed
+- function `bool TrianglePlacement( const srfTriangles_t *tri, int index, panelFace_t &face )` The picture's placement on a triangle, false if it is bent, skewed or has no area
+- function `const wallPanel_t *R_WallPanels_OfLight( const idList<wallPanel_t> &panels, const idVec3 &lightOrigin )` the panel whose light this is, NULL if there is none
+- function `float PolyArea( const panelPoly_t &poly )`
+- function `idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bool mirrored, const std::vector<panelPiece_t> *pieces, idList<idRenderModel *> &models )` The scaled copy of a panel's model. The scale is in the vertexes, because an entity's axis has to stay a rotation.
+- function `int FindRoot( std::vector<int> &parent, int i )`
+- function `panelPoly_t CellPoly( const srfTriangles_t *tri, int index, const idVec2 *st, int x, int y )`
+- function `srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiece_t> &pieces, float width, float height )` Cuts a panel to the shape of a wall that shows only a part of the picture. The cut can run through a recess, so its sides are closed with strips as deep as the panel: without them one could look past the panel into the void.
+- function `void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Puts a joint around a straight pipe wherever its picture starts anew. The pipe itself stays as it is.
+- function `void AddToModel( const wallPanel_t &panel, idRenderModel *model )` Puts a panel into the model of an entity (a light, a mover), so that it moves with the entity and gets its shader parms.
+- function `void CellRange( const idVec2 *st, int[4] cell )`
+- function `void ClipModelPoly( panelPoly_t &poly, const idVec2 &a, const idVec2 &b )` Keeps the part of the polygon on the left of the line from a to b, in y and z
+- function `void ClipPoly( panelPoly_t &poly, int axis, float value, float side )` Keeps the part of the polygon with side * st[axis] >= side * value
+- function `void MeasureStep( const srfTriangles_t *tri, stepTop_t &top )` Fits a rectangle around the triangles, one of its sides runs along one of their edges
+- function `void ParseFile( const char *fileName )`
+- function `void PlaceModels( const idMaterial *material, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Takes away what stood at the spots of placed models and puts the models there.
+- function `void R_WallPanels_EndMap( const idList<wallPanel_t> &panels )`
+- function `void R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Cuts the covered parts out of tri and appends their panels. tri is NULL afterwards if nothing of it is left. New models are appended to models, which owns them. With entityModel the panels become surfaces of that model instead.
+- function `void R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis )` where a turning panel is at a time of the game in milliseconds
+- function `void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Puts modelled treads on the stairs in tri and takes the flat tops away. The risers and undersides stay.
+- variable `std::string mapBlock` name of the blocks that belong to this level
+- variable `std::unordered_map<std::string, idRenderModel *> panelModels` this level's scaled copies
+- variable `std::unordered_map<std::string, panelDef_t> panelDefs`
+- variable `std::unordered_map<std::string, std::vector<panelDef_t>> stepDefs` one for each size that has been modelled
+- variable `std::vector<placedModel_t> placedModels` this level's
+- constant `const float PANEL_COVERED` the level compiler snaps corners a little
+- constant `const float PANEL_LEAST` slivers of a picture stay flat
+- constant `const float STEP_FILLED` of its rectangle, anything else is not a plain step
+- constant `const float STEP_LEAST_DEPTH` the deepest ones are landings
+- constant `const float STEP_LEAST_RISE` what the player can walk up, and a little more
+- constant `const float STEP_LEAST_WIDTH`
+- constant `const float STEP_MOST_DEPTH` the deepest ones are landings
+- constant `const float STEP_MOST_RISE` what the player can walk up, and a little more
+- constant `const float STEP_MOST_STRETCH`
+- constant `const int PANEL_MAX_COPIES` pictures along one triangle, against absurd texture coordinates
+- cvar `r_wallPanels "1"` put modelled panels in place of flat wall pictures that a mod has panels for (wallpanels/*.txt), used when a level loads
+- struct `struct panelDef_t`
+- member `bool panelDef_t::ceiling` only on ceilings, for pictures that are on many floors too
+- member `bool panelDef_t::entities` also on lights, doors and other entities made of brushes
+- member `bool panelDef_t::lettering` never mirrored, so that it can be read
+- member `bool panelDef_t::step` lies on the steps of stairs instead of standing in a wall
+- member `float panelDef_t::height`
+- member `float panelDef_t::pipe` the model is a joint for pipes of this radius, 0 = a panel
+- member `float panelDef_t::pipeMax`
+- member `float panelDef_t::pipeMin`
+- member `float panelDef_t::shafts`
+- member `float panelDef_t::spin`
+- member `float panelDef_t::width`
+- member `std::string panelDef_t::light`
+- member `std::string panelDef_t::model`
+- member `std::string panelDef_t::skin`
+- struct `struct panelFace_t` one flat piece of wall with one placement of the picture
+- member `idVec3 panelFace_t::normal`
+- member `idVec3 panelFace_t::origin` where the picture's corner (0,0) is
+- member `idVec3 panelFace_t::s` world vectors along one whole picture
+- member `idVec3 panelFace_t::t` world vectors along one whole picture
+- member `std::map<std::pair<int, int>, float> panelFace_t::covered` copy of the picture -> covered part of it
+- member `std::map<std::pair<int, int>, std::vector<std::vector<idVec2>>> panelFace_t::pieces` the same as polygons, 0..1 inside the copy
+- member `std::vector<idVec2> panelFace_t::st` three for each triangle, in this face's picture coordinates
+- member `std::vector<int> panelFace_t::tris` first index of each triangle
+- struct `struct placedModel_t` one model at one spot of the level
+- member `bool placedModel_t::placed`
+- member `float placedModel_t::angle`
+- member `idBounds placedModel_t::clear` what stood there before
+- member `idVec3 placedModel_t::origin`
+- member `std::string placedModel_t::entity` empty = part of the level itself
+- member `std::string placedModel_t::model`
+- member `std::string placedModel_t::skin`
+- struct `struct stepTop_t` the flat top of one step
+- member `bool stepTop_t::valid`
+- member `float stepTop_t::depth`
+- member `float stepTop_t::width`
+- member `idVec3 stepTop_t::along` the long side
+- member `idVec3 stepTop_t::center`
+- member `idVec3 stepTop_t::front` the way down
+- member `std::vector<int> stepTop_t::tris` first index of each triangle
+
+## neo/renderer/WallPanels.h (ours)
+
+- typedef `typedef struct wallPanel_s wallPanel_t`
+- struct `struct wallPanel_s`
+- member `const idDeclSkin *wallPanel_s::skin`
+- member `const idMaterial *wallPanel_s::light` for the light behind it, NULL = as in the level
+- member `float wallPanel_s::radius` half of the picture's smaller side
+- member `float wallPanel_s::shafts`
+- member `float wallPanel_s::spin` degrees per second, 0 = stands still
+- member `idMat3 wallPanel_s::axis`
+- member `idRenderModel *wallPanel_s::model` scaled copy for this size, shared by all panels of the size
+- member `idVec3 wallPanel_s::middle` of the picture, what it turns around
+- member `idVec3 wallPanel_s::origin`
+- member `int wallPanel_s::area`
+
+## neo/renderer/qgl.h
+
+- typedef `typedef void (*)() GLExtension_t`
+- variable `PFNGLACTIVESTENCILFACEEXTPROC qglActiveStencilFaceEXT` EXT_stencil_two_side
+- variable `PFNGLBINDBUFFERARBPROC qglBindBufferARB` ARB_vertex_buffer_object
+- variable `PFNGLBINDPROGRAMARBPROC qglBindProgramARB`
+- variable `PFNGLBUFFERDATAARBPROC qglBufferDataARB`
+- variable `PFNGLBUFFERSUBDATAARBPROC qglBufferSubDataARB`
+- variable `PFNGLCOMPRESSEDTEXIMAGE2DARBPROC qglCompressedTexImage2DARB` ARB_texture_compression
+- variable `PFNGLDEBUGMESSAGECALLBACKARBPROC qglDebugMessageCallbackARB` GL_ARB_debug_output
+- variable `PFNGLDELETEBUFFERSARBPROC qglDeleteBuffersARB`
+- variable `PFNGLDEPTHBOUNDSEXTPROC qglDepthBoundsEXT` GL_EXT_depth_bounds_test
+- variable `PFNGLDISABLEVERTEXATTRIBARRAYARBPROC qglDisableVertexAttribArrayARB`
+- variable `PFNGLENABLEVERTEXATTRIBARRAYARBPROC qglEnableVertexAttribArrayARB`
+- variable `PFNGLGENBUFFERSARBPROC qglGenBuffersARB`
+- variable `PFNGLGENPROGRAMSARBPROC qglGenProgramsARB`
+- variable `PFNGLGETBUFFERPARAMETERIVARBPROC qglGetBufferParameterivARB`
+- variable `PFNGLGETBUFFERPOINTERVARBPROC qglGetBufferPointervARB`
+- variable `PFNGLGETBUFFERSUBDATAARBPROC qglGetBufferSubDataARB`
+- variable `PFNGLGETCOMPRESSEDTEXIMAGEARBPROC qglGetCompressedTexImageARB`
+- variable `PFNGLISBUFFERARBPROC qglIsBufferARB`
+- variable `PFNGLMAPBUFFERARBPROC qglMapBufferARB`
+- variable `PFNGLPROGRAMENVPARAMETER4FVARBPROC qglProgramEnvParameter4fvARB`
+- variable `PFNGLPROGRAMLOCALPARAMETER4FVARBPROC qglProgramLocalParameter4fvARB`
+- variable `PFNGLPROGRAMSTRINGARBPROC qglProgramStringARB`
+- variable `PFNGLSTENCILOPSEPARATEPROC qglStencilOpSeparate` DG: couldn't find any extension for this, it's supported in GL2.0 and newer, incl OpenGL ES2.0
+- variable `PFNGLUNMAPBUFFERARBPROC qglUnmapBufferARB`
+- variable `PFNGLVERTEXATTRIBPOINTERARBPROC qglVertexAttribPointerARB` ARB_vertex_program / ARB_fragment_program
+- variable `void (*)(GLenum) qglActiveTextureARB`
+- variable `void (*)(GLenum) qglClientActiveTextureARB`
+- variable `void (*)(GLenum, GLfloat *) qglMultiTexCoord2fvARB`
+- variable `void (*)(GLenum, GLfloat, GLfloat) qglMultiTexCoord2fARB` multitexture
+- variable `void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *) qglTexImage3D` 3D textures
+- variable `void (*)(int, int, int, int, int, const void *) qglColorTableEXT` shared texture palette
+- macro `#define GL_COMPRESSED_RGBA_BPTC_UNORM_ARB` currently the only one we use, there's also COMPRESSED_SRGB_ALPHA_BPTC_UNORM_ARB (0x8E8D) and COMPRESSED_RGB_BPTC_SIGNED_FLOAT_ARB (0x8E8E) and COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_ARB (0x8E8F)
+- macro `#define QGLPROC(name, rettype, args)` declare qgl functions
+
+## neo/renderer/qgl_proc.h
+
+- variable `GLboolean (*)(GLenum) qglIsEnabled`
+- variable `GLboolean (*)(GLsizei, const GLuint *, GLboolean *) qglAreTexturesResident`
+- variable `GLboolean (*)(GLuint) qglIsList`
+- variable `GLboolean (*)(GLuint) qglIsTexture`
+- variable `GLenum (*)() qglGetError`
+- variable `GLint (*)(GLenum) qglRenderMode`
+- variable `GLuint (*)(GLsizei) qglGenLists`
+- variable `const GLubyte *(*)(GLenum) qglGetString`
+- variable `void (*)() qglEnd`
+- variable `void (*)() qglEndList`
+- variable `void (*)() qglFinish`
+- variable `void (*)() qglFlush`
+- variable `void (*)() qglInitNames`
+- variable `void (*)() qglLoadIdentity`
+- variable `void (*)() qglPopAttrib`
+- variable `void (*)() qglPopClientAttrib`
+- variable `void (*)() qglPopMatrix`
+- variable `void (*)() qglPopName`
+- variable `void (*)() qglPushMatrix`
+- variable `void (*)(GLbitfield) qglClear`
+- variable `void (*)(GLbitfield) qglPushAttrib`
+- variable `void (*)(GLbitfield) qglPushClientAttrib`
+- variable `void (*)(GLboolean) qglDepthMask`
+- variable `void (*)(GLboolean) qglEdgeFlag`
+- variable `void (*)(GLboolean, GLboolean, GLboolean, GLboolean) qglColorMask`
+- variable `void (*)(GLbyte, GLbyte, GLbyte) qglColor3b`
+- variable `void (*)(GLbyte, GLbyte, GLbyte) qglNormal3b`
+- variable `void (*)(GLbyte, GLbyte, GLbyte, GLbyte) qglColor4b`
+- variable `void (*)(GLclampd) qglClearDepth`
+- variable `void (*)(GLclampd, GLclampd) qglDepthRange`
+- variable `void (*)(GLclampf, GLclampf, GLclampf, GLclampf) qglClearColor`
+- variable `void (*)(GLdouble) qglEvalCoord1d`
+- variable `void (*)(GLdouble) qglIndexd`
+- variable `void (*)(GLdouble) qglTexCoord1d`
+- variable `void (*)(GLdouble, GLdouble) qglEvalCoord2d`
+- variable `void (*)(GLdouble, GLdouble) qglRasterPos2d`
+- variable `void (*)(GLdouble, GLdouble) qglTexCoord2d`
+- variable `void (*)(GLdouble, GLdouble) qglVertex2d`
+- variable `void (*)(GLdouble, GLdouble, GLdouble) qglColor3d`
+- variable `void (*)(GLdouble, GLdouble, GLdouble) qglNormal3d`
+- variable `void (*)(GLdouble, GLdouble, GLdouble) qglRasterPos3d`
+- variable `void (*)(GLdouble, GLdouble, GLdouble) qglScaled`
+- variable `void (*)(GLdouble, GLdouble, GLdouble) qglTexCoord3d`
+- variable `void (*)(GLdouble, GLdouble, GLdouble) qglTranslated`
+- variable `void (*)(GLdouble, GLdouble, GLdouble) qglVertex3d`
+- variable `void (*)(GLdouble, GLdouble, GLdouble, GLdouble) qglColor4d`
+- variable `void (*)(GLdouble, GLdouble, GLdouble, GLdouble) qglRasterPos4d`
+- variable `void (*)(GLdouble, GLdouble, GLdouble, GLdouble) qglRectd`
+- variable `void (*)(GLdouble, GLdouble, GLdouble, GLdouble) qglRotated`
+- variable `void (*)(GLdouble, GLdouble, GLdouble, GLdouble) qglTexCoord4d`
+- variable `void (*)(GLdouble, GLdouble, GLdouble, GLdouble) qglVertex4d`
+- variable `void (*)(GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble) qglFrustum`
+- variable `void (*)(GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble) qglOrtho`
+- variable `void (*)(GLenum) qglBegin`
+- variable `void (*)(GLenum) qglBlendEquation`
+- variable `void (*)(GLenum) qglCullFace`
+- variable `void (*)(GLenum) qglDepthFunc`
+- variable `void (*)(GLenum) qglDisable`
+- variable `void (*)(GLenum) qglDisableClientState`
+- variable `void (*)(GLenum) qglDrawBuffer`
+- variable `void (*)(GLenum) qglEnable`
+- variable `void (*)(GLenum) qglEnableClientState`
+- variable `void (*)(GLenum) qglFrontFace`
+- variable `void (*)(GLenum) qglLogicOp`
+- variable `void (*)(GLenum) qglMatrixMode`
+- variable `void (*)(GLenum) qglReadBuffer`
+- variable `void (*)(GLenum) qglShadeModel`
+- variable `void (*)(GLenum, GLboolean *) qglGetBooleanv`
+- variable `void (*)(GLenum, GLclampf) qglAlphaFunc`
+- variable `void (*)(GLenum, GLdouble *) qglGetClipPlane`
+- variable `void (*)(GLenum, GLdouble *) qglGetDoublev`
+- variable `void (*)(GLenum, GLdouble, GLdouble, GLint, GLint, GLdouble, GLdouble, GLint, GLint, const GLdouble *) qglMap2d`
+- variable `void (*)(GLenum, GLdouble, GLdouble, GLint, GLint, const GLdouble *) qglMap1d`
+- variable `void (*)(GLenum, GLenum) qglBlendFunc`
+- variable `void (*)(GLenum, GLenum) qglColorMaterial`
+- variable `void (*)(GLenum, GLenum) qglHint`
+- variable `void (*)(GLenum, GLenum) qglPolygonMode`
+- variable `void (*)(GLenum, GLenum, GLdouble *) qglGetMapdv`
+- variable `void (*)(GLenum, GLenum, GLdouble *) qglGetTexGendv`
+- variable `void (*)(GLenum, GLenum, GLdouble) qglTexGend`
+- variable `void (*)(GLenum, GLenum, GLenum) qglStencilOp`
+- variable `void (*)(GLenum, GLenum, GLfloat *) qglGetLightfv`
+- variable `void (*)(GLenum, GLenum, GLfloat *) qglGetMapfv`
+- variable `void (*)(GLenum, GLenum, GLfloat *) qglGetMaterialfv`
+- variable `void (*)(GLenum, GLenum, GLfloat *) qglGetTexEnvfv`
+- variable `void (*)(GLenum, GLenum, GLfloat *) qglGetTexGenfv`
+- variable `void (*)(GLenum, GLenum, GLfloat *) qglGetTexParameterfv`
+- variable `void (*)(GLenum, GLenum, GLfloat) qglLightf`
+- variable `void (*)(GLenum, GLenum, GLfloat) qglMaterialf`
+- variable `void (*)(GLenum, GLenum, GLfloat) qglTexEnvf`
+- variable `void (*)(GLenum, GLenum, GLfloat) qglTexGenf`
+- variable `void (*)(GLenum, GLenum, GLfloat) qglTexParameterf`
+- variable `void (*)(GLenum, GLenum, GLint *) qglGetLightiv`
+- variable `void (*)(GLenum, GLenum, GLint *) qglGetMapiv`
+- variable `void (*)(GLenum, GLenum, GLint *) qglGetMaterialiv`
+- variable `void (*)(GLenum, GLenum, GLint *) qglGetTexEnviv`
+- variable `void (*)(GLenum, GLenum, GLint *) qglGetTexGeniv`
+- variable `void (*)(GLenum, GLenum, GLint *) qglGetTexParameteriv`
+- variable `void (*)(GLenum, GLenum, GLint) qglLighti`
+- variable `void (*)(GLenum, GLenum, GLint) qglMateriali`
+- variable `void (*)(GLenum, GLenum, GLint) qglTexEnvi`
+- variable `void (*)(GLenum, GLenum, GLint) qglTexGeni`
+- variable `void (*)(GLenum, GLenum, GLint) qglTexParameteri`
+- variable `void (*)(GLenum, GLenum, const GLdouble *) qglTexGendv`
+- variable `void (*)(GLenum, GLenum, const GLfloat *) qglLightfv`
+- variable `void (*)(GLenum, GLenum, const GLfloat *) qglMaterialfv`
+- variable `void (*)(GLenum, GLenum, const GLfloat *) qglTexEnvfv`
+- variable `void (*)(GLenum, GLenum, const GLfloat *) qglTexGenfv`
+- variable `void (*)(GLenum, GLenum, const GLfloat *) qglTexParameterfv`
+- variable `void (*)(GLenum, GLenum, const GLint *) qglLightiv`
+- variable `void (*)(GLenum, GLenum, const GLint *) qglMaterialiv`
+- variable `void (*)(GLenum, GLenum, const GLint *) qglTexEnviv`
+- variable `void (*)(GLenum, GLenum, const GLint *) qglTexGeniv`
+- variable `void (*)(GLenum, GLenum, const GLint *) qglTexParameteriv`
+- variable `void (*)(GLenum, GLfloat *) qglGetFloatv`
+- variable `void (*)(GLenum, GLfloat *) qglGetPixelMapfv`
+- variable `void (*)(GLenum, GLfloat) qglAccum`
+- variable `void (*)(GLenum, GLfloat) qglFogf`
+- variable `void (*)(GLenum, GLfloat) qglLightModelf`
+- variable `void (*)(GLenum, GLfloat) qglPixelStoref`
+- variable `void (*)(GLenum, GLfloat) qglPixelTransferf`
+- variable `void (*)(GLenum, GLfloat, GLfloat, GLint, GLint, GLfloat, GLfloat, GLint, GLint, const GLfloat *) qglMap2f`
+- variable `void (*)(GLenum, GLfloat, GLfloat, GLint, GLint, const GLfloat *) qglMap1f`
+- variable `void (*)(GLenum, GLint *) qglGetIntegerv`
+- variable `void (*)(GLenum, GLint) qglFogi`
+- variable `void (*)(GLenum, GLint) qglLightModeli`
+- variable `void (*)(GLenum, GLint) qglPixelStorei`
+- variable `void (*)(GLenum, GLint) qglPixelTransferi`
+- variable `void (*)(GLenum, GLint, GLenum, GLenum, GLvoid *) qglGetTexImage`
+- variable `void (*)(GLenum, GLint, GLenum, GLfloat *) qglGetTexLevelParameterfv`
+- variable `void (*)(GLenum, GLint, GLenum, GLint *) qglGetTexLevelParameteriv`
+- variable `void (*)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLint) qglCopyTexImage1D`
+- variable `void (*)(GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint) qglCopyTexImage2D`
+- variable `void (*)(GLenum, GLint, GLint) qglEvalMesh1`
+- variable `void (*)(GLenum, GLint, GLint, GLint, GLint) qglEvalMesh2`
+- variable `void (*)(GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei) qglCopyTexSubImage2D`
+- variable `void (*)(GLenum, GLint, GLint, GLint, GLint, GLsizei) qglCopyTexSubImage1D`
+- variable `void (*)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const GLvoid *) qglTexSubImage2D`
+- variable `void (*)(GLenum, GLint, GLint, GLsizei, GLenum, GLenum, const GLvoid *) qglTexSubImage1D`
+- variable `void (*)(GLenum, GLint, GLint, GLsizei, GLint, GLenum, GLenum, const GLvoid *) qglTexImage1D`
+- variable `void (*)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *) qglTexImage2D`
+- variable `void (*)(GLenum, GLint, GLsizei) qglDrawArrays`
+- variable `void (*)(GLenum, GLint, GLuint) qglStencilFunc`
+- variable `void (*)(GLenum, GLsizei, GLenum, const GLvoid *) qglDrawElements`
+- variable `void (*)(GLenum, GLsizei, const GLfloat *) qglPixelMapfv`
+- variable `void (*)(GLenum, GLsizei, const GLuint *) qglPixelMapuiv`
+- variable `void (*)(GLenum, GLsizei, const GLushort *) qglPixelMapusv`
+- variable `void (*)(GLenum, GLsizei, const GLvoid *) qglIndexPointer`
+- variable `void (*)(GLenum, GLsizei, const GLvoid *) qglInterleavedArrays`
+- variable `void (*)(GLenum, GLsizei, const GLvoid *) qglNormalPointer`
+- variable `void (*)(GLenum, GLuint *) qglGetPixelMapuiv`
+- variable `void (*)(GLenum, GLuint) qglBindTexture`
+- variable `void (*)(GLenum, GLushort *) qglGetPixelMapusv`
+- variable `void (*)(GLenum, GLvoid **) qglGetPointerv`
+- variable `void (*)(GLenum, const GLdouble *) qglClipPlane`
+- variable `void (*)(GLenum, const GLfloat *) qglFogfv`
+- variable `void (*)(GLenum, const GLfloat *) qglLightModelfv`
+- variable `void (*)(GLenum, const GLint *) qglFogiv`
+- variable `void (*)(GLenum, const GLint *) qglLightModeliv`
+- variable `void (*)(GLfloat) qglClearIndex`
+- variable `void (*)(GLfloat) qglEvalCoord1f`
+- variable `void (*)(GLfloat) qglIndexf`
+- variable `void (*)(GLfloat) qglLineWidth`
+- variable `void (*)(GLfloat) qglPassThrough`
+- variable `void (*)(GLfloat) qglPointSize`
+- variable `void (*)(GLfloat) qglTexCoord1f`
+- variable `void (*)(GLfloat, GLfloat) qglEvalCoord2f`
+- variable `void (*)(GLfloat, GLfloat) qglPixelZoom`
+- variable `void (*)(GLfloat, GLfloat) qglPolygonOffset`
+- variable `void (*)(GLfloat, GLfloat) qglRasterPos2f`
+- variable `void (*)(GLfloat, GLfloat) qglTexCoord2f`
+- variable `void (*)(GLfloat, GLfloat) qglVertex2f`
+- variable `void (*)(GLfloat, GLfloat, GLfloat) qglColor3f`
+- variable `void (*)(GLfloat, GLfloat, GLfloat) qglNormal3f`
+- variable `void (*)(GLfloat, GLfloat, GLfloat) qglRasterPos3f`
+- variable `void (*)(GLfloat, GLfloat, GLfloat) qglScalef`
+- variable `void (*)(GLfloat, GLfloat, GLfloat) qglTexCoord3f`
+- variable `void (*)(GLfloat, GLfloat, GLfloat) qglTranslatef`
+- variable `void (*)(GLfloat, GLfloat, GLfloat) qglVertex3f`
+- variable `void (*)(GLfloat, GLfloat, GLfloat, GLfloat) qglClearAccum`
+- variable `void (*)(GLfloat, GLfloat, GLfloat, GLfloat) qglColor4f`
+- variable `void (*)(GLfloat, GLfloat, GLfloat, GLfloat) qglRasterPos4f`
+- variable `void (*)(GLfloat, GLfloat, GLfloat, GLfloat) qglRectf`
+- variable `void (*)(GLfloat, GLfloat, GLfloat, GLfloat) qglRotatef`
+- variable `void (*)(GLfloat, GLfloat, GLfloat, GLfloat) qglTexCoord4f`
+- variable `void (*)(GLfloat, GLfloat, GLfloat, GLfloat) qglVertex4f`
+- variable `void (*)(GLint) qglArrayElement`
+- variable `void (*)(GLint) qglClearStencil`
+- variable `void (*)(GLint) qglEvalPoint1`
+- variable `void (*)(GLint) qglIndexi`
+- variable `void (*)(GLint) qglTexCoord1i`
+- variable `void (*)(GLint, GLdouble, GLdouble) qglMapGrid1d`
+- variable `void (*)(GLint, GLdouble, GLdouble, GLint, GLdouble, GLdouble) qglMapGrid2d`
+- variable `void (*)(GLint, GLenum, GLsizei, const GLvoid *) qglColorPointer`
+- variable `void (*)(GLint, GLenum, GLsizei, const GLvoid *) qglTexCoordPointer`
+- variable `void (*)(GLint, GLenum, GLsizei, const GLvoid *) qglVertexPointer`
+- variable `void (*)(GLint, GLfloat, GLfloat) qglMapGrid1f`
+- variable `void (*)(GLint, GLfloat, GLfloat, GLint, GLfloat, GLfloat) qglMapGrid2f`
+- variable `void (*)(GLint, GLint) qglEvalPoint2`
+- variable `void (*)(GLint, GLint) qglRasterPos2i`
+- variable `void (*)(GLint, GLint) qglTexCoord2i`
+- variable `void (*)(GLint, GLint) qglVertex2i`
+- variable `void (*)(GLint, GLint, GLint) qglColor3i`
+- variable `void (*)(GLint, GLint, GLint) qglNormal3i`
+- variable `void (*)(GLint, GLint, GLint) qglRasterPos3i`
+- variable `void (*)(GLint, GLint, GLint) qglTexCoord3i`
+- variable `void (*)(GLint, GLint, GLint) qglVertex3i`
+- variable `void (*)(GLint, GLint, GLint, GLint) qglColor4i`
+- variable `void (*)(GLint, GLint, GLint, GLint) qglRasterPos4i`
+- variable `void (*)(GLint, GLint, GLint, GLint) qglRecti`
+- variable `void (*)(GLint, GLint, GLint, GLint) qglTexCoord4i`
+- variable `void (*)(GLint, GLint, GLint, GLint) qglVertex4i`
+- variable `void (*)(GLint, GLint, GLsizei, GLsizei) qglScissor`
+- variable `void (*)(GLint, GLint, GLsizei, GLsizei) qglViewport`
+- variable `void (*)(GLint, GLint, GLsizei, GLsizei, GLenum) qglCopyPixels`
+- variable `void (*)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, GLvoid *) qglReadPixels`
+- variable `void (*)(GLint, GLushort) qglLineStipple`
+- variable `void (*)(GLshort) qglIndexs`
+- variable `void (*)(GLshort) qglTexCoord1s`
+- variable `void (*)(GLshort, GLshort) qglRasterPos2s`
+- variable `void (*)(GLshort, GLshort) qglTexCoord2s`
+- variable `void (*)(GLshort, GLshort) qglVertex2s`
+- variable `void (*)(GLshort, GLshort, GLshort) qglColor3s`
+- variable `void (*)(GLshort, GLshort, GLshort) qglNormal3s`
+- variable `void (*)(GLshort, GLshort, GLshort) qglRasterPos3s`
+- variable `void (*)(GLshort, GLshort, GLshort) qglTexCoord3s`
+- variable `void (*)(GLshort, GLshort, GLshort) qglVertex3s`
+- variable `void (*)(GLshort, GLshort, GLshort, GLshort) qglColor4s`
+- variable `void (*)(GLshort, GLshort, GLshort, GLshort) qglRasterPos4s`
+- variable `void (*)(GLshort, GLshort, GLshort, GLshort) qglRects`
+- variable `void (*)(GLshort, GLshort, GLshort, GLshort) qglTexCoord4s`
+- variable `void (*)(GLshort, GLshort, GLshort, GLshort) qglVertex4s`
+- variable `void (*)(GLsizei, GLenum, GLfloat *) qglFeedbackBuffer`
+- variable `void (*)(GLsizei, GLenum, const GLvoid *) qglCallLists`
+- variable `void (*)(GLsizei, GLsizei, GLenum, GLenum, const GLvoid *) qglDrawPixels`
+- variable `void (*)(GLsizei, GLsizei, GLfloat, GLfloat, GLfloat, GLfloat, const GLubyte *) qglBitmap`
+- variable `void (*)(GLsizei, GLuint *) qglGenTextures`
+- variable `void (*)(GLsizei, GLuint *) qglSelectBuffer`
+- variable `void (*)(GLsizei, const GLuint *) qglDeleteTextures`
+- variable `void (*)(GLsizei, const GLuint *, const GLclampf *) qglPrioritizeTextures`
+- variable `void (*)(GLsizei, const GLvoid *) qglEdgeFlagPointer`
+- variable `void (*)(GLubyte *) qglGetPolygonStipple`
+- variable `void (*)(GLubyte) qglIndexub`
+- variable `void (*)(GLubyte, GLubyte, GLubyte) qglColor3ub`
+- variable `void (*)(GLubyte, GLubyte, GLubyte, GLubyte) qglColor4ub`
+- variable `void (*)(GLuint) qglCallList`
+- variable `void (*)(GLuint) qglIndexMask`
+- variable `void (*)(GLuint) qglListBase`
+- variable `void (*)(GLuint) qglLoadName`
+- variable `void (*)(GLuint) qglPushName`
+- variable `void (*)(GLuint) qglStencilMask`
+- variable `void (*)(GLuint, GLenum) qglNewList`
+- variable `void (*)(GLuint, GLsizei) qglDeleteLists`
+- variable `void (*)(GLuint, GLuint, GLuint) qglColor3ui`
+- variable `void (*)(GLuint, GLuint, GLuint, GLuint) qglColor4ui`
+- variable `void (*)(GLushort, GLushort, GLushort) qglColor3us`
+- variable `void (*)(GLushort, GLushort, GLushort, GLushort) qglColor4us`
+- variable `void (*)(const GLboolean *) qglEdgeFlagv`
+- variable `void (*)(const GLbyte *) qglColor3bv`
+- variable `void (*)(const GLbyte *) qglColor4bv`
+- variable `void (*)(const GLbyte *) qglNormal3bv`
+- variable `void (*)(const GLdouble *) qglColor3dv`
+- variable `void (*)(const GLdouble *) qglColor4dv`
+- variable `void (*)(const GLdouble *) qglEvalCoord1dv`
+- variable `void (*)(const GLdouble *) qglEvalCoord2dv`
+- variable `void (*)(const GLdouble *) qglIndexdv`
+- variable `void (*)(const GLdouble *) qglLoadMatrixd`
+- variable `void (*)(const GLdouble *) qglMultMatrixd`
+- variable `void (*)(const GLdouble *) qglNormal3dv`
+- variable `void (*)(const GLdouble *) qglRasterPos2dv`
+- variable `void (*)(const GLdouble *) qglRasterPos3dv`
+- variable `void (*)(const GLdouble *) qglRasterPos4dv`
+- variable `void (*)(const GLdouble *) qglTexCoord1dv`
+- variable `void (*)(const GLdouble *) qglTexCoord2dv`
+- variable `void (*)(const GLdouble *) qglTexCoord3dv`
+- variable `void (*)(const GLdouble *) qglTexCoord4dv`
+- variable `void (*)(const GLdouble *) qglVertex2dv`
+- variable `void (*)(const GLdouble *) qglVertex3dv`
+- variable `void (*)(const GLdouble *) qglVertex4dv`
+- variable `void (*)(const GLdouble *, const GLdouble *) qglRectdv`
+- variable `void (*)(const GLfloat *) qglColor3fv`
+- variable `void (*)(const GLfloat *) qglColor4fv`
+- variable `void (*)(const GLfloat *) qglEvalCoord1fv`
+- variable `void (*)(const GLfloat *) qglEvalCoord2fv`
+- variable `void (*)(const GLfloat *) qglIndexfv`
+- variable `void (*)(const GLfloat *) qglLoadMatrixf`
+- variable `void (*)(const GLfloat *) qglMultMatrixf`
+- variable `void (*)(const GLfloat *) qglNormal3fv`
+- variable `void (*)(const GLfloat *) qglRasterPos2fv`
+- variable `void (*)(const GLfloat *) qglRasterPos3fv`
+- variable `void (*)(const GLfloat *) qglRasterPos4fv`
+- variable `void (*)(const GLfloat *) qglTexCoord1fv`
+- variable `void (*)(const GLfloat *) qglTexCoord2fv`
+- variable `void (*)(const GLfloat *) qglTexCoord3fv`
+- variable `void (*)(const GLfloat *) qglTexCoord4fv`
+- variable `void (*)(const GLfloat *) qglVertex2fv`
+- variable `void (*)(const GLfloat *) qglVertex3fv`
+- variable `void (*)(const GLfloat *) qglVertex4fv`
+- variable `void (*)(const GLfloat *, const GLfloat *) qglRectfv`
+- variable `void (*)(const GLint *) qglColor3iv`
+- variable `void (*)(const GLint *) qglColor4iv`
+- variable `void (*)(const GLint *) qglIndexiv`
+- variable `void (*)(const GLint *) qglNormal3iv`
+- variable `void (*)(const GLint *) qglRasterPos2iv`
+- variable `void (*)(const GLint *) qglRasterPos3iv`
+- variable `void (*)(const GLint *) qglRasterPos4iv`
+- variable `void (*)(const GLint *) qglTexCoord1iv`
+- variable `void (*)(const GLint *) qglTexCoord2iv`
+- variable `void (*)(const GLint *) qglTexCoord3iv`
+- variable `void (*)(const GLint *) qglTexCoord4iv`
+- variable `void (*)(const GLint *) qglVertex2iv`
+- variable `void (*)(const GLint *) qglVertex3iv`
+- variable `void (*)(const GLint *) qglVertex4iv`
+- variable `void (*)(const GLint *, const GLint *) qglRectiv`
+- variable `void (*)(const GLshort *) qglColor3sv`
+- variable `void (*)(const GLshort *) qglColor4sv`
+- variable `void (*)(const GLshort *) qglIndexsv`
+- variable `void (*)(const GLshort *) qglNormal3sv`
+- variable `void (*)(const GLshort *) qglRasterPos2sv`
+- variable `void (*)(const GLshort *) qglRasterPos3sv`
+- variable `void (*)(const GLshort *) qglRasterPos4sv`
+- variable `void (*)(const GLshort *) qglTexCoord1sv`
+- variable `void (*)(const GLshort *) qglTexCoord2sv`
+- variable `void (*)(const GLshort *) qglTexCoord3sv`
+- variable `void (*)(const GLshort *) qglTexCoord4sv`
+- variable `void (*)(const GLshort *) qglVertex2sv`
+- variable `void (*)(const GLshort *) qglVertex3sv`
+- variable `void (*)(const GLshort *) qglVertex4sv`
+- variable `void (*)(const GLshort *, const GLshort *) qglRectsv`
+- variable `void (*)(const GLubyte *) qglColor3ubv`
+- variable `void (*)(const GLubyte *) qglColor4ubv`
+- variable `void (*)(const GLubyte *) qglIndexubv`
+- variable `void (*)(const GLubyte *) qglPolygonStipple`
+- variable `void (*)(const GLuint *) qglColor3uiv`
+- variable `void (*)(const GLuint *) qglColor4uiv`
+- variable `void (*)(const GLushort *) qglColor3usv`
+- variable `void (*)(const GLushort *) qglColor4usv`
+
+## neo/renderer/simplex.h
+
+- variable `static const int[95][112] simplex`
+- constant `const int NUM_SIMPLEX_CHARS` The line font (Hershey Simplex) that DrawText in tr_rendertools.cpp uses for debug text in the world.
+
+## neo/renderer/stb_image.h
+
+- typedef `typedef int16_t stbi__int16`
+- typedef `typedef int32_t stbi__int32`
+- typedef `typedef stbi_uc *(*)(stbi_uc *, stbi_uc *, stbi_uc *, int, int) resample_row_func`
+- typedef `typedef struct stbi__context stbi__context` structure is our basic context used by all images, so it contains all the IO context, plus some basic image information
+- typedef `typedef struct stbi__huffman stbi__huffman`
+- typedef `typedef struct stbi__jpeg stbi__jpeg`
+- typedef `typedef struct stbi__resample stbi__resample`
+- typedef `typedef struct stbi__result_info stbi__result_info`
+- typedef `typedef struct stbi_io_callbacks stbi_io_callbacks`
+- typedef `typedef uint16_t stbi__uint16`
+- typedef `typedef uint32_t stbi__uint32`
+- typedef `typedef unsigned char stbi_uc`
+- typedef `typedef unsigned char[1] validate_uint32` should produce compiler error if size is wrong
+- typedef `typedef unsigned short stbi_us`
+- function `char *stbi_zlib_decode_malloc( const char *buffer, int len, int *outlen )`
+- function `char *stbi_zlib_decode_malloc_guesssize( const char *buffer, int len, int initial_size, int *outlen )`
+- function `char *stbi_zlib_decode_malloc_guesssize_headerflag( const char *buffer, int len, int initial_size, int *outlen, int parse_header )`
+- function `char *stbi_zlib_decode_noheader_malloc( const char *buffer, int len, int *outlen )`
+- function `const char *stbi_failure_reason( void )` get a VERY brief reason for failure on most compilers (and ALL modern mainstream compilers) this is threadsafe
+- function `int stbi_info_from_callbacks( const stbi_io_callbacks *clbk, void *user, int *x, int *y, int *comp )`
+- function `int stbi_info_from_memory( const stbi_uc *buffer, int len, int *x, int *y, int *comp )` get image dimensions & components without fully decoding
+- function `int stbi_is_16_bit_from_callbacks( const stbi_io_callbacks *clbk, void *user )`
+- function `int stbi_is_16_bit_from_memory( const stbi_uc *buffer, int len )`
+- function `int stbi_is_hdr_from_callbacks( const stbi_io_callbacks *clbk, void *user )` stbi_is_hdr is always defined, but always returns false if STBI_NO_HDR
+- function `int stbi_is_hdr_from_memory( const stbi_uc *buffer, int len )`
+- function `int stbi_zlib_decode_buffer( char *obuffer, int olen, const char *ibuffer, int ilen )`
+- function `int stbi_zlib_decode_noheader_buffer( char *obuffer, int olen, const char *ibuffer, int ilen )`
+- function `static int stbi__addints_valid( int a, int b )` returns 1 if the sum of two signed ints is valid (between -2^31 and 2^31-1 inclusive), 0 on overflow.
+- function `static int stbi__addsizes_valid( int a, int b )` return 1 if the sum is valid, 0 on overflow. negative terms are considered invalid.
+- function `static int stbi__at_eof( stbi__context *s )`
+- function `static int stbi__build_huffman( stbi__huffman *h, int *count )`
+- function `static int stbi__decode_jpeg_header( stbi__jpeg *z, int scan )`
+- function `static int stbi__decode_jpeg_image( stbi__jpeg *j )` decode image to YCbCr format
+- function `static int stbi__err( const char *str )`
+- function `static int stbi__extend_receive( stbi__jpeg *j, int n )` combined JPEG 'receive' and JPEG 'extend', since baseline always extends everything it receives.
+- function `static int stbi__free_jpeg_components( stbi__jpeg *z, int ncomp, int why )`
+- function `static int stbi__get16be( stbi__context *s )`
+- function `static int stbi__info_main( stbi__context *s, int *x, int *y, int *comp )`
+- function `static int stbi__is_16_main( stbi__context *s )`
+- function `static int stbi__jpeg_decode_block( stbi__jpeg *j, short[64] data, stbi__huffman *hdc, stbi__huffman *hac, stbi__int16 *fac, int b, stbi__uint16 *dequant )` decode one 64-entry block--
+- function `static int stbi__jpeg_decode_block_prog_ac( stbi__jpeg *j, short[64] data, stbi__huffman *hac, stbi__int16 *fac )` @OPTIMIZE: store non-zigzagged during the decode passes, and only de-zigzag when dequantizing
+- function `static int stbi__jpeg_decode_block_prog_dc( stbi__jpeg *j, short[64] data, stbi__huffman *hdc, int b )`
+- function `static int stbi__jpeg_get_bit( stbi__jpeg *j )`
+- function `static int stbi__jpeg_get_bits( stbi__jpeg *j, int n )` get some unsigned bits
+- function `static int stbi__jpeg_huff_decode( stbi__jpeg *j, stbi__huffman *h )` decode a jpeg huffman value from the bitstream
+- function `static int stbi__jpeg_info( stbi__context *s, int *x, int *y, int *comp )`
+- function `static int stbi__jpeg_info_raw( stbi__jpeg *j, int *x, int *y, int *comp )`
+- function `static int stbi__jpeg_test( stbi__context *s )`
+- function `static int stbi__mad2sizes_valid( int a, int b, int add )` returns 1 if "a*b + add" has no negative terms/factors and doesn't overflow
+- function `static int stbi__mad3sizes_valid( int a, int b, int c, int add )` returns 1 if "a*b*c + add" has no negative terms/factors and doesn't overflow
+- function `static int stbi__mul2shorts_valid( int a, int b )` returns 1 if the product of two ints fits in a signed short, 0 on overflow.
+- function `static int stbi__mul2sizes_valid( int a, int b )` returns 1 if the product is valid, 0 on overflow. negative factors are considered invalid.
+- function `static int stbi__parse_entropy_coded_data( stbi__jpeg *z )`
+- function `static int stbi__process_frame_header( stbi__jpeg *z, int scan )`
+- function `static int stbi__process_marker( stbi__jpeg *z, int m )`
+- function `static int stbi__process_scan_header( stbi__jpeg *z )` after we see SOS
+- function `static int stbi__sse2_available( void )`
+- function `static stbi__uint16 *stbi__convert_8_to_16( stbi_uc *orig, int w, int h, int channels )`
+- function `static stbi__uint16 *stbi__load_and_postprocess_16bit( stbi__context *s, int *x, int *y, int *comp, int req_comp )`
+- function `static stbi_uc *load_jpeg_image( stbi__jpeg *z, int *out_x, int *out_y, int *comp, int req_comp )`
+- function `static stbi_uc *resample_row_1( stbi_uc *out, stbi_uc *in_near, stbi_uc *in_far, int w, int hs )`
+- function `static stbi_uc *stbi__convert_16_to_8( stbi__uint16 *orig, int w, int h, int channels )`
+- function `static stbi_uc *stbi__resample_row_generic( stbi_uc *out, stbi_uc *in_near, stbi_uc *in_far, int w, int hs )`
+- function `static stbi_uc *stbi__resample_row_h_2( stbi_uc *out, stbi_uc *in_near, stbi_uc *in_far, int w, int hs )`
+- function `static stbi_uc *stbi__resample_row_hv_2( stbi_uc *out, stbi_uc *in_near, stbi_uc *in_far, int w, int hs )`
+- function `static stbi_uc *stbi__resample_row_hv_2_simd( stbi_uc *out, stbi_uc *in_near, stbi_uc *in_far, int w, int hs )`
+- function `static stbi_uc *stbi__resample_row_v_2( stbi_uc *out, stbi_uc *in_near, stbi_uc *in_far, int w, int hs )`
+- function `static stbi_uc stbi__blinn_8x8( stbi_uc x, stbi_uc y )` fast 0..255 * 0..255 => 0..255 rounded multiplication
+- function `static stbi_uc stbi__clamp( int x )` take a -128..127 value and stbi__clamp it and convert to 0..255
+- function `static stbi_uc stbi__compute_y( int r, int g, int b )`
+- function `static stbi_uc stbi__get8( stbi__context *s )`
+- function `static stbi_uc stbi__get_marker( stbi__jpeg *j )` if there's a pending marker from the entropy stream, return that otherwise, fetch from the stream and get a marker. if there's no marker, return 0xff, which is never a valid marker value
+- function `static stbi_uc stbi__skip_jpeg_junk_at_end( stbi__jpeg *j )`
+- function `static unsigned char *stbi__load_and_postprocess_8bit( stbi__context *s, int *x, int *y, int *comp, int req_comp )`
+- function `static void *stbi__jpeg_load( stbi__context *s, int *x, int *y, int *comp, int req_comp, stbi__result_info *ri )`
+- function `static void *stbi__load_main( stbi__context *s, int *x, int *y, int *comp, int req_comp, stbi__result_info *ri, int bpc )`
+- function `static void *stbi__malloc( size_t size )`
+- function `static void *stbi__malloc_mad2( int a, int b, int add )` mallocs with size overflow checking
+- function `static void *stbi__malloc_mad3( int a, int b, int c, int add )`
+- function `static void stbi__YCbCr_to_RGB_row( stbi_uc *out, const stbi_uc *y, const stbi_uc *pcb, const stbi_uc *pcr, int count, int step )`
+- function `static void stbi__YCbCr_to_RGB_simd( stbi_uc *out, const stbi_uc *y, const stbi_uc *pcb, const stbi_uc *pcr, int count, int step )`
+- function `static void stbi__build_fast_ac( stbi__int16 *fast_ac, stbi__huffman *h )` build a table that decodes both magnitude and value of small ACs in one go.
+- function `static void stbi__cleanup_jpeg( stbi__jpeg *j )` clean up the temporary component buffers
+- function `static void stbi__grow_buffer_unsafe( stbi__jpeg *j )`
+- function `static void stbi__idct_block( stbi_uc *out, int out_stride, short[64] data )`
+- function `static void stbi__idct_simd( stbi_uc *out, int out_stride, short[64] data )` sse2 integer IDCT. not the fastest possible implementation but it produces bit-identical results to the generic C version so it's fully "transparent".
+- function `static void stbi__jpeg_dequantize( short *data, stbi__uint16 *dequant )`
+- function `static void stbi__jpeg_finish( stbi__jpeg *z )`
+- function `static void stbi__jpeg_reset( stbi__jpeg *j )` after a restart interval, stbi__jpeg_reset the entropy decoder and the dc prediction
+- function `static void stbi__refill_buffer( stbi__context *s )`
+- function `static void stbi__rewind( stbi__context *s )`
+- function `static void stbi__setup_jpeg( stbi__jpeg *j )` set up the kernels
+- function `static void stbi__skip( stbi__context *s, int n )`
+- function `static void stbi__start_callbacks( stbi__context *s, stbi_io_callbacks *c, void *user )` initialize a callback-based context
+- function `static void stbi__start_mem( stbi__context *s, const stbi_uc *buffer, int len )` initialize a memory-decode context
+- function `static void stbi__vertical_flip( void *image, int w, int h, int bytes_per_pixel )`
+- function `stbi_uc *stbi_load_from_callbacks( const stbi_io_callbacks *clbk, void *user, int *x, int *y, int *channels_in_file, int desired_channels )`
+- function `stbi_uc *stbi_load_from_memory( const stbi_uc *buffer, int len, int *x, int *y, int *channels_in_file, int desired_channels )`
+- function `stbi_uc *stbi_load_gif_from_memory( const stbi_uc *buffer, int len, int **delays, int *x, int *y, int *z, int *comp, int req_comp )`
+- function `stbi_us *stbi_load_16_from_callbacks( const stbi_io_callbacks *clbk, void *user, int *x, int *y, int *channels_in_file, int desired_channels )`
+- function `stbi_us *stbi_load_16_from_memory( const stbi_uc *buffer, int len, int *x, int *y, int *channels_in_file, int desired_channels )`
+- function `void stbi_convert_iphone_png_to_rgb( int flag_true_if_should_convert )` indicate whether we should process iphone images back to canonical format, or just pass them through "as-is"
+- function `void stbi_convert_iphone_png_to_rgb_thread( int flag_true_if_should_convert )`
+- function `void stbi_hdr_to_ldr_gamma( float gamma )`
+- function `void stbi_hdr_to_ldr_scale( float scale )`
+- function `void stbi_image_free( void *retval_from_stbi_load )` free the loaded image -- this is just free()
+- function `void stbi_set_flip_vertically_on_load( int flag_true_if_should_flip )` flip the image vertically, so the first pixel in the output array is the bottom left
+- function `void stbi_set_flip_vertically_on_load_thread( int flag_true_if_should_flip )`
+- function `void stbi_set_unpremultiply_on_load( int flag_true_if_should_unpremultiply )` for image formats that explicitly notate that they have premultiplied alpha, we just return the colors as stored in the file. set this flag to force unpremultiplication. results are undefined if the unpremultiply overflow.
+- function `void stbi_set_unpremultiply_on_load_thread( int flag_true_if_should_unpremultiply )` as above, but only applies to images loaded on the thread that calls the function this function is only available if your compiler supports thread-local variables; calling it will fail to link if your compiler doesn't
+- variable `static const char *stbi__g_failure_reason`
+- variable `static const int[16] stbi__jbias` bias[n] = (-1&lt;&lt;n) + 1
+- variable `static const stbi__uint32[17] stbi__bmask` (1 &lt;&lt; n) - 1
+- variable `static const stbi_uc[79] stbi__jpeg_dezigzag` given a value that's at position X in the zigzag stream, where does it appear in the 8x8 matrix coded as row-major?
+- variable `static float stbi__h2l_gamma_i`
+- variable `static float stbi__h2l_scale_i`
+- variable `static int stbi__vertically_flip_on_load_global`
+- variable `static int stbi__vertically_flip_on_load_local`
+- variable `static int stbi__vertically_flip_on_load_set`
+- constant `STBI_ORDER_BGR = 1`
+- constant `STBI_ORDER_RGB = 0`
+- constant `STBI__SCAN_header = 2`
+- constant `STBI__SCAN_load = 0`
+- constant `STBI__SCAN_type = 1`
+- constant `STBI_default = 0` only used for desired_channels
+- constant `STBI_grey = 1`
+- constant `STBI_grey_alpha = 2`
+- constant `STBI_rgb = 3`
+- constant `STBI_rgb_alpha = 4`
+- macro `#define FAST_BITS` huffman decoding acceleration larger handles more cases; smaller stomps less cache
+- macro `#define STBIDEF`
+- macro `#define STBI_ASSERT(x)`
+- macro `#define STBI_EXTERN`
+- macro `#define STBI_FREE(p)`
+- macro `#define STBI_MALLOC(sz)`
+- macro `#define STBI_MAX_DIMENSIONS`
+- macro `#define STBI_NOTUSED(v)`
+- macro `#define STBI_REALLOC(p,newsz)`
+- macro `#define STBI_REALLOC_SIZED(p,oldsz,newsz)`
+- macro `#define STBI_SIMD_ALIGN(type, name)`
+- macro `#define STBI_THREAD_LOCAL`
+- macro `#define STBI_VERSION`
+- macro `#define STBI__BYTECAST(x)` truncate int to byte without warnings
+- macro `#define STBI__CASE(a,b)`
+- macro `#define STBI__COMBO(a,b)`
+- macro `#define STBI__HDR_BUFLEN`
+- macro `#define STBI__IDCT_1D(s0,s1,s2,s3,s4,s5,s6,s7)` derived from jidctint -- DCT_ISLOW
+- macro `#define STBI__MARKER_none`
+- macro `#define STBI__PNG_TYPE(a,b,c,d)`
+- macro `#define STBI__RESTART(x)` in each scan, we'll have scan_n components, and the order of the components is specified by order[]
+- macro `#define STBI__ZFAST_BITS` fast-way is faster to check than jpeg huffman, but slow way is slower accelerate all cases in default tables
+- macro `#define STBI__ZFAST_MASK`
+- macro `#define STBI__ZNSYMS` number of symbols in literal/length alphabet
+- macro `#define dct_bfly32o(out0, out1, a,b,bias,s)` butterfly a/b, add bias, then shift by "s" and pack
+- macro `#define dct_bfly32o(out0,out1, a,b,shiftop,s)` butterfly a/b, then shift using "shiftop" by "s" and pack
+- macro `#define dct_const(x,y)` dot product constant: even elems=x, odd elems=y
+- macro `#define dct_interleave16(a, b)` 16-bit interleave step (for transposes)
+- macro `#define dct_interleave8(a, b)` 8-bit interleave step (for transposes)
+- macro `#define dct_long_mac(out, acc, inq, coeff)`
+- macro `#define dct_long_mul(out, inq, coeff)`
+- macro `#define dct_pass(bias,shift)`
+- macro `#define dct_pass(shiftop, shift)`
+- macro `#define dct_rot(out0,out1, x,y,c0,c1)` out(0) = c0[even]*x + c0[odd]*y (c0, x, y 16-bit, out 32-bit) out(1) = c1[even]*x + c1[odd]*y
+- macro `#define dct_trn16(x, y)` these three map to a single VTRN.16, VTRN.32, and VSWP, respectively. whether compilers actually get this is another story, sadly.
+- macro `#define dct_trn32(x, y)`
+- macro `#define dct_trn64(x, y)`
+- macro `#define dct_trn8_16(x, y)`
+- macro `#define dct_trn8_32(x, y)`
+- macro `#define dct_trn8_8(x, y)` again, these can translate into one instruction, but often don't.
+- macro `#define dct_wadd(out, a, b)` wide add
+- macro `#define dct_widen(out, in)` out = in &lt;&lt; 12 (in 16-bit, out 32-bit)
+- macro `#define dct_widen(out, inq)`
+- macro `#define dct_wsub(out, a, b)` wide sub
+- macro `#define stbi__DNL(x)` use comparisons since in some cases we handle more than one case (e.g. SOF)
+- macro `#define stbi__EOI(x)`
+- macro `#define stbi__SOF(x)`
+- macro `#define stbi__SOF_progressive(x)`
+- macro `#define stbi__SOI(x)`
+- macro `#define stbi__SOS(x)`
+- macro `#define stbi__de_iphone_flag`
+- macro `#define stbi__div16(x)`
+- macro `#define stbi__div4(x)`
+- macro `#define stbi__err(x,y)`
+- macro `#define stbi__errpf(x,y)`
+- macro `#define stbi__errpuc(x,y)`
+- macro `#define stbi__f2f(x)`
+- macro `#define stbi__float2fixed(x)` this is a reduced-precision calculation of YCbCr-to-RGB introduced to make sure the code produces the same results in both SIMD and scalar
+- macro `#define stbi__float2int(x)`
+- macro `#define stbi__fsh(x)`
+- macro `#define stbi__unpremultiply_on_load`
+- macro `#define stbi__vertically_flip_on_load`
+- macro `#define stbi_inline`
+- macro `#define stbi_lrot(x,y)`
+- struct `struct stbi__context` structure is our basic context used by all images, so it contains all the IO context, plus some basic image information
+- member `int stbi__context::buflen`
+- member `int stbi__context::callback_already_read`
+- member `int stbi__context::img_n`
+- member `int stbi__context::img_out_n`
+- member `int stbi__context::read_from_callbacks`
+- member `stbi__uint32 stbi__context::img_x`
+- member `stbi__uint32 stbi__context::img_y`
+- member `stbi_io_callbacks stbi__context::io`
+- member `stbi_uc *stbi__context::img_buffer`
+- member `stbi_uc *stbi__context::img_buffer_end`
+- member `stbi_uc *stbi__context::img_buffer_original`
+- member `stbi_uc *stbi__context::img_buffer_original_end`
+- member `stbi_uc[128] stbi__context::buffer_start`
+- member `void *stbi__context::io_user_data`
+- struct `struct stbi__huffman`
+- member `int[17] stbi__huffman::delta` old 'firstsymbol' - old 'firstcode'
+- member `stbi__uint16[256] stbi__huffman::code` weirdly, repacking this into AoS is a 10% speed loss, instead of a win
+- member `stbi_uc[256] stbi__huffman::values`
+- member `stbi_uc[257] stbi__huffman::size`
+- member `stbi_uc[512] stbi__huffman::fast`
+- member `unsigned int[18] stbi__huffman::maxcode`
+- struct `struct stbi__jpeg`
+- member `int stbi__jpeg::app14_color_transform` Adobe APP14 tag
+- member `int stbi__jpeg::code_bits` number of valid bits
+- member `int stbi__jpeg::coeff_h` number of 8x8 coefficient blocks
+- member `int stbi__jpeg::coeff_w` number of 8x8 coefficient blocks
+- member `int stbi__jpeg::dc_pred`
+- member `int stbi__jpeg::eob_run`
+- member `int stbi__jpeg::h`
+- member `int stbi__jpeg::h2`
+- member `int stbi__jpeg::ha`
+- member `int stbi__jpeg::hd`
+- member `int stbi__jpeg::id`
+- member `int stbi__jpeg::img_h_max` sizes for components, interleaved MCUs
+- member `int stbi__jpeg::img_mcu_h`
+- member `int stbi__jpeg::img_mcu_w`
+- member `int stbi__jpeg::img_mcu_x`
+- member `int stbi__jpeg::img_mcu_y`
+- member `int stbi__jpeg::img_v_max` sizes for components, interleaved MCUs
+- member `int stbi__jpeg::jfif`
+- member `int stbi__jpeg::nomore` flag if we saw a marker so must stop
+- member `int stbi__jpeg::progressive`
+- member `int stbi__jpeg::restart_interval`
+- member `int stbi__jpeg::rgb`
+- member `int stbi__jpeg::scan_n`
+- member `int stbi__jpeg::spec_end`
+- member `int stbi__jpeg::spec_start`
+- member `int stbi__jpeg::succ_high`
+- member `int stbi__jpeg::succ_low`
+- member `int stbi__jpeg::todo`
+- member `int stbi__jpeg::tq`
+- member `int stbi__jpeg::v`
+- member `int stbi__jpeg::w2`
+- member `int stbi__jpeg::x`
+- member `int stbi__jpeg::y`
+- member `int[4] stbi__jpeg::order`
+- member `short *stbi__jpeg::coeff` progressive only
+- member `stbi__context *stbi__jpeg::s`
+- member `stbi__huffman[4] stbi__jpeg::huff_ac`
+- member `stbi__huffman[4] stbi__jpeg::huff_dc`
+- member `stbi__int16[4][512] stbi__jpeg::fast_ac`
+- member `stbi__uint16[4][64] stbi__jpeg::dequant`
+- member `stbi__uint32 stbi__jpeg::code_buffer` jpeg entropy-coded buffer
+- member `stbi_uc *(*)(stbi_uc *, stbi_uc *, stbi_uc *, int, int) stbi__jpeg::resample_row_hv_2_kernel`
+- member `stbi_uc *stbi__jpeg::data`
+- member `stbi_uc *stbi__jpeg::linebuf`
+- member `struct (unnamed struct at /home/user/chk/neo/renderer/stb_image.h:1987:4)[4] stbi__jpeg::img_comp` definition of jpeg image component
+- member `unsigned char stbi__jpeg::marker` marker seen while filling entropy buffer
+- member `void (*)(stbi_uc *, const stbi_uc *, const stbi_uc *, const stbi_uc *, int, int) stbi__jpeg::YCbCr_to_RGB_kernel`
+- member `void (*)(stbi_uc *, int, short *) stbi__jpeg::idct_block_kernel` kernels
+- member `void *stbi__jpeg::raw_coeff`
+- member `void *stbi__jpeg::raw_data`
+- struct `struct stbi__resample`
+- member `int stbi__resample::hs` expansion factor in each axis
+- member `int stbi__resample::vs` expansion factor in each axis
+- member `int stbi__resample::w_lores` horizontal pixels pre-expansion
+- member `int stbi__resample::ypos` which pre-expansion row we're on
+- member `int stbi__resample::ystep` how far through vertical expansion we are
+- member `resample_row_func stbi__resample::resample`
+- member `stbi_uc *stbi__resample::line0`
+- member `stbi_uc *stbi__resample::line1`
+- struct `struct stbi__result_info`
+- member `int stbi__result_info::bits_per_channel`
+- member `int stbi__result_info::channel_order`
+- member `int stbi__result_info::num_channels`
+- struct `struct stbi_io_callbacks`
+- member `int (*)(void *) stbi_io_callbacks::eof` returns nonzero if we are at end of file/data
+- member `int (*)(void *, char *, int) stbi_io_callbacks::read` fill 'data' with 'size' bytes.  return number of bytes actually read
+- member `void (*)(void *, int) stbi_io_callbacks::skip` skip the next 'n' bytes, or 'unget' the last -n bytes if negative
+
+## neo/renderer/stb_image_write.h
+
+- typedef `typedef int[1] stb_image_write_test`
+- typedef `typedef struct stbi__write_context stbi__write_context`
+- typedef `typedef unsigned int stbiw_uint32`
+- typedef `typedef void (void *, void *, int) stbi_write_func`
+- function `int stbi_write_bmp( const char *filename, int w, int h, int comp, const void *data )`
+- function `int stbi_write_bmp_to_func( stbi_write_func *func, void *context, int w, int h, int comp, const void *data )`
+- function `int stbi_write_hdr( const char *filename, int w, int h, int comp, const float *data )`
+- function `int stbi_write_hdr_to_func( stbi_write_func *func, void *context, int w, int h, int comp, const float *data )`
+- function `int stbi_write_jpg( const char *filename, int x, int y, int comp, const void *data, int quality )`
+- function `int stbi_write_jpg_to_func( stbi_write_func *func, void *context, int x, int y, int comp, const void *data, int quality )`
+- function `int stbi_write_png( const char *filename, int w, int h, int comp, const void *data, int stride_in_bytes )`
+- function `int stbi_write_png_to_func( stbi_write_func *func, void *context, int w, int h, int comp, const void *data, int stride_in_bytes )`
+- function `int stbi_write_tga( const char *filename, int w, int h, int comp, const void *data )`
+- function `int stbi_write_tga_to_func( stbi_write_func *func, void *context, int w, int h, int comp, const void *data )`
+- function `static FILE *stbiw__fopen( const char *filename, const char *mode )`
+- function `static int stbi__start_write_file( stbi__write_context *s, const char *filename )`
+- function `static int stbi_write_bmp_core( stbi__write_context *s, int x, int y, int comp, const void *data )`
+- function `static int stbi_write_hdr_core( stbi__write_context *s, int x, int y, int comp, float *data )`
+- function `static int stbi_write_jpg_core( stbi__write_context *s, int width, int height, int comp, const void *data, int quality )`
+- function `static int stbi_write_tga_core( stbi__write_context *s, int x, int y, int comp, void *data )`
+- function `static int stbiw__jpg_processDU( stbi__write_context *s, int *bitBuf, int *bitCnt, float *CDU, int du_stride, float *fdtbl, int DC, const unsigned short[256][2] HTDC, const unsigned short[256][2] HTAC )`
+- function `static int stbiw__outfile( stbi__write_context *s, int rgb_dir, int vdir, int x, int y, int comp, int expand_mono, void *data, int alpha, int pad, const char *fmt )`
+- function `static unsigned char stbiw__paeth( int a, int b, int c )`
+- function `static unsigned int stbiw__crc32( unsigned char *buffer, int len )`
+- function `static void stbi__end_write_file( stbi__write_context *s )`
+- function `static void stbi__start_write_callbacks( stbi__write_context *s, stbi_write_func *c, void *context )` initialize a callback-based context
+- function `static void stbi__stdio_write( void *context, void *data, int size )`
+- function `static void stbiw__encode_png_line( unsigned char *pixels, int stride_bytes, int width, int height, int y, int n, int filter_type, signed char *line_buffer )` @OPTIMIZE: provide an option that always forces left-predict or paeth predict
+- function `static void stbiw__jpg_DCT( float *d0p, float *d1p, float *d2p, float *d3p, float *d4p, float *d5p, float *d6p, float *d7p )`
+- function `static void stbiw__jpg_calcBits( int val, unsigned short[2] bits )`
+- function `static void stbiw__jpg_writeBits( stbi__write_context *s, int *bitBufP, int *bitCntP, const unsigned short *bs )`
+- function `static void stbiw__linear_to_rgbe( unsigned char *rgbe, float *linear )`
+- function `static void stbiw__putc( stbi__write_context *s, unsigned char c )`
+- function `static void stbiw__wpcrc( unsigned char **data, int len )`
+- function `static void stbiw__write1( stbi__write_context *s, unsigned char a )`
+- function `static void stbiw__write3( stbi__write_context *s, unsigned char a, unsigned char b, unsigned char c )`
+- function `static void stbiw__write_dump_data( stbi__write_context *s, int length, unsigned char *data )`
+- function `static void stbiw__write_flush( stbi__write_context *s )`
+- function `static void stbiw__write_hdr_scanline( stbi__write_context *s, int width, int ncomp, unsigned char *scratch, float *scanline )`
+- function `static void stbiw__write_pixel( stbi__write_context *s, int rgb_dir, int comp, int write_alpha, int expand_mono, unsigned char *d )`
+- function `static void stbiw__write_pixels( stbi__write_context *s, int rgb_dir, int vdir, int x, int y, int comp, void *data, int write_alpha, int scanline_pad, int expand_mono )`
+- function `static void stbiw__write_run_data( stbi__write_context *s, int length, unsigned char databyte )`
+- function `static void stbiw__writef( stbi__write_context *s, const char *fmt )`
+- function `static void stbiw__writefv( stbi__write_context *s, const char *fmt, va_list v )`
+- function `unsigned char *stbi_write_png_to_mem( const unsigned char *pixels, int stride_bytes, int x, int y, int n, int *out_len )`
+- function `unsigned char *stbi_zlib_compress( unsigned char *data, int data_len, int *out_len, int quality )`
+- function `void stbi_flip_vertically_on_write( int flip_boolean )`
+- variable `int stbi_write_force_png_filter`
+- variable `int stbi_write_png_compression_level`
+- variable `int stbi_write_tga_with_rle`
+- variable `static const unsigned char[64] stbiw__jpg_ZigZag` JPEG writer This is based on Jon Olick's jo_jpeg.cpp: public domain Simple, Minimalistic JPEG writer - http://www.jonolick.com/code.html
+- variable `static int stbi__flip_vertically_on_write`
+- macro `#define STBIWDEF`
+- macro `#define STBIW_ASSERT(x)`
+- macro `#define STBIW_EXTERN`
+- macro `#define STBIW_FREE(p)`
+- macro `#define STBIW_MALLOC(sz)`
+- macro `#define STBIW_MEMMOVE(a,b,sz)`
+- macro `#define STBIW_REALLOC(p,newsz)`
+- macro `#define STBIW_REALLOC_SIZED(p,oldsz,newsz)`
+- macro `#define STBIW_UCHAR(x)`
+- macro `#define stbiw__ZHASH`
+- macro `#define stbiw__max(a, b)`
+- macro `#define stbiw__sbcount(a)`
+- macro `#define stbiw__sbfree(a)`
+- macro `#define stbiw__sbgrow(a,n)`
+- macro `#define stbiw__sbm(a)`
+- macro `#define stbiw__sbmaybegrow(a,n)`
+- macro `#define stbiw__sbn(a)`
+- macro `#define stbiw__sbneedgrow(a,n)`
+- macro `#define stbiw__sbpush(a, v)`
+- macro `#define stbiw__sbraw(a)` stretchy buffer; stbiw__sbpush() == vector&lt;>::push_back() -- stbiw__sbcount() == vector&lt;>::size()
+- macro `#define stbiw__wp32(data,v)`
+- macro `#define stbiw__wpng4(o,a,b,c,d)`
+- macro `#define stbiw__wptag(data,s)`
+- macro `#define stbiw__zlib_add(code,codebits)`
+- macro `#define stbiw__zlib_flush()`
+- macro `#define stbiw__zlib_huff(n)`
+- macro `#define stbiw__zlib_huff1(n)` default huffman tables
+- macro `#define stbiw__zlib_huff2(n)`
+- macro `#define stbiw__zlib_huff3(n)`
+- macro `#define stbiw__zlib_huff4(n)`
+- macro `#define stbiw__zlib_huffa(b,c)`
+- macro `#define stbiw__zlib_huffb(n)`
+- struct `struct stbi__write_context`
+- member `int stbi__write_context::buf_used`
+- member `stbi_write_func *stbi__write_context::func`
+- member `unsigned char[64] stbi__write_context::buffer`
+- member `void *stbi__write_context::context`
+
+## neo/renderer/stblib_impls.c
+
+- function `static unsigned char *compress_for_stbiw( unsigned char *data, int data_len, int *out_len, int quality )`
+- macro `#define STBIW_ZLIB_COMPRESS`
+- macro `#define STBI_NO_STDIO` images are passed as buffers
+- macro `#define STBI_ONLY_JPEG` at least for now, only use it for JPEG
+
+## neo/renderer/tr_blendlayers.cpp (ours)
+
+- typedef `typedef struct blState_t blState_t`
+- function `bool R_BlendLayers_ReadFile( const char *fileName, blendPaintVolume_t &vol )` "BLPV", version, bounds (6 floats), size (3 ints), compressed length, zlib (miniz) data of the RGBA8 cells, x fastest. All little endian.
+- function `bool R_BlendLayers_SurfaceInVolume( const struct drawSurf_s *surf )` The checks of RB_BlendLayers_IsBlendSurface() that don't depend on the GL program: a lit, opaque or perforated surface of a blend material, not depth hacked, whose world bounds reach into the volume.
+- function `bool R_BlendLayers_VolumeIsValid( const blendPaintVolume_t &vol )`
+- function `bool R_BlendLayers_WriteFile( const char *fileName, const blendPaintVolume_t &vol, const char *basePath )`
+- function `const blendPaintVolume_t *R_BlendLayers_ActiveVolume( int *generation )` The painted volume when r_blendLayers is on and the map has one, else NULL. generation changes with every edit, so the renderer knows when to upload it again.
+- function `idStr R_BlendLayers_FileForMap( const char *mapName )` maps/foo.map, maps/foo or maps/foo.proc -> maps/foo.blendpaint
+- function `static void BL_MarkAll( void )`
+- function `void R_BlendLayers_InitGL( void )` / R_BlendLayers_ShutdownGL The volume (CPU side) survives vid_restart and there are no GL objects any more; the Vulkan renderer uploads the volume again when it restarts.
+- function `void R_BlendLayers_LoadMapVolume( const char *mapName )` Called by idRenderWorldLocal::InitFromMap() for every map load, also when the map itself is retained, so a volume saved by the editor since is picked up.
+- function `void R_BlendLayers_SetVolume( const blendPaintVolume_t *vol )` Copies a whole volume (NULL or an empty / invalid one = no painting). Called by the editor; map loads go through R_BlendLayers_LoadMapVolume().
+- function `void R_BlendLayers_ShutdownGL( void )`
+- function `void R_BlendLayers_UpdateVolume( const blendPaintVolume_t &vol, const int[3] mins, const int[3] maxs )` Copies the cells mins .. maxs (inclusive) of a volume with the same bounds and size as the current one, for painting strokes. A different volume is copied whole.
+- variable `static blState_t bl`
+- variable `static const char[4] BL_FILE_ID`
+- constant `static const int BL_FILE_VERSION` State
+- cvar `r_showBlendLayers "0"` Blend layers: uploads the painted volume when it changed (map load, editor strokes; at most 8 MB, once per change) and fills in the volume parameters of the material passes. tr_blendlayers.cpp
+- struct `struct blState_t`
+- member `blendPaintVolume_t blState_t::volume` paint volume (CPU copy, so the editor can update parts of it and the texture can be rebuilt)
+- member `bool blState_t::dirty`
+- member `bool blState_t::hasVolume`
+- member `bool blState_t::uploadAll`
+- member `idStr blState_t::volumeMap` map the volume was loaded for (empty when the editor set it)
+- member `int blState_t::generation` bumped on every volume change
+- member `int[3] blState_t::dirtyMaxs` cells changed since the last BL_MarkAll (editor strokes)
+- member `int[3] blState_t::dirtyMins` cells changed since the last BL_MarkAll (editor strokes)
+
+## neo/renderer/tr_deform.cpp
+
+- typedef `typedef struct eyeIsland_t eyeIsland_t`
+- function `int R_WindingFromTriangles( const srfTriangles_t *tri, glIndex_t[16] indexes )` tr_deform.cpp
+- function `static bool AddTriangleToIsland_r( const srfTriangles_t *tri, int triangleNum, bool *usedList, eyeIsland_t *island )`
+- function `static srfTriangles_t *R_SameIndexesTri( const srfTriangles_t *tri )` For the deforms that only move the vertexes. This srfTriangles_t and all its indexes and caches are in frame memory, and will be automatically disposed of
+- function `static void R_AutospriteDeform( drawSurf_t *surf )` Assuming all the triangles for this shader are independant quads, rebuild them as forward facing sprites
+- function `static void R_BadDeform( const drawSurf_t *surf, const char *why )` A surface that does not fit its deform is drawn as it is. Tubes and eyeballs ended the level with an error, eyeballs printed a line every frame. Each material is named once.
+- function `static void R_ExpandDeform( drawSurf_t *surf )` Expands the surface along it's normals by a shader amount
+- function `static void R_EyeballDeform( drawSurf_t *surf )` Each eyeball surface should have an separate upright triangle behind it, long end pointing out the eye, and another single triangle in front of the eye for the focus point.
+- function `static void R_FinishDeform( drawSurf_t *drawSurf, srfTriangles_t *newTri, idDrawVert *ac )` The ambientCache is on the stack, so we don't want to leave a reference to it that would try to be freed later. Create the ambientCache immediately.
+- function `static void R_FlareDeform( drawSurf_t *surf )` static void R_FlareDeform( drawSurf_t *surf ) { const srfTriangles_t *tri; srfTriangles_t *newTri; idPlane plane; float dot; idVec3 localViewer; int j; tri = surf->geo; if ( tri->numVerts != 4 || tri->numIndexes != 6 ) { FIXME: temp hack for flares on tripleted models common->Warning( "R_FlareDeform: not a single quad" ); return; } this srfTriangles_t and all its indexes and caches are in ...
+- function `static void R_MoveDeform( drawSurf_t *surf )` Moves the surface along the X axis, mostly just for demoing the deforms
+- function `static void R_ParticleDeform( drawSurf_t *surf, bool useArea )` Emit particles from the surface instead of drawing it
+- function `static void R_TubeDeform( drawSurf_t *surf )` will pivot a rectangular quad along the center of its long axis Note that a geometric tube with even quite a few sides tube will almost certainly render much faster than this, so this should only be for faked volumetric tubes. Make sure this is used with twosided translucent shaders, because the exact side order may not be correct.
+- function `static void R_TurbulentDeform( drawSurf_t *surf )` Turbulently deforms the XYZ, S, and T values
+- function `void R_DeformDrawSurf( drawSurf_t *drawSurf )` TR_DEFORM
+- macro `#define MAX_EYEBALL_ISLANDS` AddTriangleToIsland_r
+- macro `#define MAX_EYEBALL_TRIS` AddTriangleToIsland_r
+- macro `#define MAX_TRI_WINDING_INDEXES` R_WindingFromTriangles
+- struct `struct eyeIsland_t`
+- member `idBounds eyeIsland_t::bounds`
+- member `idVec3 eyeIsland_t::mid`
+- member `int eyeIsland_t::numTris`
+- member `int[20] eyeIsland_t::tris`
+
+## neo/renderer/tr_font.cpp
+
+- function `float readFloat( void )`
+- function `int readInt( void )`
+- function `static bool Q4_LoadFontDat( const char *fontName, int pointSize, fontInfo_t *outFont, int &maxWidth, int &maxHeight )`
+- variable `static byte *fdFile`
+- variable `static int fdOffset`
+- constant `static const int Q4_FONTDAT_SIZE` Quake 4 ships its fonts as fonts/&lt;lang>/&lt;name>_&lt;size>.fontdat next to a &lt;name>_&lt;size> texture, instead of Doom 3's fonts/&lt;lang>/&lt;name>/fontImage_&lt;size>.dat. Layout read from the retail files: 256 glyphs of 9 floats (width, height, advance, left offset, top above the baseline, s, t, s2, t2), then the point size and three font metrics. The left offset has no field in glyphInfo_t; it is kept in ...
+- macro `#define FILESIZE_fontInfo_t`
+- method `virtual bool idRenderSystemLocal::RegisterFont( const char *fontName, fontInfoEx_t &font )` Loads 3 point sizes, 12, 24, and 48
+
+## neo/renderer/tr_guisurf.cpp
+
+- function `void R_ListGuis_f( const idCmdArgs &args )` ================, R_ListGuis_f
+- function `void R_ReloadGuis_f( const idCmdArgs &args )` ================, R_ReloadGuis_f Reloads any guis that have had their file timestamps changed. An optional "all" parameter will cause all models to reload, even if they are not out of date. Should we also reload the map models?
+- function `void R_RenderGuiSurf( idUserInterface *gui, drawSurf_t *drawSurf )` Create a texture space on the given surface and call the GUI generator to create quads for it.
+- function `void R_SurfaceToTextureAxis( const srfTriangles_t *tri, idVec3 &origin, idVec3[3] axis )` Calculates two axis for the surface sutch that a point dotted against the axis will give a 0.0 to 1.0 range in S and T when inside the gui surface
+
+## neo/renderer/tr_light.cpp
+
+- function `bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting )` Create it if needed
+- function `bool R_IsShadowingFillLight( const idRenderLightLocal *light )` Fill Light Shadows
+- function `bool R_IssueEntityDefCallback( idRenderEntityLocal *def )`
+- function `bool R_LightCastsShadows( const idRenderLightLocal *light )` the light's material casts shadows, or it is a marked projectile light and r_vkProjectileLightShadows is on (tr_light.cpp)
+- function `idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def )`
+- function `idScreenRect R_CalcLightScissorRectangle( viewLight_t *vLight )`
+- function `idScreenRect R_ClippedLightScissorRectangle( viewLight_t *vLight )`
+- function `static bool R_ChangedJustNow( int frameNum )` The game changes things 60 times a second, the frames between two tics count as well
+- function `static bool R_KeepsDistantPose( idRenderEntityLocal *def )`
+- function `static bool R_PointInFrustum( idVec3 &p, idPlane *planes, int numPlanes )` Assumes positive sides face outward
+- function `static bool R_TestPointInViewLight( const idVec3 &org, const idRenderLightLocal *light )` this needs to be greater than the dist from origin to corner of near clip plane
+- function `static float R_LampRadius( const renderLight_t &parms, const idMaterial *shader, bool flashlight )`
+- function `static float R_PoseSize( const idRenderEntityLocal *def )`
+- function `static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferSkinning )` Parallel Monsters
+- function `static idScreenRect R_CalcEntityScissorRectangle( viewEntity_t *vEntity )` Parallel Monsters
+- function `static int R_ComparePoseSizes( const float *a, const float *b )`
+- function `static int R_PoseInterval( const idRenderEntityLocal *def )` ms between two poses, 0 = every frame
+- function `static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity )` Adds surfaces for the given viewEntity Walks through the viewEntitys list and creates drawSurf_t for each surface of each viewEntity that has a non-empty scissorRect
+- function `static void R_AddClipPointToRect( const idPlane &clip, idScreenRect &r )` Adds a point in clip space to a rectangle on the screen, moved to the edge of the scissor if it is outside.
+- function `static void R_ClearStaleInteractions( idRenderEntityLocal *def, const idRenderModel *model )` The callbacks of glass, cloth and smoke throw the surfaces of their model away and make new ones. What the lights had made for the old surfaces must go with them.
+- function `static void R_CrowdSizes( float &fullRate, float &halfRate )` how large a monster of this view must be for the full and the half rate
+- function `static void R_FinishDynamicModel( idRenderEntityLocal *def )` moved out of R_EntityDefDynamicModel() unchanged, it reads the skinned vertexes
+- function `static void R_PrepareAnimatedModels( void )` Skins every animated model that is on screen, in parallel, before R_AddModelSurfaces() walks the entities. The callbacks (the game's joint blending) and the allocations stay on the main thread, in the same order.
+- function `viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def )` If the entityDef isn't already on the viewEntity list, create a viewEntity and add it to the list with an empty scissor rect. This does not instantiate dynamic models for the entity yet.
+- function `viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *def )` If the lightDef isn't already on the viewLight list, create a viewLight and add it to the list with an empty scissor rect.
+- function `void R_AddDrawSurf( const srfTriangles_t *tri, const viewEntity_t *space, const renderEntity_t *renderEntity, const idMaterial *shader, const idScreenRect &scissor, const float soft_particle_radius )` soft particles in #3878
+- function `void R_AddLightSurfaces( void )` Calc the light shader values, removing any light from the viewLight list if it is determined to not have any visible effect due to being flashed off or turned off. Adds entities to the viewEntity list if they are needed for shadow casting. Add any precomputed shadow volumes. Removes lights from the viewLights list if they are completely turned off, or completely off screen. Create any new ...
+- function `void R_AddModelSurfaces( void )` Here is where dynamic models actually get instantiated, and necessary interactions get created. This is all done on a sort-by-model basis to keep source data in cache (most likely L2) as any interactions and shadows are generated, since dynamic models will typically be lit by two or more lights.
+- function `void R_LinkLightSurf( const drawSurf_t **link, const srfTriangles_t *tri, const viewEntity_t *space, const idMaterial *shader, const idScreenRect &scissor )`
+- function `void R_ShrinkViewLightScissors( void )` Shrink the light scissor rect to only intersect the surfaces that will actually be drawn. This doesn't seem to actually help, perhaps because the surface scissor rects aren't actually the surface, but only the portal clippings.
+- function `void R_SkyboxTexGen( drawSurf_t *surf, const idVec3 &viewOrg )`
+- function `void R_WobbleskyTexGen( drawSurf_t *surf, const idVec3 &viewOrg )`
+- variable `int c_clippedLight` R_CalcLightScissorRectangle The light screen bounds will be used to crop the scissor rect during stencil clears and interaction drawing
+- variable `int c_unclippedLight` R_CalcLightScissorRectangle The light screen bounds will be used to crop the scissor rect during stencil clears and interaction drawing
+- variable `static idList<idRenderEntityLocal *> preparedModels` Parallel Monsters their snapshots wait for the skinning batch
+- constant `static const float CHECK_BOUNDS_EPSILON`
+- constant `static const float INSIDE_LIGHT_FRUSTUM_SLOP` R_TestPointInViewLight
+- cvar `r_jobsMonsters "1"` with com_jobs 1: skin all animated models of a view in one parallel batch before the surfaces are added, 0 = one model after the other
+- cvar `r_monsterFullRate "16"` with r_monsterUpdateLod: this many monsters, the largest on screen, move in every frame, as many again 30 times a second and the others 20 times; 0 = no limit
+- cvar `r_monsterUpdateLod "1"` distant monsters get a new pose less often: 0 = every monster in every frame, 1 = default, higher = starts closer to the player
+- cvar `r_vkFillLightShadows "1"` lamps that id marked as casting no shadows cast them as well, except for small glows; complete after a level load
+- cvar `r_vkLightAreas "1"` Vulkan renderer: no shadow rays from walls and floors to lights whose light can't get into their part of the level through its doorways; 0 = every light in range is traced
+- cvar `r_vkProjectileLightShadows "0"` ray traced shadows for projectile lights (light shaderParm 11 = 1), even with noshadows light materials
+- class `class idModelStopwatch` The loop in R_AddModelSurfaces leaves a model at several places, so the destructor takes the time.
+- method `idModelStopwatch::idModelStopwatch( const idRenderModel *model )`
+- method `idModelStopwatch::~idModelStopwatch( void )`
+- member `const idRenderModel *idModelStopwatch::model`
+- member `double idModelStopwatch::start`
+- method `void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef )` When a lightDef is determined to effect the view (contact the frustum and non-0 light), it will check to make sure that it has interactions for all the entityDefs that it might possibly contact. This does not guarantee that all possible interactions for this light are generated, only that the ones that may effect the current view are generated. so it does need to be called every view. This ...
+
+## neo/renderer/tr_lightrun.cpp
+
+- function `bool WindingCompletelyInsideLight( const idWinding *w, const idRenderLightLocal *ldef )`
+- function `void R_CheckForEntityDefsUsingModel( idRenderModel *model )`
+- function `void R_ClearEntityDefDynamicModel( idRenderEntityLocal *def )` If we know the reference bounds stays the same, we only need to do this on entity update, not the full R_FreeEntityDefDerivedData
+- function `void R_CreateEntityRefs( idRenderEntityLocal *def )` Creates all needed model references in portal areas, chaining them to both the area and the entityDef. Bumps tr.viewCount.
+- function `void R_CreateLightDefFogPortals( idRenderLightLocal *ldef )` When a fog light is created or moved, see if it completely encloses any portals, which may allow them to be fogged closed.
+- function `void R_CreateLightRefs( idRenderLightLocal *light )`
+- function `void R_DeriveLightData( idRenderLightLocal *light )` Fills everything in based on light->parms
+- function `void R_FreeDerivedData( void )` ReloadModels and RegenerateWorld call this FIXME: need to do this for all worlds
+- function `void R_FreeEntityDefDecals( idRenderEntityLocal *def )`
+- function `void R_FreeEntityDefDerivedData( idRenderEntityLocal *def, bool keepDecals, bool keepCachedDynamicModel )` Used by both RE_FreeEntityDef and RE_UpdateEntityDef Does not actually free the entityDef.
+- function `void R_FreeEntityDefFadedDecals( idRenderEntityLocal *def, int time )`
+- function `void R_FreeEntityDefOverlay( idRenderEntityLocal *def )`
+- function `void R_FreeLightDefDerivedData( idRenderLightLocal *light )` Frees all references and lit surfaces from the light
+- function `void R_FreeLightDefFrustum( idRenderLightLocal *ldef )`
+- function `void R_ModulateLights_f( const idCmdArgs &args )` Modifies the shaderParms on all the lights so the level designers can easily test different color schemes
+- function `void R_ReCreateWorldReferences( void )` ReloadModels and RegenerateWorld call this FIXME: need to do this for all worlds
+- function `void R_RegenerateWorld_f( const idCmdArgs &args )` Frees and regenerates all references and interactions, which must be done when switching between display list mode and immediate mode
+- function `void R_SetLightFrustum( const idPlane[4] lightProject, idPlane[6] frustum )` Creates plane equations from the light projection, positive sides face out of the light
+- function `void R_SetLightProject( idPlane[4] lightProject, const idVec3 origin, const idVec3 targetPoint, const idVec3 rightVector, const idVec3 upVector, const idVec3 start, const idVec3 stop )` All values are reletive to the origin Assumes that right and up are not normalized This is also called by dmap during map processing.
+- macro `#define MAX_LIGHT_VERTS` R_CreateLightRefs
+
+## neo/renderer/tr_local.h
+
+- enum `enum demoCommand_t`
+- enum `enum programParameter_t` All vertex programs use the same constant register layout: c[4] localLightOrigin c[5] localViewOrigin c[6] lightProjection S c[7] lightProjection T c[8] lightProjection Q c[9] lightFalloff S c[10] bumpMatrix S c[11] bumpMatrix T c[12] diffuseMatrix S c[13] diffuseMatrix T c[14] specularMatrix S c[15] specularMatrix T c[20] light falloff tq constant texture 0 was cube map texture 1 will be the ...
+- enum `enum program_t`
+- enum `enum renderCommand_t` RENDERER BACK END COMMAND QUEUE TR_CMDS
+- enum `enum shadowGen_t`
+- typedef `typedef enum demoCommand_t demoCommand_t`
+- typedef `typedef enum programParameter_t programParameter_t` All vertex programs use the same constant register layout: c[4] localLightOrigin c[5] localViewOrigin c[6] lightProjection S c[7] lightProjection T c[8] lightProjection Q c[9] lightFalloff S c[10] bumpMatrix S c[11] bumpMatrix T c[12] diffuseMatrix S c[13] diffuseMatrix T c[14] specularMatrix S c[15] specularMatrix T c[20] light falloff tq constant texture 0 was cube map texture 1 will be the ...
+- typedef `typedef enum program_t program_t`
+- typedef `typedef enum renderCommand_t renderCommand_t` RENDERER BACK END COMMAND QUEUE TR_CMDS
+- typedef `typedef enum shadowGen_t shadowGen_t`
+- typedef `typedef struct areaReference_s areaReference_t` areas have references to hold all the lights and entities in them
+- typedef `typedef struct backEndCounters_t backEndCounters_t`
+- typedef `typedef struct backEndState_t backEndState_t` all state modified by the back end is separated from the front end state
+- typedef `typedef struct copyRenderCommand_t copyRenderCommand_t`
+- typedef `typedef struct deformInfo_s deformInfo_t` deformable meshes precalculate as much as possible from a base frame, then generate complete srfTriangles_t from just a new set of vertexes
+- typedef `typedef struct drawInteraction_t drawInteraction_t` complex light / surface interactions are broken up into multiple passes of a simple interaction shader
+- typedef `typedef struct drawSurf_s drawSurf_t`
+- typedef `typedef struct drawSurfsCommand_t drawSurfsCommand_t`
+- typedef `typedef struct emptyCommand_t emptyCommand_t`
+- typedef `typedef struct frameData_t frameData_t` all of the information needed by the back end must be contained in a frameData_t. The back end can run on its own thread (RenderThread.cpp) while the game already prepares the next frame.
+- typedef `typedef struct frameMemoryBlock_s frameMemoryBlock_t` a request for frame memory will never fail (until malloc fails), but it may force the allocation of a new memory block that will be discontinuous with the existing memory
+- typedef `typedef struct glimpParms_t glimpParms_t` IMPLEMENTATION SPECIFIC FUNCTIONS
+- typedef `typedef struct glstate_t glstate_t`
+- typedef `typedef struct localTrace_s localTrace_t` TR_TRACE
+- typedef `typedef struct optimizedShadow_t optimizedShadow_t` util/shadowopt3 dmap time optimization of shadow volumes, called from R_CreateShadowVolume
+- typedef `typedef struct performanceCounters_t performanceCounters_t`
+- typedef `typedef struct renderCrop_t renderCrop_t`
+- typedef `typedef struct setBufferCommand_t setBufferCommand_t`
+- typedef `typedef struct shadowFrustum_t shadowFrustum_t`
+- typedef `typedef struct tmu_t tmu_t`
+- typedef `typedef struct viewDef_s viewDef_t` viewDefs are allocated on the frame temporary stack memory
+- typedef `typedef struct viewEntity_s viewEntity_t` a viewEntity is created whenever a idRenderEntityLocal is considered for inclusion in the current view, but it may still turn out to be culled. viewEntity are allocated on the frame temporary stack memory a viewEntity contains everything that the back end needs out of a idRenderEntityLocal, which the front end may be modifying simultaniously if running in SMP mode. A single entityDef can ...
+- typedef `typedef struct viewLight_s viewLight_t` viewLights are allocated on the frame temporary stack memory a viewLight contains everything that the back end needs out of an idRenderLightLocal, which the front end may be modifying simultaniously if running in SMP mode. a viewLight may exist even without any surfaces, and may be relevent for fogging, but should never exist if its volume does not intersect the view frustum
+- variable `backEndState_t backEnd`
+- variable `frameData_t *frameData`
+- variable `glconfig_t glConfig` outside of TR since it shouldn't be cleared during ref re-init
+- variable `idCVar r_blendLayers` Doom Eternal style painted material layers: materials with blendLayer keywords mix their layers by the weights painted in the level editor (maps/&lt;map>.blendpaint). 0 = original rendering, base layer only
+- variable `idCVar r_brightness` changes gamma tables
+- variable `idCVar r_checkBounds` compare all surface bounds with precalculated ones
+- variable `idCVar r_clear` force screen clear every frame, 1 = purple, 2 = black, 'r g b' = custom
+- variable `idCVar r_debugArrowStep` step size of arrow cone line rotation in degrees
+- variable `idCVar r_displayRefresh` optional display refresh rate option for vid mode
+- variable `idCVar r_enableDepthCapture` enable capturing depth buffer to texture. -1: enable automatically (if soft particles are enabled), 0: disable, 1: enable
+- variable `idCVar r_flareSize` scale the flare deforms from the material def
+- variable `idCVar r_forceLoadImages` draw all images to screen after registration
+- variable `idCVar r_frontBuffer` draw to front buffer for debugging
+- variable `idCVar r_fullscreen` 0 = windowed, 1 = full screen
+- variable `idCVar r_fullscreenDesktop` 0: 'real' fullscreen mode 1: keep resolution 'desktop' fullscreen mode
+- variable `idCVar r_gamma` changes gamma tables
+- variable `idCVar r_gammaInShader` set gamma+brightness in shader instead of modifying system gamma tables
+- variable `idCVar r_ignoreGLErrors` ignore GL errors
+- variable `idCVar r_jitter` randomly subpixel jitter the projection matrix
+- variable `idCVar r_jointNameOffset` offset of joint names when r_showskel is set to 1
+- variable `idCVar r_jointNameScale` size of joint names when r_showskel is set to 1
+- variable `idCVar r_lightAllBackFaces` light all the back faces, even when they would be shadowed
+- variable `idCVar r_lightScale` all light intensities are multiplied by this, which is normally 2
+- variable `idCVar r_lightSourceRadius` for soft-shadow sampling
+- variable `idCVar r_lockSurfaces` allow moving the view point without changing the composition of the scene, including culling
+- variable `idCVar r_materialOverride` overrides all materials
+- variable `idCVar r_mode` cvars video mode number
+- variable `idCVar r_offsetFactor` polygon offset parameter
+- variable `idCVar r_offsetUnits` polygon offset parameter
+- variable `idCVar r_pbr` use the pbrMap / pbrParms of materials: GGX direct lighting from lamps and the flashlight (stock, clustered and virtual texture paths) and reflectivity for SSR, reflection probes and ray traced reflections; 0 = original diffuse / specular shading and reflectivity from specular maps
+- variable `idCVar r_screenFraction` for testing fill rate, the resolution of the entire screen can be changed
+- variable `idCVar r_shadows` enable shadows
+- variable `idCVar r_showAlloc` report alloc/free counts
+- variable `idCVar r_showCull` report sphere and box culling stats
+- variable `idCVar r_showDefs` report the number of modeDefs and lightDefs in view
+- variable `idCVar r_showDemo` report reads and writes to the demo file
+- variable `idCVar r_showDynamic` report stats on dynamic surface generation
+- variable `idCVar r_showEntityScissors` show entity scissor rectangles
+- variable `idCVar r_showInteractionFrustums` 1 = show a frustum for each interaction, 2 = also draw lines to light origin, 3 = also draw entity bbox
+- variable `idCVar r_showInteractionScissors` 1 = show screen rectangle which contains the interaction frustum, 2 = also draw construction lines
+- variable `idCVar r_showInteractions` report interaction generation activity
+- variable `idCVar r_showLightScissors` show light scissor rectangles
+- variable `idCVar r_showMemory` print frame memory utilization
+- variable `idCVar r_showOverDraw` 1 = geometry overdraw, 2 = light interaction overdraw, 3 = geometry and light interaction overdraw
+- variable `idCVar r_showPrimitives` report drawsurf/index/vertex counts
+- variable `idCVar r_showSkel` draw the skeleton when model animates, 1 = draw model with skeleton, 2 = draw skeleton only
+- variable `idCVar r_showSurfaces` report surface/light/shadow counts
+- variable `idCVar r_showUpdates` report entity and light updates and ref counts
+- variable `idCVar r_singleArea` only draw the portal area the view is actually in
+- variable `idCVar r_singleEntity` suppress all but one entity
+- variable `idCVar r_singleLight` suppress all but one light
+- variable `idCVar r_singleSurface` suppress all but one surface on each entity
+- variable `idCVar r_singleTriangle` only draw a single triangle per primitive
+- variable `idCVar r_skipAmbient` bypasses all non-interaction drawing
+- variable `idCVar r_skipBackEnd` don't draw anything
+- variable `idCVar r_skipBlendLights` skip all blend lights
+- variable `idCVar r_skipBump` uses a flat surface instead of the bump map
+- variable `idCVar r_skipCopyTexture` do all rendering, but don't actually copyTexSubImage2D
+- variable `idCVar r_skipDeforms` leave all deform materials in their original state
+- variable `idCVar r_skipDiffuse` use black for diffuse
+- variable `idCVar r_skipDynamicTextures` don't dynamically create textures
+- variable `idCVar r_skipFogLights` skip all fog lights
+- variable `idCVar r_skipFrontEnd` bypasses all front end work, but 2D gui rendering still draws
+- variable `idCVar r_skipGuiShaders` 1 = skip all gui elements on surfaces, 2 = skip drawing but still handle events, 3 = draw but skip events
+- variable `idCVar r_skipInteractions` skip all light/surface interaction drawing
+- variable `idCVar r_skipNewAmbient` bypasses all vertex/fragment program ambient drawing
+- variable `idCVar r_skipOverlays` skip overlay surfaces
+- variable `idCVar r_skipParticles` 1 = don't render any particles
+- variable `idCVar r_skipPostProcess` skip all post-process renderings
+- variable `idCVar r_skipROQ` skip ROQ decoding
+- variable `idCVar r_skipRender` skip 3D rendering, but pass 2D
+- variable `idCVar r_skipRenderContext` NULL the rendering context during backend 3D rendering
+- variable `idCVar r_skipSpecular` use black for specular1
+- variable `idCVar r_skipSubviews` 1 = don't render any gui elements on surfaces
+- variable `idCVar r_skipSuppress` ignore the per-view suppressions
+- variable `idCVar r_skipTranslucent` skip the translucent interaction rendering
+- variable `idCVar r_skipUpdates` 1 = don't accept any entity or light updates, making everything static
+- variable `idCVar r_sssAutoMaterials` ';' separated parts of material names that get skin subsurface scattering without a \"subsurface\" keyword (case insensitive, empty = only marked materials). Only texels with a skin colored diffuse map scatter on these, so clothes and armor in the same texture stay sharp
+- variable `idCVar r_subviewOnly` 1 = don't render main view, allowing subviews to be debugged
+- variable `idCVar r_supportNoSpecular` Support 'nospecular' parm on lights. Vanilla Doom3 didn't, so the original maps are probably expecting it to not do anything. -1: Only support in maps that have have \"allow_nospecular\" \"1\" set in worldspawn (default), 0: never respect 'nospecular' parm 1: support 'nospecular' in all maps
+- variable `idCVar r_swapInterval` changes the GL swap interval
+- variable `idCVar r_useCachedDynamicModels` 1 = cache snapshots of dynamic models
+- variable `idCVar r_useClippedLightScissors` 0 = full screen when near clipped, 1 = exact when near clipped, 2 = exact always
+- variable `idCVar r_useConstantMaterials` 1 = use pre-calculated material registers if possible
+- variable `idCVar r_useCulling` 0 = none, 1 = sphere, 2 = sphere + box
+- variable `idCVar r_useDeferredTangents` 1 = don't always calc tangents after deform
+- variable `idCVar r_useDepthBoundsTest` use depth bounds test to reduce shadow fill
+- variable `idCVar r_useEntityCallbacks` if 0, issue the callback immediately at update time, rather than defering
+- variable `idCVar r_useEntityCulling` 0 = none, 1 = box
+- variable `idCVar r_useEntityScissors` 1 = use custom scissor rectangle for each entity
+- variable `idCVar r_useFrustumFarDistance` if != 0 force the view frustum far distance to this distance
+- variable `idCVar r_useInteractionCulling` 1 = cull interactions
+- variable `idCVar r_useInteractionScissors` 1 = use a custom scissor rectangle for each shadow interaction, 2 = also crop using portal scissors
+- variable `idCVar r_useInteractionTable` create a full entityDefs * lightDefs table to make finding interactions faster
+- variable `idCVar r_useLightCulling` 0 = none, 1 = box, 2 = exact clip of polyhedron faces, 3 = also areas
+- variable `idCVar r_useLightPortalFlow` 1 = do a more precise area reference determination
+- variable `idCVar r_useLightScissors` 1 = use custom scissor rectangle for each light
+- variable `idCVar r_useNodeCommonChildren` stop pushing reference bounds early when possible
+- variable `idCVar r_usePortals` 1 = use portals to perform area culling, otherwise draw everything
+- variable `idCVar r_usePreciseTriangleInteractions` 1 = do winding clipping to determine if each ambiguous tri should be lit
+- variable `idCVar r_useScissor` 1 = scissor clip as portals and lights are processed
+- variable `idCVar r_useShadowSurfaceScissor` 1 = scissor shadows by the scissor rect of the interaction surfaces
+- variable `idCVar r_useSilRemap` 1 = consider verts with the same XYZ, but different ST the same for shadows
+- variable `idCVar r_useSoftParticles` Soften particle transitions when player walks through them or they cross solid geometry. Needs r_enableDepthCapture. Can slow down rendering!
+- variable `idCVar r_vkGlassReflectPlayer` the player's own body shows in glass reflections
+- variable `idCVar r_vkGlassReflections` Vulkan renderer: real-time ray traced reflections on glass, 0 = the original static cube maps (needs r_vkRayTracing and r_vkGI)
+- variable `idCVar r_windowResizable` Allow resizing (and maximizing) the window (needs SDL2; with 2.0.5 or newer it's applied immediately)
+- variable `idCVar r_znear` near Z clip plane distance
+- variable `idRenderSystemLocal tr`
+- constant `DC_BAD = 0`
+- constant `DC_CAPTURE_RENDER = 9`
+- constant `DC_CROP_RENDER = 7`
+- constant `DC_DEFINE_MODEL = 11`
+- constant `DC_DELETE_ENTITYDEF = 3`
+- constant `DC_DELETE_LIGHTDEF = 5`
+- constant `DC_END_FRAME = 10`
+- constant `DC_GUI_MODEL = 14`
+- constant `DC_LOADMAP = 6`
+- constant `DC_RENDERVIEW = 1`
+- constant `DC_SET_PORTAL_STATE = 12`
+- constant `DC_UNCROP_RENDER = 8`
+- constant `DC_UPDATE_ENTITYDEF = 2`
+- constant `DC_UPDATE_LIGHTDEF = 4`
+- constant `DC_UPDATE_SOUNDOCCLUSION = 13`
+- constant `FPROG_AMBIENT = 11`
+- constant `FPROG_BUMPY_ENVIRONMENT = 8`
+- constant `FPROG_ENVIRONMENT = 7`
+- constant `FPROG_GLASSWARP = 13`
+- constant `FPROG_INTERACTION = 6`
+- constant `FPROG_SOFT_PARTICLE = 15`
+- constant `FPROG_TEST = 9`
+- constant `PP_BUMP_MATRIX_S = 10`
+- constant `PP_BUMP_MATRIX_T = 11`
+- constant `PP_COLOR_ADD = 17` 17
+- constant `PP_COLOR_MODULATE = 16`
+- constant `PP_CURDEPTH_RECIPR = 22` DG: for soft particles from TDM: reciprocal of _currentDepth size. Lets us convert a screen position to a texcoord in _currentDepth
+- constant `PP_CURRENT_RENDER_BLUR = 25` { viewport width / _currentRenderBlur upload width, viewport height / upload height, highest mip level, 0 } for materials that sample the mipmapped scene copy. Its upload size can differ from _currentRender's.
+- constant `PP_DIFFUSE_MATRIX_S = 12`
+- constant `PP_DIFFUSE_MATRIX_T = 13`
+- constant `PP_GAMMA_BRIGHTNESS = 21` DG: for gamma in shader: { r_brightness, r_brightness, r_brightness, 1/r_gamma }
+- constant `PP_LIGHT_FALLOFF_S = 9`
+- constant `PP_LIGHT_FALLOFF_TQ = 20` only for NV programs - DG: unused
+- constant `PP_LIGHT_ORIGIN = 4`
+- constant `PP_LIGHT_PROJECT_Q = 8`
+- constant `PP_LIGHT_PROJECT_S = 6`
+- constant `PP_LIGHT_PROJECT_T = 7`
+- constant `PP_LIQUID_RIPPLES = 26` vertex program env, world xy to _liquidRipples uv: { scale x, scale y, offset x, offset y }
+- constant `PP_PARTICLE_COLCHAN_MASK = 24` DG: for soft particles from TDM: color channel mask. Particles with additive blend need their RGB channels modifying to blend them out Particles with an alpha blend need their alpha channel modifying.
+- constant `PP_PARTICLE_RADIUS = 23` DG: for soft particles from TDM: particle radius, given as { radius, 1/(fadeRange), 1/radius } fadeRange is the particle diameter for alpha blends (like smoke), but the particle radius for additive blends (light glares), because additive effects work differently. Fog is half as apparent when a wall is in the middle of it. Light glares lose no visibility when they have something to reflect off.
+- constant `PP_SPECULAR_MATRIX_S = 14`
+- constant `PP_SPECULAR_MATRIX_T = 15`
+- constant `PP_VIEW_ORIGIN = 5`
+- constant `PROG_INVALID = 0`
+- constant `PROG_USER = 16`
+- constant `RC_COPY_RENDER = 3`
+- constant `RC_DRAW_VIEW = 1`
+- constant `RC_NOP = 0`
+- constant `RC_SET_BUFFER = 2`
+- constant `RC_SWAP_BUFFERS = 4` can't just assume swap at end of list because
+- constant `SG_OFFLINE = 1` perform very time consuming optimizations
+- constant `SG_STATIC = 0` clip to bounds
+- constant `VPROG_AMBIENT = 10`
+- constant `VPROG_BUMPY_ENVIRONMENT = 3`
+- constant `VPROG_ENVIRONMENT = 2`
+- constant `VPROG_GLASSWARP = 12`
+- constant `VPROG_INTERACTION = 1`
+- constant `VPROG_SOFT_PARTICLE = 14` SteveL #3878: soft particles
+- constant `VPROG_STENCIL_SHADOW = 4`
+- constant `VPROG_TEST = 5`
+- constant `const float DEFAULT_FOG_DISTANCE`
+- constant `const float FOG_ENTER`
+- constant `const int FALLOFF_TEXTURE_SIZE`
+- constant `const int FOG_ENTER_SIZE`
+- constant `const int GLASS_ADD_STAGE` glass without a reflection stage of its own
+- constant `const int GLASS_NONE` not reflective glass
+- constant `const int GLASS_UNKNOWN` results of R_GlassReflectStage besides a stage number not looked at yet
+- constant `const int GLS_ALPHAMASK`
+- constant `const int GLS_ATEST_BITS`
+- constant `const int GLS_ATEST_EQ_255`
+- constant `const int GLS_ATEST_GE_128`
+- constant `const int GLS_ATEST_LT_128`
+- constant `const int GLS_BLUEMASK`
+- constant `const int GLS_COLORMASK`
+- constant `const int GLS_DEFAULT`
+- constant `const int GLS_DEPTHFUNC_ALWAYS`
+- constant `const int GLS_DEPTHFUNC_EQUAL`
+- constant `const int GLS_DEPTHFUNC_LESS`
+- constant `const int GLS_DEPTHMASK` these masks are the inverse, meaning when set the glColorMask value will be 0, preventing that channel from being written
+- constant `const int GLS_DSTBLEND_BITS`
+- constant `const int GLS_DSTBLEND_DST_ALPHA`
+- constant `const int GLS_DSTBLEND_ONE`
+- constant `const int GLS_DSTBLEND_ONE_MINUS_DST_ALPHA`
+- constant `const int GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA`
+- constant `const int GLS_DSTBLEND_ONE_MINUS_SRC_COLOR`
+- constant `const int GLS_DSTBLEND_SRC_ALPHA`
+- constant `const int GLS_DSTBLEND_SRC_COLOR`
+- constant `const int GLS_DSTBLEND_ZERO`
+- constant `const int GLS_GREENMASK`
+- constant `const int GLS_POLYMODE_LINE`
+- constant `const int GLS_REDMASK`
+- constant `const int GLS_SRCBLEND_ALPHA_SATURATE`
+- constant `const int GLS_SRCBLEND_BITS`
+- constant `const int GLS_SRCBLEND_DST_ALPHA`
+- constant `const int GLS_SRCBLEND_DST_COLOR`
+- constant `const int GLS_SRCBLEND_ONE`
+- constant `const int GLS_SRCBLEND_ONE_MINUS_DST_ALPHA`
+- constant `const int GLS_SRCBLEND_ONE_MINUS_DST_COLOR`
+- constant `const int GLS_SRCBLEND_ONE_MINUS_SRC_ALPHA`
+- constant `const int GLS_SRCBLEND_SRC_ALPHA`
+- constant `const int GLS_SRCBLEND_ZERO`
+- constant `const int GRAB_ENABLETEXTINPUT` to explicitly enable/disable textinput in SDL2/3
+- constant `const int GRAB_GRABMOUSE`
+- constant `const int GRAB_HIDECURSOR`
+- constant `const int GRAB_RELATIVEMOUSE`
+- constant `const int INITIAL_DRAWSURFS` this is the inital allocation for max number of drawsurfs in a given view, but it will automatically grow if needed
+- constant `const int MAX_CLIP_PLANES` we may expand this to six for some subview issues
+- constant `const int MAX_GUI_SURFACES` default size of the drawSurfs list for guis, will
+- constant `const int MAX_MULTITEXTURE_UNITS`
+- constant `static const int DSF_FOR_GI`
+- constant `static const int DSF_FOR_GLASS` viewDef_t::reflectionSurfs only: who asked for the surface (GlassReflections.cpp)
+- constant `static const int DSF_PROJECTED_DECAL` decals made during play (ModelDecal.cpp)
+- constant `static const int DSF_Q4_OVERLAY` drawSurf_t are always allocated and freed every frame, they are never cached renderEntity_t::q4.overlayShader's copy of a surface
+- constant `static const int DSF_SCREEN` shaderRegisters is the mean colour (3 floats)
+- constant `static const int DSF_SOFT_PARTICLE` #3878 - soft particles
+- constant `static const int MAX_RENDER_CROPS`
+- struct `struct areaReference_s` areas have references to hold all the lights and entities in them
+- member `idRenderEntityLocal *areaReference_s::entity` only one of entity / light will be non-NULL
+- member `idRenderLightLocal *areaReference_s::light` only one of entity / light will be non-NULL
+- member `struct areaReference_s *areaReference_s::areaNext` chain in the area
+- member `struct areaReference_s *areaReference_s::areaPrev`
+- member `struct areaReference_s *areaReference_s::ownerNext` chain on either the entityDef or lightDef
+- member `struct portalArea_s *areaReference_s::area` so owners can find all the areas they are in
+- struct `struct backEndCounters_t`
+- member `int backEndCounters_t::c_drawElements`
+- member `int backEndCounters_t::c_drawIndexes`
+- member `int backEndCounters_t::c_drawVertexes`
+- member `int backEndCounters_t::msec` total msec for backend run
+- struct `struct backEndState_t` all state modified by the back end is separated from the front end state
+- member `backEndCounters_t backEndState_t::pc`
+- member `bool backEndState_t::currentRenderCopied` true if any material has already referenced _currentRender
+- member `const viewDef_t *backEndState_t::viewDef`
+- member `float[16] backEndState_t::lightTextureMatrix` only if lightStage->texture.hasMatrix
+- member `glstate_t backEndState_t::glState` what is bound to the texture units of the GL emulation (Vulkan/vk_glemu.cpp)
+- member `int backEndState_t::frameCount` used to track all images used in a frame
+- struct `struct copyRenderCommand_t`
+- member `idImage *copyRenderCommand_t::image`
+- member `int copyRenderCommand_t::imageHeight`
+- member `int copyRenderCommand_t::imageWidth`
+- member `int copyRenderCommand_t::x`
+- member `int copyRenderCommand_t::y`
+- member `renderCommand_t *copyRenderCommand_t::next`
+- member `renderCommand_t copyRenderCommand_t::commandId`
+- struct `struct deformInfo_s` deformable meshes precalculate as much as possible from a base frame, then generate complete srfTriangles_t from just a new set of vertexes
+- member `dominantTri_t *deformInfo_s::dominantTris`
+- member `glIndex_t *deformInfo_s::indexes`
+- member `glIndex_t *deformInfo_s::silIndexes`
+- member `idVec3 *deformInfo_s::restXyz` the output vertexes in the rest pose, NULL until a body gets blood on it
+- member `int *deformInfo_s::dupVerts`
+- member `int *deformInfo_s::mirroredVerts`
+- member `int deformInfo_s::numDupVerts`
+- member `int deformInfo_s::numIndexes`
+- member `int deformInfo_s::numMirroredVerts`
+- member `int deformInfo_s::numOutputVerts` may be smaller if the input had duplicated or degenerate triangles it will often be larger if the input had mirrored texture seams that needed to be busted for proper tangent spaces
+- member `int deformInfo_s::numSilEdges`
+- member `int deformInfo_s::numSourceVerts`
+- member `silEdge_t *deformInfo_s::silEdges`
+- member `uint32_t deformInfo_s::restId`
+- struct `struct drawInteraction_t` complex light / surface interactions are broken up into multiple passes of a simple interaction shader
+- member `const drawSurf_t *drawInteraction_t::surf`
+- member `idImage *drawInteraction_t::bumpImage`
+- member `idImage *drawInteraction_t::diffuseImage`
+- member `idImage *drawInteraction_t::lightFalloffImage`
+- member `idImage *drawInteraction_t::lightImage`
+- member `idImage *drawInteraction_t::specularImage`
+- member `idVec4 drawInteraction_t::diffuseColor` may have a light color baked into it
+- member `idVec4 drawInteraction_t::localLightOrigin` these are loaded into the vertex program
+- member `idVec4 drawInteraction_t::localViewOrigin`
+- member `idVec4 drawInteraction_t::specularColor` may have a light color baked into it
+- member `idVec4[2] drawInteraction_t::bumpMatrix`
+- member `idVec4[2] drawInteraction_t::diffuseMatrix`
+- member `idVec4[2] drawInteraction_t::specularMatrix`
+- member `idVec4[4] drawInteraction_t::lightProjection` in local coordinates, possibly with a texture matrix baked in
+- member `int drawInteraction_t::ambientLight` use tr.ambientNormalMap instead of normalization cube map
+- member `stageVertexColor_t drawInteraction_t::vertexColor` applies to both diffuse and specular
+- struct `struct drawSurf_s`
+- member `const float *drawSurf_s::shaderRegisters` evaluated and adjusted for referenceShaders
+- member `const idMaterial *drawSurf_s::material` may be NULL for shadow volumes
+- member `const srfTriangles_t *drawSurf_s::geo`
+- member `const struct drawSurf_s *drawSurf_s::nextOnLight` viewLight chains
+- member `const struct viewEntity_s *drawSurf_s::space`
+- member `float drawSurf_s::particle_radius` specular directions for non vertex program cards, skybox texcoords, etc The radius of individual quads for soft particles #3878
+- member `float drawSurf_s::sort` material->sort, modified by gui / entity sort offsets
+- member `idScreenRect drawSurf_s::scissorRect` for scissor clipping, local inside renderView viewport
+- member `int drawSurf_s::dsFlags` DSF_SOFT_PARTICLE, etc
+- member `struct vertCache_s *drawSurf_s::dynamicTexCoords` float * in vertex cache memory
+- struct `struct drawSurfsCommand_t`
+- member `renderCommand_t *drawSurfsCommand_t::next`
+- member `renderCommand_t drawSurfsCommand_t::commandId`
+- member `viewDef_t *drawSurfsCommand_t::viewDef`
+- struct `struct emptyCommand_t`
+- member `renderCommand_t *emptyCommand_t::next`
+- member `renderCommand_t emptyCommand_t::commandId`
+- struct `struct frameData_t` all of the information needed by the back end must be contained in a frameData_t. The back end can run on its own thread (RenderThread.cpp) while the game already prepares the next frame.
+- member `emptyCommand_t *frameData_t::cmdHead` the currently building command list commands can be inserted at the front if needed, as for required dynamically generated textures may be of other command type based on commandId
+- member `emptyCommand_t *frameData_t::cmdTail` the currently building command list commands can be inserted at the front if needed, as for required dynamically generated textures may be of other command type based on commandId
+- member `frameMemoryBlock_t *frameData_t::alloc` will point somewhere into the memory chain
+- member `frameMemoryBlock_t *frameData_t::memory` one or more blocks of memory for all frame temporary allocations
+- member `int frameData_t::memoryHighwater` max used on any frame
+- member `srfTriangles_t *frameData_t::firstDeferredFreeTriSurf`
+- member `srfTriangles_t *frameData_t::lastDeferredFreeTriSurf`
+- struct `struct frameMemoryBlock_s` a request for frame memory will never fail (until malloc fails), but it may force the allocation of a new memory block that will be discontinuous with the existing memory
+- member `byte[4] frameMemoryBlock_s::base` dynamically allocated as [size]
+- member `int frameMemoryBlock_s::poop` so that base is 16 byte aligned
+- member `int frameMemoryBlock_s::size`
+- member `int frameMemoryBlock_s::used`
+- member `struct frameMemoryBlock_s *frameMemoryBlock_s::next`
+- struct `struct glimpParms_t` IMPLEMENTATION SPECIFIC FUNCTIONS
+- member `bool glimpParms_t::fullScreen`
+- member `bool glimpParms_t::fullScreenDesktop`
+- member `bool glimpParms_t::stereo`
+- member `int glimpParms_t::displayHz` TODO: SDL3 uses float
+- member `int glimpParms_t::height`
+- member `int glimpParms_t::width`
+- struct `struct glstate_t`
+- member `int glstate_t::currenttmu`
+- member `tmu_t[8] glstate_t::tmu`
+- class `class idRenderEntity` should become the new public interface replacing the qhandle_t to entity defs in the idRenderWorld interface
+- method `idRenderEntity::~idRenderEntity( void )`
+- method `virtual int idRenderEntity::GetIndex( void )`
+- method `virtual void idRenderEntity::ForceUpdate( void )`
+- method `virtual void idRenderEntity::FreeRenderEntity( void )`
+- method `virtual void idRenderEntity::GetRenderEntity( renderEntity_t *re )`
+- method `virtual void idRenderEntity::ProjectOverlay( const idPlane[2] localTextureAxis, const idMaterial *material )` overlays are extra polygons that deform with animating models for blood and damage marks
+- method `virtual void idRenderEntity::RemoveDecals( void )`
+- method `virtual void idRenderEntity::UpdateRenderEntity( const renderEntity_t *re, bool forceUpdate )`
+- class `class idRenderEntityLocal : idRenderEntity`
+- member `areaReference_t *idRenderEntityLocal::entityRefs` chain of all references
+- member `bool idRenderEntityLocal::archived` and should go in the dynamic frame memory, or kept in the cached memory for demo writing
+- member `bool idRenderEntityLocal::interpApplied` parms hold an in-between transform, the game's is saved
+- member `bool idRenderEntityLocal::interpListed` in the world's list of moving entities
+- member `bool idRenderEntityLocal::needsPortalSky`
+- member `bool idRenderEntityLocal::poseBlended` dynamicModel shows an in-between pose
+- member `bool idRenderEntityLocal::poseKept` the snapshot is older than the joints
+- member `bool idRenderEntityLocal::poseMoved` the two poses differ
+- member `const idDeclSkin *idRenderEntityLocal::poseSliceSkin`
+- member `const idMaterial *idRenderEntityLocal::poseSliceShader`
+- member `const idRenderModel *idRenderEntityLocal::poseModel`
+- member `const idRenderModel *idRenderEntityLocal::poseSliceModel`
+- member `const void *idRenderEntityLocal::poseSliceOverlay`
+- member `float[16] idRenderEntityLocal::modelMatrix` this is just a rearrangement of parms.axis and parms.origin
+- member `idBounds idRenderEntityLocal::referenceBounds` the local bounds used to place entityRefs, either from parms or a model
+- member `idInteraction *idRenderEntityLocal::firstInteraction` doubly linked list
+- member `idInteraction *idRenderEntityLocal::lastInteraction`
+- member `idJointMat *[2] idRenderEntityLocal::poseJoints` the poses of the last two tics it was drawn in
+- member `idMat3 idRenderEntityLocal::interpAxis`
+- member `idMat3 idRenderEntityLocal::interpSavedAxis`
+- member `idRenderModel *idRenderEntityLocal::cachedDynamicModel` dynamicModel if this doesn't == tr.viewCount
+- member `idRenderModel *idRenderEntityLocal::dynamicModel` if parms.model->IsDynamicModel(), this is the generated data
+- member `idRenderModelDecal *idRenderEntityLocal::decals` chain of decals that have been projected on this model
+- member `idRenderModelOverlay *idRenderEntityLocal::overlay` blood overlays on animated models
+- member `idRenderWorldLocal *idRenderEntityLocal::world`
+- member `idVec3 idRenderEntityLocal::interpOrigin` before interpTic
+- member `idVec3 idRenderEntityLocal::interpSavedOrigin`
+- member `int idRenderEntityLocal::dynamicModelFrameCount` continuously animating dynamic models will recreate
+- member `int idRenderEntityLocal::index` in world entityDefs
+- member `int idRenderEntityLocal::interpPass`
+- member `int idRenderEntityLocal::interpTic` the state one tic back, see FrameInterpolation.cpp the tic that changed the entity last
+- member `int idRenderEntityLocal::keptPoseFrame` last frame an update kept the snapshot
+- member `int idRenderEntityLocal::lastModifiedFrameNum` to determine if it is constantly changing,
+- member `int idRenderEntityLocal::poseBlendFrame`
+- member `int idRenderEntityLocal::poseCur`
+- member `int idRenderEntityLocal::poseInterval`
+- member `int idRenderEntityLocal::poseNumJoints`
+- member `int idRenderEntityLocal::poseSlice` what the snapshot was made for, see R_KeepsDistantPose()
+- member `int idRenderEntityLocal::preparedViewCount` skinned ahead for this view
+- member `int idRenderEntityLocal::reflectionViewCount` collected for this view already
+- member `int idRenderEntityLocal::viewCount` a viewEntity_t is created whenever a idRenderEntityLocal is considered for inclusion in a given view, even if it turns out to not be visible if tr.viewCount == viewCount, viewEntity is valid,
+- member `int idRenderEntityLocal::visibleCount`
+- member `int idRenderEntityLocal::wallPanelArea` the area of a panel of the level, -1 for everything else
+- member `int idRenderEntityLocal::worldArea` the area this is the geometry of, -1 for everything but the level itself
+- member `int[2] idRenderEntityLocal::poseTic`
+- member `renderEntity_t idRenderEntityLocal::parms`
+- member `struct viewEntity_s *idRenderEntityLocal::viewEntity` but the entity may still be off screen in frame temporary memory
+- member `uint64_t idRenderEntityLocal::jointsHash` hash of parms.joints when the entity was last updated, so an update with the same pose (a corpse at rest) keeps the skinned snapshot (r_skipUnchangedPose)
+- class `class idRenderLight` should become the new public interface replacing the qhandle_t to light defs in the idRenderWorld interface
+- method `idRenderLight::~idRenderLight( void )`
+- method `virtual int idRenderLight::GetIndex( void )`
+- method `virtual void idRenderLight::ForceUpdate( void )`
+- method `virtual void idRenderLight::FreeRenderLight( void )`
+- method `virtual void idRenderLight::GetRenderLight( renderLight_t *re )`
+- method `virtual void idRenderLight::UpdateRenderLight( const renderLight_t *re, bool forceUpdate )`
+- class `class idRenderLightLocal : idRenderLight`
+- member `areaReference_t *idRenderLightLocal::references` each area the light is present in will have a lightRef
+- member `bool idRenderLightLocal::archived` and should go in the dynamic frame memory, or kept in the cached memory for demo writing
+- member `bool idRenderLightLocal::interpApplied`
+- member `bool idRenderLightLocal::interpListed`
+- member `bool idRenderLightLocal::lightHasMoved` the light has changed its position since it was
+- member `const idMaterial *idRenderLightLocal::lightShader` guaranteed to be valid, even if parms.shader isn't
+- member `float idRenderLightLocal::reachRadius`
+- member `float idRenderLightLocal::shafts` see wallPanel_t
+- member `float[16] idRenderLightLocal::modelMatrix` this is just a rearrangement of parms.axis and parms.origin
+- member `idImage *idRenderLightLocal::falloffImage`
+- member `idInteraction *idRenderLightLocal::firstInteraction` doubly linked list
+- member `idInteraction *idRenderLightLocal::lastInteraction`
+- member `idMat3 idRenderLightLocal::interpAxis`
+- member `idMat3 idRenderLightLocal::interpSavedAxis`
+- member `idPlane[4] idRenderLightLocal::lightProject` derived information
+- member `idPlane[6] idRenderLightLocal::frustum` in global space, positive side facing out, last two are front/back
+- member `idRenderWorldLocal *idRenderLightLocal::world`
+- member `idVec3 idRenderLightLocal::globalLightOrigin` accounting for lightCenter and parallel
+- member `idVec3 idRenderLightLocal::interpOrigin`
+- member `idVec3 idRenderLightLocal::interpSavedOrigin`
+- member `idWinding *[6] idRenderLightLocal::frustumWindings` used for culling
+- member `int idRenderLightLocal::areaNum` if not -1, we may be able to cull all the light's
+- member `int idRenderLightLocal::index` in world lightdefs
+- member `int idRenderLightLocal::interpPass`
+- member `int idRenderLightLocal::interpTic` the state one tic back, see FrameInterpolation.cpp
+- member `int idRenderLightLocal::lastModifiedFrameNum` to determine if it is constantly changing,
+- member `int idRenderLightLocal::lastMovedFrameNum` first added, so the prelight model is not valid lastModifiedFrameNum also counts new colors
+- member `int idRenderLightLocal::numShadowFrustums` one for projected lights, usually six for point lights
+- member `int idRenderLightLocal::reflectionViewCount` collected for this view already
+- member `int idRenderLightLocal::viewCount` if == tr.viewCount, the light is on the viewDef->viewLights list
+- member `renderLight_t idRenderLightLocal::parms` specification
+- member `shadowFrustum_t[6] idRenderLightLocal::shadowFrustums`
+- member `srfTriangles_t *idRenderLightLocal::frustumTris` triangulated frustumWindings[]
+- member `struct doublePortal_s *idRenderLightLocal::foggedPortals`
+- member `struct viewLight_s *idRenderLightLocal::viewLight`
+- member `uint64_t idRenderLightLocal::reachAreas` the result of LightReachAreas() and the lamp radius it is for, -1 = the light changed
+- class `class idRenderSystemLocal : idRenderSystem` Most renderer globals are defined here. backend functions should never modify any of these fields, but may read fields that aren't dynamically modified by the frontend.
+- member `bool idRenderSystemLocal::allowNoSpecular` DG: taken from the current map's worldspawn ("allow_nospecular") true if (unlike in Vanilla Doom3) the "nospecular" parm of a light should be respected
+- member `bool idRenderSystemLocal::takingScreenshot`
+- member `class idGuiModel *idRenderSystemLocal::demoGuiModel`
+- member `class idGuiModel *idRenderSystemLocal::guiModel`
+- member `const idMaterial *idRenderSystemLocal::defaultMaterial`
+- member `drawSurfsCommand_t idRenderSystemLocal::lockSurfacesCmd` use this when r_lockSurfaces = 1
+- member `float idRenderSystemLocal::frameShaderTime` shader time for all non-world 2D rendering
+- member `float idRenderSystemLocal::sortOffset` for determinist sorting of equal sort materials
+- member `idCinematic *idRenderSystemLocal::testVideo`
+- member `idImage *idRenderSystemLocal::testImage`
+- member `idList<idRenderWorldLocal *> idRenderSystemLocal::worlds`
+- member `idRenderWorldLocal *idRenderSystemLocal::primaryWorld`
+- member `idVec4 idRenderSystemLocal::ambientLightVector` used for "ambient bump mapping"
+- member `int idRenderSystemLocal::currentRenderCrop`
+- member `int idRenderSystemLocal::frameCount` incremented every frame
+- member `int idRenderSystemLocal::guiRecursionLevel` GUI drawing variables for surface creation to prevent infinite overruns
+- member `int idRenderSystemLocal::origHeight`
+- member `int idRenderSystemLocal::origWidth` DG: remember the original glConfig.vidWidth/Height values that get overwritten in BeginFrame() so they can be reset in EndFrame() (Editors tend to mess up the viewport by using BeginFrame())
+- member `int idRenderSystemLocal::staticAllocCount` running total of bytes allocated
+- member `int idRenderSystemLocal::viewCount` incremented every view (twice a scene if subviewed)
+- member `int[2] idRenderSystemLocal::tiledViewport`
+- member `int[2] idRenderSystemLocal::viewportOffset` for doing larger-than-window tiled renderings
+- member `performanceCounters_t idRenderSystemLocal::pc` performance counters
+- member `renderCrop_t[8] idRenderSystemLocal::renderCrops`
+- member `renderView_t idRenderSystemLocal::primaryRenderView`
+- member `viewDef_t *idRenderSystemLocal::primaryView`
+- member `viewDef_t *idRenderSystemLocal::viewDef`
+- member `viewDef_t idRenderSystemLocal::lockSurfacesRealViewDef` of actual player position
+- member `viewDef_t idRenderSystemLocal::lockSurfacesViewDef` of locked position/view
+- member `viewEntity_t idRenderSystemLocal::identitySpace` can use if we don't know viewDef->worldSpace is valid
+- class `class idScreenRect` gets carried around with each drawSurf, so it makes sense to keep it compact, instead of just using the idBounds class
+- member `float idScreenRect::zmax` for depth bounds test
+- member `float idScreenRect::zmin` for depth bounds test
+- member `short idScreenRect::x1` inclusive pixel bounds inside viewport
+- member `short idScreenRect::x2` inclusive pixel bounds inside viewport
+- member `short idScreenRect::y1` inclusive pixel bounds inside viewport
+- member `short idScreenRect::y2` inclusive pixel bounds inside viewport
+- struct `struct localTrace_s` TR_TRACE
+- member `float localTrace_s::fraction`
+- member `idVec3 localTrace_s::normal`
+- member `idVec3 localTrace_s::point` only valid if fraction &lt; 1.0
+- member `int[3] localTrace_s::indexes`
+- struct `struct optimizedShadow_t` util/shadowopt3 dmap time optimization of shadow volumes, called from R_CreateShadowVolume
+- member `glIndex_t *optimizedShadow_t::indexes` caller should free
+- member `idVec3 *optimizedShadow_t::verts` includes both front and back projections, caller should free
+- member `int optimizedShadow_t::numFrontCapIndexes` indexes must be sorted frontCap, rearCap, silPlanes so the caps can be removed when the viewer is in a position that they don't need to see them
+- member `int optimizedShadow_t::numRearCapIndexes`
+- member `int optimizedShadow_t::numSilPlaneIndexes`
+- member `int optimizedShadow_t::numVerts`
+- member `int optimizedShadow_t::totalIndexes`
+- struct `struct performanceCounters_t`
+- member `int performanceCounters_t::c_alloc` counts for R_StaticAllc/R_StaticFree
+- member `int performanceCounters_t::c_box_cull_in`
+- member `int performanceCounters_t::c_box_cull_out`
+- member `int performanceCounters_t::c_createInteractions` number of calls to idInteraction::CreateInteraction
+- member `int performanceCounters_t::c_createLightTris`
+- member `int performanceCounters_t::c_createShadowVolumes`
+- member `int performanceCounters_t::c_deformedIndexes` idMD5Mesh::GenerateSurface
+- member `int performanceCounters_t::c_deformedSurfaces` idMD5Mesh::GenerateSurface
+- member `int performanceCounters_t::c_deformedVerts` idMD5Mesh::GenerateSurface
+- member `int performanceCounters_t::c_entityDefCallbacks`
+- member `int performanceCounters_t::c_entityReferences`
+- member `int performanceCounters_t::c_entityUpdates`
+- member `int performanceCounters_t::c_free` counts for R_StaticAllc/R_StaticFree
+- member `int performanceCounters_t::c_generateMd5`
+- member `int performanceCounters_t::c_guiSurfs`
+- member `int performanceCounters_t::c_lightReferences`
+- member `int performanceCounters_t::c_lightUpdates`
+- member `int performanceCounters_t::c_numViews` number of total views rendered
+- member `int performanceCounters_t::c_shadowViewEntities`
+- member `int performanceCounters_t::c_sphere_cull_clip`
+- member `int performanceCounters_t::c_sphere_cull_in`
+- member `int performanceCounters_t::c_sphere_cull_out`
+- member `int performanceCounters_t::c_tangentIndexes` R_DeriveTangents()
+- member `int performanceCounters_t::c_viewLights`
+- member `int performanceCounters_t::c_visibleViewEntities`
+- member `int performanceCounters_t::frontEndMsec` sum of time in all RE_RenderScene's in a frame
+- struct `struct renderCrop_t`
+- member `int renderCrop_t::height` these are in physical, OpenGL Y-at-bottom pixels
+- member `int renderCrop_t::width` these are in physical, OpenGL Y-at-bottom pixels
+- member `int renderCrop_t::x` these are in physical, OpenGL Y-at-bottom pixels
+- member `int renderCrop_t::y` these are in physical, OpenGL Y-at-bottom pixels
+- struct `struct setBufferCommand_t`
+- member `GLenum setBufferCommand_t::buffer`
+- member `int setBufferCommand_t::frameCount`
+- member `renderCommand_t *setBufferCommand_t::next`
+- member `renderCommand_t setBufferCommand_t::commandId`
+- struct `struct shadowFrustum_t`
+- member `bool shadowFrustum_t::makeClippedPlanes`
+- member `idPlane[6] shadowFrustum_t::planes`
+- member `int shadowFrustum_t::numPlanes` this is always 6 for now
+- struct `struct tmu_t`
+- member `int tmu_t::current2DMap`
+- member `int tmu_t::current3DMap`
+- member `int tmu_t::currentCubeMap`
+- member `textureType_t tmu_t::textureType`
+- struct `struct viewDef_s` viewDefs are allocated on the frame temporary stack memory
+- member `bool *viewDef_s::connectedAreas`
+- member `bool viewDef_s::giSurroundings` the lists hold the surroundings for the bounce light too
+- member `bool viewDef_s::glassReflections` reflective glass is on screen; the surfaces and lights around it that the view itself doesn't need, but its mirror image does (GlassReflections.cpp). Used by the glass rays only.
+- member `bool viewDef_s::isEditor`
+- member `bool viewDef_s::isMirror` the portal is a mirror, invert the face culling
+- member `bool viewDef_s::isSubview` true if this view is not the main view
+- member `bool viewDef_s::isXraySubview`
+- member `const struct drawSurf_s *viewDef_s::reflectionSurfs` chained by nextOnLight
+- member `drawSurf_t **viewDef_s::drawSurfs` are the visible surfaces of the viewEntities, sorted by the material sort parameter we don't use an idList for this, because
+- member `float viewDef_s::floatTime`
+- member `float[16] viewDef_s::projectionMatrix`
+- member `idFrustum viewDef_s::viewFrustum`
+- member `idPlane[1] viewDef_s::clipPlanes` in world space, the positive side
+- member `idPlane[5] viewDef_s::frustum` positive sides face outward, [4] is the front clip plane
+- member `idRenderWorldLocal *viewDef_s::renderWorld`
+- member `idScreenRect viewDef_s::scissor`
+- member `idScreenRect viewDef_s::viewport` of the plane is the visible side in real pixels and proper Y flip
+- member `idVec3 viewDef_s::initialViewAreaOrigin`
+- member `int viewDef_s::areaNum` -1 = not in a valid area
+- member `int viewDef_s::maxDrawSurfs` may be resized
+- member `int viewDef_s::numClipPlanes` mirrors will often use a single clip plane
+- member `int viewDef_s::numDrawSurfs` it is allocated in frame temporary memory
+- member `renderView_t viewDef_s::renderView` specified in the call to DrawScene()
+- member `struct decalVolumesView_s *viewDef_s::decalVolumes` NULL = none
+- member `struct drawSurf_s *viewDef_s::subviewSurface`
+- member `struct viewDef_s *viewDef_s::superView` never go into an infinite subview loop
+- member `struct viewEntity_s *viewDef_s::viewEntitys` chain of all viewEntities effecting view, including off screen ones casting shadows
+- member `struct viewLight_s *viewDef_s::reflectionLights`
+- member `struct viewLight_s *viewDef_s::viewLights` chain of all viewLights effecting view
+- member `viewEntity_t viewDef_s::worldSpace`
+- struct `struct viewEntity_s` a viewEntity is created whenever a idRenderEntityLocal is considered for inclusion in the current view, but it may still turn out to be culled. viewEntity are allocated on the frame temporary stack memory a viewEntity contains everything that the back end needs out of a idRenderEntityLocal, which the front end may be modifying simultaniously if running in SMP mode. A single entityDef can ...
+- member `bool viewEntity_s::keptPose` the game still updates the entity, but its pose did not change (keptPoseFrame)
+- member `bool viewEntity_s::noShadow`
+- member `bool viewEntity_s::notMirrored` glass leaves it out
+- member `bool viewEntity_s::q4SuppressLOD` keep full detail
+- member `bool viewEntity_s::weaponDepthHack`
+- member `const idRenderModel *viewEntity_s::hModel` render snapshot. With r_renderThread the back end runs while the game logic of the next frame updates or frees entityDefs, so the back end reads these copies (made when the viewEntity is created) and uses entityDef only as an identity, never dereferences it. entityDef->parms.hModel (the model manager's base model)
+- member `float viewEntity_s::modelDepthHack`
+- member `float viewEntity_s::q4ShadowLODDistance` snapshot of renderEntity_t::q4 (0 / false outside the Quake 4 profile) > 0: casts no shadows when farther than this from the view
+- member `float[12] viewEntity_s::shaderParms`
+- member `float[16] viewEntity_s::modelMatrix` local coords to global coords
+- member `float[16] viewEntity_s::modelViewMatrix` local coords to eye coords
+- member `idBounds viewEntity_s::referenceBounds` model space
+- member `idMat3 viewEntity_s::axis`
+- member `idRenderEntityLocal *viewEntity_s::entityDef` back end should NOT reference the entityDef, because it can change when running SMP
+- member `idScreenRect viewEntity_s::scissorRect` for scissor clipping, local inside renderView viewport scissorRect.Empty() is true if the viewEntity_t was never actually seen through any portals, but was created for shadow casting. a viewEntity can have a non-empty scissorRect, meaning that an area that it is in is visible, and still not be visible.
+- member `idVec3 viewEntity_s::origin`
+- member `int viewEntity_s::animatedAge` a skinned vertex block up to this many frames old is this entity's current one
+- member `int viewEntity_s::entityIndex` entityDef->index, -1 without an entityDef
+- member `int viewEntity_s::worldArea` Light Reach
+- member `int viewEntity_s::xrayIndex`
+- member `struct viewEntity_s *viewEntity_s::next`
+- struct `struct viewLight_s` viewLights are allocated on the frame temporary stack memory a viewLight contains everything that the back end needs out of an idRenderLightLocal, which the front end may be modifying simultaniously if running in SMP mode. a viewLight may exist even without any surfaces, and may be relevent for fogging, but should never exist if its volume does not intersect the view frustum
+- member `bool viewLight_s::castsNoShadows` viewDef_t::reflectionLights only, their caster lists stay empty
+- member `bool viewLight_s::fillShadows` R_IsShadowingFillLight()
+- member `bool viewLight_s::flashlight`
+- member `bool viewLight_s::held` fixed to the player: his own hands and gun stand right in front of it
+- member `bool viewLight_s::noSpecular` render snapshot of lightDef->parms, see viewEntity_t
+- member `bool viewLight_s::parallel`
+- member `bool viewLight_s::q4NoDynamicShadows` only the world casts shadows (renderLight_t::q4)
+- member `bool viewLight_s::viewInsideLight` if the view isn't inside the light, we can use the non-reversed shadow drawing, avoiding the draws of the front and rear caps
+- member `bool viewLight_s::viewSeesGlobalLightOrigin` true if globalLightOrigin is inside the view frustum, even if it may be obscured by geometry. This allows us to skip shadows from non-visible objects
+- member `const float *viewLight_s::shaderRegisters` shader registers used by backend
+- member `const idMaterial *viewLight_s::lightShader` light shader used by backend
+- member `const srfTriangles_t *viewLight_s::frustumTris` light frustum for backend fog volume rendering
+- member `const struct drawSurf_s *viewLight_s::globalInteractions` get shadows from everything
+- member `const struct drawSurf_s *viewLight_s::localInteractions` don't get local shadows
+- member `const struct drawSurf_s *viewLight_s::shadowMapCasters` caster lists for shadow maps and reflective shadow maps. Only filled when r_shadowMapping or r_indirectLighting is enabled. original surfaces that shadow everything
+- member `const struct drawSurf_s *viewLight_s::shadowMapLocalCasters` NOSELFSHADOW casters, don't shadow localInteractions
+- member `const struct drawSurf_s *viewLight_s::translucentInteractions` get shadows from everything
+- member `float viewLight_s::lampRadius` size of the lamp for soft shadows (R_LampRadius), and whether it is a hand held one
+- member `float viewLight_s::shafts` what the air scatters of this light on top of the fog, per unit
+- member `idImage *viewLight_s::falloffImage` falloff image used by backend
+- member `idPlane viewLight_s::fogPlane` fog plane for backend fog volume rendering
+- member `idPlane[4] viewLight_s::lightProject` light project used by backend
+- member `idRenderLightLocal *viewLight_s::lightDef` back end should NOT reference the lightDef, because it can change when running SMP
+- member `idScreenRect viewLight_s::scissorRect` for scissor clipping, local inside renderView viewport scissorRect.Empty() is true if the viewEntity_t was never actually seen through any portals
+- member `idVec3 viewLight_s::globalLightOrigin` global light origin used by backend
+- member `struct viewLight_s *viewLight_s::next`
+- member `uint64_t viewLight_s::reachAreas` bit n: light can get to areas n, n + 64...; 0 = not known
+
+## neo/renderer/tr_main.cpp
+
+- function `bool R_CornerCullLocalBox( const idBounds &bounds, const float[16] modelMatrix, int numPlanes, const idPlane *planes )` Tests all corners against the frustum. Can still generate a few false positives when the box is outside a corner. Returns true if the box is outside the given global frustum, (positive sides are out)
+- function `bool R_CullLocalBox( const idBounds &bounds, const float[16] modelMatrix, int numPlanes, const idPlane *planes )` Performs quick test before expensive test Returns true if the box is outside the given global frustum, (positive sides are out)
+- function `bool R_RadiusCullLocalBox( const idBounds &bounds, const float[16] modelMatrix, int numPlanes, const idPlane *planes )` A fast, conservative center-to-corner culling test Returns true if the box is outside the given global frustum, (positive sides are out)
+- function `idScreenRect R_ScreenRectFromViewFrustumBounds( const idBounds &bounds )`
+- function `int R_CountFrameData( void )`
+- function `static int R_QsortSurfaces( const void *a, const void *b )`
+- function `static void *R_FrameAllocForeign( int bytes )`
+- function `static void R_ConstrainViewFrustum( void )`
+- function `static void R_FreeForeignFrameBlocks( void )` R_ToggleSmpFrame Render Thread
+- function `static void R_SortDrawSurfs( void )`
+- function `void *R_ClearedFrameAlloc( int bytes )`
+- function `void *R_ClearedStaticAlloc( int bytes )` with memset
+- function `void *R_FrameAlloc( int bytes )` This data will be automatically freed when the current frame's back end completes. This should only be called by the front end. The back end shouldn't need to allocate memory. If we passed smpFrame in, the back end could alloc memory, because it will always be a different frameData than the front end is using. All temporary data, like dynamic tesselations and local spaces are allocated here. ...
+- function `void *R_StaticAlloc( int bytes )` just malloc with error checking
+- function `void R_AxisToModelMatrix( const idMat3 &axis, const idVec3 &origin, float[16] modelMatrix )`
+- function `void R_GlobalPlaneToLocal( const float[16] modelMatrix, const idPlane &in, idPlane &out )`
+- function `void R_GlobalPointToLocal( const float[16] modelMatrix, const idVec3 &in, idVec3 &out )` note that many of these assume a normalized matrix, and will not work with scaled axis
+- function `void R_GlobalToNormalizedDeviceCoordinates( const idVec3 &global, idVec3 &ndc )` -1 to 1 range in x, y, and z
+- function `void R_GlobalVectorToLocal( const float[16] modelMatrix, const idVec3 &in, idVec3 &out )`
+- function `void R_InitFrameData( void )` SCENE GENERATION
+- function `void R_LocalPlaneToGlobal( const float[16] modelMatrix, const idPlane &in, idPlane &out )`
+- function `void R_LocalPointToGlobal( const float[16] modelMatrix, const idVec3 &in, idVec3 &out )`
+- function `void R_LocalVectorToGlobal( const float[16] modelMatrix, const idVec3 &in, idVec3 &out )`
+- function `void R_RenderView( viewDef_t *parms )` A view may be either the actual camera view, a mirror / remote location, or a 3D view on a gui surface. Parms will typically be allocated with R_FrameAlloc
+- function `void R_SetViewMatrix( viewDef_t *viewDef )` Sets up the world to view matrix for a given viewParm
+- function `void R_SetupProjection( viewDef_t *viewDef )` This uses the "infinite far z" trick
+- function `void R_SetupViewFrustum( viewDef_t *viewDef )` RenderScene Draw a 3D view into a part of the window, then return to 2D drawing. Rendering a scene may require multiple views to be rendered to handle mirrors,
+- function `void R_ShowColoredScreenRect( const idScreenRect &rect, int colorIndex )`
+- function `void R_ShutdownFrameData( void )`
+- function `void R_StaticFree( void *data )`
+- function `void R_ToggleSmpFrame( void )`
+- function `void R_TransformClipToDevice( const idPlane &clip, const viewDef_t *view, idVec3 &normalized )` Clip to normalized device coordinates
+- function `void R_TransformEyeZToWin( float src_z, const float *projectionMatrix, float &dst_z )` transform Z in eye coordinates to window coordinates
+- function `void R_TransformModelToClip( const idVec3 &src, const float *modelMatrix, const float *projectionMatrix, idPlane &eye, idPlane &dst )`
+- function `void myGlMultMatrix( const float *a, const float *b, float *out )`
+- variable `static frameMemoryBlock_t *foreignFrameBlocks` frame memory has no lock and is reset when a frame's back end has finished, so a call from another thread, or before the kicked frame was synced, would hand out memory that is overwritten while it is still linked into a view. The second happens in game tics that draw (idObjective::Event_CamShot) and in level loads (GenerateAllInteractions), so R_FrameAlloc() syncs first. The first should not ...
+- variable `static int foreignFrameBytes`
+- macro `#define MEMORY_BLOCK_SIZE` was 1 MB (0x100000), sized for 2004. A single large particle system, a gore-heavy scene or a dense decal batch asks for more than that in one allocation, which was a fatal error ("R_FrameAlloc of ... exceeded MEMORY_BLOCK_SIZE"). Blocks are 16 MB now, and R_FrameAlloc adds a block as large as any single request needs, so no frame allocation size is fatal. The blocks are kept and reused every ...
+- method `bool idScreenRect::IsEmpty( void ) const`
+- method `void idScreenRect::AddPoint( float x, float y )` adds a point
+- method `void idScreenRect::Clear( void )` clear to backwards values
+- method `void idScreenRect::Expand( void )` expand by one pixel each way to fix roundoffs
+- method `void idScreenRect::Intersect( const idScreenRect &rect )`
+- method `void idScreenRect::Union( const idScreenRect &rect )`
+
+## neo/renderer/tr_polytope.cpp
+
+- function `srfTriangles_t *R_PolytopeSurface( int numPlanes, const idPlane *planes, idWinding **windings )` Generate vertexes and indexes for a polytope, and optionally returns the polygon windings. The positive sides of the planes will be visible.
+- macro `#define MAX_POLYTOPE_PLANES`
+
+## neo/renderer/tr_rendertools.cpp
+
+- typedef `typedef struct debugLine_s debugLine_t`
+- typedef `typedef struct debugPolygon_s debugPolygon_t`
+- typedef `typedef struct debugText_s debugText_t`
+- function `float RB_DrawTextLength( const char *text, float scale, int len )` returns the length of the given text
+- function `void RB_AddDebugLine( const idVec4 &color, const idVec3 &start, const idVec3 &end, const int lifeTime, const bool depthTest )`
+- function `void RB_AddDebugPolygon( const idVec4 &color, const idWinding &winding, const int lifeTime, const bool depthTest )`
+- function `void RB_AddDebugText( const char *text, const idVec3 &origin, float scale, const idVec4 &color, const idMat3 &viewAxis, const int align, const int lifetime, const bool depthTest )`
+- function `void RB_ClearDebugLines( int time )`
+- function `void RB_ClearDebugPolygons( int time )`
+- function `void RB_ClearDebugText( int time )`
+- function `void RB_ShutdownDebugTools( void )`
+- variable `debugLine_t[16384] rb_debugLines`
+- variable `debugPolygon_t[8192] rb_debugPolygons`
+- variable `debugText_t[512] rb_debugText`
+- variable `int rb_debugLineTime`
+- variable `int rb_debugPolygonTime`
+- variable `int rb_debugTextTime`
+- variable `int rb_numDebugLines`
+- variable `int rb_numDebugPolygons`
+- variable `int rb_numDebugText`
+- macro `#define MAX_DEBUG_LINES`
+- macro `#define MAX_DEBUG_POLYGONS`
+- macro `#define MAX_DEBUG_TEXT`
+- struct `struct debugLine_s`
+- member `bool debugLine_s::depthTest`
+- member `idVec3 debugLine_s::end`
+- member `idVec3 debugLine_s::start`
+- member `idVec4 debugLine_s::rgb`
+- member `int debugLine_s::lifeTime`
+- struct `struct debugPolygon_s`
+- member `bool debugPolygon_s::depthTest`
+- member `idVec4 debugPolygon_s::rgb`
+- member `idWinding debugPolygon_s::winding`
+- member `int debugPolygon_s::lifeTime`
+- struct `struct debugText_s`
+- member `bool debugText_s::depthTest`
+- member `float debugText_s::scale`
+- member `idMat3 debugText_s::viewAxis`
+- member `idStr debugText_s::text`
+- member `idVec3 debugText_s::origin`
+- member `idVec4 debugText_s::color`
+- member `int debugText_s::align`
+- member `int debugText_s::lifeTime`
+
+## neo/renderer/tr_shadowbounds.cpp
+
+- typedef `typedef MyArray<edge, 15> MyArrayEdge`
+- typedef `typedef MyArray<idVec4, 16> MyArrayVec4`
+- typedef `typedef MyArray<idVec4, 36> MySegments`
+- typedef `typedef MyArray<int, 4> MyArrayInt`
+- typedef `typedef MyArray<poly, 9> MyArrayPoly`
+- function `MyArrayInt four_ints( int a, int b, int c, int d )`
+- function `idMat4 make_idMat4( const float *m )`
+- function `idScreenRect R_CalcIntersectionScissor( const idRenderLightLocal *lightDef, const idRenderEntityLocal *entityDef, const viewDef_t *viewDef )` TR_SHADOWBOUNDS
+- function `idVec3 homogeneous_difference( idVec4 a, idVec4 b )`
+- function `idVec3 v4to3( const idVec4 &v )`
+- function `idVec4 compute_homogeneous_plane( idVec4 a, idVec4 b, idVec4 c )` handles positive w only
+- function `polyhedron PolyhedronFromBounds( const idBounds &b )` make a unit cube
+- function `polyhedron make_sv( const polyhedron &oc, idVec4 light )`
+- function `void clip_segments( const polyhedron &ph, MySegments &is, MySegments &os )` clip the segments of e by the planes of polyhedron a.
+- function `void draw_polyhedron( const viewDef_t *viewDef, const polyhedron &p, idVec4 color )`
+- function `void draw_segments( const viewDef_t *viewDef, const MySegments &s, idVec4 color )`
+- function `void polyhedron_edges( polyhedron &a, MySegments &e )`
+- function `void world_to_hclip( const viewDef_t *viewDef, const idVec4 &global, idVec4 &clip )`
+- class `class MyArray`
+- method `MyArray::MyArray<T, N>( const MyArray<T, N> &cpy )`
+- method `MyArray::MyArray<T, N>( void )`
+- method `T &MyArray::operator[]( int i )`
+- method `const T &MyArray::operator[]( int i ) const`
+- method `unsigned int MyArray::size( void ) const`
+- method `void MyArray::empty( void )`
+- method `void MyArray::push_back( const T &i )`
+- member `T[N] MyArray::v`
+- member `int MyArray::s`
+- struct `struct edge`
+- member `int[2] edge::pi`
+- member `int[2] edge::vi`
+- struct `struct poly`
+- member `MyArrayInt poly::ni`
+- member `MyArrayInt poly::vi`
+- member `idVec4 poly::plane`
+- struct `struct polyhedron`
+- method `void polyhedron::add_quad( int va, int vb, int vc, int vd )`
+- method `void polyhedron::compute_neighbors( void )`
+- method `void polyhedron::discard_neighbor_info( void )`
+- method `void polyhedron::recompute_planes( void )`
+- method `void polyhedron::transform( const idMat4 &m )`
+- member `MyArrayEdge polyhedron::e`
+- member `MyArrayPoly polyhedron::p`
+- member `MyArrayVec4 polyhedron::v`
+
+## neo/renderer/tr_stencilshadow.cpp
+
+- typedef `typedef struct indexRef_t indexRef_t`
+- function `srfTriangles_t *R_CreateShadowVolume( const idRenderEntityLocal *ent, const srfTriangles_t *tri, const idRenderLightLocal *light, shadowGen_t optimize, srfCullInfo_t &cullInfo )` The returned surface will have a valid bounds and radius for culling. Triangles are clipped to the light frustum before projecting. A single triangle can clip to as many as 7 vertexes, so the worst case expansion is 2*(numindexes/3)*7 verts when counting both the front and back caps, although it will usually only be a modest increase in vertexes for closed modesl The worst case index count is ...
+- function `static bool PointsOrdered( const idVec3 &a, const idVec3 &b )` To make sure the triangulations of the sil edges is consistant, we need to be able to order two points. We don't care about how they compare with any other points, just that when the same two points are passed in (in either order), they will always specify the same one as leading. Currently we need to have separate faces in different surfaces order the same way, so we must look at the actual ...
+- function `static bool R_ClipLineToLight( const idVec3 &a, const idVec3 &b, const idPlane[6] frustum, idVec3 &p1, idVec3 &p2 )` If neither point is clearly behind the clipping plane, the edge will be passed unmodified. A sil edge that is on a border plane must be drawn. If one point is clearly clipped by the plane and the other point is on the plane, it will be completely removed.
+- function `static bool R_ClipTriangleToLight( const idVec3 &a, const idVec3 &b, const idVec3 &c, int planeBits, const idPlane[6] frustum )` Returns false if nothing is left after clipping
+- function `static int R_ChopWinding( clipTri_t[2] clipTris, int inNum, const idPlane &plane )` Clips a triangle from one buffer to another, setting edge flags The returned buffer may be the same as inNum if no clipping is done If entirely clipped away, clipTris[returned].numVerts == 0 I have some worries about edge flag cases when polygons are clipped multiple times near the epsilon.
+- function `static void R_AddClipSilEdges( void )` Add sil edges for each triangle clipped to the side of the frustum. Only done for simple projected lights, not point lights.
+- function `static void R_AddSilEdges( const srfTriangles_t *tri, unsigned short *pointCull, const idPlane[6] frustum )` Add quads from the front points to the projected points for each silhouette edge in the light
+- function `static void R_CalcPointCull( const srfTriangles_t *tri, const idPlane[6] frustum, unsigned short *pointCull )` Also inits the remap[] array to all -1
+- function `static void R_CreateShadowVolumeInFrustum( const idRenderEntityLocal *ent, const srfTriangles_t *tri, const idRenderLightLocal *light, const idVec3 lightOrigin, const idPlane[6] frustum, const idPlane &farPlane, bool makeClippedPlanes )` Adds new verts and indexes to the shadow volume. If the frustum completely defines the projected light, makeClippedPlanes should be true, which will cause sil quads to be added along all clipped edges. If the frustum is just part of a point light, clipped planes don't need to be added.
+- function `static void R_ProjectPointsToFarPlane( const idRenderEntityLocal *ent, const idRenderLightLocal *light, const idPlane &lightPlaneLocal, int firstShadowVert, int numShadowVerts )` make a projected copy of the even verts into the odd spots that is on the far light clip plane
+- function `void R_LightProjectionMatrix( const idVec3 &origin, const idPlane &rearPlane, idVec4[4] mat )` for use by dmap to do the carving-on-light-boundaries and for the editor for display
+- function `void R_MakeShadowFrustums( idRenderLightLocal *def )` TR_STENCILSHADOWS the game never builds a shadow volume, its shadows are ray traced. dmap still writes them into the .proc file, for the engines that need them "facing" should have one more element than tri->numIndexes / 3, which should be set to 1
+- variable `idPlane[6][6] pointLightFrustums`
+- variable `int c_caps`
+- variable `int c_sils`
+- variable `static bool callOptimizer` call the preprocessor optimizer after clipping occluders
+- variable `static bool overflowed`
+- variable `static byte *faceCastsShadow` will be 1 if the face is in the projection and facing the apropriate direction
+- variable `static byte *globalFacing` facing will be 0 if forward facing, 1 if backwards facing grabbed with alloca
+- variable `static glIndex_t[98304] shadowIndexes`
+- variable `static idVec4[98304] shadowVerts`
+- variable `static indexRef_t[6] indexRef`
+- variable `static int *remap`
+- variable `static int indexFrustumNumber` which shadow generating side of a light the indexRef is for
+- variable `static int numClipSilEdges`
+- variable `static int numShadowIndexes`
+- variable `static int numShadowVerts`
+- variable `static int[2048][2] clipSilEdges`
+- macro `#define EDGE_CLIPPED(p1,p2)`
+- macro `#define EDGE_CULLED(p1,p2)` an edge that is on the plane is NOT culled
+- macro `#define LIGHT_CLIP_EPSILON`
+- macro `#define MAX_CLIPPED_POINTS`
+- macro `#define MAX_CLIP_SIL_EDGES`
+- macro `#define MAX_SHADOW_INDEXES`
+- macro `#define MAX_SHADOW_VERTS`
+- macro `#define POINT_CULLED(p1)` a point that is on the plane is NOT culled
+- macro `#define TRIANGLE_CLIPPED(p1,p2,p3)`
+- macro `#define TRIANGLE_CULLED(p1,p2,p3)` Should we split shadow volume surfaces when they exceed max verts or max indexes? a problem is that the number of vertexes needed for the shadow volume will be twice the number in the original, and possibly up to 8/3 when near plane clipped. The maximum index count is 7x when not clipped and all triangles are completely discrete. Near plane clipping can increase this to 10x. The maximum ...
+- member `int[20] clipTri_t::edgeFlags`
+- struct `struct indexRef_t`
+- member `int indexRef_t::end`
+- member `int indexRef_t::frontCapStart`
+- member `int indexRef_t::rearCapStart`
+- member `int indexRef_t::silStart`
+
+## neo/renderer/tr_subview.cpp
+
+- typedef `typedef struct cameraPicture_t cameraPicture_t`
+- typedef `typedef struct orientation_t orientation_t`
+- function `bool R_GenerateSubViews( void )` If we need to render another view to complete the current view, generate it first. It is important to do this after all drawSurfs for the current view have been generated, because it may create a subview which would change tr.viewCount.
+- function `bool R_GenerateSurfaceSubview( drawSurf_t *drawSurf )`
+- function `bool R_PreciseCullSurface( const drawSurf_t *drawSurf, idBounds &ndcBounds )` Check the surface for visibility on a per-triangle basis for cases when it is going to be VERY expensive to draw (subviews) If not culled, also returns the bounding box of the surface in Normalized Device Coordinates, so it can be used to crop the scissor rect. OPTIMIZE: we could also take exact portal passing into consideration
+- function `static bool R_CameraPictureIsFresh( const cameraPicture_t &picture, const textureStage_t *stage, const renderView_t *camera )`
+- function `static cameraPicture_t &R_CameraPicture( const drawSurf_t *surf, const textureStage_t *stage, const idBounds &ndcBounds )` The record of a camera's picture. Every surface that shows it adds its size, because the first one in the frame may be the smallest.
+- function `static idScreenRect R_SubviewScissor( const idBounds &ndcBounds )` The part of the current view that the bounds of a surface cover
+- function `static viewDef_t *R_MirrorViewBySurface( drawSurf_t *drawSurf )`
+- function `static viewDef_t *R_XrayViewBySurface( drawSurf_t *drawSurf )`
+- function `static void R_MirrorPoint( const idVec3 in, orientation_t *surface, orientation_t *camera, idVec3 &out )`
+- function `static void R_MirrorRender( drawSurf_t *surf, textureStage_t *stage, bool xray )` For mirrors that aren't drawn straight into the view, and for x-ray goggles
+- function `static void R_MirrorVector( const idVec3 in, orientation_t *surface, orientation_t *camera, idVec3 &out )`
+- function `static void R_PlaneForSurface( const srfTriangles_t *tri, idPlane &plane )` Returns the plane for the first triangle in the surface FIXME: check for degenerate triangle?
+- function `static void R_RemoteRender( drawSurf_t *surf, textureStage_t *stage, const idBounds &ndcBounds )` + ndcBounds
+- function `static void R_RenderSubviewToImage( viewDef_t *parms, drawSurf_t *surf, textureStage_t *stage, idImage *image )` Draws the view at the cropped size and copies it to the image of the stage.
+- variable `static cameraPicture_t[16] cameraPictures`
+- variable `static int cameraDrawFrame` pictures drawn in this frame
+- variable `static int cameraDraws` pictures drawn in this frame
+- constant `static const int MAX_CAMERA_LEVEL`
+- constant `static const int MAX_CAMERA_PICTURES`
+- cvar `r_cameraViewFit "1"` draw the picture of a security camera with fewer pixels when its monitor is small on the screen
+- cvar `r_cameraViewRate "30"` how many times a second the picture of a security camera is drawn again, 0 = in every frame
+- struct `struct cameraPicture_t`
+- member `const renderView_t *cameraPicture_t::camera`
+- member `const textureStage_t *cameraPicture_t::stage`
+- member `idVec2 cameraPicture_t::seen` largest size of its monitors on the screen, this frame and the one before
+- member `idVec2 cameraPicture_t::seenBefore` largest size of its monitors on the screen, this frame and the one before
+- member `idVec3 cameraPicture_t::origin`
+- member `int cameraPicture_t::level` how often its size is halved
+- member `int cameraPicture_t::seenFrame`
+- member `int cameraPicture_t::time` of the game, when it was drawn last
+- struct `struct orientation_t`
+- member `idMat3 orientation_t::axis`
+- member `idVec3 orientation_t::origin`
+
+## neo/renderer/tr_trace.cpp
+
+- function `bool R_LocalTracePosed( localTrace_t &hit, const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri )` A monster posed by the graphics card has no vertexes on the CPU. Posing all of them for one line made every sight check of a monster past a detailed one cost milliseconds, for the few triangles around the line. False = not such a surface.
+- function `localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri )`
+- function `static byte R_TraceRowsCull( byte *cullBits, const float radius, const idPlane *planes, const float *x, const float *y, const float *z, const uint32_t num )` idSIMD::TracePointCull() for vertexes in rows, the same bits. num is a multiple of 4.
+- function `static localTrace_t R_LocalTraceAll( const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri )` If we resort the vertexes so all silverts come first, we can save some work here.
+- function `static void R_TracePlanes( idPlane[4] planes, const idVec3 &start, const idVec3 &end )` Two planes orthogonal to each other that intersect along the trace, then a front and an end plane so the trace is on the positive sides of both.
+- function `static void R_TraceTriangle( localTrace_t &hit, const idVec3 &start, const idVec3 &end, const idVec3 &startDir, const float radiusSqr, const idPlane &plane, const idVec3 &v0, const idVec3 &v1, const idVec3 &v2, const glIndex_t *indexes )` the test of one triangle, taken out of R_LocalTrace() unchanged so that both ways to get at the vertexes share it
+
+## neo/renderer/tr_trisurf.cpp
+
+- typedef `typedef struct faceTangents_t faceTangents_t` R_DeriveFaceTangents
+- typedef `typedef struct indexSort_t indexSort_t` R_BuildDominantTris Find the largest triangle that uses each vertex
+- typedef `typedef struct tangentVert_t tangentVert_t` R_DuplicateMirroredVertexes Modifies the surface to bust apart any verts that are shared by both positive and negative texture polarities, so tangent space smoothing at the vertex doesn't degenerate. This will create some identical vertexes (which will eventually get different tangent vectors), so never optimize the resulting mesh, or it will get the mirrored edges back. Reallocates tri->verts ...
+- function `deformInfo_t *R_BuildDeformInfo( int numVerts, const idDrawVert *verts, int numIndexes, const int *indexes, bool useUnsmoothedTangents )`
+- function `int R_DeformInfoMemoryUsed( deformInfo_t *deformInfo )`
+- function `int R_TriSurfMemory( const srfTriangles_t *tri )` For memory profiling
+- function `srfTriangles_t *R_AllocStaticTriSurf( void )`
+- function `srfTriangles_t *R_CopyStaticTriSurf( const srfTriangles_t *tri )` This only duplicates the indexes and verts, not any of the derived data.
+- function `srfTriangles_t *R_MergeSurfaceList( const srfTriangles_t **surfaces, int numSurfaces )` Only deals with vertexes and indexes, not silhouettes, planes, etc. Does NOT perform a cleanup triangles, so there may be duplicated verts in the result.
+- function `srfTriangles_t *R_MergeTriangles( const srfTriangles_t *tri1, const srfTriangles_t *tri2 )` Only deals with vertexes and indexes, not silhouettes, planes, etc. Does NOT perform a cleanup triangles, so there may be duplicated verts in the result.
+- function `static bool R_FaceNegativePolarity( const srfTriangles_t *tri, int firstIndex )` Returns true if the texture polarity of the face is negative, false if it is positive or zero
+- function `static int *R_CreateSilRemap( const srfTriangles_t *tri )`
+- function `static int IndexSort( const void *a, const void *b )`
+- function `static int SilEdgeSort( const void *a, const void *b )`
+- function `static void R_DefineEdge( int v1, int v2, int planeNum )`
+- function `static void R_DeriveFaceTangents( const srfTriangles_t *tri, faceTangents_t *faceTangents )`
+- function `static void R_DuplicateMirroredVertexes( srfTriangles_t *tri )`
+- function `static void R_WarnDoubleFree( const srfTriangles_t *tri, const char *what )` Double Free Guard
+- function `static void VectorNormalizeFast2( const idVec3 &v, idVec3 &out )`
+- function `void R_AllocStaticTriSurfIndexes( srfTriangles_t *tri, int numIndexes )`
+- function `void R_AllocStaticTriSurfPlanes( srfTriangles_t *tri, int numIndexes )`
+- function `void R_AllocStaticTriSurfShadowVerts( srfTriangles_t *tri, int numVerts )`
+- function `void R_AllocStaticTriSurfVerts( srfTriangles_t *tri, int numVerts )`
+- function `void R_BoundTriSurf( srfTriangles_t *tri )`
+- function `void R_BuildDominantTris( srfTriangles_t *tri )`
+- function `void R_CleanupTriangles( srfTriangles_t *tri, bool createNormals, bool identifySilEdges, bool useUnsmoothedTangents )` FIXME: allow createFlat and createSmooth normals, as well as explicit
+- function `void R_CreateDupVerts( srfTriangles_t *tri )`
+- function `void R_CreateSilIndexes( srfTriangles_t *tri )` Uniquing vertexes only on xyz before creating sil edges reduces the edge count by about 20% on Q3 models
+- function `void R_DeriveFacePlanes( srfTriangles_t *tri )` Writes the facePlanes values, overwriting existing ones if present
+- function `void R_DeriveTangents( srfTriangles_t *tri, bool allocFacePlanes, bool countStats )` if the deformed verts have significant enough texture coordinate changes to reverse the texture polarity of a triangle, the tangents will be incorrect countStats = false lets job threads skip the shared, non-atomic tr.pc counter (the submitting thread counts for them instead); the default keeps every existing call unchanged.
+- function `void R_DeriveTangentsWithoutNormals( srfTriangles_t *tri )` Build texture space tangents for bump mapping If a surface is deformed, this must be recalculated This assumes that any mirrored vertexes have already been duplicated, so any shared vertexes will have the tangent spaces smoothed across. Texture wrapping slightly complicates this, but as long as the normals are shared, and the tangent vectors are projected onto the normals, the separate ...
+- function `void R_DeriveUnsmoothedTangents( srfTriangles_t *tri )` Uses the single largest area triangle for each vertex, instead of smoothing over all
+- function `void R_FreeDeferredTriSurfs( frameData_t *frame )`
+- function `void R_FreeDeformInfo( deformInfo_t *deformInfo )`
+- function `void R_FreeStaticTriSurf( srfTriangles_t *tri )` This will defer the free until the current frame has run through the back end.
+- function `void R_FreeStaticTriSurfIndexes( srfTriangles_t *tri )`
+- function `void R_FreeStaticTriSurfSilEdges( srfTriangles_t *tri )`
+- function `void R_FreeStaticTriSurfSilIndexes( srfTriangles_t *tri )`
+- function `void R_FreeStaticTriSurfVertexCaches( srfTriangles_t *tri )`
+- function `void R_FreeTriSurfThreadData( void )` Called by every thread that builds surfaces before it ends.
+- function `void R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges )` If the surface will not deform, coplanar edges (polygon interiors) can never create silhouette plains, and can be omited
+- function `void R_InitTriSurfData( void )`
+- function `void R_PurgeTriSurfData( frameData_t *frame )`
+- function `void R_RangeCheckIndexes( const srfTriangles_t *tri )` Check for syntactically incorrect indexes, like out of range values. Does not check for semantics, like degenerate triangles. No vertexes is acceptable if no indexes. No indexes is acceptable. More vertexes than are referenced by indexes are acceptable.
+- function `void R_ReallyFreeStaticTriSurf( srfTriangles_t *tri )` This does the actual free
+- function `void R_ReferenceDeformInfo( srfTriangles_t *tri, const deformInfo_t *deformInfo )` Everything of a posed surface that is the same in every pose. The data is only referenced, tri->deformedSurface keeps it from being freed with the surface.
+- function `void R_ReferenceStaticTriSurfIndexes( srfTriangles_t *tri, const srfTriangles_t *reference )`
+- function `void R_ReferenceStaticTriSurfVerts( srfTriangles_t *tri, const srfTriangles_t *reference )`
+- function `void R_RemoveDegenerateTriangles( srfTriangles_t *tri )` silIndexes must have already been calculated
+- function `void R_RemoveUnusedVerts( srfTriangles_t *tri )`
+- function `void R_ReplicateMirroredVerts( srfTriangles_t *tri )` The last vertexes are copies of those on a mirror seam. Call it after posing the others.
+- function `void R_ResizeStaticTriSurfIndexes( srfTriangles_t *tri, int numIndexes )`
+- function `void R_ResizeStaticTriSurfShadowVerts( srfTriangles_t *tri, int numVerts )`
+- function `void R_ResizeStaticTriSurfVerts( srfTriangles_t *tri, int numVerts )`
+- function `void R_ReverseTriangles( srfTriangles_t *tri )` Lit two sided surfaces need to have the triangles actually duplicated, they can't just turn on two sided lighting, because the normal and tangents are wrong on the other sides. This should be called before R_CleanupTriangles
+- function `void R_ShowTriSurfMemory_f( const idCmdArgs &args )` R_ShowTriMemory_f
+- function `void R_ShutdownTriSurfData( void )`
+- variable `static idBlockAlloc<srfTriangles_t, 1 << 8> srfTrianglesAllocator`
+- variable `static idHashIndex *silEdgeHash`
+- variable `static idLockedTriAllocator<idDynamicBlockAlloc<dominantTri_t, 1 << 16, 1 << 10>, dominantTri_t> triDominantTrisAllocator`
+- variable `static idLockedTriAllocator<idDynamicBlockAlloc<glIndex_t, 1 << 17, 1 << 10>, glIndex_t> triSilIndexAllocator`
+- variable `static idLockedTriAllocator<idDynamicBlockAlloc<glIndex_t, 1 << 18, 1 << 10>, glIndex_t> triIndexAllocator`
+- variable `static idLockedTriAllocator<idDynamicBlockAlloc<idDrawVert, 1 << 20, 1 << 10>, idDrawVert> triVertexAllocator`
+- variable `static idLockedTriAllocator<idDynamicBlockAlloc<idPlane, 1 << 17, 1 << 10>, idPlane> triPlaneAllocator`
+- variable `static idLockedTriAllocator<idDynamicBlockAlloc<int, 1 << 16, 1 << 10>, int> triDupVertAllocator`
+- variable `static idLockedTriAllocator<idDynamicBlockAlloc<int, 1 << 16, 1 << 10>, int> triMirroredVertAllocator`
+- variable `static idLockedTriAllocator<idDynamicBlockAlloc<shadowCache_t, 1 << 18, 1 << 10>, shadowCache_t> triShadowVertexAllocator`
+- variable `static idLockedTriAllocator<idDynamicBlockAlloc<silEdge_t, 1 << 17, 1 << 10>, silEdge_t> triSilEdgeAllocator`
+- variable `static int c_droppedEdges` a warning per edge that found no room was hundreds of thousands of console lines for the monsters of one level
+- variable `static int c_duplicatedEdges` R_DefineEdge thread_local
+- variable `static int c_tripledEdges` R_DefineEdge thread_local
+- variable `static int numPlanes`
+- variable `static int numSilEdges` the scratch data of R_IdentifySilEdges is per thread and the allocators below are locked, so that R_BuildDeformInfo can run on the thread that cuts holes into monsters (ModelCarve.cpp) while the main thread makes its own surfaces.
+- variable `static silEdge_t *silEdges`
+- variable `static std::mutex triAllocatorLock`
+- constant `const int MAX_SIL_EDGES`
+- constant `const int SILEDGE_HASH_SIZE` was 1024, chains of 60 edges in detailed models
+- struct `struct faceTangents_t` R_DeriveFaceTangents
+- member `bool faceTangents_t::degenerate`
+- member `bool faceTangents_t::negativePolarity`
+- member `idVec3[2] faceTangents_t::tangents`
+- class `class idLockedTriAllocator : allocator` One of the allocators below behind triAllocatorLock.
+- method `bool idLockedTriAllocator::Free( type *ptr )` false = the block was free already, and nothing was done
+- method `type *idLockedTriAllocator::Alloc( const int num )`
+- method `type *idLockedTriAllocator::Resize( type *ptr, const int num )`
+- method `void idLockedTriAllocator::FreeEmptyBaseBlocks( void )`
+- struct `struct indexSort_t` R_BuildDominantTris Find the largest triangle that uses each vertex
+- member `int indexSort_t::faceNum`
+- member `int indexSort_t::vertexNum`
+- struct `struct tangentVert_t` R_DuplicateMirroredVertexes Modifies the surface to bust apart any verts that are shared by both positive and negative texture polarities, so tangent space smoothing at the vertex doesn't degenerate. This will create some identical vertexes (which will eventually get different tangent vectors), so never optimize the resulting mesh, or it will get the mirrored edges back. Reallocates tri->verts ...
+- member `bool[2] tangentVert_t::polarityUsed`
+- member `int tangentVert_t::negativeRemap`
