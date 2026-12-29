@@ -33,6 +33,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "Guts.h"
 #include "Organs.h"
 #include "Flesh.h"
+#include "TetFlesh.h"
 #include "Tear.h"
 #include "Sinew.h"
 #include "Watchers.h"
@@ -48,6 +49,8 @@ idCVar g_tearBone( "g_tearBone", "2", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"how many times more than the flesh the bone in it takes: then that part of the arm, leg, neck or body bursts and what is beyond it comes off (0 = never)", 0.0f, 10.0f );
 idCVar g_tearSize( "g_tearSize", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"size of the pieces that tear off", 0.4f, 2.5f );
+idCVar g_tearTetra( "g_tearTetra", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"torn flesh is made of tetrahedra: it stretches, then rips where it is pulled the hardest; 0 = of 3 x 3 soft boxes" );
 idCVar g_tearPieces( "g_tearPieces", "128", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"torn pieces of flesh that can lie around; the oldest one goes when there are more. Bodies and what came off them always stay", 1, 256 );
 // Code Modification - Shotgun Tearing: a pellet does little and only 13 of them together are a blast, so the blast
@@ -1178,7 +1181,13 @@ void idTearManager::FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveRe
 			Organs( ent, task.hit.joint, origin + task.hit.localOrigin * axis, task.dir, task.radius );
 		}
 		if ( result.tore && piece ) {
-			idTornFlesh *torn = idTornFlesh::Create( ent, piece, result.soft, result.tearHole, ops, task.hit.joint, task.dir, task.off, task.force, task.hit.limb != INVALID_JOINT, task.hit.kind );
+			const bool burst = task.hit.limb != INVALID_JOINT;
+			idTornFlesh *torn;
+			if ( result.tetra ) {
+				torn = idTetFlesh::CreateTetra( ent, piece, result.tets, result.tearHole, ops, task.hit.joint, task.dir, task.off, task.force, burst, task.hit.kind );
+			} else {
+				torn = idTornFlesh::Create( ent, piece, result.soft, result.tearHole, ops, task.hit.joint, task.dir, task.off, task.force, burst, task.hit.kind );
+			}
 			piece = NULL;
 			if ( torn && task.off ) {
 				Dangle( ent, torn, task, result );
@@ -1189,8 +1198,12 @@ void idTearManager::FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveRe
 		Carver()->Free( piece );
 	}
 	if ( g_tearDebug.GetBool() ) {
+		const bool cells = result.tore && !result.tetra;
+		if ( result.tore && result.tetra ) {
+			gameLocal.Printf( "tear: %d tetrahedra, %d grains, %d joints\n", result.tets.numTets, result.tets.numGrains, result.tets.NumJoints() );
+		}
 		gameLocal.Printf( "tear: %s in '%s' at %s, radius %.1f, %d x %d cells%s; %.1f ms on the thread\n", !hole.model ? "nothing" : !result.tore ? "plain hole" : task.hit.limb != INVALID_JOINT ? "burst" : task.off ? "torn off" : "loose",
-			ent->name.c_str(), ent->animator.GetJointName( BaseJoint( ent, task.hit.joint ) ), task.radius, result.tore ? result.soft.num[0] : 0, result.tore ? result.soft.num[1] : 0,
+			ent->name.c_str(), ent->animator.GetJointName( BaseJoint( ent, task.hit.joint ) ), task.radius, cells ? result.soft.num[0] : 0, cells ? result.soft.num[1] : 0,
 			result.haveCut ? ", in two" : "", result.msec );
 	}
 	if ( task.hit.rend && !result.haveCut ) {
@@ -1464,6 +1477,7 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 	job.numOps = 1;
 	if ( tears ) {
 		job.tear = true;
+		job.tetra = g_tearTetra.GetBool();
 		job.tearHole = op.hole;
 		job.tearDepth = shaped ? 0.37f + 0.18f * punch : 0.0f;
 	} else {
@@ -2060,6 +2074,7 @@ void idTearManager::ProcessBurst( const tearHit_t &hit ) {
 	job.numOps = 1;
 	job.ops[0] = op;
 	job.tear = true;
+	job.tetra = g_tearTetra.GetBool();
 	job.tearHole = op.hole;
 	StartTask( ent, task, job );
 }
@@ -2888,7 +2903,7 @@ void idTearManager::WriteTear( idDict &args, const carveHole_t &hole, const idLi
 	args.Set( "tear_model", modelName );
 }
 
-idRenderModel *idTearManager::TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft ) {
+idRenderModel *idTearManager::TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft, tetraFlesh_t *tetra ) {
 	const char *name = args.GetString( "tear_model" );
 	const idMaterial *material = FleshMaterial( args );
 	carveOp_t op;
@@ -2898,7 +2913,7 @@ idRenderModel *idTearManager::TearAgain( const idRenderModel *model, const idDic
 	model = renderModelManager->FindModel( name );
 	idList<carveOp_t> ops;
 	ReadOps( args, ops );
-	return model && Carver()->CanCarve( model ) ? Carver()->Tear( model, ops.Ptr(), ops.Num(), op.hole, material, soft ) : NULL;
+	return model && Carver()->CanCarve( model ) ? Carver()->Tear( model, ops.Ptr(), ops.Num(), op.hole, material, soft, tetra ) : NULL;
 }
 
 void idTearManager::ReadOps( const idDict &args, idList<carveOp_t> &ops ) {

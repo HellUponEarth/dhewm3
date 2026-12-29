@@ -68,6 +68,7 @@ typedef struct carveJob_s {
 	// Code Modification - Flesh Tearing: tears this out instead of ops[0], together with the piece that comes off.
 	// It is made to fit the body first; without enough flesh there, ops[0] is cut as if tear was false.
 	bool					tear;
+	bool					tetra;			// fills the piece with tetrahedra, false = with 3 x 3 cells
 	carveHole_t				tearHole;
 	// End of Code Modification - Flesh Tearing
 	// Code Modification - Deep Cuts: plans the slit and puts it into ops[0]; canCut and findCut work on it
@@ -99,7 +100,9 @@ typedef struct carveResult_s {
 	// Code Modification - Flesh Tearing
 	bool					tore;			// halves[1] is the piece
 	carveHole_t				tearHole;		// as it was cut
+	bool					tetra;			// which of the two describes the piece
 	softBody_t				soft;
+	tetraFlesh_t			tets;
 	// End of Code Modification - Flesh Tearing
 	sliceResult_t			sliced;			// Code Modification - Deep Cuts
 	carveHole_t				slit;			// as they were cut
@@ -139,7 +142,7 @@ public:
 	virtual void			Cancel( int job ) = 0;
 
 	// Code Modification - Flesh Tearing: the piece that hole tears out after ops, for savegames
-	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft ) = 0;
+	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft, tetraFlesh_t *tetra = NULL ) = 0;
 	// End of Code Modification - Flesh Tearing
 	// End of Code Modification - Carving Thread
 

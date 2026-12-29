@@ -172,6 +172,7 @@ a crowd costs nothing extra.
 | `g_tearShotgun` | 3 | how much more a close shotgun blast tears than the same damage from other weapons; 1 = the same |
 | `g_tearThrow` | 1 | how fast torn off limbs fly; 0 = they just drop |
 | `g_tearSize` | 1 | size of the pieces |
+| `g_tearTetra` | 0 | 1 = torn off flesh is made of tetrahedra: it peels off the wound, stretches, and rips where it is pulled the hardest. 0 = of up to 3 x 3 soft boxes, about half the cost per piece |
 | `g_tearStretch` | 1 | how far flesh stretches before it splits: low = lumps, high = strips and big flaps |
 | `g_tearWobble` | 1 | how soft it is: 0.2 = rubber, 3 = jelly |
 | `g_tearCut` | 1 | the chainsaw cuts bodies open; 0 = it tears flesh off like other weapons |

@@ -2530,6 +2530,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_tearPellets", "Small Holes Around Shotgun Wounds (-1 = one even hole)", OT_INT, -1.0f, 5.0f ),
 	CVarOption( "g_tearMouse", "Test Mode: Left Mouse Button Cuts, Right One Pulls", OT_BOOL ),
 	CVarOption( "g_tearSize", "Size Of Torn Pieces", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "g_tearTetra", "Flesh Stretches Before It Rips (tetrahedra, costs more)", OT_BOOL ),	// Code Modification - Tetra Flesh
 	CVarOption( "g_tearStretch", "Flesh Stretch (low = lumps, high = strips)", OT_FLOAT, 0.2f, 4.0f ),
 	CVarOption( "g_tearWobble", "Flesh Wobble (low = rubber, high = jelly)", OT_FLOAT, 0.2f, 4.0f ),
 	// Code Modification - Weapon Wounds

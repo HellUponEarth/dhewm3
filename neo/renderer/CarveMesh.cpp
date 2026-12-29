@@ -1387,7 +1387,7 @@ idCarveModel::CapPlane
 The torn flesh where a body came apart, uneven.
 =====================
 */
-void idCarveModel::CapPlane( const carveCut_t &cut, bool keepFar, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings ) {
+void idCarveModel::CapPlane( const carveCut_t &cut, bool keepFar, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings, float capCell ) {
 	idList<int> loopStart, loopPoints;
 	Loops( points, segments, loopStart, loopPoints );
 	const idVec3 normal = keepFar ? -cut.normal : cut.normal;		// out of the part that stays
@@ -1436,7 +1436,7 @@ void idCarveModel::CapPlane( const carveCut_t &cut, bool keepFar, const idList<c
 		return;
 	}
 	const float size = idMath::Sqrt( bestArea / idMath::PI );
-	patch.Fill( idMath::ClampFloat( 0.7f, 2.0f, size * 0.4f ), NULL );
+	patch.Fill( ( capCell > 0.0f ) ? capCell : idMath::ClampFloat( 0.7f, 2.0f, size * 0.4f ), NULL );
 
 	idList<idVec3> pos;
 	idList<idVec2> st;
@@ -2159,7 +2159,7 @@ bool idCarveModel::FitTear( carveHole_t &hole, float depth ) const {
 idCarveModel::Chunk
 =====================
 */
-bool idCarveModel::Chunk( const carveHole_t &hole, softBody_t &soft ) {
+bool idCarveModel::Chunk( const carveHole_t &hole, softBody_t &soft, tetraFlesh_t *tetra ) {
 	idList<capPoint_t> points;
 	idList<int> segments;
 	idField field( hole );
@@ -2183,7 +2183,7 @@ bool idCarveModel::Chunk( const carveHole_t &hole, softBody_t &soft ) {
 	for ( int i = 0; i < meshes.Num(); i++ ) {
 		Compact( *meshes[i] );
 	}
-	return Soften( hole, soft );
+	return tetra ? FillTetra( hole, *tetra ) : Soften( hole, soft );
 }
 
 /*
@@ -2193,7 +2193,7 @@ idCarveModel::Slice
 Cuts the chunk with a ragged plane and closes the side that stays.
 =====================
 */
-void idCarveModel::Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed ) {
+void idCarveModel::Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed, float capCell ) {
 	carveCut_t cut;
 	memset( &cut, 0, sizeof( cut ) );
 	cut.joint = 0;			// Soften ties everything to this one
@@ -2203,13 +2203,149 @@ void idCarveModel::Slice( const idVec3 &point, const idVec3 &normal, bool keepFa
 	cut.seed = seed;
 	idList<capPoint_t> points;
 	idList<int> segments;
-	const idField field( cut, keepFar );
+	idField field( cut, keepFar );
+	if ( capCell > 0.0f ) {
+		// Many cuts close together: at the usual fineness each one splits the triangles of the others again
+		field.maxEdge = field.longEdge = capCell * 1.3f;
+		field.nearDist = 1.0f;
+	}
 	if ( Cut( field, points, segments ) ) {
-		CapPlane( cut, keepFar, points, segments, NULL );
+		CapPlane( cut, keepFar, points, segments, NULL, capCell );
 		for ( int m = 0; m < meshes.Num(); m++ ) {
 			Compact( *meshes[m] );
 		}
 	}
+}
+
+/*
+=====================
+idCarveModel::SkinCorner
+
+A corner of the grid moves with the skin around it.
+=====================
+*/
+bool idCarveModel::SkinCorner( const idList<vertRef_t> &all, softCorner_t &corner ) const {
+	const int NEAREST = 6;
+	int best[NEAREST];
+	float dist[NEAREST];
+	int num = 0;
+	int i, j;
+	for ( int v = 0; v < all.Num(); v++ ) {
+		const float d = ( all[v].pos - corner.rest ).LengthSqr();
+		if ( num == NEAREST && d >= dist[NEAREST - 1] ) {
+			continue;
+		}
+		int at = num < NEAREST ? num++ : NEAREST - 1;
+		for ( ; at > 0 && dist[at - 1] > d; at-- ) {
+			dist[at] = dist[at - 1];
+			best[at] = best[at - 1];
+		}
+		dist[at] = d;
+		best[at] = v;
+	}
+	idJointBlend blend;
+	for ( i = 0; i < num; i++ ) {
+		const idCarveMesh &mesh = *meshes[ all[ best[i] ].mesh ];
+		const int vert = all[ best[i] ].vert;
+		for ( j = mesh.firstWeight[vert]; j < mesh.firstWeight[vert + 1]; j++ ) {
+			blend.Add( mesh.weights[j].joint, mesh.weights[j].sw.w / ( dist[i] + 0.1f ) );
+		}
+	}
+	float total = 0.0f;
+	corner.numJoints = 0;
+	while ( corner.numJoints < 4 ) {
+		int strongest = -1;
+		for ( i = 0; i < blend.num; i++ ) {
+			if ( blend.weight[i] > 0.0f && ( strongest < 0 || blend.weight[i] > blend.weight[strongest] ) ) {
+				strongest = i;
+			}
+		}
+		if ( strongest < 0 ) {
+			break;
+		}
+		corner.joint[corner.numJoints] = blend.joint[strongest];
+		corner.sw[corner.numJoints++].w = blend.weight[strongest];
+		total += blend.weight[strongest];
+		blend.weight[strongest] = 0.0f;
+	}
+	for ( i = 0; i < corner.numJoints; i++ ) {
+		const int joint = corner.joint[i];
+		corner.sw[i].w /= total;
+		corner.sw[i].ToVec3() = ( ( corner.rest - jointOrigin[joint] ) * jointAxis[joint].Transpose() ) * corner.sw[i].w;
+	}
+	return corner.numJoints > 0;
+}
+
+/*
+=====================
+idCarveModel::Flatten
+
+From here on the vertexes are plain positions. all has to be in the order of the meshes.
+=====================
+*/
+void idCarveModel::Flatten( const idList<vertRef_t> &all ) {
+	int i = 0;
+	for ( int m = 0; m < meshes.Num(); m++ ) {
+		idCarveMesh &mesh = *meshes[m];
+		if ( mesh.tris.Num() == 0 ) {
+			continue;
+		}
+		const int numVerts = mesh.NumVerts();
+		mesh.touched = true;
+		mesh.weights.SetNum( numVerts );
+		for ( int v = 0; v < numVerts; v++, i++ ) {
+			mesh.weights[v].joint = 0;
+			mesh.weights[v].sw.ToVec3() = all[i].pos;
+			mesh.weights[v].sw.w = 1.0f;
+			mesh.firstWeight[v + 1] = v + 1;
+		}
+	}
+	extras.Clear();			// Code Modification - Deep Cuts: the corners know them already
+	flaps.Clear();
+	jointAxis.SetNum( 2 );
+	jointOrigin.SetNum( 2 );
+	jointParent.SetNum( 2 );
+	for ( i = 0; i < 2; i++ ) {
+		jointAxis[i].Identity();
+		jointOrigin[i].Zero();
+		jointParent[i] = i - 1;
+	}
+}
+
+// a copy of what is left of another model, to be cut further
+void idCarveModel::Take( const idCarveModel &from ) {
+	jointAxis = from.jointAxis;
+	jointOrigin = from.jointOrigin;
+	jointParent = from.jointParent;
+	fleshShader = from.fleshShader;
+	for ( int n = 0; n < from.meshes.Num(); n++ ) {
+		if ( from.meshes[n]->tris.Num() ) {
+			meshes.Append( new idCarveMesh( *from.meshes[n] ) );
+		}
+	}
+}
+
+// the mesh in the list that has the same material and origin as this one, a new one if there is none
+idCarveMesh *idCarveModel::MergeInto( idList<idCarveMesh *> &list, const idCarveMesh &mesh ) {
+	for ( int i = 0; i < list.Num(); i++ ) {
+		if ( list[i]->shader == mesh.shader && list[i]->kind == mesh.kind && list[i]->sourceMesh == mesh.sourceMesh ) {
+			return list[i];
+		}
+	}
+	idCarveMesh *out = new idCarveMesh;
+	out->shader = mesh.shader;
+	out->kind = mesh.kind;
+	out->capped = mesh.capped;
+	out->whole = mesh.whole;
+	out->sourceMesh = mesh.sourceMesh;
+	out->touched = true;
+	out->firstWeight.Append( 0 );
+	out->st.SetGranularity( 2048 );
+	out->firstWeight.SetGranularity( 2048 );
+	out->weights.SetGranularity( 8192 );
+	out->tris.SetGranularity( 8192 );
+	list.Append( out );
+	return out;
 }
 
 /*
@@ -2220,7 +2356,6 @@ Divides the chunk into cells and ties the skin and flesh of each to the corners 
 =====================
 */
 bool idCarveModel::Soften( const carveHole_t &hole, softBody_t &soft ) {
-	typedef struct vertRef_s { int mesh, vert; idVec3 pos; } vertRef_t;
 	memset( &soft, 0, sizeof( soft ) );
 	soft.axis = hole.axis;
 	const idMat3 inverse = hole.axis.Transpose();
@@ -2254,97 +2389,15 @@ bool idCarveModel::Soften( const carveHole_t &hole, softBody_t &soft ) {
 		softCorner_t &corner = soft.corners[c];
 		const int y = ( c >> 1 ) % ( soft.num[0] + 1 ), z = ( c >> 1 ) / ( soft.num[0] + 1 );
 		corner.rest = origin + idVec3( ( c & 1 ) * soft.cell.x, y * soft.cell.y, z * soft.cell.z ) * hole.axis;
-		const int NEAREST = 6;
-		int best[NEAREST];
-		float dist[NEAREST];
-		int num = 0;
-		for ( v = 0; v < all.Num(); v++ ) {
-			const float d = ( all[v].pos - corner.rest ).LengthSqr();
-			if ( num == NEAREST && d >= dist[NEAREST - 1] ) {
-				continue;
-			}
-			int at = num < NEAREST ? num++ : NEAREST - 1;
-			for ( ; at > 0 && dist[at - 1] > d; at-- ) {
-				dist[at] = dist[at - 1];
-				best[at] = best[at - 1];
-			}
-			dist[at] = d;
-			best[at] = v;
-		}
-		idJointBlend blend;
-		for ( i = 0; i < num; i++ ) {
-			const idCarveMesh &mesh = *meshes[ all[ best[i] ].mesh ];
-			const int vert = all[ best[i] ].vert;
-			for ( j = mesh.firstWeight[vert]; j < mesh.firstWeight[vert + 1]; j++ ) {
-				blend.Add( mesh.weights[j].joint, mesh.weights[j].sw.w / ( dist[i] + 0.1f ) );
-			}
-		}
-		float total = 0.0f;
-		while ( corner.numJoints < 4 ) {
-			int strongest = -1;
-			for ( i = 0; i < blend.num; i++ ) {
-				if ( blend.weight[i] > 0.0f && ( strongest < 0 || blend.weight[i] > blend.weight[strongest] ) ) {
-					strongest = i;
-				}
-			}
-			if ( strongest < 0 ) {
-				break;
-			}
-			corner.joint[corner.numJoints] = blend.joint[strongest];
-			corner.sw[corner.numJoints++].w = blend.weight[strongest];
-			total += blend.weight[strongest];
-			blend.weight[strongest] = 0.0f;
-		}
-		if ( corner.numJoints == 0 ) {
+		if ( !SkinCorner( all, corner ) ) {
 			return false;
-		}
-		for ( i = 0; i < corner.numJoints; i++ ) {
-			const int joint = corner.joint[i];
-			corner.sw[i].w /= total;
-			corner.sw[i].ToVec3() = ( ( corner.rest - jointOrigin[joint] ) * jointAxis[joint].Transpose() ) * corner.sw[i].w;
 		}
 	}
 
-	// from here on the vertexes are plain positions
-	for ( i = 0, m = 0; m < meshes.Num(); m++ ) {
-		idCarveMesh &mesh = *meshes[m];
-		if ( mesh.tris.Num() == 0 ) {
-			continue;
-		}
-		const int numVerts = mesh.NumVerts();
-		mesh.touched = true;
-		mesh.weights.SetNum( numVerts );
-		for ( v = 0; v < numVerts; v++, i++ ) {
-			mesh.weights[v].joint = 0;
-			mesh.weights[v].sw.ToVec3() = all[i].pos;
-			mesh.weights[v].sw.w = 1.0f;
-			mesh.firstWeight[v + 1] = v + 1;
-		}
-	}
-	extras.Clear();			// Code Modification - Deep Cuts: the corners know them already
-	flaps.Clear();
-	jointAxis.SetNum( 2 );
-	jointOrigin.SetNum( 2 );
-	jointParent.SetNum( 2 );
-	for ( i = 0; i < 2; i++ ) {
-		jointAxis[i].Identity();
-		jointOrigin[i].Zero();
-		jointParent[i] = i - 1;
-	}
+	Flatten( all );
 
 	typedef struct part_s {
 		idCarveModel model;
-		void Take( const idCarveModel &from ) {
-			model.jointAxis = from.jointAxis;
-			model.jointOrigin = from.jointOrigin;
-			model.jointParent = from.jointParent;
-			model.fleshShader = from.fleshShader;
-			for ( int n = 0; n < from.meshes.Num(); n++ ) {
-				if ( from.meshes[n]->tris.Num() ) {
-					model.meshes.Append( new idCarveMesh( *from.meshes[n] ) );
-				}
-			}
-		}
 		void Cut( const softBody_t &grid, int dir, int at ) {
 			const idVec3 &normal = grid.axis[dir + 1];
 			const idVec3 start = grid.corners[0].rest;
@@ -2360,12 +2413,12 @@ bool idCarveModel::Soften( const carveHole_t &hole, softBody_t &soft ) {
 	idList<idCarveMesh *> result;
 	for ( int z = 0; z < soft.num[1]; z++ ) {
 		part_t slab;
-		slab.Take( *this );
+		slab.model.Take( *this );
 		slab.Cut( soft, 1, z );
 		for ( int y = 0; y < soft.num[0]; y++ ) {
 			c = y + z * soft.num[0];
 			part_t part;
-			part.Take( slab.model );
+			part.model.Take( slab.model );
 			part.Cut( soft, 0, y );
 			const idVec3 corner = soft.corners[ soft.Corner( c, 0 ) ].rest;
 			float deepest = -1.0f;
@@ -2374,27 +2427,7 @@ bool idCarveModel::Soften( const carveHole_t &hole, softBody_t &soft ) {
 				if ( mesh.tris.Num() == 0 ) {
 					continue;
 				}
-				idCarveMesh *out = NULL;
-				for ( i = 0; i < result.Num() && !out; i++ ) {
-					if ( result[i]->shader == mesh.shader && result[i]->kind == mesh.kind && result[i]->sourceMesh == mesh.sourceMesh ) {
-						out = result[i];
-					}
-				}
-				if ( !out ) {
-					out = new idCarveMesh;
-					out->shader = mesh.shader;
-					out->kind = mesh.kind;
-					out->capped = mesh.capped;
-					out->whole = mesh.whole;
-					out->sourceMesh = mesh.sourceMesh;
-					out->touched = true;
-					out->firstWeight.Append( 0 );
-					out->st.SetGranularity( 2048 );
-					out->firstWeight.SetGranularity( 2048 );
-					out->weights.SetGranularity( 8192 );
-					out->tris.SetGranularity( 8192 );
-					result.Append( out );
-				}
+				idCarveMesh *out = MergeInto( result, mesh );
 				const int first = out->NumVerts();
 				for ( v = 0; v < mesh.NumVerts(); v++ ) {
 					const idVec3 p = part.model.VertPos( mesh, v );
@@ -2454,7 +2487,7 @@ bool idCarveModel::Soften( const carveHole_t &hole, softBody_t &soft ) {
 			jointOrigin[j] = soft.corners[0].rest + idVec3( at == 0 ? 0.0f : at == 3 ? 6.0f : 3.0f, 0.0f, 0.0f );
 		}
 	}
-	AddStrands( soft );
+	AddStrands( soft.NumCells() * SOFT_CELL_JOINTS, soft.NumCells(), soft.used, soft.size );
 	return true;
 }
 
@@ -2465,14 +2498,14 @@ idCarveModel::AddStrands
 Each strand is two cones of flesh that touch with their tips: it is thin in the middle, and that is where it snaps.
 =====================
 */
-void idCarveModel::AddStrands( const softBody_t &soft ) {
+void idCarveModel::AddStrands( int firstJoint, int num, const int *used, float size ) {
 	const int SIDES = 6;
 	const int RINGS = 4;
-	const float thick = idMath::ClampFloat( 0.3f, 1.1f, soft.size * 0.2f );
+	const float thick = idMath::ClampFloat( 0.3f, 1.1f, size * 0.2f );
 	idCarveMesh &flesh = *FleshMesh( CARVE_FLESH );
-	for ( int s = 0; s < soft.NumCells(); s++ ) {
-		for ( int half = 0; half < 2 && soft.used[s]; half++ ) {
-			const int first = soft.NumCells() * SOFT_CELL_JOINTS + s * SOFT_STRAND_JOINTS;
+	for ( int s = 0; s < num; s++ ) {
+		for ( int half = 0; half < 2 && used[s]; half++ ) {
+			const int first = firstJoint + s * SOFT_STRAND_JOINTS;
 			const int base = first + ( half ? 3 : 0 );
 			const int tip = first + ( half ? 2 : 1 );
 			int last[SIDES + 1];
