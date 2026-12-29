@@ -545,6 +545,11 @@ def plan(fs, img, texts, only=None):
 REF = re.compile(r"[A-Za-z0-9_\-/\\.]+[/\\][A-Za-z0-9_\-/\\.]+")
 
 
+# sky boxes, fonts, savegame pictures, inventory icons, menu parts and objective pictures: the engine puts these names
+# together, or a level names them, so no material or gui shows that they are needed
+NAMED_BY_CODE = ("env/", "fonts/", "guis/assets/autosave/", "guis/assets/hud/", "ui/assets/", "maps/")
+
+
 def plain_images(fs, img, texts, only=None, pictures=()):
     """every other picture the game shows: named by the new materials, guis, defs, particles or skins"""
     names, materials = {}, set()
@@ -574,7 +579,7 @@ def plain_images(fs, img, texts, only=None, pictures=()):
         if p.endswith((".gui", ".def", ".skin", ".prt", ".script", ".fx", ".pda")):
             for w in REF.findall(fs.read(p).decode("latin-1")):
                 add(w, False)
-        elif p.startswith(("env/", "fonts/")) and p.endswith(".tga"):
+        elif p.startswith(NAMED_BY_CODE) and p.endswith((".tga", ".jpg")):
             names[p] = False
     return sorted(names.items())
 
