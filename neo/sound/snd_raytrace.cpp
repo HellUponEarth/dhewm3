@@ -654,6 +654,7 @@ void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 	if ( !first || !rw->numPortalAreas ) {
 		return;
 	}
+	waves.FinishLoad();
 	idAcousticWaves *newWaves = waves.FinishBake();
 	if ( newWaves ) {
 		waves.Use( newWaves );
@@ -889,15 +890,40 @@ void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float 
 	const float scale = 1.0f / ( out.volume * out.volume );
 	const float straightEnergy = straight * straight * scale;
 	const float aroundEnergy = around * around * scale;
+
+	// The waves were baked with every door open. A closed one stands on the way when the portals find no way at
+	// all or one that is a lot longer.
+	const wavePath_t &wave = emitter->acoustics.wave;
+	bool useWaves = wave.weight > 0.0f && !emitter->portalBlocked && !( otherRoom && emitter->distance > wave.dist * 1.5f + 4.0f );
+	if ( wave.dist < emitter->realDistance * 1.05f + 0.1f && p.direct[ACOUSTIC_MID] < 0.02f ) {
+		useWaves = false;		// next to nothing comes through where it was in sight, so something stands there now
+	}
+	if ( wave.gain > 0.5f && p.direct[ACOUSTIC_MID] < 0.002f && p.indirect[ACOUSTIC_MID] < 0.005f ) {
+		useWaves = false;		// something this loud would reach some of the listener's walls
+	}
+	float waveEnergy = 0.0f;
+	if ( useWaves ) {
+		waveEnergy = Square( Min( wave.gain, 1.41f ) * DistanceFalloff( wave.dist, minDistance, maxDistance ) / out.volume );
+	}
+
 	float energy[ACOUSTIC_BANDS];
 	float reflectedMid = 0.0f, doorwayMid = 0.0f;
 	for ( int b = 0; b < ACOUSTIC_BANDS; b++ ) {
 		const float reflected = earlyPart[b] * p.indirect[b] / ( 1.0f + p.indirect[b] );
-		const float opening = otherRoom && !emitter->portalBlocked && !emitter->acoustics.window ? Max( 0.0f, doorway[b] - reflected ) : 0.0f;
-		energy[b] = idMath::ClampFloat( 0.0f, 1.0f, p.direct[b] * straightEnergy + ( reflected + opening ) * aroundEnergy );
+		float opening = 0.0f;
+		if ( otherRoom && !emitter->portalBlocked && !emitter->acoustics.window ) {
+			opening = doorway[b] * aroundEnergy;
+			if ( useWaves ) {
+				// The waves know how much a low sound loses on this way, and higher ones lose at least as much more as
+				// above. They say nothing about how much of those gets through, so this can only take away
+				opening += ( Min( opening, waveEnergy * doorway[b] / doorway[ACOUSTIC_LOW] ) - opening ) * wave.weight;
+			}
+			opening = Max( 0.0f, opening - reflected * aroundEnergy );
+		}
+		energy[b] = idMath::ClampFloat( 0.0f, 1.0f, p.direct[b] * straightEnergy + reflected * aroundEnergy + opening );
 		if ( b == ACOUSTIC_MID ) {
 			reflectedMid = reflected * aroundEnergy;
-			doorwayMid = opening * aroundEnergy;
+			doorwayMid = opening;
 		}
 	}
 	// OpenAL's low pass filter knows two gains; the lower one takes the mean of low and mid
@@ -925,17 +951,12 @@ void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float 
 		out.pitch = sum / ( directMid + reflectedMid + doorwayMid );
 	}
 
-	// The waves were baked with every door open. A closed one stands on the way when the portals find no way at
-	// all or one that is a lot longer.
-	const wavePath_t &wave = emitter->acoustics.wave;
-	if ( wave.weight > 0.0f && !emitter->portalBlocked && !( otherRoom && emitter->distance > wave.dist * 1.5f + 4.0f ) ) {
-		const float amplitude = Min( wave.gain, 1.41f ) * DistanceFalloff( wave.dist, minDistance, maxDistance ) / out.volume;
-		const float more = amplitude * amplitude - out.gain * out.gain;
-		if ( more > 0.0f ) {
-			out.waveGain = Min( 1.0f, sqrtf( more ) * wave.weight );
-			// it only has the low part of the sound, which tells less about the direction
-			out.dir += wave.dir * ( 0.5f * more * wave.weight );
-		}
+	// what the filter can't give to the low part alone
+	const float more = waveEnergy - out.gain * out.gain;
+	if ( more > 0.0f ) {
+		out.waveGain = Min( 1.0f, sqrtf( more ) * wave.weight );
+		// it only has the low part of the sound, which tells less about the direction
+		out.dir += wave.dir * ( 0.5f * more * wave.weight );
 	}
 	out.useDir = out.dir.Normalize() > 1e-6f;
 }
@@ -1076,13 +1097,14 @@ bool idSoundTracer::SendWaves( ALuint source, float gain ) {
 		if ( sends >= 2 ) {
 			soundSystemLocal.alGenEffects( 1, &waveEffect );
 			soundSystemLocal.alGenAuxiliaryEffectSlots( 1, &waveSlot );
+			// steeper than this and the equalizer's phase shift would take a hole out of the sum around 200 Hz
 			soundSystemLocal.alEffecti( waveEffect, AL_EFFECT_TYPE, AL_EFFECT_EQUALIZER );
 			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_LOW_GAIN, 7.943f );
-			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_LOW_CUTOFF, 160.0f );
-			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID1_GAIN, 0.126f );
-			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID1_CENTER, 600.0f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_LOW_CUTOFF, 200.0f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID1_GAIN, 0.35f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID1_CENTER, 700.0f );
 			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID1_WIDTH, 1.0f );
-			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID2_GAIN, 0.126f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID2_GAIN, 0.35f );
 			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID2_CENTER, 1600.0f );
 			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID2_WIDTH, 1.0f );
 			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_HIGH_GAIN, 0.126f );
@@ -1100,7 +1122,7 @@ bool idSoundTracer::SendWaves( ALuint source, float gain ) {
 		alSource3i( source, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 1, AL_FILTER_NULL );
 		return false;
 	}
-	SetFilter( gain, 0.0f );
+	SetFilter( gain, 0.3f );		// much less would shift the phase of the low part, too
 	alSource3i( source, AL_AUXILIARY_SEND_FILTER, waveSlot, 1, filter );
 	return true;
 }

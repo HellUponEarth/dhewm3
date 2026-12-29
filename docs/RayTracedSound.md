@@ -44,6 +44,9 @@ part of every blocked sound by it. Levels without a baked file sound as before.
 2. It writes `maps/<map>.waves` into the mod's folder. The game loads it whenever the level starts.
 3. `soundTraceInfo` shows what was baked and how much the waves add to every sound.
 
+Mars City Underground took 10 minutes on four slow cores, with an 80 MB file and 102 MB of memory while playing. The
+file is read in the background after the level has started. While playing the waves cost no measurable time.
+
 Closed doors: the bake leaves doors out, and the game drops the waves of a sound when a door is shut on its way.
 Things that move are not in it either. A file that belongs to another version of the level is ignored.
 

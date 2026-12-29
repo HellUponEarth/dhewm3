@@ -48,10 +48,16 @@ static const char *	WAVE_VIEW_MATERIAL	= "_soundWaves";
 
 #if WAVE_HAVE_THREADS
 #if SDL_VERSION_ATLEAST( 3, 0, 0 )
+typedef SDL_AtomicInt	waveAtomic_t;
+#define WaveAtomicSet	SDL_SetAtomicInt
+#define WaveAtomicGet	SDL_GetAtomicInt
 typedef SDL_Mutex		waveMutex_t;
 #define WaveCores		SDL_GetNumLogicalCPUCores
 #define WaveLowPriority()	SDL_SetCurrentThreadPriority( SDL_THREAD_PRIORITY_LOW )
 #else
+typedef SDL_atomic_t	waveAtomic_t;
+#define WaveAtomicSet	SDL_AtomicSet
+#define WaveAtomicGet	SDL_AtomicGet
 typedef SDL_mutex		waveMutex_t;
 #define WaveCores		SDL_GetCPUCount
 #define WaveLowPriority()	SDL_SetThreadPriority( SDL_THREAD_PRIORITY_LOW )
@@ -301,6 +307,7 @@ idSoundWaves::idSoundWaves
 */
 idSoundWaves::idSoundWaves( void ) {
 	waves = NULL;
+	load = NULL;
 	bake = NULL;
 	memset( (void *)fronts, 0, sizeof( fronts ) );
 	viewModel = NULL;
@@ -327,6 +334,8 @@ idSoundWaves::Free
 */
 void idSoundWaves::Free( void ) {
 	StopBake();
+	delete load;
+	load = NULL;
 	delete waves;
 	waves = NULL;
 	viewWorld = NULL;
@@ -371,10 +380,140 @@ int idSoundWaves::LevelHash( const idRenderWorldLocal *rw ) {
 
 /*
 ====================
+idSoundWaveLoad
+
+	Reads and unpacks a level's waves on a thread of its own. They are large, and the game would stand still
+	for half a second right after the loading screen otherwise.
+====================
+*/
+class idSoundWaveLoad {
+public:
+	idStr					fileName;
+	idFile *				file;			// opened and closed by the main thread
+	int						packedSize;
+	int						size;
+	idAcousticWaves *		waves;			// NULL when the file is damaged
+
+							idSoundWaveLoad( idFile *_file, const char *_fileName );
+							~idSoundWaveLoad( void );
+
+	void					Start( void );
+	bool					IsDone( void );
+
+private:
+	void *					thread;
+#if WAVE_HAVE_THREADS
+	waveAtomic_t			done;
+#endif
+
+	static int				ThreadMain( void *data );
+	void					Work( void );
+};
+
+/*
+====================
+idSoundWaveLoad::idSoundWaveLoad
+====================
+*/
+idSoundWaveLoad::idSoundWaveLoad( idFile *_file, const char *_fileName ) {
+	fileName = _fileName;
+	file = _file;
+	packedSize = 0;
+	size = 0;
+	waves = NULL;
+	thread = NULL;
+#if WAVE_HAVE_THREADS
+	WaveAtomicSet( &done, 0 );
+#endif
+}
+
+/*
+====================
+idSoundWaveLoad::~idSoundWaveLoad
+====================
+*/
+idSoundWaveLoad::~idSoundWaveLoad( void ) {
+#if WAVE_HAVE_THREADS
+	if ( thread ) {
+		SDL_WaitThread( (SDL_Thread *)thread, NULL );
+	}
+#endif
+	fileSystem->CloseFile( file );
+	delete waves;
+}
+
+/*
+====================
+idSoundWaveLoad::Start
+====================
+*/
+void idSoundWaveLoad::Start( void ) {
+#if WAVE_HAVE_THREADS
+	thread = SDL_CreateThread( ThreadMain, "soundWaveLoad", this );
+#endif
+	if ( !thread ) {
+		Work();
+	}
+}
+
+/*
+====================
+idSoundWaveLoad::IsDone
+====================
+*/
+bool idSoundWaveLoad::IsDone( void ) {
+#if WAVE_HAVE_THREADS
+	return !thread || WaveAtomicGet( &done ) != 0;
+#else
+	return true;
+#endif
+}
+
+/*
+====================
+idSoundWaveLoad::ThreadMain
+====================
+*/
+int idSoundWaveLoad::ThreadMain( void *data ) {
+#if WAVE_HAVE_THREADS
+	idSoundWaveLoad *load = (idSoundWaveLoad *)data;
+	load->Work();
+	WaveAtomicSet( &load->done, 1 );
+#endif
+	return 0;
+}
+
+/*
+====================
+idSoundWaveLoad::Work
+====================
+*/
+void idSoundWaveLoad::Work( void ) {
+	idAcousticArray<byte> packed;
+	idAcousticArray<byte> data;
+	packed.SetNum( packedSize );
+	data.SetNum( size );
+	mz_ulong unpackedSize = size;
+	idAcousticWaves *loaded = new idAcousticWaves;
+	if ( file->Read( packed.Ptr(), packedSize ) == packedSize
+			&& mz_uncompress( data.Ptr(), &unpackedSize, packed.Ptr(), packedSize ) == MZ_OK
+			&& loaded->Read( data.Ptr(), (int)unpackedSize ) ) {
+		waves = loaded;
+	} else {
+		delete loaded;
+	}
+}
+
+/*
+====================
 idSoundWaves::Load
+
+	Only starts it, FinishLoad has the result
 ====================
 */
 void idSoundWaves::Load( const idRenderWorldLocal *rw ) {
+	delete load;
+	load = NULL;
 	delete waves;
 	waves = NULL;
 	const idStr name = FileName( rw );
@@ -383,30 +522,42 @@ void idSoundWaves::Load( const idRenderWorldLocal *rw ) {
 		return;
 	}
 	int levelHash = 0;
-	int size = 0;
+	idSoundWaveLoad *newLoad = new idSoundWaveLoad( file, name );
 	file->ReadInt( levelHash );
-	file->ReadInt( size );
-	const int packedSize = file->Length() - 2 * (int)sizeof( int );
+	file->ReadInt( newLoad->size );
+	newLoad->packedSize = file->Length() - 2 * (int)sizeof( int );
 	if ( levelHash != LevelHash( rw ) ) {
 		common->Printf( "%s belongs to another version of this level, use bakeSoundWaves\n", name.c_str() );
-	} else if ( size > 0 && size < ( 1 << 30 ) && packedSize > 0 ) {
-		idAcousticArray<byte> packed;
-		idAcousticArray<byte> data;
-		packed.SetNum( packedSize );
-		data.SetNum( size );
-		mz_ulong unpackedSize = size;
-		idAcousticWaves *loaded = new idAcousticWaves;
-		if ( file->Read( packed.Ptr(), packedSize ) == packedSize
-				&& mz_uncompress( data.Ptr(), &unpackedSize, packed.Ptr(), packedSize ) == MZ_OK
-				&& loaded->Read( data.Ptr(), (int)unpackedSize ) ) {
-			waves = loaded;
-			common->Printf( "baked sound waves: %s, %d listening points, %.1f MB\n", name.c_str(), waves->probes.Num(), waves->Memory() / 1048576.0f );
-		} else {
-			delete loaded;
-			common->Warning( "%s is damaged, use bakeSoundWaves", name.c_str() );
-		}
+		delete newLoad;
+		return;
 	}
-	fileSystem->CloseFile( file );
+	if ( newLoad->size <= 0 || newLoad->size >= ( 1 << 30 ) || newLoad->packedSize <= 0 ) {
+		common->Warning( "%s is damaged, use bakeSoundWaves", name.c_str() );
+		delete newLoad;
+		return;
+	}
+	load = newLoad;
+	load->Start();
+}
+
+/*
+====================
+idSoundWaves::FinishLoad
+====================
+*/
+void idSoundWaves::FinishLoad( void ) {
+	if ( !load || !load->IsDone() ) {
+		return;
+	}
+	if ( load->waves ) {
+		Use( load->waves );
+		load->waves = NULL;
+		common->Printf( "baked sound waves: %s, %d listening points, %.1f MB\n", load->fileName.c_str(), waves->probes.Num(), waves->Memory() / 1048576.0f );
+	} else {
+		common->Warning( "%s is damaged, use bakeSoundWaves", load->fileName.c_str() );
+	}
+	delete load;
+	load = NULL;
 }
 
 /*

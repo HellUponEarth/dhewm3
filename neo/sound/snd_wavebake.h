@@ -44,7 +44,8 @@ public:
 							~idSoundWaves( void );
 
 	// main thread, all of them
-	void					Load( const idRenderWorldLocal *rw );
+	void					Load( const idRenderWorldLocal *rw );	// in the background
+	void					FinishLoad( void );
 	void					Free( void );
 	void					StartBake( const idSoundWorldLocal *world );
 	void					StopBake( void );
@@ -68,6 +69,7 @@ private:
 		float				offset;			// Doom units from the source to the listening point
 	} waveFront_t;
 
+	class idSoundWaveLoad *	load;
 	idSoundWaveBake *		bake;
 	waveFront_t				fronts[WAVE_MAX_FRONTS];
 	idRenderModel *			viewModel;
