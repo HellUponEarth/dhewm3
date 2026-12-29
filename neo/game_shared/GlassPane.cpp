@@ -19,7 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "BrittleFracture.h"
 #include "GlassPane.h"
 
-static const int	MAX_GLASS_PLANES		= 8;
+static const int	MAX_GLASS_PLANES		= 24;
 static const int	MAX_WAITING_HITS		= 6;
 static const int	MAX_FALLING_PIECES		= 56;
 static const int	CRACK_STEPS_PER_TIC		= 4;		// for all the glass of the level, about 1 ms each
@@ -154,7 +154,59 @@ bool idGlassPane::Init( idBrittleFracture *owner, const idRenderModel *model ) {
 			return false;
 		}
 	}
+	OpenSeams();
 	return ( planes.Num() > 0 );
+}
+
+/*
+================
+idGlassPane::OpenSeams
+
+A window bent around a corner is several flat sheets next to each other. There is no frame
+between them, so nothing may stay hanging there.
+================
+*/
+void idGlassPane::OpenSeams( void ) {
+	for ( int i = 0; i < planes.Num(); i++ ) {
+		idGlassSheet &sheet = planes[i]->sheet;
+		for ( int j = 0; j < sheet.tris.Num() * 3; j++ ) {
+			idGlassSheet::glassTri_t &tri = sheet.tris[j / 3];
+			if ( tri.n[j % 3] >= 0 ) {
+				continue;
+			}
+			const idVec2 &a = sheet.verts[tri.v[j % 3]].xy;
+			const idVec2 &b = sheet.verts[tri.v[( j + 1 ) % 3]].xy;
+			const idVec3 start = planes[i]->Point( a );
+			const idVec3 end = planes[i]->Point( b );
+			for ( int k = 0; k < planes.Num() && tri.held[j % 3]; k++ ) {
+				if ( k != i && HasRimEdge( *planes[k], start, end ) ) {
+					tri.held[j % 3] = false;
+				}
+			}
+		}
+	}
+}
+
+/*
+================
+idGlassPane::HasRimEdge
+================
+*/
+bool idGlassPane::HasRimEdge( const glassPlane_t &plane, const idVec3 &start, const idVec3 &end ) const {
+	for ( int i = 0; i < plane.sheet.tris.Num() * 3; i++ ) {
+		const idGlassSheet::glassTri_t &tri = plane.sheet.tris[i / 3];
+		if ( tri.n[i % 3] >= 0 ) {
+			continue;
+		}
+		const idVec2 &a = plane.sheet.verts[tri.v[i % 3]].xy;
+		const idVec2 &b = plane.sheet.verts[tri.v[( i + 1 ) % 3]].xy;
+		const idVec3 first = plane.Point( a );
+		const idVec3 second = plane.Point( b );
+		if ( ( first.Compare( start, 0.1f ) && second.Compare( end, 0.1f ) ) || ( first.Compare( end, 0.1f ) && second.Compare( start, 0.1f ) ) ) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /*

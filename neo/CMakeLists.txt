@@ -1092,6 +1092,7 @@ set(src_game_shared
 	game_shared/BendDoor.cpp
 	game_shared/BendLattice.cpp
 	game_shared/GlassPane.cpp
+	game_shared/MapGlass.cpp
 	game_shared/GlassSheet.cpp
 )
 

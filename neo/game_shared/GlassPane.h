@@ -93,6 +93,8 @@ private:
 	int							soundTime;			// of the last crash of glass
 	bool						standing;			// the shards are ours, not the ones the entity started with
 
+	void						OpenSeams( void );
+	bool						HasRimEdge( const glassPlane_t &plane, const idVec3 &start, const idVec3 &end ) const;
 	int							NearestPlane( const idVec3 &point ) const;
 	void						AddHit( const idVec3 &point, const idVec3 &dir, const float radius, const float impulse, const float duration, const bool through, const float maxSpeed, const idVec3 &drift );
 	void						AddBlast( void );
