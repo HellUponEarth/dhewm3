@@ -44,14 +44,31 @@ vec3 HitDirect( SceneHit h, inout uint state ) {
 	return light * float( count );
 }
 
-// radiance leaving a hit towards the ray; bouncesLeft more diffuse bounces follow it
-vec3 HitRadiance( SceneHit h, vec3 dir, int bouncesLeft, inout uint state ) {
+// A wall that shares its cache cell with a monitor finds the monitor's light in it, which is far too bright for a reflection.
+// Nothing else glows brighter than white.
+bool MonitorCell( uint index ) {
+	vec3 emissive = vec3( unpackHalf2x16( cacheEntries[index].emissiveRG ), unpackHalf2x16( cacheEntries[index].emissiveB ).x );
+	return Luma( emissive ) > 1.0;
+}
+
+// radiance leaving a hit towards the ray; bouncesLeft more diffuse bounces follow it. A reflection needs its light on the
+// texture at the hit: the cache has one color for a whole cell, which showed as colored squares on smooth metal.
+vec3 HitRadiance( SceneHit h, vec3 dir, bool reflection, int bouncesLeft, inout uint state ) {
 	if ( h.backFace ) {
 		return vec3( 0.0 );		// inside a closed mesh: no light
 	}
 	if ( bouncesLeft == 0 && ( pt.params.z & PT_CACHE ) != 0u ) {
 		bool shaded;
-		vec3 cached = CacheRadiance( CacheFindOrInsert( h.position, h.normal, h.albedo, h.emissive ), shaded );
+		uint index = CacheFindOrInsert( h.position, h.normal, h.albedo, h.emissive );
+		vec3 cached;
+		if ( reflection ) {
+			vec2 random = vec2( Rand( state ), Rand( state ) );
+			index = CacheNeighbor( index, h.position, h.normal, random );
+			cached = CacheRadianceSharp( index, h, shaded );
+			shaded = shaded && !MonitorCell( index );
+		} else {
+			cached = CacheRadiance( index, shaded );
+		}
 		if ( shaded ) {
 			return cached;
 		}
@@ -80,6 +97,17 @@ vec3 HitRadiance( SceneHit h, vec3 dir, int bouncesLeft, inout uint state ) {
 		radiance += h.albedo * SampleIrradianceVolumes( h.position, h.normal, -dir );
 	}
 	return radiance;
+}
+
+// The light a hit sends into a diffuse or a specular ray. Monitors light the room with many times the light of their picture
+// (SCREEN_LIGHT in GlassReflections.cpp); a reflection takes that back, like reflect_trace.comp, and shows the picture itself.
+float LobeScale( SceneHit h, bool specular ) {
+	return specular ? h.mirror : 1.0;
+}
+
+// how much of a texture a ray sees at its hit, for giRayCone: a pixel, widened by the roughness, in a reflection
+float LobeCone( PTSurface s, bool specular ) {
+	return specular ? 2.0 * lc.renderSize.z + s.roughness * s.roughness : -1.0;
 }
 
 vec3 ClampRadiance( vec3 c ) {
