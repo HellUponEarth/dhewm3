@@ -14,6 +14,12 @@ struct PTConstants {
 	vec4	params2;	// x: ray length, y: temporal reservoir history (in candidate counts), z: spatial radius (pixels), w: spatial samples
 	vec4	denoise;	// x: least share of the new frame (diffuse), y: (specular), z: luminance edge stopping, w: normal edge stopping
 	uvec4	denoise2;	// x: most frames of history, y: a-trous iterations, z: unused, w: unused
+	// path reuse (pt_reuse_*.comp)
+	uvec4	reuse;		// x: REUSE_* flags, y: neighbors, z: most samples kept from last frame, w: frames between checks of a kept path
+	vec4	reuse2;		// x: least roughness and y: least distance of a hit that is shared, z: radius (pixels), w: unused
+	vec4	prevInvRows[3];		// last frame's lc.invRows, lc.w0 and lc.viewOrigin
+	vec4	prevW0;
+	vec4	prevViewOrigin;
 };
 
 const uint PT_HISTORY	= 1u;	// last frame's reservoirs, guide and denoiser history are valid

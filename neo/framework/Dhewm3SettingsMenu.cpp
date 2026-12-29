@@ -1733,6 +1733,7 @@ static CVarOption videoOptionsImmediately[] = {
 	// End of Code Modification - Lumen GI
 	CVarOption( "r_vkPathTracing", "Path Tracing (needs Global Illumination, very expensive)", OT_BOOL ),
 	CVarOption( "r_vkPTAuto", "Path Tracing Steps Down to Hold 60 FPS", OT_BOOL ),	// Code Modification - Path Tracing Step Down
+	CVarOption( "r_vkPTReuse", "Path Tracing Shares Light Paths (0 off, 1 ReSTIR GI, 2 ReSTIR PT)", OT_INT, 0, 2 ),	// Code Modification - Path Reuse
 	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),
 	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	// Code Modification - Scarier Visuals

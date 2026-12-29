@@ -82,7 +82,7 @@ void main() {
 					// one ray per pixel is noise: neighbors that agree by chance would throw good
 					// history away frame after frame, and coloured blotches crawl over the walls. Lights that change
 					// still shorten it above.
-					if ( ( gc.cacheParams3.y & GIF_ONE_RAY ) == 0u ) {
+					if ( ( gc.cacheParams3.y & ( GIF_ONE_RAY | GIF_CONTACT ) ) == 0u ) {	// nor for the short rays of sp_near.glsl
 					vec3 sum = vec3( 0.0 ), squares = vec3( 0.0 );
 					float n = 0.0;
 					for ( int i = 0; i < 9; i++ ) {

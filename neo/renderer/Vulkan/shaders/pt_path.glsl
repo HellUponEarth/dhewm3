@@ -1,0 +1,116 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The light of one path, shared by the path tracer's shading passes (pt_trace.comp and pt_reuse_trace.comp): the direct
+// light of a pixel's reservoir and the radiance that leaves the hit of an indirect ray. Moved here unchanged from
+// pt_trace.comp. Needs everything pt_trace.comp includes, and the light reservoirs at binding 24.
+
+layout( std430, set = 0, binding = 24 ) readonly buffer Reservoirs { Reservoir reservoirs[]; };
+
+const float PT_HIT_BIAS = 0.5;		// world units off a hit surface for the next rays
+const float PT_MAX_RADIANCE = 16.0;	// indirect radiance clamp (fireflies)
+
+// shading frame around n
+void Basis( vec3 n, out vec3 t, out vec3 b ) {
+	t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
+	b = cross( n, t );
+}
+
+float SmithG1( float nx, float a2 ) {
+	return 2.0 * nx / ( nx + sqrt( a2 + ( 1.0 - a2 ) * nx * nx ) );
+}
+
+// one light of the cell at a hit, diffuse, with its shadow ray (next event estimation)
+vec3 HitDirect( SceneHit h, inout uint state ) {
+	uint base, count;
+	if ( !CellLights( h.position, base, count ) ) {
+		return vec3( 0.0 );
+	}
+	uint pick = min( uint( Rand( state ) * float( count ) ), count - 1u );
+	Light l = lights[lightGrid[base + 1u + pick]];
+	vec3 light = ToLinear( LightColorAt( l, h.position ) );
+	if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
+		return vec3( 0.0 );
+	}
+	if ( ( l.flags & LIGHT_AMBIENT ) == 0u ) {
+		float nl = dot( h.normal, normalize( l.origin.xyz - h.position ) );
+		if ( nl <= 0.0 ) {
+			return vec3( 0.0 );
+		}
+		light *= nl;
+		if ( ( l.flags & LIGHT_NO_SHADOWS ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
+			light *= TraceShadowMask( h.position + h.normal * PT_HIT_BIAS, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// casters by light
+		}
+	}
+	return light * float( count );
+}
+
+// radiance leaving a hit towards the ray; bouncesLeft more diffuse bounces follow it
+vec3 HitRadiance( SceneHit h, vec3 dir, int bouncesLeft, inout uint state ) {
+	if ( h.backFace ) {
+		return vec3( 0.0 );		// inside a closed mesh: no light
+	}
+	if ( bouncesLeft == 0 && ( pt.params.z & PT_CACHE ) != 0u ) {
+		bool shaded;
+		vec3 cached = CacheRadiance( CacheFindOrInsert( h.position, h.normal, h.albedo, h.emissive ), shaded );
+		if ( shaded ) {
+			return cached;
+		}
+	}
+	vec3 radiance = h.emissive + h.albedo * HitDirect( h, state );
+	if ( bouncesLeft > 0 ) {
+		vec3 next = CosineDirection( h.normal, vec2( Rand( state ), Rand( state ) ) );
+		SceneHit h2;
+		if ( TraceScene( h.position + h.normal * PT_HIT_BIAS, next, pt.params2.x, h2 ) && !h2.backFace ) {
+			// the last vertex: cache, or its direct light and the volumes
+			bool shaded = false;
+			vec3 cached = vec3( 0.0 );
+			if ( ( pt.params.z & PT_CACHE ) != 0u ) {
+				cached = CacheRadiance( CacheFindOrInsert( h2.position, h2.normal, h2.albedo, h2.emissive ), shaded );
+			}
+			vec3 l2 = cached;
+			if ( !shaded ) {
+				l2 = h2.emissive + h2.albedo * HitDirect( h2, state );
+				if ( ( pt.params.z & PT_VOLUMES ) != 0u ) {
+					l2 += h2.albedo * SampleIrradianceVolumes( h2.position, h2.normal, -next );
+				}
+			}
+			radiance += h.albedo * l2;
+		}
+	} else if ( ( pt.params.z & PT_VOLUMES ) != 0u ) {
+		radiance += h.albedo * SampleIrradianceVolumes( h.position, h.normal, -dir );
+	}
+	return radiance;
+}
+
+vec3 ClampRadiance( vec3 c ) {
+	float l = Luma( c );
+	return l > PT_MAX_RADIANCE ? c * ( PT_MAX_RADIANCE / l ) : c;
+}
+
+// the direct light of the pixel's reservoir, with its shadow ray: diffuse divided by the diffuse albedo, and specular
+void ReservoirLight( ivec2 pixel, PTSurface s, vec3 origin, vec3 albedoD, inout uint state, out vec3 diffuse, out vec3 specular ) {
+	diffuse = vec3( 0.0 );
+	specular = vec3( 0.0 );
+	Reservoir r = reservoirs[uint( pixel.y ) * uint( lc.renderSize.x ) + uint( pixel.x )];
+	if ( r.light != PT_NO_LIGHT ) {
+		Light l = lights[r.light];
+		vec3 total, diff;
+		if ( EvalLight( l, s, total, diff ) ) {
+			float visibility = 1.0;
+			if ( ( l.flags & ( LIGHT_AMBIENT | LIGHT_NO_SHADOWS ) ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
+				vec3 target = l.origin.xyz;
+				if ( l.origin.w > 0.0 ) {
+					// soft shadows: a point of a light sized disc facing the surface
+					vec3 ld = normalize( target - s.p );
+					vec3 t, b;
+					Basis( ld, t, b );
+					float a = Rand( state ) * 6.28318531;
+					target += ( t * cos( a ) + b * sin( a ) ) * ( sqrt( Rand( state ) ) * LampRadius( l, s.p ) );
+				}
+				visibility = TraceShadowMask( origin, target, ShadowMaskOfLight( l.flags ) );	// casters by light
+			}
+			diffuse += diff * ( r.W * visibility ) / albedoD;
+			specular += ( total - diff ) * ( r.W * visibility );
+		}
+	}
+}
