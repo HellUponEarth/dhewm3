@@ -347,7 +347,7 @@ def held(place, parts):
 def texture(name, scale):
     import dds, skin
     from PIL import Image
-    p = PROPS[name]; v = tuple(p['skins']); skin.make(name, p['size']//scale, 'maps', v, 'tex', p['paint'], p['frame'], p['rusty'], p.get('decals', ()), p.get('plastic', False), p.get('lamp', (236, 222, 190)), p.get('zoom', 1), p.get('glow') or (.8, .64, .4), p.get('soft', False), p.get('look'), p.get('zones')); size = 0
+    p = PROPS[name]; v = tuple(p['skins']); skin.make(name, p['size']//scale, 'maps', v, 'tex', p['paint'], p['frame'], p['rusty'], p.get('decals', ()), p.get('plastic', False), p.get('lamp', (236, 222, 190)), p.get('zoom', 1), p.get('glow') or (.8, .64, .4), p.get('soft', False), p.get('look'), p.get('zones'), p.get('tile')); size = 0
     for k, depth in [('_n', dds.TD_BUMP), ('_orm', dds.TD_SPECULAR)]+[(x+'_d', dds.TD_DIFFUSE) for x in v]+([('_broken_d', dds.TD_DIFFUSE)] if (p.get('look') or {}).get('broken') else [])+([('_glow', dds.TD_DIFFUSE)] if p.get('glow') else []): size += dds.write('mod/'+dds.cache_name('d3r_models/city/%s%s.tga' % (name, k)), Image.open('tex/%s%s.png' % (name, k)), depth)
     print('INFO', name, '%.0f MB of video memory' % (size/2**20))
 

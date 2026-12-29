@@ -943,16 +943,23 @@ set(src_snd
 	sound/snd_acoustics.cpp # Code Modification - Ray Traced Sound
 	sound/snd_cache.cpp
 	sound/snd_decoder.cpp
+	sound/snd_doppler.cpp
 	sound/snd_efxfile.cpp
 	sound/snd_emitter.cpp
 	sound/snd_raytrace.cpp # Code Modification - Ray Traced Sound
 	sound/snd_shader.cpp
 	sound/snd_system.cpp
+	sound/snd_wavebake.cpp
 	sound/snd_wavefile.cpp
+	sound/snd_waves.cpp
 	sound/snd_world.cpp
 
 	sound/stbvorbis_impl.c
 )
+
+# baking takes minutes even with optimizations
+always_optimize_sourcefile(sound/snd_waves.cpp)
+always_optimize_sourcefile(sound/snd_acoustics.cpp)
 
 always_optimize_sourcefile(sound/stbvorbis_impl.c)
 
@@ -1081,16 +1088,20 @@ set(src_imgui sys/sys_imgui.h)
 endif()
 
 
-# our own game code that game and d3xp share, compiled once into each of them
+# Code Modification - Breaking Glass and Bending Metal: compiled into both game libraries, each with its own headers
 set(src_game_shared
-	game_shared/SoftTets.cpp
-	game_shared/SoftTets.h
-	game_shared/TetFlesh.cpp
-	game_shared/TetFlesh.h
+	game_shared/BendDoor.cpp
+	game_shared/BendLattice.cpp
+	game_shared/GlassPane.cpp
+	game_shared/GlassSheet.cpp
+	game_shared/SoftTets.cpp	# Code Modification - Tetra Flesh
+	game_shared/TetFlesh.cpp	# Code Modification - Tetra Flesh
 )
 
+add_globbed_headers(src_game_shared "game_shared")
+# End of Code Modification - Breaking Glass and Bending Metal
+
 set(src_game
-	${src_game_shared}
 	game/AF.cpp
 	game/AFEntity.cpp
 	game/Actor.cpp
@@ -1188,9 +1199,9 @@ set(src_game
 )
 
 add_globbed_headers(src_game "game")
+list(APPEND src_game ${src_game_shared})	# Code Modification - Breaking Glass and Bending Metal
 
 set(src_d3xp
-	${src_game_shared}
 	d3xp/AF.cpp
 	d3xp/AFEntity.cpp
 	d3xp/Actor.cpp
@@ -1290,6 +1301,7 @@ set(src_d3xp
 )
 
 add_globbed_headers(src_d3xp "d3xp")
+list(APPEND src_d3xp ${src_game_shared})	# Code Modification - Breaking Glass and Bending Metal
 
 set(src_debuggerServer
 	tools/debugger/DebuggerBreakpoint.h
