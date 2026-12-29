@@ -67,6 +67,11 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     for lo, hi, col, gl in look.get('lamps', ()): k = is_['lamp'] & (real > lo).all(1) & (real < hi).all(1); base[k] = lin(*col); lampglow[k] = gl   # lamps of several colours: lower and upper corner of the box they are in, colour, light
     if 'accent' in look and not isinstance(look['accent'], dict): base[is_['accent']] = lin(*look['accent'])   # a dict: one per variant, below
     if 'gloss' in look: rough[is_['paint']] = look['gloss']; grime = grime*np.where(is_['paint'], .6, 1)
+    if 'stone' in look:   # rock or wax in place of painted metal: (dark colour, light colour, roughness, relief in units, detail per unit); with 'warm' it is wax: smooth, hardly any change of colour
+        k = is_['paint']; st = look['stone']; wax = 'warm' in look; q = real*np.array([1, 1, .5 if wax else 1.7], 'f4')   # the layers of the rock lie flat
+        soft_ = fbm(q, st[4], 3 if wax else 8, 131, .4 if wax else .64); crag = sum(.55**i*(1-np.abs(2*fbm(q, st[4]*1.7*2**i, 2, 151+9*i)-1))**2 for i in range(5)); crag = (crag-crag[k].mean())/(crag[k].std()+1e-6)*.16
+        hue = (soft_-soft_[k].mean())/(soft_[k].std()+1e-6)*.2+(0 if wax else crag*.7+(fbm(real, st[4]*22, 3, 171)-.5)*.7)   # about -0.5 .. 0.5
+        lay = ((soft_-.5)*(1 if wax else 2.2)+(0 if wax else crag*1.6))*k; metal[k] = 0; rough[k] = np.clip(st[2]+hue[k]*.2, .2, 1); chip, halo, scr, rust = (q*~k for q in (chip, halo, scr, rust)); grime = np.where(k, grime*look.get('sooty', .6), grime)
     if 'lamprough' in look: rough[is_['lamp']] = look['lamprough']
     stain = [(np.clip(ss(1.15, .3, np.linalg.norm((real-np.array(o, 'f4'))/np.array(q, 'f4'), axis=1)+(blot-.5)*1.3+(streak-.5)*.5)*a*(is_['paint'] | is_['lamp'] & (not look.get('cleanlamp'))), 0, 1), lin(*col)) for o, q, col, a in look.get('stains', ())]
     front = np.abs(N[:, 0]) > .75; weave = np.zeros_like(x)
@@ -100,6 +105,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     save(spread(full(np.stack([aom, np.clip(r, .08, 1), np.clip(m, 0, 1)], 1), 0)), name+'_orm.png')
     # height in game units: paint film, chips, scratches, cast grain
     h = (grain-.5)*np.where(is_['dark'], .018, np.where(is_['rubber'], .012, .006))+(fine-.5)*.02*painted - chip*.045 - scr*.02 + rust*(fine-.5)*.09*painted - ss(.60, .8, blot)*.05*painted + weave*.035*zoom
+    if 'stone' in look: h = h*~is_['paint']+lay*st[3]*zoom
     P = real; x, y, z = P.T; H = spread(full(h/zoom, 0)); px = np.median(np.linalg.norm(np.diff(L('pos'), axis=1)[ok[:, 1:] & ok[:, :-1]], axis=1)); print('INFO', name, 'units per texel %.4f' % px)
     dc = np.zeros_like(H); dr = np.zeros_like(H); dc[:, 1:-1] = (H[:, 2:]-H[:, :-2])/2/px; dr[1:-1] = (H[2:]-H[:-2])/2/px
     n = np.stack([-dc, -dr, np.ones_like(H)], -1); n[..., :2] = np.clip(n[..., :2]*.8, -.9, .9); n /= np.linalg.norm(n, axis=-1, keepdims=True); save(n*.5+.5, name+'_n.png')   # green points down the image, as the engine reads it
@@ -109,11 +115,15 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
         if wrap: rad = float(side[1:]); run = rad*np.arctan2(-x, y); up = z if rad > 0 else -z; face = np.where(np.hypot(x, y) > abs(rad)-.6, (N[:, 0]*x+N[:, 1]*y)/np.maximum(np.hypot(x, y), 1e-3), 0)   # '@radius' = round the outside of an upright cylinder, 'at' measured along the curve from +y; '@-radius' = the same turned upside down, 'at' and z as on the turned part
         on = painted | is_['lamp']*(k == 2 or 'print' in look); f = ImageFont.truetype(FONT, 160); b = f.getbbox(text); im = Image.new('L', (b[2]-b[0]+8, b[3]-b[1]+8)); ImageDraw.Draw(im).text((4-b[0], 4-b[1]), text, font=f, fill=255)
         a = np.asarray(im).astype('f4')/255; px_ = high/im.height; u = (run-at)/px_*1.12+im.width/2; w = (zc-up)/px_+im.height/2; inb = (face > .8) & (u > 0) & (u < im.width-1) & (w > 0) & (w < im.height-1) & on & (~is_['accent'] | ('print' in look)); m_ = np.zeros_like(x); m_[inb] = a[w[inb].astype(int), u[inb].astype(int)]; prints.append((m_, lin(*colour)))
+    warm = 0   # wax lit through by its flame: (centre, reach, light)
+    if 'warm' in look: o, reach, light = look['warm']; warm = (np.exp(-(np.linalg.norm(real-np.array(o, 'f4'), axis=1)/reach)**2)*(.75+.5*mid_n)*is_['paint'])[:, None]*np.array(light, 'f4')
     shade = np.ones_like(base)   # lettering on a lit plate stays dark against the light
     for m_, colour in prints: shade = mix(shade, np.broadcast_to(np.minimum(colour*2, 1), shade.shape).copy(), m_)
-    save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*lampglow*shade+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
+    save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*lampglow*shade+warm+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
     for v in variants:
         c = base.copy(); pc = lin(*paint[v]); k = is_['paint']; c[k] = pc if zones is None else zones(v, real[k], pc)   # zones(variant, points, paint colour): several paint areas on one part, linear colours
+        if 'stone' in look:
+            for m_, col in ((-hue*(.6 if wax else 2), st[0]), (hue*(.6 if wax else 2), st[1])): c = mix(c, np.broadcast_to(lin(*col), c.shape).copy(), np.clip(m_, 0, 1)*is_['paint'])
         if isinstance(frame, dict): c[is_['frame']] = lin(*frame[v])
         if isinstance(look.get('accent'), dict): c[is_['accent']] = lin(*look['accent'][v])
         lite = pc*.35+lin(150, 150, 146)*.4 if v else pc*.38
