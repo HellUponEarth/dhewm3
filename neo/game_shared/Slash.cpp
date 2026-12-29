@@ -68,24 +68,6 @@ static const float	FLESH_SAG		= 0.32f;	// radians a flap hangs down by its weigh
 
 /*
 ====================
-TurnMatrix
-
-	Turns a point to the right around the axis: p * mat
-====================
-*/
-static idMat3 TurnMatrix( const idVec3 &axis, float angle ) {
-	const float c = idMath::Cos( angle ), s = idMath::Sin( angle );
-	idMat3 mat;
-	for ( int i = 0; i < 3; i++ ) {
-		idVec3 unit( 0.0f, 0.0f, 0.0f );
-		unit[i] = 1.0f;
-		mat[i] = unit * c + axis.Cross( unit ) * s + axis * ( axis[i] * ( 1.0f - c ) );
-	}
-	return mat;
-}
-
-/*
-====================
 idTearManager::FindBody
 ====================
 */

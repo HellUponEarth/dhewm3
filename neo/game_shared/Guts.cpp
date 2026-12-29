@@ -344,46 +344,8 @@ idGutStrand::Wound
 ====================
 */
 bool idGutStrand::Wound( idVec3 &wound ) {
-	idEntity *ent = body.GetEntity();
-	if ( !ent || ent->IsHidden() || !ent->IsType( idAnimatedEntity::Type ) ||
-		tearManager.IsCutOff( static_cast<idAnimatedEntity *>( ent ), joint ) ) {
-		return false;
-	}
-	idVec3 origin;
-	idMat3 axis;
-	if ( !static_cast<idAnimatedEntity *>( ent )->GetJointWorldTransform( joint, gameLocal.time, origin, axis ) ) {
-		return false;
-	}
-	wound = origin + local * axis;
-	// teleported
-	return ( wound - nodes[0] ).LengthSqr() < Square( 96.0f );
-}
-
-/*
-====================
-idGutStrand::Collide
-
-	Moves a point through the level with one slide along what it hits. It lies still sooner than it slides: wet
-	guts stick.
-====================
-*/
-void idGutStrand::Collide( const idVec3 &from, idVec3 &to ) {
-	idBounds box( vec3_origin );
-	box.ExpandSelf( GUT_RADIUS );
-	trace_t trace;
-	gameLocal.clip.TraceBounds( trace, from, to, box, CONTENTS_SOLID, this );
-	if ( trace.fraction >= 1.0f ) {
-		return;
-	}
-	idVec3 rest = to - trace.endpos;
-	rest -= trace.c.normal * ( rest * trace.c.normal );
-	const idVec3 start = trace.endpos;
-	to = start;
-	rest *= 0.6f;
-	if ( rest.LengthSqr() > Square( 0.02f ) ) {
-		gameLocal.clip.TraceBounds( trace, start, start + rest, box, CONTENTS_SOLID, this );
-		to = trace.endpos;
-	}
+	// not when it was teleported
+	return tearManager.WoundOrigin( body.GetEntity(), joint, local, wound ) && ( wound - nodes[0] ).LengthSqr() < Square( 96.0f );
 }
 
 /*
@@ -490,7 +452,9 @@ void idGutStrand::Simulate( bool pinned, const idVec3 &wound ) {
 			if ( i > 0 && ( nodes[i] - nodes[i - 1] ).LengthSqr() > Square( GUT_LINK * 4.0f ) ) {
 				old[i] = nodes[i] = nodes[i - 1];
 			} else {
-				Collide( old[i], nodes[i] );
+				// it lies still sooner than it slides: wet guts stick
+				trace_t hit;
+				idTearManager::SlidePoint( this, old[i], nodes[i], GUT_RADIUS, 0.6f, hit );
 			}
 		}
 		const idVec3 move = nodes[i] - old[i];

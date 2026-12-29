@@ -468,17 +468,9 @@ idOrgan::Wound
 ====================
 */
 bool idOrgan::Wound( idVec3 &wound ) {
-	idEntity *ent = body.GetEntity();
-	if ( !ent || ent->IsHidden() || !ent->IsType( idAnimatedEntity::Type ) || ( ripTime && gameLocal.time > ripTime ) ||
-		tearManager.IsCutOff( static_cast<idAnimatedEntity *>( ent ), joint ) ) {
+	if ( ( ripTime && gameLocal.time > ripTime ) || !tearManager.WoundOrigin( body.GetEntity(), joint, local, wound ) ) {
 		return false;
 	}
-	idVec3 origin;
-	idMat3 axis;
-	if ( !static_cast<idAnimatedEntity *>( ent )->GetJointWorldTransform( joint, gameLocal.time, origin, axis ) ) {
-		return false;
-	}
-	wound = origin + local * axis;
 	float length = 0.0f;
 	for ( int i = numLump; i < numPoints - 1; i++ ) {
 		length += links[i] * scale;
@@ -495,25 +487,10 @@ idOrgan::Collide
 ====================
 */
 void idOrgan::Collide( int point, const idVec3 &from ) {
-	idVec3 &to = points[point];
-	idBounds box( vec3_origin );
-	box.ExpandSelf( Max( radius[point] * scale * Size() * 0.9f, 0.4f ) );
-	trace_t trace;
-	gameLocal.clip.TraceBounds( trace, from, to, box, CONTENTS_SOLID, this );
-	if ( trace.fraction >= 1.0f ) {
-		return;
-	}
-	if ( point < numLump && velocities[point] * trace.c.normal < -SLAP_SPEED ) {
-		goreSounds.Play( GORE_SPLAT, trace.endpos );
-	}
-	idVec3 slide = to - trace.endpos;
-	slide -= trace.c.normal * ( slide * trace.c.normal );
-	const idVec3 start = trace.endpos;
-	to = start;
-	slide *= 0.7f;
-	if ( slide.LengthSqr() > Square( 0.02f ) ) {
-		gameLocal.clip.TraceBounds( trace, start, start + slide, box, CONTENTS_SOLID, this );
-		to = trace.endpos;
+	trace_t hit;
+	const float size = Max( radius[point] * scale * Size() * 0.9f, 0.4f );
+	if ( idTearManager::SlidePoint( this, from, points[point], size, 0.7f, hit ) && point < numLump && velocities[point] * hit.c.normal < -SLAP_SPEED ) {
+		goreSounds.Play( GORE_SPLAT, hit.endpos );
 	}
 }
 
@@ -531,19 +508,6 @@ float idOrgan::Size( void ) const {
 		size *= 1.0f + ( DEFLATED - 1.0f ) * idMath::ClampFloat( 0.0f, 1.0f, ( float )( age - SQUEEZE_TIME ) / DEFLATE_TIME );
 	}
 	return size;
-}
-
-/*
-====================
-Rotate
-====================
-*/
-static void Rotate( idMat3 &axis, const idVec3 &around, float angle ) {
-	const float c = idMath::Cos( angle );
-	const float s = idMath::Sin( angle );
-	for ( int k = 0; k < 3; k++ ) {
-		axis[k] = axis[k] * c + around.Cross( axis[k] ) * s + around * ( ( around * axis[k] ) * ( 1.0f - c ) );
-	}
 }
 
 /*
@@ -585,7 +549,7 @@ void idOrgan::KeepShape( float size, float stiffness ) {
 		if ( angle < 1e-5f ) {
 			break;
 		}
-		Rotate( turn, way, angle );
+		turn *= idTearManager::TurnMatrix( way, angle );
 	}
 	turn.OrthoNormalizeSelf();
 	turned = turn.ToQuat();
@@ -697,7 +661,7 @@ void idOrgan::Pose( void ) {
 				idVec3 around = from.Cross( to );
 				const float s = around.Normalize();
 				if ( s > 0.0001f ) {
-					Rotate( axis, around, idMath::ATan( s, from * to ) );
+					axis *= idTearManager::TurnMatrix( around, idMath::ATan( s, from * to ) );
 				}
 			}
 		} else if ( type == TYPE_HEART && i < numLump && gameLocal.time < startTime + BEAT_TIME ) {

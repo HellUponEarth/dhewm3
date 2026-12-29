@@ -445,22 +445,6 @@ void idTearManager::TrimNeck( idAnimatedEntity *head ) {
 
 /*
 ====================
-Turn
-
-	Right handed: v * matrix
-====================
-*/
-static idMat3 Turn( const idVec3 &axis, float angle ) {
-	const float s = idMath::Sin( angle ), c = idMath::Cos( angle );
-	idMat3 mat;
-	for ( int i = 0; i < 3; i++ ) {
-		mat[i] = mat3_identity[i] * c + axis.Cross( mat3_identity[i] ) * s + axis * ( axis[i] * ( 1.0f - c ) );
-	}
-	return mat;
-}
-
-/*
-====================
 idTearManager::HurtJaw
 ====================
 */
@@ -582,7 +566,7 @@ void idTearManager::MoveJaws( void ) {
 		}
 		push.Truncate( 2500.0f );
 		const idVec3 hinge = jaw.hinge * frame;
-		const idVec3 arm = jaw.chin * Turn( jaw.hinge, jaw.angle ) * frame;
+		const idVec3 arm = jaw.chin * TurnMatrix( jaw.hinge, jaw.angle ) * frame;
 		const float length = Max( arm.Length(), 3.0f );
 		const float weight = gameLocal.GetGravity().Length() / length;
 		// what is left of the muscles holds the jaw at about 50 degrees when the head is upright
@@ -597,7 +581,7 @@ void idTearManager::MoveJaws( void ) {
 		}
 		jaw.still = !moved && idMath::Fabs( jaw.angle - old ) < 0.001f ? jaw.still + 1 : 0;
 		if ( first || jaw.angle != old ) {
-			ent->animator.SetJointAxis( jaw.joint, JOINTMOD_LOCAL, Turn( jaw.hinge, jaw.angle ) * Turn( jaw.front, jaw.tilt * ( 0.4f + 0.6f * jaw.angle / JAW_MAX ) ) );
+			ent->animator.SetJointAxis( jaw.joint, JOINTMOD_LOCAL, TurnMatrix( jaw.hinge, jaw.angle ) * TurnMatrix( jaw.front, jaw.tilt * ( 0.4f + 0.6f * jaw.angle / JAW_MAX ) ) );
 			ent->UpdateVisuals();
 		}
 	}

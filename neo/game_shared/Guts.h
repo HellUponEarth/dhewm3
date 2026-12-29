@@ -73,7 +73,6 @@ private:
 	bool					FindJoints( void );
 	bool					Wound( idVec3 &wound );
 	void					Simulate( bool pinned, const idVec3 &wound );
-	void					Collide( const idVec3 &from, idVec3 &to );
 	void					Pose( void );
 };
 

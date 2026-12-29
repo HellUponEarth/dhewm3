@@ -88,6 +88,12 @@ public:
 	void				Damaged( idActor *actor, idEntity *attacker, const idVec3 &dir, int damage, int location );
 	// joint went with a part that came off
 	bool				IsCutOff( idAnimatedEntity *ent, jointHandle_t joint ) const;
+	// where a point in the space of a joint is now, for what hangs from it. False when the body or that part of it is gone.
+	bool				WoundOrigin( idEntity *ent, jointHandle_t joint, const idVec3 &local, idVec3 &origin ) const;
+	// moves a point of something soft through the level, with one slide along what it hits. True when hit is what it touched.
+	static bool			SlidePoint( const idEntity *self, const idVec3 &from, idVec3 &to, float radius, float slide, trace_t &hit );
+	// the right handed turn around an axis, in radians: point * matrix
+	static idMat3		TurnMatrix( const idVec3 &axis, float angle );
 
 	// tearTest: damage where the player looks, or anywhere on target. amount 1 = tears flesh off, 2 = breaks the bone, -1 = shotgun blast
 	void				Test( idEntity *target, float amount, const char *jointName, const char *damageDefName );

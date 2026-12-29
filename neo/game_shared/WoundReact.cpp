@@ -63,13 +63,7 @@ static idMat3 Between( const idVec3 &from, const idVec3 &to, float part = 1.0f )
 	if ( s < 1e-4f ) {
 		return mat3_identity;		// also when they are opposite: there is no short way
 	}
-	const float angle = idMath::ATan( s, a * b ) * part;
-	const float sine = idMath::Sin( angle ), cosine = idMath::Cos( angle );
-	idMat3 mat;
-	for ( int i = 0; i < 3; i++ ) {
-		mat[i] = mat3_identity[i] * cosine + axis.Cross( mat3_identity[i] ) * sine + axis * ( axis[i] * ( 1.0f - cosine ) );
-	}
-	return mat;
+	return idTearManager::TurnMatrix( axis, idMath::ATan( s, a * b ) * part );
 }
 
 /*
@@ -678,11 +672,14 @@ Elbow
 */
 static idVec3 Elbow( const idVec3 &shoulder, const idVec3 &end, const idVec3 &pole, float len0, float len1 ) {
 	idVec3 way = end - shoulder;
-	const float reach = idMath::ClampFloat( idMath::Fabs( len0 - len1 ) + 0.5f, ( len0 + len1 ) * 0.985f, way.Normalize() );
-	idVec3 bend = pole - way * ( pole * way );
-	bend.Normalize();
-	const float along = ( reach * reach + len0 * len0 - len1 * len1 ) / ( 2.0f * reach );
-	return shoulder + way * along + bend * idMath::Sqrt( Max( len0 * len0 - along * along, 0.0f ) );
+	const float dist = way.Normalize();
+	idVec3 elbow = shoulder + pole * len0;
+	if ( dist >= 0.01f ) {
+		// a distance the two bones can have, or idIK gives up
+		const float reach = idMath::ClampFloat( idMath::Fabs( len0 - len1 ) + 0.5f, ( len0 + len1 ) * 0.985f, dist );
+		idIK::SolveTwoBones( shoulder, shoulder + way * reach, pole, len0, len1, elbow );
+	}
+	return elbow;
 }
 
 /*

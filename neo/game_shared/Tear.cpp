@@ -878,6 +878,60 @@ void idTearManager::AddOutlet( idAnimatedEntity *ent, const idVec3 &start, const
 
 /*
 ====================
+idTearManager::WoundOrigin
+====================
+*/
+bool idTearManager::WoundOrigin( idEntity *ent, jointHandle_t joint, const idVec3 &local, idVec3 &origin ) const {
+	if ( !ent || ent->IsHidden() || !ent->IsType( idAnimatedEntity::Type ) ) {
+		return false;
+	}
+	idAnimatedEntity *body = static_cast<idAnimatedEntity *>( ent );
+	idVec3 jointOrigin;
+	idMat3 axis;
+	if ( IsCutOff( body, joint ) || !body->GetJointWorldTransform( joint, gameLocal.time, jointOrigin, axis ) ) {
+		return false;
+	}
+	origin = jointOrigin + local * axis;
+	return true;
+}
+
+/*
+====================
+idTearManager::SlidePoint
+====================
+*/
+bool idTearManager::SlidePoint( const idEntity *self, const idVec3 &from, idVec3 &to, float radius, float slide, trace_t &hit ) {
+	idBounds box( vec3_origin );
+	box.ExpandSelf( radius );
+	gameLocal.clip.TraceBounds( hit, from, to, box, CONTENTS_SOLID, self );
+	if ( hit.fraction >= 1.0f ) {
+		return false;
+	}
+	idVec3 rest = to - hit.endpos;
+	rest -= hit.c.normal * ( rest * hit.c.normal );
+	rest *= slide;
+	to = hit.endpos;
+	if ( rest.LengthSqr() > Square( 0.02f ) ) {
+		trace_t trace;
+		gameLocal.clip.TraceBounds( trace, hit.endpos, hit.endpos + rest, box, CONTENTS_SOLID, self );
+		to = trace.endpos;
+	}
+	return true;
+}
+
+/*
+====================
+idTearManager::TurnMatrix
+
+	idRotation turns the other way, and in degrees.
+====================
+*/
+idMat3 idTearManager::TurnMatrix( const idVec3 &axis, float angle ) {
+	return idRotation( vec3_origin, axis, -RAD2DEG( angle ) ).ToMat3();
+}
+
+/*
+====================
 idTearManager::Test
 ====================
 */

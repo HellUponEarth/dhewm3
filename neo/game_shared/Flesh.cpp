@@ -660,26 +660,14 @@ idTornFlesh::Collide
 ====================
 */
 void idTornFlesh::Collide( const idVec3 &from, idVec3 &to ) {
-	idBounds box( vec3_origin );
-	box.ExpandSelf( FLESH_RADIUS );
-	trace_t trace;
-	gameLocal.clip.TraceBounds( trace, from, to, box, CONTENTS_SOLID, this );
-	if ( trace.fraction >= 1.0f ) {
+	trace_t hit;
+	if ( !idTearManager::SlidePoint( this, from, to, FLESH_RADIUS, 0.5f, hit ) ) {
 		return;
 	}
-	idEntity *other = gameLocal.entities[ trace.c.entityNum ];
-	if ( trace.c.entityNum != ENTITYNUM_WORLD && other ) {
+	idEntity *other = gameLocal.entities[ hit.c.entityNum ];
+	if ( hit.c.entityNum != ENTITYNUM_WORLD && other ) {
 		ground = other;
 		groundOrigin = other->GetPhysics()->GetOrigin();
-	}
-	idVec3 rest = to - trace.endpos;
-	rest -= trace.c.normal * ( rest * trace.c.normal );
-	to = trace.endpos;
-	rest *= 0.5f;
-	if ( rest.LengthSqr() > Square( 0.02f ) ) {
-		const idVec3 start = to;
-		gameLocal.clip.TraceBounds( trace, start, start + rest, box, CONTENTS_SOLID, this );
-		to = trace.endpos;
 	}
 }
 
