@@ -65,6 +65,38 @@ def z_sopanel21(v, P, c):
     for r in ((44, 648, 76, 692), (156, 648, 188, 692), (7, 726, 25, 754), (208, 726, 226, 754)): o[px(P, *r) & f] = lin(160, 158, 148)
     o[px(P, 44, 648, 76, 656) & f] = lin(*RED); o[px(P, 156, 648, 188, 658) & f] = lin(40, 80, 130); return o
 
+# ---- the first batch of base walls (base.py)
+def line(P, pts, w, s=4, h=128):
+    """1 along a painted polyline through drawing points"""
+    d = np.full(len(P), 1e9, 'f4')
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        a, b = np.array((ax/s, h-ay/s)), np.array((bx/s, h-by/s)); e = b-a; t = np.clip(((P[:, 1]-a[0])*e[0]+(P[:, 2]-a[1])*e[1])/(e@e), 0, 1); d = np.minimum(d, np.hypot(P[:, 1]-a[0]-t*e[0], P[:, 2]-a[1]-t*e[1]))
+    return (1-ss(w*.8, w*1.2, d))[:, None]
+def z_lfwall5(v, P, c):
+    if v == '_red': return full(c, P)
+    q = lambda *r: px(P, *r, s=4, h=256); o = full(c, P); f = P[:, 0] > -.4; w = c*1.75
+    o[q(650, 94, 952, 216) & f & (P[:, 1]*4+(256-P[:, 2])*4 < 1450)] = w; o[q(446, 545, 564, 666) & f] = w; o[q(598, 777, 814, 906) & f] = w; o[q(114, 436, 186, 570) & (P[:, 0] > .02)] = w
+    x = np.maximum(line(P, [(134, 520), (164, 556)], .9, 4, 256), line(P, [(164, 520), (134, 556)], .9, 4, 256)); o = np.where((x > .5) & q(114, 436, 186, 570)[:, None], lin(26, 26, 24), o); return o
+def z_lfwall13f(v, P, c):
+    o = full(c, P); m = 0
+    for y0, y1, up in ((26, 114, 0), (152, 244, 1), (274, 372, 0), (402, 500, 1)):
+        a, b = (y1, y0) if up else (y0, y1); m = np.maximum(m, line(P, [(118, b), (30 if y0 > 100 else 38, a), (206, a), (256, (a+b)/2), (306, a), (482 if y0 > 100 else 474, a), (394, b), (118, b)], .28))
+    return o+(lin(150, 108, 44)-o)*m*(.75 if v != '4' else .3)
+def z_lfwall15(v, P, c):
+    o = full(c, P); q = px(P, 19, 29, 237, 479, 4) & (P[:, 0] < .2); o[q] = lin(74, 74, 71); b = px(P, 38, 239, 218, 271, 4) & (P[:, 0] > -.1); o[b] = lin(66, 66, 63)
+    x = np.maximum(line(P, [(52, 245), (72, 265)], .9), line(P, [(72, 245), (52, 265)], .9)); return np.where((x > .5) & b[:, None], lin(168, 118, 44), o)
+def z_enwall12(v, P, c):
+    q = lambda *r: px(P, *r, s=4); o = full(c, P); f = P[:, 0] > -.42; l = lin(116, 114, 106)
+    for r in ((126, 18, 256, 214), (216, 122, 368, 228), (354, 18, 494, 156), (220, 228, 364, 352), (122, 400, 382, 492), (386, 356, 480, 496), (366, 294, 494, 356)): o[q(*r) & f] = l
+    return o
+def z_mcity1(v, P, c):
+    o = full(c, P); o[px(P, 366, 5, 432, 245, 4)] = c*.72; o[px(P, 14, 12, 350, 180, 4) & (P[:, 0] < -.3)] = c*.8; return o
+def z_tile(v, P, c):   # punched holes, staggered
+    o = full(c, P); y, z = P[:, 1]-32, P[:, 2]-32; i = np.round(z/1.0); y1 = y-np.where(i % 2 == 0, 0, 1.0); d = np.hypot(y1-np.round(y1/2)*2, z-i)
+    m = ((1-ss(.24, .4, d))*((np.abs(y) < 24.6) & (np.abs(z) < 24.6) & (P[:, 0] > -.8)))[:, None]; return o+(lin(14, 14, 15)-o)*m
+AL, PH = 'textures/alphalabs/', 'textures/phobos/'
+def grid(w, h, n=32): return [(1, y) for y in range(n, w, n)]+[(2, z) for z in range(n, h, n)]
+
 # colour of the picture's copies: name -> (pictures, paint, structure)
 # the pipe sets are often mirrored in the levels, so their labels read the same both ways
 BF = 'textures/base_floor/'
@@ -104,6 +136,21 @@ PANELS = {
     'girder4': dict(make=('beams', 'girder4'), size=(128, 32), cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([MC+'mchangar4'], (84, 80, 66), (120, 117, 108))}, rusty=3),
     'support5': dict(make=('beams', 'support5'), size=(128, 64), cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([MC+'mchangar5'], (88, 82, 68), (120, 116, 106))}, rusty=3),
     'post20': dict(make=('beams', 'post20'), size=(32, 128), looks={'': ([EN+'enwall20a'], (104, 62, 36), (82, 77, 70))}, rusty=3),
+    'lfwall5': dict(make=('base', 'lfwall5'), bare=0.6, size=(256, 256), cuts=grid(256, 256, 128), looks={'': ([BW+'lfwall5'], (78, 80, 74), (72, 72, 68)), '_red': ([BW+'lfwall5_red'], (84, 10, 9), (56, 40, 38))}, zones=z_lfwall5, rusty=1.8, decals=[('MIXOM', '+x', 128, 256-712/4, 7, (150, 150, 140))]),
+    'gotsilvercol1': dict(make=('base', 'gotsilvercol1'), bare=0.75, cuts=[(2, 64)], looks={'': (['textures/base_trim/gotsilvercol1'], (134, 135, 137), (62, 62, 64)), '_r': (['textures/base_trim/gotrustcol1'], (92, 82, 68), (64, 58, 50))}, rusty=1.8),
+    'enwall19': dict(make=('base', 'enwall19'), bare=0.25, size=(128, 128), cuts=grid(128, 128, 64), rusty=3, looks={'': ([EN+'enwall19d'], (100, 87, 60), (80, 76, 66)), 'b': ([EN+'enwall19b'], (92, 85, 78), (80, 76, 66)), 'a': ([EN+'enwall19a'], (54, 60, 70), (76, 73, 66)), 'c': ([EN+'enwall19c'], (96, 50, 28), (78, 74, 66)),
+        'f': ([EN+'enwall19f'], (142, 124, 98), (84, 78, 66)), '_s': ([BW+'stepanel5'], (186, 189, 182), (128, 130, 132))}),
+    'lfwall13g': dict(make=('base', 'lfwall13g'), bare=0.55, size=(128, 128), cuts=grid(128, 128, 64), rusty=1.8, looks={'': ([BW+'lfwall13g3'], (82, 85, 82), (70, 72, 72)), '_al': ([AL+'a_lfwall13g4'], (30, 52, 66), (62, 68, 72)), '4': ([BW+'lfwall13g4', PH+'pj_lfwall13g4'], (62, 70, 76), (66, 70, 74))}),
+    'lfwall13f': dict(make=('base', 'lfwall13f'), bare=0.35, size=(128, 128), cuts=grid(128, 128, 64), rusty=2, zones=z_lfwall13f, looks={'': ([BW+'lfwall13f3', PH+'pj_lfwall13f3'], (64, 71, 77), (66, 70, 74)), '_al': ([AL+'a_lfwall13f3'], (30, 50, 61), (62, 68, 72)), '4': ([BW+'lfwall13f4'], (56, 48, 44), (62, 58, 54)), '2': ([BW+'lfwall13f2'], (114, 64, 38), (74, 68, 62))},
+        decals=[('▲ ! ▲', '+x', 8, 128-108/4, 1.7, (170, 110, 40)), ('▲ ! ▲', '+x', 120, 128-108/4, 1.7, RED)]),
+    'lfwall2': dict(make=('base', 'lfwall2'), bare=0.55, cuts=[(2, 64)], looks={'': ([BW+'lfwall2'], (88, 93, 89), (66, 68, 68)), '_d': ([BW+'lfwall2dirt'], (68, 69, 62), (58, 57, 52))}, rusty=2),
+    'mcity1': dict(make=('base', 'mcity1'), bare=0.15, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([MC+'mcity1a'], (88, 64, 55), (70, 66, 62)), '_o': ([MC+'mcity1'], (84, 40, 22), (70, 66, 62))}, zones=z_mcity1, rusty=3, decals=[('MIXOM', '+x', 40, 128-54/4, 7, T)]),
+    'enwall12': dict(make=('base', 'enwall12'), bare=0.45, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([EN+'enwall12'], (78, 74, 60), (84, 80, 68))}, zones=z_enwall12, rusty=2),
+    'lfwall15': dict(make=('base', 'lfwall15'), bare=0.5, cuts=[(2, 64)], looks={'': ([BW+'lfwall15a'], (80, 82, 80), (82, 82, 80)), '_o': ([BW+'lfwall15'], (112, 60, 32), (82, 82, 80))}, zones=z_lfwall15, rusty=2, decals=[('TO OPEN', '+x', 42.5, 128-250/4, 2.0, (168, 118, 44)), ('LIFT HANDLE', '+x', 42.5, 128-262/4, 2.0, (168, 118, 44))]),
+    'ribs': dict(make=('base', 'ribs'), bare=0.45, size=(128, 128), cuts=[], looks={'': ([BW+'a_rib_panel_04_fin'], (76, 69, 60), (80, 76, 70))}, rusty=3),
+    'r2panel2': dict(make=('base', 'r2panel2'), bare=0.5, cuts=[(2, 64)], looks={'': ([BW+'a_r2panel2_03'], (106, 91, 83), (94, 70, 54))}, rusty=3),
+    'coffer': dict(make=('base', 'coffer'), bare=0.35, size=(64, 64), res=1024, ceiling=True, cuts=[(1, 32)], looks={'': ([BF+'ghoceiling1'], (108, 108, 112), (62, 66, 68)), '_r': ([BF+'a_ghoceiling1_05', BF+'a_ghoceiling1_04'], (108, 92, 84), (98, 78, 66))}, rusty=2),
+    'tile': dict(make=('base', 'tile'), bare=0.4, size=(64, 64), res=1024, ceiling=True, cuts=[(1, 32)], looks={'': ([BF+'stetile4'], (158, 158, 160), (102, 103, 106))}, zones=z_tile, rusty=1.2),
     'edge3': dict(make=('beams', 'edge3'), size=(128, 8), res=1024, cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([MC+'mchangar3'], (206, 122, 62), (120, 112, 100))}, rusty=2.4)}
 # treads of stairs in five sizes, the engine takes the one that fits (keyword "step"). They need their own file: an engine
 # without that keyword would take them for walls. The same goes for the ceilings, whose pictures are on many floors too.
@@ -114,7 +161,7 @@ for w, d in ((56, 12), (76, 12), (64, 16), (96, 16), (128, 16)):
 props.PROPS.clear()
 for n, p in PANELS.items():
     p.setdefault('size', (64, 128)); w, h = p['size']; L = p['looks']
-    props.PROPS[n] = dict(path='models/mapobjects/d3r/%s.lwo' % n, make=p.get('make', ('walls', n)), size=p.get('res', 2048), rusty=p['rusty'], solid=[((-1, 1, 1), (0, 2, 2))], cuts=p.get('cuts', [(2, h*.25), (2, h*.5), (2, h*.75)]), old=None, zones=p.get('zones'),
+    props.PROPS[n] = dict(path='models/mapobjects/d3r/%s.lwo' % n, make=p.get('make', ('walls', n)), size=p.get('res', 2048), rusty=p['rusty'], solid=[((-1, 1, 1), (0, 2, 2))], cuts=p.get('cuts', [(2, h*.25), (2, h*.5), (2, h*.75)]), old=None, zones=p.get('zones'), look=dict(stain=p.get('stain', .4), **({'bare': p['bare']} if 'bare' in p else {})) if 'bare' in p else None, tile=tuple(map(int, p['size'])) if p.get('make', ' ')[0] == 'base' else None,
         skins={v: 'skins/d3r/'+n+v if v else None for v in L}, paint={v: l[1] for v, l in L.items()}, frame={v: l[2] for v, l in L.items()}, decals=p.get('decals', []))
 
 def decls():
