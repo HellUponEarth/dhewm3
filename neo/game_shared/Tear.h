@@ -372,6 +372,7 @@ private:
 	bool				KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle_t joint );
 	void				MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts, bool pulls );
 	void				Pull( const idVec3 &eye, const idMat3 &view, bool pulls );
+	static void			InitTearTask( tearTask_t &task, const tearHit_t &hit, float radius, bool off, float force );
 	static void			SetLooks( idModelCarver *carver );
 	static int			LookOf( const idEntity *ent, int kind );
 	static float		FlowOf( int look );

@@ -1413,7 +1413,6 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 	if ( dir.Normalize() < 0.1f ) {
 		return;
 	}
-	tearTask_t task;
 	InitTearTask( task, hit, radius, off && tears, force );
 	carveOp_t &op = task.op;
 	op.hole.noise = 0.2f;
