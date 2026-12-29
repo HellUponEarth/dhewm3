@@ -111,6 +111,7 @@ public:
 	virtual void			ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material );
 	virtual void			ProjectDryingOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime );	// Code Modification - Blood Tracks
 	virtual void			ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id );	// Code Modification - Blood On Bodies
+	virtual bool			ProjectPool( const idVec3 &origin, const idVec3 &normal, const float radius, const float depth, const idMaterial *material, const int startTime, const int id );	// Code Modification - Blood On Bodies
 	virtual void			RemoveDecals( qhandle_t entityHandle );
 
 	virtual void			SetRenderView( const renderView_t *renderView );

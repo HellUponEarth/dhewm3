@@ -66,6 +66,8 @@ const uint32_t DECAL_DRIES			= 1 << 10;	// DECAL_BODY that does fade by the deca
 const uint32_t DECAL_WEAPON			= 1 << 11;	// on the player's gun, whose depth isn't the real one
 const uint32_t DECAL_SOAKED			= 1 << 12;	// blood in the cloth of a body; the shader makes the shape
 const uint32_t DECAL_BEAD			= 1 << 13;	// a drop on it
+const uint32_t DECAL_PATCH			= 1 << 14;	// with DECAL_SOAKED: a large one around a wound
+const uint32_t DECAL_POOL			= 1 << 15;	// blood on the floor; the shader makes the shape
 const uint32_t DECAL_FREE			= 0xffffffff;	// this slot has no decal
 
 // what a pixel needs, 64 bytes. Mirrored in shaders/decals_common.glsl.
@@ -145,6 +147,9 @@ public:
 
 	// The same for the skin around one point, without a trace. inward: into the body. shape and id: see idRenderWorld::ProjectSkinOverlay()
 	bool				AddToSkin( idRenderEntityLocal *def, const idPlane axis[2], const idMaterial *material, const idVec3 &point, const idVec3 &inward, int joint, int shape, int id );
+
+	// A pool on the level that takes the place of the one with the same id. See idRenderWorld::ProjectPool()
+	bool				AddPool( const idRenderWorldLocal *world, const idVec3 &origin, const idVec3 &normal, float radius, float depth, const idMaterial *material, int startTime, int id );
 
 	void				Expire( int decalId );
 	void				RemoveFromEntity( int entity, bool body );

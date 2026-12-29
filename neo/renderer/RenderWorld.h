@@ -499,13 +499,17 @@ public:
 	typedef enum {
 		SKIN_PICTURE,		// the material's own
 		SKIN_SOAKED,		// blood in the cloth: a soft oval as large as the axes say, the weave stays visible
-		SKIN_BEAD			// a glossy drop, t down
+		SKIN_BEAD,			// a glossy drop, t down
+		SKIN_PATCH			// SKIN_SOAKED with an uneven outline, for the large patch around a wound
 	} skinShape_t;
 	// An overlay for the skin around one point only, where the game has traced already.
 	// ProjectOverlay goes through the whole body and stains the back as well. Point, normal (out of the body) and axes are in
 	// the entity's space. id: not 0 = takes the place of the one that had this id before, for blood that runs.
 	// Appended last so the vtable order is unchanged.
 	virtual void			ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id ) = 0;
+	// A pool of blood on the floor of the level. Calling it again with the same id and a larger radius makes it spread.
+	// Returns false when the renderer can't do that ( r_decalVolumes 0 ).
+	virtual bool			ProjectPool( const idVec3 &origin, const idVec3 &normal, const float radius, const float depth, const idMaterial *material, const int startTime, const int id ) = 0;
 	// End of Code Modification - Blood On Bodies
 };
 
