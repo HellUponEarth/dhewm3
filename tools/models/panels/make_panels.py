@@ -151,6 +151,9 @@ PANELS = {
     'r2panel2': dict(make=('base', 'r2panel2'), bare=0.5, cuts=[(2, 64)], looks={'': ([BW+'a_r2panel2_03'], (106, 91, 83), (94, 70, 54))}, rusty=3),
     'coffer': dict(make=('base', 'coffer'), bare=0.35, size=(64, 64), res=1024, ceiling=True, cuts=[(1, 32)], looks={'': ([BF+'ghoceiling1'], (108, 108, 112), (62, 66, 68)), '_r': ([BF+'a_ghoceiling1_05', BF+'a_ghoceiling1_04'], (108, 92, 84), (98, 78, 66))}, rusty=2),
     'tile': dict(make=('base', 'tile'), bare=0.4, size=(64, 64), res=1024, ceiling=True, cuts=[(1, 32)], looks={'': ([BF+'stetile4'], (158, 158, 160), (102, 103, 106))}, zones=z_tile, rusty=1.2),
+    'gotcgate2': dict(make=('base2', 'gotcgate2'), bare=0.5, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BW+'gotcgate2'], (56, 52, 47), (46, 42, 37))}, rusty=3),
+    'skpanel20': dict(make=('base2', 'skpanel20'), bare=0.45, size=(128, 64), cuts=grid(128, 64, 64), looks={'': ([BW+'skpanel20d'], (50, 51, 49), (52, 49, 40)), '_l': ([BW+'skpanel20'], (92, 97, 96), (92, 94, 92))}, rusty=3),
+    'gotendo1': dict(make=('base2', 'gotendo1'), bare=0.5, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BW+'gotendo1dirt'], (46, 38, 28), (62, 38, 21)), '_g': ([BW+'gotendo1'], (50, 47, 43), (46, 42, 37))}, rusty=3),
     'edge3': dict(make=('beams', 'edge3'), size=(128, 8), res=1024, cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([MC+'mchangar3'], (206, 122, 62), (120, 112, 100))}, rusty=2.4)}
 # treads of stairs in five sizes, the engine takes the one that fits (keyword "step"). They need their own file: an engine
 # without that keyword would take them for walls. The same goes for the ceilings, whose pictures are on many floors too.
@@ -158,6 +161,11 @@ for w, d in ((56, 12), (76, 12), (64, 16), (96, 16), (128, 16)):
     PANELS['step%d' % w] = dict(make=('beams', 'step%d' % w), size=(w, d), res=2048 if w > 80 else 1024, step=True, cuts=[(1, w*.25), (1, w*.5), (1, w*.75)], rusty=3, looks={
         '': ([BW+'sopanel23'], (100, 104, 104), (112, 112, 108)), '_g': ([BF+'tecstairstepgrn'], (84, 92, 86), (106, 108, 102)),
         '_d': ([BF+'tecstairstepdirt'], (66, 63, 58), (84, 80, 72)), '_s': ([BF+'tecstairstep'], (88, 92, 96), (110, 110, 106))})
+import stone
+HE, CA = 'textures/hell/', 'textures/caves/'
+# brick and block walls, carved by stone.py
+for n, pictures in dict(cbrick2={'': [HE+'cbrick2']}, sbricks1={'': [CA+'sbricks1'], 'a': [CA+'sbricks1a'], '4': [CA+'sbricks4']}, sbricks2={'': [CA+'sbricks2'], 'a': [CA+'sbricks2a']}, sbricks3={'': [CA+'sbricks3']}).items():
+    PANELS[n] = dict(make=('stone', n), size=stone.STONE[n]['size'], rusty=0, looks={v: (m, None, None) for v, m in pictures.items()})
 props.PROPS.clear()
 for n, p in PANELS.items():
     p.setdefault('size', (64, 128)); w, h = p['size']; L = p['looks']
@@ -184,7 +192,7 @@ def placements(folder):
 
 def main():
     if len(sys.argv) < 2: sys.exit(__doc__)
-    if sys.argv[1] == '--step': return getattr(props, sys.argv[2])(sys.argv[3], int(sys.argv[4]))
+    if sys.argv[1] == '--step': return getattr(stone if sys.argv[3] in stone.STONE else props, sys.argv[2])(sys.argv[3], int(sys.argv[4]))
     work = os.path.abspath(sys.argv[1]); scale = sys.argv[2] if len(sys.argv) > 2 else '1'
     if work.startswith(os.path.dirname(HERE)): sys.exit('choose a work folder outside the repository')
     os.makedirs(work+'/mod/wallpanels', exist_ok=True); os.chdir(work)
