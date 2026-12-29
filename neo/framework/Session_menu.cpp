@@ -974,7 +974,10 @@ void idSessionLocal::HandleMainMenuCommands( const char *menuCommand ) {
 
 			if ( idStr::Icmp( vcmd, "restart" )  == 0) {
 				guiActive->HandleNamedEvent( "cvar write render" );
-				cmdSystem->BufferCommandText( CMD_EXEC_NOW, "vid_restart\n" );
+				// Code Modification - Menu Restarts: resolution and window mode change without taking the renderer down. A full
+				// restart loads every texture again and is suspected of crashing on a Windows PC (changing MSAA, December 2026).
+				cmdSystem->BufferCommandText( CMD_EXEC_NOW, "vid_restart auto\n" );
+				// End of Code Modification - Menu Restarts
 			}
 
 			continue;

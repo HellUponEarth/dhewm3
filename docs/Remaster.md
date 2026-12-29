@@ -239,6 +239,13 @@ change or the map loads.
 |---|---|---|---|
 | `g_ammoPickupScale` | 1 | 0.5 | ammo from pickups (boxes, clips on the floor, dropped by enemies); at least 1 |
 | `g_enemyDamageScale` | 1 | 2 | damage enemies do to the player, on top of the skill level's own scale, so harder skills stay harder |
+| `g_playerDamageScale` | 1 | - | damage of all the player's weapons (not on the last boss) |
+| `g_monsterHealthScale` | 1 | - | health of monsters that spawn from now on; bosses have `g_bossHealthScale`, friends are left alone |
+| `g_healthRegen` | 0 | - | health points per second, from 5 seconds after the last damage |
+| `g_unlimitedAmmo` | 0 | - | firing takes no ammo from the stock, reloading stays; not for the Soul Cube and the Artifact |
+| `g_unlimitedSprint` | 0 | - | running uses no stamina |
+| `g_runSpeedScale`, `g_jumpScale` | 1 | - | running speed and jump height |
+| `g_fallDamage` | 1 | - | 0 = no damage from landing |
 | `g_pistolDamageScale` | 1 | 1.5 | pistol damage |
 | `g_headshotScale` | 1 | 2 | damage of the player's hits on an enemy's `head` damage zone (singleplayer) |
 | `g_oneHeadshotKill` | 1 | 1 | (was `g_headshotKill`, which old configs keep off) one head hit by the player kills a human enemy at once: entity defs whose name starts with a prefix in `g_headshotKillClasses` (`monster_zombie monster_zsec`), never imps or demons; a def can set `"headshot_kill" "0"`/`"1"` |

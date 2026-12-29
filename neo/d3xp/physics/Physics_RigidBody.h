@@ -168,7 +168,10 @@ public:
 private:
 	int						joltBody;
 	idList<physContact_t>	joltContacts;
+	float					joltStillTime;				// seconds it hardly moved
+	idVec3					joltGravity;				// Jolt's body has this
 	void					JoltDestroyBody( void );
+	void					JoltPushRules( void );
 	void					JoltPushTransform( void );
 	void					JoltPushVelocity( void );
 	bool					JoltEvaluate( float timeStep );
