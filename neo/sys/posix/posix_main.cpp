@@ -48,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/sys_local.h"
 
 #include "sys/posix/posix_public.h"
+#include "sys/OldLogs.h"	// Code Modification - Slow Frame Log
 
 // SDL.h for clipboard:
 #include "sys/sys_sdl.h"
@@ -847,6 +848,7 @@ void Posix_InitSignalHandlers( void )
 		}
 		struct stat buf;
 		if(stat(logFileName, &buf) == 0) {
+			OldLogs_Keep( logPath, "dhewm3log.txt" );	// Code Modification - Slow Frame Log
 			// logfile exists, rename to dhewm3log-old.txt
 			char oldLogFileName[PATH_MAX] = {};
 			if((size_t)snprintf(oldLogFileName, sizeof(oldLogFileName), "%s/dhewm3log-old.txt", logPath) < sizeof(logFileName))

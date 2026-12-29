@@ -29,3 +29,11 @@ While a game runs slower than `com_slowLogFps` (50), it writes a block that star
 game logic and tics per frame, building the view, recording, the waits for the graphics card and the display, and the most
 expensive passes on the graphics card. No command is needed. The extra timers on the graphics card only run during the 40 frames
 that are logged. `com_slowLog 0` turns it off.
+
+- A single frame of 100 ms or more gets a line that starts with `stop:`, with the position and the first file that was opened
+  during it.
+- A line that starts with `level:` comes every minute and when a level ends: time played, average, and the share of slow seconds.
+- **All sessions are kept.** `dhewm3log.txt` starts anew with every start of the game, so the finished one is copied to
+  `logs/<date>_<time>.txt` beside it first. The newest 200 stay.
+- `python3 tools/perf/playthrough.py "<folder of the saved games>"` reads them all and lists the worst spots of each level, with
+  what limited the frame rate there.
