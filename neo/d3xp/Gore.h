@@ -72,7 +72,8 @@ public:
 	// what the 3D blood leaves behind ( idBloodFluid )
 	void				FluidStain( const idVec3 &pos, const idVec3 &normal, float size, bloodKind_t kind );
 	// a wound soaks what is around it, and its blood runs down the skin and the clothes. out: away from the body
-	void				BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3 &out, float flow, bloodKind_t kind );
+	// seconds: how long it bleeds
+	void				BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3 &out, float flow, bloodKind_t kind, float seconds = 14.0f );
 	void				FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir, bloodKind_t kind );
 
 private:
@@ -107,10 +108,47 @@ private:
 		int				nextTime;
 	} goreTrail_t;
 
+	// The patch of blood around a wound. It grows for as long as the wound bleeds, lets drops run down from it and feeds
+	// the pool on the floor below. Kept in the space of the joint like a trail.
+	typedef struct {
+		idEntityPtr<idEntity> ent;
+		jointHandle_t	joint;
+		idVec3			pos;
+		idVec3			normal;
+		idVec3			down;		// when it began: a body that falls doesn't turn its stains
+		int				id;
+		float			width;		// now, as drawn, and in the end
+		float			drawn;
+		float			most;
+		float			tall;		// length / width
+		int				startTime;
+		int				endTime;
+		int				trails;		// still to come
+		int				nextTrail;
+		int				nextTime;
+		float			owed;		// blood for the floor that is still too little for a drop
+		bloodKind_t		kind;
+	} goreSoak_t;
+
+	typedef struct {
+		idVec3			pos;
+		idVec3			normal;
+		int				id;
+		float			blood;		// square of the radius that all of it takes up
+		float			radius;		// now; it follows slowly
+		float			drawn;
+		float			checked;	// up to where there is floor on all sides
+		float			limit;
+		bloodKind_t		kind;
+	} gorePool_t;
+
 	idRandom			rnd;
 	int					decalsThisFrame;
 	idList<goreRun_t>	runs;		// g_bodyBlood 0
 	idList<goreTrail_t>	trails;
+	idList<goreSoak_t>	soaks;
+	idList<gorePool_t>	pools;
+	int					lastThinkTime;
 	int					lastSkinId;
 	int					lastEntryTime;	// of the last shot that went through a body
 
@@ -120,6 +158,11 @@ private:
 	bool				AddBodyTrail( idEntity *ent, const idVec3 &from, const idVec3 &to, float width, float length, int delay, bloodKind_t kind );
 	bool				StepTrail( goreTrail_t &trail );
 	void				ThinkTrails( void );
+	void				AddSoak( idEntity *ent, const modelTrace_t &tr, float flow, float seconds, int numTrails, bloodKind_t kind );
+	bool				ThinkSoak( goreSoak_t &soak );
+	void				ThinkSoaks( void );
+	bool				FeedPool( const idVec3 &above, float &blood, bloodKind_t kind );
+	void				ThinkPools( float dt );
 };
 
 extern idGoreManager	goreManager;

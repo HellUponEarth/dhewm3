@@ -53,10 +53,14 @@ the console.
 | `g_bloodFluidStepTime` | 10 | the same for `r_vkBloodFluid 0`: ms a step may take on the processor's threads |
 | `g_bloodFluidJets` | 1 | strength of the pulsing sprays out of wounds; 0 = wounds only pour. Up to 4 per body and 12 in all, the newest wounds first |
 | `g_bloodFluidWeaken` | 1 | a wound's spurts start strong and each one is weaker, until it only drips; higher = sooner, 0 = about the same force all the time |
-| `g_bloodFluidReach` | 18 | how far a wound spurts, in units (18 = a pair of shoulders); 0 = across the room, as before. Only bodies blown apart by a rocket still throw blood far |
-| `g_bloodArteries` | 1 | a hit in the throat, an armpit or the groin opens an artery: it sprays far and in all directions, whatever the reach; 0 = like any other wound (`idBloodFluid::HitsArtery`, found from the joints of the skeleton) |
-| `g_bloodExitWounds` | 1 | bullets and shotgun pellets go through a body: the blood, arteries included, spurts out where they leave it, and the cloth where they went in is only soaked (`idTearManager::FindExit`); 0 = it spurts where they hit |
+| `g_bloodWoundSpeed` | 0.3 | metres per second at which blood wells out of a wound; it runs down the body, and nothing but arteries and bodies blown apart by explosives throws blood. 0 = every wound spurts, as before |
+| `g_bloodArterySpeed` | 1.75 | metres per second of an artery's hardest spurts, in low arcs to both sides; the last ones have six sevenths of it. Doom 3's gravity is almost three times the real one, so from the chest they land about half a metre away. 0 = as hard as it can, across the room |
+| `g_bloodFluidReach` | 18 | with `g_bloodWoundSpeed 0`: how far a wound spurts, in units (18 = a pair of shoulders); 0 = across the room, as before. Only bodies blown apart by a rocket still throw blood far |
+| `g_bloodArteries` | 1 | a hit in the throat, an armpit or the groin opens an artery: it sprays in pulses; the value is how much; 0 = like any other wound (`idBloodFluid::HitsArtery`, found from the joints of the skeleton) |
+| `g_bloodExitWounds` | 1 | bullets and shotgun pellets go through a body: the blood, arteries included, comes out where they leave it, and the cloth where they went in is only soaked (`idTearManager::FindExit`); 0 = it comes out where they hit |
 | `g_bodyBlood` | 1 | how much blood runs down bodies, living or dead; 0 = only a streak where liquid blood touches a dead one |
+| `g_bodySoak` | 1 | how far blood spreads over the body around each wound while it bleeds; 0 = a small stain that doesn't grow |
+| `g_bloodPools` | 1 | size of the pools that spread slowly under a bleeding body and then stop; 0 = none |
 | `g_bloodFluidStayTime` | 30 | seconds resting blood stays 3D |
 | `g_bloodFluidDetail` | 0.8 | cell size of the surface mesh, about a unit |
 | `g_bloodFluidDecals` | 24 | decals per frame; more wait in a queue; 0 = the fluid leaves no decals |
@@ -64,8 +68,10 @@ the console.
 
 The 3D blood is the only blood: every hit on something that bleeds feeds it.
 
-Every wound also soaks the cloth around it, and a few single drops run down the body from there (`idGoreManager::BodyBlood`,
-`StepTrail` in `Gore.cpp`). A drop follows the skin, pauses now and then, and falls onto what is below when it comes to the end
+Every wound soaks the cloth around it, in a patch with an uneven outline that grows for as long as the wound bleeds and
+stays where it is when the body falls (`ThinkSoak` in `Gore.cpp`). Hit again in the same place, the patch gets larger. What
+runs off collects on the floor below in a pool, which grows with the blood it gets and ends at walls and ledges (`FeedPool`,
+`ThinkPools`; `idRenderWorld::ProjectPool`). Single drops run down the body from the patch (`BodyBlood`, `StepTrail`). A drop follows the skin, pauses now and then, and falls onto what is below when it comes to the end
 of a sleeve or a chin. It leaves a thin trail that has gone into the cloth, so the weave stays visible, with a glossy drop at
 its end. These are decal volumes whose shape the shader makes (`DecalShape` in `decals_common.glsl`), so they need
 `r_decalVolumes 1` and count towards `r_decalVolumesPerBody`; they stay for as long as the body does.
