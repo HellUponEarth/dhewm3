@@ -214,15 +214,22 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 	}
 	jointHandle_t exitJoint;
 	idVec3 exit;
-	if ( damageDef && joint != INVALID_JOINT && !own && g_bloodExitWounds.GetBool() && idTearManager::GoesThrough( *damageDef ) &&
-		tearManager.FindExit( skin, origin, d, exitJoint, exit ) ) {
+	idAnimatedEntity *exitSkin = NULL;
+	if ( damageDef && joint != INVALID_JOINT && !own && g_bloodExitWounds.GetBool() && idTearManager::GoesThrough( *damageDef ) ) {
+		if ( tearManager.FindExit( skin, origin, d, exitJoint, exit ) ) {
+			exitSkin = skin;
+		} else if ( skin != ent && tearManager.FindExit( ent, origin, d, exitJoint, exit ) ) {
+			exitSkin = ent;		// the throat belongs to the head, the back of the neck to the body
+		}
+	}
+	if ( exitSkin ) {
 		// the pellets of a shotgun all come in one frame: not all of them soak the cloth
 		if ( lastEntryTime != gameLocal.time || rnd.RandomFloat() < 0.3f ) {
 			BodyBlood( skin, origin, -d, 1.0f, BloodOf( ent ) );
 		}
 		lastEntryTime = gameLocal.time;
 		bloodWound_t wound;
-		wound.ent = skin;
+		wound.ent = exitSkin;
 		wound.joint = exitJoint;
 		wound.origin = exit;
 		wound.dir = d + GoreGravityDir() * 0.15f;
@@ -232,7 +239,7 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 		wound.through = true;
 		wound.entry = origin;
 		bloodFluid.AddWound( wound );
-		bloodFluid.Burst( skin, exit + d * 0.5f, d, 0.3f, SPRAY_SPEED * 0.8f, 1.0f );
+		bloodFluid.Burst( exitSkin, exit + d * 0.5f, d, 0.3f, SPRAY_SPEED * 0.8f, 1.0f );
 		return;
 	}
 	if ( joint != INVALID_JOINT ) {
