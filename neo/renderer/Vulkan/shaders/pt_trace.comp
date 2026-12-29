@@ -95,9 +95,12 @@ void main() {
 	float hitDistance = pt.params2.x;
 	if ( max( weight.r, max( weight.g, weight.b ) ) > 0.0 ) {
 		SceneHit hit;
-		if ( TraceScene( origin, dir, pt.params2.x, hit ) ) {
+		giRayCone = LobeCone( s, specLobe );
+		bool found = TraceScene( origin, dir, pt.params2.x, hit );
+		giRayCone = -1.0;	// the next bounces are diffuse
+		if ( found ) {
 			hitDistance = hit.t;
-			vec3 radiance = ClampRadiance( HitRadiance( hit, dir, int( pt.params.y ) - 1, state ) );
+			vec3 radiance = ClampRadiance( HitRadiance( hit, dir, specLobe, int( pt.params.y ) - 1, state ) * LobeScale( hit, specLobe ) );
 			if ( specLobe ) {
 				specular += radiance * weight;
 			} else {
