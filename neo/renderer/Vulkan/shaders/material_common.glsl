@@ -35,14 +35,29 @@ struct Vertex {
 	vec4	color;
 };
 
+/*
+====================
+VertexFloat
+====================
+*/
 float VertexFloat( bool dynamicPool, uint index ) {
 	return dynamicPool ? dynamicVertices[index] : staticVertices[index];
 }
 
+/*
+====================
+GeometryIndex
+====================
+*/
 uint GeometryIndex( bool dynamicPool, uint index ) {
 	return dynamicPool ? dynamicIndexes[index] : staticIndexes[index];
 }
 
+/*
+====================
+LoadVertex
+====================
+*/
 Vertex LoadVertex( bool dynamicPool, uint vertexIndex ) {
 	uint b = vertexIndex * SCENE_VERTEX_WORDS;
 	Vertex v;
@@ -61,7 +76,13 @@ Vertex LoadVertex( bool dynamicPool, uint vertexIndex ) {
 	return v;
 }
 
-// the three vertexes (pool indexes) of triangle tri of a visibility buffer cluster entry
+/*
+====================
+TriangleVertexes
+
+	the three vertexes (pool indexes) of triangle tri of a visibility buffer cluster entry
+====================
+*/
 uvec3 TriangleVertexes( Cluster cluster, Geometry geo, uint tri ) {
 	bool dynamicPool = ( geo.flags & GEOMETRY_DYNAMIC ) != 0u;
 	uvec3 local;
@@ -84,10 +105,16 @@ struct Barycentrics {
 	vec3	ddy;
 };
 
-// clip: the three clip space vertexes; ndc: the pixel center; pixelToNdc: d(ndc) per pixel in x and y
-// (y is negative: pixel rows go down, clip space y goes up). Barycentrics are linear in screen space
-// when divided by w, so the 1/w weighted screen space barycentrics are interpolated and divided by the
-// interpolated 1/w, for the pixel and for its right and lower neighbors.
+/*
+====================
+ComputeBarycentrics
+
+	clip: the three clip space vertexes; ndc: the pixel center; pixelToNdc: d(ndc) per pixel in x and y
+	(y is negative: pixel rows go down, clip space y goes up). Barycentrics are linear in screen space
+	when divided by w, so the 1/w weighted screen space barycentrics are interpolated and divided by the
+	interpolated 1/w, for the pixel and for its right and lower neighbors.
+====================
+*/
 Barycentrics ComputeBarycentrics( vec4 clip0, vec4 clip1, vec4 clip2, vec2 ndc, vec2 pixelToNdc ) {
 	vec3 invW = 1.0 / vec3( clip0.w, clip1.w, clip2.w );
 	vec2 p0 = clip0.xy * invW.x;
@@ -122,6 +149,11 @@ Barycentrics ComputeBarycentrics( vec4 clip0, vec4 clip1, vec4 clip2, vec2 ndc, 
 layout( std430, set = 0, binding = 392 ) buffer StreamFeedback { uint streamFeedback[]; };
 bool streamSample = false;
 
+/*
+====================
+StreamFeedbackWrite
+====================
+*/
 void StreamFeedbackWrite( uint slot, vec2 dx, vec2 dy ) {
 	if ( slot >= uint( streamFeedback.length() ) ) {
 		return;
@@ -135,6 +167,11 @@ void StreamFeedbackWrite( uint slot, vec2 dx, vec2 dy ) {
 }
 #endif
 
+/*
+====================
+SampleTexture
+====================
+*/
 vec4 SampleTexture( uint code, vec2 uv, vec2 dx, vec2 dy ) {
 	uint slot = code & 0xffffffu;
 	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
@@ -146,30 +183,62 @@ vec4 SampleTexture( uint code, vec2 uv, vec2 dx, vec2 dy ) {
 	return textureGrad( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, dx, dy );
 }
 
-// a stage's texture matrix applied to coordinates and to their gradients
+/*
+====================
+TransformST
+
+	a stage's texture matrix applied to coordinates and to their gradients
+====================
+*/
 vec2 TransformST( const vec4 rows[2], vec2 st ) {
 	return vec2( dot( rows[0].xy, st ) + rows[0].w, dot( rows[1].xy, st ) + rows[1].w );
 }
 
+/*
+====================
+TransformGradient
+====================
+*/
 vec2 TransformGradient( const vec4 rows[2], vec2 d ) {
 	return vec2( dot( rows[0].xy, d ), dot( rows[1].xy, d ) );
 }
 
+/*
+====================
+TransformVector
+====================
+*/
 vec3 TransformVector( const vec4 rows[3], vec3 v ) {
 	return vec3( dot( rows[0].xyz, v ), dot( rows[1].xyz, v ), dot( rows[2].xyz, v ) );
 }
 
-// octahedral normal encoding into [0, 1]^2
+/*
+====================
+OctWrap
+
+	octahedral normal encoding into [0, 1]^2
+====================
+*/
 vec2 OctWrap( vec2 v ) {
 	return ( 1.0 - abs( v.yx ) ) * vec2( v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0 );
 }
 
+/*
+====================
+EncodeNormal
+====================
+*/
 vec2 EncodeNormal( vec3 n ) {
 	n /= abs( n.x ) + abs( n.y ) + abs( n.z );
 	vec2 e = n.z >= 0.0 ? n.xy : OctWrap( n.xy );
 	return e * 0.5 + 0.5;
 }
 
+/*
+====================
+DecodeNormal
+====================
+*/
 vec3 DecodeNormal( vec2 e ) {
 	e = e * 2.0 - 1.0;
 	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
@@ -179,16 +248,32 @@ vec3 DecodeNormal( vec2 e ) {
 	return normalize( n );
 }
 
+/*
+====================
+SafeNormalize
+====================
+*/
 vec3 SafeNormalize( vec3 v ) {
 	float l = dot( v, v );
 	return l > 1e-20 ? v * inversesqrt( l ) : v;
 }
 
-// Doom 3 normal maps keep x in alpha (RXGB), see interaction.vfp
+/*
+====================
+DecodeNormalMap
+
+	Doom 3 normal maps keep x in alpha (RXGB), see interaction.vfp
+====================
+*/
 vec3 DecodeNormalMap( vec4 texel ) {
 	return vec3( texel.a, texel.g, texel.b ) * 2.0 - 1.0;
 }
 
+/*
+====================
+Luminance
+====================
+*/
 float Luminance( vec3 c ) {
 	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 }

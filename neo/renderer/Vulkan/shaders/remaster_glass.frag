@@ -24,10 +24,20 @@ layout( location = 3 ) in vec3 inToEye;
 
 layout( location = 0 ) out vec4 outColor;
 
+/*
+====================
+Tex2D
+====================
+*/
 vec4 Tex2D( ivec4 info, vec2 uv ) {
 	return texture( sampler2D( textures2D[info.x], samplers[info.y] ), uv );
 }
 
+/*
+====================
+SceneAt
+====================
+*/
 vec3 SceneAt( vec2 uv ) {
 	uv = clamp( uv, 0.0, 1.0 ) * parms.extra[3].xy;
 	return textureLod( sampler2D( textures2D[parms.tex1Info.x], samplers[parms.tex1Info.y] ), uv, 0.0 ).rgb;

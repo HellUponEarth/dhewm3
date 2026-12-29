@@ -36,6 +36,11 @@ layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D dstImage;
 
 const uint VIS_EMPTY = 0xffffffffu;
 
+/*
+====================
+Mask
+====================
+*/
 vec2 Mask( ivec2 p ) {
 	if ( texelFetch( ids, p, 0 ).r == VIS_EMPTY ) {
 		return vec2( 0.0 );

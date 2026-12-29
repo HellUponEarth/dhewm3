@@ -173,16 +173,33 @@ struct ViewConstants {
 	vec4	lodParms;			// pixels per unit at distance 1 / allowed pixels, 0, 0, 0
 };
 
+/*
+====================
+TransformPoint
+====================
+*/
 vec3 TransformPoint( const vec4 rows[3], vec3 p ) {
 	return vec3( dot( rows[0].xyz, p ) + rows[0].w, dot( rows[1].xyz, p ) + rows[1].w, dot( rows[2].xyz, p ) + rows[2].w );
 }
 
-// a stage's texture matrix applied to texture coordinates
+/*
+====================
+TransformAlphaST
+
+	a stage's texture matrix applied to texture coordinates
+====================
+*/
 vec2 TransformAlphaST( const vec4 rows[2], vec2 st ) {
 	return vec2( dot( rows[0].xy, st ) + rows[0].w, dot( rows[1].xy, st ) + rows[1].w );
 }
 
-// world space box of an object space box (Arvo: center moves with the matrix, extents with |matrix|)
+/*
+====================
+TransformBounds
+
+	world space box of an object space box (Arvo: center moves with the matrix, extents with |matrix|)
+====================
+*/
 void TransformBounds( const vec4 rows[3], vec3 bmin, vec3 bmax, out vec3 center, out vec3 extents ) {
 	vec3 c = ( bmin + bmax ) * 0.5;
 	vec3 e = ( bmax - bmin ) * 0.5;

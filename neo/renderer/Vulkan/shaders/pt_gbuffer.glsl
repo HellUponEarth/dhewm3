@@ -10,10 +10,20 @@ layout( set = 0, binding = 5 ) uniform texture2D gAlbedo;
 layout( set = 0, binding = 6 ) uniform texture2D gSpecular;
 layout( set = 0, binding = 7 ) uniform texture2D gParams;
 
+/*
+====================
+HasSurface
+====================
+*/
 bool HasSurface( ivec2 pixel ) {
 	return texelFetch( ids, pixel, 0 ).r != VIS_EMPTY;
 }
 
+/*
+====================
+LoadSurface
+====================
+*/
 PTSurface LoadSurface( ivec2 pixel ) {
 	PTSurface s;
 	s.w = texelFetch( viewDepth, pixel, 0 ).r;

@@ -10,6 +10,11 @@ layout( local_size_x = 64 ) in;
 const uint BALL_VERTEXES = 20u;
 const uint BALL_INDEXES = 108u;
 
+/*
+====================
+FindBrick
+====================
+*/
 uint FindBrick( uint key ) {
 	uint at = Mix( key ) & ( GRID - 1u );
 	for ( uint i = 0u; i < 64u; i++ ) {
@@ -25,6 +30,11 @@ uint FindBrick( uint key ) {
 	return NONE;
 }
 
+/*
+====================
+AddBrick
+====================
+*/
 uint AddBrick( uint key, ivec3 coord ) {
 	uint at = Mix( key ) & ( GRID - 1u );
 	for ( uint i = 0u; i < 64u; i++ ) {

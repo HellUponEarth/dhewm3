@@ -36,6 +36,12 @@ struct Sums { vec4 r; vec4 g; vec4 b; };
 layout( std430, set = 0, binding = 409 ) buffer Reference { Sums sums[]; };
 
 uint seed;
+
+/*
+====================
+Random
+====================
+*/
 float Random() {
 	seed = PcgHash( seed );
 	return float( seed >> 8u ) / 16777216.0;

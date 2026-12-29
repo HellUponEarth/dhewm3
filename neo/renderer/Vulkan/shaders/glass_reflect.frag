@@ -65,7 +65,13 @@ struct GlassHit {
 	float	t;
 };
 
-// the closest hit with its textures at the level that the pixel's cone covers
+/*
+====================
+TraceGlass
+
+	the closest hit with its textures at the level that the pixel's cone covers
+====================
+*/
 bool TraceGlass( vec3 origin, vec3 dir, float tMax, float viewDistance, out GlassHit hit ) {
 	rayQueryEXT q;
 	rayQueryInitializeEXT( q, tlas, gl_RayFlagsNoneEXT, RT_MASK_GLASS, origin, 0.0, dir, tMax );
@@ -130,8 +136,14 @@ bool TraceGlass( vec3 origin, vec3 dir, float tMax, float viewDistance, out Glas
 	return true;
 }
 
-// this frame's lit image at a world position; coverage falls to 0 at the edges of the screen and is 0 where something else
-// is in front
+/*
+====================
+ScreenRadiance
+
+	this frame's lit image at a world position; coverage falls to 0 at the edges of the screen and is 0 where something else
+	is in front
+====================
+*/
 vec3 ScreenRadiance( vec3 p, out float coverage ) {
 	coverage = 0.0;
 	vec4 clip = lc.viewProj * vec4( p, 1.0 );
@@ -156,13 +168,24 @@ vec3 ScreenRadiance( vec3 p, out float coverage ) {
 	light arriving at a hit, from cache entries with a white surface
 */
 
+/*
+====================
+GlassCacheKey
+====================
+*/
 void GlassCacheKey( ivec3 q, uint level, uint face, out uint key, out uint bucket ) {
 	uint h = PcgHash( uint( q.x ) ^ PcgHash( uint( q.y ) ^ PcgHash( uint( q.z ) ^ PcgHash( ( level * 6u + face ) ^ GLASS_CACHE_SALT ) ) ) );
 	key = h | 1u;
 	bucket = ( PcgHash( h ^ 0x9e3779b9u ) & ( gc.cacheParams.x - 1u ) ) & ~( GI_CACHE_BUCKET - 1u );
 }
 
-// the light in a cell that some glass ray has asked for; false when there is none yet
+/*
+====================
+GlassCacheRead
+
+	the light in a cell that some glass ray has asked for; false when there is none yet
+====================
+*/
 bool GlassCacheRead( uint key, uint bucket, out vec3 light ) {
 	light = vec3( 0.0 );
 	for ( uint i = 0u; i < GI_CACHE_BUCKET; i++ ) {
@@ -177,6 +200,11 @@ bool GlassCacheRead( uint key, uint bucket, out vec3 light ) {
 	return false;
 }
 
+/*
+====================
+ArrivingLight
+====================
+*/
 vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 	// the cells of CacheCell()
 	float level = clamp( floor( log2( max( length( p - lc.viewOrigin.xyz ) / gc.cacheParams2.y, 1.0 ) ) ), 0.0, 7.0 );
@@ -218,16 +246,27 @@ vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 	return ( glass.options.y & GLASS_VOLUMES ) != 0u ? SampleIrradianceVolumes( p, n, toEye ) : vec3( 0.0 );
 }
 
-// with GLASS_SHARED the four pixels of a 2x2 block split the rays between them and
-// tell each other what they found, so a pane needs a quarter of the rays. Dirt, refraction and the picture behind the
-// glass stay at full resolution. Helper pixels at the pane's border trace their share too, or a block would miss it.
-// Quad operations only work where all four pixels go: these calls belong to the top level of the functions, and nothing
-// may return early before the last of them.
+/*
+====================
+QuadLane
+
+	with GLASS_SHARED the four pixels of a 2x2 block split the rays between them and
+	tell each other what they found, so a pane needs a quarter of the rays. Dirt, refraction and the picture behind the
+	glass stay at full resolution. Helper pixels at the pane's border trace their share too, or a block would miss it.
+	Quad operations only work where all four pixels go: these calls belong to the top level of the functions, and nothing
+	may return early before the last of them.
+====================
+*/
 uint QuadLane() {
 	uvec2 p = uvec2( gl_FragCoord.xy );
 	return ( p.x & 1u ) | ( ( p.y & 1u ) << 1u );
 }
 
+/*
+====================
+QuadSum
+====================
+*/
 vec4 QuadSum( vec4 v ) {
 	v += subgroupQuadSwapHorizontal( v );
 	return v + subgroupQuadSwapVertical( v );
@@ -235,7 +274,13 @@ vec4 QuadSum( vec4 v ) {
 
 #include "glass_window.glsl"
 
-// what the pane mirrors in one direction
+/*
+====================
+MirrorImage
+
+	what the pane mirrors in one direction
+====================
+*/
 vec3 MirrorImage( vec3 pane, vec3 n, vec3 toEye, float viewDistance ) {
 	vec3 dir = reflect( -toEye, n );
 	// a bent normal must not send the ray through the pane
@@ -271,8 +316,14 @@ vec3 MirrorImage( vec3 pane, vec3 n, vec3 toEye, float viewDistance ) {
 	return image * mix( 1.0, clamp( pow( max( peak, 1e-4 ), -0.6 ), 1.0, 9.0 ), glass.shine.z );
 }
 
-// The mirror image as it goes onto the picture. A window brings what is behind it along; for other panes the lit image has
-// it, without the smoke and glass in between.
+/*
+====================
+PaneShine
+
+	The mirror image as it goes onto the picture. A window brings what is behind it along; for other panes the lit image has
+	it, without the smoke and glass in between.
+====================
+*/
 vec3 PaneShine( vec3 through, vec3 mirrored ) {
 	vec3 surface = through;
 	if ( ( glass.options.y & GLASS_WINDOW ) == 0u ) {

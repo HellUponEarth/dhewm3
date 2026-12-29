@@ -23,6 +23,11 @@ layout( push_constant ) uniform DebugParms {
 
 layout( location = 0 ) out vec4 outColor;
 
+/*
+====================
+DecodeNormal
+====================
+*/
 vec3 DecodeNormal( vec2 e ) {
 	e = e * 2.0 - 1.0;
 	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );

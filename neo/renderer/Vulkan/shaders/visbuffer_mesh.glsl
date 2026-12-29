@@ -43,10 +43,20 @@ layout( location = 2 ) out vec2 outTexCoord[];
 
 shared vec4 clipPositions[192];
 
+/*
+====================
+VertexFloat
+====================
+*/
 float VertexFloat( bool dynamicPool, uint index ) {
 	return dynamicPool ? dynamicVertices[index] : staticVertices[index];
 }
 
+/*
+====================
+GeometryIndex
+====================
+*/
 uint GeometryIndex( bool dynamicPool, uint index ) {
 	return dynamicPool ? dynamicIndexes[index] : staticIndexes[index];
 }

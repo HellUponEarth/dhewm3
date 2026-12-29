@@ -24,6 +24,12 @@ const uint RT_MASK_WORLD_SHADOW = 8u;
 const uint RT_MASK_GLASS = 16u;
 const uint RT_MASK_GLASS_SHADOW = 32u;
 const uint LIGHT_FLAG_WORLD_SHADOWS = 32u;
+
+/*
+====================
+ShadowMaskOfLight
+====================
+*/
 uint ShadowMaskOfLight( uint lightFlags ) {
 	return ( lightFlags & LIGHT_FLAG_WORLD_SHADOWS ) != 0u ? RT_MASK_WORLD_SHADOW : RT_MASK_SHADOW;
 }
@@ -36,19 +42,36 @@ uint ShadowMaskOfLight( uint lightFlags ) {
 // Doom 3's front side is clockwise, which is the back side to Vulkan.
 const uint RT_CLOSEST_HIT_FLAGS = gl_RayFlagsCullFrontFacingTrianglesEXT;
 
+/*
+====================
+SampleLod0
+====================
+*/
 vec4 SampleLod0( uint code, vec2 uv ) {
 	uint slot = code & 0xffffffu;
 	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
 	return textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, 0.0 );
 }
 
-// Doom 3's specular table (R_SpecularTableImage): what the ARB2 interaction program reads for N.H
+/*
+====================
+SpecularTable
+
+	Doom 3's specular table (R_SpecularTableImage): what the ARB2 interaction program reads for N.H
+====================
+*/
 float SpecularTable( float x ) {
 	float f = max( ( clamp( x, 0.0, 1.0 ) - 0.75 ) * 4.0, 0.0 );
 	return f * f;
 }
 
-// alpha test of a candidate hit on a perforated caster, like the visibility buffer's alpha tested pass
+/*
+====================
+CandidateBlocks
+
+	alpha test of a candidate hit on a perforated caster, like the visibility buffer's alpha tested pass
+====================
+*/
 bool CandidateBlocks( rayQueryEXT q ) {
 	uint instanceIndex = rayQueryGetIntersectionInstanceCustomIndexEXT( q, false );
 	// read the instance in place. A local copy of the buffer's struct keeps its
@@ -74,10 +97,16 @@ bool CandidateBlocks( rayQueryEXT q ) {
 	return SampleLod0( instances[instanceIndex].alphaTexture, st ).a > instances[instanceIndex].alphaRef;
 }
 
-// 1 lit, 0 in shadow
-// + the instance mask of the casters (ShadowMaskOfLight)
-// + blocker: how far along the way to the target the blocker is, 0..1. Any blocker (the
-// ray ends at the first one it finds), which is close enough for the width of a penumbra
+/*
+====================
+TraceShadowBlocker
+
+	1 lit, 0 in shadow
+	+ the instance mask of the casters (ShadowMaskOfLight)
+	+ blocker: how far along the way to the target the blocker is, 0..1. Any blocker (the
+	ray ends at the first one it finds), which is close enough for the width of a penumbra
+====================
+*/
 float TraceShadowBlocker( vec3 origin, vec3 target, uint mask, out float blocker ) {
 	blocker = 1.0;
 	vec3 d = target - origin;
@@ -100,11 +129,21 @@ float TraceShadowBlocker( vec3 origin, vec3 target, uint mask, out float blocker
 	return 0.0;
 }
 
+/*
+====================
+TraceShadowMask
+====================
+*/
 float TraceShadowMask( vec3 origin, vec3 target, uint mask ) {
 	float blocker;
 	return TraceShadowBlocker( origin, target, mask, blocker );
 }
 
+/*
+====================
+TraceShadow
+====================
+*/
 float TraceShadow( vec3 origin, vec3 target ) {
 	return TraceShadowMask( origin, target, RT_MASK_SHADOW );
 }

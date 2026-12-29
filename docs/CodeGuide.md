@@ -61,7 +61,7 @@ weapon does is text you can edit without building anything.
 | Triggers and what they set off | `game/Trigger.cpp`, `game/Target.cpp` |
 | Crates, barrels | `game/Moveable.cpp` |
 | Lights, small entities | `game/Light.cpp`, `game/Misc.cpp` |
-| Physics of ragdolls, boxes | `game/physics/Physics_AF.cpp`, `game/physics/Physics_RigidBody.cpp` |
+| Physics of ragdolls, boxes | `game/physics/Physics_AF.cpp`, `game/physics/Physics_RigidBody.cpp`; with `g_physicsJolt 1`: `game_shared/physics/JoltRagdoll.cpp`, `game_shared/physics/JoltWorld.cpp`, and the engine's side in `framework/JoltPhysics.cpp` |
 | Script language | `game/script/Script_Compiler.cpp`, `game/script/Script_Interpreter.cpp`; the calls: `game/script/Script_Thread.cpp` |
 | Cheats and test commands | `game/gamesys/SysCmds.cpp` |
 | Multiplayer | `game/MultiplayerGame.cpp`, `game/Game_network.cpp` |
@@ -79,26 +79,45 @@ for people who want the original game.
 | Cuts of the chainsaw | `game_shared/Slash.cpp` |
 | The mesh of a torn body | `renderer/CarveMesh.cpp`, on a thread of `renderer/ModelCarve.cpp` |
 | Bleeding to death | `game_shared/Bleeding.cpp` |
-| Guts | `game_shared/Guts.cpp` |
+| Guts, organs | `game_shared/Guts.cpp`, `game_shared/Organs.cpp` |
+| What each weapon does to a body | `game_shared/Wounds.cpp` |
+| The rim and the strands of a wound | `renderer/CarveRim.cpp`, `game_shared/Sinew.cpp` |
+| Monsters that hold a wound or crawl | `game_shared/WoundReact.cpp`; slow deaths and twitching bodies: `game_shared/DeathThroes.cpp` |
+| Bloody footprints and smears | `game_shared/BloodTracks.cpp` |
+| Sounds of all that | `game_shared/GoreSounds.cpp` |
+| Heads whose eyes follow you | `game_shared/Watchers.cpp` |
+
+### Horror and atmosphere
+
+| What | Where |
+| --- | --- |
+| When something scary happens | `game_shared/Horror.cpp` |
+| What happens then; a new scare goes here | `game_shared/Scares.cpp` |
+| Subtitles and what is drawn over the HUD | `game_shared/RemasterHud.cpp` |
+| Supplies on and off the main path | `game_shared/RemasterExplore.cpp` |
+| Cloth, sway and bob of the view | `game_shared/Cloth.cpp`, `game_shared/ProcAnim.cpp` |
 
 ### Graphics
 
 | What | Where |
 | --- | --- |
 | New word in a material | `renderer/Material.cpp` |
-| Loading and compressing textures | `renderer/Image_load.cpp`, `renderer/Image_files.cpp` |
+| Loading and compressing textures | `renderer/Image_load.cpp`, `renderer/Image_files.cpp`; the cache of compressed ones: `renderer/ImageCacheFile.cpp`; loading while you play: `renderer/ImageStreaming.cpp` |
+| Models | `renderer/Model.cpp`, `renderer/Model_md5.cpp`, `renderer/Model_iqm.cpp`; monsters skinned on the card: `renderer/GpuSkinning.cpp`, `renderer/Vulkan/vk_skin.cpp` |
+| Real 3D from flat textures | `renderer/ReliefMesh.cpp`; models in place of wall pictures: `renderer/WallPanels.cpp` |
 | What gets drawn at all | `renderer/tr_main.cpp`, `renderer/tr_light.cpp`, `renderer/RenderWorld_portals.cpp` |
 | Order of the passes | `renderer/Vulkan/vk_backend.cpp` |
 | A new pass: buffers, images, bindings, loading a shader | the helpers in `renderer/Vulkan/vk_common.cpp`; a short pass to copy: `renderer/Vulkan/vk_sss.cpp` |
 | Lights and shadows | `renderer/Vulkan/vk_lighting.cpp`, `renderer/Vulkan/shaders/lighting.comp` |
 | Ray tracing | `renderer/Vulkan/vk_raytrace.cpp`; path tracer: `renderer/Vulkan/vk_pathtracer.cpp` |
-| Bounce light, reflections | `renderer/Vulkan/vk_gi.cpp`, `renderer/Vulkan/vk_reflections.cpp` |
+| Bounce light, reflections | `renderer/Vulkan/vk_gi.cpp`, `renderer/Vulkan/vk_reflections.cpp`; on glass: `renderer/GlassReflections.cpp` |
+| Darkness in corners (ambient occlusion) | `renderer/Vulkan/vk_rtao.cpp` |
 | How dark the game is | the five values named at `r_vkExposure` in `renderer/Vulkan/vk_post.cpp` |
 | Bloom, exposure, blur, film look | `renderer/Vulkan/vk_post.cpp` |
 | Fog | `renderer/Vulkan/vk_gi.cpp`, `renderer/Vulkan/shaders/fog_inject.comp` |
 | Videos on screens and in cutscenes | `renderer/Cinematic.cpp` (the game's RoQ files), `renderer/CinematicHD.cpp` (remastered ones, [HDVideos.md](HDVideos.md)) |
 | Upscaling | `renderer/Vulkan/vk_fsr.cpp` |
-| Smoke, fire, particles | `renderer/Vulkan/vk_gas.cpp`, `renderer/Vulkan/vk_particles.cpp` |
+| Smoke, fire, particles | `renderer/Vulkan/vk_gas.cpp`, `renderer/Vulkan/vk_particles.cpp`; sparks and their light: `renderer/Vulkan/vk_sparks.cpp`, `renderer/Vulkan/vk_spark_lights.cpp` |
 | Blood stains and bullet holes | `renderer/DecalVolumes.cpp` makes them, `renderer/Vulkan/vk_decals.cpp` draws them. How blood looks on a surface: `renderer/Vulkan/shaders/decal_blend.glsl` |
 | Grime, blood and signs of the level | `renderer/LevelDecals.cpp` (`R_DecalAdds` in `renderer/RenderCommon.cpp` decides which ones only add light), `renderer/Vulkan/vk_level_decals.cpp` |
 | Stains cut from triangles (on glass, and everywhere with `r_decalVolumes 0`) | `renderer/ModelDecal.cpp`, `renderer/Vulkan/shaders/decal.frag` |
@@ -127,7 +146,9 @@ edit that file by hand. More in [VulkanRenderer.md](VulkanRenderer.md).
 | Which folder or pk4 a file comes from | `framework/FileSystem.cpp` |
 | Loading a level, savegames | `framework/Session.cpp` |
 | Work on several processor cores | `framework/JobSystem.h`, [EngineCore.md](EngineCore.md) |
-| Quake 4 and Prey | `framework/GameProfile.cpp`, `framework/EngineModule.h` |
+| Quake 4 and Prey | `framework/GameProfile.cpp`, `framework/EngineModule.h`; Quake 4's effects: `renderer/EffectSystem.cpp`, its decls: `framework/DeclQ4Types.cpp` |
+| Measuring speed | `framework/Benchmark.cpp`, `framework/FrameTimes.cpp` |
+| Studio's editors | `framework/studio/Studio.cpp`, `StudioFxEditor.cpp`, `StudioMaterialEditor.cpp` next to it |
 | Crash reports | `sys/crash_public.h`, [CrashReports.md](CrashReports.md) |
 
 ## How to add...
@@ -153,9 +174,29 @@ game code. Then run CMake again.
 
 ## Style
 
-It is id's: tabs, spaces inside parentheses, `idClassName`, `someType_t`, `functionName( void )`, and the
-name of a function in a box above it. Say in comments why something is the way it is, not what the next line
-does. If you must be clever, leave the simple version in the comment.
+It is id Software's own, from their Code Style Conventions:
+
+- Real tabs, four spaces wide. Braces around every `if`, `for` and `while`, also around a single line; `} else {`.
+- Spaces inside parentheses: `x = ( y * 0.5f );`. Floats end in `f` unless a double is needed.
+- `FunctionName`, `variableName`, `someType_t`, `idClassName`, `ENUM_CONSTANT`. A function that calls itself ends in `_r`.
+- `const` on everything that doesn't change, before the type: `const int *p`.
+- A class shows its public part first, then protected, then private, and in each the variables before the methods.
+  Types stand in one column and names in the next.
+- Avoid several functions with the same name. `GetAnimByIndex` and `GetAnimByName` say more than two `GetAnim`.
+- A box with its name above every function, a wide one above every class:
+
+```cpp
+/*
+====================
+FunctionName
+
+	What it does, or why it is the way it is
+====================
+*/
+```
+
+Say in comments why something is the way it is, not what the next line does. If you must be clever, leave the
+simple version in the comment.
 
 Changes in files that came from id are marked `Code Modification - Topic`, so they can be told from the
 original. Files that are ours have no marks.

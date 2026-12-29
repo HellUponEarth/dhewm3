@@ -32,19 +32,40 @@ struct PostConstants {
 
 layout( set = 0, binding = 256, std140 ) uniform PostBlock { PostConstants pc; };
 
+/*
+====================
+Luminance
+====================
+*/
 float Luminance( vec3 c ) {
 	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 }
 
+/*
+====================
+RGBToYCoCg
+====================
+*/
 vec3 RGBToYCoCg( vec3 c ) {
 	return vec3( 0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b );
 }
 
+/*
+====================
+YCoCgToRGB
+====================
+*/
 vec3 YCoCgToRGB( vec3 c ) {
 	return vec3( c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z );
 }
 
-// interleaved gradient noise (Jimenez 2014)
+/*
+====================
+PostNoise
+
+	interleaved gradient noise (Jimenez 2014)
+====================
+*/
 float PostNoise( vec2 pixel, float frame ) {
 	pixel += mod( frame, 64.0 ) * 5.588238;
 	return fract( 52.9829189 * fract( dot( pixel, vec2( 0.06711056, 0.00583715 ) ) ) );

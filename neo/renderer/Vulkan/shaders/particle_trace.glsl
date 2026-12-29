@@ -10,9 +10,15 @@ const uint MAX_BACK_FACE_SKIPS = 2u;
 // that ends there (a ray starting on a surface may not see it)
 const float SEGMENT_OVERLAP = 0.01;
 
-// closest front facing hit on the solid scene between origin and origin + dir * tMax: distance and the
-// geometric normal facing the ray. Back faces of one sided surfaces are passed through, so particles
-// that start inside a model or behind a wall don't stick to it.
+/*
+====================
+TraceSolid
+
+	closest front facing hit on the solid scene between origin and origin + dir * tMax: distance and the
+	geometric normal facing the ray. Back faces of one sided surfaces are passed through, so particles
+	that start inside a model or behind a wall don't stick to it.
+====================
+*/
 bool TraceSolid( vec3 origin, vec3 dir, float tMax, out float tHit, out vec3 normal ) {
 	float start = 0.0;
 	for ( uint attempt = 0u; attempt <= MAX_BACK_FACE_SKIPS; attempt++ ) {
@@ -62,15 +68,27 @@ bool TraceSolid( vec3 origin, vec3 dir, float tMax, out float tHit, out vec3 nor
 	return false;
 }
 
-// a bounce: the speed into the surface is reversed and scaled by bounce, the speed along it loses friction
+/*
+====================
+BounceWith
+
+	a bounce: the speed into the surface is reversed and scaled by bounce, the speed along it loses friction
+====================
+*/
 vec3 BounceWith( vec3 velocity, vec3 normal, float bounce, float friction ) {
 	vec3 vn = dot( velocity, normal ) * normal;
 	vec3 vt = velocity - vn;
 	return -vn * bounce + vt * ( 1.0 - friction );
 }
 
-// flies a bounced particle on for the given time under its gravity in steps, bouncing again up to
-// maxBounces (the first bounce counts); a particle too slow to leave the surface rests on it
+/*
+====================
+FlyWith
+
+	flies a bounced particle on for the given time under its gravity in steps, bouncing again up to
+	maxBounces (the first bounce counts); a particle too slow to leave the surface rests on it
+====================
+*/
 vec3 FlyWith( vec3 position, vec3 velocity, vec3 normal, float remaining, vec3 accel, float lift, uint steps,
 			  uint maxBounces, float bounce, float friction, float restSpeedBase ) {
 	uint bounces = 1u;

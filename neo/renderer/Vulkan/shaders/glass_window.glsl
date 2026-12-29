@@ -7,10 +7,20 @@
 
 const uint RT_MASK_SOLID = 4u;		// vk_raytrace.cpp: opaque and alpha tested, not the weapon
 
+/*
+====================
+Hash2
+====================
+*/
 float Hash2( ivec2 p, uint seed ) {
 	return float( PcgHash( uint( p.x ) ^ PcgHash( uint( p.y ) ^ seed ) ) ) * ( 1.0 / 4294967296.0 );
 }
 
+/*
+====================
+ValueNoise
+====================
+*/
 float ValueNoise( vec2 p, uint seed ) {
 	ivec2 i = ivec2( floor( p ) );
 	vec2 f = p - vec2( i );
@@ -19,7 +29,13 @@ float ValueNoise( vec2 p, uint seed ) {
 		mix( Hash2( i + ivec2( 0, 1 ), seed ), Hash2( i + ivec2( 1, 1 ), seed ), f.x ), f.y );
 }
 
-// octaves smaller than a pixel turn into their average, or dirt far away would flicker
+/*
+====================
+Fbm
+
+	octaves smaller than a pixel turn into their average, or dirt far away would flicker
+====================
+*/
 float Fbm( vec2 p, vec2 frequency, int octaves, float pixel, uint seed ) {
 	float sum = 0.0, amplitude = 0.5, total = 0.0;
 	for ( int i = 0; i < octaves; i++ ) {
@@ -32,7 +48,13 @@ float Fbm( vec2 p, vec2 frequency, int octaves, float pixel, uint seed ) {
 	return sum / total;
 }
 
-// distance from a point of the pane to the frame in one direction, maxDistance when there is none
+/*
+====================
+FrameDistance
+
+	distance from a point of the pane to the frame in one direction, maxDistance when there is none
+====================
+*/
 float FrameDistance( vec3 origin, vec3 dir, float maxDistance ) {
 	rayQueryEXT q;
 	rayQueryInitializeEXT( q, tlas, gl_RayFlagsNoneEXT, RT_MASK_SOLID, origin, 0.0, dir, maxDistance );
@@ -49,12 +71,23 @@ float FrameDistance( vec3 origin, vec3 dir, float maxDistance ) {
 	return ( geometries[geometry].flags & GEOMETRY_DYNAMIC ) != 0u ? maxDistance : rayQueryGetIntersectionTEXT( q, true );
 }
 
+/*
+====================
+SceneNdc
+====================
+*/
 vec2 SceneNdc( vec3 p ) {
 	vec4 clip = lc.viewProj * vec4( p, 1.0 );
 	return clip.xy / max( clip.w, 0.01 );
 }
 
-// the copied picture at a framebuffer position; w is 0 where something stands in front of the pane
+/*
+====================
+BehindAt
+
+	the copied picture at a framebuffer position; w is 0 where something stands in front of the pane
+====================
+*/
 vec4 BehindAt( vec2 pixel, float paneDepth ) {
 	pixel = clamp( pixel, glass.copyRect.xy, glass.copyRect.zw );
 	ivec2 px = clamp( ivec2( pixel - glass.sceneOffset.xy ), ivec2( 0 ), ivec2( lc.renderSize.xy ) - 1 );
@@ -65,7 +98,13 @@ vec4 BehindAt( vec2 pixel, float paneDepth ) {
 	return vec4( textureLod( sampler2D( behindGlass, samplers[TRILINEAR_CLAMP] ), pixel * glass.sceneOffset.zw, 0.0 ).rgb, 1.0 );
 }
 
-// gloss: how much of the mirror image the dirt and the frost leave
+/*
+====================
+WindowBody
+
+	gloss: how much of the mirror image the dirt and the frost leave
+====================
+*/
 vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bool share, out float gloss ) {
 	// axes in the pane, t up where the pane stands
 	vec3 localNormal = normalize( inLocalNormal );

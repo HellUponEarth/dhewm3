@@ -31,6 +31,11 @@ out gl_PerVertex {
 // the two differently, and the reflection flickers through the picture
 invariant gl_Position;
 
+/*
+====================
+ToWorld
+====================
+*/
 vec3 ToWorld( vec3 v ) {
 	return vec3( dot( glass.modelRows[0].xyz, v ), dot( glass.modelRows[1].xyz, v ), dot( glass.modelRows[2].xyz, v ) );
 }

@@ -11,10 +11,20 @@ layout( local_size_x = 64 ) in;
 const int RINGS = 4;		// two tips and three rings: a drop is a few pixels
 const int SEGMENTS = 6;
 
+/*
+====================
+MeshStart
+====================
+*/
 uvec2 MeshStart( uint place ) {
 	return place < MAX_REGIONS * REGION_SLOTS ? meshSums[place >> 8u] + meshCounts[place] : uvec2( counters[C_TOTAL], counters[C_TOTAL2] );
 }
 
+/*
+====================
+WriteVertex
+====================
+*/
 void WriteVertex( uint at, vec3 p, vec3 n ) {
 	if ( at >= fp.limits.x ) {
 		return;
@@ -42,13 +52,24 @@ void WriteVertex( uint at, vec3 p, vec3 n ) {
 	outVertexes[o + SCENE_COLOR_WORD] = uintBitsToFloat( 0xffffffffu );
 }
 
+/*
+====================
+WriteIndex
+====================
+*/
 void WriteIndex( uint at, uint index ) {
 	if ( at < fp.limits.y ) {
 		outIndexes[at] = index;
 	}
 }
 
-// Sim::AddDrop: the ball of a single drop, stretched along its flight
+/*
+====================
+Ball
+
+	Sim::AddDrop: the ball of a single drop, stretched along its flight
+====================
+*/
 void Ball( uint i ) {
 	uvec2 mesh = dropMeshes[i];
 	if ( i >= counters[C_DROPS] || mesh.x == NONE ) {

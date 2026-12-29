@@ -6,6 +6,11 @@
 #include "fluid_common.glsl"
 layout( local_size_x = 64 ) in;
 
+/*
+====================
+Pressure
+====================
+*/
 float Pressure( float density, uint flags ) {
 	return STIFFNESS * max( density - REST_DENSITY, ( ( flags & DROP_CONTACT ) != 0u ? LYING_TENSION : MAX_TENSION ) * REST_DENSITY );
 }

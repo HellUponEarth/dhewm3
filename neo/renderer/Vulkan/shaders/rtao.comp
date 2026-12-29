@@ -32,7 +32,13 @@ layout( set = 0, binding = 384, r8 ) uniform writeonly image2D aoOut;	// visibil
 #include "sp_geometry.glsl"
 #include "rtao_common.glsl"
 
-// true: nothing within reach
+/*
+====================
+RayGetsAway
+
+	true: nothing within reach
+====================
+*/
 bool RayGetsAway( vec3 origin, vec3 dir, float reach ) {
 	rayQueryEXT q;
 	rayQueryInitializeEXT( q, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,

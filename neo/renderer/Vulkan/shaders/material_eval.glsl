@@ -58,17 +58,33 @@ const uint MATERIAL_SHINE = 2u;
 layout( set = 0, binding = 15 ) uniform texture3D paintVolume;
 const uint SAMPLER_LINEAR_CLAMP = 13u;	// VKR_FILTER_LINEAR * 9 + VKR_WRAP_CLAMP * 3 + VKR_WRAP_CLAMP
 
+/*
+====================
+BlendHeight
+====================
+*/
 float BlendHeight( vec3 c ) {
 	return dot( c, vec3( 0.299, 0.587, 0.114 ) );
 }
 
-// painted weight -> coverage: the layer's bright (high) texels appear first and the edge gets sharper with
-// the contrast; weight 0 is always 0 and weight 1 always 1
+/*
+====================
+BlendCoverage
+
+	painted weight -> coverage: the layer's bright (high) texels appear first and the edge gets sharper with
+	the contrast; weight 0 is always 0 and weight 1 always 1
+====================
+*/
 float BlendCoverage( float w, float hLayer, float hBase, float contrast ) {
 	float h = clamp( hLayer - hBase + 0.5, 0.0, 1.0 );
 	return smoothstep( 0.0, 1.0, w * ( 1.0 + contrast ) - ( 1.0 - h ) * contrast );
 }
 
+/*
+====================
+BlendLayer
+====================
+*/
 void BlendLayer( Surface surf, uint layer, vec2 st, vec2 stdx, vec2 stdy, float w,
 		inout vec3 n, inout vec4 diffuse, inout vec4 specular ) {
 	float scale = surf.layerScale[layer];
@@ -80,7 +96,13 @@ void BlendLayer( Surface surf, uint layer, vec2 st, vec2 stdx, vec2 stdy, float 
 	specular = mix( specular, SampleTexture( surf.layerTextures[layer * 3u + 2u], uv, dx, dy ), a );
 }
 
-// the layers and wetness painted at a world position; returns the weights for the debug tint
+/*
+====================
+ApplyBlendLayers
+
+	the layers and wetness painted at a world position; returns the weights for the debug tint
+====================
+*/
 vec4 ApplyBlendLayers( Surface surf, vec3 world, vec2 st, vec2 stdx, vec2 stdy,
 		inout vec3 n, inout vec4 diffuse, inout vec4 specular ) {
 	vec3 v = world * parms.volumeScale.xyz + parms.volumeBias.xyz;
@@ -113,12 +135,23 @@ vec4 ApplyBlendLayers( Surface surf, vec3 world, vec2 st, vec2 stdx, vec2 stdy,
 // where they are. The material decides how much (VK_MaterialLook, or its "wetness" keyword)
 // After a hash by David Hoskins, "Hash without Sine": https://www.shadertoy.com/view/4djSRW
 // Copyright (c) 2014 David Hoskins, MIT license, see README.md
+
+/*
+====================
+WetHash
+====================
+*/
 float WetHash( vec2 p ) {
 	p = fract( p * vec2( 0.1031, 0.1030 ) );
 	p += dot( p, p.yx + 33.33 );
 	return fract( ( p.x + p.y ) * p.x );
 }
 
+/*
+====================
+WetNoise
+====================
+*/
 float WetNoise( vec2 p ) {
 	vec2 i = floor( p ), f = fract( p );
 	f = f * f * ( 3.0 - 2.0 * f );
@@ -126,7 +159,13 @@ float WetNoise( vec2 p ) {
 		mix( WetHash( i + vec2( 0.0, 1.0 ) ), WetHash( i + 1.0 ), f.x ), f.y );
 }
 
-// x: standing water, y: damp
+/*
+====================
+WetMask
+
+	x: standing water, y: damp
+====================
+*/
 vec2 WetMask( vec3 world, vec3 face, float floorAmount, float wallAmount, float grooves ) {
 	if ( face.z > 0.8 && floorAmount > 0.0 ) {
 		float f = 0.6 * WetNoise( world.xy * ( 1.0 / 110.0 ) ) + 0.27 * WetNoise( world.yx * ( 1.0 / 37.0 ) + 7.3 ) + 0.13 * WetNoise( world.xy * ( 1.0 / 11.0 ) );
@@ -167,6 +206,11 @@ struct GBufferTexel {
 // virtual texturing (reads parms.vt*)
 #include "vt_sample.glsl"
 
+/*
+====================
+SkinTone
+====================
+*/
 float SkinTone( vec3 c ) {
 	float y = dot( c, vec3( 0.299, 0.587, 0.114 ) );
 	float cb = 0.5 + ( c.b - y ) * 0.564;
@@ -176,11 +220,22 @@ float SkinTone( vec3 c ) {
 		* smoothstep( 0.03, 0.08, y );
 }
 
-// pixel center in NDC (clip y up, rows go down)
+/*
+====================
+PixelToNdc
+
+	pixel center in NDC (clip y up, rows go down)
+====================
+*/
 vec2 PixelToNdc( ivec2 pixel ) {
 	return vec2( ( float( pixel.x ) + 0.5 ) * view.renderSize.z * 2.0 - 1.0, 1.0 - ( float( pixel.y ) + 0.5 ) * view.renderSize.w * 2.0 );
 }
 
+/*
+====================
+EvaluateMaterial
+====================
+*/
 GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	Cluster cluster = clusters[id >> VIS_TRI_BITS];
 	Instance inst = instances[cluster.instance];
@@ -319,8 +374,14 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	return g;
 }
 
-// motion of a pixel's surface point: where it was on screen last frame (object and camera motion)
-// also returns the point's clip w (view distance)
+/*
+====================
+MotionVector
+
+	motion of a pixel's surface point: where it was on screen last frame (object and camera motion)
+	also returns the point's clip w (view distance)
+====================
+*/
 vec2 MotionVector( uint id, ivec2 pixel, out float viewDepth ) {
 	Cluster cluster = clusters[id >> VIS_TRI_BITS];
 	Instance inst = instances[cluster.instance];

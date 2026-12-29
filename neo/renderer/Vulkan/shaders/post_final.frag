@@ -13,6 +13,11 @@ layout( location = 0 ) out vec4 outColor;
 
 layout( set = 0, binding = 0 ) uniform texture2D toned;	// tone mapped, output resolution
 
+/*
+====================
+Fetch
+====================
+*/
 vec3 Fetch( ivec2 p ) {
 	return texelFetch( toned, clamp( p, ivec2( 0 ), pc.outRect.zw - 1 ), 0 ).rgb;
 }

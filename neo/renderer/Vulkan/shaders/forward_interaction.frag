@@ -27,21 +27,41 @@ layout( location = 5 ) in vec4 inColor;
 
 layout( location = 0 ) out vec4 outColor;
 
+/*
+====================
+Sample
+====================
+*/
 vec4 Sample( uint code, vec2 uv ) {
 	uint slot = code & 0xffffffu;
 	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
 	return texture( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv );
 }
 
+/*
+====================
+TransformST
+====================
+*/
 vec2 TransformST( const vec4 rows[2], vec2 st ) {
 	return vec2( dot( rows[0].xy, st ) + rows[0].w, dot( rows[1].xy, st ) + rows[1].w );
 }
 
+/*
+====================
+SafeNormalize
+====================
+*/
 vec3 SafeNormalize( vec3 v ) {
 	float l = dot( v, v );
 	return l > 1e-12 ? v * inversesqrt( l ) : v;
 }
 
+/*
+====================
+ObjectToWorldVector
+====================
+*/
 vec3 ObjectToWorldVector( vec3 v ) {
 	return vec3( dot( fw.modelRows[0].xyz, v ), dot( fw.modelRows[1].xyz, v ), dot( fw.modelRows[2].xyz, v ) );
 }

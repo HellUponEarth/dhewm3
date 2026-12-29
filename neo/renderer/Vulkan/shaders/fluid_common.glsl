@@ -156,6 +156,11 @@ const uint C_REFS = 10u;
 const uint C_HISTOGRAM = 32u;		// drops at rest by how long and how far away
 const uint HISTOGRAM = 128u;
 
+/*
+====================
+Mix
+====================
+*/
 uint Mix( uint h ) {
 	h ^= h >> 16u;
 	h *= 0x85ebca6bu;
@@ -164,30 +169,62 @@ uint Mix( uint h ) {
 	return h ^ ( h >> 16u );
 }
 
+/*
+====================
+HashCell
+====================
+*/
 uint HashCell( ivec3 c ) {
 	return Mix( ( uint( c.x ) * 73856093u ) ^ ( uint( c.y ) * 19349663u ) ^ ( uint( c.z ) * 83492791u ) );
 }
 
-// 0 to 1, like HashFloat() with a fresh seed
+/*
+====================
+Random01
+
+	0 to 1, like HashFloat() with a fresh seed
+====================
+*/
 float Random01( uint seed ) {
 	seed = seed * 1664525u + 1013904223u;
 	return float( seed >> 8u ) * ( 1.0 / 16777216.0 );
 }
 
+/*
+====================
+SafeNormal
+====================
+*/
 vec3 SafeNormal( vec3 v ) {
 	float l = length( v );
 	return l > 1e-12 ? v / l : vec3( 0.0, 0.0, 1.0 );
 }
 
+/*
+====================
+GridBucket
+====================
+*/
 uint GridBucket( ivec3 c ) {
 	return uint( c.x & 31 ) | ( uint( c.y & 31 ) << 5u ) | ( uint( c.z & 15 ) << 10u );
 }
 
+/*
+====================
+GridStart
+====================
+*/
 uint GridStart( uint bucket ) {
 	return gridSums[bucket >> 8u] + grid[G_START + bucket];
 }
 
 // ---- surface ----
+
+/*
+====================
+BlobShape
+====================
+*/
 void BlobShape( vec3 shape, bool contact, out vec3 axis, out float k, out float reach, out float width ) {
 	width = 1.0;
 	if ( contact ) {
@@ -204,7 +241,13 @@ void BlobShape( vec3 shape, bool contact, out vec3 axis, out float k, out float 
 	reach = BLOB_RADIUS * len;
 }
 
-// Bricks the blob of a drop reaches: brick b works out the nodes 8b-1 .. 8b+8.
+/*
+====================
+BrickRange
+
+	Bricks the blob of a drop reaches: brick b works out the nodes 8b-1 .. 8b+8.
+====================
+*/
 void BrickRange( Drop d, out ivec3 b0, out ivec3 b1 ) {
 	vec3 axis;
 	float k, reach, width;
@@ -215,26 +258,54 @@ void BrickRange( Drop d, out ivec3 b0, out ivec3 b1 ) {
 	b1 = ivec3( floor( vec3( hi + 1 ) / float( BRICK ) ) );
 }
 
-// Unique within 2048 x 2048 x 1024 bricks, far more than the view distance
+/*
+====================
+BrickKey
+
+	Unique within 2048 x 2048 x 1024 bricks, far more than the view distance
+====================
+*/
 uint BrickKey( ivec3 b ) {
 	uint key = uint( b.x & 2047 ) | ( uint( b.y & 2047 ) << 11u ) | ( uint( b.z & 1023 ) << 22u );
 	return key == 0u ? NONE : key;
 }
 
+/*
+====================
+BrickRegion
+====================
+*/
 ivec3 BrickRegion( ivec3 b ) {
 	return ivec3( floor( vec3( b ) / float( REGION ) ) );
 }
 
+/*
+====================
+InView
+====================
+*/
 bool InView( ivec3 region, float size ) {
 	return length( ( vec3( region ) + 0.5 ) * size - fp.view.xyz ) < fp.view.w + size;
 }
 
-// 9 bits per axis are enough for a level of +-16384 units, regions further apart than that are never both in view
+/*
+====================
+RegionKey
+
+	9 bits per axis are enough for a level of +-16384 units, regions further apart than that are never both in view
+====================
+*/
 uint RegionKey( ivec3 region, bool lone ) {
 	return 1u + ( uint( region.x & 1023 ) | ( uint( region.y & 1023 ) << 10u ) | ( uint( region.z & 511 ) << 20u ) | ( lone ? 1u << 29u : 0u ) );
 }
 
-// NONE = there are too many
+/*
+====================
+FindRegion
+
+	NONE = there are too many
+====================
+*/
 uint FindRegion( uint key ) {
 	uint at = Mix( key ) % MAX_REGIONS;
 	for ( uint i = 0u; i < MAX_REGIONS; i++ ) {
@@ -248,6 +319,11 @@ uint FindRegion( uint key ) {
 	return NONE;
 }
 
+/*
+====================
+HashVertex
+====================
+*/
 uint HashVertex( vec3 p ) {
 	return Mix( floatBitsToUint( p.x ) + Mix( floatBitsToUint( p.y ) + Mix( floatBitsToUint( p.z ) ) ) );
 }

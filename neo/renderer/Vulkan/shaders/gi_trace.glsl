@@ -39,29 +39,55 @@ struct SceneHitSource {
 	bool	dynamicPool;
 };
 
+/*
+====================
+SampleLod
+====================
+*/
 vec4 SampleLod( uint code, vec2 uv, float lod ) {
 	uint slot = code & 0xffffffu;
 	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
 	return textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, lod );
 }
 
+/*
+====================
+TransformSTRows
+====================
+*/
 vec2 TransformSTRows( const vec4 rows[2], vec2 st ) {
 	return vec2( dot( rows[0].xy, st ) + rows[0].w, dot( rows[1].xy, st ) + rows[1].w );
 }
 
+/*
+====================
+SceneVertexPosition
+====================
+*/
 vec3 SceneVertexPosition( bool dynamicPool, uint v ) {
 	uint f = v * SCENE_VERTEX_WORDS;
 	return dynamicPool ? vec3( dynamicVertices[f], dynamicVertices[f + 1u], dynamicVertices[f + 2u] )
 		: vec3( staticVertices[f], staticVertices[f + 1u], staticVertices[f + 2u] );
 }
 
+/*
+====================
+SceneVertexST
+====================
+*/
 vec2 SceneVertexST( bool dynamicPool, uint v ) {
 	uint f = v * SCENE_VERTEX_WORDS + 3u;
 	return dynamicPool ? vec2( dynamicVertices[f], dynamicVertices[f + 1u] ) : vec2( staticVertices[f], staticVertices[f + 1u] );
 }
 
-// TraceScene in two halves. This one finds the place and the normal of the hit, all that the
-// radiance cache needs to find its light; SceneHitTextures() adds albedo and emissive.
+/*
+====================
+TraceSceneSurface
+
+	TraceScene in two halves. This one finds the place and the normal of the hit, all that the
+	radiance cache needs to find its light; SceneHitTextures() adds albedo and emissive.
+====================
+*/
 bool TraceSceneSurface( vec3 origin, vec3 dir, float tMax, out SceneHit hit, out SceneHitSource source ) {
 	rayQueryEXT q;
 	// the mask is a constant (RT_MASK_GI with r_vkGIMode 0)
@@ -114,6 +140,11 @@ bool TraceSceneSurface( vec3 origin, vec3 dir, float tMax, out SceneHit hit, out
 
 #include "decals_rays.glsl"
 
+/*
+====================
+SceneHitTextures
+====================
+*/
 void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	uint instanceIndex = source.instance;
 	uvec3 vi = source.vertices;
@@ -157,6 +188,11 @@ void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	}
 }
 
+/*
+====================
+TraceScene
+====================
+*/
 bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	SceneHitSource source;
 	if ( !TraceSceneSurface( origin, dir, tMax, hit, source ) ) {
@@ -166,9 +202,15 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	return true;
 }
 
-// is there a monitor's picture where a screen space ray ended? The G-buffer and the lit
-// image hold the dark glass under it, the picture is drawn at the end of the frame: such a ray has to go on in the world.
-// Costs one ray of a few units per screen space hit, only while there are monitors around.
+/*
+====================
+ScreenGlowsAt
+
+	is there a monitor's picture where a screen space ray ended? The G-buffer and the lit
+	image hold the dark glass under it, the picture is drawn at the end of the frame: such a ray has to go on in the world.
+	Costs one ray of a few units per screen space hit, only while there are monitors around.
+====================
+*/
 bool ScreenGlowsAt( vec3 origin, vec3 dir, float t ) {
 	if ( ( gc.cacheParams3.y & GIF_SCREENS ) == 0u ) {
 		return false;
@@ -181,19 +223,36 @@ bool ScreenGlowsAt( vec3 origin, vec3 dir, float t ) {
 		&& ( surfaces[rayQueryGetIntersectionInstanceCustomIndexEXT( q, true )].flags & SURFACE_SCREEN ) != 0u;
 }
 
-// stored in display values: 8 bits of a linear color would lose the dark ones
+/*
+====================
+PackAlbedo
+
+	stored in display values: 8 bits of a linear color would lose the dark ones
+====================
+*/
 uint PackAlbedo( vec3 c ) {
 	return packUnorm4x8( vec4( clamp( ToDisplay( c ), 0.0, 1.0 ), 1.0 ) );
 }
 
+/*
+====================
+UnpackAlbedo
+====================
+*/
 vec3 UnpackAlbedo( uint c ) {
 	return ToLinear( unpackUnorm4x8( c ).rgb );
 }
 
-// the cache entry of a surface sample: found, inserted (the bucket's free or least recently used slot), or
-// ~0u when the bucket changed under us. The entry is marked used this frame and put on the shading list
-// when it has no radiance yet or its radiance is older than cacheParams.w frames.
-// the search by key, shared with the entries of the glass rays
+/*
+====================
+CacheFindOrInsertKey
+
+	the cache entry of a surface sample: found, inserted (the bucket's free or least recently used slot), or
+	~0u when the bucket changed under us. The entry is marked used this frame and put on the shading list
+	when it has no radiance yet or its radiance is older than cacheParams.w frames.
+	the search by key, shared with the entries of the glass rays
+====================
+*/
 uint CacheFindOrInsertKey( uint key, uint bucket, float size, vec3 p, vec3 n, vec3 albedo, vec3 emissive, uint mirrored ) {
 	uint frame = gc.cacheParams.z;
 	uint index = ~0u;
@@ -277,6 +336,11 @@ uint CacheFindOrInsertKey( uint key, uint bucket, float size, vec3 p, vec3 n, ve
 	return index;
 }
 
+/*
+====================
+CacheFindOrInsert
+====================
+*/
 uint CacheFindOrInsert( vec3 p, vec3 n, vec3 albedo, vec3 emissive ) {
 	uint key, bucket;
 	float size;
@@ -284,9 +348,15 @@ uint CacheFindOrInsert( vec3 p, vec3 n, vec3 albedo, vec3 emissive ) {
 	return CacheFindOrInsertKey( key, bucket, size, p, n, albedo, emissive, 0u );
 }
 
-// the entry of a surface sample if it has light that isn't due for a refresh, ~0u otherwise.
-// CacheFindOrInsert() would return the same one and not look at the colors it was given, so with r_vkGILateTextures
-// nobody has to fetch them. In a due cell the first ray of the frame brings them, the others find it requested.
+/*
+====================
+CacheFindReady
+
+	the entry of a surface sample if it has light that isn't due for a refresh, ~0u otherwise.
+	CacheFindOrInsert() would return the same one and not look at the colors it was given, so with r_vkGILateTextures
+	nobody has to fetch them. In a due cell the first ray of the frame brings them, the others find it requested.
+====================
+*/
 uint CacheFindReady( vec3 p, vec3 n ) {
 	if ( ( gc.cacheParams3.y & GIF_LATE_TEXTURES ) == 0u ) {
 		return ~0u;
@@ -316,7 +386,13 @@ uint CacheFindReady( vec3 p, vec3 n ) {
 	return ~0u;
 }
 
-// the cache entry of a ray's hit; its textures are read only when the entry needs them
+/*
+====================
+CacheForHit
+
+	the cache entry of a ray's hit; its textures are read only when the entry needs them
+====================
+*/
 uint CacheForHit( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	uint index = CacheFindReady( hit.position, hit.normal );
 	if ( index == ~0u ) {
@@ -326,14 +402,26 @@ uint CacheForHit( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	return index;
 }
 
-// radiance leaving a hit towards the ray: the cache's when it has been shaded, else its emissive only
+/*
+====================
+CacheRadiance
+
+	radiance leaving a hit towards the ray: the cache's when it has been shaded, else its emissive only
+====================
+*/
 vec3 CacheRadiance( uint index, out bool shaded ) {
 	shaded = index != ~0u && cacheEntries[index].lastShaded != GI_NEVER;
 	return shaded ? cacheEntries[index].radiance.rgb : vec3( 0.0 );
 }
 
-// an entry near p that has light, or index when there is none: a random step of up to half a
-// cell blends the cells into each other over the frames instead of showing them as squares
+/*
+====================
+CacheNeighbor
+
+	an entry near p that has light, or index when there is none: a random step of up to half a
+	cell blends the cells into each other over the frames instead of showing them as squares
+====================
+*/
 uint CacheNeighbor( uint index, vec3 p, vec3 n, vec2 random ) {
 	if ( index == ~0u ) {
 		return index;
@@ -351,8 +439,14 @@ uint CacheNeighbor( uint index, vec3 p, vec3 n, vec2 random ) {
 	return index;
 }
 
-// the same light on the texture as it is at the hit: an entry holds one color for its whole
-// cell, which is what bounce light needs, but in a mirror the pattern of the wall was missing
+/*
+====================
+CacheRadianceSharp
+
+	the same light on the texture as it is at the hit: an entry holds one color for its whole
+	cell, which is what bounce light needs, but in a mirror the pattern of the wall was missing
+====================
+*/
 vec3 CacheRadianceSharp( uint index, SceneHit hit, out bool shaded ) {
 	vec3 radiance = CacheRadiance( index, shaded );
 	if ( shaded ) {
@@ -364,7 +458,13 @@ vec3 CacheRadianceSharp( uint index, SceneHit hit, out bool shaded ) {
 	return radiance;
 }
 
-// cosine weighted direction around n from two uniform numbers
+/*
+====================
+CosineDirection
+
+	cosine weighted direction around n from two uniform numbers
+====================
+*/
 vec3 CosineDirection( vec3 n, vec2 u ) {
 	float r = sqrt( u.x );
 	float phi = 6.28318531 * u.y;

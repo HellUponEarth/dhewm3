@@ -35,6 +35,11 @@ const uint STATE_HOLE = 0u, STATE_SOLID = 1u, STATE_UNKNOWN = 3u;	// VkOpacityMi
 const int MAX_SAMPLES = 24;		// a larger part has an edge in it anyway
 const float MARGIN = 1.0 / 64.0;	// the hardware's filter weights have few bits
 
+/*
+====================
+TexCoord
+====================
+*/
 vec2 TexCoord( uint index ) {
 	uint f = ( staticIndexes[index] + job.firstVertex ) * SCENE_VERTEX_WORDS + 3u;
 	vec2 st = vec2( staticVertices[f], staticVertices[f + 1u] );

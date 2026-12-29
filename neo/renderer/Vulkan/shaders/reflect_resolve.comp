@@ -26,6 +26,11 @@ layout( set = 0, binding = 399, r16f ) uniform writeonly image2D outCount;
 
 const float DEPTH_TOLERANCE = 0.05;		// view depth difference, relative to the view depth, that separates surfaces
 
+/*
+====================
+GuideWeight
+====================
+*/
 float GuideWeight( vec4 center, vec4 other ) {
 	if ( other.z <= 0.0 ) {
 		return 0.0;
@@ -36,6 +41,11 @@ float GuideWeight( vec4 center, vec4 other ) {
 	return wn * wd * wr;
 }
 
+/*
+====================
+SameSurface
+====================
+*/
 bool SameSurface( vec4 ps, vec4 s ) {
 	return ps.z > 0.0 && abs( ps.z - s.z ) < DEPTH_TOLERANCE * 2.0 * s.z
 		&& dot( OctDecode( ps.xy ), OctDecode( s.xy ) ) > 0.8 && abs( ps.w - s.w ) < 0.1;

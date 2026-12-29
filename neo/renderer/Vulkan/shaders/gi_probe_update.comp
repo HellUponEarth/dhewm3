@@ -31,6 +31,11 @@ shared uint backFaces;
 shared vec3 texelIrradiance[64];
 shared vec2 texelMoments[64];
 
+/*
+====================
+SphericalFibonacci
+====================
+*/
 vec3 SphericalFibonacci( uint i, uint n ) {
 	float phi = 6.28318531 * fract( float( i ) * 0.61803398875 );
 	float z = 1.0 - ( 2.0 * float( i ) + 1.0 ) / float( n );
@@ -38,7 +43,13 @@ vec3 SphericalFibonacci( uint i, uint n ) {
 	return vec3( r * cos( phi ), r * sin( phi ), z );
 }
 
-// interior texel (1..8) a border texel copies (the octahedral map continues mirrored across its edges)
+/*
+====================
+InteriorTexel
+
+	interior texel (1..8) a border texel copies (the octahedral map continues mirrored across its edges)
+====================
+*/
 ivec2 InteriorTexel( ivec2 t ) {
 	const int last = int( GI_PROBE_TILE ) - 1;
 	if ( ( t.x == 0 || t.x == last ) && ( t.y == 0 || t.y == last ) ) {

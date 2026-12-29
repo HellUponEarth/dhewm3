@@ -44,6 +44,11 @@ shared uint sharedStepX, sharedStepY;	// float bits
 shared uint sharedMotion;
 shared uint sharedLuma, sharedLit, sharedPixels;	// sums, 1/4096
 
+/*
+====================
+Step
+====================
+*/
 float Step( uint a, uint b, float luma ) {
 	vec3 c = abs( sharedColor[a].rgb - sharedColor[b].rgb );
 	if ( parms.sharp == 0u ) {

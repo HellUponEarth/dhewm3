@@ -24,12 +24,23 @@ layout( push_constant ) uniform Push {
 	uint	groupsPerRow;
 } pc;
 
+/*
+====================
+Position
+====================
+*/
 vec3 Position( uint firstVertex, uint entry ) {
 	uint o = ( firstVertex + meshletVertices[entry] ) * SCENE_VERTEX_WORDS;
 	return vec3( dynamicVertices[o], dynamicVertices[o + 1u], dynamicVertices[o + 2u] );
 }
 
-// of the side that is drawn (clockwise); zero for a triangle without area
+/*
+====================
+TriangleNormal
+
+	of the side that is drawn (clockwise); zero for a triangle without area
+====================
+*/
 vec3 TriangleNormal( uint firstVertex, Meshlet m, uint t ) {
 	uint packed = meshletTriangles[m.triangleOffset + t];
 	vec3 a = Position( firstVertex, m.vertexOffset + ( packed & 0xffu ) );

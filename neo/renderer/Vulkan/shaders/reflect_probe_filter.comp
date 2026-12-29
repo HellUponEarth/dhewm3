@@ -19,11 +19,21 @@ layout( set = 0, binding = 394, rgba16f ) uniform writeonly image2DArray destMip
 const uint LINEAR_CLAMP = 13u;
 const uint SAMPLES = 32u;
 
+/*
+====================
+Hammersley
+====================
+*/
 vec2 Hammersley( uint i, uint n ) {
 	uint bits = bitfieldReverse( i );
 	return vec2( float( i ) / float( n ), float( bits ) * 2.3283064365386963e-10 );
 }
 
+/*
+====================
+ImportanceSampleGGX
+====================
+*/
 vec3 ImportanceSampleGGX( vec2 u, vec3 n, float roughness ) {
 	float a = roughness * roughness;
 	float phi = 6.28318531 * u.x;

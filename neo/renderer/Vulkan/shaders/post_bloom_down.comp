@@ -24,6 +24,11 @@ layout( push_constant ) uniform BloomParms {
 	vec2	sourceTexel;	// 1 / source texture size
 } bp;
 
+/*
+====================
+Fetch
+====================
+*/
 vec3 Fetch( vec2 uv ) {
 	// stay inside the source's used area
 	uv = clamp( uv, bp.sourceTexel * 0.5, bp.sourceScale - bp.sourceTexel * 0.5 );

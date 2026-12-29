@@ -30,8 +30,14 @@ layout( buffer_reference, std430, buffer_reference_align = 16 ) readonly buffer 
 // not a function: a parameter can't be a readonly reference
 #define RayDecalRestVertex( rest, index ) vec3( rest.xyz[( index ) * 3u], rest.xyz[( index ) * 3u + 1u], rest.xyz[( index ) * 3u + 2u] )
 
-// albedo and emissive: linear. p0 - p2: the triangle in the space of its entity, w: barycentrics, width: of the ray in units,
-// < 0: the ray stands for a whole cone, take a blurred color
+/*
+====================
+DecalsAtHit
+
+	albedo and emissive: linear. p0 - p2: the triangle in the space of its entity, w: barycentrics, width: of the ray in units,
+	< 0: the ray stands for a whole cone, take a blurred color
+====================
+*/
 void DecalsAtHit( uint instanceIndex, uvec3 vi, vec3 p0, vec3 p1, vec3 p2, vec3 w, vec3 worldPosition, float width, inout vec3 albedo, inout vec3 emissive ) {
 	if ( ( gc.decals.x | gc.decals.y ) == 0u || ( instances[instanceIndex].flags & INSTANCE_NO_DECALS ) != 0u ) {
 		return;

@@ -36,8 +36,14 @@ struct Motion {
 	float	turn;		// radians per second the drift bends by
 };
 
-// where an ember of this motion is at an age: a rise that slows as it cools, a drift that carries it away
-// and a swirl that grows with its age
+/*
+====================
+EmberPosition
+
+	where an ember of this motion is at an age: a rise that slows as it cools, a drift that carries it away
+	and a swirl that grows with its age
+====================
+*/
 vec3 EmberPosition( vec3 spawn, Motion m, float age, float life ) {
 	float t = clamp( age / life, 0.0, 1.0 );
 	vec3 p = spawn;

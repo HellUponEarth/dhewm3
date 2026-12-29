@@ -8,8 +8,14 @@
 layout( std430, set = 0, binding = 0 ) readonly buffer Lights { Light lights[]; };
 layout( std430, set = 0, binding = 21 ) readonly buffer GridLights { uint lightGrid[]; };
 
-// the light's color at p from its projection and falloff images, 0 outside its volume
-// in display values, for the fog and the particles; the sums below are linear
+/*
+====================
+LightColorAt
+
+	the light's color at p from its projection and falloff images, 0 outside its volume
+	in display values, for the fog and the particles; the sums below are linear
+====================
+*/
 vec3 LightColorAt( Light l, vec3 p ) {
 	vec4 p4 = vec4( p, 1.0 );
 	if ( !LightContains( l, p4 ) ) {
@@ -20,8 +26,14 @@ vec3 LightColorAt( Light l, vec3 p ) {
 	return SampleLod0( l.projectionTexture, st ).rgb * SampleLod0( l.falloffTexture, vec2( dot( l.falloff, p4 ), 0.5 ) ).rgb * l.color.rgb;
 }
 
-// the body of the loop below, shared with MirroredLightingAt
-// light * N.L of one light (ambient lights: light); traced counts the shadow rays
+/*
+====================
+OneLightAt
+
+	the body of the loop below, shared with MirroredLightingAt
+	light * N.L of one light (ambient lights: light); traced counts the shadow rays
+====================
+*/
 vec3 OneLightAt( Light l, vec3 p, vec3 n, uint maxShadowed, uint shadowMask, inout uint traced ) {
 	vec3 light = ToLinear( LightColorAt( l, p ) );
 	if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
@@ -46,8 +58,14 @@ vec3 OneLightAt( Light l, vec3 p, vec3 n, uint maxShadowed, uint shadowMask, ino
 	return light;
 }
 
-// sum of light * N.L (ambient lights: light) at a surface sample; the first maxShadowed directional
-// lights of the cell trace a shadow ray, the rest count as unshadowed
+/*
+====================
+DiffuseLightingAt
+
+	sum of light * N.L (ambient lights: light) at a surface sample; the first maxShadowed directional
+	lights of the cell trace a shadow ray, the rest count as unshadowed
+====================
+*/
 vec3 DiffuseLightingAt( vec3 p, vec3 n, uint maxShadowed ) {
 	int cell = LightGridCell( p );
 	if ( cell < 0 ) {
@@ -64,8 +82,14 @@ vec3 DiffuseLightingAt( vec3 p, vec3 n, uint maxShadowed ) {
 	return total;
 }
 
-// the same for a place that only glass rays see: the view's lights and the lights
-// that don't reach into the view, shadowed by everything around it
+/*
+====================
+MirroredLightingAt
+
+	the same for a place that only glass rays see: the view's lights and the lights
+	that don't reach into the view, shadowed by everything around it
+====================
+*/
 vec3 MirroredLightingAt( vec3 p, vec3 n, uint maxShadowed ) {
 	vec3 total = vec3( 0.0 );
 	uint traced = 0u;
@@ -92,6 +116,11 @@ vec3 MirroredLightingAt( vec3 p, vec3 n, uint maxShadowed ) {
 // lights of the surroundings too. pick: a random number.
 const uint GI_BEST_LIGHTS = 8u;
 
+/*
+====================
+BestLightingAt
+====================
+*/
 vec3 BestLightingAt( vec3 p, vec3 n, uint maxShadowed, float pick ) {
 	int cell = LightGridCell( p );
 	if ( cell < 0 ) {

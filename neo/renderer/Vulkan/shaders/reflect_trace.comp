@@ -54,11 +54,22 @@ layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D guide;		// n
 const uint TRILINEAR_CLAMP = 22u;	// VKR_FILTER_TRILINEAR * 9 + VKR_WRAP_CLAMP * 3 + VKR_WRAP_CLAMP
 const float F0_MIN = 0.02;			// surfaces reflecting less than this get no ray
 
+/*
+====================
+NdcToPixel
+====================
+*/
 ivec2 NdcToPixel( vec2 ndc ) {
 	return ivec2( floor( vec2( ( ndc.x + 1.0 ) * 0.5 * lc.renderSize.x, ( 1.0 - ndc.y ) * 0.5 * lc.renderSize.y ) ) );
 }
 
-// screen space march: true with the lit color and an edge fade when the ray meets the depth buffer
+/*
+====================
+TraceScreen
+
+	screen space march: true with the lit color and an edge fade when the ray meets the depth buffer
+====================
+*/
 bool TraceScreen( vec3 origin, vec3 dir, float jitter, out vec3 color, out float fade, out float dist ) {
 	float maxDistance = rc.ssrParams.x;
 	int steps = max( int( rc.ssrParams.y ), 1 );
@@ -124,6 +135,11 @@ bool TraceScreen( vec3 origin, vec3 dir, float jitter, out vec3 color, out float
 
 #include "reflect_probes.glsl"	// SampleProbes, shared with glass_reflect.frag
 
+/*
+====================
+ImportanceSampleGGX
+====================
+*/
 vec3 ImportanceSampleGGX( vec2 u, vec3 n, float roughness ) {
 	float a = roughness * roughness;
 	float phi = 6.28318531 * u.x;
@@ -134,8 +150,14 @@ vec3 ImportanceSampleGGX( vec2 u, vec3 n, float roughness ) {
 	return normalize( t * ( sinTheta * cos( phi ) ) + b * ( sinTheta * sin( phi ) ) + n * cosTheta );
 }
 
-// half vector of the normals that the eye can see (ggx_vndf.glsl): no rays wasted on facets that face away, which is
-// where grazing reflections got their noise from
+/*
+====================
+VisibleNormal
+
+	half vector of the normals that the eye can see (ggx_vndf.glsl): no rays wasted on facets that face away, which is
+	where grazing reflections got their noise from
+====================
+*/
 vec3 VisibleNormal( vec2 u, vec3 n, vec3 v, float roughness ) {
 	float alpha = roughness * roughness;
 	vec3 t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
@@ -145,7 +167,13 @@ vec3 VisibleNormal( vec2 u, vec3 n, vec3 v, float roughness ) {
 	return normalize( t * h.x + b * h.y + n * h.z );
 }
 
-// what a rough surface reflects, from the pixel's gathered light: its spherical harmonics towards dir
+/*
+====================
+GatheredRadiance
+
+	what a rough surface reflects, from the pixel's gathered light: its spherical harmonics towards dir
+====================
+*/
 vec3 GatheredRadiance( ivec2 pixel, vec3 dir, float roughness ) {
 	ivec2 q = min( pixel / int( gc.gatherParams.z ), ivec2( gc.gatherParams.xy ) - 1 );
 	vec4 basis = vec4( 0.282095, 0.488603 * dir * mix( 1.0, 0.667, roughness ) );

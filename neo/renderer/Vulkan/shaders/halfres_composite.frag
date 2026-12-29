@@ -17,7 +17,13 @@ layout( push_constant ) uniform HalfResParms {
 
 layout( location = 0 ) out vec4 outColor;
 
-// the stored depth is (z_ndc + 1) / 2 of the Doom projection (see stage.frag)
+/*
+====================
+ViewDistance
+
+	the stored depth is (z_ndc + 1) / 2 of the Doom projection (see stage.frag)
+====================
+*/
 float ViewDistance( float d ) {
 	float denom = d * 2.0 - 1.0 + parms.projection.x;
 	return denom < -1e-6 ? min( parms.projection.y / denom, 1e6 ) : 1e6;

@@ -27,6 +27,11 @@ layout( push_constant ) uniform HalfParms {
 const float GOLDEN_ANGLE = 2.39996323;
 const float RADIUS_STEP = 0.75;		// half resolution pixels; smaller = more samples
 
+/*
+====================
+HighlightWeight
+====================
+*/
 float HighlightWeight( vec3 c ) {
 	return 1.0 + pc.dof2.y * max( Luminance( c ) - pc.dof2.z, 0.0 );
 }

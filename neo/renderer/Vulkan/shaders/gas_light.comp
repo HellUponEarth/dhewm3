@@ -30,13 +30,24 @@ layout( set = 0, binding = 411, rgba16f ) uniform writeonly image3D lightOut;
 
 int level;
 
+/*
+====================
+ExtinctionAt
+====================
+*/
 float ExtinctionAt( vec3 world, int l ) {
 	ivec3 cell = ivec3( floor( world / gas.cell[l] ) );
 	uint slot = GasPage( l, cell >> 3 );
 	return slot == GAS_NONE ? 0.0 : texelFetch( densityIn, GasBrick( slot ) * 8 + ( cell & 7 ), 0 ).a;
 }
 
-// how much light the smoke lets through on its first 100 units towards the light: further away it hardly matters
+/*
+====================
+SmokeShadow
+
+	how much light the smoke lets through on its first 100 units towards the light: further away it hardly matters
+====================
+*/
 float SmokeShadow( vec3 p, vec3 dir, float dist ) {
 	float depth = 0.0;
 	float t = gas.cell[level] * 1.5;

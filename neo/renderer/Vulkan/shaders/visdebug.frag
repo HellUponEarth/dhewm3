@@ -19,6 +19,11 @@ layout( push_constant ) uniform DebugParms {
 layout( location = 0 ) in vec2 inUV;
 layout( location = 0 ) out vec4 outColor;
 
+/*
+====================
+HashColor
+====================
+*/
 vec3 HashColor( uint x ) {
 	x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu; x ^= x >> 16u;
 	return vec3( float( x & 0xffu ), float( ( x >> 8u ) & 0xffu ), float( ( x >> 16u ) & 0xffu ) ) / 255.0;

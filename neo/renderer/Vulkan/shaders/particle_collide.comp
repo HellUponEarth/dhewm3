@@ -51,21 +51,43 @@ layout( std430, set = 0, binding = 384 ) buffer Vertexes { float vertexes[]; };
 // TraceSolid and the flight are shared with the GPU sparks
 #include "particle_trace.glsl"
 
+/*
+====================
+Bounce
+====================
+*/
 vec3 Bounce( vec3 velocity, vec3 normal ) {
 	return BounceWith( velocity, normal, pc.params.x, pc.params.y );
 }
 
-// flies a bounced particle on for the given time (see
-// FlyWith in particle_trace.glsl, shared with the GPU sparks)
+/*
+====================
+Fly
+
+	flies a bounced particle on for the given time (see
+	FlyWith in particle_trace.glsl, shared with the GPU sparks)
+====================
+*/
 vec3 Fly( vec3 position, vec3 velocity, vec3 normal, float remaining, vec3 accel, float lift ) {
 	return FlyWith( position, velocity, normal, remaining, accel, lift, pc.counts.z, pc.counts.y, pc.params.x, pc.params.y, pc.params.z );
 }
 
-// a world space offset in the particle model's space
+/*
+====================
+ModelOffset
+
+	a world space offset in the particle model's space
+====================
+*/
 vec3 ModelOffset( ParticleSurface s, vec3 w ) {
 	return vec3( dot( s.inverse[0].xyz, w ), dot( s.inverse[1].xyz, w ), dot( s.inverse[2].xyz, w ) );
 }
 
+/*
+====================
+MoveVertex
+====================
+*/
 void MoveVertex( uint vertex, vec3 offset ) {
 	uint f = vertex * DRAWVERT_FLOATS;
 	vertexes[f] += offset.x;

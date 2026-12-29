@@ -36,6 +36,11 @@ struct DecalTexels {
 	bool	addsLight;		// 0: SURFACE_ADDS_LINEAR
 };
 
+/*
+====================
+MakeDecalLayer
+====================
+*/
 DecalLayer MakeDecalLayer( DecalTexels d, uint join ) {
 	DecalLayer layer;
 	float coverage = clamp( d.diffuse.a, 0.0, 1.0 );
@@ -83,8 +88,14 @@ DecalLayer MakeDecalLayer( DecalTexels d, uint join ) {
 	return layer;
 }
 
-// Reoriented Normal Mapping: turns the small slopes of the decal so that they stand on the slopes of the surface below,
-// instead of replacing them (Barre-Brisebois and Hill, "Blending in Detail"). Both in tangent space.
+/*
+====================
+ReorientNormal
+
+	Reoriented Normal Mapping: turns the small slopes of the decal so that they stand on the slopes of the surface below,
+	instead of replacing them (Barre-Brisebois and Hill, "Blending in Detail"). Both in tangent space.
+====================
+*/
 vec3 ReorientNormal( vec3 below, vec3 detail ) {
 	vec3 t = below + vec3( 0.0, 0.0, 1.0 );
 	vec3 u = detail * vec3( -1.0, -1.0, 1.0 );
@@ -97,8 +108,14 @@ const vec3 BODY_COLOR = vec3( 1.0, 0.03, 0.04 );
 const vec3 BODY_GREEN = vec3( 0.12, 0.6, 0.03 );	// of spiders
 const float BODY_DEEP = 0.65;		// how much of the brightness is left where the blood is thick
 
-// Blood that has gone into cloth or skin: it dyes what is there and lies on nothing, so the weave, its relief and its dull
-// finish stay. depth: the liquid's optical depths, which tell red from green blood.
+/*
+====================
+SoakSurface
+
+	Blood that has gone into cloth or skin: it dyes what is there and lies on nothing, so the weave, its relief and its dull
+	finish stay. depth: the liquid's optical depths, which tell red from green blood.
+====================
+*/
 void SoakSurface( float amount, vec3 depth, float body, inout DecalSurface surface ) {
 	vec3 color = mix( BODY_GREEN, BODY_COLOR, smoothstep( 0.43, 0.5, depth.g / max( depth.r + depth.g, 1e-6 ) ) );
 	float light = max( surface.albedo.r, max( surface.albedo.g, surface.albedo.b ) );
@@ -107,14 +124,26 @@ void SoakSurface( float amount, vec3 depth, float body, inout DecalSurface surfa
 	surface.specular.a = mix( surface.specular.a, surface.specular.a * 0.75, amount );	// damp
 }
 
-// two colors of the G-buffer that are lit together. The lighting adds up squares (ToLinear() of lighting_common.glsl): the plain
-// sum of a letter and a wall of the same brightness would show four times the light of either, a glowing sign.
+/*
+====================
+AddLight
+
+	two colors of the G-buffer that are lit together. The lighting adds up squares (ToLinear() of lighting_common.glsl): the plain
+	sum of a letter and a wall of the same brightness would show four times the light of either, a glowing sign.
+====================
+*/
 vec3 AddLight( vec3 a, vec3 b ) {
 	return sqrt( a * a + b * b );
 }
 
-// deepen: 1: most that piled-up decals darken; 2: largest optical depth; 0 = off
-// body: 2: brightness of thin blood's own red, 0 = clear liquid
+/*
+====================
+ApplyDecalLayer
+
+	deepen: 1: most that piled-up decals darken; 2: largest optical depth; 0 = off
+	body: 2: brightness of thin blood's own red, 0 = clear liquid
+====================
+*/
 void ApplyDecalLayer( DecalLayer layer, uint join, float deepen, float body, inout DecalSurface surface ) {
 	vec4 a = layer.albedo, n = layer.normal, s = layer.specular, r = layer.rough;
 	if ( join != 0u ? a.a <= 0.0 : a == vec4( 0.0 ) && s == vec4( 0.0 ) ) {

@@ -31,11 +31,21 @@ const int SEARCH_TAPS = 8;
 const int FILTER_TAPS = 10;
 const float GOLDEN_ANGLE = 2.3999632;
 
+/*
+====================
+Spiral
+====================
+*/
 vec2 Spiral( int i, int count, float turn ) {
 	float a = turn + float( i ) * GOLDEN_ANGLE;
 	return vec2( cos( a ), sin( a ) ) * sqrt( ( float( i ) + 0.5 ) / float( count ) );
 }
 
+/*
+====================
+Finish
+====================
+*/
 void Finish( ivec2 pixel, vec4 share ) {
 	if ( parms.last == 0u ) {
 		imageStore( shareOut, pixel, share );

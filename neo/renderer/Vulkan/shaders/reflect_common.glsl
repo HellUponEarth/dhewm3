@@ -40,7 +40,13 @@ layout( set = 0, binding = 258, std140 ) uniform ReflectBlock { ReflectConstants
 // turns everything below its black point (13% at 1.35) into black: the blood lost its gloss and the panes looked empty.
 // The levels themselves must stay that dark, so only what these two surfaces mirror is lifted. All in display values.
 
-// what to add to a surface so that the added light is still there after the contrast
+/*
+====================
+KeepShine
+
+	what to add to a surface so that the added light is still there after the contrast
+====================
+*/
 vec3 KeepShine( vec3 surface, vec3 added, vec4 shine ) {
 	float blackPoint = shine.x > 1.0 ? ( 0.5 - 0.5 / shine.x ) / max( shine.y, 0.1 ) : 0.0;
 	// fades in with the light: noise around zero must not become visible
@@ -53,14 +59,26 @@ struct ProbeInfo {
 	vec4	average;	// rgb: average radiance over the sphere, a: luminance
 };
 
-// toroidal slot of a cell (a cell keeps its slot while the grid follows the camera)
+/*
+====================
+ProbeGridSlot
+
+	toroidal slot of a cell (a cell keeps its slot while the grid follows the camera)
+====================
+*/
 uint ProbeGridSlot( ivec3 cell ) {
 	ivec3 d = rc.probeDims.xyz;
 	ivec3 m = ( cell % d + d ) % d;
 	return uint( m.x + d.x * ( m.y + d.y * m.z ) );
 }
 
-// direction through texel ( x, y ) of a cube face, Vulkan's face order and orientation
+/*
+====================
+CubeDirection
+
+	direction through texel ( x, y ) of a cube face, Vulkan's face order and orientation
+====================
+*/
 vec3 CubeDirection( uint face, vec2 texel, float size ) {
 	vec2 uv = ( texel + 0.5 ) / size * 2.0 - 1.0;
 	vec3 d;
@@ -75,11 +93,22 @@ vec3 CubeDirection( uint face, vec2 texel, float size ) {
 	return normalize( d );
 }
 
+/*
+====================
+Luminance
+====================
+*/
 float Luminance( vec3 c ) {
 	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 }
 
-// Karis' analytic fit of the split sum environment BRDF (Unreal Engine 4 mobile)
+/*
+====================
+EnvironmentBRDF
+
+	Karis' analytic fit of the split sum environment BRDF (Unreal Engine 4 mobile)
+====================
+*/
 vec3 EnvironmentBRDF( vec3 f0, float roughness, float nv ) {
 	const vec4 c0 = vec4( -1.0, -0.0275, -0.572, 0.022 );
 	const vec4 c1 = vec4( 1.0, 0.0425, 1.04, -0.04 );

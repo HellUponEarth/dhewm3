@@ -37,6 +37,11 @@ struct Reservoir {
 const uint PT_NO_LIGHT = 0xffffffffu;
 
 #ifndef PT_NO_LIGHTS
+/*
+====================
+LightKey
+====================
+*/
 uint LightKey( Light l ) {
 	// the light's origin on a 1 unit grid and its first color channel: stable while the light stays put
 	ivec3 o = ivec3( floor( l.origin.xyz ) );
@@ -44,17 +49,33 @@ uint LightKey( Light l ) {
 }
 #endif
 
-// random numbers: one PCG step per draw
+/*
+====================
+RngSeed
+
+	random numbers: one PCG step per draw
+====================
+*/
 uint RngSeed( ivec2 pixel, uint frame, uint pass ) {
 	return PcgHash( uint( pixel.x ) * 1973u + uint( pixel.y ) * 9277u + frame * 26699u + pass * 7919u );
 }
 
+/*
+====================
+Rand
+====================
+*/
 float Rand( inout uint state ) {
 	state = state * 747796405u + 2891336963u;
 	uint word = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
 	return float( ( word >> 22u ) ^ word ) * ( 1.0 / 4294967296.0 );
 }
 
+/*
+====================
+Luma
+====================
+*/
 float Luma( vec3 c ) {
 	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 }
@@ -75,12 +96,24 @@ struct PTSurface {
 	bool	wet;		// specular is the reflectance at normal incidence
 };
 
-// the share of light the surface scatters diffusely: what the diffuse signal is divided by for denoising
+/*
+====================
+DiffuseAlbedo
+
+	the share of light the surface scatters diffusely: what the diffuse signal is divided by for denoising
+====================
+*/
 vec3 DiffuseAlbedo( PTSurface s ) {
 	return s.pbr ? s.albedo * ( 1.0 - s.metalness ) : s.albedo;
 }
 
-// the specular reflectance at normal incidence (indirect specular, GGX)
+/*
+====================
+SpecularF0
+
+	the specular reflectance at normal incidence (indirect specular, GGX)
+====================
+*/
 vec3 SpecularF0( PTSurface s ) {
 	if ( s.wet ) {
 		return ToLinear( s.specular );
@@ -89,7 +122,13 @@ vec3 SpecularF0( PTSurface s ) {
 }
 
 #ifndef PT_NO_LIGHTS
-// light l at the surface without shadow: total, its diffuse part, and false when it adds nothing
+/*
+====================
+EvalLight
+
+	light l at the surface without shadow: total, its diffuse part, and false when it adds nothing
+====================
+*/
 bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
 	total = vec3( 0.0 );
 	diffuse = vec3( 0.0 );
@@ -126,13 +165,25 @@ bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
 	return true;
 }
 
-// the target function of the reservoirs: the luminance of the unshadowed contribution
+/*
+====================
+TargetOf
+
+	the target function of the reservoirs: the luminance of the unshadowed contribution
+====================
+*/
 float TargetOf( Light l, PTSurface s ) {
 	vec3 total, diffuse;
 	return EvalLight( l, s, total, diffuse ) ? Luma( total ) : 0.0;
 }
 
-// the lights of the world light grid cell around p: first list index and count
+/*
+====================
+CellLights
+
+	the lights of the world light grid cell around p: first list index and count
+====================
+*/
 bool CellLights( vec3 p, out uint base, out uint count ) {
 	int cell = LightGridCell( p );
 	base = 0u;
@@ -147,7 +198,13 @@ bool CellLights( vec3 p, out uint base, out uint count ) {
 
 #endif
 
-// weighted reservoir sampling: add a candidate of weight w
+/*
+====================
+ReservoirAdd
+
+	weighted reservoir sampling: add a candidate of weight w
+====================
+*/
 bool ReservoirAdd( inout float weightSum, float w, inout uint state ) {
 	weightSum += w;
 	return w > 0.0 && Rand( state ) * weightSum < w;

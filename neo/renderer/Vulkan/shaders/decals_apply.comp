@@ -46,17 +46,34 @@ shared uint sharedMin[3], sharedMax[3];		// what the pixels cover in the space o
 shared uint sharedReceiver, sharedLastReceiver;	// smallest and largest entity
 shared uint sharedKept[8];					// a bit for each decal of the block
 
-// uints that sort like the floats
+/*
+====================
+SortableFloat
+
+	uints that sort like the floats
+====================
+*/
 uint SortableFloat( float f ) {
 	uint u = floatBitsToUint( f );
 	return ( u & 0x80000000u ) != 0u ? ~u : u | 0x80000000u;
 }
 
+/*
+====================
+UnsortableFloat
+====================
+*/
 float UnsortableFloat( uint u ) {
 	return uintBitsToFloat( ( u & 0x80000000u ) != 0u ? u & 0x7fffffffu : ~u );
 }
 
-// false: no point of the box is inside the decal
+/*
+====================
+DecalReaches
+
+	false: no point of the box is inside the decal
+====================
+*/
 bool DecalReaches( DecalVolume v, vec3 center, vec3 extent ) {
 	vec3 at = vec3( dot( v.s, vec4( center, 1.0 ) ), dot( v.t, vec4( center, 1.0 ) ), dot( v.z, vec4( center, 1.0 ) ) );
 	vec3 reach = vec3( dot( abs( v.s.xyz ), extent ), dot( abs( v.t.xyz ), extent ), dot( abs( v.z.xyz ), extent ) );
@@ -70,15 +87,31 @@ bool DecalReaches( DecalVolume v, vec3 center, vec3 extent ) {
 	return at.x - reach.x <= 1.0 && at.y - reach.y <= 1.0;
 }
 
+/*
+====================
+RestVertex
+====================
+*/
 vec3 RestVertex( uint index ) {
 	return vec3( restVertices[index * 3u], restVertices[index * 3u + 1u], restVertices[index * 3u + 2u] );
 }
 
+/*
+====================
+SampleDecal
+====================
+*/
 vec4 SampleDecal( uint code, const vec4 rows[2], vec2 st, vec2 dx, vec2 dy ) {
 	return SampleTexture( code, TransformST( rows, st ), TransformGradient( rows, dx ), TransformGradient( rows, dy ) );
 }
 
-// takes the highest bit out of the set, -1 = it is empty
+/*
+====================
+TakeLast
+
+	takes the highest bit out of the set, -1 = it is empty
+====================
+*/
 int TakeLast( inout uint bits[8] ) {
 	for ( int i = 7; i >= 0; i-- ) {
 		if ( bits[i] != 0u ) {

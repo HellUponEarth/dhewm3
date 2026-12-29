@@ -16,6 +16,11 @@ layout( set = 0, binding = 0 ) uniform texture2D scene;
 layout( set = 0, binding = 1 ) uniform texture2D solid;
 layout( set = 0, binding = 384, r8 ) uniform writeonly image2D outMask;
 
+/*
+====================
+Tone
+====================
+*/
 vec3 Tone( vec3 c ) {
 	c = max( c, vec3( 0.0 ) );
 	return c / ( 1.0 + max( c.r, max( c.g, c.b ) ) );

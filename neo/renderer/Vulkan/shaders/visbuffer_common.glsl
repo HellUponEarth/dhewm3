@@ -17,13 +17,25 @@ const uint COUNTER_TOTAL			= 0u;
 const uint COUNTER_PHASE1			= 2u;
 const uint COUNTER_VISIBLE			= 4u;
 
-// world space box of a sphere under an instance transform (uniform scale assumed by the radius)
+/*
+====================
+InstanceScale
+
+	world space box of a sphere under an instance transform (uniform scale assumed by the radius)
+====================
+*/
 float InstanceScale( const vec4 rows[3] ) {
 	return max( length( vec3( rows[0].x, rows[1].x, rows[2].x ) ),
 		max( length( vec3( rows[0].y, rows[1].y, rows[2].y ) ), length( vec3( rows[0].z, rows[1].z, rows[2].z ) ) ) );
 }
 
-// a world space box against the frustum planes (normals point out)
+/*
+====================
+BoxInFrustum
+
+	a world space box against the frustum planes (normals point out)
+====================
+*/
 bool BoxInFrustum( vec3 center, vec3 extents ) {
 	for ( int i = 0; i < 5; i++ ) {
 		vec4 p = view.frustum[i];

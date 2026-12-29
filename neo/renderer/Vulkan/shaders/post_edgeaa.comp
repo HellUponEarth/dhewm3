@@ -24,26 +24,53 @@ layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D aaOut;
 const int SEARCH_STEPS = 10;
 const float SEARCH_STEP_SIZE[SEARCH_STEPS] = float[]( 1.0, 1.0, 1.0, 1.0, 1.5, 2.0, 2.0, 2.0, 4.0, 8.0 );
 
-// perceptual luma of the display referred image
+/*
+====================
+Luma
+
+	perceptual luma of the display referred image
+====================
+*/
 float Luma( vec3 c ) {
 	return sqrt( dot( c, vec3( 0.299, 0.587, 0.114 ) ) );
 }
 
+/*
+====================
+FetchColor
+====================
+*/
 vec3 FetchColor( ivec2 p ) {
 	return texelFetch( toned, clamp( p, ivec2( 0 ), pc.outRect.zw - 1 ), 0 ).rgb;
 }
 
+/*
+====================
+FetchLuma
+====================
+*/
 float FetchLuma( ivec2 p ) {
 	return Luma( FetchColor( p ) );
 }
 
-// bilinear sample at an output pixel position (pixel centers at .5), kept inside the view's area
+/*
+====================
+SampleColor
+
+	bilinear sample at an output pixel position (pixel centers at .5), kept inside the view's area
+====================
+*/
 vec3 SampleColor( vec2 pos ) {
 	vec2 lo = vec2( 0.5 );
 	vec2 hi = vec2( pc.outRect.zw ) - 0.5;
 	return textureLod( sampler2D( toned, linearClamp ), clamp( pos, lo, hi ) / pc.sizes.xy, 0.0 ).rgb;
 }
 
+/*
+====================
+SampleLuma
+====================
+*/
 float SampleLuma( vec2 pos ) {
 	return Luma( SampleColor( pos ) );
 }

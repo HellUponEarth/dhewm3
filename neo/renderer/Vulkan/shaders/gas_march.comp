@@ -15,6 +15,11 @@ layout( std430, set = 0, binding = 55 ) readonly buffer Tiles { vec2 tiles[]; };
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D gasImage;	// light, transmittance
 layout( set = 0, binding = 385, rgba16f ) uniform writeonly image2D gasExtra;	// haze offset, mean distance, transmittance
 
+/*
+====================
+FireColor
+====================
+*/
 vec3 FireColor( float heat ) {
 	// dark red at the edge, orange, then yellow in the hottest part, like id's fire pictures
 	float body = smoothstep( 0.1, 0.55, heat );

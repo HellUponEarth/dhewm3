@@ -11,10 +11,20 @@
 layout( set = 0, binding = 1 ) uniform texture2D viewDepth;	// render resolution
 layout( std430, set = 0, binding = 5 ) readonly buffer Focus { vec4 focusState; };	// x: auto focus distance
 
+/*
+====================
+FocusDistance
+====================
+*/
 float FocusDistance() {
 	return pc.dof.y > 0.0 ? pc.dof.y : max( focusState.x, 1.0 );
 }
 
+/*
+====================
+CircleOfConfusion
+====================
+*/
 float CircleOfConfusion( ivec2 r ) {
 	uint id = texelFetch( ids, r, 0 ).r;
 	if ( IsWeaponPixel( id ) ) {

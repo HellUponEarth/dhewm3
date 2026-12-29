@@ -35,9 +35,15 @@ layout( set = 0, binding = 23 ) uniform texture3D history;
 layout( set = 0, binding = 60 ) uniform texture2D hzb;	// the farthest depth of every block of pixels
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image3D froxels;	// rgb: in-scattered light, a: extinction
 
-// Is the froxel behind everything the view shows around it? Indoors most of the grid is: it reaches 4096 units
-// far, and the next wall is a few hundred away. Lighting them all, with their shadow rays, was the most expensive
-// step of the frame in the halls of Recycling.
+/*
+====================
+FroxelHidden
+
+	Is the froxel behind everything the view shows around it? Indoors most of the grid is: it reaches 4096 units
+	far, and the next wall is a few hundred away. Lighting them all, with their shadow rays, was the most expensive
+	step of the frame in the halls of Recycling.
+====================
+*/
 bool FroxelHidden( uvec3 f ) {
 	// the player's weapon is drawn with a depth range of its own, so what the HZB says about it is too close
 	const float ALWAYS_LIT = 64.0;
@@ -64,7 +70,13 @@ bool FroxelHidden( uvec3 f ) {
 	return float( f.z ) > farthest + 2.5;
 }
 
-// last frame's froxel at a world position, less than 0 in a: there is none
+/*
+====================
+FroxelHistory
+
+	last frame's froxel at a world position, less than 0 in a: there is none
+====================
+*/
 vec4 FroxelHistory( vec3 p ) {
 	if ( ( gc.fogGrid.w & FOG_HISTORY ) != 0u ) {
 		vec4 clip = gc.prevViewProj * vec4( p, 1.0 );
@@ -80,9 +92,15 @@ vec4 FroxelHistory( vec3 p ) {
 	return vec4( 0.0, 0.0, 0.0, FROXEL_HIDDEN );
 }
 
-// how much of a light with shafts gets to a froxel. A blade's shadow is about as wide as
-// a froxel, so a single ray made its edge a staircase: four, one in each quarter of the froxel. They move on every frame
-// by a sequence that fills the quarter evenly (R3), the history adds them up; plain random numbers left blotches.
+/*
+====================
+ShaftVisibility
+
+	how much of a light with shafts gets to a froxel. A blade's shadow is about as wide as
+	a froxel, so a single ray made its edge a staircase: four, one in each quarter of the froxel. They move on every frame
+	by a sequence that fills the quarter evenly (R3), the history adds them up; plain random numbers left blotches.
+====================
+*/
 float ShaftVisibility( uvec3 f, vec3 target, uint mask ) {
 	uint h = ( f.x * 73856093u ) ^ ( f.y * 19349663u ) ^ ( f.z * 83492791u );
 	h = ( h ^ ( h >> 15u ) ) * 747796405u;

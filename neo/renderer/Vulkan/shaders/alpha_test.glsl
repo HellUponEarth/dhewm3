@@ -16,13 +16,25 @@
 
 // hash12 by David Hoskins, "Hash without Sine": https://www.shadertoy.com/view/4djSRW
 // Copyright (c) 2014 David Hoskins, MIT license, see README.md
+
+/*
+====================
+AlphaHash
+====================
+*/
 float AlphaHash( vec2 p ) {
 	vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
 	p3 += dot( p3, p3.yzx + 33.33 );
 	return fract( ( p3.x + p3.y ) * p3.z );
 }
 
-// lod: textureQueryLod().y, dx and dy: the texture coordinates' screen space derivatives
+/*
+====================
+AlphaTestPasses
+
+	lod: textureQueryLod().y, dx and dy: the texture coordinates' screen space derivatives
+====================
+*/
 bool AlphaTestPasses( float alpha, float reference, float lod, vec2 uv, vec2 dx, vec2 dy ) {
 	float minified = clamp( lod, 0.0, 1.0 );
 	if ( minified <= 0.0 || reference <= 0.0 || reference >= 1.0 ) {

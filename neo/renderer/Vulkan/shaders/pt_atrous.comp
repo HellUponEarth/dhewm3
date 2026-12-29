@@ -33,7 +33,13 @@ layout( push_constant ) uniform AtrousParms {
 
 const float KERNEL[3] = float[3]( 3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0 );
 
-// 3x3 Gaussian of the variance around the pixel
+/*
+====================
+FilteredVariance
+
+	3x3 Gaussian of the variance around the pixel
+====================
+*/
 vec2 FilteredVariance( ivec2 pixel, ivec2 size ) {
 	const float g[2] = float[2]( 0.25, 0.125 );
 	vec2 v = vec2( 0.0 );

@@ -18,11 +18,22 @@ layout( set = 0, binding = 2 ) uniform texture2D viewDepth;	// render resolution
 layout( set = 0, binding = 128 ) uniform sampler linearClamp;
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outImage;
 
+/*
+====================
+RenderPixel
+====================
+*/
 ivec2 RenderPixel( vec2 u ) {
 	return clamp( ivec2( u * vec2( pc.sceneRect.zw ) ), ivec2( 0 ), pc.sceneRect.zw - 1 );
 }
 
-// motion of the surface at output uv u, in output pixels for the shutter
+/*
+====================
+PixelMotion
+
+	motion of the surface at output uv u, in output pixels for the shutter
+====================
+*/
 vec2 PixelMotion( ivec2 r ) {
 	vec2 mv = texelFetch( motion, r, 0 ).rg - ( pc.jitter.xy - pc.jitter.zw );
 	vec2 v = mv * vec2( pc.outRect.zw ) * pc.motionBlur.x;
@@ -30,6 +41,11 @@ vec2 PixelMotion( ivec2 r ) {
 	return len > pc.motionBlur.y ? v * ( pc.motionBlur.y / len ) : v;
 }
 
+/*
+====================
+Depth
+====================
+*/
 float Depth( ivec2 r ) {
 	float w = texelFetch( viewDepth, r, 0 ).r;
 	return w > 0.0 ? w : 1e20;

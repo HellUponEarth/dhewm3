@@ -13,7 +13,13 @@ const uint DRAWVERT_FLOATS = 15u;	// idDrawVert, what the particles use
 const uint SCENE_VERTEX_WORDS = PACKED_SCENE ? 9u : 15u;
 const uint SCENE_COLOR_WORD = PACKED_SCENE ? 8u : 14u;
 
-// both at -1: a vector without a length (meshes with broken texture coordinates have such tangents)
+/*
+====================
+UnpackDirection
+
+	both at -1: a vector without a length (meshes with broken texture coordinates have such tangents)
+====================
+*/
 vec3 UnpackDirection( vec2 e ) {
 	if ( e.x <= -1.0 && e.y <= -1.0 ) {
 		return vec3( 0.0 );
@@ -25,10 +31,20 @@ vec3 UnpackDirection( vec2 e ) {
 	return normalize( n );
 }
 
+/*
+====================
+UnpackDirection
+====================
+*/
 vec3 UnpackDirection( float word ) {
 	return UnpackDirection( unpackSnorm2x16( floatBitsToUint( word ) ) );
 }
 
+/*
+====================
+PackDirection
+====================
+*/
 float PackDirection( vec3 v ) {
 	float sum = abs( v.x ) + abs( v.y ) + abs( v.z );
 	if ( !( sum > 1e-20 ) ) {
@@ -44,6 +60,11 @@ float PackDirection( vec3 v ) {
 	return uintBitsToFloat( word == packSnorm2x16( vec2( -1.0 ) ) ? packSnorm2x16( vec2( 1.0 ) ) : word );
 }
 
+/*
+====================
+InputDirection
+====================
+*/
 vec3 InputDirection( vec3 v ) {
 	return PACKED_INPUT ? UnpackDirection( v.xy ) : v;
 }

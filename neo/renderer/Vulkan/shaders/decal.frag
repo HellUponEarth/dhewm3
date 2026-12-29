@@ -23,6 +23,11 @@ layout( location = 1 ) out vec4 outNormal;		// world normal * coverage, coverage
 layout( location = 2 ) out vec4 outSpecular;	// premultiplied rgb, coverage
 layout( location = 3 ) out vec4 outRoughness;	// roughness and metalness * coverage, 0, coverage
 
+/*
+====================
+SampleStage
+====================
+*/
 vec4 SampleStage( uint code, const vec4 rows[2], vec2 st ) {
 	vec2 uv = TransformST( rows, st );
 	return SampleTexture( code, uv, dFdx( uv ), dFdy( uv ) );

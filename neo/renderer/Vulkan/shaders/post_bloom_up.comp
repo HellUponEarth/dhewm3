@@ -23,6 +23,11 @@ layout( push_constant ) uniform BloomParms {
 	vec2	sourceTexel;	// 1 / the smaller level's texture size
 } bp;
 
+/*
+====================
+Fetch
+====================
+*/
 vec3 Fetch( vec2 uv ) {
 	uv = clamp( uv, bp.sourceTexel * 0.5, bp.sourceScale - bp.sourceTexel * 0.5 );
 	return textureLod( sampler2D( lower, linearClamp ), uv, 0.0 ).rgb;

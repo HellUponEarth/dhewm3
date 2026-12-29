@@ -27,16 +27,31 @@ layout( push_constant ) uniform UpdateParms {
 
 #include "decal_blend.glsl"
 
+/*
+====================
+OctWrap
+====================
+*/
 vec2 OctWrap( vec2 v ) {
 	return ( 1.0 - abs( v.yx ) ) * vec2( v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0 );
 }
 
+/*
+====================
+EncodeNormal
+====================
+*/
 vec2 EncodeNormal( vec3 n ) {
 	n /= abs( n.x ) + abs( n.y ) + abs( n.z );
 	vec2 e = n.z >= 0.0 ? n.xy : OctWrap( n.xy );
 	return e * 0.5 + 0.5;
 }
 
+/*
+====================
+DecodeNormal
+====================
+*/
 vec3 DecodeNormal( vec2 e ) {
 	e = e * 2.0 - 1.0;
 	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );

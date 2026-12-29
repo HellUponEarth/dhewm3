@@ -9,6 +9,11 @@
 const float WET_LAMP_ROUGHNESS = 0.15;
 const float WET_MAX_HIGHLIGHT = 3.0;
 
+/*
+====================
+WET_DirectLight
+====================
+*/
 vec3 WET_DirectLight( vec3 n, vec3 l, vec3 v, vec3 albedo, vec3 f0, float roughness, float specularScale ) {
 	float nl = clamp( dot( n, l ), 0.0, 1.0 );
 	float nv = max( abs( dot( n, v ) ), 1.0e-4 );

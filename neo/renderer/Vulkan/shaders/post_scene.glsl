@@ -9,6 +9,11 @@ layout( set = 0, binding = 2 ) uniform utexture2D ids;		// render resolution
 layout( std430, set = 0, binding = 3 ) readonly buffer Clusters { Cluster clusters[]; };
 layout( std430, set = 0, binding = 4 ) readonly buffer Instances { Instance instances[]; };
 
+/*
+====================
+IsWeaponPixel
+====================
+*/
 bool IsWeaponPixel( uint id ) {
 	if ( id == VIS_EMPTY ) {
 		return false;
@@ -16,7 +21,13 @@ bool IsWeaponPixel( uint id ) {
 	return ( instances[clusters[id >> VIS_TRI_BITS].instance].flags & INSTANCE_WEAPON ) != 0u;
 }
 
-// render resolution pixel of an output uv of the view (the scene is in the corner at render resolution)
+/*
+====================
+SceneRenderPixel
+
+	render resolution pixel of an output uv of the view (the scene is in the corner at render resolution)
+====================
+*/
 ivec2 SceneRenderPixel( vec2 u ) {
 	return clamp( ivec2( u * vec2( pc.sceneRect.zw ) ), ivec2( 0 ), pc.sceneRect.zw - 1 );
 }

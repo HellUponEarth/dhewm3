@@ -30,22 +30,43 @@ layout( push_constant ) uniform Push {
 	uint	unused;
 } pc;
 
+/*
+====================
+Position
+====================
+*/
 vec3 Position( SkinJob job, uint v ) {
 	uint o = ( job.range.x + v ) * SCENE_VERTEX_WORDS;
 	return vec3( dynamicVertices[o], dynamicVertices[o + 1u], dynamicVertices[o + 2u] );
 }
 
+/*
+====================
+TexCoord
+====================
+*/
 vec2 TexCoord( SkinJob job, uint v ) {
 	uint o = ( job.range.x + v ) * SCENE_VERTEX_WORDS;
 	return vec2( dynamicVertices[o + 3u], dynamicVertices[o + 4u] );
 }
 
+/*
+====================
+SafeNormalize
+====================
+*/
 vec3 SafeNormalize( vec3 v ) {
 	float d = dot( v, v );
 	return d > 1e-30 ? v * inversesqrt( d ) : vec3( 0.0 );
 }
 
-// the triangles around vertex v; tangents only when asked for
+/*
+====================
+SumTriangles
+
+	the triangles around vertex v; tangents only when asked for
+====================
+*/
 void SumTriangles( SkinJob job, uint v, inout vec3 n, inout vec3 t0, inout vec3 t1 ) {
 	uint record = job.offsets.x + v * 6u;
 	uint first = meshes[record + 3u];

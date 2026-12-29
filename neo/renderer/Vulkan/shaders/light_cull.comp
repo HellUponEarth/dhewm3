@@ -26,12 +26,23 @@ const float DEPTH_SLICES = 32.0;
 shared uint depthMask;		// bit n: a pixel in slice n of the tile's depth range
 shared uint areaBits[2];	// the areas of the level its pixels are in
 
+/*
+====================
+DepthSlice
+====================
+*/
 uint DepthSlice( float z, float zMin, float zMax ) {
 	return uint( clamp( ( z - zMin ) / max( zMax - zMin, 1e-3 ) * DEPTH_SLICES, 0.0, DEPTH_SLICES - 1.0 ) );
 }
 
-// is a part of the tile between two view distances on the outer side of one of the light volume's planes?
-// The same volume as LightContains(), which every pixel asks, so no pixel loses a light.
+/*
+====================
+TileOutside
+
+	is a part of the tile between two view distances on the outer side of one of the light volume's planes?
+	The same volume as LightContains(), which every pixel asks, so no pixel loses a light.
+====================
+*/
 bool TileOutside( Light l, ivec2 tileMin, float z0, float z1 ) {
 	uint o0 = 0x7fu;
 	for ( uint c = 0u; c < 8u; c++ ) {

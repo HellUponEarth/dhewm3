@@ -11,7 +11,13 @@ const uint SUMS = MAX_REGIONS * REGION_SLOTS / 65536u;	// groups of op 2 that on
 shared uvec2 part[256];
 shared uvec2 whole;
 
-// part[] becomes the sums before each entry, whole all of it
+/*
+====================
+Scan
+
+	part[] becomes the sums before each entry, whole all of it
+====================
+*/
 void Scan() {
 	uint me = gl_LocalInvocationID.x;
 	barrier();

@@ -69,33 +69,65 @@ struct DecalConstants {
 const uint DECALS_HZB			= 1u;		// the view has a depth pyramid
 const uint DECAL_TILE			= 32u;		// pixels
 
+/*
+====================
+DecalSlice
+====================
+*/
 uint DecalSlice( float w, DecalConstants dc ) {
 	return uint( clamp( 1.0 + log2( max( w, 1e-3 ) / dc.slices.x ) * dc.slices.y, 0.0, float( dc.grid.z - 1u ) ) );
 }
 
-// where a slice begins
+/*
+====================
+DecalSliceStart
+
+	where a slice begins
+====================
+*/
 float DecalSliceStart( uint slice, DecalConstants dc ) {
 	return slice == 0u ? 0.0 : dc.slices.x * exp2( ( float( slice ) - 1.0 ) / dc.slices.y );
 }
 
+/*
+====================
+DecalPosition
+====================
+*/
 vec3 DecalPosition( vec2 ndc, float w, DecalConstants dc ) {
 	vec3 r = vec3( ndc * w, w ) - vec3( dc.invRows[0].w, dc.invRows[1].w, dc.invRows[2].w );
 	return vec3( dot( dc.invRows[0].xyz, r ), dot( dc.invRows[1].xyz, r ), dot( dc.invRows[2].xyz, r ) );
 }
 
+/*
+====================
+DecalHash
+====================
+*/
 float DecalHash( vec2 p ) {
 	uvec2 u = uvec2( ivec2( p ) ) * uvec2( 1597334673u, 3812015801u );
 	return float( ( ( u.x ^ u.y ) * 1597334673u ) >> 8u ) / 16777215.0;
 }
 
+/*
+====================
+DecalNoise
+====================
+*/
 float DecalNoise( vec2 p ) {
 	vec2 c = floor( p ), f = p - c;
 	f = f * f * ( 3.0 - 2.0 * f );
 	return mix( mix( DecalHash( c ), DecalHash( c + vec2( 1.0, 0.0 ) ), f.x ), mix( DecalHash( c + vec2( 0.0, 1.0 ) ), DecalHash( c + 1.0 ), f.x ), f.y );
 }
 
-// Blood on clothes has no picture: a trail grows while the drop at its end runs, and a stretched picture would show it.
-// soaked: how much blood is in the cloth. bead: the drop's thickness, slope gets its sides
+/*
+====================
+DecalShape
+
+	Blood on clothes has no picture: a trail grows while the drop at its end runs, and a stretched picture would show it.
+	soaked: how much blood is in the cloth. bead: the drop's thickness, slope gets its sides
+====================
+*/
 float DecalShape( DecalVolume v, vec2 st, out vec2 slope ) {
 	vec2 size = 1.0 / max( vec2( length( v.s.xyz ), length( v.t.xyz ) ), vec2( 1e-4 ) );	// units
 	vec2 at = ( st - 0.5 ) * size;
@@ -115,8 +147,14 @@ float DecalShape( DecalVolume v, vec2 st, out vec2 slope ) {
 	return ( 1.0 - smoothstep( 0.35, 1.0, d + ( threads - 0.5 ) * 0.7 ) ) * ( 0.55 + 0.45 * threads );
 }
 
-// How much of a decal is left at p: near the ends of its box, with time and on surfaces that turn away from it.
-// facing: the surface's normal and the direction the decal came from, 1 = head on. st is outside of 0..1 where there is none.
+/*
+====================
+DecalColor
+
+	How much of a decal is left at p: near the ends of its box, with time and on surfaces that turn away from it.
+	facing: the surface's normal and the direction the decal came from, 1 = head on. st is outside of 0..1 where there is none.
+====================
+*/
 vec4 DecalColor( DecalVolume v, vec4 start, vec4 end, int stayTime, int fadeTime, vec3 p, float facing, float angleFade, int time, out vec2 st ) {
 	float z = dot( v.z, vec4( p, 1.0 ) );
 	st = vec2( dot( v.s, vec4( p, 1.0 ) ), dot( v.t, vec4( p, 1.0 ) ) );

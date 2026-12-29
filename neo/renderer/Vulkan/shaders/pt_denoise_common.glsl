@@ -10,6 +10,11 @@ struct Guide {
 	float	w;
 };
 
+/*
+====================
+LoadGuide
+====================
+*/
 Guide LoadGuide( ivec2 pixel ) {
 	vec4 g = texelFetch( curGuide, pixel, 0 );
 	Guide r;

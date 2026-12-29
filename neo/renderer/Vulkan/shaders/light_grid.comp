@@ -24,6 +24,11 @@ const uint GROUP_LIST = 256u;
 shared uint groupLights[GROUP_LIST];
 shared uint groupCount;
 
+/*
+====================
+Overlaps
+====================
+*/
 bool Overlaps( vec3 amin, vec3 amax, vec3 bmin, vec3 bmax ) {
 	return all( lessThanEqual( amin, bmax ) ) && all( lessThanEqual( bmin, amax ) );
 }

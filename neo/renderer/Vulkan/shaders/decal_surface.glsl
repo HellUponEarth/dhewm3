@@ -5,12 +5,23 @@
 layout( set = 0, binding = 13 ) uniform utexture2D visibilityIds;
 layout( set = 0, binding = 14 ) uniform texture2D sceneDepth;
 
-// view distance (clip w) of a depth buffer value
+/*
+====================
+DepthToW
+
+	view distance (clip w) of a depth buffer value
+====================
+*/
 float DepthToW( float depth ) {
 	float d = depth - parms.depthAlpha;
 	return abs( d ) > 1e-9 ? parms.depthBeta / d : 1e9;
 }
 
+/*
+====================
+DecalOnSurface
+====================
+*/
 bool DecalOnSurface( vec4 fragCoord, vec3 world, vec3 normal ) {
 	// coplanar test against the surface the decal was put on
 	float wStored = DepthToW( texelFetch( sceneDepth, ivec2( fragCoord.xy ), 0 ).r );

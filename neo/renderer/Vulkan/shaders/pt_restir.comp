@@ -33,7 +33,13 @@ layout( std430, set = 0, binding = 24 ) readonly buffer PrevReservoirs { Reservo
 layout( std430, set = 0, binding = 394 ) writeonly buffer OutReservoirs { Reservoir outReservoirs[]; };
 layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D guide;	// this frame: octahedral normal, view distance
 
-// last frame's surface at a pixel is the same surface: close view distance and normal
+/*
+====================
+SameSurface
+
+	last frame's surface at a pixel is the same surface: close view distance and normal
+====================
+*/
 bool SameSurface( vec4 g, PTSurface s ) {
 	return g.z > 0.0 && abs( g.z - s.w ) < 0.1 * s.w && dot( OctDecode( g.xy ), s.n ) > 0.9;
 }
