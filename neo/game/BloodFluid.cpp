@@ -45,6 +45,8 @@ static idCVar g_bloodFluidStepTime( "g_bloodFluidStepTime", "10", CVAR_GAME | CV
 // Code Modification - Arterial Spray: g_bloodFluidStayTime was g_bloodFluidDryTime 8; new name for the same reason as above
 static idCVar g_bloodFluidJets( "g_bloodFluidJets", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: strength of the pulsing sprays out of wounds, 0 = wounds only pour", 0.0f, 3.0f );
+static idCVar g_bloodFluidWeaken( "g_bloodFluidWeaken", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"3D blood: how fast the spurts of a wound lose their force; they start strong and each one is weaker, higher = sooner, 0 = about the same force until the wound is dry", 0.0f, 3.0f );
 // End of Code Modification - Arterial Spray
 static idCVar g_bloodFluidStayTime( "g_bloodFluidStayTime", "30", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: seconds blood that lies still stays 3D before only its decal is left", 0.5f, 120.0f );
@@ -543,6 +545,34 @@ static float PourRate( float flow ) {
 static float JetRate( float flow ) {
 	return FLUID_JET_PARTICLES * idMath::ClampFloat( 0.7f, 1.7f, idMath::Sqrt( flow ) );
 }
+
+// What is left of the force of a wound, as shares of a normal one. The heart loses pressure with the blood: the first spurts
+// are the hardest, every later one is weaker, and at the end the wound only drips.
+typedef struct woundForce_s {
+	float	pour;		// amount
+	float	jet;		// amount; falls faster than the speed, so late spurts are thinner too
+	float	jetSpeed;
+	float	pulse;		// speed of the heartbeat
+} woundForce_t;
+
+static woundForce_t WoundForce( float left, float total ) {
+	woundForce_t f;
+	const float remaining = idMath::ClampFloat( 0.0f, 1.0f, left / total );
+	const float weaken = g_bloodFluidWeaken.GetFloat();
+	if ( weaken <= 0.0f ) {
+		f.pour = idMath::Sqrt( remaining );
+		f.jet = 0.5f + 0.5f * f.pour;
+		f.jetSpeed = 0.45f + 0.55f * f.pour;
+		f.pulse = 1.0f;
+		return f;
+	}
+	const float used = ( 1.0f - remaining ) * weaken;
+	f.pour = 1.4f * idMath::Exp( -1.8f * used ) * idMath::Sqrt( remaining );
+	f.jet = 1.8f * idMath::Exp( -3.2f * used );
+	f.jetSpeed = 1.4f * idMath::Exp( -2.2f * used );
+	f.pulse = 0.65f + 0.45f * idMath::Exp( -2.2f * used );
+	return f;
+}
 // End of Code Modification - Arterial Spray
 
 /*
@@ -563,8 +593,8 @@ void idBloodFluid::ThinkWounds( float dt ) {
 		const float limit = stats.limit > 0 ? stats.limit : MaxDrops();
 		float demand = 1.0f;
 		for ( int i = 0; i < wounds.Num(); i++ ) {
-			const float fade = idMath::Sqrt( idMath::ClampFloat( 0.0f, 1.0f, wounds[i].left / wounds[i].total ) );
-			demand += PourRate( wounds[i].flow ) * fade * 0.7f + ( wounds[i].jet ? JetRate( wounds[i].flow ) * 0.3f : 0.0f );
+			const woundForce_t force = WoundForce( wounds[i].left, wounds[i].total );
+			demand += PourRate( wounds[i].flow ) * force.pour * 0.7f + ( wounds[i].jet ? JetRate( wounds[i].flow ) * force.jet * 0.35f : 0.0f );
 		}
 		share = Min( 1.0f, limit / ( 4.0f * demand * amount ) );
 	}
@@ -597,14 +627,14 @@ void idBloodFluid::ThinkWounds( float dt ) {
 
 		// A beating heart pumps: jets that rise and fall. Without one the wound only empties itself.
 		const bool alive = ent && ent->health > 0;
-		w.phase += dt * ( alive ? 1.7f : 1.1f );
+		const woundForce_t force = WoundForce( w.left, w.total );
+		w.phase += dt * ( alive ? 1.7f : 1.1f ) * force.pulse;
 		if ( w.phase >= 1.0f ) {
 			w.phase -= idMath::Floor( w.phase );
 			w.beats++;
 		}
 		const float beat = idMath::Sin( w.phase * idMath::TWO_PI );
 		const float pulse = 0.25f + ( alive ? 1.35f : 1.0f ) * Max( 0.0f, beat );
-		const float fade = idMath::Sqrt( idMath::ClampFloat( 0.0f, 1.0f, w.left / w.total ) );
 
 		// The blood finds its way out at another place of the opening with every beat, as a thin stream: a stream as wide as
 		// the opening looks like a hose.
@@ -614,13 +644,13 @@ void idBloodFluid::ThinkWounds( float dt ) {
 		pos += ( edge * idMath::Cos( turn ) + edge2 * idMath::Sin( turn ) ) * ( Min( w.radius, 6.0f ) * 0.5f );
 
 		const float rate = PourRate( w.flow ) * amount * share;
-		w.fraction += rate * pulse * fade * dt;
+		w.fraction += rate * pulse * force.pour * dt;
 		const int count = idMath::FtoiFast( w.fraction );
 		if ( count > 0 ) {
 			w.fraction -= count;
-			const float speed = ( 50.0f + 30.0f * idMath::Sqrt( w.flow ) ) * pulse * ( 0.35f + 0.65f * fade );
+			const float speed = ( 50.0f + 30.0f * idMath::Sqrt( w.flow ) ) * pulse * ( 0.35f + 0.65f * Min( force.pour, 1.0f ) );
 			// wide enough for that much blood at that speed; squeezed through less it would explode
-			const float need = idMath::Sqrt( rate * dropVolume / ( idMath::PI * Max( speed, 20.0f ) ) );
+			const float need = idMath::Sqrt( rate * Max( force.pour, 1.0f ) * dropVolume / ( idMath::PI * Max( speed, 20.0f ) ) );
 			AddEmit( pos + dir * 0.5f, dir, velocity, Min( Max( w.radius * 0.5f * dropSize, need ), 6.0f ), 0.05f, speed, count );
 		}
 
@@ -631,9 +661,9 @@ void idBloodFluid::ThinkWounds( float dt ) {
 			continue;
 		}
 		const float push = idMath::Sin( w.phase * ( idMath::PI / FLUID_JET_TIME ) );
-		const float pressure = ( 0.35f + 0.65f * push ) * ( 0.45f + 0.55f * fade );
-		const float jetRate = JetRate( w.flow ) * amount * share * g_bloodFluidJets.GetFloat();
-		w.jetFraction += jetRate * ( 0.3f + 0.7f * push ) * ( 0.5f + 0.5f * fade ) * dt;
+		const float pressure = ( 0.35f + 0.65f * push ) * force.jetSpeed;
+		const float jetRate = JetRate( w.flow ) * force.jet * amount * share * g_bloodFluidJets.GetFloat();
+		w.jetFraction += jetRate * ( 0.3f + 0.7f * push ) * dt;
 		const int jetCount = idMath::FtoiFast( w.jetFraction );
 		if ( jetCount > 0 ) {
 			w.jetFraction -= jetCount;
