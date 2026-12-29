@@ -61,6 +61,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "sys/crash_public.h"	// Code Modification - Crash Reports
 #include "sys/win32/win_crash.h"	// Code Modification - Crash Reports
+#include "sys/OldLogs.h"	// Code Modification - Slow Frame Log
 
 #ifdef D3_SDL3
   #define SDL_MAIN_HANDLED // dhewm3 implements WinMain() itself
@@ -1270,6 +1271,8 @@ static void redirect_output(void)
 
 	SDL_strlcpy( stdoutPath, path, SDL_arraysize(stdoutPath) );
 	SDL_strlcat( stdoutPath, DIR_SEPERATOR STDOUT_FILE, SDL_arraysize(stdoutPath) );
+
+	OldLogs_Keep( path, "dhewm3log.txt" );	// Code Modification - Slow Frame Log: the next block renames it
 
 	{ /* DG: rename old stdout log */
 		char stdoutPathBK[MAX_PATH];
