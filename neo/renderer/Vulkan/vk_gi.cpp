@@ -502,6 +502,17 @@ static void VK_GI_FillUpdate( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct 
 
 /*
 ====================
+VK_GI_SurfaceItems
+====================
+*/
+void VK_GI_SurfaceItems( nvrhi::BindingSetDesc &d ) {
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_Material_GBuffer( VK_GBUFFER_NORMAL ) ) );
+}
+
+/*
+====================
 VK_GI_FillGather
 ====================
 */
@@ -510,9 +521,7 @@ static void VK_GI_FillGather( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct 
 	VK_GI_SceneItems( d, tlas, true );
 	VK_GI_VolumeItems( d );
 	VK_GI_CacheItems( d );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_Material_GBuffer( VK_GBUFFER_NORMAL ) ) );
+	VK_GI_SurfaceItems( d );
 	for ( int i = 0; i < 3; i++ ) {
 		d.addItem( nvrhi::BindingSetItem::Texture_UAV( 10 + i, vkgi.gatherA[i] ) );
 	}
@@ -610,17 +619,6 @@ static void VK_GI_FillFogIntegrate( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelS
 	VK_GI_Constants( d );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, vkgi.froxels ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkgi.fogVolume ) );
-}
-
-/*
-====================
-VK_GI_SurfaceItems
-====================
-*/
-static void VK_GI_SurfaceItems( nvrhi::BindingSetDesc &d ) {
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_Material_GBuffer( VK_GBUFFER_NORMAL ) ) );
 }
 
 /*

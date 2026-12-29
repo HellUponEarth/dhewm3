@@ -2091,7 +2091,7 @@ static void VK_SetAlphaInfo( const drawSurf_t *surf, vkGpuInstance_t &inst ) {
 VK_TextureCode
 ====================
 */
-static uint32_t VK_TextureCode( idImage *image, idImage *fallback ) {
+uint32_t VK_TextureCode( idImage *image, idImage *fallback ) {
 	if ( !image ) {
 		image = fallback;
 	}

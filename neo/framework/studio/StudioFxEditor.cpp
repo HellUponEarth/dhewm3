@@ -510,44 +510,6 @@ static bool CreateParticle( const char *rawName, bool copyCurrent ) {
 
 /*
 ====================
-ParticleParm
-====================
-*/
-static bool ParticleParm( const char *label, idParticleParm &parm, float speed, float minValue, float maxValue, const char *help ) {
-	bool changed = false;
-	ImGui::PushID( label );
-	ImGui::AlignTextToFramePadding();
-	ImGui::TextUnformatted( label );
-	if ( help && ImGui::IsItemHovered() ) {
-		ImGui::SetTooltip( "%s", help );
-	}
-	ImGui::SameLine( 130.0f );
-	if ( parm.table ) {
-		// a table from a .tbl decl: kept unless replaced by plain numbers
-		ImGui::TextDisabled( "table %s", parm.table->GetName() );
-		ImGui::SameLine();
-		if ( ImGui::SmallButton( "Use numbers" ) ) {
-			parm.table = NULL;
-			changed = true;
-		}
-	} else {
-		float v[2] = { parm.from, parm.to };
-		ImGui::SetNextItemWidth( 220.0f );
-		if ( ImGui::DragFloat2( "##ft", v, speed, minValue, maxValue, "%.2f" ) ) {
-			parm.from = v[0];
-			parm.to = v[1];
-			changed = true;
-		}
-		if ( ImGui::IsItemHovered() ) {
-			ImGui::SetTooltip( "At the start and at the end of each particle's life" );
-		}
-	}
-	ImGui::PopID();
-	return changed;
-}
-
-/*
-====================
 Labeled
 ====================
 */
@@ -560,6 +522,38 @@ static bool Labeled( const char *label, const char *help ) {
 	ImGui::SameLine( 130.0f );
 	ImGui::SetNextItemWidth( 220.0f );
 	return true;
+}
+
+/*
+====================
+ParticleParm
+====================
+*/
+static bool ParticleParm( const char *label, idParticleParm &parm, float speed, float minValue, float maxValue, const char *help ) {
+	bool changed = false;
+	ImGui::PushID( label );
+	Labeled( label, help );
+	if ( parm.table ) {
+		// a table from a .tbl decl: kept unless replaced by plain numbers
+		ImGui::TextDisabled( "table %s", parm.table->GetName() );
+		ImGui::SameLine();
+		if ( ImGui::SmallButton( "Use numbers" ) ) {
+			parm.table = NULL;
+			changed = true;
+		}
+	} else {
+		float v[2] = { parm.from, parm.to };
+		if ( ImGui::DragFloat2( "##ft", v, speed, minValue, maxValue, "%.2f" ) ) {
+			parm.from = v[0];
+			parm.to = v[1];
+			changed = true;
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "At the start and at the end of each particle's life" );
+		}
+	}
+	ImGui::PopID();
+	return changed;
 }
 
 /*

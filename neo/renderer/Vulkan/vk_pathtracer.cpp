@@ -227,12 +227,7 @@ static void VK_PT_Common( nvrhi::BindingSetDesc &d, bool scene ) {
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkpt.in.lightingConstants ) );
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 2, vkpt.constants ) );
 	VK_GI_WorldItems( d );	// GI constants (slot 1), surfaces, volumes, radiance cache
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_Material_GBuffer( VK_GBUFFER_NORMAL ) ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 5, VK_Material_GBuffer( VK_GBUFFER_ALBEDO ) ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 6, VK_Material_GBuffer( VK_GBUFFER_SPECULAR ) ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 7, VK_Material_GBuffer( VK_GBUFFER_PARAMS ) ) );
+	VK_Refl_GBufferItems( d );
 	if ( scene ) {
 		VK_AddSceneItems( d, vkpt.in.tlas );
 		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkpt.in.lights ) );

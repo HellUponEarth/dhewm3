@@ -371,15 +371,8 @@ public:
 	int					assetListKind;
 	int					assetListCount;
 	idStr				assetListFilter;
-	idRenderWorld *		previewWorld;
-	qhandle_t			previewEntity;
-	qhandle_t			previewLight;
-	idStr				previewModel;
-	renderEntity_t		previewRent;
-	int					previewStart;
-	float				previewYaw, previewPitch, previewZoom;
-	bool				previewWanted;
-	bool				previewReady;
+	idStudioPreview		assetPreview;
+	idStr				previewModel;	// the one it shows
 
 	// painting and previews (stage 4)
 	idStudioPaint		paint;
@@ -459,7 +452,7 @@ enum {
 idStudioEditor::idStudioEditor
 ====================
 */
-idStudioEditor::idStudioEditor( void ) {
+idStudioEditor::idStudioEditor( void ) : assetPreview( "_studioPreview" ) {
 	state = FS_CLOSED;
 	cam.origin.Set( -256.0f, 0.0f, 128.0f );
 	cam.yaw = 0.0f;
@@ -532,14 +525,6 @@ idStudioEditor::idStudioEditor( void ) {
 	assetFilter[0] = '\0';
 	assetListKind = -1;
 	assetListCount = -1;
-	previewWorld = NULL;
-	previewEntity = previewLight = -1;
-	memset( &previewRent, 0, sizeof( previewRent ) );
-	previewStart = 0;
-	previewYaw = 45.0f;
-	previewPitch = 20.0f;
-	previewZoom = 1.0f;
-	previewWanted = previewReady = false;
 	paintChannel = PAINT_LAYER1;
 	paintRadius = 48.0f;
 	paintStrength = 0.35f;
@@ -6336,9 +6321,8 @@ void Studio_ParticleChanged( const char *name ) {
 		}
 	}
 	// the asset browser's preview may show it too
-	if ( fe->assetKind == ASSET_PARTICLE && !fe->assetSelected.Icmp( name ) && fe->previewEntity >= 0 && fe->previewWorld ) {
-		fe->previewWorld->FreeEntityDef( fe->previewEntity );
-		fe->previewEntity = -1;
+	if ( fe->assetKind == ASSET_PARTICLE && !fe->assetSelected.Icmp( name ) ) {
+		fe->assetPreview.DropModel();
 		fe->previewModel.Clear();
 	}
 }
@@ -6369,29 +6353,16 @@ static void DrawAssetPreview( void ) {
 	ImGui::BeginGroup();
 	const char *name = fe->assetSelected.c_str();
 	const bool renderable = fe->assetSelected.Length() && ( fe->assetKind == ASSET_MODEL || fe->assetKind == ASSET_PARTICLE );
-	const ImVec2 pos = ImGui::GetCursorScreenPos();
-	ImGui::InvisibleButton( "##preview", ImVec2( size, size ) );
-	ImDrawList *dl = ImGui::GetWindowDrawList();
-	idImage *img = renderable ? globalImages->GetImage( "_studioPreview" ) : NULL;
-	if ( img && img->texnum != idImage::TEXTURE_NOT_LOADED && fe->previewReady ) {
-		// captured from the GL framebuffer: row 0 is the bottom
-		dl->AddImage( ImTextureRef( (ImTextureID)img->texnum ), pos, pos + ImVec2( size, size ), ImVec2( 0, 1 ), ImVec2( 1, 0 ) );
-	} else {
-		dl->AddRectFilled( pos, pos + ImVec2( size, size ), IM_COL32( 24, 26, 30, 255 ) );
-		dl->AddText( pos + ImVec2( 8, 8 ), IM_COL32( 160, 160, 160, 255 ), renderable ? "loading..." : ( fe->assetKind == ASSET_SOUND ? "sound: use Play" : "no preview" ) );
+	const idStr modelName = !renderable ? "" : ( fe->assetKind == ASSET_PARTICLE ? va( "%s.prt", name ) : name );
+	if ( modelName.Icmp( fe->previewModel ) ) {
+		fe->previewModel = modelName;
+		fe->assetPreview.SetModel( renderable ? renderModelManager->FindModel( modelName ) : NULL, NULL, true );
+		fe->assetPreview.Restart();
+		fe->assetPreview.yaw = 45.0f;
+		fe->assetPreview.pitch = 20.0f;
+		fe->assetPreview.zoom = 1.0f;
 	}
-	if ( ImGui::IsItemActive() ) {
-		fe->previewYaw -= ImGui::GetIO().MouseDelta.x * 0.5f;
-		fe->previewPitch = idMath::ClampFloat( -89.0f, 89.0f, fe->previewPitch + ImGui::GetIO().MouseDelta.y * 0.5f );
-	}
-	if ( ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0.0f ) {
-		fe->previewZoom = idMath::ClampFloat( 0.2f, 5.0f, fe->previewZoom * idMath::Pow( 0.85f, ImGui::GetIO().MouseWheel ) );
-	}
-	if ( ImGui::IsItemHovered() && renderable ) {
-		ImGui::SetTooltip( "Drag to turn, wheel to zoom" );
-	}
-	// the scene renders this before the next frame's UI
-	fe->previewWanted = renderable;
+	fe->assetPreview.DrawWidget( size, fe->assetKind == ASSET_SOUND ? "sound: use Play" : "no preview" );
 	if ( fe->assetSelected.Length() ) {
 		ImGui::PushTextWrapPos( ImGui::GetCursorPosX() + size );
 		ImGui::TextUnformatted( name );
@@ -6504,117 +6475,9 @@ FreeAssetPreview
 ====================
 */
 static void FreeAssetPreview( void ) {
-	if ( fe->previewWorld ) {
-		renderSystem->FreeRenderWorld( fe->previewWorld );
-		fe->previewWorld = NULL;
-	}
-	fe->previewEntity = fe->previewLight = -1;
+	fe->assetPreview.Free();
+	fe->assetPreview.DropModel();
 	fe->previewModel.Clear();
-	fe->previewReady = false;
-}
-
-/*
-====================
-StudioPreviewImage
-
-	The capture target exists from the start, so looking it up never tries to load a file of that name
-====================
-*/
-static void StudioPreviewImage( idImage *image ) {
-	byte data[8][8][4];
-	memset( data, 0, sizeof( data ) );
-	image->GenerateImage( (byte *)data, 8, 8, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
-}
-
-/*
-====================
-RenderAssetPreview
-
-	Renders the selected model or particle system into a 256x256 corner of the frame and
-	copies it into the "_studioPreview" image before the editor's main view is drawn over it.
-====================
-*/
-static void RenderAssetPreview( void ) {
-	if ( !fe->previewWanted ) {
-		return;
-	}
-	globalImages->ImageFromFunction( "_studioPreview", StudioPreviewImage );
-	fe->previewWanted = false;	// the UI asks again every frame the preview is on screen
-	if ( !fe->previewWorld ) {
-		fe->previewWorld = renderSystem->AllocRenderWorld();
-		fe->previewWorld->InitFromMap( NULL );
-		fe->previewEntity = fe->previewLight = -1;
-	}
-	const idStr modelName = ( fe->assetKind == ASSET_PARTICLE ) ? va( "%s.prt", fe->assetSelected.c_str() ) : fe->assetSelected.c_str();
-	if ( modelName.Icmp( fe->previewModel ) ) {
-		if ( fe->previewEntity >= 0 ) {
-			fe->previewWorld->FreeEntityDef( fe->previewEntity );
-			fe->previewEntity = -1;
-		}
-		fe->previewModel = modelName;
-		fe->previewStart = com_frameTime;
-		fe->previewYaw = 45.0f;
-		fe->previewPitch = 20.0f;
-		fe->previewZoom = 1.0f;
-		idRenderModel *model = renderModelManager->FindModel( modelName );
-		if ( model ) {
-			memset( &fe->previewRent, 0, sizeof( fe->previewRent ) );
-			fe->previewRent.hModel = model;
-			fe->previewRent.axis.Identity();
-			fe->previewRent.shaderParms[ SHADERPARM_RED ] = 1.0f;
-			fe->previewRent.shaderParms[ SHADERPARM_GREEN ] = 1.0f;
-			fe->previewRent.shaderParms[ SHADERPARM_BLUE ] = 1.0f;
-			fe->previewRent.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
-			fe->previewRent.shaderParms[ SHADERPARM_TIMEOFFSET ] = -MS2SEC( fe->previewStart );
-			fe->previewRent.bounds = model->Bounds( &fe->previewRent );
-			fe->previewEntity = fe->previewWorld->AddEntityDef( &fe->previewRent );
-		}
-	}
-
-	idBounds b = fe->previewRent.bounds;
-	if ( fe->previewEntity < 0 || b.IsCleared() ) {
-		b = idBounds( vec3_origin ).Expand( 32.0f );
-	}
-	const float radius = Max( b.GetRadius(), 16.0f );
-	const idVec3 center = b.GetCenter();
-	const idAngles angles( fe->previewPitch, fe->previewYaw, 0.0f );
-	const idMat3 axis = angles.ToMat3();
-	// 60 degree view: twice the radius fits the whole model
-	const idVec3 eye = center - axis[0] * ( radius * 2.0f * fe->previewZoom );
-
-	renderLight_t light;
-	memset( &light, 0, sizeof( light ) );
-	light.origin = eye + axis[2] * radius;
-	light.axis.Identity();
-	light.lightRadius.Set( radius * 8.0f, radius * 8.0f, radius * 8.0f );
-	light.pointLight = true;
-	light.noShadows = true;
-	light.shaderParms[ SHADERPARM_RED ] = light.shaderParms[ SHADERPARM_GREEN ] = light.shaderParms[ SHADERPARM_BLUE ] = 1.0f;
-	light.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
-	if ( fe->previewLight < 0 ) {
-		fe->previewLight = fe->previewWorld->AddLightDef( &light );
-	} else {
-		fe->previewWorld->UpdateLightDef( fe->previewLight, &light );
-	}
-
-	renderSystem->CropRenderSize( 256, 256, true, true );
-	renderSystem->SetColor4( 0.11f, 0.12f, 0.14f, 1.0f );
-	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 1, 1, declManager->FindMaterial( "_white" ) );
-	renderSystem->SetColor4( 1.0f, 1.0f, 1.0f, 1.0f );
-	renderView_t rv;
-	memset( &rv, 0, sizeof( rv ) );
-	rv.x = 0;
-	rv.y = 0;
-	rv.width = SCREEN_WIDTH;
-	rv.height = SCREEN_HEIGHT;
-	rv.fov_x = rv.fov_y = 60.0f;	// the crop is square
-	rv.vieworg = eye;
-	rv.viewaxis = axis;
-	rv.time = com_frameTime;
-	fe->previewWorld->RenderScene( &rv );
-	renderSystem->CaptureRenderToImage( "_studioPreview" );
-	renderSystem->UnCrop();
-	fe->previewReady = true;
 }
 
 /*
@@ -8466,7 +8329,7 @@ void Studio_DrawScene( void ) {
 		return;
 	}
 	// the asset preview renders into a corner first; the editor's own frame then covers it
-	RenderAssetPreview();
+	fe->assetPreview.Render();
 	// their previews are captured the same way
 	StudioMaterialEditor_RenderPreview();
 	StudioFxEditor_RenderPreview();

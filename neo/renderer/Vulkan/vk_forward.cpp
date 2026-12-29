@@ -267,26 +267,6 @@ static void VK_CopyVec4( float dst[4], const idVec4 &v ) {
 
 /*
 ====================
-VK_ForwardTextureCode
-
-	A 2D image as a bindless code; cube and 3D images (not valid here) become the fallback
-====================
-*/
-static uint32_t VK_ForwardTextureCode( idImage *image, idImage *fallback ) {
-	if ( !image ) {
-		image = fallback;
-	}
-	image->Bind();	// loads it and puts it into the bindless table
-	vkTextureRef_t ref = VK_GetTexture( image->texnum );
-	if ( ref.cube || ref.is3D ) {
-		fallback->Bind();
-		ref = VK_GetTexture( fallback->texnum );
-	}
-	return (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
-}
-
-/*
-====================
 VK_DrawForwardInteraction
 
 	RB_ARB2_DrawInteraction for the forward pass: one draw of the surface with one interaction
@@ -337,11 +317,11 @@ static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindi
 	}
 	VK_CopyVec4( u.diffuseColor, din.diffuseColor );
 	VK_CopyVec4( u.specularColor, din.specularColor );
-	u.textures0[0] = VK_ForwardTextureCode( din.lightImage, globalImages->whiteImage );
-	u.textures0[1] = VK_ForwardTextureCode( vkf.vLight->falloffImage, globalImages->whiteImage );
-	u.textures0[2] = VK_ForwardTextureCode( din.bumpImage, globalImages->flatNormalMap );
-	u.textures0[3] = VK_ForwardTextureCode( din.diffuseImage, globalImages->blackImage );
-	u.textures1[0] = VK_ForwardTextureCode( din.specularImage, globalImages->blackImage );
+	u.textures0[0] = VK_TextureCode( din.lightImage, globalImages->whiteImage );
+	u.textures0[1] = VK_TextureCode( vkf.vLight->falloffImage, globalImages->whiteImage );
+	u.textures0[2] = VK_TextureCode( din.bumpImage, globalImages->flatNormalMap );
+	u.textures0[3] = VK_TextureCode( din.diffuseImage, globalImages->blackImage );
+	u.textures1[0] = VK_TextureCode( din.specularImage, globalImages->blackImage );
 	u.textures1[1] = ( vkf.ambient ? VK_FORWARD_AMBIENT : 0 ) | ( vkf.shadows ? VK_FORWARD_SHADOWS : 0 )
 		| ( vkf.allowSpecular && din.specularImage != globalImages->blackImage ? VK_FORWARD_SPECULAR : 0 )
 		| ( vkf.vLight && vkf.vLight->q4NoDynamicShadows ? VK_FORWARD_WORLD_SHADOWS : 0 )

@@ -233,10 +233,8 @@ static void VK_Refl_FillProbeAverage( nvrhi::BindingSetDesc &d, int ) {
 VK_Refl_GBufferItems
 ====================
 */
-static void VK_Refl_GBufferItems( nvrhi::BindingSetDesc &d ) {
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_Material_GBuffer( VK_GBUFFER_NORMAL ) ) );
+void VK_Refl_GBufferItems( nvrhi::BindingSetDesc &d ) {
+	VK_GI_SurfaceItems( d );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 5, VK_Material_GBuffer( VK_GBUFFER_ALBEDO ) ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 6, VK_Material_GBuffer( VK_GBUFFER_SPECULAR ) ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 7, VK_Material_GBuffer( VK_GBUFFER_PARAMS ) ) );

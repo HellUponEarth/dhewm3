@@ -168,10 +168,7 @@ Join
 static idStr Join( const char *a, const char *b ) {
 	idStr s = a;
 	s.BackSlashesToSlashes();
-	if ( s.Length() && s[ s.Length() - 1 ] != '/' ) {
-		s += "/";
-	}
-	s += b;
+	s.AppendPath( b );
 	return s;
 }
 

@@ -448,10 +448,7 @@ JoinPath
 static idStr JoinPath( const idStr &a, const char *b ) {
 	idStr ret = a;
 	NormalizePath( ret );
-	if ( ret.Length() && ret[ ret.Length() - 1 ] != '/' ) {
-		ret += "/";
-	}
-	ret += b;
+	ret.AppendPath( b );
 	return ret;
 }
 

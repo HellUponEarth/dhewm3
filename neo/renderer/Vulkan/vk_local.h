@@ -346,6 +346,8 @@ void					VK_GLEmu_Shutdown( void );
 void					VK_GLEmu_InstallProcs( void );
 // texture of a GL texture name; unknown names give the white texture
 vkTextureRef_t			VK_GetTexture( unsigned int texnum );
+// loads an image, for the shaders' SampleTexture() and SampleLod(): table slot | sampler << 24. fallback also stands in for cube maps
+uint32_t				VK_TextureCode( idImage *image, idImage *fallback );
 vkTextureRef_t			VK_WhiteTexture( bool cube );
 // a renderer owned texture (scene depth copy, particle light)
 // in the bindless table; key 0..VK_GLEMU_EXTERNAL_KEYS-1 names the user, a new texture takes a new slot
@@ -1127,6 +1129,8 @@ bool					VK_GI_Fog( float params[4] );
 nvrhi::ITexture *		VK_GI_FogVolume( void );
 // what the reflections share with the GI world
 void					VK_GI_WorldItems( nvrhi::BindingSetDesc &desc );	// GI constants, surfaces, volumes, radiance cache
+void					VK_GI_SurfaceItems( nvrhi::BindingSetDesc &desc );	// depth, ids and normals of the pixels (slots 1 to 3)
+void					VK_Refl_GBufferItems( nvrhi::BindingSetDesc &desc );	// these and albedo, specular, parameters (slots 5 to 7)
 int						VK_GI_WorldPassHandle( void );		// the pass that shades the radiance cache, -1 for none
 bool					VK_GI_VolumesValid( void );			// the irradiance volumes hold light
 // the light table entry of a lit particle surface of the
