@@ -41,6 +41,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "Tear.h"	// Code Modification - Flesh Tearing
 #include "Bleeding.h"	// Code Modification - Bleed Damage
 
+// Code Modification - Gameplay Options
+static idCVar g_playerDamageScale( "g_playerDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"multiplier for the damage the player does with every weapon in single player (1 = original)", 0.1f, 10.0f );
+
 // Code Modification - Pistol Buff
 static idCVar g_headshotScale( "g_headshotScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"damage multiplier for the player's hits on an enemy's head (1 = original)", 0.1f, 10.0f );
@@ -2308,6 +2312,13 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 
 	int	damage = damageDef->GetInt( "damage" ) * damageScale;
 	damage = GetDamageForLocation( damage, location );
+
+	// Code Modification - Gameplay Options: the last boss dies from a fixed number of Soul Cube hits, which stays
+	if ( g_playerDamageScale.GetFloat() != 1.0f && damage > 0 && !finalBoss && !gameLocal.isMultiplayer &&
+		attacker->IsType( idPlayer::Type ) && IsType( idAI::Type ) ) {
+		damage = Max( 1, idMath::FtoiFast( damage * g_playerDamageScale.GetFloat() + 0.5f ) );
+	}
+	// End of Code Modification - Gameplay Options
 
 	// Code Modification - Pistol Buff: placed shots pay off. Hits on an enemy's head damage zone
 	// by the player do g_headshotScale times the damage (1 = original).
