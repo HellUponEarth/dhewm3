@@ -2498,6 +2498,9 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_bloodFluidMaxDrops", "3D Blood Limit (particles)", OT_INT, 1024, 32768 ),
 	CVarOption( "g_bloodFluidJets", "3D Blood Spray From Wounds (0 = only pours)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
 	CVarOption( "g_bloodFluidWeaken", "3D Blood Spurts Get Weaker (0 = steady, higher = sooner)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
+	CVarOption( "g_bloodFluidReach", "3D Blood Reach From Wounds (units, 0 = across the room)", OT_FLOAT, 0.0f, 100.0f ),
+	CVarOption( "g_bloodArteries", "Artery Spray From Throat, Armpit And Groin Hits (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_bodyBlood", "Blood Running Down Bodies (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
 	CVarOption( "g_bloodFluidStayTime", "3D Blood Drying Time (seconds)", OT_FLOAT, 1.0f, 120.0f ),
 	// End of Code Modification - Blood Fluid
 	// Code Modification - Blood Tracks

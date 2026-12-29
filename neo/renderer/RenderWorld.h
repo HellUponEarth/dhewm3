@@ -494,6 +494,19 @@ public:
 	// Not an argument of ProjectOverlay: a game library that was built for dhewm3 would leave it undefined.
 	virtual void			ProjectDryingOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime ) = 0;
 	// End of Code Modification - Blood Tracks
+
+	// Code Modification - Blood On Bodies
+	typedef enum {
+		SKIN_PICTURE,		// the material's own
+		SKIN_SOAKED,		// blood in the cloth: a soft oval as large as the axes say, the weave stays visible
+		SKIN_BEAD			// a glossy drop, t down
+	} skinShape_t;
+	// An overlay for the skin around one point only, where the game has traced already.
+	// ProjectOverlay goes through the whole body and stains the back as well. Point, normal (out of the body) and axes are in
+	// the entity's space. id: not 0 = takes the place of the one that had this id before, for blood that runs.
+	// Appended last so the vtable order is unchanged.
+	virtual void			ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id ) = 0;
+	// End of Code Modification - Blood On Bodies
 };
 
 #endif /* !__RENDERWORLD_H__ */

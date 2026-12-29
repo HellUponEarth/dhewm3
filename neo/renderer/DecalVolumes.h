@@ -64,6 +64,8 @@ const uint32_t DECAL_PERSPECTIVE	= 1 << 8;	// s and t are divided by z
 const uint32_t DECAL_BODY			= 1 << 9;	// in the rest pose. Neither fades nor takes the material's decalInfo colors
 const uint32_t DECAL_DRIES			= 1 << 10;	// DECAL_BODY that does fade by the decalInfo
 const uint32_t DECAL_WEAPON			= 1 << 11;	// on the player's gun, whose depth isn't the real one
+const uint32_t DECAL_SOAKED			= 1 << 12;	// blood in the cloth of a body; the shader makes the shape
+const uint32_t DECAL_BEAD			= 1 << 13;	// a drop on it
 const uint32_t DECAL_FREE			= 0xffffffff;	// this slot has no decal
 
 // what a pixel needs, 64 bytes. Mirrored in shaders/decals_common.glsl.
@@ -141,6 +143,9 @@ public:
 	// startTime 0 = it stays, else it goes by the material's decalInfo like those on the level.
 	bool				AddToBody( idRenderEntityLocal *def, const idPlane axis[2], const idMaterial *material, int startTime );
 
+	// The same for the skin around one point, without a trace. inward: into the body. shape and id: see idRenderWorld::ProjectSkinOverlay()
+	bool				AddToSkin( idRenderEntityLocal *def, const idPlane axis[2], const idMaterial *material, const idVec3 &point, const idVec3 &inward, int joint, int shape, int id );
+
 	void				Expire( int decalId );
 	void				RemoveFromEntity( int entity, bool body );
 	// The entity gets another model: a carved copy has the same rest pose, so the blood can stay
@@ -198,6 +203,9 @@ private:
 		idVec3			axis[3];
 	} pending;
 
+	void				PutOnSkin( const idRenderEntityLocal *def, const class idRenderModelMD5 *model, const idPlane axis[2], int material, const idVec3 &point,
+							const idVec3 &inward, int joint, float halfDepth, uint32_t flags, uint32_t order, int startTime, int endTime, int decalId );
+	void				LimitBody( int entity );
 	int					FindMaterial( const idMaterial *material );
 	int					FindSpace( int entity, int joint );
 	int					AllocSlot( void );

@@ -53,12 +53,21 @@ the console.
 | `g_bloodFluidStepTime` | 10 | the same for `r_vkBloodFluid 0`: ms a step may take on the processor's threads |
 | `g_bloodFluidJets` | 1 | strength of the pulsing sprays out of wounds; 0 = wounds only pour. Up to 4 per body and 12 in all, the newest wounds first |
 | `g_bloodFluidWeaken` | 1 | a wound's spurts start strong and each one is weaker, until it only drips; higher = sooner, 0 = about the same force all the time |
+| `g_bloodFluidReach` | 18 | how far a wound spurts, in units (18 = a pair of shoulders); 0 = across the room, as before. Only bodies blown apart by a rocket still throw blood far |
+| `g_bloodArteries` | 1 | a hit in the throat, an armpit or the groin opens an artery: it sprays far and in all directions, whatever the reach; 0 = like any other wound (`idBloodFluid::HitsArtery`, found from the joints of the skeleton) |
+| `g_bodyBlood` | 1 | how much blood runs down bodies, living or dead; 0 = only a streak where liquid blood touches a dead one |
 | `g_bloodFluidStayTime` | 30 | seconds resting blood stays 3D |
 | `g_bloodFluidDetail` | 0.8 | cell size of the surface mesh, about a unit |
 | `g_bloodFluidDecals` | 24 | decals per frame; more wait in a queue; 0 = the fluid leaves no decals |
 | `g_bloodFluidDebug` | 0 | prints particles, vertices and time every second |
 
 The 3D blood is the only blood: every hit on something that bleeds feeds it.
+
+Every wound also soaks the cloth around it, and a few single drops run down the body from there (`idGoreManager::BodyBlood`,
+`StepTrail` in `Gore.cpp`). A drop follows the skin, pauses now and then, and falls onto what is below when it comes to the end
+of a sleeve or a chin. It leaves a thin trail that has gone into the cloth, so the weave stays visible, with a glossy drop at
+its end. These are decal volumes whose shape the shader makes (`DecalShape` in `decals_common.glsl`), so they need
+`r_decalVolumes 1` and count towards `r_decalVolumesPerBody`; they stay for as long as the body does.
 
 The simulation runs on the graphics card (`neo/renderer/Vulkan/vk_fluid.cpp`), or with `r_vkBloodFluid 0` on up to six
 threads of its own. The game never waits for it: when it can't keep up, the blood gets slower, not the game. `bloodFluidTest [flow] [seconds]` pours blood where the player looks.

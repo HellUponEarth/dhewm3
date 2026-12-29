@@ -47,6 +47,10 @@ static idCVar g_bloodFluidJets( "g_bloodFluidJets", "1", CVAR_GAME | CVAR_ARCHIV
 	"3D blood: strength of the pulsing sprays out of wounds, 0 = wounds only pour", 0.0f, 3.0f );
 static idCVar g_bloodFluidWeaken( "g_bloodFluidWeaken", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: how fast the spurts of a wound lose their force; they start strong and each one is weaker, higher = sooner, 0 = about the same force until the wound is dry", 0.0f, 3.0f );
+static idCVar g_bloodFluidReach( "g_bloodFluidReach", "18", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"3D blood: how far a wound spurts, in units (18 = the width of a pair of shoulders); 0 = across the room", 0.0f, 200.0f );
+static idCVar g_bloodArteries( "g_bloodArteries", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"3D blood: hits in the throat, an armpit or the groin open an artery that sprays blood everywhere; how much of it, 0 = they bleed like any other wound", 0.0f, 3.0f );
 // End of Code Modification - Arterial Spray
 static idCVar g_bloodFluidStayTime( "g_bloodFluidStayTime", "30", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: seconds blood that lies still stays 3D before only its decal is left", 0.5f, 120.0f );
@@ -77,6 +81,16 @@ static const float	FLUID_MAX_STEP			= 1.0f / 30.0f;	// longer frames slow the bl
 static float FluidDropSize( void ) {
 	const float size = cvarSystem->GetCVarFloat( "r_bloodDropSize" );
 	return size > 0.0f ? size : 1.2f;
+}
+
+float idBloodFluid::Reach( void ) {
+	return g_bloodFluidReach.GetFloat();
+}
+
+// The hardest spurt lands about that far away on a floor below, or on the same height when it is aimed well.
+static float ReachSpeed( void ) {
+	const float reach = g_bloodFluidReach.GetFloat();
+	return reach > 0.0f ? 0.8f * idMath::Sqrt( reach * Max( gameLocal.GetGravity().Length(), 1.0f ) ) : idMath::INFINITY;
 }
 
 /*
@@ -282,6 +296,87 @@ bool idBloodFluid::WoundTransform( idEntity *ent, jointHandle_t joint, idVec3 &o
 	return true;
 }
 
+// How far a line passes from the piece a..b
+static float LineToPiece( const idVec3 &origin, const idVec3 &dir, const idVec3 &a, const idVec3 &b ) {
+	// seen along the line it is the distance of a point from a piece
+	const idVec3 a2 = ( a - origin ) - dir * ( ( a - origin ) * dir );
+	const idVec3 way = ( b - a ) - dir * ( ( b - a ) * dir );
+	const float length = way.LengthSqr();
+	const float t = length > 1e-4f ? idMath::ClampFloat( 0.0f, 1.0f, -( a2 * way ) / length ) : 0.0f;
+	return ( a2 + way * t ).Length();
+}
+
+/*
+================
+idBloodFluid::HitsArtery
+
+The great arteries near the skin are in the throat, the armpits and the groin. Monsters of every size have joints there with
+nearly the same names, so the places come from the skeleton as it stands now, and the size from the width of its shoulders.
+What counts is the way of the shot through the body, as the wound is on the skin.
+================
+*/
+bool idBloodFluid::HitsArtery( const bloodWound_t &wound, const idVec3 &out ) const {
+	idEntity *ent = wound.ent;
+	if ( ent && ent->IsType( idAFAttachment::Type ) && static_cast<idAFAttachment *>( ent )->GetBody() ) {
+		ent = static_cast<idAFAttachment *>( ent )->GetBody();		// heads are entities of their own, the neck is the body's
+	}
+	idAnimator *animator = ent ? ent->GetAnimator() : NULL;
+	if ( g_bloodArteries.GetFloat() <= 0.0f || kind != BLOOD_RED || !animator || !ent->IsType( idActor::Type ) || ent->IsType( idPlayer::Type ) ) {
+		return false;
+	}
+	idVec3 arm[2], leg[2], neck[2];
+	int arms = 0, legs = 0, necks = 0;
+	idMat3 axis;
+	for ( int i = 0; i < animator->NumJoints(); i++ ) {
+		const char *name = animator->GetJointName( (jointHandle_t)i );
+		if ( idStr::FindText( name, "orbit", false ) >= 0 ) {
+			continue;
+		}
+		idVec3 *to = NULL;
+		if ( arms < 2 && idStr::FindText( name, "uparm", false ) >= 0 ) {
+			to = &arm[arms++];
+		} else if ( legs < 2 && idStr::FindText( name, "upleg", false ) >= 0 ) {
+			to = &leg[legs++];
+		} else if ( idStr::FindText( name, "neck", false ) >= 0 ) {
+			to = &neck[Min( necks++, 1 )];		// the lowest and the highest
+		}
+		if ( to && !WoundTransform( ent, (jointHandle_t)i, *to, axis ) ) {
+			return false;
+		}
+	}
+	if ( arms < 2 ) {
+		return false;
+	}
+	const float size = idMath::ClampFloat( 0.7f, 4.0f, ( arm[0] - arm[1] ).Length() / 15.0f );	// 1 = a man
+	const float reach = 11.0f * size;
+	const char *place = NULL;
+	if ( necks > 0 ) {
+		const idVec3 &top = neck[Min( necks, 2 ) - 1];
+		if ( LineToPiece( wound.origin, out, neck[0], top ) < 3.0f * size && ( wound.origin - ( neck[0] + top ) * 0.5f ).Length() < reach ) {
+			place = "throat";
+		}
+	}
+	const idVec3 hips = legs == 2 ? ( leg[0] + leg[1] ) * 0.5f : vec3_origin;
+	if ( legs == 2 ) {
+		idVec3 down = hips - ( arm[0] + arm[1] ) * 0.5f;
+		down.Normalize();
+		for ( int i = 0; i < 2 && !place; i++ ) {
+			const idVec3 pit = arm[i] + down * ( 3.0f * size );
+			if ( LineToPiece( wound.origin, out, pit, pit + down * ( 2.0f * size ) ) < 2.8f * size && ( wound.origin - pit ).Length() < reach ) {
+				place = "armpit";
+			}
+		}
+		const idVec3 groin = down * ( 1.5f * size );
+		if ( !place && LineToPiece( wound.origin, out, leg[0] + groin, leg[1] + groin ) < 4.0f * size && ( wound.origin - hips ).Length() < reach ) {
+			place = "groin";
+		}
+	}
+	if ( g_bloodFluidDebug.GetBool() ) {
+		gameLocal.Printf( "blood: %s hit in the %s (size %.2f)\n", ent->name.c_str(), place ? place : "body, no artery", size );
+	}
+	return place != NULL;
+}
+
 /*
 ================
 idBloodFluid::AddWound
@@ -336,6 +431,7 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 	axis.ProjectVector( jetDir, localJetDir );
 	// End of Code Modification - Arterial Spray
 
+	const bool artery = jet && HitsArtery( in, dir );
 	int onEntity = 0;
 	int weakest = -1, weakestOnEntity = -1;
 	for ( int i = 0; i < wounds.Num(); i++ ) {
@@ -348,6 +444,10 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 				w.left = Max( w.left, in.seconds );
 				w.total = Max( w.left, 0.1f );
 				w.localDir = localDir;
+				w.artery |= artery;
+				if ( in.ent && in.joint != INVALID_JOINT && rnd.RandomFloat() < 0.3f ) {
+					goreManager.BodyBlood( in.ent, in.origin, dir, in.flow * 0.5f, kind );
+				}
 				return;
 			}
 			onEntity++;
@@ -404,9 +504,13 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 	w.phase = jet ? 0.08f : rnd.RandomFloat();	// Code Modification - Arterial Spray: it sprays right when it is hit
 	w.fraction = 0.0f;
 	w.jet = jet;
+	w.artery = artery;
 	w.localJetDir = localJetDir;
 	w.beats = rnd.RandomInt( 16 );
 	w.jetFraction = w.strayFraction = 0.0f;
+	if ( in.ent && in.joint != INVALID_JOINT ) {
+		goreManager.BodyBlood( in.ent, in.origin, dir, in.flow, kind );
+	}
 }
 
 /*
@@ -414,11 +518,11 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 idBloodFluid::Burst
 ================
 */
-void idBloodFluid::Burst( const idEntity *ent, const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount ) {
+void idBloodFluid::Burst( const idEntity *ent, const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount, bool blast ) {
 	idBloodFluid *fluid = FluidOf( ent );
 	if ( fluid != this ) {
 		if ( fluid ) {
-			fluid->Burst( ent, origin, dir, spread, speed, amount );
+			fluid->Burst( ent, origin, dir, spread, speed, amount, blast );
 		}
 		return;
 	}
@@ -436,8 +540,9 @@ void idBloodFluid::Burst( const idEntity *ent, const idVec3 &origin, const idVec
 	b.dir = dir;
 	b.radius = 1.0f + idMath::Sqrt( Min( amount, 60.0f ) );
 	b.spread = spread;
-	b.speed = speed;
-	b.count = idMath::ClampInt( 1, MaxDrops() / 4, count );
+	b.speed = blast ? speed : Min( speed, ReachSpeed() );
+	// slower blood stays closer together: less of it, or it would be lumps
+	b.count = idMath::ClampInt( 1, MaxDrops() / 4, b.speed < speed ? idMath::FtoiFast( 0.6f * count * b.speed / speed ) : count );
 }
 
 /*
@@ -594,11 +699,17 @@ void idBloodFluid::ThinkWounds( float dt ) {
 		float demand = 1.0f;
 		for ( int i = 0; i < wounds.Num(); i++ ) {
 			const woundForce_t force = WoundForce( wounds[i].left, wounds[i].total );
-			demand += PourRate( wounds[i].flow ) * force.pour * 0.7f + ( wounds[i].jet ? JetRate( wounds[i].flow ) * force.jet * 0.35f : 0.0f );
+			demand += PourRate( wounds[i].flow ) * force.pour * 0.7f + ( wounds[i].jet ? JetRate( wounds[i].flow ) * force.jet * ( wounds[i].artery ? 0.7f : 0.35f ) : 0.0f );
 		}
 		share = Min( 1.0f, limit / ( 4.0f * demand * amount ) );
 	}
 	// End of Code Modification - Arterial Spray
+	// With a short reach the blood comes out slower, so its streams would get thicker: less of it comes out as well. The rest
+	// runs down the body, see idGoreManager::BodyBlood().
+	const float hardest = 1.4f * ( 320.0f + 60.0f * idMath::SQRT_TWO );	// a bullet wound's first spurt
+	const float jetReach = Min( 1.0f, ReachSpeed() / hardest );
+	const float pourReach = Min( 1.0f, 2.5f * jetReach );
+	const float jetShare = jetReach < 1.0f ? jetReach * 0.6f : 1.0f;
 	for ( int i = wounds.Num() - 1; i >= 0; i-- ) {
 		fluidWound_t &w = wounds[i];
 		idEntity *ent = w.ent.GetEntity();
@@ -643,12 +754,12 @@ void idBloodFluid::ThinkWounds( float dt ) {
 		const float turn = w.beats * 2.4f;
 		pos += ( edge * idMath::Cos( turn ) + edge2 * idMath::Sin( turn ) ) * ( Min( w.radius, 6.0f ) * 0.5f );
 
-		const float rate = PourRate( w.flow ) * amount * share;
+		const float rate = PourRate( w.flow ) * amount * share * ( w.artery ? 1.0f : pourReach );
 		w.fraction += rate * pulse * force.pour * dt;
 		const int count = idMath::FtoiFast( w.fraction );
 		if ( count > 0 ) {
 			w.fraction -= count;
-			const float speed = ( 50.0f + 30.0f * idMath::Sqrt( w.flow ) ) * pulse * ( 0.35f + 0.65f * Min( force.pour, 1.0f ) );
+			const float speed = ( 50.0f + 30.0f * idMath::Sqrt( w.flow ) ) * pulse * ( 0.35f + 0.65f * Min( force.pour, 1.0f ) ) * ( w.artery ? 1.0f : pourReach );
 			// wide enough for that much blood at that speed; squeezed through less it would explode
 			const float need = idMath::Sqrt( rate * Max( force.pour, 1.0f ) * dropVolume / ( idMath::PI * Max( speed, 20.0f ) ) );
 			AddEmit( pos + dir * 0.5f, dir, velocity, Min( Max( w.radius * 0.5f * dropSize, need ), 6.0f ), 0.05f, speed, count );
@@ -662,26 +773,35 @@ void idBloodFluid::ThinkWounds( float dt ) {
 		}
 		const float push = idMath::Sin( w.phase * ( idMath::PI / FLUID_JET_TIME ) );
 		const float pressure = ( 0.35f + 0.65f * push ) * force.jetSpeed;
-		const float jetRate = JetRate( w.flow ) * force.jet * amount * share * g_bloodFluidJets.GetFloat();
+		const float jetRate = JetRate( w.flow ) * force.jet * amount * share * g_bloodFluidJets.GetFloat() * ( w.artery ? 1.5f * g_bloodArteries.GetFloat() : jetShare );
 		w.jetFraction += jetRate * ( 0.3f + 0.7f * push ) * dt;
 		const int jetCount = idMath::FtoiFast( w.jetFraction );
 		if ( jetCount > 0 ) {
 			w.jetFraction -= jetCount;
-			const float speed = Min( 320.0f + 60.0f * idMath::Sqrt( w.flow ), 520.0f ) * pressure;
+			const float speed = Min( 320.0f + 60.0f * idMath::Sqrt( w.flow ), 520.0f ) * pressure * ( w.artery ? 1.0f : jetReach );
 			// it swings a little, so it draws lines on walls instead of hitting one point
 			idVec3 aim = w.localJetDir * axis;
 			aim.Normalize();
 			idVec3 right, up;
 			aim.NormalVectors( right, up );
+			if ( w.artery ) {
+				// it goes everywhere: every beat somewhere else, and sweeping on the way
+				const float around = w.beats * 2.4f + 1.6f * ( w.phase / FLUID_JET_TIME );
+				idVec3 rise = -gameLocal.GetGravity();
+				rise.Normalize();
+				aim = dir * 0.7f + ( edge * idMath::Cos( around ) + edge2 * idMath::Sin( around ) ) * 0.8f + rise * 0.35f;
+				aim.Normalize();
+				aim.NormalVectors( right, up );
+			}
 			aim += right * ( 0.10f * idMath::Sin( w.left * 5.3f ) ) + up * ( 0.07f * idMath::Sin( w.left * 3.1f ) );
 			aim.Normalize();
 			const float need = idMath::Sqrt( jetRate * dropVolume / ( idMath::PI * Max( speed, 60.0f ) ) );
 			AddEmit( pos + aim * 0.5f, aim, velocity, idMath::ClampFloat( 0.5f * dropSize, 3.0f, need ), 0.012f, speed, jetCount );
 			// and some drops that fly off it
-			w.strayFraction += jetCount * 0.08f;
+			w.strayFraction += jetCount * ( w.artery ? 0.3f : 0.08f );
 			const int stray = idMath::FtoiFast( w.strayFraction );
 			w.strayFraction -= stray;
-			AddEmit( pos + aim * 0.5f, aim, velocity, dropSize, 0.12f, speed, stray );
+			AddEmit( pos + aim * 0.5f, aim, velocity, dropSize, w.artery ? 0.3f : 0.12f, speed, stray );
 		}
 		// End of Code Modification - Arterial Spray
 	}
