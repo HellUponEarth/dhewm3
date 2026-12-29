@@ -315,7 +315,14 @@ nearly the same names, so the places come from the skeleton as it stands now, an
 What counts is the way of the shot through the body, as the wound is on the skin.
 ================
 */
-bool idBloodFluid::HitsArtery( const bloodWound_t &wound, const idVec3 &out ) const {
+bool idBloodFluid::HitsArtery( const bloodWound_t &wound, const idVec3 &dir ) const {
+	// always as seen from where the shot went in
+	const idVec3 at = wound.through ? wound.entry : wound.origin;
+	idVec3 out = dir;
+	if ( wound.through ) {
+		out = wound.entry - wound.origin;
+		out.Normalize();
+	}
 	idEntity *ent = wound.ent;
 	if ( ent && ent->IsType( idAFAttachment::Type ) && static_cast<idAFAttachment *>( ent )->GetBody() ) {
 		ent = static_cast<idAFAttachment *>( ent )->GetBody();		// heads are entities of their own, the neck is the body's
@@ -352,7 +359,7 @@ bool idBloodFluid::HitsArtery( const bloodWound_t &wound, const idVec3 &out ) co
 	const char *place = NULL;
 	if ( necks > 0 ) {
 		const idVec3 &top = neck[Min( necks, 2 ) - 1];
-		if ( LineToPiece( wound.origin, out, neck[0], top ) < 3.0f * size && ( wound.origin - ( neck[0] + top ) * 0.5f ).Length() < reach ) {
+		if ( LineToPiece( at, out, neck[0], top ) < 3.0f * size && ( at - ( neck[0] + top ) * 0.5f ).Length() < reach ) {
 			place = "throat";
 		}
 	}
@@ -362,12 +369,12 @@ bool idBloodFluid::HitsArtery( const bloodWound_t &wound, const idVec3 &out ) co
 		down.Normalize();
 		for ( int i = 0; i < 2 && !place; i++ ) {
 			const idVec3 pit = arm[i] + down * ( 3.0f * size );
-			if ( LineToPiece( wound.origin, out, pit, pit + down * ( 2.0f * size ) ) < 2.8f * size && ( wound.origin - pit ).Length() < reach ) {
+			if ( LineToPiece( at, out, pit, pit + down * ( 2.0f * size ) ) < 2.8f * size && ( at - pit ).Length() < reach ) {
 				place = "armpit";
 			}
 		}
 		const idVec3 groin = down * ( 1.5f * size );
-		if ( !place && LineToPiece( wound.origin, out, leg[0] + groin, leg[1] + groin ) < 4.0f * size && ( wound.origin - hips ).Length() < reach ) {
+		if ( !place && LineToPiece( at, out, leg[0] + groin, leg[1] + groin ) < 4.0f * size && ( at - hips ).Length() < reach ) {
 			place = "groin";
 		}
 	}
@@ -424,7 +431,11 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 			side.Set( 1.0f, 0.0f, 0.0f );
 		}
 		side *= ( rnd.RandomFloat() < 0.5f ? -1.0f : 1.0f ) * ( 0.5f + 0.5f * rnd.RandomFloat() );
-		jetDir = dir * 0.6f + side + up * ( 0.3f + 0.9f * rnd.RandomFloat() );
+		if ( in.through ) {
+			jetDir = dir + side * 0.4f + up * ( 0.2f + 0.4f * rnd.RandomFloat() );		// away from the shooter already
+		} else {
+			jetDir = dir * 0.6f + side + up * ( 0.3f + 0.9f * rnd.RandomFloat() );
+		}
 		jetDir.Normalize();
 	}
 	idVec3 localJetDir;

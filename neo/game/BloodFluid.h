@@ -43,6 +43,10 @@ typedef struct bloodWound_s {
 	float			radius;		// size of the opening in units (box carves: half the smaller side)
 	float			flow;		// 1 = a bullet hole, about 4 = a big carved hole, about 10 = a body cut in two
 	float			seconds;	// how long it bleeds; the flow thins out towards the end
+	bool			through;	// a shot came out here, which had gone in at entry
+	idVec3			entry;
+
+					bloodWound_s( void ) { through = false; }
 } bloodWound_t;
 
 class idBloodFluid {
