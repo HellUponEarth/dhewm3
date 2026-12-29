@@ -101,6 +101,19 @@ float idGlassSheet::TriArea( const int tri ) const {
 
 /*
 ====================
+idGlassSheet::TotalArea
+====================
+*/
+float idGlassSheet::TotalArea( void ) const {
+	float area = 0.0f;
+	for ( int i = 0; i < tris.Num(); i++ ) {
+		area += TriArea( i );
+	}
+	return area;
+}
+
+/*
+====================
 idGlassSheet::Init
 ====================
 */

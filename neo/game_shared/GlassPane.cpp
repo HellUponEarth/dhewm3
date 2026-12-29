@@ -22,11 +22,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
 static const int	MAX_GLASS_PLANES		= 24;
 static const int	MAX_WAITING_HITS		= 6;
 static const int	MAX_FALLING_PIECES		= 56;
+static const int	MAX_SHARD_TIME			= 6000;		// msec, in case one never comes to rest
 static const int	CRACK_STEPS_PER_TIC		= 4;		// for all the glass of the level, about 1 ms each
-static const float	MIN_PIECE_AREA			= 2.0f;		// smaller ones are dust
+static const float	CHUNK_AREA				= 30.0f;	// what comes loose breaks up into pieces of about this size
+static const float	MIN_CHUNK_AREA			= 7.0f;		// smaller ones are bits right away
+static const float	MAX_SPLINTER_AREA		= 60.0f;	// larger pieces don't stay in the frame
+static const float	CHUNK_SHARE				= 0.4f;		// how many chunks reach the floor in one piece
 static const float	BLAST_SPEED				= 420.0f;	// how fast an explosion throws them at most
+static const int	BLAST_CRACK_STEPS		= 24;		// nobody sees finer cracks in glass that flies apart, but everybody sees it wait
 static const float	GLASS_HALF_THICKNESS	= 0.2f;
 static const float	CRACK_HALF_WIDTH		= 0.07f;
+
+// Every one of them is a few triangles for the graphics card, and some traces while it flies
+static idCVar g_glassBits( "g_glassBits", "3000", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+	"about how many bits a whole window breaks into. Fewer are cheaper", 100, 12000 );
 
 // A crack scatters the light that reaches it: white paint, a lit picture that adds to what is behind it. The pictures
 // made for glass take the dark tint of the pane and would leave nothing to see.
@@ -429,46 +438,136 @@ void idGlassPane::AddBlast( void ) {
 
 /*
 ================
+idGlassPane::BitArea
+
+So that the whole window makes about g_glassBits of them. A small one makes fewer, because
+bits below half a centimeter can't be seen, and a wall of glass makes more.
+================
+*/
+float idGlassPane::BitArea( void ) const {
+	float area = 0.0f;
+	for ( int i = 0; i < planes.Num(); i++ ) {
+		area += planes[i]->sheet.TotalArea();
+	}
+	return idMath::ClampFloat( 0.25f, 5.0f, area / g_glassBits.GetInteger() );
+}
+
+/*
+================
+GetPoly
+
+The winding in the plane of its glass, counterclockwise.
+================
+*/
+static void GetPoly( const idFixedWinding &w, const idVec3 &origin, const idMat3 &axis, idGlassBits::glassPoly_t &poly ) {
+	poly.numPoints = Min( w.GetNumPoints(), (int)( sizeof( poly.points ) / sizeof( poly.points[0] ) ) - 1 );
+	float area = 0.0f;
+	for ( int i = 0; i < poly.numPoints; i++ ) {
+		const idVec5 &p = w[i];
+		const idVec3 d = p.ToVec3() - origin;
+		poly.points[i].Set( d * axis[0], d * axis[1], p.s, p.t );
+	}
+	for ( int i = 0; i < poly.numPoints; i++ ) {
+		const idVec4 &a = poly.points[i];
+		const idVec4 &b = poly.points[( i + 1 ) % poly.numPoints];
+		area += a.x * b.y - a.y * b.x;
+	}
+	if ( area < 0.0f ) {
+		for ( int i = 0; i < poly.numPoints / 2; i++ ) {
+			idSwap( poly.points[i], poly.points[poly.numPoints - 1 - i] );
+		}
+	}
+}
+
+/*
+================
 idGlassPane::DropPiece
 
-It falls as a shard, and those are convex. A piece that is nearly convex keeps its outline,
-one that goes around a hole or a corner breaks up on the way.
+The cracks decide what comes loose. On the way out it breaks up: a part falls as shards, which
+last until they hit the floor, the rest is bits at once.
 ================
 */
 void idGlassPane::DropPiece( const int planeNum, const int pieceNum ) {
 	glassPlane_t &plane = *planes[planeNum];
 	idGlassSheet &sheet = plane.sheet;
 	const idGlassSheet::glassPiece_t piece = sheet.pieces[pieceNum];
-
-	if ( piece.area < MIN_PIECE_AREA || self->NumDroppedShards() >= MAX_FALLING_PIECES ) {
-		sheet.RemovePiece( pieceNum );
-		return;
-	}
+	const float bitArea = BitArea();
 
 	idList<idFixedWinding> windings;
-	idFixedWinding hull;
-	if ( GetHull( plane, pieceNum, hull ) && hull.GetArea() < 1.3f * piece.area ) {
-		windings.Append( hull );
-	} else {
-		GetConvexParts( plane, pieceNum, windings );
+	idList<idGlassBits::glassPoly_t> chunks;
+	GetConvexParts( plane, pieceNum, windings );
+	for ( int i = 0; i < windings.Num(); i++ ) {
+		idGlassBits::glassPoly_t poly;
+		GetPoly( windings[i], plane.origin, plane.axis, poly );
+		idGlassBits::Cut( poly, CHUNK_AREA, random, chunks );
 	}
 
 	const float speed = idMath::ClampFloat( -plane.maxSpeed, plane.maxSpeed, piece.speed );
 	const float spinScale = ( idMath::Fabs( piece.speed ) > plane.maxSpeed ) ? plane.maxSpeed / idMath::Fabs( piece.speed ) : 1.0f;
-	for ( int i = 0; i < windings.Num(); i++ ) {
-		const float area = windings[i].GetArea();
-		if ( area < 0.5f * MIN_PIECE_AREA ) {
-			continue;
-		}
+	int numFalling = self->NumDroppedShards();
+	for ( int i = 0; i < chunks.Num(); i++ ) {
+		const float area = chunks[i].Area();
 		idVec3 velocity = plane.axis[2] * ( speed * ( 0.6f + 0.4f * random.RandomFloat() ) );
 		velocity += plane.drift * random.RandomFloat();
+
+		if ( area < MIN_CHUNK_AREA || numFalling >= MAX_FALLING_PIECES || random.RandomFloat() > CHUNK_SHARE ) {
+			bits.Crumble( chunks[i], plane.origin, plane.axis, bitArea, velocity, 36.0f + 0.2f * idMath::Fabs( speed ), random );
+			continue;
+		}
+
+		idFixedWinding w;
+		for ( int j = 0; j < chunks[i].numPoints; j++ ) {
+			const idVec4 &p = chunks[i].points[j];
+			w.AddPoint( plane.Point( p.ToVec2() ) );
+			w[j].s = p.z;
+			w[j].t = p.w;
+		}
 		velocity += ( plane.axis[0] * random.CRandomFloat() + plane.axis[1] * random.CRandomFloat() ) * ( 6.0f + 0.12f * idMath::Fabs( speed ) );
 		idVec3 spin = plane.axis[0] * ( piece.tilt.y * spinScale ) - plane.axis[1] * ( piece.tilt.x * spinScale );
 		spin += plane.axis[0] * random.CRandomFloat() + plane.axis[1] * random.CRandomFloat();
 		const float turning = spin.Normalize();
-		self->DropGlass( windings[i], plane.axis[2], velocity, spin * Min( turning, 12.0f ), idMath::ClampFloat( 0.5f, 20.0f, area * 0.05f ) );
+		self->DropGlass( w, plane.axis[2], velocity, spin * Min( turning, 12.0f ), idMath::ClampFloat( 0.5f, 20.0f, area * 0.05f ) );
+		numFalling++;
 	}
 	sheet.RemovePiece( pieceNum );
+	self->BecomeActive( TH_THINK | TH_UPDATEVISUALS );
+}
+
+/*
+================
+idGlassPane::ShardLanded
+
+Large ones burst where they hit something. The small ones may slide on, and once they lie still
+they need no rigid body any more.
+================
+*/
+bool idGlassPane::ShardLanded( const shard_t *shard ) {
+	const bool resting = shard->physicsObj.IsAtRest() || gameLocal.time - shard->droppedTime > MAX_SHARD_TIME;
+	const float area = shard->winding.GetArea();
+	const bool bursting = ( area > 1.6f * MIN_CHUNK_AREA && shard->physicsObj.GetNumContacts() > 0 );
+	if ( !resting && !bursting ) {
+		return false;
+	}
+
+	idPlane front;
+	idMat3 axis;
+	idGlassBits::glassPoly_t poly;
+	shard->winding.GetPlane( front );
+	axis[2] = front.Normal();
+	axis[2].NormalVectors( axis[0], axis[1] );
+	axis[1] = axis[2].Cross( axis[0] );
+	GetPoly( shard->winding, vec3_origin, axis, poly );
+
+	const idVec3 &origin = shard->clipModel->GetOrigin();
+	axis *= shard->clipModel->GetAxis();
+	if ( bursting ) {
+		idVec3 up = -gameLocal.GetGravity();
+		up.Normalize();
+		bits.Crumble( poly, origin + up * 0.5f, axis, BitArea(), shard->physicsObj.GetLinearVelocity() * 0.5f + up * 35.0f, 45.0f, random );
+	} else {
+		bits.AddResting( poly, origin, axis );
+	}
+	return true;
 }
 
 /*
@@ -482,7 +581,6 @@ follows a little later.
 void idGlassPane::DropLoose( const int planeNum ) {
 	idGlassSheet &sheet = planes[planeNum]->sheet;
 
-	// an explosion tears out what a bullet leaves hanging in the frame
 	const bool blast = ( planes[planeNum]->maxSpeed >= BLAST_SPEED );
 
 	sheet.FindPieces();
@@ -499,14 +597,17 @@ void idGlassPane::DropLoose( const int planeNum ) {
 			if ( sheet.tris[piece.firstTri].gone || piece.area < minArea ) {
 				continue;
 			}
-			if ( piece.heldLength < 0.5f || ( blast && Square( piece.heldLength ) < 1.6f * piece.area ) ) {
+			// Splinters stay in the frame. An explosion takes everything else with it, after a bullet the
+			// pane comes down bit by bit, starting at the hole
+			const bool splinter = ( piece.area < MAX_SPLINTER_AREA && Square( piece.heldLength ) > piece.area );
+			if ( piece.heldLength < 0.5f || ( blast && !splinter ) ) {
 				DropPiece( planeNum, i );
-			} else if ( minArea == 0.0f && Square( piece.heldLength ) < 0.35f * piece.area && sheet.pieces.Num() > 1 ) {
+			} else if ( minArea == 0.0f && !splinter ) {
 				const idGlassSheet::glassTri_t &t = sheet.tris[piece.firstTri];
 				looseSpot_t spot;
 				spot.plane = planeNum;
 				spot.point = ( sheet.verts[t.v[0]].xy + sheet.verts[t.v[1]].xy + sheet.verts[t.v[2]].xy ) * ( 1.0f / 3.0f );
-				spot.time = gameLocal.time + 150 + random.RandomInt( 2500 );
+				spot.time = gameLocal.time + 60 + idMath::Ftoi( ( piece.center - sheet.GetHitPoint() ).Length() * 5.0f ) + random.RandomInt( 200 );
 				loose.Append( spot );
 			}
 		}
@@ -514,41 +615,6 @@ void idGlassPane::DropLoose( const int planeNum ) {
 			break;
 		}
 	}
-}
-
-/*
-================
-idGlassPane::GetHull
-================
-*/
-bool idGlassPane::GetHull( const glassPlane_t &plane, const int pieceNum, idFixedWinding &hull ) const {
-	const idGlassSheet &sheet = plane.sheet;
-	idList<int> corners;
-	for ( int i = 0; i < sheet.tris.Num(); i++ ) {
-		for ( int j = 0; j < 3 && !sheet.tris[i].gone && sheet.tris[i].piece == pieceNum; j++ ) {
-			const int corner = sheet.tris[i].v[j];
-			if ( corners.FindIndex( corner ) < 0 ) {
-				corners.Append( corner );
-				hull.AddToConvexHull( plane.Point( sheet.verts[corner].xy ), -plane.axis[2] );
-			}
-		}
-	}
-	if ( hull.GetNumPoints() < 3 || hull.GetNumPoints() > MAX_TRACEMODEL_POLYEDGES ) {
-		return false;
-	}
-	for ( int i = 0; i < hull.GetNumPoints(); i++ ) {
-		float best = idMath::INFINITY;
-		for ( int j = 0; j < corners.Num(); j++ ) {
-			const idGlassSheet::glassVert_t &v = sheet.verts[corners[j]];
-			const float dist = ( plane.Point( v.xy ) - hull[i].ToVec3() ).LengthSqr();
-			if ( dist < best ) {
-				best = dist;
-				hull[i].s = v.st.x;
-				hull[i].t = v.st.y;
-			}
-		}
-	}
-	return true;
 }
 
 /*
@@ -722,7 +788,12 @@ bool idGlassPane::Think( void ) {
 			}
 			stepsLeft--;
 			self->BecomeActive( TH_UPDATEVISUALS );
-			if ( !plane.sheet.Crack() ) {
+			bool cracks = plane.sheet.Crack();
+			if ( cracks && plane.maxSpeed >= BLAST_SPEED && plane.sheet.NumSteps() >= BLAST_CRACK_STEPS ) {
+				plane.sheet.StopCracking();
+				cracks = false;
+			}
+			if ( !cracks ) {
 				DropLoose( i );
 				moved = true;
 			}
@@ -748,7 +819,8 @@ bool idGlassPane::Think( void ) {
 	if ( moved || !standing ) {
 		UpdateShards();
 	}
-	return cracking || hits.Num() > 0 || loose.Num() > 0;
+	const bool flying = bits.Think( self, random );
+	return cracking || flying || hits.Num() > 0 || loose.Num() > 0;
 }
 
 /*
@@ -889,7 +961,10 @@ void idGlassPane::AddCracks( idRenderModel *model ) const {
 		}
 	}
 
-	srfTriangles_t *tris = model->AllocSurfaceTriangles( numCracks * 8, numCracks * ( backSides ? 24 : 12 ) );
+	const int numVerts = numCracks * 8 + bits.NumGlints() * 4;
+	const int numIndexes = numCracks * ( backSides ? 24 : 12 ) + bits.NumGlints() * ( backSides ? 12 : 6 );
+	srfTriangles_t *tris = model->AllocSurfaceTriangles( numVerts, numIndexes );
+	bits.AddGlints( tris, CRACK_ST, backSides );
 	for ( int i = 0; i < planes.Num(); i++ ) {
 		const glassPlane_t &plane = *planes[i];
 		const idGlassSheet &sheet = plane.sheet;
@@ -952,6 +1027,7 @@ void idGlassPane::Save( idSaveGame *savefile ) const {
 		savefile->WriteVec2( loose[i].point );
 		savefile->WriteInt( loose[i].time );
 	}
+	bits.Save( savefile );
 }
 
 /*
@@ -1025,6 +1101,9 @@ void idGlassPane::Restore( idRestoreGame *savefile, idBrittleFracture *owner ) {
 		savefile->ReadInt( loose[i].plane );
 		savefile->ReadVec2( loose[i].point );
 		savefile->ReadInt( loose[i].time );
+	}
+	if ( savefile->GetInternalSavegameVersion() >= 5 ) {
+		bits.Restore( savefile );
 	}
 	if ( version2 ) {
 		// what stood had collision models without shards, the next Think makes new ones

@@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #define __GAME_GLASSPANE_H__
 
 #include "GlassSheet.h"
+#include "GlassBits.h"
 
 /*
 ===============================================================================
@@ -42,6 +43,10 @@ public:
 
 								// false if nothing is about to happen
 	bool						Think( void );
+								// a falling shard may be done with being one. True if it is bits now and has to go
+	bool						ShardLanded( const struct shard_s *shard );
+	const idGlassBits &			GetBits( void ) const { return bits; }
+
 								// the shards draw themselves, this is what is between them
 	int							NumBrokenEdges( void ) const;
 	void						AddBrokenEdges( srfTriangles_t *tris, const renderEntity_t *renderEntity, const bool backSides ) const;
@@ -89,6 +94,7 @@ private:
 	idList<glassHit_t>			hits;				// waiting for their turn
 	idList<glassPush_t>			pushes;				// parts of one blast
 	idList<looseSpot_t>			loose;
+	idGlassBits					bits;
 	idRandom2					random;
 	int							soundTime;			// of the last crash of glass
 	bool						standing;			// the shards are ours, not the ones the entity started with
@@ -102,7 +108,7 @@ private:
 	void						DropLoose( const int plane );
 	void						DropPiece( const int plane, const int piece );
 	void						UpdateShards( void );
-	bool						GetHull( const glassPlane_t &plane, const int pieceNum, idFixedWinding &hull ) const;
+	float						BitArea( void ) const;
 	void						GetConvexParts( const glassPlane_t &plane, const int pieceNum, idList<idFixedWinding> &windings ) const;
 };
 
