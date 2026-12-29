@@ -855,6 +855,9 @@ the temporal upscale brings the result to the output resolution. Subviews keep t
   Measured on two levels with the software driver (320x180): the same average light as without it (within 3 percent for
   ReSTIR GI), the bounce light flickers about 40 to 45 percent less after the denoiser, and the path tracing pass takes 1.8 (GI) to
   2.1 (PT) times as long. ReSTIR PT was not clearly cleaner than GI there, hence the default. Not measured on a GPU yet.
+* **Reflections** (`HitRadiance()` in `pt_path.glsl`): monitors and door panels give the room 160 times the light of their picture
+  (`r_vkScreenGlow`); a reflected ray takes that back and shows the picture as the eye sees it. It also reads the light at its
+  hit on the texture there instead of the one color of a cache cell, and doesn't use a cell that a wall shares with a monitor.
 * **Our own ray reconstruction (denoiser)**, after SVGF (Schied et al. 2017): diffuse illumination (divided
   by the albedo, so texture detail isn't blurred) and specular radiance are filtered separately. Temporal
   accumulation with motion vectors, a history length and luminance moments per pixel (young histories take

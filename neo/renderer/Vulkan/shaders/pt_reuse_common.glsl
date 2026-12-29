@@ -49,6 +49,7 @@ const uint PATH_LIGHT		= 1u;	// the path brings light: without this only the sam
 const uint PATH_SPECULAR	= 2u;	// it left the surface as a reflection
 const uint PATH_REPLAY		= 4u;	// belongs to its random numbers, else to its hit
 const uint PATH_SEEN		= 8u;	// this pixel's own ray ended at the hit this frame
+const uint PATH_SCREEN		= 16u;	// a monitor in a reflection: the radiance cache holds the far brighter light it gives the room
 
 const float PATH_TOLERANCE	= 0.02;	// share of its length that a ray may miss a hit by
 
@@ -257,16 +258,20 @@ bool TracePath( PTSurface s, vec3 origin, uint seed, out Path path, out Shifted 
 	float pdf;
 	vec3 lobe = LobeLight( s, found.specular, dir, pdf );
 	SceneHit hit;
-	if ( pdf <= 0.0 || !TraceScene( origin, dir, pt.params2.x, hit ) ) {
+	giRayCone = LobeCone( s, found.specular );
+	bool arrived = pdf > 0.0 && TraceScene( origin, dir, pt.params2.x, hit );
+	giRayCone = -1.0;	// the next bounces are diffuse
+	if ( !arrived ) {
 		return false;
 	}
-	path.radiance = ClampRadiance( HitRadiance( hit, dir, int( pt.params.y ) - 1, state ) );
+	float scale = LobeScale( hit, found.specular );
+	path.radiance = ClampRadiance( HitRadiance( hit, dir, found.specular, int( pt.params.y ) - 1, state ) * scale );
 	if ( Broken( path.radiance ) ) {
 		path.radiance = vec3( 0.0 );
 	}
 	path.hit = hit.position;
 	path.normal = hit.normal;
-	path.flags = PATH_SEEN | ( found.specular ? PATH_SPECULAR : 0u );
+	path.flags = PATH_SEEN | ( found.specular ? PATH_SPECULAR : 0u ) | ( scale != 1.0 ? PATH_SCREEN : 0u );
 	if ( Reconnectable( s, found.specular, hit.t ) ) {
 		found.light = lobe * path.radiance;
 		path.weight = 1.0 / pdf;

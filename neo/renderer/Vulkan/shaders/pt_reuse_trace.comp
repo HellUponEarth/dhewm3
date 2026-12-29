@@ -75,6 +75,9 @@ void RefreshRadiance( inout Path path ) {
 		if ( shaded == GI_NEVER ) {
 			return;
 		}
+		if ( ( path.flags & PATH_SPECULAR ) != 0u && MonitorCell( slot ) ) {
+			return;
+		}
 		// reused paths send no ray that would ask for the place to be lit again
 		cacheEntries[slot].lastUsed = frame;
 		uint age = frame - shaded;
@@ -169,7 +172,7 @@ void main() {
 		bool replay = ( prev.flags & PATH_REPLAY ) != 0u;
 		bool alive = true;
 		if ( ( prev.flags & PATH_LIGHT ) != 0u && !replay ) {
-			if ( ( pt.params.z & PT_CACHE ) != 0u ) {
+			if ( ( pt.params.z & PT_CACHE ) != 0u && ( prev.flags & PATH_SCREEN ) == 0u ) {
 				RefreshRadiance( prev );
 			}
 			if ( ( PcgHash( index ) + pt.params.x ) % max( pt.reuse.w, 1u ) == 0u ) {
