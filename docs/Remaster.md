@@ -177,6 +177,7 @@ a crowd costs nothing extra.
 | `g_tearSag` | 1 | how far cut halves hang open: 0.3 = stiff, 2 = limp |
 | `g_tearRip` | 1 | cuts look ripped: ragged edges, and strands that stretch between both sides until they snap; 0 = clean cuts, 2 = very ragged |
 | `g_tearBullets` | 1 | size of the holes that pistol, machine gun and chaingun bullets leave; they tear nothing off. 0 = no small holes, and enough bullets tear out chunks |
+| `g_tearExit` | 2.4 | how many times wider the ragged hole is where a bullet or a pellet comes out on the far side; 0 = no exit holes |
 | `g_tearPellets` | 4 | smaller holes of single pellets around a shotgun wound, at most 5; -1 = one even hole, and breaks go through the middle of the limb |
 | `g_tearMouse` | 0 | test mode: left mouse button cuts, right one pulls (not saved) |
 | `g_tearWounds` | 1 | wounds match the weapon; 0 = all the same |

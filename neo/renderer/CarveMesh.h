@@ -70,6 +70,7 @@ public:
 
 const float BURST_NOISE = 0.4f;
 const int CARVE_LOBES = 8;
+const float CARVE_PIT_DEPTH = 0.3f;	// how far under the skin the middle of a small hole is, 1 = extents.x
 
 // How far a torn cut strays from the way of the blade here, -1 to 1. It only depends on the place on the body, so all the
 // slits of a cut and the two halves in the end agree on it.
@@ -380,6 +381,7 @@ public:
 	// not the whole limb. false = there is not enough flesh here.
 	// depth: at most this share of how thick the body is there
 	bool					FitTear( carveHole_t &hole, float depth = 0.37f ) const;
+	void					PutOnSkin( carveHole_t *const *holes, int num ) const;
 	// The opposite of Hole: keeps only the chunk, closed on its inside, and makes it soft. The joints of the model
 	// are those of softBody_t afterwards. false = nothing usable.
 	bool					Chunk( const carveHole_t &hole, softBody_t &soft );

@@ -163,7 +163,8 @@ private:
 		bool			rend;		// the body is torn in half at the height of the hit
 		bool			apart;		// of a weapon that blows whole bodies apart
 		bool			fleshOnly;	// breaks no bones and doesn't go through
-		bool			small;		// a bullet: leaves a small hole and tears nothing off
+		bool			bullet;		// a bullet: leaves a small hole and tears nothing off
+		float			outlet;		// where one comes out again: how wide that hole is, 0 = it goes in here
 
 		void			Init( idEntity *owner, jointHandle_t hitJoint );
 	} tearHit_t;
@@ -271,8 +272,9 @@ private:
 		int				slit;		// STEP_SPLIT: the last one of the cut, -1 = a bone broke
 		int				numPits;	// STEP_TEAR: the single pellets around it
 		carveHole_t		pits[MAX_CARVE_PITS];
+		bool			onlyPits;	// op is one of them
 
-		tearTask_s( void ) { slit = -1; numPits = 0; }
+		tearTask_s( void ) { slit = -1; numPits = 0; onlyPits = false; }
 	} tearTask_t;
 
 	typedef struct splitPlan_s {
@@ -351,6 +353,7 @@ private:
 	void				Add( idAnimatedEntity *ent, const tearHit_t &hit );
 	void				Process( const tearHit_t &hit );
 	void				ProcessBullets( const tearHit_t &hit );
+	void				AddOutlet( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &dir, float size );
 	bool				MustWait( const tearHit_t &hit );
 	void				Guts( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &dir );
 	static int			OrganPlace( idAnimatedEntity *ent, jointHandle_t joint );	// idOrgan::place_t

@@ -511,6 +511,17 @@ void idModelCarverLocal::Work( task_t &task ) {
 		}
 	}
 	// End of Code Modification - Deep Cuts
+	carveHole_t *pits[MAX_CARVE_PITS + 1];
+	int numPits = 0;
+	for ( int p = 0; p < job.numPits; p++ ) {
+		pits[numPits++] = &job.pits[p];
+	}
+	if ( job.onlyPits && job.numOps > 0 ) {
+		pits[numPits++] = &job.ops[0].hole;
+	}
+	if ( numPits > 0 ) {
+		source.PutOnSkin( pits, numPits );
+	}
 	bool burst = false;
 	if ( job.burst > 0 ) {
 		task.haveCut = burst = source.FitBurst( job.burst, job.burstAnywhere, job.burstAside, job.tearHole, task.cut );
@@ -706,6 +717,8 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 	result.numTies = task->numTies;
 	memcpy( result.ties, task->ties, sizeof( result.ties ) );
 	result.pits = task->pits;
+	result.firstPit = task->job.ops[0].hole;
+	memcpy( result.pitHoles, task->job.pits, sizeof( result.pitHoles ) );
 	// Code Modification - Deep Cuts
 	result.sliced = task->sliced;
 	if ( task->sliced.cut ) {
