@@ -162,7 +162,7 @@ static nvrhi::BindingLayoutHandle VK_Glass_Layout( void ) {
 	layout.addItem( nvrhi::BindingLayoutItem::VolatileConstantBuffer( 3 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 9 ) );
-	VK_AddSceneItems( layout );
+	VK_AddSceneLayout( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 19 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 20 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 22 ) );

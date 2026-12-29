@@ -9,7 +9,7 @@ layout( set = 0, binding = 14 ) uniform texture2D sceneDepth;
 ====================
 DepthToW
 
-	view distance (clip w) of a depth buffer value
+	View distance (clip w) of a depth buffer value
 ====================
 */
 float DepthToW( float depth ) {

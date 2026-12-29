@@ -12,7 +12,7 @@ layout( std430, set = 0, binding = 21 ) readonly buffer GridLights { uint lightG
 ====================
 LightColorAt
 
-	the light's color at p from its projection and falloff images, 0 outside its volume
+	The light's color at p from its projection and falloff images, 0 outside its volume
 	in display values, for the fog and the particles; the sums below are linear
 ====================
 */
@@ -30,7 +30,7 @@ vec3 LightColorAt( Light l, vec3 p ) {
 ====================
 OneLightAt
 
-	the body of the loop below, shared with MirroredLightingAt
+	The body of the loop below, shared with MirroredLightingAt
 	light * N.L of one light (ambient lights: light); traced counts the shadow rays
 ====================
 */
@@ -62,7 +62,7 @@ vec3 OneLightAt( Light l, vec3 p, vec3 n, uint maxShadowed, uint shadowMask, ino
 ====================
 DiffuseLightingAt
 
-	sum of light * N.L (ambient lights: light) at a surface sample; the first maxShadowed directional
+	Sum of light * N.L (ambient lights: light) at a surface sample; the first maxShadowed directional
 	lights of the cell trace a shadow ray, the rest count as unshadowed
 ====================
 */
@@ -86,7 +86,7 @@ vec3 DiffuseLightingAt( vec3 p, vec3 n, uint maxShadowed ) {
 ====================
 MirroredLightingAt
 
-	the same for a place that only glass rays see: the view's lights and the lights
+	The same for a place that only glass rays see: the view's lights and the lights
 	that don't reach into the view, shadowed by everything around it
 ====================
 */

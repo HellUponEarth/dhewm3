@@ -141,7 +141,7 @@ void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width
 
 	const ImVec2 clipOff = dd->DisplayPos;
 	const ImVec2 clipScale = dd->FramebufferScale;
-	vkStreamBuffer &stream = VK_CurrentFrame().stream;
+	idVkStreamBuffer &stream = VK_CurrentFrame().stream;
 
 	for ( int n = 0; n < dd->CmdListsCount; n++ ) {
 		const ImDrawList *list = dd->CmdLists[n];

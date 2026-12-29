@@ -24,7 +24,7 @@ layout( push_constant ) uniform Parms { uvec4 count; } pc;
 ====================
 Slide
 
-	goes from one point to another one axis at a time, and leaves out the axes that a wall is across
+	Goes from one point to another one axis at a time, and leaves out the axes that a wall is across
 ====================
 */
 vec3 Slide( int level, vec3 from, vec3 to ) {

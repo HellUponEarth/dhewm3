@@ -56,7 +56,7 @@ vec3 VelocityAtCenter( int me ) {
 ====================
 VelocityAtFace
 
-	in the middle of the cell's lower face on axis f
+	In the middle of the cell's lower face on axis f
 ====================
 */
 vec3 VelocityAtFace( int me, int f ) {
@@ -72,7 +72,7 @@ vec3 VelocityAtFace( int me, int f ) {
 ====================
 Backtrace
 
-	where the gas at p was one step ago, in cells; never further than a block, so it stays among the blocks around
+	Where the gas at p was one step ago, in cells; never further than a block, so it stays among the blocks around
 ====================
 */
 vec3 Backtrace( vec3 p, vec3 v, float scale ) {
@@ -85,7 +85,7 @@ vec3 Backtrace( vec3 p, vec3 v, float scale ) {
 ====================
 StopAtWalls
 
-	the walk from the cell center p to target, stopped in front of the first blocked face
+	The walk from the cell center p to target, stopped in front of the first blocked face
 ====================
 */
 vec3 StopAtWalls( vec3 p, vec3 target ) {
@@ -135,7 +135,7 @@ Medium FetchMedium( ivec3 cell ) {
 ====================
 SampleMedium
 
-	the same as GasSample of the three textures, but looks the bricks up once
+	The same as GasSample of the three textures, but looks the bricks up once
 ====================
 */
 Medium SampleMedium( vec3 p ) {
@@ -169,7 +169,7 @@ Medium SampleMedium( vec3 p ) {
 ====================
 SampleOpen
 
-	trilinear, but only from cells that p's own cell can reach: no smoke through a thin wall
+	Trilinear, but only from cells that p's own cell can reach: no smoke through a thin wall
 ====================
 */
 Medium SampleOpen( vec3 p ) {

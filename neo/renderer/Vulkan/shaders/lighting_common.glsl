@@ -27,10 +27,16 @@ struct Light {
 	vec4	volumeT;
 };
 
-// the light images are clamped, so a light whose images aren't black at
-// their edges has a color at any distance. The light tiles and the light grid only list a light near its volume:
-// without this test, whatever shares a tile or cell with the volume gets that light and its neighbors don't, which
-// showed as bright 16 pixel steps on the far wall around everything standing in front of it.
+/*
+====================
+LightContains
+
+	The light images are clamped, so a light whose images aren't black at
+	their edges has a color at any distance. The light tiles and the light grid only list a light near its volume:
+	without this test, whatever shares a tile or cell with the volume gets that light and its neighbors don't, which
+	showed as bright 16 pixel steps on the far wall around everything standing in front of it.
+====================
+*/
 bool LightContains( Light l, vec4 p4 ) {
 	float q = dot( l.projectQ, p4 );
 	float s = dot( l.volumeS, p4 );
@@ -39,8 +45,14 @@ bool LightContains( Light l, vec4 p4 ) {
 	return q > 0.0 && s >= 0.0 && s <= q && t >= 0.0 && t <= q && f >= 0.0 && f <= 1.0;
 }
 
-// the light's radius as a surface at p sees it. A lamp mostly hangs a few units off a
-// wall or ceiling: seen from close up its disc must not reach into them, or their backs would shadow it.
+/*
+====================
+LampRadius
+
+	The light's radius as a surface at p sees it. A lamp mostly hangs a few units off a
+	wall or ceiling: seen from close up its disc must not reach into them, or their backs would shadow it.
+====================
+*/
 float LampRadius( Light l, vec3 p ) {
 	return min( l.origin.w, 0.25 * length( l.origin.xyz - p ) );
 }
@@ -99,61 +111,126 @@ const uint LIGHTING_SHARP		= 2048u;	// r_vkVRCSSharp: half shadows get their ray
 
 layout( set = 0, binding = 256, std140 ) uniform LightingBlock { LightingConstants lc; };
 
-// Doom 3 multiplied and added the values of its textures and lights as they are stored,
-// which is the gamma encoded scale of a monitor. A product survives that, a sum doesn't: two lamps of 0.5 gave 1.0, four
-// times the light, so rooms with several lights burned out and surfaces fell off to black too early. The lighting
-// passes convert each texture and light color where they read it, add up amounts of light, and the lit image is
-// converted back when it is drawn (lighting_composite.frag). One light on a surface that faces it looks as it always
-// did, only the sums and the falloff around a shape change.
-// The curve is a square instead of the monitor's 2.2: exact both ways and nearly free, and no eye tells them apart here.
+/*
+====================
+ToLinear
+
+	Doom 3 multiplied and added the values of its textures and lights as they are stored,
+	which is the gamma encoded scale of a monitor. A product survives that, a sum doesn't: two lamps of 0.5 gave 1.0, four
+	times the light, so rooms with several lights burned out and surfaces fell off to black too early. The lighting
+	passes convert each texture and light color where they read it, add up amounts of light, and the lit image is
+	converted back when it is drawn (lighting_composite.frag). One light on a surface that faces it looks as it always
+	did, only the sums and the falloff around a shape change.
+	The curve is a square instead of the monitor's 2.2: exact both ways and nearly free, and no eye tells them apart here.
+====================
+*/
 vec3 ToLinear( vec3 c ) {
 	return ( lc.options.x & LIGHTING_LINEAR ) != 0u ? c * c : c;
 }
+
+/*
+====================
+ToLinear
+====================
+*/
 float ToLinear( float c ) {
 	return ( lc.options.x & LIGHTING_LINEAR ) != 0u ? c * c : c;
 }
-// infinite or not a number. Everything that averages over time has to ask: one such value stays
-// in an average for good, the blurs hand it to its neighbors, and walls turn white or black patch by patch. By
-// the bits, as compilers may assume that isnan() is never true.
+
+/*
+====================
+Broken
+
+	Infinite or not a number. Everything that averages over time has to ask: one such value stays
+	in an average for good, the blurs hand it to its neighbors, and walls turn white or black patch by patch. By
+	the bits, as compilers may assume that isnan() is never true.
+====================
+*/
 bool Broken( vec4 v ) {
 	return any( equal( floatBitsToUint( v ) & 0x7f800000u, uvec4( 0x7f800000u ) ) );
 }
+
+/*
+====================
+Broken
+====================
+*/
 bool Broken( vec3 v ) {
 	return Broken( vec4( v, 0.0 ) );
 }
+
+/*
+====================
+ToDisplay
+====================
+*/
 vec3 ToDisplay( vec3 c ) {
 	return ( lc.options.x & LIGHTING_LINEAR ) != 0u ? sqrt( max( c, vec3( 0.0 ) ) ) : c;
 }
 
-// id's levels were lit with sums of display values, where two equal lamps show twice as
-// bright as one; as amounts of light they show 1.4 times as bright. Rooms with many lamps came out a fifth darker than the
-// level designers left them. This gives most of that back (lc.penumbra.w, r_vkLampOverlap), evenly over a pixel, so the
-// colours and shapes of the linear sum stay. Where one lamp shines alone, or the others are in shadow, nothing changes.
-// Cost: one square root per light and pixel, no reads.
+/*
+====================
+LightLuma
+
+	id's levels were lit with sums of display values, where two equal lamps show twice as
+	bright as one; as amounts of light they show 1.4 times as bright. Rooms with many lamps came out a fifth darker than the
+	level designers left them. This gives most of that back (lc.penumbra.w, r_vkLampOverlap), evenly over a pixel, so the
+	colours and shapes of the linear sum stay. Where one lamp shines alone, or the others are in shadow, nothing changes.
+	Cost: one square root per light and pixel, no reads.
+====================
+*/
 float LightLuma( vec3 c ) {
 	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 }
 
-// how many times the light of the linear sum the old sum shows: 1 for one lamp, 2 for two equal ones
+/*
+====================
+LampOverlap
+
+	How many times the light of the linear sum the old sum shows: 1 for one lamp, 2 for two equal ones
+====================
+*/
 float LampOverlap( float shown, vec3 sum ) {
 	return max( shown * shown / max( LightLuma( sum ), 1e-7 ), 1.0 );
 }
 
-// arrived, possible: the light with and without the shadows
+/*
+====================
+OverlapGain
+
+	Arrived, possible: the light with and without the shadows
+====================
+*/
 float OverlapGain( float overlap, float arrived, float possible ) {
 	return pow( max( overlap * min( arrived / max( possible, 1e-7 ), 1.0 ), 1.0 ), lc.penumbra.w );
 }
 
+/*
+====================
+PixelToNdc
+====================
+*/
 vec2 PixelToNdc( ivec2 pixel ) {
 	return vec2( ( float( pixel.x ) + 0.5 ) * lc.renderSize.z * 2.0 - 1.0, 1.0 - ( float( pixel.y ) + 0.5 ) * lc.renderSize.w * 2.0 );
 }
 
-// clip x = row0 . p + w0.x, clip y = row1 . p + w0.y, clip w = row3 . p + w0.z: solved for p
+/*
+====================
+ReconstructPosition
+
+	Clip x = row0 . p + w0.x, clip y = row1 . p + w0.y, clip w = row3 . p + w0.z: solved for p
+====================
+*/
 vec3 ReconstructPosition( vec2 ndc, float w ) {
 	vec3 r = vec3( ndc.x * w - lc.w0.x, ndc.y * w - lc.w0.y, w - lc.w0.z );
 	return vec3( dot( lc.invRows[0].xyz, r ), dot( lc.invRows[1].xyz, r ), dot( lc.invRows[2].xyz, r ) );
 }
 
+/*
+====================
+DecodeNormal
+====================
+*/
 vec3 DecodeNormal( vec2 e ) {
 	e = e * 2.0 - 1.0;
 	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
@@ -163,7 +240,13 @@ vec3 DecodeNormal( vec2 e ) {
 	return normalize( n );
 }
 
-// interleaved gradient noise (Jimenez 2014): per pixel rotation of sample patterns
+/*
+====================
+InterleavedGradientNoise
+
+	Interleaved gradient noise (Jimenez 2014): per pixel rotation of sample patterns
+====================
+*/
 float InterleavedGradientNoise( vec2 pixel, uint frame ) {
 	pixel += float( frame % 64u ) * 5.588238;
 	return fract( 52.9829189 * fract( dot( pixel, vec2( 0.06711056, 0.00583715 ) ) ) );

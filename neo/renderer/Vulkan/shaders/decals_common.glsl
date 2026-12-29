@@ -82,7 +82,7 @@ uint DecalSlice( float w, DecalConstants dc ) {
 ====================
 DecalSliceStart
 
-	where a slice begins
+	Where a slice begins
 ====================
 */
 float DecalSliceStart( uint slice, DecalConstants dc ) {

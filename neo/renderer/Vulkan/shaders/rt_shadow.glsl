@@ -69,7 +69,7 @@ float SpecularTable( float x ) {
 ====================
 CandidateBlocks
 
-	alpha test of a candidate hit on a perforated caster, like the visibility buffer's alpha tested pass
+	Alpha test of a candidate hit on a perforated caster, like the visibility buffer's alpha tested pass
 ====================
 */
 bool CandidateBlocks( rayQueryEXT q ) {

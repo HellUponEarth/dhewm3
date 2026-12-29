@@ -28,7 +28,7 @@ const float SEARCH_STEP_SIZE[SEARCH_STEPS] = float[]( 1.0, 1.0, 1.0, 1.0, 1.5, 2
 ====================
 Luma
 
-	perceptual luma of the display referred image
+	Perceptual luma of the display referred image
 ====================
 */
 float Luma( vec3 c ) {
@@ -57,7 +57,7 @@ float FetchLuma( ivec2 p ) {
 ====================
 SampleColor
 
-	bilinear sample at an output pixel position (pixel centers at .5), kept inside the view's area
+	Bilinear sample at an output pixel position (pixel centers at .5), kept inside the view's area
 ====================
 */
 vec3 SampleColor( vec2 pos ) {

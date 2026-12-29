@@ -63,7 +63,7 @@ vec3 YCoCgToRGB( vec3 c ) {
 ====================
 PostNoise
 
-	interleaved gradient noise (Jimenez 2014)
+	Interleaved gradient noise (Jimenez 2014)
 ====================
 */
 float PostNoise( vec2 pixel, float frame ) {

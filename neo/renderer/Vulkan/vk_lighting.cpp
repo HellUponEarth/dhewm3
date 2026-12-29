@@ -175,6 +175,11 @@ typedef struct {
 	float		fog[4];			// near, far, slices, enabled
 } vkCompositeParms_t;
 
+/*
+====================
+type
+====================
+*/
 static struct vkLightingState_t {	// a named type (was anonymous): MSVC gives anonymous structs of the same variable name in different files one shared constructor (vk_meshlod.cpp also has a vkl)
 	bool							initialized;
 
@@ -247,6 +252,11 @@ static struct vkLightingState_t {	// a named type (was anonymous): MSVC gives an
 ================================================================================================
 */
 
+/*
+====================
+VK_Lighting_Init
+====================
+*/
 void VK_Lighting_Init( void ) {
 	memset( vkl.setKey, 0, sizeof( vkl.setKey ) );
 	memset( vkl.lightSetTlas, 0, sizeof( vkl.lightSetTlas ) );
@@ -296,7 +306,7 @@ void VK_Lighting_Init( void ) {
 	}
 	light.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 9 ) );
 	light.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 10 ) );
-	VK_AddSceneItems( light );
+	VK_AddSceneLayout( light );
 	// the GI result (SH red, green, blue, gather guide)
 	for ( int i = 18; i <= 21; i++ ) {
 		light.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
@@ -366,6 +376,11 @@ void VK_Lighting_Init( void ) {
 	}
 }
 
+/*
+====================
+VK_Lighting_Shutdown
+====================
+*/
 void VK_Lighting_Shutdown( void ) {
 	vkl.initialized = false;
 	vkl.haveView = false;
@@ -407,10 +422,20 @@ void VK_Lighting_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_ShadowFilterOn
+====================
+*/
 static bool VK_ShadowFilterOn( void ) {
 	return r_vkShadowFilter.GetFloat() > 0.0f && r_vkShadowSoftness.GetFloat() > 0.0f && r_vkShadows.GetBool() && vkl.filterPipeline;
 }
 
+/*
+====================
+VK_EnsureLightingResources
+====================
+*/
 static void VK_EnsureLightingResources( int numLights, int lightsPerTile ) {
 	const bool filter = VK_ShadowFilterOn();
 	if ( !vkl.unshadowed || vkl.filterTargets != filter || vkl.targetWidth != vkr.width || vkl.targetHeight != vkr.height ) {
@@ -438,8 +463,8 @@ static void VK_EnsureLightingResources( int numLights, int lightsPerTile ) {
 		vkl.lightCapacity = Max( 64u, (uint32_t)numLights * 2 );
 		vkl.lightBuffer = VK_CreateBuffer( "lights", (uint64_t)vkl.lightCapacity * sizeof( vkGpuLight_t ), sizeof( vkGpuLight_t ), false );
 	}
-	int tilesX = ( vkr.width + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE;
-	int tilesY = ( vkr.height + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE;
+	const int tilesX = ( vkr.width + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE;
+	const int tilesY = ( vkr.height + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE;
 	uint64_t bytes = (uint64_t)tilesX * tilesY * ( lightsPerTile + 1 ) * sizeof( uint32_t );
 	if ( !vkl.tileLights || vkl.tileLightsBytes < bytes ) {
 		vkl.tileLightsBytes = bytes;
@@ -448,6 +473,11 @@ static void VK_EnsureLightingResources( int numLights, int lightsPerTile ) {
 	VK_GI_EnsureTargets();	// bound by the lighting and composite sets
 }
 
+/*
+====================
+VK_EnsureLightingSets
+====================
+*/
 static void VK_EnsureLightingSets( void ) {
 	const void *key[19] = {	// 17 (+ the SSAO target)
 		vkl.lightBuffer.Get(), vkl.tileLights.Get(), vkl.litImage.Get(), vkl.ssdoRaw.Get(), VK_Material_ViewDepth(),
@@ -532,7 +562,13 @@ static void VK_EnsureLightingSets( void ) {
 	vkl.compositeSet = vkr.device->createBindingSet( composite, vkl.compositeLayout );
 }
 
-// the lighting set of a TLAS (one per frame slot, plus the empty one), made once per resource change
+/*
+====================
+VK_LightingSet
+
+	The lighting set of a TLAS (one per frame slot, plus the empty one), made once per resource change
+====================
+*/
 static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas ) {
 	int freeSlot = -1;
 	for ( int i = 0; i <= VK_MAX_FRAMES; i++ ) {
@@ -586,7 +622,13 @@ static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas ) {
 ================================================================================================
 */
 
-// a light image as a 2D bindless code; cube and 3D projections (rare in light shaders) light as white
+/*
+====================
+VK_LightTextureCode
+
+	A light image as a 2D bindless code; cube and 3D projections (rare in light shaders) light as white
+====================
+*/
 static uint32_t VK_LightTextureCode( idImage *image ) {
 	vkTextureRef_t ref;
 	if ( image ) {
@@ -601,6 +643,11 @@ static uint32_t VK_LightTextureCode( idImage *image ) {
 	return (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
 }
 
+/*
+====================
+VK_CopyPlane
+====================
+*/
 static void VK_CopyPlane( float dest[4], const idPlane &p ) {
 	dest[0] = p[0];
 	dest[1] = p[1];
@@ -608,8 +655,14 @@ static void VK_CopyPlane( float dest[4], const idPlane &p ) {
 	dest[3] = p[3];
 }
 
-// r_vkShadowSoftness was the radius of every lamp and stays the slider: at its default of 4
-// the lamps have their own size
+/*
+====================
+VK_LampRadius
+
+	r_vkShadowSoftness was the radius of every lamp and stays the slider: at its default of 4
+	the lamps have their own size
+====================
+*/
 float VK_LampRadius( const viewLight_t *vLight ) {
 	if ( !vLight || !r_vkLampSizes.GetBool() ) {
 		return r_vkShadowSoftness.GetFloat();
@@ -621,12 +674,24 @@ float VK_LampRadius( const viewLight_t *vLight ) {
 	return Min( Min( vLight->lampRadius * r_vkLampScale.GetFloat(), 16.0f ) * softness, 24.0f );
 }
 
+/*
+====================
+VK_LinearLight
+====================
+*/
 bool VK_LinearLight( void ) {
 	return r_vkLinearLight.GetBool();
 }
-// a light keeps its bit while it is in view. A bit is given to another light
-// only after eight frames, when nothing of the old one is left in the tiles. Without a free bit (more than 32
-// lights at once) the light is traced by every pixel, as before.
+
+/*
+====================
+VK_ShadowSlot
+
+	A light keeps its bit while it is in view. A bit is given to another light
+	only after eight frames, when nothing of the old one is left in the tiles. Without a free bit (more than 32
+	lights at once) the light is traced by every pixel, as before.
+====================
+*/
 static uint32_t VK_ShadowSlot( const void *light, int stage ) {
 	if ( !light || !r_vkShadowMemory.GetBool() || !VK_Backend_IsHistoryView() ) {
 		return 0;
@@ -650,8 +715,14 @@ static uint32_t VK_ShadowSlot( const void *light, int stage ) {
 	return VK_LIGHT_HAS_SLOT | ( (uint32_t)unused << VK_LIGHT_SLOT_SHIFT );
 }
 
-// what a cheap bulb and a dented reflector throw on a wall. Black at the rim, as the
-// light's volume ends there. The brightness of the middle is that of the game's picture, so monsters stay as visible.
+/*
+====================
+VK_FlashlightImage
+
+	What a cheap bulb and a dented reflector throw on a wall. Black at the rim, as the
+	light's volume ends there. The brightness of the middle is that of the game's picture, so monsters stay as visible.
+====================
+*/
 static void VK_FlashlightImage( idImage *image ) {
 	const int size = 256;
 	static byte data[size][size][4];
@@ -678,6 +749,11 @@ static void VK_FlashlightImage( idImage *image ) {
 	image->GenerateImage( (byte *)data, size, size, TF_LINEAR, false, TR_CLAMP_TO_ZERO, TD_HIGH_QUALITY );
 }
 
+/*
+====================
+VK_LightStageImage
+====================
+*/
 idImage *VK_LightStageImage( const viewLight_t *vLight, idImage *image ) {
 	if ( !vLight->flashlight || !r_vkFlashlightBeam.GetBool() ) {
 		return image;
@@ -695,16 +771,22 @@ static const int VK_MAX_MIRRORED_LIGHTS = 64;	// every cache entry of a glass ra
 // place on screen
 // + single: only this light, not the chain behind it; lights of the view that have nothing to
 // light on screen are remembered, they still light the surroundings
-static std::vector<const viewLight_t *> vk_offScreenLights;
+static std::vector<const viewLight_t *> vklOffScreenLights;
+
+/*
+====================
+VK_AddLevelLights
+====================
+*/
 static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, bool mirrored, int maxLights, bool single = false ) {
-	int noSpecVar = r_supportNoSpecular.GetInteger();
-	bool allowNoSpecular = noSpecVar == 1 || ( noSpecVar == -1 && tr.allowNoSpecular );
+	const int noSpecVar = r_supportNoSpecular.GetInteger();
+	const bool allowNoSpecular = noSpecVar == 1 || ( noSpecVar == -1 && tr.allowNoSpecular );
 
 	const idScreenRect &vp = view->viewport;
-	int vpWidth = vp.x2 + 1 - vp.x1;
-	int vpHeight = vp.y2 + 1 - vp.y1;
-	float sx = (float)vkl.renderWidth / Max( vpWidth, 1 );
-	float sy = (float)vkl.renderHeight / Max( vpHeight, 1 );
+	const int vpWidth = vp.x2 + 1 - vp.x1;
+	const int vpHeight = vp.y2 + 1 - vp.y1;
+	const float sx = (float)vkl.renderWidth / Max( vpWidth, 1 );
+	const float sy = (float)vkl.renderHeight / Max( vpHeight, 1 );
 	const idVec3 &viewOrigin = view->renderView.vieworg;
 	const idVec3 &forward = view->renderView.viewaxis[0];
 
@@ -721,7 +803,7 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 			continue;
 		}
 		if ( vLight->scissorRect.IsEmpty() && !mirrored ) {
-			vk_offScreenLights.push_back( vLight );
+			vklOffScreenLights.push_back( vLight );
 			continue;
 		}
 
@@ -734,7 +816,7 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 		base.rect[1] = Max( 0, (int)idMath::Floor( ( vpHeight - 1 - sr.y2 ) * sy ) );
 		base.rect[3] = Min( vkl.renderHeight - 1, (int)idMath::Ceil( ( vpHeight - sr.y1 ) * sy ) - 1 );
 		if ( ( base.rect[0] > base.rect[2] || base.rect[1] > base.rect[3] ) && !mirrored ) {
-			vk_offScreenLights.push_back( vLight );
+			vklOffScreenLights.push_back( vLight );
 			continue;
 		}
 		// view distance range of the light volume (clip w = distance along the view axis)
@@ -744,15 +826,15 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 			const idBounds &b = vLight->frustumTris->bounds;
 			float zMin = idMath::INFINITY, zMax = -idMath::INFINITY;
 			for ( int c = 0; c < 8; c++ ) {
-				idVec3 corner( b[c & 1][0], b[( c >> 1 ) & 1][1], b[( c >> 2 ) & 1][2] );
-				float z = ( corner - viewOrigin ) * forward;
+				const idVec3 corner( b[c & 1][0], b[( c >> 1 ) & 1][1], b[( c >> 2 ) & 1][2] );
+				const float z = ( corner - viewOrigin ) * forward;
 				zMin = Min( zMin, z );
 				zMax = Max( zMax, z );
 			}
 			base.depthRange[0] = Max( zMin, 0.0f );
 			base.depthRange[1] = zMax;
 			if ( zMax < 0.0f && !mirrored ) {
-				vk_offScreenLights.push_back( vLight );
+				vklOffScreenLights.push_back( vLight );
 				continue;	// behind the view
 			}
 		}
@@ -794,8 +876,7 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 		// the front end leaves the caster lists empty when nothing may shadow (noshadows lights, r_shadows 0)
 		if ( mirrored ? vLight->castsNoShadows : ( !vLight->shadowMapCasters && !vLight->shadowMapLocalCasters ) ) {
 			base.flags |= VK_LIGHT_NO_SHADOWS;
-		}
-		else if ( vLight->fillShadows ) {
+		} else if ( vLight->fillShadows ) {
 			base.flags |= VK_LIGHT_NO_SHADOWS | VK_LIGHT_FILL_SHADOWS;
 		}
 		// render snapshot of the lightDef's parms (r_renderThread)
@@ -857,14 +938,20 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 // lights with ray traced shadows: one light per burning body or burst, not per particle, which would cost far
 // more than it adds. They go after the level's lights within r_vkMaxLights.
 
-// a soft round spot, 0 at its rim (the projection of the particle lights)
+/*
+====================
+VK_PointDiscImage
+
+	A soft round spot, 0 at its rim (the projection of the particle lights)
+====================
+*/
 static void VK_PointDiscImage( idImage *image ) {
 	const int size = 32;
 	static byte data[size][size][4];
 	for ( int y = 0; y < size; y++ ) {
 		for ( int x = 0; x < size; x++ ) {
-			float dx = ( x + 0.5f ) / size * 2.0f - 1.0f, dy = ( y + 0.5f ) / size * 2.0f - 1.0f;
-			float v = idMath::ClampFloat( 0.0f, 1.0f, 1.0f - ( dx * dx + dy * dy ) * 1.08f );
+			const float dx = ( x + 0.5f ) / size * 2.0f - 1.0f, dy = ( y + 0.5f ) / size * 2.0f - 1.0f;
+			const float v = idMath::ClampFloat( 0.0f, 1.0f, 1.0f - ( dx * dx + dy * dy ) * 1.08f );
 			byte b = (byte)idMath::FtoiFast( v * 255.0f );
 			data[y][x][0] = data[y][x][1] = data[y][x][2] = data[y][x][3] = b;
 		}
@@ -872,13 +959,19 @@ static void VK_PointDiscImage( idImage *image ) {
 	image->GenerateImage( (byte *)data, size, size, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
 }
 
-// 1 - z^2 across the light's height, 0 at both ends (its falloff)
+/*
+====================
+VK_PointFalloffImage
+
+	1 - z^2 across the light's height, 0 at both ends (its falloff)
+====================
+*/
 static void VK_PointFalloffImage( idImage *image ) {
 	const int size = 32;
 	static byte data[2][size][4];
 	for ( int x = 0; x < size; x++ ) {
-		float d = ( x + 0.5f ) / size * 2.0f - 1.0f;
-		float v = idMath::ClampFloat( 0.0f, 1.0f, 1.0f - d * d * 1.08f );
+		const float d = ( x + 0.5f ) / size * 2.0f - 1.0f;
+		const float v = idMath::ClampFloat( 0.0f, 1.0f, 1.0f - d * d * 1.08f );
 		byte b = (byte)idMath::FtoiFast( v * 255.0f );
 		for ( int y = 0; y < 2; y++ ) {
 			data[y][x][0] = data[y][x][1] = data[y][x][2] = data[y][x][3] = b;
@@ -887,8 +980,14 @@ static void VK_PointFalloffImage( idImage *image ) {
 	image->GenerateImage( (byte *)data, size, 2, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
 }
 
-// the light's pixels at render resolution (top down) from its bounds; the whole view when the camera is
-// inside or close to them
+/*
+====================
+VK_ParticleLightRect
+
+	The light's pixels at render resolution (top down) from its bounds; the whole view when the camera is
+	inside or close to them
+====================
+*/
 static bool VK_ParticleLightRect( const viewDef_t *view, const idBounds &b, int rect[4] ) {
 	rect[0] = 0;
 	rect[1] = 0;
@@ -896,13 +995,13 @@ static bool VK_ParticleLightRect( const viewDef_t *view, const idBounds &b, int 
 	rect[3] = vkl.renderHeight - 1;
 	float x1 = 1.0f, y1 = 1.0f, x2 = -1.0f, y2 = -1.0f;
 	for ( int c = 0; c < 8; c++ ) {
-		idVec3 corner( b[c & 1][0], b[( c >> 1 ) & 1][1], b[( c >> 2 ) & 1][2] );
+		const idVec3 corner( b[c & 1][0], b[( c >> 1 ) & 1][1], b[( c >> 2 ) & 1][2] );
 		idPlane eye, clip;
 		R_TransformModelToClip( corner, view->worldSpace.modelViewMatrix, view->projectionMatrix, eye, clip );
 		if ( clip[3] <= 1.0f ) {
 			return true;
 		}
-		float nx = clip[0] / clip[3], ny = clip[1] / clip[3];
+		const float nx = clip[0] / clip[3], ny = clip[1] / clip[3];
 		x1 = Min( x1, nx );
 		x2 = Max( x2, nx );
 		y1 = Min( y1, ny );
@@ -922,6 +1021,11 @@ static bool VK_ParticleLightRect( const viewDef_t *view, const idBounds &b, int 
 	return rect[0] <= rect[2] && rect[1] <= rect[3];
 }
 
+/*
+====================
+VK_AddParticleLights
+====================
+*/
 static void VK_AddParticleLights( const viewDef_t *view ) {
 	static std::vector<vkParticleLight_t> particleLights;
 	particleLights.clear();
@@ -952,7 +1056,7 @@ static void VK_AddParticleLights( const viewDef_t *view ) {
 		if ( !VK_ParticleLightRect( view, b, l.rect ) ) {
 			continue;
 		}
-		float z = ( p.origin - viewOrigin ) * forward;
+		const float z = ( p.origin - viewOrigin ) * forward;
 		if ( z + r < 0.0f ) {
 			continue;
 		}
@@ -991,10 +1095,15 @@ static void VK_AddParticleLights( const viewDef_t *view ) {
 	}
 }
 
+/*
+====================
+VK_BuildLightList
+====================
+*/
 static void VK_BuildLightList( const viewDef_t *view ) {
 	vkl.lights.clear();
 	vkl.lightBounds.clear();
-	vk_offScreenLights.clear();
+	vklOffScreenLights.clear();
 	VK_AddLevelLights( view, view->viewLights, false, r_vkMaxLights.GetInteger() );
 	VK_AddParticleLights( view );
 	// after the view's lights and not in their count, so neither the light tiles nor
@@ -1003,12 +1112,18 @@ static void VK_BuildLightList( const viewDef_t *view ) {
 	if ( view->reflectionLights ) {
 		VK_AddLevelLights( view, view->reflectionLights, true, vkl.numViewLights + VK_MAX_MIRRORED_LIGHTS );
 	}
-	for ( size_t i = 0; view->giSurroundings && i < vk_offScreenLights.size() && (int)vkl.lights.size() < vkl.numViewLights + VK_MAX_MIRRORED_LIGHTS; i++ ) {
-		VK_AddLevelLights( view, vk_offScreenLights[i], true, vkl.numViewLights + VK_MAX_MIRRORED_LIGHTS, true );
+	for ( size_t i = 0; view->giSurroundings && i < vklOffScreenLights.size() && (int)vkl.lights.size() < vkl.numViewLights + VK_MAX_MIRRORED_LIGHTS; i++ ) {
+		VK_AddLevelLights( view, vklOffScreenLights[i], true, vkl.numViewLights + VK_MAX_MIRRORED_LIGHTS, true );
 	}
 }
 
-// rows 0, 1 and 3 of the view projection, inverted: world position from ndc and clip w
+/*
+====================
+VK_SetReconstruction
+
+	Rows 0, 1 and 3 of the view projection, inverted: world position from ndc and clip w
+====================
+*/
 static void VK_SetReconstruction( vkLightingConstants_t &c ) {
 	const float *m = c.viewProj;	// column major: element ( row, col ) = m[col * 4 + row]
 	const int rows[3] = { 0, 1, 3 };
@@ -1040,6 +1155,11 @@ static void VK_SetReconstruction( vkLightingConstants_t &c ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_LightTilePass
+====================
+*/
 static void VK_LightTilePass( nvrhi::ICommandList *cmd, void * ) {
 	if ( vkl.buildEmptyTlas ) {
 		cmd->buildTopLevelAccelStruct( vkl.emptyTlas, NULL, 0 );
@@ -1056,9 +1176,14 @@ static void VK_LightTilePass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( vkl.frameConstants.counts[1], vkl.frameConstants.counts[2] );
 }
 
+/*
+====================
+VK_SSDOPass
+====================
+*/
 static void VK_SSDOPass( nvrhi::ICommandList *cmd, void * ) {
-	int halfW = ( vkl.renderWidth + 1 ) / 2;
-	int halfH = ( vkl.renderHeight + 1 ) / 2;
+	const int halfW = ( vkl.renderWidth + 1 ) / 2;
+	const int halfH = ( vkl.renderHeight + 1 ) / 2;
 	nvrhi::ComputeState state;
 	state.pipeline = vkl.ssdoPipeline;
 	state.bindings = { vkl.ssdoSet };
@@ -1070,9 +1195,14 @@ static void VK_SSDOPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( ( halfW + 7 ) / 8, ( halfH + 7 ) / 8 );
 }
 
+/*
+====================
+VK_SSAOPass
+====================
+*/
 static void VK_SSAOPass( nvrhi::ICommandList *cmd, void * ) {
-	int halfW = ( vkl.renderWidth + 1 ) / 2;
-	int halfH = ( vkl.renderHeight + 1 ) / 2;
+	const int halfW = ( vkl.renderWidth + 1 ) / 2;
+	const int halfH = ( vkl.renderHeight + 1 ) / 2;
 	nvrhi::ComputeState state;
 	state.pipeline = vkl.ssaoPipeline;
 	state.bindings = { vkl.ssaoSet };
@@ -1084,6 +1214,11 @@ static void VK_SSAOPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( ( halfW + 7 ) / 8, ( halfH + 7 ) / 8 );
 }
 
+/*
+====================
+VK_LightingPass
+====================
+*/
 static void VK_LightingPass( nvrhi::ICommandList *cmd, void * ) {
 	nvrhi::ComputeState state;
 	state.pipeline = vkl.lightPipeline;
@@ -1092,6 +1227,11 @@ static void VK_LightingPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( ( vkl.renderWidth + VK_LIGHTING_GROUP - 1 ) / VK_LIGHTING_GROUP, ( vkl.renderHeight + VK_LIGHTING_GROUP - 1 ) / VK_LIGHTING_GROUP );
 }
 
+/*
+====================
+VK_ShadowFilterPass
+====================
+*/
 static void VK_ShadowFilterPass( nvrhi::ICommandList *cmd, void * ) {
 	for ( uint32_t last = 0; last < 2; last++ ) {
 		nvrhi::ComputeState state;
@@ -1111,6 +1251,11 @@ static void VK_ShadowFilterPass( nvrhi::ICommandList *cmd, void * ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Lighting_AddPasses
+====================
+*/
 void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	vkl.haveView = false;
 	if ( !vkl.initialized || !r_vkLighting.GetBool() || !VK_Material_HasView() ) {
@@ -1120,7 +1265,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	VK_VisBuffer_ViewportRect( vkl.viewportRect );
 	VK_BuildLightList( view );
 
-	int lightsPerTile = r_vkLightsPerTile.GetInteger();
+	const int lightsPerTile = r_vkLightsPerTile.GetInteger();
 	VK_EnsureLightingResources( (int)vkl.lights.size(), lightsPerTile );
 	VK_EnsureLightingSets();
 
@@ -1148,7 +1293,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.counts[1] = (uint32_t)( ( vkl.renderWidth + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE );
 	c.counts[2] = (uint32_t)( ( vkl.renderHeight + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE );
 	c.counts[3] = (uint32_t)lightsPerTile;
-	bool ssdo = r_vkSSDO.GetBool() && r_vkSSDOStrength.GetFloat() > 0.0f;
+	const bool ssdo = r_vkSSDO.GetBool() && r_vkSSDOStrength.GetFloat() > 0.0f;
 	c.options[0] = ( r_vkShadows.GetBool() && tlas ? VK_LIGHTING_SHADOWS : 0 )
 		| ( ssdo ? VK_LIGHTING_SSDO : 0 )
 		| ( r_vkVRCS.GetBool() && r_vkVRCSLighting.GetBool() ? VK_LIGHTING_VRCS : 0 )
@@ -1177,7 +1322,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.ssdo[0] = r_vkSSDORadius.GetFloat();
 	c.ssdo[1] = r_vkSSDOStrength.GetFloat();
 	c.ssdo[2] = 0.5f;	// world units a sample must be behind the surface before it counts as occluded
-	bool ssao = r_vkSSAO.GetBool() && r_vkSSAOStrength.GetFloat() > 0.0f && vkl.ssaoPipeline && vkl.ssaoBlurPipeline;
+	const bool ssao = r_vkSSAO.GetBool() && r_vkSSAOStrength.GetFloat() > 0.0f && vkl.ssaoPipeline && vkl.ssaoBlurPipeline;
 	c.ssao[0] = r_vkSSAORadius.GetFloat();
 	c.ssao[1] = r_vkSSAOStrength.GetFloat();
 	c.ssao[2] = r_vkSSAOMultiBounce.GetBool() ? 1.0f : 0.0f;
@@ -1201,7 +1346,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 		vkl.shadowMemorySerial = vkr.frameSerial;
 	}
 
-	int tilePass = VK_Graph_AddPass( "light tiles", VKQ_GRAPHICS, VK_LightTilePass, NULL );
+	const int tilePass = VK_Graph_AddPass( "light tiles", VKQ_GRAPHICS, VK_LightTilePass, NULL );
 	// GI and fog passes (world passes on the async queue)
 	vkGIInputs_t gi;
 	gi.lightingConstants = vkl.constants;
@@ -1218,7 +1363,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	gi.lightTilePass = tilePass;
 	gi.renderWidth = vkl.renderWidth;
 	gi.renderHeight = vkl.renderHeight;
-	int giPass = VK_GI_AddPasses( view, gi );
+	const int giPass = VK_GI_AddPasses( view, gi );
 	if ( VK_GI_Active() ) {
 		c.options[0] |= VK_LIGHTING_GI | ( VK_GI_BounceOpen() ? VK_LIGHTING_BOUNCE_OPEN : 0 )
 			| ( r_vkShowLighting.GetInteger() == 3 ? VK_LIGHTING_SHOW_BOUNCE : 0 );
@@ -1264,7 +1409,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	if ( ssao || rtao ) {
 		c.options[0] |= VK_LIGHTING_SSAO;
 	}
-	int lightingPass = VK_Graph_AddPass( "deferred lighting", VKQ_GRAPHICS, VK_LightingPass, NULL );
+	const int lightingPass = VK_Graph_AddPass( "deferred lighting", VKQ_GRAPHICS, VK_LightingPass, NULL );
 	if ( tlasPass >= 0 ) {
 		VK_Graph_DependsOn( lightingPass, tlasPass );
 	}
@@ -1292,23 +1437,48 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	vkl.haveView = true;
 }
 
+/*
+====================
+VK_Lighting_FrameTlas
+====================
+*/
 nvrhi::rt::IAccelStruct *VK_Lighting_FrameTlas( bool *real ) {
 	*real = vkl.haveView && vkl.frameTlasReal;
 	return vkl.haveView ? vkl.frameTlas : NULL;
 }
 
+/*
+====================
+VK_Lighting_Constants
+====================
+*/
 nvrhi::IBuffer *VK_Lighting_Constants( void ) {
 	return vkl.constants;
 }
 
+/*
+====================
+VK_Lighting_Lights
+====================
+*/
 nvrhi::IBuffer *VK_Lighting_Lights( void ) {
 	return vkl.lightBuffer;
 }
 
+/*
+====================
+VK_Lighting_LitImage
+====================
+*/
 nvrhi::ITexture *VK_Lighting_LitImage( void ) {
 	return vkl.haveView ? vkl.litImage.Get() : NULL;
 }
 
+/*
+====================
+VK_Lighting_RenderSize
+====================
+*/
 void VK_Lighting_RenderSize( int *width, int *height ) {
 	*width = vkl.renderWidth;
 	*height = vkl.renderHeight;
@@ -1322,10 +1492,20 @@ void VK_Lighting_RenderSize( int *width, int *height ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Lighting_CanComposite
+====================
+*/
 bool VK_Lighting_CanComposite( void ) {
 	return vkl.haveView && vkl.compositeSet && vkr.backFramebuffer && vkl.compositePipeline && vkl.compositePipelineFor == vkr.backFramebuffer.Get();
 }
 
+/*
+====================
+VK_Lighting_Composite
+====================
+*/
 bool VK_Lighting_Composite( nvrhi::ICommandList *cmd ) {
 	if ( !vkl.haveView || !vkl.compositeSet || !vkr.backFramebuffer ) {
 		return false;

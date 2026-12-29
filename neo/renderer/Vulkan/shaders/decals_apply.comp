@@ -50,7 +50,7 @@ shared uint sharedKept[8];					// a bit for each decal of the block
 ====================
 SortableFloat
 
-	uints that sort like the floats
+	Uints that sort like the floats
 ====================
 */
 uint SortableFloat( float f ) {
@@ -109,7 +109,7 @@ vec4 SampleDecal( uint code, const vec4 rows[2], vec2 st, vec2 dx, vec2 dy ) {
 ====================
 TakeLast
 
-	takes the highest bit out of the set, -1 = it is empty
+	Takes the highest bit out of the set, -1 = it is empty
 ====================
 */
 int TakeLast( inout uint bits[8] ) {

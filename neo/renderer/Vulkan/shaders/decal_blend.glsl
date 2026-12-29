@@ -128,7 +128,7 @@ void SoakSurface( float amount, vec3 depth, float body, inout DecalSurface surfa
 ====================
 AddLight
 
-	two colors of the G-buffer that are lit together. The lighting adds up squares (ToLinear() of lighting_common.glsl): the plain
+	Two colors of the G-buffer that are lit together. The lighting adds up squares (ToLinear() of lighting_common.glsl): the plain
 	sum of a letter and a wall of the same brightness would show four times the light of either, a glowing sign.
 ====================
 */

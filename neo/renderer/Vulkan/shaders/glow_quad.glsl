@@ -52,7 +52,7 @@ void WriteVertex( uint vertex, vec3 position, vec2 st, uint color ) {
 ====================
 WriteCapsule
 
-	a capsule from tail to head, halfWidth wide, turned to face the camera around its axis; the capsule image
+	A capsule from tail to head, halfWidth wide, turned to face the camera around its axis; the capsule image
 	(vk_embers.cpp) has its round ends in the first and last eighth of t, so the quad reaches halfWidth past
 	both ends. A streak shorter than its width becomes a round dot facing the camera (camera right / up).
 ====================

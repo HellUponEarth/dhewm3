@@ -89,13 +89,24 @@ shared float expectedSum;
 
 #include "sp_rays.glsl"
 
+/*
+====================
+RayOrigin
+====================
+*/
 vec3 RayOrigin( ScreenProbe probe ) {
 	vec3 v = normalize( lc.viewOrigin.xyz - probe.position );
 	return probe.position + ( SP_Normal( probe.normal ) + v ) * ( lc.shadow.x + lc.shadow.y * probe.depth );
 }
 
-// a finished ray between the stages: radiance and change as halves, distance, how it ended | its place in rayOf << 8.
-// A pending one: direction, start, nothing, RAY_PENDING | its place << 8
+/*
+====================
+PackRay
+
+	A finished ray between the stages: radiance and change as halves, distance, how it ended | its place in rayOf << 8.
+	A pending one: direction, start, nothing, RAY_PENDING | its place << 8
+====================
+*/
 uvec4 PackRay( vec4 result, float change, uint kind, uint place ) {
 	// min() below made 65000 of a value that is not a number: a light brighter than any lamp, that
 	// the averages and the blur then spread over whole walls
@@ -106,11 +117,22 @@ uvec4 PackRay( vec4 result, float change, uint kind, uint place ) {
 	return uvec4( packHalf2x16( min( result.rg, vec2( 65000.0 ) ) ), packHalf2x16( vec2( min( result.b, 65000.0 ), change ) ), floatBitsToUint( result.a ), kind | place << 8u );
 }
 
+/*
+====================
+Random
+====================
+*/
 float Random( uint a, uint b ) {
 	return float( PcgHash( a ^ PcgHash( b ) ) >> 8u ) / 16777216.0;
 }
 
-// the probes of the last frame that sat on this probe's surface
+/*
+====================
+FindOldProbes
+
+	The probes of the last frame that sat on this probe's surface
+====================
+*/
 void FindOldProbes( ScreenProbe probe, vec3 n ) {
 	numOld = 0u;
 	oldFrames = 0.0;

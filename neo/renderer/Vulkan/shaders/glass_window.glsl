@@ -33,7 +33,7 @@ float ValueNoise( vec2 p, uint seed ) {
 ====================
 Fbm
 
-	octaves smaller than a pixel turn into their average, or dirt far away would flicker
+	Octaves smaller than a pixel turn into their average, or dirt far away would flicker
 ====================
 */
 float Fbm( vec2 p, vec2 frequency, int octaves, float pixel, uint seed ) {
@@ -52,7 +52,7 @@ float Fbm( vec2 p, vec2 frequency, int octaves, float pixel, uint seed ) {
 ====================
 FrameDistance
 
-	distance from a point of the pane to the frame in one direction, maxDistance when there is none
+	Distance from a point of the pane to the frame in one direction, maxDistance when there is none
 ====================
 */
 float FrameDistance( vec3 origin, vec3 dir, float maxDistance ) {
@@ -85,7 +85,7 @@ vec2 SceneNdc( vec3 p ) {
 ====================
 BehindAt
 
-	the copied picture at a framebuffer position; w is 0 where something stands in front of the pane
+	The copied picture at a framebuffer position; w is 0 where something stands in front of the pane
 ====================
 */
 vec4 BehindAt( vec2 pixel, float paneDepth ) {

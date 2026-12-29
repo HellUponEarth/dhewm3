@@ -46,39 +46,57 @@ const int VK_BINDLESS_RESERVE			= 1024;
 // the push constant slot, so every push constant block uses this otherwise unused slot.
 const uint32_t VK_PUSH_CONSTANT_SLOT	= 13;
 
-// first fit range allocator of the static pools (vk_scene.cpp)
 // a range of a pool, in elements
 typedef struct {
 	uint32_t	first;
 	uint32_t	count;
 } vkRange_t;
 
-// first fit allocator of element ranges (vertexes or indexes) of a pool
-class vkRangeAllocator {
+/*
+===============================================================================
+
+	idVkRangeAllocator
+
+	First fit allocator of element ranges (vertexes or indexes) of a pool
+
+===============================================================================
+*/
+
+class idVkRangeAllocator {
 public:
-	void		Init( uint32_t capacity );
-	bool		Alloc( uint32_t count, vkRange_t &out );
-	void		Free( const vkRange_t &range );
-	bool		HasRoom( uint32_t count ) const;
-	void		Grow( const vkRange_t &added );	// room right after the old capacity
-	uint32_t	Used() const { return used; }
-	uint32_t	Capacity() const { return capacity; }
+	void				Init( uint32_t capacity );
+	bool				Alloc( uint32_t count, vkRange_t &out );
+	void				Free( const vkRange_t &range );
+	bool				HasRoom( uint32_t count ) const;
+	void				Grow( const vkRange_t &added );	// room right after the old capacity
+	uint32_t			Used() const { return used; }
+	uint32_t			Capacity() const { return capacity; }
 
 private:
-	idList<vkRange_t> freeRanges;	// sorted by first, never adjacent
-	uint32_t	capacity;
-	uint32_t	used;
+	idList<vkRange_t>	freeRanges;	// sorted by first, never adjacent
+	uint32_t			capacity;
+	uint32_t			used;
 };
 
-inline void vkRangeAllocator::Init( uint32_t cap ) {
+/*
+====================
+idVkRangeAllocator::Init
+====================
+*/
+inline void idVkRangeAllocator::Init( uint32_t cap ) {
 	capacity = cap;
 	used = 0;
 	freeRanges.Clear();
-	vkRange_t all = { 0, cap };
+	const vkRange_t all = { 0, cap };
 	freeRanges.Append( all );
 }
 
-inline bool vkRangeAllocator::Alloc( uint32_t count, vkRange_t &out ) {
+/*
+====================
+idVkRangeAllocator::Alloc
+====================
+*/
+inline bool idVkRangeAllocator::Alloc( uint32_t count, vkRange_t &out ) {
 	if ( count == 0 ) {
 		return false;
 	}
@@ -99,7 +117,12 @@ inline bool vkRangeAllocator::Alloc( uint32_t count, vkRange_t &out ) {
 	return false;
 }
 
-inline bool vkRangeAllocator::HasRoom( uint32_t count ) const {
+/*
+====================
+idVkRangeAllocator::HasRoom
+====================
+*/
+inline bool idVkRangeAllocator::HasRoom( uint32_t count ) const {
 	for ( int i = 0; i < freeRanges.Num(); i++ ) {
 		if ( freeRanges[i].count >= count ) {
 			return true;
@@ -108,13 +131,23 @@ inline bool vkRangeAllocator::HasRoom( uint32_t count ) const {
 	return false;
 }
 
-inline void vkRangeAllocator::Grow( const vkRange_t &added ) {
+/*
+====================
+idVkRangeAllocator::Grow
+====================
+*/
+inline void idVkRangeAllocator::Grow( const vkRange_t &added ) {
 	capacity += added.count;
 	used += added.count;	// Free() takes it off again
 	Free( added );
 }
 
-inline void vkRangeAllocator::Free( const vkRange_t &range ) {
+/*
+====================
+idVkRangeAllocator::Free
+====================
+*/
+inline void idVkRangeAllocator::Free( const vkRange_t &range ) {
 	if ( range.count == 0 ) {
 		return;
 	}
@@ -151,26 +184,35 @@ typedef struct {
 	uint64_t			used;
 } vkStreamChunk_t;
 
-// per frame linear allocator of vertex and index data (reset when the frame is known to be finished)
-class vkStreamBuffer {
+/*
+===============================================================================
+
+	idVkStreamBuffer
+
+	Per frame linear allocator of vertex and index data (reset when the frame is known to be finished)
+
+===============================================================================
+*/
+
+class idVkStreamBuffer {
 public:
-	void				Init( uint64_t chunkSize );
-	void				Shutdown();
-	void				Reset();
+	void						Init( uint64_t chunkSize );
+	void						Shutdown();
+	void						Reset();
 	// copies data and returns the buffer / offset to bind, NULL on failure
-	nvrhi::IBuffer *	Alloc( const void *data, uint64_t size, uint64_t align, uint64_t *offset );
-	uint64_t			BytesUsed() const;
+	nvrhi::IBuffer *			Alloc( const void *data, uint64_t size, uint64_t align, uint64_t *offset );
+	uint64_t					BytesUsed() const;
 
 private:
-	idList<vkStreamChunk_t *> chunks;
-	int					current;
-	uint64_t			chunkSize;
+	idList<vkStreamChunk_t *>	chunks;
+	int							current;
+	uint64_t					chunkSize;
 };
 
 typedef struct {
-	nvrhi::EventQueryHandle	done;		// signaled when the GPU finished the frame
+	nvrhi::EventQueryHandle	done;	// signaled when the GPU finished the frame
 	bool					submitted;
-	vkStreamBuffer			stream;
+	idVkStreamBuffer		stream;
 } vkFrame_t;
 
 typedef struct {
@@ -377,7 +419,7 @@ nvrhi::TextureHandle	VK_CreateImage( const char *name, int width, int height, nv
 const int				VK_NUM_SCENE_BUFFERS = 6;
 void					VK_SceneBuffers( nvrhi::IBuffer *buffers[VK_NUM_SCENE_BUFFERS] );
 void					VK_AddSceneItems( nvrhi::BindingSetDesc &set, nvrhi::rt::IAccelStruct *tlas );
-void					VK_AddSceneItems( nvrhi::BindingLayoutDesc &layout );
+void					VK_AddSceneLayout( nvrhi::BindingLayoutDesc &layout );
 void					VK_AddSamplers( nvrhi::BindingSetDesc &set );
 
 /*
@@ -479,22 +521,32 @@ void					VK_Graph_FrameSlotReused( int frameIndex );
 // the clusters and instances that survived the culling of a finished frame
 void					VK_Graph_AddSceneStats( int clusters, int instances );
 void					VK_Graph_AddCopiedBytes( uint64_t bytes );
-// times a part of the frame list while pass times are being measured (nothing happens otherwise)
-class vkDetailTimer {
+
+/*
+===============================================================================
+
+	idVkDetailTimer
+
+	Times a part of the frame list while pass times are being measured (nothing happens otherwise)
+
+===============================================================================
+*/
+
+class idVkDetailTimer {
 public:
-	explicit vkDetailTimer( const char *name ) {
+	explicit	idVkDetailTimer( const char *name ) {
 		span = VK_Graph_TakeDetailSpan( name );
 		if ( span >= 0 ) {
 			VK_Graph_BeginSpan( VK_FrameList(), span );
 		}
 	}
-	~vkDetailTimer() {
+				~idVkDetailTimer() {
 		if ( span >= 0 ) {
 			VK_Graph_EndSpan( VK_FrameList(), span );
 		}
 	}
 private:
-	int		span;
+	int			span;
 };
 // resolution of a view of the given output size this frame (dynamic resolution applied)
 void					VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height );

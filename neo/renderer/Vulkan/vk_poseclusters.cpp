@@ -118,7 +118,7 @@ static struct {
 	std::unordered_map<uint64_t, vkPoseKept_t>	kept;	// the key of the kept pose
 	std::vector<vkPoseOld_t>					old;
 	uint32_t									nextTicket;
-	vkRangeAllocator							alloc;
+	idVkRangeAllocator							alloc;
 	uint32_t									capacity, missing;
 	uint64_t									sweepSerial, requestSerial;
 

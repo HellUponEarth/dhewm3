@@ -40,7 +40,13 @@ layout( std430, set = 0, binding = 404 ) writeonly buffer OutPaths { PackedPath 
 layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D outDiffuse;		// direct light / diffuse albedo
 layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D outSpecular;
 
-// where last frame's paths of a pixel started
+/*
+====================
+PrevOrigin
+
+	Where last frame's paths of a pixel started
+====================
+*/
 vec3 PrevOrigin( ivec2 pixel, vec4 g ) {
 	vec2 ndc = PixelToNdc( pixel );
 	vec3 r = vec3( ndc.x * g.z - pt.prevW0.x, ndc.y * g.z - pt.prevW0.y, g.z - pt.prevW0.z );
@@ -48,7 +54,13 @@ vec3 PrevOrigin( ivec2 pixel, vec4 g ) {
 	return p + ( OctDecode( g.xy ) + normalize( pt.prevViewOrigin.xyz - p ) ) * ( lc.shadow.x + lc.shadow.y * g.z );
 }
 
-// the light that leaves a hit now, when the radiance cache knows the place
+/*
+====================
+RefreshRadiance
+
+	The light that leaves a hit now, when the radiance cache knows the place
+====================
+*/
 void RefreshRadiance( inout Path path ) {
 	uint key, bucket;
 	float size;
@@ -81,7 +93,13 @@ void RefreshRadiance( inout Path path ) {
 	}
 }
 
-// last frame's path of the same surface
+/*
+====================
+PreviousPath
+
+	Last frame's path of the same surface
+====================
+*/
 bool PreviousPath( ivec2 pixel, ivec2 size, PTSurface s, out Path path, out vec3 origin ) {
 	vec2 uv = ( vec2( pixel ) + 0.5 ) * lc.renderSize.zw - texelFetch( motion, pixel, 0 ).rg;
 	ivec2 prev = ivec2( floor( uv * lc.renderSize.xy ) );

@@ -226,11 +226,11 @@ static struct {
 	nvrhi::BufferHandle					meshlets;
 	nvrhi::BufferHandle					meshletVertices;
 	nvrhi::BufferHandle					meshletTriangles;
-	vkRangeAllocator					vertexAlloc;
-	vkRangeAllocator					indexAlloc;
-	vkRangeAllocator					meshletAlloc;
-	vkRangeAllocator					meshletVertAlloc;
-	vkRangeAllocator					meshletTriAlloc;
+	idVkRangeAllocator					vertexAlloc;
+	idVkRangeAllocator					indexAlloc;
+	idVkRangeAllocator					meshletAlloc;
+	idVkRangeAllocator					meshletVertAlloc;
+	idVkRangeAllocator					meshletTriAlloc;
 	bool								meshletPoolFullWarned;
 	idList<vkStaticGeometry_t>			slots;
 	idList<int>							freeSlots;
@@ -261,7 +261,7 @@ static struct {
 	std::vector<uint32_t>				dynamicIndexes;
 	// the front of the two dynamic buffers keeps its contents from frame to frame
 	std::unordered_map<uint64_t, vkKeptPose_t>	keptPoses;		// ( entity, mesh, material ) -> posed vertexes
-	vkRangeAllocator					keptAlloc;
+	idVkRangeAllocator					keptAlloc;
 	uint32_t							keptVertices;			// size of the front part
 	uint32_t							keptVerticesMissing;	// what didn't fit in the last view
 	nvrhi::IBuffer *					keptVertexBuffer;		// the buffer that holds them
@@ -379,7 +379,7 @@ VK_GrowPool
 	in front of every pass that reads the new one; the binding sets follow, they are looked up by buffer.
 ====================
 */
-static bool VK_GrowPool( nvrhi::BufferHandle &buffer, vkRangeAllocator &alloc, uint32_t count ) {
+static bool VK_GrowPool( nvrhi::BufferHandle &buffer, idVkRangeAllocator &alloc, uint32_t count ) {
 	const uint64_t MB = 1024 * 1024;
 	const nvrhi::BufferDesc old = buffer->getDesc();
 	uint64_t limit = (uint64_t)r_vkSceneMaxMB.GetInteger() * MB;
@@ -417,7 +417,7 @@ static bool VK_GrowPool( nvrhi::BufferHandle &buffer, vkRangeAllocator &alloc, u
 VK_PoolAlloc
 ====================
 */
-static bool VK_PoolAlloc( nvrhi::BufferHandle &buffer, vkRangeAllocator &alloc, uint32_t count, vkRange_t &range ) {
+static bool VK_PoolAlloc( nvrhi::BufferHandle &buffer, idVkRangeAllocator &alloc, uint32_t count, vkRange_t &range ) {
 	return alloc.Alloc( count, range ) || ( count > 0 && VK_GrowPool( buffer, alloc, count ) && alloc.Alloc( count, range ) );
 }
 

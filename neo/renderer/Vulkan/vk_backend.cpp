@@ -673,7 +673,7 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 		}
 	}
 
-	vkStreamBuffer &stream = VK_CurrentFrame().stream;
+	idVkStreamBuffer &stream = VK_CurrentFrame().stream;
 	// vertexes and indexes together (interaction surfaces)
 	vkGeometryKey_t key;
 	key.vertexes = tri->ambientCache;
@@ -2769,7 +2769,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 
 		{
 		idStepWatch composeSteps;
-		const vkDetailTimer composeTimer( "depth copy and lit image into the view" );
+		const idVkDetailTimer composeTimer( "depth copy and lit image into the view" );
 		// vkDumpSurfaces prints the main view's surfaces
 		const bool dumpSurfaces = vkDumpSurfacesNextView && vkb.historyView;
 		if ( dumpSurfaces ) {
@@ -2824,7 +2824,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// lit translucent surfaces get their light interactions
 		// before their ambient stages, as in the old renderer (forward, additive, ray traced shadows)
 		if ( vkb.lit ) {
-			const vkDetailTimer timer( "lights on translucent surfaces" );
+			const idVkDetailTimer timer( "lights on translucent surfaces" );
 			VK_Forward_DrawTranslucentInteractions( view );
 		}
 	}
@@ -2833,12 +2833,12 @@ static void VK_DrawView( const viewDef_t *view ) {
 	VK_Glass_BeginView( view, vkb.lit );
 	int processed;
 	{
-		const vkDetailTimer timer( vkb.is3D ? "translucent surfaces: smoke, particles, glass" : "2D: HUD, menus" );
+		const idVkDetailTimer timer( vkb.is3D ? "translucent surfaces: smoke, particles, glass" : "2D: HUD, menus" );
 		processed = VK_DrawShaderPasses( drawSurfs, numDrawSurfs );
 	}
 	// the embers glow over the translucent surfaces
 	if ( vkb.is3D ) {
-		const vkDetailTimer timer( "embers and sparks" );
+		const idVkDetailTimer timer( "embers and sparks" );
 		VK_Embers_Draw();
 		VK_Sparks_Draw();
 		VK_Gas_DrawEmbers();
@@ -2847,19 +2847,19 @@ static void VK_DrawView( const viewDef_t *view ) {
 	// processing surfaces (RB_STD_DrawView order)
 	if ( vkb.is3D ) {
 		VK_Fsr_MaskTranslucent( VK_FrameList() );
-		const vkDetailTimer timer( "fog and blend lights" );
+		const idVkDetailTimer timer( "fog and blend lights" );
 		VK_FogAllLights();
 	}
 	// the post processing stages read _currentRender
 	if ( processed < numDrawSurfs ) {
-		const vkDetailTimer timer( "heat haze and other screen effects" );
+		const idVkDetailTimer timer( "heat haze and other screen effects" );
 		VK_DrawShaderPasses( drawSurfs + processed, numDrawSurfs - processed );
 	}
 	surfaceSteps.Step( RENDERSTEP_SURFACES );
 	// temporal upscale, motion blur, exposure, bloom, tone map,
 	// sharpening into the view's area (nothing when the view is not in the post chain)
 	if ( vkb.is3D ) {
-		const vkDetailTimer timer( "upscale and post effects" );
+		const idVkDetailTimer timer( "upscale and post effects" );
 		VK_Post_Resolve( VK_FrameList(), view, vkb.lit );
 	}
 	// keep a mirror's picture for its parent view

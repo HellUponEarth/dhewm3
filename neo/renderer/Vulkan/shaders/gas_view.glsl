@@ -18,7 +18,7 @@ vec3 GasShadedUV( uint slot, ivec3 block, vec3 cells ) {
 ====================
 GasBlockExit
 
-	distance along dir (world units) to where the ray leaves the block
+	Distance along dir (world units) to where the ray leaves the block
 ====================
 */
 float GasBlockExit( vec3 p, vec3 invDir, ivec3 block, float blockSize ) {

@@ -49,7 +49,7 @@ vec3 PositionAt( vec2 ndc, float w ) {
 ====================
 TexCoordAt
 
-	texture coordinates where the line of sight through a pixel meets the decal
+	Texture coordinates where the line of sight through a pixel meets the decal
 ====================
 */
 vec2 TexCoordAt( vec2 pixel, vec3 eye, LevelDecal d ) {
@@ -74,7 +74,7 @@ vec4 SampleDecal( uint code, const vec4 rows[2], vec2 st, vec2 dx, vec2 dy ) {
 ====================
 AddDecal
 
-	one decal on top of what is there
+	One decal on top of what is there
 ====================
 */
 void AddDecal( uint number, vec2 center, vec3 eye, inout DecalSurface surface ) {

@@ -37,7 +37,7 @@ vec3 ACESFilm( vec3 x ) {
 ====================
 DoomRollOff
 
-	unchanged below the knee, an exponential shoulder above it
+	Unchanged below the knee, an exponential shoulder above it
 	that approaches 1 (on the brightest channel, so hues keep their ratios)
 ====================
 */

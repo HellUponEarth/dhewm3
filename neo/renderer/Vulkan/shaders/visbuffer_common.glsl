@@ -21,7 +21,7 @@ const uint COUNTER_VISIBLE			= 4u;
 ====================
 InstanceScale
 
-	world space box of a sphere under an instance transform (uniform scale assumed by the radius)
+	World space box of a sphere under an instance transform (uniform scale assumed by the radius)
 ====================
 */
 float InstanceScale( const vec4 rows[3] ) {
@@ -33,7 +33,7 @@ float InstanceScale( const vec4 rows[3] ) {
 ====================
 BoxInFrustum
 
-	a world space box against the frustum planes (normals point out)
+	A world space box against the frustum planes (normals point out)
 ====================
 */
 bool BoxInFrustum( vec3 center, vec3 extents ) {

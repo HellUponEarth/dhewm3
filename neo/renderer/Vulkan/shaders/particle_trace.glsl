@@ -14,7 +14,7 @@ const float SEGMENT_OVERLAP = 0.01;
 ====================
 TraceSolid
 
-	closest front facing hit on the solid scene between origin and origin + dir * tMax: distance and the
+	Closest front facing hit on the solid scene between origin and origin + dir * tMax: distance and the
 	geometric normal facing the ray. Back faces of one sided surfaces are passed through, so particles
 	that start inside a model or behind a wall don't stick to it.
 ====================
@@ -72,7 +72,7 @@ bool TraceSolid( vec3 origin, vec3 dir, float tMax, out float tHit, out vec3 nor
 ====================
 BounceWith
 
-	a bounce: the speed into the surface is reversed and scaled by bounce, the speed along it loses friction
+	A bounce: the speed into the surface is reversed and scaled by bounce, the speed along it loses friction
 ====================
 */
 vec3 BounceWith( vec3 velocity, vec3 normal, float bounce, float friction ) {
@@ -85,7 +85,7 @@ vec3 BounceWith( vec3 velocity, vec3 normal, float bounce, float friction ) {
 ====================
 FlyWith
 
-	flies a bounced particle on for the given time under its gravity in steps, bouncing again up to
+	Flies a bounced particle on for the given time under its gravity in steps, bouncing again up to
 	maxBounces (the first bounce counts); a particle too slow to leave the surface rests on it
 ====================
 */

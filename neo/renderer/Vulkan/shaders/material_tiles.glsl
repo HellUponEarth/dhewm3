@@ -12,7 +12,7 @@ const uint NUM_MATERIAL_TYPES		= 2u;
 ====================
 PackTile
 
-	list entry: tile x | tile y << 12 | ( rate x - 1 ) << 24 | ( rate y - 1 ) << 25
+	List entry: tile x | tile y << 12 | ( rate x - 1 ) << 24 | ( rate y - 1 ) << 25
 ====================
 */
 uint PackTile( uvec2 tile, uvec2 rate ) {

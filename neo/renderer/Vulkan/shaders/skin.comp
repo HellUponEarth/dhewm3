@@ -64,7 +64,7 @@ vec3 SafeNormalize( vec3 v ) {
 ====================
 SumTriangles
 
-	the triangles around vertex v; tangents only when asked for
+	The triangles around vertex v; tangents only when asked for
 ====================
 */
 void SumTriangles( SkinJob job, uint v, inout vec3 n, inout vec3 t0, inout vec3 t1 ) {

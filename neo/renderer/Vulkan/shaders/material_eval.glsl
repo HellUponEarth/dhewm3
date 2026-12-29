@@ -71,7 +71,7 @@ float BlendHeight( vec3 c ) {
 ====================
 BlendCoverage
 
-	painted weight -> coverage: the layer's bright (high) texels appear first and the edge gets sharper with
+	Painted weight -> coverage: the layer's bright (high) texels appear first and the edge gets sharper with
 	the contrast; weight 0 is always 0 and weight 1 always 1
 ====================
 */
@@ -100,7 +100,7 @@ void BlendLayer( Surface surf, uint layer, vec2 st, vec2 stdx, vec2 stdy, float 
 ====================
 ApplyBlendLayers
 
-	the layers and wetness painted at a world position; returns the weights for the debug tint
+	The layers and wetness painted at a world position; returns the weights for the debug tint
 ====================
 */
 vec4 ApplyBlendLayers( Surface surf, vec3 world, vec2 st, vec2 stdx, vec2 stdy,
@@ -224,7 +224,7 @@ float SkinTone( vec3 c ) {
 ====================
 PixelToNdc
 
-	pixel center in NDC (clip y up, rows go down)
+	Pixel center in NDC (clip y up, rows go down)
 ====================
 */
 vec2 PixelToNdc( ivec2 pixel ) {
@@ -378,7 +378,7 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 ====================
 MotionVector
 
-	motion of a pixel's surface point: where it was on screen last frame (object and camera motion)
+	Motion of a pixel's surface point: where it was on screen last frame (object and camera motion)
 	also returns the point's clip w (view distance)
 ====================
 */

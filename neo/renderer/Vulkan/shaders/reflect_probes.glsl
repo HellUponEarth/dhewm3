@@ -8,7 +8,7 @@
 ====================
 SampleProbes
 
-	probes around p (trilinear, DDGI style weights), rescaled to the GI at p; false without a valid probe
+	Probes around p (trilinear, DDGI style weights), rescaled to the GI at p; false without a valid probe
 ====================
 */
 bool SampleProbes( vec3 p, vec3 n, vec3 v, vec3 dir, float roughness, out vec3 color ) {

@@ -38,8 +38,14 @@ layout( set = 0, binding = 21 ) uniform texture2D giGuide;
 // ground truth ambient occlusion, half resolution, blurred (gtao.comp)
 layout( set = 0, binding = 22 ) uniform texture2D ssaoTex;
 
-// Jimenez et al. 2016: light bouncing inside the occluded crease gives back some of what the visibility
-// takes away, more for bright albedos (their cubic fit), so occlusion doesn't grey out light surfaces
+/*
+====================
+AOMultiBounce
+
+	Jimenez et al. 2016: light bouncing inside the occluded crease gives back some of what the visibility
+	takes away, more for bright albedos (their cubic fit), so occlusion doesn't grey out light surfaces
+====================
+*/
 vec3 AOMultiBounce( float visibility, vec3 albedo ) {
 	vec3 a = 2.0404 * albedo - 0.3324;
 	vec3 b = -4.7951 * albedo + 0.6417;
@@ -47,6 +53,11 @@ vec3 AOMultiBounce( float visibility, vec3 albedo ) {
 	return max( vec3( visibility ), ( ( visibility * a + b ) * visibility + c ) * visibility );
 }
 
+/*
+====================
+GIOctDecode
+====================
+*/
 vec3 GIOctDecode( vec2 e ) {
 	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
 	float t = clamp( -n.z, 0.0, 1.0 );
@@ -55,17 +66,29 @@ vec3 GIOctDecode( vec2 e ) {
 	return normalize( n );
 }
 
-// how far a point is from the plane of a gather sample. gi_fast.comp traced from another pixel
-// of the block every frame.
+/*
+====================
+GIPlaneDistance
+
+	How far a point is from the plane of a gather sample. gi_fast.comp traced from another pixel
+	of the block every frame.
+====================
+*/
 float GIPlaneDistance( ivec2 q, vec4 s, vec3 p, int scale ) {
 	int cell = int( lc.options.y % uint( scale * scale ) );
 	ivec2 px = min( q * scale + ivec2( cell % scale, cell / scale ), ivec2( lc.renderSize.xy ) - 1 );
 	return abs( dot( p - ReconstructPosition( PixelToNdc( px ), s.z ), GIOctDecode( s.xy ) ) );
 }
 
-// cosine weighted average of the incoming radiance (E / pi) at a pixel: a joint bilateral upsample of the
-// four nearest gather pixels (bilinear weights times view distance and normal similarity), then the SH for
-// the normal. The coefficients already carry Y0 and Y1 (gi_gather.comp): E / pi = Y0 * c0 + 2 / 3 * Y1 * c1 . n
+/*
+====================
+GIIrradiance
+
+	Cosine weighted average of the incoming radiance (E / pi) at a pixel: a joint bilateral upsample of the
+	four nearest gather pixels (bilinear weights times view distance and normal similarity), then the SH for
+	the normal. The coefficients already carry Y0 and Y1 (gi_gather.comp): E / pi = Y0 * c0 + 2 / 3 * Y1 * c1 . n
+====================
+*/
 vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
 	int scale = int( lc.options.z );
 	ivec2 size = ( ivec2( lc.renderSize.xy ) + scale - 1 ) / scale;
@@ -169,7 +192,13 @@ shared uint sharedHalfShadow;	// lamps with a half shadow in this tile or next t
 uint reachedBits = 0u;
 uint blockedBits = 0u;
 
-// where the tile was last frame. Its own movement is unknown; the neighbours and the checks cover that.
+/*
+====================
+ReadShadowMemory
+
+	Where the tile was last frame. Its own movement is unknown; the neighbours and the checks cover that.
+====================
+*/
 void ReadShadowMemory( ivec2 center ) {
 	sharedKnownLit = 0u;
 	sharedKnownDark = 0u;
@@ -215,6 +244,11 @@ void ReadShadowMemory( ivec2 center ) {
 	sharedKnownDark = seen & blocked & ~lit & ~mixed;
 }
 
+/*
+====================
+WriteShadowMemory
+====================
+*/
 void WriteShadowMemory() {
 	uint at = lc.shadowMemory.y + gl_WorkGroupID.y * lc.shadowMemory.z + gl_WorkGroupID.x;
 	uint disagree = sharedReached & sharedBlocked;
@@ -228,9 +262,15 @@ void WriteShadowMemory() {
 // forward interaction pass (rt_shadow.glsl)
 #include "rt_shadow.glsl"
 
-// a shadow ray towards the light's disc, see LightPixel()
-// every lamp has its own disc (l.origin.w), it was the same one for all
-// + penumbra: the width of the half shadow here in world units
+/*
+====================
+TraceLight
+
+	A shadow ray towards the light's disc, see LightPixel()
+	every lamp has its own disc (l.origin.w), it was the same one for all
+	+ penumbra: the width of the half shadow here in world units
+====================
+*/
 float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penumbra ) {
 	vec3 target = l.origin.xyz;
 	float radius = LampRadius( l, p );
@@ -275,11 +315,17 @@ float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penu
 	return visible;
 }
 
-// The budget: with more shadowed lights on a pixel than lc.shadow.w rays, the brightest ones (all but one ray)
-// are traced as always. The last ray goes to one of the others, picked at random by brightness and weighted up by
-// how unlikely the pick was, so the average over the frames TAA blends is the same light as with every ray. A
-// pixel with no more lights than rays is lit exactly as before.
-// weighted pick of one light out of a stream, with a single random number
+/*
+====================
+ReservoirAdd
+
+	The budget: with more shadowed lights on a pixel than lc.shadow.w rays, the brightest ones (all but one ray)
+	are traced as always. The last ray goes to one of the others, picked at random by brightness and weighted up by
+	how unlikely the pick was, so the average over the frames TAA blends is the same light as with every ray. A
+	pixel with no more lights than rays is lit exactly as before.
+	weighted pick of one light out of a stream, with a single random number
+====================
+*/
 void ReservoirAdd( vec4 color, uint light, float sum, inout float pick, inout vec4 pickedColor, inout uint pickedLight ) {
 	float chance = color.w / sum;
 	if ( pick < chance ) {
@@ -295,6 +341,11 @@ const uint MAX_SHADOW_RAYS = 8u;
 const float NEGLIGIBLE_LIGHT = 0.001;	// a quarter of an 8 bit step: the faint rim of a light's volume
 const float NEGLIGIBLE_LINEAR = 0.000004;	// half a step
 
+/*
+====================
+LightPixel
+====================
+*/
 Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 	Lit result;
 	result.open = vec3( 0.0 );

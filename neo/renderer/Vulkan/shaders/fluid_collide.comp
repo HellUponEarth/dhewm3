@@ -121,7 +121,7 @@ void Gather( uvec2 mesh, vec3 p0, vec3 p1 ) {
 ====================
 CollideMesh
 
-	moves to so that the way from -> to stays in front of the mesh, at least RADIUS away from it
+	Moves to so that the way from -> to stays in front of the mesh, at least RADIUS away from it
 ====================
 */
 bool CollideMesh( uvec2 mesh, vec3 from, inout vec3 to, out vec3 n, inout bool kill ) {

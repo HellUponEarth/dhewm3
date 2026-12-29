@@ -33,7 +33,7 @@ shared bool sharedDraw;
 ====================
 FineEnough
 
-	true while a version of a piece is off by no more than the allowed pixels. The error
+	True while a version of a piece is off by no more than the allowed pixels. The error
 	is seen from the nearest point of the sphere, and the sphere and error of a coarser version always contain those of the finer
 	ones, so every cluster of a piece comes to the same answer and exactly one version is drawn, without cracks.
 ====================

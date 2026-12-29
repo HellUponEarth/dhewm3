@@ -28,6 +28,11 @@ layout( set = 0, binding = 399, rgba16f ) uniform writeonly image2D outG;
 layout( set = 0, binding = 400, rgba16f ) uniform writeonly image2D outB;
 layout( set = 0, binding = 401, r16f ) uniform writeonly image2D outCount;
 
+/*
+====================
+SameSurface
+====================
+*/
 bool SameSurface( vec4 ps, vec4 s ) {
 	return ps.z > 0.0 && abs( ps.z - s.z ) < gc.gatherParams2.w * 2.0 * s.z
 		&& dot( OctDecode( ps.xy ), OctDecode( s.xy ) ) > ( ( gc.cacheParams3.y & GIF_ONE_RAY ) != 0u ? 0.5 : 0.8 );	// + 0.5, see gi_denoise.comp

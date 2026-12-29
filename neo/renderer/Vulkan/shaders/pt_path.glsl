@@ -9,17 +9,34 @@ layout( std430, set = 0, binding = 24 ) readonly buffer Reservoirs { Reservoir r
 const float PT_HIT_BIAS = 0.5;		// world units off a hit surface for the next rays
 const float PT_MAX_RADIANCE = 16.0;	// indirect radiance clamp (fireflies)
 
-// shading frame around n
+/*
+====================
+Basis
+
+	Shading frame around n
+====================
+*/
 void Basis( vec3 n, out vec3 t, out vec3 b ) {
 	t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
 	b = cross( n, t );
 }
 
+/*
+====================
+SmithG1
+====================
+*/
 float SmithG1( float nx, float a2 ) {
 	return 2.0 * nx / ( nx + sqrt( a2 + ( 1.0 - a2 ) * nx * nx ) );
 }
 
-// one light of the cell at a hit, diffuse, with its shadow ray (next event estimation)
+/*
+====================
+HitDirect
+
+	One light of the cell at a hit, diffuse, with its shadow ray (next event estimation)
+====================
+*/
 vec3 HitDirect( SceneHit h, inout uint state ) {
 	uint base, count;
 	if ( !CellLights( h.position, base, count ) ) {
@@ -44,7 +61,13 @@ vec3 HitDirect( SceneHit h, inout uint state ) {
 	return light * float( count );
 }
 
-// radiance leaving a hit towards the ray; bouncesLeft more diffuse bounces follow it
+/*
+====================
+HitRadiance
+
+	Radiance leaving a hit towards the ray; bouncesLeft more diffuse bounces follow it
+====================
+*/
 vec3 HitRadiance( SceneHit h, vec3 dir, int bouncesLeft, inout uint state ) {
 	if ( h.backFace ) {
 		return vec3( 0.0 );		// inside a closed mesh: no light
@@ -82,12 +105,23 @@ vec3 HitRadiance( SceneHit h, vec3 dir, int bouncesLeft, inout uint state ) {
 	return radiance;
 }
 
+/*
+====================
+ClampRadiance
+====================
+*/
 vec3 ClampRadiance( vec3 c ) {
 	float l = Luma( c );
 	return l > PT_MAX_RADIANCE ? c * ( PT_MAX_RADIANCE / l ) : c;
 }
 
-// the direct light of the pixel's reservoir, with its shadow ray: diffuse divided by the diffuse albedo, and specular
+/*
+====================
+ReservoirLight
+
+	The direct light of the pixel's reservoir, with its shadow ray: diffuse divided by the diffuse albedo, and specular
+====================
+*/
 void ReservoirLight( ivec2 pixel, PTSurface s, vec3 origin, vec3 albedoD, inout uint state, out vec3 diffuse, out vec3 specular ) {
 	diffuse = vec3( 0.0 );
 	specular = vec3( 0.0 );

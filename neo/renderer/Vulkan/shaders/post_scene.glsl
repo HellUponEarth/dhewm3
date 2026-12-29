@@ -25,7 +25,7 @@ bool IsWeaponPixel( uint id ) {
 ====================
 SceneRenderPixel
 
-	render resolution pixel of an output uv of the view (the scene is in the corner at render resolution)
+	Render resolution pixel of an output uv of the view (the scene is in the corner at render resolution)
 ====================
 */
 ivec2 SceneRenderPixel( vec2 u ) {

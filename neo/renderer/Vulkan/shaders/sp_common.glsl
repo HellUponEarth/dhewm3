@@ -56,7 +56,7 @@ uint SP_Index( ivec2 tile ) {
 ====================
 SP_Atlas
 
-	top left texel of a probe's map in the atlases; adaptive probes follow in the rows below the tiles
+	Top left texel of a probe's map in the atlases; adaptive probes follow in the rows below the tiles
 ====================
 */
 ivec2 SP_Atlas( uint probe ) {
@@ -76,7 +76,7 @@ vec3 SP_Normal( uint packed ) {
 ====================
 SP_Direction
 
-	the direction through a point of the map, and the solid angle of a texel there
+	The direction through a point of the map, and the solid angle of a texel there
 ====================
 */
 vec3 SP_Direction( vec2 texel ) {
@@ -102,7 +102,7 @@ float SP_SolidAngle( vec2 texel ) {
 ====================
 SP_PixelSize
 
-	world size of a pixel at view distance w
+	World size of a pixel at view distance w
 ====================
 */
 float SP_PixelSize( float w ) {
@@ -113,7 +113,7 @@ float SP_PixelSize( float w ) {
 ====================
 SP_Weight
 
-	how well a probe stands for a surface sample: both on one plane, facing the same way
+	How well a probe stands for a surface sample: both on one plane, facing the same way
 ====================
 */
 float SP_Weight( vec3 probePos, vec3 probeNormal, vec3 p, vec3 n, float footprint ) {

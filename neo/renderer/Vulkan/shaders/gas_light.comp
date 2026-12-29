@@ -45,7 +45,7 @@ float ExtinctionAt( vec3 world, int l ) {
 ====================
 SmokeShadow
 
-	how much light the smoke lets through on its first 100 units towards the light: further away it hardly matters
+	How much light the smoke lets through on its first 100 units towards the light: further away it hardly matters
 ====================
 */
 float SmokeShadow( vec3 p, vec3 dir, float dist ) {

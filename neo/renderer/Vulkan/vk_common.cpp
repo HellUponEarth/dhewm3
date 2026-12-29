@@ -271,10 +271,10 @@ void VK_AddSceneItems( nvrhi::BindingSetDesc &set, nvrhi::rt::IAccelStruct *tlas
 
 /*
 ====================
-VK_AddSceneItems
+VK_AddSceneLayout
 ====================
 */
-void VK_AddSceneItems( nvrhi::BindingLayoutDesc &layout ) {
+void VK_AddSceneLayout( nvrhi::BindingLayoutDesc &layout ) {
 	for ( int i = 0; i < VK_NUM_SCENE_BUFFERS; i++ ) {
 		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 11 + i ) );
 	}

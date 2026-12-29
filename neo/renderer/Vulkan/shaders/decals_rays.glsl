@@ -34,7 +34,7 @@ layout( buffer_reference, std430, buffer_reference_align = 16 ) readonly buffer 
 ====================
 DecalsAtHit
 
-	albedo and emissive: linear. p0 - p2: the triangle in the space of its entity, w: barycentrics, width: of the ray in units,
+	Albedo and emissive: linear. p0 - p2: the triangle in the space of its entity, w: barycentrics, width: of the ray in units,
 	< 0: the ray stands for a whole cone, take a blurred color
 ====================
 */

@@ -25,11 +25,22 @@ const float NEAR_TILES = 3.0;		// length of the short rays in probe distances: t
 const float NEAR_LEAST = 8.0;		// world units
 const float NEAR_BRIGHTEST = 4.0;	// times the average light of the place
 
+/*
+====================
+Rand
+====================
+*/
 float Rand( ivec2 g, uint salt ) {
 	return float( PcgHash( uint( g.x ) + PcgHash( uint( g.y ) + PcgHash( lc.options.y * 4u + salt ) ) ) >> 8u ) / 16777216.0;
 }
 
-// p, n, w: the pixel's surface; probe: one of those blended into r, g, b, picked by its share
+/*
+====================
+NearLight
+
+	P, n, w: the pixel's surface; probe: one of those blended into r, g, b, picked by its share
+====================
+*/
 void NearLight( ivec2 at, vec3 p, vec3 n, float w, uint probe, inout vec4 r, inout vec4 g, inout vec4 b ) {
 	uint frame = lc.options.y;
 	if ( ( ( uint( at.x + at.y ) + frame / 4u ) & 1u ) != 0u ) {

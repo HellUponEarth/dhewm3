@@ -504,7 +504,13 @@ static void VK_PT_EnsureTargets( void ) {
 	vkpt.paths[0] = vkpt.paths[1] = nullptr;	// the window has a new size
 }
 
-// 64 bytes per pixel, 127 MB at 1080p, that only its users pay for
+/*
+====================
+VK_PT_EnsurePaths
+
+	64 bytes per pixel, 127 MB at 1080p, that only its users pay for
+====================
+*/
 static void VK_PT_EnsurePaths( void ) {
 	if ( vkpt.reuse == ( vkpt.paths[0] != nullptr ) ) {
 		return;
@@ -568,8 +574,9 @@ static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 	if ( vkpt.reuse ) {
 		VK_PT_Dispatch( cmd, PTP_REUSE_TRACE, cur, true );
 		VK_PT_Dispatch( cmd, PTP_REUSE_SPATIAL, cur, true );
-	} else
-	VK_PT_Dispatch( cmd, PTP_TRACE, cur, true );
+	} else {
+		VK_PT_Dispatch( cmd, PTP_TRACE, cur, true );
+	}
 	int source = 0;
 	if ( vkpt.denoise ) {
 		VK_PT_Dispatch( cmd, PTP_TEMPORAL, cur, false );

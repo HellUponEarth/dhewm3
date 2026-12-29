@@ -44,7 +44,7 @@ layout( set = 0, binding = 258, std140 ) uniform ReflectBlock { ReflectConstants
 ====================
 KeepShine
 
-	what to add to a surface so that the added light is still there after the contrast
+	What to add to a surface so that the added light is still there after the contrast
 ====================
 */
 vec3 KeepShine( vec3 surface, vec3 added, vec4 shine ) {
@@ -63,7 +63,7 @@ struct ProbeInfo {
 ====================
 ProbeGridSlot
 
-	toroidal slot of a cell (a cell keeps its slot while the grid follows the camera)
+	Toroidal slot of a cell (a cell keeps its slot while the grid follows the camera)
 ====================
 */
 uint ProbeGridSlot( ivec3 cell ) {
@@ -76,7 +76,7 @@ uint ProbeGridSlot( ivec3 cell ) {
 ====================
 CubeDirection
 
-	direction through texel ( x, y ) of a cube face, Vulkan's face order and orientation
+	Direction through texel ( x, y ) of a cube face, Vulkan's face order and orientation
 ====================
 */
 vec3 CubeDirection( uint face, vec2 texel, float size ) {

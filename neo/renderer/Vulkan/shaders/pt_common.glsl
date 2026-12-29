@@ -59,7 +59,7 @@ uint LightKey( Light l ) {
 ====================
 RngSeed
 
-	random numbers: one PCG step per draw
+	Random numbers: one PCG step per draw
 ====================
 */
 uint RngSeed( ivec2 pixel, uint frame, uint pass ) {
@@ -106,7 +106,7 @@ struct PTSurface {
 ====================
 DiffuseAlbedo
 
-	the share of light the surface scatters diffusely: what the diffuse signal is divided by for denoising
+	The share of light the surface scatters diffusely: what the diffuse signal is divided by for denoising
 ====================
 */
 vec3 DiffuseAlbedo( PTSurface s ) {
@@ -117,7 +117,7 @@ vec3 DiffuseAlbedo( PTSurface s ) {
 ====================
 SpecularF0
 
-	the specular reflectance at normal incidence (indirect specular, GGX)
+	The specular reflectance at normal incidence (indirect specular, GGX)
 ====================
 */
 vec3 SpecularF0( PTSurface s ) {
@@ -132,7 +132,7 @@ vec3 SpecularF0( PTSurface s ) {
 ====================
 EvalLight
 
-	light l at the surface without shadow: total, its diffuse part, and false when it adds nothing
+	Light l at the surface without shadow: total, its diffuse part, and false when it adds nothing
 ====================
 */
 bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
@@ -175,7 +175,7 @@ bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
 ====================
 TargetOf
 
-	the target function of the reservoirs: the luminance of the unshadowed contribution
+	The target function of the reservoirs: the luminance of the unshadowed contribution
 ====================
 */
 float TargetOf( Light l, PTSurface s ) {
@@ -187,7 +187,7 @@ float TargetOf( Light l, PTSurface s ) {
 ====================
 CellLights
 
-	the lights of the world light grid cell around p: first list index and count
+	The lights of the world light grid cell around p: first list index and count
 ====================
 */
 bool CellLights( vec3 p, out uint base, out uint count ) {
@@ -208,7 +208,7 @@ bool CellLights( vec3 p, out uint base, out uint count ) {
 ====================
 ReservoirAdd
 
-	weighted reservoir sampling: add a candidate of weight w
+	Weighted reservoir sampling: add a candidate of weight w
 ====================
 */
 bool ReservoirAdd( inout float weightSum, float w, inout uint state ) {

@@ -80,7 +80,7 @@ Vertex LoadVertex( bool dynamicPool, uint vertexIndex ) {
 ====================
 TriangleVertexes
 
-	the three vertexes (pool indexes) of triangle tri of a visibility buffer cluster entry
+	The three vertexes (pool indexes) of triangle tri of a visibility buffer cluster entry
 ====================
 */
 uvec3 TriangleVertexes( Cluster cluster, Geometry geo, uint tri ) {
@@ -187,7 +187,7 @@ vec4 SampleTexture( uint code, vec2 uv, vec2 dx, vec2 dy ) {
 ====================
 TransformST
 
-	a stage's texture matrix applied to coordinates and to their gradients
+	A stage's texture matrix applied to coordinates and to their gradients
 ====================
 */
 vec2 TransformST( const vec4 rows[2], vec2 st ) {
@@ -216,7 +216,7 @@ vec3 TransformVector( const vec4 rows[3], vec3 v ) {
 ====================
 OctWrap
 
-	octahedral normal encoding into [0, 1]^2
+	Octahedral normal encoding into [0, 1]^2
 ====================
 */
 vec2 OctWrap( vec2 v ) {

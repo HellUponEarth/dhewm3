@@ -31,7 +31,7 @@ ivec2 RenderPixel( vec2 u ) {
 ====================
 PixelMotion
 
-	motion of the surface at output uv u, in output pixels for the shutter
+	Motion of the surface at output uv u, in output pixels for the shutter
 ====================
 */
 vec2 PixelMotion( ivec2 r ) {

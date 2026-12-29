@@ -5,7 +5,7 @@
 ====================
 OccludedByHZB
 
-	hierarchical depth occlusion test. The HZB holds the farthest
+	Hierarchical depth occlusion test. The HZB holds the farthest
 	depth of each texel's footprint (mip 0 = 2x2 pixels of the rendered area). A world space box is
 	occluded when its nearest point is behind the farthest depth of every texel it covers.
 ====================

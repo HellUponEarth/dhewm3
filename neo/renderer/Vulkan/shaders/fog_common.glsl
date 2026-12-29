@@ -9,7 +9,7 @@
 ====================
 FroxelSliceDistance
 
-	view distance of a slice coordinate (0 at near, fogGrid.z at far)
+	View distance of a slice coordinate (0 at near, fogGrid.z at far)
 ====================
 */
 float FroxelSliceDistance( float slice ) {
@@ -20,7 +20,7 @@ float FroxelSliceDistance( float slice ) {
 ====================
 FroxelSliceCoord
 
-	slice coordinate of a view distance, 0..1 across the grid (texture coordinate)
+	Slice coordinate of a view distance, 0..1 across the grid (texture coordinate)
 ====================
 */
 float FroxelSliceCoord( float w ) {

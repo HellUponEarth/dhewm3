@@ -186,7 +186,7 @@ vec3 TransformPoint( const vec4 rows[3], vec3 p ) {
 ====================
 TransformAlphaST
 
-	a stage's texture matrix applied to texture coordinates
+	A stage's texture matrix applied to texture coordinates
 ====================
 */
 vec2 TransformAlphaST( const vec4 rows[2], vec2 st ) {
@@ -197,7 +197,7 @@ vec2 TransformAlphaST( const vec4 rows[2], vec2 st ) {
 ====================
 TransformBounds
 
-	world space box of an object space box (Arvo: center moves with the matrix, extents with |matrix|)
+	World space box of an object space box (Arvo: center moves with the matrix, extents with |matrix|)
 ====================
 */
 void TransformBounds( const vec4 rows[3], vec3 bmin, vec3 bmax, out vec3 center, out vec3 extents ) {

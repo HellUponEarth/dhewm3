@@ -17,7 +17,7 @@ const uint VT_PAGE_SIZE = 128u;
 ====================
 VtPhysical
 
-	physical cache coordinates of uv at a level of the page table
+	Physical cache coordinates of uv at a level of the page table
 ====================
 */
 vec2 VtPhysical( uint base, uint pagesLog2, vec2 uv, uint level ) {
@@ -58,7 +58,7 @@ vec4 VtFetch( uint code, vec2 p0, vec2 p1, float blend ) {
 ====================
 ApplyVirtualTexture
 
-	replaces the layers the virtual texture has; uv and its gradients are in the diffuse stage's space
+	Replaces the layers the virtual texture has; uv and its gradients are in the diffuse stage's space
 ====================
 */
 void ApplyVirtualTexture( uint vtBase, uint vtInfo, vec4 diffuseColor, vec4 specularColor, ivec2 pixel, vec2 uv, vec2 dx, vec2 dy,

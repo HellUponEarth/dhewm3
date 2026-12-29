@@ -101,7 +101,7 @@ uint GasPage( int level, ivec3 block ) {
 ====================
 GasSample
 
-	trilinear sample of a brick atlas at a cell coordinate (cell centers at .5), 0 where there is no block. Inside a
+	Trilinear sample of a brick atlas at a cell coordinate (cell centers at .5), 0 where there is no block. Inside a
 	brick the texture unit filters; only samples between two bricks take eight fetches
 ====================
 */
@@ -134,7 +134,7 @@ vec4 GasSample( texture3D atlas, sampler linearClamp, int level, vec3 p ) {
 ====================
 GasPuffWeight
 
-	weight of a puff at a cell: 1 at its center, 0 at its radius; the volume integral is 0.957 r^3
+	Weight of a puff at a cell: 1 at its center, 0 at its radius; the volume integral is 0.957 r^3
 ====================
 */
 float GasPuffWeight( GasPuff puff, vec3 world ) {
@@ -147,7 +147,7 @@ float GasPuffWeight( GasPuff puff, vec3 world ) {
 ====================
 GasSwirl
 
-	smooth, divergence free swirl (three turned ABC flows): what makes smoke curl and fire weave below the size of a cell's
+	Smooth, divergence free swirl (three turned ABC flows): what makes smoke curl and fire weave below the size of a cell's
 	own motion
 ====================
 */

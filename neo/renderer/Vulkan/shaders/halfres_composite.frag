@@ -21,7 +21,7 @@ layout( location = 0 ) out vec4 outColor;
 ====================
 ViewDistance
 
-	the stored depth is (z_ndc + 1) / 2 of the Doom projection (see stage.frag)
+	The stored depth is (z_ndc + 1) / 2 of the Doom projection (see stage.frag)
 ====================
 */
 float ViewDistance( float d ) {

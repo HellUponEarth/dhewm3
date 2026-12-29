@@ -69,7 +69,7 @@ struct GlassHit {
 ====================
 TraceGlass
 
-	the closest hit with its textures at the level that the pixel's cone covers
+	The closest hit with its textures at the level that the pixel's cone covers
 ====================
 */
 bool TraceGlass( vec3 origin, vec3 dir, float tMax, float viewDistance, out GlassHit hit ) {
@@ -140,7 +140,7 @@ bool TraceGlass( vec3 origin, vec3 dir, float tMax, float viewDistance, out Glas
 ====================
 ScreenRadiance
 
-	this frame's lit image at a world position; coverage falls to 0 at the edges of the screen and is 0 where something else
+	This frame's lit image at a world position; coverage falls to 0 at the edges of the screen and is 0 where something else
 	is in front
 ====================
 */
@@ -183,7 +183,7 @@ void GlassCacheKey( ivec3 q, uint level, uint face, out uint key, out uint bucke
 ====================
 GlassCacheRead
 
-	the light in a cell that some glass ray has asked for; false when there is none yet
+	The light in a cell that some glass ray has asked for; false when there is none yet
 ====================
 */
 bool GlassCacheRead( uint key, uint bucket, out vec3 light ) {
@@ -250,7 +250,7 @@ vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 ====================
 QuadLane
 
-	with GLASS_SHARED the four pixels of a 2x2 block split the rays between them and
+	With GLASS_SHARED the four pixels of a 2x2 block split the rays between them and
 	tell each other what they found, so a pane needs a quarter of the rays. Dirt, refraction and the picture behind the
 	glass stay at full resolution. Helper pixels at the pane's border trace their share too, or a block would miss it.
 	Quad operations only work where all four pixels go: these calls belong to the top level of the functions, and nothing
@@ -278,7 +278,7 @@ vec4 QuadSum( vec4 v ) {
 ====================
 MirrorImage
 
-	what the pane mirrors in one direction
+	What the pane mirrors in one direction
 ====================
 */
 vec3 MirrorImage( vec3 pane, vec3 n, vec3 toEye, float viewDistance ) {

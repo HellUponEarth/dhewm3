@@ -67,7 +67,7 @@ ivec2 NdcToPixel( vec2 ndc ) {
 ====================
 TraceScreen
 
-	screen space march: true with the lit color and an edge fade when the ray meets the depth buffer
+	Screen space march: true with the lit color and an edge fade when the ray meets the depth buffer
 ====================
 */
 bool TraceScreen( vec3 origin, vec3 dir, float jitter, out vec3 color, out float fade, out float dist ) {
@@ -154,7 +154,7 @@ vec3 ImportanceSampleGGX( vec2 u, vec3 n, float roughness ) {
 ====================
 VisibleNormal
 
-	half vector of the normals that the eye can see (ggx_vndf.glsl): no rays wasted on facets that face away, which is
+	Half vector of the normals that the eye can see (ggx_vndf.glsl): no rays wasted on facets that face away, which is
 	where grazing reflections got their noise from
 ====================
 */
@@ -171,7 +171,7 @@ vec3 VisibleNormal( vec2 u, vec3 n, vec3 v, float roughness ) {
 ====================
 GatheredRadiance
 
-	what a rough surface reflects, from the pixel's gathered light: its spherical harmonics towards dir
+	What a rough surface reflects, from the pixel's gathered light: its spherical harmonics towards dir
 ====================
 */
 vec3 GatheredRadiance( ivec2 pixel, vec3 dir, float roughness ) {

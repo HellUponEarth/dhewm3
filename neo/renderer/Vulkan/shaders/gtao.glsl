@@ -15,7 +15,7 @@ const int GTAO_STEPS = 6;	// per side of a slice
 ====================
 FastAcos
 
-	acos with an error below 0.0003 rad, for the horizon angles
+	Acos with an error below 0.0003 rad, for the horizon angles
 ====================
 */
 float FastAcos( float x ) {

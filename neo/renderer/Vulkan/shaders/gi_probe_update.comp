@@ -47,7 +47,7 @@ vec3 SphericalFibonacci( uint i, uint n ) {
 ====================
 InteriorTexel
 
-	interior texel (1..8) a border texel copies (the octahedral map continues mirrored across its edges)
+	Interior texel (1..8) a border texel copies (the octahedral map continues mirrored across its edges)
 ====================
 */
 ivec2 InteriorTexel( ivec2 t ) {

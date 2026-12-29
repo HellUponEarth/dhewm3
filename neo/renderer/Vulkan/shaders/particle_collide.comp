@@ -64,7 +64,7 @@ vec3 Bounce( vec3 velocity, vec3 normal ) {
 ====================
 Fly
 
-	flies a bounced particle on for the given time (see
+	Flies a bounced particle on for the given time (see
 	FlyWith in particle_trace.glsl, shared with the GPU sparks)
 ====================
 */
@@ -76,7 +76,7 @@ vec3 Fly( vec3 position, vec3 velocity, vec3 normal, float remaining, vec3 accel
 ====================
 ModelOffset
 
-	a world space offset in the particle model's space
+	A world space offset in the particle model's space
 ====================
 */
 vec3 ModelOffset( ParticleSurface s, vec3 w ) {

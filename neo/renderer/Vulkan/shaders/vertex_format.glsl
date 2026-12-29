@@ -17,7 +17,7 @@ const uint SCENE_COLOR_WORD = PACKED_SCENE ? 8u : 14u;
 ====================
 UnpackDirection
 
-	both at -1: a vector without a length (meshes with broken texture coordinates have such tangents)
+	Both at -1: a vector without a length (meshes with broken texture coordinates have such tangents)
 ====================
 */
 vec3 UnpackDirection( vec2 e ) {

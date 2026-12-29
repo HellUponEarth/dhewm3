@@ -40,7 +40,7 @@ struct Motion {
 ====================
 EmberPosition
 
-	where an ember of this motion is at an age: a rise that slows as it cools, a drift that carries it away
+	Where an ember of this motion is at an age: a rise that slows as it cools, a drift that carries it away
 	and a swirl that grows with its age
 ====================
 */

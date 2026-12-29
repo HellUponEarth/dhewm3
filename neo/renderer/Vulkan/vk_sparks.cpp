@@ -372,7 +372,7 @@ void VK_Sparks_Init( void ) {
 		return;
 	}
 	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
-	VK_AddSceneItems( layout );
+	VK_AddSceneLayout( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );

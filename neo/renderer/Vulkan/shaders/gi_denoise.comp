@@ -19,7 +19,13 @@ layout( set = 0, binding = 394, rgba16f ) uniform writeonly image2D outR;
 layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D outG;
 layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D outB;
 
-// where a gather sample is (the pixel gi_fast.comp traced from this frame)
+/*
+====================
+SamplePosition
+
+	Where a gather sample is (the pixel gi_fast.comp traced from this frame)
+====================
+*/
 vec3 SamplePosition( ivec2 g, float w ) {
 	int scale = int( gc.gatherParams.z );
 	int cell = int( lc.options.y % uint( scale * scale ) );

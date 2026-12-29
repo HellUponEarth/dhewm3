@@ -231,20 +231,20 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL VK_DebugCallback( VkDebugUtilsMessageSever
 
 /*
 ====================
-vkStreamBuffer::Init
+idVkStreamBuffer::Init
 ====================
 */
-void vkStreamBuffer::Init( uint64_t size ) {
+void idVkStreamBuffer::Init( uint64_t size ) {
 	chunkSize = size;
 	current = 0;
 }
 
 /*
 ====================
-vkStreamBuffer::Shutdown
+idVkStreamBuffer::Shutdown
 ====================
 */
-void vkStreamBuffer::Shutdown() {
+void idVkStreamBuffer::Shutdown() {
 	for ( int i = 0; i < chunks.Num(); i++ ) {
 		if ( chunks[i]->mapped ) {
 			vkr.device->unmapBuffer( chunks[i]->buffer );
@@ -257,10 +257,10 @@ void vkStreamBuffer::Shutdown() {
 
 /*
 ====================
-vkStreamBuffer::Reset
+idVkStreamBuffer::Reset
 ====================
 */
-void vkStreamBuffer::Reset() {
+void idVkStreamBuffer::Reset() {
 	for ( int i = 0; i < chunks.Num(); i++ ) {
 		chunks[i]->used = 0;
 	}
@@ -269,10 +269,10 @@ void vkStreamBuffer::Reset() {
 
 /*
 ====================
-vkStreamBuffer::BytesUsed
+idVkStreamBuffer::BytesUsed
 ====================
 */
-uint64_t vkStreamBuffer::BytesUsed() const {
+uint64_t idVkStreamBuffer::BytesUsed() const {
 	uint64_t total = 0;
 	for ( int i = 0; i < chunks.Num(); i++ ) {
 		total += chunks[i]->used;
@@ -282,10 +282,10 @@ uint64_t vkStreamBuffer::BytesUsed() const {
 
 /*
 ====================
-vkStreamBuffer::Alloc
+idVkStreamBuffer::Alloc
 ====================
 */
-nvrhi::IBuffer *vkStreamBuffer::Alloc( const void *data, uint64_t size, uint64_t align, uint64_t *offset ) {
+nvrhi::IBuffer *idVkStreamBuffer::Alloc( const void *data, uint64_t size, uint64_t align, uint64_t *offset ) {
 	while ( 1 ) {
 		if ( current < chunks.Num() ) {
 			vkStreamChunk_t *c = chunks[current];
@@ -307,7 +307,7 @@ nvrhi::IBuffer *vkStreamBuffer::Alloc( const void *data, uint64_t size, uint64_t
 		c->used = 0;
 		nvrhi::BufferDesc desc;
 		desc.byteSize = c->size;
-		desc.debugName = "vkStreamBuffer";
+		desc.debugName = "idVkStreamBuffer";
 		desc.isVertexBuffer = true;
 		desc.isIndexBuffer = true;
 		desc.cpuAccess = nvrhi::CpuAccessMode::Write;
@@ -316,7 +316,7 @@ nvrhi::IBuffer *vkStreamBuffer::Alloc( const void *data, uint64_t size, uint64_t
 		c->buffer = vkr.device->createBuffer( desc );
 		c->mapped = c->buffer ? (byte *)vkr.device->mapBuffer( c->buffer, nvrhi::CpuAccessMode::Write ) : NULL;
 		if ( !c->mapped ) {
-			common->Warning( "vkStreamBuffer: couldn't create a %u KB buffer", (unsigned int)( c->size >> 10 ) );
+			common->Warning( "idVkStreamBuffer: couldn't create a %u KB buffer", (unsigned int)( c->size >> 10 ) );
 			delete c;
 			return NULL;
 		}

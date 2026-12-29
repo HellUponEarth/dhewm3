@@ -169,7 +169,7 @@ void VK_Forward_Init( void ) {
 
 	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc( nvrhi::ShaderType::All );
 	layout.addItem( nvrhi::BindingLayoutItem::VolatileConstantBuffer( 0 ) );
-	VK_AddSceneItems( layout );
+	VK_AddSceneLayout( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	vkf.layout = vkr.device->createBindingLayout( layout );
 

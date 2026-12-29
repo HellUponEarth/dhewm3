@@ -78,7 +78,7 @@ struct vkSkin_t {
 	nvrhi::ComputePipelineHandle	pipeline;
 	nvrhi::BufferHandle				pool, jobs, chunks, joints;
 	uint32_t						poolWords;
-	vkRangeAllocator				alloc;
+	idVkRangeAllocator				alloc;
 	std::unordered_map<uint32_t, vkSkinResident_t>	residents;	// by mesh id: what is in the pool
 	uint64_t						evictSerial;
 	nvrhi::BindingSetHandle			set;

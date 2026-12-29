@@ -39,7 +39,7 @@ uint DepthSlice( float z, float zMin, float zMax ) {
 ====================
 TileOutside
 
-	is a part of the tile between two view distances on the outer side of one of the light volume's planes?
+	Is a part of the tile between two view distances on the outer side of one of the light volume's planes?
 	The same volume as LightContains(), which every pixel asks, so no pixel loses a light.
 ====================
 */

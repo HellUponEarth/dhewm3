@@ -38,7 +38,7 @@ vec3 Position( uint firstVertex, uint entry ) {
 ====================
 TriangleNormal
 
-	of the side that is drawn (clockwise); zero for a triangle without area
+	Of the side that is drawn (clockwise); zero for a triangle without area
 ====================
 */
 vec3 TriangleNormal( uint firstVertex, Meshlet m, uint t ) {
