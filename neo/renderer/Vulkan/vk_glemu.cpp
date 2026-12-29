@@ -810,10 +810,10 @@ nvrhi::ISampler *VK_Sampler( int index ) {
 
 /*
 ====================
-vkGL_GenTextures
+VKGL_GenTextures
 ====================
 */
-static void APIENTRY vkGL_GenTextures( GLsizei n, GLuint *textures ) {
+static void APIENTRY VKGL_GenTextures( GLsizei n, GLuint *textures ) {
 	for ( int i = 0; i < n; i++ ) {
 		int name;
 		if ( vkFreeNames.Num() ) {
@@ -850,10 +850,10 @@ static void APIENTRY vkGL_GenTextures( GLsizei n, GLuint *textures ) {
 
 /*
 ====================
-vkGL_DeleteTextures
+VKGL_DeleteTextures
 ====================
 */
-static void APIENTRY vkGL_DeleteTextures( GLsizei n, const GLuint *textures ) {
+static void APIENTRY VKGL_DeleteTextures( GLsizei n, const GLuint *textures ) {
 	for ( int i = 0; i < n; i++ ) {
 		GLuint name = textures[i];
 		if ( name == 0 || name >= (GLuint)vkTextures.Num() || !vkTextures[name] ) {
@@ -877,37 +877,37 @@ static void APIENTRY vkGL_DeleteTextures( GLsizei n, const GLuint *textures ) {
 
 /*
 ====================
-vkGL_IsTexture
+VKGL_IsTexture
 ====================
 */
-static GLboolean APIENTRY vkGL_IsTexture( GLuint texture ) {
+static GLboolean APIENTRY VKGL_IsTexture( GLuint texture ) {
 	return ( texture > 0 && texture < (GLuint)vkTextures.Num() && vkTextures[texture] ) ? GL_TRUE : GL_FALSE;
 }
 
 /*
 ====================
-vkGL_BindTexture
+VKGL_BindTexture
 ====================
 */
-static void APIENTRY vkGL_BindTexture( GLenum target, GLuint texture ) {
+static void APIENTRY VKGL_BindTexture( GLenum target, GLuint texture ) {
 	vkBound[vkActiveUnit][VK_TargetKind( target )] = texture;
 }
 
 /*
 ====================
-vkGL_ActiveTexture
+VKGL_ActiveTexture
 ====================
 */
-static void APIENTRY vkGL_ActiveTexture( GLenum texture ) {
+static void APIENTRY VKGL_ActiveTexture( GLenum texture ) {
 	vkActiveUnit = idMath::ClampInt( 0, 31, (int)( texture - GL_TEXTURE0_ARB ) );
 }
 
 /*
 ====================
-vkGL_PixelStorei
+VKGL_PixelStorei
 ====================
 */
-static void APIENTRY vkGL_PixelStorei( GLenum pname, GLint param ) {
+static void APIENTRY VKGL_PixelStorei( GLenum pname, GLint param ) {
 	if ( pname == GL_UNPACK_ALIGNMENT ) {
 		vkUnpackAlignment = Max( param, 1 );
 	} else if ( pname == GL_PACK_ALIGNMENT ) {
@@ -1198,30 +1198,30 @@ static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, 
 
 /*
 ====================
-vkGL_TexImage2D
+VKGL_TexImage2D
 ====================
 */
-static void APIENTRY vkGL_TexImage2D( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
+static void APIENTRY VKGL_TexImage2D( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
 									  GLint border, GLenum format, GLenum type, const GLvoid *pixels ) {
 	VK_TexImage( target, level, internalformat, width, height, 1, format, type, pixels );
 }
 
 /*
 ====================
-vkGL_TexImage3D
+VKGL_TexImage3D
 ====================
 */
-static void APIENTRY vkGL_TexImage3D( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
+static void APIENTRY VKGL_TexImage3D( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
 									  GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels ) {
 	VK_TexImage( target, level, internalformat, width, height, depth, format, type, pixels );
 }
 
 /*
 ====================
-vkGL_CompressedTexImage2D
+VKGL_CompressedTexImage2D
 ====================
 */
-static void APIENTRY vkGL_CompressedTexImage2D( GLenum target, GLint level, GLenum internalformat, GLsizei width,
+static void APIENTRY VKGL_CompressedTexImage2D( GLenum target, GLint level, GLenum internalformat, GLsizei width,
 												GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
 	if ( !obj || width <= 0 || height <= 0 || level < 0 || level > 15 ) {
@@ -1249,10 +1249,10 @@ static void APIENTRY vkGL_CompressedTexImage2D( GLenum target, GLint level, GLen
 
 /*
 ====================
-vkGL_TexSubImage2D
+VKGL_TexSubImage2D
 ====================
 */
-static void APIENTRY vkGL_TexSubImage2D( GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width,
+static void APIENTRY VKGL_TexSubImage2D( GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width,
 										 GLsizei height, GLenum format, GLenum type, const GLvoid *pixels ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
 	if ( !obj || !obj->tex || !pixels || width <= 0 || height <= 0 || level < 0 || level >= obj->levels ) {
@@ -1306,10 +1306,10 @@ static bool VK_IsDepthFormat( GLint internalformat ) {
 
 /*
 ====================
-vkGL_CopyTexImage2D
+VKGL_CopyTexImage2D
 ====================
 */
-static void APIENTRY vkGL_CopyTexImage2D( GLenum target, GLint level, GLenum internalformat, GLint x, GLint y,
+static void APIENTRY VKGL_CopyTexImage2D( GLenum target, GLint level, GLenum internalformat, GLint x, GLint y,
 										  GLsizei width, GLsizei height, GLint border ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
 	if ( !obj || width <= 0 || height <= 0 || level != 0 || VK_TargetKind( target ) != 0 ) {
@@ -1328,10 +1328,10 @@ static void APIENTRY vkGL_CopyTexImage2D( GLenum target, GLint level, GLenum int
 
 /*
 ====================
-vkGL_CopyTexSubImage2D
+VKGL_CopyTexSubImage2D
 ====================
 */
-static void APIENTRY vkGL_CopyTexSubImage2D( GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint x, GLint y,
+static void APIENTRY VKGL_CopyTexSubImage2D( GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint x, GLint y,
 											 GLsizei width, GLsizei height ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
 	if ( !obj || !obj->tex || level != 0 || VK_TargetKind( target ) != 0 ) {
@@ -1358,10 +1358,10 @@ static void APIENTRY vkGL_CopyTexSubImage2D( GLenum target, GLint level, GLint x
 
 /*
 ====================
-vkGL_TexParameteri
+VKGL_TexParameteri
 ====================
 */
-static void APIENTRY vkGL_TexParameteri( GLenum target, GLenum pname, GLint param ) {
+static void APIENTRY VKGL_TexParameteri( GLenum target, GLenum pname, GLint param ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
 	if ( !obj ) {
 		return;
@@ -1378,10 +1378,10 @@ static void APIENTRY vkGL_TexParameteri( GLenum target, GLenum pname, GLint para
 
 /*
 ====================
-vkGL_TexParameterf
+VKGL_TexParameterf
 ====================
 */
-static void APIENTRY vkGL_TexParameterf( GLenum target, GLenum pname, GLfloat param ) {
+static void APIENTRY VKGL_TexParameterf( GLenum target, GLenum pname, GLfloat param ) {
 	if ( pname == GL_TEXTURE_MAX_ANISOTROPY_EXT ) {
 		vkTexObj_t *obj = VK_BoundTexture( target );
 		if ( obj ) {
@@ -1389,37 +1389,37 @@ static void APIENTRY vkGL_TexParameterf( GLenum target, GLenum pname, GLfloat pa
 		}
 		return;
 	}
-	vkGL_TexParameteri( target, pname, (GLint)param );
+	VKGL_TexParameteri( target, pname, (GLint)param );
 }
 
 /*
 ====================
-vkGL_TexParameteriv
+VKGL_TexParameteriv
 ====================
 */
-static void APIENTRY vkGL_TexParameteriv( GLenum target, GLenum pname, const GLint *params ) {
+static void APIENTRY VKGL_TexParameteriv( GLenum target, GLenum pname, const GLint *params ) {
 	if ( params ) {
-		vkGL_TexParameteri( target, pname, params[0] );
+		VKGL_TexParameteri( target, pname, params[0] );
 	}
 }
 
 /*
 ====================
-vkGL_TexParameterfv
+VKGL_TexParameterfv
 ====================
 */
-static void APIENTRY vkGL_TexParameterfv( GLenum target, GLenum pname, const GLfloat *params ) {
+static void APIENTRY VKGL_TexParameterfv( GLenum target, GLenum pname, const GLfloat *params ) {
 	if ( params && pname != GL_TEXTURE_BORDER_COLOR ) {
-		vkGL_TexParameterf( target, pname, params[0] );
+		VKGL_TexParameterf( target, pname, params[0] );
 	}
 }
 
 /*
 ====================
-vkGL_ReadPixels
+VKGL_ReadPixels
 ====================
 */
-static void APIENTRY vkGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels ) {
+static void APIENTRY VKGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels ) {
 	if ( !pixels || width <= 0 || height <= 0 ) {
 		return;
 	}
@@ -1498,10 +1498,10 @@ static void APIENTRY vkGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei h
 
 /*
 ====================
-vkGL_GetString
+VKGL_GetString
 ====================
 */
-static const GLubyte * APIENTRY vkGL_GetString( GLenum name ) {
+static const GLubyte * APIENTRY VKGL_GetString( GLenum name ) {
 	static char renderer[300];
 	switch ( name ) {
 	case GL_VENDOR:
@@ -1518,10 +1518,10 @@ static const GLubyte * APIENTRY vkGL_GetString( GLenum name ) {
 
 /*
 ====================
-vkGL_GetIntegerv
+VKGL_GetIntegerv
 ====================
 */
-static void APIENTRY vkGL_GetIntegerv( GLenum pname, GLint *params ) {
+static void APIENTRY VKGL_GetIntegerv( GLenum pname, GLint *params ) {
 	if ( !params ) {
 		return;
 	}
@@ -1544,10 +1544,10 @@ static void APIENTRY vkGL_GetIntegerv( GLenum pname, GLint *params ) {
 
 /*
 ====================
-vkGL_GetFloatv
+VKGL_GetFloatv
 ====================
 */
-static void APIENTRY vkGL_GetFloatv( GLenum pname, GLfloat *params ) {
+static void APIENTRY VKGL_GetFloatv( GLenum pname, GLfloat *params ) {
 	if ( !params ) {
 		return;
 	}
@@ -1556,16 +1556,16 @@ static void APIENTRY vkGL_GetFloatv( GLenum pname, GLfloat *params ) {
 		return;
 	}
 	GLint i = 0;
-	vkGL_GetIntegerv( pname, &i );
+	VKGL_GetIntegerv( pname, &i );
 	params[0] = (float)i;
 }
 
 /*
 ====================
-vkGL_Finish
+VKGL_Finish
 ====================
 */
-static void APIENTRY vkGL_Finish( void ) {
+static void APIENTRY VKGL_Finish( void ) {
 	// glFinish is only used for timing, waiting here would only slow things down
 }
 
@@ -1609,27 +1609,27 @@ void VK_GLEmu_InstallProcs( void ) {
 	VK_NULLPROC( qglDebugMessageCallbackARB );
 
 	// ...then the texture object emulation
-	qglGenTextures = vkGL_GenTextures;
-	qglDeleteTextures = vkGL_DeleteTextures;
-	qglIsTexture = vkGL_IsTexture;
-	qglBindTexture = vkGL_BindTexture;
-	qglActiveTextureARB = vkGL_ActiveTexture;
-	qglPixelStorei = vkGL_PixelStorei;
-	qglTexImage2D = vkGL_TexImage2D;
-	qglTexImage3D = vkGL_TexImage3D;
-	qglCompressedTexImage2DARB = vkGL_CompressedTexImage2D;
-	qglTexSubImage2D = vkGL_TexSubImage2D;
-	qglCopyTexImage2D = vkGL_CopyTexImage2D;
-	qglCopyTexSubImage2D = vkGL_CopyTexSubImage2D;
-	qglTexParameteri = vkGL_TexParameteri;
-	qglTexParameterf = vkGL_TexParameterf;
-	qglTexParameteriv = vkGL_TexParameteriv;
-	qglTexParameterfv = vkGL_TexParameterfv;
-	qglReadPixels = vkGL_ReadPixels;
-	qglGetString = vkGL_GetString;
-	qglGetIntegerv = vkGL_GetIntegerv;
-	qglGetFloatv = vkGL_GetFloatv;
-	qglFinish = vkGL_Finish;
+	qglGenTextures = VKGL_GenTextures;
+	qglDeleteTextures = VKGL_DeleteTextures;
+	qglIsTexture = VKGL_IsTexture;
+	qglBindTexture = VKGL_BindTexture;
+	qglActiveTextureARB = VKGL_ActiveTexture;
+	qglPixelStorei = VKGL_PixelStorei;
+	qglTexImage2D = VKGL_TexImage2D;
+	qglTexImage3D = VKGL_TexImage3D;
+	qglCompressedTexImage2DARB = VKGL_CompressedTexImage2D;
+	qglTexSubImage2D = VKGL_TexSubImage2D;
+	qglCopyTexImage2D = VKGL_CopyTexImage2D;
+	qglCopyTexSubImage2D = VKGL_CopyTexSubImage2D;
+	qglTexParameteri = VKGL_TexParameteri;
+	qglTexParameterf = VKGL_TexParameterf;
+	qglTexParameteriv = VKGL_TexParameteriv;
+	qglTexParameterfv = VKGL_TexParameterfv;
+	qglReadPixels = VKGL_ReadPixels;
+	qglGetString = VKGL_GetString;
+	qglGetIntegerv = VKGL_GetIntegerv;
+	qglGetFloatv = VKGL_GetFloatv;
+	qglFinish = VKGL_Finish;
 }
 
 /*
@@ -1647,20 +1647,20 @@ VK_MakeWhite
 */
 static GLuint VK_MakeWhite( GLenum target ) {
 	GLuint name;
-	vkGL_GenTextures( 1, &name );
+	VKGL_GenTextures( 1, &name );
 	const int unit = vkActiveUnit;
 	GLuint old = vkBound[unit][VK_TargetKind( target )];
-	vkGL_BindTexture( target, name );
+	VKGL_BindTexture( target, name );
 	byte white[4 * 4 * 4];
 	memset( white, 255, sizeof( white ) );
 	if ( target == GL_TEXTURE_CUBE_MAP_EXT ) {
 		for ( int i = 0; i < 6; i++ ) {
-			vkGL_TexImage2D( GL_TEXTURE_CUBE_MAP_POSITIVE_X_EXT + i, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, white );
+			VKGL_TexImage2D( GL_TEXTURE_CUBE_MAP_POSITIVE_X_EXT + i, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, white );
 		}
 	} else {
-		vkGL_TexImage2D( target, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, white );
+		VKGL_TexImage2D( target, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, white );
 	}
-	vkGL_TexParameteri( target, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
+	VKGL_TexParameteri( target, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
 	vkBound[unit][VK_TargetKind( target )] = old;
 	return name;
 }
