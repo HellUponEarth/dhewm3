@@ -24,8 +24,8 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 #include <immintrin.h>
 
-typedef __m256			soaF;
-typedef __m256			soaM;
+typedef __m256			soaFloat_t;
+typedef __m256			soaMask_t;
 #define SOA_LINKAGE
 #define SOA_W					8
 #define SOA_FN( name )			name##_AVX2
@@ -59,9 +59,9 @@ bool SoA_HaveAVX2Kernels( void ) { return true; }
 #else
 
 bool SoA_HaveAVX2Kernels( void ) { return false; }
-int CullBoxes_AVX2( const float *, int, const idBoundsSoA &, unsigned char *, int, int ) { return 0; }
-int CullSpheres_AVX2( const float *, int, const idSpheresSoA &, unsigned char *, int, int ) { return 0; }
-int OBBOverlapsBoxes_AVX2( const float *, const idBoundsSoA &, unsigned char *, int, int ) { return 0; }
+int CullBoxes_AVX2( const float *, int, const boundsSoA_t &, unsigned char *, int, int ) { return 0; }
+int CullSpheres_AVX2( const float *, int, const spheresSoA_t &, unsigned char *, int, int ) { return 0; }
+int OBBOverlapsBoxes_AVX2( const float *, const boundsSoA_t &, unsigned char *, int, int ) { return 0; }
 void TransformPoints_AVX2( const float *, const float *, const float *, const float *, float *, float *, float *, int, int ) {}
 void Lerp_AVX2( const float *, const float *, float, float *, int, int ) {}
 

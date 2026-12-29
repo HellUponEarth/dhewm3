@@ -124,16 +124,16 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 #include "../libs/imgui/backends/imgui_impl_opengl2.h"
 #if SDL_VERSION_ATLEAST(3, 0, 0)
   #include "../libs/imgui/backends/imgui_impl_sdl3.h"
-  #define ImGui_ImplSDLx_InitForOpenGL ImGui_ImplSDL3_InitForOpenGL
-  #define ImGui_ImplSDLx_Shutdown ImGui_ImplSDL3_Shutdown
-  #define ImGui_ImplSDLx_NewFrame ImGui_ImplSDL3_NewFrame
-  #define ImGui_ImplSDLx_ProcessEvent ImGui_ImplSDL3_ProcessEvent
+  #define IMGUI_SDL_INIT_FOR_OPENGL ImGui_ImplSDL3_InitForOpenGL
+  #define IMGUI_SDL_SHUTDOWN ImGui_ImplSDL3_Shutdown
+  #define IMGUI_SDL_NEW_FRAME ImGui_ImplSDL3_NewFrame
+  #define IMGUI_SDL_PROCESS_EVENT ImGui_ImplSDL3_ProcessEvent
 #else
   #include "../libs/imgui/backends/imgui_impl_sdl2.h"
-  #define ImGui_ImplSDLx_InitForOpenGL ImGui_ImplSDL2_InitForOpenGL
-  #define ImGui_ImplSDLx_Shutdown ImGui_ImplSDL2_Shutdown
-  #define ImGui_ImplSDLx_NewFrame ImGui_ImplSDL2_NewFrame
-  #define ImGui_ImplSDLx_ProcessEvent ImGui_ImplSDL2_ProcessEvent
+  #define IMGUI_SDL_INIT_FOR_OPENGL ImGui_ImplSDL2_InitForOpenGL
+  #define IMGUI_SDL_SHUTDOWN ImGui_ImplSDL2_Shutdown
+  #define IMGUI_SDL_NEW_FRAME ImGui_ImplSDL2_NewFrame
+  #define IMGUI_SDL_PROCESS_EVENT ImGui_ImplSDL2_ProcessEvent
 #endif
 
 namespace D3 { namespace ImGuiHooks {
@@ -702,8 +702,8 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 		launcherGame_t game;
 		game.root = root;
 		game.profile = detected;
-		game.gameDir = Com_GameProfileInfo( detected ).baseGameDir;
-		game.title = Com_GameProfileInfo( detected ).title;
+		game.gameDir = Com_GameProfileInfoFor( detected ).baseGameDir;
+		game.title = Com_GameProfileInfoFor( detected ).title;
 		bool dup = false;
 		for ( int i = 0; i < st.games.Num(); i++ ) {
 			dup |= SamePath( st.games[i].root, root ) && st.games[i].gameDir.Icmp( game.gameDir ) == 0 && st.games[i].profile == game.profile;
@@ -1007,7 +1007,7 @@ static void ApplySelection( launcherState_t &st ) {
 		cvarSystem->SetCVarString( "fs_basepath", game.root );
 	}
 	// The chosen game decides the base folder and game library.
-	cvarSystem->SetCVarString( "com_gameProfile", Com_GameProfileInfo( (gameProfile_t)game.profile ).name );
+	cvarSystem->SetCVarString( "com_gameProfile", Com_GameProfileInfoFor( (gameProfile_t)game.profile ).name );
 
 	// the (single) mod with its own game code becomes fs_game, everything else is layered via fs_addons
 	const launcherMod_t *gameMod = NULL;
@@ -1501,7 +1501,7 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	// Quake 4 and Prey only run with a game library rebuilt for this
 	// engine from the game's SDK on the player's own machine; nothing of it ships with the engine.
 	if ( st.selectedGame >= 0 && st.games[ st.selectedGame ].profile != GAMEPROFILE_DOOM3 ) {
-		const gameProfileInfo_t &info = Com_GameProfileInfo( (gameProfile_t)st.games[ st.selectedGame ].profile );
+		const gameProfileInfo_t &info = Com_GameProfileInfoFor( (gameProfile_t)st.games[ st.selectedGame ].profile );
 		if ( !GameLibraryExists( info.gameLibName ) ) {
 			char dll[ MAX_OSPATH ];
 			sys->DLL_GetFileName( info.gameLibName, dll, sizeof( dll ) );
@@ -1806,9 +1806,9 @@ static launcherResult_t RunLauncherWindow( launcherState_t &st ) {
 		SDL_SetWindowPosition( window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED );
 	}
 
-	bool backendsOk = ImGui_ImplSDLx_InitForOpenGL( window, context );
+	bool backendsOk = IMGUI_SDL_INIT_FOR_OPENGL( window, context );
 	if ( backendsOk && !ImGui_ImplOpenGL2_Init() ) {
-		ImGui_ImplSDLx_Shutdown();
+		IMGUI_SDL_SHUTDOWN();
 		backendsOk = false;
 	}
 
@@ -1824,7 +1824,7 @@ static launcherResult_t RunLauncherWindow( launcherState_t &st ) {
 	while ( result == LAUNCHER_RUNNING ) {
 		SDL_Event ev;
 		while ( SDL_PollEvent( &ev ) ) {
-			ImGui_ImplSDLx_ProcessEvent( &ev );
+			IMGUI_SDL_PROCESS_EVENT( &ev );
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 			if ( ev.type == SDL_EVENT_QUIT || ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED ) {
 				result = LAUNCHER_QUIT;
@@ -1850,7 +1850,7 @@ static launcherResult_t RunLauncherWindow( launcherState_t &st ) {
 		}
 
 		ImGui_ImplOpenGL2_NewFrame();
-		ImGui_ImplSDLx_NewFrame();
+		IMGUI_SDL_NEW_FRAME();
 		ImGui::NewFrame();
 		result = DrawLauncher( st );
 		ImGui::Render();
@@ -1870,7 +1870,7 @@ static launcherResult_t RunLauncherWindow( launcherState_t &st ) {
 
 	if ( backendsOk ) {
 		ImGui_ImplOpenGL2_Shutdown();
-		ImGui_ImplSDLx_Shutdown();
+		IMGUI_SDL_SHUTDOWN();
 	}
 	ImGui::DestroyContext( ctx );
 	ImGui::SetCurrentContext( prevCtx );

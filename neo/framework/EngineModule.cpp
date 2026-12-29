@@ -24,7 +24,7 @@ static const int		MAX_ENGINE_MODULES = 16;
 static idEngineModule *	engineModules[ MAX_ENGINE_MODULES ];
 static int				numEngineModules;
 
-idEngineModule::idEngineModule( gameProfile_t profile_ ) : profile( profile_ ) {
+idEngineModule::idEngineModule( gameProfile_t moduleProfile ) : profile( moduleProfile ) {
 	if ( numEngineModules < MAX_ENGINE_MODULES ) {
 		engineModules[ numEngineModules++ ] = this;
 	}
@@ -60,7 +60,7 @@ void EngineModules_EndLevelLoad( void ) {
 void EngineModules_List( void ) {
 	for ( int i = 0; i < numEngineModules; i++ ) {
 		common->Printf( "engine module: %s (%s)%s\n", engineModules[i]->Name(),
-			Com_GameProfileInfo( engineModules[i]->Profile() ).title,
+			Com_GameProfileInfoFor( engineModules[i]->Profile() ).title,
 			engineModules[i]->Profile() == Com_GameProfile() ? ", active" : "" );
 	}
 }

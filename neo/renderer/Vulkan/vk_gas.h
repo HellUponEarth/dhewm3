@@ -54,7 +54,7 @@ typedef struct {
 } vkGasBody_t;
 
 // triangles that hold gas, in their model's space, sorted into 32 unit cells. Never changes once built.
-class vkGasMesh {
+class idVkGasMesh {
 public:
 	static const int				CELL = 32;
 	std::vector<idVec3>				verts;		// three per triangle, clockwise seen from the front
@@ -72,7 +72,7 @@ public:
 // a door, lift or static model
 typedef struct {
 	int									id;		// render entity
-	std::shared_ptr<const vkGasMesh>	mesh;
+	std::shared_ptr<const idVkGasMesh>	mesh;
 	idVec3								origin;
 	idMat3								axis;
 	idBounds							bounds;	// world
@@ -102,7 +102,7 @@ typedef struct {
 	idPlane								frustum[5];		// of the view, positive sides face outward
 	std::vector<uint8_t>				seenAreas;		// per area of the level: the view reaches into it
 	float								playerSpeed;	// of the body that pushes for the player, -1 = there is none
-	std::shared_ptr<const vkGasMesh>	world;
+	std::shared_ptr<const idVkGasMesh>	world;
 	std::vector<vkGasPuff_t>			puffs;
 	std::vector<uint8_t>				puffLevels;
 	std::vector<vkGasMover_t>			movers;

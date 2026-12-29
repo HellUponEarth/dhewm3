@@ -59,7 +59,7 @@ typedef struct {
 	const float *	maxY;
 	const float *	maxZ;
 	int				num;
-} idBoundsSoA;
+} boundsSoA_t;
 
 typedef struct {
 	const float *	x;
@@ -67,7 +67,7 @@ typedef struct {
 	const float *	z;
 	const float *	radius;
 	int				num;
-} idSpheresSoA;
+} spheresSoA_t;
 
 class idSIMDSoA {
 public:
@@ -80,13 +80,13 @@ public:
 	static const char *GetLevelName( int level );
 
 	// boxes entirely in front of any plane are culled; up to 32 planes
-	static int		CullBoxes( const idPlane *planes, int numPlanes, const idBoundsSoA &boxes, unsigned char *visible );
-	static int		CullSpheres( const idPlane *planes, int numPlanes, const idSpheresSoA &spheres, unsigned char *visible );
+	static int		CullBoxes( const idPlane *planes, int numPlanes, const boundsSoA_t &boxes, unsigned char *visible );
+	static int		CullSpheres( const idPlane *planes, int numPlanes, const spheresSoA_t &spheres, unsigned char *visible );
 
 	// oriented box (rows of 'axis' are its axes, 'extents' its half sizes) against many AABBs, for light / decal
 	// binning into grid cells. Separating axis test on the 6 face axes: exact for no overlap along those axes,
 	// conservative otherwise (may report an overlap of boxes that only the 9 edge axes would separate).
-	static int		OBBOverlapsBoxes( const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const idBoundsSoA &boxes, unsigned char *overlap );
+	static int		OBBOverlapsBoxes( const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const boundsSoA_t &boxes, unsigned char *overlap );
 
 	// out = m * (x, y, z, 1) for a row major 3x4 matrix (rows: x, y, z; column 3 = translation)
 	static void		TransformPoints( const float m[12], const float *x, const float *y, const float *z, float *outX, float *outY, float *outZ, int num );

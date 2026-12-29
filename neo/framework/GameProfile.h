@@ -63,7 +63,7 @@ typedef struct {
 // The active profile. Before Com_LatchGameProfile() this follows com_gameProfile, afterwards it is fixed.
 gameProfile_t				Com_GameProfile( void );
 const gameProfileInfo_t &	Com_GameProfileInfo( void );
-const gameProfileInfo_t &	Com_GameProfileInfo( gameProfile_t profile );
+const gameProfileInfo_t &	Com_GameProfileInfoFor( gameProfile_t profile );
 
 // Fixes the profile for the rest of the run. Called right before the file system starts.
 void						Com_LatchGameProfile( void );

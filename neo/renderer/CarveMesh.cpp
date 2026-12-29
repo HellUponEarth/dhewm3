@@ -941,7 +941,7 @@ public:
 			weight[smallest] = w;
 		}
 	}
-	void Add( const idJointBlend &b, float scale ) {
+	void AddBlend( const idJointBlend &b, float scale ) {
 		for ( int i = 0; i < b.num; i++ ) {
 			Add( b.joint[i], b.weight[i] * scale );
 		}

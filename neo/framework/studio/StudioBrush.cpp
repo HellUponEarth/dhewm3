@@ -30,7 +30,7 @@ static const float STUDIO_PLANE_EPSILON = 0.02f;		// points closer than this to 
 ===============================================================================
 */
 
-bool Studio_BrushIsValid( const studioBrush &b ) {
+bool Studio_BrushIsValid( const idStudioBrush &b ) {
 	if ( b.sides.Num() < 4 || b.windings.Num() != b.sides.Num() || b.bounds.IsCleared() ) {
 		return false;
 	}
@@ -52,7 +52,7 @@ Drops sides that ended up with no face (their plane doesn't touch the volume), t
 way the classic editor tidies a brush after clipping, so the saved brush stays minimal.
 ================
 */
-void Studio_CleanBrush( studioBrush &b ) {
+void Studio_CleanBrush( idStudioBrush &b ) {
 	b.BuildWindings();
 	for ( int i = b.sides.Num() - 1; i >= 0; i-- ) {
 		if ( b.windings[i].GetNumPoints() < 3 ) {
@@ -62,7 +62,7 @@ void Studio_CleanBrush( studioBrush &b ) {
 	b.BuildWindings();
 }
 
-void Studio_BrushPoints( const studioBrush &b, idList<idVec3> &pts ) {
+void Studio_BrushPoints( const idStudioBrush &b, idList<idVec3> &pts ) {
 	pts.Clear();
 	for ( int i = 0; i < b.windings.Num(); i++ ) {
 		const idWinding &w = b.windings[i];
@@ -144,7 +144,7 @@ Scales and shifts the face's texture so it repeats exactly repeatS x repeatT tim
 the face, keeping its rotation. origin is the entity origin (textures use world positions).
 ================
 */
-void Studio_FitTexture( studioBrush &b, int side, float repeatS, float repeatT, const idVec3 &origin ) {
+void Studio_FitTexture( idStudioBrush &b, int side, float repeatS, float repeatT, const idVec3 &origin ) {
 	if ( side < 0 || side >= b.sides.Num() || b.windings[side].GetNumPoints() < 3 ) {
 		return;
 	}
@@ -180,7 +180,7 @@ void Studio_FitTexture( studioBrush &b, int side, float repeatS, float repeatT, 
 }
 
 // keeps a face's texture where it was when its plane changed slightly (vertex edits, clipping caps)
-static void CopyTextureFrom( studioBrushSide_t &dst, const studioBrush *source, const char *fallbackMaterial ) {
+static void CopyTextureFrom( studioBrushSide_t &dst, const idStudioBrush *source, const char *fallbackMaterial ) {
 	int best = -1;
 	float bestDot = -2.0f;
 	if ( source ) {
@@ -211,7 +211,7 @@ static void CopyTextureFrom( studioBrushSide_t &dst, const studioBrush *source, 
 ===============================================================================
 */
 
-bool Studio_BrushFromPoints( const idList<idVec3> &input, const studioBrush *texSource, const char *material, studioBrush &out ) {
+bool Studio_BrushFromPoints( const idList<idVec3> &input, const idStudioBrush *texSource, const char *material, idStudioBrush &out ) {
 	idList<idVec3> pts;
 	for ( int i = 0; i < input.Num(); i++ ) {
 		bool found = false;
@@ -300,7 +300,7 @@ gets capMaterial, or the material of the brush face most like it when capMateria
 Returns false when nothing is left.
 ================
 */
-bool Studio_ClipBrush( const studioBrush &in, const idPlane &plane, bool keepFront, const char *capMaterial, studioBrush &out ) {
+bool Studio_ClipBrush( const idStudioBrush &in, const idPlane &plane, bool keepFront, const char *capMaterial, idStudioBrush &out ) {
 	out = in;
 	studioBrushSide_t cap;
 	// brush planes face outward: keeping the front means the new face looks back along the plane
@@ -315,7 +315,7 @@ bool Studio_ClipBrush( const studioBrush &in, const idPlane &plane, bool keepFro
 }
 
 // true when the brush has volume on both sides of the plane
-bool Studio_BrushCrossesPlane( const studioBrush &b, const idPlane &plane ) {
+bool Studio_BrushCrossesPlane( const idStudioBrush &b, const idPlane &plane ) {
 	bool front = false, back = false;
 	for ( int i = 0; i < b.windings.Num(); i++ ) {
 		const idWinding &w = b.windings[i];
@@ -340,12 +340,12 @@ left at the end is inside the cutter and goes away. Returns false (and no fragme
 the brushes don't overlap, so the target is left alone.
 ================
 */
-bool Studio_SubtractBrush( const studioBrush &target, const studioBrush &cutter, idList<studioBrush> &fragments ) {
+bool Studio_SubtractBrush( const idStudioBrush &target, const idStudioBrush &cutter, idList<idStudioBrush> &fragments ) {
 	fragments.Clear();
 	if ( !target.bounds.IntersectsBounds( cutter.bounds ) ) {
 		return false;
 	}
-	studioBrush rest = target;
+	idStudioBrush rest = target;
 	for ( int i = 0; i < cutter.sides.Num(); i++ ) {
 		const idPlane &p = cutter.sides[i].plane;
 		if ( !Studio_BrushCrossesPlane( rest, p ) ) {
@@ -362,11 +362,11 @@ bool Studio_SubtractBrush( const studioBrush &target, const studioBrush &cutter,
 			}
 			continue;
 		}
-		studioBrush outsidePart;
+		idStudioBrush outsidePart;
 		if ( Studio_ClipBrush( rest, p, true, NULL, outsidePart ) ) {
 			fragments.Append( outsidePart );
 		}
-		studioBrush insidePart;
+		idStudioBrush insidePart;
 		if ( !Studio_ClipBrush( rest, p, false, NULL, insidePart ) ) {
 			fragments.Clear();
 			return false;
@@ -384,7 +384,7 @@ One wall per face, thickness units deep, like the classic editor's hollow. The w
 overlap at the edges, which dmap handles fine.
 ================
 */
-void Studio_HollowBrush( const studioBrush &b, float thickness, idList<studioBrush> &walls ) {
+void Studio_HollowBrush( const idStudioBrush &b, float thickness, idList<idStudioBrush> &walls ) {
 	walls.Clear();
 	for ( int i = 0; i < b.sides.Num(); i++ ) {
 		if ( b.windings[i].GetNumPoints() < 3 ) {
@@ -393,7 +393,7 @@ void Studio_HollowBrush( const studioBrush &b, float thickness, idList<studioBru
 		const idPlane &face = b.sides[i].plane;
 		// keep what lies within thickness of this face: in front of the plane moved inward
 		idPlane inner( face.Normal(), face.Dist() - thickness );
-		studioBrush wall;
+		idStudioBrush wall;
 		if ( Studio_ClipBrush( b, inner, true, NULL, wall ) ) {
 			walls.Append( wall );
 		}
@@ -409,7 +409,7 @@ void Studio_HollowBrush( const studioBrush &b, float thickness, idList<studioBru
 ===============================================================================
 */
 
-bool Studio_MakeShape( studioShape_t shape, const idBounds &bounds, int upAxis, int numSides, const char *material, studioBrush &out ) {
+bool Studio_MakeShape( studioShape_t shape, const idBounds &bounds, int upAxis, int numSides, const char *material, idStudioBrush &out ) {
 	const int ua = upAxis;
 	const int a0 = ( ua + 1 ) % 3;
 	const int a1 = ( ua + 2 ) % 3;
@@ -418,8 +418,8 @@ bool Studio_MakeShape( studioShape_t shape, const idBounds &bounds, int upAxis, 
 	idList<idVec3> pts;
 
 	// a point on the base or top ring, angle in radians, level 0 = bottom, 1 = top
-	#define STUDIO_RING( angle, level, scale ) { idVec3 p_; p_[a0] = c[a0] + idMath::Cos( angle ) * h[a0] * ( scale ); \
-		p_[a1] = c[a1] + idMath::Sin( angle ) * h[a1] * ( scale ); p_[ua] = bounds[ level ][ua]; pts.Append( p_ ); }
+	#define STUDIO_RING( angle, level, scale ) { idVec3 ringPoint; ringPoint[a0] = c[a0] + idMath::Cos( angle ) * h[a0] * ( scale ); \
+		ringPoint[a1] = c[a1] + idMath::Sin( angle ) * h[a1] * ( scale ); ringPoint[ua] = bounds[ level ][ua]; pts.Append( ringPoint ); }
 
 	switch ( shape ) {
 		case SHAPE_BOX: {
@@ -529,7 +529,7 @@ brush as the hull of the result, keeping each face's texture from the most simil
 face. Fails (leaving out untouched) if the result has no volume.
 ================
 */
-bool Studio_MoveBrushPoints( const studioBrush &in, const idList<idVec3> &points, const idVec3 &delta, studioBrush &out ) {
+bool Studio_MoveBrushPoints( const idStudioBrush &in, const idList<idVec3> &points, const idVec3 &delta, idStudioBrush &out ) {
 	idList<idVec3> pts;
 	Studio_BrushPoints( in, pts );
 	bool moved = false;

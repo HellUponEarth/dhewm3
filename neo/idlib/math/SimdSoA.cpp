@@ -46,8 +46,8 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===============================================================================
 */
 
-typedef float			soaF;
-typedef bool			soaM;
+typedef float			soaFloat_t;
+typedef bool			soaMask_t;
 #define SOA_LINKAGE				static
 #define SOA_W					1
 #define SOA_FN( name )			name##_Scalar
@@ -162,7 +162,7 @@ static int SoA_Width( int level ) {
 	return level == idSIMDSoA::LEVEL_AVX2 ? 8 : ( level == idSIMDSoA::LEVEL_SSE41 ? 4 : 1 );
 }
 
-static int SoA_CullBoxesLevel( int level, const idPlane *planes, int numPlanes, const idBoundsSoA &boxes, unsigned char *visible ) {
+static int SoA_CullBoxesLevel( int level, const idPlane *planes, int numPlanes, const boundsSoA_t &boxes, unsigned char *visible ) {
 	assert( numPlanes >= 0 && numPlanes <= 32 );
 	const float *pl = planes[0].ToFloatPtr();	// idPlane is 4 floats: a, b, c, d
 	const int vecEnd = boxes.num - boxes.num % SoA_Width( level );
@@ -175,7 +175,7 @@ static int SoA_CullBoxesLevel( int level, const idPlane *planes, int numPlanes, 
 	return count + CullBoxes_Scalar( pl, numPlanes, boxes, visible, level == idSIMDSoA::LEVEL_SCALAR ? 0 : vecEnd, boxes.num );
 }
 
-static int SoA_CullSpheresLevel( int level, const idPlane *planes, int numPlanes, const idSpheresSoA &s, unsigned char *visible ) {
+static int SoA_CullSpheresLevel( int level, const idPlane *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible ) {
 	const float *pl = planes[0].ToFloatPtr();
 	const int vecEnd = s.num - s.num % SoA_Width( level );
 	int count = 0;
@@ -187,7 +187,7 @@ static int SoA_CullSpheresLevel( int level, const idPlane *planes, int numPlanes
 	return count + CullSpheres_Scalar( pl, numPlanes, s, visible, level == idSIMDSoA::LEVEL_SCALAR ? 0 : vecEnd, s.num );
 }
 
-static int SoA_OBBLevel( int level, const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const idBoundsSoA &boxes, unsigned char *overlap ) {
+static int SoA_OBBLevel( int level, const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const boundsSoA_t &boxes, unsigned char *overlap ) {
 	float obb[27];
 	for ( int k = 0; k < 3; k++ ) {
 		obb[k] = center[k];
@@ -231,15 +231,15 @@ static void SoA_LerpLevel( int level, const float *a, const float *b, float t, f
 	Lerp_Scalar( a, b, t, out, level == idSIMDSoA::LEVEL_SCALAR ? 0 : vecEnd, num );
 }
 
-int idSIMDSoA::CullBoxes( const idPlane *planes, int numPlanes, const idBoundsSoA &boxes, unsigned char *visible ) {
+int idSIMDSoA::CullBoxes( const idPlane *planes, int numPlanes, const boundsSoA_t &boxes, unsigned char *visible ) {
 	return SoA_CullBoxesLevel( GetLevel(), planes, numPlanes, boxes, visible );
 }
 
-int idSIMDSoA::CullSpheres( const idPlane *planes, int numPlanes, const idSpheresSoA &spheres, unsigned char *visible ) {
+int idSIMDSoA::CullSpheres( const idPlane *planes, int numPlanes, const spheresSoA_t &spheres, unsigned char *visible ) {
 	return SoA_CullSpheresLevel( GetLevel(), planes, numPlanes, spheres, visible );
 }
 
-int idSIMDSoA::OBBOverlapsBoxes( const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const idBoundsSoA &boxes, unsigned char *overlap ) {
+int idSIMDSoA::OBBOverlapsBoxes( const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const boundsSoA_t &boxes, unsigned char *overlap ) {
 	return SoA_OBBLevel( GetLevel(), center, axis, extents, boxes, overlap );
 }
 
@@ -281,8 +281,8 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 		mxx[i] = mnx[i] + rnd.RandomFloat() * 256.0f; mxy[i] = mny[i] + rnd.RandomFloat() * 256.0f; mxz[i] = mnz[i] + rnd.RandomFloat() * 256.0f;
 		rad[i] = rnd.RandomFloat() * 128.0f;
 	}
-	idBoundsSoA boxes = { mnx, mny, mnz, mxx, mxy, mxz, num };
-	idSpheresSoA spheres = { mnx, mny, mnz, rad, num };
+	boundsSoA_t boxes = { mnx, mny, mnz, mxx, mxy, mxz, num };
+	spheresSoA_t spheres = { mnx, mny, mnz, rad, num };
 
 	// a frustum like box of 6 outward facing planes, slightly rotated
 	idPlane planes[6];

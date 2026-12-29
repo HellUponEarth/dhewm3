@@ -24,11 +24,11 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "renderer/Model_local.h"
 #include "renderer/ModelManager.h"
 
-studioScene::studioScene( void ) {
+idStudioScene::idStudioScene( void ) {
 	world = NULL;
 }
 
-void studioScene::Init( void ) {
+void idStudioScene::Init( void ) {
 	if ( world ) {
 		return;
 	}
@@ -37,7 +37,7 @@ void studioScene::Init( void ) {
 	world->InitFromMap( NULL );
 }
 
-void studioScene::FreeEntity( studioEntity *ent ) {
+void idStudioScene::FreeEntity( idStudioEntity *ent ) {
 	if ( world ) {
 		if ( ent->renderEntity >= 0 ) {
 			world->FreeEntityDef( ent->renderEntity );
@@ -56,13 +56,13 @@ void studioScene::FreeEntity( studioEntity *ent ) {
 	ent->renderDirty = true;
 }
 
-void studioScene::FreeAll( studioDoc &doc ) {
+void idStudioScene::FreeAll( idStudioDoc &doc ) {
 	for ( int i = 0; i < doc.entities.Num(); i++ ) {
 		FreeEntity( doc.entities[i] );
 	}
 }
 
-void studioScene::Shutdown( void ) {
+void idStudioScene::Shutdown( void ) {
 	if ( world ) {
 		renderSystem->FreeRenderWorld( world );
 		world = NULL;
@@ -71,13 +71,13 @@ void studioScene::Shutdown( void ) {
 
 /*
 ================
-studioScene::UpdateEntityDisplay
+idStudioScene::UpdateEntityDisplay
 
 Editor-only display info: the entityDef's editor_color / editor_mins / editor_maxs,
 the same keys Radiant uses, so every game and mod's defs show up sensibly.
 ================
 */
-void studioScene::UpdateEntityDisplay( studioEntity *ent ) {
+void idStudioScene::UpdateEntityDisplay( idStudioEntity *ent ) {
 	const idDict *def = gameEdit ? gameEdit->FindEntityDefDict( ent->ClassName(), false ) : NULL;
 
 	idVec3 color( 0.4f, 0.8f, 1.0f );
@@ -121,7 +121,7 @@ void studioScene::UpdateEntityDisplay( studioEntity *ent ) {
 
 /*
 ================
-studioScene::BuildBrushModel
+idStudioScene::BuildBrushModel
 
 One render model per entity with one surface per material, built from the brush
 windings and patch tessellation exactly like dmap does (texture vectors from the
@@ -135,7 +135,7 @@ struct studioMatSurf_t {
 	idList<glIndex_t>	indexes;
 };
 
-idRenderModel *studioScene::BuildBrushModel( studioEntity *ent ) {
+idRenderModel *idStudioScene::BuildBrushModel( idStudioEntity *ent ) {
 	typedef studioMatSurf_t matSurf_t;
 	idList<matSurf_t> surfs;
 	surfs.SetGranularity( 256 );	// growing copies every surface's lists
@@ -146,12 +146,12 @@ idRenderModel *studioScene::BuildBrushModel( studioEntity *ent ) {
 	// a level's world surfaces reach many thousands of vertexes, and
 	// idList's default growth of 16 copied them over and over while they were filled
 	#define STUDIO_SURF_FOR( mat, out ) { out = NULL; \
-		for ( int s_ = 0; s_ < surfs.Num(); s_++ ) { if ( surfs[s_].material == mat ) { out = &surfs[s_]; break; } } \
+		for ( int surfIndex = 0; surfIndex < surfs.Num(); surfIndex++ ) { if ( surfs[surfIndex].material == mat ) { out = &surfs[surfIndex]; break; } } \
 		if ( !out ) { out = &surfs.Alloc(); out->material = mat; \
 			out->verts.SetGranularity( 1024 ); out->indexes.SetGranularity( 1536 ); } }
 
 	for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
-		studioBrush &brush = ent->data.brushes[b];
+		idStudioBrush &brush = ent->data.brushes[b];
 		if ( !brush.windings.Num() ) {
 			brush.BuildWindings();
 		}
@@ -254,10 +254,10 @@ idRenderModel *studioScene::BuildBrushModel( studioEntity *ent ) {
 
 /*
 ================
-studioScene::BuildEntity
+idStudioScene::BuildEntity
 ================
 */
-void studioScene::BuildEntity( studioEntity *ent, bool visible, bool allowModel ) {
+void idStudioScene::BuildEntity( idStudioEntity *ent, bool visible, bool allowModel ) {
 	// the old handles always go; the model only when the geometry changed
 	if ( ent->renderEntity >= 0 ) {
 		world->FreeEntityDef( ent->renderEntity );
@@ -384,11 +384,11 @@ void studioScene::BuildEntity( studioEntity *ent, bool visible, bool allowModel 
 
 /*
 ================
-studioScene::Sync
+idStudioScene::Sync
 ================
 */
 // returns the dirty entities left once deadlineMs has passed
-int studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadlineMs ) {
+int idStudioScene::Sync( idStudioDoc &doc, const idStrList &hiddenLayers, int deadlineMs ) {
 	if ( !world ) {
 		return 0;
 	}
@@ -402,7 +402,7 @@ int studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadli
 	const int savedEditors = com_editors;
 	com_editors |= EDITOR_GUI | EDITOR_AAS;	// AAS: parsing an entityDef doesn't precache all of its media
 	for ( int i = 0; i < doc.entities.Num(); i++ ) {
-		studioEntity *ent = doc.entities[i];
+		idStudioEntity *ent = doc.entities[i];
 		const bool visible = hiddenLayers.FindIndex( ent->Layer() ) < 0;
 		if ( ent->renderDirty || ent->geometryDirty || visible != ent->shown ) {
 			// once the frame's time is used up, the rest waits for the
@@ -459,7 +459,7 @@ static int StudioLightDistanceCompare( const void *a, const void *b ) {
 	return da < db ? -1 : ( da > db ? 1 : 0 );
 }
 
-void studioScene::ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, const idMat3 &viewAxis, float fovX, float fovY,
+void idStudioScene::ApplyLightBudget( idStudioDoc &doc, const idVec3 &viewOrg, const idMat3 &viewAxis, float fovX, float fovY,
 								float maxRange, int maxLights, int maxShadowLights ) {
 	if ( !world ) {
 		return;
@@ -479,7 +479,7 @@ void studioScene::ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, const
 	idList<idVec2> order;
 	order.SetGranularity( 256 );
 	for ( int i = 0; i < doc.entities.Num(); i++ ) {
-		const studioEntity *ent = doc.entities[i];
+		const idStudioEntity *ent = doc.entities[i];
 		if ( !ent->lightWanted ) {
 			continue;
 		}
@@ -517,7 +517,7 @@ void studioScene::ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, const
 		qsort( order.Ptr(), order.Num(), sizeof( idVec2 ), StudioLightDistanceCompare );
 	}
 	for ( int rank = 0; rank < order.Num(); rank++ ) {
-		studioEntity *ent = doc.entities[ idMath::Ftoi( order[rank].y ) ];
+		idStudioEntity *ent = doc.entities[ idMath::Ftoi( order[rank].y ) ];
 		const bool culled = ( maxLights > 0 && rank >= maxLights ) || order[rank].x == idMath::INFINITY;
 		const bool shadowsCut = maxShadowLights > 0 && rank >= maxShadowLights;
 		if ( culled ) {
@@ -542,20 +542,20 @@ void studioScene::ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, const
 
 /*
 ================
-studioScene::TraceModels
+idStudioScene::TraceModels
 
 Precise picking against what is drawn (brush models, static models, posed md5s).
 renderEntity_t::entityNum carries the editor uid.
 ================
 */
-studioEntity *studioScene::TraceModels( studioDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const {
+idStudioEntity *idStudioScene::TraceModels( idStudioDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const {
 	fraction = 1.0f;
 	if ( !world ) {
 		return NULL;
 	}
-	studioEntity *best = NULL;
+	idStudioEntity *best = NULL;
 	for ( int i = 0; i < doc.entities.Num(); i++ ) {
-		studioEntity *ent = doc.entities[i];
+		idStudioEntity *ent = doc.entities[i];
 		if ( ent->renderEntity < 0 || !ent->shown ) {
 			continue;
 		}

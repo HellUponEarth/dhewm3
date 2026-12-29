@@ -880,7 +880,7 @@ static ID_INLINE unsigned int VT_Key( int index, int level, int x, int y ) {
 	return ( (unsigned int)index << 28 ) | ( (unsigned int)level << 24 ) | ( (unsigned int)y << 12 ) | (unsigned int)x;
 }
 
-static void VT_Request( int index, int level, int x, int y ) {
+static void VT_Request_r( int index, int level, int x, int y ) {
 	idVTFile *vtf = vt.textures[index];
 	if ( !vtf || level >= vtf->header.numLevels ) {
 		return;
@@ -911,7 +911,7 @@ static void VT_Request( int index, int level, int x, int y ) {
 
 	// the trilinear blend also samples the next coarser level
 	if ( level + 1 < vtf->header.numLevels ) {
-		VT_Request( index, level + 1, x >> 1, y >> 1 );
+		VT_Request_r( index, level + 1, x >> 1, y >> 1 );
 	}
 }
 
@@ -942,7 +942,7 @@ static void VT_AnalyzeFeedback( const byte *pixels, int w, int h ) {
 		const int x = p[0] | ( ( p[2] & 15 ) << 8 );
 		const int y = p[1] | ( ( p[2] >> 4 ) << 8 );
 		if ( index < VT_MAX_TEXTURES ) {
-			VT_Request( index, level, x, y );
+			VT_Request_r( index, level, x, y );
 		}
 	}
 

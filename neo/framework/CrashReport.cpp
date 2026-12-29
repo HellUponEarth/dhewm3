@@ -221,7 +221,7 @@ void CrashReport_Log( const char *text ) {
 		return;
 	}
 	// each writer owns the bytes it reserved, no lock is needed
-	const unsigned int start = (unsigned int)idAtomic_Add( (idAtomicInt_t *)&s->logPos, len );
+	const unsigned int start = (unsigned int)ATOMIC_ADD( (idAtomicInt_t *)&s->logPos, len );
 	const unsigned int at = start & ( CRASH_LOG_SIZE - 1 );
 	const int first = Min( len, CRASH_LOG_SIZE - (int)at );
 	memcpy( s->log + at, text, first );
@@ -230,7 +230,7 @@ void CrashReport_Log( const char *text ) {
 }
 
 static void CrashReport_Recent( char list[][128], volatile int *count, const char *text ) {
-	const unsigned int slot = (unsigned int)idAtomic_Add( (idAtomicInt_t *)count, 1 ) % CRASH_NUM_RECENT;
+	const unsigned int slot = (unsigned int)ATOMIC_ADD( (idAtomicInt_t *)count, 1 ) % CRASH_NUM_RECENT;
 	idStr::Copynz( list[slot], text, 128 );
 }
 
@@ -315,14 +315,14 @@ void CrashReport_Shot( const unsigned char *rgba, int rowPitch, int width, int h
 		return;
 	}
 	crashShot_t &shot = crs->shots[(unsigned int)crs->shotCount % CRASH_NUM_SHOTS];
-	idAtomic_Add( (idAtomicInt_t *)&shot.sequence, 1 );
+	ATOMIC_ADD( (idAtomicInt_t *)&shot.sequence, 1 );
 	shot.time = Sys_CrashTime();
 	shot.width = width;
 	shot.height = height;
 	for ( int y = 0; y < height; y++ ) {
 		memcpy( shot.rgba + y * width * 4, rgba + y * rowPitch, width * 4 );
 	}
-	idAtomic_Add( (idAtomicInt_t *)&shot.sequence, 1 );
+	ATOMIC_ADD( (idAtomicInt_t *)&shot.sequence, 1 );
 	crs->shotCount = crs->shotCount + 1;
 }
 

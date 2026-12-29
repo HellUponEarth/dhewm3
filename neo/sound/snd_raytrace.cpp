@@ -109,8 +109,8 @@ void idSoundTracer::StartThread( void ) {
 	quit = busy = false;
 #if RT_HAVE_THREADS
 	lock = SDL_CreateMutex();
-	wake = SdlCondCreate();
-	done = SdlCondCreate();
+	wake = SDL_COND_CREATE();
+	done = SDL_COND_CREATE();
 	if ( lock && wake && done ) {
 		thread = SDL_CreateThread( ThreadMain, "soundTracer", this );
 	}
@@ -129,16 +129,16 @@ void idSoundTracer::StopThread( void ) {
 	if ( thread ) {
 		RT_LOCK();
 		quit = true;
-		SdlCondBroadcast( (sdlCond_t *)wake );
+		SDL_COND_BROADCAST( (sdlCond_t *)wake );
 		RT_UNLOCK();
 		SDL_WaitThread( (SDL_Thread *)thread, NULL );
 		thread = NULL;
 	}
 	if ( wake ) {
-		SdlCondDestroy( (sdlCond_t *)wake );
+		SDL_COND_DESTROY( (sdlCond_t *)wake );
 	}
 	if ( done ) {
-		SdlCondDestroy( (sdlCond_t *)done );
+		SDL_COND_DESTROY( (sdlCond_t *)done );
 	}
 	if ( lock ) {
 		SDL_DestroyMutex( (sdlMutex_t *)lock );
@@ -154,7 +154,7 @@ int idSoundTracer::ThreadMain( void *data ) {
 	SDL_LockMutex( (sdlMutex_t *)self->lock );
 	while ( 1 ) {
 		while ( !self->busy && !self->quit ) {
-			SdlCondWait( (sdlCond_t *)self->wake, (sdlMutex_t *)self->lock );
+			SDL_COND_WAIT( (sdlCond_t *)self->wake, (sdlMutex_t *)self->lock );
 		}
 		if ( self->quit ) {
 			break;
@@ -163,7 +163,7 @@ int idSoundTracer::ThreadMain( void *data ) {
 		self->RunUpdate();
 		SDL_LockMutex( (sdlMutex_t *)self->lock );
 		self->busy = false;
-		SdlCondBroadcast( (sdlCond_t *)self->done );
+		SDL_COND_BROADCAST( (sdlCond_t *)self->done );
 	}
 	SDL_UnlockMutex( (sdlMutex_t *)self->lock );
 #endif
@@ -187,7 +187,7 @@ void idSoundTracer::WaitUntilIdle( void ) {
 	if ( thread ) {
 		RT_LOCK();
 		while ( busy ) {
-			SdlCondWait( (sdlCond_t *)done, (sdlMutex_t *)lock );
+			SDL_COND_WAIT( (sdlCond_t *)done, (sdlMutex_t *)lock );
 		}
 		RT_UNLOCK();
 	}
@@ -689,7 +689,7 @@ void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 	if ( thread ) {
 		RT_LOCK();
 		busy = true;
-		SdlCondBroadcast( (sdlCond_t *)wake );
+		SDL_COND_BROADCAST( (sdlCond_t *)wake );
 		RT_UNLOCK();
 		return;
 	}

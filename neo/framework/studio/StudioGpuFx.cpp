@@ -117,9 +117,9 @@ struct gpuFxTest_t {
 	int				burnStart;		// com_frameTime the burn was lit
 };
 
-class studioGpuFx {
+class idStudioGpuFx {
 public:
-					studioGpuFx( void );
+					idStudioGpuFx( void );
 
 	bool			snapshotTaken;
 	idStrList		snapshotNames;
@@ -137,9 +137,9 @@ public:
 	bool			loopBurn;
 };
 
-static studioGpuFx *gfx = NULL;
+static idStudioGpuFx *gfx = NULL;
 
-studioGpuFx::studioGpuFx( void ) {
+idStudioGpuFx::idStudioGpuFx( void ) {
 	snapshotTaken = false;
 	monsterSelected = 0;
 	sparkSelected = 0;
@@ -153,7 +153,7 @@ studioGpuFx::studioGpuFx( void ) {
 
 static void EnsureGpuFx( void ) {
 	if ( !gfx ) {
-		gfx = new studioGpuFx;
+		gfx = new idStudioGpuFx;
 	}
 }
 

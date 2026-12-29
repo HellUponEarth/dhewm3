@@ -153,13 +153,13 @@ typedef struct {
 	const void *	indexes;
 } vkGeometryKey_t;
 
-struct vkGeometryKeyHash {
+struct vkGeometryKeyHash_t {
 	size_t operator()( const vkGeometryKey_t &k ) const {
 		return std::hash<const void *>()( k.vertexes ) ^ ( std::hash<const void *>()( k.indexes ) * 31 );
 	}
 };
 
-struct vkGeometryKeyEqual {
+struct vkGeometryKeyEqual_t {
 	bool operator()( const vkGeometryKey_t &a, const vkGeometryKey_t &b ) const {
 		return a.vertexes == b.vertexes && a.indexes == b.indexes;
 	}
@@ -212,7 +212,7 @@ static struct {
 	std::unordered_map<uint64_t, vkTargetFramebuffer_t> copyTargets;
 
 	// per frame geometry of the surfaces, keyed by the vertex cache blocks of vertexes and indexes
-	std::unordered_map<vkGeometryKey_t, vkGeometry_t, vkGeometryKeyHash, vkGeometryKeyEqual> geometry;
+	std::unordered_map<vkGeometryKey_t, vkGeometry_t, vkGeometryKeyHash_t, vkGeometryKeyEqual_t> geometry;
 	uint64_t						geometrySerial;
 
 	// current view

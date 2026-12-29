@@ -1083,12 +1083,12 @@ static idAtomicPtr_t mem_heapLock;
 class idScopedHeapLock {
 public:
 	idScopedHeapLock() {
-		while ( !idAtomic_CASPtr( &mem_heapLock, NULL, (void *)&mem_heapLock ) ) {
-			idAtomic_Pause();
+		while ( !Atomic_CompareExchangePtr( &mem_heapLock, NULL, (void *)&mem_heapLock ) ) {
+			ATOMIC_PAUSE();
 		}
 	}
 	~idScopedHeapLock() {
-		idAtomic_SetPtr( &mem_heapLock, NULL );
+		ATOMIC_SET_PTR( &mem_heapLock, NULL );
 	}
 };
 // End of Code Modification - Render Thread

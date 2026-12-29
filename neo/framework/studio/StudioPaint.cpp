@@ -24,19 +24,19 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 static const int STUDIO_PAINT_UNDO_STEPS = 16;	// whole volume copies: at most 16 x 8 MB
 
-studioPaint::studioPaint( void ) {
+idStudioPaint::idStudioPaint( void ) {
 	modified = false;
 	Clear();
 }
 
-float studioPaint::CellSize( void ) const {
+float idStudioPaint::CellSize( void ) const {
 	if ( !HasVolume() ) {
 		return 0.0f;
 	}
 	return ( vol.bounds[1].x - vol.bounds[0].x ) / vol.size[0];
 }
 
-void studioPaint::Clear( void ) {
+void idStudioPaint::Clear( void ) {
 	vol.bounds.Zero();
 	vol.size[0] = vol.size[1] = vol.size[2] = 0;
 	vol.texels.Clear();
@@ -44,12 +44,12 @@ void studioPaint::Clear( void ) {
 
 /*
 ================
-studioPaint::Create
+idStudioPaint::Create
 
 Cubic cells snapped to the cell grid, so a refit with the same cell size lines up with the old one.
 ================
 */
-void studioPaint::Create( const idBounds &area, float cellSize ) {
+void idStudioPaint::Create( const idBounds &area, float cellSize ) {
 	Clear();
 	if ( area.IsCleared() ) {
 		return;
@@ -75,12 +75,12 @@ void studioPaint::Create( const idBounds &area, float cellSize ) {
 
 /*
 ================
-studioPaint::Fit
+idStudioPaint::Fit
 
 Resamples the old cells (nearest) into a new area; cells outside the old one start unpainted.
 ================
 */
-void studioPaint::Fit( const idBounds &area, float cellSize ) {
+void idStudioPaint::Fit( const idBounds &area, float cellSize ) {
 	const blendPaintVolume_t old = vol;
 	Create( area, cellSize );
 	if ( !HasVolume() || old.texels.Num() == 0 ) {
@@ -108,7 +108,7 @@ void studioPaint::Fit( const idBounds &area, float cellSize ) {
 	modified = true;
 }
 
-bool studioPaint::Load( const char *mapName ) {
+bool idStudioPaint::Load( const char *mapName ) {
 	Clear();
 	ClearUndo();
 	modified = false;
@@ -123,7 +123,7 @@ bool studioPaint::Load( const char *mapName ) {
 	return true;
 }
 
-bool studioPaint::Save( const char *mapName ) {
+bool idStudioPaint::Save( const char *mapName ) {
 	const idStr fileName = R_BlendLayers_FileForMap( idStr( "maps/" ) + mapName );
 	if ( !HasVolume() ) {
 		// a cleared painting must not come back from an older file next to the map
@@ -143,13 +143,13 @@ bool studioPaint::Save( const char *mapName ) {
 
 /*
 ================
-studioPaint::ApplyCell
+idStudioPaint::ApplyCell
 
 Layers stack in order (layer 2 is drawn over layer 1, layer 3 over both), so painting a layer also
 takes the layers above it away where it lands; otherwise they would keep hiding it.
 ================
 */
-void studioPaint::ApplyCell( byte *cell, float amount, studioPaintChannel_t channel, bool erase ) const {
+void idStudioPaint::ApplyCell( byte *cell, float amount, studioPaintChannel_t channel, bool erase ) const {
 	bool touched[4] = { false, false, false, false };
 	float target[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	if ( channel == PAINT_BASE ) {
@@ -178,7 +178,7 @@ void studioPaint::ApplyCell( byte *cell, float amount, studioPaintChannel_t chan
 	}
 }
 
-bool studioPaint::Dab( const idVec3 &center, float radius, float strength, float hardness,
+bool idStudioPaint::Dab( const idVec3 &center, float radius, float strength, float hardness,
 						studioPaintChannel_t channel, bool erase, int mins[3], int maxs[3] ) {
 	if ( !HasVolume() || radius <= 0.0f || strength <= 0.0f ) {
 		return false;
@@ -227,14 +227,14 @@ bool studioPaint::Dab( const idVec3 &center, float radius, float strength, float
 	return any;
 }
 
-void studioPaint::Fill( studioPaintChannel_t channel, bool erase ) {
+void idStudioPaint::Fill( studioPaintChannel_t channel, bool erase ) {
 	for ( int i = 0; i < vol.texels.Num(); i += 4 ) {
 		ApplyCell( vol.texels.Ptr() + i, 1.0f, channel, erase );
 	}
 	modified = true;
 }
 
-void studioPaint::PushUndo( void ) {
+void idStudioPaint::PushUndo( void ) {
 	redo.Clear();
 	if ( undo.Num() >= STUDIO_PAINT_UNDO_STEPS ) {
 		undo.RemoveIndex( 0 );
@@ -242,7 +242,7 @@ void studioPaint::PushUndo( void ) {
 	undo.Append( vol );
 }
 
-bool studioPaint::Undo( void ) {
+bool idStudioPaint::Undo( void ) {
 	if ( !undo.Num() ) {
 		return false;
 	}
@@ -253,7 +253,7 @@ bool studioPaint::Undo( void ) {
 	return true;
 }
 
-bool studioPaint::Redo( void ) {
+bool idStudioPaint::Redo( void ) {
 	if ( !redo.Num() ) {
 		return false;
 	}
@@ -264,7 +264,7 @@ bool studioPaint::Redo( void ) {
 	return true;
 }
 
-void studioPaint::ClearUndo( void ) {
+void idStudioPaint::ClearUndo( void ) {
 	undo.Clear();
 	redo.Clear();
 }

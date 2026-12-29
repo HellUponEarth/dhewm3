@@ -77,7 +77,7 @@ void Com_LatchGameProfile( void ) {
 	}
 }
 
-const gameProfileInfo_t &Com_GameProfileInfo( gameProfile_t profile ) {
+const gameProfileInfo_t &Com_GameProfileInfoFor( gameProfile_t profile ) {
 	if ( profile < 0 || profile >= GAMEPROFILE_COUNT ) {
 		profile = GAMEPROFILE_DOOM3;
 	}
@@ -85,7 +85,7 @@ const gameProfileInfo_t &Com_GameProfileInfo( gameProfile_t profile ) {
 }
 
 const gameProfileInfo_t &Com_GameProfileInfo( void ) {
-	return Com_GameProfileInfo( Com_GameProfile() );
+	return Com_GameProfileInfoFor( Com_GameProfile() );
 }
 
 const char *Com_GameBaseDir( void ) {

@@ -188,9 +188,9 @@ enum matEdPending_t {
 	PENDING_COPY
 };
 
-class studioMaterialEditor {
+class idStudioMaterialEditor {
 public:
-						studioMaterialEditor( void );
+						idStudioMaterialEditor( void );
 
 	bool				open;
 	bool				focused;
@@ -215,7 +215,7 @@ public:
 	idStrList			redo;
 
 	// preview
-	studioPreview		preview;
+	idStudioPreview		preview;
 	idRenderModel *		shapes[ MATED_SHAPE_COUNT ];
 	idRenderModel *		previewModel;	// the shape the preview entity shows
 	float				shapeTiles[ MATED_SHAPE_COUNT ];
@@ -245,9 +245,9 @@ public:
 	idStr				imageKeyword;
 };
 
-static studioMaterialEditor *me = NULL;
+static idStudioMaterialEditor *me = NULL;
 
-studioMaterialEditor::studioMaterialEditor( void ) : preview( "_studioMaterialPreview" ) {
+idStudioMaterialEditor::idStudioMaterialEditor( void ) : preview( "_studioMaterialPreview" ) {
 	open = focused = false;
 	formStale = true;
 	selectedStage = 0;
@@ -333,14 +333,14 @@ static bool IsFormKeyword( const idStr &line ) {
 
 /*
 ================
-matEdParser
+idStudioMaterialParser
 
 Splits material text into statements by line and by braces, outside comments and quotes, the
 way the material parser reads it for every material written one statement per line. A line that
 holds several statements stays together as one option line, so nothing is lost either way.
 ================
 */
-class matEdParser {
+class idStudioMaterialParser {
 public:
 	idStrList *			keywords;
 	idStr *				otherKeywords;
@@ -368,7 +368,7 @@ static bool SingleValue( const idStr &rest, bool isBlend ) {
 	return true;
 }
 
-void matEdParser::Statement( const idStr &raw ) {
+void idStudioMaterialParser::Statement( const idStr &raw ) {
 	const idStr line = TrimText( raw );
 	if ( !line.Length() ) {
 		return;
@@ -400,7 +400,7 @@ void matEdParser::Statement( const idStr &raw ) {
 	}
 }
 
-void matEdParser::Open( void ) {
+void idStudioMaterialParser::Open( void ) {
 	depth++;
 	if ( depth == 1 ) {
 		matEdStage_t &s = stages->Alloc();
@@ -411,7 +411,7 @@ void matEdParser::Open( void ) {
 	}
 }
 
-void matEdParser::Close( void ) {
+void idStudioMaterialParser::Close( void ) {
 	if ( depth >= 2 ) {
 		(*stages)[ stage ].options += "}\n";
 	}
@@ -420,7 +420,7 @@ void matEdParser::Close( void ) {
 	}
 }
 
-void matEdParser::Parse( const char *text ) {
+void idStudioMaterialParser::Parse( const char *text ) {
 	keywords->Clear();
 	otherKeywords->Clear();
 	stages->Clear();
@@ -547,7 +547,7 @@ static idStr WriteBody( void ) {
 }
 
 static void ParseForm( void ) {
-	matEdParser parser;
+	idStudioMaterialParser parser;
 	parser.keywords = &me->keywords;
 	parser.otherKeywords = &me->otherKeywords;
 	parser.stages = &me->stages;
@@ -1701,7 +1701,7 @@ static void DrawPreviewPanel( float width ) {
 
 static void EnsureEditor( void ) {
 	if ( !me ) {
-		me = new studioMaterialEditor;
+		me = new idStudioMaterialEditor;
 		NewFromTemplate( 0 );
 	}
 }

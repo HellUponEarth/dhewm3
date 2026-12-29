@@ -55,19 +55,19 @@ If you have questions concerning this license or the applicable additional terms
 #if SDL_VERSION_ATLEAST( 3, 0, 0 )
 typedef SDL_Mutex		sdlMutex_t;
 typedef SDL_Condition	sdlCond_t;
-#define SdlCondCreate		SDL_CreateCondition
-#define SdlCondDestroy		SDL_DestroyCondition
-#define SdlCondWait			SDL_WaitCondition
-#define SdlCondBroadcast	SDL_BroadcastCondition
-#define SdlCondSignal		SDL_SignalCondition
+#define SDL_COND_CREATE		SDL_CreateCondition
+#define SDL_COND_DESTROY		SDL_DestroyCondition
+#define SDL_COND_WAIT			SDL_WaitCondition
+#define SDL_COND_BROADCAST	SDL_BroadcastCondition
+#define SDL_COND_SIGNAL		SDL_SignalCondition
 #else
 typedef SDL_mutex		sdlMutex_t;
 typedef SDL_cond		sdlCond_t;
-#define SdlCondCreate		SDL_CreateCond
-#define SdlCondDestroy		SDL_DestroyCond
-#define SdlCondWait			SDL_CondWait
-#define SdlCondBroadcast	SDL_CondBroadcast
-#define SdlCondSignal		SDL_CondSignal
+#define SDL_COND_CREATE		SDL_CreateCond
+#define SDL_COND_DESTROY		SDL_DestroyCond
+#define SDL_COND_WAIT			SDL_CondWait
+#define SDL_COND_BROADCAST	SDL_CondBroadcast
+#define SDL_COND_SIGNAL		SDL_CondSignal
 #endif
 
 inline SDL_Thread *Sdl_CreateThread( int ( SDLCALL *func )( void * ), const char *name, void *data, size_t stackSize ) {

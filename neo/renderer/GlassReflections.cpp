@@ -206,10 +206,10 @@ During the level load, so that the images that the level keeps include it and th
 The picture isn't part of the engine: without the file nothing is loaded, and no default image shows up on the glass.
 ==================
 */
-static idImage *r_glassDirtImage = NULL;
+static idImage *glassDirtImage = NULL;
 
 void R_LoadGlassDirt( void ) {
-	r_glassDirtImage = NULL;
+	glassDirtImage = NULL;
 	idStr name = r_vkGlassDirtTexture.GetString();
 	if ( name.IsEmpty() || !r_vkGlassReflections.GetBool() || !r_vkGlassDetail.GetBool() ) {
 		return;
@@ -219,11 +219,11 @@ void R_LoadGlassDirt( void ) {
 		return;
 	}
 	// uncompressed: the faint dirt would show the blocks
-	r_glassDirtImage = globalImages->ImageFromFile( name, TF_DEFAULT, false, TR_REPEAT, TD_HIGH_QUALITY );
+	glassDirtImage = globalImages->ImageFromFile( name, TF_DEFAULT, false, TR_REPEAT, TD_HIGH_QUALITY );
 }
 
 idImage *R_GlassDirtImage( void ) {
-	return r_glassDirtImage && !r_glassDirtImage->defaulted ? r_glassDirtImage : NULL;
+	return glassDirtImage && !glassDirtImage->defaulted ? glassDirtImage : NULL;
 }
 
 /*
@@ -255,18 +255,18 @@ static const int SCREEN_GLOWS = 256;	// a level has a few dozen; when two share 
 static struct screenGlow_t {
 	const idUserInterface *	gui;
 	idVec3					color;
-} r_screenGlows[SCREEN_GLOWS];
+} screenGlows[SCREEN_GLOWS];
 
 static screenGlow_t &R_ScreenGlowSlot( const idUserInterface *gui ) {
 	const uintptr_t key = (uintptr_t)gui;
-	return r_screenGlows[ ( ( key >> 4 ) ^ ( key >> 12 ) ) & ( SCREEN_GLOWS - 1 ) ];
+	return screenGlows[ ( ( key >> 4 ) ^ ( key >> 12 ) ) & ( SCREEN_GLOWS - 1 ) ];
 }
 
-static int r_screenColorAsked = -1000;	// frame in which a light last asked for a screen's colour
+static int screenColorAsked = -1000;	// frame in which a light last asked for a screen's colour
 
 void R_NoteScreenGlow( const idUserInterface *gui ) {
 	const bool lightsRoom = r_vkScreenGlow.GetFloat() > 0.0f && r_vkGI.GetBool() && r_vkGIMode.GetInteger() > 0;
-	if ( !lightsRoom && tr.frameCount - r_screenColorAsked > 60 ) {
+	if ( !lightsRoom && tr.frameCount - screenColorAsked > 60 ) {
 		return;
 	}
 	screenGlow_t &glow = R_ScreenGlowSlot( gui );
@@ -293,7 +293,7 @@ static bool R_ScreenGlow( const renderEntity_t &parms, const idMaterial *shader,
 }
 
 static bool R_GetScreenColor( const idUserInterface *gui, idVec3 &color ) {
-	r_screenColorAsked = tr.frameCount;
+	screenColorAsked = tr.frameCount;
 	const screenGlow_t &glow = R_ScreenGlowSlot( gui );
 	if ( !gui || glow.gui != gui ) {
 		return false;

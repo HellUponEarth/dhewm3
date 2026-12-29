@@ -68,7 +68,7 @@ class idAFBody;
 class idAFTree;
 class idPhysics_AF;
 // Code Modification - Jolt Ragdolls
-struct idJoltFigure;
+struct joltFigure_t;
 struct joltFigureJoint_t;
 // End of Code Modification - Jolt Ragdolls
 
@@ -1070,7 +1070,7 @@ private:
 	void					ApplyMuscles( float timeStep );
 	// End of Code Modification - Ragdoll Tension
 	// Code Modification - Jolt Ragdolls
-	idJoltFigure *			joltFigure;						// NULL: simulated by the code below
+	joltFigure_t *			joltFigure;						// NULL: simulated by the code below
 	bool					JoltFindJoints( idList<joltFigureJoint_t> &joints ) const;
 	bool					JoltFits( const idList<joltFigureJoint_t> &joints ) const;
 	bool					JoltCreate( const idList<joltFigureJoint_t> &joints, float seconds );

@@ -130,12 +130,12 @@ public:
 					~idFixedList( void ) { Shutdown(); }
 
 	// allocates room for exactly 'capacity' elements; call again to resize (drops the contents)
-	void			Init( int capacity_, memTag_t tag_ = MEMTAG_FIXED_LISTS ) {
+	void			Init( int newCapacity, memTag_t newTag = MEMTAG_FIXED_LISTS ) {
 		Shutdown();
-		tag = tag_;
-		if ( capacity_ > 0 ) {
-			list = (T *)Mem_AllocTagged( sizeof( T ) * capacity_, tag, sizeof( T ) >= 16 ? 16 : 8 );
-			capacity = list ? capacity_ : 0;
+		tag = newTag;
+		if ( newCapacity > 0 ) {
+			list = (T *)Mem_AllocTagged( sizeof( T ) * newCapacity, tag, sizeof( T ) >= 16 ? 16 : 8 );
+			capacity = list ? newCapacity : 0;
 		}
 	}
 	void			Shutdown( void ) {

@@ -146,7 +146,7 @@ static int SDLCALL R_RenderThread_Main( void * ) {
 	SDL_LockMutex( rt.lock );
 	for ( ;; ) {
 		while ( !rt.quit && !( rt.pending && rt.handed ) ) {
-			SdlCondWait( rt.wake, rt.lock );
+			SDL_COND_WAIT( rt.wake, rt.lock );
 		}
 		if ( rt.quit ) {
 			break;
@@ -165,7 +165,7 @@ static int SDLCALL R_RenderThread_Main( void * ) {
 
 		SDL_LockMutex( rt.lock );
 		rt.running = false;
-		SdlCondBroadcast( rt.done );
+		SDL_COND_BROADCAST( rt.done );
 	}
 	SDL_UnlockMutex( rt.lock );
 	return 0;
@@ -178,8 +178,8 @@ static bool R_RenderThread_Start( void ) {
 		return true;
 	}
 	rt.lock = SDL_CreateMutex();
-	rt.wake = SdlCondCreate();
-	rt.done = SdlCondCreate();
+	rt.wake = SDL_COND_CREATE();
+	rt.done = SDL_COND_CREATE();
 	if ( !rt.lock || !rt.wake || !rt.done ) {
 		common->Warning( "r_renderThread: can't create the render thread's lock" );
 		return false;
@@ -276,7 +276,7 @@ void R_RenderThread_Sync( void ) {
 		const double start = Sys_MillisecondsPrecise();
 		const char *oldPhase = CrashReport_Phase( "waiting for the render thread or the graphics card" );
 		while ( rt.running ) {
-			SdlCondWait( rt.done, rt.lock );
+			SDL_COND_WAIT( rt.done, rt.lock );
 		}
 		CrashReport_Phase( oldPhase );
 		rt.waitMsec += Sys_MillisecondsPrecise() - start;
@@ -353,7 +353,7 @@ static void R_RenderThread_OpenWindow( void ) {
 	SDL_LockMutex( rt.lock );
 	if ( rt.pending && !rt.handed ) {
 		rt.handed = true;
-		SdlCondBroadcast( rt.wake );
+		SDL_COND_BROADCAST( rt.wake );
 	}
 	SDL_UnlockMutex( rt.lock );
 #endif
@@ -499,17 +499,17 @@ void R_RenderThread_Shutdown( void ) {
 	if ( rt.thread ) {
 		SDL_LockMutex( rt.lock );
 		rt.quit = true;
-		SdlCondBroadcast( rt.wake );
+		SDL_COND_BROADCAST( rt.wake );
 		SDL_UnlockMutex( rt.lock );
 		SDL_WaitThread( rt.thread, NULL );
 		rt.thread = NULL;
 	}
 	if ( rt.wake ) {
-		SdlCondDestroy( rt.wake );
+		SDL_COND_DESTROY( rt.wake );
 		rt.wake = NULL;
 	}
 	if ( rt.done ) {
-		SdlCondDestroy( rt.done );
+		SDL_COND_DESTROY( rt.done );
 		rt.done = NULL;
 	}
 	if ( rt.lock ) {

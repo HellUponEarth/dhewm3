@@ -81,7 +81,7 @@ idCVar r_vkKeepScene( "r_vkKeepScene", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARC
 	"Vulkan renderer: send only the parts of the surface tables that changed, and work out materials and shadow casters once per view" );
 
 // ( 64 bit key -> int ) for one view. std::unordered_map allocates and frees memory for every surface in it.
-class vkViewMap {
+class idVkViewMap {
 public:
 	void	Clear() {
 		used = 0;
@@ -259,7 +259,7 @@ static struct {
 	uint32_t						keptIndexUpload, keptIndexUploadEnd;	// what this view's upload pass sends
 	nvrhi::IBuffer *				keptIndexBuffer;
 	uint64_t						keptSweepSerial;
-	vkViewMap						slotToGeometry;
+	idVkViewMap						slotToGeometry;
 	std::vector<int>				geometrySlots;		// geometries -> static slot, -1 dynamic
 	std::unordered_map<uint64_t, int>	deformedGeometry;	// ( static slot, space ) -> index in geometries
 	// streamed blocks of animated models this view, so a surface drawn
@@ -286,9 +286,9 @@ static struct {
 	std::unordered_map<uint64_t, vkPersistentId_t> persistentIds;
 	idList<uint32_t>				freeIds;
 	uint32_t						nextId;
-	vkViewMap						occurrences;	// per view scratch (was std::unordered_map)
-	vkViewMap						drawn;			// ( geometry, space ) -> instance
-	vkViewMap						casters;		// ( mesh, space, material ) of a static shadow caster -> instance
+	idVkViewMap						occurrences;	// per view scratch (was std::unordered_map)
+	idVkViewMap						drawn;			// ( geometry, space ) -> instance
+	idVkViewMap						casters;		// ( mesh, space, material ) of a static shadow caster -> instance
 	vkSentTable_t					sentInstances, sentSurfaces, sentGeometries;
 	std::vector<vkKeptSurface_t>	keptSurfaces;	// by material index
 	uint32_t						keptSurfaceView;
@@ -1294,7 +1294,7 @@ static int VK_FluidGeometry( const srfTriangles_t *tri ) {
 	if ( it != vks.fluidGeometry.end() ) {
 		return it->second;
 	}
-	const fluid::GpuRegion *region = VK_Fluid_FindRegion( tri->gpuMesh );
+	const fluid::gpuRegion_t *region = VK_Fluid_FindRegion( tri->gpuMesh );
 	if ( !region ) {
 		return -1;		// gone since, or the renderer was restarted
 	}
@@ -2550,7 +2550,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// in a view light's caster list (the front end applies Doom 3's rules: noShadow, suppressShadowInViewID,
 	// weapons, material flags) is marked; casters outside the view become ray tracing only instances.
 	{
-		vkViewMap &drawn = vks.drawn;	// was a std::unordered_map
+		idVkViewMap &drawn = vks.drawn;	// was a std::unordered_map
 		const bool keep = r_vkKeepScene.GetBool();
 		for ( size_t i = 0; i < vks.instances.size(); i++ ) {
 			drawn.Get( ( (uint64_t)vks.instances[i].geometry << 40 ) ^ (uint64_t)(uintptr_t)vks.instanceSpaces[i] ) = (int)i;

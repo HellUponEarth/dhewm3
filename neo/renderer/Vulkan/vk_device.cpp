@@ -166,7 +166,7 @@ void VK_FlushMessages( void ) {
 	flushing = false;
 }
 
-class vkMessageCallback : public nvrhi::IMessageCallback {
+class idVkMessageCallback : public nvrhi::IMessageCallback {
 public:
 	void message( nvrhi::MessageSeverity severity, const char *messageText ) override {
 		switch ( severity ) {
@@ -184,7 +184,7 @@ public:
 		}
 	}
 };
-static vkMessageCallback vkMessages;
+static idVkMessageCallback vkMessages;
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL VK_DebugCallback( VkDebugUtilsMessageSeverityFlagBitsEXT severity,
 		VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT *data, void * ) {

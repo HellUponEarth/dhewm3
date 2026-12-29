@@ -83,8 +83,8 @@ void Mem_TagOverrun( memTag_t tag ) {
 	if ( tag < 0 || tag >= MEMTAG_COUNT ) {
 		return;
 	}
-	idAtomic_Add( &memTags[tag].overruns, 1 );
-	idAtomic_Add( &memTags[tag].frameOverruns, 1 );
+	ATOMIC_ADD( &memTags[tag].overruns, 1 );
+	ATOMIC_ADD( &memTags[tag].frameOverruns, 1 );
 }
 
 void Mem_TagAdd( memTag_t tag, long long bytes ) {
@@ -92,25 +92,25 @@ void Mem_TagAdd( memTag_t tag, long long bytes ) {
 		return;
 	}
 	memTagStats_t &t = memTags[tag];
-	const long long before = idAtomic_Add64( &t.size, bytes );
+	const long long before = ATOMIC_ADD64( &t.size, bytes );
 	const long long after = before + bytes;
 	// the peak is a statistic: a lost update between two threads only makes it a little low for a moment
-	if ( after > idAtomic_Get64( &t.peak ) ) {
-		idAtomic_Set64( &t.peak, after );
+	if ( after > ATOMIC_GET64( &t.peak ) ) {
+		ATOMIC_SET64( &t.peak, after );
 	}
-	const long long budget = idAtomic_Get64( &t.budget );
+	const long long budget = ATOMIC_GET64( &t.budget );
 	if ( bytes > 0 && budget > 0 && after > budget && before <= budget ) {
 		Mem_TagOverrun( tag );
 	}
 }
 
 long long Mem_TagSize( memTag_t tag ) {
-	return ( tag >= 0 && tag < MEMTAG_COUNT ) ? idAtomic_Get64( &memTags[tag].size ) : 0;
+	return ( tag >= 0 && tag < MEMTAG_COUNT ) ? ATOMIC_GET64( &memTags[tag].size ) : 0;
 }
 
 void Mem_SetBudget( memTag_t tag, long long bytes ) {
 	if ( tag >= 0 && tag < MEMTAG_COUNT ) {
-		idAtomic_Set64( &memTags[tag].budget, bytes > 0 ? bytes : 0 );
+		ATOMIC_SET64( &memTags[tag].budget, bytes > 0 ? bytes : 0 );
 	}
 }
 
@@ -184,16 +184,16 @@ static int Mem_EnterSlot( void ) {
 	if ( index >= 0 && index < MAX_JOB_THREAD_SLOTS ) {
 		return index;
 	}
-	while ( idAtomic_Add( &memSharedSlotLock, 1 ) != 0 ) {
-		idAtomic_Add( &memSharedSlotLock, -1 );
-		idAtomic_Pause();
+	while ( ATOMIC_ADD( &memSharedSlotLock, 1 ) != 0 ) {
+		ATOMIC_ADD( &memSharedSlotLock, -1 );
+		ATOMIC_PAUSE();
 	}
 	return MEM_SHARED_SLOT;
 }
 
 static void Mem_LeaveSlot( int slot ) {
 	if ( slot == MEM_SHARED_SLOT ) {
-		idAtomic_Add( &memSharedSlotLock, -1 );
+		ATOMIC_ADD( &memSharedSlotLock, -1 );
 	}
 }
 
@@ -229,7 +229,7 @@ static bool				memSystemInitialized;
 static bool				frameArenasTried;
 
 static byte *Mem_FrameTake( frameArena_t &a, size_t bytes ) {
-	const long long offset = idAtomic_Add64( &a.used, (long long)bytes );
+	const long long offset = ATOMIC_ADD64( &a.used, (long long)bytes );
 	if ( (size_t)offset + bytes > a.size ) {
 		return NULL;
 	}
@@ -274,9 +274,9 @@ void *Mem_FrameAlloc( size_t size, size_t alignment ) {
 			frameOverflow_t *node = (frameOverflow_t *)block;
 			void *head;
 			do {
-				head = idAtomic_GetPtr( &a.overflow );
+				head = ATOMIC_GET_PTR( &a.overflow );
 				node->next = (frameOverflow_t *)head;
-			} while ( !idAtomic_CASPtr( &a.overflow, head, node ) );
+			} while ( !Atomic_CompareExchangePtr( &a.overflow, head, node ) );
 			return (void *)( ( (uintptr_t)( block + sizeof( frameOverflow_t ) ) + alignment - 1 ) & ~(uintptr_t)( alignment - 1 ) );
 		}
 	}
@@ -290,12 +290,12 @@ int Mem_FrameIndex( void ) {
 }
 
 static void Mem_FrameReset( frameArena_t &a ) {
-	idAtomic_Set64( &a.used, 0 );
+	ATOMIC_SET64( &a.used, 0 );
 	for ( int i = 0; i < MEM_NUM_SLOTS; i++ ) {
 		a.cur[i] = NULL;
 		a.end[i] = NULL;
 	}
-	frameOverflow_t *node = (frameOverflow_t *)idAtomic_ExchangePtr( &a.overflow, NULL );
+	frameOverflow_t *node = (frameOverflow_t *)ATOMIC_EXCHANGE_PTR( &a.overflow, NULL );
 	while ( node ) {
 		frameOverflow_t *next = node->next;
 		Mem_FreeTagged( node );
@@ -362,7 +362,7 @@ void *Mem_PoolAlloc( size_t size ) {
 	poolBlock_t *b = ps.freeList[cls];
 	if ( b == NULL ) {
 		// take over everything other threads gave back
-		b = (poolBlock_t *)idAtomic_ExchangePtr( &ps.remote[cls], NULL );
+		b = (poolBlock_t *)ATOMIC_EXCHANGE_PTR( &ps.remote[cls], NULL );
 	}
 	if ( b != NULL ) {
 		ps.freeList[cls] = b->next;
@@ -381,9 +381,9 @@ void *Mem_PoolAlloc( size_t size ) {
 		header->sizeClass = cls;
 		void *head;
 		do {
-			head = idAtomic_GetPtr( &poolPages );
+			head = ATOMIC_GET_PTR( &poolPages );
 			header->nextPage = (poolPage_t *)head;
-		} while ( !idAtomic_CASPtr( &poolPages, head, header ) );
+		} while ( !Atomic_CompareExchangePtr( &poolPages, head, header ) );
 		ps.cur[cls] = page + POOL_PAGE_HEADER;
 		ps.end[cls] = page + POOL_PAGE_SIZE;
 	}
@@ -420,9 +420,9 @@ void Mem_PoolFree( void *ptr, size_t size ) {
 	idAtomicPtr_t &remote = poolSlots[page->slot].remote[page->sizeClass];
 	void *head;
 	do {
-		head = idAtomic_GetPtr( &remote );
+		head = ATOMIC_GET_PTR( &remote );
 		b->next = (poolBlock_t *)head;
-	} while ( !idAtomic_CASPtr( &remote, head, b ) );
+	} while ( !Atomic_CompareExchangePtr( &remote, head, b ) );
 }
 
 /*
@@ -443,7 +443,7 @@ void Mem_FrameBegin( void ) {
 		const size_t arenaSize = (size_t)com_frameMemoryMB.GetInteger() * 1024 * 1024;
 		for ( int i = 0; i < 2; i++ ) {
 			// keep the fallback blocks handed out before the first frame: they are freed with their arena's reset
-			idAtomic_Set64( &frameArenas[i].used, 0 );
+			ATOMIC_SET64( &frameArenas[i].used, 0 );
 			memset( frameArenas[i].cur, 0, sizeof( frameArenas[i].cur ) );
 			memset( frameArenas[i].end, 0, sizeof( frameArenas[i].end ) );
 			frameArenas[i].base = (byte *)Mem_AllocTagged( arenaSize, MEMTAG_FRAME, 4096 );
@@ -461,15 +461,15 @@ void Mem_FrameBegin( void ) {
 	const double now = Sys_MillisecondsPrecise();
 	for ( int i = 0; i < MEMTAG_COUNT; i++ ) {
 		memTagStats_t &t = memTags[i];
-		const int overruns = idAtomic_Get( &t.frameOverruns );
+		const int overruns = ATOMIC_GET( &t.frameOverruns );
 		if ( overruns == 0 || now - t.lastReportMs < 1000.0 ) {
 			continue;
 		}
-		idAtomic_Add( &t.frameOverruns, -overruns );
+		ATOMIC_ADD( &t.frameOverruns, -overruns );
 		t.lastReportMs = now;
 		if ( com_memBudgetWarnings.GetBool() ) {
-			const long long budget = idAtomic_Get64( &t.budget );
-			const double sizeMB = idAtomic_Get64( &t.size ) / ( 1024.0 * 1024.0 );
+			const long long budget = ATOMIC_GET64( &t.budget );
+			const double sizeMB = ATOMIC_GET64( &t.size ) / ( 1024.0 * 1024.0 );
 			if ( budget > 0 ) {
 				common->Warning( "memory tag '%s': %d overrun(s), now %.1f MB of a %.1f MB budget", memTagNames[i], overruns, sizeMB, budget / ( 1024.0 * 1024.0 ) );
 			} else {
@@ -492,17 +492,17 @@ static void Mem_Budgets_f( const idCmdArgs &args ) {
 	common->Printf( "%-16s %10s %10s %10s %9s\n", "tag", "MB", "peak MB", "budget MB", "overruns" );
 	for ( int i = 0; i < MEMTAG_COUNT; i++ ) {
 		const memTagStats_t &t = memTags[i];
-		const long long budget = idAtomic_Get64( const_cast<idAtomicInt64_t *>( &t.budget ) );
-		const long long size = idAtomic_Get64( const_cast<idAtomicInt64_t *>( &t.size ) );
+		const long long budget = ATOMIC_GET64( const_cast<idAtomicInt64_t *>( &t.budget ) );
+		const long long size = ATOMIC_GET64( const_cast<idAtomicInt64_t *>( &t.size ) );
 		common->Printf( "%s%-16s %10.2f %10.2f %10s %9d\n", ( budget > 0 && size > budget ) ? S_COLOR_RED : "",
 			memTagNames[i], size / ( 1024.0 * 1024.0 ),
-			idAtomic_Get64( const_cast<idAtomicInt64_t *>( &t.peak ) ) / ( 1024.0 * 1024.0 ),
+			ATOMIC_GET64( const_cast<idAtomicInt64_t *>( &t.peak ) ) / ( 1024.0 * 1024.0 ),
 			budget > 0 ? va( "%.1f", budget / ( 1024.0 * 1024.0 ) ) : "-",
-			idAtomic_Get( const_cast<idAtomicInt_t *>( &t.overruns ) ) );
+			ATOMIC_GET( const_cast<idAtomicInt_t *>( &t.overruns ) ) );
 	}
 	const frameArena_t &a = frameArenas[frameCurrent];
 	common->Printf( "frame arena %d: %.2f of %.2f MB used this frame (64 KB chunks per thread)\n", frameCurrent,
-		Min( (long long)a.size, idAtomic_Get64( const_cast<idAtomicInt64_t *>( &a.used ) ) ) / ( 1024.0 * 1024.0 ), a.size / ( 1024.0 * 1024.0 ) );
+		Min( (long long)a.size, ATOMIC_GET64( const_cast<idAtomicInt64_t *>( &a.used ) ) ) / ( 1024.0 * 1024.0 ), a.size / ( 1024.0 * 1024.0 ) );
 }
 
 static void Mem_Budget_f( const idCmdArgs &args ) {
@@ -548,7 +548,7 @@ void Mem_ShutdownSystem( void ) {
 	}
 	frameArenasTried = false;
 	// pool pages: every pooled object must be gone by now
-	poolPage_t *page = (poolPage_t *)idAtomic_ExchangePtr( &poolPages, NULL );
+	poolPage_t *page = (poolPage_t *)ATOMIC_EXCHANGE_PTR( &poolPages, NULL );
 	while ( page ) {
 		poolPage_t *next = page->nextPage;
 		Mem_FreeTagged( page );

@@ -282,98 +282,98 @@ static void Gas_LightItems( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *t
 }
 
 static void Gas_Fill( int pass, nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
-	typedef nvrhi::BindingSetItem Item;
+	typedef nvrhi::BindingSetItem bindingItem_t;
 	const int cur = vkgas.current, next = cur ^ 1;
 	nvrhi::ISampler *linear = VK_Sampler( VK_SAMPLER_LINEAR_CLAMP );
 	switch ( pass ) {
 		case GASP_PAGES:
-			d.addItem( Item::StructuredBuffer_SRV( 0, vkgas.pageChanges ) );
-			d.addItem( Item::StructuredBuffer_UAV( 0, vkgas.pages ) );
-			d.addItem( Item::PushConstants( VK_PUSH_CONSTANT_SLOT, 16 ) );
+			d.addItem( bindingItem_t::StructuredBuffer_SRV( 0, vkgas.pageChanges ) );
+			d.addItem( bindingItem_t::StructuredBuffer_UAV( 0, vkgas.pages ) );
+			d.addItem( bindingItem_t::PushConstants( VK_PUSH_CONSTANT_SLOT, 16 ) );
 			break;
 		case GASP_CLEAR:
 			Gas_SimItems( d );
-			d.addItem( Item::Texture_UAV( 20, vkgas.velocity[cur] ) );
-			d.addItem( Item::Texture_UAV( 21, vkgas.density[cur] ) );
-			d.addItem( Item::Texture_UAV( 22, vkgas.medium[cur] ) );
-			d.addItem( Item::Texture_UAV( 23, vkgas.pressure ) );
-			d.addItem( Item::Texture_UAV( 27, vkgas.light ) );
+			d.addItem( bindingItem_t::Texture_UAV( 20, vkgas.velocity[cur] ) );
+			d.addItem( bindingItem_t::Texture_UAV( 21, vkgas.density[cur] ) );
+			d.addItem( bindingItem_t::Texture_UAV( 22, vkgas.medium[cur] ) );
+			d.addItem( bindingItem_t::Texture_UAV( 23, vkgas.pressure ) );
+			d.addItem( bindingItem_t::Texture_UAV( 27, vkgas.light ) );
 			break;
 		case GASP_ADVECT:
 			Gas_SimItems( d );
-			d.addItem( Item::Sampler( 0, linear ) );
-			d.addItem( Item::Texture_SRV( 47, vkgas.velocity[cur] ) );
-			d.addItem( Item::Texture_SRV( 48, vkgas.density[cur] ) );
-			d.addItem( Item::Texture_SRV( 49, vkgas.medium[cur] ) );
-			d.addItem( Item::Texture_UAV( 20, vkgas.velocity[next] ) );
-			d.addItem( Item::Texture_UAV( 21, vkgas.density[next] ) );
-			d.addItem( Item::Texture_UAV( 22, vkgas.medium[next] ) );
+			d.addItem( bindingItem_t::Sampler( 0, linear ) );
+			d.addItem( bindingItem_t::Texture_SRV( 47, vkgas.velocity[cur] ) );
+			d.addItem( bindingItem_t::Texture_SRV( 48, vkgas.density[cur] ) );
+			d.addItem( bindingItem_t::Texture_SRV( 49, vkgas.medium[cur] ) );
+			d.addItem( bindingItem_t::Texture_UAV( 20, vkgas.velocity[next] ) );
+			d.addItem( bindingItem_t::Texture_UAV( 21, vkgas.density[next] ) );
+			d.addItem( bindingItem_t::Texture_UAV( 22, vkgas.medium[next] ) );
 			break;
 		case GASP_DIVERGENCE:
 			Gas_SimItems( d );
-			d.addItem( Item::Texture_SRV( 47, vkgas.velocity[next] ) );
-			d.addItem( Item::Texture_UAV( 24, vkgas.divergence ) );
+			d.addItem( bindingItem_t::Texture_SRV( 47, vkgas.velocity[next] ) );
+			d.addItem( bindingItem_t::Texture_UAV( 24, vkgas.divergence ) );
 			break;
 		case GASP_PRESSURE:
 			Gas_SimItems( d );
-			d.addItem( Item::Texture_SRV( 50, vkgas.divergence ) );
-			d.addItem( Item::Texture_UAV( 23, vkgas.pressure ) );
+			d.addItem( bindingItem_t::Texture_SRV( 50, vkgas.divergence ) );
+			d.addItem( bindingItem_t::Texture_UAV( 23, vkgas.pressure ) );
 			break;
 		case GASP_PROJECT:
 			Gas_SimItems( d );
-			d.addItem( Item::Texture_SRV( 51, vkgas.pressure ) );
-			d.addItem( Item::Texture_UAV( 20, vkgas.velocity[next] ) );
+			d.addItem( bindingItem_t::Texture_SRV( 51, vkgas.pressure ) );
+			d.addItem( bindingItem_t::Texture_UAV( 20, vkgas.velocity[next] ) );
 			break;
 		case GASP_LIGHT:
 			Gas_SimItems( d );
 			Gas_LightItems( d, tlas );
-			d.addItem( Item::Texture_SRV( 48, vkgas.density[next] ) );
-			d.addItem( Item::Texture_UAV( 27, vkgas.light ) );
+			d.addItem( bindingItem_t::Texture_SRV( 48, vkgas.density[next] ) );
+			d.addItem( bindingItem_t::Texture_UAV( 27, vkgas.light ) );
 			break;
 		case GASP_SHADE:
 			Gas_SimItems( d );
-			d.addItem( Item::Texture_SRV( 47, vkgas.velocity[next] ) );
-			d.addItem( Item::Texture_SRV( 48, vkgas.density[next] ) );
-			d.addItem( Item::Texture_SRV( 52, vkgas.light ) );
-			d.addItem( Item::Texture_UAV( 25, vkgas.shaded ) );
-			d.addItem( Item::Texture_UAV( 26, vkgas.heat ) );
-			d.addItem( Item::StructuredBuffer_UAV( 28, vkgas.stats ) );
+			d.addItem( bindingItem_t::Texture_SRV( 47, vkgas.velocity[next] ) );
+			d.addItem( bindingItem_t::Texture_SRV( 48, vkgas.density[next] ) );
+			d.addItem( bindingItem_t::Texture_SRV( 52, vkgas.light ) );
+			d.addItem( bindingItem_t::Texture_UAV( 25, vkgas.shaded ) );
+			d.addItem( bindingItem_t::Texture_UAV( 26, vkgas.heat ) );
+			d.addItem( bindingItem_t::StructuredBuffer_UAV( 28, vkgas.stats ) );
 			break;
 		case GASP_MARCH:
 			Gas_GridItems( d );
-			d.addItem( Item::Sampler( 0, linear ) );
-			d.addItem( Item::ConstantBuffer( 0, VK_Lighting_Constants() ) );
-			d.addItem( Item::Texture_SRV( 1, VK_Material_ViewDepth() ) );
-			d.addItem( Item::Texture_SRV( 53, vkgas.shaded ) );
-			d.addItem( Item::Texture_SRV( 54, vkgas.heat ) );
-			d.addItem( Item::StructuredBuffer_SRV( 55, vkgas.tiles ) );
-			d.addItem( Item::Texture_UAV( 0, vkgas.image ) );
-			d.addItem( Item::Texture_UAV( 1, vkgas.extra ) );
+			d.addItem( bindingItem_t::Sampler( 0, linear ) );
+			d.addItem( bindingItem_t::ConstantBuffer( 0, VK_Lighting_Constants() ) );
+			d.addItem( bindingItem_t::Texture_SRV( 1, VK_Material_ViewDepth() ) );
+			d.addItem( bindingItem_t::Texture_SRV( 53, vkgas.shaded ) );
+			d.addItem( bindingItem_t::Texture_SRV( 54, vkgas.heat ) );
+			d.addItem( bindingItem_t::StructuredBuffer_SRV( 55, vkgas.tiles ) );
+			d.addItem( bindingItem_t::Texture_UAV( 0, vkgas.image ) );
+			d.addItem( bindingItem_t::Texture_UAV( 1, vkgas.extra ) );
 			break;
 		case GASP_SHADOW:
 			Gas_GridItems( d );
 			Gas_LightItems( d, tlas );
-			d.addItem( Item::Texture_SRV( 1, VK_Material_ViewDepth() ) );
-			d.addItem( Item::Texture_SRV( 53, vkgas.shaded ) );
-			d.addItem( Item::Texture_SRV( 54, vkgas.heat ) );
-			d.addItem( Item::Texture_UAV( 0, vkgas.shadow ) );
-			d.addItem( Item::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( gasShadowParms_t ) ) );
+			d.addItem( bindingItem_t::Texture_SRV( 1, VK_Material_ViewDepth() ) );
+			d.addItem( bindingItem_t::Texture_SRV( 53, vkgas.shaded ) );
+			d.addItem( bindingItem_t::Texture_SRV( 54, vkgas.heat ) );
+			d.addItem( bindingItem_t::Texture_UAV( 0, vkgas.shadow ) );
+			d.addItem( bindingItem_t::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( gasShadowParms_t ) ) );
 			break;
 		case GASP_EMBERS:
 			Gas_SimItems( d );
-			d.addItem( Item::Sampler( 0, linear ) );
-			d.addItem( Item::Texture_SRV( 47, vkgas.velocity[vkgas.simulate ? next : cur] ) );
-			d.addItem( Item::StructuredBuffer_UAV( 0, vkgas.embers ) );
-			d.addItem( Item::StructuredBuffer_UAV( 1, vkgas.emberVertexes ) );
-			d.addItem( Item::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( gasEmberParms_t ) ) );
+			d.addItem( bindingItem_t::Sampler( 0, linear ) );
+			d.addItem( bindingItem_t::Texture_SRV( 47, vkgas.velocity[vkgas.simulate ? next : cur] ) );
+			d.addItem( bindingItem_t::StructuredBuffer_UAV( 0, vkgas.embers ) );
+			d.addItem( bindingItem_t::StructuredBuffer_UAV( 1, vkgas.emberVertexes ) );
+			d.addItem( bindingItem_t::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( gasEmberParms_t ) ) );
 			break;
 		case GASP_SPRITES:
 			Gas_SimItems( d );
-			d.addItem( Item::Sampler( 0, linear ) );
-			d.addItem( Item::Texture_SRV( 47, vkgas.velocity[next] ) );
-			d.addItem( Item::StructuredBuffer_SRV( 48, vkgas.sprites ) );
-			d.addItem( Item::StructuredBuffer_UAV( 0, vkgas.spriteOffsets ) );
-			d.addItem( Item::PushConstants( VK_PUSH_CONSTANT_SLOT, 16 ) );
+			d.addItem( bindingItem_t::Sampler( 0, linear ) );
+			d.addItem( bindingItem_t::Texture_SRV( 47, vkgas.velocity[next] ) );
+			d.addItem( bindingItem_t::StructuredBuffer_SRV( 48, vkgas.sprites ) );
+			d.addItem( bindingItem_t::StructuredBuffer_UAV( 0, vkgas.spriteOffsets ) );
+			d.addItem( bindingItem_t::PushConstants( VK_PUSH_CONSTANT_SLOT, 16 ) );
 			break;
 	}
 }
@@ -660,7 +660,7 @@ static void Gas_RasterTriangle( const double p[3][3], gasRaster_t &r ) {
 }
 
 // adds the walls of one mesh to a block's faces; false when it has none there
-static bool Gas_AddWalls( const vkGasMesh &mesh, const idVec3 *origin, const idMat3 *axis, int level, const int coord[3], gasFaces_t &faces ) {
+static bool Gas_AddWalls( const idVkGasMesh &mesh, const idVec3 *origin, const idMat3 *axis, int level, const int coord[3], gasFaces_t &faces ) {
 	static thread_local gasRaster_t r;
 	static thread_local std::vector<uint32_t> found;
 	const float h = VK_Gas_CellSize( level );
@@ -679,13 +679,13 @@ static bool Gas_AddWalls( const vkGasMesh &mesh, const idVec3 *origin, const idM
 	found.clear();
 	int lo[3], hi[3];
 	for ( int a = 0; a < 3; a++ ) {
-		lo[a] = (int)idMath::Floor( Max( local[0][a], mesh.bounds[0][a] - 4.0f ) / vkGasMesh::CELL );
-		hi[a] = (int)idMath::Floor( Min( local[1][a], mesh.bounds[1][a] + 4.0f ) / vkGasMesh::CELL );
+		lo[a] = (int)idMath::Floor( Max( local[0][a], mesh.bounds[0][a] - 4.0f ) / idVkGasMesh::CELL );
+		hi[a] = (int)idMath::Floor( Min( local[1][a], mesh.bounds[1][a] + 4.0f ) / idVkGasMesh::CELL );
 	}
 	for ( int z = lo[2]; z <= hi[2]; z++ ) {
 		for ( int y = lo[1]; y <= hi[1]; y++ ) {
 			for ( int x = lo[0]; x <= hi[0]; x++ ) {
-				auto it = mesh.cells.find( vkGasMesh::Key( x, y, z ) );
+				auto it = mesh.cells.find( idVkGasMesh::Key( x, y, z ) );
 				if ( it != mesh.cells.end() ) {
 					found.insert( found.end(), mesh.lists.begin() + it->second.first, mesh.lists.begin() + it->second.first + it->second.second );
 				}
@@ -747,7 +747,7 @@ static bool Gas_SameMover( const vkGasMover_t &a, const vkGasMover_t &b ) {
 }
 
 static uint64_t Gas_BlockKey( int level, const int coord[3] ) {
-	return ( (uint64_t)level << 63 ) | vkGasMesh::Key( coord[0], coord[1], coord[2] );
+	return ( (uint64_t)level << 63 ) | idVkGasMesh::Key( coord[0], coord[1], coord[2] );
 }
 
 static idBounds Gas_BlockBounds( int level, const int coord[3] ) {

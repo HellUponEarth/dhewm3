@@ -136,7 +136,7 @@ bool idGoreManager::IsBlood( const char *splatName ) {
 		idStr::FindText( splatName, "blood", false ) >= 0;
 }
 
-bloodKind_t idGoreManager::BloodOf( const idDict &args ) {
+bloodKind_t idGoreManager::BloodOfArgs( const idDict &args ) {
 	// Levels have their own versions of the monsters (caverns_vagary1) with the same script object.
 	static const struct {
 		const char *	name;
@@ -167,7 +167,7 @@ bloodKind_t idGoreManager::BloodOf( const idEntity *ent ) {
 	if ( ent && ent->IsType( idAFAttachment::Type ) && static_cast<const idAFAttachment *>( ent )->GetBody() ) {
 		ent = static_cast<const idAFAttachment *>( ent )->GetBody();	// a head bleeds like its body
 	}
-	return ent ? BloodOf( ent->spawnArgs ) : BLOOD_RED;
+	return ent ? BloodOfArgs( ent->spawnArgs ) : BLOOD_RED;
 }
 
 void idGoreManager::SetBlood( idDict &args, bloodKind_t kind ) {

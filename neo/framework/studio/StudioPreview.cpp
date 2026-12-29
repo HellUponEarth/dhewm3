@@ -30,7 +30,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 static const int STUDIO_PREVIEW_SIZE = 256;
 
-studioPreview::studioPreview( const char *name ) {
+idStudioPreview::idStudioPreview( const char *name ) {
 	imageName = name;
 	world = NULL;
 	entity = light = -1;
@@ -46,7 +46,7 @@ studioPreview::studioPreview( const char *name ) {
 	startTime = 0;
 }
 
-void studioPreview::SetModel( idRenderModel *newModel, const idMaterial *shader, bool reframe ) {
+void idStudioPreview::SetModel( idRenderModel *newModel, const idMaterial *shader, bool reframe ) {
 	model = newModel;
 	customShader = shader;
 	modelDirty = true;
@@ -58,7 +58,7 @@ void studioPreview::SetModel( idRenderModel *newModel, const idMaterial *shader,
 	}
 }
 
-void studioPreview::DropModel( void ) {
+void idStudioPreview::DropModel( void ) {
 	if ( world && entity >= 0 ) {
 		world->FreeEntityDef( entity );
 	}
@@ -68,12 +68,12 @@ void studioPreview::DropModel( void ) {
 	modelDirty = false;
 }
 
-void studioPreview::Restart( void ) {
+void idStudioPreview::Restart( void ) {
 	startTime = com_frameTime;
 	modelDirty = true;
 }
 
-void studioPreview::Free( void ) {
+void idStudioPreview::Free( void ) {
 	if ( world ) {
 		renderSystem->FreeRenderWorld( world );
 		world = NULL;
@@ -90,7 +90,7 @@ static void StudioEditorPreviewImage( idImage *image ) {
 	image->GenerateImage( (byte *)data, 8, 8, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
 }
 
-void studioPreview::Render( void ) {
+void idStudioPreview::Render( void ) {
 	if ( !wanted ) {
 		return;
 	}
@@ -167,7 +167,7 @@ void studioPreview::Render( void ) {
 	ready = true;
 }
 
-void studioPreview::DrawWidget( float size, const char *emptyText ) {
+void idStudioPreview::DrawWidget( float size, const char *emptyText ) {
 	const ImVec2 pos = ImGui::GetCursorScreenPos();
 	ImGui::InvisibleButton( "##preview", ImVec2( size, size ) );
 	ImDrawList *dl = ImGui::GetWindowDrawList();

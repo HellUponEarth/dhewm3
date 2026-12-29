@@ -468,7 +468,7 @@ typedef struct {
 	double		uv[3][2];		// in cells of the field
 	double		det;			// twice the area in cells, signed
 	bool		valid;
-	rvec_t		O, Du, Dv;		// position = O + Du * u + Dv * v
+	rvec_t		origin, uAxis, vAxis;		// position = origin + uAxis * u + vAxis * v
 	rvec_t		normal;			// Doom's front
 	double		area;			// world units squared
 	int			component;
@@ -608,7 +608,7 @@ private:
 	void				AddContacts( reliefComponent_t &c ) const;
 	void				EmitFlat( const reliefComponent_t &c );
 	void				MeshChart( const std::vector<int> &chart );
-	void				Recurse( const reliefPoint_t &a, const reliefPoint_t &b, const reliefPoint_t &c, int level,
+	void				Recurse_r( const reliefPoint_t &a, const reliefPoint_t &b, const reliefPoint_t &c, int level,
 							int firstTri, int numTris, int firstSeg, int numSegs );
 	void				Leaf( const reliefPoint_t p[3], int firstTri, int numTris );
 	int					Clip( const reliefPoint_t p[3], const reliefTri_t &t, reliefPolyVert_t *poly ) const;
@@ -622,7 +622,7 @@ private:
 		const double depth = comp->offset + field.heights[(size_t)( p.v & mask ) * n + ( p.u & mask )] * comp->scale;
 		return std::min( std::max( depth, comp->lowest ), comp->highest );
 	}
-	rvec_t				ChartPosition( double u, double v ) const { return chartTri->O + chartTri->Du * u + chartTri->Dv * v; }
+	rvec_t				ChartPosition( double u, double v ) const { return chartTri->origin + chartTri->uAxis * u + chartTri->vAxis * v; }
 	double				Fade( const rvec_t &p ) const;
 	double				PointDepth( const reliefPoint_t &p );
 	double				AllowedError( double distance ) const {
@@ -730,9 +730,9 @@ void idReliefMesher::Connect() {
 		tri.component = (int)t;
 		tri.chart = (int)t;
 		if ( tri.valid ) {
-			tri.Du = ( ( p1 - p0 ) * v2 - ( p2 - p0 ) * v1 ) * ( 1.0 / tri.det );
-			tri.Dv = ( ( p2 - p0 ) * u1 - ( p1 - p0 ) * u2 ) * ( 1.0 / tri.det );
-			tri.O = p0 - tri.Du * tri.uv[0][0] - tri.Dv * tri.uv[0][1];
+			tri.uAxis = ( ( p1 - p0 ) * v2 - ( p2 - p0 ) * v1 ) * ( 1.0 / tri.det );
+			tri.vAxis = ( ( p2 - p0 ) * u1 - ( p1 - p0 ) * u2 ) * ( 1.0 / tri.det );
+			tri.origin = p0 - tri.uAxis * tri.uv[0][0] - tri.vAxis * tri.uv[0][1];
 		}
 		for ( int c = 0; c < 3; c++ ) {
 			const int a = tri.w[c], b = tri.w[( c + 1 ) % 3];
@@ -794,7 +794,7 @@ void idReliefMesher::Connect() {
 		bool flat = a.normal.Dot( b.normal ) > 0.9999;
 		for ( int c = 0; c < 3 && flat; c++ ) {
 			const rvec_t p( src[b.w[c]].xyz ), q( src[a.w[c]].xyz );
-			if ( ( a.O + a.Du * b.uv[c][0] + a.Dv * b.uv[c][1] - p ).Length() > 0.05 || ( b.O + b.Du * a.uv[c][0] + b.Dv * a.uv[c][1] - q ).Length() > 0.05 ) {
+			if ( ( a.origin + a.uAxis * b.uv[c][0] + a.vAxis * b.uv[c][1] - p ).Length() > 0.05 || ( b.origin + b.uAxis * a.uv[c][0] + b.vAxis * a.uv[c][1] - q ).Length() > 0.05 ) {
 				flat = false;
 			}
 		}
@@ -842,9 +842,9 @@ void idReliefMesher::Connect() {
 			const double det = Cross2( u1, v1, u2, v2 );
 			if ( det * tri.det > 0.0 && fabs( det ) > 1e-6 ) {
 				tri.det = det;
-				tri.Du = ( ( p1 - p0 ) * v2 - ( p2 - p0 ) * v1 ) * ( 1.0 / det );
-				tri.Dv = ( ( p2 - p0 ) * u1 - ( p1 - p0 ) * u2 ) * ( 1.0 / det );
-				tri.O = p0 - tri.Du * tri.uv[0][0] - tri.Dv * tri.uv[0][1];
+				tri.uAxis = ( ( p1 - p0 ) * v2 - ( p2 - p0 ) * v1 ) * ( 1.0 / det );
+				tri.vAxis = ( ( p2 - p0 ) * u1 - ( p1 - p0 ) * u2 ) * ( 1.0 / det );
+				tri.origin = p0 - tri.uAxis * tri.uv[0][0] - tri.vAxis * tri.uv[0][1];
 			}
 		}
 	}
@@ -1069,7 +1069,7 @@ void idReliefMesher::Measure() {
 		c.area += tri.area;
 		c.cells += fabs( tri.det ) * 0.5;
 		if ( tri.valid ) {
-			c.stretch = std::max( c.stretch, sqrt( tri.Du.Dot( tri.Du ) + tri.Dv.Dot( tri.Dv ) ) );
+			c.stretch = std::max( c.stretch, sqrt( tri.uAxis.Dot( tri.uAxis ) + tri.vAxis.Dot( tri.vAxis ) ) );
 		}
 		for ( int k = 0; k < 3; k++ ) {
 			const rvec_t p( src[tri.w[k]].xyz );
@@ -1628,7 +1628,7 @@ static bool Overlap( const double a[3][2], double signA, const double b[3][2], d
 }
 
 // the network triangle with the hypotenuse a b and the right angle at c, counter clockwise
-void idReliefMesher::Recurse( const reliefPoint_t &a, const reliefPoint_t &b, const reliefPoint_t &c, int level,
+void idReliefMesher::Recurse_r( const reliefPoint_t &a, const reliefPoint_t &b, const reliefPoint_t &c, int level,
 		int firstTri, int numTris, int firstSeg, int numSegs ) {
 	if ( tooBig ) {
 		return;
@@ -1668,8 +1668,8 @@ void idReliefMesher::Recurse( const reliefPoint_t &a, const reliefPoint_t &b, co
 		numSegs = (int)arena.size() - newFirstSeg;
 	}
 	if ( canSplit && Split( mid, level, firstSeg, numSegs ) ) {
-		Recurse( c, a, mid, level + 1, newFirstTri, newNumTris, firstSeg, numSegs );
-		Recurse( b, c, mid, level + 1, newFirstTri, newNumTris, firstSeg, numSegs );
+		Recurse_r( c, a, mid, level + 1, newFirstTri, newNumTris, firstSeg, numSegs );
+		Recurse_r( b, c, mid, level + 1, newFirstTri, newNumTris, firstSeg, numSegs );
 	} else {
 		const reliefPoint_t p[3] = { a, b, c };
 		Leaf( p, newFirstTri, newNumTris );
@@ -1704,8 +1704,8 @@ void idReliefMesher::MeshChart( const std::vector<int> &chart ) {
 	for ( int y = (int)floor( lo[1] / n ); y <= (int)floor( hi[1] / n ) && !tooBig; y++ ) {
 		for ( int x = (int)floor( lo[0] / n ); x <= (int)floor( hi[0] / n ) && !tooBig; x++ ) {
 			const reliefPoint_t p00 = { x * n, y * n }, p10 = { x * n + n, y * n }, p01 = { x * n, y * n + n }, p11 = { x * n + n, y * n + n };
-			Recurse( p11, p00, p10, 0, 0, numTris, numTris, numSegs );
-			Recurse( p00, p11, p01, 0, 0, numTris, numTris, numSegs );
+			Recurse_r( p11, p00, p10, 0, 0, numTris, numTris, numSegs );
+			Recurse_r( p00, p11, p01, 0, 0, numTris, numTris, numSegs );
 		}
 	}
 }

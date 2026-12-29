@@ -22,8 +22,8 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 #include <smmintrin.h>
 
-typedef __m128			soaF;
-typedef __m128			soaM;
+typedef __m128			soaFloat_t;
+typedef __m128			soaMask_t;
 #define SOA_LINKAGE
 #define SOA_W					4
 #define SOA_FN( name )			name##_SSE41
@@ -54,9 +54,9 @@ bool SoA_HaveSSE41Kernels( void ) { return true; }
 
 // not an x86 build (or the compiler can't target SSE4.1): the dispatcher never selects this level
 bool SoA_HaveSSE41Kernels( void ) { return false; }
-int CullBoxes_SSE41( const float *, int, const idBoundsSoA &, unsigned char *, int, int ) { return 0; }
-int CullSpheres_SSE41( const float *, int, const idSpheresSoA &, unsigned char *, int, int ) { return 0; }
-int OBBOverlapsBoxes_SSE41( const float *, const idBoundsSoA &, unsigned char *, int, int ) { return 0; }
+int CullBoxes_SSE41( const float *, int, const boundsSoA_t &, unsigned char *, int, int ) { return 0; }
+int CullSpheres_SSE41( const float *, int, const spheresSoA_t &, unsigned char *, int, int ) { return 0; }
+int OBBOverlapsBoxes_SSE41( const float *, const boundsSoA_t &, unsigned char *, int, int ) { return 0; }
 void TransformPoints_SSE41( const float *, const float *, const float *, const float *, float *, float *, float *, int, int ) {}
 void Lerp_SSE41( const float *, const float *, float, float *, int, int ) {}
 

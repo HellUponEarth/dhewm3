@@ -115,7 +115,7 @@ typedef struct {
 } gasCandidate_t;
 
 typedef struct {
-	std::shared_ptr<const vkGasMesh>	mesh;	// null: nothing solid in it
+	std::shared_ptr<const idVkGasMesh>	mesh;	// null: nothing solid in it
 	int						signature;		// surfaces and indexes: a freed model's address can come back as another one
 	int						changes;
 } gasModel_t;
@@ -147,7 +147,7 @@ static struct vkGasFront_s {
 	int						lastTime;		// msec
 	int						stepMsec;
 	int						turn;			// counts these frames: without a 3D view (a menu, loading) the gas stands still
-	std::shared_ptr<const vkGasMesh> world;
+	std::shared_ptr<const idVkGasMesh> world;
 	std::unordered_map<const idRenderModel *, gasModel_t> models;
 	std::unordered_map<uint64_t, gasStage_t> stages;
 	std::unordered_map<int, gasBodyState_t> bodies;
@@ -263,7 +263,7 @@ bool VK_Gas_Wanted( void ) {
 ================================================================================================
 */
 
-void vkGasMesh::Finish( void ) {
+void idVkGasMesh::Finish( void ) {
 	bounds.Clear();
 	std::vector<std::pair<uint64_t, uint32_t>> all;
 	const uint32_t count = (uint32_t)( verts.size() / 3 );
@@ -310,7 +310,7 @@ void vkGasMesh::Finish( void ) {
 	}
 }
 
-bool vkGasMesh::Blocks( const idVec3 &from, const idVec3 &to ) const {
+bool idVkGasMesh::Blocks( const idVec3 &from, const idVec3 &to ) const {
 	const idVec3 d = to - from;
 	const float length = d.Length();
 	const int steps = (int)( length / ( CELL * 0.25f ) ) + 1;
@@ -381,8 +381,8 @@ static void Gas_AddRenderModel( const idRenderModel *model, std::vector<idVec3> 
 	}
 }
 
-static std::shared_ptr<const vkGasMesh> Gas_WorldMesh( const idRenderWorldLocal *world ) {
-	std::shared_ptr<vkGasMesh> mesh = std::make_shared<vkGasMesh>();
+static std::shared_ptr<const idVkGasMesh> Gas_WorldMesh( const idRenderWorldLocal *world ) {
+	std::shared_ptr<idVkGasMesh> mesh = std::make_shared<idVkGasMesh>();
 	// the collision world: simple, and the same whatever the walls are dressed up with
 	int numPoints = 0;
 	const int count = collisionModelManager->GetModelTriangles( 0, CONTENTS_SOLID, numPoints, NULL, 0, NULL, NULL, 0 );
@@ -414,7 +414,7 @@ static std::shared_ptr<const vkGasMesh> Gas_WorldMesh( const idRenderWorldLocal 
 	return mesh;
 }
 
-static const std::shared_ptr<const vkGasMesh> &Gas_ModelMesh( const idRenderModel *model ) {
+static const std::shared_ptr<const idVkGasMesh> &Gas_ModelMesh( const idRenderModel *model ) {
 	gasModel_t &m = gasf.models[model];
 	int signature = model->NumSurfaces() + 1;
 	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
@@ -431,7 +431,7 @@ static const std::shared_ptr<const vkGasMesh> &Gas_ModelMesh( const idRenderMode
 			Gas_AddRenderModel( model, verts );
 		}
 		if ( !verts.empty() ) {
-			std::shared_ptr<vkGasMesh> mesh = std::make_shared<vkGasMesh>();
+			std::shared_ptr<idVkGasMesh> mesh = std::make_shared<idVkGasMesh>();
 			mesh->verts.swap( verts );
 			mesh->Finish();
 			m.mesh = mesh;
@@ -765,7 +765,7 @@ static bool Gas_FillFits( size_t firstPuff ) {
 		for ( int z = lo[2]; z <= hi[2]; z++ ) {
 			for ( int y = lo[1]; y <= hi[1]; y++ ) {
 				for ( int x = lo[0]; x <= hi[0]; x++ ) {
-					const uint64_t key = ( (uint64_t)f.puffLevels[i] << 63 ) | vkGasMesh::Key( x, y, z );
+					const uint64_t key = ( (uint64_t)f.puffLevels[i] << 63 ) | idVkGasMesh::Key( x, y, z );
 					if ( gasf.fillBlocks.insert( key ).second ) {
 						added.push_back( key );
 					}
@@ -972,7 +972,7 @@ static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &ey
 		if ( def->referenceBounds.GetRadius() < 10.0f ) {
 			continue;	// a bottle doesn't stop smoke
 		}
-		const std::shared_ptr<const vkGasMesh> &mesh = Gas_ModelMesh( ent.hModel );
+		const std::shared_ptr<const idVkGasMesh> &mesh = Gas_ModelMesh( ent.hModel );
 		if ( !mesh ) {
 			continue;
 		}

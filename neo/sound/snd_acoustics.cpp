@@ -670,11 +670,11 @@ The room's reverb comes from the same rays. A ray's energy falls with every wall
 the average loss per meter travelled is how fast an echo dies away in these rooms.
 ===============
 */
-void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &_origin, int _numRays, int numBounces, float absorptionScale, int seed ) {
+void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &listenerOrigin, int maxRays, int numBounces, float absorptionScale, int seed ) {
 	const float MAX_RAY = 8192.0f;		// Doom units
 
-	origin = _origin;
-	numRays = idMath::ClampInt( 16, ACOUSTIC_MAX_RAYS, _numRays );
+	origin = listenerOrigin;
+	numRays = idMath::ClampInt( 16, ACOUSTIC_MAX_RAYS, maxRays );
 	numBounces = idMath::ClampInt( 1, ACOUSTIC_MAX_BOUNCES, numBounces );
 	bounces.Clear();
 	bounces.Reserve( numRays * numBounces );

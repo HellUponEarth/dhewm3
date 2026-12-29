@@ -104,8 +104,8 @@ idRenderModel *idRenderModelFluid::InstantiateDynamicModel( const struct renderE
 	return model;
 }
 
-static fluid::Vec3 ToFluid( const float *v ) {
-	return fluid::Vec3( v[0], v[1], v[2] );
+static fluid::vec3_t ToFluid( const float *v ) {
+	return fluid::vec3_t( v[0], v[1], v[2] );
 }
 
 /*
@@ -130,13 +130,13 @@ public:
 
 private:
 	typedef struct triangleInput_s {
-		std::vector<fluid::Vec3> points;
+		std::vector<fluid::vec3_t> points;
 		std::vector<int>	indexes;
 		std::vector<uint8_t> flags;
 	} triangleInput_t;
 
 	// places, distances and speeds; ToFluid is for directions
-	fluid::Vec3				ToFluidScaled( const float *v ) const { return ToFluid( v ) * ( 1.0f / scale ); }
+	fluid::vec3_t				ToFluidScaled( const float *v ) const { return ToFluid( v ) * ( 1.0f / scale ); }
 	void					Run( void );
 	std::unique_lock<std::mutex> Wait( void );		// the thread stays idle while the caller has the lock
 	void					BuildWorld( void );
@@ -152,13 +152,13 @@ private:
 	} gpuRegion_t;
 	typedef struct gpuChange_s {
 		uint32_t			key;				// 0 = the piece is gone
-		fluid::Vec3			mins, maxs;			// game units
+		fluid::vec3_t			mins, maxs;			// game units
 	} gpuChange_t;
 
 	void					RunGpu( void );
 	void					GpuStep( void );
-	void					GpuResult( const fluid::GpuResult &result );
-	const fluid::GpuMesh *	GpuPlace( const std::shared_ptr<const fluid::TriMesh> &mesh );
+	void					GpuResult( const fluid::gpuResult_t &result );
+	const fluid::gpuMesh_t *	GpuPlace( const std::shared_ptr<const fluid::idTriMesh> &mesh );
 	void					GpuForget( void );
 	void					SwitchTo( bool gpu );
 	static void				GpuListener( void );
@@ -169,10 +169,10 @@ private:
 	bool					gpuResultWaiting;	// under the lock
 	// the fluid thread's
 	uint32_t				gpuEpoch, gpuNumber;
-	fluid::GpuResult		gpuLast;			// without its lists
+	fluid::gpuResult_t		gpuLast;			// without its lists
 	std::map<uint32_t, int>	gpuSpawned;			// number of a packet -> new drops, of those not in gpuLast
-	std::map<const fluid::TriMesh *, std::shared_ptr<const fluid::GpuMesh> > gpuPlaces;
-	std::vector<std::shared_ptr<const fluid::GpuMesh> > gpuNewMeshes;
+	std::map<const fluid::idTriMesh *, std::shared_ptr<const fluid::gpuMesh_t> > gpuPlaces;
+	std::vector<std::shared_ptr<const fluid::gpuMesh_t> > gpuNewMeshes;
 	uint32_t				gpuTris, gpuCells, gpuRefs;
 	std::unordered_map<uint32_t, gpuRegion_t> gpuRegions;
 	std::vector<int>		gpuFreeSlots;
@@ -181,12 +181,12 @@ private:
 	float					gpuCellSize, gpuViewScale;
 	// what Collect hands out next, under the lock
 	std::map<int, gpuChange_t> gpuChanges;
-	std::vector<fluid::Stain> gpuStains;
-	fluid::Stats			gpuStats;
+	std::vector<fluid::stain_t> gpuStains;
+	fluid::stats_t			gpuStats;
 	uint64_t				gpuSet;
 	int						gpuPending;			// packets without a result
 
-	fluid::Sim				sim;
+	fluid::idFluidSim				sim;
 	std::thread				thread;
 	std::mutex				lock;
 	std::condition_variable	wake, idle;
@@ -196,23 +196,23 @@ private:
 
 	// input and output of a step, owned by the thread while busy
 	std::unique_ptr<triangleInput_t> newWorld;
-	std::shared_ptr<const fluid::TriMesh> world;
+	std::shared_ptr<const fluid::idTriMesh> world;
 	float					seconds;
-	fluid::Vec3				viewOrigin;
+	fluid::vec3_t				viewOrigin;
 	// the thread reads the settings for results too, so it takes new ones over itself
-	fluid::Vec3				nextView;
-	fluid::Settings			nextSettings;
-	std::vector<fluid::Emit> emits;
-	std::vector<fluid::Collider> colliders;
-	std::vector<fluid::Mesh> meshes;
+	fluid::vec3_t				nextView;
+	fluid::settings_t			nextSettings;
+	std::vector<fluid::emit_t> emits;
+	std::vector<fluid::collider_t> colliders;
+	std::vector<fluid::mesh_t> meshes;
 	std::vector<std::vector<idDrawVert> > drawVerts;	// of meshes
-	std::vector<fluid::Stain> stains;
+	std::vector<fluid::stain_t> stains;
 
 	// game thread only
 	bool					collected;
 	const idMaterial *		material;
-	std::vector<std::shared_ptr<const fluid::TriMesh> > meshList;
-	std::unordered_map<int, fluid::Collider> lastColliders;
+	std::vector<std::shared_ptr<const fluid::idTriMesh> > meshList;
+	std::unordered_map<int, fluid::collider_t> lastColliders;
 	std::vector<idRenderModelFluid *> models;	// owned by the model manager
 	std::vector<fluidSurface_t> outSurfaces;
 	std::vector<fluidStain_t> outStains;
@@ -235,13 +235,13 @@ static int Fluid_NumThreads( void ) {
 static idCVar r_bloodDropSize( "r_bloodDropSize", "0.5", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: how thick its drops and streams are; 1.2 = the thick blood it had at first", 0.4f, 1.2f );
 
-static void FromFluid( const fluid::Vec3 &v, float *out ) {
+static void FromFluid( const fluid::vec3_t &v, float *out ) {
 	out[0] = v.x;
 	out[1] = v.y;
 	out[2] = v.z;
 }
 
-idFluidServiceLocal::idFluidServiceLocal( bool _second ) : second( _second ), sim( _second ? Min( Fluid_NumThreads(), 2 ) : Fluid_NumThreads() ), busy( false ), working( false ), quit( false ), seconds( 0.0f ), collected( false ), material( NULL ), generation( 0 ) {
+idFluidServiceLocal::idFluidServiceLocal( bool isSecond ) : second( isSecond ), sim( isSecond ? Min( Fluid_NumThreads(), 2 ) : Fluid_NumThreads() ), busy( false ), working( false ), quit( false ), seconds( 0.0f ), collected( false ), material( NULL ), generation( 0 ) {
 	memset( &lastStats, 0, sizeof( lastStats ) );
 	scale = r_bloodDropSize.GetFloat();
 	useGpu = gpuResultWaiting = false;
@@ -303,7 +303,7 @@ void idFluidServiceLocal::Run( void ) {
 void idFluidServiceLocal::BuildWorld( void ) {
 	if ( newWorld ) {
 		// a big level has a few hundred thousand triangles; sorting them in here keeps it out of the load time
-		std::shared_ptr<fluid::TriMesh> mesh( new fluid::TriMesh );
+		std::shared_ptr<fluid::idTriMesh> mesh( new fluid::idTriMesh );
 		mesh->Build( newWorld->points, newWorld->indexes, newWorld->flags, 16.0f );
 		sim.SetWorld( mesh );
 		gpuPlaces.erase( world.get() );	// a later mesh may get its address
@@ -329,7 +329,7 @@ void idFluidServiceLocal::RunGpu( void ) {
 		gpuResultWaiting = false;
 		step = busy && useGpu;
 	}
-	std::unique_ptr<fluid::GpuResult> result;
+	std::unique_ptr<fluid::gpuResult_t> result;
 	while ( VK_Fluid_TakeResult( result ) ) {
 		if ( useGpu && result->epoch == gpuEpoch ) {
 			GpuResult( *result );
@@ -347,14 +347,14 @@ void idFluidServiceLocal::RunGpu( void ) {
 }
 
 // where a mesh is in the renderer's buffers; the first time it goes along with the next packet
-const fluid::GpuMesh *idFluidServiceLocal::GpuPlace( const std::shared_ptr<const fluid::TriMesh> &mesh ) {
-	std::shared_ptr<const fluid::GpuMesh> &place = gpuPlaces[mesh.get()];
+const fluid::gpuMesh_t *idFluidServiceLocal::GpuPlace( const std::shared_ptr<const fluid::idTriMesh> &mesh ) {
+	std::shared_ptr<const fluid::gpuMesh_t> &place = gpuPlaces[mesh.get()];
 	if ( !place ) {
-		std::shared_ptr<fluid::GpuMesh> flat( new fluid::GpuMesh );
+		std::shared_ptr<fluid::gpuMesh_t> flat( new fluid::gpuMesh_t );
 		flat->firstTri = gpuTris;
 		flat->firstCell = gpuCells;
 		flat->firstRef = gpuRefs;
-		fluid::Sim::GpuFlatten( *mesh, *flat );
+		fluid::idFluidSim::GpuFlatten( *mesh, *flat );
 		gpuTris += (uint32_t)flat->tris.size();
 		gpuCells += (uint32_t)flat->cells.size() / 4;
 		gpuRefs += (uint32_t)flat->refs.size();
@@ -376,18 +376,18 @@ void idFluidServiceLocal::GpuStep( void ) {
 	}
 	gpuCellSize = sim.settings.cellSize;
 
-	std::unique_ptr<fluid::GpuPacket> packet( new fluid::GpuPacket );
+	std::unique_ptr<fluid::gpuPacket_t> packet( new fluid::gpuPacket_t );
 	std::vector<uint32_t> places( colliders.size() * 2, 0 );
 	for ( size_t i = 0; i < colliders.size(); i++ ) {
 		if ( colliders[i].mesh ) {
-			const fluid::GpuMesh *m = GpuPlace( colliders[i].mesh );
+			const fluid::gpuMesh_t *m = GpuPlace( colliders[i].mesh );
 			places[i * 2] = m->firstCell;
 			places[i * 2 + 1] = m->mask;
 		}
 	}
 	packet->worldCell = packet->worldMask = 0;
 	if ( world && !world->tris.empty() ) {
-		const fluid::GpuMesh *m = GpuPlace( world );
+		const fluid::gpuMesh_t *m = GpuPlace( world );
 		packet->worldCell = m->firstCell;
 		packet->worldMask = m->mask;
 	}
@@ -424,8 +424,8 @@ void idFluidServiceLocal::GpuStep( void ) {
 	VK_Fluid_Submit( std::move( packet ) );
 }
 
-void idFluidServiceLocal::GpuResult( const fluid::GpuResult &r ) {
-	std::vector<fluid::Stain> newStains;
+void idFluidServiceLocal::GpuResult( const fluid::gpuResult_t &r ) {
+	std::vector<fluid::stain_t> newStains;
 	sim.settings.maxMsec = VK_Fluid_BudgetMs();
 	sim.GpuResultEnd( r, newStains );
 	gpuSpawned.erase( gpuSpawned.begin(), gpuSpawned.upper_bound( r.number ) );
@@ -442,11 +442,11 @@ void idFluidServiceLocal::GpuResult( const fluid::GpuResult &r ) {
 		} else if ( r.regions.size() < fluid::GPU_MAX_REGIONS / 2 ) {
 			gpuViewScale = Min( 1.0f, gpuViewScale * 1.01f );
 		}
-		std::vector<std::pair<float, const fluid::GpuRegion *> > wanted;
+		std::vector<std::pair<float, const fluid::gpuRegion_t *> > wanted;
 		for ( size_t i = 0; i < r.regions.size(); i++ ) {
-			const fluid::GpuRegion &g = r.regions[i];
-			const fluid::Vec3 middle( ( g.mins[0] + g.maxs[0] ) * ( 1.0f / 32.0f ), ( g.mins[1] + g.maxs[1] ) * ( 1.0f / 32.0f ), ( g.mins[2] + g.maxs[2] ) * ( 1.0f / 32.0f ) );
-			const fluid::Vec3 d = middle - viewOrigin * scale;
+			const fluid::gpuRegion_t &g = r.regions[i];
+			const fluid::vec3_t middle( ( g.mins[0] + g.maxs[0] ) * ( 1.0f / 32.0f ), ( g.mins[1] + g.maxs[1] ) * ( 1.0f / 32.0f ), ( g.mins[2] + g.maxs[2] ) * ( 1.0f / 32.0f ) );
+			const fluid::vec3_t d = middle - viewOrigin * scale;
 			wanted.push_back( std::make_pair( d.x * d.x + d.y * d.y + d.z * d.z, &g ) );
 		}
 		if ( (int)wanted.size() > sim.settings.maxSurfaces ) {
@@ -474,7 +474,7 @@ void idFluidServiceLocal::GpuResult( const fluid::GpuResult &r ) {
 			}
 		}
 		for ( size_t i = 0; i < wanted.size(); i++ ) {
-			const fluid::GpuRegion &g = *wanted[i].second;
+			const fluid::gpuRegion_t &g = *wanted[i].second;
 			std::unordered_map<uint32_t, gpuRegion_t>::iterator it = gpuRegions.find( g.key );
 			if ( it != gpuRegions.end() && it->second.hash == g.hash ) {
 				continue;
@@ -493,8 +493,8 @@ void idFluidServiceLocal::GpuResult( const fluid::GpuResult &r ) {
 			it->second.hash = g.hash;
 			gpuChange_t c;
 			c.key = g.key;
-			c.mins = fluid::Vec3( (float)g.mins[0], (float)g.mins[1], (float)g.mins[2] ) * ( 1.0f / 16.0f );
-			c.maxs = fluid::Vec3( (float)g.maxs[0], (float)g.maxs[1], (float)g.maxs[2] ) * ( 1.0f / 16.0f );
+			c.mins = fluid::vec3_t( (float)g.mins[0], (float)g.mins[1], (float)g.mins[2] ) * ( 1.0f / 16.0f );
+			c.maxs = fluid::vec3_t( (float)g.maxs[0], (float)g.maxs[1], (float)g.maxs[2] ) * ( 1.0f / 16.0f );
 			changes[it->second.slot] = c;
 		}
 	}
@@ -519,7 +519,7 @@ void idFluidServiceLocal::GpuForget( void ) {
 	}
 	gpuEpoch++;
 	gpuNumber = 0;
-	gpuLast = fluid::GpuResult();
+	gpuLast = fluid::gpuResult_t();
 	gpuSpawned.clear();
 	gpuPlaces.clear();
 	gpuNewMeshes.clear();
@@ -532,7 +532,7 @@ void idFluidServiceLocal::GpuForget( void ) {
 	gpuViewScale = 1.0f;
 	gpuChanges.clear();
 	gpuStains.clear();
-	gpuStats = fluid::Stats();
+	gpuStats = fluid::stats_t();
 	gpuSet = 0;
 	gpuPending = 0;
 }
@@ -548,7 +548,7 @@ void idFluidServiceLocal::SwitchTo( bool gpu ) {
 	drawVerts.clear();
 	// the next Collect takes all pieces off the screen
 	for ( size_t i = 0; i < models.size(); i++ ) {
-		fluid::Mesh none;
+		fluid::mesh_t none;
 		none.slot = (int)i;
 		meshes.push_back( none );
 	}
@@ -560,11 +560,11 @@ void idFluidServiceLocal::SwitchTo( bool gpu ) {
 void idFluidServiceLocal::MakeDrawVerts( void ) {
 	drawVerts.resize( meshes.size() );
 	for ( size_t m = 0; m < meshes.size(); m++ ) {
-		const std::vector<fluid::Vertex> &from = meshes[m].verts;
+		const std::vector<fluid::vertex_t> &from = meshes[m].verts;
 		std::vector<idDrawVert> &to = drawVerts[m];
 		to.resize( from.size() );
 		for ( size_t i = 0; i < from.size(); i++ ) {
-			const fluid::Vertex &f = from[i];
+			const fluid::vertex_t &f = from[i];
 			idDrawVert &v = to[i];
 			v.xyz.Set( f.pos.x * scale, f.pos.y * scale, f.pos.z * scale );
 			v.normal.Set( f.normal.x, f.normal.y, f.normal.z );
@@ -592,7 +592,7 @@ void idFluidServiceLocal::Reset( void ) {
 	world.reset();
 	GpuForget();
 	sim.Reset();
-	sim.SetWorld( std::shared_ptr<const fluid::TriMesh>() );
+	sim.SetWorld( std::shared_ptr<const fluid::idTriMesh>() );
 	newWorld.reset();
 	emits.clear();
 	colliders.clear();
@@ -631,11 +631,11 @@ int idFluidServiceLocal::AddMesh( const float *points, int numPoints, const int 
 	if ( numTriangles <= 0 ) {
 		return 0;
 	}
-	std::vector<fluid::Vec3> p( numPoints );
+	std::vector<fluid::vec3_t> p( numPoints );
 	for ( int i = 0; i < numPoints; i++ ) {
 		p[i] = ToFluidScaled( points + i * 3 );
 	}
-	std::shared_ptr<fluid::TriMesh> mesh( new fluid::TriMesh );
+	std::shared_ptr<fluid::idTriMesh> mesh( new fluid::idTriMesh );
 	mesh->Build( p, std::vector<int>( indexes, indexes + numTriangles * 3 ), std::vector<uint8_t>(), 16.0f );
 	if ( mesh->tris.empty() ) {
 		return 0;
@@ -681,7 +681,7 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 	outSurfaces.clear();
 	outStains.clear();
 	for ( size_t i = 0; i < meshes.size(); i++ ) {
-		fluid::Mesh &m = meshes[i];
+		fluid::mesh_t &m = meshes[i];
 		idRenderModelFluid *model = SlotModel( m.slot );
 		model->gpuMesh = 0;
 		model->verts.swap( drawVerts[i] );
@@ -745,7 +745,7 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 	}
 	meshes.clear();
 	stains.clear();
-	fluid::Stats st;
+	fluid::stats_t st;
 	if ( useGpu ) {
 		std::lock_guard<std::mutex> l( lock );
 		st = gpuStats;
@@ -811,13 +811,13 @@ bool idFluidServiceLocal::Step( float sec, const fluidSettings_t &s, const float
 	}
 
 	colliders.clear();
-	std::unordered_map<int, fluid::Collider> now;
+	std::unordered_map<int, fluid::collider_t> now;
 	for ( int i = 0; i < numColliders && i < FLUID_MAX_COLLIDERS; i++ ) {
 		const fluidCollider_t &in = colliderList[i];
 		if ( in.mesh < 0 || in.mesh > (int)meshList.size() ) {
 			continue;
 		}
-		fluid::Collider c;
+		fluid::collider_t c;
 		c.id = in.id;
 		if ( in.mesh ) {
 			c.mesh = meshList[in.mesh - 1];
@@ -829,15 +829,15 @@ bool idFluidServiceLocal::Step( float sec, const fluidSettings_t &s, const float
 		}
 		// Where it was in the last step. Something new, or that jumped, has not moved: it must not sweep blood
 		// across the room.
-		std::unordered_map<int, fluid::Collider>::const_iterator last = lastColliders.find( in.id );
+		std::unordered_map<int, fluid::collider_t>::const_iterator last = lastColliders.find( in.id );
 		c.prevOrigin = c.origin;
 		memcpy( c.prevAxis, c.axis, sizeof( c.axis ) );
 		c.moved = false;
 		if ( last != lastColliders.end() ) {
-			const fluid::Vec3 d = last->second.origin - c.origin;
+			const fluid::vec3_t d = last->second.origin - c.origin;
 			float turn = 0.0f;
 			for ( int a = 0; a < 3; a++ ) {
-				const fluid::Vec3 t = last->second.axis[a] - c.axis[a];
+				const fluid::vec3_t t = last->second.axis[a] - c.axis[a];
 				turn += t.x * t.x + t.y * t.y + t.z * t.z;
 			}
 			const float dist2 = d.x * d.x + d.y * d.y + d.z * d.z;
@@ -847,20 +847,20 @@ bool idFluidServiceLocal::Step( float sec, const fluidSettings_t &s, const float
 				c.moved = true;
 			}
 		}
-		const fluid::Vec3 lo = c.mesh ? c.mesh->mins : fluid::Vec3() - c.halfExtents;
-		const fluid::Vec3 hi = c.mesh ? c.mesh->maxs : c.halfExtents;
+		const fluid::vec3_t lo = c.mesh ? c.mesh->mins : fluid::vec3_t() - c.halfExtents;
+		const fluid::vec3_t hi = c.mesh ? c.mesh->maxs : c.halfExtents;
 		idBounds b;
 		b.Clear();
 		for ( int k = 0; k < 8; k++ ) {
-			const fluid::Vec3 p( ( k & 1 ) ? hi.x : lo.x, ( k & 2 ) ? hi.y : lo.y, ( k & 4 ) ? hi.z : lo.z );
-			const fluid::Vec3 w = c.origin + c.axis[0] * p.x + c.axis[1] * p.y + c.axis[2] * p.z;
-			const fluid::Vec3 v = c.prevOrigin + c.prevAxis[0] * p.x + c.prevAxis[1] * p.y + c.prevAxis[2] * p.z;
+			const fluid::vec3_t p( ( k & 1 ) ? hi.x : lo.x, ( k & 2 ) ? hi.y : lo.y, ( k & 4 ) ? hi.z : lo.z );
+			const fluid::vec3_t w = c.origin + c.axis[0] * p.x + c.axis[1] * p.y + c.axis[2] * p.z;
+			const fluid::vec3_t v = c.prevOrigin + c.prevAxis[0] * p.x + c.prevAxis[1] * p.y + c.prevAxis[2] * p.z;
 			b.AddPoint( idVec3( w.x, w.y, w.z ) );
 			b.AddPoint( idVec3( v.x, v.y, v.z ) );
 		}
 		b.ExpandSelf( 2.0f );
-		c.mins = fluid::Vec3( b[0].x, b[0].y, b[0].z );
-		c.maxs = fluid::Vec3( b[1].x, b[1].y, b[1].z );
+		c.mins = fluid::vec3_t( b[0].x, b[0].y, b[0].z );
+		c.maxs = fluid::vec3_t( b[1].x, b[1].y, b[1].z );
 		colliders.push_back( c );
 		now[in.id] = c;
 	}

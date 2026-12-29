@@ -110,7 +110,7 @@ static float ReachSpeed( void ) {
 idBloodFluid::idBloodFluid
 ================
 */
-idBloodFluid::idBloodFluid( bloodKind_t _kind ) : kind( _kind ) {
+idBloodFluid::idBloodFluid( bloodKind_t bloodKind ) : kind( bloodKind ) {
 	levelChecked = false;
 	service = NULL;
 	serviceChecked = false;

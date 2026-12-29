@@ -78,9 +78,9 @@ enum fxEdPending_t {
 	FXPENDING_OPEN
 };
 
-class studioFxEditor {
+class idStudioFxEditor {
 public:
-							studioFxEditor( void );
+							idStudioFxEditor( void );
 
 	bool					open;
 	bool					focused;
@@ -88,7 +88,7 @@ public:
 	bool					modified;		// in memory edits that Save hasn't written yet
 	int						stage;
 
-	studioPreview			preview;
+	idStudioPreview			preview;
 
 	// undo: copies of all stages, one step per finished edit
 	fxEdSnapshot_t			snapshot;
@@ -115,9 +115,9 @@ public:
 	idStr					materialListFilter;
 };
 
-static studioFxEditor *fx = NULL;
+static idStudioFxEditor *fx = NULL;
 
-studioFxEditor::studioFxEditor( void ) : preview( "_studioFxPreview" ) {
+idStudioFxEditor::idStudioFxEditor( void ) : preview( "_studioFxPreview" ) {
 	open = focused = false;
 	modified = false;
 	stage = 0;
@@ -921,7 +921,7 @@ static void DrawToolbarRow( idDeclParticle *decl ) {
 
 static void EnsureEditor( void ) {
 	if ( !fx ) {
-		fx = new studioFxEditor;
+		fx = new idStudioFxEditor;
 	}
 }
 

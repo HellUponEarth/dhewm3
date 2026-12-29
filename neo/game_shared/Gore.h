@@ -63,7 +63,7 @@ public:
 	// What an entity bleeds. A def can say it with "blood_kind" "red", "green" or "none"; torn off pieces and guts carry
 	// the key of their monster. Everything that comes out of a body has to ask here.
 	static bloodKind_t	BloodOf( const idEntity *ent );
-	static bloodKind_t	BloodOf( const idDict &args );
+	static bloodKind_t	BloodOfArgs( const idDict &args );
 	// hands the kind on to something that came off a body
 	static void			SetBlood( idDict &args, bloodKind_t kind );
 	// 1, 2, 4, 8 or 16 times the standard amount of blood

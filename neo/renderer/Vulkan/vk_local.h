@@ -1193,7 +1193,7 @@ nvrhi::IBuffer *		VK_Lighting_Lights( void );	// this view's vkGpuLight_t list
 ================================================================================================
 */
 
-namespace fluid { struct GpuRegion; }
+namespace fluid { struct gpuRegion_t; }
 
 void					VK_Fluid_Init( void );
 void					VK_Fluid_Shutdown( void );
@@ -1201,7 +1201,7 @@ void					VK_Fluid_Shutdown( void );
 void					VK_Fluid_AddPasses( void );
 // the scene, per view: size of the surface this frame shows, its pieces, and the copy into the scene's buffers
 bool					VK_Fluid_BeginView( uint32_t *numVerts, uint32_t *numIndexes );
-const struct fluid::GpuRegion *VK_Fluid_FindRegion( uint32_t key );
+const struct fluid::gpuRegion_t *VK_Fluid_FindRegion( uint32_t key );
 void					VK_Fluid_CopySet( nvrhi::ICommandList *cmd, nvrhi::IBuffer *verts, uint32_t firstVert,
 							nvrhi::IBuffer *indexes, uint32_t firstIndex );
 float					VK_Graph_FluidMs( void );	// GPU time of the "blood" passes of the last finished frame

@@ -416,7 +416,7 @@ void Studio_PatchThicken( const studioPatch_t &p, float thickness, bool seams, i
 
 /*
 ================
-Studio_PatchInsert / Studio_PatchRemove
+Studio_PatchInsert_r / Studio_PatchRemove_r
 
 Insert splits the last bezier section of every row (columns) or column (rows) in half
 with de Casteljau, which adds two control points and leaves the shape exactly as it was.
@@ -442,11 +442,11 @@ static void Transpose( studioPatch_t &p ) {
 	idSwap( p.horzSubdivisions, p.vertSubdivisions );
 }
 
-bool Studio_PatchInsert( studioPatch_t &p, bool columns ) {
+bool Studio_PatchInsert_r( studioPatch_t &p, bool columns ) {
 	if ( !columns ) {
 		// work on columns of the transposed grid; transposing twice keeps the winding
 		Transpose( p );
-		const bool ok = Studio_PatchInsert( p, true );
+		const bool ok = Studio_PatchInsert_r( p, true );
 		Transpose( p );
 		return ok;
 	}
@@ -477,10 +477,10 @@ bool Studio_PatchInsert( studioPatch_t &p, bool columns ) {
 	return true;
 }
 
-bool Studio_PatchRemove( studioPatch_t &p, bool columns ) {
+bool Studio_PatchRemove_r( studioPatch_t &p, bool columns ) {
 	if ( !columns ) {
 		Transpose( p );
-		const bool ok = Studio_PatchRemove( p, true );
+		const bool ok = Studio_PatchRemove_r( p, true );
 		Transpose( p );
 		return ok;
 	}

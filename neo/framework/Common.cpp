@@ -2622,7 +2622,7 @@ void idCommonLocal::LoadGameDLL( void ) {
 			Sys_DLL_Unload( gameDLL );
 			gameDLL = 0;
 			common->FatalError( "game library '%s' is for %s, but the engine runs %s (com_gameProfile)", s.c_str(),
-				Com_GameProfileInfo( (gameProfile_t)libProfile ).title, Com_GameProfileInfo().title );
+				Com_GameProfileInfoFor( (gameProfile_t)libProfile ).title, Com_GameProfileInfo().title );
 			return;
 		}
 	}

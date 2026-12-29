@@ -282,7 +282,7 @@ What the inside of this body looks like. It comes with the gore pack (mods/d3rem
 */
 const idMaterial *idTearManager::FleshMaterial( const idDict &args ) {
 	const char *name = args.GetString( "mtr_carve_flesh", "d3remaster/gore/carve_flesh" );
-	if ( idGoreManager::BloodOf( args ) == BLOOD_GREEN && !args.FindKey( "mtr_carve_flesh" ) ) {
+	if ( idGoreManager::BloodOfArgs( args ) == BLOOD_GREEN && !args.FindKey( "mtr_carve_flesh" ) ) {
 		const idDecl *green = declManager->FindType( DECL_MATERIAL, "d3remaster/gore/green/carve_flesh", false );
 		if ( green ) {
 			return static_cast<const idMaterial *>( green );

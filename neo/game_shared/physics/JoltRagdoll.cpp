@@ -68,7 +68,7 @@ struct joltFigureJoint_t {
 	physJointDesc_t			desc;				// friction 0: that one changes all the time
 };
 
-struct idJoltFigure {
+struct joltFigure_t {
 	idList<joltFigureBody_t> bodies;
 	idList<joltFigureJoint_t> joints;
 	idList<physContact_t>	contacts;
@@ -275,7 +275,7 @@ bool idPhysics_AF::JoltFindJoints( idList<joltFigureJoint_t> &joints ) const {
 }
 
 bool idPhysics_AF::JoltFits( const idList<joltFigureJoint_t> &joints ) const {
-	const idJoltFigure &f = *joltFigure;
+	const joltFigure_t &f = *joltFigure;
 	if ( f.bodies.Num() != bodies.Num() || f.joints.Num() != joints.Num() ) {
 		return false;
 	}
@@ -298,8 +298,8 @@ bool idPhysics_AF::JoltFits( const idList<joltFigureJoint_t> &joints ) const {
 bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints, float seconds ) {
 	JoltRelease();
 	idPhysicsService *ps = gameJolt.Service();
-	joltFigure = new idJoltFigure;
-	idJoltFigure &f = *joltFigure;
+	joltFigure = new joltFigure_t;
+	joltFigure_t &f = *joltFigure;
 	f.stamp = 0;
 	f.stuckFrames = 0;
 	f.creepTime = 0.0f;
@@ -430,7 +430,7 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 		JoltRelease();
 		return false;
 	}
-	idJoltFigure &f = *joltFigure;
+	joltFigure_t &f = *joltFigure;
 	f.stamp = stamp;
 	f.contacts.SetNum( 0, false );
 	f.stepped = false;
@@ -527,7 +527,7 @@ idPhysics_AF::JoltAfterStep
 ================
 */
 void idPhysics_AF::JoltAfterStep( void ) {
-	idJoltFigure &f = *joltFigure;
+	joltFigure_t &f = *joltFigure;
 	if ( f.bodies.Num() != bodies.Num() || ( !f.stepped && !( f.asleep && current.atRest >= 0 ) ) ) {
 		return;
 	}
@@ -595,7 +595,7 @@ void idPhysics_AF::JoltAfterStep( void ) {
 
 // finds the limbs that something holds back
 void idPhysics_AF::JoltFindStuck( void ) {
-	idJoltFigure &f = *joltFigure;
+	joltFigure_t &f = *joltFigure;
 	bool any = false;
 	for ( int i = 0; i < f.joints.Num(); i++ ) {
 		const physJointDesc_t &desc = f.joints[i].desc;

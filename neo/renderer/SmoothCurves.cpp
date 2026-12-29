@@ -69,7 +69,7 @@ edgeKey_t PlaceKey( const idVec3 &p, int dx, int dy, int dz ) {
 	return x | ( y << 21 ) | ( z << 42 );
 }
 
-class CurveSmoother {
+class idCurveSmoother {
 public:
 	// looks for a place within 0.02 units, or makes a new one
 	int FindPlace( const idVec3 &p ) {
@@ -264,7 +264,7 @@ bool PlaneST( const idDrawVert &a, const idDrawVert &b, const idDrawVert &c, con
 	return true;
 }
 
-void SplitSurface( const CurveSmoother &smoother, curveSurface_t &surf ) {
+void SplitSurface( const idCurveSmoother &smoother, curveSurface_t &surf ) {
 	std::unordered_map<edgeKey_t, int> done;	// curved edge -> its new vertex
 	std::vector<glIndex_t> finer;
 	finer.reserve( surf.indexes.size() * 2 );
@@ -359,7 +359,7 @@ void R_SmoothCurves( idRenderModel *model ) {
 		return;
 	}
 
-	CurveSmoother smoother;
+	idCurveSmoother smoother;
 	std::vector<curveSurface_t> surfaces;
 	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
 		const modelSurface_t *from = model->Surface( i );

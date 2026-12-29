@@ -203,7 +203,7 @@ struct studioBrushRef_t {
 
 // one side of a pending clip, for the preview
 struct studioClipPreview_t {
-	studioBrush			brush;
+	idStudioBrush			brush;
 	idVec3				org;
 	idMat3				axis;
 	bool				kept;
@@ -261,11 +261,11 @@ struct studioMessage_t {
 	bool				error;
 };
 
-class studioEditor {
+class idStudioEditor {
 public:
 	studioState_t		state;
-	studioDoc			doc;
-	studioScene			scene;
+	idStudioDoc			doc;
+	idStudioScene			scene;
 	idList<studioSel_t>	selection;
 
 	studioCamera_t		cam;
@@ -361,7 +361,7 @@ public:
 	bool				previewReady;
 
 	// painting and previews (stage 4)
-	studioPaint			paint;
+	idStudioPaint			paint;
 	int					paintChannel;	// studioPaintChannel_t
 	float				paintRadius, paintStrength, paintHardness;
 	bool				paintErase;
@@ -390,13 +390,13 @@ public:
 	bool				loadImagesShown;
 	int					loadEntitiesLeft;
 
-						studioEditor( void );
+						idStudioEditor( void );
 
 	int					GridSize( void ) const { return 1 << gridPower; }
 	void				Message( bool error, const char *fmt, ... ) id_attribute((format(printf,3,4)));
 };
 
-static studioEditor *fe = NULL;
+static idStudioEditor *fe = NULL;
 
 // brush modeling (stage 2), defined after the views they hook into
 static bool ComponentMode( void );
@@ -433,7 +433,7 @@ enum {
 	ACTION_EXIT
 };
 
-studioEditor::studioEditor( void ) {
+idStudioEditor::idStudioEditor( void ) {
 	state = FS_CLOSED;
 	cam.origin.Set( -256.0f, 0.0f, 128.0f );
 	cam.yaw = 0.0f;
@@ -535,7 +535,7 @@ studioEditor::studioEditor( void ) {
 	fxRandom.SetSeed( 1234 );
 }
 
-void studioEditor::Message( bool error, const char *fmt, ... ) {
+void idStudioEditor::Message( bool error, const char *fmt, ... ) {
 	va_list argptr;
 	char text[1024];
 	va_start( argptr, fmt );
@@ -605,7 +605,7 @@ static bool IsLayerLocked( const char *layer ) {
 	return fe->lockedLayers.FindIndex( layer ) >= 0;
 }
 
-static bool Selectable( const studioEntity *ent ) {
+static bool Selectable( const idStudioEntity *ent ) {
 	return ent->shown && !IsLayerLocked( ent->Layer() );
 }
 
@@ -648,27 +648,27 @@ static void SelectItem( int uid, int brush, bool add, bool toggle ) {
 static void ValidateSelection( void ) {
 	for ( int i = fe->selection.Num() - 1; i >= 0; i-- ) {
 		const studioSel_t &s = fe->selection[i];
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( !ent || ( s.brush >= 0 && s.brush >= ent->data.brushes.Num() ) || ( s.brush < 0 && ent->IsWorld() ) ) {
 			fe->selection.RemoveIndex( i );
 		}
 	}
 	// faces live on any brush; edge/vertex picks only on brushes still being edited
 	for ( int i = fe->faces.Num() - 1; i >= 0; i-- ) {
-		studioEntity *ent = fe->doc.FindByUid( fe->faces[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->faces[i].uid );
 		if ( !ent || fe->faces[i].brush >= ent->data.brushes.Num() || fe->faces[i].side >= ent->data.brushes[ fe->faces[i].brush ].sides.Num() ) {
 			fe->faces.RemoveIndex( i );
 		}
 	}
 	for ( int i = fe->comps.Num() - 1; i >= 0; i-- ) {
-		studioEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
 		if ( !ent || fe->comps[i].brush >= ent->data.brushes.Num() || fe->comps[i].patch >= ent->data.patches.Num() || !IsEditBrush( fe->comps[i].uid, fe->comps[i].brush ) ) {
 			fe->comps.RemoveIndex( i );
 		}
 	}
 }
 
-static studioEntity *SingleSelectedEntity( void ) {
+static idStudioEntity *SingleSelectedEntity( void ) {
 	if ( fe->selection.Num() != 1 || fe->selection[0].brush >= 0 ) {
 		return NULL;
 	}
@@ -677,14 +677,14 @@ static studioEntity *SingleSelectedEntity( void ) {
 
 // world-space bounds of one selection item
 static idBounds ItemBounds( const studioSel_t &s ) {
-	studioEntity *ent = fe->doc.FindByUid( s.uid );
+	idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 	idBounds b;
 	b.Clear();
 	if ( !ent ) {
 		return b;
 	}
 	if ( s.brush >= 0 ) {
-		const studioBrush &brush = ent->data.brushes[ s.brush ];
+		const idStudioBrush &brush = ent->data.brushes[ s.brush ];
 		if ( brush.IsValid() ) {
 			b = brush.bounds;	// worldspawn brushes are in world space
 		}
@@ -711,7 +711,7 @@ static idVec3 SelectionPivot( void ) {
 	if ( ComponentMode() && ComponentPivot( compPivot ) ) {
 		return compPivot;
 	}
-	studioEntity *single = SingleSelectedEntity();
+	idStudioEntity *single = SingleSelectedEntity();
 	if ( single ) {
 		return single->Origin();
 	}
@@ -719,7 +719,7 @@ static idVec3 SelectionPivot( void ) {
 	return b.IsCleared() ? vec3_origin : b.GetCenter();
 }
 
-static void MarkEntityChanged( studioEntity *ent, bool geometry ) {
+static void MarkEntityChanged( idStudioEntity *ent, bool geometry ) {
 	ent->MarkDirty( geometry );
 	fe->doc.modified = true;
 }
@@ -747,7 +747,7 @@ struct studioXform_t {
 	idMat3				scaleAxis;
 };
 
-static void TransformEntity( studioEntity *ent, const studioXform_t &x ) {
+static void TransformEntity( idStudioEntity *ent, const studioXform_t &x ) {
 	const bool texLock = studio_textureLock.GetBool();
 	switch ( x.type ) {
 		case XFORM_TRANSLATE: {
@@ -803,8 +803,8 @@ static void TransformEntity( studioEntity *ent, const studioXform_t &x ) {
 	}
 }
 
-static void TransformWorldBrush( studioEntity *world, int b, const studioXform_t &x ) {
-	studioBrush &brush = world->data.brushes[b];
+static void TransformWorldBrush( idStudioEntity *world, int b, const studioXform_t &x ) {
+	idStudioBrush &brush = world->data.brushes[b];
 	switch ( x.type ) {
 		case XFORM_TRANSLATE:
 			brush.Translate( x.delta, true, studio_textureLock.GetBool() );
@@ -824,7 +824,7 @@ static void TransformWorldBrush( studioEntity *world, int b, const studioXform_t
 // restores the drag's start state, then applies the whole transform once
 static void ApplyDragTransform( const studioXform_t &x ) {
 	for ( int i = 0; i < fe->drag.entityUids.Num(); i++ ) {
-		studioEntity *ent = fe->doc.FindByUid( fe->drag.entityUids[i] );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->drag.entityUids[i] );
 		if ( ent ) {
 			ent->data = fe->drag.startData[i];
 		}
@@ -838,7 +838,7 @@ static void ApplyDragTransform( const studioXform_t &x ) {
 	}
 	for ( int i = 0; i < fe->drag.items.Num(); i++ ) {
 		const studioSel_t &s = fe->drag.items[i];
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( !ent ) {
 			continue;
 		}
@@ -867,7 +867,7 @@ static void BeginDrag( studioHandle_t handle, int view, const char *undoName ) {
 	d.startData.Clear();
 	fe->doc.BeginChange( undoName );
 	for ( int i = 0; i < d.items.Num(); i++ ) {
-		studioEntity *ent = fe->doc.FindByUid( d.items[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( d.items[i].uid );
 		if ( !ent || d.entityUids.FindIndex( ent->data.uid ) >= 0 ) {
 			continue;
 		}
@@ -905,7 +905,7 @@ static void DeleteSelection( void ) {
 	fe->comps.Clear();
 	fe->doc.BeginChange( "Delete" );
 	// world brushes: remove highest index first so the others stay valid
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	idList<int> brushes;
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		if ( fe->selection[i].brush >= 0 ) {
@@ -925,7 +925,7 @@ static void DeleteSelection( void ) {
 	}
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		if ( fe->selection[i].brush < 0 ) {
-			studioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+			idStudioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
 			if ( ent && !ent->IsWorld() ) {
 				fe->doc.Touch( ent );
 				fe->doc.DeleteEntity( ent->data.uid );
@@ -943,16 +943,16 @@ static void DuplicateSelection( void ) {
 	const idVec3 offset( (float)fe->GridSize(), (float)fe->GridSize(), 0.0f );
 	idList<studioSel_t> newSel;
 	fe->doc.BeginChange( "Duplicate" );
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		const studioSel_t &s = fe->selection[i];
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( !ent ) {
 			continue;
 		}
 		if ( s.brush >= 0 ) {
 			fe->doc.Touch( world );
-			studioBrush copy = world->data.brushes[ s.brush ];
+			idStudioBrush copy = world->data.brushes[ s.brush ];
 			copy.Translate( offset, true, studio_textureLock.GetBool() );
 			studioSel_t ns;
 			ns.uid = world->data.uid;
@@ -968,7 +968,7 @@ static void DuplicateSelection( void ) {
 			if ( !idStr::Icmp( args.GetString( "model" ), oldName ) ) {
 				args.Set( "model", name );
 			}
-			studioEntity *copy = fe->doc.CreateEntity( args );
+			idStudioEntity *copy = fe->doc.CreateEntity( args );
 			copy->data.brushes = ent->data.brushes;
 			copy->data.patches = ent->data.patches;
 			studioXform_t x;
@@ -990,7 +990,7 @@ static void DuplicateSelection( void ) {
 
 // turns the selected world brushes into a new func_static with its origin at their centre
 static void BrushesToEntity( const char *classname ) {
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	idList<int> brushes;
 	idBounds b;
 	b.Clear();
@@ -1014,9 +1014,9 @@ static void BrushesToEntity( const char *classname ) {
 	args.Set( "name", name );
 	args.Set( "model", name );
 	args.SetVector( "origin", origin );
-	studioEntity *ent = fe->doc.CreateEntity( args );
+	idStudioEntity *ent = fe->doc.CreateEntity( args );
 	for ( int i = 0; i < brushes.Num(); i++ ) {
-		studioBrush copy = world->data.brushes[ brushes[i] ];
+		idStudioBrush copy = world->data.brushes[ brushes[i] ];
 		// planes become relative to the new origin; textures are computed from world positions, so they don't move
 		copy.Translate( -origin, true, false );
 		ent->data.brushes.Append( copy );
@@ -1033,8 +1033,8 @@ static void BrushesToEntity( const char *classname ) {
 }
 
 // moves the brushes of the selected brush entities back into worldspawn and removes the entities
-static void EntityToWorld( studioEntity *ent ) {
-	studioEntity *world = fe->doc.World();
+static void EntityToWorld( idStudioEntity *ent ) {
+	idStudioEntity *world = fe->doc.World();
 	if ( !ent || ent->IsWorld() || !ent->data.brushes.Num() ) {
 		return;
 	}
@@ -1044,7 +1044,7 @@ static void EntityToWorld( studioEntity *ent ) {
 	const idVec3 origin = ent->Origin();
 	const idMat3 axis = ent->Axis();
 	for ( int i = 0; i < ent->data.brushes.Num(); i++ ) {
-		studioBrush copy = ent->data.brushes[i];
+		idStudioBrush copy = ent->data.brushes[i];
 		if ( !axis.IsIdentity() ) {
 			copy.Transform( vec3_origin, axis );
 		}
@@ -1063,7 +1063,7 @@ static void SetSelectionLayer( const char *layer ) {
 		if ( fe->selection[i].brush >= 0 ) {
 			continue;	// world brushes live in worldspawn's layer
 		}
-		studioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
 		if ( ent && !ent->IsWorld() ) {
 			fe->doc.Touch( ent );
 			if ( !idStr::Icmp( layer, "Default" ) ) {
@@ -1172,7 +1172,7 @@ static bool PickRay( const idVec3 &start, const idVec3 &dir, studioSel_t &hit, f
 	bool found = false;
 
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !Selectable( ent ) ) {
 			continue;
 		}
@@ -1214,7 +1214,7 @@ static bool PickRay( const idVec3 &start, const idVec3 &dir, studioSel_t &hit, f
 	// models (static meshes, posed characters) through the renderer's own trace
 	float fraction;
 	const float maxDist = 65536.0f;
-	studioEntity *m = fe->scene.TraceModels( fe->doc, start, start + dir * maxDist, fraction );
+	idStudioEntity *m = fe->scene.TraceModels( fe->doc, start, start + dir * maxDist, fraction );
 	if ( m && !m->IsWorld() && !m->data.brushes.Num() && Selectable( m ) && fraction * maxDist < hitDist ) {
 		hitDist = fraction * maxDist;
 		hit.uid = m->data.uid;
@@ -1280,7 +1280,7 @@ static void Box3D( ImDrawList *dl, const idBounds &b, const idVec3 &org, const i
 	}
 }
 
-static void BrushOutline3D( ImDrawList *dl, const studioBrush &brush, const idVec3 &org, const idMat3 &axis, ImU32 color ) {
+static void BrushOutline3D( ImDrawList *dl, const idStudioBrush &brush, const idVec3 &org, const idMat3 &axis, ImU32 color ) {
 	for ( int s = 0; s < brush.windings.Num(); s++ ) {
 		const idWinding &w = brush.windings[s];
 		for ( int k = 0; k < w.GetNumPoints(); k++ ) {
@@ -1293,7 +1293,7 @@ static void BrushOutline3D( ImDrawList *dl, const studioBrush &brush, const idVe
 
 static void DrawSceneOverlay( ImDrawList *dl ) {
 	for ( int i = 1; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !ent->shown ) {
 			continue;
 		}
@@ -1343,7 +1343,7 @@ static void DrawSceneOverlay( ImDrawList *dl ) {
 	}
 
 	// selected world brushes
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		if ( fe->selection[i].brush >= 0 && world && fe->selection[i].brush < world->data.brushes.Num() ) {
 			BrushOutline3D( dl, world->data.brushes[ fe->selection[i].brush ], vec3_origin, mat3_identity, COLOR_SELECTED );
@@ -1360,7 +1360,7 @@ static void DrawSceneOverlay( ImDrawList *dl ) {
 */
 
 static idMat3 GizmoAxis( void ) {
-	studioEntity *single = SingleSelectedEntity();
+	idStudioEntity *single = SingleSelectedEntity();
 	if ( fe->localSpace && single && !ComponentMode() ) {
 		return single->Axis();
 	}
@@ -1741,11 +1741,11 @@ static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
 
 	int budget = studio_maxGridLines.GetInteger();
 	bool truncated = false;
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 
 	// brushes (and patch control nets) of every visible entity
 	for ( int i = 0; i < fe->doc.entities.Num() && !truncated; i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !ent->shown || ( !ent->data.brushes.Num() && !ent->data.patches.Num() ) ) {
 			continue;
 		}
@@ -1754,7 +1754,7 @@ static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
 		const idMat3 axis = isWorld ? mat3_identity : ent->Axis();
 		const bool entSelected = !isWorld && IsEntitySelected( ent->data.uid );
 		for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
-			const studioBrush &brush = ent->data.brushes[b];
+			const idStudioBrush &brush = ent->data.brushes[b];
 			if ( !brush.IsValid() ) {
 				continue;
 			}
@@ -1806,7 +1806,7 @@ static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
 
 	// point entities and lights
 	for ( int i = 1; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !ent->shown || ent->data.brushes.Num() ) {
 			continue;
 		}
@@ -1864,7 +1864,7 @@ static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, st
 	bool found = false;
 
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !Selectable( ent ) ) {
 			continue;
 		}
@@ -1873,7 +1873,7 @@ static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, st
 			const idVec3 org = isWorld ? vec3_origin : ent->Origin();
 			const idMat3 axis = isWorld ? mat3_identity : ent->Axis();
 			for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
-				const studioBrush &brush = ent->data.brushes[b];
+				const idStudioBrush &brush = ent->data.brushes[b];
 				if ( !brush.IsValid() ) {
 					continue;
 				}
@@ -1919,8 +1919,8 @@ static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, st
 ===============================================================================
 */
 
-static studioBrush MakeBoxBrush( const idBounds &b, const char *material ) {
-	studioBrush brush;
+static idStudioBrush MakeBoxBrush( const idBounds &b, const char *material ) {
+	idStudioBrush brush;
 	for ( int axis = 0; axis < 3; axis++ ) {
 		for ( int side = 0; side < 2; side++ ) {
 			studioBrushSide_t &s = brush.sides.Alloc();
@@ -1939,7 +1939,7 @@ static studioBrush MakeBoxBrush( const idBounds &b, const char *material ) {
 
 static idCVar studio_defaultMaterial( "studio_defaultMaterial", "_default", CVAR_SYSTEM | CVAR_ARCHIVE, "Studio editor: material given to new brushes" );
 
-static studioEntity *CreateEntityAt( const char *classname, const idVec3 &origin, bool select ) {
+static idStudioEntity *CreateEntityAt( const char *classname, const idVec3 &origin, bool select ) {
 	idDict args;
 	args.Set( "classname", classname );
 	args.Set( "name", fe->doc.UniqueName( classname ) );
@@ -1947,7 +1947,7 @@ static studioEntity *CreateEntityAt( const char *classname, const idVec3 &origin
 	if ( !idStr::Icmp( classname, "light" ) ) {
 		args.Set( "light_radius", "320 320 320" );
 	}
-	studioEntity *ent = fe->doc.CreateEntity( args );
+	idStudioEntity *ent = fe->doc.CreateEntity( args );
 	fe->doc.NoteCreated( ent );
 	if ( select ) {
 		SelectItem( ent->data.uid, -1, false, false );
@@ -1964,7 +1964,7 @@ static void PlaceEntity( const char *classname ) {
 static void CreateBoxBrush( void ) {
 	const float size = Max( 64.0f, (float)fe->GridSize() * 4.0f );
 	const idVec3 c = PlacementPoint();
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	fe->doc.BeginChange( "Create box brush" );
 	fe->doc.Touch( world );
 	int index = world->data.brushes.Append( MakeBoxBrush( idBounds( c - idVec3( size, size, size ) * 0.5f, c + idVec3( size, size, size ) * 0.5f ), studio_defaultMaterial.GetString() ) );
@@ -1980,7 +1980,7 @@ static void CreateRoom( void ) {
 	const idVec3 half( 256.0f, 256.0f, 128.0f );
 	const idBounds inner( c - half, c + half );
 	const idBounds outer = inner.Expand( wall );
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	const char *mat = studio_defaultMaterial.GetString();
 
 	fe->doc.BeginChange( "Create room" );
@@ -1999,7 +1999,7 @@ static void CreateRoom( void ) {
 		}
 	}
 	MarkEntityChanged( world, true );
-	studioEntity *light = CreateEntityAt( "light", c + idVec3( 0, 0, half.z * 0.5f ), false );
+	idStudioEntity *light = CreateEntityAt( "light", c + idVec3( 0, 0, half.z * 0.5f ), false );
 	light->data.args.Set( "light_radius", va( "%g %g %g", half.x * 1.5f, half.y * 1.5f, half.z * 1.5f ) );
 	bool haveStart = false;
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
@@ -2022,7 +2022,7 @@ static void CreateRoom( void ) {
 ===============================================================================
 */
 
-static void OnEntityRemoved( studioEntity *ent ) {
+static void OnEntityRemoved( idStudioEntity *ent ) {
 	if ( fe ) {
 		fe->scene.FreeEntity( ent );
 	}
@@ -2031,7 +2031,7 @@ static void OnEntityRemoved( studioEntity *ent ) {
 static void ResetViewsToStart( void ) {
 	// start where the player would: the first info_player_start, at eye height
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !idStr::Icmp( ent->ClassName(), "info_player_start" ) ) {
 			fe->cam.origin = ent->Origin() + idVec3( 0, 0, 68 );
 			fe->cam.yaw = ent->data.args.GetFloat( "angle" );
@@ -2066,7 +2066,7 @@ static void BeginMapLoading( void ) {
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
 		const studioEntityData_t &data = fe->doc.entities[i]->data;
 		for ( int b = 0; b < data.brushes.Num(); b++ ) {
-			const studioBrush &brush = data.brushes[b];
+			const idStudioBrush &brush = data.brushes[b];
 			for ( int k = 0; k < brush.sides.Num(); k++ ) {
 				const idStr &name = brush.sides[k].material;
 				const int key = hash.GenerateKey( name.c_str(), false );
@@ -2242,7 +2242,7 @@ static bool SaveMap( const char *name ) {
 
 static void EnterEditor( const char *mapToOpen ) {
 	if ( !fe ) {
-		fe = new studioEditor();
+		fe = new idStudioEditor();
 		fe->doc.onEntityRemoved = OnEntityRemoved;
 	}
 	const bool fromPlaytest = ( fe->state == FS_PLAYTEST );
@@ -2421,11 +2421,11 @@ static bool ComponentMode( void ) {
 }
 
 // brushes of worldspawn are stored in world space, those of other entities in entity space
-static idVec3 OwnerOrigin( const studioEntity *ent ) {
+static idVec3 OwnerOrigin( const idStudioEntity *ent ) {
 	return ent->IsWorld() ? vec3_origin : ent->Origin();
 }
 
-static idMat3 OwnerAxis( const studioEntity *ent ) {
+static idMat3 OwnerAxis( const idStudioEntity *ent ) {
 	return ent->IsWorld() ? mat3_identity : ent->Axis();
 }
 
@@ -2435,8 +2435,8 @@ static idPlane WorldPlaneToLocal( const idPlane &p, const idVec3 &org, const idM
 	return idPlane( n, p.Dist() - p.Normal() * org );
 }
 
-static studioBrush *FindBrush( int uid, int brush, studioEntity **owner ) {
-	studioEntity *ent = fe->doc.FindByUid( uid );
+static idStudioBrush *FindBrush( int uid, int brush, idStudioEntity **owner ) {
+	idStudioEntity *ent = fe->doc.FindByUid( uid );
 	if ( owner ) {
 		*owner = ent;
 	}
@@ -2452,7 +2452,7 @@ static void CollectEditBrushes( idList<studioBrushRef_t> &out ) {
 	out.Clear();
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		const studioSel_t &s = fe->selection[i];
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( !ent ) {
 			continue;
 		}
@@ -2512,7 +2512,7 @@ static void ViewLine( int view, const studioRect_t &r, ImDrawList *dl, const idV
 	}
 }
 
-static void ViewBrushOutline( int view, const studioRect_t &r, ImDrawList *dl, const studioBrush &brush, const idVec3 &org, const idMat3 &axis, ImU32 color, float thickness ) {
+static void ViewBrushOutline( int view, const studioRect_t &r, ImDrawList *dl, const idStudioBrush &brush, const idVec3 &org, const idMat3 &axis, ImU32 color, float thickness ) {
 	for ( int s = 0; s < brush.windings.Num(); s++ ) {
 		const idWinding &w = brush.windings[s];
 		for ( int k = 0; k < w.GetNumPoints(); k++ ) {
@@ -2533,7 +2533,7 @@ static bool PickFace( const idVec3 &start, const idVec3 &dir, studioFaceSel_t &h
 	float best = idMath::INFINITY;
 	bool found = false;
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !ent->data.brushes.Num() || !Selectable( ent ) ) {
 			continue;
 		}
@@ -2542,7 +2542,7 @@ static bool PickFace( const idVec3 &start, const idVec3 &dir, studioFaceSel_t &h
 		const idVec3 ls = ( start - org ) * axis.Transpose();
 		const idVec3 ld = dir * axis.Transpose();
 		for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
-			const studioBrush &brush = ent->data.brushes[b];
+			const idStudioBrush &brush = ent->data.brushes[b];
 			float d;
 			if ( !brush.RayIntersection( ls, ld, d ) || d >= best ) {
 				continue;
@@ -2614,8 +2614,8 @@ static void CollectHandles( bool edges, idList<studioCompSel_t> &out, idList<idV
 	CollectEditBrushes( refs );
 	idList<idVec3> pts;
 	for ( int i = 0; i < refs.Num() && out.Num() < 8192; i++ ) {
-		studioEntity *ent;
-		studioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
+		idStudioEntity *ent;
+		idStudioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
 		if ( !brush || !brush->IsValid() ) {
 			continue;
 		}
@@ -2665,7 +2665,7 @@ static void CollectHandles( bool edges, idList<studioCompSel_t> &out, idList<idV
 		return;
 	}
 	for ( int i = 0; i < fe->selection.Num() && out.Num() < 8192; i++ ) {
-		studioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
 		if ( !ent || fe->selection[i].brush >= 0 || !ent->data.patches.Num() ) {
 			continue;
 		}
@@ -2812,8 +2812,8 @@ static bool ComponentPivot( idVec3 &pivot ) {
 	int count = 0;
 	if ( fe->editMode == MODE_FACE ) {
 		for ( int i = 0; i < fe->faces.Num(); i++ ) {
-			studioEntity *ent;
-			studioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
+			idStudioEntity *ent;
+			idStudioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
 			if ( !brush || fe->faces[i].side >= brush->windings.Num() || brush->windings[ fe->faces[i].side ].GetNumPoints() < 3 ) {
 				continue;
 			}
@@ -2822,7 +2822,7 @@ static bool ComponentPivot( idVec3 &pivot ) {
 		}
 	} else if ( fe->editMode != MODE_OBJECT ) {
 		for ( int i = 0; i < fe->comps.Num(); i++ ) {
-			studioEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
+			idStudioEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
 			if ( !ent ) {
 				continue;
 			}
@@ -2856,7 +2856,7 @@ static void CollectCompMoves( idList<studioCompMove_t> &out ) {
 	if ( fe->editMode == MODE_FACE ) {
 		for ( int i = 0; i < fe->faces.Num(); i++ ) {
 			const studioFaceSel_t &f = fe->faces[i];
-			studioBrush *brush = FindBrush( f.uid, f.brush, NULL );
+			idStudioBrush *brush = FindBrush( f.uid, f.brush, NULL );
 			if ( !brush || f.side >= brush->windings.Num() ) {
 				continue;
 			}
@@ -2893,7 +2893,7 @@ static void ApplyComponentMove( const idVec3 &delta ) {
 		const studioCompMove_t &m = fe->drag.compItems[i];
 		if ( m.patch >= 0 ) {
 			// patch control points simply move
-			studioEntity *pent = fe->doc.FindByUid( m.uid );
+			idStudioEntity *pent = fe->doc.FindByUid( m.uid );
 			if ( !pent || m.patch >= pent->data.patches.Num() ) {
 				continue;
 			}
@@ -2907,13 +2907,13 @@ static void ApplyComponentMove( const idVec3 &delta ) {
 			MarkEntityChanged( pent, true );
 			continue;
 		}
-		studioEntity *ent;
-		studioBrush *brush = FindBrush( m.uid, m.brush, &ent );
+		idStudioEntity *ent;
+		idStudioBrush *brush = FindBrush( m.uid, m.brush, &ent );
 		if ( !brush ) {
 			continue;
 		}
 		const idVec3 localDelta = delta * OwnerAxis( ent ).Transpose();
-		studioBrush moved;
+		idStudioBrush moved;
 		if ( Studio_MoveBrushPoints( *brush, m.points, localDelta, moved ) ) {
 			*brush = moved;
 		} else {
@@ -2929,7 +2929,7 @@ static void ApplyComponentMove( const idVec3 &delta ) {
 static void FinishComponentDrag( void ) {
 	const idVec3 delta = fe->drag.lastDelta;
 	for ( int i = 0; i < fe->comps.Num(); i++ ) {
-		studioEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
 		if ( ent ) {
 			const idVec3 ld = delta * OwnerAxis( ent ).Transpose();
 			fe->comps[i].a += ld;
@@ -2938,7 +2938,7 @@ static void FinishComponentDrag( void ) {
 	}
 	// a moved face keeps its normal; its index can change when the hull is rebuilt
 	for ( int i = fe->faces.Num() - 1; i >= 0; i-- ) {
-		studioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, NULL );
+		idStudioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, NULL );
 		int found = -1;
 		if ( brush && i < fe->drag.faceNormals.Num() ) {
 			for ( int s = 0; s < brush->sides.Num() && found < 0; s++ ) {
@@ -2963,7 +2963,7 @@ static void BeginComponentDrag( void ) {
 	CollectCompMoves( d.compItems );
 	d.faceNormals.Clear();
 	for ( int i = 0; i < fe->faces.Num(); i++ ) {
-		studioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, NULL );
+		idStudioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, NULL );
 		d.faceNormals.Append( brush && fe->faces[i].side < brush->sides.Num() ? brush->sides[ fe->faces[i].side ].plane.Normal() : vec3_origin );
 	}
 	d.lastDelta.Zero();
@@ -3089,13 +3089,13 @@ static bool DrawToolFinish( void ) {
 	if ( !DrawBounds( b ) ) {
 		return false;
 	}
-	studioBrush brush;
+	idStudioBrush brush;
 	const char *material = studio_defaultMaterial.GetString();
 	if ( !Studio_MakeShape( (studioShape_t)fe->drawShape, b, fe->drawAxis, fe->drawSides, material, brush ) ) {
 		fe->Message( true, "that %s is too thin to make a brush", shapeNames[ fe->drawShape ] );
 		return true;
 	}
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	fe->doc.BeginChange( va( "Draw %s", shapeNames[ fe->drawShape ] ) );
 	fe->doc.Touch( world );
 	const int index = world->data.brushes.Append( brush );
@@ -3226,8 +3226,8 @@ static void UpdateClipPreview( void ) {
 	idList<studioBrushRef_t> refs;
 	CollectEditBrushes( refs );
 	for ( int i = 0; i < refs.Num() && i < 64; i++ ) {
-		studioEntity *ent;
-		studioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
+		idStudioEntity *ent;
+		idStudioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
 		if ( !brush || !brush->IsValid() ) {
 			continue;
 		}
@@ -3266,8 +3266,8 @@ static void ApplyClip( bool split ) {
 	int changed = 0;
 	idList<studioSel_t> newSel;
 	for ( int i = 0; i < refs.Num(); i++ ) {
-		studioEntity *ent;
-		studioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
+		idStudioEntity *ent;
+		idStudioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
 		if ( !brush ) {
 			continue;
 		}
@@ -3275,7 +3275,7 @@ static void ApplyClip( bool split ) {
 		if ( !Studio_BrushCrossesPlane( *brush, lp ) ) {
 			continue;
 		}
-		studioBrush back, front;
+		idStudioBrush back, front;
 		const bool haveBack = Studio_ClipBrush( *brush, lp, false, NULL, back );
 		const bool haveFront = Studio_ClipBrush( *brush, lp, true, NULL, front );
 		if ( !haveBack || !haveFront ) {
@@ -3313,7 +3313,7 @@ static void ApplyClip( bool split ) {
 
 static void SelectedWorldBrushes( idList<int> &out ) {
 	out.Clear();
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		const studioSel_t &s = fe->selection[i];
 		if ( world && s.uid == world->data.uid && s.brush >= 0 && s.brush < world->data.brushes.Num() && out.FindIndex( s.brush ) < 0 ) {
@@ -3323,7 +3323,7 @@ static void SelectedWorldBrushes( idList<int> &out ) {
 }
 
 // replaces the world's brush list and selects the given new indices
-static void ReplaceWorldBrushes( studioEntity *world, const idList<studioBrush> &brushes, const idList<int> &select ) {
+static void ReplaceWorldBrushes( idStudioEntity *world, const idList<idStudioBrush> &brushes, const idList<int> &select ) {
 	world->data.brushes = brushes;
 	MarkEntityChanged( world, true );
 	fe->faces.Clear();
@@ -3342,24 +3342,24 @@ static void CsgSubtract( void ) {
 		fe->Message( true, "select the world brushes to subtract with first" );
 		return;
 	}
-	studioEntity *world = fe->doc.World();
-	idList<studioBrush> result;
+	idStudioEntity *world = fe->doc.World();
+	idList<idStudioBrush> result;
 	idList<int> select;
 	int carved = 0;
 	for ( int i = 0; i < world->data.brushes.Num(); i++ ) {
-		const studioBrush &b = world->data.brushes[i];
+		const idStudioBrush &b = world->data.brushes[i];
 		if ( cutters.FindIndex( i ) >= 0 ) {
 			select.Append( result.Append( b ) );
 			continue;
 		}
-		idList<studioBrush> pieces;
+		idList<idStudioBrush> pieces;
 		pieces.Append( b );
 		bool touched = false;
 		for ( int c = 0; c < cutters.Num(); c++ ) {
-			const studioBrush &cutter = world->data.brushes[ cutters[c] ];
-			idList<studioBrush> next;
+			const idStudioBrush &cutter = world->data.brushes[ cutters[c] ];
+			idList<idStudioBrush> next;
 			for ( int p = 0; p < pieces.Num(); p++ ) {
-				idList<studioBrush> frags;
+				idList<idStudioBrush> frags;
 				if ( Studio_SubtractBrush( pieces[p], cutter, frags ) ) {
 					next.Append( frags );
 					touched = true;
@@ -3394,15 +3394,15 @@ static void CsgHollow( void ) {
 		return;
 	}
 	const float thickness = (float)fe->GridSize();
-	studioEntity *world = fe->doc.World();
-	idList<studioBrush> result;
+	idStudioEntity *world = fe->doc.World();
+	idList<idStudioBrush> result;
 	idList<int> select;
 	for ( int i = 0; i < world->data.brushes.Num(); i++ ) {
 		if ( sel.FindIndex( i ) < 0 ) {
 			result.Append( world->data.brushes[i] );
 			continue;
 		}
-		idList<studioBrush> walls;
+		idList<idStudioBrush> walls;
 		Studio_HollowBrush( world->data.brushes[i], thickness, walls );
 		if ( !walls.Num() ) {
 			select.Append( result.Append( world->data.brushes[i] ) );	// too thin to hollow
@@ -3426,18 +3426,18 @@ static void CsgMerge( void ) {
 		fe->Message( true, "select two or more world brushes to merge" );
 		return;
 	}
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	idList<idVec3> pts, all;
 	for ( int i = 0; i < sel.Num(); i++ ) {
 		Studio_BrushPoints( world->data.brushes[ sel[i] ], pts );
 		all.Append( pts );
 	}
-	studioBrush merged;
+	idStudioBrush merged;
 	if ( !Studio_BrushFromPoints( all, &world->data.brushes[ sel[0] ], NULL, merged ) ) {
 		fe->Message( true, "those brushes can't be merged (too many corners or no volume)" );
 		return;
 	}
-	idList<studioBrush> result;
+	idList<idStudioBrush> result;
 	idList<int> select;
 	for ( int i = 0; i < world->data.brushes.Num(); i++ ) {
 		if ( sel.FindIndex( i ) < 0 ) {
@@ -3468,8 +3468,8 @@ static void ApplyMaterial( const char *material ) {
 	fe->doc.BeginChange( "Apply material" );
 	if ( fe->editMode == MODE_FACE && fe->faces.Num() ) {
 		for ( int i = 0; i < fe->faces.Num(); i++ ) {
-			studioEntity *ent;
-			studioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
+			idStudioEntity *ent;
+			idStudioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
 			if ( !brush || fe->faces[i].side >= brush->sides.Num() ) {
 				continue;
 			}
@@ -3482,8 +3482,8 @@ static void ApplyMaterial( const char *material ) {
 		idList<studioBrushRef_t> refs;
 		CollectEditBrushes( refs );
 		for ( int i = 0; i < refs.Num(); i++ ) {
-			studioEntity *ent;
-			studioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
+			idStudioEntity *ent;
+			idStudioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
 			if ( !brush ) {
 				continue;
 			}
@@ -3495,7 +3495,7 @@ static void ApplyMaterial( const char *material ) {
 			count++;
 		}
 		for ( int i = 0; i < fe->selection.Num(); i++ ) {
-			studioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+			idStudioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
 			if ( ent && fe->selection[i].brush < 0 && ent->data.patches.Num() ) {
 				fe->doc.Touch( ent );
 				for ( int p = 0; p < ent->data.patches.Num(); p++ ) {
@@ -3530,7 +3530,7 @@ static void FaceTextureOp( studioFaceOp_t op, const studioTexParams_t &params, i
 	}
 	idVec3 firstMat[2];
 	{
-		studioBrush *first = FindBrush( fe->faces[0].uid, fe->faces[0].brush, NULL );
+		idStudioBrush *first = FindBrush( fe->faces[0].uid, fe->faces[0].brush, NULL );
 		if ( !first || fe->faces[0].side >= first->sides.Num() ) {
 			return;
 		}
@@ -3540,8 +3540,8 @@ static void FaceTextureOp( studioFaceOp_t op, const studioTexParams_t &params, i
 	static const char *names[] = { "Texture", "Fit texture", "Reset texture", "Flip texture", "Flip texture", "Rotate texture", "Shift texture", "Shift texture", "Copy alignment" };
 	fe->doc.BeginChange( names[ op ], mergeable );
 	for ( int i = 0; i < fe->faces.Num(); i++ ) {
-		studioEntity *ent;
-		studioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
+		idStudioEntity *ent;
+		idStudioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
 		if ( !brush || fe->faces[i].side >= brush->sides.Num() ) {
 			continue;
 		}
@@ -3591,8 +3591,8 @@ static void FaceTextureOp( studioFaceOp_t op, const studioTexParams_t &params, i
 }
 
 static void DrawFaceInspector( void ) {
-	studioEntity *ent;
-	studioBrush *brush = FindBrush( fe->faces[0].uid, fe->faces[0].brush, &ent );
+	idStudioEntity *ent;
+	idStudioBrush *brush = FindBrush( fe->faces[0].uid, fe->faces[0].brush, &ent );
 	if ( !brush || fe->faces[0].side >= brush->sides.Num() ) {
 		return;
 	}
@@ -3841,8 +3841,8 @@ static void DrawBrushToolOverlay( int view, const studioRect_t &r, ImDrawList *d
 		const ImDrawListFlags oldFlags = dl->Flags;
 		dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;	// the fill is convex but its winding depends on the view
 		for ( int i = 0; i < fe->faces.Num(); i++ ) {
-			studioEntity *ent;
-			studioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
+			idStudioEntity *ent;
+			idStudioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
 			if ( !brush || fe->faces[i].side >= brush->windings.Num() ) {
 				continue;
 			}
@@ -3941,7 +3941,7 @@ static void DrawBrushToolOverlay( int view, const studioRect_t &r, ImDrawList *d
 	Stage 4: blend layer painting, gore splats and liquid ripples
 
 	Painting writes the weights of blend materials (materials with blendLayer keywords) into the
-	map's paint volume (studioPaint, StudioPaint.cpp); the renderer draws them with r_blendLayers 1.
+	map's paint volume (idStudioPaint, StudioPaint.cpp); the renderer draws them with r_blendLayers 1.
 	The FX tool previews what the game adds at run time: blood splats projected like the game's
 	decals, and splashes in the liquid ripple field of the remaster liquids.
 
@@ -3975,7 +3975,7 @@ static idBounds PaintableBounds( void ) {
 	idBounds b;
 	b.Clear();
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		const studioEntity *ent = fe->doc.entities[i];
+		const idStudioEntity *ent = fe->doc.entities[i];
 		if ( !ent->data.brushes.Num() && !ent->data.patches.Num() ) {
 			continue;
 		}
@@ -3998,7 +3998,7 @@ Nearest surface under a world ray: brush faces with their normal, models and pat
 renderer's trace) facing the ray.
 ================
 */
-static bool SurfaceHit( const idVec3 &start, const idVec3 &dir, idVec3 &point, idVec3 &normal, studioEntity **entity ) {
+static bool SurfaceHit( const idVec3 &start, const idVec3 &dir, idVec3 &point, idVec3 &normal, idStudioEntity **entity ) {
 	bool found = false;
 	float best = idMath::INFINITY;
 	studioFaceSel_t face;
@@ -4012,7 +4012,7 @@ static bool SurfaceHit( const idVec3 &start, const idVec3 &dir, idVec3 &point, i
 	}
 	float fraction;
 	const float maxDist = 65536.0f;
-	studioEntity *m = fe->scene.TraceModels( fe->doc, start, start + dir * maxDist, fraction );
+	idStudioEntity *m = fe->scene.TraceModels( fe->doc, start, start + dir * maxDist, fraction );
 	// the face wins ties: it has a real normal
 	if ( m && fraction * maxDist < best - 0.5f ) {
 		point = start + dir * ( fraction * maxDist );
@@ -4091,7 +4091,7 @@ static bool PaintToolPress( int view, const ImVec2 &mouse ) {
 		return false;	// paints on surfaces in the 3D view; the grid views keep selecting
 	}
 	idVec3 rs, rd, p, n;
-	studioEntity *ent = NULL;
+	idStudioEntity *ent = NULL;
 	MouseRay( mouse, rs, rd );
 	if ( !SurfaceHit( rs, rd, p, n, &ent ) || !EnsurePaintVolume() ) {
 		return true;
@@ -4112,7 +4112,7 @@ static void PaintToolUpdate( int view, const studioRect_t &r, const ImVec2 &mous
 	fe->paintHoverValid = false;
 	if ( r.Contains( mouse ) && !fe->flying && !fe->orbiting ) {
 		idVec3 rs, rd;
-		studioEntity *ent = NULL;
+		idStudioEntity *ent = NULL;
 		MouseRay( mouse, rs, rd );
 		fe->paintHoverValid = SurfaceHit( rs, rd, fe->paintHover, fe->paintHoverNormal, &ent );
 	}
@@ -4197,7 +4197,7 @@ idGameLocal::ProjectDecal() on one render entity of the editor's world: a random
 projected along dir (into the surface).
 ================
 */
-static void ProjectSplat( studioEntity *ent, const idVec3 &origin, const idVec3 &dir, float size, const idMaterial *material ) {
+static void ProjectSplat( idStudioEntity *ent, const idVec3 &origin, const idVec3 &dir, float size, const idMaterial *material ) {
 	static const idVec3 corners[4] = {
 		idVec3( 1.0f, 1.0f, 0.0f ), idVec3( -1.0f, 1.0f, 0.0f ), idVec3( -1.0f, -1.0f, 0.0f ), idVec3( 1.0f, -1.0f, 0.0f ) };
 	static const idVec2 st[4] = { idVec2( 1, 1 ), idVec2( 0, 1 ), idVec2( 0, 0 ), idVec2( 1, 0 ) };
@@ -4224,7 +4224,7 @@ static bool FxToolPress( int view, const ImVec2 &mouse ) {
 		return false;
 	}
 	idVec3 rs, rd, p, n;
-	studioEntity *ent = NULL;
+	idStudioEntity *ent = NULL;
 	MouseRay( mouse, rs, rd );
 	if ( !SurfaceHit( rs, rd, p, n, &ent ) ) {
 		return true;
@@ -4629,7 +4629,7 @@ static void BrushToolUpdate( int view, const studioRect_t &r, const ImVec2 &mous
 static const char *patchShapeNames[ PATCH_SHAPE_COUNT ] = { "Plane", "Cylinder", "Cone", "Bevel", "Arch" };
 
 // a func_static holding one patch given in world space (stored relative to the entity origin)
-static studioEntity *CreatePatchEntity( const studioPatch_t &worldPatch ) {
+static idStudioEntity *CreatePatchEntity( const studioPatch_t &worldPatch ) {
 	idBounds b;
 	b.Clear();
 	for ( int i = 0; i < worldPatch.verts.Num(); i++ ) {
@@ -4642,7 +4642,7 @@ static studioEntity *CreatePatchEntity( const studioPatch_t &worldPatch ) {
 	args.Set( "name", name );
 	args.Set( "model", name );
 	args.SetVector( "origin", origin );
-	studioEntity *ent = fe->doc.CreateEntity( args );
+	idStudioEntity *ent = fe->doc.CreateEntity( args );
 	studioPatch_t p = worldPatch;
 	for ( int i = 0; i < p.verts.Num(); i++ ) {
 		p.verts[i].xyz -= origin;
@@ -4657,7 +4657,7 @@ static studioEntity *CreatePatchEntity( const studioPatch_t &worldPatch ) {
 static void CreatePatch( studioPatchShape_t shape, int planeSize ) {
 	idList<int> brushes;
 	SelectedWorldBrushes( brushes );
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	idList<idBounds> boxes;
 	for ( int i = 0; i < brushes.Num(); i++ ) {
 		boxes.Append( world->data.brushes[ brushes[i] ].bounds );
@@ -4711,10 +4711,10 @@ enum studioPatchOp_t {
 	PATCHOP_COUNT
 };
 
-static void SelectedPatchEntities( idList<studioEntity *> &out ) {
+static void SelectedPatchEntities( idList<idStudioEntity *> &out ) {
 	out.Clear();
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
-		studioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
 		if ( ent && fe->selection[i].brush < 0 && ent->data.patches.Num() && out.FindIndex( ent ) < 0 ) {
 			out.Append( ent );
 		}
@@ -4725,7 +4725,7 @@ static void SelectedPatchEntities( idList<studioEntity *> &out ) {
 static void PatchOp( studioPatchOp_t op ) {
 	static const char *names[ PATCHOP_COUNT ] = { "Cap patch", "Thicken patch", "Invert patch", "Insert columns", "Insert rows",
 		"Remove columns", "Remove rows", "Natural texture", "Fit texture", "Patch subdivision", "Patch subdivision" };
-	idList<studioEntity *> ents;
+	idList<idStudioEntity *> ents;
 	SelectedPatchEntities( ents );
 	if ( !ents.Num() ) {
 		fe->Message( true, "select an entity with patches first (Patch > Create)" );
@@ -4734,7 +4734,7 @@ static void PatchOp( studioPatchOp_t op ) {
 	int refused = 0;
 	fe->doc.BeginChange( names[ op ] );
 	for ( int e = 0; e < ents.Num(); e++ ) {
-		studioEntity *ent = ents[e];
+		idStudioEntity *ent = ents[e];
 		fe->doc.Touch( ent );
 		const int count = ent->data.patches.Num();	// patches added below are not processed again
 		for ( int i = 0; i < count; i++ ) {
@@ -4753,10 +4753,10 @@ static void PatchOp( studioPatchOp_t op ) {
 					break;
 				}
 				case PATCHOP_INVERT:			Studio_PatchInvert( patch ); break;
-				case PATCHOP_INSERT_COLUMNS:	refused += !Studio_PatchInsert( patch, true ); break;
-				case PATCHOP_INSERT_ROWS:		refused += !Studio_PatchInsert( patch, false ); break;
-				case PATCHOP_REMOVE_COLUMNS:	refused += !Studio_PatchRemove( patch, true ); break;
-				case PATCHOP_REMOVE_ROWS:		refused += !Studio_PatchRemove( patch, false ); break;
+				case PATCHOP_INSERT_COLUMNS:	refused += !Studio_PatchInsert_r( patch, true ); break;
+				case PATCHOP_INSERT_ROWS:		refused += !Studio_PatchInsert_r( patch, false ); break;
+				case PATCHOP_REMOVE_COLUMNS:	refused += !Studio_PatchRemove_r( patch, true ); break;
+				case PATCHOP_REMOVE_ROWS:		refused += !Studio_PatchRemove_r( patch, false ); break;
 				case PATCHOP_NATURAL:			Studio_PatchNaturalTexture( patch, 128.0f ); break;
 				case PATCHOP_FIT:				Studio_PatchFitTexture( patch, fe->fitRepeat[0], fe->fitRepeat[1] ); break;
 				case PATCHOP_SUBDIV_AUTO:
@@ -4779,7 +4779,7 @@ static void PatchOp( studioPatchOp_t op ) {
 	}
 }
 
-static void DrawPatchInspector( studioEntity *ent ) {
+static void DrawPatchInspector( idStudioEntity *ent ) {
 	const studioPatch_t &first = ent->data.patches[0];
 	ImGui::SeparatorText( "Patches" );
 	ImGui::Text( "%d patch%s, first is %d x %d", ent->data.patches.Num(), ent->data.patches.Num() == 1 ? "" : "es", first.width, first.height );
@@ -4839,7 +4839,7 @@ static void DrawPatchInspector( studioEntity *ent ) {
 */
 
 static const char *GroupOf( int uid, int brush ) {
-	studioEntity *ent = fe->doc.FindByUid( uid );
+	idStudioEntity *ent = fe->doc.FindByUid( uid );
 	if ( !ent ) {
 		return "";
 	}
@@ -4861,7 +4861,7 @@ static void DeselectItem( int uid, int brush ) {
 // selects or deselects every member of a group
 static void SetGroupSelected( const char *group, bool selected ) {
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !Selectable( ent ) ) {
 			continue;
 		}
@@ -4900,7 +4900,7 @@ static void SelectItemGrouped( int uid, int brush, bool add, bool toggle ) {
 static void CollectGroups( idStrList &groups ) {
 	groups.Clear();
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		const char *g = ent->data.args.GetString( "studio_group" );
 		if ( g[0] ) {
 			groups.AddUnique( g );
@@ -4931,7 +4931,7 @@ static idStr NewGroupName( void ) {
 static void SetSelectionGroupKeys( const char *group ) {
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		const studioSel_t &s = fe->selection[i];
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( !ent ) {
 			continue;
 		}
@@ -4988,7 +4988,7 @@ static void RegroupSelection( void ) {
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		const studioSel_t &s = fe->selection[i];
 		const int k = oldGroups.FindIndex( GroupOf( s.uid, s.brush ) );
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( k < 0 || !ent ) {
 			continue;
 		}
@@ -5056,12 +5056,12 @@ static bool SavePrefab( const char *name ) {
 	idList<studioEntityData_t> ents;
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		const studioSel_t &s = fe->selection[i];
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( !ent ) {
 			continue;
 		}
 		if ( s.brush >= 0 ) {
-			studioBrush copy = ent->data.brushes[ s.brush ];
+			idStudioBrush copy = ent->data.brushes[ s.brush ];
 			copy.Translate( -pivot, true, true );
 			worldData.brushes.Append( copy );
 		} else if ( !ent->IsWorld() ) {
@@ -5094,7 +5094,7 @@ static void InsertPrefab( const char *name ) {
 		return;
 	}
 	const idVec3 at = SnapVec( PlacementPoint(), (float)fe->GridSize() );
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	idList<int> newUids;
 	idStrList oldNames, newNames;
 	idList<int> newBrushes;
@@ -5133,7 +5133,7 @@ static void InsertPrefab( const char *name ) {
 		for ( int k = 0; k < d.brushes.Num(); k++ ) {
 			d.brushes[k].Translate( at, false, true );
 		}
-		studioEntity *ent = fe->doc.CreateEntity( d.args );
+		idStudioEntity *ent = fe->doc.CreateEntity( d.args );
 		ent->data.brushes = d.brushes;
 		ent->data.patches = d.patches;
 		ent->MarkDirty( true );
@@ -5142,7 +5142,7 @@ static void InsertPrefab( const char *name ) {
 	}
 	// links between the inserted entities (targets, binds, brush models) follow the renames
 	for ( int i = 0; i < newUids.Num(); i++ ) {
-		studioEntity *ent = fe->doc.FindByUid( newUids[i] );
+		idStudioEntity *ent = fe->doc.FindByUid( newUids[i] );
 		for ( int k = 0; ent && k < ent->data.args.GetNumKeyVals(); k++ ) {
 			const idKeyValue *kv = ent->data.args.GetKeyVal( k );
 			if ( !idStr::Icmp( kv->GetKey(), "name" ) ) {
@@ -5250,7 +5250,7 @@ static void PlaceAsset( int kind, const char *name ) {
 	}
 	static const char *classes[] = { "func_static", "func_emitter", "speaker" };
 	fe->doc.BeginChange( va( "Place %s", name ) );
-	studioEntity *ent = CreateEntityAt( classes[ kind ], PlacementPoint(), true );
+	idStudioEntity *ent = CreateEntityAt( classes[ kind ], PlacementPoint(), true );
 	if ( kind == ASSET_MODEL ) {
 		ent->data.args.Set( "model", name );
 	} else if ( kind == ASSET_PARTICLE ) {
@@ -5319,7 +5319,7 @@ void Studio_ParticleChanged( const char *name ) {
 	}
 	const idStr model = va( "%s.prt", name );
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !model.Icmp( ent->data.args.GetString( "model" ) ) ) {
 			fe->scene.FreeEntity( ent );
 		}
@@ -5842,7 +5842,7 @@ static bool InputTextCommit( const char *label, const char *value, idStr &result
 	return commit;
 }
 
-static void SetEntityKey( studioEntity *ent, const char *key, const char *value ) {
+static void SetEntityKey( idStudioEntity *ent, const char *key, const char *value ) {
 	fe->doc.BeginChange( va( "Set %s", key ), true );
 	fe->doc.Touch( ent );
 	// renaming a brush entity renames its model with it (dmap names the model after the entity)
@@ -6035,7 +6035,7 @@ static void DrawOutliner( void ) {
 	ImGui::SetNextItemWidth( -FLT_MIN );
 	ImGui::InputTextWithHint( "##filter", "Filter by name or class", fe->outlinerFilter, sizeof( fe->outlinerFilter ) );
 	ImGui::BeginChild( "##outlinerlist", ImVec2( 0, 0 ), ImGuiChildFlags_None );
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	if ( world ) {
 		ImGui::TextDisabled( "World: %d brushes, %d patches", world->data.brushes.Num(), world->data.patches.Num() );
 	}
@@ -6054,7 +6054,7 @@ static void DrawOutliner( void ) {
 			continue;
 		}
 		for ( int i = 1; i < fe->doc.entities.Num(); i++ ) {
-			studioEntity *ent = fe->doc.entities[i];
+			idStudioEntity *ent = fe->doc.entities[i];
 			if ( idStr::Icmp( ent->Layer(), layer ) ) {
 				continue;
 			}
@@ -6136,7 +6136,7 @@ static void DrawLayers( void ) {
 		const idStr layer = fe->doc.layers[ removeLayer ];
 		fe->doc.BeginChange( "Remove layer" );
 		for ( int i = 1; i < fe->doc.entities.Num(); i++ ) {
-			studioEntity *ent = fe->doc.entities[i];
+			idStudioEntity *ent = fe->doc.entities[i];
 			if ( !idStr::Icmp( ent->Layer(), layer ) ) {
 				fe->doc.Touch( ent );
 				ent->data.args.Delete( "studio_layer" );
@@ -6160,7 +6160,7 @@ static void DrawLayers( void ) {
 	DrawGroups();
 }
 
-static void DrawEntityInspector( studioEntity *ent ) {
+static void DrawEntityInspector( idStudioEntity *ent ) {
 	const char *cls = ent->ClassName();
 	ImGui::Text( "%s", cls );
 	ImGui::Separator();
@@ -6295,7 +6295,7 @@ static void DrawInspector( void ) {
 		ImGui::TextDisabled( "Face mode: click faces to texture them" );
 		ImGui::Separator();
 	}
-	studioEntity *single = SingleSelectedEntity();
+	idStudioEntity *single = SingleSelectedEntity();
 	if ( single ) {
 		if ( single->data.patches.Num() ) {
 			DrawPatchInspector( single );
@@ -6327,7 +6327,7 @@ static void DrawInspector( void ) {
 	}
 	ImGui::Separator();
 	if ( brushes ) {
-		studioEntity *world = fe->doc.World();
+		idStudioEntity *world = fe->doc.World();
 		const studioSel_t *first = NULL;
 		for ( int i = 0; i < fe->selection.Num() && !first; i++ ) {
 			if ( fe->selection[i].brush >= 0 ) {
@@ -6341,7 +6341,7 @@ static void DrawInspector( void ) {
 			fe->doc.Touch( world );
 			for ( int i = 0; i < fe->selection.Num(); i++ ) {
 				if ( fe->selection[i].brush >= 0 ) {
-					studioBrush &br = world->data.brushes[ fe->selection[i].brush ];
+					idStudioBrush &br = world->data.brushes[ fe->selection[i].brush ];
 					for ( int s = 0; s < br.sides.Num(); s++ ) {
 						br.sides[s].material = mat;
 					}

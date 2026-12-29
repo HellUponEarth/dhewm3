@@ -51,7 +51,7 @@ struct studioBrushSide_t {
 	idStr					material;
 };
 
-class studioBrush {
+class idStudioBrush {
 public:
 	idList<studioBrushSide_t> sides;
 	idDict					epairs;			// primitive key/values, kept for a lossless round trip
@@ -83,7 +83,7 @@ struct studioPatch_t {
 struct studioEntityData_t {
 	int						uid;			// stable id inside this editing session (not saved)
 	idDict					args;
-	idList<studioBrush>		brushes;
+	idList<idStudioBrush>		brushes;
 	idList<studioPatch_t>	patches;
 };
 
@@ -112,20 +112,20 @@ enum studioShape_t {
 	SHAPE_COUNT
 };
 
-bool	Studio_BrushIsValid( const studioBrush &b );
-void	Studio_CleanBrush( studioBrush &b );
-void	Studio_BrushPoints( const studioBrush &b, idList<idVec3> &pts );
+bool	Studio_BrushIsValid( const idStudioBrush &b );
+void	Studio_CleanBrush( idStudioBrush &b );
+void	Studio_BrushPoints( const idStudioBrush &b, idList<idVec3> &pts );
 void	Studio_DefaultTexMat( idVec3 texMat[2], float size );
 void	Studio_TexMatToParams( const idVec3 texMat[2], studioTexParams_t &p );
 void	Studio_ParamsToTexMat( const studioTexParams_t &p, idVec3 texMat[2] );
-void	Studio_FitTexture( studioBrush &b, int side, float repeatS, float repeatT, const idVec3 &origin );
-bool	Studio_BrushFromPoints( const idList<idVec3> &pts, const studioBrush *texSource, const char *material, studioBrush &out );
-bool	Studio_ClipBrush( const studioBrush &in, const idPlane &plane, bool keepFront, const char *capMaterial, studioBrush &out );
-bool	Studio_BrushCrossesPlane( const studioBrush &b, const idPlane &plane );
-bool	Studio_SubtractBrush( const studioBrush &target, const studioBrush &cutter, idList<studioBrush> &fragments );
-void	Studio_HollowBrush( const studioBrush &b, float thickness, idList<studioBrush> &walls );
-bool	Studio_MakeShape( studioShape_t shape, const idBounds &bounds, int upAxis, int numSides, const char *material, studioBrush &out );
-bool	Studio_MoveBrushPoints( const studioBrush &in, const idList<idVec3> &points, const idVec3 &delta, studioBrush &out );
+void	Studio_FitTexture( idStudioBrush &b, int side, float repeatS, float repeatT, const idVec3 &origin );
+bool	Studio_BrushFromPoints( const idList<idVec3> &pts, const idStudioBrush *texSource, const char *material, idStudioBrush &out );
+bool	Studio_ClipBrush( const idStudioBrush &in, const idPlane &plane, bool keepFront, const char *capMaterial, idStudioBrush &out );
+bool	Studio_BrushCrossesPlane( const idStudioBrush &b, const idPlane &plane );
+bool	Studio_SubtractBrush( const idStudioBrush &target, const idStudioBrush &cutter, idList<idStudioBrush> &fragments );
+void	Studio_HollowBrush( const idStudioBrush &b, float thickness, idList<idStudioBrush> &walls );
+bool	Studio_MakeShape( studioShape_t shape, const idBounds &bounds, int upAxis, int numSides, const char *material, idStudioBrush &out );
+bool	Studio_MoveBrushPoints( const idStudioBrush &in, const idList<idVec3> &points, const idVec3 &delta, idStudioBrush &out );
 
 /*
 ===============================================================================
@@ -150,8 +150,8 @@ void	Studio_PatchFitTexture( studioPatch_t &p, float repeatS, float repeatT );
 void	Studio_PatchInvert( studioPatch_t &p );
 void	Studio_PatchCaps( const studioPatch_t &p, idList<studioPatch_t> &caps );
 void	Studio_PatchThicken( const studioPatch_t &p, float thickness, bool seams, idList<studioPatch_t> &out );
-bool	Studio_PatchInsert( studioPatch_t &p, bool columns );
-bool	Studio_PatchRemove( studioPatch_t &p, bool columns );
+bool	Studio_PatchInsert_r( studioPatch_t &p, bool columns );
+bool	Studio_PatchRemove_r( studioPatch_t &p, bool columns );
 
 // map file conversion shared by maps and prefabs (StudioDoc.cpp)
 void	Studio_ReadMapEntity( idMapEntity *me, studioEntityData_t &d );
@@ -165,14 +165,14 @@ idMapEntity *Studio_BuildMapEntity( const studioEntityData_t &d );
 ===============================================================================
 */
 
-class studioEntity {
+class idStudioEntity {
 public:
-							studioEntity( void );
-							~studioEntity( void );
+							idStudioEntity( void );
+							~idStudioEntity( void );
 
 	studioEntityData_t		data;
 
-	// render state, owned by studioScene
+	// render state, owned by idStudioScene
 	qhandle_t				renderEntity;
 	qhandle_t				lightDef;
 	idRenderModel *			ownModel;		// brush/patch model or posed md5 mesh built for this entity
@@ -240,12 +240,12 @@ struct studioUndoStep_t {
 ===============================================================================
 */
 
-class studioDoc {
+class idStudioDoc {
 public:
-							studioDoc( void );
-							~studioDoc( void );
+							idStudioDoc( void );
+							~idStudioDoc( void );
 
-	idList<studioEntity *>	entities;		// [0] is always worldspawn
+	idList<idStudioEntity *>	entities;		// [0] is always worldspawn
 	idStr					mapName;		// "studio/untitled" style: relative to maps/, no extension; empty = never saved
 	bool					modified;
 	idStrList				layers;			// "Default" is always first
@@ -255,12 +255,12 @@ public:
 	bool					Load( const char *name );	// name relative to maps/, extension optional
 	bool					Save( const char *name );
 
-	studioEntity *			World( void ) const { return entities.Num() ? entities[0] : NULL; }
-	studioEntity *			FindByUid( int uid ) const;
+	idStudioEntity *			World( void ) const { return entities.Num() ? entities[0] : NULL; }
+	idStudioEntity *			FindByUid( int uid ) const;
 	int						IndexOfUid( int uid ) const;
-	studioEntity *			FindByName( const char *name ) const;
+	idStudioEntity *			FindByName( const char *name ) const;
 	idStr					UniqueName( const char *classname ) const;
-	studioEntity *			CreateEntity( const idDict &args, int index = -1 );	// assigns a uid
+	idStudioEntity *			CreateEntity( const idDict &args, int index = -1 );	// assigns a uid
 	void					DeleteEntity( int uid );
 	void					CollectLayers( void );
 	int						NewUid( void ) { return nextUid++; }
@@ -269,8 +269,8 @@ public:
 								// mergeable: an inspector field edit; repeated edits of the same entities within a second
 							// become one undo step, so dragging a value or a colour doesn't flood the history
 	void					BeginChange( const char *name, bool mergeable = false );
-	void					Touch( studioEntity *ent );		// call before changing or deleting an entity
-	void					NoteCreated( studioEntity *ent );	// call after creating an entity
+	void					Touch( idStudioEntity *ent );		// call before changing or deleting an entity
+	void					NoteCreated( idStudioEntity *ent );	// call after creating an entity
 	void					EndChange( void );
 	bool					CanUndo( void ) const { return undoSteps.Num() > 0; }
 	bool					CanRedo( void ) const { return redoSteps.Num() > 0; }
@@ -281,7 +281,7 @@ public:
 	void					ClearUndo( void );
 
 	// called whenever an entity was created, removed or replaced by undo/redo, so the scene can follow
-	void					( *onEntityRemoved )( studioEntity *ent );
+	void					( *onEntityRemoved )( idStudioEntity *ent );
 
 private:
 	int						nextUid;
@@ -302,9 +302,9 @@ private:
 ===============================================================================
 */
 
-class studioScene {
+class idStudioScene {
 public:
-							studioScene( void );
+							idStudioScene( void );
 
 	idRenderWorld *			world;
 
@@ -312,17 +312,17 @@ public:
 	void					Shutdown( void );
 	// a time limit spreads a map's first build over frames
 	// creates/updates dirty entities until deadlineMs (Sys_Milliseconds, 0 = no limit); returns how many are left
-	int						Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadlineMs = 0 );
+	int						Sync( idStudioDoc &doc, const idStrList &hiddenLayers, int deadlineMs = 0 );
 	// keeps the maxLights lights nearest viewOrg in the render
 	// world, the nearest maxShadowLights of them with shadows (0 = no limit)
 	// lights whose volume is outside the view (viewAxis, fovX/fovY in degrees) or farther than maxRange (0 = any)
 	// are left out as well: the editor world's single area makes every light cost a test against every entity
-	void					ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, const idMat3 &viewAxis, float fovX, float fovY,
+	void					ApplyLightBudget( idStudioDoc &doc, const idVec3 &viewOrg, const idMat3 &viewAxis, float fovX, float fovY,
 								float maxRange, int maxLights, int maxShadowLights );
-	void					FreeEntity( studioEntity *ent );
-	void					FreeAll( studioDoc &doc );
-	void					UpdateEntityDisplay( studioEntity *ent );	// bounds/color/light flags without rendering
-	studioEntity *			TraceModels( studioDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const;
+	void					FreeEntity( idStudioEntity *ent );
+	void					FreeAll( idStudioDoc &doc );
+	void					UpdateEntityDisplay( idStudioEntity *ent );	// bounds/color/light flags without rendering
+	idStudioEntity *			TraceModels( idStudioDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const;
 
 	// models whose loading raised an error (the game's
 	// "different # of joints" checks, broken decls) are shown as editor boxes instead of stopping
@@ -331,8 +331,8 @@ public:
 	idStrList				errors;
 
 private:
-	void					BuildEntity( studioEntity *ent, bool visible, bool allowModel = true );	// allowModel
-	idRenderModel *			BuildBrushModel( studioEntity *ent );
+	void					BuildEntity( idStudioEntity *ent, bool visible, bool allowModel = true );	// allowModel
+	idRenderModel *			BuildBrushModel( idStudioEntity *ent );
 };
 
 /*
@@ -356,9 +356,9 @@ enum studioPaintChannel_t {
 	PAINT_CHANNEL_COUNT
 };
 
-class studioPaint {
+class idStudioPaint {
 public:
-							studioPaint( void );
+							idStudioPaint( void );
 
 	blendPaintVolume_t		vol;
 	bool					modified;
@@ -398,7 +398,7 @@ private:
 	Material and FX editors (StudioMaterialEditor.cpp, StudioFxEditor.cpp).
 
 	Both are floating windows of the Studio UI. Each renders its live preview into its own small
-	render world with studioPreview (StudioPreview.cpp), which Studio_DrawScene() captures into an
+	render world with idStudioPreview (StudioPreview.cpp), which Studio_DrawScene() captures into an
 	image before the editor's frame is drawn, the same way the asset browser previews models.
 
 ===============================================================================
@@ -406,9 +406,9 @@ private:
 
 class idMaterial;
 
-class studioPreview {
+class idStudioPreview {
 public:
-							studioPreview( const char *imageName );
+							idStudioPreview( const char *imageName );
 
 	float					yaw, pitch, zoom;
 	idVec3					lightColor;
