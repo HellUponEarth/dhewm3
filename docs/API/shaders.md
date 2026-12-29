@@ -52,7 +52,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 - shader function `float DecalHash( vec2 p )`
 - shader function `float DecalNoise( vec2 p )`
-- shader function `float DecalShape( DecalVolume v, vec2 st, out vec2 slope )` Blood on clothes has no picture: a trail grows while the drop at its end runs, and a stretched picture would show it. soaked: how much blood is in the cloth. bead: the drop's thickness, slope gets its sides
+- shader function `float DecalShape( DecalVolume v, vec2 st, vec3 p, out vec2 slope )` Blood on clothes has no picture: a trail grows while the drop at its end runs, and a stretched picture would show it. The same goes for patches and pools, which get larger as a wound bleeds. soaked: how much blood is in the cloth. bead and pool: the thickness, slope gets the sides. p: the point, as in DecalColor()
 - shader function `float DecalSliceStart( uint slice, DecalConstants dc )` Where a slice begins
 - shader function `uint DecalSlice( float w, DecalConstants dc )`
 - shader function `vec3 DecalPosition( vec2 ndc, float w, DecalConstants dc )`

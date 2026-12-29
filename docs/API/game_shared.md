@@ -220,9 +220,11 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const float FLUID_VIEW_DISTANCE`
 - constant `static const float STAIN_MAX_MSEC` at once
 - constant `static const float STAIN_TIME_SHARE` of the real time, for making stains
+- constant `static const float UNITS_PER_METRE` the engine's own scale, DOOM_TO_METERS
 - constant `static const int FLUID_GREEN_DROPS` the processor moves them: enough for a nest of spiders
 - constant `static const int FLUID_MAX_SURFACES` small drops make small pieces of surface, so there are many
 - cvar `g_bloodArteries "1"` 3D blood: hits in the throat, an armpit or the groin open an artery that sprays blood everywhere; how much of it, 0 = they bleed like any other wound
+- cvar `g_bloodArterySpeed "1.75"` 3D blood: metres per second of an artery's hardest spurts; the last ones have six sevenths of it. 0 = as hard as it can, across the room
 - cvar `g_bloodFluid "1"` wounds pour 3D blood that flows over the level and leaves decals where it touches (needs g_gore and the gore pack)
 - cvar `g_bloodFluidDebug "0"` 3D blood: prints particles, vertices and time once per second
 - cvar `g_bloodFluidDecals "24"` 3D blood: most decals made per frame; more wait their turn
@@ -234,6 +236,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `g_bloodFluidStayTime "30"` 3D blood: seconds blood that lies still stays 3D before only its decal is left
 - cvar `g_bloodFluidStepTime "10"` 3D blood: when a step takes its threads longer than this, the particle limit goes down by itself
 - cvar `g_bloodFluidWeaken "1"` 3D blood: how fast the spurts of a wound lose their force; they start strong and each one is weaker, higher = sooner, 0 = about the same force until the wound is dry
+- cvar `g_bloodWoundSpeed "0.3"` 3D blood: metres per second at which blood wells out of a wound, so it runs down the body; only arteries spray. 0 = every wound spurts, see g_bloodFluidReach
 - struct `struct fluidCandidate_s`
 - member `float fluidCandidate_s::dist`
 - member `idClipModel *fluidCandidate_s::clip`
@@ -247,6 +250,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `int idBloodFluid::MeshForModel( cmHandle_t handle )`
 - method `static bool idBloodFluid::Enabled( void )`
 - method `static float idBloodFluid::Reach( void )` how far blood leaves a body, in units; 0 = as far as its pressure takes it. A blast ( Burst ) has no limit.
+- method `static float idBloodFluid::WoundSpeed( void )` units per second at which blood wells out of a wound that isn't an artery; 0 = every wound spurts
 - method `void idBloodFluid::AddEmit( const idVec3 &origin, const idVec3 &dir, const idVec3 &velocity, float radius, float spread, float speed, int count )`
 - method `void idBloodFluid::AddWound( const bloodWound_t &wound )` a wound starts bleeding. Wounds closer than one radius on the same joint are merged into one.
 - method `void idBloodFluid::Burst( const idEntity *ent, const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount, bool blast )` blood thrown out of ent at once; spread 0 = a jet along dir, 1 = a half sphere; amount on the scale of flow
@@ -324,7 +328,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `cmHandle_t idBloodFluid::fluidMesh_s::handle`
 - member `int idBloodFluid::fluidMesh_s::mesh`
 - struct `struct idBloodFluid::fluidWound_s`
-- member `bool idBloodFluid::fluidWound_s::artery` sprays with full force, whatever g_bloodFluidReach says
+- member `bool idBloodFluid::fluidWound_s::artery` sprays when other wounds only well
 - member `bool idBloodFluid::fluidWound_s::attached` has an entity: ends when that is gone
 - member `bool idBloodFluid::fluidWound_s::jet` sprays in pulses, besides pouring
 - member `float idBloodFluid::fluidWound_s::flow`
@@ -920,22 +924,33 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static int MaxDecals( void )` Decals projected per frame: each one costs CPU time
 - function `static void SkinStain( idEntity *ent, const idMaterial *material, const idVec3 &point, const idVec3 &normal, const idVec3 &down, float width, float length, int joint, int shape, int id )` One stain on the skin at a point. down: the long side of it, in world space like the rest
 - constant `static const float CEILING_RANGE` highest ceiling blood is thrown up to
+- constant `static const float POOL_DROP` least blood that shows on the floor, as gorePool_t::blood
+- constant `static const float POOL_RADIUS` largest at g_bloodPools 1
+- constant `static const float POOL_SPEED` units per second the edge creeps on
 - constant `static const float SPLAT_SIZE` stains bigger than this are pools
 - constant `static const float SPRAY_SPEED` units per second
 - constant `static const float TRAIL_PIECE` longest straight piece
 - constant `static const float TRAIL_STEP` units
+- constant `static const int MAX_BODY_SOAKS`
 - constant `static const int MAX_BODY_TRAILS` on one body
+- constant `static const int MAX_POOLS` that can still grow; their stains stay
 - constant `static const int MAX_RUNS`
+- constant `static const int MAX_SOAKS` patches that still grow
 - constant `static const int MAX_TRAILS` blood running down bodies
 - constant `static const int RUN_STEPS`
+- constant `static const int SOAK_TIME` ms between two looks at one
 - constant `static const int TRAIL_STEPS` per frame: each one traces against the model
 - cvar `g_bloodExitWounds "1"` blood spurts out of the far side of a body, where the shot leaves it (0 = out of the side that was hit)
 - cvar `g_bloodKinds "1"` spiders bleed green, and lost souls just explode, without blood, wounds or pieces (0 = all monsters bleed red)
+- cvar `g_bloodPools "1"` how large the pools get that spread under bleeding bodies (0 = none)
 - cvar `g_bodyBlood "1"` how much blood runs down bodies from their wounds and stains skin and clothes, living or dead (0 = only a streak where liquid blood touches a dead body)
+- cvar `g_bodySoak "1"` how far blood spreads over a body around each wound while it bleeds (0 = a small stain that doesn't grow)
 - cvar `g_gore "3"` how much gore there is, blood, wounds and guts: 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x
 - method `bool idGoreManager::AddBodyTrail( idEntity *ent, const idVec3 &from, const idVec3 &to, float width, float length, int delay, bloodKind_t kind )` Blood starts to run where the line from..to meets the skin
 - method `bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length, bloodKind_t kind )` The picture of a streak projected onto the model: s across the streak, t from its top (0) down the body (1), along the world's down direction as seen from the shot.
+- method `bool idGoreManager::FeedPool( const idVec3 &above, float &blood, bloodKind_t kind )` Blood lands on the floor below a point: in the pool that is there already, or as the start of one. Takes what it used.
 - method `bool idGoreManager::StepTrail( goreTrail_t &trail )` Returns false when the blood has come to its end
+- method `bool idGoreManager::ThinkSoak( goreSoak_t &soak )` Returns false when the wound has run dry
 - method `float idGoreManager::Amount( void ) const` 1, 2, 4, 8 or 16 times the standard amount of blood
 - method `float idGoreManager::CeilingReachSpeed( const idVec3 &origin, float minSpeed )` Launch speed that carries a drop from origin up to the ceiling above it (minSpeed when there is no ceiling within CEILING_RANGE).
 - method `idGoreManager::idGoreManager( void )`
@@ -945,8 +960,9 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static bool idGoreManager::Enabled( void )`
 - method `static bool idGoreManager::IsBlood( const char *splatName )` is this mtr_splat_* material red blood (not oil, sparks)?
 - method `static void idGoreManager::SetBlood( idDict &args, bloodKind_t kind )` hands the kind on to something that came off a body
+- method `void idGoreManager::AddSoak( idEntity *ent, const modelTrace_t &tr, float flow, float seconds, int numTrails, bloodKind_t kind )`
 - method `void idGoreManager::AddTrail( idEntity *ent, float seconds )` a piece of a body bleeds while it flies, bounces and slides
-- method `void idGoreManager::BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3 &out, float flow, bloodKind_t kind )` a wound soaks what is around it, and its blood runs down the skin and the clothes. out: away from the body
+- method `void idGoreManager::BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3 &out, float flow, bloodKind_t kind, float seconds )` a wound soaks what is around it, and its blood runs down the skin and the clothes. out: away from the body seconds: how long it bleeds
 - method `void idGoreManager::Clear( void )` drops all running effects (map start / shutdown, savegame load)
 - method `void idGoreManager::FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir, bloodKind_t kind )` Blood running down the side of a body, as overlays on its animated model, so the streak moves with it. Kept in the model's space so it can still grow once the body has moved.
 - method `void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float size, bloodKind_t kind )` A place 3D blood flowed over: pools on the floor, soaked stains on the ceiling, drops everywhere else. They join where they overlap.
@@ -954,9 +970,11 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idGoreManager::GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir )` guts came out of a wound ( idGutStrand::Spill )
 - method `void idGoreManager::Precache( void ) const` The first stain of each kind loaded its pictures in the middle of the fight, and the game waits for the render thread before it touches an image. A list of its own, because the names are put together where the blood lands.
 - method `void idGoreManager::Think( void )` once per game frame
+- method `void idGoreManager::ThinkPools( float dt )`
 - method `void idGoreManager::ThinkRuns( void )`
+- method `void idGoreManager::ThinkSoaks( void )`
 - method `void idGoreManager::ThinkTrails( void )`
-- method `void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir, const idDict *damageDef )` A shot that goes through the body takes the blood along: it spurts out of the far side, the way the shot went. Where the shot went in the cloth is only soaked and some drops run down. What doesn't go through, like a fist, makes the blood come out where it hit.
+- method `void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir, const idDict *damageDef )` A shot that goes through the body takes the blood along: it spurts out of the far side, the way the shot went. Where the shot went in the cloth is only soaked and some drops run down. What doesn't go through, like a fist, makes the blood come out where it hit. With g_bloodWoundSpeed nothing spurts but arteries, which idBloodFluid::AddWound() finds.
 
 ## neo/game_shared/Gore.h (ours)
 
@@ -967,14 +985,29 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `BLOOD_NONE = 2` flying heads: they only explode, without blood, wounds or pieces
 - constant `BLOOD_RED = 0`
 - class `class idGoreManager` What a hit does in blood: pours, sprays, stains and streaks.
+- typedef `typedef struct gorePool_t idGoreManager::gorePool_t`
 - typedef `typedef struct goreRun_t idGoreManager::goreRun_t` a streak that grows down the side of a body in a few steps, as an overlay on its model
+- typedef `typedef struct goreSoak_t idGoreManager::goreSoak_t` The patch of blood around a wound. It grows for as long as the wound bleeds, lets drops run down from it and feeds the pool on the floor below. Kept in the space of the joint like a trail.
 - typedef `typedef struct goreTrail_t idGoreManager::goreTrail_t` A drop that runs down a body. It follows the skin in short steps and leaves a thin soaked trail, made of a few straight pieces: the last one grows until the way bends. All is kept in the space of the joint that moves the skin there, so it goes on while the body walks or falls.
+- member `idList<gorePool_t> idGoreManager::pools`
 - member `idList<goreRun_t> idGoreManager::runs` g_bodyBlood 0
+- member `idList<goreSoak_t> idGoreManager::soaks`
 - member `idList<goreTrail_t> idGoreManager::trails`
 - member `idRandom idGoreManager::rnd`
 - member `int idGoreManager::decalsThisFrame`
 - member `int idGoreManager::lastEntryTime` of the last shot that went through a body
 - member `int idGoreManager::lastSkinId`
+- member `int idGoreManager::lastThinkTime`
+- struct `struct idGoreManager::gorePool_t`
+- member `bloodKind_t idGoreManager::gorePool_t::kind`
+- member `float idGoreManager::gorePool_t::blood` square of the radius that all of it takes up
+- member `float idGoreManager::gorePool_t::checked` up to where there is floor on all sides
+- member `float idGoreManager::gorePool_t::drawn`
+- member `float idGoreManager::gorePool_t::limit`
+- member `float idGoreManager::gorePool_t::radius` now; it follows slowly
+- member `idVec3 idGoreManager::gorePool_t::normal`
+- member `idVec3 idGoreManager::gorePool_t::pos`
+- member `int idGoreManager::gorePool_t::id`
 - struct `struct idGoreManager::goreRun_t` a streak that grows down the side of a body in a few steps, as an overlay on its model
 - member `bloodKind_t idGoreManager::goreRun_t::kind`
 - member `float idGoreManager::goreRun_t::length`
@@ -984,6 +1017,24 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 idGoreManager::goreRun_t::pos` top of the streak and the way into the body, in the space of the model
 - member `int idGoreManager::goreRun_t::nextTime`
 - member `int idGoreManager::goreRun_t::step`
+- struct `struct idGoreManager::goreSoak_t` The patch of blood around a wound. It grows for as long as the wound bleeds, lets drops run down from it and feeds the pool on the floor below. Kept in the space of the joint like a trail.
+- member `bloodKind_t idGoreManager::goreSoak_t::kind`
+- member `float idGoreManager::goreSoak_t::drawn`
+- member `float idGoreManager::goreSoak_t::most`
+- member `float idGoreManager::goreSoak_t::owed` blood for the floor that is still too little for a drop
+- member `float idGoreManager::goreSoak_t::tall` length / width
+- member `float idGoreManager::goreSoak_t::width` now, as drawn, and in the end
+- member `idEntityPtr<idEntity> idGoreManager::goreSoak_t::ent`
+- member `idVec3 idGoreManager::goreSoak_t::down` when it began: a body that falls doesn't turn its stains
+- member `idVec3 idGoreManager::goreSoak_t::normal`
+- member `idVec3 idGoreManager::goreSoak_t::pos`
+- member `int idGoreManager::goreSoak_t::endTime`
+- member `int idGoreManager::goreSoak_t::id`
+- member `int idGoreManager::goreSoak_t::nextTime`
+- member `int idGoreManager::goreSoak_t::nextTrail`
+- member `int idGoreManager::goreSoak_t::startTime`
+- member `int idGoreManager::goreSoak_t::trails` still to come
+- member `jointHandle_t idGoreManager::goreSoak_t::joint`
 - struct `struct idGoreManager::goreTrail_t` A drop that runs down a body. It follows the skin in short steps and leaves a thin soaked trail, made of a few straight pieces: the last one grows until the way bends. All is kept in the space of the joint that moves the skin there, so it goes on while the body walks or falls.
 - member `bloodKind_t idGoreManager::goreTrail_t::kind`
 - member `float idGoreManager::goreTrail_t::left` units still to go

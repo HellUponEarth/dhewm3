@@ -75,6 +75,8 @@ public:
 	void				Burst( const idEntity *ent, const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount, bool blast = false );
 	// how far blood leaves a body, in units; 0 = as far as its pressure takes it. A blast ( Burst ) has no limit.
 	static float		Reach( void );
+	// units per second at which blood wells out of a wound that isn't an artery; 0 = every wound spurts
+	static float		WoundSpeed( void );
 	// a body was split: wounds of from on these joints go on bleeding on to, which has the same skeleton
 	void				MoveWounds( idEntity *from, idEntity *to, const idList<jointHandle_t> &joints );
 
@@ -115,7 +117,7 @@ private:
 		idVec3			localJetDir;
 		float			jetFraction;
 		float			strayFraction;
-		bool			artery;		// sprays with full force, whatever g_bloodFluidReach says
+		bool			artery;		// sprays when other wounds only well
 	} fluidWound_t;
 
 	// blood thrown out at once, on its way out

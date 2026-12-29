@@ -954,6 +954,10 @@ void idRenderWorldLocal::ProjectSkinOverlay( qhandle_t entityHandle, const idPla
 		ProjectOverlay( entityHandle, localTextureAxis, material );
 	}
 }
+
+bool idRenderWorldLocal::ProjectPool( const idVec3 &origin, const idVec3 &normal, const float radius, const float depth, const idMaterial *material, const int startTime, const int id ) {
+	return idDecalVolumes::Enabled() && decalVolumes.AddPool( this, origin, normal, radius, depth, material, startTime, id );
+}
 // End of Code Modification - Blood On Bodies
 
 /*

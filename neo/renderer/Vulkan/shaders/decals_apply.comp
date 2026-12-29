@@ -284,7 +284,7 @@ void main() {
 			dy = ( dy - st * dot( v.z.xyz, py ) ) / z;
 		}
 		vec2 slope;
-		float shape = ( v.info & ( DECAL_SOAKED | DECAL_BEAD ) ) != 0u ? DecalShape( v, st, slope ) * color.a : -1.0;
+		float shape = ( v.info & ( DECAL_SOAKED | DECAL_BEAD | DECAL_POOL ) ) != 0u ? DecalShape( v, st, p, slope ) * color.a : -1.0;
 		if ( shape == 0.0 ) {
 			continue;
 		}

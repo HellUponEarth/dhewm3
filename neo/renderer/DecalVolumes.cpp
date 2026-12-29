@@ -646,11 +646,41 @@ bool idDecalVolumes::AddToSkin( idRenderEntityLocal *def, const idPlane axis[2],
 		}
 	}
 	uint32_t flags = def->parms.weaponDepthHack ? DECAL_WEAPON : 0;
-	flags |= shape == idRenderWorld::SKIN_SOAKED ? DECAL_SOAKED : ( shape == idRenderWorld::SKIN_BEAD ? DECAL_BEAD : 0 );
+	const bool patch = shape == idRenderWorld::SKIN_PATCH;
+	flags |= patch ? DECAL_SOAKED | DECAL_PATCH : ( shape == idRenderWorld::SKIN_SOAKED ? DECAL_SOAKED : ( shape == idRenderWorld::SKIN_BEAD ? DECAL_BEAD : 0 ) );
 	// deep enough for skin that curves away over the longer side, not for the arm next to it
-	const float halfDepth = idMath::ClampFloat( 1.0f, 4.0f, 0.4f / Min( lengthS, lengthT ) );
+	const float halfDepth = idMath::ClampFloat( 1.0f, patch ? 6.0f : 4.0f, 0.4f / Min( lengthS, lengthT ) );
 	PutOnSkin( def, model, axis, slot, point, inward, joint, halfDepth, flags, ++lastOrder, 0, NEVER_ENDS, decalId );
 	LimitBody( def->index );
+	return true;
+}
+
+/*
+====================
+idDecalVolumes::AddPool
+====================
+*/
+bool idDecalVolumes::AddPool( const idRenderWorldLocal *world, const idVec3 &origin, const idVec3 &normal, float radius, float depth, const idMaterial *material, int startTime, int id ) {
+	idVec3 s, t;
+	normal.NormalVectors( s, t );
+	// the same two directions every time, or the pool would turn while it grows
+	const idVec3 center = origin - normal * depth;
+	idFixedWinding winding;
+	winding += idVec5( center + ( s + t ) * radius, idVec2( 1, 1 ) );
+	winding += idVec5( center + ( t - s ) * radius, idVec2( 0, 1 ) );
+	winding += idVec5( center - ( s + t ) * radius, idVec2( 0, 0 ) );
+	winding += idVec5( center + ( s - t ) * radius, idVec2( 1, 0 ) );
+	idPlane plane;
+	winding.GetPlane( plane );
+	if ( plane.Distance( origin ) < 0.0f ) {
+		winding.ReverseSelf();
+	}
+	if ( !BeginDecal( winding, origin + normal * depth, true, depth * 0.5f, material, startTime, -id ) ) {
+		return false;
+	}
+	Expire( -id );
+	pending.volume.info |= DECAL_POOL;
+	AddToLevel( world );
 	return true;
 }
 

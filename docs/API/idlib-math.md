@@ -1671,24 +1671,24 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/idlib/math/SimdSoA_kernels.inl (ours)
 
+- function `int CullBoxes_AVX2( const float *planes, int numPlanes, const boundsSoA_t &b, unsigned char *visible, int begin, int end )`
 - function `int CullBoxes_SSE41( const float *planes, int numPlanes, const boundsSoA_t &b, unsigned char *visible, int begin, int end )`
+- function `int CullSpheres_AVX2( const float *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible, int begin, int end )`
 - function `int CullSpheres_SSE41( const float *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible, int begin, int end )`
+- function `int OBBOverlapsBoxes_AVX2( const float *obb, const boundsSoA_t &b, unsigned char *overlap, int begin, int end )` obb: center[3], axes[9] (rows), extents[3], worldRadius[3] (OBB half size along each world axis), absAxes[9] (absolute values of axes)
 - function `int OBBOverlapsBoxes_SSE41( const float *obb, const boundsSoA_t &b, unsigned char *overlap, int begin, int end )` obb: center[3], axes[9] (rows), extents[3], worldRadius[3] (OBB half size along each world axis), absAxes[9] (absolute values of axes)
 - function `static int CullBoxes_Scalar( const float *planes, int numPlanes, const boundsSoA_t &b, unsigned char *visible, int begin, int end )`
 - function `static int CullSpheres_Scalar( const float *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible, int begin, int end )`
 - function `static int OBBOverlapsBoxes_Scalar( const float *obb, const boundsSoA_t &b, unsigned char *overlap, int begin, int end )` obb: center[3], axes[9] (rows), extents[3], worldRadius[3] (OBB half size along each world axis), absAxes[9] (absolute values of axes)
 - function `static void Lerp_Scalar( const float *a, const float *b, float t, float *out, int begin, int end )`
 - function `static void TransformPoints_Scalar( const float *m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int begin, int end )`
+- function `void Lerp_AVX2( const float *a, const float *b, float t, float *out, int begin, int end )`
 - function `void Lerp_SSE41( const float *a, const float *b, float t, float *out, int begin, int end )`
+- function `void TransformPoints_AVX2( const float *m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int begin, int end )`
 - function `void TransformPoints_SSE41( const float *m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int begin, int end )`
 
 ## neo/idlib/math/SimdSoA_local.h (ours)
 
-- function `int CullBoxes_AVX2( const float *planes, int numPlanes, const boundsSoA_t &b, unsigned char *visible, int begin, int end )`
-- function `int CullSpheres_AVX2( const float *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible, int begin, int end )`
-- function `int OBBOverlapsBoxes_AVX2( const float *obb, const boundsSoA_t &b, unsigned char *overlap, int begin, int end )`
-- function `void Lerp_AVX2( const float *a, const float *b, float t, float *out, int begin, int end )`
-- function `void TransformPoints_AVX2( const float *m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int begin, int end )`
 - macro `#define SOA_DECLARE_LEVEL( suffix )`
 
 ## neo/idlib/math/Simd_3DNow.cpp

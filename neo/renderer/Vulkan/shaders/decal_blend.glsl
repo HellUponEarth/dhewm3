@@ -119,9 +119,10 @@ SoakSurface
 void SoakSurface( float amount, vec3 depth, float body, inout DecalSurface surface ) {
 	vec3 color = mix( BODY_GREEN, BODY_COLOR, smoothstep( 0.43, 0.5, depth.g / max( depth.r + depth.g, 1e-6 ) ) );
 	float light = max( surface.albedo.r, max( surface.albedo.g, surface.albedo.b ) );
-	vec3 dyed = color * ( max( body, 0.1 ) * 0.55 + light * 0.35 );
+	// the more blood, the less of a white coat shines through, or it would look like red paint
+	vec3 dyed = color * ( max( body, 0.1 ) * 0.55 + light * mix( 0.35, 0.06, clamp( amount, 0.0, 1.0 ) ) );
 	surface.albedo.rgb = mix( surface.albedo.rgb, dyed, clamp( amount, 0.0, 1.0 ) * 0.85 );
-	surface.specular.a = mix( surface.specular.a, surface.specular.a * 0.75, amount );	// damp
+	surface.specular.a = mix( surface.specular.a, surface.specular.a * mix( 0.75, 0.5, amount * amount ), amount );	// damp, and wet where there is most
 }
 
 /*

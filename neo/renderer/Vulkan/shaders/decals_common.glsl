@@ -30,6 +30,8 @@ const uint DECAL_DRIES			= 1024u;	// this one does
 const uint DECAL_WEAPON			= 2048u;	// on the player's gun
 const uint DECAL_SOAKED			= 4096u;	// blood in the cloth of a body, see DecalShape()
 const uint DECAL_BEAD			= 8192u;	// a drop on it
+const uint DECAL_PATCH			= 16384u;	// with DECAL_SOAKED: a large one around a wound
+const uint DECAL_POOL			= 32768u;	// blood on the floor, seen from above
 const uint DECAL_FREE			= 0xffffffffu;
 
 struct DecalBox {
@@ -125,10 +127,11 @@ float DecalNoise( vec2 p ) {
 DecalShape
 
 	Blood on clothes has no picture: a trail grows while the drop at its end runs, and a stretched picture would show it.
-	soaked: how much blood is in the cloth. bead: the drop's thickness, slope gets its sides
+	The same goes for patches and pools, which get larger as a wound bleeds.
+	soaked: how much blood is in the cloth. bead and pool: the thickness, slope gets the sides. p: the point, as in DecalColor()
 ====================
 */
-float DecalShape( DecalVolume v, vec2 st, out vec2 slope ) {
+float DecalShape( DecalVolume v, vec2 st, vec3 p, out vec2 slope ) {
 	vec2 size = 1.0 / max( vec2( length( v.s.xyz ), length( v.t.xyz ) ), vec2( 1e-4 ) );	// units
 	vec2 at = ( st - 0.5 ) * size;
 	slope = vec2( 0.0 );
@@ -138,6 +141,22 @@ float DecalShape( DecalVolume v, vec2 st, out vec2 slope ) {
 		float d = dot( q, q );
 		slope = q * 0.8;
 		return 1.0 - smoothstep( 0.75, 1.0, d );
+	}
+	if ( ( v.info & ( DECAL_PATCH | DECAL_POOL ) ) != 0u ) {
+		// The noise is fixed to the skin or the floor, so the outline creeps on instead of swimming along
+		vec2 q = vec2( dot( v.s.xyz, p ) * size.x, dot( v.t.xyz, p ) * size.y );
+		vec2 round = at / ( 0.5 * size );
+		float away = length( round );
+		if ( ( v.info & DECAL_POOL ) != 0u ) {
+			float edge = 0.62 + 0.36 * ( DecalNoise( q * 0.11 ) * 0.65 + DecalNoise( q * 0.37 ) * 0.35 );
+			float rim = min( 1.4 / size.x, 0.4 );		// as thick at its end as liquid stands on a floor, whatever the size
+			float h = 1.0 - smoothstep( edge - rim, edge, away );
+			slope = away > 1e-3 ? round / away * ( 4.0 * h * ( 1.0 - h ) * 0.8 ) : vec2( 0.0 );
+			return h;
+		}
+		float blots = DecalNoise( q * 0.33 ) * 0.6 + DecalNoise( q * 0.9 + 17.0 ) * 0.4;
+		float weave = DecalNoise( q * vec2( 9.0, 2.5 ) ) * 0.6 + DecalNoise( q * vec2( 23.0, 11.0 ) ) * 0.4;
+		return ( 1.0 - smoothstep( 0.5, 0.95, away + ( blots - 0.5 ) * 0.9 + ( weave - 0.5 ) * 0.25 ) ) * ( 1.0 - smoothstep( 0.9, 1.0, away ) ) * ( 0.7 + 0.3 * weave );
 	}
 	// a line with round ends, so the pieces of a trail join without a seam; threads carry the blood to the sides unevenly
 	float r = 0.5 * min( size.x, size.y );
