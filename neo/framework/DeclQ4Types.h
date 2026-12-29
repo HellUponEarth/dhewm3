@@ -93,25 +93,25 @@ enum {
 
 class idDeclPlayback : public idDecl {
 public:
-	virtual size_t			Size( void ) const { return sizeof( idDeclPlayback ); }
-	virtual const char *	DefaultDefinition( void ) const { return "{ sequence { frameRate 15 } data { } }"; }
-	virtual bool			Parse( const char *text, const int textLength );
-	virtual void			FreeData( void );
+	virtual size_t				Size( void ) const { return sizeof( idDeclPlayback ); }
+	virtual const char *		DefaultDefinition( void ) const { return "{ sequence { frameRate 15 } data { } }"; }
+	virtual bool				Parse( const char *text, const int textLength );
+	virtual void				FreeData( void );
 
-	const idVec3 &			GetOrigin( void ) const { return origin; }
-	float					GetFrameRate( void ) const { return frameRate; }
-	int						GetNumFrames( void ) const { return frames.Num(); }
+	const idVec3 &				GetOrigin( void ) const { return origin; }
+	float						GetFrameRate( void ) const { return frameRate; }
+	int							GetNumFrames( void ) const { return frames.Num(); }
 	// length in milliseconds
-	int						GetDuration( void ) const { return idMath::FtoiFast( frames.Num() * 1000.0f / frameRate ); }	// inline: called from the game DLL
+	int							GetDuration( void ) const { return idMath::FtoiFast( frames.Num() * 1000.0f / frameRate ); }	// inline: called from the game DLL
 	// frame values with earlier frames carried forward; flags tell what this frame itself wrote
-	const q4PlaybackFrame_t &GetFrame( int index ) const { return frames[ idMath::ClampInt( 0, frames.Num() - 1, index ) ]; }
+	const q4PlaybackFrame_t &	GetFrame( int index ) const { return frames[ idMath::ClampInt( 0, frames.Num() - 1, index ) ]; }
 	// linear blend between the frames around a time in milliseconds from the start
-	virtual void			GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const;	// virtual: called from the game DLL
+	virtual void				GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const;	// virtual: called from the game DLL
 
 private:
-	idVec3					origin;
-	float					frameRate;
-	idList<q4PlaybackFrame_t> frames;
+	idVec3						origin;
+	float						frameRate;
+	idList<q4PlaybackFrame_t>	frames;
 };
 
 // registers the decl types and their folders; called by the decl manager under the Quake 4 profile

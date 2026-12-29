@@ -62,16 +62,14 @@ public:
 	void					FreeNow( void );
 
 private:
-	idList<idRenderModel *>	freed;				// see Free()
-
 	// one new model without the parts only the main thread can make
 	typedef struct built_s {
-		bool				valid;
-		idCarveModel		carve;
-		idMD5Mesh *			meshes;			// one per mesh of carve; empty where the source's is shared
-		idList<carveOpening_t> openings;
-		int					boxVerts[MAX_CARVE_BOXES];
-		idBounds			box[MAX_CARVE_BOXES];
+		bool					valid;
+		idCarveModel			carve;
+		idMD5Mesh *				meshes;	// one per mesh of carve; empty where the source's is shared
+		idList<carveOpening_t>	openings;
+		int						boxVerts[MAX_CARVE_BOXES];
+		idBounds				box[MAX_CARVE_BOXES];
 	} built_t;
 
 	typedef struct task_s {
@@ -90,13 +88,28 @@ private:
 		bool				done;			// guarded by lock
 		bool				cancelled;		// main thread only
 	} task_t;
+	// an explosion in a crowd is dozens of jobs. Each body has one at a time, so
+	// different threads never work on the same model.
+	enum { MAX_CARVE_THREADS = 4 };
 
-	static const idRenderModelMD5 *MD5( const idRenderModel *model );
+	idList<idRenderModel *>	freed;	// see Free()
+
+	// Everything the thread touches is in the task, a copy: the game can free or replace the model any time.
+	idList<task_t *>		tasks;	// main thread only
+	int						nextId;
+	std::thread				threads[MAX_CARVE_THREADS];	// start with the first hole
+	int						numThreads;
+	std::mutex				lock;
+	std::condition_variable	wake;
+	std::deque<task_t *>	queue;
+	bool					quit;
+
+	static const idRenderModelMD5 *	MD5( const idRenderModel *model );
 	static void				BindJoints( const idRenderModelMD5 &model, idList<idJointMat> &joints );
 	static void				Read( const idRenderModelMD5 &model, const idMaterial *flesh, idCarveModel &out );
 	static bool				Apply( idCarveModel &carve, const carveOp_t &op, bool &changed, idList<carveOpening_t> &openings );
 	static bool				WriteMesh( const idCarveMesh &in, const idCarveModel &model, idMD5Mesh &out );
-	static const idRenderModelMD5 *Cut( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh, built_t &built, bool &changed );
+	static const idRenderModelMD5 *	Cut( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh, built_t &built, bool &changed );
 	static void				WriteMeshes( built_t &built );
 	static void				ShareMesh( const idMD5Mesh &in, idMD5Mesh &out );
 	static void				MoveMesh( idMD5Mesh &in, idMD5Mesh &out );
@@ -105,19 +118,6 @@ private:
 	static void				Work( task_t &task );
 	static void				FreeTask( task_t *task );
 	void					Run( void );
-
-	// Everything the thread touches is in the task, a copy: the game can free or replace the model any time.
-	idList<task_t *>		tasks;			// main thread only
-	int						nextId;
-	// an explosion in a crowd is dozens of jobs. Each body has one at a time, so
-	// different threads never work on the same model.
-	enum { MAX_CARVE_THREADS = 4 };
-	std::thread				threads[MAX_CARVE_THREADS];	// start with the first hole
-	int						numThreads;
-	std::mutex				lock;
-	std::condition_variable	wake;
-	std::deque<task_t *>	queue;
-	bool					quit;
 };
 
 static idModelCarverLocal *modelCarver = NULL;		// not a static object: a fatal error exits without stopping the thread

@@ -116,8 +116,8 @@ typedef struct {
 
 typedef struct {
 	std::shared_ptr<const idVkGasMesh>	mesh;	// null: nothing solid in it
-	int						signature;		// surfaces and indexes: a freed model's address can come back as another one
-	int						changes;
+	int									signature;	// surfaces and indexes: a freed model's address can come back as another one
+	int									changes;
 } gasModel_t;
 
 typedef struct {
@@ -140,26 +140,26 @@ static struct vkGasOffsets_s {
 } gasOffsets;
 
 static struct vkGasFront_s {
-	vkGasFrame_t			frames[4];
-	vkGasFrame_t *			open;			// takes the game's smoke until the next frame
-	int						level;
-	int						builtLevel;
-	int						lastTime;		// msec
-	int						stepMsec;
-	int						turn;			// counts these frames: without a 3D view (a menu, loading) the gas stands still
-	std::shared_ptr<const idVkGasMesh> world;
-	std::unordered_map<const idRenderModel *, gasModel_t> models;
-	std::unordered_map<uint64_t, gasStage_t> stages;
-	std::unordered_map<int, gasBodyState_t> bodies;
-	std::unordered_map<const idParticleStage *, gasClass_t> classes;
-	std::vector<gasCandidate_t> candidates;
-	std::vector<idBounds>	bodyBounds;
-	std::unordered_map<uint64_t, gasSprite_t> sprites;
-	std::vector<int>		freeSprites;
-	uint32_t				nextSprite;
-	std::vector<float>		offsets;
-	std::unordered_set<uint64_t> fillBlocks;	// that this frame's newly seen effects need
-	idRandom2				random;
+	vkGasFrame_t											frames[4];
+	vkGasFrame_t *											open;		// takes the game's smoke until the next frame
+	int														level;
+	int														builtLevel;
+	int														lastTime;	// msec
+	int														stepMsec;
+	int														turn;		// counts these frames: without a 3D view (a menu, loading) the gas stands still
+	std::shared_ptr<const idVkGasMesh>						world;
+	std::unordered_map<const idRenderModel *, gasModel_t>	models;
+	std::unordered_map<uint64_t, gasStage_t>				stages;
+	std::unordered_map<int, gasBodyState_t>					bodies;
+	std::unordered_map<const idParticleStage *, gasClass_t>	classes;
+	std::vector<gasCandidate_t>								candidates;
+	std::vector<idBounds>									bodyBounds;
+	std::unordered_map<uint64_t, gasSprite_t>				sprites;
+	std::vector<int>										freeSprites;
+	uint32_t												nextSprite;
+	std::vector<float>										offsets;
+	std::unordered_set<uint64_t>							fillBlocks;	// that this frame's newly seen effects need
+	idRandom2												random;
 } gasf;
 
 /*
@@ -972,7 +972,7 @@ static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &ey
 		if ( def->referenceBounds.GetRadius() < 10.0f ) {
 			continue;	// a bottle doesn't stop smoke
 		}
-		std::shared_ptr<const idVkGasMesh> &mesh = Gas_ModelMesh( ent.hModel );
+		const std::shared_ptr<const idVkGasMesh> &mesh = Gas_ModelMesh( ent.hModel );
 		if ( !mesh ) {
 			continue;
 		}

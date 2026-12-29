@@ -108,37 +108,37 @@ typedef struct {
 } decalRun_t;
 
 static struct {
-	bool							initialized;
-	nvrhi::BindingLayoutHandle		binLayout, applyLayout;
-	nvrhi::ComputePipelineHandle	binPipelines[NUM_DECALPASSES], applyPipeline;
-	nvrhi::BufferHandle				volumeBuffer, boxBuffer, spaceBuffer, materialBuffer, restBuffer, rayBuffer;
-	nvrhi::BindingSetHandle			applySet;
-	const void *					applyKey[6];
-	decalGrid_t						view, world;
+	bool									initialized;
+	nvrhi::BindingLayoutHandle				binLayout, applyLayout;
+	nvrhi::ComputePipelineHandle			binPipelines[NUM_DECALPASSES], applyPipeline;
+	nvrhi::BufferHandle						volumeBuffer, boxBuffer, spaceBuffer, materialBuffer, restBuffer, rayBuffer;
+	nvrhi::BindingSetHandle					applySet;
+	const void *							applyKey[6];
+	decalGrid_t								view, world;
 
 	// what the buffers hold
-	uint32_t						store, serial;
-	std::vector<decalVolume_t>		volumes;
-	std::vector<decalBox_t>			boxes;
-	bool							sendAll;
-	std::vector<decalRun_t>			runs;			// changed since the last view
-	std::vector<vkDecalMaterial_t>	materials;
-	std::vector<float>				spaces;
+	uint32_t								store, serial;
+	std::vector<decalVolume_t>				volumes;
+	std::vector<decalBox_t>					boxes;
+	bool									sendAll;
+	std::vector<decalRun_t>					runs;		// changed since the last view
+	std::vector<vkDecalMaterial_t>			materials;
+	std::vector<float>						spaces;
 
 	std::unordered_map<uint32_t, uint32_t>	restFirst;	// decalRestMesh_t::id -> first vertex
-	uint32_t						restUsed;
+	uint32_t								restUsed;
 	std::vector<std::pair<uint32_t, decalRestMesh_t>>	restUploads;
 	std::unordered_map<const glIndex_t *, std::pair<uint32_t, int>>	viewRest;	// this view's
 
 	// the world's grid is kept until something in it changes
-	bool							worldValid, worldDirty;
-	uint32_t						worldSerial;
-	std::vector<float>				worldSpaces;
-	bool							raysReady;
+	bool									worldValid, worldDirty;
+	uint32_t								worldSerial;
+	std::vector<float>						worldSpaces;
+	bool									raysReady;
 
-	const decalVolumesView_t *		current;
-	int								renderWidth, renderHeight;
-	bool							useHzb;
+	const decalVolumesView_t *				current;
+	int										renderWidth, renderHeight;
+	bool									useHzb;
 } vkdv;
 
 /*

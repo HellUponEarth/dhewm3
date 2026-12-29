@@ -101,31 +101,31 @@ typedef struct {
 } vkParticleFrontSurface_t;
 
 static struct {
-	bool							initialized;
-	nvrhi::ShaderHandle				shader;
-	nvrhi::BindingLayoutHandle		layout;
-	nvrhi::ComputePipelineHandle	pipeline;
+	bool									initialized;
+	nvrhi::ShaderHandle						shader;
+	nvrhi::BindingLayoutHandle				layout;
+	nvrhi::ComputePipelineHandle			pipeline;
 
 	// front end: this frame's surfaces (one thread per surface while it adds particles)
-	std::mutex						lock;
-	int								frontFrame;
+	std::mutex								lock;
+	int										frontFrame;
 	std::deque<vkParticleFrontSurface_t>	front;
 	std::unordered_map<const void *, int>	frontIndex;
 
 	// back end
-	nvrhi::BufferHandle				constants;
-	nvrhi::BufferHandle				vertexes, records, samples, surfaces;
-	uint64_t						vertexCapacity, recordCapacity, sampleCapacity, surfaceCapacity;	// elements
-	nvrhi::BindingSetHandle			set;
-	nvrhi::BindingSetDesc			setDesc;		// what the set was made from
-	uint64_t						passSerial;		// frame that decided about collisions
-	bool							active;			// this frame's collision pass is recorded
+	nvrhi::BufferHandle						constants;
+	nvrhi::BufferHandle						vertexes, records, samples, surfaces;
+	uint64_t								vertexCapacity, recordCapacity, sampleCapacity, surfaceCapacity;	// elements
+	nvrhi::BindingSetHandle					set;
+	nvrhi::BindingSetDesc					setDesc;		// what the set was made from
+	uint64_t								passSerial;		// frame that decided about collisions
+	bool									active;			// this frame's collision pass is recorded
 	std::unordered_map<const void *, uint32_t>	vertexBase;	// tri -> first vertex in vertexes
-	std::vector<idDrawVert>			vertexData;
-	std::vector<vkParticleRecord_t>	recordData;
-	std::vector<idVec4>				sampleData;
-	std::vector<vkParticleSurface_t>	surfaceData;
-	vkParticleConstants_t			frameConstants;
+	std::vector<idDrawVert>					vertexData;
+	std::vector<vkParticleRecord_t>			recordData;
+	std::vector<idVec4>						sampleData;
+	std::vector<vkParticleSurface_t>		surfaceData;
+	vkParticleConstants_t					frameConstants;
 } vkp;
 
 /*

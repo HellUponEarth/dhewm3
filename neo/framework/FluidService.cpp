@@ -45,17 +45,17 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 class idRenderModelFluid : public idRenderModelStatic {
 public:
-								idRenderModelFluid( void ) : material( NULL ), gpuMesh( 0 ) { meshBounds.Clear(); }
-
-	virtual dynamicModel_t		IsDynamicModel( void ) const { return DM_CACHED; }
-	virtual idBounds			Bounds( const struct renderEntity_s *ent ) const { return meshBounds; }
-	virtual idRenderModel *		InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel );
-
 	std::vector<idDrawVert>		verts;		// complete, made by the fluid's thread
 	std::vector<int>			indexes;
 	idBounds					meshBounds;
 	const idMaterial *			material;
 	unsigned int				gpuMesh;	// not 0 = the mesh is on the graphics card
+
+								idRenderModelFluid( void ) : material( NULL ), gpuMesh( 0 ) { meshBounds.Clear(); }
+
+	virtual dynamicModel_t		IsDynamicModel( void ) const { return DM_CACHED; }
+	virtual idBounds			Bounds( const struct renderEntity_s *ent ) const { return meshBounds; }
+	virtual idRenderModel *		InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel );
 };
 
 idRenderModel *idRenderModelFluid::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel ) {
@@ -117,31 +117,23 @@ static fluid::vec3_t ToFluid( const float *v ) {
 */
 class idFluidServiceLocal : public idFluidService {
 public:
-							idFluidServiceLocal( bool second );
-	virtual					~idFluidServiceLocal( void );
-	virtual int				Version( void ) const { return FLUID_SERVICE_VERSION; }
-	virtual void			Reset( void );
-	virtual void			SetWorld( const float *points, int numPoints, const int *indexes, const unsigned char *triangleFlags, int numTriangles );
-	virtual int				AddMesh( const float *points, int numPoints, const int *indexes, int numTriangles );
-	virtual bool			Collect( const fluidSurface_t **surfaces, int *numSurfaces, const fluidStain_t **stains, int *numStains );
-	virtual bool			Step( float seconds, const fluidSettings_t &settings, const float viewOrigin[3],
+											idFluidServiceLocal( bool second );
+	virtual									~idFluidServiceLocal( void );
+	virtual int								Version( void ) const { return FLUID_SERVICE_VERSION; }
+	virtual void							Reset( void );
+	virtual void							SetWorld( const float *points, int numPoints, const int *indexes, const unsigned char *triangleFlags, int numTriangles );
+	virtual int								AddMesh( const float *points, int numPoints, const int *indexes, int numTriangles );
+	virtual bool							Collect( const fluidSurface_t **surfaces, int *numSurfaces, const fluidStain_t **stains, int *numStains );
+	virtual bool							Step( float seconds, const fluidSettings_t &settings, const float viewOrigin[3],
 								const fluidEmit_t *emits, int numEmits, const fluidCollider_t *colliders, int numColliders );
-	virtual void			GetStats( fluidStats_t &stats ) const { stats = lastStats; }
+	virtual void							GetStats( fluidStats_t &stats ) const { stats = lastStats; }
 
 private:
 	typedef struct triangleInput_s {
-		std::vector<fluid::vec3_t> points;
-		std::vector<int>	indexes;
-		std::vector<uint8_t> flags;
+		std::vector<fluid::vec3_t>	points;
+		std::vector<int>			indexes;
+		std::vector<uint8_t>		flags;
 	} triangleInput_t;
-
-	// places, distances and speeds; ToFluid is for directions
-	fluid::vec3_t				ToFluidScaled( const float *v ) const { return ToFluid( v ) * ( 1.0f / scale ); }
-	void					Run( void );
-	std::unique_lock<std::mutex> Wait( void );		// the thread stays idle while the caller has the lock
-	void					BuildWorld( void );
-	idRenderModelFluid *	SlotModel( int slot );
-	void					MakeDrawVerts( void );
 
 	// the same steps with the drops on the graphics card. The thread only prepares the
 	// input and sorts out the results, which come a few frames later (framework/fluid/FluidGpu.h).
@@ -151,73 +143,81 @@ private:
 		float				distance;			// not in the last result: < 0
 	} gpuRegion_t;
 	typedef struct gpuChange_s {
-		uint32_t			key;				// 0 = the piece is gone
-		fluid::vec3_t			mins, maxs;			// game units
+		uint32_t			key;	// 0 = the piece is gone
+		fluid::vec3_t		mins, maxs;	// game units
 	} gpuChange_t;
 
-	void					RunGpu( void );
-	void					GpuStep( void );
-	void					GpuResult( const fluid::gpuResult_t &result );
-	const fluid::gpuMesh_t *	GpuPlace( const std::shared_ptr<const fluid::idTriMesh> &mesh );
-	void					GpuForget( void );
-	void					SwitchTo( bool gpu );
-	static void				GpuListener( void );
-
-	float					scale;				// r_bloodDropSize; only changes in Reset, while the thread is idle
-	const bool				second;				// see Fluid_GetSecondService(): never touches the graphics card's fluid
-	bool					useGpu;				// changed by the game thread while the other one has nothing to do
-	bool					gpuResultWaiting;	// under the lock
+	float									scale;			// r_bloodDropSize; only changes in Reset, while the thread is idle
+	const bool								second;			// see Fluid_GetSecondService(): never touches the graphics card's fluid
+	bool									useGpu;			// changed by the game thread while the other one has nothing to do
+	bool									gpuResultWaiting;	// under the lock
 	// the fluid thread's
-	uint32_t				gpuEpoch, gpuNumber;
-	fluid::gpuResult_t		gpuLast;			// without its lists
-	std::map<uint32_t, int>	gpuSpawned;			// number of a packet -> new drops, of those not in gpuLast
-	std::map<const fluid::idTriMesh *, std::shared_ptr<const fluid::gpuMesh_t> > gpuPlaces;
-	std::vector<std::shared_ptr<const fluid::gpuMesh_t> > gpuNewMeshes;
-	uint32_t				gpuTris, gpuCells, gpuRefs;
-	std::unordered_map<uint32_t, gpuRegion_t> gpuRegions;
-	std::vector<int>		gpuFreeSlots;
-	int						gpuNumSlots;
-	float					gpuRestSeconds;		// passed without a packet, all blood lay still
-	float					gpuCellSize, gpuViewScale;
+	uint32_t								gpuEpoch, gpuNumber;
+	fluid::gpuResult_t						gpuLast;		// without its lists
+	std::map<uint32_t, int>					gpuSpawned;		// number of a packet -> new drops, of those not in gpuLast
+	std::map<const fluid::idTriMesh *, std::shared_ptr<const fluid::gpuMesh_t> >	gpuPlaces;
+	std::vector<std::shared_ptr<const fluid::gpuMesh_t> >	gpuNewMeshes;
+	uint32_t								gpuTris, gpuCells, gpuRefs;
+	std::unordered_map<uint32_t, gpuRegion_t>	gpuRegions;
+	std::vector<int>						gpuFreeSlots;
+	int										gpuNumSlots;
+	float									gpuRestSeconds;	// passed without a packet, all blood lay still
+	float									gpuCellSize, gpuViewScale;
 	// what Collect hands out next, under the lock
-	std::map<int, gpuChange_t> gpuChanges;
-	std::vector<fluid::stain_t> gpuStains;
-	fluid::stats_t			gpuStats;
-	uint64_t				gpuSet;
-	int						gpuPending;			// packets without a result
+	std::map<int, gpuChange_t>				gpuChanges;
+	std::vector<fluid::stain_t>				gpuStains;
+	fluid::stats_t							gpuStats;
+	uint64_t								gpuSet;
+	int										gpuPending;		// packets without a result
 
-	fluid::idFluidSim				sim;
-	std::thread				thread;
-	std::mutex				lock;
-	std::condition_variable	wake, idle;
-	bool					busy;			// a step belongs to the thread; everything below it is off limits
-	bool					working;		// the thread is not waiting; it also is when results of the graphics card arrive
-	bool					quit;
+	fluid::idFluidSim						sim;
+	std::thread								thread;
+	std::mutex								lock;
+	std::condition_variable					wake, idle;
+	bool									busy;			// a step belongs to the thread; everything below it is off limits
+	bool									working;		// the thread is not waiting; it also is when results of the graphics card arrive
+	bool									quit;
 
 	// input and output of a step, owned by the thread while busy
-	std::unique_ptr<triangleInput_t> newWorld;
-	std::shared_ptr<const fluid::idTriMesh> world;
-	float					seconds;
-	fluid::vec3_t				viewOrigin;
+	std::unique_ptr<triangleInput_t>		newWorld;
+	std::shared_ptr<const fluid::idTriMesh>	world;
+	float									seconds;
+	fluid::vec3_t							viewOrigin;
 	// the thread reads the settings for results too, so it takes new ones over itself
-	fluid::vec3_t				nextView;
-	fluid::settings_t			nextSettings;
-	std::vector<fluid::emit_t> emits;
-	std::vector<fluid::collider_t> colliders;
-	std::vector<fluid::mesh_t> meshes;
-	std::vector<std::vector<idDrawVert> > drawVerts;	// of meshes
-	std::vector<fluid::stain_t> stains;
+	fluid::vec3_t							nextView;
+	fluid::settings_t						nextSettings;
+	std::vector<fluid::emit_t>				emits;
+	std::vector<fluid::collider_t>			colliders;
+	std::vector<fluid::mesh_t>				meshes;
+	std::vector<std::vector<idDrawVert> >	drawVerts;		// of meshes
+	std::vector<fluid::stain_t>				stains;
 
 	// game thread only
-	bool					collected;
-	const idMaterial *		material;
-	std::vector<std::shared_ptr<const fluid::idTriMesh> > meshList;
-	std::unordered_map<int, fluid::collider_t> lastColliders;
-	std::vector<idRenderModelFluid *> models;	// owned by the model manager
-	std::vector<fluidSurface_t> outSurfaces;
-	std::vector<fluidStain_t> outStains;
-	int						generation;
-	fluidStats_t			lastStats;
+	bool									collected;
+	const idMaterial *						material;
+	std::vector<std::shared_ptr<const fluid::idTriMesh> >	meshList;
+	std::unordered_map<int, fluid::collider_t>	lastColliders;
+	std::vector<idRenderModelFluid *>		models;			// owned by the model manager
+	std::vector<fluidSurface_t>				outSurfaces;
+	std::vector<fluidStain_t>				outStains;
+	int										generation;
+	fluidStats_t							lastStats;
+
+	// places, distances and speeds; ToFluid is for directions
+	fluid::vec3_t							ToFluidScaled( const float *v ) const { return ToFluid( v ) * ( 1.0f / scale ); }
+	void									Run( void );
+	std::unique_lock<std::mutex>			Wait( void );	// the thread stays idle while the caller has the lock
+	void									BuildWorld( void );
+	idRenderModelFluid *					SlotModel( int slot );
+	void									MakeDrawVerts( void );
+
+	void									RunGpu( void );
+	void									GpuStep( void );
+	void									GpuResult( const fluid::gpuResult_t &result );
+	const fluid::gpuMesh_t *				GpuPlace( const std::shared_ptr<const fluid::idTriMesh> &mesh );
+	void									GpuForget( void );
+	void									SwitchTo( bool gpu );
+	static void								GpuListener( void );
 };
 
 static idFluidServiceLocal *fluidService = NULL;
@@ -539,7 +539,7 @@ void idFluidServiceLocal::GpuForget( void ) {
 
 // r_vkBloodFluid was changed: the blood that is there goes, the level stays. Game thread, no step is running.
 void idFluidServiceLocal::SwitchTo( bool gpu ) {
-	std::unique_lock<std::mutex> threadIsIdle = Wait();
+	const std::unique_lock<std::mutex> threadIsIdle = Wait();
 	useGpu = gpu;
 	sim.Reset();
 	GpuForget();
@@ -587,7 +587,7 @@ std::unique_lock<std::mutex> idFluidServiceLocal::Wait( void ) {
 }
 
 void idFluidServiceLocal::Reset( void ) {
-	std::unique_lock<std::mutex> threadIsIdle = Wait();
+	const std::unique_lock<std::mutex> threadIsIdle = Wait();
 	scale = r_bloodDropSize.GetFloat();
 	world.reset();
 	GpuForget();
@@ -614,7 +614,7 @@ void idFluidServiceLocal::Reset( void ) {
 }
 
 void idFluidServiceLocal::SetWorld( const float *points, int numPoints, const int *indexes, const unsigned char *triangleFlags, int numTriangles ) {
-	std::unique_lock<std::mutex> threadIsIdle = Wait();
+	const std::unique_lock<std::mutex> threadIsIdle = Wait();
 	std::unique_ptr<triangleInput_t> in( new triangleInput_t );
 	in->points.resize( numPoints );
 	for ( int i = 0; i < numPoints; i++ ) {

@@ -105,18 +105,18 @@ static vkLodThread_s vklThread;
 // named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two
 // files that use the same variable name
 static struct meshLodState_s {
-	bool						initialized;
+	bool										initialized;
 	std::unordered_map<uint64_t, vkShape_t *>	shapes;
-	std::unordered_map<int, uint64_t>			slotShapes;		// static slot -> shape key
-	int							lodBuildsThisFrame;
-	uint64_t					lastFrame;
-	uint64_t					lastSweep;
+	std::unordered_map<int, uint64_t>			slotShapes;	// static slot -> shape key
+	int											lodBuildsThisFrame;
+	uint64_t									lastFrame;
+	uint64_t									lastSweep;
 
 	// this view
-	const viewDef_t *			view;
-	idVec3						viewOrigin;
-	float						pixelsPerUnit;	// at distance 1
-	int							lodSurfaces;
+	const viewDef_t *							view;
+	idVec3										viewOrigin;
+	float										pixelsPerUnit;	// at distance 1
+	int											lodSurfaces;
 } vkl;
 
 static void VK_Shape_FreeAll( void );

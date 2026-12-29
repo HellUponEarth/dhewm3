@@ -124,8 +124,8 @@ typedef struct {
 typedef struct {
 	int32_t		size[2];
 	int32_t		join;
-	float		deepen;		// largest optical depth, 0 = no limit
-	float	body;		// see r_vkLiquidBody
+	float		deepen;	// largest optical depth, 0 = no limit
+	float		body;	// see r_vkLiquidBody
 } vkUpdateParms_t;
 
 typedef struct {

@@ -79,7 +79,7 @@ public:
 	virtual float			GetShake( const idVec3 &viewOrigin, int time ) const = 0;
 	virtual float			GetDoubleVision( const idVec3 &viewOrigin, int time ) const = 0;
 
-	virtual const idDeclEffect *FindEffect( const char *name ) const = 0;
+	virtual const idDeclEffect *	FindEffect( const char *name ) const = 0;
 	// longest time the effect can run in ms, -1 = loops
 	virtual int				GetDuration( const idDeclEffect *effect ) const = 0;
 };

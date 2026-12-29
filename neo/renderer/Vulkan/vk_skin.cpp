@@ -79,10 +79,10 @@ struct vkSkin_t {
 	nvrhi::BufferHandle				pool, jobs, chunks, joints;
 	uint32_t						poolWords;
 	vkRangeAllocator				alloc;
-	std::unordered_map<uint32_t, vkSkinResident_t> residents;	// by mesh id: what is in the pool
+	std::unordered_map<uint32_t, vkSkinResident_t>	residents;	// by mesh id: what is in the pool
 	uint64_t						evictSerial;
 	nvrhi::BindingSetHandle			set;
-	nvrhi::BindingSetDesc			setDesc;		// what the set was made from
+	nvrhi::BindingSetDesc			setDesc;	// what the set was made from
 
 	std::vector<vkSkinJob_t>		viewJobs;
 	std::vector<vkSkinChunk_t>		viewChunks;
@@ -251,7 +251,7 @@ static void VK_Skin_EvictUnseen( uint32_t count ) {
 	uint64_t freed = 0;
 	for ( size_t i = 0; i < unseen.size() && freed < wanted; i++ ) {
 		// holding it keeps the destructor from giving the range back a second time
-		std::shared_ptr<md5GpuMesh_t> mesh = vksk.residents[unseen[i].second].mesh.lock();
+		const std::shared_ptr<md5GpuMesh_t> mesh = vksk.residents[unseen[i].second].mesh.lock();
 		vksk.residents.erase( unseen[i].second );
 		if ( !mesh || mesh->generation != vkSkinGeneration || mesh->words.empty() ) {
 			continue;

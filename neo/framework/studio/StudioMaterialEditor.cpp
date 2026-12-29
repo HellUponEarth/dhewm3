@@ -190,8 +190,6 @@ enum matEdPending_t {
 
 class idStudioMaterialEditor {
 public:
-						idStudioMaterialEditor( void );
-
 	bool				open;
 	bool				focused;
 
@@ -204,7 +202,7 @@ public:
 	bool				formStale;
 	idStrList			keywords;		// lines the form shows as fields
 	idStr				otherKeywords;	// every other material level line, as typed
-	idList<matEdStage_t> stages;
+	idList<matEdStage_t>	stages;
 	int					selectedStage;
 	int					view;			// 0 form, 1 text
 
@@ -243,6 +241,8 @@ public:
 	idStr				imageHovered;
 	int					imageTarget;	// stage index, or -1 for imageKeyword
 	idStr				imageKeyword;
+
+						idStudioMaterialEditor( void );
 };
 
 static idStudioMaterialEditor *me = NULL;
@@ -342,16 +342,16 @@ holds several statements stays together as one option line, so nothing is lost e
 */
 class idStudioMaterialParser {
 public:
-	idStrList *			keywords;
-	idStr *				otherKeywords;
-	idList<matEdStage_t> *stages;
-	int					depth;
-	int					stage;
+	idStrList *				keywords;
+	idStr *					otherKeywords;
+	idList<matEdStage_t> *	stages;
+	int						depth;
+	int						stage;
 
-	void				Statement( const idStr &raw );
-	void				Open( void );
-	void				Close( void );
-	void				Parse( const char *text );
+	void					Statement( const idStr &raw );
+	void					Open( void );
+	void					Close( void );
+	void					Parse( const char *text );
 };
 
 // true when the rest of a blend or map line is its value alone, not more statements on the same line

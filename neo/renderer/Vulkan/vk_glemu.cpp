@@ -104,7 +104,7 @@ typedef struct {
 
 	GLint					minFilter, magFilter, wrapS, wrapT;
 	float					anisotropy;
-	float	average[4];		// mean colour of the picture, all 0 = not known
+	float					average[4];		// mean colour of the picture, all 0 = not known
 } vkTexObj_t;
 
 typedef struct {

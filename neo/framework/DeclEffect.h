@@ -185,6 +185,10 @@ typedef struct fxSegment_s {
 
 class idDeclEffect : public idDecl {
 public:
+	float					size;			// bounding radius around the origin
+	bool					hasLoopingParts;// constant segments
+	idList<fxSegment_t *>	segments;
+
 							idDeclEffect();
 	virtual					~idDeclEffect();
 
@@ -195,10 +199,6 @@ public:
 	virtual void			Print( void ) const;
 
 	int						FindSegment( const char *name ) const;
-
-	float					size;			// bounding radius around the origin
-	bool					hasLoopingParts;// constant segments
-	idList<fxSegment_t *>	segments;
 
 private:
 	bool					ParseSegment( idLexer &src, fxSegment_t *seg );

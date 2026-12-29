@@ -74,10 +74,10 @@ typedef struct {
 } sparkFlight_t;
 
 static struct {
-	std::mutex						lock;		// particle models may be made on several threads
-	int								frame;		// tr.frameCount of leaders and lights
-	std::vector<vkSparkLeader_t>	leaders;
-	std::vector<vkParticleLight_t>	lights;
+	std::mutex									lock;	// particle models may be made on several threads
+	int											frame;	// tr.frameCount of leaders and lights
+	std::vector<vkSparkLeader_t>				leaders;
+	std::vector<vkParticleLight_t>				lights;
 	std::unordered_map<uint64_t, sparkFlight_t>	flights;
 } vksl;
 

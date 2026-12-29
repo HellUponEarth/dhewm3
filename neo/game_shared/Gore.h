@@ -78,31 +78,31 @@ public:
 private:
 	// a streak that grows down the side of a body in a few steps, as an overlay on its model
 	typedef struct {
-		idEntityPtr<idEntity> ent;
-		idVec3			pos;		// top of the streak and the way into the body, in the space of the model
-		idVec3			dir;
-		float			width;
-		float			length;
-		bloodKind_t		kind;
-		int				step;
-		int				nextTime;
+		idEntityPtr<idEntity>	ent;
+		idVec3					pos;	// top of the streak and the way into the body, in the space of the model
+		idVec3					dir;
+		float					width;
+		float					length;
+		bloodKind_t				kind;
+		int						step;
+		int						nextTime;
 	} goreRun_t;
 
 	// A drop that runs down a body. It follows the skin in short steps and leaves a thin soaked trail, made of a few straight
 	// pieces: the last one grows until the way bends. All is kept in the space of the joint that moves the skin there, so
 	// it goes on while the body walks or falls.
 	typedef struct {
-		idEntityPtr<idEntity> ent;
+		idEntityPtr<idEntity>	ent;
 		jointHandle_t	joint;
 		idVec3			pos;
-		idVec3			normal;		// out of the body
-		idVec3			start;		// of the last piece
-		int				piece;		// ids of the last piece and the drop, see idRenderWorld::ProjectSkinOverlay()
+		idVec3			normal;	// out of the body
+		idVec3			start;	// of the last piece
+		int				piece;	// ids of the last piece and the drop, see idRenderWorld::ProjectSkinOverlay()
 		int				bead;
 		float			width;
-		float			left;		// units still to go
+		float			left;	// units still to go
 		float			total;
-		float			speed;		// units per second at first
+		float			speed;	// units per second at first
 		bloodKind_t		kind;
 		int				nextTime;
 	} goreTrail_t;

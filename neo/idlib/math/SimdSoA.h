@@ -74,29 +74,29 @@ public:
 	enum { LEVEL_SCALAR = 0, LEVEL_SSE41 = 1, LEVEL_AVX2 = 2 };
 
 	// picks the best level the CPU and OS support, at most maxLevel (-1 = no limit). Also called lazily.
-	static void		Init( int maxLevel = -1 );
-	static int		GetLevel( void );
-	static int		GetSupportedLevel( void );		// what the CPU could do
-	static const char *GetLevelName( int level );
+	static void			Init( int maxLevel = -1 );
+	static int			GetLevel( void );
+	static int			GetSupportedLevel( void );	// what the CPU could do
+	static const char *	GetLevelName( int level );
 
 	// boxes entirely in front of any plane are culled; up to 32 planes
-	static int		CullBoxes( const idPlane *planes, int numPlanes, const boundsSoA_t &boxes, unsigned char *visible );
-	static int		CullSpheres( const idPlane *planes, int numPlanes, const spheresSoA_t &spheres, unsigned char *visible );
+	static int			CullBoxes( const idPlane *planes, int numPlanes, const boundsSoA_t &boxes, unsigned char *visible );
+	static int			CullSpheres( const idPlane *planes, int numPlanes, const spheresSoA_t &spheres, unsigned char *visible );
 
 	// oriented box (rows of 'axis' are its axes, 'extents' its half sizes) against many AABBs, for light / decal
 	// binning into grid cells. Separating axis test on the 6 face axes: exact for no overlap along those axes,
 	// conservative otherwise (may report an overlap of boxes that only the 9 edge axes would separate).
-	static int		OBBOverlapsBoxes( const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const boundsSoA_t &boxes, unsigned char *overlap );
+	static int			OBBOverlapsBoxes( const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const boundsSoA_t &boxes, unsigned char *overlap );
 
 	// out = m * (x, y, z, 1) for a row major 3x4 matrix (rows: x, y, z; column 3 = translation)
-	static void		TransformPoints( const float m[12], const float *x, const float *y, const float *z, float *outX, float *outY, float *outZ, int num );
+	static void			TransformPoints( const float m[12], const float *x, const float *y, const float *z, float *outX, float *outY, float *outZ, int num );
 
 	// out = a + ( b - a ) * t, e.g. blending two animation poses stored as SoA float streams
-	static void		Lerp( const float *a, const float *b, float t, float *out, int num );
+	static void			Lerp( const float *a, const float *b, float t, float *out, int num );
 
 	// compares every available level against the scalar reference on random data and times them;
 	// print is called with each output line. Returns false if a level gave different results.
-	static bool		Test( void ( *print )( const char *line ) );
+	static bool			Test( void ( *print )( const char *line ) );
 };
 
 

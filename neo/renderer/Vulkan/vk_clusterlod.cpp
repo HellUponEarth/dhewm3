@@ -56,24 +56,24 @@ idCVar r_vkShowClusterLod( "r_vkShowClusterLod", "0", CVAR_RENDERER | CVAR_BOOL,
 const int VKC_FLOATS = 12;	// position 3, texture coordinate 2, normal 3, color 4
 
 struct vkClusterJob_t {
-	int						slot;
-	uint32_t				ticket;
-	std::vector<float>		vertexes;		// VKC_FLOATS each: a copy, the vertex cache may free or reuse the block
+	int							slot;
+	uint32_t					ticket;
+	std::vector<float>			vertexes;	// VKC_FLOATS each: a copy, the vertex cache may free or reuse the block
 	std::vector<unsigned int>	indexes;
 	// result
-	vkMeshletData_t			data;
-	uint32_t				numFull;
-	std::vector<uint32_t>	levelTris;
-	int						msec;
+	vkMeshletData_t				data;
+	uint32_t					numFull;
+	std::vector<uint32_t>		levelTris;
+	int							msec;
 };
 
 struct vkClusterThread_s {
-	std::mutex					lock;
-	std::condition_variable		wake;
-	std::thread					thread;
+	std::mutex						lock;
+	std::condition_variable			wake;
+	std::thread						thread;
 	std::deque<vkClusterJob_t *>	todo;
 	std::vector<vkClusterJob_t *>	done;
-	bool						quit;
+	bool							quit;
 };
 static vkClusterThread_s vkcThread;
 

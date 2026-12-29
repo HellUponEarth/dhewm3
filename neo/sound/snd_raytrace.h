@@ -99,42 +99,29 @@ private:
 
 	// one half is read by the main thread while the tracer thread fills the other one
 	typedef struct {
-		idAcousticScene		scene;
-		idAcousticListener	listener;
+		idAcousticScene				scene;
+		idAcousticListener			listener;
 		idAcousticArray<source_t>	sources;
-		bool				ready;				// the scene and the listener are complete
+		bool						ready;	// the scene and the listener are complete
 	} half_t;
 
 	typedef struct {
 		const idRenderModel *	model;
-		const void *		signature;			// changes when the model is reloaded or its memory is reused
-		int					numIndexes;
-		int					changes;			// how often it was copied again
-		int					lastUsed;			// update
-		idAcousticMesh *	mesh;
+		const void *			signature;	// changes when the model is reloaded or its memory is reused
+		int						numIndexes;
+		int						changes;	// how often it was copied again
+		int						lastUsed;	// update
+		idAcousticMesh *		mesh;
 	} meshEntry_t;
-
-	static int				ThreadMain( void *data );
-	void					RunUpdate( void );
-	bool					IsBusy( void );
-	void					WaitUntilIdle( void );
-	void					StartThread( void );
-	void					StopThread( void );
-	void					FreeMeshes( void );
-	void					FreeUnusedMeshes( void );
-
-	idAcousticMesh *		FindMesh( const idRenderModel *model, int &triBudget );
-	static bool				WindowOnTheWay( const idAcousticScene &scene, const idVec3 &source, const idVec3 *points, int numPoints, const idVec3 &listener );
-	static bool				CopyModel( const idRenderModel *model, idAcousticMesh *mesh );
-
-	half_t					halves[2];
-	int						front;				// the main thread's half
 
 	typedef struct {
 		const idAcousticMesh *	mesh;
-		idVec3				origin;
-		idMat3				axis;
+		idVec3					origin;
+		idMat3					axis;
 	} jobInstance_t;
+
+	half_t					halves[2];
+	int						front;				// the main thread's half
 
 	// the job of the tracer thread, written while it is idle
 	bool					jobReady;			// every part of the level is in it
@@ -179,6 +166,19 @@ private:
 	bool					effectSet;
 	int						lastEffectTime;
 	float					lastEffect[16];
+
+	static int				ThreadMain( void *data );
+	void					RunUpdate( void );
+	bool					IsBusy( void );
+	void					WaitUntilIdle( void );
+	void					StartThread( void );
+	void					StopThread( void );
+	void					FreeMeshes( void );
+	void					FreeUnusedMeshes( void );
+
+	idAcousticMesh *		FindMesh( const idRenderModel *model, int &triBudget );
+	static bool				WindowOnTheWay( const idAcousticScene &scene, const idVec3 &source, const idVec3 *points, int numPoints, const idVec3 &listener );
+	static bool				CopyModel( const idRenderModel *model, idAcousticMesh *mesh );
 };
 
 

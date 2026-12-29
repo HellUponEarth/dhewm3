@@ -71,14 +71,14 @@ typedef struct {
 // the BLASes of one size, see VK_DynamicBlas
 struct vkDynamicBlasPool_t {
 	std::vector<vkDynamicBlas_t>	entries;
-	size_t							used;			// by this view
-	vkDynamicBlasPool_t( void ) : used( 0 ) {}
+	size_t							used;	// by this view
+									vkDynamicBlasPool_t( void ) : used( 0 ) {}
 };
 
 typedef struct {
-	nvrhi::rt::IAccelStruct *		as;
-	nvrhi::rt::GeometryDesc			geometry;
-	nvrhi::rt::AccelStructBuildFlags	flags;		// PerformUpdate for a refit
+	nvrhi::rt::IAccelStruct *			as;
+	nvrhi::rt::GeometryDesc				geometry;
+	nvrhi::rt::AccelStructBuildFlags	flags;	// PerformUpdate for a refit
 } vkBlasBuild_t;
 
 // the refittable BLAS of an animated entity surface
@@ -95,10 +95,10 @@ typedef struct {
 // refits one that no frame in flight uses.
 struct vkRefitGroup_t {
 	vkRefitBlas_t					entries[VK_MAX_FRAMES + 1];
-	int								current;		// of the last frame that wanted it, -1 = none
+	int								current;	// of the last frame that wanted it, -1 = none
 	uint64_t						lastSerial;
-	int								seen;			// frames it was wanted before it got a BLAS
-	vkRefitGroup_t( void ) : current( -1 ), lastSerial( 0 ), seen( 0 ) {
+	int								seen;	// frames it was wanted before it got a BLAS
+									vkRefitGroup_t( void ) : current( -1 ), lastSerial( 0 ), seen( 0 ) {
 		for ( int i = 0; i <= VK_MAX_FRAMES; i++ ) {
 			entries[i].numVerts = entries[i].numIndexes = 0;
 			entries[i].refits = 0;
@@ -108,21 +108,21 @@ struct vkRefitGroup_t {
 };
 
 static struct {
-	bool										initialized;
+	bool												initialized;
 
-	std::unordered_map<int, nvrhi::rt::AccelStructHandle>	staticBlas;		// geometry slot -> BLAS
+	std::unordered_map<int, nvrhi::rt::AccelStructHandle>	staticBlas;	// geometry slot -> BLAS
 
-	nvrhi::rt::AccelStructHandle				tlas[VK_MAX_FRAMES];
-	uint32_t									tlasCapacity[VK_MAX_FRAMES];
+	nvrhi::rt::AccelStructHandle						tlas[VK_MAX_FRAMES];
+	uint32_t											tlasCapacity[VK_MAX_FRAMES];
 	std::unordered_map<uint32_t, vkDynamicBlasPool_t>	dynamicBlas[VK_MAX_FRAMES];	// by size
-	std::unordered_map<uint64_t, vkRefitGroup_t>	refitBlas;	// was one per frame slot
+	std::unordered_map<uint64_t, vkRefitGroup_t>		refitBlas;		// was one per frame slot
 
 	// this frame, captured on the main thread for the recording threads
-	std::vector<vkBlasBuild_t>					builds;
-	std::vector<nvrhi::rt::InstanceDesc>		instances;
-	nvrhi::rt::IAccelStruct *					frameTlas;
-	uint32_t									firstBuildTris;	// this view, see VK_RefitBlas
-	nvrhi::rt::IAccelStruct *					builtTlas;		// what VK_RT_TLAS() returns
+	std::vector<vkBlasBuild_t>							builds;
+	std::vector<nvrhi::rt::InstanceDesc>				instances;
+	nvrhi::rt::IAccelStruct *							frameTlas;
+	uint32_t											firstBuildTris;	// this view, see VK_RefitBlas
+	nvrhi::rt::IAccelStruct *							builtTlas;		// what VK_RT_TLAS() returns
 } vkrt;
 
 /*

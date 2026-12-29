@@ -83,15 +83,15 @@ struct md5TraceCache_t {
 };
 
 struct md5Pose_t {
-	std::shared_ptr<md5GpuMesh_t>	mesh;
-	std::vector<idJointMat>		joints;
-	float						skinScale;		// 0 = none
-	std::atomic<bool>			onCpu;			// tri->verts has this pose too
+	std::shared_ptr<md5GpuMesh_t>		mesh;
+	std::vector<idJointMat>				joints;
+	float								skinScale;	// 0 = none
+	std::atomic<bool>					onCpu;	// tri->verts has this pose too
 	// the mesh's own arrays, for posing on the CPU. They live as long as tri->indexes, which is the mesh's as well.
-	const idVec4 *				weights;
-	const int *					weightIndex;
-	int							numWeights;
-	int							numSourceVerts;
+	const idVec4 *						weights;
+	const int *							weightIndex;
+	int									numWeights;
+	int									numSourceVerts;
 	std::unique_ptr<md5TraceCache_t>	trace;	// NULL = traces keep nothing
 };
 

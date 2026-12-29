@@ -75,7 +75,7 @@ static const size_t RT_STACK_SIZE = 8 * 1024 * 1024;
 typedef struct {
 #if RT_HAVE_THREADS
 	SDL_Thread *			thread;
-	sdlMutex_t *				lock;
+	sdlMutex_t *			lock;
 	sdlCond_t *				wake;			// the render thread waits here for handed commands or quit
 	sdlCond_t *				done;			// the main thread waits here for the back end to finish
 #endif

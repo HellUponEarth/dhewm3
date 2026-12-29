@@ -86,13 +86,13 @@ struct micromapData_t {
 typedef std::shared_ptr<micromapData_t>		micromapRef_t;
 
 struct micromapSlot_t {
-	micromapKey_t		key;				// what the slot was drawn with
-	int					same;				// frames in a row
+	micromapKey_t		key;	// what the slot was drawn with
+	int					same;	// frames in a row
 	uint64_t			serial;
 	bool				baked;
 	micromapKey_t		bakedKey;
 	micromapRef_t		data;
-	micromapSlot_t( void ) : same( 0 ), serial( 0 ), baked( false ) {
+						micromapSlot_t( void ) : same( 0 ), serial( 0 ), baked( false ) {
 		memset( &key, 0, sizeof( key ) );
 		memset( &bakedKey, 0, sizeof( bakedKey ) );
 	}
@@ -104,10 +104,10 @@ struct micromapState_t {
 	nvrhi::ComputePipelineHandle				pipeline;
 	std::unordered_map<int, micromapSlot_t>		slots;
 	std::vector<micromapRef_t>					retired;
-	std::vector<micromapRef_t>					finished;		// their build buffers can go
-	std::vector<micromapRef_t>					view;			// to work out in this view's BLAS pass
+	std::vector<micromapRef_t>					finished;	// their build buffers can go
+	std::vector<micromapRef_t>					view;	// to work out in this view's BLAS pass
 	uint32_t									viewWords;
-	micromapState_t( void ) : ready( false ), viewWords( 0 ) {}
+												micromapState_t( void ) : ready( false ), viewWords( 0 ) {}
 };
 static micromapState_t vkMicro;
 

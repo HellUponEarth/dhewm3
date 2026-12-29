@@ -80,8 +80,6 @@ enum fxEdPending_t {
 
 class idStudioFxEditor {
 public:
-							idStudioFxEditor( void );
-
 	bool					open;
 	bool					focused;
 	idStr					name;			// the particle decl being edited ("" = none)
@@ -113,6 +111,8 @@ public:
 	idList<int>				materialList;
 	int						materialListCount;
 	idStr					materialListFilter;
+
+							idStudioFxEditor( void );
 };
 
 static idStudioFxEditor *fx = NULL;

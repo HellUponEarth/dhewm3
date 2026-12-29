@@ -57,17 +57,17 @@ public:
 	// gui surfaces take their colour only from SetColor
 	// (idGuiModel ignores vertex colours and _white has no vertexColor stage), so a batch holds
 	// one colour: a new colour draws what is queued first. Batches can be clipped to a rect.
-	idHudTris( void ) : curColor( 1.0f, 1.0f, 1.0f, 1.0f ), clip( false ), clipX0( 0.0f ), clipY0( 0.0f ), clipX1( 640.0f ), clipY1( 480.0f ) {}
-	void SetClip( float x0, float y0, float x1, float y1 ) {
+						idHudTris( void ) : curColor( 1.0f, 1.0f, 1.0f, 1.0f ), clip( false ), clipX0( 0.0f ), clipY0( 0.0f ), clipX1( 640.0f ), clipY1( 480.0f ) {}
+	void				SetClip( float x0, float y0, float x1, float y1 ) {
 		Flush();
 		clip = true; clipX0 = x0; clipY0 = y0; clipX1 = x1; clipY1 = y1;
 	}
-	void ClearClip( void ) {
+	void				ClearClip( void ) {
 		Flush();
 		clip = false;
 	}
-	void Clear( void ) { verts.SetNum( 0, false ); indexes.SetNum( 0, false ); }
-	void Tri( const idVec2 &a, const idVec2 &b, const idVec2 &c, const idVec4 &color ) {
+	void				Clear( void ) { verts.SetNum( 0, false ); indexes.SetNum( 0, false ); }
+	void				Tri( const idVec2 &a, const idVec2 &b, const idVec2 &c, const idVec4 &color ) {
 		// one colour per batch
 		if ( indexes.Num() && !curColor.Compare( color ) ) {
 			Flush();
@@ -80,12 +80,12 @@ public:
 			Flush();
 		}
 	}
-	void Quad( const idVec2 &a, const idVec2 &b, const idVec2 &c, const idVec2 &d, const idVec4 &color ) {
+	void				Quad( const idVec2 &a, const idVec2 &b, const idVec2 &c, const idVec2 &d, const idVec4 &color ) {
 		Tri( a, b, c, color );
 		Tri( a, c, d, color );
 	}
 	// a line of the given width in screen pixels (pxW / pxH: screen pixels per virtual unit)
-	void Line( const idVec2 &a, const idVec2 &b, float width, float pxW, float pxH, const idVec4 &color ) {
+	void				Line( const idVec2 &a, const idVec2 &b, float width, float pxW, float pxH, const idVec4 &color ) {
 		const idVec2 d( ( b.x - a.x ) * pxW, ( b.y - a.y ) * pxH );
 		const float len = d.Length();
 		if ( len < 0.01f ) {
@@ -94,7 +94,7 @@ public:
 		const idVec2 n( -d.y / len * width * 0.5f / pxW, d.x / len * width * 0.5f / pxH );
 		Quad( a + n, b + n, b - n, a - n, color );
 	}
-	void Flush( void ) {
+	void				Flush( void ) {
 		if ( indexes.Num() ) {
 			// the batch colour and clip rect
 			renderSystem->SetColor( curColor );
@@ -103,8 +103,15 @@ public:
 		}
 		Clear();
 	}
+
 private:
-	void AddVert( const idVec2 &p ) {	// white, the colour comes from SetColor
+	idList<idDrawVert>	verts;
+	idList<glIndex_t>	indexes;
+	idVec4				curColor;
+	bool				clip;
+	float				clipX0, clipY0, clipX1, clipY1;
+
+	void				AddVert( const idVec2 &p ) {	// white, the colour comes from SetColor
 		idDrawVert &v = verts.Alloc();
 		v.Clear();
 		v.xyz.Set( p.x, p.y, 0.0f );
@@ -114,11 +121,6 @@ private:
 		v.tangents[1].Set( 0.0f, 1.0f, 0.0f );
 		v.color[0] = v.color[1] = v.color[2] = v.color[3] = 255;
 	}
-	idList<idDrawVert>	verts;
-	idList<glIndex_t>	indexes;
-	idVec4				curColor;
-	bool				clip;
-	float				clipX0, clipY0, clipX1, clipY1;
 };
 
 static idHudTris hudTris;

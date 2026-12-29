@@ -79,37 +79,37 @@ typedef struct {
 } vkRayAnswer_t;
 
 typedef struct {
-	nvrhi::BufferHandle		requests;
-	nvrhi::BufferHandle		results;
-	nvrhi::BufferHandle		readback;
-	uint32_t				capacity;
-	nvrhi::EventQueryHandle	query;
-	bool					busy;		// recorded, answers not read yet
-	bool					submitted;	// the event query is set
+	nvrhi::BufferHandle			requests;
+	nvrhi::BufferHandle			results;
+	nvrhi::BufferHandle			readback;
+	uint32_t					capacity;
+	nvrhi::EventQueryHandle		query;
+	bool						busy;		// recorded, answers not read yet
+	bool						submitted;	// the event query is set
 	std::vector<vkQueuedRay_t>	rays;
-	nvrhi::BindingSetHandle	set;
-	nvrhi::BindingSetDesc	setDesc;		// what the set was made from
+	nvrhi::BindingSetHandle		set;
+	nvrhi::BindingSetDesc		setDesc;	// what the set was made from
 } vkRaySlot_t;
 
 static struct vkRayQueryState_t {	// a named type (was anonymous): MSVC gave this and vk_relief.cpp's anonymous vkrq one shared constructor, which never built the answers map (crash in VK_RayQueries_Poll)
-	bool							initialized;
-	nvrhi::ShaderHandle				shader;
-	nvrhi::BindingLayoutHandle		layout;
-	nvrhi::ComputePipelineHandle	pipeline;
-	nvrhi::BufferHandle				constants;
+	bool								initialized;
+	nvrhi::ShaderHandle					shader;
+	nvrhi::BindingLayoutHandle			layout;
+	nvrhi::ComputePipelineHandle		pipeline;
+	nvrhi::BufferHandle					constants;
 
-	std::mutex						lock;		// the queue, the answers and the ticket counter
-	std::vector<vkQueuedRay_t>		queued;
+	std::mutex							lock;		// the queue, the answers and the ticket counter
+	std::vector<vkQueuedRay_t>			queued;
 	std::unordered_map<int, vkRayAnswer_t>	answers;
-	std::unordered_map<int, uint64_t>		inFlight;	// tickets recorded into a batch
-	int								nextTicket;
-	uint64_t						serial;		// the back end's frame serial, for ageing
+	std::unordered_map<int, uint64_t>	inFlight;	// tickets recorded into a batch
+	int									nextTicket;
+	uint64_t							serial;		// the back end's frame serial, for ageing
 
-	vkRaySlot_t						slots[VK_RAY_SLOTS];
-	int								recordSlot;	// the batch recorded this frame, -1 none
-	uint64_t						passSerial;
+	vkRaySlot_t							slots[VK_RAY_SLOTS];
+	int									recordSlot;	// the batch recorded this frame, -1 none
+	uint64_t							passSerial;
 
-	idList<int>						testTickets;	// testGpuRay
+	idList<int>							testTickets;	// testGpuRay
 } vkrq;
 
 static void VK_RayQueries_Test_f( const idCmdArgs &args );

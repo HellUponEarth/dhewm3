@@ -69,15 +69,15 @@ private:
 	enum { MAX_JERKS = 8 };
 	struct throes_t {
 		idEntityPtr<idAI>	body;
-		kind_t			kind;
-		int				startTime, endTime;
-		int				nextTwitch;
-		int				reachSide;		// this hand reaches for the player, -1 = none does
-		bool			gasped;
-		idVec3			base;			// hips when it began
-		idVec3			way;			// level, towards the player
-		float			reach;			// how far it may come
-		jerk_t			jerks[MAX_JERKS];
+		kind_t				kind;
+		int					startTime, endTime;
+		int					nextTwitch;
+		int					reachSide;	// this hand reaches for the player, -1 = none does
+		bool				gasped;
+		idVec3				base;	// hips when it began
+		idVec3				way;	// level, towards the player
+		float				reach;	// how far it may come
+		jerk_t				jerks[MAX_JERKS];
 	};
 
 	idList<throes_t>	throes;

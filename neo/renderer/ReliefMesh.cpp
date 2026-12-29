@@ -431,17 +431,17 @@ void Relief_BuildErrors( reliefField_t &field ) {
 */
 
 struct rvec_t {
-	double x, y, z;
-	rvec_t() : x( 0 ), y( 0 ), z( 0 ) {}
-	rvec_t( double a, double b, double c ) : x( a ), y( b ), z( c ) {}
-	explicit rvec_t( const float *f ) : x( f[0] ), y( f[1] ), z( f[2] ) {}
-	rvec_t operator+( const rvec_t &o ) const { return rvec_t( x + o.x, y + o.y, z + o.z ); }
-	rvec_t operator-( const rvec_t &o ) const { return rvec_t( x - o.x, y - o.y, z - o.z ); }
-	rvec_t operator*( double k ) const { return rvec_t( x * k, y * k, z * k ); }
-	double Dot( const rvec_t &o ) const { return x * o.x + y * o.y + z * o.z; }
-	rvec_t Cross( const rvec_t &o ) const { return rvec_t( y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x ); }
-	double Length() const { return sqrt( Dot( *this ) ); }
-	rvec_t Normalized() const { const double l = Length(); return l > 1e-12 ? *this * ( 1.0 / l ) : *this; }
+	double		x, y, z;
+				rvec_t() : x( 0 ), y( 0 ), z( 0 ) {}
+				rvec_t( double a, double b, double c ) : x( a ), y( b ), z( c ) {}
+	explicit	rvec_t( const float *f ) : x( f[0] ), y( f[1] ), z( f[2] ) {}
+	rvec_t		operator+( const rvec_t &o ) const { return rvec_t( x + o.x, y + o.y, z + o.z ); }
+	rvec_t		operator-( const rvec_t &o ) const { return rvec_t( x - o.x, y - o.y, z - o.z ); }
+	rvec_t		operator*( double k ) const { return rvec_t( x * k, y * k, z * k ); }
+	double		Dot( const rvec_t &o ) const { return x * o.x + y * o.y + z * o.z; }
+	rvec_t		Cross( const rvec_t &o ) const { return rvec_t( y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x ); }
+	double		Length() const { return sqrt( Dot( *this ) ); }
+	rvec_t		Normalized() const { const double l = Length(); return l > 1e-12 ? *this * ( 1.0 / l ) : *this; }
 };
 
 static rvec_t Lerp( const rvec_t &a, const rvec_t &b, double t ) {
@@ -498,9 +498,9 @@ typedef struct {
 template< class T >
 class idReliefTable {
 public:
-	idReliefTable() : used( 0 ) { slots.resize( 1024 ); }
+						idReliefTable() : used( 0 ) { slots.resize( 1024 ); }
 	// returns the entry, isNew when the caller has to fill it in
-	T *Find( uint64_t a, uint64_t b, bool &isNew ) {
+	T *					Find( uint64_t a, uint64_t b, bool &isNew ) {
 		if ( used * 2 >= slots.size() ) {
 			std::vector<slot_t> old;
 			old.swap( slots );
@@ -526,9 +526,12 @@ private:
 		uint64_t	a, b;
 		T			value;
 		bool		inUse;
-		slot_t() : a( 0 ), b( 0 ), value(), inUse( false ) {}
+					slot_t() : a( 0 ), b( 0 ), value(), inUse( false ) {}
 	};
-	size_t Probe( uint64_t a, uint64_t b ) const {
+	std::vector<slot_t>	slots;
+	size_t				used;
+
+	size_t				Probe( uint64_t a, uint64_t b ) const {
 		uint64_t h = ( a ^ ( b * 0x9e3779b97f4a7c15ull ) ) * 0xff51afd7ed558ccdull;
 		h ^= h >> 32;
 		size_t i = (size_t)h & ( slots.size() - 1 );
@@ -537,8 +540,6 @@ private:
 		}
 		return i;
 	}
-	std::vector<slot_t>	slots;
-	size_t				used;
 };
 
 // a corner of a network triangle, in cells; not wrapped
@@ -565,9 +566,9 @@ const double CELL_EPSILON = 1e-3;		// texture coordinates are floats: this many 
 
 class idReliefMesher {
 public:
-						idReliefMesher( const reliefField_t &f, const reliefVert_t *v, int nv, const int *ix, int ni, const reliefParms_t &p, reliefMesh_t &o )
+							idReliefMesher( const reliefField_t &f, const reliefVert_t *v, int nv, const int *ix, int ni, const reliefParms_t &p, reliefMesh_t &o )
 							: field( f ), src( v ), numSrc( nv ), srcIndexes( ix ), numSrcIndexes( ni ), parms( p ), out( o ) {}
-	reliefResult_t		Build();
+	reliefResult_t			Build();
 
 private:
 	const reliefField_t &	field;
@@ -580,60 +581,60 @@ private:
 
 	int						n, mask;
 	rvec_t					camera;
-	std::vector<int>		weld;			// source vertex -> welded
-	std::vector<rvec_t>		weldNormal;		// of curved surfaces
+	std::vector<int>		weld;		// source vertex -> welded
+	std::vector<rvec_t>		weldNormal;	// of curved surfaces
 	std::vector<reliefEdge_t>	edges;
 	std::vector<reliefTri_t>	tris;
 	std::vector<reliefComponent_t>	comps;
-	std::vector<double>		levelReach;		// per level: how far, in cells, the vertexes below one can be from it
+	std::vector<double>		levelReach;	// per level: how far, in cells, the vertexes below one can be from it
 	std::vector<double>		levelLength;	// per level: length of the hypotenuse in cells
 	idReliefTable<uint32_t>	vertTable;
 	idReliefTable<float>	depthTable;
-	std::vector<int>		arena;			// candidate lists of the recursion
+	std::vector<int>		arena;		// candidate lists of the recursion
 	bool					tooBig;
 
 	// of the chart being meshed
 	const reliefComponent_t *	comp;
-	const reliefTri_t *		chartTri;		// gives the chart its mapping
+	const reliefTri_t *		chartTri;	// gives the chart its mapping
 	int						chartId;
 	double					curvedError;	// curved surfaces: one allowed error and size for all of it
 	double					curvedLength;
+	double					shift[2];	// whole tiles taken off the texture coordinates, in cells
 
-	void				Weld();
-	void				Connect();
-	void				Measure();
-	void				HeightRange( const reliefComponent_t &c, int &lowest, int &highest ) const;
-	double				Thickness( const reliefComponent_t &c ) const;
-	double				GapBehind( const reliefComponent_t &c ) const;
-	void				AddContacts( reliefComponent_t &c ) const;
-	void				EmitFlat( const reliefComponent_t &c );
-	void				MeshChart( const std::vector<int> &chart );
-	void				Recurse_r( const reliefPoint_t &a, const reliefPoint_t &b, const reliefPoint_t &c, int level,
+	void					Weld();
+	void					Connect();
+	void					Measure();
+	void					HeightRange( const reliefComponent_t &c, int &lowest, int &highest ) const;
+	double					Thickness( const reliefComponent_t &c ) const;
+	double					GapBehind( const reliefComponent_t &c ) const;
+	void					AddContacts( reliefComponent_t &c ) const;
+	void					EmitFlat( const reliefComponent_t &c );
+	void					MeshChart( const std::vector<int> &chart );
+	void					Recurse_r( const reliefPoint_t &a, const reliefPoint_t &b, const reliefPoint_t &c, int level,
 							int firstTri, int numTris, int firstSeg, int numSegs );
-	void				Leaf( const reliefPoint_t p[3], int firstTri, int numTris );
-	int					Clip( const reliefPoint_t p[3], const reliefTri_t &t, reliefPolyVert_t *poly ) const;
-	uint32_t			PolyVertex( const reliefPoint_t p[3], const reliefTri_t &t, const reliefPolyVert_t &pv );
-	uint32_t			PointVertex( const reliefPoint_t &p );
-	uint32_t			SourceVertex( int component, int v );
-	void				Triangle( uint32_t a, uint32_t b, uint32_t c, bool flip );
-	bool				Split( const reliefPoint_t &mid, int level, int firstSeg, int numSegs ) const;
+	void					Leaf( const reliefPoint_t p[3], int firstTri, int numTris );
+	int						Clip( const reliefPoint_t p[3], const reliefTri_t &t, reliefPolyVert_t *poly ) const;
+	uint32_t				PolyVertex( const reliefPoint_t p[3], const reliefTri_t &t, const reliefPolyVert_t &pv );
+	uint32_t				PointVertex( const reliefPoint_t &p );
+	uint32_t				SourceVertex( int component, int v );
+	void					Triangle( uint32_t a, uint32_t b, uint32_t c, bool flip );
+	bool					Split( const reliefPoint_t &mid, int level, int firstSeg, int numSegs ) const;
 
-	double				RawDepth( const reliefPoint_t &p ) const {
+	double					RawDepth( const reliefPoint_t &p ) const {
 		const double depth = comp->offset + field.heights[(size_t)( p.v & mask ) * n + ( p.u & mask )] * comp->scale;
 		return std::min( std::max( depth, comp->lowest ), comp->highest );
 	}
-	rvec_t				ChartPosition( double u, double v ) const { return chartTri->origin + chartTri->uAxis * u + chartTri->vAxis * v; }
-	double				Fade( const rvec_t &p ) const;
-	double				PointDepth( const reliefPoint_t &p );
-	double				AllowedError( double distance ) const {
+	rvec_t					ChartPosition( double u, double v ) const { return chartTri->origin + chartTri->uAxis * u + chartTri->vAxis * v; }
+	double					Fade( const rvec_t &p ) const;
+	double					PointDepth( const reliefPoint_t &p );
+	double					AllowedError( double distance ) const {
 		if ( parms.prop ) {
 			return std::max( (double)parms.minError, (double)parms.errorPerUnit * parms.uniformDistance );
 		}
 		return std::max( (double)parms.minError, parms.errorPerUnit * std::max( distance - parms.reuseRadius, 1.0 ) );
 	}
-	uint32_t			AddVertex( const rvec_t &pos, const rvec_t &dir, double depth, double u, double v,
+	uint32_t				AddVertex( const rvec_t &pos, const rvec_t &dir, double depth, double u, double v,
 							const reliefVert_t &a, const reliefVert_t &b, const reliefVert_t &c, const double w[3] );
-	double				shift[2];			// whole tiles taken off the texture coordinates, in cells
 };
 
 static double SegmentDistance( const rvec_t &p, const reliefSegment_t &s ) {

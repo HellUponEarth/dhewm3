@@ -53,20 +53,20 @@ struct studioBrushSide_t {
 
 class idStudioBrush {
 public:
-	idList<studioBrushSide_t> sides;
-	idDict					epairs;			// primitive key/values, kept for a lossless round trip
+	idList<studioBrushSide_t>	sides;
+	idDict						epairs;		// primitive key/values, kept for a lossless round trip
 
 	// derived from the sides by BuildWindings(), not saved
-	idList<idWinding>		windings;		// one per side (may be empty for a redundant side), entity-local
-	idBounds				bounds;			// entity-local
+	idList<idWinding>			windings;	// one per side (may be empty for a redundant side), entity-local
+	idBounds					bounds;		// entity-local
 
-	void					BuildWindings( void );
-	bool					IsValid( void ) const { return !bounds.IsCleared(); }
+	void						BuildWindings( void );
+	bool						IsValid( void ) const { return !bounds.IsCleared(); }
 							// ray in entity-local space; returns the distance along dir (dir is unit length)
-	bool					RayIntersection( const idVec3 &start, const idVec3 &dir, float &dist ) const;
+	bool						RayIntersection( const idVec3 &start, const idVec3 &dir, float &dist ) const;
 							// moveGeometry = false only shifts the textures (used when the owning entity's origin moves)
-	void					Translate( const idVec3 &delta, bool moveGeometry, bool textureLock );
-	void					Transform( const idVec3 &pivot, const idMat3 &linear );	// any invertible linear map around pivot
+	void						Translate( const idVec3 &delta, bool moveGeometry, bool textureLock );
+	void						Transform( const idVec3 &pivot, const idMat3 &linear );	// any invertible linear map around pivot
 };
 
 struct studioPatch_t {
@@ -81,9 +81,9 @@ struct studioPatch_t {
 };
 
 struct studioEntityData_t {
-	int						uid;			// stable id inside this editing session (not saved)
+	int						uid;	// stable id inside this editing session (not saved)
 	idDict					args;
-	idList<idStudioBrush>		brushes;
+	idList<idStudioBrush>	brushes;
 	idList<studioPatch_t>	patches;
 };
 
@@ -167,9 +167,6 @@ idMapEntity *Studio_BuildMapEntity( const studioEntityData_t &d );
 
 class idStudioEntity {
 public:
-							idStudioEntity( void );
-							~idStudioEntity( void );
-
 	studioEntityData_t		data;
 
 	// render state, owned by idStudioScene
@@ -192,6 +189,9 @@ public:
 	idVec4					editorColor;
 	bool					isLight;
 	bool					hasModel;
+
+							idStudioEntity( void );
+							~idStudioEntity( void );
 
 	const char *			Name( void ) const { return data.args.GetString( "name" ); }
 	const char *			ClassName( void ) const { return data.args.GetString( "classname" ); }
@@ -226,10 +226,10 @@ struct studioUndoEntry_t {
 };
 
 struct studioUndoStep_t {
-	idStr					name;
-	int						time;			// Sys_Milliseconds() when it ended
-	bool					mergeable;		// consecutive edits of the same field fold into one step
-	idList<studioUndoEntry_t> entries;
+	idStr						name;
+	int							time;	// Sys_Milliseconds() when it ended
+	bool						mergeable;	// consecutive edits of the same field fold into one step
+	idList<studioUndoEntry_t>	entries;
 };
 
 /*
@@ -242,25 +242,28 @@ struct studioUndoStep_t {
 
 class idStudioDoc {
 public:
+	idList<idStudioEntity *>	entities;						// [0] is always worldspawn
+	idStr					mapName;							// "studio/untitled" style: relative to maps/, no extension; empty = never saved
+	bool					modified;
+	idStrList				layers;								// "Default" is always first
+
+	// called whenever an entity was created, removed or replaced by undo/redo, so the scene can follow
+	void					( *onEntityRemoved )( idStudioEntity *ent );
+
 							idStudioDoc( void );
 							~idStudioDoc( void );
 
-	idList<idStudioEntity *>	entities;		// [0] is always worldspawn
-	idStr					mapName;		// "studio/untitled" style: relative to maps/, no extension; empty = never saved
-	bool					modified;
-	idStrList				layers;			// "Default" is always first
-
 	void					Clear( void );
 	void					New( void );
-	bool					Load( const char *name );	// name relative to maps/, extension optional
+	bool					Load( const char *name );			// name relative to maps/, extension optional
 	bool					Save( const char *name );
 
-	idStudioEntity *			World( void ) const { return entities.Num() ? entities[0] : NULL; }
-	idStudioEntity *			FindByUid( int uid ) const;
+	idStudioEntity *		World( void ) const { return entities.Num() ? entities[0] : NULL; }
+	idStudioEntity *		FindByUid( int uid ) const;
 	int						IndexOfUid( int uid ) const;
-	idStudioEntity *			FindByName( const char *name ) const;
+	idStudioEntity *		FindByName( const char *name ) const;
 	idStr					UniqueName( const char *classname ) const;
-	idStudioEntity *			CreateEntity( const idDict &args, int index = -1 );	// assigns a uid
+	idStudioEntity *		CreateEntity( const idDict &args, int index = -1 );	// assigns a uid
 	void					DeleteEntity( int uid );
 	void					CollectLayers( void );
 	int						NewUid( void ) { return nextUid++; }
@@ -280,13 +283,10 @@ public:
 	void					Redo( void );
 	void					ClearUndo( void );
 
-	// called whenever an entity was created, removed or replaced by undo/redo, so the scene can follow
-	void					( *onEntityRemoved )( idStudioEntity *ent );
-
 private:
 	int						nextUid;
-	idList<studioUndoStep_t *> undoSteps;
-	idList<studioUndoStep_t *> redoSteps;
+	idList<studioUndoStep_t *>	undoSteps;
+	idList<studioUndoStep_t *>	redoSteps;
 	studioUndoStep_t *		current;
 	int						changeDepth;
 
@@ -304,9 +304,15 @@ private:
 
 class idStudioScene {
 public:
-							idStudioScene( void );
-
 	idRenderWorld *			world;
+
+	// models whose loading raised an error (the game's
+	// "different # of joints" checks, broken decls) are shown as editor boxes instead of stopping
+	// the editor; errors collects the messages for the editor's Messages tab
+	idStrList				failedModels;
+	idStrList				errors;
+
+							idStudioScene( void );
 
 	void					Init( void );
 	void					Shutdown( void );
@@ -322,13 +328,7 @@ public:
 	void					FreeEntity( idStudioEntity *ent );
 	void					FreeAll( idStudioDoc &doc );
 	void					UpdateEntityDisplay( idStudioEntity *ent );	// bounds/color/light flags without rendering
-	idStudioEntity *			TraceModels( idStudioDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const;
-
-	// models whose loading raised an error (the game's
-	// "different # of joints" checks, broken decls) are shown as editor boxes instead of stopping
-	// the editor; errors collects the messages for the editor's Messages tab
-	idStrList				failedModels;
-	idStrList				errors;
+	idStudioEntity *		TraceModels( idStudioDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const;
 
 private:
 	void					BuildEntity( idStudioEntity *ent, bool visible, bool allowModel = true );	// allowModel
@@ -358,38 +358,38 @@ enum studioPaintChannel_t {
 
 class idStudioPaint {
 public:
-							idStudioPaint( void );
+	blendPaintVolume_t			vol;
+	bool						modified;
 
-	blendPaintVolume_t		vol;
-	bool					modified;
+								idStudioPaint( void );
 
-	bool					HasVolume( void ) const { return vol.texels.Num() > 0; }
-	float					CellSize( void ) const;
-	void					Clear( void );
+	bool						HasVolume( void ) const { return vol.texels.Num() > 0; }
+	float						CellSize( void ) const;
+	void						Clear( void );
 	// area of cellSize cells over the bounds (grown when it would need more than BLEND_PAINT_MAX_CELLS)
-	void					Create( const idBounds &area, float cellSize );
+	void						Create( const idBounds &area, float cellSize );
 	// moves the painting into a new area / cell size, keeping what was painted
-	void					Fit( const idBounds &area, float cellSize );
-	bool					Load( const char *mapName );	// clears when the map has no painting
-	bool					Save( const char *mapName );	// removes an old file when nothing is painted
+	void						Fit( const idBounds &area, float cellSize );
+	bool						Load( const char *mapName );	// clears when the map has no painting
+	bool						Save( const char *mapName );	// removes an old file when nothing is painted
 
 	// one dab of the brush; returns false when it missed the area, else the changed cell box
-	bool					Dab( const idVec3 &center, float radius, float strength, float hardness,
+	bool						Dab( const idVec3 &center, float radius, float strength, float hardness,
 								studioPaintChannel_t channel, bool erase, int mins[3], int maxs[3] );
-	void					Fill( studioPaintChannel_t channel, bool erase );	// the whole area at once
+	void						Fill( studioPaintChannel_t channel, bool erase );	// the whole area at once
 
-	void					PushUndo( void );	// call before a stroke
-	bool					Undo( void );
-	bool					Redo( void );
-	bool					CanUndo( void ) const { return undo.Num() > 0; }
-	bool					CanRedo( void ) const { return redo.Num() > 0; }
-	void					ClearUndo( void );
+	void						PushUndo( void );				// call before a stroke
+	bool						Undo( void );
+	bool						Redo( void );
+	bool						CanUndo( void ) const { return undo.Num() > 0; }
+	bool						CanRedo( void ) const { return redo.Num() > 0; }
+	void						ClearUndo( void );
 
 private:
-	idList<blendPaintVolume_t> undo;
-	idList<blendPaintVolume_t> redo;
+	idList<blendPaintVolume_t>	undo;
+	idList<blendPaintVolume_t>	redo;
 
-	void					ApplyCell( byte *cell, float amount, studioPaintChannel_t channel, bool erase ) const;
+	void						ApplyCell( byte *cell, float amount, studioPaintChannel_t channel, bool erase ) const;
 };
 
 /*
@@ -408,11 +408,11 @@ class idMaterial;
 
 class idStudioPreview {
 public:
-							idStudioPreview( const char *imageName );
-
 	float					yaw, pitch, zoom;
 	idVec3					lightColor;
 	int						startTime;		// com_frameTime the shown model's time starts from
+
+							idStudioPreview( const char *imageName );
 
 	// model NULL clears the preview; the entity is rebuilt on the next Render(), so call this again
 	// whenever the model's decl changed (particle counts and materials are cached per entity)

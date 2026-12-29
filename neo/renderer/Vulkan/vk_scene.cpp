@@ -83,7 +83,7 @@ idCVar r_vkKeepScene( "r_vkKeepScene", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARC
 // ( 64 bit key -> int ) for one view. std::unordered_map allocates and frees memory for every surface in it.
 class idVkViewMap {
 public:
-	void	Clear() {
+	void					Clear() {
 		used = 0;
 		if ( ++stamp == 0 ) {
 			entries.clear();
@@ -91,7 +91,7 @@ public:
 		}
 	}
 	// the value of the key, -1 for one that is new
-	int &	Get( uint64_t key ) {
+	int &					Get( uint64_t key ) {
 		if ( ( used + 1 ) * 2 > entries.size() ) {
 			Grow();
 		}
@@ -104,13 +104,19 @@ public:
 		}
 		return e.value;
 	}
+
 private:
 	struct entry_t {
 		uint64_t	key;
 		uint32_t	stamp;
 		int			value;
 	};
-	entry_t &	Find( uint64_t key ) {
+
+	std::vector<entry_t>	entries;
+	size_t					used = 0;
+	uint32_t				stamp = 1;	// entries of other views don't count, so clearing touches nothing
+
+	entry_t &				Find( uint64_t key ) {
 		const size_t mask = entries.size() - 1;		// a power of two
 		size_t i = (size_t)( ( key * 0x9E3779B97F4A7C15ull ) >> 32 ) & mask;
 		while ( entries[i].stamp == stamp && entries[i].key != key ) {
@@ -118,7 +124,7 @@ private:
 		}
 		return entries[i];
 	}
-	void	Grow() {
+	void					Grow() {
 		std::vector<entry_t> old;
 		old.swap( entries );
 		const entry_t none = { 0, 0, -1 };
@@ -129,9 +135,6 @@ private:
 			}
 		}
 	}
-	std::vector<entry_t>	entries;
-	size_t					used = 0;
-	uint32_t				stamp = 1;		// entries of other views don't count, so clearing touches nothing
 };
 
 // what a table buffer on the card holds
@@ -205,95 +208,95 @@ struct vkKeptIndexes_t {
 };
 
 static struct {
-	bool							initialized;
-	int								generation;		// of the pools, changes with every shutdown
+	bool								initialized;
+	int									generation;				// of the pools, changes with every shutdown
 
 	// static pools
-	nvrhi::BufferHandle				staticVertices;
-	nvrhi::BufferHandle				staticIndexes;
-	nvrhi::BufferHandle				meshlets;
-	nvrhi::BufferHandle				meshletVertices;
-	nvrhi::BufferHandle				meshletTriangles;
-	vkRangeAllocator				vertexAlloc;
-	vkRangeAllocator				indexAlloc;
-	vkRangeAllocator				meshletAlloc;
-	vkRangeAllocator				meshletVertAlloc;
-	vkRangeAllocator				meshletTriAlloc;
-	bool							meshletPoolFullWarned;
-	idList<vkStaticGeometry_t>		slots;
-	idList<int>						freeSlots;
-	idList<int>						pendingFree;	// slots freed by the vertex cache, waiting for the GPU
+	nvrhi::BufferHandle					staticVertices;
+	nvrhi::BufferHandle					staticIndexes;
+	nvrhi::BufferHandle					meshlets;
+	nvrhi::BufferHandle					meshletVertices;
+	nvrhi::BufferHandle					meshletTriangles;
+	vkRangeAllocator					vertexAlloc;
+	vkRangeAllocator					indexAlloc;
+	vkRangeAllocator					meshletAlloc;
+	vkRangeAllocator					meshletVertAlloc;
+	vkRangeAllocator					meshletTriAlloc;
+	bool								meshletPoolFullWarned;
+	idList<vkStaticGeometry_t>			slots;
+	idList<int>							freeSlots;
+	idList<int>							pendingFree;			// slots freed by the vertex cache, waiting for the GPU
 	// the plain meshlets a slot had before its levels were ready
-	std::vector<vkOldMeshlets_t>	oldMeshlets;
-	uint32_t						nextLodTicket;
-	bool							poolFullWarned;
-	uint64_t						evictSerial;	// last frame that looked for unseen meshes
+	std::vector<vkOldMeshlets_t>		oldMeshlets;
+	uint32_t							nextLodTicket;
+	bool								poolFullWarned;
+	uint64_t							evictSerial;			// last frame that looked for unseen meshes
 
 	// per view data, built on the main thread, uploaded by the upload pass
-	std::vector<vkGpuInstance_t>	instances;
-	std::vector<vkGpuSurface_t>		surfaces;		// per instance
-	std::vector<const viewEntity_t *>	instanceSpaces;	// per instance
-	std::vector<uint32_t>			decals;			// decal instances
+	std::vector<vkGpuInstance_t>		instances;
+	std::vector<vkGpuSurface_t>			surfaces;				// per instance
+	std::vector<const viewEntity_t *>	instanceSpaces;			// per instance
+	std::vector<uint32_t>				decals;					// decal instances
 	std::vector<std::pair<uint64_t, std::pair<uint32_t, const srfTriangles_t *>>>	decalOrder;	// sort key, instance, its mesh
-	std::vector<const srfTriangles_t *>	decalMeshes;	// of decals
-	int								numJoinedDecals;
-	int								numTransmittingDecals;
-	std::vector<vkGpuGeometry_t>	geometries;
-	std::vector<idDrawVert>			dynamicVertices;
-	std::vector<vkPosedGeometry_t>	posedGeometry;
-	uint32_t						numPosedVertices;	// after the dynamicVertices in the buffer
+	std::vector<const srfTriangles_t *>	decalMeshes;			// of decals
+	int									numJoinedDecals;
+	int									numTransmittingDecals;
+	std::vector<vkGpuGeometry_t>		geometries;
+	std::vector<idDrawVert>				dynamicVertices;
+	std::vector<vkPosedGeometry_t>		posedGeometry;
+	uint32_t							numPosedVertices;		// after the dynamicVertices in the buffer
 	// behind those, all of the blood's surface
-	std::unordered_map<uint32_t, int> fluidGeometry;	// srfTriangles_t::gpuMesh -> index in geometries
-	uint32_t						fluidVertices, fluidIndexes;
-	uint32_t						fluidFirstVertex, fluidFirstIndex;
-	std::vector<uint32_t>			dynamicIndexes;
+	std::unordered_map<uint32_t, int>	fluidGeometry;			// srfTriangles_t::gpuMesh -> index in geometries
+	uint32_t							fluidVertices, fluidIndexes;
+	uint32_t							fluidFirstVertex, fluidFirstIndex;
+	std::vector<uint32_t>				dynamicIndexes;
 	// the front of the two dynamic buffers keeps its contents from frame to frame
 	std::unordered_map<uint64_t, vkKeptPose_t>	keptPoses;		// ( entity, mesh, material ) -> posed vertexes
-	vkRangeAllocator				keptAlloc;
-	uint32_t						keptVertices;				// size of the front part
-	uint32_t						keptVerticesMissing;		// what didn't fit in the last view
-	nvrhi::IBuffer *				keptVertexBuffer;			// the buffer that holds them
+	vkRangeAllocator					keptAlloc;
+	uint32_t							keptVertices;			// size of the front part
+	uint32_t							keptVerticesMissing;	// what didn't fit in the last view
+	nvrhi::IBuffer *					keptVertexBuffer;		// the buffer that holds them
 	std::unordered_map<uint64_t, vkKeptIndexes_t>	keptIndexes;	// ( mesh, level ) -> index list
-	std::vector<uint32_t>			keptIndexData;
-	uint32_t						keptIndexRoom, keptIndexMissing;
-	uint32_t						keptIndexUpload, keptIndexUploadEnd;	// what this view's upload pass sends
-	nvrhi::IBuffer *				keptIndexBuffer;
-	uint64_t						keptSweepSerial;
-	idVkViewMap						slotToGeometry;
-	std::vector<int>				geometrySlots;		// geometries -> static slot, -1 dynamic
-	std::unordered_map<uint64_t, int>	deformedGeometry;	// ( static slot, space ) -> index in geometries
+	std::vector<uint32_t>				keptIndexData;
+	uint32_t							keptIndexRoom, keptIndexMissing;
+	uint32_t							keptIndexUpload, keptIndexUploadEnd;	// what this view's upload pass sends
+	nvrhi::IBuffer *					keptIndexBuffer;
+	uint64_t							keptSweepSerial;
+	idVkViewMap							slotToGeometry;
+	std::vector<int>					geometrySlots;			// geometries -> static slot, -1 dynamic
+	std::unordered_map<uint64_t, int>	deformedGeometry;		// ( static slot, space ) -> index in geometries
 	// streamed blocks of animated models this view, so a surface drawn
 	// again (shadow casters, other passes) shares one copy, and the refit identity of each such geometry
-	std::unordered_map<const vertCache_t *, int>	freshAnimated;		// block -> index in geometries
-	std::unordered_set<uint64_t>	ownDepth;			// meshes a later pass draws over with an equal depth test
-	std::vector<uint8_t>			depthInVisBuffer;	// per drawSurf of the view
+	std::unordered_map<const vertCache_t *, int>	freshAnimated;	// block -> index in geometries
+	std::unordered_set<uint64_t>		ownDepth;				// meshes a later pass draws over with an equal depth test
+	std::vector<uint8_t>				depthInVisBuffer;		// per drawSurf of the view
 	std::unordered_map<const vertCache_t *, int>	freshIndexCounts;	// block -> indexes of its full mesh
-	std::unordered_map<int, uint64_t>	refitKeys;			// index in geometries -> ( entity, surface ) identity
-	std::unordered_map<int, uint64_t>	refitVersions;		// index in geometries -> source snapshot
-	std::unordered_map<uint64_t, int>	lodGeometry;	// ( static slot, level ) -> index in geometries
+	std::unordered_map<int, uint64_t>	refitKeys;				// index in geometries -> ( entity, surface ) identity
+	std::unordered_map<int, uint64_t>	refitVersions;			// index in geometries -> source snapshot
+	std::unordered_map<uint64_t, int>	lodGeometry;			// ( static slot, level ) -> index in geometries
 
-	nvrhi::BufferHandle				instanceBuffer;
-	nvrhi::BufferHandle				surfaceBuffer;
-	nvrhi::BufferHandle				geometryBuffer;
-	nvrhi::BufferHandle				dynamicVertexBuffer;
-	nvrhi::BufferHandle				dynamicIndexBuffer;
+	nvrhi::BufferHandle					instanceBuffer;
+	nvrhi::BufferHandle					surfaceBuffer;
+	nvrhi::BufferHandle					geometryBuffer;
+	nvrhi::BufferHandle					dynamicVertexBuffer;
+	nvrhi::BufferHandle					dynamicIndexBuffer;
 
 	// last frame's transforms, by render entity index
-	std::unordered_map<int, vkPrevTransform_t> prevTransforms;
-	uint64_t						lastViewSerial;
+	std::unordered_map<int, vkPrevTransform_t>	prevTransforms;
+	uint64_t							lastViewSerial;
 
 	// persistent surface ids: key (entity, material, occurrence) -> id
-	std::unordered_map<uint64_t, vkPersistentId_t> persistentIds;
-	idList<uint32_t>				freeIds;
-	uint32_t						nextId;
-	idVkViewMap						occurrences;	// per view scratch (was std::unordered_map)
-	idVkViewMap						drawn;			// ( geometry, space ) -> instance
-	idVkViewMap						casters;		// ( mesh, space, material ) of a static shadow caster -> instance
-	vkSentTable_t					sentInstances, sentSurfaces, sentGeometries;
-	std::vector<vkKeptSurface_t>	keptSurfaces;	// by material index
-	uint32_t						keptSurfaceView;
+	std::unordered_map<uint64_t, vkPersistentId_t>	persistentIds;
+	idList<uint32_t>					freeIds;
+	uint32_t							nextId;
+	idVkViewMap							occurrences;			// per view scratch (was std::unordered_map)
+	idVkViewMap							drawn;					// ( geometry, space ) -> instance
+	idVkViewMap							casters;				// ( mesh, space, material ) of a static shadow caster -> instance
+	vkSentTable_t						sentInstances, sentSurfaces, sentGeometries;
+	std::vector<vkKeptSurface_t>		keptSurfaces;			// by material index
+	uint32_t							keptSurfaceView;
 
-	vkSceneStats_t					stats;
+	vkSceneStats_t						stats;
 } vks;
 
 /*

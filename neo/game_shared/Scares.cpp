@@ -729,7 +729,7 @@ private:
 	enum ending_t			{ NOTHING, VOICE, ENEMY, FACE, NUM_ENDINGS };
 	enum stage_t			{ FOLLOW, LOOKED, HOLD };
 	struct echo_t {
-		int					time;
+		int						time;
 		const idSoundShader *	sound;
 	};
 	idVec3					trail[ MAX_TRAIL ];		// newest first, 12 units apart

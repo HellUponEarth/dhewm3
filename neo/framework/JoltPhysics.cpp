@@ -122,8 +122,8 @@ public:
 
 class idJoltBroadPhaseLayers : public JPH::BroadPhaseLayerInterface {
 public:
-	unsigned GetNumBroadPhaseLayers() const override { return BroadPhase::NUM; }
-	JPH::BroadPhaseLayer GetBroadPhaseLayer( JPH::ObjectLayer layer ) const override {
+	unsigned				GetNumBroadPhaseLayers() const override { return BroadPhase::NUM; }
+	JPH::BroadPhaseLayer	GetBroadPhaseLayer( JPH::ObjectLayer layer ) const override {
 		return layer == PHYS_LAYER_STATIC ? BroadPhase::NON_MOVING : BroadPhase::MOVING;
 	}
 #if defined( JPH_EXTERNAL_PROFILE ) || defined( JPH_PROFILE_ENABLED )
@@ -143,9 +143,10 @@ public:
 
 class idJoltLayerMaskFilter : public JPH::ObjectLayerFilter {
 public:
-	explicit idJoltLayerMaskFilter( int mask ) : mask( mask ) {}
-	bool ShouldCollide( JPH::ObjectLayer layer ) const override { return layer < 31 && ( mask & ( 1 << layer ) ) != 0; }
-	int mask;
+	int			mask;
+
+	explicit	idJoltLayerMaskFilter( int mask ) : mask( mask ) {}
+	bool		ShouldCollide( JPH::ObjectLayer layer ) const override { return layer < 31 && ( mask & ( 1 << layer ) ) != 0; }
 };
 
 // one plain Jolt material per game material; the service maps it back. Not a subclass: Jolt is built
@@ -191,49 +192,49 @@ static bool JoltAssert( const char *expr, const char *msg, const char *file, JPH
 // RTTI, so a class derived from it here would not link.
 class idPhysicsServiceJolt : public idPhysicsService, public JPH::ContactListener, public JPH::SimShapeFilter {
 public:
-	idPhysicsServiceJolt();
-	~idPhysicsServiceJolt() override;
+								idPhysicsServiceJolt();
+								~idPhysicsServiceJolt() override;
 
-	int				GetVersion( void ) const override { return PHYSICS_SERVICE_VERSION; }
-	void			ResetWorld( const float gravity[3] ) override;
-	int				CreateBody( const physBodyDesc_t &desc ) override;
-	void			DestroyBody( int body ) override;
-	void			SetBodyEnabled( int body, bool enabled ) override;
-	bool			GetBodyState( int body, physBodyState_t &state ) const override;
-	void			SetBodyTransform( int body, const float origin[3], const float axis[9], bool wake ) override;
-	void			MoveKinematic( int body, const float origin[3], const float axis[9], float seconds ) override;
-	void			SetBodyVelocity( int body, const float linear[3], const float angular[3] ) override;
-	void			AddImpulse( int body, const float point[3], const float impulse[3] ) override;
-	void			AddAngularImpulse( int body, const float impulse[3] ) override;
-	void			WakeBody( int body ) override;
-	void			SleepBody( int body ) override;
-	void			SetBodyGravityFactor( int body, float factor ) override;
-	void			SetBodyReportsContacts( int body, bool report ) override;
-	int				CreateConstraint( const physConstraintDesc_t &desc ) override;
-	void			DestroyConstraint( int constraint ) override;
-	void			Step( float seconds, int subSteps ) override;
-	int				GetContacts( physContact_t *contacts, int maxContacts ) override;
-	bool			CastRay( const float start[3], const float end[3], int layerMask, int ignoreBody, physRayResult_t &result ) const override;
-	int				GetNumBodies( void ) const override { return (int)system->GetNumBodies(); }
-	int				GetNumActiveBodies( void ) const override { return (int)system->GetNumActiveBodies( JPH::EBodyType::RigidBody ); }
-	void			SetBodyFilter( int body, int group, int contents, int clipMask, bool selfCollision ) override;
-	void			SetBodyMass( int body, float mass, const float inertia[9] ) override;
-	void			SetBodyFriction( int body, float friction ) override;
-	void			SetBodyGravity( int body, const float *gravity ) override;
-	void			SetWorldGravity( const float gravity[3] ) override { system->SetGravity( ToJoltVec( gravity ) ); }
-	int				CreateJoint( const physJointDesc_t &desc ) override;
-	void			SetJointFriction( int joint, float friction ) override;
-	bool			IsJointBroken( int joint ) const override;
-	int				CreateVehicle( const physVehicleDesc_t &desc ) override;
-	void			DestroyVehicle( int vehicle ) override;
-	void			SetVehicleInput( int vehicle, float drive, float steer, float brake, float handBrake ) override;
-	bool			GetWheelState( int vehicle, int wheel, physWheelState_t &state ) const override;
+	int							GetVersion( void ) const override { return PHYSICS_SERVICE_VERSION; }
+	void						ResetWorld( const float gravity[3] ) override;
+	int							CreateBody( const physBodyDesc_t &desc ) override;
+	void						DestroyBody( int body ) override;
+	void						SetBodyEnabled( int body, bool enabled ) override;
+	bool						GetBodyState( int body, physBodyState_t &state ) const override;
+	void						SetBodyTransform( int body, const float origin[3], const float axis[9], bool wake ) override;
+	void						MoveKinematic( int body, const float origin[3], const float axis[9], float seconds ) override;
+	void						SetBodyVelocity( int body, const float linear[3], const float angular[3] ) override;
+	void						AddImpulse( int body, const float point[3], const float impulse[3] ) override;
+	void						AddAngularImpulse( int body, const float impulse[3] ) override;
+	void						WakeBody( int body ) override;
+	void						SleepBody( int body ) override;
+	void						SetBodyGravityFactor( int body, float factor ) override;
+	void						SetBodyReportsContacts( int body, bool report ) override;
+	int							CreateConstraint( const physConstraintDesc_t &desc ) override;
+	void						DestroyConstraint( int constraint ) override;
+	void						Step( float seconds, int subSteps ) override;
+	int							GetContacts( physContact_t *contacts, int maxContacts ) override;
+	bool						CastRay( const float start[3], const float end[3], int layerMask, int ignoreBody, physRayResult_t &result ) const override;
+	int							GetNumBodies( void ) const override { return (int)system->GetNumBodies(); }
+	int							GetNumActiveBodies( void ) const override { return (int)system->GetNumActiveBodies( JPH::EBodyType::RigidBody ); }
+	void						SetBodyFilter( int body, int group, int contents, int clipMask, bool selfCollision ) override;
+	void						SetBodyMass( int body, float mass, const float inertia[9] ) override;
+	void						SetBodyFriction( int body, float friction ) override;
+	void						SetBodyGravity( int body, const float *gravity ) override;
+	void						SetWorldGravity( const float gravity[3] ) override { system->SetGravity( ToJoltVec( gravity ) ); }
+	int							CreateJoint( const physJointDesc_t &desc ) override;
+	void						SetJointFriction( int joint, float friction ) override;
+	bool						IsJointBroken( int joint ) const override;
+	int							CreateVehicle( const physVehicleDesc_t &desc ) override;
+	void						DestroyVehicle( int vehicle ) override;
+	void						SetVehicleInput( int vehicle, float drive, float steer, float brake, float handBrake ) override;
+	bool						GetWheelState( int vehicle, int wheel, physWheelState_t &state ) const override;
 
 	// JPH::SimShapeFilter, called from the worker threads during Step
-	bool			ShouldCollide( const JPH::Body &b1, const JPH::Shape *, const JPH::SubShapeID &, const JPH::Body &b2, const JPH::Shape *, const JPH::SubShapeID & ) const override;
+	bool						ShouldCollide( const JPH::Body &b1, const JPH::Shape *, const JPH::SubShapeID &, const JPH::Body &b2, const JPH::Shape *, const JPH::SubShapeID & ) const override;
 
 	// JPH::ContactListener, called from the worker threads during Step
-	void			OnContactAdded( const JPH::Body &b1, const JPH::Body &b2, const JPH::ContactManifold &manifold, JPH::ContactSettings &settings ) override;
+	void						OnContactAdded( const JPH::Body &b1, const JPH::Body &b2, const JPH::ContactManifold &manifold, JPH::ContactSettings &settings ) override;
 
 private:
 	struct bodySlot_t {
@@ -251,76 +252,76 @@ private:
 		JPH::Vec3			gravity = JPH::Vec3::sZero();
 	};
 	struct constraintSlot_t {
-		JPH::Ref<JPH::Constraint> constraint;
-		int					generation = 0;
-		int					bodyA = 0, bodyB = 0;
-		bool				used = false;
-		bool				joint = false;			// made by CreateJoint
-		bool				separates = false;		// its two bodies don't collide
-		bool				broken = false;
-		float				friction = 0.0f;		// torque per force, meters
-		float				breakForce = 0.0f;		// newtons
+		JPH::Ref<JPH::Constraint>	constraint;
+		int							generation = 0;
+		int							bodyA = 0, bodyB = 0;
+		bool						used = false;
+		bool						joint = false;		// made by CreateJoint
+		bool						separates = false;	// its two bodies don't collide
+		bool						broken = false;
+		float						friction = 0.0f;	// torque per force, meters
+		float						breakForce = 0.0f;	// newtons
 	};
 	struct vehicleSlot_t {
-		JPH::Ref<JPH::VehicleConstraint> constraint;
-		int					generation = 0;
-		int					body = 0;
-		bool				used = false;
+		JPH::Ref<JPH::VehicleConstraint>	constraint;
+		int									generation = 0;
+		int									body = 0;
+		bool								used = false;
 	};
 
-	int						SlotIndex( int handle ) const;
+	JPH::TempAllocatorImpl *	tempAllocator = nullptr;
+	JPH::JobSystemThreadPool *	jobs = nullptr;
+	idJoltBroadPhaseLayers		bpLayers;
+	idJoltObjectVsBroadPhase	objVsBp;
+	idJoltObjectPairFilter		objPairs;
+	// recreated by ResetWorld: a fresh system per map gives the same simulation for the same calls (Jolt is
+	// only deterministic from an identical start, and a reused broad phase keeps the last map's tree)
+	std::unique_ptr<JPH::PhysicsSystem>	system;
+
+	std::vector<bodySlot_t>		bodies;
+	std::vector<int>			freeBodies;
+	std::vector<constraintSlot_t>	constraints;
+	std::vector<int>			freeConstraints;
+	std::vector<vehicleSlot_t>	vehicles;
+	std::unordered_map<JPH::uint64, int>	separated;	// PairKey -> number of joints
+	std::vector<int>			gravityBodies;		// handles of the bodies with their own gravity
+	std::unordered_map<const idMaterial *, JPH::Ref<JPH::PhysicsMaterial>>	materials;
+	materialBackMap_t			materialBack;
+	std::vector<const idMaterial *>	meshMaterials;	// MeshShape::GetTriangleUserData - 1 -> material
+	bool						optimizeBroadPhase = false;
+
+	std::mutex					contactLock;
+	std::vector<physContact_t>	contactQueue;
+	int							droppedContacts = 0;
+
+	int							SlotIndex( int handle ) const;
 	bodySlot_t *				Slot( int handle );
-	const bodySlot_t *		Slot( int handle ) const;
-	int						HandleOfBody( const JPH::Body &b ) const { return (int)b.GetUserData(); }
-	JPH::RefConst<JPH::Shape> BuildShape( const physBodyDesc_t &desc );
+	const bodySlot_t *			Slot( int handle ) const;
+	int							HandleOfBody( const JPH::Body &b ) const { return (int)b.GetUserData(); }
+	JPH::RefConst<JPH::Shape>	BuildShape( const physBodyDesc_t &desc );
 	// only read during Step (contact callbacks) and between steps, only written between steps
-	const idMaterial *		MaterialOf( const JPH::PhysicsMaterial *m ) const {
+	const idMaterial *			MaterialOf( const JPH::PhysicsMaterial *m ) const {
 		auto it = m ? materialBack.find( m ) : materialBack.end();
 		return it != materialBack.end() ? it->second : nullptr;
 	}
 	// of the surface that was touched
-	const idMaterial *		MaterialAt( const JPH::Shape *shape, const JPH::SubShapeID &id ) const;
-	const JPH::PhysicsMaterial *Material( const idMaterial *m );
-	void					RemoveConstraintsOf( int body );
-	void					FreeConstraint( int index );
-	int						StoreConstraint( JPH::Constraint *c, int bodyA, int bodyB );
+	const idMaterial *			MaterialAt( const JPH::Shape *shape, const JPH::SubShapeID &id ) const;
+	const JPH::PhysicsMaterial *	Material( const idMaterial *m );
+	void						RemoveConstraintsOf( int body );
+	void						FreeConstraint( int index );
+	int							StoreConstraint( JPH::Constraint *c, int bodyA, int bodyB );
 	const constraintSlot_t *	FindConstraint( int handle ) const;
 	const vehicleSlot_t *		FindVehicle( int handle ) const;
-	void					FreeVehicle( int index );
+	void						FreeVehicle( int index );
 	// bodies that are joined and don't collide, by their two slot indexes
-	static JPH::uint64		PairKey( int bodyA, int bodyB ) {
+	static JPH::uint64			PairKey( int bodyA, int bodyB ) {
 		JPH::uint64 a = (JPH::uint64)( bodyA & HANDLE_INDEX_MASK ), b = (JPH::uint64)( bodyB & HANDLE_INDEX_MASK );
 		return a < b ? ( a << 32 ) | b : ( b << 32 ) | a;
 	}
-	void					Separate( int index, bool on );
-	void					ApplyBodyGravity( float seconds );
-	void					UpdateJointLoads( float seconds );
-
-	JPH::TempAllocatorImpl *		tempAllocator = nullptr;
-	JPH::JobSystemThreadPool *		jobs = nullptr;
-	idJoltBroadPhaseLayers				bpLayers;
-	idJoltObjectVsBroadPhase				objVsBp;
-	idJoltObjectPairFilter				objPairs;
-	// recreated by ResetWorld: a fresh system per map gives the same simulation for the same calls (Jolt is
-	// only deterministic from an identical start, and a reused broad phase keeps the last map's tree)
-	std::unique_ptr<JPH::PhysicsSystem> system;
-	void					CreateSystem( const float gravity[3] );
-
-	std::vector<bodySlot_t>			bodies;
-	std::vector<int>				freeBodies;
-	std::vector<constraintSlot_t>		constraints;
-	std::vector<int>				freeConstraints;
-	std::vector<vehicleSlot_t>		vehicles;
-	std::unordered_map<JPH::uint64, int> separated;	// PairKey -> number of joints
-	std::vector<int>				gravityBodies;		// handles of the bodies with their own gravity
-	std::unordered_map<const idMaterial *, JPH::Ref<JPH::PhysicsMaterial>> materials;
-	materialBackMap_t				materialBack;
-	std::vector<const idMaterial *>	meshMaterials;			// MeshShape::GetTriangleUserData - 1 -> material
-	bool							optimizeBroadPhase = false;
-
-	std::mutex						contactLock;
-	std::vector<physContact_t>		contactQueue;
-	int								droppedContacts = 0;
+	void						Separate( int index, bool on );
+	void						ApplyBodyGravity( float seconds );
+	void						UpdateJointLoads( float seconds );
+	void						CreateSystem( const float gravity[3] );
 };
 
 idPhysicsServiceJolt::idPhysicsServiceJolt() {

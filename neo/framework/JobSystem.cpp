@@ -164,19 +164,6 @@ enum jobListState_t {
 
 class idJobListLocal : public idJobList {
 public:
-							idJobListLocal( idJobSystemLocal *owner, const char *name );
-	virtual					~idJobListLocal( void );
-
-	virtual void			AddJob( jobFunc_t func, void *data );
-	virtual void			AddParallelFor( jobFunc_t func, void *data, int count, int minBatchSize );
-	virtual void			Submit( void );
-	virtual void			Wait( void );
-	virtual bool			IsDone( void ) const;
-	virtual void			Clear( void );
-	virtual int				NumJobs( void ) const { return jobs.Num(); }
-	virtual const char *	GetName( void ) const { return name.c_str(); }
-	virtual void			DependsOn( idJobList *other );
-
 	idJobSystemLocal *		owner;
 	idStr					name;
 	idList<jobEntry_t>		jobs;			// written by the owning thread before Submit(), read-only while running
@@ -196,12 +183,25 @@ public:
 #endif
 
 	// protected by idJobSystemLocal::mutex
-	idList<idJobListLocal *> dependencies;	// set by DependsOn(), kept until Clear()
-	idList<idJobListLocal *> dependents;	// held lists to release when this one finishes
+	idList<idJobListLocal *>	dependencies;	// set by DependsOn(), kept until Clear()
+	idList<idJobListLocal *>	dependents;	// held lists to release when this one finishes
 	int						pendingDeps;
 	int						slot;			// index in the slot table while published, else -1
 	// see jobDomain, set by SubmitList()
 	int						domain;
+
+							idJobListLocal( idJobSystemLocal *owner, const char *name );
+	virtual					~idJobListLocal( void );
+
+	virtual void			AddJob( jobFunc_t func, void *data );
+	virtual void			AddParallelFor( jobFunc_t func, void *data, int count, int minBatchSize );
+	virtual void			Submit( void );
+	virtual void			Wait( void );
+	virtual bool			IsDone( void ) const;
+	virtual void			Clear( void );
+	virtual int				NumJobs( void ) const { return jobs.Num(); }
+	virtual const char *	GetName( void ) const { return name.c_str(); }
+	virtual void			DependsOn( idJobList *other );
 };
 
 /*
@@ -245,21 +245,7 @@ public:
 	void					PrintInfo( void );
 
 private:
-	void					RunJob( idJobListLocal *list, int index );
-	bool					TakeFromList( idJobListLocal *list, int &index );
-	// domain >= 0 only takes lists of that domain (see jobDomain)
-	bool					RunAnyJob( int scanStart, int domain = -1 );
-	void					PublishLocked( idJobListLocal *list, idList<idJobListLocal *> &runInline );
-	void					FinishList( idJobListLocal *list );
-	void					RunListInline( idJobListLocal *list );
-	void					AddListStatsLocked( const idJobListLocal *list );
-	void					StartWorkers( int count );
-	void					StopWorkers( void );
-	int						WantedWorkers( void ) const;
-
 #if ID_SDL_THREADS
-	static int SDLCALL		WorkerThread( void *parm );
-
 	typedef struct {
 		idJobSystemLocal *	system;
 		SDL_Thread *		thread;
@@ -281,7 +267,7 @@ private:
 	jobAtomic_t				nextThreadSlot;	// RegisterThread() hands out MAX_JOB_THREADS + 1 ...
 #endif
 
-	idList<idJobListLocal *> overflow;		// published lists that found no free slot (protected by mutex)
+	idList<idJobListLocal *>	overflow;	// published lists that found no free slot (protected by mutex)
 
 	bool					initialized;
 	volatile bool			quit;
@@ -302,6 +288,21 @@ private:
 	int						lastFrameJobs;
 	int						lastFrameJobsOnWorkers;
 	int						lastFrameLists;
+
+	void					RunJob( idJobListLocal *list, int index );
+	bool					TakeFromList( idJobListLocal *list, int &index );
+	// domain >= 0 only takes lists of that domain (see jobDomain)
+	bool					RunAnyJob( int scanStart, int domain = -1 );
+	void					PublishLocked( idJobListLocal *list, idList<idJobListLocal *> &runInline );
+	void					FinishList( idJobListLocal *list );
+	void					RunListInline( idJobListLocal *list );
+	void					AddListStatsLocked( const idJobListLocal *list );
+	void					StartWorkers( int count );
+	void					StopWorkers( void );
+	int						WantedWorkers( void ) const;
+#if ID_SDL_THREADS
+	static int SDLCALL		WorkerThread( void *parm );
+#endif
 };
 
 static idJobSystemLocal		jobSystemLocal;

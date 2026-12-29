@@ -59,8 +59,8 @@ static const float bandFrequency[ACOUSTIC_BANDS] = { 250.0f, 1000.0f, 5000.0f };
 // idRandom only has 15 good bits and lives on the main thread
 class idAcousticRandom {
 public:
-	idAcousticRandom( int seed ) { state = (unsigned int)seed * 2654435769u + 1013904223u; Float(); }
-	float	Float( void ) {		// 0 <= x < 1
+					idAcousticRandom( int seed ) { state = (unsigned int)seed * 2654435769u + 1013904223u; Float(); }
+	float			Float( void ) {	// 0 <= x < 1
 		state ^= state << 13;
 		state ^= state >> 17;
 		state ^= state << 5;
@@ -69,14 +69,14 @@ public:
 		}
 		return ( state >> 8 ) * ( 1.0f / 16777216.0f );
 	}
-	idVec3	Direction( void ) {
+	idVec3			Direction( void ) {
 		const float z = Float() * 2.0f - 1.0f;
 		const float a = Float() * idMath::TWO_PI;
 		const float r = sqrtf( Max( 0.0f, 1.0f - z * z ) );
 		return idVec3( r * cosf( a ), r * sinf( a ), z );
 	}
 private:
-	unsigned int state;
+	unsigned int	state;
 };
 
 /*

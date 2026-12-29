@@ -126,33 +126,33 @@ typedef enum {
 
 // the heights of one texture. Written by one thread, then published through state.
 typedef struct reliefSource_s {
-	std::string				program;		// image program
+	std::string				program;	// image program
 	bool					isHeightMap;
-	bool					atlas;			// of a prop, from a normal map
+	bool					atlas;		// of a prop, from a normal map
 	reliefField_t			field;
 	std::atomic<int>		state;
-	bool					saveCache;		// main thread: not in the cache yet
-	std::vector<uint8_t>	rgba;			// input, empty when the heights came from the cache
+	bool					saveCache;	// main thread: not in the cache yet
+	std::vector<uint8_t>	rgba;		// input, empty when the heights came from the cache
 	int						width, height;
 	int						size;
-	reliefSource_s() : isHeightMap( false ), atlas( false ), state( RSRC_WORKING ), saveCache( false ), width( 0 ), height( 0 ), size( 0 ) {}
+							reliefSource_s() : isHeightMap( false ), atlas( false ), state( RSRC_WORKING ), saveCache( false ), width( 0 ), height( 0 ), size( 0 ) {}
 } reliefSource_t;
 
 typedef struct {
 	// input
-	uint64_t							ticket;		// 0: a height field job (source), else a mesh
-	std::shared_ptr<reliefSource_t>		source;
-	std::vector<reliefVert_t>			verts;
-	std::vector<int>					indexes;
-	reliefParms_t						parms;
+	uint64_t								ticket;	// 0: a height field job (source), else a mesh
+	std::shared_ptr<reliefSource_t>			source;
+	std::vector<reliefVert_t>				verts;
+	std::vector<int>						indexes;
+	reliefParms_t							parms;
 	std::shared_ptr<std::vector<float> >	solid;	// parms.solid
-	std::vector<float>					others;		// parms.others (Relief Contact Fix)
+	std::vector<float>						others;	// parms.others (Relief Contact Fix)
 	std::shared_ptr<const std::vector<idVec3> >	worldTris;	// that others is picked from, null = none
-	float								modelMatrix[16];
+	float									modelMatrix[16];
 	// output
-	reliefResult_t						result;
-	reliefMesh_t						mesh;
-	vkMeshletData_t						meshlets;
+	reliefResult_t							result;
+	reliefMesh_t							mesh;
+	vkMeshletData_t							meshlets;
 } reliefJob_t;
 
 typedef std::shared_ptr<reliefJob_t> reliefJobPtr_t;
@@ -289,8 +289,8 @@ typedef struct {
 struct reliefKey_t {
 	const srfTriangles_t *	tri;
 	const idMaterial *		material;	// a skin can change it
-	int						level;		// of distance, props only; -1 = made for a camera position (map geometry)
-	bool operator==( const reliefKey_t &o ) const { return tri == o.tri && material == o.material && level == o.level; }
+	int						level;	// of distance, props only; -1 = made for a camera position (map geometry)
+	bool					operator==( const reliefKey_t &o ) const { return tri == o.tri && material == o.material && level == o.level; }
 };
 struct reliefKeyHash_t {
 	size_t operator()( const reliefKey_t &k ) const {
@@ -301,7 +301,7 @@ struct reliefKeyHash_t {
 struct reliefDrawnKey_t {
 	const void *	block;
 	const void *	space;
-	bool operator==( const reliefDrawnKey_t &o ) const { return block == o.block && space == o.space; }
+	bool			operator==( const reliefDrawnKey_t &o ) const { return block == o.block && space == o.space; }
 };
 struct reliefDrawnHash_t {
 	size_t operator()( const reliefDrawnKey_t &k ) const { return std::hash<const void *>()( k.block ) * 31 + std::hash<const void *>()( k.space ); }
@@ -351,14 +351,14 @@ typedef struct {
 } reliefEntry_t;
 
 typedef struct {
-	float			distance;
-	reliefKey_t		key;
+	float				distance;
+	reliefKey_t			key;
 	const idDrawVert *	verts;
 	const glIndex_t *	indexes;
-	idVec3			camera;
-	float			reuseRadius;
-	float			errorPerUnit;
-	float			modelMatrix[16];	// where the surface is in the world
+	idVec3				camera;
+	float				reuseRadius;
+	float				errorPerUnit;
+	float				modelMatrix[16];	// where the surface is in the world
 } reliefRequest_t;
 
 typedef std::unordered_map<reliefKey_t, reliefEntry_t, reliefKeyHash_t>	reliefEntries_t;
@@ -373,32 +373,32 @@ typedef struct {
 // named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two
 // files that use the same variable name
 static struct reliefState_s {
-	bool			initialized;
-	uint32_t		poolTriangles;	// what the static pools have room for
+	bool														initialized;
+	uint32_t													poolTriangles;		// what the static pools have room for
 
 	std::unordered_map<std::string, std::shared_ptr<reliefSource_t> >	sources;
-	std::unordered_map<const idMaterial *, reliefMaterial_t>			materials;
-	std::unordered_map<const idMaterial *, reliefMaterial_t>			propMaterials[2];	// [1]: heights for an atlas
-	std::unordered_map<const srfTriangles_t *, reliefProp_t>			props;
+	std::unordered_map<const idMaterial *, reliefMaterial_t>	materials;
+	std::unordered_map<const idMaterial *, reliefMaterial_t>	propMaterials[2];	// [1]: heights for an atlas
+	std::unordered_map<const srfTriangles_t *, reliefProp_t>	props;
 	// opaque triangles of the areas, 3 corners each. The threads read it: never changed while a job holds it.
-	std::shared_ptr<std::vector<idVec3> >	worldTris;
-	int				loadMsec;		// what the level load spent here
+	std::shared_ptr<std::vector<idVec3> >						worldTris;
+	int															loadMsec;			// what the level load spent here
 
-	reliefEntries_t	entries;
-	std::unordered_map<uint64_t, reliefKey_t>	byId;
-	uint64_t		nextId;
-	reliefBudget_t	budget[2];		// [0] map geometry, [1] props
-	int				pending;
-	uint32_t		settings;		// checksum of the cvars that shape a mesh
+	reliefEntries_t												entries;
+	std::unordered_map<uint64_t, reliefKey_t>					byId;
+	uint64_t													nextId;
+	reliefBudget_t												budget[2];			// [0] map geometry, [1] props
+	int															pending;
+	uint32_t													settings;			// checksum of the cvars that shape a mesh
 
 	// this view
-	uint64_t		viewSerial;
-	const viewDef_t *	view;
-	bool			historyView;
-	float			pixelsPerUnit;
-	float			decalTolerance;
+	uint64_t													viewSerial;
+	const viewDef_t *											view;
+	bool														historyView;
+	float														pixelsPerUnit;
+	float														decalTolerance;
 	std::unordered_map<reliefDrawnKey_t, std::pair<const idMaterial *, int>, reliefDrawnHash_t>	drawn;	// -> material, slot
-	std::vector<reliefRequest_t>	requests;
+	std::vector<reliefRequest_t>								requests;
 } vkrl;
 
 const int RELIEF_CACHE_MAGIC = ( '2' << 24 ) | ( 'F' << 16 ) | ( 'L' << 8 ) | 'R';

@@ -184,58 +184,58 @@ static struct vkGasBack_s {
 	nvrhi::BufferHandle				noParams, noPages;
 	nvrhi::TextureHandle			noShaded, noHeat;
 
-	int								maxBlocks;		// 0: no memory taken
+	int								maxBlocks;				// 0: no memory taken
 	nvrhi::TextureHandle			velocity[2], density[2], medium[2], pressure, divergence, light, shaded, heat;
 	nvrhi::BufferHandle				params, blockBuffer, pages, pageChanges, faces, puffs, puffIndexes, bodies, stats, tiles;
 	nvrhi::BufferHandle				embers, emberVertexes, emberIndexes;
-	nvrhi::BufferHandle				sprites, spriteOffsets;		// this frame's particles, and the drift per slot
-	int								current;		// velocity[current] etc. hold the newest state
+	nvrhi::BufferHandle				sprites, spriteOffsets;	// this frame's particles, and the drift per slot
+	int								current;				// velocity[current] etc. hold the newest state
 	nvrhi::TextureHandle			image, extra, shadow, sceneCopy;
 	int								imageWidth, imageHeight;
 	gasReadback_t					readbacks[GAS_READBACKS];
 
 	// blocks
 	std::vector<gasBlock_t>			slots;
-	std::vector<std::vector<gasMoverFaces_t>> moverFaces;	// per slot
+	std::vector<std::vector<gasMoverFaces_t>>	moverFaces;	// per slot
 	std::vector<int>				freeSlots;
-	std::vector<uint32_t>			pageTable;		// both levels: slot + 1, 0 = none
+	std::vector<uint32_t>			pageTable;				// both levels: slot + 1, 0 = none
 	std::vector<uint32_t>			changedPages;
 	std::vector<uint8_t>			pageChanged;
 	int								windowMin[2][3];
 	uint64_t						step;
-	int								level;			// of the front end's levels
+	int								level;					// of the front end's levels
 	bool							clearPages;
-	std::unordered_map<uint64_t, std::shared_ptr<const gasFaces_t>> wallCache;	// null: open
-	std::unordered_map<int, vkGasMover_t> movers;
+	std::unordered_map<uint64_t, std::shared_ptr<const gasFaces_t>>	wallCache;	// null: open
+	std::unordered_map<int, vkGasMover_t>	movers;
 	int								usedBlocks;
 	int								refused;
 
 	// this frame
-	bool							active;			// there is gas to draw
+	bool							active;					// there is gas to draw
 	uint64_t						activeSerial;
 	bool							simulate;
 	bool							haze;
 	int								quality;
 	int								marchScale;
 	gasParams_t						frameParams;
-	std::vector<gasGpuBlock_t>		gpuBlocks;		// first the ones that move, then the ones that are only kept
-	int								moving;			// of them
+	std::vector<gasGpuBlock_t>		gpuBlocks;				// first the ones that move, then the ones that are only kept
+	int								moving;					// of them
 	const idRenderWorld *			world;
-	std::vector<uint32_t>			gpuPages;		// index, value pairs
-	std::vector<std::pair<int, std::shared_ptr<const gasFaces_t>>> gpuFaces;	// slot, faces
+	std::vector<uint32_t>			gpuPages;				// index, value pairs
+	std::vector<std::pair<int, std::shared_ptr<const gasFaces_t>>>	gpuFaces;	// slot, faces
 	std::vector<vkGasPuff_t>		gpuPuffs;
 	std::vector<uint32_t>			gpuIndexes;
 	std::vector<vkGasBody_t>		gpuBodies;
 	std::vector<float>				gpuTiles;
 	std::vector<vkGasEmber_t>		gpuEmbers;
 	std::vector<vkGasSprite_t>		gpuSprites;
-	int								emberFirst;		// where the new ones go
+	int								emberFirst;				// where the new ones go
 	int								emberNext;
-	float							emberTime;		// the last ember is out at this time
+	float							emberTime;				// the last ember is out at this time
 	gasEmberParms_t					emberParms;
 	gasShadowParms_t				shadowParms;
 	nvrhi::BindingSetHandle			sets[GASP_COUNT];
-	int								readback;		// -1 = none
+	int								readback;				// -1 = none
 	bool							drawShadow;
 
 	// budget
@@ -1202,12 +1202,12 @@ static const char *const gasStepNames[GASS_COUNT] = { "  gas movement", "  gas p
 static int gasSpans[GASS_COUNT] = { -1, -1, -1, -1, -1 };
 
 struct gasStepTimer_t {
-	nvrhi::ICommandList *list;
-	int span;
-	gasStepTimer_t( nvrhi::ICommandList *cmd, int step ) : list( cmd ), span( gasSpans[step] ) {
+	nvrhi::ICommandList *	list;
+	int						span;
+							gasStepTimer_t( nvrhi::ICommandList *cmd, int step ) : list( cmd ), span( gasSpans[step] ) {
 		VK_Graph_BeginSpan( list, span );
 	}
-	~gasStepTimer_t() {
+							~gasStepTimer_t() {
 		VK_Graph_EndSpan( list, span );
 	}
 };

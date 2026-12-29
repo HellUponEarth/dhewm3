@@ -66,6 +66,10 @@ private:
 		int						nextChange;
 		float					level;
 	};
+
+	// scares
+	enum					{ NOT_ALONE = 1, BOSS = 2 };
+
 	failingLamp_t			lamps[ MAX_LAMPS ];
 	int						nextCheck;
 	int						nextFailure;				// not before
@@ -76,14 +80,6 @@ private:
 	float					sentFear;
 	bool					sentCutscene;
 	bool					testLamp;
-
-	void					UpdateLamps( void );
-	bool					StartFailure( idPlayer *player );
-	bool					IsDeadEnd( idPlayer *player ) const;
-	void					UpdateFear( idPlayer *player );
-
-	// scares
-	enum					{ NOT_ALONE = 1, BOSS = 2 };
 	bool					begun;						// the first frame of the level is over
 	bool					allowed;					// on this level
 	bool					peace;						// nothing has gone wrong on the base yet
@@ -106,6 +102,11 @@ private:
 	float					due;
 	float					last[ NUM_SCARES ];
 	float					written;
+
+	void					UpdateLamps( void );
+	bool					StartFailure( idPlayer *player );
+	bool					IsDeadEnd( idPlayer *player ) const;
+	void					UpdateFear( idPlayer *player );
 
 	void					Begin( idPlayer *player );
 	bool					IsPeace( void ) const;

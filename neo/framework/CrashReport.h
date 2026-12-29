@@ -40,8 +40,8 @@ void	CrashReport_View( const float origin[3], const float forward[3] );
 unsigned long long	CrashReport_Note( crashNote_t note, unsigned long long name );
 class idCrashNote {
 public:
-	idCrashNote( crashNote_t note, const char *name ) : kind( note ) { old = CrashReport_Note( note, (unsigned long long)(size_t)name ); }
-	~idCrashNote() { CrashReport_Note( kind, old ); }
+						idCrashNote( crashNote_t note, const char *name ) : kind( note ) { old = CrashReport_Note( note, (unsigned long long)(size_t)name ); }
+						~idCrashNote() { CrashReport_Note( kind, old ); }
 private:
 	crashNote_t			kind;
 	unsigned long long	old;

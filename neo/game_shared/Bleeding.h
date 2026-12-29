@@ -45,11 +45,11 @@ public:
 
 private:
 	typedef struct {
-		idEntityPtr<idEntity> actor;
-		idEntityPtr<idEntity> attacker;
-		int				location;		// joint of the last hit
-		float			blood;			// health it is still going to lose
-		float			lost;			// lost, but not yet a whole point of health
+		idEntityPtr<idEntity>	actor;
+		idEntityPtr<idEntity>	attacker;
+		int						location;	// joint of the last hit
+		float					blood;	// health it is still going to lose
+		float					lost;	// lost, but not yet a whole point of health
 	} bleeder_t;
 
 	idList<bleeder_t>	bleeders;

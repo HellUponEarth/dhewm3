@@ -199,45 +199,45 @@ static struct {
 	nvrhi::BindingLayoutHandle		stageLayout;
 	nvrhi::BufferHandle				stageCB;
 	nvrhi::BindingSetHandle			stageSet;
-	std::unordered_map<uint64_t, nvrhi::GraphicsPipelineHandle> stagePipelines;
-	idList<idVec2>					depthBiases;		// (factor, units) pairs, indexed by the pipeline key
+	std::unordered_map<uint64_t, nvrhi::GraphicsPipelineHandle>	stagePipelines;
+	idList<idVec2>					depthBiases;	// (factor, units) pairs, indexed by the pipeline key
 
 	// present / copies: one texture and push constants
 	nvrhi::BindingLayoutHandle		blitLayout;
-	std::unordered_map<nvrhi::ITexture *, nvrhi::BindingSetHandle> blitSets;
-	nvrhi::ITexture *				blitSetsFor;		// backColor the blit sets were made for
+	std::unordered_map<nvrhi::ITexture *, nvrhi::BindingSetHandle>	blitSets;
+	nvrhi::ITexture *				blitSetsFor;	// backColor the blit sets were made for
 	nvrhi::GraphicsPipelineHandle	presentPipeline;
 	nvrhi::Format					presentFormat;
-	std::unordered_map<int, nvrhi::GraphicsPipelineHandle> copyPipelines;	// by format
-	std::unordered_map<uint64_t, vkTargetFramebuffer_t> copyTargets;
+	std::unordered_map<int, nvrhi::GraphicsPipelineHandle>	copyPipelines;	// by format
+	std::unordered_map<uint64_t, vkTargetFramebuffer_t>	copyTargets;
 
 	// per frame geometry of the surfaces, keyed by the vertex cache blocks of vertexes and indexes
-	std::unordered_map<vkGeometryKey_t, vkGeometry_t, vkGeometryKeyHash_t, vkGeometryKeyEqual_t> geometry;
+	std::unordered_map<vkGeometryKey_t, vkGeometry_t, vkGeometryKeyHash_t, vkGeometryKeyEqual_t>	geometry;
 	uint64_t						geometrySerial;
 
 	// current view
 	const viewDef_t *				view;
 	bool							is3D;
-	bool							lit;		// the lit image was composited
+	bool							lit;			// the lit image was composited
 	// the view whose results the next frame reuses (the first
 	// main view of a frame; subviews and GUI 3D views come before or after it)
 	bool							historyView;
 	uint64_t						historyViewSerial;	// frame that has its history view
-	nvrhi::Viewport					viewport;			// top-down window framebuffer pixels
-	int								draws;				// stage draws this frame
+	nvrhi::Viewport					viewport;		// top-down window framebuffer pixels
+	int								draws;			// stage draws this frame
 	// why the last stage draw did (or didn't) draw
 	int								lastDrawResult;
 	// soft particles read a copy of the view's opaque depth,
 	// made once per view at its first soft particle surface (backDepth itself is the bound attachment)
 	nvrhi::TextureHandle			sceneDepthCopy;
-	int								sceneDepthSlot;		// bindless slot of the copy, -1 none this view
+	int								sceneDepthSlot;	// bindless slot of the copy, -1 none this view
 	bool							sceneDepthCopied;	// tried this view
-	int								halfState;			// this view: 0 = not tried yet, 1 = ready, -1 = full resolution only
-	int								halfDepthSlot;		// bindless slot of the layer's depth
-	bool							halfDrawing;		// stage draws go into the layer
-	bool							halfUsed;			// the layer holds something that isn't in the picture yet
-	nvrhi::Rect						halfRect;			// where, in window pixels
-	int								halfComposites;		// of this view
+	int								halfState;		// this view: 0 = not tried yet, 1 = ready, -1 = full resolution only
+	int								halfDepthSlot;	// bindless slot of the layer's depth
+	bool							halfDrawing;	// stage draws go into the layer
+	bool							halfUsed;		// the layer holds something that isn't in the picture yet
+	nvrhi::Rect						halfRect;		// where, in window pixels
+	int								halfComposites;	// of this view
 } vkb;
 
 // vkDumpSurfaces: prints every surface of the next main view with the result of its depth fill draw, so a

@@ -89,16 +89,16 @@ typedef struct fxParticleState_s {
 } fxParticleState_t;
 
 typedef struct fxSegmentState_s {
-	bool					skipped;		// detail or trail-only segment
+	bool					skipped;	// detail or trail-only segment
 	bool					started;
-	bool					active;			// emitting
-	int						cycleStart;		// ms
-	int						cycleEnd;		// ms
-	int						lastEmit;		// ms
+	bool					active;		// emitting
+	int						cycleStart;	// ms
+	int						cycleEnd;	// ms
+	int						lastEmit;	// ms
 	float					emitAccum;
 	idVec3					lastOrigin;
 	int						spawnSerial;
-	idList<fxLiveParticle_t> particles;
+	idList<fxLiveParticle_t>	particles;
 	qhandle_t				light;
 	int						lightBirth;
 	int						lightLife;
@@ -121,13 +121,13 @@ class idFxInstance;
 
 class idFxRenderModel : public idRenderModelStatic {
 public:
+	idFxInstance *			instance;
+
 							idFxRenderModel( idFxInstance *inst ) { instance = inst; }
 	virtual dynamicModel_t	IsDynamicModel() const { return DM_CONTINUOUS; }
 	virtual idRenderModel *	InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel );
 	virtual idBounds		Bounds( const struct renderEntity_s *ent ) const;
 	virtual float			DepthHack() const { return 0.0f; }
-
-	idFxInstance *			instance;
 };
 
 /*
@@ -143,10 +143,10 @@ public:
 	fxHandle_t				handle;
 	fxPlayParms_t			parms;
 	int						startTime;
-	int						stopTime;		// -1 = playing
+	int						stopTime;	// -1 = playing
 	int						lastTime;
 	bool					finished;
-	idList<fxSegmentState_t> segs;
+	idList<fxSegmentState_t>	segs;
 	idFxRenderModel *		model;
 	qhandle_t				entityHandle;
 	renderEntity_t			renderEntity;
@@ -177,7 +177,7 @@ public:
 	virtual void			RunFrame( int time );
 	virtual float			GetShake( const idVec3 &viewOrigin, int time ) const;
 	virtual float			GetDoubleVision( const idVec3 &viewOrigin, int time ) const;
-	virtual const idDeclEffect *FindEffect( const char *name ) const;
+	virtual const idDeclEffect *	FindEffect( const char *name ) const;
 	virtual int				GetDuration( const idDeclEffect *effect ) const;
 
 	void					Purge( void );	// drops everything without touching render or sound worlds
@@ -186,6 +186,11 @@ public:
 	void					BuildGeometry( idFxInstance *inst, const viewDef_t *view, idRenderModelStatic *out );
 
 private:
+	idList<idFxInstance *>	instances;	// slot list, NULL = free
+	idList<int>				serials;
+	fxCallbacks_t			callbacks;
+	int						currentTime;
+
 	idFxInstance *			GetInstance( fxHandle_t handle ) const;
 	void					FreeInstance( idFxInstance *inst );
 	void					StartSegment( idFxInstance *inst, int segNum, int time );
@@ -197,11 +202,6 @@ private:
 	void					ProjectDecal( idFxInstance *inst, const fxSegment_t *seg, int time );
 	fxHandle_t				PlayChild( idFxInstance *inst, const char *effectName, const idVec3 &origin, const idMat3 &axis, bool autoFree, int time );
 	float					DistanceAttenuation( const fxSegment_t *seg, const idVec3 &origin, const idVec3 &viewOrigin ) const;
-
-	idList<idFxInstance *>	instances;		// slot list, NULL = free
-	idList<int>				serials;
-	fxCallbacks_t			callbacks;
-	int						currentTime;
 };
 
 static idEffectSystemLocal	effectSystemLocal;

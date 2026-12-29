@@ -119,8 +119,6 @@ struct gpuFxTest_t {
 
 class idStudioGpuFx {
 public:
-					idStudioGpuFx( void );
-
 	bool			snapshotTaken;
 	idStrList		snapshotNames;
 	idStrList		snapshotValues;
@@ -135,6 +133,8 @@ public:
 	gpuFxTest_t		burn;
 	gpuFxTest_t		spark;
 	bool			loopBurn;
+
+					idStudioGpuFx( void );
 };
 
 static idStudioGpuFx *gfx = NULL;

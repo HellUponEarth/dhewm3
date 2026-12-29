@@ -189,13 +189,13 @@ public:
 	const T &		operator[]( int index ) const { assert( index >= 0 && index < num ); return list[index]; }
 
 private:
-					idFixedList( const idFixedList & );
-	void			operator=( const idFixedList & );
-
 	T *				list;
 	int				num;
 	int				capacity;
 	memTag_t		tag;
+
+					idFixedList( const idFixedList & );
+	void			operator=( const idFixedList & );
 };
 
 

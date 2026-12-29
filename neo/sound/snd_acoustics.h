@@ -84,12 +84,12 @@ public:
 	size_t					Memory( void ) const { return size * sizeof( type ); }
 
 private:
-							idAcousticArray( const idAcousticArray & );
-	void					operator=( const idAcousticArray & );
-
 	type *					list;
 	int						num;
 	int						size;
+
+							idAcousticArray( const idAcousticArray & );
+	void					operator=( const idAcousticArray & );
 };
 
 typedef struct {
@@ -117,12 +117,12 @@ typedef struct {
 // the triangles of one render model, in model space
 class idAcousticMesh {
 public:
-	void					AddTriangle( const idVec3 &a, const idVec3 &b, const idVec3 &c, const idVec3 &outside, int material );
-	void					Build( void );
-
-	idBounds				bounds;
+	idBounds						bounds;
 	idAcousticArray<acousticTri_t>	tris;
 	idAcousticArray<acousticNode_t>	nodes;
+
+	void							AddTriangle( const idVec3 &a, const idVec3 &b, const idVec3 &c, const idVec3 &outside, int material );
+	void							Build( void );
 };
 
 typedef struct {
@@ -135,29 +135,29 @@ typedef struct {
 // where the models are: rebuilt for every update, never changed while it is traced
 class idAcousticScene {
 public:
-	void					Clear( void ) { instances.Clear(); nodes.Clear(); }
-	void					AddInstance( const idAcousticMesh *mesh, const idVec3 &origin, const idMat3 &axis );
-	void					Build( void );
+	idAcousticArray<acousticInstance_t>	instances;
+	idAcousticArray<acousticNode_t>	nodes;
+
+	void							Clear( void ) { instances.Clear(); nodes.Clear(); }
+	void							AddInstance( const idAcousticMesh *mesh, const idVec3 &origin, const idMat3 &axis );
+	void							Build( void );
 
 	// nearest surface along dir (unit length) in minDist .. maxDist
-	bool					Trace( const idVec3 &start, const idVec3 &dir, float minDist, float maxDist, acousticHit_t &hit ) const;
+	bool							Trace( const idVec3 &start, const idVec3 &dir, float minDist, float maxDist, acousticHit_t &hit ) const;
 	// true when nothing solid begins between the points. Leaving a solid is free: speakers, doors and the like
 	// have their origin inside the thing that makes the sound
-	bool					Open( const idVec3 &start, const idVec3 &end ) const;
+	bool							Open( const idVec3 &start, const idVec3 &end ) const;
 	// the same over a point in the middle of the air. Open() forgives surfaces that touch its end points, which
 	// would let a point right on a wall connect both sides of it
-	bool					OpenVia( const idVec3 &start, const idVec3 &middle, const idVec3 &end ) const;
+	bool							OpenVia( const idVec3 &start, const idVec3 &middle, const idVec3 &end ) const;
 	// energy that makes it straight from start to end, through the walls
-	void					Transmission( const idVec3 &start, const idVec3 &end, float energy[ACOUSTIC_BANDS] ) const;
-	bool					GlassBetween( const idVec3 &start, const idVec3 &end ) const;
-
-	idAcousticArray<acousticInstance_t>	instances;
-	idAcousticArray<acousticNode_t>		nodes;
+	void							Transmission( const idVec3 &start, const idVec3 &end, float energy[ACOUSTIC_BANDS] ) const;
+	bool							GlassBetween( const idVec3 &start, const idVec3 &end ) const;
 
 private:
-	bool					TraceInstance( const acousticInstance_t &inst, const idVec3 &start, const idVec3 &dir, float minDist,
+	bool							TraceInstance( const acousticInstance_t &inst, const idVec3 &start, const idVec3 &dir, float minDist,
 								bool frontOnly, bool any, acousticHit_t &hit ) const;
-	bool					TraceScene( const idVec3 &start, const idVec3 &dir, float minDist, float maxDist, bool frontOnly, bool any, acousticHit_t &hit ) const;
+	bool							TraceScene( const idVec3 &start, const idVec3 &dir, float minDist, float maxDist, bool frontOnly, bool any, acousticHit_t &hit ) const;
 };
 
 // how a source reaches the listener
@@ -192,15 +192,15 @@ typedef struct {
 // the listener's rays; one set serves every source of an update
 class idAcousticListener {
 public:
-	// scatters the rays around the listener and measures the room with them. seed: a new one for every update
-	void					Trace( const idAcousticScene &scene, const idVec3 &origin, int numRays, int numBounces, float absorptionScale, int seed );
-	// quick: a rough answer with about a hundred rays, for sounds that start right now
-	void					TracePath( const idAcousticScene &scene, const idVec3 &source, bool quick, int seed, acousticPath_t &path ) const;
-
-	idVec3					origin;
-	acousticRoom_t			room;
-	int						numRays;
+	idVec3								origin;
+	acousticRoom_t						room;
+	int									numRays;
 	idAcousticArray<acousticBounce_t>	bounces;
+
+	// scatters the rays around the listener and measures the room with them. seed: a new one for every update
+	void								Trace( const idAcousticScene &scene, const idVec3 &origin, int numRays, int numBounces, float absorptionScale, int seed );
+	// quick: a rough answer with about a hundred rays, for sounds that start right now
+	void								TracePath( const idAcousticScene &scene, const idVec3 &source, bool quick, int seed, acousticPath_t &path ) const;
 };
 
 

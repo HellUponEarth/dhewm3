@@ -125,12 +125,12 @@ static inline float HashFloat( uint32_t &s ) {
 // and the fluid must never cost the main thread time.
 class idThreadPool {
 public:
-	explicit idThreadPool( int threads ) : generation( 0 ), quit( false ), busy( 0 ), total( 0 ), grain( 1 ), next( 0 ), func( NULL ) {
+	explicit					idThreadPool( int threads ) : generation( 0 ), quit( false ), busy( 0 ), total( 0 ), grain( 1 ), next( 0 ), func( NULL ) {
 		for ( int i = 1; i < threads; i++ ) {
 			workers.push_back( std::thread( &idThreadPool::Run, this, i ) );
 		}
 	}
-	~idThreadPool() {
+								~idThreadPool() {
 		{
 			std::lock_guard<std::mutex> l( lock );
 			quit = true;
@@ -140,10 +140,10 @@ public:
 			workers[i].join();
 		}
 	}
-	int NumThreads() const { return (int)workers.size() + 1; }
+	int							NumThreads() const { return (int)workers.size() + 1; }
 
 	// f( first, end, thread ) for pieces of [0, count); returns when all are done
-	void For( int count, int piece, const std::function<void( int, int, int )> &f ) {
+	void						For( int count, int piece, const std::function<void( int, int, int )> &f ) {
 		if ( count <= 0 ) {
 			return;
 		}
@@ -168,8 +168,18 @@ public:
 		}
 		func = NULL;
 	}
+
 private:
-	void Work( int thread ) {
+	std::vector<std::thread>	workers;
+	std::mutex					lock;
+	std::condition_variable		wake, done;
+	unsigned					generation;
+	bool						quit;
+	int							busy, total, grain;
+	std::atomic<int>			next;
+	const std::function<void( int, int, int )> *	func;
+
+	void						Work( int thread ) {
 		for ( ;; ) {
 			const int first = next.fetch_add( grain );
 			if ( first >= total ) {
@@ -178,7 +188,7 @@ private:
 			( *func )( first, std::min( first + grain, total ), thread );
 		}
 	}
-	void Run( int thread ) {
+	void						Run( int thread ) {
 		unsigned seen = 0;
 		for ( ;; ) {
 			{
@@ -199,14 +209,6 @@ private:
 			done.notify_one();
 		}
 	}
-	std::vector<std::thread> workers;
-	std::mutex lock;
-	std::condition_variable wake, done;
-	unsigned generation;
-	bool quit;
-	int busy, total, grain;
-	std::atomic<int> next;
-	const std::function<void( int, int, int )> *func;
 };
 
 // ---- triangles ----

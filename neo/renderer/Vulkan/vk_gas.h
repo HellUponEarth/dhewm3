@@ -56,15 +56,15 @@ typedef struct {
 // triangles that hold gas, in their model's space, sorted into 32 unit cells. Never changes once built.
 class idVkGasMesh {
 public:
-	static const int				CELL = 32;
-	std::vector<idVec3>				verts;		// three per triangle, clockwise seen from the front
-	std::vector<uint32_t>			lists;		// triangle numbers, grouped by cell
-	std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> cells;	// first, count in lists
-	idBounds						bounds;
+	static const int											CELL = 32;
+	std::vector<idVec3>											verts;			// three per triangle, clockwise seen from the front
+	std::vector<uint32_t>										lists;			// triangle numbers, grouped by cell
+	std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>>	cells;			// first, count in lists
+	idBounds													bounds;
 
-	void							Finish( void );	// after verts are filled in
-	bool	Blocks( const idVec3 &from, const idVec3 &to ) const;	// a triangle lies between the two
-	static uint64_t					Key( int x, int y, int z ) {
+	void														Finish( void );	// after verts are filled in
+	bool														Blocks( const idVec3 &from, const idVec3 &to ) const;	// a triangle lies between the two
+	static uint64_t												Key( int x, int y, int z ) {
 		return ( (uint64_t)( x & 0x1fffff ) << 42 ) | ( (uint64_t)( y & 0x1fffff ) << 21 ) | (uint64_t)( z & 0x1fffff );
 	}
 };

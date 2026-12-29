@@ -75,13 +75,13 @@ typedef struct fluidParams_s {
 } fluidParams_t;
 
 typedef struct fluidSet_s {
-	uint64_t				serial;			// 0 = never written
-	uint32_t				epoch;
-	uint32_t				numVerts, numIndexes;
-	uint32_t				maxVerts;
-	nvrhi::BufferHandle		verts, indexes;
-	nvrhi::BindingSetHandle	bindings[2];	// by which of the drop buffers is the current one
-	std::unordered_map<uint32_t, fluid::gpuRegion_t> regions;	// known when the result was read
+	uint64_t											serial;		// 0 = never written
+	uint32_t											epoch;
+	uint32_t											numVerts, numIndexes;
+	uint32_t											maxVerts;
+	nvrhi::BufferHandle									verts, indexes;
+	nvrhi::BindingSetHandle								bindings[2];	// by which of the drop buffers is the current one
+	std::unordered_map<uint32_t, fluid::gpuRegion_t>	regions;	// known when the result was read
 } fluidSet_t;
 
 typedef struct fluidReadback_s {
@@ -95,34 +95,34 @@ typedef struct fluidReadback_s {
 } fluidReadback_t;
 
 static struct vkFluid_s {
-	bool					initialized;
-	nvrhi::BindingLayoutHandle layout;
-	nvrhi::ComputePipelineHandle pipelines[FP_NUM];
+	bool							initialized;
+	nvrhi::BindingLayoutHandle		layout;
+	nvrhi::ComputePipelineHandle	pipelines[FP_NUM];
 
-	uint32_t				maxDrops;		// room in the buffers
-	uint32_t				maxVerts;		// of a set
-	nvrhi::BufferHandle		buffers[FU_NUM];	// the out buffers are in the sets
-	nvrhi::BufferHandle		params, colliders, newDrops;
-	nvrhi::BufferHandle		tris, cells, refs;
-	size_t					trisRoom, cellsRoom, refsRoom;
+	uint32_t						maxDrops;	// room in the buffers
+	uint32_t						maxVerts;	// of a set
+	nvrhi::BufferHandle				buffers[FU_NUM];	// the out buffers are in the sets
+	nvrhi::BufferHandle				params, colliders, newDrops;
+	nvrhi::BufferHandle				tris, cells, refs;
+	size_t							trisRoom, cellsRoom, refsRoom;
 
-	bool					clear;			// no blood on the graphics card yet, or another level
-	int						current;		// which drop buffer
-	uint32_t				epoch;
-	std::vector<std::shared_ptr<const fluid::gpuMesh_t> > meshes;	// of the epoch, for larger buffers and a restarted device
-	size_t					uploadedMeshes;
+	bool							clear;		// no blood on the graphics card yet, or another level
+	int								current;	// which drop buffer
+	uint32_t						epoch;
+	std::vector<std::shared_ptr<const fluid::gpuMesh_t> >	meshes;	// of the epoch, for larger buffers and a restarted device
+	size_t							uploadedMeshes;
 
-	fluidSet_t				sets[FLUID_SETS];
-	uint64_t				nextSet;
-	fluidReadback_t			readbacks[FLUID_READBACKS];
+	fluidSet_t						sets[FLUID_SETS];
+	uint64_t						nextSet;
+	fluidReadback_t					readbacks[FLUID_READBACKS];
 
 	// this frame's pass
-	std::vector<std::unique_ptr<fluid::gpuPacket_t> > packets;
-	nvrhi::BufferHandle		oldDrops;		// to be copied, the buffers grew
-	uint32_t				oldDropsSize;
-	int						writeSet, readback;
+	std::vector<std::unique_ptr<fluid::gpuPacket_t> >	packets;
+	nvrhi::BufferHandle				oldDrops;	// to be copied, the buffers grew
+	uint32_t						oldDropsSize;
+	int								writeSet, readback;
 
-	int						viewSet;		// the one the scene of this view shows, -1 = none
+	int								viewSet;	// the one the scene of this view shows, -1 = none
 } vkfl;
 
 // ---- between the threads ----

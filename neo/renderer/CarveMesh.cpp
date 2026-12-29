@@ -103,14 +103,14 @@ public:
 	const carveHole_t *		hole;
 	const carveCut_t *		cut;
 	bool					keepFar;
-	bool					invert;			// everything outside of the shape goes
+	bool					invert;		// everything outside of the shape goes
 	idMat3					invAxis;
 	idVec3					invExtents;
-	float					maxEdge;		// edges near the cut are split until they are shorter
-	float					longEdge;		// the same for edges along a slit
-	float					nearDist;		// unit space distance that counts as near
+	float					maxEdge;	// edges near the cut are split until they are shorter
+	float					longEdge;	// the same for edges along a slit
+	float					nearDist;	// unit space distance that counts as near
 
-	idField( const carveHole_t &h ) {
+							idField( const carveHole_t &h ) {
 		hole = &h;
 		cut = NULL;
 		keepFar = false;
@@ -138,7 +138,7 @@ public:
 			longEdge = h.rag != 0.0f ? 1.7f : 2.0f;		// the shreds are about two units long
 		}
 	}
-	idField( const carveCut_t &c, bool keepFarSide ) {
+							idField( const carveCut_t &c, bool keepFarSide ) {
 		hole = NULL;
 		cut = &c;
 		keepFar = keepFarSide;
@@ -147,14 +147,14 @@ public:
 		nearDist = c.rag != 0.0f ? 1.2f : 2.0f;
 	}
 
-	idVec3 ToUnit( const idVec3 &p ) const {
+	idVec3					ToUnit( const idVec3 &p ) const {
 		idVec3 l = ( p - hole->center ) * invAxis;
 		if ( hole->rag != 0.0f && idMath::Fabs( l.z ) < hole->extents.z * 4.0f + 2.0f ) {
 			l.z -= hole->rag * CarveRag( p );
 		}
 		return idVec3( l.x * invExtents.x, l.y * invExtents.y, l.z * invExtents.z );
 	}
-	idVec3 FromUnit( const idVec3 &q ) const {
+	idVec3					FromUnit( const idVec3 &q ) const {
 		const idVec3 flat = hole->center + idVec3( q.x * hole->extents.x, q.y * hole->extents.y, q.z * hole->extents.z ) * hole->axis;
 		idVec3 p = flat;
 		for ( int i = 0; i < 6 && hole->rag != 0.0f; i++ ) {
@@ -163,7 +163,7 @@ public:
 		return p;
 	}
 	// distance of the torn wall along the direction u (unit length), in unit space
-	float Radius( const idVec3 &u ) const {
+	float					Radius( const idVec3 &u ) const {
 		float radius = 1.0f + hole->noise * CarveNoise2( u * 2.5f, hole->seed );
 		if ( hole->noise > BURST_NOISE - 0.01f ) {
 			radius += 0.5f * hole->noise * CarveNoise( u * 5.0f, hole->seed + 7 );		// strips and shreds at the edge
@@ -176,12 +176,12 @@ public:
 	}
 
 	// over the ragged surface of a cut
-	float Height( const idVec3 &p ) const {
+	float					Height( const idVec3 &p ) const {
 		const float h = cut->Height( p );
 		return cut->rag != 0.0f && idMath::Fabs( h ) < 4.0f ? h - cut->rag * CarveRag( p ) : h;
 	}
 
-	float Eval( const idVec3 &p, float wFar, float wOther ) const {
+	float					Eval( const idVec3 &p, float wFar, float wOther ) const {
 		if ( hole ) {
 			const idVec3 q = ToUnit( p );
 			const float len = q.Length();
@@ -201,12 +201,12 @@ public:
 	}
 
 	// what NeedsSplit wants to know about a point: a vertex is part of many edges, and the noise takes time
-	idVec3 Place( const idVec3 &p ) const {
+	idVec3					Place( const idVec3 &p ) const {
 		return hole ? ToUnit( p ) : idVec3( Height( p ), 0.0f, 0.0f );
 	}
 
 	// A hole can be smaller than the triangle it is in and touch none of its edges. Where in there is its middle?
-	bool Inside( const idVec3 &qa, const idVec3 &qb, const idVec3 &qc, float &b, float &c ) const {
+	bool					Inside( const idVec3 &qa, const idVec3 &qb, const idVec3 &qc, float &b, float &c ) const {
 		if ( !hole || hole->rag != 0.0f ) {
 			return false;
 		}
@@ -220,7 +220,7 @@ public:
 		return b > 0.01f && c > 0.01f && b + c < 0.99f;
 	}
 
-	bool NeedsSplit( const idVec3 &a, const idVec3 &b, const idVec3 &qa, const idVec3 &qb, float wFar, float wOther ) const {
+	bool					NeedsSplit( const idVec3 &a, const idVec3 &b, const idVec3 &qa, const idVec3 &qb, float wFar, float wOther ) const {
 		const float length = ( b - a ).LengthSqr();
 		if ( length < maxEdge * maxEdge ) {
 			return false;
@@ -318,10 +318,10 @@ static int EdgeKey( int a, int b ) {
 // new vertexes on edges, found again by the edge's two ends
 class idEdgeVerts {
 public:
-	idEdgeVerts( void ) : hash( 4096, 2048 ) {
+					idEdgeVerts( void ) : hash( 4096, 2048 ) {
 		edges.SetGranularity( 2048 );
 	}
-	int Find( int a, int b ) const {
+	int				Find( int a, int b ) const {
 		for ( int i = hash.First( Key( a, b ) ); i != -1; i = hash.Next( i ) ) {
 			if ( edges[i].a == Min( a, b ) && edges[i].b == Max( a, b ) ) {
 				return edges[i].vert;
@@ -329,7 +329,7 @@ public:
 		}
 		return -1;
 	}
-	void Add( int a, int b, int vert ) {
+	void			Add( int a, int b, int vert ) {
 		edge_t e;
 		e.a = Min( a, b );
 		e.b = Max( a, b );
@@ -340,7 +340,7 @@ private:
 	typedef struct edge_s { int a, b, vert; } edge_t;
 	idList<edge_t>	edges;
 	idHashIndex		hash;
-	static int Key( int a, int b ) { return EdgeKey( Min( a, b ), Max( a, b ) ); }
+	static int		Key( int a, int b ) { return EdgeKey( Min( a, b ), Max( a, b ) ); }
 };
 
 // edges shared by two meshes (or by the two sides of a texture seam) have to be treated in the same direction
@@ -917,9 +917,9 @@ public:
 	int		joint[MAX_CAP_JOINTS];
 	float	weight[MAX_CAP_JOINTS];
 
-	idJointBlend( void ) { num = 0; }
+			idJointBlend( void ) { num = 0; }
 
-	void Add( int j, float w ) {
+	void	Add( int j, float w ) {
 		if ( w <= 0.0f ) {
 			return;
 		}
@@ -941,7 +941,7 @@ public:
 			weight[smallest] = w;
 		}
 	}
-	void AddBlend( const idJointBlend &b, float scale ) {
+	void	AddBlend( const idJointBlend &b, float scale ) {
 		for ( int i = 0; i < b.num; i++ ) {
 			Add( b.joint[i], b.weight[i] * scale );
 		}
@@ -1007,21 +1007,21 @@ static bool InLoop2( const idVec2 *p, int num, const idVec2 &q ) {
 
 class idCapPatch {
 public:
-	idList<idVec2>	p;			// the rim points come first, in the order they were added
-	idList<int>		loopStart;	// first point of every loop, and the end of the last
-	idList<int>		tris;		// counter clockwise
+	idList<idVec2>	p;	// the rim points come first, in the order they were added
+	idList<int>	loopStart;	// first point of every loop, and the end of the last
+	idList<int>	tris;	// counter clockwise
 
-	idCapPatch( void ) {
+				idCapPatch( void ) {
 		p.SetGranularity( 1024 );
 		tris.SetGranularity( 4096 );
 		loopStart.Append( 0 );
 	}
-	int LoopNum( int l ) const { return loopStart[l + 1] - loopStart[l]; }
-	float LoopArea( int l ) const { return LoopArea2( &p[ loopStart[l] ], LoopNum( l ) ); }
+	int			LoopNum( int l ) const { return loopStart[l + 1] - loopStart[l]; }
+	float		LoopArea( int l ) const { return LoopArea2( &p[ loopStart[l] ], LoopNum( l ) ); }
 
 	// Loops that run counter clockwise are filled, loops that run the other way are holes in them. A loop
 	// that is a hole in nothing is returned in left.
-	void Fill( float maxEdge, idList<int> *left ) {
+	void		Fill( float maxEdge, idList<int> *left ) {
 		const int numLoops = loopStart.Num() - 1;
 		idList<int> owner;
 		owner.SetNum( numLoops );
@@ -1099,7 +1099,7 @@ public:
 	}
 
 private:
-	void ClipEars( idList<int> &poly ) {
+	void		ClipEars( idList<int> &poly ) {
 		int i = 0, tried = 0;
 		while ( poly.Num() > 3 ) {
 			const int n = poly.Num();
@@ -1130,7 +1130,7 @@ private:
 	}
 
 	// every pair of triangles across an edge gets the shorter of the two possible edges
-	void Flip( int maxPasses ) {
+	void		Flip( int maxPasses ) {
 		idHashIndex hash( 8192, Max( 1, tris.Num() ) );
 		idList<byte> moved;
 		moved.SetNum( tris.Num() / 3 );
@@ -1169,7 +1169,7 @@ private:
 		}
 	}
 
-	static bool InCircle( const idVec2 &a, const idVec2 &b, const idVec2 &c, const idVec2 &d ) {
+	static bool	InCircle( const idVec2 &a, const idVec2 &b, const idVec2 &c, const idVec2 &d ) {
 		const double ax = a.x - d.x, ay = a.y - d.y, bx = b.x - d.x, by = b.y - d.y, cx = c.x - d.x, cy = c.y - d.y;
 		const double a2 = ax * ax + ay * ay, b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
 		return a2 * ( bx * cy - by * cx ) - b2 * ( ax * cy - ay * cx ) + c2 * ( ax * by - ay * bx ) > 1e-7;
@@ -1178,7 +1178,7 @@ private:
 	// Halves the long edges inside; the rim stays as it is, because the skin has the same points. Slivers have no say:
 	// where an outline crosses itself Flip can't get rid of them, and one with three long edges and no width would become
 	// hundreds of others. They are only split along with a neighbour.
-	bool Refine( float maxEdge ) {
+	bool		Refine( float maxEdge ) {
 		idEdgeVerts mids;
 		const int rim = loopStart[ loopStart.Num() - 1 ];
 		for ( int t = 0; t < tris.Num(); t += 3 ) {
@@ -1217,7 +1217,7 @@ private:
 		return changed;
 	}
 
-	bool IsRim( int a, int b ) const {
+	bool		IsRim( int a, int b ) const {
 		if ( a > b ) {
 			idSwap( a, b );
 		}
@@ -2341,8 +2341,8 @@ bool idCarveModel::Soften( const carveHole_t &hole, softBody_t &soft ) {
 	}
 
 	typedef struct part_s {
-		idCarveModel model;
-		void Take( const idCarveModel &from ) {
+		idCarveModel	model;
+		void			Take( const idCarveModel &from ) {
 			model.jointAxis = from.jointAxis;
 			model.jointOrigin = from.jointOrigin;
 			model.jointParent = from.jointParent;
@@ -2353,7 +2353,7 @@ bool idCarveModel::Soften( const carveHole_t &hole, softBody_t &soft ) {
 				}
 			}
 		}
-		void Cut( const softBody_t &grid, int dir, int at ) {
+		void			Cut( const softBody_t &grid, int dir, int at ) {
 			const idVec3 &normal = grid.axis[dir + 1];
 			const idVec3 start = grid.corners[0].rest;
 			if ( at > 0 ) {

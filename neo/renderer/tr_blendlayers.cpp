@@ -77,14 +77,14 @@ static const char BL_FILE_ID[4] = { 'B', 'L', 'P', 'V' };
 typedef struct {
 	// paint volume (CPU copy, so the editor can update parts of it and the texture can be rebuilt)
 	blendPaintVolume_t	volume;
-	bool		hasVolume;
-	idStr		volumeMap;			// map the volume was loaded for (empty when the editor set it)
+	bool				hasVolume;
+	idStr				volumeMap;	// map the volume was loaded for (empty when the editor set it)
 
-	int			dirtyMins[3], dirtyMaxs[3];	// cells changed since the last BL_MarkAll (editor strokes)
-	bool		dirty;
-	bool		uploadAll;
+	int					dirtyMins[3], dirtyMaxs[3];	// cells changed since the last BL_MarkAll (editor strokes)
+	bool				dirty;
+	bool				uploadAll;
 
-	int			generation;		// bumped on every volume change
+	int					generation;	// bumped on every volume change
 } blState_t;
 
 static blState_t bl;

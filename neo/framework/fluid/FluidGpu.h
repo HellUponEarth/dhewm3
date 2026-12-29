@@ -56,40 +56,40 @@ struct gpuRegion_t {
 // one idTriMesh with its place in the renderer's buffers. They only grow, until a packet has another epoch.
 struct gpuMesh_t {
 	uint32_t				firstTri, firstCell, firstRef;
-	uint32_t				mask;		// cells - 1
-	std::vector<gpuTri_t>		tris;
-	std::vector<uint32_t>	cells;		// 4 each
+	uint32_t				mask;	// cells - 1
+	std::vector<gpuTri_t>	tris;
+	std::vector<uint32_t>	cells;	// 4 each
 	std::vector<uint32_t>	refs;
 };
 
 struct gpuPacket_t {
-	uint32_t	epoch;			// another one: all blood and all meshes are gone
-	uint32_t	number;			// 1, 2, 3..
-	float		seconds, dt;
-	int			steps;
-	float		gravity[3], view[3];
-	float		viewDistance, drySeconds, cellSize, scale, fineness;
-	int			maxDrops;		// never more than that
-	int			bound;			// no more can exist after this packet
-	bool		dryTick;
-	float		recycleBucket, recycleShare;
-	uint32_t	worldCell, worldMask;	// first, number - 1; 0 = no level
-	int			numColliders;
-	std::vector<gpuDrop_t>		drops;			// new ones
-	std::vector<gpuCollider_t>	colliders;		// numColliders for every sub step
-	std::vector<std::shared_ptr<const gpuMesh_t> > meshes;	// new ones
+	uint32_t					epoch;		// another one: all blood and all meshes are gone
+	uint32_t					number;		// 1, 2, 3..
+	float						seconds, dt;
+	int							steps;
+	float						gravity[3], view[3];
+	float						viewDistance, drySeconds, cellSize, scale, fineness;
+	int							maxDrops;	// never more than that
+	int							bound;		// no more can exist after this packet
+	bool						dryTick;
+	float						recycleBucket, recycleShare;
+	uint32_t					worldCell, worldMask;	// first, number - 1; 0 = no level
+	int							numColliders;
+	std::vector<gpuDrop_t>		drops;		// new ones
+	std::vector<gpuCollider_t>	colliders;	// numColliders for every sub step
+	std::vector<std::shared_ptr<const gpuMesh_t> >	meshes;	// new ones
 };
 
 struct gpuResult_t {
-	uint32_t	epoch;
-	uint32_t	number;			// the last packet in it
-	uint64_t	set;			// for VK_Fluid_Collected()
-	int			drops, awake, recycled, regionsFull;
-	int			verts, indexes;
-	float		msec;			// of the graphics card
-	uint32_t	histogram[GPU_HISTOGRAM];
+	uint32_t					epoch;
+	uint32_t					number;	// the last packet in it
+	uint64_t					set;	// for VK_Fluid_Collected()
+	int							drops, awake, recycled, regionsFull;
+	int							verts, indexes;
+	float						msec;	// of the graphics card
+	uint32_t					histogram[GPU_HISTOGRAM];
 	std::vector<gpuRegion_t>	regions;	// the ones with a mesh
-	std::vector<gpuTouch_t>	touches;
+	std::vector<gpuTouch_t>		touches;
 };
 
 }

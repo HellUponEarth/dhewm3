@@ -67,6 +67,12 @@ typedef struct {
 
 class idCinematicHD : public idCinematic {
 public:
+	// under hdv.lock: what the thread shall do
+	int						wanted;						// frame to put into next, -1 = nothing
+	bool					filled;						// next holds a picture the main thread hasn't taken
+	bool					damaged;					// the file can't be decoded
+	hdvPicture_t			next;
+
 							idCinematicHD();
 	virtual					~idCinematicHD();
 
@@ -82,12 +88,6 @@ public:
 	void					Decode( int frame );
 
 	void					ForgetTexture( void ) { texture = NULL; }
-
-	// under hdv.lock: what the thread shall do
-	int						wanted;						// frame to put into next, -1 = nothing
-	bool					filled;						// next holds a picture the main thread hasn't taken
-	bool					damaged;					// the file can't be decoded
-	hdvPicture_t			next;
 
 private:
 	idFile *				file;						// read by the decoder thread only once the video plays

@@ -203,7 +203,7 @@ struct studioBrushRef_t {
 
 // one side of a pending clip, for the preview
 struct studioClipPreview_t {
-	idStudioBrush			brush;
+	idStudioBrush		brush;
 	idVec3				org;
 	idMat3				axis;
 	bool				kept;
@@ -218,9 +218,9 @@ struct studioRect_t {
 };
 
 struct studioOrtho_t {
-	studioViewType_t		type;
-	idVec2				center;		// world units on the view's two axes
-	float				zoom;		// pixels per unit
+	studioViewType_t	type;
+	idVec2				center;	// world units on the view's two axes
+	float				zoom;	// pixels per unit
 };
 
 // camera of the 3D view, as of the last UI frame (the scene is rendered with exactly this)
@@ -229,31 +229,31 @@ struct studioCamera_t {
 	float				yaw, pitch;
 	idMat3				axis;
 	float				fovX, fovY;
-	studioRect_t			rect;
+	studioRect_t		rect;
 };
 
 // state of a gizmo or grid-view drag, applied from the start state every frame so nothing accumulates
 struct studioDrag_t {
-	bool				active;
-	studioHandle_t		handle;
-	studioTool_t			tool;
-	int					view;			// -1 = 3D view, else the grid view index
-	idVec3				pivot;
-	idVec3				axisDir;		// axis or plane normal of the handle
-	idVec3				startHit;		// where the drag started on the axis/plane
-	float				startParam;
-	ImVec2				startMouse;
-	idList<studioSel_t>	items;
-	idList<studioEntityData_t> startData;	// one per entity touched (see entityUids)
-	idList<int>			entityUids;
-	idMat3				gizmoAxis;
+	bool						active;
+	studioHandle_t				handle;
+	studioTool_t				tool;
+	int							view;		// -1 = 3D view, else the grid view index
+	idVec3						pivot;
+	idVec3						axisDir;	// axis or plane normal of the handle
+	idVec3						startHit;	// where the drag started on the axis/plane
+	float						startParam;
+	ImVec2						startMouse;
+	idList<studioSel_t>			items;
+	idList<studioEntityData_t>	startData;	// one per entity touched (see entityUids)
+	idList<int>					entityUids;
+	idMat3						gizmoAxis;
 	// face/edge/vertex drags move brush points instead of objects
-	bool				compMode;
-	bool				compFailed;
-	idList<studioCompMove_t> compItems;
-	idList<idVec3>		faceNormals;	// entity-space normal of each selected face at the start
-	idVec3				lastDelta;
-	idVec3				startSize;		// selection size along the gizmo axes, for grid-snapped scaling
+	bool						compMode;
+	bool						compFailed;
+	idList<studioCompMove_t>	compItems;
+	idList<idVec3>				faceNormals;	// entity-space normal of each selected face at the start
+	idVec3						lastDelta;
+	idVec3						startSize;	// selection size along the gizmo axes, for grid-snapped scaling
 };
 
 struct studioMessage_t {
@@ -265,11 +265,11 @@ class idStudioEditor {
 public:
 	studioState_t		state;
 	idStudioDoc			doc;
-	idStudioScene			scene;
+	idStudioScene		scene;
 	idList<studioSel_t>	selection;
 
 	studioCamera_t		cam;
-	studioTool_t			tool;
+	studioTool_t		tool;
 	bool				localSpace;
 	int					gridPower;		// grid size = 1 << gridPower
 	bool				snap;
@@ -282,7 +282,7 @@ public:
 	bool				flying;
 	bool				orbiting;
 	bool				panning3D;
-	studioDrag_t			drag;
+	studioDrag_t		drag;
 	ImVec2				pressMouse;
 	int					pressView;		// -2 none, -1 3D, 0..2 grid views
 	bool				pressOnSelection;
@@ -300,7 +300,7 @@ public:
 	idStrList			mapList;
 	idStrList			entityClasses;
 	int					paletteSelected;
-	idList<studioMessage_t> messages;
+	idList<studioMessage_t>	messages;
 	int					pendingAction;	// what to do after "discard changes?" is answered
 	idStr				pendingMap;
 	bool				openPopupRequest[5];	// POPUP_COUNT
@@ -309,9 +309,9 @@ public:
 	idStr				playMap;
 
 	// brush modeling (stage 2)
-	studioEditMode_t		editMode;
-	idList<studioFaceSel_t> faces;
-	idList<studioCompSel_t> comps;
+	studioEditMode_t	editMode;
+	idList<studioFaceSel_t>	faces;
+	idList<studioCompSel_t>	comps;
 	int					drawShape;		// studioShape_t
 	int					drawSides;
 	float				drawLo[3], drawHi[3];	// extent of the last drawn brush per axis: the depth of the next one
@@ -326,7 +326,7 @@ public:
 	bool				clipFlip;
 	int					clipDragPoint;
 	int					clipPreviewFrame;
-	idList<studioClipPreview_t> clipPreview;
+	idList<studioClipPreview_t>	clipPreview;
 	char				materialFilter[128];
 	bool				texturesOnly;
 	float				thumbSize;
@@ -361,7 +361,7 @@ public:
 	bool				previewReady;
 
 	// painting and previews (stage 4)
-	idStudioPaint			paint;
+	idStudioPaint		paint;
 	int					paintChannel;	// studioPaintChannel_t
 	float				paintRadius, paintStrength, paintHardness;
 	bool				paintErase;

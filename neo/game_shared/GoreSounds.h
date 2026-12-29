@@ -61,9 +61,9 @@ public:
 
 private:
 	struct gurgle_t {
-		idEntityPtr<idEntity> body;
-		int				startTime;
-		int				endTime;		// 0 = waits for the death cry to end
+		idEntityPtr<idEntity>	body;
+		int						startTime;
+		int						endTime;	// 0 = waits for the death cry to end
 	};
 
 	idRandom			rnd;			// never gameLocal.random, that would change the game

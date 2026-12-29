@@ -111,27 +111,27 @@ typedef struct {
 } vkSparkSeen_t;
 
 static struct {
-	bool							initialized;
-	nvrhi::BindingLayoutHandle		layout;
-	nvrhi::ComputePipelineHandle	pipeline;
-	nvrhi::BufferHandle				constants;
-	nvrhi::BufferHandle				records, vertexes, indexes;
-	uint32_t						capacity;
-	nvrhi::BindingSetHandle			set;
-	nvrhi::BindingSetDesc			setDesc;		// what the set was made from
+	bool								initialized;
+	nvrhi::BindingLayoutHandle			layout;
+	nvrhi::ComputePipelineHandle		pipeline;
+	nvrhi::BufferHandle					constants;
+	nvrhi::BufferHandle					records, vertexes, indexes;
+	uint32_t							capacity;
+	nvrhi::BindingSetHandle				set;
+	nvrhi::BindingSetDesc				setDesc;	// what the set was made from
 
 	// front end
-	std::mutex						lock;
-	int								frontFrame;
-	std::vector<vkSparkEmitter_t>	emitters;
+	std::mutex							lock;
+	int									frontFrame;
+	std::vector<vkSparkEmitter_t>		emitters;
 	std::unordered_map<uint64_t, int>	emitterIndex;
 	std::unordered_map<uint64_t, vkSparkSeen_t>	seen;
 
 	// back end, this frame
-	std::vector<vkSparkRecord_t>	recordData;
-	vkSparkConstants_t				frameConstants;
-	uint64_t						drawSerial;
-	uint32_t						drawCount;
+	std::vector<vkSparkRecord_t>		recordData;
+	vkSparkConstants_t					frameConstants;
+	uint64_t							drawSerial;
+	uint32_t							drawCount;
 } vksp;
 
 static uint32_t VK_Sparks_Hash( uint32_t x ) {

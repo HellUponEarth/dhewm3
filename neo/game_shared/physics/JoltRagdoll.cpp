@@ -69,19 +69,19 @@ struct joltFigureJoint_t {
 };
 
 struct joltFigure_t {
-	idList<joltFigureBody_t> bodies;
-	idList<joltFigureJoint_t> joints;
-	idList<physContact_t>	contacts;
-	float					creepTime;
-	bool					hangs;				// one of its joints is on the world
-	int						stuckFrames;		// how long limbs have been out of their joints
-	int						stamp;				// last frame the world saw it
-	float					timeScale;			// Jolt's velocities are the figure's times this
-	bool					asleep;				// put to sleep in Jolt
-	bool					stepped;			// this frame has a new state for Evaluate
-	bool					held;				// this frame the figure stands still
-	bool					evaluated;			// Evaluate ran since the last step
-	bool					pushPose;			// Jolt may have moved it while the game didn't
+	idList<joltFigureBody_t>	bodies;
+	idList<joltFigureJoint_t>	joints;
+	idList<physContact_t>		contacts;
+	float						creepTime;
+	bool						hangs;		// one of its joints is on the world
+	int							stuckFrames;	// how long limbs have been out of their joints
+	int							stamp;		// last frame the world saw it
+	float						timeScale;	// Jolt's velocities are the figure's times this
+	bool						asleep;		// put to sleep in Jolt
+	bool						stepped;	// this frame has a new state for Evaluate
+	bool						held;		// this frame the figure stands still
+	bool						evaluated;	// Evaluate ran since the last step
+	bool						pushPose;	// Jolt may have moved it while the game didn't
 };
 
 /*

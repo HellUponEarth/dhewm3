@@ -96,36 +96,36 @@ struct vkPoseOld_t {
 };
 
 struct vkPoseThread_s {
-	std::mutex					lock;
-	std::condition_variable		wake;
-	std::thread					thread;
-	std::deque<vkPoseBuild_t *>	todo;
+	std::mutex						lock;
+	std::condition_variable			wake;
+	std::thread						thread;
+	std::deque<vkPoseBuild_t *>		todo;
 	std::vector<vkPoseBuild_t *>	done;
-	bool						quit;
+	bool							quit;
 };
 static vkPoseThread_s vkpcThread;
 
 static struct {
-	bool							initialized;
-	nvrhi::ShaderHandle				shader;
-	nvrhi::BindingLayoutHandle		layout;
-	nvrhi::ComputePipelineHandle	pipeline;
-	nvrhi::BufferHandle				bounds, jobs, chunks;
-	nvrhi::BindingSetHandle			set;
-	nvrhi::BindingSetDesc			setDesc;		// what the set was made from
+	bool										initialized;
+	nvrhi::ShaderHandle							shader;
+	nvrhi::BindingLayoutHandle					layout;
+	nvrhi::ComputePipelineHandle				pipeline;
+	nvrhi::BufferHandle							bounds, jobs, chunks;
+	nvrhi::BindingSetHandle						set;
+	nvrhi::BindingSetDesc						setDesc;	// what the set was made from
 
-	std::unordered_map<uint64_t, vkPoseMesh_t>	meshes;		// ( mesh id, level )
-	std::unordered_map<uint64_t, vkPoseKept_t>	kept;		// the key of the kept pose
-	std::vector<vkPoseOld_t>		old;
-	uint32_t						nextTicket;
-	vkRangeAllocator				alloc;
-	uint32_t						capacity, missing;
-	uint64_t						sweepSerial, requestSerial;
+	std::unordered_map<uint64_t, vkPoseMesh_t>	meshes;	// ( mesh id, level )
+	std::unordered_map<uint64_t, vkPoseKept_t>	kept;	// the key of the kept pose
+	std::vector<vkPoseOld_t>					old;
+	uint32_t									nextTicket;
+	vkRangeAllocator							alloc;
+	uint32_t									capacity, missing;
+	uint64_t									sweepSerial, requestSerial;
 
-	std::vector<vkPoseJob_t>		viewJobs;
-	std::vector<vkPoseChunk_t>		viewChunks;
-	std::vector<vkPoseCommit_t>		viewCommits;
-	bool							ready;
+	std::vector<vkPoseJob_t>					viewJobs;
+	std::vector<vkPoseChunk_t>					viewChunks;
+	std::vector<vkPoseCommit_t>					viewCommits;
+	bool										ready;
 } vkpc;
 
 // must not use common, idStr or the frame memory

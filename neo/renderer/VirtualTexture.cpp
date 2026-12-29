@@ -117,21 +117,21 @@ class idVTFile {
 public:
 	idStr			name;
 	idFile *		file;
-	int				index;					// in vt.textures, written into the feedback
+	int				index;						// in vt.textures, written into the feedback
 	vtFileHeader_t	header;
 	int				layerIndex[VT_NUM_LAYERS];	// position in the directory record, -1 = absent
 	int				numLayers;
-	unsigned int *	dir;					// totalPages * numLayers * ( offset, size )
+	unsigned int *	dir;						// totalPages * numLayers * ( offset, size )
 	int				levelPages[VT_MAX_LEVELS];	// pages per side
 	int				levelFirst[VT_MAX_LEVELS];	// first page of the level in the flat arrays
 	int				totalPages;
-	vtEntry_t *		table;					// CPU copy of the page table, all levels
-	short *			slotOf;					// resident slot per page, -1 = not resident
+	vtEntry_t *		table;						// CPU copy of the page table, all levels
+	short *			slotOf;						// resident slot per page, -1 = not resident
 	int				dirty[VT_MAX_LEVELS][4];	// x1, y1, x2, y2 of the changed texels, x1 > x2 = clean
 
-	idVTFile() : file( NULL ), index( -1 ), numLayers( 0 ), dir( NULL ), totalPages( 0 ),
+					idVTFile() : file( NULL ), index( -1 ), numLayers( 0 ), dir( NULL ), totalPages( 0 ),
 		table( NULL ), slotOf( NULL ) {}
-	~idVTFile() {
+					~idVTFile() {
 		if ( file ) {
 			fileSystem->CloseFile( file );
 		}
@@ -139,7 +139,7 @@ public:
 		Mem_Free( table );
 		Mem_Free( slotOf );
 	}
-	int		PageIndex( int level, int x, int y ) const { return levelFirst[level] + y * levelPages[level] + x; }
+	int				PageIndex( int level, int x, int y ) const { return levelFirst[level] + y * levelPages[level] + x; }
 };
 
 typedef struct {
@@ -167,33 +167,33 @@ typedef struct {
 } vtLoad_t;
 
 static struct vtState_t {
-	bool		failed;					// resources could not be created; retried after vid_restart
+	bool		failed;			// resources could not be created; retried after vid_restart
 	bool		allocated;
 
 	// physical cache
 	GLuint		cacheTex[VT_NUM_LAYERS];
 	int			cachePagesPerSide;
-	int			cacheSize;				// texels per side
+	int			cacheSize;		// texels per side
 	vtSlot_t *	slots;
 	int			numSlots;
 	idList<int>	freeSlots;
 
 	idVTFile *	textures[VT_MAX_TEXTURES];
-	idStrList	failedNames;			// not retried every frame
+	idStrList	failedNames;	// not retried every frame
 
-	int			frame;					// increments per processed feedback
-	int			lastFeedbackFrame;		// backEnd.frameCount of the last feedback pass
+	int			frame;			// increments per processed feedback
+	int			lastFeedbackFrame;	// backEnd.frameCount of the last feedback pass
 
 	// feedback analysis scratch
 	unsigned int *	hashKeys;
-	int *			hashStamp;
-	int				hashGeneration;
+	int *		hashStamp;
+	int			hashGeneration;
 	idList<vtRequest_t>	missing;
 
 	// streaming scratch
-	vtLoad_t		loads[256];
-	byte *			loadBuffer;			// decompressed pixels for all loads of a frame
-	int				loadBufferSize;
+	vtLoad_t	loads[256];
+	byte *		loadBuffer;		// decompressed pixels for all loads of a frame
+	int			loadBufferSize;
 
 	// stats (vt_info)
 	int			statLoaded;

@@ -85,14 +85,14 @@ private:
 
 	// somebody with wet feet, or close to blood
 	typedef struct {
-		idEntityPtr<idActor> actor;
-		foot_t			feet[MAX_FEET];
-		int				numFeet;
-		int				nextFoot;
-		int				print;			// PRINT_*
-		float			length;			// of a print
-		idVec3			lastPos;
-		float			travelled;		// since the last step
+		idEntityPtr<idActor>	actor;
+		foot_t					feet[MAX_FEET];
+		int						numFeet;
+		int						nextFoot;
+		int						print;	// PRINT_*
+		float					length;	// of a print
+		idVec3					lastPos;
+		float					travelled;	// since the last step
 	} walker_t;
 
 	typedef struct {
@@ -105,23 +105,23 @@ private:
 	} drag_t;
 
 	typedef struct {
-		const idRenderModel * gun;
-		jointHandle_t	joint;
-		idVec3			pos;			// in the space of the joint
-		idVec3			dir;
-		float			size;
-		float			angle;
-		int				picture;
-		bloodKind_t		kind;
-		int				time;
+		const idRenderModel *	gun;
+		jointHandle_t			joint;
+		idVec3					pos;	// in the space of the joint
+		idVec3					dir;
+		float					size;
+		float					angle;
+		int						picture;
+		bloodKind_t				kind;
+		int						time;
 	} splash_t;
 
-	bool				checked;		// for the pack
+	bool				checked;	// for the pack
 	bool				available;
 	idRandom			rnd;
 
 	idList<blood_t>		blood;
-	idHashIndex			bloodHash;		// by square of the floor
+	idHashIndex			bloodHash;	// by square of the floor
 	int					nextBlood;
 
 	idList<walker_t>	walkers;
@@ -131,8 +131,8 @@ private:
 	int					newSplashes;	// waiting for a place on the gun
 	bloodKind_t			newKind;
 	int					newTime;
-	qhandle_t			gunHandle;		// that has the splashes now
-	const idRenderModel * gun;
+	qhandle_t			gunHandle;	// that has the splashes now
+	const idRenderModel *	gun;
 
 	bool				Enabled( void );
 	const idMaterial *	Material( const char *name, bloodKind_t kind ) const;

@@ -31,19 +31,19 @@ public:
 private:
 	enum { MAX_WATCHERS = 24 };
 	typedef struct watcher_s {
-		idEntityPtr<idEntity> ent;
-		jointHandle_t	head;			// the eyes are in the space of this joint, bind pose
-		jointHandle_t	aim[2];			// what the eyes look at
+		idEntityPtr<idEntity>	ent;
+		jointHandle_t	head;		// the eyes are in the space of this joint, bind pose
+		jointHandle_t	aim[2];		// what the eyes look at
 		idVec3			eye[2];
-		float			reach;			// from the eye to the aim joint
+		float			reach;		// from the eye to the aim joint
 		idVec3			front;
 		idVec3			up;
 		int				wakeTime;
-		int				nextLook;		// when the eyes jump again
+		int				nextLook;	// when the eyes jump again
 		bool			sees;
 		idAngles		goal;
 		idAngles		look;
-		idVec3			last[2];		// where the aim joints were put
+		idVec3			last[2];	// where the aim joints were put
 		int				ops;
 	} watcher_t;
 	idList<watcher_t>	list;

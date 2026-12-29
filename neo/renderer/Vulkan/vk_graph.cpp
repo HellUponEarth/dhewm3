@@ -483,12 +483,12 @@ typedef struct {
 static struct {
 	std::mutex									lock;
 	bool										collecting;
-	int											skipFrames;		// recorded before the capture started
+	int											skipFrames;	// recorded before the capture started
 	int											frames;
 	double										gpuMs;
 	double										gpuWholeMs;
 	float										gpuWorstMs;
-	std::unordered_map<std::string, vkPassSum_t> passes;
+	std::unordered_map<std::string, vkPassSum_t>	passes;
 	double										frontEndMs;
 	int											frontEndFrames;
 	double										backEndMs;

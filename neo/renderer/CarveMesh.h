@@ -50,8 +50,6 @@ enum {
 
 class idCarveMesh {
 public:
-							idCarveMesh( void );
-
 	const idMaterial *		shader;
 	int						kind;			// CARVE_*
 	bool					capped;			// holes in this mesh get flesh (not in glass, hair cards, glows)
@@ -63,6 +61,8 @@ public:
 	idList<int>				firstWeight;	// numVerts + 1 entries
 	idList<carveWeight_t>	weights;
 	idList<int>				tris;
+
+							idCarveMesh( void );
 
 	int						NumVerts( void ) const { return st.Num(); }
 	int						AddVert( const idVec2 &uv, const carveWeight_t *w, int numWeights );
@@ -318,8 +318,6 @@ typedef struct carveOpening_s {
 
 class idCarveModel {
 public:
-							~idCarveModel( void );
-
 	idList<idMat3>			jointAxis;		// bind pose, model space
 	idList<idVec3>			jointOrigin;
 	idList<int>				jointParent;	// -1 for the root
@@ -329,6 +327,8 @@ public:
 	// the extra joints are the last ones in the lists above
 	idList<carveExtra_t>	extras;
 	idList<carveFlap_t>		flaps;			// two for every slit
+
+							~idCarveModel( void );
 
 	int						NumBase( void ) const { return jointParent.Num() - extras.Num(); }
 	int						Base( int joint ) const { return joint < NumBase() ? joint : extras[ joint - NumBase() ].base; }

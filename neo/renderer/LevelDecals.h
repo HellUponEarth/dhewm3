@@ -61,12 +61,12 @@ private:
 		int						numPieces;
 	} surface_t;
 
-	void						AddSurface( const srfTriangles_t *tri, bool numbers );
-	static int					Key( const srfTriangles_t *tri ) { return (int)( (size_t)tri >> 5 ); }
-
 	idList<surface_t>			surfaces;
 	idHashIndex					hash;
 	idList<levelDecalPiece_t>	pieces;
+
+	void						AddSurface( const srfTriangles_t *tri, bool numbers );
+	static int					Key( const srfTriangles_t *tri ) { return (int)( (size_t)tri >> 5 ); }
 };
 
 // Many decals are far from the proportions of their picture, which turns round drops of blood into stripes. A material can

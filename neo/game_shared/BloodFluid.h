@@ -87,24 +87,24 @@ private:
 	};
 
 	typedef struct fluidWound_s {
-		idEntityPtr<idEntity> ent;
-		bool			attached;		// has an entity: ends when that is gone
+		idEntityPtr<idEntity>	ent;
+		bool			attached;	// has an entity: ends when that is gone
 		jointHandle_t	joint;
 		idVec3			localOrigin;	// in the space of the joint, the entity or the world
 		idVec3			localDir;
-		idVec3			lastOrigin;		// world, to give the blood the motion of the body
+		idVec3			lastOrigin;	// world, to give the blood the motion of the body
 		float			radius;
 		float			flow;
-		float			total;			// seconds
+		float			total;		// seconds
 		float			left;
-		float			phase;			// of the pulse
-		int				beats;			// so far
-		float			fraction;		// of a particle not emitted yet
-		bool			jet;			// sprays in pulses, besides pouring
+		float			phase;		// of the pulse
+		int				beats;		// so far
+		float			fraction;	// of a particle not emitted yet
+		bool			jet;		// sprays in pulses, besides pouring
 		idVec3			localJetDir;
 		float			jetFraction;
 		float			strayFraction;
-		bool			artery;			// sprays with full force, whatever g_bloodFluidReach says
+		bool			artery;		// sprays with full force, whatever g_bloodFluidReach says
 	} fluidWound_t;
 
 	// blood thrown out at once, on its way out
@@ -136,17 +136,17 @@ private:
 	int					nextBodyRun;
 	int					nextReport;
 	// see ThinkStains()
-	double				stainClock;				// real time of the last call, in milliseconds
-	float				stainMsec;				// time that may be spent on stains now
+	double				stainClock;		// real time of the last call, in milliseconds
+	float				stainMsec;		// time that may be spent on stains now
 
-	idList<fluidWound_t> wounds;
-	idList<fluidBurst_t> bursts;
+	idList<fluidWound_t>	wounds;
+	idList<fluidBurst_t>	bursts;
 	idList<fluidEmit_t>	emits;			// not handed over yet
-	idList<fluidStain_t> stains;		// waiting for their decal
+	idList<fluidStain_t>	stains;		// waiting for their decal
 	idList<fluidMesh_t>	meshes;
 	idList<qhandle_t>	surfaceDefs;	// by surface index, -1 = none
 	idList<idBounds>	surfaceBounds;
-	idList<fluidCollider_t> colliders;
+	idList<fluidCollider_t>	colliders;
 
 	bool				Start( void );
 	int					MaxDrops( void ) const;

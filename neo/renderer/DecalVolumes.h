@@ -156,7 +156,7 @@ public:
 	void				FollowSwitch( idRenderWorldLocal *world );
 
 	// what the back end needs for this view, NULL = no decals
-	decalVolumesView_t *AddView( const viewDef_s *view );
+	decalVolumesView_t *	AddView( const viewDef_s *view );
 	void				PrintStats( void ) const;
 
 private:
@@ -184,16 +184,16 @@ private:
 	int					numUsed;
 	int					nextExpiry;
 	bool				wasEnabled;
-	int					keptBody;			// ChangeModel(): entity whose blood outlives its model
-	idList<decalVolume_t>	volumes;		// these three have the same indexes
-	idList<decalBox_t>		boxes;
-	idList<slotInfo_t>		slots;
-	idList<int>				freeSlots;
-	idList<space_t>			spaces;
+	int					keptBody;		// ChangeModel(): entity whose blood outlives its model
+	idList<decalVolume_t>	volumes;	// these three have the same indexes
+	idList<decalBox_t>	boxes;
+	idList<slotInfo_t>	slots;
+	idList<int>			freeSlots;
+	idList<space_t>		spaces;
 	idList<const idMaterial *>	materials;
-	idList<int>				entityDecals;	// how many an entity has, so that the many without any are dealt with at once
+	idList<int>			entityDecals;	// how many an entity has, so that the many without any are dealt with at once
 	idList<decalRequest_t>	requests;
-	idVec3				viewOrigin;			// of the last view
+	idVec3				viewOrigin;		// of the last view
 	int					viewCount;
 
 	struct {								// BeginDecal()

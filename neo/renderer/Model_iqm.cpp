@@ -75,6 +75,10 @@ static const int IQM_MAX_WEIGHTS = 8;
 
 class idIQMFile {
 public:
+	idStr					name;
+	ID_TIME_T				timestamp;
+	iqmHeader_t				header;
+
 							idIQMFile() { data = NULL; }
 							~idIQMFile() { Mem_Free( data ); }
 
@@ -93,15 +97,11 @@ public:
 	// the triangles of a mesh, counted from its first vertex, in the winding of the engine and in a good order for the card
 	void					Triangles( const iqmMesh_t &mesh, bool keepOrder, idList<int> &indexes ) const;
 
-	idStr					name;
-	ID_TIME_T				timestamp;
-	iqmHeader_t				header;
-
 private:
-	bool					Check( int size );
-
 	byte *					data;
 	const iqmArray_t *		arrays[IQM_ATTRIBUTES];
+
+	bool					Check( int size );
 };
 
 static bool IQM_Open( const char *modelName, idStr &iqmName, idFile *&file ) {

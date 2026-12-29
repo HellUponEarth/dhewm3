@@ -52,8 +52,8 @@ typedef enum {
 } crashNote_t;
 
 typedef struct {
-	volatile unsigned int	id;
-	char					name[28];
+	volatile unsigned int		id;
+	char						name[28];
 	// addresses of names in the game's memory: setting one is a single store, so it can be done per surface.
 	// The watcher reads the names out of the crashed process
 	volatile unsigned long long	notes[CRASH_NUM_NOTES];

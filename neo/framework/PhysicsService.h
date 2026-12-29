@@ -65,31 +65,31 @@ typedef enum {
 const int PHYS_LAYERS_ALL = ( 1 << PHYS_NUM_LAYERS ) - 1;
 
 typedef struct physBodyDesc_s {
-	int						shape;				// physShape_t
-	int						motion;				// physMotion_t
-	int						layer;				// physLayer_t
+	int						shape;			// physShape_t
+	int						motion;			// physMotion_t
+	int						layer;			// physLayer_t
 	float					halfExtents[3];
-	const float *			points;				// xyz per point, local space
+	const float *			points;			// xyz per point, local space
 	int						numPoints;
-	const int *				indexes;			// 3 per triangle (mesh)
+	const int *				indexes;		// 3 per triangle (mesh)
 	int						numTriangles;
 	const int *				triangleMaterials;	// per triangle index into materials (mesh, optional)
-	const idMaterial * const *materials;		// surface materials reported by contacts and rays
-	int						numMaterials;		// convex and primitive shapes use materials[0]
+	const idMaterial * const *	materials;	// surface materials reported by contacts and rays
+	int						numMaterials;	// convex and primitive shapes use materials[0]
 	float					origin[3];
 	float					axis[9];
 	float					linearVelocity[3];
 	float					angularVelocity[3];	// radians per second, world space
-	float					mass;				// > 0: total mass; 0: from density
-	float					density;			// mass per cubic unit when mass is 0
+	float					mass;			// > 0: total mass; 0: from density
+	float					density;		// mass per cubic unit when mass is 0
 	float					friction;
-	float					restitution;		// bounciness, 0..1
+	float					restitution;	// bounciness, 0..1
 	float					linearDamping;
 	float					angularDamping;
-	float					gravityFactor;		// 1 = normal gravity
-	int						userData;			// game value reported with contacts and rays (entity number)
+	float					gravityFactor;	// 1 = normal gravity
+	int						userData;		// game value reported with contacts and rays (entity number)
 	bool					startAwake;
-	bool					continuous;			// swept collision for small fast bodies (debris, shells)
+	bool					continuous;		// swept collision for small fast bodies (debris, shells)
 } physBodyDesc_t;
 
 typedef struct physBodyState_s {

@@ -63,13 +63,13 @@ struct placedModel_t {
 
 // one flat piece of wall with one placement of the picture
 struct panelFace_t {
-	idVec3						normal;
-	idVec3						s, t;		// world vectors along one whole picture
-	idVec3						origin;		// where the picture's corner (0,0) is
-	std::vector<int>			tris;		// first index of each triangle
-	std::vector<idVec2>			st;			// three for each triangle, in this face's picture coordinates
-	std::map<std::pair<int, int>, float> covered;	// copy of the picture -> covered part of it
-	std::map<std::pair<int, int>, std::vector<std::vector<idVec2>>> pieces;	// the same as polygons, 0..1 inside the copy
+	idVec3															normal;
+	idVec3															s, t;	// world vectors along one whole picture
+	idVec3															origin;	// where the picture's corner (0,0) is
+	std::vector<int>												tris;	// first index of each triangle
+	std::vector<idVec2>												st;		// three for each triangle, in this face's picture coordinates
+	std::map<std::pair<int, int>, float>							covered;	// copy of the picture -> covered part of it
+	std::map<std::pair<int, int>, std::vector<std::vector<idVec2>>>	pieces;	// the same as polygons, 0..1 inside the copy
 };
 
 std::unordered_map<std::string, panelDef_t>	panelDefs;

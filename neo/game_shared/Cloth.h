@@ -75,12 +75,12 @@ private:
 	};
 
 	// parameters
-	int						numX, numY;			// particles along the width / height
+	int						numX, numY;	// particles along the width / height
 	float					width, height;
 	float					gravityScale;
-	float					damping;			// fraction of velocity lost per step
-	int						iterations;			// constraint relaxation iterations per step
-	idVec3					wind;				// world space wind velocity
+	float					damping;	// fraction of velocity lost per step
+	int						iterations;	// constraint relaxation iterations per step
+	idVec3					wind;		// world space wind velocity
 	float					windScale;
 	float					turbulence;
 	bool					collideWorld;
@@ -89,12 +89,12 @@ private:
 	const idMaterial *		material;
 
 	// state
-	idList<idVec3>			restLocal;			// particle positions in entity space at rest
-	idList<idVec3>			pos;				// current world positions
-	idList<idVec3>			prevPos;			// world positions of the previous step (Verlet velocity)
-	idList<idVec3>			normals;			// world space vertex normals of the last step
-	idList<float>			invMass;			// 0 = pinned to the entity
-	idList<clothConstraint_t> constraints;
+	idList<idVec3>			restLocal;	// particle positions in entity space at rest
+	idList<idVec3>			pos;		// current world positions
+	idList<idVec3>			prevPos;	// world positions of the previous step (Verlet velocity)
+	idList<idVec3>			normals;	// world space vertex normals of the last step
+	idList<float>			invMass;	// 0 = pinned to the entity
+	idList<clothConstraint_t>	constraints;
 	idList<clothPusher_t>	pushers;
 	int						timeAccumulator;
 	idBounds				localBounds;

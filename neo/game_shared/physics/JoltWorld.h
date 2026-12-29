@@ -108,6 +108,29 @@ private:
 		idMat3				axis;
 	};
 
+	physicsServiceFunc_t	serviceFunc;
+	idPhysicsService *		service;
+	bool					active;
+	int						worldBody;
+	idVec3					worldGravity;
+	idList<idPhysics_AF *>	figures;
+	idList<idBounds>		movedBounds;	// of the movers that moved this frame
+	idList<proxy_t>			proxies;
+	int						freeProxy;
+	int						entityProxies[MAX_GENTITIES];	// first proxy of each entity, -1: none
+	idList<idPhysics_RigidBody *>	bodies;	// registered rigid bodies
+	idList<int>				bodyHandles;
+	idHashIndex				bodyHash;		// body handle -> bodies index
+	idList<physContact_t>	contacts;
+	int						frameSyncCount;
+
+	// scratch for DescribeClipModel
+	idList<float>			scratchPoints;
+	idList<int>				scratchIndexes;
+	idList<const idMaterial *>	scratchTriMaterials;
+	idList<int>				scratchMaterialIndexes;
+	idList<const idMaterial *>	scratchMaterials;
+
 	void					SyncProxies( float seconds );
 	void					SyncEntityProxies( idEntity *ent, float seconds );
 	void					RemoveProxy( int index );
@@ -116,29 +139,6 @@ private:
 	int						CreateWorldBody( int contents );
 							// the surfaces with one of the contents
 	bool					DescribeCollisionModel( cmHandle_t model, physBodyDesc_t &desc, int contents );
-
-	physicsServiceFunc_t	serviceFunc;
-	idPhysicsService *		service;
-	bool					active;
-	int						worldBody;
-	idVec3					worldGravity;
-	idList<idPhysics_AF *>	figures;
-	idList<idBounds>		movedBounds;		// of the movers that moved this frame
-	idList<proxy_t>			proxies;
-	int						freeProxy;
-	int						entityProxies[MAX_GENTITIES];	// first proxy of each entity, -1: none
-	idList<idPhysics_RigidBody *> bodies;		// registered rigid bodies
-	idList<int>				bodyHandles;
-	idHashIndex				bodyHash;			// body handle -> bodies index
-	idList<physContact_t>	contacts;
-	int						frameSyncCount;
-
-	// scratch for DescribeClipModel
-	idList<float>			scratchPoints;
-	idList<int>				scratchIndexes;
-	idList<const idMaterial *> scratchTriMaterials;
-	idList<int>				scratchMaterialIndexes;
-	idList<const idMaterial *> scratchMaterials;
 };
 
 extern idJoltWorld			gameJolt;

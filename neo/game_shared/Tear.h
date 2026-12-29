@@ -56,6 +56,9 @@ const int MAX_BLAST_POINTS = 16;
 
 class idTearManager {
 public:
+	// a hit on a separate head model is passed on to the body, which must not get a second hole
+	bool				ignoreHits;
+
 						idTearManager( void );
 
 	void				Clear( void );
@@ -86,11 +89,11 @@ public:
 	void				Forget( idAnimatedEntity *ent );
 
 	// for idTornFlesh
-	static idModelCarver *Carver( void );
+	static idModelCarver *	Carver( void );
 	const idMaterial *	FleshMaterial( const idDict &args );
 	static void			WriteTear( idDict &args, const carveHole_t &hole, const idList<carveOp_t> &ops, const char *modelName );
 	// the joints of a body whose model has extra ones ( carveExtra_t ), see Slash.cpp
-	static jointHandle_t BaseJoint( const idAnimatedEntity *ent, jointHandle_t joint );
+	static jointHandle_t	BaseJoint( const idAnimatedEntity *ent, jointHandle_t joint );
 	void				PoseFlaps( idEntity *ent, idJointMat *joints, int numJoints );
 	// g_tearMouse: the left button cuts, the right one pulls
 	void				Mouse( idPlayer *player );
@@ -119,22 +122,9 @@ public:
 	static bool			StillHasJoint( const idAnimatedEntity *ent, jointHandle_t joint, int &ops );
 	int					NumDangling( const idEntity *ent ) const;
 
-	// a hit on a separate head model is passed on to the body, which must not get a second hole
-	bool				ignoreHits;
-
 private:
-	// the last answer of FindExit, the blood and the hole ask for the same shot
-	struct {
-		int				entityNum;
-		int				time;
-		idVec3			start;
-		idVec3			dir;
-		bool			found;
-		jointHandle_t	joint;
-		idVec3			point;
-	} lastExit;
 	typedef struct tearHit_s {
-		idEntityPtr<idEntity> ent;
+		idEntityPtr<idEntity>	ent;
 		jointHandle_t	joint;
 		idVec3			localOrigin;
 		idVec3			localDir;
@@ -226,17 +216,17 @@ private:
 		bool			enters;		// see mouseEnters
 	} bladeStep_t;
 	typedef struct tearBody_s {
-		idEntityPtr<idEntity> ent;
-		idEntityPtr<idEntity> attacker;
-		idList<tearArea_t> areas;
-		int				shredTime;	// the last explosion
-		int				bulletTime;	// when bullet holes were made last
-		idList<flapState_t> flaps;
-		tearBlade_t		blade;
-		bool			opened;		// too far to live, dies when the blade is done
-		idVec3			openDir;
-		jointHandle_t	openJoint;
-		idList<bladeStep_t> path;
+		idEntityPtr<idEntity>	ent;
+		idEntityPtr<idEntity>	attacker;
+		idList<tearArea_t>		areas;
+		int						shredTime;	// the last explosion
+		int						bulletTime;	// when bullet holes were made last
+		idList<flapState_t>		flaps;
+		tearBlade_t				blade;
+		bool					opened;		// too far to live, dies when the blade is done
+		idVec3					openDir;
+		jointHandle_t			openJoint;
+		idList<bladeStep_t>		path;
 	} tearBody_t;
 
 	enum {
@@ -255,7 +245,7 @@ private:
 		int				job;		// of idModelCarver
 		int				step;
 		tearHit_t		hit;
-		const idRenderModel *model;	// the job is void when the body has another one by now
+		const idRenderModel *	model;	// the job is void when the body has another one by now
 		carveOp_t		op;			// STEP_TEAR
 		float			radius;
 		bool			off;		// torn off, not only loose
@@ -268,7 +258,7 @@ private:
 		carveHole_t		pits[MAX_CARVE_PITS];
 		bool			onlyPits;	// op is one of them
 
-		tearTask_s( void ) { slit = -1; numPits = 0; onlyPits = false; }
+						tearTask_s( void ) { slit = -1; numPits = 0; onlyPits = false; }
 	} tearTask_t;
 
 	typedef struct splitPlan_s {
@@ -288,45 +278,56 @@ private:
 		carveOp_t		farOp;
 	} splitPlan_t;
 
-	idList<tearHit_t>	hits;
-	idList<tearTask_t>	tasks;
-	idList<tearBody_t>	bodies;
-	idList< idEntityPtr<idTornFlesh> > flesh;	// oldest first
-	int					kind;		// of the weapon at work now: every new hit gets it
-	int					testKind;
-
 	// a jaw that is out of its joint. That it is loose is saved in the spawnArgs, how it swings is not.
 	typedef struct looseJaw_s {
-		idEntityPtr<idEntity> ent;
+		idEntityPtr<idEntity>	ent;
 		jointHandle_t	joint;
-		idVec3			chin;		// from the joint to the middle of the jaw, all in the space of the joint
-		idVec3			hinge;		// turning around it to the right opens the mouth
+		idVec3			chin;	// from the joint to the middle of the jaw, all in the space of the joint
+		idVec3			hinge;	// turning around it to the right opens the mouth
 		idVec3			front;
-		jointHandle_t	parent;		// the head, and the jaw in it when the mouth is closed
+		jointHandle_t	parent;	// the head, and the jaw in it when the mouth is closed
 		idMat3			toParent;
 		int				ops;
-		float			tilt;		// one side hangs lower
+		float			tilt;	// one side hangs lower
 		float			angle;
 		float			speed;
 		idVec3			lastPos;	// world space
 		idVec3			lastVel;
-		int				still;		// frames
+		int				still;	// frames
 	} looseJaw_t;
+
+	// the last answer of FindExit, the blood and the hole ask for the same shot
+	struct {
+		int				entityNum;
+		int				time;
+		idVec3			start;
+		idVec3			dir;
+		bool			found;
+		jointHandle_t	joint;
+		idVec3			point;
+	} lastExit;
+
+	idList<tearHit_t>	hits;
+	idList<tearTask_t>	tasks;
+	idList<tearBody_t>	bodies;
+	idList< idEntityPtr<idTornFlesh> >	flesh;	// oldest first
+	int					kind;			// of the weapon at work now: every new hit gets it
+	int					testKind;
 	idList<looseJaw_t>	jaws;
 	bool				warned;
-	idList<tearHit_t>	links;		// heads that have to follow a cut of their body; ent = the head
+	idList<tearHit_t>	links;			// heads that have to follow a cut of their body; ent = the head
 	idList<carveOp_t>	linkOps;
-	bool				mouseCuts;	// last frame
+	bool				mouseCuts;		// last frame
 	bool				mouseEnters;	// this swing was off the body before: it comes in from the edge
 	idVec3				mouseDir;
 	float				mouseDist;
-	jointHandle_t		mouseJoint;	// where it touched mouseEnt last
-	idEntityPtr<idEntity> mouseEnt;
-	idEntityPtr<idEntity> pulled;
+	jointHandle_t		mouseJoint;		// where it touched mouseEnt last
+	idEntityPtr<idEntity>	mouseEnt;
+	idEntityPtr<idEntity>	pulled;
 	jointHandle_t		pullJoint;
 	idVec3				pullLocal;
 	float				pullDist;
-	int					pullTime;	// since when it is stretched too far
+	int					pullTime;		// since when it is stretched too far
 	idVec4				stroke;
 	int					strokeFrame, strokeFrames;
 	bool				strokePull;
@@ -393,7 +394,7 @@ private:
 	static bool			MaySplit( idAnimatedEntity *ent );
 	static bool			MayCut( idAnimatedEntity *ent, byte *canCut );
 	static bool			SpineOnly( idAnimatedEntity *ent, byte *canCut );
-	static jointHandle_t LimbAbove( idAnimatedEntity *ent, jointHandle_t joint );
+	static jointHandle_t	LimbAbove( idAnimatedEntity *ent, jointHandle_t joint );
 	void				Burst( idAnimatedEntity *ent, jointHandle_t limb, const idVec3 &dir, float raw, float radius, const tearHit_t *at, int more );
 	void				BlowApart( idAnimatedEntity *ent, const idVec3 &dir, float damage, const idDict &damageDef );
 	void				BurstLimbs( idAnimatedEntity *ent, const idVec3 &origin, int num, float damage, float radius );

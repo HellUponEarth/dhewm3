@@ -37,9 +37,9 @@ struct curveVert_t {
 };
 
 struct curvePlace_t {
-	idVec3			xyz;
-	std::vector<idVec3> normals;	// sums, one for each curve that meets here
-	float			radius;		// of the tightest curve that goes through here
+	idVec3				xyz;
+	std::vector<idVec3>	normals;	// sums, one for each curve that meets here
+	float				radius;	// of the tightest curve that goes through here
 };
 
 struct curveMiddle_t {
@@ -71,8 +71,10 @@ edgeKey_t PlaceKey( const idVec3 &p, int dx, int dy, int dz ) {
 
 class idCurveSmoother {
 public:
+	std::vector<curvePlace_t>							places;
+
 	// looks for a place within 0.02 units, or makes a new one
-	int FindPlace( const idVec3 &p ) {
+	int													FindPlace( const idVec3 &p ) {
 		for ( int i = 0; i < 27; i++ ) {
 			const std::unordered_map<edgeKey_t, std::vector<int> >::iterator cell = cells.find( PlaceKey( p, i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1 ) );
 			if ( cell == cells.end() ) {
@@ -93,7 +95,7 @@ public:
 	}
 
 	// where several patches meet, their normals can differ a little: the curve needs one for all of them
-	void AddNormal( int place, const idVec3 &normal ) {
+	void												AddNormal( int place, const idVec3 &normal ) {
 		std::vector<idVec3> &n = places[place].normals;
 		for ( size_t i = 0; i < n.size(); i++ ) {
 			if ( n[i] * normal > CURVE_SAME_NORMAL * n[i].Length() ) {
@@ -104,7 +106,7 @@ public:
 		n.push_back( normal );
 	}
 
-	idVec3 ShapeNormal( int place, const idVec3 &normal ) const {
+	idVec3												ShapeNormal( int place, const idVec3 &normal ) const {
 		const std::vector<idVec3> &n = places[place].normals;
 		idVec3 best = normal;
 		float bestCosine = -2.0f;
@@ -120,7 +122,7 @@ public:
 	}
 
 	// the way an arc through both vertexes rises above the middle of their edge, false if there is none
-	static bool Arc( const curveVert_t &a, const curveVert_t &b, idVec3 &bulge, float &radius ) {
+	static bool											Arc( const curveVert_t &a, const curveVert_t &b, idVec3 &bulge, float &radius ) {
 		const float cosine = a.shape * b.shape;
 		if ( cosine > idMath::Cos( DEG2RAD( CURVE_MIN_ANGLE ) ) || cosine < idMath::Cos( DEG2RAD( CURVE_MAX_ANGLE ) ) ) {
 			return false;
@@ -139,7 +141,7 @@ public:
 		return true;
 	}
 
-	void CollectRadii( const std::vector<curveSurface_t> &surfaces ) {
+	void												CollectRadii( const std::vector<curveSurface_t> &surfaces ) {
 		for ( size_t s = 0; s < surfaces.size(); s++ ) {
 			const curveSurface_t &surf = surfaces[s];
 			for ( size_t i = 0; i < surf.indexes.size(); i++ ) {
@@ -155,7 +157,7 @@ public:
 	}
 
 	// the same for edges that are part of a curve
-	bool Bulge( const curveVert_t &a, const curveVert_t &b, idVec3 &bulge ) const {
+	bool												Bulge( const curveVert_t &a, const curveVert_t &b, idVec3 &bulge ) const {
 		float unused;
 		if ( !Arc( a, b, bulge, unused ) ) {
 			return false;
@@ -168,7 +170,7 @@ public:
 	}
 
 	// notes the curves of all edges, true if there are any
-	bool CollectMiddles( const std::vector<curveSurface_t> &surfaces ) {
+	bool												CollectMiddles( const std::vector<curveSurface_t> &surfaces ) {
 		middles.clear();
 		for ( size_t s = 0; s < surfaces.size(); s++ ) {
 			const curveSurface_t &surf = surfaces[s];
@@ -204,7 +206,7 @@ public:
 	}
 
 	// the new vertex of an edge, false if it stays straight. faceNormal: of the triangle that asks
-	bool Middle( const curveVert_t &a, const curveVert_t &b, const idVec3 &faceNormal, curveVert_t &mid ) const {
+	bool												Middle( const curveVert_t &a, const curveVert_t &b, const idVec3 &faceNormal, curveVert_t &mid ) const {
 		const std::unordered_map<edgeKey_t, std::vector<curveMiddle_t> >::const_iterator found = middles.find( EdgeKey( a.place, b.place ) );
 		if ( found == middles.end() ) {
 			return false;
@@ -241,15 +243,13 @@ public:
 		return true;
 	}
 
-	std::vector<curvePlace_t>	places;
-
 private:
-	static bool Close( const idVec3 &a, const idVec3 &b ) {
+	std::unordered_map<edgeKey_t, std::vector<int> >	cells;
+	std::unordered_map<edgeKey_t, std::vector<curveMiddle_t> >	middles;	// places of an edge's ends -> its curves
+
+	static bool											Close( const idVec3 &a, const idVec3 &b ) {
 		return ( a - b ).LengthSqr() < Square( 0.05f + 0.35f * Max( a.Length(), b.Length() ) );
 	}
-
-	std::unordered_map<edgeKey_t, std::vector<int> >			cells;
-	std::unordered_map<edgeKey_t, std::vector<curveMiddle_t> >	middles;	// places of an edge's ends -> its curves
 };
 
 // texture coordinates of a point in the plane of a triangle
