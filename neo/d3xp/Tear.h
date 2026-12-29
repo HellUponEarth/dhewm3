@@ -78,7 +78,7 @@ public:
 	bool				IsCutOff( idAnimatedEntity *ent, jointHandle_t joint ) const;
 
 	// tearTest: damage where the player looks, or anywhere on target. amount 1 = tears flesh off, 2 = breaks the bone, -1 = shotgun blast
-	void				Test( idEntity *target, float amount, const char *jointName = "" );
+	void				Test( idEntity *target, float amount, const char *jointName, const char *damageDefName );
 
 	// a savegame was loaded ( idAnimatedEntity::Restore )
 	void				Restore( idAnimatedEntity *ent );
@@ -103,6 +103,9 @@ public:
 
 	// weapon wounds, all in Wounds.cpp. A key "wound" in a damage def names the kind.
 	static int			KindOf( const idDict &damageDef, int other = WOUND_BULLET );
+	// only a rocket and the super shotgun are strong enough to leave nothing but pieces of a body
+	static bool			BlowsApart( const idDict *damageDef );
+	static bool			WillBurst( const idEntity *ent, const idDict *damageDef );
 	// tearWeapon: the kind for the tests that follow
 	bool				TestKind( const char *name );
 	// jawTest: the jaw of target comes loose
@@ -141,6 +144,9 @@ private:
 		idVec3			points[MAX_BLAST_POINTS];
 		bool			aside;		// a limb breaks where it was hit, not through its middle
 		bool			rend;		// the body is torn in half at the height of the hit
+		bool			apart;		// of a weapon that blows whole bodies apart
+		bool			fleshOnly;	// breaks no bones and doesn't go through
+		bool			small;		// a bullet: leaves a small hole and tears nothing off
 
 		void			Init( idEntity *owner, jointHandle_t hitJoint );
 	} tearHit_t;
@@ -212,6 +218,7 @@ private:
 		idEntityPtr<idEntity> attacker;
 		idList<tearArea_t> areas;
 		int				shredTime;	// the last explosion
+		int				bulletTime;	// when bullet holes were made last
 		idList<flapState_t> flaps;	// Code Modification - Deep Cuts
 		tearBlade_t		blade;
 		bool			opened;		// too far to live, dies when the blade is done
@@ -326,6 +333,8 @@ private:
 	tearArea_t &		Area( idAnimatedEntity *ent, const tearHit_t &hit, float radius );
 	void				Add( idAnimatedEntity *ent, const tearHit_t &hit );
 	void				Process( const tearHit_t &hit );
+	void				ProcessBullets( const tearHit_t &hit );
+	bool				MustWait( const tearHit_t &hit );
 	void				Guts( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &dir );
 	static int			OrganPlace( idAnimatedEntity *ent, jointHandle_t joint );	// idOrgan::place_t
 	void				Organs( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &point, const idVec3 &dir, float radius );
@@ -375,6 +384,7 @@ private:
 	static bool			SpineOnly( idAnimatedEntity *ent, byte *canCut );
 	static jointHandle_t LimbAbove( idAnimatedEntity *ent, jointHandle_t joint );
 	void				Burst( idAnimatedEntity *ent, jointHandle_t limb, const idVec3 &dir, float raw, float radius, const tearHit_t *at, int more );
+	void				BlowApart( idAnimatedEntity *ent, const idVec3 &dir, float damage, const idDict &damageDef );
 	void				BurstLimbs( idAnimatedEntity *ent, const idVec3 &origin, int num, float damage, float radius );
 	void				TearFlesh( idAnimatedEntity *ent, const idVec3 &origin, int num, float amount );
 	static float		ThrowSpeed( float raw );

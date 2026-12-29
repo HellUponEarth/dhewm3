@@ -1261,6 +1261,11 @@ void idAFEntity_Gibbable::Gib( const idVec3 &dir, const char *damageDefName ) {
 	// Code Modification - Keep Corpses: the dead bodies placed in the maps vanished into gib models too;
 	// while bodies stay they come apart where they are
 	if ( g_keepCorpses.GetBool() && !gameLocal.isMultiplayer && !IsType( idActor::Type ) ) {
+		// Code Modification - Blown Apart: see idActor::Gib
+		if ( !idTearManager::WillBurst( this, gameLocal.FindEntityDefDict( damageDefName, false ) ) ) {
+			return;
+		}
+		// End of Code Modification - Blown Apart
 		gibbed = true;
 		tearManager.TearApart( this, dir, gameLocal.FindEntityDefDict( damageDefName, false ) );
 		return;
