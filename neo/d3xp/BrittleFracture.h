@@ -116,14 +116,19 @@ private:
 	idBounds					bounds;
 	bool						disableFracture;
 
-	// Code Modification - Breaking Glass: takes over once the glass is broken, NULL = the shards above
+	// Code Modification - Breaking Glass: how the shards above crack, NULL = as id cut them
+	friend class idGlassPane;
 	idGlassPane *				glass;
 	int							blowTime;		// last blow against glass that still held
 	idVec3						blowPoint;
 	idVec3						blowImpulse;
 
 	bool						StartGlass( void );
-	void						SwapShardsForGlass( void );
+	shard_t *					CreateShard( idFixedWinding &w, const idVec3 &shardOrigin, const idMat3 &shardAxis );
+	void						SetStandingShards( idList<idFixedWinding> &windings, const idList<int> &islands );
+	void						DropGlass( idFixedWinding &w, const idVec3 &normal, const idVec3 &velocity, const idVec3 &spin, const float mass );
+	int							NumDroppedShards( void ) const;
+	dword						ShardColor( const shard_t *shard, const renderEntity_s *renderEntity ) const;
 	// End of Code Modification - Breaking Glass
 
 	// for rendering
