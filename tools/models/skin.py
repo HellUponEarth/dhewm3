@@ -47,6 +47,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     # chips: edges first, then impacts, more near the floor and at hand height
     wear = convex*(.62+.5*mid_n+.25*low+.12*hand)+ss(.64, .80, blot+.10*low)*.5*ss(.45, .6, fine)
     wear = wear-.22*is_['accent']   # small coloured signs must stay readable
+    wear = wear-(look or {}).get('kept', 0)   # thin plates count as edges all over: less wear for them
     chip = ss(.60, .68, wear+(fine-.5)*.62)*painted; halo = ss(.50, .68, wear+(fine-.5)*.5)*painted
     rust = ss(.57, .80, blot*.62+streak*.38+.10*low+.10*crev+(ss(28, 42, y)*.16 if leaf else 0))*(.35+.65*ss(.4, .6, fine))
     k = rusty if rusty is not None else 1 if leaf else .55; rust = np.clip(rust*k, 0, 1)
@@ -64,7 +65,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     look = look or {}   # accent: colour of the small coloured parts; gloss: roughness of the paint, for porcelain; print: the lettering also goes on light and coloured plates; stains: (centre, radii, colour, strength) on paint and lamp parts
     lampglow = np.broadcast_to(np.array(glow, 'f4'), base.shape).copy()
     for lo, hi, col, gl in look.get('lamps', ()): k = is_['lamp'] & (real > lo).all(1) & (real < hi).all(1); base[k] = lin(*col); lampglow[k] = gl   # lamps of several colours: lower and upper corner of the box they are in, colour, light
-    if 'accent' in look: base[is_['accent']] = lin(*look['accent'])
+    if 'accent' in look and not isinstance(look['accent'], dict): base[is_['accent']] = lin(*look['accent'])   # a dict: one per variant, below
     if 'gloss' in look: rough[is_['paint']] = look['gloss']; grime = grime*np.where(is_['paint'], .6, 1)
     if 'lamprough' in look: rough[is_['lamp']] = look['lamprough']
     stain = [(np.clip(ss(1.15, .3, np.linalg.norm((real-np.array(o, 'f4'))/np.array(q, 'f4'), axis=1)+(blot-.5)*1.3+(streak-.5)*.5)*a*(is_['paint'] | is_['lamp'] & (not look.get('cleanlamp'))), 0, 1), lin(*col)) for o, q, col, a in look.get('stains', ())]
@@ -80,7 +81,8 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     scrl = np.zeros_like(x)
     if is_['screen'].any():
         k = is_['screen']; u = (y+40)/3.8; w = (z-75.2)/5; row = np.floor(w*9); on = (np.modf(np.abs(np.sin(row*12.9+3)*437.5))[0]*.75+.15 > u) & (np.modf(w*9)[0] > .45) & (u > .08) & (w > .06) & (w < .94); bars = (w < .42) & (np.modf(u*8)[0] > .35) & (w < .08+.32*np.modf(np.abs(np.sin(np.floor(u*8)*7.7)*91.7))[0])
-        scrl = np.where(w < .45, bars, on)*k*1.0
+        scrl = np.where(w < .45, bars, on)*k*(0. if 'blank' in look else 1.)
+        if 'blank' in look: chip, rust, scr, halo = (q*~k for q in (chip, rust, scr, halo)); base[k] = lin(12, 16, 21)   # clean dark glass behind a screen that the game draws
     metalc = mix(np.broadcast_to(lin(120, 119, 117), F.shape).copy(), lin(70, 66, 62), ss(.4, .7, mid_n)); rustc = mix(np.broadcast_to(lin(92, 48, 24), F.shape).copy(), lin(48, 28, 19), ss(.35, .65, fine)); dirt = lin(24, 21, 18)
     tone = (.84+.34*big)*(.93+.14*grain)
     res_ = {}
@@ -101,19 +103,22 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     P = real; x, y, z = P.T; H = spread(full(h/zoom, 0)); px = np.median(np.linalg.norm(np.diff(L('pos'), axis=1)[ok[:, 1:] & ok[:, :-1]], axis=1)); print('INFO', name, 'units per texel %.4f' % px)
     dc = np.zeros_like(H); dr = np.zeros_like(H); dc[:, 1:-1] = (H[:, 2:]-H[:, :-2])/2/px; dr[1:-1] = (H[2:]-H[:-2])/2/px
     n = np.stack([-dc, -dr, np.ones_like(H)], -1); n[..., :2] = np.clip(n[..., :2]*.8, -.9, .9); n /= np.linalg.norm(n, axis=-1, keepdims=True); save(n*.5+.5, name+'_n.png')   # green points down the image, as the engine reads it
-    save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*lampglow+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
     prints = []
     for text, side, at, zc, high, colour in decals:   # screen printed lettering, read from the outside
         wrap = side[0] == '@'; k = 0 if wrap else 'xyz'.index(side[1]); s = 1 if side[0] != '-' else -1; run = (y if k == 0 else -x if k == 1 else x)*s; up = y if k == 2 else z; face = N[:, k]*s
         if wrap: rad = float(side[1:]); run = rad*np.arctan2(-x, y); up = z if rad > 0 else -z; face = np.where(np.hypot(x, y) > abs(rad)-.6, (N[:, 0]*x+N[:, 1]*y)/np.maximum(np.hypot(x, y), 1e-3), 0)   # '@radius' = round the outside of an upright cylinder, 'at' measured along the curve from +y; '@-radius' = the same turned upside down, 'at' and z as on the turned part
         on = painted | is_['lamp']*(k == 2 or 'print' in look); f = ImageFont.truetype(FONT, 160); b = f.getbbox(text); im = Image.new('L', (b[2]-b[0]+8, b[3]-b[1]+8)); ImageDraw.Draw(im).text((4-b[0], 4-b[1]), text, font=f, fill=255)
         a = np.asarray(im).astype('f4')/255; px_ = high/im.height; u = (run-at)/px_*1.12+im.width/2; w = (zc-up)/px_+im.height/2; inb = (face > .8) & (u > 0) & (u < im.width-1) & (w > 0) & (w < im.height-1) & on & (~is_['accent'] | ('print' in look)); m_ = np.zeros_like(x); m_[inb] = a[w[inb].astype(int), u[inb].astype(int)]; prints.append((m_, lin(*colour)))
+    shade = np.ones_like(base)   # lettering on a lit plate stays dark against the light
+    for m_, colour in prints: shade = mix(shade, np.broadcast_to(np.minimum(colour*2, 1), shade.shape).copy(), m_)
+    save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*lampglow*shade+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
     for v in variants:
         c = base.copy(); pc = lin(*paint[v]); k = is_['paint']; c[k] = pc if zones is None else zones(v, real[k], pc)   # zones(variant, points, paint colour): several paint areas on one part, linear colours
         if isinstance(frame, dict): c[is_['frame']] = lin(*frame[v])
+        if isinstance(look.get('accent'), dict): c[is_['accent']] = lin(*look['accent'][v])
         lite = pc*.35+lin(150, 150, 146)*.4 if v else pc*.38
         c = np.where(band[:, None], mix(np.broadcast_to(pc*.42, c.shape).copy(), pc*1.05 if not v else lite, np.where(y > 9.5, stripes, arrow)), c)
-        for m_, colour in prints: c = mix(c, np.broadcast_to(colour, c.shape).copy(), m_*(.82+.18*fine))
+        for m_, colour in prints: c = mix(c, np.broadcast_to(colour, c.shape).copy(), m_*(.96+.04*fine))
         c = c*tone[:, None]*(1-.35*is_['paint']*(1-weave) if soft else 1)[:, None] if soft else c*tone[:, None]
         c = mix(c, c*.62, halo*(1-chip)*painted); c = mix(c, metalc, chip); c = mix(c, metalc*.8, scr*.6*painted*ss(.4, .55, mid_n)); c = mix(c, rustc, rust*np.where(painted, .85, .35)*~is_['rubber']); c = mix(c, dirt, grime*np.where(is_['lamp'] | is_['screen'], .3, .72)); 
         for m_, colour in stain: c = mix(c, np.broadcast_to(colour, c.shape)*(.7+.6*fine[:, None]), m_)
