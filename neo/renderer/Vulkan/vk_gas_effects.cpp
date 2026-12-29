@@ -1136,6 +1136,13 @@ void VK_Gas_FrontEnd( const viewDef_t *view ) {
 	f.time = time * 0.001f;
 	f.dt = step * 0.001f;
 	f.viewOrigin = view->renderView.vieworg;
+	for ( int i = 0; i < 5; i++ ) {
+		f.frustum[i] = view->frustum[i];
+	}
+	f.seenAreas.resize( world->numPortalAreas );
+	for ( int i = 0; i < world->numPortalAreas; i++ ) {
+		f.seenAreas[i] = world->portalAreas[i].viewCount == tr.viewCount;
+	}
 	f.world = gasf.world;
 	gasf.open = &f;
 	gasf.turn++;

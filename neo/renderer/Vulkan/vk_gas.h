@@ -100,6 +100,8 @@ typedef struct {
 	float								time;		// seconds
 	float								dt;			// 0 while the game is paused
 	idVec3								viewOrigin;
+	idPlane								frustum[5];		// of the view, positive sides face outward
+	std::vector<uint8_t>				seenAreas;		// per area of the level: the view reaches into it
 	float								playerSpeed;	// of the body that pushes for the player, -1 = there is none
 	std::shared_ptr<const vkGasMesh>	world;
 	std::vector<vkGasPuff_t>			puffs;

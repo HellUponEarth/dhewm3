@@ -27,12 +27,13 @@ struct GasBlock {
 	uint	puffCount;
 	uint	neighbors[6];	// bricks at -x +x -y +y -z +z, GAS_NONE where there is no block
 	uint	colliders;		// bit mask of the bodies that touch it
-	uint	pad;
+	float	dt;				// seconds this step lasts for it: longer when it is out of sight
 };
 const float GAS_BODY_REACH	= 3.0;	// VK_GAS_BODY_REACH
 const uint GAS_BLOCK_WALLS	= 1u;	// it or a neighbor has blocked faces
 const uint GAS_BLOCK_NEW	= 2u;	// the brick still holds another block's gas
 const uint GAS_BLOCK_LIGHT	= 4u;	// its light is worked out this frame
+const uint GAS_BLOCK_KEEP	= 8u;	// this step only carries its gas over into the other textures
 
 struct GasPuff {
 	vec4	place;			// xyz: center, w: radius
