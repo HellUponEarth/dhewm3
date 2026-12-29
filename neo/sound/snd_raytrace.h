@@ -15,6 +15,8 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #define __SND_RAYTRACE_H__
 
 #include "sound/snd_acoustics.h"
+#include "sound/snd_doppler.h"
+#include "sound/snd_wavebake.h"
 
 // Code Modification - Ray Traced Sound ////////////////////////////////////////////////////////////////
 /*
@@ -47,6 +49,8 @@ typedef struct {
 	acousticPath_t			target;
 	acousticPath_t			path;			// follows the target, used by the mixer
 	bool					window;			// the way through the portals is closed by glass
+	wavePath_t				waveTarget;		// low sounds by the baked waves, weight 0 = none
+	wavePath_t				wave;			// follows the target, used by the mixer
 } emitterAcoustics_t;
 
 // what the mixer does with a channel
@@ -56,6 +60,9 @@ typedef struct {
 	float					gainHF;			// low pass filter: high frequencies, on top of gain
 	idVec3					dir;			// unit, where the sound comes from
 	bool					useDir;			// false: from its real origin
+	float					waveGain;		// what the baked waves add to the low sounds that the filter lets through
+	float					pitch;			// Doppler effect of the sound
+	float					echoPitch;		// ... and of its echo
 } channelAcoustics_t;
 
 const int RT_MAX_PORTALS = 10;				// the most that idSoundWorldLocal::ResolveOrigin follows
@@ -69,6 +76,8 @@ public:
 	static bool				IsEnabled( void );
 	static bool				OcclusionEnabled( void );
 	static bool				ReverbEnabled( void );
+	static bool				WavesEnabled( void );
+	static bool				CopyModel( const idRenderModel *model, idAcousticMesh *mesh );
 
 	// main thread
 	void					Reset( void );		// a new level; waits for the thread
@@ -76,6 +85,9 @@ public:
 	void					EmitterUpdate( idSoundEmitterLocal *emitter );
 	void					StartUpdate( idSoundWorldLocal *world );
 	void					PrintInfo( const idSoundWorldLocal *world );
+	void					ShowWaves( idSoundWorldLocal *world );
+	void					HideWaves( void ) { waves.Hide(); }
+	void					BakeWaves( const idSoundWorldLocal *world, bool stop );
 
 	// mixer
 	bool					HasRoom( void ) const { return roomValid; }
@@ -84,6 +96,7 @@ public:
 	void					UpdateReverb( ALuint slot, const idMat3 &listenerAxis );
 	void					SetFilter( float gain, float gainHF );
 	ALuint					GetFilter( void ) const { return filter; }
+	bool					SendWaves( ALuint source, float gain );		// gain 0 takes it away
 	void					DetachReverb( void ) { effectSet = false; }
 	void					FreeAL( void );
 
@@ -96,6 +109,8 @@ private:
 		int					numPortalPoints;
 		acousticPath_t		path;
 		bool				window;
+		bool				echoInSight;
+		wavePath_t			wave;
 	} source_t;
 
 	// one half is read by the main thread while the tracer thread fills the other one
@@ -104,6 +119,8 @@ private:
 		idAcousticListener	listener;
 		idAcousticArray<source_t>	sources;
 		bool				ready;				// the scene and the listener are complete
+		bool				hasWaves;
+		waveListener_t		waveListener;
 	} half_t;
 
 	typedef struct {
@@ -115,6 +132,7 @@ private:
 		idAcousticMesh *	mesh;
 	} meshEntry_t;
 
+	void					FreeWaveEffect( void );
 	static int				ThreadMain( void *data );
 	void					RunUpdate( void );
 	bool					IsBusy( void );
@@ -126,7 +144,6 @@ private:
 
 	idAcousticMesh *		FindMesh( const idRenderModel *model, int &triBudget );
 	static bool				WindowOnTheWay( const idAcousticScene &scene, const idVec3 &source, const idVec3 *points, int numPoints, const idVec3 &listener );
-	static bool				CopyModel( const idRenderModel *model, idAcousticMesh *mesh );
 
 	half_t					halves[2];
 	int						front;				// the main thread's half
@@ -145,6 +162,7 @@ private:
 	int						jobBounces;
 	float					jobAbsorption;
 	int						jobSeed;
+	bool					jobWaves;
 	idList<idAcousticMesh *>	jobMeshes;		// to build
 	double					jobMsec;			// how long it took
 
@@ -161,6 +179,7 @@ private:
 	idList<meshEntry_t>		meshes;
 	idList<idAcousticMesh *>	oldMeshes;		// replaced ones, in use by a scene until the next update
 	idStr					mapName;
+	idSoundWaves			waves;
 	const idRenderModel *	firstModel;
 	int						lastUpdateTime;
 	int						lastFrameTime;
@@ -180,6 +199,9 @@ private:
 	bool					effectSet;
 	int						lastEffectTime;
 	float					lastEffect[16];
+	ALuint					waveSlot;
+	ALuint					waveEffect;
+	bool					waveFailed;
 };
 
 // End of Code Modification - Ray Traced Sound /////////////////////////////////////////////////////////

@@ -57,6 +57,15 @@ static const acousticMaterialInfo_t acousticMaterials[ACOUSTIC_NUM_MATS] = {
 static const float airAbsorption[ACOUSTIC_BANDS] = { 0.0003f, 0.0011f, 0.0090f };
 static const float bandFrequency[ACOUSTIC_BANDS] = { 250.0f, 1000.0f, 5000.0f };
 
+/*
+====================
+AcousticAbsorption
+====================
+*/
+float AcousticAbsorption( int material, int band ) {
+	return acousticMaterials[material & ~ACOUSTIC_TWOSIDED].absorption[band];
+}
+
 // idRandom only has 15 good bits and lives on the main thread
 class idAcousticRandom {
 public:
@@ -559,6 +568,22 @@ bool idAcousticScene::Open( const idVec3 &start, const idVec3 &end ) const {
 }
 
 /*
+====================
+idAcousticScene::NothingBetween
+====================
+*/
+bool idAcousticScene::NothingBetween( const idVec3 &start, const idVec3 &end ) const {
+	idVec3 dir = end - start;
+	const float length = sqrtf( dir.LengthSqr() );
+	if ( length <= 0.001f ) {
+		return true;
+	}
+	dir *= 1.0f / length;
+	acousticHit_t hit;
+	return !TraceScene( start, dir, 0.0f, length, true, true, hit );
+}
+
+/*
 ===============
 idAcousticScene::OpenVia
 ===============
@@ -816,7 +841,7 @@ indirect: every place where one of the listener's rays met a wall and that has a
 reflects some of its sound.
 ===============
 */
-void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &source, bool quick, int seed, acousticPath_t &path ) const {
+void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &source, bool quick, bool echoInSight, int seed, acousticPath_t &path ) const {
 	const int	SOURCE_RAYS		= quick ? 4 : 12;
 	const float	SOURCE_RADIUS	= 14.0f;		// Doom units, how big things that make sounds are
 
@@ -827,6 +852,8 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 	const idVec3 straight = dist > 0.1f ? toSource * ( 1.0f / dist ) : idVec3( 0.0f, 0.0f, 1.0f );
 	path.directDir = straight;
 	path.indirectDir.Zero();
+	path.directLeave = -straight;
+	path.indirectLeave.Zero();
 	for ( int b = 0; b < ACOUSTIC_BANDS; b++ ) {
 		path.direct[b] = 1.0f;
 		path.indirect[b] = 0.0f;
@@ -850,7 +877,7 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 		}
 	}
 	const float visible = (float)clear / tested;
-	if ( visible >= 1.0f ) {
+	if ( visible >= 1.0f && !echoInSight ) {
 		return;
 	}
 
@@ -864,7 +891,8 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 	// around the edge: detours over points beside the line
 	float bent[ACOUSTIC_BANDS] = { 0.0f, 0.0f, 0.0f };
 	idVec3 bentDir = straight;
-	if ( dist > 8.0f ) {
+	idVec3 bentLeave = -straight;
+	if ( dist > 8.0f && visible < 1.0f ) {
 		static const float alongLine[3] = { 0.5f, 0.2f, 0.8f };
 		static const float besideLine[5] = { 16.0f, 36.0f, 72.0f, 128.0f, 208.0f };		// Doom units
 		const int DIRECTIONS = 8;
@@ -887,6 +915,7 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 					}
 					shortest = detour;
 					bentDir = fromListener * ( 1.0f / nearLeg );
+					bentLeave = p - source;
 					found = true;
 				}
 				if ( found ) {
@@ -917,6 +946,12 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 	if ( dirLength > 1e-6f ) {
 		path.directDir = dir * ( 1.0f / dirLength );
 	}
+	bentLeave.Normalize();
+	const idVec3 leave = bentLeave * bentMid - straight * straightMid;
+	const float leaveLength = sqrtf( leave.LengthSqr() );
+	if ( leaveLength > 1e-6f ) {
+		path.directLeave = leave * ( 1.0f / leaveLength );
+	}
 	if ( !bounces.Num() ) {
 		return;
 	}
@@ -944,10 +979,12 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 			path.indirect[b] += weight * bounce.energy[b];
 		}
 		path.indirectDir += bounce.firstDir * ( weight * bounce.energy[ACOUSTIC_MID] );
+		path.indirectLeave -= leg * ( weight * bounce.energy[ACOUSTIC_MID] / Max( 0.01f, legLength ) );
 		dirWeight += weight * bounce.energy[ACOUSTIC_MID];
 	}
 	if ( dirWeight > 0.0f ) {
 		path.indirectDir *= 1.0f / dirWeight;
+		path.indirectLeave *= 1.0f / dirWeight;
 	}
 }
 

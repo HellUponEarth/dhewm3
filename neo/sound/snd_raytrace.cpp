@@ -50,6 +50,10 @@ static idCVar s_rtMaxSources( "s_rtMaxSources", "24", CVAR_SOUND | CVAR_INTEGER 
 	"ray traced sound: sounds traced per update, the others take turns", 1, 256 );
 static idCVar s_rtUpdateHz( "s_rtUpdateHz", "20", CVAR_SOUND | CVAR_INTEGER | CVAR_ARCHIVE,
 	"ray traced sound: updates per second", 1, 120 );
+// Only does something in levels that have baked waves. Costs well under a tenth of a millisecond per update on
+// the tracer thread, and one equalizer in OpenAL while something is heard through them.
+static idCVar s_waves( "s_waves", "1", CVAR_SOUND | CVAR_BOOL | CVAR_ARCHIVE,
+	"ray traced sound: low sounds bend around corners as waves, in levels baked with bakeSoundWaves; 0 = only rays" );
 
 static const int	RT_COPY_TRIS		= 40000;	// copied from the renderer's models per update
 static const float	RT_ENTITY_RADIUS	= 3000.0f;	// Doom units; doors, machines etc. farther away are left out
@@ -94,6 +98,10 @@ typedef SDL_cond		rtCond_t;
 idSoundTracer::idSoundTracer( void ) {
 	front = 0;
 	halves[0].ready = halves[1].ready = false;
+	halves[0].hasWaves = halves[1].hasWaves = false;
+	jobWaves = false;
+	waveSlot = waveEffect = 0;
+	waveFailed = false;
 	halves[0].listener.numRays = halves[1].listener.numRays = 0;
 	jobReady = false;
 	jobRays = jobBounces = jobSeed = 0;
@@ -249,9 +257,15 @@ void idSoundTracer::RunUpdate( void ) {
 	half.ready = jobReady;
 	if ( half.ready ) {
 		half.listener.Trace( half.scene, jobListener, jobRays, jobBounces, jobAbsorption, jobSeed );
+		half.hasWaves = jobWaves && waves.waves && waves.waves->FindListener( half.scene, jobListener, half.waveListener );
 		for ( int i = 0; i < half.sources.Num(); i++ ) {
-			half.listener.TracePath( half.scene, half.sources[i].origin, false, jobSeed * 31 + i, half.sources[i].path );
-			half.sources[i].window = WindowOnTheWay( half.scene, half.sources[i].origin, half.sources[i].portalPoints, half.sources[i].numPortalPoints, jobListener );
+			source_t &source = half.sources[i];
+			half.listener.TracePath( half.scene, source.origin, false, source.echoInSight, jobSeed * 31 + i, source.path );
+			source.window = WindowOnTheWay( half.scene, source.origin, source.portalPoints, source.numPortalPoints, jobListener );
+			source.wave.weight = 0.0f;
+			if ( half.hasWaves ) {
+				waves.waves->FindPath( half.scene, half.waveListener, source.origin, source.wave );
+			}
 		}
 	}
 	jobMsec = Max( 0.0001, Sys_MillisecondsPrecise() - start );
@@ -316,8 +330,10 @@ void idSoundTracer::Reset( void ) {
 		halves[i].sources.Clear();
 		halves[i].listener.bounces.Clear();
 		halves[i].ready = false;
+		halves[i].hasWaves = false;
 	}
 	FreeMeshes();
+	waves.Free();
 	mapName.Clear();
 	firstModel = NULL;
 }
@@ -487,6 +503,28 @@ bool idSoundTracer::ReverbEnabled( void ) {
 	return s_rayTracing.GetBool() && s_rtReverb.GetBool();
 }
 
+bool idSoundTracer::WavesEnabled( void ) {
+	return s_rayTracing.GetBool() && s_rtOcclusion.GetBool() && s_waves.GetBool();
+}
+
+/*
+===============
+FollowWave
+===============
+*/
+static void FollowWave( wavePath_t &wave, const wavePath_t &target, float blend ) {
+	if ( target.weight > 0.0f ) {
+		const float f = wave.weight > 0.0f ? blend : 1.0f;		// nothing to follow yet
+		wave.gain += ( target.gain - wave.gain ) * f;
+		wave.dist += ( target.dist - wave.dist ) * f;
+		wave.dir += ( target.dir - wave.dir ) * f;
+	}
+	wave.weight += ( target.weight - wave.weight ) * blend;
+	if ( wave.weight < 0.001f ) {
+		wave.weight = 0.0f;
+	}
+}
+
 /*
 ===============
 idSoundTracer::Collect
@@ -522,8 +560,10 @@ void idSoundTracer::Collect( idSoundWorldLocal *world ) {
 		}
 		a.target = source.path;
 		a.window = source.window;
+		a.waveTarget = source.wave;
 		if ( !a.valid ) {
 			a.path = a.target;
+			a.wave = a.waveTarget;
 		}
 		a.valid = a.traced = true;
 	}
@@ -561,8 +601,13 @@ void idSoundTracer::EmitterUpdate( idSoundEmitterLocal *emitter ) {
 		if ( !half.ready || emitter->realDistance >= emitter->maxDistance ) {
 			return;
 		}
-		half.listener.TracePath( half.scene, emitter->origin, true, nextSerial, a.target );
+		half.listener.TracePath( half.scene, emitter->origin, true, false, nextSerial, a.target );
 		a.window = WindowOnTheWay( half.scene, emitter->origin, emitter->portalPoints.Ptr(), emitter->portalPoints.Num(), half.listener.origin );
+		a.waveTarget.weight = 0.0f;
+		if ( half.hasWaves && waves.waves ) {
+			waves.waves->FindPath( half.scene, half.waveListener, emitter->origin, a.waveTarget );
+		}
+		a.wave = a.waveTarget;
 		a.serial = ++nextSerial;
 		a.path = a.target;
 		a.valid = true;
@@ -576,6 +621,9 @@ void idSoundTracer::EmitterUpdate( idSoundEmitterLocal *emitter ) {
 	}
 	a.path.directDir += ( a.target.directDir - a.path.directDir ) * frameBlend;
 	a.path.indirectDir += ( a.target.indirectDir - a.path.indirectDir ) * frameBlend;
+	a.path.directLeave += ( a.target.directLeave - a.path.directLeave ) * frameBlend;
+	a.path.indirectLeave += ( a.target.indirectLeave - a.path.indirectLeave ) * frameBlend;
+	FollowWave( a.wave, a.waveTarget, frameBlend );
 }
 
 /*
@@ -599,9 +647,16 @@ void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 		Reset();
 		mapName = rw->mapName;
 		firstModel = first;
+		if ( first ) {
+			waves.Load( rw );
+		}
 	}
 	if ( !first || !rw->numPortalAreas ) {
 		return;
+	}
+	idAcousticWaves *newWaves = waves.FinishBake();
+	if ( newWaves ) {
+		waves.Use( newWaves );
 	}
 	lastUpdateTime = now;
 	FreeUnusedMeshes();
@@ -620,6 +675,9 @@ void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 			const idRenderModel *model = def->parms.hModel;
 			if ( model->IsDynamicModel() != DM_STATIC || model->IsStaticWorldModel() != ( pass == 0 ) ) {
 				continue;		// creatures don't block sound
+			}
+			if ( waves.IsViewModel( model ) ) {
+				continue;
 			}
 			if ( pass == 1 ) {
 				const renderEntity_t &e = def->parms;
@@ -685,6 +743,7 @@ void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 			half.sources[slot].emitter = i;
 			half.sources[slot].serial = def->acoustics.serial;
 			half.sources[slot].origin = def->origin;
+			half.sources[slot].echoInSight = Doppler_Enabled() && def->motion.velocity.LengthSqr() > Square( DOPPLER_ECHO_SPEED );
 			half.sources[slot].numPortalPoints = Min( def->portalPoints.Num(), RT_MAX_PORTALS );
 			for ( int j = 0; j < half.sources[slot].numPortalPoints; j++ ) {
 				half.sources[slot].portalPoints[j] = def->portalPoints[j];
@@ -700,6 +759,7 @@ void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 	jobBounces = s_rtBounces.GetInteger();
 	jobAbsorption = 1.0f / idMath::ClampFloat( 0.1f, 4.0f, s_rtReverbTime.GetFloat() );
 	jobSeed = updateCount;
+	jobWaves = WavesEnabled();
 
 #if RT_HAVE_THREADS
 	if ( thread ) {
@@ -730,6 +790,7 @@ void idSoundTracer::PrintInfo( const idSoundWorldLocal *world ) {
 	common->Printf( "%d models, %d triangles, %.1f MB, %d models around the listener%s\n", meshes.Num(), tris, memory / 1048576.0,
 		half.scene.instances.Num(), half.ready ? "" : ", level not complete yet" );
 	common->Printf( "%.2f ms per update on %s, %d updates\n", averageMsec, thread ? "its own thread" : "the main thread", updateCount );
+	waves.PrintInfo();
 	if ( !roomValid ) {
 		return;
 	}
@@ -744,7 +805,8 @@ void idSoundTracer::PrintInfo( const idSoundWorldLocal *world ) {
 		const char *name = "";
 		const char *note = "";
 		channelAcoustics_t heard;
-		heard.gain = heard.gainHF = 1.0f;
+		heard.gain = heard.gainHF = heard.pitch = heard.echoPitch = 1.0f;
+		heard.waveGain = 0.0f;
 		for ( int j = 0; j < SOUND_MAX_CHANNELS; j++ ) {
 			const idSoundChannel &chan = e->channels[j];
 			if ( chan.triggerState && chan.soundShader ) {
@@ -757,9 +819,10 @@ void idSoundTracer::PrintInfo( const idSoundWorldLocal *world ) {
 				break;
 			}
 		}
-		common->Printf( "%4d: %5.1f m, straight %.4f %.4f %.4f, reflected %.4f %.4f %.4f, heard at %.1f dB, treble %.1f dB%s%s  %s\n", i, e->realDistance,
+		common->Printf( "%4d: %5.1f m, straight %.4f %.4f %.4f, reflected %.4f %.4f %.4f, heard at %.1f dB, treble %.1f dB, waves %.1f dB over %.1f m, pitch %.3f, echo %.3f%s%s  %s\n", i, e->realDistance,
 			p.direct[0], p.direct[1], p.direct[2], p.indirect[0], p.indirect[1], p.indirect[2],
 			20.0f * log10f( Max( 1e-4f, heard.gain ) ), 20.0f * log10f( Max( 1e-4f, heard.gain * heard.gainHF ) ),
+			20.0f * log10f( Max( 1e-4f, heard.waveGain ) ), e->acoustics.wave.weight > 0.0f ? e->acoustics.wave.dist : 0.0f, heard.pitch, heard.echoPitch,
 			e->portalBlocked ? ", door closed" : e->acoustics.window ? ", window" : "", note, name );
 	}
 }
@@ -809,6 +872,17 @@ void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float 
 	out.volume = Max( straight, around );
 	out.gain = out.gainHF = 1.0f;
 	out.useDir = false;
+	out.waveGain = 0.0f;
+	out.pitch = out.echoPitch = 1.0f;
+
+	const idSoundWorldLocal *world = emitter->soundWorld;
+	const bool doppler = Doppler_Enabled();
+	if ( doppler ) {
+		idVec3 toSource = emitter->origin - world->listenerQU;
+		toSource.Normalize();
+		out.pitch = Doppler_Pitch( world->listenerMotion, toSource, emitter->motion, -toSource );
+		out.echoPitch = Doppler_Pitch( world->listenerMotion, p.indirectDir, emitter->motion, p.indirectLeave );
+	}
 	if ( out.volume <= 0.0f || p.direct[ACOUSTIC_HIGH] >= 0.999f ) {
 		return;
 	}
@@ -831,12 +905,37 @@ void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float 
 	out.gain = sqrtf( low );
 	out.gainHF = low > 1e-8f ? idMath::ClampFloat( 0.0f, 1.0f, sqrtf( energy[ACOUSTIC_HIGH] / low ) ) : 0.0f;
 
-	const idSoundWorldLocal *world = emitter->soundWorld;
-	out.dir = p.directDir * ( p.direct[ACOUSTIC_MID] * straightEnergy ) + p.indirectDir * reflectedMid;
+	const float directMid = p.direct[ACOUSTIC_MID] * straightEnergy;
+	out.dir = p.directDir * directMid + p.indirectDir * reflectedMid;
+	idVec3 toDoor( 0.0f, 0.0f, 0.0f );
 	if ( doorwayMid > 0.0f ) {
-		idVec3 toDoor = emitter->spatializedOrigin - world->listenerQU;
+		toDoor = emitter->spatializedOrigin - world->listenerQU;
 		toDoor.Normalize();
 		out.dir += toDoor * doorwayMid;
+	}
+
+	if ( doppler && directMid + reflectedMid + doorwayMid > 1e-6f ) {
+		// one voice can't have the pitch of every way, so it gets their mean, the loudest counts most
+		float sum = directMid * Doppler_Pitch( world->listenerMotion, p.directDir, emitter->motion, p.directLeave ) + reflectedMid * out.echoPitch;
+		if ( doorwayMid > 0.0f ) {
+			idVec3 leave = emitter->portalPoints.Num() ? emitter->portalPoints[0] - emitter->origin : -toDoor;
+			leave.Normalize();
+			sum += doorwayMid * Doppler_Pitch( world->listenerMotion, toDoor, emitter->motion, leave );
+		}
+		out.pitch = sum / ( directMid + reflectedMid + doorwayMid );
+	}
+
+	// The waves were baked with every door open. A closed one stands on the way when the portals find no way at
+	// all or one that is a lot longer.
+	const wavePath_t &wave = emitter->acoustics.wave;
+	if ( wave.weight > 0.0f && !emitter->portalBlocked && !( otherRoom && emitter->distance > wave.dist * 1.5f + 4.0f ) ) {
+		const float amplitude = Min( wave.gain, 1.41f ) * DistanceFalloff( wave.dist, minDistance, maxDistance ) / out.volume;
+		const float more = amplitude * amplitude - out.gain * out.gain;
+		if ( more > 0.0f ) {
+			out.waveGain = Min( 1.0f, sqrtf( more ) * wave.weight );
+			// it only has the low part of the sound, which tells less about the direction
+			out.dir += wave.dir * ( 0.5f * more * wave.weight );
+		}
 	}
 	out.useDir = out.dir.Normalize() > 1e-6f;
 }
@@ -963,10 +1062,97 @@ void idSoundTracer::UpdateReverb( ALuint slot, const idMat3 &listenerAxis ) {
 
 /*
 ===============
+idSoundTracer::SendWaves
+
+The low part of a source, around its own filter. OpenAL's filters can't let only low sounds through that steeply,
+so they go over an equalizer that turns everything else down and a slot that turns all of it down once more.
+===============
+*/
+bool idSoundTracer::SendWaves( ALuint source, float gain ) {
+	if ( !waveSlot && !waveFailed && gain > 0.0f ) {
+		ALCint sends = 0;
+		alcGetIntegerv( soundSystemLocal.openalDevice, ALC_MAX_AUXILIARY_SENDS, 1, &sends );
+		alGetError();
+		if ( sends >= 2 ) {
+			soundSystemLocal.alGenEffects( 1, &waveEffect );
+			soundSystemLocal.alGenAuxiliaryEffectSlots( 1, &waveSlot );
+			soundSystemLocal.alEffecti( waveEffect, AL_EFFECT_TYPE, AL_EFFECT_EQUALIZER );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_LOW_GAIN, 7.943f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_LOW_CUTOFF, 160.0f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID1_GAIN, 0.126f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID1_CENTER, 600.0f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID1_WIDTH, 1.0f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID2_GAIN, 0.126f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID2_CENTER, 1600.0f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_MID2_WIDTH, 1.0f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_HIGH_GAIN, 0.126f );
+			soundSystemLocal.alEffectf( waveEffect, AL_EQUALIZER_HIGH_CUTOFF, 4000.0f );
+			soundSystemLocal.alAuxiliaryEffectSloti( waveSlot, AL_EFFECTSLOT_EFFECT, waveEffect );
+			soundSystemLocal.alAuxiliaryEffectSlotf( waveSlot, AL_EFFECTSLOT_GAIN, 0.126f );
+		}
+		if ( sends < 2 || alGetError() != AL_NO_ERROR ) {
+			common->Warning( "Baked sound waves: this OpenAL has no second effect for them" );
+			FreeWaveEffect();
+			waveFailed = true;
+		}
+	}
+	if ( !waveSlot || gain <= 0.0f ) {
+		alSource3i( source, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 1, AL_FILTER_NULL );
+		return false;
+	}
+	SetFilter( gain, 0.0f );
+	alSource3i( source, AL_AUXILIARY_SEND_FILTER, waveSlot, 1, filter );
+	return true;
+}
+
+/*
+===============
+idSoundTracer::FreeWaveEffect
+===============
+*/
+void idSoundTracer::FreeWaveEffect( void ) {
+	if ( waveSlot ) {
+		soundSystemLocal.alAuxiliaryEffectSloti( waveSlot, AL_EFFECTSLOT_EFFECT, AL_EFFECT_NULL );
+		soundSystemLocal.alDeleteAuxiliaryEffectSlots( 1, &waveSlot );
+		waveSlot = 0;
+	}
+	if ( waveEffect ) {
+		soundSystemLocal.alDeleteEffects( 1, &waveEffect );
+		waveEffect = 0;
+	}
+}
+
+/*
+===============
+idSoundTracer::ShowWaves
+===============
+*/
+void idSoundTracer::ShowWaves( idSoundWorldLocal *world ) {
+	if ( halves[front].ready ) {
+		waves.Show( world, halves[front].scene );
+	}
+}
+
+/*
+===============
+idSoundTracer::BakeWaves
+===============
+*/
+void idSoundTracer::BakeWaves( const idSoundWorldLocal *world, bool stop ) {
+	if ( stop ) {
+		waves.StopBake();
+	} else {
+		waves.StartBake( world );
+	}
+}
+
+/*
+===============
 idSoundTracer::FreeAL
 ===============
 */
 void idSoundTracer::FreeAL( void ) {
+	FreeWaveEffect();
 	if ( filter ) {
 		soundSystemLocal.alDeleteFilters( 1, &filter );
 		filter = 0;

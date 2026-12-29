@@ -2305,6 +2305,24 @@ static void DrawAudioOptionsMenu()
 	AddDescrTooltip( "Walls and doors muffle the sounds behind them, sound bends around corners, and every room echoes by its size and materials.\nNeeds EAX/EFX reverb effects for the echoes." );
 	// End of Code Modification - Ray Traced Sound
 
+	// Code Modification - Doppler and Sound Waves
+	bool bakedWaves = cvarSystem->GetCVarBool( "s_waves" );
+	ImGui::BeginDisabled( !rayTracedSound );
+	if ( ImGui::Checkbox( "Sound waves for low sounds", &bakedWaves ) ) {
+		cvarSystem->SetCVarBool( "s_waves", bakedWaves );
+	}
+	ImGui::EndDisabled();
+	AddTooltip( "s_waves" );
+	AddDescrTooltip( "Growls, machines and explosions bend around corners like real sound waves.\nOnly in levels that were baked with the console command bakeSoundWaves, and only with ray traced sound." );
+
+	float doppler = cvarSystem->GetCVarFloat( "s_doppler" );
+	if ( ImGui::SliderFloat( "Doppler effect", &doppler, 0.0f, 5.0f, doppler > 0.0f ? "%.1f" : "Off", ImGuiSliderFlags_AlwaysClamp ) ) {
+		cvarSystem->SetCVarFloat( "s_doppler", doppler );
+	}
+	AddTooltip( "s_doppler" );
+	AddDescrTooltip( "Things that fly towards you sound higher, things that fly away sound lower. 1 is as strong as in reality." );
+	// End of Code Modification - Doppler and Sound Waves
+
 	if ( idSoundSystemLocal::useEFXReverb ) {
 		float reverbGain = idSoundSystemLocal::s_alReverbGain.GetFloat();
 		if ( ImGui::SliderFloat( "Strength of EFX Reverb Effects", &reverbGain, 0, 1,
