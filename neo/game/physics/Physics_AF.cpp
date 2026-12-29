@@ -5085,17 +5085,11 @@ void idPhysics_AF::RemoveFrameConstraints( void ) {
 
 /*
 ================
-idPhysics_AF::ApplyFriction
+idPhysics_AF::UpdateFrictionDents
 ================
 */
-void idPhysics_AF::ApplyFriction( float timeStep, float endTimeMSec ) {
-	int i;
-	float invTimeStep;
-
-	if ( af_skipFriction.GetBool() ) {
-		return;
-	}
-
+// Code Modification - Jolt Ragdolls: was the first half of ApplyFriction, both solvers need it
+void idPhysics_AF::UpdateFrictionDents( float endTimeMSec ) {
 	if ( jointFrictionDentStart < MS2SEC( endTimeMSec ) && jointFrictionDentEnd > MS2SEC( endTimeMSec ) ) {
 		float halfTime = ( jointFrictionDentEnd - jointFrictionDentStart ) * 0.5f;
 		if ( jointFrictionDentStart + halfTime > MS2SEC( endTimeMSec ) ) {
@@ -5117,6 +5111,23 @@ void idPhysics_AF::ApplyFriction( float timeStep, float endTimeMSec ) {
 	} else {
 		contactFrictionDentScale = 0.0f;
 	}
+}
+// End of Code Modification - Jolt Ragdolls
+
+/*
+================
+idPhysics_AF::ApplyFriction
+================
+*/
+void idPhysics_AF::ApplyFriction( float timeStep, float endTimeMSec ) {
+	int i;
+	float invTimeStep;
+
+	if ( af_skipFriction.GetBool() ) {
+		return;
+	}
+
+	UpdateFrictionDents( endTimeMSec );
 
 	invTimeStep = 1.0f / timeStep;
 
@@ -6372,6 +6383,13 @@ bool idPhysics_AF::Evaluate( int timeStepMSec, int endTimeMSec ) {
 		return false;
 	}
 
+	// Code Modification - Jolt Ragdolls: Jolt moved the figure this frame
+	bool joltMoved;
+	if ( JoltEvaluate( timeStep, joltMoved ) ) {
+		return joltMoved;
+	}
+	// End of Code Modification - Jolt Ragdolls
+
 	// move the af velocity into the frame of a pusher
 	AddPushVelocity( -current.pushVelocity );
 
@@ -6772,6 +6790,7 @@ idPhysics_AF::idPhysics_AF( void ) {
 	muscleDuration = 0.0f;
 	softLimits = false;
 	// End of Code Modification - Ragdoll Tension
+	joltFigure = NULL;	// Code Modification - Jolt Ragdolls
 
 #ifdef AF_TIMINGS
 	lastTimerReset = 0;
@@ -6785,6 +6804,8 @@ idPhysics_AF::~idPhysics_AF
 */
 idPhysics_AF::~idPhysics_AF( void ) {
 	int i;
+
+	JoltRelease();	// Code Modification - Jolt Ragdolls
 
 	trees.DeleteContents( true );
 

@@ -476,6 +476,7 @@ idPhysics_RigidBody::idPhysics_RigidBody( void ) {
 	isOrientated = false;
 
 	joltBody = 0;	// Code Modification - Jolt Physics
+	joltStillTime = 0.0f;	// Code Modification - Jolt Physics
 
 #ifdef RB_TIMINGS
 	lastTimerReset = 0;
@@ -1381,7 +1382,6 @@ idPhysics_RigidBody::DisableClip
 */
 void idPhysics_RigidBody::DisableClip( void ) {
 	clipModel->Disable();
-	JoltDestroyBody();	// Code Modification - Jolt Physics: not solid: the world recreates it when it is again
 }
 
 /*
@@ -1615,6 +1615,13 @@ idPhysics_RigidBody::JoltEnsureBody
 */
 bool idPhysics_RigidBody::JoltEnsureBody( void ) {
 	if ( joltBody ) {
+		// Not in DisableClip: idEntity::RunPhysics turns the clip model off and on around every Evaluate, and a
+		// body that is gone by then would leave the game's own solver at work.
+		if ( !clipModel->IsEnabled() ) {
+			JoltDestroyBody();
+			return false;
+		}
+		JoltPushRules();
 		return true;
 	}
 	if ( !gameJolt.IsActive() || hasMaster || clipModel == NULL || !clipModel->IsTraceModel() || self == NULL ) {
@@ -1638,8 +1645,6 @@ bool idPhysics_RigidBody::JoltEnsureBody( void ) {
 	// the game's linear and angular friction damp momentum per second, as Jolt's damping does
 	desc.linearDamping = linearFriction;
 	desc.angularDamping = angularFriction;
-	float worldGravity = gameLocal.GetGravity().Length();
-	desc.gravityFactor = worldGravity > 0.0f ? gravityVector.Length() / worldGravity : 1.0f;
 	desc.userData = idJoltWorld::EntityUserData( self );
 	desc.startAwake = current.atRest < 0;
 	// small or debris bodies sweep, so they don't tunnel through thin walls
@@ -1658,7 +1663,21 @@ bool idPhysics_RigidBody::JoltEnsureBody( void ) {
 	gameJolt.Service()->SetBodyReportsContacts( joltBody, true );
 	gameJolt.Register( this, joltBody );
 	joltContacts.Clear();
+	joltGravity = gameLocal.GetGravity();
+	joltStillTime = 0.0f;
+	JoltPushRules();
 	return true;
+}
+
+// what it collides with and what pulls it, both may change at any time
+void idPhysics_RigidBody::JoltPushRules( void ) {
+	idPhysicsService *ps = gameJolt.Service();
+	const idEntity *master = self->GetTeamMaster();
+	ps->SetBodyFilter( joltBody, ( master ? master->entityNumber : self->entityNumber ) + 1, clipModel->GetContents(), clipMask, false );
+	if ( joltGravity != gravityVector ) {
+		joltGravity = gravityVector;
+		ps->SetBodyGravity( joltBody, gravityVector.ToFloatPtr() );
+	}
 }
 
 void idPhysics_RigidBody::JoltDestroyBody( void ) {
@@ -1750,7 +1769,7 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 	idVec3 angular( st.angularVelocity[0], st.angularVelocity[1], st.angularVelocity[2] );
 	current.i.linearMomentum = linear * mass;
 	// the inverse of GetAngularVelocity, so it returns Jolt's angular velocity
-	current.i.angularMomentum = ( current.i.orientation.Transpose() * inverseInertiaTensor.Inverse() * current.i.orientation ) * angular;
+	current.i.angularMomentum = ( current.i.orientation.Transpose() * inertiaTensor * current.i.orientation ) * angular;
 	current.lastTimeStep = timeStep;
 	current.externalForce.Zero();
 	current.externalTorque.Zero();
@@ -1782,12 +1801,8 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 			cameToRest = true;
 		}
 		// entities Jolt doesn't simulate (actors, movers) feel the hit like with the game's solver
-		if ( other && other != self && other->entityNumber != ENTITYNUM_WORLD ) {
-			idPhysics *op = other->GetPhysics();
-			bool simulatedHere = op && op->IsType( idPhysics_RigidBody::Type ) && static_cast<idPhysics_RigidBody *>( op )->JoltBody() != 0;
-			if ( !simulatedHere && !other->IsAtRest() ) {
-				other->ApplyImpulse( self, 0, collision.c.point, collision.c.normal * ( -c.speed * mass * ( 1.0f + bouncyness ) ) );
-			}
+		if ( other && other != self && other->entityNumber != ENTITYNUM_WORLD && !idJoltWorld::IsSimulated( other ) ) {
+			other->ApplyImpulse( self, 0, collision.c.point, collision.c.normal * ( -c.speed * mass * ( 1.0f + bouncyness ) ) );
 		}
 	}
 	joltContacts.Clear();
@@ -1795,9 +1810,14 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 	if ( !noContact ) {
 		EvaluateContacts();
 	}
-	if ( cameToRest || !st.awake ) {
+	// Jolt lets it sleep only together with everything it touches, and a resting ragdoll that is held in place
+	// (idPhysics_AF::JoltAfterStep) never counts as asleep there
+	const float speed = linear.Length() + angular.Length() * clipModel->GetBounds().GetRadius();
+	joltStillTime = speed < 1.0f ? joltStillTime + timeStep : 0.0f;
+	if ( cameToRest || !st.awake || joltStillTime > 0.5f ) {
+		joltStillTime = 0.0f;
 		Rest();
-	} else {
+	} else if ( speed > JOLT_WAKE_SPEED ) {
 		ActivateContactEntities();
 	}
 

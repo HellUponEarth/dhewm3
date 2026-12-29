@@ -2558,6 +2558,8 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_crawlSpeed", "Crawling Speed", OT_FLOAT, 5.0f, 200.0f ),
 	CVarOption( "g_procAnimStagger", "Hits Push Monsters Off Balance (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
 	CVarOption( "g_strideWarp", "Steps Match the Speed (no sliding feet)", OT_BOOL ),
+	CVarOption( "g_physicsJolt", "Jolt Physics for Loose Objects (from the next level load)", OT_BOOL ),
+	CVarOption( "g_physicsJoltRagdolls", "Jolt Physics for Falling Bodies Too", OT_BOOL ),
 	CVarOption( "g_ragdollTension", "Muscle Tension of the Dying (0 = limp at once)", OT_FLOAT, 0.0f, 3.0f ),
 	CVarOption( "g_slowDeath", "Enemies That Die Slowly (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "g_slowDeathTime", "Seconds a Slow Death Takes", OT_FLOAT, 1.0f, 30.0f ),

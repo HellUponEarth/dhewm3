@@ -33,6 +33,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "Moveable.h"
 #include "Game_local.h"
 
+#include "physics/JoltWorld.h"			// Code Modification - Jolt Ragdolls
+#include "physics/Physics_Parametric.h"	// Code Modification - Jolt Ragdolls
 #include "physics/Push.h"
 
 /*
@@ -1002,6 +1004,13 @@ int idPush::DiscardEntities( idEntity *entityList[], int numEntities, int flags,
 		if ( !check->GetPhysics()->IsPushable() ) {
 			continue;
 		}
+
+		// Code Modification - Jolt Ragdolls: Jolt pushes those out of the way of movers. Its bodies touch each other
+		// more closely than the clip models may, so moving them here would block nearly every lift and door.
+		if ( pusher->GetPhysics()->IsType( idPhysics_Parametric::Type ) && idJoltWorld::IsSimulated( check ) ) {
+			continue;
+		}
+		// End of Code Modification - Jolt Ragdolls
 
 		// if the entity doesn't clip with this pusher
 		if ( !( check->GetPhysics()->GetClipMask() & pusher->GetPhysics()->GetContents() ) ) {
