@@ -56,6 +56,9 @@ starts at a listening point, because sound takes the same way back. There is one
 wherever a player can stand. For every cubic meter within 30 m the file holds how loud the pulse arrived compared to
 a place in plain sight, how long its way was and where it came from.
 
+On headphones and two speakers the waves play equally loud in both ears, as waves that long do in reality. The rest
+of the sound tells the direction.
+
 `s_showWaves 1` shows it: every sound spreads through the level as a cloud of dots, in slow motion
 (`s_showWavesSpeed`, meters per second; 343 is real). Red is loud, then yellow, green and blue, 10 dB apart.
 `s_showWaves 2` also draws lines along the way of every sound you hear.

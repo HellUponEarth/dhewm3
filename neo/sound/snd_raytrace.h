@@ -201,6 +201,8 @@ private:
 	float					lastEffect[16];
 	ALuint					waveSlot;
 	ALuint					waveEffect;
+	ALuint					waveCenterSlot;		// waveSlot plays into this one, 0 = straight to the speakers
+	ALuint					waveCenterEffect;
 	bool					waveFailed;
 };
 
