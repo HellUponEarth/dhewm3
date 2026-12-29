@@ -57,7 +57,7 @@ async function load(){
 function search(){
 	const words=$('q').value.toLowerCase().split(/\s+/).filter(Boolean)
 	const same=words.map(w=>head.topics.filter(t=>t.includes(w)).flat().filter(o=>o!==w))
-	const base=head.kinds.map(k=>k==='class'?3:/function|method/.test(k)?1:0)
+	const base=head.kinds.map(k=>k==='class'?6:/function|method/.test(k)?1:0)
 	const perKind=head.kinds.map(()=>0),perWho=[0,0];hits=[]
 	rows.forEach((r,i)=>{
 		const[code,rest]=low[i];let score=base[r[0]]

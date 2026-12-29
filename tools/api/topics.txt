@@ -1,5 +1,5 @@
 # Words that mean about the same, one group per line. A search for one of them finds the others too.
-glass window pane shatter fracture brittle shard crack
+glass pane shatter fracture brittle shard crack
 debris gib piece chunk fragment
 destroy destruct break smash explode burst
 door gate mover lift elevator

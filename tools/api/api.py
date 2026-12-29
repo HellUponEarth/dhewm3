@@ -379,7 +379,7 @@ def Find( words, limit ):
 						break
 				else:
 					# a class is what to extend, so those first
-					score += 3 if line.startswith( '- class' ) else line.startswith( ( '- function', '- method', '- shader' ) )
+					score += 6 if line.startswith( '- class' ) else line.startswith( ( '- function', '- method', '- shader' ) )
 					hits.append( ( -score, len( code ), file, line[2:].strip() ) )
 	hits.sort()
 	for _, _, file, line in hits[:limit]:
