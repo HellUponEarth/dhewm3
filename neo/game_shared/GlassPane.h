@@ -112,6 +112,7 @@ private:
 	idList<fallingPiece_t *>	falling;
 	idBounds					bounds;
 	idRandom2					random;
+	int							soundTime;			// of the last crash of glass
 	bool						standing;			// our collision models have replaced the ones of the owner
 	bool						active;
 	bool						changed;

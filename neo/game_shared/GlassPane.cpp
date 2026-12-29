@@ -42,6 +42,7 @@ idGlassPane::idGlassPane
 */
 idGlassPane::idGlassPane( void ) {
 	self = NULL;
+	soundTime = gameLocal.time;
 	physicsObj = NULL;
 	bounds.Clear();
 	standing = false;
@@ -226,9 +227,9 @@ void idGlassPane::AddHit( const idVec3 &point, const idVec3 &dir, const float ra
 
 	// One blow can arrive twice, as the collision and as the push of the damage. And when more
 	// comes in than we can work off, blows close to each other become one
-	const float near = ( hits.Num() >= MAX_WAITING_HITS ) ? idMath::INFINITY : 1.0f;
+	const float reach = ( hits.Num() >= MAX_WAITING_HITS ) ? idMath::INFINITY : 1.0f;
 	int best = -1;
-	float bestDist = near;
+	float bestDist = reach;
 	for ( int i = 0; i < hits.Num(); i++ ) {
 		const float dist = ( hits[i].point - hit.point ).Length();
 		if ( hits[i].plane == hit.plane && dist < bestDist ) {
@@ -723,6 +724,11 @@ bool idGlassPane::Think( void ) {
 				}
 				if ( next == hits.Num() ) {
 					break;
+				}
+				// the first blow was heard already, and one explosion is one sound
+				if ( gameLocal.time > soundTime + 100 ) {
+					soundTime = gameLocal.time;
+					self->StartSound( "snd_shatter", SND_CHANNEL_ANY, 0, false, NULL );
 				}
 				const glassHit_t &hit = hits[next];
 				plane.maxSpeed = hit.maxSpeed;
