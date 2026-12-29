@@ -132,6 +132,11 @@ idCVar com_enableDebuggerServer( "com_enableDebuggerServer", "0", CVAR_BOOL | CV
 idCVar com_dbgClientAdr( "com_dbgClientAdr", "localhost", CVAR_SYSTEM | CVAR_ARCHIVE, "debuggerApp client address" );
 idCVar com_dbgServerAdr( "com_dbgServerAdr", "localhost", CVAR_SYSTEM | CVAR_ARCHIVE, "debugger server address" );
 
+// Code Modification - Gore Levels
+static idCVar com_goreVersion( "com_goreVersion", "0", CVAR_INTEGER | CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_NOCHEAT,
+	"internal: version of the gore levels this config was moved to" );
+// End of Code Modification - Gore Levels
+
 idCVar com_product_lang_ext( "com_product_lang_ext", "1", CVAR_INTEGER | CVAR_SYSTEM | CVAR_ARCHIVE, "Extension to use when creating language files." );
 
 // in the high-fps branch, the next three values will be set based on com_gameHz
@@ -3606,6 +3611,18 @@ void idCommonLocal::InitGame( void ) {
 	const bool launcherGraphics = Com_ApplyLauncherGraphics();
 	// End of Code Modification - Launcher Graphics
 
+	// Code Modification - Gore Levels: Configs hold the former default, which would be 4X now, so they start at Standard
+	// once. Whoever turned the gore off keeps it off. It has to come before Original Doom 3, which hides the saved value.
+	const bool moveGore = com_goreVersion.GetInteger() < 1;
+	if ( moveGore ) {
+		if ( cvarSystem->GetCVarInteger( "g_gore" ) > 1 ) {
+			cvarSystem->SetCVarInteger( "g_gore", 1 );
+			common->Printf( "Gore starts at Standard now (g_gore 1), see Gore Amount in the Game options\n" );
+		}
+		com_goreVersion.SetInteger( 1 );
+	}
+	// End of Code Modification - Gore Levels
+
 	Com_ApplyOriginalDoom3(); // Code Modification - Original Doom 3: after the configs, before the command line
 
 	// re-override anything from the config files with command line args
@@ -3620,6 +3637,12 @@ void idCommonLocal::InitGame( void ) {
 		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
 	}
 	// End of Code Modification - Launcher Graphics
+
+	// Code Modification - Gore Levels: write it down, or a level picked later would be replaced at the next start
+	if ( moveGore ) {
+		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
+	}
+	// End of Code Modification - Gore Levels
 
 	// init the user command input code
 	usercmdGen->Init();

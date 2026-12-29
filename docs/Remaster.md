@@ -10,8 +10,8 @@
 > removed tool and are kept only for reference.
 
 Every feature here is off by default (the default cvars play and look like the original release),
-except the gore: since 2026-12-23 heavy gore is on by default in the standard game (`g_gore` 3,
-wall runs, ceiling drips, dismemberment, limb damage, red mist, kept corpses, headshots kill humans). Nothing in this repository contains id Software game data; tools that derive
+except the gore: it is on by default at its Standard level (`g_gore` 1, with wall runs, ceiling drips, wounds that tear,
+kept corpses, headshots that kill humans). Nothing in this repository contains id Software game data; tools that derive
 files from the game work on your own copy and write into a separate folder that is for your
 own use only.
 
@@ -23,7 +23,7 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 
 | cvar | default | meaning |
 |---|---|---|
-| `g_gore` | 3 | Gore Amount slider in the Game options, one setting for all of the gore: 0 = off (original), 1 = Standard, 2 = 2X, 3 = 4X, 4 = 8X, 5 = 16X. Blood counts scale with the amount, lengths and pool sizes with its square root; budgets grow up to 4x |
+| `g_gore` | 1 | Gore Amount slider in the Game options, one setting for all of the gore: 0 = off (original), 1 = Standard, 2 = 2X, 3 = 4X, 4 = 8X, 5 = 16X. Blood counts scale with the amount, lengths and pool sizes with its square root; budgets grow up to 4x. A higher value saved before the levels existed goes back to 1 once (`com_goreVersion`) |
 
 What a level does to a body is one row of `neo/game_shared/GoreLevel.cpp`. Standard is a calm look of its own, 16X is the
 gore as it was before there were levels (every factor 1), and the `g_tear*` settings below still work on top. An Imp, close up:

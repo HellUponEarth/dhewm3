@@ -27,7 +27,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // Code Modification - Gore: see Gore.h
 
 // one setting for blood, wounds, guts and organs, see GoreLevel.h
-static idCVar g_gore( "g_gore", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+static idCVar g_gore( "g_gore", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"how much gore there is, blood, wounds and guts: 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x", 0, 5 );
 
 static idCVar g_bloodKinds( "g_bloodKinds", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
