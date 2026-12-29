@@ -41,6 +41,12 @@ void	VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 // spark emitter of the world): the particle model then skips its quads
 bool	VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const struct renderEntity_s *ent, const struct renderView_s *view );
 // End of Code Modification - Vulkan Renderer Particles
+// the light that flying sparks cast (vk_spark_lights.cpp): how many particles of a stage share one light, 0 when it has no
+// sparks; a live particle of such a stage; a particle of the game's smoke; the main view after its models are made
+int		VK_SparkLights_BeginStage( const idParticleStage *stage, const struct renderEntity_s *ent );
+void	VK_SparkLights_AddParticle( int stride, const idParticleStage *stage, int stageNum, const particleGen_t *g, int cycle );
+void	VK_SparkLights_AddSmoke( const idParticleStage *stage, const particleGen_t *g );
+void	VK_SparkLights_FrontEnd( const struct viewDef_s *view );
 // Code Modification - Volumetric Gas (vk_gas_effects.cpp): the main view before its models are made;
 // what becomes of a stage of a particle model in this view, and its finished quads; the same for a particle of the game's
 // smoke; a level is loaded
@@ -58,6 +64,10 @@ void	VK_Fluid_FrontEnd( void );	// Code Modification - GPU Blood Fluid: which bl
 inline int VK_Particles_BeginSurface( const struct srfTriangles_s *, const idParticleStage *, const struct renderEntity_s * ) { return -1; }
 inline void VK_Particles_AddParticle( int, const idParticleStage *, const particleGen_t *, int, int ) {}
 inline bool VK_Sparks_ReplaceStage( const idParticleStage *, int, const struct renderEntity_s *, const struct renderView_s * ) { return false; }	// Code Modification - Vulkan Renderer Particles
+inline int VK_SparkLights_BeginStage( const idParticleStage *, const struct renderEntity_s * ) { return 0; }
+inline void VK_SparkLights_AddParticle( int, const idParticleStage *, int, const particleGen_t *, int ) {}
+inline void VK_SparkLights_AddSmoke( const idParticleStage *, const particleGen_t * ) {}
+inline void VK_SparkLights_FrontEnd( const struct viewDef_s * ) {}
 // Code Modification - Volumetric Gas
 inline void VK_Gas_FrontEnd( const struct viewDef_s * ) {}
 inline int VK_Gas_Stage( int, const struct renderEntity_s *, const struct viewDef_s * ) { return VK_GAS_STAGE_SPRITES; }

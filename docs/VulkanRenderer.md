@@ -139,6 +139,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkProjectileLightShadows` | `0` | Ray traced shadows for projectile lights (plasma bolts, rockets) that the game marks with light shaderParm 11 = 1, even though their materials say noshadows. Costs one shadow ray per lit pixel inside each such light, not yet measured. The d3remaster mod turns it on. |
 | (decal materials) | | Lit decals and overlays (diffusemap/specularmap stages, sort decal + polygonOffset) are blended into the G-buffer. A decal material with `pbrParms <roughness> <metalness>` also replaces the surface's roughness under it, so wet blood can look glossy in reflections; without pbrParms the surface keeps its own. |
 | `r_vkSparkFlash` / `r_vkSparkFlashRadius` / `r_vkSparkLightTime` | `0.9` / `140` / `0.18` | Brightness, radius and fade time of the flash each burst lights its surroundings with (ray traced shadows; 0 = none). |
+| `r_vkSparkGlow` | `1` | Brightness of the orange light that flying sparks cast on the walls, doors and floors they pass and bounce off (ray traced shadows). `0` = none, and nothing is collected or traced for it. |
+| `r_vkSparkGlowRadius` / `r_vkSparkGlowLights` | `110` / `16` | How far that light reaches (units), and the most such lights in one picture, the brightest and nearest first. |
 | `r_vkReflections` | `1` | Reflections (indirect specular): screen space, ray traced on smooth surfaces, reflection probes. Needs `r_vkGI`. |
 | `r_vkReflIntensity` / `r_vkReflResolution` | `1` / `2` | Scale of the reflections; pixels per reflection ray in x and y (`1` every pixel, `2` a quarter of them). |
 | `r_vkSSR` / `r_vkSSRRoughness` | `1` / `0.6` | Screen space reflections first, on surfaces up to this roughness. |
@@ -604,6 +606,14 @@ ballistic); collisions don't change a particle's fade or size.
   and one-shot effects (bullet impacts) keep their CPU particles and their GPU collisions. Cost: one thread
   per live spark with `r_vkSparkSteps` ray segments for its head and its tail, one draw, and one shadowed
   light per burst for a fraction of a second.
+* **Light of flying sparks** (`r_vkSparkGlow`, `vk_spark_lights.cpp`): Doom 3 lights a broken panel's sparks with
+  one lamp at the panel for half a second, while they fly for more than a second and land elsewhere. Up to six
+  sparks of each effect (one in twelve), its leaders, now carry a small shadowed light until they have cooled down.
+  It covers the sparks of particle models (panels, doors, bullets that ricochet), of the game's smoke (bullets on
+  armour) and the GPU sparks. The GPU bounces the visible sparks, so a leader is flown a second time on the CPU, one
+  trace per frame; dense models are traced as their box. Leaders close together share a light. Not lit: slow drips,
+  fire sparks, blue and green sparks, view weapons, mirrors. Cost only while sparks fly: about 15 to 30% longer
+  frames on a software GPU with one door's sparks filling the view; not measured on a real card.
 * **Particle lights**: the ember and spark lights join the view's light list after the level's lights
   (within `r_vkMaxLights`) as Doom 3 point lights (generated `_vkPointDisc` projection and `_vkPointFalloff`
   images), so the deferred and forward lighting, the light grid, the GI and the lit smoke all see them.

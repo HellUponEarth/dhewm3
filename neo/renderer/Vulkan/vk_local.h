@@ -1170,6 +1170,25 @@ void					VK_Sparks_Shutdown( void );
 void					VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass );
 void					VK_Sparks_Draw( void );
 void					VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out );
+
+// Lights of flying sparks (vk_spark_lights.cpp). A leader is a spark that carries a light for itself and its
+// neighbors: a particle of a stage, or a spark of vk_sparks.cpp (no stage) launched from origin with velocity.
+typedef struct {
+	uint64_t				key;		// the same in every frame of its flight
+	const idParticleStage *	stage;
+	particleGen_t			gen;
+	idVec3					origin;		// launch, or the entity of the stage
+	idMat3					axis;
+	idVec3					velocity;
+	idVec3					accel;
+	float					age;		// seconds
+	float					life;
+	int						sparks;		// that it stands for
+} vkSparkLeader_t;
+bool					VK_SparkLights_Wanted( void );
+void					VK_SparkLights_AddLeader( const vkSparkLeader_t &leader );
+void					VK_SparkLights_Lights( std::vector<vkParticleLight_t> &out );
+void					VK_Sparks_AddLeaders( void );
 // End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
 // Code Modification - Volumetric Gas /////////////////////////////////////////////////////////////////
