@@ -93,6 +93,7 @@ static const int	MAX_PELLET_HOLES = 28;		// single pellets leave the rest for wh
 static const float	BULLET_DAMAGE	= 30.0f;	// a single hit that does more is no bullet
 static const int	BULLET_TIME		= 120;		// ms between the meshes a body gets for its bullet holes: a chaingun would ask for one every frame
 static const int	APART_PELLETS	= 8;		// of the 20 of the super shotgun
+static const float	MAX_EXIT		= 72.0f;	// a shot doesn't come out of a thicker body
 static const int	MAX_THROUGH		= 3;		// holes right through a torso, then it gives way
 static const float	LOOSE_SHARE		= 0.55f;	// of the damage that tears the flesh off: now it hangs loose
 static const int	BLAST_TIME		= 50;		// ms in which the pellets of one shot arrive
@@ -124,6 +125,7 @@ idModelCarver *idTearManager::Carver( void ) {
 idTearManager::idTearManager( void ) {
 	ignoreHits = false;
 	warned = false;
+	lastExit.time = -1;		// Code Modification - Exit Wounds
 	kind = testKind = WOUND_BULLET;
 	// Code Modification - Deep Cuts
 	mouseCuts = false;
@@ -140,6 +142,7 @@ idTearManager::idTearManager( void ) {
 
 void idTearManager::Clear( void ) {
 	CancelTasks( NULL );
+	lastExit.time = -1;		// Code Modification - Exit Wounds
 	hits.Clear();
 	bodies.Clear();
 	flesh.Clear();
@@ -672,6 +675,46 @@ bool idTearManager::TraceHit( idAnimatedEntity *ent, const idVec3 &start, const 
 	hit.localDir = dir * axis.Transpose();
 	return true;
 }
+
+// Code Modification - Exit Wounds
+bool idTearManager::GoesThrough( const idDict &damageDef ) {
+	return IsShotgun( damageDef ) || ( KindOf( damageDef, WOUND_BULLET ) == WOUND_BULLET && damageDef.GetFloat( "damage", "20" ) <= BULLET_DAMAGE );
+}
+
+/*
+================
+idTearManager::FindExit
+
+Looks back at the shot from farther and farther behind the skin. From inside a body the trace sees no skin at all, so the
+first that is seen is where the shot comes out: of the arm that was hit, not of the chest behind it.
+================
+*/
+bool idTearManager::FindExit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &dir, jointHandle_t &exitJoint, idVec3 &exitPoint ) {
+	if ( lastExit.time != gameLocal.time || lastExit.entityNum != ent->entityNumber || !lastExit.start.Compare( start, 0.1f ) || !lastExit.dir.Compare( dir, 0.01f ) ) {
+		lastExit.time = gameLocal.time;
+		lastExit.entityNum = ent->entityNumber;
+		lastExit.start = start;
+		lastExit.dir = dir;
+		lastExit.found = false;
+		idVec3 way = dir;
+		if ( way.Normalize() > 0.001f && ent->GetRenderEntity()->hModel && ent->GetRenderEntity()->joints ) {
+			for ( float dist = 2.5f; dist < MAX_EXIT && !lastExit.found; dist = dist * 1.25f + 0.5f ) {
+				tearHit_t skin;
+				idVec3 origin;
+				idMat3 axis;
+				if ( TraceHit( ent, start + way * dist, start + way * 0.5f, skin ) && JointFrame( ent, skin.joint, origin, axis ) ) {
+					lastExit.found = true;
+					lastExit.joint = skin.joint;
+					lastExit.point = origin + skin.localOrigin * axis;
+				}
+			}
+		}
+	}
+	exitJoint = lastExit.joint;
+	exitPoint = lastExit.point;
+	return lastExit.found;
+}
+// End of Code Modification - Exit Wounds
 
 /*
 ================

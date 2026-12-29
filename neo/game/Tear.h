@@ -105,6 +105,12 @@ public:
 	static int			KindOf( const idDict &damageDef, int other = WOUND_BULLET );
 	// only a rocket and the super shotgun are strong enough to leave nothing but pieces of a body
 	static bool			BlowsApart( const idDict *damageDef );
+	// Code Modification - Exit Wounds: where a shot into the skin at start leaves the body again, world space. The hole
+	// ( ProcessBullets, GoThrough ) and the blood both ask here, so they are in the same place.
+	// Only bullets and pellets do, the others stop in the body: ask GoesThrough first.
+	static bool			GoesThrough( const idDict &damageDef );
+	bool				FindExit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &dir, jointHandle_t &exitJoint, idVec3 &exitPoint );
+	// End of Code Modification - Exit Wounds
 	static bool			WillBurst( const idEntity *ent, const idDict *damageDef );
 	// tearWeapon: the kind for the tests that follow
 	bool				TestKind( const char *name );
@@ -120,6 +126,17 @@ public:
 	bool				ignoreHits;
 
 private:
+	// Code Modification - Exit Wounds: the last answer of FindExit, the blood and the hole ask for the same shot
+	struct {
+		int				entityNum;
+		int				time;
+		idVec3			start;
+		idVec3			dir;
+		bool			found;
+		jointHandle_t	joint;
+		idVec3			point;
+	} lastExit;
+	// End of Code Modification - Exit Wounds
 	typedef struct tearHit_s {
 		idEntityPtr<idEntity> ent;
 		jointHandle_t	joint;
