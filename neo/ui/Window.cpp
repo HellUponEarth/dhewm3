@@ -2803,6 +2803,15 @@ bool idWindow::Parse( idParser *src, bool rebuild) {
 		EvalRegs(-1, true);
 	}
 
+	// Code Modification - No MSAA: only now is the size of this window known, which tells a menu row from a page
+	for ( int i = 0; i < children.Num(); i++ ) {
+		idChoiceWindow *choice = dynamic_cast<idChoiceWindow *>( children[i] );
+		if ( choice ) {
+			choice->HideUnusedSetting();
+		}
+	}
+	// End of Code Modification - No MSAA
+
 	SetupFromState();
 	PostParse();
 
