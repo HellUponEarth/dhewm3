@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -59,6 +48,8 @@ static idCVar g_healthStationNeedsPDA( "g_healthStationNeedsPDA", "0", CVAR_GAME
 	"health stations stay offline until a PDA of the level was picked up (levels without a PDA are unaffected)" );
 static idCVar g_bossHealthScale( "g_bossHealthScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"health of the bosses (monster_boss_*; 1 = original)", 0.25f, 8.0f );
+static idCVar g_monsterHealthScale( "g_monsterHealthScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"health of all monsters except the bosses (1 = original), for monsters that appear from now on", 0.1f, 10.0f );
 
 // the world's spawn arg with the level's PDA names: kept in a spawn arg so it is saved, because
 // the PDA items themselves are gone once picked up
@@ -309,15 +300,27 @@ bool idRemasterExplore::HealthStationPowered( idPlayer *player ) {
 
 /*
 ================
-idRemasterExplore::ScaleBossHealth
+idRemasterExplore::ScaleMonsterHealth
 ================
 */
-void idRemasterExplore::ScaleBossHealth( idAI *ai ) {
-	if ( !ExploreActive() || ai == NULL || g_bossHealthScale.GetFloat() == 1.0f ) {
+void idRemasterExplore::ScaleMonsterHealth( idAI *ai ) {
+	if ( !ExploreActive() || ai == NULL ) {
 		return;
 	}
-	if ( idStr::Icmpn( ai->spawnArgs.GetString( "classname" ), "monster_boss", 12 ) ) {
+	if ( idStr::Icmpn( ai->spawnArgs.GetString( "classname" ), "monster_boss", 12 ) == 0 ) {
+		if ( g_bossHealthScale.GetFloat() != 1.0f ) {
+			ai->health = ScaleAmount( ai->health, g_bossHealthScale.GetFloat() );
+		}
 		return;
 	}
-	ai->health = ScaleAmount( ai->health, g_bossHealthScale.GetFloat() );
+	const float scale = g_monsterHealthScale.GetFloat();
+	if ( scale == 1.0f || ai->team == 0 ) {		// team 0: marines, scientists and sentry bots
+		return;
+	}
+	ai->health = Max( 1, ScaleAmount( ai->health, scale ) );
+	// tearing, bleeding and limping go by a share of the health in the spawn args
+	ai->spawnArgs.SetInt( "health", ai->health );
+	if ( ai->spawnArgs.FindKey( "tear_health" ) ) {
+		ai->spawnArgs.SetFloat( "tear_health", ai->spawnArgs.GetFloat( "tear_health" ) * scale );
+	}
 }

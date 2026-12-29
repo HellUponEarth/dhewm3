@@ -163,10 +163,6 @@ bool GLimp_Init(glimpParms_t parms) {
 		flags |= SDL_WINDOW_RESIZABLE;
 	}
 
-	// the renderer resolves MSAA itself (temporal anti-aliasing), the swapchain is never multisampled
-	parms.multiSamples = 0;
-	r_multiSamples.SetInteger( 0 );
-
 	{
 		if ( parms.fullScreen && parms.fullScreenDesktop ) {
 			common->Printf( "Will create a pseudo-fullscreen window at the current desktop resolution\n" );
@@ -420,11 +416,6 @@ bool GLimp_SetScreenParms(glimpParms_t parms) {
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	glimpParms_t curState = GLimp_GetCurState();
 
-	if( parms.multiSamples != -1 && parms.multiSamples != curState.multiSamples ) {
-		// if MSAA settings have changed, we really need a vid_restart
-		return false;
-	}
-
 	bool wantFullscreenDesktop = parms.fullScreen && parms.fullScreenDesktop;
 
 	// TODO: parms.displayHz ?
@@ -621,7 +612,6 @@ glimpParms_t GLimp_GetCurState()
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	My_SDL_WindowFlags winFlags = SDL_GetWindowFlags( window );
 	ret.fullScreen = (winFlags & SDL_WINDOW_FULLSCREEN) != 0;
-	int curMultiSamples = 0;	// Code Modification - Vulkan Renderer: the swapchain is never multisampled
 
   #if SDL_VERSION_ATLEAST(3, 0, 0)
 	if (ret.fullScreen) {
@@ -649,8 +639,6 @@ glimpParms_t GLimp_GetCurState()
 		}
 	}
   #endif
-
-	ret.multiSamples = curMultiSamples;
 
 	if ( ret.width == 0 && ret.height == 0 ) { // windowed mode, fullscreen-desktop mode or SDL_GetWindowDisplayMode() failed
 		SDL_GetWindowSize( window, &ret.width, &ret.height );

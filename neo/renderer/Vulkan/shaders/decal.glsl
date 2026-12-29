@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // shared by decal.vert and decal.frag. Lit decals (blood,
 // scorch marks, bullet holes) are drawn as their geometry into three accumulation targets (premultiplied
 // albedo, normal and specular with their coverage), which the G-buffer update pass blends into the

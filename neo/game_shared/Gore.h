@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -52,11 +41,15 @@ public:
 	// drops all running effects (map start / shutdown, savegame load)
 	void				Clear( void );
 
+	// while a level loads: every picture a fight leaves behind
+	void				Precache( void ) const;
+
 	// once per game frame
 	void				Think( void );
 
 	// a damage effect on a surface with red blood ( idAnimatedEntity::AddLocalDamageEffect )
-	void				WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir );
+	// damageDef: of the weapon, to know whether the shot comes out on the other side; NULL = it doesn't
+	void				WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir, const idDict *damageDef = NULL );
 	// a body burst, or came apart in an explosion ( idAFEntity_Gibbable::Gib, idTearManager::TearApart )
 	void				GibBurst( idEntity *ent, const idVec3 &dir, const idDict &damageDef );
 	// a piece of a body bleeds while it flies, bounces and slides
@@ -78,6 +71,8 @@ public:
 
 	// what the 3D blood leaves behind ( idBloodFluid )
 	void				FluidStain( const idVec3 &pos, const idVec3 &normal, float size, bloodKind_t kind );
+	// a wound soaks what is around it, and its blood runs down the skin and the clothes. out: away from the body
+	void				BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3 &out, float flow, bloodKind_t kind );
 	void				FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir, bloodKind_t kind );
 
 private:
@@ -93,13 +88,38 @@ private:
 		int				nextTime;
 	} goreRun_t;
 
+	// A drop that runs down a body. It follows the skin in short steps and leaves a thin soaked trail, made of a few straight
+	// pieces: the last one grows until the way bends. All is kept in the space of the joint that moves the skin there, so
+	// it goes on while the body walks or falls.
+	typedef struct {
+		idEntityPtr<idEntity> ent;
+		jointHandle_t	joint;
+		idVec3			pos;
+		idVec3			normal;		// out of the body
+		idVec3			start;		// of the last piece
+		int				piece;		// ids of the last piece and the drop, see idRenderWorld::ProjectSkinOverlay()
+		int				bead;
+		float			width;
+		float			left;		// units still to go
+		float			total;
+		float			speed;		// units per second at first
+		bloodKind_t		kind;
+		int				nextTime;
+	} goreTrail_t;
+
 	idRandom			rnd;
 	int					decalsThisFrame;
-	idList<goreRun_t>	runs;
+	idList<goreRun_t>	runs;		// g_bodyBlood 0
+	idList<goreTrail_t>	trails;
+	int					lastSkinId;
+	int					lastEntryTime;	// of the last shot that went through a body
 
 	float				CeilingReachSpeed( const idVec3 &origin, float minSpeed );
 	bool				BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length, bloodKind_t kind );
 	void				ThinkRuns( void );
+	bool				AddBodyTrail( idEntity *ent, const idVec3 &from, const idVec3 &to, float width, float length, int delay, bloodKind_t kind );
+	bool				StepTrail( goreTrail_t &trail );
+	void				ThinkTrails( void );
 };
 
 extern idGoreManager	goreManager;

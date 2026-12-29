@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // the body of a window (r_vkGlassDetail): what is behind the pane, bent by the
 // glass and blurred where it is frosted, and the dirt on it, lit by the light that reaches the pane from both sides.
 // Everything is laid out in object space units (about 2.5 cm), so it sticks to a moving door.
@@ -171,7 +173,7 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bo
 	}
 	gloss = ( 1.0 - 0.85 * dirt ) * ( 1.0 - 0.7 * haze ) * ( 1.0 - 0.8 * frost );
 	if ( ( glass.options.y & GLASS_MASKED ) != 0u ) {
-		gloss *= textureLod( sampler2D( behindGlass, samplers[TRILINEAR_CLAMP] ), gl_FragCoord.xy * glass.sceneOffset.zw, 0.0 ).a;
+		gloss *= max( textureLod( sampler2D( behindGlass, samplers[TRILINEAR_CLAMP] ), gl_FragCoord.xy * glass.sceneOffset.zw, 0.0 ).a, glass.shine.w );
 	}
 	return color;
 }

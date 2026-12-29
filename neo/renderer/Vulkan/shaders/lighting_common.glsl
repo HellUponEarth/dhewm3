@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // what the lighting passes share: the light list (one entry
 // per light stage, see vkGpuLight_t in vk_local.h), the lighting constants and the reconstruction of
 // a pixel's world position from its view distance.
@@ -12,7 +14,7 @@ struct Light {
 	vec4	projectQ;
 	vec4	falloff;			// s of the falloff image (t = 0.5)
 	vec4	origin;				// xyz: globalLightOrigin, w: radius of the lamp for soft shadows
-	vec4	color;				// rgb: stage color * r_lightScale
+	vec4	color;				// rgb: stage color * r_lightScale, w: shafts, what the air scatters of this light on top of the fog, per unit
 	uint	projectionTexture;	// bindless slot | sampler << 24
 	uint	falloffTexture;
 	uint	flags;				// LIGHT_*
@@ -51,6 +53,7 @@ const uint LIGHT_PARALLEL		= 8u;
 // the light's bit in the masks of a tile, when it has one
 const uint LIGHT_FLASHLIGHT		= 64u;
 const uint LIGHT_HELD			= 128u;	// carried by the player
+const uint LIGHT_FILL_SHADOWS	= 256u;	// LIGHT_NO_SHADOWS for all but lighting.comp
 const uint LIGHT_HAS_SLOT		= 1u << 26u;
 const uint LIGHT_SLOT_SHIFT		= 27u;
 
@@ -90,6 +93,7 @@ const uint LIGHTING_LINEAR		= 128u;	// r_vkLinearLight
 const uint LIGHTING_TIGHT		= 512u;	// r_vkLightVolumes
 const uint LIGHTING_AREAS		= 1024u;	// r_vkLightAreas
 const uint LIGHTING_FILTER		= 256u;	// shadow_filter.comp finishes the lit image
+const uint LIGHTING_SHARP		= 2048u;	// r_vkVRCSSharp: half shadows get their rays per pixel
 
 layout( set = 0, binding = 256, std140 ) uniform LightingBlock { LightingConstants lc; };
 

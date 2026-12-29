@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // one material stage, the fixed function pipeline of the old
 // renderer's shader passes (texgens, texture matrix, vertex color modes) as a shader.

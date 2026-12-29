@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -221,8 +210,8 @@ private:
 };
 
 // ---- triangles ----
+// "from Real-Time Collision Detection by Christer Ericson, published by Morgan Kaufmann Publishers, (c) 2005 Elsevier Inc", section 5.1.5
 static Vec3 ClosestOnTri( const Vec3 &p, const Vec3 &a, const Vec3 &b, const Vec3 &c ) {
-	// Ericson, Real-Time Collision Detection 5.1.5
 	Vec3 ab = b - a, ac = c - a, ap = p - a;
 	float d1 = Dot( ab, ap ), d2 = Dot( ac, ap );
 	if ( d1 <= 0.0f && d2 <= 0.0f ) return a;
@@ -466,7 +455,7 @@ void Sim::Spawn( const std::vector<Emit> &emits, float dt ) {
 			p.stainKey = 0;
 			p.seed = (uint32_t)( rng ^ 0x9e3779b9u );
 			p.hang = 0.3f + 5.7f * Random() * Random();
-			p.run = 50.0f + 110.0f * Random();
+			p.run = ( 50.0f + 110.0f * Random() ) * settings.fineness;
 			p.contact = p.asleep = p.dead = p.lone = p.recycled = false;
 			p.active = true;
 			if ( world ) {
@@ -1034,6 +1023,8 @@ uint64_t Sim::ColliderMask( const Vec3 &p ) const {
 // Many particles touch the same spot. Small stains are made on first touch; where a lot of blood arrives they
 // give way to few big ones, so a pool costs a handful of decals and not hundreds.
 void Sim::MakeStains( const std::vector<TouchEvent> &touches, std::vector<Stain> &stains ) {
+	// Finer blood leaves finer stains, but not in proportion: a floor would need several times as many.
+	const float stainScale = powf( settings.fineness, 0.7f );
 	for ( size_t i = 0; i < touches.size(); i++ ) {
 		const TouchEvent &t = touches[i];
 		Vec3 a( fabsf( t.normal.x ), fabsf( t.normal.y ), fabsf( t.normal.z ) );
@@ -1042,7 +1033,7 @@ void Sim::MakeStains( const std::vector<TouchEvent> &touches, std::vector<Stain>
 		side |= (uint64_t)( t.collider + 1 ) << 4;
 		StainCell *cell[2];
 		for ( int l = 0; l < 2; l++ ) {
-			const float inv = 1.0f / ( l ? STAIN_COARSE : STAIN_FINE );
+			const float inv = 1.0f / ( ( l ? STAIN_COARSE : STAIN_FINE ) * stainScale );
 			uint64_t key = Mix( PackCell( FloorI( t.place.x * inv ), FloorI( t.place.y * inv ), FloorI( t.place.z * inv ) ) ) ^ Mix( side );
 			StainCell &c = ( l ? stainCoarse : stainFine )[key];
 			if ( c.amount == 0.0f || clock - c.time > STAIN_SECONDS ) {
@@ -1071,7 +1062,7 @@ void Sim::MakeStains( const std::vector<TouchEvent> &touches, std::vector<Stain>
 			s.pos = t.pos;
 			s.normal = t.normal;
 			s.velocity = t.velocity;
-			s.size = size;
+			s.size = size * stainScale;
 			s.collider = t.collider;
 			stains.push_back( s );
 		}
@@ -1406,7 +1397,10 @@ void Sim::GpuFlatten( const TriMesh &mesh, GpuMesh &out ) {
 // ---- surface ----
 // how far a particle's ball is squeezed or stretched, and along what
 // shape: the normal of what it lies on, or its velocity when it flies
-static inline void BlobShape( const Vec3 &shape, bool contact, Vec3 &axis, float &k, float &reach ) {
+// Fine drops are stretched more, or a thin stream would be a row of beads, and get thinner (width) as they get longer:
+// near the eye they would look like pills.
+static inline void BlobShape( const Vec3 &shape, bool contact, float fineness, Vec3 &axis, float &k, float &reach, float &width ) {
+	width = 1.0f;
 	reach = BLOB_RADIUS;
 	if ( contact ) {
 		axis = shape;
@@ -1414,9 +1408,10 @@ static inline void BlobShape( const Vec3 &shape, bool contact, Vec3 &axis, float
 		return;
 	}
 	float speed = Length( shape );
-	float len = ClampF( speed * ( 1.0f / 260.0f ), 1.0f, 2.0f );
+	float len = ClampF( speed * fineness * ( 1.0f / 260.0f ), 1.0f, 1.0f + std::min( fineness, 2.0f ) );
 	axis = speed > 1.0f ? shape * ( 1.0f / speed ) : Vec3( 0.0f, 0.0f, 1.0f );
-	k = 1.0f / ( len * len ) - 1.0f;
+	width = powf( len, -0.3f * ClampF( fineness - 1.0f, 0.0f, 1.0f ) );
+	k = width * width / ( len * len ) - 1.0f;
 	reach = BLOB_RADIUS * len;
 }
 
@@ -1545,8 +1540,8 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 			continue;
 		}
 		Vec3 axis;
-		float k, reach;
-		BlobShape( p.shownShape, p.shownContact, axis, k, reach );
+		float k, reach, width;
+		BlobShape( p.shownShape, p.shownContact, settings.fineness, axis, k, reach, width );
 		int x0, x1, y0, y1, z0, z1;
 		Range::Of( p.shownPos.x, reach, inv, x0, x1 );
 		Range::Of( p.shownPos.y, reach, inv, y0, y1 );
@@ -1741,10 +1736,11 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 void Sim::AddDrop( const Particle &p, Mesh &out ) const {
 	enum { RINGS = 4, SEGMENTS = 6 };		// two tips and three rings: a drop is a few pixels
 	Vec3 axis;
-	float k, reach;
-	BlobShape( p.v, false, axis, k, reach );
-	const float r = BLOB_RADIUS * sqrtf( 1.0f - powf( BLOB_ISO, 1.0f / 3.0f ) );
+	float k, reach, width;
+	BlobShape( p.v, false, settings.fineness, axis, k, reach, width );
+	float r = BLOB_RADIUS * sqrtf( 1.0f - powf( BLOB_ISO, 1.0f / 3.0f ) );
 	const float len = r * reach / BLOB_RADIUS;
+	r *= width;
 	Vec3 u = Normal( fabsf( axis.z ) < 0.9f ? Cross( axis, Vec3( 0.0f, 0.0f, 1.0f ) ) : Cross( axis, Vec3( 1.0f, 0.0f, 0.0f ) ) );
 	Vec3 w = Cross( axis, u );
 	const int base = (int)out.verts.size();
@@ -1807,8 +1803,8 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 		for ( int l = 0; l < numList && most <= BLOB_ISO; l++ ) {
 			const Particle &p = parts[list[l]];
 			Vec3 axis;
-			float k, reach;
-			BlobShape( p.shownShape, p.shownContact, axis, k, reach );
+			float k, reach, width;
+			BlobShape( p.shownShape, p.shownContact, settings.fineness, axis, k, reach, width );
 			const Vec3 d = p.shownPos - MaxV( lo, MinV( hi, p.shownPos ) );
 			const float u = 1.0f - Dot( d, d ) / ( reach * reach );
 			most += u > 0.0f ? p.dry * u * u * u : 0.0f;
@@ -1820,12 +1816,12 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 
 	Vec3 lying;
 	int used0[3] = { N, N, N }, used1[3] = { -1, -1, -1 };
-	const float invR2 = 1.0f / ( BLOB_RADIUS * BLOB_RADIUS );
 	for ( int l = 0; l < numList; l++ ) {
 		const Particle &p = parts[list[l]];
 		Vec3 axis;
-		float k, reach;
-		BlobShape( p.shownShape, p.shownContact, axis, k, reach );
+		float k, reach, width;
+		BlobShape( p.shownShape, p.shownContact, settings.fineness, axis, k, reach, width );
+		const float invR2 = 1.0f / ( BLOB_RADIUS * BLOB_RADIUS * width * width );
 		if ( p.shownContact ) {
 			lying += p.shownShape;
 		}

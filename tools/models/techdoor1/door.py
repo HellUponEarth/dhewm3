@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 # New tech door (models/mapobjects/doors/techdoor1): frame, door leaf and latch, same size as the original.
 # Only the +x side is modelled; finish() mirrors it.
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

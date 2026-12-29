@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // for every small part of a grate's or fence's triangles, whether the picture is
 // solid there, a hole, or has an edge running through it (vk_micromap.cpp). The answer must never be wrong for the

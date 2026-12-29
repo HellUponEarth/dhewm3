@@ -495,7 +495,7 @@ idUsercmdGenLocal::idUsercmdGenLocal( void ) {
 	toggled_crouch.Clear();
 	toggled_run.Clear();
 	toggled_zoom.Clear();
-	toggled_run.on = in_alwaysRun.GetBool();
+	toggled_run.on = false;	// Code Modification - Gameplay Options: always run is added on top of it
 
 	lastLookValuePitch = lastLookValueYaw = 0.0f;
 
@@ -1022,6 +1022,8 @@ void idUsercmdGenLocal::CmdButtons( void ) {
 	// check the run button
 	if ( toggled_run.on ^ ( in_alwaysRun.GetBool() && AlwaysRunAllowed() ) ) { // DG: always run in SP
 		cmd.buttons |= BUTTON_RUN;
+	} else {
+		cmd.buttons &= ~BUTTON_RUN;	// Code Modification - Gameplay Options: InitCurrent set it, so the key couldn't make you walk
 	}
 
 	// check the zoom button
@@ -1154,7 +1156,7 @@ void idUsercmdGenLocal::InitForNewMap( void ) {
 	toggled_crouch.Clear();
 	toggled_run.Clear();
 	toggled_zoom.Clear();
-	toggled_run.on = in_alwaysRun.GetBool();
+	toggled_run.on = false;	// Code Modification - Gameplay Options: always run is added on top of it
 
 	Clear();
 	ClearAngles();

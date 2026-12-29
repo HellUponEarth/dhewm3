@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // compute material evaluation (deferred texturing). Each
 // workgroup shades one 8x8 tile from its material type's list. A pixel's triangle comes from the
 // visibility buffer; position, texture coordinates, tangent frame and vertex color are interpolated with
@@ -28,7 +30,7 @@ layout( set = 0, binding = 390, r32f ) uniform writeonly image2D gViewDepth;
 
 layout( push_constant ) uniform MaterialParms {
 	uint	tileCapacity;
-	uint	vrcs;				// 0: shade every pixel
+	uint	vrcs;				// 0: shade every pixel, 2: r_vkVRCSSharp
 	// blend layers
 	uint	blendVolume;		// 1: the paint volume is bound
 	uint	blendDebug;			// 1: tint the painted weights (r_showBlendLayers 2)
@@ -109,6 +111,8 @@ vec4 ApplyBlendLayers( Surface surf, vec3 world, vec2 st, vec2 stdx, vec2 stdy,
 
 // standing water and drips. World space, so they run across the tiles of a floor and stay
 // where they are. The material decides how much (VK_MaterialLook, or its "wetness" keyword)
+// After a hash by David Hoskins, "Hash without Sine": https://www.shadertoy.com/view/4djSRW
+// Copyright (c) 2014 David Hoskins, MIT license, see README.md
 float WetHash( vec2 p ) {
 	p = fract( p * vec2( 0.1031, 0.1030 ) );
 	p += dot( p, p.yx + 33.33 );
@@ -190,7 +194,9 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	vec4 c0 = view.viewProj * vec4( TransformPoint( inst.model, v0.position ), 1.0 );
 	vec4 c1 = view.viewProj * vec4( TransformPoint( inst.model, v1.position ), 1.0 );
 	vec4 c2 = view.viewProj * vec4( TransformPoint( inst.model, v2.position ), 1.0 );
-	Barycentrics b = ComputeBarycentrics( c0, c1, c2, PixelToNdc( pixel ),
+	Barycentrics b = ComputeBarycentrics( c0, c1, c2, PixelToNdc( pixel )
+		// the middle of a coarse group, not its corner: else the texture jumps by half a pixel when the rate changes
+		+ ( parms.vrcs > 1u ? ( rate - 1.0 ) * vec2( view.renderSize.z, -view.renderSize.w ) : vec2( 0.0 ) ),
 		vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) * parms.textureDetail );
 	// a coarse VRCS group shades for all its pixels: a footprint as large as the group
 	b.ddx *= rate.x;

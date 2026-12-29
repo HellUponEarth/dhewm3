@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // what the passes of the live gas simulation share (vk_gas.cpp).
 //
 // Smoke, steam, dust and fire live in one sparse grid: blocks of 8x8x8 cells that only exist where there is gas.
@@ -25,12 +27,13 @@ struct GasBlock {
 	uint	puffCount;
 	uint	neighbors[6];	// bricks at -x +x -y +y -z +z, GAS_NONE where there is no block
 	uint	colliders;		// bit mask of the bodies that touch it
-	uint	pad;
+	float	dt;				// seconds this step lasts for it: longer when it is out of sight
 };
 const float GAS_BODY_REACH	= 3.0;	// VK_GAS_BODY_REACH
 const uint GAS_BLOCK_WALLS	= 1u;	// it or a neighbor has blocked faces
 const uint GAS_BLOCK_NEW	= 2u;	// the brick still holds another block's gas
 const uint GAS_BLOCK_LIGHT	= 4u;	// its light is worked out this frame
+const uint GAS_BLOCK_KEEP	= 8u;	// this step only carries its gas over into the other textures
 
 struct GasPuff {
 	vec4	place;			// xyz: center, w: radius

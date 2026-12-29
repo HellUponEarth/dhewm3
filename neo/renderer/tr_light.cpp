@@ -51,6 +51,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/tr_local.h"
 #include "framework/JobSystem.h"	// Code Modification - Parallel Monsters
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
 
@@ -68,7 +69,31 @@ static const float CHECK_BOUNDS_EPSILON = 1.0f;
 idCVar r_vkProjectileLightShadows( "r_vkProjectileLightShadows", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"ray traced shadows for projectile lights (light shaderParm 11 = 1), even with noshadows light materials" );
 
+// Code Modification - Fill Light Shadows: one in three of id's lamps has "noshadows", because a stencil shadow volume of every
+// monster per lamp was too slow in 2004. People stood in their light without a shadow, and light came through everything.
+// Costs no more rays than r_vkShadowRays allows a pixel. Lamps that reach less than 64 units are glows on a fixture, and
+// lights of the game itself (an id or a view of their own) are left as they are. The bounce light keeps id's rule.
+idCVar r_vkFillLightShadows( "r_vkFillLightShadows", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"lamps that id marked as casting no shadows cast them as well, except for small glows; complete after a level load" );
+
+bool R_IsShadowingFillLight( const idRenderLightLocal *light ) {
+	const renderLight_t &parms = light->parms;
+	const idMaterial *shader = light->lightShader;
+	return r_vkFillLightShadows.GetBool() && ( parms.noShadows || !shader->LightCastsShadows() )
+		&& parms.pointLight && !parms.parallel && !parms.lightId && !parms.allowLightInViewID && !parms.suppressLightInViewID
+		&& Min( parms.lightRadius[0], Min( parms.lightRadius[1], parms.lightRadius[2] ) ) >= 64.0f
+		&& !shader->IsAmbientLight() && !shader->IsFogLight() && !shader->IsBlendLight()
+		&& Com_IsDoom3Profile() && r_shadows.GetBool();
+}
+// End of Code Modification - Fill Light Shadows
+
 bool R_LightCastsShadows( const idRenderLightLocal *light ) {
+	if ( R_IsShadowingFillLight( light ) ) {
+		return true;
+	}
+	if ( light->parms.noShadows ) {
+		return false;
+	}
 	if ( light->lightShader->LightCastsShadows() ) {
 		return true;
 	}
@@ -272,7 +297,7 @@ viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def ) {
 	// End of Code Modification - Quake 4 Vulkan
 	vModel->noShadow = def->parms.noShadow;
 	// Code Modification - Glass Reflections: these can still be in the ray tracing world as shadow casters
-	vModel->notMirrored = def->parms.allowSurfaceInViewID != 0 || ( tr.viewDef && def->parms.suppressSurfaceInViewID
+	vModel->notMirrored = ( def->parms.allowSurfaceInViewID != 0 && def->parms.allowSurfaceInViewID != ONLY_IN_MIRRORS ) || ( tr.viewDef && def->parms.suppressSurfaceInViewID
 		&& def->parms.suppressSurfaceInViewID == tr.viewDef->renderView.viewID && !r_vkGlassReflectPlayer.GetBool() );
 	// End of Code Modification - Glass Reflections
 	memcpy( vModel->shaderParms, def->parms.shaderParms, sizeof( vModel->shaderParms ) );
@@ -351,6 +376,11 @@ static float R_LampRadius( const renderLight_t &parms, const idMaterial *shader,
 	if ( !parms.pointLight ) {
 		return 1.5f;		// spots
 	}
+	// Code Modification - Muzzle Flash Light: a flame the size of a fist, however far it shines
+	if ( shader && !idStr::Icmp( shader->GetName(), "muzzleflash" ) ) {
+		return 1.5f;
+	}
+	// End of Code Modification - Muzzle Flash Light
 	const float reach = Min( parms.lightRadius[0], Min( parms.lightRadius[1], parms.lightRadius[2] ) );
 	float radius = idMath::ClampFloat( 1.0f, 6.0f, reach * 0.016f );
 	const char *name = shader ? shader->GetName() : "";
@@ -387,20 +417,7 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	// the scissorRect will be expanded as the light bounds is accepted into visible portal chains
 	vLight->scissorRect.Clear();
 
-	// calculate the shadow cap optimization states
 	vLight->viewInsideLight = R_TestPointInViewLight( tr.viewDef->renderView.vieworg, light );
-	if ( !vLight->viewInsideLight ) {
-		vLight->viewSeesShadowPlaneBits = 0;
-		for ( int i = 0 ; i < light->numShadowFrustums ; i++ ) {
-			float d = light->shadowFrustums[i].planes[5].Distance( tr.viewDef->renderView.vieworg );
-			if ( d < INSIDE_LIGHT_FRUSTUM_SLOP ) {
-				vLight->viewSeesShadowPlaneBits|= 1 << i;
-			}
-		}
-	} else {
-		// this should not be referenced in this case
-		vLight->viewSeesShadowPlaneBits = 63;
-	}
 
 	// see if the light center is in view, which will allow us to cull invisible shadows
 	vLight->viewSeesGlobalLightOrigin = R_PointInFrustum( light->globalLightOrigin, tr.viewDef->frustum, 4 );
@@ -426,6 +443,13 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	vLight->held = light->parms.lightId >= 100 && light->parms.lightId < 100 + 32;	// LIGHTID_VIEW_MUZZLE_FLASH + client number
 	vLight->lampRadius = R_LampRadius( light->parms, light->lightShader, vLight->flashlight );
 	// End of Code Modification - Lamp Sizes
+	vLight->fillShadows = R_IsShadowingFillLight( light );	// Code Modification - Fill Light Shadows
+	// Code Modification - Turning Fans: ten units above the blades, a lamp of the usual size would leave no shadow of them on the floor
+	vLight->shafts = light->shafts;
+	if ( vLight->shafts > 0.0f ) {
+		vLight->lampRadius = 0.3f;
+	}
+	// End of Code Modification - Turning Fans
 	// Code Modification - Light Reach: once per light, and again when it moves or its lamp changes size
 	if ( r_vkLightAreas.GetBool() && light->world ) {
 		const float radius = VK_LampRadius( vLight );
@@ -445,6 +469,12 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 
 	return vLight;
 }
+
+// Code Modification - Moving Lights: the game changes things 60 times a second, the frames between two tics count as well
+static bool R_ChangedJustNow( int frameNum ) {
+	return tr.frameCount - frameNum <= 2 + R_Interp_FramesSinceTic();
+}
+// End of Code Modification - Moving Lights
 
 /*
 =================
@@ -602,6 +632,14 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 				continue;
 			}
 			// End of Code Modification - Single Area Interactions
+
+			// Code Modification - Moving Lights: a move throws away everything the light had. The crane of Mars City
+			// Underground carries eight lamps past 900 entities, and 98 of 100 pairs made here for them in each frame were
+			// only a note that the two don't touch. Such a note pays off when both stay where they are.
+			if ( culled && ( R_ChangedJustNow( ldef->lastMovedFrameNum ) || R_ChangedJustNow( edef->lastModifiedFrameNum ) ) ) {
+				continue;
+			}
+			// End of Code Modification - Moving Lights
 
 			//
 			// create a new interaction, but don't do any work other than bbox to frustum culling
@@ -846,7 +884,8 @@ void R_AddLightSurfaces( void ) {
 				continue;
 			}
 			if ( light->parms.allowLightInViewID
-			&& light->parms.allowLightInViewID != tr.viewDef->renderView.viewID ) {
+			&& light->parms.allowLightInViewID != tr.viewDef->renderView.viewID
+			&& !( light->parms.allowLightInViewID == ONLY_IN_MIRRORS && tr.viewDef->isMirror ) ) {	// Code Modification - Horror Director
 				*ptr = vLight->next;
 				light->viewCount = -1;
 				continue;
@@ -1598,6 +1637,19 @@ idScreenRect R_CalcEntityScissorRectangle( viewEntity_t *vEntity ) {
 	return R_ScreenRectFromViewFrustumBounds( bounds );
 }
 
+// Code Modification - Slow Frame Log: the loop below leaves a model at several places, so the destructor takes the time
+class idModelStopwatch {
+public:
+	explicit idModelStopwatch( const idRenderModel *model ) : model( model ), start( Sys_MillisecondsPrecise() ) {}
+	~idModelStopwatch() {
+		ViewStep_Model( model ? model->Name() : "", Sys_MillisecondsPrecise() - start );
+	}
+private:
+	const idRenderModel *	model;
+	double					start;
+};
+// End of Code Modification - Slow Frame Log
+
 /*
 ===================
 R_AddModelSurfaces
@@ -1618,7 +1670,11 @@ void R_AddModelSurfaces( void ) {
 	tr.viewDef->numDrawSurfs = 0;
 	tr.viewDef->maxDrawSurfs = 0;	// will be set to INITIAL_DRAWSURFS on R_AddDrawSurf
 
+	idViewStepWatch watch( !tr.viewDef->isSubview );	// Code Modification - Slow Frame Log
+
 	R_PrepareAnimatedModels();	// Code Modification - Parallel Monsters
+
+	watch.Step( VIEWSTEP_BODIES );	// Code Modification - Slow Frame Log
 
 	// go through each entity that is either visible to the view, or to
 	// any light that intersects the view (for shadows)
@@ -1627,6 +1683,7 @@ void R_AddModelSurfaces( void ) {
 		const idRenderModel *entityModel = vEntity->entityDef->parms.hModel;
 		idCrashNote crashNote( CRASH_NOTE_MODEL, entityModel ? entityModel->Name() : NULL );
 		// End of Code Modification - Crash Reports
+		const idModelStopwatch modelWatch( entityModel );	// Code Modification - Slow Frame Log
 
 		if ( r_useEntityScissors.GetBool() ) {
 			// calculate the screen area covered by the entity
@@ -1726,6 +1783,7 @@ void R_AddModelSurfaces( void ) {
 		}
 
 	}
+	watch.Step( VIEWSTEP_MODELS );	// Code Modification - Slow Frame Log
 }
 
 /*

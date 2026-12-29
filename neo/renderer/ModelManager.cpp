@@ -320,7 +320,8 @@ idRenderModel *idRenderModelManagerLocal::GetModel( const char *modelName, bool 
 
 	canonical.ExtractFileExtension( extension );
 
-	if ( ( extension.Icmp( "ase" ) == 0 ) || ( extension.Icmp( "lwo" ) == 0 ) || ( extension.Icmp( "flt" ) == 0 ) ) {
+	if ( ( extension.Icmp( "ase" ) == 0 ) || ( extension.Icmp( "lwo" ) == 0 ) || ( extension.Icmp( "flt" ) == 0 )
+			|| ( extension.Icmp( "iqm" ) == 0 ) ) {	// Code Modification - IQM Models
 		model = new idRenderModelStatic;
 		model->InitFromFile( modelName );
 	} else if ( extension.Icmp( "ma" ) == 0 ) {
@@ -496,9 +497,7 @@ void idRenderModelManagerLocal::ReloadModels( bool forceAll ) {
 
 		if ( !forceAll ) {
 			// check timestamp
-			ID_TIME_T current;
-
-			fileSystem->ReadFile( model->Name(), NULL, &current );
+			ID_TIME_T current = R_ModelFileTime( model->Name() );	// Code Modification - IQM Models
 			if ( current <= model->Timestamp() ) {
 				continue;
 			}

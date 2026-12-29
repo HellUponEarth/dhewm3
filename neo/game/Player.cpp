@@ -106,6 +106,32 @@ static idCVar g_ammoPickupScale( "g_ammoPickupScale", "1", CVAR_GAME | CVAR_ARCH
 	"multiplier for ammo from pickups and dropped weapons (1 = original)", 0.1f, 4.0f );
 static idCVar g_enemyDamageScale( "g_enemyDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"multiplier for the damage enemies do to the player in single player, on top of the skill level (1 = original)", 0.1f, 10.0f );
+// Code Modification - Gameplay Options: F10 > Game Options, single player only; the defaults are the original game
+static idCVar g_unlimitedSprint( "g_unlimitedSprint", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"running never uses up stamina" );
+static idCVar g_runSpeedScale( "g_runSpeedScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"multiplier for the player's running speed (1 = original)", 0.5f, 3.0f );
+static idCVar g_jumpScale( "g_jumpScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"multiplier for the player's jump height (1 = original)", 0.5f, 5.0f );
+static idCVar g_fallDamage( "g_fallDamage", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"0 = the player lands unhurt from any height. Pits that are meant to kill still do" );
+static idCVar g_unlimitedAmmo( "g_unlimitedAmmo", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"weapons never run out of ammo but still have to be reloaded. The Soul Cube and the Artifact are charged as usual" );
+static idCVar g_healthRegen( "g_healthRegen", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"health points that come back every second, starting 5 seconds after the last damage (0 = off, the original)", 0.0f, 50.0f );
+
+static const int	REGEN_DELAY			= 5000;	// msec without damage before health comes back
+static const int	UNLIMITED_AMMO_MIN	= 100;	// what an empty weapon counts as holding
+
+// The Soul Cube and the Artifact count their charge as ammo: they'd always be ready.
+static bool AmmoIsUnlimited( ammo_t type ) {
+	if ( !g_unlimitedAmmo.GetBool() || gameLocal.isMultiplayer ) {
+		return false;
+	}
+	const char *name = idWeapon::GetAmmoNameForNum( type );
+	return name != NULL && idStr::Icmp( name, "ammo_souls" ) != 0 && idStr::Icmp( name, "ammo_bloodstone" ) != 0;
+}
+// End of Code Modification - Gameplay Options
 static bool scaleAmmoPickup = false;	// set while idPlayer::GiveItem hands out an item's contents
 // Code Modification - Remaster Exploration: path, stash or drop factor of the item being picked up
 static float itemSupplyScale = 1.0f;
@@ -947,6 +973,12 @@ int idInventory::HasAmmo( ammo_t type, int amount ) {
 		return -1;
 	}
 
+	// Code Modification - Gameplay Options: a real amount, because the expansion adds the clip to it and
+	// would read the -1 of infinite ammo as empty
+	if ( AmmoIsUnlimited( type ) ) {
+		return Max( ammo[ type ], Max( UNLIMITED_AMMO_MIN, amount ) ) / amount;
+	}
+
 	// return how many shots we can fire
 	return ammo[ type ] / amount;
 }
@@ -973,7 +1005,7 @@ bool idInventory::UseAmmo( ammo_t type, int amount ) {
 	}
 
 	// take an ammo away if not infinite
-	if ( ammo[ type ] >= 0 ) {
+	if ( ammo[ type ] >= 0 && !AmmoIsUnlimited( type ) ) {	// Code Modification - Gameplay Options
 		ammo[ type ] -= amount;
 		ammoPredictTime = gameLocal.time; // mp client: we predict this. mark time so we're not confused by snapshots
 	}
@@ -3261,6 +3293,17 @@ void idPlayer::UpdatePowerUps( void ) {
 		healthPulse = true;
 	}
 
+	// Code Modification - Gameplay Options: health regeneration
+	if ( g_healthRegen.GetFloat() > 0.0f && !gameLocal.isMultiplayer && !gameLocal.inCinematic && !AI_DEAD &&
+			health > 0 && health < inventory.maxHealth && gameLocal.time - lastDmgTime > REGEN_DELAY ) {
+		static float regenPoints = 0.0f;	// the part of a point still to come, too small to matter in a savegame
+		regenPoints += g_healthRegen.GetFloat() * MS2SEC( gameLocal.msec );
+		const int points = idMath::Ftoi( regenPoints );
+		regenPoints -= points;
+		health = Min( health + points, inventory.maxHealth );
+	}
+	// End of Code Modification - Gameplay Options
+
 	if ( !gameLocal.inCinematic && influenceActive == 0 && g_skill.GetInteger() == 3 && gameLocal.time > nextHealthTake && !AI_DEAD && health > g_healthTakeLimit.GetInteger() ) {
 		assert( !gameLocal.isClient );	// healthPool never be set on client
 		health -= g_healthTakeAmt.GetInteger();
@@ -4715,7 +4758,7 @@ void idPlayer::CrashLand( const idVec3 &oldOrigin, const idVec3 &oldVelocity ) {
 	}
 
 	// no falling damage if touching a nodamage surface
-	noDamage = false;
+	noDamage = !g_fallDamage.GetBool() && !gameLocal.isMultiplayer;	// Code Modification - Gameplay Options
 	for ( int i = 0; i < physicsObj.GetNumContacts(); i++ ) {
 		const contactInfo_t &contact = physicsObj.GetContact( i );
 		if ( contact.material->GetSurfaceFlags() & SURF_NODAMAGE ) {
@@ -5828,6 +5871,15 @@ void idPlayer::AdjustSpeed( void ) {
 		if ( stamina < 0 ) {
 			stamina = 0;
 		}
+		// Code Modification - Gameplay Options
+		float runSpeed = pm_runspeed.GetFloat();
+		if ( !gameLocal.isMultiplayer ) {
+			runSpeed *= g_runSpeedScale.GetFloat();
+			if ( g_unlimitedSprint.GetBool() ) {
+				stamina = pm_stamina.GetFloat();	// full, so the breathing and the heart rate stay calm too
+			}
+		}
+		// End of Code Modification - Gameplay Options
 		if ( ( !pm_stamina.GetFloat() ) || ( stamina > pm_staminathreshold.GetFloat() ) ) {
 			bobFrac = 1.0f;
 		} else if ( pm_staminathreshold.GetFloat() <= 0.0001f ) {
@@ -5835,7 +5887,7 @@ void idPlayer::AdjustSpeed( void ) {
 		} else {
 			bobFrac = stamina / pm_staminathreshold.GetFloat();
 		}
-		speed = pm_walkspeed.GetFloat() * ( 1.0f - bobFrac ) + pm_runspeed.GetFloat() * bobFrac;
+		speed = pm_walkspeed.GetFloat() * ( 1.0f - bobFrac ) + runSpeed * bobFrac;	// Code Modification - Gameplay Options
 	} else {
 		rate = pm_staminarate.GetFloat();
 
@@ -6064,7 +6116,7 @@ void idPlayer::Move( void ) {
 
 	// set physics variables
 	physicsObj.SetMaxStepHeight( pm_stepsize.GetFloat() );
-	physicsObj.SetMaxJumpHeight( pm_jumpheight.GetFloat() );
+	physicsObj.SetMaxJumpHeight( pm_jumpheight.GetFloat() * ( gameLocal.isMultiplayer ? 1.0f : g_jumpScale.GetFloat() ) );	// Code Modification - Gameplay Options
 
 	if ( noclip ) {
 		physicsObj.SetContents( 0 );

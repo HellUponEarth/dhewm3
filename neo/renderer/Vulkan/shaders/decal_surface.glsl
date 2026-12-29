@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Whether a decal's mesh lies on the surface that is visible at the pixel. Shared by decal.frag and decal_id.frag, which have to
 // agree: include material_common.glsl and decal.glsl first.
 layout( set = 0, binding = 13 ) uniform utexture2D visibilityIds;

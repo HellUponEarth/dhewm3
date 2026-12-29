@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // what the resolve and post-processing passes share: their
 // constants and color helpers. The 3D view was drawn at render resolution into the bottom left corner of its
 // area of the window framebuffer (sceneRect), with a sub pixel jitter; the passes write the view's full

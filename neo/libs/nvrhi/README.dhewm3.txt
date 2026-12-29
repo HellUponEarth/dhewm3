@@ -11,3 +11,7 @@ Local changes (marked "Code Modification - dhewm3 Vulkan Renderer"):
   dropped (the engine only uses ray queries; rayTracingPipeline isn't enabled), and barriers recorded on a
   compute / copy queue that name graphics stages wait on all commands instead (validation errors
   VUID-VkBufferMemoryBarrier2-srcStageMask-07946 and VUID-vkCmdPipelineBarrier2-srcStageMask-09675).
+
+All files that differ from the original commit: include/nvrhi/nvrhi.h, include/nvrhi/vulkan.h, src/validation/validation-commandlist.cpp
+and in src/vulkan: vulkan-allocator, -backend.h, -buffer, -constants, -device, -queries, -raytracing, -resource-bindings,
+-state-tracking, -texture, -upload.

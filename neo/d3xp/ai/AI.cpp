@@ -52,7 +52,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "Misc.h"
 
 #include "ai/AI.h"
+#include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
+#include "GoreSounds.h"	// Code Modification - Gore Sounds
 
 static const char *moveCommandString[ NUM_MOVE_COMMANDS ] = {
 	"MOVE_NONE",
@@ -778,6 +780,7 @@ void idAI::Restore( idRestoreGame *savefile ) {
 	// Code Modification - Procedural Animation: The layer's state isn't saved, so savegames keep their format.
 	procAnim.Init( &animator, spawnArgs );
 	// End of Code Modification - Procedural Animation
+	woundReact.Init( this );	// Code Modification - Wound Reactions
 
 	AddComponents();	// Code Modification - Entity Component System
 }
@@ -1023,8 +1026,9 @@ void idAI::Spawn( void ) {
 	// Code Modification - Procedural Animation: Find the spine / head joints of the procedural layer.
 	procAnim.Init( &animator, spawnArgs );
 	// End of Code Modification - Procedural Animation
+	woundReact.Init( this );	// Code Modification - Wound Reactions
 
-	idRemasterExplore::ScaleBossHealth( this );	// Code Modification - Remaster Exploration
+	idRemasterExplore::ScaleMonsterHealth( this );	// Code Modification - Remaster Exploration
 
 	AddComponents();	// Code Modification - Entity Component System
 }
@@ -1052,6 +1056,13 @@ void idAI::InitMuzzleFlash( void ) {
 	spawnArgs.GetString( "mtr_flashShader", "muzzleflash", &shader );
 	spawnArgs.GetVector( "flashColor", "0 0 0", flashColor );
 	float flashRadius = spawnArgs.GetFloat( "flashRadius" );
+	// Code Modification - Muzzle Flash Light: the launchers of these two show a flame, but id gave it no light
+	const char *className = spawnArgs.GetString( "classname" );
+	if ( flashRadius <= 0.0f && ( !idStr::Icmpn( className, "monster_demon_revenant", 22 ) || !idStr::Icmpn( className, "monster_boss_cyberdemon", 23 ) ) ) {
+		flashRadius = 120.0f;
+		flashColor.Set( 1.0f, 0.8f, 0.4f );
+	}
+	// End of Code Modification - Muzzle Flash Light
 	flashTime = SEC2MS( spawnArgs.GetFloat( "flashTime", "0.25" ) );
 
 	memset( &worldMuzzleFlash, 0, sizeof ( worldMuzzleFlash ) );
@@ -1066,6 +1077,11 @@ void idAI::InitMuzzleFlash( void ) {
 	worldMuzzleFlash.lightRadius[0] = flashRadius;
 	worldMuzzleFlash.lightRadius[1]	= flashRadius;
 	worldMuzzleFlash.lightRadius[2]	= flashRadius;
+	// Code Modification - Muzzle Flash Light
+	if ( flashRadius > 0.0f ) {
+		SetMuzzleFlashLight( worldMuzzleFlash, flashColor, flashRadius );
+	}
+	// End of Code Modification - Muzzle Flash Light
 
 	worldMuzzleFlashHandle = -1;
 }
@@ -2960,6 +2976,11 @@ void idAI::DeadMove( void ) {
 	AI_ONGROUND = physicsObj.OnGround();
 }
 
+// Code Modification - Wound Reactions
+static idCVar g_strideWarp( "g_strideWarp", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"monsters that are slowed down or blocked take shorter steps instead of sliding their feet; 0 = original" );
+// End of Code Modification - Wound Reactions
+
 /*
 =====================
 idAI::FinishGroundMove
@@ -3009,6 +3030,7 @@ void idAI::AnimMove( void ) {
 	idVec3				goalDelta;
 	float				goalDist;
 	idVec3				newDest;
+	idVec3				strideDelta( vec3_zero );	// Code Modification - Wound Reactions: how far the animation goes
 
 	idVec3 oldorigin = physicsObj.GetOrigin();
 	idMat3 oldaxis = viewAxis;
@@ -3050,6 +3072,10 @@ void idAI::AnimMove( void ) {
 		}
 	} else if ( allowMove ) {
 		GetMoveDelta( oldaxis, viewAxis, delta );
+		// Code Modification - Wound Reactions
+		strideDelta = delta;
+		woundReact.Move( delta );
+		// End of Code Modification - Wound Reactions
 	} else {
 		delta.Zero();
 	}
@@ -3070,6 +3096,11 @@ void idAI::AnimMove( void ) {
 
 	RunPhysics();
 
+	// Code Modification - Wound Reactions: feet that keep up with the body
+	if ( g_strideWarp.GetBool() ) {
+		walkIK.WarpStride( strideDelta, physicsObj.GetOrigin() - oldorigin );
+	}
+	// End of Code Modification - Wound Reactions
 	FinishGroundMove( oldorigin );
 }
 
@@ -3519,7 +3550,15 @@ bool idAI::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVe
 	AI_DAMAGE = true;
 
 	// Code Modification - Procedural Animation: Rock the upper body along the direction of the hit.
-	procAnim.OnPain( dir, damage, viewAxis );
+	// Code Modification - Wound Reactions: a hit on a shoulder also turns it away
+	idVec3 hitPoint( vec3_origin );
+	idMat3 hitAxis;
+	if ( location > 0 && location < animator.NumJoints() ) {
+		animator.GetJointTransform( (jointHandle_t)location, gameLocal.time, hitPoint, hitAxis );
+	}
+	procAnim.OnPain( dir, damage, viewAxis, hitPoint.y );
+	woundReact.Hit( dir, damage, location );
+	// End of Code Modification - Wound Reactions
 	// End of Code Modification - Procedural Animation
 
 	// force a blink
@@ -3687,9 +3726,14 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 
 	Unbind();
 
+	// Code Modification - Gore Sounds: the dying breaths begin when the death cry ends
+	int deathSound = 0;
 	if ( StartRagdoll() ) {
-		StartSound( "snd_death", SND_CHANNEL_VOICE, 0, false, NULL );
+		StartSound( "snd_death", SND_CHANNEL_VOICE, 0, false, &deathSound );
+		deathThroes.Killed( this, location );	// Code Modification - Slow Deaths
 	}
+	goreSounds.Dying( this, deathSound );
+	// End of Code Modification - Gore Sounds
 
 	if ( spawnArgs.GetString( "model_death", "", &modelDeath ) ) {
 		// lost soul is only case that does not use a ragdoll and has a model_death so get the death sound in here
@@ -4806,6 +4850,23 @@ void idAI::GetMuzzle( const char *jointname, idVec3 &muzzle, idMat3 &axis ) {
 	}
 }
 
+// Code Modification - Muzzle Flash Light
+/*
+================
+MuzzleFlashOrigin
+
+The flash joint of some guns sits inside the barrel, whose traced shadow would swallow the light: it goes a little ahead of
+it, but not into a wall.
+================
+*/
+static idVec3 MuzzleFlashOrigin( const idVec3 &flash, const idVec3 &forward, const idEntity *shooter ) {
+	const float ahead = 16.0f;
+	trace_t tr;
+	gameLocal.clip.TracePoint( tr, flash, flash + forward * ahead, MASK_SOLID, shooter );
+	return flash + forward * Max( 0.0f, tr.fraction * ahead - ( tr.fraction < 1.0f ? 4.0f : 0.0f ) );
+}
+// End of Code Modification - Muzzle Flash Light
+
 /*
 ================
 idAI::TriggerWeaponEffects
@@ -4824,20 +4885,25 @@ void idAI::TriggerWeaponEffects( const idVec3 &muzzle ) {
 	renderEntity.shaderParms[SHADERPARM_TIMEOFFSET] = -MS2SEC( gameLocal.time );
 	renderEntity.shaderParms[ SHADERPARM_DIVERSITY ] = gameLocal.random.CRandomFloat();
 
+	// Code Modification - Muzzle Flash Light: launchers have no flash joint
 	if ( flashJointWorld != INVALID_JOINT ) {
 		GetJointWorldTransform( flashJointWorld, gameLocal.time, org, axis );
-
-		if ( worldMuzzleFlash.lightRadius.x > 0.0f ) {
-			worldMuzzleFlash.axis = axis;
-			worldMuzzleFlash.shaderParms[SHADERPARM_TIMEOFFSET] = -MS2SEC( gameLocal.time );
-			if ( worldMuzzleFlashHandle != - 1 ) {
-				gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
-			} else {
-				worldMuzzleFlashHandle = gameRenderWorld->AddLightDef( &worldMuzzleFlash );
-			}
-			muzzleFlashEnd = gameLocal.time + flashTime;
-			UpdateVisuals();
+	} else {
+		org = muzzle;
+		axis = viewAxis;
+	}
+	if ( worldMuzzleFlash.lightRadius.x > 0.0f ) {
+		worldMuzzleFlash.origin = MuzzleFlashOrigin( org, viewAxis[0], this );	// it was only set a frame later: the first frame lit the place of the shot before
+		// End of Code Modification - Muzzle Flash Light
+		worldMuzzleFlash.axis = axis;
+		worldMuzzleFlash.shaderParms[SHADERPARM_TIMEOFFSET] = -MS2SEC( gameLocal.time );
+		if ( worldMuzzleFlashHandle != - 1 ) {
+			gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
+		} else {
+			worldMuzzleFlashHandle = gameRenderWorld->AddLightDef( &worldMuzzleFlash );
 		}
+		muzzleFlashEnd = gameLocal.time + flashTime;
+		UpdateVisuals();
 	}
 }
 
@@ -4851,12 +4917,12 @@ void idAI::UpdateMuzzleFlash( void ) {
 		if ( gameLocal.time >= muzzleFlashEnd ) {
 			gameRenderWorld->FreeLightDef( worldMuzzleFlashHandle );
 			worldMuzzleFlashHandle = -1;
-		} else {
+		} else if ( flashJointWorld != INVALID_JOINT ) {	// Code Modification - Muzzle Flash Light
 			idVec3 muzzle;
 			animator.GetJointTransform( flashJointWorld, gameLocal.time, muzzle, worldMuzzleFlash.axis );
 			animator.GetJointTransform( flashJointWorld, gameLocal.time, muzzle, worldMuzzleFlash.axis );
 			muzzle = physicsObj.GetOrigin() + ( muzzle + modelOffset ) * viewAxis * physicsObj.GetGravityAxis();
-			worldMuzzleFlash.origin = muzzle;
+			worldMuzzleFlash.origin = MuzzleFlashOrigin( muzzle, viewAxis[0], this );	// Code Modification - Muzzle Flash Light
 			gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
 		}
 	}
@@ -5179,6 +5245,7 @@ bool idAI::UpdateAnimationControllers( void ) {
 		// Code Modification - Procedural Animation: Dead monsters are animated or ragdolled, not swayed.
 		procAnim.Clear( &animator, lookJoints );
 		// End of Code Modification - Procedural Animation
+		woundReact.Clear();	// Code Modification - Wound Reactions
 		return idActor::UpdateAnimationControllers();
 	}
 
@@ -5217,6 +5284,13 @@ bool idAI::UpdateAnimationControllers( void ) {
 	// or if we have a seperate head, we end up transforming the joints twice per frame.  Characters with no
 	// head entity and no ik will only transform their joints once.  Set g_debuganim to the current entity number
 	// in order to see how many times an entity transforms the joints per frame.
+	// Code Modification - Wound Reactions
+	if ( woundReact.IsCrawling() ) {
+		walkIK.DisableAll();		// each time: animations turn it on again
+	} else {
+		walkIK.SetBodyShift( procAnim.GetShift() * viewAxis );
+	}
+	// End of Code Modification - Wound Reactions
 	idActor::UpdateAnimationControllers();
 
 	idEntity *focusEnt = focusEntity.GetEntity();
@@ -5312,6 +5386,7 @@ bool idAI::UpdateAnimationControllers( void ) {
 	// Code Modification - Procedural Animation: Drive the joints that aren't look joints (or clear them once off).
 	procAnim.ApplyToJoints( &animator, lookJoints );
 	// End of Code Modification - Procedural Animation
+	woundReact.Update();	// Code Modification - Wound Reactions
 
 	if ( move.moveType == MOVETYPE_FLY ) {
 		// lean into turns

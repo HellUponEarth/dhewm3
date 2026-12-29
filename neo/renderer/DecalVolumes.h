@@ -1,22 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -71,7 +61,11 @@ const int MAX_DECAL_MATERIALS = 254;		// in use at once; 8 bits in a record
 
 // info of a record: material | DECAL_* | fade depth / box depth as unorm16 << 16
 const uint32_t DECAL_PERSPECTIVE	= 1 << 8;	// s and t are divided by z
-const uint32_t DECAL_NO_TIME		= 1 << 9;	// neither fades nor takes the material's decalInfo colors
+const uint32_t DECAL_BODY			= 1 << 9;	// in the rest pose. Neither fades nor takes the material's decalInfo colors
+const uint32_t DECAL_DRIES			= 1 << 10;	// DECAL_BODY that does fade by the decalInfo
+const uint32_t DECAL_WEAPON			= 1 << 11;	// on the player's gun, whose depth isn't the real one
+const uint32_t DECAL_SOAKED			= 1 << 12;	// blood in the cloth of a body; the shader makes the shape
+const uint32_t DECAL_BEAD			= 1 << 13;	// a drop on it
 const uint32_t DECAL_FREE			= 0xffffffff;	// this slot has no decal
 
 // what a pixel needs, 64 bytes. Mirrored in shaders/decals_common.glsl.
@@ -146,7 +140,11 @@ public:
 	void				AddToLevel( const idRenderWorldLocal *world );
 	void				AddToEntity( const idRenderEntityLocal *def );
 	// Blood on a body, see idRenderWorldLocal::ProjectOverlay(). False = not taken.
-	bool				AddToBody( idRenderEntityLocal *def, const idPlane axis[2], const idMaterial *material );
+	// startTime 0 = it stays, else it goes by the material's decalInfo like those on the level.
+	bool				AddToBody( idRenderEntityLocal *def, const idPlane axis[2], const idMaterial *material, int startTime );
+
+	// The same for the skin around one point, without a trace. inward: into the body. shape and id: see idRenderWorld::ProjectSkinOverlay()
+	bool				AddToSkin( idRenderEntityLocal *def, const idPlane axis[2], const idMaterial *material, const idVec3 &point, const idVec3 &inward, int joint, int shape, int id );
 
 	void				Expire( int decalId );
 	void				RemoveFromEntity( int entity, bool body );
@@ -205,6 +203,9 @@ private:
 		idVec3			axis[3];
 	} pending;
 
+	void				PutOnSkin( const idRenderEntityLocal *def, const class idRenderModelMD5 *model, const idPlane axis[2], int material, const idVec3 &point,
+							const idVec3 &inward, int joint, float halfDepth, uint32_t flags, uint32_t order, int startTime, int endTime, int decalId );
+	void				LimitBody( int entity );
 	int					FindMaterial( const idMaterial *material );
 	int					FindSpace( int entity, int joint );
 	int					AllocSlot( void );

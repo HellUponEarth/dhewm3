@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -45,6 +34,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Gore.h"
 #include "Tear.h"
 #include "Guts.h"
+#include "GoreSounds.h"
+#include "BloodTracks.h"
 
 // rope physics for the intestines, see Guts.h
 
@@ -214,8 +205,15 @@ void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir 
 		idVec3 wound = origin + out * 7.0f;
 		// Only this body is asked: a trace through the world also tests every torn piece lying around, up to 8 ms.
 		modelTrace_t skin;
-		if ( actor->GetModelDefHandle() >= 0 && gameRenderWorld->ModelTrace( skin, actor->GetModelDefHandle(), origin + out * 48.0f, origin, 0.0f ) ) {
-			wound = skin.point - out * 1.5f;
+		idVec3 from = origin + out * 48.0f;
+		// An arm can hang in front of the belly. Guts that hang from its skin would float once the arm moves away.
+		for ( int layer = 0; layer < 4 && actor->GetModelDefHandle() >= 0 && gameRenderWorld->ModelTrace( skin, actor->GetModelDefHandle(), from, origin, 0.0f ); layer++ ) {
+			const idStr group = actor->GetDamageGroup( idTearManager::BaseJoint( actor, (jointHandle_t)skin.jointNumber ) );
+			if ( group.Find( "arm", false ) < 0 && group.Find( "hand", false ) < 0 ) {
+				wound = skin.point - out * 1.5f;
+				break;
+			}
+			from = skin.point - out * 0.5f;
 		}
 		idGutStrand *gut = Throw( defName, actor, joint, wound, out * 65.0f - gameLocal.GetGravity() * 0.026f, i == 1 );
 		if ( !gut ) {
@@ -246,6 +244,10 @@ void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir 
 		oldest->PostEventMS( &EV_Remove, 0 );
 	}
 	goreManager.GutSpill( actor, joint, origin, dir );
+	goreSounds.Play( GORE_GUTS, origin );
+	if ( actor->IsType( idAI::Type ) ) {
+		static_cast<idAI *>( actor )->WoundReact().GutsOut( joint );
+	}
 }
 
 /*
@@ -271,6 +273,7 @@ idGutStrand *idGutStrand::Throw( const char *defName, idEntity *body, jointHandl
 	}
 	idDict args;
 	args.Set( "model", def->GetString( "model" ) );
+	args.SetBool( "noclipmodel", true );	// otherwise every spawn searches the disk for a collision model it does not have
 	args.Set( "skin", def->GetString( "skin" ) );
 	const bloodKind_t kind = idGoreManager::BloodOf( body );
 	if ( kind == BLOOD_GREEN && !args.GetString( "skin" )[0] && declManager->FindType( DECL_SKIN, GUTS_GREEN_SKIN, false ) ) {
@@ -546,6 +549,10 @@ void idGutStrand::Think( void ) {
 		if ( stillFrames < GUT_STILL_FRAMES ) {
 			Simulate( pinned, wound );
 			Pose();
+			// a few spots of the strand leave smears where they drag over the floor
+			for ( int i = 6; i < NUM_NODES; i += 6 ) {
+				bloodTracks.Drag( this, i, nodes[i], 5.0f, true );
+			}
 		} else if ( !pinned ) {
 			BecomeInactive( TH_THINK );
 		}

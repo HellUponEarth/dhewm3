@@ -49,6 +49,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/DeclEntityDef.h"
 #include "framework/FileSystem.h"
 #include "renderer/ModelManager.h"
+#include "renderer/ScreenColor.h"	// Code Modification - Screen Lights
 
 #include "gamesys/SysCvar.h"
 #include "gamesys/SysCmds.h"
@@ -71,9 +72,12 @@ If you have questions concerning this license or the applicable additional terms
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Tear.h"	// Code Modification - Flesh Tearing
+#include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "Guts.h"	// Code Modification - Guts
+#include "Organs.h"	// Code Modification - Organs
 #include "Gore.h"	// Code Modification - Gore
 #include "Bleeding.h"	// Code Modification - Bleed Damage
+#include "GoreSounds.h"	// Code Modification - Gore Sounds
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 
 #ifndef GAME_DLL
@@ -102,6 +106,7 @@ idDeclManager *				declManager = NULL;
 idAASFileManager *			AASFileManager = NULL;
 idCollisionModelManager *	collisionModelManager = NULL;
 idJobSystem *				jobSystem = NULL; // Code Modification - Job System
+const screenColorService_t *screenColors = NULL; // Code Modification - Screen Lights
 idCVar *					idCVar::staticVars = NULL;
 
 idCVar com_forceGenericSIMD( "com_forceGenericSIMD", "0", CVAR_BOOL|CVAR_SYSTEM, "force generic platform independent SIMD" );
@@ -150,6 +155,11 @@ extern "C" ID_GAME_API gameExport_t *GetGameAPI( gameImport_t *import ) {
 		AASFileManager				= import->AASFileManager;
 		collisionModelManager		= import->collisionModelManager;
 		jobSystem					= import->jobSystem; // Code Modification - Job System: NULL-safe, see framework/JobSystem.h
+		// Code Modification - Screen Lights
+		if ( import->importEx ) {
+			screenColors = static_cast<const screenColorService_t *>( import->importEx->GetEngineExtension( SCREEN_COLOR_EXTENSION, SCREEN_COLOR_VERSION ) );
+		}
+		// End of Code Modification - Screen Lights
 	}
 
 	// set interface pointers used by idLib
@@ -189,6 +199,7 @@ void TestGameAPI( void ) {
 	testImport.AASFileManager			= ::AASFileManager;
 	testImport.collisionModelManager	= ::collisionModelManager;
 	testImport.jobSystem				= ::jobSystem; // Code Modification - Job System
+	testImport.importEx					= NULL; // Code Modification - Screen Lights
 
 	testExport = *GetGameAPI( &testImport );
 }
@@ -1019,7 +1030,9 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 
 	// cache miscellanious media references
 	FindEntityDef( "preCacheExtras", false );
+	goreManager.Precache();		// Code Modification - Gore
 	idGutStrand::Precache();	// Code Modification - Guts
+	idOrgan::Precache();		// Code Modification - Organs
 	idTearManager::Precache();		// Code Modification - Flesh Tearing
 
 	if ( !sameMap ) {
@@ -1545,7 +1558,9 @@ void idGameLocal::MapClear( bool clearClients ) {
 	// Code Modification - Gore: running blood effects belong to the old map
 	goreManager.Clear();
 	bleeding.Clear();	// Code Modification - Bleed Damage
+	goreSounds.Clear();	// Code Modification - Gore Sounds
 	tearManager.Clear();	// Code Modification - Flesh Tearing
+	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
 
@@ -2451,6 +2466,8 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		tearManager.Think();	// Code Modification - Flesh Tearing: before the blood of its wounds
 		goreManager.Think();
 		bleeding.Think();	// Code Modification - Bleed Damage
+		goreSounds.Think();	// Code Modification - Gore Sounds: dying breaths
+		deathThroes.Think();	// Code Modification - Slow Deaths
 		// End of Code Modification - Gore
 
 		timer_events.Stop();

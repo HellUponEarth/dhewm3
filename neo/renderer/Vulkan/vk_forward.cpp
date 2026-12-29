@@ -4,6 +4,11 @@
 Doom 3 GPL Source Code
 Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
 
+The rest of this file:
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
+The light interactions are adapted from id Software's renderer/tr_render.cpp.
+
 This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
 
 Doom 3 Source Code is free software: you can redistribute it and/or modify
@@ -474,7 +479,7 @@ void VK_Forward_DrawTranslucentInteractions( const viewDef_t *view ) {
 		vkf.allowSpecular = !r_skipSpecular.GetBool() && !vkf.ambient;
 		// the deferred pass's rule: the front end leaves the caster lists empty when nothing may shadow
 		vkf.shadows = haveTlas && r_vkShadows.GetBool() && r_vkTranslucentShadows.GetBool() && !vkf.ambient
-			&& ( vLight->shadowMapCasters || vLight->shadowMapLocalCasters );
+			&& ( vLight->shadowMapCasters || vLight->shadowMapLocalCasters ) && !vLight->fillShadows;	// + fillShadows
 		for ( const drawSurf_t *surf = vLight->translucentInteractions; surf; surf = surf->nextOnLight ) {
 			VK_SurfaceInteractions( surf, set );
 		}

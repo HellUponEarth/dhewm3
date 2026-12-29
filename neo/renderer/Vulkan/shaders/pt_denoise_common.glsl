@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // what the denoiser passes share (our own ray reconstruction,
 // after SVGF, Schied et al. 2017): the surface guide of a pixel for edge stopping. Needs pt_common.glsl.
 

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // the shadow the smoke throws on the level, at half resolution. The light image is already
 // complete, so this takes the light that matters most at the pixel, finds how much of it the smoke stops, and

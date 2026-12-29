@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Texture maker: turns the geometry maps of bake.py into colour, normal and ORM (R occlusion, G roughness, B metal) maps
 import numpy as np, sys, os
 from scipy.ndimage import distance_transform_edt

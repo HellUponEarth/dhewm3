@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Decals as boxes: what the passes share. The records are made by renderer/DecalVolumes.cpp, the passes are run by
 // ../vk_decals.cpp, which has the C++ copies of these structures.
 //
@@ -24,6 +26,10 @@ struct DecalVolume {
 const uint DECAL_MATERIAL_MASK	= 255u;
 const uint DECAL_PERSPECTIVE	= 256u;		// s and t are divided by z
 const uint DECAL_BODY			= 512u;		// on the rest pose of an animated model, never fades with time
+const uint DECAL_DRIES			= 1024u;	// this one does
+const uint DECAL_WEAPON			= 2048u;	// on the player's gun
+const uint DECAL_SOAKED			= 4096u;	// blood in the cloth of a body, see DecalShape()
+const uint DECAL_BEAD			= 8192u;	// a drop on it
 const uint DECAL_FREE			= 0xffffffffu;
 
 struct DecalBox {
@@ -77,6 +83,38 @@ vec3 DecalPosition( vec2 ndc, float w, DecalConstants dc ) {
 	return vec3( dot( dc.invRows[0].xyz, r ), dot( dc.invRows[1].xyz, r ), dot( dc.invRows[2].xyz, r ) );
 }
 
+float DecalHash( vec2 p ) {
+	uvec2 u = uvec2( ivec2( p ) ) * uvec2( 1597334673u, 3812015801u );
+	return float( ( ( u.x ^ u.y ) * 1597334673u ) >> 8u ) / 16777215.0;
+}
+
+float DecalNoise( vec2 p ) {
+	vec2 c = floor( p ), f = p - c;
+	f = f * f * ( 3.0 - 2.0 * f );
+	return mix( mix( DecalHash( c ), DecalHash( c + vec2( 1.0, 0.0 ) ), f.x ), mix( DecalHash( c + vec2( 0.0, 1.0 ) ), DecalHash( c + 1.0 ), f.x ), f.y );
+}
+
+// Blood on clothes has no picture: a trail grows while the drop at its end runs, and a stretched picture would show it.
+// soaked: how much blood is in the cloth. bead: the drop's thickness, slope gets its sides
+float DecalShape( DecalVolume v, vec2 st, out vec2 slope ) {
+	vec2 size = 1.0 / max( vec2( length( v.s.xyz ), length( v.t.xyz ) ), vec2( 1e-4 ) );	// units
+	vec2 at = ( st - 0.5 ) * size;
+	slope = vec2( 0.0 );
+	if ( ( v.info & DECAL_BEAD ) != 0u ) {
+		// heavy at the lower end, thin where it came from
+		vec2 q = vec2( ( st.x * 2.0 - 1.0 ) / mix( 0.45, 1.0, smoothstep( 0.0, 0.65, st.y ) ), st.y * 2.0 - 1.0 );
+		float d = dot( q, q );
+		slope = q * 0.8;
+		return 1.0 - smoothstep( 0.75, 1.0, d );
+	}
+	// a line with round ends, so the pieces of a trail join without a seam; threads carry the blood to the sides unevenly
+	float r = 0.5 * min( size.x, size.y );
+	float d = length( max( abs( at ) - 0.5 * size + r, vec2( 0.0 ) ) ) / r;
+	vec2 fixedAt = st * size + size.x * 13.0;	// from the upper end, which stays where it is while the trail grows
+	float threads = DecalNoise( fixedAt * vec2( 9.0, 2.5 ) ) * 0.6 + DecalNoise( fixedAt * vec2( 23.0, 11.0 ) ) * 0.4;
+	return ( 1.0 - smoothstep( 0.35, 1.0, d + ( threads - 0.5 ) * 0.7 ) ) * ( 0.55 + 0.45 * threads );
+}
+
 // How much of a decal is left at p: near the ends of its box, with time and on surfaces that turn away from it.
 // facing: the surface's normal and the direction the decal came from, 1 = head on. st is outside of 0..1 where there is none.
 vec4 DecalColor( DecalVolume v, vec4 start, vec4 end, int stayTime, int fadeTime, vec3 p, float facing, float angleFade, int time, out vec2 st ) {
@@ -93,7 +131,7 @@ vec4 DecalColor( DecalVolume v, vec4 start, vec4 end, int stayTime, int fadeTime
 	float fade = clamp( max( 1.0 - ( 1.0 - z ) / depth, 1.0 - z / depth ), 0.0, 1.0 );
 	float left = fade > 0.99 ? 0.0 : 1.0 - fade;
 	left *= angleFade > 0.0 ? smoothstep( 0.0, angleFade, facing ) : ( facing > -0.1 ? 1.0 : 0.0 );
-	if ( ( v.info & DECAL_BODY ) != 0u ) {
+	if ( ( v.info & ( DECAL_BODY | DECAL_DRIES ) ) == DECAL_BODY ) {
 		return vec4( left );
 	}
 	float gone = clamp( float( time - v.startTime - stayTime ) / float( max( fadeTime, 1 ) ), 0.0, 1.0 );

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // the circle of confusion of the depth of field
 // passes (post_dof_*.comp). Signed, in output pixels: negative in front of the focus, positive behind it.
 // A thin lens's blur grows with |d - F| / d, the share of the way between the focus and the surface: twice

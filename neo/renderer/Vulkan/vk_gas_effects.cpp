@@ -4,6 +4,11 @@
 Doom 3 GPL Source Code
 Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
 
+The rest of this file:
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
+Gas_ForParticles is adapted from id Software's renderer/Model_prt.cpp.
+
 This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
 
 Doom 3 Source Code is free software: you can redistribute it and/or modify
@@ -1130,6 +1135,13 @@ void VK_Gas_FrontEnd( const viewDef_t *view ) {
 	f.time = time * 0.001f;
 	f.dt = step * 0.001f;
 	f.viewOrigin = view->renderView.vieworg;
+	for ( int i = 0; i < 5; i++ ) {
+		f.frustum[i] = view->frustum[i];
+	}
+	f.seenAreas.resize( world->numPortalAreas );
+	for ( int i = 0; i < world->numPortalAreas; i++ ) {
+		f.seenAreas[i] = world->portalAreas[i].viewCount == tr.viewCount;
+	}
 	f.world = gasf.world;
 	gasf.open = &f;
 	gasf.turn++;

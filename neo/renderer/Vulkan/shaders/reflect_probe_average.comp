@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // closes a probe capture. Averages the probe's smallest mip
 // (the roughest lobe, close to the average radiance over the sphere) and writes the slot's info: the cell

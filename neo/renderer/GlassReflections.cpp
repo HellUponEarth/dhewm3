@@ -4,6 +4,11 @@
 Doom 3 GPL Source Code
 Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
 
+The rest of this file:
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
+How surfaces are linked to a light is adapted from id Software's renderer/tr_light.cpp.
+
 This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
 
 Doom 3 Source Code is free software: you can redistribute it and/or modify
@@ -45,6 +50,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 #include "renderer/VertexCache.h"
 #include "renderer/GuiModel.h"
+#include "renderer/ScreenColor.h"
+#include "framework/GameProfile.h"
 #include "renderer/tr_local.h"
 
 idCVar r_vkGlassReflections( "r_vkGlassReflections", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -163,8 +170,13 @@ bool R_IsReflectiveGlass( const drawSurf_t *surf ) {
 	if ( stage == GLASS_NONE || !surf->space || surf->space->weaponDepthHack || surf->space->modelDepthHack != 0.0f ) {
 		return false;
 	}
+	// Only what a GUI draws has no model (idGuiModel::EmitSurface). Many of id's screens end with a faint shine
+	// over the whole page (gui/fadeglass3): as a pane it would cover the text and buttons under it with dirt.
+	if ( !surf->space->hModel ) {
+		return false;
+	}
 	// a monster's part with the surface type glass but no cube map isn't a pane
-	return stage >= 0 || !surf->space->hModel || surf->space->hModel->IsDynamicModel() == DM_STATIC;
+	return stage >= 0 || surf->space->hModel->IsDynamicModel() == DM_STATIC;
 }
 
 // Glass that gets refraction, dirt and frosted edges (r_vkGlassDetail): panes one looks through. Not the glass over a
@@ -250,8 +262,11 @@ static screenGlow_t &R_ScreenGlowSlot( const idUserInterface *gui ) {
 	return r_screenGlows[ ( ( key >> 4 ) ^ ( key >> 12 ) ) & ( SCREEN_GLOWS - 1 ) ];
 }
 
+static int r_screenColorAsked = -1000;	// frame in which a light last asked for a screen's colour
+
 void R_NoteScreenGlow( const idUserInterface *gui ) {
-	if ( r_vkScreenGlow.GetFloat() <= 0.0f || !r_vkGI.GetBool() || r_vkGIMode.GetInteger() <= 0 ) {
+	const bool lightsRoom = r_vkScreenGlow.GetFloat() > 0.0f && r_vkGI.GetBool() && r_vkGIMode.GetInteger() > 0;
+	if ( !lightsRoom && tr.frameCount - r_screenColorAsked > 60 ) {
 		return;
 	}
 	screenGlow_t &glow = R_ScreenGlowSlot( gui );
@@ -277,6 +292,21 @@ static bool R_ScreenGlow( const renderEntity_t &parms, const idMaterial *shader,
 	return true;
 }
 
+static bool R_GetScreenColor( const idUserInterface *gui, idVec3 &color ) {
+	r_screenColorAsked = tr.frameCount;
+	const screenGlow_t &glow = R_ScreenGlowSlot( gui );
+	if ( !gui || glow.gui != gui ) {
+		return false;
+	}
+	color = glow.color;
+	return true;
+}
+
+void R_InitScreenColor( void ) {
+	static screenColorService_t service = { R_GetScreenColor };
+	Com_RegisterEngineExtension( SCREEN_COLOR_EXTENSION, SCREEN_COLOR_VERSION, &service );
+}
+
 static bool R_ViewHasGlass( const viewDef_t *view ) {
 	for ( int i = 0; i < view->numDrawSurfs; i++ ) {
 		if ( R_IsReflectiveGlass( view->drawSurfs[i] ) ) {
@@ -299,7 +329,7 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 	}
 	// things that only the player's eyes see (the view weapon's flash) have no mirror image; things that are
 	// hidden from them because the eyes are inside (body, head, the weapon in the hands) do have one
-	if ( parms.allowSurfaceInViewID ) {
+	if ( parms.allowSurfaceInViewID && parms.allowSurfaceInViewID != ONLY_IN_MIRRORS ) {
 		return;
 	}
 	// animating a monster behind the camera for the light it reflects isn't worth its CPU
@@ -384,7 +414,8 @@ static void R_AddReflectionLight( idRenderLightLocal *light ) {
 		if ( light->parms.suppressLightInViewID && light->parms.suppressLightInViewID == tr.viewDef->renderView.viewID ) {
 			return;
 		}
-		if ( light->parms.allowLightInViewID && light->parms.allowLightInViewID != tr.viewDef->renderView.viewID ) {
+		if ( light->parms.allowLightInViewID && light->parms.allowLightInViewID != tr.viewDef->renderView.viewID
+			&& light->parms.allowLightInViewID != ONLY_IN_MIRRORS ) {
 			return;
 		}
 	}

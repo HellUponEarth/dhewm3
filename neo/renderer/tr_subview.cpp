@@ -39,6 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/platform.h"
 
+#include "framework/GameProfile.h"	// Code Modification - Original Game Code
 #include "renderer/tr_local.h"
 
 typedef struct {
@@ -463,7 +464,8 @@ static void R_RemoteRender( drawSurf_t *surf, textureStage_t *stage, const idBou
 	parms->isSubview = true;
 	parms->isMirror = false;
 
-	parms->renderView = *surf->space->entityDef->parms.remoteRenderView;
+	renderView_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	parms->renderView = *Com_StructFromGame( camera, whole );
 	parms->renderView.viewID = 0;	// clear to allow player bodies to show up, and suppress view weapons
 	parms->initialViewAreaOrigin = parms->renderView.vieworg;
 

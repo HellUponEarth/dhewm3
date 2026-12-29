@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // what the path tracer's passes share: its constants, the
 // light reservoirs of ReSTIR (Bitterli et al. 2020), random numbers, the G-buffer surface, and the
 // evaluation of a Doom 3 light at a surface split into its diffuse and specular parts. Light units follow

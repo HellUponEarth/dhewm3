@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -63,8 +52,14 @@ public:
 	// g_livingMonsters is on and at least one joint was found
 	bool					IsActive( void ) const;
 
-	// kicks the flinch spring; dir is the world space direction of the damage
-	void					OnPain( const idVec3 &dir, int damage, const idMat3 &modelAxis );
+	// kicks the springs; dir is the world space direction of the damage, side how far left of the middle it hit
+	void					OnPain( const idVec3 &dir, int damage, const idMat3 &modelAxis, float side = 0.0f );
+
+	// the hit pushes the body away while the feet stay ( idIK_Walk::SetBodyShift ); model space
+	const idVec3 &			GetShift( void ) const { return shift; }
+
+	// how the chest is held for now, on top of the rest ( idWoundReact )
+	void					SetPosture( const idAngles &angles ) { posture = angles; }
 
 	// advances the springs, call once per frame
 	void					Update( int msec, float yaw, float speed );
@@ -84,6 +79,11 @@ private:
 
 	idVec2					flinch;				// pitch, roll in degrees
 	idVec2					flinchVel;			// degrees per second
+	idAngles				posture;
+	idVec3					shift;				// units
+	idVec3					shiftVel;
+	float					twist;				// yaw in degrees
+	float					twistVel;
 	float					breathPhase;		// radians
 	float					breathRate;			// radians per second
 	float					lean;				// roll in degrees

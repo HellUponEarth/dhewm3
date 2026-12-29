@@ -234,14 +234,12 @@ public:
 	void		ImageProgramStringToCompressedFileName( const char *imageProg, char *fileName ) const;
 	int			NumLevelsForImageSize( int width, int height ) const;
 	// Code Modification - Image Cache: block compressed copies of loaded images, see Image_load.cpp
-	void		ImageCacheFileName( char *fileName ) const;
-	bool		LoadCachedImage( textureDepth_t requestedDepth );
+	void		ImageCacheFileName( idStr &name ) const;		// without extension
+	bool		LoadCachedImage();
+	struct imageCacheLoad_t *	OpenCachedImage();
+	void		UploadCachedImage( const struct imageCacheLoad_t &load );
 	void		GenerateCachedImage( byte *scaledBuffer, int width, int height, bool preserveBorder );
 	// End of Code Modification - Image Cache
-	// Code Modification - Texture Streaming: a cache file loaded with its small mip levels only (1 = loaded,
-	// 0 = the cache file is unusable, -1 = not worth streaming, load it whole)
-	int			LoadCachedImageStreamed( const char *fileName, ID_TIME_T sourceTime, ID_TIME_T cacheTime, textureDepth_t requestedDepth );
-	// End of Code Modification - Texture Streaming
 
 	// data commonly accessed is grouped here
 	static const int TEXTURE_NOT_LOADED = -1;
@@ -332,11 +330,9 @@ bool	R_ImageStreaming_Wanted( const idImage *image );
 bool	R_ImageStreaming_StartSmall( void );		// load the small levels first; false = load all and shrink only when memory runs out
 // level of a w x h image with levels levels that streaming keeps resident at least
 int		R_ImageStreaming_FloorLevel( int w, int h, int levels );
-// uploads levels firstLevel..levels-1 of a cache file's blocks as the image's whole texture
-void	R_ImageStreaming_UploadLevels( idImage *image, const byte *blocks, int w, int h, int firstLevel, int levels,
-									   int blockBytes, int internalFormat );
-void	R_ImageStreaming_Register( idImage *image, const char *cacheFile, int w, int h, int levels, int blockBytes,
-								   int internalFormat, int residentLevel );
+// uploads the levels from first down to 1x1 (largest first in memory) as the image's whole texture
+void	R_ImageStreaming_UploadLevels( idImage *image, const byte *levels, const struct imageCacheFile_s &info, int first );
+void	R_ImageStreaming_Register( idImage *image, const char *cacheFile, const struct imageCacheFile_s &info, int residentLevel );
 void	R_ImageStreaming_Forget( idImage *image );	// PurgeImage
 void	R_ImageStreaming_Update( void );			// once a frame (BeginFrame)
 void	R_ImageStreaming_Init( void );
@@ -413,7 +409,8 @@ public:
 	// cvars
 	static idCVar		image_roundDown;			// round bad sizes down to nearest power of two
 	static idCVar		image_colorMipLevels;		// development aid to see texture mip usage
-	static idCVar		image_cacheCompressed;		// Code Modification - Image Cache: write and load imagecache/*.dds
+	static idCVar		image_cacheCompressed;		// Code Modification - Image Cache: write and load imagecache/
+	static idCVar		image_cacheKtx2;			// Code Modification - Image Cache: write .ktx2, not .dds
 	static idCVar		image_downSize;				// controls texture downsampling
 	static idCVar		image_useCompression;		// 0 = force everything to high quality 1 = compress with S3TC (DXT) 2 = compress with BPTC if possible
 	static idCVar		image_filter;				// changes texture filtering on mipmapped images
@@ -520,6 +517,12 @@ typedef struct {
 	// End of Code Modification - Image Cache
 } imageLoadStats_t;
 extern imageLoadStats_t	imageLoadStats;
+
+// Code Modification - Image Cache: has the job system read the cache files of the images from index from on. Returns the
+// index after the last one it took. Two batches can wait at a time.
+int		R_ImageCache_Prefetch( const idList<idImage *> &images, int from );
+void	R_ImageCache_EndPrefetch( void );
+// End of Code Modification - Image Cache
 // End of Code Modification - Image Load Profiling
 
 int MakePowerOfTwo( int num );

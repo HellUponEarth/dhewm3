@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // poses the vertexes of animated models, what TransformVerts() and
 // R_DeriveTangents() do on the CPU. Pass 0 writes the positions and texture coordinates into the view's dynamic

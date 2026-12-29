@@ -297,6 +297,7 @@ public:
 
 	void				Clear();
 	float				FadeDbAt44kHz( int current44kHz );
+	void				FadeTo( float to, int start44kHz, int length44kHz );	// Code Modification - Horror Director
 };
 
 class SoundFX {
@@ -474,6 +475,8 @@ public:
 	// used for save games
 	virtual	int			Index( void ) const;
 
+	virtual void		Hush( const s_channelType channel, float to, float over );	// Code Modification - Horror Director
+
 	//----------------------------------------------
 
 	void				Clear( void );
@@ -508,6 +511,7 @@ public:
 													// is not an open-portal path, distance will be > maxDistance
 	// Code Modification - Ray Traced Sound: what the rays found out about the way from this emitter to the listener
 	bool				portalBlocked;				// the portal chain goes through a closed door or a window
+	idList<idVec3>		portalPoints;				// where it leaves each area, the emitter's own first
 	emitterAcoustics_t	acoustics;
 	// End of Code Modification - Ray Traced Sound
 
@@ -526,6 +530,12 @@ public:
 	// last generated value
 	int					ampTime;
 	float				amplitude;
+
+	// Code Modification - Horror Director
+	bool				hushed;						// has a setting of its own, otherwise the world's counts
+	s_channelType		hushChannel;
+	idSoundFade			hush;
+	// End of Code Modification - Horror Director
 };
 
 
@@ -558,7 +568,10 @@ public:
 typedef struct soundPortalTrace_s {
 	int		portalArea;
 	const struct soundPortalTrace_s	*prevStack;
-	bool	blocked;		// Code Modification - Ray Traced Sound: a closed door on the way to the next area
+	// Code Modification - Ray Traced Sound
+	bool	blocked;		// a closed door on the way to the next area
+	idVec3	point;			// where the sound leaves this area
+	// End of Code Modification - Ray Traced Sound
 } soundPortalTrace_t;
 
 class idSoundWorldLocal : public idSoundWorld {
@@ -617,6 +630,12 @@ public:
 	virtual void			SetSlowmo( bool active );
 	virtual void			SetSlowmoSpeed( float speed );
 	virtual void			SetEnviroSuit( bool active );
+	// Code Modification - Horror Director
+	virtual void			Hush( float to, float over );
+	virtual void			EndHush( float over );
+	int						HushStart( void ) const;
+	float					HushDb( idSoundEmitterLocal *sound, const idSoundChannel *chan, int current44kHz );
+	// End of Code Modification - Horror Director
 
 	//=======================================
 
@@ -679,6 +698,8 @@ public:
 	bool					slowmoActive;
 	float					slowmoSpeed;
 	bool					enviroSuitActive;
+
+	idSoundFade				hush;				// Code Modification - Horror Director
 };
 
 /*

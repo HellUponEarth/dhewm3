@@ -1,27 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -108,6 +93,7 @@ typedef struct {
 	float		traceParams2[4];
 	float		ssrParams[4];
 	float		resolveParams[4];
+	float		shine[4];
 } vkReflectConstants_t;
 
 typedef void ( *vkReflFill_t )( nvrhi::BindingSetDesc &desc, int variant );
@@ -639,6 +625,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 	c.ssrParams[3] = 0.1f;			// share of the screen at its edges where screen space hits fade out
 	c.resolveParams[0] = 16.0f;		// most frames of history (rough surfaces)
 	c.resolveParams[1] = r_vkReflDenoise.GetBool() ? 1.0f : 0.0f;
+	VK_Look_Shine( view, c.shine );
 
 	for ( int p = 0; p < RFP_COUNT; p++ ) {
 		vkrfSets.sets[p] = NULL;

@@ -91,6 +91,11 @@ const int MAX_RENDERENTITY_GUI		= 3;
 typedef bool(*deferredEntityCallback_t)( renderEntity_s *, const renderView_s * );
 
 
+// Code Modification - Horror Director: for allowSurfaceInViewID and allowLightInViewID. No view shows the entity or
+// light directly, only mirrors and reflective glass do: somebody in the reflection who isn't in the room.
+const int ONLY_IN_MIRRORS = -1;
+// End of Code Modification - Horror Director
+
 typedef struct renderEntity_s {
 	idRenderModel *			hModel;				// this can only be null if callback is set
 
@@ -124,7 +129,7 @@ typedef struct renderEntity_s {
 
 	// if non-zero, the surface and shadow (if it casts one)
 	// will only show up in the specific view, ie: player weapons
-	int						allowSurfaceInViewID;
+	int						allowSurfaceInViewID;		// or ONLY_IN_MIRRORS
 
 	// positioning
 	// axis rotation vectors must be unit length for many
@@ -190,7 +195,7 @@ typedef struct renderLight_s {
 
 	// if non-zero, the light will only show up in the specific view
 	// which can allow player gun gui lights and such to not effect everyone
-	int						allowLightInViewID;
+	int						allowLightInViewID;			// or ONLY_IN_MIRRORS
 
 	// I am sticking the four bools together so there are no unused gaps in
 	// the padded structure, which could confuse the memcmp that checks for redundant
@@ -359,6 +364,11 @@ public:
 
 	// Creates overlays on dynamic models.
 	virtual void			ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material ) = 0;
+	// Code Modification - Blood Tracks: with a start time, see ProjectDryingOverlay()
+	void					ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime ) {
+								ProjectDryingOverlay( entityHandle, localTextureAxis, material, startTime );
+							}
+	// End of Code Modification - Blood Tracks
 
 	// Removes all decals and overlays from the given entity def.
 	virtual void			RemoveDecals( qhandle_t entityHandle ) = 0;
@@ -479,6 +489,24 @@ public:
 	// Appended last so the Doom 3 vtable order is unchanged.
 	virtual bool			AreaHasSky( int areaNum ) const = 0;
 	// End of Code Modification - Quake 4 Portal Sky
+
+	// Code Modification - Blood Tracks: startTime lets a decalInfo dry the blood on the player's gun. 0 = it stays.
+	// Not an argument of ProjectOverlay: a game library that was built for dhewm3 would leave it undefined.
+	virtual void			ProjectDryingOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime ) = 0;
+	// End of Code Modification - Blood Tracks
+
+	// Code Modification - Blood On Bodies
+	typedef enum {
+		SKIN_PICTURE,		// the material's own
+		SKIN_SOAKED,		// blood in the cloth: a soft oval as large as the axes say, the weave stays visible
+		SKIN_BEAD			// a glossy drop, t down
+	} skinShape_t;
+	// An overlay for the skin around one point only, where the game has traced already.
+	// ProjectOverlay goes through the whole body and stains the back as well. Point, normal (out of the body) and axes are in
+	// the entity's space. id: not 0 = takes the place of the one that had this id before, for blood that runs.
+	// Appended last so the vtable order is unchanged.
+	virtual void			ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id ) = 0;
+	// End of Code Modification - Blood On Bodies
 };
 
 #endif /* !__RENDERWORLD_H__ */

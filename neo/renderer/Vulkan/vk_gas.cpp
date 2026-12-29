@@ -1,27 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -35,7 +20,8 @@ If you have questions concerning this license or the applicable additional terms
 //   walls        the level's triangles block the faces between cells, not whole cells, so walls thinner than a cell
 //                still hold smoke. Doors, lifts and props are put in again when they move.
 //   step         once per rendered frame: advection, puffs and forces, then a pressure solve (red-black, warm started)
-//                that makes the gas flow round things and spreads blasts along floors.
+//                that makes the gas flow round things and spreads blasts along floors. Blocks out of sight take fewer,
+//                longer steps (r_vkGasHiddenRate): smoke spreads through whole halls that the player isn't looking at.
 //   light        the level's lights with ray traced shadows, the smoke's own shadow and the irradiance volumes, for a
 //                quarter of the blocks per frame.
 //   picture      a ray per pixel through the blocks (gas_march.comp), laid over the lit scene in front of the other
@@ -57,6 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
+#include "renderer/RenderWorld_local.h"
 
 #include "renderer/Vulkan/vk_local.h"
 #include "renderer/Vulkan/vk_particles.h"
@@ -68,6 +55,10 @@ static idCVar r_vkGasBudgetMs( "r_vkGasBudgetMs", "4", CVAR_RENDERER | CVAR_FLOA
 	"GPU milliseconds the volumetric gas may take per frame before it lowers its quality, 0 = no limit" );
 static idCVar r_vkGasQuality( "r_vkGasQuality", "-1", CVAR_RENDERER | CVAR_INTEGER,
 	"fixes the quality step of the volumetric gas for comparisons: 0 best .. 6, -1 = automatic", -1, VK_GAS_QUALITIES - 1 );
+static idCVar r_vkGasHiddenRate( "r_vkGasHiddenRate", "8", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"smoke that is out of sight moves only in every this many steps, in longer ones, 1 = like the rest", 1, 16 );
+static idCVar r_vkGasSolves( "r_vkGasSolves", "3", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"rounds of the pressure that keeps volumetric gas from piling up, the dearest part of the simulation (at most 3 once it is over budget)", 1, 8 );
 static idCVar r_vkGasDensity( "r_vkGasDensity", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"thickness of the volumetric smoke (1 = about as thick as the original effects)", 0.0f, 8.0f );
 static idCVar r_vkGasFire( "r_vkGasFire", "0.05", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
@@ -103,9 +94,9 @@ typedef struct {
 	uint32_t	puffCount;
 	uint32_t	neighbors[6];
 	uint32_t	colliders;
-	uint32_t	pad;
+	float		dt;			// seconds this step lasts for it
 } gasGpuBlock_t;
-const uint32_t GAS_BLOCK_WALLS = 1, GAS_BLOCK_NEW = 2, GAS_BLOCK_LIGHT = 4;
+const uint32_t GAS_BLOCK_WALLS = 1, GAS_BLOCK_NEW = 2, GAS_BLOCK_LIGHT = 4, GAS_BLOCK_KEEP = 8;
 
 typedef struct {
 	int32_t		windowMin[2][4];
@@ -129,6 +120,10 @@ typedef struct {
 	uint32_t	stats;		// newest report of the GPU
 	uint64_t	statStep;	// step of that report, 0 = none yet
 	bool		hasWalls;
+	bool		settled;	// velocity[0] and [1] etc. hold the same: it may be left out of a step
+	float		waited;		// seconds since its gas last moved
+	int			areas[4];	// of the level that it reaches into
+	int			numAreas;
 	uint32_t	puffFirst, puffCount;
 } gasBlock_t;
 
@@ -223,7 +218,9 @@ static struct vkGasBack_s {
 	int								quality;
 	int								marchScale;
 	gasParams_t						frameParams;
-	std::vector<gasGpuBlock_t>		gpuBlocks;
+	std::vector<gasGpuBlock_t>		gpuBlocks;		// first the ones that move, then the ones that are only kept
+	int								moving;			// of them
+	const idRenderWorld *			world;
 	std::vector<uint32_t>			gpuPages;		// index, value pairs
 	std::vector<std::pair<int, std::shared_ptr<const gasFaces_t>>> gpuFaces;	// slot, faces
 	std::vector<vkGasPuff_t>		gpuPuffs;
@@ -891,6 +888,9 @@ static int Gas_WantBlock( int level, const int c[3], int &created, const vkGasFr
 		b.born = vkgas.step;
 		b.stats = 0;
 		b.statStep = 0;
+		b.settled = false;
+		b.waited = 0.0f;
+		b.numAreas = vkgas.world->BoundsInAreas( Gas_BlockBounds( level, c ), b.areas, 4 );
 		vkgas.usedBlocks++;
 		Gas_SetPage( Gas_PageIndex( level, c ), (uint32_t)slot + 1 );
 		Gas_BuildWalls( slot, frame );
@@ -1043,6 +1043,25 @@ static void Gas_UpdateBlocks( const vkGasFrame_t &frame ) {
 	}
 }
 
+// the view may reach the block, or will if it turns a little
+static bool Gas_InSight( const gasBlock_t &b, const vkGasFrame_t &frame ) {
+	// no area: inside a wall, or the level has none. All four: there may be more of them
+	bool seen = b.numAreas == 0 || b.numAreas == 4;
+	for ( int i = 0; i < b.numAreas && !seen; i++ ) {
+		seen = b.areas[i] >= (int)frame.seenAreas.size() || frame.seenAreas[b.areas[i]];
+	}
+	if ( !seen ) {
+		return false;
+	}
+	const idBounds bounds = Gas_BlockBounds( b.level, b.coord ).Expand( 48.0f );
+	for ( int i = 0; i < 4; i++ ) {
+		if ( bounds.PlaneSide( frame.frustum[i] ) == PLANESIDE_FRONT ) {
+			return false;
+		}
+	}
+	return true;
+}
+
 // the GPU's lists of blocks, puffs and changes
 static void Gas_BuildLists( const vkGasFrame_t &frame ) {
 	vkgas.gpuPuffs.assign( frame.puffs.begin(), frame.puffs.begin() + Min( (int)frame.puffs.size(), VK_GAS_MAX_PUFFS ) );
@@ -1090,12 +1109,38 @@ static void Gas_BuildLists( const vkGasFrame_t &frame ) {
 	vkgas.changedPages.clear();
 
 	const int lightEvery = vkgas.quality == 0 ? 4 : 8;
+	const int hiddenRate = r_vkGasHiddenRate.GetInteger();
+	const float dt = Min( frame.dt, 1.0f / 30.0f );		// longer steps smear; slow frames slow the smoke down a little
+	std::vector<gasGpuBlock_t> kept;
 	vkgas.gpuBlocks.clear();
 	for ( int i = 0; i < vkgas.maxBlocks; i++ ) {
-		const gasBlock_t &b = vkgas.slots[i];
+		gasBlock_t &b = vkgas.slots[i];
 		if ( !b.used ) {
 			continue;
 		}
+		// Smoke that nobody sees still has to spread and thin out, or it would stand there differently from the smoke next to it
+		// when the player looks. But it can do so in a few long steps. Whole groups of 4x4x4 blocks take them together, since the
+		// pressure needs neighbors that move too
+		float stepTime = dt;
+		if ( hiddenRate > 1 && b.puffCount == 0 && b.born != vkgas.step && !Gas_InSight( b, frame ) ) {
+			b.waited += dt;
+			const uint32_t group = (uint32_t)( ( b.coord[0] >> 2 ) * 3 + ( b.coord[1] >> 2 ) * 5 + ( b.coord[2] >> 2 ) * 7 );
+			if ( ( group + (uint32_t)vkgas.step ) % (uint32_t)hiddenRate != 0 ) {
+				if ( !b.settled ) {
+					// each step writes the other set of textures, so the last state has to go into both once
+					gasGpuBlock_t g;
+					memset( &g, 0, sizeof( g ) );
+					g.slot = (uint32_t)i;
+					g.flags = GAS_BLOCK_KEEP;
+					kept.push_back( g );
+					b.settled = true;
+				}
+				continue;
+			}
+			stepTime = Min( b.waited, 0.15f );
+		}
+		b.waited = 0.0f;
+		b.settled = false;
 		gasGpuBlock_t g;
 		memset( &g, 0, sizeof( g ) );
 		for ( int a = 0; a < 3; a++ ) {
@@ -1103,6 +1148,7 @@ static void Gas_BuildLists( const vkGasFrame_t &frame ) {
 		}
 		g.coord[3] = b.level;
 		g.slot = (uint32_t)i;
+		g.dt = stepTime;
 		g.puffFirst = b.puffFirst;
 		g.puffCount = b.puffCount;
 		bool walls = b.hasWalls;
@@ -1127,6 +1173,8 @@ static void Gas_BuildLists( const vkGasFrame_t &frame ) {
 		}
 		vkgas.gpuBlocks.push_back( g );
 	}
+	vkgas.moving = (int)vkgas.gpuBlocks.size();
+	vkgas.gpuBlocks.insert( vkgas.gpuBlocks.end(), kept.begin(), kept.end() );
 }
 
 /*
@@ -1147,9 +1195,26 @@ static void Gas_State( nvrhi::ICommandList *cmd, int pass ) {
 	cmd->setComputeState( state );
 }
 
+// the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the
+// pass is recorded on any
+enum { GASS_MOVE, GASS_PRESSURE, GASS_LIGHT, GASS_SHADE, GASS_EMBERS, GASS_COUNT };
+static const char *const gasStepNames[GASS_COUNT] = { "  gas movement", "  gas pressure", "  gas light", "  gas bricks", "  gas embers" };
+static int gasSpans[GASS_COUNT] = { -1, -1, -1, -1, -1 };
+
+struct gasStepTimer_t {
+	nvrhi::ICommandList *list;
+	int span;
+	gasStepTimer_t( nvrhi::ICommandList *cmd, int step ) : list( cmd ), span( gasSpans[step] ) {
+		VK_Graph_BeginSpan( list, span );
+	}
+	~gasStepTimer_t() {
+		VK_Graph_EndSpan( list, span );
+	}
+};
+
 static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkgas.params, &vkgas.frameParams, sizeof( vkgas.frameParams ) );
-	const uint32_t blocks = (uint32_t)vkgas.gpuBlocks.size();
+	const uint32_t blocks = (uint32_t)vkgas.moving, listed = (uint32_t)vkgas.gpuBlocks.size();
 	if ( vkgas.simulate ) {
 		if ( vkgas.clearPages ) {
 			cmd->clearBufferUInt( vkgas.pages, 0 );
@@ -1171,8 +1236,8 @@ static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 		for ( const auto &f : vkgas.gpuFaces ) {
 			cmd->writeBuffer( vkgas.faces, f.second->data(), 512, (uint64_t)f.first * 512 );
 		}
-		if ( blocks > 0 ) {
-			cmd->writeBuffer( vkgas.blockBuffer, vkgas.gpuBlocks.data(), blocks * sizeof( gasGpuBlock_t ) );
+		if ( listed > 0 ) {
+			cmd->writeBuffer( vkgas.blockBuffer, vkgas.gpuBlocks.data(), listed * sizeof( gasGpuBlock_t ) );
 			if ( !vkgas.gpuPuffs.empty() ) {
 				cmd->writeBuffer( vkgas.puffs, vkgas.gpuPuffs.data(), vkgas.gpuPuffs.size() * sizeof( vkGasPuff_t ) );
 			}
@@ -1182,26 +1247,38 @@ static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 			if ( !vkgas.gpuBodies.empty() ) {
 				cmd->writeBuffer( vkgas.bodies, vkgas.gpuBodies.data(), vkgas.gpuBodies.size() * sizeof( vkGasBody_t ) );
 			}
-			for ( int p = GASP_CLEAR; p <= GASP_DIVERGENCE; p++ ) {
-				Gas_State( cmd, p );
+			{
+				gasStepTimer_t timer( cmd, GASS_MOVE );
+				Gas_State( cmd, GASP_CLEAR );
+				cmd->dispatch( blocks, 1, 1 );
+				Gas_State( cmd, GASP_ADVECT );
+				cmd->dispatch( listed, 1, 1 );
+			}
+			{
+				gasStepTimer_t timer( cmd, GASS_PRESSURE );
+				Gas_State( cmd, GASP_DIVERGENCE );
+				cmd->dispatch( blocks, 1, 1 );
+				const int solves = vkgas.quality < 2 ? r_vkGasSolves.GetInteger() : Min( r_vkGasSolves.GetInteger(), 3 );
+				for ( int i = 0; i < solves; i++ ) {
+					// the same bindings again: NVRHI only places a barrier when they change
+					cmd->setTextureState( vkgas.pressure, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess );
+					cmd->commitBarriers();
+					Gas_State( cmd, GASP_PRESSURE );
+					cmd->dispatch( blocks, 1, 1 );
+				}
+				Gas_State( cmd, GASP_PROJECT );
 				cmd->dispatch( blocks, 1, 1 );
 			}
-			const int solves = vkgas.quality < 2 ? 5 : 3;
-			for ( int i = 0; i < solves; i++ ) {
-				// the same bindings again: NVRHI only places a barrier when they change
-				cmd->setTextureState( vkgas.pressure, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess );
-				cmd->commitBarriers();
-				Gas_State( cmd, GASP_PRESSURE );
-				cmd->dispatch( blocks, 1, 1 );
-			}
-			Gas_State( cmd, GASP_PROJECT );
-			cmd->dispatch( blocks, 1, 1 );
 			if ( vkgas.sets[GASP_LIGHT] ) {
+				gasStepTimer_t timer( cmd, GASS_LIGHT );
 				Gas_State( cmd, GASP_LIGHT );
 				cmd->dispatch( blocks, 1, 1 );
 			}
-			Gas_State( cmd, GASP_SHADE );
-			cmd->dispatch( blocks, 1, 1 );
+			{
+				gasStepTimer_t timer( cmd, GASS_SHADE );
+				Gas_State( cmd, GASP_SHADE );
+				cmd->dispatch( blocks, 1, 1 );
+			}
 			if ( !vkgas.gpuSprites.empty() ) {
 				uint32_t count[4] = { (uint32_t)vkgas.gpuSprites.size(), 0, 0, 0 };
 				cmd->writeBuffer( vkgas.sprites, vkgas.gpuSprites.data(), vkgas.gpuSprites.size() * sizeof( vkGasSprite_t ) );
@@ -1218,6 +1295,7 @@ static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 		}
 	}
 	if ( vkgas.sets[GASP_EMBERS] ) {
+		gasStepTimer_t timer( cmd, GASS_EMBERS );
 		if ( !vkgas.gpuEmbers.empty() ) {
 			const uint32_t first = (uint32_t)vkgas.emberFirst, count = (uint32_t)vkgas.gpuEmbers.size();
 			const uint32_t head = Min( count, (uint32_t)GAS_EMBERS - first );
@@ -1389,6 +1467,8 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 	vkgas.gpuFaces.clear();
 	vkgas.gpuPages.clear();
 	vkgas.gpuBlocks.clear();
+	vkgas.moving = 0;
+	vkgas.world = view->renderWorld;
 	vkgas.gpuPuffs.clear();
 	vkgas.gpuIndexes.clear();
 	if ( vkgas.simulate ) {
@@ -1412,7 +1492,7 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 		}
 		c.cell[l] = VK_Gas_CellSize( l );
 	}
-	c.cell[2] = Min( frame->dt, 1.0f / 30.0f );	// longer steps smear; slow frames slow the smoke down a little
+	c.cell[2] = Min( frame->dt, 1.0f / 30.0f );
 	c.cell[3] = fmodf( frame->time, 1000.0f );
 	c.counts[0] = (uint32_t)vkgas.usedBlocks;
 	c.counts[1] = (uint32_t)vkgas.gpuBodies.size();
@@ -1510,6 +1590,10 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 		}
 	}
 	if ( vkgas.simulate || embers || visible ) {
+		for ( int i = 0; i < GASS_COUNT; i++ ) {
+			const bool runs = i == GASS_EMBERS ? embers : vkgas.simulate && !vkgas.gpuBlocks.empty() && ( i != GASS_LIGHT || vkgas.sets[GASP_LIGHT] );
+			gasSpans[i] = runs ? VK_Graph_TakeDetailSpan( gasStepNames[i] ) : -1;
+		}
 		VK_Graph_AddPass( "gas simulation", VKQ_GRAPHICS, Gas_SimulationPass, NULL );
 	}
 	if ( vkgas.sets[GASP_MARCH] ) {
@@ -1542,8 +1626,8 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 				maxHeat = Max( maxHeat, ( b.stats >> 6 ) & 4095 );
 			}
 		}
-		common->Printf( "gas: %d blocks (%d fine, %d with gas), %d refused, %d puffs, %d movers, %d bodies, player at %.0f, %d new embers, quality %d, %.2f ms, thickest %.4f, hottest %.2f, in (%s)\n",
-			vkgas.usedBlocks, fine, holding, vkgas.refused, (int)frame->puffs.size(), (int)frame->movers.size(), (int)frame->bodies.size(), frame->playerSpeed,
+		common->Printf( "gas: %d blocks (%d fine, %d with gas), %d moved, %d refused, %d puffs, %d movers, %d bodies, player at %.0f, %d new embers, quality %d, %.2f ms, thickest %.4f, hottest %.2f, in (%s)\n",
+			vkgas.usedBlocks, fine, holding, vkgas.moving, vkgas.refused, (int)frame->puffs.size(), (int)frame->movers.size(), (int)frame->bodies.size(), frame->playerSpeed,
 			(int)frame->embers.size(), vkgas.quality, vkgas.averageMs, maxDensity / 65536.0f, maxHeat / 1024.0f, box.IsCleared() ? "-" : va( "%s) - (%s", box[0].ToString( 0 ), box[1].ToString( 0 ) ) );
 	}
 }

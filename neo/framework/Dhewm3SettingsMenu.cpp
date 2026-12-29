@@ -1721,6 +1721,7 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkSSDOStrength", "Contact Shadow Strength", OT_FLOAT, 0.0f, 1.0f ),
 	// Code Modification - Vulkan Renderer SSAO
 	CVarOption( "r_vkSSAO", "Ambient Occlusion (SSAO)", OT_BOOL ),
+	CVarOption( "r_vkRTAO", "Ray Traced Ambient Occlusion (instead of SSAO)", OT_BOOL ),	// Code Modification - Ray Traced Ambient Occlusion
 	CVarOption( "r_vkSSAOStrength", "Ambient Occlusion Strength", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_vkSSAORadius", "Ambient Occlusion Radius", OT_FLOAT, 8.0f, 128.0f ),
 	// End of Code Modification - Vulkan Renderer SSAO
@@ -1736,8 +1737,11 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	// Code Modification - Scarier Visuals
 	CVarOption( "r_vkScreenGlow", "Screens Light the Room (0 = off)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_screenLights", "Lamps at Screens Follow Their Colour", OT_BOOL ),	// Code Modification - Screen Lights
 	CVarOption( "r_vkLampOverlap", "Brightness Where Lamps Overlap (1 = as in 2004)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_vkLampSizes", "Shadows Shaped by Their Lamp", OT_BOOL ),
+	CVarOption( "r_vkLampScale", "Lamp Size for Soft Shadows (1 = small)", OT_FLOAT, 0.0f, 8.0f ),
+	CVarOption( "r_vkFillLightShadows", "Shadows from Lamps That Had None in 2004 (after a level load)", OT_BOOL ),
 	CVarOption( "r_vkShadowFilter", "Shadow Noise Filter Size (0 = off)", OT_FLOAT, 0.0f, 48.0f ),
 	CVarOption( "r_vkFlashlightBeam", "Realistic Flashlight Beam", OT_BOOL ),
 	CVarOption( "r_vkFlesh", "Wet Flesh and Eyes (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
@@ -1749,6 +1753,8 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkReflections", "Reflections (needs Global Illumination)", OT_BOOL ),
 	CVarOption( "r_vkSSR", "Screen Space Reflections", OT_BOOL ),
 	CVarOption( "r_vkReflRT", "Ray Traced Reflections", OT_BOOL ),
+	CVarOption( "r_vkDarkShine", "Shine of Blood and Glass in Dark Levels (0 = lost in the dark)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "r_vkGlassClean", "Reflections on Clean Glass (0 = only on its smudges)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_pbr", "PBR Materials (applies on the next map load)", OT_BOOL ),
 	// Code Modification - Texture Relief
 	CVarOption( "r_vkRelief", "3D Relief Geometry from Textures (applies on the next map load)", OT_BOOL ),
@@ -1775,6 +1781,7 @@ static CVarOption videoOptionsImmediately[] = {
 	// Code Modification - Dark Look
 	CVarOption( "r_vkExposure", "Brightness of the Levels (lower = darker)", OT_FLOAT, 0.4f, 1.5f ),
 	CVarOption( "r_vkContrast", "Contrast (higher = blacker shadows)", OT_FLOAT, 0.8f, 1.8f ),
+	CVarOption( "r_vkPeaceLight", "Brightness of Mars City until the Invasion (0 = as dark as the rest)", OT_FLOAT, 0.0f, 1.0f ),
 	// End of Code Modification - Dark Look
 	CVarOption( "r_vkAutoExposure", "Eye Adaptation", OT_BOOL ),
 	CVarOption( "r_vkExposureSpeed", "Eye Adaptation Speed", OT_FLOAT, 0.5f, 3.0f ),
@@ -1792,7 +1799,23 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkLevelTint", "Colour Mood per Level (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "r_vkFearEffects", "Fear Effects When Hurt or Cornered (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "g_lampFailures", "Failing Lamps (0 = never)", OT_FLOAT, 0.0f, 4.0f ),
+	// Code Modification - Horror Director
+	CVarOption( "g_scares", "Scares in Quiet Moments (0 = never)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_scareBody", "Scare: the Body That Moved", OT_BOOL ),
+	CVarOption( "g_scareSteps", "Scare: Footsteps Behind You", OT_BOOL ),
+	CVarOption( "g_stepsVoice", "Footsteps: Chance of a Voice", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_stepsEnemy", "Footsteps: Chance of an Enemy", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_stepsFace", "Footsteps: Chance of a Monster in Your Face", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_scareMirror", "Scare: the Wrong Reflection", OT_BOOL ),
+	CVarOption( "g_scareFlashlight", "Scare: Flashlight Trouble", OT_BOOL ),
+	CVarOption( "g_scareSilence", "Scare: Sound Dies Until You Kill the One You Hear", OT_BOOL ),
+	CVarOption( "g_silenceMinutes", "Silence: Ends by Itself After (minutes)", OT_FLOAT, 1.0f, 15.0f ),
+	// End of Code Modification - Horror Director
 	CVarOption( "g_flashlightLag", "Flashlight Lag (0 = fixed to the view)", OT_FLOAT, 0.0f, 3.0f ),
+	// Code Modification - Muzzle Flash Light
+	CVarOption( "g_muzzleFlashReach", "Muzzle Flash Reach (1 = original game)", OT_FLOAT, 1.0f, 8.0f ),
+	CVarOption( "g_muzzleFlashBrightness", "Muzzle Flash Brightness (1 = original game)", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Muzzle Flash Light
 	CVarOption( "g_livingMonsters", "Monsters Breathe, Lean and Flinch", OT_BOOL ),
 	CVarOption( "g_ownShadow", "Own Shadow", OT_BOOL ),
 	CVarOption( "r_vkCinematicDOF", "Camera Focus in Cutscenes", OT_BOOL ),
@@ -1818,7 +1841,6 @@ static bool initialFullscreen = false;
 static bool initialFullscreenDesktop = false;
 static int initialMode = 0;
 static int initialCustomVidRes[2];
-static int initialMSAAmode = 0;
 static int qualityPreset = 0;
 static int initialUsePrecomprTextures = 0;
 static int initialUseCompression = 0;
@@ -1840,8 +1862,6 @@ static void SetVideoStuffFromCVars()
 
 	initialFullscreen = r_fullscreen.GetBool();
 	initialFullscreenDesktop = r_fullscreenDesktop.GetBool();
-
-	initialMSAAmode = r_multiSamples.GetInteger();
 
 	qualityPreset = com_machineSpec.GetInteger();
 	if ( qualityPreset == -1 ) {
@@ -1872,9 +1892,6 @@ static bool VideoHasResettableChanges()
 	{
 		return true;
 	}
-	if ( initialMSAAmode != r_multiSamples.GetInteger() ) {
-		return true;
-	}
 	if ( initialUsePrecomprTextures != globalImages->image_usePrecompressedTextures.GetInteger() ) {
 		return true;
 	}
@@ -1899,9 +1916,6 @@ static bool VideoHasApplyableChanges()
 	if ( r_fullscreen.GetBool() != curState.fullScreen
 	    || (curState.fullScreen && r_fullscreenDesktop.GetBool() != curState.fullScreenDesktop) )
 	{
-		return true;
-	}
-	if ( r_multiSamples.GetInteger() != curState.multiSamples ) {
 		return true;
 	}
 
@@ -1942,7 +1956,6 @@ static void VideoResetChanges()
 	r_fullscreen.SetBool( initialFullscreen );
 	r_fullscreenDesktop.SetBool( initialFullscreenDesktop );
 
-	r_multiSamples.SetInteger( initialMSAAmode );
 	globalImages->image_usePrecompressedTextures.SetInteger( initialUsePrecomprTextures );
 	globalImages->image_useCompression.SetInteger( initialUseCompression );
 	globalImages->image_useNormalCompression.SetInteger( initialUseNormalCompr );
@@ -1983,15 +1996,7 @@ static void DrawVideoOptionsMenu()
 	ImGui::SameLine();
 	if ( ImGui::Button( "Load Quality Preset" ) ) {
 		com_machineSpec.SetInteger( qualityPreset ); // TODO: or always set this even if button is not pressed?
-		// execMachineSpec might change the MSAA value, so remember the old one (that's currently used)
-		const int oldMSAA = r_multiSamples.GetInteger();
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "execMachineSpec nores\n" );
-
-		if ( oldMSAA > 0 && qualityPreset >= 2 ) {
-			// the user already changed the MSAA at some point, and chose High or Ultra Quality,
-			// which both set MSAA to 0 - restore users setting
-			r_multiSamples.SetInteger( oldMSAA );
-		}
 	}
 	AddTooltip( "Sets lots of rendering-related CVars based on the selected quality" );
 
@@ -2077,17 +2082,6 @@ static void DrawVideoOptionsMenu()
 		ImGui::TextDisabled( "Current Resolution: %d x %d", glConfig.vidWidth, glConfig.vidHeight );
 		ImGui::TextDisabled( "Display Size: %d x %d", displayRect.w, displayRect.h );
 	}
-
-	// MSAA
-	static const char* msaaLevels[] = { "No Antialiasing", "2x", "4x", "8x", "16x" };
-	int msaa = r_multiSamples.GetInteger();
-	int msaaModeIndex = Min( 4, ( msaa > 1 ) ? idMath::ILog2( msaa ) : 0 );
-	const char* curLvl = msaaLevels[msaaModeIndex];
-	if ( ImGui::SliderInt( "Antialiasing (MSAA)", &msaaModeIndex, 0, 4, curLvl, ImGuiSliderFlags_NoInput ) ) {
-		msaa = ( msaaModeIndex > 0 ) ? ( 1 << msaaModeIndex ) : 0;
-		r_multiSamples.SetInteger( msaa );
-	}
-	AddCVarOptionTooltips( r_multiSamples, "Note: Not all GPUs/drivers support all modes, esp. not 16x!" );
 
 	int usePreComprTex = globalImages->image_usePrecompressedTextures.GetInteger();
 	if ( ImGui::Combo( "Use precompressed (.dds) textures", &usePreComprTex,
@@ -2441,15 +2435,51 @@ static void DrawAudioOptionsMenu()
 	}
 }
 
+// Code Modification - Gameplay Options: always run and toggle run do nothing in single player without
+// in_allowAlwaysRunInSP, so one tick sets both and the box shows what really happens in the game.
+static void DrawRunOption( idCVar& cvar, const char* label, const char* otherCVar, const char* desc )
+{
+	const bool allowed = cvarSystem->GetCVarBool( "in_allowAlwaysRunInSP" );
+	bool on = allowed && cvar.GetBool();
+	if ( ImGui::Checkbox( label, &on ) ) {
+		cvar.SetBool( on );
+		if ( on && !allowed ) {
+			// the other one may be left over from multiplayer: don't switch it on along the way
+			cvarSystem->SetCVarBool( otherCVar, false );
+			cvarSystem->SetCVarBool( "in_allowAlwaysRunInSP", true );
+		}
+	}
+	AddCVarOptionTooltips( cvar, desc );
+}
+// End of Code Modification - Gameplay Options
+
 static CVarOption gameOptions[] = {
 	CVarOption( "Movement and Weapons" ),
-	CVarOption( "in_alwaysRun", "Always Run (Multiplayer-only by default)", OT_BOOL ),
-	CVarOption( "in_allowAlwaysRunInSP", "Allow Always Run and Toggle Run in Singleplayer\n(Stamina is still limited!)", OT_BOOL ),
-	CVarOption( "in_toggleRun", "Toggle Run (Multiplayer-only by default)", OT_BOOL ),
+	// Code Modification - Gameplay Options
+	CVarOption( "in_alwaysRun", []( idCVar& cvar ) {
+		DrawRunOption( cvar, "Always Run", "in_toggleRun", "Run without holding the sprint key, hold it to walk" );
+	} ),
+	CVarOption( "in_toggleRun", []( idCVar& cvar ) {
+		DrawRunOption( cvar, "Toggle Run", "in_alwaysRun", "Press the sprint key once to run and once more to walk" );
+	} ),
+	CVarOption( "g_unlimitedSprint", "Unlimited Sprint", OT_BOOL ),
+	CVarOption( "g_runSpeedScale", "Run Speed (1 = original)", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "g_jumpScale", "Jump Height (1 = original)", OT_FLOAT, 0.5f, 3.0f ),
+	CVarOption( "g_fallDamage", "Fall Damage", OT_BOOL ),
+	// End of Code Modification - Gameplay Options
 	CVarOption( "in_toggleCrouch", "Toggle Crouch", OT_BOOL ),
 	CVarOption( "in_toggleZoom", "Toggle Zoom", OT_BOOL ),
 	CVarOption( "ui_autoReload", "Auto Weapon Reload", OT_BOOL ),
 	CVarOption( "ui_autoSwitch", "Auto Weapon Switch", OT_BOOL ),
+	// Code Modification - Gameplay Options
+	CVarOption( "Combat" ),
+	CVarOption( "g_playerDamageScale", "Your Weapon Damage (1 = original)", OT_FLOAT, 0.25f, 4.0f ),
+	CVarOption( "g_enemyDamageScale", "Enemy Damage (1 = original)", OT_FLOAT, 0.5f, 4.0f ),
+	CVarOption( "g_monsterHealthScale", "Monster Health (1 = original)", OT_FLOAT, 0.25f, 4.0f ),
+	CVarOption( "g_bossHealthScale", "Boss Health (1 = original)", OT_FLOAT, 0.5f, 4.0f ),
+	CVarOption( "g_healthRegen", "Health Regeneration (points per second, 0 = off)", OT_FLOAT, 0.0f, 10.0f ),
+	CVarOption( "g_unlimitedAmmo", "Unlimited Ammo (you still reload)", OT_BOOL ),
+	// End of Code Modification - Gameplay Options
 	CVarOption( "Visual" ),
 	CVarOption( "g_showHud", "Show HUD", OT_BOOL ),
 	CVarOption( "com_showFPS", []( idCVar& cvar ) {
@@ -2477,10 +2507,21 @@ static CVarOption gameOptions[] = {
 	// Code Modification - Blood Fluid
 	CVarOption( "g_bloodFluid", "3D Blood (pours out of wounds, runs down stairs and walls)", OT_BOOL ),
 	CVarOption( "g_bloodFluidPour", "3D Blood Amount", OT_FLOAT, 0.25f, 4.0f ),
+	CVarOption( "r_bloodDropSize", "3D Blood Thickness (lower = thinner streams)", OT_FLOAT, 0.4f, 1.2f ),
+	CVarOption( "r_vkLiquidBody", "Blood Brightness (lower = darker red)", OT_FLOAT, 0.1f, 0.6f ),
 	CVarOption( "g_bloodFluidMaxDrops", "3D Blood Limit (particles)", OT_INT, 1024, 32768 ),
 	CVarOption( "g_bloodFluidJets", "3D Blood Spray From Wounds (0 = only pours)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
+	CVarOption( "g_bloodFluidWeaken", "3D Blood Spurts Get Weaker (0 = steady, higher = sooner)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
+	CVarOption( "g_bloodFluidReach", "3D Blood Reach From Wounds (units, 0 = across the room)", OT_FLOAT, 0.0f, 100.0f ),
+	CVarOption( "g_bloodArteries", "Artery Spray From Throat, Armpit And Groin Hits (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_bloodExitWounds", "Blood Spurts From The Exit Wound (off = where the shot went in)", OT_BOOL ),
+	CVarOption( "g_bodyBlood", "Blood Running Down Bodies (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
 	CVarOption( "g_bloodFluidStayTime", "3D Blood Drying Time (seconds)", OT_FLOAT, 1.0f, 120.0f ),
 	// End of Code Modification - Blood Fluid
+	// Code Modification - Blood Tracks
+	CVarOption( "g_bloodTracks", "Bloody Footprints and Smears", OT_INT, 0, 2 ),
+	CVarOption( "g_bloodOnGun", "Blood On Your Gun and Hands From Close Kills", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Blood Tracks
 	// Code Modification - Flesh Tearing
 	CVarOption( "g_tear", "Soft Body Tearing (monsters are blown to pieces)", OT_BOOL ),
 	CVarOption( "g_tearDamage", "Flesh Toughness (share of the enemy's health, lower = more gore)", OT_FLOAT, 0.05f, 1.0f ),
@@ -2489,12 +2530,29 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_tearThrow", "How Far Torn Off Parts Fly", OT_FLOAT, 0.0f, 4.0f ),
 	CVarOption( "g_tearCut", "Chainsaw Cuts Bodies Open", OT_BOOL ),	// Code Modification - Deep Cuts
 	CVarOption( "g_tearSag", "How Far Cut Halves Hang Open", OT_FLOAT, 0.2f, 3.0f ),
+	CVarOption( "g_tearRip", "Ripped Cuts With Strands (0 = clean)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_tearBullets", "Bullet Hole Size (0 = bullets tear out chunks)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_tearExit", "Exit Wounds, Times The Entry Wound (0 = none)", OT_FLOAT, 0.0f, 5.0f ),
+	CVarOption( "g_tearPellets", "Small Holes Around Shotgun Wounds (-1 = one even hole)", OT_INT, -1.0f, 5.0f ),
 	CVarOption( "g_tearMouse", "Test Mode: Left Mouse Button Cuts, Right One Pulls", OT_BOOL ),
 	CVarOption( "g_tearSize", "Size Of Torn Pieces", OT_FLOAT, 0.5f, 2.0f ),
 	CVarOption( "g_tearStretch", "Flesh Stretch (low = lumps, high = strips)", OT_FLOAT, 0.2f, 4.0f ),
 	CVarOption( "g_tearWobble", "Flesh Wobble (low = rubber, high = jelly)", OT_FLOAT, 0.2f, 4.0f ),
+	// Code Modification - Weapon Wounds
+	CVarOption( "g_tearWounds", "Wounds Match The Weapon", OT_BOOL ),
+	CVarOption( "g_tearJaw", "Loose Jaws (how often, 0 = never)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_tearDangle", "Dangling Flesh (how much, 0 = none)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_severedEyes", "Eyes Of Severed Heads Follow You", OT_BOOL ),
+	// End of Code Modification - Weapon Wounds
 	// End of Code Modification - Flesh Tearing
 	CVarOption( "g_guts", "Guts Pour Out of Bellies", OT_BOOL ),	// Code Modification - Guts
+	// Code Modification - Gore Sounds
+	CVarOption( "g_goreSounds", "Gore Sounds (tearing, breaking bones, dripping blood, dying breaths)", OT_BOOL ),
+	CVarOption( "g_goreSoundVolume", "Gore Sound Volume (decibels, 0 = normal)", OT_FLOAT, -30.0f, 12.0f ),
+	CVarOption( "g_gurgleOdds", "How Many Dying Monsters Gurgle (0 = none, 1 = all, one a minute at most)", OT_FLOAT, 0.0f, 1.0f ),
+	// End of Code Modification - Gore Sounds
+	CVarOption( "g_organs", "Organs Slip Out of Torn Bodies", OT_BOOL ),	// Code Modification - Organs
+	CVarOption( "g_organsMax", "Most Organs Lying Around", OT_INT, 0, 200 ),	// Code Modification - Organs
 	CVarOption( "g_bloodKinds", "Green Spider Blood, Lost Souls Only Explode", OT_BOOL ),	// Code Modification - Blood Kinds
 	CVarOption( "g_keepCorpses", "Corpses Stay (monsters never burn away or vanish)", OT_BOOL ),	// Code Modification - Keep Corpses
 	CVarOption( "g_oneHeadshotKill", "One Headshot Kills Human Enemies (zombies, Z-Sec)", OT_BOOL ),	// Code Modification - Headshot Kills
@@ -2502,6 +2560,21 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_bleedDamage", "Bleeding (blood lost after a hit, share of its damage, 0 = off)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_bleedTime", "Bleeding Time (seconds)", OT_FLOAT, 2.0f, 60.0f ),
 	// End of Code Modification - Bleed Damage
+	// Code Modification - Wound Reactions
+	CVarOption( "g_woundReact", "Monsters Hold Their Wounds and Limp", OT_BOOL ),
+	CVarOption( "g_crawl", "Monsters Crawl On Without Legs (off = losing a leg kills)", OT_BOOL ),
+	CVarOption( "g_crawlHalf", "Monsters Cut in Two That Crawl On (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_crawlSpeed", "Crawling Speed", OT_FLOAT, 5.0f, 200.0f ),
+	CVarOption( "g_procAnimStagger", "Hits Push Monsters Off Balance (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_strideWarp", "Steps Match the Speed (no sliding feet)", OT_BOOL ),
+	CVarOption( "g_physicsJolt", "Jolt Physics for Loose Objects (from the next level load)", OT_BOOL ),
+	CVarOption( "g_physicsJoltRagdolls", "Jolt Physics for Falling Bodies Too", OT_BOOL ),
+	CVarOption( "g_ragdollTension", "Muscle Tension of the Dying (0 = limp at once)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_slowDeath", "Enemies That Die Slowly (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_slowDeathTime", "Seconds a Slow Death Takes", OT_FLOAT, 1.0f, 30.0f ),
+	CVarOption( "g_corpseTwitch", "Dead Bodies That Twitch as You Pass (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_corpseScare", "Dead Body Jerks Up at You, Every ... Minutes (0 = never)", OT_FLOAT, 0.0f, 180.0f ),
+	// End of Code Modification - Wound Reactions
 	// End of Code Modification - Limb Damage
 	CVarOption( "g_doubleVision", "Show Double Vision when Taking Damage", OT_BOOL ),
 	CVarOption( "g_hitEffect", "Mess Up Player Camera when Taking Damage", OT_BOOL ),
@@ -2541,8 +2614,6 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_logHealBonus", "Health Restored per PDA or Video Found", OT_INT, 0.0f, 50.0f ),
 	CVarOption( "g_healthStationScale", "Health Station Charge (from the next level start)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_healthStationNeedsPDA", "Health Stations Need the Level's PDA", OT_BOOL ),
-	CVarOption( "g_enemyDamageScale", "Enemy Damage", OT_FLOAT, 0.5f, 4.0f ),
-	CVarOption( "g_bossHealthScale", "Boss Health", OT_FLOAT, 0.5f, 4.0f ),
 	// End of Code Modification - Remaster Exploration
 };
 

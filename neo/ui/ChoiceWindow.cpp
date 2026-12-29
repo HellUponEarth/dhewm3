@@ -419,6 +419,25 @@ void idChoiceWindow::PostParse() {
 	flags |= WIN_CANFOCUS;
 }
 
+// Code Modification - No MSAA: the Vulkan renderer smooths edges in other ways (r_vkTAA, r_vkEdgeAA) and never uses
+// r_multiSamples. id's menu and menus made from it still have a row for it, whose only effect was a restart of the renderer.
+void idChoiceWindow::HideUnusedSetting() {
+	// cvarStr holds the value of the setting by now, not its name
+	if ( !cvar || idStr::Icmp( cvar->GetName(), "r_multiSamples" ) ) {
+		return;
+	}
+	idWindow *row = this;
+	idWinRectangle *parentRect = parent ? dynamic_cast<idWinRectangle *>( parent->GetWinVarByName( "rect" ) ) : NULL;
+	if ( parentRect && parentRect->h() <= 40.0f ) {
+		row = parent;		// the row with its title and frame, not a whole page of settings
+	}
+	idWinVar *shown = row->GetWinVarByName( "visible" );
+	if ( shown ) {
+		shown->Set( "0" );
+	}
+}
+// End of Code Modification - No MSAA
+
 void idChoiceWindow::Draw(int time, float x, float y) {
 	idVec4 color = foreColor;
 

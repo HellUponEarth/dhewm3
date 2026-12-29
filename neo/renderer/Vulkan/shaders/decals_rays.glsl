@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Blood and bullet holes where a ray ends, so that they are in the reflections and give the bounce light their color.
 // Included by gi_trace.glsl.
 //
@@ -96,6 +98,11 @@ void DecalsAtHit( uint instanceIndex, uvec3 vi, vec3 p0, vec3 p1, vec3 p2, vec3 
 		vec2 uv = vec2( dot( row0.xy, st ) + row0.w, dot( row1.xy, st ) + row1.w );
 		vec4 diffuseMap = SampleLod( code, uv, lod ) * rd.materials.materials[m].surface.diffuseColor;
 		vec4 diffuse = diffuseMap * vertexScale;
+		if ( ( v.info & ( DECAL_SOAKED | DECAL_BEAD ) ) != 0u ) {
+			vec2 slope;
+			diffuseMap = vec4( 1.0 );
+			diffuse = vec4( DecalShape( v, st, slope ) * color.a );
+		}
 		if ( mode == DECALMODE_FILTER ) {
 			vec3 texel = clamp( diffuse.rgb, 0.0, 1.0 );
 			if ( rd.materials.materials[m].filterSource != 0u ) {

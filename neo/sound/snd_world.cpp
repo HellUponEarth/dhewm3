@@ -127,6 +127,7 @@ void idSoundWorldLocal::Init( idRenderWorld *renderWorld ) {
 	for ( int i = 0 ; i < SOUND_MAX_CLASSES ; i++ ) {
 		soundClassFade[i].Clear();
 	}
+	hush.Clear();	// Code Modification - Horror Director
 
 	// fill in the 0 index spot
 	idSoundEmitterLocal	*placeHolder = new idSoundEmitterLocal;
@@ -248,6 +249,7 @@ void idSoundWorldLocal::ClearAllSoundEmitters() {
 		sound->Clear();
 	}
 	localSound = NULL;
+	hush.Clear();	// Code Modification - Horror Director
 
 	Sys_LeaveCriticalSection();
 }
@@ -875,7 +877,14 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		if ( fullDist < def->distance ) {
 			def->distance = fullDist;
 			def->spatializedOrigin = soundOrigin;
-			def->portalBlocked = prevStack && prevStack->blocked;	// Code Modification - Ray Traced Sound
+			// Code Modification - Ray Traced Sound
+			def->portalBlocked = prevStack && prevStack->blocked;
+			def->portalPoints.SetNum( stackDepth, false );
+			int i = stackDepth;
+			for ( const soundPortalTrace_t *stack = prevStack; stack; stack = stack->prevStack ) {
+				def->portalPoints[--i] = stack->point;
+			}
+			// End of Code Modification - Ray Traced Sound
 		}
 		return;
 	}
@@ -957,6 +966,7 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		idVec3 tlen = source - soundOrigin;
 		float tlenLength = tlen.LengthFast();
 
+		newStack.point = source;	// Code Modification - Ray Traced Sound
 		ResolveOrigin( stackDepth+1, &newStack, otherArea, dist+tlenLength+occlusionDistance, source, def );
 	}
 }
@@ -1444,6 +1454,15 @@ void idSoundWorldLocal::ReadFromSaveGame( idFile *savefile ) {
 			// next command
 			savefile->ReadInt( channel );
 		}
+
+		// Code Modification - Silent Savegames: a game that was saved with sound off marks channels as playing but names no
+		// sound for them, and the first light that flickers with one crashed
+		for ( int k = 0; k < SOUND_MAX_CHANNELS; k++ ) {
+			if ( !def->channels[k].soundShader ) {
+				def->channels[k].triggerState = false;
+			}
+		}
+		// End of Code Modification - Silent Savegames
 	}
 
 	if ( session->GetSaveGameVersion() >= 17 ) {
@@ -1788,6 +1807,7 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 
 	fadeDb = soundClassFade[parms->soundClass].FadeDbAt44kHz( current44kHz );
 	volume *= soundSystemLocal.dB2Scale( fadeDb );
+	volume *= soundSystemLocal.dB2Scale( HushDb( sound, chan, current44kHz ) );	// Code Modification - Horror Director
 
 
 	//

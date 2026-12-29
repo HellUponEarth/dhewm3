@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -65,8 +54,9 @@ struct Settings {
 	float	drySeconds;			// how long resting blood stays 3D before it dries into its decal
 	float	cellSize;			// size of a surface mesh cell
 	float	viewDistance;		// no surface mesh beyond this
+	float	fineness;			// drops are this much smaller, against the level, than what stains and runs were made for
 	Settings() : gravity( 0.0f, 0.0f, -1066.0f ), maxParticles( 8192 ), maxSurfaces( 96 ), maxMsec( 8.0f ),
-		drySeconds( 6.0f ), cellSize( 0.8f ), viewDistance( 2000.0f ) {}
+		drySeconds( 6.0f ), cellSize( 0.8f ), viewDistance( 2000.0f ), fineness( 1.0f ) {}
 };
 
 struct Emit {

@@ -362,6 +362,7 @@ public:
 	virtual int				WriteFile( const char *relativePath, const void *buffer, int size, const char *basePath = "fs_savepath" );
 	virtual void			RemoveFile( const char *relativePath );
 	virtual idFile *		OpenFileReadFlags( const char *relativePath, int searchFlags, pack_t **foundInPak = NULL, bool allowCopyFiles = true, const char* gamedir = NULL );
+	int						SearchPathIndex( idFile *file, const char *relativePath, const pack_t *pak );	// Code Modification - KTX2 Textures
 	virtual idFile *		OpenFileRead( const char *relativePath, bool allowCopyFiles = true, const char* gamedir = NULL );
 	virtual idFile *		OpenFileWrite( const char *relativePath, const char *basePath = "fs_savepath" );
 	virtual idFile *		OpenFileAppend( const char *relativePath, bool sync = false, const char *basePath = "fs_basepath"   );
@@ -3297,6 +3298,33 @@ idFileSystemLocal::OpenFileRead
 idFile *idFileSystemLocal::OpenFileRead( const char *relativePath, bool allowCopyFiles, const char* gamedir ) {
 	return OpenFileReadFlags( relativePath, FSFLAG_SEARCH_DIRS | FSFLAG_SEARCH_PAKS, NULL, allowCopyFiles, gamedir );
 }
+
+// Code Modification - KTX2 Textures
+// place in the search path of the folder or pack that an open file came from
+int idFileSystemLocal::SearchPathIndex( idFile *file, const char *relativePath, const pack_t *pak ) {
+	int index = 0;
+	for ( searchpath_t *search = searchPaths; search; search = search->next, index++ ) {
+		if ( pak ? search->pack == pak : search->dir
+				&& idStr::Icmp( BuildOSPath( search->dir->path, search->dir->gamedir, relativePath ), file->GetFullPath() ) == 0 ) {
+			break;
+		}
+	}
+	return index;
+}
+
+idFile *FileSystem_OpenNearest( const char *first, const char *second, bool &openedSecond ) {
+	const int flags = FSFLAG_SEARCH_DIRS | FSFLAG_SEARCH_PAKS;
+	pack_t *pakA = NULL, *pakB = NULL;
+	idFile *a = fileSystemLocal.OpenFileReadFlags( first, flags, &pakA );
+	idFile *b = fileSystemLocal.OpenFileReadFlags( second, flags, &pakB );
+	openedSecond = b != NULL;
+	if ( a && b ) {
+		openedSecond = fileSystemLocal.SearchPathIndex( b, second, pakB ) < fileSystemLocal.SearchPathIndex( a, first, pakA );
+		fileSystemLocal.CloseFile( openedSecond ? a : b );
+	}
+	return openedSecond ? b : a;
+}
+// End of Code Modification - KTX2 Textures
 
 /*
 ===========

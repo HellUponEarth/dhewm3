@@ -125,6 +125,7 @@ idRenderLightLocal::idRenderLightLocal() {
 	memset( frustumWindings, 0, sizeof( frustumWindings ) );
 
 	lightHasMoved			= false;
+	lastMovedFrameNum		= 0;	// Code Modification - Moving Lights
 	world					= NULL;
 	index					= 0;
 	areaNum					= 0;

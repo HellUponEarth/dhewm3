@@ -50,8 +50,11 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 #include "Fx.h"
 #include "Misc.h"
+#include "Organs.h"	// Code Modification - Organs
 #include "Tear.h"	// Code Modification - Flesh Tearing
+#include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "BloodFluid.h"	// Code Modification - Blood Fluid
+#include "BloodTracks.h"	// Code Modification - Blood Tracks
 
 #include "SysCmds.h"
 #include "Horror.h"	// Code Modification - Horror Director
@@ -859,14 +862,31 @@ void Cmd_Spawn_f( const idCmdArgs &args ) {
 	gameLocal.SpawnEntityDef( dict );
 }
 
+// Code Modification - Organs
+/*
+==================
+Cmd_OrganTest_f
+
+organTest [<name>]: throws an organ, or one of each, in front of the player
+==================
+*/
+static void Cmd_OrganTest_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	idOrgan::Test( player->GetEyePosition(), player->viewAngles.ToMat3(), args.Argc() > 1 ? args.Argv( 1 ) : "" );
+}
+// End of Code Modification - Organs
+
 // Code Modification - Flesh Tearing
 /*
 ==================
 Cmd_TearTest_f
 
-tearTest [<amount> [<entity>]]: hurts the flesh where the player looks, or at a random spot of the entity, without
+tearTest [<amount> [<entity> [<joint> [<damage def>]]]]: hurts the flesh where the player looks, or at a random spot of the entity, without
 taking health. 0.6 = it comes loose, 1 = it tears off, 2 = the bone breaks, -1 = a shotgun blast, -2 = one tick
-of the chainsaw (see g_tearDebug).
+of the chainsaw (see g_tearDebug), 5 and more = a bullet with that much damage.
 ==================
 */
 static void Cmd_TearTest_f( const idCmdArgs &args ) {
@@ -881,8 +901,44 @@ static void Cmd_TearTest_f( const idCmdArgs &args ) {
 			return;
 		}
 	}
-	tearManager.Test( target, args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 1.0f );
+	tearManager.Test( target, args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 1.0f, args.Argv( 3 ), args.Argv( 4 ) );
 }
+
+// Code Modification - Weapon Wounds
+/*
+==================
+Cmd_TearWeapon_f
+
+tearWeapon <bullet|shotgun|plasma|explosion|blade|blunt>: what the wounds of the tearTest commands after it look like.
+jawTest <entity>: its jaw comes loose.
+==================
+*/
+static void Cmd_TearWeapon_f( const idCmdArgs &args ) {
+	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk() || args.Argc() < 2 ) {
+		return;
+	}
+	if ( idStr::Icmp( args.Argv( 0 ), "jawTest" ) == 0 ) {
+		tearManager.JawTest( gameLocal.FindEntity( args.Argv( 1 ) ) );
+	} else if ( !tearManager.TestKind( args.Argv( 1 ) ) ) {
+		gameLocal.Printf( "bullet, shotgun, plasma, explosion, blade or blunt\n" );
+	}
+}
+// End of Code Modification - Weapon Wounds
+
+// Code Modification - Slow Deaths
+/*
+==================
+Cmd_CorpseTest_f
+
+corpseTest die|twitch|scare: on the closest dead body. "scare" needs it 75 to 135 units away on the same floor.
+==================
+*/
+static void Cmd_CorpseTest_f( const idCmdArgs &args ) {
+	if ( gameLocal.GetLocalPlayer() && gameLocal.CheatsOk() && !deathThroes.Test( args.Argv( 1 ) ) ) {
+		gameLocal.Printf( "corpseTest: no body here that can do it\n" );
+	}
+}
+// End of Code Modification - Slow Deaths
 
 // Code Modification - Deep Cuts
 /*
@@ -934,6 +990,24 @@ static void Cmd_BloodFluidTest_f( const idCmdArgs &args ) {
 	bloodFluid.Test( eye + forward * ( 32.0f * tr.fraction * 0.8f ), forward, flow, seconds );
 }
 // End of Code Modification - Blood Fluid
+
+// Code Modification - Blood Tracks: nothing crawls or stands next to a close kill on demand, a look at the pictures needs it
+static void Cmd_BloodTracksTest_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	const bloodKind_t kind = args.Argc() > 1 && !idStr::Icmp( args.Argv( 1 ), "green" ) ? BLOOD_GREEN : BLOOD_RED;
+	const idVec3 forward = player->viewAxis[0];
+	bloodTracks.Splash( player->firstPersonViewOrigin + forward * 20.0f, 4.0f, kind );
+	const idVec3 start = player->GetPhysics()->GetOrigin() + forward * 40.0f;
+	bloodTracks.AddBlood( start, 16.0f, 1.0f, kind );
+	for ( int i = 0; i < 24; i++ ) {
+		const float side = 14.0f * idMath::Sin( i * 0.35f );
+		bloodTracks.Drag( player, -1, start + forward * ( i * 11.0f ) + player->viewAxis[1] * side, 18.0f, false );
+	}
+}
+// End of Code Modification - Blood Tracks
 
 /*
 ==================
@@ -1023,6 +1097,12 @@ static void Cmd_TestLampFailure_f( const idCmdArgs &args ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player && gameLocal.CheatsOk() ) {
 		horrorDirector.TestLamp();
+	}
+}
+
+static void Cmd_Scare_f( const idCmdArgs &args ) {
+	if ( gameLocal.GetLocalPlayer() && gameLocal.CheatsOk() ) {
+		horrorDirector.TestScare( args.Argv( 1 ), args.Argv( 2 ) );
 	}
 }
 // End of Code Modification - Horror Director
@@ -2518,7 +2598,12 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "spawn",					Cmd_Spawn_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"spawns a game entity", idCmdSystem::ArgCompletion_Decl<DECL_ENTITYDEF> );
 	cmdSystem->AddCommand( "goreGibTest",			Cmd_GoreGibTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"an explosion next to an entity, the way barrels and rockets do it", idGameLocal::ArgCompletion_EntityName );	// Code Modification - Gore Debug
 	cmdSystem->AddCommand( "bloodFluidTest",		Cmd_BloodFluidTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"pours 3D blood in front of the player: bloodFluidTest [flow] [seconds]" );	// Code Modification - Blood Fluid
-	cmdSystem->AddCommand( "tearTest",				Cmd_TearTest_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tears flesh or a limb off the monster the player looks at: tearTest [amount] [entity]" );	// Code Modification - Flesh Tearing
+	cmdSystem->AddCommand( "bloodTracksTest",		Cmd_BloodTracksTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"a smear ahead of the player and blood on the gun: bloodTracksTest [green]" );	// Code Modification - Blood Tracks
+	cmdSystem->AddCommand( "corpseTest",			Cmd_CorpseTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"the closest dead body moves: corpseTest die|twitch|scare" );	// Code Modification - Slow Deaths
+	cmdSystem->AddCommand( "organTest",				Cmd_OrganTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"throws an organ in front of you, or one of each: organTest [heart, lung_left, lung_right, stomach, liver, kidney, spleen, brain]" );	// Code Modification - Organs
+	cmdSystem->AddCommand( "tearTest",				Cmd_TearTest_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tears flesh or a limb off the monster the player looks at: tearTest [amount] [entity] [joint]" );	// Code Modification - Flesh Tearing
+	cmdSystem->AddCommand( "tearWeapon",			Cmd_TearWeapon_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"the kind of weapon tearTest stands for: bullet, shotgun, plasma, explosion, blade, blunt" );	// Code Modification - Weapon Wounds
+	cmdSystem->AddCommand( "jawTest",				Cmd_TearWeapon_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"the jaw of an entity comes loose: jawTest <entity>" );	// Code Modification - Weapon Wounds
 	cmdSystem->AddCommand( "tearCut",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"cuts along a line, in degrees from the middle of the view: tearCut <x1> <y1> <x2> <y2> [frames]" );	// Code Modification - Deep Cuts
 	cmdSystem->AddCommand( "tearPull",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"grabs a body and pulls along a line: tearPull <x1> <y1> <x2> <y2> [frames]" );
 	cmdSystem->AddCommand( "damage",				Cmd_Damage_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"apply damage to an entity", idGameLocal::ArgCompletion_EntityName );
@@ -2535,6 +2620,7 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "testFx",				Cmd_TestFx_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tests an FX system", idCmdSystem::ArgCompletion_Decl<DECL_FX> );
 	cmdSystem->AddCommand( "testBoneFx",			Cmd_TestBoneFx_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"tests an FX system bound to a joint", idCmdSystem::ArgCompletion_Decl<DECL_FX> );
 	cmdSystem->AddCommand( "testLampFailure",		Cmd_TestLampFailure_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"makes a lamp nearby fail (g_lampFailures)" );	// Code Modification - Horror Director
+	cmdSystem->AddCommand( "scare",					Cmd_Scare_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"scare <name> [ending]: starts a scare as soon as it can happen here (g_scares), without a name lists them" );	// Code Modification - Horror Director
 	cmdSystem->AddCommand( "testLight",				Cmd_TestLight_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"tests a light" );
 	cmdSystem->AddCommand( "testPointLight",		Cmd_TestPointLight_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"tests a point light" );
 	cmdSystem->AddCommand( "popLight",				Cmd_PopLight_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"removes the last created light" );

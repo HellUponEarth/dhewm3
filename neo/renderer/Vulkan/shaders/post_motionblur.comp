@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // camera and per object motion blur at output resolution.
 // Each pixel averages the image along its own motion (the motion vectors of the G-buffer, the jitter taken

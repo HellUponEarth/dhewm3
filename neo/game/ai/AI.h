@@ -43,6 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Projectile.h"
 // Code Modification - Procedural Animation: Spine / head procedural motion layer.
 #include "ProcAnim.h"
+#include "WoundReact.h"	// Code Modification - Wound Reactions
 // End of Code Modification - Procedural Animation
 
 /*
@@ -281,6 +282,10 @@ public:
 							// Outputs a list of all monsters to the console.
 	static void				List_f( const idCmdArgs &args );
 
+	idWoundReact &			WoundReact( void ) { return woundReact; }	// Code Modification - Wound Reactions
+	friend class			idWoundReact;
+	friend class			idDeathThroes;	// Code Modification - Slow Deaths
+
 							// Finds a path around dynamic obstacles.
 	static bool				FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, const idVec3 &startPos, const idVec3 &seekPos, obstaclePath_t &path, bool *failed = NULL );
 	// Code Modification - Entity Component System: see ecs/AISystems.h
@@ -301,6 +306,7 @@ public:
 	static bool				PredictTrajectory( const idVec3 &firePos, const idVec3 &target, float projectileSpeed, const idVec3 &projGravity, const idClipModel *clip, int clipmask, float max_height, const idEntity *ignore, const idEntity *targetEntity, int drawtime, idVec3 &aimDir );
 
 protected:
+	friend class			idFigure;			// Code Modification - Horror Director: turns it where it has to stand
 	// navigation
 	idAAS *					aas;
 	int						travelFlags;
@@ -390,6 +396,7 @@ protected:
 	// Code Modification - Procedural Animation: Not saved, re-initialized from the spawn args on restore.
 	idProceduralAnim		procAnim;
 	// End of Code Modification - Procedural Animation
+	idWoundReact			woundReact;		// Code Modification - Wound Reactions: not saved either
 	idList<idAngles>		lookJointAngles;
 	float					eyeVerticalOffset;
 	float					eyeHorizontalOffset;

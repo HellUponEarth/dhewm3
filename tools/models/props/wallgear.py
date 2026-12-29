@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Equipment that hangs on walls: panel with a screen beside doors, ventilation heaters, emergency pull handle. They face -y."""
 from kit import *
 from office import rr, slab, frame_at, X, Y, Z
@@ -104,16 +106,15 @@ def long_light():
     n = 24; ring = lambda r, z: [(200+r*math.cos(2*math.pi*i/n), r*math.sin(2*math.pi*i/n), z) for i in range(n)]
     P.append(loft('conduit', [ring(r, z) for k in range(40) for r, z in ((.78, -k*1.6), (.98, -k*1.6-.4), (.98, -k*1.6-.9), (.78, -k*1.6-1.3))]+[ring(.78, -64)], 'rubber')); return join('long_light', P)
 
-LAMPS = {'': [16.2543888092, 32.4490623474, 48.3547172546, 63.9993934631], '_32': [17.9999980927], '_128': [32.3558883667, 65.756072998, 96.9153442383, 127.9324188232], '_192': [48.6943626404, 97.1487426758, 144.4315795898, 192.0052490234]}
 def lamp_rig(parts):
     """one lamp for each length of the conduit in the game: it bends between the joints, the hood hangs on the last one"""
-    import numpy as np
-    for v, drop in LAMPS.items():
-        n = len(drop); up, side_ = (-.7071067095, 0, 0), (0, -.7071067095, .7071068287); J = [('origin', -1, (0, 0, 0), up), ('bone1', 0, (0, 0, 0), side_)]+[('bone%d' % (i+2), i+1, (0, 0, -d), up if i == n-1 else side_) for i, d in enumerate(drop)]; out = []
+    import numpy as np, game
+    for v in ('', '_32', '_128', '_192'):
+        path = 'models/md5/environments/swinglight_long_wbulbs%s.md5mesh' % v; m = game.mesh(path); drop = [-z for z in m.pos[2:, 2]]; n = len(drop); J = list(zip(m.names, m.parents, m.pos, m.quat[:, :3])); out = []   # joints: origin, bone1 at the top, then down to the hood
         for mat, P, N, U, T in parts:
             P = np.array(P, 'f8'); rope = P[:, 0] > 150; P[rope, 0] -= 200; P[rope, 2] *= drop[-1]/64; W = np.zeros((len(P), n+2)); W[~rope, n+1] = 1; P[~rope, 2] -= drop[-1]; z = [0]+drop; at = -P[rope, 2]
             i = np.clip(np.searchsorted(z, at, 'right')-1, 0, n-1); f = np.clip((at-np.array(z)[i])/np.diff(z)[i], 0, 1); r = np.flatnonzero(rope); W[r, i+1] = 1-f; W[r, i+2] = f; out.append((mat, P, np.stack([U[:, 0], 1-U[:, 1]], 1), np.asarray(T)[:, ::-1], W))
-        yield 'models/md5/environments/swinglight_long_wbulbs%s.md5mesh' % v, J, out
+        yield path, J, out
 
 DESK = (GUI, (-8.09, -2.6, 10.09), (2.99, -2.6, 10.09), (2.99, -.75, 17.91), (-8.09, -.75, 17.91), UV)
 def desk_screen(): yield DESK

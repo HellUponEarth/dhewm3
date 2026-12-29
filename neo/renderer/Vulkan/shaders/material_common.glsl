@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // what the compute material passes share: the scene's
 // vertex data, the material inputs, bindless texture sampling with explicit gradients, and the
 // reconstruction of a visibility buffer pixel (triangle, perspective correct barycentrics and their

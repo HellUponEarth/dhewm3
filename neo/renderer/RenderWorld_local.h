@@ -120,7 +120,10 @@ public:
 
 	virtual void			ProjectDecalOntoWorld( const idFixedWinding &winding, const idVec3 &projectionOrigin, const bool parallel, const float fadeDepth, const idMaterial *material, const int startTime );
 	virtual void			ProjectDecal( qhandle_t entityHandle, const idFixedWinding &winding, const idVec3 &projectionOrigin, const bool parallel, const float fadeDepth, const idMaterial *material, const int startTime );
+	// Code Modification - Blood Tracks: startTime
 	virtual void			ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material );
+	virtual void			ProjectDryingOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime );	// Code Modification - Blood Tracks
+	virtual void			ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id );	// Code Modification - Blood On Bodies
 	virtual void			RemoveDecals( qhandle_t entityHandle );
 
 	virtual void			SetRenderView( const renderView_t *renderView );
@@ -182,6 +185,9 @@ public:
 
 	idList<idRenderModel *>	localModels;
 	idList<wallPanel_t>		wallPanels;			// Code Modification - Wall Panels: drawn in place of flat walls
+	struct turningPanel_t { int panel, def; };	// Code Modification - Turning Fans: in wallPanels, in entityDefs
+	idList<turningPanel_t>	turningPanels;
+	void					TurnWallPanels( int time );
 	bool					wallPanelsWanted;	// Code Modification - Wall Panels: r_wallPanels when the level was loaded
 
 	idList<idRenderEntityLocal*>	entityDefs;

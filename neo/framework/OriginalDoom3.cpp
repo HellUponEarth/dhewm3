@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -53,7 +42,15 @@ static const originalValue_t originalValues[] = {
 	{ "g_gore", "0" },
 	{ "g_bloodFluid", "0" },
 	{ "g_tear", "0" },
+	{ "g_tearWounds", "0" },
+	{ "g_tearJaw", "0" },
+	{ "g_tearDangle", "0" },
+	{ "g_severedEyes", "0" },
 	{ "g_guts", "0" },
+	{ "g_goreSounds", "0" },
+	{ "g_organs", "0" },
+	{ "g_bloodTracks", "0" },	// foot prints and smears
+	{ "g_bloodOnGun", "0" },
 	{ "g_bloodKinds", "0" },	// spiders with green blood, lost souls without
 	{ "g_keepCorpses", "0" },
 	{ "g_burnAllEnemies", "0" },
@@ -80,11 +77,27 @@ static const originalValue_t originalValues[] = {
 	{ "g_logHealBonus", "0" },
 	{ "g_logMaxHealthBonus", "0" },
 	{ "g_aimAssist", "0" },
+	// always run is left out: it only saves holding the key, stamina still runs out
+	{ "g_unlimitedSprint", "0" },
+	{ "g_runSpeedScale", "1" },
+	{ "g_jumpScale", "1" },
+	{ "g_fallDamage", "1" },
+	{ "g_playerDamageScale", "1" },
+	{ "g_monsterHealthScale", "1" },
+	{ "g_healthRegen", "0" },
+	{ "g_unlimitedAmmo", "0" },
 	{ "g_physicsJolt", "0" },
 	{ "g_hitmarker", "0" },
 	// failing lamps change what the player can see, flinching monsters where they get hit
 	{ "g_lampFailures", "0" },
+	{ "g_scares", "0" },
 	{ "g_livingMonsters", "0" },
+	{ "g_woundReact", "0" },
+	{ "g_slowDeath", "0" },
+	{ "g_corpseTwitch", "0" },
+	{ "g_corpseScare", "0" },
+	{ "g_strideWarp", "0" },
+	{ "g_ragdollTension", "0" },
 	{ "g_aiThinkRate", "0" },	// monsters decide in every tic. g_aiBatchSteering only spreads work over the cores
 	{ "g_flashlightLag", "0" },
 };

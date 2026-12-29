@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Small Mars City props: transport box, jar, keyboard, soda can, foam cup and emergency light. Faces the original's own way."""
 from kit import *
 X, Y, Z = (1, 0, 0), (0, 1, 0), (0, 0, 1)

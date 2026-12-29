@@ -236,6 +236,7 @@ idWeapon::idWeapon() {
 	muzzleFlashEnd			= 0;
 	flashColor				= vec3_origin;
 	muzzleFlashHandle		= -1;
+	lightFailure			= 1.0f;	// Code Modification - Horror Director
 	worldMuzzleFlashHandle	= -1;
 	guiLightHandle			= -1;
 	nozzleGlowHandle		= -1;
@@ -1489,6 +1490,24 @@ void idWeapon::UpdateFlashPosition( void ) {
 	GetGlobalJointTransform( false, flashJointWorld, worldMuzzleFlash.origin, worldMuzzleFlash.axis );
 }
 
+// Code Modification - Muzzle Flash Light
+/*
+================
+SetMuzzleFlashLight
+
+The original flashes reach 120 units and fade towards that, so once light adds up as light and the levels are dark, they
+light little more than the gun. A light that close to it can't throw a shadow anyone sees either.
+================
+*/
+void SetMuzzleFlashLight( renderLight_t &light, const idVec3 &color, float radius ) {
+	const float reach = Max( radius, 120.0f ) * g_muzzleFlashReach.GetFloat();	// the BFG's 32 units don't leave its barrel
+	light.lightRadius.Set( reach, reach, reach );
+	for ( int i = 0; i < 3; i++ ) {
+		light.shaderParms[ SHADERPARM_RED + i ] = color[i] * g_muzzleFlashBrightness.GetFloat();
+	}
+}
+// End of Code Modification - Muzzle Flash Light
+
 /*
 ================
 idWeapon::MuzzleFlashLight
@@ -1506,6 +1525,14 @@ void idWeapon::MuzzleFlashLight( void ) {
 
 	UpdateFlashPosition();
 
+	// Code Modification - Muzzle Flash Light: on every shot, a loaded game brings its old light along
+	if ( !lightOn && muzzleFlash.pointLight ) {
+		const float radius = weaponDef->dict.GetFloat( "flashRadius" );
+		SetMuzzleFlashLight( muzzleFlash, flashColor, radius );
+		SetMuzzleFlashLight( worldMuzzleFlash, flashColor, radius );
+	}
+	// End of Code Modification - Muzzle Flash Light
+
 	// these will be different each fire
 	muzzleFlash.shaderParms[ SHADERPARM_TIMEOFFSET ]	= -MS2SEC( gameLocal.time );
 	muzzleFlash.shaderParms[ SHADERPARM_DIVERSITY ]		= renderEntity.shaderParms[ SHADERPARM_DIVERSITY ];
@@ -1517,8 +1544,7 @@ void idWeapon::MuzzleFlashLight( void ) {
 	muzzleFlashEnd = gameLocal.time + flashTime;
 
 	if ( muzzleFlashHandle != -1 ) {
-		gameRenderWorld->UpdateLightDef( muzzleFlashHandle, &muzzleFlash );
-		gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
+		UpdateFlashLights();	// Code Modification - Horror Director
 	} else {
 		muzzleFlashHandle = gameRenderWorld->AddLightDef( &muzzleFlash );
 		worldMuzzleFlashHandle = gameRenderWorld->AddLightDef( &worldMuzzleFlash );
@@ -2191,6 +2217,31 @@ void idWeapon::UpdateScript( void ) {
 	WEAPON_RELOAD = false;
 }
 
+// Code Modification - Horror Director
+/*
+================
+idWeapon::UpdateFlashLights
+
+A failing flashlight dims copies, so that the weapon's own colours come back by themselves.
+================
+*/
+void idWeapon::UpdateFlashLights( void ) {
+	if ( lightFailure == 1.0f || !lightOn ) {
+		gameRenderWorld->UpdateLightDef( muzzleFlashHandle, &muzzleFlash );
+		gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
+		return;
+	}
+	renderLight_t view = muzzleFlash, world = worldMuzzleFlash;
+	// the beam of the flashlight follows the fourth value, others the colour
+	for ( int i = SHADERPARM_RED; i <= SHADERPARM_ALPHA; i++ ) {
+		view.shaderParms[i] *= lightFailure;
+		world.shaderParms[i] *= lightFailure;
+	}
+	gameRenderWorld->UpdateLightDef( muzzleFlashHandle, &view );
+	gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &world );
+}
+// End of Code Modification - Horror Director
+
 /*
 ================
 idWeapon::AlertMonsters
@@ -2398,11 +2449,10 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 	// update the muzzle flash light, so it moves with the gun
 	if ( muzzleFlashHandle != -1 ) {
 		UpdateFlashPosition();
-		gameRenderWorld->UpdateLightDef( muzzleFlashHandle, &muzzleFlash );
-		gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
+		UpdateFlashLights();	// Code Modification - Horror Director
 
 		// wake up monsters with the flashlight
-		if ( !gameLocal.isMultiplayer && lightOn && !owner->fl.notarget ) {
+		if ( !gameLocal.isMultiplayer && lightOn && !owner->fl.notarget && lightFailure > 0.0f ) {	// Code Modification - Horror Director: not with a dead one
 			AlertMonsters();
 		}
 	}

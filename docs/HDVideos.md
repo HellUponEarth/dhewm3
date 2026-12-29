@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Remastered videos
 
 Doom 3 and Resurrection of Evil contain 49 video files (41 minutes): the intro and the logos, the transmissions

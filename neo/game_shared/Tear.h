@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -52,6 +41,19 @@ class idActor;
 class idTornFlesh;
 class idCarvedPiece;
 
+// What a wound looks like, how it bleeds and what hangs from it depends on the weapon ( Wounds.cpp ).
+typedef enum {
+	WOUND_BULLET,			// and everything else that has no kind of its own: small and deep
+	WOUND_SHOTGUN,			// peppered and shredded, hangs in strips
+	WOUND_PLASMA,			// charred and blistered; the heat closes it, so it hardly bleeds
+	WOUND_EXPLOSION,		// scorched and ragged
+	WOUND_BLADE,			// the chainsaw throws blood out along its blade
+	WOUND_BLUNT,			// bruised, and breaks the jaw
+	WOUND_KINDS
+} woundKind_t;
+
+const int MAX_BLAST_POINTS = 16;
+
 class idTearManager {
 public:
 						idTearManager( void );
@@ -75,7 +77,7 @@ public:
 	bool				IsCutOff( idAnimatedEntity *ent, jointHandle_t joint ) const;
 
 	// tearTest: damage where the player looks, or anywhere on target. amount 1 = tears flesh off, 2 = breaks the bone, -1 = shotgun blast
-	void				Test( idEntity *target, float amount );
+	void				Test( idEntity *target, float amount, const char *jointName, const char *damageDefName );
 
 	// a savegame was loaded ( idAnimatedEntity::Restore )
 	void				Restore( idAnimatedEntity *ent );
@@ -85,6 +87,7 @@ public:
 
 	// for idTornFlesh
 	static idModelCarver *Carver( void );
+	const idMaterial *	FleshMaterial( const idDict &args );
 	static void			WriteTear( idDict &args, const carveHole_t &hole, const idList<carveOp_t> &ops, const char *modelName );
 	// the joints of a body whose model has extra ones ( carveExtra_t ), see Slash.cpp
 	static jointHandle_t BaseJoint( const idAnimatedEntity *ent, jointHandle_t joint );
@@ -96,10 +99,40 @@ public:
 	idRenderModel *		TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft );
 	void				AddFlesh( idTornFlesh *piece );
 
+	// weapon wounds, all in Wounds.cpp. A key "wound" in a damage def names the kind.
+	static int			KindOf( const idDict &damageDef, int other = WOUND_BULLET );
+	// only a rocket and the super shotgun are strong enough to leave nothing but pieces of a body
+	static bool			BlowsApart( const idDict *damageDef );
+	// where a shot into the skin at start leaves the body again, world space. The hole
+	// ( ProcessBullets, GoThrough ) and the blood both ask here, so they are in the same place.
+	// Only bullets and pellets do, the others stop in the body: ask GoesThrough first.
+	static bool			GoesThrough( const idDict &damageDef );
+	bool				FindExit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &dir, jointHandle_t &exitJoint, idVec3 &exitPoint );
+	static bool			WillBurst( const idEntity *ent, const idDict *damageDef );
+	// tearWeapon: the kind for the tests that follow
+	bool				TestKind( const char *name );
+	// jawTest: the jaw of target comes loose
+	void				JawTest( idEntity *target );
+	// false when the skin of this joint went with another part of the body
+	static bool			HasJoint( const idAnimatedEntity *ent, jointHandle_t joint );
+	// the same for every frame: only looks again when the body was carved since. ops starts as -1.
+	static bool			StillHasJoint( const idAnimatedEntity *ent, jointHandle_t joint, int &ops );
+	int					NumDangling( const idEntity *ent ) const;
+
 	// a hit on a separate head model is passed on to the body, which must not get a second hole
 	bool				ignoreHits;
 
 private:
+	// the last answer of FindExit, the blood and the hole ask for the same shot
+	struct {
+		int				entityNum;
+		int				time;
+		idVec3			start;
+		idVec3			dir;
+		bool			found;
+		jointHandle_t	joint;
+		idVec3			point;
+	} lastExit;
 	typedef struct tearHit_s {
 		idEntityPtr<idEntity> ent;
 		jointHandle_t	joint;
@@ -118,6 +151,16 @@ private:
 		jointHandle_t	limb;		// not a hit, the limb from this joint on bursts; localDir is in world space then
 		bool			anywhere;	// at a random place of it, not at localOrigin
 		int				more;		// bursts in the part that comes off
+		int				kind;		// woundKind_t
+		// where the pellets hit, world space from origin on: the wound gets its shape from them
+		int				numPoints;
+		idVec3			points[MAX_BLAST_POINTS];
+		bool			aside;		// a limb breaks where it was hit, not through its middle
+		bool			rend;		// the body is torn in half at the height of the hit
+		bool			apart;		// of a weapon that blows whole bodies apart
+		bool			fleshOnly;	// breaks no bones and doesn't go through
+		bool			bullet;		// a bullet: leaves a small hole and tears nothing off
+		float			outlet;		// where one comes out again: how wide that hole is, 0 = it goes in here
 
 		void			Init( idEntity *owner, jointHandle_t hitJoint );
 	} tearHit_t;
@@ -157,6 +200,7 @@ private:
 		bool			open;		// comes out of the head
 		bool			head;		// the head is cut in two as well
 		bool			started;	// has a first slit
+		bool			enters;		// from the edge of the body, however far that is from the first contact
 		int				time;		// of the last contact
 		int				steps;		// without moving
 		float			energy;		// damage that has not cut anything yet
@@ -170,6 +214,7 @@ private:
 		jointHandle_t	joint;		// of the contact
 		int				prev;
 		carveSlash_t	last;
+		float			rag;		// of its slits
 	} tearBlade_t;
 	// where the mouse went while the last slit was still being cut
 	typedef struct bladeStep_s {
@@ -178,12 +223,14 @@ private:
 		idVec3			way;
 		bool			moved;
 		bool			outside;	// beyond the skin
+		bool			enters;		// see mouseEnters
 	} bladeStep_t;
 	typedef struct tearBody_s {
 		idEntityPtr<idEntity> ent;
 		idEntityPtr<idEntity> attacker;
 		idList<tearArea_t> areas;
 		int				shredTime;	// the last explosion
+		int				bulletTime;	// when bullet holes were made last
 		idList<flapState_t> flaps;
 		tearBlade_t		blade;
 		bool			opened;		// too far to live, dies when the blade is done
@@ -217,6 +264,11 @@ private:
 		idVec3			dir;		// where the part flies to
 		float			push;
 		int				slit;		// STEP_SPLIT: the last one of the cut, -1 = a bone broke
+		int				numPits;	// STEP_TEAR: the single pellets around it
+		carveHole_t		pits[MAX_CARVE_PITS];
+		bool			onlyPits;	// op is one of them
+
+		tearTask_s( void ) { slit = -1; numPits = 0; onlyPits = false; }
 	} tearTask_t;
 
 	typedef struct splitPlan_s {
@@ -240,12 +292,35 @@ private:
 	idList<tearTask_t>	tasks;
 	idList<tearBody_t>	bodies;
 	idList< idEntityPtr<idTornFlesh> > flesh;	// oldest first
+	int					kind;		// of the weapon at work now: every new hit gets it
+	int					testKind;
+
+	// a jaw that is out of its joint. That it is loose is saved in the spawnArgs, how it swings is not.
+	typedef struct looseJaw_s {
+		idEntityPtr<idEntity> ent;
+		jointHandle_t	joint;
+		idVec3			chin;		// from the joint to the middle of the jaw, all in the space of the joint
+		idVec3			hinge;		// turning around it to the right opens the mouth
+		idVec3			front;
+		jointHandle_t	parent;		// the head, and the jaw in it when the mouth is closed
+		idMat3			toParent;
+		int				ops;
+		float			tilt;		// one side hangs lower
+		float			angle;
+		float			speed;
+		idVec3			lastPos;	// world space
+		idVec3			lastVel;
+		int				still;		// frames
+	} looseJaw_t;
+	idList<looseJaw_t>	jaws;
 	bool				warned;
 	idList<tearHit_t>	links;		// heads that have to follow a cut of their body; ent = the head
 	idList<carveOp_t>	linkOps;
 	bool				mouseCuts;	// last frame
+	bool				mouseEnters;	// this swing was off the body before: it comes in from the edge
 	idVec3				mouseDir;
 	float				mouseDist;
+	jointHandle_t		mouseJoint;	// where it touched mouseEnt last
 	idEntityPtr<idEntity> mouseEnt;
 	idEntityPtr<idEntity> pulled;
 	jointHandle_t		pullJoint;
@@ -262,12 +337,19 @@ private:
 	static float		BoneStrength( idAnimatedEntity *ent );
 	static bool			TraceHit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &end, tearHit_t &hit );
 	static bool			JointFrame( idAnimatedEntity *ent, int joint, idVec3 &origin, idMat3 &axis );
-	const idMaterial *	FleshMaterial( const idDict &args );
+	float				FitPellets( idAnimatedEntity *ent, tearHit_t &hit, idList<idVec3> &strays );
+	int					PelletHoles( idAnimatedEntity *ent, const tearHit_t &hit, const idList<idVec3> &strays, carveHole_t *pits );
+	static bool			RendPlan( idAFEntity_Base *ent, carveSlice_t &in, idVec3 &up );
 	tearBody_t &		Body( idEntity *ent );
 	tearArea_t &		Area( idAnimatedEntity *ent, const tearHit_t &hit, float radius );
 	void				Add( idAnimatedEntity *ent, const tearHit_t &hit );
 	void				Process( const tearHit_t &hit );
+	void				ProcessBullets( const tearHit_t &hit );
+	void				AddOutlet( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &dir, float size );
+	bool				MustWait( const tearHit_t &hit );
 	void				Guts( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &dir );
+	static int			OrganPlace( idAnimatedEntity *ent, jointHandle_t joint );	// idOrgan::place_t
+	void				Organs( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &point, const idVec3 &dir, float radius );
 
 	int					FindTask( const idEntity *ent ) const;
 	void				CancelTasks( const idEntity *ent );
@@ -290,28 +372,40 @@ private:
 	bool				KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle_t joint );
 	void				MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts, bool pulls );
 	void				Pull( const idVec3 &eye, const idMat3 &view, bool pulls );
-	static void			InitTearTask( tearTask_t &task, const tearHit_t &hit, float radius, bool off, float force );
+	static void			SetLooks( idModelCarver *carver );
+	static int			LookOf( const idEntity *ent, int kind );
+	static float		FlowOf( int look );
+	static void			ShapeWound( const idEntity *ent, carveHole_t &hole, int kind );
+	void				SprayBlade( idAnimatedEntity *ent, const idVec3 &origin, const idVec3 &through, const idVec3 &way );
+	void				Dangle( idAnimatedEntity *ent, idTornFlesh *piece, const tearTask_t &task, const carveResult_t &result );
+	void				HurtJaw( idAnimatedEntity *ent, const tearHit_t &hit, float level );
+	bool				LooseJaw( idAnimatedEntity *ent, float tilt );
+	void				MoveJaws( void );
+	void				Behead( idAnimatedEntity *head, const tearTask_t &from, int slit );
+	void				TrimNeck( idAnimatedEntity *head );
 	bool				StartTask( idAnimatedEntity *ent, tearTask_t &task, const carveJob_t &job );
 	bool				FinishTask( int index );
 	void				FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result );
 	void				SetModel( idAnimatedEntity *ent, idRenderModel *model );
-	void				Bleed( idAnimatedEntity *ent, const carveOpening_t *openings, int numOpenings );
+	void				Bleed( idAnimatedEntity *ent, const carveOpening_t *openings, int numOpenings, float flow = 1.0f );
 
 	static bool			MaySplit( idAnimatedEntity *ent );
 	static bool			MayCut( idAnimatedEntity *ent, byte *canCut );
 	static bool			SpineOnly( idAnimatedEntity *ent, byte *canCut );
 	static jointHandle_t LimbAbove( idAnimatedEntity *ent, jointHandle_t joint );
 	void				Burst( idAnimatedEntity *ent, jointHandle_t limb, const idVec3 &dir, float raw, float radius, const tearHit_t *at, int more );
+	void				BlowApart( idAnimatedEntity *ent, const idVec3 &dir, float damage, const idDict &damageDef );
 	void				BurstLimbs( idAnimatedEntity *ent, const idVec3 &origin, int num, float damage, float radius );
 	void				TearFlesh( idAnimatedEntity *ent, const idVec3 &origin, int num, float amount );
 	static float		ThrowSpeed( float raw );
 	static bool			IsLiving( const idAnimatedEntity *ent );
 	static int			Zone( idAnimatedEntity *ent, jointHandle_t joint );
 	void				Shred( idAnimatedEntity *ent, const idVec3 &origin, float damage );
-	bool				GoThrough( idAnimatedEntity *ent, const tearHit_t &hit, float radius );
+	bool				GoThrough( idAnimatedEntity *ent, const tearHit_t &hit, float radius, float share );
 	void				ProcessThrough( const tearHit_t &hit );
 	void				ProcessBurst( const tearHit_t &hit );
 	void				LimbGone( idAFEntity_Base *ent, int child, const idVec3 &dir );
+	void				PartLost( idAFEntity_Base *ent, jointHandle_t joint, const idVec3 &dir );
 	static bool			PlanSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan );
 	static bool			PlanLineSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan );
 	bool				StartSplit( idAFEntity_Base *ent, tearTask_t &task, const carveCut_t &cut );

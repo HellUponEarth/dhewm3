@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -56,6 +45,7 @@ typedef struct {
 	int						lastUpdate;		// update that traced it last
 	acousticPath_t			target;
 	acousticPath_t			path;			// follows the target, used by the mixer
+	bool					window;			// the way through the portals is closed by glass
 } emitterAcoustics_t;
 
 // what the mixer does with a channel
@@ -67,11 +57,14 @@ typedef struct {
 	bool					useDir;			// false: from its real origin
 } channelAcoustics_t;
 
+const int RT_MAX_PORTALS = 10;				// the most that idSoundWorldLocal::ResolveOrigin follows
+
 class idSoundTracer {
 public:
 							idSoundTracer( void );
 							~idSoundTracer( void );
 
+	static void				UpdateConfig( void );
 	static bool				IsEnabled( void );
 	static bool				OcclusionEnabled( void );
 	static bool				ReverbEnabled( void );
@@ -98,7 +91,10 @@ private:
 		int					emitter;
 		int					serial;
 		idVec3				origin;
+		idVec3				portalPoints[RT_MAX_PORTALS];
+		int					numPortalPoints;
 		acousticPath_t		path;
+		bool				window;
 	} source_t;
 
 	// one half is read by the main thread while the tracer thread fills the other one
@@ -128,6 +124,7 @@ private:
 	void					FreeUnusedMeshes( void );
 
 	idAcousticMesh *		FindMesh( const idRenderModel *model, int &triBudget );
+	static bool				WindowOnTheWay( const idAcousticScene &scene, const idVec3 &source, const idVec3 *points, int numPoints, const idVec3 &listener );
 	static bool				CopyModel( const idRenderModel *model, idAcousticMesh *mesh );
 
 	half_t					halves[2];

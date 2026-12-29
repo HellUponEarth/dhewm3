@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // ray traced particle motion shared by particle_collide.comp
 // (the Doom 3 particles that bounce) and spark_sim.comp (the GPU sparks). Needs scene.glsl, the samplers,
 // the bindless table and rt_shadow.glsl (CandidateBlocks) before it.

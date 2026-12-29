@@ -1,11 +1,16 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // post-process edge anti-aliasing on the tone
 // mapped image (r_vkEdgeAA), for when the temporal AA is off or leaves stair steps (sub pixel motion,
 // GUI surfaces in the world). Luma edges are found in the 3x3 neighborhood; the edge's orientation picks
 // the side to blend with; a search along the edge in both directions finds where it ends, and the pixel's
 // distance to the nearer end says how far to shift its sample across the edge (the stair step becomes a
-// ramp). A sub pixel term also softens single pixel features. The structure follows the luminance edge
-// blending technique Timothy Lottes published as FXAA; this is an independent implementation.
+// ramp). A sub pixel term also softens single pixel features. The technique is
+// Timothy Lottes' FXAA (NVIDIA).
+//
+// main() follows, step by step, Simon Rodriguez' version of it: https://github.com/kosua20/Rendu,
+// resources/common/shaders/screens/fxaa.frag. Copyright (c) 2017 Simon Rodriguez, MIT license, see README.md.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "post_common.glsl"

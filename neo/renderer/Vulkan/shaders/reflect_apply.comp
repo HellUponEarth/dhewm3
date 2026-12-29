@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // adds the resolved reflections to the lit image at full
 // resolution. The trace resolution result is upsampled with joint bilateral weights (normal, view depth,
@@ -92,7 +94,9 @@ void main() {
 	vec4 lit = imageLoad( litImage, pixel );
 	// the blood's look was tuned in display values, so its reflection is added in them
 	if ( model == SHADING_WET ) {
-		lit.rgb = ToLinear( ToDisplay( lit.rgb ) + ToDisplay( reflected ) * weight * occlusion );
+		vec3 surface = ToDisplay( lit.rgb );
+		vec3 added = ToDisplay( reflected ) * weight * occlusion;
+		lit.rgb = ToLinear( surface + KeepShine( surface, added, rc.shine ) );
 	} else {
 		if ( linear && model != SHADING_PBR ) {
 			// the fit gives every surface the grazing shine of a dielectric; a black specular map says there is none

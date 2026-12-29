@@ -299,6 +299,15 @@ void idRenderModelStatic::InitFromFile( const char *fileName ) {
 
 	name.ExtractFileExtension( extension );
 
+	// Code Modification - IQM Models: an .iqm of the same name replaces the file
+	if ( LoadIQM( name ) ) {
+		loaded		= true;
+		reloadable	= true;
+	} else if ( extension.Icmp( "iqm" ) == 0 ) {
+		loaded		= false;
+		reloadable	= true;
+	} else
+	// End of Code Modification - IQM Models
 	if ( extension.Icmp( "ase" ) == 0 ) {
 		loaded		= LoadASE( name );
 		reloadable	= true;

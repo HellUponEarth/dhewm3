@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Finds the blocks each decal's box touches. One invocation per decal: a bullet hole touches a handful.
 #extension GL_GOOGLE_include_directive : require
@@ -41,7 +43,8 @@ void CullToView( uint decal, vec3 extents ) {
 			return;
 		}
 	}
-	if ( ( dc.counts.w & DECALS_HZB ) != 0u && OccludedByHZB( center, extents ) ) {
+	// the gun is drawn in front of everything, so in the pyramid it would hide what is on itself
+	if ( ( dc.counts.w & DECALS_HZB ) != 0u && ( volumes[decal].info & DECAL_WEAPON ) == 0u && OccludedByHZB( center, extents ) ) {
 		return;
 	}
 	// the box in clip space without z: center and half sides

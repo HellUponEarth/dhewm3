@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -33,7 +22,12 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===============================================================================
 */
 
+#include <algorithm>
 #include <atomic>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "sys/platform.h"
 #include "idlib/containers/List.h"
@@ -55,6 +49,8 @@ static const int	SLOWLOG_FRAMES = 40;			// frames to measure
 static const double	SLOWLOG_LONGEST_MS = 4000.0;	// ... or this long
 static const double	SLOWLOG_PAUSE_MS = 8000.0;		// a long fight must not fill the log
 static const int	SLOWLOG_PASSES = 8;
+static const double	SLOWLOG_STOP_MS = 100.0;		// a single frame this long gets a line of its own
+static const int	SLOWLOG_STOPS = 100;			// ... this often per run of the program
 static const float	SLOWLOG_PART_MS = 0.3f;			// parts of a pass that take less aren't worth a line
 
 static std::atomic<long long>	timeSums[FRAMETIME_COUNT];		// microseconds
@@ -88,8 +84,74 @@ double RenderStep_Ms( renderStep_t step ) {
 
 const char *RenderStep_Name( renderStep_t step ) {
 	static const char *names[RENDERSTEP_COUNT] = { "3D walls", "scene", "ray tracing structures", "lighting setup", "effects setup",
-		"recording passes", "submitting", "single surfaces", "post", "end of frame" };
+		"recording passes", "submitting", "single surfaces", "post", "end of frame",
+		"finding what is in sight", "lights", "smoke", "animated bodies", "other models", "decals", "glass", "mirrors and screens" };
 	return names[step];
+}
+
+static idStr	slowestModel;		// since the window started
+static double	slowestModelMs;
+
+void ViewStep_Model( const char *name, double ms ) {
+	if ( ms > slowestModelMs ) {
+		slowestModelMs = ms;
+		slowestModel = name;
+	}
+}
+
+typedef struct {
+	double		ms;
+	double		bytes;
+	int			surfaces;
+} sceneModel_t;
+
+static const int SLOWLOG_SCENE_MODELS = 4;
+static std::atomic<bool> sceneMeasuring;
+static std::mutex sceneMutex;				// the render thread writes, the main thread reads
+static std::unordered_map<std::string, sceneModel_t> sceneModels;
+
+bool SlowLog_Measuring( void ) {
+	return sceneMeasuring.load( std::memory_order_relaxed );
+}
+
+void SceneStep_Model( const char *name, double ms, size_t copiedBytes ) {
+	std::lock_guard<std::mutex> lock( sceneMutex );
+	sceneModel_t &m = sceneModels[name];		// starts at zero
+	m.ms += ms;
+	m.bytes += copiedBytes;
+	m.surfaces++;
+}
+
+static void MeasureScene( bool on ) {
+	std::lock_guard<std::mutex> lock( sceneMutex );
+	sceneModels.clear();
+	sceneMeasuring.store( on, std::memory_order_relaxed );
+}
+
+static void WriteSceneModels( double frames ) {
+	std::lock_guard<std::mutex> lock( sceneMutex );
+	double bytes = 0.0;
+	std::vector< std::pair<double, std::string> > order;
+	for ( const std::pair<const std::string, sceneModel_t> &m : sceneModels ) {
+		bytes += m.second.bytes;
+		order.push_back( std::make_pair( -m.second.ms, m.first ) );
+	}
+	std::sort( order.begin(), order.end() );
+	idStr line = va( "    scene: %.1f MB of meshes copied in each frame; most time:", bytes / frames / ( 1024.0 * 1024.0 ) );
+	for ( size_t i = 0; i < order.size() && i < SLOWLOG_SCENE_MODELS; i++ ) {
+		const sceneModel_t &m = sceneModels[order[i].second];
+		line += va( "%s %.2f ms %.1f MB in %.1f surfaces %s", i ? "," : "", m.ms / frames, m.bytes / frames / ( 1024.0 * 1024.0 ),
+			m.surfaces / frames, order[i].second.c_str() );
+	}
+	common->Printf( "%s\n", line.c_str() );
+}
+
+static idStr StepLine( const double *before, int first, int end, double frames ) {
+	idStr line = "    ";
+	for ( int i = first; i < end; i++ ) {
+		line += va( "%s%s %.1f", i > first ? ", " : "", RenderStep_Name( (renderStep_t)i ), ( RenderStep_Ms( (renderStep_t)i ) - before[i] ) / frames );
+	}
+	return line;
 }
 
 idStepWatch::idStepWatch( void ) {
@@ -100,6 +162,24 @@ void idStepWatch::Step( renderStep_t step ) {
 	const double now = Sys_MillisecondsPrecise();
 	RenderStep_Add( step, now - last );
 	last = now;
+}
+
+idViewStepWatch::idViewStepWatch( bool on ) : on( on ), last( 0.0 ) {
+	Restart();
+}
+
+void idViewStepWatch::Restart( void ) {
+	if ( on ) {
+		last = Sys_MillisecondsPrecise();
+	}
+}
+
+void idViewStepWatch::Step( renderStep_t step ) {
+	if ( on ) {
+		const double now = Sys_MillisecondsPrecise();
+		RenderStep_Add( step, now - last );
+		last = now;
+	}
 }
 
 typedef struct {
@@ -125,6 +205,8 @@ static void StartWindow( slowWindow_t &w, double now ) {
 	for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
 		w.steps[i] = RenderStep_Ms( (renderStep_t)i );
 	}
+	slowestModel.Clear();
+	slowestModelMs = 0.0;
 	int live;
 	VK_MemoryRequests( w.memoryRequests, w.memoryMs, live );
 }
@@ -143,17 +225,16 @@ static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t
 		sessLocal.GetCurrentMapName(), origin.x, origin.y, origin.z, axis.ToAngles().yaw );
 	common->Printf( "  main thread: game logic %.1f ms in %.1f tics, building the view %.1f, waiting for the render thread %.1f, frame limit %.1f\n",
 		ms[FRAMETIME_GAME], ( FrameTimes_Tics() - w.tics ) / frames, ms[FRAMETIME_FRONTEND], ms[FRAMETIME_SYNC], ms[FRAMETIME_LIMIT] );
+	common->Printf( "%s; slowest model %.1f %s\n", StepLine( w.steps, RENDERSTEP_FIRST_VIEW, RENDERSTEP_COUNT, frames ).c_str(), slowestModelMs, slowestModel.c_str() );
 	common->Printf( "  render thread: recording %.1f ms, waiting for the graphics card %.1f, for the display %.1f\n",
 		ms[FRAMETIME_BACKEND], ms[FRAMETIME_GPUWAIT], ms[FRAMETIME_DISPLAY] );
 
-	idStr line = "    ";
-	for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
-		line += va( "%s%s %.1f", i ? ", " : "", RenderStep_Name( (renderStep_t)i ), ( RenderStep_Ms( (renderStep_t)i ) - w.steps[i] ) / frames );
-	}
+	const idStr line = StepLine( w.steps, 0, RENDERSTEP_FIRST_VIEW, frames );
 	int requests, live;
 	double memoryMs;
 	VK_MemoryRequests( requests, memoryMs, live );
 	common->Printf( "%s; %.1f memory requests taking %.1f, %d held\n", line.c_str(), ( requests - w.memoryRequests ) / frames, ( memoryMs - w.memoryMs ) / frames, live );
+	WriteSceneModels( frames );
 
 	if ( stats.frames > 0 ) {
 		common->Printf( "  graphics card: %.1f ms (worst %.1f) spread over %.1f, at %dx%d, %d surfaces, memory %d of %d MB\n", stats.gpuMs, stats.gpuWorstMs, stats.gpuWholeMs,
@@ -185,6 +266,49 @@ static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t
 	}
 }
 
+typedef struct {
+	double		sums[FRAMETIME_COUNT];
+	double		steps[RENDERSTEP_COUNT];
+	int			tics;
+} frameSums_t;
+
+/*
+=================
+WriteStop
+
+One long frame between fast ones hardly shows in the averages of a window, and often no window is open at all, so it gets
+its own line. The render thread is a frame behind: what it did can be in the line of the next frame.
+=================
+*/
+static void WriteStop( double frameMs, frameSums_t &before ) {
+	static int written;
+	frameSums_t now;
+	for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
+		now.sums[i] = FrameTimes_Ms( (frameTime_t)i );
+	}
+	for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
+		now.steps[i] = RenderStep_Ms( (renderStep_t)i );
+	}
+	now.tics = FrameTimes_Tics();
+	if ( frameMs >= SLOWLOG_STOP_MS && written < SLOWLOG_STOPS ) {
+		written++;
+		idStr line = va( "stop: %.0f ms in %s: game logic %.0f in %d tics, building the view %.0f, waiting for the render thread %.0f, recording %.0f, graphics card %.0f",
+			frameMs, sessLocal.GetCurrentMapName(), now.sums[FRAMETIME_GAME] - before.sums[FRAMETIME_GAME], now.tics - before.tics,
+			now.sums[FRAMETIME_FRONTEND] - before.sums[FRAMETIME_FRONTEND], now.sums[FRAMETIME_SYNC] - before.sums[FRAMETIME_SYNC],
+			now.sums[FRAMETIME_BACKEND] - before.sums[FRAMETIME_BACKEND], now.sums[FRAMETIME_GPUWAIT] - before.sums[FRAMETIME_GPUWAIT] );
+		for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
+			const double ms = now.steps[i] - before.steps[i];
+			if ( ms >= frameMs * 0.1 ) {
+				line += va( "; %s %.0f", RenderStep_Name( (renderStep_t)i ), ms );
+			}
+		}
+		common->Printf( "%s\n", line.c_str() );
+	}
+	before = now;
+}
+
+static bool		slowLogFresh = true;		// what was measured so far doesn't count
+
 /*
 =================
 SlowLog_Frame
@@ -195,8 +319,8 @@ The pass times need a few extra timers on the graphics card, so they are only ta
 void SlowLog_Frame( void ) {
 	static slowWindow_t	window;
 	static bool			measuring;
-	static bool			fresh = true;
 	static double		quietUntil;
+	static frameSums_t	lastFrame;
 
 	// the benchmark collects for itself and starts over whatever was collected here
 	const bool benchmark = Benchmark_Active();
@@ -205,19 +329,29 @@ void SlowLog_Frame( void ) {
 			renderStats_t stats;
 			idList<renderPassTime_t> passes;
 			R_Stats_End( stats, passes );
+			MeasureScene( false );
 		}
 		measuring = false;
-		fresh = true;
+		slowLogFresh = true;
 		return;
 	}
 	const double now = Sys_MillisecondsPrecise();
-	if ( fresh ) {
-		fresh = false;
+	if ( slowLogFresh ) {
+		slowLogFresh = false;
+		if ( measuring ) {
+			renderStats_t stats;
+			idList<renderPassTime_t> passes;
+			R_Stats_End( stats, passes );
+			MeasureScene( false );
+			measuring = false;
+		}
 		StartWindow( window, now );
+		WriteStop( 0.0, lastFrame );
 		quietUntil = Max( quietUntil, now + 3000.0 );		// a level that just started is always slow
 		return;
 	}
 	window.worst = Max( window.worst, now - window.last );
+	WriteStop( now - window.last, lastFrame );
 	window.last = now;
 	window.frames++;
 
@@ -227,6 +361,7 @@ void SlowLog_Frame( void ) {
 			idList<renderPassTime_t> passes;
 			R_Stats_End( stats, passes );
 			WriteSlowLog( window, now, stats, passes );
+			MeasureScene( false );
 			measuring = false;
 			quietUntil = now + SLOWLOG_PAUSE_MS;
 			StartWindow( window, now );
@@ -240,6 +375,13 @@ void SlowLog_Frame( void ) {
 	StartWindow( window, now );
 	if ( slow && now >= quietUntil ) {
 		R_Stats_Begin();
+		MeasureScene( true );
 		measuring = true;
 	}
+}
+
+// the loading of a level is not a frame
+void SlowLog_LevelStarts( void ) {
+	slowLogFresh = true;
+	SlowLog_Frame();
 }

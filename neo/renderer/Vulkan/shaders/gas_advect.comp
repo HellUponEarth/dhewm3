@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
 // the gas moves with its own velocity (semi-Lagrangian), takes in this
@@ -15,10 +17,39 @@ layout( set = 0, binding = 406, rg16f ) uniform writeonly image3D mediumOut;
 
 int level;
 
-vec3 VelocityAt( vec3 p ) {
-	return vec3( GasSample( velocityIn, linearClamp, level, p + vec3( 0.5, 0.0, 0.0 ) ).x,
-		GasSample( velocityIn, linearClamp, level, p + vec3( 0.0, 0.5, 0.0 ) ).y,
-		GasSample( velocityIn, linearClamp, level, p + vec3( 0.0, 0.0, 0.5 ) ).z );
+// The velocities of the block and the cells around it, read once for the whole group. Every cell needs the velocity at
+// its center and on three of its faces; as filtered texture reads that was two thirds of all reads of this pass.
+shared float faceX[1000];
+shared float faceY[1000];
+shared float faceZ[1000];
+int Index( ivec3 l ) { return ( ( l.z + 1 ) * 10 + l.y + 1 ) * 10 + l.x + 1; }
+
+void ShareVelocity( ivec3 firstCell, int i ) {
+	ivec3 l = ivec3( i % 10, ( i / 10 ) % 10, i / 100 ) - 1;
+	ivec3 cell = firstCell + l;
+	uint slot = GasPage( level, cell >> 3 );
+	vec3 v = slot == GAS_NONE ? vec3( 0.0 ) : texelFetch( velocityIn, GasBrick( slot ) * 8 + ( cell & 7 ), 0 ).xyz;
+	faceX[i] = v.x;
+	faceY[i] = v.y;
+	faceZ[i] = v.z;
+}
+
+float Face( int a, int i ) { return a == 0 ? faceX[i] : a == 1 ? faceY[i] : faceZ[i]; }
+
+const int STRIDE[3] = int[3]( 1, 10, 100 );
+
+vec3 VelocityAtCenter( int me ) {
+	return 0.5 * vec3( faceX[me] + faceX[me + 1], faceY[me] + faceY[me + 10], faceZ[me] + faceZ[me + 100] );
+}
+
+// in the middle of the cell's lower face on axis f
+vec3 VelocityAtFace( int me, int f ) {
+	vec3 v;
+	int back = me - STRIDE[f];
+	for ( int a = 0; a < 3; a++ ) {
+		v[a] = a == f ? Face( a, me ) : 0.25 * ( Face( a, me ) + Face( a, me + STRIDE[a] ) + Face( a, back ) + Face( a, back + STRIDE[a] ) );
+	}
+	return v;
 }
 
 // where the gas at p was one step ago, in cells; never further than a block, so it stays among the blocks around
@@ -67,6 +98,34 @@ Medium FetchMedium( ivec3 cell ) {
 	return Medium( texelFetch( densityIn, t, 0 ), texelFetch( velocityIn, t, 0 ).a, texelFetch( mediumIn, t, 0 ).rg );
 }
 
+// the same as GasSample of the three textures, but looks the bricks up once
+Medium SampleMedium( vec3 p ) {
+	vec3 q = p - 0.5;
+	ivec3 i = ivec3( floor( q ) );
+	ivec3 b0 = i >> 3;
+	if ( all( equal( b0, ( i + 1 ) >> 3 ) ) ) {
+		uint slot = GasPage( level, b0 );
+		if ( slot == GAS_NONE ) {
+			return Medium( vec4( 0.0 ), 0.0, vec2( 0.0 ) );
+		}
+		vec3 uv = ( vec3( GasBrick( slot ) * 8 - b0 * 8 ) + p ) * gas.atlas.xyz;
+		return Medium( textureLod( sampler3D( densityIn, linearClamp ), uv, 0.0 ), textureLod( sampler3D( velocityIn, linearClamp ), uv, 0.0 ).a,
+			textureLod( sampler3D( mediumIn, linearClamp ), uv, 0.0 ).rg );
+	}
+	vec3 f = q - vec3( i );
+	Medium sum = Medium( vec4( 0.0 ), 0.0, vec2( 0.0 ) );
+	for ( int k = 0; k < 8; k++ ) {
+		ivec3 o = ivec3( k & 1, ( k >> 1 ) & 1, k >> 2 );
+		vec3 w3 = mix( 1.0 - f, f, vec3( o ) );
+		float w = w3.x * w3.y * w3.z;
+		Medium m = FetchMedium( i + o );
+		sum.density += m.density * w;
+		sum.heat += m.heat * w;
+		sum.medium += m.medium * w;
+	}
+	return sum;
+}
+
 // trilinear, but only from cells that p's own cell can reach: no smoke through a thin wall
 Medium SampleOpen( vec3 p ) {
 	ivec3 base = ivec3( floor( p ) );
@@ -77,23 +136,32 @@ Medium SampleOpen( vec3 p ) {
 	for ( int a = 0; a < 3; a++ ) {
 		face[a] = ( s[a] > 0 ? GAS_UPPER : GAS_LOWER ) << a;
 	}
+	// nothing in the way, as almost everywhere: the texture unit does it
+	bool openX = ( GasBitsAt( level, base ) & face[0] ) == 0u;
+	bool open[2];
+	open[0] = ( GasBitsAt( level, base ) & face[1] ) == 0u;
+	open[1] = ( GasBitsAt( level, base + ivec3( s.x, 0, 0 ) ) & face[1] ) == 0u;
+	bool openZ[4];
+	for ( int i = 0; i < 4; i++ ) {
+		openZ[i] = ( GasBitsAt( level, base + ivec3( ( i & 1 ) * s.x, ( i >> 1 ) * s.y, 0 ) ) & face[2] ) == 0u;
+	}
+	if ( openX && open[0] && open[1] && openZ[0] && openZ[1] && openZ[2] && openZ[3] ) {
+		return SampleMedium( p );
+	}
 	Medium sum = Medium( vec4( 0.0 ), 0.0, vec2( 0.0 ) );
 	float weights = 0.0;
-	bool openX = ( GasBitsAt( level, base ) & face[0] ) == 0u;
 	for ( int x = 0; x < 2; x++ ) {
 		if ( x == 1 && !openX ) {
 			continue;
 		}
 		ivec3 cx = base + ivec3( x * s.x, 0, 0 );
-		bool openY = ( GasBitsAt( level, cx ) & face[1] ) == 0u;
 		for ( int y = 0; y < 2; y++ ) {
-			if ( y == 1 && !openY ) {
+			if ( y == 1 && !open[x] ) {
 				continue;
 			}
 			ivec3 cy = cx + ivec3( 0, y * s.y, 0 );
-			bool openZ = ( GasBitsAt( level, cy ) & face[2] ) == 0u;
 			for ( int z = 0; z < 2; z++ ) {
-				if ( z == 1 && !openZ ) {
+				if ( z == 1 && !openZ[y * 2 + x] ) {
 					continue;
 				}
 				float w = ( x == 1 ? f.x : 1.0 - f.x ) * ( y == 1 ? f.y : 1.0 - f.y ) * ( z == 1 ? f.z : 1.0 - f.z );
@@ -113,7 +181,21 @@ void main() {
 	GasBlock b = blocks[gl_WorkGroupID.x];
 	ivec3 local = ivec3( gl_LocalInvocationID );
 	ivec3 texel = GasBrick( b.slot ) * 8 + local;
+	if ( ( b.flags & GAS_BLOCK_KEEP ) != 0u ) {
+		imageStore( velocityOut, texel, texelFetch( velocityIn, texel, 0 ) );
+		imageStore( densityOut, texel, texelFetch( densityIn, texel, 0 ) );
+		imageStore( mediumOut, texel, texelFetch( mediumIn, texel, 0 ) );
+		return;
+	}
 	level = b.coord.w;
+	int first = int( gl_LocalInvocationIndex );
+	ShareVelocity( b.coord.xyz * 8, first );
+	if ( first + 512 < 1000 ) {
+		ShareVelocity( b.coord.xyz * 8, first + 512 );
+	}
+	memoryBarrierShared();
+	barrier();
+	int me = Index( local );
 	uint bits = GasCellBits( b.slot, local );
 	if ( ( bits & GAS_SOLID ) != 0u ) {
 		imageStore( velocityOut, texel, vec4( 0.0 ) );
@@ -122,7 +204,7 @@ void main() {
 		return;
 	}
 	float h = gas.cell[level];
-	float dt = gas.cell.z;
+	float dt = b.dt;
 	float scale = dt / h;
 	vec3 p = vec3( b.coord.xyz * 8 + local ) + 0.5;
 	vec3 world = p * h;
@@ -132,18 +214,16 @@ void main() {
 	for ( int a = 0; a < 3; a++ ) {
 		vec3 e = vec3( GAS_AXIS[a] );
 		vec3 at = p - 0.5 * e;
-		v[a] = GasSample( velocityIn, linearClamp, level, Backtrace( at, VelocityAt( at ), scale ) + 0.5 * e )[a];
+		v[a] = GasSample( velocityIn, linearClamp, level, Backtrace( at, VelocityAtFace( me, a ), scale ) + 0.5 * e )[a];
 	}
 
 	// what the gas is made of
-	vec3 from = Backtrace( p, VelocityAt( p ), scale );
+	vec3 from = Backtrace( p, VelocityAtCenter( me ), scale );
 	Medium m;
 	if ( ( b.flags & GAS_BLOCK_WALLS ) != 0u ) {
 		m = SampleOpen( StopAtWalls( p, from ) );
 	} else {
-		m.density = GasSample( densityIn, linearClamp, level, from );
-		m.heat = GasSample( velocityIn, linearClamp, level, from ).a;
-		m.medium = GasSample( mediumIn, linearClamp, level, from ).rg;
+		m = SampleMedium( from );
 	}
 	float amount = m.density.a + m.heat;
 	float fade = exp( -dt * m.medium.r / max( amount, 1e-6 ) );
@@ -183,7 +263,9 @@ void main() {
 	float grip = clamp( m.density.a * 200.0 + m.heat * 4.0, 0.0, 1.0 );
 	float lift = m.medium.y / max( amount, 1e-6 );
 	v.z += dt * ( m.heat * gas.sim.x + lift * grip );
-	v += GasSwirl( world * ( level == 0 ? 0.045 : 0.09 ), gas.cell.w * 1.5 ) * ( dt * gas.sim.y * ( grip * 0.35 + m.heat ) );
+	if ( grip + m.heat > 0.0 ) {
+		v += GasSwirl( world * ( level == 0 ? 0.045 : 0.09 ), gas.cell.w * 1.5 ) * ( dt * gas.sim.y * ( grip * 0.35 + m.heat ) );
+	}
 	v *= exp( -dt * gas.sim.z );
 
 	for ( uint i = 0u; i < gas.counts.y; i++ ) {

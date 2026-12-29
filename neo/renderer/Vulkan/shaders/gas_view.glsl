@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // reading the shaded bricks from a world position (the ray march, the fog grid, the
 // smoke's shadow on the level). Needs gas_common.glsl.
 layout( set = 0, binding = 53 ) uniform texture3D gasShaded;	// rgb: scattered light, a: extinction, per world unit

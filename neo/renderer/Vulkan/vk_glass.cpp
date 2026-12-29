@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -56,6 +45,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 idCVar r_vkGlassReflectBase( "r_vkGlassReflectBase", "0.15", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of the light that glass reflects when seen straight on (real window glass: 0.08); it rises to 1 at grazing angles", 0.0f, 1.0f );
 idCVar r_vkGlassReflectIntensity( "r_vkGlassReflectIntensity", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the reflections on glass", 0.0f, 8.0f );
+idCVar r_vkGlassClean( "r_vkGlassClean", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how much clean glass reflects: 0 = only the smudges on a pane, as in 2004, 1 = the whole pane", 0.0f, 1.0f );
 idCVar r_vkGlassReflectScreen( "r_vkGlassReflectScreen", "1", CVAR_RENDERER | CVAR_BOOL,
 	"glass reflections take what is on screen from the lit picture, 0 = always from the radiance cache" );
 
@@ -92,6 +83,7 @@ typedef struct {
 	uint32_t	options[4];
 	float		window[4];
 	float		copyRect[4];
+	float		shine[4];
 	float		sceneOffset[4];
 	float		dirtScale[4];
 } vkGlassUniforms_t;
@@ -429,6 +421,24 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 		break;
 	}
 
+	VK_Look_Shine( vkgl.view, u.shine );
+	// id's panes show their cube map through a picture of smudges and in a dark color (textures/glass/outdoor_glass1: 0.3),
+	// because the cube map is far brighter than the room. Of a true mirror image that leaves next to nothing. In broken panes
+	// the same mask is the shape of the shards; those have vertex colors.
+	const bool wholePane = src == nvrhi::BlendFactor::DstAlpha && stage->vertexColor == SVC_IGNORE;
+	const float brightest = Max( u.color[0], Max( u.color[1], u.color[2] ) );
+	if ( wholePane && r_vkGlassClean.GetFloat() > 0.0f && brightest > 0.0f ) {
+		const float clean = r_vkGlassClean.GetFloat();
+		const float scale = 1.0f + ( Max( 1.0f, 1.0f / brightest ) - 1.0f ) * clean;
+		for ( int i = 0; i < 3; i++ ) {
+			u.color[i] *= window ? scale : scale * clean;
+		}
+		u.shine[3] = clean;
+		if ( !window ) {
+			src = nvrhi::BlendFactor::One;
+		}
+	}
+	VK_Backend_SceneViewport( &u.sceneOffset[0], &u.sceneOffset[1] );
 	if ( window && src == nvrhi::BlendFactor::DstAlpha ) {
 		u.options[1] |= VK_GLASS_MASKED;	// the shader reads the mask from the copy
 	}
@@ -465,7 +475,6 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 		u.copyRect[1] = rect.minY + 0.5f;
 		u.copyRect[2] = rect.maxX - 0.5f;
 		u.copyRect[3] = rect.maxY - 0.5f;
-		VK_Backend_SceneViewport( &u.sceneOffset[0], &u.sceneOffset[1] );
 		u.sceneOffset[2] = 1.0f / vkgl.behind->getDesc().width;
 		u.sceneOffset[3] = 1.0f / vkgl.behind->getDesc().height;
 	}

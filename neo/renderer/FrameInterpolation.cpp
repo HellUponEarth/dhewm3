@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // see FrameInterpolation.h.
 //
 // How it works: the first time a tic changes an entity or light, its transform before the change is kept. While

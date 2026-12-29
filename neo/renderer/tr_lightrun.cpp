@@ -374,6 +374,20 @@ void R_DeriveLightData( idRenderLightLocal *light ) {
 		}
 	}
 
+	// Code Modification - Turning Fans: the light above a fan shines through its blades. The one of the level has a picture of
+	// turning blades instead, which would be there twice.
+	light->shafts = 0.0f;
+	if ( light->world && !light->parms.parallel ) {
+		const wallPanel_t *fan = R_WallPanels_OfLight( light->world->wallPanels, light->parms.origin + light->parms.axis * light->parms.lightCenter );
+		if ( fan ) {
+			light->shafts = fan->shafts;
+			if ( fan->light ) {
+				light->lightShader = fan->light;
+			}
+		}
+	}
+	// End of Code Modification - Turning Fans
+
 	// get the falloff image
 	light->falloffImage = light->lightShader->LightFalloffImage();
 	if ( !light->falloffImage ) {

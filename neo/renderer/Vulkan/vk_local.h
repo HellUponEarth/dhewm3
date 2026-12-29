@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -831,6 +820,8 @@ void					VK_Material_Init( void );
 void					VK_Material_Shutdown( void );
 // adds the material, decal and G-buffer update passes (after VK_VisBuffer_AddPasses)
 void					VK_Material_AddPasses( const viewDef_t *view );
+// after the lighting passes: measures the view for the next frame's VRCS rates
+void					VK_Material_AddDetailPass( nvrhi::ITexture *litImage );
 // r_vkShowGBuffer
 void					VK_Material_DrawDebug( nvrhi::ICommandList *cmd );
 nvrhi::ITexture *		VK_Material_GBuffer( int index );	// VK_GBUFFER_*
@@ -958,7 +949,7 @@ typedef struct {
 	float		projectQ[4];
 	float		falloff[4];			// r of the falloff image
 	float		origin[4];			// xyz: globalLightOrigin, w: radius of the lamp
-	float		color[4];			// rgb: stage color * light scale
+	float		color[4];			// rgb: stage color * light scale, w: shafts (Turning Fans, viewLight_t::shafts)
 	uint32_t	projectionTexture;	// bindless slot | sampler << 24
 	uint32_t	falloffTexture;
 	uint32_t	flags;				// VK_LIGHT_*
@@ -980,6 +971,8 @@ const uint32_t VK_LIGHT_WORLD_SHADOWS	= 32;	// only world geometry casts shadows
 const uint32_t VK_LIGHT_HAS_SLOT		= 1u << 26;
 const uint32_t VK_LIGHT_SLOT_SHIFT		= 27;
 
+// only the direct light on surfaces looks at it, for all others it is a light without shadows
+const uint32_t VK_LIGHT_FILL_SHADOWS	= 256;
 const uint32_t VK_LIGHT_HELD			= 128;	// carried by the player
 const uint32_t VK_LIGHT_FLASHLIGHT		= 64;	// the player's, for whoever has to pick lights
 
@@ -994,6 +987,19 @@ void					VK_Lighting_Init( void );
 void					VK_Lighting_Shutdown( void );
 // adds the light tile, SSDO and lighting passes (after VK_Material_AddPasses)
 void					VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass );
+// Ambient occlusion with rays (vk_rtao.cpp, r_vkRTAO), into the image the screen space version fills otherwise.
+// False: it is off or can't run
+typedef struct {
+	nvrhi::IBuffer *			lightingConstants;
+	nvrhi::rt::IAccelStruct *	tlas;			// NULL when there is no ray tracing world
+	int							tlasPass;
+	nvrhi::ITexture *			output;			// R8, half the render resolution
+	int							renderWidth, renderHeight;
+} vkRTAOInputs_t;
+
+void					VK_RTAO_Init( void );
+void					VK_RTAO_Shutdown( void );
+bool					VK_RTAO_AddPass( const viewDef_t *view, const vkRTAOInputs_t &in );
 // draws the lit image into the view's area of the window framebuffer; false when there was none
 bool					VK_Lighting_Composite( nvrhi::ICommandList *cmd );
 // the TLAS of this view's shadow rays (an empty one when the
@@ -1138,6 +1144,25 @@ void					VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass );
 void					VK_Sparks_Draw( void );
 void					VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out );
 
+// Lights of flying sparks (vk_spark_lights.cpp). A leader is a spark that carries a light for itself and its
+// neighbors: a particle of a stage, or a spark of vk_sparks.cpp (no stage) launched from origin with velocity.
+typedef struct {
+	uint64_t				key;		// the same in every frame of its flight
+	const idParticleStage *	stage;
+	particleGen_t			gen;
+	idVec3					origin;		// launch, or the entity of the stage
+	idMat3					axis;
+	idVec3					velocity;
+	idVec3					accel;
+	float					age;		// seconds
+	float					life;
+	int						sparks;		// that it stands for
+} vkSparkLeader_t;
+bool					VK_SparkLights_Wanted( void );
+void					VK_SparkLights_AddLeader( const vkSparkLeader_t &leader );
+void					VK_SparkLights_Lights( std::vector<vkParticleLight_t> &out );
+void					VK_Sparks_AddLeaders( void );
+
 /*
 ================================================================================================
 
@@ -1211,6 +1236,7 @@ void					VK_Skin_PrepareView( nvrhi::IBuffer *dynamicVertices );
 void					VK_Skin_Record( nvrhi::ICommandList *cmd );
 int						VK_Skin_ViewSurfaces( void );
 uint64_t				VK_Skin_PoolBytes( void );
+uint64_t				VK_Skin_UsedBytes( void );
 // vk_scene.cpp: where this view has the posed vertexes and the drawn indexes of a surface, false = it has none
 bool					VK_Scene_PosedMesh( const drawSurf_t *surf, uint32_t &firstVertex, uint32_t &firstIndex, uint32_t &numIndexes );
 // the vertexes of a surface for the CPU, posed now when the graphics card was going to do it
@@ -1418,6 +1444,10 @@ void					VK_Post_Shutdown( void );
 // before the view's passes: true when the view goes through the post chain. Then the view is drawn at render
 // resolution into VK_Post_SceneRect() and its projection matrix carries this frame's jitter.
 bool					VK_Post_BeginView( const viewDef_t *view, bool historyView );
+// a dark look cvar as this view's level shows it. former = its value before the dark look
+float					VK_Look_Value( const viewDef_t *view, float value, float former );
+// contrast and exposure that the view will get, and r_vkDarkShine: for KeepShine() in reflect_common.glsl
+void					VK_Look_Shine( const viewDef_t *view, float shine[4] );
 bool					VK_Post_Active( void );
 nvrhi::ITexture *		VK_Post_TonedView( int rect[4] );	// this frame's tone mapped 3D view, NULL = none
 void					VK_Post_SceneRect( int rect[4] );	// top down, in the window framebuffer

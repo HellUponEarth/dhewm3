@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // auto focus of the depth of field. One group
 // samples an 8x8 grid in the middle 6% of the view (what the crosshair is on), skips the view weapon and the

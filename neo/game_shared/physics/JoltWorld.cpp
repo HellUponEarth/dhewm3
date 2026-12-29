@@ -1,27 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -44,6 +29,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "Entity.h"
 #include "Game_local.h"
 #include "physics/Physics_RigidBody.h"
+#include "physics/Physics_AF.h"
+#include "physics/Physics_Parametric.h"
 #include "physics/Physics_Static.h"
 
 #include "physics/JoltWorld.h"
@@ -56,12 +43,15 @@ idJoltWorld gameJolt;
 
 // what rigid bodies collide with: the same as the rigid body clip masks of the game's moveables
 static const int JOLT_PROXY_CONTENTS = CONTENTS_SOLID | CONTENTS_BODY | CONTENTS_CORPSE | CONTENTS_MOVEABLECLIP;
-static const int JOLT_WORLD_CONTENTS = CONTENTS_SOLID | CONTENTS_MOVEABLECLIP;
+
+// farther than this in one frame (units) is a teleport and must not kick everything on its way
+static const float MAX_MOVE_PER_FRAME = 64.0f;
 
 idJoltWorld::idJoltWorld( void ) {
 	service = NULL;
 	active = false;
 	worldBody = 0;
+	worldGravity.Zero();
 	frameSyncCount = 0;
 	freeProxy = -1;
 	memset( entityProxies, -1, sizeof( entityProxies ) );
@@ -102,14 +92,12 @@ bool idJoltWorld::DescribeClipModel( const idClipModel *clip, physBodyDesc_t &de
 	memset( &desc, 0, sizeof( desc ) );
 	desc.axis[0] = desc.axis[4] = desc.axis[8] = 1.0f;
 	desc.gravityFactor = 1.0f;
-	desc.friction = 0.6f;
+	desc.friction = JOLT_DEFAULT_FRICTION;
 	if ( clip == NULL || clip->IsRenderModel() ) {
 		return false;
 	}
 	scratchPoints.SetNum( 0, false );
 	scratchIndexes.SetNum( 0, false );
-	scratchMaterialIndexes.SetNum( 0, false );
-	scratchMaterials.SetNum( 0, false );
 	if ( clip->IsTraceModel() ) {
 		const idTraceModel *trm = clip->GetTraceModel();
 		if ( trm == NULL || trm->numVerts < 3 ) {
@@ -136,15 +124,24 @@ bool idJoltWorld::DescribeClipModel( const idClipModel *clip, physBodyDesc_t &de
 		}
 		return true;
 	}
+	return DescribeCollisionModel( clip->Handle(), desc, JOLT_PROXY_CONTENTS );
+}
+
+bool idJoltWorld::DescribeCollisionModel( cmHandle_t model, physBodyDesc_t &desc, int contents ) {
+	memset( &desc, 0, sizeof( desc ) );
+	desc.axis[0] = desc.axis[4] = desc.axis[8] = 1.0f;
+	desc.gravityFactor = 1.0f;
+	desc.friction = JOLT_DEFAULT_FRICTION;
+	scratchMaterials.SetNum( 0, false );
 	int numPoints = 0;
-	int numTris = collisionModelManager->GetModelTriangles( clip->Handle(), JOLT_PROXY_CONTENTS, numPoints, NULL, 0, NULL, NULL, 0 );
+	int numTris = collisionModelManager->GetModelTriangles( model, contents, numPoints, NULL, 0, NULL, NULL, 0 );
 	if ( numTris <= 0 || numPoints < 3 ) {
 		return false;
 	}
 	scratchPoints.SetNum( numPoints * 3, false );
 	scratchIndexes.SetNum( numTris * 3, false );
 	scratchTriMaterials.SetNum( numTris, false );
-	numTris = collisionModelManager->GetModelTriangles( clip->Handle(), JOLT_PROXY_CONTENTS, numPoints, scratchPoints.Ptr(), numPoints,
+	numTris = collisionModelManager->GetModelTriangles( model, contents, numPoints, scratchPoints.Ptr(), numPoints,
 														scratchIndexes.Ptr(), scratchTriMaterials.Ptr(), numTris );
 	// one material slot per distinct material, for impact sounds and decals
 	scratchMaterialIndexes.SetNum( numTris, false );
@@ -182,20 +179,34 @@ void idJoltWorld::BeginMap( void ) {
 	idVec3 g = gameLocal.GetGravity();
 	service->ResetWorld( g.ToFloatPtr() );
 
-	// the world: collision model 0 is the map's world model
-	idClipModel worldClip( 0 );
-	physBodyDesc_t desc;
-	worldBody = 0;
-	int numPoints = 0;
-	int numTris = collisionModelManager->GetModelTriangles( 0, JOLT_WORLD_CONTENTS, numPoints, NULL, 0, NULL, NULL, 0 );
-	if ( numTris > 0 && DescribeClipModel( &worldClip, desc ) ) {
-		desc.motion = PHYS_MOTION_STATIC;
-		desc.layer = PHYS_LAYER_STATIC;
-		desc.userData = ENTITYNUM_WORLD + 1;
-		worldBody = service->CreateBody( desc );
-	}
+	worldGravity = g;
 	active = true;
-	gameLocal.Printf( "Jolt Physics: world with %d triangles\n", numTris );
+	worldBody = CreateWorldBody( CONTENTS_SOLID );
+	// ragdolls ignore what only stops moveables
+	CreateWorldBody( CONTENTS_MOVEABLECLIP );
+}
+
+// the surfaces of the map's world model (collision model 0) with the given contents
+int idJoltWorld::CreateWorldBody( int contents ) {
+	physBodyDesc_t desc;
+	if ( !DescribeCollisionModel( 0, desc, contents ) ) {
+		return 0;
+	}
+	desc.motion = PHYS_MOTION_STATIC;
+	desc.layer = PHYS_LAYER_STATIC;
+	desc.userData = ENTITYNUM_WORLD + 1;
+	const int body = service->CreateBody( desc );
+	service->SetBodyFilter( body, 0, contents, 0, false );
+	gameLocal.Printf( "Jolt Physics: world with %d triangles%s\n", desc.numTriangles, ( contents & CONTENTS_SOLID ) ? "" : " for moveables only" );
+	return body;
+}
+
+bool idJoltWorld::IsSimulated( const idEntity *ent ) {
+	const idPhysics *phys = ent->GetPhysics();
+	if ( phys->IsType( idPhysics_RigidBody::Type ) ) {
+		return static_cast<const idPhysics_RigidBody *>( phys )->JoltBody() != 0;
+	}
+	return phys->IsType( idPhysics_AF::Type ) && static_cast<const idPhysics_AF *>( phys )->IsJoltFigure();
 }
 
 void idJoltWorld::EndMap( void ) {
@@ -203,6 +214,10 @@ void idJoltWorld::EndMap( void ) {
 	for ( int i = 0; i < bodies.Num(); i++ ) {
 		bodies[i]->JoltForgetBody();
 	}
+	for ( int i = 0; i < figures.Num(); i++ ) {
+		figures[i]->JoltForget();
+	}
+	figures.Clear();
 	bodies.Clear();
 	bodyHandles.Clear();
 	bodyHash.Clear();
@@ -256,6 +271,24 @@ void idJoltWorld::RemoveProxy( int index ) {
 	freeProxy = index;
 }
 
+bool idJoltWorld::MoverTouches( const idBounds &bounds ) const {
+	for ( int i = 0; i < movedBounds.Num(); i++ ) {
+		if ( movedBounds[i].IntersectsBounds( bounds ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// simulated here: no proxy
+void idJoltWorld::RemoveProxies( int entityNum ) {
+	for ( int i = entityProxies[entityNum]; i >= 0; ) {
+		int next = proxies[i].next;
+		RemoveProxy( i );
+		i = next;
+	}
+}
+
 /*
 ================
 idJoltWorld::SyncEntityProxies
@@ -268,6 +301,10 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 	int entityNum = ent->entityNumber;
 	int numClips = phys ? phys->GetNumClipModels() : 0;
 	bool isStatic = phys && phys->IsType( idPhysics_Static::Type ) && ent->GetBindMaster() == NULL;
+	// doors, lifts and other movers: idPush leaves what Jolt simulates to their kinematic bodies
+	const bool pusher = phys && phys->IsType( idPhysics_Parametric::Type );
+	const idEntity *master = ent->GetTeamMaster();
+	const int group = ( master ? master->entityNumber : entityNum ) + 1;
 
 	// drop proxies of a different entity in this slot, of clip models that went away or changed
 	for ( int i = entityProxies[entityNum]; i >= 0; ) {
@@ -329,6 +366,9 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 			p.isStatic = isStatic;
 			p.enabled = true;
 			p.moving = false;
+			p.contents = clip->GetContents();
+			p.group = group;
+			service->SetBodyFilter( body, p.group, p.contents, 0, false );
 			p.origin = o;
 			p.axis = a;
 			p.stamp = frameSyncCount;
@@ -347,13 +387,21 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 		const idVec3 &o = clip->GetOrigin();
 		const idMat3 &a = clip->GetAxis();
 		bool changed = o != p.origin || a != p.axis;
-		if ( p.isStatic ) {
+		if ( p.contents != clip->GetContents() || p.group != group ) {
+			p.contents = clip->GetContents();
+			p.group = group;
+			service->SetBodyFilter( p.body, p.group, p.contents, 0, false );
+		}
+		if ( p.isStatic || ( o - p.origin ).LengthSqr() > Square( MAX_MOVE_PER_FRAME ) ) {
 			if ( changed ) {
 				service->SetBodyTransform( p.body, o.ToFloatPtr(), a.ToFloatPtr(), true );
 			}
 		} else if ( changed || p.moving ) {
 			// also once after it stopped, so its velocity drops to zero
 			service->MoveKinematic( p.body, o.ToFloatPtr(), a.ToFloatPtr(), seconds );
+			if ( pusher ) {
+				movedBounds.Append( clip->GetAbsBounds() );
+			}
 		}
 		p.moving = changed;
 		p.origin = o;
@@ -363,6 +411,7 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 
 void idJoltWorld::SyncProxies( float seconds ) {
 	frameSyncCount++;
+	movedBounds.SetNum( 0, false );
 	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
 		if ( ent->entityNumber == ENTITYNUM_WORLD ) {
 			continue;
@@ -371,16 +420,22 @@ void idJoltWorld::SyncProxies( float seconds ) {
 		if ( phys && phys->IsType( idPhysics_RigidBody::Type ) ) {
 			idPhysics_RigidBody *rb = static_cast<idPhysics_RigidBody *>( phys );
 			if ( rb->JoltEnsureBody() ) {
-				// simulated here: no proxy
-				for ( int i = entityProxies[ent->entityNumber]; i >= 0; ) {
-					int next = proxies[i].next;
-					RemoveProxy( i );
-					i = next;
-				}
+				RemoveProxies( ent->entityNumber );
+				continue;
+			}
+		} else if ( phys && phys->IsType( idPhysics_AF::Type ) ) {
+			if ( static_cast<idPhysics_AF *>( phys )->JoltBeforeStep( seconds, frameSyncCount ) ) {
+				RemoveProxies( ent->entityNumber );
 				continue;
 			}
 		}
 		SyncEntityProxies( ent, seconds );
+	}
+	// figures whose entity went back to walking: Jolt must not go on with their bodies
+	for ( int i = figures.Num() - 1; i >= 0; i-- ) {
+		if ( figures[i]->JoltStamp() != frameSyncCount ) {
+			figures[i]->JoltRelease();
+		}
 	}
 	// proxies of entities that are gone
 	for ( int i = 0; i < proxies.Num(); i++ ) {
@@ -391,10 +446,15 @@ void idJoltWorld::SyncProxies( float seconds ) {
 }
 
 void idJoltWorld::DistributeContacts( void ) {
-	contacts.SetNum( 1024, false );
+	contacts.SetNum( 4096, false );
 	int n = service->GetContacts( contacts.Ptr(), contacts.Num() );
 	for ( int i = 0; i < n; i++ ) {
 		const physContact_t &c = contacts[i];
+		idEntity *ent = EntityFromUserData( c.userData );
+		if ( ent && ent->GetPhysics()->IsType( idPhysics_AF::Type ) ) {
+			static_cast<idPhysics_AF *>( ent->GetPhysics() )->JoltAddContact( c );
+			continue;
+		}
 		for ( int j = bodyHash.First( c.body ); j >= 0; j = bodyHash.Next( j ) ) {
 			if ( bodyHandles[j] == c.body ) {
 				bodies[j]->JoltAddContact( c );
@@ -412,12 +472,19 @@ void idJoltWorld::RunFrame( void ) {
 	if ( gameLocal.inCinematic && g_cinematic.GetBool() ) {
 		return;
 	}
+	if ( worldGravity != gameLocal.GetGravity() ) {
+		worldGravity = gameLocal.GetGravity();
+		service->SetWorldGravity( worldGravity.ToFloatPtr() );
+	}
 	float seconds = MS2SEC( gameLocal.msec );
 	SyncProxies( seconds );
 	service->Step( seconds, 1 );
 	DistributeContacts();
 	for ( int i = 0; i < bodies.Num(); i++ ) {
 		bodies[i]->JoltAfterStep();
+	}
+	for ( int i = 0; i < figures.Num(); i++ ) {
+		figures[i]->JoltAfterStep();
 	}
 	if ( g_physicsJoltStats.GetBool() && ( gameLocal.framenum % 60 ) == 0 ) {
 		PrintStats();
@@ -431,7 +498,11 @@ void idJoltWorld::PrintStats( void ) const {
 			numProxies++;
 		}
 	}
-	gameLocal.Printf( "Jolt: %d bodies (%d active), %d rigid bodies, %d proxies\n",
-		service ? service->GetNumBodies() : 0, service ? service->GetNumActiveBodies() : 0, bodies.Num(), numProxies );
+	int activeFigures = 0;
+	for ( int i = 0; i < figures.Num(); i++ ) {
+		activeFigures += figures[i]->IsAtRest() ? 0 : 1;
+	}
+	gameLocal.Printf( "Jolt: %d bodies (%d active), %d rigid bodies, %d ragdolls (%d active), %d proxies\n",
+		service ? service->GetNumBodies() : 0, service ? service->GetNumActiveBodies() : 0, bodies.Num(), figures.Num(), activeFigures, numProxies );
 }
 

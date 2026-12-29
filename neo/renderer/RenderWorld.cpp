@@ -50,6 +50,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Model_local.h"	// Code Modification - Fast Model Traces
 #include "renderer/tr_local.h"
 #include "renderer/RenderStats.h"	// Code Modification - Benchmark
+#include "framework/GameProfile.h"	// Code Modification - Original Game Code
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "renderer/ModelCarve.h"	// Code Modification - Flesh Tearing
 
@@ -203,13 +204,30 @@ idRenderWorldLocal::~idRenderWorldLocal() {
 ResizeInteractionTable
 ===================
 */
+// Code Modification - Growing Interaction Table: the table was thrown away as soon as a level got 100 entities or lights
+// more than it started with. From then on every light searched the interaction list of every entity it might touch, in
+// every frame: 8 ms next to the crane of Mars City Underground.
 void idRenderWorldLocal::ResizeInteractionTable() {
-	// we overflowed the interaction table, so dump it
-	// we may want to resize this in the future if it turns out to be common
-	common->Printf( "idRenderWorldLocal::ResizeInteractionTable: overflowed interactionTableWidth, dumping\n" );
+	const int width = Max( interactionTableWidth, entityDefs.Num() + entityDefs.Num() / 4 );
+	const int height = Max( interactionTableHeight, lightDefs.Num() + lightDefs.Num() / 4 );
+	const size_t size = (size_t)width * height * sizeof( *interactionTable );
+
+	idInteraction **grown = NULL;
+	if ( size <= 256 * 1024 * 1024 ) {
+		grown = (idInteraction **)R_ClearedStaticAlloc( (int)size );
+		for ( int i = 0; i < interactionTableHeight; i++ ) {
+			memcpy( grown + (size_t)i * width, interactionTable + (size_t)i * interactionTableWidth, interactionTableWidth * sizeof( *grown ) );
+		}
+		common->DPrintf( "interaction table: %d x %d grows to %d x %d\n", interactionTableWidth, interactionTableHeight, width, height );
+	} else {
+		common->Printf( "idRenderWorldLocal::ResizeInteractionTable: overflowed interactionTableWidth, dumping\n" );
+	}
 	R_StaticFree( interactionTable );
-	interactionTable = NULL;
+	interactionTable = grown;
+	interactionTableWidth = width;
+	interactionTableHeight = height;
 }
+// End of Code Modification - Growing Interaction Table
 
 /*
 ===================
@@ -280,6 +298,8 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 	if ( entityHandle < 0 || entityHandle > LUDICROUS_INDEX ) {
 		common->Error( "idRenderWorld::UpdateEntityDef: index = %i", entityHandle );
 	}
+	renderEntity_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	re = Com_StructFromGame( re, whole );
 	while ( entityHandle >= entityDefs.Num() ) {
 		entityDefs.Append( NULL );
 	}
@@ -474,6 +494,8 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 	if ( lightHandle < 0 || lightHandle > LUDICROUS_INDEX ) {
 		common->Error( "idRenderWorld::UpdateLightDef: index = %i", lightHandle );
 	}
+	renderLight_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	rlight = Com_StructFromGame( rlight, whole );
 	while ( lightHandle >= lightDefs.Num() ) {
 		lightDefs.Append( NULL );
 	}
@@ -494,6 +516,7 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 		} else {
 			// if we are updating shadows, the prelight model is no longer valid
 			light->lightHasMoved = true;
+			light->lastMovedFrameNum = tr.frameCount;	// Code Modification - Moving Lights
 			R_Interp_LightUpdate( this, light, rlight );	// Code Modification - Uncapped Frame Rate
 			R_FreeLightDefDerivedData( light );
 		}
@@ -883,6 +906,37 @@ idRenderWorldLocal::ProjectOverlay
 ====================
 */
 void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material ) {
+	ProjectDryingOverlay( entityHandle, localTextureAxis, material, 0 );
+}
+
+/*
+====================
+idRenderWorldLocal::ProjectSkinOverlay
+====================
+*/
+// Code Modification - Blood On Bodies
+void idRenderWorldLocal::ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id ) {
+	idRenderEntityLocal *def = entityHandle >= 0 && entityHandle < entityDefs.Num() ? entityDefs[entityHandle] : NULL;
+	if ( !def || def->parms.hModel->IsDynamicModel() != DM_CACHED ) {
+		return;
+	}
+	if ( idDecalVolumes::Enabled() && decalVolumes.AddToSkin( def, localTextureAxis, material, localPoint, -localNormal, joint, shape, id ) ) {
+		return;
+	}
+	// the old overlays only know pictures, and can't be moved
+	if ( shape == SKIN_PICTURE && id == 0 ) {
+		ProjectOverlay( entityHandle, localTextureAxis, material );
+	}
+}
+// End of Code Modification - Blood On Bodies
+
+/*
+====================
+idRenderWorldLocal::ProjectDryingOverlay
+====================
+*/
+// Code Modification - Blood Tracks: startTime, for overlays that dry
+void idRenderWorldLocal::ProjectDryingOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime ) {
 
 	if ( entityHandle < 0 || entityHandle >= entityDefs.Num() ) {
 		common->Error( "idRenderWorld::ProjectOverlay: index = %i", entityHandle );
@@ -901,7 +955,7 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 		return;
 	}
 	// Code Modification - Decal Volumes
-	if ( idDecalVolumes::Enabled() && decalVolumes.AddToBody( def, localTextureAxis, material ) ) {
+	if ( idDecalVolumes::Enabled() && decalVolumes.AddToBody( def, localTextureAxis, material, startTime ) ) {
 		return;
 	}
 	// End of Code Modification - Decal Volumes
@@ -959,7 +1013,8 @@ Sets the current view so any calls to the render world will use the correct parm
 ====================
 */
 void idRenderWorldLocal::SetRenderView( const renderView_t *renderView ) {
-	tr.primaryRenderView = *renderView;
+	renderView_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	tr.primaryRenderView = *Com_StructFromGame( renderView, whole );
 }
 
 /*
@@ -1014,6 +1069,8 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 		return;
 	}
 
+	renderView_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	renderView = Com_StructFromGame( renderView, whole );
 	copy = *renderView;
 	// Code Modification - Uncapped Frame Rate: the camera and everything that moved are drawn part of the way from the previous tic to
 	// this one. The game's own values are back in place before this returns.
@@ -1034,6 +1091,7 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	}
 
 	R_Interp_ApplyWorld( this );	// Code Modification - Uncapped Frame Rate
+	TurnWallPanels( renderView->time );	// Code Modification - Turning Fans
 
 	// close any gui drawing
 	tr.guiModel->EmitFullScreen();

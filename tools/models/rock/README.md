@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Rock of Mars City and Mars City Underground
 
 - `rocktex.py --out FOLDER` makes the rock's textures from noise. They are our own work, CC BY-NC-SA 4.0.

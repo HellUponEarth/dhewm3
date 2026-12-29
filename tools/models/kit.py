@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Hard-surface modelling helpers for Blender (bpy): closed parts, boolean cuts, bevels, bolts, hoses.
 import bpy, bmesh, math
 from mathutils import Vector, Matrix

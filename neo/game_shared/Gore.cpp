@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -37,12 +26,16 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "sys/platform.h"
 
+#include "idlib/geometry/JointTransform.h"
 #include "gamesys/SysCvar.h"
 #include "Entity.h"
 #include "Player.h"
 #include "Game_local.h"
 #include "Gore.h"
 #include "BloodFluid.h"
+#include "GoreSounds.h"
+#include "BloodTracks.h"
+#include "Tear.h"
 
 // 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood
 static idCVar g_gore( "g_gore", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
@@ -51,11 +44,21 @@ static idCVar g_gore( "g_gore", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 static idCVar g_bloodKinds( "g_bloodKinds", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"spiders bleed green, and lost souls just explode, without blood, wounds or pieces (0 = all monsters bleed red)" );
 
+static idCVar g_bodyBlood( "g_bodyBlood", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"how much blood runs down bodies from their wounds and stains skin and clothes, living or dead (0 = only a streak where liquid blood touches a dead body)", 0.0f, 3.0f );
+static idCVar g_bloodExitWounds( "g_bloodExitWounds", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"blood spurts out of the far side of a body, where the shot leaves it (0 = out of the side that was hit)" );
+
 static const float	SPRAY_SPEED		= 360.0f;	// units per second
 static const float	SPLAT_SIZE		= 20.0f;	// stains bigger than this are pools
 static const float	CEILING_RANGE	= 512.0f;	// highest ceiling blood is thrown up to
 static const int	MAX_RUNS		= 256;
 static const int	RUN_STEPS		= 3;
+static const int	MAX_TRAILS		= 64;		// blood running down bodies
+static const int	MAX_BODY_TRAILS	= 10;		// on one body
+static const int	TRAIL_STEPS		= 8;		// per frame: each one traces against the model
+static const float	TRAIL_STEP		= 1.2f;		// units
+static const float	TRAIL_PIECE		= 7.0f;		// longest straight piece
 
 idGoreManager	goreManager;
 
@@ -85,6 +88,8 @@ static idVec3 GoreGravityDir( void ) {
 idGoreManager::idGoreManager( void ) {
 	rnd.SetSeed( 0x60e5eed );
 	decalsThisFrame = 0;
+	lastSkinId = 0;
+	lastEntryTime = -1;
 }
 
 bool idGoreManager::Enabled( void ) {
@@ -93,7 +98,33 @@ bool idGoreManager::Enabled( void ) {
 
 void idGoreManager::Clear( void ) {
 	runs.Clear();
+	trails.Clear();
 	bloodFluid.Clear();
+	bloodTracks.Clear();
+}
+
+/*
+================
+idGoreManager::Precache
+
+The first stain of each kind loaded its pictures in the middle of the fight, and the game waits for the render thread
+before it touches an image. A list of its own, because the names are put together where the blood lands.
+================
+*/
+void idGoreManager::Precache( void ) const {
+	if ( !Enabled() || gameLocal.isMultiplayer ) {
+		return;
+	}
+	const bloodKind_t kinds[] = { BLOOD_RED, BLOOD_GREEN };
+	for ( int k = 0; k < 2; k++ ) {
+		for ( int i = 1; i <= 4; i++ ) {
+			GoreDecalMaterial( va( "splat_floor%d", i ), kinds[k] );
+			GoreDecalMaterial( va( "splat_drop%d", i ), kinds[k] );
+		}
+		GoreDecalMaterial( "ceiling", kinds[k] );
+		GoreDecalMaterial( "wallrun", kinds[k] );
+		bloodTracks.Precache( kinds[k] );
+	}
 }
 
 float idGoreManager::Amount( void ) const {
@@ -169,11 +200,12 @@ float idGoreManager::CeilingReachSpeed( const idVec3 &origin, float minSpeed ) {
 ================
 idGoreManager::WoundHit
 
-It comes out where the shot went in, back at the shooter and down, because that is the side the player sees; the
-burst goes with the shot, and some of it up to the ceiling.
+A shot that goes through the body takes the blood along: it spurts out of the far side, the way the shot went. Where the
+shot went in the cloth is only soaked and some drops run down. What doesn't go through, like a fist, makes the blood come
+out where it hit.
 ================
 */
-void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir ) {
+void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir, const idDict *damageDef ) {
 	if ( !Enabled() || !ent ) {
 		return;
 	}
@@ -183,6 +215,44 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 	}
 	// the player's own wounds stay small: that blood is right in front of the eyes
 	const bool own = ent->IsType( idPlayer::Type ) && ent->entityNumber == gameLocal.localClientNum;
+	// a separate head has a skin of its own, but its hits arrive here as those of the body
+	idAnimatedEntity *skin = ent;
+	for ( idEntity *part = ent->GetNextTeamEntity(); part && tearManager.ignoreHits; part = part->GetNextTeamEntity() ) {
+		if ( part->IsType( idAFAttachment::Type ) && static_cast<idAFAttachment *>( part )->GetBody() == ent ) {
+			skin = static_cast<idAnimatedEntity *>( part );
+			break;
+		}
+	}
+	jointHandle_t exitJoint;
+	idVec3 exit;
+	idAnimatedEntity *exitSkin = NULL;
+	if ( damageDef && joint != INVALID_JOINT && !own && g_bloodExitWounds.GetBool() && idTearManager::GoesThrough( *damageDef ) ) {
+		if ( tearManager.FindExit( skin, origin, d, exitJoint, exit ) ) {
+			exitSkin = skin;
+		} else if ( skin != ent && tearManager.FindExit( ent, origin, d, exitJoint, exit ) ) {
+			exitSkin = ent;		// the throat belongs to the head, the back of the neck to the body
+		}
+	}
+	if ( exitSkin ) {
+		// the pellets of a shotgun all come in one frame: not all of them soak the cloth
+		if ( lastEntryTime != gameLocal.time || rnd.RandomFloat() < 0.3f ) {
+			BodyBlood( skin, origin, -d, 1.0f, BloodOf( ent ) );
+		}
+		lastEntryTime = gameLocal.time;
+		bloodWound_t wound;
+		wound.ent = exitSkin;
+		wound.joint = exitJoint;
+		wound.origin = exit;
+		wound.dir = d + GoreGravityDir() * 0.15f;
+		wound.radius = 1.6f;
+		wound.flow = 2.0f;
+		wound.seconds = 14.0f;
+		wound.through = true;
+		wound.entry = origin;
+		bloodFluid.AddWound( wound );
+		bloodFluid.Burst( exitSkin, exit + d * 0.5f, d, 0.3f, SPRAY_SPEED * 0.8f, 1.0f );
+		return;
+	}
 	if ( joint != INVALID_JOINT ) {
 		bloodWound_t wound;
 		wound.ent = ent;
@@ -196,7 +266,7 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 	}
 	// narrow: wide bursts are lone drops, which make many stains and little liquid
 	bloodFluid.Burst( ent, origin, d, 0.18f, SPRAY_SPEED * 0.8f, own ? 0.3f : 1.0f );
-	if ( !own && rnd.RandomFloat() < 0.5f ) {
+	if ( !own && !bloodFluid.Reach() && rnd.RandomFloat() < 0.5f ) {
 		bloodFluid.Burst( ent, origin, -GoreGravityDir(), 0.15f, CeilingReachSpeed( origin, SPRAY_SPEED * 0.8f ), 0.6f );
 	}
 }
@@ -227,9 +297,9 @@ void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &da
 	if ( d.Normalize() < 0.001f ) {
 		d = up;
 	}
-	bloodFluid.Burst( ent, center, up, 1.0f, speed * 0.8f, 12.0f );
-	bloodFluid.Burst( ent, center, d, 0.6f, speed, 10.0f );
-	bloodFluid.Burst( ent, center, up, 0.3f, CeilingReachSpeed( center, speed ), 8.0f );
+	bloodFluid.Burst( ent, center, up, 1.0f, speed * 0.8f, 12.0f, true );
+	bloodFluid.Burst( ent, center, d, 0.6f, speed, 10.0f, true );
+	bloodFluid.Burst( ent, center, up, 0.3f, CeilingReachSpeed( center, speed ), 8.0f, true );
 }
 
 void idGoreManager::AddTrail( idEntity *ent, float seconds ) {
@@ -282,6 +352,9 @@ void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float s
 		return;
 	}
 	const float down = -( normal * GoreGravityDir() );
+	if ( down > 0.7f ) {
+		goreSounds.Drip( pos, normal );
+	}
 	const char *name;
 	if ( down > 0.7f && size >= SPLAT_SIZE * 1.2f ) {
 		name = va( "splat_floor%d", 1 + rnd.RandomInt( 4 ) );
@@ -294,6 +367,9 @@ void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float s
 	if ( splat ) {
 		decalsThisFrame++;
 		gameLocal.ProjectDecal( pos, -normal, Max( 2.0f * size, 8.0f ), true, size, splat->GetName(), rnd.RandomFloat() * 360.0f );
+		if ( down > 0.7f ) {
+			bloodTracks.AddBlood( pos, size * 0.3f, idMath::ClampFloat( 0.2f, 1.0f, size / 24.0f ), kind );	// feet get wet here
+		}
 	}
 }
 
@@ -309,6 +385,10 @@ void idGoreManager::FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVe
 	const renderEntity_t *re = ent ? ent->GetRenderEntity() : NULL;
 	if ( !re || runs.Num() >= MAX_RUNS || !re->hModel || re->hModel->IsDynamicModel() != DM_CACHED ) {
 		return;		// overlays only go on animated md5 models
+	}
+	if ( g_bodyBlood.GetFloat() > 0.0f ) {
+		AddBodyTrail( ent, pos - dir * 6.0f, pos + dir * 10.0f, 0.6f + 0.5f * rnd.RandomFloat(), 6.0f + 14.0f * rnd.RandomFloat(), 0, kind );
+		return;
 	}
 	goreRun_t &run = runs.Alloc();
 	run.ent = ent;
@@ -379,6 +459,203 @@ void idGoreManager::ThinkRuns( void ) {
 
 /*
 ================
+SkinStain
+
+One stain on the skin at a point. down: the long side of it, in world space like the rest
+================
+*/
+static void SkinStain( idEntity *ent, const idMaterial *material, const idVec3 &point, const idVec3 &normal, const idVec3 &down, float width, float length, int joint, int shape, int id ) {
+	const renderEntity_t *re = ent->GetRenderEntity();
+	idVec3 localPoint, n, t;
+	re->axis.ProjectVector( point - re->origin, localPoint );
+	re->axis.ProjectVector( normal, n );
+	re->axis.ProjectVector( down, t );
+	t -= n * ( t * n );
+	if ( !material || t.Normalize() < 0.01f ) {
+		return;
+	}
+	const idVec3 s = t.Cross( n );
+	idPlane planes[2];
+	planes[0] = s * ( 1.0f / width );
+	planes[0][3] = 0.5f - ( localPoint * s ) / width;
+	planes[1] = t * ( 1.0f / length );
+	planes[1][3] = 0.5f - ( localPoint * t ) / length;
+	gameRenderWorld->ProjectSkinOverlay( ent->GetModelDefHandle(), planes, material, localPoint, n, joint, shape, id );
+	ent->UpdateVisuals();
+}
+
+// where a line meets the skin of an animated model
+static bool SkinTrace( idEntity *ent, const idVec3 &from, const idVec3 &to, modelTrace_t &tr ) {
+	const renderEntity_t *re = ent->GetRenderEntity();
+	return ent->GetModelDefHandle() >= 0 && re->hModel && re->joints && re->hModel->IsDynamicModel() == DM_CACHED &&
+		gameRenderWorld->ModelTrace( tr, ent->GetModelDefHandle(), from, to, 0.0f ) && tr.jointNumber >= 0 && tr.jointNumber < re->numJoints;
+}
+
+/*
+================
+idGoreManager::AddBodyTrail
+
+Blood starts to run where the line from..to meets the skin
+================
+*/
+bool idGoreManager::AddBodyTrail( idEntity *ent, const idVec3 &from, const idVec3 &to, float width, float length, int delay, bloodKind_t kind ) {
+	int onBody = 0;
+	for ( int i = 0; i < trails.Num(); i++ ) {
+		onBody += trails[i].ent.GetEntity() == ent;
+	}
+	modelTrace_t tr;
+	if ( trails.Num() >= MAX_TRAILS || onBody >= MAX_BODY_TRAILS || !SkinTrace( ent, from, to, tr ) ) {
+		return false;
+	}
+	const renderEntity_t *re = ent->GetRenderEntity();
+	const idJointMat &joint = re->joints[tr.jointNumber];
+	const idMat3 axis = joint.ToMat3() * re->axis;
+	goreTrail_t &trail = trails.Alloc();
+	trail.ent = ent;
+	trail.joint = (jointHandle_t)tr.jointNumber;
+	axis.ProjectVector( tr.point - ( re->origin + joint.ToVec3() * re->axis ), trail.pos );
+	axis.ProjectVector( tr.normal, trail.normal );
+	trail.start = trail.pos;
+	trail.piece = ++lastSkinId;
+	trail.bead = ++lastSkinId;
+	trail.width = width;
+	trail.left = trail.total = length;
+	trail.speed = 9.0f + 9.0f * rnd.RandomFloat();
+	trail.kind = kind;
+	trail.nextTime = gameLocal.time + delay;
+	return true;
+}
+
+/*
+================
+idGoreManager::BodyBlood
+================
+*/
+void idGoreManager::BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3 &out, float flow, bloodKind_t kind ) {
+	const float amount = g_bodyBlood.GetFloat();
+	if ( !Enabled() || amount <= 0.0f || !ent || ent->IsHidden() || !ent->GetRenderEntity() || ( ent->IsType( idPlayer::Type ) && ent->entityNumber == gameLocal.localClientNum ) ) {
+		return;
+	}
+	const idVec3 from = out * 10.0f, to = out * -14.0f;
+	modelTrace_t tr;
+	if ( SkinTrace( ent, origin + from, origin + to, tr ) ) {
+		// the cloth around the hole is soaked, a bit further down than to the sides
+		const float size = ( 2.5f + 1.2f * idMath::Sqrt( flow ) + 1.5f * rnd.RandomFloat() ) * idMath::Sqrt( amount );
+		SkinStain( ent, GoreDecalMaterial( "splat_drop1", kind ), tr.point + GoreGravityDir() * ( size * 0.2f ), tr.normal, GoreGravityDir() + out * 0.01f, size, size * 1.5f, tr.jointNumber,
+			idRenderWorld::SKIN_SOAKED, 0 );
+	}
+	// a few single drops with clean cloth between them. The first one goes far, the others dry up sooner
+	const idVec3 side = out.Cross( GoreGravityDir() );
+	const int num = idMath::ClampInt( 1, 8, idMath::FtoiFast( ( 1.5f + idMath::Sqrt( flow ) + rnd.RandomFloat() ) * amount ) );
+	for ( int i = 0; i < num; i++ ) {
+		const idVec3 start = origin + side * ( i ? 3.5f * rnd.CRandomFloat() : 0.0f );
+		AddBodyTrail( ent, start + from, start + to, ( i ? 0.6f : 0.9f ) + 0.3f * rnd.RandomFloat(),
+			i ? 5.0f + 16.0f * rnd.RandomFloat() : 26.0f + 14.0f * rnd.RandomFloat(), i * 700 + rnd.RandomInt( 400 ), kind );
+	}
+}
+
+/*
+================
+idGoreManager::StepTrail
+
+Returns false when the blood has come to its end
+================
+*/
+bool idGoreManager::StepTrail( goreTrail_t &trail ) {
+	idEntity *ent = trail.ent.GetEntity();
+	const renderEntity_t *re = ent ? ent->GetRenderEntity() : NULL;
+	if ( !re || ent->IsHidden() || !re->joints || trail.joint >= re->numJoints ) {
+		return false;
+	}
+	const idJointMat &joint = re->joints[trail.joint];
+	const idMat3 axis = joint.ToMat3() * re->axis;
+	if ( idMath::Fabs( axis.Determinant() ) < 0.5f ) {
+		return false;	// that limb is gone
+	}
+	const idVec3 jointOrigin = re->origin + joint.ToVec3() * re->axis;
+	const idVec3 pos = jointOrigin + trail.pos * axis;
+	idVec3 start = jointOrigin + trail.start * axis;
+	idVec3 normal = trail.normal * axis;
+	normal.Normalize();
+
+	const idVec3 gravity = GoreGravityDir();
+	idVec3 down = gravity - normal * ( gravity * normal );
+	const float slope = down.Normalize();
+	if ( slope < 0.15f ) {
+		return false;	// lies on top, or hangs below: it doesn't run any more
+	}
+	// never quite straight
+	idVec3 run = down + normal.Cross( down ) * ( 0.4f * rnd.CRandomFloat() );
+	run.Normalize();
+
+	const idVec3 next = pos + run * TRAIL_STEP;
+	modelTrace_t tr;
+	bool fell = false;
+	if ( !SkinTrace( ent, next + normal * 1.5f, next - normal * 2.5f, tr ) ) {
+		// the end of a sleeve or a chin: it drips onto what is below, which for a head is the body
+		fell = true;
+		const idVec3 drip = pos + normal * 0.7f;
+		if ( !SkinTrace( ent, drip + gravity, drip + gravity * 40.0f, tr ) ) {
+			idEntity *body = ent->IsType( idAFAttachment::Type ) ? static_cast<idAFAttachment *>( ent )->GetBody() : NULL;
+			if ( !body || !SkinTrace( body, pos + normal * 3.0f, pos - normal * 5.0f + gravity * 14.0f, tr ) ) {
+				bloodFluid.Burst( ent, pos + normal, gravity, 0.0f, 5.0f, 0.1f );	// off the body
+				return false;
+			}
+			trail.ent = ent = body;
+			re = ent->GetRenderEntity();
+		}
+	}
+	const idJointMat &nextJoint = re->joints[tr.jointNumber];
+	const idMat3 nextAxis = nextJoint.ToMat3() * re->axis;
+	const idVec3 nextOrigin = re->origin + nextJoint.ToVec3() * re->axis;
+	// the piece ends when it gets long, when it would leave the skin or when other bones move the skin
+	const idVec3 middle = ( start + tr.point ) * 0.5f;
+	const float away = idMath::Fabs( ( pos - middle ) * normal ) + ( pos - start ).Cross( tr.point - start ).Length() / Max( ( tr.point - start ).Length(), 0.1f );
+	if ( fell || trail.joint != tr.jointNumber || ( tr.point - start ).LengthSqr() > Square( TRAIL_PIECE ) || away > 0.8f ) {
+		start = fell ? tr.point - gravity * 0.1f : pos;
+		trail.piece = ++lastSkinId;
+	}
+	const idMaterial *material = GoreDecalMaterial( "splat_drop1", trail.kind );
+	const idVec3 along = tr.point - start;
+	const float width = trail.width * ( 0.75f + 0.25f * trail.left / trail.total );
+	SkinStain( ent, material, ( start + tr.point ) * 0.5f, tr.normal, along, width, along.Length() + width, tr.jointNumber, idRenderWorld::SKIN_SOAKED, trail.piece );
+	SkinStain( ent, material, tr.point, tr.normal, run, width * 1.05f, width * 1.9f, tr.jointNumber, idRenderWorld::SKIN_BEAD, trail.bead );
+
+	trail.joint = (jointHandle_t)tr.jointNumber;
+	nextAxis.ProjectVector( tr.point - nextOrigin, trail.pos );
+	nextAxis.ProjectVector( start - nextOrigin, trail.start );
+	// a single small triangle of a detailed model says little about the way down
+	idVec3 smooth = fell ? tr.normal : normal + tr.normal;
+	smooth.Normalize();
+	nextAxis.ProjectVector( smooth, trail.normal );
+	trail.left -= TRAIL_STEP;
+	trail.nextTime = gameLocal.time + idMath::FtoiFast( 1000.0f * TRAIL_STEP / ( trail.speed * slope * ( 0.25f + 0.75f * trail.left / trail.total ) ) );
+	if ( rnd.RandomFloat() < 0.06f ) {
+		trail.nextTime += 200 + rnd.RandomInt( 900 );	// it stops until enough has gathered to go on
+	}
+	return trail.left > 0.0f;
+}
+
+/*
+================
+idGoreManager::ThinkTrails
+================
+*/
+void idGoreManager::ThinkTrails( void ) {
+	int steps = 0;
+	for ( int i = trails.Num() - 1; i >= 0 && steps < TRAIL_STEPS; i-- ) {
+		if ( gameLocal.time < trails[i].nextTime ) {
+			continue;
+		}
+		steps++;
+		if ( !StepTrail( trails[i] ) ) {
+			trails.RemoveIndex( i );
+		}
+	}
+}
+
+/*
+================
 idGoreManager::Think
 ================
 */
@@ -386,6 +663,7 @@ void idGoreManager::Think( void ) {
 	if ( !Enabled() ) {
 		bloodFluid.Think();	// lets it clean up
 		runs.Clear();
+		trails.Clear();
 		return;
 	}
 	if ( !gameLocal.isNewFrame ) {
@@ -393,5 +671,7 @@ void idGoreManager::Think( void ) {
 	}
 	decalsThisFrame = 0;
 	ThinkRuns();
+	ThinkTrails();
 	bloodFluid.Think();
+	bloodTracks.Think();
 }

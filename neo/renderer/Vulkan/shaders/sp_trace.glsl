@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // the rays of the screen probes, 64 texels of a map and one ray for each (or a share of them,
 // see below). SP_STAGE says which part of the work a shader does:
 //   0  all of it, one workgroup per probe (sp_trace.comp, r_vkGICompact 0)

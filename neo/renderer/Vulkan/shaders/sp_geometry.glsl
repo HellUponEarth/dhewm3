@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // the surface under a pixel. The G-buffer's normal is the bumped one; a probe on a bump would
 // look into the wall, so probes use the normal of the depth buffer's surface where that is clear.
 // Needs viewDepth, ids and gNormal.

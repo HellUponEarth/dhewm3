@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -96,6 +85,19 @@ gameProfile_t				Com_DetectGameProfile( const char *installRoot );
 inline bool					Com_IsDoom3Profile( void ) { return Com_GameProfile() == GAMEPROFILE_DOOM3; }
 inline bool					Com_IsQuake4( void ) { return Com_GameProfile() == GAMEPROFILE_QUAKE4; }
 inline bool					Com_IsPrey( void ) { return Com_GameProfile() == GAMEPROFILE_PREY; }
+
+// renderEntity_t, renderLight_t, renderView_t and soundShaderParms_t end with a "q4" block that a library built for plain
+// dhewm3 doesn't know: its structs stop before it, so reading the whole struct through the game's pointer runs past the end.
+// The engine takes such a struct through this: the same pointer for Quake 4, otherwise a copy with an empty q4 block.
+template< class type >
+const type *Com_StructFromGame( const type *fromGame, type &copy ) {
+	if ( Com_IsQuake4() ) {
+		return fromGame;
+	}
+	memset( (void *)&copy, 0, sizeof( copy ) );
+	memcpy( (void *)&copy, (const void *)fromGame, offsetof( type, q4 ) );
+	return &copy;
+}
 
 /*
 ===============================================================================

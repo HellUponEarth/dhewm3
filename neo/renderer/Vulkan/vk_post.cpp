@@ -1,27 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -81,6 +66,14 @@ idCVar r_vkMotionBlurSamples( "r_vkMotionBlurSamples", "12", CVAR_RENDERER | CVA
 // r_vkContrast, r_vkFogDensity, r_vkLampOverlap and r_vkGIIntensity. Exposure and contrast are left out in pictures without
 // a level (menus, vkpp.level). To change a default, add a version to VK_Post_Init, which moves older configs over.
 idCVar r_vkExposure( "r_vkExposure", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "manual exposure (scale before tone mapping): lower = darker" );
+// until the invasion the base still works and the player is learning the game, so Mars City and
+// Mars City Underground are lit half way back to the former look. The fog stays thin: it greys the shadows instead of lighting the room.
+idCVar r_vkPeaceLight( "r_vkPeaceLight", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"brightness of Mars City and Mars City Underground until the invasion: 0 = as dark as the other levels, 0.5 = half way, 1 = as bright as before the dark look", 0.0f, 1.0f );
+// set by the game (Horror.cpp), because only it knows when the invasion begins
+idCVar r_vkPeace( "r_vkPeace", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_NOCHEAT, "internal: 1 = before the invasion, falls to 0 when it begins", 0.0f, 1.0f );
+idCVar r_vkDarkShine( "r_vkDarkShine", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"keeps the shine of blood and glass visible in dark levels: 0 = only as much as the dark room gives, 1 = full", 0.0f, 1.0f );
 idCVar r_vkAutoExposure( "r_vkAutoExposure", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "eye adaptation to the scene's average luminance" );
 idCVar r_vkExposureKey( "r_vkExposureKey", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "average luminance auto exposure aims for" );
 idCVar r_vkExposureMin( "r_vkExposureMin", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "smallest auto exposure" );
@@ -115,7 +108,10 @@ static idCVar r_vkLookVersion( "r_vkLookVersion", "0", CVAR_RENDERER | CVAR_INTE
 extern idCVar r_vkGIIntensity;
 extern idCVar r_sss;
 extern idCVar r_vkFogDensity, r_vkLampOverlap;
+extern idCVar r_vkLiquidBody;
 extern idCVar r_vkShadowSoftness;
+extern idCVar r_vkShadowFilter;
+extern idCVar r_vkLampScale;
 extern idCVar r_vkDynResMin;
 idCVar r_vkChromaticAberration( "r_vkChromaticAberration", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "chromatic aberration strength", 0.0f, 4.0f );
 idCVar r_vkVignette( "r_vkVignette", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "vignette strength", 0.0f, 2.0f );
@@ -494,6 +490,40 @@ void VK_Post_Init( void ) {
 		common->Printf( "Vulkan: look settings version 4 (r_vkExposure %g, r_vkContrast %g, r_vkFogDensity %g, r_vkLampOverlap %g, r_vkGIIntensity %g)\n",
 			r_vkExposure.GetFloat(), r_vkContrast.GetFloat(), r_vkFogDensity.GetFloat(), r_vkLampOverlap.GetFloat(), r_vkGIIntensity.GetFloat() );
 	}
+	// version 5. Mars City was brightened by hand (console) before r_vkPeaceLight did it,
+	// and configs keep that for every level. Only exactly those values go back, any others are the player's own choice
+	if ( r_vkLookVersion.GetInteger() < 5 ) {
+		const float exposure = r_vkExposure.GetFloat(), contrast = r_vkContrast.GetFloat();
+		if ( Com_IsDoom3Profile() && ( idMath::Fabs( contrast - 1.09f ) < 0.001f || idMath::Fabs( contrast - 1.02f ) < 0.001f
+			|| ( idMath::Fabs( exposure - 1.4f ) < 0.001f && idMath::Fabs( contrast - 1.35f ) < 0.001f ) ) ) {
+			r_vkExposure.SetFloat( 0.8f );
+			r_vkContrast.SetFloat( 1.35f );
+			r_vkLampOverlap.SetFloat( 0.0f );
+			r_vkGIIntensity.SetFloat( 0.1f );
+			common->Printf( "Vulkan: look settings version 5 (the dark look again, Mars City has r_vkPeaceLight)\n" );
+		}
+		r_vkLookVersion.SetInteger( 5 );
+	}
+	// version 6. At 0.45 blood looked like ketchup. Only that former default moves,
+	// any other value is the player's own choice
+	if ( r_vkLookVersion.GetInteger() < 6 ) {
+		if ( idMath::Fabs( r_vkLiquidBody.GetFloat() - 0.45f ) < 0.001f ) {
+			r_vkLiquidBody.SetFloat( 0.28f );
+			common->Printf( "Vulkan: look settings version 6 (darker blood, r_vkLiquidBody 0.28)\n" );
+		}
+		r_vkLookVersion.SetInteger( 6 );
+	}
+	// version 7 (6 is the darker blood). The lamps are three times as large now; a slider that was turned up for the
+	// small ones would dissolve the shadows completely
+	if ( r_vkLookVersion.GetInteger() < 7 ) {
+		r_vkShadowSoftness.SetFloat( Min( r_vkShadowSoftness.GetFloat(), 4.0f ) );
+		if ( r_vkShadowFilter.GetFloat() == 24.0f ) {
+			r_vkShadowFilter.SetFloat( 40.0f );
+		}
+		r_vkLookVersion.SetInteger( 7 );
+		common->Printf( "Vulkan: look settings version 7 (r_vkShadowSoftness %g, r_vkShadowFilter %g, r_vkLampScale %g)\n",
+			r_vkShadowSoftness.GetFloat(), r_vkShadowFilter.GetFloat(), r_vkLampScale.GetFloat() );
+	}
 	memset( vkpp.sceneRect, 0, sizeof( vkpp.sceneRect ) );
 	vkpp.initialized = false;
 	vkpp.active = false;
@@ -781,6 +811,45 @@ static void VK_Post_LevelTint( const idStr &map, float tint[3] ) {
 	}
 }
 
+// 0 = the dark look as set, 1 = the former look
+static float VK_Look_Peace( const viewDef_t *view ) {
+	if ( r_vkPeaceLight.GetFloat() <= 0.0f || !Com_IsDoom3Profile() ) {
+		return 0.0f;
+	}
+	idStr map = view->renderWorld->mapName;
+	map.StripPath();
+	map.StripFileExtension();
+	// measured in the hangar: 0.5 gives half the brightness between the two looks, a straight line only a quarter
+	const float light = 1.0f - Square( 1.0f - r_vkPeaceLight.GetFloat() );
+	if ( map.Icmp( "mars_city1" ) == 0 ) {
+		return light;
+	}
+	return map.Icmp( "mc_underground" ) == 0 ? light * r_vkPeace.GetFloat() : 0.0f;
+}
+
+float VK_Look_Value( const viewDef_t *view, float value, float former ) {
+	return value + ( former - value ) * VK_Look_Peace( view );
+}
+
+static float VK_Look_Exposure( const viewDef_t *view ) {
+	return VK_Look_Value( view, r_vkExposure.GetFloat(), Max( r_vkExposure.GetFloat(), 1.0f ) );
+}
+
+static float VK_Look_Contrast( const viewDef_t *view ) {
+	// twice, because the contrast hides far more than the other settings
+	const float former = Min( r_vkContrast.GetFloat(), 1.0f );
+	return VK_Look_Value( view, VK_Look_Value( view, r_vkContrast.GetFloat(), former ), former );
+}
+
+// The eye adaptation is left out: its value is only on the graphics card, and in a dark room it is at its maximum.
+void VK_Look_Shine( const viewDef_t *view, float shine[4] ) {
+	const bool graded = vkpp.active && vkpp.level;
+	shine[0] = graded ? VK_Look_Contrast( view ) : 1.0f;
+	shine[1] = graded ? VK_Look_Exposure( view ) : 1.0f;
+	shine[2] = graded && Com_IsDoom3Profile() ? r_vkDarkShine.GetFloat() : 0.0f;
+	shine[3] = 0.0f;
+}
+
 bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	vkpp.active = false;
 	if ( !vkpp.initialized || !historyView || !r_vkPost.GetBool() || r_vkShowVisBuffer.GetInteger() != 0
@@ -922,7 +991,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.motionBlur[1] = r_vkMotionBlurMax.GetFloat();
 	c.motionBlur[2] = (float)r_vkMotionBlurSamples.GetInteger();
 	c.motionBlur[3] = lit && r_vkMotionBlur.GetFloat() > 0.0f ? 1.0f : 0.0f;
-	c.exposure[0] = vkpp.level ? r_vkExposure.GetFloat() : 1.0f;
+	c.exposure[0] = vkpp.level ? VK_Look_Exposure( view ) : 1.0f;
 	c.exposure[1] = r_vkAutoExposure.GetBool() ? 1.0f : 0.0f;
 	c.exposure[2] = r_vkExposureKey.GetFloat();
 	c.exposure[3] = 1.0f - expf( -frameTime * r_vkExposureSpeed.GetFloat() );
@@ -937,7 +1006,10 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.lens[0] = r_vkChromaticAberration.GetFloat();
 	c.lens[1] = r_vkVignette.GetFloat();
 	c.lens[2] = r_vkSaturation.GetFloat();
-	c.lens[3] = vkpp.level ? r_vkContrast.GetFloat() : 1.0f;
+	c.lens[3] = 1.0f;
+	if ( vkpp.level ) {
+		c.lens[3] = VK_Look_Contrast( view );
+	}
 	c.film[0] = r_vkFilmGrain.GetFloat();
 	c.film[1] = r_vkSharpen.GetFloat();
 	c.film[2] = (float)( vkr.frameSerial & 1023 );

@@ -116,6 +116,7 @@ public:
 	bool						LoadLWO( const char *fileName );
 	bool						LoadFLT( const char *fileName );
 	bool						LoadMA( const char *filename );
+	bool						LoadIQM( const char *fileName );	// Code Modification - IQM Models: false = no usable .iqm replaces the file
 
 	bool						ConvertASEToModelSurfaces( const struct aseModel_s *ase );
 	bool						ConvertLWOToModelSurfaces( const struct st_lwObject *lwo );
@@ -162,6 +163,9 @@ protected:
 ===============================================================================
 */
 
+// Code Modification - IQM Models: the newer one of the model's file and the .iqm that replaces it
+ID_TIME_T						R_ModelFileTime( const char *modelName );
+
 class idMD5Mesh {
 	friend class				idRenderModelMD5;
 	friend class				idModelCarverLocal;	// Code Modification - Carving
@@ -191,6 +195,7 @@ private:
 	mutable int *				shared;
 	// End of Code Modification - Carving
 
+	void						BuildDeformInfo( const idList<int> &tris, const idJointMat *joints );	// Code Modification - IQM Models
 	void						TransformVerts( idDrawVert *verts, const idJointMat *joints );
 	void						TransformScaledVerts( idDrawVert *verts, const idJointMat *joints, float scale );
 
@@ -237,6 +242,11 @@ private:
 	idList<idMD5Joint>			joints;
 	idList<idJointQuat>			defaultPose;
 	idList<idMD5Mesh>			meshes;
+	// Code Modification - Rest Pose: empty for nearly every model, see idModelCarver::SetRestPose. Relative to the parent,
+	// like defaultPose.
+	idList<idJointQuat>			restPose;
+	const idJointQuat &			RestPose( int joint ) const { return joint < restPose.Num() ? restPose[joint] : defaultPose[joint]; }
+	// End of Code Modification - Rest Pose
 	// Code Modification - Deep Cuts: of a carved model, see CarveMesh.h. The extra joints are the last ones in joints.
 	idList<carveExtra_t>		carveExtras;
 	idList<carveFlap_t>			carveFlaps;
@@ -246,6 +256,12 @@ private:
 	void						GetFrameBounds( const renderEntity_t *ent, idBounds &bounds ) const;
 	void						DrawJoints( const renderEntity_t *ent, const struct viewDef_s *view ) const;
 	void						ParseJoint( idLexer &parser, idMD5Joint *joint, idJointQuat *defaultPose );
+	// Code Modification - IQM Models: see Model_iqm.cpp
+	int							ParseSkeleton( idLexer &parser, idJointMat *&poseMat3 );
+	bool						LoadReplacedSkeleton( idJointMat *&bind );
+	void						LoadIQMSkeleton( const class idIQMFile &file, idJointMat *&bind );
+	bool						LoadIQM( void );		// false = no usable .iqm, load the .md5mesh
+	// End of Code Modification - IQM Models
 };
 
 /*

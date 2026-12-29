@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // GGX prefiltering of the captured probe, one mip per
 // dispatch: mip m (roughness m / ( mips - 1 )) from mip m - 1 with importance sampled GGX lobes around the

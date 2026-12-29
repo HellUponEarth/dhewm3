@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // smooths the soft shadows. The lighting pass sends one ray per lamp and pixel to a random
 // point of the lamp, so the half shadow of a wide lamp is noise that the temporal upscaler alone doesn't settle while

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Things on and around desks: laptop, telephone, handheld computer and office chair. They face the original's own way (-y)."""
 from kit import *
 X, Y, Z = (1, 0, 0), (0, 1, 0), (0, 0, 1)

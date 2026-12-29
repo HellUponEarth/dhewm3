@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // the world light grid. One workgroup takes 4x4x4 cells of a
 // cascade: it first keeps the lights whose bounds touch the group's box (shared memory list), then every

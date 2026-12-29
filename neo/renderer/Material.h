@@ -768,41 +768,6 @@ private:
 	bool				blendLight;
 	bool				ambientLight;
 	bool				unsmoothedTangents;
-	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
-	float				wetness;			// Code Modification - Wet Rooms
-	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
-	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
-	// Code Modification - PBR Materials
-	idStr				pbrImageName;		// empty = no map
-	mutable idImage *	pbrImage;			// loaded on first use unless r_pbr was on when parsed
-	float				pbrRoughness;		// < 0 = from the map
-	float				pbrMetalness;		// < 0 = from the map
-	// End of Code Modification - PBR Materials
-	// Code Modification - Decal Transmittance
-	idVec3				decalTransmittance;
-	float				decalTransmittanceDepth;	// mm, 0 = not a transmitting decal
-	float				decalThickness;		// mm where the diffuse map is white
-	// End of Code Modification - Decal Transmittance
-	// Code Modification - Liquid Overlay
-	idStr						postOverlayName;	// empty = none
-	mutable const idMaterial *	postOverlay;		// looked up on first use, so materials can be in any order
-	mutable bool				postOverlayResolved;
-	// End of Code Modification - Liquid Overlay
-	// Code Modification - Blend Layers
-	idStrList					blendLayerNames;
-	idList<float>				blendLayerScales;
-	float						blendContrast;
-	mutable const idMaterial *	blendLayers[MAX_BLEND_LAYERS];	// looked up on first use, so materials can be in any order
-	mutable bool				blendLayersResolved;
-	// End of Code Modification - Blend Layers
-	// Code Modification - Subsurface Scattering
-	float				subsurfaceStrength;		// < 0 = not set in the material (r_sssAutoMaterials decides), 0 = never
-	float				subsurfaceWidth;		// scale of r_sssWidth
-	idStr				subsurfaceImageName;	// empty = no map
-	mutable idImage *	subsurfaceImage;		// loaded on first use
-	mutable int			subsurfaceAutoGen;		// r_sssAutoMaterials generation the cached match belongs to
-	mutable bool		subsurfaceAutoMatch;
-	// End of Code Modification - Subsurface Scattering
 	bool				hasSubview;			// mirror, remote render, etc
 	bool				allowOverlays;
 
@@ -845,6 +810,44 @@ private:
 	float				displacementBias;
 	bool				noDisplacement;
 	// End of Code Modification - Texture Relief
+
+	// Keep everything of ours below refCount: inline accessors like HasSubview() are compiled into game libraries, and
+	// one that was built for dhewm3 would read the wrong member.
+	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
+	float				wetness;			// Code Modification - Wet Rooms
+	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
+	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
+	// Code Modification - PBR Materials
+	idStr				pbrImageName;		// empty = no map
+	mutable idImage *	pbrImage;			// loaded on first use unless r_pbr was on when parsed
+	float				pbrRoughness;		// < 0 = from the map
+	float				pbrMetalness;		// < 0 = from the map
+	// End of Code Modification - PBR Materials
+	// Code Modification - Decal Transmittance
+	idVec3				decalTransmittance;
+	float				decalTransmittanceDepth;	// mm, 0 = not a transmitting decal
+	float				decalThickness;		// mm where the diffuse map is white
+	// End of Code Modification - Decal Transmittance
+	// Code Modification - Liquid Overlay
+	idStr						postOverlayName;	// empty = none
+	mutable const idMaterial *	postOverlay;		// looked up on first use, so materials can be in any order
+	mutable bool				postOverlayResolved;
+	// End of Code Modification - Liquid Overlay
+	// Code Modification - Blend Layers
+	idStrList					blendLayerNames;
+	idList<float>				blendLayerScales;
+	float						blendContrast;
+	mutable const idMaterial *	blendLayers[MAX_BLEND_LAYERS];	// looked up on first use, so materials can be in any order
+	mutable bool				blendLayersResolved;
+	// End of Code Modification - Blend Layers
+	// Code Modification - Subsurface Scattering
+	float				subsurfaceStrength;		// < 0 = not set in the material (r_sssAutoMaterials decides), 0 = never
+	float				subsurfaceWidth;		// scale of r_sssWidth
+	idStr				subsurfaceImageName;	// empty = no map
+	mutable idImage *	subsurfaceImage;		// loaded on first use
+	mutable int			subsurfaceAutoGen;		// r_sssAutoMaterials generation the cached match belongs to
+	mutable bool		subsurfaceAutoMatch;
+	// End of Code Modification - Subsurface Scattering
 
 	// Code Modification - Glass Reflections: cache of R_GlassReflectStage(). At the end, so that the inline
 	// accessors compiled into game libraries keep their offsets.

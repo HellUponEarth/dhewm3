@@ -666,9 +666,11 @@ set(src_renderer
 	renderer/Model_ma.cpp
 	renderer/Model_md3.cpp
 	renderer/Model_md5.cpp
+	renderer/Model_iqm.cpp		# Code Modification - IQM Models
 	renderer/GpuSkinning.cpp	# Code Modification - GPU Skinning: with the traces, which a server needs too
 	renderer/ModelCarve.cpp	# Code Modification - Carving
 	renderer/CarveMesh.cpp	# Code Modification - Carving
+	renderer/CarveRim.cpp	# Code Modification - Weapon Wounds
 	renderer/Model_prt.cpp
 	renderer/EffectSystem.cpp # Code Modification - Quake 4 Effects
 	renderer/Model_sprite.cpp
@@ -679,6 +681,7 @@ set(src_renderer
 	renderer/FrameInterpolation.cpp	# Code Modification - Uncapped Frame Rate
 	renderer/FrameInterpolation.h	# Code Modification - Uncapped Frame Rate
 	renderer/ImageStreaming.cpp		# Code Modification - Texture Streaming
+	renderer/ImageCacheFile.cpp		# Code Modification - KTX2 Textures
 	renderer/RenderWorld.cpp
 	renderer/RenderWorld_demo.cpp
 	renderer/RenderWorld_load.cpp
@@ -731,11 +734,13 @@ set(src_vulkan
 	renderer/Vulkan/vk_micromap.cpp
 	renderer/Vulkan/vk_raytrace.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_lighting.cpp		# Code Modification - Vulkan Renderer Stage 5
+	renderer/Vulkan/vk_rtao.cpp	# Code Modification - Ray Traced Ambient Occlusion
 	renderer/Vulkan/vk_forward.cpp		# Code Modification - Vulkan Renderer Stage 6
 	renderer/Vulkan/vk_gi.cpp			# Code Modification - Vulkan Renderer Stage 7
 	renderer/Vulkan/vk_particles.cpp	# Code Modification - Vulkan Renderer Stage 7b
 	renderer/Vulkan/vk_embers.cpp	# Code Modification - Vulkan Renderer Particles
 	renderer/Vulkan/vk_sparks.cpp	# Code Modification - Vulkan Renderer Particles
+	renderer/Vulkan/vk_spark_lights.cpp	# Code Modification - Spark Lights
 	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
 	renderer/Vulkan/vk_glass.cpp	# Code Modification - Glass Reflections
 	renderer/Vulkan/vk_gas.cpp	# Code Modification - Volumetric Gas
@@ -1074,19 +1079,29 @@ endif()
 set(src_game_shared
 	game_shared/Bleeding.cpp
 	game_shared/BloodFluid.cpp
+	game_shared/BloodTracks.cpp
 	game_shared/Cloth.cpp
+	game_shared/DeathThroes.cpp
 	game_shared/ecs/AISystems.cpp
 	game_shared/ecs/Ecs.cpp
 	game_shared/Flesh.cpp
 	game_shared/Gore.cpp
+	game_shared/GoreSounds.cpp
 	game_shared/Guts.cpp
 	game_shared/Horror.cpp
+	game_shared/Organs.cpp
+	game_shared/physics/JoltRagdoll.cpp
 	game_shared/physics/JoltWorld.cpp
 	game_shared/ProcAnim.cpp
 	game_shared/RemasterExplore.cpp
 	game_shared/RemasterHud.cpp
+	game_shared/Scares.cpp
+	game_shared/Sinew.cpp
 	game_shared/Slash.cpp
 	game_shared/Tear.cpp
+	game_shared/Watchers.cpp
+	game_shared/WoundReact.cpp
+	game_shared/Wounds.cpp
 )
 
 add_globbed_headers(src_game_shared "game_shared")
@@ -1465,6 +1480,10 @@ function(d3_add_jolt target)
 endfunction()
 # End of Code Modification - Jolt Physics
 
+# Code Modification - KTX2 Textures: Zstandard (BSD) packs the levels of the image cache files
+add_library(zstd STATIC libs/zstd/zstd.c)
+# End of Code Modification - KTX2 Textures
+
 if(CORE)
 	add_executable(${DHEWM3BINARY} WIN32 MACOSX_BUNDLE
 		${src_core}
@@ -1544,6 +1563,7 @@ endif()
 	set_target_properties(${DHEWM3BINARY} PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/sys/osx/Info.plist)
 
 	target_link_libraries(${DHEWM3BINARY}
+		zstd # Code Modification - KTX2 Textures
 		idlib
 		${OPENAL_LIBRARY}
 		${CURL_LIBRARY}
@@ -1585,6 +1605,7 @@ endif()
 	endif()
 	# End of Code Modification - Jolt Physics
 	target_link_libraries(${DHEWM3BINARY}ded
+		zstd # Code Modification - KTX2 Textures
 		idlib
 		${CURL_LIBRARY}
 		${SDLx_LIBRARY}

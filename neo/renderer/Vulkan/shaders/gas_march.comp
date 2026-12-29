@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // the picture of the gas: a ray per pixel through the blocks, up to the surface behind
 // them. Empty space is skipped a block at a time, and the CPU gives each 16x16 tile the range where blocks are.

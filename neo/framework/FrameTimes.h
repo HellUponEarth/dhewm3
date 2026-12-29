@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -59,12 +48,30 @@ typedef enum {
 	RENDERSTEP_SURFACES,	// what is drawn one by one: glass, particles, decals, HUD
 	RENDERSTEP_POST,		// post processing
 	RENDERSTEP_FINISH,		// end of the frame: last submit, cleaning up
-	RENDERSTEP_COUNT
+	// what FRAMETIME_FRONTEND is made of, on the main thread, for the main view
+	VIEWSTEP_FIND,			// which rooms, lights and models are in sight
+	VIEWSTEP_LIGHTS,		// the lights
+	VIEWSTEP_SMOKE,			// what becomes volumetric smoke, and what it hits
+	VIEWSTEP_BODIES,		// posing monsters and other animated models, on several threads
+	VIEWSTEP_MODELS,		// all other models: particles, screens, liquids, and the list of surfaces
+	VIEWSTEP_DECALS,		// blood stains and bullet holes
+	VIEWSTEP_GLASS,			// what windows mirror
+	VIEWSTEP_SUBVIEWS,		// mirrors and camera screens: whole views of their own
+	RENDERSTEP_COUNT,
+	RENDERSTEP_FIRST_VIEW = VIEWSTEP_FIND
 } renderStep_t;
 
 void		RenderStep_Add( renderStep_t step, double ms );
 double		RenderStep_Ms( renderStep_t step );			// since the program started
 const char *RenderStep_Name( renderStep_t step );
+
+// A single model can cost more than all others together, so the slowest one is remembered by name. Main thread only.
+void		ViewStep_Model( const char *name, double ms );
+
+// The same for the render thread's scene step: what a model took there, and how much of it was copied for this frame alone
+// because its mesh isn't on the graphics card. Only counted while SlowLog_Measuring().
+bool		SlowLog_Measuring( void );
+void		SceneStep_Model( const char *name, double ms, size_t copiedBytes );
 
 // adds the time since the last call (or since it was made) to a step
 class idStepWatch {
@@ -72,6 +79,17 @@ public:
 				idStepWatch( void );
 	void		Step( renderStep_t step );
 private:
+	double		last;
+};
+
+// the same for the steps of a view; does nothing when it is off
+class idViewStepWatch {
+public:
+	explicit	idViewStepWatch( bool on );
+	void		Step( renderStep_t step );
+	void		Restart( void );
+private:
+	bool		on;
 	double		last;
 };
 
@@ -83,5 +101,6 @@ inline void	VK_MemoryRequests( int &requests, double &ms, int &live ) { requests
 #endif
 
 void		SlowLog_Frame( void );					// once per frame, on the main thread
+void		SlowLog_LevelStarts( void );			// a level is loaded, its first frame comes next
 
 #endif /* !__FRAMETIMES_H__ */

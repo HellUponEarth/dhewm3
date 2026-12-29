@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
 // puts the meshes of the bricks (op 0, one work group each) and the balls of single
@@ -56,12 +58,13 @@ void Ball( uint i ) {
 	uvec2 start = MeshStart( mesh.x ) + mesh.y * uvec2( 20u, 108u );
 	uint base = start.x - MeshStart( r * REGION_SLOTS ).x;
 	vec3 axis;
-	float k, reach;
-	BlobShape( drops[i].vel.xyz, false, axis, k, reach );
+	float k, reach, width;
+	BlobShape( drops[i].vel.xyz, false, axis, k, reach, width );
 	float size = fp.surface.z;
 	vec3 p = drops[i].pos.xyz * size;
 	float ball = BLOB_RADIUS * sqrt( 1.0 - pow( BLOB_ISO, 1.0 / 3.0 ) ) * size;
 	float len = ball * reach / BLOB_RADIUS;
+	ball *= width;
 	vec3 u = SafeNormal( abs( axis.z ) < 0.9 ? cross( axis, vec3( 0.0, 0.0, 1.0 ) ) : cross( axis, vec3( 1.0, 0.0, 0.0 ) ) );
 	vec3 w = cross( axis, u );
 	float big = max( ball, len );

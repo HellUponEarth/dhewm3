@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// GLSL version of mods/d3remaster/glprogs/d3remaster_glass.vfp,
+// the program that materials name d3remaster_glass.vfp,
 // which the Vulkan renderer can't run (ARB programs are gone). Same look: refraction through the normal
 // map, a blurred and lightened frosted border on each texture tile broken up by the frost pattern, the
 // colour map as a tint, the additive map as grime, and a Schlick Fresnel reflection of the cube map.
@@ -13,6 +15,7 @@
 //   extra[2]: viewport x, y (OpenGL), 1 / width, 1 / height    extra[3]: _currentRender's used area (s, t)
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
+#include "tangent_frame.glsl"
 
 layout( location = 0 ) in vec4 inTexCoord;
 layout( location = 1 ) in vec4 inColor;
@@ -95,16 +98,9 @@ void main() {
 		col += texture( sampler2D( textures2D[parms.bumpInfo.x], samplers[parms.bumpInfo.y] ), tintUV ).rgb * l2.rgb * l3.y;
 	}
 
-	// tangent frame from screen derivatives of the object space position and texture coordinates
+	// the normal map's bump, turned into object space
 	vec3 P = parms.localViewOrigin.xyz - inToEye;
-	vec3 dp1 = dFdx( P ), dp2 = dFdy( P );
-	vec2 duv1 = dFdx( st ), duv2 = dFdy( st );
-	vec3 Ng = normalize( inNormal );
-	vec3 dp2perp = cross( dp2, Ng ), dp1perp = cross( Ng, dp1 );
-	vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
-	vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
-	float invmax = inversesqrt( max( max( dot( T, T ), dot( B, B ) ), 1e-20 ) );
-	vec3 No = normalize( T * invmax * N.x + B * invmax * N.y + Ng * N.z );
+	vec3 No = normalize( getTangentFrame( P, normalize( inNormal ), st ) * N );
 
 	// Schlick Fresnel, two sided panes
 	vec3 E = normalize( inToEye );

@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -57,7 +46,13 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/Constraints/ConeConstraint.h>
 #include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
+#include <Jolt/Physics/Constraints/DistanceConstraint.h>
+#include <Jolt/Physics/Collision/SimShapeFilter.h>
+#include <Jolt/Physics/Vehicle/VehicleConstraint.h>
+#include <Jolt/Physics/Vehicle/VehicleCollisionTester.h>
+#include <Jolt/Physics/Vehicle/WheeledVehicleController.h>
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <mutex>
@@ -192,7 +187,9 @@ static bool JoltAssert( const char *expr, const char *msg, const char *file, JPH
 }
 #endif
 
-class JoltPhysicsService : public idPhysicsService, public JPH::ContactListener {
+// SimShapeFilter rather than Jolt's GroupFilter: that one has its code in the library, which is built without
+// RTTI, so a class derived from it here would not link.
+class JoltPhysicsService : public idPhysicsService, public JPH::ContactListener, public JPH::SimShapeFilter {
 public:
 	JoltPhysicsService();
 	~JoltPhysicsService() override;
@@ -219,6 +216,21 @@ public:
 	bool			CastRay( const float start[3], const float end[3], int layerMask, int ignoreBody, physRayResult_t &result ) const override;
 	int				GetNumBodies( void ) const override { return (int)system->GetNumBodies(); }
 	int				GetNumActiveBodies( void ) const override { return (int)system->GetNumActiveBodies( JPH::EBodyType::RigidBody ); }
+	void			SetBodyFilter( int body, int group, int contents, int clipMask, bool selfCollision ) override;
+	void			SetBodyMass( int body, float mass, const float inertia[9] ) override;
+	void			SetBodyFriction( int body, float friction ) override;
+	void			SetBodyGravity( int body, const float *gravity ) override;
+	void			SetWorldGravity( const float gravity[3] ) override { system->SetGravity( ToJoltVec( gravity ) ); }
+	int				CreateJoint( const physJointDesc_t &desc ) override;
+	void			SetJointFriction( int joint, float friction ) override;
+	bool			IsJointBroken( int joint ) const override;
+	int				CreateVehicle( const physVehicleDesc_t &desc ) override;
+	void			DestroyVehicle( int vehicle ) override;
+	void			SetVehicleInput( int vehicle, float drive, float steer, float brake, float handBrake ) override;
+	bool			GetWheelState( int vehicle, int wheel, physWheelState_t &state ) const override;
+
+	// JPH::SimShapeFilter, called from the worker threads during Step
+	bool			ShouldCollide( const JPH::Body &b1, const JPH::Shape *, const JPH::SubShapeID &, const JPH::Body &b2, const JPH::Shape *, const JPH::SubShapeID & ) const override;
 
 	// JPH::ContactListener, called from the worker threads during Step
 	void			OnContactAdded( const JPH::Body &b1, const JPH::Body &b2, const JPH::ContactManifold &manifold, JPH::ContactSettings &settings ) override;
@@ -231,11 +243,28 @@ private:
 		bool				used = false;
 		bool				enabled = true;
 		bool				reports = false;
+		bool				filtered = false;		// SetBodyFilter
+		bool				selfCollision = false;
+		int					group = 0, contents = 0, clipMask = 0;
+		bool				ownGravity = false;		// SetBodyGravity
+		float				gravityFactor = 1.0f;	// with the world's gravity
+		JPH::Vec3			gravity = JPH::Vec3::sZero();
 	};
 	struct ConstraintSlot {
 		JPH::Ref<JPH::Constraint> constraint;
 		int					generation = 0;
 		int					bodyA = 0, bodyB = 0;
+		bool				used = false;
+		bool				joint = false;			// made by CreateJoint
+		bool				separates = false;		// its two bodies don't collide
+		bool				broken = false;
+		float				friction = 0.0f;		// torque per force, meters
+		float				breakForce = 0.0f;		// newtons
+	};
+	struct VehicleSlot {
+		JPH::Ref<JPH::VehicleConstraint> constraint;
+		int					generation = 0;
+		int					body = 0;
 		bool				used = false;
 	};
 
@@ -248,8 +277,23 @@ private:
 		auto it = m ? materialBack.find( m ) : materialBack.end();
 		return it != materialBack.end() ? it->second : nullptr;
 	}
+	// of the surface that was touched
+	const idMaterial *		MaterialAt( const JPH::Shape *shape, const JPH::SubShapeID &id ) const;
 	const JPH::PhysicsMaterial *Material( const idMaterial *m );
 	void					RemoveConstraintsOf( int body );
+	void					FreeConstraint( int index );
+	int						StoreConstraint( JPH::Constraint *c, int bodyA, int bodyB );
+	const ConstraintSlot *	FindConstraint( int handle ) const;
+	const VehicleSlot *		FindVehicle( int handle ) const;
+	void					FreeVehicle( int index );
+	// bodies that are joined and don't collide, by their two slot indexes
+	static JPH::uint64		PairKey( int bodyA, int bodyB ) {
+		JPH::uint64 a = (JPH::uint64)( bodyA & HANDLE_INDEX_MASK ), b = (JPH::uint64)( bodyB & HANDLE_INDEX_MASK );
+		return a < b ? ( a << 32 ) | b : ( b << 32 ) | a;
+	}
+	void					Separate( int index, bool on );
+	void					ApplyBodyGravity( float seconds );
+	void					UpdateJointLoads( float seconds );
 
 	JPH::TempAllocatorImpl *		tempAllocator = nullptr;
 	JPH::JobSystemThreadPool *		jobs = nullptr;
@@ -265,8 +309,12 @@ private:
 	std::vector<int>				freeBodies;
 	std::vector<ConstraintSlot>		constraints;
 	std::vector<int>				freeConstraints;
+	std::vector<VehicleSlot>		vehicles;
+	std::unordered_map<JPH::uint64, int> separated;	// PairKey -> number of joints
+	std::vector<int>				gravityBodies;		// handles of the bodies with their own gravity
 	std::unordered_map<const idMaterial *, JPH::Ref<JPH::PhysicsMaterial>> materials;
 	materialBackMap_t				materialBack;
+	std::vector<const idMaterial *>	meshMaterials;			// MeshShape::GetTriangleUserData - 1 -> material
 	bool							optimizeBroadPhase = false;
 
 	std::mutex						contactLock;
@@ -297,6 +345,7 @@ void JoltPhysicsService::CreateSystem( const float gravity[3] ) {
 	settings.mPenetrationSlop = 0.004f;
 	system->SetPhysicsSettings( settings );
 	system->SetContactListener( this );
+	system->SetSimShapeFilter( this );
 	system->SetGravity( ToJoltVec( gravity ) );
 }
 
@@ -339,10 +388,25 @@ const JPH::PhysicsMaterial *JoltPhysicsService::Material( const idMaterial *m ) 
 	return r.GetPtr();
 }
 
+const idMaterial *JoltPhysicsService::MaterialAt( const JPH::Shape *shape, const JPH::SubShapeID &id ) const {
+	if ( shape->GetSubType() == JPH::EShapeSubType::Mesh ) {
+		const uint32_t m = static_cast<const JPH::MeshShape *>( shape )->GetTriangleUserData( id );
+		if ( m > 0 && m <= meshMaterials.size() ) {
+			return meshMaterials[m - 1];
+		}
+	}
+	return MaterialOf( shape->GetMaterial( id ) );
+}
+
 void JoltPhysicsService::ResetWorld( const float gravity[3] ) {
 	JPH::BodyInterface &bi = system->GetBodyInterfaceNoLock();
+	for ( size_t i = 0; i < vehicles.size(); i++ ) {
+		FreeVehicle( (int)i );
+	}
+	separated.clear();
+	gravityBodies.clear();
 	for ( ConstraintSlot &c : constraints ) {
-		if ( c.used ) {
+		if ( c.used && !c.broken ) {
 			system->RemoveConstraint( c.constraint );
 		}
 	}
@@ -350,7 +414,8 @@ void JoltPhysicsService::ResetWorld( const float gravity[3] ) {
 	freeConstraints.clear();
 	for ( size_t i = 0; i < constraints.size(); i++ ) {
 		constraints[i].constraint = nullptr;
-		constraints[i].used = false;
+		constraints[i].used = constraints[i].joint = constraints[i].separates = constraints[i].broken = false;
+		constraints[i].friction = constraints[i].breakForce = 0.0f;
 		freeConstraints.push_back( (int)( constraints.size() - 1 - i ) );
 	}
 	freeBodies.clear();
@@ -372,6 +437,7 @@ void JoltPhysicsService::ResetWorld( const float gravity[3] ) {
 		std::lock_guard<std::mutex> lock( contactLock );
 		contactQueue.clear();
 	}
+	meshMaterials.clear();
 	CreateSystem( gravity );
 	optimizeBroadPhase = false;
 }
@@ -421,7 +487,8 @@ JPH::RefConst<JPH::Shape> JoltPhysicsService::BuildShape( const physBodyDesc_t &
 			for ( int i = 0; i < d.numPoints; i++ ) {
 				pts.push_back( ToJoltVec( d.points + i * 3 ) );
 			}
-			JPH::ConvexHullShapeSettings *s = new JPH::ConvexHullShapeSettings( pts, JPH::cDefaultConvexRadius, mat0 );
+			// Jolt's default rounds the corners off by over an inch: they would sink into the floor
+			JPH::ConvexHullShapeSettings *s = new JPH::ConvexHullShapeSettings( pts, 0.01f, mat0 );
 			if ( d.mass <= 0.0f && d.density > 0.0f ) s->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
 			settings = s;
 			break;
@@ -440,6 +507,16 @@ JPH::RefConst<JPH::Shape> JoltPhysicsService::BuildShape( const physBodyDesc_t &
 			for ( int i = 0; i < d.numPoints; i++ ) {
 				verts.push_back( JPH::Float3( d.points[i * 3] * UNITS_TO_METERS, d.points[i * 3 + 1] * UNITS_TO_METERS, d.points[i * 3 + 2] * UNITS_TO_METERS ) );
 			}
+			// Jolt's own materials end at 32 per mesh, a level has hundreds: these go through the triangles' user data
+			const bool manyMaterials = d.materials && d.numMaterials > 32;
+			std::vector<uint32_t> known;
+			for ( int i = 0; manyMaterials && i < d.numMaterials; i++ ) {
+				auto it = std::find( meshMaterials.begin(), meshMaterials.end(), d.materials[i] );
+				known.push_back( (uint32_t)( it - meshMaterials.begin() ) + 1 );
+				if ( it == meshMaterials.end() ) {
+					meshMaterials.push_back( d.materials[i] );
+				}
+			}
 			JPH::IndexedTriangleList tris;
 			tris.reserve( d.numTriangles );
 			for ( int i = 0; i < d.numTriangles; i++ ) {
@@ -453,13 +530,14 @@ JPH::RefConst<JPH::Shape> JoltPhysicsService::BuildShape( const physBodyDesc_t &
 					m = 0;
 				}
 				// Doom 3 fronts are clockwise, Jolt's counter clockwise
-				tris.push_back( JPH::IndexedTriangle( t[0], t[2], t[1], m ) );
+				tris.push_back( JPH::IndexedTriangle( t[0], t[2], t[1], manyMaterials ? 0 : m, manyMaterials ? known[m] : 0 ) );
 			}
 			JPH::PhysicsMaterialList mats;
-			for ( int i = 0; i < d.numMaterials && d.materials; i++ ) {
+			for ( int i = 0; i < d.numMaterials && d.materials && !manyMaterials; i++ ) {
 				mats.push_back( Material( d.materials[i] ) );
 			}
 			JPH::MeshShapeSettings *s = new JPH::MeshShapeSettings( std::move( verts ), std::move( tris ), std::move( mats ) );
+			s->mPerTriangleUserData = manyMaterials;
 			settings = s;
 			break;
 		}
@@ -468,6 +546,18 @@ JPH::RefConst<JPH::Shape> JoltPhysicsService::BuildShape( const physBodyDesc_t &
 			return nullptr;
 	}
 	JPH::ShapeSettings::ShapeResult result = settings->Create();
+	if ( result.HasError() && d.shape == PHYS_SHAPE_CONVEX ) {
+		// coins, sheets of paper and the like are too small for Jolt's hull: their box does
+		JPH::AABox box;
+		for ( int i = 0; i < d.numPoints; i++ ) {
+			box.Encapsulate( ToJoltVec( d.points + i * 3 ) );
+		}
+		half = JPH::Vec3::sMax( box.GetExtent(), JPH::Vec3::sReplicate( minSize ) );
+		JPH::BoxShapeSettings *s = new JPH::BoxShapeSettings( half, std::min( JPH::cDefaultConvexRadius, 0.5f * half.ReduceMin() ), mat0 );
+		if ( d.mass <= 0.0f && d.density > 0.0f ) s->SetDensity( d.density / ( UNITS_TO_METERS * UNITS_TO_METERS * UNITS_TO_METERS ) );
+		settings = new JPH::RotatedTranslatedShapeSettings( box.GetCenter(), JPH::Quat::sIdentity(), s );
+		result = settings->Create();
+	}
 	if ( result.HasError() ) {
 		Phys_Printf( "physics: shape not created: %s\n", result.GetError().c_str() );
 		return nullptr;
@@ -536,6 +626,9 @@ int JoltPhysicsService::CreateBody( const physBodyDesc_t &d ) {
 	s.used = true;
 	s.enabled = true;
 	s.reports = false;
+	s.filtered = false;
+	s.ownGravity = false;
+	s.gravityFactor = d.gravityFactor;
 	s.userData = d.userData;
 	if ( d.motion == PHYS_MOTION_STATIC ) {
 		optimizeBroadPhase = true;
@@ -543,14 +636,47 @@ int JoltPhysicsService::CreateBody( const physBodyDesc_t &d ) {
 	return handle;
 }
 
+void JoltPhysicsService::Separate( int index, bool on ) {
+	ConstraintSlot &c = constraints[index];
+	if ( c.separates == on || c.bodyA == 0 || c.bodyB == 0 ) {
+		return;
+	}
+	c.separates = on;
+	int &count = separated[PairKey( c.bodyA, c.bodyB )];
+	count += on ? 1 : -1;
+	if ( count <= 0 ) {
+		separated.erase( PairKey( c.bodyA, c.bodyB ) );
+	}
+	// Jolt keeps the answer for pairs that don't move against each other
+	for ( int handle : { c.bodyA, c.bodyB } ) {
+		const BodySlot *s = Slot( handle );
+		if ( s ) {
+			system->GetBodyInterfaceNoLock().InvalidateContactCache( s->id );
+		}
+	}
+}
+
+void JoltPhysicsService::FreeConstraint( int index ) {
+	Separate( index, false );
+	ConstraintSlot &c = constraints[index];
+	if ( !c.broken ) {
+		system->RemoveConstraint( c.constraint );
+	}
+	c.constraint = nullptr;
+	c.used = c.joint = c.broken = false;
+	c.friction = c.breakForce = 0.0f;
+	freeConstraints.push_back( index );
+}
+
 void JoltPhysicsService::RemoveConstraintsOf( int body ) {
+	for ( size_t i = 0; i < vehicles.size(); i++ ) {
+		if ( vehicles[i].used && vehicles[i].body == body ) {
+			FreeVehicle( (int)i );
+		}
+	}
 	for ( size_t i = 0; i < constraints.size(); i++ ) {
-		ConstraintSlot &c = constraints[i];
-		if ( c.used && ( c.bodyA == body || c.bodyB == body ) ) {
-			system->RemoveConstraint( c.constraint );
-			c.constraint = nullptr;
-			c.used = false;
-			freeConstraints.push_back( (int)i );
+		if ( constraints[i].used && ( constraints[i].bodyA == body || constraints[i].bodyB == body ) ) {
+			FreeConstraint( (int)i );
 		}
 	}
 }
@@ -579,7 +705,7 @@ void JoltPhysicsService::SetBodyEnabled( int body, bool enabled ) {
 	JPH::BodyInterface &bi = system->GetBodyInterfaceNoLock();
 	// constraints must not act on a body that left the world
 	for ( ConstraintSlot &c : constraints ) {
-		if ( c.used && ( c.bodyA == body || c.bodyB == body ) ) {
+		if ( c.used && !c.broken && ( c.bodyA == body || c.bodyB == body ) ) {
 			const BodySlot *a = Slot( c.bodyA ), *b = Slot( c.bodyB );
 			bool on = enabled && ( a == nullptr || a == s || a->enabled ) && ( b == nullptr || b == s || b->enabled );
 			c.constraint->SetEnabled( on );
@@ -676,7 +802,10 @@ void JoltPhysicsService::SleepBody( int body ) {
 void JoltPhysicsService::SetBodyGravityFactor( int body, float factor ) {
 	BodySlot *s = Slot( body );
 	if ( s != nullptr ) {
-		system->GetBodyInterfaceNoLock().SetGravityFactor( s->id, factor );
+		s->gravityFactor = factor;
+		if ( !s->ownGravity ) {
+			system->GetBodyInterfaceNoLock().SetGravityFactor( s->id, factor );
+		}
 	}
 }
 
@@ -771,8 +900,20 @@ int JoltPhysicsService::CreateConstraint( const physConstraintDesc_t &d ) {
 	if ( c == nullptr ) {
 		return 0;
 	}
+	int handle = StoreConstraint( c, d.bodyA, d.bodyB );
+	if ( a && a->enabled ) system->GetBodyInterfaceNoLock().ActivateBody( a->id );
+	if ( b->enabled ) system->GetBodyInterfaceNoLock().ActivateBody( b->id );
+	return handle;
+}
+
+int JoltPhysicsService::StoreConstraint( JPH::Constraint *c, int bodyA, int bodyB ) {
+	const BodySlot *a = Slot( bodyA ), *b = Slot( bodyB );
+	// Chains of a dozen joints under a pile of others come apart visibly with Jolt's 10 and 2. Only bodies that
+	// touch such a chain pay for it, and only while they move.
+	c->SetNumVelocityStepsOverride( 20 );
+	c->SetNumPositionStepsOverride( 8 );
 	system->AddConstraint( c );
-	if ( ( a && !a->enabled ) || !b->enabled ) {
+	if ( ( a && !a->enabled ) || ( b && !b->enabled ) ) {
 		c->SetEnabled( false );
 	}
 	int index;
@@ -786,27 +927,440 @@ int JoltPhysicsService::CreateConstraint( const physConstraintDesc_t &d ) {
 	ConstraintSlot &cs = constraints[index];
 	cs.generation = ( cs.generation + 1 ) & 0x3ff;
 	cs.constraint = c;
-	cs.bodyA = d.bodyA;
-	cs.bodyB = d.bodyB;
+	cs.bodyA = bodyA;
+	cs.bodyB = bodyB;
 	cs.used = true;
-	if ( a ) system->GetBodyInterfaceNoLock().ActivateBody( a->id );
-	system->GetBodyInterfaceNoLock().ActivateBody( b->id );
 	return ( cs.generation << HANDLE_INDEX_BITS ) | ( index + 1 );
 }
 
-void JoltPhysicsService::DestroyConstraint( int handle ) {
+const JoltPhysicsService::ConstraintSlot *JoltPhysicsService::FindConstraint( int handle ) const {
 	int index = ( handle & HANDLE_INDEX_MASK ) - 1;
 	if ( handle <= 0 || index < 0 || index >= (int)constraints.size() ) {
+		return nullptr;
+	}
+	const ConstraintSlot &c = constraints[index];
+	return ( c.used && c.generation == ( handle >> HANDLE_INDEX_BITS ) ) ? &c : nullptr;
+}
+
+void JoltPhysicsService::DestroyConstraint( int handle ) {
+	if ( FindConstraint( handle ) != nullptr ) {
+		FreeConstraint( ( handle & HANDLE_INDEX_MASK ) - 1 );
+	}
+}
+
+// ---- version 2: filters, joints with local frames, own gravity, vehicles ----
+
+bool JoltPhysicsService::ShouldCollide( const JPH::Body &b1, const JPH::Shape *, const JPH::SubShapeID &, const JPH::Body &b2, const JPH::Shape *, const JPH::SubShapeID & ) const {
+	const int h1 = HandleOfBody( b1 ), h2 = HandleOfBody( b2 );
+	const BodySlot *s1 = Slot( h1 ), *s2 = Slot( h2 );
+	if ( s1 == nullptr || s2 == nullptr ) {
+		return true;
+	}
+	if ( !separated.empty() && separated.find( PairKey( h1, h2 ) ) != separated.end() ) {
+		return false;
+	}
+	if ( !s1->filtered || !s2->filtered ) {
+		return true;
+	}
+	if ( s1->group > 0 && s1->group == s2->group ) {
+		return s1->selfCollision && s2->selfCollision;
+	}
+	return ( s1->contents & s2->clipMask ) != 0 || ( s2->contents & s1->clipMask ) != 0;
+}
+
+void JoltPhysicsService::SetBodyFilter( int body, int group, int contents, int clipMask, bool selfCollision ) {
+	BodySlot *s = Slot( body );
+	if ( s == nullptr || ( s->filtered && s->group == group && s->contents == contents && s->clipMask == clipMask && s->selfCollision == selfCollision ) ) {
 		return;
 	}
+	s->filtered = true;
+	s->group = group;
+	s->contents = contents;
+	s->clipMask = clipMask;
+	s->selfCollision = selfCollision;
+	system->GetBodyInterfaceNoLock().InvalidateContactCache( s->id );
+}
+
+void JoltPhysicsService::SetBodyMass( int body, float mass, const float inertia[9] ) {
+	const BodySlot *s = Slot( body );
+	JPH::Body *b = s ? system->GetBodyLockInterfaceNoLock().TryGetBody( s->id ) : nullptr;
+	if ( b == nullptr || !b->IsDynamic() || !( mass > 0.0f ) || !Finite3( inertia ) || !Finite3( inertia + 3 ) || !Finite3( inertia + 6 ) ) {
+		return;
+	}
+	const float scale = UNITS_TO_METERS * UNITS_TO_METERS;
+	JPH::MassProperties mp;
+	mp.mMass = mass;
+	mp.mInertia = JPH::Mat44( JPH::Vec4( inertia[0], inertia[1], inertia[2], 0 ) * scale, JPH::Vec4( inertia[3], inertia[4], inertia[5], 0 ) * scale,
+							  JPH::Vec4( inertia[6], inertia[7], inertia[8], 0 ) * scale, JPH::Vec4( 0, 0, 0, 1 ) );
+	b->GetMotionProperties()->SetMassProperties( JPH::EAllowedDOFs::All, mp );
+}
+
+void JoltPhysicsService::SetBodyFriction( int body, float friction ) {
+	const BodySlot *s = Slot( body );
+	if ( s != nullptr && friction >= 0.0f ) {
+		system->GetBodyInterfaceNoLock().SetFriction( s->id, friction );
+	}
+}
+
+void JoltPhysicsService::SetBodyGravity( int body, const float *gravity ) {
+	BodySlot *s = Slot( body );
+	if ( s == nullptr || ( gravity && !Finite3( gravity ) ) ) {
+		return;
+	}
+	if ( ( gravity != nullptr ) != s->ownGravity ) {
+		s->ownGravity = gravity != nullptr;
+		if ( s->ownGravity ) {
+			gravityBodies.push_back( body );
+		} else {
+			gravityBodies.erase( std::remove( gravityBodies.begin(), gravityBodies.end(), body ), gravityBodies.end() );
+		}
+		system->GetBodyInterfaceNoLock().SetGravityFactor( s->id, s->ownGravity ? 0.0f : s->gravityFactor );
+	}
+	if ( gravity ) {
+		s->gravity = ToJoltVec( gravity );
+	}
+	for ( VehicleSlot &v : vehicles ) {
+		if ( v.used && v.body == body ) {
+			if ( gravity ) {
+				v.constraint->OverrideGravity( s->gravity );
+			} else {
+				v.constraint->ResetGravityOverride();
+			}
+		}
+	}
+	if ( s->enabled ) {
+		system->GetBodyInterfaceNoLock().ActivateBody( s->id );
+	}
+}
+
+void JoltPhysicsService::ApplyBodyGravity( float seconds ) {
+	const JPH::BodyLockInterfaceNoLock &locks = system->GetBodyLockInterfaceNoLock();
+	for ( size_t i = 0; i < gravityBodies.size(); ) {
+		const BodySlot *s = Slot( gravityBodies[i] );
+		if ( s == nullptr ) {
+			gravityBodies[i] = gravityBodies.back();
+			gravityBodies.pop_back();
+			continue;
+		}
+		JPH::Body *b = locks.TryGetBody( s->id );
+		// a vehicle applies its own
+		bool vehicle = false;
+		for ( const VehicleSlot &v : vehicles ) {
+			vehicle |= v.used && v.body == gravityBodies[i];
+		}
+		if ( b && b->IsDynamic() && b->IsActive() && !vehicle ) {
+			b->SetLinearVelocityClamped( b->GetLinearVelocity() + s->gravity * seconds );
+		}
+		i++;
+	}
+}
+
+int JoltPhysicsService::CreateJoint( const physJointDesc_t &in ) {
+	// a DLL built against an older, shorter struct leaves the rest at its default
+	physJointDesc_t d;
+	d.Init( PHYS_JOINT_FIXED, 0, 0 );
+	if ( in.size <= 0 || in.size > (int)sizeof( d ) ) {
+		Phys_Printf( "physics: joint description of an unknown size\n" );
+		return 0;
+	}
+	memcpy( &d, &in, in.size );
+	const BodySlot *child = Slot( d.bodyA ), *parent = Slot( d.bodyB );
+	if ( child == nullptr || ( d.bodyB != 0 && parent == nullptr ) || child == parent ) {
+		Phys_Printf( "physics: a joint needs a body and a different second body or the world\n" );
+		return 0;
+	}
+	const JPH::BodyLockInterfaceNoLock &locks = system->GetBodyLockInterfaceNoLock();
+	JPH::Body *childBody = locks.TryGetBody( child->id );
+	JPH::Body *parentBody = parent ? locks.TryGetBody( parent->id ) : &JPH::Body::sFixedToWorld;
+	if ( childBody == nullptr || parentBody == nullptr || !Finite3( d.anchorA ) || !Finite3( d.anchorB ) ) {
+		return 0;
+	}
+	// Jolt's body 1 is the parent: its frame holds the limits. Points are relative to the centers of mass.
+	const JPH::RVec3 p1 = ToJoltPos( d.anchorB ) - ( parent ? parentBody->GetShape()->GetCenterOfMass() : JPH::Vec3::sZero() );
+	const JPH::RVec3 p2 = ToJoltPos( d.anchorA ) - childBody->GetShape()->GetCenterOfMass();
+	JPH::Vec3 axis1, axis2, normal1, normal2;
+	auto frame = []( const float a[3], const float n[3], JPH::Vec3 &axis, JPH::Vec3 &normal ) {
+		axis = JPH::Vec3( a[0], a[1], a[2] ).NormalizedOr( JPH::Vec3::sAxisX() );
+		normal = JPH::Vec3( n[0], n[1], n[2] );
+		normal = ( normal - axis * normal.Dot( axis ) ).NormalizedOr( axis.GetNormalizedPerpendicular() );
+	};
+	frame( d.axisB, d.normalB, axis1, normal1 );
+	frame( d.axisA, d.normalA, axis2, normal2 );
+	const bool limited = d.limits[0] <= d.limits[1];
+	const float pi = JPH::JPH_PI;
+
+	JPH::Ref<JPH::TwoBodyConstraintSettings> settings;
+	switch ( d.type ) {
+		case PHYS_JOINT_FIXED: {
+			JPH::FixedConstraintSettings *s = new JPH::FixedConstraintSettings();
+			s->mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+			s->mPoint1 = p1; s->mAxisX1 = axis1; s->mAxisY1 = normal1;
+			s->mPoint2 = p2; s->mAxisX2 = axis2; s->mAxisY2 = normal2;
+			settings = s;
+			break;
+		}
+		case PHYS_JOINT_SWINGTWIST: {
+			JPH::SwingTwistConstraintSettings *s = new JPH::SwingTwistConstraintSettings();
+			s->mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+			s->mPosition1 = p1; s->mTwistAxis1 = axis1; s->mPlaneAxis1 = normal1;
+			s->mPosition2 = p2; s->mTwistAxis2 = axis2; s->mPlaneAxis2 = normal2;
+			s->mSwingType = d.pyramid ? JPH::ESwingType::Pyramid : JPH::ESwingType::Cone;
+			// Jolt names them after the plane they lie in, not after the axis they turn around
+			s->mNormalHalfConeAngle = JPH::Clamp( d.swingNormal, 0.0f, pi );
+			s->mPlaneHalfConeAngle = JPH::Clamp( d.swingSide, 0.0f, pi );
+			s->mTwistMinAngle = limited ? JPH::Clamp( d.limits[0], -pi, pi ) : -pi;
+			s->mTwistMaxAngle = limited ? JPH::Clamp( d.limits[1], -pi, pi ) : pi;
+			settings = s;
+			break;
+		}
+		case PHYS_JOINT_HINGE: {
+			JPH::HingeConstraintSettings *s = new JPH::HingeConstraintSettings();
+			s->mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+			s->mPoint1 = p1; s->mHingeAxis1 = axis1; s->mNormalAxis1 = normal1;
+			s->mPoint2 = p2; s->mHingeAxis2 = axis2; s->mNormalAxis2 = normal2;
+			if ( limited ) {
+				s->mLimitsMin = JPH::Clamp( d.limits[0], -pi, 0.0f );
+				s->mLimitsMax = JPH::Clamp( d.limits[1], 0.0f, pi );
+			}
+			settings = s;
+			break;
+		}
+		case PHYS_JOINT_SLIDER: {
+			JPH::SliderConstraintSettings *s = new JPH::SliderConstraintSettings();
+			s->mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+			s->mPoint1 = p1; s->mSliderAxis1 = axis1; s->mNormalAxis1 = normal1;
+			s->mPoint2 = p2; s->mSliderAxis2 = axis2; s->mNormalAxis2 = normal2;
+			if ( limited ) {
+				s->mLimitsMin = std::min( d.limits[0], 0.0f ) * UNITS_TO_METERS;
+				s->mLimitsMax = std::max( d.limits[1], 0.0f ) * UNITS_TO_METERS;
+			}
+			settings = s;
+			break;
+		}
+		case PHYS_JOINT_DISTANCE: {
+			if ( !limited ) {
+				Phys_Printf( "physics: a distance joint needs its limits\n" );
+				return 0;
+			}
+			JPH::DistanceConstraintSettings *s = new JPH::DistanceConstraintSettings();
+			s->mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+			s->mPoint1 = p1;
+			s->mPoint2 = p2;
+			s->mMinDistance = std::max( d.limits[0], 0.0f ) * UNITS_TO_METERS;
+			s->mMaxDistance = std::max( d.limits[1], 0.0f ) * UNITS_TO_METERS;
+			settings = s;
+			break;
+		}
+		default:
+			Phys_Printf( "physics: unknown joint type %d\n", d.type );
+			return 0;
+	}
+	int handle = StoreConstraint( settings->Create( *parentBody, *childBody ), d.bodyA, d.bodyB );
+	const int index = ( handle & HANDLE_INDEX_MASK ) - 1;
 	ConstraintSlot &c = constraints[index];
-	if ( !c.used || c.generation != ( handle >> HANDLE_INDEX_BITS ) ) {
+	c.joint = true;
+	c.friction = std::max( d.friction, 0.0f ) * UNITS_TO_METERS;
+	c.breakForce = std::max( d.breakForce, 0.0f ) * UNITS_TO_METERS;
+	if ( !d.collide ) {
+		Separate( index, true );
+	}
+	return handle;
+}
+
+void JoltPhysicsService::SetJointFriction( int joint, float friction ) {
+	ConstraintSlot *c = const_cast<ConstraintSlot *>( FindConstraint( joint ) );
+	if ( c != nullptr && c->joint ) {
+		c->friction = std::max( friction, 0.0f ) * UNITS_TO_METERS;
+	}
+}
+
+bool JoltPhysicsService::IsJointBroken( int joint ) const {
+	const ConstraintSlot *c = FindConstraint( joint );
+	return c != nullptr && c->broken;
+}
+
+// The friction of a joint grows with the force it carries, as in Doom's articulated figures; Jolt wants a
+// torque, so each step uses the force of the one before. The same force decides whether the joint breaks.
+void JoltPhysicsService::UpdateJointLoads( float seconds ) {
+	for ( size_t i = 0; i < constraints.size(); i++ ) {
+		ConstraintSlot &c = constraints[i];
+		if ( !c.used || !c.joint || c.broken || !c.constraint->IsActive() ) {
+			continue;
+		}
+		float force = 0.0f;
+		switch ( c.constraint->GetSubType() ) {
+			case JPH::EConstraintSubType::SwingTwist: {
+				JPH::SwingTwistConstraint *j = static_cast<JPH::SwingTwistConstraint *>( c.constraint.GetPtr() );
+				force = j->GetTotalLambdaPosition().Length() / seconds;
+				j->SetMaxFrictionTorque( c.friction * force );
+				break;
+			}
+			case JPH::EConstraintSubType::Hinge: {
+				JPH::HingeConstraint *j = static_cast<JPH::HingeConstraint *>( c.constraint.GetPtr() );
+				force = j->GetTotalLambdaPosition().Length() / seconds;
+				j->SetMaxFrictionTorque( c.friction * force );
+				break;
+			}
+			case JPH::EConstraintSubType::Fixed:
+				force = static_cast<JPH::FixedConstraint *>( c.constraint.GetPtr() )->GetTotalLambdaPosition().Length() / seconds;
+				break;
+			case JPH::EConstraintSubType::Slider: {
+				JPH::Vector<2> l = static_cast<JPH::SliderConstraint *>( c.constraint.GetPtr() )->GetTotalLambdaPosition();
+				force = sqrtf( l[0] * l[0] + l[1] * l[1] ) / seconds;
+				break;
+			}
+			case JPH::EConstraintSubType::Distance:
+				force = fabsf( static_cast<JPH::DistanceConstraint *>( c.constraint.GetPtr() )->GetTotalLambdaPosition() ) / seconds;
+				break;
+			default:
+				break;
+		}
+		if ( c.breakForce > 0.0f && force > c.breakForce ) {
+			Separate( (int)i, false );
+			system->RemoveConstraint( c.constraint );
+			c.broken = true;
+		}
+	}
+}
+
+const JoltPhysicsService::VehicleSlot *JoltPhysicsService::FindVehicle( int handle ) const {
+	int index = ( handle & HANDLE_INDEX_MASK ) - 1;
+	if ( handle <= 0 || index < 0 || index >= (int)vehicles.size() ) {
+		return nullptr;
+	}
+	const VehicleSlot &v = vehicles[index];
+	return ( v.used && v.generation == ( handle >> HANDLE_INDEX_BITS ) ) ? &v : nullptr;
+}
+
+void JoltPhysicsService::FreeVehicle( int index ) {
+	VehicleSlot &v = vehicles[index];
+	if ( v.used ) {
+		system->RemoveStepListener( v.constraint );
+		system->RemoveConstraint( v.constraint );
+		v.constraint = nullptr;
+		v.used = false;
+	}
+}
+
+int JoltPhysicsService::CreateVehicle( const physVehicleDesc_t &d ) {
+	const BodySlot *s = Slot( d.body );
+	JPH::Body *body = s ? system->GetBodyLockInterfaceNoLock().TryGetBody( s->id ) : nullptr;
+	if ( d.size != (int)sizeof( d ) || body == nullptr || !body->IsDynamic() || d.wheels == nullptr || d.numWheels < 1 || d.numWheels > PHYS_MAX_WHEELS ) {
+		Phys_Printf( "physics: a vehicle needs a dynamic body and 1 to %d wheels\n", PHYS_MAX_WHEELS );
+		return 0;
+	}
+	const float torque = UNITS_TO_METERS * UNITS_TO_METERS;
+	JPH::VehicleConstraintSettings vs;
+	vs.mUp = JPH::Vec3( d.up[0], d.up[1], d.up[2] ).NormalizedOr( JPH::Vec3::sAxisZ() );
+	vs.mForward = JPH::Vec3( d.forward[0], d.forward[1], d.forward[2] );
+	vs.mForward = ( vs.mForward - vs.mUp * vs.mForward.Dot( vs.mUp ) ).NormalizedOr( vs.mUp.GetNormalizedPerpendicular() );
+	if ( d.maxTilt > 0.0f ) {
+		vs.mMaxPitchRollAngle = std::min( d.maxTilt, JPH::JPH_PI );
+	}
+	JPH::WheeledVehicleControllerSettings *controller = new JPH::WheeledVehicleControllerSettings();
+	vs.mController = controller;
+	controller->mEngine.mMaxTorque = std::max( d.engineTorque, 0.0f ) * torque;
+	controller->mEngine.mMaxRPM = std::max( d.maxRPM, controller->mEngine.mMinRPM + 1.0f );
+	std::vector<int> driven;
+	for ( int i = 0; i < d.numWheels; i++ ) {
+		const physWheelDesc_t &w = d.wheels[i];
+		JPH::WheelSettingsWV *ws = new JPH::WheelSettingsWV();
+		ws->mPosition = ToJoltVec( w.position );
+		ws->mSuspensionDirection = -vs.mUp;
+		ws->mSteeringAxis = vs.mUp;
+		ws->mWheelUp = vs.mUp;
+		ws->mWheelForward = vs.mForward;
+		ws->mSuspensionMinLength = std::max( w.suspensionMin, 0.0f ) * UNITS_TO_METERS;
+		ws->mSuspensionMaxLength = std::max( ws->mSuspensionMinLength, w.suspensionMax * UNITS_TO_METERS );
+		ws->mSuspensionSpring.mFrequency = w.suspensionFrequency > 0.0f ? w.suspensionFrequency : 1.5f;
+		ws->mSuspensionSpring.mDamping = std::max( w.suspensionDamping, 0.0f );
+		ws->mRadius = std::max( w.radius, 0.5f ) * UNITS_TO_METERS;
+		ws->mWidth = std::max( w.width, 0.5f ) * UNITS_TO_METERS;
+		ws->mMaxSteerAngle = std::max( w.maxSteerAngle, 0.0f );
+		ws->mMaxBrakeTorque = std::max( w.brakeTorque, 0.0f ) * torque;
+		ws->mMaxHandBrakeTorque = std::max( w.handBrakeTorque, 0.0f ) * torque;
+		// a wheel as heavy as a fiftieth of the hull
+		ws->mInertia = 0.5f * 0.02f / body->GetMotionProperties()->GetInverseMass() * ws->mRadius * ws->mRadius;
+		for ( JPH::LinearCurve *curve : { &ws->mLongitudinalFriction, &ws->mLateralFriction } ) {
+			for ( JPH::LinearCurve::Point &p : curve->mPoints ) {
+				p.mY *= w.grip > 0.0f ? w.grip : 1.0f;
+			}
+		}
+		vs.mWheels.push_back( ws );
+		if ( w.driven ) {
+			driven.push_back( i );
+		}
+	}
+	for ( size_t i = 0; i < driven.size(); i += 2 ) {
+		JPH::VehicleDifferentialSettings diff;
+		diff.mLeftWheel = driven[i];
+		diff.mRightWheel = i + 1 < driven.size() ? driven[i + 1] : -1;
+		diff.mEngineTorqueRatio = 1.0f / (float)( ( driven.size() + 1 ) / 2 );
+		controller->mDifferentials.push_back( diff );
+	}
+
+	size_t index = 0;
+	while ( index < vehicles.size() && vehicles[index].used ) {
+		index++;
+	}
+	if ( index == vehicles.size() ) {
+		vehicles.emplace_back();
+	}
+	VehicleSlot &v = vehicles[index];
+	v.generation = ( v.generation + 1 ) & 0x3ff;
+	v.body = d.body;
+	v.used = true;
+	v.constraint = new JPH::VehicleConstraint( *body, vs );
+	v.constraint->SetVehicleCollisionTester( new JPH::VehicleCollisionTesterCastCylinder( body->GetObjectLayer() ) );
+	if ( s->ownGravity ) {
+		v.constraint->OverrideGravity( s->gravity );
+	}
+	system->AddConstraint( v.constraint );
+	system->AddStepListener( v.constraint );
+	return ( v.generation << HANDLE_INDEX_BITS ) | (int)( index + 1 );
+}
+
+void JoltPhysicsService::DestroyVehicle( int vehicle ) {
+	if ( FindVehicle( vehicle ) != nullptr ) {
+		FreeVehicle( ( vehicle & HANDLE_INDEX_MASK ) - 1 );
+	}
+}
+
+void JoltPhysicsService::SetVehicleInput( int vehicle, float drive, float steer, float brake, float handBrake ) {
+	const VehicleSlot *v = FindVehicle( vehicle );
+	if ( v == nullptr ) {
 		return;
 	}
-	system->RemoveConstraint( c.constraint );
-	c.constraint = nullptr;
-	c.used = false;
-	freeConstraints.push_back( index );
+	JPH::WheeledVehicleController *c = static_cast<JPH::WheeledVehicleController *>( v->constraint->GetController() );
+	c->SetDriverInput( JPH::Clamp( drive, -1.0f, 1.0f ), JPH::Clamp( steer, -1.0f, 1.0f ), JPH::Clamp( brake, 0.0f, 1.0f ), JPH::Clamp( handBrake, 0.0f, 1.0f ) );
+	if ( drive != 0.0f || steer != 0.0f ) {
+		WakeBody( v->body );
+	}
+}
+
+bool JoltPhysicsService::GetWheelState( int vehicle, int wheel, physWheelState_t &st ) const {
+	const VehicleSlot *v = FindVehicle( vehicle );
+	if ( v == nullptr || wheel < 0 || wheel >= (int)v->constraint->GetWheels().size() ) {
+		return false;
+	}
+	const JPH::Wheel *w = v->constraint->GetWheel( wheel );
+	// the wheel model as Doom's vehicles have it: x forward, y left, z up
+	JPH::RMat44 m = v->constraint->GetWheelWorldTransform( wheel, -JPH::Vec3::sAxisY(), JPH::Vec3::sAxisZ() );
+	FromJoltPos( m.GetTranslation(), st.origin );
+	for ( int i = 0; i < 3; i++ ) {
+		JPH::Vec3 c = m.GetColumn3( i );
+		st.axis[i * 3 + 0] = c.GetX(); st.axis[i * 3 + 1] = c.GetY(); st.axis[i * 3 + 2] = c.GetZ();
+	}
+	st.speed = w->GetAngularVelocity();
+	st.onGround = w->HasContact();
+	st.groundMaterial = nullptr;
+	if ( st.onGround ) {
+		const JPH::Body *ground = system->GetBodyLockInterfaceNoLock().TryGetBody( w->GetContactBodyID() );
+		if ( ground ) {
+			st.groundMaterial = MaterialAt( ground->GetShape(), w->GetContactSubShapeID() );
+		}
+	}
+	return true;
 }
 
 void JoltPhysicsService::Step( float seconds, int subSteps ) {
@@ -820,10 +1374,12 @@ void JoltPhysicsService::Step( float seconds, int subSteps ) {
 		system->OptimizeBroadPhase();
 		optimizeBroadPhase = false;
 	}
+	ApplyBodyGravity( seconds );
 	JPH::EPhysicsUpdateError err = system->Update( seconds, subSteps, tempAllocator, jobs );
 	if ( err != JPH::EPhysicsUpdateError::None ) {
 		Phys_Printf( "physics: step overflowed (error bits %u): raise the body pair or contact limits\n", (unsigned)err );
 	}
+	UpdateJointLoads( seconds / (float)subSteps );
 }
 
 void JoltPhysicsService::OnContactAdded( const JPH::Body &b1, const JPH::Body &b2, const JPH::ContactManifold &m, JPH::ContactSettings & ) {
@@ -845,7 +1401,7 @@ void JoltPhysicsService::OnContactAdded( const JPH::Body &b1, const JPH::Body &b
 		FromJoltPos( p, e.point );
 		e.normal[0] = -n.GetX(); e.normal[1] = -n.GetY(); e.normal[2] = -n.GetZ();
 		e.speed = std::max( speed, 0.0f );
-		e.otherMaterial = MaterialOf( b2.GetShape()->GetMaterial( m.mSubShapeID2 ) );
+		e.otherMaterial = MaterialAt( b2.GetShape(), m.mSubShapeID2 );
 	}
 	if ( r2 ) {
 		physContact_t &e = c[count++];
@@ -854,7 +1410,7 @@ void JoltPhysicsService::OnContactAdded( const JPH::Body &b1, const JPH::Body &b
 		FromJoltPos( p, e.point );
 		e.normal[0] = n.GetX(); e.normal[1] = n.GetY(); e.normal[2] = n.GetZ();
 		e.speed = std::max( speed, 0.0f );
-		e.otherMaterial = MaterialOf( b1.GetShape()->GetMaterial( m.mSubShapeID1 ) );
+		e.otherMaterial = MaterialAt( b1.GetShape(), m.mSubShapeID1 );
 	}
 	std::lock_guard<std::mutex> lock( contactLock );
 	for ( int i = 0; i < count; i++ ) {
@@ -917,7 +1473,7 @@ bool JoltPhysicsService::CastRay( const float start[3], const float end[3], int 
 	result.fraction = hit.mFraction;
 	FromJoltPos( p, result.point );
 	result.normal[0] = n.GetX(); result.normal[1] = n.GetY(); result.normal[2] = n.GetZ();
-	result.material = MaterialOf( body.GetShape()->GetMaterial( hit.mSubShapeID2 ) );
+	result.material = MaterialAt( body.GetShape(), hit.mSubShapeID2 );
 	return true;
 }
 

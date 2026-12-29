@@ -215,6 +215,7 @@ public:
 
 	bool					lightHasMoved;			// the light has changed its position since it was
 													// first added, so the prelight model is not valid
+	int						lastMovedFrameNum;		// Code Modification - Moving Lights: lastModifiedFrameNum also counts new colors
 
 	float					modelMatrix[16];		// this is just a rearrangement of parms.axis and parms.origin
 
@@ -241,6 +242,7 @@ public:
 	uint64_t				reachAreas;
 	float					reachRadius;
 	// End of Code Modification - Light Reach
+	float					shafts;					// Code Modification - Turning Fans: see wallPanel_t
 
 
 	idPlane					frustum[6];				// in global space, positive side facing out, last two are front/back
@@ -390,11 +392,6 @@ typedef struct viewLight_s {
 	// be obscured by geometry.  This allows us to skip shadows from non-visible objects
 	bool					viewSeesGlobalLightOrigin;
 
-	// if !viewInsideLight, the corresponding bit for each of the shadowFrustum
-	// projection planes that the view is on the negative side of will be set,
-	// allowing us to skip drawing the projected caps of shadows if we can't see the face
-	int						viewSeesShadowPlaneBits;
-
 	idVec3					globalLightOrigin;			// global light origin used by backend
 	idPlane					lightProject[4];			// light project used by backend
 	idPlane					fogPlane;					// fog plane for backend fog volume rendering
@@ -428,6 +425,8 @@ typedef struct viewLight_s {
 	bool					flashlight;
 	bool					held;				// fixed to the player: his own hands and gun stand right in front of it
 	// End of Code Modification - Lamp Sizes
+	bool					fillShadows;		// Code Modification - Fill Light Shadows: R_IsShadowingFillLight()
+	float					shafts;				// Code Modification - Turning Fans: what the air scatters of this light on top of the fog, per unit
 } viewLight_t;
 
 
@@ -893,7 +892,6 @@ extern idCVar r_mode;					// video mode number
 extern idCVar r_displayRefresh;			// optional display refresh rate option for vid mode
 extern idCVar r_fullscreen;				// 0 = windowed, 1 = full screen
 extern idCVar r_fullscreenDesktop;		// 0: 'real' fullscreen mode 1: keep resolution 'desktop' fullscreen mode
-extern idCVar r_multiSamples;			// number of antialiasing samples
 extern idCVar r_windowResizable;		// DG: allow resizing and maximizing the window
 
 extern idCVar r_znear;					// near Z clip plane
@@ -1088,7 +1086,6 @@ typedef struct {
 	bool		fullScreenDesktop;
 	bool		stereo;
 	int			displayHz; // TODO: SDL3 uses float
-	int			multiSamples;
 } glimpParms_t;
 
 bool		GLimp_Init( glimpParms_t parms );
@@ -1239,6 +1236,7 @@ void R_AddModelSurfaces( void );
 // Code Modification - Projectile Light Shadows: the light's material casts shadows, or it is a marked projectile
 // light and r_vkProjectileLightShadows is on (tr_light.cpp)
 bool R_LightCastsShadows( const idRenderLightLocal *light );
+bool R_IsShadowingFillLight( const idRenderLightLocal *light );	// Code Modification - Fill Light Shadows
 // End of Code Modification - Projectile Light Shadows
 void R_ShrinkViewLightScissors( void );
 
@@ -1464,6 +1462,9 @@ typedef enum {
 ============================================================
 
 TR_STENCILSHADOWS
+
+Code Modification - Original Shadows Removed: the game never builds a shadow volume, its shadows are ray traced. dmap still
+writes them into the .proc file, for the engines that need them
 
 "facing" should have one more element than tri->numIndexes / 3, which should be set to 1
 

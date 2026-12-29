@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // extra probes where the regular ones don't fit. Every tile tries four of its pixels; one that
 // finds no probe of its own surface around it (tiles' probes and the extra ones already placed in this tile)

@@ -11,6 +11,12 @@ You may copy, change and share them for non-commercial purposes if you credit th
 Dhewm3Enhanced project, link the license, say what you changed, and share your changes under
 the same license.
 
+Files that can't hold a notice themselves (.tga, .jpg, .map, .md5mesh, .md5anim, .ase, .txt) are under
+the same license. Who made them:
+  * textures/d3remaster/gore: pictures HellUponEarth made with Google Gemini, turned into game textures
+    by scripts Claude (AI) wrote.
+  * Everything else, including textures/d3remaster/eyes and organs: computed by scripts Claude (AI) wrote.
+
 This license covers only our own work. It does not cover:
   * Doom 3 and its data (textures, models, sounds, maps, scripts, materials). Doom 3 is
     (c) id Software LLC, a ZeniMax Media company. You need your own copy of the game to use this

@@ -48,6 +48,7 @@ public:
 	virtual idWinVar	*GetWinVarByName(const char *_name, bool winLookup = false, drawWin_t** owner = NULL);
 
 	void				RunNamedEvent( const char* eventName );
+	void				HideUnusedSetting();	// Code Modification - No MSAA: called when the parent has its size
 
 private:
 	virtual bool		ParseInternalVar(const char *name, idParser *src);

@@ -4,6 +4,11 @@
 Doom 3 GPL Source Code
 Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
 
+The rest of this file:
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
+How light stages become projections is adapted from id Software's renderer/tr_render.cpp.
+
 This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
 
 Doom 3 Source Code is free software: you can redistribute it and/or modify
@@ -82,12 +87,17 @@ idCVar r_vkLampOverlap( "r_vkLampOverlap", "0", CVAR_RENDERER | CVAR_FLOAT | CVA
 idCVar r_vkLampSizes( "r_vkLampSizes", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"soft shadows after the size of the lamp: hard ones from the flashlight, soft ones from big fixtures "
 	"(r_vkShadowSoftness 4 = as measured, 8 = twice as soft); 0 = r_vkShadowSoftness is the radius of every light" );
+// half of id's lamps came out smaller than 1.3 units (3 cm), and half shadows of a
+// pixel or two look like the stencil shadows of 2004. At 3 a ceiling lamp is as wide as the fixtures it hangs in, so a
+// shadow is sharp where something touches the floor and dissolves with the distance.
+idCVar r_vkLampScale( "r_vkLampScale", "3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"with r_vkLampSizes, how large the lamps are for soft shadows: 1 = small ones, whose shadows look much like Doom 3's hard ones", 0.0f, 8.0f );
 // a picture instead of the game's, same cost
 idCVar r_vkFlashlightBeam( "r_vkFlashlightBeam", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"the flashlight's beam looks like a real one: hot center, dim spill, the rings of its reflector; 0 = the game's own picture" );
 // about 0.4 ms at 1080p (an estimate, from the number of texture reads); 0 records
 // no pass, and the lighting pass writes the finished image as before
-idCVar r_vkShadowFilter( "r_vkShadowFilter", "24", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+idCVar r_vkShadowFilter( "r_vkShadowFilter", "40", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"smooths the noise of soft shadows: widest half shadow in pixels at 1080p that is filtered; 0 = off", 0.0f, 64.0f );
 // ground truth ambient occlusion (gtao.comp) of the light without a
 // direction: Doom 3's ambient light shaders and the GI bounce. About 0.3 ms at 1080p (half resolution, 24
@@ -110,12 +120,15 @@ idCVar r_vkMaxLights( "r_vkMaxLights", "1024", CVAR_RENDERER | CVAR_INTEGER | CV
 	"Vulkan renderer: most light stages lit per view", 16, 8192 );
 idCVar r_vkLightsPerTile( "r_vkLightsPerTile", "128", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: most lights per 16x16 pixel tile (further ones are dropped)", 8, 1024 );
+idCVar r_vkFanShafts( "r_vkFanShafts", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"strength of the light shafts below turning fans (\"shafts\" in wallpanels/*.txt), 0 = none; needs r_vkVolumetricFog 1" );
 idCVar r_vkVRCSLighting( "r_vkVRCSLighting", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: the lighting pass uses the material pass's VRCS rates (with r_vkVRCS)" );
 idCVar r_vkShowLighting( "r_vkShowLighting", "0", CVAR_RENDERER | CVAR_INTEGER,
-	"Vulkan renderer: 1 shows the SSDO visibility instead of the lit image", 0, 1 );
+	"Vulkan renderer: instead of the lit image: 1 the SSDO visibility, 2 the ambient occlusion (r_vkSSAO or r_vkRTAO)", 0, 2 );
 
 extern idCVar r_vkVRCS;		// vk_material.cpp
+extern idCVar r_vkVRCSSharp;	// vk_material.cpp
 extern idCVar r_vkGIIntensity;	// vk_gi.cpp
 
 const int VK_LIGHT_TILE = 16;
@@ -150,6 +163,7 @@ const uint32_t VK_LIGHTING_GI			= 32;	// indirect diffuse
 const uint32_t VK_LIGHTING_SSAO			= 64;
 const uint32_t VK_LIGHTING_LINEAR		= 128;
 const uint32_t VK_LIGHTING_FILTER		= 256;
+const uint32_t VK_LIGHTING_SHARP		= 2048;
 
 typedef struct {
 	int32_t		viewport[4];
@@ -315,6 +329,7 @@ void VK_Lighting_Init( void ) {
 	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 2 ) );
 	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 3 ) );
 	composite.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ) );
+	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 4 ) );	// ambient occlusion, for r_vkShowLighting 2
 	composite.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkCompositeParms_t ) ) );
 	vkl.compositeLayout = vkr.device->createBindingLayout( composite );
 
@@ -510,6 +525,7 @@ static void VK_EnsureLightingSets( void ) {
 	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_Material_ViewDepth() ) );
 	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_GI_FogVolume() ) );
 	composite.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( 13 ) ) );	// linear, clamp
+	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 4, vkl.ssaoBlurred ) );
 	composite.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkCompositeParms_t ) ) );
 	vkl.compositeSet = vkr.device->createBindingSet( composite, vkl.compositeLayout );
 }
@@ -596,7 +612,11 @@ float VK_LampRadius( const viewLight_t *vLight ) {
 	if ( !vLight || !r_vkLampSizes.GetBool() ) {
 		return r_vkShadowSoftness.GetFloat();
 	}
-	return vLight->lampRadius * r_vkShadowSoftness.GetFloat() * 0.25f;
+	const float softness = r_vkShadowSoftness.GetFloat() * 0.25f;
+	if ( vLight->parallel || vLight->shafts > 0.0f ) {
+		return vLight->lampRadius * softness;
+	}
+	return Min( Min( vLight->lampRadius * r_vkLampScale.GetFloat(), 16.0f ) * softness, 24.0f );
 }
 
 bool VK_LinearLight( void ) {
@@ -773,6 +793,9 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 		if ( mirrored ? vLight->castsNoShadows : ( !vLight->shadowMapCasters && !vLight->shadowMapLocalCasters ) ) {
 			base.flags |= VK_LIGHT_NO_SHADOWS;
 		}
+		else if ( vLight->fillShadows ) {
+			base.flags |= VK_LIGHT_NO_SHADOWS | VK_LIGHT_FILL_SHADOWS;
+		}
 		// render snapshot of the lightDef's parms (r_renderThread)
 		if ( allowNoSpecular && vLight->lightDef && vLight->noSpecular ) {
 			base.flags |= VK_LIGHT_NO_SPECULAR;
@@ -803,7 +826,7 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 			if ( l.color[0] <= 0.0f && l.color[1] <= 0.0f && l.color[2] <= 0.0f ) {
 				continue;
 			}
-			l.color[3] = regs[ stage->color.registers[3] ];
+			l.color[3] = vLight->shafts * r_vkFanShafts.GetFloat();
 			// the stage's texture matrix is baked into the projection planes (RB_CreateSingleDrawInteractions)
 			idPlane project[3] = { vLight->lightProject[0], vLight->lightProject[1], vLight->lightProject[2] };
 			if ( stage->texture.hasMatrix ) {
@@ -902,6 +925,7 @@ static void VK_AddParticleLights( const viewDef_t *view ) {
 	particleLights.clear();
 	VK_Embers_Lights( view, particleLights );
 	VK_Sparks_Lights( view, particleLights );
+	VK_SparkLights_Lights( particleLights );
 	if ( particleLights.empty() ) {
 		return;
 	}
@@ -950,7 +974,7 @@ static void VK_AddParticleLights( const viewDef_t *view ) {
 		l.color[0] = r_lightScale.GetFloat() * p.color.x;
 		l.color[1] = r_lightScale.GetFloat() * p.color.y;
 		l.color[2] = r_lightScale.GetFloat() * p.color.z;
-		l.color[3] = 1.0f;
+		l.color[3] = 0.0f;	// no shafts
 		l.projectionTexture = discCode;
 		l.falloffTexture = falloffCode;
 		l.flags = p.shadows ? 0 : VK_LIGHT_NO_SHADOWS;
@@ -1126,6 +1150,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.options[0] = ( r_vkShadows.GetBool() && tlas ? VK_LIGHTING_SHADOWS : 0 )
 		| ( ssdo ? VK_LIGHTING_SSDO : 0 )
 		| ( r_vkVRCS.GetBool() && r_vkVRCSLighting.GetBool() ? VK_LIGHTING_VRCS : 0 )
+		| ( r_vkVRCSSharp.GetBool() ? VK_LIGHTING_SHARP : 0 )
 		| ( r_pbr.GetBool() ? VK_LIGHTING_PBR : 0 )
 		| ( r_skipSpecular.GetBool() ? 0 : VK_LIGHTING_SPECULAR )
 		| ( r_vkLinearLight.GetBool() ? VK_LIGHTING_LINEAR : 0 )
@@ -1138,7 +1163,8 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	// the lit image is written by the row: pixels per unit from the vertical field of view
 	c.penumbra[0] = 0.5f * vkl.renderHeight * view->projectionMatrix[5];
 	c.penumbra[2] = cvarSystem->GetCVarBool( "g_ownShadow" ) ? 26.0f : 0.0f;
-	c.penumbra[3] = r_vkLinearLight.GetBool() ? r_vkLampOverlap.GetFloat() : 0.0f;
+	c.penumbra[3] = r_vkLinearLight.GetBool()
+		? VK_Look_Value( view, r_vkLampOverlap.GetFloat(), Max( r_vkLampOverlap.GetFloat(), 0.8f ) ) : 0.0f;
 	c.penumbra[1] = r_vkShadowFilter.GetFloat() * vkl.renderHeight / 1080.0f;
 	c.options[1] = (uint32_t)vkr.frameSerial;
 	c.options[3] = (uint32_t)vkl.lights.size() - (uint32_t)vkl.numViewLights;
@@ -1150,9 +1176,6 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.ssdo[1] = r_vkSSDOStrength.GetFloat();
 	c.ssdo[2] = 0.5f;	// world units a sample must be behind the surface before it counts as occluded
 	bool ssao = r_vkSSAO.GetBool() && r_vkSSAOStrength.GetFloat() > 0.0f && vkl.ssaoPipeline && vkl.ssaoBlurPipeline;
-	if ( ssao ) {
-		c.options[0] |= VK_LIGHTING_SSAO;
-	}
 	c.ssao[0] = r_vkSSAORadius.GetFloat();
 	c.ssao[1] = r_vkSSAOStrength.GetFloat();
 	c.ssao[2] = r_vkSSAOMultiBounce.GetBool() ? 1.0f : 0.0f;
@@ -1197,7 +1220,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	if ( VK_GI_Active() ) {
 		c.options[0] |= VK_LIGHTING_GI;
 		c.options[2] = (uint32_t)VK_GI_GatherScale();
-		c.ssdo[3] = r_vkGIIntensity.GetFloat();
+		c.ssdo[3] = VK_Look_Value( view, r_vkGIIntensity.GetFloat(), Max( r_vkGIIntensity.GetFloat(), 0.4f ) );
 	}
 	// the path tracer writes the lit image instead of the
 	// deferred lighting and the reflections (r_vkPathTracing, the main view only)
@@ -1219,8 +1242,21 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	if ( ssdo ) {
 		VK_Graph_AddPass( "SSDO", VKQ_GRAPHICS, VK_SSDOPass, NULL );
 	}
-	if ( ssao ) {
+	// with rays instead (r_vkRTAO), into the same image. The passes above only copy the constants when they are recorded,
+	// so the lighting still learns here that there is one
+	vkRTAOInputs_t ao;
+	ao.lightingConstants = vkl.constants;
+	ao.tlas = vkl.frameTlasReal ? vkl.frameTlas : NULL;
+	ao.tlasPass = tlasPass;
+	ao.output = vkl.ssaoBlurred;
+	ao.renderWidth = vkl.renderWidth;
+	ao.renderHeight = vkl.renderHeight;
+	const bool rtao = r_vkSSAOStrength.GetFloat() > 0.0f && VK_RTAO_AddPass( view, ao );
+	if ( ssao && !rtao ) {
 		VK_Graph_AddPass( "SSAO", VKQ_GRAPHICS, VK_SSAOPass, NULL );
+	}
+	if ( ssao || rtao ) {
+		c.options[0] |= VK_LIGHTING_SSAO;
 	}
 	int lightingPass = VK_Graph_AddPass( "deferred lighting", VKQ_GRAPHICS, VK_LightingPass, NULL );
 	if ( tlasPass >= 0 ) {
@@ -1245,6 +1281,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	refl.renderWidth = vkl.renderWidth;
 	refl.renderHeight = vkl.renderHeight;
 	VK_Reflections_AddPasses( view, refl );
+	VK_Material_AddDetailPass( vkl.litImage );	// with the reflections: they are most of what a metal shows
 	VK_GI_AddDebugPass();
 	vkl.haveView = true;
 }

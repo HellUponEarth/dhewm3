@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // a decal's albedo, normal and specular, premultiplied by its
 // coverage (diffuse alpha times color and vertex alpha, which is how Doom 3 fades decals), where it lies

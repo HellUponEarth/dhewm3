@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -628,6 +617,38 @@ void idAcousticScene::Transmission( const idVec3 &start, const idVec3 &end, floa
 	for ( int b = 0; b < ACOUSTIC_BANDS; b++ ) {
 		energy[b] = loss[b] <= 0.0f ? 1.0f : loss[b] >= 80.0f ? 0.0f : powf( 10.0f, loss[b] * -0.1f );
 	}
+}
+
+/*
+===============
+idAcousticScene::GlassBetween
+
+A window in an opening. The level's openings often lie exactly in the pane, so both ends reach a bit farther.
+===============
+*/
+bool idAcousticScene::GlassBetween( const idVec3 &start, const idVec3 &end ) const {
+	static const int	MAX_HITS = 16;
+	static const float	REACH = 8.0f;		// Doom units
+
+	if ( !SanePosition( start ) || !SanePosition( end ) ) {
+		return false;
+	}
+	idVec3 dir = end - start;
+	const float length = sqrtf( dir.LengthSqr() );
+	if ( length < 0.1f ) {
+		return false;
+	}
+	dir *= 1.0f / length;
+	const idVec3 from = start - dir * REACH;
+	float dist = 0.0f;
+	acousticHit_t hit;
+	for ( int i = 0; i < MAX_HITS && TraceScene( from, dir, dist, length + 2.0f * REACH, false, false, hit ); i++ ) {
+		if ( hit.material == ACOUSTIC_MAT_GLASS ) {
+			return true;
+		}
+		dist = hit.dist + SURFACE_EPSILON;
+	}
+	return false;
 }
 
 /*

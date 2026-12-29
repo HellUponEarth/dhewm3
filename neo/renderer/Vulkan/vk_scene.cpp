@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -1504,7 +1493,15 @@ static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 }
 
 static int VK_SceneGeometry( const drawSurf_t *surf ) {
+	const bool measure = SlowLog_Measuring() && surf->space && surf->space->hModel;
+	const double start = measure ? Sys_MillisecondsPrecise() : 0.0;
+	const size_t vertexes = vks.dynamicVertices.size();
+	const size_t indexes = vks.dynamicIndexes.size();
 	const int geometry = VK_FindSceneGeometry( surf );
+	if ( measure ) {
+		SceneStep_Model( surf->space->hModel->Name(), Sys_MillisecondsPrecise() - start,
+			( vks.dynamicVertices.size() - vertexes ) * sizeof( idDrawVert ) + ( vks.dynamicIndexes.size() - indexes ) * sizeof( uint32_t ) );
+	}
 	if ( geometry >= 0 && surf->geo->deformedSurface ) {
 		vks.geometries[geometry].restVertex = VK_Decals_RestVertex( surf->geo );
 	}
@@ -2006,7 +2003,7 @@ idCVar r_vkLiquidGloss( "r_vkLiquidGloss", "0.12", CVAR_RENDERER | CVAR_FLOAT | 
 	"blood and other decalTransmittance materials: share of the light reflected when looked at straight on, 0 = the material's specular map (real blood: 0.022)", 0.0f, 1.0f );
 // blood needs a red of its own, see gbuffer_update.comp. One setting for the stains and
 // the 3D blood, so they always match. A few instructions per pixel under blood.
-idCVar r_vkLiquidBody( "r_vkLiquidBody", "0.45", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+idCVar r_vkLiquidBody( "r_vkLiquidBody", "0.28", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)", 0.0f, 1.0f );
 
 static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
@@ -2125,11 +2122,14 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	// the decals, and opaque materials with the keyword (the 3D blood)
 	if ( material->HasDecalTransmittance() ) {
 		out.flags |= VK_SURFACE_WET;
-		if ( out.roughness < 0.0f && ( !R_DecalTransmits( material ) || !material->HasPBR() || material->GetPBRImage() == globalImages->whiteImage ) ) {
+		// something solid with blood on it, or dried blood, keeps its own maps. White is what blood itself has: only pbrParms
+		const idImage *maps = material->HasPBR() ? material->GetPBRImage() : NULL;
+		const bool coated = maps != NULL && maps != globalImages->whiteImage;
+		if ( out.roughness < 0.0f && !coated ) {
 			out.roughness = 0.05f;	// without pbrParms or an ORM map: a fresh liquid
 		}
 		// the 3D blood is always deep: BODY_COLOR * BODY_DEEP of decal_blend.glsl
-		if ( r_vkLiquidBody.GetFloat() > 0.0f && !R_DecalTransmits( material ) ) {
+		if ( r_vkLiquidBody.GetFloat() > 0.0f && !coated && !R_DecalTransmits( material ) ) {
 			const float deep = r_vkLiquidBody.GetFloat() * 0.65f;
 			out.diffuseTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
 			const idVec3 depth = material->GetDecalOpticalDepth();
@@ -2694,8 +2694,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			const vkPosedGeometry_t &p = vks.posedGeometry[i];
 			posed += p.keptVertex >= 0 && p.pose ? (uint32_t)p.tri->numVerts : 0;
 		}
-		common->Printf( "GPU scene: %d surfaces, %u vertexes posed on the graphics card, mesh pool %.1f MB\n",
-			VK_Skin_ViewSurfaces(), posed, VK_Skin_PoolBytes() / ( 1024.0f * 1024.0f ) );
+		common->Printf( "GPU scene: %d surfaces, %u vertexes posed on the graphics card, mesh pool %.1f of %.1f MB\n",
+			VK_Skin_ViewSurfaces(), posed, VK_Skin_UsedBytes() / ( 1024.0f * 1024.0f ), VK_Skin_PoolBytes() / ( 1024.0f * 1024.0f ) );
 	}
 	if ( r_vkShowScene.GetBool() ) {
 		common->Printf( "GPU scene: %d instances, %d geometries, %d meshlets, %d visible, static pools %.1f MB, dynamic %.1f MB\n",

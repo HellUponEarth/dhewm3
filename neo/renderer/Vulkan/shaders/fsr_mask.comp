@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // where smoke, particles and glass were drawn over the solid scene. They have no motion
 // vectors of their own, so the upscaler has to trust its history less there or they leave trails. The mask is how much the

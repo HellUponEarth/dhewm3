@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Frames between the game's tics (com_uncapFPS). The game logic keeps running at 60 tics a second, which every
 // script, animation and physics constant of the game is built on. With com_uncapFPS the session draws as many

@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -115,6 +104,10 @@ idRenderModel *idRenderModelFluid::InstantiateDynamicModel( const struct renderE
 	return model;
 }
 
+static fluid::Vec3 ToFluid( const float *v ) {
+	return fluid::Vec3( v[0], v[1], v[2] );
+}
+
 /*
 ================================================================================
 
@@ -142,6 +135,8 @@ private:
 		std::vector<uint8_t> flags;
 	} triangleInput_t;
 
+	// places, distances and speeds; ToFluid is for directions
+	fluid::Vec3				ToFluidScaled( const float *v ) const { return ToFluid( v ) * ( 1.0f / scale ); }
 	void					Run( void );
 	std::unique_lock<std::mutex> Wait( void );		// the thread stays idle while the caller has the lock
 	void					BuildWorld( void );
@@ -168,6 +163,7 @@ private:
 	void					SwitchTo( bool gpu );
 	static void				GpuListener( void );
 
+	float					scale;				// r_bloodDropSize; only changes in Reset, while the thread is idle
 	const bool				second;				// see Fluid_GetSecondService(): never touches the graphics card's fluid
 	bool					useGpu;				// changed by the game thread while the other one has nothing to do
 	bool					gpuResultWaiting;	// under the lock
@@ -233,18 +229,11 @@ static int Fluid_NumThreads( void ) {
 	return cores >= 12 ? 6 : idMath::ClampInt( 1, 4, cores - 2 );
 }
 
-// The simulation sees the level this much smaller, so its drops are this much bigger in the game. That is 1.7
-// times the blood for the same number of particles and vertices, and thicker streams.
-static const float FLUID_SCALE = 1.2f;
-
-static fluid::Vec3 ToFluid( const float *v ) {
-	return fluid::Vec3( v[0], v[1], v[2] );
-}
-
-// places, distances and speeds; ToFluid is for directions
-static fluid::Vec3 ToFluidScaled( const float *v ) {
-	return ToFluid( v ) * ( 1.0f / FLUID_SCALE );
-}
+// The simulation sees the level this much bigger or smaller, so this is the size of its drops in the game. Finer blood costs
+// the same per drop, but there is less of it: half the size is an eighth of the volume. The game's nozzles (BloodFluid.cpp)
+// go by it too, and start the fluid again when it changes.
+static idCVar r_bloodDropSize( "r_bloodDropSize", "0.5", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
+	"3D blood: how thick its drops and streams are; 1.2 = the thick blood it had at first", 0.4f, 1.2f );
 
 static void FromFluid( const fluid::Vec3 &v, float *out ) {
 	out[0] = v.x;
@@ -254,6 +243,7 @@ static void FromFluid( const fluid::Vec3 &v, float *out ) {
 
 idFluidServiceLocal::idFluidServiceLocal( bool _second ) : second( _second ), sim( _second ? Min( Fluid_NumThreads(), 2 ) : Fluid_NumThreads() ), busy( false ), working( false ), quit( false ), seconds( 0.0f ), collected( false ), material( NULL ), generation( 0 ) {
 	memset( &lastStats, 0, sizeof( lastStats ) );
+	scale = r_bloodDropSize.GetFloat();
 	useGpu = gpuResultWaiting = false;
 	gpuEpoch = gpuNumber = 0;
 	gpuNumSlots = 0;
@@ -421,7 +411,8 @@ void idFluidServiceLocal::GpuStep( void ) {
 	packet->viewDistance = sim.settings.viewDistance * gpuViewScale;
 	packet->drySeconds = sim.settings.drySeconds;
 	packet->cellSize = sim.settings.cellSize;
-	packet->scale = FLUID_SCALE;
+	packet->scale = scale;
+	packet->fineness = sim.settings.fineness;
 	packet->maxDrops = sim.settings.maxParticles;
 	packet->bound = present + (int)packet->drops.size();
 	packet->dryTick = tick;
@@ -455,7 +446,7 @@ void idFluidServiceLocal::GpuResult( const fluid::GpuResult &r ) {
 		for ( size_t i = 0; i < r.regions.size(); i++ ) {
 			const fluid::GpuRegion &g = r.regions[i];
 			const fluid::Vec3 middle( ( g.mins[0] + g.maxs[0] ) * ( 1.0f / 32.0f ), ( g.mins[1] + g.maxs[1] ) * ( 1.0f / 32.0f ), ( g.mins[2] + g.maxs[2] ) * ( 1.0f / 32.0f ) );
-			const fluid::Vec3 d = middle - viewOrigin * FLUID_SCALE;
+			const fluid::Vec3 d = middle - viewOrigin * scale;
 			wanted.push_back( std::make_pair( d.x * d.x + d.y * d.y + d.z * d.z, &g ) );
 		}
 		if ( (int)wanted.size() > sim.settings.maxSurfaces ) {
@@ -575,7 +566,7 @@ void idFluidServiceLocal::MakeDrawVerts( void ) {
 		for ( size_t i = 0; i < from.size(); i++ ) {
 			const fluid::Vertex &f = from[i];
 			idDrawVert &v = to[i];
-			v.xyz.Set( f.pos.x * FLUID_SCALE, f.pos.y * FLUID_SCALE, f.pos.z * FLUID_SCALE );
+			v.xyz.Set( f.pos.x * scale, f.pos.y * scale, f.pos.z * scale );
 			v.normal.Set( f.normal.x, f.normal.y, f.normal.z );
 			// the material has no texture that needs real coordinates; these keep one usable
 			v.st.Set( ( v.xyz.x + v.xyz.z ) * ( 1.0f / 32.0f ), ( v.xyz.y - v.xyz.z ) * ( 1.0f / 32.0f ) );
@@ -597,6 +588,7 @@ std::unique_lock<std::mutex> idFluidServiceLocal::Wait( void ) {
 
 void idFluidServiceLocal::Reset( void ) {
 	const std::unique_lock<std::mutex> threadIsIdle = Wait();
+	scale = r_bloodDropSize.GetFloat();
 	world.reset();
 	GpuForget();
 	sim.Reset();
@@ -701,8 +693,8 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 		s.index = m.slot;
 		s.generation = ++generation & 0xffff;
 		if ( !model->indexes.empty() ) {
-			model->meshBounds[0] = idVec3( m.mins.x, m.mins.y, m.mins.z ) * FLUID_SCALE;
-			model->meshBounds[1] = idVec3( m.maxs.x, m.maxs.y, m.maxs.z ) * FLUID_SCALE;
+			model->meshBounds[0] = idVec3( m.mins.x, m.mins.y, m.mins.z ) * scale;
+			model->meshBounds[1] = idVec3( m.maxs.x, m.maxs.y, m.maxs.z ) * scale;
 			model->meshBounds.ExpandSelf( 0.1f );
 			s.model = model;
 			for ( int k = 0; k < 3; k++ ) {
@@ -744,10 +736,10 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 	}
 	for ( size_t i = 0; i < stains.size(); i++ ) {
 		fluidStain_t s;
-		FromFluid( stains[i].pos * FLUID_SCALE, s.pos );
+		FromFluid( stains[i].pos * scale, s.pos );
 		FromFluid( stains[i].normal, s.normal );
-		FromFluid( stains[i].velocity * FLUID_SCALE, s.velocity );
-		s.size = stains[i].size * FLUID_SCALE;
+		FromFluid( stains[i].velocity * scale, s.velocity );
+		s.size = stains[i].size * scale;
 		s.collider = stains[i].collider;
 		outStains.push_back( s );
 	}
@@ -803,16 +795,18 @@ bool idFluidServiceLocal::Step( float sec, const fluidSettings_t &s, const float
 	nextSettings.maxMsec = s.maxMsec;
 	nextSettings.drySeconds = s.drySeconds;
 	nextSettings.cellSize = idMath::ClampFloat( 0.5f, 2.0f, s.cellSize );
-	nextSettings.viewDistance = s.viewDistance / FLUID_SCALE;
+	nextSettings.viewDistance = s.viewDistance / scale;
+	nextSettings.fineness = 1.2f / scale;
+	nextSettings.cellSize *= 0.95f + 0.05f * nextSettings.fineness;	// finer blood is seen as streaks; its mesh can be a bit coarser
 
 	emits.resize( numEmits );
 	for ( int i = 0; i < numEmits; i++ ) {
 		emits[i].origin = ToFluidScaled( emitList[i].origin );
 		emits[i].dir = ToFluid( emitList[i].dir );
 		emits[i].baseVelocity = ToFluidScaled( emitList[i].baseVelocity );
-		emits[i].radius = emitList[i].radius / FLUID_SCALE;
+		emits[i].radius = emitList[i].radius / scale;
 		emits[i].spread = emitList[i].spread;
-		emits[i].speed = emitList[i].speed / FLUID_SCALE;
+		emits[i].speed = emitList[i].speed / scale;
 		emits[i].count = emitList[i].count;
 	}
 

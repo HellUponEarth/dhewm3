@@ -61,6 +61,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Tear.h"	// Code Modification - Flesh Tearing
 #include "Gore.h"	// Code Modification - Gore
 #include "BloodFluid.h"	// Code Modification - Liquid Blood Only
+#include "ai/AI.h"	// Code Modification - Wound Reactions
 
 #include "Entity.h"
 
@@ -5476,12 +5477,17 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 	// Code Modification - Gore: 3D blood pours out of the wound and sprays around. Only surfaces that have a
 	// blood splat (mtr_splat_<type>) take part, so metal and bots stay clean.
 	if ( fluidOnly ) {
-		goreManager.WoundHit( this, jointNum, origin, dir );
+		goreManager.WoundHit( this, jointNum, origin, dir, &def->dict );
 	}
 	// End of Code Modification - Gore
 
 	// Code Modification - Flesh Tearing: and enough of them tear the flesh off
 	if ( *fluidSplat != '\0' ) {
+		// Code Modification - Wound Reactions
+		if ( IsType( idAI::Type ) ) {
+			static_cast<idAI *>( this )->WoundReact().WoundAt( jointNum, localOrigin );
+		}
+		// End of Code Modification - Wound Reactions
 		tearManager.Hit( this, jointNum, localOrigin, localDir, def->dict );
 	}
 	// End of Code Modification - Flesh Tearing

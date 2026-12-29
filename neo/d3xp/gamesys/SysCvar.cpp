@@ -130,6 +130,10 @@ idCVar g_cinematic(					"g_cinematic",				"1",			CVAR_GAME | CVAR_BOOL, "skips u
 idCVar g_cinematicMaxSkipTime(		"g_cinematicMaxSkipTime",	"600",			CVAR_GAME | CVAR_FLOAT, "# of seconds to allow game to run when skipping cinematic.  prevents lock-up when cinematic doesn't end.", 0, 3600 );
 
 idCVar g_muzzleFlash(				"g_muzzleFlash",			"1",			CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL, "show muzzle flashes" );
+// Code Modification - Muzzle Flash Light
+idCVar g_muzzleFlashReach( "g_muzzleFlashReach", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT, "how many times as far as in the original game the light of a muzzle flash reaches", 1.0f, 8.0f );
+idCVar g_muzzleFlashBrightness( "g_muzzleFlashBrightness", "1.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT, "brightness of the light of a muzzle flash, 1 = the original game's", 0.0f, 4.0f );
+// End of Code Modification - Muzzle Flash Light
 idCVar g_projectileLights(			"g_projectileLights",		"1",			CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL, "show dynamic lights on projectiles" );
 idCVar g_bloodEffects(				"g_bloodEffects",			"1",			CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL, "show blood splats, sprays and gibs" );
 idCVar g_doubleVision(				"g_doubleVision",			"1",			CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL, "show double vision when taking damage" );

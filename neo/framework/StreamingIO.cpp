@@ -1,27 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -58,6 +43,8 @@ typedef struct {
 	int					offset;
 	int					length;
 	void *				dest;
+	streamIOReader_t	reader;			// NULL = the plain bytes at offset
+	void *				readerData;
 } streamIORequest_t;
 
 static struct {
@@ -115,11 +102,15 @@ static streamIORequest_t *StreamIO_Find( int handle ) {
 static bool StreamIO_DoRead( streamIORequest_t &r, double &msec ) {
 	const double start = Sys_MillisecondsPrecise();
 	bool ok = r.file && r.offset >= 0 && r.length >= 0;
-	if ( ok && r.file->Tell() != r.offset ) {
-		ok = r.file->Seek( r.offset, FS_SEEK_SET ) == 0;
-	}
-	if ( ok && r.length > 0 ) {
-		ok = r.file->Read( r.dest, r.length ) == r.length;
+	if ( ok && r.reader ) {
+		ok = r.reader( r.file, r.dest, r.readerData );
+	} else {
+		if ( ok && r.file->Tell() != r.offset ) {
+			ok = r.file->Seek( r.offset, FS_SEEK_SET ) == 0;
+		}
+		if ( ok && r.length > 0 ) {
+			ok = r.file->Read( r.dest, r.length ) == r.length;
+		}
 	}
 	msec = Sys_MillisecondsPrecise() - start;
 	return ok;
@@ -241,7 +232,7 @@ void StreamIO_Shutdown( void ) {
 	sio.initialized = false;
 }
 
-int StreamIO_Read( idFile *file, int offset, int length, void *dest, int priority ) {
+static int StreamIO_Queue( idFile *file, int offset, int length, void *dest, int priority, streamIOReader_t reader, void *readerData ) {
 	if ( !sio.initialized || !file || offset < 0 || length < 0 || ( length > 0 && !dest ) ) {
 		return 0;
 	}
@@ -263,6 +254,8 @@ int StreamIO_Read( idFile *file, int offset, int length, void *dest, int priorit
 		r.offset = offset;
 		r.length = length;
 		r.dest = dest;
+		r.reader = reader;
+		r.readerData = readerData;
 		r.status = STREAMIO_QUEUED;
 		sio.pending++;
 		handle = StreamIO_Handle( slot );
@@ -274,6 +267,14 @@ int StreamIO_Read( idFile *file, int offset, int length, void *dest, int priorit
 	}
 	StreamIO_Unlock();
 	return handle;
+}
+
+int StreamIO_Read( idFile *file, int offset, int length, void *dest, int priority ) {
+	return StreamIO_Queue( file, offset, length, dest, priority, NULL, NULL );
+}
+
+int StreamIO_ReadWith( idFile *file, int length, void *dest, int priority, streamIOReader_t reader, void *data ) {
+	return StreamIO_Queue( file, 0, length, dest, priority, reader, data );
 }
 
 streamIOStatus_t StreamIO_Status( int handle ) {

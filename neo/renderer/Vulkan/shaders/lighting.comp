@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // deferred direct lighting of the G-buffer (compute). Every
 // pixel loops over its light tile's lights: Doom 3's interaction model (diffuse + the specular table, the
@@ -163,6 +165,7 @@ shared uint sharedKnownLit;		// what last frame's tiles agree on
 shared uint sharedKnownDark;
 shared uint sharedMixedLow;
 shared uint sharedMixedHigh;
+shared uint sharedHalfShadow;	// lamps with a half shadow in this tile or next to it
 uint reachedBits = 0u;
 uint blockedBits = 0u;
 
@@ -172,6 +175,7 @@ void ReadShadowMemory( ivec2 center ) {
 	sharedKnownDark = 0u;
 	sharedMixedLow = 0u;
 	sharedMixedHigh = 0u;
+	sharedHalfShadow = 0u;
 	if ( lc.shadowMemory.w == 0u || lc.prevRenderSize.z == 0.0 ) {
 		return;
 	}
@@ -206,6 +210,7 @@ void ReadShadowMemory( ivec2 center ) {
 			}
 		}
 	}
+	sharedHalfShadow = mixed | ( lit & blocked );
 	sharedKnownLit = seen & lit & ~blocked & ~mixed;
 	sharedKnownDark = seen & blocked & ~lit & ~mixed;
 }
@@ -250,6 +255,11 @@ float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penu
 		if ( distance( p, lc.viewOrigin.xyz ) < bodySize ) {
 			rayOrigin += toLamp * min( 2.5 * bodySize / max( reach, 1.0 ), 0.9 );
 		}
+	}
+	// id put these lamps into their fixtures and grates, as nothing blocked them
+	if ( ( l.flags & LIGHT_FILL_SHADOWS ) != 0u ) {
+		vec3 toLamp = target - rayOrigin;
+		target -= toLamp * min( 16.0 / max( length( toLamp ), 1.0 ), 0.25 );
 	}
 	float blocker;
 	float visible = TraceShadowBlocker( rayOrigin, target, ShadowMaskOfLight( l.flags ), blocker );	// casters by light
@@ -419,7 +429,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 			color *= linear ? ToLinear( contactShadow ) : contactShadow;
 		}
 		shown += sqrt( LightLuma( color ) );
-		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & LIGHT_NO_SHADOWS ) == 0u ) {
+		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & ( LIGHT_NO_SHADOWS | LIGHT_FILL_SHADOWS ) ) != LIGHT_NO_SHADOWS ) {
 			// counts like a light whose ray was blocked, so the sums are those of the pixels beside it
 			if ( dark ) {
 				open += color;
@@ -553,6 +563,11 @@ void main() {
 	memoryBarrierShared();
 	barrier();
 
+	// one ray for 2x2 pixels leaves the filter a quarter of the samples and a hatched pattern, so where last frame saw a half
+	// shadow every pixel sends its own; the material keeps its rate
+	if ( ( lc.options.x & LIGHTING_SHARP ) != 0u && sharedHalfShadow != 0u ) {
+		rate = uvec2( 1u );
+	}
 	uvec2 leaderLocal = local & ~( rate - 1u );
 	uint leaderQuad = ( leaderLocal.x >> 1u ) + ( leaderLocal.y >> 1u ) * 4u;
 	uint leader = leaderQuad * 4u + ( leaderLocal.x & 1u ) + ( leaderLocal.y & 1u ) * 2u;

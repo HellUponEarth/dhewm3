@@ -1189,6 +1189,7 @@ srfTriangles_t *R_CreateShadowVolume( const idRenderEntityLocal *ent,
 
 	tr.pc.c_createShadowVolumes++;
 
+
 	R_CalcInteractionFacing( ent, tri, light, cullInfo );
 
 	int numFaces = tri->numIndexes / 3;

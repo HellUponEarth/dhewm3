@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Mars City's waiting room set: seat, arm rest, small table and corner table. All stand on the floor at z = 0 and share the
 cross beam at z 13.8 to 17.8, so any row of them lines up like the original set."""
 from kit import *

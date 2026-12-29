@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // per draw constants of the forward interaction pass (std140).
 // Mirrors vkForwardUniforms_t in vk_forward.cpp. Everything is in the surface's object space, like the
 // old renderer's interaction programs, except what the shadow rays need (world space).

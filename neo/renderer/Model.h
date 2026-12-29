@@ -70,8 +70,6 @@ typedef struct shadowCache_s {
 	idVec4						xyz;					// we use homogenous coordinate tricks
 } shadowCache_t;
 
-const int SHADOW_CAP_INFINITE	= 64;
-
 // our only drawing geometry type
 typedef struct srfTriangles_s {
 	idBounds					bounds;					// for culling

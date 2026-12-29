@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
 // running sums, in two passes. After them the number before entry i is
@@ -5,6 +7,7 @@
 #include "fluid_common.glsl"
 layout( local_size_x = 256 ) in;
 
+const uint SUMS = MAX_REGIONS * REGION_SLOTS / 65536u;	// groups of op 2 that one entry of op 3 stands for
 shared uvec2 part[256];
 shared uvec2 whole;
 
@@ -45,8 +48,8 @@ void main() {
 		part[me] = meshCounts[i];
 	} else {
 		part[me] = uvec2( 0u );
-		for ( uint k = 0u; k < 4u; k++ ) {
-			part[me] += meshSums[me * 4u + k];
+		for ( uint k = 0u; k < SUMS; k++ ) {
+			part[me] += meshSums[me * SUMS + k];
 		}
 	}
 	Scan();
@@ -69,9 +72,9 @@ void main() {
 		}
 	} else {
 		uvec2 sum = part[me];
-		for ( uint k = 0u; k < 4u; k++ ) {
-			uvec2 mine = meshSums[me * 4u + k];
-			meshSums[me * 4u + k] = sum;
+		for ( uint k = 0u; k < SUMS; k++ ) {
+			uvec2 mine = meshSums[me * SUMS + k];
+			meshSums[me * SUMS + k] = sum;
 			sum += mine;
 		}
 		if ( me == 0u ) {

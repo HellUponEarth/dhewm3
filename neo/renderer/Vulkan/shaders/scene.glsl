@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // GPU scene structures (std430). Mirrors vkGpuGeometry_t and
 // vkGpuInstance_t in vk_local.h; change both together.
 

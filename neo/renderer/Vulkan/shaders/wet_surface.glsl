@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // direct light on clear liquids (SHADING_WET: blood pools and the 3D blood). The
 // color below is lit diffusely and the liquid's level surface reflects the lamp, with its reflectance at normal
 // incidence from the G-buffer's specular color, whatever r_pbr is. Doom 3's own highlight is as wide as on

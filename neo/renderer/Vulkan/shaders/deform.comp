@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // wind motion of foliage ("sway") and cloth ("flutter") materials,
 // one invocation per vertex (x: vertex blocks, y: job). A job copies a static geometry's vertexes from the

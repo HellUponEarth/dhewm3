@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // the last post pass, drawn over the view's area of the window
 // framebuffer at output resolution. A contrast adaptive sharpen (after AMD's CAS idea: less sharpening

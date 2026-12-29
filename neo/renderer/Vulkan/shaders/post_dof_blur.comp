@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // depth of field, step 2: the bokeh. A scatter as
 // gather over a golden angle spiral (the single pass idea Dennis Gustafsson described in 2018): every sample

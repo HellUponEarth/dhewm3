@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // what the reflection passes share: their constants, the
 // reflection probe grid and the cube map face directions. Needs lighting_common.glsl first.
 //
@@ -16,6 +18,7 @@ struct ReflectConstants {
 	vec4	traceParams2;	// x: RT roughness limit, y: SSR roughness limit, z: RT ray length, w: intensity
 	vec4	ssrParams;		// x: max distance, y: steps, z: thickness at 1 unit (grows with distance), w: edge fade
 	vec4	resolveParams;	// x: most history frames, y: spatial filter, z: mip of the filtered pass (probe filter), w: its roughness
+	vec4	shine;			// VK_Look_Shine(): x: contrast, y: exposure, z: r_vkDarkShine
 };
 
 const uint REFL_RT			= 1u;	// ray traced reflections on smooth surfaces
@@ -32,6 +35,18 @@ const uint PROBE_STATE_VALID	= 1u;
 const float PROBE_BACKFACE_LIMIT = 0.25;	// share of a capture's rays hitting back faces: inside geometry
 
 layout( set = 0, binding = 258, std140 ) uniform ReflectBlock { ReflectConstants rc; };
+
+// Blood and glass in dark levels (r_vkDarkShine). A mirror image is a small share of the room, and the dark look's contrast
+// turns everything below its black point (13% at 1.35) into black: the blood lost its gloss and the panes looked empty.
+// The levels themselves must stay that dark, so only what these two surfaces mirror is lifted. All in display values.
+
+// what to add to a surface so that the added light is still there after the contrast
+vec3 KeepShine( vec3 surface, vec3 added, vec4 shine ) {
+	float blackPoint = shine.x > 1.0 ? ( 0.5 - 0.5 / shine.x ) / max( shine.y, 0.1 ) : 0.0;
+	// fades in with the light: noise around zero must not become visible
+	vec3 lift = max( vec3( blackPoint ) - surface, vec3( 0.0 ) ) * smoothstep( vec3( 0.0 ), vec3( 0.03 ), added );
+	return added + lift * shine.z;
+}
 
 struct ProbeInfo {
 	ivec4	cell;		// xyz: the cell this slot holds, w: PROBE_STATE_* (0 before the first capture)
