@@ -19,7 +19,9 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // long wall or pipe is drawn coarse while the near end keeps every triangle. vk_meshlod.cpp can only
 // swap a whole mesh at the distance of its nearest point, which never helps with level geometry around the player.
 //
-// Made on a thread of its own from a copy of the mesh; until it is ready the mesh is drawn as before. The versions share
+// Made on a thread of its own from a copy of the mesh. The same thread first makes the plain meshlets of every larger mesh:
+// done where the mesh is first drawn, a new room full of 3D walls stopped the picture for 0.1 to 0.3 seconds. Until they
+// arrive, a few frames later, the mesh is drawn as linear clusters, which look the same and are only culled less well. The versions share
 // the original vertexes, so only index data is added: about as much again as the mesh's own clusters. The ray tracing
 // world keeps the full mesh: a cluster structure there needs an extension that only some cards have.
 // Cost: the culling shader looks at about twice as many clusters of these meshes. With r_vkClusterLod 0 nothing of this runs
@@ -29,6 +31,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include <assert.h>
 #include <float.h>
 #include <algorithm>
+#include <memory>
 #include <vector>
 #include <meshoptimizer.h>
 #define CLUSTERLOD_IMPLEMENTATION
@@ -54,14 +57,20 @@ idCVar r_vkShowClusterLod( "r_vkShowClusterLod", "0", CVAR_RENDERER | CVAR_BOOL,
 
 const int VKC_FLOATS = 12;	// position 3, texture coordinate 2, normal 3, color 4
 
+// a copy, the vertex cache may free or reuse the block
+struct vkClusterSource_t {
+	std::vector<float>			vertexes;	// VKC_FLOATS each
+	std::vector<unsigned int>	indexes;
+};
+
 struct vkClusterJob_t {
 	int							slot;
 	uint32_t					ticket;
-	std::vector<float>			vertexes;	// VKC_FLOATS each: a copy, the vertex cache may free or reuse the block
-	std::vector<unsigned int>	indexes;
+	bool						levels;		// the coarser versions as well, not only the plain meshlets
+	std::shared_ptr<const vkClusterSource_t>	source;
 	// result
 	vkMeshletData_t				data;
-	uint32_t					numFull;
+	uint32_t					numFull;	// 0 = plain meshlets
 	std::vector<uint32_t>		levelTris;
 	int							msec;
 };
@@ -73,14 +82,14 @@ VK_ClusterLod_LockBorders
 	Vertexes on an open edge of the mesh: another surface may continue there, and it knows nothing of this one's levels
 ====================
 */
-static void VK_ClusterLod_LockBorders( const vkClusterJob_t &job, size_t numVerts, std::vector<unsigned char> &locks ) {
+static void VK_ClusterLod_LockBorders( const vkClusterSource_t &source, size_t numVerts, std::vector<unsigned char> &locks ) {
 	const size_t stride = VKC_FLOATS * sizeof( float );
 	std::vector<unsigned int> remap( numVerts );
-	meshopt_generatePositionRemap( remap.data(), job.vertexes.data(), numVerts, stride );
-	std::vector<uint64_t> edges( job.indexes.size() );
-	for ( size_t i = 0; i < job.indexes.size(); i++ ) {
-		const unsigned int a = remap[job.indexes[i]];
-		const unsigned int b = remap[job.indexes[i % 3 == 2 ? i - 2 : i + 1]];
+	meshopt_generatePositionRemap( remap.data(), source.vertexes.data(), numVerts, stride );
+	std::vector<uint64_t> edges( source.indexes.size() );
+	for ( size_t i = 0; i < source.indexes.size(); i++ ) {
+		const unsigned int a = remap[source.indexes[i]];
+		const unsigned int b = remap[source.indexes[i % 3 == 2 ? i - 2 : i + 1]];
 		edges[i] = ( (uint64_t)a << 32 ) | b;
 	}
 	std::vector<uint64_t> sorted( edges );
@@ -106,16 +115,17 @@ VK_ClusterLod_Build
 ====================
 */
 static void VK_ClusterLod_Build( vkClusterJob_t &job ) {
-	const size_t numVerts = job.vertexes.size() / VKC_FLOATS;
+	const vkClusterSource_t &source = *job.source;
+	const size_t numVerts = source.vertexes.size() / VKC_FLOATS;
 	const size_t stride = VKC_FLOATS * sizeof( float );
 	job.numFull = 0;
-	for ( size_t i = 0; i < job.indexes.size(); i++ ) {
-		if ( job.indexes[i] >= numVerts ) {
+	for ( size_t i = 0; i < source.indexes.size(); i++ ) {
+		if ( source.indexes[i] >= numVerts ) {
 			return;
 		}
 	}
 	std::vector<unsigned char> locks;
-	VK_ClusterLod_LockBorders( job, numVerts, locks );
+	VK_ClusterLod_LockBorders( source, numVerts, locks );
 
 	clodConfig config = clodDefaultConfig( VK_MESHLET_MAX_TRIS );
 	config.max_vertices = VK_MESHLET_MAX_VERTS;
@@ -127,12 +137,12 @@ static void VK_ClusterLod_Build( vkClusterJob_t &job ) {
 	const float weights[9] = { 0.25f, 0.25f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
 	clodMesh mesh;
 	memset( &mesh, 0, sizeof( mesh ) );
-	mesh.indices = job.indexes.data();
-	mesh.index_count = job.indexes.size();
+	mesh.indices = source.indexes.data();
+	mesh.index_count = source.indexes.size();
 	mesh.vertex_count = numVerts;
-	mesh.vertex_positions = job.vertexes.data();
+	mesh.vertex_positions = source.vertexes.data();
 	mesh.vertex_positions_stride = stride;
-	mesh.vertex_attributes = job.vertexes.data() + 3;
+	mesh.vertex_attributes = source.vertexes.data() + 3;
 	mesh.vertex_attributes_stride = stride;
 	mesh.vertex_lock = locks.data();
 	mesh.attribute_weights = weights;
@@ -146,7 +156,7 @@ static void VK_ClusterLod_Build( vkClusterJob_t &job ) {
 			unsigned int verts[VK_MESHLET_MAX_VERTS];
 			unsigned char tris[VK_MESHLET_MAX_TRIS * 3];
 			const size_t clusterVerts = clodLocalIndices( verts, tris, c.indices, c.index_count );
-			VK_AppendMeshlet( job.vertexes.data(), stride, numVerts, verts, (unsigned int)clusterVerts, tris, (unsigned int)( c.index_count / 3 ), job.data );
+			VK_AppendMeshlet( source.vertexes.data(), stride, numVerts, verts, (unsigned int)clusterVerts, tris, (unsigned int)( c.index_count / 3 ), job.data );
 			vkGpuMeshlet_t &g = job.data.meshlets.back();
 			// the same numbers end up in the clusters of this group and in the ones made from it, so both decide alike
 			memcpy( g.parentSphere, group.simplified.center, sizeof( float ) * 3 );
@@ -178,10 +188,14 @@ VK_ClusterLod_Work
 */
 static void VK_ClusterLod_Work( vkClusterJob_t &job ) {
 	const int start = Sys_Milliseconds();
-	VK_ClusterLod_Build( job );
+	if ( job.levels ) {
+		VK_ClusterLod_Build( job );
+	} else {
+		const vkClusterSource_t &source = *job.source;
+		VK_ComputeMeshlets( source.vertexes.data(), source.vertexes.size() / VKC_FLOATS, source.indexes.data(), source.indexes.size(), job.data, VKC_FLOATS * sizeof( float ) );
+	}
 	job.msec = Sys_Milliseconds() - start;
-	std::vector<float>().swap( job.vertexes );
-	std::vector<unsigned int>().swap( job.indexes );
+	job.source.reset();
 }
 
 static idVkWorkerThread<vkClusterJob_t> clusterThread( VK_ClusterLod_Work );
@@ -229,17 +243,15 @@ bool VK_ClusterLod_Wanted( const drawSurf_t *surf, int numIndexes ) {
 /*
 ====================
 VK_ClusterLod_Request
+
+	Two jobs that share one copy of the mesh. The levels wait until no mesh is without its plain meshlets.
 ====================
 */
-void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, int numVerts, const uint32_t *indexes, int numIndexes ) {
-	vkClusterJob_t *job = new vkClusterJob_t;
-	job->slot = slot;
-	job->ticket = ticket;
-	job->numFull = 0;
-	job->msec = 0;
-	job->indexes.assign( indexes, indexes + numIndexes );
-	job->vertexes.resize( (size_t)numVerts * VKC_FLOATS );
-	float *out = job->vertexes.data();
+void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, int numVerts, const uint32_t *indexes, int numIndexes, bool levels ) {
+	std::shared_ptr<vkClusterSource_t> source = std::make_shared<vkClusterSource_t>();
+	source->indexes.assign( indexes, indexes + numIndexes );
+	source->vertexes.resize( (size_t)numVerts * VKC_FLOATS );
+	float *out = source->vertexes.data();
 	for ( int i = 0; i < numVerts; i++, out += VKC_FLOATS ) {
 		const idDrawVert &v = verts[i];
 		out[0] = v.xyz[0];
@@ -254,7 +266,15 @@ void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, 
 			out[8 + k] = v.color[k] * ( 1.0f / 255.0f );
 		}
 	}
-	clusterThread.Add( job );
+	for ( int i = 0; i < ( levels ? 2 : 1 ); i++ ) {
+		vkClusterJob_t *job = new vkClusterJob_t;
+		job->slot = slot;
+		job->ticket = ticket;
+		job->levels = i == 1;
+		job->source = source;
+		job->numFull = 0;
+		clusterThread.Add( job, job->levels );
+	}
 }
 
 /*
@@ -262,7 +282,7 @@ void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, 
 VK_ClusterLod_Cancel
 
 	The mesh was freed (a level change frees them all): don't spend time on it. One already being worked on is thrown away
-	by VK_Scene_SetClusterLod.
+	by VK_Scene_SetMeshlets.
 ====================
 */
 void VK_ClusterLod_Cancel( uint32_t ticket ) {
@@ -287,10 +307,11 @@ void VK_ClusterLod_Collect( void ) {
 		}
 		const vkMeshletData_t &data = job->data;
 		bytes += data.meshlets.size() * sizeof( vkGpuMeshlet_t ) + ( data.verts.size() + data.tris.size() ) * sizeof( uint32_t );
-		if ( job->numFull > 0 && job->data.meshlets.size() > job->numFull ) {
-			VK_Scene_SetClusterLod( job->slot, job->ticket, job->data, job->numFull );
+		// a mesh that has no coarser levels keeps its plain meshlets
+		if ( !job->levels || job->data.meshlets.size() > job->numFull ) {
+			VK_Scene_SetMeshlets( job->slot, job->ticket, job->data, job->numFull );
 		}
-		if ( r_vkShowClusterLod.GetBool() ) {
+		if ( r_vkShowClusterLod.GetBool() && !job->levelTris.empty() ) {
 			idStr levels;
 			for ( size_t l = 0; l < job->levelTris.size(); l++ ) {
 				levels += va( " %u", job->levelTris[l] );

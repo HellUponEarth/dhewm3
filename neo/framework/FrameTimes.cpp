@@ -50,7 +50,8 @@ static const double	SLOWLOG_LONGEST_MS = 4000.0;	// ... or this long
 static const double	SLOWLOG_PAUSE_MS = 8000.0;		// a long fight must not fill the log
 static const int	SLOWLOG_PASSES = 8;
 static const double	SLOWLOG_STOP_MS = 100.0;		// a single frame this long gets a line of its own
-static const int	SLOWLOG_STOPS = 100;			// ... this often per run of the program
+static const int	SLOWLOG_STOPS = 500;			// ... this often per run of the program
+static const double	SLOWLOG_LEVEL_MS = 60000.0;		// the line about the whole level comes this often
 static const float	SLOWLOG_PART_MS = 0.3f;			// parts of a pass that take less aren't worth a line
 
 static std::atomic<long long>	timeSums[FRAMETIME_COUNT];		// microseconds
@@ -308,6 +309,105 @@ static void StartWindow( slowWindow_t &w, double now ) {
 
 /*
 ====================
+Slowest
+
+	what the frame had to wait for most; the threads work side by side, so the longest one decides
+====================
+*/
+static const char *Slowest( const double *ms ) {
+	const double view = ms[FRAMETIME_FRONTEND];
+	const double game = ms[FRAMETIME_GAME];
+	const double recording = ms[FRAMETIME_BACKEND];
+	// waiting for the card is only there if the card is the slowest of them
+	if ( ms[FRAMETIME_GPUWAIT] > 0.1 * ( game + view + recording ) ) {
+		return "the graphics card";
+	}
+	if ( recording > game + view ) {
+		return "the render thread";
+	}
+	return game > view ? "game logic" : "building the view";
+}
+
+// The blocks and stops only show the bad moments. This line says how much of the time in a level they were, and it comes every
+// minute, so that a crash takes little of it away.
+typedef struct {
+	idStr		map;			// kept, because the line may be written when the next level is already named
+	double		ms;
+	int			frames;
+	double		second;			// the second that is being counted
+	int			secondFrames;
+	int			seconds;
+	int			under55;		// not 60: with vsync a perfect second can have 59
+	int			under30;
+	int			stops;
+	double		longestStop;
+	double		written;		// ms at the last line
+} levelTotals_t;
+
+static levelTotals_t	level;
+
+/*
+====================
+WriteLevel
+====================
+*/
+static void WriteLevel( void ) {
+	if ( level.seconds < 1 || level.ms == level.written ) {
+		return;
+	}
+	level.written = level.ms;
+	common->Printf( "level: %s, %.0f s played, %.1f FPS on average, %.1f %% of the time under 55 FPS, %.1f %% under 30, %d stops, longest %.0f ms\n",
+		level.map.c_str(), level.ms / 1000.0, level.frames * 1000.0 / level.ms, level.under55 * 100.0 / level.seconds,
+		level.under30 * 100.0 / level.seconds, level.stops, level.longestStop );
+}
+
+/*
+====================
+CountLevelFrame
+====================
+*/
+static void CountLevelFrame( double ms ) {
+	level.ms += ms;
+	level.frames++;
+	level.second += ms;
+	level.secondFrames++;
+	if ( ms >= SLOWLOG_STOP_MS ) {
+		level.stops++;
+		level.longestStop = Max( level.longestStop, ms );
+	}
+	if ( level.second >= 1000.0 ) {
+		const double fps = level.secondFrames * 1000.0 / level.second;
+		level.seconds++;
+		level.under55 += fps < 55.0;
+		level.under30 += fps < 30.0;
+		level.second = 0.0;
+		level.secondFrames = 0;
+	}
+	if ( level.ms - level.written >= SLOWLOG_LEVEL_MS ) {
+		WriteLevel();
+	}
+}
+
+// Files opened since the last frame. The first name is enough to see what was loaded: a monster's model comes before its
+// textures and sounds.
+static std::atomic<int>	filesOpened;
+static std::mutex		firstFileLock;
+static std::string		firstFile;
+
+/*
+====================
+SlowLog_File
+====================
+*/
+void SlowLog_File( const char *name ) {
+	if ( filesOpened++ == 0 ) {
+		std::lock_guard<std::mutex> lock( firstFileLock );
+		firstFile = name;
+	}
+}
+
+/*
+====================
 WriteSlowLog
 ====================
 */
@@ -321,8 +421,8 @@ static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t
 	idVec3 origin( vec3_origin );
 	idMat3 axis( mat3_identity );
 	R_Stats_View( origin, axis );
-	common->Printf( "slow: %.0f FPS, %.1f ms per frame (worst %.1f) in %s at %.0f %.0f %.0f %.0f\n", 1000.0 / Max( frameMs, 0.001 ), frameMs, w.worst,
-		sessLocal.GetCurrentMapName(), origin.x, origin.y, origin.z, axis.ToAngles().yaw );
+	common->Printf( "slow: %.0f FPS, %.1f ms per frame (worst %.1f) in %s at %.0f %.0f %.0f %.0f, limited by %s\n", 1000.0 / Max( frameMs, 0.001 ), frameMs, w.worst,
+		sessLocal.GetCurrentMapName(), origin.x, origin.y, origin.z, axis.ToAngles().yaw, Slowest( ms ) );
 	common->Printf( "  main thread: game logic %.1f ms in %.1f tics, building the view %.1f, waiting for the render thread %.1f, frame limit %.1f\n",
 		ms[FRAMETIME_GAME], ( FrameTimes_Tics() - w.tics ) / frames, ms[FRAMETIME_FRONTEND], ms[FRAMETIME_SYNC], ms[FRAMETIME_LIMIT] );
 	common->Printf( "%s; slowest model %.1f %s\n", StepLine( w.steps, RENDERSTEP_FIRST_VIEW, RENDERSTEP_COUNT, frames ).c_str(), slowestModelMs, slowestModel.c_str() );
@@ -382,6 +482,7 @@ WriteStop
 */
 static void WriteStop( double frameMs, frameSums_t &before ) {
 	static int written;
+	const int files = filesOpened.exchange( 0 );
 	frameSums_t now;
 	for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
 		now.sums[i] = FrameTimes_Ms( (frameTime_t)i );
@@ -392,8 +493,11 @@ static void WriteStop( double frameMs, frameSums_t &before ) {
 	now.tics = FrameTimes_Tics();
 	if ( frameMs >= SLOWLOG_STOP_MS && written < SLOWLOG_STOPS ) {
 		written++;
-		idStr line = va( "stop: %.0f ms in %s: game logic %.0f in %d tics, building the view %.0f, waiting for the render thread %.0f, recording %.0f, graphics card %.0f",
-			frameMs, sessLocal.GetCurrentMapName(), now.sums[FRAMETIME_GAME] - before.sums[FRAMETIME_GAME], now.tics - before.tics,
+		idVec3 origin( vec3_origin );
+		idMat3 axis( mat3_identity );
+		R_Stats_View( origin, axis );
+		idStr line = va( "stop: %.0f ms in %s at %.0f %.0f %.0f: game logic %.0f in %d tics, building the view %.0f, waiting for the render thread %.0f, recording %.0f, graphics card %.0f",
+			frameMs, sessLocal.GetCurrentMapName(), origin.x, origin.y, origin.z, now.sums[FRAMETIME_GAME] - before.sums[FRAMETIME_GAME], now.tics - before.tics,
 			now.sums[FRAMETIME_FRONTEND] - before.sums[FRAMETIME_FRONTEND], now.sums[FRAMETIME_SYNC] - before.sums[FRAMETIME_SYNC],
 			now.sums[FRAMETIME_BACKEND] - before.sums[FRAMETIME_BACKEND], now.sums[FRAMETIME_GPUWAIT] - before.sums[FRAMETIME_GPUWAIT] );
 		for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
@@ -401,6 +505,10 @@ static void WriteStop( double frameMs, frameSums_t &before ) {
 			if ( ms >= frameMs * 0.1 ) {
 				line += va( "; %s %.0f", RenderStep_Name( (renderStep_t)i ), ms );
 			}
+		}
+		if ( files > 0 ) {
+			std::lock_guard<std::mutex> lock( firstFileLock );
+			line += va( "; %d files opened, first %s", files, firstFile.c_str() );
 		}
 		common->Printf( "%s\n", line.c_str() );
 	}
@@ -433,6 +541,9 @@ void SlowLog_Frame( void ) {
 		}
 		measuring = false;
 		slowLogFresh = true;
+		if ( !benchmark ) {
+			WriteLevel();		// a menu may be the last thing before the player quits or loads a game
+		}
 		return;
 	}
 	const double now = Sys_MillisecondsPrecise();
@@ -452,6 +563,7 @@ void SlowLog_Frame( void ) {
 	}
 	window.worst = Max( window.worst, now - window.last );
 	WriteStop( now - window.last, lastFrame );
+	CountLevelFrame( now - window.last );
 	window.last = now;
 	window.frames++;
 
@@ -488,6 +600,9 @@ SlowLog_LevelStarts
 ====================
 */
 void SlowLog_LevelStarts( void ) {
+	WriteLevel();
+	level = levelTotals_t();
+	level.map = sessLocal.GetCurrentMapName();
 	slowLogFresh = true;
 	SlowLog_Frame();
 }

@@ -45,6 +45,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Licensee.h"
 #include "framework/Unzip.h"
 #include "framework/EventLoop.h"
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "framework/DeclEntityDef.h"
 #include "framework/DeclManager.h"
 
@@ -3296,7 +3297,13 @@ idFileSystemLocal::OpenFileRead
 ===========
 */
 idFile *idFileSystemLocal::OpenFileRead( const char *relativePath, bool allowCopyFiles, const char* gamedir ) {
-	return OpenFileReadFlags( relativePath, FSFLAG_SEARCH_DIRS | FSFLAG_SEARCH_PAKS, NULL, allowCopyFiles, gamedir );
+	// Code Modification - Slow Frame Log: files read in the middle of the game are the usual cause of a stop
+	idFile *file = OpenFileReadFlags( relativePath, FSFLAG_SEARCH_DIRS | FSFLAG_SEARCH_PAKS, NULL, allowCopyFiles, gamedir );
+	if ( file ) {
+		SlowLog_File( relativePath );
+	}
+	return file;
+	// End of Code Modification - Slow Frame Log
 }
 
 // Code Modification - KTX2 Textures

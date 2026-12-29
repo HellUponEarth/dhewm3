@@ -13,8 +13,8 @@
 
 	idVkWorkerThread
 
-	One thread that works through jobs in the order they come in, for work that may take longer than a frame
-	(simplifying a mesh, splitting it into clusters). idJobSystem is for work that is waited for within the frame.
+	One thread that works through jobs in the order they come in, and through those added as "later" when there are no
+	others, for work that may take longer than a frame (simplifying a mesh, splitting it into clusters). idJobSystem is for work that is waited for within the frame.
 
 	A job is made with new and belongs to the thread from Add() until Finished() hands it back. It owns copies of
 	all it reads, so the mesh may go away meanwhile. The work function must not use common, idStr or the frame memory.
@@ -29,10 +29,10 @@ public:
 
 							idVkWorkerThread( work_t work );
 
-	void					Add( type *job );			// the first one starts the thread
+	void					Add( type *job, bool later = false );	// the first one starts the thread
 	type *					Finished( void );			// NULL if none is, delete it after use
 	template< class match_t >
-	void					Cancel( match_t match );	// the first waiting job for which match( job ) is true
+	void					Cancel( match_t match );	// all waiting jobs for which match( job ) is true
 	void					Stop( void );				// throws all jobs away
 
 private:
@@ -40,6 +40,7 @@ private:
 	std::condition_variable	wake;
 	std::thread				thread;
 	std::deque<type *>		todo;
+	std::deque<type *>		later;
 	std::deque<type *>		done;
 	bool					quit;
 	work_t					work;
@@ -67,14 +68,15 @@ template< class type >
 void idVkWorkerThread<type>::Run( void ) {
 	std::unique_lock<std::mutex> guard( lock );
 	while ( true ) {
-		while ( !quit && todo.empty() ) {
+		while ( !quit && todo.empty() && later.empty() ) {
 			wake.wait( guard );
 		}
 		if ( quit ) {
 			return;
 		}
-		type *job = todo.front();
-		todo.pop_front();
+		std::deque<type *> &queue = todo.empty() ? later : todo;
+		type *job = queue.front();
+		queue.pop_front();
 		guard.unlock();
 		work( *job );
 		guard.lock();
@@ -88,10 +90,10 @@ idVkWorkerThread::Add
 ====================
 */
 template< class type >
-void idVkWorkerThread<type>::Add( type *job ) {
+void idVkWorkerThread<type>::Add( type *job, bool later ) {
 	{
 		std::lock_guard<std::mutex> guard( lock );
-		todo.push_back( job );
+		( later ? this->later : todo ).push_back( job );
 	}
 	if ( !thread.joinable() ) {
 		thread = std::thread( &idVkWorkerThread<type>::Run, this );
@@ -124,11 +126,13 @@ template< class type >
 template< class match_t >
 void idVkWorkerThread<type>::Cancel( match_t match ) {
 	std::lock_guard<std::mutex> guard( lock );
-	for ( size_t i = 0; i < todo.size(); i++ ) {
-		if ( match( *todo[i] ) ) {
-			delete todo[i];
-			todo.erase( todo.begin() + i );
-			return;
+	std::deque<type *> *queues[2] = { &todo, &later };
+	for ( int q = 0; q < 2; q++ ) {
+		for ( size_t i = queues[q]->size(); i-- > 0; ) {
+			if ( match( *( *queues[q] )[i] ) ) {
+				delete ( *queues[q] )[i];
+				queues[q]->erase( queues[q]->begin() + i );
+			}
 		}
 	}
 }
@@ -151,10 +155,14 @@ void idVkWorkerThread<type>::Stop( void ) {
 	for ( size_t i = 0; i < todo.size(); i++ ) {
 		delete todo[i];
 	}
+	for ( size_t i = 0; i < later.size(); i++ ) {
+		delete later[i];
+	}
 	for ( size_t i = 0; i < done.size(); i++ ) {
 		delete done[i];
 	}
 	todo.clear();
+	later.clear();
 	done.clear();
 	quit = false;
 }

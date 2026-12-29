@@ -119,6 +119,7 @@ inline void	VK_MemoryRequests( int &requests, double &ms, int &live ) { requests
 #endif
 
 void		SlowLog_Frame( void );					// once per frame, on the main thread
+void		SlowLog_File( const char *name );		// a file was opened; from any thread
 void		SlowLog_LevelStarts( void );			// a level is loaded, its first frame comes next
 
 #endif /* !__FRAMETIMES_H__ */

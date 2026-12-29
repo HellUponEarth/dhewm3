@@ -327,25 +327,6 @@ idSoundWaves::~idSoundWaves( void ) {
 
 /*
 ====================
-idSoundWaves::Free
-
-	The render world is about to lose all its entities or already has, so the view must not touch it any more
-====================
-*/
-void idSoundWaves::Free( void ) {
-	StopBake();
-	delete load;
-	load = NULL;
-	delete waves;
-	waves = NULL;
-	viewWorld = NULL;
-	viewDef = -1;
-	viewTime = -1;
-	memset( (void *)fronts, 0, sizeof( fronts ) );
-}
-
-/*
-====================
 idSoundWaves::FileName
 ====================
 */
@@ -411,6 +392,26 @@ private:
 	static int				ThreadMain( void *data );
 	void					Work( void );
 };
+
+/*
+====================
+idSoundWaves::Free
+
+	The render world is about to lose all its entities or already has, so the view must not touch it any more.
+	Defined after idSoundWaveLoad so that deleting a running loader waits for its thread and closes the file.
+====================
+*/
+void idSoundWaves::Free( void ) {
+	StopBake();
+	delete load;
+	load = NULL;
+	delete waves;
+	waves = NULL;
+	viewWorld = NULL;
+	viewDef = -1;
+	viewTime = -1;
+	memset( (void *)fronts, 0, sizeof( fronts ) );
+}
 
 /*
 ====================

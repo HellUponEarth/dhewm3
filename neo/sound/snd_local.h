@@ -81,6 +81,12 @@ If you have questions concerning this license or the applicable additional terms
   #define ALC_OUTPUT_LIMITER_SOFT                  0x199A
 #endif
 
+// Code Modification - Ray Traced Sound: older OpenAL Soft headers lack this effect slot property.
+#ifndef AL_EFFECTSLOT_TARGET_SOFT
+  #define AL_EFFECTSLOT_TARGET_SOFT                0x199C
+#endif
+// End of Code Modification - Ray Traced Sound
+
 #include "framework/UsercmdGen.h"
 #include "sound/efxlib.h"
 #include "sound/sound.h"
