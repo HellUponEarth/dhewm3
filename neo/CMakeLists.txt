@@ -1080,6 +1080,17 @@ set(src_imgui sys/sys_imgui.h)
 endif()
 
 
+# Code Modification - Breaking Glass and Bending Metal: compiled into both game libraries, each with its own headers
+set(src_game_shared
+	game_shared/BendDoor.cpp
+	game_shared/BendLattice.cpp
+	game_shared/GlassPane.cpp
+	game_shared/GlassSheet.cpp
+)
+
+add_globbed_headers(src_game_shared "game_shared")
+# End of Code Modification - Breaking Glass and Bending Metal
+
 set(src_game
 	game/AF.cpp
 	game/AFEntity.cpp
@@ -1178,6 +1189,7 @@ set(src_game
 )
 
 add_globbed_headers(src_game "game")
+list(APPEND src_game ${src_game_shared})	# Code Modification - Breaking Glass and Bending Metal
 
 set(src_d3xp
 	d3xp/AF.cpp
@@ -1279,6 +1291,7 @@ set(src_d3xp
 )
 
 add_globbed_headers(src_d3xp "d3xp")
+list(APPEND src_d3xp ${src_game_shared})	# Code Modification - Breaking Glass and Bending Metal
 
 set(src_debuggerServer
 	tools/debugger/DebuggerBreakpoint.h
@@ -1448,14 +1461,14 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_idlib})
 if(HARDLINK_GAME)
 	if(BASE)
 		set(src_core ${src_core} ${src_game})
-		set(game_includes "${CMAKE_SOURCE_DIR}/game")
+		set(game_includes "${CMAKE_SOURCE_DIR}/game" "${CMAKE_SOURCE_DIR}/game_shared")
 		if(D3XP)
 			message(WARNING "hardlinking the base game, d3xp will not be supported (disable BASE for D3XP support with HARDLINK_GAME)")
 		endif()
 		
 	elseif(D3XP)
 		set(src_core ${src_core} ${src_d3xp})
-		set(game_includes "${CMAKE_SOURCE_DIR}/d3xp")
+		set(game_includes "${CMAKE_SOURCE_DIR}/d3xp" "${CMAKE_SOURCE_DIR}/game_shared")
 	endif()
 endif()# HARDLINK_GAME
 
@@ -1674,7 +1687,7 @@ if(BASE AND NOT HARDLINK_GAME)
 	
 	set_target_properties(base PROPERTIES PREFIX "")
 	set_target_properties(base PROPERTIES COMPILE_DEFINITIONS "GAME_DLL")
-	target_include_directories(base PRIVATE "${CMAKE_SOURCE_DIR}/game")
+	target_include_directories(base PRIVATE "${CMAKE_SOURCE_DIR}/game" "${CMAKE_SOURCE_DIR}/game_shared")
 	set_target_properties(base PROPERTIES LINK_FLAGS "${ldflags}")
 	set_target_properties(base PROPERTIES INSTALL_NAME_DIR "@executable_path")
 	if (AROS)
@@ -1703,7 +1716,7 @@ if(D3XP AND NOT HARDLINK_GAME)
 	source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_d3xp})
 	set_target_properties(d3xp PROPERTIES PREFIX "")
 	set_target_properties(d3xp PROPERTIES COMPILE_DEFINITIONS "GAME_DLL;_D3XP;CTF")
-	target_include_directories(d3xp PRIVATE "${CMAKE_SOURCE_DIR}/d3xp")
+	target_include_directories(d3xp PRIVATE "${CMAKE_SOURCE_DIR}/d3xp" "${CMAKE_SOURCE_DIR}/game_shared")
 	set_target_properties(d3xp PROPERTIES LINK_FLAGS "${ldflags}")
 	set_target_properties(d3xp PROPERTIES INSTALL_NAME_DIR "@executable_path")
 	if (AROS)

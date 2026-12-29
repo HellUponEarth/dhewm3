@@ -16,7 +16,7 @@ static const float	BEND_POISSON		= 0.3f;
 static const float	BEND_DAMPING		= 6.0f;		// per second
 static const float	BEND_MAX_LASTING	= 0.6f;		// beyond that the tetrahedra would fold over
 static const float	PUSH_STIFFNESS		= 4.0e5f;
-static const float	ATTACH_STIFFNESS	= 1.5e4f;
+static const float	ATTACH_STIFFNESS	= 5.0e4f;
 static const int	MAX_SOLVER_STEPS	= 48;
 static const float	SOLVER_PRECISION	= 1e-3f;
 

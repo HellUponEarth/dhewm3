@@ -10,6 +10,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifndef __BENDLATTICE_H__
 #define __BENDLATTICE_H__
 
+#include "idlib/math/Quat.h"
+
 /*
 ===============================================================================
 

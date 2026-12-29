@@ -23,7 +23,7 @@ static const double	FRAME_GRIP			= 4.0e7;	// spring that holds the rim, per unit
 static const double	FRAME_CLAMP			= 6.0e7;	// and how much it resists tilting: this leaves jagged glass in the frame
 
 static const int	MAX_SHEET_VERTS		= 420;
-static const int	MAX_CRACK_STEPS		= 28;
+static const int	MAX_CRACK_STEPS		= 44;
 static const int	MAX_CRACKS_PER_STEP	= 14;
 static const float	HIT_EDGE_SIZE		= 2.2f;		// triangles right at the hit
 static const float	HIT_EDGE_GROWTH		= 0.24f;	// and how much larger they get per unit of distance
@@ -515,11 +515,12 @@ void idGlassSheet::SetCracked( const int tri, const int edge ) {
 ====================
 idGlassSheet::Punch
 
-	Right under a bullet the glass is ground to grains
+	Right under a bullet the glass is ground to grains, and cracks start from there
 ====================
 */
 void idGlassSheet::Punch( void ) {
 	const float radiusSqr = Square( hitRadius );
+	idList<int> ground;		// vertexes of the grains
 	for ( int i = 0; i < tris.Num(); i++ ) {
 		if ( tris[i].gone ) {
 			continue;
@@ -528,7 +529,33 @@ void idGlassSheet::Punch( void ) {
 		if ( ( center - hitPoint ).LengthSqr() < radiusSqr ) {
 			for ( int j = 0; j < 3; j++ ) {
 				SetCracked( i, j );
+				ground.AddUnique( tris[i].v[j] );
 			}
+		}
+	}
+
+	// the shock leaves short cracks all around, and the ones that point the right way run on
+	const int count = ( ground.Num() > 0 ) ? 6 + random.RandomInt( 4 ) : 0;
+	const float start = random.RandomFloat() * idMath::TWO_PI;
+	for ( int i = 0; i < count; i++ ) {
+		const float angle = start + idMath::TWO_PI * ( i + 0.4f * random.CRandomFloat() ) / count;
+		const idVec2 dir( idMath::Cos( angle ), idMath::Sin( angle ) );
+		int vert = ground[0];
+		for ( int j = 1; j < ground.Num(); j++ ) {
+			if ( ( verts[ground[j]].xy - verts[vert].xy ) * dir > 0.0f ) {
+				vert = ground[j];
+			}
+		}
+		for ( int length = 1 + random.RandomInt( 3 ); length > 0 && vert >= 0; length-- ) {
+			FindClasses();
+			int next = -1;
+			for ( int j = 0; j < tris.Num() * 3 && next < 0; j++ ) {
+				// every corner that the cracks have cut off from the others at this vertex is a class of its own
+				if ( tris[j / 3].v[j % 3] == vert && cornerClass[j] == j && !tris[j / 3].gone ) {
+					next = CrackFrom( j, dir, true );
+				}
+			}
+			vert = next;
 		}
 	}
 }

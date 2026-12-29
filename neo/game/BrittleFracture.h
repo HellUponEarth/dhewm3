@@ -56,6 +56,8 @@ typedef struct shard_s {
 } shard_t;
 
 
+class idGlassPane;	// Code Modification - Breaking Glass
+
 class idBrittleFracture : public idEntity {
 
 public:
@@ -110,6 +112,16 @@ private:
 	idBounds					bounds;
 	bool						disableFracture;
 
+	// Code Modification - Breaking Glass: takes over once the glass is broken, NULL = the shards above
+	idGlassPane *				glass;
+	int							blowTime;		// last blow against glass that still held
+	idVec3						blowPoint;
+	idVec3						blowImpulse;
+
+	bool						StartGlass( void );
+	void						SwapShardsForGlass( void );
+	// End of Code Modification - Breaking Glass
+
 	// for rendering
 	mutable int					lastRenderEntityUpdate;
 	mutable bool				changed;
@@ -120,7 +132,7 @@ private:
 	void						AddShard( idClipModel *clipModel, idFixedWinding &w );
 	void						RemoveShard( int index );
 	void						DropShard( shard_t *shard, const idVec3 &point, const idVec3 &dir, const float impulse, const int time );
-	void						Shatter( const idVec3 &point, const idVec3 &impulse, const int time );
+	void						Shatter( const idVec3 &point, const idVec3 &impulse, const int time, idEntity *pusher = NULL );	// Code Modification - Breaking Glass: who pushed
 	void						DropFloatingIslands( const idVec3 &point, const idVec3 &impulse, const int time );
 	void						Break( void );
 	void						Fracture_r( idFixedWinding &w );
