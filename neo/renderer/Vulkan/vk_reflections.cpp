@@ -166,6 +166,11 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_Refl_Common
+====================
+*/
 static void VK_Refl_Common( nvrhi::BindingSetDesc &d, bool scene ) {
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkrf.in.lightingConstants ) );
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 2, vkrf.constants ) );
@@ -176,16 +181,31 @@ static void VK_Refl_Common( nvrhi::BindingSetDesc &d, bool scene ) {
 	VK_AddSamplers( d );
 }
 
+/*
+====================
+VK_Refl_Mip
+====================
+*/
 static nvrhi::TextureSubresourceSet VK_Refl_Mip( int mip ) {
 	return nvrhi::TextureSubresourceSet( mip, 1, 0, nvrhi::TextureSubresourceSet::AllArraySlices );
 }
 
+/*
+====================
+VK_Refl_FillProbeTrace
+====================
+*/
 static void VK_Refl_FillProbeTrace( nvrhi::BindingSetDesc &d, int ) {
 	VK_Refl_Common( d, true );
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 10, vkrf.probeCubes, nvrhi::Format::UNKNOWN, VK_Refl_Mip( 0 ), nvrhi::TextureDimension::Texture2DArray ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 11, vkrf.captureCounter ) );
 }
 
+/*
+====================
+VK_Refl_FillProbeFilter
+====================
+*/
 static void VK_Refl_FillProbeFilter( nvrhi::BindingSetDesc &d, int mip ) {
 	// the constants of this mip replace the shared ones
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkrf.in.lightingConstants ) );
@@ -195,6 +215,11 @@ static void VK_Refl_FillProbeFilter( nvrhi::BindingSetDesc &d, int mip ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 10, vkrf.probeCubes, nvrhi::Format::UNKNOWN, VK_Refl_Mip( mip ), nvrhi::TextureDimension::Texture2DArray ) );
 }
 
+/*
+====================
+VK_Refl_FillProbeAverage
+====================
+*/
 static void VK_Refl_FillProbeAverage( nvrhi::BindingSetDesc &d, int ) {
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkrf.in.lightingConstants ) );
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 2, vkrf.constants ) );
@@ -203,6 +228,11 @@ static void VK_Refl_FillProbeAverage( nvrhi::BindingSetDesc &d, int ) {
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 10, vkrf.probeInfos ) );
 }
 
+/*
+====================
+VK_Refl_GBufferItems
+====================
+*/
 static void VK_Refl_GBufferItems( nvrhi::BindingSetDesc &d ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
@@ -212,6 +242,11 @@ static void VK_Refl_GBufferItems( nvrhi::BindingSetDesc &d ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 7, VK_Material_GBuffer( VK_GBUFFER_PARAMS ) ) );
 }
 
+/*
+====================
+VK_Refl_FillTrace
+====================
+*/
 static void VK_Refl_FillTrace( nvrhi::BindingSetDesc &d, int ) {
 	VK_Refl_Common( d, true );
 	VK_Refl_GBufferItems( d );
@@ -225,6 +260,11 @@ static void VK_Refl_FillTrace( nvrhi::BindingSetDesc &d, int ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, vkrf.guide ) );
 }
 
+/*
+====================
+VK_Refl_FillResolve
+====================
+*/
 static void VK_Refl_FillResolve( nvrhi::BindingSetDesc &d, int ) {
 	VK_Refl_Common( d, false );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 18, VK_Material_GBuffer( VK_GBUFFER_MOTION ) ) );
@@ -237,6 +277,11 @@ static void VK_Refl_FillResolve( nvrhi::BindingSetDesc &d, int ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 15, vkrf.count ) );
 }
 
+/*
+====================
+VK_Refl_FillApply
+====================
+*/
 static void VK_Refl_FillApply( nvrhi::BindingSetDesc &d, int ) {
 	VK_Refl_Common( d, false );
 	VK_Refl_GBufferItems( d );
@@ -246,7 +291,13 @@ static void VK_Refl_FillApply( nvrhi::BindingSetDesc &d, int ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkrf.in.litImage ) );
 }
 
-// a pass's set for this frame's resources, made again only when one of them changed
+/*
+====================
+VK_Refl_Set
+
+	a pass's set for this frame's resources, made again only when one of them changed
+====================
+*/
 static nvrhi::IBindingSet *VK_Refl_Set( int index, int variant ) {
 	vkReflPass_t &pass = vkrf.passes[index];
 	nvrhi::BindingSetDesc desc;
@@ -254,6 +305,11 @@ static nvrhi::IBindingSet *VK_Refl_Set( int index, int variant ) {
 	return VK_KeepSet( pass.sets[variant], pass.setDescs[variant], desc, pass.layout );
 }
 
+/*
+====================
+VK_Refl_ForgetSets
+====================
+*/
 static void VK_Refl_ForgetSets( void ) {
 	for ( int p = 0; p < RFP_COUNT; p++ ) {
 		for ( int i = 0; i < VK_REFL_MAX_MIPS; i++ ) {
@@ -273,6 +329,11 @@ static void VK_Refl_ForgetSets( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Refl_SetupPass
+====================
+*/
 static void VK_Refl_SetupPass( int index, const char *shader, vkReflFill_t fill, bool bindless ) {
 	vkReflPass_t &pass = vkrf.passes[index];
 	pass.shader = shader;
@@ -292,6 +353,11 @@ static void VK_Refl_SetupPass( int index, const char *shader, vkReflFill_t fill,
 	pass.pipeline = VK_CreateComputePipeline( cs, pass.layout, bindless );
 }
 
+/*
+====================
+VK_Reflections_Init
+====================
+*/
 void VK_Reflections_Init( void ) {
 	vkrf.initialized = false;
 	vkrf.probeSize = vkrf.probeMips = 0;
@@ -325,6 +391,11 @@ void VK_Reflections_Init( void ) {
 	vkrf.initialized = true;
 }
 
+/*
+====================
+VK_Reflections_Shutdown
+====================
+*/
 void VK_Reflections_Shutdown( void ) {
 	vkrf.initialized = false;
 	// the last view's inputs are raw pointers to resources of other modules,
@@ -358,6 +429,11 @@ void VK_Reflections_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Refl_EnsureProbes
+====================
+*/
 static void VK_Refl_EnsureProbes( void ) {
 	int size = r_vkReflProbeSize.GetInteger();
 	size = size >= 128 ? 128 : size >= 64 ? 64 : size >= 32 ? 32 : 16;
@@ -390,6 +466,11 @@ static void VK_Refl_EnsureProbes( void ) {
 	memset( vkrf.slotCaptured, 0, sizeof( vkrf.slotCaptured ) );
 }
 
+/*
+====================
+VK_Refl_EnsureTargets
+====================
+*/
 static void VK_Refl_EnsureTargets( void ) {
 	const int scale = idMath::ClampInt( 1, 4, r_vkReflResolution.GetInteger() );
 	const int width = ( vkr.width + scale - 1 ) / scale;
@@ -418,6 +499,11 @@ static void VK_Refl_EnsureTargets( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Refl_Slot
+====================
+*/
 static int VK_Refl_Slot( const int cell[3] ) {
 	int m[3];
 	for ( int a = 0; a < 3; a++ ) {
@@ -426,7 +512,13 @@ static int VK_Refl_Slot( const int cell[3] ) {
 	return m[0] + VK_REFL_DIMS[0] * ( m[1] + VK_REFL_DIMS[1] * m[2] );
 }
 
-// the grid around the camera and the probe to capture this frame (-1: none)
+/*
+====================
+VK_Refl_ScheduleProbes
+
+	the grid around the camera and the probe to capture this frame (-1: none)
+====================
+*/
 static int VK_Refl_ScheduleProbes( const idVec3 &viewOrigin, float spacing, int origin[3], int captureCell[3] ) {
 	int camera[3];
 	for ( int a = 0; a < 3; a++ ) {
@@ -482,6 +574,11 @@ typedef struct {
 
 static vkReflFrameSets_t vkrfSets;
 
+/*
+====================
+VK_Refl_Dispatch
+====================
+*/
 static void VK_Refl_Dispatch( nvrhi::ICommandList *cmd, int pass, nvrhi::IBindingSet *set, uint32_t x, uint32_t y, uint32_t z ) {
 	nvrhi::ComputeState state;
 	state.pipeline = vkrf.passes[pass].pipeline;
@@ -493,6 +590,11 @@ static void VK_Refl_Dispatch( nvrhi::ICommandList *cmd, int pass, nvrhi::IBindin
 	cmd->dispatch( x, y, z );
 }
 
+/*
+====================
+VK_Refl_ProbePass
+====================
+*/
 static void VK_Refl_ProbePass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkrf.constants, &vkrf.frameConstants, sizeof( vkrf.frameConstants ) );
 	if ( vkrf.clearProbes ) {
@@ -513,6 +615,11 @@ static void VK_Refl_ProbePass( nvrhi::ICommandList *cmd, void * ) {
 	VK_Refl_Dispatch( cmd, RFP_PROBE_AVERAGE, vkrfSets.sets[RFP_PROBE_AVERAGE], 1, 1, 1 );
 }
 
+/*
+====================
+VK_Refl_ViewPass
+====================
+*/
 static void VK_Refl_ViewPass( nvrhi::ICommandList *cmd, void * ) {
 	// the probe pass writes the same constants first when it runs (same queue, earlier)
 	cmd->writeBuffer( vkrf.constants, &vkrf.frameConstants, sizeof( vkrf.frameConstants ) );
@@ -532,6 +639,11 @@ static void VK_Refl_ViewPass( nvrhi::ICommandList *cmd, void * ) {
 	}
 }
 
+/*
+====================
+VK_Reflections_AddPasses
+====================
+*/
 int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t &in ) {
 	// see VK_GI_SwapHistories()
 	if ( vkrf.swapPending ) {
@@ -672,7 +784,13 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 	return pass;
 }
 
-// rays that leave the collected surroundings fall back to the probes
+/*
+====================
+VK_Reflections_ProbeItems
+
+	rays that leave the collected surroundings fall back to the probes
+====================
+*/
 bool VK_Reflections_ProbeItems( nvrhi::BindingSetDesc &d ) {
 	if ( vkrf.initialized ) {
 		VK_Refl_EnsureProbes();

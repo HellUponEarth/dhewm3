@@ -25,6 +25,11 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 namespace vkbc {
 
+/*
+====================
+Pack565
+====================
+*/
 inline uint32_t Pack565( const float c[3] ) {
 	const float r = c[0] < 0.0f ? 0.0f : ( c[0] > 1.0f ? 1.0f : c[0] );
 	const float g = c[1] < 0.0f ? 0.0f : ( c[1] > 1.0f ? 1.0f : c[1] );
@@ -32,13 +37,24 @@ inline uint32_t Pack565( const float c[3] ) {
 	return ( (uint32_t)( r * 31.0f + 0.5f ) << 11 ) | ( (uint32_t)( g * 63.0f + 0.5f ) << 5 ) | (uint32_t)( b * 31.0f + 0.5f );
 }
 
+/*
+====================
+Unpack565
+====================
+*/
 inline void Unpack565( uint32_t v, float c[3] ) {
 	c[0] = (float)( ( v >> 11 ) & 31u ) / 31.0f;
 	c[1] = (float)( ( v >> 5 ) & 63u ) / 63.0f;
 	c[2] = (float)( v & 31u ) / 31.0f;
 }
 
-// texels: 16 RGB in 0..1; out: endpoints word, indices
+/*
+====================
+EncodeColor
+
+	texels: 16 RGB in 0..1; out: endpoints word, indices
+====================
+*/
 inline void EncodeColor( const float texels[16][3], uint32_t out[2] ) {
 	float lo[3], hi[3], mean[3] = { 0.0f, 0.0f, 0.0f };
 	for ( int c = 0; c < 3; c++ ) {
@@ -106,6 +122,11 @@ inline void EncodeColor( const float texels[16][3], uint32_t out[2] ) {
 	out[1] = indices;
 }
 
+/*
+====================
+EncodeAlpha
+====================
+*/
 inline void EncodeAlpha( const float alphas[16], uint32_t out[2] ) {
 	float lo = alphas[0], hi = alphas[0];
 	for ( int i = 0; i < 16; i++ ) {
@@ -128,7 +149,13 @@ inline void EncodeAlpha( const float alphas[16], uint32_t out[2] ) {
 	out[1] = (uint32_t)( bits >> 32 );
 }
 
-// a whole level: rgba (w * h * 4 bytes) into BC1 (8 bytes per block) or BC3 (16 bytes per block) blocks
+/*
+====================
+EncodeLevel
+
+	a whole level: rgba (w * h * 4 bytes) into BC1 (8 bytes per block) or BC3 (16 bytes per block) blocks
+====================
+*/
 inline void EncodeLevel( const uint8_t *rgba, int w, int h, bool bc3, uint8_t *blocks ) {
 	const int bw = ( w + 3 ) / 4, bh = ( h + 3 ) / 4;
 	for ( int by = 0; by < bh; by++ ) {
@@ -162,7 +189,13 @@ inline void EncodeLevel( const uint8_t *rgba, int w, int h, bool bc3, uint8_t *b
 // by least squares over the chosen palette indices and keeps whichever endpoints give the smaller error.
 // Endpoints of a block are fitted in the 0..1 range of each channel.
 
-// palette indices (2 bits per texel) and the summed squared error for the endpoints c0 > c1 (565)
+/*
+====================
+ColorIndices
+
+	palette indices (2 bits per texel) and the summed squared error for the endpoints c0 > c1 (565)
+====================
+*/
 inline float ColorIndices( const float texels[16][3], uint32_t c0, uint32_t c1, uint32_t &indices ) {
 	indices = 0;
 	float e0[3], e1[3], palette[4][3];
@@ -205,6 +238,11 @@ inline float ColorIndices( const float texels[16][3], uint32_t c0, uint32_t c1, 
 	return err;
 }
 
+/*
+====================
+EncodeColorRefined
+====================
+*/
 inline void EncodeColorRefined( const float texels[16][3], uint32_t out[2] ) {
 	uint32_t first[2];
 	EncodeColor( texels, first );
@@ -257,8 +295,14 @@ inline void EncodeColorRefined( const float texels[16][3], uint32_t out[2] ) {
 	}
 }
 
-// block rows [rowBegin, rowEnd) of a level, with the refined color encoder (the image cache splits a level's
-// rows over worker threads)
+/*
+====================
+EncodeRowsRefined
+
+	block rows [rowBegin, rowEnd) of a level, with the refined color encoder (the image cache splits a level's
+	rows over worker threads)
+====================
+*/
 inline void EncodeRowsRefined( const uint8_t *rgba, int w, int h, bool bc3, uint8_t *blocks, int rowBegin, int rowEnd ) {
 	const int bw = ( w + 3 ) / 4;
 	for ( int by = rowBegin; by < rowEnd; by++ ) {

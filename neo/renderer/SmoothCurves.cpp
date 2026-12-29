@@ -57,10 +57,20 @@ struct curveSurface_t {
 
 typedef unsigned long long edgeKey_t;
 
+/*
+====================
+EdgeKey
+====================
+*/
 edgeKey_t EdgeKey( int a, int b ) {
 	return ( (edgeKey_t)(unsigned int)Min( a, b ) << 32 ) | (unsigned int)Max( a, b );
 }
 
+/*
+====================
+PlaceKey
+====================
+*/
 edgeKey_t PlaceKey( const idVec3 &p, int dx, int dy, int dz ) {
 	// cells of 1/16 unit, the compiler's own snapping is finer. Levels span +-128k units, which fits in 21 bits after wrapping.
 	const edgeKey_t x = (edgeKey_t)( (long long)floorf( p.x * 16.0f ) + dx ) & 0x1fffff;
@@ -252,7 +262,13 @@ private:
 	}
 };
 
-// texture coordinates of a point in the plane of a triangle
+/*
+====================
+PlaneST
+
+	texture coordinates of a point in the plane of a triangle
+====================
+*/
 bool PlaneST( const idDrawVert &a, const idDrawVert &b, const idDrawVert &c, const idVec3 &p, idVec2 &st ) {
 	const idVec3 e1 = b.xyz - a.xyz, e2 = c.xyz - a.xyz, d = p - a.xyz;
 	const float g11 = e1 * e1, g12 = e1 * e2, g22 = e2 * e2, det = g11 * g22 - g12 * g12;
@@ -264,6 +280,11 @@ bool PlaneST( const idDrawVert &a, const idDrawVert &b, const idDrawVert &c, con
 	return true;
 }
 
+/*
+====================
+SplitSurface
+====================
+*/
 void SplitSurface( const idCurveSmoother &smoother, curveSurface_t &surf ) {
 	std::unordered_map<edgeKey_t, int> done;	// curved edge -> its new vertex
 	std::vector<glIndex_t> finer;
@@ -333,7 +354,13 @@ void SplitSurface( const idCurveSmoother &smoother, curveSurface_t &surf ) {
 	}
 }
 
-// most brush models are boxes, find that out before anything is copied
+/*
+====================
+HasCurves
+
+	most brush models are boxes, find that out before anything is copied
+====================
+*/
 bool HasCurves( const srfTriangles_t *tri ) {
 	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
 		const idDrawVert &a = tri->verts[tri->indexes[i]], &b = tri->verts[tri->indexes[i + 1]], &c = tri->verts[tri->indexes[i + 2]];
@@ -346,6 +373,11 @@ bool HasCurves( const srfTriangles_t *tri ) {
 
 }	// namespace
 
+/*
+====================
+R_SmoothCurves
+====================
+*/
 void R_SmoothCurves( idRenderModel *model ) {
 	const int levels = r_smoothCurves.GetInteger();
 	if ( levels <= 0 ) {

@@ -50,6 +50,11 @@ static struct {
 	nvrhi::Format					pipelineFormat;
 } vki;
 
+/*
+====================
+VK_ImGui_CreateObjects
+====================
+*/
 static bool VK_ImGui_CreateObjects( nvrhi::IFramebuffer *fb ) {
 	nvrhi::IDevice *device = vkr.device;
 	if ( !vki.vs ) {
@@ -100,10 +105,20 @@ static bool VK_ImGui_CreateObjects( nvrhi::IFramebuffer *fb ) {
 	return vki.pipeline != NULL;
 }
 
+/*
+====================
+VK_ImGui_RenderDrawData
+====================
+*/
 void VK_ImGui_RenderDrawData( ImDrawData *drawData ) {
 	vki.drawData = drawData;
 }
 
+/*
+====================
+VK_ImGui_Draw
+====================
+*/
 void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width, int height ) {
 	ImDrawData *dd = vki.drawData;
 	vki.drawData = NULL;
@@ -191,6 +206,11 @@ void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width
 	}
 }
 
+/*
+====================
+VK_ImGui_Shutdown
+====================
+*/
 void VK_ImGui_Shutdown( void ) {
 	vki.drawData = NULL;
 	vki.pipeline = nullptr;

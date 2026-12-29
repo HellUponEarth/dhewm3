@@ -49,12 +49,22 @@ static const int	GUN_PER_FRAME		= 3;
 
 idBloodTracks	bloodTracks;
 
+/*
+====================
+idBloodTracks::idBloodTracks
+====================
+*/
 idBloodTracks::idBloodTracks( void ) {
 	checked = available = false;
 	rnd.SetSeed( 0xb007 );
 	Clear();
 }
 
+/*
+====================
+idBloodTracks::Clear
+====================
+*/
 void idBloodTracks::Clear( void ) {
 	checked = false;
 	blood.Clear();
@@ -70,6 +80,11 @@ void idBloodTracks::Clear( void ) {
 	gun = NULL;
 }
 
+/*
+====================
+idBloodTracks::Enabled
+====================
+*/
 bool idBloodTracks::Enabled( void ) {
 	if ( !idGoreManager::Enabled() || !gameRenderWorld ) {
 		return false;
@@ -85,6 +100,11 @@ bool idBloodTracks::Enabled( void ) {
 	return available;
 }
 
+/*
+====================
+idBloodTracks::Precache
+====================
+*/
 void idBloodTracks::Precache( bloodKind_t kind ) const {
 	if ( g_bloodTracks.GetInteger() <= 0 ) {
 		return;
@@ -99,6 +119,11 @@ void idBloodTracks::Precache( bloodKind_t kind ) const {
 	}
 }
 
+/*
+====================
+idBloodTracks::Material
+====================
+*/
 const idMaterial *idBloodTracks::Material( const char *name, bloodKind_t kind ) const {
 	return declManager->FindMaterial( va( "d3remaster/gore/%stracks/%s", kind == BLOOD_GREEN ? "green/" : "", name ), false );
 }
@@ -111,10 +136,20 @@ const idMaterial *idBloodTracks::Material( const char *name, bloodKind_t kind ) 
 ===============================================================================
 */
 
+/*
+====================
+BloodSquare
+====================
+*/
 static int BloodSquare( const idHashIndex &hash, int x, int y ) {
 	return hash.GenerateKey( (int)( ( (unsigned int)x * 73856093u ) >> 8 ), (int)( ( (unsigned int)y * 19349663u ) >> 8 ) );
 }
 
+/*
+====================
+idBloodTracks::AddBlood
+====================
+*/
 void idBloodTracks::AddBlood( const idVec3 &pos, float radius, float strength, bloodKind_t kind ) {
 	if ( g_bloodTracks.GetInteger() <= 0 || !Enabled() ) {
 		return;
@@ -140,6 +175,11 @@ void idBloodTracks::AddBlood( const idVec3 &pos, float radius, float strength, b
 	bloodHash.Add( BloodSquare( bloodHash, (int)idMath::Floor( pos.x / BLOOD_SQUARE ), (int)idMath::Floor( pos.y / BLOOD_SQUARE ) ), index );
 }
 
+/*
+====================
+idBloodTracks::BloodAt
+====================
+*/
 float idBloodTracks::BloodAt( const idVec3 &pos, float radius, bloodKind_t &kind ) const {
 	if ( blood.Num() == 0 ) {
 		return 0.0f;
@@ -184,7 +224,13 @@ float idBloodTracks::BloodAt( const idVec3 &pos, float radius, bloodKind_t &kind
 ===============================================================================
 */
 
-// Gratings are not solid, the clip brush on them is what one walks on
+/*
+====================
+idBloodTracks::FindFloor
+
+	Gratings are not solid, the clip brush on them is what one walks on
+====================
+*/
 bool idBloodTracks::FindFloor( const idVec3 &pos, const idEntity *ignore, trace_t &tr ) const {
 	if ( !gameLocal.clip.TracePoint( tr, pos + idVec3( 0.0f, 0.0f, 10.0f ), pos - idVec3( 0.0f, 0.0f, 14.0f ), CONTENTS_SOLID | CONTENTS_PLAYERCLIP, ignore ) ) {
 		return false;
@@ -197,11 +243,11 @@ bool idBloodTracks::FindFloor( const idVec3 &pos, const idEntity *ignore, trace_
 }
 
 /*
-================
+====================
 idBloodTracks::Project
 
-The top of the picture points ahead. idGameLocal::ProjectDecal only knows squares that are turned at random.
-================
+	The top of the picture points ahead. idGameLocal::ProjectDecal only knows squares that are turned at random.
+====================
 */
 void idBloodTracks::Project( const idMaterial *material, const idVec3 &pos, const idVec3 &normal, const idVec3 &ahead, float length, float width, bool mirrored ) {
 	static const float corners[4][2] = { { 1.0f, 1.0f }, { 0.0f, 1.0f }, { 0.0f, 0.0f }, { 1.0f, 0.0f } };
@@ -230,6 +276,11 @@ void idBloodTracks::Project( const idMaterial *material, const idVec3 &pos, cons
 	gameRenderWorld->ProjectDecalOntoWorld( winding, origin, true, depth * 0.5f, material, gameLocal.time );
 }
 
+/*
+====================
+idBloodTracks::IsDragging
+====================
+*/
 bool idBloodTracks::IsDragging( const idEntity *ent ) const {
 	const int spawnId = gameLocal.GetSpawnId( ent );
 	for ( int i = 0; i < drags.Num(); i++ ) {
@@ -240,6 +291,11 @@ bool idBloodTracks::IsDragging( const idEntity *ent ) const {
 	return false;
 }
 
+/*
+====================
+idBloodTracks::Drag
+====================
+*/
 void idBloodTracks::Drag( const idEntity *ent, int part, const idVec3 &point, float width, bool bleeds ) {
 	if ( !ent || g_bloodTracks.GetInteger() <= 0 || !Enabled() ) {
 		return;
@@ -311,6 +367,11 @@ void idBloodTracks::Drag( const idEntity *ent, int part, const idVec3 &point, fl
 ===============================================================================
 */
 
+/*
+====================
+idBloodTracks::InitWalker
+====================
+*/
 void idBloodTracks::InitWalker( walker_t &walker, idActor *actor ) {
 	walker.actor = actor;
 	walker.numFeet = 0;
@@ -364,11 +425,11 @@ void idBloodTracks::InitWalker( walker_t &walker, idActor *actor ) {
 }
 
 /*
-================
+====================
 idBloodTracks::Step
 
-A foot comes down at pos
-================
+	A foot comes down at pos
+====================
 */
 void idBloodTracks::Step( walker_t &walker, int index, const idVec3 &pos ) {
 	idActor *actor = walker.actor.GetEntity();
@@ -406,11 +467,11 @@ void idBloodTracks::Step( walker_t &walker, int index, const idVec3 &pos ) {
 }
 
 /*
-================
+====================
 idBloodTracks::Walk
 
-Returns false when there is nothing left to do for this one
-================
+	Returns false when there is nothing left to do for this one
+====================
 */
 bool idBloodTracks::Walk( walker_t &walker ) {
 	idActor *actor = walker.actor.GetEntity();
@@ -493,11 +554,11 @@ bool idBloodTracks::Walk( walker_t &walker ) {
 }
 
 /*
-================
+====================
 idBloodTracks::FindWalkers
 
-Who came to blood. Looks at a quarter of them per frame: nobody crosses a pool in less.
-================
+	Who came to blood. Looks at a quarter of them per frame: nobody crosses a pool in less.
+====================
 */
 void idBloodTracks::FindWalkers( void ) {
 	for ( idEntity *ent = gameLocal.activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
@@ -529,6 +590,11 @@ void idBloodTracks::FindWalkers( void ) {
 ===============================================================================
 */
 
+/*
+====================
+idBloodTracks::Splash
+====================
+*/
 void idBloodTracks::Splash( const idVec3 &origin, float amount, bloodKind_t kind ) {
 	const float scale = g_bloodOnGun.GetFloat();
 	const idPlayer *player = gameLocal.GetLocalPlayer();
@@ -550,7 +616,13 @@ void idBloodTracks::Splash( const idVec3 &origin, float amount, bloodKind_t kind
 	}
 }
 
-// from a splash in the space of its joint to the model as it is posed now
+/*
+====================
+idBloodTracks::DrawSplash
+
+	from a splash in the space of its joint to the model as it is posed now
+====================
+*/
 void idBloodTracks::DrawSplash( const splash_t &splash, const renderEntity_t *re ) const {
 	if ( splash.joint >= re->numJoints ) {
 		return;
@@ -573,12 +645,12 @@ void idBloodTracks::DrawSplash( const splash_t &splash, const renderEntity_t *re
 }
 
 /*
-================
+====================
 idBloodTracks::PlaceSplash
 
-The place is looked for from the player's eyes, so that every splash is one the player can see. Blood that only hit the
-far side of the gun would be true to life and wasted.
-================
+	The place is looked for from the player's eyes, so that every splash is one the player can see. Blood that only hit the
+	far side of the gun would be true to life and wasted.
+====================
 */
 bool idBloodTracks::PlaceSplash( idWeapon *weapon ) {
 	const idPlayer *player = gameLocal.GetLocalPlayer();
@@ -622,6 +694,11 @@ bool idBloodTracks::PlaceSplash( idWeapon *weapon ) {
 	return true;
 }
 
+/*
+====================
+idBloodTracks::ThinkGun
+====================
+*/
 void idBloodTracks::ThinkGun( void ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	idWeapon *weapon = player ? player->weapon.GetEntity() : NULL;
@@ -662,6 +739,11 @@ void idBloodTracks::ThinkGun( void ) {
 	}
 }
 
+/*
+====================
+idBloodTracks::Think
+====================
+*/
 void idBloodTracks::Think( void ) {
 	if ( gameLocal.isMultiplayer || !Enabled() ) {
 		return;

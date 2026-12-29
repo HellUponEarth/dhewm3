@@ -70,6 +70,11 @@ typedef SDL_cond		sdlCond_t;
 #define SDL_COND_SIGNAL		SDL_CondSignal
 #endif
 
+/*
+====================
+Sdl_CreateThread
+====================
+*/
 inline SDL_Thread *Sdl_CreateThread( int ( SDLCALL *func )( void * ), const char *name, void *data, size_t stackSize ) {
 #if SDL_VERSION_ATLEAST( 3, 0, 0 )
 	SDL_PropertiesID props = SDL_CreateProperties();

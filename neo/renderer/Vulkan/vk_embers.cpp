@@ -48,6 +48,11 @@ idCVar r_vkEmbers( "r_vkEmbers", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, 
 static idCVar r_vkQuake4Embers( "r_vkQuake4Embers", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"allow r_vkEmbers in Quake 4 too" );
 
+/*
+====================
+VK_Embers_Enabled
+====================
+*/
 static bool VK_Embers_Enabled( void ) {
 	return r_vkEmbers.GetBool() && ( r_vkQuake4Embers.GetBool() || !Com_IsQuake4() );
 }
@@ -137,8 +142,14 @@ static struct {
 	uint32_t						drawCount;
 } vke;
 
-// a capsule 1 wide and 4 long (round ends in the first and last eighth of t), hot white in the middle; the
-// GPU embers and sparks draw their streaks with it (glow_quad.glsl)
+/*
+====================
+VK_GlowCapsuleImage
+
+	a capsule 1 wide and 4 long (round ends in the first and last eighth of t), hot white in the middle; the
+	GPU embers and sparks draw their streaks with it (glow_quad.glsl)
+====================
+*/
 static void VK_GlowCapsuleImage( idImage *image ) {
 	const int width = 16, height = 64;
 	static byte data[height][width][4];
@@ -157,6 +168,11 @@ static void VK_GlowCapsuleImage( idImage *image ) {
 	image->GenerateImage( (byte *)data, width, height, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
 }
 
+/*
+====================
+VK_GlowCapsule
+====================
+*/
 idImage *VK_GlowCapsule( void ) {
 	static idImage *image = NULL;
 	if ( !image ) {
@@ -174,6 +190,11 @@ idImage *VK_GlowCapsule( void ) {
 // 1 / EMBER_CORE so r_vkEmberWidth stays the size of the core.
 static const float EMBER_CORE = 0.3f;
 
+/*
+====================
+VK_EmberGlowImage
+====================
+*/
 static void VK_EmberGlowImage( idImage *image ) {
 	const int width = 32, height = 128;
 	static byte data[height][width][4];
@@ -203,6 +224,11 @@ static void VK_EmberGlowImage( idImage *image ) {
 	image->GenerateImage( (byte *)data, width, height, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
 }
 
+/*
+====================
+VK_EmberGlow
+====================
+*/
 static idImage *VK_EmberGlow( void ) {
 	static idImage *image = NULL;
 	if ( !image ) {
@@ -211,6 +237,11 @@ static idImage *VK_EmberGlow( void ) {
 	return image;
 }
 
+/*
+====================
+VK_Embers_Init
+====================
+*/
 void VK_Embers_Init( void ) {
 	vke.initialized = false;
 	vke.capacity = 0;
@@ -236,6 +267,11 @@ void VK_Embers_Init( void ) {
 	vke.initialized = vke.constants != nullptr;
 }
 
+/*
+====================
+VK_Embers_Shutdown
+====================
+*/
 void VK_Embers_Shutdown( void ) {
 	vke.initialized = false;
 	vke.set = nullptr;
@@ -249,8 +285,14 @@ void VK_Embers_Shutdown( void ) {
 	vke.drawSerial = 0;
 }
 
-// the buffers of count glow quads: records of recordStride bytes for the simulation, the quads' vertexes it
-// writes and their index buffer, which never changes (shared by the embers and the sparks)
+/*
+====================
+VK_GlowQuadBuffers
+
+	the buffers of count glow quads: records of recordStride bytes for the simulation, the quads' vertexes it
+	writes and their index buffer, which never changes (shared by the embers and the sparks)
+====================
+*/
 bool VK_GlowQuadBuffers( uint32_t count, uint32_t recordStride, const char *name,
 	nvrhi::BufferHandle &records, nvrhi::BufferHandle &vertexes, nvrhi::BufferHandle &indexes ) {
 	records = VK_CreateBuffer( va( "%s records", name ), (uint64_t)count * recordStride, recordStride, false );
@@ -287,7 +329,13 @@ bool VK_GlowQuadBuffers( uint32_t count, uint32_t recordStride, const char *name
 	return true;
 }
 
-// grows the buffers to hold count embers (power of two)
+/*
+====================
+VK_Embers_Ensure
+
+	grows the buffers to hold count embers (power of two)
+====================
+*/
 static bool VK_Embers_Ensure( uint32_t count ) {
 	if ( vke.records && vke.capacity >= count ) {
 		return true;
@@ -311,6 +359,11 @@ static bool VK_Embers_Ensure( uint32_t count ) {
 	return vke.set != nullptr;
 }
 
+/*
+====================
+VK_Embers_Hash
+====================
+*/
 static uint32_t VK_Embers_Hash( uint32_t x ) {
 	// lowbias32 (Chris Wellons)
 	x ^= x >> 16;
@@ -321,6 +374,11 @@ static uint32_t VK_Embers_Hash( uint32_t x ) {
 	return x;
 }
 
+/*
+====================
+VK_Embers_Random
+====================
+*/
 static float VK_Embers_Random( uint32_t &state ) {
 	state = VK_Embers_Hash( state + 0x9e3779b9U );
 	return (float)( state >> 8 ) * ( 1.0f / 16777216.0f );
@@ -340,7 +398,13 @@ typedef struct {
 	std::vector<vkEmberSurface_t>	surfaces;
 } vkEmberBody_t;
 
-// reads the render snapshot (viewEntity_t), the entityDef may be gone
+/*
+====================
+VK_Embers_IsBurning
+
+	reads the render snapshot (viewEntity_t), the entityDef may be gone
+====================
+*/
 static bool VK_Embers_IsBurning( const viewEntity_t *space, float now, float &burnAge ) {
 	float burnStart = space->shaderParms[SHADERPARM_TIME_OF_DEATH];
 	// a corpse the game keeps (g_keepCorpses) doesn't burn away: the game
@@ -361,6 +425,11 @@ static bool VK_Embers_IsBurning( const viewEntity_t *space, float now, float &bu
 	return burnAge >= 0.0f && burnAge <= r_vkEmberBurnTime.GetFloat() + r_vkEmberLife.GetFloat();
 }
 
+/*
+====================
+VK_Embers_Pass
+====================
+*/
 static void VK_Embers_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vke.constants, &vke.frameConstants, sizeof( vke.frameConstants ) );
 	cmd->writeBuffer( vke.records, vke.recordData.data(), vke.recordData.size() * sizeof( vkEmberRecord_t ) );
@@ -371,7 +440,13 @@ static void VK_Embers_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( ( (uint32_t)vke.recordData.size() + 63 ) / 64, 1, 1 );
 }
 
-// the main view's embers: picks the birth places on the CPU and adds the simulation pass
+/*
+====================
+VK_Embers_AddPasses
+
+	the main view's embers: picks the birth places on the CPU and adds the simulation pass
+====================
+*/
 void VK_Embers_AddPasses( const viewDef_t *view ) {
 	vke.drawCount = 0;
 	if ( !vke.initialized || !VK_Embers_Enabled() || !VK_Backend_IsHistoryView() ) {
@@ -561,7 +636,13 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 	vke.drawCount = (uint32_t)vke.recordData.size();
 }
 
-// after the main view's shader passes
+/*
+====================
+VK_Embers_Draw
+
+	after the main view's shader passes
+====================
+*/
 void VK_Embers_Draw( void ) {
 	if ( !vke.initialized || vke.drawCount == 0 || vke.drawSerial != vkr.frameSerial || !VK_Backend_IsHistoryView() ) {
 		return;
@@ -569,8 +650,14 @@ void VK_Embers_Draw( void ) {
 	VK_Backend_DrawGlowQuads( vke.vertexes, vke.indexes, vke.drawCount * 6, vke.image, Max( 0.0f, r_vkEmberBrightness.GetFloat() ) );
 }
 
-// one flickering orange light per burning body for its embers, above the middle of its bounds, rising and
-// fading with the burn
+/*
+====================
+VK_Embers_Lights
+
+	one flickering orange light per burning body for its embers, above the middle of its bounds, rising and
+	fading with the burn
+====================
+*/
 void VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out ) {
 	const float strength = r_vkEmberLightIntensity.GetFloat();
 	if ( !vke.initialized || !VK_Embers_Enabled() || strength <= 0.0f || r_vkEmberCount.GetInteger() <= 0 ) {

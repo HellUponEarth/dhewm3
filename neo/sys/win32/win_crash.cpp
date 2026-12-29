@@ -70,14 +70,29 @@ static HANDLE			doneEvent = NULL;
 static HANDLE			watcherProcess = NULL;
 static volatile LONG	crashEntered = 0;		// 1 = the final report of this process is being or was written
 
+/*
+====================
+Sys_CrashTime
+====================
+*/
 unsigned int Sys_CrashTime( void ) {
 	return GetTickCount();
 }
 
+/*
+====================
+Sys_CrashShared
+====================
+*/
 crashShared_t *Sys_CrashShared( void ) {
 	return shared;
 }
 
+/*
+====================
+Sys_CrashInitThread
+====================
+*/
 crashThread_t *Sys_CrashInitThread( const char *name ) {
 	// a stack overflow leaves the handler only what was reserved for it
 	ULONG guarantee = 32 * 1024;
@@ -97,7 +112,13 @@ crashThread_t *Sys_CrashInitThread( const char *name ) {
 	return NULL;
 }
 
-// runs in crashed threads: no heap, no C library locks, little stack
+/*
+====================
+Crash_Request
+
+	runs in crashed threads: no heap, no C library locks, little stack
+====================
+*/
 static void Crash_Request( crashKind_t kind, EXCEPTION_POINTERS *pointers, const char *message ) {
 	if ( !shared || !shared->enabled || !requestEvent ) {
 		return;
@@ -114,6 +135,11 @@ static void Crash_Request( crashKind_t kind, EXCEPTION_POINTERS *pointers, const
 	WaitForMultipleObjects( 2, waits, FALSE, 60 * 1000 );
 }
 
+/*
+====================
+Crash_FinalRequest
+====================
+*/
 static void Crash_FinalRequest( crashKind_t kind, EXCEPTION_POINTERS *pointers, const char *message ) {
 	static volatile DWORD crashThread = 0;
 	if ( InterlockedCompareExchange( &crashEntered, 1, 0 ) != 0 ) {
@@ -140,6 +166,11 @@ typedef struct { unsigned int attributes; int unwind, forward, types; }				msvcT
 typedef struct { unsigned int properties; int type; int mdisp, pdisp, vdisp; int size, copy; } msvcCatchable_t;
 typedef struct { void *vftable; void *spare; char name[1]; }							msvcType_t;
 
+/*
+====================
+Crash_DescribeCppException
+====================
+*/
 static void Crash_DescribeCppException( const EXCEPTION_RECORD *record, char *out, int size ) {
 	lstrcpynA( out, "C++ exception nobody caught", size );
 	if ( record->NumberParameters < 3 || !record->ExceptionInformation[1] || !record->ExceptionInformation[2] ) {
@@ -177,6 +208,11 @@ static void Crash_DescribeCppException( const EXCEPTION_RECORD *record, char *ou
 	}
 }
 
+/*
+====================
+Crash_ExceptionFilter
+====================
+*/
 static LONG WINAPI Crash_ExceptionFilter( EXCEPTION_POINTERS *pointers ) {
 	// not on the stack, it may be nearly used up
 	static char message[1024];
@@ -191,6 +227,11 @@ static LONG WINAPI Crash_ExceptionFilter( EXCEPTION_POINTERS *pointers ) {
 	return EXCEPTION_CONTINUE_SEARCH;		// Windows' own error reporting works as before
 }
 
+/*
+====================
+Crash_VectoredHandler
+====================
+*/
 static LONG WINAPI Crash_VectoredHandler( EXCEPTION_POINTERS *pointers ) {
 	// a damaged heap ends the process without asking the filter above
 	if ( pointers->ExceptionRecord->ExceptionCode == 0xC0000374 ) {
@@ -199,7 +240,13 @@ static LONG WINAPI Crash_VectoredHandler( EXCEPTION_POINTERS *pointers ) {
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
-// for the reports that no exception started: the caller's registers, so that the dump and the stack start there
+/*
+====================
+Crash_RequestHere
+
+	for the reports that no exception started: the caller's registers, so that the dump and the stack start there
+====================
+*/
 static void Crash_RequestHere( crashKind_t kind, DWORD code, const char *message ) {
 	static CONTEXT			context;
 	static EXCEPTION_RECORD	record;
@@ -219,6 +266,11 @@ static void Crash_RequestHere( crashKind_t kind, DWORD code, const char *message
 	}
 }
 
+/*
+====================
+Sys_CrashReport
+====================
+*/
 void Sys_CrashReport( crashKind_t kind, const char *message ) {
 	if ( kind == CRASH_KIND_MANUAL && crashEntered ) {
 		return;
@@ -226,21 +278,42 @@ void Sys_CrashReport( crashKind_t kind, const char *message ) {
 	Crash_RequestHere( kind, 0, message );
 }
 
+/*
+====================
+Crash_Abort
+====================
+*/
 static void __cdecl Crash_Abort( int ) {
 	Crash_RequestHere( CRASH_KIND_EXCEPTION, 0xE0000001, "abort() was called" );
 }
 
 #ifdef _MSC_VER
+/*
+====================
+Crash_PureCall
+====================
+*/
 static void __cdecl Crash_PureCall( void ) {
 	Crash_RequestHere( CRASH_KIND_EXCEPTION, 0xE0000002, "a pure virtual function was called (an object that is already destroyed)" );
 	TerminateProcess( GetCurrentProcess(), 3 );
 }
+
+/*
+====================
+Crash_InvalidParameter
+====================
+*/
 static void __cdecl Crash_InvalidParameter( const wchar_t *, const wchar_t *, const wchar_t *, unsigned int, uintptr_t ) {
 	Crash_RequestHere( CRASH_KIND_EXCEPTION, 0xC0000417, "the C library was called with an invalid parameter" );
 	TerminateProcess( GetCurrentProcess(), 0xC0000417 );	// what happens without this handler
 }
 #endif
 
+/*
+====================
+Sys_CrashCleanExit
+====================
+*/
 void Sys_CrashCleanExit( void ) {
 	if ( shared ) {
 		shared->heartbeat = 0;
@@ -248,6 +321,11 @@ void Sys_CrashCleanExit( void ) {
 	}
 }
 
+/*
+====================
+Sys_CrashInit
+====================
+*/
 void Sys_CrashInit( void ) {
 	SECURITY_ATTRIBUTES inherit = { sizeof( inherit ), NULL, TRUE };
 	HANDLE mapping = CreateFileMappingW( INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE, 0, sizeof( crashShared_t ), NULL );
@@ -330,6 +408,11 @@ void Sys_CrashInit( void ) {
 
 extern "C" int stbi_write_png_to_func( void (*func)( void *context, void *data, int size ), void *context, int w, int h, int comp, const void *data, int stride );
 
+/*
+====================
+Utf8
+====================
+*/
 static std::string Utf8( const wchar_t *text ) {
 	const int len = WideCharToMultiByte( CP_UTF8, 0, text, -1, NULL, 0, NULL, NULL );
 	std::string out( len > 0 ? len : 1, '\0' );
@@ -340,6 +423,11 @@ static std::string Utf8( const wchar_t *text ) {
 	return out;
 }
 
+/*
+====================
+Wide
+====================
+*/
 static std::wstring Wide( const char *text, UINT codepage = CP_UTF8 ) {
 	const int len = MultiByteToWideChar( codepage, 0, text, -1, NULL, 0 );
 	std::wstring out( len > 0 ? len : 1, L'\0' );
@@ -350,6 +438,11 @@ static std::wstring Wide( const char *text, UINT codepage = CP_UTF8 ) {
 	return out;
 }
 
+/*
+====================
+Format
+====================
+*/
 static std::string Format( const char *fmt, ... ) {
 	char text[4096];
 	va_list args;
@@ -360,7 +453,13 @@ static std::string Format( const char *fmt, ... ) {
 	return text;
 }
 
-// a string of the shared memory, which a crash may have left without its end
+/*
+====================
+Shared
+
+	a string of the shared memory, which a crash may have left without its end
+====================
+*/
 static std::string Shared( const char *text, size_t size ) {
 	size_t len = 0;
 	while ( len < size && text[len] ) {
@@ -370,6 +469,11 @@ static std::string Shared( const char *text, size_t size ) {
 }
 #define SHARED( field )		Shared( field, sizeof( field ) )
 
+/*
+====================
+Lower
+====================
+*/
 static std::string Lower( std::string s ) {
 	for ( size_t i = 0; i < s.size(); i++ ) {
 		s[i] = (char)tolower( (unsigned char)s[i] );
@@ -377,6 +481,11 @@ static std::string Lower( std::string s ) {
 	return s;
 }
 
+/*
+====================
+WriteWholeFile
+====================
+*/
 static bool WriteWholeFile( const std::wstring &path, const void *data, size_t size ) {
 	HANDLE file = CreateFileW( path.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
 	if ( file == INVALID_HANDLE_VALUE ) {
@@ -388,6 +497,11 @@ static bool WriteWholeFile( const std::wstring &path, const void *data, size_t s
 	return ok && written == size;
 }
 
+/*
+====================
+ReadWholeFile
+====================
+*/
 static std::string ReadWholeFile( const std::wstring &path, DWORD limit ) {
 	std::string data;
 	HANDLE file = CreateFileW( path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL );
@@ -409,6 +523,11 @@ template< class T > static bool Load( HMODULE module, T &function, const char *n
 	return function != NULL;
 }
 
+/*
+====================
+LoadSystemLibrary
+====================
+*/
 static HMODULE LoadSystemLibrary( const wchar_t *name ) {
 	wchar_t path[MAX_PATH + 64];
 	const UINT len = GetSystemDirectoryW( path, MAX_PATH );
@@ -513,6 +632,11 @@ static DWORD					gamePid = 0;
 static std::vector< sample_t >	samples;			// oldest first
 static const size_t				MAX_SAMPLES = 90;
 
+/*
+====================
+Nv_Init
+====================
+*/
 static void Nv_Init( const std::string &wanted ) {
 	nv.tried = true;
 	HMODULE dll = LoadSystemLibrary( L"nvml.dll" );
@@ -550,6 +674,11 @@ static void Nv_Init( const std::string &wanted ) {
 	Load( dll, nv.GetThrottle, "nvmlDeviceGetCurrentClocksThrottleReasons" );
 }
 
+/*
+====================
+Perf_Init
+====================
+*/
 static void Perf_Init( void ) {
 	perf.tried = true;
 	HMODULE dll = LoadSystemLibrary( L"pdh.dll" );
@@ -567,6 +696,11 @@ static void Perf_Init( void ) {
 	perf.Collect( perf.query );
 }
 
+/*
+====================
+Perf_Value
+====================
+*/
 static double Perf_Value( PDH_HCOUNTER counter ) {
 	PDH_FMT_COUNTERVALUE value;
 	if ( counter && perf.GetValue( counter, PDH_FMT_DOUBLE, NULL, &value ) == 0 && value.CStatus == 0 ) {
@@ -575,7 +709,13 @@ static double Perf_Value( PDH_HCOUNTER counter ) {
 	return -1.0;
 }
 
-// sums a per process counter; instances are named "pid_1234_luid_..._engtype_3D"
+/*
+====================
+Perf_PerProcess
+
+	sums a per process counter; instances are named "pid_1234_luid_..._engtype_3D"
+====================
+*/
 static void Perf_PerProcess( PDH_HCOUNTER counter, std::map< DWORD, double > &out, bool drawingOnly ) {
 	DWORD size = 0, count = 0;
 	if ( !counter || perf.GetArray( counter, PDH_FMT_DOUBLE, &size, &count, NULL ) != (PDH_STATUS)0x800007D2L /* PDH_MORE_DATA */ || size == 0 ) {
@@ -599,6 +739,11 @@ static void Perf_PerProcess( PDH_HCOUNTER counter, std::map< DWORD, double > &ou
 	}
 }
 
+/*
+====================
+FileTime64
+====================
+*/
 static unsigned long long FileTime64( const FILETIME &t ) {
 	return ( (unsigned long long)t.dwHighDateTime << 32 ) | t.dwLowDateTime;
 }
@@ -608,6 +753,11 @@ static std::vector< ranked_t > Apps_Rank( const apps_t &apps, double (*key)( con
 static std::string Apps_List( const std::vector< ranked_t > &list, const char *format );
 static double App_Gpu( const appUse_t &a );
 
+/*
+====================
+Watch_Sample
+====================
+*/
 static void Watch_Sample( void ) {
 	typedef struct { unsigned long long cpu, disk; } last_t;
 	static std::map< DWORD, last_t > lastUse;
@@ -768,6 +918,11 @@ typedef struct {
 } module_t;
 static std::vector< module_t >	modules;		// read while the game lives, needed after it vanished
 
+/*
+====================
+Watch_Modules
+====================
+*/
 static void Watch_Modules( void ) {
 	HANDLE snapshot = CreateToolhelp32Snapshot( TH32CS_SNAPMODULE, gamePid );
 	if ( snapshot == INVALID_HANDLE_VALUE ) {
@@ -790,6 +945,11 @@ static void Watch_Modules( void ) {
 	}
 }
 
+/*
+====================
+ModuleOffset
+====================
+*/
 static std::string ModuleOffset( unsigned long long address ) {
 	for ( size_t i = 0; i < modules.size(); i++ ) {
 		if ( address >= modules[i].base && address < modules[i].base + modules[i].size ) {
@@ -809,6 +969,11 @@ static struct {
 	BOOL (WINAPI *GetLine)( HANDLE, DWORD64, PDWORD, PIMAGEHLP_LINE64 );
 } dbg;
 
+/*
+====================
+Dbg_Init
+====================
+*/
 static void Dbg_Init( void ) {
 	HMODULE dll = LoadSystemLibrary( L"dbghelp.dll" );
 	Load( dll, dbg.WriteDump, "MiniDumpWriteDump" );
@@ -830,6 +995,11 @@ static void Dbg_Init( void ) {
 	dbg.ready = Initialize( gameProcess, dir, TRUE ) != FALSE;
 }
 
+/*
+====================
+DescribeAddress
+====================
+*/
 static std::string DescribeAddress( unsigned long long address ) {
 	std::string text = ModuleOffset( address );
 	if ( !dbg.ready ) {
@@ -856,6 +1026,11 @@ static std::string DescribeAddress( unsigned long long address ) {
 	return text;
 }
 
+/*
+====================
+WalkStack
+====================
+*/
 static std::string WalkStack( HANDLE thread, const CONTEXT &start, int maxFrames ) {
 	std::string text;
 	if ( !dbg.ready ) {
@@ -908,11 +1083,21 @@ typedef struct {
 	unsigned long long	notes[CRASH_NUM_NOTES];
 } reportThread_t;
 
+/*
+====================
+ReadGame
+====================
+*/
 static bool ReadGame( unsigned long long address, void *out, size_t size ) {
 	SIZE_T got = 0;
 	return address != 0 && ReadProcessMemory( gameProcess, (void *)(ULONG_PTR)address, out, size, &got ) && got == size;
 }
 
+/*
+====================
+ReadException
+====================
+*/
 static bool ReadException( unsigned long long address, EXCEPTION_RECORD &record, CONTEXT &context ) {
 	EXCEPTION_POINTERS pointers;
 	return ReadGame( address, &pointers, sizeof( pointers ) )
@@ -920,6 +1105,11 @@ static bool ReadException( unsigned long long address, EXCEPTION_RECORD &record,
 		&& ReadGame( (unsigned long long)(ULONG_PTR)pointers.ContextRecord, &context, sizeof( context ) );
 }
 
+/*
+====================
+Registers
+====================
+*/
 static std::vector< std::pair< const char *, unsigned long long > > Registers( const CONTEXT &c ) {
 	std::vector< std::pair< const char *, unsigned long long > > list;
 #if defined( _M_X64 ) || defined( __x86_64__ )
@@ -938,7 +1128,13 @@ static std::vector< std::pair< const char *, unsigned long long > > Registers( c
 	return list;
 }
 
-// the registers, and the memory they point to: often enough to recognize the object a crash was about
+/*
+====================
+Registers_Text
+
+	the registers, and the memory they point to: often enough to recognize the object a crash was about
+====================
+*/
 static std::string Registers_Text( const CONTEXT &context ) {
 	std::string text;
 	const std::vector< std::pair< const char *, unsigned long long > > list = Registers( context );
@@ -966,6 +1162,11 @@ typedef struct {
 	size_t															next;
 } dumpMemory_t;
 
+/*
+====================
+Dump_AddThread
+====================
+*/
 static void Dump_AddThread( dumpMemory_t &memory, const CONTEXT &context ) {
 	const std::vector< std::pair< const char *, unsigned long long > > list = Registers( context );
 	for ( size_t i = 0; i < list.size(); i++ ) {
@@ -987,6 +1188,11 @@ static void Dump_AddThread( dumpMemory_t &memory, const CONTEXT &context ) {
 	}
 }
 
+/*
+====================
+Dump_Callback
+====================
+*/
 static BOOL CALLBACK Dump_Callback( PVOID param, const PMINIDUMP_CALLBACK_INPUT input, PMINIDUMP_CALLBACK_OUTPUT output ) {
 	dumpMemory_t *memory = (dumpMemory_t *)param;
 	if ( input->CallbackType == MemoryCallback ) {
@@ -1005,6 +1211,11 @@ static BOOL CALLBACK Dump_Callback( PVOID param, const PMINIDUMP_CALLBACK_INPUT 
 	return TRUE;
 }
 
+/*
+====================
+Notes_Text
+====================
+*/
 static std::string Notes_Text( const reportThread_t &t ) {
 	static const char *kinds[] = { "screen (gui)", "model", "material" };
 	std::string text;
@@ -1032,6 +1243,11 @@ static std::string Notes_Text( const reportThread_t &t ) {
 
 typedef HANDLE evtHandle_t;
 
+/*
+====================
+XmlValue
+====================
+*/
 static std::string XmlValue( const std::string &xml, const char *before, char end ) {
 	const size_t at = xml.find( before );
 	if ( at == std::string::npos ) {
@@ -1042,7 +1258,13 @@ static std::string XmlValue( const std::string &xml, const char *before, char en
 	return to == std::string::npos ? "" : xml.substr( from, to - from );
 }
 
-// driver resets, hardware errors and memory shortage; and, for a game that vanished, what Windows itself noted
+/*
+====================
+Windows_Events
+
+	driver resets, hardware errors and memory shortage; and, for a game that vanished, what Windows itself noted
+====================
+*/
 static std::vector< std::string > Windows_Events( unsigned int seconds ) {
 	std::vector< std::string > found;
 	HMODULE dll = LoadSystemLibrary( L"wevtapi.dll" );
@@ -1109,6 +1331,11 @@ static const wchar_t *reportFiles[] = { L"report.html", L"report.txt", L"dhewm3l
 static std::wstring reportsRoot;
 static unsigned int reportTick = 0;		// the moment that the report describes
 
+/*
+====================
+Report_FindRoot
+====================
+*/
 static bool Report_FindRoot( void ) {
 	if ( !reportsRoot.empty() ) {
 		return true;
@@ -1139,7 +1366,13 @@ static bool Report_FindRoot( void ) {
 	return false;
 }
 
-// "2026-12-25_07-12-33_crash"
+/*
+====================
+Report_IsOurName
+
+	"2026-12-25_07-12-33_crash"
+====================
+*/
 static bool Report_IsOurName( const wchar_t *name ) {
 	static const char pattern[] = "0000-00-00_00-00-00_";
 	for ( int i = 0; pattern[i]; i++ ) {
@@ -1150,7 +1383,13 @@ static bool Report_IsOurName( const wchar_t *name ) {
 	return true;
 }
 
-// keeps the newest reports; only folders with our name pattern, and in them only our own files, are deleted
+/*
+====================
+Report_DeleteOld
+
+	keeps the newest reports; only folders with our name pattern, and in them only our own files, are deleted
+====================
+*/
 static void Report_DeleteOld( int keep ) {
 	std::vector< std::wstring > names;
 	WIN32_FIND_DATAW data;
@@ -1175,6 +1414,11 @@ static void Report_DeleteOld( int keep ) {
 	}
 }
 
+/*
+====================
+ExceptionName
+====================
+*/
 static const char *ExceptionName( DWORD code ) {
 	switch ( code ) {
 	case 0xC0000005: return "access violation";
@@ -1197,6 +1441,11 @@ static const char *ExceptionName( DWORD code ) {
 	}
 }
 
+/*
+====================
+ClockTime
+====================
+*/
 static std::string ClockTime( unsigned int tick ) {
 	const time_t t = time( NULL ) - (time_t)( (int)( GetTickCount() - tick ) / 1000 );
 	const struct tm *local = localtime( &t );
@@ -1207,10 +1456,20 @@ static std::string ClockTime( unsigned int tick ) {
 	return text;
 }
 
+/*
+====================
+Percent
+====================
+*/
 static std::string Percent( double v ) {
 	return v < 0.0 ? "?" : Format( "%.0f%%", v );
 }
 
+/*
+====================
+RegistryText
+====================
+*/
 static std::string RegistryText( const wchar_t *key, const wchar_t *value ) {
 	wchar_t text[256] = L"";
 	DWORD size = sizeof( text ) - sizeof( wchar_t );
@@ -1224,6 +1483,11 @@ static std::string RegistryText( const wchar_t *key, const wchar_t *value ) {
 	return Utf8( text );
 }
 
+/*
+====================
+Throttle_Text
+====================
+*/
 static std::string Throttle_Text( unsigned long long bits ) {
 	std::string t;
 	if ( bits & 0x40 ) { t += "too hot (hardware), "; }
@@ -1234,7 +1498,13 @@ static std::string Throttle_Text( unsigned long long bits ) {
 	return t.empty() ? t : t.substr( 0, t.size() - 2 );
 }
 
-// use of the other apps, averaged over the last seconds before the report
+/*
+====================
+Apps_Average
+
+	use of the other apps, averaged over the last seconds before the report
+====================
+*/
 static apps_t Apps_Average( unsigned int seconds ) {
 	apps_t sum;
 	int count = 0;
@@ -1263,6 +1533,11 @@ static apps_t Apps_Average( unsigned int seconds ) {
 	return sum;
 }
 
+/*
+====================
+Apps_Rank
+====================
+*/
 static std::vector< ranked_t > Apps_Rank( const apps_t &apps, double (*key)( const appUse_t & ), double least, size_t most ) {
 	std::vector< ranked_t > list;
 	for ( apps_t::const_iterator it = apps.begin(); it != apps.end(); ++it ) {
@@ -1284,6 +1559,11 @@ static double App_Disk( const appUse_t &a ) { return a.diskMBs; }
 static double App_GpuMemory( const appUse_t &a ) { return a.gpuMemoryMB; }
 static double App_Weight( const appUse_t &a ) { return a.cpu * 2.0 + a.gpu * 2.0 + a.diskMBs * 0.2 + a.memoryMB / 400.0 + a.gpuMemoryMB / 200.0; }
 
+/*
+====================
+Apps_List
+====================
+*/
 static std::string Apps_List( const std::vector< ranked_t > &list, const char *format ) {
 	std::string text;
 	for ( size_t i = 0; i < list.size(); i++ ) {
@@ -1292,7 +1572,13 @@ static std::string Apps_List( const std::vector< ranked_t > &list, const char *f
 	return text;
 }
 
-// DLLs that other programs put into the game: overlays, recorders, injected tools. A frequent cause of crashes.
+/*
+====================
+Foreign_Modules
+
+	DLLs that other programs put into the game: overlays, recorders, injected tools. A frequent cause of crashes.
+====================
+*/
 static std::vector< std::string > Foreign_Modules( void ) {
 	std::vector< std::string > found;
 	wchar_t text[MAX_PATH] = L"";
@@ -1311,6 +1597,11 @@ static std::vector< std::string > Foreign_Modules( void ) {
 	return found;
 }
 
+/*
+====================
+Report_Findings
+====================
+*/
 static void Report_Findings( std::string &out, const std::vector< std::string > &events, const apps_t &apps ) {
 	std::vector< std::string > found;
 	const sample_t *last = samples.empty() ? NULL : &samples.back();
@@ -1392,6 +1683,11 @@ static void Report_Findings( std::string &out, const std::vector< std::string > 
 	out += "\n";
 }
 
+/*
+====================
+Report_Computer
+====================
+*/
 static void Report_Computer( std::string &out ) {
 	out += "THE COMPUTER\n";
 	const wchar_t *windowsKey = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
@@ -1427,6 +1723,11 @@ static void Report_Computer( std::string &out ) {
 	out += "  Disk:           " + Percent( s.disk ) + " busy\n\n";
 }
 
+/*
+====================
+Report_Apps
+====================
+*/
 static void Report_Apps( std::string &out, const apps_t &apps ) {
 	out += "OTHER APPS (average of the last 15 seconds, the ones that weigh most)\n";
 	out += "  processor  graphics  graphics memory     memory        disk  app\n";
@@ -1446,6 +1747,11 @@ static void Report_Apps( std::string &out, const apps_t &apps ) {
 	out += "\n";
 }
 
+/*
+====================
+Report_Timeline
+====================
+*/
 static void Report_Timeline( std::string &out ) {
 	out += "THE LAST SECONDS\n";
 	out += "  time      processor  game  other apps  free RAM  graphics  game  temp   power   clock  graphics memory  disk  busiest other app\n";
@@ -1465,6 +1771,11 @@ static void Report_Timeline( std::string &out ) {
 	out += "\n";
 }
 
+/*
+====================
+Report_Game
+====================
+*/
 static void Report_Game( std::string &out ) {
 	out += "THE GAME\n";
 	const unsigned int seconds = ( reportTick - game->startTime ) / 1000;
@@ -1511,6 +1822,11 @@ static void Report_Game( std::string &out ) {
 	out += "\n";
 }
 
+/*
+====================
+Report_Recent
+====================
+*/
 static void Report_Recent( std::string &out, const char *title, const char list[][128], int count ) {
 	out += title;
 	for ( int i = std::min( count, CRASH_NUM_RECENT ); i > 0; i-- ) {
@@ -1519,6 +1835,11 @@ static void Report_Recent( std::string &out, const char *title, const char list[
 	out += "\n";
 }
 
+/*
+====================
+Report_Log
+====================
+*/
 static std::string Report_Log( void ) {
 	const unsigned int end = (unsigned int)game->logPos;
 	const unsigned int size = std::min( end, (unsigned int)CRASH_LOG_SIZE );
@@ -1533,10 +1854,20 @@ static std::string Report_Log( void ) {
 	return log;
 }
 
+/*
+====================
+PngWrite
+====================
+*/
 static void PngWrite( void *context, void *data, int size ) {
 	( (std::string *)context )->append( (const char *)data, size );
 }
 
+/*
+====================
+Report_Shots
+====================
+*/
 static int Report_Shots( const std::wstring &dir, std::string &out ) {
 	int written = 0;
 	static unsigned char pixels[CRASH_SHOT_WIDTH * CRASH_SHOT_HEIGHT * 4];
@@ -1561,6 +1892,11 @@ static int Report_Shots( const std::wstring &dir, std::string &out ) {
 	return written;
 }
 
+/*
+====================
+Html
+====================
+*/
 static std::string Html( const std::string &text ) {
 	std::string out;
 	for ( size_t i = 0; i < text.size(); i++ ) {
@@ -1574,7 +1910,13 @@ static std::string Html( const std::string &text ) {
 	return out;
 }
 
-// the settings file without anything that looks like a password
+/*
+====================
+Report_Settings
+
+	the settings file without anything that looks like a password
+====================
+*/
 static std::string Report_Settings( void ) {
 	const std::string path = SHARED( game->configPath );
 	if ( path.empty() ) {
@@ -1594,7 +1936,13 @@ static std::string Report_Settings( void ) {
 	return out;
 }
 
-// "C++ exception nobody caught: .?AVDeviceLostError@vk@@ text": the compiler's spelling of vk::DeviceLostError
+/*
+====================
+ReadableTypeName
+
+	"C++ exception nobody caught: .?AVDeviceLostError@vk@@ text": the compiler's spelling of vk::DeviceLostError
+====================
+*/
 static std::string ReadableTypeName( const std::string &message ) {
 	const size_t at = message.find( ".?A" );
 	const size_t end = at == std::string::npos ? at : message.find( "@@", at );
@@ -1615,6 +1963,11 @@ static std::string ReadableTypeName( const std::string &message ) {
 
 static std::string finalMessage;		// for the message box
 
+/*
+====================
+Report_Write
+====================
+*/
 static void Report_Write( crashKind_t kind, DWORD exitCode, unsigned int frozenSeconds ) {
 	reportTick = GetTickCount();
 	SetPriorityClass( GetCurrentProcess(), NORMAL_PRIORITY_CLASS );		// the player waits now
@@ -1882,6 +2235,11 @@ static void Report_Write( crashKind_t kind, DWORD exitCode, unsigned int frozenS
 	SetPriorityClass( GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS );
 }
 
+/*
+====================
+Report_Dialog
+====================
+*/
 static void Report_Dialog( void ) {
 	const std::string dir = SHARED( game->reportDir );
 	if ( !game->dialog || dir.empty() ) {
@@ -1893,6 +2251,11 @@ static void Report_Dialog( void ) {
 	}
 }
 
+/*
+====================
+Watch_Run
+====================
+*/
 static int Watch_Run( HANDLE request, HANDLE done ) {
 	bool finalReport = false, showDialog = false;
 	int freezes = 0;
@@ -1965,6 +2328,11 @@ static int Watch_Run( HANDLE request, HANDLE done ) {
 	}
 }
 
+/*
+====================
+Sys_CrashWatcherMain
+====================
+*/
 bool Sys_CrashWatcherMain( void ) {
 	int argc = 0;
 	wchar_t **argv = CommandLineToArgvW( GetCommandLineW(), &argc );

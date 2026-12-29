@@ -90,7 +90,7 @@ static struct {
 ====================
 R_LiquidRipplesImage
 
-Flat field: no slope, rest height.
+	Flat field: no slope, rest height.
 ====================
 */
 void R_LiquidRipplesImage( idImage *image ) {
@@ -104,6 +104,11 @@ void R_LiquidRipplesImage( idImage *image ) {
 	image->GenerateImage( (byte *)data, 2, 2, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
 }
 
+/*
+====================
+LR_Clear
+====================
+*/
 static void LR_Clear( void ) {
 	memset( lr.height, 0, sizeof( lr.height ) );
 	memset( lr.velocity, 0, sizeof( lr.velocity ) );
@@ -112,6 +117,11 @@ static void LR_Clear( void ) {
 	lr.tracks.Clear();
 }
 
+/*
+====================
+LR_UploadFlat
+====================
+*/
 static void LR_UploadFlat( void ) {
 	idImage *image = globalImages->liquidRipplesImage;
 	if ( !image ) {
@@ -130,7 +140,7 @@ static void LR_UploadFlat( void ) {
 ====================
 R_LiquidRipples_NoteSurface
 
-Front end, R_AddAmbientDrawsurfs: a liquid surface of the view being built.
+	Front end, R_AddAmbientDrawsurfs: a liquid surface of the view being built.
 ====================
 */
 void R_LiquidRipples_NoteSurface( const srfTriangles_t *tri, const viewEntity_t *vEntity ) {
@@ -159,7 +169,7 @@ void R_LiquidRipples_NoteSurface( const srfTriangles_t *tri, const viewEntity_t 
 ====================
 LR_Recenter
 
-Keeps the field centred on the viewer, moving the data in whole cells.
+	Keeps the field centred on the viewer, moving the data in whole cells.
 ====================
 */
 static void LR_Recenter( const idVec3 &viewOrg ) {
@@ -200,7 +210,7 @@ static void LR_Recenter( const idVec3 &viewOrg ) {
 ====================
 LR_Disturb
 
-Pushes the velocity down in a smooth disc around a world position.
+	Pushes the velocity down in a smooth disc around a world position.
 ====================
 */
 static void LR_Disturb( float wx, float wy, float radius, float amount ) {
@@ -229,7 +239,7 @@ static void LR_Disturb( float wx, float wy, float radius, float amount ) {
 ====================
 LR_FindDisturbers
 
-Moving render entities that reach into a liquid surface of this view.
+	Moving render entities that reach into a liquid surface of this view.
 ====================
 */
 static void LR_FindDisturbers( const idRenderWorldLocal *world, float dt ) {
@@ -293,7 +303,7 @@ static void LR_FindDisturbers( const idRenderWorldLocal *world, float dt ) {
 ====================
 LR_Step
 
-Damped wave equation, borders held at rest.
+	Damped wave equation, borders held at rest.
 ====================
 */
 static void LR_Step( float dt ) {
@@ -321,6 +331,11 @@ static void LR_Step( float dt ) {
 	}
 }
 
+/*
+====================
+LR_Upload
+====================
+*/
 static void LR_Upload( void ) {
 	idImage *image = globalImages->liquidRipplesImage;
 	if ( !image ) {
@@ -363,7 +378,7 @@ static void LR_Upload( void ) {
 ====================
 R_LiquidRipples_Update
 
-Front end, R_RenderView after the surfaces are added: once per frame, in the main view.
+	Front end, R_RenderView after the surfaces are added: once per frame, in the main view.
 ====================
 */
 void R_LiquidRipples_Update( viewDef_t *viewDef ) {
@@ -431,14 +446,19 @@ void R_LiquidRipples_Update( viewDef_t *viewDef ) {
 ====================
 R_LiquidRipples_SetPreviewWorld / R_LiquidRipples_Splash
 
-The level editor's liquid preview: its world runs the field like a map's main view, and clicks on a
-liquid push it down like a falling body would.
+	The level editor's liquid preview: its world runs the field like a map's main view, and clicks on a
+	liquid push it down like a falling body would.
 ====================
 */
 void R_LiquidRipples_SetPreviewWorld( const idRenderWorld *world ) {
 	lr.previewWorld = world;
 }
 
+/*
+====================
+R_LiquidRipples_Splash
+====================
+*/
 void R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount ) {
 	if ( lr.cell <= 0.0f || lr.world == NULL ) {
 		return;	// the field hasn't run yet: nothing to disturb
@@ -450,7 +470,13 @@ void R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount ) {
 // RB_LiquidRipples_SetProgramEnv set the ARB program
 // environment of the deleted GL back end; the world to texture mapping stays in lr.env
 
-// the mapping for remaster_liquid.frag
+/*
+====================
+R_LiquidRipples_GetMapping
+
+	the mapping for remaster_liquid.frag
+====================
+*/
 void R_LiquidRipples_GetMapping( float out[4] ) {
 	if ( lr.env[0] == 0.0f && lr.env[2] == 0.0f ) {
 		// never updated: any point reads the middle of the flat image

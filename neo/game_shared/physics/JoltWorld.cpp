@@ -47,6 +47,11 @@ static const int JOLT_PROXY_CONTENTS = CONTENTS_SOLID | CONTENTS_BODY | CONTENTS
 // farther than this in one frame (units) is a teleport and must not kick everything on its way
 static const float MAX_MOVE_PER_FRAME = 64.0f;
 
+/*
+====================
+idJoltWorld::idJoltWorld
+====================
+*/
 idJoltWorld::idJoltWorld( void ) {
 	service = NULL;
 	active = false;
@@ -57,6 +62,11 @@ idJoltWorld::idJoltWorld( void ) {
 	memset( entityProxies, -1, sizeof( entityProxies ) );
 }
 
+/*
+====================
+idJoltWorld::Init
+====================
+*/
 void idJoltWorld::Init( void ) {
 	service = NULL;
 	physicsServiceFunc_t getService = NULL;
@@ -68,10 +78,20 @@ void idJoltWorld::Init( void ) {
 	}
 }
 
+/*
+====================
+idJoltWorld::EntityUserData
+====================
+*/
 int idJoltWorld::EntityUserData( const idEntity *ent ) {
 	return ent ? ent->entityNumber + 1 : 0;
 }
 
+/*
+====================
+idJoltWorld::EntityFromUserData
+====================
+*/
 idEntity *idJoltWorld::EntityFromUserData( int userData ) {
 	if ( userData <= 0 || userData > MAX_GENTITIES ) {
 		return NULL;
@@ -80,13 +100,13 @@ idEntity *idJoltWorld::EntityFromUserData( int userData ) {
 }
 
 /*
-================
+====================
 idJoltWorld::DescribeClipModel
 
   Trace models are convex polytopes (flat polygons become a one triangle fan mesh); other clip models are
   collision models (brush models, map models) and become triangle meshes, which only static and kinematic
   bodies can use.
-================
+====================
 */
 bool idJoltWorld::DescribeClipModel( const idClipModel *clip, physBodyDesc_t &desc ) {
 	memset( &desc, 0, sizeof( desc ) );
@@ -127,6 +147,11 @@ bool idJoltWorld::DescribeClipModel( const idClipModel *clip, physBodyDesc_t &de
 	return DescribeCollisionModel( clip->Handle(), desc, JOLT_PROXY_CONTENTS );
 }
 
+/*
+====================
+idJoltWorld::DescribeCollisionModel
+====================
+*/
 bool idJoltWorld::DescribeCollisionModel( cmHandle_t model, physBodyDesc_t &desc, int contents ) {
 	memset( &desc, 0, sizeof( desc ) );
 	desc.axis[0] = desc.axis[4] = desc.axis[8] = 1.0f;
@@ -163,6 +188,11 @@ bool idJoltWorld::DescribeCollisionModel( cmHandle_t model, physBodyDesc_t &desc
 	return true;
 }
 
+/*
+====================
+idJoltWorld::BeginMap
+====================
+*/
 void idJoltWorld::BeginMap( void ) {
 	EndMap();
 	if ( serviceFunc == NULL || !g_physicsJolt.GetBool() || gameLocal.isClient ) {
@@ -186,7 +216,13 @@ void idJoltWorld::BeginMap( void ) {
 	CreateWorldBody( CONTENTS_MOVEABLECLIP );
 }
 
-// the surfaces of the map's world model (collision model 0) with the given contents
+/*
+====================
+idJoltWorld::CreateWorldBody
+
+	the surfaces of the map's world model (collision model 0) with the given contents
+====================
+*/
 int idJoltWorld::CreateWorldBody( int contents ) {
 	physBodyDesc_t desc;
 	if ( !DescribeCollisionModel( 0, desc, contents ) ) {
@@ -201,6 +237,11 @@ int idJoltWorld::CreateWorldBody( int contents ) {
 	return body;
 }
 
+/*
+====================
+idJoltWorld::IsSimulated
+====================
+*/
 bool idJoltWorld::IsSimulated( const idEntity *ent ) {
 	const idPhysics *phys = ent->GetPhysics();
 	if ( phys->IsType( idPhysics_RigidBody::Type ) ) {
@@ -209,6 +250,11 @@ bool idJoltWorld::IsSimulated( const idEntity *ent ) {
 	return phys->IsType( idPhysics_AF::Type ) && static_cast<const idPhysics_AF *>( phys )->IsJoltFigure();
 }
 
+/*
+====================
+idJoltWorld::EndMap
+====================
+*/
 void idJoltWorld::EndMap( void ) {
 	// the rigid bodies forget their handles (the service frees everything on its next reset)
 	for ( int i = 0; i < bodies.Num(); i++ ) {
@@ -233,12 +279,22 @@ void idJoltWorld::EndMap( void ) {
 	active = false;
 }
 
+/*
+====================
+idJoltWorld::Register
+====================
+*/
 void idJoltWorld::Register( idPhysics_RigidBody *body, int handle ) {
 	const int index = bodies.Append( body );
 	bodyHandles.Append( handle );
 	bodyHash.Add( handle, index );
 }
 
+/*
+====================
+idJoltWorld::Unregister
+====================
+*/
 void idJoltWorld::Unregister( idPhysics_RigidBody *body, int handle ) {
 	const int index = bodies.FindIndex( body );
 	if ( index < 0 ) {
@@ -252,6 +308,11 @@ void idJoltWorld::Unregister( idPhysics_RigidBody *body, int handle ) {
 	}
 }
 
+/*
+====================
+idJoltWorld::RemoveProxy
+====================
+*/
 void idJoltWorld::RemoveProxy( int index ) {
 	proxy_t &p = proxies[index];
 	if ( p.body && service ) {
@@ -271,6 +332,11 @@ void idJoltWorld::RemoveProxy( int index ) {
 	freeProxy = index;
 }
 
+/*
+====================
+idJoltWorld::MoverTouches
+====================
+*/
 bool idJoltWorld::MoverTouches( const idBounds &bounds ) const {
 	for ( int i = 0; i < movedBounds.Num(); i++ ) {
 		if ( movedBounds[i].IntersectsBounds( bounds ) ) {
@@ -280,7 +346,13 @@ bool idJoltWorld::MoverTouches( const idBounds &bounds ) const {
 	return false;
 }
 
-// simulated here: no proxy
+/*
+====================
+idJoltWorld::RemoveProxies
+
+	simulated here: no proxy
+====================
+*/
 void idJoltWorld::RemoveProxies( int entityNum ) {
 	for ( int i = entityProxies[entityNum]; i >= 0; ) {
 		const int next = proxies[i].next;
@@ -290,11 +362,11 @@ void idJoltWorld::RemoveProxies( int entityNum ) {
 }
 
 /*
-================
+====================
 idJoltWorld::SyncEntityProxies
 
   one proxy body per solid clip model of an entity that Jolt doesn't simulate
-================
+====================
 */
 void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 	idPhysics *phys = ent->GetPhysics();
@@ -409,6 +481,11 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 	}
 }
 
+/*
+====================
+idJoltWorld::SyncProxies
+====================
+*/
 void idJoltWorld::SyncProxies( float seconds ) {
 	frameSyncCount++;
 	movedBounds.SetNum( 0, false );
@@ -445,6 +522,11 @@ void idJoltWorld::SyncProxies( float seconds ) {
 	}
 }
 
+/*
+====================
+idJoltWorld::DistributeContacts
+====================
+*/
 void idJoltWorld::DistributeContacts( void ) {
 	contacts.SetNum( 4096, false );
 	const int n = service->GetContacts( contacts.Ptr(), contacts.Num() );
@@ -464,6 +546,11 @@ void idJoltWorld::DistributeContacts( void ) {
 	}
 }
 
+/*
+====================
+idJoltWorld::RunFrame
+====================
+*/
 void idJoltWorld::RunFrame( void ) {
 	if ( !active || service == NULL ) {
 		return;
@@ -491,6 +578,11 @@ void idJoltWorld::RunFrame( void ) {
 	}
 }
 
+/*
+====================
+idJoltWorld::PrintStats
+====================
+*/
 void idJoltWorld::PrintStats( void ) const {
 	int numProxies = 0;
 	for ( int i = 0; i < proxies.Num(); i++ ) {

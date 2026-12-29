@@ -66,7 +66,13 @@ static const float	FLESH_SAG		= 0.32f;	// radians a flap hangs down by its weigh
 ===============================================================================
 */
 
-// turns a point to the right around the axis: p * mat
+/*
+====================
+TurnMatrix
+
+	turns a point to the right around the axis: p * mat
+====================
+*/
 static idMat3 TurnMatrix( const idVec3 &axis, float angle ) {
 	const float c = idMath::Cos( angle ), s = idMath::Sin( angle );
 	idMat3 mat;
@@ -78,6 +84,11 @@ static idMat3 TurnMatrix( const idVec3 &axis, float angle ) {
 	return mat;
 }
 
+/*
+====================
+idTearManager::FindBody
+====================
+*/
 idTearManager::tearBody_t *idTearManager::FindBody( const idEntity *ent ) {
 	for ( int i = 0; i < bodies.Num(); i++ ) {
 		if ( bodies[i].ent.GetEntity() == ent ) {
@@ -87,6 +98,11 @@ idTearManager::tearBody_t *idTearManager::FindBody( const idEntity *ent ) {
 	return NULL;
 }
 
+/*
+====================
+idTearManager::BaseJoint
+====================
+*/
 jointHandle_t idTearManager::BaseJoint( const idAnimatedEntity *ent, jointHandle_t joint ) {
 	idAnimator *animator = const_cast<idAnimatedEntity *>( ent )->GetAnimator();
 	const int extra = joint - animator->NumJoints();
@@ -99,11 +115,11 @@ jointHandle_t idTearManager::BaseJoint( const idAnimatedEntity *ent, jointHandle
 }
 
 /*
-================
+====================
 idTearManager::SetFlaps
 
-The body has a new model: gives it as many joints as that has, and each new flap a place.
-================
+	The body has a new model: gives it as many joints as that has, and each new flap a place.
+====================
 */
 void idTearManager::SetFlaps( idAnimatedEntity *ent ) {
 	renderEntity_t *re = ent->GetRenderEntity();
@@ -163,7 +179,13 @@ void idTearManager::SetFlaps( idAnimatedEntity *ent ) {
 	}
 }
 
-// the angles are only worth a line in the spawnArgs when nothing moves any more
+/*
+====================
+idTearManager::SaveFlaps
+
+	the angles are only worth a line in the spawnArgs when nothing moves any more
+====================
+*/
 void idTearManager::SaveFlaps( idAnimatedEntity *ent ) {
 	const tearBody_t *body = FindBody( ent );
 	idStr text;
@@ -174,11 +196,11 @@ void idTearManager::SaveFlaps( idAnimatedEntity *ent ) {
 }
 
 /*
-================
+====================
 idTearManager::PoseFlaps
 
-The animation or the ragdoll has moved the skeleton: puts the extra joints where the flaps are.
-================
+	The animation or the ragdoll has moved the skeleton: puts the extra joints where the flaps are.
+====================
 */
 void idTearManager::PoseFlaps( idEntity *target, idJointMat *joints, int numJoints ) {
 	const tearBody_t *body = FindBody( target );
@@ -248,9 +270,9 @@ void idTearManager::PoseFlaps( idEntity *target, idJointMat *joints, int numJoin
 }
 
 /*
-================
+====================
 idTearManager::MoveFlaps
-================
+====================
 */
 void idTearManager::MoveFlaps( void ) {
 	const float dt = MS2SEC( USERCMD_MSEC );
@@ -363,12 +385,12 @@ void idTearManager::MoveFlaps( void ) {
 }
 
 /*
-================
+====================
 idTearManager::SplitFlaps
 
-The part that comes off may have hung on a flap. Its skeleton doesn't know: the new body starts where the flap was, and is
-straight again there.
-================
+	The part that comes off may have hung on a flap. Its skeleton doesn't know: the new body starts where the flap was, and is
+	straight again there.
+====================
 */
 void idTearManager::SplitFlaps( idAFEntity_Base *ent, idAFEntity_Base *piece, const carveOp_t &farOp, int child, idList<afJointFrame_t> &frames ) {
 	const tearBody_t *from = FindBody( ent );
@@ -409,11 +431,11 @@ void idTearManager::SplitFlaps( idAFEntity_Base *ent, idAFEntity_Base *piece, co
 }
 
 /*
-================
+====================
 idTearManager::CloseFlaps
 
-The body came apart along the cut that ended with this slit. The halves hang on nothing any more, so they straighten up.
-================
+	The body came apart along the cut that ended with this slit. The halves hang on nothing any more, so they straighten up.
+====================
 */
 void idTearManager::CloseFlaps( idAnimatedEntity *ent, const idDict &args, int slit ) {
 	tearBody_t *body = slit >= 0 ? FindBody( ent ) : NULL;
@@ -445,11 +467,11 @@ void idTearManager::CloseFlaps( idAnimatedEntity *ent, const idDict &args, int s
 */
 
 /*
-================
+====================
 idTearManager::KillBy
 
-Nobody lives without a head, a leg or half of the body. False when the monster is another model now, or gone.
-================
+	Nobody lives without a head, a leg or half of the body. False when the monster is another model now, or gone.
+====================
 */
 bool idTearManager::KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle_t joint ) {
 	if ( !ent->IsType( idActor::Type ) || ent->health <= 0 || Zone( ent, joint ) == ZONE_ARM ) {
@@ -471,7 +493,13 @@ bool idTearManager::KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle
 	return !ent->IsHidden() && ent->GetRenderEntity()->hModel == model;
 }
 
-// the same for a head model of its own, and wherever the blade ended up: an arm in the way saves nobody
+/*
+====================
+idTearManager::KillOpened
+
+	the same for a head model of its own, and wherever the blade ended up: an arm in the way saves nobody
+====================
+*/
 void idTearManager::KillOpened( idAnimatedEntity *ent, const idVec3 &dir, jointHandle_t joint ) {
 	idEntity *owner = ent;
 	if ( ent->IsType( idAFAttachment::Type ) ) {
@@ -491,12 +519,12 @@ void idTearManager::KillOpened( idAnimatedEntity *ent, const idVec3 &dir, jointH
 }
 
 /*
-================
+====================
 idTearManager::Saw
 
-The blade is in the body here. through: where it points, world space. way: where it came from, when that is known.
-False when this body can't be cut open.
-================
+	The blade is in the body here. through: where it points, world space. way: where it came from, when that is known.
+	False when this body can't be cut open.
+====================
 */
 bool idTearManager::Saw( idAnimatedEntity *ent, const tearHit_t &hit, const idVec3 &through, float energy, bool mouse, const idVec3 *way ) {
 	idVec3 origin, bindOrigin;
@@ -612,11 +640,11 @@ bool idTearManager::Saw( idAnimatedEntity *ent, const tearHit_t &hit, const idVe
 }
 
 /*
-================
+====================
 idTearManager::Limbs
 
-Where arms, legs and the neck begin.
-================
+	Where arms, legs and the neck begin.
+====================
 */
 int idTearManager::Limbs( idAnimatedEntity *ent, int *limb, int *mode, int &head ) {
 	const int numJoints = Min( ent->animator.NumJoints(), MAX_CARVE_JOINTS );
@@ -686,9 +714,9 @@ int idTearManager::Limbs( idAnimatedEntity *ent, int *limb, int *mode, int &head
 }
 
 /*
-================
+====================
 idTearManager::StartSlash
-================
+====================
 */
 bool idTearManager::StartSlash( idAnimatedEntity *ent ) {
 	tearBody_t *body = FindBody( ent );
@@ -816,9 +844,9 @@ bool idTearManager::StartSlash( idAnimatedEntity *ent ) {
 }
 
 /*
-================
+====================
 idTearManager::FinishSlash
-================
+====================
 */
 void idTearManager::FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result ) {
 	const carveHalf_t &half = result.halves[0];
@@ -924,12 +952,12 @@ void idTearManager::FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveR
 }
 
 /*
-================
+====================
 idTearManager::LinkHead
 
-Many monsters have their head as a model of its own. It has to go along with the half of the neck it sits on, or come
-apart with it when the cut started up there.
-================
+	Many monsters have their head as a model of its own. It has to go along with the half of the neck it sits on, or come
+	apart with it when the cut started up there.
+====================
 */
 void idTearManager::LinkHead( idAnimatedEntity *ent, const carveSlash_t &slash, int ordinal, bool cutToo ) {
 	idEntity *target = ent->IsType( idActor::Type ) ? static_cast<idActor *>( ent )->head.GetEntity() : NULL;
@@ -980,6 +1008,11 @@ void idTearManager::LinkHead( idAnimatedEntity *ent, const carveSlash_t &slash, 
 	linkOps.Append( op );
 }
 
+/*
+====================
+idTearManager::StartLinks
+====================
+*/
 void idTearManager::StartLinks( void ) {
 	for ( int i = 0; i < links.Num() && tasks.Num() < MAX_CUT_TASKS; ) {
 		idAnimatedEntity *head = static_cast<idAnimatedEntity *>( links[i].ent.GetEntity() );
@@ -1014,6 +1047,11 @@ void idTearManager::StartLinks( void ) {
 	}
 }
 
+/*
+====================
+idTearManager::ThinkBlades
+====================
+*/
 void idTearManager::ThinkBlades( void ) {
 	if ( strokeFrame < strokeFrames && gameLocal.GetLocalPlayer() ) {
 		idVec3 eye;
@@ -1079,6 +1117,11 @@ void idTearManager::ThinkBlades( void ) {
 ===============================================================================
 */
 
+/*
+====================
+idTearManager::Mouse
+====================
+*/
 void idTearManager::Mouse( idPlayer *player ) {
 	idVec3 eye;
 	idMat3 view;
@@ -1088,6 +1131,11 @@ void idTearManager::Mouse( idPlayer *player ) {
 	}
 }
 
+/*
+====================
+idTearManager::Stroke
+====================
+*/
 void idTearManager::Stroke( const idVec4 &line, int frames, bool pull ) {
 	stroke = line;
 	strokeFrame = 0;
@@ -1095,6 +1143,11 @@ void idTearManager::Stroke( const idVec4 &line, int frames, bool pull ) {
 	strokePull = pull;
 }
 
+/*
+====================
+idTearManager::MouseStep
+====================
+*/
 void idTearManager::MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts, bool pulls ) {
 	Pull( eye, view, pulls );
 	if ( !cuts ) {
@@ -1145,11 +1198,11 @@ void idTearManager::MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts,
 }
 
 /*
-================
+====================
 idTearManager::MouseSaw
 
-A fast swing is over before its first slit is cut. All of it counts: it can go through one leg and on into the other.
-================
+	A fast swing is over before its first slit is cut. All of it counts: it can go through one leg and on into the other.
+====================
 */
 void idTearManager::MouseSaw( idAnimatedEntity *ent, const tearHit_t &hit, const idVec3 &through, const idVec3 *way ) {
 	tearBody_t *body = FindBody( ent );
@@ -1172,6 +1225,11 @@ void idTearManager::MouseSaw( idAnimatedEntity *ent, const tearHit_t &hit, const
 	body->path.Append( step );
 }
 
+/*
+====================
+idTearManager::FollowPath
+====================
+*/
 void idTearManager::FollowPath( idAnimatedEntity *ent ) {
 	for ( ;; ) {
 		tearBody_t *body = FindBody( ent );
@@ -1211,11 +1269,11 @@ void idTearManager::FollowPath( idAnimatedEntity *ent ) {
 }
 
 /*
-================
+====================
 idTearManager::Pull
 
-What is grabbed follows the crosshair. Flesh that is pulled farther than it stretches rips off.
-================
+	What is grabbed follows the crosshair. Flesh that is pulled farther than it stretches rips off.
+====================
 */
 void idTearManager::Pull( const idVec3 &eye, const idMat3 &view, bool pulls ) {
 	if ( !pulls ) {

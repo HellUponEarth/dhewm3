@@ -65,6 +65,11 @@ static struct {
 	uint64_t				surfaceSerial;	// last frame a virtual textured surface was in the scene
 } vkvt;
 
+/*
+====================
+VK_VT_Init
+====================
+*/
 void VK_VT_Init( void ) {
 	memset( vkvt.base, 0, sizeof( vkvt.base ) );
 	memset( vkvt.count, 0, sizeof( vkvt.count ) );
@@ -87,6 +92,11 @@ void VK_VT_Init( void ) {
 	vkvt.initialized = vkvt.table && vkvt.feedback;
 }
 
+/*
+====================
+VK_VT_Shutdown
+====================
+*/
 void VK_VT_Shutdown( void ) {
 	vkvt.table = nullptr;
 	vkvt.feedback = nullptr;
@@ -109,6 +119,11 @@ void VK_VT_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_VT_MarkDirty
+====================
+*/
 static void VK_VT_MarkDirty( uint32_t first, uint32_t end ) {
 	if ( vkvt.dirtyFirst >= vkvt.dirtyEnd ) {
 		vkvt.dirtyFirst = first;
@@ -119,6 +134,11 @@ static void VK_VT_MarkDirty( uint32_t first, uint32_t end ) {
 	}
 }
 
+/*
+====================
+VK_VT_CreateTable
+====================
+*/
 bool VK_VT_CreateTable( int index, int numEntries ) {
 	if ( !vkvt.initialized || index < 0 || index >= VK_VT_MAX_TEXTURES || numEntries <= 0 ) {
 		return false;
@@ -159,6 +179,11 @@ bool VK_VT_CreateTable( int index, int numEntries ) {
 	return true;
 }
 
+/*
+====================
+VK_VT_WriteTable
+====================
+*/
 void VK_VT_WriteTable( int index, int firstEntry, int numEntries, const void *entries ) {
 	if ( index < 0 || index >= VK_VT_MAX_TEXTURES || !vkvt.count[index] || numEntries <= 0 || firstEntry < 0
 		|| (uint32_t)( firstEntry + numEntries ) > vkvt.count[index] ) {
@@ -169,24 +194,49 @@ void VK_VT_WriteTable( int index, int firstEntry, int numEntries, const void *en
 	VK_VT_MarkDirty( first, first + (uint32_t)numEntries );
 }
 
+/*
+====================
+VK_VT_FreeTable
+====================
+*/
 void VK_VT_FreeTable( int index ) {
 	if ( index >= 0 && index < VK_VT_MAX_TEXTURES ) {
 		vkvt.count[index] = 0;
 	}
 }
 
+/*
+====================
+VK_VT_TableBase
+====================
+*/
 uint32_t VK_VT_TableBase( int index ) {
 	return ( index >= 0 && index < VK_VT_MAX_TEXTURES ) ? vkvt.base[index] : 0;
 }
 
+/*
+====================
+VK_VT_TableBuffer
+====================
+*/
 nvrhi::IBuffer *VK_VT_TableBuffer( void ) {
 	return vkvt.table;
 }
 
+/*
+====================
+VK_VT_FeedbackBuffer
+====================
+*/
 nvrhi::IBuffer *VK_VT_FeedbackBuffer( void ) {
 	return vkvt.feedback;
 }
 
+/*
+====================
+VK_VT_NoteSurface
+====================
+*/
 void VK_VT_NoteSurface( void ) {
 	vkvt.surfaceSerial = vkr.frameSerial;
 }
@@ -199,7 +249,13 @@ void VK_VT_NoteSurface( void ) {
 ================================================================================================
 */
 
-// finished feedback into the streaming code (once per frame, before the material pass reads the tables)
+/*
+====================
+VK_VT_Poll
+
+	finished feedback into the streaming code (once per frame, before the material pass reads the tables)
+====================
+*/
 static void VK_VT_Poll( void ) {
 	if ( vkvt.polledSerial == vkr.frameSerial ) {
 		return;
@@ -229,7 +285,13 @@ static void VK_VT_Poll( void ) {
 	}
 }
 
-// the material pass's virtual texturing parameters for this view; starts a feedback for the history view
+/*
+====================
+VK_VT_BeginView
+
+	the material pass's virtual texturing parameters for this view; starts a feedback for the history view
+====================
+*/
 void VK_VT_BeginView( bool historyView, int renderWidth, int renderHeight, vkVTViewParms_t &out ) {
 	memset( &out, 0, sizeof( out ) );
 	vkvt.recordSlot = -1;
@@ -310,11 +372,22 @@ void VK_VT_BeginView( bool historyView, int renderWidth, int renderHeight, vkVTV
 	out.flags |= VK_VT_FEEDBACK;
 }
 
-// recorded by the material pass: before its dispatches (every texel "no request") and after them
+/*
+====================
+VK_VT_ClearFeedback
+
+	recorded by the material pass: before its dispatches (every texel "no request") and after them
+====================
+*/
 void VK_VT_ClearFeedback( nvrhi::ICommandList *cmd ) {
 	cmd->clearBufferUInt( vkvt.feedback, 0xffffffffu );
 }
 
+/*
+====================
+VK_VT_CopyFeedback
+====================
+*/
 void VK_VT_CopyFeedback( nvrhi::ICommandList *cmd, int slot ) {
 	if ( slot < 0 || slot >= VK_VT_SLOTS ) {
 		return;
@@ -323,6 +396,11 @@ void VK_VT_CopyFeedback( nvrhi::ICommandList *cmd, int slot ) {
 	cmd->copyBuffer( s.readback, 0, vkvt.feedback, 0, (uint64_t)s.width * s.height * 4 );
 }
 
+/*
+====================
+VK_VT_RecordSlot
+====================
+*/
 int VK_VT_RecordSlot( void ) {
 	return vkvt.recordSlot;
 }

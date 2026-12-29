@@ -133,6 +133,11 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_RT_Init
+====================
+*/
 void VK_RT_Init( void ) {
 	vkrt.initialized = vkr.rayQuery;
 	vkrt.frameTlas = vkrt.builtTlas = NULL;
@@ -144,6 +149,11 @@ void VK_RT_Init( void ) {
 	}
 }
 
+/*
+====================
+VK_RT_Shutdown
+====================
+*/
 void VK_RT_Shutdown( void ) {
 	vkrt.initialized = false;
 	vkrt.builds.clear();
@@ -160,6 +170,11 @@ void VK_RT_Shutdown( void ) {
 	vkrt.frameTlas = vkrt.builtTlas = NULL;
 }
 
+/*
+====================
+VK_RT_FreeSlot
+====================
+*/
 void VK_RT_FreeSlot( int slot ) {
 	// NVRHI keeps the structure alive until the command lists that use it have finished
 	vkrt.staticBlas.erase( slot );
@@ -173,8 +188,14 @@ void VK_RT_FreeSlot( int slot ) {
 	}
 }
 
-// the compacted copy takes the place of the structure it was made from,
-// unless the slot was freed (or freed and used again) while the size was on its way back from the GPU
+/*
+====================
+VK_RT_ReplaceStaticBlas
+
+	the compacted copy takes the place of the structure it was made from,
+	unless the slot was freed (or freed and used again) while the size was on its way back from the GPU
+====================
+*/
 bool VK_RT_ReplaceStaticBlas( int key, nvrhi::rt::IAccelStruct *from, nvrhi::rt::IAccelStruct *to ) {
 	std::unordered_map<int, nvrhi::rt::AccelStructHandle>::iterator it = vkrt.staticBlas.find( key );
 	if ( it == vkrt.staticBlas.end() || it->second.Get() != from ) {
@@ -186,8 +207,14 @@ bool VK_RT_ReplaceStaticBlas( int key, nvrhi::rt::IAccelStruct *from, nvrhi::rt:
 	return true;
 }
 
-// the slot's BLAS is built anew at its next use. Views of this frame that were set
-// up already still point to the old one.
+/*
+====================
+VK_RT_DropStaticBlas
+
+	the slot's BLAS is built anew at its next use. Views of this frame that were set
+	up already still point to the old one.
+====================
+*/
 static void VK_RT_DropStaticBlas( int key ) {
 	std::unordered_map<int, nvrhi::rt::AccelStructHandle>::iterator it = vkrt.staticBlas.find( key );
 	if ( it != vkrt.staticBlas.end() ) {
@@ -209,6 +236,11 @@ nvrhi::rt::IAccelStruct *VK_RT_TLAS( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_BlasGeometry
+====================
+*/
 static nvrhi::rt::GeometryDesc VK_BlasGeometry( const vkGpuGeometry_t &geo, bool opaque ) {
 	const bool dynamic = ( geo.flags & VK_GEOMETRY_DYNAMIC ) != 0;
 	nvrhi::rt::GeometryTriangles tris;
@@ -229,6 +261,11 @@ static nvrhi::rt::GeometryDesc VK_BlasGeometry( const vkGpuGeometry_t &geo, bool
 	return desc;
 }
 
+/*
+====================
+VK_RoundUpPow2
+====================
+*/
 static uint32_t VK_RoundUpPow2( uint32_t v ) {
 	uint32_t p = 64;
 	while ( p < v ) {
@@ -237,9 +274,15 @@ static uint32_t VK_RoundUpPow2( uint32_t v ) {
 	return p;
 }
 
-// a BLAS of the frame slot's pool big enough for this geometry (each one is used once per frame)
-// one pool per power of two size. With a single list, a large body moving through
-// the positions left a BLAS of its size at each of them, and every change of order made new ones.
+/*
+====================
+VK_DynamicBlas
+
+	a BLAS of the frame slot's pool big enough for this geometry (each one is used once per frame)
+	one pool per power of two size. With a single list, a large body moving through
+	the positions left a BLAS of its size at each of them, and every change of order made new ones.
+====================
+*/
 static nvrhi::rt::IAccelStruct *VK_DynamicBlas( const vkGpuGeometry_t &geo ) {
 	const uint32_t maxTriangles = VK_RoundUpPow2( Max( geo.numIndexes / 3, 256u ) );
 	const uint32_t maxVertexes = VK_RoundUpPow2( Max( geo.numVerts, 256u ) );
@@ -276,6 +319,11 @@ static nvrhi::rt::IAccelStruct *VK_DynamicBlas( const vkGpuGeometry_t &geo ) {
 	return entry.as;
 }
 
+/*
+====================
+VK_StaticBlas
+====================
+*/
 static nvrhi::rt::IAccelStruct *VK_StaticBlas( int slot, const vkGpuGeometry_t &geo, bool opaque ) {
 	std::unordered_map<int, nvrhi::rt::AccelStructHandle>::iterator it = vkrt.staticBlas.find( slot );
 	if ( it != vkrt.staticBlas.end() ) {
@@ -307,9 +355,15 @@ static nvrhi::rt::IAccelStruct *VK_StaticBlas( int slot, const vkGpuGeometry_t &
 	return as;
 }
 
-// this frame slot's BLAS of an animated entity surface, refit when the
-// topology is the one it was built with, else built anew. Another view of the same frame reuses it as is
-// (same pose). NULL when r_vkBlasRefit is off, so the caller uses the per frame pool.
+/*
+====================
+VK_RefitBlas
+
+	this frame slot's BLAS of an animated entity surface, refit when the
+	topology is the one it was built with, else built anew. Another view of the same frame reuses it as is
+	(same pose). NULL when r_vkBlasRefit is off, so the caller uses the per frame pool.
+====================
+*/
 static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, const vkGpuGeometry_t &geo ) {
 	if ( !key || !r_vkBlasRefit.GetBool() ) {
 		return NULL;
@@ -395,8 +449,14 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, co
 	return entry.as;
 }
 
-// the BLASes of entities that left the view (or died and settled) for a few frames are dropped; NVRHI keeps
-// each alive until the command lists that use it have finished
+/*
+====================
+VK_EvictRefitBlas
+
+	the BLASes of entities that left the view (or died and settled) for a few frames are dropped; NVRHI keeps
+	each alive until the command lists that use it have finished
+====================
+*/
 static void VK_EvictRefitBlas( void ) {
 	std::unordered_map<uint64_t, vkRefitGroup_t> &pool = vkrt.refitBlas;
 	const uint64_t keepFrames = 8 * VK_MAX_FRAMES;
@@ -409,6 +469,11 @@ static void VK_EvictRefitBlas( void ) {
 	}
 }
 
+/*
+====================
+VK_BlasPass
+====================
+*/
 static void VK_BlasPass( nvrhi::ICommandList *cmd, void * ) {
 	VK_Micromap_Record( cmd );	// the BLASes below read them
 	// all transitions first, then the builds with nothing between them.
@@ -442,6 +507,11 @@ static void VK_BlasPass( nvrhi::ICommandList *cmd, void * ) {
 	VK_BlasCompact_Record( cmd );
 }
 
+/*
+====================
+VK_TlasPass
+====================
+*/
 static void VK_TlasPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->buildTopLevelAccelStruct( vkrt.frameTlas, vkrt.instances.data(), vkrt.instances.size(),
 		nvrhi::rt::AccelStructBuildFlags::PreferFastTrace );
@@ -455,6 +525,11 @@ static void VK_TlasPass( nvrhi::ICommandList *cmd, void * ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_RT_AddPasses
+====================
+*/
 int VK_RT_AddPasses( int scenePass ) {
 	vkrt.builds.clear();
 	vkrt.instances.clear();

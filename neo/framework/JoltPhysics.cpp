@@ -73,6 +73,11 @@ static int Phys_NumThreads( void ) { return std::max( 1, std::min( 8, (int)std::
 #include "framework/Common.h"
 #include "framework/JobSystem.h"
 #include "framework/PhysicsService.h"
+/*
+====================
+Phys_Printf
+====================
+*/
 static void Phys_Printf( const char *fmt, ... ) {
 	char buf[1024];
 	va_list ap; va_start( ap, fmt ); Phys_VFormat( buf, sizeof( buf ), fmt, ap ); va_end( ap );
@@ -102,8 +107,14 @@ namespace BroadPhase {
 	const unsigned NUM = 2;
 }
 
-// which object layers touch: static world vs everything that moves except proxies (they are moved by the
-// game, which already keeps them out of the world); debris doesn't hit debris (cheap gibs and shells)
+/*
+====================
+LayersCollide
+
+	which object layers touch: static world vs everything that moves except proxies (they are moved by the
+	game, which already keeps them out of the world); debris doesn't hit debris (cheap gibs and shells)
+====================
+*/
 static bool LayersCollide( int a, int b ) {
 	static const bool table[PHYS_NUM_LAYERS][PHYS_NUM_LAYERS] = {
 		//				static	moving	debris	proxy
@@ -159,12 +170,24 @@ static JPH::RVec3 ToJoltPos( const float v[3] ) { return JPH::RVec3( v[0], v[1],
 static void FromJolt( JPH::Vec3Arg v, float out[3] ) { out[0] = v.GetX() * METERS_TO_UNITS; out[1] = v.GetY() * METERS_TO_UNITS; out[2] = v.GetZ() * METERS_TO_UNITS; }
 static void FromJoltPos( JPH::RVec3Arg v, float out[3] ) { out[0] = (float)v.GetX() * METERS_TO_UNITS; out[1] = (float)v.GetY() * METERS_TO_UNITS; out[2] = (float)v.GetZ() * METERS_TO_UNITS; }
 
-// Doom's axis rows are the body's local axes in world space: the columns of the rotation matrix
+/*
+====================
+ToJoltRot
+
+	Doom's axis rows are the body's local axes in world space: the columns of the rotation matrix
+====================
+*/
 static JPH::Quat ToJoltRot( const float a[9] ) {
 	const JPH::Mat44 m( JPH::Vec4( a[0], a[1], a[2], 0 ), JPH::Vec4( a[3], a[4], a[5], 0 ), JPH::Vec4( a[6], a[7], a[8], 0 ), JPH::Vec4( 0, 0, 0, 1 ) );
 	const JPH::Quat q = m.GetQuaternion();
 	return q.LengthSq() > 1e-12f ? q.Normalized() : JPH::Quat::sIdentity();
 }
+
+/*
+====================
+FromJoltRot
+====================
+*/
 static void FromJoltRot( JPH::QuatArg q, float a[9] ) {
 	const JPH::Mat44 m = JPH::Mat44::sRotation( q );
 	for ( int i = 0; i < 3; i++ ) {
@@ -175,6 +198,11 @@ static void FromJoltRot( JPH::QuatArg q, float a[9] ) {
 
 static bool Finite3( const float v[3] ) { return std::isfinite( v[0] ) && std::isfinite( v[1] ) && std::isfinite( v[2] ); }
 
+/*
+====================
+JoltTrace
+====================
+*/
 static void JoltTrace( const char *fmt, ... ) {
 	char buf[1024];
 	va_list ap; va_start( ap, fmt ); Phys_VFormat( buf, sizeof( buf ), fmt, ap ); va_end( ap );
@@ -182,6 +210,11 @@ static void JoltTrace( const char *fmt, ... ) {
 }
 
 #ifdef JPH_ENABLE_ASSERTS
+/*
+====================
+JoltAssert
+====================
+*/
 static bool JoltAssert( const char *expr, const char *msg, const char *file, JPH::uint line ) {
 	Phys_Printf( "Jolt assert: %s %s (%s:%u)\n", expr, msg ? msg : "", file, line );
 	return false;
@@ -324,6 +357,11 @@ private:
 	void						CreateSystem( const float gravity[3] );
 };
 
+/*
+====================
+idPhysicsServiceJolt::idPhysicsServiceJolt
+====================
+*/
 idPhysicsServiceJolt::idPhysicsServiceJolt() {
 	JPH::RegisterDefaultAllocator();
 	JPH::Trace = JoltTrace;
@@ -339,6 +377,11 @@ idPhysicsServiceJolt::idPhysicsServiceJolt() {
 	Phys_Printf( "Jolt Physics %d.%d.%d: %d worker threads\n", JPH_VERSION_MAJOR, JPH_VERSION_MINOR, JPH_VERSION_PATCH, threads );
 }
 
+/*
+====================
+idPhysicsServiceJolt::CreateSystem
+====================
+*/
 void idPhysicsServiceJolt::CreateSystem( const float gravity[3] ) {
 	system.reset( new JPH::PhysicsSystem() );
 	system->Init( MAX_BODIES, 0, MAX_BODY_PAIRS, MAX_CONTACT_CONSTRAINTS, bpLayers, objVsBp, objPairs );
@@ -351,6 +394,11 @@ void idPhysicsServiceJolt::CreateSystem( const float gravity[3] ) {
 	system->SetGravity( ToJoltVec( gravity ) );
 }
 
+/*
+====================
+idPhysicsServiceJolt::~idPhysicsServiceJolt
+====================
+*/
 idPhysicsServiceJolt::~idPhysicsServiceJolt() {
 	float g[3] = { 0, 0, 0 };
 	ResetWorld( g );
@@ -365,7 +413,13 @@ idPhysicsServiceJolt::~idPhysicsServiceJolt() {
 	JPH::Factory::sInstance = nullptr;
 }
 
-// -1 = the handle is not, or no longer, that of a body
+/*
+====================
+idPhysicsServiceJolt::SlotIndex
+
+	-1 = the handle is not, or no longer, that of a body
+====================
+*/
 int idPhysicsServiceJolt::SlotIndex( int handle ) const {
 	const int index = ( handle & HANDLE_INDEX_MASK ) - 1;
 	if ( handle <= 0 || index < 0 || index >= (int)bodies.size() ) {
@@ -374,16 +428,31 @@ int idPhysicsServiceJolt::SlotIndex( int handle ) const {
 	return ( bodies[index].used && bodies[index].generation == ( handle >> HANDLE_INDEX_BITS ) ) ? index : -1;
 }
 
+/*
+====================
+idPhysicsServiceJolt::Slot
+====================
+*/
 idPhysicsServiceJolt::bodySlot_t *idPhysicsServiceJolt::Slot( int handle ) {
 	const int index = SlotIndex( handle );
 	return index >= 0 ? &bodies[index] : nullptr;
 }
 
+/*
+====================
+idPhysicsServiceJolt::Slot
+====================
+*/
 const idPhysicsServiceJolt::bodySlot_t *idPhysicsServiceJolt::Slot( int handle ) const {
 	const int index = SlotIndex( handle );
 	return index >= 0 ? &bodies[index] : nullptr;
 }
 
+/*
+====================
+idPhysicsServiceJolt::Material
+====================
+*/
 const JPH::PhysicsMaterial *idPhysicsServiceJolt::Material( const idMaterial *m ) {
 	if ( m == nullptr ) {
 		return nullptr;
@@ -396,6 +465,11 @@ const JPH::PhysicsMaterial *idPhysicsServiceJolt::Material( const idMaterial *m 
 	return r.GetPtr();
 }
 
+/*
+====================
+idPhysicsServiceJolt::MaterialAt
+====================
+*/
 const idMaterial *idPhysicsServiceJolt::MaterialAt( const JPH::Shape *shape, const JPH::SubShapeID &id ) const {
 	if ( shape->GetSubType() == JPH::EShapeSubType::Mesh ) {
 		const uint32_t m = static_cast<const JPH::MeshShape *>( shape )->GetTriangleUserData( id );
@@ -406,6 +480,11 @@ const idMaterial *idPhysicsServiceJolt::MaterialAt( const JPH::Shape *shape, con
 	return MaterialOf( shape->GetMaterial( id ) );
 }
 
+/*
+====================
+idPhysicsServiceJolt::ResetWorld
+====================
+*/
 void idPhysicsServiceJolt::ResetWorld( const float gravity[3] ) {
 	JPH::BodyInterface &bi = system->GetBodyInterfaceNoLock();
 	for ( size_t i = 0; i < vehicles.size(); i++ ) {
@@ -450,6 +529,11 @@ void idPhysicsServiceJolt::ResetWorld( const float gravity[3] ) {
 	optimizeBroadPhase = false;
 }
 
+/*
+====================
+idPhysicsServiceJolt::BuildShape
+====================
+*/
 JPH::RefConst<JPH::Shape> idPhysicsServiceJolt::BuildShape( const physBodyDesc_t &d ) {
 	const JPH::PhysicsMaterial *mat0 = d.numMaterials > 0 && d.materials ? Material( d.materials[0] ) : nullptr;
 	JPH::Vec3 half( fabsf( d.halfExtents[0] ), fabsf( d.halfExtents[1] ), fabsf( d.halfExtents[2] ) );
@@ -583,6 +667,11 @@ JPH::RefConst<JPH::Shape> idPhysicsServiceJolt::BuildShape( const physBodyDesc_t
 	return result.Get();
 }
 
+/*
+====================
+idPhysicsServiceJolt::CreateBody
+====================
+*/
 int idPhysicsServiceJolt::CreateBody( const physBodyDesc_t &d ) {
 	if ( d.layer < 0 || d.layer >= PHYS_NUM_LAYERS || d.motion < PHYS_MOTION_STATIC || d.motion > PHYS_MOTION_DYNAMIC ) {
 		Phys_Printf( "physics: body with bad layer %d or motion %d\n", d.layer, d.motion );
@@ -658,6 +747,11 @@ int idPhysicsServiceJolt::CreateBody( const physBodyDesc_t &d ) {
 	return handle;
 }
 
+/*
+====================
+idPhysicsServiceJolt::Separate
+====================
+*/
 void idPhysicsServiceJolt::Separate( int index, bool on ) {
 	constraintSlot_t &c = constraints[index];
 	if ( c.separates == on || c.bodyA == 0 || c.bodyB == 0 ) {
@@ -678,6 +772,11 @@ void idPhysicsServiceJolt::Separate( int index, bool on ) {
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::FreeConstraint
+====================
+*/
 void idPhysicsServiceJolt::FreeConstraint( int index ) {
 	Separate( index, false );
 	constraintSlot_t &c = constraints[index];
@@ -690,6 +789,11 @@ void idPhysicsServiceJolt::FreeConstraint( int index ) {
 	freeConstraints.push_back( index );
 }
 
+/*
+====================
+idPhysicsServiceJolt::RemoveConstraintsOf
+====================
+*/
 void idPhysicsServiceJolt::RemoveConstraintsOf( int body ) {
 	for ( size_t i = 0; i < vehicles.size(); i++ ) {
 		if ( vehicles[i].used && vehicles[i].body == body ) {
@@ -703,6 +807,11 @@ void idPhysicsServiceJolt::RemoveConstraintsOf( int body ) {
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::DestroyBody
+====================
+*/
 void idPhysicsServiceJolt::DestroyBody( int body ) {
 	bodySlot_t *s = Slot( body );
 	if ( s == nullptr ) {
@@ -719,6 +828,11 @@ void idPhysicsServiceJolt::DestroyBody( int body ) {
 	freeBodies.push_back( ( body & HANDLE_INDEX_MASK ) - 1 );
 }
 
+/*
+====================
+idPhysicsServiceJolt::SetBodyEnabled
+====================
+*/
 void idPhysicsServiceJolt::SetBodyEnabled( int body, bool enabled ) {
 	bodySlot_t *s = Slot( body );
 	if ( s == nullptr || s->enabled == enabled ) {
@@ -741,6 +855,11 @@ void idPhysicsServiceJolt::SetBodyEnabled( int body, bool enabled ) {
 	s->enabled = enabled;
 }
 
+/*
+====================
+idPhysicsServiceJolt::GetBodyState
+====================
+*/
 bool idPhysicsServiceJolt::GetBodyState( int body, physBodyState_t &st ) const {
 	const bodySlot_t *s = Slot( body );
 	if ( s == nullptr ) {
@@ -759,6 +878,11 @@ bool idPhysicsServiceJolt::GetBodyState( int body, physBodyState_t &st ) const {
 	return true;
 }
 
+/*
+====================
+idPhysicsServiceJolt::SetBodyTransform
+====================
+*/
 void idPhysicsServiceJolt::SetBodyTransform( int body, const float origin[3], const float axis[9], bool wake ) {
 	bodySlot_t *s = Slot( body );
 	if ( s == nullptr || !Finite3( origin ) ) {
@@ -770,6 +894,11 @@ void idPhysicsServiceJolt::SetBodyTransform( int body, const float origin[3], co
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::MoveKinematic
+====================
+*/
 void idPhysicsServiceJolt::MoveKinematic( int body, const float origin[3], const float axis[9], float seconds ) {
 	bodySlot_t *s = Slot( body );
 	if ( s == nullptr || !s->enabled || !Finite3( origin ) || seconds <= 0.0f ) {
@@ -778,6 +907,11 @@ void idPhysicsServiceJolt::MoveKinematic( int body, const float origin[3], const
 	system->GetBodyInterfaceNoLock().MoveKinematic( s->id, ToJoltPos( origin ), ToJoltRot( axis ), seconds );
 }
 
+/*
+====================
+idPhysicsServiceJolt::SetBodyVelocity
+====================
+*/
 void idPhysicsServiceJolt::SetBodyVelocity( int body, const float linear[3], const float angular[3] ) {
 	bodySlot_t *s = Slot( body );
 	if ( s == nullptr || !Finite3( linear ) || !Finite3( angular ) ) {
@@ -789,6 +923,11 @@ void idPhysicsServiceJolt::SetBodyVelocity( int body, const float linear[3], con
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::AddImpulse
+====================
+*/
 void idPhysicsServiceJolt::AddImpulse( int body, const float point[3], const float impulse[3] ) {
 	bodySlot_t *s = Slot( body );
 	if ( s == nullptr || !s->enabled || !Finite3( point ) || !Finite3( impulse ) ) {
@@ -798,6 +937,11 @@ void idPhysicsServiceJolt::AddImpulse( int body, const float point[3], const flo
 	system->GetBodyInterfaceNoLock().AddImpulse( s->id, ToJoltVec( impulse ), ToJoltPos( point ) );
 }
 
+/*
+====================
+idPhysicsServiceJolt::AddAngularImpulse
+====================
+*/
 void idPhysicsServiceJolt::AddAngularImpulse( int body, const float impulse[3] ) {
 	bodySlot_t *s = Slot( body );
 	if ( s == nullptr || !s->enabled || !Finite3( impulse ) ) {
@@ -807,6 +951,11 @@ void idPhysicsServiceJolt::AddAngularImpulse( int body, const float impulse[3] )
 	system->GetBodyInterfaceNoLock().AddAngularImpulse( s->id, ToJoltVec( impulse ) * UNITS_TO_METERS );
 }
 
+/*
+====================
+idPhysicsServiceJolt::WakeBody
+====================
+*/
 void idPhysicsServiceJolt::WakeBody( int body ) {
 	bodySlot_t *s = Slot( body );
 	if ( s != nullptr && s->enabled ) {
@@ -814,6 +963,11 @@ void idPhysicsServiceJolt::WakeBody( int body ) {
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::SleepBody
+====================
+*/
 void idPhysicsServiceJolt::SleepBody( int body ) {
 	bodySlot_t *s = Slot( body );
 	if ( s != nullptr && s->enabled ) {
@@ -821,6 +975,11 @@ void idPhysicsServiceJolt::SleepBody( int body ) {
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::SetBodyGravityFactor
+====================
+*/
 void idPhysicsServiceJolt::SetBodyGravityFactor( int body, float factor ) {
 	bodySlot_t *s = Slot( body );
 	if ( s != nullptr ) {
@@ -831,6 +990,11 @@ void idPhysicsServiceJolt::SetBodyGravityFactor( int body, float factor ) {
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::SetBodyReportsContacts
+====================
+*/
 void idPhysicsServiceJolt::SetBodyReportsContacts( int body, bool report ) {
 	bodySlot_t *s = Slot( body );
 	if ( s != nullptr ) {
@@ -838,6 +1002,11 @@ void idPhysicsServiceJolt::SetBodyReportsContacts( int body, bool report ) {
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::CreateConstraint
+====================
+*/
 int idPhysicsServiceJolt::CreateConstraint( const physConstraintDesc_t &d ) {
 	bodySlot_t *a = Slot( d.bodyA ), *b = Slot( d.bodyB );
 	if ( b == nullptr || ( d.bodyA != 0 && a == nullptr ) || a == b ) {
@@ -936,6 +1105,11 @@ int idPhysicsServiceJolt::CreateConstraint( const physConstraintDesc_t &d ) {
 	return handle;
 }
 
+/*
+====================
+idPhysicsServiceJolt::StoreConstraint
+====================
+*/
 int idPhysicsServiceJolt::StoreConstraint( JPH::Constraint *c, int bodyA, int bodyB ) {
 	const bodySlot_t *a = Slot( bodyA ), *b = Slot( bodyB );
 	// Chains of a dozen joints under a pile of others come apart visibly with Jolt's 10 and 2. Only bodies that
@@ -963,6 +1137,11 @@ int idPhysicsServiceJolt::StoreConstraint( JPH::Constraint *c, int bodyA, int bo
 	return ( cs.generation << HANDLE_INDEX_BITS ) | ( index + 1 );
 }
 
+/*
+====================
+idPhysicsServiceJolt::FindConstraint
+====================
+*/
 const idPhysicsServiceJolt::constraintSlot_t *idPhysicsServiceJolt::FindConstraint( int handle ) const {
 	const int index = ( handle & HANDLE_INDEX_MASK ) - 1;
 	if ( handle <= 0 || index < 0 || index >= (int)constraints.size() ) {
@@ -972,6 +1151,11 @@ const idPhysicsServiceJolt::constraintSlot_t *idPhysicsServiceJolt::FindConstrai
 	return ( c.used && c.generation == ( handle >> HANDLE_INDEX_BITS ) ) ? &c : nullptr;
 }
 
+/*
+====================
+idPhysicsServiceJolt::DestroyConstraint
+====================
+*/
 void idPhysicsServiceJolt::DestroyConstraint( int handle ) {
 	if ( FindConstraint( handle ) != nullptr ) {
 		FreeConstraint( ( handle & HANDLE_INDEX_MASK ) - 1 );
@@ -980,6 +1164,11 @@ void idPhysicsServiceJolt::DestroyConstraint( int handle ) {
 
 // ---- version 2: filters, joints with local frames, own gravity, vehicles ----
 
+/*
+====================
+idPhysicsServiceJolt::ShouldCollide
+====================
+*/
 bool idPhysicsServiceJolt::ShouldCollide( const JPH::Body &b1, const JPH::Shape *, const JPH::SubShapeID &, const JPH::Body &b2, const JPH::Shape *, const JPH::SubShapeID & ) const {
 	const int h1 = HandleOfBody( b1 ), h2 = HandleOfBody( b2 );
 	const bodySlot_t *s1 = Slot( h1 ), *s2 = Slot( h2 );
@@ -998,6 +1187,11 @@ bool idPhysicsServiceJolt::ShouldCollide( const JPH::Body &b1, const JPH::Shape 
 	return ( s1->contents & s2->clipMask ) != 0 || ( s2->contents & s1->clipMask ) != 0;
 }
 
+/*
+====================
+idPhysicsServiceJolt::SetBodyFilter
+====================
+*/
 void idPhysicsServiceJolt::SetBodyFilter( int body, int group, int contents, int clipMask, bool selfCollision ) {
 	bodySlot_t *s = Slot( body );
 	if ( s == nullptr || ( s->filtered && s->group == group && s->contents == contents && s->clipMask == clipMask && s->selfCollision == selfCollision ) ) {
@@ -1011,6 +1205,11 @@ void idPhysicsServiceJolt::SetBodyFilter( int body, int group, int contents, int
 	system->GetBodyInterfaceNoLock().InvalidateContactCache( s->id );
 }
 
+/*
+====================
+idPhysicsServiceJolt::SetBodyMass
+====================
+*/
 void idPhysicsServiceJolt::SetBodyMass( int body, float mass, const float inertia[9] ) {
 	const bodySlot_t *s = Slot( body );
 	JPH::Body *b = s ? system->GetBodyLockInterfaceNoLock().TryGetBody( s->id ) : nullptr;
@@ -1025,6 +1224,11 @@ void idPhysicsServiceJolt::SetBodyMass( int body, float mass, const float inerti
 	b->GetMotionProperties()->SetMassProperties( JPH::EAllowedDOFs::All, mp );
 }
 
+/*
+====================
+idPhysicsServiceJolt::SetBodyFriction
+====================
+*/
 void idPhysicsServiceJolt::SetBodyFriction( int body, float friction ) {
 	const bodySlot_t *s = Slot( body );
 	if ( s != nullptr && friction >= 0.0f ) {
@@ -1032,6 +1236,11 @@ void idPhysicsServiceJolt::SetBodyFriction( int body, float friction ) {
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::SetBodyGravity
+====================
+*/
 void idPhysicsServiceJolt::SetBodyGravity( int body, const float *gravity ) {
 	bodySlot_t *s = Slot( body );
 	if ( s == nullptr || ( gravity && !Finite3( gravity ) ) ) {
@@ -1063,6 +1272,11 @@ void idPhysicsServiceJolt::SetBodyGravity( int body, const float *gravity ) {
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::ApplyBodyGravity
+====================
+*/
 void idPhysicsServiceJolt::ApplyBodyGravity( float seconds ) {
 	const JPH::BodyLockInterfaceNoLock &locks = system->GetBodyLockInterfaceNoLock();
 	for ( size_t i = 0; i < gravityBodies.size(); ) {
@@ -1085,6 +1299,11 @@ void idPhysicsServiceJolt::ApplyBodyGravity( float seconds ) {
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::CreateJoint
+====================
+*/
 int idPhysicsServiceJolt::CreateJoint( const physJointDesc_t &in ) {
 	// a DLL built against an older, shorter struct leaves the rest at its default
 	physJointDesc_t d;
@@ -1197,6 +1416,11 @@ int idPhysicsServiceJolt::CreateJoint( const physJointDesc_t &in ) {
 	return handle;
 }
 
+/*
+====================
+idPhysicsServiceJolt::SetJointFriction
+====================
+*/
 void idPhysicsServiceJolt::SetJointFriction( int joint, float friction ) {
 	const constraintSlot_t *c = FindConstraint( joint );
 	if ( c != nullptr && c->joint ) {
@@ -1204,13 +1428,24 @@ void idPhysicsServiceJolt::SetJointFriction( int joint, float friction ) {
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::IsJointBroken
+====================
+*/
 bool idPhysicsServiceJolt::IsJointBroken( int joint ) const {
 	const constraintSlot_t *c = FindConstraint( joint );
 	return c != nullptr && c->broken;
 }
 
-// The friction of a joint grows with the force it carries, as in Doom's articulated figures; Jolt wants a
-// torque, so each step uses the force of the one before. The same force decides whether the joint breaks.
+/*
+====================
+idPhysicsServiceJolt::UpdateJointLoads
+
+	The friction of a joint grows with the force it carries, as in Doom's articulated figures; Jolt wants a
+	torque, so each step uses the force of the one before. The same force decides whether the joint breaks.
+====================
+*/
 void idPhysicsServiceJolt::UpdateJointLoads( float seconds ) {
 	for ( size_t i = 0; i < constraints.size(); i++ ) {
 		constraintSlot_t &c = constraints[i];
@@ -1253,6 +1488,11 @@ void idPhysicsServiceJolt::UpdateJointLoads( float seconds ) {
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::FindVehicle
+====================
+*/
 const idPhysicsServiceJolt::vehicleSlot_t *idPhysicsServiceJolt::FindVehicle( int handle ) const {
 	const int index = ( handle & HANDLE_INDEX_MASK ) - 1;
 	if ( handle <= 0 || index < 0 || index >= (int)vehicles.size() ) {
@@ -1262,6 +1502,11 @@ const idPhysicsServiceJolt::vehicleSlot_t *idPhysicsServiceJolt::FindVehicle( in
 	return ( v.used && v.generation == ( handle >> HANDLE_INDEX_BITS ) ) ? &v : nullptr;
 }
 
+/*
+====================
+idPhysicsServiceJolt::FreeVehicle
+====================
+*/
 void idPhysicsServiceJolt::FreeVehicle( int index ) {
 	vehicleSlot_t &v = vehicles[index];
 	if ( v.used ) {
@@ -1272,6 +1517,11 @@ void idPhysicsServiceJolt::FreeVehicle( int index ) {
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::CreateVehicle
+====================
+*/
 int idPhysicsServiceJolt::CreateVehicle( const physVehicleDesc_t &d ) {
 	const bodySlot_t *s = Slot( d.body );
 	JPH::Body *body = s ? system->GetBodyLockInterfaceNoLock().TryGetBody( s->id ) : nullptr;
@@ -1350,12 +1600,22 @@ int idPhysicsServiceJolt::CreateVehicle( const physVehicleDesc_t &d ) {
 	return ( v.generation << HANDLE_INDEX_BITS ) | (int)( index + 1 );
 }
 
+/*
+====================
+idPhysicsServiceJolt::DestroyVehicle
+====================
+*/
 void idPhysicsServiceJolt::DestroyVehicle( int vehicle ) {
 	if ( FindVehicle( vehicle ) != nullptr ) {
 		FreeVehicle( ( vehicle & HANDLE_INDEX_MASK ) - 1 );
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::SetVehicleInput
+====================
+*/
 void idPhysicsServiceJolt::SetVehicleInput( int vehicle, float drive, float steer, float brake, float handBrake ) {
 	const vehicleSlot_t *v = FindVehicle( vehicle );
 	if ( v == nullptr ) {
@@ -1368,6 +1628,11 @@ void idPhysicsServiceJolt::SetVehicleInput( int vehicle, float drive, float stee
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::GetWheelState
+====================
+*/
 bool idPhysicsServiceJolt::GetWheelState( int vehicle, int wheel, physWheelState_t &st ) const {
 	const vehicleSlot_t *v = FindVehicle( vehicle );
 	if ( v == nullptr || wheel < 0 || wheel >= (int)v->constraint->GetWheels().size() ) {
@@ -1393,6 +1658,11 @@ bool idPhysicsServiceJolt::GetWheelState( int vehicle, int wheel, physWheelState
 	return true;
 }
 
+/*
+====================
+idPhysicsServiceJolt::Step
+====================
+*/
 void idPhysicsServiceJolt::Step( float seconds, int subSteps ) {
 	if ( !( seconds > 0.0f ) ) {
 		return;
@@ -1412,6 +1682,11 @@ void idPhysicsServiceJolt::Step( float seconds, int subSteps ) {
 	UpdateJointLoads( seconds / (float)subSteps );
 }
 
+/*
+====================
+idPhysicsServiceJolt::OnContactAdded
+====================
+*/
 void idPhysicsServiceJolt::OnContactAdded( const JPH::Body &b1, const JPH::Body &b2, const JPH::ContactManifold &m, JPH::ContactSettings & ) {
 	const int h1 = HandleOfBody( b1 ), h2 = HandleOfBody( b2 );
 	const bodySlot_t *s1 = Slot( h1 ), *s2 = Slot( h2 );
@@ -1452,6 +1727,11 @@ void idPhysicsServiceJolt::OnContactAdded( const JPH::Body &b1, const JPH::Body 
 	}
 }
 
+/*
+====================
+idPhysicsServiceJolt::GetContacts
+====================
+*/
 int idPhysicsServiceJolt::GetContacts( physContact_t *out, int maxContacts ) {
 	std::lock_guard<std::mutex> lock( contactLock );
 	const int n = std::min( (int)contactQueue.size(), std::max( maxContacts, 0 ) );
@@ -1466,6 +1746,11 @@ int idPhysicsServiceJolt::GetContacts( physContact_t *out, int maxContacts ) {
 	return n;
 }
 
+/*
+====================
+idPhysicsServiceJolt::CastRay
+====================
+*/
 bool idPhysicsServiceJolt::CastRay( const float start[3], const float end[3], int layerMask, int ignoreBody, physRayResult_t &result ) const {
 	result.body = 0;
 	result.fraction = 1.0f;
@@ -1511,7 +1796,13 @@ idPhysicsServiceJolt *physicsServiceJolt = nullptr;
 
 } // anonymous namespace
 
-// created on first use, so engines that never load a map with physics pay nothing
+/*
+====================
+Physics_GetService
+
+	created on first use, so engines that never load a map with physics pay nothing
+====================
+*/
 idPhysicsService *Physics_GetService( void ) {
 	if ( physicsServiceJolt == nullptr ) {
 		physicsServiceJolt = new idPhysicsServiceJolt();
@@ -1519,6 +1810,11 @@ idPhysicsService *Physics_GetService( void ) {
 	return physicsServiceJolt;
 }
 
+/*
+====================
+Physics_ShutdownService
+====================
+*/
 void Physics_ShutdownService( void ) {
 	delete physicsServiceJolt;
 	physicsServiceJolt = nullptr;

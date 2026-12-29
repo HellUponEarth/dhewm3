@@ -45,9 +45,9 @@ static const char *	BLEED_KEY = "remaster_bleeding";	// "<blood> <lost> <joint>"
 static const int	BLEED_STEP = 250;					// ms; health is a whole number, no need to do this every frame
 
 /*
-================
+====================
 idBleeding::Clear
-================
+====================
 */
 void idBleeding::Clear( void ) {
 	bleeders.Clear();
@@ -56,9 +56,9 @@ void idBleeding::Clear( void ) {
 }
 
 /*
-================
+====================
 idBleeding::CanBleed
-================
+====================
 */
 bool idBleeding::CanBleed( idActor *actor ) {
 	if ( g_bleedDamage.GetFloat() <= 0.0f || gameLocal.isMultiplayer || !actor || actor->health <= 0 || actor->finalBoss ||
@@ -70,9 +70,9 @@ bool idBleeding::CanBleed( idActor *actor ) {
 }
 
 /*
-================
+====================
 idBleeding::Find
-================
+====================
 */
 idBleeding::bleeder_t &idBleeding::Find( idActor *actor ) {
 	for ( int i = 0; i < bleeders.Num(); i++ ) {
@@ -90,20 +90,20 @@ idBleeding::bleeder_t &idBleeding::Find( idActor *actor ) {
 }
 
 /*
-================
+====================
 idBleeding::Store
 
-For savegames, at every change: the game can be saved right after a hit.
-================
+	For savegames, at every change: the game can be saved right after a hit.
+====================
 */
 void idBleeding::Store( idActor *actor, const bleeder_t &b ) {
 	actor->spawnArgs.Set( BLEED_KEY, va( "%f %f %d", b.blood, b.lost, b.location ) );
 }
 
 /*
-================
+====================
 idBleeding::Hit
-================
+====================
 */
 void idBleeding::Hit( idActor *actor, idEntity *attacker, int damage, int location ) {
 	// splash damage and falls have no joint, and leave no wound to bleed from
@@ -121,9 +121,9 @@ void idBleeding::Hit( idActor *actor, idEntity *attacker, int damage, int locati
 }
 
 /*
-================
+====================
 idBleeding::LimbLost
-================
+====================
 */
 void idBleeding::LimbLost( idActor *actor ) {
 	if ( g_bleedLimb.GetFloat() <= 0.0f || !CanBleed( actor ) ) {
@@ -135,11 +135,11 @@ void idBleeding::LimbLost( idActor *actor ) {
 }
 
 /*
-================
+====================
 idBleeding::Bleed
 
-Returns false once this enemy is done bleeding.
-================
+	Returns false once this enemy is done bleeding.
+====================
 */
 bool idBleeding::Bleed( bleeder_t &b, float share ) {
 	idEntity *ent = b.actor.GetEntity();
@@ -204,9 +204,9 @@ bool idBleeding::Bleed( bleeder_t &b, float share ) {
 }
 
 /*
-================
+====================
 idBleeding::Think
-================
+====================
 */
 void idBleeding::Think( void ) {
 	// time starts anew with every map and every loaded game
@@ -241,9 +241,9 @@ void idBleeding::Think( void ) {
 }
 
 /*
-================
+====================
 idBleeding::Restore
-================
+====================
 */
 void idBleeding::Restore( idActor *actor ) {
 	float blood = 0.0f, lost = 0.0f;

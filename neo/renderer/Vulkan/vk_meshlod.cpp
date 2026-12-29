@@ -123,6 +123,11 @@ static void VK_Shape_FreeAll( void );
 
 static void VK_Lod_Thread( void );
 
+/*
+====================
+VK_Lod_StopThread
+====================
+*/
 static void VK_Lod_StopThread( void ) {
 	{
 		std::lock_guard<std::mutex> guard( vklThread.lock );
@@ -143,6 +148,11 @@ static void VK_Lod_StopThread( void ) {
 	vklThread.quit = false;
 }
 
+/*
+====================
+VK_Lod_Init
+====================
+*/
 void VK_Lod_Init( void ) {
 	VK_Lod_StopThread();
 	VK_Shape_FreeAll();
@@ -152,6 +162,11 @@ void VK_Lod_Init( void ) {
 	vkl.initialized = true;
 }
 
+/*
+====================
+VK_Lod_Shutdown
+====================
+*/
 void VK_Lod_Shutdown( void ) {
 	VK_Lod_StopThread();
 	// the scene's static index pool goes away after this (vk_device.cpp): the simplified levels with it
@@ -160,6 +175,11 @@ void VK_Lod_Shutdown( void ) {
 	vkl.initialized = false;
 }
 
+/*
+====================
+VK_Shape_Free
+====================
+*/
 static void VK_Shape_Free( vkShape_t *shape ) {
 	for ( int i = 0; i < shape->numLods; i++ ) {
 		VK_Scene_FreeIndexes( shape->lodRanges[i] );
@@ -167,6 +187,11 @@ static void VK_Shape_Free( vkShape_t *shape ) {
 	delete shape;
 }
 
+/*
+====================
+VK_Shape_FreeAll
+====================
+*/
 static void VK_Shape_FreeAll( void ) {
 	for ( std::unordered_map<uint64_t, vkShape_t *>::iterator it = vkl.shapes.begin(); it != vkl.shapes.end(); ++it ) {
 		VK_Shape_Free( it->second );
@@ -175,7 +200,13 @@ static void VK_Shape_FreeAll( void ) {
 	vkl.slotShapes.clear();
 }
 
-// shapes no frame has used for a while, and that no frame in flight reads, go away (once a second)
+/*
+====================
+VK_Shape_Sweep
+
+	shapes no frame has used for a while, and that no frame in flight reads, go away (once a second)
+====================
+*/
 static void VK_Shape_Sweep( void ) {
 	if ( vkr.frameSerial < vkl.lastSweep + 60 ) {
 		return;
@@ -205,6 +236,11 @@ static void VK_Shape_Sweep( void ) {
 	}
 }
 
+/*
+====================
+VK_Fnv
+====================
+*/
 static inline uint64_t VK_Fnv( uint64_t h, const void *data, size_t bytes ) {
 	const uint8_t *p = (const uint8_t *)data;
 	for ( size_t i = 0; i < bytes; i++ ) {
@@ -213,7 +249,13 @@ static inline uint64_t VK_Fnv( uint64_t h, const void *data, size_t bytes ) {
 	return h;
 }
 
-// animated models (MD5) move their vertexes every frame; their shape is learned from one frame's pose
+/*
+====================
+VK_Lod_IsAnimated
+
+	animated models (MD5) move their vertexes every frame; their shape is learned from one frame's pose
+====================
+*/
 static bool VK_Lod_IsAnimated( const drawSurf_t *surf ) {
 	const viewEntity_t *space = surf->space;
 	// render snapshot, the entityDef may be gone (r_renderThread)
@@ -223,10 +265,16 @@ static bool VK_Lod_IsAnimated( const drawSurf_t *surf ) {
 	return space->hModel->IsDynamicModel() != DM_STATIC;
 }
 
-// the identity of an animated mesh. Every instance of an MD5 model points at the
-// index list its mesh owns, so the address and a few samples (a reloaded model may get the same address) tell
-// meshes apart without hashing the whole list for every monster and frame. Streamed and static copies of a mesh get
-// the same key, so a monster that stops moving keeps its level.
+/*
+====================
+VK_Shape_AnimatedKey
+
+	the identity of an animated mesh. Every instance of an MD5 model points at the
+	index list its mesh owns, so the address and a few samples (a reloaded model may get the same address) tell
+	meshes apart without hashing the whole list for every monster and frame. Streamed and static copies of a mesh get
+	the same key, so a monster that stops moving keeps its level.
+====================
+*/
 static uint64_t VK_Shape_AnimatedKey( const drawSurf_t *surf, int numVerts, const void *indexes, int numIndexes ) {
 	const glIndex_t *list = surf->geo->indexes ? surf->geo->indexes : (const glIndex_t *)indexes;
 	const uintptr_t source[2] = { (uintptr_t)surf->space->hModel, (uintptr_t)list };
@@ -240,8 +288,14 @@ static uint64_t VK_Shape_AnimatedKey( const drawSurf_t *surf, int numVerts, cons
 	return VK_Fnv( key, samples, sizeof( samples ) );
 }
 
-// the shape of a slot's mesh, made when first needed. Static meshes are told apart by their indexes and positions;
-// animated ones by their indexes and their model (their positions change every frame).
+/*
+====================
+VK_Shape_Get
+
+	the shape of a slot's mesh, made when first needed. Static meshes are told apart by their indexes and positions;
+	animated ones by their indexes and their model (their positions change every frame).
+====================
+*/
 static vkShape_t *VK_Shape_Get( const drawSurf_t *surf, int slot, const void *verts, int numVerts, const void *indexes, int numIndexes ) {
 	uint64_t key;
 	std::unordered_map<int, uint64_t>::iterator sit = vkl.slotShapes.find( slot );
@@ -286,9 +340,15 @@ static vkShape_t *VK_Shape_Get( const drawSurf_t *surf, int slot, const void *ve
 	return shape;
 }
 
-// simplified levels: each about half the triangles of the one before, borders locked (another surface or material
-// continues there), position error plus a little texture coordinate and normal error
-// moved off the render thread. It must not use common, idStr or the frame memory.
+/*
+====================
+VK_Lod_Simplify
+
+	simplified levels: each about half the triangles of the one before, borders locked (another surface or material
+	continues there), position error plus a little texture coordinate and normal error
+	moved off the render thread. It must not use common, idStr or the frame memory.
+====================
+*/
 static void VK_Lod_Simplify( vkLodJob_t &job ) {
 	const size_t stride = 8 * sizeof( float );
 	const float *positions = job.vertexes.data();
@@ -324,6 +384,11 @@ static void VK_Lod_Simplify( vkLodJob_t &job ) {
 	}
 }
 
+/*
+====================
+VK_Lod_Thread
+====================
+*/
 static void VK_Lod_Thread( void ) {
 	std::unique_lock<std::mutex> guard( vklThread.lock );
 	for ( ;; ) {
@@ -342,6 +407,11 @@ static void VK_Lod_Thread( void ) {
 	}
 }
 
+/*
+====================
+VK_Shape_RequestLods
+====================
+*/
 static void VK_Shape_RequestLods( vkShape_t *shape, const idDrawVert *verts, const glIndex_t *indexes, bool keepIndexes ) {
 	if ( shape->lodsPending || vkl.lodBuildsThisFrame >= r_vkLodBuildsPerFrame.GetInteger() ) {
 		return;
@@ -376,7 +446,13 @@ static void VK_Shape_RequestLods( vkShape_t *shape, const idDrawVert *verts, con
 	vklThread.wake.notify_all();
 }
 
-// render thread, once per frame: finished levels go into the static index pool
+/*
+====================
+VK_Lod_Collect
+
+	render thread, once per frame: finished levels go into the static index pool
+====================
+*/
 static void VK_Lod_Collect( void ) {
 	std::vector<vkLodJob_t *> done;
 	{
@@ -407,11 +483,22 @@ static void VK_Lod_Collect( void ) {
 	}
 }
 
-// the vertex cache freed a static slot and no frame reads it any more
+/*
+====================
+VK_Lod_FreeSlot
+
+	the vertex cache freed a static slot and no frame reads it any more
+====================
+*/
 void VK_Lod_FreeSlot( int slot ) {
 	vkl.slotShapes.erase( slot );	// the shape stays cached for other slots
 }
 
+/*
+====================
+VK_Lod_BeginView
+====================
+*/
 void VK_Lod_BeginView( const viewDef_t *view ) {
 	vkl.view = view;
 	vkl.lodSurfaces = 0;
@@ -430,6 +517,11 @@ void VK_Lod_BeginView( const viewDef_t *view ) {
 	}
 }
 
+/*
+====================
+VK_BoundsDistance
+====================
+*/
 static float VK_BoundsDistance( const idBounds &bounds, const idVec3 &p ) {
 	idVec3 closest;
 	for ( int i = 0; i < 3; i++ ) {
@@ -446,7 +538,14 @@ The coarsest simplified level whose error, seen from the eye at the nearest poin
 under r_vkLodPixels. Levels are made the first time a mesh is far enough to want one.
 =====================
 */
-// split out of VK_Lod_Select, shared with VK_Lod_SelectStreamed (slot -1)
+
+/*
+====================
+VK_Lod_Pick
+
+	split out of VK_Lod_Select, shared with VK_Lod_SelectStreamed (slot -1)
+====================
+*/
 static const vkShape_t *VK_Lod_Pick( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts,
 		const void *indexes, int numIndexes, int &best ) {
 	if ( !vkl.initialized || !vkl.view || !r_vkMeshLod.GetBool() || !surf->space || !surf->material ) {
@@ -495,6 +594,11 @@ static const vkShape_t *VK_Lod_Pick( const drawSurf_t *surf, int slot, const idB
 	return shape;
 }
 
+/*
+====================
+VK_Lod_Select
+====================
+*/
 bool VK_Lod_Select( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts,
 		const void *indexes, int numIndexes, int &lod, uint32_t &firstIndex, uint32_t &count ) {
 	int best;
@@ -508,6 +612,11 @@ bool VK_Lod_Select( const drawSurf_t *surf, int slot, const idBounds &localBound
 	return true;
 }
 
+/*
+====================
+VK_Lod_SelectStreamed
+====================
+*/
 bool VK_Lod_SelectStreamed( const drawSurf_t *surf, const idBounds &localBounds, const void *verts, int numVerts,
 		const void *indexes, int numIndexes, int &lod, const uint32_t *&list, uint32_t &count ) {
 	if ( !r_vkMeshLodAnimated.GetBool() || !VK_Lod_IsAnimated( surf ) ) {
@@ -524,6 +633,11 @@ bool VK_Lod_SelectStreamed( const drawSurf_t *surf, const idBounds &localBounds,
 	return true;
 }
 
+/*
+====================
+VK_Lod_Surfaces
+====================
+*/
 int VK_Lod_Surfaces( void ) {
 	return vkl.lodSurfaces;
 }

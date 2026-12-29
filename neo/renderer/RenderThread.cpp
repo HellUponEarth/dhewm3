@@ -109,31 +109,61 @@ static renderThread_t rt;
 ================================================================================================
 */
 
+/*
+====================
+R_RenderThread_IsCurrent
+====================
+*/
 bool R_RenderThread_IsCurrent( void ) {
 	return rtIsRenderThread;
 }
 
 static bool rtMainThreadKnown = false;		// set once by R_RenderThread_Init(), before any other thread uses the renderer
 
+/*
+====================
+R_RenderThread_IsForeign
+====================
+*/
 bool R_RenderThread_IsForeign( void ) {
 	return rtMainThreadKnown && !rtIsMainThread;
 }
 
+/*
+====================
+R_RenderThread_MustDeferLoads
+====================
+*/
 bool R_RenderThread_MustDeferLoads( void ) {
 	// the render thread, and job workers while the render thread is on (they record its passes while the
 	// main thread runs the game logic). With r_renderThread 0 nothing changes for the workers.
 	return rtIsRenderThread || ( rt.active && !rtIsMainThread );
 }
 
+/*
+====================
+R_RenderThread_Busy
+====================
+*/
 bool R_RenderThread_Busy( void ) {
 	return rt.busy;
 }
 
+/*
+====================
+R_RenderThread_Pipelined
+====================
+*/
 bool R_RenderThread_Pipelined( void ) {
 	return rt.active;
 }
 
 #if RT_HAVE_THREADS
+/*
+====================
+R_RenderThread_Main
+====================
+*/
 static int SDLCALL R_RenderThread_Main( void * ) {
 	rtIsRenderThread = true;
 	// prints are queued for the main thread; per-thread job and memory slots of its own
@@ -171,8 +201,14 @@ static int SDLCALL R_RenderThread_Main( void * ) {
 	return 0;
 }
 
-// the thread is made the first time r_renderThread is on and lives until the renderer shuts down (it owns
-// no GPU resources, so vid_restart keeps it)
+/*
+====================
+R_RenderThread_Start
+
+	the thread is made the first time r_renderThread is on and lives until the renderer shuts down (it owns
+	no GPU resources, so vid_restart keeps it)
+====================
+*/
 static bool R_RenderThread_Start( void ) {
 	if ( rt.thread ) {
 		return true;
@@ -207,7 +243,13 @@ static bool R_RenderThread_Start( void ) {
 ================================================================================================
 */
 
-// images the back end met unloaded on the render thread; loaded here, the back end is idle
+/*
+====================
+R_RenderThread_LoadQueuedImages
+
+	images the back end met unloaded on the render thread; loaded here, the back end is idle
+====================
+*/
 static void R_RenderThread_LoadQueuedImages( void ) {
 #if RT_HAVE_THREADS
 	if ( !rt.lock ) {
@@ -235,6 +277,11 @@ static void R_RenderThread_LoadQueuedImages( void ) {
 #endif
 }
 
+/*
+====================
+R_RenderThread_Report
+====================
+*/
 static void R_RenderThread_Report( void ) {
 	if ( !r_showRenderThread.GetBool() ) {
 		return;
@@ -250,11 +297,22 @@ static void R_RenderThread_Report( void ) {
 	rt.lastReport = now;
 }
 
-// true while the main thread runs the back end inside a sync
+/*
+====================
+R_RenderThread_Syncing
+
+	true while the main thread runs the back end inside a sync
+====================
+*/
 bool R_RenderThread_Syncing( void ) {
 	return rtIsMainThread && rt.syncing;
 }
 
+/*
+====================
+R_RenderThread_Sync
+====================
+*/
 void R_RenderThread_Sync( void ) {
 	// only the main thread waits: a worker running a back end job, or the render thread itself, would wait
 	// for the back end it is part of
@@ -333,6 +391,11 @@ void R_RenderThread_Sync( void ) {
 	}
 }
 
+/*
+====================
+R_RenderThread_QueueImageLoad
+====================
+*/
 void R_RenderThread_QueueImageLoad( idImage *image ) {
 #if RT_HAVE_THREADS
 	if ( !rt.lock || !image ) {
@@ -345,6 +408,11 @@ void R_RenderThread_QueueImageLoad( idImage *image ) {
 #endif
 }
 
+/*
+====================
+R_RenderThread_OpenWindow
+====================
+*/
 static void R_RenderThread_OpenWindow( void ) {
 #if RT_HAVE_THREADS
 	if ( !rt.busy || !rt.thread ) {
@@ -359,15 +427,30 @@ static void R_RenderThread_OpenWindow( void ) {
 #endif
 }
 
+/*
+====================
+R_RenderThread_CloseWindow
+====================
+*/
 static void R_RenderThread_CloseWindow( void ) {
 	R_RenderThread_Sync();
 	R_ProjectPendingOverlays();
 }
 
+/*
+====================
+R_RenderThread_HookActive
+====================
+*/
 static bool R_RenderThread_HookActive( void ) {
 	return rt.active;
 }
 
+/*
+====================
+R_RenderThread_BeginHandOff
+====================
+*/
 bool R_RenderThread_BeginHandOff( void ) {
 	// the previous frame's back end is done before anything of this frame is handed over
 	R_RenderThread_Sync();
@@ -393,6 +476,11 @@ bool R_RenderThread_BeginHandOff( void ) {
 #endif
 }
 
+/*
+====================
+R_RenderThread_Kick
+====================
+*/
 void R_RenderThread_Kick( const emptyCommand_t *cmds, void ( *afterBackEnd )( void ) ) {
 #if RT_HAVE_THREADS
 	SDL_LockMutex( rt.lock );
@@ -409,7 +497,13 @@ void R_RenderThread_Kick( const emptyCommand_t *cmds, void ( *afterBackEnd )( vo
 #endif
 }
 
-// a material's images and cinematic frames for one view, on the main thread before the hand-off
+/*
+====================
+R_RenderThread_PreloadImage
+
+	a material's images and cinematic frames for one view, on the main thread before the hand-off
+====================
+*/
 static void R_RenderThread_PreloadImage( idImage *image ) {
 	if ( !image || image->texnum != idImage::TEXTURE_NOT_LOADED ) {
 		return;
@@ -423,6 +517,11 @@ static void R_RenderThread_PreloadImage( idImage *image ) {
 	image->ActuallyLoadImage( true, true );
 }
 
+/*
+====================
+R_RenderThread_PreloadMaterial
+====================
+*/
 static void R_RenderThread_PreloadMaterial( const idMaterial *material, const viewDef_t *viewDef ) {
 	if ( !material ) {
 		return;
@@ -447,6 +546,11 @@ static void R_RenderThread_PreloadMaterial( const idMaterial *material, const vi
 	}
 }
 
+/*
+====================
+R_RenderThread_Prepass
+====================
+*/
 void R_RenderThread_Prepass( const emptyCommand_t *cmds ) {
 	// finished background loads are uploaded here, the render thread doesn't touch the file system
 	globalImages->CompleteBackgroundImageLoads();
@@ -481,6 +585,11 @@ void R_RenderThread_Prepass( const emptyCommand_t *cmds ) {
 ================================================================================================
 */
 
+/*
+====================
+R_RenderThread_Init
+====================
+*/
 void R_RenderThread_Init( void ) {
 	rtIsMainThread = true;	// the renderer is initialized on the main thread
 	rtMainThreadKnown = true;
@@ -492,6 +601,11 @@ void R_RenderThread_Init( void ) {
 	EngineCore_SetRenderThreadHooks( &hooks );
 }
 
+/*
+====================
+R_RenderThread_Shutdown
+====================
+*/
 void R_RenderThread_Shutdown( void ) {
 	R_RenderThread_Sync();
 	rt.active = false;

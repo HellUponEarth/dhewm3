@@ -24,6 +24,11 @@ static const int		MAX_ENGINE_MODULES = 16;
 static idEngineModule *	engineModules[ MAX_ENGINE_MODULES ];
 static int				numEngineModules;
 
+/*
+====================
+idEngineModule::idEngineModule
+====================
+*/
 idEngineModule::idEngineModule( gameProfile_t moduleProfile ) : profile( moduleProfile ) {
 	if ( numEngineModules < MAX_ENGINE_MODULES ) {
 		engineModules[ numEngineModules++ ] = this;
@@ -37,26 +42,56 @@ idEngineModule::idEngineModule( gameProfile_t moduleProfile ) : profile( moduleP
 		}																\
 	}
 
+/*
+====================
+EngineModules_RegisterDecls
+====================
+*/
 void EngineModules_RegisterDecls( idDeclManager *declManager ) {
 	FOR_ACTIVE_MODULES( RegisterDecls( declManager ) );
 }
 
+/*
+====================
+EngineModules_Init
+====================
+*/
 void EngineModules_Init( void ) {
 	FOR_ACTIVE_MODULES( Init() );
 }
 
+/*
+====================
+EngineModules_Shutdown
+====================
+*/
 void EngineModules_Shutdown( void ) {
 	FOR_ACTIVE_MODULES( Shutdown() );
 }
 
+/*
+====================
+EngineModules_BeginLevelLoad
+====================
+*/
 void EngineModules_BeginLevelLoad( void ) {
 	FOR_ACTIVE_MODULES( BeginLevelLoad() );
 }
 
+/*
+====================
+EngineModules_EndLevelLoad
+====================
+*/
 void EngineModules_EndLevelLoad( void ) {
 	FOR_ACTIVE_MODULES( EndLevelLoad() );
 }
 
+/*
+====================
+EngineModules_List
+====================
+*/
 void EngineModules_List( void ) {
 	for ( int i = 0; i < numEngineModules; i++ ) {
 		common->Printf( "engine module: %s (%s)%s\n", engineModules[i]->Name(),

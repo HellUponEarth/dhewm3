@@ -307,6 +307,11 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_CreateSceneBuffer
+====================
+*/
 static nvrhi::BufferHandle VK_CreateSceneBuffer( const char *name, uint64_t bytes, uint32_t stride, bool vertex, bool index, bool uav ) {
 	nvrhi::BufferDesc desc;
 	desc.byteSize = bytes;
@@ -326,6 +331,11 @@ static nvrhi::BufferHandle VK_CreateSceneBuffer( const char *name, uint64_t byte
 // makes sure a per view buffer holds bytes; recreated larger (with headroom) when it doesn't. A buffer
 // still read by a frame in flight is kept alive by NVRHI until that frame finished.
 
+/*
+====================
+VK_EnsureBuffer
+====================
+*/
 static void VK_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride, bool vertex, bool index, bool uav ) {
 	bytes = Max( bytes, (uint64_t)stride * 256 );
 	if ( buffer && buffer->getDesc().byteSize >= bytes ) {
@@ -338,6 +348,11 @@ static void VK_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint
 
 static void VK_KeptPoses_Clear( void );
 
+/*
+====================
+VK_PoolBytes
+====================
+*/
 static uint64_t VK_PoolBytes( void ) {
 	nvrhi::IBuffer *pools[5] = { vks.staticVertices, vks.staticIndexes, vks.meshlets, vks.meshletVertices, vks.meshletTriangles };
 	uint64_t bytes = 0;
@@ -347,8 +362,14 @@ static uint64_t VK_PoolBytes( void ) {
 	return bytes;
 }
 
-// A larger buffer with the same contents. The copy goes into the frame list, after the writes that filled the old buffer and
-// in front of every pass that reads the new one; the binding sets follow, they are looked up by buffer.
+/*
+====================
+VK_GrowPool
+
+	A larger buffer with the same contents. The copy goes into the frame list, after the writes that filled the old buffer and
+	in front of every pass that reads the new one; the binding sets follow, they are looked up by buffer.
+====================
+*/
 static bool VK_GrowPool( nvrhi::BufferHandle &buffer, vkRangeAllocator &alloc, uint32_t count ) {
 	const uint64_t MB = 1024 * 1024;
 	const nvrhi::BufferDesc old = buffer->getDesc();
@@ -382,12 +403,23 @@ static bool VK_GrowPool( nvrhi::BufferHandle &buffer, vkRangeAllocator &alloc, u
 	return true;
 }
 
+/*
+====================
+VK_PoolAlloc
+====================
+*/
 static bool VK_PoolAlloc( nvrhi::BufferHandle &buffer, vkRangeAllocator &alloc, uint32_t count, vkRange_t &range ) {
 	return alloc.Alloc( count, range ) || ( count > 0 && VK_GrowPool( buffer, alloc, count ) && alloc.Alloc( count, range ) );
 }
 
-// The pools may not grow any more: the meshes that no view has had for longest leave. Their room returns when the frames
-// in flight are done, until then the new mesh is streamed. One that comes back into view is copied again.
+/*
+====================
+VK_EvictUnseen
+
+	The pools may not grow any more: the meshes that no view has had for longest leave. Their room returns when the frames
+	in flight are done, until then the new mesh is streamed. One that comes back into view is copied again.
+====================
+*/
 static void VK_EvictUnseen( uint32_t numVerts, uint32_t numIndexes ) {
 	if ( vks.evictSerial == vkr.frameSerial ) {
 		return;
@@ -415,7 +447,13 @@ static void VK_EvictUnseen( uint32_t numVerts, uint32_t numIndexes ) {
 	}
 }
 
-// room for a mesh in the static pools, before any work is put into it
+/*
+====================
+VK_StaticRoom
+
+	room for a mesh in the static pools, before any work is put into it
+====================
+*/
 static bool VK_StaticRoom( uint32_t numVerts, uint32_t numIndexes ) {
 	if ( ( vks.vertexAlloc.HasRoom( numVerts ) || VK_GrowPool( vks.staticVertices, vks.vertexAlloc, numVerts ) )
 		&& ( vks.indexAlloc.HasRoom( numIndexes ) || VK_GrowPool( vks.staticIndexes, vks.indexAlloc, numIndexes ) ) ) {
@@ -437,6 +475,11 @@ static bool VK_StaticRoom( uint32_t numVerts, uint32_t numIndexes ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Scene_Init
+====================
+*/
 void VK_Scene_Init( void ) {
 	if ( !vkr.device ) {
 		return;
@@ -483,7 +526,13 @@ void VK_Scene_Init( void ) {
 	vks.initialized = true;
 }
 
-// what is collected anew for every view
+/*
+====================
+VK_ClearViewLists
+
+	what is collected anew for every view
+====================
+*/
 static void VK_ClearViewLists( void ) {
 	vks.instances.clear();
 	vks.instanceSpaces.clear();
@@ -501,6 +550,11 @@ static void VK_ClearViewLists( void ) {
 	vks.slotToGeometry.Clear();
 }
 
+/*
+====================
+VK_Scene_Shutdown
+====================
+*/
 void VK_Scene_Shutdown( void ) {
 	vks.initialized = false;
 	VK_KeptPoses_Clear();
@@ -538,7 +592,13 @@ void VK_Scene_Shutdown( void ) {
 ================================================================================================
 */
 
-// the slot a vertex cache block occupies in the current pools, -1 = none
+/*
+====================
+VK_SlotOfBlock
+
+	the slot a vertex cache block occupies in the current pools, -1 = none
+====================
+*/
 static int VK_SlotOfBlock( int blockValue ) {
 	if ( blockValue < 0 || ( ( blockValue >> VK_SLOT_GENERATION_SHIFT ) & VK_SLOT_GENERATION_MASK ) != vks.generation ) {
 		return -1;
@@ -550,6 +610,11 @@ static int VK_SlotOfBlock( int blockValue ) {
 	return slot;
 }
 
+/*
+====================
+VK_Scene_FreeCacheBlock
+====================
+*/
 void VK_Scene_FreeCacheBlock( int blockValue ) {
 	if ( !vks.initialized ) {
 		return;
@@ -564,7 +629,13 @@ void VK_Scene_FreeCacheBlock( int blockValue ) {
 	vks.pendingFree.Append( geometrySlot );
 }
 
-// returns ranges of freed slots whose last possible reader finished
+/*
+====================
+VK_ReclaimSlots
+
+	returns ranges of freed slots whose last possible reader finished
+====================
+*/
 static void VK_ReclaimSlots( void ) {
 	for ( size_t i = 0; i < vks.oldMeshlets.size(); ) {
 		if ( vks.oldMeshlets[i].freedSerial > vkr.completedSerial ) {
@@ -597,7 +668,13 @@ static void VK_ReclaimSlots( void ) {
 	}
 }
 
-// split out of VK_ComputeMeshlets, shared with vk_clusterlod.cpp
+/*
+====================
+VK_AppendMeshlet
+
+	split out of VK_ComputeMeshlets, shared with vk_clusterlod.cpp
+====================
+*/
 void VK_AppendMeshlet( const void *verts, size_t stride, size_t numVerts, const unsigned int *clusterVerts, unsigned int numClusterVerts,
 		const unsigned char *clusterTris, unsigned int numTris, vkMeshletData_t &out ) {
 	// meshoptimizer's normal cone is for counter clockwise front faces; Doom 3 draws the clockwise side
@@ -630,9 +707,15 @@ void VK_AppendMeshlet( const void *verts, size_t stride, size_t numVerts, const 
 	}
 }
 
-// Splits static geometry into meshlets (meshoptimizer): per meshlet the bounding sphere and normal cone for
-// culling, its vertex list and its triangles as packed 8 bit local indexes.
-// apart from the upload, so that the relief's threads can do this part
+/*
+====================
+VK_ComputeMeshlets
+
+	Splits static geometry into meshlets (meshoptimizer): per meshlet the bounding sphere and normal cone for
+	culling, its vertex list and its triangles as packed 8 bit local indexes.
+	apart from the upload, so that the relief's threads can do this part
+====================
+*/
 void VK_ComputeMeshlets( const void *verts, size_t numVerts, const uint32_t *indexes, size_t numIndexes, vkMeshletData_t &out ) {
 	out.meshlets.clear();
 	out.verts.clear();
@@ -655,7 +738,13 @@ void VK_ComputeMeshlets( const void *verts, size_t numVerts, const uint32_t *ind
 	}
 }
 
-// uploads meshlets; when the pools are full the ranges stay empty and the geometry is drawn as linear clusters
+/*
+====================
+VK_UploadMeshlets
+
+	uploads meshlets; when the pools are full the ranges stay empty and the geometry is drawn as linear clusters
+====================
+*/
 static void VK_UploadMeshlets( const vkMeshletData_t &data, vkRange_t &meshletRange, vkRange_t &vertRange, vkRange_t &triRange ) {
 	const size_t count = data.meshlets.size();
 	if ( count == 0 ) {
@@ -691,12 +780,22 @@ static void VK_UploadMeshlets( const vkMeshletData_t &data, vkRange_t &meshletRa
 	cmd->writeBuffer( vks.meshletTriangles, data.tris.data(), data.tris.size() * sizeof( uint32_t ), (uint64_t)triRange.first * sizeof( uint32_t ) );
 }
 
+/*
+====================
+VK_Scene_AddMeshlets
+====================
+*/
 bool VK_Scene_AddMeshlets( const vkMeshletData_t &data, vkMeshletRanges_t &ranges ) {
 	memset( &ranges, 0, sizeof( ranges ) );
 	VK_UploadMeshlets( data, ranges.meshlets, ranges.verts, ranges.tris );
 	return ranges.meshlets.count > 0;
 }
 
+/*
+====================
+VK_Scene_FreeMeshlets
+====================
+*/
 void VK_Scene_FreeMeshlets( const vkMeshletRanges_t &ranges ) {
 	if ( vks.initialized && ranges.meshlets.count > 0 ) {
 		vks.meshletAlloc.Free( ranges.meshlets );
@@ -721,15 +820,31 @@ typedef struct {
 } vkPackedVertex_t;
 typedef char packedVertexSizeCheck_t[sizeof( vkPackedVertex_t ) == 36 ? 1 : -1];
 
+/*
+====================
+VK_LatchVertexFormat
+====================
+*/
 void VK_LatchVertexFormat( void ) {
 	vkPackedVertexes = r_vkPackedVertexes.GetBool();
 }
 
+/*
+====================
+VK_SceneVertexBytes
+====================
+*/
 uint32_t VK_SceneVertexBytes( void ) {
 	return vkPackedVertexes ? sizeof( vkPackedVertex_t ) : sizeof( idDrawVert );
 }
 
-// PackDirection() of vertex_format.glsl
+/*
+====================
+VK_PackDirection
+
+	PackDirection() of vertex_format.glsl
+====================
+*/
 static ID_INLINE void VK_PackDirection( const idVec3 &v, int16_t out[2] ) {
 	const float sum = idMath::Fabs( v.x ) + idMath::Fabs( v.y ) + idMath::Fabs( v.z );
 	if ( !( sum > 1e-20f ) ) {
@@ -750,6 +865,11 @@ static ID_INLINE void VK_PackDirection( const idVec3 &v, int16_t out[2] ) {
 	}
 }
 
+/*
+====================
+VK_WriteSceneVertexes
+====================
+*/
 static void VK_WriteSceneVertexes( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buffer, const idDrawVert *verts, size_t count, uint32_t first ) {
 	if ( !vkPackedVertexes ) {
 		cmd->writeBuffer( buffer, verts, count * sizeof( idDrawVert ), (uint64_t)first * sizeof( idDrawVert ) );
@@ -773,8 +893,14 @@ static void VK_WriteSceneVertexes( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buf
 	}
 }
 
-// The shaders have the format as specialization constants. NVRHI would want them at every place that makes a pipeline, so the
-// defaults in the byte code are changed instead: a boolean one is the instruction OpSpecConstantFalse or OpSpecConstantTrue.
+/*
+====================
+VK_FindShaderBinary
+
+	The shaders have the format as specialization constants. NVRHI would want them at every place that makes a pipeline, so the
+	defaults in the byte code are changed instead: a boolean one is the instruction OpSpecConstantFalse or OpSpecConstantTrue.
+====================
+*/
 const vkShaderBinary_t *VK_FindShaderBinary( const char *name, bool packedInput ) {
 	const vkShaderBinary_t *bin = VK_FindGeneratedShader( name );
 	if ( !bin || !vkPackedVertexes ) {
@@ -814,7 +940,13 @@ const vkShaderBinary_t *VK_FindShaderBinary( const char *name, bool packedInput 
 	return &variant->bin;
 }
 
-// the pool part of VK_RegisterStatic, also for meshes without a cache block
+/*
+====================
+VK_AddStaticSlot
+
+	the pool part of VK_RegisterStatic, also for meshes without a cache block
+====================
+*/
 static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *indexes, uint32_t numIndexes, const vkMeshletData_t &meshlets,
 		const idBounds &bounds ) {
 	vkRange_t vr, ir;
@@ -869,8 +1001,14 @@ static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *i
 	return slot;
 }
 
-// the levels of a slot's mesh are ready: they replace its plain meshlets. Without room
-// for them the slot keeps what it has.
+/*
+====================
+VK_Scene_SetClusterLod
+
+	the levels of a slot's mesh are ready: they replace its plain meshlets. Without room
+	for them the slot keeps what it has.
+====================
+*/
 void VK_Scene_SetClusterLod( int slot, uint32_t ticket, const vkMeshletData_t &data, uint32_t numFullMeshlets ) {
 	if ( !vks.initialized || slot >= vks.slots.Num() || !vks.slots[slot].inUse || vks.slots[slot].lodTicket != ticket ) {
 		return;
@@ -891,7 +1029,13 @@ void VK_Scene_SetClusterLod( int slot, uint32_t ticket, const vkMeshletData_t &d
 	geo.numFullMeshlets = numFullMeshlets;
 }
 
-// copies a static block into the pools; -1 when they are full (the caller streams it instead)
+/*
+====================
+VK_RegisterStatic
+
+	copies a static block into the pools; -1 when they are full (the caller streams it instead)
+====================
+*/
 static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, const void *verts, const void *indexes, bool withMeshlets ) {
 	// without room the meshlets were worked out for nothing, in every frame
 	if ( !VK_StaticRoom( (uint32_t)tri->numVerts, (uint32_t)tri->numIndexes ) ) {
@@ -911,6 +1055,11 @@ static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, con
 	return slot;
 }
 
+/*
+====================
+VK_Scene_AddStaticMesh
+====================
+*/
 int VK_Scene_AddStaticMesh( const void *drawVerts, uint32_t numVerts, const uint32_t *indexes, uint32_t numIndexes,
 		const vkMeshletData_t &meshlets, const idBounds &bounds ) {
 	if ( !vks.initialized ) {
@@ -919,7 +1068,13 @@ int VK_Scene_AddStaticMesh( const void *drawVerts, uint32_t numVerts, const uint
 	return VK_AddStaticSlot( drawVerts, numVerts, indexes, numIndexes, meshlets, bounds );
 }
 
-// the ranges return once the frames that may still read them finished
+/*
+====================
+VK_Scene_FreeStaticMesh
+
+	the ranges return once the frames that may still read them finished
+====================
+*/
 void VK_Scene_FreeStaticMesh( int slot ) {
 	if ( !vks.initialized || slot < 0 || slot >= vks.slots.Num() || !vks.slots[slot].inUse ) {
 		return;
@@ -931,9 +1086,15 @@ void VK_Scene_FreeStaticMesh( int slot ) {
 
 static bool VK_IsKeptPoseBlock( const drawSurf_t *surf );
 
-// the depth, glow, fog and decal draws of the frame list copied the vertexes
-// and indexes of every surface to the graphics card in every frame, walls and props included. A surface that is in the
-// static pools is drawn from there instead: the same vertexes and the same index list, so the depths stay equal.
+/*
+====================
+VK_Scene_StaticSurface
+
+	the depth, glow, fog and decal draws of the frame list copied the vertexes
+	and indexes of every surface to the graphics card in every frame, walls and props included. A surface that is in the
+	static pools is drawn from there instead: the same vertexes and the same index list, so the depths stay equal.
+====================
+*/
 bool VK_Scene_StaticSurface( const drawSurf_t *surf, const void *indexes, vkRange_t &vertexes, vkRange_t &indexRange ) {
 	const srfTriangles_t *tri = surf->geo;
 	const vertCache_t *block = tri->ambientCache;
@@ -950,6 +1111,11 @@ bool VK_Scene_StaticSurface( const drawSurf_t *surf, const void *indexes, vkRang
 	return true;
 }
 
+/*
+====================
+VK_Scene_StaticMeshRanges
+====================
+*/
 bool VK_Scene_StaticMeshRanges( int slot, vkRange_t &vertexes, vkRange_t &indexes ) {
 	if ( !vks.initialized || slot < 0 || slot >= vks.slots.Num() || !vks.slots[slot].inUse ) {
 		return false;
@@ -959,6 +1125,11 @@ bool VK_Scene_StaticMeshRanges( int slot, vkRange_t &vertexes, vkRange_t &indexe
 	return true;
 }
 
+/*
+====================
+VK_SetGeometryBounds
+====================
+*/
 static void VK_SetGeometryBounds( vkGpuGeometry_t &g, const idBounds &b ) {
 	for ( int i = 0; i < 3; i++ ) {
 		g.boundsMin[i] = b[0][i];
@@ -966,9 +1137,15 @@ static void VK_SetGeometryBounds( vkGpuGeometry_t &g, const idBounds &b ) {
 	}
 }
 
-// a wind deformed copy of a static geometry for one entity of this
-// view: indexes copied into the dynamic pool, vertexes reserved there and written by deform.comp in the
-// upload pass (vk_deform.cpp)
+/*
+====================
+VK_DeformedGeometry
+
+	a wind deformed copy of a static geometry for one entity of this
+	view: indexes copied into the dynamic pool, vertexes reserved there and written by deform.comp in the
+	upload pass (vk_deform.cpp)
+====================
+*/
 static int VK_DeformedGeometry( const drawSurf_t *surf, int slot, const void *indexes ) {
 	const srfTriangles_t *tri = surf->geo;
 	uint64_t key = ( (uint64_t)slot << 40 ) ^ (uint64_t)(uintptr_t)surf->space;
@@ -1004,9 +1181,15 @@ static int VK_DeformedGeometry( const drawSurf_t *surf, int slot, const void *in
 
 static bool VK_IsGBufferDecal( const drawSurf_t *surf );
 
-// a simplified level of a static geometry, far from the camera: the slot's
-// vertexes with a shorter index list from the static index pool (vk_meshlod.cpp keeps it per mesh shape).
-// The ray tracing world uses the same level (its BLAS is keyed by slot and level), so shadows match what is drawn.
+/*
+====================
+VK_LodGeometry
+
+	a simplified level of a static geometry, far from the camera: the slot's
+	vertexes with a shorter index list from the static index pool (vk_meshlod.cpp keeps it per mesh shape).
+	The ray tracing world uses the same level (its BLAS is keyed by slot and level), so shadows match what is drawn.
+====================
+*/
 static int VK_LodGeometry( const drawSurf_t *surf, int slot, const void *verts, const void *indexes ) {
 	// renderEntity_t::q4.suppressLOD keeps the full mesh
 	if ( surf->space && surf->space->q4SuppressLOD ) {
@@ -1042,6 +1225,11 @@ static int VK_LodGeometry( const drawSurf_t *surf, int slot, const void *verts, 
 	return index;
 }
 
+/*
+====================
+VK_Scene_AllocIndexes
+====================
+*/
 bool VK_Scene_AllocIndexes( const uint32_t *indexes, uint32_t count, vkRange_t &range ) {
 	if ( !vks.initialized || !VK_PoolAlloc( vks.staticIndexes, vks.indexAlloc, count, range ) ) {
 		return false;
@@ -1050,15 +1238,27 @@ bool VK_Scene_AllocIndexes( const uint32_t *indexes, uint32_t count, vkRange_t &
 	return true;
 }
 
-// the caller makes sure no frame in flight still reads the range
+/*
+====================
+VK_Scene_FreeIndexes
+
+	the caller makes sure no frame in flight still reads the range
+====================
+*/
 void VK_Scene_FreeIndexes( const vkRange_t &range ) {
 	if ( vks.initialized && range.count ) {
 		vks.indexAlloc.Free( range );
 	}
 }
 
-// index of the surface's geometry in this view's table, -1 = nothing to draw
-// the geometry table entry of a static slot, added once per view
+/*
+====================
+VK_StaticGeometryIndex
+
+	index of the surface's geometry in this view's table, -1 = nothing to draw
+	the geometry table entry of a static slot, added once per view
+====================
+*/
 static int VK_StaticGeometryIndex( int slot ) {
 	const bool lod = VK_ClusterLod_Enabled();
 	int &known = vks.slotToGeometry.Get( (uint64_t)slot );
@@ -1096,28 +1296,45 @@ static int VK_StaticGeometryIndex( int slot ) {
 	return index;
 }
 
-// a block a dynamic model allocated in the last two frames (the back end
-// may run a frame behind the front end with r_renderThread)
-// r_skipUnchangedPose keeps the skinned snapshot of an entity whose
-// pose did not change (a corpse at rest), so its block grows old and the scene used to take it for a static
-// mesh: copied into the static pools with meshlets, LOD levels and a static BLAS. Skinned surfaces never went
-// down that path before, and resting corpses were reported vanishing on it (build 1224b). An entity the game
-// still updates every frame stays on the animated path instead: streamed once per view as before, and its
-// BLAS is reused without a refit while the snapshot is unchanged (vk_raytrace.cpp), so the saving of not
-// re-skinning it is kept. An entity the game stopped updating ages into the static path as it always did.
+/*
+====================
+VK_IsKeptPoseBlock
+
+	a block a dynamic model allocated in the last two frames (the back end
+	may run a frame behind the front end with r_renderThread)
+	r_skipUnchangedPose keeps the skinned snapshot of an entity whose
+	pose did not change (a corpse at rest), so its block grows old and the scene used to take it for a static
+	mesh: copied into the static pools with meshlets, LOD levels and a static BLAS. Skinned surfaces never went
+	down that path before, and resting corpses were reported vanishing on it (build 1224b). An entity the game
+	still updates every frame stays on the animated path instead: streamed once per view as before, and its
+	BLAS is reused without a refit while the snapshot is unchanged (vk_raytrace.cpp), so the saving of not
+	re-skinning it is kept. An entity the game stopped updating ages into the static path as it always did.
+====================
+*/
 static bool VK_IsKeptPoseBlock( const drawSurf_t *surf ) {
 	// from the snapshot: with r_renderThread the game may be freeing the entityDef right now
 	return surf->space && surf->space->entityDef && surf->space->keptPose;
 }
 
-// dynamic models without joints, like the pieces of the blood's surface, get a whole
-// new mesh when they change. Drops keep moving in most pieces, so one that looks settled usually changes again: it is
-// streamed for some frames more before it is worth meshlets, static memory and a static BLAS.
+/*
+====================
+VK_IsRemadeModel
+
+	dynamic models without joints, like the pieces of the blood's surface, get a whole
+	new mesh when they change. Drops keep moving in most pieces, so one that looks settled usually changes again: it is
+	streamed for some frames more before it is worth meshlets, static memory and a static BLAS.
+====================
+*/
 static bool VK_IsRemadeModel( const drawSurf_t *surf ) {
 	return surf->space->hModel->NumJoints() == 0;
 }
 const int VK_REMADE_SETTLE_FRAMES = 10;
 
+/*
+====================
+VK_IsFreshAnimatedBlock
+====================
+*/
 static bool VK_IsFreshAnimatedBlock( const drawSurf_t *surf, const vertCache_t *block ) {
 	if ( !r_vkStreamAnimated.GetBool() || !surf->space || !surf->space->hModel ) {
 		return false;
@@ -1142,6 +1359,11 @@ const uint32_t VK_KEPT_MAX_VERTICES = 4 * 1024 * 1024;		// 240 MB, the rest is p
 const uint32_t VK_KEPT_MAX_INDEXES = 32 * 1024 * 1024;		// 128 MB
 const int VK_KEPT_FRAMES = 30;
 
+/*
+====================
+VK_KeptPoses_Clear
+====================
+*/
 static void VK_KeptPoses_Clear( void ) {
 	VK_PoseClusters_Clear();
 	vks.keptPoses.clear();
@@ -1156,7 +1378,13 @@ static void VK_KeptPoses_Clear( void ) {
 	vks.keptSweepSerial = 0;
 }
 
-// the size of the kept parts only changes here, the offsets of a view's own data start behind them
+/*
+====================
+VK_KeptPoses_BeginView
+
+	the size of the kept parts only changes here, the offsets of a view's own data start behind them
+====================
+*/
 static void VK_KeptPoses_BeginView( void ) {
 	if ( !r_vkKeepPoses.GetBool() ) {
 		if ( vks.keptVertices || vks.keptIndexRoom || vks.keptVerticesMissing || vks.keptIndexMissing ) {
@@ -1195,6 +1423,11 @@ static void VK_KeptPoses_BeginView( void ) {
 	}
 }
 
+/*
+====================
+VK_KeepPose
+====================
+*/
 static void VK_KeepPose( const drawSurf_t *surf, vkPosedGeometry_t &p ) {
 	p.keptVertex = -1;
 	p.pose = true;
@@ -1226,6 +1459,11 @@ static void VK_KeepPose( const drawSurf_t *surf, vkPosedGeometry_t &p ) {
 	p.pose = it->second.version != p.version;
 }
 
+/*
+====================
+VK_KeepIndexes
+====================
+*/
 static bool VK_KeepIndexes( uint32_t mesh, int lod, const void *indexes, uint32_t count, uint32_t &firstIndex ) {
 	if ( !r_vkKeepPoses.GetBool() ) {
 		return false;
@@ -1261,7 +1499,13 @@ static bool VK_KeepIndexes( uint32_t mesh, int lod, const void *indexes, uint32_
 	return true;
 }
 
-// the buffers of the view exist and it will be drawn
+/*
+====================
+VK_KeptPoses_EndView
+
+	the buffers of the view exist and it will be drawn
+====================
+*/
 static void VK_KeptPoses_EndView( void ) {
 	if ( vks.keptVertexBuffer != vks.dynamicVertexBuffer.Get() ) {
 		// a larger buffer without the old contents
@@ -1291,7 +1535,13 @@ static void VK_KeptPoses_EndView( void ) {
 	vks.keptIndexUploadEnd = (uint32_t)vks.keptIndexData.size();
 }
 
-// A piece of the blood's surface. All pieces are copied as one block behind the view's other dynamic geometry.
+/*
+====================
+VK_FluidGeometry
+
+	A piece of the blood's surface. All pieces are copied as one block behind the view's other dynamic geometry.
+====================
+*/
 static int VK_FluidGeometry( const srfTriangles_t *tri ) {
 	const std::unordered_map<uint32_t, int>::const_iterator it = vks.fluidGeometry.find( tri->gpuMesh );
 	if ( it != vks.fluidGeometry.end() ) {
@@ -1327,6 +1577,11 @@ static int VK_FluidGeometry( const srfTriangles_t *tri ) {
 	return index;
 }
 
+/*
+====================
+VK_PlaceFluidGeometry
+====================
+*/
 static void VK_PlaceFluidGeometry( void ) {
 	vks.fluidFirstVertex = vks.keptVertices + (uint32_t)vks.dynamicVertices.size() + vks.numPosedVertices;
 	vks.fluidFirstIndex = vks.keptIndexRoom + (uint32_t)vks.dynamicIndexes.size();
@@ -1339,6 +1594,11 @@ static void VK_PlaceFluidGeometry( void ) {
 	}
 }
 
+/*
+====================
+VK_FindSceneGeometry
+====================
+*/
 static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 	const srfTriangles_t *tri = surf->geo;
 	if ( tri && tri->gpuMesh ) {
@@ -1495,6 +1755,11 @@ static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 	return index;
 }
 
+/*
+====================
+VK_SceneGeometry
+====================
+*/
 static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	const bool measure = SlowLog_Measuring() && surf->space && surf->space->hModel;
 	const double start = measure ? Sys_MillisecondsPrecise() : 0.0;
@@ -1511,7 +1776,13 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	return geometry;
 }
 
-// what the decal volumes need to know
+/*
+====================
+VK_DecalFlags
+
+	what the decal volumes need to know
+====================
+*/
 static uint32_t VK_DecalFlags( const drawSurf_t *surf ) {
 	return ( surf->material->AllowOverlays() ? 0 : VK_INSTANCE_NO_DECALS ) | ( surf->space->worldArea >= 0 ? VK_INSTANCE_LEVEL : 0 );
 }
@@ -1524,6 +1795,11 @@ static uint32_t VK_DecalFlags( const drawSurf_t *surf ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_PlacePosedGeometry
+====================
+*/
 static void VK_PlacePosedGeometry( void ) {
 	const uint32_t base = vks.keptVertices + (uint32_t)vks.dynamicVertices.size();	// + keptVertices
 	vks.numPosedVertices = 0;
@@ -1542,6 +1818,11 @@ static void VK_PlacePosedGeometry( void ) {
 	}
 }
 
+/*
+====================
+VK_Scene_PosedMesh
+====================
+*/
 bool VK_Scene_PosedMesh( const drawSurf_t *surf, uint32_t &firstVertex, uint32_t &firstIndex, uint32_t &numIndexes ) {
 	if ( surf->geo->gpuMesh ) {
 		const std::unordered_map<uint32_t, int>::const_iterator f = vks.fluidGeometry.find( surf->geo->gpuMesh );
@@ -1573,9 +1854,15 @@ bool VK_Scene_PosedMesh( const drawSurf_t *surf, uint32_t &firstVertex, uint32_t
 	return false;		// it came from the CPU after all
 }
 
-// graphics queue: copies this view's tables and dynamic geometry into GPU buffers
-// only the blocks that differ from what the card has. Many small copies would cost more than
-// they save, so a table that changed in many places goes whole.
+/*
+====================
+VK_SendTable
+
+	graphics queue: copies this view's tables and dynamic geometry into GPU buffers
+	only the blocks that differ from what the card has. Many small copies would cost more than
+	they save, so a table that changed in many places goes whole.
+====================
+*/
 static void VK_SendTable( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buffer, vkSentTable_t &sent, const void *data, size_t bytes ) {
 	if ( bytes == 0 ) {
 		return;
@@ -1624,6 +1911,11 @@ static void VK_SendTable( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buffer, vkSe
 	}
 }
 
+/*
+====================
+VK_SceneUploadPass
+====================
+*/
 static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 	VK_SendTable( cmd, vks.instanceBuffer, vks.sentInstances, vks.instances.data(), vks.instances.size() * sizeof( vkGpuInstance_t ) );
 	VK_SendTable( cmd, vks.surfaceBuffer, vks.sentSurfaces, vks.surfaces.data(), vks.surfaces.size() * sizeof( vkGpuSurface_t ) );
@@ -1656,6 +1948,11 @@ static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_ModelRows
+====================
+*/
 static void VK_ModelRows( const float m[16], float rows[12] ) {
 	for ( int i = 0; i < 3; i++ ) {
 		rows[i * 4 + 0] = m[i + 0];
@@ -1665,8 +1962,14 @@ static void VK_ModelRows( const float m[16], float rows[12] ) {
 	}
 }
 
-// the persistent id of a surface: entity, material and how many surfaces with that material the entity
-// had before it in this view. Survives the per frame rebuild of drawSurfs and frame temporary geometry.
+/*
+====================
+VK_PersistentId
+
+	the persistent id of a surface: entity, material and how many surfaces with that material the entity
+	had before it in this view. Survives the per frame rebuild of drawSurfs and frame temporary geometry.
+====================
+*/
 static uint32_t VK_PersistentId( uint32_t entity, uint32_t material ) {
 	uint64_t base = ( (uint64_t)entity << 32 ) | ( (uint64_t)material << 8 );
 	int &occurrence = vks.occurrences.Get( base );
@@ -1690,8 +1993,14 @@ static uint32_t VK_PersistentId( uint32_t entity, uint32_t material ) {
 	return pid.id;
 }
 
-// ids unused for a while are recycled; a recycled id starts with whatever visibility its last owner had,
-// which costs at most one phase of culling accuracy, never correctness
+/*
+====================
+VK_RecyclePersistentIds
+
+	ids unused for a while are recycled; a recycled id starts with whatever visibility its last owner had,
+	which costs at most one phase of culling accuracy, never correctness
+====================
+*/
 static void VK_RecyclePersistentIds( void ) {
 	if ( ( vkr.frameSerial & 63 ) != 0 ) {
 		return;
@@ -1710,8 +2019,14 @@ static void VK_RecyclePersistentIds( void ) {
 void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfaceRegs,
 						  idImage **image, idVec4 matrix[2], float color[4] );
 
-// the alpha tested stage of a perforated surface: texture, texture matrix and reference for the
-// visibility buffer and the rays
+/*
+====================
+VK_SetAlphaInfo
+
+	the alpha tested stage of a perforated surface: texture, texture matrix and reference for the
+	visibility buffer and the rays
+====================
+*/
 static void VK_SetAlphaInfo( const drawSurf_t *surf, vkGpuInstance_t &inst ) {
 	bool transparentStage = false;
 	const idMaterial *material = surf->material;
@@ -1762,6 +2077,11 @@ static void VK_SetAlphaInfo( const drawSurf_t *surf, vkGpuInstance_t &inst ) {
 // G-buffer has room for one; the extra groups of layered materials come with the blend layer support).
 // Only the light color is left out, which the lighting pass applies.
 
+/*
+====================
+VK_TextureCode
+====================
+*/
 static uint32_t VK_TextureCode( idImage *image, idImage *fallback ) {
 	if ( !image ) {
 		image = fallback;
@@ -1776,6 +2096,11 @@ static uint32_t VK_TextureCode( idImage *image, idImage *fallback ) {
 	return (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
 }
 
+/*
+====================
+VK_SetMatrix
+====================
+*/
 static void VK_SetMatrix( float dest[2][4], const idVec4 matrix[2] ) {
 	for ( int i = 0; i < 2; i++ ) {
 		for ( int j = 0; j < 4; j++ ) {
@@ -1784,8 +2109,14 @@ static void VK_SetMatrix( float dest[2][4], const idVec4 matrix[2] ) {
 	}
 }
 
-// an ambient stage that ends up as emitted light in the G-buffer: added light (glow of lamps and
-// screens), or the base stage of an unlit opaque material
+/*
+====================
+VK_IsEmissiveStage
+
+	an ambient stage that ends up as emitted light in the G-buffer: added light (glow of lamps and
+	screens), or the base stage of an unlit opaque material
+====================
+*/
 static bool VK_IsEmissiveStage( const shaderStage_t *stage, bool unlitBase ) {
 	if ( stage->lighting != SL_AMBIENT || stage->newStage || stage->texture.cinematic || !stage->texture.image ) {
 		return false;
@@ -1801,8 +2132,14 @@ static bool VK_IsEmissiveStage( const shaderStage_t *stage, bool unlitBase ) {
 	return unlitBase && dst == GLS_DSTBLEND_ZERO;
 }
 
-// the one stage VK_BuildSurface() takes as emissive, so the
-// forward ambient passes can leave it out
+/*
+====================
+VK_FindEmissiveStage
+
+	the one stage VK_BuildSurface() takes as emissive, so the
+	forward ambient passes can leave it out
+====================
+*/
 static int VK_FindEmissiveStage( const idMaterial *material, const float *regs ) {
 	if ( !regs ) {
 		return -1;
@@ -1817,9 +2154,15 @@ static int VK_FindEmissiveStage( const idMaterial *material, const float *regs )
 	return -1;
 }
 
-// blend layers (the OpenGL BL_BindLayers): the first bump,
-// diffuse and specular map of each layer material, mixed in by the material pass with the weights of the
-// painted volume. Only for surfaces that reach into the volume, so the others pay nothing.
+/*
+====================
+VK_BuildBlendLayers
+
+	blend layers (the OpenGL BL_BindLayers): the first bump,
+	diffuse and specular map of each layer material, mixed in by the material pass with the weights of the
+	painted volume. Only for surfaces that reach into the volume, so the others pay nothing.
+====================
+*/
 static void VK_BuildBlendLayers( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	if ( !( out.flags & VK_SURFACE_LIT ) || !R_BlendLayers_SurfaceInVolume( surf ) ) {
 		return;
@@ -1874,6 +2217,11 @@ struct vkMaterialLook_t {
 static std::vector<vkMaterialLook_t>	vkMaterialLooks;	// by material index
 static idStr							vkMaterialLookMap;
 
+/*
+====================
+VK_NameHas
+====================
+*/
 static bool VK_NameHas( const idStr &name, const char * const *parts ) {
 	for ( int i = 0; parts[i]; i++ ) {
 		if ( name.Find( parts[i], false ) >= 0 ) {
@@ -1883,7 +2231,13 @@ static bool VK_NameHas( const idStr &name, const char * const *parts ) {
 	return false;
 }
 
-// a new level: how wet the same material is also depends on where it is
+/*
+====================
+VK_BeginMaterialLooks
+
+	a new level: how wet the same material is also depends on where it is
+====================
+*/
 static void VK_BeginMaterialLooks( const viewDef_t *view ) {
 	const idStr &map = view->renderWorld->mapName;
 	if ( vkMaterialLookMap != map ) {
@@ -1892,6 +2246,11 @@ static void VK_BeginMaterialLooks( const viewDef_t *view ) {
 	}
 }
 
+/*
+====================
+VK_MaterialLook
+====================
+*/
 static const vkMaterialLook_t &VK_MaterialLook( const idMaterial *material ) {
 	const size_t index = (size_t)material->Index();
 	if ( index >= vkMaterialLooks.size() ) {
@@ -1953,6 +2312,11 @@ static const vkMaterialLook_t &VK_MaterialLook( const idMaterial *material ) {
 extern idCVar r_sss;
 extern idCVar r_sssSkinTone;
 
+/*
+====================
+VK_BuildSubsurface
+====================
+*/
 static void VK_BuildSubsurface( const drawSurf_t *surf, bool hasDiffuse, vkGpuSurface_t &out ) {
 	const idMaterial *material = surf->material;
 	if ( !r_sss.GetBool() || !hasDiffuse || !( out.flags & VK_SURFACE_LIT ) || material->Coverage() == MC_TRANSLUCENT ) {
@@ -1976,9 +2340,15 @@ static void VK_BuildSubsurface( const drawSurf_t *surf, bool hasDiffuse, vkGpuSu
 	out.sssParms = (uint32_t)idMath::FtoiFast( strength * 65535.0f ) | ( (uint32_t)idMath::FtoiFast( width * 65535.0f ) << 16 );
 }
 
-// virtual texturing. The virtual texture coordinates are the
-// first diffusemap stage's (VT_TextureMatrix in VirtualTexture.cpp), which is the diffuse matrix here;
-// only lit surfaces, as the OpenGL path draws the virtual texture in the interaction pass.
+/*
+====================
+VK_BuildVirtualTexture
+
+	virtual texturing. The virtual texture coordinates are the
+	first diffusemap stage's (VT_TextureMatrix in VirtualTexture.cpp), which is the diffuse matrix here;
+	only lit surfaces, as the OpenGL path draws the virtual texture in the interaction pass.
+====================
+*/
 static void VK_BuildVirtualTexture( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	if ( !surf->material->GetVirtualTexture() || !( out.flags & VK_SURFACE_LIT ) ) {
 		return;
@@ -2009,6 +2379,11 @@ idCVar r_vkLiquidGloss( "r_vkLiquidGloss", "0.12", CVAR_RENDERER | CVAR_FLOAT | 
 idCVar r_vkLiquidBody( "r_vkLiquidBody", "0.28", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)", 0.0f, 1.0f );
 
+/*
+====================
+VK_WorkOutSurface
+====================
+*/
 static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	const idMaterial *material = surf->material;
 	const float *regs = surf->shaderRegisters;
@@ -2152,6 +2527,11 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	}
 }
 
+/*
+====================
+VK_Scene_DecalSurface
+====================
+*/
 bool VK_Scene_DecalSurface( const idMaterial *material, const float *registers, bool filter, vkGpuSurface_t &out ) {
 	viewEntity_t space;
 	memset( &space, 0, sizeof( space ) );
@@ -2188,6 +2568,11 @@ bool VK_Scene_DecalSurface( const idMaterial *material, const float *registers, 
 	return inverse;
 }
 
+/*
+====================
+VK_BuildScreen
+====================
+*/
 static void VK_BuildScreen( const float *color, vkGpuSurface_t &out ) {
 	memset( &out, 0, sizeof( out ) );
 	const idVec4 identity[2] = { idVec4( 1, 0, 0, 0 ), idVec4( 0, 1, 0, 0 ) };
@@ -2208,8 +2593,14 @@ static void VK_BuildScreen( const float *color, vkGpuSurface_t &out ) {
 	out.flags = VK_SURFACE_EMISSIVE | VK_SURFACE_SCREEN;
 }
 
-// lit decals (blood, scorch marks): blended into the G-buffer instead of being drawn as geometry, like
-// the mesh decal pass of the OpenGL renderer; the same materials qualify. Depth hacked spaces don't.
+/*
+====================
+VK_IsGBufferDecal
+
+	lit decals (blood, scorch marks): blended into the G-buffer instead of being drawn as geometry, like
+	the mesh decal pass of the OpenGL renderer; the same materials qualify. Depth hacked spaces don't.
+====================
+*/
 static bool VK_IsGBufferDecal( const drawSurf_t *surf ) {
 	if ( surf->space->weaponDepthHack || surf->space->modelDepthHack != 0.0f ) {
 		return false;
@@ -2217,8 +2608,14 @@ static bool VK_IsGBufferDecal( const drawSurf_t *surf ) {
 	return R_MeshDecals_IsDecalMaterial( surf->material );
 }
 
-// opaque and alpha tested surfaces go into the visibility buffer; translucent ones, GUIs and post
-// process surfaces stay with the forward passes
+/*
+====================
+VK_IsVisBufferSurface
+
+	opaque and alpha tested surfaces go into the visibility buffer; translucent ones, GUIs and post
+	process surfaces stay with the forward passes
+====================
+*/
 static bool VK_IsVisBufferSurface( const drawSurf_t *surf ) {
 	const idMaterial *material = surf->material;
 	// an entity overlay shader's copy of a surface has the same triangles;
@@ -2250,14 +2647,25 @@ static bool VK_IsVisBufferSurface( const drawSurf_t *surf ) {
 
 extern idCVar r_vkDepthReuse;
 
+/*
+====================
+VK_DepthKey
+====================
+*/
 static uint64_t VK_DepthKey( const drawSurf_t *surf ) {
 	return ( (uint64_t)(uintptr_t)surf->geo->ambientCache * 0x9e3779b97f4a7c15ull ) ^ (uint64_t)(uintptr_t)surf->space;
 }
 
-// meshes that something draws over with an equal depth test: fog and blend lights, and surfaces outside the visibility
-// buffer that share the mesh of one inside it (overlay shaders)
-// hundreds of surfaces of a level share a material whose values never change. The first one in
-// each view still works it out, which keeps its textures marked as used for the texture streaming.
+/*
+====================
+VK_BuildSurface
+
+	meshes that something draws over with an equal depth test: fog and blend lights, and surfaces outside the visibility
+	buffer that share the mesh of one inside it (overlay shaders)
+	hundreds of surfaces of a level share a material whose values never change. The first one in
+	each view still works it out, which keeps its textures marked as used for the texture streaming.
+====================
+*/
 static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	const idMaterial *material = surf->material;
 	const float *constant = material->ConstantRegisters();
@@ -2281,6 +2689,11 @@ static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	out = kept.surface[moved];
 }
 
+/*
+====================
+VK_CollectOwnDepth
+====================
+*/
 static void VK_CollectOwnDepth( const viewDef_t *view ) {
 	vks.ownDepth.clear();
 	vks.depthInVisBuffer.assign( view->numDrawSurfs, 0 );
@@ -2305,7 +2718,13 @@ static void VK_CollectOwnDepth( const viewDef_t *view ) {
 	}
 }
 
-// the stages VK_RenderShaderPasses will draw over the lit image
+/*
+====================
+VK_HasForwardStage
+
+	the stages VK_RenderShaderPasses will draw over the lit image
+====================
+*/
 static bool VK_HasForwardStage( const drawSurf_t *surf ) {
 	const idMaterial *material = surf->material;
 	if ( R_IsReflectiveGlass( surf ) ) {
@@ -2334,11 +2753,22 @@ static bool VK_HasForwardStage( const drawSurf_t *surf ) {
 	return false;
 }
 
+/*
+====================
+VK_Scene_DepthInVisBuffer
+====================
+*/
 bool VK_Scene_DepthInVisBuffer( int index ) {
 	return (size_t)index < vks.depthInVisBuffer.size() && vks.depthInVisBuffer[index] != 0;
 }
 
-// an instance that only rays see: something off screen that casts a shadow or is mirrored
+/*
+====================
+VK_RayOnlyInstance
+
+	an instance that only rays see: something off screen that casts a shadow or is mirrored
+====================
+*/
 static vkGpuInstance_t VK_RayOnlyInstance( const drawSurf_t *surf, int geometry, uint32_t flags ) {
 	vkGpuInstance_t inst;
 	memset( &inst, 0, sizeof( inst ) );
@@ -2358,6 +2788,11 @@ static vkGpuInstance_t VK_RayOnlyInstance( const drawSurf_t *surf, int geometry,
 	return inst;
 }
 
+/*
+====================
+VK_Scene_BuildView
+====================
+*/
 int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.depthInVisBuffer.clear();
 	if ( !vks.initialized || !view || view->numDrawSurfs <= 0 ) {
@@ -2724,35 +3159,76 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	return VK_Graph_AddPass( "scene upload", VKQ_GRAPHICS, VK_SceneUploadPass, NULL );
 }
 
+/*
+====================
+VK_Scene_Surfaces
+====================
+*/
 nvrhi::IBuffer *VK_Scene_Surfaces( void ) {
 	return vks.surfaceBuffer;
 }
 
+/*
+====================
+VK_Scene_DecalInstances
+====================
+*/
 const std::vector<uint32_t> &VK_Scene_DecalInstances( void ) {
 	return vks.decals;
 }
 
+/*
+====================
+VK_Scene_DecalMeshes
+====================
+*/
 const std::vector<const srfTriangles_t *> &VK_Scene_DecalMeshes( void ) {
 	return vks.decalMeshes;
 }
 
+/*
+====================
+VK_Scene_NumJoinedDecals
+====================
+*/
 int VK_Scene_NumJoinedDecals( void ) {
 	return vks.numJoinedDecals;
 }
 
+/*
+====================
+VK_Scene_NumTransmittingDecals
+====================
+*/
 int VK_Scene_NumTransmittingDecals( void ) {
 	return vks.numTransmittingDecals;
 }
 
+/*
+====================
+VK_Scene_GeometryTable
+====================
+*/
 const std::vector<vkGpuGeometry_t> &VK_Scene_GeometryTable( void ) {
 	return vks.geometries;
 }
 
-// the view entity of an instance of this view's table (NULL when unknown)
+/*
+====================
+VK_Scene_HasScreens
+
+	the view entity of an instance of this view's table (NULL when unknown)
+====================
+*/
 bool VK_Scene_HasScreens( void ) {
 	return vks.stats.numScreens > 0;
 }
 
+/*
+====================
+VK_Scene_InstanceSpace
+====================
+*/
 const viewEntity_t *VK_Scene_InstanceSpace( int instance ) {
 	if ( instance < 0 || instance >= (int)vks.instanceSpaces.size() ) {
 		return NULL;
@@ -2760,10 +3236,20 @@ const viewEntity_t *VK_Scene_InstanceSpace( int instance ) {
 	return vks.instanceSpaces[instance];
 }
 
+/*
+====================
+VK_Scene_InstanceTable
+====================
+*/
 const std::vector<vkGpuInstance_t> &VK_Scene_InstanceTable( void ) {
 	return vks.instances;
 }
 
+/*
+====================
+VK_Scene_EmissiveStage
+====================
+*/
 int VK_Scene_EmissiveStage( const drawSurf_t *surf ) {
 	if ( !surf || !surf->material || !VK_Scene_IsVisBufferSurface( surf ) ) {
 		return -1;
@@ -2771,10 +3257,20 @@ int VK_Scene_EmissiveStage( const drawSurf_t *surf ) {
 	return VK_FindEmissiveStage( surf->material, surf->shaderRegisters );
 }
 
+/*
+====================
+VK_Scene_IsVisBufferSurface
+====================
+*/
 bool VK_Scene_IsVisBufferSurface( const drawSurf_t *surf ) {
 	return surf->space && !VK_IsGBufferDecal( surf ) && VK_IsVisBufferSurface( surf );
 }
 
+/*
+====================
+VK_Scene_GeometrySlot
+====================
+*/
 int VK_Scene_GeometrySlot( int geometry ) {
 	if ( geometry < 0 || geometry >= (int)vks.geometrySlots.size() ) {
 		return -1;
@@ -2782,68 +3278,145 @@ int VK_Scene_GeometrySlot( int geometry ) {
 	return vks.geometrySlots[geometry];
 }
 
+/*
+====================
+VK_Scene_SlotTexCoordArea
+====================
+*/
 float VK_Scene_SlotTexCoordArea( int slot ) {
 	slot &= ( 1 << VK_SLOT_LOD_SHIFT ) - 1;
 	return slot < vks.slots.Num() ? vks.slots[slot].texCoordArea : 0.0f;
 }
 
-// 0 = not a refittable geometry
+/*
+====================
+VK_Scene_GeometryRefitKey
+
+	0 = not a refittable geometry
+====================
+*/
 uint64_t VK_Scene_GeometryRefitKey( int geometry ) {
 	std::unordered_map<int, uint64_t>::const_iterator it = vks.refitKeys.find( geometry );
 	return it != vks.refitKeys.end() ? it->second : 0;
 }
 
-// identity of the skinned snapshot a refittable geometry was copied
-// from; the same value next frame means the same vertexes
+/*
+====================
+VK_Scene_GeometryRefitVersion
+
+	identity of the skinned snapshot a refittable geometry was copied
+	from; the same value next frame means the same vertexes
+====================
+*/
 uint64_t VK_Scene_GeometryRefitVersion( int geometry ) {
 	std::unordered_map<int, uint64_t>::const_iterator it = vks.refitVersions.find( geometry );
 	return it != vks.refitVersions.end() ? it->second : 0;
 }
 
+/*
+====================
+VK_Scene_NumInstances
+====================
+*/
 int VK_Scene_NumInstances( void ) {
 	return (int)vks.instances.size();
 }
 
+/*
+====================
+VK_Scene_PersistentIdCapacity
+====================
+*/
 int VK_Scene_PersistentIdCapacity( void ) {
 	return (int)vks.nextId;
 }
 
+/*
+====================
+VK_Scene_Instances
+====================
+*/
 nvrhi::IBuffer *VK_Scene_Instances( void ) {
 	return vks.instanceBuffer;
 }
 
+/*
+====================
+VK_Scene_Geometries
+====================
+*/
 nvrhi::IBuffer *VK_Scene_Geometries( void ) {
 	return vks.geometryBuffer;
 }
 
+/*
+====================
+VK_Scene_Meshlets
+====================
+*/
 nvrhi::IBuffer *VK_Scene_Meshlets( void ) {
 	return vks.meshlets;
 }
 
+/*
+====================
+VK_Scene_MeshletVertices
+====================
+*/
 nvrhi::IBuffer *VK_Scene_MeshletVertices( void ) {
 	return vks.meshletVertices;
 }
 
+/*
+====================
+VK_Scene_MeshletTriangles
+====================
+*/
 nvrhi::IBuffer *VK_Scene_MeshletTriangles( void ) {
 	return vks.meshletTriangles;
 }
 
+/*
+====================
+VK_Scene_MutableStats
+====================
+*/
 vkSceneStats_t &VK_Scene_MutableStats( void ) {
 	return vks.stats;
 }
 
+/*
+====================
+VK_Scene_StaticVertices
+====================
+*/
 nvrhi::IBuffer *VK_Scene_StaticVertices( void ) {
 	return vks.staticVertices;
 }
 
+/*
+====================
+VK_Scene_StaticIndexes
+====================
+*/
 nvrhi::IBuffer *VK_Scene_StaticIndexes( void ) {
 	return vks.staticIndexes;
 }
 
+/*
+====================
+VK_Scene_DynamicVertices
+====================
+*/
 nvrhi::IBuffer *VK_Scene_DynamicVertices( void ) {
 	return vks.dynamicVertexBuffer;
 }
 
+/*
+====================
+VK_Scene_DynamicIndexes
+====================
+*/
 nvrhi::IBuffer *VK_Scene_DynamicIndexes( void ) {
 	return vks.dynamicIndexBuffer;
 }

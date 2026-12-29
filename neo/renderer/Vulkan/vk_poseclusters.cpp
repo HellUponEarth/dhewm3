@@ -128,7 +128,13 @@ static struct {
 	bool										ready;
 } vkpc;
 
-// must not use common, idStr or the frame memory
+/*
+====================
+VK_PoseClusters_Thread
+
+	must not use common, idStr or the frame memory
+====================
+*/
 static void VK_PoseClusters_Thread( void ) {
 	std::unique_lock<std::mutex> guard( vkpcThread.lock );
 	while ( true ) {
@@ -147,6 +153,11 @@ static void VK_PoseClusters_Thread( void ) {
 	}
 }
 
+/*
+====================
+VK_PoseClusters_StopThread
+====================
+*/
 static void VK_PoseClusters_StopThread( void ) {
 	{
 		std::lock_guard<std::mutex> guard( vkpcThread.lock );
@@ -167,6 +178,11 @@ static void VK_PoseClusters_StopThread( void ) {
 	vkpcThread.quit = false;
 }
 
+/*
+====================
+VK_PoseClusters_Init
+====================
+*/
 void VK_PoseClusters_Init( void ) {
 	vkpc.initialized = false;
 	vkpc.shader = VK_LoadShader( "pose_clusters.comp" );
@@ -188,7 +204,13 @@ void VK_PoseClusters_Init( void ) {
 	vkpc.initialized = true;
 }
 
-// the GPU scene's pools are gone or about to go
+/*
+====================
+VK_PoseClusters_Shutdown
+
+	the GPU scene's pools are gone or about to go
+====================
+*/
 void VK_PoseClusters_Shutdown( void ) {
 	VK_PoseClusters_StopThread();
 	vkpc.initialized = false;
@@ -211,6 +233,11 @@ void VK_PoseClusters_Shutdown( void ) {
 	vkpc.viewCommits.clear();
 }
 
+/*
+====================
+VK_PoseClusters_Retire
+====================
+*/
 static void VK_PoseClusters_Retire( const vkPoseMesh_t &mesh ) {
 	if ( mesh.ready && !mesh.failed ) {
 		vkPoseOld_t old;
@@ -220,7 +247,13 @@ static void VK_PoseClusters_Retire( const vkPoseMesh_t &mesh ) {
 	}
 }
 
-// the index lists the clusters were made from are thrown away (vk_scene.cpp). Work under way is recognized by its ticket.
+/*
+====================
+VK_PoseClusters_Clear
+
+	the index lists the clusters were made from are thrown away (vk_scene.cpp). Work under way is recognized by its ticket.
+====================
+*/
 void VK_PoseClusters_Clear( void ) {
 	for ( std::unordered_map<uint64_t, vkPoseMesh_t>::iterator it = vkpc.meshes.begin(); it != vkpc.meshes.end(); ++it ) {
 		VK_PoseClusters_Retire( it->second );
@@ -230,6 +263,11 @@ void VK_PoseClusters_Clear( void ) {
 	vkpc.alloc.Init( vkpc.capacity );
 }
 
+/*
+====================
+VK_PoseClusters_Collect
+====================
+*/
 static void VK_PoseClusters_Collect( void ) {
 	std::vector<vkPoseBuild_t *> done;
 	{
@@ -247,6 +285,11 @@ static void VK_PoseClusters_Collect( void ) {
 	}
 }
 
+/*
+====================
+VK_PoseClusters_BeginView
+====================
+*/
 void VK_PoseClusters_BeginView( void ) {
 	vkpc.viewJobs.clear();
 	vkpc.viewChunks.clear();
@@ -298,8 +341,14 @@ void VK_PoseClusters_BeginView( void ) {
 	vkpc.missing = 0;
 }
 
-// tri: posed on the graphics card, its vertexes kept at firstVertex. poseKey and version name the pose, indexes is the kept
-// list that all models with this mesh id and level share. False = no clusters (yet), draw it whole.
+/*
+====================
+VK_PoseClusters_Use
+
+	tri: posed on the graphics card, its vertexes kept at firstVertex. poseKey and version name the pose, indexes is the kept
+	list that all models with this mesh id and level share. False = no clusters (yet), draw it whole.
+====================
+*/
 bool VK_PoseClusters_Use( const srfTriangles_t *tri, int lod, const uint32_t *indexes, uint32_t numIndexes, uint64_t poseKey, uint64_t version,
 		uint32_t firstVertex, vkGpuGeometry_t &g ) {
 	if ( !vkpc.initialized || !r_vkPoseClusters.GetBool() ) {
@@ -379,6 +428,11 @@ bool VK_PoseClusters_Use( const srfTriangles_t *tri, int lod, const uint32_t *in
 	return true;
 }
 
+/*
+====================
+VK_PoseClusters_EnsureBuffer
+====================
+*/
 static void VK_PoseClusters_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride ) {
 	if ( buffer && buffer->getDesc().byteSize >= bytes ) {
 		return;
@@ -386,7 +440,13 @@ static void VK_PoseClusters_EnsureBuffer( nvrhi::BufferHandle &buffer, const cha
 	buffer = VK_CreateBuffer( name, Max( bytes + bytes / 2, (uint64_t)16384 ) / stride * stride, stride, false );
 }
 
-// the culling shader binds it in every frame, so there is one even if nothing animated was ever in view
+/*
+====================
+VK_PoseClusters_Bounds
+
+	the culling shader binds it in every frame, so there is one even if nothing animated was ever in view
+====================
+*/
 nvrhi::IBuffer *VK_PoseClusters_Bounds( void ) {
 	if ( !vkpc.bounds ) {
 		VK_PoseClusters_EnsureBuffer( vkpc.bounds, "posed cluster bounds", sizeof( vkPoseBounds_t ), sizeof( vkPoseBounds_t ) );
@@ -394,7 +454,13 @@ nvrhi::IBuffer *VK_PoseClusters_Bounds( void ) {
 	return vkpc.bounds;
 }
 
-// the view's buffers exist and it will be drawn
+/*
+====================
+VK_PoseClusters_PrepareView
+
+	the view's buffers exist and it will be drawn
+====================
+*/
 void VK_PoseClusters_PrepareView( nvrhi::IBuffer *dynamicVertices ) {
 	if ( vkpc.viewJobs.empty() ) {
 		return;
@@ -417,7 +483,13 @@ void VK_PoseClusters_PrepareView( nvrhi::IBuffer *dynamicVertices ) {
 	}
 }
 
-// in the scene upload pass, after skin.comp
+/*
+====================
+VK_PoseClusters_Record
+
+	in the scene upload pass, after skin.comp
+====================
+*/
 void VK_PoseClusters_Record( nvrhi::ICommandList *cmd ) {
 	if ( !vkpc.ready || vkpc.viewJobs.empty() ) {
 		return;

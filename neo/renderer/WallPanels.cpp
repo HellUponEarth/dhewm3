@@ -84,7 +84,13 @@ const int PANEL_MAX_COPIES = 64;		// pictures along one triangle, against absurd
 
 typedef std::vector<idDrawVert> panelPoly_t;
 
-// keeps the part of the polygon with side * st[axis] >= side * value
+/*
+====================
+ClipPoly
+
+	keeps the part of the polygon with side * st[axis] >= side * value
+====================
+*/
 void ClipPoly( panelPoly_t &poly, int axis, float value, float side ) {
 	panelPoly_t out;
 	const int num = (int)poly.size();
@@ -106,6 +112,11 @@ void ClipPoly( panelPoly_t &poly, int axis, float value, float side ) {
 	poly.swap( out );
 }
 
+/*
+====================
+PolyArea
+====================
+*/
 float PolyArea( const panelPoly_t &poly ) {
 	float area = 0.0f;
 	for ( size_t i = 0; i < poly.size(); i++ ) {
@@ -115,6 +126,11 @@ float PolyArea( const panelPoly_t &poly ) {
 	return idMath::Fabs( area ) * 0.5f;
 }
 
+/*
+====================
+CellRange
+====================
+*/
 void CellRange( const idVec2 *st, int cell[4] ) {
 	for ( int k = 0; k < 2; k++ ) {
 		cell[k] = (int)floorf( Min( st[0][k], Min( st[1][k], st[2][k] ) ) + 0.002f );
@@ -122,6 +138,11 @@ void CellRange( const idVec2 *st, int cell[4] ) {
 	}
 }
 
+/*
+====================
+CellPoly
+====================
+*/
 panelPoly_t CellPoly( const srfTriangles_t *tri, int index, const idVec2 *st, int x, int y ) {
 	panelPoly_t poly( 3 );
 	for ( int k = 0; k < 3; k++ ) {
@@ -135,7 +156,13 @@ panelPoly_t CellPoly( const srfTriangles_t *tri, int index, const idVec2 *st, in
 	return poly;
 }
 
-// the picture's placement on a triangle, false if it is bent, skewed or has no area
+/*
+====================
+TrianglePlacement
+
+	the picture's placement on a triangle, false if it is bent, skewed or has no area
+====================
+*/
 bool TrianglePlacement( const srfTriangles_t *tri, int index, panelFace_t &face ) {
 	const idDrawVert &a = tri->verts[tri->indexes[index]], &b = tri->verts[tri->indexes[index + 1]], &c = tri->verts[tri->indexes[index + 2]];
 	const idVec3 e1 = b.xyz - a.xyz, e2 = c.xyz - a.xyz;
@@ -160,7 +187,13 @@ bool TrianglePlacement( const srfTriangles_t *tri, int index, panelFace_t &face 
 // One convex piece of wall inside a copy of the picture, in the panel's own y and z, counter-clockwise seen from the room.
 typedef std::vector<idVec2> panelPiece_t;
 
-// keeps the part of the polygon on the left of the line from a to b, in y and z
+/*
+====================
+ClipModelPoly
+
+	keeps the part of the polygon on the left of the line from a to b, in y and z
+====================
+*/
 void ClipModelPoly( panelPoly_t &poly, const idVec2 &a, const idVec2 &b ) {
 	panelPoly_t out;
 	const idVec2 d = b - a;
@@ -188,8 +221,14 @@ void ClipModelPoly( panelPoly_t &poly, const idVec2 &a, const idVec2 &b ) {
 	poly.swap( out );
 }
 
-// Cuts a panel to the shape of a wall that shows only a part of the picture. The cut can run through a recess, so its sides
-// are closed with strips as deep as the panel: without them one could look past the panel into the void.
+/*
+====================
+ClipTris
+
+	Cuts a panel to the shape of a wall that shows only a part of the picture. The cut can run through a recess, so its sides
+	are closed with strips as deep as the panel: without them one could look past the panel into the void.
+====================
+*/
 srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiece_t> &pieces, float width, float height ) {
 	std::vector<idDrawVert> verts;
 	std::vector<glIndex_t> indexes;
@@ -311,7 +350,13 @@ srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiec
 	return out;
 }
 
-// The scaled copy of a panel's model. The scale is in the vertexes, because an entity's axis has to stay a rotation.
+/*
+====================
+ScaledModel
+
+	The scaled copy of a panel's model. The scale is in the vertexes, because an entity's axis has to stay a rotation.
+====================
+*/
 idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bool mirrored, const std::vector<panelPiece_t> *pieces, idList<idRenderModel *> &models ) {
 	idStr name = va( "_panel_%s_%d_%d%s", def.model.c_str(), idMath::FtoiFast( width * 16.0f + 0.5f ), idMath::FtoiFast( height * 16.0f + 0.5f ), mirrored ? "_m" : "" );
 	if ( pieces ) {
@@ -382,7 +427,13 @@ idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bo
 	return copy;
 }
 
-// Puts a panel into the model of an entity (a light, a mover), so that it moves with the entity and gets its shader parms.
+/*
+====================
+AddToModel
+
+	Puts a panel into the model of an entity (a light, a mover), so that it moves with the entity and gets its shader parms.
+====================
+*/
 void AddToModel( const wallPanel_t &panel, idRenderModel *model ) {
 	for ( int i = 0; i < panel.model->NumSurfaces(); i++ ) {
 		const modelSurface_t *from = panel.model->Surface( i );
@@ -409,7 +460,13 @@ void AddToModel( const wallPanel_t &panel, idRenderModel *model ) {
 	}
 }
 
-// Puts a joint around a straight pipe wherever its picture starts anew. The pipe itself stays as it is.
+/*
+====================
+AddJoints
+
+	Puts a joint around a straight pipe wherever its picture starts anew. The pipe itself stays as it is.
+====================
+*/
 void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel ) {
 	const idRenderModel *source = renderModelManager->CheckModel( def.model.c_str() );
 	if ( !source ) {
@@ -473,7 +530,13 @@ void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idLi
 	}
 }
 
-// Takes away what stood at the spots of placed models and puts the models there.
+/*
+====================
+PlaceModels
+
+	Takes away what stood at the spots of placed models and puts the models there.
+====================
+*/
 void PlaceModels( const idMaterial *material, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel ) {
 	if ( material->Coverage() != MC_OPAQUE ) {
 		return;		// blood and papers stay
@@ -525,6 +588,11 @@ void PlaceModels( const idMaterial *material, srfTriangles_t *&tri, int area, id
 	}
 }
 
+/*
+====================
+ParseFile
+====================
+*/
 void ParseFile( const char *fileName ) {
 	idLexer src( fileName, LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWPATHNAMES | LEXFL_NOFATALERRORS );
 	idToken token;
@@ -633,6 +701,11 @@ struct stepTop_t {
 	bool						valid;
 };
 
+/*
+====================
+FindRoot
+====================
+*/
 int FindRoot( std::vector<int> &parent, int i ) {
 	while ( parent[i] != i ) {
 		i = parent[i] = parent[parent[i]];
@@ -640,7 +713,13 @@ int FindRoot( std::vector<int> &parent, int i ) {
 	return i;
 }
 
-// fits a rectangle around the triangles, one of its sides runs along one of their edges
+/*
+====================
+MeasureStep
+
+	fits a rectangle around the triangles, one of its sides runs along one of their edges
+====================
+*/
 void MeasureStep( const srfTriangles_t *tri, stepTop_t &top ) {
 	float best = idMath::INFINITY, area = 0.0f;
 	top.valid = false;
@@ -679,8 +758,14 @@ void MeasureStep( const srfTriangles_t *tri, stepTop_t &top ) {
 		&& top.width >= STEP_LEAST_WIDTH && top.depth >= STEP_LEAST_DEPTH && top.depth <= STEP_MOST_DEPTH;
 }
 
-// A step's front is where the next lower step lies. The lowest step looks away from the one above it. A lone flat piece could
-// be a shelf or a floor and stays as it is.
+/*
+====================
+FindFront
+
+	A step's front is where the next lower step lies. The lowest step looks away from the one above it. A lone flat piece could
+	be a shelf or a floor and stays as it is.
+====================
+*/
 bool FindFront( std::vector<stepTop_t> &tops, size_t self ) {
 	stepTop_t &top = tops[self];
 	const idVec3 across( -top.along.y, top.along.x, 0.0f );
@@ -704,7 +789,13 @@ bool FindFront( std::vector<stepTop_t> &tops, size_t self ) {
 	return found;
 }
 
-// Puts modelled treads on the stairs in tri and takes the flat tops away. The risers and undersides stay.
+/*
+====================
+ReplaceSteps
+
+	Puts modelled treads on the stairs in tri and takes the flat tops away. The risers and undersides stay.
+====================
+*/
 void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel ) {
 	// triangles that share an edge and look up belong to one top
 	std::vector<int> up, parent;
@@ -821,6 +912,11 @@ void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, in
 
 }	// namespace
 
+/*
+====================
+R_WallPanels_BeginMap
+====================
+*/
 bool R_WallPanels_BeginMap( const char *mapName ) {
 	panelDefs.clear();
 	stepDefs.clear();
@@ -842,6 +938,11 @@ bool R_WallPanels_BeginMap( const char *mapName ) {
 	return !panelDefs.empty() || !stepDefs.empty() || !placedModels.empty();
 }
 
+/*
+====================
+R_WallPanels_Replace
+====================
+*/
 void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel ) {
 	if ( ( panelDefs.empty() && stepDefs.empty() && placedModels.empty() ) || !material || !tri || tri->numIndexes < 3 ) {
 		return;
@@ -1096,6 +1197,11 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 	}
 }
 
+/*
+====================
+R_WallPanels_Turned
+====================
+*/
 void R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis ) {
 	// in double: after an hour a float only knows the angle to a tenth of a degree, and the blades would stutter
 	const float angle = (float)fmod( time * 0.001 * panel.spin, 360.0 );
@@ -1104,6 +1210,11 @@ void R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, id
 	origin = panel.middle + ( panel.origin - panel.middle ) * turn;
 }
 
+/*
+====================
+R_WallPanels_OfLight
+====================
+*/
 const wallPanel_t *R_WallPanels_OfLight( const idList<wallPanel_t> &panels, const idVec3 &lightOrigin ) {
 	const float FARTHEST = 64.0f;	// a duct is not deeper
 	for ( int i = 0; i < panels.Num(); i++ ) {
@@ -1120,6 +1231,11 @@ const wallPanel_t *R_WallPanels_OfLight( const idList<wallPanel_t> &panels, cons
 	return NULL;
 }
 
+/*
+====================
+R_WallPanels_EndMap
+====================
+*/
 void R_WallPanels_EndMap( const idList<wallPanel_t> &panels ) {
 	if ( panels.Num() ) {
 		int tris = 0;

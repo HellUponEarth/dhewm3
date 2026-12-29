@@ -98,11 +98,22 @@ static uint32_t						vkSkinLastGeneration = 0;
 static std::mutex					vkSkinFreeLock;
 static std::vector<vkSkinFree_t>	vkSkinFreed;
 
+/*
+====================
+VK_Skin_Generation
+====================
+*/
 uint32_t VK_Skin_Generation( void ) {
 	return vkSkinGeneration;
 }
 
-// any thread: the range is reused once no frame in flight can read it
+/*
+====================
+VK_Skin_FreeMesh
+
+	any thread: the range is reused once no frame in flight can read it
+====================
+*/
 void VK_Skin_FreeMesh( md5GpuMesh_t *mesh ) {
 	if ( mesh->generation == 0 || mesh->poolCount == 0 ) {
 		return;
@@ -116,6 +127,11 @@ void VK_Skin_FreeMesh( md5GpuMesh_t *mesh ) {
 	vkSkinFreed.push_back( f );
 }
 
+/*
+====================
+VK_Skin_Init
+====================
+*/
 void VK_Skin_Init( void ) {
 	vksk.initialized = false;
 	vksk.ready = false;
@@ -142,6 +158,11 @@ void VK_Skin_Init( void ) {
 	vkSkinGeneration = vkSkinLastGeneration;
 }
 
+/*
+====================
+VK_Skin_Shutdown
+====================
+*/
 void VK_Skin_Shutdown( void ) {
 	vkSkinGeneration = 0;
 	vksk.initialized = false;
@@ -164,12 +185,22 @@ void VK_Skin_Shutdown( void ) {
 	vkSkinFreed.clear();
 }
 
+/*
+====================
+VK_Skin_EnsureBuffer
+====================
+*/
 static void VK_Skin_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride ) {
 	if ( !buffer || buffer->getDesc().byteSize < bytes ) {
 		buffer = VK_CreateBuffer( name, Max( bytes + bytes / 2, (uint64_t)65536 ) / stride * stride, stride, false );
 	}
 }
 
+/*
+====================
+VK_Skin_Reclaim
+====================
+*/
 static void VK_Skin_Reclaim( void ) {
 	std::lock_guard<std::mutex> guard( vkSkinFreeLock );
 	size_t kept = 0;
@@ -190,6 +221,11 @@ static void VK_Skin_Reclaim( void ) {
 	vkSkinFreed.resize( kept );
 }
 
+/*
+====================
+VK_Skin_PoolLimit
+====================
+*/
 static uint32_t VK_Skin_PoolLimit( void ) {
 	uint32_t megabytes = (uint32_t)r_vkSkinPoolMB.GetInteger();
 	if ( megabytes == 0 ) {
@@ -200,7 +236,13 @@ static uint32_t VK_Skin_PoolLimit( void ) {
 	return megabytes * VK_SKIN_MEGABYTE;
 }
 
-// more room: a larger pool with the old contents at the same places
+/*
+====================
+VK_Skin_GrowPool
+
+	more room: a larger pool with the old contents at the same places
+====================
+*/
 static bool VK_Skin_GrowPool( uint32_t count ) {
 	const uint32_t limit = VK_Skin_PoolLimit();
 	uint32_t words = vksk.poolWords ? vksk.poolWords * 2 : VK_SKIN_POOL_WORDS;
@@ -227,8 +269,14 @@ static bool VK_Skin_GrowPool( uint32_t count ) {
 	return true;
 }
 
-// The pool may not grow any more: the meshes that no view has had for longest leave. Their words are still in memory, so one
-// that comes back into view is only sent again. The room returns when the frames in flight are done.
+/*
+====================
+VK_Skin_EvictUnseen
+
+	The pool may not grow any more: the meshes that no view has had for longest leave. Their words are still in memory, so one
+	that comes back into view is only sent again. The room returns when the frames in flight are done.
+====================
+*/
 static void VK_Skin_EvictUnseen( uint32_t count ) {
 	if ( vksk.evictSerial + 4 >= vkr.frameSerial && vksk.evictSerial != 0 ) {
 		return;		// what left last isn't free yet
@@ -263,6 +311,11 @@ static void VK_Skin_EvictUnseen( uint32_t count ) {
 	}
 }
 
+/*
+====================
+VK_Skin_Upload
+====================
+*/
 static bool VK_Skin_Upload( const std::shared_ptr<md5GpuMesh_t> &shared ) {
 	md5GpuMesh_t &mesh = *shared;
 	if ( mesh.generation == vkSkinGeneration ) {
@@ -290,6 +343,11 @@ static bool VK_Skin_Upload( const std::shared_ptr<md5GpuMesh_t> &shared ) {
 	return true;
 }
 
+/*
+====================
+VK_Skin_BeginView
+====================
+*/
 void VK_Skin_BeginView( void ) {
 	vksk.viewJobs.clear();
 	vksk.viewChunks.clear();
@@ -305,11 +363,22 @@ void VK_Skin_BeginView( void ) {
 	}
 }
 
-// false = the surface has no pose for the GPU, or no room: its vertexes come from the CPU
+/*
+====================
+VK_Skin_Accept
+
+	false = the surface has no pose for the GPU, or no room: its vertexes come from the CPU
+====================
+*/
 bool VK_Skin_Accept( const srfTriangles_t *tri ) {
 	return tri->pose && vksk.initialized && VK_Skin_Upload( tri->pose->mesh );
 }
 
+/*
+====================
+VK_Skin_AddJob
+====================
+*/
 void VK_Skin_AddJob( const srfTriangles_t *tri, uint32_t dynamicFirst ) {
 	const md5Pose_t &pose = *tri->pose;
 	const md5GpuMesh_t &mesh = *pose.mesh;
@@ -334,7 +403,13 @@ void VK_Skin_AddJob( const srfTriangles_t *tri, uint32_t dynamicFirst ) {
 	vksk.viewJobs.push_back( job );
 }
 
-// main thread or render thread, after the view's scene is built
+/*
+====================
+VK_Skin_PrepareView
+
+	main thread or render thread, after the view's scene is built
+====================
+*/
 void VK_Skin_PrepareView( nvrhi::IBuffer *dynamicVertices ) {
 	if ( vksk.viewJobs.empty() ) {
 		return;
@@ -356,7 +431,13 @@ void VK_Skin_PrepareView( nvrhi::IBuffer *dynamicVertices ) {
 	vksk.ready = VK_KeepSet( vksk.set, vksk.setDesc, desc, vksk.layout ) != NULL;
 }
 
-// in the scene upload pass, after the dynamic pool's upload
+/*
+====================
+VK_Skin_Record
+
+	in the scene upload pass, after the dynamic pool's upload
+====================
+*/
 void VK_Skin_Record( nvrhi::ICommandList *cmd ) {
 	if ( !vksk.ready || vksk.viewJobs.empty() ) {
 		return;
@@ -382,6 +463,11 @@ void VK_Skin_Record( nvrhi::ICommandList *cmd ) {
 	}
 }
 
+/*
+====================
+VK_SurfaceVertexes
+====================
+*/
 const void *VK_SurfaceVertexes( const srfTriangles_t *tri ) {
 	if ( tri->ambientSurface ? tri->ambientSurface->pose != NULL : tri->pose != NULL ) {
 		R_MD5_PoseOnCpu( tri->ambientSurface ? tri->ambientSurface : tri );
@@ -390,14 +476,29 @@ const void *VK_SurfaceVertexes( const srfTriangles_t *tri ) {
 	return vertexCache.Position( tri->ambientCache );
 }
 
+/*
+====================
+VK_Skin_ViewSurfaces
+====================
+*/
 int VK_Skin_ViewSurfaces( void ) {
 	return (int)vksk.viewJobs.size();
 }
 
+/*
+====================
+VK_Skin_PoolBytes
+====================
+*/
 uint64_t VK_Skin_PoolBytes( void ) {
 	return (uint64_t)vksk.poolWords * sizeof( uint32_t );
 }
 
+/*
+====================
+VK_Skin_UsedBytes
+====================
+*/
 uint64_t VK_Skin_UsedBytes( void ) {
 	return vksk.poolWords ? (uint64_t)vksk.alloc.Used() * sizeof( uint32_t ) : 0;
 }

@@ -24,10 +24,20 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "renderer/Model_local.h"
 #include "renderer/ModelManager.h"
 
+/*
+====================
+idStudioScene::idStudioScene
+====================
+*/
 idStudioScene::idStudioScene( void ) {
 	world = NULL;
 }
 
+/*
+====================
+idStudioScene::Init
+====================
+*/
 void idStudioScene::Init( void ) {
 	if ( world ) {
 		return;
@@ -37,6 +47,11 @@ void idStudioScene::Init( void ) {
 	world->InitFromMap( NULL );
 }
 
+/*
+====================
+idStudioScene::FreeEntity
+====================
+*/
 void idStudioScene::FreeEntity( idStudioEntity *ent ) {
 	if ( world ) {
 		if ( ent->renderEntity >= 0 ) {
@@ -56,12 +71,22 @@ void idStudioScene::FreeEntity( idStudioEntity *ent ) {
 	ent->renderDirty = true;
 }
 
+/*
+====================
+idStudioScene::FreeAll
+====================
+*/
 void idStudioScene::FreeAll( idStudioDoc &doc ) {
 	for ( int i = 0; i < doc.entities.Num(); i++ ) {
 		FreeEntity( doc.entities[i] );
 	}
 }
 
+/*
+====================
+idStudioScene::Shutdown
+====================
+*/
 void idStudioScene::Shutdown( void ) {
 	if ( world ) {
 		renderSystem->FreeRenderWorld( world );
@@ -70,12 +95,12 @@ void idStudioScene::Shutdown( void ) {
 }
 
 /*
-================
+====================
 idStudioScene::UpdateEntityDisplay
 
-Editor-only display info: the entityDef's editor_color / editor_mins / editor_maxs,
-the same keys Radiant uses, so every game and mod's defs show up sensibly.
-================
+	Editor-only display info: the entityDef's editor_color / editor_mins / editor_maxs,
+	the same keys Radiant uses, so every game and mod's defs show up sensibly.
+====================
 */
 void idStudioScene::UpdateEntityDisplay( idStudioEntity *ent ) {
 	const idDict *def = gameEdit ? gameEdit->FindEntityDefDict( ent->ClassName(), false ) : NULL;
@@ -135,6 +160,11 @@ struct studioMatSurf_t {
 	idList<glIndex_t>	indexes;
 };
 
+/*
+====================
+idStudioScene::BuildBrushModel
+====================
+*/
 idRenderModel *idStudioScene::BuildBrushModel( idStudioEntity *ent ) {
 	typedef studioMatSurf_t matSurf_t;
 	idList<matSurf_t> surfs;
@@ -253,9 +283,9 @@ idRenderModel *idStudioScene::BuildBrushModel( idStudioEntity *ent ) {
 }
 
 /*
-================
+====================
 idStudioScene::BuildEntity
-================
+====================
 */
 void idStudioScene::BuildEntity( idStudioEntity *ent, bool visible, bool allowModel ) {
 	// the old handles always go; the model only when the geometry changed
@@ -387,7 +417,14 @@ void idStudioScene::BuildEntity( idStudioEntity *ent, bool visible, bool allowMo
 idStudioScene::Sync
 ================
 */
-// returns the dirty entities left once deadlineMs has passed
+
+/*
+====================
+idStudioScene::Sync
+
+	returns the dirty entities left once deadlineMs has passed
+====================
+*/
 int idStudioScene::Sync( idStudioDoc &doc, const idStrList &hiddenLayers, int deadlineMs ) {
 	if ( !world ) {
 		return 0;
@@ -447,18 +484,29 @@ int idStudioScene::Sync( idStudioDoc &doc, const idStrList &hiddenLayers, int de
 	return left > 0 ? left - 1 : 0;
 }
 
-// The editor's render world has no areas or portals, so unlike a level in game, where portals limit a frame
-// to the few lights the player can see, every light of the map was drawn every frame, each with its shadow
-// maps: several hundred in a level like delta1, enough to keep the GPU busy for seconds per frame. Only the
-// lights nearest the camera stay in the render world now, and only the nearest of those cast shadows.
-// Cost: one distance per light entity and a sort per frame; a lightDef is added or freed only when a light
-// crosses the limit.
+/*
+====================
+StudioLightDistanceCompare
+
+	The editor's render world has no areas or portals, so unlike a level in game, where portals limit a frame
+	to the few lights the player can see, every light of the map was drawn every frame, each with its shadow
+	maps: several hundred in a level like delta1, enough to keep the GPU busy for seconds per frame. Only the
+	lights nearest the camera stay in the render world now, and only the nearest of those cast shadows.
+	Cost: one distance per light entity and a sort per frame; a lightDef is added or freed only when a light
+	crosses the limit.
+====================
+*/
 static int StudioLightDistanceCompare( const void *a, const void *b ) {
 	const float da = static_cast<const idVec2 *>( a )->x;
 	const float db = static_cast<const idVec2 *>( b )->x;
 	return da < db ? -1 : ( da > db ? 1 : 0 );
 }
 
+/*
+====================
+idStudioScene::ApplyLightBudget
+====================
+*/
 void idStudioScene::ApplyLightBudget( idStudioDoc &doc, const idVec3 &viewOrg, const idMat3 &viewAxis, float fovX, float fovY,
 								float maxRange, int maxLights, int maxShadowLights ) {
 	if ( !world ) {
@@ -541,12 +589,12 @@ void idStudioScene::ApplyLightBudget( idStudioDoc &doc, const idVec3 &viewOrg, c
 }
 
 /*
-================
+====================
 idStudioScene::TraceModels
 
-Precise picking against what is drawn (brush models, static models, posed md5s).
-renderEntity_t::entityNum carries the editor uid.
-================
+	Precise picking against what is drawn (brush models, static models, posed md5s).
+	renderEntity_t::entityNum carries the editor uid.
+====================
 */
 idStudioEntity *idStudioScene::TraceModels( idStudioDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const {
 	fraction = 1.0f;

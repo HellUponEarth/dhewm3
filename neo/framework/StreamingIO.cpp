@@ -66,6 +66,11 @@ static struct {
 	double				readMsec;
 } sio;
 
+/*
+====================
+StreamIO_Lock
+====================
+*/
 static void StreamIO_Lock( void ) {
 #if SIO_HAVE_THREADS
 	if ( sio.lock ) {
@@ -74,6 +79,11 @@ static void StreamIO_Lock( void ) {
 #endif
 }
 
+/*
+====================
+StreamIO_Unlock
+====================
+*/
 static void StreamIO_Unlock( void ) {
 #if SIO_HAVE_THREADS
 	if ( sio.lock ) {
@@ -82,10 +92,20 @@ static void StreamIO_Unlock( void ) {
 #endif
 }
 
+/*
+====================
+StreamIO_Handle
+====================
+*/
 static int StreamIO_Handle( int slot ) {
 	return ( ( sio.requests[slot].generation & 0xfffff ) << 10 ) | ( slot + 1 );
 }
 
+/*
+====================
+StreamIO_Find
+====================
+*/
 static streamIORequest_t *StreamIO_Find( int handle ) {
 	const int slot = ( handle & 1023 ) - 1;
 	if ( handle <= 0 || slot < 0 || slot >= STREAMIO_MAX_REQUESTS ) {
@@ -98,7 +118,13 @@ static streamIORequest_t *StreamIO_Find( int handle ) {
 	return &r;
 }
 
-// any thread, without the lock: only the thread that set STREAMIO_READING touches the request
+/*
+====================
+StreamIO_DoRead
+
+	any thread, without the lock: only the thread that set STREAMIO_READING touches the request
+====================
+*/
 static bool StreamIO_DoRead( const streamIORequest_t &r, double &msec ) {
 	const double start = Sys_MillisecondsPrecise();
 	bool ok = r.file && r.offset >= 0 && r.length >= 0;
@@ -116,6 +142,11 @@ static bool StreamIO_DoRead( const streamIORequest_t &r, double &msec ) {
 	return ok;
 }
 
+/*
+====================
+StreamIO_TakeQueued
+====================
+*/
 static int StreamIO_TakeQueued( void ) {
 	int best = -1;
 	for ( int i = 0; i < STREAMIO_MAX_REQUESTS; i++ ) {
@@ -131,6 +162,11 @@ static int StreamIO_TakeQueued( void ) {
 	return best;
 }
 
+/*
+====================
+StreamIO_Finish
+====================
+*/
 static void StreamIO_Finish( streamIORequest_t &r, bool ok, double msec ) {
 	r.status = ok ? STREAMIO_DONE : STREAMIO_FAILED;
 	sio.pending--;
@@ -142,6 +178,11 @@ static void StreamIO_Finish( streamIORequest_t &r, bool ok, double msec ) {
 }
 
 #if SIO_HAVE_THREADS
+/*
+====================
+StreamIO_Thread
+====================
+*/
 static int SDLCALL StreamIO_Thread( void * ) {
 	CrashReport_InitThread( "file streaming" );
 	SDL_LockMutex( sio.lock );
@@ -169,6 +210,11 @@ static int SDLCALL StreamIO_Thread( void * ) {
 }
 #endif
 
+/*
+====================
+StreamIO_Init
+====================
+*/
 void StreamIO_Init( void ) {
 	if ( sio.initialized ) {
 		return;
@@ -200,6 +246,11 @@ void StreamIO_Init( void ) {
 	sio.initialized = true;
 }
 
+/*
+====================
+StreamIO_Shutdown
+====================
+*/
 void StreamIO_Shutdown( void ) {
 	if ( !sio.initialized ) {
 		return;
@@ -232,6 +283,11 @@ void StreamIO_Shutdown( void ) {
 	sio.initialized = false;
 }
 
+/*
+====================
+StreamIO_Queue
+====================
+*/
 static int StreamIO_Queue( idFile *file, int offset, int length, void *dest, int priority, streamIOReader_t reader, void *readerData ) {
 	if ( !sio.initialized || !file || offset < 0 || length < 0 || ( length > 0 && !dest ) ) {
 		return 0;
@@ -269,14 +325,29 @@ static int StreamIO_Queue( idFile *file, int offset, int length, void *dest, int
 	return handle;
 }
 
+/*
+====================
+StreamIO_Read
+====================
+*/
 int StreamIO_Read( idFile *file, int offset, int length, void *dest, int priority ) {
 	return StreamIO_Queue( file, offset, length, dest, priority, NULL, NULL );
 }
 
+/*
+====================
+StreamIO_ReadWith
+====================
+*/
 int StreamIO_ReadWith( idFile *file, int length, void *dest, int priority, streamIOReader_t reader, void *data ) {
 	return StreamIO_Queue( file, 0, length, dest, priority, reader, data );
 }
 
+/*
+====================
+StreamIO_Status
+====================
+*/
 streamIOStatus_t StreamIO_Status( int handle ) {
 	StreamIO_Lock();
 	streamIORequest_t *r = StreamIO_Find( handle );
@@ -297,6 +368,11 @@ streamIOStatus_t StreamIO_Status( int handle ) {
 	return status;
 }
 
+/*
+====================
+StreamIO_Release
+====================
+*/
 void StreamIO_Release( int handle ) {
 	StreamIO_Lock();
 	streamIORequest_t *r = StreamIO_Find( handle );
@@ -323,6 +399,11 @@ void StreamIO_Release( int handle ) {
 	}
 }
 
+/*
+====================
+StreamIO_GetStats
+====================
+*/
 void StreamIO_GetStats( int &reads, double &megabytes, double &readMsec ) {
 	StreamIO_Lock();
 	reads = sio.reads;

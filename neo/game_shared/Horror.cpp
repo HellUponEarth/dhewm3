@@ -58,9 +58,9 @@ static const float	PEACE_GAP				= 4.0f;		// minutes without a scare once the inv
 static const float	SCARE_PATIENCE			= 2.5f;		// minutes that a scare may wait for its moment
 
 /*
-================
+====================
 idHorrorDirector::idHorrorDirector
-================
+====================
 */
 idHorrorDirector::idHorrorDirector( void ) {
 	nextCheck = nextFailure = lastDanger = 0;
@@ -90,9 +90,9 @@ idHorrorDirector::idHorrorDirector( void ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::Clear
-================
+====================
 */
 void idHorrorDirector::Clear( void ) {
 	if ( begun ) {
@@ -108,9 +108,9 @@ void idHorrorDirector::Clear( void ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::UpdateLamps
-================
+====================
 */
 void idHorrorDirector::UpdateLamps( void ) {
 	for ( int i = 0; i < MAX_LAMPS; i++ ) {
@@ -146,9 +146,9 @@ void idHorrorDirector::UpdateLamps( void ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::IsDeadEnd
-================
+====================
 */
 bool idHorrorDirector::IsDeadEnd( idPlayer *player ) const {
 	const idVec3 eye = player->GetEyePosition();
@@ -167,11 +167,11 @@ bool idHorrorDirector::IsDeadEnd( idPlayer *player ) const {
 }
 
 /*
-================
+====================
 idHorrorDirector::StartFailure
 
-Picks a lamp the player can see the light of. False when there is none that may fail.
-================
+	Picks a lamp the player can see the light of. False when there is none that may fail.
+====================
 */
 bool idHorrorDirector::StartFailure( idPlayer *player ) {
 	int slot = -1;
@@ -255,9 +255,9 @@ bool idHorrorDirector::StartFailure( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::UpdateFear
-================
+====================
 */
 void idHorrorDirector::UpdateFear( idPlayer *player ) {
 	float wanted = 0.0f;
@@ -283,9 +283,9 @@ void idHorrorDirector::UpdateFear( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::RunFrame
-================
+====================
 */
 void idHorrorDirector::RunFrame( idPlayer *player ) {
 	if ( gameLocal.isMultiplayer || !player ) {
@@ -374,9 +374,9 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 */
 
 /*
-================
+====================
 idHorrorDirector::LightAt
-================
+====================
 */
 float idHorrorDirector::LightAt( const idVec3 &point ) {
 	float sum = 0.0f;
@@ -398,11 +398,11 @@ float idHorrorDirector::LightAt( const idVec3 &point ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::Begin
 
-The first frame of a level, new or loaded. Still behind the loading screen.
-================
+	The first frame of a level, new or loaded. Still behind the loading screen.
+====================
 */
 void idHorrorDirector::Begin( idPlayer *player ) {
 	begun = true;
@@ -429,9 +429,9 @@ void idHorrorDirector::Begin( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::ReadClock
-================
+====================
 */
 void idHorrorDirector::ReadClock( void ) {
 	idLexer src( g_scareClock.GetString(), idStr::Length( g_scareClock.GetString() ), "g_scareClock", LEXFL_NOERRORS | LEXFL_NOWARNINGS );
@@ -455,12 +455,12 @@ void idHorrorDirector::ReadClock( void ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::IsPeace
 
-The stories begin on a base where everything still works, and the first fright belongs to them. Looks at what is in the
-level, not at something noted earlier, so that it is right in a loaded game too.
-================
+	The stories begin on a base where everything still works, and the first fright belongs to them. Looks at what is in the
+	level, not at something noted earlier, so that it is right in a loaded game too.
+====================
 */
 bool idHorrorDirector::IsPeace( void ) const {
 	idStr map = gameLocal.GetMapName();
@@ -492,9 +492,9 @@ bool idHorrorDirector::IsPeace( void ) const {
 }
 
 /*
-================
+====================
 idHorrorDirector::WatchPeace
-================
+====================
 */
 void idHorrorDirector::WatchPeace( void ) {
 	if ( !peace || gameLocal.time < nextPeaceCheck ) {
@@ -515,12 +515,12 @@ void idHorrorDirector::WatchPeace( void ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::UpdatePeaceLight
 
-Tells the renderer how much of the light from before the invasion is left (r_vkPeaceLight). A game that was saved after the
-invasion has no peaceEnd, so it is dark from its first frame.
-================
+	Tells the renderer how much of the light from before the invasion is left (r_vkPeaceLight). A game that was saved after the
+	invasion has no peaceEnd, so it is dark from its first frame.
+====================
 */
 void idHorrorDirector::UpdatePeaceLight( void ) {
 	float light = peace ? 1.0f : 0.0f;
@@ -534,11 +534,11 @@ void idHorrorDirector::UpdatePeaceLight( void ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::WriteClock
 
-The engine saves its settings each time one of them changes, so not often.
-================
+	The engine saves its settings each time one of them changes, so not often.
+====================
 */
 void idHorrorDirector::WriteClock( void ) {
 	idStr text = va( "%.2f %.2f", now, due );
@@ -550,9 +550,9 @@ void idHorrorDirector::WriteClock( void ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::UpdateTension
-================
+====================
 */
 void idHorrorDirector::UpdateTension( idPlayer *player ) {
 	const float dt = MS2SEC( gameLocal.msec );
@@ -568,9 +568,9 @@ void idHorrorDirector::UpdateTension( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::IsQuiet
-================
+====================
 */
 bool idHorrorDirector::IsQuiet( idPlayer *player ) const {
 	if ( fighting || tension > SCARE_CALM || company || gameLocal.time - levelStart < SCARE_LEVEL_MSEC ) {
@@ -585,11 +585,11 @@ bool idHorrorDirector::IsQuiet( idPlayer *player ) const {
 }
 
 /*
-================
+====================
 idHorrorDirector::Readiness
 
-0 = not yet or switched off
-================
+	0 = not yet or switched off
+====================
 */
 float idHorrorDirector::Readiness( int scare ) const {
 	const float rest = scares[ scare ]->Rest() / Max( g_scares.GetFloat(), 0.25f );
@@ -603,11 +603,11 @@ float idHorrorDirector::Readiness( int scare ) const {
 }
 
 /*
-================
+====================
 idHorrorDirector::PickScare
 
-The longer ago the likelier, never one that has been a short while ago.
-================
+	The longer ago the likelier, never one that has been a short while ago.
+====================
 */
 int idHorrorDirector::PickScare( void ) const {
 	float chance[ NUM_SCARES ], sum = 0.0f;
@@ -625,11 +625,11 @@ int idHorrorDirector::PickScare( void ) const {
 }
 
 /*
-================
+====================
 idHorrorDirector::Plan
 
-When the next one is due. Now and then nothing happens for a very long time.
-================
+	When the next one is due. Now and then nothing happens for a very long time.
+====================
 */
 void idHorrorDirector::Plan( bool missed ) {
 	float gap = missed ? 2.0f : 5.0f + 9.0f * gameLocal.random.RandomFloat();
@@ -641,9 +641,9 @@ void idHorrorDirector::Plan( bool missed ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::Direct
-================
+====================
 */
 void idHorrorDirector::Direct( idPlayer *player ) {
 	// without the director a body jerks up when its own clock says so
@@ -716,18 +716,18 @@ void idHorrorDirector::Direct( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::IsOn
-================
+====================
 */
 bool idHorrorDirector::IsOn( int scare ) {
 	return g_scares.GetFloat() > 0.0f && scares[ scare ]->Weight() > 0.0f;
 }
 
 /*
-================
+====================
 idHorrorDirector::Started
-================
+====================
 */
 void idHorrorDirector::Started( int scare ) {
 	if ( g_showScares.GetBool() || test >= 0 ) {
@@ -742,9 +742,9 @@ void idHorrorDirector::Started( int scare ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::PlayerStepped
-================
+====================
 */
 void idHorrorDirector::PlayerStepped( idPlayer *player, const idSoundShader *sound ) {
 	if ( running >= 0 ) {
@@ -753,9 +753,9 @@ void idHorrorDirector::PlayerStepped( idPlayer *player, const idSoundShader *sou
 }
 
 /*
-================
+====================
 idHorrorDirector::TestScare
-================
+====================
 */
 void idHorrorDirector::TestScare( const char *name, const char *how ) {
 	for ( int i = 0; i < NUM_SCARES; i++ ) {
@@ -774,9 +774,9 @@ void idHorrorDirector::TestScare( const char *name, const char *how ) {
 }
 
 /*
-================
+====================
 idHorrorDirector::PrintState
-================
+====================
 */
 void idHorrorDirector::PrintState( void ) const {
 	gameLocal.Printf( "%.1f minutes played, next scare due in %.1f, tension %.2f%s%s\n", now, Max( 0.0, due - now ), tension,

@@ -128,7 +128,13 @@ static struct {
 ================================================================================================
 */
 
-// everything the shader reads; returns whether the reflection probes are valid for the view
+/*
+====================
+VK_Glass_FillSet
+
+	everything the shader reads; returns whether the reflection probes are valid for the view
+====================
+*/
 static bool VK_Glass_FillSet( nvrhi::BindingSetDesc &d, nvrhi::IBuffer *lightingConstants, nvrhi::ITexture *litImage,
 							  nvrhi::ITexture *viewDepth, nvrhi::rt::IAccelStruct *tlas ) {
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, lightingConstants ) );
@@ -143,6 +149,11 @@ static bool VK_Glass_FillSet( nvrhi::BindingSetDesc &d, nvrhi::IBuffer *lighting
 	return probes;
 }
 
+/*
+====================
+VK_Glass_Layout
+====================
+*/
 static nvrhi::BindingLayoutHandle VK_Glass_Layout( void ) {
 	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc( nvrhi::ShaderType::All );
 	for ( int i = 0; i <= 2; i++ ) {
@@ -174,6 +185,11 @@ static nvrhi::BindingLayoutHandle VK_Glass_Layout( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Glass_Init
+====================
+*/
 void VK_Glass_Init( void ) {
 	vkgl.initialized = false;
 	vkgl.pipelinesFor = NULL;
@@ -197,6 +213,11 @@ void VK_Glass_Init( void ) {
 	vkgl.initialized = vkgl.layout && vkgl.cb;
 }
 
+/*
+====================
+VK_Glass_Shutdown
+====================
+*/
 void VK_Glass_Shutdown( void ) {
 	vkgl.initialized = false;
 	vkgl.view = NULL;
@@ -220,8 +241,14 @@ void VK_Glass_Shutdown( void ) {
 ================================================================================================
 */
 
-// added to what is behind the glass, scaled by the source blend of the material's stage: textures/glass masks the
-// reflection with the destination alpha that an earlier stage wrote
+/*
+====================
+VK_Glass_Pipeline
+
+	added to what is behind the glass, scaled by the source blend of the material's stage: textures/glass masks the
+	reflection with the destination alpha that an earlier stage wrote
+====================
+*/
 static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, int biasIndex, nvrhi::BlendFactor src, bool window, bool packed ) {	// + packed
 	const uint32_t key = (uint32_t)cull | ( window ? 8 : 0 ) | ( (uint32_t)biasIndex << 4 ) | ( (uint32_t)src << 16 ) | ( packed ? 0x80000000u : 0u );
 	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle>::iterator it = vkgl.pipelines.find( key );
@@ -237,6 +264,11 @@ static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, 
 	return pipeline;
 }
 
+/*
+====================
+VK_Glass_BeginView
+====================
+*/
 void VK_Glass_BeginView( const viewDef_t *view, bool lit ) {
 	vkgl.view = NULL;
 	if ( !vkgl.initialized || !lit || !r_vkGlassReflections.GetBool() || !vkr.backFramebuffer || !VK_GI_Active() ) {
@@ -291,7 +323,13 @@ void VK_Glass_BeginView( const viewDef_t *view, bool lit ) {
 void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfaceRegs,
 						   idImage **image, idVec4 matrix[2], float color[4] );
 
-// the framebuffer pixels that the surface covers: its scissor rectangle is often the whole doorway or screen
+/*
+====================
+VK_Glass_CoveredRect
+
+	the framebuffer pixels that the surface covers: its scissor rectangle is often the whole doorway or screen
+====================
+*/
 static bool VK_Glass_CoveredRect( const drawSurf_t *surf, nvrhi::Rect &rect ) {
 	if ( !VK_Backend_SurfaceRect( surf, rect ) ) {
 		return false;
@@ -333,12 +371,22 @@ static bool VK_Glass_CoveredRect( const drawSurf_t *surf, nvrhi::Rect &rect ) {
 	return rect.maxX > rect.minX && rect.maxY > rect.minY;
 }
 
+/*
+====================
+VK_Glass_WindowReady
+====================
+*/
 bool VK_Glass_WindowReady( const drawSurf_t *surf ) {
 	nvrhi::Rect rect;
 	return vkgl.view && vkgl.view == VK_Backend_View() && vkgl.draws < VK_MAX_GLASS_DRAWS && VK_Glass_CoveredRect( surf, rect )
 		&& (float)( rect.maxX - rect.minX ) * ( rect.maxY - rect.minY ) <= vkgl.copyBudget;
 }
 
+/*
+====================
+VK_Glass_Draw
+====================
+*/
 bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float polygonOffset, bool window ) {
 	const viewDef_t *view = VK_Backend_View();
 	if ( !vkgl.view || vkgl.view != view || vkgl.draws >= VK_MAX_GLASS_DRAWS ) {

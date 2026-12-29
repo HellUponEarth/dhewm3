@@ -35,6 +35,11 @@ const float	VK_GAS_BODY_REACH = 3.0f;	// how far a moving body stirs the gas, in
 const int	VK_GAS_QUALITIES = 7;		// 0 = best
 const int	VK_GAS_FILL_PER_FRAME = 256;	// blocks that effects coming into view may take in one frame
 
+/*
+====================
+VK_Gas_CellSize
+====================
+*/
 inline float VK_Gas_CellSize( int level ) {
 	return level == 0 ? 4.0f : 2.0f;
 }

@@ -102,10 +102,20 @@ static const originalValue_t originalValues[] = {
 	{ "g_flashlightLag", "0" },
 };
 
+/*
+====================
+Com_OriginalDoom3
+====================
+*/
 bool Com_OriginalDoom3( void ) {
 	return com_originalDoom3.GetBool() && Com_IsDoom3Profile();
 }
 
+/*
+====================
+Com_ApplyOriginalDoom3
+====================
+*/
 void Com_ApplyOriginalDoom3( void ) {
 	if ( !Com_OriginalDoom3() ) {
 		return;
@@ -117,6 +127,11 @@ void Com_ApplyOriginalDoom3( void ) {
 	common->Printf( "Original Doom 3: %d settings overridden for this run, your own values are kept\n", num );
 }
 
+/*
+====================
+Com_EndOriginalDoom3
+====================
+*/
 void Com_EndOriginalDoom3( void ) {
 	if ( !com_originalDoom3.GetBool() ) {
 		return;
@@ -125,11 +140,22 @@ void Com_EndOriginalDoom3( void ) {
 	com_originalDoom3.SetBool( false );
 }
 
+/*
+====================
+IsGameContentDir
+====================
+*/
 static bool IsGameContentDir( const char *gameDir ) {
 	return idStr::Icmp( gameDir, BASE_GAMEDIR ) == 0 || idStr::Icmp( gameDir, "d3xp" ) == 0;
 }
 
-// name = prefix, then exactly numDigits digits, then ".pk4"
+/*
+====================
+IsNumberedPak
+
+	name = prefix, then exactly numDigits digits, then ".pk4"
+====================
+*/
 static bool IsNumberedPak( const char *name, const char *prefix, int numDigits ) {
 	const int prefixLen = idStr::Length( prefix );
 	if ( idStr::Length( name ) != prefixLen + numDigits + 4 || idStr::Icmpn( name, prefix, prefixLen ) != 0 ) {
@@ -143,6 +169,11 @@ static bool IsNumberedPak( const char *name, const char *prefix, int numDigits )
 	return idStr::Icmp( name + prefixLen + numDigits, ".pk4" ) == 0;
 }
 
+/*
+====================
+Com_OriginalAllowsPak
+====================
+*/
 bool Com_OriginalAllowsPak( const char *gameDir, const char *pakName ) {
 	if ( !Com_OriginalDoom3() || !IsGameContentDir( gameDir ) ) {
 		return true;
@@ -152,6 +183,11 @@ bool Com_OriginalAllowsPak( const char *gameDir, const char *pakName ) {
 	return IsNumberedPak( pakName, "pak", 3 ) || IsNumberedPak( pakName, "game", 2 );
 }
 
+/*
+====================
+Com_OriginalAllowsLooseFile
+====================
+*/
 bool Com_OriginalAllowsLooseFile( const char *gameDir, const char *relativePath, bool isFolder ) {
 	if ( !Com_OriginalDoom3() || !IsGameContentDir( gameDir ) ) {
 		return true;

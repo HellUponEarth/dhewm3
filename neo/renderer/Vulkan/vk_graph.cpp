@@ -108,6 +108,11 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_Graph_Init
+====================
+*/
 void VK_Graph_Init( void ) {
 	memset( vkg.history, 0, sizeof( vkg.history ) );
 	vkg.historyCount = 0;
@@ -125,6 +130,11 @@ void VK_Graph_Init( void ) {
 	vkr.renderScale = 1.0f;
 }
 
+/*
+====================
+VK_Graph_Shutdown
+====================
+*/
 void VK_Graph_Shutdown( void ) {
 	for ( int i = 0; i < VK_MAX_PASSES; i++ ) {
 		for ( int j = 0; j < VK_MAX_FRAMES; j++ ) {
@@ -150,11 +160,21 @@ void VK_Graph_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Graph_Begin
+====================
+*/
 void VK_Graph_Begin( void ) {
 	vkg.numPasses = 0;
 	vkg.begun = true;
 }
 
+/*
+====================
+VK_Graph_AddPass
+====================
+*/
 int VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void *data ) {
 	if ( !vkg.begun || vkg.numPasses >= VK_MAX_PASSES ) {
 		common->Warning( "Vulkan: frame graph pass '%s' dropped", name );
@@ -174,12 +194,22 @@ int VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void
 	return vkg.numPasses++;
 }
 
+/*
+====================
+VK_Graph_CountAsync
+====================
+*/
 void VK_Graph_CountAsync( int pass ) {
 	if ( pass >= 0 && pass < vkg.numPasses ) {
 		vkg.passes[pass].countAsync = true;
 	}
 }
 
+/*
+====================
+VK_Graph_DependsOn
+====================
+*/
 void VK_Graph_DependsOn( int pass, int mustFinish ) {
 	if ( pass < 0 || mustFinish < 0 || pass >= vkg.numPasses || mustFinish >= pass ) {
 		return;		// unknown, or not earlier: submission order can't satisfy it
@@ -207,6 +237,11 @@ void VK_Graph_DependsOn( int pass, int mustFinish ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_NvrhiQueue
+====================
+*/
 static nvrhi::CommandQueue VK_NvrhiQueue( vkQueue_t queue ) {
 	if ( queue == VKQ_ASYNC && vkr.asyncCompute ) {
 		return nvrhi::CommandQueue::Compute;
@@ -214,7 +249,13 @@ static nvrhi::CommandQueue VK_NvrhiQueue( vkQueue_t queue ) {
 	return nvrhi::CommandQueue::Graphics;
 }
 
-// the command list of a pass for the current frame slot, created on first use
+/*
+====================
+VK_PassList
+
+	the command list of a pass for the current frame slot, created on first use
+====================
+*/
 static nvrhi::ICommandList *VK_PassList( vkGraphPass_t &pass ) {
 	nvrhi::CommandListHandle &list = pass.lists[vkr.frameIndex];
 	const nvrhi::CommandQueue queue = VK_NvrhiQueue( pass.queue );
@@ -229,7 +270,13 @@ static nvrhi::ICommandList *VK_PassList( vkGraphPass_t &pass ) {
 	return list;
 }
 
-// job: records the passes [begin, end)
+/*
+====================
+VK_RecordPassesJob
+
+	job: records the passes [begin, end)
+====================
+*/
 static void VK_RecordPassesJob( void *data, int begin, int end ) {
 	nvrhi::ICommandList **lists = (nvrhi::ICommandList **)data;
 	for ( int i = begin; i < end; i++ ) {
@@ -246,6 +293,11 @@ static void VK_RecordPassesJob( void *data, int begin, int end ) {
 	}
 }
 
+/*
+====================
+VK_Graph_Execute
+====================
+*/
 void VK_Graph_Execute( void ) {
 	if ( !vkg.begun ) {
 		return;
@@ -421,7 +473,13 @@ void VK_Graph_Execute( void ) {
 // view, and with vsync the frames are spread out, so one span measured CPU time and waits (3-48 ms at a few
 // ms of work) and kept the scale at its minimum.
 
-// a timer for a span of the current frame (main thread only), -1 when they ran out
+/*
+====================
+VK_Graph_TakeSpan
+
+	a timer for a span of the current frame (main thread only), -1 when they ran out
+====================
+*/
 int VK_Graph_TakeSpan( const char *name ) {
 	const int slot = vkr.frameIndex;
 	if ( vkg.spansUsed[slot] >= VK_MAX_TIMED_SPANS ) {
@@ -442,9 +500,15 @@ int VK_Graph_TakeSpan( const char *name ) {
 	return vkg.spansUsed[slot]++;
 }
 
-// a time that isn't added to the frame's total, because it is a part of another
-// span (glass or particles in the frame list) or overlaps the graphics queue (async compute). Only taken while
-// somebody looks at the pass times: each one splits the frame list's rendering in two.
+/*
+====================
+VK_Graph_TakeDetailSpan
+
+	a time that isn't added to the frame's total, because it is a part of another
+	span (glass or particles in the frame list) or overlaps the graphics queue (async compute). Only taken while
+	somebody looks at the pass times: each one splits the frame list's rendering in two.
+====================
+*/
 int VK_Graph_TakeDetailSpan( const char *name ) {
 	if ( r_vkPassTimes.GetInteger() <= 0 && !R_Stats_Collecting() ) {
 		return -1;
@@ -460,12 +524,22 @@ int VK_Graph_TakeDetailSpan( const char *name ) {
 	return span;
 }
 
+/*
+====================
+VK_Graph_BeginSpan
+====================
+*/
 void VK_Graph_BeginSpan( nvrhi::ICommandList *cmd, int span ) {
 	if ( span >= 0 ) {
 		cmd->beginTimerQuery( vkg.spanTimers[vkr.frameIndex][span] );
 	}
 }
 
+/*
+====================
+VK_Graph_EndSpan
+====================
+*/
 void VK_Graph_EndSpan( nvrhi::ICommandList *cmd, int span ) {
 	if ( span >= 0 ) {
 		cmd->endTimerQuery( vkg.spanTimers[vkr.frameIndex][span] );
@@ -503,15 +577,31 @@ static struct {
 
 static bool vkHoldResolution;
 
+/*
+====================
+R_Stats_HoldResolution
+====================
+*/
 void R_Stats_HoldResolution( bool hold ) {
 	vkHoldResolution = hold;
 }
 
-// r_vkGIAuto keeps still then too
+/*
+====================
+VK_Graph_ResolutionHeld
+
+	r_vkGIAuto keeps still then too
+====================
+*/
 bool VK_Graph_ResolutionHeld( void ) {
 	return vkHoldResolution;
 }
 
+/*
+====================
+R_Stats_View
+====================
+*/
 bool R_Stats_View( idVec3 &origin, idMat3 &axis ) {
 	if ( !tr.primaryWorld ) {
 		return false;
@@ -521,10 +611,20 @@ bool R_Stats_View( idVec3 &origin, idMat3 &axis ) {
 	return true;
 }
 
+/*
+====================
+R_Stats_Collecting
+====================
+*/
 bool R_Stats_Collecting( void ) {
 	return vkStats.collecting;
 }
 
+/*
+====================
+R_Stats_Begin
+====================
+*/
 void R_Stats_Begin( void ) {
 	std::lock_guard<std::mutex> guard( vkStats.lock );
 	vkStats.skipFrames = VK_MAX_FRAMES + 1;
@@ -547,11 +647,21 @@ void R_Stats_Begin( void ) {
 	vkStats.collecting = true;
 }
 
+/*
+====================
+R_Stats_Frames
+====================
+*/
 int R_Stats_Frames( void ) {
 	std::lock_guard<std::mutex> guard( vkStats.lock );
 	return vkStats.frames;
 }
 
+/*
+====================
+R_Stats_AddFrontEnd
+====================
+*/
 void R_Stats_AddFrontEnd( double ms ) {
 	if ( !vkStats.collecting ) {
 		return;
@@ -561,6 +671,11 @@ void R_Stats_AddFrontEnd( double ms ) {
 	vkStats.frontEndFrames++;
 }
 
+/*
+====================
+R_Stats_AddBackEnd
+====================
+*/
 void R_Stats_AddBackEnd( double ms ) {
 	if ( !vkStats.collecting ) {
 		return;
@@ -570,6 +685,11 @@ void R_Stats_AddBackEnd( double ms ) {
 	vkStats.backEndFrames++;
 }
 
+/*
+====================
+VK_Graph_AddSceneStats
+====================
+*/
 void VK_Graph_AddSceneStats( int clusters, int instances ) {
 	if ( !vkStats.collecting ) {
 		return;
@@ -580,6 +700,11 @@ void VK_Graph_AddSceneStats( int clusters, int instances ) {
 	vkStats.statFrames++;
 }
 
+/*
+====================
+VK_Graph_AddCopiedBytes
+====================
+*/
 void VK_Graph_AddCopiedBytes( uint64_t bytes ) {
 	if ( !vkStats.collecting ) {
 		return;
@@ -589,6 +714,11 @@ void VK_Graph_AddCopiedBytes( uint64_t bytes ) {
 	vkStats.copiedFrames++;
 }
 
+/*
+====================
+VK_Stats_AddFrame
+====================
+*/
 static void VK_Stats_AddFrame( int slot, int used, const float *spanMs, float ms, float wholeMs ) {
 	if ( !vkStats.collecting ) {
 		return;
@@ -618,6 +748,11 @@ static void VK_Stats_AddFrame( int slot, int used, const float *spanMs, float ms
 	VK_Graph_RenderSize( vkr.width, vkr.height, &vkStats.renderWidth, &vkStats.renderHeight );
 }
 
+/*
+====================
+R_Stats_End
+====================
+*/
 void R_Stats_End( renderStats_t &stats, idList<renderPassTime_t> &passes ) {
 	std::lock_guard<std::mutex> guard( vkStats.lock );
 	vkStats.collecting = false;
@@ -657,6 +792,11 @@ void R_Stats_End( renderStats_t &stats, idList<renderPassTime_t> &passes ) {
 // what the gas passes took, for their own limit (r_vkGasBudgetMs)
 static float vkGasPassMs;
 
+/*
+====================
+VK_Graph_GasMs
+====================
+*/
 float VK_Graph_GasMs( void ) {
 	return vkGasPassMs;
 }
@@ -664,10 +804,20 @@ float VK_Graph_GasMs( void ) {
 // the same for r_vkBloodFluidMs
 static float vkFluidPassMs;
 
+/*
+====================
+VK_Graph_FluidMs
+====================
+*/
 float VK_Graph_FluidMs( void ) {
 	return vkFluidPassMs;
 }
 
+/*
+====================
+VK_DynResTargetMs
+====================
+*/
 static float VK_DynResTargetMs( void ) {
 	float target = r_vkDynResTargetMs.GetFloat();
 	if ( target <= 0.0f ) {
@@ -677,6 +827,11 @@ static float VK_DynResTargetMs( void ) {
 	return target;
 }
 
+/*
+====================
+VK_Graph_FrameSlotReused
+====================
+*/
 void VK_Graph_FrameSlotReused( int frameIndex ) {
 	// the sum of the frame's timed spans
 	const int used = vkg.spansUsed[frameIndex];
@@ -842,6 +997,11 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	}
 }
 
+/*
+====================
+VK_Graph_RenderSize
+====================
+*/
 void VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height ) {
 	const float scale = vkr.renderScale > 0.0f ? vkr.renderScale : 1.0f;
 	*width = Max( 1, (int)( outputWidth * scale + 0.5f ) );

@@ -62,6 +62,11 @@ static const float	GUT_STAY_TIME = 60.0f;		// seconds, when bodies don't stay ei
 CLASS_DECLARATION( idAnimatedEntity, idGutStrand )
 END_CLASS
 
+/*
+====================
+idGutStrand::idGutStrand
+====================
+*/
 idGutStrand::idGutStrand() {
 	for ( int i = 0; i < NUM_NODES; i++ ) {
 		nodes[i].Zero();
@@ -77,6 +82,11 @@ idGutStrand::idGutStrand() {
 	stillFrames = 0;
 }
 
+/*
+====================
+idGutStrand::Save
+====================
+*/
 void idGutStrand::Save( idSaveGame *savefile ) const {
 	for ( int i = 0; i < NUM_NODES; i++ ) {
 		savefile->WriteVec3( nodes[i] );
@@ -91,6 +101,11 @@ void idGutStrand::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( stillFrames );
 }
 
+/*
+====================
+idGutStrand::Restore
+====================
+*/
 void idGutStrand::Restore( idRestoreGame *savefile ) {
 	for ( int i = 0; i < NUM_NODES; i++ ) {
 		savefile->ReadVec3( nodes[i] );
@@ -109,6 +124,11 @@ void idGutStrand::Restore( idRestoreGame *savefile ) {
 	BecomeActive( TH_THINK );
 }
 
+/*
+====================
+idGutStrand::FindJoints
+====================
+*/
 bool idGutStrand::FindJoints( void ) {
 	for ( int i = 0; i < NUM_NODES; i++ ) {
 		gutJoints[i] = animator.GetJointHandle( va( "gut%d", i ) );
@@ -120,11 +140,11 @@ bool idGutStrand::FindJoints( void ) {
 }
 
 /*
-=====================
+====================
 idGutStrand::Precache
 
-While a level loads: keeps the model and its textures in memory, so that the first spill does not stutter.
-=====================
+	While a level loads: keeps the model and its textures in memory, so that the first spill does not stutter.
+====================
 */
 void idGutStrand::Precache( void ) {
 	if ( !g_guts.GetBool() || gameLocal.isMultiplayer ) {
@@ -141,11 +161,11 @@ void idGutStrand::Precache( void ) {
 }
 
 /*
-=====================
+====================
 idGutStrand::IsBelly
 
-By the names of the joints, which all of the game's monsters share more or less
-=====================
+	By the names of the joints, which all of the game's monsters share more or less
+====================
 */
 bool idGutStrand::IsBelly( idActor *actor, int joint ) {
 	static const char *names[] = { "waist", "stomach", "belly", "abdomen", "hips", "pelvis", "spine1", "spine_1", "spine_2", "lowerback" };
@@ -164,12 +184,12 @@ bool idGutStrand::IsBelly( idActor *actor, int joint ) {
 }
 
 /*
-=====================
+====================
 idGutStrand::Spill
 
-Three strands slump out of the wound. The first comes out towards the shooter, where it is seen, the second is a
-loop with both ends in the wound, the third goes where the shot left the body.
-=====================
+	Three strands slump out of the wound. The first comes out towards the shooter, where it is seen, the second is a
+	loop with both ends in the wound, the third goes where the shot left the body.
+====================
 */
 void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir ) {
 	const int spills = actor->spawnArgs.GetInt( GUTS_KEY );
@@ -251,9 +271,9 @@ void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir 
 }
 
 /*
-=====================
+====================
 idGutStrand::Throw
-=====================
+====================
 */
 idGutStrand *idGutStrand::Throw( const char *defName, idEntity *body, jointHandle_t joint, const idVec3 &wound, const idVec3 &velocity, bool loop ) {
 	const idDict *def = gameLocal.FindEntityDefDict( defName, false );
@@ -317,11 +337,11 @@ idGutStrand *idGutStrand::Throw( const char *defName, idEntity *body, jointHandl
 }
 
 /*
-=====================
+====================
 idGutStrand::Wound
 
-Where the wound is now, or false when nothing holds the strand any more.
-=====================
+	Where the wound is now, or false when nothing holds the strand any more.
+====================
 */
 bool idGutStrand::Wound( idVec3 &wound ) {
 	idEntity *ent = body.GetEntity();
@@ -340,12 +360,12 @@ bool idGutStrand::Wound( idVec3 &wound ) {
 }
 
 /*
-=====================
+====================
 idGutStrand::Collide
 
-Moves a point through the level with one slide along what it hits. It lies still sooner than it slides: wet
-guts stick.
-=====================
+	Moves a point through the level with one slide along what it hits. It lies still sooner than it slides: wet
+	guts stick.
+====================
 */
 void idGutStrand::Collide( const idVec3 &from, idVec3 &to ) {
 	idBounds box( vec3_origin );
@@ -367,9 +387,9 @@ void idGutStrand::Collide( const idVec3 &from, idVec3 &to ) {
 }
 
 /*
-=====================
+====================
 idGutStrand::Simulate
-=====================
+====================
 */
 void idGutStrand::Simulate( bool pinned, const idVec3 &wound ) {
 	const float dt = MS2SEC( idMath::ClampInt( 4, 34, gameLocal.time - gameLocal.previousTime ) );
@@ -482,11 +502,11 @@ void idGutStrand::Simulate( bool pinned, const idVec3 &wound ) {
 }
 
 /*
-=====================
+====================
 idGutStrand::Pose
 
-Every joint points at the next one, like in the model's bind pose.
-=====================
+	Every joint points at the next one, like in the model's bind pose.
+====================
 */
 void idGutStrand::Pose( void ) {
 	idBounds bounds;
@@ -523,9 +543,9 @@ void idGutStrand::Pose( void ) {
 }
 
 /*
-=====================
+====================
 idGutStrand::Think
-=====================
+====================
 */
 void idGutStrand::Think( void ) {
 	if ( thinkFlags & TH_THINK ) {

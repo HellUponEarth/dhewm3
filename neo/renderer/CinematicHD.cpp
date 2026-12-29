@@ -235,6 +235,11 @@ idCinematicHD::idCinematicHD() {
 	decodedFrame = -1;
 }
 
+/*
+====================
+idCinematicHD::~idCinematicHD
+====================
+*/
 idCinematicHD::~idCinematicHD() {
 	Close();
 }
@@ -243,8 +248,8 @@ idCinematicHD::~idCinematicHD() {
 ====================
 idCinematicHD::Open
 
-Reads the table of groups. Pictures and decoder are made when the video plays: a level loads the materials of
-many videos that nobody looks at.
+	Reads the table of groups. Pictures and decoder are made when the video plays: a level loads the materials of
+	many videos that nobody looks at.
 ====================
 */
 bool idCinematicHD::Open( const char *name, bool loop, float rate ) {
@@ -298,7 +303,7 @@ bool idCinematicHD::Open( const char *name, bool loop, float rate ) {
 ====================
 idCinematicHD::Stop
 
-The decoder thread lets go of this video. All that playing took is freed, the texture excepted.
+	The decoder thread lets go of this video. All that playing took is freed, the texture excepted.
 ====================
 */
 void idCinematicHD::Stop( void ) {
@@ -352,8 +357,8 @@ void idCinematicHD::Close() {
 ====================
 idCinematicHD::ResetTime
 
-Called from the game tics while the back end may draw the current picture, so that stays until the next
-ImageForTime().
+	Called from the game tics while the back end may draw the current picture, so that stays until the next
+	ImageForTime().
 ====================
 */
 void idCinematicHD::ResetTime( int time ) {
@@ -367,8 +372,8 @@ void idCinematicHD::ResetTime( int time ) {
 ====================
 idCinematicHD::FrameForTime
 
-The frame to show, or -1 when the video is over. Counted like the RoQ player does, which shows the first frame
-twice as long and never gets to the last one, so that everything timed to a video still fits.
+	The frame to show, or -1 when the video is over. Counted like the RoQ player does, which shows the first frame
+	twice as long and never gets to the last one, so that everything timed to a video still fits.
 ====================
 */
 int idCinematicHD::FrameForTime( int milliseconds ) {
@@ -392,7 +397,7 @@ int idCinematicHD::FrameForTime( int milliseconds ) {
 ====================
 idCinematicHD::Request
 
-hdv.lock is held. A frame that is being decoded is finished first.
+	hdv.lock is held. A frame that is being decoded is finished first.
 ====================
 */
 void idCinematicHD::Request( int frame ) {
@@ -412,9 +417,7 @@ void idCinematicHD::Request( int frame ) {
 
 /*
 ====================
-idCinematicHD::PrepareTexture
-
-Images are made and loaded here on the main thread, the back end only fills them.
+HDV_EmptyImage
 ====================
 */
 static void HDV_EmptyImage( idImage *image ) {
@@ -423,6 +426,13 @@ static void HDV_EmptyImage( idImage *image ) {
 	image->GenerateImage( (byte *)data, 16, 16, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
 }
 
+/*
+====================
+idCinematicHD::PrepareTexture
+
+	Images are made and loaded here on the main thread, the back end only fills them.
+====================
+*/
 void idCinematicHD::PrepareTexture( void ) {
 	if ( !texture ) {
 		for ( textureSlot = 0; textureSlot < (int)hdv.textureOwners.size() && hdv.textureOwners[textureSlot]; textureSlot++ ) {
@@ -502,8 +512,8 @@ cinData_t idCinematicHD::ImageForTime( int milliseconds ) {
 ====================
 idCinematicHD::LatestTexture
 
-Back end: the picture as a texture of this video's own. Without it every screen in view would copy a few
-megabytes to the graphics card per frame, also when the video hasn't moved on.
+	Back end: the picture as a texture of this video's own. Without it every screen in view would copy a few
+	megabytes to the graphics card per frame, also when the video hasn't moved on.
 ====================
 */
 idImage *idCinematicHD::LatestTexture( void ) {
@@ -552,7 +562,7 @@ bool idCinematicHD::OpenGroup( int index ) {
 ====================
 idCinematicHD::Decode
 
-Fills next with the frame, or leaves it empty when the file is damaged.
+	Fills next with the frame, or leaves it empty when the file is damaged.
 ====================
 */
 void idCinematicHD::Decode( int frame ) {
@@ -590,8 +600,8 @@ void idCinematicHD::Decode( int frame ) {
 ====================
 idCinematicHD::ConvertFrame
 
-Full range BT.601 to RGBA. The colour planes have half the size; colours in between are averaged, because the
-red and blue lights of these videos show every step.
+	Full range BT.601 to RGBA. The colour planes have half the size; colours in between are averaged, because the
+	red and blue lights of these videos show every step.
 ====================
 */
 void idCinematicHD::ConvertFrame( const plm_frame_t *frame, byte *rgba ) const {

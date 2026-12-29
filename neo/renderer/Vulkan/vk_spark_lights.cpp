@@ -81,6 +81,11 @@ static struct {
 	std::unordered_map<uint64_t, sparkFlight_t>	flights;
 } vksl;
 
+/*
+====================
+SparkKey
+====================
+*/
 static uint64_t SparkKey( const void *owner, uint32_t a, uint32_t b, uint32_t c ) {
 	uint64_t h = 1469598103934665603ull;
 	const uint64_t words[4] = { (uint64_t)(uintptr_t)owner, a, b, c };
@@ -98,17 +103,33 @@ static uint64_t SparkKey( const void *owner, uint32_t a, uint32_t b, uint32_t c 
 ================================================================================================
 */
 
+/*
+====================
+VK_SparkLights_Wanted
+====================
+*/
 bool VK_SparkLights_Wanted( void ) {
 	return r_vkSparkGlow.GetFloat() > 0.0f && r_vkSparkGlowLights.GetInteger() > 0 && VK_IsActive()
 		&& tr.viewDef && !tr.viewDef->isSubview;
 }
 
-// the light of a spark: white hot metal cools to orange and red. Blue and green "sparks" (plasma, the BFG) belong to
-// effects that have a light of their own.
+/*
+====================
+SparkIsHot
+
+	the light of a spark: white hot metal cools to orange and red. Blue and green "sparks" (plasma, the BFG) belong to
+	effects that have a light of their own.
+====================
+*/
 static bool SparkIsHot( const idVec4 &color ) {
 	return color.x > 0.0f && color.x >= color.y && color.y >= color.z;
 }
 
+/*
+====================
+SparkStage
+====================
+*/
 static bool SparkStage( const idParticleStage *stage, const renderEntity_t *ent ) {
 	if ( !stage->material || !ent || ent->weaponDepthHack || stage->customPathType != PPATH_STANDARD ) {
 		return false;
@@ -124,11 +145,21 @@ static bool SparkStage( const idParticleStage *stage, const renderEntity_t *ent 
 	return stage->entityColor || SparkIsHot( stage->color );
 }
 
+/*
+====================
+LeaderStride
+====================
+*/
 static int LeaderStride( int sparks ) {
 	const int leaders = idMath::ClampInt( 1, MAX_LEADERS, sparks / SPARKS_PER_LEADER );
 	return Max( 1, sparks / leaders );
 }
 
+/*
+====================
+AddParticleLeader
+====================
+*/
 static void AddParticleLeader( const idParticleStage *stage, const particleGen_t *g, int sparks, uint64_t key ) {
 	vkSparkLeader_t l;
 	l.key = key;
@@ -146,6 +177,11 @@ static void AddParticleLeader( const idParticleStage *stage, const particleGen_t
 	VK_SparkLights_AddLeader( l );
 }
 
+/*
+====================
+VK_SparkLights_AddLeader
+====================
+*/
 void VK_SparkLights_AddLeader( const vkSparkLeader_t &leader ) {
 	std::lock_guard<std::mutex> guard( vksl.lock );
 	if ( vksl.frame != tr.frameCount ) {
@@ -156,10 +192,20 @@ void VK_SparkLights_AddLeader( const vkSparkLeader_t &leader ) {
 	vksl.leaders.push_back( leader );
 }
 
+/*
+====================
+VK_SparkLights_BeginStage
+====================
+*/
 int VK_SparkLights_BeginStage( const idParticleStage *stage, const renderEntity_t *ent ) {
 	return VK_SparkLights_Wanted() && SparkStage( stage, ent ) ? LeaderStride( stage->totalParticles ) : 0;
 }
 
+/*
+====================
+VK_SparkLights_AddParticle
+====================
+*/
 void VK_SparkLights_AddParticle( int stride, const idParticleStage *stage, int stageNum, const particleGen_t *g, int cycle ) {
 	if ( g->index % stride || g->index / stride >= MAX_LEADERS ) {
 		return;
@@ -168,6 +214,11 @@ void VK_SparkLights_AddParticle( int stride, const idParticleStage *stage, int s
 	AddParticleLeader( stage, g, stride, SparkKey( g->renderEnt, (uint32_t)( stageNum * 4096 + g->index ), (uint32_t)cycle, started ) );
 }
 
+/*
+====================
+VK_SparkLights_AddSmoke
+====================
+*/
 void VK_SparkLights_AddSmoke( const idParticleStage *stage, const particleGen_t *g ) {
 	if ( !VK_SparkLights_Wanted() || !g->renderEnt || !g->renderEnt->hModel || !SparkStage( stage, g->renderEnt ) ) {
 		return;
@@ -195,7 +246,13 @@ void VK_SparkLights_AddSmoke( const idParticleStage *stage, const particleGen_t 
 ================================================================================================
 */
 
-// the first surface of the level, a door or another solid thing between two points
+/*
+====================
+SparkTrace
+
+	the first surface of the level, a door or another solid thing between two points
+====================
+*/
 static bool SparkTrace( const idRenderWorldLocal *world, const idVec3 &start, const idVec3 &end, idVec3 &point, idVec3 &normal ) {
 	const idVec3 delta = end - start;
 	float fraction = 1.0f;
@@ -284,7 +341,13 @@ static bool SparkTrace( const idRenderWorldLocal *world, const idVec3 &start, co
 	return true;
 }
 
-// where the spark would be if nothing were in its way
+/*
+====================
+FreeFlight
+
+	where the spark would be if nothing were in its way
+====================
+*/
 static idVec3 FreeFlight( const vkSparkLeader_t &l, float age ) {
 	if ( !l.stage ) {
 		return l.origin + l.velocity * age + l.accel * ( 0.5f * age * age );
@@ -297,6 +360,11 @@ static idVec3 FreeFlight( const vkSparkLeader_t &l, float age ) {
 	return l.origin + p * l.axis;
 }
 
+/*
+====================
+FlyLeader
+====================
+*/
 static void FlyLeader( const idRenderWorldLocal *world, const vkSparkLeader_t &l, sparkFlight_t &f ) {
 	const float bounce = idMath::ClampFloat( 0.0f, 1.0f, r_vkParticleBounce.GetFloat() );
 	const float friction = idMath::ClampFloat( 0.0f, 1.0f, r_vkParticleFriction.GetFloat() );
@@ -337,6 +405,11 @@ static void FlyLeader( const idRenderWorldLocal *world, const vkSparkLeader_t &l
 ================================================================================================
 */
 
+/*
+====================
+LightLeader
+====================
+*/
 static void LightLeader( const idRenderWorldLocal *world, const vkSparkLeader_t &l, const sparkFlight_t &f, const idVec3 &eye ) {
 	const float distance = ( f.origin - eye ).Length();
 	const float heat = 1.0f - idMath::ClampFloat( 0.0f, 1.0f, l.age / l.life );		// 1 at the launch, 0 when it is out
@@ -376,7 +449,13 @@ static void LightLeader( const idRenderWorldLocal *world, const vkSparkLeader_t 
 	vksl.lights.push_back( light );
 }
 
-// the main view, after its models are made
+/*
+====================
+VK_SparkLights_FrontEnd
+
+	the main view, after its models are made
+====================
+*/
 void VK_SparkLights_FrontEnd( const viewDef_t *view ) {
 	if ( !VK_SparkLights_Wanted() ) {
 		return;
@@ -428,6 +507,11 @@ void VK_SparkLights_FrontEnd( const viewDef_t *view ) {
 	}
 }
 
+/*
+====================
+VK_SparkLights_Lights
+====================
+*/
 void VK_SparkLights_Lights( std::vector<vkParticleLight_t> &out ) {
 	std::lock_guard<std::mutex> guard( vksl.lock );
 	if ( vksl.frame == backEnd.frameCount ) {

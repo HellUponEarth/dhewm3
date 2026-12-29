@@ -123,6 +123,11 @@ static std::vector<vkQueuedMessage_t>	vkMessageQueue;
 static int								vkMessagesDropped;
 static const size_t						VK_MAX_QUEUED_MESSAGES = 256;
 
+/*
+====================
+VK_QueueMessage
+====================
+*/
 static void VK_QueueMessage( bool warning, const char *prefix, const char *text ) {
 	std::lock_guard<std::mutex> lock( vkMessageLock );
 	if ( vkMessageQueue.size() >= VK_MAX_QUEUED_MESSAGES ) {
@@ -136,6 +141,11 @@ static void VK_QueueMessage( bool warning, const char *prefix, const char *text 
 	vkMessageQueue.push_back( std::move( msg ) );
 }
 
+/*
+====================
+VK_FlushMessages
+====================
+*/
 void VK_FlushMessages( void ) {
 	static bool flushing = false;
 	if ( flushing ) {
@@ -186,6 +196,11 @@ public:
 };
 static idVkMessageCallback vkMessages;
 
+/*
+====================
+VK_DebugCallback
+====================
+*/
 static VKAPI_ATTR VkBool32 VKAPI_CALL VK_DebugCallback( VkDebugUtilsMessageSeverityFlagBitsEXT severity,
 		VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT *data, void * ) {
 	if ( severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ) {
@@ -204,11 +219,21 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL VK_DebugCallback( VkDebugUtilsMessageSever
 ================================================================================================
 */
 
+/*
+====================
+vkStreamBuffer::Init
+====================
+*/
 void vkStreamBuffer::Init( uint64_t size ) {
 	chunkSize = size;
 	current = 0;
 }
 
+/*
+====================
+vkStreamBuffer::Shutdown
+====================
+*/
 void vkStreamBuffer::Shutdown() {
 	for ( int i = 0; i < chunks.Num(); i++ ) {
 		if ( chunks[i]->mapped ) {
@@ -220,6 +245,11 @@ void vkStreamBuffer::Shutdown() {
 	current = 0;
 }
 
+/*
+====================
+vkStreamBuffer::Reset
+====================
+*/
 void vkStreamBuffer::Reset() {
 	for ( int i = 0; i < chunks.Num(); i++ ) {
 		chunks[i]->used = 0;
@@ -227,6 +257,11 @@ void vkStreamBuffer::Reset() {
 	current = 0;
 }
 
+/*
+====================
+vkStreamBuffer::BytesUsed
+====================
+*/
 uint64_t vkStreamBuffer::BytesUsed() const {
 	uint64_t total = 0;
 	for ( int i = 0; i < chunks.Num(); i++ ) {
@@ -235,6 +270,11 @@ uint64_t vkStreamBuffer::BytesUsed() const {
 	return total;
 }
 
+/*
+====================
+vkStreamBuffer::Alloc
+====================
+*/
 nvrhi::IBuffer *vkStreamBuffer::Alloc( const void *data, uint64_t size, uint64_t align, uint64_t *offset ) {
 	while ( 1 ) {
 		if ( current < chunks.Num() ) {
@@ -283,6 +323,11 @@ nvrhi::IBuffer *vkStreamBuffer::Alloc( const void *data, uint64_t size, uint64_t
 ================================================================================================
 */
 
+/*
+====================
+VK_HasExtension
+====================
+*/
 static bool VK_HasExtension( const std::vector<vk::ExtensionProperties> &list, const char *name ) {
 	for ( size_t i = 0; i < list.size(); i++ ) {
 		if ( !strcmp( list[i].extensionName, name ) ) {
@@ -292,6 +337,11 @@ static bool VK_HasExtension( const std::vector<vk::ExtensionProperties> &list, c
 	return false;
 }
 
+/*
+====================
+VK_CreateInstance
+====================
+*/
 static bool VK_CreateInstance( void ) {
 	PFN_vkGetInstanceProcAddr gipa = (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr();
 	if ( !gipa ) {
@@ -396,6 +446,11 @@ static bool VK_CreateInstance( void ) {
 	return true;
 }
 
+/*
+====================
+VK_CreateSurface
+====================
+*/
 static bool VK_CreateSurface( void ) {
 	VkSurfaceKHR surface = VK_NULL_HANDLE;
 #if SDL_VERSION_ATLEAST(3, 0, 0)
@@ -438,8 +493,14 @@ typedef vk::StructureChain<vk::PhysicalDeviceFeatures2,
 	vk::PhysicalDeviceRayQueryFeaturesKHR,
 	vk::PhysicalDeviceMeshShaderFeaturesEXT> vkFeatureChain_t;
 
-// returns NULL if the device qualifies, otherwise why not
-// a family that has compute but not graphics: work submitted there overlaps the graphics queue
+/*
+====================
+VK_FindAsyncComputeFamily
+
+	returns NULL if the device qualifies, otherwise why not
+	a family that has compute but not graphics: work submitted there overlaps the graphics queue
+====================
+*/
 static int VK_FindAsyncComputeFamily( vk::PhysicalDevice pd ) {
 	std::vector<vk::QueueFamilyProperties> families = pd.getQueueFamilyProperties();
 	for ( uint32_t i = 0; i < families.size(); i++ ) {
@@ -451,6 +512,11 @@ static int VK_FindAsyncComputeFamily( vk::PhysicalDevice pd ) {
 	return -1;
 }
 
+/*
+====================
+VK_CheckDevice
+====================
+*/
 static const char *VK_CheckDevice( vk::PhysicalDevice pd, uint32_t *queueFamily ) {
 	const vk::PhysicalDeviceProperties props = pd.getProperties();
 	if ( props.apiVersion < VK_API_VERSION_1_3 ) {
@@ -522,6 +588,11 @@ static const char *VK_CheckDevice( vk::PhysicalDevice pd, uint32_t *queueFamily 
 	return "no queue that can draw and present to the window";
 }
 
+/*
+====================
+VK_PickPhysicalDevice
+====================
+*/
 static bool VK_PickPhysicalDevice( void ) {
 	std::vector<vk::PhysicalDevice> devices = native.instance.enumeratePhysicalDevices();
 	if ( devices.empty() ) {
@@ -583,6 +654,11 @@ static bool VK_PickPhysicalDevice( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_LoadPipelineCache
+====================
+*/
 static void VK_LoadPipelineCache( void ) {
 	void *data = NULL;
 	const int len = fileSystem->ReadFile( VK_PIPELINE_CACHE_FILE, &data );
@@ -607,6 +683,11 @@ static void VK_LoadPipelineCache( void ) {
 	}
 }
 
+/*
+====================
+VK_SavePipelineCache
+====================
+*/
 void VK_SavePipelineCache( void ) {
 	if ( !native.device || !native.pipelineCache ) {
 		return;
@@ -623,6 +704,11 @@ void VK_SavePipelineCache( void ) {
 	fileSystem->WriteFile( VK_PIPELINE_CACHE_FILE, bytes.Ptr(), (int)size, "fs_savepath" );
 }
 
+/*
+====================
+VK_CreateDevice
+====================
+*/
 static bool VK_CreateDevice( void ) {
 	const vk::PhysicalDevice pd = native.physicalDevice;
 	const std::vector<vk::ExtensionProperties> exts = pd.enumerateDeviceExtensionProperties();
@@ -875,6 +961,11 @@ static bool VK_CreateDevice( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_DestroySwapchain
+====================
+*/
 static void VK_DestroySwapchain( void ) {
 	if ( native.device ) {
 		// a lost device throws here too (crash on exit with
@@ -896,6 +987,11 @@ static void VK_DestroySwapchain( void ) {
 	}
 }
 
+/*
+====================
+VK_CreateSwapchain
+====================
+*/
 static bool VK_CreateSwapchain( void ) {
 	const vk::SurfaceCapabilitiesKHR caps = native.physicalDevice.getSurfaceCapabilitiesKHR( native.surface );
 
@@ -1019,6 +1115,11 @@ static bool VK_CreateSwapchain( void ) {
 	return true;
 }
 
+/*
+====================
+VK_CreateSemaphores
+====================
+*/
 static void VK_CreateSemaphores( void ) {
 	const vk::SemaphoreCreateInfo info;
 	for ( int i = 0; i < VK_MAX_SWAPCHAIN_IMAGES + 1; i++ ) {
@@ -1030,6 +1131,11 @@ static void VK_CreateSemaphores( void ) {
 	native.acquireIndex = 0;
 }
 
+/*
+====================
+VK_DestroySemaphores
+====================
+*/
 static void VK_DestroySemaphores( void ) {
 	for ( int i = 0; i < VK_MAX_SWAPCHAIN_IMAGES + 1; i++ ) {
 		if ( native.acquireSemaphores[i] ) {
@@ -1053,6 +1159,11 @@ static void VK_DestroySemaphores( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_EnsureBackBuffer
+====================
+*/
 void VK_EnsureBackBuffer( void ) {
 	const int w = Max( glConfig.vidWidth, 1 );
 	const int h = Max( glConfig.vidHeight, 1 );
@@ -1094,6 +1205,11 @@ void VK_EnsureBackBuffer( void ) {
 	cmd->clearDepthStencilTexture( vkr.backDepth, nvrhi::AllSubresources, true, 1.0f, true, 128 );
 }
 
+/*
+====================
+VK_GLRectToTopDown
+====================
+*/
 nvrhi::Rect VK_GLRectToTopDown( int x, int y, int w, int h, int targetHeight ) {
 	// nvrhi::Rect is minX, maxX, minY, maxY with exclusive maxima
 	return nvrhi::Rect( x, x + w, targetHeight - ( y + h ), targetHeight - y );
@@ -1107,13 +1223,24 @@ nvrhi::Rect VK_GLRectToTopDown( int x, int y, int w, int h, int targetHeight ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_CurrentFrame
+====================
+*/
 vkFrame_t &VK_CurrentFrame( void ) {
 	return vkr.frames[vkr.frameIndex];
 }
 
-// a lost device (GPU hang, driver timeout) used to leave the engine
-// waiting on a frame's fence forever with nothing in the log. The frame wait now polls; after 10 s it waits for
-// the device to go idle, which reports a lost device, and quits with an error that says so.
+/*
+====================
+VK_Checkpoint
+
+	a lost device (GPU hang, driver timeout) used to leave the engine
+	waiting on a frame's fence forever with nothing in the log. The frame wait now polls; after 10 s it waits for
+	the device to go idle, which reports a lost device, and quits with an error that says so.
+====================
+*/
 void VK_Checkpoint( nvrhi::ICommandList *cmd, const char *name ) {
 	if ( native.checkpoints && VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdSetCheckpointNV ) {
 		const VkCommandBuffer buffer = (VkCommandBuffer)cmd->getNativeObject( nvrhi::ObjectTypes::VK_CommandBuffer );
@@ -1121,6 +1248,11 @@ void VK_Checkpoint( nvrhi::ICommandList *cmd, const char *name ) {
 	}
 }
 
+/*
+====================
+VK_NoteCheckpoints
+====================
+*/
 static void VK_NoteCheckpoints( vk::Queue queue, const char *queueName ) {
 	if ( !queue || !VULKAN_HPP_DEFAULT_DISPATCHER.vkGetQueueCheckpointDataNV ) {
 		return;
@@ -1142,6 +1274,11 @@ static void VK_NoteCheckpoints( vk::Queue queue, const char *queueName ) {
 	}
 }
 
+/*
+====================
+VK_NoteFault
+====================
+*/
 static void VK_NoteFault( void ) {
 	if ( !native.deviceFault || !VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceFaultInfoEXT ) {
 		return;
@@ -1176,6 +1313,11 @@ static void VK_NoteFault( void ) {
 	}
 }
 
+/*
+====================
+VK_DeviceLost
+====================
+*/
 void VK_DeviceLost( const char *where ) {
 	if ( !native.lost ) {		// shutting down after the first time comes here again
 		native.lost = true;
@@ -1190,7 +1332,13 @@ void VK_DeviceLost( const char *where ) {
 		"driver timeout; the GPU driver's own logs may say more.", where );
 }
 
-// also used to keep the textures inside the card's memory (ImageStreaming.cpp)
+/*
+====================
+R_Stats_VideoMemory
+
+	also used to keep the textures inside the card's memory (ImageStreaming.cpp)
+====================
+*/
 bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) {
 	*usedMB = *budgetMB = *cardMB = 0;
 	if ( !vkr.active || !native.physicalDevice ) {
@@ -1218,7 +1366,13 @@ bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) {
 	return native.memoryBudget;
 }
 
-// once per second: how much graphics memory the game uses and how much Windows lets it use right now
+/*
+====================
+VK_NoteMemoryUse
+
+	once per second: how much graphics memory the game uses and how much Windows lets it use right now
+====================
+*/
 static void VK_NoteMemoryUse( void ) {
 	static int nextTime = 0;
 	static int usedMB = 0, budgetMB = 0;
@@ -1242,14 +1396,25 @@ static void VK_NoteMemoryUse( void ) {
 	CrashReport_GpuState( vkr.gpuFrameMs, vkr.renderScale, usedMB, budgetMB, vkr.swapWidth, vkr.swapHeight, glConfig.isFullscreen );
 }
 
+/*
+====================
+VK_WaitIdleChecked
+====================
+*/
 void VK_WaitIdleChecked( const char *where ) {
 	if ( !vkr.device->waitForIdle() ) {
 		VK_DeviceLost( where );	// was the FatalError that is in there now
 	}
 }
 
-// NVRHI asks the driver how far a queue is with a call that throws when the device is
-// lost. Nothing caught that, so the game ended with "abort was called" and a report that didn't name the GPU step.
+/*
+====================
+VK_PollEventQuery
+
+	NVRHI asks the driver how far a queue is with a call that throws when the device is
+	lost. Nothing caught that, so the game ended with "abort was called" and a report that didn't name the GPU step.
+====================
+*/
 bool VK_PollEventQuery( nvrhi::IEventQuery *query, bool *lost ) {
 	try {
 		return vkr.device->pollEventQuery( query );
@@ -1261,6 +1426,11 @@ bool VK_PollEventQuery( nvrhi::IEventQuery *query, bool *lost ) {
 	return false;
 }
 
+/*
+====================
+VK_CollectGarbageChecked
+====================
+*/
 static void VK_CollectGarbageChecked( const char *where ) {
 	try {
 		vkr.device->runGarbageCollection();
@@ -1270,6 +1440,11 @@ static void VK_CollectGarbageChecked( const char *where ) {
 	VK_DeviceLost( where );
 }
 
+/*
+====================
+VK_WaitEventQueryChecked
+====================
+*/
 static void VK_WaitEventQueryChecked( nvrhi::IEventQuery *query ) {
 	const int start = Sys_Milliseconds();
 	bool lost = false;
@@ -1295,6 +1470,11 @@ static struct vkCrashShot_t {
 	bool						pending[VK_MAX_FRAMES];
 } vkShot;
 
+/*
+====================
+VK_CrashShot
+====================
+*/
 static void VK_CrashShot( nvrhi::ICommandList *cmd ) {
 	const int slot = vkr.frameIndex;
 	if ( !vkr.backColor || vkShot.pending[slot] ) {
@@ -1339,6 +1519,11 @@ static void VK_CrashShot( nvrhi::ICommandList *cmd ) {
 	vkShot.pending[slot] = true;
 }
 
+/*
+====================
+VK_FetchCrashShot
+====================
+*/
 static void VK_FetchCrashShot( int frameIndex ) {
 	if ( !vkShot.pending[frameIndex] ) {
 		return;
@@ -1353,6 +1538,11 @@ static void VK_FetchCrashShot( int frameIndex ) {
 	}
 }
 
+/*
+====================
+VK_MemoryRequests
+====================
+*/
 void VK_MemoryRequests( int &requests, double &ms, int &live ) {
 	const nvrhi::vulkan::MemoryStatistics s = nvrhi::vulkan::getMemoryStatistics();
 	requests = (int)s.requests;
@@ -1363,16 +1553,31 @@ void VK_MemoryRequests( int &requests, double &ms, int &live ) {
 // CPU time the back end spent waiting for the GPU since it was last asked
 static double vkGpuWaitMs;
 
+/*
+====================
+VK_GpuWaitMs
+====================
+*/
 double VK_GpuWaitMs( void ) {
 	return vkGpuWaitMs;
 }
 
+/*
+====================
+VK_TakeGpuWaitMs
+====================
+*/
 double VK_TakeGpuWaitMs( void ) {
 	const double ms = vkGpuWaitMs;
 	vkGpuWaitMs = 0.0;
 	return ms;
 }
 
+/*
+====================
+VK_WaitForFrame
+====================
+*/
 static void VK_WaitForFrame( vkFrame_t &frame ) {
 	if ( frame.submitted ) {
 		const double waitStart = Sys_MillisecondsPrecise();
@@ -1386,6 +1591,11 @@ static void VK_WaitForFrame( vkFrame_t &frame ) {
 	frame.stream.Reset();
 }
 
+/*
+====================
+VK_FrameList
+====================
+*/
 nvrhi::ICommandList *VK_FrameList( void ) {
 	if ( !vkr.frameOpen ) {
 		vkr.frameList->open();
@@ -1398,6 +1608,11 @@ nvrhi::ICommandList *VK_FrameList( void ) {
 	return vkr.frameList;
 }
 
+/*
+====================
+VK_UploadList
+====================
+*/
 nvrhi::ICommandList *VK_UploadList( void ) {
 	if ( vkr.frameOpen ) {
 		return vkr.frameList;
@@ -1410,6 +1625,11 @@ nvrhi::ICommandList *VK_UploadList( void ) {
 	return vkr.uploadList;
 }
 
+/*
+====================
+VK_ExecuteUploads
+====================
+*/
 static void VK_ExecuteUploads( void ) {
 	if ( vkr.uploadOpen ) {
 		vkr.uploadList->close();
@@ -1419,6 +1639,11 @@ static void VK_ExecuteUploads( void ) {
 	}
 }
 
+/*
+====================
+VK_NoteUpload
+====================
+*/
 void VK_NoteUpload( uint64_t bytes ) {
 	if ( vkr.frameOpen ) {
 		return;
@@ -1434,6 +1659,11 @@ void VK_NoteUpload( uint64_t bytes ) {
 	}
 }
 
+/*
+====================
+VK_SubmitAndWait
+====================
+*/
 void VK_SubmitAndWait( void ) {
 	if ( !vkr.active ) {
 		return;
@@ -1453,6 +1683,11 @@ void VK_SubmitAndWait( void ) {
 	}
 }
 
+/*
+====================
+VK_FlushFrameList
+====================
+*/
 void VK_FlushFrameList( void ) {
 	if ( !vkr.active ) {
 		return;
@@ -1466,6 +1701,11 @@ void VK_FlushFrameList( void ) {
 	}
 }
 
+/*
+====================
+VK_AcquireImage
+====================
+*/
 static bool VK_AcquireImage( void ) {
 	if ( native.swapInterval != native.createdSwapInterval || r_vkHDROutput.IsModified() ) {
 		native.swapchainDirty = true;
@@ -1513,6 +1753,11 @@ static bool VK_AcquireImage( void ) {
 	return false;
 }
 
+/*
+====================
+VK_EndFrame
+====================
+*/
 void VK_EndFrame( void ) {
 	if ( !vkr.active ) {
 		return;
@@ -1589,6 +1834,11 @@ void VK_EndFrame( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Cleanup
+====================
+*/
 static void VK_Cleanup( void ) {
 	if ( native.device ) {
 		// a lost device throws here; shut down anyway
@@ -1699,18 +1949,38 @@ static void VK_Cleanup( void ) {
 	vkr.uploadOpen = false;
 }
 
+/*
+====================
+VK_IsActive
+====================
+*/
 bool VK_IsActive( void ) {
 	return vkr.active;
 }
 
+/*
+====================
+VK_SDLWindowFlag
+====================
+*/
 unsigned int VK_SDLWindowFlag( void ) {
 	return (unsigned int)SDL_WINDOW_VULKAN;
 }
 
+/*
+====================
+VK_SetSwapInterval
+====================
+*/
 void VK_SetSwapInterval( int interval ) {
 	native.swapInterval = interval;
 }
 
+/*
+====================
+VK_Init
+====================
+*/
 bool VK_Init( void *sdlWindow ) {
 	common->Printf( "----- Initializing Vulkan renderer -----\n" );
 
@@ -1789,6 +2059,11 @@ bool VK_Init( void *sdlWindow ) {
 	return true;
 }
 
+/*
+====================
+VK_Shutdown
+====================
+*/
 void VK_Shutdown( void ) {
 	if ( !vkr.window && !native.instance ) {
 		return;

@@ -28,6 +28,11 @@ static const idDrawVert &CP( const studioPatch_t &p, int row, int col ) {
 	return p.verts[ row * p.width + col ];
 }
 
+/*
+====================
+InitPatch
+====================
+*/
 static void InitPatch( studioPatch_t &p, int width, int height, const char *material ) {
 	p.material = material;
 	p.width = width;
@@ -54,6 +59,11 @@ wanted() gives the direction the visible side should face at a point.
 */
 typedef idVec3 ( *studioWantedDir_t )( const idVec3 &p, const void *ctx );
 
+/*
+====================
+FrontAgreement
+====================
+*/
 static float FrontAgreement( const studioPatch_t &p, studioWantedDir_t wanted, const void *ctx ) {
 	idSurface_Patch s( p.width, p.height );
 	s.SetSize( p.width, p.height );
@@ -73,6 +83,11 @@ static float FrontAgreement( const studioPatch_t &p, studioWantedDir_t wanted, c
 	return sum;
 }
 
+/*
+====================
+OrientPatch
+====================
+*/
 static void OrientPatch( studioPatch_t &p, studioWantedDir_t wanted, const void *ctx ) {
 	if ( FrontAgreement( p, wanted, ctx ) < 0.0f ) {
 		Studio_PatchInvert( p );
@@ -84,6 +99,11 @@ struct studioShapeCtx_t {
 	int			ua;
 };
 
+/*
+====================
+WantedRadial
+====================
+*/
 static idVec3 WantedRadial( const idVec3 &p, const void *ctx ) {
 	const studioShapeCtx_t *c = static_cast<const studioShapeCtx_t *>( ctx );
 	idVec3 d = p - c->bounds.GetCenter();
@@ -91,6 +111,11 @@ static idVec3 WantedRadial( const idVec3 &p, const void *ctx ) {
 	return d;
 }
 
+/*
+====================
+WantedUp
+====================
+*/
 static idVec3 WantedUp( const idVec3 &p, const void *ctx ) {
 	const studioShapeCtx_t *c = static_cast<const studioShapeCtx_t *>( ctx );
 	idVec3 d( 0, 0, 0 );
@@ -98,21 +123,26 @@ static idVec3 WantedUp( const idVec3 &p, const void *ctx ) {
 	return d;
 }
 
+/*
+====================
+WantedInward
+====================
+*/
 static idVec3 WantedInward( const idVec3 &p, const void *ctx ) {
 	const studioShapeCtx_t *c = static_cast<const studioShapeCtx_t *>( ctx );
 	return c->bounds.GetCenter() - p;
 }
 
 /*
-================
+====================
 Studio_MakePatch
 
-A patch shape fitted into bounds (world or entity space, whatever the bounds are in).
-upAxis is what a cylinder stands along and what a plane faces; planeSize is the number of
-control points per side of a plane patch (odd, 3 or more). The visible side faces out of
-cylinders and cones, up for planes, and into the bounds for bevels and end caps (they
-round off the corner or ceiling of a room). Natural texture mapping, 128 units per repeat.
-================
+	A patch shape fitted into bounds (world or entity space, whatever the bounds are in).
+	upAxis is what a cylinder stands along and what a plane faces; planeSize is the number of
+	control points per side of a plane patch (odd, 3 or more). The visible side faces out of
+	cylinders and cones, up for planes, and into the bounds for bevels and end caps (they
+	round off the corner or ceiling of a room). Natural texture mapping, 128 units per repeat.
+====================
 */
 bool Studio_MakePatch( studioPatchShape_t shape, const idBounds &bounds, int upAxis, int planeSize, const char *material, studioPatch_t &out ) {
 	const int ua = upAxis;
@@ -208,12 +238,12 @@ bool Studio_MakePatch( studioPatchShape_t shape, const idBounds &bounds, int upA
 }
 
 /*
-================
+====================
 Studio_PatchNaturalTexture
 
-Texture repeats every unitsPerRepeat world units along the surface: s follows the
-distance along the middle row, t the distance along the middle column.
-================
+	Texture repeats every unitsPerRepeat world units along the surface: s follows the
+	distance along the middle row, t the distance along the middle column.
+====================
 */
 void Studio_PatchNaturalTexture( studioPatch_t &p, float unitsPerRepeat ) {
 	if ( unitsPerRepeat <= 0.0f ) {
@@ -239,7 +269,13 @@ void Studio_PatchNaturalTexture( studioPatch_t &p, float unitsPerRepeat ) {
 	}
 }
 
-// the texture repeats exactly repeatS x repeatT times over the patch
+/*
+====================
+Studio_PatchFitTexture
+
+	the texture repeats exactly repeatS x repeatT times over the patch
+====================
+*/
 void Studio_PatchFitTexture( studioPatch_t &p, float repeatS, float repeatT ) {
 	if ( repeatS <= 0.0f ) {
 		repeatS = 1.0f;
@@ -254,7 +290,13 @@ void Studio_PatchFitTexture( studioPatch_t &p, float repeatS, float repeatT ) {
 	}
 }
 
-// shows the other side: mirrors the columns, which reverses every triangle
+/*
+====================
+Studio_PatchInvert
+
+	shows the other side: mirrors the columns, which reverses every triangle
+====================
+*/
 void Studio_PatchInvert( studioPatch_t &p ) {
 	for ( int row = 0; row < p.height; row++ ) {
 		for ( int col = 0; col < p.width / 2; col++ ) {
@@ -276,10 +318,20 @@ struct studioCapCtx_t {
 	idVec3		away;
 };
 
+/*
+====================
+WantedAway
+====================
+*/
 static idVec3 WantedAway( const idVec3 &p, const void *ctx ) {
 	return static_cast<const studioCapCtx_t *>( ctx )->away;
 }
 
+/*
+====================
+Studio_PatchCaps
+====================
+*/
 void Studio_PatchCaps( const studioPatch_t &p, idList<studioPatch_t> &caps ) {
 	caps.Clear();
 	idVec3 patchCenter( 0, 0, 0 );
@@ -334,10 +386,20 @@ struct studioSeamCtx_t {
 	idVec3		center;
 };
 
+/*
+====================
+WantedFromCenter
+====================
+*/
 static idVec3 WantedFromCenter( const idVec3 &p, const void *ctx ) {
 	return p - static_cast<const studioSeamCtx_t *>( ctx )->center;
 }
 
+/*
+====================
+TessellatedFront
+====================
+*/
 static idVec3 TessellatedFront( const studioPatch_t &p ) {
 	idSurface_Patch s( p.width, p.height );
 	s.SetSize( p.width, p.height );
@@ -356,6 +418,11 @@ static idVec3 TessellatedFront( const studioPatch_t &p ) {
 	return sum;
 }
 
+/*
+====================
+Studio_PatchThicken
+====================
+*/
 void Studio_PatchThicken( const studioPatch_t &p, float thickness, bool seams, idList<studioPatch_t> &out ) {
 	out.Clear();
 	// control point normals from the grid, signed to agree with the side the renderer draws
@@ -415,13 +482,9 @@ void Studio_PatchThicken( const studioPatch_t &p, float thickness, bool seams, i
 }
 
 /*
-================
-Studio_PatchInsert_r / Studio_PatchRemove_r
-
-Insert splits the last bezier section of every row (columns) or column (rows) in half
-with de Casteljau, which adds two control points and leaves the shape exactly as it was.
-Remove does the opposite: the last two sections become one through their middle point.
-================
+====================
+Mid
+====================
 */
 static idDrawVert Mid( const idDrawVert &a, const idDrawVert &b ) {
 	idDrawVert v;
@@ -429,6 +492,11 @@ static idDrawVert Mid( const idDrawVert &a, const idDrawVert &b ) {
 	return v;
 }
 
+/*
+====================
+Transpose
+====================
+*/
 static void Transpose( studioPatch_t &p ) {
 	idList<idDrawVert> v;
 	v.SetNum( p.verts.Num() );
@@ -442,6 +510,15 @@ static void Transpose( studioPatch_t &p ) {
 	idSwap( p.horzSubdivisions, p.vertSubdivisions );
 }
 
+/*
+====================
+Studio_PatchInsert_r / Studio_PatchRemove_r
+
+	Insert splits the last bezier section of every row (columns) or column (rows) in half
+	with de Casteljau, which adds two control points and leaves the shape exactly as it was.
+	Remove does the opposite: the last two sections become one through their middle point.
+====================
+*/
 bool Studio_PatchInsert_r( studioPatch_t &p, bool columns ) {
 	if ( !columns ) {
 		// work on columns of the transposed grid; transposing twice keeps the winding
@@ -477,6 +554,11 @@ bool Studio_PatchInsert_r( studioPatch_t &p, bool columns ) {
 	return true;
 }
 
+/*
+====================
+Studio_PatchRemove_r
+====================
+*/
 bool Studio_PatchRemove_r( studioPatch_t &p, bool columns ) {
 	if ( !columns ) {
 		Transpose( p );

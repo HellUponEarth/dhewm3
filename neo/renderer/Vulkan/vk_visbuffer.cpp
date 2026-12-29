@@ -136,6 +136,11 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_VisBuffer_Init
+====================
+*/
 void VK_VisBuffer_Init( void ) {
 	memset( vkv.setKey, 0, sizeof( vkv.setKey ) );
 	vkv.cullCS = VK_LoadShader( "cluster_cull.comp" );
@@ -227,6 +232,11 @@ void VK_VisBuffer_Init( void ) {
 	}
 }
 
+/*
+====================
+VK_VisBuffer_Shutdown
+====================
+*/
 void VK_VisBuffer_Shutdown( void ) {
 	vkv.initialized = false;
 	vkv.cullSets[0] = vkv.cullSets[1] = nullptr;
@@ -261,7 +271,13 @@ void VK_VisBuffer_Shutdown( void ) {
 ================================================================================================
 */
 
-// render targets at the window size (dynamic resolution renders into the top left part)
+/*
+====================
+VK_EnsureTargets
+
+	render targets at the window size (dynamic resolution renders into the top left part)
+====================
+*/
 static void VK_EnsureTargets( void ) {
 	if ( vkv.ids && vkv.targetWidth == vkr.width && vkv.targetHeight == vkr.height ) {
 		return;
@@ -335,6 +351,11 @@ static void VK_EnsureTargets( void ) {
 	}
 }
 
+/*
+====================
+VK_EnsureBuffers
+====================
+*/
 static void VK_EnsureBuffers( void ) {
 	uint32_t capacity = (uint32_t)r_vkMaxClusters.GetInteger();
 	if ( !vkv.clusters || vkv.clusterCapacity != capacity ) {
@@ -351,7 +372,13 @@ static void VK_EnsureBuffers( void ) {
 	}
 }
 
-// rebuilds the binding sets when one of the buffers or textures they name changed
+/*
+====================
+VK_EnsureSets
+
+	rebuilds the binding sets when one of the buffers or textures they name changed
+====================
+*/
 static void VK_EnsureSets( void ) {
 	const void *key[16] = {
 		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(),
@@ -415,7 +442,13 @@ static void VK_EnsureSets( void ) {
 	vkv.depthSet = vkr.device->createBindingSet( depthCopy, vkv.depthLayout );
 }
 
-// the HZB pass of a mip: mip 0 reads the depth buffer, every other mip the one above it
+/*
+====================
+VK_HzbSet
+
+	the HZB pass of a mip: mip 0 reads the depth buffer, every other mip the one above it
+====================
+*/
 static nvrhi::IBindingSet *VK_HzbSet( int mip ) {
 	if ( !vkv.hzbSets[mip] ) {
 		nvrhi::BindingSetDesc desc;
@@ -439,6 +472,11 @@ static nvrhi::IBindingSet *VK_HzbSet( int mip ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_DispatchInstances
+====================
+*/
 static void VK_DispatchInstances( nvrhi::ICommandList *cmd ) {
 	uint32_t n = vkv.constants.counts[0];
 	uint32_t x = Min( n, 65535u );
@@ -446,6 +484,11 @@ static void VK_DispatchInstances( nvrhi::ICommandList *cmd ) {
 	cmd->dispatch( x, y, 1 );
 }
 
+/*
+====================
+VK_VisSetupPass
+====================
+*/
 static void VK_VisSetupPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkv.viewConstants, &vkv.constants, sizeof( vkv.constants ) );
 	cmd->clearBufferUInt( vkv.counters, 0 );
@@ -455,6 +498,11 @@ static void VK_VisSetupPass( nvrhi::ICommandList *cmd, void * ) {
 	}
 }
 
+/*
+====================
+VK_CullPhase
+====================
+*/
 static void VK_CullPhase( nvrhi::ICommandList *cmd, uint32_t phase ) {
 	vkPhaseParms_t parms = { phase, 0, { 0, 0 } };
 	nvrhi::ComputeState state;
@@ -471,6 +519,11 @@ static void VK_CullPhase( nvrhi::ICommandList *cmd, uint32_t phase ) {
 	cmd->dispatch( 1 );
 }
 
+/*
+====================
+VK_RasterPhase
+====================
+*/
 static void VK_RasterPhase( nvrhi::ICommandList *cmd, uint32_t phase ) {
 	if ( phase == 0 ) {
 		cmd->clearTextureUInt( vkv.ids, nvrhi::AllSubresources, 0xffffffffu );
@@ -492,14 +545,29 @@ static void VK_RasterPhase( nvrhi::ICommandList *cmd, uint32_t phase ) {
 	}
 }
 
+/*
+====================
+VK_CullPhase0Pass
+====================
+*/
 static void VK_CullPhase0Pass( nvrhi::ICommandList *cmd, void * ) {
 	VK_CullPhase( cmd, 0 );
 }
 
+/*
+====================
+VK_RasterPhase0Pass
+====================
+*/
 static void VK_RasterPhase0Pass( nvrhi::ICommandList *cmd, void * ) {
 	VK_RasterPhase( cmd, 0 );
 }
 
+/*
+====================
+VK_HzbPass
+====================
+*/
 static void VK_HzbPass( nvrhi::ICommandList *cmd, void * ) {
 	// mip 0 rounds up (2x2 pixels per texel), the others round down like the texture (hzb_build.comp)
 	int srcW = vkv.renderWidth, srcH = vkv.renderHeight;
@@ -518,10 +586,20 @@ static void VK_HzbPass( nvrhi::ICommandList *cmd, void * ) {
 	}
 }
 
+/*
+====================
+VK_CullPhase1Pass
+====================
+*/
 static void VK_CullPhase1Pass( nvrhi::ICommandList *cmd, void * ) {
 	VK_CullPhase( cmd, 1 );
 }
 
+/*
+====================
+VK_RasterPhase1Pass
+====================
+*/
 static void VK_RasterPhase1Pass( nvrhi::ICommandList *cmd, void * ) {
 	VK_RasterPhase( cmd, 1 );
 	// statistics, read when this frame slot comes around again
@@ -536,6 +614,11 @@ static void VK_RasterPhase1Pass( nvrhi::ICommandList *cmd, void * ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_ReadStats
+====================
+*/
 static void VK_ReadStats( void ) {
 	const int slot = vkr.frameIndex;
 	if ( !vkv.readbackPending[slot] ) {
@@ -554,7 +637,13 @@ static void VK_ReadStats( void ) {
 	}
 }
 
-// world to Vulkan clip space: Doom 3's OpenGL projection times the view matrix, depth moved to [0, 1]
+/*
+====================
+VK_ViewProjection
+
+	world to Vulkan clip space: Doom 3's OpenGL projection times the view matrix, depth moved to [0, 1]
+====================
+*/
 void VK_ViewProjection( const viewDef_t *view, float out[16] ) {
 	myGlMultMatrix( view->worldSpace.modelViewMatrix, view->projectionMatrix, out );
 	for ( int col = 0; col < 4; col++ ) {
@@ -562,6 +651,11 @@ void VK_ViewProjection( const viewDef_t *view, float out[16] ) {
 	}
 }
 
+/*
+====================
+VK_VisBuffer_AddPasses
+====================
+*/
 void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	vkv.haveView = false;
 	if ( !vkv.initialized || scenePass < 0 || VK_Scene_NumInstances() <= 0 ) {
@@ -695,6 +789,11 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_VisBuffer_DrawDebug
+====================
+*/
 void VK_VisBuffer_DrawDebug( nvrhi::ICommandList *cmd ) {
 	const int mode = r_vkShowVisBuffer.GetInteger();
 	if ( mode <= 0 || !vkv.haveView || !vkv.debugSet || !vkr.backFramebuffer ) {
@@ -730,6 +829,11 @@ void VK_VisBuffer_DrawDebug( nvrhi::ICommandList *cmd ) {
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
 }
 
+/*
+====================
+VK_VisBuffer_DepthToView
+====================
+*/
 bool VK_VisBuffer_DepthToView( nvrhi::ICommandList *cmd ) {
 	if ( !vkv.haveView || !vkv.depthSet || !vkv.debugVS || !vkv.depthPS || !vkr.backFramebuffer ) {
 		return false;
@@ -772,44 +876,90 @@ bool VK_VisBuffer_DepthToView( nvrhi::ICommandList *cmd ) {
 	return true;
 }
 
+/*
+====================
+VK_VisBuffer_IDs
+====================
+*/
 nvrhi::ITexture *VK_VisBuffer_IDs( void ) {
 	return vkv.ids;
 }
 
+/*
+====================
+VK_VisBuffer_Depth
+====================
+*/
 nvrhi::ITexture *VK_VisBuffer_Depth( void ) {
 	return vkv.depth;
 }
 
+/*
+====================
+VK_VisBuffer_HZB
+====================
+*/
 nvrhi::ITexture *VK_VisBuffer_HZB( void ) {
 	return vkv.hzb;
 }
 
+/*
+====================
+VK_VisBuffer_HzbSize
+====================
+*/
 void VK_VisBuffer_HzbSize( int size[3] ) {
 	size[0] = vkv.hzbWidth;
 	size[1] = vkv.hzbHeight;
 	size[2] = vkv.hzbLevels;
 }
 
+/*
+====================
+VK_VisBuffer_Clusters
+====================
+*/
 nvrhi::IBuffer *VK_VisBuffer_Clusters( void ) {
 	return vkv.clusters;
 }
 
-// what the material passes need of this frame's view
+/*
+====================
+VK_VisBuffer_HasView
+
+	what the material passes need of this frame's view
+====================
+*/
 bool VK_VisBuffer_HasView( void ) {
 	return vkv.haveView;
 }
 
+/*
+====================
+VK_VisBuffer_RenderSize
+====================
+*/
 void VK_VisBuffer_RenderSize( int *width, int *height ) {
 	*width = vkv.renderWidth;
 	*height = vkv.renderHeight;
 }
 
+/*
+====================
+VK_VisBuffer_ViewportRect
+====================
+*/
 void VK_VisBuffer_ViewportRect( int rect[4] ) {
 	for ( int i = 0; i < 4; i++ ) {
 		rect[i] = vkv.viewportRect[i];
 	}
 }
 
+/*
+====================
+VK_VisBuffer_ViewConstants
+====================
+*/
 nvrhi::IBuffer *VK_VisBuffer_ViewConstants( void ) {
 	return vkv.viewConstants;
 }

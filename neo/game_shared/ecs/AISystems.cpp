@@ -37,6 +37,11 @@ static int				turnCounts[ NUM_AITURN_REASONS ];
 static int				numSteered;
 static int				numSteerDifferences;
 
+/*
+====================
+AISystems_TurnPeriod
+====================
+*/
 int AISystems_TurnPeriod( void ) {
 	const float rate = g_aiThinkRate.GetFloat();
 	if ( rate <= 0.0f || gameLocal.isMultiplayer ) {
@@ -45,25 +50,40 @@ int AISystems_TurnPeriod( void ) {
 	return Max( 1, idMath::FtoiFast( USERCMD_HZ / rate + 0.5f ) );
 }
 
+/*
+====================
+AISystems_FullRateDistance
+====================
+*/
 float AISystems_FullRateDistance( void ) {
 	return g_aiThinkFullDistance.GetFloat();
 }
 
+/*
+====================
+AISystems_CountTurn
+====================
+*/
 void AISystems_CountTurn( aiTurnReason_t reason ) {
 	turnCounts[ reason ]++;
 }
 
+/*
+====================
+AISystems_BatchSteering
+====================
+*/
 bool AISystems_BatchSteering( void ) {
 	// the debug lines of the original function can't be drawn from another thread
 	return g_aiBatchSteering.GetInteger() != 0 && !gameLocal.isMultiplayer && !ai_showObstacleAvoidance.GetBool();
 }
 
 /*
-=================
+====================
 AI_HearingSystem
 
-A noise only counts for one tic, a monster that isn't due in it has to be told later.
-=================
+	A noise only counts for one tic, a monster that isn't due in it has to be told later.
+====================
 */
 static void AI_HearingSystem( void ) {
 	idActor *noise = gameLocal.GetAlertEntity();
@@ -87,6 +107,11 @@ typedef struct {
 
 static steerBatch_t		steerBatch;
 
+/*
+====================
+AI_SteeringJob
+====================
+*/
 static void AI_SteeringJob( void *data, int begin, int end ) {
 	const steerBatch_t &batch = *static_cast<const steerBatch_t *>( data );
 	for ( int i = begin; i < end; i++ ) {
@@ -94,6 +119,11 @@ static void AI_SteeringJob( void *data, int begin, int end ) {
 	}
 }
 
+/*
+====================
+AI_SteeringSystem
+====================
+*/
 static void AI_SteeringSystem( void ) {
 	if ( !AISystems_BatchSteering() ) {
 		return;
@@ -133,11 +163,21 @@ static void AI_SteeringSystem( void ) {
 	}
 }
 
+/*
+====================
+AISystems_Init
+====================
+*/
 void AISystems_Init( void ) {
 	ecs.AddSystem( "ai hearing", AI_HearingSystem );
 	ecs.AddSystem( "ai steering", AI_SteeringSystem );
 }
 
+/*
+====================
+AISystems_Clear
+====================
+*/
 void AISystems_Clear( void ) {
 	memset( turnCounts, 0, sizeof( turnCounts ) );
 	numSteered = numSteerDifferences = 0;
@@ -145,6 +185,11 @@ void AISystems_Clear( void ) {
 	steerBatch.steers.Clear();
 }
 
+/*
+====================
+AISystems_PrintInfo
+====================
+*/
 void AISystems_PrintInfo( int frames ) {
 	static const char *reasons[ NUM_AITURN_REASONS ] = { "it was their turn", "close to the enemy", "attack or other action", "hurt, triggered, arrived, heard", "always" };
 	int total = 0;

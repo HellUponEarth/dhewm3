@@ -33,11 +33,11 @@ static const char *fxParmNames[FXPARM_COUNT] = {
 };
 
 /*
-================
+====================
 FX_ReadNumber
 
-Reads one number; the lexer returns a leading minus sign as punctuation.
-================
+	Reads one number; the lexer returns a leading minus sign as punctuation.
+====================
 */
 static bool FX_ReadNumber( idLexer &src, float &value ) {
 	idToken token;
@@ -60,9 +60,9 @@ static bool FX_ReadNumber( idLexer &src, float &value ) {
 }
 
 /*
-================
+====================
 FX_PeekIsNumber
-================
+====================
 */
 static bool FX_PeekIsNumber( idLexer &src ) {
 	idToken token;
@@ -75,11 +75,11 @@ static bool FX_PeekIsNumber( idLexer &src ) {
 }
 
 /*
-================
+====================
 FX_ReadNumberList
 
-Reads "a, b, c" (commas optional) and returns how many numbers were read.
-================
+	Reads "a, b, c" (commas optional) and returns how many numbers were read.
+====================
 */
 static int FX_ReadNumberList( idLexer &src, float *values, int maxValues ) {
 	int count = 0;
@@ -105,11 +105,11 @@ static int FX_ReadNumberList( idLexer &src, float *values, int maxValues ) {
 }
 
 /*
-================
+====================
 FX_ReadRange
 
-Timing keys hold "min,max"; a single value means min == max.
-================
+	Timing keys hold "min,max"; a single value means min == max.
+====================
 */
 static void FX_ReadRange( idLexer &src, float range[2] ) {
 	float v[2] = { 0.0f, 0.0f };
@@ -119,11 +119,11 @@ static void FX_ReadRange( idLexer &src, float range[2] ) {
 }
 
 /*
-================
+====================
 FX_SkipUnknown
 
-Skips an unknown key and its value: a braced block or the rest of the line.
-================
+	Skips an unknown key and its value: a braced block or the rest of the line.
+====================
 */
 static void FX_SkipUnknown( idLexer &src, const idToken &key, const char *declName, const char *where ) {
 	common->DPrintf( "effect '%s': unknown key '%s' in %s\n", declName, key.c_str(), where );
@@ -144,9 +144,9 @@ static void FX_SkipUnknown( idLexer &src, const idToken &key, const char *declNa
 }
 
 /*
-================
+====================
 idDeclEffect::idDeclEffect
-================
+====================
 */
 idDeclEffect::idDeclEffect() {
 	size = 0.0f;
@@ -154,36 +154,36 @@ idDeclEffect::idDeclEffect() {
 }
 
 /*
-================
+====================
 idDeclEffect::~idDeclEffect
-================
+====================
 */
 idDeclEffect::~idDeclEffect() {
 	FreeData();
 }
 
 /*
-================
+====================
 idDeclEffect::Size
-================
+====================
 */
 size_t idDeclEffect::Size( void ) const {
 	return sizeof( idDeclEffect ) + segments.Num() * sizeof( fxSegment_t );
 }
 
 /*
-================
+====================
 idDeclEffect::DefaultDefinition
-================
+====================
 */
 const char *idDeclEffect::DefaultDefinition( void ) const {
 	return "{\n\tsize 0\n}";
 }
 
 /*
-================
+====================
 idDeclEffect::FreeData
-================
+====================
 */
 void idDeclEffect::FreeData( void ) {
 	segments.DeleteContents( true );
@@ -192,9 +192,9 @@ void idDeclEffect::FreeData( void ) {
 }
 
 /*
-================
+====================
 idDeclEffect::FindSegment
-================
+====================
 */
 int idDeclEffect::FindSegment( const char *segName ) const {
 	for ( int i = 0; i < segments.Num(); i++ ) {
@@ -206,9 +206,9 @@ int idDeclEffect::FindSegment( const char *segName ) const {
 }
 
 /*
-================
+====================
 idDeclEffect::InitParticle
-================
+====================
 */
 void idDeclEffect::InitParticle( fxParticle_t *part, fxParticleType_t type ) {
 	part->type = type;
@@ -243,9 +243,9 @@ void idDeclEffect::InitParticle( fxParticle_t *part, fxParticleType_t type ) {
 }
 
 /*
-================
+====================
 idDeclEffect::InitSegment
-================
+====================
 */
 void idDeclEffect::InitSegment( fxSegment_t *seg, fxSegmentType_t type ) {
 	seg->type = type;
@@ -268,11 +268,11 @@ void idDeclEffect::InitSegment( fxSegment_t *seg, fxSegmentType_t type ) {
 }
 
 /*
-================
+====================
 idDeclEffect::ParseDomain
 
-<domain> v, v, ... [flags]
-================
+	<domain> v, v, ... [flags]
+====================
 */
 bool idDeclEffect::ParseDomain( idLexer &src, fxDomain_t &dom ) {
 	idToken token;
@@ -325,11 +325,11 @@ bool idDeclEffect::ParseDomain( idLexer &src, fxDomain_t &dom ) {
 }
 
 /*
-================
+====================
 idDeclEffect::ParseEnvelope
 
-envelope <table> [count c,c,c] [offset o,o,o] [rate r]
-================
+	envelope <table> [count c,c,c] [offset o,o,o] [rate r]
+====================
 */
 bool idDeclEffect::ParseEnvelope( idLexer &src, fxEnvelope_t &env ) {
 	idToken token;
@@ -367,11 +367,11 @@ bool idDeclEffect::ParseEnvelope( idLexer &src, fxEnvelope_t &env ) {
 }
 
 /*
-================
+====================
 idDeclEffect::ParseParmBlock
 
-which: 0 = start, 1 = motion, 2 = end
-================
+	which: 0 = start, 1 = motion, 2 = end
+====================
 */
 bool idDeclEffect::ParseParmBlock( idLexer &src, fxParticle_t *part, int which ) {
 	idToken token;
@@ -422,9 +422,9 @@ bool idDeclEffect::ParseParmBlock( idLexer &src, fxParticle_t *part, int which )
 }
 
 /*
-================
+====================
 idDeclEffect::ParseParticle
-================
+====================
 */
 bool idDeclEffect::ParseParticle( idLexer &src, fxParticle_t *part ) {
 	idToken token;
@@ -540,9 +540,9 @@ bool idDeclEffect::ParseParticle( idLexer &src, fxParticle_t *part ) {
 }
 
 /*
-================
+====================
 idDeclEffect::ParseSegment
-================
+====================
 */
 bool idDeclEffect::ParseSegment( idLexer &src, fxSegment_t *seg ) {
 	idToken token;
@@ -629,9 +629,9 @@ bool idDeclEffect::ParseSegment( idLexer &src, fxSegment_t *seg ) {
 }
 
 /*
-================
+====================
 idDeclEffect::Parse
-================
+====================
 */
 bool idDeclEffect::Parse( const char *text, const int textLength ) {
 	idLexer src;
@@ -706,9 +706,9 @@ bool idDeclEffect::Parse( const char *text, const int textLength ) {
 }
 
 /*
-================
+====================
 idDeclEffect::Print
-================
+====================
 */
 void idDeclEffect::Print( void ) const {
 	static const char *segNames[] = { "emitter", "spawner", "trail", "sound", "light", "decal", "shake", "delay", "doubleVision", "effect" };
@@ -726,9 +726,9 @@ void idDeclEffect::Print( void ) const {
 }
 
 /*
-================
+====================
 DeclEffect_Register
-================
+====================
 */
 void DeclEffect_Register( idDeclManager *manager ) {
 	manager->RegisterDeclType( "effect", DECL_Q4_EFFECT, idDeclAllocator<idDeclEffect> );

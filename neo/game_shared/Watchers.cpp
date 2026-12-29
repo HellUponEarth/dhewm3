@@ -38,12 +38,23 @@ static const float	MAX_YAW			= 34.0f;
 static const float	MAX_PITCH		= 24.0f;
 static const int	SEVERED_BODIES	= 4;		// a figure with no more ragdoll bodies than this is little more than a head
 
+/*
+====================
+idWatchers::Clear
+====================
+*/
 void idWatchers::Clear( void ) {
 	list.Clear();
 	nextSearch = 0;
 }
 
-// the body this head belonged to has lost it, or most of what was below it
+/*
+====================
+IsSevered
+
+	the body this head belonged to has lost it, or most of what was below it
+====================
+*/
 static bool IsSevered( const idAnimatedEntity *ent ) {
 	const idEntity *owner = ent;
 	if ( ent->IsType( idAFAttachment::Type ) ) {
@@ -56,6 +67,11 @@ static bool IsSevered( const idAnimatedEntity *ent ) {
 		static_cast<idAFEntity_Base *>( const_cast<idEntity *>( owner ) )->GetAFPhysics()->GetNumBodies() <= SEVERED_BODIES );
 }
 
+/*
+====================
+idWatchers::Search
+====================
+*/
 void idWatchers::Search( void ) {
 	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent && list.Num() < MAX_WATCHERS; ent = ent->spawnNode.Next() ) {
 		if ( ( !ent->IsType( idCarvedPiece::Type ) && !ent->IsType( idAFAttachment::Type ) && !ent->IsType( idAI::Type ) ) || ent->IsHidden() ||
@@ -72,6 +88,11 @@ void idWatchers::Search( void ) {
 	}
 }
 
+/*
+====================
+idWatchers::Add
+====================
+*/
 void idWatchers::Add( idAnimatedEntity *ent ) {
 	static const struct { const char *head, *aim[2], *lid[2]; } eyes[] = {
 		{ "Head", { "Leyeaim", "Reyeaim" }, { "Luplid", "Ruplid" } },
@@ -133,6 +154,11 @@ void idWatchers::Add( idAnimatedEntity *ent ) {
 	}
 }
 
+/*
+====================
+idWatchers::Think
+====================
+*/
 void idWatchers::Think( void ) {
 	const idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( !g_severedEyes.GetBool() || gameLocal.isMultiplayer || !player ) {

@@ -48,8 +48,14 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdio.h>
 #include <stdlib.h>
 
-// The launcher only knows the canonical names of the mods that depend on RoE.
-// (moved here from Session_menu.cpp so the main menu's mod list and the launcher agree)
+/*
+====================
+Com_ModNeedsD3XP
+
+	The launcher only knows the canonical names of the mods that depend on RoE.
+	(moved here from Session_menu.cpp so the main menu's mod list and the launcher agree)
+====================
+*/
 bool Com_ModNeedsD3XP( const char *modDir ) {
 	static const char* d3xpMods[] = {
 		// if there are more mods that need d3xp as base (and that are supported by dhewm3), add them here
@@ -84,6 +90,11 @@ static idCVar com_launcher( "com_launcher", "1", CVAR_SYSTEM | CVAR_INIT | CVAR_
 static idStrList	launcherGfxNames;
 static idStrList	launcherGfxValues;
 
+/*
+====================
+Com_ApplyLauncherGraphics
+====================
+*/
 bool Com_ApplyLauncherGraphics( void ) {
 	if ( launcherGfxNames.Num() == 0 ) {
 		return false;
@@ -104,12 +115,22 @@ static bool launcherStartsEditor = false;
 // which editor the button opens (Studio in builds without the MFC tools)
 static bool launcherEditorIsStudio = false;
 
+/*
+====================
+Com_LauncherStartsStudio
+====================
+*/
 bool Com_LauncherStartsStudio( void ) {
 	return launcherStartsEditor && launcherEditorIsStudio;
 }
 
 #if defined( IMGUI_DISABLE ) || defined( ID_DEDICATED )
 
+/*
+====================
+Com_RunStartupLauncher
+====================
+*/
 bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 	// no ImGui (or no window at all): keep the original startup path
 	return true;
@@ -391,6 +412,11 @@ struct launcherState_t {
 	bool					originalDoom3;	// ticked; only counts while a Doom 3 game is selected
 };
 
+/*
+====================
+NormalizePath
+====================
+*/
 static void NormalizePath( idStr &path ) {
 	path.BackSlashesToSlashes();
 	while ( path.Length() > 1 && path[ path.Length() - 1 ] == '/' ) {
@@ -398,6 +424,11 @@ static void NormalizePath( idStr &path ) {
 	}
 }
 
+/*
+====================
+SamePath
+====================
+*/
 static bool SamePath( const idStr &a, const idStr &b ) {
 	idStr na = a, nb = b;
 	NormalizePath( na );
@@ -409,6 +440,11 @@ static bool SamePath( const idStr &a, const idStr &b ) {
 #endif
 }
 
+/*
+====================
+JoinPath
+====================
+*/
 static idStr JoinPath( const idStr &a, const char *b ) {
 	idStr ret = a;
 	NormalizePath( ret );
@@ -419,6 +455,11 @@ static idStr JoinPath( const idStr &a, const char *b ) {
 	return ret;
 }
 
+/*
+====================
+FileExists
+====================
+*/
 static bool FileExists( const idStr &path ) {
 	FILE *f = fopen( path.c_str(), "rb" );
 	if ( f ) {
@@ -428,6 +469,11 @@ static bool FileExists( const idStr &path ) {
 	return false;
 }
 
+/*
+====================
+ListDirs
+====================
+*/
 static void ListDirs( const idStr &path, idStrList &out ) {
 	out.Clear();
 	if ( Sys_ListFiles( path.c_str(), "/", out ) < 0 ) {
@@ -438,6 +484,11 @@ static void ListDirs( const idStr &path, idStrList &out ) {
 	out.Remove( ".." );
 }
 
+/*
+====================
+ListPk4s
+====================
+*/
 static void ListPk4s( const idStr &path, idStrList &out ) {
 	out.Clear();
 	if ( Sys_ListFiles( path.c_str(), ".pk4", out ) < 0 ) {
@@ -445,6 +496,11 @@ static void ListPk4s( const idStr &path, idStrList &out ) {
 	}
 }
 
+/*
+====================
+AddUniquePath
+====================
+*/
 static void AddUniquePath( idStrList &list, const idStr &path ) {
 	if ( path.Length() == 0 ) {
 		return;
@@ -459,8 +515,14 @@ static void AddUniquePath( idStrList &list, const idStr &path ) {
 	list.Append( p );
 }
 
-// Reads the "path" entries of Steam's libraryfolders.vdf, so games installed in
-// secondary Steam libraries are found too.
+/*
+====================
+AddSteamLibraries
+
+	Reads the "path" entries of Steam's libraryfolders.vdf, so games installed in
+	secondary Steam libraries are found too.
+====================
+*/
 static void AddSteamLibraries( const idStr &steamRoot, idStrList &libraries ) {
 	AddUniquePath( libraries, steamRoot );
 
@@ -492,7 +554,13 @@ static void AddSteamLibraries( const idStr &steamRoot, idStrList &libraries ) {
 	fclose( f );
 }
 
-// Default install locations of the store versions of Doom 3. Only folders that exist are scanned.
+/*
+====================
+AddStoreInstallPaths
+
+	Default install locations of the store versions of Doom 3. Only folders that exist are scanned.
+====================
+*/
 static void AddStoreInstallPaths( idStrList &roots ) {
 	idStrList steamRoots;
 #ifdef _WIN32
@@ -556,7 +624,13 @@ static void AddStoreInstallPaths( idStrList &roots ) {
 #endif
 }
 
-// Same places LoadGameDLLbyName() looks in, so "has game code" matches what will really be loaded.
+/*
+====================
+GameLibraryExists
+
+	Same places LoadGameDLLbyName() looks in, so "has game code" matches what will really be loaded.
+====================
+*/
 static bool GameLibraryExists( const char *modDir ) {
 	char dll[ MAX_OSPATH ];
 	sys->DLL_GetFileName( modDir, dll, sizeof( dll ) );
@@ -592,8 +666,14 @@ static bool GameLibraryExists( const char *modDir ) {
 	return false;
 }
 
-// names of mods whose folder may lack a description.txt
-// (the remaster tools write one, but a hand copied install may not have it)
+/*
+====================
+KnownModTitle
+
+	names of mods whose folder may lack a description.txt
+	(the remaster tools write one, but a hand copied install may not have it)
+====================
+*/
 static const char *KnownModTitle( const idStr &dirName ) {
 	if ( dirName.Icmp( "d3remaster" ) == 0 ) {
 		return "Doom 3 Remastered";
@@ -601,6 +681,11 @@ static const char *KnownModTitle( const idStr &dirName ) {
 	return NULL;
 }
 
+/*
+====================
+ReadModTitle
+====================
+*/
 static idStr ReadModTitle( const idStr &modPath, const idStr &fallback ) {
 	idStr title = fallback;
 	const char *known = KnownModTitle( fallback );
@@ -623,17 +708,28 @@ static idStr ReadModTitle( const idStr &modPath, const idStr &fallback ) {
 	return title;
 }
 
+/*
+====================
+IsReservedDir
+====================
+*/
 static bool IsReservedDir( const idStr &dir ) {
 	return dir.Icmp( BASE_GAMEDIR ) == 0 || dir.Icmp( "d3xp" ) == 0 || dir.Icmp( "demo" ) == 0
 		|| dir.Icmp( "q4base" ) == 0 // Quake 4's base folder is no mod
 		|| dir.Icmp( "pb" ) == 0 || dir.Icmp( "addons" ) == 0;
 }
 
-// The file system reads loose files in a game folder just like files inside pk4s, so a mod can ship
-// without any pk4 (e.g. the d3remaster folder: only textures/, materials/ and cfg files). A folder
-// counts as a mod when it has a pk4, a description.txt or game code, or when it holds Doom 3 asset
-// folders or an autoexec.cfg. Requiring those markers keeps unrelated folders of a store install
-// (redistributables, manuals, support files) out of the list.
+/*
+====================
+LooksLikeLooseMod
+
+	The file system reads loose files in a game folder just like files inside pk4s, so a mod can ship
+	without any pk4 (e.g. the d3remaster folder: only textures/, materials/ and cfg files). A folder
+	counts as a mod when it has a pk4, a description.txt or game code, or when it holds Doom 3 asset
+	folders or an autoexec.cfg. Requiring those markers keeps unrelated folders of a store install
+	(redistributables, manuals, support files) out of the list.
+====================
+*/
 static bool LooksLikeLooseMod( const idStr &dirPath, const idStr &dirName ) {
 	if ( FileExists( JoinPath( dirPath, "description.txt" ) ) || FileExists( JoinPath( dirPath, "autoexec.cfg" ) )
 		|| GameLibraryExists( dirName ) ) {
@@ -656,6 +752,11 @@ static bool LooksLikeLooseMod( const idStr &dirPath, const idStr &dirName ) {
 	return false;
 }
 
+/*
+====================
+AddMod
+====================
+*/
 static void AddMod( launcherState_t &st, const idStr &root, const idStr &path, const idStr &dirName, bool isPk4, int profile ) {
 	for ( int i = 0; i < st.mods.Num(); i++ ) {
 		if ( SamePath( st.mods[i].path, path ) ) {
@@ -686,6 +787,11 @@ static void AddMod( launcherState_t &st, const idStr &root, const idStr &path, c
 	st.mods.Append( mod );
 }
 
+/*
+====================
+ScanRoot
+====================
+*/
 static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames ) {
 	idStrList dirs, pk4s;
 	ListDirs( root, dirs );
@@ -761,6 +867,11 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 	}
 }
 
+/*
+====================
+SettingsFile
+====================
+*/
 static idStr SettingsFile() {
 	idStr path;
 	if ( !Sys_GetPath( PATH_CONFIG, path ) ) {
@@ -769,6 +880,11 @@ static idStr SettingsFile() {
 	return JoinPath( path, "launcher.cfg" );
 }
 
+/*
+====================
+LoadSettings
+====================
+*/
 static void LoadSettings( launcherState_t &st ) {
 	st.showAtStartup = true;
 	st.originalDoom3 = false;
@@ -826,6 +942,11 @@ static void LoadSettings( launcherState_t &st ) {
 	fclose( f );
 }
 
+/*
+====================
+SaveSettings
+====================
+*/
 static void SaveSettings( const launcherState_t &st ) {
 	const idStr file = SettingsFile();
 	if ( file.Length() == 0 ) {
@@ -865,7 +986,13 @@ static void SaveSettings( const launcherState_t &st ) {
 	fclose( f );
 }
 
-// Keeps enabled mods at the top, in their load order.
+/*
+====================
+SortMods
+
+	Keeps enabled mods at the top, in their load order.
+====================
+*/
 static void SortMods( launcherState_t &st ) {
 	idList<launcherMod_t> sorted;
 	for ( int pass = 0; pass < 2; pass++ ) {
@@ -878,6 +1005,11 @@ static void SortMods( launcherState_t &st ) {
 	st.mods = sorted;
 }
 
+/*
+====================
+Rescan
+====================
+*/
 static void Rescan( launcherState_t &st ) {
 	// remember the current choice so a rescan doesn't lose it
 	if ( st.selectedGame >= 0 && st.selectedGame < st.games.Num() ) {
@@ -968,20 +1100,42 @@ static void Rescan( launcherState_t &st ) {
 	st.mods = ordered;
 }
 
+/*
+====================
+SelectedIsRoE
+====================
+*/
 static bool SelectedIsRoE( const launcherState_t &st ) {
 	return st.selectedGame >= 0 && st.games[ st.selectedGame ].gameDir.Icmp( "d3xp" ) == 0;
 }
 
-// only offered for Doom 3 and Resurrection of Evil
+/*
+====================
+OriginalAvailable
+
+	only offered for Doom 3 and Resurrection of Evil
+====================
+*/
 static bool OriginalAvailable( const launcherState_t &st ) {
 	return st.selectedGame >= 0 && st.games[ st.selectedGame ].profile == GAMEPROFILE_DOOM3;
 }
 
+/*
+====================
+OriginalActive
+====================
+*/
 static bool OriginalActive( const launcherState_t &st ) {
 	return st.originalDoom3 && OriginalAvailable( st );
 }
 
-// Mods that can't run on the selected game are hidden instead of shown disabled.
+/*
+====================
+ModVisible
+
+	Mods that can't run on the selected game are hidden instead of shown disabled.
+====================
+*/
 static bool ModVisible( const launcherState_t &st, const launcherMod_t &mod ) {
 	// A mod only shows up for the game it was found next to.
 	const int selectedProfile = st.selectedGame >= 0 ? st.games[ st.selectedGame ].profile : GAMEPROFILE_DOOM3;
@@ -999,6 +1153,11 @@ static bool ModVisible( const launcherState_t &st, const launcherMod_t &mod ) {
 ===============================================================================
 */
 
+/*
+====================
+ApplySelection
+====================
+*/
 static void ApplySelection( launcherState_t &st ) {
 	const launcherGame_t &game = st.games[ st.selectedGame ];
 	const bool roe = SelectedIsRoE( st );
@@ -1074,6 +1233,11 @@ enum launcherResult_t {
 	LAUNCHER_QUIT
 };
 
+/*
+====================
+AddSearchPath
+====================
+*/
 static void AddSearchPath( launcherState_t &st, const char *path ) {
 	idStr p = path;
 	p.StripTrailingWhitespace();
@@ -1098,6 +1262,11 @@ static void AddSearchPath( launcherState_t &st, const char *path ) {
 	st.status = va( "Added search folder %s", p.c_str() );
 }
 
+/*
+====================
+GfxSetDefaults
+====================
+*/
 static void GfxSetDefaults( launcherState_t &st ) {
 	st.gfxApply = false;
 	st.fsrChosen = false;
@@ -1107,8 +1276,14 @@ static void GfxSetDefaults( launcherState_t &st ) {
 	}
 }
 
-// Presets are a starting point. "Defaults" is the renderer without a config. Motion blur and the
-// cinematic look are a matter of taste and stay off in Low..Ultra; path tracing is never in a preset.
+/*
+====================
+GfxApplyPreset
+
+	Presets are a starting point. "Defaults" is the renderer without a config. Motion blur and the
+	cinematic look are a matter of taste and stay off in Low..Ultra; path tracing is never in a preset.
+====================
+*/
 static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 	const launcherGfx_t fsr = st.gfx[ GFX_FSR ], fsrSharpness = st.gfx[ GFX_FSRSHARPNESS ];
 	for ( int i = 0; i < GFX_COUNT; i++ ) {
@@ -1146,10 +1321,20 @@ static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 	}
 }
 
+/*
+====================
+GfxLerp
+====================
+*/
 static float GfxLerp( float a, float b, float t ) {
 	return a + ( b - a ) * t;
 }
 
+/*
+====================
+GfxLevel
+====================
+*/
 static int GfxLevel( const launcherGfx_t &g ) {
 	const int level = (int)( g.value + 0.5f );
 	return level < 1 ? 1 : ( level > 4 ? 4 : level );
@@ -1159,13 +1344,24 @@ static int GfxLevel( const launcherGfx_t &g ) {
 static const int gfxFpsSteps[] = { 30, 45, 60, 75, 90, 120, 144, 165, 240 };
 static const int GFX_FPS_STEPS = sizeof( gfxFpsSteps ) / sizeof( gfxFpsSteps[0] );
 
+/*
+====================
+GfxFps
+====================
+*/
 static int GfxFps( const launcherGfx_t &g ) {
 	const int fps = (int)( g.value + 0.5f );
 	return fps < 20 ? 20 : ( fps > 360 ? 360 : fps );
 }
 
-// Translates the switches and sliders into cvar values. Effects that are off are set to off
-// explicitly, so the launcher's view is what the game uses.
+/*
+====================
+GfxBuildCvars
+
+	Translates the switches and sliders into cvar values. Effects that are off are set to off
+	explicitly, so the launcher's view is what the game uses.
+====================
+*/
 static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrList &values ) {
 	names.Clear();
 	values.Clear();
@@ -1317,6 +1513,11 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	#undef GFX_SET
 }
 
+/*
+====================
+GfxMaxThreads
+====================
+*/
 static int GfxMaxThreads() {
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 	int cores = SDL_GetNumLogicalCPUCores();
@@ -1326,6 +1527,11 @@ static int GfxMaxThreads() {
 	return cores > 2 ? cores - 1 : 1;
 }
 
+/*
+====================
+DrawGraphicsTab
+====================
+*/
 static void DrawGraphicsTab( launcherState_t &st ) {
 	ImGui::Checkbox( "Let the launcher set the graphics options", &st.gfxApply );
 	if ( ImGui::IsItemHovered() ) {
@@ -1437,6 +1643,11 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 	}
 }
 
+/*
+====================
+DrawLauncher
+====================
+*/
 static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	launcherResult_t result = LAUNCHER_RUNNING;
 	const ImGuiIO &io = ImGui::GetIO();
@@ -1719,6 +1930,11 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 ===============================================================================
 */
 
+/*
+====================
+RunLauncherWindow
+====================
+*/
 static launcherResult_t RunLauncherWindow( launcherState_t &st ) {
 	SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER, 1 );
 	SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE, 0 );
@@ -1886,6 +2102,11 @@ static launcherResult_t RunLauncherWindow( launcherState_t &st ) {
 
 } // anonymous namespace
 
+/*
+====================
+Com_RunStartupLauncher
+====================
+*/
 bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 	const int mode = com_launcher.GetInteger();
 	if ( mode == 0 ) {

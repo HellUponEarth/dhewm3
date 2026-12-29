@@ -23,6 +23,11 @@ static const int	INTERP_MAX_TICS = 4;			// older states are not blended
 
 static int interpFramesSinceTic = 0;
 
+/*
+====================
+R_Interp_FramesSinceTic
+====================
+*/
 int R_Interp_FramesSinceTic( void ) {
 	return interpFramesSinceTic;
 }
@@ -35,6 +40,11 @@ int R_Interp_FramesSinceTic( void ) {
 ================================================================================================
 */
 
+/*
+====================
+R_Interp_IsJump
+====================
+*/
 static bool R_Interp_IsJump( const idVec3 &origin0, const idMat3 &axis0, const idVec3 &origin1, const idMat3 &axis1, int tics ) {
 	const float maxMove = INTERP_MAX_MOVE * tics;
 	if ( ( origin1 - origin0 ).LengthSqr() > maxMove * maxMove ) {
@@ -49,8 +59,14 @@ static bool R_Interp_IsJump( const idVec3 &origin0, const idMat3 &axis0, const i
 	return false;
 }
 
-// The weapon and the camera are blended with the same linear formula on purpose: with two different ones the
-// weapon would shake in the hand while turning.
+/*
+====================
+R_Interp_Transform
+
+	The weapon and the camera are blended with the same linear formula on purpose: with two different ones the
+	weapon would shake in the hand while turning.
+====================
+*/
 static void R_Interp_Transform( const idVec3 &origin0, const idMat3 &axis0, const idVec3 &origin1, const idMat3 &axis1, float t,
 		idVec3 &origin, idMat3 &axis ) {
 	origin = origin0 + ( origin1 - origin0 ) * t;
@@ -74,6 +90,11 @@ static void R_Interp_Transform( const idVec3 &origin0, const idMat3 &axis0, cons
 ================================================================================================
 */
 
+/*
+====================
+R_Interp_SetActive
+====================
+*/
 void R_Interp_SetActive( idRenderWorld *world, bool active ) {
 	idRenderWorldLocal *w = static_cast<idRenderWorldLocal *>( world );
 	if ( !w || w->interp.active == active ) {
@@ -90,6 +111,11 @@ void R_Interp_SetActive( idRenderWorld *world, bool active ) {
 	interpFramesSinceTic = 0;
 }
 
+/*
+====================
+R_Interp_BeginTic
+====================
+*/
 void R_Interp_BeginTic( idRenderWorld *world ) {
 	idRenderWorldLocal *w = static_cast<idRenderWorldLocal *>( world );
 	if ( w && w->interp.active ) {
@@ -98,6 +124,11 @@ void R_Interp_BeginTic( idRenderWorld *world ) {
 	}
 }
 
+/*
+====================
+R_Interp_BeginFrame
+====================
+*/
 void R_Interp_BeginFrame( idRenderWorld *world, float fraction ) {
 	idRenderWorldLocal *w = static_cast<idRenderWorldLocal *>( world );
 	if ( w && w->interp.active ) {
@@ -115,6 +146,11 @@ void R_Interp_BeginFrame( idRenderWorld *world, float fraction ) {
 ================================================================================================
 */
 
+/*
+====================
+R_Interp_EntityUpdate
+====================
+*/
 void R_Interp_EntityUpdate( idRenderWorldLocal *world, idRenderEntityLocal *def, const renderEntity_t *re ) {
 	if ( !world->interp.active ) {
 		return;
@@ -130,6 +166,11 @@ void R_Interp_EntityUpdate( idRenderWorldLocal *world, idRenderEntityLocal *def,
 	}
 }
 
+/*
+====================
+R_Interp_LightUpdate
+====================
+*/
 void R_Interp_LightUpdate( idRenderWorldLocal *world, idRenderLightLocal *light, const renderLight_t *rl ) {
 	if ( !world->interp.active ) {
 		return;
@@ -145,6 +186,11 @@ void R_Interp_LightUpdate( idRenderWorldLocal *world, idRenderLightLocal *light,
 	}
 }
 
+/*
+====================
+R_Interp_ApplyWorld
+====================
+*/
 void R_Interp_ApplyWorld( idRenderWorldLocal *world ) {
 	idRenderWorldLocal::frameInterp_t &in = world->interp;
 	R_Interp_RestoreWorld( world );		// left over from a scene that ended in an error
@@ -214,6 +260,11 @@ void R_Interp_ApplyWorld( idRenderWorldLocal *world ) {
 	in.lights.SetNum( kept, false );
 }
 
+/*
+====================
+R_Interp_RestoreWorld
+====================
+*/
 void R_Interp_RestoreWorld( idRenderWorldLocal *world ) {
 	idRenderWorldLocal::frameInterp_t &in = world->interp;
 	if ( !in.applied ) {
@@ -248,6 +299,11 @@ void R_Interp_RestoreWorld( idRenderWorldLocal *world ) {
 ================================================================================================
 */
 
+/*
+====================
+R_Interp_View
+====================
+*/
 void R_Interp_View( idRenderWorldLocal *world, renderView_t &view ) {
 	idRenderWorldLocal::frameInterp_t &in = world->interp;
 	if ( !in.active || in.numViews >= INTERP_MAX_VIEWS ) {
@@ -287,6 +343,11 @@ void R_Interp_View( idRenderWorldLocal *world, renderView_t &view ) {
 ================================================================================================
 */
 
+/*
+====================
+R_Interp_FreePose
+====================
+*/
 void R_Interp_FreePose( idRenderEntityLocal *def ) {
 	for ( int i = 0; i < 2; i++ ) {
 		if ( def->poseJoints[i] ) {
@@ -298,6 +359,11 @@ void R_Interp_FreePose( idRenderEntityLocal *def ) {
 	def->poseNumJoints = 0;
 }
 
+/*
+====================
+R_Interp_Pose
+====================
+*/
 const renderEntity_t *R_Interp_Pose( idRenderEntityLocal *def, renderEntity_t &copy ) {
 	const idRenderWorldLocal *world = def->world;
 	if ( !world->interp.applied || !def->parms.joints || def->parms.numJoints <= 0 ) {

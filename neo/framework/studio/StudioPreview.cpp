@@ -30,6 +30,11 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 static const int STUDIO_PREVIEW_SIZE = 256;
 
+/*
+====================
+idStudioPreview::idStudioPreview
+====================
+*/
 idStudioPreview::idStudioPreview( const char *name ) {
 	imageName = name;
 	world = NULL;
@@ -46,6 +51,11 @@ idStudioPreview::idStudioPreview( const char *name ) {
 	startTime = 0;
 }
 
+/*
+====================
+idStudioPreview::SetModel
+====================
+*/
 void idStudioPreview::SetModel( idRenderModel *newModel, const idMaterial *shader, bool reframe ) {
 	model = newModel;
 	customShader = shader;
@@ -58,6 +68,11 @@ void idStudioPreview::SetModel( idRenderModel *newModel, const idMaterial *shade
 	}
 }
 
+/*
+====================
+idStudioPreview::DropModel
+====================
+*/
 void idStudioPreview::DropModel( void ) {
 	if ( world && entity >= 0 ) {
 		world->FreeEntityDef( entity );
@@ -68,11 +83,21 @@ void idStudioPreview::DropModel( void ) {
 	modelDirty = false;
 }
 
+/*
+====================
+idStudioPreview::Restart
+====================
+*/
 void idStudioPreview::Restart( void ) {
 	startTime = com_frameTime;
 	modelDirty = true;
 }
 
+/*
+====================
+idStudioPreview::Free
+====================
+*/
 void idStudioPreview::Free( void ) {
 	if ( world ) {
 		renderSystem->FreeRenderWorld( world );
@@ -83,13 +108,24 @@ void idStudioPreview::Free( void ) {
 	ready = false;
 }
 
-// the capture target exists from the start, so looking it up never tries to load a file of that name
+/*
+====================
+StudioEditorPreviewImage
+
+	the capture target exists from the start, so looking it up never tries to load a file of that name
+====================
+*/
 static void StudioEditorPreviewImage( idImage *image ) {
 	byte data[8][8][4];
 	memset( data, 0, sizeof( data ) );
 	image->GenerateImage( (byte *)data, 8, 8, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
 }
 
+/*
+====================
+idStudioPreview::Render
+====================
+*/
 void idStudioPreview::Render( void ) {
 	if ( !wanted ) {
 		return;
@@ -167,6 +203,11 @@ void idStudioPreview::Render( void ) {
 	ready = true;
 }
 
+/*
+====================
+idStudioPreview::DrawWidget
+====================
+*/
 void idStudioPreview::DrawWidget( float size, const char *emptyText ) {
 	const ImVec2 pos = ImGui::GetCursorScreenPos();
 	ImGui::InvisibleButton( "##preview", ImVec2( size, size ) );
@@ -201,6 +242,11 @@ An ImGui text field (or text box) that edits an idStr of any length.
 */
 static idList<char> inputBuffer;
 
+/*
+====================
+InputStringResize
+====================
+*/
 static int InputStringResize( ImGuiInputTextCallbackData *data ) {
 	if ( data->EventFlag == ImGuiInputTextFlags_CallbackResize ) {
 		inputBuffer.SetNum( data->BufSize + 256 );
@@ -209,6 +255,11 @@ static int InputStringResize( ImGuiInputTextCallbackData *data ) {
 	return 0;
 }
 
+/*
+====================
+Studio_InputString
+====================
+*/
 bool Studio_InputString( const char *label, idStr &value, bool multiline, float height, int flags ) {
 	inputBuffer.SetNum( value.Length() + 256 );
 	memcpy( inputBuffer.Ptr(), value.c_str(), value.Length() + 1 );

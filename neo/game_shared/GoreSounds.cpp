@@ -56,16 +56,32 @@ static const float	GURGLE_RANGE	= 1400.0f;
 
 idGoreSounds	goreSounds;
 
+/*
+====================
+FindShader
+====================
+*/
 static const idSoundShader *FindShader( const char *name ) {
 	return static_cast<const idSoundShader *>( declManager->FindType( DECL_SOUND, name, false ) );
 }
 
+/*
+====================
+Hears
+====================
+*/
 static bool Hears( const idVec3 &origin, float range ) {
 	const idPlayer *player = gameLocal.GetLocalPlayer();
 	return player && ( player->GetPhysics()->GetOrigin() - origin ).LengthSqr() < Square( range );
 }
 
-// Overrides of 0 mean "as the shader says", so only the volume changes.
+/*
+====================
+Louder
+
+	Overrides of 0 mean "as the shader says", so only the volume changes.
+====================
+*/
 static bool Louder( const idSoundShader *shader, soundShaderParms_t &parms ) {
 	memset( &parms, 0, sizeof( parms ) );
 	if ( g_goreSoundVolume.GetFloat() == 0.0f ) {
@@ -78,12 +94,22 @@ static bool Louder( const idSoundShader *shader, soundShaderParms_t &parms ) {
 	return true;
 }
 
+/*
+====================
+idGoreSounds::idGoreSounds
+====================
+*/
 idGoreSounds::idGoreSounds( void ) {
 	rnd.SetSeed( 0x50e5eed );
 	nextGurgle = 0;
 	memset( nextTime, 0, sizeof( nextTime ) );
 }
 
+/*
+====================
+idGoreSounds::Clear
+====================
+*/
 void idGoreSounds::Clear( void ) {
 	memset( nextTime, 0, sizeof( nextTime ) );
 	for ( int i = 0; i < GORE_NUM_SOUNDS; i++ ) {
@@ -93,17 +119,22 @@ void idGoreSounds::Clear( void ) {
 	nextGurgle = 0;
 }
 
+/*
+====================
+idGoreSounds::Enabled
+====================
+*/
 bool idGoreSounds::Enabled( void ) {
 	return g_goreSounds.GetBool() && !gameLocal.isMultiplayer && idGoreManager::Enabled();
 }
 
 /*
-================
+====================
 idGoreSounds::Play
 
-Every sound gets an emitter of its own, which the sound world takes back once it is over. It doesn't belong to the
-entity, because that is often gone, or in two, a moment later.
-================
+	Every sound gets an emitter of its own, which the sound world takes back once it is over. It doesn't belong to the
+	entity, because that is often gone, or in two, a moment later.
+====================
 */
 bool idGoreSounds::Play( goreSound_t kind, const idVec3 &origin ) {
 	const goreSoundKind_t &k = kinds[kind];
@@ -140,6 +171,11 @@ bool idGoreSounds::Play( goreSound_t kind, const idVec3 &origin ) {
 	return true;
 }
 
+/*
+====================
+idGoreSounds::Drip
+====================
+*/
 void idGoreSounds::Drip( const idVec3 &origin, const idVec3 &normal ) {
 	// asked for every stain: the trace only when it is going to be heard
 	if ( gameLocal.time < nextTime[GORE_DRIP] || !Enabled() || !Hears( origin, kinds[GORE_DRIP].range ) ) {
@@ -153,11 +189,11 @@ void idGoreSounds::Drip( const idVec3 &origin, const idVec3 &normal ) {
 }
 
 /*
-================
+====================
 idGoreSounds::CanBreathe
 
-With its head on, and not blown to pieces.
-================
+	With its head on, and not blown to pieces.
+====================
 */
 bool idGoreSounds::CanBreathe( idEntity *body ) {
 	if ( !body || body->IsHidden() || !body->IsType( idAI::Type ) ) {
@@ -179,11 +215,11 @@ bool idGoreSounds::CanBreathe( idEntity *body ) {
 }
 
 /*
-================
+====================
 idGoreSounds::Dying
 
-Things that bleed red and have a throat. A def can name its own sound with "snd_gurgle", or "" for none.
-================
+	Things that bleed red and have a throat. A def can name its own sound with "snd_gurgle", or "" for none.
+====================
 */
 void idGoreSounds::Dying( idAI *body, int deathSound ) {
 	if ( gameLocal.time < nextGurgle || !Enabled() || idGoreManager::BloodOf( body ) != BLOOD_RED || !body->spawnArgs.GetBool( "bleed" ) ||
@@ -199,11 +235,11 @@ void idGoreSounds::Dying( idAI *body, int deathSound ) {
 }
 
 /*
-================
+====================
 idGoreSounds::Voice
 
-Returns the length, 0 if there is no such sound.
-================
+	Returns the length, 0 if there is no such sound.
+====================
 */
 int idGoreSounds::Voice( idEntity *body, const char *shaderName, int channel ) {
 	const idSoundShader *shader = Enabled() && shaderName[0] ? FindShader( shaderName ) : NULL;
@@ -222,14 +258,29 @@ int idGoreSounds::Voice( idEntity *body, const char *shaderName, int channel ) {
 	return length;
 }
 
+/*
+====================
+idGoreSounds::Scream
+====================
+*/
 bool idGoreSounds::Scream( idEntity *body ) {
 	return Voice( body, "d3r_gore_scream", SND_CHANNEL_VOICE ) > 0;
 }
 
+/*
+====================
+idGoreSounds::Gasp
+====================
+*/
 bool idGoreSounds::Gasp( idEntity *body ) {
 	return Voice( body, "d3r_gore_gasp", SND_CHANNEL_VOICE ) > 0;
 }
 
+/*
+====================
+idGoreSounds::Think
+====================
+*/
 void idGoreSounds::Think( void ) {
 	if ( !gameLocal.isNewFrame ) {
 		return;

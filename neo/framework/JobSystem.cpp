@@ -320,9 +320,9 @@ idJobSystem *				jobSystem = &jobSystemLocal;
 #endif
 
 /*
-========================
+====================
 idJobListLocal
-========================
+====================
 */
 idJobListLocal::idJobListLocal( idJobSystemLocal *jobSystem, const char *listName ) {
 	owner = jobSystem;
@@ -339,6 +339,11 @@ idJobListLocal::idJobListLocal( idJobSystemLocal *jobSystem, const char *listNam
 	domain = -1;
 }
 
+/*
+====================
+idJobListLocal::~idJobListLocal
+====================
+*/
 idJobListLocal::~idJobListLocal( void ) {
 	// never free a list that workers may still read
 	if ( running ) {
@@ -347,6 +352,11 @@ idJobListLocal::~idJobListLocal( void ) {
 	owner->ClearList( this );
 }
 
+/*
+====================
+idJobListLocal::AddJob
+====================
+*/
 void idJobListLocal::AddJob( jobFunc_t func, void *data ) {
 	assert( !running );
 	jobEntry_t &job = jobs.Alloc();
@@ -356,6 +366,11 @@ void idJobListLocal::AddJob( jobFunc_t func, void *data ) {
 	job.end = 1;
 }
 
+/*
+====================
+idJobListLocal::AddParallelFor
+====================
+*/
 void idJobListLocal::AddParallelFor( jobFunc_t func, void *data, int count, int minBatchSize ) {
 	assert( !running );
 	if ( count <= 0 ) {
@@ -391,18 +406,38 @@ void idJobListLocal::AddParallelFor( jobFunc_t func, void *data, int count, int 
 	}
 }
 
+/*
+====================
+idJobListLocal::Submit
+====================
+*/
 void idJobListLocal::Submit( void ) {
 	owner->SubmitList( this );
 }
 
+/*
+====================
+idJobListLocal::Wait
+====================
+*/
 void idJobListLocal::Wait( void ) {
 	owner->WaitList( this );
 }
 
+/*
+====================
+idJobListLocal::IsDone
+====================
+*/
 bool idJobListLocal::IsDone( void ) const {
 	return owner->IsListDone( this );
 }
 
+/*
+====================
+idJobListLocal::Clear
+====================
+*/
 void idJobListLocal::Clear( void ) {
 	assert( !running );
 	jobs.SetNum( 0, false );
@@ -412,6 +447,11 @@ void idJobListLocal::Clear( void ) {
 	owner->ClearList( this );
 }
 
+/*
+====================
+idJobListLocal::DependsOn
+====================
+*/
 void idJobListLocal::DependsOn( idJobList *other ) {
 	assert( !running );
 	if ( other == NULL || other == this ) {
@@ -421,9 +461,9 @@ void idJobListLocal::DependsOn( idJobList *other ) {
 }
 
 /*
-========================
+====================
 idJobSystemLocal
-========================
+====================
 */
 idJobSystemLocal::idJobSystemLocal( void ) {
 	// no SDL or engine calls here: this runs during static initialization
@@ -444,6 +484,11 @@ idJobSystemLocal::idJobSystemLocal( void ) {
 	lastFrameJobs = lastFrameJobsOnWorkers = lastFrameLists = 0;
 }
 
+/*
+====================
+idJobSystemLocal::Lock
+====================
+*/
 void idJobSystemLocal::Lock( void ) {
 #if ID_SDL_THREADS
 	if ( mutex ) {
@@ -452,6 +497,11 @@ void idJobSystemLocal::Lock( void ) {
 #endif
 }
 
+/*
+====================
+idJobSystemLocal::Unlock
+====================
+*/
 void idJobSystemLocal::Unlock( void ) {
 #if ID_SDL_THREADS
 	if ( mutex ) {
@@ -460,6 +510,11 @@ void idJobSystemLocal::Unlock( void ) {
 #endif
 }
 
+/*
+====================
+idJobSystemLocal::RegisterThread
+====================
+*/
 int idJobSystemLocal::RegisterThread( const char *name ) {
 #if ID_SDL_THREADS
 	const int index = MAX_JOB_THREADS + 1 + JOB_ATOMIC_ADD( &nextThreadSlot, 1 );
@@ -474,12 +529,12 @@ int idJobSystemLocal::RegisterThread( const char *name ) {
 }
 
 /*
-========================
+====================
 idJobSystemLocal::RunJob
 
-Runs one reserved job and counts it. The thread that finishes the last job of
-the list publishes its dependents and wakes the threads waiting for it.
-========================
+	Runs one reserved job and counts it. The thread that finishes the last job of
+	the list publishes its dependents and wakes the threads waiting for it.
+====================
 */
 void idJobSystemLocal::RunJob( idJobListLocal *list, int index ) {
 	const jobEntry_t &job = list->jobs[index];
@@ -504,11 +559,11 @@ void idJobSystemLocal::RunJob( idJobListLocal *list, int index ) {
 }
 
 /*
-========================
+====================
 idJobSystemLocal::TakeFromList
 
-Reserves the next job of a list the caller knows to be alive (its own list).
-========================
+	Reserves the next job of a list the caller knows to be alive (its own list).
+====================
 */
 bool idJobSystemLocal::TakeFromList( idJobListLocal *list, int &index ) {
 	if ( LIST_GET( list->nextJob ) >= list->numJobs ) {
@@ -519,12 +574,12 @@ bool idJobSystemLocal::TakeFromList( idJobListLocal *list, int &index ) {
 }
 
 /*
-========================
+====================
 idJobSystemLocal::RunAnyJob
 
-Scans the slot table for any published list with a job left and runs one job.
-Returns false when no work was found.
-========================
+	Scans the slot table for any published list with a job left and runs one job.
+	Returns false when no work was found.
+====================
 */
 bool idJobSystemLocal::RunAnyJob( int scanStart, int domain ) {
 #if ID_SDL_THREADS
@@ -554,12 +609,12 @@ bool idJobSystemLocal::RunAnyJob( int scanStart, int domain ) {
 }
 
 /*
-========================
+====================
 idJobSystemLocal::PublishLocked
 
-Makes a list's jobs available. Called with the mutex held. In single-threaded
-mode the list is queued to run on the calling thread after the mutex is released.
-========================
+	Makes a list's jobs available. Called with the mutex held. In single-threaded
+	mode the list is queued to run on the calling thread after the mutex is released.
+====================
 */
 void idJobSystemLocal::PublishLocked( idJobListLocal *list, idList<idJobListLocal *> &runInline ) {
 	LIST_SET( list->state, JOBLIST_PUBLISHED );
@@ -592,11 +647,11 @@ void idJobSystemLocal::PublishLocked( idJobListLocal *list, idList<idJobListLoca
 }
 
 /*
-========================
+====================
 idJobSystemLocal::RetireList
 
-Takes a list out of its slot and waits until no thread can still read it there.
-========================
+	Takes a list out of its slot and waits until no thread can still read it there.
+====================
 */
 void idJobSystemLocal::RetireList( idJobListLocal *list ) {
 #if ID_SDL_THREADS
@@ -617,11 +672,11 @@ void idJobSystemLocal::RetireList( idJobListLocal *list ) {
 }
 
 /*
-========================
+====================
 idJobSystemLocal::FinishList
 
-Called by the thread that finished a list's last job.
-========================
+	Called by the thread that finished a list's last job.
+====================
 */
 void idJobSystemLocal::FinishList( idJobListLocal *list ) {
 	idList<idJobListLocal *> runInline;
@@ -664,6 +719,11 @@ void idJobSystemLocal::FinishList( idJobListLocal *list ) {
 	}
 }
 
+/*
+====================
+idJobSystemLocal::RunListInline
+====================
+*/
 void idJobSystemLocal::RunListInline( idJobListLocal *list ) {
 	if ( list->numJobs == 0 ) {
 		FinishList( list );
@@ -675,6 +735,11 @@ void idJobSystemLocal::RunListInline( idJobListLocal *list ) {
 	}
 }
 
+/*
+====================
+idJobSystemLocal::AddListStatsLocked
+====================
+*/
 void idJobSystemLocal::AddListStatsLocked( const idJobListLocal *list ) {
 	statJobs += list->numJobs;
 	statLists++;
@@ -696,12 +761,22 @@ void idJobSystemLocal::AddListStatsLocked( const idJobListLocal *list ) {
 	}
 }
 
+/*
+====================
+idJobSystemLocal::AddDependency
+====================
+*/
 void idJobSystemLocal::AddDependency( idJobListLocal *list, idJobListLocal *other ) {
 	Lock();
 	list->dependencies.AddUnique( other );
 	Unlock();
 }
 
+/*
+====================
+idJobSystemLocal::ClearList
+====================
+*/
 void idJobSystemLocal::ClearList( idJobListLocal *list ) {
 	RetireList( list );
 	Lock();
@@ -715,6 +790,11 @@ void idJobSystemLocal::ClearList( idJobListLocal *list ) {
 	Unlock();
 }
 
+/*
+====================
+idJobSystemLocal::SubmitList
+====================
+*/
 void idJobSystemLocal::SubmitList( idJobListLocal *list ) {
 	assert( !list->running );
 
@@ -750,6 +830,11 @@ void idJobSystemLocal::SubmitList( idJobListLocal *list ) {
 	}
 }
 
+/*
+====================
+idJobSystemLocal::WaitList
+====================
+*/
 void idJobSystemLocal::WaitList( idJobListLocal *list ) {
 	if ( !list->running ) {
 		return;
@@ -795,6 +880,11 @@ void idJobSystemLocal::WaitList( idJobListLocal *list ) {
 	list->running = false;
 }
 
+/*
+====================
+idJobSystemLocal::IsListDone
+====================
+*/
 bool idJobSystemLocal::IsListDone( const idJobListLocal *list ) {
 	Lock();
 	const bool done = !list->running || LIST_GET( list->state ) == JOBLIST_FINISHED;
@@ -803,6 +893,11 @@ bool idJobSystemLocal::IsListDone( const idJobListLocal *list ) {
 }
 
 #if ID_SDL_THREADS
+/*
+====================
+idJobSystemLocal::WorkerThread
+====================
+*/
 int SDLCALL idJobSystemLocal::WorkerThread( void *parm ) {
 	worker_t *self = (worker_t *)parm;
 	idJobSystemLocal *sys = self->system;
@@ -842,6 +937,11 @@ int SDLCALL idJobSystemLocal::WorkerThread( void *parm ) {
 }
 #endif
 
+/*
+====================
+idJobSystemLocal::WantedWorkers
+====================
+*/
 int idJobSystemLocal::WantedWorkers( void ) const {
 #if ID_SDL_THREADS
 	if ( !com_jobs.GetBool() ) {
@@ -858,6 +958,11 @@ int idJobSystemLocal::WantedWorkers( void ) const {
 #endif
 }
 
+/*
+====================
+idJobSystemLocal::StartWorkers
+====================
+*/
 void idJobSystemLocal::StartWorkers( int count ) {
 #if ID_SDL_THREADS
 	assert( numWorkers == 0 );
@@ -882,6 +987,11 @@ void idJobSystemLocal::StartWorkers( int count ) {
 #endif
 }
 
+/*
+====================
+idJobSystemLocal::StopWorkers
+====================
+*/
 void idJobSystemLocal::StopWorkers( void ) {
 #if ID_SDL_THREADS
 	if ( numWorkers == 0 ) {
@@ -907,6 +1017,11 @@ void idJobSystemLocal::StopWorkers( void ) {
 #endif
 }
 
+/*
+====================
+Jobs_Info_f
+====================
+*/
 static void Jobs_Info_f( const idCmdArgs &args ) {
 	jobSystemLocal.PrintInfo();
 }
@@ -925,6 +1040,11 @@ typedef struct {
 	float *			output;
 } jobTestData_t;
 
+/*
+====================
+JobTestKernel
+====================
+*/
 static void JobTestKernel( void *data, int begin, int end ) {
 	jobTestData_t *d = (jobTestData_t *)data;
 	for ( int i = begin; i < end; i++ ) {
@@ -943,6 +1063,11 @@ typedef struct {
 	int				add;
 } jobGraphTestData_t;
 
+/*
+====================
+JobGraphTestKernel
+====================
+*/
 static void JobGraphTestKernel( void *data, int begin, int end ) {
 	jobGraphTestData_t *d = (jobGraphTestData_t *)data;
 	for ( int i = begin; i < end; i++ ) {
@@ -953,6 +1078,11 @@ static void JobGraphTestKernel( void *data, int begin, int end ) {
 	}
 }
 
+/*
+====================
+Jobs_Test_f
+====================
+*/
 static void Jobs_Test_f( const idCmdArgs &args ) {
 	const int count = 1 << 20;
 	float *input = new float[count];
@@ -1025,6 +1155,11 @@ static void Jobs_Test_f( const idCmdArgs &args ) {
 	delete[] a; delete[] b; delete[] c; delete[] d;
 }
 
+/*
+====================
+idJobSystemLocal::Init
+====================
+*/
 void idJobSystemLocal::Init( void ) {
 	if ( initialized ) {
 		return;
@@ -1050,6 +1185,11 @@ void idJobSystemLocal::Init( void ) {
 	initialized = true;
 }
 
+/*
+====================
+idJobSystemLocal::Shutdown
+====================
+*/
 void idJobSystemLocal::Shutdown( void ) {
 	if ( !initialized ) {
 		return;
@@ -1065,6 +1205,11 @@ void idJobSystemLocal::Shutdown( void ) {
 	initialized = false;
 }
 
+/*
+====================
+idJobSystemLocal::BeginFrame
+====================
+*/
 void idJobSystemLocal::BeginFrame( void ) {
 	if ( !initialized ) {
 		return;
@@ -1106,14 +1251,29 @@ void idJobSystemLocal::BeginFrame( void ) {
 	Unlock();
 }
 
+/*
+====================
+idJobSystemLocal::AllocJobList
+====================
+*/
 idJobList *idJobSystemLocal::AllocJobList( const char *name ) {
 	return new idJobListLocal( this, name );
 }
 
+/*
+====================
+idJobSystemLocal::FreeJobList
+====================
+*/
 void idJobSystemLocal::FreeJobList( idJobList *jobList ) {
 	delete jobList;	// the destructor waits if it is still running
 }
 
+/*
+====================
+idJobSystemLocal::ParallelFor
+====================
+*/
 void idJobSystemLocal::ParallelFor( const char *name, jobFunc_t func, void *data, int count, int minBatchSize ) {
 	if ( count <= 0 ) {
 		return;
@@ -1129,6 +1289,11 @@ void idJobSystemLocal::ParallelFor( const char *name, jobFunc_t func, void *data
 	list.Wait();
 }
 
+/*
+====================
+idJobSystemLocal::PrintInfo
+====================
+*/
 void idJobSystemLocal::PrintInfo( void ) {
 #if ID_SDL_THREADS
 	const int cpus = JOB_GET_CPU_COUNT();

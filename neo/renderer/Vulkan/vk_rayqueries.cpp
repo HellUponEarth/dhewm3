@@ -91,6 +91,11 @@ typedef struct {
 	nvrhi::BindingSetDesc		setDesc;	// what the set was made from
 } vkRaySlot_t;
 
+/*
+====================
+type
+====================
+*/
 static struct vkRayQueryState_t {	// a named type (was anonymous): MSVC gave this and vk_relief.cpp's anonymous vkrq one shared constructor, which never built the answers map (crash in VK_RayQueries_Poll)
 	bool								initialized;
 	nvrhi::ShaderHandle					shader;
@@ -114,6 +119,11 @@ static struct vkRayQueryState_t {	// a named type (was anonymous): MSVC gave thi
 
 static void VK_RayQueries_Test_f( const idCmdArgs &args );
 
+/*
+====================
+VK_RayQueries_Init
+====================
+*/
 void VK_RayQueries_Init( void ) {
 	vkrq.initialized = false;
 	vkrq.recordSlot = -1;
@@ -151,6 +161,11 @@ void VK_RayQueries_Init( void ) {
 	vkrq.initialized = vkrq.constants != nullptr;
 }
 
+/*
+====================
+VK_RayQueries_Shutdown
+====================
+*/
 void VK_RayQueries_Shutdown( void ) {
 	cmdSystem->RemoveCommand( "testGpuRay" );
 	if ( vkr.device ) {
@@ -184,6 +199,11 @@ void VK_RayQueries_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_RayQuery_Submit
+====================
+*/
 int VK_RayQuery_Submit( const float start[3], const float end[3], int flags ) {
 	if ( !vkrq.initialized || !start || !end || !r_vkRayQueries.GetBool() ) {
 		return -1;
@@ -212,6 +232,11 @@ int VK_RayQuery_Submit( const float start[3], const float end[3], int flags ) {
 	return ray.ticket;
 }
 
+/*
+====================
+VK_RayQuery_Result
+====================
+*/
 int VK_RayQuery_Result( int ticket, gpuRayResult_t *result ) {
 	if ( ticket < 0 ) {
 		return GPURAY_UNKNOWN;
@@ -246,7 +271,13 @@ int VK_RayQuery_Result( int ticket, gpuRayResult_t *result ) {
 ================================================================================================
 */
 
-// a finished batch's answers into the table (lock held)
+/*
+====================
+VK_RayQueries_Collect
+
+	a finished batch's answers into the table (lock held)
+====================
+*/
 static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 	const vkRayResult_t *gpu = (const vkRayResult_t *)vkr.device->mapBuffer( s.readback, nvrhi::CpuAccessMode::Read );
 	for ( size_t i = 0; i < s.rays.size(); i++ ) {
@@ -298,7 +329,13 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 	s.busy = s.submitted = false;
 }
 
-// collects every finished batch without waiting, and ages the answers and the queue (lock held)
+/*
+====================
+VK_RayQueries_Poll
+
+	collects every finished batch without waiting, and ages the answers and the queue (lock held)
+====================
+*/
 static void VK_RayQueries_Poll( void ) {
 	for ( int i = 0; i < VK_RAY_SLOTS; i++ ) {
 		vkRaySlot_t &s = vkrq.slots[i];
@@ -323,6 +360,11 @@ static void VK_RayQueries_Poll( void ) {
 	vkrq.queued.resize( keep );
 }
 
+/*
+====================
+VK_RayQueries_Pass
+====================
+*/
 static void VK_RayQueries_Pass( nvrhi::ICommandList *cmd, void *data ) {
 	vkRaySlot_t &s = vkrq.slots[(intptr_t)data];
 	std::vector<vkRayRequest_t> requests( s.rays.size() );
@@ -340,6 +382,11 @@ static void VK_RayQueries_Pass( nvrhi::ICommandList *cmd, void *data ) {
 	cmd->copyBuffer( s.readback, 0, s.results, 0, s.rays.size() * sizeof( vkRayResult_t ) );
 }
 
+/*
+====================
+VK_RayQueries_AddPasses
+====================
+*/
 void VK_RayQueries_AddPasses( int tlasPass ) {
 	if ( !vkrq.initialized || vkrq.passSerial == vkr.frameSerial ) {
 		return;		// once per frame, in the first view with a TLAS
@@ -400,7 +447,13 @@ void VK_RayQueries_AddPasses( int tlasPass ) {
 	VK_Graph_DependsOn( pass, tlasPass );
 }
 
-// after the view's graph was submitted: the batch is finished when the graphics queue passes this point
+/*
+====================
+VK_RayQueries_AfterExecute
+
+	after the view's graph was submitted: the batch is finished when the graphics queue passes this point
+====================
+*/
 void VK_RayQueries_AfterExecute( void ) {
 	std::lock_guard<std::mutex> guard( vkrq.lock );
 	if ( vkrq.recordSlot < 0 ) {
@@ -413,7 +466,13 @@ void VK_RayQueries_AfterExecute( void ) {
 	vkrq.recordSlot = -1;
 }
 
-// a ray along the view, its answer printed when it arrives
+/*
+====================
+VK_RayQueries_Test_f
+
+	a ray along the view, its answer printed when it arrives
+====================
+*/
 static void VK_RayQueries_Test_f( const idCmdArgs &args ) {
 	if ( !vkrq.initialized ) {
 		common->Printf( "GPU ray queries need the Vulkan renderer with ray tracing\n" );

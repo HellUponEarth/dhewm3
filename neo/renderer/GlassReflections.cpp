@@ -88,6 +88,11 @@ extern idCVar r_vkGIMode;
 ================================================================================================
 */
 
+/*
+====================
+R_IsGlassName
+====================
+*/
 static bool R_IsGlassName( const char *name ) {
 	static const char *words[] = { "glass", "visor", "goggle", "zsgog", "secgog", "window" };
 	for ( int i = 0; i < (int)( sizeof( words ) / sizeof( words[0] ) ); i++ ) {
@@ -100,11 +105,22 @@ static bool R_IsGlassName( const char *name ) {
 	return pane >= 0 && idStr::ToLower( name[pane + 4] ) != 'l';
 }
 
-// id's posters hang in frames; only one of them has a reflection stage. The D3R texture mod keeps the names.
+/*
+====================
+R_IsFramedPicture
+
+	id's posters hang in frames; only one of them has a reflection stage. The D3R texture mod keeps the names.
+====================
+*/
 static bool R_IsFramedPicture( const idMaterial *material ) {
 	return material->Coverage() == MC_OPAQUE && !idStr::Icmpn( material->GetName(), "textures/decals/p_", 18 );
 }
 
+/*
+====================
+R_FindGlassStage
+====================
+*/
 static int R_FindGlassStage( const idMaterial *material ) {
 	if ( R_IsFramedPicture( material ) ) {
 		for ( int i = 0; i < material->GetNumStages(); i++ ) {
@@ -150,12 +166,12 @@ static int R_FindGlassStage( const idMaterial *material ) {
 }
 
 /*
-==================
+====================
 R_GlassReflectStage
 
-The stage of a glass material that the traced reflection replaces, GLASS_ADD_STAGE when the material has none and
-the reflection goes on top, GLASS_NONE when it isn't glass.
-==================
+	The stage of a glass material that the traced reflection replaces, GLASS_ADD_STAGE when the material has none and
+	the reflection goes on top, GLASS_NONE when it isn't glass.
+====================
 */
 int R_GlassReflectStage( const idMaterial *material ) {
 	if ( material->glassStage == GLASS_UNKNOWN ) {
@@ -164,7 +180,13 @@ int R_GlassReflectStage( const idMaterial *material ) {
 	return material->glassStage;
 }
 
-// a drawn surface that gets a traced reflection
+/*
+====================
+R_IsReflectiveGlass
+
+	a drawn surface that gets a traced reflection
+====================
+*/
 bool R_IsReflectiveGlass( const drawSurf_t *surf ) {
 	const int stage = R_GlassReflectStage( surf->material );
 	if ( stage == GLASS_NONE || !surf->space || surf->space->weaponDepthHack || surf->space->modelDepthHack != 0.0f ) {
@@ -179,8 +201,14 @@ bool R_IsReflectiveGlass( const drawSurf_t *surf ) {
 	return stage >= 0 || surf->space->hModel->IsDynamicModel() == DM_STATIC;
 }
 
-// Glass that gets refraction, dirt and frosted edges (r_vkGlassDetail): panes one looks through. Not the glass over a
-// picture or a screen, which must stay readable, and nothing that a character wears.
+/*
+====================
+R_IsWindowGlass
+
+	Glass that gets refraction, dirt and frosted edges (r_vkGlassDetail): panes one looks through. Not the glass over a
+	picture or a screen, which must stay readable, and nothing that a character wears.
+====================
+*/
 bool R_IsWindowGlass( const drawSurf_t *surf ) {
 	const idMaterial *material = surf->material;
 	if ( !r_vkGlassDetail.GetBool() || material->Coverage() != MC_TRANSLUCENT ) {
@@ -208,6 +236,11 @@ The picture isn't part of the engine: without the file nothing is loaded, and no
 */
 static idImage *glassDirtImage = NULL;
 
+/*
+====================
+R_LoadGlassDirt
+====================
+*/
 void R_LoadGlassDirt( void ) {
 	glassDirtImage = NULL;
 	idStr name = r_vkGlassDirtTexture.GetString();
@@ -222,6 +255,11 @@ void R_LoadGlassDirt( void ) {
 	glassDirtImage = globalImages->ImageFromFile( name, TF_DEFAULT, false, TR_REPEAT, TD_HIGH_QUALITY );
 }
 
+/*
+====================
+R_GlassDirtImage
+====================
+*/
 idImage *R_GlassDirtImage( void ) {
 	return glassDirtImage && !glassDirtImage->defaulted ? glassDirtImage : NULL;
 }
@@ -257,6 +295,11 @@ static struct screenGlow_t {
 	idVec3					color;
 } screenGlows[SCREEN_GLOWS];
 
+/*
+====================
+R_ScreenGlowSlot
+====================
+*/
 static screenGlow_t &R_ScreenGlowSlot( const idUserInterface *gui ) {
 	const uintptr_t key = (uintptr_t)gui;
 	return screenGlows[ ( ( key >> 4 ) ^ ( key >> 12 ) ) & ( SCREEN_GLOWS - 1 ) ];
@@ -264,6 +307,11 @@ static screenGlow_t &R_ScreenGlowSlot( const idUserInterface *gui ) {
 
 static int screenColorAsked = -1000;	// frame in which a light last asked for a screen's colour
 
+/*
+====================
+R_NoteScreenGlow
+====================
+*/
 void R_NoteScreenGlow( const idUserInterface *gui ) {
 	const bool lightsRoom = r_vkScreenGlow.GetFloat() > 0.0f && r_vkGI.GetBool() && r_vkGIMode.GetInteger() > 0;
 	if ( !lightsRoom && tr.frameCount - screenColorAsked > 60 ) {
@@ -274,7 +322,13 @@ void R_NoteScreenGlow( const idUserInterface *gui ) {
 	tr.guiModel->AverageColor( glow.color );
 }
 
-// the colour of an entity's gui surface; false = dark or not known
+/*
+====================
+R_ScreenGlow
+
+	the colour of an entity's gui surface; false = dark or not known
+====================
+*/
 static bool R_ScreenGlow( const renderEntity_t &parms, const idMaterial *shader, idVec3 &color ) {
 	if ( r_vkScreenGlow.GetFloat() <= 0.0f ) {
 		return false;
@@ -292,6 +346,11 @@ static bool R_ScreenGlow( const renderEntity_t &parms, const idMaterial *shader,
 	return true;
 }
 
+/*
+====================
+R_GetScreenColor
+====================
+*/
 static bool R_GetScreenColor( const idUserInterface *gui, idVec3 &color ) {
 	screenColorAsked = tr.frameCount;
 	const screenGlow_t &glow = R_ScreenGlowSlot( gui );
@@ -302,11 +361,21 @@ static bool R_GetScreenColor( const idUserInterface *gui, idVec3 &color ) {
 	return true;
 }
 
+/*
+====================
+R_InitScreenColor
+====================
+*/
 void R_InitScreenColor( void ) {
 	static screenColorService_t service = { R_GetScreenColor };
 	Com_RegisterEngineExtension( SCREEN_COLOR_EXTENSION, SCREEN_COLOR_VERSION, &service );
 }
 
+/*
+====================
+R_ViewHasGlass
+====================
+*/
 static bool R_ViewHasGlass( const viewDef_t *view ) {
 	for ( int i = 0; i < view->numDrawSurfs; i++ ) {
 		if ( R_IsReflectiveGlass( view->drawSurfs[i] ) ) {
@@ -316,8 +385,14 @@ static bool R_ViewHasGlass( const viewDef_t *view ) {
 	return false;
 }
 
-// off screen, or on screen with some of its surfaces culled
-// + for whom the entity is collected
+/*
+====================
+R_AddReflectionEntity
+
+	off screen, or on screen with some of its surfaces culled
+	+ for whom the entity is collected
+====================
+*/
 static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool forGI ) {
 	const renderEntity_t &parms = def->parms;
 	if ( !parms.hModel || parms.weaponDepthHack || parms.modelDepthHack != 0.0f || parms.xrayIndex == 2 ) {
@@ -405,6 +480,11 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 	}
 }
 
+/*
+====================
+R_AddReflectionLight
+====================
+*/
 static void R_AddReflectionLight( idRenderLightLocal *light ) {
 	const idMaterial *lightShader = light->lightShader;
 	if ( !lightShader || lightShader->IsFogLight() || lightShader->IsBlendLight() ) {
@@ -434,12 +514,12 @@ static void R_AddReflectionLight( idRenderLightLocal *light ) {
 }
 
 /*
-==================
+====================
 idRenderWorldLocal::AddGlassReflections
 
-Fills viewDef->reflectionSurfs and reflectionLights when the view shows reflective glass. After the view's own
-surfaces and lights are known.
-==================
+	Fills viewDef->reflectionSurfs and reflectionLights when the view shows reflective glass. After the view's own
+	surfaces and lights are known.
+====================
 */
 void idRenderWorldLocal::AddGlassReflections( void ) {
 	viewDef_t *view = tr.viewDef;

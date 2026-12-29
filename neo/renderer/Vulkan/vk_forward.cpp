@@ -146,6 +146,11 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_Forward_Init
+====================
+*/
 void VK_Forward_Init( void ) {
 	vkf.setDesc = nvrhi::BindingSetDesc();
 	vkf.pipelinesFor = NULL;
@@ -175,6 +180,11 @@ void VK_Forward_Init( void ) {
 	vkf.initialized = vkf.layout && vkf.cb;
 }
 
+/*
+====================
+VK_Forward_Shutdown
+====================
+*/
 void VK_Forward_Shutdown( void ) {
 	vkf.initialized = false;
 	vkf.set = nullptr;
@@ -196,7 +206,13 @@ void VK_Forward_Shutdown( void ) {
 ================================================================================================
 */
 
-// additive, depth tested (less) without depth writes: the old renderer's translucent interaction state
+/*
+====================
+VK_ForwardPipeline
+
+	additive, depth tested (less) without depth writes: the old renderer's translucent interaction state
+====================
+*/
 static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull, int biasIndex, bool packed ) {	// + packed
 	if ( vkf.pipelinesFor != vkr.backFramebuffer.Get() ) {
 		vkf.pipelines.clear();
@@ -216,6 +232,11 @@ static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull,
 	return pipeline;
 }
 
+/*
+====================
+VK_ForwardSet
+====================
+*/
 static nvrhi::IBindingSet *VK_ForwardSet( nvrhi::rt::IAccelStruct *tlas ) {
 	nvrhi::BindingSetDesc desc;
 	desc.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkf.cb ) );
@@ -232,6 +253,11 @@ static nvrhi::IBindingSet *VK_ForwardSet( nvrhi::rt::IAccelStruct *tlas ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_CopyVec4
+====================
+*/
 static void VK_CopyVec4( float dst[4], const idVec4 &v ) {
 	dst[0] = v[0];
 	dst[1] = v[1];
@@ -239,7 +265,13 @@ static void VK_CopyVec4( float dst[4], const idVec4 &v ) {
 	dst[3] = v[3];
 }
 
-// a 2D image as a bindless code; cube and 3D images (not valid here) become the fallback
+/*
+====================
+VK_ForwardTextureCode
+
+	a 2D image as a bindless code; cube and 3D images (not valid here) become the fallback
+====================
+*/
 static uint32_t VK_ForwardTextureCode( idImage *image, idImage *fallback ) {
 	if ( !image ) {
 		image = fallback;
@@ -253,7 +285,13 @@ static uint32_t VK_ForwardTextureCode( idImage *image, idImage *fallback ) {
 	return (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
 }
 
-// RB_ARB2_DrawInteraction for the forward pass: one draw of the surface with one interaction
+/*
+====================
+VK_DrawForwardInteraction
+
+	RB_ARB2_DrawInteraction for the forward pass: one draw of the surface with one interaction
+====================
+*/
 static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindingSet *set ) {
 	if ( vkf.draws >= (int)VK_MAX_FORWARD_DRAWS ) {
 		return;		// the constant buffer ring is exhausted, drop the rest of the frame
@@ -326,7 +364,13 @@ static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindi
 	}
 }
 
-// RB_SubmittInteraction
+/*
+====================
+VK_SubmitInteraction
+
+	RB_SubmittInteraction
+====================
+*/
 static void VK_SubmitInteraction( vkInteraction_t &din, nvrhi::IBindingSet *set ) {
 	if ( !din.bumpImage ) {
 		return;
@@ -348,7 +392,13 @@ static void VK_SubmitInteraction( vkInteraction_t &din, nvrhi::IBindingSet *set 
 	}
 }
 
-// RB_CreateSingleDrawInteractions: every light stage times every bump / diffuse / specular group
+/*
+====================
+VK_SurfaceInteractions
+
+	RB_CreateSingleDrawInteractions: every light stage times every bump / diffuse / specular group
+====================
+*/
 static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *set ) {
 	const idMaterial *surfaceShader = surf->material;
 	const float *surfaceRegs = surf->shaderRegisters;
@@ -449,6 +499,11 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 	}
 }
 
+/*
+====================
+VK_Forward_DrawTranslucentInteractions
+====================
+*/
 void VK_Forward_DrawTranslucentInteractions( const viewDef_t *view ) {
 	if ( !vkf.initialized || !r_vkTranslucentLighting.GetBool() || r_skipInteractions.GetBool() || r_skipTranslucent.GetBool() ) {
 		return;

@@ -77,7 +77,13 @@ struct vkClusterThread_s {
 };
 static vkClusterThread_s vkcThread;
 
-// vertexes on an open edge of the mesh: another surface may continue there, and it knows nothing of this one's levels
+/*
+====================
+VK_ClusterLod_LockBorders
+
+	vertexes on an open edge of the mesh: another surface may continue there, and it knows nothing of this one's levels
+====================
+*/
 static void VK_ClusterLod_LockBorders( const vkClusterJob_t &job, size_t numVerts, std::vector<unsigned char> &locks ) {
 	const size_t stride = VKC_FLOATS * sizeof( float );
 	std::vector<unsigned int> remap( numVerts );
@@ -103,7 +109,13 @@ static void VK_ClusterLod_LockBorders( const vkClusterJob_t &job, size_t numVert
 	}
 }
 
-// must not use common, idStr or the frame memory: it runs on the thread
+/*
+====================
+VK_ClusterLod_Build
+
+	must not use common, idStr or the frame memory: it runs on the thread
+====================
+*/
 static void VK_ClusterLod_Build( vkClusterJob_t &job ) {
 	const size_t numVerts = job.vertexes.size() / VKC_FLOATS;
 	const size_t stride = VKC_FLOATS * sizeof( float );
@@ -170,6 +182,11 @@ static void VK_ClusterLod_Build( vkClusterJob_t &job ) {
 	} );
 }
 
+/*
+====================
+VK_ClusterLod_Thread
+====================
+*/
 static void VK_ClusterLod_Thread( void ) {
 	std::unique_lock<std::mutex> guard( vkcThread.lock );
 	for ( ;; ) {
@@ -192,6 +209,11 @@ static void VK_ClusterLod_Thread( void ) {
 	}
 }
 
+/*
+====================
+VK_ClusterLod_StopThread
+====================
+*/
 static void VK_ClusterLod_StopThread( void ) {
 	{
 		std::lock_guard<std::mutex> guard( vkcThread.lock );
@@ -212,18 +234,38 @@ static void VK_ClusterLod_StopThread( void ) {
 	vkcThread.quit = false;
 }
 
+/*
+====================
+VK_ClusterLod_Init
+====================
+*/
 void VK_ClusterLod_Init( void ) {
 	VK_ClusterLod_StopThread();
 }
 
+/*
+====================
+VK_ClusterLod_Shutdown
+====================
+*/
 void VK_ClusterLod_Shutdown( void ) {
 	VK_ClusterLod_StopThread();
 }
 
+/*
+====================
+VK_ClusterLod_Enabled
+====================
+*/
 bool VK_ClusterLod_Enabled( void ) {
 	return r_vkClusterLod.GetBool();
 }
 
+/*
+====================
+VK_ClusterLod_Wanted
+====================
+*/
 bool VK_ClusterLod_Wanted( const drawSurf_t *surf, int numIndexes ) {
 	if ( !r_vkClusterLod.GetBool() || numIndexes / 3 < r_vkClusterLodMinTriangles.GetInteger() ) {
 		return false;
@@ -232,6 +274,11 @@ bool VK_ClusterLod_Wanted( const drawSurf_t *surf, int numIndexes ) {
 	return surf->space && !surf->space->weaponDepthHack && !surf->space->q4SuppressLOD && surf->material && !surf->material->HasGui();
 }
 
+/*
+====================
+VK_ClusterLod_Request
+====================
+*/
 void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, int numVerts, const uint32_t *indexes, int numIndexes ) {
 	vkClusterJob_t *job = new vkClusterJob_t;
 	job->slot = slot;
@@ -265,8 +312,14 @@ void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, 
 	vkcThread.wake.notify_all();
 }
 
-// the mesh was freed (a level change frees them all): don't spend time on it. One already being worked on is thrown away
-// by VK_Scene_SetClusterLod.
+/*
+====================
+VK_ClusterLod_Cancel
+
+	the mesh was freed (a level change frees them all): don't spend time on it. One already being worked on is thrown away
+	by VK_Scene_SetClusterLod.
+====================
+*/
 void VK_ClusterLod_Cancel( uint32_t ticket ) {
 	if ( !ticket ) {
 		return;
@@ -281,6 +334,11 @@ void VK_ClusterLod_Cancel( uint32_t ticket ) {
 	}
 }
 
+/*
+====================
+VK_ClusterLod_Collect
+====================
+*/
 void VK_ClusterLod_Collect( void ) {
 	std::vector<vkClusterJob_t *> done;
 	{
@@ -312,7 +370,13 @@ void VK_ClusterLod_Collect( void ) {
 	}
 }
 
-// pixels one unit covers at distance 1, over the pixels an error may cover
+/*
+====================
+VK_ClusterLod_ViewScale
+
+	pixels one unit covers at distance 1, over the pixels an error may cover
+====================
+*/
 float VK_ClusterLod_ViewScale( const viewDef_t *view, int renderWidth ) {
 	// projectionMatrix[0] is cot( fov_x / 2 )
 	return fabsf( view->projectionMatrix[0] ) * renderWidth * 0.5f / Max( r_vkClusterLodPixels.GetFloat(), 0.1f );

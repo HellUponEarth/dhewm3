@@ -139,6 +139,11 @@ public:
 
 static idStudioGpuFx *gfx = NULL;
 
+/*
+====================
+idStudioGpuFx::idStudioGpuFx
+====================
+*/
 idStudioGpuFx::idStudioGpuFx( void ) {
 	snapshotTaken = false;
 	monsterSelected = 0;
@@ -151,6 +156,11 @@ idStudioGpuFx::idStudioGpuFx( void ) {
 	loopBurn = true;
 }
 
+/*
+====================
+EnsureGpuFx
+====================
+*/
 static void EnsureGpuFx( void ) {
 	if ( !gfx ) {
 		gfx = new idStudioGpuFx;
@@ -165,6 +175,11 @@ static void EnsureGpuFx( void ) {
 ===============================================================================
 */
 
+/*
+====================
+TakeSnapshot
+====================
+*/
 static void TakeSnapshot( void ) {
 	gfx->snapshotNames.Clear();
 	gfx->snapshotValues.Clear();
@@ -179,8 +194,14 @@ static void TakeSnapshot( void ) {
 	gfx->snapshotTaken = true;
 }
 
-// only cvars that differ are set, so a revert with nothing to
-// undo doesn't mark the config as modified
+/*
+====================
+RevertToSnapshot
+
+	only cvars that differ are set, so a revert with nothing to
+	undo doesn't mark the config as modified
+====================
+*/
 static int RevertToSnapshot( bool report ) {
 	int changed = 0;
 	for ( int i = 0; i < gfx->snapshotNames.Num(); i++ ) {
@@ -196,6 +217,11 @@ static int RevertToSnapshot( bool report ) {
 	return changed;
 }
 
+/*
+====================
+UnkeptChanges
+====================
+*/
 static int UnkeptChanges( void ) {
 	int changed = 0;
 	for ( int i = 0; gfx && gfx->snapshotTaken && i < gfx->snapshotNames.Num(); i++ ) {
@@ -207,7 +233,13 @@ static int UnkeptChanges( void ) {
 	return changed;
 }
 
-// leaving Studio: trial values go back to the kept ones, and the next visit to the page starts afresh
+/*
+====================
+DiscardUnkept
+
+	leaving Studio: trial values go back to the kept ones, and the next visit to the page starts afresh
+====================
+*/
 static int DiscardUnkept( void ) {
 	if ( !gfx || !gfx->snapshotTaken ) {
 		return 0;
@@ -220,6 +252,11 @@ static int DiscardUnkept( void ) {
 	return changed;
 }
 
+/*
+====================
+ResetToDefaults
+====================
+*/
 static void ResetToDefaults( void ) {
 	// "reset" is the cvar system's own command: it knows each cvar's default
 	for ( int i = 0; i < GPUFX_NUM_EMBERS + GPUFX_NUM_SPARKS; i++ ) {
@@ -231,6 +268,11 @@ static void ResetToDefaults( void ) {
 	Studio_Message( false, "GPU embers and sparks: renderer defaults" );
 }
 
+/*
+====================
+ExportCfg
+====================
+*/
 static void ExportCfg( void ) {
 	const char *fileName = studio_gpuFxFile.GetString();
 	idFile *f = fileSystem->OpenFileWrite( fileName );
@@ -250,7 +292,13 @@ static void ExportCfg( void ) {
 	Studio_Message( false, "wrote %s", fileName );
 }
 
-// one control; returns false when the cvar doesn't exist (the control is then hidden)
+/*
+====================
+DrawCvar
+
+	one control; returns false when the cvar doesn't exist (the control is then hidden)
+====================
+*/
 static bool DrawCvar( const gpuFxCvar_t &c ) {
 	idCVar *cv = cvarSystem->Find( c.name );
 	if ( !cv ) {
@@ -294,6 +342,11 @@ static bool DrawCvar( const gpuFxCvar_t &c ) {
 	return true;
 }
 
+/*
+====================
+DrawCvarGroup
+====================
+*/
 static int DrawCvarGroup( const gpuFxCvar_t *list, int count ) {
 	int shown = 0;
 	for ( int i = 0; i < count; i++ ) {
@@ -312,6 +365,11 @@ static int DrawCvarGroup( const gpuFxCvar_t *list, int count ) {
 ===============================================================================
 */
 
+/*
+====================
+FreeTest
+====================
+*/
 static void FreeTest( gpuFxTest_t &t ) {
 	if ( t.handle >= 0 && gfx->world ) {
 		gfx->world->FreeEntityDef( t.handle );
@@ -324,6 +382,11 @@ static void FreeTest( gpuFxTest_t &t ) {
 	memset( &t.rent, 0, sizeof( t.rent ) );
 }
 
+/*
+====================
+FreeTests
+====================
+*/
 static void FreeTests( void ) {
 	if ( !gfx ) {
 		return;
@@ -333,8 +396,14 @@ static void FreeTests( void ) {
 	gfx->world = NULL;
 }
 
-// names only for the monsters (parsing every entityDef would precache their media); the particle decls
-// are parsed to find the stages the renderer turns into GPU sparks (cycles 0, standard path, a spark material)
+/*
+====================
+BuildLists
+
+	names only for the monsters (parsing every entityDef would precache their media); the particle decls
+	are parsed to find the stages the renderer turns into GPU sparks (cycles 0, standard path, a spark material)
+====================
+*/
 static void BuildLists( void ) {
 	gfx->listsBuilt = true;
 	gfx->monsterClasses.Clear();
@@ -372,6 +441,11 @@ static void BuildLists( void ) {
 	gfx->sparkSelected = 0;
 }
 
+/*
+====================
+SameWorld
+====================
+*/
 static bool SameWorld( void ) {
 	idRenderWorld *world = Studio_SceneWorld();
 	if ( !world ) {
@@ -384,6 +458,11 @@ static bool SameWorld( void ) {
 	return true;
 }
 
+/*
+====================
+PlaceBurningMonster
+====================
+*/
 static void PlaceBurningMonster( const char *classname ) {
 	if ( !gameEdit || !SameWorld() ) {
 		return;
@@ -425,6 +504,11 @@ static void PlaceBurningMonster( const char *classname ) {
 	Studio_Message( false, "burning %s in front of the camera", classname );
 }
 
+/*
+====================
+PlaceSparkEmitter
+====================
+*/
 static void PlaceSparkEmitter( const char *particle ) {
 	if ( !SameWorld() ) {
 		return;
@@ -458,7 +542,13 @@ static void PlaceSparkEmitter( const char *particle ) {
 	Studio_Message( false, "spark emitter %s in front of the camera", particle );
 }
 
-// keeps the test monster burning: it is lit again once its embers have died out
+/*
+====================
+UpdateTests
+
+	keeps the test monster burning: it is lit again once its embers have died out
+====================
+*/
 static void UpdateTests( void ) {
 	if ( !gfx || !gfx->world ) {
 		return;
@@ -490,6 +580,11 @@ static void UpdateTests( void ) {
 ===============================================================================
 */
 
+/*
+====================
+DrawTests
+====================
+*/
 static void DrawTests( void ) {
 	if ( !gfx->listsBuilt ) {
 		if ( ImGui::Button( "Find test monsters and spark effects" ) ) {
@@ -563,6 +658,11 @@ static void DrawTests( void ) {
 	ImGui::TextDisabled( "Test effects show in the 3D view (Vulkan with ray tracing) and aren't saved with the map." );
 }
 
+/*
+====================
+StudioGpuFx_DrawPage
+====================
+*/
 void StudioGpuFx_DrawPage( void ) {
 	EnsureGpuFx();
 	if ( !gfx->snapshotTaken ) {
@@ -627,15 +727,30 @@ void StudioGpuFx_DrawPage( void ) {
 	ImGui::EndChild();
 }
 
+/*
+====================
+StudioGpuFx_Frame
+====================
+*/
 void StudioGpuFx_Frame( void ) {
 	UpdateTests();
 }
 
+/*
+====================
+StudioGpuFx_Release
+====================
+*/
 void StudioGpuFx_Release( void ) {
 	FreeTests();
 	DiscardUnkept();	// the next frame writes the config back
 }
 
+/*
+====================
+StudioGpuFx_Shutdown
+====================
+*/
 void StudioGpuFx_Shutdown( void ) {
 	FreeTests();
 	// when the program quits, the last frame has already written

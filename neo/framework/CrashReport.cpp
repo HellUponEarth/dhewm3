@@ -43,6 +43,12 @@ static idCVar com_crashReportDialog( "com_crashReportDialog", "1", CVAR_SYSTEM |
 	"show where the report was saved after a crash" );
 
 static crashShared_t *	crs = NULL;			// never goes away again once set: other threads use it
+
+/*
+====================
+CrashReport_Active
+====================
+*/
 static inline bool CrashReport_Active( void ) {
 	return crs != NULL && crs->enabled;
 }
@@ -54,6 +60,11 @@ static bool				crsLogDirty = false;
 static unsigned int		crsLastFlush = 0;
 static unsigned int		crsLastSettings = 0;
 
+/*
+====================
+CrashReport_f
+====================
+*/
 static void CrashReport_f( const idCmdArgs &args ) {
 	if ( !CrashReport_Active() ) {
 		common->Printf( "crash reports are off or not supported on this system\n" );
@@ -69,6 +80,11 @@ static void CrashReport_f( const idCmdArgs &args ) {
 	crsFrameValid = false;		// not a hitch of the game
 }
 
+/*
+====================
+CrashReport_Settings
+====================
+*/
 static void CrashReport_Settings( void ) {
 	crs->dialog = com_crashReportDialog.GetBool();
 	crs->keep = com_crashReportKeep.GetInteger();
@@ -92,6 +108,11 @@ static void CrashReport_Settings( void ) {
 	idStr::Copynz( crs->notes, notes.c_str(), sizeof( crs->notes ) );
 }
 
+/*
+====================
+CrashReport_Init
+====================
+*/
 void CrashReport_Init( void ) {
 	cmdSystem->AddCommand( "crashReport", CrashReport_f, CMD_FL_SYSTEM,
 		"writes a report of the running game (picture, log, hardware, background apps), with an optional note" );
@@ -113,10 +134,20 @@ void CrashReport_Init( void ) {
 	static __thread crashThread_t *				crsThread = NULL;
 #endif
 
+/*
+====================
+CrashReport_InitThread
+====================
+*/
 void CrashReport_InitThread( const char *name ) {
 	crsThread = Sys_CrashInitThread( name );
 }
 
+/*
+====================
+CrashReport_Note
+====================
+*/
 unsigned long long CrashReport_Note( crashNote_t note, unsigned long long name ) {
 	if ( !crsThread ) {
 		return 0;
@@ -126,12 +157,22 @@ unsigned long long CrashReport_Note( crashNote_t note, unsigned long long name )
 	return old;
 }
 
+/*
+====================
+CrashReport_Heartbeat
+====================
+*/
 void CrashReport_Heartbeat( void ) {
 	if ( CrashReport_Active() && crs->heartbeat ) {
 		crs->heartbeat = Sys_CrashTime() | 1;	// 0 means not watched
 	}
 }
 
+/*
+====================
+CrashReport_StopWatching
+====================
+*/
 void CrashReport_StopWatching( void ) {
 	if ( crs ) {
 		crs->heartbeat = 0;
@@ -144,6 +185,11 @@ static double		crsPhaseStart = 0.0;
 static const char *	crsLongestPhase = "starting";
 static double		crsLongestMsec = 0.0;
 
+/*
+====================
+CrashReport_Phase
+====================
+*/
 const char *CrashReport_Phase( const char *phase ) {
 	const char *old = crsPhase;
 	crsPhase = phase;
@@ -159,6 +205,11 @@ const char *CrashReport_Phase( const char *phase ) {
 	return old;
 }
 
+/*
+====================
+CrashReport_Frame
+====================
+*/
 void CrashReport_Frame( void ) {
 	if ( !CrashReport_Active() ) {
 		return;
@@ -203,10 +254,20 @@ void CrashReport_Frame( void ) {
 
 static bool crsSkipLog = false;
 
+/*
+====================
+CrashReport_SkipLog
+====================
+*/
 void CrashReport_SkipLog( bool skip ) {
 	crsSkipLog = skip;
 }
 
+/*
+====================
+CrashReport_Log
+====================
+*/
 void CrashReport_Log( const char *text ) {
 	if ( crsSkipLog && Sys_IsMainThread() ) {
 		return;
@@ -229,23 +290,43 @@ void CrashReport_Log( const char *text ) {
 	crsLogDirty = true;
 }
 
+/*
+====================
+CrashReport_Recent
+====================
+*/
 static void CrashReport_Recent( char list[][128], volatile int *count, const char *text ) {
 	const unsigned int slot = (unsigned int)ATOMIC_ADD( (idAtomicInt_t *)count, 1 ) % CRASH_NUM_RECENT;
 	idStr::Copynz( list[slot], text, 128 );
 }
 
+/*
+====================
+CrashReport_File
+====================
+*/
 void CrashReport_File( const char *name ) {
 	if ( CrashReport_Active() && name ) {
 		CrashReport_Recent( crs->files, &crs->fileCount, name );
 	}
 }
 
+/*
+====================
+CrashReport_Command
+====================
+*/
 void CrashReport_Command( const char *text ) {
 	if ( CrashReport_Active() && text ) {
 		CrashReport_Recent( crs->commands, &crs->commandCount, text );
 	}
 }
 
+/*
+====================
+CrashReport_Map
+====================
+*/
 void CrashReport_Map( const char *name, bool loading ) {
 	if ( !crs ) {
 		return;
@@ -257,6 +338,11 @@ void CrashReport_Map( const char *name, bool loading ) {
 	CrashReport_Heartbeat();
 }
 
+/*
+====================
+CrashReport_View
+====================
+*/
 void CrashReport_View( const float origin[3], const float forward[3] ) {
 	if ( crs ) {
 		memcpy( crs->viewOrigin, origin, sizeof( crs->viewOrigin ) );
@@ -264,6 +350,11 @@ void CrashReport_View( const float origin[3], const float forward[3] ) {
 	}
 }
 
+/*
+====================
+CrashReport_Fatal
+====================
+*/
 void CrashReport_Fatal( const char *message ) {
 	// also before CrashReport_Init(), a renderer that doesn't start is worth a report
 	if ( Sys_CrashShared() ) {
@@ -271,6 +362,11 @@ void CrashReport_Fatal( const char *message ) {
 	}
 }
 
+/*
+====================
+CrashReport_GpuDevice
+====================
+*/
 void CrashReport_GpuDevice( const char *name, const char *driver ) {
 	crashShared_t *s = Sys_CrashShared();
 	if ( s ) {
@@ -279,6 +375,11 @@ void CrashReport_GpuDevice( const char *name, const char *driver ) {
 	}
 }
 
+/*
+====================
+CrashReport_GpuState
+====================
+*/
 void CrashReport_GpuState( float frameMs, float renderScale, int usedMB, int budgetMB, int width, int height, bool fullscreen ) {
 	if ( crs ) {
 		crs->gpuFrameMs = frameMs;
@@ -291,12 +392,22 @@ void CrashReport_GpuState( float frameMs, float renderScale, int usedMB, int bud
 	}
 }
 
+/*
+====================
+CrashReport_GpuNote
+====================
+*/
 void CrashReport_GpuNote( const char *text ) {
 	if ( crs ) {
 		idStr::Append( crs->gpuNotes, sizeof( crs->gpuNotes ), text );
 	}
 }
 
+/*
+====================
+CrashReport_WantsShot
+====================
+*/
 bool CrashReport_WantsShot( void ) {
 	const int perSecond = com_crashReportShots.GetInteger();
 	if ( !CrashReport_Active() || perSecond <= 0 ) {
@@ -310,6 +421,11 @@ bool CrashReport_WantsShot( void ) {
 	return true;
 }
 
+/*
+====================
+CrashReport_Shot
+====================
+*/
 void CrashReport_Shot( const unsigned char *rgba, int rowPitch, int width, int height ) {
 	if ( !CrashReport_Active() || width <= 0 || height <= 0 || width > CRASH_SHOT_WIDTH || height > CRASH_SHOT_HEIGHT ) {
 		return;

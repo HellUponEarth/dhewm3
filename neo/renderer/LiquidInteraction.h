@@ -39,12 +39,22 @@ const int LIQUID_PACK_POS_STEPS		= 2047;	// 11 bits per axis
 const int LIQUID_PACK_RADIUS_STEPS	= 1023;	// radius in [0, 1] grid space, 10 bits
 const float LIQUID_PACK_MAX_DEPTH	= 4095.0f;	// depth in world units, 12 bits
 
+/*
+====================
+Liquid_PackPosition
+====================
+*/
 ID_INLINE float Liquid_PackPosition( float u, float v ) {
 	int qu = (int)( idMath::ClampFloat( 0.0f, 1.0f, u ) * LIQUID_PACK_POS_STEPS + 0.5f );
 	int qv = (int)( idMath::ClampFloat( 0.0f, 1.0f, v ) * LIQUID_PACK_POS_STEPS + 0.5f );
 	return (float)( qu * ( LIQUID_PACK_POS_STEPS + 1 ) + qv + 1 );
 }
 
+/*
+====================
+Liquid_UnpackPosition
+====================
+*/
 ID_INLINE bool Liquid_UnpackPosition( float packed, float &u, float &v ) {
 	int p = (int)packed - 1;
 	if ( p < 0 || p >= ( LIQUID_PACK_POS_STEPS + 1 ) * ( LIQUID_PACK_POS_STEPS + 1 ) ) {
@@ -55,12 +65,22 @@ ID_INLINE bool Liquid_UnpackPosition( float packed, float &u, float &v ) {
 	return true;
 }
 
+/*
+====================
+Liquid_PackShape
+====================
+*/
 ID_INLINE float Liquid_PackShape( float radius, float depth ) {
 	int qr = (int)( idMath::ClampFloat( 0.0f, 1.0f, radius ) * LIQUID_PACK_RADIUS_STEPS + 0.5f );
 	int qd = (int)( idMath::ClampFloat( 0.0f, LIQUID_PACK_MAX_DEPTH, depth ) + 0.5f );
 	return (float)( qd * ( LIQUID_PACK_RADIUS_STEPS + 1 ) + qr );
 }
 
+/*
+====================
+Liquid_UnpackShape
+====================
+*/
 ID_INLINE void Liquid_UnpackShape( float packed, float &radius, float &depth ) {
 	int p = (int)packed;
 	if ( p < 0 ) {

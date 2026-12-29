@@ -67,9 +67,9 @@ static struct {
 } vksss;
 
 /*
-==================
+====================
 VK_SSS_SampleCount
-==================
+====================
 */
 static int VK_SSS_SampleCount( void ) {
 	static const int counts[4] = { 7, 11, 17, 25 };
@@ -77,16 +77,16 @@ static int VK_SSS_SampleCount( void ) {
 }
 
 /*
-==================
+====================
 VK_SSS_BuildKernel
 
-1D kernel of the skin diffusion profile as a sum of six gaussians (variances in mm^2 and RGB weights from
-d'Eon and Luebke, GPU Gems 3 chapter 14), the same as the OpenGL version's. The offsets cover three
-standard deviations of the widest gaussian and are spaced quadratically, so most samples sit near the
-center where the profile changes fastest. Each sample's weight is the profile times the interval it stands
-for, normalized per channel so the kernel keeps the energy. Stored center first, offsets in -1..1 of
-r_sssWidth.
-==================
+	1D kernel of the skin diffusion profile as a sum of six gaussians (variances in mm^2 and RGB weights from
+	d'Eon and Luebke, GPU Gems 3 chapter 14), the same as the OpenGL version's. The offsets cover three
+	standard deviations of the widest gaussian and are spaced quadratically, so most samples sit near the
+	center where the profile changes fastest. Each sample's weight is the profile times the interval it stands
+	for, normalized per channel so the kernel keeps the energy. Stored center first, offsets in -1..1 of
+	r_sssWidth.
+====================
 */
 static void VK_SSS_BuildKernel( int samples ) {
 	static const float variance[6] = { 0.0064f, 0.0484f, 0.187f, 0.567f, 1.99f, 7.41f };
@@ -149,6 +149,11 @@ static void VK_SSS_BuildKernel( int samples ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_SSS_FillSet
+====================
+*/
 static void VK_SSS_FillSet( nvrhi::BindingSetDesc &d, nvrhi::ITexture *src, nvrhi::ITexture *dst ) {
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vksss.constants ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, src ) );
@@ -159,6 +164,11 @@ static void VK_SSS_FillSet( nvrhi::BindingSetDesc &d, nvrhi::ITexture *src, nvrh
 	d.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkSSSPush_t ) ) );
 }
 
+/*
+====================
+VK_SSS_Init
+====================
+*/
 void VK_SSS_Init( void ) {
 	memset( vksss.setKey, 0, sizeof( vksss.setKey ) );
 	vksss.kernelSamples = 0;
@@ -184,6 +194,11 @@ void VK_SSS_Init( void ) {
 	}
 }
 
+/*
+====================
+VK_SSS_Shutdown
+====================
+*/
 void VK_SSS_Shutdown( void ) {
 	vksss.initialized = false;
 	vksss.sets[0] = vksss.sets[1] = nullptr;
@@ -203,6 +218,11 @@ void VK_SSS_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_SSSPass
+====================
+*/
 static void VK_SSSPass( nvrhi::ICommandList *cmd, void *data ) {
 	const bool horizontal = data == NULL;
 	if ( horizontal ) {
@@ -218,12 +238,12 @@ static void VK_SSSPass( nvrhi::ICommandList *cmd, void *data ) {
 }
 
 /*
-==================
+====================
 VK_SSS_AddPasses
 
-After the lit image of the main view is complete (deferred lighting or the path tracer), before the
-reflections are added. Returns the last pass, -1 when scattering is off.
-==================
+	After the lit image of the main view is complete (deferred lighting or the path tracer), before the
+	reflections are added. Returns the last pass, -1 when scattering is off.
+====================
 */
 int VK_SSS_AddPasses( const viewDef_t *view, nvrhi::ITexture *litImage, int renderWidth, int renderHeight ) {
 	if ( !vksss.initialized || !r_sss.GetBool() || !VK_Backend_IsHistoryView() || !litImage ) {

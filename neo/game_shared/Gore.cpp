@@ -62,7 +62,13 @@ static const float	TRAIL_PIECE		= 7.0f;		// longest straight piece
 
 idGoreManager	goreManager;
 
-// lit and wet; older gore packs only have the unlit ones
+/*
+====================
+GoreDecalMaterial
+
+	lit and wet; older gore packs only have the unlit ones
+====================
+*/
 static const idMaterial *GoreDecalMaterial( const char *name, bloodKind_t kind ) {
 	if ( kind == BLOOD_GREEN ) {
 		return declManager->FindMaterial( va( "d3remaster/gore/green/%s", name ), false );
@@ -71,12 +77,24 @@ static const idMaterial *GoreDecalMaterial( const char *name, bloodKind_t kind )
 	return wet ? wet : declManager->FindMaterial( va( "d3remaster/gore/%s", name ), false );
 }
 
-// decals projected per frame: each one costs CPU time
+/*
+====================
+MaxDecals
+
+	decals projected per frame: each one costs CPU time
+====================
+*/
 static int MaxDecals( void ) {
 	return 64 << ( idMath::ClampInt( 1, 3, g_gore.GetInteger() ) - 1 );
 }
 
-// direction of gravity (maps can change it)
+/*
+====================
+GoreGravityDir
+
+	direction of gravity (maps can change it)
+====================
+*/
 static idVec3 GoreGravityDir( void ) {
 	idVec3 g = gameLocal.GetGravity();
 	if ( g.Normalize() < 0.001f ) {
@@ -85,6 +103,11 @@ static idVec3 GoreGravityDir( void ) {
 	return g;
 }
 
+/*
+====================
+idGoreManager::idGoreManager
+====================
+*/
 idGoreManager::idGoreManager( void ) {
 	rnd.SetSeed( 0x60e5eed );
 	decalsThisFrame = 0;
@@ -92,10 +115,20 @@ idGoreManager::idGoreManager( void ) {
 	lastEntryTime = -1;
 }
 
+/*
+====================
+idGoreManager::Enabled
+====================
+*/
 bool idGoreManager::Enabled( void ) {
 	return g_gore.GetInteger() > 0 && g_bloodEffects.GetBool();
 }
 
+/*
+====================
+idGoreManager::Clear
+====================
+*/
 void idGoreManager::Clear( void ) {
 	runs.Clear();
 	trails.Clear();
@@ -104,12 +137,12 @@ void idGoreManager::Clear( void ) {
 }
 
 /*
-================
+====================
 idGoreManager::Precache
 
-The first stain of each kind loaded its pictures in the middle of the fight, and the game waits for the render thread
-before it touches an image. A list of its own, because the names are put together where the blood lands.
-================
+	The first stain of each kind loaded its pictures in the middle of the fight, and the game waits for the render thread
+	before it touches an image. A list of its own, because the names are put together where the blood lands.
+====================
 */
 void idGoreManager::Precache( void ) const {
 	if ( !Enabled() || gameLocal.isMultiplayer ) {
@@ -127,15 +160,30 @@ void idGoreManager::Precache( void ) const {
 	}
 }
 
+/*
+====================
+idGoreManager::Amount
+====================
+*/
 float idGoreManager::Amount( void ) const {
 	return (float)( 1 << ( idMath::ClampInt( 1, 5, g_gore.GetInteger() ) - 1 ) );
 }
 
+/*
+====================
+idGoreManager::IsBlood
+====================
+*/
 bool idGoreManager::IsBlood( const char *splatName ) {
 	return idStr::FindText( splatName, "d3remaster/gore/", false ) == 0 || idStr::FindText( splatName, "splat", false ) >= 0 ||
 		idStr::FindText( splatName, "blood", false ) >= 0;
 }
 
+/*
+====================
+idGoreManager::BloodOfArgs
+====================
+*/
 bloodKind_t idGoreManager::BloodOfArgs( const idDict &args ) {
 	// Levels have their own versions of the monsters (caverns_vagary1) with the same script object.
 	static const struct {
@@ -163,6 +211,11 @@ bloodKind_t idGoreManager::BloodOfArgs( const idDict &args ) {
 	return BLOOD_RED;
 }
 
+/*
+====================
+idGoreManager::BloodOf
+====================
+*/
 bloodKind_t idGoreManager::BloodOf( const idEntity *ent ) {
 	if ( ent && ent->IsType( idAFAttachment::Type ) && static_cast<const idAFAttachment *>( ent )->GetBody() ) {
 		ent = static_cast<const idAFAttachment *>( ent )->GetBody();	// a head bleeds like its body
@@ -170,6 +223,11 @@ bloodKind_t idGoreManager::BloodOf( const idEntity *ent ) {
 	return ent ? BloodOfArgs( ent->spawnArgs ) : BLOOD_RED;
 }
 
+/*
+====================
+idGoreManager::SetBlood
+====================
+*/
 void idGoreManager::SetBlood( idDict &args, bloodKind_t kind ) {
 	if ( kind != BLOOD_RED ) {
 		args.Set( "blood_kind", kind == BLOOD_GREEN ? "green" : "none" );
@@ -177,12 +235,12 @@ void idGoreManager::SetBlood( idDict &args, bloodKind_t kind ) {
 }
 
 /*
-================
+====================
 idGoreManager::CeilingReachSpeed
 
-Launch speed that carries a drop from origin up to the ceiling above it (minSpeed when there is
-no ceiling within CEILING_RANGE).
-================
+	Launch speed that carries a drop from origin up to the ceiling above it (minSpeed when there is
+	no ceiling within CEILING_RANGE).
+====================
 */
 float idGoreManager::CeilingReachSpeed( const idVec3 &origin, float minSpeed ) {
 	const idVec3 up = -GoreGravityDir();
@@ -197,13 +255,13 @@ float idGoreManager::CeilingReachSpeed( const idVec3 &origin, float minSpeed ) {
 }
 
 /*
-================
+====================
 idGoreManager::WoundHit
 
-A shot that goes through the body takes the blood along: it spurts out of the far side, the way the shot went. Where the
-shot went in the cloth is only soaked and some drops run down. What doesn't go through, like a fist, makes the blood come
-out where it hit.
-================
+	A shot that goes through the body takes the blood along: it spurts out of the far side, the way the shot went. Where the
+	shot went in the cloth is only soaked and some drops run down. What doesn't go through, like a fist, makes the blood come
+	out where it hit.
+====================
 */
 void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir, const idDict *damageDef ) {
 	if ( !Enabled() || !ent ) {
@@ -272,11 +330,11 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 }
 
 /*
-================
+====================
 idGoreManager::GibBurst
 
-The body's blood goes in all directions at once, biased up and along the blow.
-================
+	The body's blood goes in all directions at once, biased up and along the blow.
+====================
 */
 void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &damageDef ) {
 	if ( !Enabled() || !ent ) {
@@ -302,6 +360,11 @@ void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &da
 	bloodFluid.Burst( ent, center, up, 0.3f, CeilingReachSpeed( center, speed ), 8.0f, true );
 }
 
+/*
+====================
+idGoreManager::AddTrail
+====================
+*/
 void idGoreManager::AddTrail( idEntity *ent, float seconds ) {
 	if ( !Enabled() || !ent ) {
 		return;
@@ -317,6 +380,11 @@ void idGoreManager::AddTrail( idEntity *ent, float seconds ) {
 	bloodFluid.AddWound( wound );
 }
 
+/*
+====================
+idGoreManager::GutSpill
+====================
+*/
 void idGoreManager::GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir ) {
 	if ( !Enabled() || !ent ) {
 		return;
@@ -340,12 +408,12 @@ void idGoreManager::GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const 
 }
 
 /*
-================
+====================
 idGoreManager::FluidStain
 
-A place 3D blood flowed over: pools on the floor, soaked stains on the ceiling, drops everywhere else. They join
-where they overlap.
-================
+	A place 3D blood flowed over: pools on the floor, soaked stains on the ceiling, drops everywhere else. They join
+	where they overlap.
+====================
 */
 void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float size, bloodKind_t kind ) {
 	if ( !g_decals.GetBool() || decalsThisFrame >= MaxDecals() ) {
@@ -374,12 +442,12 @@ void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float s
 }
 
 /*
-================
+====================
 idGoreManager::FluidBodyStain
 
-Blood running down the side of a body, as overlays on its animated model, so the streak moves with it. Kept in the
-model's space so it can still grow once the body has moved.
-================
+	Blood running down the side of a body, as overlays on its animated model, so the streak moves with it. Kept in the
+	model's space so it can still grow once the body has moved.
+====================
 */
 void idGoreManager::FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir, bloodKind_t kind ) {
 	const renderEntity_t *re = ent ? ent->GetRenderEntity() : NULL;
@@ -402,12 +470,12 @@ void idGoreManager::FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVe
 }
 
 /*
-================
+====================
 idGoreManager::BodyRunOverlay
 
-The picture of a streak projected onto the model: s across the streak, t from its top (0) down the body
-(1), along the world's down direction as seen from the shot.
-================
+	The picture of a streak projected onto the model: s across the streak, t from its top (0) down the body
+	(1), along the world's down direction as seen from the shot.
+====================
 */
 bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length, bloodKind_t kind ) {
 	const idMaterial *material = GoreDecalMaterial( "wallrun", kind );
@@ -440,6 +508,11 @@ bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const
 	return true;
 }
 
+/*
+====================
+idGoreManager::ThinkRuns
+====================
+*/
 void idGoreManager::ThinkRuns( void ) {
 	for ( int i = runs.Num() - 1; i >= 0; i-- ) {
 		goreRun_t &run = runs[i];
@@ -458,11 +531,11 @@ void idGoreManager::ThinkRuns( void ) {
 }
 
 /*
-================
+====================
 SkinStain
 
-One stain on the skin at a point. down: the long side of it, in world space like the rest
-================
+	One stain on the skin at a point. down: the long side of it, in world space like the rest
+====================
 */
 static void SkinStain( idEntity *ent, const idMaterial *material, const idVec3 &point, const idVec3 &normal, const idVec3 &down, float width, float length, int joint, int shape, int id ) {
 	const renderEntity_t *re = ent->GetRenderEntity();
@@ -484,7 +557,13 @@ static void SkinStain( idEntity *ent, const idMaterial *material, const idVec3 &
 	ent->UpdateVisuals();
 }
 
-// where a line meets the skin of an animated model
+/*
+====================
+SkinTrace
+
+	where a line meets the skin of an animated model
+====================
+*/
 static bool SkinTrace( idEntity *ent, const idVec3 &from, const idVec3 &to, modelTrace_t &tr ) {
 	const renderEntity_t *re = ent->GetRenderEntity();
 	return ent->GetModelDefHandle() >= 0 && re->hModel && re->joints && re->hModel->IsDynamicModel() == DM_CACHED &&
@@ -492,11 +571,11 @@ static bool SkinTrace( idEntity *ent, const idVec3 &from, const idVec3 &to, mode
 }
 
 /*
-================
+====================
 idGoreManager::AddBodyTrail
 
-Blood starts to run where the line from..to meets the skin
-================
+	Blood starts to run where the line from..to meets the skin
+====================
 */
 bool idGoreManager::AddBodyTrail( idEntity *ent, const idVec3 &from, const idVec3 &to, float width, float length, int delay, bloodKind_t kind ) {
 	int onBody = 0;
@@ -527,9 +606,9 @@ bool idGoreManager::AddBodyTrail( idEntity *ent, const idVec3 &from, const idVec
 }
 
 /*
-================
+====================
 idGoreManager::BodyBlood
-================
+====================
 */
 void idGoreManager::BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3 &out, float flow, bloodKind_t kind ) {
 	const float amount = g_bodyBlood.GetFloat();
@@ -555,11 +634,11 @@ void idGoreManager::BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3
 }
 
 /*
-================
+====================
 idGoreManager::StepTrail
 
-Returns false when the blood has come to its end
-================
+	Returns false when the blood has come to its end
+====================
 */
 bool idGoreManager::StepTrail( goreTrail_t &trail ) {
 	idEntity *ent = trail.ent.GetEntity();
@@ -637,9 +716,9 @@ bool idGoreManager::StepTrail( goreTrail_t &trail ) {
 }
 
 /*
-================
+====================
 idGoreManager::ThinkTrails
-================
+====================
 */
 void idGoreManager::ThinkTrails( void ) {
 	int steps = 0;
@@ -655,9 +734,9 @@ void idGoreManager::ThinkTrails( void ) {
 }
 
 /*
-================
+====================
 idGoreManager::Think
-================
+====================
 */
 void idGoreManager::Think( void ) {
 	if ( !Enabled() ) {

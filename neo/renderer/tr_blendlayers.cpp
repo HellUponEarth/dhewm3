@@ -98,11 +98,11 @@ Paint volume files
 */
 
 /*
-==================
+====================
 R_BlendLayers_FileForMap
 
-maps/foo.map, maps/foo or maps/foo.proc -> maps/foo.blendpaint
-==================
+	maps/foo.map, maps/foo or maps/foo.proc -> maps/foo.blendpaint
+====================
 */
 idStr R_BlendLayers_FileForMap( const char *mapName ) {
 	idStr name = mapName;
@@ -112,6 +112,11 @@ idStr R_BlendLayers_FileForMap( const char *mapName ) {
 	return name;
 }
 
+/*
+====================
+R_BlendLayers_VolumeIsValid
+====================
+*/
 bool R_BlendLayers_VolumeIsValid( const blendPaintVolume_t &vol ) {
 	for ( int i = 0; i < 3; i++ ) {
 		if ( vol.size[i] < 1 || vol.size[i] > BLEND_PAINT_MAX_CELLS ) {
@@ -125,12 +130,12 @@ bool R_BlendLayers_VolumeIsValid( const blendPaintVolume_t &vol ) {
 }
 
 /*
-==================
+====================
 R_BlendLayers_ReadFile
 
-"BLPV", version, bounds (6 floats), size (3 ints), compressed length, zlib (miniz) data of the
-RGBA8 cells, x fastest. All little endian.
-==================
+	"BLPV", version, bounds (6 floats), size (3 ints), compressed length, zlib (miniz) data of the
+	RGBA8 cells, x fastest. All little endian.
+====================
 */
 bool R_BlendLayers_ReadFile( const char *fileName, blendPaintVolume_t &vol ) {
 	vol.texels.Clear();
@@ -177,6 +182,11 @@ bool R_BlendLayers_ReadFile( const char *fileName, blendPaintVolume_t &vol ) {
 	return ok;
 }
 
+/*
+====================
+R_BlendLayers_WriteFile
+====================
+*/
 bool R_BlendLayers_WriteFile( const char *fileName, const blendPaintVolume_t &vol, const char *basePath ) {
 	if ( !R_BlendLayers_VolumeIsValid( vol ) ) {
 		return false;
@@ -216,18 +226,23 @@ The volume the renderer draws with
 =================================================================================
 */
 
+/*
+====================
+BL_MarkAll
+====================
+*/
 static void BL_MarkAll( void ) {
 	bl.uploadAll = true;
 	bl.dirty = true;
 }
 
 /*
-==================
+====================
 R_BlendLayers_SetVolume
 
-Copies a whole volume (NULL or an empty / invalid one = no painting). Called by the editor; map
-loads go through R_BlendLayers_LoadMapVolume().
-==================
+	Copies a whole volume (NULL or an empty / invalid one = no painting). Called by the editor; map
+	loads go through R_BlendLayers_LoadMapVolume().
+====================
 */
 void R_BlendLayers_SetVolume( const blendPaintVolume_t *vol ) {
 	bl.volumeMap.Clear();
@@ -243,12 +258,12 @@ void R_BlendLayers_SetVolume( const blendPaintVolume_t *vol ) {
 }
 
 /*
-==================
+====================
 R_BlendLayers_UpdateVolume
 
-Copies the cells mins .. maxs (inclusive) of a volume with the same bounds and size as the current
-one, for painting strokes. A different volume is copied whole.
-==================
+	Copies the cells mins .. maxs (inclusive) of a volume with the same bounds and size as the current
+	one, for painting strokes. A different volume is copied whole.
+====================
 */
 void R_BlendLayers_UpdateVolume( const blendPaintVolume_t &vol, const int mins[3], const int maxs[3] ) {
 	if ( !bl.hasVolume || vol.size[0] != bl.volume.size[0] || vol.size[1] != bl.volume.size[1]
@@ -287,12 +302,12 @@ void R_BlendLayers_UpdateVolume( const blendPaintVolume_t &vol, const int mins[3
 }
 
 /*
-==================
+====================
 R_BlendLayers_LoadMapVolume
 
-Called by idRenderWorldLocal::InitFromMap() for every map load, also when the map itself is
-retained, so a volume saved by the editor since is picked up.
-==================
+	Called by idRenderWorldLocal::InitFromMap() for every map load, also when the map itself is
+	retained, so a volume saved by the editor since is picked up.
+====================
 */
 void R_BlendLayers_LoadMapVolume( const char *mapName ) {
 	bl.generation++;
@@ -317,12 +332,12 @@ void R_BlendLayers_LoadMapVolume( const char *mapName ) {
 
 // what the Vulkan material pass needs, without GL
 /*
-==================
+====================
 R_BlendLayers_ActiveVolume
 
-The painted volume when r_blendLayers is on and the map has one, else NULL. generation changes with
-every edit, so the renderer knows when to upload it again.
-==================
+	The painted volume when r_blendLayers is on and the map has one, else NULL. generation changes with
+	every edit, so the renderer knows when to upload it again.
+====================
 */
 const blendPaintVolume_t *R_BlendLayers_ActiveVolume( int *generation ) {
 	if ( generation ) {
@@ -335,12 +350,12 @@ const blendPaintVolume_t *R_BlendLayers_ActiveVolume( int *generation ) {
 }
 
 /*
-==================
+====================
 R_BlendLayers_SurfaceInVolume
 
-The checks of RB_BlendLayers_IsBlendSurface() that don't depend on the GL program: a lit, opaque or
-perforated surface of a blend material, not depth hacked, whose world bounds reach into the volume.
-==================
+	The checks of RB_BlendLayers_IsBlendSurface() that don't depend on the GL program: a lit, opaque or
+	perforated surface of a blend material, not depth hacked, whose world bounds reach into the volume.
+====================
 */
 bool R_BlendLayers_SurfaceInVolume( const drawSurf_t *surf ) {
 	if ( !bl.hasVolume || !r_blendLayers.GetBool() || !surf || !surf->material || !surf->space || !surf->geo ) {
@@ -361,18 +376,23 @@ bool R_BlendLayers_SurfaceInVolume( const drawSurf_t *surf ) {
 }
 
 /*
-==================
+====================
 R_BlendLayers_InitGL / R_BlendLayers_ShutdownGL
 
-The volume (CPU side) survives vid_restart and
-there are no GL objects any more; the Vulkan renderer uploads the volume again when it restarts.
-==================
+	The volume (CPU side) survives vid_restart and
+	there are no GL objects any more; the Vulkan renderer uploads the volume again when it restarts.
+====================
 */
 void R_BlendLayers_InitGL( void ) {
 	BL_MarkAll();
 	bl.generation++;
 }
 
+/*
+====================
+R_BlendLayers_ShutdownGL
+====================
+*/
 void R_BlendLayers_ShutdownGL( void ) {
 	R_BlendLayers_InitGL();
 }

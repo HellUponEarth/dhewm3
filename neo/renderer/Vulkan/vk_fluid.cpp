@@ -135,24 +135,49 @@ static void					(*vkFluidListener)( void );
 static uint64_t				vkFluidCollected;		// main thread
 static struct { int frameCount; uint64_t set; } vkFluidFrames[8];
 
+/*
+====================
+VK_Fluid_Wanted
+====================
+*/
 bool VK_Fluid_Wanted( void ) {
 	return vkFluidReady.load() && r_vkBloodFluid.GetBool();
 }
 
+/*
+====================
+VK_Fluid_Backlog
+====================
+*/
 int VK_Fluid_Backlog( void ) {
 	std::lock_guard<std::mutex> l( vkFluidLock );
 	return (int)vkFluidPackets.size();
 }
 
+/*
+====================
+VK_Fluid_BudgetMs
+====================
+*/
 float VK_Fluid_BudgetMs( void ) {
 	return r_vkBloodFluidMs.GetFloat();
 }
 
+/*
+====================
+VK_Fluid_Submit
+====================
+*/
 void VK_Fluid_Submit( std::unique_ptr<fluid::gpuPacket_t> packet ) {
 	std::lock_guard<std::mutex> l( vkFluidLock );
 	vkFluidPackets.push_back( std::move( packet ) );
 }
 
+/*
+====================
+VK_Fluid_TakeResult
+====================
+*/
 bool VK_Fluid_TakeResult( std::unique_ptr<fluid::gpuResult_t> &result ) {
 	std::lock_guard<std::mutex> l( vkFluidLock );
 	if ( vkFluidResults.empty() ) {
@@ -163,27 +188,53 @@ bool VK_Fluid_TakeResult( std::unique_ptr<fluid::gpuResult_t> &result ) {
 	return true;
 }
 
+/*
+====================
+VK_Fluid_DropQueues
+====================
+*/
 void VK_Fluid_DropQueues( void ) {
 	std::lock_guard<std::mutex> l( vkFluidLock );
 	vkFluidPackets.clear();
 	vkFluidResults.clear();
 }
 
+/*
+====================
+VK_Fluid_SetListener
+====================
+*/
 void VK_Fluid_SetListener( void (*listener)( void ) ) {
 	std::lock_guard<std::mutex> l( vkFluidListenerLock );
 	vkFluidListener = listener;
 }
 
+/*
+====================
+VK_Fluid_Collected
+====================
+*/
 void VK_Fluid_Collected( uint64_t set ) {
 	vkFluidCollected = set;
 }
 
-// The back end may be a frame behind the game: what the game had collected goes along with the frame.
+/*
+====================
+VK_Fluid_FrontEnd
+
+	The back end may be a frame behind the game: what the game had collected goes along with the frame.
+====================
+*/
 void VK_Fluid_FrontEnd( void ) {
 	vkFluidFrames[tr.frameCount & 7].frameCount = tr.frameCount;
 	vkFluidFrames[tr.frameCount & 7].set = vkFluidCollected;
 }
 
+/*
+====================
+Fluid_FrameSet
+====================
+*/
 static uint64_t Fluid_FrameSet( void ) {
 	const int i = backEnd.frameCount & 7;
 	return vkFluidFrames[i].frameCount == backEnd.frameCount ? vkFluidFrames[i].set : 0;
@@ -191,10 +242,20 @@ static uint64_t Fluid_FrameSet( void ) {
 
 // ---- resources ----
 
+/*
+====================
+Fluid_Buffer
+====================
+*/
 static nvrhi::BufferHandle Fluid_Buffer( const char *name, uint64_t bytes, uint32_t stride, bool writable ) {
 	return VK_CreateBuffer( name, bytes, stride, writable, writable ? nvrhi::ResourceStates::UnorderedAccess : nvrhi::ResourceStates::ShaderResource );
 }
 
+/*
+====================
+Fluid_CreateLayout
+====================
+*/
 static nvrhi::BindingLayoutHandle Fluid_CreateLayout( void ) {
 	nvrhi::BindingLayoutDesc desc = VK_LayoutDesc();
 	desc.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( fluidPush_t ) ) );
@@ -208,6 +269,11 @@ static nvrhi::BindingLayoutHandle Fluid_CreateLayout( void ) {
 	return vkr.device->createBindingLayout( desc );
 }
 
+/*
+====================
+VK_Fluid_Init
+====================
+*/
 void VK_Fluid_Init( void ) {
 	static const char *const shaders[FP_NUM] = { "fluid_count.comp", "fluid_spawn.comp", "fluid_clear.comp", "fluid_predict.comp",
 		"fluid_scan.comp", "fluid_sort.comp", "fluid_density.comp", "fluid_pressure.comp", "fluid_collide.comp", "fluid_rest.comp",
@@ -230,7 +296,13 @@ void VK_Fluid_Init( void ) {
 	vkFluidReady.store( true );
 }
 
-// The meshes the blood collides with stay in memory: a restarted device gets them again, with no blood on them.
+/*
+====================
+VK_Fluid_Shutdown
+
+	The meshes the blood collides with stay in memory: a restarted device gets them again, with no blood on them.
+====================
+*/
 void VK_Fluid_Shutdown( void ) {
 	vkFluidReady.store( false );
 	vkfl.initialized = false;
@@ -254,12 +326,22 @@ void VK_Fluid_Shutdown( void ) {
 	vkfl.viewSet = -1;
 }
 
+/*
+====================
+Fluid_DropBindings
+====================
+*/
 static void Fluid_DropBindings( void ) {
 	for ( int i = 0; i < FLUID_SETS; i++ ) {
 		vkfl.sets[i].bindings[0] = vkfl.sets[i].bindings[1] = nullptr;
 	}
 }
 
+/*
+====================
+Fluid_EnsureBuffers
+====================
+*/
 static bool Fluid_EnsureBuffers( uint32_t maxDrops ) {
 	if ( !vkfl.params ) {
 		vkfl.params = VK_CreateConstants( "blood constants", sizeof( fluidParams_t ) );
@@ -316,7 +398,13 @@ static bool Fluid_EnsureBuffers( uint32_t maxDrops ) {
 	return vkfl.params && vkfl.colliders && vkfl.newDrops;
 }
 
-// room for all triangles; what is in them has to be written again after they grew
+/*
+====================
+Fluid_EnsureMeshRoom
+
+	room for all triangles; what is in them has to be written again after they grew
+====================
+*/
 static bool Fluid_EnsureMeshRoom( nvrhi::BufferHandle &buffer, size_t &room, size_t need, const char *name, uint32_t stride ) {
 	need = Max( need, (size_t)1 );
 	if ( buffer && need <= room ) {
@@ -329,6 +417,11 @@ static bool Fluid_EnsureMeshRoom( nvrhi::BufferHandle &buffer, size_t &room, siz
 	return buffer != nullptr;
 }
 
+/*
+====================
+Fluid_EnsureMeshes
+====================
+*/
 static bool Fluid_EnsureMeshes( void ) {
 	size_t tris = 0, cells = 0, refs = 0;
 	if ( !vkfl.meshes.empty() ) {
@@ -342,6 +435,11 @@ static bool Fluid_EnsureMeshes( void ) {
 		&& Fluid_EnsureMeshRoom( vkfl.refs, vkfl.refsRoom, refs, "blood level lists", 4 );
 }
 
+/*
+====================
+Fluid_EnsureSet
+====================
+*/
 static bool Fluid_EnsureSet( fluidSet_t &set ) {
 	if ( !set.verts || set.maxVerts != vkfl.maxVerts ) {
 		set.maxVerts = vkfl.maxVerts;
@@ -389,6 +487,11 @@ static bool Fluid_EnsureSet( fluidSet_t &set ) {
 
 // ---- results ----
 
+/*
+====================
+Fluid_ReadResults
+====================
+*/
 static void Fluid_ReadResults( void ) {
 	bool any = false;
 	for ( ;; ) {
@@ -470,7 +573,13 @@ static void Fluid_ReadResults( void ) {
 
 #define FLUID_BIT( x ) ( 1u << ( x ) )
 
-// written: what later dispatches read. NVRHI places barriers only when the bindings change, and they hardly do.
+/*
+====================
+Fluid_Dispatch
+
+	written: what later dispatches read. NVRHI places barriers only when the bindings change, and they hardly do.
+====================
+*/
 static void Fluid_Dispatch( nvrhi::ICommandList *cmd, int pass, const fluidPush_t &push, uint32_t groups, uint32_t written ) {
 	nvrhi::ComputeState state;
 	state.pipeline = vkfl.pipelines[pass];
@@ -498,6 +607,11 @@ static void Fluid_Dispatch( nvrhi::ICommandList *cmd, int pass, const fluidPush_
 	cmd->commitBarriers();
 }
 
+/*
+====================
+Fluid_Write
+====================
+*/
 static void Fluid_Write( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buffer, const void *data, size_t bytes, uint64_t offset, nvrhi::ResourceStates after ) {
 	if ( bytes == 0 ) {
 		return;
@@ -506,6 +620,11 @@ static void Fluid_Write( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buffer, const
 	cmd->setBufferState( buffer, after );	// not done by the next dispatch when it has the same bindings as the last
 }
 
+/*
+====================
+Fluid_WriteParams
+====================
+*/
 static void Fluid_WriteParams( nvrhi::ICommandList *cmd, const fluid::gpuPacket_t &p, const fluidSet_t &set ) {
 	fluidParams_t c;
 	memset( &c, 0, sizeof( c ) );
@@ -538,6 +657,11 @@ static void Fluid_WriteParams( nvrhi::ICommandList *cmd, const fluid::gpuPacket_
 	Fluid_Write( cmd, vkfl.params, &c, sizeof( c ), 0, nvrhi::ResourceStates::ConstantBuffer );
 }
 
+/*
+====================
+Fluid_Pass
+====================
+*/
 static void Fluid_Pass( nvrhi::ICommandList *cmd, void * ) {
 	const fluidSet_t &set = vkfl.sets[vkfl.writeSet];
 	const uint32_t D = FLUID_BIT( FU_DROPS ), G = FLUID_BIT( FU_GRID ), C = FLUID_BIT( FU_COUNTERS ), S = FLUID_BIT( FU_GRID_SUMS );
@@ -654,7 +778,13 @@ static void Fluid_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->copyBuffer( to, FLUID_COUNTERS * 4 + regionBytes, vkfl.buffers[FU_TOUCHES], 0, fluid::GPU_MAX_TOUCHES * sizeof( fluid::gpuTouch_t ) );
 }
 
-// once per frame, in the main view
+/*
+====================
+VK_Fluid_AddPasses
+
+	once per frame, in the main view
+====================
+*/
 void VK_Fluid_AddPasses( void ) {
 	if ( !vkfl.initialized ) {
 		return;
@@ -741,7 +871,13 @@ void VK_Fluid_AddPasses( void ) {
 
 // ---- for the scene (vk_scene.cpp) ----
 
-// Which set this frame shows. False = none
+/*
+====================
+VK_Fluid_BeginView
+
+	Which set this frame shows. False = none
+====================
+*/
 bool VK_Fluid_BeginView( uint32_t *numVerts, uint32_t *numIndexes ) {
 	vkfl.viewSet = -1;
 	*numVerts = *numIndexes = 0;
@@ -757,6 +893,11 @@ bool VK_Fluid_BeginView( uint32_t *numVerts, uint32_t *numIndexes ) {
 	return false;
 }
 
+/*
+====================
+VK_Fluid_FindRegion
+====================
+*/
 const struct fluid::gpuRegion_t *VK_Fluid_FindRegion( uint32_t key ) {
 	if ( vkfl.viewSet < 0 ) {
 		return NULL;
@@ -765,6 +906,11 @@ const struct fluid::gpuRegion_t *VK_Fluid_FindRegion( uint32_t key ) {
 	return it == vkfl.sets[vkfl.viewSet].regions.end() ? NULL : &it->second;
 }
 
+/*
+====================
+VK_Fluid_CopySet
+====================
+*/
 void VK_Fluid_CopySet( nvrhi::ICommandList *cmd, nvrhi::IBuffer *verts, uint32_t firstVert, nvrhi::IBuffer *indexes, uint32_t firstIndex ) {
 	if ( vkfl.viewSet < 0 ) {
 		return;

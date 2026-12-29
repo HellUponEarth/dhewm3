@@ -52,6 +52,11 @@ static struct {
 	uint64_t				sequence;
 } vkst;
 
+/*
+====================
+VK_Stream_Init
+====================
+*/
 void VK_Stream_Init( void ) {
 	// one entry per bindless slot the table can hold; slots past the buffer just give no feedback
 	vkst.entries = (uint32_t)Min( (uint64_t)Max( vkr.maxBindlessTextures, 1 ), (uint64_t)VK_STREAM_MAX_ENTRIES );
@@ -69,6 +74,11 @@ void VK_Stream_Init( void ) {
 	vkst.initialized = vkst.feedback != nullptr;
 }
 
+/*
+====================
+VK_Stream_Shutdown
+====================
+*/
 void VK_Stream_Shutdown( void ) {
 	vkst.feedback = nullptr;
 	for ( int i = 0; i < VK_STREAM_SLOTS; i++ ) {
@@ -79,15 +89,31 @@ void VK_Stream_Shutdown( void ) {
 	vkst.initialized = false;
 }
 
+/*
+====================
+VK_Stream_FeedbackBuffer
+====================
+*/
 nvrhi::IBuffer *VK_Stream_FeedbackBuffer( void ) {
 	return vkst.feedback;
 }
 
+/*
+====================
+VK_Stream_Enable
+====================
+*/
 void VK_Stream_Enable( bool enable ) {
 	vkst.enabled = enable;
 }
 
-// finished readbacks into the CPU copy, newest wins
+/*
+====================
+VK_Stream_Poll
+
+	finished readbacks into the CPU copy, newest wins
+====================
+*/
 static void VK_Stream_Poll( void ) {
 	if ( vkst.polledSerial == vkr.frameSerial ) {
 		return;
@@ -118,6 +144,11 @@ static void VK_Stream_Poll( void ) {
 	}
 }
 
+/*
+====================
+VK_Stream_BeginView
+====================
+*/
 uint32_t VK_Stream_BeginView( bool historyView ) {
 	vkst.recordSlot = -1;
 	if ( !vkst.initialized ) {
@@ -153,18 +184,33 @@ uint32_t VK_Stream_BeginView( bool historyView ) {
 	return 1u | ( ( step & 7u ) << 8u ) | ( ( step >> 3u ) << 11u );
 }
 
+/*
+====================
+VK_Stream_ClearFeedback
+====================
+*/
 void VK_Stream_ClearFeedback( nvrhi::ICommandList *cmd ) {
 	if ( vkst.recordSlot >= 0 ) {
 		cmd->clearBufferUInt( vkst.feedback, 0u );
 	}
 }
 
+/*
+====================
+VK_Stream_CopyFeedback
+====================
+*/
 void VK_Stream_CopyFeedback( nvrhi::ICommandList *cmd ) {
 	if ( vkst.recordSlot >= 0 ) {
 		cmd->copyBuffer( vkst.slots[vkst.recordSlot].readback, 0, vkst.feedback, 0, (uint64_t)vkst.entries * 4 );
 	}
 }
 
+/*
+====================
+VK_Stream_Feedback
+====================
+*/
 const uint32_t *VK_Stream_Feedback( int *count, uint64_t *sequence ) {
 	*count = (int)vkst.latest.size();
 	*sequence = vkst.sequence;

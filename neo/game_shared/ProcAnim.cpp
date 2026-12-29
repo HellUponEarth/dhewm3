@@ -47,9 +47,9 @@ static const float PROC_LEAN_FACTOR			= 0.0004f;	// degrees of roll per (degrees
 static const float PROC_LEAN_MAX_ANGLE		= 8.0f;
 
 /*
-================
+====================
 idProceduralAnim::idProceduralAnim
-================
+====================
 */
 idProceduralAnim::idProceduralAnim( void ) {
 	spineJoint = INVALID_JOINT;
@@ -70,9 +70,9 @@ idProceduralAnim::idProceduralAnim( void ) {
 }
 
 /*
-================
+====================
 FindFirstJoint
-================
+====================
 */
 static jointHandle_t FindFirstJoint( const idAnimator *animator, const char *override, const char * const *names ) {
 	if ( override && override[0] ) {
@@ -88,9 +88,9 @@ static jointHandle_t FindFirstJoint( const idAnimator *animator, const char *ove
 }
 
 /*
-================
+====================
 idProceduralAnim::Init
-================
+====================
 */
 void idProceduralAnim::Init( const idAnimator *animator, const idDict &spawnArgs ) {
 	static const char * const spineNames[] = { "chest", "Chest", "spine2", "Spine2", "spine1", "Spine1", "spine", "Spine", NULL };
@@ -114,18 +114,18 @@ void idProceduralAnim::Init( const idAnimator *animator, const idDict &spawnArgs
 }
 
 /*
-================
+====================
 idProceduralAnim::IsActive
-================
+====================
 */
 bool idProceduralAnim::IsActive( void ) const {
 	return g_livingMonsters.GetBool() && ( spineJoint != INVALID_JOINT || headJoint != INVALID_JOINT );
 }
 
 /*
-================
+====================
 idProceduralAnim::OnPain
-================
+====================
 */
 void idProceduralAnim::OnPain( const idVec3 &dir, int damage, const idMat3 &modelAxis, float side ) {
 	if ( !IsActive() || damage <= 0 ) {
@@ -150,9 +150,9 @@ void idProceduralAnim::OnPain( const idVec3 &dir, int damage, const idMat3 &mode
 }
 
 /*
-================
+====================
 idProceduralAnim::Update
-================
+====================
 */
 void idProceduralAnim::Update( int msec, float yaw, float speed ) {
 	if ( !IsActive() ) {
@@ -195,9 +195,9 @@ void idProceduralAnim::Update( int msec, float yaw, float speed ) {
 }
 
 /*
-================
+====================
 idProceduralAnim::JointAngles
-================
+====================
 */
 idAngles idProceduralAnim::JointAngles( float flinchFrac, float breathFrac, float leanFrac ) const {
 	const float breath = idMath::Sin( breathPhase ) * PROC_BREATH_ANGLE * g_procAnimBreath.GetFloat();
@@ -205,9 +205,9 @@ idAngles idProceduralAnim::JointAngles( float flinchFrac, float breathFrac, floa
 }
 
 /*
-================
+====================
 idProceduralAnim::GetJointRotation
-================
+====================
 */
 bool idProceduralAnim::GetJointRotation( jointHandle_t joint, idMat3 &mat ) const {
 	if ( !IsActive() || joint == INVALID_JOINT ) {
@@ -226,9 +226,9 @@ bool idProceduralAnim::GetJointRotation( jointHandle_t joint, idMat3 &mat ) cons
 }
 
 /*
-================
+====================
 idProceduralAnim::ApplyToJoints
-================
+====================
 */
 void idProceduralAnim::ApplyToJoints( idAnimator *animator, const idList<jointHandle_t> &skipJoints ) {
 	const jointHandle_t joints[2] = { spineJoint, headJoint };
@@ -251,9 +251,9 @@ void idProceduralAnim::ApplyToJoints( idAnimator *animator, const idList<jointHa
 }
 
 /*
-================
+====================
 idProceduralAnim::Clear
-================
+====================
 */
 void idProceduralAnim::Clear( idAnimator *animator, const idList<jointHandle_t> &skipJoints ) {
 	const jointHandle_t joints[2] = { spineJoint, headJoint };

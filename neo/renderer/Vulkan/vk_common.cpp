@@ -47,6 +47,11 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/Vulkan/vk_local.h"
 
+/*
+====================
+VK_LoadShader
+====================
+*/
 nvrhi::ShaderHandle VK_LoadShader( const char *name, nvrhi::ShaderType type, bool packedInput ) {
 	const vkShaderBinary_t *bin = VK_FindShaderBinary( name, packedInput );
 	if ( !bin ) {
@@ -56,6 +61,11 @@ nvrhi::ShaderHandle VK_LoadShader( const char *name, nvrhi::ShaderType type, boo
 	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ).setDebugName( name ), bin->code, bin->size );
 }
 
+/*
+====================
+VK_LayoutDesc
+====================
+*/
 nvrhi::BindingLayoutDesc VK_LayoutDesc( nvrhi::ShaderType visibility ) {
 	nvrhi::BindingLayoutDesc desc;
 	desc.visibility = visibility;
@@ -63,6 +73,11 @@ nvrhi::BindingLayoutDesc VK_LayoutDesc( nvrhi::ShaderType visibility ) {
 	return desc;
 }
 
+/*
+====================
+VK_LayoutFromSet
+====================
+*/
 nvrhi::BindingLayoutHandle VK_LayoutFromSet( const nvrhi::BindingSetDesc &set, nvrhi::ShaderType visibility ) {
 	nvrhi::BindingLayoutDesc desc = VK_LayoutDesc( visibility );
 	for ( const nvrhi::BindingSetItem &item : set.bindings ) {
@@ -90,6 +105,11 @@ nvrhi::BindingLayoutHandle VK_LayoutFromSet( const nvrhi::BindingSetDesc &set, n
 	return vkr.device->createBindingLayout( desc );
 }
 
+/*
+====================
+VK_KeepSet
+====================
+*/
 nvrhi::IBindingSet *VK_KeepSet( nvrhi::BindingSetHandle &set, nvrhi::BindingSetDesc &madeFrom, const nvrhi::BindingSetDesc &desc, nvrhi::IBindingLayout *layout ) {
 	for ( const nvrhi::BindingSetItem &item : desc.bindings ) {
 		if ( item.type != nvrhi::ResourceType::PushConstants && !item.resourceHandle ) {
@@ -103,6 +123,11 @@ nvrhi::IBindingSet *VK_KeepSet( nvrhi::BindingSetHandle &set, nvrhi::BindingSetD
 	return set;
 }
 
+/*
+====================
+VK_CreateComputePipeline
+====================
+*/
 nvrhi::ComputePipelineHandle VK_CreateComputePipeline( nvrhi::IShader *shader, nvrhi::IBindingLayout *layout, bool bindless ) {
 	if ( !shader || !layout ) {
 		return nullptr;
@@ -125,6 +150,11 @@ nvrhi::ComputePipelineHandle VK_CreateComputePipeline( nvrhi::IShader *shader, n
 ================================================================================================
 */
 
+/*
+====================
+VK_CreateBuffer
+====================
+*/
 nvrhi::BufferHandle VK_CreateBuffer( const char *name, uint64_t bytes, uint32_t stride, bool written, nvrhi::ResourceStates state ) {
 	nvrhi::BufferDesc desc;
 	desc.byteSize = bytes;
@@ -136,6 +166,11 @@ nvrhi::BufferHandle VK_CreateBuffer( const char *name, uint64_t bytes, uint32_t 
 	return vkr.device->createBuffer( desc );
 }
 
+/*
+====================
+VK_CreateIndirectArgs
+====================
+*/
 nvrhi::BufferHandle VK_CreateIndirectArgs( const char *name, uint64_t bytes, nvrhi::ResourceStates state ) {
 	nvrhi::BufferDesc desc;
 	desc.byteSize = bytes;
@@ -148,6 +183,11 @@ nvrhi::BufferHandle VK_CreateIndirectArgs( const char *name, uint64_t bytes, nvr
 	return vkr.device->createBuffer( desc );
 }
 
+/*
+====================
+VK_CreateConstants
+====================
+*/
 nvrhi::BufferHandle VK_CreateConstants( const char *name, uint64_t bytes ) {
 	nvrhi::BufferDesc desc;
 	desc.byteSize = bytes;
@@ -158,6 +198,11 @@ nvrhi::BufferHandle VK_CreateConstants( const char *name, uint64_t bytes ) {
 	return vkr.device->createBuffer( desc );
 }
 
+/*
+====================
+VK_CreateReadback
+====================
+*/
 nvrhi::BufferHandle VK_CreateReadback( const char *name, uint64_t bytes ) {
 	nvrhi::BufferDesc desc;
 	desc.byteSize = bytes;
@@ -168,6 +213,11 @@ nvrhi::BufferHandle VK_CreateReadback( const char *name, uint64_t bytes ) {
 	return vkr.device->createBuffer( desc );
 }
 
+/*
+====================
+VK_CreateImage
+====================
+*/
 nvrhi::TextureHandle VK_CreateImage( const char *name, int width, int height, nvrhi::Format format, int mips, int depth ) {
 	nvrhi::TextureDesc desc;
 	desc.width = Max( width, 1 );
@@ -191,6 +241,11 @@ nvrhi::TextureHandle VK_CreateImage( const char *name, int width, int height, nv
 ================================================================================================
 */
 
+/*
+====================
+VK_SceneBuffers
+====================
+*/
 void VK_SceneBuffers( nvrhi::IBuffer *buffers[VK_NUM_SCENE_BUFFERS] ) {
 	buffers[0] = VK_Scene_Instances();
 	buffers[1] = VK_Scene_Geometries();
@@ -200,6 +255,11 @@ void VK_SceneBuffers( nvrhi::IBuffer *buffers[VK_NUM_SCENE_BUFFERS] ) {
 	buffers[5] = VK_Scene_DynamicIndexes();
 }
 
+/*
+====================
+VK_AddSceneItems
+====================
+*/
 void VK_AddSceneItems( nvrhi::BindingSetDesc &set, nvrhi::rt::IAccelStruct *tlas ) {
 	nvrhi::IBuffer *buffers[VK_NUM_SCENE_BUFFERS];
 	VK_SceneBuffers( buffers );
@@ -209,6 +269,11 @@ void VK_AddSceneItems( nvrhi::BindingSetDesc &set, nvrhi::rt::IAccelStruct *tlas
 	set.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
 }
 
+/*
+====================
+VK_AddSceneItems
+====================
+*/
 void VK_AddSceneItems( nvrhi::BindingLayoutDesc &layout ) {
 	for ( int i = 0; i < VK_NUM_SCENE_BUFFERS; i++ ) {
 		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 11 + i ) );
@@ -216,6 +281,11 @@ void VK_AddSceneItems( nvrhi::BindingLayoutDesc &layout ) {
 	layout.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
 }
 
+/*
+====================
+VK_AddSamplers
+====================
+*/
 void VK_AddSamplers( nvrhi::BindingSetDesc &set ) {
 	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
 		set.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );

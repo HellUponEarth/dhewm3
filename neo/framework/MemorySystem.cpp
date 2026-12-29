@@ -75,10 +75,20 @@ typedef struct {
 
 static memTagStats_t	memTags[MEMTAG_COUNT];
 
+/*
+====================
+Mem_TagName
+====================
+*/
 const char *Mem_TagName( memTag_t tag ) {
 	return ( tag >= 0 && tag < MEMTAG_COUNT ) ? memTagNames[tag] : "?";
 }
 
+/*
+====================
+Mem_TagOverrun
+====================
+*/
 void Mem_TagOverrun( memTag_t tag ) {
 	if ( tag < 0 || tag >= MEMTAG_COUNT ) {
 		return;
@@ -87,6 +97,11 @@ void Mem_TagOverrun( memTag_t tag ) {
 	ATOMIC_ADD( &memTags[tag].frameOverruns, 1 );
 }
 
+/*
+====================
+Mem_TagAdd
+====================
+*/
 void Mem_TagAdd( memTag_t tag, long long bytes ) {
 	if ( tag < 0 || tag >= MEMTAG_COUNT || bytes == 0 ) {
 		return;
@@ -104,10 +119,20 @@ void Mem_TagAdd( memTag_t tag, long long bytes ) {
 	}
 }
 
+/*
+====================
+Mem_TagSize
+====================
+*/
 long long Mem_TagSize( memTag_t tag ) {
 	return ( tag >= 0 && tag < MEMTAG_COUNT ) ? ATOMIC_GET64( &memTags[tag].size ) : 0;
 }
 
+/*
+====================
+Mem_SetBudget
+====================
+*/
 void Mem_SetBudget( memTag_t tag, long long bytes ) {
 	if ( tag >= 0 && tag < MEMTAG_COUNT ) {
 		ATOMIC_SET64( &memTags[tag].budget, bytes > 0 ? bytes : 0 );
@@ -131,6 +156,11 @@ typedef struct {
 
 static const int MEM_TAGGED_MAGIC = 0x7a66e3d1;
 
+/*
+====================
+Mem_AllocTagged
+====================
+*/
 void *Mem_AllocTagged( size_t size, memTag_t tag, size_t alignment ) {
 	if ( alignment < 16 ) {
 		alignment = 16;
@@ -152,6 +182,11 @@ void *Mem_AllocTagged( size_t size, memTag_t tag, size_t alignment ) {
 	return (void *)p;
 }
 
+/*
+====================
+Mem_FreeTagged
+====================
+*/
 void Mem_FreeTagged( void *ptr ) {
 	if ( ptr == NULL ) {
 		return;
@@ -179,6 +214,11 @@ static const int MEM_SHARED_SLOT = MAX_JOB_THREAD_SLOTS;
 static const int MEM_NUM_SLOTS = MAX_JOB_THREAD_SLOTS + 1;
 static idAtomicInt_t memSharedSlotLock;
 
+/*
+====================
+Mem_EnterSlot
+====================
+*/
 static int Mem_EnterSlot( void ) {
 	const int index = jobSystem->GetThreadIndex();
 	if ( index >= 0 && index < MAX_JOB_THREAD_SLOTS ) {
@@ -191,6 +231,11 @@ static int Mem_EnterSlot( void ) {
 	return MEM_SHARED_SLOT;
 }
 
+/*
+====================
+Mem_LeaveSlot
+====================
+*/
 static void Mem_LeaveSlot( int slot ) {
 	if ( slot == MEM_SHARED_SLOT ) {
 		ATOMIC_ADD( &memSharedSlotLock, -1 );
@@ -228,6 +273,11 @@ static int				frameCurrent;
 static bool				memSystemInitialized;
 static bool				frameArenasTried;
 
+/*
+====================
+Mem_FrameTake
+====================
+*/
 static byte *Mem_FrameTake( frameArena_t &a, size_t bytes ) {
 	const long long offset = ATOMIC_ADD64( &a.used, (long long)bytes );
 	if ( (size_t)offset + bytes > a.size ) {
@@ -236,6 +286,11 @@ static byte *Mem_FrameTake( frameArena_t &a, size_t bytes ) {
 	return a.base + offset;
 }
 
+/*
+====================
+Mem_FrameAlloc
+====================
+*/
 void *Mem_FrameAlloc( size_t size, size_t alignment ) {
 	if ( alignment < 16 ) {
 		alignment = 16;
@@ -285,10 +340,20 @@ void *Mem_FrameAlloc( size_t size, size_t alignment ) {
 	return p;
 }
 
+/*
+====================
+Mem_FrameIndex
+====================
+*/
 int Mem_FrameIndex( void ) {
 	return frameCurrent;
 }
 
+/*
+====================
+Mem_FrameReset
+====================
+*/
 static void Mem_FrameReset( frameArena_t &a ) {
 	ATOMIC_SET64( &a.used, 0 );
 	for ( int i = 0; i < MEM_NUM_SLOTS; i++ ) {
@@ -343,6 +408,11 @@ typedef struct {
 static poolSlot_t		poolSlots[MEM_NUM_SLOTS];
 static idAtomicPtr_t	poolPages;		// poolPage_t list
 
+/*
+====================
+Mem_PoolClass
+====================
+*/
 static int Mem_PoolClass( size_t size ) {
 	for ( int i = 0; i < POOL_NUM_CLASSES; i++ ) {
 		if ( size <= poolClassSizes[i] ) {
@@ -352,6 +422,11 @@ static int Mem_PoolClass( size_t size ) {
 	return -1;
 }
 
+/*
+====================
+Mem_PoolAlloc
+====================
+*/
 void *Mem_PoolAlloc( size_t size ) {
 	const int cls = Mem_PoolClass( size ? size : 1 );
 	if ( cls < 0 ) {
@@ -393,6 +468,11 @@ void *Mem_PoolAlloc( size_t size ) {
 	return p;
 }
 
+/*
+====================
+Mem_PoolFree
+====================
+*/
 void Mem_PoolFree( void *ptr, size_t size ) {
 	if ( ptr == NULL ) {
 		return;
@@ -433,6 +513,11 @@ void Mem_PoolFree( void *ptr, size_t size ) {
 ===============================================================================
 */
 
+/*
+====================
+Mem_FrameBegin
+====================
+*/
 void Mem_FrameBegin( void ) {
 	if ( !memSystemInitialized ) {
 		return;
@@ -479,6 +564,11 @@ void Mem_FrameBegin( void ) {
 	}
 }
 
+/*
+====================
+Mem_TagForName
+====================
+*/
 static memTag_t Mem_TagForName( const char *name ) {
 	for ( int i = 0; i < MEMTAG_COUNT; i++ ) {
 		if ( idStr::Icmp( name, memTagNames[i] ) == 0 ) {
@@ -488,6 +578,11 @@ static memTag_t Mem_TagForName( const char *name ) {
 	return MEMTAG_COUNT;
 }
 
+/*
+====================
+Mem_Budgets_f
+====================
+*/
 static void Mem_Budgets_f( const idCmdArgs &args ) {
 	common->Printf( "%-16s %10s %10s %10s %9s\n", "tag", "MB", "peak MB", "budget MB", "overruns" );
 	for ( int i = 0; i < MEMTAG_COUNT; i++ ) {
@@ -505,6 +600,11 @@ static void Mem_Budgets_f( const idCmdArgs &args ) {
 		Min( (long long)a.size, ATOMIC_GET64( &a.used ) ) / ( 1024.0 * 1024.0 ), a.size / ( 1024.0 * 1024.0 ) );
 }
 
+/*
+====================
+Mem_Budget_f
+====================
+*/
 static void Mem_Budget_f( const idCmdArgs &args ) {
 	if ( args.Argc() != 3 ) {
 		common->Printf( "usage: memBudget <tag> <MB>   (0 = no budget; memBudgets lists the tags)\n" );
@@ -518,12 +618,22 @@ static void Mem_Budget_f( const idCmdArgs &args ) {
 	Mem_SetBudget( tag, (long long)( atof( args.Argv( 2 ) ) * 1024.0 * 1024.0 ) );
 }
 
+/*
+====================
+Mem_BudgetCompletion
+====================
+*/
 static void Mem_BudgetCompletion( const idCmdArgs &args, void( *callback )( const char *s ) ) {
 	for ( int i = 0; i < MEMTAG_COUNT; i++ ) {
 		callback( va( "%s %s", args.Argv( 0 ), memTagNames[i] ) );
 	}
 }
 
+/*
+====================
+Mem_InitSystem
+====================
+*/
 void Mem_InitSystem( void ) {
 	if ( memSystemInitialized ) {
 		return;
@@ -534,6 +644,11 @@ void Mem_InitSystem( void ) {
 	memSystemInitialized = true;
 }
 
+/*
+====================
+Mem_ShutdownSystem
+====================
+*/
 void Mem_ShutdownSystem( void ) {
 	if ( !memSystemInitialized ) {
 		return;

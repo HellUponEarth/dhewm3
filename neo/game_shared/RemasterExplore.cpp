@@ -55,6 +55,11 @@ static idCVar g_monsterHealthScale( "g_monsterHealthScale", "1", CVAR_GAME | CVA
 // the PDA items themselves are gone once picked up
 static const char *MAP_PDAS_KEY = "d3r_mapPdas";
 
+/*
+====================
+ExploreActive
+====================
+*/
 static bool ExploreActive( void ) {
 	return !gameLocal.isMultiplayer;
 }
@@ -64,17 +69,22 @@ static bool ExploreActive( void ) {
 idCVar g_defaultResources( "g_defaultResources", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"1 = the original Doom 3 amounts of ammo, health and armour (ignores the pickup, locker, enemy drop and health station scales)" );
 
+/*
+====================
+ResourcesScaled
+====================
+*/
 static bool ResourcesScaled( void ) {
 	return ExploreActive() && !g_defaultResources.GetBool();
 }
 
 /*
-================
+====================
 IsStashHolder
 
-the level objects that hold supplies: storage cabinets, gun racks, peg mounts, wall cabinets and
-lockers; returns how far around their bounds an item still counts as inside
-================
+	the level objects that hold supplies: storage cabinets, gun racks, peg mounts, wall cabinets and
+	lockers; returns how far around their bounds an item still counts as inside
+====================
 */
 static bool IsStashHolder( const idEntity *ent, float &margin ) {
 	const char *cls = ent->spawnArgs.GetString( "classname" );
@@ -96,11 +106,11 @@ static bool IsStashHolder( const idEntity *ent, float &margin ) {
 }
 
 /*
-================
+====================
 GivesSupplies
 
-items that hand out ammo, health or armour (weapons, keys, PDAs and the like are never scaled)
-================
+	items that hand out ammo, health or armour (weapons, keys, PDAs and the like are never scaled)
+====================
 */
 static bool GivesSupplies( const idEntity *ent ) {
 	if ( ent->spawnArgs.MatchPrefix( "inv_weapon" ) ) {
@@ -111,9 +121,9 @@ static bool GivesSupplies( const idEntity *ent ) {
 }
 
 /*
-================
+====================
 idRemasterExplore::MapSpawned
-================
+====================
 */
 void idRemasterExplore::MapSpawned( void ) {
 	if ( !ExploreActive() ) {
@@ -178,9 +188,9 @@ void idRemasterExplore::MapSpawned( void ) {
 }
 
 /*
-================
+====================
 idRemasterExplore::ScaleAmount
-================
+====================
 */
 int idRemasterExplore::ScaleAmount( int amount, float scale ) {
 	if ( amount <= 0 || scale == 1.0f ) {
@@ -190,9 +200,9 @@ int idRemasterExplore::ScaleAmount( int amount, float scale ) {
 }
 
 /*
-================
+====================
 idRemasterExplore::SupplyScale
-================
+====================
 */
 float idRemasterExplore::SupplyScale( const idItem *item ) {
 	if ( !ResourcesScaled() || item == NULL || !GivesSupplies( item ) ) {
@@ -220,9 +230,9 @@ float idRemasterExplore::SupplyScale( const idItem *item ) {
 }
 
 /*
-================
+====================
 idRemasterExplore::MarkEnemyDrop
-================
+====================
 */
 void idRemasterExplore::MarkEnemyDrop( idEntity *item ) {
 	if ( item != NULL ) {
@@ -232,9 +242,9 @@ void idRemasterExplore::MarkEnemyDrop( idEntity *item ) {
 }
 
 /*
-================
+====================
 idRemasterExplore::UpdateMaxHealth
-================
+====================
 */
 void idRemasterExplore::UpdateMaxHealth( idPlayer *player ) {
 	if ( !ExploreActive() || player == NULL ) {
@@ -252,9 +262,9 @@ void idRemasterExplore::UpdateMaxHealth( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idRemasterExplore::LogFound
-================
+====================
 */
 void idRemasterExplore::LogFound( idPlayer *player ) {
 	if ( !ExploreActive() || player == NULL || gameLocal.GetFrameNum() <= 10 ) {
@@ -268,9 +278,9 @@ void idRemasterExplore::LogFound( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idRemasterExplore::HealthStationPowered
-================
+====================
 */
 bool idRemasterExplore::HealthStationPowered( idPlayer *player ) {
 	if ( !ResourcesScaled() || !g_healthStationNeedsPDA.GetBool() || player == NULL || gameLocal.world == NULL ) {
@@ -299,9 +309,9 @@ bool idRemasterExplore::HealthStationPowered( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idRemasterExplore::ScaleMonsterHealth
-================
+====================
 */
 void idRemasterExplore::ScaleMonsterHealth( idAI *ai ) {
 	if ( !ExploreActive() || ai == NULL ) {

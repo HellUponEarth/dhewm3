@@ -89,26 +89,43 @@ static const float	STAIN_TIME_SHARE		= 0.1f;		// of the real time, for making st
 static const float	STAIN_MAX_MSEC			= 1.5f;		// at once
 static const float	FLUID_MAX_STEP			= 1.0f / 30.0f;	// longer frames slow the blood down instead
 
-// The engine's r_bloodDropSize; engines before it had drops of 1.2.
+/*
+====================
+FluidDropSize
+
+	The engine's r_bloodDropSize; engines before it had drops of 1.2.
+====================
+*/
 static float FluidDropSize( void ) {
 	const float size = cvarSystem->GetCVarFloat( "r_bloodDropSize" );
 	return size > 0.0f ? size : 1.2f;
 }
 
+/*
+====================
+idBloodFluid::Reach
+====================
+*/
 float idBloodFluid::Reach( void ) {
 	return g_bloodFluidReach.GetFloat();
 }
 
-// The hardest spurt lands about that far away on a floor below, or on the same height when it is aimed well.
+/*
+====================
+ReachSpeed
+
+	The hardest spurt lands about that far away on a floor below, or on the same height when it is aimed well.
+====================
+*/
 static float ReachSpeed( void ) {
 	const float reach = g_bloodFluidReach.GetFloat();
 	return reach > 0.0f ? 0.8f * idMath::Sqrt( reach * Max( gameLocal.GetGravity().Length(), 1.0f ) ) : idMath::INFINITY;
 }
 
 /*
-================
+====================
 idBloodFluid::idBloodFluid
-================
+====================
 */
 idBloodFluid::idBloodFluid( bloodKind_t bloodKind ) : kind( bloodKind ) {
 	levelChecked = false;
@@ -127,22 +144,27 @@ idBloodFluid::idBloodFluid( bloodKind_t bloodKind ) : kind( bloodKind ) {
 }
 
 /*
-================
+====================
 idBloodFluid::Enabled
-================
+====================
 */
 bool idBloodFluid::Enabled( void ) {
 	return idGoreManager::Enabled() && g_bloodFluid.GetBool() && g_bloodFluidPour.GetFloat() > 0.0f;
 }
 
+/*
+====================
+idBloodFluid::MaxDrops
+====================
+*/
 int idBloodFluid::MaxDrops( void ) const {
 	return kind == BLOOD_GREEN ? Min( g_bloodFluidMaxDrops.GetInteger(), FLUID_GREEN_DROPS ) : g_bloodFluidMaxDrops.GetInteger();
 }
 
 /*
-================
+====================
 idBloodFluid::Replaces
-================
+====================
 */
 bool idBloodFluid::Replaces( void ) {
 	// Start() fails without the engine's service or the gore pack: then the stock blood is better than none
@@ -150,9 +172,9 @@ bool idBloodFluid::Replaces( void ) {
 }
 
 /*
-================
+====================
 idBloodFluid::Clear
-================
+====================
 */
 void idBloodFluid::Clear( void ) {
 	if ( kind == BLOOD_RED ) {
@@ -184,11 +206,11 @@ void idBloodFluid::Clear( void ) {
 }
 
 /*
-================
+====================
 FluidTriangles
 
-The solid triangles of a collision model; returns their number
-================
+	The solid triangles of a collision model; returns their number
+====================
 */
 static int FluidTriangles( cmHandle_t handle, idList<float> &points, int &numPoints, idList<int> &indexes, idList<const idMaterial *> &materials ) {
 	numPoints = 0;
@@ -204,12 +226,12 @@ static int FluidTriangles( cmHandle_t handle, idList<float> &points, int &numPoi
 }
 
 /*
-================
+====================
 idBloodFluid::Start
 
-Gives the level to the engine's fluid. Done in the first frame of a map, not with the first wound, so it is
-part of the load time.
-================
+	Gives the level to the engine's fluid. Done in the first frame of a map, not with the first wound, so it is
+	part of the load time.
+====================
 */
 bool idBloodFluid::Start( void ) {
 	if ( running ) {
@@ -257,11 +279,11 @@ bool idBloodFluid::Start( void ) {
 }
 
 /*
-================
+====================
 idBloodFluid::FluidOf
 
-The fluid for the blood of ent, NULL when it has none. With an old gore pack all blood is red.
-================
+	The fluid for the blood of ent, NULL when it has none. With an old gore pack all blood is red.
+====================
 */
 idBloodFluid *idBloodFluid::FluidOf( const idEntity *ent ) {
 	switch ( kind == BLOOD_RED ? idGoreManager::BloodOf( ent ) : kind ) {
@@ -275,11 +297,11 @@ idBloodFluid *idBloodFluid::FluidOf( const idEntity *ent ) {
 }
 
 /*
-================
+====================
 idBloodFluid::WoundTransform
 
-Where the space a wound is stored in is now
-================
+	Where the space a wound is stored in is now
+====================
 */
 bool idBloodFluid::WoundTransform( idEntity *ent, jointHandle_t joint, idVec3 &origin, idMat3 &axis ) const {
 	if ( !ent ) {
@@ -306,7 +328,13 @@ bool idBloodFluid::WoundTransform( idEntity *ent, jointHandle_t joint, idVec3 &o
 	return true;
 }
 
-// How far a line passes from the piece a..b
+/*
+====================
+LineToPiece
+
+	How far a line passes from the piece a..b
+====================
+*/
 static float LineToPiece( const idVec3 &origin, const idVec3 &dir, const idVec3 &a, const idVec3 &b ) {
 	// seen along the line it is the distance of a point from a piece
 	const idVec3 a2 = ( a - origin ) - dir * ( ( a - origin ) * dir );
@@ -317,13 +345,13 @@ static float LineToPiece( const idVec3 &origin, const idVec3 &dir, const idVec3 
 }
 
 /*
-================
+====================
 idBloodFluid::HitsArtery
 
-The great arteries near the skin are in the throat, the armpits and the groin. Monsters of every size have joints there with
-nearly the same names, so the places come from the skeleton as it stands now, and the size from the width of its shoulders.
-What counts is the way of the shot through the body, as the wound is on the skin.
-================
+	The great arteries near the skin are in the throat, the armpits and the groin. Monsters of every size have joints there with
+	nearly the same names, so the places come from the skeleton as it stands now, and the size from the width of its shoulders.
+	What counts is the way of the shot through the body, as the wound is on the skin.
+====================
 */
 bool idBloodFluid::HitsArtery( const bloodWound_t &wound, const idVec3 &dir ) const {
 	// always as seen from where the shot went in
@@ -395,9 +423,9 @@ bool idBloodFluid::HitsArtery( const bloodWound_t &wound, const idVec3 &dir ) co
 }
 
 /*
-================
+====================
 idBloodFluid::AddWound
-================
+====================
 */
 void idBloodFluid::AddWound( const bloodWound_t &in ) {
 	idBloodFluid *fluid = FluidOf( in.ent );
@@ -533,9 +561,9 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 }
 
 /*
-================
+====================
 idBloodFluid::Burst
-================
+====================
 */
 void idBloodFluid::Burst( const idEntity *ent, const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount, bool blast ) {
 	idBloodFluid *fluid = FluidOf( ent );
@@ -565,12 +593,12 @@ void idBloodFluid::Burst( const idEntity *ent, const idVec3 &origin, const idVec
 }
 
 /*
-================
+====================
 idBloodFluid::ThinkBursts
 
-A burst of a few thousand particles in one frame would start with all of them inside each other. It comes out
-over some frames instead, a gush instead of a pop.
-================
+	A burst of a few thousand particles in one frame would start with all of them inside each other. It comes out
+	over some frames instead, a gush instead of a pop.
+====================
 */
 void idBloodFluid::ThinkBursts( float dt ) {
 	for ( int i = bursts.Num() - 1; i >= 0; i-- ) {
@@ -586,9 +614,9 @@ void idBloodFluid::ThinkBursts( float dt ) {
 }
 
 /*
-================
+====================
 idBloodFluid::MoveWounds
-================
+====================
 */
 void idBloodFluid::MoveWounds( idEntity *from, idEntity *to, const idList<jointHandle_t> &joints ) {
 	if ( !from || !to ) {
@@ -605,9 +633,9 @@ void idBloodFluid::MoveWounds( idEntity *from, idEntity *to, const idList<jointH
 }
 
 /*
-================
+====================
 idBloodFluid::Test
-================
+====================
 */
 void idBloodFluid::Test( const idVec3 &origin, const idVec3 &dir, float flow, float seconds ) {
 	bloodWound_t w;
@@ -624,9 +652,9 @@ void idBloodFluid::Test( const idVec3 &origin, const idVec3 &dir, float flow, fl
 }
 
 /*
-================
+====================
 idBloodFluid::AddEmit
-================
+====================
 */
 void idBloodFluid::AddEmit( const idVec3 &origin, const idVec3 &dir, const idVec3 &velocity, float radius, float spread, float speed, int count ) {
 	if ( count <= 0 || emits.Num() >= MAX_EMITS ) {
@@ -644,11 +672,23 @@ void idBloodFluid::AddEmit( const idVec3 &origin, const idVec3 &dir, const idVec
 	e.count = count;
 }
 
-// Particles per second at the standard amount. Not in proportion to the flow, or one big hole would take all
-// the blood there is.
+/*
+====================
+PourRate
+
+	Particles per second at the standard amount. Not in proportion to the flow, or one big hole would take all
+	the blood there is.
+====================
+*/
 static float PourRate( float flow ) {
 	return FLUID_PARTICLES_PER_FLOW * idMath::Pow( flow, 0.75f );
 }
+
+/*
+====================
+JetRate
+====================
+*/
 static float JetRate( float flow ) {
 	return FLUID_JET_PARTICLES * idMath::ClampFloat( 0.7f, 1.7f, idMath::Sqrt( flow ) );
 }
@@ -662,6 +702,11 @@ typedef struct woundForce_s {
 	float	pulse;		// speed of the heartbeat
 } woundForce_t;
 
+/*
+====================
+WoundForce
+====================
+*/
 static woundForce_t WoundForce( float left, float total ) {
 	woundForce_t f;
 	const float remaining = idMath::ClampFloat( 0.0f, 1.0f, left / total );
@@ -682,9 +727,9 @@ static woundForce_t WoundForce( float left, float total ) {
 }
 
 /*
-================
+====================
 idBloodFluid::ThinkWounds
-================
+====================
 */
 void idBloodFluid::ThinkWounds( float dt ) {
 	const float amount = g_bloodFluidPour.GetFloat() * idMath::Sqrt( goreManager.Amount() );
@@ -807,11 +852,11 @@ void idBloodFluid::ThinkWounds( float dt ) {
 }
 
 /*
-================
+====================
 idBloodFluid::UpdateSurfaces
 
-One render entity per piece of the surface
-================
+	One render entity per piece of the surface
+====================
 */
 void idBloodFluid::UpdateSurfaces( const fluidSurface_t *surfaces, int numSurfaces ) {
 	for ( int i = 0; i < numSurfaces; i++ ) {
@@ -848,15 +893,21 @@ void idBloodFluid::UpdateSurfaces( const fluidSurface_t *surfaces, int numSurfac
 	}
 }
 
-// the game's own clocks stand still during a frame or only count whole milliseconds
+/*
+====================
+StainMsec
+
+	the game's own clocks stand still during a frame or only count whole milliseconds
+====================
+*/
 static double StainMsec( void ) {
 	return std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now().time_since_epoch() ).count();
 }
 
 /*
-================
+====================
 idBloodFluid::ThinkStains
-================
+====================
 */
 void idBloodFluid::ThinkStains( void ) {
 	int budget = g_bloodFluidDecals.GetInteger();
@@ -902,9 +953,9 @@ void idBloodFluid::ThinkStains( void ) {
 }
 
 /*
-================
+====================
 idBloodFluid::MeshForModel
-================
+====================
 */
 int idBloodFluid::MeshForModel( cmHandle_t handle ) {
 	for ( int i = 0; i < meshes.Num(); i++ ) {
@@ -929,17 +980,22 @@ typedef struct fluidCandidate_s {
 	float				dist;
 } fluidCandidate_t;
 
+/*
+====================
+FluidCompareCandidates
+====================
+*/
 static int FluidCompareCandidates( const fluidCandidate_t *a, const fluidCandidate_t *b ) {
 	return a->dist < b->dist ? -1 : ( a->dist > b->dist ? 1 : 0 );
 }
 
 /*
-================
+====================
 idBloodFluid::FindColliders
 
-Doors, lifts, static models and corpses near the blood. Living monsters are left out: their clip model is one
-upright box around the whole body, and blood running down the air around them would look worse than none.
-================
+	Doors, lifts, static models and corpses near the blood. Living monsters are left out: their clip model is one
+	upright box around the whole body, and blood running down the air around them would look worse than none.
+====================
 */
 void idBloodFluid::FindColliders( const idVec3 &viewOrigin ) {
 	colliders.SetNum( 0, false );
@@ -1021,9 +1077,9 @@ void idBloodFluid::FindColliders( const idVec3 &viewOrigin ) {
 }
 
 /*
-================
+====================
 idBloodFluid::Think
-================
+====================
 */
 void idBloodFluid::Think( void ) {
 	if ( kind == BLOOD_RED ) {

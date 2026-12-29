@@ -243,6 +243,11 @@ static struct vkGasBack_s {
 	int								qualityFrames;
 } vkgas;
 
+/*
+====================
+VK_Gas_MaxBlocks
+====================
+*/
 int VK_Gas_MaxBlocks( void ) {
 	static const float share[VK_GAS_QUALITIES] = { 1.0f, 1.0f, 1.0f, 1.0f, 0.75f, 0.6f, 0.4f };
 	return (int)( r_vkGasBlocks.GetInteger() * share[idMath::ClampInt( 0, VK_GAS_QUALITIES - 1, vkGasQuality.load() )] );
@@ -256,12 +261,23 @@ int VK_Gas_MaxBlocks( void ) {
 ================================================================================================
 */
 
-// what every pass binds of the grid
+/*
+====================
+Gas_GridItems
+
+	what every pass binds of the grid
+====================
+*/
 static void Gas_GridItems( nvrhi::BindingSetDesc &d ) {
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 40, vkgas.params ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 42, vkgas.pages ) );
 }
 
+/*
+====================
+Gas_SimItems
+====================
+*/
 static void Gas_SimItems( nvrhi::BindingSetDesc &d ) {
 	Gas_GridItems( d );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 41, vkgas.blockBuffer ) );
@@ -271,7 +287,13 @@ static void Gas_SimItems( nvrhi::BindingSetDesc &d ) {
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 46, vkgas.bodies ) );
 }
 
-// the scene and its lights for ray traced lighting (set 1: the bindless table)
+/*
+====================
+Gas_LightItems
+
+	the scene and its lights for ray traced lighting (set 1: the bindless table)
+====================
+*/
 static void Gas_LightItems( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
 	VK_AddSceneItems( d, tlas );
 	VK_AddSamplers( d );
@@ -281,6 +303,11 @@ static void Gas_LightItems( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *t
 	VK_GI_LightGridItems( d );
 }
 
+/*
+====================
+Gas_Fill
+====================
+*/
 static void Gas_Fill( int pass, nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
 	typedef nvrhi::BindingSetItem bindingItem_t;
 	const int cur = vkgas.current, next = cur ^ 1;
@@ -378,6 +405,11 @@ static void Gas_Fill( int pass, nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruc
 	}
 }
 
+/*
+====================
+Gas_CompositeItems
+====================
+*/
 static void Gas_CompositeItems( nvrhi::BindingSetDesc &d ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkgas.image ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, vkgas.extra ) );
@@ -388,10 +420,20 @@ static void Gas_CompositeItems( nvrhi::BindingSetDesc &d ) {
 	d.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( gasCompositeParms_t ) ) );
 }
 
+/*
+====================
+Gas_IsBindless
+====================
+*/
 static bool Gas_IsBindless( int pass ) {
 	return pass == GASP_LIGHT || pass == GASP_SHADOW;
 }
 
+/*
+====================
+VK_Gas_Init
+====================
+*/
 void VK_Gas_Init( void ) {
 	static const char *const shaders[GASP_COUNT] = { "gas_pages.comp", "gas_clear.comp", "gas_advect.comp", "gas_divergence.comp",
 		"gas_pressure.comp", "gas_project.comp", "gas_light.comp", "gas_shade.comp", "gas_march.comp", "gas_shadow.comp", "gas_embers.comp",
@@ -442,6 +484,11 @@ void VK_Gas_Init( void ) {
 	vkGasReady.store( vkgas.initialized );
 }
 
+/*
+====================
+Gas_FreeResources
+====================
+*/
 static void Gas_FreeResources( void ) {
 	vkgas.maxBlocks = 0;
 	vkgas.active = false;
@@ -473,6 +520,11 @@ static void Gas_FreeResources( void ) {
 	vkgas.gpuFaces.clear();
 }
 
+/*
+====================
+VK_Gas_Shutdown
+====================
+*/
 void VK_Gas_Shutdown( void ) {
 	vkGasReady.store( false );
 	vkgas.initialized = false;
@@ -489,7 +541,13 @@ void VK_Gas_Shutdown( void ) {
 	vkgas.noShaded = vkgas.noHeat = nullptr;
 }
 
-// all blocks go: another level
+/*
+====================
+Gas_Reset
+
+	all blocks go: another level
+====================
+*/
 static void Gas_Reset( void ) {
 	const int n = vkgas.maxBlocks;
 	gasBlock_t none;
@@ -513,6 +571,11 @@ static void Gas_Reset( void ) {
 	}
 }
 
+/*
+====================
+Gas_EnsureResources
+====================
+*/
 static bool Gas_EnsureResources( void ) {
 	const int row2 = GAS_ROW * GAS_ROW;
 	const int want = ( ( r_vkGasBlocks.GetInteger() + row2 - 1 ) / row2 ) * row2;
@@ -594,8 +657,14 @@ typedef struct {
 	bool		any;
 } gasRaster_t;
 
-// marks the faces of a block that a triangle (in cells, relative to the block) lies across: those where the line between
-// the centers of the two cells goes through it
+/*
+====================
+Gas_RasterTriangle
+
+	marks the faces of a block that a triangle (in cells, relative to the block) lies across: those where the line between
+	the centers of the two cells goes through it
+====================
+*/
 static void Gas_RasterTriangle( const double p[3][3], gasRaster_t &r ) {
 	// the rows of cell centers it can cover. Detailed models are made of triangles that lie between two of them, or in
 	// the block next door: most stop here
@@ -659,7 +728,13 @@ static void Gas_RasterTriangle( const double p[3][3], gasRaster_t &r ) {
 	}
 }
 
-// adds the walls of one mesh to a block's faces; false when it has none there
+/*
+====================
+Gas_AddWalls
+
+	adds the walls of one mesh to a block's faces; false when it has none there
+====================
+*/
 static bool Gas_AddWalls( const idVkGasMesh &mesh, const idVec3 *origin, const idMat3 *axis, int level, const int coord[3], gasFaces_t &faces ) {
 	static thread_local gasRaster_t r;
 	static thread_local std::vector<uint32_t> found;
@@ -742,22 +817,43 @@ static bool Gas_AddWalls( const idVkGasMesh &mesh, const idVec3 *origin, const i
 	return true;
 }
 
+/*
+====================
+Gas_SameMover
+====================
+*/
 static bool Gas_SameMover( const vkGasMover_t &a, const vkGasMover_t &b ) {
 	return a.mesh == b.mesh && a.origin.Compare( b.origin, 0.05f ) && a.axis.Compare( b.axis, 0.001f );
 }
 
+/*
+====================
+Gas_BlockKey
+====================
+*/
 static uint64_t Gas_BlockKey( int level, const int coord[3] ) {
 	return ( (uint64_t)level << 63 ) | idVkGasMesh::Key( coord[0], coord[1], coord[2] );
 }
 
+/*
+====================
+Gas_BlockBounds
+====================
+*/
 static idBounds Gas_BlockBounds( int level, const int coord[3] ) {
 	const float size = VK_Gas_CellSize( level ) * VK_GAS_BLOCK;
 	const idVec3 lo( coord[0] * size, coord[1] * size, coord[2] * size );
 	return idBounds( lo, lo + idVec3( size, size, size ) );
 }
 
-// Works out a block's walls and queues them for the GPU. One part that turns, a fan or a wheel, brings its blocks back in
-// here in every step, so what the things that stand still add to them is kept: with detailed models that is most of the work
+/*
+====================
+Gas_BuildWalls
+
+	Works out a block's walls and queues them for the GPU. One part that turns, a fan or a wheel, brings its blocks back in
+	here in every step, so what the things that stand still add to them is kept: with detailed models that is most of the work
+====================
+*/
 static void Gas_BuildWalls( int slot, const vkGasFrame_t &frame ) {
 	gasBlock_t &b = vkgas.slots[slot];
 	const uint64_t key = Gas_BlockKey( b.level, b.coord );
@@ -833,16 +929,31 @@ static void Gas_BuildWalls( int slot, const vkGasFrame_t &frame ) {
 ================================================================================================
 */
 
+/*
+====================
+Gas_PageIndex
+====================
+*/
 static int Gas_PageIndex( int level, const int c[3] ) {
 	return level * GAS_PAGES + ( ( c[2] & ( VK_GAS_WINDOW_Z - 1 ) ) * VK_GAS_WINDOW_XY + ( c[1] & ( VK_GAS_WINDOW_XY - 1 ) ) ) * VK_GAS_WINDOW_XY
 		+ ( c[0] & ( VK_GAS_WINDOW_XY - 1 ) );
 }
 
+/*
+====================
+Gas_InWindow
+====================
+*/
 static bool Gas_InWindow( int level, const int c[3] ) {
 	const int *m = vkgas.windowMin[level];
 	return c[0] >= m[0] && c[0] < m[0] + VK_GAS_WINDOW_XY && c[1] >= m[1] && c[1] < m[1] + VK_GAS_WINDOW_XY && c[2] >= m[2] && c[2] < m[2] + VK_GAS_WINDOW_Z;
 }
 
+/*
+====================
+Gas_SetPage
+====================
+*/
 static void Gas_SetPage( int index, uint32_t value ) {
 	vkgas.pageTable[index] = value;
 	if ( !vkgas.pageChanged[index] ) {
@@ -851,11 +962,22 @@ static void Gas_SetPage( int index, uint32_t value ) {
 	}
 }
 
-// the slot of a block, -1 when there is none
+/*
+====================
+Gas_FindBlock
+
+	the slot of a block, -1 when there is none
+====================
+*/
 static int Gas_FindBlock( int level, const int c[3] ) {
 	return Gas_InWindow( level, c ) ? (int)vkgas.pageTable[Gas_PageIndex( level, c )] - 1 : -1;
 }
 
+/*
+====================
+Gas_FreeBlock
+====================
+*/
 static void Gas_FreeBlock( int slot ) {
 	gasBlock_t &b = vkgas.slots[slot];
 	Gas_SetPage( Gas_PageIndex( b.level, b.coord ), 0 );
@@ -864,7 +986,13 @@ static void Gas_FreeBlock( int slot ) {
 	vkgas.usedBlocks--;
 }
 
-// the block is needed this step; made when there is room
+/*
+====================
+Gas_WantBlock
+
+	the block is needed this step; made when there is room
+====================
+*/
 static int Gas_WantBlock( int level, const int c[3], int &created, const vkGasFrame_t &frame ) {
 	if ( !Gas_InWindow( level, c ) ) {
 		return -1;
@@ -899,6 +1027,11 @@ static int Gas_WantBlock( int level, const int c[3], int &created, const vkGasFr
 	return slot;
 }
 
+/*
+====================
+Gas_ReadReports
+====================
+*/
 static void Gas_ReadReports( void ) {
 	int newest = -1;
 	for ( int i = 0; i < GAS_READBACKS; i++ ) {
@@ -936,11 +1069,22 @@ static void Gas_ReadReports( void ) {
 	}
 }
 
+/*
+====================
+Gas_HoldsGas
+====================
+*/
 static bool Gas_HoldsGas( const gasBlock_t &b ) {
 	return ( ( b.stats >> 6 ) & 4095 ) > 10 || ( b.stats >> 18 ) > 6;
 }
 
-// this step's blocks: around the puffs, and where gas flows to
+/*
+====================
+Gas_UpdateBlocks
+
+	this step's blocks: around the puffs, and where gas flows to
+====================
+*/
 static void Gas_UpdateBlocks( const vkGasFrame_t &frame ) {
 	vkgas.step++;
 	vkgas.refused = 0;
@@ -1043,7 +1187,13 @@ static void Gas_UpdateBlocks( const vkGasFrame_t &frame ) {
 	}
 }
 
-// the view may reach the block, or will if it turns a little
+/*
+====================
+Gas_InSight
+
+	the view may reach the block, or will if it turns a little
+====================
+*/
 static bool Gas_InSight( const gasBlock_t &b, const vkGasFrame_t &frame ) {
 	// no area: inside a wall, or the level has none. All four: there may be more of them
 	bool seen = b.numAreas == 0 || b.numAreas == 4;
@@ -1062,7 +1212,13 @@ static bool Gas_InSight( const gasBlock_t &b, const vkGasFrame_t &frame ) {
 	return true;
 }
 
-// the GPU's lists of blocks, puffs and changes
+/*
+====================
+Gas_BuildLists
+
+	the GPU's lists of blocks, puffs and changes
+====================
+*/
 static void Gas_BuildLists( const vkGasFrame_t &frame ) {
 	vkgas.gpuPuffs.assign( frame.puffs.begin(), frame.puffs.begin() + Min( (int)frame.puffs.size(), VK_GAS_MAX_PUFFS ) );
 	vkgas.gpuBodies = frame.bodies;
@@ -1185,6 +1341,11 @@ static void Gas_BuildLists( const vkGasFrame_t &frame ) {
 ================================================================================================
 */
 
+/*
+====================
+Gas_State
+====================
+*/
 static void Gas_State( nvrhi::ICommandList *cmd, int pass ) {
 	nvrhi::ComputeState state;
 	state.pipeline = vkgas.passes[pass].pipeline;
@@ -1212,6 +1373,11 @@ struct gasStepTimer_t {
 	}
 };
 
+/*
+====================
+Gas_SimulationPass
+====================
+*/
 static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkgas.params, &vkgas.frameParams, sizeof( vkgas.frameParams ) );
 	const uint32_t blocks = (uint32_t)vkgas.moving, listed = (uint32_t)vkgas.gpuBlocks.size();
@@ -1310,12 +1476,22 @@ static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 	}
 }
 
+/*
+====================
+Gas_PicturePass
+====================
+*/
 static void Gas_PicturePass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkgas.tiles, vkgas.gpuTiles.data(), vkgas.gpuTiles.size() * sizeof( float ) );
 	Gas_State( cmd, GASP_MARCH );
 	cmd->dispatch( ( vkgas.frameParams.size[2] + 7 ) / 8, ( vkgas.frameParams.size[3] + 7 ) / 8, 1 );
 }
 
+/*
+====================
+Gas_ShadowPass
+====================
+*/
 static void Gas_ShadowPass( nvrhi::ICommandList *cmd, void * ) {
 	Gas_State( cmd, GASP_SHADOW );
 	cmd->setPushConstants( &vkgas.shadowParms, sizeof( vkgas.shadowParms ) );
@@ -1330,7 +1506,13 @@ static void Gas_ShadowPass( nvrhi::ICommandList *cmd, void * ) {
 ================================================================================================
 */
 
-// over budget: a step cheaper; well below it for three seconds: a step back
+/*
+====================
+Gas_UpdateQuality
+
+	over budget: a step cheaper; well below it for three seconds: a step back
+====================
+*/
 static void Gas_UpdateQuality( void ) {
 	int quality = vkGasQuality.load();
 	if ( r_vkGasQuality.GetInteger() >= 0 ) {
@@ -1357,7 +1539,13 @@ static void Gas_UpdateQuality( void ) {
 	vkGasQuality.store( quality );
 }
 
-// the distance range of the blocks in every 16x16 pixel tile, and the box of all smoke; false when none is in view
+/*
+====================
+Gas_BuildTiles
+
+	the distance range of the blocks in every 16x16 pixel tile, and the box of all smoke; false when none is in view
+====================
+*/
 static bool Gas_BuildTiles( const viewDef_t *view, int width, int height ) {
 	float m[16];
 	VK_ViewProjection( view, m );
@@ -1426,6 +1614,11 @@ static bool Gas_BuildTiles( const viewDef_t *view, int width, int height ) {
 	return any;
 }
 
+/*
+====================
+Gas_Set
+====================
+*/
 static nvrhi::BindingSetHandle Gas_Set( int pass, nvrhi::rt::IAccelStruct *tlas ) {
 	nvrhi::BindingSetDesc desc;
 	Gas_Fill( pass, desc, tlas );
@@ -1437,6 +1630,11 @@ static nvrhi::BindingSetHandle Gas_Set( int pass, nvrhi::rt::IAccelStruct *tlas 
 	return vkr.device->createBindingSet( desc, vkgas.passes[pass].layout );
 }
 
+/*
+====================
+VK_Gas_AddPasses
+====================
+*/
 void VK_Gas_AddPasses( const viewDef_t *view ) {
 	if ( !VK_Backend_IsHistoryView() ) {
 		return;
@@ -1640,11 +1838,22 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Gas_Visible
+====================
+*/
 bool VK_Gas_Visible( void ) {
 	return vkgas.active && vkgas.activeSerial == vkr.frameSerial && VK_Backend_IsHistoryView();
 }
 
-// over the lit scene, before the translucent surfaces
+/*
+====================
+VK_Gas_Composite
+
+	over the lit scene, before the translucent surfaces
+====================
+*/
 void VK_Gas_Composite( nvrhi::ICommandList *cmd ) {
 	if ( !VK_Gas_Visible() || !VK_Lighting_LitImage() || !vkr.backFramebuffer ) {
 		return;
@@ -1725,8 +1934,14 @@ void VK_Gas_Composite( nvrhi::ICommandList *cmd ) {
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
 }
 
-// what a translucent surface behind the smoke needs to be dimmed by it (stage.frag): bindless slot + 1, corner of the
-// scene in the framebuffer, pixels per ray; false when there is no smoke in view
+/*
+====================
+VK_Gas_SpriteParms
+
+	what a translucent surface behind the smoke needs to be dimmed by it (stage.frag): bindless slot + 1, corner of the
+	scene in the framebuffer, pixels per ray; false when there is no smoke in view
+====================
+*/
 bool VK_Gas_SpriteParms( float parms[4] ) {
 	if ( !VK_Gas_Visible() ) {
 		return false;
@@ -1744,13 +1959,24 @@ bool VK_Gas_SpriteParms( float parms[4] ) {
 	return true;
 }
 
+/*
+====================
+VK_Gas_DrawEmbers
+====================
+*/
 void VK_Gas_DrawEmbers( void ) {
 	if ( vkgas.initialized && vkgas.sets[GASP_EMBERS] && VK_Backend_IsHistoryView() ) {
 		VK_Backend_DrawGlowQuads( vkgas.emberVertexes, vkgas.emberIndexes, GAS_EMBERS * 6, VK_GlowCapsule(), r_vkFireEmberBrightness.GetFloat() );
 	}
 }
 
-// fog_inject.comp: distant smoke as a part of the fog; what it reads is the frame before's
+/*
+====================
+VK_Gas_FogItems
+
+	fog_inject.comp: distant smoke as a part of the fog; what it reads is the frame before's
+====================
+*/
 void VK_Gas_FogItems( nvrhi::BindingSetDesc &d ) {
 	const bool have = vkgas.maxBlocks > 0;
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 40, have ? vkgas.params : vkgas.noParams ) );
@@ -1759,6 +1985,11 @@ void VK_Gas_FogItems( nvrhi::BindingSetDesc &d ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 54, have ? vkgas.heat : vkgas.noHeat ) );
 }
 
+/*
+====================
+VK_Gas_FogKey
+====================
+*/
 const void *VK_Gas_FogKey( void ) {
 	return vkgas.maxBlocks > 0 ? vkgas.shaded.Get() : vkgas.noShaded.Get();
 }

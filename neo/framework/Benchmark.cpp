@@ -109,16 +109,31 @@ typedef struct {
 
 static benchmark_t	bench;
 
+/*
+====================
+Benchmark_Active
+====================
+*/
 bool Benchmark_Active( void ) {
 	return bench.state != BENCHMARK_OFF;
 }
 
+/*
+====================
+SetState
+====================
+*/
 static void SetState( benchmarkState_t state ) {
 	bench.state = state;
 	bench.frames = 0;
 	bench.stateTime = Sys_Milliseconds();
 }
 
+/*
+====================
+ViewFileName
+====================
+*/
 static idStr ViewFileName( const char *map ) {
 	idStr name = map;
 	name.StripFileExtension();
@@ -126,11 +141,11 @@ static idStr ViewFileName( const char *map ) {
 }
 
 /*
-=================
+====================
 ReadViews
 
-One view per line: x y z pitch yaw roll "name" ["console commands"]
-=================
+	One view per line: x y z pitch yaw roll "name" ["console commands"]
+====================
 */
 static void ReadViews( void ) {
 	idLexer src( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT );
@@ -165,12 +180,12 @@ static void ReadViews( void ) {
 }
 
 /*
-=================
+====================
 MakeViews
 
-A tour for levels without a list: places where somebody stands (monsters, items, players), as far apart from each
-other as possible, looking in four directions.
-=================
+	A tour for levels without a list: places where somebody stands (monsters, items, players), as far apart from each
+	other as possible, looking in four directions.
+====================
 */
 static void MakeViews( void ) {
 	idMapFile map;
@@ -223,9 +238,9 @@ static void MakeViews( void ) {
 }
 
 /*
-=================
+====================
 WriteResults
-=================
+====================
 */
 static void WriteResults( void ) {
 	int numValid = 0, numSlow = 0;
@@ -308,6 +323,11 @@ static void WriteResults( void ) {
 	common->Printf( "%d of %d views are over %.1f ms. Everything is in %s\n", numSlow, numValid, BENCHMARK_TARGET_MS, fileName.c_str() );
 }
 
+/*
+====================
+Finish
+====================
+*/
 static void Finish( const char *why ) {
 	if ( bench.state == BENCHMARK_MEASURE ) {
 		renderStats_t stats;
@@ -331,9 +351,9 @@ static void Finish( const char *why ) {
 }
 
 /*
-=================
+====================
 Benchmark_f
-=================
+====================
 */
 static void Benchmark_f( const idCmdArgs &args ) {
 	if ( args.Argc() < 2 ) {
@@ -373,12 +393,22 @@ static void Benchmark_f( const idCmdArgs &args ) {
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "devmap %s\n", bench.map.c_str() ) );
 }
 
+/*
+====================
+BenchmarkStop_f
+====================
+*/
 static void BenchmarkStop_f( const idCmdArgs &args ) {
 	if ( bench.state != BENCHMARK_OFF ) {
 		Finish( "stopped" );
 	}
 }
 
+/*
+====================
+BenchmarkAdd_f
+====================
+*/
 static void BenchmarkAdd_f( const idCmdArgs &args ) {
 	idVec3 origin;
 	idMat3 axis;
@@ -402,18 +432,34 @@ static void BenchmarkAdd_f( const idCmdArgs &args ) {
 	common->Printf( "benchmarkAdd: '%s' is in %s\n", name.c_str(), fileName.c_str() );
 }
 
+/*
+====================
+Benchmark_Init
+====================
+*/
 void Benchmark_Init( void ) {
 	cmdSystem->AddCommand( "benchmark", Benchmark_f, CMD_FL_SYSTEM, "measures what each drawing step costs in a level: benchmark <map> [number of monsters]", idCmdSystem::ArgCompletion_MapName );
 	cmdSystem->AddCommand( "benchmarkAdd", BenchmarkAdd_f, CMD_FL_SYSTEM, "adds the current view to the level's benchmark" );
 	cmdSystem->AddCommand( "benchmarkStop", BenchmarkStop_f, CMD_FL_SYSTEM, "ends the benchmark and writes down what it has" );
 }
 
+/*
+====================
+GoToView
+====================
+*/
 static void GoToView( const benchmarkView_t &view ) {
 	cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "setviewpos %f %f %f %f %f 0\n", view.origin.x, view.origin.y, view.origin.z,
 		view.angles.pitch, view.angles.yaw ) );
 }
 
-// cutscenes and scripted cameras show something else than the player's view
+/*
+====================
+ShowsView
+
+	cutscenes and scripted cameras show something else than the player's view
+====================
+*/
 static bool ShowsView( const benchmarkView_t &view ) {
 	idVec3 origin;
 	idMat3 axis;
@@ -425,6 +471,11 @@ static bool ShowsView( const benchmarkView_t &view ) {
 	return off.ToVec2().LengthSqr() < Square( 32.0f ) && idMath::Fabs( off.z ) < 80.0f;
 }
 
+/*
+====================
+SpawnMonsters
+====================
+*/
 static void SpawnMonsters( const benchmarkView_t &view ) {
 	const idAngles yaw( 0.0f, view.angles.yaw, 0.0f );
 	const idVec3 forward = yaw.ToForward();
@@ -437,6 +488,11 @@ static void SpawnMonsters( const benchmarkView_t &view ) {
 	}
 }
 
+/*
+====================
+Benchmark_Frame
+====================
+*/
 void Benchmark_Frame( void ) {
 	if ( bench.state == BENCHMARK_OFF ) {
 		return;

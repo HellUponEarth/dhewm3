@@ -58,6 +58,11 @@ public:
 	virtual idRenderModel *		InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel );
 };
 
+/*
+====================
+idRenderModelFluid::InstantiateDynamicModel
+====================
+*/
 idRenderModel *idRenderModelFluid::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel ) {
 	// The cached copy is always the previous mesh with another size, so there is nothing to reuse.
 	delete cachedModel;
@@ -104,6 +109,11 @@ idRenderModel *idRenderModelFluid::InstantiateDynamicModel( const struct renderE
 	return model;
 }
 
+/*
+====================
+ToFluid
+====================
+*/
 static fluid::vec3_t ToFluid( const float *v ) {
 	return fluid::vec3_t( v[0], v[1], v[2] );
 }
@@ -223,6 +233,11 @@ private:
 static idFluidServiceLocal *fluidService = NULL;
 static idFluidServiceLocal *secondFluidService = NULL;
 
+/*
+====================
+Fluid_NumThreads
+====================
+*/
 static int Fluid_NumThreads( void ) {
 	// leave the main and the render thread their cores
 	const int cores = (int)std::thread::hardware_concurrency();
@@ -235,12 +250,22 @@ static int Fluid_NumThreads( void ) {
 static idCVar r_bloodDropSize( "r_bloodDropSize", "0.5", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: how thick its drops and streams are; 1.2 = the thick blood it had at first", 0.4f, 1.2f );
 
+/*
+====================
+FromFluid
+====================
+*/
 static void FromFluid( const fluid::vec3_t &v, float *out ) {
 	out[0] = v.x;
 	out[1] = v.y;
 	out[2] = v.z;
 }
 
+/*
+====================
+idFluidServiceLocal::idFluidServiceLocal
+====================
+*/
 idFluidServiceLocal::idFluidServiceLocal( bool isSecond ) : second( isSecond ), sim( isSecond ? Min( Fluid_NumThreads(), 2 ) : Fluid_NumThreads() ), busy( false ), working( false ), quit( false ), seconds( 0.0f ), collected( false ), material( NULL ), generation( 0 ) {
 	memset( &lastStats, 0, sizeof( lastStats ) );
 	scale = r_bloodDropSize.GetFloat();
@@ -254,6 +279,11 @@ idFluidServiceLocal::idFluidServiceLocal( bool isSecond ) : second( isSecond ), 
 	thread = std::thread( &idFluidServiceLocal::Run, this );
 }
 
+/*
+====================
+idFluidServiceLocal::~idFluidServiceLocal
+====================
+*/
 idFluidServiceLocal::~idFluidServiceLocal( void ) {
 	if ( !second ) {
 		VK_Fluid_SetListener( NULL );
@@ -266,6 +296,11 @@ idFluidServiceLocal::~idFluidServiceLocal( void ) {
 	thread.join();
 }
 
+/*
+====================
+idFluidServiceLocal::Run
+====================
+*/
 void idFluidServiceLocal::Run( void ) {
 	for ( ;; ) {
 		{
@@ -300,6 +335,11 @@ void idFluidServiceLocal::Run( void ) {
 	}
 }
 
+/*
+====================
+idFluidServiceLocal::BuildWorld
+====================
+*/
 void idFluidServiceLocal::BuildWorld( void ) {
 	if ( newWorld ) {
 		// a big level has a few hundred thousand triangles; sorting them in here keeps it out of the load time
@@ -313,7 +353,13 @@ void idFluidServiceLocal::BuildWorld( void ) {
 }
 
 
-// from the renderer's back end
+/*
+====================
+idFluidServiceLocal::GpuListener
+
+	from the renderer's back end
+====================
+*/
 void idFluidServiceLocal::GpuListener( void ) {
 	{
 		std::lock_guard<std::mutex> l( fluidService->lock );
@@ -322,6 +368,11 @@ void idFluidServiceLocal::GpuListener( void ) {
 	fluidService->wake.notify_all();
 }
 
+/*
+====================
+idFluidServiceLocal::RunGpu
+====================
+*/
 void idFluidServiceLocal::RunGpu( void ) {
 	bool step;
 	{
@@ -346,7 +397,13 @@ void idFluidServiceLocal::RunGpu( void ) {
 	busy = false;
 }
 
-// where a mesh is in the renderer's buffers; the first time it goes along with the next packet
+/*
+====================
+idFluidServiceLocal::GpuPlace
+
+	where a mesh is in the renderer's buffers; the first time it goes along with the next packet
+====================
+*/
 const fluid::gpuMesh_t *idFluidServiceLocal::GpuPlace( const std::shared_ptr<const fluid::idTriMesh> &mesh ) {
 	std::shared_ptr<const fluid::gpuMesh_t> &place = gpuPlaces[mesh.get()];
 	if ( !place ) {
@@ -364,6 +421,11 @@ const fluid::gpuMesh_t *idFluidServiceLocal::GpuPlace( const std::shared_ptr<con
 	return place.get();
 }
 
+/*
+====================
+idFluidServiceLocal::GpuStep
+====================
+*/
 void idFluidServiceLocal::GpuStep( void ) {
 	const bool tick = sim.GpuTick( seconds );
 	bool still = !tick && emits.empty() && gpuSpawned.empty() && gpuLast.awake == 0 && gpuCellSize == sim.settings.cellSize;
@@ -424,6 +486,11 @@ void idFluidServiceLocal::GpuStep( void ) {
 	VK_Fluid_Submit( std::move( packet ) );
 }
 
+/*
+====================
+idFluidServiceLocal::GpuResult
+====================
+*/
 void idFluidServiceLocal::GpuResult( const fluid::gpuResult_t &r ) {
 	std::vector<fluid::stain_t> newStains;
 	sim.settings.maxMsec = VK_Fluid_BudgetMs();
@@ -512,7 +579,13 @@ void idFluidServiceLocal::GpuResult( const fluid::gpuResult_t &r ) {
 	}
 }
 
-// Everything about the blood of the graphics card. The slots stay: the game may still show them.
+/*
+====================
+idFluidServiceLocal::GpuForget
+
+	Everything about the blood of the graphics card. The slots stay: the game may still show them.
+====================
+*/
 void idFluidServiceLocal::GpuForget( void ) {
 	if ( !second ) {
 		VK_Fluid_DropQueues();
@@ -537,7 +610,13 @@ void idFluidServiceLocal::GpuForget( void ) {
 	gpuPending = 0;
 }
 
-// r_vkBloodFluid was changed: the blood that is there goes, the level stays. Game thread, no step is running.
+/*
+====================
+idFluidServiceLocal::SwitchTo
+
+	r_vkBloodFluid was changed: the blood that is there goes, the level stays. Game thread, no step is running.
+====================
+*/
 void idFluidServiceLocal::SwitchTo( bool gpu ) {
 	const std::unique_lock<std::mutex> threadIsIdle = Wait();
 	useGpu = gpu;
@@ -556,7 +635,13 @@ void idFluidServiceLocal::SwitchTo( bool gpu ) {
 	collected = false;
 }
 
-// Tangents and the rest of the renderer's vertex are made here, so the main thread only copies them.
+/*
+====================
+idFluidServiceLocal::MakeDrawVerts
+
+	Tangents and the rest of the renderer's vertex are made here, so the main thread only copies them.
+====================
+*/
 void idFluidServiceLocal::MakeDrawVerts( void ) {
 	drawVerts.resize( meshes.size() );
 	for ( size_t m = 0; m < meshes.size(); m++ ) {
@@ -578,6 +663,11 @@ void idFluidServiceLocal::MakeDrawVerts( void ) {
 	}
 }
 
+/*
+====================
+idFluidServiceLocal::Wait
+====================
+*/
 std::unique_lock<std::mutex> idFluidServiceLocal::Wait( void ) {
 	std::unique_lock<std::mutex> l( lock );
 	while ( busy || working ) {
@@ -586,6 +676,11 @@ std::unique_lock<std::mutex> idFluidServiceLocal::Wait( void ) {
 	return l;
 }
 
+/*
+====================
+idFluidServiceLocal::Reset
+====================
+*/
 void idFluidServiceLocal::Reset( void ) {
 	const std::unique_lock<std::mutex> threadIsIdle = Wait();
 	scale = r_bloodDropSize.GetFloat();
@@ -613,6 +708,11 @@ void idFluidServiceLocal::Reset( void ) {
 	memset( &lastStats, 0, sizeof( lastStats ) );
 }
 
+/*
+====================
+idFluidServiceLocal::SetWorld
+====================
+*/
 void idFluidServiceLocal::SetWorld( const float *points, int numPoints, const int *indexes, const unsigned char *triangleFlags, int numTriangles ) {
 	const std::unique_lock<std::mutex> threadIsIdle = Wait();
 	std::unique_ptr<triangleInput_t> in( new triangleInput_t );
@@ -627,6 +727,11 @@ void idFluidServiceLocal::SetWorld( const float *points, int numPoints, const in
 	newWorld = std::move( in );
 }
 
+/*
+====================
+idFluidServiceLocal::AddMesh
+====================
+*/
 int idFluidServiceLocal::AddMesh( const float *points, int numPoints, const int *indexes, int numTriangles ) {
 	if ( numTriangles <= 0 ) {
 		return 0;
@@ -644,6 +749,11 @@ int idFluidServiceLocal::AddMesh( const float *points, int numPoints, const int 
 	return (int)meshList.size();
 }
 
+/*
+====================
+idFluidServiceLocal::SlotModel
+====================
+*/
 idRenderModelFluid *idFluidServiceLocal::SlotModel( int slot ) {
 	while ( (int)models.size() <= slot ) {
 		// Kept by the model manager under a name, so a demo that recorded the entity finds an (empty) model
@@ -657,6 +767,11 @@ idRenderModelFluid *idFluidServiceLocal::SlotModel( int slot ) {
 	return models[slot];
 }
 
+/*
+====================
+idFluidServiceLocal::Collect
+====================
+*/
 bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurfaces, const fluidStain_t **stainList, int *numStains ) {
 	*numSurfaces = *numStains = 0;
 	{
@@ -765,6 +880,11 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 	return true;
 }
 
+/*
+====================
+idFluidServiceLocal::Step
+====================
+*/
 bool idFluidServiceLocal::Step( float sec, const fluidSettings_t &s, const float view[3],
 								const fluidEmit_t *emitList, int numEmits, const fluidCollider_t *colliderList, int numColliders ) {
 	if ( !collected || sec <= 0.0f ) {
@@ -878,7 +998,7 @@ bool idFluidServiceLocal::Step( float sec, const fluidSettings_t &s, const float
 ====================
 Fluid_GetService
 
-Created on first use, so a game without this gore has no extra threads.
+	Created on first use, so a game without this gore has no extra threads.
 ====================
 */
 idFluidService *Fluid_GetService( void ) {
@@ -888,6 +1008,11 @@ idFluidService *Fluid_GetService( void ) {
 	return fluidService;
 }
 
+/*
+====================
+Fluid_GetSecondService
+====================
+*/
 idFluidService *Fluid_GetSecondService( void ) {
 	if ( !secondFluidService ) {
 		secondFluidService = new idFluidServiceLocal( true );
@@ -895,6 +1020,11 @@ idFluidService *Fluid_GetSecondService( void ) {
 	return secondFluidService;
 }
 
+/*
+====================
+Fluid_ShutdownService
+====================
+*/
 void Fluid_ShutdownService( void ) {
 	delete fluidService;
 	fluidService = NULL;

@@ -26,6 +26,11 @@ idEcsPoolBase *	idEcsPoolBase::first = NULL;
 
 idEcs			ecs;
 
+/*
+====================
+idEcsPoolBase::idEcsPoolBase
+====================
+*/
 idEcsPoolBase::idEcsPoolBase( const char *poolName ) {
 	name = poolName;
 	owners.SetGranularity( 64 );
@@ -36,11 +41,21 @@ idEcsPoolBase::idEcsPoolBase( const char *poolName ) {
 	first = this;
 }
 
+/*
+====================
+idEcs::idEcs
+====================
+*/
 idEcs::idEcs( void ) {
 	numSystems = 0;
 	numFrames = 0;
 }
 
+/*
+====================
+idEcs::AddSystem
+====================
+*/
 void idEcs::AddSystem( const char *name, ecsSystemFunc_t func ) {
 	for ( int i = 0; i < numSystems; i++ ) {
 		if ( systems[ i ].func == func ) {
@@ -57,10 +72,20 @@ void idEcs::AddSystem( const char *name, ecsSystemFunc_t func ) {
 	numSystems++;
 }
 
+/*
+====================
+Ecs_Milliseconds
+====================
+*/
 static double Ecs_Milliseconds( void ) {
 	return std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now().time_since_epoch() ).count();
 }
 
+/*
+====================
+idEcs::RunFrame
+====================
+*/
 void idEcs::RunFrame( void ) {
 	for ( int i = 0; i < numSystems; i++ ) {
 		const double start = Ecs_Milliseconds();
@@ -70,12 +95,22 @@ void idEcs::RunFrame( void ) {
 	numFrames++;
 }
 
+/*
+====================
+idEcs::RemoveEntity
+====================
+*/
 void idEcs::RemoveEntity( int entityNum ) {
 	for ( idEcsPoolBase *pool = idEcsPoolBase::First(); pool != NULL; pool = pool->Next() ) {
 		pool->Remove( entityNum );
 	}
 }
 
+/*
+====================
+idEcs::Clear
+====================
+*/
 void idEcs::Clear( void ) {
 	for ( idEcsPoolBase *pool = idEcsPoolBase::First(); pool != NULL; pool = pool->Next() ) {
 		pool->Clear();
@@ -83,6 +118,11 @@ void idEcs::Clear( void ) {
 	AISystems_Clear();
 }
 
+/*
+====================
+idEcs::ForEach
+====================
+*/
 void idEcs::ForEach( const char *name, void ( *func )( void *data, int begin, int end ), void *data, int count, int minBatch ) {
 	if ( count <= 0 ) {
 		return;
@@ -94,6 +134,11 @@ void idEcs::ForEach( const char *name, void ( *func )( void *data, int begin, in
 	}
 }
 
+/*
+====================
+idEcs::Info_f
+====================
+*/
 void idEcs::Info_f( const idCmdArgs &args ) {
 	for ( const idEcsPoolBase *pool = idEcsPoolBase::First(); pool != NULL; pool = pool->Next() ) {
 		gameLocal.Printf( "component %-16s %4d entities\n", pool->GetName(), pool->Num() );

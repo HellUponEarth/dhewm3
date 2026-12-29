@@ -47,6 +47,11 @@ static idCVar g_aimAssist( "g_aimAssist", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_F
 // shared drawing helpers
 // ---------------------------------------------------------------------------------------------
 
+/*
+====================
+WhiteMaterial
+====================
+*/
 static const idMaterial *WhiteMaterial( void ) {
 	return declManager->FindMaterial( "_white" );
 }
@@ -125,7 +130,13 @@ private:
 
 static idHudTris hudTris;
 
-// screen pixels per 640x480 virtual unit
+/*
+====================
+PixelScale
+
+	screen pixels per 640x480 virtual unit
+====================
+*/
 static void PixelScale( float &pxW, float &pxH ) {
 	pxW = Max( 1, renderSystem->GetScreenWidth() ) / 640.0f;
 	pxH = Max( 1, renderSystem->GetScreenHeight() ) / 480.0f;
@@ -136,6 +147,11 @@ static void PixelScale( float &pxW, float &pxH ) {
 static idUserInterface *overlayGui = NULL;
 static bool overlayGuiChecked = false;
 
+/*
+====================
+OverlayGui
+====================
+*/
 static idUserInterface *OverlayGui( void ) {
 	if ( !overlayGuiChecked ) {
 		overlayGuiChecked = true;
@@ -147,7 +163,13 @@ static idUserInterface *OverlayGui( void ) {
 	return overlayGui;
 }
 
-// text in the console font, centered on x; returns the height used
+/*
+====================
+DrawTextCentered
+
+	text in the console font, centered on x; returns the height used
+====================
+*/
 static float DrawTextCentered( float x, float y, const char *text, const idVec4 &color, float scale ) {
 	// the console font is 8x16 screen pixels at 640x480; scale it with the screen height
 	float pxW, pxH;
@@ -179,11 +201,17 @@ static bool						subtitlesLoaded = false;
 static const subtitleTrack_t *	activeTrack = NULL;
 static int						activeTrackStart = 0;
 
-// subtitles/<anything>.subs:
-//     "sound shader name" {
-//         <start seconds> <end seconds> "text"
-//         ...
-//     }
+/*
+====================
+LoadSubtitles
+
+	subtitles/<anything>.subs:
+	    "sound shader name" {
+	        <start seconds> <end seconds> "text"
+	        ...
+	    }
+====================
+*/
 static void LoadSubtitles( void ) {
 	subtitlesLoaded = true;
 	subtitleTracks.Clear();
@@ -222,6 +250,11 @@ static void LoadSubtitles( void ) {
 	}
 }
 
+/*
+====================
+idRemasterHud::StartSubtitles
+====================
+*/
 void idRemasterHud::StartSubtitles( const char *soundShader ) {
 	activeTrack = NULL;
 	if ( !g_subtitles.GetBool() || soundShader == NULL || !soundShader[0] ) {
@@ -239,10 +272,20 @@ void idRemasterHud::StartSubtitles( const char *soundShader ) {
 	}
 }
 
+/*
+====================
+idRemasterHud::StopSubtitles
+====================
+*/
 void idRemasterHud::StopSubtitles( void ) {
 	activeTrack = NULL;
 }
 
+/*
+====================
+DrawSubtitles
+====================
+*/
 static void DrawSubtitles( void ) {
 	if ( activeTrack == NULL || !g_subtitles.GetBool() ) {
 		return;
@@ -296,6 +339,11 @@ static void DrawSubtitles( void ) {
 static int hitTime = -100000;
 static bool hitKill = false;
 
+/*
+====================
+idRemasterHud::Hit
+====================
+*/
 void idRemasterHud::Hit( bool kill ) {
 	if ( !g_hitmarker.GetBool() ) {
 		return;
@@ -304,6 +352,11 @@ void idRemasterHud::Hit( bool kill ) {
 	hitKill = kill;
 }
 
+/*
+====================
+DrawHitmarker
+====================
+*/
 static void DrawHitmarker( void ) {
 	if ( !g_hitmarker.GetBool() ) {
 		return;
@@ -363,6 +416,11 @@ static idList<mapMarker_t>	mapMarkers;
 static int					mapMarkersTime = -100000;
 static float				mapZoomFactor = 1.0f;
 
+/*
+====================
+idRemasterHud::ToggleMap
+====================
+*/
 void idRemasterHud::ToggleMap( bool inPda ) {
 	// the map only exists inside the PDA (user request: never over
 	// gameplay); toggleMap opens the PDA first (SysCmds), the PDA's Map button calls this directly
@@ -370,15 +428,31 @@ void idRemasterHud::ToggleMap( bool inPda ) {
 	mapMarkersTime = -100000;
 }
 
+/*
+====================
+idRemasterHud::MapOpen
+====================
+*/
 bool idRemasterHud::MapOpen( void ) {
 	return mapOpen;
 }
 
+/*
+====================
+idRemasterHud::ZoomMap
+====================
+*/
 void idRemasterHud::ZoomMap( float factor ) {
 	mapZoomFactor = idMath::ClampFloat( 0.125f, 8.0f, mapZoomFactor * factor );
 }
 
-// floor polygons and their outline (walls and ledges) from the player sized AAS of the level
+/*
+====================
+BuildMap
+
+	floor polygons and their outline (walls and ledges) from the player sized AAS of the level
+====================
+*/
 static void BuildMap( void ) {
 	mapBuiltFor = gameLocal.GetMapName();
 	mapVerts.Clear();
@@ -452,8 +526,14 @@ static void BuildMap( void ) {
 	}
 }
 
-// a point where something can be found: the centre of its bounds (triggers sit at the world origin
-// with their brush somewhere else)
+/*
+====================
+EntityPoint
+
+	a point where something can be found: the centre of its bounds (triggers sit at the world origin
+	with their brush somewhere else)
+====================
+*/
 static bool EntityPoint( idEntity *ent, idVec3 &point ) {
 	if ( ent == NULL || ent->GetPhysics() == NULL ) {
 		return false;
@@ -467,8 +547,14 @@ static bool EntityPoint( idEntity *ent, idVec3 &point ) {
 	return point.LengthSqr() > 1.0f;
 }
 
-// what the player has to reach to trigger target: entities that target it, up to three steps back
-// (trigger -> relay -> objective complete). Prefers triggers and the places with real bounds.
+/*
+====================
+FindTriggerPoint
+
+	what the player has to reach to trigger target: entities that target it, up to three steps back
+	(trigger -> relay -> objective complete). Prefers triggers and the places with real bounds.
+====================
+*/
 static bool FindTriggerPoint( idEntity *target, idVec3 &point ) {
 	idList<idEntity *> frontier;
 	frontier.Append( target );
@@ -496,6 +582,11 @@ static bool FindTriggerPoint( idEntity *target, idVec3 &point ) {
 	return EntityPoint( target, point );
 }
 
+/*
+====================
+UpdateMarkers
+====================
+*/
 static void UpdateMarkers( idPlayer *player ) {
 	mapMarkersTime = gameLocal.realClientTime;
 	mapMarkers.Clear();
@@ -532,6 +623,11 @@ static void UpdateMarkers( idPlayer *player ) {
 	}
 }
 
+/*
+====================
+DrawMap
+====================
+*/
 static void DrawMap( idPlayer *player ) {
 	if ( mapBuiltFor.Icmp( gameLocal.GetMapName() ) != 0 ) {
 		BuildMap();
@@ -704,6 +800,11 @@ static void DrawMap( idPlayer *player ) {
 // drawing entry
 // ---------------------------------------------------------------------------------------------
 
+/*
+====================
+idRemasterHud::Draw
+====================
+*/
 void idRemasterHud::Draw( idPlayer *player, bool pdaOpen ) {
 	idUserInterface *gui = OverlayGui();
 	if ( gui ) {
@@ -725,6 +826,11 @@ void idRemasterHud::Draw( idPlayer *player, bool pdaOpen ) {
 	}
 }
 
+/*
+====================
+idRemasterHud::Clear
+====================
+*/
 void idRemasterHud::Clear( void ) {
 	activeTrack = NULL;
 	mapOpen = false;
@@ -743,6 +849,11 @@ void idRemasterHud::Clear( void ) {
 // gamepad aim assist
 // ---------------------------------------------------------------------------------------------
 
+/*
+====================
+idRemasterHud::AimAssist
+====================
+*/
 void idRemasterHud::AimAssist( idPlayer *player, idAngles &viewAngles ) {
 	const float strength = g_aimAssist.GetFloat();
 	const bool stick = cvarSystem->GetCVarBool( "in_joyLookActive" );
@@ -820,6 +931,11 @@ void idRemasterHud::AimAssist( idPlayer *player, idAngles &viewAngles ) {
 // gamepad rumble
 // ---------------------------------------------------------------------------------------------
 
+/*
+====================
+idRemasterHud::Rumble
+====================
+*/
 void idRemasterHud::Rumble( float low, float high, int ms ) {
 	if ( cvarSystem->GetCVarFloat( "joy_rumble" ) <= 0.0f || gameLocal.isMultiplayer ) {
 		return;
@@ -827,6 +943,11 @@ void idRemasterHud::Rumble( float low, float high, int ms ) {
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "in_rumble %.2f %.2f %d\n", low, high, ms ) );
 }
 
+/*
+====================
+idRemasterHud::WeaponRumble
+====================
+*/
 void idRemasterHud::WeaponRumble( const char *weaponDefName, int numProjectiles ) {
 	if ( weaponDefName == NULL ) {
 		return;

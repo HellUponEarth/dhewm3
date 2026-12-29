@@ -52,10 +52,20 @@ static SDL_mutex *		printQueueLock = NULL;
 static idStrList		printQueue;
 static const int		MAX_QUEUED_PRINTS = 1024;	// a runaway print loop must not eat the memory
 
+/*
+====================
+SoA_PrintLine
+====================
+*/
 static void SoA_PrintLine( const char *line ) {
 	common->Printf( "%s\n", line );
 }
 
+/*
+====================
+SoA_Test_f
+====================
+*/
 static void SoA_Test_f( const idCmdArgs &args ) {
 	common->Printf( "SoA kernels: running %s, CPU supports %s\n", idSIMDSoA::GetLevelName( idSIMDSoA::GetLevel() ),
 		idSIMDSoA::GetLevelName( idSIMDSoA::GetSupportedLevel() ) );
@@ -63,12 +73,22 @@ static void SoA_Test_f( const idCmdArgs &args ) {
 	common->Printf( "soaTest: %s\n", ok ? "all levels match the scalar reference" : S_COLOR_RED "MISMATCH - BUG!" );
 }
 
+/*
+====================
+EngineCore_ApplySoALevel
+====================
+*/
 static void EngineCore_ApplySoALevel( void ) {
 	idSIMDSoA::Init( com_simdSoA.GetInteger() );
 	com_simdSoA.ClearModified();
 	common->Printf( "SoA math kernels: %s\n", idSIMDSoA::GetLevelName( idSIMDSoA::GetLevel() ) );
 }
 
+/*
+====================
+EngineCore_Init
+====================
+*/
 void EngineCore_Init( void ) {
 	// EngineCore_Init() runs on the main thread, it prints directly
 	printMainThread = true;
@@ -79,6 +99,11 @@ void EngineCore_Init( void ) {
 	cmdSystem->AddCommand( "soaTest", SoA_Test_f, CMD_FL_SYSTEM, "checks the SSE4.1 / AVX2 SoA math kernels against the scalar reference and times them" );
 }
 
+/*
+====================
+EngineCore_BeginFrame
+====================
+*/
 void EngineCore_BeginFrame( void ) {
 	Mem_FrameBegin();
 	if ( com_simdSoA.IsModified() ) {
@@ -86,6 +111,11 @@ void EngineCore_BeginFrame( void ) {
 	}
 }
 
+/*
+====================
+EngineCore_Shutdown
+====================
+*/
 void EngineCore_Shutdown( void ) {
 	cmdSystem->RemoveCommand( "soaTest" );
 	StreamIO_Shutdown();
@@ -98,6 +128,11 @@ void EngineCore_Shutdown( void ) {
 static engineRenderThreadHooks_t	renderThreadHooks;
 static bool							haveRenderThreadHooks = false;
 
+/*
+====================
+EngineCore_SetRenderThreadHooks
+====================
+*/
 void EngineCore_SetRenderThreadHooks( const engineRenderThreadHooks_t *hooks ) {
 	if ( hooks ) {
 		renderThreadHooks = *hooks;
@@ -107,45 +142,86 @@ void EngineCore_SetRenderThreadHooks( const engineRenderThreadHooks_t *hooks ) {
 	}
 }
 
+/*
+====================
+EngineCore_SyncRenderThread
+====================
+*/
 void EngineCore_SyncRenderThread( void ) {
 	if ( haveRenderThreadHooks ) {
 		renderThreadHooks.sync();
 	}
 }
 
+/*
+====================
+EngineCore_OpenRenderWindow
+====================
+*/
 void EngineCore_OpenRenderWindow( void ) {
 	if ( haveRenderThreadHooks ) {
 		renderThreadHooks.openWindow();
 	}
 }
 
+/*
+====================
+EngineCore_CloseRenderWindow
+====================
+*/
 void EngineCore_CloseRenderWindow( void ) {
 	if ( haveRenderThreadHooks ) {
 		renderThreadHooks.closeWindow();
 	}
 }
 
+/*
+====================
+EngineCore_RenderThreadActive
+====================
+*/
 bool EngineCore_RenderThreadActive( void ) {
 	return haveRenderThreadHooks && renderThreadHooks.active();
 }
 
 
+/*
+====================
+EngineCore_InitPrintQueue
+====================
+*/
 void EngineCore_InitPrintQueue( void ) {
 	if ( !printQueueLock ) {
 		printQueueLock = SDL_CreateMutex();
 	}
 }
 
+/*
+====================
+EngineCore_SetPrintQueueThread
+====================
+*/
 void EngineCore_SetPrintQueueThread( bool queue ) {
 	printQueueThread = queue;
 }
 
-// once the queue exists (the render thread started), every thread but the main thread queues: job workers
-// run the render thread's jobs while the main thread runs the game logic
+/*
+====================
+EngineCore_IsPrintQueueThread
+
+	once the queue exists (the render thread started), every thread but the main thread queues: job workers
+	run the render thread's jobs while the main thread runs the game logic
+====================
+*/
 bool EngineCore_IsPrintQueueThread( void ) {
 	return printQueueThread || ( printQueueLock != NULL && !printMainThread );
 }
 
+/*
+====================
+EngineCore_QueuePrint
+====================
+*/
 void EngineCore_QueuePrint( const char *msg ) {
 	if ( !printQueueLock ) {
 		return;
@@ -162,6 +238,11 @@ static char		threadErrorMsg[MAX_STRING_CHARS];
 static bool		threadErrorFatal = false;
 static bool		haveThreadError = false;
 
+/*
+====================
+EngineCore_DeferThreadError
+====================
+*/
 bool EngineCore_DeferThreadError( const char *msg, bool fatal ) {
 	if ( !printQueueThread || !printQueueLock ) {
 		return false;
@@ -176,6 +257,11 @@ bool EngineCore_DeferThreadError( const char *msg, bool fatal ) {
 	return true;
 }
 
+/*
+====================
+EngineCore_TakeThreadError
+====================
+*/
 bool EngineCore_TakeThreadError( char *msg, int size, bool &fatal ) {
 	if ( !printQueueLock || !printMainThread ) {
 		return false;
@@ -191,6 +277,11 @@ bool EngineCore_TakeThreadError( char *msg, int size, bool &fatal ) {
 	return have;
 }
 
+/*
+====================
+EngineCore_FlushPrints
+====================
+*/
 void EngineCore_FlushPrints( void ) {
 	if ( !printQueueLock || !printMainThread ) {
 		return;

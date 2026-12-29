@@ -136,6 +136,11 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_Particles_StageCollides
+====================
+*/
 static bool VK_Particles_StageCollides( const idParticleStage *stage ) {
 	if ( !stage || !stage->material || stage->material->Coverage() != MC_TRANSLUCENT ) {
 		return false;
@@ -152,6 +157,11 @@ static bool VK_Particles_StageCollides( const idParticleStage *stage ) {
 	return moves;
 }
 
+/*
+====================
+VK_Particles_BeginSurface
+====================
+*/
 int VK_Particles_BeginSurface( const srfTriangles_t *tri, const idParticleStage *stage, const renderEntity_t *ent ) {
 	if ( !vkp.initialized || !tri || !ent || !r_vkParticleCollisions.GetBool() || !VK_IsActive() ) {
 		return -1;
@@ -216,6 +226,11 @@ int VK_Particles_BeginSurface( const srfTriangles_t *tri, const idParticleStage 
 	return index;
 }
 
+/*
+====================
+VK_Particles_AddParticle
+====================
+*/
 void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const particleGen_t *g, int firstVert, int numVerts ) {
 	if ( surface < 0 || numVerts <= 0 ) {
 		return;
@@ -297,6 +312,11 @@ void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 ================================================================================================
 */
 
+/*
+====================
+VK_Particles_FillSet
+====================
+*/
 static void VK_Particles_FillSet( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
 	VK_AddSceneItems( d, tlas );
 	VK_AddSamplers( d );
@@ -307,6 +327,11 @@ static void VK_Particles_FillSet( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStr
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkp.vertexes ) );
 }
 
+/*
+====================
+VK_Particles_Init
+====================
+*/
 void VK_Particles_Init( void ) {
 	vkp.initialized = false;
 	vkp.frontFrame = -1;
@@ -342,6 +367,11 @@ void VK_Particles_Init( void ) {
 	vkp.initialized = true;
 }
 
+/*
+====================
+VK_Particles_Shutdown
+====================
+*/
 void VK_Particles_Shutdown( void ) {
 	vkp.initialized = false;
 	vkp.active = false;
@@ -369,7 +399,13 @@ void VK_Particles_Shutdown( void ) {
 ================================================================================================
 */
 
-// grows a buffer to the next power of two elements; the binding set is made again
+/*
+====================
+VK_Particles_Ensure
+
+	grows a buffer to the next power of two elements; the binding set is made again
+====================
+*/
 static bool VK_Particles_Ensure( nvrhi::BufferHandle &buffer, uint64_t &capacity, uint64_t needed, uint32_t stride,
 		bool vertexes, const char *name ) {
 	if ( buffer && capacity >= needed ) {
@@ -394,6 +430,11 @@ static bool VK_Particles_Ensure( nvrhi::BufferHandle &buffer, uint64_t &capacity
 	return buffer != nullptr;
 }
 
+/*
+====================
+VK_Particles_Pass
+====================
+*/
 static void VK_Particles_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkp.constants, &vkp.frameConstants, sizeof( vkp.frameConstants ) );
 	cmd->writeBuffer( vkp.vertexes, vkp.vertexData.data(), vkp.vertexData.size() * sizeof( idDrawVert ) );
@@ -407,6 +448,11 @@ static void VK_Particles_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( ( (uint32_t)vkp.recordData.size() + 63 ) / 64, 1, 1 );
 }
 
+/*
+====================
+VK_Particles_AddPasses
+====================
+*/
 void VK_Particles_AddPasses( int tlasPass ) {
 	if ( vkp.passSerial == vkr.frameSerial ) {
 		return;		// decided in an earlier view of this frame
@@ -494,6 +540,11 @@ void VK_Particles_AddPasses( int tlasPass ) {
 	vkp.active = true;
 }
 
+/*
+====================
+VK_Particles_Geometry
+====================
+*/
 bool VK_Particles_Geometry( const srfTriangles_t *tri, nvrhi::IBuffer **buffer, uint64_t *offset ) {
 	if ( !vkp.active || vkp.passSerial != vkr.frameSerial ) {
 		return false;

@@ -70,7 +70,13 @@ static struct vkPTLoad_t {
 	float	ms;
 } vkptLoad;
 
-// Slower to come back each time: a room that is too much for the card must not flip between two kinds of lighting.
+/*
+====================
+VK_PT_UpdateLoad
+
+	Slower to come back each time: a room that is too much for the card must not flip between two kinds of lighting.
+====================
+*/
 static int VK_PT_UpdateLoad( void ) {
 	vkPTLoad_t &l = vkptLoad;
 	if ( !r_vkPTAuto.GetBool() || VK_Graph_ResolutionHeld() ) {
@@ -174,6 +180,11 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_PT_Common
+====================
+*/
 static void VK_PT_Common( nvrhi::BindingSetDesc &d, bool scene ) {
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkpt.in.lightingConstants ) );
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 2, vkpt.constants ) );
@@ -192,6 +203,11 @@ static void VK_PT_Common( nvrhi::BindingSetDesc &d, bool scene ) {
 	}
 }
 
+/*
+====================
+VK_PT_Fill
+====================
+*/
 static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 	const int cur = variant & 1, prev = cur ^ 1;
 	const vkPTPass_t &p = vkpt.passes[pass];
@@ -259,6 +275,11 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 	}
 }
 
+/*
+====================
+VK_PT_Set
+====================
+*/
 static nvrhi::IBindingSet *VK_PT_Set( int pass, int variant ) {
 	vkPTPass_t &p = vkpt.passes[pass];
 	nvrhi::BindingSetDesc desc;
@@ -266,6 +287,11 @@ static nvrhi::IBindingSet *VK_PT_Set( int pass, int variant ) {
 	return VK_KeepSet( p.sets[variant], p.setDescs[variant], desc, p.layout );
 }
 
+/*
+====================
+VK_PT_ForgetSets
+====================
+*/
 static void VK_PT_ForgetSets( void ) {
 	for ( int p = 0; p < PTP_COUNT; p++ ) {
 		for ( int i = 0; i < VK_PT_VARIANTS; i++ ) {
@@ -283,6 +309,11 @@ static void VK_PT_ForgetSets( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_PT_SetupPass
+====================
+*/
 static void VK_PT_SetupPass( int index, const char *shader, bool bindless, int pushBytes ) {
 	vkPTPass_t &pass = vkpt.passes[index];
 	pass.shader = shader;
@@ -302,6 +333,11 @@ static void VK_PT_SetupPass( int index, const char *shader, bool bindless, int p
 	pass.pipeline = VK_CreateComputePipeline( cs, pass.layout, bindless );
 }
 
+/*
+====================
+VK_PT_Init
+====================
+*/
 void VK_PT_Init( void ) {
 	vkpt.initialized = false;
 	vkpt.targetWidth = vkpt.targetHeight = 0;
@@ -329,6 +365,11 @@ void VK_PT_Init( void ) {
 	vkpt.initialized = true;
 }
 
+/*
+====================
+VK_PT_Shutdown
+====================
+*/
 void VK_PT_Shutdown( void ) {
 	vkpt.initialized = false;
 	// the last view's inputs are raw pointers to resources of other modules,
@@ -358,6 +399,11 @@ void VK_PT_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_PT_Reservoirs
+====================
+*/
 static nvrhi::BufferHandle VK_PT_Reservoirs( const char *name ) {
 	nvrhi::BufferDesc desc;
 	desc.byteSize = (uint64_t)Max( vkr.width, 1 ) * Max( vkr.height, 1 ) * 16;
@@ -369,6 +415,11 @@ static nvrhi::BufferHandle VK_PT_Reservoirs( const char *name ) {
 	return vkr.device->createBuffer( desc );
 }
 
+/*
+====================
+VK_PT_EnsureTargets
+====================
+*/
 static void VK_PT_EnsureTargets( void ) {
 	if ( vkpt.resInitial && vkpt.targetWidth == vkr.width && vkpt.targetHeight == vkr.height ) {
 		return;
@@ -402,6 +453,11 @@ static void VK_PT_EnsureTargets( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_PT_Dispatch
+====================
+*/
 static void VK_PT_Dispatch( nvrhi::ICommandList *cmd, int pass, int variant, bool bindless, const void *push = NULL, int pushBytes = 0 ) {
 	nvrhi::IBindingSet *set = VK_PT_Set( pass, variant );
 	if ( !set ) {
@@ -420,6 +476,11 @@ static void VK_PT_Dispatch( nvrhi::ICommandList *cmd, int pass, int variant, boo
 	cmd->dispatch( ( vkpt.width + 7 ) / 8, ( vkpt.height + 7 ) / 8 );
 }
 
+/*
+====================
+VK_PT_Pass
+====================
+*/
 static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkpt.constants, &vkpt.frameConstants, sizeof( vkpt.frameConstants ) );
 	const int cur = vkpt.cur;
@@ -454,6 +515,11 @@ static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_PT_AddPasses
+====================
+*/
 bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	if ( !vkpt.initialized || !r_vkPathTracing.GetBool() || !VK_Backend_IsHistoryView() || !VK_GI_Active()
 		|| !in.tlasReal || !in.lights || !in.litImage || in.renderWidth <= 0 || in.renderHeight <= 0 ) {

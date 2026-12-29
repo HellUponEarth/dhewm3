@@ -134,6 +134,11 @@ static struct {
 	uint32_t							drawCount;
 } vksp;
 
+/*
+====================
+VK_Sparks_Hash
+====================
+*/
 static uint32_t VK_Sparks_Hash( uint32_t x ) {
 	x ^= x >> 16;
 	x *= 0x7feb352dU;
@@ -143,6 +148,11 @@ static uint32_t VK_Sparks_Hash( uint32_t x ) {
 	return x;
 }
 
+/*
+====================
+VK_Sparks_Random
+====================
+*/
 static float VK_Sparks_Random( uint32_t &state ) {
 	state = VK_Sparks_Hash( state + 0x9e3779b9U );
 	return (float)( state >> 8 ) * ( 1.0f / 16777216.0f );
@@ -156,6 +166,11 @@ static float VK_Sparks_Random( uint32_t &state ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Sparks_ReplaceStage
+====================
+*/
 bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const renderEntity_t *ent, const renderView_t *view ) {
 	if ( !vksp.initialized || !stage || !ent || !view || !r_vkSparks.GetBool() || !VK_IsActive() || !vkr.rayQuery ) {
 		return false;
@@ -232,20 +247,37 @@ bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const r
 ================================================================================================
 */
 
-// an emitter's bursts: every interval seconds (its own, 0.85 to 1.15 times the average) from its own phase
-// up to 30% let an emitter wait almost 4 s between bursts,
-// which read as "only one burst"; 15% keeps neighbouring emitters out of step without long gaps.
+/*
+====================
+VK_Sparks_Interval
+
+	an emitter's bursts: every interval seconds (its own, 0.85 to 1.15 times the average) from its own phase
+	up to 30% let an emitter wait almost 4 s between bursts,
+	which read as "only one burst"; 15% keeps neighbouring emitters out of step without long gaps.
+====================
+*/
 static float VK_Sparks_Interval( const vkSparkEmitter_t &e ) {
 	uint32_t state = e.seed;
 	return Max( 0.25f, r_vkSparkInterval.GetFloat() ) * ( 0.85f + 0.3f * VK_Sparks_Random( state ) );
 }
 
+/*
+====================
+VK_Sparks_Phase
+====================
+*/
 static float VK_Sparks_Phase( const vkSparkEmitter_t &e, float interval ) {
 	uint32_t state = VK_Sparks_Hash( e.seed ^ 0x51ed27u );
 	return VK_Sparks_Random( state ) * interval;
 }
 
-// calls func( burstStart, burstIndex ) for the bursts of an emitter that may still be visible or lit
+/*
+====================
+VK_Sparks_ForBursts
+
+	calls func( burstStart, burstIndex ) for the bursts of an emitter that may still be visible or lit
+====================
+*/
 template<typename F>
 static void VK_Sparks_ForBursts( const vkSparkEmitter_t &e, float lifeAndLight, F func ) {
 	const float interval = VK_Sparks_Interval( e );
@@ -264,8 +296,14 @@ static void VK_Sparks_ForBursts( const vkSparkEmitter_t &e, float lifeAndLight, 
 	}
 }
 
-// a few sparks of every live burst, launched exactly as spark_sim.comp launches them, carry the light the
-// burst casts along its way (vk_spark_lights.cpp)
+/*
+====================
+VK_Sparks_AddLeaders
+
+	a few sparks of every live burst, launched exactly as spark_sim.comp launches them, carry the light the
+	burst casts along its way (vk_spark_lights.cpp)
+====================
+*/
 void VK_Sparks_AddLeaders( void ) {
 	std::lock_guard<std::mutex> guard( vksp.lock );
 	if ( vksp.frontFrame != tr.frameCount || !r_vkSparks.GetBool() ) {
@@ -314,6 +352,11 @@ void VK_Sparks_AddLeaders( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Sparks_Init
+====================
+*/
 void VK_Sparks_Init( void ) {
 	vksp.initialized = false;
 	vksp.capacity = 0;
@@ -344,6 +387,11 @@ void VK_Sparks_Init( void ) {
 	vksp.initialized = vksp.constants != nullptr;
 }
 
+/*
+====================
+VK_Sparks_Shutdown
+====================
+*/
 void VK_Sparks_Shutdown( void ) {
 	vksp.initialized = false;
 	vksp.set = nullptr;
@@ -368,6 +416,11 @@ void VK_Sparks_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Sparks_Ensure
+====================
+*/
 static bool VK_Sparks_Ensure( uint32_t count, nvrhi::rt::IAccelStruct *tlas ) {
 	if ( !vksp.records || vksp.capacity < count ) {
 		uint32_t capacity = 256;
@@ -391,6 +444,11 @@ static bool VK_Sparks_Ensure( uint32_t count, nvrhi::rt::IAccelStruct *tlas ) {
 	return VK_KeepSet( vksp.set, vksp.setDesc, d, vksp.layout ) != NULL;
 }
 
+/*
+====================
+VK_Sparks_Pass
+====================
+*/
 static void VK_Sparks_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vksp.constants, &vksp.frameConstants, sizeof( vksp.frameConstants ) );
 	cmd->writeBuffer( vksp.records, vksp.recordData.data(), vksp.recordData.size() * sizeof( vkSparkRecord_t ) );
@@ -401,7 +459,13 @@ static void VK_Sparks_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( ( (uint32_t)vksp.recordData.size() + 63 ) / 64, 1, 1 );
 }
 
-// the main view: the live sparks of this frame's emitters and their flight pass
+/*
+====================
+VK_Sparks_AddPasses
+
+	the main view: the live sparks of this frame's emitters and their flight pass
+====================
+*/
 void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass ) {
 	vksp.drawCount = 0;
 	nvrhi::rt::IAccelStruct *tlas = tlasPass >= 0 ? VK_RT_TLAS() : NULL;
@@ -482,6 +546,11 @@ void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass ) {
 	vksp.drawCount = (uint32_t)vksp.recordData.size();
 }
 
+/*
+====================
+VK_Sparks_Draw
+====================
+*/
 void VK_Sparks_Draw( void ) {
 	if ( !vksp.initialized || vksp.drawCount == 0 || vksp.drawSerial != vkr.frameSerial || !VK_Backend_IsHistoryView() ) {
 		return;
@@ -489,7 +558,13 @@ void VK_Sparks_Draw( void ) {
 	VK_Backend_DrawGlowQuads( vksp.vertexes, vksp.indexes, vksp.drawCount * 6, VK_GlowCapsule(), Max( 0.0f, r_vkSparkBrightness.GetFloat() ) );
 }
 
-// the flash of each burst that is still lit: at the emitter, a little way out along its direction
+/*
+====================
+VK_Sparks_Lights
+
+	the flash of each burst that is still lit: at the emitter, a little way out along its direction
+====================
+*/
 void VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out ) {
 	const float strength = r_vkSparkLight.GetFloat();
 	if ( !vksp.initialized || !r_vkSparks.GetBool() || strength <= 0.0f ) {

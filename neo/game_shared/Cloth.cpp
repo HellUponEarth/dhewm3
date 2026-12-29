@@ -73,9 +73,9 @@ CLASS_DECLARATION( idEntity, idCloth )
 END_CLASS
 
 /*
-================
+====================
 idCloth::idCloth
-================
+====================
 */
 idCloth::idCloth( void ) {
 	numX = numY = 0;
@@ -97,9 +97,9 @@ idCloth::idCloth( void ) {
 }
 
 /*
-================
+====================
 idCloth::~idCloth
-================
+====================
 */
 idCloth::~idCloth( void ) {
 	// make sure the render entity is freed before the model is freed
@@ -111,38 +111,38 @@ idCloth::~idCloth( void ) {
 }
 
 /*
-================
+====================
 idCloth::Spawn
-================
+====================
 */
 void idCloth::Spawn( void ) {
 	InitCloth();
 }
 
 /*
-================
+====================
 idCloth::Save
 
-The cloth state is purely visual, so only the spawn args (saved by idEntity) are
-needed to rebuild it; the cloth restarts from its rest pose after loading.
-================
+	The cloth state is purely visual, so only the spawn args (saved by idEntity) are
+	needed to rebuild it; the cloth restarts from its rest pose after loading.
+====================
 */
 void idCloth::Save( idSaveGame *savefile ) const {
 }
 
 /*
-================
+====================
 idCloth::Restore
-================
+====================
 */
 void idCloth::Restore( idRestoreGame *savefile ) {
 	InitCloth();
 }
 
 /*
-================
+====================
 idCloth::InitCloth
-================
+====================
 */
 void idCloth::InitCloth( void ) {
 	int x, y;
@@ -251,9 +251,9 @@ void idCloth::InitCloth( void ) {
 }
 
 /*
-================
+====================
 idCloth::AddConstraint
-================
+====================
 */
 void idCloth::AddConstraint( int a, int b, float stiffness ) {
 	clothConstraint_t c;
@@ -265,11 +265,11 @@ void idCloth::AddConstraint( int a, int b, float stiffness ) {
 }
 
 /*
-================
+====================
 idCloth::GatherPushers
 
-Collects the moving entities near the cloth as vertical cylinders.
-================
+	Collects the moving entities near the cloth as vertical cylinders.
+====================
 */
 void idCloth::GatherPushers( void ) {
 	idEntity *touching[ MAX_GENTITIES ];
@@ -303,9 +303,9 @@ void idCloth::GatherPushers( void ) {
 }
 
 /*
-================
+====================
 idCloth::Step
-================
+====================
 */
 void idCloth::Step( float dt, float time ) {
 	int i, it;
@@ -412,9 +412,9 @@ void idCloth::Step( float dt, float time ) {
 }
 
 /*
-================
+====================
 idCloth::UpdateNormals
-================
+====================
 */
 void idCloth::UpdateNormals( void ) {
 	for ( int y = 0; y < numY; y++ ) {
@@ -435,9 +435,9 @@ void idCloth::UpdateNormals( void ) {
 }
 
 /*
-================
+====================
 idCloth::UpdateBounds
-================
+====================
 */
 void idCloth::UpdateBounds( void ) {
 	const idVec3 &origin = GetPhysics()->GetOrigin();
@@ -451,9 +451,9 @@ void idCloth::UpdateBounds( void ) {
 }
 
 /*
-================
+====================
 idCloth::Simulate
-================
+====================
 */
 void idCloth::Simulate( void ) {
 	if ( !g_cloth.GetBool() ) {
@@ -495,9 +495,9 @@ void idCloth::Simulate( void ) {
 }
 
 /*
-================
+====================
 idCloth::Think
-================
+====================
 */
 void idCloth::Think( void ) {
 	idEntity::Think();
@@ -506,11 +506,11 @@ void idCloth::Think( void ) {
 }
 
 /*
-================
+====================
 idCloth::ClientPredictionThink
 
-Clients simulate their own cloth; it is visual only.
-================
+	Clients simulate their own cloth; it is visual only.
+====================
 */
 void idCloth::ClientPredictionThink( void ) {
 	idEntity::ClientPredictionThink();
@@ -519,9 +519,9 @@ void idCloth::ClientPredictionThink( void ) {
 }
 
 /*
-================
+====================
 idCloth::Present
-================
+====================
 */
 void idCloth::Present( void ) {
 	// don't present to the renderer if the entity hasn't changed
@@ -547,9 +547,9 @@ void idCloth::Present( void ) {
 }
 
 /*
-================
+====================
 idCloth::UpdateRenderEntity
-================
+====================
 */
 bool idCloth::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView_t *renderView ) const {
 	// this may be triggered by a model trace or other non-view related source
@@ -641,9 +641,9 @@ bool idCloth::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView
 }
 
 /*
-================
+====================
 idCloth::ModelCallback
-================
+====================
 */
 bool idCloth::ModelCallback( renderEntity_s *renderEntity, const renderView_t *renderView ) {
 	const idCloth *ent = static_cast<idCloth *>( gameLocal.entities[ renderEntity->entityNum ] );

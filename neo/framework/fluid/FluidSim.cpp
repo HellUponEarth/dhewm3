@@ -81,10 +81,22 @@ static const float STAIN_COARSE	= 14.0f;
 static const float STAIN_SECONDS	= 300.0f;	// then the same place may get a fresh stain
 
 static inline float Dot( const vec3_t &a, const vec3_t &b ) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+/*
+====================
+Cross
+====================
+*/
 static inline vec3_t Cross( const vec3_t &a, const vec3_t &b ) {
 	return vec3_t( a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x );
 }
 static inline float Length( const vec3_t &a ) { return sqrtf( Dot( a, a ) ); }
+
+/*
+====================
+Normal
+====================
+*/
 static inline vec3_t Normal( const vec3_t &a ) {
 	const float l = Length( a );
 	return l > 1e-12f ? a * ( 1.0f / l ) : vec3_t( 0.0f, 0.0f, 1.0f );
@@ -94,27 +106,56 @@ static inline vec3_t MinV( const vec3_t &a, const vec3_t &b ) { return vec3_t( s
 static inline vec3_t MaxV( const vec3_t &a, const vec3_t &b ) { return vec3_t( std::max( a.x, b.x ), std::max( a.y, b.y ), std::max( a.z, b.z ) ); }
 static inline int FloorI( float v ) { return (int)floorf( v ); }
 
-// 21 bits per axis: exact for every cell a Doom 3 map (+-65536 units) can have
+/*
+====================
+PackCell
+
+	21 bits per axis: exact for every cell a Doom 3 map (+-65536 units) can have
+====================
+*/
 static inline uint64_t PackCell( int x, int y, int z ) {
 	return ( (uint64_t)( (uint32_t)( x + ( 1 << 20 ) ) & 0x1fffff ) << 42 ) |
 		( (uint64_t)( (uint32_t)( y + ( 1 << 20 ) ) & 0x1fffff ) << 21 ) |
 		(uint64_t)( (uint32_t)( z + ( 1 << 20 ) ) & 0x1fffff );
 }
+
+/*
+====================
+UnpackCell
+====================
+*/
 static inline void UnpackCell( uint64_t k, int &x, int &y, int &z ) {
 	x = (int)( ( k >> 42 ) & 0x1fffff ) - ( 1 << 20 );
 	y = (int)( ( k >> 21 ) & 0x1fffff ) - ( 1 << 20 );
 	z = (int)( k & 0x1fffff ) - ( 1 << 20 );
 }
+
+/*
+====================
+Mix
+====================
+*/
 static inline uint64_t Mix( uint64_t k ) {
 	k ^= k >> 33; k *= 0xff51afd7ed558ccdULL;
 	k ^= k >> 33; k *= 0xc4ceb9fe1a85ec53ULL;
 	k ^= k >> 33;
 	return k;
 }
+
+/*
+====================
+Pressure
+====================
+*/
 static inline float Pressure( float density, bool contact ) {
 	return STIFFNESS * std::max( density - REST_DENSITY, ( contact ? LYING_TENSION : MAX_TENSION ) * REST_DENSITY );
 }
 
+/*
+====================
+HashFloat
+====================
+*/
 static inline float HashFloat( uint32_t &s ) {
 	s = s * 1664525u + 1013904223u;
 	return (float)( s >> 8 ) * ( 1.0f / 16777216.0f );
@@ -212,7 +253,14 @@ private:
 };
 
 // ---- triangles ----
-// "from Real-Time Collision Detection by Christer Ericson, published by Morgan Kaufmann Publishers, (c) 2005 Elsevier Inc", section 5.1.5
+
+/*
+====================
+ClosestOnTri
+
+	"from Real-Time Collision Detection by Christer Ericson, published by Morgan Kaufmann Publishers, (c) 2005 Elsevier Inc", section 5.1.5
+====================
+*/
 static vec3_t ClosestOnTri( const vec3_t &p, const vec3_t &a, const vec3_t &b, const vec3_t &c ) {
 	const vec3_t ab = b - a, ac = c - a, ap = p - a;
 	const float d1 = Dot( ab, ap ), d2 = Dot( ac, ap );
@@ -245,15 +293,27 @@ static vec3_t ClosestOnTri( const vec3_t &p, const vec3_t &a, const vec3_t &b, c
 	return a + ab * ( vb * s ) + ac * ( vc * s );
 }
 
-// does the triangle's plane pass through the cell? Together with the triangle's bounds this keeps big sloped
-// triangles out of most of the cells their bounding box covers.
+/*
+====================
+PlaneTouchesCell
+
+	does the triangle's plane pass through the cell? Together with the triangle's bounds this keeps big sloped
+	triangles out of most of the cells their bounding box covers.
+====================
+*/
 static bool PlaneTouchesCell( const idTriMesh::meshTri_t &t, const vec3_t &mid, float half ) {
 	const float r = half * ( fabsf( t.n.x ) + fabsf( t.n.y ) + fabsf( t.n.z ) );
 	return fabsf( Dot( t.n, mid ) - t.d ) <= r;
 }
 
-// separating axes of the triangle's edges with the box axes (Akenine-Moller): without them a long thin
-// diagonal floor triangle would fill every cell of its rectangle
+/*
+====================
+EdgesTouchCell
+
+	separating axes of the triangle's edges with the box axes (Akenine-Moller): without them a long thin
+	diagonal floor triangle would fill every cell of its rectangle
+====================
+*/
 static bool EdgesTouchCell( const idTriMesh::meshTri_t &t, const vec3_t &mid, float half ) {
 	const vec3_t v[3] = { t.a - mid, t.b - mid, t.c - mid };
 	for ( int i = 0; i < 3; i++ ) {
@@ -270,6 +330,11 @@ static bool EdgesTouchCell( const idTriMesh::meshTri_t &t, const vec3_t &mid, fl
 	return true;
 }
 
+/*
+====================
+idTriMesh::Build
+====================
+*/
 void idTriMesh::Build( const std::vector<vec3_t> &points, const std::vector<int> &indexes, const std::vector<uint8_t> &flags, float cell ) {
 	tris.clear();
 	refs.clear();
@@ -342,6 +407,11 @@ void idTriMesh::Build( const std::vector<vec3_t> &points, const std::vector<int>
 	}
 }
 
+/*
+====================
+idTriMesh::Find
+====================
+*/
 const idTriMesh::meshCell_t *idTriMesh::Find( uint64_t key ) const {
 	uint32_t h = (uint32_t)Mix( key ) & mask;
 	while ( table[h].count ) {
@@ -353,7 +423,13 @@ const idTriMesh::meshCell_t *idTriMesh::Find( uint64_t key ) const {
 	return NULL;
 }
 
-// triangles a particle moving from p0 to p1 could touch from their front
+/*
+====================
+idTriMesh::Gather
+
+	triangles a particle moving from p0 to p1 could touch from their front
+====================
+*/
 int idTriMesh::Gather( const vec3_t &p0, const vec3_t &p1, float radius, int *list, int maxList ) const {
 	if ( table.empty() ) {
 		return 0;
@@ -396,18 +472,39 @@ int idTriMesh::Gather( const vec3_t &p0, const vec3_t &p1, float radius, int *li
 }
 
 // ---- simulation ----
+
+/*
+====================
+idFluidSim::idFluidSim
+====================
+*/
 idFluidSim::idFluidSim( int threads ) : pool( new idThreadPool( std::max( 1, threads ) ) ), cols( NULL ), limitScale( 1.0f ), incomingRate( 0.0f ), freshVerts( 0.0f ), cellSizeUsed( 0.0f ), elsewhere( 0 ), rng( 12345 ), clock( 0.0f ), numBricks( 0 ), numSlots( 0 ), meshCell( 0.0f ) {
 	memset( &stats, 0, sizeof( stats ) );
 	threadTouches.resize( pool->NumThreads() );
 }
 
+/*
+====================
+idFluidSim::~idFluidSim
+====================
+*/
 idFluidSim::~idFluidSim() {
 }
 
+/*
+====================
+idFluidSim::Random
+====================
+*/
 float idFluidSim::Random() {
 	return HashFloat( rng );
 }
 
+/*
+====================
+idFluidSim::Reset
+====================
+*/
 void idFluidSim::Reset() {
 	parts.clear();
 	stainFine.clear();
@@ -426,10 +523,20 @@ void idFluidSim::Reset() {
 	memset( &stats, 0, sizeof( stats ) );
 }
 
+/*
+====================
+idFluidSim::SetWorld
+====================
+*/
 void idFluidSim::SetWorld( std::shared_ptr<const idTriMesh> w ) {
 	world = w;
 }
 
+/*
+====================
+idFluidSim::Spawn
+====================
+*/
 void idFluidSim::Spawn( const std::vector<emit_t> &emits, float dt ) {
 	const int limit = std::max( 64, (int)( settings.maxParticles * limitScale ) );
 	stats.limit = limit;
@@ -483,6 +590,11 @@ void idFluidSim::Spawn( const std::vector<emit_t> &emits, float dt ) {
 	}
 }
 
+/*
+====================
+idFluidSim::BuildGrid
+====================
+*/
 void idFluidSim::BuildGrid() {
 	const int n = (int)parts.size();
 	uint32_t size = 1024;
@@ -512,6 +624,11 @@ void idFluidSim::BuildGrid() {
 	bucketStart.push_back( n );
 }
 
+/*
+====================
+idFluidSim::BuildNeighbours
+====================
+*/
 void idFluidSim::BuildNeighbours() {
 	const int n = (int)parts.size();
 	const uint32_t bmask = (uint32_t)bucketStart.size() - 3;		// size - 1, see BuildGrid
@@ -621,6 +738,11 @@ void idFluidSim::BuildNeighbours() {
 	} );
 }
 
+/*
+====================
+idFluidSim::SubStep
+====================
+*/
 void idFluidSim::SubStep( float dt ) {
 	const int n = (int)parts.size();
 	if ( n == 0 ) {
@@ -721,7 +843,13 @@ void idFluidSim::SubStep( float dt ) {
 	} );
 }
 
-// moves to so that the way from -> to stays in front of the mesh, at least RADIUS away from it
+/*
+====================
+idFluidSim::CollideMesh
+
+	moves to so that the way from -> to stays in front of the mesh, at least RADIUS away from it
+====================
+*/
 bool idFluidSim::CollideMesh( const idTriMesh &mesh, const vec3_t &from, vec3_t &to, vec3_t &n, bool &kill ) const {
 	enum { MAX_LIST = 96 };
 	int list[MAX_LIST];
@@ -823,14 +951,30 @@ bool idFluidSim::CollideMesh( const idTriMesh &mesh, const vec3_t &from, vec3_t 
 	return hit;
 }
 
+/*
+====================
+ToLocal
+====================
+*/
 static vec3_t ToLocal( const vec3_t &p, const vec3_t &origin, const vec3_t axis[3] ) {
 	const vec3_t d = p - origin;
 	return vec3_t( Dot( d, axis[0] ), Dot( d, axis[1] ), Dot( d, axis[2] ) );
 }
+
+/*
+====================
+RotateOut
+====================
+*/
 static vec3_t RotateOut( const vec3_t &p, const vec3_t axis[3] ) {
 	return axis[0] * p.x + axis[1] * p.y + axis[2] * p.z;
 }
 
+/*
+====================
+idFluidSim::Collide
+====================
+*/
 bool idFluidSim::Collide( particle_t &p, contact_t &c ) const {
 	bool hit = false;
 	c.collider = -1;
@@ -904,7 +1048,13 @@ bool idFluidSim::Collide( particle_t &p, contact_t &c ) const {
 	return hit;
 }
 
-// velocity after the move: what the surface does to the blood
+/*
+====================
+idFluidSim::Finish
+
+	velocity after the move: what the surface does to the blood
+====================
+*/
 void idFluidSim::Finish( particle_t &p, const contact_t &c, bool hit, float dt, std::vector<touchEvent_t> &touches ) {
 	p.age += dt;
 	if ( c.kill || p.age > 60.0f || ( !p.contact && !hit && p.age > MAX_AGE_AIR ) ) {
@@ -993,6 +1143,11 @@ void idFluidSim::Finish( particle_t &p, const contact_t &c, bool hit, float dt, 
 	p.asleep = p.rest > SLEEP_TIME;
 }
 
+/*
+====================
+idFluidSim::PrepareColliders
+====================
+*/
 void idFluidSim::PrepareColliders( const std::vector<collider_t> &colliders ) {
 	cols = &colliders;
 	colMask.clear();
@@ -1023,6 +1178,11 @@ void idFluidSim::PrepareColliders( const std::vector<collider_t> &colliders ) {
 	}
 }
 
+/*
+====================
+idFluidSim::ColliderMask
+====================
+*/
 uint64_t idFluidSim::ColliderMask( const vec3_t &p ) const {
 	if ( colMask.empty() ) {
 		return 0;
@@ -1031,9 +1191,15 @@ uint64_t idFluidSim::ColliderMask( const vec3_t &p ) const {
 	return colMask[Mix( PackCell( FloorI( p.x * inv ), FloorI( p.y * inv ), FloorI( p.z * inv ) ) ) & 1023];
 }
 
-// Stains are smaller than the liquid that makes them: they are what is left of it, not a halo around it.
-// Many particles touch the same spot. Small stains are made on first touch; where a lot of blood arrives they
-// give way to few big ones, so a pool costs a handful of decals and not hundreds.
+/*
+====================
+idFluidSim::MakeStains
+
+	Stains are smaller than the liquid that makes them: they are what is left of it, not a halo around it.
+	Many particles touch the same spot. Small stains are made on first touch; where a lot of blood arrives they
+	give way to few big ones, so a pool costs a handful of decals and not hundreds.
+====================
+*/
 void idFluidSim::MakeStains( const std::vector<touchEvent_t> &touches, std::vector<stain_t> &stains ) {
 	// Finer blood leaves finer stains, but not in proportion: a floor would need several times as many.
 	const float stainScale = powf( settings.fineness, 0.7f );
@@ -1087,8 +1253,14 @@ void idFluidSim::MakeStains( const std::vector<touchEvent_t> &touches, std::vect
 	}
 }
 
-// Fresh blood never waits for old blood: when the pool gets full, the blood that has been lying around longest
-// dries up at once, what is far from the player first. Its decals stay, so a floor doesn't get clean.
+/*
+====================
+idFluidSim::Recycle
+
+	Fresh blood never waits for old blood: when the pool gets full, the blood that has been lying around longest
+	dries up at once, what is far from the player first. Its decals stay, so a floor doesn't get clean.
+====================
+*/
 void idFluidSim::Recycle( int incoming, const vec3_t &viewOrigin ) {
 	const int limit = std::max( 1, stats.limit );
 	// Blood goes on coming for the time the old takes to go, so look ahead that long.
@@ -1119,7 +1291,13 @@ void idFluidSim::Recycle( int incoming, const vec3_t &viewOrigin ) {
 	}
 }
 
-// a collider in sub step s
+/*
+====================
+idFluidSim::ColliderAt
+
+	a collider in sub step s
+====================
+*/
 collider_t idFluidSim::ColliderAt( const collider_t &full, int s, int steps ) {
 	collider_t c = full;
 	if ( !full.moved ) {
@@ -1140,6 +1318,11 @@ collider_t idFluidSim::ColliderAt( const collider_t &full, int s, int steps ) {
 	return c;
 }
 
+/*
+====================
+idFluidSim::Step
+====================
+*/
 void idFluidSim::Step( float seconds, const std::vector<emit_t> &emits, const std::vector<collider_t> &colliders,
 				const vec3_t &viewOrigin, std::vector<stain_t> &stains, std::vector<mesh_t> &meshes ) {
 	std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
@@ -1241,10 +1424,16 @@ void idFluidSim::Step( float seconds, const std::vector<emit_t> &emits, const st
 	cols = NULL;
 }
 
-// The machine decides how much blood it can afford. New vertices count too: the main thread copies them and
-// the graphics card gets them, and neither shows up in the time measured here.
-// While there is still more blood than the last limit allows, that limit has not shown yet what it saves:
-// lowering it further would end with next to no blood.
+/*
+====================
+idFluidSim::AdjustLimit
+
+	The machine decides how much blood it can afford. New vertices count too: the main thread copies them and
+	the graphics card gets them, and neither shows up in the time measured here.
+	While there is still more blood than the last limit allows, that limit has not shown yet what it saves:
+	lowering it further would end with next to no blood.
+====================
+*/
 void idFluidSim::AdjustLimit( int particles ) {
 	if ( stats.msec > settings.maxMsec || freshVerts > MAX_FRESH_VERTS ) {
 		if ( (float)particles < 1.02f * settings.maxParticles * limitScale ) {
@@ -1258,6 +1447,11 @@ void idFluidSim::AdjustLimit( int particles ) {
 // Step() in two halves around the graphics card, which does what lies between them. The random numbers, limits and stains are
 // made by the code above, so both ways bleed the same.
 
+/*
+====================
+Put
+====================
+*/
 static inline void Put( float out[4], const vec3_t &v, float w ) {
 	out[0] = v.x;
 	out[1] = v.y;
@@ -1265,12 +1459,23 @@ static inline void Put( float out[4], const vec3_t &v, float w ) {
 	out[3] = w;
 }
 
+/*
+====================
+idFluidSim::GpuTick
+====================
+*/
 bool idFluidSim::GpuTick( float seconds ) {
 	clock += seconds;
 	return FloorI( clock / DRY_TICK ) != FloorI( ( clock - seconds ) / DRY_TICK );
 }
 
-// present: drops that may be on the graphics card when the packet gets there
+/*
+====================
+idFluidSim::GpuPacketBegin
+
+	present: drops that may be on the graphics card when the packet gets there
+====================
+*/
 void idFluidSim::GpuPacketBegin( gpuPacket_t &out, float seconds, const std::vector<emit_t> &emits, const std::vector<collider_t> &colliders,
 		const std::vector<uint32_t> &colliderMeshes, int present, const gpuResult_t &last ) {
 	out.steps = (int)ClampF( ceilf( seconds / SUB_STEP - 0.01f ), 1.0f, (float)MAX_SUB_STEPS );
@@ -1339,6 +1544,11 @@ void idFluidSim::GpuPacketBegin( gpuPacket_t &out, float seconds, const std::vec
 	}
 }
 
+/*
+====================
+idFluidSim::GpuResultEnd
+====================
+*/
 void idFluidSim::GpuResultEnd( const gpuResult_t &r, std::vector<stain_t> &stains ) {
 	std::vector<touchEvent_t> touches( r.touches.size() );
 	for ( size_t i = 0; i < r.touches.size(); i++ ) {
@@ -1364,7 +1574,13 @@ void idFluidSim::GpuResultEnd( const gpuResult_t &r, std::vector<stain_t> &stain
 	AdjustLimit( r.drops );
 }
 
-// triangles, the hash of their cells and the lists of the cells, as fluid_collide.comp reads them
+/*
+====================
+idFluidSim::GpuFlatten
+
+	triangles, the hash of their cells and the lists of the cells, as fluid_collide.comp reads them
+====================
+*/
 void idFluidSim::GpuFlatten( const idTriMesh &mesh, gpuMesh_t &out ) {
 	out.tris.resize( mesh.tris.size() );
 	for ( size_t i = 0; i < mesh.tris.size(); i++ ) {
@@ -1407,10 +1623,17 @@ void idFluidSim::GpuFlatten( const idTriMesh &mesh, gpuMesh_t &out ) {
 }
 
 // ---- surface ----
-// how far a particle's ball is squeezed or stretched, and along what
-// shape: the normal of what it lies on, or its velocity when it flies
-// Fine drops are stretched more, or a thin stream would be a row of beads, and get thinner (width) as they get longer:
-// near the eye they would look like pills.
+
+/*
+====================
+BlobShape
+
+	how far a particle's ball is squeezed or stretched, and along what
+	shape: the normal of what it lies on, or its velocity when it flies
+	Fine drops are stretched more, or a thin stream would be a row of beads, and get thinner (width) as they get longer:
+	near the eye they would look like pills.
+====================
+*/
 static inline void BlobShape( const vec3_t &shape, bool contact, float fineness, vec3_t &axis, float &k, float &reach, float &width ) {
 	width = 1.0f;
 	reach = BLOB_RADIUS;
@@ -1427,12 +1650,22 @@ static inline void BlobShape( const vec3_t &shape, bool contact, float fineness,
 	reach = BLOB_RADIUS * len;
 }
 
+/*
+====================
+FloatBits
+====================
+*/
 static inline uint64_t FloatBits( float f ) {
 	uint32_t u;
 	memcpy( &u, &f, 4 );
 	return u;
 }
 
+/*
+====================
+idFluidSim::FindBrick
+====================
+*/
 int idFluidSim::FindBrick( const std::vector<int> &table, const std::vector<brick_t> &list, uint64_t key ) {
 	if ( table.empty() ) {
 		return -1;
@@ -1446,6 +1679,11 @@ int idFluidSim::FindBrick( const std::vector<int> &table, const std::vector<bric
 	return -1;
 }
 
+/*
+====================
+idFluidSim::AddBrick
+====================
+*/
 int idFluidSim::AddBrick( uint64_t key ) {
 	size_t mask = brickTable.size() - 1;
 	size_t at = (size_t)Mix( key ) & mask;
@@ -1477,6 +1715,11 @@ int idFluidSim::AddBrick( uint64_t key ) {
 	return index;
 }
 
+/*
+====================
+idFluidSim::BuildSurfaces
+====================
+*/
 void idFluidSim::BuildSurfaces( const vec3_t &viewOrigin, std::vector<mesh_t> &meshes ) {
 	const float cell = settings.cellSize;
 	const float inv = 1.0f / cell;
@@ -1744,7 +1987,13 @@ void idFluidSim::BuildSurfaces( const vec3_t &viewOrigin, std::vector<mesh_t> &m
 	}
 }
 
-// the ball of a single drop, stretched along its flight like the blob it would be in the field
+/*
+====================
+idFluidSim::AddDrop
+
+	the ball of a single drop, stretched along its flight like the blob it would be in the field
+====================
+*/
 void idFluidSim::AddDrop( const particle_t &p, mesh_t &out ) const {
 	enum { RINGS = 4, SEGMENTS = 6 };		// two tips and three rings: a drop is a few pixels
 	vec3_t axis;
@@ -1791,7 +2040,13 @@ void idFluidSim::AddDrop( const particle_t &p, mesh_t &out ) const {
 	}
 }
 
-// surface nets: one vertex per cell the surface passes through, one quad per crossed edge
+/*
+====================
+idFluidSim::MeshBrick
+
+	surface nets: one vertex per cell the surface passes through, one quad per crossed edge
+====================
+*/
 void idFluidSim::MeshBrick( int bx, int by, int bz, const int *list, int numList, mesh_t &out ) const {
 	const int N = BRICK + 2;				// nodes -1 .. 8
 	const int C = BRICK + 1;				// cells -1 .. 7

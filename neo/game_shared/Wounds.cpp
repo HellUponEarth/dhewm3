@@ -64,6 +64,11 @@ static const float	JAW_MIN			= 0.2f;			// radians
 static const float	JAW_MAX			= 1.0f;
 static const int	JAW_STILL		= 30;			// frames
 
+/*
+====================
+JawJoint
+====================
+*/
 static jointHandle_t JawJoint( idAnimatedEntity *ent ) {
 	static const char *names[] = { "Jaw", "Lojaw", "HEAD_Jaw" };
 	jointHandle_t jaw = INVALID_JOINT;
@@ -81,6 +86,11 @@ static jointHandle_t JawJoint( idAnimatedEntity *ent ) {
 ===============================================================================
 */
 
+/*
+====================
+idTearManager::KindOf
+====================
+*/
 int idTearManager::KindOf( const idDict &damageDef, int other ) {
 	static const struct { const char *text; int kind; } names[] = {
 		{ "chainsaw", WOUND_BLADE }, { "shotgun", WOUND_SHOTGUN },
@@ -104,6 +114,11 @@ int idTearManager::KindOf( const idDict &damageDef, int other ) {
 	return other;
 }
 
+/*
+====================
+idTearManager::TestKind
+====================
+*/
 bool idTearManager::TestKind( const char *name ) {
 	idDict def;
 	def.Set( "wound", name );
@@ -115,6 +130,11 @@ bool idTearManager::TestKind( const char *name ) {
 	return true;
 }
 
+/*
+====================
+idTearManager::LookOf
+====================
+*/
 int idTearManager::LookOf( const idEntity *ent, int kind ) {
 	if ( !g_tearWounds.GetBool() ) {
 		return LOOK_FLESH;
@@ -128,11 +148,22 @@ int idTearManager::LookOf( const idEntity *ent, int kind ) {
 	}
 }
 
+/*
+====================
+idTearManager::FlowOf
+====================
+*/
 float idTearManager::FlowOf( int look ) {
 	return look > 0 && look < NUM_LOOKS ? woundLooks[look].flow : 1.0f;
 }
 
-// Without the gore pack's materials a look is an ordinary hole.
+/*
+====================
+idTearManager::SetLooks
+
+	Without the gore pack's materials a look is an ordinary hole.
+====================
+*/
 void idTearManager::SetLooks( idModelCarver *carver ) {
 	carveLook_t looks[NUM_LOOKS];
 	for ( int i = 0; i < NUM_LOOKS; i++ ) {
@@ -144,7 +175,13 @@ void idTearManager::SetLooks( idModelCarver *carver ) {
 	carver->SetLooks( looks, NUM_LOOKS );
 }
 
-// hole is as deep, wide and torn as that of any weapon before
+/*
+====================
+idTearManager::ShapeWound
+
+	hole is as deep, wide and torn as that of any weapon before
+====================
+*/
 void idTearManager::ShapeWound( const idEntity *ent, carveHole_t &hole, int kind ) {
 	hole.look = LookOf( ent, kind );
 	if ( !g_tearWounds.GetBool() ) {
@@ -176,12 +213,12 @@ void idTearManager::ShapeWound( const idEntity *ent, carveHole_t &hole, int kind
 }
 
 /*
-================
+====================
 idTearManager::SprayBlade
 
-The chain runs out along the top of the blade and back along the bottom, and takes blood along: a flat fan in the plane
-of the blade, most of it back at whoever holds the saw.
-================
+	The chain runs out along the top of the blade and back along the bottom, and takes blood along: a flat fan in the plane
+	of the blade, most of it back at whoever holds the saw.
+====================
 */
 void idTearManager::SprayBlade( idAnimatedEntity *ent, const idVec3 &origin, const idVec3 &through, const idVec3 &way ) {
 	if ( !g_tearWounds.GetBool() ) {
@@ -205,6 +242,11 @@ void idTearManager::SprayBlade( idAnimatedEntity *ent, const idVec3 &origin, con
 ===============================================================================
 */
 
+/*
+====================
+idTearManager::HasJoint
+====================
+*/
 bool idTearManager::HasJoint( const idAnimatedEntity *ent, jointHandle_t joint ) {
 	joint = BaseJoint( ent, joint );
 	const int num = ent->spawnArgs.GetInt( "carve_num" );
@@ -218,6 +260,11 @@ bool idTearManager::HasJoint( const idAnimatedEntity *ent, jointHandle_t joint )
 	return joint >= 0;
 }
 
+/*
+====================
+idTearManager::StillHasJoint
+====================
+*/
 bool idTearManager::StillHasJoint( const idAnimatedEntity *ent, jointHandle_t joint, int &ops ) {
 	const int num = ent->spawnArgs.GetInt( "carve_num" );
 	if ( num == ops ) {
@@ -227,6 +274,11 @@ bool idTearManager::StillHasJoint( const idAnimatedEntity *ent, jointHandle_t jo
 	return HasJoint( ent, joint );
 }
 
+/*
+====================
+idTearManager::NumDangling
+====================
+*/
 int idTearManager::NumDangling( const idEntity *ent ) const {
 	int num = 0;
 	for ( int i = 0; i < flesh.Num(); i++ ) {
@@ -237,11 +289,11 @@ int idTearManager::NumDangling( const idEntity *ent ) const {
 }
 
 /*
-================
+====================
 idTearManager::Dangle
 
-A piece was torn off. Maybe one strand of it holds on at the edge of the hole.
-================
+	A piece was torn off. Maybe one strand of it holds on at the edge of the hole.
+====================
 */
 void idTearManager::Dangle( idAnimatedEntity *ent, idTornFlesh *piece, const tearTask_t &task, const carveResult_t &result ) {
 	static const float chances[WOUND_KINDS] = { 0.35f, 0.7f, 0.2f, 0.7f, 0.4f, 0.3f };
@@ -290,12 +342,12 @@ void idTearManager::Dangle( idAnimatedEntity *ent, idTornFlesh *piece, const tea
 }
 
 /*
-================
+====================
 idTearManager::Behead
 
-Most zombies wear their head as a model of its own, and that includes the neck. A blade that goes right through it below
-the mouth would only leave a slit there, because it is the body that comes apart: at the bone the head hangs on.
-================
+	Most zombies wear their head as a model of its own, and that includes the neck. A blade that goes right through it below
+	the mouth would only leave a slit there, because it is the body that comes apart: at the bone the head hangs on.
+====================
 */
 void idTearManager::Behead( idAnimatedEntity *head, const tearTask_t &from, int slit ) {
 	const idAFAttachment *attached = static_cast<const idAFAttachment *>( head );
@@ -336,12 +388,12 @@ void idTearManager::Behead( idAnimatedEntity *head, const tearTask_t &from, int 
 }
 
 /*
-================
+====================
 idTearManager::TrimNeck
 
-The model of a head ends in points that are meant to be inside the collar, and it is hollow. Once it is off, it is cut
-straight there, which also closes it with flesh.
-================
+	The model of a head ends in points that are meant to be inside the collar, and it is hollow. Once it is off, it is cut
+	straight there, which also closes it with flesh.
+====================
 */
 void idTearManager::TrimNeck( idAnimatedEntity *head ) {
 	const idRenderModel *model = head->animator.ModelHandle();
@@ -391,7 +443,13 @@ void idTearManager::TrimNeck( idAnimatedEntity *head ) {
 ===============================================================================
 */
 
-// right handed: v * matrix
+/*
+====================
+Turn
+
+	right handed: v * matrix
+====================
+*/
 static idMat3 Turn( const idVec3 &axis, float angle ) {
 	const float s = idMath::Sin( angle ), c = idMath::Cos( angle );
 	idMat3 mat;
@@ -402,9 +460,9 @@ static idMat3 Turn( const idVec3 &axis, float angle ) {
 }
 
 /*
-================
+====================
 idTearManager::HurtJaw
-================
+====================
 */
 void idTearManager::HurtJaw( idAnimatedEntity *ent, const tearHit_t &hit, float level ) {
 	static const float chances[WOUND_KINDS] = { 0.3f, 0.75f, 0.1f, 0.6f, 0.0f, 0.5f };
@@ -423,11 +481,11 @@ void idTearManager::HurtJaw( idAnimatedEntity *ent, const tearHit_t &hit, float 
 }
 
 /*
-================
+====================
 idTearManager::LooseJaw
 
-tilt 0 = only when it was loose before: after a savegame, or on a part of a body that has one.
-================
+	tilt 0 = only when it was loose before: after a savegame, or on a part of a body that has one.
+====================
 */
 bool idTearManager::LooseJaw( idAnimatedEntity *ent, float tilt ) {
 	if ( tilt == 0.0f ) {
@@ -486,6 +544,11 @@ bool idTearManager::LooseJaw( idAnimatedEntity *ent, float tilt ) {
 	return true;
 }
 
+/*
+====================
+idTearManager::MoveJaws
+====================
+*/
 void idTearManager::MoveJaws( void ) {
 	const float dt = MS2SEC( idMath::ClampInt( 1, 34, gameLocal.time - gameLocal.previousTime ) );
 	for ( int i = jaws.Num() - 1; i >= 0; i-- ) {
@@ -540,6 +603,11 @@ void idTearManager::MoveJaws( void ) {
 	}
 }
 
+/*
+====================
+idTearManager::JawTest
+====================
+*/
 void idTearManager::JawTest( idEntity *target ) {
 	if ( target && target->IsType( idActor::Type ) && static_cast<idActor *>( target )->head.GetEntity() ) {
 		target = static_cast<idActor *>( target )->head.GetEntity();

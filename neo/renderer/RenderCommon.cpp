@@ -49,7 +49,7 @@ backEndState_t	backEnd;
 ====================
 RB_ExecuteBackEndCommands
 
-The Vulkan back end executes the render command list (renderer/Vulkan/vk_backend.cpp).
+	The Vulkan back end executes the render command list (renderer/Vulkan/vk_backend.cpp).
 ====================
 */
 void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
@@ -105,11 +105,11 @@ static progDef_t	progs[MAX_GLPROGS] = {
 };
 
 /*
-==================
+====================
 R_FindARBProgram
 
-Returns the identifier of a program name, adding the name to the table the first time.
-==================
+	Returns the identifier of a program name, adding the name to the table the first time.
+====================
 */
 int R_FindARBProgram( GLenum target, const char *program ) {
 	int		i;
@@ -144,9 +144,9 @@ int R_FindARBProgram( GLenum target, const char *program ) {
 }
 
 /*
-==================
+====================
 R_ARBProgramName
-==================
+====================
 */
 const char *R_ARBProgramName( GLenum target, int ident ) {
 	for ( int i = 0 ; i < MAX_GLPROGS && progs[i].name[0] ; i++ ) {
@@ -166,9 +166,9 @@ const char *R_ARBProgramName( GLenum target, int ident ) {
 */
 
 /*
-======================
+====================
 RB_GetShaderTextureMatrix
-======================
+====================
 */
 void RB_GetShaderTextureMatrix( const float *shaderRegisters,
 							   const textureStage_t *texture, float matrix[16] ) {
@@ -203,9 +203,9 @@ void RB_GetShaderTextureMatrix( const float *shaderRegisters,
 }
 
 /*
-=====================
+====================
 RB_BakeTextureMatrixIntoTexgen
-=====================
+====================
 */
 void RB_BakeTextureMatrixIntoTexgen( idPlane lightProject[3], const float *textureMatrix ) {
 	float	genMatrix[16];
@@ -245,9 +245,9 @@ void RB_BakeTextureMatrixIntoTexgen( idPlane lightProject[3], const float *textu
 }
 
 /*
-==================
+====================
 R_SetDrawInteractions
-==================
+====================
 */
 void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfaceRegs,
 						  idImage **image, idVec4 matrix[2], float color[4] ) {
@@ -310,12 +310,12 @@ void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfa
 */
 
 /*
-==================
+====================
 R_ShadowMap_AddCaster
 
-Adds a shadow casting surface of an interaction to the light's caster list.
-Mirrors the checks the stencil path does for its shadow volumes.
-==================
+	Adds a shadow casting surface of an interaction to the light's caster list.
+	Mirrors the checks the stencil path does for its shadow volumes.
+====================
 */
 void R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const idRenderLightLocal *lightDef,
 							const idMaterial *shader, srfTriangles_t *tri, bool noSelfShadow, const idScreenRect &scissor ) {
@@ -366,11 +366,11 @@ void R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const id
 */
 
 /*
-==================
+====================
 R_MeshDecals_IsDecalMaterial
 
-True for lit decal materials that the mesh decal pass replaces.
-==================
+	True for lit decal materials that the mesh decal pass replaces.
+====================
 */
 bool R_MeshDecals_IsDecalMaterial( const idMaterial *material ) {
 	if ( !material ) {
@@ -405,10 +405,10 @@ bool R_MeshDecals_IsDecalMaterial( const idMaterial *material ) {
 ====================
 R_DecalAdds
 
-Doom 3 only ever adds the light of translucent surfaces to the picture, whatever their alpha. Wall letters and logos count on
-it: their textures have no alpha, only a black background, which covered the wall when it was blended like other decals. So
-these add their colors to those of the surface. Materials written for this renderer (meshDecal, pbrParms,
-decalTransmittance) have an alpha and are blended with it.
+	Doom 3 only ever adds the light of translucent surfaces to the picture, whatever their alpha. Wall letters and logos count on
+	it: their textures have no alpha, only a black background, which covered the wall when it was blended like other decals. So
+	these add their colors to those of the surface. Materials written for this renderer (meshDecal, pbrParms,
+	decalTransmittance) have an alpha and are blended with it.
 ====================
 */
 bool R_DecalAdds( const idMaterial *material ) {
@@ -423,7 +423,7 @@ idCVar r_vkDecalJoin( "r_vkDecalJoin", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARC
 ====================
 R_DecalTransmits
 
-Decals that tint the surface below instead of covering it (decalTransmittance).
+	Decals that tint the surface below instead of covering it (decalTransmittance).
 ====================
 */
 bool R_DecalTransmits( const idMaterial *material ) {
@@ -434,7 +434,7 @@ bool R_DecalTransmits( const idMaterial *material ) {
 ====================
 R_DecalJoins
 
-Liquids: the gore materials and the level blood that the remaster tool converts have pbrParms 0.05 - 0.18.
+	Liquids: the gore materials and the level blood that the remaster tool converts have pbrParms 0.05 - 0.18.
 ====================
 */
 bool R_DecalJoins( const idMaterial *material ) {

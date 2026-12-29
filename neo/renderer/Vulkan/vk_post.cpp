@@ -295,10 +295,20 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_Post_Mip
+====================
+*/
 static nvrhi::TextureSubresourceSet VK_Post_Mip( int mip ) {
 	return nvrhi::TextureSubresourceSet( mip, 1, 0, 1 );
 }
 
+/*
+====================
+VK_Post_Common
+====================
+*/
 static void VK_Post_Common( nvrhi::BindingSetDesc &d, int pushBytes ) {
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkpp.constants ) );
 	d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( 13 ) ) );	// linear, clamp
@@ -307,24 +317,47 @@ static void VK_Post_Common( nvrhi::BindingSetDesc &d, int pushBytes ) {
 	}
 }
 
-// the input of the depth of field: motion blur's
-// output, or the TAA output
+/*
+====================
+VK_Post_PreDofImage
+
+	the input of the depth of field: motion blur's
+	output, or the TAA output
+====================
+*/
 static nvrhi::ITexture *VK_Post_PreDofImage( void ) {
 	return vkpp.useBlur ? vkpp.blurred.Get() : vkpp.history[vkpp.current].Get();
 }
 
-// the input of the exposure, bloom, god ray and tone map passes: the depth of field's output, or the above
+/*
+====================
+VK_Post_Image
+
+	the input of the exposure, bloom, god ray and tone map passes: the depth of field's output, or the above
+====================
+*/
 static nvrhi::ITexture *VK_Post_Image( void ) {
 	return vkpp.useDof ? vkpp.dofOut.Get() : VK_Post_PreDofImage();
 }
 
-// what the depth of field and god ray passes read of the visibility buffer (post_scene.glsl)
+/*
+====================
+VK_Post_SceneItems
+
+	what the depth of field and god ray passes read of the visibility buffer (post_scene.glsl)
+====================
+*/
 static void VK_Post_SceneItems( nvrhi::BindingSetDesc &d ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 3, VK_VisBuffer_Clusters() ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 4, VK_Scene_Instances() ) );
 }
 
+/*
+====================
+VK_Post_Fill
+====================
+*/
 static void VK_Post_Fill( int pass, int level, nvrhi::BindingSetDesc &d ) {
 	VK_Post_Common( d, vkpp.passes[pass].pushBytes );
 	switch ( pass ) {
@@ -409,6 +442,11 @@ static void VK_Post_Fill( int pass, int level, nvrhi::BindingSetDesc &d ) {
 	}
 }
 
+/*
+====================
+VK_Post_Set
+====================
+*/
 static nvrhi::IBindingSet *VK_Post_Set( int pass, int level ) {
 	vkPostPass_t &p = vkpp.passes[pass];
 	nvrhi::BindingSetDesc desc;
@@ -416,6 +454,11 @@ static nvrhi::IBindingSet *VK_Post_Set( int pass, int level ) {
 	return VK_KeepSet( p.sets[level], p.setDescs[level], desc, p.layout );
 }
 
+/*
+====================
+VK_Post_ForgetSets
+====================
+*/
 static void VK_Post_ForgetSets( void ) {
 	for ( int p = 0; p < PP_COUNT; p++ ) {
 		for ( int i = 0; i < VK_POST_BLOOM_MIPS; i++ ) {
@@ -435,6 +478,11 @@ static void VK_Post_ForgetSets( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Post_SetupPass
+====================
+*/
 static void VK_Post_SetupPass( int index, const char *shader, int pushBytes ) {
 	vkPostPass_t &pass = vkpp.passes[index];
 	pass.shader = shader;
@@ -447,6 +495,11 @@ static void VK_Post_SetupPass( int index, const char *shader, int pushBytes ) {
 	pass.pipeline = VK_CreateComputePipeline( cs, pass.layout );
 }
 
+/*
+====================
+VK_Post_Init
+====================
+*/
 void VK_Post_Init( void ) {
 	// one time move of older configs to the darker defaults
 	if ( r_vkLookVersion.GetInteger() < 1 ) {
@@ -581,6 +634,11 @@ void VK_Post_Init( void ) {
 	vkpp.initialized = true;
 }
 
+/*
+====================
+VK_Post_Shutdown
+====================
+*/
 void VK_Post_Shutdown( void ) {
 	vkpp.initialized = false;
 	vkpp.active = false;
@@ -609,6 +667,11 @@ void VK_Post_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Post_EnsureTargets
+====================
+*/
 static void VK_Post_EnsureTargets( void ) {
 	if ( vkpp.history[0] && vkpp.targetWidth == vkr.width && vkpp.targetHeight == vkr.height ) {
 		return;
@@ -626,7 +689,13 @@ static void VK_Post_EnsureTargets( void ) {
 	vkpp.dofHalf = vkpp.dofBlur = vkpp.dofOut = vkpp.shaftMask = vkpp.shafts = vkpp.edgeOut = nullptr;
 }
 
-// made when an effect is first turned on
+/*
+====================
+VK_Post_EnsureEffectTargets
+
+	made when an effect is first turned on
+====================
+*/
 static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA ) {
 	const int halfW = ( vkr.width + 1 ) / 2, halfH = ( vkr.height + 1 ) / 2;
 	if ( dof && !vkpp.dofOut ) {
@@ -643,7 +712,13 @@ static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA ) {
 	}
 }
 
-// the half resolution area of the view and its share of a half resolution texture
+/*
+====================
+VK_Post_HalfParms
+
+	the half resolution area of the view and its share of a half resolution texture
+====================
+*/
 static vkHalfParms_t VK_Post_HalfParms( void ) {
 	vkHalfParms_t hp;
 	const int texW = ( vkpp.targetWidth + 1 ) / 2, texH = ( vkpp.targetHeight + 1 ) / 2;
@@ -657,8 +732,14 @@ static vkHalfParms_t VK_Post_HalfParms( void ) {
 	return hp;
 }
 
-// the lights that throw god rays this view: the brightest ones whose origin is in the view frustum
-// (parallel lights: their origin is 100000 units along their direction, so the sun projects to its place)
+/*
+====================
+VK_Post_FindShaftSources
+
+	the lights that throw god rays this view: the brightest ones whose origin is in the view frustum
+	(parallel lights: their origin is 100000 units along their direction, so the sun projects to its place)
+====================
+*/
 static void VK_Post_FindShaftSources( const viewDef_t *view ) {
 	vkpp.numShaftSources = 0;
 	if ( r_vkGodRays.GetFloat() <= 0.0f ) {
@@ -738,7 +819,13 @@ static void VK_Post_FindShaftSources( const viewDef_t *view ) {
 	}
 }
 
-// size of a bloom mip level's texture, and the part of it this view uses
+/*
+====================
+VK_Post_BloomLevel
+
+	size of a bloom mip level's texture, and the part of it this view uses
+====================
+*/
 static void VK_Post_BloomLevel( int level, int *texW, int *texH, int *usedW, int *usedH ) {
 	*texW = Max( 1, ( ( vkr.width + 1 ) / 2 ) >> level );
 	*texH = Max( 1, ( ( vkr.height + 1 ) / 2 ) >> level );
@@ -754,6 +841,11 @@ static void VK_Post_BloomLevel( int level, int *texW, int *texH, int *usedW, int
 ================================================================================================
 */
 
+/*
+====================
+VK_Post_Halton
+====================
+*/
 static float VK_Post_Halton( int index, int base ) {
 	float f = 1.0f, r = 0.0f;
 	while ( index > 0 ) {
@@ -764,10 +856,20 @@ static float VK_Post_Halton( int index, int base ) {
 	return r;
 }
 
+/*
+====================
+VK_Post_Active
+====================
+*/
 bool VK_Post_Active( void ) {
 	return vkpp.active;
 }
 
+/*
+====================
+VK_Post_TonedView
+====================
+*/
 nvrhi::ITexture *VK_Post_TonedView( int rect[4] ) {
 	if ( vkpp.tonedSerial != vkr.frameSerial || r_vkToneMap.GetInteger() != 2 ) {
 		return NULL;	// other tone curves can't be undone
@@ -776,11 +878,22 @@ nvrhi::ITexture *VK_Post_TonedView( int rect[4] ) {
 	return vkpp.toned;
 }
 
+/*
+====================
+VK_Post_SceneRect
+====================
+*/
 void VK_Post_SceneRect( int rect[4] ) {
 	memcpy( rect, vkpp.sceneRect, sizeof( vkpp.sceneRect ) );
 }
 
-// brightness neutral: it moves the hue of the shadows, not how dark they are
+/*
+====================
+VK_Post_LevelTint
+
+	brightness neutral: it moves the hue of the shadows, not how dark they are
+====================
+*/
 static void VK_Post_LevelTint( const idStr &map, float tint[3] ) {
 	static const struct levelTint_t { const char *part; float r, g, b; } tints[] = {
 		{ "hell", 1.16f, 0.95f, 0.88f },	// also hell1 and hellhole
@@ -811,7 +924,13 @@ static void VK_Post_LevelTint( const idStr &map, float tint[3] ) {
 	}
 }
 
-// 0 = the dark look as set, 1 = the former look
+/*
+====================
+VK_Look_Peace
+
+	0 = the dark look as set, 1 = the former look
+====================
+*/
 static float VK_Look_Peace( const viewDef_t *view ) {
 	if ( r_vkPeaceLight.GetFloat() <= 0.0f || !Com_IsDoom3Profile() ) {
 		return 0.0f;
@@ -827,21 +946,42 @@ static float VK_Look_Peace( const viewDef_t *view ) {
 	return map.Icmp( "mc_underground" ) == 0 ? light * r_vkPeace.GetFloat() : 0.0f;
 }
 
+/*
+====================
+VK_Look_Value
+====================
+*/
 float VK_Look_Value( const viewDef_t *view, float value, float former ) {
 	return value + ( former - value ) * VK_Look_Peace( view );
 }
 
+/*
+====================
+VK_Look_Exposure
+====================
+*/
 static float VK_Look_Exposure( const viewDef_t *view ) {
 	return VK_Look_Value( view, r_vkExposure.GetFloat(), Max( r_vkExposure.GetFloat(), 1.0f ) );
 }
 
+/*
+====================
+VK_Look_Contrast
+====================
+*/
 static float VK_Look_Contrast( const viewDef_t *view ) {
 	// twice, because the contrast hides far more than the other settings
 	const float former = Min( r_vkContrast.GetFloat(), 1.0f );
 	return VK_Look_Value( view, VK_Look_Value( view, r_vkContrast.GetFloat(), former ), former );
 }
 
-// The eye adaptation is left out: its value is only on the graphics card, and in a dark room it is at its maximum.
+/*
+====================
+VK_Look_Shine
+
+	The eye adaptation is left out: its value is only on the graphics card, and in a dark room it is at its maximum.
+====================
+*/
 void VK_Look_Shine( const viewDef_t *view, float shine[4] ) {
 	const bool graded = vkpp.active && vkpp.level;
 	shine[0] = graded ? VK_Look_Contrast( view ) : 1.0f;
@@ -850,6 +990,11 @@ void VK_Look_Shine( const viewDef_t *view, float shine[4] ) {
 	shine[3] = 0.0f;
 }
 
+/*
+====================
+VK_Post_BeginView
+====================
+*/
 bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	vkpp.active = false;
 	if ( !vkpp.initialized || !historyView || !r_vkPost.GetBool() || r_vkShowVisBuffer.GetInteger() != 0
@@ -929,6 +1074,11 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	return true;
 }
 
+/*
+====================
+VK_Post_Dispatch
+====================
+*/
 static void VK_Post_Dispatch( nvrhi::ICommandList *cmd, int pass, int level, int width, int height, int groupSize,
 							  const void *push = NULL, int pushBytes = 0 ) {
 	nvrhi::IBindingSet *set = VK_Post_Set( pass, level );
@@ -945,6 +1095,11 @@ static void VK_Post_Dispatch( nvrhi::ICommandList *cmd, int pass, int level, int
 	cmd->dispatch( ( width + groupSize - 1 ) / groupSize, ( height + groupSize - 1 ) / groupSize );
 }
 
+/*
+====================
+VK_Post_Resolve
+====================
+*/
 void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit ) {
 	if ( !vkpp.active ) {
 		return;

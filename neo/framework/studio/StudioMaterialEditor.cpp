@@ -247,6 +247,11 @@ public:
 
 static idStudioMaterialEditor *me = NULL;
 
+/*
+====================
+idStudioMaterialEditor::idStudioMaterialEditor
+====================
+*/
 idStudioMaterialEditor::idStudioMaterialEditor( void ) : preview( "_studioMaterialPreview" ) {
 	open = focused = false;
 	formStale = true;
@@ -278,6 +283,11 @@ idStudioMaterialEditor::idStudioMaterialEditor( void ) : preview( "_studioMateri
 ===============================================================================
 */
 
+/*
+====================
+TrimText
+====================
+*/
 static idStr TrimText( const char *s ) {
 	int start = 0;
 	int end = idStr::Length( s );
@@ -292,7 +302,13 @@ static idStr TrimText( const char *s ) {
 	return out;
 }
 
-// splits "keyword  rest of line" into its first word and the trimmed rest
+/*
+====================
+SplitFirstWord
+
+	splits "keyword  rest of line" into its first word and the trimmed rest
+====================
+*/
 static void SplitFirstWord( const idStr &line, idStr &word, idStr &rest ) {
 	int i = 0;
 	while ( i < line.Length() && (unsigned char)line[i] > ' ' ) {
@@ -302,10 +318,20 @@ static void SplitFirstWord( const idStr &line, idStr &word, idStr &rest ) {
 	rest = TrimText( line.c_str() + i );
 }
 
+/*
+====================
+IsShorthandStage
+====================
+*/
 static bool IsShorthandStage( const char *word ) {
 	return !idStr::Icmp( word, "diffusemap" ) || !idStr::Icmp( word, "bumpmap" ) || !idStr::Icmp( word, "specularmap" );
 }
 
+/*
+====================
+KeywordIndex
+====================
+*/
 static int KeywordIndex( const char *word ) {
 	for ( int i = 0; i < NUM_MAT_KEYWORDS; i++ ) {
 		if ( !idStr::Icmp( word, matKeywords[i].name ) ) {
@@ -315,6 +341,11 @@ static int KeywordIndex( const char *word ) {
 	return -1;
 }
 
+/*
+====================
+SurfaceTypeIndex
+====================
+*/
 static int SurfaceTypeIndex( const char *word ) {
 	for ( int i = 0; i < NUM_MAT_SURFACE_TYPES; i++ ) {
 		if ( !idStr::Icmp( word, matSurfaceTypes[i] ) ) {
@@ -324,7 +355,13 @@ static int SurfaceTypeIndex( const char *word ) {
 	return -1;
 }
 
-// a material level line the form shows as a field
+/*
+====================
+IsFormKeyword
+
+	a material level line the form shows as a field
+====================
+*/
 static bool IsFormKeyword( const idStr &line ) {
 	idStr word, rest;
 	SplitFirstWord( line, word, rest );
@@ -354,8 +391,14 @@ public:
 	void					Parse( const char *text );
 };
 
-// true when the rest of a blend or map line is its value alone, not more statements on the same line
-// ("blend add map x" stays an option line): GL_ factors and image programs may contain spaces
+/*
+====================
+SingleValue
+
+	true when the rest of a blend or map line is its value alone, not more statements on the same line
+	("blend add map x" stays an option line): GL_ factors and image programs may contain spaces
+====================
+*/
 static bool SingleValue( const idStr &rest, bool isBlend ) {
 	if ( isBlend ? idStr::FindText( rest, "gl_", false ) >= 0 : rest.Find( '(' ) >= 0 ) {
 		return true;
@@ -368,6 +411,11 @@ static bool SingleValue( const idStr &rest, bool isBlend ) {
 	return true;
 }
 
+/*
+====================
+idStudioMaterialParser::Statement
+====================
+*/
 void idStudioMaterialParser::Statement( const idStr &raw ) {
 	const idStr line = TrimText( raw );
 	if ( !line.Length() ) {
@@ -400,6 +448,11 @@ void idStudioMaterialParser::Statement( const idStr &raw ) {
 	}
 }
 
+/*
+====================
+idStudioMaterialParser::Open
+====================
+*/
 void idStudioMaterialParser::Open( void ) {
 	depth++;
 	if ( depth == 1 ) {
@@ -411,6 +464,11 @@ void idStudioMaterialParser::Open( void ) {
 	}
 }
 
+/*
+====================
+idStudioMaterialParser::Close
+====================
+*/
 void idStudioMaterialParser::Close( void ) {
 	if ( depth >= 2 ) {
 		(*stages)[ stage ].options += "}\n";
@@ -420,6 +478,11 @@ void idStudioMaterialParser::Close( void ) {
 	}
 }
 
+/*
+====================
+idStudioMaterialParser::Parse
+====================
+*/
 void idStudioMaterialParser::Parse( const char *text ) {
 	keywords->Clear();
 	otherKeywords->Clear();
@@ -489,6 +552,11 @@ void idStudioMaterialParser::Parse( const char *text ) {
 	}
 }
 
+/*
+====================
+AppendLines
+====================
+*/
 static void AppendLines( idStr &out, const char *text, const char *indent ) {
 	idStr line;
 	for ( const char *p = text; ; p++ ) {
@@ -509,10 +577,20 @@ static void AppendLines( idStr &out, const char *text, const char *indent ) {
 	}
 }
 
+/*
+====================
+StageCanBeCompact
+====================
+*/
 static bool StageCanBeCompact( const matEdStage_t &s ) {
 	return IsShorthandStage( s.blend ) && s.map.Length() && !TrimText( s.options ).Length();
 }
 
+/*
+====================
+WriteBody
+====================
+*/
 static idStr WriteBody( void ) {
 	idStr out;
 	for ( int i = 0; i < me->keywords.Num(); i++ ) {
@@ -546,6 +624,11 @@ static idStr WriteBody( void ) {
 	return out;
 }
 
+/*
+====================
+ParseForm
+====================
+*/
 static void ParseForm( void ) {
 	idStudioMaterialParser parser;
 	parser.keywords = &me->keywords;
@@ -564,17 +647,33 @@ static void ParseForm( void ) {
 ===============================================================================
 */
 
+/*
+====================
+TextEdited
+====================
+*/
 static void TextEdited( void ) {
 	me->editedSinceSnapshot = true;
 	me->previewStale = true;
 }
 
+/*
+====================
+FormEdited
+====================
+*/
 static void FormEdited( void ) {
 	me->body = WriteBody();
 	TextEdited();
 }
 
-// one undo step per finished edit: a dragged slider or a typed word is one step
+/*
+====================
+CommitUndo
+
+	one undo step per finished edit: a dragged slider or a typed word is one step
+====================
+*/
 static void CommitUndo( bool force ) {
 	if ( !me->editedSinceSnapshot || ( !force && ImGui::IsAnyItemActive() ) ) {
 		return;
@@ -590,6 +689,11 @@ static void CommitUndo( bool force ) {
 	me->editedSinceSnapshot = false;
 }
 
+/*
+====================
+UndoRedo
+====================
+*/
 static void UndoRedo( bool isRedo ) {
 	CommitUndo( true );
 	idStrList &from = isRedo ? me->redo : me->undo;
@@ -606,6 +710,11 @@ static void UndoRedo( bool isRedo ) {
 	ImGui::ClearActiveID();	// a focused text field would otherwise write its old text back
 }
 
+/*
+====================
+ResetText
+====================
+*/
 static void ResetText( const char *name, const char *loadedName, const char *body ) {
 	me->name = name;
 	me->loadedName = loadedName;
@@ -621,11 +730,22 @@ static void ResetText( const char *name, const char *loadedName, const char *bod
 	ImGui::ClearActiveID();
 }
 
+/*
+====================
+IsModified
+====================
+*/
 static bool IsModified( void ) {
 	return me->body != me->savedBody || me->name != me->loadedName;
 }
 
-// the text between the outer braces of a material's definition
+/*
+====================
+MaterialBody
+
+	the text between the outer braces of a material's definition
+====================
+*/
 static bool MaterialBody( const idMaterial *mat, idStr &body ) {
 	const int length = mat->GetTextLength();
 	char *text = (char *)Mem_Alloc( length + 1 );
@@ -644,6 +764,11 @@ static bool MaterialBody( const idMaterial *mat, idStr &body ) {
 	return true;
 }
 
+/*
+====================
+NewMaterialName
+====================
+*/
 static idStr NewMaterialName( void ) {
 	for ( int i = 1; ; i++ ) {
 		const char *n = va( "textures/studio/material_%d", i );
@@ -653,6 +778,11 @@ static idStr NewMaterialName( void ) {
 	}
 }
 
+/*
+====================
+LoadMaterial
+====================
+*/
 static bool LoadMaterial( const char *materialName ) {
 	const idMaterial *mat = declManager->FindMaterial( materialName, false );
 	if ( !mat ) {
@@ -673,11 +803,21 @@ static bool LoadMaterial( const char *materialName ) {
 	return true;
 }
 
+/*
+====================
+NewFromTemplate
+====================
+*/
 static void NewFromTemplate( int index ) {
 	ResetText( NewMaterialName(), "", matTemplates[ idMath::ClampInt( 0, NUM_MAT_TEMPLATES - 1, index ) ].body );
 	me->savedBody = "\x01";	// never saved: counts as modified
 }
 
+/*
+====================
+CopyOfPicked
+====================
+*/
 static void CopyOfPicked( void ) {
 	const char *picked = Studio_PickedMaterial();
 	if ( !LoadMaterial( picked ) ) {
@@ -688,6 +828,11 @@ static void CopyOfPicked( void ) {
 	me->savedBody = "\x01";
 }
 
+/*
+====================
+CleanName
+====================
+*/
 static idStr CleanName( const char *in ) {
 	idStr n = TrimText( in );
 	n.BackSlashesToSlashes();
@@ -697,12 +842,12 @@ static idStr CleanName( const char *in ) {
 }
 
 /*
-================
+====================
 SaveMaterial
 
-Writes the definition into the material's own file, or into studio_materialFile for a new one,
-then reparses the real material so the map and the browser show the saved version at once.
-================
+	Writes the definition into the material's own file, or into studio_materialFile for a new one,
+	then reparses the real material so the map and the browser show the saved version at once.
+====================
 */
 static bool SaveMaterial( bool overwriteConfirmed ) {
 	const idStr name = CleanName( me->name );
@@ -753,6 +898,11 @@ static bool SaveMaterial( bool overwriteConfirmed ) {
 ===============================================================================
 */
 
+/*
+====================
+AddPreviewTri
+====================
+*/
 static void AddPreviewTri( idList<idDrawVert> &verts, idList<glIndex_t> &indexes, int a, int b, int c, const idVec3 &outward ) {
 	const idVec3 n = ( verts[b].xyz - verts[a].xyz ).Cross( verts[c].xyz - verts[a].xyz );
 	if ( n.LengthSqr() < 1e-6f ) {
@@ -767,6 +917,11 @@ static void AddPreviewTri( idList<idDrawVert> &verts, idList<glIndex_t> &indexes
 	indexes.Append( c );
 }
 
+/*
+====================
+AddPreviewVert
+====================
+*/
 static int AddPreviewVert( idList<idDrawVert> &verts, const idVec3 &xyz, const idVec3 &normal, float s, float t ) {
 	idDrawVert &v = verts.Alloc();
 	v.Clear();
@@ -777,6 +932,11 @@ static int AddPreviewVert( idList<idDrawVert> &verts, const idVec3 &xyz, const i
 	return verts.Num() - 1;
 }
 
+/*
+====================
+BuildPreviewShape
+====================
+*/
 static idRenderModel *BuildPreviewShape( int shape, float tiles ) {
 	idList<idDrawVert> verts;
 	idList<glIndex_t> indexes;
@@ -856,6 +1016,11 @@ static idRenderModel *BuildPreviewShape( int shape, float tiles ) {
 	return model;
 }
 
+/*
+====================
+FreePreviewShapes
+====================
+*/
 static void FreePreviewShapes( void ) {
 	for ( int i = 0; i < MATED_SHAPE_COUNT; i++ ) {
 		if ( me->shapes[i] ) {
@@ -865,7 +1030,13 @@ static void FreePreviewShapes( void ) {
 	}
 }
 
-// the preview entity is only rebuilt when the shape, its tiling or the parsed text changed
+/*
+====================
+UpdatePreview
+
+	the preview entity is only rebuilt when the shape, its tiling or the parsed text changed
+====================
+*/
 static void UpdatePreview( bool reframe ) {
 	bool changed = reframe;
 	idRenderModel *&model = me->shapes[ me->shape ];
@@ -908,6 +1079,11 @@ static void UpdatePreview( bool reframe ) {
 ===============================================================================
 */
 
+/*
+====================
+ImageThumbnail
+====================
+*/
 static idImage *ImageThumbnail( const char *imageName, textureDepth_t depth ) {
 	if ( !imageName || !imageName[0] || strchr( imageName, '(' ) ) {
 		return NULL;	// image programs: the material builds those itself
@@ -922,6 +1098,11 @@ static idImage *ImageThumbnail( const char *imageName, textureDepth_t depth ) {
 	return img->texnum == idImage::TEXTURE_NOT_LOADED ? NULL : img;
 }
 
+/*
+====================
+DrawThumbnail
+====================
+*/
 static void DrawThumbnail( const char *imageName, textureDepth_t depth, float size ) {
 	const ImVec2 pos = ImGui::GetCursorScreenPos();
 	ImGui::Dummy( ImVec2( size, size ) );
@@ -935,12 +1116,22 @@ static void DrawThumbnail( const char *imageName, textureDepth_t depth, float si
 	dl->AddRect( pos, pos + ImVec2( size, size ), IM_COL32( 90, 92, 100, 255 ) );
 }
 
+/*
+====================
+RequestImage
+====================
+*/
 static void RequestImage( int stage, const char *keyword ) {
 	me->imageTarget = stage;
 	me->imageKeyword = keyword ? keyword : "";
 	me->imageRequest = true;
 }
 
+/*
+====================
+FindKeywordLine
+====================
+*/
 static int FindKeywordLine( const char *keyword ) {
 	for ( int i = 0; i < me->keywords.Num(); i++ ) {
 		idStr word, rest;
@@ -952,6 +1143,11 @@ static int FindKeywordLine( const char *keyword ) {
 	return -1;
 }
 
+/*
+====================
+KeywordValue
+====================
+*/
 static idStr KeywordValue( const char *keyword, bool &present ) {
 	const int i = FindKeywordLine( keyword );
 	present = i >= 0;
@@ -963,7 +1159,13 @@ static idStr KeywordValue( const char *keyword, bool &present ) {
 	return rest;
 }
 
-// value NULL takes the keyword out, "" leaves it bare
+/*
+====================
+SetKeyword
+
+	value NULL takes the keyword out, "" leaves it bare
+====================
+*/
 static void SetKeyword( const char *keyword, const char *value ) {
 	const int i = FindKeywordLine( keyword );
 	if ( !value ) {
@@ -980,6 +1182,11 @@ static void SetKeyword( const char *keyword, const char *value ) {
 	}
 }
 
+/*
+====================
+Unquote
+====================
+*/
 static idStr Unquote( const idStr &s ) {
 	idStr t = s;
 	if ( t.Length() >= 2 && t[0] == '"' && t[ t.Length() - 1 ] == '"' ) {
@@ -988,6 +1195,11 @@ static idStr Unquote( const idStr &s ) {
 	return t;
 }
 
+/*
+====================
+SnippetMenu
+====================
+*/
 static bool SnippetMenu( const char *label, const matEdSnippet_t *snippets, int count, idStr &target ) {
 	bool added = false;
 	if ( ImGui::Button( label ) ) {
@@ -1009,6 +1221,11 @@ static bool SnippetMenu( const char *label, const matEdSnippet_t *snippets, int 
 	return added;
 }
 
+/*
+====================
+DrawKeywords
+====================
+*/
 static void DrawKeywords( void ) {
 	bool changed = false;
 	const float labelW = 140.0f;
@@ -1147,6 +1364,11 @@ static void DrawKeywords( void ) {
 	}
 }
 
+/*
+====================
+BlendIndex
+====================
+*/
 static int BlendIndex( const idStr &blend ) {
 	for ( int i = 0; i < NUM_MAT_BLENDS; i++ ) {
 		if ( matBlends[i].value && !blend.Icmp( matBlends[i].value ) ) {
@@ -1156,6 +1378,11 @@ static int BlendIndex( const idStr &blend ) {
 	return NUM_MAT_BLENDS - 1;	// custom
 }
 
+/*
+====================
+StageDepth
+====================
+*/
 static textureDepth_t StageDepth( const matEdStage_t &s ) {
 	if ( !s.blend.Icmp( "bumpmap" ) ) {
 		return TD_BUMP;
@@ -1169,6 +1396,11 @@ static textureDepth_t StageDepth( const matEdStage_t &s ) {
 	return TD_DEFAULT;
 }
 
+/*
+====================
+AddStage
+====================
+*/
 static void AddStage( const char *blend, const char *map ) {
 	matEdStage_t &s = me->stages.Alloc();
 	s.blend = blend;
@@ -1177,6 +1409,11 @@ static void AddStage( const char *blend, const char *map ) {
 	me->selectedStage = me->stages.Num() - 1;
 }
 
+/*
+====================
+DrawStages
+====================
+*/
 static void DrawStages( void ) {
 	bool changed = false;
 
@@ -1322,6 +1559,11 @@ static void DrawStages( void ) {
 	}
 }
 
+/*
+====================
+RefreshOpenList
+====================
+*/
 static void RefreshOpenList( void ) {
 	const int count = declManager->GetNumDecls( DECL_MATERIAL );
 	if ( count == me->openListCount && me->openListFilter == me->openFilter ) {
@@ -1342,6 +1584,11 @@ static void RefreshOpenList( void ) {
 	}
 }
 
+/*
+====================
+RefreshImageFiles
+====================
+*/
 static void RefreshImageFiles( void ) {
 	if ( me->imageFiles.Num() ) {
 		return;
@@ -1375,6 +1622,11 @@ static void RefreshImageFiles( void ) {
 	me->imageListFilter = "\x01";	// rebuild the filtered list
 }
 
+/*
+====================
+PickImage
+====================
+*/
 static void PickImage( const char *image ) {
 	if ( me->imageTarget >= 0 && me->imageTarget < me->stages.Num() ) {
 		me->stages[ me->imageTarget ].map = image;
@@ -1384,6 +1636,11 @@ static void PickImage( const char *image ) {
 	FormEdited();
 }
 
+/*
+====================
+DrawImagePopup
+====================
+*/
 static void DrawImagePopup( void ) {
 	if ( me->imageRequest ) {
 		me->imageRequest = false;
@@ -1459,6 +1716,11 @@ static void DrawImagePopup( void ) {
 	ImGui::EndPopup();
 }
 
+/*
+====================
+RunPending
+====================
+*/
 static void RunPending( void ) {
 	switch ( me->pending ) {
 		case PENDING_OPEN:		LoadMaterial( me->pendingName ); break;
@@ -1469,7 +1731,13 @@ static void RunPending( void ) {
 	me->pending = PENDING_NONE;
 }
 
-// replaces the text now, or after "discard changes?" when there are unsaved edits
+/*
+====================
+Request
+
+	replaces the text now, or after "discard changes?" when there are unsaved edits
+====================
+*/
 static void Request( matEdPending_t what, const char *name, int templateIndex ) {
 	me->pending = what;
 	me->pendingName = name ? name : "";
@@ -1481,6 +1749,11 @@ static void Request( matEdPending_t what, const char *name, int templateIndex ) 
 	}
 }
 
+/*
+====================
+DrawPopups
+====================
+*/
 static void DrawPopups( void ) {
 	if ( me->openRequest ) {
 		me->openRequest = false;
@@ -1569,6 +1842,11 @@ static void DrawPopups( void ) {
 	DrawImagePopup();
 }
 
+/*
+====================
+DrawToolbarRow
+====================
+*/
 static void DrawToolbarRow( void ) {
 	if ( ImGui::Button( "New" ) ) {
 		ImGui::OpenPopup( "##newmat" );
@@ -1639,6 +1917,11 @@ static void DrawToolbarRow( void ) {
 	}
 }
 
+/*
+====================
+DrawPreviewPanel
+====================
+*/
 static void DrawPreviewPanel( float width ) {
 	ImGui::BeginGroup();
 	bool reframe = false;
@@ -1699,6 +1982,11 @@ static void DrawPreviewPanel( float width ) {
 ===============================================================================
 */
 
+/*
+====================
+EnsureEditor
+====================
+*/
 static void EnsureEditor( void ) {
 	if ( !me ) {
 		me = new idStudioMaterialEditor;
@@ -1706,6 +1994,11 @@ static void EnsureEditor( void ) {
 	}
 }
 
+/*
+====================
+StudioMaterialEditor_Open
+====================
+*/
 void StudioMaterialEditor_Open( const char *materialName ) {
 	EnsureEditor();
 	me->open = true;
@@ -1716,14 +2009,29 @@ void StudioMaterialEditor_Open( const char *materialName ) {
 	ImGui::SetWindowFocus( "Material Editor##studio" );
 }
 
+/*
+====================
+StudioMaterialEditor_IsOpen
+====================
+*/
 bool StudioMaterialEditor_IsOpen( void ) {
 	return me && me->open;
 }
 
+/*
+====================
+StudioMaterialEditor_HasFocus
+====================
+*/
 bool StudioMaterialEditor_HasFocus( void ) {
 	return me && me->open && me->focused;
 }
 
+/*
+====================
+StudioMaterialEditor_Draw
+====================
+*/
 void StudioMaterialEditor_Draw( void ) {
 	if ( !me || !me->open ) {
 		if ( me ) {
@@ -1793,12 +2101,22 @@ void StudioMaterialEditor_Draw( void ) {
 	ImGui::End();
 }
 
+/*
+====================
+StudioMaterialEditor_RenderPreview
+====================
+*/
 void StudioMaterialEditor_RenderPreview( void ) {
 	if ( me && me->open ) {
 		me->preview.Render();
 	}
 }
 
+/*
+====================
+StudioMaterialEditor_ReleasePreview
+====================
+*/
 void StudioMaterialEditor_ReleasePreview( void ) {
 	if ( me ) {
 		me->preview.Free();
@@ -1807,6 +2125,11 @@ void StudioMaterialEditor_ReleasePreview( void ) {
 	}
 }
 
+/*
+====================
+StudioMaterialEditor_Shutdown
+====================
+*/
 void StudioMaterialEditor_Shutdown( void ) {
 	if ( !me ) {
 		return;

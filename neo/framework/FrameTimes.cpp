@@ -56,32 +56,67 @@ static const float	SLOWLOG_PART_MS = 0.3f;			// parts of a pass that take less a
 static std::atomic<long long>	timeSums[FRAMETIME_COUNT];		// microseconds
 static std::atomic<int>			ticSum;
 
+/*
+====================
+FrameTimes_Add
+====================
+*/
 void FrameTimes_Add( frameTime_t what, double ms ) {
 	timeSums[what].fetch_add( (long long)( ms * 1000.0 ), std::memory_order_relaxed );
 }
 
+/*
+====================
+FrameTimes_AddTic
+====================
+*/
 void FrameTimes_AddTic( void ) {
 	ticSum.fetch_add( 1, std::memory_order_relaxed );
 }
 
+/*
+====================
+FrameTimes_Ms
+====================
+*/
 double FrameTimes_Ms( frameTime_t what ) {
 	return timeSums[what].load( std::memory_order_relaxed ) * 0.001;
 }
 
+/*
+====================
+FrameTimes_Tics
+====================
+*/
 int FrameTimes_Tics( void ) {
 	return ticSum.load( std::memory_order_relaxed );
 }
 
 static std::atomic<long long>	stepSums[RENDERSTEP_COUNT];		// microseconds
 
+/*
+====================
+RenderStep_Add
+====================
+*/
 void RenderStep_Add( renderStep_t step, double ms ) {
 	stepSums[step].fetch_add( (long long)( ms * 1000.0 ), std::memory_order_relaxed );
 }
 
+/*
+====================
+RenderStep_Ms
+====================
+*/
 double RenderStep_Ms( renderStep_t step ) {
 	return stepSums[step].load( std::memory_order_relaxed ) * 0.001;
 }
 
+/*
+====================
+RenderStep_Name
+====================
+*/
 const char *RenderStep_Name( renderStep_t step ) {
 	static const char *names[RENDERSTEP_COUNT] = { "3D walls", "scene", "ray tracing structures", "lighting setup", "effects setup",
 		"recording passes", "submitting", "single surfaces", "post", "end of frame",
@@ -92,6 +127,11 @@ const char *RenderStep_Name( renderStep_t step ) {
 static idStr	slowestModel;		// since the window started
 static double	slowestModelMs;
 
+/*
+====================
+ViewStep_Model
+====================
+*/
 void ViewStep_Model( const char *name, double ms ) {
 	if ( ms > slowestModelMs ) {
 		slowestModelMs = ms;
@@ -110,10 +150,20 @@ static std::atomic<bool> sceneMeasuring;
 static std::mutex sceneMutex;				// the render thread writes, the main thread reads
 static std::unordered_map<std::string, sceneModel_t> sceneModels;
 
+/*
+====================
+SlowLog_Measuring
+====================
+*/
 bool SlowLog_Measuring( void ) {
 	return sceneMeasuring.load( std::memory_order_relaxed );
 }
 
+/*
+====================
+SceneStep_Model
+====================
+*/
 void SceneStep_Model( const char *name, double ms, size_t copiedBytes ) {
 	std::lock_guard<std::mutex> lock( sceneMutex );
 	sceneModel_t &m = sceneModels[name];		// starts at zero
@@ -122,12 +172,22 @@ void SceneStep_Model( const char *name, double ms, size_t copiedBytes ) {
 	m.surfaces++;
 }
 
+/*
+====================
+MeasureScene
+====================
+*/
 static void MeasureScene( bool on ) {
 	std::lock_guard<std::mutex> lock( sceneMutex );
 	sceneModels.clear();
 	sceneMeasuring.store( on, std::memory_order_relaxed );
 }
 
+/*
+====================
+WriteSceneModels
+====================
+*/
 static void WriteSceneModels( double frames ) {
 	std::lock_guard<std::mutex> lock( sceneMutex );
 	double bytes = 0.0;
@@ -146,6 +206,11 @@ static void WriteSceneModels( double frames ) {
 	common->Printf( "%s\n", line.c_str() );
 }
 
+/*
+====================
+StepLine
+====================
+*/
 static idStr StepLine( const double *before, int first, int end, double frames ) {
 	idStr line = "    ";
 	for ( int i = first; i < end; i++ ) {
@@ -154,26 +219,51 @@ static idStr StepLine( const double *before, int first, int end, double frames )
 	return line;
 }
 
+/*
+====================
+idStepWatch::idStepWatch
+====================
+*/
 idStepWatch::idStepWatch( void ) {
 	last = Sys_MillisecondsPrecise();
 }
 
+/*
+====================
+idStepWatch::Step
+====================
+*/
 void idStepWatch::Step( renderStep_t step ) {
 	const double now = Sys_MillisecondsPrecise();
 	RenderStep_Add( step, now - last );
 	last = now;
 }
 
+/*
+====================
+idViewStepWatch::idViewStepWatch
+====================
+*/
 idViewStepWatch::idViewStepWatch( bool on ) : on( on ), last( 0.0 ) {
 	Restart();
 }
 
+/*
+====================
+idViewStepWatch::Restart
+====================
+*/
 void idViewStepWatch::Restart( void ) {
 	if ( on ) {
 		last = Sys_MillisecondsPrecise();
 	}
 }
 
+/*
+====================
+idViewStepWatch::Step
+====================
+*/
 void idViewStepWatch::Step( renderStep_t step ) {
 	if ( on ) {
 		const double now = Sys_MillisecondsPrecise();
@@ -194,6 +284,11 @@ typedef struct {
 	double		memoryMs;
 } slowWindow_t;
 
+/*
+====================
+StartWindow
+====================
+*/
 static void StartWindow( slowWindow_t &w, double now ) {
 	w.start = w.last = now;
 	w.worst = 0.0;
@@ -211,6 +306,11 @@ static void StartWindow( slowWindow_t &w, double now ) {
 	VK_MemoryRequests( w.memoryRequests, w.memoryMs, live );
 }
 
+/*
+====================
+WriteSlowLog
+====================
+*/
 static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t &stats, const idList<renderPassTime_t> &passes ) {
 	const double frames = Max( 1, w.frames );
 	double ms[FRAMETIME_COUNT];
@@ -273,12 +373,12 @@ typedef struct {
 } frameSums_t;
 
 /*
-=================
+====================
 WriteStop
 
-One long frame between fast ones hardly shows in the averages of a window, and often no window is open at all, so it gets
-its own line. The render thread is a frame behind: what it did can be in the line of the next frame.
-=================
+	One long frame between fast ones hardly shows in the averages of a window, and often no window is open at all, so it gets
+	its own line. The render thread is a frame behind: what it did can be in the line of the next frame.
+====================
 */
 static void WriteStop( double frameMs, frameSums_t &before ) {
 	static int written;
@@ -310,11 +410,11 @@ static void WriteStop( double frameMs, frameSums_t &before ) {
 static bool		slowLogFresh = true;		// what was measured so far doesn't count
 
 /*
-=================
+====================
 SlowLog_Frame
 
-The pass times need a few extra timers on the graphics card, so they are only taken for the frames that get logged.
-=================
+	The pass times need a few extra timers on the graphics card, so they are only taken for the frames that get logged.
+====================
 */
 void SlowLog_Frame( void ) {
 	static slowWindow_t	window;
@@ -380,7 +480,13 @@ void SlowLog_Frame( void ) {
 	}
 }
 
-// the loading of a level is not a frame
+/*
+====================
+SlowLog_LevelStarts
+
+	the loading of a level is not a frame
+====================
+*/
 void SlowLog_LevelStarts( void ) {
 	slowLogFresh = true;
 	SlowLog_Frame();

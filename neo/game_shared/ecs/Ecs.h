@@ -89,6 +89,11 @@ private:
 	idList<type>			components;
 };
 
+/*
+====================
+idEcsPool::Get
+====================
+*/
 template< class type >
 ID_INLINE type *idEcsPool<type>::Get( int entityNum ) {
 	if ( entityNum < 0 || entityNum >= MAX_GENTITIES || slots[ entityNum ] == NO_COMPONENT ) {
@@ -97,6 +102,11 @@ ID_INLINE type *idEcsPool<type>::Get( int entityNum ) {
 	return &components[ slots[ entityNum ] ];
 }
 
+/*
+====================
+idEcsPool::Add
+====================
+*/
 template< class type >
 ID_INLINE type &idEcsPool<type>::Add( int entityNum ) {
 	assert( entityNum >= 0 && entityNum < MAX_GENTITIES );
@@ -109,6 +119,11 @@ ID_INLINE type &idEcsPool<type>::Add( int entityNum ) {
 	return component;
 }
 
+/*
+====================
+idEcsPool::Remove
+====================
+*/
 template< class type >
 ID_INLINE void idEcsPool<type>::Remove( int entityNum ) {
 	if ( entityNum < 0 || entityNum >= MAX_GENTITIES || slots[ entityNum ] == NO_COMPONENT ) {
@@ -126,6 +141,11 @@ ID_INLINE void idEcsPool<type>::Remove( int entityNum ) {
 	slots[ entityNum ] = NO_COMPONENT;
 }
 
+/*
+====================
+idEcsPool::Clear
+====================
+*/
 template< class type >
 ID_INLINE void idEcsPool<type>::Clear( void ) {
 	for ( int i = 0; i < owners.Num(); i++ ) {

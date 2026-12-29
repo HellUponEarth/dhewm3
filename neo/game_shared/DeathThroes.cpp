@@ -50,9 +50,9 @@ static const char *	PASSED_KEY		= "death_passed";	// the player walked past alre
 idDeathThroes deathThroes;
 
 /*
-================
+====================
 idDeathThroes::Clear
-================
+====================
 */
 void idDeathThroes::Clear( void ) {
 	throes.Clear();
@@ -61,11 +61,11 @@ void idDeathThroes::Clear( void ) {
 }
 
 /*
-================
+====================
 idDeathThroes::FindLimbs
 
-False when the monster has no such ragdoll, or is not whole enough: the head and an arm have to be there.
-================
+	False when the monster has no such ragdoll, or is not whole enough: the head and an arm have to be there.
+====================
 */
 bool idDeathThroes::FindLimbs( idAI *body, limbs_t &limbs ) const {
 	if ( !body->af.IsActive() || body->IsHidden() ) {
@@ -95,16 +95,21 @@ bool idDeathThroes::FindLimbs( idAI *body, limbs_t &limbs ) const {
 		( limbs.hand[LEFT] >= 0 || limbs.hand[RIGHT] >= 0 );
 }
 
+/*
+====================
+idDeathThroes::Resting
+====================
+*/
 bool idDeathThroes::Resting( idAI *body ) const {
 	return body->af.IsActive() && body->GetAFPhysics()->IsAtRest();
 }
 
 /*
-================
+====================
 idDeathThroes::Seen
 
-The body is in front of the player and nothing is in between. minDot is the cosine of the angle.
-================
+	The body is in front of the player and nothing is in between. minDot is the cosine of the angle.
+====================
 */
 bool idDeathThroes::Seen( idPlayer *player, idAI *body, float minDot ) const {
 	const idVec3 eye = player->GetEyePosition();
@@ -120,9 +125,9 @@ bool idDeathThroes::Seen( idPlayer *player, idAI *body, float minDot ) const {
 }
 
 /*
-================
+====================
 idDeathThroes::Start
-================
+====================
 */
 idDeathThroes::throes_t &idDeathThroes::Start( idAI *body, kind_t kind, int msec ) {
 	for ( int i = 0; i < throes.Num(); i++ ) {
@@ -149,9 +154,9 @@ idDeathThroes::throes_t &idDeathThroes::Start( idAI *body, kind_t kind, int msec
 }
 
 /*
-================
+====================
 idDeathThroes::Killed
-================
+====================
 */
 void idDeathThroes::Killed( idAI *body, int location ) {
 	limbs_t limbs;
@@ -178,12 +183,12 @@ void idDeathThroes::Killed( idAI *body, int location ) {
 }
 
 /*
-================
+====================
 idDeathThroes::Jerk
 
-A muscle pulls this body of the ragdoll up and to a side for a moment. One push would not do: the joints and the floor
-swallow it within the frame.
-================
+	A muscle pulls this body of the ragdoll up and to a side for a moment. One push would not do: the joints and the floor
+	swallow it within the frame.
+====================
 */
 void idDeathThroes::Jerk( throes_t &t, idAI *body, int num, float speed ) {
 	if ( num < 0 ) {
@@ -203,11 +208,11 @@ void idDeathThroes::Jerk( throes_t &t, idAI *body, int num, float speed ) {
 }
 
 /*
-================
+====================
 idDeathThroes::Pull
 
-Every frame, for the jerks that still go on.
-================
+	Every frame, for the jerks that still go on.
+====================
 */
 void idDeathThroes::Pull( throes_t &t, idAI *body ) {
 	idPhysics_AF *physics = body->GetAFPhysics();
@@ -219,11 +224,11 @@ void idDeathThroes::Pull( throes_t &t, idAI *body ) {
 }
 
 /*
-================
+====================
 idDeathThroes::Dying
 
-False when it is over. The strength goes out of everything towards the end.
-================
+	False when it is over. The strength goes out of everything towards the end.
+====================
 */
 bool idDeathThroes::Dying( throes_t &t, idAI *body, idPlayer *player ) {
 	const int age = gameLocal.time - t.startTime;
@@ -286,11 +291,11 @@ bool idDeathThroes::Dying( throes_t &t, idAI *body, idPlayer *player ) {
 }
 
 /*
-================
+====================
 idDeathThroes::Twitch
 
-One spasm. The muscles of the ragdoll pull it back to the way it lay.
-================
+	One spasm. The muscles of the ragdoll pull it back to the way it lay.
+====================
 */
 void idDeathThroes::Twitch( throes_t &t, idAI *body ) {
 	limbs_t limbs;
@@ -313,11 +318,11 @@ void idDeathThroes::Twitch( throes_t &t, idAI *body ) {
 }
 
 /*
-================
+====================
 idDeathThroes::Scare
 
-The body is pulled up by hips, chest, head and hands as if by strings, and let go.
-================
+	The body is pulled up by hips, chest, head and hands as if by strings, and let go.
+====================
 */
 void idDeathThroes::Scare( throes_t &t, idAI *body ) {
 	limbs_t limbs;
@@ -353,9 +358,9 @@ void idDeathThroes::Scare( throes_t &t, idAI *body ) {
 }
 
 /*
-================
+====================
 idDeathThroes::ScareNow
-================
+====================
 */
 bool idDeathThroes::ScareNow( idAI *body ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
@@ -392,9 +397,9 @@ bool idDeathThroes::ScareNow( idAI *body ) {
 }
 
 /*
-================
+====================
 idDeathThroes::TwitchNow
-================
+====================
 */
 bool idDeathThroes::TwitchNow( idAI *body ) {
 	limbs_t limbs;
@@ -408,9 +413,9 @@ bool idDeathThroes::TwitchNow( idAI *body ) {
 }
 
 /*
-================
+====================
 idDeathThroes::Lurch
-================
+====================
 */
 bool idDeathThroes::Lurch( idPlayer *player ) {
 	const idVec3 origin = player->GetPhysics()->GetOrigin();
@@ -423,10 +428,20 @@ bool idDeathThroes::Lurch( idPlayer *player ) {
 	return false;
 }
 
+/*
+====================
+idDeathThroes::LurchHours
+====================
+*/
 float idDeathThroes::LurchHours( void ) const {
 	return g_corpseScare.GetFloat() / 60.0f;
 }
 
+/*
+====================
+idDeathThroes::IsMoving
+====================
+*/
 bool idDeathThroes::IsMoving( const idEntity *ent ) const {
 	for ( int i = 0; i < throes.Num(); i++ ) {
 		if ( throes[i].body.GetEntity() == ent ) {
@@ -437,11 +452,11 @@ bool idDeathThroes::IsMoving( const idEntity *ent ) const {
 }
 
 /*
-================
+====================
 idDeathThroes::Look
 
-Which bodies is the player near?
-================
+	Which bodies is the player near?
+====================
 */
 void idDeathThroes::Look( idPlayer *player ) {
 	const float minutes = g_corpseScare.GetFloat();
@@ -483,9 +498,9 @@ void idDeathThroes::Look( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idDeathThroes::Think
-================
+====================
 */
 void idDeathThroes::Think( void ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
@@ -536,9 +551,9 @@ void idDeathThroes::Think( void ) {
 }
 
 /*
-================
+====================
 idDeathThroes::Test
-================
+====================
 */
 bool idDeathThroes::Test( const char *what ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
@@ -568,11 +583,11 @@ bool idDeathThroes::Test( const char *what ) {
 }
 
 /*
-================
+====================
 idDeathThroes::Eyes
 
-The glow of the eyes, see idAI::Killed.
-================
+	The glow of the eyes, see idAI::Killed.
+====================
 */
 void idDeathThroes::Eyes( idAI *body, bool lit ) {
 	body->SetShaderParm( 11, lit ? 0.0f : 1.0f );
@@ -582,20 +597,20 @@ void idDeathThroes::Eyes( idAI *body, bool lit ) {
 }
 
 /*
-================
+====================
 idDeathThroes::Gasp
-================
+====================
 */
 void idDeathThroes::Gasp( idAI *body ) {
 	goreSounds.Gasp( body );
 }
 
 /*
-================
+====================
 idDeathThroes::Scream
 
-Without the gore sound pack it shouts what it shouts when it sees the player.
-================
+	Without the gore sound pack it shouts what it shouts when it sees the player.
+====================
 */
 void idDeathThroes::Scream( idAI *body ) {
 	if ( goreSounds.Scream( body ) ) {

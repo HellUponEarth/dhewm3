@@ -210,6 +210,11 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_Material_Init
+====================
+*/
 void VK_Material_Init( void ) {
 	memset( vkm.setKey, 0, sizeof( vkm.setKey ) );
 	vkm.classifyCS = VK_LoadShader( "material_classify.comp" );
@@ -311,6 +316,11 @@ void VK_Material_Init( void ) {
 	}
 }
 
+/*
+====================
+VK_Material_Shutdown
+====================
+*/
 void VK_Material_Shutdown( void ) {
 	vkm.initialized = false;
 	vkm.haveView = false;
@@ -349,6 +359,11 @@ void VK_Material_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_MaterialTarget
+====================
+*/
 static nvrhi::TextureHandle VK_MaterialTarget( const char *name, int width, int height, nvrhi::Format format, bool uav, bool renderTarget ) {
 	nvrhi::TextureDesc desc;
 	desc.width = width;
@@ -365,6 +380,11 @@ static nvrhi::TextureHandle VK_MaterialTarget( const char *name, int width, int 
 	return vkr.device->createTexture( desc );
 }
 
+/*
+====================
+VK_EnsureMaterialTargets
+====================
+*/
 static void VK_EnsureMaterialTargets( void ) {
 	if ( vkm.gbuffer[0] && vkm.targetWidth == vkr.width && vkm.targetHeight == vkr.height ) {
 		return;
@@ -434,6 +454,11 @@ static void VK_EnsureMaterialTargets( void ) {
 // per change) and fills in the volume parameters of the material passes.
 extern idCVar r_showBlendLayers;	// tr_blendlayers.cpp
 
+/*
+====================
+VK_UpdatePaintVolume
+====================
+*/
 static void VK_UpdatePaintVolume( void ) {
 	int generation = 0;
 	const blendPaintVolume_t *vol = R_BlendLayers_ActiveVolume( &generation );
@@ -478,6 +503,11 @@ static void VK_UpdatePaintVolume( void ) {
 	}
 }
 
+/*
+====================
+VK_EnsureMaterialSets
+====================
+*/
 static void VK_EnsureMaterialSets( void ) {
 	// 23 with the MIP feedback buffer
 	const void *key[23] = {	// 22
@@ -562,6 +592,11 @@ static void VK_EnsureMaterialSets( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_MaterialPass
+====================
+*/
 static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
 	// classification and VRCS rates, then the dispatch arguments
 	cmd->clearBufferUInt( vkm.tileCounts, 0 );
@@ -606,14 +641,20 @@ static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
 	VK_Stream_CopyFeedback( cmd );
 }
 
-// the decal pass runs in up to two rounds (it was one). First the decals
-// that are stacked in order (bullet holes, scorch marks, the level's decals), then the wet ones, whose blending
-// gives the same result in any order: sums of color, normal, specular and roughness weighted by coverage, and
-// the largest coverage. The G-buffer update divides by the weights, so a pool made of many splats is one
-// layer: no edges of one splat on top of another, and nothing that could swap places. A round without decals is
-// skipped. Cost of the second round: clearing the targets and one more G-buffer update over the view.
-// join 2 = transmitting decals (blood): a third round, as its color target
-// holds sums of optical depths. They multiply the albedo below, stacked and joined decals included.
+/*
+====================
+VK_DecalRound
+
+	the decal pass runs in up to two rounds (it was one). First the decals
+	that are stacked in order (bullet holes, scorch marks, the level's decals), then the wet ones, whose blending
+	gives the same result in any order: sums of color, normal, specular and roughness weighted by coverage, and
+	the largest coverage. The G-buffer update divides by the weights, so a pool made of many splats is one
+	layer: no edges of one splat on top of another, and nothing that could swap places. A round without decals is
+	skipped. Cost of the second round: clearing the targets and one more G-buffer update over the view.
+	join 2 = transmitting decals (blood): a third round, as its color target
+	holds sums of optical depths. They multiply the albedo below, stacked and joined decals included.
+====================
+*/
 static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count, int join ) {
 	if ( count == 0 ) {
 		return;
@@ -653,6 +694,11 @@ static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count,
 	cmd->dispatch( ( vkm.renderWidth + 7 ) / 8, ( vkm.renderHeight + 7 ) / 8 );
 }
 
+/*
+====================
+VK_DecalPass
+====================
+*/
 static void VK_DecalPass( nvrhi::ICommandList *cmd, void * ) {
 	const size_t numJoined = Min( (size_t)vkm.numJoinedDecals, vkm.decals.size() );
 	const size_t numStacked = vkm.decals.size() - numJoined;
@@ -662,8 +708,14 @@ static void VK_DecalPass( nvrhi::ICommandList *cmd, void * ) {
 	VK_DecalRound( cmd, vkm.decals.size() - numTransmitting, numTransmitting, 2 );
 }
 
-// Measures the history view's finished G-buffer (after decals) for the next frame's VRCS classification: six reads
-// per pixel, instead of the two copies of the picture kept for it before.
+/*
+====================
+VK_TileDetailPass
+
+	Measures the history view's finished G-buffer (after decals) for the next frame's VRCS classification: six reads
+	per pixel, instead of the two copies of the picture kept for it before.
+====================
+*/
 static void VK_TileDetailPass( nvrhi::ICommandList *cmd, void * ) {
 	nvrhi::ComputeState state;
 	state.pipeline = vkm.detailPipeline;
@@ -681,6 +733,11 @@ static void VK_TileDetailPass( nvrhi::ICommandList *cmd, void * ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Material_AddPasses
+====================
+*/
 void VK_Material_AddPasses( const viewDef_t *view ) {
 	vkm.haveView = false;
 	vkm.vtSlot = -1;
@@ -769,7 +826,13 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	vkm.haveView = true;
 }
 
-// After the lighting, whose image tells how bright a tile is on the screen.
+/*
+====================
+VK_Material_AddDetailPass
+
+	After the lighting, whose image tells how bright a tile is on the screen.
+====================
+*/
 void VK_Material_AddDetailPass( nvrhi::ITexture *litImage ) {
 	if ( !vkm.haveView || !litImage || !r_vkVRCS.GetBool() || !VK_Backend_IsHistoryView() ) {
 		return;
@@ -808,6 +871,11 @@ void VK_Material_AddDetailPass( nvrhi::ITexture *litImage ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Material_DrawDebug
+====================
+*/
 void VK_Material_DrawDebug( nvrhi::ICommandList *cmd ) {
 	const int mode = r_vkShowGBuffer.GetInteger();
 	if ( mode <= 0 || !vkm.haveView || !vkm.debugSet || !vkr.backFramebuffer || !vkm.debugPS ) {
@@ -845,6 +913,11 @@ void VK_Material_DrawDebug( nvrhi::ICommandList *cmd ) {
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
 }
 
+/*
+====================
+VK_Material_GBuffer
+====================
+*/
 nvrhi::ITexture *VK_Material_GBuffer( int index ) {
 	if ( index < 0 || index >= VK_GBUFFER_COUNT ) {
 		return NULL;
@@ -852,27 +925,58 @@ nvrhi::ITexture *VK_Material_GBuffer( int index ) {
 	return vkm.gbuffer[index];
 }
 
-// inputs of the lighting passes
+/*
+====================
+VK_Material_ViewDepth
+
+	inputs of the lighting passes
+====================
+*/
 nvrhi::ITexture *VK_Material_ViewDepth( void ) {
 	return vkm.viewDepth;
 }
 
+/*
+====================
+VK_Material_HasView
+====================
+*/
 bool VK_Material_HasView( void ) {
 	return vkm.haveView;
 }
 
+/*
+====================
+VK_Material_Layout
+====================
+*/
 nvrhi::IBindingLayout *VK_Material_Layout( void ) {
 	return vkm.materialLayout;
 }
 
+/*
+====================
+VK_Material_Set
+====================
+*/
 nvrhi::IBindingSet *VK_Material_Set( void ) {
 	return vkm.materialSet;
 }
 
+/*
+====================
+VK_Material_PushBytes
+====================
+*/
 size_t VK_Material_PushBytes( void ) {
 	return Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) );
 }
 
+/*
+====================
+VK_Material_TileRates
+====================
+*/
 nvrhi::ITexture *VK_Material_TileRates( void ) {
 	return vkm.tileRates;
 }

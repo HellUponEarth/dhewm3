@@ -108,14 +108,29 @@ typedef struct {
 
 static compactState_t vkCompact;
 
+/*
+====================
+CompactDevice
+====================
+*/
 static vk::Device CompactDevice( void ) {
 	return vk::Device( (VkDevice)vkr.device->getNativeObject( nvrhi::ObjectTypes::VK_Device ) );
 }
 
+/*
+====================
+CompactNative
+====================
+*/
 static vk::AccelerationStructureKHR CompactNative( nvrhi::rt::IAccelStruct *as ) {
 	return vk::AccelerationStructureKHR( (VkAccelerationStructureKHR)as->getNativeObject( nvrhi::ObjectTypes::VK_AccelerationStructureKHR ) );
 }
 
+/*
+====================
+VK_BlasCompact_Enabled
+====================
+*/
 bool VK_BlasCompact_Enabled( void ) {
 	return r_vkBlasCompact.GetBool();
 }
@@ -124,7 +139,7 @@ bool VK_BlasCompact_Enabled( void ) {
 ====================
 AllocateRange
 
-first fit; the structures of a level are made in one go and freed in one go, so the buffers don't fragment much
+	first fit; the structures of a level are made in one go and freed in one go, so the buffers don't fragment much
 ====================
 */
 static bool AllocateRange( uint64_t size, compactRange_t &range ) {
@@ -168,6 +183,11 @@ static bool AllocateRange( uint64_t size, compactRange_t &range ) {
 	return true;
 }
 
+/*
+====================
+FreeRange
+====================
+*/
 static void FreeRange( const compactRange_t &range ) {
 	std::map<uint64_t, uint64_t> &holes = range.chunk->free;
 	std::map<uint64_t, uint64_t>::iterator it = holes.insert( std::make_pair( range.offset, range.size ) ).first;
@@ -196,6 +216,11 @@ static void FreeRange( const compactRange_t &range ) {
 	}
 }
 
+/*
+====================
+Retire
+====================
+*/
 static void Retire( nvrhi::rt::IAccelStruct *as, const compactRange_t *range ) {
 	compactRetired_t r;
 	r.serial = vkr.frameSerial;
@@ -213,7 +238,7 @@ static void Retire( nvrhi::rt::IAccelStruct *as, const compactRange_t *range ) {
 ====================
 VK_BlasCompact_Free
 
-the geometry slot was freed: its place in the shared buffer can be used again when no frame in flight reads it
+	the geometry slot was freed: its place in the shared buffer can be used again when no frame in flight reads it
 ====================
 */
 void VK_BlasCompact_Free( int key ) {
@@ -224,11 +249,22 @@ void VK_BlasCompact_Free( int key ) {
 	}
 }
 
-// a structure that is replaced while frames in flight still use it
+/*
+====================
+VK_BlasCompact_Keep
+
+	a structure that is replaced while frames in flight still use it
+====================
+*/
 void VK_BlasCompact_Keep( nvrhi::rt::IAccelStruct *as ) {
 	Retire( as, NULL );
 }
 
+/*
+====================
+VK_BlasCompact_Add
+====================
+*/
 void VK_BlasCompact_Add( int key, nvrhi::rt::IAccelStruct *as ) {
 	compactItem_t item;
 	item.key = key;
@@ -236,6 +272,11 @@ void VK_BlasCompact_Add( int key, nvrhi::rt::IAccelStruct *as ) {
 	vkCompact.waiting.push_back( item );
 }
 
+/*
+====================
+VK_BlasCompact_Shutdown
+====================
+*/
 void VK_BlasCompact_Shutdown( void ) {
 	// the caller waited for the device
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
@@ -250,7 +291,7 @@ void VK_BlasCompact_Shutdown( void ) {
 ====================
 VK_BlasCompact_BeginView
 
-reads the sizes the frame slot asked for the last time it was used and sets up the copies of this view
+	reads the sizes the frame slot asked for the last time it was used and sets up the copies of this view
 ====================
 */
 void VK_BlasCompact_BeginView( void ) {
@@ -336,7 +377,7 @@ void VK_BlasCompact_BeginView( void ) {
 ====================
 VK_BlasCompact_EndView
 
-all structures of the view are known: which sizes this view's pass asks for. True when the pass has work.
+	all structures of the view are known: which sizes this view's pass asks for. True when the pass has work.
 ====================
 */
 bool VK_BlasCompact_EndView( void ) {
@@ -365,7 +406,7 @@ bool VK_BlasCompact_EndView( void ) {
 ====================
 VK_BlasCompact_Record
 
-after the view's builds, in the same pass
+	after the view's builds, in the same pass
 ====================
 */
 void VK_BlasCompact_Record( nvrhi::ICommandList *cmd ) {
@@ -399,6 +440,11 @@ void VK_BlasCompact_Record( nvrhi::ICommandList *cmd ) {
 	}
 }
 
+/*
+====================
+VK_BlasCompact_Print
+====================
+*/
 void VK_BlasCompact_Print( void ) {
 	uint64_t held = 0;
 	for ( size_t i = 0; i < vkCompact.chunks.size(); i++ ) {

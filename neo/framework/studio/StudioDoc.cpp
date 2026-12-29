@@ -28,12 +28,12 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 
 /*
-================
+====================
 idStudioBrush::BuildWindings
 
-Same construction dmap uses (CreateBrushWindings): start with a huge polygon on
-each side's plane and clip it by every other side, keeping what is behind it.
-================
+	Same construction dmap uses (CreateBrushWindings): start with a huge polygon on
+	each side's plane and clip it by every other side, keeping what is behind it.
+====================
 */
 void idStudioBrush::BuildWindings( void ) {
 	windings.SetNum( sides.Num() );
@@ -62,12 +62,12 @@ void idStudioBrush::BuildWindings( void ) {
 }
 
 /*
-================
+====================
 idStudioBrush::RayIntersection
 
-Ray against the convex volume: the latest entering plane and earliest leaving
-plane bound the inside interval (standard slab test on the brush planes).
-================
+	Ray against the convex volume: the latest entering plane and earliest leaving
+	plane bound the inside interval (standard slab test on the brush planes).
+====================
 */
 bool idStudioBrush::RayIntersection( const idVec3 &start, const idVec3 &dir, float &dist ) const {
 	float enter = -idMath::INFINITY;
@@ -108,13 +108,13 @@ bool idStudioBrush::RayIntersection( const idVec3 &start, const idVec3 &dir, flo
 }
 
 /*
-================
+====================
 idStudioBrush::Translate
 
-Texture coordinates of brush faces come from world-space texture vectors
-(st = worldPos . v + offset, see idMapBrushSide::GetTextureVectors), so moving
-a face shifts its texture unless the offsets are compensated: texture lock.
-================
+	Texture coordinates of brush faces come from world-space texture vectors
+	(st = worldPos . v + offset, see idMapBrushSide::GetTextureVectors), so moving
+	a face shifts its texture unless the offsets are compensated: texture lock.
+====================
 */
 void idStudioBrush::Translate( const idVec3 &delta, bool moveGeometry, bool textureLock ) {
 	for ( int i = 0; i < sides.Num(); i++ ) {
@@ -138,13 +138,13 @@ void idStudioBrush::Translate( const idVec3 &delta, bool moveGeometry, bool text
 }
 
 /*
-================
+====================
 idStudioBrush::Transform
 
-Applies p' = pivot + ( p - pivot ) * linear to the volume. Planes transform with
-the inverse of the map (normals) so non-uniform scales and mirrors stay exact.
-Textures are re-projected (no texture lock for rotation/scale yet).
-================
+	Applies p' = pivot + ( p - pivot ) * linear to the volume. Planes transform with
+	the inverse of the map (normals) so non-uniform scales and mirrors stay exact.
+	Textures are re-projected (no texture lock for rotation/scale yet).
+====================
 */
 void idStudioBrush::Transform( const idVec3 &pivot, const idMat3 &linear ) {
 	idMat3 inv = linear;
@@ -175,6 +175,11 @@ void idStudioBrush::Transform( const idVec3 &pivot, const idMat3 &linear ) {
 ===============================================================================
 */
 
+/*
+====================
+idStudioEntity::idStudioEntity
+====================
+*/
 idStudioEntity::idStudioEntity( void ) {
 	data.uid = 0;
 	renderEntity = -1;
@@ -195,10 +200,20 @@ idStudioEntity::idStudioEntity( void ) {
 	hasModel = false;
 }
 
+/*
+====================
+idStudioEntity::~idStudioEntity
+====================
+*/
 idStudioEntity::~idStudioEntity( void ) {
 	// render handles are freed by idStudioScene::FreeEntity before deletion
 }
 
+/*
+====================
+idStudioEntity::Axis
+====================
+*/
 idMat3 idStudioEntity::Axis( void ) const {
 	idMat3 axis;
 	if ( data.args.GetMatrix( "rotation", "1 0 0 0 1 0 0 0 1", axis ) ) {
@@ -211,17 +226,22 @@ idMat3 idStudioEntity::Axis( void ) const {
 	return mat3_identity;
 }
 
+/*
+====================
+idStudioEntity::SetOrigin
+====================
+*/
 void idStudioEntity::SetOrigin( const idVec3 &org ) {
 	data.args.SetVector( "origin", org );
 }
 
 /*
-================
+====================
 idStudioEntity::SetAxis
 
-Writes "angle" when the rotation is a pure yaw (what the game and mappers
-expect for most point entities), "rotation" otherwise, never both.
-================
+	Writes "angle" when the rotation is a pure yaw (what the game and mappers
+	expect for most point entities), "rotation" otherwise, never both.
+====================
 */
 void idStudioEntity::SetAxis( const idMat3 &axis ) {
 	if ( idMath::Fabs( axis[2][2] - 1.0f ) < 1e-4f ) {
@@ -242,10 +262,20 @@ void idStudioEntity::SetAxis( const idMat3 &axis ) {
 	}
 }
 
+/*
+====================
+idStudioEntity::Layer
+====================
+*/
 const char *idStudioEntity::Layer( void ) const {
 	return data.args.GetString( "studio_layer", "Default" );
 }
 
+/*
+====================
+idStudioEntity::WorldBounds
+====================
+*/
 idBounds idStudioEntity::WorldBounds( void ) const {
 	idBounds b;
 	if ( IsWorld() ) {
@@ -269,6 +299,11 @@ idBounds idStudioEntity::WorldBounds( void ) const {
 ===============================================================================
 */
 
+/*
+====================
+idStudioDoc::idStudioDoc
+====================
+*/
 idStudioDoc::idStudioDoc( void ) {
 	modified = false;
 	nextUid = 1;
@@ -277,10 +312,20 @@ idStudioDoc::idStudioDoc( void ) {
 	onEntityRemoved = NULL;
 }
 
+/*
+====================
+idStudioDoc::~idStudioDoc
+====================
+*/
 idStudioDoc::~idStudioDoc( void ) {
 	Clear();
 }
 
+/*
+====================
+idStudioDoc::Clear
+====================
+*/
 void idStudioDoc::Clear( void ) {
 	for ( int i = 0; i < entities.Num(); i++ ) {
 		if ( onEntityRemoved ) {
@@ -295,6 +340,11 @@ void idStudioDoc::Clear( void ) {
 	modified = false;
 }
 
+/*
+====================
+idStudioDoc::New
+====================
+*/
 void idStudioDoc::New( void ) {
 	Clear();
 	idDict args;
@@ -303,6 +353,11 @@ void idStudioDoc::New( void ) {
 	CollectLayers();
 }
 
+/*
+====================
+ConvertBrush
+====================
+*/
 static void ConvertBrush( idMapBrush *mb, idStudioBrush &b ) {
 	b.epairs = mb->epairs;
 	b.sides.SetNum( mb->GetNumSides() );
@@ -315,6 +370,11 @@ static void ConvertBrush( idMapBrush *mb, idStudioBrush &b ) {
 	b.BuildWindings();
 }
 
+/*
+====================
+ConvertPatch
+====================
+*/
 static void ConvertPatch( idMapPatch *mp, studioPatch_t &p ) {
 	p.epairs = mp->epairs;
 	p.material = mp->GetMaterial();
@@ -329,8 +389,14 @@ static void ConvertPatch( idMapPatch *mp, studioPatch_t &p ) {
 	}
 }
 
-// the editor was called Forge before; maps and prefabs saved
-// then carry its layer and group keys under the old names
+/*
+====================
+RenameLegacyKeys
+
+	the editor was called Forge before; maps and prefabs saved
+	then carry its layer and group keys under the old names
+====================
+*/
 static void RenameLegacyKeys( idDict &dict ) {
 	static const char *keys[2][2] = { { "forge_layer", "studio_layer" }, { "forge_group", "studio_group" } };
 	for ( int i = 0; i < 2; i++ ) {
@@ -344,7 +410,13 @@ static void RenameLegacyKeys( idDict &dict ) {
 	}
 }
 
-// one map entity (key/values, brushes, patches) into document data; the uid is left alone
+/*
+====================
+Studio_ReadMapEntity
+
+	one map entity (key/values, brushes, patches) into document data; the uid is left alone
+====================
+*/
 void Studio_ReadMapEntity( idMapEntity *me, studioEntityData_t &d ) {
 	d.args = me->epairs;
 	RenameLegacyKeys( d.args );
@@ -361,7 +433,13 @@ void Studio_ReadMapEntity( idMapEntity *me, studioEntityData_t &d ) {
 	}
 }
 
-// document data back to a map entity, for saving maps and prefabs
+/*
+====================
+Studio_BuildMapEntity
+
+	document data back to a map entity, for saving maps and prefabs
+====================
+*/
 idMapEntity *Studio_BuildMapEntity( const studioEntityData_t &d ) {
 	idMapEntity *me = new idMapEntity();
 	me->epairs = d.args;
@@ -396,12 +474,12 @@ idMapEntity *Studio_BuildMapEntity( const studioEntityData_t &d ) {
 }
 
 /*
-================
+====================
 idStudioDoc::Load
 
-Uses idMapFile so Studio reads exactly what dmap and the game read
-(brushDef2/3, Quake 3 brushes, patchDef2/3, primitive epairs).
-================
+	Uses idMapFile so Studio reads exactly what dmap and the game read
+	(brushDef2/3, Quake 3 brushes, patchDef2/3, primitive epairs).
+====================
 */
 bool idStudioDoc::Load( const char *name ) {
 	idStr path = name;
@@ -452,12 +530,12 @@ bool idStudioDoc::Load( const char *name ) {
 }
 
 /*
-================
+====================
 idStudioDoc::Save
 
-Keeps one backup of the file as it was before this editor session first
-overwrote it (<name>.map.studiobak), so a bad save never loses a map.
-================
+	Keeps one backup of the file as it was before this editor session first
+	overwrote it (<name>.map.studiobak), so a bad save never loses a map.
+====================
 */
 bool idStudioDoc::Save( const char *name ) {
 	static idStrList backedUp;
@@ -499,6 +577,11 @@ bool idStudioDoc::Save( const char *name ) {
 	return true;
 }
 
+/*
+====================
+idStudioDoc::FindByUid
+====================
+*/
 idStudioEntity *idStudioDoc::FindByUid( int uid ) const {
 	for ( int i = 0; i < entities.Num(); i++ ) {
 		if ( entities[i]->data.uid == uid ) {
@@ -508,6 +591,11 @@ idStudioEntity *idStudioDoc::FindByUid( int uid ) const {
 	return NULL;
 }
 
+/*
+====================
+idStudioDoc::IndexOfUid
+====================
+*/
 int idStudioDoc::IndexOfUid( int uid ) const {
 	for ( int i = 0; i < entities.Num(); i++ ) {
 		if ( entities[i]->data.uid == uid ) {
@@ -517,6 +605,11 @@ int idStudioDoc::IndexOfUid( int uid ) const {
 	return -1;
 }
 
+/*
+====================
+idStudioDoc::FindByName
+====================
+*/
 idStudioEntity *idStudioDoc::FindByName( const char *name ) const {
 	for ( int i = 0; i < entities.Num(); i++ ) {
 		if ( idStr::Icmp( entities[i]->Name(), name ) == 0 ) {
@@ -526,6 +619,11 @@ idStudioEntity *idStudioDoc::FindByName( const char *name ) const {
 	return NULL;
 }
 
+/*
+====================
+idStudioDoc::UniqueName
+====================
+*/
 idStr idStudioDoc::UniqueName( const char *classname ) const {
 	const idStr base = classname;
 	// "info_player_start" -> "info_player_start_1", like the game's GetUniqueEntityName
@@ -537,6 +635,11 @@ idStr idStudioDoc::UniqueName( const char *classname ) const {
 	}
 }
 
+/*
+====================
+idStudioDoc::CreateEntity
+====================
+*/
 idStudioEntity *idStudioDoc::CreateEntity( const idDict &args, int index ) {
 	idStudioEntity *ent = new idStudioEntity();
 	ent->data.uid = NewUid();
@@ -549,6 +652,11 @@ idStudioEntity *idStudioDoc::CreateEntity( const idDict &args, int index ) {
 	return ent;
 }
 
+/*
+====================
+idStudioDoc::DeleteEntity
+====================
+*/
 void idStudioDoc::DeleteEntity( int uid ) {
 	const int index = IndexOfUid( uid );
 	if ( index <= 0 ) {
@@ -562,6 +670,11 @@ void idStudioDoc::DeleteEntity( int uid ) {
 	delete ent;
 }
 
+/*
+====================
+idStudioDoc::CollectLayers
+====================
+*/
 void idStudioDoc::CollectLayers( void ) {
 	if ( layers.FindIndex( "Default" ) < 0 ) {
 		layers.Insert( "Default", 0 );
@@ -582,6 +695,11 @@ void idStudioDoc::CollectLayers( void ) {
 ===============================================================================
 */
 
+/*
+====================
+idStudioDoc::ClearUndo
+====================
+*/
 void idStudioDoc::ClearUndo( void ) {
 	undoSteps.DeleteContents( true );
 	redoSteps.DeleteContents( true );
@@ -590,6 +708,11 @@ void idStudioDoc::ClearUndo( void ) {
 	changeDepth = 0;
 }
 
+/*
+====================
+idStudioDoc::BeginChange
+====================
+*/
 void idStudioDoc::BeginChange( const char *name, bool mergeable ) {
 	if ( changeDepth++ > 0 ) {
 		return;	// nested: everything goes into the outermost step
@@ -600,6 +723,11 @@ void idStudioDoc::BeginChange( const char *name, bool mergeable ) {
 	current->time = 0;
 }
 
+/*
+====================
+idStudioDoc::FindEntry
+====================
+*/
 studioUndoEntry_t *idStudioDoc::FindEntry( int uid ) {
 	if ( !current ) {
 		return NULL;
@@ -612,6 +740,11 @@ studioUndoEntry_t *idStudioDoc::FindEntry( int uid ) {
 	return NULL;
 }
 
+/*
+====================
+idStudioDoc::Touch
+====================
+*/
 void idStudioDoc::Touch( idStudioEntity *ent ) {
 	if ( !current || !ent || FindEntry( ent->data.uid ) ) {
 		return;
@@ -626,6 +759,11 @@ void idStudioDoc::Touch( idStudioEntity *ent ) {
 	modified = true;
 }
 
+/*
+====================
+idStudioDoc::NoteCreated
+====================
+*/
 void idStudioDoc::NoteCreated( idStudioEntity *ent ) {
 	if ( !current || !ent || FindEntry( ent->data.uid ) ) {
 		return;
@@ -639,6 +777,11 @@ void idStudioDoc::NoteCreated( idStudioEntity *ent ) {
 	modified = true;
 }
 
+/*
+====================
+idStudioDoc::EndChange
+====================
+*/
 void idStudioDoc::EndChange( void ) {
 	if ( changeDepth <= 0 || --changeDepth > 0 ) {
 		return;
@@ -693,6 +836,11 @@ void idStudioDoc::EndChange( void ) {
 	current = NULL;
 }
 
+/*
+====================
+idStudioDoc::ApplyStep
+====================
+*/
 void idStudioDoc::ApplyStep( studioUndoStep_t *step, bool undo ) {
 	// undo walks the entries backwards so creation/deletion order is reversed too
 	for ( int n = 0; n < step->entries.Num(); n++ ) {
@@ -724,6 +872,11 @@ void idStudioDoc::ApplyStep( studioUndoStep_t *step, bool undo ) {
 	CollectLayers();
 }
 
+/*
+====================
+idStudioDoc::Undo
+====================
+*/
 void idStudioDoc::Undo( void ) {
 	if ( !undoSteps.Num() ) {
 		return;
@@ -734,6 +887,11 @@ void idStudioDoc::Undo( void ) {
 	redoSteps.Append( step );
 }
 
+/*
+====================
+idStudioDoc::Redo
+====================
+*/
 void idStudioDoc::Redo( void ) {
 	if ( !redoSteps.Num() ) {
 		return;

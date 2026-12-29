@@ -74,6 +74,11 @@ static struct {
 	bool						ready;		// the view's set and buffers exist
 } vkd;
 
+/*
+====================
+VK_Deform_Init
+====================
+*/
 void VK_Deform_Init( void ) {
 	vkd.initialized = false;
 	vkd.jobCapacity = 0;
@@ -101,6 +106,11 @@ void VK_Deform_Init( void ) {
 	vkd.initialized = vkd.constants != nullptr;
 }
 
+/*
+====================
+VK_Deform_Shutdown
+====================
+*/
 void VK_Deform_Shutdown( void ) {
 	vkd.initialized = false;
 	vkd.ready = false;
@@ -114,16 +124,31 @@ void VK_Deform_Shutdown( void ) {
 	vkd.viewJobs.clear();
 }
 
+/*
+====================
+VK_Deform_Wanted
+====================
+*/
 bool VK_Deform_Wanted( const idMaterial *material ) {
 	return vkd.initialized && material && material->GetGpuDeform() != GPUDEFORM_NONE && r_vkDeform.GetBool();
 }
 
+/*
+====================
+VK_Deform_BeginView
+====================
+*/
 void VK_Deform_BeginView( void ) {
 	vkd.viewJobs.clear();
 	vkd.maxCount = 0;
 	vkd.ready = false;
 }
 
+/*
+====================
+VK_Deform_AddJob
+====================
+*/
 void VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[16], const idBounds &bounds,
 		uint32_t staticFirst, uint32_t dynamicFirst, uint32_t count ) {
 	vkDeformJob_t job;
@@ -160,7 +185,13 @@ void VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[16], 
 	vkd.maxCount = Max( vkd.maxCount, count );
 }
 
-// how far a deformed surface can leave its bounds (for the culling bounds)
+/*
+====================
+VK_Deform_MaxOffset
+
+	how far a deformed surface can leave its bounds (for the culling bounds)
+====================
+*/
 float VK_Deform_MaxOffset( const idMaterial *material ) {
 	const float *parms = material->GetGpuDeformParms();
 	const float strength = Max( 0.0f, r_vkWindStrength.GetFloat() );
@@ -168,7 +199,13 @@ float VK_Deform_MaxOffset( const idMaterial *material ) {
 	return parms[0] * strength * ( material->GetGpuDeform() == GPUDEFORM_SWAY ? 6.0f : 1.35f );
 }
 
-// main thread, after the view's scene is built: buffers and the binding set for the upload pass
+/*
+====================
+VK_Deform_PrepareView
+
+	main thread, after the view's scene is built: buffers and the binding set for the upload pass
+====================
+*/
 void VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *dynamicVertices ) {
 	vkd.ready = false;
 	if ( vkd.viewJobs.empty() ) {
@@ -199,8 +236,14 @@ void VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertice
 	vkd.ready = true;
 }
 
-// in the scene upload pass, after the dynamic pool's upload: the deformed vertexes overwrite their
-// reserved ranges
+/*
+====================
+VK_Deform_Record
+
+	in the scene upload pass, after the dynamic pool's upload: the deformed vertexes overwrite their
+	reserved ranges
+====================
+*/
 void VK_Deform_Record( nvrhi::ICommandList *cmd ) {
 	if ( !vkd.ready || vkd.viewJobs.empty() ) {
 		return;

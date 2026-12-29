@@ -119,7 +119,13 @@ typedef struct {
 
 static vkFsr_t vkfsr;
 
-// the largest render resolution per axis, 0 when FSR is off
+/*
+====================
+VK_Fsr_Scale
+
+	the largest render resolution per axis, 0 when FSR is off
+====================
+*/
 float VK_Fsr_Scale( void ) {
 	static const float scales[5] = { 0.0f, 1.0f, 1.0f / 1.5f, 1.0f / 1.7f, 0.5f };
 	return vkfsr.failed ? 0.0f : scales[idMath::ClampInt( 0, 4, r_vkFSR.GetInteger() )];
@@ -133,6 +139,11 @@ float VK_Fsr_Scale( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Fsr_Fill
+====================
+*/
 static void VK_Fsr_Fill( int pass, nvrhi::BindingSetDesc &d ) {
 	const int read = vkfsr.odd, write = vkfsr.odd ^ 1;
 	int srv = 0, uav = 0;
@@ -248,6 +259,11 @@ static void VK_Fsr_Fill( int pass, nvrhi::BindingSetDesc &d ) {
 	}
 }
 
+/*
+====================
+VK_Fsr_CreatePipelines
+====================
+*/
 static void VK_Fsr_CreatePipelines( void ) {
 	for ( int p = 0; p < FSR_COUNT; p++ ) {
 		nvrhi::BindingSetDesc probe;
@@ -266,6 +282,11 @@ static void VK_Fsr_CreatePipelines( void ) {
 	vkfsr.ready = true;
 }
 
+/*
+====================
+VK_Fsr_FreeTargets
+====================
+*/
 static void VK_Fsr_FreeTargets( void ) {
 	for ( int p = 0; p < FSR_COUNT; p++ ) {
 		for ( int i = 0; i < 2; i++ ) {
@@ -283,6 +304,11 @@ static void VK_Fsr_FreeTargets( void ) {
 	vkfsr.output = NULL;
 }
 
+/*
+====================
+VK_Fsr_EnsureTargets
+====================
+*/
 static void VK_Fsr_EnsureTargets( void ) {
 	// as large as the setting allows, so the dynamic resolution can go up and down without making them again
 	const int w = Min( (int)( vkr.width * VK_Fsr_Scale() ) + 1, vkr.width ), h = Min( (int)( vkr.height * VK_Fsr_Scale() ) + 1, vkr.height );
@@ -325,6 +351,11 @@ static void VK_Fsr_EnsureTargets( void ) {
 	vkfsr.clearTargets = true;
 }
 
+/*
+====================
+VK_Fsr_Shutdown
+====================
+*/
 void VK_Fsr_Shutdown( void ) {
 	vkfsr = vkFsr_t();
 }
@@ -337,11 +368,22 @@ void VK_Fsr_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Fsr_TextureDetail
+====================
+*/
 float VK_Fsr_TextureDetail( void ) {
 	return vkfsr.active && VK_Post_Active() ? vkfsr.detail : 1.0f;
 }
 
-// Called before the passes of a view that goes through the post chain. False: our own upscaler does it.
+/*
+====================
+VK_Fsr_BeginView
+
+	Called before the passes of a view that goes through the post chain. False: our own upscaler does it.
+====================
+*/
 bool VK_Fsr_BeginView( int renderWidth, int renderHeight, int outWidth ) {
 	vkfsr.active = false;
 	vkfsr.maskMade = false;
@@ -370,6 +412,11 @@ bool VK_Fsr_BeginView( int renderWidth, int renderHeight, int outWidth ) {
 	return true;
 }
 
+/*
+====================
+VK_Fsr_Dispatch
+====================
+*/
 static bool VK_Fsr_Dispatch( nvrhi::ICommandList *cmd, int pass, int groupsX, int groupsY, const void *push = NULL, int pushBytes = 0 ) {
 	vkFsrPass_t &p = vkfsr.passes[pass];
 	nvrhi::BindingSetDesc desc;
@@ -389,7 +436,13 @@ static bool VK_Fsr_Dispatch( nvrhi::ICommandList *cmd, int pass, int groupsX, in
 	return true;
 }
 
-// the scene before anything translucent is drawn over it
+/*
+====================
+VK_Fsr_KeepSolidScene
+
+	the scene before anything translucent is drawn over it
+====================
+*/
 void VK_Fsr_KeepSolidScene( nvrhi::ICommandList *cmd ) {
 	if ( !vkfsr.active || !VK_Post_Active() ) {
 		return;		// also in the views of mirrors and screens, which don't go through the upscaler
@@ -401,7 +454,13 @@ void VK_Fsr_KeepSolidScene( nvrhi::ICommandList *cmd ) {
 	vkfsr.maskMade = true;
 }
 
-// after the translucent surfaces, before the fog lights: fog covers the solid scene and moves with it
+/*
+====================
+VK_Fsr_MaskTranslucent
+
+	after the translucent surfaces, before the fog lights: fog covers the solid scene and moves with it
+====================
+*/
 void VK_Fsr_MaskTranslucent( nvrhi::ICommandList *cmd ) {
 	if ( !vkfsr.active || !vkfsr.maskMade || !VK_Post_Active() ) {
 		return;
@@ -411,7 +470,13 @@ void VK_Fsr_MaskTranslucent( nvrhi::ICommandList *cmd ) {
 	vkfsr.maskMade = VK_Fsr_Dispatch( cmd, FSR_MASK, ( rect[2] + 7 ) / 8, ( rect[3] + 7 ) / 8, rect, sizeof( rect ) );
 }
 
-// Upscales the view into output (from texel 0 on). reset: there is no usable last frame. False when nothing was written.
+/*
+====================
+VK_Fsr_Upscale
+
+	Upscales the view into output (from texel 0 on). reset: there is no usable last frame. False when nothing was written.
+====================
+*/
 bool VK_Fsr_Upscale( nvrhi::ICommandList *cmd, const viewDef_t *view, nvrhi::ITexture *output, int outWidth, int outHeight,
 					 const float jitter[2], const float previousJitter[2], float frameTime, bool reset ) {
 	if ( !vkfsr.active ) {

@@ -31,6 +31,11 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ================================================================================================
 */
 
+/*
+====================
+Relief_FieldSize
+====================
+*/
 static int Relief_FieldSize( int width, int height, int size ) {
 	const int source = std::max( width, height );
 	int n = 8;
@@ -40,7 +45,13 @@ static int Relief_FieldSize( int width, int height, int size ) {
 	return n;
 }
 
-// box filtered (or, for smaller sources, bilinear) resampling of a wrapping image with 1 float per texel
+/*
+====================
+Relief_Resample
+
+	box filtered (or, for smaller sources, bilinear) resampling of a wrapping image with 1 float per texel
+====================
+*/
 static void Relief_Resample( const std::vector<float> &src, int width, int height, int n, std::vector<float> &out ) {
 	out.resize( (size_t)n * n );
 	const double sx = (double)width / n, sy = (double)height / n;
@@ -67,7 +78,13 @@ static void Relief_Resample( const std::vector<float> &src, int width, int heigh
 	}
 }
 
-// Catmull-Rom upsampling of a wrapping square grid by a power of 2; vertex x of the grid is at x / m for both sizes
+/*
+====================
+Relief_ResampleGrid
+
+	Catmull-Rom upsampling of a wrapping square grid by a power of 2; vertex x of the grid is at x / m for both sizes
+====================
+*/
 static void Relief_ResampleGrid( const std::vector<float> &src, int m, int n, std::vector<float> &out ) {
 	std::vector<float> in( src );
 	while ( m < n ) {
@@ -95,8 +112,14 @@ static void Relief_ResampleGrid( const std::vector<float> &src, int m, int n, st
 	out.swap( in );
 }
 
-// 16 bit heights between the lowest and highest value, leaving out the given share of outliers at both ends (a
-// few stray texels would push the whole surface away from its original plane)
+/*
+====================
+Relief_Quantize
+
+	16 bit heights between the lowest and highest value, leaving out the given share of outliers at both ends (a
+	few stray texels would push the whole surface away from its original plane)
+====================
+*/
 static bool Relief_Quantize( const std::vector<float> &h, float outliers, reliefField_t &field ) {
 	std::vector<float> sorted( h );
 	size_t cut = (size_t)( sorted.size() * outliers );
@@ -116,6 +139,11 @@ static bool Relief_Quantize( const std::vector<float> &h, float outliers, relief
 	return true;
 }
 
+/*
+====================
+Relief_FieldFromHeights
+====================
+*/
 bool Relief_FieldFromHeights( const uint8_t *rgba, int width, int height, int size, reliefField_t &field ) {
 	if ( !rgba || width < 1 || height < 1 ) {
 		return false;
@@ -136,8 +164,14 @@ bool Relief_FieldFromHeights( const uint8_t *rgba, int width, int height, int si
 	return true;
 }
 
-// Transform whole rows at a time, the robust solver needs dozens of transforms.
-// In place radix 2 FFT of n groups of "count" complex values, where neighbours of a group are transformed side by side.
+/*
+====================
+Relief_FFTGroups
+
+	Transform whole rows at a time, the robust solver needs dozens of transforms.
+	In place radix 2 FFT of n groups of "count" complex values, where neighbours of a group are transformed side by side.
+====================
+*/
 static void Relief_FFTGroups( float *data, int n, int count, bool inverse ) {
 	const size_t stride = (size_t)count * 2;
 	for ( int i = 1, j = 0; i < n; i++ ) {
@@ -170,7 +204,13 @@ static void Relief_FFTGroups( float *data, int n, int count, bool inverse ) {
 
 typedef std::complex<float> reliefComplex_t;
 
-// the result of the forward transform is transposed, the inverse one takes such a spectrum and turns it back
+/*
+====================
+Relief_FFT2D
+
+	the result of the forward transform is transposed, the inverse one takes such a spectrum and turns it back
+====================
+*/
 static void Relief_FFT2D( std::vector<reliefComplex_t> &data, int n, bool inverse ) {
 	Relief_FFTGroups( reinterpret_cast<float *>( data.data() ), n, n, inverse );
 	const int BLOCK = 16;
@@ -186,13 +226,25 @@ static void Relief_FFT2D( std::vector<reliefComplex_t> &data, int n, bool invers
 	Relief_FFTGroups( reinterpret_cast<float *>( data.data() ), n, n, inverse );
 }
 
-// Keep flat areas flat and outlines smooth.
+/*
+====================
+Relief_Wave
+
+	Keep flat areas flat and outlines smooth.
+====================
+*/
 static double Relief_Wave( int i, int n ) {
 	return i == n / 2 ? 0.0 : ( i > n / 2 ? i - n : i );
 }
 
-// heights whose slopes fit gx, gy (height per cell) best in the least squares sense, by a Fourier transform
-// staggered: the slopes are the differences to the next cell, which is what a solver that measures them again needs
+/*
+====================
+Relief_Integrate
+
+	heights whose slopes fit gx, gy (height per cell) best in the least squares sense, by a Fourier transform
+	staggered: the slopes are the differences to the next cell, which is what a solver that measures them again needs
+====================
+*/
 static void Relief_Integrate( const std::vector<float> &gx, const std::vector<float> &gy, int n, bool atlas, bool staggered, std::vector<float> &out ) {
 	// both real slope fields in one complex transform
 	std::vector<reliefComplex_t> f( (size_t)n * n ), h( f.size() );
@@ -241,10 +293,16 @@ static void Relief_Integrate( const std::vector<float> &gx, const std::vector<fl
 	}
 }
 
-// Painted normal maps are not the slopes of any surface: a bevel is often missing on one side of a panel. Least
-// squares spreads such an error over everything around it, which bends straight ribs and flat plates like melted
-// wax. The sum of absolute errors instead of squared ones leaves the whole error at the few texels that cause it
-// (split Bregman iterations, each one the same Fourier solve).
+/*
+====================
+Relief_IntegrateRobust
+
+	Painted normal maps are not the slopes of any surface: a bevel is often missing on one side of a panel. Least
+	squares spreads such an error over everything around it, which bends straight ribs and flat plates like melted
+	wax. The sum of absolute errors instead of squared ones leaves the whole error at the few texels that cause it
+	(split Bregman iterations, each one the same Fourier solve).
+====================
+*/
 static void Relief_IntegrateRobust( const std::vector<float> &gx, const std::vector<float> &gy, int n, bool atlas, std::vector<float> &h ) {
 	const int ITERATIONS = 20;
 	const float SHRINK = 0.1f;
@@ -278,8 +336,14 @@ static void Relief_IntegrateRobust( const std::vector<float> &gx, const std::vec
 	}
 }
 
-// Moves the height contours by their curvature, which takes the stairs that a coarse picture makes of a slanted or
-// round edge out of it and leaves straight edges and the height of plateaus alone.
+/*
+====================
+Relief_SmoothContours
+
+	Moves the height contours by their curvature, which takes the stairs that a coarse picture makes of a slanted or
+	round edge out of it and leaves straight edges and the height of plateaus alone.
+====================
+*/
 static void Relief_SmoothContours( std::vector<float> &h, int n, int iterations ) {
 	const int mask = n - 1;
 	std::vector<float> next( h.size() );
@@ -299,9 +363,15 @@ static void Relief_SmoothContours( std::vector<float> &h, int n, int iterations 
 	}
 }
 
-// A normal map stores the slopes of the surface it was made from; the heights that fit them are the solution of a
-// Poisson equation, which a wrapping texture lets us solve with a Fourier transform (Frankot and Chellappa 1988).
-// This gives stock materials without a height map their depth.
+/*
+====================
+Relief_FieldFromNormals
+
+	A normal map stores the slopes of the surface it was made from; the heights that fit them are the solution of a
+	Poisson equation, which a wrapping texture lets us solve with a Fourier transform (Frankot and Chellappa 1988).
+	This gives stock materials without a height map their depth.
+====================
+*/
 bool Relief_FieldFromNormals( const uint8_t *rgba, int width, int height, int size, reliefField_t &field, bool atlas ) {
 	if ( !rgba || width < 1 || height < 1 ) {
 		return false;
@@ -369,17 +439,17 @@ bool Relief_FieldFromNormals( const uint8_t *rgba, int width, int height, int si
 }
 
 /*
-=====================
+====================
 Relief_BuildErrors
 
-The network's vertexes are the middles of the longest edges ("hypotenuses") of its triangles. With step s = 1, 2, 4...
-size / 2 there are two kinds per step:
-  edge vertex:   one coordinate an odd multiple of s, the other a multiple of 2 s; its hypotenuse runs along the axis
-  center vertex: both coordinates odd multiples of s; its hypotenuse is a diagonal
-Splitting a triangle at an edge vertex of step s makes triangles split at center vertexes of step s / 2, splitting at a
-center vertex of step s makes triangles split at edge vertexes of step s. An error includes the errors of everything
-below, so whoever needs a vertex also gets every vertex above it and no gaps can open.
-=====================
+	The network's vertexes are the middles of the longest edges ("hypotenuses") of its triangles. With step s = 1, 2, 4...
+	size / 2 there are two kinds per step:
+	  edge vertex:   one coordinate an odd multiple of s, the other a multiple of 2 s; its hypotenuse runs along the axis
+	  center vertex: both coordinates odd multiples of s; its hypotenuse is a diagonal
+	Splitting a triangle at an edge vertex of step s makes triangles split at center vertexes of step s / 2, splitting at a
+	center vertex of step s makes triangles split at edge vertexes of step s. An error includes the errors of everything
+	below, so whoever needs a vertex also gets every vertex above it and no gaps can open.
+====================
 */
 void Relief_BuildErrors( reliefField_t &field ) {
 	const int n = field.size, mask = n - 1;
@@ -444,6 +514,11 @@ struct rvec_t {
 	rvec_t		Normalized() const { const double l = Length(); return l > 1e-12 ? *this * ( 1.0 / l ) : *this; }
 };
 
+/*
+====================
+Lerp
+====================
+*/
 static rvec_t Lerp( const rvec_t &a, const rvec_t &b, double t ) {
 	return a + ( b - a ) * t;
 }
@@ -637,6 +712,11 @@ private:
 							const reliefVert_t &a, const reliefVert_t &b, const reliefVert_t &c, const double w[3] );
 };
 
+/*
+====================
+SegmentDistance
+====================
+*/
 static double SegmentDistance( const rvec_t &p, const reliefSegment_t &s ) {
 	const rvec_t d = s.b - s.a;
 	const double len2 = d.Dot( d );
@@ -644,11 +724,22 @@ static double SegmentDistance( const rvec_t &p, const reliefSegment_t &s ) {
 	return ( s.a + d * t - p ).Length();
 }
 
+/*
+====================
+Cross2
+====================
+*/
 static double Cross2( double ax, double ay, double bx, double by ) {
 	return ax * by - ay * bx;
 }
 
-// vertexes at the same place (dmap writes positions that are equal or a tiny rounding apart)
+/*
+====================
+idReliefMesher::Weld
+
+	vertexes at the same place (dmap writes positions that are equal or a tiny rounding apart)
+====================
+*/
 void idReliefMesher::Weld() {
 	std::unordered_map<uint64_t, std::vector<int> > cells;
 	cells.reserve( numSrc );
@@ -689,6 +780,11 @@ void idReliefMesher::Weld() {
 	}
 }
 
+/*
+====================
+UnionFind
+====================
+*/
 static int UnionFind( std::vector<int> &parent, int i ) {
 	while ( parent[i] != i ) {
 		parent[i] = parent[parent[i]];
@@ -697,7 +793,13 @@ static int UnionFind( std::vector<int> &parent, int i ) {
 	return i;
 }
 
-// triangles, their mapping from texture space to space, the edges between them, and what belongs together
+/*
+====================
+idReliefMesher::Connect
+
+	triangles, their mapping from texture space to space, the edges between them, and what belongs together
+====================
+*/
 void idReliefMesher::Connect() {
 	// whole tiles off, so that far away texture coordinates keep their precision
 	double lowest[2] = { DBL_MAX, DBL_MAX };
@@ -851,8 +953,14 @@ void idReliefMesher::Connect() {
 	}
 }
 
-// how deep each connected part may go, and what is seen of it from the camera
-// the heights that a part of a prop really uses out of its atlas
+/*
+====================
+idReliefMesher::HeightRange
+
+	how deep each connected part may go, and what is seen of it from the camera
+	the heights that a part of a prop really uses out of its atlas
+====================
+*/
 void idReliefMesher::HeightRange( const reliefComponent_t &c, int &lowest, int &highest ) const {
 	lowest = 65535;
 	highest = 0;
@@ -886,7 +994,13 @@ void idReliefMesher::HeightRange( const reliefComponent_t &c, int &lowest, int &
 	}
 }
 
-// how far it is from a part of a prop through the model to its other side, where it is thinnest
+/*
+====================
+idReliefMesher::Thickness
+
+	how far it is from a part of a prop through the model to its other side, where it is thinnest
+====================
+*/
 double idReliefMesher::Thickness( const reliefComponent_t &c ) const {
 	double thinnest = DBL_MAX;
 	// some 3 million ray triangle tests at most, a few ten milliseconds
@@ -937,7 +1051,13 @@ double idReliefMesher::Thickness( const reliefComponent_t &c ) const {
 	return thinnest;
 }
 
-// do two triangles cover a common area when seen along the first one's normal? Shared edges don't count.
+/*
+====================
+TrianglesOverlap
+
+	do two triangles cover a common area when seen along the first one's normal? Shared edges don't count.
+====================
+*/
 static bool TrianglesOverlap( const rvec_t a[3], const rvec_t &normal, const rvec_t b[3] ) {
 	for ( int pass = 0; pass < 2; pass++ ) {
 		const rvec_t *e = pass ? b : a;
@@ -963,8 +1083,14 @@ static bool TrianglesOverlap( const rvec_t a[3], const rvec_t &normal, const rve
 	return true;
 }
 
-// the distance to the nearest surface that lies behind a part and faces the same way: the wall behind a poster, a
-// notice board or a light strip. Relief deeper than that would come out behind the wall.
+/*
+====================
+idReliefMesher::GapBehind
+
+	the distance to the nearest surface that lies behind a part and faces the same way: the wall behind a poster, a
+	notice board or a light strip. Relief deeper than that would come out behind the wall.
+====================
+*/
 double idReliefMesher::GapBehind( const reliefComponent_t &c ) const {
 	double gap = DBL_MAX;
 	for ( int s = 0; s < parms.numOthers; s++ ) {
@@ -999,8 +1125,14 @@ double idReliefMesher::GapBehind( const reliefComponent_t &c ) const {
 	return gap;
 }
 
-// where other brushes stand on a flat part, the relief must fade out like next to its outline: they end at the
-// original plane, and with the wall sunk away one could look under a picture frame.
+/*
+====================
+idReliefMesher::AddContacts
+
+	where other brushes stand on a flat part, the relief must fade out like next to its outline: they end at the
+	original plane, and with the wall sunk away one could look under a picture frame.
+====================
+*/
 void idReliefMesher::AddContacts( reliefComponent_t &c ) const {
 	const size_t outline = c.borders.size();
 	for ( int s = 0; s < parms.numOthers; s++ ) {
@@ -1052,6 +1184,11 @@ void idReliefMesher::AddContacts( reliefComponent_t &c ) const {
 	}
 }
 
+/*
+====================
+idReliefMesher::Measure
+====================
+*/
 void idReliefMesher::Measure() {
 	weldNormal.assign( numSrc, rvec_t() );
 	for ( size_t i = 0; i < comps.size(); i++ ) {
@@ -1174,6 +1311,11 @@ void idReliefMesher::Measure() {
 	}
 }
 
+/*
+====================
+idReliefMesher::Fade
+====================
+*/
 double idReliefMesher::Fade( const rvec_t &p ) const {
 	double nearest = parms.fade;
 	for ( size_t i = 0; i < comp->borders.size(); i++ ) {
@@ -1189,11 +1331,22 @@ double idReliefMesher::Fade( const rvec_t &p ) const {
 	return parms.fade > 0.0f ? nearest / parms.fade : 1.0;
 }
 
+/*
+====================
+PointKey
+====================
+*/
 static uint64_t PointKey( const reliefPoint_t &p ) {
 	return ( (uint64_t)(uint32_t)p.u << 32 ) | (uint32_t)p.v;
 }
 
-// distance from the original surface at a network vertex of a flat chart
+/*
+====================
+idReliefMesher::PointDepth
+
+	distance from the original surface at a network vertex of a flat chart
+====================
+*/
 double idReliefMesher::PointDepth( const reliefPoint_t &p ) {
 	bool isNew;
 	float *d = depthTable.Find( PointKey( p ), (uint64_t)chartId, isNew );
@@ -1203,6 +1356,11 @@ double idReliefMesher::PointDepth( const reliefPoint_t &p ) {
 	return *d;
 }
 
+/*
+====================
+idReliefMesher::AddVertex
+====================
+*/
 uint32_t idReliefMesher::AddVertex( const rvec_t &pos, const rvec_t &dir, double depth, double u, double v,
 		const reliefVert_t &a, const reliefVert_t &b, const reliefVert_t &c, const double w[3] ) {
 	reliefVert_t o;
@@ -1238,10 +1396,20 @@ uint32_t idReliefMesher::AddVertex( const rvec_t &pos, const rvec_t &dir, double
 // keys of the vertex table: what a vertex is, not where it is, so neighbours share it exactly
 enum { KEY_POINT = 1, KEY_CROSS, KEY_CORNER, KEY_SOURCE, KEY_ON_EDGE };
 
+/*
+====================
+VertexKey
+====================
+*/
 static uint64_t VertexKey( int kind, int owner, uint64_t extra = 0 ) {
 	return (uint64_t)kind | ( (uint64_t)(uint32_t)owner << 3 ) | ( extra << 32 );
 }
 
+/*
+====================
+idReliefMesher::SourceVertex
+====================
+*/
 uint32_t idReliefMesher::SourceVertex( int component, int v ) {
 	(void)component;
 	bool isNew;
@@ -1254,6 +1422,11 @@ uint32_t idReliefMesher::SourceVertex( int component, int v ) {
 	return *index;
 }
 
+/*
+====================
+idReliefMesher::EmitFlat
+====================
+*/
 void idReliefMesher::EmitFlat( const reliefComponent_t &c ) {
 	for ( size_t i = 0; i < c.tris.size(); i++ ) {
 		const reliefTri_t &t = tris[c.tris[i]];
@@ -1261,6 +1434,11 @@ void idReliefMesher::EmitFlat( const reliefComponent_t &c ) {
 	}
 }
 
+/*
+====================
+idReliefMesher::Triangle
+====================
+*/
 void idReliefMesher::Triangle( uint32_t a, uint32_t b, uint32_t c, bool flip ) {
 	if ( a == b || b == c || a == c ) {
 		return;
@@ -1273,13 +1451,24 @@ void idReliefMesher::Triangle( uint32_t a, uint32_t b, uint32_t c, bool flip ) {
 	}
 }
 
+/*
+====================
+Barycentric
+====================
+*/
 static void Barycentric( const reliefTri_t &t, double u, double v, double w[3] ) {
 	w[1] = Cross2( u - t.uv[0][0], v - t.uv[0][1], t.uv[2][0] - t.uv[0][0], t.uv[2][1] - t.uv[0][1] ) / t.det;
 	w[2] = Cross2( t.uv[1][0] - t.uv[0][0], t.uv[1][1] - t.uv[0][1], u - t.uv[0][0], v - t.uv[0][1] ) / t.det;
 	w[0] = 1.0 - w[1] - w[2];
 }
 
-// a network vertex inside a flat chart
+/*
+====================
+idReliefMesher::PointVertex
+
+	a network vertex inside a flat chart
+====================
+*/
 uint32_t idReliefMesher::PointVertex( const reliefPoint_t &p ) {
 	bool isNew;
 	uint32_t *index = vertTable.Find( PointKey( p ), VertexKey( KEY_POINT, chartId ), isNew );
@@ -1292,12 +1481,12 @@ uint32_t idReliefMesher::PointVertex( const reliefPoint_t &p ) {
 }
 
 /*
-=====================
+====================
 idReliefMesher::PolyVertex
 
-The output vertex of a corner of a clipped network triangle. A corner on an edge that two surface triangles share is
-worked out from the edge and the network alone, never from one of the two triangles, so both get the same vertex.
-=====================
+	The output vertex of a corner of a clipped network triangle. A corner on an edge that two surface triangles share is
+	worked out from the edge and the network alone, never from one of the two triangles, so both get the same vertex.
+====================
 */
 uint32_t idReliefMesher::PolyVertex( const reliefPoint_t p[3], const reliefTri_t &t, const reliefPolyVert_t &clipped ) {
 	const bool curved = comp->curved;
@@ -1433,7 +1622,13 @@ uint32_t idReliefMesher::PolyVertex( const reliefPoint_t p[3], const reliefTri_t
 	return *index;
 }
 
-// the part of a network triangle inside a surface triangle, counter clockwise in texture space
+/*
+====================
+idReliefMesher::Clip
+
+	the part of a network triangle inside a surface triangle, counter clockwise in texture space
+====================
+*/
 int idReliefMesher::Clip( const reliefPoint_t p[3], const reliefTri_t &t, reliefPolyVert_t *poly ) const {
 	reliefPolyVert_t work[2][MAX_POLY];
 	int count = 3, cur = 0;
@@ -1501,13 +1696,24 @@ int idReliefMesher::Clip( const reliefPoint_t p[3], const reliefTri_t &t, relief
 	return count;
 }
 
-// in cells, positive on the triangle's side
+/*
+====================
+EdgeDistance
+
+	in cells, positive on the triangle's side
+====================
+*/
 static double EdgeDistance( const reliefTri_t &t, int k, double u, double v ) {
 	const double *e0 = t.uv[k], *e1 = t.uv[( k + 1 ) % 3];
 	const double du = e1[0] - e0[0], dv = e1[1] - e0[1];
 	return ( t.det > 0.0 ? 1.0 : -1.0 ) * Cross2( du, dv, u - e0[0], v - e0[1] ) / sqrt( du * du + dv * dv );
 }
 
+/*
+====================
+PolyArea
+====================
+*/
 static double PolyArea( const reliefPolyVert_t *poly, int count ) {
 	double area = 0.0;
 	for ( int i = 2; i < count; i++ ) {
@@ -1516,6 +1722,11 @@ static double PolyArea( const reliefPolyVert_t *poly, int count ) {
 	return area * 0.5;
 }
 
+/*
+====================
+idReliefMesher::Leaf
+====================
+*/
 void idReliefMesher::Leaf( const reliefPoint_t p[3], int firstTri, int numTris ) {
 	const double area = 0.5 * Cross2( p[1].u - p[0].u, p[1].v - p[0].v, p[2].u - p[0].u, p[2].v - p[0].v );
 	reliefPolyVert_t poly[MAX_POLY];
@@ -1567,8 +1778,14 @@ void idReliefMesher::Leaf( const reliefPoint_t p[3], int firstTri, int numTris )
 	}
 }
 
-// Everything here may only depend on the vertex, its level and the surface, not on which of the two triangles that
-// share it asks, and must hold for the levels above whenever it holds below (see levelReach); then no gap can open.
+/*
+====================
+idReliefMesher::Split
+
+	Everything here may only depend on the vertex, its level and the surface, not on which of the two triangles that
+	share it asks, and must hold for the levels above whenever it holds below (see levelReach); then no gap can open.
+====================
+*/
 bool idReliefMesher::Split( const reliefPoint_t &mid, int level, int firstSeg, int numSegs ) const {
 	if ( level >= (int)levelReach.size() ) {
 		return false;
@@ -1609,6 +1826,11 @@ bool idReliefMesher::Split( const reliefPoint_t &mid, int level, int firstSeg, i
 	return false;
 }
 
+/*
+====================
+Overlap
+====================
+*/
 static bool Overlap( const double a[3][2], double signA, const double b[3][2], double signB ) {
 	for ( int pass = 0; pass < 2; pass++ ) {
 		const double ( *e )[2] = pass ? b : a;
@@ -1628,7 +1850,13 @@ static bool Overlap( const double a[3][2], double signA, const double b[3][2], d
 	return true;
 }
 
-// the network triangle with the hypotenuse a b and the right angle at c, counter clockwise
+/*
+====================
+idReliefMesher::Recurse_r
+
+	the network triangle with the hypotenuse a b and the right angle at c, counter clockwise
+====================
+*/
 void idReliefMesher::Recurse_r( const reliefPoint_t &a, const reliefPoint_t &b, const reliefPoint_t &c, int level,
 		int firstTri, int numTris, int firstSeg, int numSegs ) {
 	if ( tooBig ) {
@@ -1678,6 +1906,11 @@ void idReliefMesher::Recurse_r( const reliefPoint_t &a, const reliefPoint_t &b, 
 	arena.resize( mark );
 }
 
+/*
+====================
+idReliefMesher::MeshChart
+====================
+*/
 void idReliefMesher::MeshChart( const std::vector<int> &chart ) {
 	// the largest triangle has the most precise mapping
 	chartTri = &tris[chart[0]];
@@ -1711,6 +1944,11 @@ void idReliefMesher::MeshChart( const std::vector<int> &chart ) {
 	}
 }
 
+/*
+====================
+idReliefMesher::Build
+====================
+*/
 reliefResult_t idReliefMesher::Build() {
 	n = field.size;
 	mask = n - 1;
@@ -1795,6 +2033,11 @@ reliefResult_t idReliefMesher::Build() {
 	return RELIEF_OK;
 }
 
+/*
+====================
+Relief_BuildMesh
+====================
+*/
 reliefResult_t Relief_BuildMesh( const reliefField_t &field, const reliefVert_t *verts, int numVerts, const int *indexes, int numIndexes,
 		const reliefParms_t &parms, reliefMesh_t &out ) {
 	idReliefMesher mesher( field, verts, numVerts, indexes, numIndexes, parms, out );

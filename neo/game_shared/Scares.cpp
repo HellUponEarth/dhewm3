@@ -61,11 +61,11 @@ static idCVar g_silenceMinutes( "g_silenceMinutes", "5", CVAR_GAME | CVAR_ARCHIV
 */
 
 /*
-================
+====================
 Flat
 
-direction in the plane of the floor
-================
+	direction in the plane of the floor
+====================
 */
 static idVec3 Flat( const idVec3 &dir ) {
 	idVec3 flat( dir.x, dir.y, 0.0f );
@@ -74,11 +74,11 @@ static idVec3 Flat( const idVec3 &dir ) {
 }
 
 /*
-================
+====================
 Facing
 
-1 = the player looks right at the point, seen from above, -1 = it is behind them
-================
+	1 = the player looks right at the point, seen from above, -1 = it is behind them
+====================
 */
 static float Facing( const idPlayer *player, const idVec3 &point ) {
 	return Flat( point - player->GetEyePosition() ) * Flat( player->viewAngles.ToForward() );
@@ -87,9 +87,9 @@ static float Facing( const idPlayer *player, const idVec3 &point ) {
 static const float	ON_SCREEN	= 0.5f;		// Facing() above this may be on the screen, also on a wide one
 
 /*
-================
+====================
 CanSeePoint
-================
+====================
 */
 static bool CanSeePoint( idPlayer *player, const idVec3 &point ) {
 	const idVec3 eye = player->GetEyePosition();
@@ -104,11 +104,11 @@ static bool CanSeePoint( idPlayer *player, const idVec3 &point ) {
 }
 
 /*
-================
+====================
 ScareSound
 
-The first of two sounds that this installation has, the bought recordings come in a pack of their own.
-================
+	The first of two sounds that this installation has, the bought recordings come in a pack of their own.
+====================
 */
 static const idSoundShader *ScareSound( const char *name, const char *fallback ) {
 	const char * const names[2] = { name, fallback };
@@ -122,11 +122,11 @@ static const idSoundShader *ScareSound( const char *name, const char *fallback )
 }
 
 /*
-================
+====================
 PlayAt
 
-Returns the length in msec, 0 if there is no such sound. volume and distance 0 = as the sound itself says.
-================
+	Returns the length in msec, 0 if there is no such sound. volume and distance 0 = as the sound itself says.
+====================
 */
 static int PlayAt( const idSoundShader *shader, const idVec3 &origin, float volume = 0.0f, float maxDistance = 0.0f ) {
 	idSoundEmitter *emitter = shader && gameSoundWorld ? gameSoundWorld->AllocSoundEmitter() : NULL;
@@ -156,9 +156,9 @@ idStrList idFigure::kinds;
 static const int NOWHERE = -2;		// as allowSurfaceInViewID: neither a view nor a mirror has it
 
 /*
-================
+====================
 idFigure::idFigure
-================
+====================
 */
 idFigure::idFigure( void ) {
 	how = GHOST;
@@ -167,9 +167,9 @@ idFigure::idFigure( void ) {
 }
 
 /*
-================
+====================
 idFigure::LevelStart
-================
+====================
 */
 void idFigure::LevelStart( idPlayer *player ) {
 	kinds.Clear();
@@ -207,9 +207,9 @@ void idFigure::LevelStart( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idFigure::Room
-================
+====================
 */
 bool idFigure::Room( idVec3 &spot, const idEntity *ignore ) {
 	const idBounds size( idVec3( -20.0f, -20.0f, 0.0f ), idVec3( 20.0f, 20.0f, 76.0f ) );
@@ -223,9 +223,9 @@ bool idFigure::Room( idVec3 &spot, const idEntity *ignore ) {
 }
 
 /*
-================
+====================
 idFigure::Appear
-================
+====================
 */
 bool idFigure::Appear( const idVec3 &spot, float yaw, how_t howTo ) {
 	Vanish();
@@ -262,9 +262,9 @@ bool idFigure::Appear( const idVec3 &spot, float yaw, how_t howTo ) {
 }
 
 /*
-================
+====================
 idFigure::Show
-================
+====================
 */
 void idFigure::Show( bool on ) {
 	if ( shown != on ) {
@@ -274,9 +274,9 @@ void idFigure::Show( bool on ) {
 }
 
 /*
-================
+====================
 idFigure::Move
-================
+====================
 */
 void idFigure::Move( const idVec3 &spot, float yaw ) {
 	idAI *ai = Get();
@@ -291,11 +291,11 @@ void idFigure::Move( const idVec3 &spot, float yaw ) {
 }
 
 /*
-================
+====================
 idFigure::RunFrame
 
-Every tic: its head and what it carries come later than the body, and its script may start a sound.
-================
+	Every tic: its head and what it carries come later than the body, and its script may start a sound.
+====================
 */
 void idFigure::RunFrame( void ) {
 	idAI *ai = Get();
@@ -352,9 +352,9 @@ void idFigure::RunFrame( void ) {
 }
 
 /*
-================
+====================
 idFigure::Vanish
-================
+====================
 */
 void idFigure::Vanish( void ) {
 	idAI *ai = Get();
@@ -371,9 +371,9 @@ void idFigure::Vanish( void ) {
 }
 
 /*
-================
+====================
 idFigure::Wake
-================
+====================
 */
 void idFigure::Wake( idAI *ai, idPlayer *player ) {
 	const idDict *def = gameLocal.FindEntityDefDict( ai->spawnArgs.GetString( "classname" ), false );
@@ -391,9 +391,9 @@ void idFigure::Wake( idAI *ai, idPlayer *player ) {
 }
 
 /*
-================
+====================
 idFigure::Release
-================
+====================
 */
 void idFigure::Release( idPlayer *player ) {
 	idAI *ai = Get();
@@ -457,9 +457,9 @@ static const float	BODY_STEP			= 24.0f;
 static const idVec3	BODY_LIFT( 0.0f, 0.0f, 4.0f );	// a body that is moved falls the last bit, so it settles on the floor
 
 /*
-================
+====================
 idScareBody::Forget
-================
+====================
 */
 void idScareBody::Forget( void ) {
 	for ( int i = 0; i < MAX_BODIES; i++ ) {
@@ -473,9 +473,9 @@ void idScareBody::Forget( void ) {
 }
 
 /*
-================
+====================
 idScareBody::Watch
-================
+====================
 */
 void idScareBody::Watch( idPlayer *player ) {
 	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
@@ -507,9 +507,9 @@ void idScareBody::Watch( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idScareBody::IsVent
-================
+====================
 */
 bool idScareBody::IsVent( const idMaterial *material ) {
 	static const char * const words[] = { "vent", "sflgrate", "grill_floor", "fgrate", "floorpgrate", "floorgrate", "hatch", "boltygrate" };
@@ -526,11 +526,11 @@ bool idScareBody::IsVent( const idMaterial *material ) {
 }
 
 /*
-================
+====================
 idScareBody::FindWay
 
-Along the floor to the nearest vent or floor grate, otherwise as far as it goes, into a corner.
-================
+	Along the floor to the nearest vent or floor grate, otherwise as far as it goes, into a corner.
+====================
 */
 bool idScareBody::FindWay( const idAI *body, const idVec3 &start, idVec3 &goal, bool &vent ) const {
 	const idVec3 up( 0.0f, 0.0f, 12.0f );
@@ -573,11 +573,11 @@ bool idScareBody::FindWay( const idAI *body, const idVec3 &start, idVec3 &goal, 
 }
 
 /*
-================
+====================
 idScareBody::Fits
 
-True if no part of the body would be in a wall, or behind one, after the move.
-================
+	True if no part of the body would be in a wall, or behind one, after the move.
+====================
 */
 bool idScareBody::Fits( idAI *body, const idVec3 &move ) {
 	const idPhysics_AF *af = body->GetAFPhysics();
@@ -597,11 +597,11 @@ bool idScareBody::Fits( idAI *body, const idVec3 &move ) {
 }
 
 /*
-================
+====================
 idScareBody::MakeRoom
 
-The way is measured from the middle of the body, so the arms and legs may need it to stop earlier.
-================
+	The way is measured from the middle of the body, so the arms and legs may need it to stop earlier.
+====================
 */
 bool idScareBody::MakeRoom( idAI *body, const idVec3 &start, idVec3 &goal ) {
 	const idVec3 way = goal - start;
@@ -617,11 +617,11 @@ bool idScareBody::MakeRoom( idAI *body, const idVec3 &start, idVec3 &goal ) {
 }
 
 /*
-================
+====================
 idScareBody::Smear
 
-The whole way at once: nobody is there to see it.
-================
+	The whole way at once: nobody is there to see it.
+====================
 */
 void idScareBody::Smear( const idAI *body, const idVec3 &start, const idVec3 &goal ) {
 	const idVec3 way = goal - start;
@@ -632,9 +632,9 @@ void idScareBody::Smear( const idAI *body, const idVec3 &start, const idVec3 &go
 }
 
 /*
-================
+====================
 idScareBody::Start
-================
+====================
 */
 bool idScareBody::Start( idPlayer *player ) {
 	for ( int i = 0; i < MAX_BODIES; i++ ) {
@@ -683,11 +683,11 @@ bool idScareBody::Start( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idScareBody::Run
 
-Nothing more happens; the next scare waits until this one has been noticed.
-================
+	Nothing more happens; the next scare waits until this one has been noticed.
+====================
 */
 bool idScareBody::Run( idPlayer *player ) {
 	const idVec3 up( 0.0f, 0.0f, 10.0f );
@@ -762,9 +762,9 @@ static const int	STEPS_LAST_MSEC		= 25000;	// a player who never turns around
 static const int	STEPS_HOLD_MSEC		= 650;		// a monster that has been seen stands still this long
 
 /*
-================
+====================
 idScareSteps::idScareSteps
-================
+====================
 */
 idScareSteps::idScareSteps( void ) {
 	trailLength = 0;
@@ -780,9 +780,9 @@ idScareSteps::idScareSteps( void ) {
 }
 
 /*
-================
+====================
 idScareSteps::LevelStart
-================
+====================
 */
 void idScareSteps::LevelStart( void ) {
 	trailLength = 0;
@@ -792,9 +792,9 @@ void idScareSteps::LevelStart( void ) {
 }
 
 /*
-================
+====================
 idScareSteps::Choose
-================
+====================
 */
 void idScareSteps::Choose( const char *how ) {
 	static const char * const names[ NUM_ENDINGS ] = { "nothing", "voice", "enemy", "face" };
@@ -807,9 +807,9 @@ void idScareSteps::Choose( const char *how ) {
 }
 
 /*
-================
+====================
 idScareSteps::Follow
-================
+====================
 */
 void idScareSteps::Follow( idPlayer *player ) {
 	const idVec3 origin = player->GetPhysics()->GetOrigin();
@@ -834,18 +834,18 @@ void idScareSteps::Follow( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idScareSteps::Watch
-================
+====================
 */
 void idScareSteps::Watch( idPlayer *player ) {
 	Follow( player );
 }
 
 /*
-================
+====================
 idScareSteps::PlayerStepped
-================
+====================
 */
 void idScareSteps::PlayerStepped( idPlayer *player, const idSoundShader *sound ) {
 	if ( stage != FOLLOW ) {
@@ -861,11 +861,11 @@ void idScareSteps::PlayerStepped( idPlayer *player, const idSoundShader *sound )
 }
 
 /*
-================
+====================
 idScareSteps::Start
 
-Somebody has to walk for it, and not backwards.
-================
+	Somebody has to walk for it, and not backwards.
+====================
 */
 bool idScareSteps::Start( idPlayer *player ) {
 	idVec3 move = player->GetPhysics()->GetLinearVelocity();
@@ -902,9 +902,9 @@ bool idScareSteps::Start( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idScareSteps::Stop
-================
+====================
 */
 void idScareSteps::Stop( void ) {
 	// a monster that is already there is a fair one
@@ -919,11 +919,11 @@ void idScareSteps::Stop( void ) {
 }
 
 /*
-================
+====================
 idScareSteps::Say
 
-Right behind the player's head, wherever they look.
-================
+	Right behind the player's head, wherever they look.
+====================
 */
 bool idScareSteps::Say( idPlayer *player, const char *sound ) {
 	const idVec3 at = player->GetEyePosition() - Flat( player->viewAngles.ToForward() ) * 40.0f;
@@ -933,11 +933,11 @@ bool idScareSteps::Say( idPlayer *player, const char *sound ) {
 }
 
 /*
-================
+====================
 idScareSteps::Place
 
-Puts the monster in a direction from the player, if there is room and no wall in between.
-================
+	Puts the monster in a direction from the player, if there is room and no wall in between.
+====================
 */
 bool idScareSteps::Place( idPlayer *player, const idVec3 &dir, float nearest, float farthest ) {
 	const idVec3 origin = player->GetPhysics()->GetOrigin();
@@ -963,11 +963,11 @@ bool idScareSteps::Place( idPlayer *player, const idVec3 &dir, float nearest, fl
 }
 
 /*
-================
+====================
 idScareSteps::RunFace
 
-The player has looked back and found nothing. It comes when they turn around again.
-================
+	The player has looked back and found nothing. It comes when they turn around again.
+====================
 */
 bool idScareSteps::RunFace( idPlayer *player ) {
 	const idVec3 origin = player->GetPhysics()->GetOrigin();
@@ -996,9 +996,9 @@ bool idScareSteps::RunFace( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idScareSteps::Run
-================
+====================
 */
 bool idScareSteps::Run( idPlayer *player ) {
 	figure.RunFrame();
@@ -1110,11 +1110,11 @@ private:
 };
 
 /*
-================
+====================
 idScareMirror::FindPane
 
-A mirror or window that the player looks at rather straight and from close by.
-================
+	A mirror or window that the player looks at rather straight and from close by.
+====================
 */
 bool idScareMirror::FindPane( idPlayer *player, modelTrace_t &tr ) {
 	const idVec3 eye = player->GetEyePosition();
@@ -1130,9 +1130,9 @@ bool idScareMirror::FindPane( idPlayer *player, modelTrace_t &tr ) {
 }
 
 /*
-================
+====================
 idScareMirror::Start
-================
+====================
 */
 bool idScareMirror::Start( idPlayer *player ) {
 	modelTrace_t tr;
@@ -1168,9 +1168,9 @@ bool idScareMirror::Start( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idScareMirror::Run
-================
+====================
 */
 bool idScareMirror::Run( idPlayer *player ) {
 	figure.RunFrame();
@@ -1234,9 +1234,9 @@ static const int	TROUBLE_BACK	= 3450;
 static const int	TROUBLE_END		= 4000;
 
 /*
-================
+====================
 idScareFlashlight::Dark
-================
+====================
 */
 bool idScareFlashlight::Dark( idVec3 &spot, idPlayer *player ) {
 	if ( !idFigure::Room( spot, player ) ) {
@@ -1248,9 +1248,9 @@ bool idScareFlashlight::Dark( idVec3 &spot, idPlayer *player ) {
 }
 
 /*
-================
+====================
 idScareFlashlight::Start
-================
+====================
 */
 bool idScareFlashlight::Start( idPlayer *player ) {
 	idWeapon *held = player->weapon.GetEntity();
@@ -1289,9 +1289,9 @@ bool idScareFlashlight::Start( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idScareFlashlight::SetLevel
-================
+====================
 */
 void idScareFlashlight::SetLevel( float to ) {
 	level = to;
@@ -1301,9 +1301,9 @@ void idScareFlashlight::SetLevel( float to ) {
 }
 
 /*
-================
+====================
 idScareFlashlight::Stop
-================
+====================
 */
 void idScareFlashlight::Stop( void ) {
 	SetLevel( 1.0f );
@@ -1312,9 +1312,9 @@ void idScareFlashlight::Stop( void ) {
 }
 
 /*
-================
+====================
 idScareFlashlight::Run
-================
+====================
 */
 bool idScareFlashlight::Run( idPlayer *player ) {
 	const int t = gameLocal.time - start;
@@ -1424,11 +1424,11 @@ static const float			silenceFades[4] = { 1.5f, 3.0f, 2.0f, 2.5f };
 static const float			SILENCE_CHOSEN = 30.0f;
 
 /*
-================
+====================
 idScareSilence::TravelTime
 
-0 = no way
-================
+	0 = no way
+====================
 */
 int idScareSilence::TravelTime( idPlayer *player, const idAI *ai ) {
 	idAAS *aas = gameLocal.GetAAS( ai->spawnArgs.GetString( "use_aas" ) );
@@ -1447,11 +1447,11 @@ int idScareSilence::TravelTime( idPlayer *player, const idAI *ai ) {
 }
 
 /*
-================
+====================
 idScareSilence::FindMonster
 
-The nearest one that the player can walk to.
-================
+	The nearest one that the player can walk to.
+====================
 */
 idAI *idScareSilence::FindMonster( idPlayer *player ) const {
 	idAI *best = NULL;
@@ -1474,9 +1474,9 @@ idAI *idScareSilence::FindMonster( idPlayer *player ) const {
 }
 
 /*
-================
+====================
 idScareSilence::Start
-================
+====================
 */
 bool idScareSilence::Start( idPlayer *player ) {
 	if ( !gameSoundWorld || !FindMonster( player ) ) {
@@ -1490,9 +1490,9 @@ bool idScareSilence::Start( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idScareSilence::Resume
-================
+====================
 */
 bool idScareSilence::Resume( idPlayer *player ) {
 	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
@@ -1513,9 +1513,9 @@ bool idScareSilence::Resume( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idScareSilence::Take
-================
+====================
 */
 void idScareSilence::Take( idAI *ai ) {
 	chosen = ai;
@@ -1528,9 +1528,9 @@ void idScareSilence::Take( idAI *ai ) {
 }
 
 /*
-================
+====================
 idScareSilence::Stop
-================
+====================
 */
 void idScareSilence::Stop( void ) {
 	if ( chosen.GetEntity() ) {
@@ -1548,18 +1548,18 @@ void idScareSilence::Stop( void ) {
 }
 
 /*
-================
+====================
 idScareSilence::Gone
-================
+====================
 */
 bool idScareSilence::Gone( part_t part ) const {
 	return part < NEVER && MS2SEC( gameLocal.time - start ) * speed >= silenceTimes[ part ];
 }
 
 /*
-================
+====================
 idScareSilence::PartOf
-================
+====================
 */
 idScareSilence::part_t idScareSilence::PartOf( const idEntity *ent, const idPlayer *player ) {
 	if ( ent == player ) {
@@ -1586,9 +1586,9 @@ idScareSilence::part_t idScareSilence::PartOf( const idEntity *ent, const idPlay
 }
 
 /*
-================
+====================
 idScareSilence::Sweep
-================
+====================
 */
 void idScareSilence::Sweep( idPlayer *player ) {
 	const float scale = resumed ? 0.0f : 1.0f / speed;
@@ -1613,9 +1613,9 @@ void idScareSilence::Sweep( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idScareSilence::Growl
-================
+====================
 */
 void idScareSilence::Growl( idPlayer *player ) {
 	idAI *ai = chosen.GetEntity();
@@ -1649,9 +1649,9 @@ void idScareSilence::Growl( idPlayer *player ) {
 }
 
 /*
-================
+====================
 idScareSilence::Run
-================
+====================
 */
 bool idScareSilence::Run( idPlayer *player ) {
 	const float seconds = MS2SEC( gameLocal.time - start ) * speed;

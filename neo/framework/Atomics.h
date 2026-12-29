@@ -35,7 +35,13 @@ typedef struct { void *value; }			idAtomicPtr_t;
 #define ATOMIC_GET_PTR( p )			__atomic_load_n( &(p)->value, __ATOMIC_SEQ_CST )
 #define ATOMIC_SET_PTR( p, v )			__atomic_store_n( &(p)->value, (void *)(v), __ATOMIC_SEQ_CST )
 #define ATOMIC_EXCHANGE_PTR( p, v )	__atomic_exchange_n( &(p)->value, (void *)(v), __ATOMIC_SEQ_CST )
-// true if *p was 'expected' and is now 'desired'
+/*
+====================
+Atomic_CompareExchangePtr
+
+	true if *p was 'expected' and is now 'desired'
+====================
+*/
 static inline bool Atomic_CompareExchangePtr( idAtomicPtr_t *p, void *expected, void *desired ) {
 	return __atomic_compare_exchange_n( &p->value, &expected, desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST );
 }
@@ -56,6 +62,11 @@ typedef struct { void * volatile value; }		idAtomicPtr_t;
 #define ATOMIC_GET_PTR( p )			_InterlockedCompareExchangePointer( &(p)->value, NULL, NULL )
 #define ATOMIC_SET_PTR( p, v )			_InterlockedExchangePointer( &(p)->value, (void *)(v) )
 #define ATOMIC_EXCHANGE_PTR( p, v )	_InterlockedExchangePointer( &(p)->value, (void *)(v) )
+/*
+====================
+Atomic_CompareExchangePtr
+====================
+*/
 static __inline bool Atomic_CompareExchangePtr( idAtomicPtr_t *p, void *expected, void *desired ) {
 	return _InterlockedCompareExchangePointer( &p->value, desired, expected ) == expected;
 }

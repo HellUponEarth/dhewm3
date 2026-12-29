@@ -93,10 +93,20 @@ struct joltFigure_t {
 ================================================================================================
 */
 
+/*
+====================
+SetVec
+====================
+*/
 static void SetVec( float out[3], const idVec3 &v ) {
 	out[0] = v.x; out[1] = v.y; out[2] = v.z;
 }
 
+/*
+====================
+Perpendicular
+====================
+*/
 static idVec3 Perpendicular( const idVec3 &axis ) {
 	idVec3 a, b;
 	axis.OrthogonalBasis( a, b );
@@ -104,7 +114,13 @@ static idVec3 Perpendicular( const idVec3 &axis ) {
 	return a;
 }
 
-// turns v the shortest way that takes from to to (unit length)
+/*
+====================
+TurnWith
+
+	turns v the shortest way that takes from to to (unit length)
+====================
+*/
 static idVec3 TurnWith( const idVec3 &v, const idVec3 &from, const idVec3 &to ) {
 	const float c = from * to;
 	if ( c < -0.999f ) {
@@ -115,10 +131,20 @@ static idVec3 TurnWith( const idVec3 &v, const idVec3 &from, const idVec3 &to ) 
 	return v * c + k.Cross( v ) + k * ( ( k * v ) / ( 1.0f + c ) );
 }
 
+/*
+====================
+idAFConstraint::DescribeJoint
+====================
+*/
 bool idAFConstraint::DescribeJoint( physJointDesc_t &desc ) const {
 	return false;
 }
 
+/*
+====================
+idAFConstraint_Fixed::DescribeJoint
+====================
+*/
 bool idAFConstraint_Fixed::DescribeJoint( physJointDesc_t &desc ) const {
 	desc.type = PHYS_JOINT_FIXED;
 	SetVec( desc.anchorB, offset );
@@ -127,6 +153,11 @@ bool idAFConstraint_Fixed::DescribeJoint( physJointDesc_t &desc ) const {
 	return true;
 }
 
+/*
+====================
+idAFConstraint_ConeLimit::DescribeLimit
+====================
+*/
 void idAFConstraint_ConeLimit::DescribeLimit( physJointDesc_t &desc ) const {
 	SetVec( desc.axisA, body1Axis );
 	SetVec( desc.normalA, Perpendicular( body1Axis ) );
@@ -135,6 +166,11 @@ void idAFConstraint_ConeLimit::DescribeLimit( physJointDesc_t &desc ) const {
 	desc.swingNormal = desc.swingSide = idMath::ACos( cosAngle );
 }
 
+/*
+====================
+idAFConstraint_PyramidLimit::DescribeLimit
+====================
+*/
 void idAFConstraint_PyramidLimit::DescribeLimit( physJointDesc_t &desc ) const {
 	SetVec( desc.axisA, body1Axis );
 	SetVec( desc.normalA, Perpendicular( body1Axis ) );
@@ -145,6 +181,11 @@ void idAFConstraint_PyramidLimit::DescribeLimit( physJointDesc_t &desc ) const {
 	desc.pyramid = true;
 }
 
+/*
+====================
+idAFConstraint_BallAndSocketJoint::DescribeJoint
+====================
+*/
 bool idAFConstraint_BallAndSocketJoint::DescribeJoint( physJointDesc_t &desc ) const {
 	desc.type = PHYS_JOINT_SWINGTWIST;
 	SetVec( desc.anchorA, anchor1 );
@@ -158,6 +199,11 @@ bool idAFConstraint_BallAndSocketJoint::DescribeJoint( physJointDesc_t &desc ) c
 	return true;
 }
 
+/*
+====================
+idAFConstraint_UniversalJoint::DescribeJoint
+====================
+*/
 bool idAFConstraint_UniversalJoint::DescribeJoint( physJointDesc_t &desc ) const {
 	desc.type = PHYS_JOINT_SWINGTWIST;
 	SetVec( desc.anchorA, anchor1 );
@@ -183,6 +229,11 @@ bool idAFConstraint_UniversalJoint::DescribeJoint( physJointDesc_t &desc ) const
 	return true;
 }
 
+/*
+====================
+idAFConstraint_Hinge::DescribeJoint
+====================
+*/
 bool idAFConstraint_Hinge::DescribeJoint( physJointDesc_t &desc ) const {
 	if ( steering ) {
 		return false;
@@ -201,8 +252,14 @@ bool idAFConstraint_Hinge::DescribeJoint( physJointDesc_t &desc ) const {
 	return true;
 }
 
-// The game limits a hinge with a cone, too: the angle between an axis of the limb and the cone's axis. Only the
-// parts of both across the hinge change with its angle.
+/*
+====================
+idAFConstraint_ConeLimit::DescribeHingeLimit
+
+	The game limits a hinge with a cone, too: the angle between an axis of the limb and the cone's axis. Only the
+	parts of both across the hinge change with its angle.
+====================
+*/
 void idAFConstraint_ConeLimit::DescribeHingeLimit( const idVec3 &hinge1, const idVec3 &hinge2, physJointDesc_t &desc ) const {
 	idVec3 across1 = body1Axis - hinge1 * ( hinge1 * body1Axis );
 	idVec3 across2 = coneAxis - hinge2 * ( hinge2 * coneAxis );
@@ -217,7 +274,13 @@ void idAFConstraint_ConeLimit::DescribeHingeLimit( const idVec3 &hinge1, const i
 	desc.limits[0] = -desc.limits[1];
 }
 
-// only the shortest and longest it may be: idPhysics_AF::JoltBeforeStep adds the force of the spring
+/*
+====================
+idAFConstraint_Spring::DescribeJoint
+
+	only the shortest and longest it may be: idPhysics_AF::JoltBeforeStep adds the force of the spring
+====================
+*/
 bool idAFConstraint_Spring::DescribeJoint( physJointDesc_t &desc ) const {
 	desc.type = PHYS_JOINT_DISTANCE;
 	SetVec( desc.anchorA, anchor1 );
@@ -236,11 +299,11 @@ bool idAFConstraint_Spring::DescribeJoint( physJointDesc_t &desc ) const {
 */
 
 /*
-================
+====================
 idPhysics_AF::JoltFindJoints
 
   false: this figure needs the game's own solver
-================
+====================
 */
 bool idPhysics_AF::JoltFindJoints( idList<joltFigureJoint_t> &joints ) const {
 	joints.SetNum( 0, false );
@@ -274,6 +337,11 @@ bool idPhysics_AF::JoltFindJoints( idList<joltFigureJoint_t> &joints ) const {
 	return true;
 }
 
+/*
+====================
+idPhysics_AF::JoltFits
+====================
+*/
 bool idPhysics_AF::JoltFits( const idList<joltFigureJoint_t> &joints ) const {
 	const joltFigure_t &f = *joltFigure;
 	if ( f.bodies.Num() != bodies.Num() || f.joints.Num() != joints.Num() ) {
@@ -295,6 +363,11 @@ bool idPhysics_AF::JoltFits( const idList<joltFigureJoint_t> &joints ) const {
 	return true;
 }
 
+/*
+====================
+idPhysics_AF::JoltCreate
+====================
+*/
 bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints, float seconds ) {
 	JoltRelease();
 	idPhysicsService *ps = gameJolt.Service();
@@ -362,6 +435,11 @@ bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints, float se
 	return true;
 }
 
+/*
+====================
+idPhysics_AF::JoltRelease
+====================
+*/
 void idPhysics_AF::JoltRelease( void ) {
 	if ( !joltFigure ) {
 		return;
@@ -375,15 +453,30 @@ void idPhysics_AF::JoltRelease( void ) {
 	JoltForget();
 }
 
+/*
+====================
+idPhysics_AF::JoltForget
+====================
+*/
 void idPhysics_AF::JoltForget( void ) {
 	delete joltFigure;
 	joltFigure = NULL;
 }
 
+/*
+====================
+idPhysics_AF::JoltStamp
+====================
+*/
 int idPhysics_AF::JoltStamp( void ) const {
 	return joltFigure ? joltFigure->stamp : -1;
 }
 
+/*
+====================
+idPhysics_AF::JoltBodyId
+====================
+*/
 int idPhysics_AF::JoltBodyId( int handle ) const {
 	for ( int i = 0; joltFigure && i < joltFigure->bodies.Num(); i++ ) {
 		if ( joltFigure->bodies[i].handle == handle ) {
@@ -394,11 +487,11 @@ int idPhysics_AF::JoltBodyId( int handle ) const {
 }
 
 /*
-================
+====================
 idPhysics_AF::JoltBeforeStep
 
   false: Jolt doesn't simulate this figure
-================
+====================
 */
 bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 	idPhysicsService *ps = gameJolt.Service();
@@ -520,11 +613,11 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 }
 
 /*
-================
+====================
 idPhysics_AF::JoltAfterStep
 
   Before any entity thinks, so what they do to the figure this frame comes on top of the new state.
-================
+====================
 */
 void idPhysics_AF::JoltAfterStep( void ) {
 	joltFigure_t &f = *joltFigure;
@@ -593,7 +686,13 @@ void idPhysics_AF::JoltAfterStep( void ) {
 	}
 }
 
-// finds the limbs that something holds back
+/*
+====================
+idPhysics_AF::JoltFindStuck
+
+	finds the limbs that something holds back
+====================
+*/
 void idPhysics_AF::JoltFindStuck( void ) {
 	joltFigure_t &f = *joltFigure;
 	bool any = false;
@@ -612,6 +711,11 @@ void idPhysics_AF::JoltFindStuck( void ) {
 	f.stuckFrames = any ? f.stuckFrames + 1 : 0;
 }
 
+/*
+====================
+idPhysics_AF::JoltAddContact
+====================
+*/
 void idPhysics_AF::JoltAddContact( const physContact_t &contact ) {
 	// the first few of a frame make the sounds and marks
 	if ( joltFigure && joltFigure->contacts.Num() < 16 ) {
@@ -620,12 +724,12 @@ void idPhysics_AF::JoltAddContact( const physContact_t &contact ) {
 }
 
 /*
-================
+====================
 idPhysics_AF::JoltImpacts
 
   what CollisionImpulse does for the game's solver, without the impulse on the figure: Jolt did that part.
   true: the figure should come to rest
-================
+====================
 */
 bool idPhysics_AF::JoltImpacts( void ) {
 	idList<physContact_t> contacts = joltFigure->contacts;
@@ -665,12 +769,12 @@ bool idPhysics_AF::JoltImpacts( void ) {
 }
 
 /*
-================
+====================
 idPhysics_AF::JoltEvaluate
 
   false: Jolt did nothing for this figure this frame (it is new, or a cinematic holds the world), the game's
   solver goes on from the same state
-================
+====================
 */
 bool idPhysics_AF::JoltEvaluate( float timeStep, bool &moved ) {
 	moved = false;
@@ -719,6 +823,11 @@ bool idPhysics_AF::JoltEvaluate( float timeStep, bool &moved ) {
 	return true;
 }
 
+/*
+====================
+idPhysics_AF::JoltTimeScale
+====================
+*/
 float idPhysics_AF::JoltTimeScale( int endTimeMSec ) const {
 	const float time = MS2SEC( endTimeMSec );
 	if ( timeScaleRampStart < time && timeScaleRampEnd > time ) {

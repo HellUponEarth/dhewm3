@@ -64,9 +64,9 @@ static idList<char>		output;
 static idStr			captured;
 
 /*
-=================
+====================
 SocketWouldBlock
-=================
+====================
 */
 static bool SocketWouldBlock( void ) {
 #ifdef _WIN32
@@ -77,9 +77,9 @@ static bool SocketWouldBlock( void ) {
 }
 
 /*
-=================
+====================
 SetNonBlocking
-=================
+====================
 */
 static bool SetNonBlocking( SOCKET s ) {
 #ifdef _WIN32
@@ -91,9 +91,9 @@ static bool SetNonBlocking( SOCKET s ) {
 }
 
 /*
-=================
+====================
 CloseClient
-=================
+====================
 */
 static void CloseClient( const char *reason ) {
 	if ( clientSocket != INVALID_SOCKET ) {
@@ -106,9 +106,9 @@ static void CloseClient( const char *reason ) {
 }
 
 /*
-=================
+====================
 StartListening
-=================
+====================
 */
 static bool StartListening( void ) {
 #ifdef _WIN32
@@ -146,9 +146,9 @@ static bool StartListening( void ) {
 }
 
 /*
-=================
+====================
 AppendBytes
-=================
+====================
 */
 static void AppendBytes( idList<char> &list, const void *data, int size ) {
 	const int start = list.Num();
@@ -160,9 +160,9 @@ static void AppendBytes( idList<char> &list, const void *data, int size ) {
 }
 
 /*
-=================
+====================
 RemoveFront
-=================
+====================
 */
 static void RemoveFront( idList<char> &list, int size ) {
 	const int left = list.Num() - size;
@@ -171,9 +171,9 @@ static void RemoveFront( idList<char> &list, int size ) {
 }
 
 /*
-=================
+====================
 SendReply
-=================
+====================
 */
 static void SendReply( int seqno, const char *text ) {
 	idStr message = va( "response %d\n", seqno );
@@ -190,9 +190,9 @@ static void SendReply( int seqno, const char *text ) {
 }
 
 /*
-=================
+====================
 Automation_CapturePrint
-=================
+====================
 */
 void Automation_CapturePrint( const char *msg ) {
 	// dmap can print a lot, the editor only needs the results at the end
@@ -205,11 +205,11 @@ void Automation_CapturePrint( const char *msg ) {
 }
 
 /*
-=================
+====================
 RunConsoleCommands
 
-Runs the lines and replies with everything they printed.
-=================
+	Runs the lines and replies with everything they printed.
+====================
 */
 static void RunConsoleCommands( int seqno, const idStr &lines ) {
 	captured.Clear();
@@ -243,9 +243,9 @@ static void RunConsoleCommands( int seqno, const idStr &lines ) {
 }
 
 /*
-=================
+====================
 SendStatus
-=================
+====================
 */
 static void SendStatus( int seqno ) {
 	idStr map;
@@ -262,11 +262,11 @@ static void SendStatus( int seqno ) {
 }
 
 /*
-=================
+====================
 HandleMessage
 
-The text starts with lines like: seqno 5 / message "action" / action "conexec" / content:
-=================
+	The text starts with lines like: seqno 5 / message "action" / action "conexec" / content:
+====================
 */
 static void HandleMessage( const idStr &message ) {
 	int seqno = 0;
@@ -315,11 +315,11 @@ static void HandleMessage( const idStr &message ) {
 }
 
 /*
-=================
+====================
 ReadMessage
 
-Returns true if a complete message was taken from the input.
-=================
+	Returns true if a complete message was taken from the input.
+====================
 */
 static bool ReadMessage( idStr &message ) {
 	// checked as early as possible, so that nothing but the editor gets anywhere. A web page in a browser on this
@@ -359,9 +359,9 @@ static bool ReadMessage( idStr &message ) {
 }
 
 /*
-=================
+====================
 FlushOutput
-=================
+====================
 */
 static void FlushOutput( void ) {
 	int sent = 0;
@@ -387,9 +387,9 @@ static void FlushOutput( void ) {
 }
 
 /*
-=================
+====================
 Automation_Frame
-=================
+====================
 */
 void Automation_Frame( void ) {
 	if ( !com_automation.GetBool() || startFailed ) {
@@ -436,9 +436,9 @@ void Automation_Frame( void ) {
 }
 
 /*
-=================
+====================
 Automation_Shutdown
-=================
+====================
 */
 void Automation_Shutdown( void ) {
 	CloseClient( "closed" );

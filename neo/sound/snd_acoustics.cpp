@@ -104,12 +104,22 @@ static const int BVH_BINS		= 12;
 static const int BVH_LEAF		= 4;
 static const int BVH_MAX_DEPTH	= 48;		// deeper parts become one big leaf, so the traversal stacks never overflow
 
+/*
+====================
+ClearBin
+====================
+*/
 static void ClearBin( buildBin_t &b ) {
 	b.mins[0] = b.mins[1] = b.mins[2] = FLT_MAX;
 	b.maxs[0] = b.maxs[1] = b.maxs[2] = -FLT_MAX;
 	b.count = 0;
 }
 
+/*
+====================
+GrowBin
+====================
+*/
 static void GrowBin( buildBin_t &b, const float mins[3], const float maxs[3], int count ) {
 	for ( int i = 0; i < 3; i++ ) {
 		b.mins[i] = Min( b.mins[i], mins[i] );
@@ -118,6 +128,11 @@ static void GrowBin( buildBin_t &b, const float mins[3], const float maxs[3], in
 	b.count += count;
 }
 
+/*
+====================
+BinArea
+====================
+*/
 static float BinArea( const buildBin_t &b ) {
 	if ( !b.count ) {
 		return 0.0f;
@@ -126,16 +141,21 @@ static float BinArea( const buildBin_t &b ) {
 	return x * y + y * z + z * x;
 }
 
+/*
+====================
+BinForCenter
+====================
+*/
 static ID_INLINE int BinForCenter( float center, float mins, float scale ) {
 	return idMath::ClampInt( 0, BVH_BINS - 1, (int)( ( center - mins ) * scale ) );
 }
 
 /*
-===============
+====================
 BuildNodes_r
 
-Binned surface area heuristic. Reorders the items so that a leaf's are next to each other.
-===============
+	Binned surface area heuristic. Reorders the items so that a leaf's are next to each other.
+====================
 */
 static void BuildNodes_r( idAcousticArray<acousticNode_t> &nodes, buildItem_t *items, int first, int count, int depth ) {
 	const int nodeNum = nodes.Num();
@@ -222,11 +242,21 @@ static void BuildNodes_r( idAcousticArray<acousticNode_t> &nodes, buildItem_t *i
 // A position the level can't have. Not a number and infinity would send the builder's bins out of their array.
 static const float MAX_COORD = 1000000.0f;
 
+/*
+====================
+SanePosition
+====================
+*/
 static bool SanePosition( const idVec3 &v ) {
 	// written so that a NaN fails
 	return idMath::Fabs( v.x ) < MAX_COORD && idMath::Fabs( v.y ) < MAX_COORD && idMath::Fabs( v.z ) < MAX_COORD;
 }
 
+/*
+====================
+HitBox
+====================
+*/
 static ID_INLINE bool HitBox( const acousticNode_t &n, const idVec3 &start, const idVec3 &inv, float minDist, float maxDist, float &enter ) {
 	float t0 = ( n.mins[0] - start.x ) * inv.x, t1 = ( n.maxs[0] - start.x ) * inv.x;
 	float tn = Min( t0, t1 ), tf = Max( t0, t1 );
@@ -243,6 +273,11 @@ static ID_INLINE bool HitBox( const acousticNode_t &n, const idVec3 &start, cons
 	return enter <= Min( tf, maxDist ) * 1.00001f + 0.001f;
 }
 
+/*
+====================
+InverseDir
+====================
+*/
 static ID_INLINE idVec3 InverseDir( const idVec3 &dir ) {
 	idVec3 inv;
 	for ( int i = 0; i < 3; i++ ) {
@@ -261,11 +296,11 @@ static ID_INLINE idVec3 InverseDir( const idVec3 &dir ) {
 */
 
 /*
-===============
+====================
 idAcousticMesh::AddTriangle
 
-outside: any vector that points to the side the surface is seen from
-===============
+	outside: any vector that points to the side the surface is seen from
+====================
 */
 void idAcousticMesh::AddTriangle( const idVec3 &a, const idVec3 &b, const idVec3 &c, const idVec3 &outside, int material ) {
 	if ( !SanePosition( a ) || !SanePosition( b ) || !SanePosition( c ) ) {
@@ -286,9 +321,9 @@ void idAcousticMesh::AddTriangle( const idVec3 &a, const idVec3 &b, const idVec3
 }
 
 /*
-===============
+====================
 idAcousticMesh::Build
-===============
+====================
 */
 void idAcousticMesh::Build( void ) {
 	nodes.Clear();
@@ -332,9 +367,9 @@ void idAcousticMesh::Build( void ) {
 */
 
 /*
-===============
+====================
 idAcousticScene::AddInstance
-===============
+====================
 */
 void idAcousticScene::AddInstance( const idAcousticMesh *mesh, const idVec3 &origin, const idMat3 &axis ) {
 	if ( !mesh->nodes.Num() ) {
@@ -354,9 +389,9 @@ void idAcousticScene::AddInstance( const idAcousticMesh *mesh, const idVec3 &ori
 }
 
 /*
-===============
+====================
 idAcousticScene::Build
-===============
+====================
 */
 void idAcousticScene::Build( void ) {
 	nodes.Clear();
@@ -385,11 +420,11 @@ void idAcousticScene::Build( void ) {
 }
 
 /*
-===============
+====================
 idAcousticScene::TraceInstance
 
-hit.dist is the longest distance that still counts, and shrinks to the hit
-===============
+	hit.dist is the longest distance that still counts, and shrinks to the hit
+====================
 */
 bool idAcousticScene::TraceInstance( const acousticInstance_t &inst, const idVec3 &worldStart, const idVec3 &worldDir, float minDist,
 		bool frontOnly, bool any, acousticHit_t &hit ) const {
@@ -482,9 +517,9 @@ bool idAcousticScene::TraceInstance( const acousticInstance_t &inst, const idVec
 }
 
 /*
-===============
+====================
 idAcousticScene::TraceScene
-===============
+====================
 */
 bool idAcousticScene::TraceScene( const idVec3 &start, const idVec3 &dir, float minDist, float maxDist, bool frontOnly, bool any, acousticHit_t &hit ) const {
 	hit.dist = maxDist;
@@ -533,18 +568,18 @@ bool idAcousticScene::TraceScene( const idVec3 &start, const idVec3 &dir, float 
 }
 
 /*
-===============
+====================
 idAcousticScene::Trace
-===============
+====================
 */
 bool idAcousticScene::Trace( const idVec3 &start, const idVec3 &dir, float minDist, float maxDist, acousticHit_t &hit ) const {
 	return TraceScene( start, dir, minDist, maxDist, false, false, hit );
 }
 
 /*
-===============
+====================
 idAcousticScene::Open
-===============
+====================
 */
 bool idAcousticScene::Open( const idVec3 &start, const idVec3 &end ) const {
 	idVec3 dir = end - start;
@@ -558,9 +593,9 @@ bool idAcousticScene::Open( const idVec3 &start, const idVec3 &end ) const {
 }
 
 /*
-===============
+====================
 idAcousticScene::OpenVia
-===============
+====================
 */
 bool idAcousticScene::OpenVia( const idVec3 &start, const idVec3 &middle, const idVec3 &end ) const {
 	idVec3 dir = middle - start;
@@ -582,12 +617,12 @@ bool idAcousticScene::OpenVia( const idVec3 &start, const idVec3 &middle, const 
 }
 
 /*
-===============
+====================
 idAcousticScene::Transmission
 
-Counts the solids that begin on the way. Each costs what its material takes, the panels of one wall that are
-less than a hand apart only once.
-===============
+	Counts the solids that begin on the way. Each costs what its material takes, the panels of one wall that are
+	less than a hand apart only once.
+====================
 */
 void idAcousticScene::Transmission( const idVec3 &start, const idVec3 &end, float energy[ACOUSTIC_BANDS] ) const {
 	static const int	MAX_WALLS = 8;
@@ -620,11 +655,11 @@ void idAcousticScene::Transmission( const idVec3 &start, const idVec3 &end, floa
 }
 
 /*
-===============
+====================
 idAcousticScene::GlassBetween
 
-A window in an opening. The level's openings often lie exactly in the pane, so both ends reach a bit farther.
-===============
+	A window in an opening. The level's openings often lie exactly in the pane, so both ends reach a bit farther.
+====================
 */
 bool idAcousticScene::GlassBetween( const idVec3 &start, const idVec3 &end ) const {
 	static const int	MAX_HITS = 16;
@@ -660,15 +695,15 @@ bool idAcousticScene::GlassBetween( const idVec3 &start, const idVec3 &end ) con
 */
 
 /*
-===============
+====================
 idAcousticListener::Trace
 
-Sound paths work the same in both directions, so the rays start at the listener: one set of them finds the
-places that reflect sound to the listener, for every source.
+	Sound paths work the same in both directions, so the rays start at the listener: one set of them finds the
+	places that reflect sound to the listener, for every source.
 
-The room's reverb comes from the same rays. A ray's energy falls with every wall by what the wall absorbs, so
-the average loss per meter travelled is how fast an echo dies away in these rooms.
-===============
+	The room's reverb comes from the same rays. A ray's energy falls with every wall by what the wall absorbs, so
+	the average loss per meter travelled is how fast an echo dies away in these rooms.
+====================
 */
 void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &listenerOrigin, int maxRays, int numBounces, float absorptionScale, int seed ) {
 	const float MAX_RAY = 8192.0f;		// Doom units
@@ -803,17 +838,17 @@ void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &list
 }
 
 /*
-===============
+====================
 idAcousticListener::TracePath
 
-direct: rays from around the source to the listener. Where they are blocked the walls let a little through,
-mostly low frequencies, and sound bends around the edge of whatever is in the way: the shortest detour over
-one point is searched and costs what Maekawa's formula says for a detour of that length, again least for low
-frequencies.
+	direct: rays from around the source to the listener. Where they are blocked the walls let a little through,
+	mostly low frequencies, and sound bends around the edge of whatever is in the way: the shortest detour over
+	one point is searched and costs what Maekawa's formula says for a detour of that length, again least for low
+	frequencies.
 
-indirect: every place where one of the listener's rays met a wall and that has a clear line to the source
-reflects some of its sound.
-===============
+	indirect: every place where one of the listener's rays met a wall and that has a clear line to the source
+	reflects some of its sound.
+====================
 */
 void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &source, bool quick, int seed, acousticPath_t &path ) const {
 	const int	SOURCE_RAYS		= quick ? 4 : 12;

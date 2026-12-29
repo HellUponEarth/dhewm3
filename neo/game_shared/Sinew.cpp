@@ -36,6 +36,11 @@ static const int	SINEW_SWING_TIME	= 4000;		// ms after the last move of a body
 CLASS_DECLARATION( idEntity, idSinews )
 END_CLASS
 
+/*
+====================
+idSinews::idSinews
+====================
+*/
 idSinews::idSinews( void ) {
 	for ( int i = 0; i < MAX_OWNERS; i++ ) {
 		owners[i] = NULL;
@@ -48,6 +53,11 @@ idSinews::idSinews( void ) {
 	joints = NULL;
 }
 
+/*
+====================
+idSinews::~idSinews
+====================
+*/
 idSinews::~idSinews( void ) {
 	// the renderer lets go of the model first
 	FreeModelDef();
@@ -60,6 +70,11 @@ idSinews::~idSinews( void ) {
 	renderEntity.numJoints = 0;
 }
 
+/*
+====================
+idSinews::Save
+====================
+*/
 void idSinews::Save( idSaveGame *savefile ) const {
 	for ( int i = 0; i < MAX_OWNERS; i++ ) {
 		owners[i].Save( savefile );
@@ -69,6 +84,11 @@ void idSinews::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( moveTime );
 }
 
+/*
+====================
+idSinews::Restore
+====================
+*/
 void idSinews::Restore( idRestoreGame *savefile ) {
 	for ( int i = 0; i < MAX_OWNERS; i++ ) {
 		owners[i].Restore( savefile );
@@ -90,7 +110,13 @@ void idSinews::Restore( idRestoreGame *savefile ) {
 	BecomeActive( TH_THINK );
 }
 
-// modelName: any MD5 mesh, the new one is a copy without its surfaces
+/*
+====================
+idSinews::SetPiece
+
+	modelName: any MD5 mesh, the new one is a copy without its surfaces
+====================
+*/
 bool idSinews::SetPiece( const char *modelName ) {
 	const idMaterial *flesh = tearManager.FleshMaterial( spawnArgs );
 	idRenderModel *model = NULL;
@@ -107,6 +133,11 @@ bool idSinews::SetPiece( const char *modelName ) {
 	return true;
 }
 
+/*
+====================
+idSinews::Owner
+====================
+*/
 int idSinews::Owner( idEntity *ent ) {
 	for ( int i = 0; i < MAX_OWNERS; i++ ) {
 		if ( owners[i].GetEntity() == ent ) {
@@ -128,9 +159,9 @@ int idSinews::Owner( idEntity *ent ) {
 }
 
 /*
-=====================
+====================
 idSinews::Create
-=====================
+====================
 */
 void idSinews::Create( idAnimatedEntity *a, idAnimatedEntity *b, const carveTie_t *ties, int num, float stretch ) {
 	if ( num <= 0 || !a->GetAnimator()->ModelHandle() ) {
@@ -200,9 +231,9 @@ void idSinews::Create( idAnimatedEntity *a, idAnimatedEntity *b, const carveTie_
 }
 
 /*
-=====================
+====================
 idSinews::Divide
-=====================
+====================
 */
 int idSinews::Divide( idAnimatedEntity *ent, idAnimatedEntity *piece, const carveOp_t &nearOp, const carveOp_t &farOp ) {
 	const carveCut_t &cut = farOp.cut;
@@ -272,11 +303,11 @@ int idSinews::Divide( idAnimatedEntity *ent, idAnimatedEntity *piece, const carv
 }
 
 /*
-=====================
+====================
 idSinews::Ends
 
-Puts both ends of every strand where their bodies are. False when nothing is left.
-=====================
+	Puts both ends of every strand where their bodies are. False when nothing is left.
+====================
 */
 bool idSinews::Ends( bool &moved ) {
 	idAnimatedEntity *body[MAX_OWNERS];
@@ -346,9 +377,9 @@ bool idSinews::Ends( bool &moved ) {
 }
 
 /*
-=====================
+====================
 idSinews::Simulate
-=====================
+====================
 */
 void idSinews::Simulate( void ) {
 	const float dt = MS2SEC( idMath::ClampInt( 4, 34, gameLocal.time - gameLocal.previousTime ) );
@@ -411,9 +442,9 @@ void idSinews::Simulate( void ) {
 }
 
 /*
-=====================
+====================
 idSinews::Pose
-=====================
+====================
 */
 void idSinews::Pose( void ) {
 	idBounds bounds;
@@ -465,9 +496,9 @@ void idSinews::Pose( void ) {
 }
 
 /*
-=====================
+====================
 idSinews::Think
-=====================
+====================
 */
 void idSinews::Think( void ) {
 	if ( ( thinkFlags & TH_THINK ) && joints ) {

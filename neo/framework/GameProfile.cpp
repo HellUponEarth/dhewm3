@@ -41,6 +41,11 @@ static const gameProfileInfo_t gameProfiles[ GAMEPROFILE_COUNT ] = {
 
 static int latchedProfile = -1;
 
+/*
+====================
+Com_GameProfileFromName
+====================
+*/
 gameProfile_t Com_GameProfileFromName( const char *name ) {
 	if ( name == NULL ) {
 		return GAMEPROFILE_NONE;
@@ -53,6 +58,11 @@ gameProfile_t Com_GameProfileFromName( const char *name ) {
 	return GAMEPROFILE_NONE;
 }
 
+/*
+====================
+Com_GameProfile
+====================
+*/
 gameProfile_t Com_GameProfile( void ) {
 	if ( latchedProfile >= 0 ) {
 		return (gameProfile_t)latchedProfile;
@@ -61,6 +71,11 @@ gameProfile_t Com_GameProfile( void ) {
 	return p == GAMEPROFILE_NONE ? GAMEPROFILE_DOOM3 : p;
 }
 
+/*
+====================
+Com_LatchGameProfile
+====================
+*/
 void Com_LatchGameProfile( void ) {
 	if ( latchedProfile >= 0 ) {
 		return;	// reloadEngine / filesystem restarts keep the profile the engine started with
@@ -77,6 +92,11 @@ void Com_LatchGameProfile( void ) {
 	}
 }
 
+/*
+====================
+Com_GameProfileInfoFor
+====================
+*/
 const gameProfileInfo_t &Com_GameProfileInfoFor( gameProfile_t profile ) {
 	if ( profile < 0 || profile >= GAMEPROFILE_COUNT ) {
 		profile = GAMEPROFILE_DOOM3;
@@ -84,10 +104,20 @@ const gameProfileInfo_t &Com_GameProfileInfoFor( gameProfile_t profile ) {
 	return gameProfiles[ profile ];
 }
 
+/*
+====================
+Com_GameProfileInfo
+====================
+*/
 const gameProfileInfo_t &Com_GameProfileInfo( void ) {
 	return Com_GameProfileInfoFor( Com_GameProfile() );
 }
 
+/*
+====================
+Com_GameBaseDir
+====================
+*/
 const char *Com_GameBaseDir( void ) {
 	return Com_GameProfileInfo().baseGameDir;
 }
@@ -100,7 +130,13 @@ const char *Com_GameBaseDir( void ) {
 ===============================================================================
 */
 
-// Case-insensitive lookup of one entry in a folder, so it works the same on case sensitive systems.
+/*
+====================
+HasEntry
+
+	Case-insensitive lookup of one entry in a folder, so it works the same on case sensitive systems.
+====================
+*/
 static bool HasEntry( const idStr &dir, const char *name, bool wantDir ) {
 	idStrList list;
 	if ( Sys_ListFiles( dir.c_str(), wantDir ? "/" : "", list ) < 0 ) {
@@ -114,11 +150,21 @@ static bool HasEntry( const idStr &dir, const char *name, bool wantDir ) {
 	return false;
 }
 
+/*
+====================
+HasAnyPk4
+====================
+*/
 static bool HasAnyPk4( const idStr &dir ) {
 	idStrList list;
 	return Sys_ListFiles( dir.c_str(), ".pk4", list ) > 0;
 }
 
+/*
+====================
+Join
+====================
+*/
 static idStr Join( const char *a, const char *b ) {
 	idStr s = a;
 	s.BackSlashesToSlashes();
@@ -129,6 +175,11 @@ static idStr Join( const char *a, const char *b ) {
 	return s;
 }
 
+/*
+====================
+IsPreyInstall
+====================
+*/
 static bool IsPreyInstall( const idStr &root ) {
 	// Prey's data folder looks like Doom 3's, so the game's own executables tell them apart.
 	static const char *preyFiles[] = { "prey.exe", "preyded.exe", "prey.x86", "preyded.x86", "prey-linux-x86" };
@@ -143,6 +194,11 @@ static bool IsPreyInstall( const idStr &root ) {
 	return false;
 }
 
+/*
+====================
+Com_IsGameInstalledAt
+====================
+*/
 bool Com_IsGameInstalledAt( const char *installRoot, gameProfile_t profile ) {
 	if ( installRoot == NULL || installRoot[0] == '\0' ) {
 		return false;
@@ -161,6 +217,11 @@ bool Com_IsGameInstalledAt( const char *installRoot, gameProfile_t profile ) {
 	}
 }
 
+/*
+====================
+Com_DetectGameProfile
+====================
+*/
 gameProfile_t Com_DetectGameProfile( const char *installRoot ) {
 	static const gameProfile_t order[] = { GAMEPROFILE_QUAKE4, GAMEPROFILE_PREY, GAMEPROFILE_DOOM3 };
 	for ( size_t i = 0; i < sizeof( order ) / sizeof( order[0] ); i++ ) {
@@ -188,6 +249,11 @@ typedef struct {
 // Filled during engine startup from the main thread only, read by the game library afterwards.
 static idList<engineExtension_t> engineExtensions;
 
+/*
+====================
+Com_RegisterEngineExtension
+====================
+*/
 void Com_RegisterEngineExtension( const char *name, int version, void *service ) {
 	for ( int i = 0; i < engineExtensions.Num(); i++ ) {
 		if ( engineExtensions[i].name.Icmp( name ) == 0 ) {
@@ -203,6 +269,11 @@ void Com_RegisterEngineExtension( const char *name, int version, void *service )
 	engineExtensions.Append( ext );
 }
 
+/*
+====================
+Com_GetEngineExtension
+====================
+*/
 void *Com_GetEngineExtension( const char *name, int version ) {
 	if ( name == NULL ) {
 		return NULL;

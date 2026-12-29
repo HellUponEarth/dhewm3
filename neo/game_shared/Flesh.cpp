@@ -59,6 +59,11 @@ static const int	SWING_TIME = 5000;			// ms that dangling flesh swings at most a
 CLASS_DECLARATION( idEntity, idTornFlesh )
 END_CLASS
 
+/*
+====================
+idTornFlesh::idTornFlesh
+====================
+*/
 idTornFlesh::idTornFlesh( void ) {
 	memset( &soft, 0, sizeof( soft ) );
 	memset( faces, 0, sizeof( faces ) );
@@ -101,6 +106,11 @@ idTornFlesh::idTornFlesh( void ) {
 	joints = NULL;
 }
 
+/*
+====================
+idTornFlesh::~idTornFlesh
+====================
+*/
 idTornFlesh::~idTornFlesh( void ) {
 	// the renderer lets go of the model first; without joints it is not ours but the monster's
 	FreeModelDef();
@@ -113,6 +123,11 @@ idTornFlesh::~idTornFlesh( void ) {
 	renderEntity.numJoints = 0;
 }
 
+/*
+====================
+idTornFlesh::Save
+====================
+*/
 void idTornFlesh::Save( idSaveGame *savefile ) const {
 	savefile->Write( &soft, sizeof( soft ) );
 	savefile->Write( points, sizeof( points ) );
@@ -132,6 +147,11 @@ void idTornFlesh::Save( idSaveGame *savefile ) const {
 	savefile->WriteVec3( groundOrigin );
 }
 
+/*
+====================
+idTornFlesh::Restore
+====================
+*/
 void idTornFlesh::Restore( idRestoreGame *savefile ) {
 	savefile->Read( &soft, sizeof( soft ) );
 	savefile->Read( points, sizeof( points ) );
@@ -182,6 +202,11 @@ void idTornFlesh::Restore( idRestoreGame *savefile ) {
 	BecomeActive( TH_THINK );
 }
 
+/*
+====================
+idTornFlesh::SetPiece
+====================
+*/
 void idTornFlesh::SetPiece( idRenderModel *model ) {
 	const int numJoints = soft.NumJoints();
 	joints = (idJointMat *)Mem_Alloc16( numJoints * sizeof( joints[0] ) );
@@ -192,9 +217,9 @@ void idTornFlesh::SetPiece( idRenderModel *model ) {
 }
 
 /*
-=====================
+====================
 idTornFlesh::Create
-=====================
+====================
 */
 idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, const softBody_t &soft, const carveHole_t &hole,
 		const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force, bool burst, int kind ) {
@@ -272,11 +297,11 @@ idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, 
 }
 
 /*
-=====================
+====================
 idTornFlesh::Homes
 
-false when the piece has nothing to hang on any more.
-=====================
+	false when the piece has nothing to hang on any more.
+====================
 */
 bool idTornFlesh::Homes( idVec3 &out ) {
 	idEntity *ent = body.GetEntity();
@@ -308,6 +333,11 @@ bool idTornFlesh::Homes( idVec3 &out ) {
 	return before == vec3_origin || ( homes[0] - before ).LengthSqr() < Square( 80.0f );
 }
 
+/*
+====================
+idTornFlesh::CellCenter
+====================
+*/
 idVec3 idTornFlesh::CellCenter( int cell ) const {
 	idVec3 center( 0.0f, 0.0f, 0.0f );
 	for ( int i = 0; i < SOFT_CELL_JOINTS; i++ ) {
@@ -316,6 +346,11 @@ idVec3 idTornFlesh::CellCenter( int cell ) const {
 	return center * ( 1.0f / SOFT_CELL_JOINTS );
 }
 
+/*
+====================
+idTornFlesh::Center
+====================
+*/
 idVec3 idTornFlesh::Center( void ) const {
 	idVec3 center( 0.0f, 0.0f, 0.0f );
 	int num = 0;
@@ -328,6 +363,11 @@ idVec3 idTornFlesh::Center( void ) const {
 	return center * ( 1.0f / Max( num, 1 ) );
 }
 
+/*
+====================
+idTornFlesh::StrandEnd
+====================
+*/
 idVec3 idTornFlesh::StrandEnd( int cell, bool home ) const {
 	idVec3 end( 0.0f, 0.0f, 0.0f );
 	for ( int i = 0; i < SOFT_CELL_JOINTS; i++ ) {
@@ -336,6 +376,11 @@ idVec3 idTornFlesh::StrandEnd( int cell, bool home ) const {
 	return end;
 }
 
+/*
+====================
+idTornFlesh::Holding
+====================
+*/
 int idTornFlesh::Holding( void ) const {
 	int num = 0;
 	for ( int c = 0; c < soft.NumCells(); c++ ) {
@@ -345,11 +390,11 @@ int idTornFlesh::Holding( void ) const {
 }
 
 /*
-=====================
+====================
 idTornFlesh::Clusters
 
-Which corners are still one: those that a chain of whole faces holds together.
-=====================
+	Which corners are still one: those that a chain of whole faces holds together.
+====================
 */
 void idTornFlesh::Clusters( void ) {
 	for ( int i = 0; i < MAX_PARTICLES; i++ ) {
@@ -374,7 +419,13 @@ void idTornFlesh::Clusters( void ) {
 	}
 }
 
-// corners that are one share the average
+/*
+====================
+idTornFlesh::Weld
+
+	corners that are one share the average
+====================
+*/
 void idTornFlesh::Weld( idVec3 *values ) const {
 	idVec3 sum[MAX_PARTICLES];
 	int count[MAX_PARTICLES];
@@ -394,6 +445,11 @@ void idTornFlesh::Weld( idVec3 *values ) const {
 	}
 }
 
+/*
+====================
+idTornFlesh::Snap
+====================
+*/
 void idTornFlesh::Snap( int s ) {
 	strand_t &strand = strands[s];
 	if ( !strand.holds ) {
@@ -408,14 +464,19 @@ void idTornFlesh::Snap( int s ) {
 	strand.local = back * cells[s].Transpose();
 }
 
+/*
+====================
+HangLength
+====================
+*/
 static float HangLength( const softBody_t &soft ) {
 	return idMath::ClampFloat( 1.0f, 3.5f, soft.size * 0.45f );
 }
 
 /*
-=====================
+====================
 idTornFlesh::Dangle
-=====================
+====================
 */
 void idTornFlesh::Dangle( idAnimatedEntity *from, jointHandle_t onJoint, const idVec3 &at, const idVec3 &out, bool skin ) {
 	const renderEntity_t *re = from->GetRenderEntity();
@@ -458,7 +519,13 @@ void idTornFlesh::Dangle( idAnimatedEntity *from, jointHandle_t onJoint, const i
 	BecomeActive( TH_THINK );
 }
 
-// Where the strand holds on now. False when there is nothing left to hang on.
+/*
+====================
+idTornFlesh::Hook
+
+	Where the strand holds on now. False when there is nothing left to hang on.
+====================
+*/
 bool idTornFlesh::Hook( idVec3 &out ) {
 	idEntity *ent = body.GetEntity();
 	if ( !ent || ent->IsHidden() || !ent->IsType( idAnimatedEntity::Type ) ) {
@@ -483,6 +550,11 @@ bool idTornFlesh::Hook( idVec3 &out ) {
 	return true;
 }
 
+/*
+====================
+idTornFlesh::LetGo
+====================
+*/
 void idTornFlesh::LetGo( void ) {
 	Snap( hangCell );
 	body = NULL;
@@ -492,16 +564,21 @@ void idTornFlesh::LetGo( void ) {
 	ground = NULL;
 }
 
+/*
+====================
+idTornFlesh::IsNear
+====================
+*/
 bool idTornFlesh::IsNear( const idVec3 &point ) const {
 	return ( point - Center() ).LengthSqr() < Square( soft.size * 1.8f );
 }
 
 /*
-=====================
+====================
 idTornFlesh::Shake
 
-A hit on flesh that hangs loose
-=====================
+	A hit on flesh that hangs loose
+====================
 */
 void idTornFlesh::Shake( const idVec3 &dir ) {
 	stillFrames = 0;
@@ -514,9 +591,9 @@ void idTornFlesh::Shake( const idVec3 &dir ) {
 }
 
 /*
-=====================
+====================
 idTornFlesh::Rip
-=====================
+====================
 */
 void idTornFlesh::Rip( const idVec3 &dir, float force, bool burst ) {
 	idVec3 out;
@@ -576,11 +653,11 @@ void idTornFlesh::Rip( const idVec3 &dir, float force, bool burst ) {
 }
 
 /*
-=====================
+====================
 idTornFlesh::Collide
 
-Wet flesh sticks more than it slides.
-=====================
+	Wet flesh sticks more than it slides.
+====================
 */
 void idTornFlesh::Collide( const idVec3 &from, idVec3 &to ) {
 	idBounds box( vec3_origin );
@@ -606,7 +683,13 @@ void idTornFlesh::Collide( const idVec3 &from, idVec3 &to ) {
 	}
 }
 
-// from the middle of one side of the cell to the middle of the other, as it is now
+/*
+====================
+idTornFlesh::CellAxes
+
+	from the middle of one side of the cell to the middle of the other, as it is now
+====================
+*/
 void idTornFlesh::CellAxes( int cell, idVec3 axes[3] ) const {
 	for ( int d = 0; d < 3; d++ ) {
 		axes[d].Zero();
@@ -618,8 +701,14 @@ void idTornFlesh::CellAxes( int cell, idVec3 axes[3] ) const {
 	}
 }
 
-// Makes three axes square to each other, each giving way as much as the others, and one unit long. Flat or inverted
-// cells get a valid turn too, so that they unfold again.
+/*
+====================
+SquareAxes
+
+	Makes three axes square to each other, each giving way as much as the others, and one unit long. Flat or inverted
+	cells get a valid turn too, so that they unfold again.
+====================
+*/
 static void SquareAxes( idVec3 axes[3], float mirror ) {
 	for ( int d = 0; d < 3; d++ ) {
 		if ( axes[d].Normalize() < 1e-4f ) {
@@ -655,11 +744,11 @@ static void SquareAxes( idVec3 axes[3], float mirror ) {
 }
 
 /*
-=====================
+====================
 idTornFlesh::Simulate
 
-Position based dynamics: move everything, then put it right again as well as flesh of this softness does.
-=====================
+	Position based dynamics: move everything, then put it right again as well as flesh of this softness does.
+====================
 */
 void idTornFlesh::Simulate( const idVec3 &out ) {
 	const float dt = MS2SEC( idMath::ClampInt( 4, 34, gameLocal.time - gameLocal.previousTime ) );
@@ -829,9 +918,9 @@ void idTornFlesh::Simulate( const idVec3 &out ) {
 }
 
 /*
-=====================
+====================
 idTornFlesh::Pose
-=====================
+====================
 */
 void idTornFlesh::Pose( const idVec3 &out ) {
 	const int numCells = soft.NumCells();
@@ -930,9 +1019,9 @@ void idTornFlesh::Pose( const idVec3 &out ) {
 }
 
 /*
-=====================
+====================
 idTornFlesh::Think
-=====================
+====================
 */
 void idTornFlesh::Think( void ) {
 	if ( ( thinkFlags & TH_THINK ) && joints ) {

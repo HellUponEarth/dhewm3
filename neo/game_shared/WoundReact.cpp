@@ -48,11 +48,11 @@ static const float	STANCE			= 0.6f;		// share of an arm's cycle in which the han
 static const float	LIMP_START		= 0.12f;	// share of the full health in one leg
 
 /*
-================
+====================
 Between
 
-The rotation that takes one direction to the other the short way, or a part of it. Row vectors: v * Between( a, b ) = b.
-================
+	The rotation that takes one direction to the other the short way, or a part of it. Row vectors: v * Between( a, b ) = b.
+====================
 */
 static idMat3 Between( const idVec3 &from, const idVec3 &to, float part = 1.0f ) {
 	idVec3 a = from, b = to;
@@ -72,28 +72,49 @@ static idMat3 Between( const idVec3 &from, const idVec3 &to, float part = 1.0f )
 	return mat;
 }
 
+/*
+====================
+Smooth
+====================
+*/
 static float Smooth( float x ) {
 	x = idMath::ClampFloat( 0.0f, 1.0f, x );
 	return x * x * ( 3.0f - 2.0f * x );
 }
 
+/*
+====================
+Frac
+====================
+*/
 static float Frac( float x ) {
 	return x - idMath::Floor( x );
 }
 
+/*
+====================
+Mix
+====================
+*/
 static idVec3 Mix( const idVec3 &a, const idVec3 &b, float part ) {
 	return a + ( b - a ) * part;
 }
 
-// moves value towards goal, at most by step
+/*
+====================
+Approach
+
+	moves value towards goal, at most by step
+====================
+*/
 static void Approach( float &value, float goal, float step ) {
 	value += idMath::ClampFloat( -step, step, goal - value );
 }
 
 /*
-================
+====================
 idWoundReact::idWoundReact
-================
+====================
 */
 idWoundReact::idWoundReact( void ) {
 	memset( this, 0, sizeof( *this ) );
@@ -106,7 +127,13 @@ idWoundReact::idWoundReact( void ) {
 	hitTime = -1;
 }
 
-// the names id's animators used for the same joint
+/*
+====================
+idWoundReact::FindJoint
+
+	the names id's animators used for the same joint
+====================
+*/
 jointHandle_t idWoundReact::FindJoint( const idAnimator &animator, const char *side, const char *names ) {
 	idLexer src( names, strlen( names ), "joints", LEXFL_NOERRORS | LEXFL_ALLOWPATHNAMES );
 	idToken token;
@@ -120,9 +147,9 @@ jointHandle_t idWoundReact::FindJoint( const idAnimator &animator, const char *s
 }
 
 /*
-================
+====================
 idWoundReact::Init
-================
+====================
 */
 void idWoundReact::Init( idAI *ai ) {
 	*this = idWoundReact();
@@ -164,9 +191,9 @@ void idWoundReact::Init( idAI *ai ) {
 }
 
 /*
-================
+====================
 idWoundReact::Below
-================
+====================
 */
 bool idWoundReact::Below( jointHandle_t joint, jointHandle_t ancestor ) const {
 	if ( joint < 0 || ancestor == INVALID_JOINT ) {
@@ -185,9 +212,9 @@ bool idWoundReact::Below( jointHandle_t joint, jointHandle_t ancestor ) const {
 }
 
 /*
-================
+====================
 idWoundReact::HasArm
-================
+====================
 */
 bool idWoundReact::HasArm( int side ) const {
 	return arms[side].Found() && !tearManager.IsCutOff( owner, arms[side].upper ) && !tearManager.IsCutOff( owner, arms[side].lower ) &&
@@ -195,11 +222,11 @@ bool idWoundReact::HasArm( int side ) const {
 }
 
 /*
-================
+====================
 idWoundReact::Busy
 
-A hand that carries a gun or a chainsaw doesn't let go of it.
-================
+	A hand that carries a gun or a chainsaw doesn't let go of it.
+====================
 */
 bool idWoundReact::Busy( int side ) const {
 	for ( idEntity *bound = owner->GetNextTeamEntity(); bound != NULL; bound = bound->GetNextTeamEntity() ) {
@@ -212,9 +239,9 @@ bool idWoundReact::Busy( int side ) const {
 }
 
 /*
-================
+====================
 idWoundReact::Attacking
-================
+====================
 */
 bool idWoundReact::Attacking( void ) const {
 	const idAnimBlend *anim = owner->animator.CurrentAnim( ANIMCHANNEL_TORSO );
@@ -227,29 +254,29 @@ bool idWoundReact::Attacking( void ) const {
 }
 
 /*
-================
+====================
 idWoundReact::FullHealth
-================
+====================
 */
 float idWoundReact::FullHealth( void ) const {
 	return Max( owner->spawnArgs.GetInt( "health", "100" ), 1 );
 }
 
 /*
-================
+====================
 idWoundReact::Joint
 
-In model space, with everything that turns joints right now.
-================
+	In model space, with everything that turns joints right now.
+====================
 */
 void idWoundReact::Joint( jointHandle_t joint, idVec3 &origin, idMat3 &axis ) const {
 	owner->animator.GetJointTransform( joint, gameLocal.time, origin, axis );
 }
 
 /*
-================
+====================
 idWoundReact::Hit
-================
+====================
 */
 void idWoundReact::Hit( const idVec3 &dir, int damage, int location ) {
 	if ( !enabled || !g_woundReact.GetBool() || damage <= 0 ) {
@@ -273,9 +300,9 @@ void idWoundReact::Hit( const idVec3 &dir, int damage, int location ) {
 }
 
 /*
-================
+====================
 idWoundReact::WoundAt
-================
+====================
 */
 void idWoundReact::WoundAt( jointHandle_t joint, const idVec3 &localOrigin ) {
 	if ( hitTime != gameLocal.time || owner->health <= 0 ) {
@@ -287,9 +314,9 @@ void idWoundReact::WoundAt( jointHandle_t joint, const idVec3 &localOrigin ) {
 }
 
 /*
-================
+====================
 idWoundReact::GutsOut
-================
+====================
 */
 void idWoundReact::GutsOut( jointHandle_t joint ) {
 	if ( !enabled || !g_woundReact.GetBool() || owner->health <= 0 ) {
@@ -307,11 +334,11 @@ void idWoundReact::GutsOut( jointHandle_t joint ) {
 }
 
 /*
-================
+====================
 idWoundReact::Hold
 
-Finds a hand for that spot: never the one on the arm that is hurt, and not one that can't get there.
-================
+	Finds a hand for that spot: never the one on the arm that is hurt, and not one that can't get there.
+====================
 */
 void idWoundReact::Hold( jointHandle_t joint, const idVec3 &localOrigin, int what, int msec, int notSide ) {
 	idVec3 spot, origin, elbow, hand;
@@ -348,9 +375,9 @@ void idWoundReact::Hold( jointHandle_t joint, const idVec3 &localOrigin, int wha
 }
 
 /*
-================
+====================
 idWoundReact::PartLost
-================
+====================
 */
 void idWoundReact::PartLost( jointHandle_t joint, const idVec3 &dir ) {
 	if ( !enabled || !g_woundReact.GetBool() || owner->health <= 0 ) {
@@ -379,9 +406,9 @@ void idWoundReact::PartLost( jointHandle_t joint, const idVec3 &dir ) {
 }
 
 /*
-================
+====================
 idWoundReact::SurvivesLoss
-================
+====================
 */
 bool idWoundReact::SurvivesLoss( jointHandle_t joint ) {
 	if ( !enabled || owner->health <= 0 ) {
@@ -396,9 +423,9 @@ bool idWoundReact::SurvivesLoss( jointHandle_t joint ) {
 }
 
 /*
-================
+====================
 idWoundReact::SurvivesCut
-================
+====================
 */
 bool idWoundReact::SurvivesCut( const byte *lost ) {
 	if ( !enabled || !g_woundReact.GetBool() || !g_crawl.GetBool() || owner->health <= 0 || owner->num_cinematics ||
@@ -430,9 +457,9 @@ bool idWoundReact::SurvivesCut( const byte *lost ) {
 }
 
 /*
-================
+====================
 idWoundReact::CantThrow
-================
+====================
 */
 bool idWoundReact::CantThrow( const idAnim *anim ) const {
 	const frameCommand_t *command;
@@ -444,18 +471,18 @@ bool idWoundReact::CantThrow( const idAnim *anim ) const {
 }
 
 /*
-================
+====================
 idWoundReact::Belly
-================
+====================
 */
 jointHandle_t idWoundReact::Belly( const byte *lost ) const {
 	return lost[legs[LEFT].lower] && lost[legs[RIGHT].lower] ? root : INVALID_JOINT;
 }
 
 /*
-================
+====================
 idWoundReact::StartCrawl
-================
+====================
 */
 void idWoundReact::StartCrawl( bool atOnce ) {
 	if ( crawling ) {
@@ -502,12 +529,12 @@ void idWoundReact::StartCrawl( bool atOnce ) {
 }
 
 /*
-================
+====================
 idWoundReact::Move
 
-The animations still walk or run. On the ground the direction stays and the speed comes from the arms: it surges
-when a hand pulls, and the arms only move on with the distance ( phase ), so the hands don't slide.
-================
+	The animations still walk or run. On the ground the direction stays and the speed comes from the arms: it surges
+	when a hand pulls, and the arms only move on with the distance ( phase ), so the hands don't slide.
+====================
 */
 void idWoundReact::Move( idVec3 &delta ) {
 	const float dt = MS2SEC( gameLocal.msec );
@@ -555,9 +582,9 @@ void idWoundReact::Move( idVec3 &delta ) {
 }
 
 /*
-================
+====================
 idWoundReact::Update
-================
+====================
 */
 void idWoundReact::Update( void ) {
 	if ( !crawling && !hands[LEFT].holds && !hands[RIGHT].holds && !hands[LEFT].posed && !hands[RIGHT].posed ) {
@@ -583,9 +610,9 @@ void idWoundReact::Update( void ) {
 }
 
 /*
-================
+====================
 idWoundReact::Clear
-================
+====================
 */
 void idWoundReact::Clear( void ) {
 	if ( !crawling && !hands[LEFT].posed && !hands[RIGHT].posed && !hands[LEFT].holds && !hands[RIGHT].holds ) {
@@ -617,12 +644,12 @@ void idWoundReact::Clear( void ) {
 }
 
 /*
-================
+====================
 idWoundReact::Turn
 
-Every change of a joint makes the animator build the whole skeleton again for the next one who asks. So the limbs are
-all worked out first, and set together by SetTurns().
-================
+	Every change of a joint makes the animator build the whole skeleton again for the next one who asks. So the limbs are
+	all worked out first, and set together by SetTurns().
+====================
 */
 void idWoundReact::Turn( jointHandle_t joint, const idMat3 &axis ) {
 	turns[numTurns].joint = joint;
@@ -630,6 +657,11 @@ void idWoundReact::Turn( jointHandle_t joint, const idMat3 &axis ) {
 	numTurns++;
 }
 
+/*
+====================
+idWoundReact::SetTurns
+====================
+*/
 void idWoundReact::SetTurns( void ) {
 	for ( int i = 0; i < numTurns; i++ ) {
 		owner->animator.SetJointAxis( turns[i].joint, JOINTMOD_WORLD_OVERRIDE, turns[i].axis );
@@ -638,11 +670,11 @@ void idWoundReact::SetTurns( void ) {
 }
 
 /*
-================
+====================
 Elbow
 
-Where the middle joint of a limb goes when its end is at this place, bent towards the pole.
-================
+	Where the middle joint of a limb goes when its end is at this place, bent towards the pole.
+====================
 */
 static idVec3 Elbow( const idVec3 &shoulder, const idVec3 &end, const idVec3 &pole, float len0, float len1 ) {
 	idVec3 way = end - shoulder;
@@ -654,12 +686,12 @@ static idVec3 Elbow( const idVec3 &shoulder, const idVec3 &end, const idVec3 &po
 }
 
 /*
-================
+====================
 idWoundReact::Reach
 
-Two bones, one bend: puts the end of the limb at target. pole: where the elbow points. Only turns the two joints from
-where the animation has them, so that skin, bracers and hands keep their twist.
-================
+	Two bones, one bend: puts the end of the limb at target. pole: where the elbow points. Only turns the two joints from
+	where the animation has them, so that skin, bracers and hands keep their twist.
+====================
 */
 void idWoundReact::Reach( const limb_t &limb, const idVec3 &wanted, const idVec3 &pole, float weight ) {
 	idVec3 shoulder, elbow, hand;
@@ -697,9 +729,9 @@ void idWoundReact::Reach( const limb_t &limb, const idVec3 &wanted, const idVec3
 }
 
 /*
-================
+====================
 idWoundReact::PoseHands
-================
+====================
 */
 void idWoundReact::PoseHands( float dt ) {
 	const bool attacking = Attacking();
@@ -769,12 +801,12 @@ void idWoundReact::PoseHands( float dt ) {
 }
 
 /*
-================
+====================
 idWoundReact::LookRotation
 
-A joint only holds one modifier. The chest and the neck are bent back on the ground, on top of what already turned
-them: looking at the player, and flinching.
-================
+	A joint only holds one modifier. The chest and the neck are bent back on the ground, on top of what already turned
+	them: looking at the player, and flinching.
+====================
 */
 idMat3 idWoundReact::LookRotation( jointHandle_t joint ) const {
 	idMat3 mat = mat3_identity;
@@ -790,11 +822,11 @@ idMat3 idWoundReact::LookRotation( jointHandle_t joint ) const {
 }
 
 /*
-================
+====================
 idWoundReact::PoseLeg
 
-What is left of the legs drags behind.
-================
+	What is left of the legs drags behind.
+====================
 */
 void idWoundReact::PoseLeg( int side, float weight ) {
 	const limb_t &leg = legs[side];
@@ -816,9 +848,9 @@ void idWoundReact::PoseLeg( int side, float weight ) {
 }
 
 /*
-================
+====================
 idWoundReact::PoseCrawl
-================
+====================
 */
 void idWoundReact::PoseCrawl( float dt ) {
 	idAnimator &animator = owner->animator;

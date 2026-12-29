@@ -71,6 +71,11 @@ typedef struct {
 
 static vkLevelDecals_t vkld;
 
+/*
+====================
+VK_LevelDecalShader
+====================
+*/
 static nvrhi::ShaderHandle VK_LevelDecalShader( const char *name, nvrhi::ShaderType type ) {
 	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
 	if ( !bin ) {
@@ -80,6 +85,11 @@ static nvrhi::ShaderHandle VK_LevelDecalShader( const char *name, nvrhi::ShaderT
 	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
 }
 
+/*
+====================
+VK_LevelDecals_Init
+====================
+*/
 void VK_LevelDecals_Init( void ) {
 	vkld.initialized = false;
 	if ( !VK_Material_Layout() ) {
@@ -112,10 +122,20 @@ void VK_LevelDecals_Init( void ) {
 	}
 }
 
+/*
+====================
+VK_LevelDecals_Shutdown
+====================
+*/
 void VK_LevelDecals_Shutdown( void ) {
 	vkld = vkLevelDecals_t();
 }
 
+/*
+====================
+VK_LevelDecalTargets
+====================
+*/
 static bool VK_LevelDecalTargets( void ) {
 	if ( vkld.ids && (int)vkld.ids->getDesc().width == vkr.width && (int)vkld.ids->getDesc().height == vkr.height ) {
 		return true;
@@ -155,6 +175,11 @@ static bool VK_LevelDecalTargets( void ) {
 	return vkld.set != nullptr;
 }
 
+/*
+====================
+VK_LevelDecalPass
+====================
+*/
 static void VK_LevelDecalPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkld.tableBuffer, &vkld.table, offsetof( vkLevelDecalTable_t, decals ) + ( 1 + vkld.draws.size() ) * sizeof( vkLevelDecal_t ) );
 	cmd->clearTextureUInt( vkld.ids, nvrhi::AllSubresources, 0 );
@@ -193,6 +218,11 @@ static void VK_LevelDecalPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( ( vkld.renderWidth + 7 ) / 8, ( vkld.renderHeight + 7 ) / 8 );
 }
 
+/*
+====================
+VK_LevelDecalVisible
+====================
+*/
 static bool VK_LevelDecalVisible( const viewDef_t *view, const idBounds &bounds ) {
 	for ( int i = 0; i < 5; i++ ) {
 		if ( bounds.PlaneSide( view->frustum[i] ) == PLANESIDE_FRONT ) {
@@ -202,7 +232,13 @@ static bool VK_LevelDecalVisible( const viewDef_t *view, const idBounds &bounds 
 	return true;
 }
 
-// the same run of triangles goes on, or a new one starts
+/*
+====================
+VK_AddDecalRun
+
+	the same run of triangles goes on, or a new one starts
+====================
+*/
 static void VK_AddDecalRun( std::vector<vkDecalDraw_t> &draws, uint32_t instance, uint32_t firstIndex, uint32_t numIndexes ) {
 	if ( !draws.empty() && draws.back().instance == instance && draws.back().firstIndex + draws.back().numIndexes == firstIndex ) {
 		draws.back().numIndexes += numIndexes;
@@ -216,8 +252,8 @@ static void VK_AddDecalRun( std::vector<vkDecalDraw_t> &draws, uint32_t instance
 ====================
 VK_LevelDecals_AddPass
 
-Takes the pieces that get a number out of the stacked decals, which are the first numStacked of the list, and the ones that are
-out of view.
+	Takes the pieces that get a number out of the stacked decals, which are the first numStacked of the list, and the ones that are
+	out of view.
 ====================
 */
 void VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked ) {

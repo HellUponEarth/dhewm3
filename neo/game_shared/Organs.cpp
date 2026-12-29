@@ -77,6 +77,11 @@ static const float	LIE_AROUND = 60.0f;				// seconds, when bodies don't stay eit
 CLASS_DECLARATION( idAnimatedEntity, idOrgan )
 END_CLASS
 
+/*
+====================
+idOrgan::idOrgan
+====================
+*/
 idOrgan::idOrgan( void ) {
 	type = 0;
 	numLump = numPoints = 0;
@@ -96,6 +101,11 @@ idOrgan::idOrgan( void ) {
 	stillFrames = 0;
 }
 
+/*
+====================
+idOrgan::Save
+====================
+*/
 void idOrgan::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( type );
 	savefile->WriteInt( numPoints );
@@ -116,6 +126,11 @@ void idOrgan::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( nextBeat );
 }
 
+/*
+====================
+idOrgan::Restore
+====================
+*/
 void idOrgan::Restore( idRestoreGame *savefile ) {
 	int num;
 	savefile->ReadInt( type );
@@ -151,11 +166,21 @@ void idOrgan::Restore( idRestoreGame *savefile ) {
 	BecomeActive( TH_THINK );
 }
 
+/*
+====================
+OrganDef
+====================
+*/
 static const idDict *OrganDef( int type ) {
 	const idDict *def = gameLocal.FindEntityDefDict( va( "d3remaster_organ_%s", organTypes[type].name ), false );
 	return def && def->GetString( "model" )[0] ? def : NULL;
 }
 
+/*
+====================
+OrganModel
+====================
+*/
 static const idDeclModelDef *OrganModel( const idDict *def ) {
 	const idDeclModelDef *modelDef = static_cast<const idDeclModelDef *>( declManager->FindType( DECL_MODELDEF, def->GetString( "model" ), false ) );
 	if ( !modelDef || !modelDef->ModelHandle() ) {
@@ -165,6 +190,11 @@ static const idDeclModelDef *OrganModel( const idDict *def ) {
 	return modelDef;
 }
 
+/*
+====================
+idOrgan::Test
+====================
+*/
 void idOrgan::Test( const idVec3 &eye, const idMat3 &view, const char *name ) {
 	int thrown = 0;
 	for ( int i = 0; i < NUM_ORGANS; i++ ) {
@@ -185,6 +215,11 @@ void idOrgan::Test( const idVec3 &eye, const idMat3 &view, const char *name ) {
 	MakeRoom();
 }
 
+/*
+====================
+idOrgan::Precache
+====================
+*/
 void idOrgan::Precache( void ) {
 	if ( !g_organs.GetBool() || gameLocal.isMultiplayer ) {
 		return;
@@ -199,11 +234,11 @@ void idOrgan::Precache( void ) {
 }
 
 /*
-=====================
+====================
 idOrgan::LoadShape
 
-The rest pose comes from the model, "points" of the def is <lump> <vessel> <radius> ...
-=====================
+	The rest pose comes from the model, "points" of the def is <lump> <vessel> <radius> ...
+====================
 */
 bool idOrgan::LoadShape( void ) {
 	const idDict *def = OrganDef( type );
@@ -235,9 +270,9 @@ bool idOrgan::LoadShape( void ) {
 }
 
 /*
-=====================
+====================
 idOrgan::TornOpen
-=====================
+====================
 */
 void idOrgan::TornOpen( idAnimatedEntity *body, jointHandle_t joint, place_t place, const idVec3 &point, const idVec3 &dir, float holeRadius ) {
 	if ( !g_organs.GetBool() || gameLocal.isMultiplayer || !body || body->IsHidden() || !body->spawnArgs.GetBool( "organs", "1" ) ||
@@ -304,6 +339,11 @@ void idOrgan::TornOpen( idAnimatedEntity *body, jointHandle_t joint, place_t pla
 	MakeRoom();
 }
 
+/*
+====================
+idOrgan::Divide
+====================
+*/
 void idOrgan::Divide( idAnimatedEntity *body, idAnimatedEntity *part, place_t place ) {
 	int bodyOut = body->spawnArgs.GetInt( OUT_KEY );
 	int partOut = bodyOut;
@@ -320,6 +360,11 @@ void idOrgan::Divide( idAnimatedEntity *body, idAnimatedEntity *part, place_t pl
 	part->spawnArgs.SetInt( OUT_KEY, partOut );
 }
 
+/*
+====================
+idOrgan::MakeRoom
+====================
+*/
 void idOrgan::MakeRoom( void ) {
 	for ( ;; ) {
 		int count = 0;
@@ -342,9 +387,9 @@ void idOrgan::MakeRoom( void ) {
 }
 
 /*
-=====================
+====================
 idOrgan::Throw
-=====================
+====================
 */
 idOrgan *idOrgan::Throw( int type, idAnimatedEntity *body, jointHandle_t joint, const idVec3 &wound, const idVec3 &velocity, float scale ) {
 	const idDict *def = OrganDef( type );
@@ -416,11 +461,11 @@ idOrgan *idOrgan::Throw( int type, idAnimatedEntity *body, jointHandle_t joint, 
 }
 
 /*
-=====================
+====================
 idOrgan::Wound
 
-Where the wound is now; false when nothing holds the vessel any more.
-=====================
+	Where the wound is now; false when nothing holds the vessel any more.
+====================
 */
 bool idOrgan::Wound( idVec3 &wound ) {
 	idEntity *ent = body.GetEntity();
@@ -442,7 +487,13 @@ bool idOrgan::Wound( idVec3 &wound ) {
 	return ( wound - points[numLump] ).LengthSqr() < Square( length * STRETCH_RIP + 4.0f );
 }
 
-// with one slide along what it hits, and less of it than a dry thing: it sticks
+/*
+====================
+idOrgan::Collide
+
+	with one slide along what it hits, and less of it than a dry thing: it sticks
+====================
+*/
 void idOrgan::Collide( int point, const idVec3 &from ) {
 	idVec3 &to = points[point];
 	idBounds box( vec3_origin );
@@ -466,7 +517,13 @@ void idOrgan::Collide( int point, const idVec3 &from ) {
 	}
 }
 
-// 1 = as big as it was in the body
+/*
+====================
+idOrgan::Size
+
+	1 = as big as it was in the body
+====================
+*/
 float idOrgan::Size( void ) const {
 	const int age = gameLocal.time - startTime;
 	float size = SQUEEZED + ( 1.0f - SQUEEZED ) * idMath::ClampFloat( 0.0f, 1.0f, ( float )age / SQUEEZE_TIME );
@@ -476,6 +533,11 @@ float idOrgan::Size( void ) const {
 	return size;
 }
 
+/*
+====================
+Rotate
+====================
+*/
 static void Rotate( idMat3 &axis, const idVec3 &around, float angle ) {
 	const float c = idMath::Cos( angle );
 	const float s = idMath::Sin( angle );
@@ -485,14 +547,14 @@ static void Rotate( idMat3 &axis, const idVec3 &around, float angle ) {
 }
 
 /*
-=====================
+====================
 idOrgan::KeepShape
 
-Finds the turn that fits the rest shape best onto where the points are now, and pulls them there. The turn of the
-last step is where the search starts, so one or two rounds are enough
-( M. Mueller et al., "A Robust Method to Extract the Rotational Part of Deformations", MIG 2016 ).
-The first point of the vessel belongs to the lump: that is how the two hold together.
-=====================
+	Finds the turn that fits the rest shape best onto where the points are now, and pulls them there. The turn of the
+	last step is where the search starts, so one or two rounds are enough
+	( M. Mueller et al., "A Robust Method to Extract the Rotational Part of Deformations", MIG 2016 ).
+	The first point of the vessel belongs to the lump: that is how the two hold together.
+====================
 */
 void idOrgan::KeepShape( float size, float stiffness ) {
 	const int num = numLump + 1;
@@ -533,9 +595,9 @@ void idOrgan::KeepShape( float size, float stiffness ) {
 }
 
 /*
-=====================
+====================
 idOrgan::Simulate
-=====================
+====================
 */
 void idOrgan::Simulate( bool held, const idVec3 &wound ) {
 	const float dt = MS2SEC( idMath::ClampInt( 4, 34, gameLocal.time - gameLocal.previousTime ) );
@@ -591,7 +653,13 @@ void idOrgan::Simulate( bool held, const idVec3 &wound ) {
 	stillFrames = !changes && fastest < Square( 0.12f ) ? stillFrames + 1 : 0;
 }
 
-// slower and weaker each time
+/*
+====================
+idOrgan::Beat
+
+	slower and weaker each time
+====================
+*/
 void idOrgan::Beat( void ) {
 	const int age = gameLocal.time - startTime;
 	if ( type != TYPE_HEART || age > BEAT_TIME || gameLocal.time < nextBeat ) {
@@ -606,11 +674,11 @@ void idOrgan::Beat( void ) {
 }
 
 /*
-=====================
+====================
 idOrgan::Pose
 
-The joints of the lump turn with it, those of the vessel point along it.
-=====================
+	The joints of the lump turn with it, those of the vessel point along it.
+====================
 */
 void idOrgan::Pose( void ) {
 	idBounds bounds;
@@ -648,9 +716,9 @@ void idOrgan::Pose( void ) {
 }
 
 /*
-=====================
+====================
 idOrgan::Think
-=====================
+====================
 */
 void idOrgan::Think( void ) {
 	if ( ( thinkFlags & TH_THINK ) && numPoints > 0 ) {
