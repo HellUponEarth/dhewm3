@@ -2428,15 +2428,51 @@ static void DrawAudioOptionsMenu()
 	}
 }
 
+// Code Modification - Gameplay Options: always run and toggle run do nothing in single player without
+// in_allowAlwaysRunInSP, so one tick sets both and the box shows what really happens in the game.
+static void DrawRunOption( idCVar& cvar, const char* label, const char* otherCVar, const char* desc )
+{
+	const bool allowed = cvarSystem->GetCVarBool( "in_allowAlwaysRunInSP" );
+	bool on = allowed && cvar.GetBool();
+	if ( ImGui::Checkbox( label, &on ) ) {
+		cvar.SetBool( on );
+		if ( on && !allowed ) {
+			// the other one may be left over from multiplayer: don't switch it on along the way
+			cvarSystem->SetCVarBool( otherCVar, false );
+			cvarSystem->SetCVarBool( "in_allowAlwaysRunInSP", true );
+		}
+	}
+	AddCVarOptionTooltips( cvar, desc );
+}
+// End of Code Modification - Gameplay Options
+
 static CVarOption gameOptions[] = {
 	CVarOption( "Movement and Weapons" ),
-	CVarOption( "in_alwaysRun", "Always Run (Multiplayer-only by default)", OT_BOOL ),
-	CVarOption( "in_allowAlwaysRunInSP", "Allow Always Run and Toggle Run in Singleplayer\n(Stamina is still limited!)", OT_BOOL ),
-	CVarOption( "in_toggleRun", "Toggle Run (Multiplayer-only by default)", OT_BOOL ),
+	// Code Modification - Gameplay Options
+	CVarOption( "in_alwaysRun", []( idCVar& cvar ) {
+		DrawRunOption( cvar, "Always Run", "in_toggleRun", "Run without holding the sprint key, hold it to walk" );
+	} ),
+	CVarOption( "in_toggleRun", []( idCVar& cvar ) {
+		DrawRunOption( cvar, "Toggle Run", "in_alwaysRun", "Press the sprint key once to run and once more to walk" );
+	} ),
+	CVarOption( "g_unlimitedSprint", "Unlimited Sprint", OT_BOOL ),
+	CVarOption( "g_runSpeedScale", "Run Speed (1 = original)", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "g_jumpScale", "Jump Height (1 = original)", OT_FLOAT, 0.5f, 3.0f ),
+	CVarOption( "g_fallDamage", "Fall Damage", OT_BOOL ),
+	// End of Code Modification - Gameplay Options
 	CVarOption( "in_toggleCrouch", "Toggle Crouch", OT_BOOL ),
 	CVarOption( "in_toggleZoom", "Toggle Zoom", OT_BOOL ),
 	CVarOption( "ui_autoReload", "Auto Weapon Reload", OT_BOOL ),
 	CVarOption( "ui_autoSwitch", "Auto Weapon Switch", OT_BOOL ),
+	// Code Modification - Gameplay Options
+	CVarOption( "Combat" ),
+	CVarOption( "g_playerDamageScale", "Your Weapon Damage (1 = original)", OT_FLOAT, 0.25f, 4.0f ),
+	CVarOption( "g_enemyDamageScale", "Enemy Damage (1 = original)", OT_FLOAT, 0.5f, 4.0f ),
+	CVarOption( "g_monsterHealthScale", "Monster Health (1 = original)", OT_FLOAT, 0.25f, 4.0f ),
+	CVarOption( "g_bossHealthScale", "Boss Health (1 = original)", OT_FLOAT, 0.5f, 4.0f ),
+	CVarOption( "g_healthRegen", "Health Regeneration (points per second, 0 = off)", OT_FLOAT, 0.0f, 10.0f ),
+	CVarOption( "g_unlimitedAmmo", "Unlimited Ammo (you still reload)", OT_BOOL ),
+	// End of Code Modification - Gameplay Options
 	CVarOption( "Visual" ),
 	CVarOption( "g_showHud", "Show HUD", OT_BOOL ),
 	CVarOption( "com_showFPS", []( idCVar& cvar ) {
@@ -2567,8 +2603,6 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_logHealBonus", "Health Restored per PDA or Video Found", OT_INT, 0.0f, 50.0f ),
 	CVarOption( "g_healthStationScale", "Health Station Charge (from the next level start)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_healthStationNeedsPDA", "Health Stations Need the Level's PDA", OT_BOOL ),
-	CVarOption( "g_enemyDamageScale", "Enemy Damage", OT_FLOAT, 0.5f, 4.0f ),
-	CVarOption( "g_bossHealthScale", "Boss Health", OT_FLOAT, 0.5f, 4.0f ),
 	// End of Code Modification - Remaster Exploration
 };
 

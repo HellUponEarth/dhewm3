@@ -949,7 +949,7 @@ void idAI::Spawn( void ) {
 	// End of Code Modification - Procedural Animation
 	woundReact.Init( this );	// Code Modification - Wound Reactions
 
-	idRemasterExplore::ScaleBossHealth( this );	// Code Modification - Remaster Exploration
+	idRemasterExplore::ScaleMonsterHealth( this );	// Code Modification - Remaster Exploration
 
 	AddComponents();	// Code Modification - Entity Component System
 }

@@ -63,7 +63,7 @@ public:
 	// false while the health station must stay offline (shows the player why)
 	static bool		HealthStationPowered( idPlayer *player );
 
-	static void		ScaleBossHealth( idAI *ai );
+	static void		ScaleMonsterHealth( idAI *ai );
 };
 // End of Code Modification - Remaster Exploration
 

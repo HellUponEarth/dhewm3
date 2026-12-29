@@ -79,6 +79,15 @@ static const originalValue_t originalValues[] = {
 	{ "g_logHealBonus", "0" },
 	{ "g_logMaxHealthBonus", "0" },
 	{ "g_aimAssist", "0" },
+	// always run is left out: it only saves holding the key, stamina still runs out
+	{ "g_unlimitedSprint", "0" },
+	{ "g_runSpeedScale", "1" },
+	{ "g_jumpScale", "1" },
+	{ "g_fallDamage", "1" },
+	{ "g_playerDamageScale", "1" },
+	{ "g_monsterHealthScale", "1" },
+	{ "g_healthRegen", "0" },
+	{ "g_unlimitedAmmo", "0" },
 	{ "g_physicsJolt", "0" },
 	{ "g_hitmarker", "0" },
 	// Code Modification - Scarier Visuals: failing lamps change what the player can see, flinching monsters where they get hit
