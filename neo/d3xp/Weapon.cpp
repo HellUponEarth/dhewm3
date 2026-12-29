@@ -71,7 +71,13 @@ static idCVar g_shotgunDamageScale( "g_shotgunDamageScale", "1", CVAR_GAME | CVA
 static idCVar g_shotgunSpreadScale( "g_shotgunSpreadScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"spread multiplier for shotgun pellets (1 = original, smaller = tighter)", 0.1f, 2.0f );
 
-// weapon_shotgun, and weapon_shotgun_double in Resurrection of Evil
+/*
+====================
+IsShotgunDef
+
+	weapon_shotgun, and weapon_shotgun_double in Resurrection of Evil
+====================
+*/
 static bool IsShotgunDef( const idDeclEntityDef *def ) {
 	return def && idStr::Icmpn( def->GetName(), "weapon_shotgun", 14 ) == 0;
 }
@@ -83,6 +89,11 @@ static bool IsShotgunDef( const idDeclEntityDef *def ) {
 static idCVar g_pistolDamageScale( "g_pistolDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"damage multiplier for the pistol (1 = original)", 0.1f, 5.0f );
 
+/*
+====================
+IsPistolDef
+====================
+*/
 static bool IsPistolDef( const idDeclEntityDef *def ) {
 	return def && idStr::Icmp( def->GetName(), "weapon_pistol" ) == 0;
 }
@@ -98,8 +109,14 @@ static idCVar g_flashlightLag( "g_flashlightLag", "1", CVAR_GAME | CVAR_ARCHIVE 
 static idCVar g_flashlightConeScale( "g_flashlightConeScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"width of the flashlight beam (1 = original, smaller = narrower); takes effect when the flashlight is (re)selected", 0.2f, 2.0f );
 
-// at least 1, so a weapon with a clip never becomes clipless. Multiplayer keeps the original sizes:
-// the clip count is sent in a few bits, and server and clients have to agree on it.
+/*
+====================
+ScaledClipValue
+
+	at least 1, so a weapon with a clip never becomes clipless. Multiplayer keeps the original sizes:
+	the clip count is sent in a few bits, and server and clients have to agree on it.
+====================
+*/
 static int ScaledClipValue( int value ) {
 	if ( value <= 0 || gameLocal.isMultiplayer || g_magazineScale.GetFloat() == 1.0f ) {
 		return value;
@@ -107,7 +124,13 @@ static int ScaledClipValue( int value ) {
 	return Max( 1, idMath::FtoiFast( value * g_magazineScale.GetFloat() + 0.5f ) );
 }
 
-// two shells or fewer are barrels, not a magazine: one shell less would leave the double barrel half loaded
+/*
+====================
+ScaledClipSize
+
+	two shells or fewer are barrels, not a magazine: one shell less would leave the double barrel half loaded
+====================
+*/
 static int ScaledClipSize( int value ) {
 	return value <= 2 ? value : ScaledClipValue( value );
 }

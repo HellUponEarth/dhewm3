@@ -228,15 +228,27 @@ static byte	mipBlendColors[16][4] = {
 	{0,0,255,128},
 };
 
-// Code Modification - Texture Streaming: every PC of today gets the Ultra preset, which turns compression off
-// (image_useCompression 0). Only compressed images can stream, and uncompressed ones need four to eight times the
-// video memory, so on cards where images start small (R_ImageStreaming_StartSmall) they are compressed anyway.
-// Images marked highquality stay uncompressed.
+// Code Modification - Texture Streaming
+/*
+====================
+UseCompression
+
+	Every PC of today gets the Ultra preset, which turns compression off
+	(image_useCompression 0). Only compressed images can stream, and uncompressed ones need four to eight times the
+	video memory, so on cards where images start small (R_ImageStreaming_StartSmall) they are compressed anyway.
+	Images marked highquality stay uncompressed.
+====================
+*/
 static int UseCompression( void ) {
 	const int use = globalImages->image_useCompression.GetInteger();
 	return use == 0 && R_ImageStreaming_StartSmall() ? 1 : use;
 }
 
+/*
+====================
+UseNormalCompression
+====================
+*/
 static int UseNormalCompression( void ) {
 	const int use = globalImages->image_useNormalCompression.GetInteger();
 	return use == 0 && R_ImageStreaming_StartSmall() ? 2 : use;
@@ -1566,6 +1578,11 @@ idCVar idImageManager::image_cacheKtx2( "image_cacheKtx2", "1", CVAR_RENDERER | 
 
 static const unsigned int IMAGE_CACHE_VERSION = 1;	// raise it when the encoder's results change
 
+/*
+====================
+ImageCacheWanted
+====================
+*/
 static bool ImageCacheWanted( const idImage *image ) {
 	if ( !globalImages->image_cacheCompressed.GetInteger() || !glConfig.isInitialized ) {
 		return false;
@@ -1576,7 +1593,13 @@ static bool ImageCacheWanted( const idImage *image ) {
 	return true;
 }
 
-// everything besides the source image that changes the cached result
+/*
+====================
+ImageCacheKey
+
+	everything besides the source image that changes the cached result
+====================
+*/
 static unsigned int ImageCacheKey( textureDepth_t requestedDepth, bool allowDownSize, textureRepeat_t repeat ) {
 	idStr key = va( "%u %d %d %d %d %d %d %d %d %d %d %d %d %d", IMAGE_CACHE_VERSION, cvarSystem->GetCVarInteger( "r_vkCompressTextures" ), (int)requestedDepth, allowDownSize ? 1 : 0, (int)repeat,
 		UseCompression(), UseNormalCompression(),
@@ -1587,6 +1610,11 @@ static unsigned int ImageCacheKey( textureDepth_t requestedDepth, bool allowDown
 	return (unsigned int)MD4_BlockChecksum( key.c_str(), key.Length() );
 }
 
+/*
+====================
+idImage::ImageCacheFileName
+====================
+*/
 void idImage::ImageCacheFileName( idStr &name ) const {
 	char ddsName[MAX_IMAGE_NAME];
 	ImageProgramStringToCompressedFileName( imgName, ddsName );
@@ -1608,18 +1636,34 @@ struct imageCacheLoad_t {
 	bool				ok;
 };
 
+/*
+====================
+ImageCacheRead
+====================
+*/
 static void ImageCacheRead( void *data, int, int ) {
 	imageCacheLoad_t *load = (imageCacheLoad_t *)data;
 	load->ok = R_ImageCacheFile_ReadLevels( load->file, load->info, load->first, load->buffer );
 }
 
+/*
+====================
+ImageCacheFree
+====================
+*/
 static void ImageCacheFree( imageCacheLoad_t *load ) {
 	fileSystem->CloseFile( load->file );
 	Mem_FreeTagged( load->buffer );
 	delete load;
 }
 
-// NULL when the image has no usable cache file
+/*
+====================
+idImage::OpenCachedImage
+
+	NULL when the image has no usable cache file
+====================
+*/
 imageCacheLoad_t *idImage::OpenCachedImage() {
 	idStr name;
 	ImageCacheFileName( name );
@@ -1678,6 +1722,11 @@ imageCacheLoad_t *idImage::OpenCachedImage() {
 	return load;
 }
 
+/*
+====================
+idImage::UploadCachedImage
+====================
+*/
 void idImage::UploadCachedImage( const imageCacheLoad_t &load ) {
 	const imageCacheFile_t &info = load.info;
 	PurgeImage();
@@ -1726,7 +1775,13 @@ typedef struct {
 static imagePrefetch_t	prefetched[2];		// one batch is uploaded while the next one is read
 static int				prefetchNext;
 
-// frees what nobody took and leaves the batch empty
+/*
+====================
+ImagePrefetchFinish
+
+	frees what nobody took and leaves the batch empty
+====================
+*/
 static void ImagePrefetchFinish( imagePrefetch_t &batch ) {
 	if ( batch.jobs ) {
 		batch.jobs->Wait();
@@ -1742,6 +1797,11 @@ static void ImagePrefetchFinish( imagePrefetch_t &batch ) {
 	batch.images.Clear();
 }
 
+/*
+====================
+R_ImageCache_Prefetch
+====================
+*/
 int R_ImageCache_Prefetch( const idList<idImage *> &images, int from ) {
 	const int MAX_IMAGES = 64;
 	const int MAX_BYTES = 192 << 20;
@@ -1770,11 +1830,21 @@ int R_ImageCache_Prefetch( const idList<idImage *> &images, int from ) {
 	return i;
 }
 
+/*
+====================
+R_ImageCache_EndPrefetch
+====================
+*/
 void R_ImageCache_EndPrefetch( void ) {
 	ImagePrefetchFinish( prefetched[0] );
 	ImagePrefetchFinish( prefetched[1] );
 }
 
+/*
+====================
+idImage::LoadCachedImage
+====================
+*/
 bool idImage::LoadCachedImage() {
 	imageCacheLoad_t *load = NULL;
 	bool found = false;
@@ -1814,6 +1884,11 @@ typedef struct {
 	bool			bc3;
 } imageCacheEncodeJob_t;
 
+/*
+====================
+ImageCacheEncodeRows
+====================
+*/
 static void ImageCacheEncodeRows( void *data, int begin, int end ) {
 	const imageCacheEncodeJob_t *job = (const imageCacheEncodeJob_t *)data;
 	vkbc::EncodeRowsRefined( job->rgba, job->width, job->height, job->bc3, job->blocks, begin, end );

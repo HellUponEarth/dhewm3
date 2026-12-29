@@ -364,6 +364,11 @@ void R_FreeDecalClusters( srfTriangles_t *tri ) {
 	}
 }
 
+/*
+====================
+R_DecalClusters
+====================
+*/
 static const decalClusters_t *R_DecalClusters( srfTriangles_t *tri ) {
 	if ( tri->numIndexes < DECAL_CLUSTER_MIN_INDEXES ) {
 		return NULL;
@@ -565,7 +570,13 @@ void idRenderModelDecal::AddDepthFadedWinding( const idWinding &w, const decalPr
 	AddWinding( front, localInfo, base, writer );
 }
 
-// a fade plane goes through the triangle, as idFixedWinding::Split() sees it
+/*
+====================
+R_DecalFadeSplits
+
+	a fade plane goes through the triangle, as idFixedWinding::Split() sees it
+====================
+*/
 static bool R_DecalFadeSplits( const idWinding &w, const idPlane &plane ) {
 	bool front = false, back = false;
 	for ( int i = 0; i < 3; i++ ) {
@@ -991,8 +1002,15 @@ void idRenderModelDecal::UpdateFade( int time ) {
 }
 // End of Code Modification - Decal Batching
 
-// Code Modification - Decal Order: tells the back end that the drawSurf just added holds decals made during
-// play (blood, bullet holes), which belong on top of the level's own decals
+// Code Modification - Decal Order
+/*
+====================
+R_MarkProjectedDecal
+
+	Tells the back end that the drawSurf just added holds decals made during
+	play (blood, bullet holes), which belong on top of the level's own decals
+====================
+*/
 static void R_MarkProjectedDecal( const srfTriangles_t *tri ) {
 	if ( tr.viewDef->numDrawSurfs > 0 && tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1]->geo == tri ) {
 		tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1]->dsFlags |= DSF_PROJECTED_DECAL;

@@ -851,6 +851,11 @@ idCVar joy_rumble( "joy_rumble", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT,
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 static idList<SDL_GameController*> openGamepads;
 
+/*
+====================
+RememberGamepad
+====================
+*/
 static void RememberGamepad( SDL_GameController* gc ) {
 	if ( gc != NULL && openGamepads.FindIndex( gc ) < 0 ) {
 		openGamepads.Append( gc );
@@ -858,6 +863,11 @@ static void RememberGamepad( SDL_GameController* gc ) {
 }
 #endif
 
+/*
+====================
+Rumble_f
+====================
+*/
 static void Rumble_f( const idCmdArgs &args ) {
 	if ( args.Argc() < 4 ) {
 		common->Printf( "usage: in_rumble <low frequency 0..1> <high frequency 0..1> <milliseconds>\n" );

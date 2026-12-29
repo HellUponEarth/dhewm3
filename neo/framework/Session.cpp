@@ -1461,15 +1461,27 @@ void idSessionLocal::UnloadMap() {
 	Sys_SetInteractiveIngameGuiActive( false, NULL );
 }
 
-// Code Modification - Quake 4 Loading Screen: Quake 4 picks its loading screen from the map's mapDef
-// instead of guis/map/<map>.gui. A mapDef either names its own gui ("loadgui") or only a picture
-// ("loadimage"), which the shared guis/loading/generic.gui shows through gui::loading_bkgnd.
+// Code Modification - Quake 4 Loading Screen
+/*
+====================
+Q4_LoadingMapDefDict
+
+	Quake 4 picks its loading screen from the map's mapDef
+	instead of guis/map/<map>.gui. A mapDef either names its own gui ("loadgui") or only a picture
+	("loadimage"), which the shared guis/loading/generic.gui shows through gui::loading_bkgnd.
+====================
+*/
 static const idDict *Q4_LoadingMapDefDict( const char *mapName ) {
 	const idDecl *mapDecl = declManager->FindType( DECL_MAPDEF, mapName, false );
 	const idDeclEntityDef *mapDef = static_cast<const idDeclEntityDef *>( mapDecl );
 	return mapDef ? &mapDef->dict : NULL;
 }
 
+/*
+====================
+Q4_PickLoadingGui
+====================
+*/
 static void Q4_PickLoadingGui( const char *mapName, const idStr &strippedName, char guiMap[ MAX_STRING_CHARS ] ) {
 	const idDict *dict = Q4_LoadingMapDefDict( mapName );
 	const char *loadGui = dict ? dict->GetString( "loadgui" ) : "";
@@ -1483,6 +1495,11 @@ static void Q4_PickLoadingGui( const char *mapName, const idStr &strippedName, c
 	idStr::Copynz( guiMap, defaultGui, MAX_STRING_CHARS );
 }
 
+/*
+====================
+Q4_SetLoadingGuiState
+====================
+*/
 static void Q4_SetLoadingGuiState( idUserInterface *gui, const char *mapName, const idStr &strippedName ) {
 	const idDict *dict = Q4_LoadingMapDefDict( mapName );
 	idStr image = dict ? dict->GetString( "loadimage" ) : "";
@@ -2762,8 +2779,14 @@ idCVar com_uncapFPS( "com_uncapFPS", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE
 	"1 = draw as many frames as the machine manages, smoothed between the game's 60 updates a second (shows the "
 	"world up to 1/60 s later, costs CPU time for every extra frame), 0 = one frame per game update, 60 at most" );
 
-// Only single player gameplay: the menus have nothing to smooth, multiplayer has its own prediction, and demos,
-// AVI captures and the debug pacing cvars need one frame per tic.
+/*
+====================
+Com_UncappedFrames
+
+	Only single player gameplay: the menus have nothing to smooth, multiplayer has its own prediction, and demos,
+	AVI captures and the debug pacing cvars need one frame per tic.
+====================
+*/
 bool Com_UncappedFrames() {
 	if ( !com_uncapFPS.GetBool() || !sessLocal.IsPlayingSinglePlayer() ) {
 		return false;
@@ -2772,6 +2795,11 @@ bool Com_UncappedFrames() {
 	return GLimp_GetSwapInterval() == 0 || fabsf( 60.0f - GLimp_GetDisplayRefresh() ) >= 1.0f;
 }
 
+/*
+====================
+idSessionLocal::IsPlayingSinglePlayer
+====================
+*/
 bool idSessionLocal::IsPlayingSinglePlayer( bool allowFixedTic ) const {
 	return mapSpawned && !guiActive && !insideExecuteMapChange && !readDemo && !writeDemo && !cmdDemoFile && !aviCaptureMode
 		&& ( allowFixedTic || com_fixedTic.GetInteger() == 0 ) && com_minTics.GetInteger() <= 1 && !com_editorActive && com_editors == 0

@@ -991,7 +991,14 @@ static void Cmd_BloodFluidTest_f( const idCmdArgs &args ) {
 }
 // End of Code Modification - Blood Fluid
 
-// Code Modification - Blood Tracks: nothing crawls or stands next to a close kill on demand, a look at the pictures needs it
+// Code Modification - Blood Tracks
+/*
+====================
+Cmd_BloodTracksTest_f
+
+	Nothing crawls or stands next to a close kill on demand, a look at the pictures needs it
+====================
+*/
 static void Cmd_BloodTracksTest_f( const idCmdArgs &args ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( !player || !gameLocal.CheatsOk() ) {
@@ -1093,6 +1100,11 @@ void Cmd_Remove_f( const idCmdArgs &args ) {
 }
 
 // Code Modification - Horror Director
+/*
+====================
+Cmd_TestLampFailure_f
+====================
+*/
 static void Cmd_TestLampFailure_f( const idCmdArgs &args ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player && gameLocal.CheatsOk() ) {
@@ -1100,6 +1112,11 @@ static void Cmd_TestLampFailure_f( const idCmdArgs &args ) {
 	}
 }
 
+/*
+====================
+Cmd_Scare_f
+====================
+*/
 static void Cmd_Scare_f( const idCmdArgs &args ) {
 	if ( gameLocal.GetLocalPlayer() && gameLocal.CheatsOk() ) {
 		horrorDirector.TestScare( args.Argv( 1 ), args.Argv( 2 ) );
@@ -2532,7 +2549,14 @@ void Cmd_TestId_f( const idCmdArgs &args ) {
 	gameLocal.mpGame.AddChatLine( common->GetLanguageDict()->GetString( id ), "<nothing>", "<nothing>", "<nothing>" );
 }
 
-// Code Modification - Remaster HUD: the level map (bind a key to toggleMap)
+// Code Modification - Remaster HUD
+/*
+====================
+ToggleMap_f
+
+	The level map (bind a key to toggleMap)
+====================
+*/
 static void ToggleMap_f( const idCmdArgs &args ) {
 	if ( gameLocal.GetLocalPlayer() == NULL || gameLocal.isMultiplayer ) {
 		return;
@@ -2552,6 +2576,11 @@ static void ToggleMap_f( const idCmdArgs &args ) {
 	// End of Code Modification - PDA Map
 }
 
+/*
+====================
+MapZoom_f
+====================
+*/
 static void MapZoom_f( const idCmdArgs &args ) {
 	const float f = args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 0.0f;
 	idRemasterHud::ZoomMap( f > 0.0f ? f : 1.0f );

@@ -574,6 +574,11 @@ void idUserInterfaceLocal::Redraw( int _time ) {
 }
 
 // Code Modification - Widescreen HUD
+/*
+====================
+idUserInterfaceLocal::IsAnchoredHud
+====================
+*/
 bool idUserInterfaceLocal::IsAnchoredHud() const {
 	extern idCVar hud_anchor;
 	extern idCVar hud_anchorGuis;

@@ -2796,7 +2796,7 @@ void idFileSystemLocal::Init( void ) {
 	if ( ReadFile( "default.cfg", NULL, NULL ) <= 0 ) {
 		// DG: the demo gamedata is in demo/ instead of base/. to make it "just work", add a fallback for that
 		// Code Modification - Game Profiles: The Doom 3 demo fallback makes no sense for other games.
-		if(Com_IsDoom3Profile() && (fs_game.GetString()[0] == '\0' || idStr::Icmp(fs_game.GetString(), BASE_GAMEDIR) == 0)) {
+		if ( Com_IsDoom3Profile() && ( fs_game.GetString()[0] == '\0' || idStr::Icmp( fs_game.GetString(), BASE_GAMEDIR ) == 0 ) ) {
 			common->Warning("Couldn't find default.cfg in %s/, trying again with demo/\n", BASE_GAMEDIR);
 			fs_game.SetString("demo");
 			fs_game_base.SetString("demo");
@@ -3300,7 +3300,13 @@ idFile *idFileSystemLocal::OpenFileRead( const char *relativePath, bool allowCop
 }
 
 // Code Modification - KTX2 Textures
-// place in the search path of the folder or pack that an open file came from
+/*
+====================
+idFileSystemLocal::SearchPathIndex
+
+	place in the search path of the folder or pack that an open file came from
+====================
+*/
 int idFileSystemLocal::SearchPathIndex( idFile *file, const char *relativePath, const pack_t *pak ) {
 	int index = 0;
 	for ( searchpath_t *search = searchPaths; search; search = search->next, index++ ) {
@@ -3312,6 +3318,11 @@ int idFileSystemLocal::SearchPathIndex( idFile *file, const char *relativePath, 
 	return index;
 }
 
+/*
+====================
+FileSystem_OpenNearest
+====================
+*/
 idFile *FileSystem_OpenNearest( const char *first, const char *second, bool &openedSecond ) {
 	const int flags = FSFLAG_SEARCH_DIRS | FSFLAG_SEARCH_PAKS;
 	pack_t *pakA = NULL, *pakB = NULL;

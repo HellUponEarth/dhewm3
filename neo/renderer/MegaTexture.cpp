@@ -488,7 +488,7 @@ void idMegaTexture::MakeMegaTexture_f( const idCmdArgs &args ) {
 			// Uncompressed RGB or gray scale image
 			for( row = 0; row < TILE_SIZE; row++ ) {
 				pixbuf = targa_rgba + row*columns*4;
-				for( column = 0; column < columns; column++, pixbuf += 4 ) {
+				for ( column = 0; column < columns; column++, pixbuf += 4 ) {
 					ReadTGAPixel( name, file, targa_header.pixel_size, pixbuf );
 				}
 			}
@@ -502,7 +502,7 @@ void idMegaTexture::MakeMegaTexture_f( const idCmdArgs &args ) {
 					const bool run = ( packetHeader & 0x80 ) != 0;	// one pixel for the whole packet
 					byte rgba[4];
 
-					for( int j = 0; j < packetSize; j++ ) {
+					for ( int j = 0; j < packetSize; j++ ) {
 						if ( !run || j == 0 ) {
 							ReadTGAPixel( name, file, targa_header.pixel_size, rgba );
 						}

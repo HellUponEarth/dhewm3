@@ -147,6 +147,16 @@ static thread_local int				numPlanes;
 
 static std::mutex	triAllocatorLock;
 
+/*
+===============================================================================
+
+	idLockedTriAllocator
+
+	One of the allocators below behind triAllocatorLock.
+
+===============================================================================
+*/
+
 template< class allocator, class type >
 class idLockedTriAllocator : public allocator {
 public:

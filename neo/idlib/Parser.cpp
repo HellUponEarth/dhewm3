@@ -1910,11 +1910,11 @@ int idParser::EvaluateExpression( idToken &token, bool dollar, int *intvalue, do
 		*last = new idToken( token );
 		(*last)->next = NULL;
 		last = &(*last)->next;
-	} while( dollar ? ReadSourceToken( &token ) : ReadLine( &token ) );
+	} while ( dollar ? ReadSourceToken( &token ) : ReadLine( &token ) );
 
 	ok = ok && EvaluateTokens( first, intvalue, floatvalue, integer );
 
-	while( first ) {
+	while ( first ) {
 		idToken *next = first->next;
 		delete first;
 		first = next;

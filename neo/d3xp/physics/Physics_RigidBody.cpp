@@ -1674,7 +1674,13 @@ bool idPhysics_RigidBody::JoltEnsureBody( void ) {
 	return true;
 }
 
-// what it collides with and what pulls it, both may change at any time
+/*
+====================
+idPhysics_RigidBody::JoltPushRules
+
+	what it collides with and what pulls it, both may change at any time
+====================
+*/
 void idPhysics_RigidBody::JoltPushRules( void ) {
 	idPhysicsService *ps = gameJolt.Service();
 	const idEntity *master = self->GetTeamMaster();
@@ -1685,6 +1691,11 @@ void idPhysics_RigidBody::JoltPushRules( void ) {
 	}
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltDestroyBody
+====================
+*/
 void idPhysics_RigidBody::JoltDestroyBody( void ) {
 	if ( joltBody == 0 ) {
 		return;
@@ -1697,17 +1708,32 @@ void idPhysics_RigidBody::JoltDestroyBody( void ) {
 	joltContacts.Clear();
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltForgetBody
+====================
+*/
 void idPhysics_RigidBody::JoltForgetBody( void ) {
 	joltBody = 0;
 	joltContacts.Clear();
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltPushTransform
+====================
+*/
 void idPhysics_RigidBody::JoltPushTransform( void ) {
 	if ( joltBody ) {
 		gameJolt.Service()->SetBodyTransform( joltBody, current.i.position.ToFloatPtr(), current.i.orientation.ToFloatPtr(), current.atRest < 0 );
 	}
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltPushVelocity
+====================
+*/
 void idPhysics_RigidBody::JoltPushVelocity( void ) {
 	if ( joltBody ) {
 		idVec3 linear = current.i.linearMomentum * inverseMass;
@@ -1716,6 +1742,11 @@ void idPhysics_RigidBody::JoltPushVelocity( void ) {
 	}
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltAddContact
+====================
+*/
 void idPhysics_RigidBody::JoltAddContact( const physContact_t &contact ) {
 	// a body that keeps bouncing doesn't need more than a few impacts reported per frame
 	if ( joltContacts.Num() < 8 ) {
@@ -1723,6 +1754,11 @@ void idPhysics_RigidBody::JoltAddContact( const physContact_t &contact ) {
 	}
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltAfterStep
+====================
+*/
 void idPhysics_RigidBody::JoltAfterStep( void ) {
 	if ( joltBody == 0 || current.atRest < 0 ) {
 		return;

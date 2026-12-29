@@ -68,6 +68,11 @@ idCVar hud_safeArea( "hud_safeArea", "0", CVAR_GUI | CVAR_ARCHIVE | CVAR_FLOAT,
 
 bool idDeviceContext::hudLayout = false;
 
+/*
+====================
+idDeviceContext::CstAutoAnchor
+====================
+*/
 int idDeviceContext::CstAutoAnchor(float x, float y, float w, float h) {
 	// overlays covering most of the screen (damage flashes, scanlines, ...) keep stretching over it
 	if ( w > VIRTUAL_WIDTH * 0.6f || h > VIRTUAL_HEIGHT * 0.6f ) {
@@ -134,6 +139,11 @@ void idDeviceContext::SetFont( int num ) {
 
 
 // Code Modification - Quake 4 GUI Assets
+/*
+====================
+GUI_AssetName
+====================
+*/
 const char *GUI_AssetName( const char *doom3Name ) {
 	if ( !Com_IsQuake4() ) {
 		return doom3Name;

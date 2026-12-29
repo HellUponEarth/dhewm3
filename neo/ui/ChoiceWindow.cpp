@@ -419,8 +419,15 @@ void idChoiceWindow::PostParse() {
 	flags |= WIN_CANFOCUS;
 }
 
-// Code Modification - No MSAA: the Vulkan renderer smooths edges in other ways (r_vkTAA, r_vkEdgeAA) and never uses
-// r_multiSamples. id's menu and menus made from it still have a row for it, whose only effect was a restart of the renderer.
+// Code Modification - No MSAA
+/*
+====================
+idChoiceWindow::HideUnusedSetting
+
+	The Vulkan renderer smooths edges in other ways (r_vkTAA, r_vkEdgeAA) and never uses
+	r_multiSamples. id's menu and menus made from it still have a row for it, whose only effect was a restart of the renderer.
+====================
+*/
 void idChoiceWindow::HideUnusedSetting() {
 	// cvarStr holds the value of the setting by now, not its name
 	if ( !cvar || idStr::Icmp( cvar->GetName(), "r_multiSamples" ) ) {

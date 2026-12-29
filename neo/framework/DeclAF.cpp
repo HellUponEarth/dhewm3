@@ -1051,7 +1051,7 @@ bool idDeclAF::ParseFixed( idLexer &src ) {
 		return false;
 	}
 
-	while( src.ReadToken( &token ) ) {
+	while ( src.ReadToken( &token ) ) {
 
 		if ( ParseConstraintBody( src, token, constraint ) ) {
 			continue;

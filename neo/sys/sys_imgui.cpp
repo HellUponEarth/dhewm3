@@ -229,8 +229,15 @@ void SetScale( float scale )
 
 static bool imgui_initialized = false;
 
-// Code Modification - Game Launcher: The startup launcher runs its own ImGui context before the game
-// window exists and should look like the in-game menus, so it needs the same embedded font.
+// Code Modification - Game Launcher
+/*
+====================
+AddDhewm3Font
+
+	The startup launcher runs its own ImGui context before the game
+	window exists and should look like the in-game menus, so it needs the same embedded font.
+====================
+*/
 void AddDhewm3Font()
 {
 	ImGuiIO& io = ImGui::GetIO();

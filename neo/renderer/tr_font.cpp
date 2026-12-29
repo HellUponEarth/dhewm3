@@ -78,6 +78,11 @@ float readFloat( void ) {
 // applied by idDeviceContext when drawing under the Quake 4 profile.
 static const int Q4_FONTDAT_SIZE = GLYPHS_PER_FONT * 9 * 4 + 5 * 4;
 
+/*
+====================
+Q4_LoadFontDat
+====================
+*/
 static bool Q4_LoadFontDat( const char *fontName, int pointSize, fontInfo_t *outFont, int &maxWidth, int &maxHeight ) {
 	idStr baseName = fontName;
 	// the default font is registered as plain "fonts/<lang>": Quake 4 has no such font, so use

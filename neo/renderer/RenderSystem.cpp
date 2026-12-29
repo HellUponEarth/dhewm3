@@ -541,8 +541,15 @@ void idRenderSystemLocal::DrawDemoPics() {
 	demoGuiModel->EmitFullScreen();
 }
 
-// Code Modification - Render Thread: what EndFrame does after the back end in the original order, run by the
-// main thread once the render thread's back end has finished (R_RenderThread_Sync)
+// Code Modification - Render Thread
+/*
+====================
+R_RenderThread_FrameDone
+
+	What EndFrame does after the back end in the original order, run by the
+	main thread once the render thread's back end has finished (R_RenderThread_Sync)
+====================
+*/
 static void R_RenderThread_FrameDone( void ) {
 	// frees the triangle surfaces deferred in this frame and resets the frame memory and the command chain
 	R_ToggleSmpFrame();

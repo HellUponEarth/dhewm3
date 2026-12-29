@@ -2435,8 +2435,15 @@ static void DrawAudioOptionsMenu()
 	}
 }
 
-// Code Modification - Gameplay Options: always run and toggle run do nothing in single player without
-// in_allowAlwaysRunInSP, so one tick sets both and the box shows what really happens in the game.
+// Code Modification - Gameplay Options
+/*
+====================
+DrawRunOption
+
+	Always run and toggle run do nothing in single player without
+	in_allowAlwaysRunInSP, so one tick sets both and the box shows what really happens in the game.
+====================
+*/
 static void DrawRunOption( idCVar& cvar, const char* label, const char* otherCVar, const char* desc )
 {
 	const bool allowed = cvarSystem->GetCVarBool( "in_allowAlwaysRunInSP" );

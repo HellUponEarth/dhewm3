@@ -638,10 +638,20 @@ void idCVarSystemLocal::EndOverrides( void ) {
 	}
 }
 
+/*
+====================
+CVar_Override
+====================
+*/
 void CVar_Override( const char *name, const char *value ) {
 	localCVarSystem.Override( name, value );
 }
 
+/*
+====================
+CVar_EndOverrides
+====================
+*/
 void CVar_EndOverrides( void ) {
 	localCVarSystem.EndOverrides();
 }

@@ -33,8 +33,15 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 
-// Code Modification - Deform Safety: a surface that does not fit its deform is drawn as it is. Tubes and eyeballs
-// ended the level with an error, eyeballs printed a line every frame. Each material is named once.
+// Code Modification - Deform Safety
+/*
+====================
+R_BadDeform
+
+	A surface that does not fit its deform is drawn as it is. Tubes and eyeballs
+	ended the level with an error, eyeballs printed a line every frame. Each material is named once.
+====================
+*/
 static void R_BadDeform( const drawSurf_t *surf, const char *why ) {
 	static idStrList warned;
 	const char *name = surf->material->GetName();

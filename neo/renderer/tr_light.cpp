@@ -76,6 +76,11 @@ idCVar r_vkProjectileLightShadows( "r_vkProjectileLightShadows", "0", CVAR_RENDE
 idCVar r_vkFillLightShadows( "r_vkFillLightShadows", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"lamps that id marked as casting no shadows cast them as well, except for small glows; complete after a level load" );
 
+/*
+====================
+R_IsShadowingFillLight
+====================
+*/
 bool R_IsShadowingFillLight( const idRenderLightLocal *light ) {
 	const renderLight_t &parms = light->parms;
 	const idMaterial *shader = light->lightShader;
@@ -87,6 +92,11 @@ bool R_IsShadowingFillLight( const idRenderLightLocal *light ) {
 }
 // End of Code Modification - Fill Light Shadows
 
+/*
+====================
+R_LightCastsShadows
+====================
+*/
 bool R_LightCastsShadows( const idRenderLightLocal *light ) {
 	if ( R_IsShadowingFillLight( light ) ) {
 		return true;
@@ -366,6 +376,11 @@ idCVar r_vkLightAreas( "r_vkLightAreas", "1", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: no shadow rays from walls and floors to lights whose light can't get into their part of the level through its doorways; 0 = every light in range is traced" );
 // End of Code Modification - Light Reach
 
+/*
+====================
+R_LampRadius
+====================
+*/
 static float R_LampRadius( const renderLight_t &parms, const idMaterial *shader, bool flashlight ) {
 	if ( parms.parallel ) {
 		return 500.0f;		// 100000 units away: about the half degree of the sun
@@ -470,7 +485,14 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	return vLight;
 }
 
-// Code Modification - Moving Lights: the game changes things 60 times a second, the frames between two tics count as well
+// Code Modification - Moving Lights
+/*
+====================
+R_ChangedJustNow
+
+	The game changes things 60 times a second, the frames between two tics count as well
+====================
+*/
 static bool R_ChangedJustNow( int frameNum ) {
 	return tr.frameCount - frameNum <= 2 + R_Interp_FramesSinceTic();
 }
@@ -1034,7 +1056,13 @@ bool R_IssueEntityDefCallback( idRenderEntityLocal *def ) {
 // Code Modification - Parallel Monsters
 static idList<idRenderEntityLocal *> preparedModels;		// their snapshots wait for the skinning batch
 
-// moved out of R_EntityDefDynamicModel() unchanged, it reads the skinned vertexes
+/*
+====================
+R_FinishDynamicModel
+
+	moved out of R_EntityDefDynamicModel() unchanged, it reads the skinned vertexes
+====================
+*/
 static void R_FinishDynamicModel( idRenderEntityLocal *def ) {
 	// add any overlays to the snapshot of the dynamic model
 	if ( def->overlay && !r_skipOverlays.GetBool() ) {
@@ -1080,16 +1108,32 @@ idCVar r_monsterUpdateLod( "r_monsterUpdateLod", "1", CVAR_RENDERER | CVAR_FLOAT
 idCVar r_monsterFullRate( "r_monsterFullRate", "16", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"with r_monsterUpdateLod: this many monsters, the largest on screen, move in every frame, as many again 30 times a second and the others 20 times; 0 = no limit", 0, 200 );
 
+/*
+====================
+R_PoseSize
+====================
+*/
 static float R_PoseSize( const idRenderEntityLocal *def ) {
 	const float distance = Max( 1.0f, ( def->parms.origin - tr.viewDef->renderView.vieworg ).Length() );
 	return def->referenceBounds.GetRadius() * tr.viewDef->projectionMatrix[5] / ( distance * r_monsterUpdateLod.GetFloat() );
 }
 
+/*
+====================
+R_ComparePoseSizes
+====================
+*/
 static int R_ComparePoseSizes( const float *a, const float *b ) {
 	return *a > *b ? -1 : ( *a < *b ? 1 : 0 );
 }
 
-// how large a monster of this view must be for the full and the half rate
+/*
+====================
+R_CrowdSizes
+
+	how large a monster of this view must be for the full and the half rate
+====================
+*/
 static void R_CrowdSizes( float &fullRate, float &halfRate ) {
 	static int viewCount = -1;
 	static float full = 0.0f, half = 0.0f;
@@ -1115,7 +1159,13 @@ static void R_CrowdSizes( float &fullRate, float &halfRate ) {
 	halfRate = half;
 }
 
-// ms between two poses, 0 = every frame
+/*
+====================
+R_PoseInterval
+
+	ms between two poses, 0 = every frame
+====================
+*/
 static int R_PoseInterval( const idRenderEntityLocal *def ) {
 	const renderEntity_t &parms = def->parms;
 	if ( r_monsterUpdateLod.GetFloat() <= 0.0f || !tr.viewDef || !parms.joints || !parms.hModel || parms.hModel->IsDynamicModel() != DM_CACHED
@@ -1134,6 +1184,11 @@ static int R_PoseInterval( const idRenderEntityLocal *def ) {
 	return Max( interval, size >= fullRate ? 0 : ( size >= halfRate ? 33 : 50 ) );
 }
 
+/*
+====================
+R_KeepsDistantPose
+====================
+*/
 static bool R_KeepsDistantPose( idRenderEntityLocal *def ) {
 	const int interval = R_PoseInterval( def );
 	const int slice = interval > 0 ? ( tr.viewDef->renderView.time + def->index * 7 ) / interval : 0;
@@ -1162,8 +1217,15 @@ static bool R_KeepsDistantPose( idRenderEntityLocal *def ) {
 }
 // End of Code Modification - Monster Crowds
 
-// Code Modification - Double Free Guard: the callbacks of glass, cloth and smoke throw the surfaces of their model away and
-// make new ones. What the lights had made for the old surfaces must go with them.
+// Code Modification - Double Free Guard
+/*
+====================
+R_ClearStaleInteractions
+
+	The callbacks of glass, cloth and smoke throw the surfaces of their model away and
+	make new ones. What the lights had made for the old surfaces must go with them.
+====================
+*/
 static void R_ClearStaleInteractions( idRenderEntityLocal *def, const idRenderModel *model ) {
 	for ( idInteraction *inter = def->firstInteraction; inter != NULL && !inter->IsEmpty(); inter = inter->entityNext ) {
 		for ( int i = 0; i < inter->numSurfaces; i++ ) {
@@ -1275,6 +1337,11 @@ idCVar r_jobsMonsters( "r_jobsMonsters", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_A
 	"with com_jobs 1: skin all animated models of a view in one parallel batch before the surfaces are added, "
 	"0 = one model after the other" );
 
+/*
+====================
+R_EntityDefDynamicModel
+====================
+*/
 idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
 	// asking the callback again could throw the prepared snapshot away
 	if ( tr.viewDef && def->preparedViewCount == tr.viewCount && def->dynamicModel ) {
@@ -1283,8 +1350,14 @@ idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
 	return R_BuildDynamicModel( def, false );
 }
 
-// Skins every animated model that is on screen, in parallel, before R_AddModelSurfaces() walks the entities.
-// The callbacks (the game's joint blending) and the allocations stay on the main thread, in the same order.
+/*
+====================
+R_PrepareAnimatedModels
+
+	Skins every animated model that is on screen, in parallel, before R_AddModelSurfaces() walks the entities.
+	The callbacks (the game's joint blending) and the allocations stay on the main thread, in the same order.
+====================
+*/
 static void R_PrepareAnimatedModels( void ) {
 	if ( !r_jobsMonsters.GetBool() || !jobSystem->IsMultithreaded() ) {
 		return;
@@ -1637,13 +1710,22 @@ idScreenRect R_CalcEntityScissorRectangle( viewEntity_t *vEntity ) {
 	return R_ScreenRectFromViewFrustumBounds( bounds );
 }
 
-// Code Modification - Slow Frame Log: the loop below leaves a model at several places, so the destructor takes the time
+// Code Modification - Slow Frame Log
+/*
+===============================================================================
+
+	idModelStopwatch
+
+	The loop in R_AddModelSurfaces leaves a model at several places, so the destructor takes the time.
+
+===============================================================================
+*/
+
 class idModelStopwatch {
 public:
-	explicit idModelStopwatch( const idRenderModel *model ) : model( model ), start( Sys_MillisecondsPrecise() ) {}
-	~idModelStopwatch() {
-		ViewStep_Model( model ? model->Name() : "", Sys_MillisecondsPrecise() - start );
-	}
+	explicit				idModelStopwatch( const idRenderModel *model ) : model( model ), start( Sys_MillisecondsPrecise() ) {}
+							~idModelStopwatch() { ViewStep_Model( model ? model->Name() : "", Sys_MillisecondsPrecise() - start ); }
+
 private:
 	const idRenderModel *	model;
 	double					start;

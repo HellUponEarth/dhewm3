@@ -845,7 +845,7 @@ walls, triggers and the like are left out, so looking through them is as fast.
 */
 void idClip::ObstaclesTouchingBounds_r( const struct clipSector_s *node, listParms_t &parms ) const {
 
-	while( node->axis != -1 ) {
+	while ( node->axis != -1 ) {
 		if ( parms.bounds[0][node->axis] > node->dist ) {
 			node = node->children[0];
 		} else if ( parms.bounds[1][node->axis] < node->dist ) {

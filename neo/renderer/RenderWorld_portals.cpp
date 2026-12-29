@@ -471,7 +471,13 @@ void idRenderWorldLocal::FlowLightThroughPortals( idRenderLightLocal *light ) {
 
 const int MAX_REACH_STEPS = 512;	// levels with rings of areas have very many paths
 
-// false: gave up
+/*
+====================
+idRenderWorldLocal::FloodLightReach_r
+
+	false: gave up
+====================
+*/
 bool idRenderWorldLocal::FloodLightReach_r( const idRenderLightLocal *light, float radius, int areaNum, const portalStack_t *ps, int &steps, uint64_t &areas ) const {
 	if ( ++steps > MAX_REACH_STEPS ) {
 		return false;
@@ -543,7 +549,13 @@ bool idRenderWorldLocal::FloodLightReach_r( const idRenderLightLocal *light, flo
 	return true;
 }
 
-// bit n: light can get to areas n, n + 64, n + 128...; 0 = not known, it may get anywhere
+/*
+====================
+idRenderWorldLocal::LightReachAreas
+
+	bit n: light can get to areas n, n + 64, n + 128...; 0 = not known, it may get anywhere
+====================
+*/
 uint64_t idRenderWorldLocal::LightReachAreas( const idRenderLightLocal *light, float radius ) const {
 	if ( light->parms.parallel || numPortalAreas < 2 ) {
 		return 0;

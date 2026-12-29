@@ -267,7 +267,13 @@ int c_callbackUpdate;
 idCVar r_skipUnchangedPose( "r_skipUnchangedPose", "1", CVAR_RENDERER | CVAR_BOOL,
 	"keep the skinned snapshot of an animated entity whose update has the same pose and parms as the last one" );
 
-// 0 = no joints; never 0 otherwise
+/*
+====================
+R_JointsHash
+
+	0 = no joints; never 0 otherwise
+====================
+*/
 static uint64_t R_JointsHash( const renderEntity_t *re ) {
 	if ( !re->joints || re->numJoints <= 0 ) {
 		return 0;
@@ -680,6 +686,11 @@ int idRenderWorldLocal::NoteJoinedDecal( const idFixedWinding &winding, const id
 // End of Code Modification - Joined Decals
 
 // Code Modification - Decal Volumes
+/*
+====================
+R_HasTranslucentSurface
+====================
+*/
 static bool R_HasTranslucentSurface( const idRenderModel *model ) {
 	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
 		const idMaterial *shader = model->Surface( i )->shader;
@@ -880,6 +891,11 @@ typedef struct {
 
 static idList<pendingOverlay_t>	pendingOverlays;
 
+/*
+====================
+R_DropPendingOverlays
+====================
+*/
 static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t entity ) {
 	for ( int i = pendingOverlays.Num() - 1; i >= 0; i-- ) {
 		if ( pendingOverlays[i].world == world && ( entity < 0 || pendingOverlays[i].entity == entity ) ) {
@@ -888,6 +904,11 @@ static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t en
 	}
 }
 
+/*
+====================
+R_ProjectPendingOverlays
+====================
+*/
 void R_ProjectPendingOverlays( void ) {
 	for ( int i = 0; i < pendingOverlays.Num(); i++ ) {
 		const pendingOverlay_t o = pendingOverlays[i];
@@ -915,6 +936,11 @@ idRenderWorldLocal::ProjectSkinOverlay
 ====================
 */
 // Code Modification - Blood On Bodies
+/*
+====================
+idRenderWorldLocal::ProjectSkinOverlay
+====================
+*/
 void idRenderWorldLocal::ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id ) {
 	idRenderEntityLocal *def = entityHandle >= 0 && entityHandle < entityDefs.Num() ? entityDefs[entityHandle] : NULL;
 	if ( !def || def->parms.hModel->IsDynamicModel() != DM_CACHED ) {
@@ -1052,6 +1078,11 @@ struct sceneScope_t {
 	~sceneScope_t( void ) { sceneDepth--; }
 };
 
+/*
+====================
+R_FrontEndBusy
+====================
+*/
 bool R_FrontEndBusy( void ) {
 	return sceneDepth > 0 || tr.currentRenderCrop > 0;
 }
@@ -1472,6 +1503,11 @@ guiPoint_t	idRenderWorldLocal::GuiTrace( qhandle_t entityHandle, const idVec3 st
 // Code Modification - Fast Model Traces: 0 = not possible, trace the snapshot, 1 = traced, 2 = traced, but compare with the snapshot
 extern idCVar r_fastModelTrace;
 
+/*
+====================
+R_ModelTracePose
+====================
+*/
 static int R_ModelTracePose( idRenderEntityLocal *def, const idVec3 &start, const idVec3 &end, const float radius, modelTrace_t &trace ) {
 	// inside a view the snapshot is there already
 	if ( r_fastModelTrace.GetInteger() == 0 || tr.viewDef || !def->parms.joints || !def->parms.hModel ) {
@@ -1639,6 +1675,11 @@ static const char* playerMaterialExcludeList[] = {
 	NULL
 };
 
+/*
+====================
+R_NameInList
+====================
+*/
 static bool R_NameInList( const char *name, const char * const *list ) {
 	for ( ; *list; list++ ) {
 		if ( !idStr::Cmp( name, *list ) ) {

@@ -360,6 +360,11 @@ void R_StaticFree( void *data ) {
 static frameMemoryBlock_t *	foreignFrameBlocks = NULL;		// under CRITICAL_SECTION_THREE
 static int					foreignFrameBytes = 0;
 
+/*
+====================
+R_FrameAllocForeign
+====================
+*/
 static void *R_FrameAllocForeign( int bytes ) {
 	assert( !"R_FrameAlloc() called off the main thread" );
 	const int header = ( sizeof( frameMemoryBlock_t ) + 15 ) & ~15;
@@ -372,6 +377,11 @@ static void *R_FrameAllocForeign( int bytes ) {
 	return (byte *)block + header;
 }
 
+/*
+====================
+R_FreeForeignFrameBlocks
+====================
+*/
 static void R_FreeForeignFrameBlocks( void ) {
 	Sys_EnterCriticalSection( CRITICAL_SECTION_THREE );
 	frameMemoryBlock_t *block = foreignFrameBlocks;

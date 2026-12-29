@@ -1180,8 +1180,15 @@ void lwFreeObject( lwObject *object )
 }
 
 
-// Code Modification - Fast Model Loading: the reader below jumps back inside the file. In a .pk4 each jump unpacked the file
-// again from its start, about half of the load time of a detailed model. Now it is unpacked once and read from memory.
+// Code Modification - Fast Model Loading
+/*
+====================
+OpenInMemory
+
+	The reader below jumps back inside the file. In a .pk4 each jump unpacked the file
+	again from its start, about half of the load time of a detailed model. Now it is unpacked once and read from memory.
+====================
+*/
 static idFile *OpenInMemory( const char *filename, ID_TIME_T *timeStamp ) {
 	void *data = NULL;
 	const int length = fileSystem->ReadFile( filename, &data, timeStamp );

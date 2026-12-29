@@ -437,7 +437,14 @@ idStr R_GetVidModeValsString(bool addCustom)
 // DG end
 
 
-// Code Modification - Menu Restarts: the settings that textures and samplers are made with
+// Code Modification - Menu Restarts
+/*
+====================
+R_ImageSettings
+
+	The settings that textures and samplers are made with
+====================
+*/
 static const char *R_ImageSettings( void ) {
 	static idStr settings;
 	settings.Clear();

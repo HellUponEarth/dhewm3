@@ -1998,6 +1998,11 @@ typedef struct rconFailure_s {
 
 static rconFailure_t rconFailures[ RCON_MAX_TRACKED ];
 
+/*
+====================
+RCon_FindFailureSlot
+====================
+*/
 static rconFailure_t *RCon_FindFailureSlot( const netadr_t from, int now, bool create ) {
 	int i, oldest = 0;
 	for ( i = 0; i < RCON_MAX_TRACKED; i++ ) {

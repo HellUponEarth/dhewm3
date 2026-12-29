@@ -643,9 +643,9 @@ static void LoadTGA( const char *name, byte **pic, int *width, int *height, ID_T
 
 	if ( targa_header.image_type == 2 || targa_header.image_type == 3 ) {
 		// Uncompressed RGB or gray scale image
-		for( row = rows - 1; row >= 0; row-- ) {
+		for ( row = rows - 1; row >= 0; row-- ) {
 			pixbuf = targa_rgba + row*columns*4;
-			for( column = 0; column < columns; column++, pixbuf += 4 ) {
+			for ( column = 0; column < columns; column++, pixbuf += 4 ) {
 				ReadTGAPixel( name, buf_p, targa_header.pixel_size, pixbuf );
 			}
 		}
@@ -659,7 +659,7 @@ static void LoadTGA( const char *name, byte **pic, int *width, int *height, ID_T
 				const bool run = ( packetHeader & 0x80 ) != 0;	// one pixel for the whole packet
 				byte rgba[4];
 
-				for( int j = 0; j < packetSize; j++ ) {
+				for ( int j = 0; j < packetSize; j++ ) {
 					if ( !run || j == 0 ) {
 						ReadTGAPixel( name, buf_p, targa_header.pixel_size, rgba );
 					}

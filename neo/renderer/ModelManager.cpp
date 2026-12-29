@@ -670,8 +670,15 @@ void idRenderModelManagerLocal::PrintMemInfo( MemInfo_t *mi ) {
 	fileSystem->CloseFile( f );
 }
 
-// Code Modification - Texture Relief: the level's static models get real geometry from their textures (vk_relief.cpp).
-// Not a method of idRenderModelManager, whose interface the game DLLs share.
+// Code Modification - Texture Relief
+/*
+====================
+R_ListLoadedModels
+
+	The level's static models get real geometry from their textures (vk_relief.cpp).
+	Not a method of idRenderModelManager, whose interface the game DLLs share.
+====================
+*/
 void R_ListLoadedModels( idList<idRenderModel *> &list ) {
 	localModelManager.ListLoadedModels( list );
 }

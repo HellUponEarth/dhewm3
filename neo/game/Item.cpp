@@ -678,6 +678,11 @@ idObjective::idObjective() {
 }
 
 // Code Modification - Smooth Level Starts
+/*
+====================
+idObjective::ShotName
+====================
+*/
 idStr idObjective::ShotName( void ) const {
 	idStr shotName = gameLocal.GetMapName();
 	shotName.StripFileExtension();

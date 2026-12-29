@@ -3562,9 +3562,16 @@ bool idCollisionModelManagerLocal::GetModelPolygon( cmHandle_t model, int polygo
 
 }
 
-// Code Modification - Jolt Physics: polygons are shared between the nodes of the model's spatial tree,
-// so they are collected once (sorted pointer list) and then fanned into triangles. The winding is checked
-// against the polygon plane rather than assumed, so the triangles face like the polygons.
+// Code Modification - Jolt Physics
+/*
+====================
+CM_CollectPolygons
+
+	Polygons are shared between the nodes of the model's spatial tree,
+	so they are collected once (sorted pointer list) and then fanned into triangles. The winding is checked
+	against the polygon plane rather than assumed, so the triangles face like the polygons.
+====================
+*/
 static void CM_CollectPolygons( const cm_node_t *node, idList<const cm_polygon_t *> &list ) {
 	while ( node ) {
 		for ( const cm_polygonRef_t *ref = node->polygons; ref; ref = ref->next ) {

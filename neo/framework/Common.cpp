@@ -341,9 +341,15 @@ void Com_UpdateFrameTime() {
 	lastTicNum = ticNum;
 }
 
-// DG: waits until com_ticNumber should be increased and then calls Com_UpdateFrameTime() to make that happen
-// Code Modification - Uncapped Frame Rate: how far the clock is into the given tic, 0 to 1. A tic that is not the
-// newest one (the game is behind, or paused) is over: 1.
+// Code Modification - Uncapped Frame Rate
+/*
+====================
+Com_TicFraction
+
+	How far the clock is into the given tic, 0 to 1. A tic that is not the newest one (the game is
+	behind, or paused) is over: 1.
+====================
+*/
 float Com_TicFraction( int tic ) {
 	if ( nextTicTime == 0.0 || tic != com_ticNumber ) {
 		return 1.0f;
@@ -353,7 +359,13 @@ float Com_TicFraction( int tic ) {
 	return (float)( fraction < 0.0 ? 0.0 : ( fraction > 1.0 ? 1.0 : fraction ) );
 }
 
-// com_maxFPS while frames are not tied to the tics
+/*
+====================
+Com_LimitFrameRate
+
+	com_maxFPS while frames are not tied to the tics
+====================
+*/
 static void Com_LimitFrameRate() {
 	static double nextFrameTime = 0.0;
 	const int maxFPS = Benchmark_Active() ? 0 : com_maxFPS.GetInteger();	// Code Modification - Benchmark
@@ -371,6 +383,7 @@ static void Com_LimitFrameRate() {
 }
 // End of Code Modification - Uncapped Frame Rate
 
+// DG: waits until com_ticNumber should be increased and then calls Com_UpdateFrameTime() to make that happen
 void Com_WaitForNextTicStart() {
 	D3P_CPUSampleFn();
 	if ( nextTicTime != 0.0 ) {

@@ -831,8 +831,15 @@ void idRenderWorldLocal::AddWorldModelEntities() {
 	// End of Code Modification - Wall Panels
 }
 
-// Code Modification - Turning Fans: the game doesn't know the panels, so nobody else moves them. The time is that of the view, so
-// they stand still in a paused game and are where they were after a loaded one.
+// Code Modification - Turning Fans
+/*
+====================
+idRenderWorldLocal::TurnWallPanels
+
+	The game doesn't know the panels, so nobody else moves them. The time is that of the view, so
+	they stand still in a paused game and are where they were after a loaded one.
+====================
+*/
 void idRenderWorldLocal::TurnWallPanels( int time ) {
 	for ( int i = 0 ; i < turningPanels.Num() ; i++ ) {
 		const wallPanel_t &panel = wallPanels[turningPanels[i].panel];

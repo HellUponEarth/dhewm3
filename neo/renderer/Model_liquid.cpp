@@ -133,7 +133,7 @@ modelSurface_t idRenderModelLiquid::GenerateSurface( const float *current, const
 	idDrawVert		*vert = verts.Ptr();
 	modelSurface_t	surf;
 
-	for( int i = 0; i < verts.Num(); i++, vert++ ) {
+	for ( int i = 0; i < verts.Num(); i++, vert++ ) {
 		vert->xyz.z = flat ? 0.0f : current[ i ] * lerp + previous[ i ] * inv_lerp;
 	}
 

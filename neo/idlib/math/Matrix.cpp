@@ -1132,8 +1132,8 @@ idMat6 idMat6::Transpose( void ) const {
 	idMat6	transpose;
 	int		i, j;
 
-	for( i = 0; i < 6; i++ ) {
-		for( j = 0; j < 6; j++ ) {
+	for ( i = 0; i < 6; i++ ) {
+		for ( j = 0; j < 6; j++ ) {
 			transpose[ i ][ j ] = mat[ j ][ i ];
 		}
 	}
@@ -1149,8 +1149,8 @@ idMat6 &idMat6::TransposeSelf( void ) {
 	float	temp;
 	int		i, j;
 
-	for( i = 0; i < 6; i++ ) {
-		for( j = i + 1; j < 6; j++ ) {
+	for ( i = 0; i < 6; i++ ) {
+		for ( j = i + 1; j < 6; j++ ) {
 			temp = mat[ i ][ j ];
 			mat[ i ][ j ] = mat[ j ][ i ];
 			mat[ j ][ i ] = temp;

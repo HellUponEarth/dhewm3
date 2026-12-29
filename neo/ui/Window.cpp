@@ -2337,26 +2337,36 @@ The windows that are a class of their own. A new one only needs a line in the ta
 ================
 */
 template< class type >
-static idWindow *idWindowAllocator( idDeviceContext *dc, idUserInterfaceLocal *gui ) {
+/*
+====================
+WindowAllocator
+====================
+*/
+static idWindow *WindowAllocator( idDeviceContext *dc, idUserInterfaceLocal *gui ) {
 	return new type( dc, gui );
 }
 
+/*
+====================
+AllocWindow
+====================
+*/
 static idWindow *AllocWindow( const char *def, idDeviceContext *dc, idUserInterfaceLocal *gui ) {
 	static const struct {
 		const char *	def;
 		idWindow *		(*allocator)( idDeviceContext *dc, idUserInterfaceLocal *gui );
 	} windowTypes[] = {
-		{ "editDef",		idWindowAllocator<idEditWindow> },
-		{ "choiceDef",		idWindowAllocator<idChoiceWindow> },
-		{ "sliderDef",		idWindowAllocator<idSliderWindow> },
-		{ "markerDef",		idWindowAllocator<idMarkerWindow> },
-		{ "bindDef",		idWindowAllocator<idBindWindow> },
-		{ "listDef",		idWindowAllocator<idListWindow> },
-		{ "fieldDef",		idWindowAllocator<idFieldWindow> },
-		{ "renderDef",		idWindowAllocator<idRenderWindow> },
-		{ "gameSSDDef",		idWindowAllocator<idGameSSDWindow> },
-		{ "gameBearShootDef",idWindowAllocator<idGameBearShootWindow> },
-		{ "gameBustOutDef",	idWindowAllocator<idGameBustOutWindow> },
+		{ "editDef",		WindowAllocator<idEditWindow> },
+		{ "choiceDef",		WindowAllocator<idChoiceWindow> },
+		{ "sliderDef",		WindowAllocator<idSliderWindow> },
+		{ "markerDef",		WindowAllocator<idMarkerWindow> },
+		{ "bindDef",		WindowAllocator<idBindWindow> },
+		{ "listDef",		WindowAllocator<idListWindow> },
+		{ "fieldDef",		WindowAllocator<idFieldWindow> },
+		{ "renderDef",		WindowAllocator<idRenderWindow> },
+		{ "gameSSDDef",		WindowAllocator<idGameSSDWindow> },
+		{ "gameBearShootDef",WindowAllocator<idGameBearShootWindow> },
+		{ "gameBustOutDef",	WindowAllocator<idGameBustOutWindow> },
 	};
 
 	for ( int i = 0; i < (int)( sizeof( windowTypes ) / sizeof( windowTypes[0] ) ); i++ ) {

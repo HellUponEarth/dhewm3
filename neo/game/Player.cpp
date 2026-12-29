@@ -123,7 +123,13 @@ static idCVar g_healthRegen( "g_healthRegen", "0", CVAR_GAME | CVAR_ARCHIVE | CV
 static const int	REGEN_DELAY			= 5000;	// msec without damage before health comes back
 static const int	UNLIMITED_AMMO_MIN	= 100;	// what an empty weapon counts as holding
 
-// The Soul Cube and the Artifact count their charge as ammo: they'd always be ready.
+/*
+====================
+AmmoIsUnlimited
+
+	The Soul Cube and the Artifact count their charge as ammo: they'd always be ready.
+====================
+*/
 static bool AmmoIsUnlimited( ammo_t type ) {
 	if ( !g_unlimitedAmmo.GetBool() || gameLocal.isMultiplayer ) {
 		return false;

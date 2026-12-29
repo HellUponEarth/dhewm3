@@ -73,6 +73,11 @@ static idCVar g_oneHeadshotKill( "g_oneHeadshotKill", "1", CVAR_GAME | CVAR_ARCH
 static idCVar g_headshotKillClasses( "g_headshotKillClasses", "monster_zombie monster_zsec", CVAR_GAME | CVAR_ARCHIVE,
 	"entity def name prefixes of the enemies that g_oneHeadshotKill kills with one head hit" );
 
+/*
+====================
+HeadshotKills
+====================
+*/
 static bool HeadshotKills( const idEntity *ent ) {
 	int forced;
 	if ( ent->spawnArgs.GetInt( "headshot_kill", "-1", forced ) && forced >= 0 ) {

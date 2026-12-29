@@ -504,7 +504,7 @@ FadeTargetLights
 static void FadeTargetLights( idEntity *self, void ( idLight::*fade )( float time ) ) {
 	const float time = self->spawnArgs.GetFloat( "fadetime" );
 
-	for( int i = 0; i < self->targets.Num(); i++ ) {
+	for ( int i = 0; i < self->targets.Num(); i++ ) {
 		idEntity *ent = self->targets[ i ].GetEntity();
 		if ( !ent ) {
 			continue;

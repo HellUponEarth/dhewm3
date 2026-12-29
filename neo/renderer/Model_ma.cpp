@@ -223,20 +223,26 @@ bool MA_ParseVertex(idParser& parser, maAttribHeader_t* header) {
 	return true;
 }
 
-//Skips the optional: -type "float3"
-static void MA_SkipFloat3Type(idParser& parser) {
+/*
+====================
+MA_SkipFloat3Type
+
+	Skips the optional: -type "float3"
+====================
+*/
+static void MA_SkipFloat3Type( idParser &parser ) {
 	idToken token, tk2;
 
-	parser.ReadToken(&token);
-	if(!token.Icmp("-")) {
-		parser.ReadToken(&tk2);
-		if(!tk2.Icmp("type")) {
-			parser.SkipUntilString("float3");
+	parser.ReadToken( &token );
+	if ( !token.Icmp( "-" ) ) {
+		parser.ReadToken( &tk2 );
+		if ( !tk2.Icmp( "type" ) ) {
+			parser.SkipUntilString( "float3" );
 			return;
 		}
-		parser.UnreadToken(&tk2);
+		parser.UnreadToken( &tk2 );
 	}
-	parser.UnreadToken(&token);
+	parser.UnreadToken( &token );
 }
 
 bool MA_ParseVertexTransforms(idParser& parser, maAttribHeader_t* header) {

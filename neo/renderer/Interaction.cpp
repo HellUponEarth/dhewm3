@@ -66,8 +66,14 @@ static idCVar r_movingLightLists( "r_movingLightLists", "0", CVAR_RENDERER | CVA
 // a hundred times the triangles id's had, and a room full of them comes into view at once.
 static const int WHOLE_SURFACE_TRIANGLES = 256;
 
-// Small surfaces at rest keep their lists: those are made once, and their bounds drop lights with nothing lit in view.
-// So does the level itself, whose surfaces reach through whole rooms.
+/*
+====================
+R_WholeSurfaceIsEnough
+
+	Small surfaces at rest keep their lists: those are made once, and their bounds drop lights with nothing lit in view.
+	So does the level itself, whose surfaces reach through whole rooms.
+====================
+*/
 static bool R_WholeSurfaceIsEnough( const idRenderEntityLocal *entityDef, const idRenderLightLocal *lightDef, const idMaterial *shader, const srfTriangles_t *tri ) {
 	if ( r_movingLightLists.GetBool() || entityDef->dynamicModel || shader->Coverage() == MC_TRANSLUCENT ) {
 		return false;

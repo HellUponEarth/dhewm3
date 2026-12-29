@@ -1080,14 +1080,24 @@ void Mem_UpdateFreeStats( int size ) {
 
 static idAtomicPtr_t mem_heapLock;
 
+/*
+===============================================================================
+
+	idScopedHeapLock
+
+	Holds the heap for as long as it is in scope.
+
+===============================================================================
+*/
+
 class idScopedHeapLock {
 public:
-	idScopedHeapLock() {
+					idScopedHeapLock() {
 		while ( !Atomic_CompareExchangePtr( &mem_heapLock, NULL, (void *)&mem_heapLock ) ) {
 			ATOMIC_PAUSE();
 		}
 	}
-	~idScopedHeapLock() {
+					~idScopedHeapLock() {
 		ATOMIC_SET_PTR( &mem_heapLock, NULL );
 	}
 };

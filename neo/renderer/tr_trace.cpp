@@ -423,6 +423,11 @@ static localTrace_t R_LocalTraceAll( const idVec3 &start, const idVec3 &end, con
 }
 
 // Code Modification - Fast Model Traces
+/*
+====================
+R_LocalTrace
+====================
+*/
 localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri ) {
 	const int mode = r_fastModelTrace.GetInteger();
 	localTrace_t hit;

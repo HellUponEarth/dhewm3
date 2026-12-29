@@ -823,9 +823,19 @@ protected:
 	const idMaterial **mat;
 };
 
-// Code Modification - Quake 4 Support: Quake 4 guis address one component of a color or rect,
-// e.g. "win::matcolor_w". This var forwards reads and writes to that component of the real var;
-// transitions on it are turned into transitions of the whole var (Script_Transition).
+// Code Modification - Quake 4 Support
+/*
+===============================================================================
+
+	idWinVec4Component
+
+	Quake 4 guis address one component of a color or rect, e.g. "win::matcolor_w". This var
+	forwards reads and writes to that component of the real var; transitions on it are turned
+	into transitions of the whole var (Script_Transition).
+
+===============================================================================
+*/
+
 class idWinVec4Component : public idWinVar {
 public:
 	idWinVec4Component( idWinVar *_base, int _component ) : idWinVar(), base( _base ), component( _component ) {}

@@ -3534,7 +3534,7 @@ The list is sorted by joint. A new entry changes nothing yet.
 jointMod_t *idAnimator::FindOrAddJointMod( jointHandle_t jointnum ) {
 	int i;
 
-	for( i = 0; i < jointMods.Num() && jointMods[ i ]->jointnum <= jointnum; i++ ) {
+	for ( i = 0; i < jointMods.Num() && jointMods[ i ]->jointnum <= jointnum; i++ ) {
 		if ( jointMods[ i ]->jointnum == jointnum ) {
 			return jointMods[ i ];
 		}
