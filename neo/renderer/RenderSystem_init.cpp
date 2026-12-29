@@ -33,6 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Session.h"
 #include "renderer/VertexCache.h"
 #include "renderer/ModelManager.h"
+#include "renderer/ScreenColor.h"	// Code Modification - Screen Lights
 #include "renderer/RenderWorld_local.h"
 #include "renderer/GuiModel.h"
 #include "sound/sound.h"
@@ -2045,6 +2046,8 @@ void idRenderSystemLocal::Init( void ) {
 	R_InitCvars();
 
 	R_InitCommands();
+
+	R_InitScreenColor();	// Code Modification - Screen Lights: before the game library is loaded
 
 	guiModel = new idGuiModel;
 	guiModel->Clear();

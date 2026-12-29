@@ -51,6 +51,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 #include "renderer/VertexCache.h"
 #include "renderer/GuiModel.h"	// Code Modification - Glowing Screens
+#include "renderer/ScreenColor.h"	// Code Modification - Glowing Screens
+#include "framework/GameProfile.h"	// Code Modification - Glowing Screens
 #include "renderer/tr_local.h"
 
 idCVar r_vkGlassReflections( "r_vkGlassReflections", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -263,8 +265,11 @@ static screenGlow_t &R_ScreenGlowSlot( const idUserInterface *gui ) {
 	return r_screenGlows[ ( ( key >> 4 ) ^ ( key >> 12 ) ) & ( SCREEN_GLOWS - 1 ) ];
 }
 
+static int r_screenColorAsked = -1000;	// frame in which a light last asked for a screen's colour
+
 void R_NoteScreenGlow( const idUserInterface *gui ) {
-	if ( r_vkScreenGlow.GetFloat() <= 0.0f || !r_vkGI.GetBool() || r_vkGIMode.GetInteger() <= 0 ) {
+	const bool lightsRoom = r_vkScreenGlow.GetFloat() > 0.0f && r_vkGI.GetBool() && r_vkGIMode.GetInteger() > 0;
+	if ( !lightsRoom && tr.frameCount - r_screenColorAsked > 60 ) {
 		return;
 	}
 	screenGlow_t &glow = R_ScreenGlowSlot( gui );
@@ -288,6 +293,21 @@ static bool R_ScreenGlow( const renderEntity_t &parms, const idMaterial *shader,
 	}
 	color = glow.color;
 	return true;
+}
+
+static bool R_GetScreenColor( const idUserInterface *gui, idVec3 &color ) {
+	r_screenColorAsked = tr.frameCount;
+	const screenGlow_t &glow = R_ScreenGlowSlot( gui );
+	if ( !gui || glow.gui != gui ) {
+		return false;
+	}
+	color = glow.color;
+	return true;
+}
+
+void R_InitScreenColor( void ) {
+	static screenColorService_t service = { R_GetScreenColor };
+	Com_RegisterEngineExtension( SCREEN_COLOR_EXTENSION, SCREEN_COLOR_VERSION, &service );
 }
 // End of Code Modification - Glowing Screens
 
