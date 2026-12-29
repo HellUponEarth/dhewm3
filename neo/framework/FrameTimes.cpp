@@ -40,6 +40,8 @@ static const int	SLOWLOG_FRAMES = 40;			// frames to measure
 static const double	SLOWLOG_LONGEST_MS = 4000.0;	// ... or this long
 static const double	SLOWLOG_PAUSE_MS = 8000.0;		// a long fight must not fill the log
 static const int	SLOWLOG_PASSES = 8;
+static const double	SLOWLOG_STOP_MS = 100.0;		// a single frame this long gets a line of its own
+static const int	SLOWLOG_STOPS = 100;			// ... this often per run of the program
 static const float	SLOWLOG_PART_MS = 0.3f;			// parts of a pass that take less aren't worth a line
 
 static std::atomic<long long>	timeSums[FRAMETIME_COUNT];		// microseconds
@@ -255,6 +257,49 @@ static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t
 	}
 }
 
+typedef struct {
+	double		sums[FRAMETIME_COUNT];
+	double		steps[RENDERSTEP_COUNT];
+	int			tics;
+} frameSums_t;
+
+/*
+=================
+WriteStop
+
+One long frame between fast ones hardly shows in the averages of a window, and often no window is open at all, so it gets
+its own line. The render thread is a frame behind: what it did can be in the line of the next frame.
+=================
+*/
+static void WriteStop( double frameMs, frameSums_t &before ) {
+	static int written;
+	frameSums_t now;
+	for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
+		now.sums[i] = FrameTimes_Ms( (frameTime_t)i );
+	}
+	for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
+		now.steps[i] = RenderStep_Ms( (renderStep_t)i );
+	}
+	now.tics = FrameTimes_Tics();
+	if ( frameMs >= SLOWLOG_STOP_MS && written < SLOWLOG_STOPS ) {
+		written++;
+		idStr line = va( "stop: %.0f ms in %s: game logic %.0f in %d tics, building the view %.0f, waiting for the render thread %.0f, recording %.0f, graphics card %.0f",
+			frameMs, sessLocal.GetCurrentMapName(), now.sums[FRAMETIME_GAME] - before.sums[FRAMETIME_GAME], now.tics - before.tics,
+			now.sums[FRAMETIME_FRONTEND] - before.sums[FRAMETIME_FRONTEND], now.sums[FRAMETIME_SYNC] - before.sums[FRAMETIME_SYNC],
+			now.sums[FRAMETIME_BACKEND] - before.sums[FRAMETIME_BACKEND], now.sums[FRAMETIME_GPUWAIT] - before.sums[FRAMETIME_GPUWAIT] );
+		for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
+			const double ms = now.steps[i] - before.steps[i];
+			if ( ms >= frameMs * 0.1 ) {
+				line += va( "; %s %.0f", RenderStep_Name( (renderStep_t)i ), ms );
+			}
+		}
+		common->Printf( "%s\n", line.c_str() );
+	}
+	before = now;
+}
+
+static bool		slowLogFresh = true;		// what was measured so far doesn't count
+
 /*
 =================
 SlowLog_Frame
@@ -265,8 +310,8 @@ The pass times need a few extra timers on the graphics card, so they are only ta
 void SlowLog_Frame( void ) {
 	static slowWindow_t	window;
 	static bool			measuring;
-	static bool			fresh = true;
 	static double		quietUntil;
+	static frameSums_t	lastFrame;
 
 	// the benchmark collects for itself and starts over whatever was collected here
 	const bool benchmark = Benchmark_Active();
@@ -278,17 +323,26 @@ void SlowLog_Frame( void ) {
 			MeasureScene( false );
 		}
 		measuring = false;
-		fresh = true;
+		slowLogFresh = true;
 		return;
 	}
 	const double now = Sys_MillisecondsPrecise();
-	if ( fresh ) {
-		fresh = false;
+	if ( slowLogFresh ) {
+		slowLogFresh = false;
+		if ( measuring ) {
+			renderStats_t stats;
+			idList<renderPassTime_t> passes;
+			R_Stats_End( stats, passes );
+			MeasureScene( false );
+			measuring = false;
+		}
 		StartWindow( window, now );
+		WriteStop( 0.0, lastFrame );
 		quietUntil = Max( quietUntil, now + 3000.0 );		// a level that just started is always slow
 		return;
 	}
 	window.worst = Max( window.worst, now - window.last );
+	WriteStop( now - window.last, lastFrame );
 	window.last = now;
 	window.frames++;
 
@@ -315,5 +369,11 @@ void SlowLog_Frame( void ) {
 		MeasureScene( true );
 		measuring = true;
 	}
+}
+
+// the loading of a level is not a frame
+void SlowLog_LevelStarts( void ) {
+	slowLogFresh = true;
+	SlowLog_Frame();
 }
 // End of Code Modification - Slow Frame Log

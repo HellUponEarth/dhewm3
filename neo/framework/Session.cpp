@@ -1804,6 +1804,18 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	// let the renderSystem generate interactions now that everything is spawned
 	rw->GenerateAllInteractions();
 
+	// Code Modification - Smooth Level Starts: a quarter of a second into a level the game takes the pictures of its
+	// objectives, whole views of far places full of models that weren't drawn before. The player saw that as a freeze of
+	// up to 0.6 seconds, so the game runs past that point while the loading screen is still up.
+	if ( !idAsyncNetwork::IsActive() && !loadingSaveGame ) {
+		const int before = Sys_Milliseconds();
+		for ( i = 0; i < 8; i++ ) {		// with the 10 above 288 ms, the pictures are due after 250
+			game->RunFrame( mapSpawnData.mapSpawnUsercmd );
+		}
+		common->Printf( "%6d msec for the first pictures\n", Sys_Milliseconds() - before );
+	}
+	// End of Code Modification - Smooth Level Starts
+
 	common->PrintWarnings();
 
 	if ( guiLoading && bytesNeededForMapLoad ) {
@@ -1857,6 +1869,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	// we are valid for game draws now
 	mapSpawned = true;
 	Sys_ClearEvents();
+	SlowLog_LevelStarts();	// Code Modification - Slow Frame Log
 }
 
 /*

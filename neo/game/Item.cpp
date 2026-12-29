@@ -28,6 +28,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/platform.h"
 #include "renderer/RenderSystem.h"
+#include "framework/FileSystem.h"	// Code Modification - Smooth Level Starts
 
 #include "gamesys/SysCvar.h"
 #include "Player.h"
@@ -666,6 +667,17 @@ idObjective::idObjective() {
 	playerPos.Zero();
 }
 
+// Code Modification - Smooth Level Starts
+idStr idObjective::ShotName( void ) const {
+	idStr shotName = gameLocal.GetMapName();
+	shotName.StripFileExtension();
+	shotName += "/";
+	shotName += spawnArgs.GetString( "screenshot" );
+	shotName.SetFileExtension( ".tga" );
+	return shotName;
+}
+// End of Code Modification - Smooth Level Starts
+
 /*
 ================
 idObjective::Save
@@ -682,7 +694,12 @@ idObjective::Restore
 */
 void idObjective::Restore( idRestoreGame *savefile ) {
 	savefile->ReadVec3( playerPos );
-	PostEventMS( &EV_CamShot, 250 );
+	// Code Modification - Smooth Level Starts: the picture was taken when the level began. Taking it again after every
+	// load stops the game for a moment, so that only happens when the savegame came without it.
+	if ( fileSystem->ReadFile( ShotName(), NULL ) <= 0 ) {
+		PostEventMS( &EV_CamShot, 250 );
+	}
+	// End of Code Modification - Smooth Level Starts
 }
 
 /*
