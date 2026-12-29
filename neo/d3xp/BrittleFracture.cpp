@@ -57,6 +57,8 @@ static idCVar g_glassFracture( "g_glassFracture", "1", CVAR_GAME | CVAR_ARCHIVE 
 
 const int SHARD_ALIVE_TIME	= 5000;
 const int SHARD_FADE_START	= 2000;
+const int GLASS_ALIVE_TIME	= 12000;	// Code Modification - Breaking Glass: there are fewer pieces, and they are worth looking at
+const int GLASS_FADE_START	= 9000;
 
 static const char *brittleFracture_SnapshotName = "_BrittleFracture_Snapshot_";
 
@@ -292,9 +294,9 @@ void idBrittleFracture::Restore( idRestoreGame *savefile ) {
 		savefile->ReadBool( hasGlass );
 		if ( hasGlass ) {
 			glass = new idGlassPane;
-			glass->Restore( savefile, this, &physicsObj );
+			glass->Restore( savefile, this );
 			changed = true;		// the picture isn't saved
-			BecomeActive( TH_UPDATEVISUALS );
+			BecomeActive( TH_THINK | TH_UPDATEVISUALS );
 		}
 	}
 	// End of Code Modification - Breaking Glass
@@ -405,8 +407,7 @@ idBrittleFracture::UpdateRenderEntity
 ================
 */
 bool idBrittleFracture::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView_t *renderView ) const {
-	int i, j, k, n, msec, numTris, numDecalTris;
-	float fade;
+	int i, j, k, n, numTris, numDecalTris;
 	dword packedColor;
 	srfTriangles_t *tris, *decalTris;
 	modelSurface_t surface;
@@ -428,14 +429,6 @@ bool idBrittleFracture::UpdateRenderEntity( renderEntity_s *renderEntity, const 
 	lastRenderEntityUpdate = gameLocal.time;
 	changed = false;
 
-	// Code Modification - Breaking Glass
-	if ( glass != NULL && shards.Num() == 0 ) {
-		renderEntity->hModel->InitEmpty( brittleFracture_SnapshotName );
-		glass->AddSurfaces( renderEntity->hModel, renderEntity->shaderParms, material, decalMaterial );
-		return true;
-	}
-	// End of Code Modification - Breaking Glass
-
 	numTris = 0;
 	numDecalTris = 0;
 	for ( i = 0; i < shards.Num(); i++ ) {
@@ -451,6 +444,12 @@ bool idBrittleFracture::UpdateRenderEntity( renderEntity_s *renderEntity, const 
 		}
 	}
 
+	// Code Modification - Breaking Glass
+	if ( glass != NULL ) {
+		numTris += glass->NumBrokenEdges() * 2;
+	}
+	// End of Code Modification - Breaking Glass
+
 	// FIXME: re-use model surfaces
 	renderEntity->hModel->InitEmpty( brittleFracture_SnapshotName );
 
@@ -462,22 +461,21 @@ bool idBrittleFracture::UpdateRenderEntity( renderEntity_s *renderEntity, const 
 		const idVec3 &origin = shards[i]->clipModel->GetOrigin();
 		const idMat3 &axis = shards[i]->clipModel->GetAxis();
 
-		fade = 1.0f;
-		if ( shards[i]->droppedTime >= 0 ) {
-			msec = gameLocal.time - shards[i]->droppedTime - SHARD_FADE_START;
-			if ( msec > 0 ) {
-				fade = 1.0f - (float) msec / ( SHARD_ALIVE_TIME - SHARD_FADE_START );
-			}
-		}
-		packedColor = PackColor( idVec4( renderEntity->shaderParms[ SHADERPARM_RED ] * fade,
-										renderEntity->shaderParms[ SHADERPARM_GREEN ] * fade,
-										renderEntity->shaderParms[ SHADERPARM_BLUE ] * fade,
-										fade ) );
+		packedColor = ShardColor( shards[i], renderEntity );	// Code Modification - Breaking Glass: moved to a function
 
 		const idWinding &winding = shards[i]->winding;
 
 		winding.GetPlane( plane );
 		tangents = ( plane.Normal() * axis ).ToMat3();
+
+		// Code Modification - Breaking Glass: pieces never sit quite as straight as the whole pane did, that is what makes them stand apart
+		if ( glass != NULL && shards[i]->droppedTime == -1 && shards[i]->islandNum != 0 ) {
+			const float turn = shards[i]->islandNum * 2.4f;
+			idVec3 normal = tangents[0] + 0.05f * ( idMath::Cos( turn ) * tangents[1] + idMath::Sin( turn ) * tangents[2] );
+			normal.Normalize();
+			tangents = normal.ToMat3();
+		}
+		// End of Code Modification - Breaking Glass
 
 		for ( j = 2; j < winding.GetNumPoints(); j++ ) {
 
@@ -572,6 +570,12 @@ bool idBrittleFracture::UpdateRenderEntity( renderEntity_s *renderEntity, const 
 		}
 	}
 
+	// Code Modification - Breaking Glass
+	if ( glass != NULL ) {
+		glass->AddBrokenEdges( tris, renderEntity, material->ShouldCreateBackSides() );
+	}
+	// End of Code Modification - Breaking Glass
+
 	tris->tangentsCalculated = true;
 	decalTris->tangentsCalculated = true;
 
@@ -589,6 +593,12 @@ bool idBrittleFracture::UpdateRenderEntity( renderEntity_s *renderEntity, const 
 	surface.id = 1;
 	surface.geometry = decalTris;
 	renderEntity->hModel->AddSurface( surface );
+
+	// Code Modification - Breaking Glass
+	if ( glass != NULL ) {
+		glass->AddCracks( renderEntity->hModel );
+	}
+	// End of Code Modification - Breaking Glass
 
 	return true;
 }
@@ -650,29 +660,15 @@ void idBrittleFracture::Think( void ) {
 	bool atRest = true, fading = false;
 
 	// Code Modification - Breaking Glass
-	if ( glass != NULL ) {
-		SwapShardsForGlass();
-		if ( !glass->Think() ) {
-			PostEventMS( &EV_Remove, 0 );
-			return;
-		}
-		bounds = glass->GetBounds();
-		if ( glass->IsChanged() ) {
-			BecomeActive( TH_UPDATEVISUALS );
-		}
-		if ( !glass->IsActive() ) {
-			BecomeInactive( TH_THINK | TH_PHYSICS );
-		}
-		Present();
-		return;
-	}
+	const bool cracking = ( glass != NULL && glass->Think() );
+	const int aliveTime = ( glass != NULL ) ? GLASS_ALIVE_TIME : SHARD_ALIVE_TIME;
 	// End of Code Modification - Breaking Glass
 
 	// remove overdue shards
 	for ( i = 0; i < shards.Num(); i++ ) {
 		droppedTime = shards[i]->droppedTime;
 		if ( droppedTime != -1 ) {
-			if ( gameLocal.time - droppedTime > SHARD_ALIVE_TIME ) {
+			if ( gameLocal.time - droppedTime > aliveTime ) {	// Code Modification - Breaking Glass
 				RemoveShard( i );
 				i--;
 			}
@@ -720,7 +716,7 @@ void idBrittleFracture::Think( void ) {
 		}
 	}
 
-	if ( fading ) {
+	if ( fading || cracking ) {	// Code Modification - Breaking Glass
 		BecomeActive( TH_UPDATEVISUALS | TH_THINK );
 	} else {
 		BecomeInactive( TH_THINK );
@@ -738,11 +734,6 @@ idBrittleFracture::ApplyImpulse
 void idBrittleFracture::ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec3 &impulse ) {
 
 	// Code Modification - Breaking Glass
-	if ( glass != NULL ) {
-		glass->Push( ent, id, point, impulse );
-		BecomeActive( TH_THINK | TH_PHYSICS );
-		return;
-	}
 	if ( !IsBroken() && !gameLocal.isMultiplayer ) {
 		blowTime = gameLocal.time;
 		blowPoint = point;
@@ -756,6 +747,9 @@ void idBrittleFracture::ApplyImpulse( idEntity *ent, int id, const idVec3 &point
 
 	if ( shards[id]->droppedTime != -1 ) {
 		shards[id]->physicsObj.ApplyImpulse( 0, point, impulse );
+	} else if ( glass != NULL ) {	// Code Modification - Breaking Glass
+		glass->Push( ent, point, impulse );
+		BecomeActive( TH_THINK );
 	} else if ( health <= 0 && !disableFracture ) {
 		Shatter( point, impulse, gameLocal.time, ent );	// Code Modification - Breaking Glass: who pushed
 	}
@@ -768,20 +762,15 @@ idBrittleFracture::AddForce
 */
 void idBrittleFracture::AddForce( idEntity *ent, int id, const idVec3 &point, const idVec3 &force ) {
 
-	// Code Modification - Breaking Glass
-	if ( glass != NULL ) {
-		glass->Push( ent, id, point, force );
-		BecomeActive( TH_THINK | TH_PHYSICS );
-		return;
-	}
-	// End of Code Modification - Breaking Glass
-
 	if ( id < 0 || id >= shards.Num() ) {
 		return;
 	}
 
 	if ( shards[id]->droppedTime != -1 ) {
 		shards[id]->physicsObj.AddForce( 0, point, force );
+	} else if ( glass != NULL ) {	// Code Modification - Breaking Glass
+		glass->Push( ent, point, force );
+		BecomeActive( TH_THINK );
 	} else if ( health <= 0 && !disableFracture ) {
 		Shatter( point, force, gameLocal.time, ent );	// Code Modification - Breaking Glass: who pushed
 	}
@@ -998,8 +987,8 @@ void idBrittleFracture::Shatter( const idVec3 &point, const idVec3 &impulse, con
 
 	// Code Modification - Breaking Glass: only take note here, the caller may be walking a list of our clip models
 	if ( glass != NULL || StartGlass() ) {
-		glass->Push( pusher, 0, point, impulse );
-		BecomeActive( TH_THINK | TH_PHYSICS );
+		glass->Push( pusher, point, impulse );
+		BecomeActive( TH_THINK );
 		return;
 	}
 	// End of Code Modification - Breaking Glass
@@ -1158,8 +1147,6 @@ void idBrittleFracture::Fracture_r( idFixedWinding &w ) {
 	idPlane windingPlane, splitPlanes[2];
 	idMat3 axis, axistemp;
 	idFixedWinding back;
-	idTraceModel trm;
-	idClipModel *clipModel;
 
 	while( 1 ) {
 		origin = w.GetCenter();
@@ -1211,23 +1198,51 @@ void idBrittleFracture::Fracture_r( idFixedWinding &w ) {
 		Fracture_r( back );
 	}
 
+	CreateShard( w, GetPhysics()->GetOrigin(), GetPhysics()->GetAxis() );	// Code Modification - Breaking Glass: moved to a function
+}
+
+// Code Modification - Breaking Glass
+/*
+================
+idBrittleFracture::CreateShard
+
+The winding is relative to the given origin and axis.
+================
+*/
+shard_t *idBrittleFracture::CreateShard( idFixedWinding &w, const idVec3 &shardOrigin, const idMat3 &shardAxis ) {
 	// translate the winding to it's center
-	origin = w.GetCenter();
-	for ( j = 0; j < w.GetNumPoints(); j++ ) {
-		w[j].ToVec3() -= origin;
+	const idVec3 origin = w.GetCenter();
+	for ( int i = 0; i < w.GetNumPoints(); i++ ) {
+		w[i].ToVec3() -= origin;
 	}
 	w.RemoveEqualPoints();
 
-	trm.SetupPolygon( w );
-	trm.Shrink( CM_CLIP_EPSILON );
-	clipModel = new idClipModel( trm );
+	idTraceModel trm;
+	if ( glass == NULL ) {
+		trm.SetupPolygon( w );
+		trm.Shrink( CM_CLIP_EPSILON );
+	} else {
+		// cracks leave corners in the middle of straight sides, and shards too small to shrink
+		idPlane plane;
+		w.GetPlane( plane );
+		idFixedWinding outline;
+		outline = w;
+		outline.RemoveColinearPoints( plane.Normal(), 0.02f );
+		trm.SetupPolygon( outline.GetNumPoints() >= 3 ? outline : w );
+		if ( w.GetArea() > 4.0f ) {
+			trm.Shrink( CM_CLIP_EPSILON );
+		}
+	}
+	idClipModel *clipModel = new idClipModel( trm );
 
 	physicsObj.SetClipModel( clipModel, 1.0f, shards.Num() );
-	physicsObj.SetOrigin( GetPhysics()->GetOrigin() + origin, shards.Num() );
-	physicsObj.SetAxis( GetPhysics()->GetAxis(), shards.Num() );
+	physicsObj.SetOrigin( shardOrigin + origin, shards.Num() );
+	physicsObj.SetAxis( shardAxis, shards.Num() );
 
 	AddShard( clipModel, w );
+	return shards[shards.Num() - 1];
 }
+// End of Code Modification - Breaking Glass
 
 /*
 ================
@@ -1434,7 +1449,7 @@ bool idBrittleFracture::StartGlass( void ) {
 	}
 
 	glass = new idGlassPane;
-	if ( !glass->Init( this, &physicsObj, renderModelManager->FindModel( spawnArgs.GetString( "model" ) ) ) ) {
+	if ( !glass->Init( this, renderModelManager->FindModel( spawnArgs.GetString( "model" ) ) ) ) {
 		delete glass;
 		glass = NULL;
 		return false;
@@ -1444,24 +1459,27 @@ bool idBrittleFracture::StartGlass( void ) {
 
 /*
 ================
-idBrittleFracture::SwapShardsForGlass
+idBrittleFracture::SetStandingShards
 
-Nobody holds on to our clip models while we think, so this is the time to let them go.
+The cracks have moved: other shards for what is still in the frame. Bullet marks stay where they are.
 ================
 */
-void idBrittleFracture::SwapShardsForGlass( void ) {
-	for ( int i = 0; i < shards.Num(); i++ ) {
+void idBrittleFracture::SetStandingShards( idList<idFixedWinding> &windings, const idList<int> &islands ) {
+	int i, j, k;
+	idList<idPlane> marks;		// two for each: s and t of the picture are the distances to them
+
+	for ( i = shards.Num() - 1; i >= 0; i-- ) {
+		if ( shards[i]->droppedTime != -1 ) {
+			continue;
+		}
 		const idVec3 &origin = shards[i]->clipModel->GetOrigin();
 		const idMat3 &axis = shards[i]->clipModel->GetAxis();
-		for ( int j = 0; j < shards[i]->decals.Num(); j++ ) {
-			// how the picture of the bullet hole lies on the pane, from the three corners of the shard
+		for ( j = 0; j < shards[i]->decals.Num(); j++ ) {
 			const idFixedWinding &decal = *shards[i]->decals[j];
-			if ( decal.GetNumPoints() < 3 ) {
-				continue;
-			}
+			const int third = decal.GetNumPoints() / 3;
 			const idVec3 a = origin + decal[0].ToVec3() * axis;
-			const idVec3 ab = origin + decal[1].ToVec3() * axis - a;
-			const idVec3 ac = origin + decal[2].ToVec3() * axis - a;
+			const idVec3 ab = origin + decal[third].ToVec3() * axis - a;
+			const idVec3 ac = origin + decal[third * 2].ToVec3() * axis - a;
 			const idVec3 normal = ab.Cross( ac );
 			const float area = normal.LengthSqr();
 			if ( area < 0.01f ) {
@@ -1469,15 +1487,98 @@ void idBrittleFracture::SwapShardsForGlass( void ) {
 			}
 			const idVec3 toB = ac.Cross( normal ) / area;
 			const idVec3 toC = normal.Cross( ab ) / area;
-			const idVec3 s = toB * ( decal[1].s - decal[0].s ) + toC * ( decal[2].s - decal[0].s );
-			const idVec3 t = toB * ( decal[1].t - decal[0].t ) + toC * ( decal[2].t - decal[0].t );
-			const idVec3 center = a + s * ( ( 0.5f - decal[0].s ) / s.LengthSqr() ) + t * ( ( 0.5f - decal[0].t ) / t.LengthSqr() );
-			glass->AddMark( center, idPlane( s, s * a - decal[0].s ), idPlane( t, t * a - decal[0].t ) );
+			const idVec3 s = toB * ( decal[third].s - decal[0].s ) + toC * ( decal[third * 2].s - decal[0].s );
+			const idVec3 t = toB * ( decal[third].t - decal[0].t ) + toC * ( decal[third * 2].t - decal[0].t );
+			const idPlane planeS( s, s * a - decal[0].s );
+			const idPlane planeT( t, t * a - decal[0].t );
+			for ( k = 0; k < marks.Num(); k += 2 ) {
+				// the same mark on the shard next to it
+				if ( idMath::Fabs( marks[k].Distance( a ) - decal[0].s ) + idMath::Fabs( marks[k + 1].Distance( a ) - decal[0].t ) < 0.02f && ( marks[k].Normal() - s ).LengthSqr() < 1e-4f ) {
+					break;
+				}
+			}
+			if ( k >= marks.Num() ) {
+				marks.Append( planeS );
+				marks.Append( planeT );
+			}
 		}
 		shards[i]->decals.DeleteContents( true );
-		delete shards[i];
+		RemoveShard( i );
 	}
-	shards.Clear();
+
+	for ( i = 0; i < windings.Num(); i++ ) {
+		shard_t *shard = CreateShard( windings[i], vec3_origin, mat3_identity );
+		shard->islandNum = islands[i];
+		const idVec3 &origin = shard->clipModel->GetOrigin();
+		for ( j = 0; j < marks.Num(); j += 2 ) {
+			idFixedWinding decal;
+			decal = shard->winding;
+			idBounds area;
+			area.Clear();
+			for ( k = 0; k < decal.GetNumPoints(); k++ ) {
+				const idVec3 p = origin + decal[k].ToVec3();
+				decal[k].s = marks[j].Distance( p );
+				decal[k].t = marks[j + 1].Distance( p );
+				area.AddPoint( idVec3( decal[k].s, decal[k].t, 0.0f ) );
+			}
+			if ( area.IntersectsBounds( idBounds( vec3_origin, idVec3( 1.0f, 1.0f, 0.0f ) ) ) ) {
+				shard->decals.Append( new idFixedWinding( decal ) );
+			}
+		}
+	}
+	physicsObj.SetContents( CONTENTS_RENDERMODEL | CONTENTS_TRIGGER );
+	bounds.Clear();
+	BecomeActive( TH_UPDATEVISUALS );
+}
+
+/*
+================
+idBrittleFracture::DropGlass
+================
+*/
+void idBrittleFracture::DropGlass( idFixedWinding &w, const idVec3 &normal, const idVec3 &velocity, const idVec3 &spin, const float mass ) {
+	shard_t *shard = CreateShard( w, vec3_origin, mat3_identity );
+	DropShard( shard, shard->clipModel->GetOrigin() - normal * ( 2.0f * maxShatterRadius ), normal, 0.0f, gameLocal.time );
+	shard->physicsObj.SetMass( mass );
+	shard->physicsObj.SetLinearVelocity( velocity );
+	shard->physicsObj.SetAngularVelocity( spin );
+	bounds.Clear();
+}
+
+/*
+================
+idBrittleFracture::NumDroppedShards
+================
+*/
+int idBrittleFracture::NumDroppedShards( void ) const {
+	int num = 0;
+	for ( int i = 0; i < shards.Num(); i++ ) {
+		num += ( shards[i]->droppedTime != -1 );
+	}
+	return num;
+}
+
+/*
+================
+idBrittleFracture::ShardColor
+
+NULL = glass that still stands.
+================
+*/
+dword idBrittleFracture::ShardColor( const shard_t *shard, const renderEntity_s *renderEntity ) const {
+	const int fadeStart = ( glass != NULL ) ? GLASS_FADE_START : SHARD_FADE_START;
+	const int aliveTime = ( glass != NULL ) ? GLASS_ALIVE_TIME : SHARD_ALIVE_TIME;
+	float fade = 1.0f;
+	if ( shard != NULL && shard->droppedTime >= 0 ) {
+		const int msec = gameLocal.time - shard->droppedTime - fadeStart;
+		if ( msec > 0 ) {
+			fade = 1.0f - (float) msec / ( aliveTime - fadeStart );
+		}
+	}
+	return PackColor( idVec4( renderEntity->shaderParms[ SHADERPARM_RED ] * fade,
+								renderEntity->shaderParms[ SHADERPARM_GREEN ] * fade,
+								renderEntity->shaderParms[ SHADERPARM_BLUE ] * fade,
+								fade ) );
 }
 // End of Code Modification - Breaking Glass
 
@@ -1505,19 +1606,22 @@ void idBrittleFracture::Event_Touch( idEntity *other, trace_t *trace ) {
 		return;
 	}
 
-	// Code Modification - Breaking Glass
-	if ( glass != NULL ) {
-		glass->Touch( other, trace->c.id );
-		BecomeActive( TH_THINK | TH_PHYSICS );
-		return;
-	}
-	// End of Code Modification - Breaking Glass
-
 	if ( trace->c.id < 0 || trace->c.id >= shards.Num() ) {
 		return;
 	}
 
 	point = shards[trace->c.id]->clipModel->GetOrigin();
+
+	// Code Modification - Breaking Glass
+	if ( glass != NULL ) {
+		if ( shards[trace->c.id]->droppedTime == -1 ) {
+			glass->Touch( other, point );
+			BecomeActive( TH_THINK );
+		}
+		return;
+	}
+	// End of Code Modification - Breaking Glass
+
 	impulse = other->GetPhysics()->GetLinearVelocity() * other->GetPhysics()->GetMass();
 
 	Shatter( point, impulse, gameLocal.time );
