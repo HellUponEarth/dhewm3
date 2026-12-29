@@ -52,6 +52,7 @@ the console.
 | `r_vkBloodFluidMs` | 3 | ms per frame the graphics card may spend on it; above that the particle limit goes down by itself |
 | `g_bloodFluidStepTime` | 10 | the same for `r_vkBloodFluid 0`: ms a step may take on the processor's threads |
 | `g_bloodFluidJets` | 1 | strength of the pulsing sprays out of wounds; 0 = wounds only pour. Up to 4 per body and 12 in all, the newest wounds first |
+| `g_bloodFluidWeaken` | 1 | a wound's spurts start strong and each one is weaker, until it only drips; higher = sooner, 0 = about the same force all the time |
 | `g_bloodFluidStayTime` | 30 | seconds resting blood stays 3D |
 | `g_bloodFluidDetail` | 0.8 | cell size of the surface mesh, about a unit |
 | `g_bloodFluidDecals` | 24 | decals per frame; more wait in a queue; 0 = the fluid leaves no decals |
