@@ -797,7 +797,7 @@ red also turns the light around it red. In the map, give the light these keys:
 | Key | Meaning |
 |-----|---------|
 | `screen` | name of the entity that has the GUI |
-| `screen_num` | which of its GUIs: 1 = `gui` (default), 2 = `gui2`, 3 = `gui3` |
+| `screen_num` | which of its GUIs: 1 = `gui` (default), 2 = `gui2`, 3 = `gui3`. 0 = no GUI but a door frame's own lamp: red while the entity's `shaderParm7` is 0, otherwise green |
 | `_color` | how bright the light is, and its colour until the screen was drawn for the first time |
 | `bind` | also the entity's name if it moves, for example a door; this is a standard Doom 3 key |
 

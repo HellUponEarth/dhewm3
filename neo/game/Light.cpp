@@ -241,6 +241,8 @@ A light with "screen" "<entity>" belongs to that entity's monitor or door panel 
 gui3) and takes the colour the panel shows: a door that turns red lights its frame red. The map's _color stays the
 brightness, and the colour until the panel was drawn for the first time. "bind" the light to the entity as well when
 that moves.
+"screen_num" "0" is for a door frame's own lamps, which textures/base_door/doorlight shows red or green by the
+entity's shaderParm7.
 ================
 */
 void idLight::FollowScreen( void ) {
@@ -255,8 +257,14 @@ void idLight::FollowScreen( void ) {
 
 	idVec3 wanted( -1.0f, -1.0f, -1.0f );
 	idEntity *ent = screen.GetEntity();
-	if ( ent && screenColors && g_screenLights.GetBool() ) {
-		const int num = idMath::ClampInt( 1, MAX_RENDERENTITY_GUI, spawnArgs.GetInt( "screen_num", "1" ) ) - 1;
+	const int num = Min( spawnArgs.GetInt( "screen_num", "1" ), MAX_RENDERENTITY_GUI ) - 1;
+	if ( ent && num < 0 && g_screenLights.GetBool() ) {
+		if ( ent->GetRenderEntity()->shaderParms[ SHADERPARM_MODE ] == 0.0f ) {
+			wanted.Set( 1.0f, 0.12f, 0.05f );
+		} else {
+			wanted.Set( 0.12f, 1.0f, 0.4f );
+		}
+	} else if ( ent && num >= 0 && screenColors && g_screenLights.GetBool() ) {
 		idVec3 shown;
 		if ( !screenColors->GetColor( ent->GetRenderEntity()->gui[ num ], shown ) ) {
 			return;		// not drawn yet
