@@ -20,8 +20,6 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [framework](framework.md) | 91 | 102 | 55 | 148 | 399 | 1562 | 237 | 1238 | 833 | 123 | 49 | 103 |  |
 | [framework-async](framework-async.md) | 7 | 7 | 10 | 17 | 2 | 249 | 38 | 176 | 100 | 7 | 7 | 12 |  |
 | [framework-fluid](framework-fluid.md) | 3 | 24 |  |  |  | 74 |  | 238 | 36 | 1 |  |  |  |
-| [framework-miniz](framework-miniz.md) |  | 6 | 3 | 39 | 59 |  | 9 | 94 | 79 | 151 |  |  |  |
-| [framework-minizip](framework-minizip.md) |  | 13 |  | 25 | 60 |  | 1 | 98 |  | 47 |  |  |  |
 | [framework-studio](framework-studio.md) | 11 | 30 | 18 | 1 | 383 | 94 | 30 | 379 | 127 | 2 | 15 | 4 |  |
 | [game](game.md) | 140 | 37 | 21 | 51 | 19 | 2361 | 266 | 1235 | 567 | 44 | 28 |  |  |
 | [game-ai](game-ai.md) | 13 | 12 | 5 | 17 | 18 | 395 | 10 | 243 | 193 | 11 | 4 |  |  |
@@ -38,10 +36,10 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [idlib-geometry](idlib-geometry.md) | 10 | 6 | 1 | 8 | 2 | 211 |  | 70 | 10 | 12 |  |  |  |
 | [idlib-hashing](idlib-hashing.md) |  | 2 |  | 5 | 17 |  | 2 | 6 |  | 26 |  |  |  |
 | [idlib-math](idlib-math.md) | 58 | 3 | 3 | 11 | 117 | 1370 | 36 | 170 | 51 | 337 | 1 |  |  |
-| [renderer](renderer.md) | 61 | 266 | 39 | 291 | 883 | 1135 | 668 | 2539 | 654 | 342 | 81 | 42 |  |
-| [renderer-Vulkan](renderer-Vulkan.md) | 8 | 209 | 4 | 175 | 996 | 51 | 130 | 2325 | 480 | 16 | 345 | 4 |  |
+| [renderer](renderer.md) | 61 | 264 | 39 | 284 | 815 | 1135 | 663 | 2532 | 649 | 246 | 81 | 42 |  |
+| [renderer-Vulkan](renderer-Vulkan.md) | 8 | 209 | 4 | 175 | 996 | 51 | 129 | 2325 | 480 | 16 | 346 | 4 |  |
 | [shaders](shaders.md) |  |  |  |  |  |  |  |  |  |  |  |  | 382 |
-| [sound](sound.md) | 34 | 43 | 4 | 51 | 73 | 393 | 58 | 529 | 124 | 91 | 16 | 7 |  |
+| [sound](sound.md) | 34 | 40 | 3 | 47 | 52 | 393 | 58 | 518 | 103 | 32 | 16 | 7 |  |
 | [sys](sys.md) | 5 | 14 | 13 | 24 | 84 | 66 | 41 | 161 | 176 | 164 | 7 | 1 |  |
 | [sys-aros](sys-aros.md) |  |  |  |  | 72 | 11 |  |  |  | 14 |  |  |  |
 | [sys-linux](sys-linux.md) |  |  |  |  | 9 | 1 | 3 |  |  | 1 |  |  |  |
@@ -56,4 +54,4 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [tools-compilers-roqvq](tools-compilers-roqvq.md) | 4 | 6 |  | 6 | 5 | 74 | 1 | 133 | 2 | 58 |  |  |  |
 | [tools-debugger](tools-debugger.md) | 2 |  | 1 |  | 5 | 30 | 4 | 26 | 19 | 6 |  |  |  |
 | [ui](ui.md) | 51 | 16 | 5 | 15 | 24 | 919 | 38 | 533 | 160 | 31 | 9 |  |  |
-| **All** | 702 | 1002 | 209 | 1098 | 4348 | 13663 | 2194 | 12952 | 4554 | 1900 | 718 | 280 | 382 |
+| **All** | 702 | 978 | 205 | 1023 | 4140 | 13663 | 2178 | 12742 | 4449 | 1547 | 719 | 280 | 382 |

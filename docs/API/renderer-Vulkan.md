@@ -450,6 +450,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_decalVolumesGroups "1"` r_decalVolumes: each 8x8 pixels drop the decals that don't reach them first. The picture is the same, 0 is only for comparing the speed
 - cvar `r_decalVolumesPerBlock "64"` r_decalVolumes: decals that a block of the view (32 pixels wide) can have, the newest are kept. Higher = no gaps in piles of blood, lower = a fixed cost for the worst pixel
 - cvar `r_decalVolumesRays "1"` r_decalVolumes: decals are in reflections and tint the bounce light
+- cvar `r_vkShowDecalBlocks "0"` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - struct `struct decalGrid_t` one of the two grids
 - member `const void *[6] decalGrid_t::setKey`
 - member `nvrhi::BindingSetHandle decalGrid_t::set`
@@ -2240,7 +2241,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked )` Takes the pieces that get a number out of the stacked decals, which are the first numStacked of the list, and the ones that are out of view.
 - function `void VK_LevelDecals_Init( void )` The level's own decals by number (vk_level_decals.cpp)
 - function `void VK_LevelDecals_Shutdown( void )`
-- variable `idCVar r_vkShowDecalBlocks` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - variable `static vkLevelDecals_t vkld`
 - constant `const int MAX_NUMBERS` of a byte: 0 is no decal, 255 stays free
 - constant `const uint32_t LEVEL_BUFFERS` binding numbers no other set of the material passes has

@@ -26,7 +26,7 @@ import argparse, collections, html, json, multiprocessing, os, pickle, re, shlex
 ROOT = os.path.dirname( os.path.dirname( os.path.dirname( os.path.abspath( __file__ ) ) ) ) + '/'
 OUT = ROOT + 'docs/API/'
 HERE = ROOT + 'tools/api/'
-SKIP = re.compile( r'/libs/imgui/|neo/(libs|curl|openal|TypeInfo|MayaImport)/|vk_shaders\.cpp$|/build|sys/win32/rc/' )
+SKIP = re.compile( r'/libs/imgui/|/miniz|/stb_|neo/(libs|curl|openal|TypeInfo|MayaImport)/|vk_shaders\.cpp$|/build|sys/win32/rc/' )
 SHADERS = 'neo/renderer/Vulkan/shaders/'
 
 KINDS = [ 'class', 'struct', 'enum', 'typedef', 'function', 'method', 'variable', 'member', 'constant', 'macro', 'cvar', 'command', 'shader function' ]
@@ -141,7 +141,9 @@ def Read( job ):
 				file = c.location.file.name
 				if not file.startswith( ROOT ) or SKIP.search( file[len( ROOT ):] ) or file in claimed:
 					continue
-				here.add( file )
+				# an .inl gives other functions for every set of macros, a header is only read once
+				if not file.endswith( '.inl' ):
+					here.add( file )
 			kind = c.kind
 			if kind in ( K.NAMESPACE, K.LINKAGE_SPEC, K.UNEXPOSED_DECL ):
 				Walk( c, scope + c.spelling + '::' if kind == K.NAMESPACE and c.spelling else scope, False )
