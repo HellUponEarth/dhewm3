@@ -54,6 +54,7 @@ Various utility objects and functions.
 #include "SmokeParticles.h"
 
 #include "Misc.h"
+#include "BendDoor.h"	// Code Modification - Bending Metal
 // Code Modification - Shallow Water Simulation: Disturber encoding shared with the liquid render model.
 #include "renderer/LiquidInteraction.h"
 #include "physics/Physics_StaticMulti.h"
@@ -1060,6 +1061,7 @@ idAnimated::idAnimated() {
 	activator = NULL;
 	current_anim_index = 0;
 	num_anims = 0;
+	bendDoor = NULL;	// Code Modification - Bending Metal
 
 }
 
@@ -1069,6 +1071,7 @@ idAnimated::idAnimated
 ================
 */
 idAnimated::~idAnimated() {
+	delete bendDoor;	// Code Modification - Bending Metal
 	delete combatModel;
 	combatModel = NULL;
 }
@@ -1086,6 +1089,13 @@ void idAnimated::Save( idSaveGame *savefile ) const {
 	savefile->WriteJoint( soundJoint );
 	activator.Save( savefile );
 	savefile->WriteBool( activated );
+
+	// Code Modification - Bending Metal: since savegame version 2
+	savefile->WriteBool( bendDoor != NULL );
+	if ( bendDoor != NULL ) {
+		bendDoor->Save( savefile );
+	}
+	// End of Code Modification - Bending Metal
 }
 
 /*
@@ -1101,7 +1111,48 @@ void idAnimated::Restore( idRestoreGame *savefile ) {
 	savefile->ReadJoint( soundJoint );
 	activator.Restore( savefile );
 	savefile->ReadBool( activated );
+
+	// Code Modification - Bending Metal: since savegame version 2
+	if ( savefile->GetInternalSavegameVersion() >= 2 ) {
+		bool hasDoor;
+		savefile->ReadBool( hasDoor );
+		if ( hasDoor ) {
+			bendDoor = idBendDoor::Restore( savefile, this );
+		}
+	}
+	// End of Code Modification - Bending Metal
 }
+
+// Code Modification - Bending Metal
+/*
+===============
+idAnimated::Think
+================
+*/
+void idAnimated::Think( void ) {
+	if ( bendDoor != NULL ) {
+		bendDoor->Think();
+	}
+	idAFEntity_Gibbable::Think();
+}
+
+/*
+===============
+idAnimated::Present
+================
+*/
+void idAnimated::Present( void ) {
+	if ( bendDoor == NULL ) {
+		idAFEntity_Gibbable::Present();
+		return;
+	}
+	if ( gameLocal.isNewFrame && ( thinkFlags & TH_UPDATEVISUALS ) ) {
+		BecomeInactive( TH_UPDATEVISUALS );
+		FreeModelDef();
+		bendDoor->Present();
+	}
+}
+// End of Code Modification - Bending Metal
 
 /*
 ===============
@@ -1373,6 +1424,12 @@ void idAnimated::Event_Start( void ) {
 		if ( len >= 0 ) {
 			PostEventMS( &EV_AnimDone, len, 1 );
 		}
+
+		// Code Modification - Bending Metal: the animation has just started, so this is the undamaged pose
+		if ( bendDoor == NULL ) {
+			bendDoor = idBendDoor::Create( this );
+		}
+		// End of Code Modification - Bending Metal
 	}
 
 	// offset the start time of the shader to sync it to the game time

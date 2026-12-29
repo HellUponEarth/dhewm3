@@ -348,6 +348,20 @@ static void SoundTraceInfo_f( const idCmdArgs &args ) {
 	}
 	sw->tracer->PrintInfo( sw );
 }
+
+/*
+===============
+BakeSoundWaves_f
+===============
+*/
+static void BakeSoundWaves_f( const idCmdArgs &args ) {
+	const idSoundWorldLocal *sw = soundSystemLocal.currentSoundWorld;
+	if ( !sw || !sw->tracer || !idSoundTracer::IsEnabled() ) {
+		common->Printf( "bakeSoundWaves works in a level, with s_rayTracing 1\n" );
+		return;
+	}
+	sw->tracer->BakeWaves( sw, !idStr::Icmp( args.Argv( 1 ), "stop" ) );
+}
 // End of Code Modification - Ray Traced Sound
 
 // DG: make this function callable from idSessionLocal::Frame() without having to
@@ -573,6 +587,7 @@ void idSoundSystemLocal::Init() {
 
 		// adjust source count to allow for at least eight stereo sounds to play
 		openalSourceCount -= 8;
+		memset( echoChannels, 0, sizeof( echoChannels ) );	// Code Modification - Doppler and Sound Waves
 
 		useEFXReverb = idSoundSystemLocal::s_useEAXReverb.GetBool();
 		efxloaded = false;
@@ -584,6 +599,7 @@ void idSoundSystemLocal::Init() {
 	cmdSystem->AddCommand( "reloadSounds", SoundReloadSounds_f, CMD_FL_SOUND|CMD_FL_CHEAT, "reloads all sounds" );
 	cmdSystem->AddCommand( "testSound", TestSound_f, CMD_FL_SOUND | CMD_FL_CHEAT, "tests a sound", idCmdSystem::ArgCompletion_SoundName );
 	cmdSystem->AddCommand( "soundTraceInfo", SoundTraceInfo_f, CMD_FL_SOUND, "ray traced sound: shows the traced level, the room and every sound's way to the listener" );	// Code Modification - Ray Traced Sound
+	cmdSystem->AddCommand( "bakeSoundWaves", BakeSoundWaves_f, CMD_FL_SOUND, "simulates how low sounds spread through the current level and saves it as maps/<map>.waves; stop gives up" );	// Code Modification - Doppler and Sound Waves
 	cmdSystem->AddCommand( "s_restart", SoundSystemRestart_f, CMD_FL_SOUND, "restarts the sound system" );
 }
 
@@ -1417,6 +1433,46 @@ void idSoundSystemLocal::FreeOpenALSource( ALuint handle ) {
 		}
 	}
 }
+
+// Code Modification - Doppler and Sound Waves
+/*
+===================
+idSoundSystemLocal::AllocEchoSource
+
+0 when all are in use, the echo then keeps the pitch of its sound
+===================
+*/
+ALuint idSoundSystemLocal::AllocEchoSource( idSoundChannel *chan ) {
+	for ( int i = 0; i < 8 && openalSourceCount > 0; i++ ) {
+		if ( !echoChannels[i] ) {
+			echoChannels[i] = chan;
+			return openalSources[openalSourceCount + i].handle;
+		}
+	}
+	return 0;
+}
+
+/*
+===================
+idSoundSystemLocal::FreeEchoSource
+===================
+*/
+void idSoundSystemLocal::FreeEchoSource( idSoundChannel *chan ) {
+	if ( !chan->echoSource ) {
+		return;
+	}
+	alSourceStop( chan->echoSource );
+	alSourcei( chan->echoSource, AL_BUFFER, 0 );
+	alSourcei( chan->echoSource, AL_DIRECT_FILTER, AL_FILTER_NULL );
+	alSource3i( chan->echoSource, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL );
+	chan->echoSource = 0;
+	for ( int i = 0; i < 8; i++ ) {
+		if ( echoChannels[i] == chan ) {
+			echoChannels[i] = NULL;
+		}
+	}
+}
+// End of Code Modification - Doppler and Sound Waves
 
 /*
 ============================================================

@@ -271,6 +271,8 @@ private:
 ===============================================================================
 */
 
+class idBendDoor;	// Code Modification - Bending Metal
+
 class idAnimated : public idAFEntity_Gibbable {
 public:
 	CLASS_PROTOTYPE( idAnimated );
@@ -286,6 +288,11 @@ public:
 	bool					StartRagdoll( void );
 	virtual bool			GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis );
 
+	// Code Modification - Bending Metal
+	virtual void			Think( void );
+	virtual void			Present( void );
+	// End of Code Modification - Bending Metal
+
 private:
 	int						num_anims;
 	int						current_anim_index;
@@ -294,6 +301,7 @@ private:
 	jointHandle_t			soundJoint;
 	idEntityPtr<idEntity>	activator;
 	bool					activated;
+	idBendDoor *			bendDoor;		// Code Modification - Bending Metal: draws this model bent by blows, NULL = the animation
 
 	void					PlayNextAnim( void );
 

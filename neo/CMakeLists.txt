@@ -936,16 +936,23 @@ set(src_snd
 	sound/snd_acoustics.cpp # Code Modification - Ray Traced Sound
 	sound/snd_cache.cpp
 	sound/snd_decoder.cpp
+	sound/snd_doppler.cpp
 	sound/snd_efxfile.cpp
 	sound/snd_emitter.cpp
 	sound/snd_raytrace.cpp # Code Modification - Ray Traced Sound
 	sound/snd_shader.cpp
 	sound/snd_system.cpp
+	sound/snd_wavebake.cpp
 	sound/snd_wavefile.cpp
+	sound/snd_waves.cpp
 	sound/snd_world.cpp
 
 	sound/stbvorbis_impl.c
 )
+
+# baking takes minutes even with optimizations
+always_optimize_sourcefile(sound/snd_waves.cpp)
+always_optimize_sourcefile(sound/snd_acoustics.cpp)
 
 always_optimize_sourcefile(sound/stbvorbis_impl.c)
 
@@ -1077,6 +1084,8 @@ endif()
 # game code that is ours and the same for Doom 3 and Resurrection of Evil: compiled into both libraries, each time
 # against that library's own Entity.h, Player.h and so on
 set(src_game_shared
+	game_shared/BendDoor.cpp
+	game_shared/BendLattice.cpp
 	game_shared/Bleeding.cpp
 	game_shared/BloodFluid.cpp
 	game_shared/BloodTracks.cpp
@@ -1085,6 +1094,8 @@ set(src_game_shared
 	game_shared/ecs/AISystems.cpp
 	game_shared/ecs/Ecs.cpp
 	game_shared/Flesh.cpp
+	game_shared/GlassPane.cpp
+	game_shared/GlassSheet.cpp
 	game_shared/Gore.cpp
 	game_shared/GoreSounds.cpp
 	game_shared/Guts.cpp

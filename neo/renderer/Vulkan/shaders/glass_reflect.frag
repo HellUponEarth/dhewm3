@@ -376,7 +376,8 @@ void main() {
 	// out what is left of the blocks
 	if ( share ) {
 		vec4 mirrored = vec4( 0.0 );
-		if ( QuadLane() == ( glass.options.w & 3u ) ) {
+		// a helper pixel cannot store in the radiance cache, what it gets back is garbage: black dashes along every edge
+		if ( QuadLane() == ( glass.options.w & 3u ) && !gl_HelperInvocation ) {
 			mirrored = vec4( MirrorImage( pane, n, toEye, viewDistance ), 1.0 );
 		}
 		mirrored = QuadSum( mirrored );

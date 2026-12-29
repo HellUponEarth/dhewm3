@@ -52,7 +52,8 @@ If you have questions concerning this license or the applicable additional terms
 class idRenderLightLocal;
 
 // assume any lightDef or entityDef index above this is an internal error
-const int LUDICROUS_INDEX	= 10000;
+// Code Modification - Wall Panels: was 10000, but the walls of a Hell level alone take that many panels.
+const int LUDICROUS_INDEX	= 100000;
 
 typedef struct portal_s {
 	int						intoArea;		// area this portal leads to

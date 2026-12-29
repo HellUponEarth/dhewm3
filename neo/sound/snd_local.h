@@ -438,6 +438,10 @@ public:
 
 	bool				disallowSlow;
 	float				q4Pitch;				// Code Modification - Game Profiles: Quake 4 pitch shift, 1 = none
+	// Code Modification - Doppler and Sound Waves
+	ALuint				echoSource;				// plays only the echo, with a pitch of its own; 0 = openalSource does it
+	bool				waveSend;				// the source goes through the equalizer of the baked waves
+	// End of Code Modification - Doppler and Sound Waves
 
 };
 
@@ -513,6 +517,7 @@ public:
 	bool				portalBlocked;				// the portal chain goes through a closed door or a window
 	idList<idVec3>		portalPoints;				// where it leaves each area, the emitter's own first
 	emitterAcoustics_t	acoustics;
+	soundMotion_t		motion;					// Doppler effect
 	// End of Code Modification - Ray Traced Sound
 
 	// a single soundEmitter can have many channels playing from the same point
@@ -677,6 +682,7 @@ public:
 	idSoundTracer *			tracer;				// NULL until s_rayTracing is on for the first time
 	bool					tracedReverb;		// mixer: the effect slot holds the tracer's reverb
 	bool					tracedFilters;		// mixer: sources may have the tracer's filter
+	soundMotion_t			listenerMotion;		// Doppler effect
 	// End of Code Modification - Ray Traced Sound
 
 	int						gameMsec;
@@ -812,6 +818,12 @@ public:
 	float					volumesDB[1200];		// dB to float volume conversion
 
 	idList<SoundFX*>		fxList;
+
+	// Code Modification - Doppler and Sound Waves: the voices that the original code sets aside and never uses
+	ALuint					AllocEchoSource( idSoundChannel *chan );
+	void					FreeEchoSource( idSoundChannel *chan );
+	idSoundChannel *		echoChannels[8];
+	// End of Code Modification - Doppler and Sound Waves
 
 	ALCdevice				*openalDevice;
 	ALCcontext				*openalContext;
