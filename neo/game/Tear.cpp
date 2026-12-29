@@ -738,7 +738,21 @@ void idTearManager::AddOutlet( idAnimatedEntity *ent, const idVec3 &start, const
 	jointHandle_t joint;
 	idVec3 point, origin;
 	idMat3 axis;
-	if ( g_tearExit.GetFloat() <= 0.0f || hits.Num() >= MAX_QUEUED || !FindExit( ent, start, dir, joint, point ) || !JointFrame( ent, joint, origin, axis ) ) {
+	if ( g_tearExit.GetFloat() <= 0.0f || hits.Num() >= MAX_QUEUED ) {
+		return;
+	}
+	if ( !FindExit( ent, start, dir, joint, point ) ) {
+		// under the chin of a separate head: the back of the neck is part of the body. The blood looks there too.
+		idEntity *body = ent->IsType( idAFAttachment::Type ) ? static_cast<idAFAttachment *>( ent )->GetBody() : NULL;
+		if ( !body || !body->IsType( idAnimatedEntity::Type ) ) {
+			return;
+		}
+		ent = static_cast<idAnimatedEntity *>( body );
+		if ( !CanTear( ent ) || !FindExit( ent, start, dir, joint, point ) ) {
+			return;
+		}
+	}
+	if ( IsCutOff( ent, joint ) || !JointFrame( ent, joint, origin, axis ) ) {
 		return;
 	}
 	tearHit_t hit;
