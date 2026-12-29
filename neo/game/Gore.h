@@ -48,7 +48,8 @@ public:
 	void				Think( void );
 
 	// a damage effect on a surface with red blood ( idAnimatedEntity::AddLocalDamageEffect )
-	void				WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir );
+	// damageDef: of the weapon, to know whether the shot comes out on the other side; NULL = it doesn't
+	void				WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir, const idDict *damageDef = NULL );
 	// a body burst, or came apart in an explosion ( idAFEntity_Gibbable::Gib, idTearManager::TearApart )
 	void				GibBurst( idEntity *ent, const idVec3 &dir, const idDict &damageDef );
 	// a piece of a body bleeds while it flies, bounces and slides
@@ -111,6 +112,7 @@ private:
 	idList<goreRun_t>	runs;		// g_bodyBlood 0
 	idList<goreTrail_t>	trails;
 	int					lastSkinId;
+	int					lastEntryTime;	// of the last shot that went through a body
 
 	float				CeilingReachSpeed( const idVec3 &origin, float minSpeed );
 	bool				BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length, bloodKind_t kind );

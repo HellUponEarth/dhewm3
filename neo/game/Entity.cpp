@@ -5298,7 +5298,7 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 	// Code Modification - Gore: 3D blood pours out of the wound and sprays around. Only surfaces that have a
 	// blood splat (mtr_splat_<type>) take part, so metal and bots stay clean.
 	if ( fluidOnly ) {
-		goreManager.WoundHit( this, jointNum, origin, dir );
+		goreManager.WoundHit( this, jointNum, origin, dir, &def->dict );
 	}
 	// End of Code Modification - Gore
 

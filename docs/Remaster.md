@@ -55,6 +55,7 @@ the console.
 | `g_bloodFluidWeaken` | 1 | a wound's spurts start strong and each one is weaker, until it only drips; higher = sooner, 0 = about the same force all the time |
 | `g_bloodFluidReach` | 18 | how far a wound spurts, in units (18 = a pair of shoulders); 0 = across the room, as before. Only bodies blown apart by a rocket still throw blood far |
 | `g_bloodArteries` | 1 | a hit in the throat, an armpit or the groin opens an artery: it sprays far and in all directions, whatever the reach; 0 = like any other wound (`idBloodFluid::HitsArtery`, found from the joints of the skeleton) |
+| `g_bloodExitWounds` | 1 | bullets and shotgun pellets go through a body: the blood, arteries included, spurts out where they leave it, and the cloth where they went in is only soaked (`idTearManager::FindExit`); 0 = it spurts where they hit |
 | `g_bodyBlood` | 1 | how much blood runs down bodies, living or dead; 0 = only a streak where liquid blood touches a dead one |
 | `g_bloodFluidStayTime` | 30 | seconds resting blood stays 3D |
 | `g_bloodFluidDetail` | 0.8 | cell size of the surface mesh, about a unit |

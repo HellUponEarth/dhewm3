@@ -2500,6 +2500,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_bloodFluidWeaken", "3D Blood Spurts Get Weaker (0 = steady, higher = sooner)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
 	CVarOption( "g_bloodFluidReach", "3D Blood Reach From Wounds (units, 0 = across the room)", OT_FLOAT, 0.0f, 100.0f ),
 	CVarOption( "g_bloodArteries", "Artery Spray From Throat, Armpit And Groin Hits (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_bloodExitWounds", "Blood Spurts From The Exit Wound (off = where the shot went in)", OT_BOOL ),
 	CVarOption( "g_bodyBlood", "Blood Running Down Bodies (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
 	CVarOption( "g_bloodFluidStayTime", "3D Blood Drying Time (seconds)", OT_FLOAT, 1.0f, 120.0f ),
 	// End of Code Modification - Blood Fluid

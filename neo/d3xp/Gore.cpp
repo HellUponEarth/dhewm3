@@ -22,6 +22,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "BloodFluid.h"
 #include "GoreSounds.h"
 #include "BloodTracks.h"
+#include "Tear.h"
 
 // Code Modification - Gore: see Gore.h
 
@@ -34,6 +35,8 @@ static idCVar g_bloodKinds( "g_bloodKinds", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR
 
 static idCVar g_bodyBlood( "g_bodyBlood", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"how much blood runs down bodies from their wounds and stains skin and clothes, living or dead (0 = only a streak where liquid blood touches a dead body)", 0.0f, 3.0f );
+static idCVar g_bloodExitWounds( "g_bloodExitWounds", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"blood spurts out of the far side of a body, where the shot leaves it (0 = out of the side that was hit)" );
 
 static const float	SPRAY_SPEED		= 360.0f;	// units per second
 static const float	SPLAT_SIZE		= 20.0f;	// stains bigger than this are pools
@@ -75,6 +78,7 @@ idGoreManager::idGoreManager( void ) {
 	rnd.SetSeed( 0x60e5eed );
 	decalsThisFrame = 0;
 	lastSkinId = 0;
+	lastEntryTime = -1;
 }
 
 bool idGoreManager::Enabled( void ) {
@@ -185,11 +189,12 @@ float idGoreManager::CeilingReachSpeed( const idVec3 &origin, float minSpeed ) {
 ================
 idGoreManager::WoundHit
 
-It comes out where the shot went in, back at the shooter and down, because that is the side the player sees; the
-burst goes with the shot, and some of it up to the ceiling.
+A shot that goes through the body takes the blood along: it spurts out of the far side, the way the shot went. Where the
+shot went in the cloth is only soaked and some drops run down. What doesn't go through, like a fist, makes the blood come
+out where it hit.
 ================
 */
-void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir ) {
+void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir, const idDict *damageDef ) {
 	if ( !Enabled() || !ent ) {
 		return;
 	}
@@ -199,6 +204,37 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 	}
 	// the player's own wounds stay small: that blood is right in front of the eyes
 	const bool own = ent->IsType( idPlayer::Type ) && ent->entityNumber == gameLocal.localClientNum;
+	// a separate head has a skin of its own, but its hits arrive here as those of the body
+	idAnimatedEntity *skin = ent;
+	for ( idEntity *part = ent->GetNextTeamEntity(); part && tearManager.ignoreHits; part = part->GetNextTeamEntity() ) {
+		if ( part->IsType( idAFAttachment::Type ) && static_cast<idAFAttachment *>( part )->GetBody() == ent ) {
+			skin = static_cast<idAnimatedEntity *>( part );
+			break;
+		}
+	}
+	jointHandle_t exitJoint;
+	idVec3 exit;
+	if ( damageDef && joint != INVALID_JOINT && !own && g_bloodExitWounds.GetBool() && idTearManager::GoesThrough( *damageDef ) &&
+		tearManager.FindExit( skin, origin, d, exitJoint, exit ) ) {
+		// the pellets of a shotgun all come in one frame: not all of them soak the cloth
+		if ( lastEntryTime != gameLocal.time || rnd.RandomFloat() < 0.3f ) {
+			BodyBlood( skin, origin, -d, 1.0f, BloodOf( ent ) );
+		}
+		lastEntryTime = gameLocal.time;
+		bloodWound_t wound;
+		wound.ent = skin;
+		wound.joint = exitJoint;
+		wound.origin = exit;
+		wound.dir = d + GoreGravityDir() * 0.15f;
+		wound.radius = 1.6f;
+		wound.flow = 2.0f;
+		wound.seconds = 14.0f;
+		wound.through = true;
+		wound.entry = origin;
+		bloodFluid.AddWound( wound );
+		bloodFluid.Burst( skin, exit + d * 0.5f, d, 0.3f, SPRAY_SPEED * 0.8f, 1.0f );
+		return;
+	}
 	if ( joint != INVALID_JOINT ) {
 		bloodWound_t wound;
 		wound.ent = ent;
