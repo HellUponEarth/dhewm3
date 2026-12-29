@@ -343,6 +343,10 @@ This can be configured with the following CVars:
 - `s_rayTracing` Trace sounds through the level: walls and doors muffle, sound bends around corners and rooms echo by
   their size and materials. `0`: Off, `1`: On (default). See [Ray Traced Sound](docs/RayTracedSound.md) for the details
   and the other `s_rt*` CVars.
+- `s_doppler` Doppler effect: things that fly towards you sound higher, things that fly away lower. `0`: Off,
+  `1`: As strong as in reality (default), up to `5`
+- `s_waves` Low sounds bend around corners as real sound waves, in levels baked with the console command
+  `bakeSoundWaves`. `0`: Off, `1`: On (default). See [Ray Traced Sound](docs/RayTracedSound.md)
 
 - `imgui_scale` Factor to scale ImGui menus by (especially relevant for HighDPI displays).
   Should be a positive factor like `1.5` or `2`; or `-1` (the default) to let dhewm3 automatically

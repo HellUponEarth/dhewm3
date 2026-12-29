@@ -66,13 +66,13 @@ def apply(o):
     me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); old = o.data
     o.modifiers.clear(); o.data = me; bpy.data.meshes.remove(old); return o
 
-def bevel(o, w=0.2, seg=2, angle=28):
+def bevel(o, w=0.2, seg=2, angle=28, miter='MITER_ARC'):
     bm = bmesh.new(); bm.from_mesh(o.data)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.002)
     bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(0.5), verts=bm.verts, edges=bm.edges, delimit={'MATERIAL'})
     bm.to_mesh(o.data); bm.free()
     m = o.modifiers.new('v', 'BEVEL'); m.width = w; m.segments = seg; m.limit_method = 'ANGLE'; m.angle_limit = math.radians(angle)
-    m.miter_outer = 'MITER_ARC'; m.use_clamp_overlap = True; m.loop_slide = True; m.harden_normals = False
+    m.miter_outer = miter; m.use_clamp_overlap = True; m.loop_slide = True; m.harden_normals = False
     return apply(o)
 
 def bolt(p, axis, r=0.55, h=0.35, mat='steel', kind='hex'):
@@ -132,10 +132,12 @@ def triangulate(bm):
             return k & 1
         T = [t for t in T if inside(t)]
         area = sum(abs((V[b]-V[a]).cross(V[c]-V[a]))/2 for a, b, c in T)
-        if any(not o for o in ov) or abs(area-f.calc_area()) > 2e-3*max(area, 1): continue
-        m, s = f.material_index, f.smooth; new = []
+        if abs(area-f.calc_area()) > 2e-3*max(area, 1): continue
+        m, s = f.material_index, f.smooth; new = []; back = q.inverted(); base = vs[0].co.copy()
+        # an outline that crosses itself by a hair gets a point of its own there
+        at = [vs[o[0]] if o else bm.verts.new(base+back @ Vector((*v, 0))) for v, o in zip(V, ov)]
         for t in T:
-            k = [vs[ov[i][0]] for i in t]
+            k = [at[i] for i in t]
             if (V[t[1]]-V[t[0]]).cross(V[t[2]]-V[t[0]]) < 0: k.reverse()
             new.append(k)
         bm.faces.remove(f)

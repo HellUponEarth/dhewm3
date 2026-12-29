@@ -1,0 +1,132 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Brick and block walls. They are not put together from parts like the metal ones: a height map is carved by rules, the
+mesh follows it as closely as its triangle budget allows, and the normal map holds the rest.
+
+Everything repeats at the picture's edges, so the walls run on from one copy to the next without a seam. No game data is read.
+"""
+import os
+import numpy as np
+from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
+from scipy.spatial import Delaunay
+from PIL import Image
+from skin import lin, ss, srgb
+
+DEEP = 1.35   # joints lie this far behind the faces, in game units
+
+def grid(size, res):
+    """points of the picture: y to the right, z up, both in game units; the first row is the top"""
+    w, h = size; n = res*h//w; return np.meshgrid((np.arange(res)+.5)*w/res, h-(np.arange(n)+.5)*h/n)
+
+def noise(size, shape, cell, seed, octaves=4, gain=.5):
+    """soft noise that repeats, 0..1 with its middle at .5; cell = width and height of its largest spots in game units"""
+    rng = np.random.default_rng(seed); r = 0; a = 1; s = 0; cell = np.broadcast_to(cell, 2).astype(float)
+    for k in range(octaves):
+        ny, nx = max(2, round(size[1]/cell[1]*2**k)), max(2, round(size[0]/cell[0]*2**k))
+        if max(ny/shape[0], nx/shape[1]) > .6: break
+        v, u = np.meshgrid((np.arange(shape[0])+.5)*ny/shape[0], (np.arange(shape[1])+.5)*nx/shape[1], indexing='ij')
+        r = r+a*map_coordinates(rng.random((ny, nx)), (v, u), order=1 if k > 4 else 3, mode='grid-wrap'); s += a; a *= gain
+    return (r/s).astype('f4')
+
+def blocks(size, Y, Z, rows, columns, shift):
+    """for every point: distance to the nearest joint, the number of its block, and its place inside the block (-1..1)"""
+    w, h = size; bh = h/rows; bw = w/columns; r = np.floor((h-Z)/bh).astype(int) % rows; x = (Y-np.asarray(shift)[r]*w) % w
+    c = np.floor(x/bw).astype(int); u = x/bw-c; v = (h-Z)/bh % 1
+    return np.minimum(np.minimum(u, 1-u)*bw, np.minimum(v, 1-v)*bh), r*columns+c, u*2-1, 1-v*2
+
+def carve(size, res, seed, rows, columns, shift, rough, chips, joint, crag=0.0):
+    """height map in game units, 0 = the wall's surface; and the maps the colours need"""
+    Y, Z = grid(size, res); S = Y.shape; w, h = size; N = lambda cell, k, o=4, g=.5: noise(size, S, cell, seed*100+k, o, g)
+    wob = (N(9, 1)-.5)*1.5*rough; warp = lambda a, k: (N(14, k)-.5)*rough*1.2
+    d, num, u, v = blocks(size, (Y+warp(Y, 2)) % w, h-(h-Z+warp(Z, 3)) % h, rows, columns, shift); rng = np.random.default_rng(seed); count = rows*columns
+    pick = lambda lo, hi: rng.uniform(lo, hi, count)[num]
+    face = pick(-.22, .12)*(.4+rough)+(pick(-.12, .12)*u+pick(-.1, .1)*v)*(.4+rough)   # no two blocks sit quite the same
+    # broken places: they start at the edges, eat into the face in steps and leave a coarse surface
+    big, mid, fine = N(22, 4, 5), N(6, 5, 5), N(1.6, 6, 4)
+    near = ss(9, 0, d); amount = chips*pick(.55, 1.3); bite = np.clip((big-.5)*2.2+(mid-.5)*.9+near*.42*amount-.62+.22*amount+.10*rough, 0, .5)
+    step = np.floor(bite*9+(mid-.5)*1.2)/9; broken = ss(.0, .05, bite); loss = np.where(bite > 0, .6*bite+.75*np.clip(step, 0, .5), 0)*1.9*(.35+rough)
+    relief = (mid-.5)*.8+(fine-.5)*.34; pores = ss(.70, .82, N(.9, 7, 3))*.05
+    # hairline cracks: where two soft fields are equal
+    line = np.abs(N(30, 8, 5)-.5); crack = ss(.012, .0, line)*ss(.52, .66, N(26, 9, 2))*(pick(0, 1) > .45)   # not every block has them, and they end at its joints
+    if crag:   # weathered faces: hollows and ridges at three sizes, with sharp crests
+        ridge = lambda cell, k: 1-2*np.abs(N(cell, k, 4, .55)-.5)*2.2
+        relief = relief+crag*((N(13, 12, 5, .6)-.5)*1.5+(ridge(7, 13)-.55)*.42+(ridge(2.2, 14)-.55)*.24); pores = pores+crag*ss(.55, .72, N(1.5, 15, 3))*.12*ss(.4, .6, big)
+        broken = np.maximum(broken, crag*ss(.42, .62, N(18, 16, 4)))
+    H = face-(.16+.3*rough)*ss(3.2, .3, d)**2-(.55*rough)*ss(5, 0, np.hypot(np.maximum(0, 5-np.minimum(1-np.abs(u), 1)*size[0]/columns/2), np.maximum(0, 5-(1-np.abs(v))*size[1]/rows/2))*-1+7)-loss*chips+relief*(broken*(.55*rough+.1)+.16*rough+.03)-pores-crack*.22
+    edge = d+(mid-.5)*1.2*rough+(fine-.5)*.35; lip = ss(joint*.45, joint*1.25+.35, edge); mortar = -DEEP+(N(3, 10)-.5)*.5+(fine-.5)*.2
+    H = mortar+(np.maximum(H, mortar+.05)-mortar)*lip
+    return dict(H=np.clip(H, -1.9, .3).astype('f4'), lip=lip, broken=broken*lip, crack=crack, num=num, big=big, mid=mid, fine=fine, d=d, Y=Y, Z=Z, N=N, rng=rng, count=count)
+
+def mesh(H, size, limit, tolerance=.05):
+    """triangles that follow the height map: starts with the picture's edges, then adds the points that are furthest off.
+    Opposite edges get the same points, so two copies meet exactly."""
+    w, h = size; n, m = H.shape; pad = np.pad(H, 1, mode='wrap')   # the map's points are the middles of its texels
+    at = lambda y, z: map_coordinates(pad, ((h-np.asarray(z))/h*n+.5, np.asarray(y)/w*m+.5), order=1)
+    def profile(f, L):   # the few points an edge needs
+        t = np.linspace(0, L, int(L*4)+1); v = f(t); keep = {0, len(t)-1}; todo = [(0, len(t)-1)]
+        while todo:
+            a, b = todo.pop()
+            if b-a < 2: continue
+            e = np.abs(v[a:b+1]-np.interp(t[a:b+1], (t[a], t[b]), (v[a], v[b]))); k = a+int(e.argmax())
+            if e.max() > .09: keep.add(k); todo += [(a, k), (k, b)]
+        return t[sorted(keep)]
+    zs = profile(lambda t: at(0*t, t), h); ys = profile(lambda t: at(t, 0*t), w)
+    P = np.array([(0, z) for z in zs]+[(w, z) for z in zs]+[(y, 0) for y in ys[1:-1]]+[(y, h) for y in ys[1:-1]], 'f8'); V = at(*P.T)
+    gy, gz = np.meshgrid(np.arange(.5, w, .5), np.arange(.5, h, .5)); G = at(gy, gz)
+    while True:
+        T = Delaunay(P); q = np.stack([gy.ravel(), gz.ravel()], 1); s = T.find_simplex(q); X = T.transform[s]; b = np.einsum('ijk,ik->ij', X[:, :2], q-X[:, 2]); b = np.c_[b, 1-b.sum(1)]
+        E = np.abs((V[T.simplices[s]]*b).sum(1)-G.ravel()).reshape(G.shape); left = limit-len(P)
+        if left <= 0 or E.max() < tolerance: break
+        top = (E == maximum_filter(E, 5)) & (E > max(tolerance, E.max()*.35)); k = np.flatnonzero(top.ravel()); k = k[np.argsort(-E.ravel()[k])][:max(1, min(left, 120))]
+        P = np.concatenate([P, q[k]]); V = np.concatenate([V, G.ravel()[k]])
+    t = T.simplices; a, b, c = P[t[:, 0]], P[t[:, 1]], P[t[:, 2]]; area = (b[:, 0]-a[:, 0])*(c[:, 1]-a[:, 1])-(b[:, 1]-a[:, 1])*(c[:, 0]-a[:, 0])
+    t = np.where((area < 0)[:, None], t[:, ::-1], t)[np.abs(area) > 1e-7]; print('INFO', len(t), 'triangles, largest error %.2f, average %.3f' % (E.max(), E.mean()))
+    return np.stack([V, P[:, 0], P[:, 1]], 1), np.stack([P[:, 0]/w, P[:, 1]/h], 1), t
+
+def surface(c, size, colours, wet=0.0, rough=.86, cloudy=0.0):
+    """textures from the carving. colours: name -> dict(face, joint, stain, amount, runs, moss)"""
+    H = c['H']; px = size[0]/H.shape[1]; N = c['N']; dy = (np.roll(H, -1, 1)-np.roll(H, 1, 1))/2/px; dz = (np.roll(H, -1, 0)-np.roll(H, 1, 0))/2/px
+    grain = N(.5, 20, 2)-.5; g1 = (np.roll(grain, -1, 1)-np.roll(grain, 1, 1))*.35; g2 = (np.roll(grain, -1, 0)-np.roll(grain, 1, 0))*.35
+    n = np.stack([-(dy+g1), -(dz+g2), np.ones_like(H)], -1); n[..., :2] = np.clip(n[..., :2], -2.2, 2.2); n /= np.linalg.norm(n, axis=-1, keepdims=True)   # green points down, as the engine reads it
+    ao = 1
+    for r, k in ((.35, .9), (1.2, .55), (3.5, .28)): ao = ao*np.clip(1-k*np.clip(gaussian_filter(H, r/px, mode='wrap')-H, 0, 1.2), .12, 1)
+    out = {'_n': n*.5+.5}; streak = N((7, 70), 21, 6, .6); cloud = N(40, 22, 5); spots = N(5, 23, 5); tint = np.random.default_rng(5).uniform(-1, 1, (c['count'], 2)); high = np.clip(H-gaussian_filter(H, .8/px, mode='wrap'), -.2, .2)
+    damp = ss(.48, .7, streak*.45+cloud*.55)*wet; r = np.clip(rough+(c['mid']-.5)*.2+(c['fine']-.5)*.12-damp*.45+(1-c['lip'])*.06, .25, 1)
+    out['_orm'] = np.stack([ao, r, 0*r], -1)
+    for v, k in colours.items():
+        a = np.broadcast_to(lin(*k['face']), H.shape+(3,)).copy(); t = tint[c['num']]; a *= (1+.20*t[..., :1])*(1+np.array([.07, 0, -.09])*t[..., 1:])
+        a *= np.clip(1+(cloud-.5)*(.42+2.6*cloudy)+(c['mid']-.5)*(.34+1.3*cloudy), .25, 2)[..., None]*np.clip(1+cloudy*4*high, .3, 1.8)[..., None]*(.80+.4*c['fine'])[..., None]*(1+grain*.5)[..., None]
+        def lay(colour, m): a[:] = a+(np.asarray(lin(*colour))-a)*np.clip(m, 0, 1)[..., None]
+        a *= (1+.30*c['broken']*(c['fine']+.4))[..., None]   # fresh stone under the weathered face is lighter
+        lay(k['stain'], ss(.52, .66, spots*.55+cloud*.45)*k.get('amount', .5)*(.5+c['fine'])); lay([x*.35 for x in k['face']], ss(.46, .74, streak*.7+cloud*.3)*(.45+1.1*c['fine'])*k.get('runs', .5)*.9)
+        if 'moss' in k: lay(k['moss'], ss(.5, .62, cloud*.5+spots*.5)*ss(.9, .3, ao)*.8+ss(.56, .7, N(12, 24, 5))*.45)
+        lay(k['joint'], (1-c['lip'])*.8); a *= (1-.7*c['crack'])[..., None]*np.clip(1+high*2.4, .5, 1.5)[..., None]*(.45+.55*ao)[..., None]*(1-.35*damp)[..., None]
+        if 'mean' in k: a *= lin(*k['mean'])/a.reshape(-1, 3).mean(0)
+        out[v+'_d'] = srgb(np.clip(a, 0, 1))
+    return out
+
+# ---- the walls. mean = average colour of the finished picture
+STONE = {
+    'cbrick2': dict(size=(128, 128), carve=dict(seed=3, rows=4, columns=2, shift=(.25, 0, .25, 0), rough=1.0, chips=1.0, joint=.55, crag=1.0), limit=1700, wet=.9, rough=.78, cloudy=1.0, colours={
+        '': dict(face=(84, 82, 66), joint=(40, 38, 28), stain=(74, 56, 32), amount=.55, runs=.4, moss=(50, 56, 30), mean=(52, 49, 35))}),
+    'sbricks1': dict(size=(128, 128), carve=dict(seed=11, rows=4, columns=2, shift=(0, 0, 0, 0), rough=.42, chips=.75, joint=.45), limit=1100, wet=.25, colours={
+        '': dict(face=(140, 88, 54), joint=(84, 66, 52), stain=(62, 32, 18), amount=.6, runs=.85, mean=(110, 68, 40)), 'a': dict(face=(150, 114, 82), joint=(96, 82, 68), stain=(92, 62, 42), amount=.45, runs=.5, mean=(126, 95, 68)),
+        '4': dict(face=(86, 42, 14), joint=(40, 22, 12), stain=(36, 10, 4), amount=.7, runs=.85, mean=(62, 30, 10))}),
+    'sbricks2': dict(size=(128, 128), carve=dict(seed=23, rows=2, columns=2, shift=(0, 0), rough=.38, chips=.7, joint=.45), limit=1000, wet=.25, colours={
+        '': dict(face=(146, 108, 80), joint=(104, 90, 76), stain=(120, 112, 98), amount=.35, runs=.35, mean=(124, 91, 68)), 'a': dict(face=(118, 74, 44), joint=(82, 66, 54), stain=(74, 20, 12), amount=.85, runs=.5, mean=(94, 54, 31))}),
+    'sbricks3': dict(size=(256, 32), carve=dict(seed=31, rows=1, columns=1, shift=(0,), rough=.45, chips=.9, joint=.7), limit=700, wet=.25, colours={
+        '': dict(face=(150, 114, 84), joint=(92, 78, 64), stain=(112, 58, 32), amount=.5, runs=.35, mean=(134, 103, 76))})}
+
+def bake(name, scale):
+    import lwo
+    s = STONE[name]; w, h = s['size']; c = carve(s['size'], 2048//scale, **s['carve']); f = 'mod/models/mapobjects/d3r/%s.lwo' % name; os.makedirs(os.path.dirname(f), exist_ok=True)
+    P, U, T = mesh(gaussian_filter(c['H'], .22/(w/c['H'].shape[1]), mode='wrap'), s['size'], s['limit'])
+    # all shading normals point straight out of the wall: the normal map holds the whole surface, not only what the mesh leaves out
+    lwo.write(f, [('d3r_models/city/'+name, P, np.tile([1., 0, 0], (len(P), 1)), U, T), lwo.collision([((-1, 1, 1), (0, 2, 2))])])
+
+def texture(name, scale):
+    import dds
+    s = STONE[name]; c = carve(s['size'], 2048//scale, **s['carve']); os.makedirs('tex', exist_ok=True)
+    for k, a in surface(c, s['size'], s['colours'], s['wet'], s.get('rough', .86), s.get('cloudy', .25)).items():
+        im = Image.fromarray((np.clip(a, 0, 1)*255+.5).astype('u1')); im.save('tex/%s%s.png' % (name, k), compress_level=1); dds.write('mod/'+dds.cache_name('d3r_models/city/%s%s.tga' % (name, k)), im, dds.TD_BUMP if k == '_n' else dds.TD_SPECULAR if k == '_orm' else dds.TD_DIFFUSE)
+    Image.new('RGB', (4, 4)).save('tex/%s_glow.png' % name)

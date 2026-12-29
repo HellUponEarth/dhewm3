@@ -247,6 +247,10 @@ R_PurgeTriSurfData
 ===============
 */
 void R_PurgeTriSurfData( frameData_t *frame ) {
+	// Code Modification - Render Thread: the frame still being drawn uses these surfaces, let it finish first
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
+
 	// free deferred triangle surfaces
 	R_FreeDeferredTriSurfs( frame );
 
@@ -534,13 +538,17 @@ void R_FreeDeferredTriSurfs( frameData_t *frame ) {
 		return;
 	}
 
-	for ( tri = frame->firstDeferredFreeTriSurf; tri; tri = next ) {
+	// Code Modification - Render Thread: take the list out first. Freeing a surface can wait for the render thread
+	// (VK_Relief_FreeSurface), which ends the frame and comes back here. It used to free the same list a second time,
+	// so two surfaces shared one piece of memory and the game crashed some time after a level change.
+	tri = frame->firstDeferredFreeTriSurf;
+	frame->firstDeferredFreeTriSurf = NULL;
+	frame->lastDeferredFreeTriSurf = NULL;
+	for ( ; tri; tri = next ) {
 		next = tri->nextDeferredFree;
 		R_ReallyFreeStaticTriSurf( tri );
 	}
-
-	frame->firstDeferredFreeTriSurf = NULL;
-	frame->lastDeferredFreeTriSurf = NULL;
+	// End of Code Modification - Render Thread
 }
 
 /*
