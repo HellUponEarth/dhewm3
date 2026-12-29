@@ -129,10 +129,16 @@ private:
 	bool			scripted;
 	idSoundEmitter *	failureSound;
 	// End of Code Modification - Horror Director
+	// Code Modification - Screen Lights: not saved, found again after loading
+	idEntityPtr<idEntity>	screen;				// whose monitor or panel gives the colour
+	bool			screenSearched;
+	idVec3			screenColor;				// hue it shows, 1 = the map colour's brightness, below 0 = none
+	// End of Code Modification - Screen Lights
 
 private:
 	void			PresentLightDefChange( void );
 	void			PresentModelDefChange( void );
+	void			FollowScreen( void );	// Code Modification - Screen Lights
 
 	void			Event_SetShader( const char *shadername );
 	void			Event_GetLightParm( int parmnum );

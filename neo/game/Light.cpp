@@ -28,6 +28,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/platform.h"
 #include "renderer/ModelManager.h"
+#include "renderer/ScreenColor.h"	// Code Modification - Screen Lights
 
 #include "gamesys/SysCvar.h"
 #include "script/Script_Thread.h"
@@ -38,6 +39,12 @@ If you have questions concerning this license or the applicable additional terms
 static idCVar g_ambientLightScale( "g_ambientLightScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"brightness of ambient (fill) lights (1 = original, smaller = darker shadows); applied when a light changes or the map loads", 0.0f, 2.0f );
 // End of Code Modification - Survival Tuning
+
+// Code Modification - Screen Lights
+static idCVar g_screenLights( "g_screenLights", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"lights that belong to a monitor or door panel (\"screen\" in the map) take the colour it shows, 0 = the map's colour" );
+extern const screenColorService_t *screenColors;	// NULL with an engine that doesn't have it
+// End of Code Modification - Screen Lights
 
 /*
 ===============================================================================
@@ -219,7 +226,74 @@ idLight::idLight() {
 	scripted			= false;
 	failureSound		= NULL;
 	// End of Code Modification - Horror Director
+	// Code Modification - Screen Lights
+	screenSearched		= false;
+	screenColor.Set( -1.0f, -1.0f, -1.0f );
+	// End of Code Modification - Screen Lights
 }
+
+// Code Modification - Screen Lights
+/*
+================
+idLight::FollowScreen
+
+A light with "screen" "<entity>" belongs to that entity's monitor or door panel ("screen_num" 1..3 = its gui, gui2 or
+gui3) and takes the colour the panel shows: a door that turns red lights its frame red. The map's _color stays the
+brightness, and the colour until the panel was drawn for the first time. "bind" the light to the entity as well when
+that moves.
+================
+*/
+void idLight::FollowScreen( void ) {
+	// not in Spawn: the entity may come later in the map, and after a load its gui is a new one
+	if ( !screenSearched ) {
+		screenSearched = true;
+		screen = gameLocal.FindEntity( spawnArgs.GetString( "screen" ) );
+		if ( !screen.GetEntity() ) {
+			gameLocal.Warning( "light '%s' has no screen '%s'", name.c_str(), spawnArgs.GetString( "screen" ) );
+		}
+	}
+
+	idVec3 wanted( -1.0f, -1.0f, -1.0f );
+	idEntity *ent = screen.GetEntity();
+	if ( ent && screenColors && g_screenLights.GetBool() ) {
+		const int num = idMath::ClampInt( 1, MAX_RENDERENTITY_GUI, spawnArgs.GetInt( "screen_num", "1" ) ) - 1;
+		idVec3 shown;
+		if ( !screenColors->GetColor( ent->GetRenderEntity()->gui[ num ], shown ) ) {
+			return;		// not drawn yet
+		}
+		// Panels are mostly dark with bright lines and white text, so the mean colour is dark and pale. Take the hue at
+		// full strength; a panel that shows next to nothing gives no light.
+		const float brightest = Max( shown.x, Max( shown.y, shown.z ) );
+		wanted.Zero();
+		if ( brightest > 0.0f ) {
+			const float lit = Min( 1.0f, brightest / 0.03f );
+			for ( int i = 0; i < 3; i++ ) {
+				wanted[i] = lit * Square( shown[i] / brightest );
+			}
+		}
+	}
+
+	if ( wanted.x < 0.0f ) {
+		// switched off or the entity is gone: back to the map's colour
+		if ( screenColor.x >= 0.0f ) {
+			screenColor = wanted;
+			PresentLightDefChange();
+		}
+		return;
+	}
+
+	// panels flicker and scroll: follow within about a fifth of a second, and leave the light alone for tiny changes
+	idVec3 next = wanted;
+	if ( screenColor.x >= 0.0f ) {
+		next = screenColor + ( wanted - screenColor ) * 0.2f;
+		if ( ( wanted - screenColor ).LengthSqr() < Square( 0.02f ) ) {
+			return;
+		}
+	}
+	screenColor = next;
+	PresentLightDefChange();
+}
+// End of Code Modification - Screen Lights
 
 /*
 ================
@@ -432,6 +506,12 @@ void idLight::Spawn( void ) {
 	}
 
 	PostEventMS( &EV_PostSpawn, 0 );
+
+	// Code Modification - Screen Lights: Think() follows it, also after loading a game
+	if ( *spawnArgs.GetString( "screen" ) ) {
+		BecomeActive( TH_THINK );
+	}
+	// End of Code Modification - Screen Lights
 
 	UpdateVisuals();
 }
@@ -750,6 +830,19 @@ void idLight::PresentLightDefChange( void ) {
 		dimmed.shaderParms[ SHADERPARM_BLUE ] *= failure;
 	}
 	// End of Code Modification - Horror Director
+	// Code Modification - Screen Lights: on the copy, so switching the light, fading it and saving work as before
+	if ( screenColor.x >= 0.0f ) {
+		if ( present != &dimmed ) {
+			dimmed = renderLight;
+			present = &dimmed;
+		}
+		float *parms = dimmed.shaderParms;
+		const float bright = Max( parms[ SHADERPARM_RED ], Max( parms[ SHADERPARM_GREEN ], parms[ SHADERPARM_BLUE ] ) );
+		for ( int i = 0; i < 3; i++ ) {
+			parms[ SHADERPARM_RED + i ] = bright * screenColor[i];
+		}
+	}
+	// End of Code Modification - Screen Lights
 	if ( ( lightDefHandle != -1 ) ) {
 		gameRenderWorld->UpdateLightDef( lightDefHandle, present );
 	} else {
@@ -849,7 +942,7 @@ in the map keeps a lamp out of it.
 ================
 */
 bool idLight::MayFail( void ) const {
-	if ( scripted || lightParent || targets.Num() || fadeEnd > 0 || levels > 1 || GetBindMaster() || spawnArgs.GetBool( "nofail" ) ) {
+	if ( scripted || lightParent || targets.Num() || fadeEnd > 0 || levels > 1 || GetBindMaster() || spawnArgs.GetBool( "nofail" ) || *spawnArgs.GetString( "screen" ) ) {
 		return false;
 	}
 	if ( !renderLight.pointLight ) {
@@ -937,10 +1030,17 @@ void idLight::Think( void ) {
 			} else {
 				color = fadeTo;
 				fadeEnd = 0;
-				BecomeInactive( TH_THINK );
+				if ( !*spawnArgs.GetString( "screen" ) ) {	// Code Modification - Screen Lights
+					BecomeInactive( TH_THINK );
+				}
 			}
 			SetColor( color );
 		}
+		// Code Modification - Screen Lights
+		if ( *spawnArgs.GetString( "screen" ) ) {
+			FollowScreen();
+		}
+		// End of Code Modification - Screen Lights
 	}
 
 	RunPhysics();

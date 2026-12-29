@@ -788,3 +788,19 @@ the windowDef is.
       // otherwise empty
   }
   ```
+
+## Lights that follow a screen (Dhewm3Enhanced)
+
+A light can belong to a monitor or door panel and take the colour it shows, so a door panel that turns from green to
+red also turns the light around it red. In the map, give the light these keys:
+
+| Key | Meaning |
+|-----|---------|
+| `screen` | name of the entity that has the GUI |
+| `screen_num` | which of its GUIs: 1 = `gui` (default), 2 = `gui2`, 3 = `gui3` |
+| `_color` | how bright the light is, and its colour until the screen was drawn for the first time |
+| `bind` | also the entity's name if it moves, for example a door; this is a standard Doom 3 key |
+
+The colour is the mean of what the GUI last drew, with the hue at full strength. A GUI only runs while it is in view, so
+a light whose screen is out of view keeps its last colour. `g_screenLights 0` turns this off: the lights keep the map's
+colour. Other engines ignore the two `screen` keys.
