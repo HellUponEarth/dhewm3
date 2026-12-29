@@ -210,7 +210,7 @@ void VK_Forward_Shutdown( void ) {
 ====================
 VK_ForwardPipeline
 
-	additive, depth tested (less) without depth writes: the old renderer's translucent interaction state
+	Additive, depth tested (less) without depth writes: the old renderer's translucent interaction state
 ====================
 */
 static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull, int biasIndex, bool packed ) {	// + packed
@@ -269,7 +269,7 @@ static void VK_CopyVec4( float dst[4], const idVec4 &v ) {
 ====================
 VK_ForwardTextureCode
 
-	a 2D image as a bindless code; cube and 3D images (not valid here) become the fallback
+	A 2D image as a bindless code; cube and 3D images (not valid here) become the fallback
 ====================
 */
 static uint32_t VK_ForwardTextureCode( idImage *image, idImage *fallback ) {

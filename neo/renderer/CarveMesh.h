@@ -48,6 +48,16 @@ enum {
 	CARVE_WHOLE_MESH
 };
 
+/*
+===============================================================================
+
+	idCarveMesh
+
+	One mesh of a carved model: its triangles, and the joints that move them.
+
+===============================================================================
+*/
+
 class idCarveMesh {
 public:
 	const idMaterial *		shader;
@@ -315,6 +325,16 @@ typedef struct carveOpening_s {
 	float					radius;
 	int						joint;
 } carveOpening_t;
+
+/*
+===============================================================================
+
+	idCarveModel
+
+	A whole model that can be cut. Start here: holes, cuts and chunks are its methods.
+
+===============================================================================
+*/
 
 class idCarveModel {
 public:

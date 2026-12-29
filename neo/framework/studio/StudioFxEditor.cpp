@@ -78,6 +78,16 @@ enum fxEdPending_t {
 	FXPENDING_OPEN
 };
 
+/*
+===============================================================================
+
+	idStudioFxEditor
+
+	The particle editor: changes a particle decl and shows it live.
+
+===============================================================================
+*/
+
 class idStudioFxEditor {
 public:
 	bool					open;
@@ -221,7 +231,7 @@ static void StageBounds( idParticleStage *stage ) {
 ====================
 DeclChanged
 
-	after any change to the decl's stages: derived values, the preview and the map's emitters
+	After any change to the decl's stages: derived values, the preview and the map's emitters
 ====================
 */
 static void DeclChanged( idDeclParticle *decl, bool reframe ) {
@@ -369,7 +379,7 @@ static bool OpenParticle( const char *name ) {
 ====================
 RevertParticle
 
-	throws away the in-memory edits: the decl is parsed again from its saved text
+	Throws away the in-memory edits: the decl is parsed again from its saved text
 ====================
 */
 static void RevertParticle( void ) {

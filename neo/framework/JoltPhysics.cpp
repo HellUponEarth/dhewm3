@@ -111,7 +111,7 @@ namespace BroadPhase {
 ====================
 LayersCollide
 
-	which object layers touch: static world vs everything that moves except proxies (they are moved by the
+	Which object layers touch: static world vs everything that moves except proxies (they are moved by the
 	game, which already keeps them out of the world); debris doesn't hit debris (cheap gibs and shells)
 ====================
 */
@@ -126,10 +126,31 @@ static bool LayersCollide( int a, int b ) {
 	return a >= 0 && b >= 0 && a < PHYS_NUM_LAYERS && b < PHYS_NUM_LAYERS && table[a][b];
 }
 
+/*
+===============================================================================
+
+	idJoltObjectPairFilter
+
+	Which two bodies can hit each other, see LayersCollide.
+
+===============================================================================
+*/
+
 class idJoltObjectPairFilter : public JPH::ObjectLayerPairFilter {
 public:
 	bool ShouldCollide( JPH::ObjectLayer a, JPH::ObjectLayer b ) const override { return LayersCollide( a, b ); }
 };
+
+/*
+===============================================================================
+
+	idJoltBroadPhaseLayers
+
+	Sorts the layers of the game into the two trees Jolt searches: what never moves and what
+	does.
+
+===============================================================================
+*/
 
 class idJoltBroadPhaseLayers : public JPH::BroadPhaseLayerInterface {
 public:
@@ -142,6 +163,16 @@ public:
 #endif
 };
 
+/*
+===============================================================================
+
+	idJoltObjectVsBroadPhase
+
+	Whether a body has to look through one of those trees at all.
+
+===============================================================================
+*/
+
 class idJoltObjectVsBroadPhase : public JPH::ObjectVsBroadPhaseLayerFilter {
 public:
 	bool ShouldCollide( JPH::ObjectLayer layer, JPH::BroadPhaseLayer bp ) const override {
@@ -151,6 +182,16 @@ public:
 		return true;
 	}
 };
+
+/*
+===============================================================================
+
+	idJoltLayerMaskFilter
+
+	Limits a query to the layers whose bits are set in the mask.
+
+===============================================================================
+*/
 
 class idJoltLayerMaskFilter : public JPH::ObjectLayerFilter {
 public:
@@ -221,8 +262,17 @@ static bool JoltAssert( const char *expr, const char *msg, const char *file, JPH
 }
 #endif
 
-// SimShapeFilter rather than Jolt's GroupFilter: that one has its code in the library, which is built without
-// RTTI, so a class derived from it here would not link.
+/*
+===============================================================================
+
+	idPhysicsServiceJolt
+
+	SimShapeFilter rather than Jolt's GroupFilter: that one has its code in the library, which is built without
+	RTTI, so a class derived from it here would not link.
+
+===============================================================================
+*/
+
 class idPhysicsServiceJolt : public idPhysicsService, public JPH::ContactListener, public JPH::SimShapeFilter {
 public:
 								idPhysicsServiceJolt();
@@ -1800,7 +1850,7 @@ idPhysicsServiceJolt *physicsServiceJolt = nullptr;
 ====================
 Physics_GetService
 
-	created on first use, so engines that never load a map with physics pay nothing
+	Created on first use, so engines that never load a map with physics pay nothing
 ====================
 */
 idPhysicsService *Physics_GetService( void ) {

@@ -52,7 +52,7 @@ void idWatchers::Clear( void ) {
 ====================
 IsSevered
 
-	the body this head belonged to has lost it, or most of what was below it
+	The body this head belonged to has lost it, or most of what was below it
 ====================
 */
 static bool IsSevered( const idAnimatedEntity *ent ) {

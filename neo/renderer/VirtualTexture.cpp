@@ -216,7 +216,7 @@ static struct vtState_t {
 ====================
 VT_BindTexture
 
-	binds a raw GL texture and invalidates the engine's binding cache for that unit
+	Binds a raw GL texture and invalidates the engine's binding cache for that unit
 ====================
 */
 static void VT_BindTexture( int unit, GLuint tex ) {
@@ -242,7 +242,7 @@ static void VT_FreeTexture( int i );
 ====================
 VT_FreeAll
 
-	frees every GL object and all loaded virtual textures; the next active frame reallocates
+	Frees every GL object and all loaded virtual textures; the next active frame reallocates
 ====================
 */
 static void VT_FreeAll( void ) {
@@ -377,7 +377,7 @@ static void VT_MarkDirty( idVTFile *vtf, int level, int x1, int y1, int x2, int 
 ====================
 VT_TableReplace
 
-	writes the entry to every texel in the footprint of page (level, x, y) that points to a coarser page, or to this one
+	Writes the entry to every texel in the footprint of page (level, x, y) that points to a coarser page, or to this one
 ====================
 */
 static void VT_TableReplace( idVTFile *vtf, int level, int x, int y, bool coarser, const vtEntry_t &e ) {
@@ -403,7 +403,7 @@ static void VT_TableReplace( idVTFile *vtf, int level, int x, int y, bool coarse
 ====================
 VT_TableInsert
 
-	page (level, x, y) became resident in slot: every texel in its footprint that currently points to
+	Page (level, x, y) became resident in slot: every texel in its footprint that currently points to
 	a coarser page (or nothing) now points to it
 ====================
 */
@@ -421,7 +421,7 @@ static void VT_TableInsert( idVTFile *vtf, int level, int x, int y, int slot ) {
 ====================
 VT_TableRemove
 
-	page (level, x, y) left the cache: texels that pointed to it fall back to whatever covers the parent
+	Page (level, x, y) left the cache: texels that pointed to it fall back to whatever covers the parent
 ====================
 */
 static void VT_TableRemove( idVTFile *vtf, int level, int x, int y ) {
@@ -490,7 +490,7 @@ static void VT_EvictSlot( int slot ) {
 ====================
 VT_AllocSlot
 
-	a free slot, or the least recently used one that wasn't needed by the latest feedback
+	A free slot, or the least recently used one that wasn't needed by the latest feedback
 ====================
 */
 static int VT_AllocSlot( void ) {
@@ -519,7 +519,7 @@ static int VT_AllocSlot( void ) {
 ====================
 VT_ReadPage
 
-	reads the compressed layers of a page (main thread, the file system isn't thread safe)
+	Reads the compressed layers of a page (main thread, the file system isn't thread safe)
 ====================
 */
 static bool VT_ReadPage( vtLoad_t &ld ) {
@@ -596,7 +596,7 @@ static void VT_UploadPage( const vtLoad_t &ld ) {
 ====================
 VT_LoadPages
 
-	streams in a batch of pages: read (main thread), decompress (jobs), upload + page table (main thread)
+	Streams in a batch of pages: read (main thread), decompress (jobs), upload + page table (main thread)
 ====================
 */
 static int VT_LoadPages( idVTFile **vtfs, const int *levels, const int *xs, const int *ys, int count, bool pin ) {
@@ -851,7 +851,7 @@ static idVTFile *VT_LoadTexture( const char *name ) {
 ====================
 VT_ForMaterial
 
-	the loaded virtual texture of a material, loading it on first use
+	The loaded virtual texture of a material, loading it on first use
 ====================
 */
 static idVTFile *VT_ForMaterial( const idMaterial *material ) {
@@ -922,7 +922,7 @@ static void VT_AnalyzeFeedback( const byte *pixels, int w, int h );
 ====================
 R_VirtualTexture_VkSurface
 
-	virtual texturing for the Vulkan renderer (see VirtualTexture.h)
+	Virtual texturing for the Vulkan renderer (see VirtualTexture.h)
 ====================
 */
 bool R_VirtualTexture_VkSurface( const idMaterial *material, vtVkSurface_t *out ) {
@@ -1004,7 +1004,7 @@ static void VT_Touch( int slot ) {
 ====================
 VT_HashInsert
 
-	one page request out of the feedback (deduplicated); returns false if it was seen this frame
+	One page request out of the feedback (deduplicated); returns false if it was seen this frame
 ====================
 */
 static bool VT_HashInsert( unsigned int key ) {
@@ -1174,7 +1174,7 @@ typedef struct {
 ====================
 VT_BuildWritePage
 
-	compresses and appends one page, records it in the directory
+	Compresses and appends one page, records it in the directory
 ====================
 */
 static void VT_BuildWritePage( vtBuilder_t &b, int layerSlot, int level, int px, int py ) {
@@ -1204,7 +1204,7 @@ static void VT_BuildWritePage( vtBuilder_t &b, int layerSlot, int level, int px,
 ====================
 VT_BuildExtractPage
 
-	cuts a padded page out of a mip image (wrapping at the edges, like the sampling does)
+	Cuts a padded page out of a mip image (wrapping at the edges, like the sampling does)
 ====================
 */
 static void VT_BuildExtractPage( const vtBuilder_t &b, const byte *image, int size, int px, int py ) {

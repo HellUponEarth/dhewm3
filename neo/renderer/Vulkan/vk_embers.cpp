@@ -146,7 +146,7 @@ static struct {
 ====================
 VK_GlowCapsuleImage
 
-	a capsule 1 wide and 4 long (round ends in the first and last eighth of t), hot white in the middle; the
+	A capsule 1 wide and 4 long (round ends in the first and last eighth of t), hot white in the middle; the
 	GPU embers and sparks draw their streaks with it (glow_quad.glsl)
 ====================
 */
@@ -289,7 +289,7 @@ void VK_Embers_Shutdown( void ) {
 ====================
 VK_GlowQuadBuffers
 
-	the buffers of count glow quads: records of recordStride bytes for the simulation, the quads' vertexes it
+	The buffers of count glow quads: records of recordStride bytes for the simulation, the quads' vertexes it
 	writes and their index buffer, which never changes (shared by the embers and the sparks)
 ====================
 */
@@ -333,7 +333,7 @@ bool VK_GlowQuadBuffers( uint32_t count, uint32_t recordStride, const char *name
 ====================
 VK_Embers_Ensure
 
-	grows the buffers to hold count embers (power of two)
+	Grows the buffers to hold count embers (power of two)
 ====================
 */
 static bool VK_Embers_Ensure( uint32_t count ) {
@@ -402,7 +402,7 @@ typedef struct {
 ====================
 VK_Embers_IsBurning
 
-	reads the render snapshot (viewEntity_t), the entityDef may be gone
+	Reads the render snapshot (viewEntity_t), the entityDef may be gone
 ====================
 */
 static bool VK_Embers_IsBurning( const viewEntity_t *space, float now, float &burnAge ) {
@@ -444,7 +444,7 @@ static void VK_Embers_Pass( nvrhi::ICommandList *cmd, void * ) {
 ====================
 VK_Embers_AddPasses
 
-	the main view's embers: picks the birth places on the CPU and adds the simulation pass
+	The main view's embers: picks the birth places on the CPU and adds the simulation pass
 ====================
 */
 void VK_Embers_AddPasses( const viewDef_t *view ) {
@@ -640,7 +640,7 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 ====================
 VK_Embers_Draw
 
-	after the main view's shader passes
+	After the main view's shader passes
 ====================
 */
 void VK_Embers_Draw( void ) {
@@ -654,7 +654,7 @@ void VK_Embers_Draw( void ) {
 ====================
 VK_Embers_Lights
 
-	one flickering orange light per burning body for its embers, above the middle of its bounds, rising and
+	One flickering orange light per burning body for its embers, above the middle of its bounds, rising and
 	fading with the burn
 ====================
 */

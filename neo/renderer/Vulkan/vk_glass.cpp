@@ -132,7 +132,7 @@ static struct {
 ====================
 VK_Glass_FillSet
 
-	everything the shader reads; returns whether the reflection probes are valid for the view
+	Everything the shader reads; returns whether the reflection probes are valid for the view
 ====================
 */
 static bool VK_Glass_FillSet( nvrhi::BindingSetDesc &d, nvrhi::IBuffer *lightingConstants, nvrhi::ITexture *litImage,
@@ -245,7 +245,7 @@ void VK_Glass_Shutdown( void ) {
 ====================
 VK_Glass_Pipeline
 
-	added to what is behind the glass, scaled by the source blend of the material's stage: textures/glass masks the
+	Added to what is behind the glass, scaled by the source blend of the material's stage: textures/glass masks the
 	reflection with the destination alpha that an earlier stage wrote
 ====================
 */
@@ -327,7 +327,7 @@ void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfa
 ====================
 VK_Glass_CoveredRect
 
-	the framebuffer pixels that the surface covers: its scissor rectangle is often the whole doorway or screen
+	The framebuffer pixels that the surface covers: its scissor rectangle is often the whole doorway or screen
 ====================
 */
 static bool VK_Glass_CoveredRect( const drawSurf_t *surf, nvrhi::Rect &rect ) {

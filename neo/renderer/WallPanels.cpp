@@ -88,7 +88,7 @@ typedef std::vector<idDrawVert> panelPoly_t;
 ====================
 ClipPoly
 
-	keeps the part of the polygon with side * st[axis] >= side * value
+	Keeps the part of the polygon with side * st[axis] >= side * value
 ====================
 */
 void ClipPoly( panelPoly_t &poly, int axis, float value, float side ) {
@@ -160,7 +160,7 @@ panelPoly_t CellPoly( const srfTriangles_t *tri, int index, const idVec2 *st, in
 ====================
 TrianglePlacement
 
-	the picture's placement on a triangle, false if it is bent, skewed or has no area
+	The picture's placement on a triangle, false if it is bent, skewed or has no area
 ====================
 */
 bool TrianglePlacement( const srfTriangles_t *tri, int index, panelFace_t &face ) {
@@ -191,7 +191,7 @@ typedef std::vector<idVec2> panelPiece_t;
 ====================
 ClipModelPoly
 
-	keeps the part of the polygon on the left of the line from a to b, in y and z
+	Keeps the part of the polygon on the left of the line from a to b, in y and z
 ====================
 */
 void ClipModelPoly( panelPoly_t &poly, const idVec2 &a, const idVec2 &b ) {
@@ -717,7 +717,7 @@ int FindRoot( std::vector<int> &parent, int i ) {
 ====================
 MeasureStep
 
-	fits a rectangle around the triangles, one of its sides runs along one of their edges
+	Fits a rectangle around the triangles, one of its sides runs along one of their edges
 ====================
 */
 void MeasureStep( const srfTriangles_t *tri, stepTop_t &top ) {

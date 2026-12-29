@@ -64,7 +64,7 @@ static idCVar g_silenceMinutes( "g_silenceMinutes", "5", CVAR_GAME | CVAR_ARCHIV
 ====================
 Flat
 
-	direction in the plane of the floor
+	Direction in the plane of the floor
 ====================
 */
 static idVec3 Flat( const idVec3 &dir ) {

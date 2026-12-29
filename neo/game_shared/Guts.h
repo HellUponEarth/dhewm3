@@ -25,6 +25,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // Only the level stops it: it goes through monsters and players, and shots do not hit it.
 class idActor;
 
+/*
+===============================================================================
+
+	idGutStrand
+
+	One strand, a rope of soft points that moves the joints of its model.
+
+===============================================================================
+*/
+
 class idGutStrand : public idAnimatedEntity {
 public:
 	CLASS_PROTOTYPE( idGutStrand );

@@ -275,7 +275,7 @@ int VK_RayQuery_Result( int ticket, gpuRayResult_t *result ) {
 ====================
 VK_RayQueries_Collect
 
-	a finished batch's answers into the table (lock held)
+	A finished batch's answers into the table (lock held)
 ====================
 */
 static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
@@ -333,7 +333,7 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 ====================
 VK_RayQueries_Poll
 
-	collects every finished batch without waiting, and ages the answers and the queue (lock held)
+	Collects every finished batch without waiting, and ages the answers and the queue (lock held)
 ====================
 */
 static void VK_RayQueries_Poll( void ) {
@@ -451,7 +451,7 @@ void VK_RayQueries_AddPasses( int tlasPass ) {
 ====================
 VK_RayQueries_AfterExecute
 
-	after the view's graph was submitted: the batch is finished when the graphics queue passes this point
+	After the view's graph was submitted: the batch is finished when the graphics queue passes this point
 ====================
 */
 void VK_RayQueries_AfterExecute( void ) {
@@ -470,7 +470,7 @@ void VK_RayQueries_AfterExecute( void ) {
 ====================
 VK_RayQueries_Test_f
 
-	a ray along the view, its answer printed when it arrives
+	A ray along the view, its answer printed when it arrives
 ====================
 */
 static void VK_RayQueries_Test_f( const idCmdArgs &args ) {

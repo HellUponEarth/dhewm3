@@ -183,6 +183,16 @@ typedef struct fxSegment_s {
 	fxParticle_t			particle;
 } fxSegment_t;
 
+/*
+===============================================================================
+
+	idDeclEffect
+
+	One effect (.fx) of Quake 4: the parsed segments that idEffectSystem plays.
+
+===============================================================================
+*/
+
 class idDeclEffect : public idDecl {
 public:
 	float					size;			// bounding radius around the origin

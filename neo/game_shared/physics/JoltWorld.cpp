@@ -220,7 +220,7 @@ void idJoltWorld::BeginMap( void ) {
 ====================
 idJoltWorld::CreateWorldBody
 
-	the surfaces of the map's world model (collision model 0) with the given contents
+	The surfaces of the map's world model (collision model 0) with the given contents
 ====================
 */
 int idJoltWorld::CreateWorldBody( int contents ) {
@@ -350,7 +350,7 @@ bool idJoltWorld::MoverTouches( const idBounds &bounds ) const {
 ====================
 idJoltWorld::RemoveProxies
 
-	simulated here: no proxy
+	Simulated here: no proxy
 ====================
 */
 void idJoltWorld::RemoveProxies( int entityNum ) {

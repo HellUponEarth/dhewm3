@@ -35,6 +35,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 class idActor;
 class idWeapon;
 
+/*
+===============================================================================
+
+	idBloodTracks
+
+	Remembers where blood lies on the floor and who carries it further, see above.
+
+===============================================================================
+*/
+
 class idBloodTracks {
 public:
 						idBloodTracks( void );

@@ -117,7 +117,7 @@ void Studio_DefaultTexMat( idVec3 texMat[2], float size ) {
 ====================
 FaceTextureAxes
 
-	the face's default texture axes (the x, y above) in the brush's space
+	The face's default texture axes (the x, y above) in the brush's space
 ====================
 */
 static void FaceTextureAxes( const idPlane &plane, idVec3 &texX, idVec3 &texY ) {
@@ -214,7 +214,7 @@ void Studio_FitTexture( idStudioBrush &b, int side, float repeatS, float repeatT
 ====================
 CopyTextureFrom
 
-	keeps a face's texture where it was when its plane changed slightly (vertex edits, clipping caps)
+	Keeps a face's texture where it was when its plane changed slightly (vertex edits, clipping caps)
 ====================
 */
 static void CopyTextureFrom( studioBrushSide_t &dst, const idStudioBrush *source, const char *fallbackMaterial ) {
@@ -360,7 +360,7 @@ bool Studio_ClipBrush( const idStudioBrush &in, const idPlane &plane, bool keepF
 ====================
 Studio_BrushCrossesPlane
 
-	true when the brush has volume on both sides of the plane
+	True when the brush has volume on both sides of the plane
 ====================
 */
 bool Studio_BrushCrossesPlane( const idStudioBrush &b, const idPlane &plane ) {

@@ -897,7 +897,7 @@ void idBloodFluid::UpdateSurfaces( const fluidSurface_t *surfaces, int numSurfac
 ====================
 StainMsec
 
-	the game's own clocks stand still during a frame or only count whole milliseconds
+	The game's own clocks stand still during a frame or only count whole milliseconds
 ====================
 */
 static double StainMsec( void ) {

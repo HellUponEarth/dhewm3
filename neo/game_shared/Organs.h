@@ -18,20 +18,29 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 #include "Entity.h"
 
-// The organs in a body: heart, lungs, stomach, liver, kidneys, spleen and brain.
-//
-// When flesh is torn off a chest, a belly or a head ( idTearManager ), what lies behind it slips out of the hole. It
-// hangs there on its blood vessel, sags, swings with every step, and later the vessel rips and it drops. A heart goes
-// on beating for a while and pumps blood out of its torn end. Every organ is in a body once; what already came out is
-// kept in the body's spawnArgs ( organs_out ), which savegames store and parts that are cut off take along.
-//
-// An organ is a handful of soft points, the joints of its model: most make up the lump, the last ones are the vessel.
-// The lump remembers its shape: in every step its points are pulled towards where they would be if it were stiff
-// ( M. Mueller et al., "Meshless Deformations Based on Shape Matching", SIGGRAPH 2005 ). How hard is the difference
-// between a heart and a lung. The vessel is a rope, like idGutStrand.
-// Only the level stops an organ, monsters and shots go through it. One that lies still costs nothing.
-//
-// To add an organ: model it with tools/models/organs, then add it to organTypes in Organs.cpp.
+/*
+===============================================================================
+
+	idOrgan
+
+	The organs in a body: heart, lungs, stomach, liver, kidneys, spleen and brain.
+
+	When flesh is torn off a chest, a belly or a head ( idTearManager ), what lies behind it slips out of the hole. It
+	hangs there on its blood vessel, sags, swings with every step, and later the vessel rips and it drops. A heart goes
+	on beating for a while and pumps blood out of its torn end. Every organ is in a body once; what already came out is
+	kept in the body's spawnArgs ( organs_out ), which savegames store and parts that are cut off take along.
+
+	An organ is a handful of soft points, the joints of its model: most make up the lump, the last ones are the vessel.
+	The lump remembers its shape: in every step its points are pulled towards where they would be if it were stiff
+	( M. Mueller et al., "Meshless Deformations Based on Shape Matching", SIGGRAPH 2005 ). How hard is the difference
+	between a heart and a lung. The vessel is a rope, like idGutStrand.
+	Only the level stops an organ, monsters and shots go through it. One that lies still costs nothing.
+
+	To add an organ: model it with tools/models/organs, then add it to organTypes in Organs.cpp.
+
+===============================================================================
+*/
+
 class idOrgan : public idAnimatedEntity {
 public:
 	CLASS_PROTOTYPE( idOrgan );

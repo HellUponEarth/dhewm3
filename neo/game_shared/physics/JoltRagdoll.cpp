@@ -118,7 +118,7 @@ static idVec3 Perpendicular( const idVec3 &axis ) {
 ====================
 TurnWith
 
-	turns v the shortest way that takes from to to (unit length)
+	Turns v the shortest way that takes from to to (unit length)
 ====================
 */
 static idVec3 TurnWith( const idVec3 &v, const idVec3 &from, const idVec3 &to ) {
@@ -278,7 +278,7 @@ void idAFConstraint_ConeLimit::DescribeHingeLimit( const idVec3 &hinge1, const i
 ====================
 idAFConstraint_Spring::DescribeJoint
 
-	only the shortest and longest it may be: idPhysics_AF::JoltBeforeStep adds the force of the spring
+	Only the shortest and longest it may be: idPhysics_AF::JoltBeforeStep adds the force of the spring
 ====================
 */
 bool idAFConstraint_Spring::DescribeJoint( physJointDesc_t &desc ) const {
@@ -690,7 +690,7 @@ void idPhysics_AF::JoltAfterStep( void ) {
 ====================
 idPhysics_AF::JoltFindStuck
 
-	finds the limbs that something holds back
+	Finds the limbs that something holds back
 ====================
 */
 void idPhysics_AF::JoltFindStuck( void ) {

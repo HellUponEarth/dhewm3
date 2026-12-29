@@ -505,7 +505,7 @@ static nvrhi::RasterCullMode VK_CullMode( int cullType, bool mirror ) {
 ====================
 VK_StagePipeline
 
-	program selects the fragment shader (VK_PROGRAM_*)
+	Program selects the fragment shader (VK_PROGRAM_*)
 ====================
 */
 static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterCullMode cull, bool depthTest, int biasIndex, int program = VK_PROGRAM_STAGE, bool packed = false ) {	// + packed
@@ -766,7 +766,7 @@ float VK_WeaponFovScale( const viewDef_t *view ) {
 ====================
 VK_Backend_SurfaceMVP
 
-	the OpenGL clip space transform of a surface with the depth
+	The OpenGL clip space transform of a surface with the depth
 	hacks applied, shared with the forward interaction pass so both rasterize the same depths
 ====================
 */
@@ -795,7 +795,7 @@ void VK_Backend_SurfaceMVP( const drawSurf_t *surf, float mvp[16] ) {
 ====================
 VK_SetupSurfaceUniforms
 
-	the uniforms every draw of a surface shares (matrices, clip plane, view origin)
+	The uniforms every draw of a surface shares (matrices, clip plane, view origin)
 ====================
 */
 static void VK_SetupSurfaceUniforms( const drawSurf_t *surf, vkStageUniforms_t &u ) {
@@ -967,7 +967,7 @@ static void VK_SetAlphaTest( int stateBits, vkStageUniforms_t &u ) {
 ====================
 VK_ScissorRect
 
-	the draw of a surface with any pipeline whose set 0 has one
+	The draw of a surface with any pipeline whose set 0 has one
 	volatile constant buffer (the stage programs and the forward interaction pass): geometry, viewport with
 	the weapon depth range, the surface's scissor, uniforms and the indexed draw. False when nothing drew.
 	the scissor of VK_Backend_DrawSurfaceWith, shared with the
@@ -1097,7 +1097,7 @@ bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipelin
 ====================
 VK_Backend_DrawGlowQuads
 
-	the GPU embers and sparks (vk_embers.cpp, vk_sparks.cpp): world space quads that their compute passes wrote,
+	The GPU embers and sparks (vk_embers.cpp, vk_sparks.cpp): world space quads that their compute passes wrote,
 	drawn additively with depth test and no depth write, through the plain stage program
 ====================
 */
@@ -1285,7 +1285,7 @@ bool VK_Backend_IsHistoryView( void ) {
 ====================
 VK_DrawSurface
 
-	records one draw of a surface with the given uniforms and GL state bits; program is a VK_PROGRAM_*,
+	Records one draw of a surface with the given uniforms and GL state bits; program is a VK_PROGRAM_*,
 	cullType overrides the material's cull type when >= 0 (the fog volume's back faces)
 ====================
 */
@@ -1361,7 +1361,7 @@ static bool VK_IsFramebufferSubview( const drawSurf_t *surf ) {
 ====================
 VK_SaveSubview
 
-	end of a subview: keep its picture for the parent view
+	End of a subview: keep its picture for the parent view
 ====================
 */
 static void VK_SaveSubview( const viewDef_t *view ) {
@@ -1416,7 +1416,7 @@ static const vkSubviewCopy_t *VK_FindSubviewCopy( const drawSurf_t *surf ) {
 ====================
 VK_DrawSubviewCopies
 
-	after the composite: the subview pictures into their surfaces (same depth as the depth fill drew)
+	After the composite: the subview pictures into their surfaces (same depth as the depth fill drew)
 ====================
 */
 static void VK_DrawSubviewCopies( drawSurf_t **drawSurfs, int numDrawSurfs ) {
@@ -1470,7 +1470,7 @@ static bool VK_IsPortalSkyView( const viewDef_t *view ) {
 ====================
 VK_SavePortalSky
 
-	end of a portal sky view: keep its picture for the primary view
+	End of a portal sky view: keep its picture for the primary view
 ====================
 */
 static void VK_SavePortalSky( const viewDef_t *view ) {
@@ -1507,7 +1507,7 @@ static bool VK_PortalSkyReplaces( const drawSurf_t *surf ) {
 ====================
 VK_DrawPortalSky
 
-	after the composite (like the mirror copies): the sky picture into the portal sky surfaces
+	After the composite (like the mirror copies): the sky picture into the portal sky surfaces
 ====================
 */
 static void VK_DrawPortalSky( drawSurf_t **drawSurfs, int numDrawSurfs ) {
@@ -1644,7 +1644,7 @@ static const char *VK_DrawResultName( int result ) {
 ====================
 VK_DumpSurface
 
-	one line per surface: what it is, the depth fill result, and where its first vertex and its bounds
+	One line per surface: what it is, the depth fill result, and where its first vertex and its bounds
 	centre land in clip space with the matrix the stage passes use (depth in Vulkan's 0..1)
 ====================
 */
@@ -1764,7 +1764,7 @@ void VK_EndLevelLoad( void ) {
 ====================
 VK_DrawDiffusePreview
 
-	preview lighting: the diffuse stage of a lit material with a headlight term, added on the black depth pass
+	Preview lighting: the diffuse stage of a lit material with a headlight term, added on the black depth pass
 ====================
 */
 static void VK_DrawDiffusePreview( const drawSurf_t *surf ) {
@@ -1849,7 +1849,7 @@ static vkTextureRef_t VK_ImageRef( idImage *image ) {
 ====================
 VK_SetReliefLightVolume
 
-	see lightvolume.frag
+	See lightvolume.frag
 ====================
 */
 static void VK_SetReliefLightVolume( const drawSurf_t *surf, const viewLight_t *vLight, vkStageUniforms_t &u ) {
@@ -2133,7 +2133,7 @@ static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage
 ====================
 VK_RemasterScreenUniforms
 
-	the screen mapping both shaders share with heathaze.frag: extra[0] = projection[0][0], window height,
+	The screen mapping both shaders share with heathaze.frag: extra[0] = projection[0][0], window height,
 	time; extra[2] = viewport origin and reciprocal size; extra[3] = _currentRender's used area
 ====================
 */
@@ -2401,7 +2401,7 @@ static const int VK_HALFRES_MAX_COMPOSITES = 6;
 ====================
 VK_HalfResFlush
 
-	the layer goes over the picture
+	The layer goes over the picture
 ====================
 */
 static void VK_HalfResFlush( void ) {
@@ -2478,7 +2478,7 @@ static bool VK_HalfResSurface( const drawSurf_t *surf, nvrhi::Rect &rect ) {
 ====================
 VK_HalfResChoose
 
-	decides where the surface is drawn; keeps the order of everything that overlaps
+	Decides where the surface is drawn; keeps the order of everything that overlaps
 ====================
 */
 static void VK_HalfResChoose( const drawSurf_t *surf ) {

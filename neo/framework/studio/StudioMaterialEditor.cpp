@@ -188,6 +188,16 @@ enum matEdPending_t {
 	PENDING_COPY
 };
 
+/*
+===============================================================================
+
+	idStudioMaterialEditor
+
+	The material editor's window, see the top of this file.
+
+===============================================================================
+*/
+
 class idStudioMaterialEditor {
 public:
 	bool				open;
@@ -306,7 +316,7 @@ static idStr TrimText( const char *s ) {
 ====================
 SplitFirstWord
 
-	splits "keyword  rest of line" into its first word and the trimmed rest
+	Splits "keyword  rest of line" into its first word and the trimmed rest
 ====================
 */
 static void SplitFirstWord( const idStr &line, idStr &word, idStr &rest ) {
@@ -359,7 +369,7 @@ static int SurfaceTypeIndex( const char *word ) {
 ====================
 IsFormKeyword
 
-	a material level line the form shows as a field
+	A material level line the form shows as a field
 ====================
 */
 static bool IsFormKeyword( const idStr &line ) {
@@ -369,14 +379,17 @@ static bool IsFormKeyword( const idStr &line ) {
 }
 
 /*
-================
-idStudioMaterialParser
+===============================================================================
 
-Splits material text into statements by line and by braces, outside comments and quotes, the
-way the material parser reads it for every material written one statement per line. A line that
-holds several statements stays together as one option line, so nothing is lost either way.
-================
+	idStudioMaterialParser
+
+	Splits material text into statements by line and by braces, outside comments and quotes, the
+	way the material parser reads it for every material written one statement per line. A line that
+	holds several statements stays together as one option line, so nothing is lost either way.
+
+===============================================================================
 */
+
 class idStudioMaterialParser {
 public:
 	idStrList *				keywords;
@@ -395,7 +408,7 @@ public:
 ====================
 SingleValue
 
-	true when the rest of a blend or map line is its value alone, not more statements on the same line
+	True when the rest of a blend or map line is its value alone, not more statements on the same line
 	("blend add map x" stays an option line): GL_ factors and image programs may contain spaces
 ====================
 */
@@ -671,7 +684,7 @@ static void FormEdited( void ) {
 ====================
 CommitUndo
 
-	one undo step per finished edit: a dragged slider or a typed word is one step
+	One undo step per finished edit: a dragged slider or a typed word is one step
 ====================
 */
 static void CommitUndo( bool force ) {
@@ -743,7 +756,7 @@ static bool IsModified( void ) {
 ====================
 MaterialBody
 
-	the text between the outer braces of a material's definition
+	The text between the outer braces of a material's definition
 ====================
 */
 static bool MaterialBody( const idMaterial *mat, idStr &body ) {
@@ -1034,7 +1047,7 @@ static void FreePreviewShapes( void ) {
 ====================
 UpdatePreview
 
-	the preview entity is only rebuilt when the shape, its tiling or the parsed text changed
+	The preview entity is only rebuilt when the shape, its tiling or the parsed text changed
 ====================
 */
 static void UpdatePreview( bool reframe ) {
@@ -1163,7 +1176,7 @@ static idStr KeywordValue( const char *keyword, bool &present ) {
 ====================
 SetKeyword
 
-	value NULL takes the keyword out, "" leaves it bare
+	Value NULL takes the keyword out, "" leaves it bare
 ====================
 */
 static void SetKeyword( const char *keyword, const char *value ) {
@@ -1735,7 +1748,7 @@ static void RunPending( void ) {
 ====================
 Request
 
-	replaces the text now, or after "discard changes?" when there are unsaved edits
+	Replaces the text now, or after "discard changes?" when there are unsaved edits
 ====================
 */
 static void Request( matEdPending_t what, const char *name, int templateIndex ) {

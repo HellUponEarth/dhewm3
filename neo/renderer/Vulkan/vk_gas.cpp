@@ -265,7 +265,7 @@ int VK_Gas_MaxBlocks( void ) {
 ====================
 Gas_GridItems
 
-	what every pass binds of the grid
+	What every pass binds of the grid
 ====================
 */
 static void Gas_GridItems( nvrhi::BindingSetDesc &d ) {
@@ -291,7 +291,7 @@ static void Gas_SimItems( nvrhi::BindingSetDesc &d ) {
 ====================
 Gas_LightItems
 
-	the scene and its lights for ray traced lighting (set 1: the bindless table)
+	The scene and its lights for ray traced lighting (set 1: the bindless table)
 ====================
 */
 static void Gas_LightItems( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
@@ -545,7 +545,7 @@ void VK_Gas_Shutdown( void ) {
 ====================
 Gas_Reset
 
-	all blocks go: another level
+	All blocks go: another level
 ====================
 */
 static void Gas_Reset( void ) {
@@ -661,7 +661,7 @@ typedef struct {
 ====================
 Gas_RasterTriangle
 
-	marks the faces of a block that a triangle (in cells, relative to the block) lies across: those where the line between
+	Marks the faces of a block that a triangle (in cells, relative to the block) lies across: those where the line between
 	the centers of the two cells goes through it
 ====================
 */
@@ -732,7 +732,7 @@ static void Gas_RasterTriangle( const double p[3][3], gasRaster_t &r ) {
 ====================
 Gas_AddWalls
 
-	adds the walls of one mesh to a block's faces; false when it has none there
+	Adds the walls of one mesh to a block's faces; false when it has none there
 ====================
 */
 static bool Gas_AddWalls( const idVkGasMesh &mesh, const idVec3 *origin, const idMat3 *axis, int level, const int coord[3], gasFaces_t &faces ) {
@@ -966,7 +966,7 @@ static void Gas_SetPage( int index, uint32_t value ) {
 ====================
 Gas_FindBlock
 
-	the slot of a block, -1 when there is none
+	The slot of a block, -1 when there is none
 ====================
 */
 static int Gas_FindBlock( int level, const int c[3] ) {
@@ -990,7 +990,7 @@ static void Gas_FreeBlock( int slot ) {
 ====================
 Gas_WantBlock
 
-	the block is needed this step; made when there is room
+	The block is needed this step; made when there is room
 ====================
 */
 static int Gas_WantBlock( int level, const int c[3], int &created, const vkGasFrame_t &frame ) {
@@ -1082,7 +1082,7 @@ static bool Gas_HoldsGas( const gasBlock_t &b ) {
 ====================
 Gas_UpdateBlocks
 
-	this step's blocks: around the puffs, and where gas flows to
+	This step's blocks: around the puffs, and where gas flows to
 ====================
 */
 static void Gas_UpdateBlocks( const vkGasFrame_t &frame ) {
@@ -1191,7 +1191,7 @@ static void Gas_UpdateBlocks( const vkGasFrame_t &frame ) {
 ====================
 Gas_InSight
 
-	the view may reach the block, or will if it turns a little
+	The view may reach the block, or will if it turns a little
 ====================
 */
 static bool Gas_InSight( const gasBlock_t &b, const vkGasFrame_t &frame ) {
@@ -1216,7 +1216,7 @@ static bool Gas_InSight( const gasBlock_t &b, const vkGasFrame_t &frame ) {
 ====================
 Gas_BuildLists
 
-	the GPU's lists of blocks, puffs and changes
+	The GPU's lists of blocks, puffs and changes
 ====================
 */
 static void Gas_BuildLists( const vkGasFrame_t &frame ) {
@@ -1510,7 +1510,7 @@ static void Gas_ShadowPass( nvrhi::ICommandList *cmd, void * ) {
 ====================
 Gas_UpdateQuality
 
-	over budget: a step cheaper; well below it for three seconds: a step back
+	Over budget: a step cheaper; well below it for three seconds: a step back
 ====================
 */
 static void Gas_UpdateQuality( void ) {
@@ -1543,7 +1543,7 @@ static void Gas_UpdateQuality( void ) {
 ====================
 Gas_BuildTiles
 
-	the distance range of the blocks in every 16x16 pixel tile, and the box of all smoke; false when none is in view
+	The distance range of the blocks in every 16x16 pixel tile, and the box of all smoke; false when none is in view
 ====================
 */
 static bool Gas_BuildTiles( const viewDef_t *view, int width, int height ) {
@@ -1851,7 +1851,7 @@ bool VK_Gas_Visible( void ) {
 ====================
 VK_Gas_Composite
 
-	over the lit scene, before the translucent surfaces
+	Over the lit scene, before the translucent surfaces
 ====================
 */
 void VK_Gas_Composite( nvrhi::ICommandList *cmd ) {
@@ -1938,7 +1938,7 @@ void VK_Gas_Composite( nvrhi::ICommandList *cmd ) {
 ====================
 VK_Gas_SpriteParms
 
-	what a translucent surface behind the smoke needs to be dimmed by it (stage.frag): bindless slot + 1, corner of the
+	What a translucent surface behind the smoke needs to be dimmed by it (stage.frag): bindless slot + 1, corner of the
 	scene in the framebuffer, pixels per ray; false when there is no smoke in view
 ====================
 */

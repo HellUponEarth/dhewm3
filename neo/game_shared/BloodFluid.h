@@ -49,6 +49,17 @@ typedef struct bloodWound_s {
 					bloodWound_s( void ) { through = false; }
 } bloodWound_t;
 
+/*
+===============================================================================
+
+	idBloodFluid
+
+	The game's side of the 3D blood: which wounds bleed, how hard, and what the liquid leaves
+	behind.
+
+===============================================================================
+*/
+
 class idBloodFluid {
 public:
 						idBloodFluid( bloodKind_t kind );

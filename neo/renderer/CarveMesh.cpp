@@ -109,15 +109,17 @@ float CarveRag( const idVec3 &p ) {
 	return 0.68f * CarveNoise( p * 0.5f, 977 ) + 0.32f * CarveNoise( p * 1.15f, 978 );
 }
 
+static const float	BESIDE_EDGE		= 3.2f;		// for edges that run along a ragged cut without crossing it
+
 /*
 ===============================================================================
 
-	idField: what is removed. Positive = gone, negative = stays, linear enough for a bisection.
+	idCarveModel::idField
+
+	What is removed. Positive = gone, negative = stays, linear enough for a bisection.
 
 ===============================================================================
 */
-
-static const float	BESIDE_EDGE		= 3.2f;		// for edges that run along a ragged cut without crossing it
 
 class idCarveModel::idField {
 public:
@@ -319,7 +321,7 @@ int idCarveMesh::AddVert( const idVec2 &uv, const carveWeight_t *w, int numWeigh
 ====================
 AddWeight
 
-	adds w to the list, joining it with an entry of the same joint: ( a * wa + b * wb ) stays exact
+	Adds w to the list, joining it with an entry of the same joint: ( a * wa + b * wb ) stays exact
 ====================
 */
 static void AddWeight( idList<carveWeight_t> &list, const carveWeight_t &w, float scale ) {
@@ -339,7 +341,7 @@ static void AddWeight( idList<carveWeight_t> &list, const carveWeight_t &w, floa
 ====================
 LerpVert
 
-	the point at fraction t of the edge a -> b, as a vertex of its own
+	The point at fraction t of the edge a -> b, as a vertex of its own
 ====================
 */
 static int LerpVert( idCarveMesh &mesh, int a, int b, float t ) {
@@ -363,7 +365,16 @@ static int EdgeKey( int a, int b ) {
 	return (int)( ( (unsigned int)a * 2654435761u ^ (unsigned int)b * 1274126177u ) >> 12 );
 }
 
-// new vertexes on edges, found again by the edge's two ends
+/*
+===============================================================================
+
+	idEdgeVerts
+
+	New vertexes on edges, found again by the edge's two ends
+
+===============================================================================
+*/
+
 class idEdgeVerts {
 public:
 					idEdgeVerts( void ) : hash( 4096, 2048 ) {
@@ -395,7 +406,7 @@ private:
 ====================
 PosLess
 
-	edges shared by two meshes (or by the two sides of a texture seam) have to be treated in the same direction
+	Edges shared by two meshes (or by the two sides of a texture seam) have to be treated in the same direction
 ====================
 */
 static bool PosLess( const idVec3 &a, const idVec3 &b ) {
@@ -412,7 +423,7 @@ static bool PosLess( const idVec3 &a, const idVec3 &b ) {
 ====================
 SplitTri
 
-	cuts the triangle v at the middles m of num of its edges ( edge i runs from v[i] to v[i + 1], -1 = whole )
+	Cuts the triangle v at the middles m of num of its edges ( edge i runs from v[i] to v[i + 1], -1 = whole )
 ====================
 */
 static void SplitTri( const int v[3], const int m[3], int num, idList<int> &out ) {
@@ -490,7 +501,7 @@ void idCarveModel::JointMask( int joint, idList<byte> &mask ) const {
 ====================
 idCarveModel::CutMask
 
-	for every joint: 0 = its skin is cut, 1 = far side, 2 = near side
+	For every joint: 0 = its skin is cut, 1 = far side, 2 = near side
 ====================
 */
 void idCarveModel::CutMask( const carveCut_t &cut, idList<byte> &mask ) const {
@@ -1001,7 +1012,16 @@ int idCarveModel::DominantJoint( const capPoint_t &point ) const {
 ===============================================================================
 */
 
-// which joints a point of the flesh follows, without the offsets
+/*
+===============================================================================
+
+	idJointBlend
+
+	Which joints a point of the flesh follows, without the offsets
+
+===============================================================================
+*/
+
 class idJointBlend {
 public:
 	int		num;
@@ -1043,7 +1063,7 @@ public:
 ====================
 AddBlendVert
 
-	adds a vertex at the bind pose position p that follows the joints of the blend
+	Adds a vertex at the bind pose position p that follows the joints of the blend
 ====================
 */
 static int AddBlendVert( const idCarveModel &model, idCarveMesh &mesh, const idVec3 &p, const idVec2 &uv, const idJointBlend &blend ) {
@@ -1121,6 +1141,16 @@ static bool InLoop2( const idVec2 *p, int num, const idVec2 &q ) {
 	}
 	return in;
 }
+
+/*
+===============================================================================
+
+	idCapPatch
+
+	Closes a hole in the plane of a cut: takes the loops of its rim and makes triangles.
+
+===============================================================================
+*/
 
 class idCapPatch {
 public:
@@ -2103,7 +2133,7 @@ int idCarveModel::JointBounds( const byte *joints, int joint, idBounds &bounds )
 ====================
 ExitDistance
 
-	see softBody_t
+	See softBody_t
 	How far it is from a point inside the body to where the ray leaves it, corners has the triangles; hits nearer than
 	skip don't count.
 ====================
@@ -2703,7 +2733,7 @@ int idCarveModel::FindExtra( int base, const int *chain, int num ) {
 ====================
 idCarveModel::NearestJoint
 
-	the joint that has most of the vertex closest to p
+	The joint that has most of the vertex closest to p
 ====================
 */
 int idCarveModel::NearestJoint( const idVec3 &p ) const {
@@ -2733,7 +2763,7 @@ int idCarveModel::NearestJoint( const idVec3 &p ) const {
 ====================
 idCarveModel::SkinCorners
 
-	the triangles of the skin around there, for ExitDistance
+	The triangles of the skin around there, for ExitDistance
 ====================
 */
 void idCarveModel::SkinCorners( const idBounds &area, idList<idVec3> &corners ) const {

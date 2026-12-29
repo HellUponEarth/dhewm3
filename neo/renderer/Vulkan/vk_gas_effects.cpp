@@ -230,7 +230,7 @@ static gasClass_t Gas_Class( const idParticleStage *stage ) {
 ====================
 Gas_IsFlat
 
-	smoke pictures that lie flat along a wall, floor or ceiling were the artists' way to have smoke crawl over it. The gas
+	Smoke pictures that lie flat along a wall, floor or ceiling were the artists' way to have smoke crawl over it. The gas
 	does that for real, and the pictures would only show as a sliding texture
 ====================
 */
@@ -242,7 +242,7 @@ static bool Gas_IsFlat( const idParticleStage *stage ) {
 ====================
 Gas_PictureShare
 
-	how much of a stage's original pictures is drawn. Smoke is mostly the gas itself; fire needs their detail
+	How much of a stage's original pictures is drawn. Smoke is mostly the gas itself; fire needs their detail
 ====================
 */
 static float Gas_PictureShare( const idParticleStage *stage, gasClass_t type ) {
@@ -268,7 +268,7 @@ static bool Gas_IsAdditive( const idMaterial *material ) {
 ====================
 Gas_ListStages_f
 
-	lists every particle stage with what becomes of it, for judging the word lists above
+	Lists every particle stage with what becomes of it, for judging the word lists above
 ====================
 */
 static void Gas_ListStages_f( const idCmdArgs &args ) {
@@ -410,7 +410,7 @@ bool idVkGasMesh::Blocks( const idVec3 &from, const idVec3 &to ) const {
 ====================
 Gas_IsWall
 
-	gas goes through grates and fences, and through what the player goes through
+	Gas goes through grates and fences, and through what the player goes through
 ====================
 */
 static bool Gas_IsWall( const idMaterial *material ) {
@@ -421,7 +421,7 @@ static bool Gas_IsWall( const idMaterial *material ) {
 ====================
 Gas_AddRenderModel
 
-	adds the solid triangles of a render model. Like the collision models, a model with an invisible collision surface is
+	Adds the solid triangles of a render model. Like the collision models, a model with an invisible collision surface is
 	only as solid as that surface, which also keeps models of half a million triangles out of this
 ====================
 */
@@ -541,7 +541,7 @@ static float Gas_BirthTime( const idParticleStage *stage ) {
 ====================
 Gas_Puff
 
-	the puff of one particle for this frame. g is at the particle's current age; all: the effect was just taken over, so
+	The puff of one particle for this frame. g is at the particle's current age; all: the effect was just taken over, so
 	the particle is put in whole, where it is now
 ====================
 */
@@ -705,7 +705,7 @@ static void Gas_BeginSprites( void ) {
 ====================
 Gas_TrackSprite
 
-	has the GPU follow a particle through the gas. origin and velocity are the script's, in the world
+	Has the GPU follow a particle through the gas. origin and velocity are the script's, in the world
 ====================
 */
 static void Gas_TrackSprite( uint64_t key, const idVec3 &origin, const idVec3 &velocity ) {
@@ -738,7 +738,7 @@ static void Gas_TrackSprite( uint64_t key, const idVec3 &origin, const idVec3 &v
 ====================
 Gas_MoveSprite
 
-	moves a finished particle by its drift and thins smoke that the volume shows as well. axis: of the space of the
+	Moves a finished particle by its drift and thins smoke that the volume shows as well. axis: of the space of the
 	vertexes, NULL = the world
 ====================
 */
@@ -774,7 +774,7 @@ static void Gas_MoveSprite( uint64_t key, const idParticleStage *stage, const id
 ====================
 Gas_ScriptedPath
 
-	where the script has a particle, and how fast it goes there
+	Where the script has a particle, and how fast it goes there
 ====================
 */
 static void Gas_ScriptedPath( const idParticleStage *stage, const particleGen_t &g, float at, const renderEntity_t *ent, idVec3 &origin, idVec3 &velocity ) {
@@ -798,7 +798,7 @@ static void Gas_ScriptedPath( const idParticleStage *stage, const particleGen_t 
 ====================
 Gas_ForParticles
 
-	the live particles of a stage, as idRenderModelPrt::InstantiateDynamicModel goes through them
+	The live particles of a stage, as idRenderModelPrt::InstantiateDynamicModel goes through them
 ====================
 */
 template<typename F>
@@ -843,7 +843,7 @@ static void Gas_ForParticles( const idParticleStage *stage, const renderEntity_t
 ====================
 Gas_Blast
 
-	the pressure wave of an explosion, in its first tenth of a second
+	The pressure wave of an explosion, in its first tenth of a second
 ====================
 */
 static void Gas_Blast( const idParticleStage *stage, const renderEntity_t *ent, const renderView_t *view, int level ) {
@@ -892,7 +892,7 @@ static bool Gas_NearBody( const idVec3 &p ) {
 ====================
 Gas_FillFits
 
-	a newly seen effect puts all its living smoke in at once. Only a limited number of blocks is made per frame, and what
+	A newly seen effect puts all its living smoke in at once. Only a limited number of blocks is made per frame, and what
 	lies in a refused block is lost: the smoke would end at a flat, straight edge until it has flowed on. So the
 	effects that come into view together take turns, nearest first. false: this one waits for the next frame
 ====================
@@ -1055,7 +1055,7 @@ const vkGasFrame_t *VK_Gas_Frame( int frameCount ) {
 ====================
 VK_Gas_LevelChanged
 
-	a map is about to be loaded: models may go away
+	A map is about to be loaded: models may go away
 ====================
 */
 void VK_Gas_LevelChanged( void ) {
@@ -1175,7 +1175,7 @@ static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &ey
 ====================
 Gas_ChooseEffects
 
-	takes over the nearest smoke and fire effects, as many as fit in the grid
+	Takes over the nearest smoke and fire effects, as many as fit in the grid
 ====================
 */
 static void Gas_ChooseEffects( const idRenderWorldLocal *world, const viewDef_t *view, int quality ) {
@@ -1279,7 +1279,7 @@ static void Gas_ChooseEffects( const idRenderWorldLocal *world, const viewDef_t 
 ====================
 VK_Gas_FrontEnd
 
-	the main view, before its models are made: what is gas this frame is decided here
+	The main view, before its models are made: what is gas this frame is decided here
 ====================
 */
 void VK_Gas_FrontEnd( const viewDef_t *view ) {
@@ -1381,7 +1381,7 @@ void VK_Gas_MoveStageSprite( int gasStage, int index, int cycle, idDrawVert *ver
 ====================
 Gas_SmokeKey
 
-	of a particle of idSmokeParticles: its emitter's place, its number and its random seed stay the same all its life
+	Of a particle of idSmokeParticles: its emitter's place, its number and its random seed stay the same all its life
 ====================
 */
 static uint64_t Gas_SmokeKey( const idParticleStage *stage, const particleGen_t *g ) {

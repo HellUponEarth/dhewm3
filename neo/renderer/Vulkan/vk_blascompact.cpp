@@ -139,7 +139,7 @@ bool VK_BlasCompact_Enabled( void ) {
 ====================
 AllocateRange
 
-	first fit; the structures of a level are made in one go and freed in one go, so the buffers don't fragment much
+	First fit; the structures of a level are made in one go and freed in one go, so the buffers don't fragment much
 ====================
 */
 static bool AllocateRange( uint64_t size, compactRange_t &range ) {
@@ -238,7 +238,7 @@ static void Retire( nvrhi::rt::IAccelStruct *as, const compactRange_t *range ) {
 ====================
 VK_BlasCompact_Free
 
-	the geometry slot was freed: its place in the shared buffer can be used again when no frame in flight reads it
+	The geometry slot was freed: its place in the shared buffer can be used again when no frame in flight reads it
 ====================
 */
 void VK_BlasCompact_Free( int key ) {
@@ -253,7 +253,7 @@ void VK_BlasCompact_Free( int key ) {
 ====================
 VK_BlasCompact_Keep
 
-	a structure that is replaced while frames in flight still use it
+	A structure that is replaced while frames in flight still use it
 ====================
 */
 void VK_BlasCompact_Keep( nvrhi::rt::IAccelStruct *as ) {
@@ -291,7 +291,7 @@ void VK_BlasCompact_Shutdown( void ) {
 ====================
 VK_BlasCompact_BeginView
 
-	reads the sizes the frame slot asked for the last time it was used and sets up the copies of this view
+	Reads the sizes the frame slot asked for the last time it was used and sets up the copies of this view
 ====================
 */
 void VK_BlasCompact_BeginView( void ) {
@@ -377,7 +377,7 @@ void VK_BlasCompact_BeginView( void ) {
 ====================
 VK_BlasCompact_EndView
 
-	all structures of the view are known: which sizes this view's pass asks for. True when the pass has work.
+	All structures of the view are known: which sizes this view's pass asks for. True when the pass has work.
 ====================
 */
 bool VK_BlasCompact_EndView( void ) {
@@ -406,7 +406,7 @@ bool VK_BlasCompact_EndView( void ) {
 ====================
 VK_BlasCompact_Record
 
-	after the view's builds, in the same pass
+	After the view's builds, in the same pass
 ====================
 */
 void VK_BlasCompact_Record( nvrhi::ICommandList *cmd ) {

@@ -72,7 +72,16 @@ struct emit_t {
 // flags of a triangle
 enum { TRI_KILLS = 1 };			// sky: blood that reaches it is gone
 
-// One-sided triangle soup with a sparse grid; clockwise from the front, like Doom 3's collision models.
+/*
+===============================================================================
+
+	idTriMesh
+
+	One-sided triangle soup with a sparse grid; clockwise from the front, like Doom 3's collision models.
+
+===============================================================================
+*/
+
 class idTriMesh {
 	friend class idFluidSim;		// GpuFlatten
 
@@ -136,6 +145,17 @@ class idThreadPool;
 struct gpuPacket_t;	// FluidGpu.h
 struct gpuResult_t;
 struct gpuMesh_t;
+
+/*
+===============================================================================
+
+	idFluidSim
+
+	The simulation itself: takes what bleeds and what is in the way, gives back surfaces and
+	stains.
+
+===============================================================================
+*/
 
 class idFluidSim {
 public:

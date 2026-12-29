@@ -82,7 +82,7 @@ static bool ResourcesScaled( void ) {
 ====================
 IsStashHolder
 
-	the level objects that hold supplies: storage cabinets, gun racks, peg mounts, wall cabinets and
+	The level objects that hold supplies: storage cabinets, gun racks, peg mounts, wall cabinets and
 	lockers; returns how far around their bounds an item still counts as inside
 ====================
 */
@@ -109,7 +109,7 @@ static bool IsStashHolder( const idEntity *ent, float &margin ) {
 ====================
 GivesSupplies
 
-	items that hand out ammo, health or armour (weapons, keys, PDAs and the like are never scaled)
+	Items that hand out ammo, health or armour (weapons, keys, PDAs and the like are never scaled)
 ====================
 */
 static bool GivesSupplies( const idEntity *ent ) {

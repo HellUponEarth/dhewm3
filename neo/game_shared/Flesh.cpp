@@ -300,7 +300,7 @@ idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, 
 ====================
 idTornFlesh::Homes
 
-	false when the piece has nothing to hang on any more.
+	False when the piece has nothing to hang on any more.
 ====================
 */
 bool idTornFlesh::Homes( idVec3 &out ) {
@@ -423,7 +423,7 @@ void idTornFlesh::Clusters( void ) {
 ====================
 idTornFlesh::Weld
 
-	corners that are one share the average
+	Corners that are one share the average
 ====================
 */
 void idTornFlesh::Weld( idVec3 *values ) const {
@@ -687,7 +687,7 @@ void idTornFlesh::Collide( const idVec3 &from, idVec3 &to ) {
 ====================
 idTornFlesh::CellAxes
 
-	from the middle of one side of the cell to the middle of the other, as it is now
+	From the middle of one side of the cell to the middle of the other, as it is now
 ====================
 */
 void idTornFlesh::CellAxes( int cell, idVec3 axes[3] ) const {

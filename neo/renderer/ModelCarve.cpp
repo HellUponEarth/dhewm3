@@ -39,7 +39,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "renderer/GpuSkinning.h"
 #include "renderer/ModelCarve.h"
 
-// converts between the renderer's MD5 meshes and CarveMesh, see ModelCarve.h
+/*
+===============================================================================
+
+	idModelCarverLocal
+
+	Converts between the renderer's MD5 meshes and CarveMesh, see ModelCarve.h
+
+===============================================================================
+*/
+
 class idModelCarverLocal : public idModelCarver {
 public:
 							idModelCarverLocal( void );
@@ -381,7 +390,7 @@ bool idModelCarverLocal::Apply( idCarveModel &carve, const carveOp_t &op, bool &
 ====================
 idModelCarverLocal::WriteMeshes
 
-	the expensive half of making a model; any thread
+	The expensive half of making a model; any thread
 ====================
 */
 void idModelCarverLocal::WriteMeshes( built_t &built ) {
@@ -536,7 +545,7 @@ idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carv
 ====================
 idModelCarverLocal::Free
 
-	with a render thread, freeing a model waits until the last frame is drawn. The
+	With a render thread, freeing a model waits until the last frame is drawn. The
 	game does this in its tic for every tear, which cost it a good part of a frame each time. The next scene has to
 	wait for the same thing anyway, so the models go there.
 ====================
@@ -601,7 +610,7 @@ void idModelCarverLocal::Copy( const idCarveModel &in, idCarveModel &out ) {
 ====================
 idModelCarverLocal::Work
 
-	any thread
+	Any thread
 ====================
 */
 void idModelCarverLocal::Work( task_t &task ) {

@@ -44,6 +44,16 @@ typedef struct {
 	float		plane[4];		// the normal points out of the wall
 } levelDecalPiece_t;
 
+/*
+===============================================================================
+
+	idLevelDecals
+
+	All level decals of a map, and the list of flat pieces that stands for them.
+
+===============================================================================
+*/
+
 class idLevelDecals {
 public:
 	void						Clear( void );

@@ -132,7 +132,7 @@ static struct {
 ====================
 VK_PoseClusters_Thread
 
-	must not use common, idStr or the frame memory
+	Must not use common, idStr or the frame memory
 ====================
 */
 static void VK_PoseClusters_Thread( void ) {
@@ -208,7 +208,7 @@ void VK_PoseClusters_Init( void ) {
 ====================
 VK_PoseClusters_Shutdown
 
-	the GPU scene's pools are gone or about to go
+	The GPU scene's pools are gone or about to go
 ====================
 */
 void VK_PoseClusters_Shutdown( void ) {
@@ -251,7 +251,7 @@ static void VK_PoseClusters_Retire( const vkPoseMesh_t &mesh ) {
 ====================
 VK_PoseClusters_Clear
 
-	the index lists the clusters were made from are thrown away (vk_scene.cpp). Work under way is recognized by its ticket.
+	The index lists the clusters were made from are thrown away (vk_scene.cpp). Work under way is recognized by its ticket.
 ====================
 */
 void VK_PoseClusters_Clear( void ) {
@@ -444,7 +444,7 @@ static void VK_PoseClusters_EnsureBuffer( nvrhi::BufferHandle &buffer, const cha
 ====================
 VK_PoseClusters_Bounds
 
-	the culling shader binds it in every frame, so there is one even if nothing animated was ever in view
+	The culling shader binds it in every frame, so there is one even if nothing animated was ever in view
 ====================
 */
 nvrhi::IBuffer *VK_PoseClusters_Bounds( void ) {
@@ -458,7 +458,7 @@ nvrhi::IBuffer *VK_PoseClusters_Bounds( void ) {
 ====================
 VK_PoseClusters_PrepareView
 
-	the view's buffers exist and it will be drawn
+	The view's buffers exist and it will be drawn
 ====================
 */
 void VK_PoseClusters_PrepareView( nvrhi::IBuffer *dynamicVertices ) {
@@ -487,7 +487,7 @@ void VK_PoseClusters_PrepareView( nvrhi::IBuffer *dynamicVertices ) {
 ====================
 VK_PoseClusters_Record
 
-	in the scene upload pass, after skin.comp
+	In the scene upload pass, after skin.comp
 ====================
 */
 void VK_PoseClusters_Record( nvrhi::ICommandList *cmd ) {

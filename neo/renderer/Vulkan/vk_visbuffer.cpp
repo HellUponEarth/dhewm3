@@ -275,7 +275,7 @@ void VK_VisBuffer_Shutdown( void ) {
 ====================
 VK_EnsureTargets
 
-	render targets at the window size (dynamic resolution renders into the top left part)
+	Render targets at the window size (dynamic resolution renders into the top left part)
 ====================
 */
 static void VK_EnsureTargets( void ) {
@@ -376,7 +376,7 @@ static void VK_EnsureBuffers( void ) {
 ====================
 VK_EnsureSets
 
-	rebuilds the binding sets when one of the buffers or textures they name changed
+	Rebuilds the binding sets when one of the buffers or textures they name changed
 ====================
 */
 static void VK_EnsureSets( void ) {
@@ -446,7 +446,7 @@ static void VK_EnsureSets( void ) {
 ====================
 VK_HzbSet
 
-	the HZB pass of a mip: mip 0 reads the depth buffer, every other mip the one above it
+	The HZB pass of a mip: mip 0 reads the depth buffer, every other mip the one above it
 ====================
 */
 static nvrhi::IBindingSet *VK_HzbSet( int mip ) {
@@ -641,7 +641,7 @@ static void VK_ReadStats( void ) {
 ====================
 VK_ViewProjection
 
-	world to Vulkan clip space: Doom 3's OpenGL projection times the view matrix, depth moved to [0, 1]
+	World to Vulkan clip space: Doom 3's OpenGL projection times the view matrix, depth moved to [0, 1]
 ====================
 */
 void VK_ViewProjection( const viewDef_t *view, float out[16] ) {
@@ -927,7 +927,7 @@ nvrhi::IBuffer *VK_VisBuffer_Clusters( void ) {
 ====================
 VK_VisBuffer_HasView
 
-	what the material passes need of this frame's view
+	What the material passes need of this frame's view
 ====================
 */
 bool VK_VisBuffer_HasView( void ) {

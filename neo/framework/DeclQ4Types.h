@@ -35,6 +35,16 @@ const declType_t DECL_Q4_MATERIALTYPE = static_cast<declType_t>( 16 );
 const declType_t DECL_Q4_LIPSYNC = static_cast<declType_t>( 17 );
 const declType_t DECL_Q4_PLAYBACK = static_cast<declType_t>( 18 );
 
+/*
+===============================================================================
+
+	idDeclMaterialType
+
+	What a surface is made of in Quake 4, for the sounds and effects of a hit.
+
+===============================================================================
+*/
+
 class idDeclMaterialType : public idDecl {
 public:
 	virtual size_t			Size( void ) const { return sizeof( idDeclMaterialType ); }
@@ -53,6 +63,16 @@ private:
 	idStr					description;
 	int						rgb[3];
 };
+
+/*
+===============================================================================
+
+	idDeclLipSync
+
+	The mouth shapes of one line of speech in Quake 4.
+
+===============================================================================
+*/
 
 class idDeclLipSync : public idDecl {
 public:
@@ -90,6 +110,16 @@ enum {
 	PBF_VIEWANGLES			= 2,
 	PBF_ROTATION			= 4
 };
+
+/*
+===============================================================================
+
+	idDeclPlayback
+
+	A recorded path of view positions and angles in Quake 4.
+
+===============================================================================
+*/
 
 class idDeclPlayback : public idDecl {
 public:

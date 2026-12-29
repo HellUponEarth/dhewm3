@@ -186,7 +186,7 @@ const char *idSIMDSoA::GetLevelName( int level ) {
 ====================
 SoA_Width
 
-	vector part [0, vecEnd) at the current level, the tail always in scalar code
+	Vector part [0, vecEnd) at the current level, the tail always in scalar code
 ====================
 */
 static int SoA_Width( int level ) {

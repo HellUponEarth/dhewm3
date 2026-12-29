@@ -49,7 +49,7 @@ static int Relief_FieldSize( int width, int height, int size ) {
 ====================
 Relief_Resample
 
-	box filtered (or, for smaller sources, bilinear) resampling of a wrapping image with 1 float per texel
+	Box filtered (or, for smaller sources, bilinear) resampling of a wrapping image with 1 float per texel
 ====================
 */
 static void Relief_Resample( const std::vector<float> &src, int width, int height, int n, std::vector<float> &out ) {
@@ -208,7 +208,7 @@ typedef std::complex<float> reliefComplex_t;
 ====================
 Relief_FFT2D
 
-	the result of the forward transform is transposed, the inverse one takes such a spectrum and turns it back
+	The result of the forward transform is transposed, the inverse one takes such a spectrum and turns it back
 ====================
 */
 static void Relief_FFT2D( std::vector<reliefComplex_t> &data, int n, bool inverse ) {
@@ -241,7 +241,7 @@ static double Relief_Wave( int i, int n ) {
 ====================
 Relief_Integrate
 
-	heights whose slopes fit gx, gy (height per cell) best in the least squares sense, by a Fourier transform
+	Heights whose slopes fit gx, gy (height per cell) best in the least squares sense, by a Fourier transform
 	staggered: the slopes are the differences to the next cell, which is what a solver that measures them again needs
 ====================
 */
@@ -569,7 +569,16 @@ typedef struct {
 	bool							flat;
 } reliefComponent_t;
 
-// open addressing hash of two 64 bit keys
+/*
+===============================================================================
+
+	idReliefTable
+
+	Open addressing hash of two 64 bit keys
+
+===============================================================================
+*/
+
 template< class T >
 class idReliefTable {
 public:
@@ -638,6 +647,16 @@ typedef struct {
 
 const int MAX_POLY = 12;
 const double CELL_EPSILON = 1e-3;		// texture coordinates are floats: this many cells are the same place
+
+/*
+===============================================================================
+
+	idReliefMesher
+
+	Turns one height field into triangles, as few as the wanted accuracy allows.
+
+===============================================================================
+*/
 
 class idReliefMesher {
 public:
@@ -737,7 +756,7 @@ static double Cross2( double ax, double ay, double bx, double by ) {
 ====================
 idReliefMesher::Weld
 
-	vertexes at the same place (dmap writes positions that are equal or a tiny rounding apart)
+	Vertexes at the same place (dmap writes positions that are equal or a tiny rounding apart)
 ====================
 */
 void idReliefMesher::Weld() {
@@ -797,7 +816,7 @@ static int UnionFind( std::vector<int> &parent, int i ) {
 ====================
 idReliefMesher::Connect
 
-	triangles, their mapping from texture space to space, the edges between them, and what belongs together
+	Triangles, their mapping from texture space to space, the edges between them, and what belongs together
 ====================
 */
 void idReliefMesher::Connect() {
@@ -957,7 +976,7 @@ void idReliefMesher::Connect() {
 ====================
 idReliefMesher::HeightRange
 
-	how deep each connected part may go, and what is seen of it from the camera
+	How deep each connected part may go, and what is seen of it from the camera
 	the heights that a part of a prop really uses out of its atlas
 ====================
 */
@@ -998,7 +1017,7 @@ void idReliefMesher::HeightRange( const reliefComponent_t &c, int &lowest, int &
 ====================
 idReliefMesher::Thickness
 
-	how far it is from a part of a prop through the model to its other side, where it is thinnest
+	How far it is from a part of a prop through the model to its other side, where it is thinnest
 ====================
 */
 double idReliefMesher::Thickness( const reliefComponent_t &c ) const {
@@ -1055,7 +1074,7 @@ double idReliefMesher::Thickness( const reliefComponent_t &c ) const {
 ====================
 TrianglesOverlap
 
-	do two triangles cover a common area when seen along the first one's normal? Shared edges don't count.
+	Do two triangles cover a common area when seen along the first one's normal? Shared edges don't count.
 ====================
 */
 static bool TrianglesOverlap( const rvec_t a[3], const rvec_t &normal, const rvec_t b[3] ) {
@@ -1087,7 +1106,7 @@ static bool TrianglesOverlap( const rvec_t a[3], const rvec_t &normal, const rve
 ====================
 idReliefMesher::GapBehind
 
-	the distance to the nearest surface that lies behind a part and faces the same way: the wall behind a poster, a
+	The distance to the nearest surface that lies behind a part and faces the same way: the wall behind a poster, a
 	notice board or a light strip. Relief deeper than that would come out behind the wall.
 ====================
 */
@@ -1129,7 +1148,7 @@ double idReliefMesher::GapBehind( const reliefComponent_t &c ) const {
 ====================
 idReliefMesher::AddContacts
 
-	where other brushes stand on a flat part, the relief must fade out like next to its outline: they end at the
+	Where other brushes stand on a flat part, the relief must fade out like next to its outline: they end at the
 	original plane, and with the wall sunk away one could look under a picture frame.
 ====================
 */
@@ -1344,7 +1363,7 @@ static uint64_t PointKey( const reliefPoint_t &p ) {
 ====================
 idReliefMesher::PointDepth
 
-	distance from the original surface at a network vertex of a flat chart
+	Distance from the original surface at a network vertex of a flat chart
 ====================
 */
 double idReliefMesher::PointDepth( const reliefPoint_t &p ) {
@@ -1466,7 +1485,7 @@ static void Barycentric( const reliefTri_t &t, double u, double v, double w[3] )
 ====================
 idReliefMesher::PointVertex
 
-	a network vertex inside a flat chart
+	A network vertex inside a flat chart
 ====================
 */
 uint32_t idReliefMesher::PointVertex( const reliefPoint_t &p ) {
@@ -1626,7 +1645,7 @@ uint32_t idReliefMesher::PolyVertex( const reliefPoint_t p[3], const reliefTri_t
 ====================
 idReliefMesher::Clip
 
-	the part of a network triangle inside a surface triangle, counter clockwise in texture space
+	The part of a network triangle inside a surface triangle, counter clockwise in texture space
 ====================
 */
 int idReliefMesher::Clip( const reliefPoint_t p[3], const reliefTri_t &t, reliefPolyVert_t *poly ) const {
@@ -1700,7 +1719,7 @@ int idReliefMesher::Clip( const reliefPoint_t p[3], const reliefTri_t &t, relief
 ====================
 EdgeDistance
 
-	in cells, positive on the triangle's side
+	In cells, positive on the triangle's side
 ====================
 */
 static double EdgeDistance( const reliefTri_t &t, int k, double u, double v ) {
@@ -1854,7 +1873,7 @@ static bool Overlap( const double a[3][2], double signA, const double b[3][2], d
 ====================
 idReliefMesher::Recurse_r
 
-	the network triangle with the hypotenuse a b and the right angle at c, counter clockwise
+	The network triangle with the hypotenuse a b and the right angle at c, counter clockwise
 ====================
 */
 void idReliefMesher::Recurse_r( const reliefPoint_t &a, const reliefPoint_t &b, const reliefPoint_t &c, int level,

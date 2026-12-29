@@ -16,13 +16,22 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 #include "Entity.h"
 
-// Severed heads whose eyes follow the player.
-//
-// Many heads of the game have eyes that turn towards a joint in front of them ( deform eyeball ); the AI moves that joint
-// while they live. This moves it for heads that came off, slowly at first and in small jerks like real eyes, for as long as
-// the player is near and in sight. When the player goes, the eyes stay where they looked last.
-//
-// Nothing is saved: it looks for severed heads a few times per second, so a loaded game has them again by itself.
+/*
+===============================================================================
+
+	idWatchers
+
+	Severed heads whose eyes follow the player.
+
+	Many heads of the game have eyes that turn towards a joint in front of them ( deform eyeball ); the AI moves that joint
+	while they live. This moves it for heads that came off, slowly at first and in small jerks like real eyes, for as long as
+	the player is near and in sight. When the player goes, the eyes stay where they looked last.
+
+	Nothing is saved: it looks for severed heads a few times per second, so a loaded game has them again by itself.
+
+===============================================================================
+*/
+
 class idWatchers {
 public:
 	void				Clear( void );

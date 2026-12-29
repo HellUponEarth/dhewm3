@@ -328,7 +328,7 @@ std::shared_ptr<md5GpuMesh_t> R_MD5_GpuMesh( const deformInfo_t *deform, const i
 ====================
 R_AddJointBox
 
-	the box of a joint's weights in the space of the model
+	The box of a joint's weights in the space of the model
 ====================
 */
 static inline void R_AddJointBox( idBounds &bounds, const md5GpuMesh_t::jointBox_t &box, const idJointMat *joints, const float scale ) {
@@ -348,7 +348,7 @@ static inline void R_AddJointBox( idBounds &bounds, const md5GpuMesh_t::jointBox
 ====================
 R_JointBoxBounds
 
-	all boxes of a group. The callers leave room for rounding
+	All boxes of a group. The callers leave room for rounding
 ====================
 */
 static void R_JointBoxBounds( idBounds &bounds, const md5GpuMesh_t::jointBox_t *boxes, uint32_t numBoxes, const idJointMat *joints, const float scale ) {
@@ -767,7 +767,7 @@ void R_MD5_PoseOnCpu( const srfTriangles_t *constTri ) {
 ====================
 R_MD5_PosedVertex
 
-	one vertex of the pose, for overlays
+	One vertex of the pose, for overlays
 ====================
 */
 idVec3 R_MD5_PosedVertex( const srfTriangles_t *tri, int vertexNum ) {

@@ -117,6 +117,16 @@ struct gpuFxTest_t {
 	int				burnStart;		// com_frameTime the burn was lit
 };
 
+/*
+===============================================================================
+
+	idStudioGpuFx
+
+	The page that tunes the renderer's embers and sparks, see the top of this file.
+
+===============================================================================
+*/
+
 class idStudioGpuFx {
 public:
 	bool			snapshotTaken;
@@ -198,7 +208,7 @@ static void TakeSnapshot( void ) {
 ====================
 RevertToSnapshot
 
-	only cvars that differ are set, so a revert with nothing to
+	Only cvars that differ are set, so a revert with nothing to
 	undo doesn't mark the config as modified
 ====================
 */
@@ -237,7 +247,7 @@ static int UnkeptChanges( void ) {
 ====================
 DiscardUnkept
 
-	leaving Studio: trial values go back to the kept ones, and the next visit to the page starts afresh
+	Leaving Studio: trial values go back to the kept ones, and the next visit to the page starts afresh
 ====================
 */
 static int DiscardUnkept( void ) {
@@ -296,7 +306,7 @@ static void ExportCfg( void ) {
 ====================
 DrawCvar
 
-	one control; returns false when the cvar doesn't exist (the control is then hidden)
+	One control; returns false when the cvar doesn't exist (the control is then hidden)
 ====================
 */
 static bool DrawCvar( const gpuFxCvar_t &c ) {
@@ -400,7 +410,7 @@ static void FreeTests( void ) {
 ====================
 BuildLists
 
-	names only for the monsters (parsing every entityDef would precache their media); the particle decls
+	Names only for the monsters (parsing every entityDef would precache their media); the particle decls
 	are parsed to find the stages the renderer turns into GPU sparks (cycles 0, standard path, a spark material)
 ====================
 */
@@ -546,7 +556,7 @@ static void PlaceSparkEmitter( const char *particle ) {
 ====================
 UpdateTests
 
-	keeps the test monster burning: it is lit again once its embers have died out
+	Keeps the test monster burning: it is lit again once its embers have died out
 ====================
 */
 static void UpdateTests( void ) {

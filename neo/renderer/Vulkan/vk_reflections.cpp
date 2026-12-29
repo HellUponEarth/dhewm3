@@ -295,7 +295,7 @@ static void VK_Refl_FillApply( nvrhi::BindingSetDesc &d, int ) {
 ====================
 VK_Refl_Set
 
-	a pass's set for this frame's resources, made again only when one of them changed
+	A pass's set for this frame's resources, made again only when one of them changed
 ====================
 */
 static nvrhi::IBindingSet *VK_Refl_Set( int index, int variant ) {
@@ -516,7 +516,7 @@ static int VK_Refl_Slot( const int cell[3] ) {
 ====================
 VK_Refl_ScheduleProbes
 
-	the grid around the camera and the probe to capture this frame (-1: none)
+	The grid around the camera and the probe to capture this frame (-1: none)
 ====================
 */
 static int VK_Refl_ScheduleProbes( const idVec3 &viewOrigin, float spacing, int origin[3], int captureCell[3] ) {
@@ -788,7 +788,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 ====================
 VK_Reflections_ProbeItems
 
-	rays that leave the collected surroundings fall back to the probes
+	Rays that leave the collected surroundings fall back to the probes
 ====================
 */
 bool VK_Reflections_ProbeItems( nvrhi::BindingSetDesc &d ) {

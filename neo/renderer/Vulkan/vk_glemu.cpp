@@ -206,7 +206,7 @@ static int VK_AllocSlot( void ) {
 ====================
 VK_ReleaseSlot
 
-	the descriptor may still be read by frames in flight
+	The descriptor may still be read by frames in flight
 ====================
 */
 static void VK_ReleaseSlot( int slot, uint64_t usedSerial ) {
@@ -227,7 +227,7 @@ static void VK_ReleaseSlot( int slot, uint64_t usedSerial ) {
 ====================
 VK_ReleaseTexture
 
-	shaders reach these textures through the bindless table, and NVRHI does not know
+	Shaders reach these textures through the bindless table, and NVRHI does not know
 	which entries of a table a command list reads. It freed the memory of a replaced texture at once, although frames in
 	flight still sampled it, or even the frame being recorded: a security camera that sees its own monitor draws it with
 	the placeholder of "textures/dynamic/camera1", then the capture of that view gives the image its real size. The graphics
@@ -423,7 +423,7 @@ static bool VK_DefineTexture( vkTexObj_t *obj, GLenum target, const vkFormatInfo
 ====================
 VK_GLEmu_TextureSlot
 
-	the slot the material pass's MIP feedback is indexed by
+	The slot the material pass's MIP feedback is indexed by
 	(ImageStreaming.cpp). Unlike VK_GetTexture() it doesn't write the descriptor or mark the slot used.
 ====================
 */
@@ -478,7 +478,7 @@ static int VK_AlignUp( int v, int a ) {
 ====================
 VK_ConvertPixels
 
-	converts client pixels of glTexImage / glTexSubImage to tightly packed RGBA8
+	Converts client pixels of glTexImage / glTexSubImage to tightly packed RGBA8
 ====================
 */
 static void VK_ConvertPixels( byte *out, const void *pixels, int w, int h, int d, GLenum format, GLenum type ) {
@@ -562,7 +562,7 @@ static void VK_ConvertPixels( byte *out, const void *pixels, int w, int h, int d
 ====================
 VK_WriteRegion
 
-	writes tightly packed data (RGBA8 or BC blocks) into a region of one subresource
+	Writes tightly packed data (RGBA8 or BC blocks) into a region of one subresource
 ====================
 */
 static void VK_WriteRegion( vkTexObj_t *obj, int face, int level, int x, int y, int z, int w, int h, int d,
@@ -645,7 +645,7 @@ static void VK_UpdateDescriptor( vkTexObj_t *obj ) {
 ====================
 VK_GLEmu_SlotTexture
 
-	valid for a slot VK_GetTexture() returned in this frame
+	Valid for a slot VK_GetTexture() returned in this frame
 ====================
 */
 nvrhi::ITexture *VK_GLEmu_SlotTexture( int slot ) {
@@ -991,7 +991,7 @@ static void VK_Compress_Shutdown( void ) {
 ====================
 VK_Compress_Format
 
-	the format an uncompressed upload with this compressed internal format is encoded to
+	The format an uncompressed upload with this compressed internal format is encoded to
 ====================
 */
 static bool VK_Compress_Format( GLint internalFormat, vkFormatInfo_t &fmt ) {
@@ -1010,7 +1010,7 @@ static bool VK_Compress_Format( GLint internalFormat, vkFormatInfo_t &fmt ) {
 ====================
 VK_Compress_Write
 
-	encodes one level of RGBA8 pixels into the compressed texture (face of a cube, or 0)
+	Encodes one level of RGBA8 pixels into the compressed texture (face of a cube, or 0)
 ====================
 */
 static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int h, const byte *rgba ) {
@@ -1083,7 +1083,7 @@ static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int 
 ====================
 VK_AverageOfPixels
 
-	what a picture looks like from afar, for the light a screen gives (GlassReflections.cpp). A few
+	What a picture looks like from afar, for the light a screen gives (GlassReflections.cpp). A few
 	hundred samples of the largest level, so it costs nothing worth measuring.
 ====================
 */
@@ -1279,7 +1279,7 @@ static void APIENTRY vkGL_TexSubImage2D( GLenum target, GLint level, GLint xoffs
 ====================
 VK_CopyFromScreen
 
-	copies from the window framebuffer (the engine never reads other framebuffers through GL)
+	Copies from the window framebuffer (the engine never reads other framebuffers through GL)
 ====================
 */
 static void VK_CopyFromScreen( vkTexObj_t *obj, int face, int level, int xoffset, int yoffset, int x, int y, int w, int h ) {

@@ -26,6 +26,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // whichever half their ends are on ( Divide ). One that lies still costs a look at its ends per frame.
 class idAnimatedEntity;
 
+/*
+===============================================================================
+
+	idSinews
+
+	The strands of one cut. They are gone when the last one has snapped and shrunk.
+
+===============================================================================
+*/
+
 class idSinews : public idEntity {
 public:
 	CLASS_PROTOTYPE( idSinews );

@@ -176,6 +176,16 @@ void VK_FlushMessages( void ) {
 	flushing = false;
 }
 
+/*
+===============================================================================
+
+	idVkMessageCallback
+
+	Passes the messages of the graphics library on to the console.
+
+===============================================================================
+*/
+
 class idVkMessageCallback : public nvrhi::IMessageCallback {
 public:
 	void message( nvrhi::MessageSeverity severity, const char *messageText ) override {
@@ -497,7 +507,7 @@ typedef vk::StructureChain<vk::PhysicalDeviceFeatures2,
 ====================
 VK_FindAsyncComputeFamily
 
-	returns NULL if the device qualifies, otherwise why not
+	Returns NULL if the device qualifies, otherwise why not
 	a family that has compute but not graphics: work submitted there overlaps the graphics queue
 ====================
 */
@@ -1236,7 +1246,7 @@ vkFrame_t &VK_CurrentFrame( void ) {
 ====================
 VK_Checkpoint
 
-	a lost device (GPU hang, driver timeout) used to leave the engine
+	A lost device (GPU hang, driver timeout) used to leave the engine
 	waiting on a frame's fence forever with nothing in the log. The frame wait now polls; after 10 s it waits for
 	the device to go idle, which reports a lost device, and quits with an error that says so.
 ====================
@@ -1336,7 +1346,7 @@ void VK_DeviceLost( const char *where ) {
 ====================
 R_Stats_VideoMemory
 
-	also used to keep the textures inside the card's memory (ImageStreaming.cpp)
+	Also used to keep the textures inside the card's memory (ImageStreaming.cpp)
 ====================
 */
 bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) {
@@ -1370,7 +1380,7 @@ bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) {
 ====================
 VK_NoteMemoryUse
 
-	once per second: how much graphics memory the game uses and how much Windows lets it use right now
+	Once per second: how much graphics memory the game uses and how much Windows lets it use right now
 ====================
 */
 static void VK_NoteMemoryUse( void ) {

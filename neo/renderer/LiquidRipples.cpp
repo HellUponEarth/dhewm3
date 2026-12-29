@@ -474,7 +474,7 @@ void R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount ) {
 ====================
 R_LiquidRipples_GetMapping
 
-	the mapping for remaster_liquid.frag
+	The mapping for remaster_liquid.frag
 ====================
 */
 void R_LiquidRipples_GetMapping( float out[4] ) {

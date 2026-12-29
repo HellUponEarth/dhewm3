@@ -422,7 +422,7 @@ idStudioScene::Sync
 ====================
 idStudioScene::Sync
 
-	returns the dirty entities left once deadlineMs has passed
+	Returns the dirty entities left once deadlineMs has passed
 ====================
 */
 int idStudioScene::Sync( idStudioDoc &doc, const idStrList &hiddenLayers, int deadlineMs ) {

@@ -122,7 +122,7 @@ static streamIORequest_t *StreamIO_Find( int handle ) {
 ====================
 StreamIO_DoRead
 
-	any thread, without the lock: only the thread that set STREAMIO_READING touches the request
+	Any thread, without the lock: only the thread that set STREAMIO_READING touches the request
 ====================
 */
 static bool StreamIO_DoRead( const streamIORequest_t &r, double &msec ) {

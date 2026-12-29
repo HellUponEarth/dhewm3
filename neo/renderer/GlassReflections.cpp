@@ -184,7 +184,7 @@ int R_GlassReflectStage( const idMaterial *material ) {
 ====================
 R_IsReflectiveGlass
 
-	a drawn surface that gets a traced reflection
+	A drawn surface that gets a traced reflection
 ====================
 */
 bool R_IsReflectiveGlass( const drawSurf_t *surf ) {
@@ -326,7 +326,7 @@ void R_NoteScreenGlow( const idUserInterface *gui ) {
 ====================
 R_ScreenGlow
 
-	the colour of an entity's gui surface; false = dark or not known
+	The colour of an entity's gui surface; false = dark or not known
 ====================
 */
 static bool R_ScreenGlow( const renderEntity_t &parms, const idMaterial *shader, idVec3 &color ) {
@@ -389,7 +389,7 @@ static bool R_ViewHasGlass( const viewDef_t *view ) {
 ====================
 R_AddReflectionEntity
 
-	off screen, or on screen with some of its surfaces culled
+	Off screen, or on screen with some of its surfaces culled
 	+ for whom the entity is collected
 ====================
 */

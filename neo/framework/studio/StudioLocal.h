@@ -51,6 +51,17 @@ struct studioBrushSide_t {
 	idStr					material;
 };
 
+/*
+===============================================================================
+
+	idStudioBrush
+
+	One brush as the editor keeps it: planes and texture vectors, with the windings made from
+	them.
+
+===============================================================================
+*/
+
 class idStudioBrush {
 public:
 	idList<studioBrushSide_t>	sides;
@@ -356,6 +367,17 @@ enum studioPaintChannel_t {
 	PAINT_CHANNEL_COUNT
 };
 
+/*
+===============================================================================
+
+	idStudioPaint
+
+	The painted layers of a level: the volume that is being painted and whether it has to be
+	saved.
+
+===============================================================================
+*/
+
 class idStudioPaint {
 public:
 	blendPaintVolume_t			vol;
@@ -405,6 +427,16 @@ private:
 */
 
 class idMaterial;
+
+/*
+===============================================================================
+
+	idStudioPreview
+
+	A small render world that shows one model or material in a window of the editor.
+
+===============================================================================
+*/
 
 class idStudioPreview {
 public:

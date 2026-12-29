@@ -29,6 +29,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // A def opts out with "wound_react" "0" or "crawl" "0". The file is the same in game and d3xp.
 class idAI;
 
+/*
+===============================================================================
+
+	idWoundReact
+
+	The wounds that living monsters react to, see above.
+
+===============================================================================
+*/
+
 class idWoundReact {
 public:
 						idWoundReact( void );

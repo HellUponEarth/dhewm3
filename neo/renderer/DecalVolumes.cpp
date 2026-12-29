@@ -400,7 +400,7 @@ bool idDecalVolumes::BeginDecal( const idFixedWinding &winding, const idVec3 &or
 ====================
 idDecalVolumes::MakeVolume
 
-	the decal from BeginDecal() in the space of an entity
+	The decal from BeginDecal() in the space of an entity
 ====================
 */
 void idDecalVolumes::MakeVolume( const idVec3 &origin, const idMat3 &axis, decalVolume_t &volume, decalBox_t &box ) const {
@@ -465,7 +465,7 @@ void idDecalVolumes::AddToEntity( const idRenderEntityLocal *def ) {
 ====================
 R_JoinRows
 
-	a * b, both rows of 3x4 matrices
+	A * b, both rows of 3x4 matrices
 ====================
 */
 static void R_JoinRows( const float a[12], const float b[12], float out[12] ) {
@@ -480,7 +480,7 @@ static void R_JoinRows( const float a[12], const float b[12], float out[12] ) {
 ====================
 R_RestToPose
 
-	from the rest pose to where a joint has its vertexes now: pose * inverse( rest )
+	From the rest pose to where a joint has its vertexes now: pose * inverse( rest )
 ====================
 */
 static void R_RestToPose( const idJointMat &joint, const float rest[12], float out[12] ) {

@@ -179,7 +179,7 @@ void idTearManager::SetLooks( idModelCarver *carver ) {
 ====================
 idTearManager::ShapeWound
 
-	hole is as deep, wide and torn as that of any weapon before
+	Hole is as deep, wide and torn as that of any weapon before
 ====================
 */
 void idTearManager::ShapeWound( const idEntity *ent, carveHole_t &hole, int kind ) {
@@ -447,7 +447,7 @@ void idTearManager::TrimNeck( idAnimatedEntity *head ) {
 ====================
 Turn
 
-	right handed: v * matrix
+	Right handed: v * matrix
 ====================
 */
 static idMat3 Turn( const idVec3 &axis, float angle ) {
@@ -484,7 +484,7 @@ void idTearManager::HurtJaw( idAnimatedEntity *ent, const tearHit_t &hit, float 
 ====================
 idTearManager::LooseJaw
 
-	tilt 0 = only when it was loose before: after a savegame, or on a part of a body that has one.
+	Tilt 0 = only when it was loose before: after a savegame, or on a part of a body that has one.
 ====================
 */
 bool idTearManager::LooseJaw( idAnimatedEntity *ent, float tilt ) {

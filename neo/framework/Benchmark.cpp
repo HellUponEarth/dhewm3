@@ -457,7 +457,7 @@ static void GoToView( const benchmarkView_t &view ) {
 ====================
 ShowsView
 
-	cutscenes and scripted cameras show something else than the player's view
+	Cutscenes and scripted cameras show something else than the player's view
 ====================
 */
 static bool ShowsView( const benchmarkView_t &view ) {

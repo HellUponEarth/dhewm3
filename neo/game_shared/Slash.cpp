@@ -70,7 +70,7 @@ static const float	FLESH_SAG		= 0.32f;	// radians a flap hangs down by its weigh
 ====================
 TurnMatrix
 
-	turns a point to the right around the axis: p * mat
+	Turns a point to the right around the axis: p * mat
 ====================
 */
 static idMat3 TurnMatrix( const idVec3 &axis, float angle ) {
@@ -183,7 +183,7 @@ void idTearManager::SetFlaps( idAnimatedEntity *ent ) {
 ====================
 idTearManager::SaveFlaps
 
-	the angles are only worth a line in the spawnArgs when nothing moves any more
+	The angles are only worth a line in the spawnArgs when nothing moves any more
 ====================
 */
 void idTearManager::SaveFlaps( idAnimatedEntity *ent ) {
@@ -497,7 +497,7 @@ bool idTearManager::KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle
 ====================
 idTearManager::KillOpened
 
-	the same for a head model of its own, and wherever the blade ended up: an arm in the way saves nobody
+	The same for a head model of its own, and wherever the blade ended up: an arm in the way saves nobody
 ====================
 */
 void idTearManager::KillOpened( idAnimatedEntity *ent, const idVec3 &dir, jointHandle_t joint ) {

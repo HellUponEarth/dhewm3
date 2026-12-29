@@ -58,7 +58,16 @@ typedef struct {
 	float		velocity[4];
 } vkGasBody_t;
 
-// triangles that hold gas, in their model's space, sorted into 32 unit cells. Never changes once built.
+/*
+===============================================================================
+
+	idVkGasMesh
+
+	Triangles that hold gas, in their model's space, sorted into 32 unit cells. Never changes once built.
+
+===============================================================================
+*/
+
 class idVkGasMesh {
 public:
 	static const int											CELL = 32;

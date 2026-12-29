@@ -97,6 +97,16 @@ typedef struct fluidStats_s {
 	float					msec;				// of a step, on its own threads
 } fluidStats_t;
 
+/*
+===============================================================================
+
+	idFluidService
+
+	What a game library sees of the 3D blood. The implementation is in FluidService.cpp.
+
+===============================================================================
+*/
+
 class idFluidService {
 public:
 	virtual					~idFluidService( void ) {}

@@ -66,7 +66,7 @@ idGoreManager	goreManager;
 ====================
 GoreDecalMaterial
 
-	lit and wet; older gore packs only have the unlit ones
+	Lit and wet; older gore packs only have the unlit ones
 ====================
 */
 static const idMaterial *GoreDecalMaterial( const char *name, bloodKind_t kind ) {
@@ -81,7 +81,7 @@ static const idMaterial *GoreDecalMaterial( const char *name, bloodKind_t kind )
 ====================
 MaxDecals
 
-	decals projected per frame: each one costs CPU time
+	Decals projected per frame: each one costs CPU time
 ====================
 */
 static int MaxDecals( void ) {
@@ -92,7 +92,7 @@ static int MaxDecals( void ) {
 ====================
 GoreGravityDir
 
-	direction of gravity (maps can change it)
+	Direction of gravity (maps can change it)
 ====================
 */
 static idVec3 GoreGravityDir( void ) {
@@ -561,7 +561,7 @@ static void SkinStain( idEntity *ent, const idMaterial *material, const idVec3 &
 ====================
 SkinTrace
 
-	where a line meets the skin of an animated model
+	Where a line meets the skin of an animated model
 ====================
 */
 static bool SkinTrace( idEntity *ent, const idVec3 &from, const idVec3 &to, modelTrace_t &tr ) {

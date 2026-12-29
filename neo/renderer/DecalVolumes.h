@@ -124,6 +124,16 @@ typedef struct {
 	int					decalId;
 } decalRequest_t;
 
+/*
+===============================================================================
+
+	idDecalVolumes
+
+	All decal boxes of a level.
+
+===============================================================================
+*/
+
 class idDecalVolumes {
 public:
 						idDecalVolumes();

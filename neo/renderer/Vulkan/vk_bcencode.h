@@ -153,7 +153,7 @@ inline void EncodeAlpha( const float alphas[16], uint32_t out[2] ) {
 ====================
 EncodeLevel
 
-	a whole level: rgba (w * h * 4 bytes) into BC1 (8 bytes per block) or BC3 (16 bytes per block) blocks
+	A whole level: rgba (w * h * 4 bytes) into BC1 (8 bytes per block) or BC3 (16 bytes per block) blocks
 ====================
 */
 inline void EncodeLevel( const uint8_t *rgba, int w, int h, bool bc3, uint8_t *blocks ) {
@@ -193,7 +193,7 @@ inline void EncodeLevel( const uint8_t *rgba, int w, int h, bool bc3, uint8_t *b
 ====================
 ColorIndices
 
-	palette indices (2 bits per texel) and the summed squared error for the endpoints c0 > c1 (565)
+	Palette indices (2 bits per texel) and the summed squared error for the endpoints c0 > c1 (565)
 ====================
 */
 inline float ColorIndices( const float texels[16][3], uint32_t c0, uint32_t c1, uint32_t &indices ) {
@@ -299,7 +299,7 @@ inline void EncodeColorRefined( const float texels[16][3], uint32_t out[2] ) {
 ====================
 EncodeRowsRefined
 
-	block rows [rowBegin, rowEnd) of a level, with the refined color encoder (the image cache splits a level's
+	Block rows [rowBegin, rowEnd) of a level, with the refined color encoder (the image cache splits a level's
 	rows over worker threads)
 ====================
 */

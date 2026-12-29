@@ -34,6 +34,16 @@ typedef enum {
 	BLOOD_NONE			// flying heads: they only explode, without blood, wounds or pieces
 } bloodKind_t;
 
+/*
+===============================================================================
+
+	idGoreManager
+
+	What a hit does in blood: pours, sprays, stains and streaks.
+
+===============================================================================
+*/
+
 class idGoreManager {
 public:
 						idGoreManager( void );

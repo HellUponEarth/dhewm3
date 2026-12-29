@@ -56,7 +56,16 @@ static const idMaterial *WhiteMaterial( void ) {
 	return declManager->FindMaterial( "_white" );
 }
 
-// a batch of coloured triangles in 640x480 virtual coordinates
+/*
+===============================================================================
+
+	idHudTris
+
+	A batch of coloured triangles in 640x480 virtual coordinates
+
+===============================================================================
+*/
+
 class idHudTris {
 public:
 	// gui surfaces take their colour only from SetColor
@@ -134,7 +143,7 @@ static idHudTris hudTris;
 ====================
 PixelScale
 
-	screen pixels per 640x480 virtual unit
+	Screen pixels per 640x480 virtual unit
 ====================
 */
 static void PixelScale( float &pxW, float &pxH ) {
@@ -167,7 +176,7 @@ static idUserInterface *OverlayGui( void ) {
 ====================
 DrawTextCentered
 
-	text in the console font, centered on x; returns the height used
+	Text in the console font, centered on x; returns the height used
 ====================
 */
 static float DrawTextCentered( float x, float y, const char *text, const idVec4 &color, float scale ) {
@@ -450,7 +459,7 @@ void idRemasterHud::ZoomMap( float factor ) {
 ====================
 BuildMap
 
-	floor polygons and their outline (walls and ledges) from the player sized AAS of the level
+	Floor polygons and their outline (walls and ledges) from the player sized AAS of the level
 ====================
 */
 static void BuildMap( void ) {
@@ -530,7 +539,7 @@ static void BuildMap( void ) {
 ====================
 EntityPoint
 
-	a point where something can be found: the centre of its bounds (triggers sit at the world origin
+	A point where something can be found: the centre of its bounds (triggers sit at the world origin
 	with their brush somewhere else)
 ====================
 */
@@ -551,7 +560,7 @@ static bool EntityPoint( idEntity *ent, idVec3 &point ) {
 ====================
 FindTriggerPoint
 
-	what the player has to reach to trigger target: entities that target it, up to three steps back
+	What the player has to reach to trigger target: entities that target it, up to three steps back
 	(trigger -> relay -> objective complete). Prefers triggers and the places with real bounds.
 ====================
 */

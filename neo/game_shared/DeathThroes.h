@@ -14,19 +14,28 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #ifndef __GAME_DEATHTHROES_H__
 #define __GAME_DEATHTHROES_H__
 
-// Slow deaths, and bodies that are not as dead as they look.
-//
-// - An enemy that is killed can take a few seconds to die on the floor: hands and feet twitch, the chest still heaves,
-//   and some reach for the player who stands close by. g_slowDeath, g_slowDeathTime
-// - Rarely a body has one spasm as the player walks past, and lies as it did before. g_corpseTwitch
-// - About once per hour of play a body near the player jerks up at them with a scream, does no harm, and drops dead
-//   again. g_corpseScare
-//
-// All of it pushes the bodies of the ragdoll, on top of its normal physics, so it needs no animations. Nothing of it is
-// saved: a loaded game has bodies that lie still. The time to the next scare is in a cvar, not in the savegame, so that
-// loading again doesn't bring the same scare back. Single player only.
-//
-// Everything runs from idGameLocal::RunFrame. The file is the same in game and d3xp.
+/*
+===============================================================================
+
+	idDeathThroes
+
+	Slow deaths, and bodies that are not as dead as they look.
+
+	- An enemy that is killed can take a few seconds to die on the floor: hands and feet twitch, the chest still heaves,
+	  and some reach for the player who stands close by. g_slowDeath, g_slowDeathTime
+	- Rarely a body has one spasm as the player walks past, and lies as it did before. g_corpseTwitch
+	- About once per hour of play a body near the player jerks up at them with a scream, does no harm, and drops dead
+	  again. g_corpseScare
+
+	All of it pushes the bodies of the ragdoll, on top of its normal physics, so it needs no animations. Nothing of it is
+	saved: a loaded game has bodies that lie still. The time to the next scare is in a cvar, not in the savegame, so that
+	loading again doesn't bring the same scare back. Single player only.
+
+	Everything runs from idGameLocal::RunFrame. The file is the same in game and d3xp.
+
+===============================================================================
+*/
+
 class idDeathThroes {
 public:
 						idDeathThroes( void ) : nextLook( 0 ), playedMsec( 0 ), directed( false ) {}

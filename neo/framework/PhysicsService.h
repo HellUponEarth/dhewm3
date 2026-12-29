@@ -231,6 +231,17 @@ typedef struct physWheelState_s {
 	const idMaterial *		groundMaterial;		// NULL in the air
 } physWheelState_t;
 
+/*
+===============================================================================
+
+	idPhysicsService
+
+	What a game library sees of the rigid body world. The implementation is in
+	JoltPhysics.cpp.
+
+===============================================================================
+*/
+
 class idPhysicsService {
 public:
 	virtual					~idPhysicsService( void ) {}

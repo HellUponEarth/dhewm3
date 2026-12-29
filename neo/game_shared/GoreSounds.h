@@ -40,6 +40,16 @@ typedef enum {
 	GORE_NUM_SOUNDS
 } goreSound_t;
 
+/*
+===============================================================================
+
+	idGoreSounds
+
+	Picks and plays the sounds, and keeps them from piling up.
+
+===============================================================================
+*/
+
 class idGoreSounds {
 public:
 						idGoreSounds( void );

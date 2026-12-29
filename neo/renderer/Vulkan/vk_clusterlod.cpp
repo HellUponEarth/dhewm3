@@ -81,7 +81,7 @@ static vkClusterThread_s vkcThread;
 ====================
 VK_ClusterLod_LockBorders
 
-	vertexes on an open edge of the mesh: another surface may continue there, and it knows nothing of this one's levels
+	Vertexes on an open edge of the mesh: another surface may continue there, and it knows nothing of this one's levels
 ====================
 */
 static void VK_ClusterLod_LockBorders( const vkClusterJob_t &job, size_t numVerts, std::vector<unsigned char> &locks ) {
@@ -113,7 +113,7 @@ static void VK_ClusterLod_LockBorders( const vkClusterJob_t &job, size_t numVert
 ====================
 VK_ClusterLod_Build
 
-	must not use common, idStr or the frame memory: it runs on the thread
+	Must not use common, idStr or the frame memory: it runs on the thread
 ====================
 */
 static void VK_ClusterLod_Build( vkClusterJob_t &job ) {
@@ -316,7 +316,7 @@ void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, 
 ====================
 VK_ClusterLod_Cancel
 
-	the mesh was freed (a level change frees them all): don't spend time on it. One already being worked on is thrown away
+	The mesh was freed (a level change frees them all): don't spend time on it. One already being worked on is thrown away
 	by VK_Scene_SetClusterLod.
 ====================
 */
@@ -374,7 +374,7 @@ void VK_ClusterLod_Collect( void ) {
 ====================
 VK_ClusterLod_ViewScale
 
-	pixels one unit covers at distance 1, over the pixels an error may cover
+	Pixels one unit covers at distance 1, over the pixels an error may cover
 ====================
 */
 float VK_ClusterLod_ViewScale( const viewDef_t *view, int renderWidth ) {

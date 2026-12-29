@@ -620,7 +620,7 @@ void idBloodTracks::Splash( const idVec3 &origin, float amount, bloodKind_t kind
 ====================
 idBloodTracks::DrawSplash
 
-	from a splash in the space of its joint to the model as it is posed now
+	From a splash in the space of its joint to the model as it is posed now
 ====================
 */
 void idBloodTracks::DrawSplash( const splash_t &splash, const renderEntity_t *re ) const {

@@ -491,7 +491,7 @@ bool idOrgan::Wound( idVec3 &wound ) {
 ====================
 idOrgan::Collide
 
-	with one slide along what it hits, and less of it than a dry thing: it sticks
+	With one slide along what it hits, and less of it than a dry thing: it sticks
 ====================
 */
 void idOrgan::Collide( int point, const idVec3 &from ) {
@@ -657,7 +657,7 @@ void idOrgan::Simulate( bool held, const idVec3 &wound ) {
 ====================
 idOrgan::Beat
 
-	slower and weaker each time
+	Slower and weaker each time
 ====================
 */
 void idOrgan::Beat( void ) {

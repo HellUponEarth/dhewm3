@@ -393,7 +393,7 @@ static void ConvertPatch( idMapPatch *mp, studioPatch_t &p ) {
 ====================
 RenameLegacyKeys
 
-	the editor was called Forge before; maps and prefabs saved
+	The editor was called Forge before; maps and prefabs saved
 	then carry its layer and group keys under the old names
 ====================
 */
@@ -414,7 +414,7 @@ static void RenameLegacyKeys( idDict &dict ) {
 ====================
 Studio_ReadMapEntity
 
-	one map entity (key/values, brushes, patches) into document data; the uid is left alone
+	One map entity (key/values, brushes, patches) into document data; the uid is left alone
 ====================
 */
 void Studio_ReadMapEntity( idMapEntity *me, studioEntityData_t &d ) {
@@ -437,7 +437,7 @@ void Studio_ReadMapEntity( idMapEntity *me, studioEntityData_t &d ) {
 ====================
 Studio_BuildMapEntity
 
-	document data back to a map entity, for saving maps and prefabs
+	Document data back to a map entity, for saving maps and prefabs
 ====================
 */
 idMapEntity *Studio_BuildMapEntity( const studioEntityData_t &d ) {

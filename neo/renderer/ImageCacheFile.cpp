@@ -61,7 +61,7 @@ static const int NUM_KTX2_FORMATS = sizeof( ktx2Formats ) / sizeof( ktx2Formats[
 ====================
 Get32
 
-	the files are little endian, like every platform the Vulkan renderer runs on
+	The files are little endian, like every platform the Vulkan renderer runs on
 ====================
 */
 static unsigned int Get32( const byte *p ) {
@@ -227,7 +227,7 @@ static bool ReadDDSHeader( idFile *f, const byte *start, imageCacheFile_t &info 
 ====================
 FindValue
 
-	finds a value in the key/value block; values are strings that end with a 0
+	Finds a value in the key/value block; values are strings that end with a 0
 ====================
 */
 static const char *FindValue( const byte *data, int size, const char *key ) {
@@ -351,7 +351,7 @@ bool R_ImageCacheFile_ReadHeader( idFile *f, const char *name, imageCacheFile_t 
 ====================
 PieceOf
 
-	the one piece of the file that holds the levels from first down to 1x1
+	The one piece of the file that holds the levels from first down to 1x1
 ====================
 */
 static void PieceOf( const imageCacheFile_t &info, int first, int &offset, int &bytes ) {

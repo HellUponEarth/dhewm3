@@ -273,7 +273,7 @@ void Studio_PatchNaturalTexture( studioPatch_t &p, float unitsPerRepeat ) {
 ====================
 Studio_PatchFitTexture
 
-	the texture repeats exactly repeatS x repeatT times over the patch
+	The texture repeats exactly repeatS x repeatT times over the patch
 ====================
 */
 void Studio_PatchFitTexture( studioPatch_t &p, float repeatS, float repeatT ) {
@@ -294,7 +294,7 @@ void Studio_PatchFitTexture( studioPatch_t &p, float repeatS, float repeatT ) {
 ====================
 Studio_PatchInvert
 
-	shows the other side: mirrors the columns, which reverses every triangle
+	Shows the other side: mirrors the columns, which reverses every triangle
 ====================
 */
 void Studio_PatchInvert( studioPatch_t &p ) {

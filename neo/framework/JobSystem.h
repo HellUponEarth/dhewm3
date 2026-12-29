@@ -69,6 +69,16 @@ const int MAX_JOB_THREADS = 32;
 // slots are left for long lived engine threads (render thread, streaming thread) that call RegisterThread().
 const int MAX_JOB_THREAD_SLOTS = MAX_JOB_THREADS + 4;
 
+/*
+===============================================================================
+
+	idJobList
+
+	Jobs that are submitted and waited for together. Get one from idJobSystem::AllocJobList.
+
+===============================================================================
+*/
+
 class idJobList {
 public:
 	virtual					~idJobList( void ) {}
@@ -105,6 +115,16 @@ public:
 	// A list without jobs is a valid join node: it finishes as soon as its dependencies did.
 	virtual void			DependsOn( idJobList *other ) = 0;
 };
+
+/*
+===============================================================================
+
+	idJobSystem
+
+	The worker threads. Use the global jobSystem.
+
+===============================================================================
+*/
 
 class idJobSystem {
 public:

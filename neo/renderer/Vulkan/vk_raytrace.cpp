@@ -192,7 +192,7 @@ void VK_RT_FreeSlot( int slot ) {
 ====================
 VK_RT_ReplaceStaticBlas
 
-	the compacted copy takes the place of the structure it was made from,
+	The compacted copy takes the place of the structure it was made from,
 	unless the slot was freed (or freed and used again) while the size was on its way back from the GPU
 ====================
 */
@@ -211,7 +211,7 @@ bool VK_RT_ReplaceStaticBlas( int key, nvrhi::rt::IAccelStruct *from, nvrhi::rt:
 ====================
 VK_RT_DropStaticBlas
 
-	the slot's BLAS is built anew at its next use. Views of this frame that were set
+	The slot's BLAS is built anew at its next use. Views of this frame that were set
 	up already still point to the old one.
 ====================
 */
@@ -278,7 +278,7 @@ static uint32_t VK_RoundUpPow2( uint32_t v ) {
 ====================
 VK_DynamicBlas
 
-	a BLAS of the frame slot's pool big enough for this geometry (each one is used once per frame)
+	A BLAS of the frame slot's pool big enough for this geometry (each one is used once per frame)
 	one pool per power of two size. With a single list, a large body moving through
 	the positions left a BLAS of its size at each of them, and every change of order made new ones.
 ====================
@@ -359,7 +359,7 @@ static nvrhi::rt::IAccelStruct *VK_StaticBlas( int slot, const vkGpuGeometry_t &
 ====================
 VK_RefitBlas
 
-	this frame slot's BLAS of an animated entity surface, refit when the
+	This frame slot's BLAS of an animated entity surface, refit when the
 	topology is the one it was built with, else built anew. Another view of the same frame reuses it as is
 	(same pose). NULL when r_vkBlasRefit is off, so the caller uses the per frame pool.
 ====================
@@ -453,7 +453,7 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, co
 ====================
 VK_EvictRefitBlas
 
-	the BLASes of entities that left the view (or died and settled) for a few frames are dropped; NVRHI keeps
+	The BLASes of entities that left the view (or died and settled) for a few frames are dropped; NVRHI keeps
 	each alive until the command lists that use it have finished
 ====================
 */

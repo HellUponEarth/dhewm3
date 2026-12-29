@@ -328,7 +328,7 @@ bool idDeclEffect::ParseDomain( idLexer &src, fxDomain_t &dom ) {
 ====================
 idDeclEffect::ParseEnvelope
 
-	envelope <table> [count c,c,c] [offset o,o,o] [rate r]
+	Envelope <table> [count c,c,c] [offset o,o,o] [rate r]
 ====================
 */
 bool idDeclEffect::ParseEnvelope( idLexer &src, fxEnvelope_t &env ) {

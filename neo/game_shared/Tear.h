@@ -54,6 +54,16 @@ typedef enum {
 
 const int MAX_BLAST_POINTS = 16;
 
+/*
+===============================================================================
+
+	idTearManager
+
+	Adds up the damage of every body and decides what comes loose, comes off or falls in two.
+
+===============================================================================
+*/
+
 class idTearManager {
 public:
 	// a hit on a separate head model is passed on to the body, which must not get a second hole

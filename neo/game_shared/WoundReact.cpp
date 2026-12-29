@@ -104,7 +104,7 @@ static idVec3 Mix( const idVec3 &a, const idVec3 &b, float part ) {
 ====================
 Approach
 
-	moves value towards goal, at most by step
+	Moves value towards goal, at most by step
 ====================
 */
 static void Approach( float &value, float goal, float step ) {
@@ -131,7 +131,7 @@ idWoundReact::idWoundReact( void ) {
 ====================
 idWoundReact::FindJoint
 
-	the names id's animators used for the same joint
+	The names id's animators used for the same joint
 ====================
 */
 jointHandle_t idWoundReact::FindJoint( const idAnimator &animator, const char *side, const char *names ) {

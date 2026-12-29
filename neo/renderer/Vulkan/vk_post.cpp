@@ -321,7 +321,7 @@ static void VK_Post_Common( nvrhi::BindingSetDesc &d, int pushBytes ) {
 ====================
 VK_Post_PreDofImage
 
-	the input of the depth of field: motion blur's
+	The input of the depth of field: motion blur's
 	output, or the TAA output
 ====================
 */
@@ -333,7 +333,7 @@ static nvrhi::ITexture *VK_Post_PreDofImage( void ) {
 ====================
 VK_Post_Image
 
-	the input of the exposure, bloom, god ray and tone map passes: the depth of field's output, or the above
+	The input of the exposure, bloom, god ray and tone map passes: the depth of field's output, or the above
 ====================
 */
 static nvrhi::ITexture *VK_Post_Image( void ) {
@@ -344,7 +344,7 @@ static nvrhi::ITexture *VK_Post_Image( void ) {
 ====================
 VK_Post_SceneItems
 
-	what the depth of field and god ray passes read of the visibility buffer (post_scene.glsl)
+	What the depth of field and god ray passes read of the visibility buffer (post_scene.glsl)
 ====================
 */
 static void VK_Post_SceneItems( nvrhi::BindingSetDesc &d ) {
@@ -693,7 +693,7 @@ static void VK_Post_EnsureTargets( void ) {
 ====================
 VK_Post_EnsureEffectTargets
 
-	made when an effect is first turned on
+	Made when an effect is first turned on
 ====================
 */
 static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA ) {
@@ -716,7 +716,7 @@ static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA ) {
 ====================
 VK_Post_HalfParms
 
-	the half resolution area of the view and its share of a half resolution texture
+	The half resolution area of the view and its share of a half resolution texture
 ====================
 */
 static vkHalfParms_t VK_Post_HalfParms( void ) {
@@ -736,7 +736,7 @@ static vkHalfParms_t VK_Post_HalfParms( void ) {
 ====================
 VK_Post_FindShaftSources
 
-	the lights that throw god rays this view: the brightest ones whose origin is in the view frustum
+	The lights that throw god rays this view: the brightest ones whose origin is in the view frustum
 	(parallel lights: their origin is 100000 units along their direction, so the sun projects to its place)
 ====================
 */
@@ -823,7 +823,7 @@ static void VK_Post_FindShaftSources( const viewDef_t *view ) {
 ====================
 VK_Post_BloomLevel
 
-	size of a bloom mip level's texture, and the part of it this view uses
+	Size of a bloom mip level's texture, and the part of it this view uses
 ====================
 */
 static void VK_Post_BloomLevel( int level, int *texW, int *texH, int *usedW, int *usedH ) {
@@ -891,7 +891,7 @@ void VK_Post_SceneRect( int rect[4] ) {
 ====================
 VK_Post_LevelTint
 
-	brightness neutral: it moves the hue of the shadows, not how dark they are
+	Brightness neutral: it moves the hue of the shadows, not how dark they are
 ====================
 */
 static void VK_Post_LevelTint( const idStr &map, float tint[3] ) {

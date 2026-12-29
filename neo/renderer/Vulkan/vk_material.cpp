@@ -645,7 +645,7 @@ static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
 ====================
 VK_DecalRound
 
-	the decal pass runs in up to two rounds (it was one). First the decals
+	The decal pass runs in up to two rounds (it was one). First the decals
 	that are stacked in order (bullet holes, scorch marks, the level's decals), then the wet ones, whose blending
 	gives the same result in any order: sums of color, normal, specular and roughness weighted by coverage, and
 	the largest coverage. The G-buffer update divides by the weights, so a pool made of many splats is one
@@ -929,7 +929,7 @@ nvrhi::ITexture *VK_Material_GBuffer( int index ) {
 ====================
 VK_Material_ViewDepth
 
-	inputs of the lighting passes
+	Inputs of the lighting passes
 ====================
 */
 nvrhi::ITexture *VK_Material_ViewDepth( void ) {

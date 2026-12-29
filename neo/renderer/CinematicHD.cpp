@@ -65,6 +65,17 @@ typedef struct {
 	int					frame;							// -1 = nothing in it
 } hdvPicture_t;
 
+/*
+===============================================================================
+
+	idCinematicHD
+
+	One remastered video. It answers like the original player, the frames come from the
+	decoder thread.
+
+===============================================================================
+*/
+
 class idCinematicHD : public idCinematic {
 public:
 	// under hdv.lock: what the thread shall do

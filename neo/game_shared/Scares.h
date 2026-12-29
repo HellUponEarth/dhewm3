@@ -28,6 +28,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 class idAI;
 class idPlayer;
 
+/*
+===============================================================================
+
+	idScare
+
+	One kind of scare. To add one, derive from this and list it in Scares.cpp.
+
+===============================================================================
+*/
+
 class idScare {
 public:
 	virtual					~idScare( void ) {}
@@ -62,9 +72,16 @@ const int					NUM_SCARES = 6;
 extern idScare * const		scares[NUM_SCARES];
 
 /*
+===============================================================================
+
+	idFigure
+
 	Somebody who shouldn't be there: a monster of the kinds that the level has anyway, so nothing is loaded. Until
 	Release() it is on the player's side, so it stands still and does nothing, and it makes no sound.
+
+===============================================================================
 */
+
 class idFigure {
 public:
 							idFigure( void );

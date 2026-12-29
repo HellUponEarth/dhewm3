@@ -161,9 +161,17 @@ static inline float HashFloat( uint32_t &s ) {
 	return (float)( s >> 8 ) * ( 1.0f / 16777216.0f );
 }
 
-// ---- worker threads ----
-// Its own small pool because the engine's job system runs jobs inline on the main thread by default (com_jobs 0),
-// and the fluid must never cost the main thread time.
+/*
+===============================================================================
+
+	idThreadPool
+
+	Its own small pool because the engine's job system runs jobs inline on the main thread by default (com_jobs 0),
+	and the fluid must never cost the main thread time.
+
+===============================================================================
+*/
+
 class idThreadPool {
 public:
 	explicit					idThreadPool( int threads ) : generation( 0 ), quit( false ), busy( 0 ), total( 0 ), grain( 1 ), next( 0 ), func( NULL ) {
@@ -297,7 +305,7 @@ static vec3_t ClosestOnTri( const vec3_t &p, const vec3_t &a, const vec3_t &b, c
 ====================
 PlaneTouchesCell
 
-	does the triangle's plane pass through the cell? Together with the triangle's bounds this keeps big sloped
+	Does the triangle's plane pass through the cell? Together with the triangle's bounds this keeps big sloped
 	triangles out of most of the cells their bounding box covers.
 ====================
 */
@@ -310,7 +318,7 @@ static bool PlaneTouchesCell( const idTriMesh::meshTri_t &t, const vec3_t &mid, 
 ====================
 EdgesTouchCell
 
-	separating axes of the triangle's edges with the box axes (Akenine-Moller): without them a long thin
+	Separating axes of the triangle's edges with the box axes (Akenine-Moller): without them a long thin
 	diagonal floor triangle would fill every cell of its rectangle
 ====================
 */
@@ -427,7 +435,7 @@ const idTriMesh::meshCell_t *idTriMesh::Find( uint64_t key ) const {
 ====================
 idTriMesh::Gather
 
-	triangles a particle moving from p0 to p1 could touch from their front
+	Triangles a particle moving from p0 to p1 could touch from their front
 ====================
 */
 int idTriMesh::Gather( const vec3_t &p0, const vec3_t &p1, float radius, int *list, int maxList ) const {
@@ -847,7 +855,7 @@ void idFluidSim::SubStep( float dt ) {
 ====================
 idFluidSim::CollideMesh
 
-	moves to so that the way from -> to stays in front of the mesh, at least RADIUS away from it
+	Moves to so that the way from -> to stays in front of the mesh, at least RADIUS away from it
 ====================
 */
 bool idFluidSim::CollideMesh( const idTriMesh &mesh, const vec3_t &from, vec3_t &to, vec3_t &n, bool &kill ) const {
@@ -1052,7 +1060,7 @@ bool idFluidSim::Collide( particle_t &p, contact_t &c ) const {
 ====================
 idFluidSim::Finish
 
-	velocity after the move: what the surface does to the blood
+	Velocity after the move: what the surface does to the blood
 ====================
 */
 void idFluidSim::Finish( particle_t &p, const contact_t &c, bool hit, float dt, std::vector<touchEvent_t> &touches ) {
@@ -1295,7 +1303,7 @@ void idFluidSim::Recycle( int incoming, const vec3_t &viewOrigin ) {
 ====================
 idFluidSim::ColliderAt
 
-	a collider in sub step s
+	A collider in sub step s
 ====================
 */
 collider_t idFluidSim::ColliderAt( const collider_t &full, int s, int steps ) {
@@ -1578,7 +1586,7 @@ void idFluidSim::GpuResultEnd( const gpuResult_t &r, std::vector<stain_t> &stain
 ====================
 idFluidSim::GpuFlatten
 
-	triangles, the hash of their cells and the lists of the cells, as fluid_collide.comp reads them
+	Triangles, the hash of their cells and the lists of the cells, as fluid_collide.comp reads them
 ====================
 */
 void idFluidSim::GpuFlatten( const idTriMesh &mesh, gpuMesh_t &out ) {
@@ -1628,7 +1636,7 @@ void idFluidSim::GpuFlatten( const idTriMesh &mesh, gpuMesh_t &out ) {
 ====================
 BlobShape
 
-	how far a particle's ball is squeezed or stretched, and along what
+	How far a particle's ball is squeezed or stretched, and along what
 	shape: the normal of what it lies on, or its velocity when it flies
 	Fine drops are stretched more, or a thin stream would be a row of beads, and get thinner (width) as they get longer:
 	near the eye they would look like pills.
@@ -1991,7 +1999,7 @@ void idFluidSim::BuildSurfaces( const vec3_t &viewOrigin, std::vector<mesh_t> &m
 ====================
 idFluidSim::AddDrop
 
-	the ball of a single drop, stretched along its flight like the blob it would be in the field
+	The ball of a single drop, stretched along its flight like the blob it would be in the field
 ====================
 */
 void idFluidSim::AddDrop( const particle_t &p, mesh_t &out ) const {
@@ -2044,7 +2052,7 @@ void idFluidSim::AddDrop( const particle_t &p, mesh_t &out ) const {
 ====================
 idFluidSim::MeshBrick
 
-	surface nets: one vertex per cell the surface passes through, one quad per crossed edge
+	Surface nets: one vertex per cell the surface passes through, one quad per crossed edge
 ====================
 */
 void idFluidSim::MeshBrick( int bx, int by, int bz, const int *list, int numList, mesh_t &out ) const {

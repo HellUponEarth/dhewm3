@@ -73,7 +73,16 @@ void		ViewStep_Model( const char *name, double ms );
 bool		SlowLog_Measuring( void );
 void		SceneStep_Model( const char *name, double ms, size_t copiedBytes );
 
-// adds the time since the last call (or since it was made) to a step
+/*
+===============================================================================
+
+	idStepWatch
+
+	Adds the time since the last call (or since it was made) to a step
+
+===============================================================================
+*/
+
 class idStepWatch {
 public:
 				idStepWatch( void );
@@ -82,7 +91,16 @@ private:
 	double		last;
 };
 
-// the same for the steps of a view; does nothing when it is off
+/*
+===============================================================================
+
+	idViewStepWatch
+
+	The same for the steps of a view; does nothing when it is off
+
+===============================================================================
+*/
+
 class idViewStepWatch {
 public:
 	explicit	idViewStepWatch( bool on );

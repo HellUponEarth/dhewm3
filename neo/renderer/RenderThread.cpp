@@ -205,7 +205,7 @@ static int SDLCALL R_RenderThread_Main( void * ) {
 ====================
 R_RenderThread_Start
 
-	the thread is made the first time r_renderThread is on and lives until the renderer shuts down (it owns
+	The thread is made the first time r_renderThread is on and lives until the renderer shuts down (it owns
 	no GPU resources, so vid_restart keeps it)
 ====================
 */
@@ -247,7 +247,7 @@ static bool R_RenderThread_Start( void ) {
 ====================
 R_RenderThread_LoadQueuedImages
 
-	images the back end met unloaded on the render thread; loaded here, the back end is idle
+	Images the back end met unloaded on the render thread; loaded here, the back end is idle
 ====================
 */
 static void R_RenderThread_LoadQueuedImages( void ) {
@@ -301,7 +301,7 @@ static void R_RenderThread_Report( void ) {
 ====================
 R_RenderThread_Syncing
 
-	true while the main thread runs the back end inside a sync
+	True while the main thread runs the back end inside a sync
 ====================
 */
 bool R_RenderThread_Syncing( void ) {
@@ -501,7 +501,7 @@ void R_RenderThread_Kick( const emptyCommand_t *cmds, void ( *afterBackEnd )( vo
 ====================
 R_RenderThread_PreloadImage
 
-	a material's images and cinematic frames for one view, on the main thread before the hand-off
+	A material's images and cinematic frames for one view, on the main thread before the hand-off
 ====================
 */
 static void R_RenderThread_PreloadImage( idImage *image ) {

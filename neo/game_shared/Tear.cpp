@@ -255,7 +255,7 @@ void idTearManager::tearHit_s::Init( idEntity *owner, jointHandle_t hitJoint ) {
 ====================
 idTearManager::IsLiving
 
-	a separate head lives as long as its body
+	A separate head lives as long as its body
 ====================
 */
 bool idTearManager::IsLiving( const idAnimatedEntity *ent ) {
@@ -295,7 +295,7 @@ int idTearManager::Zone( idAnimatedEntity *ent, jointHandle_t joint ) {
 ====================
 idTearManager::Strength
 
-	the damage that tears flesh off. Not without limits: a boss should lose some as well, and an imp not to every pellet
+	The damage that tears flesh off. Not without limits: a boss should lose some as well, and an imp not to every pellet
 ====================
 */
 float idTearManager::Strength( idAnimatedEntity *ent ) {
@@ -372,7 +372,7 @@ void idTearManager::Precache( void ) {
 ====================
 IsShotgun
 
-	every damage def knows its own name. All shotguns of the game and Resurrection of Evil have it there.
+	Every damage def knows its own name. All shotguns of the game and Resurrection of Evil have it there.
 ====================
 */
 static bool IsShotgun( const idDict &damageDef ) {
@@ -403,7 +403,7 @@ bool idTearManager::BlowsApart( const idDict *damageDef ) {
 ====================
 IsBlade
 
-	the chainsaw, or whatever weapon has "tear_cut" "1" in its damage def
+	The chainsaw, or whatever weapon has "tear_cut" "1" in its damage def
 ====================
 */
 static bool IsBlade( const idDict &damageDef ) {
@@ -748,7 +748,7 @@ int idTearManager::OrganPlace( idAnimatedEntity *ent, jointHandle_t joint ) {
 ====================
 idTearManager::Organs
 
-	what lies behind the flesh that is gone now
+	What lies behind the flesh that is gone now
 ====================
 */
 void idTearManager::Organs( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &point, const idVec3 &dir, float radius ) {
@@ -1181,7 +1181,7 @@ int idTearManager::FindTask( const idEntity *ent ) const {
 ====================
 idTearManager::CancelTasks
 
-	ent NULL = all of them
+	Ent NULL = all of them
 ====================
 */
 void idTearManager::CancelTasks( const idEntity *ent ) {
@@ -2073,7 +2073,7 @@ bool idTearManager::MayCut( idAnimatedEntity *target, byte *canCut ) {
 ====================
 idTearManager::LimbAbove
 
-	the nearest place where the body can come apart above this joint
+	The nearest place where the body can come apart above this joint
 ====================
 */
 jointHandle_t idTearManager::LimbAbove( idAnimatedEntity *ent, jointHandle_t joint ) {
@@ -3045,7 +3045,7 @@ void idTearManager::AddFlesh( idTornFlesh *piece ) {
 ====================
 idTearManager::WriteTear
 
-	what a savegame needs to cut the same piece again
+	What a savegame needs to cut the same piece again
 ====================
 */
 void idTearManager::WriteTear( idDict &args, const carveHole_t &hole, const idList<carveOp_t> &ops, const char *modelName ) {

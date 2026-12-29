@@ -38,6 +38,18 @@ void	CrashReport_View( const float origin[3], const float forward[3] );
 // Names what this thread works on until the end of the block. The name must outlive the block; it is only read
 // if the game crashes meanwhile.
 unsigned long long	CrashReport_Note( crashNote_t note, unsigned long long name );
+
+/*
+===============================================================================
+
+	idCrashNote
+
+	Marks what the current thread is doing for as long as it is in scope, so that a crash
+	report can say it.
+
+===============================================================================
+*/
+
 class idCrashNote {
 public:
 						idCrashNote( crashNote_t note, const char *name ) : kind( note ) { old = CrashReport_Note( note, (unsigned long long)(size_t)name ); }

@@ -123,7 +123,7 @@ static vkFsr_t vkfsr;
 ====================
 VK_Fsr_Scale
 
-	the largest render resolution per axis, 0 when FSR is off
+	The largest render resolution per axis, 0 when FSR is off
 ====================
 */
 float VK_Fsr_Scale( void ) {
@@ -440,7 +440,7 @@ static bool VK_Fsr_Dispatch( nvrhi::ICommandList *cmd, int pass, int groupsX, in
 ====================
 VK_Fsr_KeepSolidScene
 
-	the scene before anything translucent is drawn over it
+	The scene before anything translucent is drawn over it
 ====================
 */
 void VK_Fsr_KeepSolidScene( nvrhi::ICommandList *cmd ) {
@@ -458,7 +458,7 @@ void VK_Fsr_KeepSolidScene( nvrhi::ICommandList *cmd ) {
 ====================
 VK_Fsr_MaskTranslucent
 
-	after the translucent surfaces, before the fog lights: fog covers the solid scene and moves with it
+	After the translucent surfaces, before the fog lights: fog covers the solid scene and moves with it
 ====================
 */
 void VK_Fsr_MaskTranslucent( nvrhi::ICommandList *cmd ) {

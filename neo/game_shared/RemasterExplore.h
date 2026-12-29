@@ -42,6 +42,16 @@ class idAI;
 
 extern idCVar g_defaultResources;
 
+/*
+===============================================================================
+
+	idRemasterExplore
+
+	Changes the supplies of a level after it was loaded, see above.
+
+===============================================================================
+*/
+
 class idRemasterExplore {
 public:
 	// once the map's entities are spawned: classifies the items, scales the health stations

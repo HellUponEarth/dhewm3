@@ -251,7 +251,7 @@ bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const r
 ====================
 VK_Sparks_Interval
 
-	an emitter's bursts: every interval seconds (its own, 0.85 to 1.15 times the average) from its own phase
+	An emitter's bursts: every interval seconds (its own, 0.85 to 1.15 times the average) from its own phase
 	up to 30% let an emitter wait almost 4 s between bursts,
 	which read as "only one burst"; 15% keeps neighbouring emitters out of step without long gaps.
 ====================
@@ -275,7 +275,7 @@ static float VK_Sparks_Phase( const vkSparkEmitter_t &e, float interval ) {
 ====================
 VK_Sparks_ForBursts
 
-	calls func( burstStart, burstIndex ) for the bursts of an emitter that may still be visible or lit
+	Calls func( burstStart, burstIndex ) for the bursts of an emitter that may still be visible or lit
 ====================
 */
 template<typename F>
@@ -300,7 +300,7 @@ static void VK_Sparks_ForBursts( const vkSparkEmitter_t &e, float lifeAndLight, 
 ====================
 VK_Sparks_AddLeaders
 
-	a few sparks of every live burst, launched exactly as spark_sim.comp launches them, carry the light the
+	A few sparks of every live burst, launched exactly as spark_sim.comp launches them, carry the light the
 	burst casts along its way (vk_spark_lights.cpp)
 ====================
 */
@@ -463,7 +463,7 @@ static void VK_Sparks_Pass( nvrhi::ICommandList *cmd, void * ) {
 ====================
 VK_Sparks_AddPasses
 
-	the main view: the live sparks of this frame's emitters and their flight pass
+	The main view: the live sparks of this frame's emitters and their flight pass
 ====================
 */
 void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass ) {
@@ -562,7 +562,7 @@ void VK_Sparks_Draw( void ) {
 ====================
 VK_Sparks_Lights
 
-	the flash of each burst that is still lit: at the emitter, a little way out along its direction
+	The flash of each burst that is still lit: at the emitter, a little way out along its direction
 ====================
 */
 void VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out ) {

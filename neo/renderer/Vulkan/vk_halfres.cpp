@@ -112,7 +112,7 @@ static nvrhi::GraphicsPipelineHandle VK_HalfRes_Pipeline( const char *fragment, 
 ====================
 VK_HalfRes_Ensure
 
-	textures of the window's size, pipelines and sets; false when the driver refuses something
+	Textures of the window's size, pipelines and sets; false when the driver refuses something
 ====================
 */
 static bool VK_HalfRes_Ensure( nvrhi::ITexture *sceneDepth ) {
@@ -192,7 +192,7 @@ static void VK_HalfRes_Fullscreen( nvrhi::ICommandList *cmd, nvrhi::IGraphicsPip
 ====================
 VK_HalfRes_BeginView
 
-	the layer's depth picture for the part of the window that the view covers
+	The layer's depth picture for the part of the window that the view covers
 ====================
 */
 bool VK_HalfRes_BeginView( nvrhi::ICommandList *cmd, nvrhi::ITexture *sceneDepth, const nvrhi::Rect &view ) {

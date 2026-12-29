@@ -31,6 +31,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 class idPlayer;
 class idEntity;
 
+/*
+===============================================================================
+
+	idRemasterHud
+
+	Everything that is drawn over the original HUD, see above.
+
+===============================================================================
+*/
+
 class idRemasterHud {
 public:
 	// map start and shutdown: forget everything that belongs to the old level

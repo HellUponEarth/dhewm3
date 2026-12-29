@@ -396,7 +396,7 @@ void VK_Decals_BeginView( const viewDef_t *view ) {
 ====================
 VK_Decals_RestVertex
 
-	where the rest pose of an animated surface begins + 1, 0 = there is no blood on it
+	Where the rest pose of an animated surface begins + 1, 0 = there is no blood on it
 ====================
 */
 uint32_t VK_Decals_RestVertex( const srfTriangles_t *tri ) {
@@ -564,7 +564,7 @@ static void VK_DecalApplyPass( nvrhi::ICommandList *cmd, void * ) {
 ====================
 VK_DecalUnproject
 
-	clip x, y and w back to the world, DecalPosition()
+	Clip x, y and w back to the world, DecalPosition()
 ====================
 */
 void VK_DecalUnproject( const float m[16], float rows[3][4] ) {
@@ -675,7 +675,7 @@ void VK_Decals_AddPasses( const viewDef_t *view ) {
 ====================
 VK_Decals_RayAddress
 
-	address of the vkDecalRays_t for this view's rays, 0 = there are no decals in them
+	Address of the vkDecalRays_t for this view's rays, 0 = there are no decals in them
 ====================
 */
 uint64_t VK_Decals_RayAddress( void ) {

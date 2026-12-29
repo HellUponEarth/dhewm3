@@ -117,7 +117,7 @@ bool VK_SparkLights_Wanted( void ) {
 ====================
 SparkIsHot
 
-	the light of a spark: white hot metal cools to orange and red. Blue and green "sparks" (plasma, the BFG) belong to
+	The light of a spark: white hot metal cools to orange and red. Blue and green "sparks" (plasma, the BFG) belong to
 	effects that have a light of their own.
 ====================
 */
@@ -250,7 +250,7 @@ void VK_SparkLights_AddSmoke( const idParticleStage *stage, const particleGen_t 
 ====================
 SparkTrace
 
-	the first surface of the level, a door or another solid thing between two points
+	The first surface of the level, a door or another solid thing between two points
 ====================
 */
 static bool SparkTrace( const idRenderWorldLocal *world, const idVec3 &start, const idVec3 &end, idVec3 &point, idVec3 &normal ) {
@@ -345,7 +345,7 @@ static bool SparkTrace( const idRenderWorldLocal *world, const idVec3 &start, co
 ====================
 FreeFlight
 
-	where the spark would be if nothing were in its way
+	Where the spark would be if nothing were in its way
 ====================
 */
 static idVec3 FreeFlight( const vkSparkLeader_t &l, float age ) {
@@ -453,7 +453,7 @@ static void LightLeader( const idRenderWorldLocal *world, const vkSparkLeader_t 
 ====================
 VK_SparkLights_FrontEnd
 
-	the main view, after its models are made
+	The main view, after its models are made
 ====================
 */
 void VK_SparkLights_FrontEnd( const viewDef_t *view ) {

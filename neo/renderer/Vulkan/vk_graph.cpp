@@ -253,7 +253,7 @@ static nvrhi::CommandQueue VK_NvrhiQueue( vkQueue_t queue ) {
 ====================
 VK_PassList
 
-	the command list of a pass for the current frame slot, created on first use
+	The command list of a pass for the current frame slot, created on first use
 ====================
 */
 static nvrhi::ICommandList *VK_PassList( vkGraphPass_t &pass ) {
@@ -477,7 +477,7 @@ void VK_Graph_Execute( void ) {
 ====================
 VK_Graph_TakeSpan
 
-	a timer for a span of the current frame (main thread only), -1 when they ran out
+	A timer for a span of the current frame (main thread only), -1 when they ran out
 ====================
 */
 int VK_Graph_TakeSpan( const char *name ) {
@@ -504,7 +504,7 @@ int VK_Graph_TakeSpan( const char *name ) {
 ====================
 VK_Graph_TakeDetailSpan
 
-	a time that isn't added to the frame's total, because it is a part of another
+	A time that isn't added to the frame's total, because it is a part of another
 	span (glass or particles in the frame list) or overlaps the graphics queue (async compute). Only taken while
 	somebody looks at the pass times: each one splits the frame list's rendering in two.
 ====================

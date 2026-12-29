@@ -73,6 +73,16 @@ static const int iqmFormatBytes[IQM_FORMATS] = { 1, 1, 2, 2, 4, 4, 2, 4, 8 };
 
 static const int IQM_MAX_WEIGHTS = 8;
 
+/*
+===============================================================================
+
+	idIQMFile
+
+	An IQM file in memory, with every offset checked before it is used.
+
+===============================================================================
+*/
+
 class idIQMFile {
 public:
 	idStr					name;

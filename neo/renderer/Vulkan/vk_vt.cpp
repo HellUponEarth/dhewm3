@@ -253,7 +253,7 @@ void VK_VT_NoteSurface( void ) {
 ====================
 VK_VT_Poll
 
-	finished feedback into the streaming code (once per frame, before the material pass reads the tables)
+	Finished feedback into the streaming code (once per frame, before the material pass reads the tables)
 ====================
 */
 static void VK_VT_Poll( void ) {
@@ -289,7 +289,7 @@ static void VK_VT_Poll( void ) {
 ====================
 VK_VT_BeginView
 
-	the material pass's virtual texturing parameters for this view; starts a feedback for the history view
+	The material pass's virtual texturing parameters for this view; starts a feedback for the history view
 ====================
 */
 void VK_VT_BeginView( bool historyView, int renderWidth, int renderHeight, vkVTViewParms_t &out ) {
@@ -376,7 +376,7 @@ void VK_VT_BeginView( bool historyView, int renderWidth, int renderHeight, vkVTV
 ====================
 VK_VT_ClearFeedback
 
-	recorded by the material pass: before its dispatches (every texel "no request") and after them
+	Recorded by the material pass: before its dispatches (every texel "no request") and after them
 ====================
 */
 void VK_VT_ClearFeedback( nvrhi::ICommandList *cmd ) {

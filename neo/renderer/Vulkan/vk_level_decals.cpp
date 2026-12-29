@@ -236,7 +236,7 @@ static bool VK_LevelDecalVisible( const viewDef_t *view, const idBounds &bounds 
 ====================
 VK_AddDecalRun
 
-	the same run of triangles goes on, or a new one starts
+	The same run of triangles goes on, or a new one starts
 ====================
 */
 static void VK_AddDecalRun( std::vector<vkDecalDraw_t> &draws, uint32_t instance, uint32_t firstIndex, uint32_t numIndexes ) {

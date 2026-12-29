@@ -47,6 +47,16 @@ const float JOLT_DEFAULT_FRICTION = 0.6f;
 // other awake forever; with it they still notice when their support moves away.
 const float JOLT_WAKE_SPEED = 4.0f;
 
+/*
+===============================================================================
+
+	idJoltWorld
+
+	Keeps the bodies of the game and of the physics service in step.
+
+===============================================================================
+*/
+
 class idJoltWorld {
 public:
 							idJoltWorld( void );

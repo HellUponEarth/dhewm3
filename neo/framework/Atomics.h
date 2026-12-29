@@ -39,7 +39,7 @@ typedef struct { void *value; }			idAtomicPtr_t;
 ====================
 Atomic_CompareExchangePtr
 
-	true if *p was 'expected' and is now 'desired'
+	True if *p was 'expected' and is now 'desired'
 ====================
 */
 static inline bool Atomic_CompareExchangePtr( idAtomicPtr_t *p, void *expected, void *desired ) {

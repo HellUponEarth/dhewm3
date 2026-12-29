@@ -28,6 +28,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // goes on bleeding without a savegame format change. The file is the same in game and d3xp.
 class idActor;
 
+/*
+===============================================================================
+
+	idBleeding
+
+	Every enemy that is losing blood, and how much it has lost.
+
+===============================================================================
+*/
+
 class idBleeding {
 public:
 						idBleeding( void ) { nextTime = 0; lastTime = 0; }

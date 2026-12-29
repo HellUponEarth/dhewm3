@@ -271,6 +271,17 @@ struct studioMessage_t {
 	bool				error;
 };
 
+/*
+===============================================================================
+
+	idStudioEditor
+
+	The editor's window: panels, tools, selection and undo. Everything the menus and keys do
+	starts here.
+
+===============================================================================
+*/
+
 class idStudioEditor {
 public:
 	studioState_t		state;
@@ -723,7 +734,7 @@ static void SelectItem( int uid, int brush, bool add, bool toggle ) {
 ====================
 ValidateSelection
 
-	drops selection entries whose entity or brush no longer exists (after undo, delete, load)
+	Drops selection entries whose entity or brush no longer exists (after undo, delete, load)
 ====================
 */
 static void ValidateSelection( void ) {
@@ -806,7 +817,7 @@ static idBounds SelectionBounds( void ) {
 ====================
 SelectionPivot
 
-	gizmo pivot: entity origin for a single entity, else the centre of the selection bounds
+	Gizmo pivot: entity origin for a single entity, else the centre of the selection bounds
 ====================
 */
 static idVec3 SelectionPivot( void ) {
@@ -943,7 +954,7 @@ static void TransformWorldBrush( idStudioEntity *world, int b, const studioXform
 ====================
 ApplyDragTransform
 
-	restores the drag's start state, then applies the whole transform once
+	Restores the drag's start state, then applies the whole transform once
 ====================
 */
 static void ApplyDragTransform( const studioXform_t &x ) {
@@ -1136,7 +1147,7 @@ static void DuplicateSelection( void ) {
 ====================
 BrushesToEntity
 
-	turns the selected world brushes into a new func_static with its origin at their centre
+	Turns the selected world brushes into a new func_static with its origin at their centre
 ====================
 */
 static void BrushesToEntity( const char *classname ) {
@@ -1186,7 +1197,7 @@ static void BrushesToEntity( const char *classname ) {
 ====================
 EntityToWorld
 
-	moves the brushes of the selected brush entities back into worldspawn and removes the entities
+	Moves the brushes of the selected brush entities back into worldspawn and removes the entities
 ====================
 */
 static void EntityToWorld( idStudioEntity *ent ) {
@@ -1281,7 +1292,7 @@ static void UpdateCameraFov( void ) {
 ====================
 Project
 
-	world point -> screen pixel of the 3D view; false if behind the camera
+	World point -> screen pixel of the 3D view; false if behind the camera
 ====================
 */
 static bool Project( const idVec3 &p, ImVec2 &out ) {
@@ -1303,7 +1314,7 @@ static bool Project( const idVec3 &p, ImVec2 &out ) {
 ====================
 ProjectSegment
 
-	segment clipped against the near plane, then projected
+	Segment clipped against the near plane, then projected
 ====================
 */
 static bool ProjectSegment( idVec3 a, idVec3 b, ImVec2 &sa, ImVec2 &sb ) {
@@ -1421,7 +1432,7 @@ static bool PickRay( const idVec3 &start, const idVec3 &dir, studioSel_t &hit, f
 ====================
 PlacementPoint
 
-	where a newly placed entity goes: what the view centre looks at, else in front of the camera
+	Where a newly placed entity goes: what the view centre looks at, else in front of the camera
 ====================
 */
 static idVec3 PlacementPoint( void ) {
@@ -1625,7 +1636,7 @@ static void CirclePoints( const idVec3 &pivot, const idVec3 &axis, float radius,
 ====================
 GizmoVisible
 
-	returns the handle under the mouse (screen-space distance tests)
+	Returns the handle under the mouse (screen-space distance tests)
 	whether the gizmo shows: transform tools only; faces/edges/vertices only move
 ====================
 */
@@ -1771,7 +1782,7 @@ static void DrawGizmo( ImDrawList *dl, studioHandle_t hover ) {
 ====================
 AxisParam
 
-	closest point parameter along the line pivot + t * axis to the mouse ray
+	Closest point parameter along the line pivot + t * axis to the mouse ray
 ====================
 */
 static float AxisParam( const idVec3 &pivot, const idVec3 &axis, const idVec3 &rs, const idVec3 &rd ) {
@@ -1986,7 +1997,7 @@ static idVec2 ScreenToOrtho( const studioOrtho_t &v, const studioRect_t &r, cons
 ====================
 OrthoVisible
 
-	a 2D rectangle in view units for the visible area, to cull outlines that can't be seen
+	A 2D rectangle in view units for the visible area, to cull outlines that can't be seen
 ====================
 */
 static void OrthoVisible( const studioOrtho_t &v, const studioRect_t &r, idVec2 &mins, idVec2 &maxs ) {
@@ -2164,7 +2175,7 @@ static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
 ====================
 PickOrtho
 
-	what is under a point of a grid view: entity boxes first (they are small), then the smallest brush
+	What is under a point of a grid view: entity boxes first (they are small), then the smallest brush
 ====================
 */
 static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, studioSel_t &hit ) {
@@ -2310,7 +2321,7 @@ static void CreateBoxBrush( void ) {
 ====================
 CreateRoom
 
-	a sealed hollow box with a light and a player start: the smallest map dmap compiles and the game plays
+	A sealed hollow box with a light and a player start: the smallest map dmap compiles and the game plays
 ====================
 */
 static void CreateRoom( void ) {
@@ -2403,7 +2414,7 @@ static void ResetViewsToStart( void ) {
 ====================
 BeginMapLoading
 
-	lists the materials of the map's brushes and patches, which
+	Lists the materials of the map's brushes and patches, which
 	the loading frames then load (with their images) a few at a time before the scene is built
 ====================
 */
@@ -2452,7 +2463,7 @@ static void BeginMapLoading( void ) {
 ====================
 KeepMaterialImage
 
-	a material parsed before the level load bracket doesn't look its images up again, so they are marked
+	A material parsed before the level load bracket doesn't look its images up again, so they are marked
 	as used here; otherwise EndLevelLoad would purge them and the first draw would load them one by one
 ====================
 */
@@ -2485,7 +2496,7 @@ static void KeepMaterialImages( const idMaterial *mat ) {
 ====================
 StepMapLoading
 
-	one frame of loading. The first frame only shows the progress window. The second loads the materials
+	One frame of loading. The first frame only shows the progress window. The second loads the materials
 	inside an image level load bracket, as a level load does: their images are then loaded together by
 	idImageManager::EndLevelLoad (which can use several cores), and images of a previous level that this
 	map doesn't use are freed. The frames after that build the entities within studio_loadFrameTime.
@@ -2534,7 +2545,7 @@ static void StepMapLoading( void ) {
 ====================
 DrawMapLoading
 
-	a progress window over the editor while a map loads
+	A progress window over the editor while a map loads
 ====================
 */
 static void DrawMapLoading( void ) {
@@ -2742,7 +2753,7 @@ static ID_TIME_T playOldProcTime = 0;
 ====================
 StartPlaytest
 
-	saves, then queues dmap (which also builds the AAS files) and the check that starts the map
+	Saves, then queues dmap (which also builds the AAS files) and the check that starts the map
 ====================
 */
 static void StartPlaytest( bool fromCamera ) {
@@ -2863,7 +2874,7 @@ static bool ComponentMode( void ) {
 ====================
 OwnerOrigin
 
-	brushes of worldspawn are stored in world space, those of other entities in entity space
+	Brushes of worldspawn are stored in world space, those of other entities in entity space
 ====================
 */
 static idVec3 OwnerOrigin( const idStudioEntity *ent ) {
@@ -2883,7 +2894,7 @@ static idMat3 OwnerAxis( const idStudioEntity *ent ) {
 ====================
 WorldPlaneToLocal
 
-	a world plane in an entity's brush space (p_local = ( p_world - org ) * axis^T)
+	A world plane in an entity's brush space (p_local = ( p_world - org ) * axis^T)
 ====================
 */
 static idPlane WorldPlaneToLocal( const idPlane &p, const idVec3 &org, const idMat3 &axis ) {
@@ -2911,7 +2922,7 @@ static idStudioBrush *FindBrush( int uid, int brush, idStudioEntity **owner ) {
 ====================
 CollectEditBrushes
 
-	the brushes the face/edge/vertex tools and the clip tool work on: selected world
+	The brushes the face/edge/vertex tools and the clip tool work on: selected world
 	brushes and every brush of selected brush entities
 ====================
 */
@@ -2948,7 +2959,7 @@ static bool IsEditBrush( int uid, int brush ) {
 ====================
 OrthoRay
 
-	a ray straight into a grid view at a screen point, from in front of everything
+	A ray straight into a grid view at a screen point, from in front of everything
 ====================
 */
 static void OrthoRay( int view, const studioRect_t &r, const ImVec2 &mouse, idVec3 &start, idVec3 &dir ) {
@@ -3252,7 +3263,7 @@ static void SelectComp( const studioCompSel_t &c, bool add, bool toggle ) {
 ====================
 PickHandle
 
-	the vertex or edge handle under a screen point, or -1
+	The vertex or edge handle under a screen point, or -1
 ====================
 */
 static int PickHandle( int view, const studioRect_t &r, const ImVec2 &mouse, const idList<studioCompSel_t> &handles, const idList<idVec3> &worldPts ) {
@@ -3290,7 +3301,7 @@ static int PickHandle( int view, const studioRect_t &r, const ImVec2 &mouse, con
 ====================
 PickComponent
 
-	what a press or click in face/edge/vertex mode hits; returns 1 for a face or handle
+	What a press or click in face/edge/vertex mode hits; returns 1 for a face or handle
 ====================
 */
 static bool PickComponent( int view, const studioRect_t &r, const ImVec2 &mouse, studioFaceSel_t &face, studioCompSel_t &comp ) {
@@ -3336,7 +3347,7 @@ static void SelectComponent( const studioFaceSel_t &face, const studioCompSel_t 
 ====================
 ComponentClick
 
-	a click in face/edge/vertex mode; false when it hit no face or handle (the caller then selects objects)
+	A click in face/edge/vertex mode; false when it hit no face or handle (the caller then selects objects)
 ====================
 */
 static bool ComponentClick( int view, const studioRect_t &r, const ImVec2 &mouse, bool shift, bool ctrl ) {
@@ -3366,7 +3377,7 @@ static int ComponentCount( void ) {
 ====================
 ComponentPivot
 
-	centre of the selected faces / edges / vertices, for the gizmo
+	Centre of the selected faces / edges / vertices, for the gizmo
 ====================
 */
 static bool ComponentPivot( idVec3 &pivot ) {
@@ -3421,7 +3432,7 @@ static int CompMoveIndex( idList<studioCompMove_t> &list, int uid, int brush, in
 ====================
 CollectCompMoves
 
-	the brush points a face/edge/vertex drag moves, grouped by brush, in entity space
+	The brush points a face/edge/vertex drag moves, grouped by brush, in entity space
 ====================
 */
 static void CollectCompMoves( idList<studioCompMove_t> &out ) {
@@ -3463,7 +3474,7 @@ static void CollectCompMoves( idList<studioCompMove_t> &out ) {
 ====================
 ApplyComponentMove
 
-	moves the dragged points by a world delta (the drag has restored the start state already)
+	Moves the dragged points by a world delta (the drag has restored the start state already)
 ====================
 */
 static void ApplyComponentMove( const idVec3 &delta ) {
@@ -3508,7 +3519,7 @@ static void ApplyComponentMove( const idVec3 &delta ) {
 ====================
 FinishComponentDrag
 
-	after a face/edge/vertex drag: the selection follows the moved points
+	After a face/edge/vertex drag: the selection follows the moved points
 ====================
 */
 static void FinishComponentDrag( void ) {
@@ -3696,7 +3707,7 @@ static void DrawToolUpdate( const studioRect_t &r, const ImVec2 &mouse ) {
 ====================
 DrawToolFinish
 
-	returns false when the press was a click (nothing drawn), so the caller can select instead
+	Returns false when the press was a click (nothing drawn), so the caller can select instead
 ====================
 */
 static bool DrawToolFinish( void ) {
@@ -3856,7 +3867,7 @@ static void ClearClip( void ) {
 ====================
 UpdateClipPreview
 
-	the clip result for every brush being edited, worked out once per UI frame for the previews
+	The clip result for every brush being edited, worked out once per UI frame for the previews
 ====================
 */
 static void UpdateClipPreview( void ) {
@@ -3900,7 +3911,7 @@ static void UpdateClipPreview( void ) {
 ====================
 ApplyClip
 
-	keeps the side behind the plane (Tab flips it); split keeps both parts as separate brushes
+	Keeps the side behind the plane (Tab flips it); split keeps both parts as separate brushes
 ====================
 */
 static void ApplyClip( bool split ) {
@@ -3984,7 +3995,7 @@ static void SelectedWorldBrushes( idList<int> &out ) {
 ====================
 ReplaceWorldBrushes
 
-	replaces the world's brush list and selects the given new indices
+	Replaces the world's brush list and selects the given new indices
 ====================
 */
 static void ReplaceWorldBrushes( idStudioEntity *world, const idList<idStudioBrush> &brushes, const idList<int> &select ) {
@@ -4002,7 +4013,7 @@ static void ReplaceWorldBrushes( idStudioEntity *world, const idList<idStudioBru
 ====================
 CsgSubtract
 
-	the selected world brushes carve every other world brush they overlap
+	The selected world brushes carve every other world brush they overlap
 ====================
 */
 static void CsgSubtract( void ) {
@@ -4059,7 +4070,7 @@ static void CsgSubtract( void ) {
 ====================
 CsgHollow
 
-	each selected world brush becomes walls of grid-size thickness around its old volume
+	Each selected world brush becomes walls of grid-size thickness around its old volume
 ====================
 */
 static void CsgHollow( void ) {
@@ -4098,7 +4109,7 @@ static void CsgHollow( void ) {
 ====================
 CsgMerge
 
-	the convex hull of the selected world brushes replaces them
+	The convex hull of the selected world brushes replaces them
 ====================
 */
 static void CsgMerge( void ) {
@@ -4145,7 +4156,7 @@ static void CsgMerge( void ) {
 ====================
 ApplyMaterial
 
-	face mode: the selected faces; otherwise every face of the selected brushes, and patches
+	Face mode: the selected faces; otherwise every face of the selected brushes, and patches
 ====================
 */
 static void ApplyMaterial( const char *material ) {
@@ -4410,7 +4421,7 @@ static void RefreshMaterialList( void ) {
 ====================
 MaterialThumbnail
 
-	the material's editor image, loaded on demand (only for thumbnails that are on screen)
+	The material's editor image, loaded on demand (only for thumbnails that are on screen)
 ====================
 */
 static idImage *MaterialThumbnail( int declIndex ) {
@@ -4684,7 +4695,7 @@ static const char *fxModeNames[ FX_COUNT ] = { "Blood splat", "Liquid splash" };
 ====================
 PushPaintAll
 
-	the renderer's copy of the painting follows the document's
+	The renderer's copy of the painting follows the document's
 ====================
 */
 static void PushPaintAll( void ) {
@@ -4704,7 +4715,7 @@ static void PushPaintBox( const int mins[3], const int maxs[3] ) {
 ====================
 PaintableBounds
 
-	world bounds of everything with geometry: the area a new paint volume covers
+	World bounds of everything with geometry: the area a new paint volume covers
 ====================
 */
 static idBounds PaintableBounds( void ) {
@@ -4788,7 +4799,7 @@ static void PaintDab( const idVec3 &p ) {
 ====================
 EnsurePaintVolume
 
-	makes the paint area on the first stroke, so painting just works on a new map
+	Makes the paint area on the first stroke, so painting just works on a new map
 ====================
 */
 static bool EnsurePaintVolume( void ) {
@@ -4880,7 +4891,7 @@ static bool PaintToolPress( int view, const ImVec2 &mouse ) {
 ====================
 PaintToolUpdate
 
-	keeps the brush circle on the surface under the mouse and lays dabs along a stroke
+	Keeps the brush circle on the surface under the mouse and lays dabs along a stroke
 ====================
 */
 static void PaintToolUpdate( int view, const studioRect_t &r, const ImVec2 &mouse ) {
@@ -4958,7 +4969,7 @@ static void DrawPaintOverlay( int view, ImDrawList *dl ) {
 ====================
 RefreshGoreMaterials
 
-	blood decal materials of the game (the gore system picks from the same ones)
+	Blood decal materials of the game (the gore system picks from the same ones)
 ====================
 */
 static void RefreshGoreMaterials( void ) {
@@ -5192,7 +5203,7 @@ static void BlendSlot( int index, const char *label ) {
 ====================
 DrawPaintPanel
 
-	the bottom panel's Paint tab: the paint area, what the picked material blends, and new blend materials
+	The bottom panel's Paint tab: the paint area, what the picked material blends, and new blend materials
 ====================
 */
 static void DrawPaintPanel( void ) {
@@ -5373,7 +5384,7 @@ static void DrawPaintToolbar( void ) {
 ====================
 BrushToolPress
 
-	a left press with the draw or clip tool; returns true when the tool took it
+	A left press with the draw or clip tool; returns true when the tool took it
 ====================
 */
 static bool BrushToolPress( int view, const studioRect_t &r, const ImVec2 &mouse ) {
@@ -5399,7 +5410,7 @@ static bool BrushToolPress( int view, const studioRect_t &r, const ImVec2 &mouse
 ====================
 BrushToolUpdate
 
-	follows a draw or clip-point drag in its view; a press that didn't move selects like a click
+	Follows a draw or clip-point drag in its view; a press that didn't move selects like a click
 ====================
 */
 static void BrushToolUpdate( int view, const studioRect_t &r, const ImVec2 &mouse ) {
@@ -5464,7 +5475,7 @@ static const char *patchShapeNames[ PATCH_SHAPE_COUNT ] = { "Plane", "Cylinder",
 ====================
 CreatePatchEntity
 
-	a func_static holding one patch given in world space (stored relative to the entity origin)
+	A func_static holding one patch given in world space (stored relative to the entity origin)
 ====================
 */
 static idStudioEntity *CreatePatchEntity( const studioPatch_t &worldPatch ) {
@@ -5495,7 +5506,7 @@ static idStudioEntity *CreatePatchEntity( const studioPatch_t &worldPatch ) {
 ====================
 CreatePatch
 
-	one patch per selected world brush (replacing it, like the classic editor), else one at the view centre
+	One patch per selected world brush (replacing it, like the classic editor), else one at the view centre
 ====================
 */
 static void CreatePatch( studioPatchShape_t shape, int planeSize ) {
@@ -5574,7 +5585,7 @@ static void SelectedPatchEntities( idList<idStudioEntity *> &out ) {
 ====================
 PatchOp
 
-	applies to every patch of the selected entities; caps and thickening add patches next to them
+	Applies to every patch of the selected entities; caps and thickening add patches next to them
 ====================
 */
 static void PatchOp( studioPatchOp_t op ) {
@@ -5732,7 +5743,7 @@ static void DeselectItem( int uid, int brush ) {
 ====================
 SetGroupSelected
 
-	selects or deselects every member of a group
+	Selects or deselects every member of a group
 ====================
 */
 static void SetGroupSelected( const char *group, bool selected ) {
@@ -5765,7 +5776,7 @@ static void SetGroupSelected( const char *group, bool selected ) {
 ====================
 SelectItemGrouped
 
-	picking in the views: like SelectItem, but takes the item's whole group with it
+	Picking in the views: like SelectItem, but takes the item's whole group with it
 ====================
 */
 static void SelectItemGrouped( int uid, int brush, bool add, bool toggle ) {
@@ -5823,7 +5834,7 @@ static idStr NewGroupName( void ) {
 ====================
 SetSelectionGroupKeys
 
-	sets (or with an empty name, removes) the group of every selected item, inside the caller's undo step
+	Sets (or with an empty name, removes) the group of every selected item, inside the caller's undo step
 ====================
 */
 static void SetSelectionGroupKeys( const char *group ) {
@@ -5876,7 +5887,7 @@ static void UngroupSelection( void ) {
 ====================
 RegroupSelection
 
-	copies made by duplicate or prefab insertion get groups of their own
+	Copies made by duplicate or prefab insertion get groups of their own
 ====================
 */
 static void RegroupSelection( void ) {
@@ -6310,7 +6321,7 @@ idVec3 Studio_TestEffectPoint( bool onFloor ) {
 ====================
 Studio_ParticleChanged
 
-	particle models cache surfaces sized for each stage's count: emitters that show the effect are rebuilt
+	Particle models cache surfaces sized for each stage's count: emitters that show the effect are rebuilt
 ====================
 */
 void Studio_ParticleChanged( const char *name ) {
@@ -6506,7 +6517,7 @@ static void FreeAssetPreview( void ) {
 ====================
 StudioPreviewImage
 
-	the capture target exists from the start, so looking it up never tries to load a file of that name
+	The capture target exists from the start, so looking it up never tries to load a file of that name
 ====================
 */
 static void StudioPreviewImage( idImage *image ) {
@@ -6855,7 +6866,7 @@ static void HandleOrthoView( int index, const studioRect_t &r ) {
 ====================
 InputTextCommit
 
-	edits a text value; returns true (with the text in result) when the edit is committed
+	Edits a text value; returns true (with the text in result) when the edit is committed
 ====================
 */
 static bool InputTextCommit( const char *label, const char *value, idStr &result, float width ) {
@@ -8199,7 +8210,7 @@ bool Studio_PlaytestKey( bool isF8 ) {
 ====================
 DrawUIFrame
 
-	the frame's UI, wrapped by Studio_DrawUI
+	The frame's UI, wrapped by Studio_DrawUI
 ====================
 */
 static void DrawUIFrame( void ) {

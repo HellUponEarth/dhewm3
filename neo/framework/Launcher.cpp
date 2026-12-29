@@ -670,7 +670,7 @@ static bool GameLibraryExists( const char *modDir ) {
 ====================
 KnownModTitle
 
-	names of mods whose folder may lack a description.txt
+	Names of mods whose folder may lack a description.txt
 	(the remaster tools write one, but a hand copied install may not have it)
 ====================
 */
@@ -1113,7 +1113,7 @@ static bool SelectedIsRoE( const launcherState_t &st ) {
 ====================
 OriginalAvailable
 
-	only offered for Doom 3 and Resurrection of Evil
+	Only offered for Doom 3 and Resurrection of Evil
 ====================
 */
 static bool OriginalAvailable( const launcherState_t &st ) {

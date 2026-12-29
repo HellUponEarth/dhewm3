@@ -440,6 +440,16 @@ typedef struct fxSurfBuild_s {
 	idList<glIndex_t>		indexes;
 } fxSurfBuild_t;
 
+/*
+===============================================================================
+
+	idFxGeometry
+
+	Collects the triangles of an effect, one surface for each material.
+
+===============================================================================
+*/
+
 class idFxGeometry {
 public:
 	idList<fxSurfBuild_t *>	surfs;

@@ -44,6 +44,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 class idLight;
 
+/*
+===============================================================================
+
+	idHorrorDirector
+
+	Decides when something happens. What can happen is in Scares.h.
+
+===============================================================================
+*/
+
 class idHorrorDirector {
 public:
 							idHorrorDirector( void );

@@ -484,7 +484,7 @@ void SlowLog_Frame( void ) {
 ====================
 SlowLog_LevelStarts
 
-	the loading of a level is not a frame
+	The loading of a level is not a frame
 ====================
 */
 void SlowLog_LevelStarts( void ) {

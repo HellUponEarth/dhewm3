@@ -189,7 +189,7 @@ void VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[16], 
 ====================
 VK_Deform_MaxOffset
 
-	how far a deformed surface can leave its bounds (for the culling bounds)
+	How far a deformed surface can leave its bounds (for the culling bounds)
 ====================
 */
 float VK_Deform_MaxOffset( const idMaterial *material ) {
@@ -203,7 +203,7 @@ float VK_Deform_MaxOffset( const idMaterial *material ) {
 ====================
 VK_Deform_PrepareView
 
-	main thread, after the view's scene is built: buffers and the binding set for the upload pass
+	Main thread, after the view's scene is built: buffers and the binding set for the upload pass
 ====================
 */
 void VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *dynamicVertices ) {
@@ -240,7 +240,7 @@ void VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertice
 ====================
 VK_Deform_Record
 
-	in the scene upload pass, after the dynamic pool's upload: the deformed vertexes overwrite their
+	In the scene upload pass, after the dynamic pool's upload: the deformed vertexes overwrite their
 	reserved ranges
 ====================
 */

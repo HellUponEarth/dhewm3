@@ -72,8 +72,17 @@ private:
 	static idEcsPoolBase *	first;
 };
 
-// The components of one kind. Removing one moves the last one into its place, so an index or a pointer is only
-// good until the next Add() or Remove(); keep entity numbers instead.
+/*
+===============================================================================
+
+	idEcsPool
+
+	The components of one kind. Removing one moves the last one into its place, so an index or a pointer is only
+	good until the next Add() or Remove(); keep entity numbers instead.
+
+===============================================================================
+*/
+
 template< class type >
 class idEcsPool : public idEcsPoolBase {
 public:
@@ -157,6 +166,16 @@ ID_INLINE void idEcsPool<type>::Clear( void ) {
 
 // a system runs on the main thread, Run() may hand parts of it to the cores with ForEach()
 typedef void ( *ecsSystemFunc_t )( void );
+
+/*
+===============================================================================
+
+	idEcs
+
+	All components of all entities, one pool for each kind.
+
+===============================================================================
+*/
 
 class idEcs {
 public:

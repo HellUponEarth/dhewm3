@@ -402,7 +402,7 @@ static bool Fluid_EnsureBuffers( uint32_t maxDrops ) {
 ====================
 Fluid_EnsureMeshRoom
 
-	room for all triangles; what is in them has to be written again after they grew
+	Room for all triangles; what is in them has to be written again after they grew
 ====================
 */
 static bool Fluid_EnsureMeshRoom( nvrhi::BufferHandle &buffer, size_t &room, size_t need, const char *name, uint32_t stride ) {
@@ -782,7 +782,7 @@ static void Fluid_Pass( nvrhi::ICommandList *cmd, void * ) {
 ====================
 VK_Fluid_AddPasses
 
-	once per frame, in the main view
+	Once per frame, in the main view
 ====================
 */
 void VK_Fluid_AddPasses( void ) {

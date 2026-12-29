@@ -403,7 +403,7 @@ void VK_Particles_Shutdown( void ) {
 ====================
 VK_Particles_Ensure
 
-	grows a buffer to the next power of two elements; the binding set is made again
+	Grows a buffer to the next power of two elements; the binding set is made again
 ====================
 */
 static bool VK_Particles_Ensure( nvrhi::BufferHandle &buffer, uint64_t &capacity, uint64_t needed, uint32_t stride,

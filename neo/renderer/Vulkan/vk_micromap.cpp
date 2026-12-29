@@ -171,7 +171,7 @@ static void RetireData( micromapRef_t &data ) {
 ====================
 VK_Micromap_Free
 
-	the geometry slot was freed
+	The geometry slot was freed
 ====================
 */
 void VK_Micromap_Free( int key ) {
@@ -385,7 +385,7 @@ vkMicromapUse_t VK_Micromap_Instance( int slot, const vkGpuInstance_t &inst, con
 ====================
 VK_Micromap_Attach
 
-	the slot's BLAS is being built: with its micromap, if it has one whose build data is still there
+	The slot's BLAS is being built: with its micromap, if it has one whose build data is still there
 ====================
 */
 bool VK_Micromap_Attach( int slot, nvrhi::rt::GeometryDesc &geometry ) {
@@ -413,7 +413,7 @@ bool VK_Micromap_HasWork( void ) {
 ====================
 VK_Micromap_Record
 
-	works out the states and builds the micromaps, in front of the view's BLAS builds in the same pass
+	Works out the states and builds the micromaps, in front of the view's BLAS builds in the same pass
 ====================
 */
 void VK_Micromap_Record( nvrhi::ICommandList *cmd ) {

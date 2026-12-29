@@ -111,7 +111,7 @@ uint32_t VK_Skin_Generation( void ) {
 ====================
 VK_Skin_FreeMesh
 
-	any thread: the range is reused once no frame in flight can read it
+	Any thread: the range is reused once no frame in flight can read it
 ====================
 */
 void VK_Skin_FreeMesh( md5GpuMesh_t *mesh ) {
@@ -240,7 +240,7 @@ static uint32_t VK_Skin_PoolLimit( void ) {
 ====================
 VK_Skin_GrowPool
 
-	more room: a larger pool with the old contents at the same places
+	More room: a larger pool with the old contents at the same places
 ====================
 */
 static bool VK_Skin_GrowPool( uint32_t count ) {
@@ -407,7 +407,7 @@ void VK_Skin_AddJob( const srfTriangles_t *tri, uint32_t dynamicFirst ) {
 ====================
 VK_Skin_PrepareView
 
-	main thread or render thread, after the view's scene is built
+	Main thread or render thread, after the view's scene is built
 ====================
 */
 void VK_Skin_PrepareView( nvrhi::IBuffer *dynamicVertices ) {
@@ -435,7 +435,7 @@ void VK_Skin_PrepareView( nvrhi::IBuffer *dynamicVertices ) {
 ====================
 VK_Skin_Record
 
-	in the scene upload pass, after the dynamic pool's upload
+	In the scene upload pass, after the dynamic pool's upload
 ====================
 */
 void VK_Skin_Record( nvrhi::ICommandList *cmd ) {

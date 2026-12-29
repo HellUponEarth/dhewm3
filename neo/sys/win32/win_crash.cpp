@@ -116,7 +116,7 @@ crashThread_t *Sys_CrashInitThread( const char *name ) {
 ====================
 Crash_Request
 
-	runs in crashed threads: no heap, no C library locks, little stack
+	Runs in crashed threads: no heap, no C library locks, little stack
 ====================
 */
 static void Crash_Request( crashKind_t kind, EXCEPTION_POINTERS *pointers, const char *message ) {
@@ -244,7 +244,7 @@ static LONG WINAPI Crash_VectoredHandler( EXCEPTION_POINTERS *pointers ) {
 ====================
 Crash_RequestHere
 
-	for the reports that no exception started: the caller's registers, so that the dump and the stack start there
+	For the reports that no exception started: the caller's registers, so that the dump and the stack start there
 ====================
 */
 static void Crash_RequestHere( crashKind_t kind, DWORD code, const char *message ) {
@@ -457,7 +457,7 @@ static std::string Format( const char *fmt, ... ) {
 ====================
 Shared
 
-	a string of the shared memory, which a crash may have left without its end
+	A string of the shared memory, which a crash may have left without its end
 ====================
 */
 static std::string Shared( const char *text, size_t size ) {
@@ -713,7 +713,7 @@ static double Perf_Value( PDH_HCOUNTER counter ) {
 ====================
 Perf_PerProcess
 
-	sums a per process counter; instances are named "pid_1234_luid_..._engtype_3D"
+	Sums a per process counter; instances are named "pid_1234_luid_..._engtype_3D"
 ====================
 */
 static void Perf_PerProcess( PDH_HCOUNTER counter, std::map< DWORD, double > &out, bool drawingOnly ) {
@@ -1132,7 +1132,7 @@ static std::vector< std::pair< const char *, unsigned long long > > Registers( c
 ====================
 Registers_Text
 
-	the registers, and the memory they point to: often enough to recognize the object a crash was about
+	The registers, and the memory they point to: often enough to recognize the object a crash was about
 ====================
 */
 static std::string Registers_Text( const CONTEXT &context ) {
@@ -1262,7 +1262,7 @@ static std::string XmlValue( const std::string &xml, const char *before, char en
 ====================
 Windows_Events
 
-	driver resets, hardware errors and memory shortage; and, for a game that vanished, what Windows itself noted
+	Driver resets, hardware errors and memory shortage; and, for a game that vanished, what Windows itself noted
 ====================
 */
 static std::vector< std::string > Windows_Events( unsigned int seconds ) {
@@ -1387,7 +1387,7 @@ static bool Report_IsOurName( const wchar_t *name ) {
 ====================
 Report_DeleteOld
 
-	keeps the newest reports; only folders with our name pattern, and in them only our own files, are deleted
+	Keeps the newest reports; only folders with our name pattern, and in them only our own files, are deleted
 ====================
 */
 static void Report_DeleteOld( int keep ) {
@@ -1502,7 +1502,7 @@ static std::string Throttle_Text( unsigned long long bits ) {
 ====================
 Apps_Average
 
-	use of the other apps, averaged over the last seconds before the report
+	Use of the other apps, averaged over the last seconds before the report
 ====================
 */
 static apps_t Apps_Average( unsigned int seconds ) {
@@ -1914,7 +1914,7 @@ static std::string Html( const std::string &text ) {
 ====================
 Report_Settings
 
-	the settings file without anything that looks like a password
+	The settings file without anything that looks like a password
 ====================
 */
 static std::string Report_Settings( void ) {

@@ -209,7 +209,7 @@ void EngineCore_SetPrintQueueThread( bool queue ) {
 ====================
 EngineCore_IsPrintQueueThread
 
-	once the queue exists (the render thread started), every thread but the main thread queues: job workers
+	Once the queue exists (the render thread started), every thread but the main thread queues: job workers
 	run the render thread's jobs while the main thread runs the game logic
 ====================
 */

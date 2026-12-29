@@ -56,7 +56,16 @@ static const acousticMaterialInfo_t acousticMaterials[ACOUSTIC_NUM_MATS] = {
 static const float airAbsorption[ACOUSTIC_BANDS] = { 0.0003f, 0.0011f, 0.0090f };
 static const float bandFrequency[ACOUSTIC_BANDS] = { 250.0f, 1000.0f, 5000.0f };
 
-// idRandom only has 15 good bits and lives on the main thread
+/*
+===============================================================================
+
+	idAcousticRandom
+
+	idRandom only has 15 good bits and lives on the main thread
+
+===============================================================================
+*/
+
 class idAcousticRandom {
 public:
 					idAcousticRandom( int seed ) { state = (unsigned int)seed * 2654435769u + 1013904223u; Float(); }

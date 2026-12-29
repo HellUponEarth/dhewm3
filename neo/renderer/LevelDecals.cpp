@@ -148,7 +148,7 @@ static bool R_PiecesOverlap( const idBounds &a, const idBounds &b ) {
 ====================
 R_UsesVertexColors
 
-	the table that the numbers point into has no colors of vertexes
+	The table that the numbers point into has no colors of vertexes
 ====================
 */
 static bool R_UsesVertexColors( const idMaterial *material ) {
@@ -239,7 +239,7 @@ const int			SQUARE_SHAPE = 3;		// each one is twice as wide as the one before
 ====================
 R_DecalRoot
 
-	the end of a vertex's chain, which gets shorter on the way
+	The end of a vertex's chain, which gets shorter on the way
 ====================
 */
 static int R_DecalRoot( idList<int> &decalOfVertex, int vertex ) {
@@ -286,7 +286,7 @@ static void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVerte
 ====================
 R_CopyShape
 
-	the triangles of one shape, NULL = none
+	The triangles of one shape, NULL = none
 ====================
 */
 static srfTriangles_t *R_CopyShape( const srfTriangles_t *tri, const idList<int> &shapeOfTriangle, int shape ) {

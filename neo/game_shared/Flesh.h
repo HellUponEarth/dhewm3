@@ -35,6 +35,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // monsters and players, and shots don't hit it.
 const int MAX_DANGLING = 5;		// on one body
 
+/*
+===============================================================================
+
+	idTornFlesh
+
+	One piece of flesh, hanging on or torn off. Made by idTearManager.
+
+===============================================================================
+*/
+
 class idTornFlesh : public idEntity {
 public:
 	CLASS_PROTOTYPE( idTornFlesh );

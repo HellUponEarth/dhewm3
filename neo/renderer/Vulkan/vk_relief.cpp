@@ -352,7 +352,7 @@ static int VK_Relief_PropLevel( float distance ) {
 ====================
 VK_Relief_PropDistance
 
-	the nearest distance of a range, where the mesh must be good enough
+	The nearest distance of a range, where the mesh must be good enough
 ====================
 */
 static float VK_Relief_PropDistance( int level ) {
@@ -542,7 +542,7 @@ static void VK_Relief_WriteCache( reliefSource_t &src ) {
 ====================
 VK_Relief_HalfImage
 
-	halves an image, so that the queue doesn't hold hundreds of 4K images (the heights are coarser anyway)
+	Halves an image, so that the queue doesn't hold hundreds of 4K images (the heights are coarser anyway)
 ====================
 */
 static void VK_Relief_HalfImage( std::vector<uint8_t> &rgba, int &width, int &height ) {
@@ -565,7 +565,7 @@ static void VK_Relief_HalfImage( std::vector<uint8_t> &rgba, int &width, int &he
 ====================
 VK_Relief_Source
 
-	the heights of an image program, from memory, the cache or the image; NULL = no such image
+	The heights of an image program, from memory, the cache or the image; NULL = no such image
 ====================
 */
 static std::shared_ptr<reliefSource_t> VK_Relief_Source( const char *program, bool isHeightMap, bool prop ) {
@@ -635,7 +635,7 @@ static std::shared_ptr<reliefSource_t> VK_Relief_Source( const char *program, bo
 ====================
 VK_Relief_MaterialSource
 
-	can this material have relief, and where do its heights come from
+	Can this material have relief, and where do its heights come from
 ====================
 */
 static bool VK_Relief_MaterialSource( const idMaterial *material, idStr &program, bool &isHeightMap ) {
@@ -718,7 +718,7 @@ static void VK_Relief_EraseEntry( reliefEntries_t::iterator &it ) {
 ====================
 VK_Relief_AddMaterial
 
-	looks up the heights of a material once
+	Looks up the heights of a material once
 ====================
 */
 static void VK_Relief_AddMaterial( std::unordered_map<const idMaterial *, reliefMaterial_t> &table, const idMaterial *material, bool prop ) {
@@ -742,7 +742,7 @@ static void VK_Relief_AddMaterial( std::unordered_map<const idMaterial *, relief
 ====================
 VK_Relief_IsProp
 
-	monsters and weapons stay as they are (user), so do the pieces of the former
+	Monsters and weapons stay as they are (user), so do the pieces of the former
 ====================
 */
 static bool VK_Relief_IsProp( const idRenderModel *model ) {
@@ -804,7 +804,7 @@ static bool VK_Relief_IsAtlas( const srfTriangles_t *tri, float &surfaceArea ) {
 ====================
 VK_Relief_LoadProps
 
-	the static models that the level loaded. Entities don't exist in the renderer yet, so the models count, with every
+	The static models that the level loaded. Entities don't exist in the renderer yet, so the models count, with every
 	skin that was asked for.
 ====================
 */
@@ -1031,7 +1031,7 @@ static void VK_ReloadRelief_f( const idCmdArgs &args ) {
 ====================
 VK_Relief_PoolTriangles
 
-	asked by VK_Scene_Init, before VK_Relief_Init
+	Asked by VK_Scene_Init, before VK_Relief_Init
 ====================
 */
 uint32_t VK_Relief_PoolTriangles( void ) {
@@ -1067,7 +1067,7 @@ void VK_Relief_Init( void ) {
 ====================
 VK_Relief_Shutdown
 
-	before VK_Scene_Shutdown. The height data doesn't live on the GPU and stays for a vid_restart.
+	Before VK_Scene_Shutdown. The height data doesn't live on the GPU and stays for a vid_restart.
 ====================
 */
 void VK_Relief_Shutdown( void ) {
@@ -1089,7 +1089,7 @@ void VK_Relief_Shutdown( void ) {
 ====================
 VK_Relief_Integrate
 
-	a finished mesh takes the place of the one it was made for
+	A finished mesh takes the place of the one it was made for
 ====================
 */
 static void VK_Relief_Integrate( reliefJob_t &job ) {

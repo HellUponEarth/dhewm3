@@ -112,7 +112,7 @@ void idStudioPreview::Free( void ) {
 ====================
 StudioEditorPreviewImage
 
-	the capture target exists from the start, so looking it up never tries to load a file of that name
+	The capture target exists from the start, so looking it up never tries to load a file of that name
 ====================
 */
 static void StudioEditorPreviewImage( idImage *image ) {

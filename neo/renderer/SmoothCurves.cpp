@@ -79,6 +79,16 @@ edgeKey_t PlaceKey( const idVec3 &p, int dx, int dy, int dz ) {
 	return x | ( y << 21 ) | ( z << 42 );
 }
 
+/*
+===============================================================================
+
+	idCurveSmoother
+
+	Halves the facets of one curved surface, see SmoothCurves.h.
+
+===============================================================================
+*/
+
 class idCurveSmoother {
 public:
 	std::vector<curvePlace_t>							places;
@@ -266,7 +276,7 @@ private:
 ====================
 PlaneST
 
-	texture coordinates of a point in the plane of a triangle
+	Texture coordinates of a point in the plane of a triangle
 ====================
 */
 bool PlaneST( const idDrawVert &a, const idDrawVert &b, const idDrawVert &c, const idVec3 &p, idVec2 &st ) {
@@ -358,7 +368,7 @@ void SplitSurface( const idCurveSmoother &smoother, curveSurface_t &surf ) {
 ====================
 HasCurves
 
-	most brush models are boxes, find that out before anything is copied
+	Most brush models are boxes, find that out before anything is copied
 ====================
 */
 bool HasCurves( const srfTriangles_t *tri ) {

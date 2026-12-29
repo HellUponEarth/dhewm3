@@ -69,6 +69,16 @@ typedef struct {
 	int				num;
 } spheresSoA_t;
 
+/*
+===============================================================================
+
+	idSIMDSoA
+
+	The kernels. Each call goes to the fastest version the processor can run.
+
+===============================================================================
+*/
+
 class idSIMDSoA {
 public:
 	enum { LEVEL_SCALAR = 0, LEVEL_SSE41 = 1, LEVEL_AVX2 = 2 };

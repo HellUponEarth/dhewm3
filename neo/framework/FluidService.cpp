@@ -357,7 +357,7 @@ void idFluidServiceLocal::BuildWorld( void ) {
 ====================
 idFluidServiceLocal::GpuListener
 
-	from the renderer's back end
+	From the renderer's back end
 ====================
 */
 void idFluidServiceLocal::GpuListener( void ) {
@@ -401,7 +401,7 @@ void idFluidServiceLocal::RunGpu( void ) {
 ====================
 idFluidServiceLocal::GpuPlace
 
-	where a mesh is in the renderer's buffers; the first time it goes along with the next packet
+	Where a mesh is in the renderer's buffers; the first time it goes along with the next packet
 ====================
 */
 const fluid::gpuMesh_t *idFluidServiceLocal::GpuPlace( const std::shared_ptr<const fluid::idTriMesh> &mesh ) {

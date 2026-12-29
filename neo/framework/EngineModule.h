@@ -40,6 +40,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 class idDeclManager;
 
+/*
+===============================================================================
+
+	idEngineModule
+
+	One module that is compiled in from outside of this repository, see above.
+
+===============================================================================
+*/
+
 class idEngineModule {
 public:
 	// Registers the module (call from the constructor of a global instance).

@@ -204,7 +204,7 @@ static void VK_Shape_FreeAll( void ) {
 ====================
 VK_Shape_Sweep
 
-	shapes no frame has used for a while, and that no frame in flight reads, go away (once a second)
+	Shapes no frame has used for a while, and that no frame in flight reads, go away (once a second)
 ====================
 */
 static void VK_Shape_Sweep( void ) {
@@ -253,7 +253,7 @@ static inline uint64_t VK_Fnv( uint64_t h, const void *data, size_t bytes ) {
 ====================
 VK_Lod_IsAnimated
 
-	animated models (MD5) move their vertexes every frame; their shape is learned from one frame's pose
+	Animated models (MD5) move their vertexes every frame; their shape is learned from one frame's pose
 ====================
 */
 static bool VK_Lod_IsAnimated( const drawSurf_t *surf ) {
@@ -269,7 +269,7 @@ static bool VK_Lod_IsAnimated( const drawSurf_t *surf ) {
 ====================
 VK_Shape_AnimatedKey
 
-	the identity of an animated mesh. Every instance of an MD5 model points at the
+	The identity of an animated mesh. Every instance of an MD5 model points at the
 	index list its mesh owns, so the address and a few samples (a reloaded model may get the same address) tell
 	meshes apart without hashing the whole list for every monster and frame. Streamed and static copies of a mesh get
 	the same key, so a monster that stops moving keeps its level.
@@ -292,7 +292,7 @@ static uint64_t VK_Shape_AnimatedKey( const drawSurf_t *surf, int numVerts, cons
 ====================
 VK_Shape_Get
 
-	the shape of a slot's mesh, made when first needed. Static meshes are told apart by their indexes and positions;
+	The shape of a slot's mesh, made when first needed. Static meshes are told apart by their indexes and positions;
 	animated ones by their indexes and their model (their positions change every frame).
 ====================
 */
@@ -344,7 +344,7 @@ static vkShape_t *VK_Shape_Get( const drawSurf_t *surf, int slot, const void *ve
 ====================
 VK_Lod_Simplify
 
-	simplified levels: each about half the triangles of the one before, borders locked (another surface or material
+	Simplified levels: each about half the triangles of the one before, borders locked (another surface or material
 	continues there), position error plus a little texture coordinate and normal error
 	moved off the render thread. It must not use common, idStr or the frame memory.
 ====================
@@ -450,7 +450,7 @@ static void VK_Shape_RequestLods( vkShape_t *shape, const idDrawVert *verts, con
 ====================
 VK_Lod_Collect
 
-	render thread, once per frame: finished levels go into the static index pool
+	Render thread, once per frame: finished levels go into the static index pool
 ====================
 */
 static void VK_Lod_Collect( void ) {
@@ -487,7 +487,7 @@ static void VK_Lod_Collect( void ) {
 ====================
 VK_Lod_FreeSlot
 
-	the vertex cache freed a static slot and no frame reads it any more
+	The vertex cache freed a static slot and no frame reads it any more
 ====================
 */
 void VK_Lod_FreeSlot( int slot ) {
@@ -543,7 +543,7 @@ under r_vkLodPixels. Levels are made the first time a mesh is far enough to want
 ====================
 VK_Lod_Pick
 
-	split out of VK_Lod_Select, shared with VK_Lod_SelectStreamed (slot -1)
+	Split out of VK_Lod_Select, shared with VK_Lod_SelectStreamed (slot -1)
 ====================
 */
 static const vkShape_t *VK_Lod_Pick( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts,

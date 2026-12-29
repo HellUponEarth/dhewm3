@@ -159,7 +159,7 @@ int R_ImageStreaming_FloorLevel( int w, int h, int levels ) {
 ====================
 R_ImageStreaming_StartSmall
 
-	true when images start with their small levels
+	True when images start with their small levels
 ====================
 */
 bool R_ImageStreaming_StartSmall( void ) {
@@ -349,7 +349,7 @@ static void ApplyFeedback( void ) {
 ====================
 UnusedFrames
 
-	frames since an image was drawn; one that was only loaded so far counts as unused for ever
+	Frames since an image was drawn; one that was only loaded so far counts as unused for ever
 ====================
 */
 static int UnusedFrames( const imageStream_t &s ) {
@@ -360,7 +360,7 @@ static int UnusedFrames( const imageStream_t &s ) {
 ====================
 OnScreen
 
-	true while the screen asks for an image
+	True while the screen asks for an image
 ====================
 */
 static bool OnScreen( const imageStream_t &s ) {
@@ -371,7 +371,7 @@ static bool OnScreen( const imageStream_t &s ) {
 ====================
 TargetLevel
 
-	the level an image should have resident, ignoring the budget
+	The level an image should have resident, ignoring the budget
 ====================
 */
 static int TargetLevel( const imageStream_t &s ) {
@@ -414,7 +414,7 @@ static bool ReadLevels( idFile *f, void *dest, void *data ) {
 ====================
 StartRead
 
-	starts the read of the levels from level down; false if the read can't start now
+	Starts the read of the levels from level down; false if the read can't start now
 ====================
 */
 static bool StartRead( imageStream_t &s, int level, int priority ) {
@@ -447,7 +447,7 @@ static bool StartRead( imageStream_t &s, int level, int priority ) {
 ====================
 FinishReads
 
-	uploads finished reads, at most uploadBudget bytes
+	Uploads finished reads, at most uploadBudget bytes
 ====================
 */
 static void FinishReads( long long &uploadBudget ) {

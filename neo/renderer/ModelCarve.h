@@ -109,6 +109,16 @@ typedef struct carveResult_s {
 	float					msec;			// work of the thread
 } carveResult_t;
 
+/*
+===============================================================================
+
+	idModelCarver
+
+	What a game library sees of the carving. The implementation is in ModelCarve.cpp.
+
+===============================================================================
+*/
+
 class idModelCarver {
 public:
 	virtual					~idModelCarver() {}

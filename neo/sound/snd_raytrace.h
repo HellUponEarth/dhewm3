@@ -59,6 +59,16 @@ typedef struct {
 
 const int RT_MAX_PORTALS = 10;				// the most that idSoundWorldLocal::ResolveOrigin follows
 
+/*
+===============================================================================
+
+	idSoundTracer
+
+	The tracer thread and what it found out, see above.
+
+===============================================================================
+*/
+
 class idSoundTracer {
 public:
 							idSoundTracer( void );

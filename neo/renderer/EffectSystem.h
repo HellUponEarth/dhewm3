@@ -55,6 +55,16 @@ typedef struct fxCallbacks_s {
 	void					( *SpawnEntity )( void *userData, const char *entityDef, const idVec3 &origin, const idMat3 &axis, const idVec3 &velocity );
 } fxCallbacks_t;
 
+/*
+===============================================================================
+
+	idEffectSystem
+
+	What a game library sees of the effects.
+
+===============================================================================
+*/
+
 class idEffectSystem {
 public:
 	virtual					~idEffectSystem() {}

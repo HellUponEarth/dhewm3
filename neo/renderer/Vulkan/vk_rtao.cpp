@@ -228,7 +228,7 @@ static bool VK_RTAO_EnsureTargets( void ) {
 ====================
 VK_RTAO_EnsureSet
 
-	makes a pass's binding set again when something in it was replaced
+	Makes a pass's binding set again when something in it was replaced
 ====================
 */
 static bool VK_RTAO_EnsureSet( int pass, int turn, const nvrhi::BindingSetDesc &desc ) {

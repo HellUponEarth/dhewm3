@@ -111,7 +111,7 @@ void VK_Stream_Enable( bool enable ) {
 ====================
 VK_Stream_Poll
 
-	finished readbacks into the CPU copy, newest wins
+	Finished readbacks into the CPU copy, newest wins
 ====================
 */
 static void VK_Stream_Poll( void ) {

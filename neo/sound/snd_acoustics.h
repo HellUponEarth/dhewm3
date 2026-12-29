@@ -56,7 +56,16 @@ typedef enum {
 
 const int ACOUSTIC_TWOSIDED = 0x80;	// or'ed to a triangle's material: a sheet that blocks sound from both sides
 
-// growing array of plain data. idList would do, but it constructs and copies elements one at a time
+/*
+===============================================================================
+
+	idAcousticArray
+
+	Growing array of plain data. idList would do, but it constructs and copies elements one at a time
+
+===============================================================================
+*/
+
 template< class type >
 class idAcousticArray {
 public:
@@ -114,7 +123,16 @@ typedef struct {
 	bool					front;			// the ray came from the room side of the surface
 } acousticHit_t;
 
-// the triangles of one render model, in model space
+/*
+===============================================================================
+
+	idAcousticMesh
+
+	The triangles of one render model, in model space
+
+===============================================================================
+*/
+
 class idAcousticMesh {
 public:
 	idBounds						bounds;
@@ -132,7 +150,16 @@ typedef struct {
 	idBounds				bounds;			// world space
 } acousticInstance_t;
 
-// where the models are: rebuilt for every update, never changed while it is traced
+/*
+===============================================================================
+
+	idAcousticScene
+
+	Where the models are: rebuilt for every update, never changed while it is traced
+
+===============================================================================
+*/
+
 class idAcousticScene {
 public:
 	idAcousticArray<acousticInstance_t>	instances;
@@ -189,7 +216,16 @@ typedef struct {
 	float					energy[ACOUSTIC_BANDS];		// what a reflection here still brings to the listener
 } acousticBounce_t;
 
-// the listener's rays; one set serves every source of an update
+/*
+===============================================================================
+
+	idAcousticListener
+
+	The listener's rays; one set serves every source of an update
+
+===============================================================================
+*/
+
 class idAcousticListener {
 public:
 	idVec3								origin;
