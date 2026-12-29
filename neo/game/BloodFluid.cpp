@@ -352,7 +352,7 @@ bool idBloodFluid::HitsArtery( const bloodWound_t &wound, const idVec3 &out ) co
 	const char *place = NULL;
 	if ( necks > 0 ) {
 		const idVec3 &top = neck[Min( necks, 2 ) - 1];
-		if ( LineToPiece( wound.origin, out, neck[0], top ) < 2.4f * size && ( wound.origin - ( neck[0] + top ) * 0.5f ).Length() < reach ) {
+		if ( LineToPiece( wound.origin, out, neck[0], top ) < 3.0f * size && ( wound.origin - ( neck[0] + top ) * 0.5f ).Length() < reach ) {
 			place = "throat";
 		}
 	}
@@ -362,12 +362,12 @@ bool idBloodFluid::HitsArtery( const bloodWound_t &wound, const idVec3 &out ) co
 		down.Normalize();
 		for ( int i = 0; i < 2 && !place; i++ ) {
 			const idVec3 pit = arm[i] + down * ( 3.0f * size );
-			if ( LineToPiece( wound.origin, out, pit, pit + down * ( 2.0f * size ) ) < 2.4f * size && ( wound.origin - pit ).Length() < reach ) {
+			if ( LineToPiece( wound.origin, out, pit, pit + down * ( 2.0f * size ) ) < 2.8f * size && ( wound.origin - pit ).Length() < reach ) {
 				place = "armpit";
 			}
 		}
 		const idVec3 groin = down * ( 1.5f * size );
-		if ( !place && LineToPiece( wound.origin, out, leg[0] + groin, leg[1] + groin ) < 2.6f * size && ( wound.origin - hips ).Length() < reach ) {
+		if ( !place && LineToPiece( wound.origin, out, leg[0] + groin, leg[1] + groin ) < 4.0f * size && ( wound.origin - hips ).Length() < reach ) {
 			place = "groin";
 		}
 	}
