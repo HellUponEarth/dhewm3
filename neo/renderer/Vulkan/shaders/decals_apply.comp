@@ -238,6 +238,8 @@ void main() {
 	vec3 stackedNormal = surface.normal;
 	vec3 left = vec3( 1.0 );	// light that the filters let through
 	bool changed = false;
+	float soaked = 0.0;		// blood in the cloth; the most counts, so a trail made of pieces has no dark joints
+	vec3 soakedDepth = vec3( 0.0 );
 	// the list has the newest first, and stacked decals have to go on in the order they were made
 	for ( int i = TakeLast( kept ); i >= 0; i = TakeLast( kept ) ) {
 		DecalVolume v = volumes[indexes[block.x + uint( i )]];
@@ -256,6 +258,19 @@ void main() {
 			float z = max( dot( v.z, vec4( p, 1.0 ) ), 1e-4 );
 			dx = ( dx - st * dot( v.z.xyz, px ) ) / z;
 			dy = ( dy - st * dot( v.z.xyz, py ) ) / z;
+		}
+		vec2 slope;
+		float shape = ( v.info & ( DECAL_SOAKED | DECAL_BEAD ) ) != 0u ? DecalShape( v, st, slope ) * color.a : -1.0;
+		if ( shape == 0.0 ) {
+			continue;
+		}
+		if ( ( v.info & DECAL_SOAKED ) != 0u ) {
+			if ( shape > soaked ) {
+				soaked = shape;
+				soakedDepth = decalMaterials[m].surface.layerScale.rgb;
+			}
+			changed = true;
+			continue;
 		}
 		uint flags = decalMaterials[m].surface.flags;
 		uint mode = decalMaterials[m].mode;
@@ -277,6 +292,10 @@ void main() {
 			}
 			changed = true;
 			continue;
+		}
+		if ( shape > 0.0 ) {
+			diffuseMap = vec4( 1.0 );	// as thick as it gets
+			diffuse = vec4( shape );
 		}
 		if ( diffuse.a <= 0.0 ) {
 			continue;
@@ -305,6 +324,9 @@ void main() {
 		// a liquid levels itself; at full strength the slopes at a pool's rim tear the mirrored room apart
 		if ( mode == DECALMODE_LIQUID ) {
 			local.xy *= 0.5;
+		}
+		if ( shape > 0.0 ) {
+			local = vec3( slope, 1.0 );
 		}
 		if ( mode == DECALMODE_STACKED ) {
 			// t runs against the bitangent as often as not, which the reorientation doesn't mind as both use the same axes
@@ -337,6 +359,9 @@ void main() {
 	}
 	ApplyDecalLayer( layers[0], 0u, 0.0, 0.0, surface );
 	ApplyDecalLayer( layers[1], 1u, dc.joinDeepen, 0.0, surface );
+	if ( soaked > 0.0 ) {
+		SoakSurface( soaked, soakedDepth, dc.liquidBody, surface );
+	}
 	ApplyDecalLayer( layers[2], 2u, dc.liquidDeepen, dc.liquidBody, surface );
 	if ( any( lessThan( left, vec3( 1.0 ) ) ) ) {
 		surface.albedo.rgb *= left;

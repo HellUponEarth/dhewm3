@@ -57,7 +57,9 @@ public:
 	// a wound starts bleeding. Wounds closer than one radius on the same joint are merged into one.
 	void				AddWound( const bloodWound_t &wound );
 	// blood thrown out of ent at once; spread 0 = a jet along dir, 1 = a half sphere; amount on the scale of flow
-	void				Burst( const idEntity *ent, const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount );
+	void				Burst( const idEntity *ent, const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount, bool blast = false );
+	// how far blood leaves a body, in units; 0 = as far as its pressure takes it. A blast ( Burst ) has no limit.
+	static float		Reach( void );
 	// a body was split: wounds of from on these joints go on bleeding on to, which has the same skeleton
 	void				MoveWounds( idEntity *from, idEntity *to, const idList<jointHandle_t> &joints );
 	void				RemoveWounds( idEntity *ent, jointHandle_t joint );
@@ -101,6 +103,7 @@ private:
 		idVec3			localJetDir;
 		float			jetFraction;
 		float			strayFraction;
+		bool			artery;			// sprays with full force, whatever g_bloodFluidReach says
 		// End of Code Modification - Arterial Spray
 	} fluidWound_t;
 
@@ -151,6 +154,7 @@ private:
 	idBloodFluid *		FluidOf( const idEntity *ent );
 	bool				WoundTransform( idEntity *ent, jointHandle_t joint, idVec3 &origin, idMat3 &axis ) const;
 	void				AddEmit( const idVec3 &origin, const idVec3 &dir, const idVec3 &velocity, float radius, float spread, float speed, int count );
+	bool				HitsArtery( const bloodWound_t &wound, const idVec3 &out ) const;
 	void				ThinkWounds( float dt );
 	void				ThinkBursts( float dt );
 	void				UpdateSurfaces( const fluidSurface_t *surfaces, int numSurfaces );

@@ -898,6 +898,27 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 
 /*
 ====================
+idRenderWorldLocal::ProjectSkinOverlay
+====================
+*/
+// Code Modification - Blood On Bodies
+void idRenderWorldLocal::ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id ) {
+	idRenderEntityLocal *def = entityHandle >= 0 && entityHandle < entityDefs.Num() ? entityDefs[entityHandle] : NULL;
+	if ( !def || def->parms.hModel->IsDynamicModel() != DM_CACHED ) {
+		return;
+	}
+	if ( idDecalVolumes::Enabled() && decalVolumes.AddToSkin( def, localTextureAxis, material, localPoint, -localNormal, joint, shape, id ) ) {
+		return;
+	}
+	// the old overlays only know pictures, and can't be moved
+	if ( shape == SKIN_PICTURE && id == 0 ) {
+		ProjectOverlay( entityHandle, localTextureAxis, material );
+	}
+}
+// End of Code Modification - Blood On Bodies
+
+/*
+====================
 idRenderWorldLocal::ProjectDryingOverlay
 ====================
 */
