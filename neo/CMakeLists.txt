@@ -1094,6 +1094,7 @@ set(src_game_shared
 	game_shared/BendLattice.cpp
 	game_shared/GlassPane.cpp
 	game_shared/GlassSheet.cpp
+	game_shared/GoreLevel.cpp	# Code Modification - Gore Level
 	game_shared/SoftTets.cpp	# Code Modification - Tetra Flesh
 	game_shared/TetFlesh.cpp	# Code Modification - Tetra Flesh
 )

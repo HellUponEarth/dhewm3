@@ -29,8 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 	- faces that break between tetrahedra, and splinters that ride on them: Parker,
 	  O'Brien, "Real-Time Deformation and Fracture in a Game Environment", 2009
 
-	Metal has a solver of its own ( BendLattice.h ): it is far too stiff for this one,
-	and this one tears, which that one can't.
+	Metal has a solver of its own so far ( BendLattice.h ), because its bends stay.
 
 	Everything has a fixed size. A step never allocates, and gives the same result for
 	the same input. The class has no pointers, so a savegame can write it as it is.

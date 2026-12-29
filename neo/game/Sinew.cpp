@@ -21,6 +21,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "Actor.h"
 #include "Tear.h"
 #include "Sinew.h"
+#include "GoreLevel.h"
 
 // Code Modification - Ripped Cuts: see Sinew.h
 
@@ -180,7 +181,7 @@ void idSinews::Create( idAnimatedEntity *a, idAnimatedEntity *b, const carveTie_
 		}
 		s.holds = 1;
 		s.rest = 0.0f;			// not measured yet
-		s.reach = ( 6.0f + 28.0f * Square( gameLocal.random.RandomFloat() ) ) * stretch * g_tearStretch.GetFloat();
+		s.reach = ( 6.0f + 28.0f * Square( gameLocal.random.RandomFloat() ) ) * stretch * g_tearStretch.GetFloat() * GoreLevel().stretch;
 	}
 	const renderEntity_t *re = a->GetRenderEntity();
 	self->renderEntity.customSkin = re->customSkin;

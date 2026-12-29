@@ -2513,7 +2513,7 @@ static CVarOption gameOptions[] = {
 		if ( ImGui::SliderInt( "Gore Amount", &val, 0, 5, amounts[val], ImGuiSliderFlags_AlwaysClamp ) ) {
 			cvar.SetInteger( val );
 		}
-		AddCVarOptionTooltips( cvar, "Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
+		AddCVarOptionTooltips( cvar, "Blood, wounds, torn off parts, guts and organs. Standard is calm, every step tears more, 16X is over the top. Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
 	} ),
 	// End of Code Modification - Gore Slider
 	// Code Modification - Blood Fluid

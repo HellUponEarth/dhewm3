@@ -24,6 +24,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "Tear.h"
 #include "Flesh.h"
 #include "TetFlesh.h"
+#include "GoreLevel.h"
 
 // Code Modification - Flesh Tearing: see Flesh.h
 
@@ -620,7 +621,7 @@ void idTornFlesh::Rip( const idVec3 &dir, float force, bool burst ) {
 	const idVec3 lead = out.Cross( idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() ) );
 	Throw( push, lead, ( burst ? 130.0f : 70.0f ) * force );
 	for ( int c = 0; c < NumStrands(); c++ ) {
-		strands[c].reach = soft.size * ( 0.8f + 2.2f * gameLocal.random.RandomFloat() ) * g_tearStretch.GetFloat();
+		strands[c].reach = soft.size * ( 0.8f + 2.2f * gameLocal.random.RandomFloat() ) * ( g_tearStretch.GetFloat() * GoreLevel().stretch );
 		if ( strands[c].holds ) {
 			strands[c].snapTime = gameLocal.time + ( burst ? gameLocal.random.RandomInt( 150 ) : 120 + gameLocal.random.RandomInt( 700 ) );
 		}
@@ -848,7 +849,7 @@ void idTornFlesh::Simulate( const idVec3 &out ) {
 		}
 		const float rest = soft.cell[ face.bit == 2 ? 1 : 2 ];
 		const float now = ( CellCenter( face.cell[0] ) - CellCenter( face.cell[1] ) ).Length();
-		if ( now > rest * ( 1.0f + face.limit * g_tearStretch.GetFloat() ) ) {
+		if ( now > rest * ( 1.0f + face.limit * ( g_tearStretch.GetFloat() * GoreLevel().stretch ) ) ) {
 			face.holds = 0;
 			split = true;
 		}
@@ -1051,7 +1052,7 @@ void idTornFlesh::Think( void ) {
 				startTime = gameLocal.time;
 			} else if ( state == FLESH_LOOSE && gameLocal.time - startTime > LOOSE_TIME ) {
 				idAnimatedEntity *from = static_cast<idAnimatedEntity *>( ent );
-				if ( gameLocal.random.RandomFloat() < 0.6f * g_tearDangle.GetFloat() && tearManager.NumDangling( from ) < MAX_DANGLING ) {
+				if ( gameLocal.random.RandomFloat() < 0.6f * g_tearDangle.GetFloat() * GoreLevel().dangle && tearManager.NumDangling( from ) < MAX_DANGLING ) {
 					// it slides out of the wound but one side holds on
 					const renderEntity_t *re = from->GetRenderEntity();
 					const idVec3 side = localHinge * re->joints[joint].ToMat3() * re->axis;

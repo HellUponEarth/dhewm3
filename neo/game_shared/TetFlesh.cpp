@@ -16,6 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "Actor.h"
 #include "Tear.h"
 #include "TetFlesh.h"
+#include "GoreLevel.h"
 
 extern idCVar g_tearStretch;
 extern idCVar g_tearWobble;
@@ -133,8 +134,8 @@ idTetFlesh *idTetFlesh::CreateTetra( idAnimatedEntity *body, idRenderModel *mode
 	material.drag = 1.2f;
 	material.fibre = tetra.axis[1];
 	// the pellets of a shotgun cut it into strips already
-	material.limitAlong = 1.0f + STRETCH_ALONG * g_tearStretch.GetFloat();
-	material.limitAcross = 1.0f + STRETCH_ACROSS * g_tearStretch.GetFloat() * ( ( kind == WOUND_SHOTGUN ) ? 0.5f : 1.0f );
+	material.limitAlong = 1.0f + STRETCH_ALONG * ( g_tearStretch.GetFloat() * GoreLevel().stretch );
+	material.limitAcross = 1.0f + STRETCH_ACROSS * ( g_tearStretch.GetFloat() * GoreLevel().stretch ) * ( ( kind == WOUND_SHOTGUN ) ? 0.5f : 1.0f );
 	flesh.Finish( material, gameLocal.random.RandomInt( 30000 ) );
 	for ( int i = 0; i < tetra.numNodes; i++ ) {
 		flesh.nodes[i].pos = piece->nodeHomes[i];
@@ -165,7 +166,7 @@ idTetFlesh *idTetFlesh::CreateTetra( idAnimatedEntity *body, idRenderModel *mode
 		// where the wound holds on hard it lets go late, or a blast would take the piece away before it stretches
 		for ( int g = 0; g < tetra.numGrains; g++ ) {
 			if ( flesh.ties[g].strength * tetra.numGrains > RIP_TIE_HINGE * 0.1f ) {
-				piece->strands[g].reach = tetra.size * ( 2.5f + 2.5f * gameLocal.random.RandomFloat() ) * g_tearStretch.GetFloat();
+				piece->strands[g].reach = tetra.size * ( 2.5f + 2.5f * gameLocal.random.RandomFloat() ) * ( g_tearStretch.GetFloat() * GoreLevel().stretch );
 				if ( burst ) {
 					piece->strands[g].snapTime += 100 + gameLocal.random.RandomInt( 250 );
 				}

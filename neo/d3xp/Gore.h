@@ -66,6 +66,8 @@ public:
 	static bloodKind_t	BloodOf( const idDict &args );
 	// hands the kind on to something that came off a body
 	static void			SetBlood( idDict &args, bloodKind_t kind );
+	// g_gore: 0 = off, 1 = Standard to 5 = 16X. What it means for wounds is in GoreLevel.cpp
+	int					Level( void ) const;
 	// 1, 2, 4, 8 or 16 times the standard amount of blood
 	float				Amount( void ) const;
 
