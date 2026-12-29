@@ -58,6 +58,8 @@ static const originalValue_t originalValues[] = {
 	{ "g_burnAllEnemies", "0" },
 
 	// --- gameplay ---
+	{ "g_glassFracture", "0" },	// glass breaks at the shot that kills it and leaves other holes
+	{ "g_bendDoors", "0" },
 	{ "g_oneHeadshotKill", "0" },
 	{ "g_bleedDamage", "0" },	// Code Modification - Bleed Damage
 	{ "g_headshotScale", "1" },
