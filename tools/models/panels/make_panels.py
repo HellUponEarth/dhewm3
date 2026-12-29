@@ -94,6 +94,12 @@ def z_mcity1(v, P, c):
 def z_tile(v, P, c):   # punched holes, staggered
     o = full(c, P); y, z = P[:, 1]-32, P[:, 2]-32; i = np.round(z/1.0); y1 = y-np.where(i % 2 == 0, 0, 1.0); d = np.hypot(y1-np.round(y1/2)*2, z-i)
     m = ((1-ss(.24, .4, d))*((np.abs(y) < 24.6) & (np.abs(z) < 24.6) & (P[:, 0] > -.8)))[:, None]; return o+(lin(14, 14, 15)-o)*m
+def two_tone(P, c, lo, hi, dark, wide, slope):   # warning stripes in a shade of the paint between two heights
+    b = (P[:, 2] > lo) & (P[:, 2] < hi) & (P[:, 1] > .5); return np.where(b[:, None], c*dark+(c*1.1-c*dark)*stripes(P, wide, slope), full(c, P))
+def z_mcityc1(v, P, c):   # cream above, a tan band with stripes above the ledge
+    o = two_tone(P, c, 107, 121, .34, 18, 1.0); b = (P[:, 2] >= 121) & (P[:, 2] < 159.6) | (P[:, 2] <= 107) & (P[:, 2] > 104); o[b] = np.asarray(c)*(.44, .42, .36); return o
+def z_minwall8(v, P, c): o = two_tone(P, c, 206, 260, .55, 44, -1.0); b = (P[:, 0] > -.45) | (P[:, 1] < 16) | (P[:, 1] > 240); o[b] = full(c, P)[b]; return o
+def z_stewall2a(v, P, c): o = full(c, P); o[(P[:, 2] > 130) & (P[:, 2] < 192.6)] = lin(178, 181, 174) if v in ('_grn', '_blu') else np.clip(np.asarray(c)*1.2, 0, .55); a = (P[:, 2] > 25.6) & (P[:, 2] < 128.6); o[a] = np.asarray(c)*.8; return o
 def z_enwall14(v, P, c):   # warning stripes in the sunken band
     b = within(P, 13.6, 114.4, 128-105, 128-96.4) & (P[:, 0] < -1); s = ss(-.05, .05, np.sin((P[:, 1]-P[:, 2]*1.0)*2*np.pi/32))[:, None]
     return np.where(b[:, None], c*.45+(c*1.15-c*.45)*s, full(c, P))
@@ -170,6 +176,16 @@ PANELS = {
     'enwall22': dict(make=('base4', 'enwall22'), bare=0.4, size=(128, 256), cuts=grid(128, 256, 64), looks={'': ([EN+'enwall22b'], (54, 58, 61), (56, 56, 54)), 'al': ([AL+'a_enwall22b'], (32, 46, 54), (50, 50, 46)), 'e': ([EN+'enwall22e'], (44, 43, 41), (52, 50, 46)), '_r': ([EN+'enwall22'], (100, 72, 55), (60, 50, 42))}, rusty=3),
     'outfactory11': dict(make=('base4', 'outfactory11'), bare=0.25, size=(256, 256), cuts=grid(256, 256, 64), looks={'': (['textures/outside/outfactory11'], (122, 88, 68), (84, 66, 52))}, rusty=6),
     'outfactory15': dict(make=('base4', 'outfactory15'), bare=0.2, size=(256, 256), cuts=grid(256, 256, 64), looks={'': (['textures/outside/outfactory15'], (150, 138, 124), (86, 80, 74)), 'a': (['textures/outside/outfactory15a'], (114, 102, 82), (72, 66, 56))}, rusty=4),
+    'gotcgate': dict(make=('base5', 'gotcgate'), bare=0.45, size=(128, 256), cuts=grid(128, 256, 64), looks={'': ([BW+'gotcgate'], (62, 57, 51), (46, 43, 40))}, rusty=3),
+    'sgirder2': dict(make=('base5', 'sgirder2'), bare=0.4, size=(128, 64), cuts=grid(128, 64, 64), looks={'': (['textures/base_trim/a_sgirder2_01'], (114, 76, 52), (98, 71, 54)), '_cav': (['textures/base_trim/a_sgirder2cav'], (78, 62, 52), (68, 57, 50))}, rusty=3),
+    'wafer': dict(make=('base5', 'wafer'), bare=0.5, size=(256, 64), cuts=grid(256, 64, 64), looks={'': ([BW+'stelabwafer1'], (98, 98, 99), (88, 88, 89)), '_mc': ([MC+'stelabwafer1'], (120, 126, 128), (110, 114, 116)), '_g': ([BW+'gholabwafer1'], (80, 80, 81), (72, 72, 73))}, rusty=0.8),
+    'cpupanels1': dict(make=('base5', 'cpupanels1'), bare=0.3, size=(512, 128), cuts=grid(512, 128, 128), looks={'': (['textures/object/cpupanels1'], (52, 62, 60), (64, 72, 70))}, rusty=1.6),
+    'minwall11': dict(make=('base5', 'minwall11'), bare=0.3, size=(256, 256), cuts=grid(256, 256, 64), looks={'': ([MC+'minwall11'], (128, 134, 136), (158, 158, 148)), '_whi': ([BW+'minwall11whi'], (176, 178, 173), (166, 166, 158)), '_grn': ([BW+'minwall11'], (117, 129, 123), (158, 158, 148)), '_yel': ([BW+'minwall11yel'], (172, 156, 102), (158, 158, 148)), '_blu': ([BW+'minwall11blu'], (110, 119, 129), (158, 158, 148))}, rusty=0.8),
+    'minwall8': dict(make=('base5', 'minwall8'), bare=0.4, size=(256, 256), cuts=grid(256, 256, 64), looks={'': ([MC+'minwall8'], (80, 85, 88), (100, 102, 101)), '_blu': ([BW+'minwall8blu'], (98, 107, 113), (112, 116, 116)), '_grn': ([BW+'minwall8'], (100, 105, 100), (112, 114, 110))}, zones=z_minwall8, rusty=0.8),
+    'mcityc10': dict(make=('base5', 'mcityc10'), bare=0.3, size=(256, 128), cuts=grid(256, 128, 64), looks={'': ([MC+'mcityc10'], (102, 110, 102), (92, 96, 90))}, rusty=1.0),
+    'mcityc1': dict(make=('base5', 'mcityc1'), bare=0.25, size=(256, 256), cuts=grid(256, 256, 64), looks={'': ([MC+'mcityc1'], (188, 184, 166), (124, 126, 124))}, zones=z_mcityc1, rusty=0.7),
+    'stewall2a': dict(make=('base5', 'stewall2a'), bare=0.3, size=(256, 256), cuts=grid(256, 256, 64), looks={'': ([BW+'stewall2a'], (174, 177, 170), (122, 122, 118)), '_grn': ([BW+'stewall2a_grn'], (100, 119, 109), (128, 127, 125)), '_mc': ([MC+'stewall2a'], (104, 107, 102), (98, 97, 93)), '_blu': ([BW+'stewall2a_blu'], (88, 102, 114), (124, 125, 128))}, zones=z_stewall2a, rusty=0.8),
+    'minwall3d': dict(make=('base5', 'minwall3d'), bare=0.35, size=(128, 256), cuts=grid(128, 256, 64), looks={'': ([BW+'minwall3d'], (108, 120, 112), (96, 100, 96)), '_blu': ([BW+'minwall3dblu'], (96, 101, 106), (90, 94, 98)), '_yel': ([BW+'minwall3dyel'], (160, 152, 108), (110, 108, 96)), '_g': ([BW+'ghowall3d'], (86, 100, 91), (80, 84, 80))}, rusty=1.0),
     'edge3': dict(make=('beams', 'edge3'), size=(128, 8), res=1024, cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([MC+'mchangar3'], (206, 122, 62), (120, 112, 100))}, rusty=2.4)}
 # treads of stairs in five sizes, the engine takes the one that fits (keyword "step"). They need their own file: an engine
 # without that keyword would take them for walls. The same goes for the ceilings, whose pictures are on many floors too.
