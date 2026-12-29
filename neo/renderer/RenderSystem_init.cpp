@@ -66,7 +66,9 @@ const char *r_rendererArgs[] = { "best", "arb2", NULL };
 
 idCVar r_inhibitFragmentProgram( "r_inhibitFragmentProgram", "0", CVAR_RENDERER | CVAR_BOOL, "ignore the fragment program extension" );
 idCVar r_useLightPortalFlow( "r_useLightPortalFlow", "1", CVAR_RENDERER | CVAR_BOOL, "use a more precise area reference determination" );
-idCVar r_multiSamples( "r_multiSamples", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "number of antialiasing samples" );
+// Code Modification - No MSAA: kept because menus, configs and mods name it
+idCVar r_multiSamples( "r_multiSamples", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "no effect: the Vulkan renderer has no MSAA, use r_vkTAA and r_vkEdgeAA for smooth edges" );
+// End of Code Modification - No MSAA
 idCVar r_mode( "r_mode", "5", CVAR_ARCHIVE | CVAR_RENDERER | CVAR_INTEGER, "video mode number" );
 idCVar r_displayRefresh( "r_displayRefresh", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_NOCHEAT, "optional display refresh rate option for vid mode", 0.0f, 200.0f );
 idCVar r_fullscreen( "r_fullscreen", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "0 = windowed, 1 = full screen" );
@@ -478,6 +480,28 @@ idStr R_GetVidModeValsString(bool addCustom)
 // DG end
 
 
+// Code Modification - Menu Restarts: the settings that textures and samplers are made with
+static const char *R_ImageSettings( void ) {
+	static idStr settings;
+	settings.Clear();
+	const idCVar *cvars[] = {
+		&idImageManager::image_filter, &idImageManager::image_anisotropy, &idImageManager::image_lodbias,
+		&idImageManager::image_roundDown, &idImageManager::image_useAllFormats, &idImageManager::image_ignoreHighQuality,
+		&idImageManager::image_usePrecompressedTextures, &idImageManager::image_useCompression, &idImageManager::image_useNormalCompression,
+		&idImageManager::image_forceDownSize, &idImageManager::image_downSize, &idImageManager::image_downSizeLimit,
+		&idImageManager::image_downSizeSpecular, &idImageManager::image_downSizeSpecularLimit,
+		&idImageManager::image_downSizeBump, &idImageManager::image_downSizeBumpLimit
+	};
+	for ( int i = 0; i < (int)( sizeof( cvars ) / sizeof( cvars[0] ) ); i++ ) {
+		settings += cvars[i]->GetString();
+		settings += ";";
+	}
+	return settings.c_str();
+}
+
+static idStr	r_loadedImageSettings;	// what they were when the renderer started
+// End of Code Modification - Menu Restarts
+
 /*
 ==================
 R_InitOpenGL
@@ -522,7 +546,6 @@ void R_InitOpenGL( void ) {
 		parms.fullScreen = r_fullscreen.GetBool();
 		parms.fullScreenDesktop = r_fullscreenDesktop.GetBool();
 		parms.displayHz = r_displayRefresh.GetInteger();
-		parms.multiSamples = r_multiSamples.GetInteger();
 		parms.stereo = false;
 
 		if ( GLimp_Init( parms ) ) {
@@ -539,7 +562,6 @@ void R_InitOpenGL( void ) {
 		r_mode.SetInteger( 3 );
 		r_fullscreen.SetInteger( 0 );
 		r_displayRefresh.SetInteger( 0 );
-		r_multiSamples.SetInteger( 0 );
 	}
 
 	// Code Modification - Vulkan Renderer Stage 12: GLimp_Init() created the Vulkan device (there is no GL
@@ -562,6 +584,7 @@ void R_InitOpenGL( void ) {
 	R_InitFrameData();
 	r_gammaInShader.ClearModified();
 	// End of Code Modification - Vulkan Renderer Stage 12
+	r_loadedImageSettings = R_ImageSettings();	// Code Modification - Menu Restarts
 }
 
 /*
@@ -1763,6 +1786,12 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 			forceWindow = true;
 			continue;
 		}
+		// Code Modification - Menu Restarts: "auto" keeps the renderer running unless textures have to be made anew
+		if ( idStr::Icmp( args.Argv( i ), "auto" ) == 0 ) {
+			full = r_loadedImageSettings != R_ImageSettings();
+			continue;
+		}
+		// End of Code Modification - Menu Restarts
 	}
 
 	// DG: allow enforcing full vid restarts (when vid_restart is called from the menu or whatever)
@@ -1774,7 +1803,7 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 
 	// DG: in partial mode, try to just resize the window (and make it fullscreen or windowed)
 	//     instead of doing a full vid_restart. Still falls back to a full vid_restart
-	//     in case this doesn't work (for example because MSAA settings have changed)
+	//     in case this doesn't work
 	if ( !full ) {
 		int wantedWidth=0, wantedHeight=0;
 		if ( !R_GetModeInfo( &wantedWidth, &wantedHeight, r_mode.GetInteger() ) ) {
@@ -1787,9 +1816,6 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 			parms.fullScreen = ( forceWindow ) ? false : r_fullscreen.GetBool();
 			parms.fullScreenDesktop = r_fullscreenDesktop.GetBool();
 			parms.displayHz = r_displayRefresh.GetInteger();
-			// "vid_restart partial windowed" is used in case of errors to return to windowed mode
-			// before things explode more. in that case just keep whatever MSAA setting is active
-			parms.multiSamples = forceWindow ? -1 : r_multiSamples.GetInteger();
 			parms.stereo = false;
 
 			if ( GLimp_SetScreenParms( parms ) ) {

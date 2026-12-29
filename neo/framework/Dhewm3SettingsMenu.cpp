@@ -1830,7 +1830,6 @@ static bool initialFullscreen = false;
 static bool initialFullscreenDesktop = false;
 static int initialMode = 0;
 static int initialCustomVidRes[2];
-static int initialMSAAmode = 0;
 static int qualityPreset = 0;
 static int initialUsePrecomprTextures = 0;
 static int initialUseCompression = 0;
@@ -1852,8 +1851,6 @@ static void SetVideoStuffFromCVars()
 
 	initialFullscreen = r_fullscreen.GetBool();
 	initialFullscreenDesktop = r_fullscreenDesktop.GetBool();
-
-	initialMSAAmode = r_multiSamples.GetInteger();
 
 	qualityPreset = com_machineSpec.GetInteger();
 	if ( qualityPreset == -1 ) {
@@ -1884,9 +1881,6 @@ static bool VideoHasResettableChanges()
 	{
 		return true;
 	}
-	if ( initialMSAAmode != r_multiSamples.GetInteger() ) {
-		return true;
-	}
 	if ( initialUsePrecomprTextures != globalImages->image_usePrecompressedTextures.GetInteger() ) {
 		return true;
 	}
@@ -1911,9 +1905,6 @@ static bool VideoHasApplyableChanges()
 	if ( r_fullscreen.GetBool() != curState.fullScreen
 	    || (curState.fullScreen && r_fullscreenDesktop.GetBool() != curState.fullScreenDesktop) )
 	{
-		return true;
-	}
-	if ( r_multiSamples.GetInteger() != curState.multiSamples ) {
 		return true;
 	}
 
@@ -1954,7 +1945,6 @@ static void VideoResetChanges()
 	r_fullscreen.SetBool( initialFullscreen );
 	r_fullscreenDesktop.SetBool( initialFullscreenDesktop );
 
-	r_multiSamples.SetInteger( initialMSAAmode );
 	globalImages->image_usePrecompressedTextures.SetInteger( initialUsePrecomprTextures );
 	globalImages->image_useCompression.SetInteger( initialUseCompression );
 	globalImages->image_useNormalCompression.SetInteger( initialUseNormalCompr );
@@ -1995,15 +1985,7 @@ static void DrawVideoOptionsMenu()
 	ImGui::SameLine();
 	if ( ImGui::Button( "Load Quality Preset" ) ) {
 		com_machineSpec.SetInteger( qualityPreset ); // TODO: or always set this even if button is not pressed?
-		// execMachineSpec might change the MSAA value, so remember the old one (that's currently used)
-		const int oldMSAA = r_multiSamples.GetInteger();
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "execMachineSpec nores\n" );
-
-		if ( oldMSAA > 0 && qualityPreset >= 2 ) {
-			// the user already changed the MSAA at some point, and chose High or Ultra Quality,
-			// which both set MSAA to 0 - restore users setting
-			r_multiSamples.SetInteger( oldMSAA );
-		}
 	}
 	AddTooltip( "Sets lots of rendering-related CVars based on the selected quality" );
 
@@ -2089,17 +2071,6 @@ static void DrawVideoOptionsMenu()
 		ImGui::TextDisabled( "Current Resolution: %d x %d", glConfig.vidWidth, glConfig.vidHeight );
 		ImGui::TextDisabled( "Display Size: %d x %d", displayRect.w, displayRect.h );
 	}
-
-	// MSAA
-	static const char* msaaLevels[] = { "No Antialiasing", "2x", "4x", "8x", "16x" };
-	int msaa = r_multiSamples.GetInteger();
-	int msaaModeIndex = Min( 4, ( msaa > 1 ) ? idMath::ILog2( msaa ) : 0 );
-	const char* curLvl = msaaLevels[msaaModeIndex];
-	if ( ImGui::SliderInt( "Antialiasing (MSAA)", &msaaModeIndex, 0, 4, curLvl, ImGuiSliderFlags_NoInput ) ) {
-		msaa = ( msaaModeIndex > 0 ) ? ( 1 << msaaModeIndex ) : 0;
-		r_multiSamples.SetInteger( msaa );
-	}
-	AddCVarOptionTooltips( r_multiSamples, "Note: Not all GPUs/drivers support all modes, esp. not 16x!" );
 
 	int usePreComprTex = globalImages->image_usePrecompressedTextures.GetInteger();
 	if ( ImGui::Combo( "Use precompressed (.dds) textures", &usePreComprTex,
