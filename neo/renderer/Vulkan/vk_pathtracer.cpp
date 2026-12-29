@@ -24,6 +24,8 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //   trace     the reservoir's light with one shadow ray; one indirect ray (diffuse or GGX specular), next
 //             event estimation at the hits, 1 or 2 bounces, ended by the world radiance cache (multiple
 //             bounces, SHaRC's idea) or the irradiance volumes
+//             With r_vkPTReuse the indirect ray's path is shared as well: the best of this pixel's, last
+//             frame's and the neighbors' (pt_reuse_common.glsl, after yuphin's Lumen, MIT)
 //   denoise   temporal accumulation with moments (variance), a-trous wavelet filter (SVGF), demodulated
 //             diffuse and specular signals
 //   compose   into the lit image the deferred lighting pass would have written
@@ -57,6 +59,24 @@ idCVar r_vkPTDiffuseAlpha( "r_vkPTDiffuseAlpha", "0.05", CVAR_RENDERER | CVAR_FL
 idCVar r_vkPTSpecularAlpha( "r_vkPTSpecularAlpha", "0.1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "least share of a new frame in the specular history (rough surfaces)", 0.01f, 1.0f );
 idCVar r_vkPTPhiLuminance( "r_vkPTPhiLuminance", "4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "denoiser luminance edge stopping (standard deviations)" );
 idCVar r_vkPTPhiNormal( "r_vkPTPhiNormal", "128", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "denoiser normal edge stopping (power of N.N)" );
+
+// Code Modification - Path Reuse: ReSTIR GI and ReSTIR PT, adapted from https://github.com/yuphin/Lumen
+idCVar r_vkPTReuse( "r_vkPTReuse", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"pixels share the paths of their bounce light: 0 = each keeps its own, 1 = all but smooth reflections and near hits (ReSTIR GI), 2 = all (ReSTIR PT)", 0, 2 );
+idCVar r_vkPTReuseTemporal( "r_vkPTReuseTemporal", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "path reuse: keep good paths from the last frames" );
+idCVar r_vkPTReuseHistory( "r_vkPTReuseHistory", "10", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"path reuse: a kept path counts as at most this many new ones; more = less noise, slower to follow changes", 1, 100 );
+idCVar r_vkPTReuseCheck( "r_vkPTReuseCheck", "4", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"path reuse: every this many frames a ray checks that a kept path's hit is still there", 1, 32 );
+idCVar r_vkPTReuseNeighbors( "r_vkPTReuseNeighbors", "3", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "path reuse: neighbors whose paths a pixel looks at, 0 = none", 0, 8 );
+idCVar r_vkPTReuseRadius( "r_vkPTReuseRadius", "20", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "path reuse: how far away the neighbors may be (pixels)", 1.0f, 64.0f );
+idCVar r_vkPTReuseRays( "r_vkPTReuseRays", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"path reuse: ask with rays which neighbors see the chosen path; 0 = assume all do, faster, corners get a little too dark" );
+idCVar r_vkPTReuseRoughness( "r_vkPTReuseRoughness", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"path reuse: reflections of smoother surfaces are traced again instead of sharing a hit", 0.0f, 1.0f );
+idCVar r_vkPTReuseDistance( "r_vkPTReuseDistance", "8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"path reuse: hits nearer than this are traced again instead of shared (world units)", 0.0f, 256.0f );
+// End of Code Modification - Path Reuse
 
 // Code Modification - Path Tracing Step Down
 idCVar r_vkPTAuto( "r_vkPTAuto", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -114,6 +134,13 @@ typedef struct {
 	float		params2[4];
 	float		denoise[4];
 	uint32_t	denoise2[4];
+	// Code Modification - Path Reuse
+	uint32_t	reuse[4];
+	float		reuse2[4];
+	float		prevInvRows[3][4];
+	float		prevW0[4];
+	float		prevViewOrigin[4];
+	// End of Code Modification - Path Reuse
 } vkPTConstants_t;
 
 const uint32_t VK_PT_HISTORY	= 1;
@@ -123,10 +150,20 @@ const uint32_t VK_PT_TEMPORAL	= 8;
 const uint32_t VK_PT_VOLUMES	= 16;
 const uint32_t VK_PT_DENOISE_HISTORY	= 32;
 
+// Code Modification - Path Reuse: REUSE_* in pt_reuse_common.glsl, and the size of a PackedPath
+const uint32_t VK_PT_REUSE_REPLAY	= 1;
+const uint32_t VK_PT_REUSE_ASK		= 2;
+const uint32_t VK_PT_REUSE_SPATIAL	= 4;
+const uint32_t VK_PT_REUSE_TEMPORAL	= 8;
+const int VK_PT_PATH_BYTES			= 32;
+// End of Code Modification - Path Reuse
+
 enum {
 	PTP_RESTIR,
 	PTP_SPATIAL,
 	PTP_TRACE,
+	PTP_REUSE_TRACE,	// Code Modification - Path Reuse: these two instead of PTP_TRACE
+	PTP_REUSE_SPATIAL,
 	PTP_TEMPORAL,
 	PTP_ATROUS,		// variant: iteration * 2 + parity
 	PTP_COMPOSE,	// variant: final source * 2 + parity
@@ -152,6 +189,7 @@ static struct {
 
 	// render resolution targets (window size)
 	nvrhi::BufferHandle				resInitial, resFinal[2];
+	nvrhi::BufferHandle				paths[2];		// Code Modification - Path Reuse: while r_vkPTReuse is on
 	nvrhi::TextureHandle			guide[2], noisyD, noisyS, accD, accS, pingD[2], pingS[2], histD[2], histS[2], moments[2], length[2];
 	int								targetWidth, targetHeight;
 
@@ -167,6 +205,12 @@ static struct {
 	uint64_t						historySerial;
 	int								historyWidth, historyHeight;
 	bool							historyDenoised;
+
+	// Code Modification - Path Reuse
+	bool							reuse;
+	bool							historyReused;
+	float							prevInvRows[3][4], prevW0[4], prevViewOrigin[4];	// of the last path traced frame
+	// End of Code Modification - Path Reuse
 } vkpt;
 
 /*
@@ -228,6 +272,24 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, vkpt.noisyD ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, vkpt.noisyS ) );
 			break;
+		// Code Modification - Path Reuse
+		case PTP_REUSE_TRACE:
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 18, VK_Material_GBuffer( VK_GBUFFER_MOTION ) ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 23, vkpt.guide[prev] ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkpt.resFinal[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 34, vkpt.paths[prev] ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, vkpt.noisyD ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, vkpt.noisyS ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 20, vkpt.paths[cur] ) );
+			break;
+		case PTP_REUSE_SPATIAL:
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkpt.resFinal[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 33, vkpt.guide[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 34, vkpt.paths[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, vkpt.noisyD ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, vkpt.noisyS ) );
+			break;
+		// End of Code Modification - Path Reuse
 		case PTP_TEMPORAL:
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 18, VK_Material_GBuffer( VK_GBUFFER_MOTION ) ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 23, vkpt.guide[prev] ) );
@@ -364,6 +426,7 @@ void VK_PT_Init( void ) {
 	vkpt.historySerial = 0;
 	vkpt.historyWidth = vkpt.historyHeight = 0;
 	vkpt.historyDenoised = false;
+	vkpt.historyReused = false;
 	vkpt.cur = 0;
 	memset( &vkpt.in, 0, sizeof( vkpt.in ) );
 	if ( !vkr.rayQuery ) {
@@ -372,6 +435,8 @@ void VK_PT_Init( void ) {
 	VK_PT_SetupPass( PTP_RESTIR, "pt_restir.comp", true, 0 );
 	VK_PT_SetupPass( PTP_SPATIAL, "pt_spatial.comp", true, 0 );
 	VK_PT_SetupPass( PTP_TRACE, "pt_trace.comp", true, 0 );
+	VK_PT_SetupPass( PTP_REUSE_TRACE, "pt_reuse_trace.comp", true, 0 );
+	VK_PT_SetupPass( PTP_REUSE_SPATIAL, "pt_reuse_spatial.comp", true, 0 );
 	VK_PT_SetupPass( PTP_TEMPORAL, "pt_temporal.comp", false, 0 );
 	VK_PT_SetupPass( PTP_ATROUS, "pt_atrous.comp", false, 16 );
 	VK_PT_SetupPass( PTP_COMPOSE, "pt_compose.comp", false, 0 );
@@ -405,6 +470,7 @@ void VK_PT_Shutdown( void ) {
 	}
 	vkpt.constants = nullptr;
 	vkpt.resInitial = vkpt.resFinal[0] = vkpt.resFinal[1] = nullptr;
+	vkpt.paths[0] = vkpt.paths[1] = nullptr;
 	vkpt.noisyD = vkpt.noisyS = vkpt.accD = vkpt.accS = nullptr;
 	for ( int i = 0; i < 2; i++ ) {
 		vkpt.guide[i] = vkpt.pingD[i] = vkpt.pingS[i] = vkpt.histD[i] = vkpt.histS[i] = vkpt.moments[i] = vkpt.length[i] = nullptr;
@@ -433,10 +499,10 @@ static nvrhi::TextureHandle VK_PT_Texture( const char *name, nvrhi::Format forma
 	return vkr.device->createTexture( desc );
 }
 
-static nvrhi::BufferHandle VK_PT_Reservoirs( const char *name ) {
+static nvrhi::BufferHandle VK_PT_Reservoirs( const char *name, int bytes = 16 ) {
 	nvrhi::BufferDesc desc;
-	desc.byteSize = (uint64_t)Max( vkr.width, 1 ) * Max( vkr.height, 1 ) * 16;
-	desc.structStride = 16;
+	desc.byteSize = (uint64_t)Max( vkr.width, 1 ) * Max( vkr.height, 1 ) * bytes;
+	desc.structStride = bytes;
 	desc.canHaveUAVs = true;
 	desc.debugName = name;
 	desc.initialState = nvrhi::ResourceStates::ShaderResource;
@@ -467,7 +533,29 @@ static void VK_PT_EnsureTargets( void ) {
 	vkpt.targetWidth = vkr.width;
 	vkpt.targetHeight = vkr.height;
 	vkpt.historySerial = 0;
+	vkpt.paths[0] = vkpt.paths[1] = nullptr;	// Code Modification - Path Reuse: the window has a new size
 }
+
+// Code Modification - Path Reuse: 64 bytes per pixel, 127 MB at 1080p, that only its users pay for
+static void VK_PT_EnsurePaths( void ) {
+	if ( vkpt.reuse == ( vkpt.paths[0] != nullptr ) ) {
+		return;
+	}
+	for ( int i = 0; i < 2; i++ ) {
+		vkpt.paths[i] = vkpt.reuse ? VK_PT_Reservoirs( "shared paths", VK_PT_PATH_BYTES ) : nullptr;
+	}
+	vkpt.historyReused = false;
+	if ( !vkpt.reuse ) {
+		// the binding sets would keep the memory
+		for ( int i = 0; i < VK_PT_VARIANTS; i++ ) {
+			for ( int p = PTP_REUSE_TRACE; p <= PTP_REUSE_SPATIAL; p++ ) {
+				vkpt.passes[p].sets[i] = nullptr;
+				vkpt.passes[p].setDescs[i] = nvrhi::BindingSetDesc();
+			}
+		}
+	}
+}
+// End of Code Modification - Path Reuse
 
 /*
 ================================================================================================
@@ -500,6 +588,12 @@ static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 	int cur = vkpt.cur;
 	VK_PT_Dispatch( cmd, PTP_RESTIR, cur, true );
 	VK_PT_Dispatch( cmd, PTP_SPATIAL, cur, true );
+	// Code Modification - Path Reuse
+	if ( vkpt.reuse ) {
+		VK_PT_Dispatch( cmd, PTP_REUSE_TRACE, cur, true );
+		VK_PT_Dispatch( cmd, PTP_REUSE_SPATIAL, cur, true );
+	} else
+	// End of Code Modification - Path Reuse
 	VK_PT_Dispatch( cmd, PTP_TRACE, cur, true );
 	int source = 0;
 	if ( vkpt.denoise ) {
@@ -543,6 +637,10 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	}
 	// End of Code Modification - Path Tracing Step Down
 	VK_PT_EnsureTargets();
+	// Code Modification - Path Reuse
+	vkpt.reuse = r_vkPTReuse.GetInteger() > 0;
+	VK_PT_EnsurePaths();
+	// End of Code Modification - Path Reuse
 	vkpt.in = in;
 	vkpt.width = Min( in.renderWidth, vkpt.targetWidth );
 	vkpt.height = Min( in.renderHeight, vkpt.targetHeight );
@@ -579,6 +677,29 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	if ( history && vkpt.historyDenoised ) {
 		c.params[2] |= VK_PT_DENOISE_HISTORY;
 	}
+
+	// Code Modification - Path Reuse
+	if ( vkpt.reuse ) {
+		const int neighbors = r_vkPTReuseNeighbors.GetInteger() >> load;
+		c.reuse[0] = ( r_vkPTReuse.GetInteger() > 1 ? VK_PT_REUSE_REPLAY : 0 )
+			| ( r_vkPTReuseRays.GetBool() ? VK_PT_REUSE_ASK : 0 )
+			| ( neighbors > 0 ? VK_PT_REUSE_SPATIAL : 0 )
+			| ( r_vkPTReuseTemporal.GetBool() && vkpt.historyReused ? VK_PT_REUSE_TEMPORAL : 0 );
+		c.reuse[1] = (uint32_t)neighbors;
+		c.reuse[2] = (uint32_t)idMath::ClampInt( 1, 100, r_vkPTReuseHistory.GetInteger() );
+		c.reuse[3] = (uint32_t)idMath::ClampInt( 1, 32, r_vkPTReuseCheck.GetInteger() );
+		c.reuse2[0] = r_vkPTReuseRoughness.GetFloat();
+		c.reuse2[1] = r_vkPTReuseDistance.GetFloat();
+		c.reuse2[2] = r_vkPTReuseRadius.GetFloat();
+		memcpy( c.prevInvRows, vkpt.prevInvRows, sizeof( c.prevInvRows ) );
+		memcpy( c.prevW0, vkpt.prevW0, sizeof( c.prevW0 ) );
+		memcpy( c.prevViewOrigin, vkpt.prevViewOrigin, sizeof( c.prevViewOrigin ) );
+	}
+	memcpy( vkpt.prevInvRows, in.invRows, sizeof( vkpt.prevInvRows ) );
+	memcpy( vkpt.prevW0, in.w0, sizeof( vkpt.prevW0 ) );
+	memcpy( vkpt.prevViewOrigin, in.viewOrigin, sizeof( vkpt.prevViewOrigin ) );
+	vkpt.historyReused = vkpt.reuse;
+	// End of Code Modification - Path Reuse
 
 	int pass = VK_Graph_AddPass( "path tracing", VKQ_GRAPHICS, VK_PT_Pass, NULL );
 	if ( in.tlasPass >= 0 ) {

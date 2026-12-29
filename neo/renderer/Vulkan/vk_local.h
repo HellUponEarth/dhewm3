@@ -1541,6 +1541,9 @@ typedef struct {
 	int							tlasPass;
 	int							giPass;				// the GI world pass (light grid, volumes, radiance cache)
 	int							renderWidth, renderHeight;
+	const float *				invRows;			// Code Modification - Path Reuse: 3 x 4, 4 and 4 values of the lighting constants
+	const float *				w0;
+	const float *				viewOrigin;
 } vkPathTracerInputs_t;
 
 void					VK_PT_Init( void );		// after VK_GI_Init

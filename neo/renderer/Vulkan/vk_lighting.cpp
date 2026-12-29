@@ -1401,6 +1401,9 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	ptIn.giPass = giPass;
 	ptIn.renderWidth = vkl.renderWidth;
 	ptIn.renderHeight = vkl.renderHeight;
+	ptIn.invRows = c.invRows[0];	// Code Modification - Path Reuse
+	ptIn.w0 = c.w0;
+	ptIn.viewOrigin = c.viewOrigin;
 	if ( VK_PT_AddPasses( view, ptIn ) ) {
 		VK_SSS_AddPasses( view, vkl.litImage, vkl.renderWidth, vkl.renderHeight );	// Code Modification - Vulkan Renderer Stage 12
 		vkl.haveView = true;
