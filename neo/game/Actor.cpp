@@ -2183,6 +2183,11 @@ void idActor::Gib( const idVec3 &dir, const char *damageDefName ) {
 	// Code Modification - Keep Corpses: an overkill gib hid the body and left only gib models; while bodies
 	// stay it comes apart instead
 	if ( g_keepCorpses.GetBool() && IsType( idAI::Type ) ) {
+		// Code Modification - Blown Apart: nearly every weapon asks for it; most only wound where they hit
+		if ( !idTearManager::WillBurst( this, gameLocal.FindEntityDefDict( damageDefName, false ) ) ) {
+			return;
+		}
+		// End of Code Modification - Blown Apart
 		gibbed = true;
 		StartSound( "snd_gibbed", SND_CHANNEL_ANY, 0, false, NULL );
 		tearManager.TearApart( this, dir, gameLocal.FindEntityDefDict( damageDefName, false ) );

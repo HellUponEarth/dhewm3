@@ -59,6 +59,10 @@ idCVar g_tearShotgun( "g_tearShotgun", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOA
 idCVar g_tearPellets( "g_tearPellets", "4", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"a shotgun wound has the shape its pellets make: up to this many smaller holes around the big one, which is larger the closer the shot was. Limbs and bodies break where they are hit (-1 = one even hole, breaks through the middle; costs less)", -1, MAX_CARVE_PITS );
 // End of Code Modification - Pellet Wounds
+// Code Modification - Bullet Holes
+idCVar g_tearBullets( "g_tearBullets", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"size of the holes that pistol, machine gun and chaingun bullets leave in a body; they tear nothing off (0 = no small holes, enough bullets tear out chunks like other weapons)", 0.0f, 3.0f );
+// End of Code Modification - Bullet Holes
 // Code Modification - Ripped Cuts
 idCVar g_tearRip( "g_tearRip", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"cuts look ripped: ragged edges and strands of flesh that stretch between both sides until they snap (0 = clean cuts, costs less)", 0.0f, 2.0f );
@@ -86,6 +90,9 @@ static const int	MAX_TASKS		= 6;		// bodies in work at once
 static const int	MAX_HOLES		= 40;		// per body; each one adds a few hundred triangles
 static const int	MAX_LIMBS		= 160;		// parts in a level; bodies stop coming apart after that, none is removed
 static const int	MAX_PELLET_HOLES = 28;		// single pellets leave the rest for what tears flesh off
+static const float	BULLET_DAMAGE	= 30.0f;	// a single hit that does more is no bullet
+static const int	BULLET_TIME		= 120;		// ms between the meshes a body gets for its bullet holes: a chaingun would ask for one every frame
+static const int	APART_PELLETS	= 8;		// of the 20 of the super shotgun
 static const int	MAX_THROUGH		= 3;		// holes right through a torso, then it gives way
 static const float	LOOSE_SHARE		= 0.55f;	// of the damage that tears the flesh off: now it hangs loose
 static const int	BLAST_TIME		= 50;		// ms in which the pellets of one shot arrive
@@ -204,6 +211,9 @@ void idTearManager::tearHit_s::Init( idEntity *owner, jointHandle_t hitJoint ) {
 	numPoints = 0;
 	aside = false;
 	rend = false;
+	apart = false;
+	fleshOnly = false;
+	small = false;
 }
 
 // a separate head lives as long as its body
@@ -305,6 +315,28 @@ static bool IsShotgun( const idDict &damageDef ) {
 	return idStr::FindText( damageDef.GetString( "classname" ), "shotgun", false ) >= 0;
 }
 
+// Code Modification - Blown Apart
+/*
+================
+idTearManager::BlowsApart
+
+Nearly every weapon has "gib" in its damage def, the pistol and the flashlight too, so any body that took enough went to
+pieces as a whole. Now it takes a rocket or the super shotgun of Resurrection of Evil (user 2026-12-29). Any other weapon
+only does to a body what it does where it hits. "blow_apart" in a damage def overrules the name.
+================
+*/
+bool idTearManager::BlowsApart( const idDict *damageDef ) {
+	if ( !damageDef ) {
+		return false;
+	}
+	if ( damageDef->FindKey( "blow_apart" ) ) {
+		return damageDef->GetBool( "blow_apart" );
+	}
+	const char *name = damageDef->GetString( "classname" );
+	return idStr::FindText( name, "damage_rocket", false ) >= 0 || idStr::FindText( name, "shotgun_double", false ) >= 0;
+}
+// End of Code Modification - Blown Apart
+
 // Code Modification - Deep Cuts: the chainsaw, or whatever weapon has "tear_cut" "1" in its damage def
 static bool IsBlade( const idDict &damageDef ) {
 	return g_tearCut.GetBool() && ( damageDef.GetBool( "tear_cut" ) || idStr::FindText( damageDef.GetString( "classname" ), "chainsaw", false ) >= 0 );
@@ -322,6 +354,8 @@ void idTearManager::Hit( idAnimatedEntity *ent, jointHandle_t joint, const idVec
 	hit.damage = damageDef.GetFloat( "damage", "20" );
 	hit.raw = hit.damage;
 	hit.pellets = IsShotgun( damageDef );
+	hit.apart = BlowsApart( &damageDef );
+	hit.small = kind == WOUND_BULLET && hit.damage <= BULLET_DAMAGE && g_tearBullets.GetFloat() > 0.0f;	// Code Modification - Bullet Holes
 	// Code Modification - Deep Cuts
 	if ( ent->GetRenderEntity()->numJoints > ent->animator.NumJoints() ) {
 		// the trace only knows the joints of the skeleton: find the flap again that was hit
@@ -377,7 +411,7 @@ void idTearManager::HitAttachment( idAnimatedEntity *ent, idEntity *body, const 
 ================
 idTearManager::Blast
 
-An explosion hits the body in several places at once. Whatever is dead by then goes to pieces.
+An explosion hits the body in several places at once. A rocket tears whatever is dead by then to pieces.
 ================
 */
 void idTearManager::Blast( idEntity *target, const idVec3 &origin, const idDict &damageDef, float damageScale ) {
@@ -390,13 +424,15 @@ void idTearManager::Blast( idEntity *target, const idVec3 &origin, const idDict 
 		return;
 	}
 	kind = KindOf( damageDef, WOUND_EXPLOSION );
-	if ( !IsLiving( ent ) && damage >= 20.0f ) {
+	const bool apart = BlowsApart( &damageDef );	// Code Modification - Blown Apart
+	if ( apart && !IsLiving( ent ) && damage >= 20.0f ) {
 		Shred( ent, origin, damage );
 		return;
 	}
 	const idBounds &bounds = ent->GetPhysics()->GetAbsBounds();
 	const idVec3 size = bounds[1] - bounds[0];
 	const int num = idMath::ClampInt( 3, 6, (int)( 2.0f * damage / Strength( ent ) ) );
+	bool broken = false;
 	for ( int i = 0; i < num; i++ ) {
 		idVec3 end = bounds.GetCenter();
 		end.x += gameLocal.random.CRandomFloat() * size.x * 0.25f;
@@ -412,6 +448,12 @@ void idTearManager::Blast( idEntity *target, const idVec3 &origin, const idDict 
 		if ( TraceHit( ent, end - dir * back, end + dir * 64.0f, hit ) ) {
 			hit.damage = damage * 1.5f;		// what lives through a rocket should look like it
 			hit.raw = damage * 0.6f;
+			// Code Modification - Blown Apart: every one of the hits could break a bone, which left nothing of a
+			// zombie either. One limb is enough for a grenade.
+			hit.apart = apart;
+			hit.fleshOnly = !apart && broken;
+			broken = true;
+			// End of Code Modification - Blown Apart
 			Add( ent, hit );
 		}
 	}
@@ -506,21 +548,33 @@ void idTearManager::TearApart( idAFEntity_Base *ent, const idVec3 &dir, const id
 	if ( gameLocal.isMultiplayer ) {
 		return;
 	}
-	if ( damageDef && CanTear( ent ) && IsShotgun( *damageDef ) ) {
-		return;			// tears what it hits, and that is torn enough: a hole can only be seen in what is left
+	if ( !WillBurst( ent, damageDef ) || ( damageDef && CanTear( ent ) && IsShotgun( *damageDef ) ) ) {
+		return;			// a shotgun does it with its whole blast, see Process
 	}
+	idDict none;
+	BlowApart( ent, dir, damageDef ? damageDef->GetFloat( "damage", "100" ) : 100.0f, damageDef ? *damageDef : none );
+}
+
+// Code Modification - Blown Apart
+// Does this damage def make an overkilled body burst? The flying heads still do it with everything, they bleed nothing.
+bool idTearManager::WillBurst( const idEntity *ent, const idDict *damageDef ) {
+	return BlowsApart( damageDef ) || idGoreManager::BloodOf( ent ) == BLOOD_NONE;
+}
+
+void idTearManager::BlowApart( idAnimatedEntity *ent, const idVec3 &dir, float damage, const idDict &damageDef ) {
 	idVec3 blast = dir;
 	if ( blast.Normalize() < 0.001f ) {
 		blast.Set( 0.0f, 0.0f, 1.0f );
 	}
-	idDict none;
-	goreManager.GibBurst( ent, blast, damageDef ? *damageDef : none );
-	kind = KindOf( damageDef ? *damageDef : none, WOUND_EXPLOSION );
-	goreSounds.Play( GORE_BURST, ent->GetPhysics()->GetAbsBounds().GetCenter() );
+	const idVec3 center = ent->GetPhysics()->GetAbsBounds().GetCenter();
+	goreManager.GibBurst( ent, blast, damageDef );
+	kind = KindOf( damageDef, WOUND_EXPLOSION );
+	goreSounds.Play( GORE_BURST, center );
 	if ( CanTear( ent ) ) {
-		Shred( ent, ent->GetPhysics()->GetAbsBounds().GetCenter() - blast * 40.0f, damageDef ? damageDef->GetFloat( "damage", "100" ) : 100.0f );
+		Shred( ent, center - blast * 40.0f, damage );
 	}
 }
+// End of Code Modification - Blown Apart
 
 /*
 ================
@@ -624,7 +678,7 @@ bool idTearManager::TraceHit( idAnimatedEntity *ent, const idVec3 &start, const 
 idTearManager::Test
 ================
 */
-void idTearManager::Test( idEntity *target, float amount, const char *jointName ) {
+void idTearManager::Test( idEntity *target, float amount, const char *jointName, const char *damageDefName ) {
 	kind = amount == -1.0f ? WOUND_SHOTGUN : testKind;
 	idVec3 start, end;
 	idAnimatedEntity *body = target && target->IsType( idAnimatedEntity::Type ) ? static_cast<idAnimatedEntity *>( target ) : NULL;
@@ -660,6 +714,31 @@ void idTearManager::Test( idEntity *target, float amount, const char *jointName 
 		return;
 	}
 	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( target );
+	// Code Modification - Blown Apart: exactly what this weapon does, health included
+	const idDeclEntityDef *weapon = damageDefName[0] ? gameLocal.FindEntityDef( damageDefName, false ) : NULL;
+	if ( weapon ) {
+		idPlayer *player = gameLocal.GetLocalPlayer();
+		const idMat3 view = ( end - start ).ToAngles().ToMat3();
+		if ( weapon->dict.FindKey( "radius" ) ) {
+			idVec3 origin;
+			idMat3 frame;
+			JointFrame( ent, hit.joint, origin, frame );
+			gameLocal.RadiusDamage( origin + hit.localOrigin * frame - view[0] * 4.0f, player, player, player, NULL, damageDefName );
+			return;
+		}
+		const int shots = IsShotgun( weapon->dict ) ? ( BlowsApart( &weapon->dict ) ? 20 : 13 ) : Max( (int)amount, 1 );
+		for ( int i = 0; i < shots; i++ ) {
+			const float spread = idMath::Sin( DEG2RAD( IsShotgun( weapon->dict ) ? 11.0f : 3.0f ) * gameLocal.random.RandomFloat() ), turn = gameLocal.random.RandomFloat() * idMath::TWO_PI;
+			const idVec3 dir = view[0] + ( view[1] * idMath::Cos( turn ) + view[2] * idMath::Sin( turn ) ) * spread;
+			if ( TraceHit( ent, start, start + dir * 1024.0f, hit ) ) {
+				ent->Damage( player, player, view[0], damageDefName, 1.0f, hit.joint );
+				ent->AddLocalDamageEffect( hit.joint, hit.localOrigin, -hit.localDir, hit.localDir, weapon, declManager->FindMaterial( "_default" ) );
+			}
+		}
+		gameLocal.Printf( "tearTest: %s, '%s' has %d health\n", damageDefName, ent->name.c_str(), ent->health );
+		return;
+	}
+	// End of Code Modification - Blown Apart
 	const idDict *bullet = amount >= 5.0f ? gameLocal.FindEntityDefDict( "damage_bullet_machinegun", false ) : NULL;
 	if ( bullet ) {
 		// a real hit with that much damage: what the monster does about it
@@ -718,7 +797,7 @@ void idTearManager::Add( idAnimatedEntity *ent, const tearHit_t &newHit ) {
 	for ( int i = 0; i < hits.Num(); i++ ) {
 		tearHit_t &other = hits[i];
 		const bool blast = hit.pellets > 0 && other.pellets > 0;
-		if ( other.ent.GetEntity() != ent || other.limb != INVALID_JOINT || other.exitJoint != INVALID_JOINT || other.forced || hit.forced ||
+		if ( other.ent.GetEntity() != ent || other.limb != INVALID_JOINT || other.exitJoint != INVALID_JOINT || other.forced || hit.forced || other.small || hit.small || other.fleshOnly != hit.fleshOnly ||
 			( other.pellets > 0 ) != ( hit.pellets > 0 ) || hit.time - other.time > ( blast ? BLAST_TIME : 0 ) || !JointFrame( ent, other.joint, origin, axis ) ) {
 			continue;
 		}
@@ -770,6 +849,7 @@ idTearManager::tearBody_t &idTearManager::Body( idEntity *ent ) {
 	body.ent = ent;
 	body.attacker = NULL;
 	body.shredTime = -1;
+	body.bulletTime = 0;
 	body.areas.Clear();
 	body.flaps.Clear();	// Code Modification - Deep Cuts
 	memset( &body.blade, 0, sizeof( body.blade ) );
@@ -851,7 +931,7 @@ void idTearManager::Think( void ) {
 	for ( int i = 0; i < hits.Num() && !started && tasks.Num() < MAX_TASKS; ) {
 		const idEntity *ent = hits[i].ent.GetEntity();
 		// a blast is complete when its last pellets are there
-		if ( ent && ( FindTask( ent ) >= 0 || ( hits[i].pellets > 0 && gameLocal.time - hits[i].time < BLAST_TIME ) ) ) {
+		if ( ent && ( FindTask( ent ) >= 0 || MustWait( hits[i] ) ) ) {
 			i++;
 			continue;
 		}
@@ -862,6 +942,8 @@ void idTearManager::Think( void ) {
 			ProcessBurst( hit );
 		} else if ( hit.exitJoint != INVALID_JOINT ) {
 			ProcessThrough( hit );
+		} else if ( hit.small ) {
+			ProcessBullets( hit );	// Code Modification - Bullet Holes
 		} else {
 			Process( hit );
 		}
@@ -985,7 +1067,10 @@ void idTearManager::FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveRe
 			Guts( ent, task.hit.joint, task.dir );
 		}
 		SetModel( ent, hole.model );
-		Bleed( ent, hole.openings, hole.numOpenings, FlowOf( task.op.hole.look ) );
+		// a bullet drew its blood when it hit
+		if ( !task.hit.small ) {
+			Bleed( ent, hole.openings, hole.numOpenings, FlowOf( task.op.hole.look ) );
+		}
 		idVec3 origin;
 		idMat3 axis;
 		if ( task.off && JointFrame( ent, task.hit.joint, origin, axis ) ) {
@@ -1035,6 +1120,16 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 	if ( !CanTear( ent ) || IsCutOff( ent, hit.joint ) ) {
 		return;
 	}
+// Code Modification - Blown Apart
+	// what the super shotgun killed, or hits when it is dead already. Most of the pellets have to be in it.
+	if ( hit.apart && hit.pellets >= APART_PELLETS && !IsLiving( ent ) ) {
+		idVec3 at;
+		idMat3 frame;
+		JointFrame( ent, hit.joint, at, frame );
+		BlowApart( ent, hit.localDir * frame, hit.raw, idDict() );
+		return;
+	}
+	// End of Code Modification - Blown Apart
 	const bool blast = hit.pellets > 1;
 	const bool shaped = hit.pellets > 0 && g_tearPellets.GetInteger() >= 0;
 	idList<idVec3> strays;
@@ -1107,7 +1202,7 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 	idAnimatedEntity *owner = ent;
 	const int zone = Zone( ent, hit.joint );
 	const bool living = IsLiving( ent );
-	const bool strong = hit.damage >= strength * THROUGH_SHARE && !hit.forced;
+	const bool strong = hit.damage >= strength * THROUGH_SHARE && !hit.forced && !hit.fleshOnly;
 	// What kills when it comes off takes what the weapon really does, or a shotgun would behead the big ones at once.
 	float boneDamage = living && zone != ZONE_ARM ? area.raw : area.damage;
 	// Next to a hole that goes through, only strips hold the body together: everything the torso took counts then, not
@@ -1130,7 +1225,7 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 		boneDamage = Max( boneDamage, torsoDamage );
 	}
 	const float boneStrength = BoneStrength( ent ) * ( living && zone == ZONE_BODY ? ( hollow ? HOLLOW_TOUGHNESS : TORSO_TOUGHNESS ) : 1.0f );
-	const bool breaks = !area.bone && g_tearBone.GetFloat() > 0.0f && boneDamage >= boneStrength && !hit.forced;
+	const bool breaks = !area.bone && g_tearBone.GetFloat() > 0.0f && boneDamage >= boneStrength && !hit.forced && !hit.fleshOnly;
 	// a blast into the chest or belly makes a hole right through first; more of them tear the body in half
 	const bool through = strong && !hollow && !area.through && ( zone == ZONE_BODY || !breaks ) && GoThrough( ent, hit, radius, shaped ? 0.22f + 0.2f * punch : 0.38f );
 	area.through |= through;
@@ -1170,7 +1265,8 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 	}
 
 	if ( limb != INVALID_JOINT ) {
-		const int more = !strong ? 0 : hit.damage < strength * 4.0f ? 1 : 2;
+		// the part that comes off only goes to pieces as well when a shotgun or a rocket did it
+		const int more = !strong || ( !hit.apart && hit.pellets == 0 ) ? 0 : hit.damage < strength * 4.0f ? 1 : 2;
 		tearHit_t at = hit;
 		if ( owner != ent ) {
 			at.joint = static_cast<idAFAttachment *>( ent )->attachJoint;
@@ -1278,6 +1374,122 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 	}
 	StartTask( ent, task, job );
 }
+
+// Code Modification - Bullet Holes
+// A blast is complete when its last pellets are there, and bullets are collected for a moment.
+bool idTearManager::MustWait( const tearHit_t &hit ) {
+	if ( hit.small ) {
+		return gameLocal.time - Body( hit.ent.GetEntity() ).bulletTime < BULLET_TIME;
+	}
+	return hit.pellets > 0 && gameLocal.time - hit.time < BLAST_TIME;
+}
+
+/*
+================
+idTearManager::ProcessBullets
+
+This bullet and all others that wait for the same body: one small deep hole each, all in one job. They don't count
+for the flesh or the bone around them, or a body full of holes would lose a limb to the next punch.
+================
+*/
+void idTearManager::ProcessBullets( const tearHit_t &first ) {
+	idEntity *target = first.ent.GetEntity();
+	if ( !target || !target->IsType( idAnimatedEntity::Type ) ) {
+		return;
+	}
+	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( target );
+	idList<tearHit_t> shots;
+	shots.Append( first );
+	for ( int i = 0; i < hits.Num() && shots.Num() < MAX_CARVE_PITS; ) {
+		if ( hits[i].small && hits[i].ent.GetEntity() == ent ) {
+			shots.Append( hits[i] );
+			hits.RemoveIndex( i );
+		} else {
+			i++;
+		}
+	}
+	carveJob_t job;
+	memset( &job, 0, sizeof( job ) );
+	if ( !CanTear( ent ) || ( job.flesh = FleshMaterial( ent->spawnArgs ) ) == NULL ) {
+		return;
+	}
+	idList<carveOp_t> ops;
+	ReadOps( ent->spawnArgs, ops );
+	tearTask_t task;
+	for ( int i = 0; i < shots.Num(); i++ ) {
+		const tearHit_t &hit = shots[i];
+		idVec3 origin, bindOrigin;
+		idMat3 axis, bindAxis;
+		if ( IsCutOff( ent, hit.joint ) || !JointFrame( ent, hit.joint, origin, axis ) ) {
+			continue;
+		}
+		HurtJaw( ent, hit, hit.damage / Strength( ent ) );
+		for ( int f = 0; f < flesh.Num(); f++ ) {
+			idTornFlesh *piece = flesh[f].GetEntity();
+			if ( piece && piece->HangsOn( ent ) && piece->IsNear( origin + hit.localOrigin * axis ) ) {
+				piece->Shake( hit.localDir * axis );
+			}
+		}
+		if ( ops.Num() + task.numPits >= MAX_PELLET_HOLES ) {
+			continue;		// the rest of the room is for what tears
+		}
+		Carver()->BindPose( ent->GetRenderEntity()->hModel, hit.joint, bindOrigin, bindAxis );
+		carveHole_t pit;
+		memset( &pit, 0, sizeof( pit ) );
+		// 9 to 20 damage: about as wide as a thumb
+		const float size = ( 0.45f + 0.012f * hit.damage ) * ( 0.9f + 0.2f * gameLocal.random.RandomFloat() ) * g_tearBullets.GetFloat();
+		pit.axis[0] = hit.localDir * bindAxis;
+		if ( pit.axis[0].Normalize() < 0.1f ) {
+			continue;
+		}
+		pit.axis[0].NormalVectors( pit.axis[1], pit.axis[2] );
+		pit.axis[2] = pit.axis[1].Cross( pit.axis[0] );
+		pit.extents.Set( size * 2.5f, size, size );
+		pit.center = bindOrigin + hit.localOrigin * bindAxis + pit.axis[0] * ( size * 0.8f );
+		pit.noise = 0.15f;
+		pit.seed = gameLocal.random.RandomInt( 30000 );
+		pit.look = LookOf( ent, hit.kind );
+		// into a hole that is there already
+		bool inside = false;
+		for ( int o = 0; o < ops.Num() && !inside; o++ ) {
+			const carveHole_t &old = ops[o].hole;
+			inside = !ops[o].split && !ops[o].slash && ( old.center - pit.center ).LengthSqr() < Square( Min( old.extents.y, old.extents.z ) );
+		}
+		for ( int o = 0; o < task.numPits && !inside; o++ ) {
+			inside = ( task.pits[o].center - pit.center ).LengthSqr() < Square( size );
+		}
+		if ( !inside ) {
+			if ( task.numPits == 0 ) {
+				task.hit = hit;
+			}
+			task.pits[task.numPits++] = pit;
+		}
+	}
+	if ( task.numPits == 0 ) {
+		return;
+	}
+	Body( ent ).bulletTime = gameLocal.time;
+	task.step = STEP_TEAR;
+	task.radius = task.pits[0].extents.y;
+	task.off = false;
+	task.force = 1.0f;
+	carveOp_t &op = task.op;
+	op.split = false;
+	op.slash = false;
+	op.keepFar = false;
+	op.fallback = 0;
+	memset( op.keepJoint, 0, sizeof( op.keepJoint ) );
+	op.cut = carveCut_t();
+	op.hole = task.pits[--task.numPits];
+	job.numOps = 1;
+	job.ops[0] = op;
+	job.numPits = task.numPits;
+	for ( int p = 0; p < task.numPits; p++ ) {
+		job.pits[p] = task.pits[p];
+	}
+	StartTask( ent, task, job );
+}
+// End of Code Modification - Bullet Holes
 
 /*
 ================

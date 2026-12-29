@@ -166,6 +166,7 @@ a crowd costs nothing extra.
 | `g_tearCut` | 1 | the chainsaw cuts bodies open; 0 = it tears flesh off like other weapons |
 | `g_tearSag` | 1 | how far cut halves hang open: 0.3 = stiff, 2 = limp |
 | `g_tearRip` | 1 | cuts look ripped: ragged edges, and strands that stretch between both sides until they snap; 0 = clean cuts, 2 = very ragged |
+| `g_tearBullets` | 1 | size of the holes that pistol, machine gun and chaingun bullets leave; they tear nothing off. 0 = no small holes, and enough bullets tear out chunks |
 | `g_tearPellets` | 4 | smaller holes of single pellets around a shotgun wound, at most 5; -1 = one even hole, and breaks go through the middle of the limb |
 | `g_tearMouse` | 0 | test mode: left mouse button cuts, right one pulls (not saved) |
 | `g_tearWounds` | 1 | wounds match the weapon; 0 = all the same |
@@ -193,6 +194,10 @@ limbs, split bodies), `Slash.*` (long cuts, hanging halves, mouse test mode), `F
 This replaces the older gore: sphere and box holes with ribs and blood splatter (`g_carve*`), dismemberment and
 limb damage with stump caps (`g_dismember*`, `g_limb*`), red mist (`g_goreExplode*`) and the flat sprays, streaks and
 drips (`g_goreOldBlood`, `g_goreSpray*`, ...). Those cvars are gone; values left in a saved config do nothing.
+Only a rocket and the super shotgun of Resurrection of Evil blow a whole body apart. Any other weapon does to a body, living
+or dead, only what it does where it hits; a grenade, a barrel or the BFG takes off one limb at most and tears flesh. A
+damage def can say it outright with `blow_apart` 1 or 0. `tearTest <shots> <entity> <joint> <damage def>` tries a weapon.
+
 Limbs that came off whole at a joint, their bone ends and stump pictures are gone as well. Doom 3's own gibs and the
 skeleton inside them only show in multiplayer, for players and with `g_keepCorpses 0` ("Original Doom 3").
 
