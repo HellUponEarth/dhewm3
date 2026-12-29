@@ -942,16 +942,23 @@ set(src_snd
 	sound/snd_acoustics.cpp # Code Modification - Ray Traced Sound
 	sound/snd_cache.cpp
 	sound/snd_decoder.cpp
+	sound/snd_doppler.cpp
 	sound/snd_efxfile.cpp
 	sound/snd_emitter.cpp
 	sound/snd_raytrace.cpp # Code Modification - Ray Traced Sound
 	sound/snd_shader.cpp
 	sound/snd_system.cpp
+	sound/snd_wavebake.cpp
 	sound/snd_wavefile.cpp
+	sound/snd_waves.cpp
 	sound/snd_world.cpp
 
 	sound/stbvorbis_impl.c
 )
+
+# baking takes minutes even with optimizations
+always_optimize_sourcefile(sound/snd_waves.cpp)
+always_optimize_sourcefile(sound/snd_acoustics.cpp)
 
 always_optimize_sourcefile(sound/stbvorbis_impl.c)
 

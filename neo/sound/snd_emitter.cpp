@@ -293,6 +293,10 @@ void idSoundChannel::Clear( void ) {
 	trigger44kHzTime = 0;
 	stopped = false;
 	q4Pitch = 1.0f; // Code Modification - Game Profiles
+	// Code Modification - Doppler and Sound Waves
+	echoSource = 0;
+	waveSend = false;
+	// End of Code Modification - Doppler and Sound Waves
 	for( j = 0; j < 6; j++ ) {
 		lastV[j] = 0.0f;
 	}
@@ -338,12 +342,19 @@ idSoundChannel::ALStop
 ===================
 */
 void idSoundChannel::ALStop( void ) {
+	soundSystemLocal.FreeEchoSource( this );	// Code Modification - Doppler and Sound Waves
 	if ( alIsSource( openalSource ) ) {
 		alSourceStop( openalSource );
 		alSourcei( openalSource, AL_BUFFER, 0 );
 		// unassociate effect slot from source, so the effect slot can be deleted on shutdown
 		// even though the source itself is deleted later (in idSoundSystemLocal::Shutdown())
 		alSource3i( openalSource, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL );
+		// Code Modification - Doppler and Sound Waves
+		if ( waveSend ) {
+			alSource3i( openalSource, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 1, AL_FILTER_NULL );
+			waveSend = false;
+		}
+		// End of Code Modification - Doppler and Sound Waves
 		soundSystemLocal.FreeOpenALSource( openalSource );
 	}
 
@@ -498,6 +509,7 @@ void idSoundEmitterLocal::Clear( void ) {
 	portalBlocked = false;
 	portalPoints.SetNum( 0, false );
 	memset( (void *)&acoustics, 0, sizeof( acoustics ) );
+	memset( (void *)&motion, 0, sizeof( motion ) );		// Doppler effect
 	// End of Code Modification - Ray Traced Sound
 
 	memset( &parms, 0, sizeof( parms ) );
@@ -1128,6 +1140,11 @@ void idSoundEmitterLocal::PauseAll( void ) {
 
 		if ( alIsSource( chan->openalSource ) ) {
 			alSourcePause( chan->openalSource );
+			// Code Modification - Doppler and Sound Waves
+			if ( chan->echoSource ) {
+				alSourcePause( chan->echoSource );
+			}
+			// End of Code Modification - Doppler and Sound Waves
 			chan->paused = true;
 		}
 	}
@@ -1150,6 +1167,11 @@ void idSoundEmitterLocal::UnPauseAll( void ) {
 
 		if ( alIsSource( chan->openalSource ) && chan->paused ) {
 			alSourcePlay( chan->openalSource );
+			// Code Modification - Doppler and Sound Waves
+			if ( chan->echoSource ) {
+				alSourcePlay( chan->echoSource );
+			}
+			// End of Code Modification - Doppler and Sound Waves
 			chan->paused = false;
 		}
 	}

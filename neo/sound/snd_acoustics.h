@@ -57,6 +57,8 @@ typedef enum {
 
 const int ACOUSTIC_TWOSIDED = 0x80;	// or'ed to a triangle's material: a sheet that blocks sound from both sides
 
+float	AcousticAbsorption( int material, int band );		// share of the energy that a reflection loses
+
 // growing array of plain data. idList would do, but it constructs and copies elements one at a time
 template< class type >
 class idAcousticArray {
@@ -148,6 +150,8 @@ public:
 	// the same over a point in the middle of the air. Open() forgives surfaces that touch its end points, which
 	// would let a point right on a wall connect both sides of it
 	bool					OpenVia( const idVec3 &start, const idVec3 &middle, const idVec3 &end ) const;
+	// nothing at all between the points, not even right at them
+	bool					NothingBetween( const idVec3 &start, const idVec3 &end ) const;
 	// energy that makes it straight from start to end, through the walls
 	void					Transmission( const idVec3 &start, const idVec3 &end, float energy[ACOUSTIC_BANDS] ) const;
 	bool					GlassBetween( const idVec3 &start, const idVec3 &end ) const;
@@ -167,6 +171,8 @@ typedef struct {
 	float					indirect[ACOUSTIC_BANDS];	// reflected by the rooms, 1 = as much as the straight sound in free air
 	idVec3					directDir;					// unit, from the listener to where it seems to come from
 	idVec3					indirectDir;				// not normalized: short = from all around
+	idVec3					directLeave;				// unit, from the source to where the sound of directDir goes
+	idVec3					indirectLeave;				// the same for indirectDir, not normalized
 } acousticPath_t;
 
 // the room around the listener
@@ -196,7 +202,8 @@ public:
 	// scatters the rays around the listener and measures the room with them. seed: a new one for every update
 	void					Trace( const idAcousticScene &scene, const idVec3 &origin, int numRays, int numBounces, float absorptionScale, int seed );
 	// quick: a rough answer with about a hundred rays, for sounds that start right now
-	void					TracePath( const idAcousticScene &scene, const idVec3 &source, bool quick, int seed, acousticPath_t &path ) const;
+	// echoInSight: find the reflections even when nothing is in between, where they don't change the volume
+	void					TracePath( const idAcousticScene &scene, const idVec3 &source, bool quick, bool echoInSight, int seed, acousticPath_t &path ) const;
 
 	idVec3					origin;
 	acousticRoom_t			room;
