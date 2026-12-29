@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #ifndef __PHYSICS_AF_H__
 #define __PHYSICS_AF_H__
 
+#include "framework/PhysicsService.h"	// Code Modification - Jolt Ragdolls
 #include "idlib/math/Lcp.h"
 
 #include "physics/Physics_Base.h"
@@ -66,6 +67,10 @@ class idAFConstraint_Suspension;
 class idAFBody;
 class idAFTree;
 class idPhysics_AF;
+// Code Modification - Jolt Ragdolls
+struct idJoltFigure;
+struct joltFigureJoint_t;
+// End of Code Modification - Jolt Ragdolls
 
 typedef enum {
 	CONSTRAINT_INVALID,
@@ -117,6 +122,8 @@ public:
 	virtual void			GetCenter( idVec3 &center );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	// Code Modification - Jolt Ragdolls: the joint for the physics service (JoltRagdoll.cpp); false: it has none like it
+	virtual bool			DescribeJoint( physJointDesc_t &desc ) const;
 
 protected:
 	constraintType_t		type;						// constraint type
@@ -169,6 +176,7 @@ public:
 	virtual void			GetCenter( idVec3 &center );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	virtual bool			DescribeJoint( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					offset;						// offset of body1 relative to body2 in body2 space
@@ -203,6 +211,7 @@ public:
 	virtual void			GetCenter( idVec3 &center );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	virtual bool			DescribeJoint( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					anchor1;					// anchor in body1 space
@@ -260,6 +269,7 @@ public:
 	virtual void			GetCenter( idVec3 &center );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	virtual bool			DescribeJoint( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					anchor1;					// anchor in body1 space
@@ -340,6 +350,7 @@ public:
 	virtual void			GetCenter( idVec3 &center );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	virtual bool			DescribeJoint( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					anchor1;					// anchor in body1 space
@@ -481,6 +492,7 @@ public:
 	virtual void			GetCenter( idVec3 &center );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	virtual bool			DescribeJoint( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					anchor1;					// anchor in body1 space
@@ -554,6 +566,8 @@ public:
 	virtual void			Rotate( const idRotation &rotation );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	void					DescribeLimit( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
+	void					DescribeHingeLimit( const idVec3 &hinge1, const idVec3 &hinge2, physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					coneAnchor;					// top of the cone in body2 space
@@ -586,6 +600,7 @@ public:
 	virtual void			Rotate( const idRotation &rotation );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	void					DescribeLimit( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					pyramidAnchor;				// top of the pyramid in body2 space
@@ -901,6 +916,17 @@ public:
 							// turns two bodies against each other, without turning the figure as a whole
 	static void				AddRelativeSpin( idAFBody *body1, idAFBody *body2, const idVec3 &spin );
 	// End of Code Modification - Ragdoll Tension
+	// Code Modification - Jolt Ragdolls: for idJoltWorld, all in JoltRagdoll.cpp
+							// hands the changed state to Jolt, false: the game's own solver has this figure
+	bool					JoltBeforeStep( float seconds, int stamp );
+	void					JoltAfterStep( void );
+	void					JoltAddContact( const physContact_t &contact );
+	int						JoltStamp( void ) const;
+	int						JoltBodyId( int handle ) const;		// -1: not one of this figure
+	bool					IsJoltFigure( void ) const { return joltFigure != NULL; }
+	void					JoltRelease( void );				// takes its bodies out of Jolt
+	void					JoltForget( void );					// Jolt's world is gone
+	// End of Code Modification - Jolt Ragdolls
 
 public:	// common physics interface
 	void					SetClipModel( idClipModel *model, float density, int id = 0, bool freeOld = true );
@@ -1042,6 +1068,17 @@ private:
 	bool					softLimits;
 	void					ApplyMuscles( float timeStep );
 	// End of Code Modification - Ragdoll Tension
+	// Code Modification - Jolt Ragdolls
+	idJoltFigure *			joltFigure;						// NULL: simulated by the code below
+	bool					JoltFindJoints( idList<joltFigureJoint_t> &joints ) const;
+	bool					JoltFits( const idList<joltFigureJoint_t> &joints ) const;
+	bool					JoltCreate( const idList<joltFigureJoint_t> &joints, float seconds );
+	void					JoltFindStuck( void );
+	bool					JoltImpacts( void );
+	bool					JoltEvaluate( float timeStep, bool &moved );
+	float					JoltTimeScale( int endTimeMSec ) const;
+	void					UpdateFrictionDents( float endTimeMSec );
+	// End of Code Modification - Jolt Ragdolls
 
 private:
 	void					BuildTrees( void );

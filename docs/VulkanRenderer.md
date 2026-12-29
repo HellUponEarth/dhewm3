@@ -912,47 +912,55 @@ code as an engine service.
 
 ## Stage 11b (Jolt Physics): what works
 
-The engine now carries Jolt Physics 5.7 (MIT, `neo/libs/JoltPhysics`) as a rigid body service for the game
-code: `framework/PhysicsService.h` is the interface (plain floats, Doom 3 units and conventions, no Jolt
-headers), `framework/JoltPhysics.cpp` the implementation. Game DLLs get it through
-`common->GetAdditionalFunction( idCommon::FT_PhysicsService, ... )`; engines built without it (`-DJOLT=OFF`)
-answer "unavailable" and the game keeps its own physics.
+The engine carries Jolt Physics 5.7 (MIT, `neo/libs/JoltPhysics`) as a physics service for the game code:
+`framework/PhysicsService.h` is the interface (plain floats, Doom 3 units and conventions, no Jolt headers),
+`framework/JoltPhysics.cpp` the implementation. Engines built without it (`-DJOLT=OFF`) answer "unavailable" and
+the game keeps its own physics. Off by default; F10 > Game options has both switches.
 
-`g_physicsJolt 1` (default `0`, read when a map starts; single player and multiplayer servers) puts every
-`idPhysics_RigidBody` on Jolt: moveables, barrels, debris, gibs, dropped items. In the base game and in d3xp.
+| Cvar | Default | Effect |
+|---|---|---|
+| `g_physicsJolt` | 0 | moveables, barrels, debris, gibs, dropped items on Jolt; read when a map starts (single player and servers) |
+| `g_physicsJoltRagdolls` | 1 | with `g_physicsJolt 1`: ragdolls, chains and the parts of torn bodies too; may change at any time |
+| `g_physicsJoltStats` | 0 | prints body counts every second |
 
-* The map's collision model becomes one static triangle mesh (solid and moveable clip surfaces, with their
+* The map's collision model becomes static triangle meshes (solid and moveable clip surfaces, with their
   materials, so impacts still pick the right sound and decal). `func_static` and other `idPhysics_Static`
   entities become static bodies.
-* Everything else that is solid (players, monsters, corpses, ragdolls, doors, lifts, bound objects) gets a
-  kinematic proxy that follows its clip model each frame and pushes rigid bodies out of its way.
-* Rigid bodies hand the game's changes to Jolt (teleports, velocities, impulses from weapons and the player,
-  forces, rest) and read their new state back each frame. New contacts reach `idEntity::Collide` as before
-  (impact sounds, damage, barrel explosions), and actors that are hit get the impulse as with the game's solver.
-* Debris (`idDebris`, items) is on its own layer: it hits the world, props and actors but not other debris.
-  Small and debris bodies use swept collision so they don't pass through thin walls.
-* Jolt runs on its own worker threads (as many as the engine's job system has) while the game thread waits;
-  it is set to be deterministic across platforms. The world is rebuilt from scratch on every map load.
-* `g_physicsJoltStats 1` prints body counts every second.
-* The collision model manager has a new `GetModelTriangles` call (appended to the interface, so existing game
-  DLLs keep working).
+* Everything else that is solid (players, living monsters, doors, lifts, bound objects) gets a kinematic proxy that
+  follows its clip model each frame. Doors and lifts push and carry what Jolt moves through it; `idPush` leaves
+  those entities alone.
+* Rigid bodies and ragdolls hand the game's changes to Jolt (teleports, velocities, impulses, forces, rest) and
+  read their new state back each frame. New contacts reach `idEntity::Collide` as before.
+* Ragdolls (`physics/JoltRagdoll.cpp`): `idPhysics_AF` still owns the state, only its solver is exchanged. Figures
+  using what Jolt has no part for here (bound to a master, steering, suspensions, contact motors) stay on the
+  game's solver. In a pile, a body that only crept for two seconds is slowed down so the pile comes to rest.
+* Debris (`idDebris`, items) hits the world, props and actors but not other debris. Small and debris bodies use
+  swept collision so they don't pass through thin walls.
+* Jolt runs on its own worker threads while the game thread waits. The world is rebuilt on every map load; saved
+  games hold nothing of Jolt, so they load with either setting.
 
-Cost: about 35 MB (32 MB step scratch memory, the world mesh, bodies) once a map uses it. The step costs
-time on the worker threads; the proxies are refreshed on the game thread (one pass over the spawned entities).
-None of it runs with `g_physicsJolt 0`.
+Cost: about 35 MB once a map uses it. With `g_physicsJolt 0` no step, proxy or Jolt body exists.
 
-Tested headlessly (Jolt built in the container): a crate dropped on a floor mesh rests at the right height and
-sleeps, its impact is reported once with the fall speed, the floor normal and the floor's material; rays hit
-the front of one sided world triangles and pass their backs; mesh winding, axis rows, capsule orientation,
-kinematic pushing, debris layers, convex hulls, a hinge, disabling and destroying bodies, stale handles after
-a map change, and the same result for the same scene twice. The game side compiles for both game DLLs; it
-has not run in game yet.
+### Using it from another game's code
 
-Needs a check in game: friction and bounce feel (Doom's friction values are mapped onto Jolt's), the
-player pushing props, lifts carrying props, and d3xp's slow motion (Jolt steps with the frame's time).
+`common->GetAdditionalFunction( idCommon::FT_PhysicsService, ... )` hands the interface to any game DLL; check
+the version first, `PHYSICS_SERVICE_VERSION` is 2. New functions are only added at the end. Besides bodies, rays and
+contacts, version 2 offers:
 
-Not yet: ragdolls (articulated figures) on Jolt, using the constraints the service already has; GPU cloth;
-the Quake 4 and Prey game code.
+* `CreateJoint`: fixed, swing-twist, hinge, slider, distance; limits, friction, a force it breaks at. Call
+  `physJointDesc_t::Init` first, it sets the size that keeps old DLLs working.
+* `SetBodyFilter`: Doom's contents and clip mask rule, and groups for the parts of one figure.
+* `SetBodyGravity`, `SetWorldGravity`: gravity that changes direction, per body or for all.
+* `CreateVehicle`, `SetVehicleInput`, `GetWheelState`: wheels on springs under any dynamic body.
+
+No game code uses the vehicles, sliders, distance joints or breaking joints yet; they are only tested on their own.
+
+### Tested
+
+In the cloud, on software rendering, with real levels of the base game: a pile of 12 monsters, lifts and doors, torn
+bodies, saving and loading, slow motion, level changes. Not tested: Resurrection of Evil in play, multiplayer
+clients, the Windows build, a whole playthrough. A lift or door that closes down on a limb can squeeze it into the
+floor.
 
 ## Scarier, more realistic look
 

@@ -1171,6 +1171,7 @@ set(src_game
 	game/physics/Physics_Player.cpp
 	game/physics/Physics_RigidBody.cpp
 	game/physics/JoltWorld.cpp # Code Modification - Jolt Physics
+	game/physics/JoltRagdoll.cpp # Code Modification - Jolt Ragdolls
 	game/physics/Physics_Static.cpp
 	game/physics/Physics_StaticMulti.cpp
 	game/physics/Push.cpp
@@ -1269,6 +1270,7 @@ set(src_d3xp
 	d3xp/physics/Physics_Player.cpp
 	d3xp/physics/Physics_RigidBody.cpp
 	d3xp/physics/JoltWorld.cpp # Code Modification - Jolt Physics
+	d3xp/physics/JoltRagdoll.cpp # Code Modification - Jolt Ragdolls
 	d3xp/physics/Physics_Static.cpp
 	d3xp/physics/Physics_StaticMulti.cpp
 	d3xp/physics/Push.cpp
