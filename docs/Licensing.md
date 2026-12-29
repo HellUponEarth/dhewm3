@@ -23,6 +23,8 @@ nothing made by id Software is shipped with the engine.
   Vulkan headers, and the Real-ESRGAN weights (BSD-3-Clause), which the tool downloads.
 * The MPEG-1 decoder in `neo/libs/pl_mpeg` is Dominic Szablewski's, under the MIT license (stated in the file).
 * The FSR 3.1 shader headers in `neo/libs/fsr3upscaler` are AMD's, under the MIT license (`LICENSE.txt` there).
+* The path reuse shaders `neo/renderer/Vulkan/shaders/pt_reuse_*` are adapted from yuphin's Lumen, under the MIT license (stated in
+  `pt_reuse_common.glsl` and the README).
 * Zstandard in `neo/libs/zstd` is Meta Platforms', under the BSD-3-Clause license (`LICENSE` there).
 * Every file we added names its license and who wrote it at the top. "Dhewm3Enhanced contributors" is the copyright holder of
   our own work. Files that hold code of id Software keep id's notice and say which part it is.

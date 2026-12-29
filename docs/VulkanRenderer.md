@@ -74,12 +74,13 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkRTAORays` / `r_vkRTAOFrames` | `2` / `16` | Rays per half resolution pixel and frame (1 to 16); most frames averaged (1 = none but this one). |
 | `r_vkMaxLights` / `r_vkLightsPerTile` | `1024` / `128` | Most light stages per view, and per 16x16 pixel tile. |
 | `r_vkVRCSLighting` | `1` | The lighting pass uses the material pass's VRCS rates (with `r_vkVRCS`). |
-| `r_vkShowLighting` | `0` | `1` shows the SSDO visibility instead of the lit image. |
+| `r_vkShowLighting` | `0` | Instead of the lit image: `1` the SSDO visibility, `2` the ambient occlusion, `3` the bounce light alone, on white surfaces at full strength. |
 | `r_vkTranslucentLighting` | `1` | Light translucent surfaces (glass, liquids) with forward interaction passes. |
 | `r_vkTranslucentShadows` | `1` | Ray traced shadows on lit translucent surfaces; `0` leaves them unshadowed like the old renderer. |
 | `r_vkGI` | `1` | Ray traced global illumination: irradiance volumes, world radiance cache, per pixel final gather. |
 | `r_vkGIIntensity` | `0.1` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
 | `r_vkGIMode` | `1` | How the bounce light is gathered: `1` screen probes (Lumen style), `0` one ray per gather pixel as before, `2` fast: one ray per 4x4 pixels, better aimed, the depth buffer first. Can be switched while playing. |
+| `r_vkGIContact` | `1` | With `r_vkGIMode 1`, the bounce light in corners and at the foot of objects: `0` darkened by the ambient occlusion, `1` as the probes see it, closer to the reference and free, `2` short rays look for what is close to each pixel (slower, see "Screen probes"). |
 | `r_vkGILateTextures` | `1` | Bounce light rays read the textures of what they hit only where the radiance cache has no fresh light (same picture). `0` = at every hit. |
 | `r_vkGIQuality` | `2` | Mode 1: `0` a probe per 24 pixels, `1` 16 pixels with fewer extra probes, `2` 16 pixels, `3` 10 pixels. Also the roughness limit of ray traced reflections (0.2 / 0.3 / 0.4 / 0.5) and, at `0`, half the cache updates. The launcher's GI slider sets it. |
 | `r_vkGIProbeReach` | `768` | Mode 1: length of the probes' rays; the irradiance volumes answer for what is further away. |
@@ -181,6 +182,12 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkPTSpatial` / `r_vkPTSpatialSamples` / `r_vkPTSpatialRadius` | `1` / `4` / `16` | Spatial reservoir reuse: neighbors and their radius in pixels. |
 | `r_vkPTCache` | `1` | End paths in the world radiance cache where it has light. |
 | `r_vkPTRayLength` | `4096` | Longest indirect ray. |
+| `r_vkPTReuse` | `1` | Pixels share their paths of indirect light: 1 = ReSTIR GI, 2 = ReSTIR PT (smooth reflections and near hits too), 0 = every pixel keeps its own, as before. |
+| `r_vkPTReuseTemporal` / `r_vkPTReuseHistory` | `1` / `10` | Take last frame's path along; how many frames' worth of confidence it may have. |
+| `r_vkPTReuseCheck` | `4` | Every so many frames a ray checks that a kept path's hit is still there. |
+| `r_vkPTReuseNeighbors` / `r_vkPTReuseRadius` | `3` / `20` | Neighbors whose paths a pixel looks at (0 = none), and how many pixels away. |
+| `r_vkPTReuseRays` | `1` | Ask with rays which neighbors see the chosen path; 0 is faster and darkens corners. |
+| `r_vkPTReuseRoughness` / `r_vkPTReuseDistance` | `0.25` / `8` | Reflections at least this rough and hits at least this far (world units) are shared by their hit, the others by their random numbers (ReSTIR PT) or not at all (ReSTIR GI). |
 | `r_vkPTDenoise` / `r_vkPTFilterIterations` / `r_vkPTHistoryFrames` | `1` / `4` / `32` | Denoiser on/off, a-trous iterations, longest temporal history. |
 | `r_vkPTDiffuseAlpha` / `r_vkPTSpecularAlpha` | `0.05` / `0.1` | Least share of the new frame in the denoiser history. |
 | `r_vkPTPhiLuminance` / `r_vkPTPhiNormal` | `4` / `128` | Denoiser edge stopping: luminance tolerance in standard deviations, normal power. |
@@ -507,6 +514,9 @@ The irradiance volumes, the radiance cache and the light grid stay; the final ga
 * A ray tries the depth pyramid, then the ray tracing world, then the volumes. Hits read the radiance cache.
 * Probes share rays with neighbors on the same surface, keep a history, and each pixel blends the probes around
   it into the same spherical harmonics as mode 0, so the lighting pass doesn't change.
+* Corners and the foot of objects (`r_vkGIContact 2`, sp_near.glsl): on every second gather pixel a short ray compares what
+  is close to the pixel with what its probe believed, and the difference goes into the pixel's harmonics. gi_denoise.comp
+  and the history take the noise out. About 45 % more time for the gather on the software rasterizer.
 * Changed lights shorten the histories around them. The surroundings the camera doesn't see are in the ray
   tracing world with their own instance masks (64 and 128: **all 8 mask bits are used now**).
 * Reflections sample the visible GGX normals, read textures at the hit, reproject by the reflected image's depth
@@ -833,6 +843,18 @@ the temporal upscale brings the result to the output resolution. Subviews keep t
   grid cell with a shadow ray. The path ends in the world radiance cache of stage 7 when its cell has light
   (the cache holds several bounces, the idea of NVIDIA's SHaRC) or else the irradiance volumes.
   `r_vkPTBounces 2` adds one more diffuse bounce. Indirect radiance is clamped against fireflies.
+* **Shared light paths** (`r_vkPTReuse`): the indirect path goes into a reservoir, together with the path the same surface
+  kept last frame and those of 3 neighbors; the pixel shows the one chosen in proportion to the light it brings. Adapted
+  from [Lumen](https://github.com/yuphin/Lumen) by Yunus Can Cakir (MIT; not Epic's Lumen). ReSTIR GI connects a neighbor's
+  hit to this surface; ReSTIR PT also replays a neighbor's random numbers where that fails, on smooth surfaces and right
+  next to a wall. Hits scatter diffusely, so a path is kept as its first hit and the light that leaves it (32 bytes).
+  `pt_reuse_trace.comp` replaces `pt_trace.comp`, `pt_reuse_spatial.comp` follows it. A kept path's light is read again
+  from the radiance cache every frame. The neighbors' choice is not kept for the next frame: feeding on each other's choice ends in blotches.
+  It adds up to 4 short rays per pixel (does the pixel see the chosen hit, do the 3 neighbors), more where paths are
+  replayed, and 64 bytes per pixel (127 MB at 1080p), taken only while path tracing runs with it.
+  Measured on two levels with the software driver (320x180): the same average light as without it (within 3 percent for
+  ReSTIR GI), the bounce light flickers about 40 to 45 percent less after the denoiser, and the path tracing pass takes 1.8 (GI) to
+  2.1 (PT) times as long. ReSTIR PT was not clearly cleaner than GI there, hence the default. Not measured on a GPU yet.
 * **Our own ray reconstruction (denoiser)**, after SVGF (Schied et al. 2017): diffuse illumination (divided
   by the albedo, so texture detail isn't blurred) and specular radiance are filtered separately. Temporal
   accumulation with motion vectors, a history length and luminance moments per pixel (young histories take

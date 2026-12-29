@@ -1089,6 +1089,7 @@ bool					VK_GI_Active( void );				// this view has a GI result
 void					VK_GI_AddDebugPass( void );			// Code Modification - Lumen GI: r_vkShowGI, after the lit image is complete
 int						VK_GI_Load( void );					// Code Modification - Lumen GI: r_vkGIAuto: 0 full, 1 fewer rays, 2 fewest
 bool					VK_Graph_ResolutionHeld( void );	// Code Modification - Lumen GI: a benchmark wants equal work every frame
+bool					VK_GI_BounceOpen( void );			// this view's bounce light gets no ambient occlusion on top (r_vkGIContact)
 int						VK_GI_Mode( void );					// Code Modification - Lumen GI: r_vkGIMode of this view
 nvrhi::ITexture *		VK_GI_Irradiance( int channel );	// 0..2: SH of red, green, blue; 3: gather guide
 int						VK_GI_GatherScale( void );
@@ -1540,6 +1541,9 @@ typedef struct {
 	int							tlasPass;
 	int							giPass;				// the GI world pass (light grid, volumes, radiance cache)
 	int							renderWidth, renderHeight;
+	const float *				invRows;			// Code Modification - Path Reuse: 3 x 4, 4 and 4 values of the lighting constants
+	const float *				w0;
+	const float *				viewOrigin;
 } vkPathTracerInputs_t;
 
 void					VK_PT_Init( void );		// after VK_GI_Init
