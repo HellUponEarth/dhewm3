@@ -26,6 +26,7 @@
 #include "DeclEntityDef.h"
 #include "Session_local.h" // sessLocal.GetActiveMenu()
 #include "async/AsyncNetwork.h"	// Code Modification - Precache Spawns
+#include "GraphicsPresets.h" // Code Modification - Graphics Presets
 #include "OriginalDoom3.h" // Code Modification - Original Doom 3
 #include "SettingsBackup.h" // Code Modification - Safe Files
 #include "VoiceControl.h" // Code Modification - Voice Controls
@@ -1896,7 +1897,7 @@ static bool initialFullscreen = false;
 static bool initialFullscreenDesktop = false;
 static int initialMode = 0;
 static int initialCustomVidRes[2];
-static int qualityPreset = 0;
+static int graphicsPreset = 0; // Code Modification - Graphics Presets: instead of com_machineSpec, which only knows 2004's cards
 static int initialUsePrecomprTextures = 0;
 static int initialUseCompression = 0;
 static int initialUseNormalCompr = 0;
@@ -1918,14 +1919,7 @@ static void SetVideoStuffFromCVars()
 	initialFullscreen = r_fullscreen.GetBool();
 	initialFullscreenDesktop = r_fullscreenDesktop.GetBool();
 
-	qualityPreset = com_machineSpec.GetInteger();
-	if ( qualityPreset == -1 ) {
-		// if it's not set, most probably setMachineSpec hasn't been run yet
-		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "setMachineSpec\n" );
-		qualityPreset = com_machineSpec.GetInteger();
-		if ( qualityPreset == -1 )
-			qualityPreset = 1; // default to medium Quality
-	}
+	graphicsPreset = Max( 0, GraphicsPreset_ForThisCard() ); // Code Modification - Graphics Presets
 
 	initialUsePrecomprTextures = globalImages->image_usePrecompressedTextures.GetInteger();
 	initialUseCompression = globalImages->image_useCompression.GetInteger();
@@ -2046,14 +2040,19 @@ static void InitVideoOptionsMenu()
 static void DrawVideoOptionsMenu()
 {
 	ImGui::Spacing();
-	NamedCombo( "##qualPresets", &qualityPreset, "Low Quality\0Medium Quality\0High Quality\0Ultra Quality\0" );
-	AddTooltip( "com_machineSpec" );
+	// Code Modification - Graphics Presets
+	const int ownPreset = GraphicsPreset_ForThisCard();
+	NamedCombo( "##graphicsPreset", &graphicsPreset, []( void *own, int i ) -> const char * {
+		return va( i == *(const int *)own ? "%s (fits your card)" : "%s", graphicsPresets[i].name );
+	}, (void *)&ownPreset, NUM_GRAPHICS_PRESETS );
+	AddTooltip( "graphicsPreset" );
 	ImGui::SameLine();
-	if ( ImGui::Button( "Load Quality Preset" ) ) {
-		com_machineSpec.SetInteger( qualityPreset ); // TODO: or always set this even if button is not pressed?
-		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "execMachineSpec nores\n" );
+	if ( ImGui::Button( "Load Card Preset" ) ) {
+		GraphicsPreset_Apply( graphicsPreset, true );
 	}
-	AddTooltip( "Sets lots of rendering-related CVars based on the selected quality" );
+	AddTooltip( va( "For %s", graphicsPresets[graphicsPreset].cards ) );
+	AddDescrTooltip( "Settings for 60 frames a second at 1920x1080. Only changes what costs speed, not brightness, bloom, motion blur and the like. Turns path tracing off." );
+	// End of Code Modification - Graphics Presets
 
 	ImGui::SeparatorText( "Options that must be applied" );
 

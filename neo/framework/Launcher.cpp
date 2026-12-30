@@ -41,6 +41,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "framework/Licensee.h"
 #include "sys/sys_public.h"
 
+#include "framework/GraphicsPresets.h"
 #include "framework/SafeFile.h"
 #include "framework/Launcher.h"
 #include "framework/GameProfile.h"
@@ -137,6 +138,14 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 	return true;
 }
 
+/*
+====================
+Com_SaveLauncherPreset
+====================
+*/
+void Com_SaveLauncherPreset( int preset ) {
+}
+
 #else // ImGui available
 
 #include "sys/sys_sdl.h"
@@ -211,6 +220,7 @@ enum gfxEffect_t {
 	// renderer and its cvars are gone, so the old rows (shadow maps, r_postProcess chain, GPU driven GL
 	// paths, ...) are replaced by these. Rows in launcher.cfg with old keys are simply ignored.
 	GFX_SHADOWS,
+	GFX_SHADOWRAYS,
 	GFX_SSDO,
 	GFX_SSAO,
 	GFX_GI,
@@ -276,6 +286,9 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"Shadows of every shadow casting light, traced against the scene. Turning them off removes all shadows.\n"
 		"Shadows are sharp at the feet and dissolve with distance, after the size of the lamp (0% = Doom 3's hard shadows,\n"
 		"more is softer but noisier before the denoiser settles). GPU cost: medium." },
+	{ "vkShadowRays", "Limit shadow rays", NULL, GFX_SLIDER_QUALITY, "Quality", 2, true,
+		"Only shown with shadows on: where many lights overlap, each pixel traces 2, 3, 4 or 5 shadows and the lights\n"
+		"take turns. More has less noise. Off traces every light, which can be very slow." },
 	{ "vkSSDO", "Contact shadows (SSDO)", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.57f, true,
 		"Small shadows in creases, corners and where objects touch, for every light (half resolution).\n"
 		"Strength sets how dark they get. GPU cost: low." },
@@ -378,18 +391,9 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 struct launcherGfx_t {
 	bool	on;
 	float	value;
+	bool	chosen;		// see GfxLeftAlone()
 };
 
-enum gfxPreset_t {
-	GFX_PRESET_ORIGINAL,
-	GFX_PRESET_LOW,
-	GFX_PRESET_MEDIUM,
-	GFX_PRESET_HIGH,
-	GFX_PRESET_ULTRA,
-	GFX_PRESET_COUNT
-};
-
-static const char *gfxPresetNames[ GFX_PRESET_COUNT ] = { "Defaults", "Low", "Medium", "High", "Ultra" } /* Defaults = the renderer's own defaults */;
 static const char *gfxQualityNames[ 4 ] = { "Low", "Medium", "High", "Ultra" };
 
 struct launcherState_t {
@@ -406,7 +410,7 @@ struct launcherState_t {
 	char					newPath[ MAX_OSPATH ];
 	bool					gfxApply;				// false = leave the graphics cvars alone (original behaviour)
 	launcherGfx_t			gfx[ GFX_COUNT ];
-	bool					fsrChosen;				// false = leave what the F10 menu has set
+	int						cardPreset;				// of GraphicsPresets.h, -1 = card not known
 	// builds with the id tools can still open Radiant (their original
 	// Editor button); this remembers the choice. Builds without them only have Studio.
 	bool					editorClassic;
@@ -931,13 +935,41 @@ static void LoadSettings( launcherState_t &st ) {
 					if ( idStr::Icmp( name, gfxDefs[i].key ) == 0 ) {
 						st.gfx[i].on = on != 0;
 						st.gfx[i].value = v;
-						st.fsrChosen = st.fsrChosen || i == GFX_FSR;
+						st.gfx[i].chosen = true;
 					}
 				}
 			}
 		}
 	}
 	fclose( f );
+}
+
+/*
+====================
+GfxLeftAlone
+
+	These rows came after players had set the same in the F10 menu, so the launcher only sets them once they were
+	changed here.
+====================
+*/
+static bool GfxLeftAlone( const launcherState_t &st, int row ) {
+	if ( row == GFX_FSR || row == GFX_FSRSHARPNESS ) {
+		return !st.gfx[ GFX_FSR ].chosen;
+	}
+	return row == GFX_SHADOWRAYS && !st.gfx[ row ].chosen;
+}
+
+/*
+====================
+AppendGfxRows
+====================
+*/
+static void AppendGfxRows( const launcherState_t &st, idStr &text ) {
+	for ( int i = 0; i < GFX_COUNT; i++ ) {
+		if ( !GfxLeftAlone( st, i ) ) {
+			text += va( "gfx %s %d %g\n", gfxDefs[i].key, st.gfx[i].on ? 1 : 0, st.gfx[i].value );
+		}
+	}
 }
 
 /*
@@ -967,12 +999,7 @@ static void SaveSettings( const launcherState_t &st ) {
 		text += va( "searchPath %s\n", st.searchPaths[i].c_str() );
 	}
 	text += va( "gfxApply %d\n", st.gfxApply ? 1 : 0 );
-	for ( int i = 0; i < GFX_COUNT; i++ ) {
-		if ( !st.fsrChosen && ( i == GFX_FSR || i == GFX_FSRSHARPNESS ) ) {
-			continue;
-		}
-		text += va( "gfx %s %d %g\n", gfxDefs[i].key, st.gfx[i].on ? 1 : 0, st.gfx[i].value );
-	}
+	AppendGfxRows( st, text );
 	if ( !SafeFile_Replace( file, text ) ) {
 		common->Warning( "Launcher: couldn't write %s", file.c_str() );
 	}
@@ -1257,11 +1284,11 @@ static void AddSearchPath( launcherState_t &st, const char *path ) {
 /*
 ====================
 GfxSetDefaults
+
+	The renderer without a config.
 ====================
 */
 static void GfxSetDefaults( launcherState_t &st ) {
-	st.gfxApply = false;
-	st.fsrChosen = false;
 	for ( int i = 0; i < GFX_COUNT; i++ ) {
 		st.gfx[i].on = gfxDefs[i].defaultOn;
 		st.gfx[i].value = gfxDefs[i].defaultValue;
@@ -1270,47 +1297,37 @@ static void GfxSetDefaults( launcherState_t &st ) {
 
 /*
 ====================
-GfxApplyPreset
+GfxApplyCardPreset
 
-	Presets are a starting point. "Defaults" is the renderer without a config. Motion blur and the
-	cinematic look are a matter of taste and stay off in Low..Ultra; path tracing is never in a preset.
+	The same as GraphicsPreset_Apply, on the launcher's rows.  All others stay as they are.
 ====================
 */
-static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
-	const launcherGfx_t fsr = st.gfx[ GFX_FSR ], fsrSharpness = st.gfx[ GFX_FSRSHARPNESS ];
-	for ( int i = 0; i < GFX_COUNT; i++ ) {
-		st.gfx[i].on = gfxDefs[i].defaultOn;
-		st.gfx[i].value = gfxDefs[i].defaultValue;
+static void GfxApplyCardPreset( launcherState_t &st, int preset ) {
+	const graphicsPreset_t &p = graphicsPresets[ preset ];
+	const struct {
+		gfxEffect_t	row;
+		int			level;
+	} levels[] = {
+		{ GFX_GI, p.gi }, { GFX_FOG, p.fog }, { GFX_REFLECTIONS, p.reflections }, { GFX_GAS, p.gas }, { GFX_SHADOWRAYS, p.shadowRays }
+	};
+	for ( const auto &l : levels ) {
+		st.gfx[ l.row ].on = true;
+		st.gfx[ l.row ].value = l.level;
 	}
-	if ( preset == GFX_PRESET_ORIGINAL ) {
-		return;
+	static const gfxEffect_t switchedOn[] = {
+		GFX_SHADOWS, GFX_SSR, GFX_TAA, GFX_JOBS, GFX_DYNRES, GFX_ASYNCCOMPUTE, GFX_PARALLELRECORDING
+	};
+	for ( const gfxEffect_t row : switchedOn ) {
+		st.gfx[ row ].on = true;
 	}
-	// the quality of the effects says nothing about the resolution
-	st.gfx[ GFX_FSR ] = fsr;
-	st.gfx[ GFX_FSRSHARPNESS ] = fsrSharpness;
-	const int q = (int)preset; // Low = 1 ... Ultra = 4
-
-	st.gfx[ GFX_MOTIONBLUR ].on = false;
-	st.gfx[ GFX_CINEMATIC ].on = false;
-	st.gfx[ GFX_JOBS ].on = true;
-	st.gfx[ GFX_WATER ].on = true;
-	st.gfx[ GFX_CLOTH ].on = true;
-	st.gfx[ GFX_GI ].value = q;
-	st.gfx[ GFX_FOG ].value = q;
-	st.gfx[ GFX_REFLECTIONS ].value = q;
-	if ( preset == GFX_PRESET_LOW ) {
-		st.gfx[ GFX_SSDO ].on = false;
-		st.gfx[ GFX_GODRAYS ].on = false;
-		st.gfx[ GFX_FOG ].on = false;
-		st.gfx[ GFX_REFLRT ].on = false;
+	st.gfx[ GFX_PATHTRACING ].on = false;
+	st.gfx[ GFX_REFLRT ].on = p.rayTracedReflections;
+	st.gfx[ GFX_VRCS ].on = p.variableRate;
+	st.gfx[ GFX_FSR ].on = p.fsr > 0;
+	if ( p.fsr > 0 ) {
+		st.gfx[ GFX_FSR ].value = p.fsr;
 	}
-	if ( preset >= GFX_PRESET_MEDIUM ) {
-		st.gfx[ GFX_PROCANIM ].on = true;
-	}
-	if ( preset >= GFX_PRESET_HIGH ) {
-		st.gfx[ GFX_AUTOEXPOSURE ].on = true;
-		st.gfx[ GFX_SSS ].on = true;
-	}
+	st.gfx[ GFX_FSR ].chosen = st.gfx[ GFX_SHADOWRAYS ].chosen = true;
 }
 
 /*
@@ -1371,6 +1388,13 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		const float t = g[ GFX_SHADOWS ].value;
 		GFX_SET( "r_vkShadowSoftness", va( "%.1f", 16.0f * t * t ) );
 	}
+	if ( !GfxLeftAlone( st, GFX_SHADOWRAYS ) ) {
+		if ( g[ GFX_SHADOWRAYS ].on ) {
+			GraphicsPreset_QualityCvars( GRAPHICS_SHADOWRAYS, GfxLevel( g[ GFX_SHADOWRAYS ] ), names, values );
+		} else {
+			GFX_SET( "r_vkShadowRays", "0" );
+		}
+	}
 	GFX_SET( "r_vkSSDO", g[ GFX_SSDO ].on ? "1" : "0" );
 	if ( g[ GFX_SSDO ].on ) {
 		GFX_SET( "r_vkSSDOStrength", va( "%.2f", GfxLerp( 0.3f, 1.0f, g[ GFX_SSDO ].value ) ) );
@@ -1384,15 +1408,7 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	const bool gi = g[ GFX_GI ].on;
 	GFX_SET( "r_vkGI", gi ? "1" : "0" );
 	if ( gi ) {
-		static const char *giRes[4] = { "4", "2", "2", "1" };
-		static const char *giCascades[4] = { "3", "4", "5", "6" };
-		static const char *giRays[4] = { "32", "64", "64", "64" };
-		const int l = GfxLevel( g[ GFX_GI ] ) - 1;
-		GFX_SET( "r_vkGIResolution", giRes[l] );
-		GFX_SET( "r_vkGIProbeCascades", giCascades[l] );
-		GFX_SET( "r_vkGIProbeRays", giRays[l] );
-		// the quality slider sets the screen probes' level too
-		GFX_SET( "r_vkGIQuality", va( "%d", l ) );
+		GraphicsPreset_QualityCvars( GRAPHICS_GI, GfxLevel( g[ GFX_GI ] ), names, values );
 	}
 	const bool pathTracing = g[ GFX_PATHTRACING ].on && gi;
 	GFX_SET( "r_vkPathTracing", pathTracing ? "1" : "0" );
@@ -1405,13 +1421,7 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	}
 	GFX_SET( "r_vkVolumetricFog", g[ GFX_FOG ].on ? "1" : "0" );
 	if ( g[ GFX_FOG ].on ) {
-		static const char *fogW[4] = { "96", "160", "240", "320" };
-		static const char *fogH[4] = { "54", "90", "135", "180" };
-		static const char *fogSlices[4] = { "32", "64", "96", "128" };
-		const int l = GfxLevel( g[ GFX_FOG ] ) - 1;
-		GFX_SET( "r_vkFogGridWidth", fogW[l] );
-		GFX_SET( "r_vkFogGridHeight", fogH[l] );
-		GFX_SET( "r_vkFogSlices", fogSlices[l] );
+		GraphicsPreset_QualityCvars( GRAPHICS_FOG, GfxLevel( g[ GFX_FOG ] ), names, values );
 	}
 	GFX_SET( "r_vkGodRays", g[ GFX_GODRAYS ].on ? va( "%.2f", GfxLerp( 0.1f, 1.5f, g[ GFX_GODRAYS ].value ) ) : "0" );
 
@@ -1419,13 +1429,7 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	const bool refl = g[ GFX_REFLECTIONS ].on && gi;
 	GFX_SET( "r_vkReflections", refl ? "1" : "0" );
 	if ( refl ) {
-		static const char *reflRes[4] = { "4", "2", "2", "1" };
-		static const char *probeSize[4] = { "32", "64", "64", "128" };
-		static const char *ssrSteps[4] = { "16", "32", "48", "64" };
-		const int l = GfxLevel( g[ GFX_REFLECTIONS ] ) - 1;
-		GFX_SET( "r_vkReflResolution", reflRes[l] );
-		GFX_SET( "r_vkReflProbeSize", probeSize[l] );
-		GFX_SET( "r_vkSSRSteps", ssrSteps[l] );
+		GraphicsPreset_QualityCvars( GRAPHICS_REFLECTIONS, GfxLevel( g[ GFX_REFLECTIONS ] ), names, values );
 	}
 	GFX_SET( "r_vkSSR", ( refl && g[ GFX_SSR ].on ) ? "1" : "0" );
 	GFX_SET( "r_vkReflRT", ( refl && g[ GFX_REFLRT ].on ) ? "1" : "0" );
@@ -1469,11 +1473,7 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	GFX_SET( "r_vkParticleCollisions", g[ GFX_PARTICLECOLLISIONS ].on ? "1" : "0" );
 	GFX_SET( "r_vkVolumetricParticles", g[ GFX_GAS ].on ? "1" : "0" );
 	if ( g[ GFX_GAS ].on ) {
-		static const char *gasMs[4] = { "1.5", "2.5", "4", "6" };
-		static const char *gasBlocks[4] = { "1536", "2560", "3840", "5632" };
-		const int l = GfxLevel( g[ GFX_GAS ] ) - 1;
-		GFX_SET( "r_vkGasBudgetMs", gasMs[l] );
-		GFX_SET( "r_vkGasBlocks", gasBlocks[l] );
+		GraphicsPreset_QualityCvars( GRAPHICS_GAS, GfxLevel( g[ GFX_GAS ] ), names, values );
 	}
 
 	// --- simulation ---
@@ -1492,7 +1492,7 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	if ( g[ GFX_DYNRES ].on ) {
 		GFX_SET( "r_vkDynResTargetMs", va( "%.2f", 1000.0f / GfxFps( g[ GFX_DYNRES ] ) ) );
 	}
-	if ( st.fsrChosen ) {
+	if ( !GfxLeftAlone( st, GFX_FSR ) ) {
 		GFX_SET( "r_vkFSR", g[ GFX_FSR ].on ? va( "%d", GfxLevel( g[ GFX_FSR ] ) ) : "0" );
 		if ( g[ GFX_FSR ].on ) {
 			GFX_SET( "r_vkFSRSharpness", g[ GFX_FSRSHARPNESS ].on ? va( "%.2f", g[ GFX_FSRSHARPNESS ].value ) : "0" );
@@ -1537,20 +1537,36 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 	}
 
 	ImGui::AlignTextToFramePadding();
-	ImGui::TextUnformatted( "Preset:" );
-	for ( int p = 0; p < GFX_PRESET_COUNT; p++ ) {
+	ImGui::TextUnformatted( "Preset for your card:" );
+	for ( int i = 0; i < NUM_GRAPHICS_PRESETS; i++ ) {
 		ImGui::SameLine();
-		if ( ImGui::Button( gfxPresetNames[p] ) ) {
-			GfxApplyPreset( st, (gfxPreset_t)p );
-			st.status = va( "Applied the %s preset", gfxPresetNames[p] );
+		const bool own = i == st.cardPreset;
+		if ( own ) {
+			ImGui::PushStyleColor( ImGuiCol_Button, ImGui::GetStyleColorVec4( ImGuiCol_ButtonActive ) );
 		}
+		if ( ImGui::Button( graphicsPresets[i].name ) ) {
+			GfxApplyCardPreset( st, i );
+			st.status = va( "Applied the %s preset", graphicsPresets[i].name );
+		}
+		if ( own ) {
+			ImGui::PopStyleColor();
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "For %s.%s", graphicsPresets[i].cards, own ? "\nThis is the one for your card." : "" );
+		}
+	}
+	ImGui::SameLine();
+	if ( ImGui::Button( "Defaults" ) ) {
+		GfxSetDefaults( st );
+		st.status = "Applied the defaults";
 	}
 	ImGui::SameLine();
 	ImGui::TextDisabled( "(?)" );
 	if ( ImGui::IsItemHovered() ) {
-		ImGui::SetTooltip( "Defaults is the renderer's own setup, as without a config.\n"
-			"Motion blur and the cinematic look are a matter of taste and stay off in Low to Ultra.\n"
-			"Path tracing is in no preset: turn it on yourself." );
+		ImGui::SetTooltip( "Settings for 60 frames a second at 1920x1080, the highlighted one is for your card.\n"
+			"They only change what costs speed, not brightness, bloom, motion blur and the like.\n"
+			"Path tracing is in none of them: turn it on yourself.\n"
+			"Defaults is the renderer's own setup, as without a config." );
 	}
 
 	const float labelWidth = ImGui::CalcTextSize( "Screen space reflections" ).x + ImGui::GetFrameHeight() * 2.0f;
@@ -1566,6 +1582,9 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 			continue;
 		}
 		if ( ( i == GFX_SSR || i == GFX_REFLRT ) && !( giOn && st.gfx[ GFX_REFLECTIONS ].on ) ) {
+			continue;
+		}
+		if ( i == GFX_SHADOWRAYS && !st.gfx[ GFX_SHADOWS ].on ) {
 			continue;
 		}
 		if ( i == GFX_PARALLELRECORDING && !st.gfx[ GFX_JOBS ].on ) {
@@ -1628,8 +1647,8 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 				}
 			}
 		}
-		if ( i == GFX_FSR && ( before.on != g.on || before.value != g.value ) ) {
-			st.fsrChosen = true;
+		if ( before.on != g.on || before.value != g.value ) {
+			g.chosen = true;
 		}
 		ImGui::PopID();
 	}
@@ -1924,6 +1943,20 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 
 /*
 ====================
+InitGraphics
+====================
+*/
+static void InitGraphics( launcherState_t &st ) {
+	st.gfxApply = false;
+	st.cardPreset = -1;
+	for ( launcherGfx_t &g : st.gfx ) {
+		g.chosen = false;
+	}
+	GfxSetDefaults( st );
+}
+
+/*
+====================
 RunLauncherWindow
 ====================
 */
@@ -1969,6 +2002,8 @@ static launcherResult_t RunLauncherWindow( launcherState_t &st ) {
 		SDL_DestroyWindow( window );
 		return LAUNCHER_PLAY;
 	}
+
+	st.cardPreset = GraphicsPreset_ForCard( (const char *)qglGetString( GL_RENDERER ), 0 );
 
 	// a separate ImGui context, so the menus' context (created later with the game window) starts fresh
 	ImGuiContext *prevCtx = ImGui::GetCurrentContext();
@@ -2115,7 +2150,7 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 	st->selectedGame = -1;
 	st->newPath[0] = '\0';
 	st->basePathFromCommandLine = cvarSystem->GetCVarString( "fs_basepath" )[0] != '\0';
-	GfxSetDefaults( *st );
+	InitGraphics( *st );
 	LoadSettings( *st );
 	if ( !st->showAtStartup && mode != 2 ) {
 		// the choice also holds while the launcher is hidden
@@ -2143,6 +2178,36 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 	SaveSettings( *st );
 	delete st;
 	return play;
+}
+
+/*
+====================
+Com_SaveLauncherPreset
+====================
+*/
+void Com_SaveLauncherPreset( int preset ) {
+	launcherState_t *st = new launcherState_t;
+	InitGraphics( *st );
+	LoadSettings( *st );
+	const idStr file = SettingsFile();
+	FILE *f = st->gfxApply ? fopen( file.c_str(), "rb" ) : NULL;
+	if ( f != NULL ) {
+		GfxApplyCardPreset( *st, preset );
+		// The other lines stay as they are: writing them anew would need a scan of all games and mods.
+		idStr text;
+		char line[ MAX_OSPATH + 64 ];
+		while ( fgets( line, sizeof( line ), f ) ) {
+			if ( idStr::Cmpn( line, "gfx ", 4 ) != 0 ) {
+				text += line;
+			}
+		}
+		fclose( f );
+		AppendGfxRows( *st, text );
+		if ( !SafeFile_Replace( file, text ) ) {
+			common->Warning( "Launcher: couldn't write %s", file.c_str() );
+		}
+	}
+	delete st;
 }
 
 #endif // IMGUI_DISABLE || ID_DEDICATED

@@ -66,6 +66,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/EngineCore.h" // Code Modification - Engine Core
 #include "framework/Launcher.h" // Code Modification - Game Launcher
+#include "framework/GraphicsPresets.h" // Code Modification - Graphics Presets
 #include "framework/OriginalDoom3.h" // Code Modification - Original Doom 3
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
@@ -2232,6 +2233,7 @@ void idCommonLocal::InitCommands( void ) {
 	cmdSystem->AddCommand( "reloadEngine", Com_ReloadEngine_f, CMD_FL_SYSTEM, "reloads the engine down to including the file system" );
 	cmdSystem->AddCommand( "setMachineSpec", Com_SetMachineSpec_f, CMD_FL_SYSTEM, "detects system capabilities and sets com_machineSpec to appropriate value" );
 	cmdSystem->AddCommand( "execMachineSpec", Com_ExecMachineSpec_f, CMD_FL_SYSTEM, "execs the appropriate config files and sets cvars based on com_machineSpec" );
+	cmdSystem->AddCommand( "graphicsPreset", GraphicsPreset_f, CMD_FL_SYSTEM, "sets the graphics to what fits a card: auto, or one of the names it lists" );	// Code Modification - Graphics Presets
 
 	cmdSystem->AddCommand( "dhewm3Settings", Com_Dhewm3Settings_f, CMD_FL_SYSTEM, "Toggles (opens/closes) the (advanced) dhewm3 settings menu" );
 
@@ -3275,6 +3277,10 @@ void idCommonLocal::InitGame( void ) {
 
 	const idStr settings = SettingsBackup_FileToLoad();	// Code Modification - Safe Files
 
+	// Code Modification - Graphics Presets: Only somebody who has no settings yet gets those that fit the card, below.
+	const bool noSettings = sysDetect && fileSystem->ReadFile( settings, NULL ) <= 0;
+	// End of Code Modification - Graphics Presets
+
 	// skip the config file if "safe" is on the command line
 	if ( !SafeMode() ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "exec \"%s\"\n", settings.c_str() ) );	// Code Modification - Safe Files
@@ -3376,6 +3382,17 @@ void idCommonLocal::InitGame( void ) {
 		// init OpenGL, which will open a window and connect sound and input hardware
 		PrintLoadingMessage( common->GetLanguageDict()->GetString( "#str_04348" ) );
 		InitRenderSystem();
+
+		// Code Modification - Graphics Presets: The card is only known now. What was picked in the launcher or
+		// given on the command line counts more.
+		if ( noSettings && !launcherGraphics && !com_skipRenderer.GetBool() && !EffectPreview_Active() ) {
+			const int preset = GraphicsPreset_ForThisCard();
+			if ( preset >= 0 ) {
+				GraphicsPreset_Apply( preset, false );
+				StartupVariable( NULL, false );
+			}
+		}
+		// End of Code Modification - Graphics Presets
 	}
 #endif
 
