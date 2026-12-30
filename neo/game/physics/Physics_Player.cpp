@@ -288,7 +288,8 @@ bool idPhysics_Player::SlideMove( bool gravity, bool stepUp, bool stepDown, bool
 
 			if ( totalMass > 0.0f ) {
 				// decrease velocity based on the total mass of the objects being pushed ?
-				current.velocity *= 1.0f - idMath::ClampFloat( 0.0f, 1000.0f, totalMass - 20.0f ) * ( 1.0f / 950.0f );
+				const float keep = 1.0f - idMath::ClampFloat( 0.0f, 1000.0f, totalMass - 20.0f ) * ( 1.0f / 950.0f );
+				current.velocity *= keep > 0.0f ? gameLocal.StepFactor( keep ) : keep;	// Code Modification - Game Steps: per 60 Hz tic
 				pushed = true;
 			}
 
@@ -1052,7 +1053,7 @@ void idPhysics_Player::CheckGround( void ) {
 		impactInfo_t info;
 		groundEntityPtr.GetEntity()->GetImpactInfo( self, groundTrace.c.id, groundTrace.c.point, &info );
 		if ( info.invMass != 0.0f ) {
-			groundEntityPtr.GetEntity()->ApplyImpulse( self, groundTrace.c.id, groundTrace.c.point, current.velocity / ( info.invMass * 10.0f ) );
+			groundEntityPtr.GetEntity()->ApplyImpulse( self, groundTrace.c.id, groundTrace.c.point, current.velocity * gameLocal.ticScale / ( info.invMass * 10.0f ) );	// Code Modification - Game Steps: ticScale
 		}
 	}
 }

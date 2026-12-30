@@ -347,6 +347,7 @@ void idSessionLocal::Clear() {
 	cmdDemoFile = NULL;
 
 	syncNextGameFrame = false;
+	loggedGameHz = USERCMD_HZ;	// Code Modification - Game Steps
 	mapSpawned = false;
 	guiActive = NULL;
 	aviCaptureMode = false;
@@ -1279,7 +1280,11 @@ SaveCmdDemoFromFile
 */
 void idSessionLocal::SaveCmdDemoToFile( idFile *file ) {
 
-	mapSpawnData.serverInfo.WriteToFileHandle( file );
+	// Code Modification - Game Steps: the commands only mean the same at the rate they were made at, see LoadCmdDemoFromFile
+	idDict serverInfo = mapSpawnData.serverInfo;
+	serverInfo.SetInt( "gameHz", loggedGameHz );
+	serverInfo.WriteToFileHandle( file );
+	// End of Code Modification - Game Steps
 
 	for ( int i = 0 ; i < MAX_ASYNC_CLIENTS ; i++ ) {
 		mapSpawnData.userInfo[i].WriteToFileHandle( file );
@@ -1302,6 +1307,9 @@ idSessionLocal::LoadCmdDemoFromFile
 void idSessionLocal::LoadCmdDemoFromFile( idFile *file ) {
 
 	mapSpawnData.serverInfo.ReadFromFileHandle( file );
+	// Code Modification - Game Steps: the game takes this over its own setting. Demos without it are older, they had 60.
+	mapSpawnData.serverInfo.SetInt( "gameHz", mapSpawnData.serverInfo.GetInt( "gameHz", va( "%d", USERCMD_HZ ) ) );
+	// End of Code Modification - Game Steps
 
 	for ( int i = 0 ; i < MAX_ASYNC_CLIENTS ; i++ ) {
 		mapSpawnData.userInfo[i].ReadFromFileHandle( file );
@@ -1415,18 +1423,18 @@ void idSessionLocal::TimeCmdDemo( const char *demoName ) {
 		RunGameTic();
 		count++;
 
-		if ( count / 3600 != ( count - 1 ) / 3600 ) {
+		if ( count % Com_GameTics( 3600 ) == 0 ) {
 			minuteEnd = Sys_Milliseconds();
 			sec = ( minuteEnd - minuteStart ) / 1000.0;
 			minuteStart = minuteEnd;
-			common->Printf( "minute %i took %3.1f seconds\n", count / 3600, sec );
+			common->Printf( "minute %i took %3.1f seconds\n", count / Com_GameTics( 3600 ), sec );
 			UpdateScreen();
 		}
 	}
 
 	int		endTime = Sys_Milliseconds();
 	sec = ( endTime - startTime ) / 1000.0;
-	common->Printf( "%i seconds of game, replayed in %5.1f seconds\n", count / 60, sec );
+	common->Printf( "%i seconds of game, replayed in %5.1f seconds\n", count / Com_GameTics( 60 ), sec );
 }
 
 /*
@@ -1456,6 +1464,7 @@ void idSessionLocal::UnloadMap() {
 	}
 
 	mapSpawned = false;
+	Com_SetGameHz( USERCMD_HZ );	// Code Modification - Game Steps: menus and demos; the next level asks again
 
 	// DG: that state needs to be reset now
 	Sys_SetInteractiveIngameGuiActive( false, NULL );
@@ -1780,7 +1789,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	if ( !idAsyncNetwork::IsActive() && !loadingSaveGame ) {
 		// run a few frames to allow everything to settle
-		for ( i = 0; i < 10; i++ ) {
+		for ( i = 0; i < Com_GameTics( 10 ); i++ ) {	// Code Modification - Game Steps: the same time
 			game->RunFrame( mapSpawnData.mapSpawnUsercmd );
 		}
 	}
@@ -1796,7 +1805,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	// up to 0.6 seconds, so the game runs past that point while the loading screen is still up.
 	if ( !idAsyncNetwork::IsActive() && !loadingSaveGame ) {
 		const int before = Sys_Milliseconds();
-		for ( i = 0; i < 8; i++ ) {		// with the 10 above 288 ms, the pictures are due after 250
+		for ( i = 0; i < Com_GameTics( 8 ); i++ ) {		// with the 10 above 288 ms, the pictures are due after 250
 			game->RunFrame( mapSpawnData.mapSpawnUsercmd );
 		}
 		common->Printf( "%6d msec for the first pictures\n", Sys_Milliseconds() - before );
@@ -1826,6 +1835,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	// start saving commands for possible writeCmdDemo usage
 	logIndex = 0;
+	loggedGameHz = com_gameHz;	// Code Modification - Game Steps: writeCmdDemo works after the level too
 	statIndex = 0;
 	lastSaveIndex = 0;
 
@@ -2467,12 +2477,12 @@ void idSessionLocal::AdvanceRenderDemo( bool singleFrameOnly ) {
 	int skipFrames = 0;
 
 	if ( !aviCaptureMode && !timeDemo && !singleFrameOnly ) {
-		skipFrames = ( (latchedTicNumber - lastDemoTic) / USERCMD_PER_DEMO_FRAME ) - 1;
+		skipFrames = ( (latchedTicNumber - lastDemoTic) / Com_GameTics( USERCMD_PER_DEMO_FRAME ) ) - 1;
 		// never skip too many frames, just let it go into slightly slow motion
 		if ( skipFrames > 4 ) {
 			skipFrames = 4;
 		}
-		lastDemoTic = latchedTicNumber - latchedTicNumber % USERCMD_PER_DEMO_FRAME;
+		lastDemoTic = latchedTicNumber - latchedTicNumber % Com_GameTics( USERCMD_PER_DEMO_FRAME );
 	} else {
 		// always advance a single frame with avidemo and timedemo
 		lastDemoTic = latchedTicNumber;
@@ -2864,21 +2874,22 @@ void idSessionLocal::Frame() {
 	}
 
 	// se how many tics we should have before continuing
-	int	minTic = latchedTicNumber + 1;
+	// Code Modification - Game Steps: the numbers of tics in here are 60 Hz ones. At 120 steps a second a frame runs two.
+	int	minTic = latchedTicNumber + Com_GameTics( 1 );
 	if ( com_minTics.GetInteger() > 1 ) {
-		minTic = lastGameTic + com_minTics.GetInteger();
+		minTic = lastGameTic + Com_GameTics( com_minTics.GetInteger() );
 	}
 
 	if ( readDemo ) {
 		if ( !timeDemo && numDemoFrames != 1 ) {
-			minTic = lastDemoTic + USERCMD_PER_DEMO_FRAME;
+			minTic = lastDemoTic + Com_GameTics( USERCMD_PER_DEMO_FRAME );
 		} else {
 			// timedemos and demoshots will run as fast as they can, other demos
 			// will not run more than 30 hz
 			minTic = latchedTicNumber;
 		}
 	} else if ( writeDemo ) {
-		minTic = lastGameTic + USERCMD_PER_DEMO_FRAME;		// demos are recorded at 30 hz
+		minTic = lastGameTic + Com_GameTics( USERCMD_PER_DEMO_FRAME );		// demos are recorded at 30 hz
 	}
 
 	// fixedTic lets us run a forced number of usercmd each frame without timing
@@ -2971,21 +2982,21 @@ void idSessionLocal::Frame() {
 
 	// don't let a long onDemand sound load unsync everything
 	if ( timeHitch ) {
-		int	skip = timeHitch / USERCMD_MSEC;
+		int	skip = Com_GameTics( timeHitch / USERCMD_MSEC );
 		lastGameTic += skip;
 		numCmdsToRun -= skip;
 		timeHitch = 0;
 	}
 
 	// don't get too far behind after a hitch
-	if ( numCmdsToRun > 10 ) {
-		lastGameTic = latchedTicNumber - 10;
+	if ( numCmdsToRun > Com_GameTics( 10 ) ) {
+		lastGameTic = latchedTicNumber - Com_GameTics( 10 );
 	}
 
 	// never use more than USERCMD_PER_DEMO_FRAME,
 	// which makes it go into slow motion when recording
 	if ( writeDemo ) {
-		int fixedTic = USERCMD_PER_DEMO_FRAME;
+		int fixedTic = Com_GameTics( USERCMD_PER_DEMO_FRAME );
 		// we should have waited long enough
 		if ( numCmdsToRun < fixedTic ) {
 			common->Error( "idSessionLocal::Frame: numCmdsToRun < fixedTic" );
@@ -2995,10 +3006,11 @@ void idSessionLocal::Frame() {
 	} else if ( com_fixedTic.GetInteger() > 0 ) {
 		// this may cause commands run in a previous frame to
 		// be run again if we are going at above the real time rate
-		lastGameTic = latchedTicNumber - com_fixedTic.GetInteger();
+		lastGameTic = latchedTicNumber - Com_GameTics( com_fixedTic.GetInteger() );
 	} else if (	aviCaptureMode ) {
-		lastGameTic = latchedTicNumber - com_aviDemoTics.GetInteger();
+		lastGameTic = latchedTicNumber - Com_GameTics( com_aviDemoTics.GetInteger() );
 	}
+	// End of Code Modification - Game Steps
 
 	// force only one game frame update this frame.  the game code requests this after skipping cinematics
 	// so we come back immediately after the cinematic is done instead of a few frames later which can
@@ -3106,7 +3118,7 @@ void idSessionLocal::RunGameTic() {
 		loggedUsercmds[logIndex].cmd = cmd;
 		// save the consistencyHash for demo playback verification
 		loggedUsercmds[logIndex].consistencyHash = ret.consistencyHash;
-		if (logIndex % 30 == 0 && statIndex < MAX_LOGGED_STATS) {
+		if (logIndex % Com_GameTics( 30 ) == 0 && statIndex < MAX_LOGGED_STATS) {
 			loggedStats[statIndex].health = ret.health;
 			loggedStats[statIndex].heartRate = ret.heartRate;
 			loggedStats[statIndex].stamina = ret.stamina;

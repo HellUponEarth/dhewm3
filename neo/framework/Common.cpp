@@ -153,7 +153,10 @@ idCVar com_product_lang_ext( "com_product_lang_ext", "1", CVAR_INTEGER | CVAR_SY
 // here (in the old 60fps-only code) they're const and just to reduce difference to the other branch
 //const int    com_gameHzVal = 60;
 //const int    com_gameFrameLengthMS = 16; // length of one frame in msec, 1000 / com_gameHz
-const double  com_preciseFrameLengthMS = 1000.0 / 60.0;
+// Code Modification - Game Steps: no longer const, see Com_SetGameHz
+int           com_gameHz = USERCMD_HZ;
+static double com_preciseFrameLengthMS = 1000.0 / USERCMD_HZ;
+// End of Code Modification - Game Steps
 
 double com_preciseFrameTimeMS = 0; // like com_frameTime but as double: time (since start) for the current frame in milliseconds
 
@@ -165,7 +168,7 @@ int				time_backend;			// renderSystem backend time
 
 int				com_frameTime;			// time (since start) for the current frame in milliseconds
 int				com_frameNumber;		// variable frame number
-volatile int	com_ticNumber;			// 60 hz tics
+volatile int	com_ticNumber;			// com_gameHz tics
 int				com_editors;			// currently opened editor(s)
 bool			com_editorActive;		//  true if an editor has focus
 
@@ -309,14 +312,10 @@ void Com_UpdateTicNumber() {
 			nextTicTime = now + com_preciseFrameLengthMS;
 			com_ticNumber = 1;
 		} else {
-			// usually numTics should be 1, except if timeDiff > 16.6667 (skipped a frame?)
-			// should be `1 + timediff / com_preciseFrameLengthMS`
-			// <=> 1 + timediff / (1000.0 / USERCMD_HZ) // 1000ms in one second
-			// <=> 1 + timediff * (USERCMD_HZ / 1000.0) // USERCMD_HZ = 60;
-			// <=> 1 + timediff * 0.06;
+			// usually numTics should be 1, except if timeDiff > com_preciseFrameLengthMS (skipped a frame?)
 			// Code Modification - Uncapped Frame Rate: in units of the scaled tic length, like nextTicTime below. A frame
 			// that came late in slow motion (timescale 0.1) counted several tics at once and then waited them out.
-			int numTics = 1 + timeDiff * 0.06 * com_timescale.GetFloat();
+			int numTics = 1 + timeDiff * ( com_gameHz / 1000.0 ) * com_timescale.GetFloat();	// Code Modification - Game Steps: com_gameHz
 			com_ticNumber += numTics;
 
 			// the number of msec per tic can be varied with the timescale cvar
@@ -345,6 +344,36 @@ void Com_UpdateFrameTime() {
 
 	lastTicNum = ticNum;
 }
+
+// Code Modification - Game Steps
+/*
+====================
+Com_SetGameHz
+
+	The game library decides how many steps a second it wants (gameRateService_t), because everything in it that
+	counts steps has to know. One that never asks, like the original one, gets the 60 it was written for.
+	Multiples of 60 only: a frame of a 60 Hz display then always holds the same number of steps.
+====================
+*/
+void Com_SetGameHz( int hz ) {
+	hz = idMath::ClampInt( 1, 4, hz / USERCMD_HZ ) * USERCMD_HZ;
+	if ( hz == com_gameHz ) {
+		return;
+	}
+	Com_UpdateFrameTime();		// what passed until now was in tics of the old length
+	com_gameHz = hz;
+	com_preciseFrameLengthMS = 1000.0 / hz;
+}
+
+/*
+====================
+Com_GameTics
+====================
+*/
+int Com_GameTics( int tics60 ) {
+	return tics60 * ( com_gameHz / USERCMD_HZ );
+}
+// End of Code Modification - Game Steps
 
 // Code Modification - Uncapped Frame Rate
 /*
@@ -2404,7 +2433,10 @@ void idCommonLocal::Frame( void ) {
 				&& fabsf(60.0f - GLimp_GetDisplayRefresh()) < 1.0f ) {
 				// if we're using vsync and the display is running at about 60Hz, start next tic
 				// immediately so our internal tic time and vsync don't drift apart
-				double now = Sys_MillisecondsPrecise();
+				// Code Modification - Game Steps: all tics of the frame are due now, not only the next one. Waiting for the others
+				// would start every frame late.
+				double now = Sys_MillisecondsPrecise() - ( Com_GameTics( 1 ) - 1 ) * com_preciseFrameLengthMS;
+				// End of Code Modification - Game Steps
 				if ( nextTicTime > now ) {
 					nextTicTime = now;
 				} // else a new tic is started anyway (which often means that this frame was too long)
@@ -2645,6 +2677,9 @@ void idCommonLocal::LoadGameDLL( void ) {
 		}
 	}
 	static gameImportEx_t gameImportEx;
+	static gameRateService_t gameRateService;	// Code Modification - Game Steps
+	gameRateService.SetGameHz			= Com_SetGameHz;	// Code Modification - Game Steps
+	Com_RegisterEngineExtension( GAME_RATE_EXTENSION, GAME_RATE_VERSION, &gameRateService );
 	gameImportEx.version				= GAME_IMPORT_EX_VERSION;
 	gameImportEx.structSize				= sizeof( gameImportEx );
 	gameImportEx.gameProfile			= Com_GameProfile();
@@ -2748,7 +2783,7 @@ int idCommonLocal::AsyncThread(void* arg)
 		// TODO: Should this be synchronized with the main thread somehow?
 		//       Might make sense to run this when game tics are done, while main thread is rendering?
 		//       For now I'll assume that just doing this 60 times per second works well enough...
-		nextTicTargetMsec += com_preciseFrameLengthMS;
+		nextTicTargetMsec += 1000.0 / 60.0;	// Code Modification - Game Steps: the sound doesn't need the steps of the game
 		Sys_SleepUntilPrecise( nextTicTargetMsec );
 	}
 	return 0;

@@ -421,7 +421,7 @@ idTetFlesh::Simulate
 ====================
 */
 void idTetFlesh::Simulate( const idVec3 &out ) {
-	const float deltaTime = MS2SEC( idMath::ClampInt( 4, 34, gameLocal.time - gameLocal.previousTime ) );
+	const float deltaTime = idMath::ClampFloat( 0.004f, 0.034f, gameLocal.Tic60Seconds() );
 	const int age = gameLocal.time - startTime;
 
 	if ( state == FLESH_LOOSE ) {

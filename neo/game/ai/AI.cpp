@@ -1185,7 +1185,7 @@ void idAI::Think( void ) {
 		RunPhysics();
 	}
 
-	if ( af_push_moveables ) {
+	if ( af_push_moveables && gameLocal.newTic60 ) {	// Code Modification - Game Steps: newTic60, does damage in every call
 		PushWithAF();
 	}
 
@@ -1214,8 +1214,6 @@ void idAI::Think( void ) {
 
 ***********************************************************************/
 
-int idAI::scriptFrameTics = 1;
-
 /*
 =====================
 idAI::AddComponents
@@ -1224,7 +1222,7 @@ idAI::AddComponents
 void idAI::AddComponents( void ) {
 	aiTurn_t &turn = aiTurns.Add( entityNumber );
 	turn.always = !idStr::Icmpn( spawnArgs.GetString( "classname" ), "monster_boss_", 13 );
-	turn.lastFrame = gameLocal.framenum;
+	turn.lastFrame = gameLocal.framenum60;
 	turn.everyFrameUntil = gameLocal.time + 500;	// its script has just begun
 	aiSteers.Add( entityNumber );
 	decides = true;
@@ -1256,8 +1254,11 @@ void idAI::TakeTurn( void ) {
 	aiTurn_t *	turn = aiTurns.Get( entityNumber );
 	const int	period = AISystems_TurnPeriod();
 
-	decides = true;
-	if ( turn == NULL ) {
+	// Code Modification - Game Steps: the scripts count their frames, so at 120 steps a second they run in every second one.
+	// What happens in between waits for them, like between two turns.
+	decides = gameLocal.newTic60;
+	if ( turn == NULL || !decides ) {
+	// End of Code Modification - Game Steps
 		return;
 	}
 
@@ -1284,11 +1285,11 @@ void idAI::TakeTurn( void ) {
 	} else {
 		// the place in the array spreads them evenly; it changes when another monster is removed, so the time counts as well
 		const int slot = static_cast<int>( turn - &aiTurns[ 0 ] );
-		decides = ( gameLocal.framenum + slot ) % period == 0 || gameLocal.framenum - turn->lastFrame >= period;
+		decides = ( gameLocal.framenum60 + slot ) % period == 0 || gameLocal.framenum60 - turn->lastFrame >= period;
 	}
 
 	if ( decides ) {
-		turn->lastFrame = gameLocal.framenum;
+		turn->lastFrame = gameLocal.framenum60;
 		AISystems_CountTurn( reason );
 	}
 }
@@ -1333,11 +1334,12 @@ idAI::UpdateAIScript
 */
 void idAI::UpdateAIScript( void ) {
 	// Code Modification - Entity Component System: the main script decides in turns, the scripts that play the
-	// animations (UpdateAnimState) run in every tic
+	// animations (UpdateAnimState) run in every 60 Hz tic
+	const int stepsPerTic = gameLocal.gameHz / USERCMD_HZ;
 	if ( decides ) {
-	scriptFrameTics = aiTurns.Get( entityNumber ) != NULL && !aiTurns.Get( entityNumber )->always ? AISystems_TurnPeriod() : 1;
+	idThread::SetFrameSteps( stepsPerTic * ( aiTurns.Get( entityNumber ) != NULL && !aiTurns.Get( entityNumber )->always ? AISystems_TurnPeriod() : 1 ) );
 	UpdateScript();
-	scriptFrameTics = 1;
+	idThread::SetFrameSteps( 1 );
 	if ( aiTurn_t *turn = aiTurns.Get( entityNumber ) ) {
 		turn->hadMoveDone = ( AI_MOVE_DONE != 0 );		// if the move ends after this, the script hears of it in the next tic
 		turn->heard = NULL;
@@ -1348,9 +1350,11 @@ void idAI::UpdateAIScript( void ) {
 	}
 	// End of Code Modification - Entity Component System
 
-	if ( allowHiddenMovement || !IsHidden() ) {
+	if ( gameLocal.newTic60 && ( allowHiddenMovement || !IsHidden() ) ) {	// Code Modification - Game Steps: newTic60
 		// update the animstate if we're not hidden
+		idThread::SetFrameSteps( stepsPerTic );
 		UpdateAnimState();
+		idThread::SetFrameSteps( 1 );
 	}
 }
 
@@ -2916,7 +2920,7 @@ void idAI::FinishGroundMove( const idVec3 &oldorigin ) {
 		DirectDamage( attack, enemy.GetEntity() );
 	} else {
 		idEntity *blockEnt = physicsObj.GetSlideMoveEntity();
-		if ( blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {
+		if ( gameLocal.newTic60 && blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {	// Code Modification - Game Steps: newTic60
 			KickObstacles( viewAxis[ 0 ], kickForce, blockEnt );
 		}
 	}
@@ -3345,7 +3349,7 @@ void idAI::FlyMove( void ) {
 		DirectDamage( attack, enemy.GetEntity() );
 	} else {
 		idEntity *blockEnt = physicsObj.GetSlideMoveEntity();
-		if ( blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {
+		if ( gameLocal.newTic60 && blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {	// Code Modification - Game Steps: newTic60
 			KickObstacles( viewAxis[ 0 ], kickForce, blockEnt );
 		} else if ( moveResult == MM_BLOCKED ) {
 			move.blockTime = gameLocal.time + 500;

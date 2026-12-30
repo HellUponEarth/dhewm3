@@ -1683,7 +1683,9 @@ idStaticEntity::Think
 void idStaticEntity::Think( void ) {
 	idEntity::Think();
 	if ( thinkFlags & TH_THINK ) {
-		if ( runGui && renderEntity.gui[0] ) {
+		// Code Modification - Game Steps: this draws the whole screen, 60 times a second is enough
+		if ( runGui && renderEntity.gui[0] && gameLocal.newTic60 ) {
+		// End of Code Modification - Game Steps
 			idPlayer *player = gameLocal.GetLocalPlayer();
 			if ( player ) {
 				if ( !player->objectiveSystemOpen ) {
@@ -3709,6 +3711,7 @@ void idShockwave::Think() {
 					} else {
 						force = force * ent->GetPhysics()->GetMass() * magnitude;
 					}
+					force /= gameLocal.ticScale;	// Code Modification - Game Steps: for one step only, as strong as one of 60 Hz
 
 					// Kick it up, move force point off object origin
 					float rad = ent->GetPhysics()->GetBounds().GetRadius();

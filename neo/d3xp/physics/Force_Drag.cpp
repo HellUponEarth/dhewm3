@@ -39,6 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "physics/Physics.h"
 
+#include "Game_local.h"
 #include "physics/Force_Drag.h"
 
 CLASS_DECLARATION( idForce, idForce_Drag )
@@ -131,7 +132,8 @@ void idForce_Drag::Evaluate( int time ) {
 	rotation.Set( centerOfMass, dir2.Cross( dir1 ), RAD2DEG( idMath::ACos( dir1 * dir2 ) ) );
 	physics->SetAngularVelocity( rotation.ToAngularVelocity() / MS2SEC( USERCMD_MSEC ), id );
 
-	velocity = physics->GetLinearVelocity( id ) * damping + dir1 * ( ( l1 - l2 ) * ( 1.0f - damping ) / MS2SEC( USERCMD_MSEC ) );
+	const float keep = gameLocal.StepFactor( damping );	// Code Modification - Game Steps: damping is per 60 Hz tic
+	velocity = physics->GetLinearVelocity( id ) * keep + dir1 * ( ( l1 - l2 ) * ( 1.0f - keep ) / MS2SEC( USERCMD_MSEC ) );
 	physics->SetLinearVelocity( velocity, id );
 }
 

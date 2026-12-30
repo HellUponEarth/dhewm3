@@ -289,7 +289,15 @@ public:
 	// DG: unlike msec, msecPrecise remains constant (in the base game, in d3xp it might be scaled for slowmo)
 	//     so it can be used when the correct time for multiple frames must be calculated,
 	//     or when setting an int-timer for next frame (where it rounds down which is safe for that case)
-	static const float		msecPrecise;			// 16.66666
+	float					msecPrecise;			// 16.66666 at 60 steps a second	// Code Modification - Game Steps: was static const
+
+	// Code Modification - Game Steps: see game_shared/GameSteps.cpp
+	int						gameHz;					// steps a second, 60 or 120
+	float					stepMsec;				// 1000 / gameHz, the length of a step without slow motion
+	float					ticScale;				// USERCMD_HZ / gameHz, how much of a 60 Hz tic a step is
+	int						framenum60;				// framenum in 60 Hz tics
+	bool					newTic60;				// a 60 Hz tic falls on this step
+	// End of Code Modification - Game Steps
 
 	int						vacuumAreaNum;			// -1 if level doesn't have any outside areas
 
@@ -431,6 +439,14 @@ public:
 	void					CallObjectFrameCommand( idEntity *ent, const char *frameCommand );
 
 	const idVec3 &			GetGravity( void ) const;
+
+	// Code Modification - Game Steps
+	void					SetGameHz( bool fromSaveGame );
+	void					InitStepLength( int hz );
+	void					UpdateTic60( void );
+	float					StepFactor( float factor60 ) const;	// what a value multiplied by factor60 in every 60 Hz tic is multiplied by in this step
+	float					Tic60Seconds( void ) const;		// how long what only runs with newTic60 has to go on by
+	// End of Code Modification - Game Steps
 
 	// added the following to assist licensees with merge issues
 	int						GetFrameNum() const { return framenum; };

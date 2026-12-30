@@ -4903,7 +4903,11 @@ void idPlayer::BobCycle( const idVec3 &pushVelocity ) {
 
 		// check for footstep / splash sounds
 		old = bobCycle;
-		bobCycle = (int)( old + bobmove * gameLocal.msecPrecise ) & 255;
+		// Code Modification - Game Steps: whole numbers for a 60 Hz tic, shared out over its steps
+		const int bobTic = (int)( bobmove * gameLocal.msecPrecise / gameLocal.ticScale );
+		const int bobRest = (int)( bobTic * ( 1.0f - gameLocal.ticScale ) );
+		bobCycle = ( old + ( gameLocal.newTic60 ? bobTic - bobRest : bobRest ) ) & 255;
+		// End of Code Modification - Game Steps
 		bobFoot = ( bobCycle & 128 ) >> 7;
 		bobfracsin = idMath::Fabs( sin( ( bobCycle & 127 ) / 127.0 * idMath::PI ) );
 	}
@@ -5108,8 +5112,8 @@ void idPlayer::UpdateViewAngles( void ) {
 	// orient the model towards the direction we're looking
 	SetAngles( idAngles( 0, viewAngles.yaw, 0 ) );
 
-	// save in the log for analyzing weapon angle offsets
-	loggedViewAngles[ gameLocal.framenum & (NUM_LOGGED_VIEW_ANGLES-1) ] = viewAngles;
+	// save in the log for analyzing weapon angle offsets, which counts 60 Hz tics
+	loggedViewAngles[ gameLocal.framenum60 & (NUM_LOGGED_VIEW_ANGLES-1) ] = viewAngles;
 }
 
 /*
@@ -5260,7 +5264,9 @@ void idPlayer::UpdateAir( void ) {
 				hud->HandleNamedEvent( "noAir" );
 			}
 		}
-		airTics--;
+		if ( gameLocal.newTic60 ) {	// Code Modification - Game Steps
+			airTics--;
+		}
 		if ( airTics < 0 ) {
 			airTics = 0;
 			// check for damage
@@ -5280,7 +5286,7 @@ void idPlayer::UpdateAir( void ) {
 				hud->HandleNamedEvent( "Air" );
 			}
 		}
-		airTics+=2;	// regain twice as fast as lose
+		airTics += gameLocal.newTic60 ? 2 : 0;	// Code Modification - Game Steps: newTic60. regain twice as fast as lose
 		if ( airTics > pm_airTics.GetInteger() ) {
 			airTics = pm_airTics.GetInteger();
 		}
@@ -5987,7 +5993,8 @@ void idPlayer::AdjustBodyAngles( void ) {
 	}
 
 	if ( blend ) {
-		legsYaw = legsYaw * 0.9f + idealLegsYaw * 0.1f;
+		const float legsKeep = gameLocal.StepFactor( 0.9f );	// Code Modification - Game Steps: was 0.9f
+		legsYaw = legsYaw * legsKeep + idealLegsYaw * ( 1.0f - legsKeep );
 	}
 	legsAxis = idAngles( 0.0f, legsYaw, 0.0f ).ToMat3();
 	animator.SetJointAxis( hipJoint, JOINTMOD_WORLD, legsAxis );
@@ -6176,7 +6183,8 @@ void idPlayer::Move( void ) {
 			SetEyeHeight( newEyeOffset );
 		} else {
 			// smooth out duck height changes
-			SetEyeHeight( EyeHeight() * pm_crouchrate.GetFloat() + newEyeOffset * ( 1.0f - pm_crouchrate.GetFloat() ) );
+			const float eyeKeep = gameLocal.StepFactor( pm_crouchrate.GetFloat() );	// Code Modification - Game Steps
+			SetEyeHeight( EyeHeight() * eyeKeep + newEyeOffset * ( 1.0f - eyeKeep ) );
 		}
 	}
 
@@ -6201,7 +6209,7 @@ void idPlayer::Move( void ) {
 				vel.ToVec2() *= pm_walkspeed.GetFloat();
 			} else {
 				// give em a push in the direction they're going
-				vel *= 1.1f;
+				vel *= gameLocal.StepFactor( 1.1f );	// Code Modification - Game Steps: was 1.1f
 			}
 			physicsObj.SetLinearVelocity( vel );
 		}
@@ -6495,7 +6503,7 @@ void idPlayer::Think( void ) {
 			float scale = g_damageScale.GetFloat();
 			if ( g_useDynamicProtection.GetBool() && scale < 1.0f && gameLocal.time - lastDmgTime > 500 ) {
 				if ( scale < 1.0f ) {
-					scale += 0.05f;
+					scale += 0.05f * gameLocal.ticScale;	// Code Modification - Game Steps: ticScale
 				}
 				if ( scale > 1.0f ) {
 					scale = 1.0f;
@@ -7191,11 +7199,11 @@ idAngles idPlayer::GunTurningOffset( void ) {
 
 	a.Zero();
 
-	if ( gameLocal.framenum < NUM_LOGGED_VIEW_ANGLES ) {
+	if ( gameLocal.framenum60 < NUM_LOGGED_VIEW_ANGLES ) {
 		return a;
 	}
 
-	idAngles current = loggedViewAngles[ gameLocal.framenum & (NUM_LOGGED_VIEW_ANGLES-1) ];
+	idAngles current = loggedViewAngles[ gameLocal.framenum60 & (NUM_LOGGED_VIEW_ANGLES-1) ];
 
 	idAngles	av, base;
 	int weaponAngleOffsetAverages;
@@ -7207,7 +7215,7 @@ idAngles idPlayer::GunTurningOffset( void ) {
 
 	// calcualte this so the wrap arounds work properly
 	for ( int j = 1 ; j < weaponAngleOffsetAverages ; j++ ) {
-		idAngles a2 = loggedViewAngles[ ( gameLocal.framenum - j ) & (NUM_LOGGED_VIEW_ANGLES-1) ];
+		idAngles a2 = loggedViewAngles[ ( gameLocal.framenum60 - j ) & (NUM_LOGGED_VIEW_ANGLES-1) ];
 
 		idAngles delta = a2 - current;
 

@@ -461,14 +461,14 @@ bool idMoveable::FollowInitialSplinePath( void ) {
 	if ( initialSpline != NULL ) {
 		if ( gameLocal.time < initialSpline->GetTime( initialSpline->GetNumValues() - 1 ) ) {
 			idVec3 splinePos = initialSpline->GetCurrentValue( gameLocal.time );
-			idVec3 linearVelocity = ( splinePos - physicsObj.GetOrigin() ) * USERCMD_HZ;
+			idVec3 linearVelocity = ( splinePos - physicsObj.GetOrigin() ) * gameLocal.gameHz;	// Code Modification - Game Steps: was USERCMD_HZ
 			physicsObj.SetLinearVelocity( linearVelocity );
 
 			idVec3 splineDir = initialSpline->GetCurrentFirstDerivative( gameLocal.time );
 			idVec3 dir = initialSplineDir * physicsObj.GetAxis();
 			idVec3 angularVelocity = dir.Cross( splineDir );
 			angularVelocity.Normalize();
-			angularVelocity *= idMath::ACos16( dir * splineDir / splineDir.Length() ) * USERCMD_HZ;
+			angularVelocity *= idMath::ACos16( dir * splineDir / splineDir.Length() ) * gameLocal.gameHz;	// Code Modification - Game Steps: was USERCMD_HZ
 			physicsObj.SetAngularVelocity( angularVelocity );
 			return true;
 		} else {

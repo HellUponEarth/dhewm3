@@ -356,7 +356,7 @@ idGutStrand::Simulate
 ====================
 */
 void idGutStrand::Simulate( bool pinned, const idVec3 &wound ) {
-	const float dt = MS2SEC( idMath::ClampInt( 4, 34, gameLocal.time - gameLocal.previousTime ) );
+	const float dt = idMath::ClampFloat( 0.004f, 0.034f, gameLocal.Tic60Seconds() );
 	const int age = gameLocal.time - startTime;
 	idVec3 old[NUM_NODES];
 	float weight[NUM_NODES];		// 0 = held by the wound
@@ -514,6 +514,9 @@ idGutStrand::Think
 ====================
 */
 void idGutStrand::Think( void ) {
+	if ( !gameLocal.newTic60 ) {
+		return;		// 60 times a second at any step rate: more would only make it stiffer and cost twice as much
+	}
 	if ( thinkFlags & TH_THINK ) {
 		idVec3 wound = nodes[0];
 		bool pinned = false;

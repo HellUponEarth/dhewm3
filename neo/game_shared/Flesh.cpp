@@ -883,7 +883,7 @@ idTornFlesh::Simulate
 ====================
 */
 void idTornFlesh::Simulate( const idVec3 &out ) {
-	const float dt = MS2SEC( idMath::ClampInt( 4, 34, gameLocal.time - gameLocal.previousTime ) );
+	const float dt = idMath::ClampFloat( 0.004f, 0.034f, gameLocal.Tic60Seconds() );
 	const int age = gameLocal.time - startTime;
 	const int numCells = soft.NumCells();
 	const int num = numCells * SOFT_CELL_JOINTS;
@@ -1188,6 +1188,9 @@ idTornFlesh::Think
 ====================
 */
 void idTornFlesh::Think( void ) {
+	if ( !gameLocal.newTic60 ) {
+		return;		// 60 times a second at any step rate: more would only make it stiffer and cost twice as much
+	}
 	if ( ( thinkFlags & TH_THINK ) && joints ) {
 		idVec3 out( 0.0f, 0.0f, 1.0f );
 		idEntity *ent = body.GetEntity();

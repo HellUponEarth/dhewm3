@@ -414,6 +414,7 @@ private:
 	int				lastPollTime;
 	float			lastLookValuePitch;
 	float			lastLookValueYaw;
+	float			joyMouseRest[2];	// Code Modification - Game Steps
 
 	bool			heldJump; // TODO: ???
 
@@ -498,6 +499,7 @@ idUsercmdGenLocal::idUsercmdGenLocal( void ) {
 	toggled_run.on = false;	// Code Modification - Gameplay Options: always run is added on top of it
 
 	lastLookValuePitch = lastLookValueYaw = 0.0f;
+	joyMouseRest[0] = joyMouseRest[1] = 0.0f;	// Code Modification - Game Steps
 
 	ClearAngles();
 	Clear();
@@ -592,9 +594,9 @@ void idUsercmdGenLocal::AdjustAngles( void ) {
 	float	speed;
 
 	if ( toggled_run.on ^ ( in_alwaysRun.GetBool() && AlwaysRunAllowed() ) ) { // DG: always run in SP
-		speed = idMath::M_MS2SEC * USERCMD_MSEC * in_angleSpeedKey.GetFloat();
+		speed = idMath::M_MS2SEC * USERCMD_MSEC / Com_GameTics( 1 ) * in_angleSpeedKey.GetFloat();	// Code Modification - Game Steps: per command
 	} else {
-		speed = idMath::M_MS2SEC * USERCMD_MSEC;
+		speed = idMath::M_MS2SEC * USERCMD_MSEC / Com_GameTics( 1 );
 	}
 
 	if ( !ButtonState( UB_STRAFE ) ) {
@@ -653,12 +655,15 @@ idUsercmdGenLocal::MouseMove
 */
 void idUsercmdGenLocal::MouseMove( void ) {
 	float		mx, my, strafeMx, strafeMy;
-	static int	history[8][2];
+	// Code Modification - Game Steps: m_smooth and m_strafeSmooth count samples of 60 Hz, the same time takes more of the shorter ones
+	const int	HISTORY_SIZE = 32;		// 8 samples at the highest rate, a power of two
+	const int	samples = Com_GameTics( 1 );
+	static int	history[HISTORY_SIZE][2];
 	static int	historyCounter;
 	int			i;
 
-	history[historyCounter&7][0] = mouseDx;
-	history[historyCounter&7][1] = mouseDy;
+	history[historyCounter&(HISTORY_SIZE-1)][0] = mouseDx;
+	history[historyCounter&(HISTORY_SIZE-1)][1] = mouseDy;
 
 	// allow mouse movement to be smoothed together
 	int smooth = m_smooth.GetInteger();
@@ -668,11 +673,12 @@ void idUsercmdGenLocal::MouseMove( void ) {
 	if ( smooth > 8 ) {
 		smooth = 8;
 	}
+	smooth *= samples;
 	mx = 0;
 	my = 0;
 	for ( i = 0 ; i < smooth ; i++ ) {
-		mx += history[ ( historyCounter - i + 8 ) & 7 ][0];
-		my += history[ ( historyCounter - i + 8 ) & 7 ][1];
+		mx += history[ ( historyCounter - i + HISTORY_SIZE ) & (HISTORY_SIZE-1) ][0];
+		my += history[ ( historyCounter - i + HISTORY_SIZE ) & (HISTORY_SIZE-1) ][1];
 	}
 	mx /= smooth;
 	my /= smooth;
@@ -685,14 +691,17 @@ void idUsercmdGenLocal::MouseMove( void ) {
 	if ( smooth > 8 ) {
 		smooth = 8;
 	}
+	smooth *= samples;
 	strafeMx = 0;
 	strafeMy = 0;
 	for ( i = 0 ; i < smooth ; i++ ) {
-		strafeMx += history[ ( historyCounter - i + 8 ) & 7 ][0];
-		strafeMy += history[ ( historyCounter - i + 8 ) & 7 ][1];
+		strafeMx += history[ ( historyCounter - i + HISTORY_SIZE ) & (HISTORY_SIZE-1) ][0];
+		strafeMy += history[ ( historyCounter - i + HISTORY_SIZE ) & (HISTORY_SIZE-1) ][1];
 	}
-	strafeMx /= smooth;
-	strafeMy /= smooth;
+	// a speed and not a way, so per 60 Hz sample
+	strafeMx *= (float)samples / smooth;
+	strafeMy *= (float)samples / smooth;
+	// End of Code Modification - Game Steps
 
 	historyCounter++;
 
@@ -941,8 +950,16 @@ void idUsercmdGenLocal::JoystickFakeMouse(float axis_x, float axis_y, float dead
 	if ( D3_IN_interactiveIngameGuiActive ) {
 		float x = joyAxisToMouseDelta(axis_x, deadzone);
 		float y = joyAxisToMouseDelta(axis_y, deadzone);
-		continuousMouseX += x;
-		continuousMouseY += y;
+		// Code Modification - Game Steps: keep the fraction, the shorter steps would lose more of it
+		joyMouseRest[0] += x / Com_GameTics( 1 );
+		joyMouseRest[1] += y / Com_GameTics( 1 );
+		const int wholeX = (int)joyMouseRest[0];
+		const int wholeY = (int)joyMouseRest[1];
+		joyMouseRest[0] -= wholeX;
+		joyMouseRest[1] -= wholeY;
+		continuousMouseX += wholeX;
+		continuousMouseY += wholeY;
+		// End of Code Modification - Game Steps
 	}
 }
 

@@ -1393,12 +1393,13 @@ void idGuidedProjectile::Think( void ) {
 		diff = dirAng - angles + rndAng * frac;
 
 		// clamp the to the max turn rate
+		const float turnMax = turn_max * gameLocal.ticScale;	// Code Modification - Game Steps: turn_max is per 60 Hz tic
 		diff.Normalize180();
 		for( i = 0; i < 3; i++ ) {
-			if ( diff[ i ] > turn_max ) {
-				diff[ i ] = turn_max;
-			} else if ( diff[ i ] < -turn_max ) {
-				diff[ i ] = -turn_max;
+			if ( diff[ i ] > turnMax ) {
+				diff[ i ] = turnMax;
+			} else if ( diff[ i ] < -turnMax ) {
+				diff[ i ] = -turnMax;
 			}
 		}
 		angles += diff;

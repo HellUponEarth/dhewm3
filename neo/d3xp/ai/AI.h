@@ -309,8 +309,6 @@ public:
 	void					WorkOutSteering( aiSteer_t &steer ) const;
 							// False if the original function gives another way than WorkOutSteering did.
 	bool					CheckSteering( const aiSteer_t &steer ) const;
-							// What sys.getFrameTime() has to tell the running script, in tics.
-	static int				ScriptFrameTics( void ) { return scriptFrameTics; }
 	// End of Code Modification - Entity Component System
 							// Frees any nodes used for the dynamic obstacle avoidance.
 	static void				FreeObstacleAvoidanceNodes( void );
@@ -505,7 +503,6 @@ protected:
 	void					GetMoveDelta( const idMat3 &oldaxis, const idMat3 &axis, idVec3 &delta );
 	void					CheckObstacleAvoidance( const idVec3 &goalPos, idVec3 &newPos );
 	// Code Modification - Entity Component System
-	static int				scriptFrameTics;
 	bool					decides;					// this tic is one of its turns
 	void					AddComponents( void );
 	void					TakeTurn( void );

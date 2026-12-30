@@ -535,7 +535,7 @@ idTearManager::MoveJaws
 ====================
 */
 void idTearManager::MoveJaws( void ) {
-	const float dt = MS2SEC( idMath::ClampInt( 1, 34, gameLocal.time - gameLocal.previousTime ) );
+	const float dt = idMath::ClampFloat( 0.001f, 0.034f, gameLocal.Tic60Seconds() );
 	for ( int i = jaws.Num() - 1; i >= 0; i-- ) {
 		looseJaw_t &jaw = jaws[i];
 		idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( jaw.ent.GetEntity() );
