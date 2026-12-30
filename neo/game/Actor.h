@@ -160,6 +160,7 @@ public:
 	virtual void			GetViewPos( idVec3 &origin, idMat3 &axis ) const;
 	void					SetFOV( float fov );
 	bool					CheckFOV( const idVec3 &pos ) const;
+	bool					IsOutOfSight( void ) const;	// Code Modification - Drivable Vehicles
 	bool					CanSee( idEntity *ent, bool useFOV ) const;
 	virtual void			GetAIAimTargets( const idVec3 &lastSightPos, idVec3 &headPos, idVec3 &chestPos );
 

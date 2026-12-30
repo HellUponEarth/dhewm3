@@ -1524,7 +1524,9 @@ bool idActor::CanSee( idEntity *ent, bool useFov ) const {
 	idVec3		eye;
 	idVec3		toPos;
 
-	if ( ent->IsHidden() ) {
+	// Code Modification - Drivable Vehicles
+	if ( ent->IsType( idActor::Type ) ? static_cast<idActor *>( ent )->IsOutOfSight() : ent->IsHidden() ) {
+	// End of Code Modification - Drivable Vehicles
 		return false;
 	}
 
@@ -1852,7 +1854,7 @@ bool idActor::HasEnemies( void ) const {
 	idActor *ent;
 
 	for( ent = enemyList.Next(); ent != NULL; ent = ent->enemyNode.Next() ) {
-		if ( !ent->fl.hidden ) {
+		if ( !ent->IsOutOfSight() ) {	// Code Modification - Drivable Vehicles
 			return true;
 		}
 	}
@@ -1875,7 +1877,7 @@ idActor *idActor::ClosestEnemyToPoint( const idVec3 &pos ) {
 	bestDistSquared = idMath::INFINITY;
 	bestEnt = NULL;
 	for( ent = enemyList.Next(); ent != NULL; ent = ent->enemyNode.Next() ) {
-		if ( ent->fl.hidden ) {
+		if ( ent->IsOutOfSight() ) {	// Code Modification - Drivable Vehicles
 			continue;
 		}
 		delta = ent->GetPhysics()->GetOrigin() - pos;
@@ -1901,7 +1903,7 @@ idActor *idActor::EnemyWithMostHealth() {
 	int most = -9999;
 	bestEnt = NULL;
 	for( ent = enemyList.Next(); ent != NULL; ent = ent->enemyNode.Next() ) {
-		if ( !ent->fl.hidden && ( ent->health > most ) ) {
+		if ( !ent->IsOutOfSight() && ( ent->health > most ) ) {	// Code Modification - Drivable Vehicles
 			bestEnt = ent;
 			most = ent->health;
 		}

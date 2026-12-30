@@ -632,6 +632,17 @@ public:
 	void					SetMotorVelocity( const float vel ) { motorVelocity = vel; }
 	void					SetEpsilon( const float e ) { epsilon = e; }
 	const idVec3			GetWheelOrigin( void ) const;
+	// Code Modification - Drivable Vehicles: what Jolt needs beyond the above, see idPhysics_AF::SetVehicle
+							// position, suspensionMin and suspensionMax are filled in from Setup and SetSuspension
+	void					SetWheel( const physWheelDesc_t &desc ) { wheel = desc; }
+	const physWheelDesc_t &	GetWheel( void ) const { return wheel; }
+	void					DescribeWheel( physWheelDesc_t &desc ) const;
+	void					SetWheelState( const physWheelState_t &state );
+	bool					IsOnGround( void ) const { return trace.fraction < 1.0f; }
+	const contactInfo_t &	GetGround( void ) const { return trace.c; }		// only valid on the ground
+	float					GetSteerAngle( void ) const { return steerAngle; }
+	float					GetSpin( void ) const { return spin; }			// radians per second, positive rolls forward
+	// End of Code Modification - Drivable Vehicles
 
 	virtual void			DebugDraw( void );
 	virtual void			Translate( const idVec3 &translation );
@@ -653,6 +664,10 @@ protected:
 	idVec3					wheelOffset;				// wheel position relative to body1
 	trace_t					trace;						// contact point with the ground
 	float					epsilon;					// lcp epsilon
+	// Code Modification - Drivable Vehicles
+	physWheelDesc_t			wheel;
+	float					spin;
+	// End of Code Modification - Drivable Vehicles
 
 protected:
 	virtual void			Evaluate( float invTimeStep );
@@ -929,6 +944,15 @@ public:
 	void					JoltRelease( void );				// takes its bodies out of Jolt
 	void					JoltForget( void );					// Jolt's world is gone
 	// End of Code Modification - Jolt Ragdolls
+	// Code Modification - Drivable Vehicles
+							// With an engine Jolt drives the figure on its suspensions, which all have to be on one body.
+							// desc.body and the wheels are filled in here. Without one, or without Jolt, the figure
+							// is left to the motors of the suspensions.
+	void					SetVehicle( const physVehicleDesc_t &desc );
+							// as idPhysicsService::SetVehicleInput, holds until the next call
+	void					DriveVehicle( float drive, float steer, float brake, float handBrake );
+	bool					IsJoltVehicle( void ) const;
+	// End of Code Modification - Drivable Vehicles
 
 public:	// common physics interface
 	void					SetClipModel( idClipModel *model, float density, int id = 0, bool freeOld = true );
@@ -1082,6 +1106,13 @@ private:
 	float					JoltTimeScale( int endTimeMSec ) const;
 	void					UpdateFrictionDents( float endTimeMSec );
 	// End of Code Modification - Jolt Ragdolls
+	// Code Modification - Drivable Vehicles
+	physVehicleDesc_t		vehicle;						// size 0: none
+	float					vehicleInput[4];				// drive, steer, brake, hand brake
+	int						JoltFindWheels( idList<physWheelDesc_t> &wheels ) const;	// returns their body, -1: none
+	bool					JoltCreateVehicle( void );
+	void					JoltReadWheels( void );
+	// End of Code Modification - Drivable Vehicles
 
 private:
 	void					BuildTrees( void );

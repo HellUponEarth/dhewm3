@@ -58,6 +58,7 @@ static const originalValue_t originalValues[] = {
 	// --- gameplay ---
 	{ "g_glassFracture", "0" },	// glass breaks at the shot that kills it and leaves other holes
 	{ "g_bendDoors", "0" },
+	{ "g_vehicles", "0" },	// drivable ones
 	{ "g_wallHoles", "0" },	// shots dent and chip what they hit, and go through walls at 8X and 16X
 	{ "g_oneHeadshotKill", "0" },
 	{ "g_bleedDamage", "0" },

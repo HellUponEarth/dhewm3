@@ -3487,10 +3487,15 @@ idEntity *idGameLocal::GetTraceEntity( const trace_t &trace ) const {
 		return NULL;
 	}
 	master = entities[ trace.c.entityNum ]->GetBindMaster();
-	if ( master ) {
-		return master;
+	// Code Modification - Drivable Vehicles: who hits a vehicle hits its driver
+	if ( !master ) {
+		master = entities[ trace.c.entityNum ];
 	}
-	return entities[ trace.c.entityNum ];
+	if ( master->IsType( idAFEntity_Vehicle::Type ) && static_cast<idAFEntity_Vehicle *>( master )->GetDriver() ) {
+		return static_cast<idAFEntity_Vehicle *>( master )->GetDriver();
+	}
+	return master;
+	// End of Code Modification - Drivable Vehicles
 }
 
 /*

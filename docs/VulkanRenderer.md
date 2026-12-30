@@ -987,7 +987,8 @@ contacts, version 2 offers:
 * `SetBodyGravity`, `SetWorldGravity`: gravity that changes direction, per body or for all.
 * `CreateVehicle`, `SetVehicleInput`, `GetWheelState`: wheels on springs under any dynamic body.
 
-No game code uses the vehicles, sliders, distance joints or breaking joints yet; they are only tested on their own.
+Vehicles are driven by the player, see Vehicles.md. No game code uses the sliders, distance joints or breaking joints
+yet; they are only tested on their own.
 
 ### Tested
 

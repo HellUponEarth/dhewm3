@@ -522,7 +522,7 @@ void idAI::Event_ClosestReachableEnemyOfEntity( idEntity *team_mate ) {
 	bestDistSquared = idMath::INFINITY;
 	bestEnt = NULL;
 	for( ent = actor->enemyList.Next(); ent != NULL; ent = ent->enemyNode.Next() ) {
-		if ( ent->fl.hidden ) {
+		if ( ent->IsOutOfSight() ) {	// Code Modification - Drivable Vehicles
 			continue;
 		}
 		delta = ent->GetPhysics()->GetOrigin() - origin;

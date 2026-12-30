@@ -345,8 +345,19 @@ private:
 		float						friction = 0.0f;	// torque per force, meters
 		float						breakForce = 0.0f;	// newtons
 	};
+	// Jolt casts the wheels apart from the collision of the hull, so they need the filter of the bodies, too
+	class wheelFilter_t : public JPH::BodyFilter {
+	public:
+									wheelFilter_t( const idPhysicsServiceJolt &s, int hullBody, int mask ) : service( s ), hull( hullBody ), wheelMask( mask ) {}
+		bool						ShouldCollideLocked( const JPH::Body &ground ) const override { return service.WheelRollsOn( ground, hull, wheelMask ); }
+	private:
+		const idPhysicsServiceJolt &	service;
+		int							hull;
+		int							wheelMask;
+	};
 	struct vehicleSlot_t {
 		JPH::Ref<JPH::VehicleConstraint>	constraint;
+		std::unique_ptr<wheelFilter_t>		filter;
 		int									generation = 0;
 		int									body = 0;
 		bool								used = false;
@@ -394,6 +405,8 @@ private:
 	void						FreeConstraint( int index );
 	int							StoreConstraint( JPH::Constraint *c, int bodyA, int bodyB );
 	const constraintSlot_t *	FindConstraint( int handle ) const;
+	bool						BodiesCollide( int h1, int h2 ) const;
+	bool						WheelRollsOn( const JPH::Body &ground, int hull, int wheelMask ) const;
 	const vehicleSlot_t *		FindVehicle( int handle ) const;
 	void						FreeVehicle( int index );
 	// bodies that are joined and don't collide, by their two slot indexes
@@ -1220,7 +1233,17 @@ idPhysicsServiceJolt::ShouldCollide
 ====================
 */
 bool idPhysicsServiceJolt::ShouldCollide( const JPH::Body &b1, const JPH::Shape *, const JPH::SubShapeID &, const JPH::Body &b2, const JPH::Shape *, const JPH::SubShapeID & ) const {
-	const int h1 = HandleOfBody( b1 ), h2 = HandleOfBody( b2 );
+	return BodiesCollide( HandleOfBody( b1 ), HandleOfBody( b2 ) );
+}
+
+/*
+====================
+idPhysicsServiceJolt::BodiesCollide
+
+	What SetBodyFilter and SeparateBodies say about two bodies
+====================
+*/
+bool idPhysicsServiceJolt::BodiesCollide( int h1, int h2 ) const {
 	const bodySlot_t *s1 = Slot( h1 ), *s2 = Slot( h2 );
 	if ( s1 == nullptr || s2 == nullptr ) {
 		return true;
@@ -1563,8 +1586,26 @@ void idPhysicsServiceJolt::FreeVehicle( int index ) {
 		system->RemoveStepListener( v.constraint );
 		system->RemoveConstraint( v.constraint );
 		v.constraint = nullptr;
+		v.filter = nullptr;
 		v.used = false;
 	}
+}
+
+/*
+====================
+idPhysicsServiceJolt::WheelRollsOn
+====================
+*/
+bool idPhysicsServiceJolt::WheelRollsOn( const JPH::Body &ground, int hull, int wheelMask ) const {
+	const int handle = HandleOfBody( ground );
+	const bodySlot_t *g = Slot( handle ), *h = Slot( hull );
+	if ( handle == hull || ground.IsSensor() ) {
+		return false;
+	}
+	if ( wheelMask != 0 && g != nullptr && g->filtered ) {
+		return ( g->contents & wheelMask ) != 0 && ( h == nullptr || h->group <= 0 || g->group != h->group );
+	}
+	return BodiesCollide( hull, handle );
 }
 
 /*
@@ -1572,10 +1613,15 @@ void idPhysicsServiceJolt::FreeVehicle( int index ) {
 idPhysicsServiceJolt::CreateVehicle
 ====================
 */
-int idPhysicsServiceJolt::CreateVehicle( const physVehicleDesc_t &d ) {
+int idPhysicsServiceJolt::CreateVehicle( const physVehicleDesc_t &given ) {
+	physVehicleDesc_t d;
+	d.Init( 0 );
+	if ( given.size >= (int)offsetof( physVehicleDesc_t, gearRatio ) && given.size <= (int)sizeof( d ) ) {
+		memcpy( &d, &given, given.size );
+	}
 	const bodySlot_t *s = Slot( d.body );
 	JPH::Body *body = s ? system->GetBodyLockInterfaceNoLock().TryGetBody( s->id ) : nullptr;
-	if ( d.size != (int)sizeof( d ) || body == nullptr || !body->IsDynamic() || d.wheels == nullptr || d.numWheels < 1 || d.numWheels > PHYS_MAX_WHEELS ) {
+	if ( body == nullptr || !body->IsDynamic() || d.wheels == nullptr || d.numWheels < 1 || d.numWheels > PHYS_MAX_WHEELS ) {
 		Phys_Printf( "physics: a vehicle needs a dynamic body and 1 to %d wheels\n", PHYS_MAX_WHEELS );
 		return 0;
 	}
@@ -1591,6 +1637,16 @@ int idPhysicsServiceJolt::CreateVehicle( const physVehicleDesc_t &d ) {
 	vs.mController = controller;
 	controller->mEngine.mMaxTorque = std::max( d.engineTorque, 0.0f ) * torque;
 	controller->mEngine.mMaxRPM = std::max( d.maxRPM, controller->mEngine.mMinRPM + 1.0f );
+	controller->mTransmission.mGearRatios = { PHYS_FIRST_GEAR, 1.78f, 1.3f, 1.0f, PHYS_LAST_GEAR };
+	if ( d.gearRatio > 0.0f ) {
+		// Through the gears the car feels the engine's own inertia many times over. In first gear it is as heavy as a
+		// tenth of the car: with Jolt's fixed value a low gear would hardly speed up a light car at all.
+		const float lever = std::max( d.wheels[0].radius, 0.5f ) * UNITS_TO_METERS / ( PHYS_FIRST_GEAR * d.gearRatio );
+		controller->mEngine.mInertia = 0.1f / body->GetMotionProperties()->GetInverseMass() * lever * lever;
+		// Jolt's gear changes are those of a truck, the driver feels them as a stutter
+		controller->mTransmission.mSwitchTime = 0.15f;
+		controller->mTransmission.mClutchReleaseTime = 0.1f;
+	}
 	std::vector<int> driven;
 	for ( int i = 0; i < d.numWheels; i++ ) {
 		const physWheelDesc_t &w = d.wheels[i];
@@ -1625,6 +1681,9 @@ int idPhysicsServiceJolt::CreateVehicle( const physVehicleDesc_t &d ) {
 		JPH::VehicleDifferentialSettings diff;
 		diff.mLeftWheel = driven[i];
 		diff.mRightWheel = i + 1 < driven.size() ? driven[i + 1] : -1;
+		if ( d.gearRatio > 0.0f ) {
+			diff.mDifferentialRatio = d.gearRatio;
+		}
 		diff.mEngineTorqueRatio = 1.0f / (float)( ( driven.size() + 1 ) / 2 );
 		controller->mDifferentials.push_back( diff );
 	}
@@ -1641,7 +1700,10 @@ int idPhysicsServiceJolt::CreateVehicle( const physVehicleDesc_t &d ) {
 	v.body = d.body;
 	v.used = true;
 	v.constraint = new JPH::VehicleConstraint( *body, vs );
-	v.constraint->SetVehicleCollisionTester( new JPH::VehicleCollisionTesterCastCylinder( body->GetObjectLayer() ) );
+	v.filter = std::make_unique<wheelFilter_t>( *this, d.body, d.wheelMask );
+	JPH::VehicleCollisionTester *tester = new JPH::VehicleCollisionTesterCastCylinder( body->GetObjectLayer() );
+	tester->SetBodyFilter( v.filter.get() );
+	v.constraint->SetVehicleCollisionTester( tester );
 	if ( s->ownGravity ) {
 		v.constraint->OverrideGravity( s->gravity );
 	}

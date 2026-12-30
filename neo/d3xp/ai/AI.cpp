@@ -3509,16 +3509,17 @@ idAI::ReactionTo
 */
 int idAI::ReactionTo( const idEntity *ent ) {
 
-	if ( ent->fl.hidden ) {
-		// ignore hidden entities
-		return ATTACK_IGNORE;
-	}
-
+	// Code Modification - Drivable Vehicles: the hidden driver of a vehicle is no hidden entity
 	if ( !ent->IsType( idActor::Type ) ) {
 		return ATTACK_IGNORE;
 	}
 
 	const idActor *actor = static_cast<const idActor *>( ent );
+	if ( actor->IsOutOfSight() ) {
+		// ignore hidden entities
+		return ATTACK_IGNORE;
+	}
+	// End of Code Modification - Drivable Vehicles
 	if ( actor->IsType( idPlayer::Type ) && static_cast<const idPlayer *>(actor)->noclip ) {
 		// ignore players in noclip mode
 		return ATTACK_IGNORE;

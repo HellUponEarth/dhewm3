@@ -3345,6 +3345,7 @@ void idCommonLocal::InitGame( void ) {
 		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
 	}
 	// End of Code Modification - Safe Files
+
 	// Code Modification - Jolt Physics: the same for the physics
 	if ( movePhysics ) {
 		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
