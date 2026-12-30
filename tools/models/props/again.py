@@ -3,6 +3,7 @@
 """Resurrection of Evil brings many Doom 3 things a second time under other names, mostly to let its gravity gun throw them. This gives those names the finished models.
   python3 again.py OUT FINISHED...
 OUT gets models/... FINISHED are folders with finished props; later ones win. Nothing is modelled or painted.
+  python3 again.py --tank OUT FINISHED... puts the player's own rebuilt artifact into the Phobos tank (private, never share the result).
 Each copy gets a plain box to collide with: things that fly may have at most 32 edges, more would keep the level from loading."""
 import os, sys
 import numpy as np
@@ -45,6 +46,13 @@ def again(new, out, roots):
     lo, hi = np.min([s[1].min(0) for s in S], 0), np.max([s[1].max(0) for s in S], 0); f = os.path.join(out, 'models', new); os.makedirs(os.path.dirname(f), exist_ok=True)
     lwo.write(f, S+[lwo.collision([(tuple(lo), tuple(hi))])]); print('INFO', new, sum(len(s[4]) for s in S), 'triangles', [s[0] for s in S], np.round(lo, 1), np.round(hi, 1), flush=True)
 
+def fill_tank(out, roots):
+    """the Phobos tank with the artifact in it: the case is ours, the artifact is the player's own rebuilt model. The result is therefore never shared"""
+    f = 'models/mapobjects/phobos/fishtank_lo.lwo'; a = 'models/mapobjects/hellhole/d3xp_deco4.lwo'; r = lambda p: next(q for q in (os.path.join(r, p) for r in reversed(roots)) if os.path.exists(q))
+    S, A = (lwo.parts(open(r(p), 'rb').read()) for p in (f, a)); R = np.array([[0, 0, 1], [0, -1, 0], [1, 0, 0.]]); A = [(m, p@R.T*.5728557+(-50.516, 0, 72.496), n@R.T, u, t) for m, p, n, u, t in A if 'collision' not in m]
+    out = os.path.join(out, f); os.makedirs(os.path.dirname(out), exist_ok=True); lwo.write(out, [q for q in S if 'collision' not in q[0]]+A+[q for q in S if 'collision' in q[0]]); print('INFO tank', [(q[0], len(q[4])) for q in S+A])
+
 if __name__ == '__main__':
+    if sys.argv[1] == '--tank': fill_tank(sys.argv[2], sys.argv[3:]); sys.exit()
     for n in AGAIN: again(n, sys.argv[1], sys.argv[2:])
     os.makedirs(sys.argv[1]+'/materials', exist_ok=True); open(sys.argv[1]+'/materials/00_d3r_props_again.mtr', 'w').write(BROKEN)

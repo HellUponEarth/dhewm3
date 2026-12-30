@@ -68,7 +68,7 @@ def to_png(job):
 def gather(a):
     os.makedirs(a.work, exist_ok=True); os.makedirs(a.out, exist_ok=True); files, own = {}, {}
     order = sorted(glob.glob(os.path.join(a.game, 'base', 'pak*.pk4')))+sorted(glob.glob(os.path.join(a.game, 'd3xp', 'pak*.pk4')))
-    mod = sorted(glob.glob(os.path.join(a.game, a.mod, '*.pk4')), key=lambda p: os.path.basename(p).lower()); wanted, skipped = a.packs.split(','), [x for x in a.skip.split(',') if x]
+    mod = sorted(glob.glob(os.path.join(a.game, a.mod, '*.pk4')), key=lambda p: os.path.basename(p).lower())+[x for x in a.plus.split(',') if x]; wanted, skipped = a.packs.split(','), [x for x in a.skip.split(',') if x]
     for p in order+mod:
         base = os.path.splitext(os.path.basename(p))[0].lower(); mine = p in mod and any(fnmatch.fnmatch(base, w) for w in wanted) and not any(fnmatch.fnmatch(base, w) for w in skipped)
         for e in zipfile.ZipFile(p).infolist():
@@ -253,5 +253,5 @@ def finish(a):
 if __name__ == '__main__':
     v = sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else sys.argv[1:]; p = argparse.ArgumentParser(description=__doc__); p.add_argument('step', choices=['gather', 'blend', 'finish'])
     for k in ('--game', '--mod', '--packs', '--index', '--out', '--work'): p.add_argument(k)
-    p.add_argument('--skip', default=''); p.add_argument('--folder', default=''); p.add_argument('--jobs', type=int, default=4); p.add_argument('--part', type=int, default=0); p.add_argument('--of', type=int, default=1)
+    p.add_argument('--plus', default='', help='packs that are not in the mod folder yet, to look at them first'); p.add_argument('--skip', default=''); p.add_argument('--folder', default=''); p.add_argument('--jobs', type=int, default=4); p.add_argument('--part', type=int, default=0); p.add_argument('--of', type=int, default=1)
     a = p.parse_args(v); {'gather': gather, 'blend': blend, 'finish': finish}[a.step](a)
