@@ -81,6 +81,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ecs/AISystems.h"
 #include "MapGlass.h"	// Code Modification - Breaking Glass
 #include "WallDamage.h"	// Code Modification - Wall Holes
+#include "SteamLeaks.h"	// Code Modification - Steam Leaks
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
 
@@ -1124,6 +1125,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	idGutStrand::Precache();	// Code Modification - Guts
 	idOrgan::Precache();		// Code Modification - Organs
 	idTearManager::Precache();		// Code Modification - Flesh Tearing
+	idSteamLeaks::Precache();		// Code Modification - Steam Leaks
 
 	if ( !sameMap ) {
 		mapFile->RemovePrimitiveData();
@@ -1728,6 +1730,7 @@ void idGameLocal::MapClear( bool clearClients ) {
 	goreSounds.Clear();	// Code Modification - Gore Sounds
 	tearManager.Clear();	// Code Modification - Flesh Tearing
 	wallDamage.Clear();	// Code Modification - Wall Holes
+	steamLeaks.Clear();	// Code Modification - Steam Leaks
 	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
@@ -2732,6 +2735,7 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		bleeding.Think();	// Code Modification - Bleed Damage
 		goreSounds.Think();	// Code Modification - Gore Sounds: dying breaths
 		deathThroes.Think();	// Code Modification - Slow Deaths
+		steamLeaks.Think();	// Code Modification - Steam Leaks
 		// End of Code Modification - Gore
 
 #ifdef _D3XP
