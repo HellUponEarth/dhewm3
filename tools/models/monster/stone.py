@@ -20,7 +20,7 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.p
 import ase, lwo, ma, relief
 from rebuild import Game, blocks, norm, strip
 
-ROCK = re.compile(r'^textures/(rock/|erebus/ereb_caverock|david/(?!emit|cavsolar)\w*(sharprock|lavascroll|rock)|hell/(sharprock|rock|hhrubble|greenrocks|lava1sharprock|lava\w*rock|dirt02|cracked|bloodsharprock)|caves/rubble)|^models/mapobjects/steve_temp/tooth2sharprock')   # breaks into chips
+ROCK = re.compile(r'^textures/(rock/|pat/meteor|erebus/ereb_caverock|david/(?!emit|cavsolar)\w*(sharprock|lavascroll|rock)|hell/(sharprock|rock|hhrubble|greenrocks|lava1sharprock|lava\w*rock|dirt02|cracked|bloodsharprock)|caves/rubble)|^models/mapobjects/steve_temp/tooth2sharprock')   # breaks into chips
 CARVED = re.compile(r'^textures/(caves/(?!metalswatch|cavf|cavwaf)|hell/(?!clouds|emit|lava1move|hellanustube|lavasharpy|wood))')   # cut stone, bark and flesh: round where it is smooth, no chips
 SOLID = 'd3r_models/stone_collision'   # invisible, and sounds like stone under the player's feet
 
