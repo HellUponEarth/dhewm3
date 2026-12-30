@@ -56,6 +56,8 @@ static const float	SPLAT_SPEED = 90.0f;		// units/s that the level has to take o
 static const int	MAX_SPLATS = 2;				// per piece: the landing, and where it slaps down after that
 static const int	STRAND_SHRINK = 250;		// ms
 static const int	LOOSE_TIME = 7000;			// ms until loose flesh falls off by its own weight
+static const float	SETTLED_MOVE = 1.0f;		// units: flesh whose middle stays within this for SETTLED_TIME lies there
+static const int	SETTLED_TIME = 1200;		// ms
 static const int	SWING_TIME = 5000;			// ms that dangling flesh swings at most after what it hangs on has moved
 
 CLASS_DECLARATION( idEntity, idTornFlesh )
@@ -91,6 +93,8 @@ idTornFlesh::idTornFlesh( void ) {
 	state = FLESH_FREE;
 	startTime = 0;
 	stillFrames = 0;
+	settledAt.Zero();
+	settledTime = 0;
 	splats = 0;
 	nextSplat = 0;
 	body = NULL;
@@ -1067,6 +1071,17 @@ idTornFlesh::CountStill
 void idTornFlesh::CountStill( float fastest, int age ) {
 	if ( state == FLESH_DANGLING && gameLocal.time - hookTime > SWING_TIME ) {
 		fastest = 0.0f;		// soft flesh never comes to rest completely
+	}
+	if ( state == FLESH_FREE ) {
+		// Between the floor and its own weight a piece of tetrahedra trembles for as long as it exists. Watching only the
+		// fastest point kept every piece of a level awake, and 128 of them took 15 ms of each game step.
+		const idVec3 center = Center();
+		if ( ( center - settledAt ).LengthSqr() > Square( SETTLED_MOVE ) ) {
+			settledAt = center;
+			settledTime = gameLocal.time;
+		} else if ( gameLocal.time - settledTime > SETTLED_TIME ) {
+			fastest = 0.0f;
+		}
 	}
 	stillFrames = ( state == FLESH_FREE || state == FLESH_DANGLING ) && age > 500 && fastest < Square( 0.1f ) ? stillFrames + 1 : 0;
 }

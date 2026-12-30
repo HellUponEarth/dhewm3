@@ -110,6 +110,8 @@ protected:
 	int						state;
 	int						startTime;		// of the state
 	int						stillFrames;
+	idVec3					settledAt;		// where its middle was when it last went anywhere, and when that was; not saved
+	int						settledTime;
 	int						splats;			// how often it was heard landing, and when it may be again; not saved
 	int						nextSplat;
 	idEntityPtr<idEntity>	body;
