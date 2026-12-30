@@ -587,6 +587,18 @@ PROPS = {
     'spintank': dict(FIXED, path='models/mapobjects/recycle/spintank/spintank.lwo', make=('recycling', 'spin_tank'), solid=('recycling', 'SPINT'), rules=1, rusty=1.7, paint={'': (82, 62, 50)}, frame=(58, 54, 52), look=dict(kept=.6, accent=(168, 108, 28)), size=4096),
     'whistletip': dict(FIXED, path='models/mapobjects/recycle/whistletip/whistletip.lwo', make=('recycling', 'whistle_tip'), solid=('recycling', 'WHISTLE'), rules=1, rusty=1.7, paint={'': (112, 74, 46)}, frame=(70, 66, 62), look=dict(kept=.6, accent=(168, 108, 28))),
     'recyclowerarch': dict(FIXED, path='models/mapobjects/recycle/recyclowerarch.ase', make=('recycling', 'lower_arch'), solid=('recycling', 'ARCHS'), rules=1, rusty=1, paint={'': (88, 86, 78)}, frame=(64, 62, 58), look=dict(stone=((58, 55, 49), (112, 109, 100), .84, .2, .1))),
+    'hall_floor1': dict(FIXED, path='models/mapobjects/cpu/hall_floor1.ase', twin='models/mapobjects/cpu/hall_floor4b.ase', swap=True, make=('cpuhall', 'floor_1a'), solid=('cpuhall', 'SF1'), rules=1, rusty=.7, paint={'': (66, 70, 74)}, frame=(56, 60, 64), size=2048),
+    'hall_floor1b': dict(FIXED, path='models/mapobjects/cpu/hall_floor1b.ase', twin='models/mapobjects/cpu/hall_floor4a.ase', swap=True, make=('cpuhall', 'floor_1b'), solid=('cpuhall', 'SF1B'), rules=1, rusty=.7, paint={'': (66, 70, 74)}, frame=(56, 60, 64), size=2048),
+    'hall_floor2': dict(FIXED, path='models/mapobjects/cpu/hall_floor2.ase', twin='models/mapobjects/cpu/hall_floor2b.ase', swap=True, make=('cpuhall', 'floor_2a'), solid=('cpuhall', 'SF2'), rules=1, rusty=.7, paint={'': (66, 70, 74)}, frame=(56, 60, 64), size=2048),
+    'hall_floor3a': dict(FIXED, path='models/mapobjects/cpu/hall_floor3a.ase', twin='models/mapobjects/cpu/hall_floor3b.ase', swap=True, make=('cpuhall', 'floor_3a'), solid=('cpuhall', 'SF3'), rules=1, rusty=.7, paint={'': (66, 70, 74)}, frame=(56, 60, 64), size=2048),
+    'hall_floortrim1': dict(FIXED, path='models/mapobjects/cpu/hall_floortrim1.ase', twin='models/mapobjects/cpu/hall_floortrim2.ase', swap=True, make=('cpuhall', 'trim_1'), solid=('cpuhall', 'ST1'), rules=1, rusty=.7, paint={'': (80, 85, 82)}, frame=(56, 60, 64), size=2048),
+    'hall_floortrim3': dict(FIXED, path='models/mapobjects/cpu/hall_floortrim3.ase', make=('cpuhall', 'trim_3'), solid=('cpuhall', 'ST3'), rules=1, rusty=.7, paint={'': (80, 85, 82)}, frame=(56, 60, 64), size=2048),
+    'hall_wall1': dict(FIXED, path='models/mapobjects/cpu/hall_wall1.ase', twin='models/mapobjects/cpu/hall_wall2.ase', swap=True, make=('cpuhall', 'wall_out'), solid=('cpuhall', 'SW1'), rules=1, rusty=.7, paint={'': (70, 74, 70)}, frame=(46, 49, 52), size=4096, look=dict(kept=.75, accent=(104, 106, 98))),
+    'hall_wall3': dict(FIXED, path='models/mapobjects/cpu/hall_wall3.ase', make=('cpuhall', 'wall_in'), solid=('cpuhall', 'SW3'), rules=1, rusty=.7, paint={'': (92, 100, 98)}, frame=(66, 78, 78), size=4096, look=dict(kept=.75, accent=(150, 112, 70))),
+    'hall_ceiling1': dict(FIXED, path='models/mapobjects/cpu/hall_ceiling1.ase', twin='models/mapobjects/cpu/hall_ceiling2.ase', swap=True, make=('cpuhall', 'ceiling_1'), solid=('cpuhall', 'SC1'), rules=1, rusty=.7, paint={'': (80, 85, 82)}, frame=(56, 60, 64), size=4096),
+    'hall_ceiling3': dict(FIXED, path='models/mapobjects/cpu/hall_ceiling3.ase', make=('cpuhall', 'ceiling_3'), solid=('cpuhall', 'SC3'), rules=1, rusty=.7, paint={'': (80, 85, 82)}, frame=(56, 60, 64), size=4096),
+    'hall_light1': dict(FIXED, path='models/mapobjects/cpu/hall_light1.ase', twin='models/mapobjects/cpu/hall_light4.ase', swap=True, make=('cpuhall', 'light_1'), solid=('cpuhall', 'SL1'), rules=1, rusty=.7, paint={'': (80, 85, 82)}, frame=(56, 60, 64), size=1024, quads=('cpuhall', 'glow_1')),
+    'hall_light2': dict(FIXED, path='models/mapobjects/cpu/hall_light2.ase', twin='models/mapobjects/cpu/hall_light3.ase', swap=True, make=('cpuhall', 'light_2'), solid=('cpuhall', 'SL2'), rules=1, rusty=.7, paint={'': (80, 85, 82)}, frame=(56, 60, 64), size=1024, quads=('cpuhall', 'glow_2')),
     'alphalabcon': dict(FIXED, path='models/mapobjects/guiobjects/alphalabcon/alphalabcon.lwo', make=('destab', 'arm_console'), solid=('destab', 'CONSOLE'), rules=1, rusty=.9, paint={'': (86, 90, 78)}, frame=(50, 62, 56), lamp=(60, 150, 60), look=dict(kept=.8, accent=(184, 116, 24), blank=1),
         quads=[('textures/common/entitygui', (15.5, 15.2, 34.5), (-16.5, 15.2, 34.5), (-16.5, 7.2, 59), (15.5, 7.2, 59))]),
     'shaftcap': dict(FIXED, path='models/mapobjects/lab/destab/shaftcap.lwo', make=('destab', 'shaft_cap'), solid=('destab', 'CAP'), rules=1, rusty=.8, paint={'': (62, 70, 72)}, frame=(56, 60, 64), lamp=(150, 30, 20), look=dict(kept=.7, accent=(176, 108, 20))),
@@ -716,7 +728,8 @@ def bake(name, scale):
         lwo.write('mod/'+path, q+own+[lwo.collision(list(s)+list(solids(p)))])
     if p.get('unlit'): lwo.write('mod/'+p['unlit'], out[:1]+[lwo.collision(solids(p))])   # the same model without its glowing parts
     if p.get('twin'):   # a mirror image that shares the textures
-        c = out+[lwo.collision(solids(p))]; lwo.write('mod/'+p['twin'], [(m, a*np.array([-1, 1, 1]), b*np.array([-1, 1, 1]), u, np.asarray(t)[:, ::-1]) for m, a, b, u, t in c])
+        f = (lambda v: np.asarray(v)[:, [1, 0, 2]]) if p.get('swap') else (lambda v: np.asarray(v)*np.array([-1, 1, 1]))   # swap: x and y change places
+        c = out+[lwo.collision(solids(p))]; lwo.write('mod/'+p['twin'], [(m, f(a), f(b), u, np.asarray(t)[:, ::-1]) for m, a, b, u, t in c])
     for x in p.get('held', ()): held(x, out)
 
 def rigged(path, joints, surfs):
