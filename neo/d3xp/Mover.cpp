@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 
 #include "Mover.h"
+#include "Coop.h"	// Code Modification - Co-op
 
 // _D3XP : rename all gameLocal.time to gameLocal.slow.time for merge!
 
@@ -541,6 +542,7 @@ void idMover::SetGuiState( const char *key, const char *val ) const {
 	for( int i = 0; i < guiTargets.Num(); i++ ) {
 		idEntity *ent = guiTargets[ i ].GetEntity();
 		if ( ent ) {
+			coop.GuiParm( ent, key, val );	// Code Modification - Co-op
 			for ( int j = 0; j < MAX_RENDERENTITY_GUI; j++ ) {
 				if ( ent->GetRenderEntity() && ent->GetRenderEntity()->gui[ j ] ) {
 					ent->GetRenderEntity()->gui[ j ]->SetStateString( key, val );
@@ -571,6 +573,7 @@ void idMover::SetGuiStates( const char *state ) {
 	if ( guiTargets.Num() ) {
 		SetGuiState( "movestate", state );
 	}
+	coop.GuiParm( this, "movestate", state );	// Code Modification - Co-op
 	for ( i = 0; i < MAX_RENDERENTITY_GUI; i++ ) {
 		if ( renderEntity.gui[ i ] ) {
 			renderEntity.gui[ i ]->SetStateString( "movestate", state );
@@ -1912,6 +1915,7 @@ void idElevator::BeginMove( idThread *thread ) {
 	while( kv ) {
 		idEntity *ent = gameLocal.FindEntity( kv->GetValue() );
 		if ( ent ) {
+			coop.GuiParm( ent, "floor", "" );	// Code Modification - Co-op
 			for ( int j = 0; j < MAX_RENDERENTITY_GUI; j++ ) {
 				if ( ent->GetRenderEntity() && ent->GetRenderEntity()->gui[ j ] ) {
 					ent->GetRenderEntity()->gui[ j ]->SetStateString( "floor", "" );
@@ -1988,6 +1992,7 @@ void idElevator::DoneMoving( void ) {
 	while( kv ) {
 		idEntity *ent = gameLocal.FindEntity( kv->GetValue() );
 		if ( ent ) {
+			coop.GuiParm( ent, "floor", idStr( currentFloor ) );	// Code Modification - Co-op
 			for ( int j = 0; j < MAX_RENDERENTITY_GUI; j++ ) {
 				if ( ent->GetRenderEntity() && ent->GetRenderEntity()->gui[ j ] ) {
 					ent->GetRenderEntity()->gui[ j ]->SetStateString( "floor", va( "%i", currentFloor ) );
@@ -2919,6 +2924,7 @@ void idMover_Binary::SetGuiState( const char *key, const char *val ) const {
 	for( i = 0; i < guiTargets.Num(); i++ ) {
 		idEntity *ent = guiTargets[ i ].GetEntity();
 		if ( ent ) {
+			coop.GuiParm( ent, key, val );	// Code Modification - Co-op
 			for ( int j = 0; j < MAX_RENDERENTITY_GUI; j++ ) {
 				if ( ent->GetRenderEntity() && ent->GetRenderEntity()->gui[ j ] ) {
 					ent->GetRenderEntity()->gui[ j ]->SetStateString( key, val );

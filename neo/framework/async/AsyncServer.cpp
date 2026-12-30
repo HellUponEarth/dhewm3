@@ -1174,7 +1174,11 @@ bool idAsyncServer::SendSnapshotToClient( int clientNum ) {
 	}
 	msg.WriteByte( MAX_ASYNC_CLIENTS );
 
-	client.channel.SendMessage( serverPort, serverTime, msg );
+	// Code Modification - Co-op: without room for the snapshot the reliable messages still have to go, or there is never room again
+	if ( client.channel.SendMessage( serverPort, serverTime, msg ) == -1 ) {
+		SendEmptyToClient( clientNum, true );
+	}
+	// End of Code Modification - Co-op
 
 	client.lastSnapshotTime = serverTime;
 	client.snapshotSequence++;

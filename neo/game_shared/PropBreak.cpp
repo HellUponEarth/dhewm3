@@ -198,10 +198,12 @@ static bool BlocksWay( const idEntity *prop ) {
 /*
 ====================
 CanBreak
+
+	Not in co-op: the pieces only exist on the server, the others would see the prop vanish.
 ====================
 */
 static const breakStyle_t *CanBreak( const idEntity *prop ) {
-	if ( !g_propBreak.GetBool() || gameLocal.isMultiplayer || prop == NULL || prop->IsHidden() || prop->IsType( idExplodingBarrel::Type )
+	if ( !g_propBreak.GetBool() || gameLocal.isMultiplayer || gameLocal.isCoop || prop == NULL || prop->IsHidden() || prop->IsType( idExplodingBarrel::Type )
 		|| !( prop->IsType( idMoveable::Type ) || prop->IsType( idStaticEntity::Type ) ) ) {
 		return NULL;
 	}
@@ -1046,7 +1048,7 @@ idPropBreaker::Hit
 ====================
 */
 void idPropBreaker::Hit( const trace_t &collision, const idVec3 &dir, const char *damageDefName, const float damageScale ) {
-	if ( !g_propBreak.GetBool() || gameLocal.isMultiplayer || collision.fraction >= 1.0f || collision.c.entityNum == ENTITYNUM_NONE ) {
+	if ( !g_propBreak.GetBool() || gameLocal.isMultiplayer || gameLocal.isCoop || collision.fraction >= 1.0f || collision.c.entityNum == ENTITYNUM_NONE ) {
 		return;
 	}
 	idEntity *ent = gameLocal.entities[collision.c.entityNum];
@@ -1091,7 +1093,7 @@ idPropBreaker::Explosion
 void idPropBreaker::Explosion( const idVec3 &origin, const idDict &damageDef, const float damageScale ) {
 	idEntity *list[MAX_GENTITIES];
 
-	if ( !g_propBreak.GetBool() || gameLocal.isMultiplayer ) {
+	if ( !g_propBreak.GetBool() || gameLocal.isMultiplayer || gameLocal.isCoop ) {
 		return;
 	}
 	const float radius = damageDef.GetFloat( "radius", "50" );

@@ -58,6 +58,7 @@ Various utility objects and functions.
 // Code Modification - Shallow Water Simulation: Disturber encoding shared with the liquid render model.
 #include "renderer/LiquidInteraction.h"
 #include "physics/Physics_StaticMulti.h"
+#include "Coop.h"	// Code Modification - Co-op
 // End of Code Modification - Shallow Water Simulation
 
 /*
@@ -1187,7 +1188,7 @@ Has to run before the first animation: the head is bound the way it sits on the 
 */
 void idAnimated::SetupHead( void ) {
 	const char *headModel = spawnArgs.GetString( "def_head" );
-	if ( !headModel[ 0 ] || gameLocal.isClient ) {
+	if ( !headModel[ 0 ] || ( gameLocal.isClient && !gameLocal.isCoop ) ) {	// Code Modification - Co-op: every computer makes its own heads
 		return;
 	}
 
@@ -1198,7 +1199,9 @@ void idAnimated::SetupHead( void ) {
 		return;
 	}
 
+	coop.BeginAttachments();	// Code Modification - Co-op
 	idAFAttachment *head = static_cast<idAFAttachment *>( gameLocal.SpawnEntityType( idAFAttachment::Type, NULL ) );
+	coop.EndAttachments();	// Code Modification - Co-op
 	head->SetName( va( "%s_head", name.c_str() ) );
 	head->SetBody( this, headModel, joint );
 

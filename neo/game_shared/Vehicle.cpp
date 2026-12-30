@@ -107,7 +107,7 @@ idAFEntity_Vehicle::IsDrivable
 ================
 */
 bool idAFEntity_Vehicle::IsDrivable( void ) const {
-	return drivable && !player && g_vehicles.GetBool() && !gameLocal.isMultiplayer && af.GetPhysics()->IsJoltVehicle();
+	return drivable && !player && g_vehicles.GetBool() && !gameLocal.isMultiplayer && !gameLocal.isCoop && af.GetPhysics()->IsJoltVehicle();
 }
 
 /*

@@ -46,6 +46,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Script_Thread.h"
 #include "game/ai/AI.h"	// Code Modification - Entity Component System
+#include "Coop.h"	// Code Modification - Co-op
 
 const idEventDef EV_Thread_Execute( "<execute>", NULL );
 const idEventDef EV_Thread_SetCallback( "<script_setcallback>", NULL );
@@ -1555,6 +1556,7 @@ void idThread::Event_FadeIn( idVec3 &color, float time ) {
 	player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 		fadeColor.Set( color[ 0 ], color[ 1 ], color[ 2 ], 0.0f );
+		coop.Fade( fadeColor, SEC2MS( time ) );	// Code Modification - Co-op
 		player->playerView.Fade(fadeColor, SEC2MS( time ) );
 	}
 }
@@ -1571,6 +1573,7 @@ void idThread::Event_FadeOut( idVec3 &color, float time ) {
 	player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 		fadeColor.Set( color[ 0 ], color[ 1 ], color[ 2 ], 1.0f );
+		coop.Fade( fadeColor, SEC2MS( time ) );	// Code Modification - Co-op
 		player->playerView.Fade(fadeColor, SEC2MS( time ) );
 	}
 }
@@ -1587,6 +1590,7 @@ void idThread::Event_FadeTo( idVec3 &color, float alpha, float time ) {
 	player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 		fadeColor.Set( color[ 0 ], color[ 1 ], color[ 2 ], alpha );
+		coop.Fade( fadeColor, SEC2MS( time ) );	// Code Modification - Co-op
 		player->playerView.Fade(fadeColor, SEC2MS( time ) );
 	}
 }
@@ -1611,6 +1615,7 @@ idThread::Event_StartMusic
 */
 void idThread::Event_StartMusic( const char *text ) {
 	gameSoundWorld->PlayShaderDirectly( text );
+	coop.Music( text );	// Code Modification - Co-op
 }
 
 /*

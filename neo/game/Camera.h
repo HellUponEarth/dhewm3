@@ -112,6 +112,8 @@ public:
 	virtual void			GetViewParms( renderView_t *view );
 
 private:
+	friend class			idCoop;	// Code Modification - Co-op
+
 	int						threadNum;
 	idVec3					offset;
 	int						frameRate;

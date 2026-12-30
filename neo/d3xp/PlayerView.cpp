@@ -664,7 +664,7 @@ void idPlayerView::RenderPlayerView( idUserInterface *hud ) {
 	SingleView( hud, view );
 	ScreenFade();
 
-	if ( net_clientLagOMeter.GetBool() && lagoMaterial && gameLocal.isClient ) {
+	if ( net_clientLagOMeter.GetBool() && lagoMaterial && gameLocal.isClient && !gameLocal.isCoop ) {	// Code Modification - Co-op: the campaign has no graph on the screen
 		//#modified-fva; BEGIN
 		float x = 10.0f;
 		float y = 380.0f;

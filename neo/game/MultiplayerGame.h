@@ -50,7 +50,8 @@ typedef enum {
 	GAME_DM,
 	GAME_TOURNEY,
 	GAME_TDM,
-	GAME_LASTMAN
+	GAME_LASTMAN,
+	GAME_COOP	// Code Modification - Co-op
 } gameType_t;
 
 typedef enum {

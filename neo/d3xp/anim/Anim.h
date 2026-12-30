@@ -422,6 +422,7 @@ private:
 	bool						allowFrameCommands;
 
 	friend class				idAnimator;
+	friend class				idCoop;	// Code Modification - Co-op
 
 	void						Reset( const idDeclModelDef *_modelDef );
 	void						CallFrameCommands( idEntity *ent, int fromtime, int totime ) const;
@@ -592,6 +593,8 @@ private:
 	void						SmoothPose( idJointQuat *pose, int currentTime );	// Code Modification - Smooth Animations
 
 private:
+	friend class				idCoop;	// Code Modification - Co-op
+
 	const idDeclModelDef *		modelDef;
 	idEntity *					entity;
 
