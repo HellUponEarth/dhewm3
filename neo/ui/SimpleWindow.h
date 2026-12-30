@@ -42,6 +42,7 @@ typedef struct {
 
 class idSimpleWindow {
 	friend class idWindow;
+	friend class idGuiTargets;	// Code Modification - Voice Controls
 public:
 					idSimpleWindow(idWindow* win);
 	virtual			~idSimpleWindow();

@@ -143,6 +143,7 @@ edit that file by hand. More in [VulkanRenderer.md](VulkanRenderer.md).
 | How GUIs are drawn | `ui/DeviceContext.cpp` |
 | Sound volume, echo, streaming | `sound/snd_world.cpp`, `sound/snd_system.cpp` |
 | Ray traced sound | `sound/snd_raytrace.cpp`; the sound waves of a level, worked out beforehand: `sound/snd_wavebake.cpp`, `sound/snd_waves.cpp` |
+| Voice controls | `framework/VoiceControl.cpp`, [VoiceControls.md](VoiceControls.md) |
 | Keys and gamepad | `sys/events.cpp`, `framework/KeyInput.cpp`, `framework/UsercmdGen.cpp` |
 
 ### Engine

@@ -56,6 +56,7 @@ extern void Com_DrawDhewm3SettingsMenu(); // in framework/dhewm3SettingsMenu.cpp
 extern void Com_OpenCloseDhewm3SettingsMenu( bool open ); // ditto
 #include "framework/Console.h" // Code Modification - Studio Editor: console->Active()
 #include "framework/studio/Studio.h" // Code Modification - Studio Editor
+#include "framework/VoiceControl.h" // Code Modification - Voice Controls
 
 static idCVar imgui_scale( "imgui_scale", "-1.0", CVAR_SYSTEM|CVAR_FLOAT|CVAR_ARCHIVE, "factor to scale ImGUI menus by (-1: auto)" ); // TODO: limit values?
 
@@ -400,6 +401,8 @@ void NewFrame()
 	haveNewFrame = true;
 
 	UpdateWarningOverlay();
+
+	Voice_ImGuiFrame();	// Code Modification - Voice Controls
 
 	// Code Modification - Studio Editor: drawn first so the settings menu (F10) still opens on top of it
 	if (openImguiWindows & D3_ImGuiWin_Studio) {

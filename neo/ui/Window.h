@@ -349,6 +349,7 @@ protected:
 
 	friend class idSimpleWindow;
 	friend class idUserInterfaceLocal;
+	friend class idGuiTargets;	// Code Modification - Voice Controls
 	bool IsSimple();
 	void UpdateWinVars();
 	void DisableRegister(const char *_name);
