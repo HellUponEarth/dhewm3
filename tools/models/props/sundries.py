@@ -30,7 +30,7 @@ def panel_lamp():
     return join('sq_lamp', flat(P))
 LAMPSQ = [((-24, -24, -4), (24, 24, 0))]
 def panel_lamp_lit(): yield 'textures/base_light/bluetex4a_ed', (-15.9, 15.9, -4), (15.9, 15.9, -4), (15.9, -15.9, -4), (-15.9, -15.9, -4), ((0, 1), (1, 1), (1, 0), (0, 0))
-def rod_(z, r=1): return [cyl('rod', (0, 0, z), Z, r, -z, 24, 'steel'), ring(r, r+.8, -3, 0, 'frame', .25, 32), ring(r, r+.5, z+.2, z+2.6, 'frame', .2, 32)]
+def rod_(z, r=1): return [cyl('rod', (0, 0, z), Z, r, -z, 24, 'dark'), ring(r, r+.8, -3, 0, 'frame', .25, 32), ring(r, r+.5, z+.2, z+2.6, 'frame', .2, 32)]
 def saucer():
     """round workshop lamp under a thin rod"""
     P = [lathe(soft([(1, -61.7), (4.4, -61.7), (4.9, -62.2), (4.9, -65.4), (5.4, -66), (13.4, -70), (15.6, -70.5), (15.9, -71), (15.9, -73), (15.4, -73.6), (13.4, -75.2), (12.6, -75.2), (12, -74), (1, -73.6)]), (0, 0, 0), Z, 'paint', 0, 128), lathe([(.01, -76), (6, -75.8), (12.1, -74.5), (12.1, -73.4), (.01, -73.4)], (0, 0, 0), Z, 'lamp', 0, 96)]

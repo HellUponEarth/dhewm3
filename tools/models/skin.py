@@ -103,6 +103,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     # grey-coated parts look a little worn where hands rub
     r = rough + ((big-.5)*.20+(mid_n-.5)*.07+(grain-.5)*.02 if quiet else (mid_n-.5)*.22 + (grain-.5)*.07); r = r+(.40-r)*(convex*.5); r = mix(r, .36+.25*fine, chip); r = mix(r, .82, np.clip(rust*painted+rust*.5*is_['steel'], 0, 1)); r = mix(r, .78, grime*.75); r = np.where(is_['screen'], .13+.25*grime, r); r = mix(r, .33, scr*.5*painted)
     for m_, _ in stain: r = mix(r, .7, m_*.8)
+    if 'burnt' in look: r = mix(r, .86, ss(.62-look['burnt']*.4, .74-look['burnt']*.3, big*.55+mid_n*.45))
     m = metal*(1-rust*.7)*(1-grime*.55); m = mix(m, 1., chip*(1-rust*.8)*(1-grime*.5)); 
     aom = np.clip(ao**.9*(.45+.55*cav), 0, 1)
     os.makedirs(out, exist_ok=True)
@@ -138,6 +139,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
         c = c*tone[:, None]*(1-.35*is_['paint']*(1-weave) if soft else 1)[:, None] if soft else c*tone[:, None]
         c = mix(c, c*.62, halo*(1-chip)*painted); c = mix(c, metalc, chip); c = mix(c, metalc*.8, scr*.6*painted*ss(.4, .55, mid_n)); c = mix(c, rustc, rust*np.where(painted, .85, .35)*~is_['rubber']); c = mix(c, dirt, grime*np.where(is_['lamp'] | is_['screen'], .3, .72)); 
         for m_, colour in stain: c = mix(c, np.broadcast_to(colour, c.shape)*(.7+.6*fine[:, None]), m_)
+        if 'burnt' in look: c = mix(c, lin(24, 20, 18)*(.7+.6*fine[:, None]), ss(.62-look['burnt']*.4, .74-look['burnt']*.3, big*.55+mid_n*.45)*.92)   # soot of an explosion: patches with bare paint left between them
         dust = ss(.55, 1, N[:, 2])*.25+low*.10; c = mix(c, lin(72, 62, 50), dust*ss(.35, .65, mid_n))
         save(np.clip(srgb(spread(full(c, 0))), .024, .847), name+v+'_d.png')   # no real surface is blacker or whiter
         if look.get('broken'):   # the same lamp shot to pieces: a few grey splinters round a dark hole, for materials that change with a shader parameter
