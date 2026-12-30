@@ -3335,6 +3335,11 @@ idCommonLocal::ShutdownGame
 */
 void idCommonLocal::ShutdownGame( bool reloading ) {
 
+	// Code Modification - Render Thread: it may still draw the last frame, which reads the render worlds that the session and
+	// the menus free below
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
+
 	// kill sound first
 	idSoundWorld *sw = soundSystem->GetPlayingSoundWorld();
 	if ( sw ) {
