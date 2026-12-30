@@ -71,10 +71,11 @@ idCVar r_vkProjectileLightShadows( "r_vkProjectileLightShadows", "0", CVAR_RENDE
 
 // Code Modification - Fill Light Shadows: one in three of id's lamps has "noshadows", because a stencil shadow volume of every
 // monster per lamp was too slow in 2004. People stood in their light without a shadow, and light came through everything.
-// Costs no more rays than r_vkShadowRays allows a pixel. Lamps that reach less than 64 units are glows on a fixture, and
-// lights of the game itself (an id or a view of their own) are left as they are. The bounce light keeps id's rule.
+// Costs no more rays than r_vkShadowRays allows a pixel (path tracing: the one ray a pixel has anyway). Every lamp counts,
+// however small or far away (user, 2026-12-30). Lights of the game itself (an id or a view of their own) are left as they
+// are. The bounce light, fog and smoke keep id's rule: they leave out lights beyond their ray budget.
 idCVar r_vkFillLightShadows( "r_vkFillLightShadows", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
-	"lamps that id marked as casting no shadows cast them as well, except for small glows; complete after a level load" );
+	"lamps that id marked as casting no shadows cast them as well; complete after a level load" );
 
 /*
 ====================
@@ -86,7 +87,6 @@ bool R_IsShadowingFillLight( const idRenderLightLocal *light ) {
 	const idMaterial *shader = light->lightShader;
 	return r_vkFillLightShadows.GetBool() && ( parms.noShadows || !shader->LightCastsShadows() )
 		&& parms.pointLight && !parms.parallel && !parms.lightId && !parms.allowLightInViewID && !parms.suppressLightInViewID
-		&& Min( parms.lightRadius[0], Min( parms.lightRadius[1], parms.lightRadius[2] ) ) >= 64.0f
 		&& !shader->IsAmbientLight() && !shader->IsFogLight() && !shader->IsBlendLight()
 		&& Com_IsDoom3Profile() && r_shadows.GetBool();
 }
