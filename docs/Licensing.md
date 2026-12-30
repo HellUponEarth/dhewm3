@@ -26,6 +26,7 @@ nothing made by id Software is shipped with the engine.
 * The path reuse shaders `neo/renderer/Vulkan/shaders/pt_reuse_*` are adapted from yuphin's Lumen, under the MIT license (stated in
   `pt_reuse_common.glsl` and the README).
 * Zstandard in `neo/libs/zstd` is Meta Platforms', under the BSD-3-Clause license (`LICENSE` there).
+* miniupnpc in `neo/libs/miniupnpc` is Thomas Bernard's, under the BSD-3-Clause license (`LICENSE` there).
 * Every file we added names its license and who wrote it at the top. "Dhewm3Enhanced contributors" is the copyright holder of
   our own work. Files that hold code of id Software keep id's notice and say which part it is.
 * Published code we copied or followed is credited where it stands and in the README. Give the README and COPYING.txt along with

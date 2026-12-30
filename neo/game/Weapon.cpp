@@ -3166,7 +3166,11 @@ void idWeapon::Event_Melee( void ) {
 	if ( !gameLocal.isClient ) {
 		idVec3 start = playerViewOrigin;
 		idVec3 end = start + playerViewAxis[0] * ( meleeDistance * owner->PowerUpModifier( MELEE_DISTANCE ) );
+		// Code Modification - Modern Multiplayer: like bullets, see idProjectile::Think
+		idNetRewind::Begin( owner, gameLocal.time );
 		gameLocal.clip.TracePoint( tr, start, end, MASK_SHOT_RENDERMODEL, owner );
+		idNetRewind::End();
+		// End of Code Modification - Modern Multiplayer
 		if ( tr.fraction < 1.0f ) {
 			ent = gameLocal.GetTraceEntity( tr );
 		} else {

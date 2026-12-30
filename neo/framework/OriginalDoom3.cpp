@@ -60,6 +60,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_bendDoors", "0" },
 	{ "g_wallHoles", "0" },	// shots dent and chip what they hit, and go through walls at 8X and 16X
 	{ "g_oneHeadshotKill", "0" },
+	{ "si_rewind", "0" },	// multiplayer: shots hit where the shooter saw the others
 	{ "g_bleedDamage", "0" },
 	{ "g_headshotScale", "1" },
 	{ "g_enemyDamageScale", "1" },

@@ -399,6 +399,7 @@ ClosestOnTri in neo/framework/fluid/FluidSim.cpp and neo/renderer/Vulkan/shaders
 |---|---|---|
 | [Jolt Physics](https://github.com/jrouwe/JoltPhysics) 5.7.0 | neo/libs/JoltPhysics | MIT, Copyright 2021 Jorrit Rouwe, see LICENSE there |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3 | neo/libs/meshoptimizer | MIT, Copyright (c) 2016-2026 Arseny Kapoulkine, see LICENSE.md there |
+| [miniupnpc](https://github.com/miniupnp/miniupnp) 2.3.3 | neo/libs/miniupnpc | BSD-3-Clause, Copyright (c) 2005-2025 Thomas Bernard, see LICENSE there |
 | [NVRHI](https://github.com/NVIDIA-RTX/NVRHI), changed | neo/libs/nvrhi | MIT, Copyright (c) 2014-2021 NVIDIA CORPORATION, see LICENSE.txt and ThirdPartyLicenses.txt there |
 | [AMD FidelityFX Super Resolution 3](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) upscaler | neo/libs/fsr3upscaler | MIT, Copyright (C) 2024 Advanced Micro Devices, Inc., see LICENSE.txt there |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) 1.4.370 | neo/libs/vulkan | Apache-2.0 or MIT, Copyright The Khronos Group Inc. and others, see include/LICENSE.md there |

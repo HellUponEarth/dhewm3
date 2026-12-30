@@ -1571,6 +1571,7 @@ idGameLocal::MapClear
 void idGameLocal::MapClear( bool clearClients ) {
 	// Code Modification - Gore: running blood effects belong to the old map
 	goreManager.Clear();
+	netView.Clear();	// Code Modification - Modern Multiplayer
 	bleeding.Clear();	// Code Modification - Bleed Damage
 	goreSounds.Clear();	// Code Modification - Gore Sounds
 	tearManager.Clear();	// Code Modification - Flesh Tearing
@@ -2361,6 +2362,13 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		framenum++;
 		previousTime = time;
 		msec = CalcMSec( framenum ); // dezo2/DG: recalculate each frame, see comment at CalcMSec()
+		// Code Modification - Modern Multiplayer: the network code and the clients count exactly 16 msec per frame. With a
+		// server clock 4% faster than that, blood, sounds and other events reached the clients later and later
+		// ( two and a half seconds after a minute )
+		if ( isMultiplayer ) {
+			msec = USERCMD_MSEC;
+		}
+		// End of Code Modification - Modern Multiplayer
 		time += msec;
 		realClientTime = time;
 
@@ -2486,6 +2494,8 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		// End of Code Modification - Gore
 
 		timer_events.Stop();
+
+		idNetRewind::Record();	// Code Modification - Modern Multiplayer
 
 		horrorDirector.RunFrame( player );	// Code Modification - Horror Director: needs the player pvs
 

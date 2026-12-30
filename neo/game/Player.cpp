@@ -1226,6 +1226,7 @@ idPlayer::idPlayer() {
 	isChatting				= false;
 
 	selfSmooth				= false;
+	netViewDelay			= 0;	// Code Modification - Modern Multiplayer
 }
 
 /*
@@ -8008,7 +8009,7 @@ void idPlayer::ClientPredictionThink( void ) {
 	UpdateViewAngles();
 
 	// update the smoothed view angles
-	if ( gameLocal.framenum >= smoothedFrame && entityNumber != gameLocal.localClientNum ) {
+	if ( gameLocal.framenum >= smoothedFrame && entityNumber != gameLocal.localClientNum && !netView.IsActive() ) {	// Code Modification - Modern Multiplayer
 		idAngles anglesDiff = viewAngles - smoothedAngles;
 		anglesDiff.Normalize180();
 		if ( idMath::Fabs( anglesDiff.yaw ) < 90.0f && idMath::Fabs( anglesDiff.pitch ) < 90.0f ) {
@@ -8020,11 +8021,28 @@ void idPlayer::ClientPredictionThink( void ) {
 	}
 	smoothedOriginUpdated = false;
 
+	// Code Modification - Modern Multiplayer: move with the real angles, then show the others where they were a moment ago.
+	// The commands of the others that came with the snapshot are real, the repeated ones after them are a guess.
+	const bool interpolate = entityNumber != gameLocal.localClientNum && netView.IsActive();
+	if ( interpolate ) {
+		if ( !isLagged ) {
+			Move();
+		}
+		AddNetPlace( usercmd.duplicateCount == 0 && netTrack.GetKnownTime() == gameLocal.previousTime );
+		if ( gameLocal.isNewFrame ) {
+			netView.Observe( gameLocal.time - netTrack.GetKnownTime() );
+			netTrack.Draw( gameLocal.time - netView.GetDelay() );
+		}
+		viewAngles = netTrack.GetDrawAngles();
+		smoothedAngles = viewAngles;
+	}
+	// End of Code Modification - Modern Multiplayer
+
 	if ( !af.IsActive() ) {
 		AdjustBodyAngles();
 	}
 
-	if ( !isLagged ) {
+	if ( !isLagged && !interpolate ) {
 		// don't allow client to move when lagged
 		Move();
 	}
@@ -8084,6 +8102,18 @@ void idPlayer::ClientPredictionThink( void ) {
 
 /*
 ================
+idPlayer::AddNetPlace
+================
+*/
+// Code Modification - Modern Multiplayer
+void idPlayer::AddNetPlace( bool known ) {
+	const idEntity *ground = physicsObj.GetGroundEntity();
+	netTrack.Add( gameLocal.time, known, physicsObj.GetOrigin(), viewAngles, ground && !ground->IsType( idActor::Type ) ? ground : NULL );
+}
+// End of Code Modification - Modern Multiplayer
+
+/*
+================
 idPlayer::GetPhysicsToVisualTransform
 ================
 */
@@ -8092,6 +8122,15 @@ bool idPlayer::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis ) {
 		af.GetPhysicsToVisualTransform( origin, axis );
 		return true;
 	}
+
+	// Code Modification - Modern Multiplayer
+	if ( entityNumber != gameLocal.localClientNum && netView.IsActive() ) {
+		axis = idAngles( 0.0f, netTrack.GetDrawAngles().yaw, 0.0f ).ToMat3();
+		smoothedOrigin = netTrack.GetDrawOrigin() + modelOffset * axis;
+		origin = ( smoothedOrigin - GetPhysics()->GetOrigin() ) * axis.Transpose();
+		return true;
+	}
+	// End of Code Modification - Modern Multiplayer
 
 	// smoothen the rendered origin and angles of other clients
 	// smooth self origin if snapshots are telling us prediction is off
@@ -8179,6 +8218,10 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
 	msg.WriteBits( weaponGone, 1 );
 	msg.WriteBits( isLagged, 1 );
 	msg.WriteBits( isChatting, 1 );
+	// Code Modification - Modern Multiplayer: the clients only got the angles with later commands, if there were any
+	msg.WriteShort( (short)ANGLE2SHORT( viewAngles.pitch ) );
+	msg.WriteShort( (short)ANGLE2SHORT( viewAngles.yaw ) );
+	// End of Code Modification - Modern Multiplayer
 }
 
 /*
@@ -8225,6 +8268,14 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	weaponGone = msg.ReadBits( 1 ) != 0;
 	isLagged = msg.ReadBits( 1 ) != 0;
 	isChatting = msg.ReadBits( 1 ) != 0;
+	// Code Modification - Modern Multiplayer
+	const float snapshotPitch = idMath::AngleNormalize180( SHORT2ANGLE( msg.ReadShort() ) );
+	const float snapshotYaw = idMath::AngleNormalize180( SHORT2ANGLE( msg.ReadShort() ) );
+	if ( entityNumber != gameLocal.localClientNum ) {
+		viewAngles.Set( snapshotPitch, snapshotYaw, viewAngles.roll );
+		AddNetPlace( true );
+	}
+	// End of Code Modification - Modern Multiplayer
 
 	// no msg reading below this
 

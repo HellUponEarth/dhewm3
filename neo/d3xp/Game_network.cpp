@@ -888,6 +888,12 @@ void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &m
 			// End of Code Modification - Network Hardening
 			break;
 		}
+		// Code Modification - Modern Multiplayer
+		case GAME_RELIABLE_MESSAGE_VIEWDELAY: {
+			idNetRewind::ReadViewDelay( clientNum, msg );
+			break;
+		}
+		// End of Code Modification - Modern Multiplayer
 		default: {
 			Warning( "Unknown client->server reliable message: %d", id );
 			break;
@@ -1630,6 +1636,7 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 
 	// show any debug info for this frame
 	if ( isNewFrame ) {
+		netView.Think();	// Code Modification - Modern Multiplayer
 		RunDebugInfo();
 		D_DrawDebugLines();
 	}
