@@ -4861,6 +4861,8 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `Q4VIEW_DEFER_COMMAND_SUBMIT = 1` more views follow before the frame's commands go out
 - constant `Q4VIEW_PORTAL_SKY = 2` this view is the portal sky seen through SS_PORTAL_SKY surfaces
 - constant `Q4VIEW_PRIMARY_VIEW = 4` the player's main view
+- constant `const float WALL_THROAT` how narrow a hole is at its narrowest, a part of its radius
+- constant `const float WALL_THROAT_DEPTH` and where that is, a part of its depth
 - constant `const int MAX_GLOBAL_SHADER_PARMS` shader parms
 - constant `const int MAX_RENDERENTITY_GUI` guis
 - constant `const int ONLY_IN_MIRRORS` for allowSurfaceInViewID and allowLightInViewID. No view shows the entity or light directly, only mirrors and reflective glass do: somebody in the reflection who isn't in the room.
@@ -5549,8 +5551,8 @@ Made by tools/api/api.py, see [README](README.md).
 - function `float Mix( const float a, const float b, const float f )`
 - function `float PolyArea( const holePoly_t &p )`
 - function `int FindSurfaces( idRenderWorldLocal *world, const idWallShape &shape, const int *areas, int numAreas, std::vector<holeSurface_t> &surfaces )` What a box around a change of a wall touches.
-- function `srfTriangles_t *CopyTris( const srfTriangles_t *from, const std::vector<bool> &gone, const std::vector<holePoly_t> &pieces, const std::vector<int> &pieceTris, const std::vector<bool> &fans )` The surface with some of its triangles exchanged for pieces. The rest was worked out when the level was loaded and is still right, so it is copied: a hole costs the same in a large room as in a small one, and the light on the wall doesn't change. A surface that loses everything keeps one empty triangle, because the numbers of the other surfaces must stay.
 - function `srfTriangles_t *CutSurface( const idWallShape &shape, const holeSurface_t &from, const srfTriangles_t *tri )` Returns NULL if nothing of it was hit.
+- function `srfTriangles_t *ReplaceTris( const srfTriangles_t *from, const std::vector<bool> &gone, const std::vector<holePoly_t> &pieces, const std::vector<int> &pieceTris, const std::vector<bool> &fans )` The surface with some of its triangles exchanged for pieces. The rest was worked out when the level was loaded and is still right, so it is copied: a hole costs the same in a large room as in a small one, and the light on the wall doesn't change. A surface that loses everything keeps one empty triangle, because the numbers of the other surfaces must stay.
 - function `static int RelightThrough( idRenderWorldLocal *world, const idVec3 &middle, int front, int back )` The lights of a level only reach the areas that they were seen to shine into when it was loaded. All others go by their size, so they are behind the wall already. Returns how many had to be looked at again.
 - function `void FreeInteractionsOf( idRenderEntityLocal *def, const srfTriangles_t *tri )` Lists of lit triangles that were made from a surface which is no longer drawn
 - function `void R_CutPendingWallHoles( void )` those of idRenderWorldLocal::CutWallHole(), once per frame
@@ -5572,7 +5574,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int holeSurface_t::surface`
 - member `std::vector<holePoly_t> holeSurface_t::polys`
 - member `std::vector<int> holeSurface_t::tris`
-- class `class idBendShape : idWallShape`
+- class `class idBendShape : idWallShape` A dent: a grid of moves that is laid over a rectangle of the wall.
 - method `idVec3 idBendShape::MoveAt( const float x, const float y, idVec3 &alongX, idVec3 &alongY ) const` A smooth curve through the points (Catmull, Rom, 1974), and how it changes from place to place: straight lines between them would show in every reflection.
 - method `idVec3 idBendShape::Point( const int x, const int y ) const` The shape as it is laid on
 - method `virtual bool idBendShape::Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) const` Squares, whose corners can follow the bend.
@@ -5595,8 +5597,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3[2] idHolePoints::axis`
 - member `std::vector<idVec3> idHolePoints::list`
 - member `std::vector<int>[24][24] idHolePoints::squares`
-- constant `idHolePoints::SQUARES = 24`
-- class `class idHoleShape : idWallShape`
+- constant `static const int idHolePoints::SQUARES`
+- class `class idHoleShape : idWallShape` A hole: outlines from the front of the wall to the back, and the inside between them.
 - method `srfTriangles_t *idHoleShape::Lining( int firstRing, int lastRing ) const` The inside between two of the outlines.
 - method `virtual bool idHoleShape::Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) const` First a square around the hole is cut out, which keeps the many small pieces near the hole and the rest of a wall in a few large ones. Then every side of the outline is one wedge between the middle and two corners of the outline. Returns false, and adds nothing, if the hole passes beside it: the pieces round an earlier hole would multiply otherwise.
 - method `virtual float idHoleShape::SizeUpTo( const int axis, const float z ) const`
@@ -5623,7 +5625,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idWallHoles::Exchange( idRenderEntityLocal *def, int surface, srfTriangles_t *with )`
 - method `void idWallHoles::KeepOriginal( idRenderModelStatic *model, int surface )` A restarted level is not read again, it goes on with the models it has.
 - method `void idWallHoles::Restore( idRenderWorldLocal *world )` Gives the level back its walls. The entities of the world must be gone.
-- class `class idWallShape` The part of a wall that changes, a box with dir as its depth
+- class `class idWallShape` The part of a wall that changes, a box with dir as its depth.
 - method `bool idWallShape::ClipToBox( const holePoly_t &poly, std::vector<holePoly_t> &out, holePoly_t &inside ) const` Returns false, and adds nothing, if the polygon lies outside.
 - method `bool idWallShape::IsSmall( const holePoly_t &poly, const float limit ) const` Pieces that an earlier shot left are not split again unless they have to be. Otherwise every shot at the same place would double their number.
 - method `bool idWallShape::Touches( const idVec3[3] tri ) const` Whether a triangle reaches into the box. It may say yes to one that only comes close.

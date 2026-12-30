@@ -1133,6 +1133,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float goreLevel_t::boost` how much a shotgun or an explosion tears on top of its damage
 - member `float goreLevel_t::bullet` size of a hole a bullet makes
 - member `float goreLevel_t::dangle` how often flesh or a jaw stays hanging
+- member `float goreLevel_t::dent` how deep a shot or an explosion presses in a metal wall
 - member `float goreLevel_t::exit` how much wider it is on the way out
 - member `float goreLevel_t::gutsOnKill` chance that a killing shot into the body brings the guts out, without a tear
 - member `float goreLevel_t::hole` size of what a shotgun or an explosion tears out
@@ -2027,7 +2028,6 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/game_shared/Tear.cpp (ours)
 
 - function `static bool IsBlade( const idDict &damageDef )` The chainsaw, or whatever weapon has "tear_cut" "1" in its damage def
-- function `static bool IsShotgun( const idDict &damageDef )` Every damage def knows its own name. All shotguns of the game and Resurrection of Evil have it there.
 - function `static float BulletSize( float damage )` 9 to 20 damage: about as wide as a thumb
 - function `static float HoleSize( void )` of what tears flesh out
 - function `static int Parts( int num )` of a body that is blown apart
@@ -2086,6 +2086,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static bool idTearManager::CanTear( idAnimatedEntity *ent )`
 - method `static bool idTearManager::GoesThrough( const idDict &damageDef )` where a shot into the skin at start leaves the body again, world space. The hole ( ProcessBullets, GoThrough ) and the blood both ask here, so they are in the same place. Only bullets and pellets do, the others stop in the body: ask GoesThrough first.
 - method `static bool idTearManager::IsLiving( const idAnimatedEntity *ent )` A separate head lives as long as its body
+- method `static bool idTearManager::IsShotgun( const idDict &damageDef )` Every damage def knows its own name. All shotguns of the game and Resurrection of Evil have it there.
 - method `static bool idTearManager::JointFrame( idAnimatedEntity *ent, int joint, idVec3 &origin, idMat3 &axis )`
 - method `static bool idTearManager::MayCut( idAnimatedEntity *ent, byte *canCut )`
 - method `static bool idTearManager::MaySplit( idAnimatedEntity *ent )` Bones that lead to at least one body of the ragdoll can break. Ribs, fingers and helper joints can't: a part without a body of its own would have nothing to fall down with.
@@ -2408,17 +2409,15 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool Flat( const wallHole_t &hole, float depth, bool wall )` Is the wall there everywhere behind a dent, or nowhere in front of it?
 - function `static bool InWall( const idVec3 &p )` Inside of the solid part of the level, or outside of the level.
 - function `static bool IsMetal( const idMaterial *material )` Hardly any wall of the levels says what it is made of. Those of the base are metal, so what isn't is told by its name.
-- function `static bool IsShotgun( const char *damageDefName )`
 - function `static bool NameHas( const idMaterial *material, const char *const *words, int num )`
+- function `static const idDict *BulletDef( const idProjectile *projectile, const char *damageDefName )` The damage def of a shot from a gun, NULL = not a gun, or an explosion does the work.
 - function `static const idMaterial *LiningOf( const idMaterial *material, bool metal, bool behind )` What the inside looks like. Rock goes on as it is, but behind the paint of a wall there is concrete, or bare metal.
 - function `static float BlastForce( const idDict &damageDef )` 0 = too weak, like the fireball of an imp.
 - function `static float BlastRadius( const idDict &damageDef )` Of the hole
 - function `static float BulletBend( const idProjectile *projectile, const char *damageDefName )` How deep it presses metal in, 0 = not at all
-- function `static float BulletForce( const idProjectile *projectile, const char *damageDefName )` The damage of a shot from a gun, 0 = not a gun, or an explosion does the work.
 - function `static float BulletRadius( const idProjectile *projectile, const char *damageDefName )` 0 = this one leaves a normal bullet mark.
-- function `static float GoreScale( void )` How much of its full size a dent has
 - function `static float Thickness( const idVec3 &point, const idVec3 &dir, bool &room )` Of the wall at this point. room = there is space behind it that somebody can look into.
-- function `static int GoreLevel( void )`
+- function `static int WallGore( void )` The gore level as far as walls are concerned, 0 = they stay as they are.
 - function `static void BendPlate( int index )` Presses something round into a square plate that is held at its edges, and lets go of it. What stays is the dent.
 - function `static void BendPlates( void *data, int begin, int end )`
 - function `static void MakeDents( void )`
@@ -2432,7 +2431,6 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const float MIN_BEND_SIZE`
 - constant `const float MIN_RADIUS`
 - constant `const float MIN_ROOM` less space than that behind a wall is only a gap in it
-- constant `const float THROAT` how narrow a hole is at its narrowest, as the renderer cuts it
 - constant `const int GORE_16X`
 - constant `const int GORE_8X` g_gore
 - constant `const int MAX_CROWD` holes that touch a new one
