@@ -1,6 +1,6 @@
 # Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The walls of the eighth batch: a slotted trim beside a cable channel, corrugated sheet, Mars City's hangar wall, ribbed and
+"""The walls of the eighth batch: a slotted trim beside a cable channel, corrugated sheet, Mars City's hangar post, slotted and
 ribbed plates, a perforated strip, a riveted post and two outside walls. Drawn like base7.py, x to the right and y down."""
 import math, random
 from base import *
