@@ -6311,6 +6311,20 @@ bool idPhysics_AF::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	}
 	// End of Code Modification - Jolt Ragdolls
 
+	// Code Modification - Game Steps: much of what follows works per step (friction, muscles, contacts) and every figure is
+	// tuned for 60 of them, so it goes on in 60 Hz tics
+	if ( !gameLocal.newTic60 ) {
+		return false;
+	}
+	if ( gameLocal.ticScale != 1.0f ) {
+		timeStep *= gameLocal.Tic60Seconds() / MS2SEC( timeStepMSec );
+		current.lastTimeStep = timeStep;
+		for ( int j = 0; j < bodies.Num(); j++ ) {
+			bodies[j]->current->externalForce *= gameLocal.ticScale;	// was added up in every step
+		}
+	}
+	// End of Code Modification - Game Steps
+
 	// move the af velocity into the frame of a pusher
 	AddPushVelocity( -current.pushVelocity );
 

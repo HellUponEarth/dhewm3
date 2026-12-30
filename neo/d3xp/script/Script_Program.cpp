@@ -134,6 +134,7 @@ void function_t::Clear( void ) {
 	type			= NULL;
 	firstStatement	= 0;
 	numStatements	= 0;
+	everyStep		= false;	// Code Modification - Game Steps
 	parmTotal		= 0;
 	locals			= 0;
 	filenum			= 0;
@@ -1601,6 +1602,7 @@ function_t &idProgram::AllocFunction( idVarDef *def ) {
 	func.type			= def->TypeDef();
 	func.firstStatement	= 0;
 	func.numStatements	= 0;
+	func.everyStep		= false;	// Code Modification - Game Steps
 	func.parmTotal		= 0;
 	func.locals			= 0;
 	func.filenum		= filenum;

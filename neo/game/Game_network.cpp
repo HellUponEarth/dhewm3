@@ -1010,6 +1010,7 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 
 	// update the game time
 	framenum = gameFrame;
+	UpdateTic60();	// Code Modification - Game Steps
 	time = gameTime;
 	previousTime = time - msec;
 
@@ -1556,6 +1557,7 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 
 	// update the game time
 	framenum++;
+	UpdateTic60();	// Code Modification - Game Steps
 	previousTime = time;
 	time += msec;
 

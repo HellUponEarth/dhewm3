@@ -1074,6 +1074,9 @@ void idGoreManager::Think( void ) {
 		pools.Clear();
 		return;
 	}
+	if ( !gameLocal.newTic60 ) {
+		return;
+	}
 	if ( !gameLocal.isNewFrame ) {
 		return;	// client prediction re-runs: effects advance once per real frame
 	}

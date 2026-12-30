@@ -84,6 +84,7 @@ public:
 	const idTypeDef		*type;
 	int					firstStatement;
 	int					numStatements;
+	bool				everyStep;		// Code Modification - Game Steps: knows how long a frame is, see idThread::Event_Execute
 	int					parmTotal;
 	int					locals;				// total ints of parms + locals
 	int					filenum;			// source file defined in

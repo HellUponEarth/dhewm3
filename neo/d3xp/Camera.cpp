@@ -481,7 +481,7 @@ void idCameraAnim::Think( void ) {
 
 		if ( frameRate == USERCMD_HZ ) {
 			frameTime	= gameLocal.time - starttime;
-			frame		= frameTime / gameLocal.msecPrecise;
+			frame		= frameTime * gameLocal.ticScale / gameLocal.msecPrecise;	// Code Modification - Game Steps: ticScale
 		} else {
 			frameTime	= ( gameLocal.time - starttime ) * frameRate;
 			frame		= frameTime / 1000;
@@ -537,6 +537,13 @@ void idCameraAnim::GetViewParms( renderView_t *view ) {
 		frameTime	= gameLocal.time - starttime;
 		frame		= frameTime / gameLocal.msecPrecise;
 		lerp		= 0.0f;
+		// Code Modification - Game Steps: between two frames of the camera
+		if ( gameLocal.ticScale != 1.0f ) {
+			const float frames = idMath::Rint( frameTime / gameLocal.msecPrecise ) * gameLocal.ticScale;
+			frame	= (int)frames;
+			lerp	= frames - frame;
+		}
+		// End of Code Modification - Game Steps
 	} else {
 		frameTime	= ( gameLocal.time - starttime ) * frameRate;
 		frame		= frameTime / 1000;

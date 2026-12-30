@@ -210,6 +210,7 @@ END_CLASS
 
 idThread			*idThread::currentThread = NULL;
 int					idThread::threadIndex = 0;
+int					idThread::frameSteps = 1;	// Code Modification - Game Steps
 idList<idThread *>	idThread::threadList;
 trace_t				idThread::trace;
 
@@ -879,6 +880,17 @@ idThread::Event_Execute
 ================
 */
 void idThread::Event_Execute( void ) {
+	// Code Modification - Game Steps: scripts count their frames and wait for as little as one, "for ( i = 0; i < 60; i++ )
+	// sys.waitFrame();" is a second. So a script stays in the 60 Hz tics it was written for, those of mods as well, and all its
+	// waits are as long as ever. Only a function that asks for sys.getFrameTime() or sys.getTicsPerSecond() goes on in every step.
+	if ( !gameLocal.newTic60 ) {
+		const function_t *func = interpreter.GetCurrentFunction();
+		if ( func == NULL || !func->everyStep ) {
+			PostEventMS( &EV_Thread_Execute, 1 );	// the next step
+			return;
+		}
+	}
+	// End of Code Modification - Game Steps
 	Execute();
 }
 
@@ -1773,7 +1785,7 @@ idThread::Event_GetFrameTime
 */
 void idThread::Event_GetFrameTime( void ) {
 	// Code Modification - Entity Component System: scripts wait "one frame" with it, which is longer for a monster that decides in turns
-	idThread::ReturnFloat( MS2SEC( gameLocal.msec * idAI::ScriptFrameTics() ) );
+	idThread::ReturnFloat( MS2SEC( gameLocal.msec * ( manualControl ? frameSteps : 1 ) ) );
 	// End of Code Modification - Entity Component System
 }
 
@@ -1783,7 +1795,7 @@ idThread::Event_GetTicsPerSecond
 ================
 */
 void idThread::Event_GetTicsPerSecond( void ) {
-	idThread::ReturnFloat( USERCMD_HZ );
+	idThread::ReturnFloat( (float)gameLocal.gameHz / ( manualControl ? frameSteps : 1 ) );	// Code Modification - Game Steps: was USERCMD_HZ
 }
 
 /*

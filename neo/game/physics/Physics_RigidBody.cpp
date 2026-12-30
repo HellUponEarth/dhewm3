@@ -153,8 +153,9 @@ bool idPhysics_RigidBody::CollisionImpulse( const trace_t &collision, idVec3 &im
 	// velocity in normal direction
 	vel = velocity * collision.c.normal;
 
-	if ( vel > -STOP_SPEED ) {
-		impulseNumerator = STOP_SPEED;
+	// Code Modification - Game Steps: ticScale, because gravity adds less speed in a shorter step
+	if ( vel > -STOP_SPEED * gameLocal.ticScale ) {
+		impulseNumerator = STOP_SPEED * gameLocal.ticScale;
 	}
 	else {
 		impulseNumerator = -( 1.0f + bouncyness ) * vel;
@@ -171,8 +172,8 @@ bool idPhysics_RigidBody::CollisionImpulse( const trace_t &collision, idVec3 &im
 
 	// if no movement at all don't blow up
 	if ( collision.fraction < 0.0001f ) {
-		current.i.linearMomentum *= 0.5f;
-		current.i.angularMomentum *= 0.5f;
+		current.i.linearMomentum *= gameLocal.StepFactor( 0.5f );	// Code Modification - Game Steps: was 0.5f
+		current.i.angularMomentum *= gameLocal.StepFactor( 0.5f );
 	}
 
 	// callback to self to let the entity know about the collision
@@ -243,6 +244,9 @@ void idPhysics_RigidBody::ContactFriction( float deltaTime ) {
 
 	massCenter = current.i.position + centerOfMass * current.i.orientation;
 
+	// Code Modification - Game Steps: contactFriction is the part of the speed a contact takes in a 60 Hz tic
+	const float stepFriction = 1.0f - gameLocal.StepFactor( Max( 1.0f - contactFriction, 0.0f ) );
+
 	for ( i = 0; i < contacts.Num(); i++ ) {
 
 		r = contacts[i].point - massCenter;
@@ -258,7 +262,7 @@ void idPhysics_RigidBody::ContactFriction( float deltaTime ) {
 		// calculate friction impulse
 		normal = -( velocity - normalVelocity );
 		magnitude = normal.Normalize();
-		impulseNumerator = contactFriction * magnitude;
+		impulseNumerator = stepFriction * magnitude;	// Code Modification - Game Steps
 		impulseDenominator = inverseMass + ( ( inverseWorldInertiaTensor * r.Cross( normal ) ).Cross( r ) * normal );
 		impulse = (impulseNumerator / impulseDenominator) * normal;
 

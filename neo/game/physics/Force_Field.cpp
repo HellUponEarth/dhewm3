@@ -247,16 +247,18 @@ void idForce_Field::Evaluate( int time ) {
 				physics->SetLinearVelocity( force * magnitude, cm->GetId() );
 				if ( randomTorque != 0.0f ) {
 					angularVelocity = physics->GetAngularVelocity( cm->GetId() );
-					physics->SetAngularVelocity( 0.5f * (angularVelocity + torque * randomTorque), cm->GetId() );
+					const float keep = gameLocal.StepFactor( 0.5f );	// Code Modification - Game Steps: was half of each
+					physics->SetAngularVelocity( angularVelocity * keep + torque * ( randomTorque * ( 1.0f - keep ) ), cm->GetId() );
 				}
 				break;
 			}
 			case FORCEFIELD_APPLY_IMPULSE: {
+				const float impulse = magnitude * gameLocal.ticScale;	// Code Modification - Game Steps: magnitude is per 60 Hz tic
 				if ( randomTorque != 0.0f ) {
-					entity->ApplyImpulse( gameLocal.world, cm->GetId(), cm->GetOrigin() + torque.Cross( dir ) * randomTorque, dir * magnitude );
+					entity->ApplyImpulse( gameLocal.world, cm->GetId(), cm->GetOrigin() + torque.Cross( dir ) * randomTorque, dir * impulse );
 				}
 				else {
-					entity->ApplyImpulse( gameLocal.world, cm->GetId(), cm->GetOrigin(), force * magnitude );
+					entity->ApplyImpulse( gameLocal.world, cm->GetId(), cm->GetOrigin(), force * impulse );
 				}
 				break;
 			}

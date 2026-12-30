@@ -2224,6 +2224,14 @@ void idWeapon::UpdateScript( void ) {
 		return;
 	}
 
+	// Code Modification - Game Steps: weapons fire by counting frames (the chaingun in every 6th), and one that is ready
+	// again between two 60 Hz tics fired in the next. Both would make a weapon shoot faster at 120 steps a second.
+	if ( !gameLocal.newTic60 ) {
+		return;
+	}
+	idThread::SetFrameSteps( gameLocal.gameHz / USERCMD_HZ );
+	// End of Code Modification - Game Steps
+
 	if ( idealState.Length() ) {
 		SetState( idealState, animBlendFrames );
 	}
@@ -2236,6 +2244,8 @@ void idWeapon::UpdateScript( void ) {
 			SetState( idealState, animBlendFrames );
 		}
 	}
+
+	idThread::SetFrameSteps( 1 );	// Code Modification - Game Steps
 
 	WEAPON_RELOAD = false;
 }

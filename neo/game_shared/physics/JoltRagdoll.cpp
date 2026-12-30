@@ -556,7 +556,7 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 		creeps = bodies[i]->current->spatialVelocity.SubVec3(0).LengthSqr() < Square( CREEP_SPEED );
 	}
 	f.creepTime = creeps ? f.creepTime + timeStep : 0.0f;
-	const float keep = f.creepTime > CREEP_TIME ? 1.0f - CREEP_LOSS : 1.0f;
+	const float keep = f.creepTime > CREEP_TIME ? gameLocal.StepFactor( 1.0f - CREEP_LOSS ) : 1.0f;
 
 	for ( int i = 0; i < bodies.Num(); i++ ) {
 		idAFBody *body = bodies[i];
@@ -708,7 +708,7 @@ void idPhysics_AF::JoltFindStuck( void ) {
 		limb.stuck = ( a - b ).LengthSqr() > Square( limb.stuck ? FREED_DISTANCE : STUCK_DISTANCE );
 		any |= limb.stuck;
 	}
-	f.stuckFrames = any ? f.stuckFrames + 1 : 0;
+	f.stuckFrames = any ? f.stuckFrames + ( gameLocal.newTic60 ? 1 : 0 ) : 0;
 }
 
 /*

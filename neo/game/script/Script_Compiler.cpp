@@ -2258,6 +2258,19 @@ void idCompiler::ParseFunctionDef( idTypeDef *returnType, const char *name ) {
 	// record the number of statements in the function
 	func->numStatements = gameLocal.program.NumStatements() - func->firstStatement;
 
+	// Code Modification - Game Steps
+	for( i = 0; i < func->numStatements; i++ ) {
+		const statement_t &st = gameLocal.program.GetStatement( func->firstStatement + i );
+		if ( st.op == OP_EVENTCALL || st.op == OP_SYSCALL ) {
+			const idEventDef *ev = st.a->value.functionPtr->eventdef;
+			if ( ev == &EV_Thread_GetFrameTime || ev == &EV_Thread_GetTicsPerSecond ) {
+				func->everyStep = true;
+				break;
+			}
+		}
+	}
+	// End of Code Modification - Game Steps
+
 	scope = oldscope;
 }
 

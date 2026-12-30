@@ -419,6 +419,16 @@ typedef struct gameImportEx_s {
 	void *						(*GetEngineExtension)( const char *name, int version );
 } gameImportEx_t;
 
+// Code Modification - Game Steps: an engine extension. The library calls it while it loads a level, the engine goes
+// back to 60 when the level ends. An engine without it always runs 60 steps, so the library then has to do so too.
+#define GAME_RATE_EXTENSION			"engine.gameRate"
+const int GAME_RATE_VERSION			= 1;
+
+typedef struct {
+	void						(*SetGameHz)( int hz );	// calls of idGame::RunFrame a second: 60, 120, 180 or 240
+} gameRateService_t;
+// End of Code Modification - Game Steps
+
 // Exported by game libraries built for a non-Doom 3 game ("GetGameProfile", returns a gameProfile_t).
 // A library without it is a Doom 3 one. The engine refuses to run a library under another game's profile,
 // because the game code and the data it reads would not match.

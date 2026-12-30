@@ -109,6 +109,7 @@ idAASFileManager *			AASFileManager = NULL;
 idCollisionModelManager *	collisionModelManager = NULL;
 idJobSystem *				jobSystem = NULL; // Code Modification - Job System
 const screenColorService_t *screenColors = NULL; // Code Modification - Screen Lights
+const gameRateService_t *	gameRate = NULL; // Code Modification - Game Steps
 idCVar *					idCVar::staticVars = NULL;
 
 idCVar com_forceGenericSIMD( "com_forceGenericSIMD", "0", CVAR_BOOL|CVAR_SYSTEM, "force generic platform independent SIMD" );
@@ -126,8 +127,6 @@ idAnimManager				animationLib;
 // the rest of the engine will only reference the "game" variable, while all local aspects stay hidden
 idGameLocal					gameLocal;
 idGame *					game = &gameLocal;	// statically pointed at an idGameLocal
-
-const float idGameLocal::msecPrecise = 1000.0f/60.0f;
 
 const char *idGameLocal::sufaceTypeNames[ MAX_SURFACE_TYPES ] = {
 	"none",	"metal", "stone", "flesh", "wood", "cardboard", "liquid", "glass", "plastic",
@@ -162,6 +161,11 @@ extern "C" ID_GAME_API gameExport_t *GetGameAPI( gameImport_t *import ) {
 			screenColors = static_cast<const screenColorService_t *>( import->importEx->GetEngineExtension( SCREEN_COLOR_EXTENSION, SCREEN_COLOR_VERSION ) );
 		}
 		// End of Code Modification - Screen Lights
+		// Code Modification - Game Steps
+		if ( import->importEx ) {
+			gameRate = static_cast<const gameRateService_t *>( import->importEx->GetEngineExtension( GAME_RATE_EXTENSION, GAME_RATE_VERSION ) );
+		}
+		// End of Code Modification - Game Steps
 	}
 
 	// set interface pointers used by idLib
@@ -258,6 +262,7 @@ void idGameLocal::Clear( void ) {
 	cinematicStopTime = 0;
 	cinematicMaxSkipTime = 0;
 	framenum = 0;
+	InitStepLength( USERCMD_HZ );	// Code Modification - Game Steps
 	previousTime = 0;
 	time = 0;
 	msec = USERCMD_MSEC;
@@ -1008,6 +1013,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	previousTime	= 0;
 	time			= 0;
 	framenum		= 0;
+	UpdateTic60();	// Code Modification - Game Steps
 	sessionCommand = "";
 	nextGibTime		= 0;
 
@@ -1293,6 +1299,8 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 	gameRenderWorld = renderWorld;
 	gameSoundWorld = soundWorld;
 
+	SetGameHz( false );	// Code Modification - Game Steps
+
 	LoadMap( mapName, randseed );
 
 	InitScriptForMap();
@@ -1380,6 +1388,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 
 		return false;
 	}
+
+	SetGameHz( true );	// Code Modification - Game Steps
 
 	// load the map needed for this savegame
 	LoadMap( mapName, 0 );
@@ -1483,6 +1493,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadInt( (int &)gameType );
 
 	savegame.ReadInt( framenum );
+	UpdateTic60();	// Code Modification - Game Steps
 	savegame.ReadInt( previousTime );
 	savegame.ReadInt( time );
 
@@ -2334,7 +2345,7 @@ void idGameLocal::SortActiveEntityList( void ) {
 //   with audio in cutscenes (those only worked right at 62.5fps with exactly 16ms frames,
 //   but now even without vsync we're enforcing 16.666ms frames for proper 60fps)
 static int CalcMSec( long long framenum ) {
-	long long divisor = 100LL * USERCMD_HZ;
+	long long divisor = 100LL * gameLocal.gameHz;	// Code Modification - Game Steps: was USERCMD_HZ
 	return int( (framenum * 100000LL) / divisor - ((framenum-1) * 100000LL) / divisor );
 }
 
@@ -2373,6 +2384,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 	} else do {
 		// update the game time
 		framenum++;
+		UpdateTic60();	// Code Modification - Game Steps
 		previousTime = time;
 		msec = CalcMSec( framenum ); // dezo2/DG: recalculate each frame, see comment at CalcMSec()
 		time += msec;
@@ -3685,7 +3697,7 @@ idGameLocal::AlertAI
 void idGameLocal::AlertAI( idEntity *ent ) {
 	if ( ent && ent->IsType( idActor::Type ) ) {
 		// alert them for the next frame
-		lastAIAlertTime = time + msecPrecise;
+		lastAIAlertTime = time + msecPrecise / ticScale;	// Code Modification - Game Steps: monsters listen 60 times a second
 		lastAIAlertEntity = static_cast<idActor *>( ent );
 	}
 }

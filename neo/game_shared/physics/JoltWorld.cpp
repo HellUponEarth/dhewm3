@@ -573,7 +573,7 @@ void idJoltWorld::RunFrame( void ) {
 	for ( int i = 0; i < figures.Num(); i++ ) {
 		figures[i]->JoltAfterStep();
 	}
-	if ( g_physicsJoltStats.GetBool() && ( gameLocal.framenum % 60 ) == 0 ) {
+	if ( g_physicsJoltStats.GetBool() && ( gameLocal.framenum % gameLocal.gameHz ) == 0 ) {
 		PrintStats();
 	}
 }

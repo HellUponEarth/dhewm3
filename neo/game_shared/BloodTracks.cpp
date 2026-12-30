@@ -557,12 +557,12 @@ bool idBloodTracks::Walk( walker_t &walker ) {
 ====================
 idBloodTracks::FindWalkers
 
-	Who came to blood. Looks at a quarter of them per frame: nobody crosses a pool in less.
+	Who came to blood. Looks at a quarter of them per 60 Hz tic: nobody crosses a pool in less.
 ====================
 */
 void idBloodTracks::FindWalkers( void ) {
 	for ( idEntity *ent = gameLocal.activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
-		if ( ( ( ent->entityNumber + gameLocal.framenum ) & 3 ) != 0 || !ent->IsType( idActor::Type ) || ent->health <= 0 || ent->IsHidden() ) {
+		if ( ( ( ent->entityNumber + gameLocal.framenum60 ) & 3 ) != 0 || !ent->IsType( idActor::Type ) || ent->health <= 0 || ent->IsHidden() ) {
 			continue;
 		}
 		if ( g_bloodTracks.GetInteger() < 2 && !ent->IsType( idPlayer::Type ) ) {

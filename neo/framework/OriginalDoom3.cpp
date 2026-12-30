@@ -90,6 +90,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_healthRegen", "0" },
 	{ "g_unlimitedAmmo", "0" },
 	{ "g_physicsJolt", "0" },
+	{ "g_gameHz", "60" },	// everything takes the same time at 120, but fights don't come out the same to the last digit
 	{ "g_hitmarker", "0" },
 	// failing lamps change what the player can see, flinching monsters where they get hit
 	{ "g_lampFailures", "0" },

@@ -1824,7 +1824,7 @@ void idAFEntity_Vehicle::RunWheels( idAFBody * const wheels[], const jointHandle
 	}
 
 	// spawn dust particle effects
-	if ( force != 0.0f && !( gameLocal.framenum & 7 ) ) {
+	if ( force != 0.0f && gameLocal.newTic60 && !( gameLocal.framenum60 & 7 ) ) {	// Code Modification - Game Steps: 60 Hz tics
 		int numContacts;
 		idAFConstraint_Contact *contacts[2];
 		for ( i = 0; i < numWheels; i++ ) {
@@ -2695,7 +2695,9 @@ void idAFEntity_SteamPipe::Think( void ) {
 		steamDir.x = gameLocal.random.CRandomFloat() * steamForce;
 		steamDir.y = gameLocal.random.CRandomFloat() * steamForce;
 		steamDir.z = steamUpForce;
-		force.SetForce( steamDir );
+		if ( gameLocal.newTic60 ) {		// Code Modification - Game Steps: a new way more often would shake it less
+			force.SetForce( steamDir );
+		}
 		force.Evaluate( gameLocal.time );
 	}
 

@@ -90,7 +90,12 @@ extern int			time_frontend;			// renderer frontend time
 extern int			time_backend;			// renderer backend time
 
 extern int			com_frameTime;			// time for the current frame in milliseconds
-extern volatile int	com_ticNumber;			// 60 hz tics, incremented by async function
+extern volatile int	com_ticNumber;			// com_gameHz tics
+// Code Modification - Game Steps
+extern int			com_gameHz;				// steps a second of the loaded level: USERCMD_HZ, or what the game library asked for
+void				Com_SetGameHz( int hz );
+int					Com_GameTics( int tics60 );	// a number of 60 hz tics, in tics of com_gameHz
+// End of Code Modification - Game Steps
 extern int			com_editors;			// current active editor(s)
 extern bool			com_editorActive;		// true if an editor has focus
 

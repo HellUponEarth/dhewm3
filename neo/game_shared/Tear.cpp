@@ -1192,6 +1192,9 @@ idTearManager::Think
 ====================
 */
 void idTearManager::Think( void ) {
+	if ( !gameLocal.newTic60 ) {
+		return;
+	}
 	if ( bodies.Num() > 0 || strokeFrames > 0 ) {
 		ThinkBlades();
 	}

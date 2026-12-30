@@ -89,7 +89,6 @@ const idVec3 DEFAULT_GRAVITY_VEC3( 0, 0, -DEFAULT_GRAVITY );
 
 const int	CINEMATIC_SKIP_DELAY	= SEC2MS( 2.0f );
 
-const float USERCMD_MSEC_PRECISE = 1000.0f/60.0f;
 
 #ifdef GAME_DLL
 
@@ -108,6 +107,7 @@ idAASFileManager *			AASFileManager = NULL;
 idCollisionModelManager *	collisionModelManager = NULL;
 idJobSystem *				jobSystem = NULL; // Code Modification - Job System
 const screenColorService_t *screenColors = NULL; // Code Modification - Screen Lights
+const gameRateService_t *	gameRate = NULL; // Code Modification - Game Steps
 idCVar *					idCVar::staticVars = NULL;
 
 idCVar com_forceGenericSIMD( "com_forceGenericSIMD", "0", CVAR_BOOL|CVAR_SYSTEM, "force generic platform independent SIMD" );
@@ -195,6 +195,11 @@ extern "C" ID_GAME_API gameExport_t *GetGameAPI( gameImport_t *import ) {
 			screenColors = static_cast<const screenColorService_t *>( import->importEx->GetEngineExtension( SCREEN_COLOR_EXTENSION, SCREEN_COLOR_VERSION ) );
 		}
 		// End of Code Modification - Screen Lights
+		// Code Modification - Game Steps
+		if ( import->importEx ) {
+			gameRate = static_cast<const gameRateService_t *>( import->importEx->GetEngineExtension( GAME_RATE_EXTENSION, GAME_RATE_VERSION ) );
+		}
+		// End of Code Modification - Game Steps
 	}
 
 	// set interface pointers used by idLib
@@ -291,6 +296,7 @@ void idGameLocal::Clear( void ) {
 	cinematicStopTime = 0;
 	cinematicMaxSkipTime = 0;
 	framenum = 0;
+	InitStepLength( USERCMD_HZ );	// Code Modification - Game Steps: before ResetSlowTimeVars
 	previousTime = 0;
 	time = 0;
 	vacuumAreaNum = 0;
@@ -675,7 +681,7 @@ void idGameLocal::SaveGame( idFile *f ) {
 	savegame.WriteInt( time );
 
 #ifdef _D3XP
-	savegame.WriteInt( msec );
+	savegame.WriteInt( (int)( msecPrecise / ticScale + 0.01f ) );	// Code Modification - Game Steps: savegames hold 60 Hz tics
 #endif
 
 	savegame.WriteInt( vacuumAreaNum );
@@ -696,11 +702,11 @@ void idGameLocal::SaveGame( idFile *f ) {
 	portalSkyEnt.Save( &savegame );
 	savegame.WriteBool( portalSkyActive );
 
-	fast.Save( &savegame );
-	slow.Save( &savegame );
+	fast.Save( &savegame, ticScale );
+	slow.Save( &savegame, ticScale );
 
 	savegame.WriteInt( slowmoState );
-	savegame.WriteFloat( slowmoMsec );
+	savegame.WriteFloat( slowmoMsec / ticScale );	// Code Modification - Game Steps
 	savegame.WriteBool( quickSlowmoReset );
 #endif
 
@@ -1087,6 +1093,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	previousTime	= 0;
 	time			= 0;
 	framenum		= 0;
+	UpdateTic60();	// Code Modification - Game Steps
 	sessionCommand = "";
 	nextGibTime		= 0;
 
@@ -1407,6 +1414,8 @@ void idGameLocal::InitFromNewMap(const char* mapName, idRenderWorld* renderWorld
 	gameRenderWorld = renderWorld;
 	gameSoundWorld = soundWorld;
 
+	SetGameHz( false );	// Code Modification - Game Steps
+
 	LoadMap( mapName, randseed );
 
 	InitScriptForMap();
@@ -1494,6 +1503,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 
 		return false;
 	}
+
+	SetGameHz( true );	// Code Modification - Game Steps
 
 	// load the map needed for this savegame
 	LoadMap( mapName, 0 );
@@ -1597,6 +1608,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadInt( (int &)gameType );
 
 	savegame.ReadInt( framenum );
+	UpdateTic60();	// Code Modification - Game Steps
 	savegame.ReadInt( previousTime );
 	savegame.ReadInt( time );
 
@@ -1622,14 +1634,15 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	portalSkyEnt.Restore( &savegame );
 	savegame.ReadBool( portalSkyActive );
 
-	fast.Restore( &savegame );
-	slow.Restore( &savegame );
+	fast.Restore( &savegame, ticScale );
+	slow.Restore( &savegame, ticScale );
 
 	int blah;
 	savegame.ReadInt( blah );
 	slowmoState = (slowmoState_t)blah;
 
 	savegame.ReadFloat( slowmoMsec );
+	slowmoMsec *= ticScale;	// Code Modification - Game Steps
 	savegame.ReadBool( quickSlowmoReset );
 
 	if ( slowmoState == SLOWMO_STATE_OFF ) {
@@ -1638,7 +1651,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		}
 		// DG: not saving/restoring msecPrecise to avoid breaking savegames
 		//     if slowmo is off, this is the value msec(Precise) should have
-		msecPrecise = USERCMD_MSEC_PRECISE;
+		msecPrecise = stepMsec;
 	}
 	else {
 		if ( gameSoundWorld ) {
@@ -1646,10 +1659,10 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		}
 		// DG: msec(Precise) should be set frequently anyway, so using the approximate msec
 		//     in the slowmo-case should be good enough (I know, famous last words etc)
-		msecPrecise = msec;
+		msecPrecise = slow.msecPrecise;	// Code Modification - Game Steps: was msec
 	}
 	if ( gameSoundWorld ) {
-		gameSoundWorld->SetSlowmoSpeed( slowmoMsec / USERCMD_MSEC_PRECISE ); // DG: slowmoMsec now is precise
+		gameSoundWorld->SetSlowmoSpeed( slowmoMsec / stepMsec ); // DG: slowmoMsec now is precise
 	}
 #endif
 
@@ -2555,7 +2568,7 @@ void idGameLocal::RunTimeGroup2( int msec_fast ) { // dezo2/DG: added argument f
 //   with audio in cutscenes (those only worked right at 62.5fps with exactly 16ms frames,
 //   but now even without vsync we're enforcing 16.666ms frames for proper 60fps)
 static int CalcMSec( long long framenum ) {
-	long long divisor = 100LL * USERCMD_HZ;
+	long long divisor = 100LL * gameLocal.gameHz;	// Code Modification - Game Steps: was USERCMD_HZ
 	return int( (framenum * 100000LL) / divisor - ((framenum-1) * 100000LL) / divisor );
 }
 
@@ -2602,14 +2615,22 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 	} else do {
 		// update the game time
 		framenum++;
+		UpdateTic60();	// Code Modification - Game Steps
 		previousTime = time;
 
 		// dezo2/DG: recalculate each frame, see comment at CalcMSec()
 		int msec_fast = CalcMSec( framenum );
 		if ( slowmoState == SLOWMO_STATE_OFF ) {
 			msec = msec_fast;
-			msecPrecise = USERCMD_MSEC_PRECISE;
+			msecPrecise = stepMsec;
 		}
+		// Code Modification - Game Steps: whole milliseconds of a 60 Hz tic, rounding every step would slow the world down more
+		else {
+			const int stepsPerTic = gameHz / USERCMD_HZ;
+			const int ticMsec = (int)( slowmoMsec / ticScale );
+			msec = newTic60 ? ticMsec - ( stepsPerTic - 1 ) * ( ticMsec / stepsPerTic ) : ticMsec / stepsPerTic;
+		}
+		// End of Code Modification - Game Steps
 
 		time += msec;
 		realClientTime = time;
@@ -3967,7 +3988,7 @@ idGameLocal::AlertAI
 void idGameLocal::AlertAI( idEntity *ent ) {
 	if ( ent && ent->IsType( idActor::Type ) ) {
 		// alert them for the next frame
-		lastAIAlertTime = time + msec;
+		lastAIAlertTime = time + msec / ticScale;	// Code Modification - Game Steps: monsters listen 60 times a second
 		lastAIAlertEntity = static_cast<idActor *>( ent );
 	}
 }
@@ -4984,7 +5005,7 @@ void idGameLocal::ComputeSlowMsec() {
 
 		// stop the state
 		slowmoState = SLOWMO_STATE_OFF;
-		slowmoMsec = USERCMD_MSEC_PRECISE; // DG: slowmoMsec now is precise
+		slowmoMsec = stepMsec; // DG: slowmoMsec now is precise
 	}
 
 	// check the player state
@@ -5005,7 +5026,7 @@ void idGameLocal::ComputeSlowMsec() {
 		slowmoMsec = msecPrecise;
 		if ( gameSoundWorld ) {
 			gameSoundWorld->SetSlowmo( true );
-			gameSoundWorld->SetSlowmoSpeed( slowmoMsec / USERCMD_MSEC_PRECISE ); // DG: slowmoMsec now is precise
+			gameSoundWorld->SetSlowmoSpeed( slowmoMsec / stepMsec ); // DG: slowmoMsec now is precise
 		}
 	}
 	else if ( !powerupOn && slowmoState == SLOWMO_STATE_ON ) {
@@ -5018,40 +5039,44 @@ void idGameLocal::ComputeSlowMsec() {
 	}
 
 	// DG: for more precision in slowmo timing
-	static const float quarterFrameTime = USERCMD_MSEC_PRECISE * 0.25;
+	const float quarterFrameTime = stepMsec * 0.25f;
+	// Code Modification - Game Steps
+	const float stepRate = 1.0f - StepFactor( 1.0f - g_slowmoStepRate.GetFloat() );
+	const float closeEnough = g_slowmoStepRate.GetFloat() * ticScale;
+	// End of Code Modification - Game Steps
 
 	// do any necessary ramping
 	if ( slowmoState == SLOWMO_STATE_RAMPUP ) {
 		delta = quarterFrameTime - slowmoMsec; // DG: slowmoMsec now is precise
 
-		if ( fabs( delta ) < g_slowmoStepRate.GetFloat() ) {
+		if ( fabs( delta ) < closeEnough ) {
 			slowmoMsec = quarterFrameTime; // DG: slowmoMsec now is precise
 			slowmoState = SLOWMO_STATE_ON;
 		}
 		else {
-			slowmoMsec += delta * g_slowmoStepRate.GetFloat();
+			slowmoMsec += delta * stepRate;
 		}
 
 		if ( gameSoundWorld ) {
-			gameSoundWorld->SetSlowmoSpeed( slowmoMsec / USERCMD_MSEC_PRECISE ); // DG: slowmoMsec now is precise
+			gameSoundWorld->SetSlowmoSpeed( slowmoMsec / stepMsec ); // DG: slowmoMsec now is precise
 		}
 	}
 	else if ( slowmoState == SLOWMO_STATE_RAMPDOWN ) {
-		delta = USERCMD_MSEC_PRECISE - slowmoMsec; // DG: slowmoMsec now is precise
+		delta = stepMsec - slowmoMsec; // DG: slowmoMsec now is precise
 
-		if ( fabs( delta ) < g_slowmoStepRate.GetFloat() ) {
-			slowmoMsec = USERCMD_MSEC_PRECISE; // DG: slowmoMsec now is precise
+		if ( fabs( delta ) < closeEnough ) {
+			slowmoMsec = stepMsec; // DG: slowmoMsec now is precise
 			slowmoState = SLOWMO_STATE_OFF;
 			if ( gameSoundWorld ) {
 				gameSoundWorld->SetSlowmo( false );
 			}
 		}
 		else {
-			slowmoMsec += delta * g_slowmoStepRate.GetFloat();
+			slowmoMsec += delta * stepRate;
 		}
 
 		if ( gameSoundWorld ) {
-			gameSoundWorld->SetSlowmoSpeed( slowmoMsec / USERCMD_MSEC_PRECISE ); // DG: slowmoMsec now is precise
+			gameSoundWorld->SetSlowmoSpeed( slowmoMsec / stepMsec ); // DG: slowmoMsec now is precise
 		}
 	}
 }
@@ -5062,22 +5087,22 @@ idGameLocal::ResetSlowTimeVars
 ============
 */
 void idGameLocal::ResetSlowTimeVars() {
-	msec				= USERCMD_MSEC;
-	msecPrecise			= USERCMD_MSEC_PRECISE;
-	slowmoMsec			= USERCMD_MSEC_PRECISE; // DG: slowmoMsec now is precise
+	msec				= (int)stepMsec;
+	msecPrecise			= stepMsec;
+	slowmoMsec			= stepMsec; // DG: slowmoMsec now is precise
 	slowmoState			= SLOWMO_STATE_OFF;
 
 	fast.framenum		= 0;
 	fast.previousTime	= 0;
 	fast.time			= 0;
-	fast.msec			= USERCMD_MSEC;
-	fast.msecPrecise	= USERCMD_MSEC_PRECISE;
+	fast.msec			= (int)stepMsec;
+	fast.msecPrecise	= stepMsec;
 
 	slow.framenum		= 0;
 	slow.previousTime	= 0;
 	slow.time			= 0;
-	slow.msec			= USERCMD_MSEC;
-	fast.msecPrecise	= USERCMD_MSEC_PRECISE;
+	slow.msec			= (int)stepMsec;
+	slow.msecPrecise	= stepMsec;	// Code Modification - Game Steps: was fast a second time
 }
 
 /*
