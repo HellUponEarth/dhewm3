@@ -1471,20 +1471,28 @@ void idCoop::ClientBegin( int clientNum ) {
 	}
 	networkSystem->ServerSendReliableMessage( clientNum, msg );
 
+	// the clearances for doors belong to the level, so no inventory brings them along
+	idPlayer *begun = GetPlayer( clientNum );
+	for ( int i = 0; begun && i < gameLocal.numClients; i++ ) {
+		const idPlayer *other = GetPlayer( i );
+		for ( int j = 0; other && other != begun && j < other->inventory.pdaSecurity.Num(); j++ ) {
+			begun->inventory.pdaSecurity.AddUnique( other->inventory.pdaSecurity[ j ] );
+		}
+	}
+
 	SendInventory( clientNum );
 	// a level can give the first PDA while the player spawns, which opens it. Their computer never heard of that.
-	if ( GetPlayer( clientNum ) ) {
-		GetPlayer( clientNum )->objectiveSystemOpen = false;
+	if ( begun ) {
+		begun->objectiveSystemOpen = false;
 	}
 	// objectives are not in the inventory that comes from the last level
-	const idPlayer *joined = GetPlayer( clientNum );
-	for ( int i = 0; joined && !joined->inventory.objectiveNames.Num() && i < gameLocal.numClients; i++ ) {
+	for ( int i = 0; begun && !begun->inventory.objectiveNames.Num() && i < gameLocal.numClients; i++ ) {
 		const idPlayer *other = GetPlayer( i );
-		if ( other && other != joined && other->inventory.objectiveNames.Num() ) {
+		if ( other && other != begun && other->inventory.objectiveNames.Num() ) {
 			for ( int j = 0; j < other->inventory.objectiveNames.Num(); j++ ) {
 				const idObjectiveInfo &info = other->inventory.objectiveNames[ j ];
 				const idStr copy[ 3 ] = { info.title, info.text, info.screenshot };
-				ShareWith( GetPlayer( clientNum ), COOP_CALL_GIVE_OBJECTIVE, copy, NULL );
+				ShareWith( begun, COOP_CALL_GIVE_OBJECTIVE, copy, NULL );
 			}
 			break;
 		}
@@ -1549,6 +1557,9 @@ void idCoop::SendInventory( int clientNum ) {
 	}
 	idDict dict;
 	player->inventory.GetPersistantData( dict );
+	for ( int i = 0; i < player->inventory.pdaSecurity.Num(); i++ ) {
+		dict.Set( va( "clearance_%d", i ), player->inventory.pdaSecurity[ i ] );
+	}
 
 	idBitMsg msg;
 	coopRecord_t *record = NULL;
@@ -1758,6 +1769,9 @@ void idCoop::ClientReadRecord( const idBitMsg &msg ) {
 				}
 				if ( player ) {
 					player->inventory.RestoreInventory( player, inventory );
+					for ( int i = 0; i < 256 && inventory.FindKey( va( "clearance_%d", i ) ); i++ ) {
+						player->inventory.pdaSecurity.AddUnique( inventory.GetString( va( "clearance_%d", i ) ) );
+					}
 				}
 				inventory.Clear();
 			}

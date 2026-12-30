@@ -2919,7 +2919,13 @@ void idPlayer::RestorePersistantInfo( void ) {
 
 	spawnArgs.Copy( gameLocal.persistentPlayerInfo[entityNumber] );
 
+	// Code Modification - Co-op: who comes back after death still knows what to do
+	const idList<idObjectiveInfo> objectives = inventory.objectiveNames;
 	inventory.RestoreInventory( this, spawnArgs );
+	if ( gameLocal.isCoop ) {
+		inventory.objectiveNames = objectives;
+	}
+	// End of Code Modification - Co-op
 	health = spawnArgs.GetInt( "health", "100" );
 	if ( !gameLocal.isClient ) {
 		idealWeapon = spawnArgs.GetInt( "current_weapon", "1" );
