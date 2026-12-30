@@ -3393,7 +3393,11 @@ idPlayer::ExitCinematic
 ===============
 */
 void idPlayer::ExitCinematic( void ) {
-	Show();
+	// Code Modification - Drivable Vehicles: a driver stays hidden
+	if ( !idAFEntity_Vehicle::DrivenBy( this ) ) {
+		Show();
+	}
+	// End of Code Modification - Drivable Vehicles
 
 	if ( weaponEnabled && weapon.GetEntity() ) {
 		weapon.GetEntity()->ExitCinematic();
@@ -5141,6 +5145,10 @@ void idPlayer::UpdateWeapon( void ) {
 		weapon.GetEntity()->LowerWeapon();
 		tearManager.Mouse( this );
 	// End of Code Modification - Deep Cuts
+	// Code Modification - Drivable Vehicles
+	} else if ( idAFEntity_Vehicle::DrivenBy( this ) || ( focusVehicle && focusVehicle->IsDrivable() ) ) {
+		Weapon_Vehicle();
+	// End of Code Modification - Drivable Vehicles
 	} else if ( ActiveGui() ) {
 		// gui handling overrides weapon use
 		Weapon_GUI();
@@ -5475,6 +5483,7 @@ void idPlayer::UpdateFocus( void ) {
 	oldUI			= focusUI;
 	oldChar			= focusCharacter;
 	oldTalkCursor	= talkCursor;
+	idAFEntity_Vehicle *oldVehicle = focusVehicle;	// Code Modification - Drivable Vehicles
 
 	if ( focusTime <= gameLocal.time ) {
 		ClearFocus();
@@ -5681,6 +5690,7 @@ void idPlayer::UpdateFocus( void ) {
 	if ( cursor && ( oldTalkCursor != talkCursor ) ) {
 		cursor->SetStateInt( "talkcursor", talkCursor );
 	}
+	FocusVehicle( oldVehicle );	// Code Modification - Drivable Vehicles
 
 	if ( oldChar != focusCharacter && hud ) {
 		if ( focusCharacter ) {
@@ -6736,8 +6746,9 @@ void idPlayer::UseVehicle( void ) {
 	idEntity *ent;
 
 	if ( GetBindMaster() && GetBindMaster()->IsType( idAFEntity_Vehicle::Type ) ) {
-		Show();
+		// Code Modification - Drivable Vehicles: shown again by GetOut, if there is room for that
 		static_cast<idAFEntity_Vehicle*>(GetBindMaster())->Use( this );
+		// End of Code Modification - Drivable Vehicles
 	} else {
 		start = GetEyePosition();
 		end = start + viewAngles.ToForward() * 80.0f;
@@ -7591,7 +7602,7 @@ void idPlayer::Think( void ) {
 
 	if ( !g_stopTime.GetBool() ) {
 
-		if ( !noclip && !spectating && ( health > 0 ) && !IsHidden() ) {
+		if ( !noclip && !spectating && ( health > 0 ) && !IsOutOfSight() ) {	// Code Modification - Drivable Vehicles
 			TouchTriggers();
 		}
 
@@ -8096,6 +8107,11 @@ void idPlayer::CalcDamagePoints( idEntity *inflictor, idEntity *attacker, const 
 
 	damageDef->GetInt( "damage", "20", damage );
 	damage = GetDamageForLocation( damage, location );
+	// Code Modification - Drivable Vehicles
+	if ( idAFEntity_Vehicle::DrivenBy( this ) ) {
+		damage = idMath::FtoiFast( damage * idAFEntity_Vehicle::DrivenBy( this )->GetDamageShare() );
+	}
+	// End of Code Modification - Drivable Vehicles
 
 	idPlayer *player = attacker->IsType( idPlayer::Type ) ? static_cast<idPlayer*>(attacker) : NULL;
 	if ( !gameLocal.isMultiplayer ) {
@@ -8890,6 +8906,10 @@ void idPlayer::CalculateRenderView( void ) {
 				// allow the right player view weapons
 				renderView->viewID = entityNumber + 1;
 			}
+		// Code Modification - Drivable Vehicles
+		} else if ( idAFEntity_Vehicle::DrivenBy( this ) && idAFEntity_Vehicle::DrivenBy( this )->HasChaseCamera() ) {
+			idAFEntity_Vehicle::DrivenBy( this )->GetChaseView( viewAngles, renderView->vieworg, renderView->viewaxis );
+		// End of Code Modification - Drivable Vehicles
 		} else if ( pm_thirdPerson.GetBool() ) {
 			OffsetThirdPersonView( pm_thirdPersonAngle.GetFloat(), pm_thirdPersonRange.GetFloat(), pm_thirdPersonHeight.GetFloat(), pm_thirdPersonClip.GetBool() );
 		} else if ( pm_thirdPersonDeath.GetBool() ) {

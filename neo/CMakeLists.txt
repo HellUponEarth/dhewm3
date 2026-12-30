@@ -1119,6 +1119,7 @@ set(src_game_shared
 	game_shared/SoftTets.cpp
 	game_shared/Tear.cpp
 	game_shared/TetFlesh.cpp
+	game_shared/Vehicle.cpp
 	game_shared/WallDamage.cpp
 	game_shared/Watchers.cpp
 	game_shared/WoundReact.cpp

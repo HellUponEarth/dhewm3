@@ -186,6 +186,9 @@ typedef struct physJointDesc_s {
 } physJointDesc_t;
 
 const int PHYS_MAX_WHEELS = 16;
+// turns of the engine for one of the gearbox, in the lowest and the highest gear
+const float PHYS_FIRST_GEAR = 2.66f;
+const float PHYS_LAST_GEAR = 0.74f;
 
 typedef struct physWheelDesc_s {
 	float					position[3];		// where the suspension is fixed, local space of the vehicle body
@@ -212,6 +215,9 @@ typedef struct physVehicleDesc_s {
 	float					engineTorque;
 	float					maxRPM;
 	float					maxTilt;			// radians the vehicle may lean at most, 0: it may roll over
+	// since here smaller sizes are accepted, too
+	float					gearRatio;			// turns of the gearbox for one of the driven wheels, 0: that of a car
+	int						wheelMask;			// contents (SetBodyFilter) the wheels roll on, 0: whatever the hull collides with
 
 	void					Init( int hull ) {
 		*this = physVehicleDesc_s();

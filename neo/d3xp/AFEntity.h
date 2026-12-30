@@ -344,9 +344,22 @@ public:
 	CLASS_PROTOTYPE( idAFEntity_Vehicle );
 
 							idAFEntity_Vehicle( void );
+							~idAFEntity_Vehicle( void );	// Code Modification - Drivable Vehicles
 
 	void					Spawn( void );
 	void					Use( idPlayer *player );
+	// Code Modification - Drivable Vehicles: game_shared/Vehicle.cpp
+							// the vehicle this entity drives, or NULL
+	static idAFEntity_Vehicle *DrivenBy( const idEntity *ent );
+	idPlayer *				GetDriver( void ) const { return player; }
+							// free, and made for the player: "drivable" in its entityDef
+	bool					IsDrivable( void ) const;
+	bool					HasChaseCamera( void ) const;
+	void					GetChaseView( const idAngles &viewAngles, idVec3 &origin, idMat3 &axis ) const;
+	void					DriverKeys( const usercmd_t &cmd, int oldButtons );
+	float					GetDamageShare( void ) const;			// what the hull lets through to the driver
+	virtual void			Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location );
+	// End of Code Modification - Drivable Vehicles
 
 protected:
 	idPlayer *				player;
@@ -356,6 +369,24 @@ protected:
 	float					steerAngle;
 	float					steerSpeed;
 	const idDeclParticle *	dustSmoke;
+
+	// Code Modification - Drivable Vehicles
+	bool					drivable;
+	bool					exitKey;				// down since the last frame
+	idVec3					eyesOffset;				// for models without a joint for the eyes
+	idEntityPtr<idEntity>	runOver;				// the last one that was hit
+	int						runOverTime;
+
+	void					SpawnDriving( void );
+	void					SwitchLights( bool on );
+	bool					FindExit( idVec3 &origin ) const;
+	void					GetIn( idPlayer *driver );
+	bool					GetOut( void );
+	void					RunOver( void );
+	virtual float			GetSteerLimit( void ) const { return 30.0f; }	// degrees
+	void					SaveDriving( idSaveGame *savefile ) const;
+	void					RestoreDriving( idRestoreGame *savefile );
+	// End of Code Modification - Drivable Vehicles
 
 	float					GetSteerAngle( void );
 	void					GetInput( float &velocity, float &force, float &steerAngle );
@@ -386,6 +417,18 @@ protected:
 	idAFConstraint_Suspension *	suspension[4];
 	jointHandle_t			wheelJoints[4];
 	float					wheelAngles[4];
+	// Code Modification - Drivable Vehicles
+	idVec3					wheelInset[4];			// from the middle of a wheel to its joint, in the space of the wheel
+	float					topSpeed;				// 0: no engine of its own, moved with the g_vehicle cvars as id did
+	float					engineSound;			// 0 idle, 1 all it has
+
+	void					AddSuspensions( void );
+	void					UpdateSuspensions( void );
+	void					SpawnEngine( void );
+	void					Drive( void );
+	void					RaiseDust( void );
+	virtual float			GetSteerLimit( void ) const;
+	// End of Code Modification - Drivable Vehicles
 };
 
 

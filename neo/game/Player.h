@@ -685,6 +685,10 @@ private:
 	void					UpdateObjectiveInfo( void );
 
 	void					UseVehicle( void );
+	// Code Modification - Drivable Vehicles
+	void					Weapon_Vehicle( void );
+	void					FocusVehicle( idAFEntity_Vehicle *oldVehicle );
+	// End of Code Modification - Drivable Vehicles
 
 	void					Event_GetButtons( void );
 	void					Event_GetMove( void );
