@@ -49,6 +49,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Console.h"
 #include "framework/Game.h"
 #include "framework/EventLoop.h"
+#include "sys/ProfileLearning.h"	// Code Modification - Profile Guided Optimization
 #include "renderer/ModelManager.h"
 
 #include "framework/EngineCore.h" // Code Modification - Render Thread
@@ -1459,6 +1460,8 @@ void idSessionLocal::UnloadMap() {
 
 	// DG: that state needs to be reset now
 	Sys_SetInteractiveIngameGuiActive( false, NULL );
+
+	ProfileLearning_Save();	// Code Modification - Profile Guided Optimization
 }
 
 // Code Modification - Quake 4 Loading Screen

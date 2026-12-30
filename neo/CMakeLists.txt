@@ -66,6 +66,10 @@ option(JOLT			"Build the Jolt Physics service for game rigid bodies (libs/JoltPh
 # Code Modification - Whole Program Optimization: off by default. Switching it compiles every file again, and each link takes longer.
 option(WHOLE_PROGRAM_OPT "Optimize the engine across source files (/GL and /LTCG, -flto): slower to build" OFF)
 # End of Code Modification - Whole Program Optimization
+# Code Modification - Profile Guided Optimization: docs/ProfileGuidedOptimization.md
+set(PGO OFF CACHE STRING "Visual C++: LEARN builds a game that counts what runs often, USE builds one arranged for it")
+set_property(CACHE PGO PROPERTY STRINGS OFF LEARN USE)
+# End of Code Modification - Profile Guided Optimization
 option(REPRODUCIBLE_BUILD "Replace __DATE__ and __TIME__ by hardcoded values for reproducible builds" OFF)
 
 option(TRACY		"Build and integrate the Tracy profiler, requires HARDLINK_GAME" OFF)
@@ -1581,7 +1585,7 @@ endif()
 	endif()
 	# End of Code Modification - Jolt Physics
 	# Code Modification - Whole Program Optimization: Release only
-	if(WHOLE_PROGRAM_OPT)
+	if(WHOLE_PROGRAM_OPT AND NOT PGO) # PGO brings its own
 		set_target_properties(${DHEWM3BINARY} idlib PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
 	endif()
 	# End of Code Modification - Whole Program Optimization
@@ -1705,6 +1709,23 @@ if(D3XP AND NOT HARDLINK_GAME)
 		)
 	endif()
 endif()
+
+# Code Modification - Profile Guided Optimization: not Jolt, whose results must not depend on the build, and not Quake 4
+if(PGO)
+	include(ProfileGuided)
+	d3_profile_guided_code(idlib)
+	if(CORE)
+		d3_profile_guided_code(nvrhi)
+		d3_profile_guided(${DHEWM3BINARY})
+	endif()
+	if(BASE AND NOT HARDLINK_GAME)
+		d3_profile_guided(base)
+	endif()
+	if(D3XP AND NOT HARDLINK_GAME)
+		d3_profile_guided(d3xp)
+	endif()
+endif()
+# End of Code Modification - Profile Guided Optimization
 
 # Code Modification - Quake 4 Support: build the private Quake 4 game library (q4game) when its folder is
 # given. The folder's CMakeLists.txt defines the target; it can use the idlib target and the engine source

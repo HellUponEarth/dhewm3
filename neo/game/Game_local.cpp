@@ -46,6 +46,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/Timer.h"
 #include "framework/async/NetworkSystem.h"
 #include "framework/BuildVersion.h"
+#include "sys/ProfileLearning.h"	// Code Modification - Profile Guided Optimization
 #include "framework/DeclEntityDef.h"
 #include "framework/FileSystem.h"
 #include "renderer/ModelManager.h"
@@ -1662,6 +1663,8 @@ void idGameLocal::MapShutdown( void ) {
 	gameSoundWorld = NULL;
 
 	gamestate = GAMESTATE_NOMAP;
+
+	ProfileLearning_Save();	// Code Modification - Profile Guided Optimization
 }
 
 /*
