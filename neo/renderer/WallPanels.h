@@ -75,6 +75,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "idlib/math/Matrix.h"
 
 class idRenderModel;
+class idRenderWorld;
 class idDeclSkin;
 class idMaterial;
 struct srfTriangles_s;
@@ -90,6 +91,7 @@ typedef struct wallPanel_s {
 	float					radius;		// half of the picture's smaller side
 	const idMaterial *		light;		// for the light behind it, NULL = as in the level
 	float					shafts;
+	idVec2					size;		// of the picture, 0 for joints and steps
 } wallPanel_t;
 
 // true if panels are wanted, call before a level's models are parsed
@@ -100,6 +102,9 @@ void	R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int
 // Moves the thin pictures of an area (signs, stains, rings around pipes) out to the front of the panels behind them. Call it once
 // the whole area has been parsed, before the model is finished.
 void	R_WallPanels_LiftDecals( idRenderModel *model, int area, const idList<wallPanel_t> &panels );
+// Closes the recesses that run out of a panel where its wall ends, or one could look past the panel into the void. Call it once the
+// level's areas and nodes have been read. An area's strips become one more panel.
+void	R_WallPanels_CloseEnds( const idRenderWorld &world, idList<wallPanel_t> &panels, idList<idRenderModel *> &models );
 // where a turning panel is at a time of the game in milliseconds
 void	R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis );
 // the panel whose light this is, NULL if there is none

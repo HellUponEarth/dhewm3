@@ -682,7 +682,12 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	}
 
 	delete src;
-	R_WallPanels_EndMap( wallPanels );	// Code Modification - Wall Panels
+	// Code Modification - Wall Panels
+	if ( wallPanelsWanted && areaNodes ) {
+		R_WallPanels_CloseEnds( *this, wallPanels, localModels );
+	}
+	R_WallPanels_EndMap( wallPanels );
+	// End of Code Modification - Wall Panels
 
 	// if it was a trivial map without any areas, create a single area
 	if ( !numPortalAreas ) {
