@@ -629,7 +629,8 @@ PROPS = {
     'xbridge2': dict(FIXED, path='models/seneca/xianroom/xbridge2.lwo', make=('bridge', 'drive'), solid=('bridge', 'DRIVE'), rules=1, busy=1, rusty=1.1, paint={'': (62, 70, 78)}, frame=(46, 52, 58), lamp=(168, 174, 176), quads=('bridge', 'DRIVE_SCREEN'), look=dict(kept=.7, accent=(34, 48, 42), blank=1), decals=[('XB-2', '-y', -86, 33, 8, (120, 126, 128))]),
     'xbridge3a': dict(FIXED, path='models/seneca/xianroom/xbridge3a.lwo', twin='models/seneca/xianroom/xbridge3a2.lwo', swap='y', make=('bridge', 'leaf'), solid=('bridge', 'LEAF'), rules=1, busy=1, rusty=1.1, paint={'': (98, 104, 108)}, frame=(62, 66, 70), lamp=(168, 172, 172), look=dict(kept=.65)),
     'reactorlaser1': dict(FIXED, path='models/seneca/reactor/reactorlaser1.lwo', make=('bridge', 'laser'), solid=('bridge', 'LASER'), rules=1, busy=1, rusty=1.8, paint={'': (62, 63, 56)}, frame=(50, 47, 43), look=dict(kept=.55, accent=(104, 100, 84))),
-    'hangar_marquee': dict(FIXED, path='models/mapobjects/hangar/marquee.lwo', make=('rigs', 'work_light'), solid=('rigs', 'WORK_LIGHT'), rules=1, busy=1, rusty=1.3, paint={'': (74, 74, 70)}, frame=(70, 68, 62), quads=('rigs', 'WORK_LIGHT_GLASS'), look=dict(kept=.6, accent=(90, 14, 10))),
+    'delta_brokenbridge': dict(FIXED, path='models/mapobjects/delta3/brokenbridge/brokenbridge.lwo', make=('wreck', 'bridge'), solid=('wreck', 'BRIDGE'), quads=('wreck', 'sparks'), rules=1, busy=1, rusty=1.9, paint={'': (58, 66, 66)}, frame=(56, 57, 55), lamp=(120, 44, 14), glow=(.42, .10, .015), look=dict(kept=.45, accent=(150, 92, 16))),
+    'hangar_marquee': dict(FIXED, path='models/mapobjects/hangar/marquee.lwo', make=('rigs', 'work_light'), solid=('rigs', 'WORK_LIGHT'), rules=1, busy=1, rusty=1.3, paint={'': (74, 74, 70)}, frame=(70, 68, 62), quads=('rigs', 'work_light_glass'), look=dict(kept=.6, accent=(90, 14, 10))),
     'site3_transportcall': dict(FIXED, path='models/mapobjects/site/site3_transportcall.ase', make=('sundries', 'bay'), solid=('sundries', 'BAY'), rules=1, rusty=1.3, paint={'': (66, 63, 56)}, frame=(82, 72, 60), size=4096, quads=('sundries', 'bay_glass')),
     'alphalabcon': dict(FIXED, path='models/mapobjects/guiobjects/alphalabcon/alphalabcon.lwo', make=('destab', 'arm_console'), solid=('destab', 'CONSOLE'), rules=1, rusty=.9, paint={'': (86, 90, 78)}, frame=(50, 62, 56), lamp=(60, 150, 60), look=dict(kept=.8, accent=(184, 116, 24), blank=1),
         quads=[('textures/common/entitygui', (15.5, 15.2, 34.5), (-16.5, 15.2, 34.5), (-16.5, 7.2, 59), (15.5, 7.2, 59))]),
@@ -745,7 +746,7 @@ def bake(name, scale):
         if mat in (GUI, GUI2) and y > 0: w = [(1, 0), (0, 0), (0, 1), (1, 1)]
         if y > 0: c, w = c[::-1], w[::-1]
         out.append(lwo.quad(mat, *c, uv=w))
-    q = p.get('quads', ()); q = getattr(importlib.import_module(q[0]), q[1])() if len(q) == 2 and isinstance(q[0], str) else q   # (module, function) that lists them
+    q = p.get('quads', ()); q = getattr(importlib.import_module(q[0]), q[1]) if len(q) == 2 and isinstance(q[0], str) else q; q = q() if callable(q) else q   # (module, list or function)
     out += [lwo.quad(*x) for x in q]
     if p.get('more'): out += getattr(importlib.import_module(p['more'][0]), p['more'][1])()
     if p.get('rig'):
