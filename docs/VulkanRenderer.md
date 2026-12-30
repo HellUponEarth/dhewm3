@@ -942,11 +942,12 @@ code as an engine service.
 The engine carries Jolt Physics 5.7 (MIT, `neo/libs/JoltPhysics`) as a physics service for the game code:
 `framework/PhysicsService.h` is the interface (plain floats, Doom 3 units and conventions, no Jolt headers),
 `framework/JoltPhysics.cpp` the implementation. Engines built without it (`-DJOLT=OFF`) answer "unavailable" and
-the game keeps its own physics. Off by default; F10 > Game options has both switches.
+the game keeps its own physics. On by default, and switched on once for settings saved while it was off
+(`com_physicsVersion`); F10 > Game options has both switches. Original Doom 3 mode runs without it.
 
 | Cvar | Default | Effect |
 |---|---|---|
-| `g_physicsJolt` | 0 | moveables, barrels, debris, gibs, dropped items on Jolt; read when a map starts (single player and servers) |
+| `g_physicsJolt` | 1 | moveables, barrels, debris, gibs, dropped items on Jolt; read when a map starts (single player and servers) |
 | `g_physicsJoltRagdolls` | 1 | with `g_physicsJolt 1`: ragdolls, chains and the parts of torn bodies too; may change at any time |
 | `g_physicsJoltStats` | 0 | prints body counts every second |
 
@@ -955,7 +956,13 @@ the game keeps its own physics. Off by default; F10 > Game options has both swit
   entities become static bodies.
 * Everything else that is solid (players, living monsters, doors, lifts, bound objects) gets a kinematic proxy that
   follows its clip model each frame. Doors and lifts push and carry what Jolt moves through it; `idPush` leaves
-  those entities alone.
+  those entities alone until one is squeezed (`idJoltWorld::IsSqueezed`): then the mover stops, turns back or crushes
+  as in the original.
+* What nothing may push (`notPushable`, `noimpact`) is solid ground while it rests, like the floor grates that wait
+  for their trigger to fall.
+* Collision surfaces are one-sided, so nothing would hold a part whose middle got behind one: `GoesThroughWall` keeps
+  parts and loose objects in front. A limb that something holds out of its joint for half a second is put back.
+* Cinematics hold everything that is not in them, as in the original.
 * Rigid bodies and ragdolls hand the game's changes to Jolt (teleports, velocities, impulses, forces, rest) and
   read their new state back each frame. New contacts reach `idEntity::Collide` as before.
 * Ragdolls (`physics/JoltRagdoll.cpp`): `idPhysics_AF` still owns the state, only its solver is exchanged. Figures
@@ -984,10 +991,10 @@ No game code uses the vehicles, sliders, distance joints or breaking joints yet;
 
 ### Tested
 
-In the cloud, on software rendering, with real levels of the base game: a pile of 12 monsters, lifts and doors, torn
-bodies, saving and loading, slow motion, level changes. Not tested: Resurrection of Evil in play, multiplayer
-clients, the Windows build, a whole playthrough. A lift or door that closes down on a limb can squeeze it into the
-floor.
+In the cloud, on software rendering, with the real base game: every single player level for seven seconds with Jolt
+against without, lifts and doors closing on bodies and crates, a pile of 12 monsters, torn bodies, cinematics, saving
+and loading, slow motion, level changes, a server with a client. Resurrection of Evil's game code ran on a level of
+the base game. Not tested: Resurrection of Evil's own levels, the Windows build, a whole playthrough.
 
 ## Scarier, more realistic look
 

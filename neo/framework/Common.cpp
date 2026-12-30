@@ -149,6 +149,11 @@ static idCVar com_goreVersion( "com_goreVersion", "0", CVAR_INTEGER | CVAR_SYSTE
 	"internal: version of the gore levels this config was moved to" );
 // End of Code Modification - Gore Levels
 
+// Code Modification - Jolt Physics
+static idCVar com_physicsVersion( "com_physicsVersion", "0", CVAR_INTEGER | CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_NOCHEAT,
+	"internal: version of the physics settings this config was moved to" );
+// End of Code Modification - Jolt Physics
+
 idCVar com_product_lang_ext( "com_product_lang_ext", "1", CVAR_INTEGER | CVAR_SYSTEM | CVAR_ARCHIVE, "Extension to use when creating language files." );
 
 // in the high-fps branch, the next three values will be set based on com_gameHz
@@ -3243,6 +3248,15 @@ void idCommonLocal::InitGame( void ) {
 	}
 	// End of Code Modification - Gore Levels
 
+	// Code Modification - Jolt Physics: Jolt used to be off and configs hold that, so it is switched on once. Whoever turns it
+	// off afterwards keeps it off.
+	const bool movePhysics = com_physicsVersion.GetInteger() < 1;
+	if ( movePhysics ) {
+		cvarSystem->SetCVarBool( "g_physicsJolt", true );
+		com_physicsVersion.SetInteger( 1 );
+	}
+	// End of Code Modification - Jolt Physics
+
 	Com_ApplyOriginalDoom3(); // Code Modification - Original Doom 3: after the configs, before the command line
 
 	// re-override anything from the config files with command line args
@@ -3269,6 +3283,12 @@ void idCommonLocal::InitGame( void ) {
 		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
 	}
 	// End of Code Modification - Safe Files
+
+	// Code Modification - Jolt Physics: the same for the physics
+	if ( movePhysics ) {
+		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
+	}
+	// End of Code Modification - Jolt Physics
 
 	// init the user command input code
 	usercmdGen->Init();

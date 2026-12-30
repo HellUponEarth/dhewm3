@@ -76,7 +76,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 - constant `static const float MAX_MOVE_PER_FRAME` farther than this in one frame (units) is a teleport and must not kick everything on its way
 - constant `static const int JOLT_PROXY_CONTENTS` what rigid bodies collide with: the same as the rigid body clip masks of the game's moveables
-- cvar `g_physicsJolt "0"` simulate rigid bodies (props, barrels, debris, gibs) with Jolt Physics; read at map start (server / single player)
+- cvar `g_physicsJolt "1"` simulate rigid bodies (props, barrels, debris, gibs) with Jolt Physics; read at map start (server / single player)
 - cvar `g_physicsJoltStats "0"` print Jolt Physics body counts every second
 - method `bool idJoltWorld::DescribeClipModel( const idClipModel *clip, physBodyDesc_t &desc )` Trace models are convex polytopes (flat polygons become a one triangle fan mesh); other clip models are collision models (brush models, map models) and become triangle meshes, which only static and kinematic bodies can use.
 - method `bool idJoltWorld::DescribeCollisionModel( cmHandle_t model, physBodyDesc_t &desc, int contents )` the surfaces with one of the contents

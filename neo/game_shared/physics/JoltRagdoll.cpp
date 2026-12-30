@@ -46,6 +46,9 @@ static const float	MIN_TIME_SCALE		= 0.01f;
 static const float	STUCK_DISTANCE		= 2.5f;
 static const float	FREED_DISTANCE		= 0.5f;
 static const int	MAX_STUCK_FRAMES	= 120;		// it may come to rest like that after all
+static const int	SNAP_FRAMES			= 30;		// after so many it is simply put back
+// a limb is out of its joint for a moment after many falls, too, and that must not turn a lift around
+static const int	PRESSED_FRAMES		= 3;
 // Bodies in a pile can push each other to and fro for long. Once one only crept (units per second) for so many
 // seconds it loses this share of its speed every frame. Not if it hangs on the world: lamps and chains swing.
 static const float	CREEP_SPEED			= 30.0f;
@@ -76,6 +79,7 @@ struct joltFigure_t {
 	float						creepTime;
 	bool						hangs;		// one of its joints is on the world
 	int							stuckFrames;	// how long limbs have been out of their joints
+	int							pressedFrames;	// how long a mover has been forcing limbs out of their joints or into walls
 	int							stamp;		// last frame the world saw it
 	float						timeScale;	// Jolt's velocities are the figure's times this
 	bool						asleep;		// put to sleep in Jolt
@@ -419,6 +423,7 @@ bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints, float se
 	joltFigure_t &f = *joltFigure;
 	f.stamp = 0;
 	f.stuckFrames = 0;
+	f.pressedFrames = 0;
 	f.creepTime = 0.0f;
 	f.hangs = false;
 	f.timeScale = 1.0f;
@@ -519,6 +524,15 @@ idPhysics_AF::JoltStamp
 */
 int idPhysics_AF::JoltStamp( void ) const {
 	return joltFigure ? joltFigure->stamp : -1;
+}
+
+/*
+====================
+idPhysics_AF::JoltPressed
+====================
+*/
+bool idPhysics_AF::JoltPressed( void ) const {
+	return joltFigure && joltFigure->pressedFrames >= PRESSED_FRAMES;
 }
 
 /*
@@ -697,7 +711,8 @@ void idPhysics_AF::JoltAfterStep( void ) {
 		return;
 	}
 	// what lies on a lift goes along however slow it is
-	disturbed |= !f.stepped && gameJolt.MoverTouches( GetAbsBounds().Expand( 2.0f ) );
+	const bool atMover = gameJolt.MoverTouches( GetAbsBounds().Expand( 2.0f ) );
+	disturbed |= !f.stepped && atMover;
 	if ( !f.stepped && ( !disturbed || noImpact ) ) {
 		for ( int i = 0; i < f.bodies.Num(); i++ ) {
 			const joltFigureBody_t &b = f.bodies[i];
@@ -712,16 +727,30 @@ void idPhysics_AF::JoltAfterStep( void ) {
 		f.timeScale = 1.0f;
 		current.lastTimeStep = MS2SEC( gameLocal.msec );
 	}
+	bool anyThrough = false;
 	for ( int i = 0; i < f.bodies.Num(); i++ ) {
 		const physBodyState_t &st = states[i];
 		joltFigureBody_t &b = f.bodies[i];
 		AFBodyPState_t *state = bodies[i]->current;
+		const idVec3 oldOrigin = b.origin;
+		const idMat3 oldAxis = b.axis;
 		b.origin.Set( st.origin[0], st.origin[1], st.origin[2] );
 		b.axis = idMat3( st.axis[0], st.axis[1], st.axis[2], st.axis[3], st.axis[4], st.axis[5], st.axis[6], st.axis[7], st.axis[8] );
+		const bool through = idJoltWorld::GoesThroughWall( self, bodies[i]->clipModel, oldOrigin, oldAxis, b.origin, b.axis );
+		if ( through ) {
+			b.origin = oldOrigin;
+			b.axis = oldAxis;
+			f.pushPose = true;
+			anyThrough = true;
+		}
 		state->worldOrigin = b.origin;
 		state->worldAxis = b.axis;
-		const idVec3 linear = idVec3( st.linearVelocity[0], st.linearVelocity[1], st.linearVelocity[2] ) / f.timeScale;
-		const idVec3 angular = idVec3( st.angularVelocity[0], st.angularVelocity[1], st.angularVelocity[2] ) / f.timeScale;
+		idVec3 linear = idVec3( st.linearVelocity[0], st.linearVelocity[1], st.linearVelocity[2] ) / f.timeScale;
+		idVec3 angular = idVec3( st.angularVelocity[0], st.angularVelocity[1], st.angularVelocity[2] ) / f.timeScale;
+		if ( through ) {
+			linear.Zero();
+			angular.Zero();
+		}
 		// TestIfAtRest needs it: at the top of its flight a body is slow, too
 		bodies[i]->acceleration.SubVec3(0) = ( linear - state->spatialVelocity.SubVec3(0) ) / current.lastTimeStep;
 		bodies[i]->acceleration.SubVec3(1) = ( angular - state->spatialVelocity.SubVec3(1) ) / current.lastTimeStep;
@@ -730,6 +759,9 @@ void idPhysics_AF::JoltAfterStep( void ) {
 	}
 	JoltFindStuck();
 	JoltReadWheels();
+	// goes on while the mover waits, or it would press on after every frame
+	const bool forced = ( anyThrough || f.stuckFrames > 0 ) && ( atMover || f.pressedFrames >= PRESSED_FRAMES );
+	f.pressedFrames = forced ? f.pressedFrames + 1 : 0;
 	if ( disturbed ) {
 		f.asleep = false;
 		f.stepped = true;
@@ -742,9 +774,23 @@ void idPhysics_AF::JoltAfterStep( void ) {
 
 /*
 ====================
+idPhysics_AF::JoltJointGap
+
+	The way the limb would have to go to be back in its joint
+====================
+*/
+idVec3 idPhysics_AF::JoltJointGap( const physJointDesc_t &desc ) const {
+	const joltFigureBody_t &limb = joltFigure->bodies[desc.bodyA];
+	const joltFigureBody_t &parent = joltFigure->bodies[desc.bodyB];
+	return parent.origin + idVec3( desc.anchorB[0], desc.anchorB[1], desc.anchorB[2] ) * parent.axis
+		- limb.origin - idVec3( desc.anchorA[0], desc.anchorA[1], desc.anchorA[2] ) * limb.axis;
+}
+
+/*
+====================
 idPhysics_AF::JoltFindStuck
 
-	Finds the limbs that something holds back
+	Finds the limbs that something holds back, and puts them back in place if it does so for long
 ====================
 */
 void idPhysics_AF::JoltFindStuck( void ) {
@@ -756,13 +802,32 @@ void idPhysics_AF::JoltFindStuck( void ) {
 			continue;
 		}
 		joltFigureBody_t &limb = f.bodies[desc.bodyA];
-		const joltFigureBody_t &parent = f.bodies[desc.bodyB];
-		const idVec3 a = limb.origin + idVec3( desc.anchorA[0], desc.anchorA[1], desc.anchorA[2] ) * limb.axis;
-		const idVec3 b = parent.origin + idVec3( desc.anchorB[0], desc.anchorB[1], desc.anchorB[2] ) * parent.axis;
-		limb.stuck = ( a - b ).LengthSqr() > Square( limb.stuck ? FREED_DISTANCE : STUCK_DISTANCE );
+		limb.stuck = JoltJointGap( desc ).LengthSqr() > Square( limb.stuck ? FREED_DISTANCE : STUCK_DISTANCE );
 		any |= limb.stuck;
 	}
 	f.stuckFrames = any ? f.stuckFrames + 1 : 0;
+	if ( f.stuckFrames % SNAP_FRAMES != SNAP_FRAMES - 1 ) {
+		return;
+	}
+	// Again and again, because what hangs on a limb has to follow it and may be listed before it
+	for ( int pass = 0; any && pass < f.joints.Num(); pass++ ) {
+		any = false;
+		for ( int i = 0; i < f.joints.Num(); i++ ) {
+			const physJointDesc_t &desc = f.joints[i].desc;
+			if ( desc.type == PHYS_JOINT_DISTANCE || desc.bodyB < 0 ) {
+				continue;
+			}
+			const idVec3 gap = JoltJointGap( desc );
+			if ( gap.LengthSqr() > Square( FREED_DISTANCE ) ) {
+				f.bodies[desc.bodyA].origin += gap;
+				AFBodyPState_t *state = bodies[desc.bodyA]->current;
+				state->worldOrigin = f.bodies[desc.bodyA].origin;
+				state->spatialVelocity.Zero();
+				any = true;
+			}
+		}
+	}
+	f.pushPose = true;
 }
 
 /*

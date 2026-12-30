@@ -938,6 +938,7 @@ public:
 	void					JoltAfterStep( void );
 	void					JoltAddContact( const physContact_t &contact );
 	int						JoltStamp( void ) const;
+	bool					JoltPressed( void ) const;		// a mover is forcing it into something
 	int						JoltBodyId( int handle ) const;		// -1: not one of this figure
 	bool					IsJoltFigure( void ) const { return joltFigure != NULL; }
 	void					JoltRelease( void );				// takes its bodies out of Jolt
@@ -1099,6 +1100,7 @@ private:
 	bool					JoltFits( const idList<joltFigureJoint_t> &joints ) const;
 	bool					JoltCreate( const idList<joltFigureJoint_t> &joints, float seconds );
 	void					JoltFindStuck( void );
+	idVec3					JoltJointGap( const physJointDesc_t &desc ) const;
 	bool					JoltImpacts( void );
 	bool					JoltEvaluate( float timeStep, bool &moved );
 	float					JoltTimeScale( int endTimeMSec ) const;

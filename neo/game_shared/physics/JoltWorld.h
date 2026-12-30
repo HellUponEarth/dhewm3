@@ -86,6 +86,15 @@ public:
 	int						WorldBody( void ) const { return worldBody; }
 	// Jolt moves this entity, so it already felt every hit
 	static bool				IsSimulated( const idEntity *ent );
+	// no step in this frame: a cinematic holds everything that isn't part of it
+	bool					IsHeld( void ) const;
+	// a part of ent has nowhere left to go between the pusher, on its way to there, and what is behind that part
+	static bool				IsSqueezed( const idEntity *ent, const idEntity *pusher, const idVec3 &newOrigin, const idMat3 &newAxis );
+
+	// the middle of the clip model gets behind the world or something fixed on this way. Surfaces only hold what comes
+	// from the front, so Jolt must not press anything through: it would fall out of the level
+	static bool				GoesThroughWall( const idEntity *self, const idClipModel *clip, const idVec3 &oldOrigin, const idMat3 &oldAxis,
+											const idVec3 &origin, const idMat3 &axis );
 
 	// true if a door, lift or other mover moved there in this frame
 	bool					MoverTouches( const idBounds &bounds ) const;
