@@ -61,6 +61,8 @@ typedef enum {
 	COOP_CALL_HIDE_OBJECTIVE,
 	COOP_CALL_SHOW_TIP,
 	COOP_CALL_HIDE_TIP,
+	COOP_CALL_INFLUENCE_LEVEL,	// the visions of hell
+	COOP_CALL_INFLUENCE_VIEW,
 	COOP_CALL_OPEN_PDA,
 	COOP_NUM_CALLS
 } coopCall_t;
@@ -147,6 +149,7 @@ public:
 	void					ShareWeapons( idPlayer *finder, const idDict &item );
 	void					PDAToggled( idPlayer *player );
 	bool					AllowsDamage( const idEntity *victim, const idEntity *attacker ) const;
+	idVec3					BesidePlayer( const idPlayer *player, const idPlayer *other ) const;
 	bool					SpawnNear( idPlayer *player, idVec3 &origin, idAngles &angles );	// false: use the level's own start
 	void					BeforeSpawn( int clientNum );
 	void					Died( idPlayer *player );

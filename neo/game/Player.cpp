@@ -7785,6 +7785,11 @@ idPlayer::SetInfluenceLevel
 =============
 */
 void idPlayer::SetInfluenceLevel( int level ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_INFLUENCE_LEVEL, va( "%d", level ) ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	if ( level != influenceActive ) {
 		if ( level ) {
 			for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
@@ -7812,6 +7817,11 @@ idPlayer::SetInfluenceView
 =============
 */
 void idPlayer::SetInfluenceView( const char *mtr, const char *skinname, float radius, idEntity *ent ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_INFLUENCE_VIEW, mtr ? mtr : "", skinname ? skinname : "", va( "%f %d", radius, ent ? ent->entityNumber : ENTITYNUM_NONE ) ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	influenceMaterial = NULL;
 	influenceEntity = NULL;
 	influenceSkin = NULL;

@@ -1168,6 +1168,17 @@ void idCoop::WriteGameState( idBitMsgDelta &msg ) const {
 	}
 	msg.WriteBits( camera ? camera->entityNumber : ENTITYNUM_NONE, GENTITYNUM_BITS );
 	msg.WriteInt( start );
+
+	// who may use weapons: levels, scripts and cutscenes take them away and give them back
+	int enabled = 0, hidden = 0;
+	for ( int i = 0; i < CLIENTS; i++ ) {
+		const idPlayer *player = GetPlayer( i );
+		enabled |= ( player && player->weaponEnabled ) ? 1 << i : 0;
+		hidden |= ( player && player->hiddenWeapon ) ? 1 << i : 0;
+	}
+	msg.WriteBits( gameLocal.world->spawnArgs.GetBool( "no_Weapons" ), 1 );
+	msg.WriteInt( enabled );
+	msg.WriteInt( hidden );
 }
 
 /*
@@ -1180,6 +1191,28 @@ void idCoop::ReadGameState( const idBitMsgDelta &msg ) {
 	const int start = msg.ReadInt();
 	if ( num >= 0 && ( num != cameraEntity || start != cameraStart ) ) {
 		SetCamera( num, start );
+	}
+
+	const bool noWeapons = msg.ReadBits( 1 ) == 1;
+	const int enabled = msg.ReadInt();
+	const int hidden = msg.ReadInt();
+	if ( gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) != noWeapons ) {
+		gameLocal.world->spawnArgs.SetBool( "no_Weapons", noWeapons );
+	}
+	for ( int i = 0; i < CLIENTS; i++ ) {
+		idPlayer *player = GetPlayer( i );
+		if ( !player || player->spectating ) {
+			continue;
+		}
+		const bool enable = ( enabled & ( 1 << i ) ) != 0;
+		if ( player->weaponEnabled != enable ) {
+			if ( enable ) {
+				player->Event_EnableWeapon();
+			} else {
+				player->Event_DisableWeapon();
+			}
+		}
+		player->hiddenWeapon = ( hidden & ( 1 << i ) ) != 0;
 	}
 }
 
@@ -2057,6 +2090,17 @@ void idCoop::ApplyCall( idPlayer *player, int call, const char *text, const char
 		case COOP_CALL_HIDE_TIP:
 			player->HideTip();
 			break;
+		case COOP_CALL_INFLUENCE_LEVEL:
+			player->SetInfluenceLevel( idMath::ClampInt( INFLUENCE_NONE, INFLUENCE_LEVEL3, atoi( text ) ) );
+			break;
+		case COOP_CALL_INFLUENCE_VIEW: {
+			float radius = 0.0f;
+			int num = ENTITYNUM_NONE;
+			sscanf( text3, "%f %d", &radius, &num );
+			idEntity *ent = num >= 0 && num < MAX_GENTITIES ? gameLocal.entities[ num ] : NULL;
+			player->SetInfluenceView( text, text2, ent ? FiniteFloat( radius ) : 0.0f, ent );
+			break;
+		}
 		case COOP_CALL_OPEN_PDA:
 			if ( !player->objectiveSystemOpen ) {
 				player->TogglePDA();
@@ -2076,11 +2120,18 @@ void idCoop::ShareWeapons( idPlayer *finder, const idDict &item ) {
 	if ( !IsServer() || !g_coopShareWeapons.GetBool() ) {
 		return;
 	}
-	for ( const idKeyValue *kv = item.MatchPrefix( "inv_weapon" ); kv != NULL; kv = item.MatchPrefix( "inv_weapon", kv ) ) {
-		for ( int i = 0; i < gameLocal.numClients; i++ ) {
-			idPlayer *other = GetPlayer( i );
-			if ( other && other != finder ) {
-				other->Give( kv->GetKey().c_str() + 4, kv->GetValue() );
+	const idKeyValue *kv = item.MatchPrefix( "inv_weapon" );
+	for ( int i = 0; kv && i < gameLocal.numClients; i++ ) {
+		idPlayer *other = GetPlayer( i );
+		if ( !other || other == finder ) {
+			continue;
+		}
+		const int before = other->inventory.weapons;
+		other->Give( kv->GetKey().c_str() + 4, kv->GetValue() );
+		// an empty gun is no gift, but every further one only means ammunition, which belongs to the finder
+		if ( other->inventory.weapons != before ) {
+			for ( const idKeyValue *ammo = item.MatchPrefix( "inv_ammo" ); ammo; ammo = item.MatchPrefix( "inv_ammo", ammo ) ) {
+				other->Give( ammo->GetKey().c_str() + 4, ammo->GetValue() );
 			}
 		}
 	}
@@ -2118,6 +2169,48 @@ bool idCoop::AllowsDamage( const idEntity *victim, const idEntity *attacker ) co
 
 /*
 ====================
+idCoop::BesidePlayer
+
+	Players don't block each other, but nobody wants to look out of somebody else's head. The first place next to the other
+	player with a floor and nothing in between, their own place if there is none.
+====================
+*/
+idVec3 idCoop::BesidePlayer( const idPlayer *player, const idPlayer *other ) const {
+	static const float	DISTANCE = 40.0f;
+	static const float	STEP = 24.0f;		// up or down, as on stairs
+	static const float	turns[] = { 90.0f, -90.0f, 180.0f, 135.0f, -135.0f, 45.0f, -45.0f, 0.0f };
+
+	const idVec3 origin = other->GetPhysics()->GetOrigin() + idVec3( 0.0f, 0.0f, CM_CLIP_EPSILON );
+	const idBounds bounds = other->GetPhysics()->GetBounds();
+	for ( int i = 0; i < ( int )( sizeof( turns ) / sizeof( turns[ 0 ] ) ); i++ ) {
+		const idVec3 raised = origin + idVec3( 0.0f, 0.0f, STEP );
+		const idVec3 side = raised + idAngles( 0.0f, other->viewAngles.yaw + turns[ i ], 0.0f ).ToForward() * DISTANCE;
+		trace_t tr;
+		gameLocal.clip.TraceBounds( tr, origin, raised, bounds, MASK_PLAYERSOLID, other );
+		if ( tr.fraction < 1.0f ) {
+			break;
+		}
+		gameLocal.clip.TraceBounds( tr, raised, side, bounds, MASK_PLAYERSOLID, other );
+		if ( tr.fraction < 1.0f ) {
+			continue;
+		}
+		gameLocal.clip.TraceBounds( tr, side, side - idVec3( 0.0f, 0.0f, 2.0f * STEP ), bounds, MASK_PLAYERSOLID, other );
+		if ( tr.fraction > 0.0f && tr.fraction < 1.0f ) {
+			bool taken = false;
+			for ( int j = 0; j < gameLocal.numClients; j++ ) {
+				const idPlayer *third = GetPlayer( j );
+				taken |= third && third != player && third != other && ( third->GetPhysics()->GetOrigin() - tr.endpos ).LengthSqr() < Square( DISTANCE * 0.5f );
+			}
+			if ( !taken ) {
+				return tr.endpos + idVec3( 0.0f, 0.0f, CM_CLIP_EPSILON );
+			}
+		}
+	}
+	return origin;
+}
+
+/*
+====================
 idCoop::SpawnNear
 
 	Next to somebody who is alive; players walk through each other, so there is always room. Only the first one takes the
@@ -2131,8 +2224,7 @@ bool idCoop::SpawnNear( idPlayer *player, idVec3 &origin, idAngles &angles ) {
 	for ( int i = 0; i < gameLocal.numClients; i++ ) {
 		idPlayer *other = GetPlayer( i );
 		if ( other && other != player && other->health > 0 && !other->noclip ) {
-			origin = other->GetPhysics()->GetOrigin();
-			origin.z += CM_CLIP_EPSILON;
+			origin = BesidePlayer( player, other );
 			angles = idAngles( 0.0f, other->viewAngles.yaw, 0.0f );
 			return true;
 		}
@@ -2285,7 +2377,7 @@ void idCoop::Regroup( idPlayer *player ) {
 		return;
 	}
 	player->Unbind();
-	player->SetOrigin( best->GetPhysics()->GetOrigin() + idVec3( 0.0f, 0.0f, CM_CLIP_EPSILON ) );
+	player->SetOrigin( BesidePlayer( player, best ) );
 	player->SetViewAngles( idAngles( 0.0f, best->viewAngles.yaw, 0.0f ) );
 	player->physicsObj.SetLinearVelocity( vec3_origin );
 }
@@ -2345,7 +2437,7 @@ void idCoop::RunFrame( void ) {
 		if ( gatherTime && gameLocal.time > gatherTime && !gameLocal.inCinematic && first && player != first && player->health > 0 && first->health > 0 &&
 				( player->GetPhysics()->GetOrigin() - first->GetPhysics()->GetOrigin() ).LengthSqr() > Square( GATHER_DISTANCE ) ) {
 			player->Unbind();
-			player->SetOrigin( first->GetPhysics()->GetOrigin() + idVec3( 0.0f, 0.0f, CM_CLIP_EPSILON ) );
+			player->SetOrigin( BesidePlayer( player, first ) );
 			player->SetViewAngles( idAngles( 0.0f, first->viewAngles.yaw, 0.0f ) );
 		}
 	}
