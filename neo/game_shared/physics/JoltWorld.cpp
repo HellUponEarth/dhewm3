@@ -48,6 +48,10 @@ static const int JOLT_PROXY_CONTENTS = CONTENTS_SOLID | CONTENTS_BODY | CONTENTS
 // farther than this in one frame (units) is a teleport and must not kick everything on its way
 static const float MAX_MOVE_PER_FRAME = 64.0f;
 
+// Nearly everything in a level just stands there. What doesn't think is looked at once in so many frames, that is soon
+// enough to notice that a script hid or moved it.
+static const int IDLE_FRAMES = 4;
+
 // how deep a mover presses something into the world (units) before it counts as stuck, and through how many others
 static const float SQUEEZE_DEPTH = 1.0f;
 static const int MAX_SQUEEZE_ROW = 8;
@@ -65,6 +69,8 @@ idJoltWorld::idJoltWorld( void ) {
 	frameSyncCount = 0;
 	freeProxy = -1;
 	memset( entityProxies, -1, sizeof( entityProxies ) );
+	memset( knownSpawnIds, -1, sizeof( knownSpawnIds ) );
+	memset( lookFrames, 0, sizeof( lookFrames ) );
 }
 
 /*
@@ -394,6 +400,8 @@ void idJoltWorld::EndMap( void ) {
 	proxies.Clear();
 	freeProxy = -1;
 	memset( entityProxies, -1, sizeof( entityProxies ) );
+	memset( knownSpawnIds, -1, sizeof( knownSpawnIds ) );
+	memset( lookFrames, 0, sizeof( lookFrames ) );
 	contacts.Clear();
 	if ( service && active ) {
 		idVec3 g = gameLocal.GetGravity();
@@ -509,8 +517,6 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 		const idClipModel *clip = p.clipIndex < numClips ? phys->GetClipModel( p.clipIndex ) : NULL;
 		if ( p.spawnId != gameLocal.spawnIds[entityNum] || clip == NULL || clip != p.clip || clip->Handle() != p.cmHandle || p.isStatic != isStatic ) {
 			RemoveProxy( i );
-		} else {
-			p.stamp = frameSyncCount;
 		}
 		i = next;
 	}
@@ -567,7 +573,6 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 			service->SetBodyFilter( body, p.group, p.contents, 0, false );
 			p.origin = o;
 			p.axis = a;
-			p.stamp = frameSyncCount;
 			p.next = entityProxies[entityNum];
 			entityProxies[entityNum] = index;
 			continue;
@@ -600,6 +605,9 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 			}
 		}
 		p.moving = changed;
+		if ( changed ) {
+			lookFrames[entityNum] = frameSyncCount + 1;		// to see that it stopped
+		}
 		p.origin = o;
 		p.axis = a;
 	}
@@ -613,20 +621,35 @@ idJoltWorld::SyncProxies
 void idJoltWorld::SyncProxies( float seconds ) {
 	frameSyncCount++;
 	movedBounds.SetNum( 0, false );
-	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
-		if ( ent->entityNumber == ENTITYNUM_WORLD ) {
+	for ( idEntity *ent = gameLocal.activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
+		// what is bound to it moves without thinking
+		for ( idEntity *part = ent; part != NULL; part = part->GetNextTeamEntity() ) {
+			lookFrames[part->entityNumber] = frameSyncCount;
+		}
+	}
+	for ( int i = 0; i < gameLocal.num_entities; i++ ) {
+		if ( i == ENTITYNUM_WORLD ) {
+			continue;
+		}
+		if ( lookFrames[i] != frameSyncCount && knownSpawnIds[i] == gameLocal.spawnIds[i] && ( i + frameSyncCount ) % IDLE_FRAMES != 0 ) {
+			continue;
+		}
+		knownSpawnIds[i] = gameLocal.spawnIds[i];
+		idEntity *ent = gameLocal.entities[i];
+		if ( !ent ) {
+			RemoveProxies( i );
 			continue;
 		}
 		idPhysics *phys = ent->GetPhysics();
 		if ( phys && phys->IsType( idPhysics_RigidBody::Type ) ) {
-			idPhysics_RigidBody *rb = static_cast<idPhysics_RigidBody *>( phys );
-			if ( rb->JoltEnsureBody() ) {
-				RemoveProxies( ent->entityNumber );
+			if ( static_cast<idPhysics_RigidBody *>( phys )->JoltEnsureBody() ) {
+				RemoveProxies( i );
 				continue;
 			}
 		} else if ( phys && phys->IsType( idPhysics_AF::Type ) ) {
 			if ( static_cast<idPhysics_AF *>( phys )->JoltBeforeStep( seconds, frameSyncCount ) ) {
-				RemoveProxies( ent->entityNumber );
+				RemoveProxies( i );
+				lookFrames[i] = frameSyncCount + 1;		// or it would count as gone
 				continue;
 			}
 		}
@@ -636,12 +659,6 @@ void idJoltWorld::SyncProxies( float seconds ) {
 	for ( int i = figures.Num() - 1; i >= 0; i-- ) {
 		if ( figures[i]->JoltStamp() != frameSyncCount ) {
 			figures[i]->JoltRelease();
-		}
-	}
-	// proxies of entities that are gone
-	for ( int i = 0; i < proxies.Num(); i++ ) {
-		if ( proxies[i].entityNum >= 0 && proxies[i].stamp != frameSyncCount ) {
-			RemoveProxy( i );
 		}
 	}
 }
@@ -688,7 +705,9 @@ void idJoltWorld::RunFrame( void ) {
 	}
 	const float seconds = MS2SEC( gameLocal.msec );
 	SyncProxies( seconds );
-	service->Step( seconds, 1 );
+	if ( service->GetNumActiveBodies() > 0 ) {
+		service->Step( seconds, 1 );
+	}
 	DistributeContacts();
 	for ( int i = 0; i < bodies.Num(); i++ ) {
 		bodies[i]->JoltAfterStep();
