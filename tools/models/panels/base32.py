@@ -139,19 +139,19 @@ def longtile():
 
 # ---- lift floor with a long loading hatch (sab_shieldfloor)
 def liftdeck():
-    setup(4, 256, 1024/640); P = [ground(256, 256, 1.4, 'dark')]
+    setup(4, 256, 1024/640); P = [ground(256, 256, 1.4, 'paint')]
     b = plate('b', f_((18, 6), (250, 6), (266, 22), (400, 22), (416, 6), (628, 6), (636, 16), (636, 238), (620, 256), (620, 360), (636, 380), (636, 622), (620, 634), (380, 634), (336, 612), (302, 604), (36, 338), (24, 290), (8, 250), (8, 18)), -4, 0, 'paint', .5)
     on = lambda t, n: (322+(t+n)*.7071, 322+(t-n)*.7071)   # a place along the hatch's length and across it
     side = lambda r, t: [on(-104, r), on(-88, r), on(-70, r-18), on(70, r-18), on(88, r), on(104, r)]
-    end = lambda r, c: [on(c+r*math.cos(math.radians(a)), r*math.sin(math.radians(a))) for a in range(75, -76, -15)]
+    end = lambda r, c: [on(c+r*math.cos(math.radians(a)), r*math.sin(math.radians(a))) for a in (82.5-7.5*i for i in range(23))]
     loop = lambda r, c: side(r, c)+end(r, c)+[(644-x, 644-y) for x, y in side(r, c)+end(r, c)]
     oval, inner = loop(126, 104), loop(94, 88)
     hub = [(500+c*78, 146+s*78) for c, s in ((math.cos(math.radians(a)), math.sin(math.radians(a))) for a in range(180, 421, 20))]+[(460, 258), (436, 258), (386, 206)]
     scaled = lambda q, k, cx=322.5, cy=322.5: [(cx+(x-cx)*k, cy+(y-cy)*k) for x, y in q]; order = lambda q: q if area(q) > 0 else q[::-1]
     cut(b, plate('h', f_(*order(scaled(oval, 1.04, 322, 322))), -1.0, 1, 'frame', -.15)); cut(b, plate('h', f_(*order(scaled(hub, 1.05, 470, 170))), -1.0, 1, 'frame', -.15)); P.append(bevel(b, .35, 1, 40))
-    o = plate('ring', f_(*order(oval)), -3, .16, 'paint', .4); cut(o, plate('h', f_(*order(inner)), -5, 1, 'dark', -.3)); P += [bevel(o, .3, 1, 40), slab(f_(*order(scaled(inner, 1.04, 322, 322))), -4, -1.05, 'dark', .3, 0)]
+    o = plate('ring', f_(*order(oval)), -3, .16, 'paint', .4); cut(o, plate('h', f_(*order(inner)), -5, 1, 'dark', -.3)); P += [bevel(o, .3, 1, 40), slab(f_(*order(scaled(inner, 1.04, 322, 322))), -4, -1.05, 'paint', .3, 0)]
     P += [slab(f_(*order(hub)), -3, -.1, 'frame', .4, .35), round_('hub', 484, 158, u(44), -.4, .5, 28, 'paint', .92), round_('axle', 484, 158, u(20), -.2, .42, 20, 'dark', .9), bar((480, 164), (432, 212), 18, -.2, .22, 'steel', .2), slab(f_((432, 180), (466, 214), (432, 246), (398, 212)), -.3, .06, 'paint', .2, .2)]
-    P += [round_('pin', x, y, u(15), -.3, .52, 12, 'steel', .85) for x, y in ((142, 142), (372, 132), (508, 268), (162, 370), (272, 478), (498, 498))]+[round_('eye', 335, 86, u(24), -.3, .42, 22, 'frame', .92), slab(r_(394, 572, 484, 598, 4), -.4, .16, 'frame', .2, .2), slab(r_(398, 576, 456, 594, 3), -.2, .24, 'steel', .15, .15), slab(f_((196, 392), (214, 392), (252, 430), (252, 446), (234, 446), (196, 408)), -.4, .18, 'frame', .2, .2)]
+    P += [round_('pin', x, y, u(15), -.3, .5, 20, 'paint', .8) for x, y in ((142, 142), (372, 132), (508, 268), (162, 370), (272, 478), (498, 498))]+[round_('eye', 335, 86, u(24), -.3, .42, 22, 'frame', .92), slab(r_(394, 572, 484, 598, 4), -.4, .16, 'frame', .2, .2), slab(r_(398, 576, 456, 594, 3), -.2, .24, 'steel', .15, .15), slab(f_((196, 392), (214, 392), (252, 430), (252, 446), (234, 446), (196, 408)), -.4, .18, 'frame', .2, .2)]
     return done('liftdeck', P+studs([(x, y) for x, y in ((44, 48), (548, 56), (586, 56), (70, 334), (596, 598), (308, 570), (316, 188), (186, 316), (452, 324), (326, 452))], 1.3, .22, -.03), 256, 256)
 def area(q): return sum(a[0]*b[1]-b[0]*a[1] for a, b in zip(q, q[1:]+q[:1]))
 

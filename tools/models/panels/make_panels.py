@@ -431,16 +431,19 @@ def z_slotstep(v, P, c):
 def z_chevronstep(v, P, c):   # two shades that meet in the middle
     o = full(c, P); y, d = P[:, 1]*15.625, 250-P[:, 2]*15.625; b = (P[:, 0] < -.35) & (P[:, 0] > -.7) & (y > 130) & (y < 880); Q = np.array(P); Q[:, 1] = 32-np.abs(P[:, 1]-32); o[b] = (lin(84, 88, 90)+(lin(118, 124, 127)-lin(84, 88, 90))*stripes(Q, 8.0, -1.0))[b]; return o
 def z_liftdeck(v, P, c):   # the ring around the hatch is white
-    o = full(c, P); y, d = P[:, 1]*2.5, 640-P[:, 2]*2.5; b = P[:, 0] > .05; w = (y+d-644)/1.414; t = (y-d)/1.414; b &= (np.abs(t) < 128) & (np.abs(w) < 236) & ~((y > 392) & (d < 260)); o[b] = lin(186, 190, 184); b = P[:, 0] < -.9; o[b] = lin(50, 54, 56); return o*(1-.12*flakes(P, 256, 256, -.5))
+    o = full(c, P); y, d = P[:, 1]*2.5, 640-P[:, 2]*2.5; b = P[:, 0] > .05; w = (y+d-644)/1.414; t = (y-d)/1.414; b &= (np.abs(t) < 128) & (np.abs(w) < 236) & ~((y > 392) & (d < 260)); o[b] = lin(186, 190, 184); b = P[:, 0] > .05
+    for a, e in ((142, 142), (372, 132), (508, 268), (162, 370), (272, 478), (498, 498)): o[b & (np.hypot(y-a, d-e) < 17)] = lin(168, 172, 166)
+    b = P[:, 0] < -.9; o[b] = lin(50, 54, 56); return o*(1-.12*flakes(P, 256, 256, -.5))
 def z_ringpipe(v, P, c):   # hazard stripes above the lower band
     o = rusted(P, c, 32, 256, (150, 140, 118), -1.1); d = (256-P[:, 2])*2.5; b = (d > 511) & (d < 552); o[b] = (lin(150, 146, 140)+(lin(212, 212, 206)-lin(150, 146, 140))*stripes(P, 6.4, 1.0))[b]; return o
 def z_storehatch(v, P, c):   # chipped blue, a white emblem, a yellow label and a red and white bar at the foot
     o = rusted(P, c, 64, 128, (74, 48, 36), -.6); y, d = P[:, 1]*7.734, 990-P[:, 2]*7.734; b = (d > 826) & (d < 876) & (y > 66) & (y < 430) & (P[:, 0] > -.6); o[b] = (lin(132, 122, 110)+(lin(140, 66, 40)-lin(132, 122, 110))*stripes(P, 9.14, -1.0))[b]
     b = (y > 178) & (y < 322) & (d > 236) & (d < 342) & (P[:, 0] > -.36) & ~((d > 252) & (d < 258)) & ~((d > 272) & (d < 279)); o[b] = lin(140, 136, 116); b = (y > 341) & (y < 411) & (d > 295) & (d < 347); o[b] = lin(168, 128, 34); return o
 def z_ventlocker(v, P, c):
-    o = rusted(P, c, 64, 128, (118, 66, 34), .05 if v == 'r' else -.6); y, d = P[:, 1]*7.734, 990-P[:, 2]*7.734
-    if v == 'r': b = (((y > 30) & (y < 180) & (d > 150+(y-60)*.3) & (d < 258-(y-30)*.35)) | ((y > 30) & (y < 96) & (d > 34) & (d < 170)) | ((y > 300) & (y < 462) & (d > 120+(462-y)*.55) & (d < 258-(462-y)*.4))); o[b] = (lin(62, 72, 64)+(lin(176, 108, 52)-lin(62, 72, 64))*stripes(P, 7.0, -1.0))[b]
-    return o
+    o = rusted(P, c, 64, 128, (118, 66, 34) if v == 'r' else (92, 84, 70), .05 if v == 'r' else -1.0); y, d = P[:, 1]*7.734, 990-P[:, 2]*7.734
+    orange = lin(176, 108, 52) if v == 'r' else lin(186, 116, 62)
+    b = (((y > 30) & (y < 180) & (d > 150+(y-60)*.3) & (d < 258-(y-30)*.35)) | ((y > 30) & (y < 96) & (d > 34) & (d < 170)) | ((y > 300) & (y < 462) & (d > 120+(462-y)*.55) & (d < 258-(462-y)*.4))); o[b] = (lin(62, 72, 64)+(orange-lin(62, 72, 64))*stripes(P, 7.0, -1.0))[b]
+    b = (y > 58) & (y < 140) & (d > 296) & (d < 344); o[b] = lin(84, 122, 138); b &= ((y-62) % 38 < 32) & ((d-300) % 22 < 18) & (y < 136); o[b] = lin(150, 160, 160); return o   # a worn blue label
 def z_plankgate(v, P, c):   # the planks carry a worn pattern of broad stripes
     o = full(c, P); d = 660-P[:, 2]*5.156; b = (d > 133) & (d < 562); o[b] = (np.asarray(c)*(.78+.22*stripes(P, 18.28, -1.0)))[b]; return o
 def z_greenniche(v, P, c): return rusted(P, c, 64, 128, (128, 84, 62), -.5)
@@ -774,7 +777,7 @@ PANELS = {
     'chevronstep': dict(make=('base32', 'chevronstep'), floor=True, zones=z_chevronstep, size=(64, 16), res=1024, cuts=[(1, 32)], looks={'': ([BF+'sofloor2'], (138, 142, 147), (156, 158, 160))}, bare=.08, stain=.2, rusty=.3),
     'diamondplate': dict(make=('base32', 'diamondplate'), floor=True, size=(32, 32), res=1024, looks={'': ([BF+'diamond05'], (84, 84, 78), (84, 84, 78)), 'r': ([BF+'diamond05rust'], (76, 65, 57), (76, 65, 57))}, bare=.2, stain=.3, rusty=.8),
     'longtile': dict(make=('base32', 'longtile'), size=(32, 64), res=1024, cuts=[(2, 32)], looks={'': ([BF+'ghotile2'], (92, 92, 94), (92, 92, 94))}, bare=.1, stain=.12, impacts=0, rusty=.1),
-    'liftdeck': dict(make=('base32', 'liftdeck'), floor=True, zones=z_liftdeck, size=(256, 256), cuts=grid(256, 256, 64), looks={'': (['textures/base_wall/sab_shieldfloor'], (92, 95, 102), (68, 82, 62))}, bare=.05, stain=.2, rusty=.3),
+    'liftdeck': dict(make=('base32', 'liftdeck'), floor=True, zones=z_liftdeck, size=(256, 256), res=4096, cuts=grid(256, 256, 64), looks={'': (['textures/base_wall/sab_shieldfloor'], (92, 95, 102), (68, 82, 62))}, bare=.05, stain=.2, rusty=.3),
     'ringpipe': dict(make=('base32', 'ringpipe'), bend=True, zones=z_ringpipe, size=(32, 256), res=1024, cuts=[(2, 32*k) for k in range(1, 8)], looks={'': ([BT+'reactorpipe2'], (198, 200, 194), (92, 90, 80))}, bare=.04, stain=.2, rusty=.5),
     # pipes, which the engine bends
     'pipeflange': dict(make=('base25', 'pipeflange'), bend=True, zones=z_pipeflange, bare=.12, stain=.25, size=(64, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={
@@ -851,7 +854,7 @@ PANELS = {
         '': ([BF+'a_reactorfloor2_1_fin'], (62, 60, 59), (96, 93, 91)), 'r': ([BF+'a_reactorfloor2_2_fin'], (86, 72, 62), (130, 110, 94)), 'haz': ([BF+'a_reactorfloor2_1b_fin'], (62, 60, 59), (96, 93, 91)), 'p': ([BF+'reactorfloor2'], (108, 108, 104), (134, 134, 129))}, rusty=1.0),
     'honeyplates': dict(make=('base30', 'honeyplates'), floor=True, zones=z_honeyplates, bare=.06, stain=.3, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BF+'gothoneytrap2'], (56, 51, 45), (44, 40, 35))}, rusty=.8),
     'gripfloor': dict(make=('base30', 'gripfloor'), floor=True, edges=.5, bare=.1, stain=.2, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'stetilepygrip4'], (44, 44, 45), (44, 44, 45))}, rusty=.2),
-    'quadtile': dict(make=('base30', 'quadtile'), zones=z_quadtile, floor=True, bare=0, stain=.14, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'stectile1quad'], (182, 187, 169), (134, 137, 122)), 'g': ([BF+'stetile1green'], (184, 188, 181), (142, 146, 140))}, rusty=.1),
+    'quadtile': dict(make=('base30', 'quadtile'), zones=z_quadtile, floor=True, bare=0, impacts=0, edges=.15, stain=.14, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'stectile1quad'], (182, 187, 169), (134, 137, 122)), 'g': ([BF+'stetile1green'], (184, 188, 181), (142, 146, 140))}, rusty=.1),
     'doorgutter': dict(make=('base30', 'doorgutter'), bare=.2, stain=.25, size=(32, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={'': (['textures/base_door/deldoorgutter'], (136, 136, 138), (76, 76, 78))}, rusty=.5),
     'sunkpipe': dict(make=('base30', 'sunkpipe'), zones=z_sunkpipe, bare=.12, stain=.3, size=(32, 64), res=1024, cuts=[(2, 32)], looks={'': ([BF+'a_insettrim_d01a'], (66, 66, 64), (82, 78, 72)), 'g': ([BF+'a_insettrim_d01g'], (66, 64, 62), (84, 70, 60)), 'b': ([BF+'a_insettrim_d01b'], (66, 66, 64), (82, 80, 78))}, rusty=1.4),
     'notchstrip': dict(make=('base30', 'notchstrip'), bare=.2, stain=.2, size=(64, 8), res=1024, cuts=[(1, 16), (1, 32), (1, 48)], looks={'': ([BF+'sflframetrim1'], (78, 73, 69), (78, 73, 69))}, rusty=.8),
