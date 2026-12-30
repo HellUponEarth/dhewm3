@@ -1002,7 +1002,8 @@ int idPush::TryTranslatePushEntity( trace_t &results, idEntity *check, idClipMod
 idPush::DiscardEntities
 ============
 */
-int idPush::DiscardEntities( idEntity *entityList[], int numEntities, int flags, idEntity *pusher ) {
+int idPush::DiscardEntities( idEntity *entityList[], int numEntities, int flags, idEntity *pusher,
+								const idVec3 &newOrigin, const idMat3 &newAxis ) {	// Code Modification - Jolt Ragdolls: where the pusher goes
 	int i, num;
 	idEntity *check;
 
@@ -1016,8 +1017,10 @@ int idPush::DiscardEntities( idEntity *entityList[], int numEntities, int flags,
 		}
 
 		// Code Modification - Jolt Ragdolls: Jolt pushes those out of the way of movers. Its bodies touch each other
-		// more closely than the clip models may, so moving them here would block nearly every lift and door.
-		if ( pusher->GetPhysics()->IsType( idPhysics_Parametric::Type ) && idJoltWorld::IsSimulated( check ) ) {
+		// more closely than the clip models may, so moving them here would block nearly every lift and door. Only what
+		// has nowhere left to go blocks the mover or is crushed, as in the original; Jolt would press it through the floor.
+		if ( pusher->GetPhysics()->IsType( idPhysics_Parametric::Type ) && idJoltWorld::IsSimulated( check ) &&
+				!idJoltWorld::IsSqueezed( check, pusher, newOrigin, newAxis ) ) {
 			continue;
 		}
 		// End of Code Modification - Jolt Ragdolls
@@ -1102,7 +1105,7 @@ float idPush::ClipTranslationalPush( trace_t &results, idEntity *pusher, const i
 	listedEntities = gameLocal.clip.EntitiesTouchingBounds( pushBounds, -1, entityList, MAX_GENTITIES );
 
 	// discard entities we cannot or should not push
-	listedEntities = DiscardEntities( entityList, listedEntities, flags, pusher );
+	listedEntities = DiscardEntities( entityList, listedEntities, flags, pusher, newOrigin, clipModel->GetAxis() );
 
 	if ( flags & PUSHFL_CLIP ) {
 
@@ -1278,7 +1281,7 @@ float idPush::ClipRotationalPush( trace_t &results, idEntity *pusher, const int 
 	listedEntities = gameLocal.clip.EntitiesTouchingBounds( pushBounds, -1, entityList, MAX_GENTITIES );
 
 	// discard entities we cannot or should not push
-	listedEntities = DiscardEntities( entityList, listedEntities, flags, pusher );
+	listedEntities = DiscardEntities( entityList, listedEntities, flags, pusher, clipModel->GetOrigin(), newAxis );
 
 	if ( flags & PUSHFL_CLIP ) {
 
