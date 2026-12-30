@@ -1074,7 +1074,7 @@ private:
 	joltFigure_t *			joltFigure;						// NULL: simulated by the code below
 	bool					JoltFindJoints( idList<joltFigureJoint_t> &joints ) const;
 	bool					JoltFits( const idList<joltFigureJoint_t> &joints ) const;
-	bool					JoltCreate( const idList<joltFigureJoint_t> &joints, float seconds );
+	bool					JoltCreate( const idList<joltFigureJoint_t> &joints );
 	void					JoltFindStuck( void );
 	idVec3					JoltJointGap( const physJointDesc_t &desc ) const;
 	bool					JoltImpacts( void );

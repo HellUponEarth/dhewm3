@@ -967,13 +967,18 @@ the game keeps its own physics. On by default, and switched on once for settings
   read their new state back each frame. New contacts reach `idEntity::Collide` as before.
 * Ragdolls (`physics/JoltRagdoll.cpp`): `idPhysics_AF` still owns the state, only its solver is exchanged. Figures
   using what Jolt has no part for here (bound to a master, steering, suspensions, contact motors) stay on the
-  game's solver. In a pile, a body that only crept for two seconds is slowed down so the pile comes to rest.
+  game's solver. In a pile, a body that only crept for two seconds is slowed down so the pile comes to rest,
+  and a moving neighbour wakes only what is at rest.
 * Debris (`idDebris`, items) hits the world, props and actors but not other debris. Small and debris bodies use
   swept collision so they don't pass through thin walls.
 * Jolt runs on its own worker threads while the game thread waits. The world is rebuilt on every map load; saved
   games hold nothing of Jolt, so they load with either setting.
 
-Cost: about 35 MB once a map uses it. With `g_physicsJolt 0` no step, proxy or Jolt body exists.
+Cost: about 35 MB once a map uses it, and 0.3 ms per game step on average in quiet levels (cloud machine), at 60 and at
+120 steps a second. Entities that don't think are only looked at in every fourth step, and Jolt doesn't step while
+everything rests. With `g_physicsJolt 0` no step, proxy or Jolt body exists.
+
+Nothing here may count steps: the game runs 60 or 120 of them a second.
 
 ### Using it from another game's code
 
