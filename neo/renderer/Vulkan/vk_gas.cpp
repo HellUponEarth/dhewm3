@@ -178,7 +178,6 @@ static struct vkGasBack_s {
 	nvrhi::ShaderHandle				compositeVS, compositePS;
 	nvrhi::BindingLayoutHandle		compositeLayout;
 	nvrhi::GraphicsPipelineHandle	compositePipeline;
-	nvrhi::IFramebuffer *			compositeFor;
 
 	// what the fog reads when there is no gas
 	nvrhi::BufferHandle				noParams, noPages;
@@ -480,7 +479,11 @@ void VK_Gas_Init( void ) {
 	nvrhi::BindingSetDesc probe;
 	Gas_CompositeItems( probe );
 	vkgas.compositeLayout = VK_LayoutFromSet( probe, nvrhi::ShaderType::Pixel );
-	vkgas.initialized = vkgas.compositeVS && vkgas.compositePS && vkgas.compositeLayout;
+	nvrhi::GraphicsPipelineDesc desc = VK_FullscreenDesc( vkgas.compositeVS, vkgas.compositePS, vkgas.compositeLayout );
+	desc.renderState.blendState.targets[0].enableBlend().setSrcBlend( nvrhi::BlendFactor::One ).setDestBlend( nvrhi::BlendFactor::SrcAlpha )
+		.setSrcBlendAlpha( nvrhi::BlendFactor::Zero ).setDestBlendAlpha( nvrhi::BlendFactor::One );
+	vkgas.compositePipeline = VK_CreateGraphicsPipeline( desc, VK_BackTarget() );
+	vkgas.initialized = vkgas.compositePipeline != nullptr;
 	vkGasReady.store( vkgas.initialized );
 }
 
@@ -536,7 +539,6 @@ void VK_Gas_Shutdown( void ) {
 	vkgas.compositeVS = vkgas.compositePS = nullptr;
 	vkgas.compositeLayout = nullptr;
 	vkgas.compositePipeline = nullptr;
-	vkgas.compositeFor = NULL;
 	vkgas.noParams = vkgas.noPages = nullptr;
 	vkgas.noShaded = vkgas.noHeat = nullptr;
 }
@@ -1900,24 +1902,10 @@ void VK_Gas_Composite( nvrhi::ICommandList *cmd ) {
 		slice.height = rect[3];
 		cmd->copyTexture( vkgas.sceneCopy, slice, vkr.backColor, slice );
 	}
-	if ( !vkgas.compositePipeline || vkgas.compositeFor != vkr.backFramebuffer.Get() ) {
-		nvrhi::GraphicsPipelineDesc desc;
-		desc.VS = vkgas.compositeVS;
-		desc.PS = vkgas.compositePS;
-		desc.primType = nvrhi::PrimitiveType::TriangleList;
-		desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
-		desc.renderState.rasterState.setCullNone();
-		nvrhi::BlendState::RenderTarget &blend = desc.renderState.blendState.targets[0];
-		blend.setBlendEnable( true ).setSrcBlend( nvrhi::BlendFactor::One ).setDestBlend( nvrhi::BlendFactor::SrcAlpha );
-		blend.setSrcBlendAlpha( nvrhi::BlendFactor::Zero ).setDestBlendAlpha( nvrhi::BlendFactor::One );
-		desc.bindingLayouts = { vkgas.compositeLayout };
-		vkgas.compositePipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
-		vkgas.compositeFor = vkr.backFramebuffer.Get();
-	}
 	nvrhi::BindingSetDesc items;
 	Gas_CompositeItems( items );
 	nvrhi::BindingSetHandle set = vkr.device->createBindingSet( items, vkgas.compositeLayout );
-	if ( !vkgas.compositePipeline || !set ) {
+	if ( !set ) {
 		return;
 	}
 	nvrhi::GraphicsState state;

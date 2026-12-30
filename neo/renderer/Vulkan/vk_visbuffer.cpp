@@ -47,6 +47,8 @@ idCVar r_vkOcclusionCulling( "r_vkOcclusionCulling", "1", CVAR_RENDERER | CVAR_B
 
 const int VK_NUM_COUNTERS = 8;
 const int VK_MAX_HZB_MIPS = 16;
+const nvrhi::Format VK_VIS_ID_FORMAT = nvrhi::Format::R32_UINT;
+const nvrhi::Format VK_VIS_DEPTH_FORMAT = nvrhi::Format::D32;
 
 typedef struct {
 	uint32_t	phase;
@@ -82,12 +84,10 @@ static struct {
 	nvrhi::ComputePipelineHandle	cullPipeline, argsPipeline, hzbPipeline;
 	nvrhi::MeshletPipelineHandle	meshPipeline, alphaPipeline;
 	nvrhi::GraphicsPipelineHandle	debugPipeline;
-	nvrhi::IFramebuffer *			debugPipelineFor;
 	nvrhi::ShaderHandle				depthPS;
 	nvrhi::BindingLayoutHandle		depthLayout;
 	nvrhi::BindingSetHandle			depthSet;
 	nvrhi::GraphicsPipelineHandle	depthPipeline;
-	nvrhi::IFramebuffer *			depthPipelineFor;
 
 	// resources
 	nvrhi::BufferHandle				viewConstants;
@@ -211,6 +211,27 @@ void VK_VisBuffer_Init( void ) {
 	vkv.argsPipeline = VK_CreateComputePipeline( vkv.argsCS, vkv.argsLayout );
 	vkv.hzbPipeline = VK_CreateComputePipeline( vkv.hzbCS, vkv.hzbLayout );
 
+	if ( vkv.meshMS && vkv.meshPS && vkv.alphaMS && vkv.alphaPS ) {
+		const nvrhi::FramebufferInfo target = nvrhi::FramebufferInfo().addColorFormat( VK_VIS_ID_FORMAT ).setDepthFormat( VK_VIS_DEPTH_FORMAT );
+		nvrhi::RenderState rs;
+		rs.depthStencilState.setDepthTestEnable( true ).setDepthWriteEnable( true ).setDepthFunc( nvrhi::ComparisonFunc::Less ).setStencilEnable( false );
+		rs.rasterState.setCullNone();		// the mesh shader culls, with each material's cull type
+		rs.rasterState.setFrontCounterClockwise( true );
+		rs.rasterState.setDepthClipEnable( true );
+		nvrhi::MeshletPipelineDesc desc;
+		desc.setMeshShader( vkv.meshMS ).setFragmentShader( vkv.meshPS ).setRenderState( rs );
+		desc.addBindingLayout( vkv.meshLayout ).addBindingLayout( VK_BindlessLayout() );
+		vkv.meshPipeline = VK_CreateMeshletPipeline( desc, target );
+		desc.setMeshShader( vkv.alphaMS ).setFragmentShader( vkv.alphaPS );
+		vkv.alphaPipeline = VK_CreateMeshletPipeline( desc, target );
+	}
+	vkv.debugPipeline = VK_CreateGraphicsPipeline( VK_FullscreenDesc( vkv.debugVS, vkv.debugPS, vkv.debugLayout ), VK_BackTarget() );
+	// writes the depth and no color
+	nvrhi::GraphicsPipelineDesc depth = VK_FullscreenDesc( vkv.debugVS, vkv.depthPS, vkv.depthLayout );
+	depth.renderState.depthStencilState.setDepthTestEnable( true ).setDepthWriteEnable( true ).setDepthFunc( nvrhi::ComparisonFunc::Always );
+	depth.renderState.blendState.targets[0].setColorWriteMask( (nvrhi::ColorMask)0 );
+	vkv.depthPipeline = VK_CreateGraphicsPipeline( depth, VK_BackTarget() );
+
 	vkv.viewConstants = VK_CreateConstants( "vis view constants", sizeof( vkViewConstants_t ) );
 	vkv.counters = VK_CreateBuffer( "vis counters", VK_NUM_COUNTERS * sizeof( uint32_t ), sizeof( uint32_t ), true );
 	vkv.args = VK_CreateIndirectArgs( "vis mesh dispatch args", 4 * 3 * sizeof( uint32_t ), nvrhi::ResourceStates::IndirectArgument );
@@ -224,9 +245,7 @@ void VK_VisBuffer_Init( void ) {
 	vkv.targetWidth = vkv.targetHeight = 0;
 	vkv.havePrevViewProj = false;
 	vkv.haveView = false;
-	vkv.debugPipelineFor = NULL;
-	vkv.depthPipelineFor = NULL;
-	vkv.initialized = vkv.cullPipeline && vkv.argsPipeline && vkv.hzbPipeline && vkv.meshMS && vkv.meshPS && vkv.alphaMS && vkv.alphaPS;
+	vkv.initialized = vkv.cullPipeline && vkv.argsPipeline && vkv.hzbPipeline && vkv.meshPipeline && vkv.alphaPipeline;
 	if ( !vkv.initialized ) {
 		common->Warning( "Vulkan: the visibility buffer pipelines couldn't be created" );
 	}
@@ -288,7 +307,7 @@ static void VK_EnsureTargets( void ) {
 	nvrhi::TextureDesc ids;
 	ids.width = vkr.width;
 	ids.height = vkr.height;
-	ids.format = nvrhi::Format::R32_UINT;
+	ids.format = VK_VIS_ID_FORMAT;
 	ids.isRenderTarget = true;
 	ids.debugName = "visibility buffer";
 	ids.initialState = nvrhi::ResourceStates::ShaderResource;
@@ -299,7 +318,7 @@ static void VK_EnsureTargets( void ) {
 	nvrhi::TextureDesc depth;
 	depth.width = vkr.width;
 	depth.height = vkr.height;
-	depth.format = nvrhi::Format::D32;
+	depth.format = VK_VIS_DEPTH_FORMAT;
 	depth.isRenderTarget = true;
 	depth.debugName = "visibility buffer depth";
 	depth.initialState = nvrhi::ResourceStates::ShaderResource;
@@ -327,24 +346,6 @@ static void VK_EnsureTargets( void ) {
 	vkv.hzb = vkr.device->createTexture( hzb );
 	vkv.hzbMips = mips;
 
-	// the pipelines depend on the framebuffer's formats only, which never change
-	if ( !vkv.meshPipeline ) {
-		nvrhi::RenderState rs;
-		rs.depthStencilState.setDepthTestEnable( true ).setDepthWriteEnable( true ).setDepthFunc( nvrhi::ComparisonFunc::Less ).setStencilEnable( false );
-		rs.rasterState.setCullNone();		// the mesh shader culls, with each material's cull type
-		rs.rasterState.setFrontCounterClockwise( true );
-		rs.rasterState.setDepthClipEnable( true );
-		nvrhi::MeshletPipelineDesc desc;
-		desc.setMeshShader( vkv.meshMS ).setFragmentShader( vkv.meshPS ).setRenderState( rs );
-		desc.addBindingLayout( vkv.meshLayout ).addBindingLayout( VK_BindlessLayout() );
-		vkv.meshPipeline = vkr.device->createMeshletPipeline( desc, vkv.framebuffer->getFramebufferInfo() );
-		desc.setMeshShader( vkv.alphaMS ).setFragmentShader( vkv.alphaPS );
-		vkv.alphaPipeline = vkr.device->createMeshletPipeline( desc, vkv.framebuffer->getFramebufferInfo() );
-		if ( !vkv.meshPipeline || !vkv.alphaPipeline ) {
-			common->Warning( "Vulkan: creating the visibility buffer mesh pipelines failed" );
-			vkv.initialized = false;
-		}
-	}
 	memset( vkv.setKey, 0, sizeof( vkv.setKey ) );
 	for ( int i = 0; i < VK_MAX_HZB_MIPS; i++ ) {
 		vkv.hzbSets[i] = nullptr;
@@ -796,22 +797,8 @@ VK_VisBuffer_DrawDebug
 */
 void VK_VisBuffer_DrawDebug( nvrhi::ICommandList *cmd ) {
 	const int mode = r_vkShowVisBuffer.GetInteger();
-	if ( mode <= 0 || !vkv.haveView || !vkv.debugSet || !vkr.backFramebuffer ) {
+	if ( mode <= 0 || !vkv.haveView || !vkv.debugSet || !vkr.backFramebuffer || !vkv.debugPipeline ) {
 		return;
-	}
-	if ( !vkv.debugPipeline || vkv.debugPipelineFor != vkr.backFramebuffer.Get() ) {
-		nvrhi::GraphicsPipelineDesc desc;
-		desc.VS = vkv.debugVS;
-		desc.PS = vkv.debugPS;
-		desc.primType = nvrhi::PrimitiveType::TriangleList;
-		desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
-		desc.renderState.rasterState.setCullNone();
-		desc.bindingLayouts = { vkv.debugLayout };
-		vkv.debugPipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
-		vkv.debugPipelineFor = vkr.backFramebuffer.Get();
-		if ( !vkv.debugPipeline ) {
-			return;
-		}
 	}
 	nvrhi::GraphicsState state;
 	state.pipeline = vkv.debugPipeline;
@@ -835,24 +822,8 @@ VK_VisBuffer_DepthToView
 ====================
 */
 bool VK_VisBuffer_DepthToView( nvrhi::ICommandList *cmd ) {
-	if ( !vkv.haveView || !vkv.depthSet || !vkv.debugVS || !vkv.depthPS || !vkr.backFramebuffer ) {
+	if ( !vkv.haveView || !vkv.depthSet || !vkv.depthPipeline || !vkr.backFramebuffer ) {
 		return false;
-	}
-	if ( !vkv.depthPipeline || vkv.depthPipelineFor != vkr.backFramebuffer.Get() ) {
-		nvrhi::GraphicsPipelineDesc desc;
-		desc.VS = vkv.debugVS;
-		desc.PS = vkv.depthPS;
-		desc.primType = nvrhi::PrimitiveType::TriangleList;
-		desc.renderState.depthStencilState.setDepthTestEnable( true ).setDepthWriteEnable( true )
-			.setDepthFunc( nvrhi::ComparisonFunc::Always ).setStencilEnable( false );
-		desc.renderState.blendState.targets[0].setColorWriteMask( (nvrhi::ColorMask)0 );
-		desc.renderState.rasterState.setCullNone();
-		desc.bindingLayouts = { vkv.depthLayout };
-		vkv.depthPipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
-		vkv.depthPipelineFor = vkr.backFramebuffer.Get();
-		if ( !vkv.depthPipeline ) {
-			return false;
-		}
 	}
 	vkVisDepthParms_t parms;
 	memset( &parms, 0, sizeof( parms ) );

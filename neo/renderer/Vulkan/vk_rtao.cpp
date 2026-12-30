@@ -107,22 +107,9 @@ VK_RTAO_Pipeline
 ====================
 */
 static void VK_RTAO_Pipeline( int pass, const char *shader, const nvrhi::BindingLayoutDesc &layout, bool bindless ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( shader );
-	if ( !bin ) {
-		return;
-	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 	vkRTAOPass_t &p = vkao.passes[pass][0];
 	p.layout = vkr.device->createBindingLayout( layout );
-	if ( !cs || !p.layout ) {
-		return;
-	}
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( p.layout );
-	if ( bindless ) {
-		desc.addBindingLayout( VK_BindlessLayout() );
-	}
-	p.pipeline = vkr.device->createComputePipeline( desc );
+	p.pipeline = VK_CreateComputePipeline( VK_LoadShader( shader ), p.layout, bindless );
 	vkao.passes[pass][1].layout = p.layout;
 	vkao.passes[pass][1].pipeline = p.pipeline;
 }

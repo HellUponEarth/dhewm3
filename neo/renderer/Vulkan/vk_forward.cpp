@@ -120,7 +120,6 @@ static struct {
 	nvrhi::BindingLayoutHandle		layout;
 	nvrhi::BufferHandle				cb;
 	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle>	pipelines;	// by cull mode and depth bias
-	nvrhi::IFramebuffer *			pipelinesFor;
 
 	// binding set of the scene buffers and TLAS it was made for
 	nvrhi::BindingSetHandle			set;
@@ -153,7 +152,6 @@ VK_Forward_Init
 */
 void VK_Forward_Init( void ) {
 	vkf.setDesc = nvrhi::BindingSetDesc();
-	vkf.pipelinesFor = NULL;
 	vkf.draws = 0;
 	vkf.drawsSerial = 0;
 	vkf.initialized = false;
@@ -190,7 +188,6 @@ void VK_Forward_Shutdown( void ) {
 	vkf.set = nullptr;
 	vkf.setDesc = nvrhi::BindingSetDesc();
 	vkf.pipelines.clear();
-	vkf.pipelinesFor = NULL;
 	vkf.cb = nullptr;
 	vkf.layout = nullptr;
 	vkf.ps = nullptr;
@@ -214,22 +211,25 @@ VK_ForwardPipeline
 ====================
 */
 static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull, int biasIndex, bool packed ) {	// + packed
-	if ( vkf.pipelinesFor != vkr.backFramebuffer.Get() ) {
-		vkf.pipelines.clear();
-		vkf.pipelinesFor = vkr.backFramebuffer.Get();
-	}
 	uint32_t key = (uint32_t)cull | ( (uint32_t)biasIndex << 4 ) | ( packed ? 0x80000000u : 0u );
-	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle>::iterator it = vkf.pipelines.find( key );
-	if ( it != vkf.pipelines.end() ) {
-		return it->second;
+	const bool made = vkf.pipelines.find( key ) != vkf.pipelines.end();
+	nvrhi::GraphicsPipelineHandle &pipeline = vkf.pipelines[key];
+	if ( !made ) {
+		VK_Backend_OrderSurfacePipeline( pipeline, packed ? vkf.packedVS : vkf.vs, vkf.ps, vkf.layout, packed, cull, biasIndex,
+			nvrhi::ComparisonFunc::Less, nvrhi::BlendFactor::One, nvrhi::BlendFactor::One );
 	}
-	nvrhi::GraphicsPipelineHandle pipeline = VK_Backend_CreateSurfacePipeline( packed ? vkf.packedVS : vkf.vs, vkf.ps, vkf.layout, packed, cull, biasIndex,
-		nvrhi::ComparisonFunc::Less, nvrhi::BlendFactor::One, nvrhi::BlendFactor::One );
-	if ( !pipeline ) {
-		common->Warning( "Vulkan: creating a forward interaction pipeline failed" );
-	}
-	vkf.pipelines[key] = pipeline;
 	return pipeline;
+}
+
+/*
+====================
+VK_Forward_PrepareMaterial
+====================
+*/
+void VK_Forward_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, int biasIndex, bool packed ) {
+	if ( vkf.initialized && material->ReceivesLighting() && material->Coverage() == MC_TRANSLUCENT ) {
+		VK_ForwardPipeline( cull, biasIndex, packed );
+	}
 }
 
 /*

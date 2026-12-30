@@ -41,8 +41,15 @@ If you have questions concerning this license or the applicable additional terms
 // (common.glsl has the same numbers).
 
 #include <nvrhi/nvrhi.h>
+#include <algorithm>
+#include <atomic>
+#include <memory>
+#include <unordered_set>
+#include <vector>
 
 #include "sys/platform.h"
+#include "framework/FrameTimes.h"
+#include "framework/JobSystem.h"
 #include "renderer/tr_local.h"
 
 #include "renderer/Vulkan/vk_local.h"
@@ -124,6 +131,103 @@ nvrhi::IBindingSet *VK_KeepSet( nvrhi::BindingSetHandle &set, nvrhi::BindingSetD
 }
 
 /*
+================================================================================================
+
+	Pipelines
+
+	The driver translates a shader for the graphics card when a pipeline is made of it, which takes from a millisecond to
+	most of a second. So every pipeline is made here, before the level starts:
+		the ones that are always the same		in the Init of their pass
+		one for each kind of material			VK_PrepareMaterials (vk_backend.cpp), on all cores
+	One that is still made in play gets a line in the log, with the name of its shader. Then its place is one of the two.
+
+================================================================================================
+*/
+
+typedef struct {
+	nvrhi::GraphicsPipelineHandle *	pipeline;
+	nvrhi::GraphicsPipelineDesc		desc;
+	nvrhi::FramebufferInfo			target;
+} vkPipelineOrder_t;
+
+static bool								vkOrdering;			// between VK_BeginPipelines and VK_EndPipelines
+static std::vector<vkPipelineOrder_t>	vkPipelineOrders;
+
+static std::atomic<int>					vkLatePipelines;	// made in play
+static std::atomic<int>					vkLateMicroseconds;
+
+/*
+====================
+VK_LatePipelines
+====================
+*/
+void VK_LatePipelines( int &made, double &ms ) {
+	made = vkLatePipelines;
+	ms = vkLateMicroseconds * 0.001;
+}
+
+/*
+====================
+VK_PipelineMade
+
+	On any thread
+====================
+*/
+static void VK_PipelineMade( const nvrhi::IShader *shader, bool made, double start ) {
+	const char *name = shader->getDesc().debugName.c_str();
+	if ( !made ) {
+		VK_QueueMessage( true, "Vulkan: ", va( "the pipeline of %s couldn't be created", name ) );
+	} else if ( vkr.active && vkr.levelReady && !globalImages->insideLevelLoad ) {
+		const double ms = Sys_MillisecondsPrecise() - start;
+		vkLatePipelines++;
+		vkLateMicroseconds += (int)( ms * 1000.0 );
+		VK_QueueMessage( false, "Vulkan: ", va( "%s was prepared in play, %.1f ms", name, ms ) );
+	}
+}
+
+/*
+====================
+VK_CreateGraphicsPipeline
+====================
+*/
+nvrhi::GraphicsPipelineHandle VK_CreateGraphicsPipeline( const nvrhi::GraphicsPipelineDesc &desc, const nvrhi::FramebufferInfo &target ) {
+	if ( !desc.VS || !desc.PS ) {
+		return nullptr;
+	}
+	const double start = Sys_MillisecondsPrecise();
+	nvrhi::GraphicsPipelineHandle pipeline = vkr.device->createGraphicsPipeline( desc, target );
+	VK_PipelineMade( desc.PS, pipeline != nullptr, start );
+	return pipeline;
+}
+
+/*
+====================
+VK_CreateMeshletPipeline
+====================
+*/
+nvrhi::MeshletPipelineHandle VK_CreateMeshletPipeline( const nvrhi::MeshletPipelineDesc &desc, const nvrhi::FramebufferInfo &target ) {
+	const double start = Sys_MillisecondsPrecise();
+	nvrhi::MeshletPipelineHandle pipeline = vkr.device->createMeshletPipeline( desc, target );
+	VK_PipelineMade( desc.MS, pipeline != nullptr, start );
+	return pipeline;
+}
+
+/*
+====================
+VK_CreateComputePipeline
+====================
+*/
+nvrhi::ComputePipelineHandle VK_CreateComputePipeline( const nvrhi::ComputePipelineDesc &desc ) {
+	if ( !desc.CS ) {
+		return nullptr;
+	}
+	const double start = Sys_MillisecondsPrecise();
+	nvrhi::ComputePipelineHandle pipeline = vkr.device->createComputePipeline( desc );
+	VK_PipelineMade( desc.CS, pipeline != nullptr, start );
+	return pipeline;
+}
+
+/*
 ====================
 VK_CreateComputePipeline
 ====================
@@ -137,7 +241,84 @@ nvrhi::ComputePipelineHandle VK_CreateComputePipeline( nvrhi::IShader *shader, n
 	if ( bindless ) {
 		desc.addBindingLayout( VK_BindlessLayout() );
 	}
-	return vkr.device->createComputePipeline( desc );
+	return VK_CreateComputePipeline( desc );
+}
+
+/*
+====================
+VK_FullscreenDesc
+====================
+*/
+nvrhi::GraphicsPipelineDesc VK_FullscreenDesc( nvrhi::IShader *vs, nvrhi::IShader *ps, nvrhi::IBindingLayout *layout ) {
+	nvrhi::GraphicsPipelineDesc desc;
+	desc.setPrimType( nvrhi::PrimitiveType::TriangleList ).setVertexShader( vs ).setPixelShader( ps ).addBindingLayout( layout );
+	desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
+	desc.renderState.rasterState.setCullNone().setDepthClipEnable( true ).setScissorEnable( true );
+	return desc;
+}
+
+/*
+====================
+VK_BackTarget
+====================
+*/
+nvrhi::FramebufferInfo VK_BackTarget( void ) {
+	return nvrhi::FramebufferInfo().addColorFormat( VK_BACK_COLOR_FORMAT ).setDepthFormat( vkr.depthFormat );
+}
+
+/*
+====================
+VK_OrderPipeline
+====================
+*/
+void VK_OrderPipeline( nvrhi::GraphicsPipelineHandle &pipeline, const nvrhi::GraphicsPipelineDesc &desc, const nvrhi::FramebufferInfo &target ) {
+	if ( vkOrdering ) {
+		vkPipelineOrders.push_back( { std::addressof( pipeline ), desc, target } );	// a handle has its own &
+	} else {
+		pipeline = VK_CreateGraphicsPipeline( desc, target );
+	}
+}
+
+/*
+====================
+VK_BeginPipelines
+====================
+*/
+void VK_BeginPipelines( void ) {
+	vkOrdering = true;
+}
+
+/*
+====================
+VK_PipelinesJob
+====================
+*/
+static void VK_PipelinesJob( void *data, int begin, int end ) {
+	vkPipelineOrder_t *orders = (vkPipelineOrder_t *)data;
+	for ( int i = begin; i < end; i++ ) {
+		*orders[i].pipeline = VK_CreateGraphicsPipeline( orders[i].desc, orders[i].target );
+	}
+}
+
+/*
+====================
+VK_EndPipelines
+
+	One of each shader first: the driver keeps the translation, and the others, which only differ in blending or culling,
+	find it instead of all translating the same shader at once
+====================
+*/
+int VK_EndPipelines( void ) {
+	vkOrdering = false;
+	std::unordered_set<nvrhi::IShader *> seen;
+	const std::vector<vkPipelineOrder_t>::iterator others = std::stable_partition( vkPipelineOrders.begin(), vkPipelineOrders.end(),
+		[&seen]( const vkPipelineOrder_t &order ) { return seen.insert( order.desc.PS.Get() ).second; } );
+	const int numFirst = (int)( others - vkPipelineOrders.begin() );
+	const int made = (int)vkPipelineOrders.size();
+	jobSystem->ParallelFor( "shaders", VK_PipelinesJob, vkPipelineOrders.data(), numFirst );
+	jobSystem->ParallelFor( "shader variants", VK_PipelinesJob, vkPipelineOrders.data() + numFirst, made - numFirst );
+	vkPipelineOrders.clear();
+	return made;
 }
 
 /*

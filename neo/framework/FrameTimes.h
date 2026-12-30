@@ -114,7 +114,10 @@ private:
 // memory the renderer asked the driver for; every request goes to the operating system, which can take long
 #ifdef D3_VULKAN
 void		VK_MemoryRequests( int &requests, double &ms, int &live );
+// shaders that were prepared for the graphics card in play, which should have happened while loading (vk_common.cpp)
+void		VK_LatePipelines( int &made, double &ms );
 #else
+inline void	VK_LatePipelines( int &made, double &ms ) { made = 0; ms = 0.0; }
 inline void	VK_MemoryRequests( int &requests, double &ms, int &live ) { requests = live = 0; ms = 0.0; }
 #endif
 
