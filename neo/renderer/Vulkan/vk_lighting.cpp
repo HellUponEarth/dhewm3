@@ -65,6 +65,14 @@ idCVar r_vkShadowRays( "r_vkShadowRays", "3", CVAR_RENDERER | CVAR_INTEGER | CVA
 // see lighting.comp. Costs nine buffer reads per 8x8 pixels and 1 MB at 1080p.
 idCVar r_vkShadowMemory( "r_vkShadowMemory", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"where the last frame found a light fully visible or fully blocked, only some pixels trace its shadow again; 0 = every pixel does" );
+// Same picture, less noise where many lamps overlap. Costs 13 MB at 1080p, a square root and two reads per light and pixel, and
+// saves shadow rays. 0 = the pipeline and the 1 MB of before, none of this runs.
+idCVar r_vkLightChoice( "r_vkLightChoice", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"each pixel spends its r_vkShadowRays on the lights whose shadow is in question there, by brightness and by what the last frames "
+	"found, and remembers 128 lights in view instead of 32 (needs r_vkShadowMemory); 0 = on the brightest lights" );
+idCVar r_vkLightChoiceNoise( "r_vkLightChoiceNoise", "0.05", CVAR_RENDERER | CVAR_FLOAT,
+	"with r_vkLightChoice, a light whose shadow could change the light of a pixel by less than this share has no ray of its own there; "
+	"0 = every light in question has one while there are rays left", 0.0f, 1.0f );
 idCVar r_vkShadowBias( "r_vkShadowBias", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: world units a shadow ray starts off its surface", 0.0f, 16.0f );
 idCVar r_vkShadowBiasScale( "r_vkShadowBiasScale", "0.001", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
@@ -133,6 +141,9 @@ extern idCVar r_vkGIIntensity;	// vk_gi.cpp
 
 const int VK_LIGHT_TILE = 16;
 const int VK_LIGHTING_GROUP = 8;
+const int VK_CHOICE_LIGHTS = 128;		// lights that r_vkLightChoice remembers, 32 without it
+const int VK_CHOICE_TILE_WORDS = 49;	// TILE_WORDS in lighting.comp, 4 without it
+const int VK_CHOICE_CONSTANT = 50;		// LIGHT_WORDS
 
 // mirrors LightingConstants in shaders/lighting_common.glsl (std140)
 typedef struct {
@@ -149,7 +160,7 @@ typedef struct {
 	float		penumbra[4];	// pixels per unit at distance 1, widest blur in pixels
 	float		prevViewProj[16];
 	uint32_t	shadowMemory[4];	// first tile of last frame's half, of this frame's half, tiles per row, 1 = in use
-	float		prevRenderSize[4];	// width, height, 1 = last frame's half holds something
+	float		prevRenderSize[4];	// width, height, 1 = last frame's half holds something, r_vkLightChoiceNoise
 } vkLightingConstants_t;
 
 const uint32_t VK_LIGHTING_SHADOWS		= 1;
@@ -207,9 +218,13 @@ static struct vkLightingState_t {	// a named type (was anonymous): MSVC gives an
 	uint32_t						shadowMemoryHalf;
 	float							shadowPrevViewProj[16];
 	int								shadowPrevSize[2];
-	const void *					slotLight[32];		// which light has which bit (compared only, it may be gone)
-	int								slotStage[32];
-	uint64_t						slotSerial[32];		// frame it was last seen
+	const void *					slotLight[VK_CHOICE_LIGHTS];	// which light has which bit (compared only, it may be gone)
+	int								slotStage[VK_CHOICE_LIGHTS];
+	uint64_t						slotSerial[VK_CHOICE_LIGHTS];	// frame it was last seen
+	bool							lightChoice;		// r_vkLightChoice of this view, read once: slots, buffer and pipeline must agree
+	bool							shadowMemoryChoice;	// what the shadow memory was made for
+	nvrhi::ShaderHandle				choiceCS;
+	nvrhi::ComputePipelineHandle	choicePipeline;		// r_vkLightChoice 1
 
 	// window sized targets
 	nvrhi::TextureHandle			litImage;
@@ -219,7 +234,7 @@ static struct vkLightingState_t {	// a named type (was anonymous): MSVC gives an
 	nvrhi::BindingSetHandle			cullSet, ssdoSet, blurSet, compositeSet;
 	nvrhi::BindingSetHandle			lightSets[VK_MAX_FRAMES + 1];
 	const void *					lightSetTlas[VK_MAX_FRAMES + 1];
-	const void *					setKey[19];	// + the SSAO target; Shadow Filter: + the share
+	const void *					setKey[20];	// + the SSAO target; Shadow Filter: + the share
 	// 50 MB at 1080p while r_vkShadowFilter is on, one texel each while it is off
 	nvrhi::ShaderHandle				filterCS;
 	nvrhi::BindingLayoutHandle		filterLayout;
@@ -355,6 +370,14 @@ void VK_Lighting_Init( void ) {
 		common->Warning( "Vulkan: the SSAO pipelines couldn't be created, r_vkSSAO does nothing" );
 	}
 	vkl.lightPipeline = VK_CreateComputePipeline( vkl.lightCS, vkl.lightLayout, true );
+	if ( vkl.lightCS ) {
+		const nvrhi::ShaderSpecialization words = nvrhi::ShaderSpecialization::UInt32( VK_CHOICE_CONSTANT, VK_CHOICE_LIGHTS / 32 );
+		vkl.choiceCS = vkr.device->createShaderSpecialization( vkl.lightCS, &words, 1 );
+		vkl.choicePipeline = VK_CreateComputePipeline( vkl.choiceCS, vkl.lightLayout, true );
+		if ( !vkl.choicePipeline ) {
+			common->Warning( "Vulkan: the pipeline of r_vkLightChoice couldn't be created, it does nothing" );
+		}
+	}
 
 	vkl.constants = VK_CreateConstants( "lighting constants", sizeof( vkLightingConstants_t ) );
 	if ( vkr.rayQuery ) {
@@ -398,10 +421,10 @@ void VK_Lighting_Shutdown( void ) {
 		vkl.lightSets[i] = nullptr;
 		vkl.lightSetTlas[i] = NULL;
 	}
-	vkl.cullPipeline = vkl.ssdoPipeline = vkl.blurPipeline = vkl.lightPipeline = nullptr;
+	vkl.cullPipeline = vkl.ssdoPipeline = vkl.blurPipeline = vkl.lightPipeline = vkl.choicePipeline = nullptr;
 	vkl.compositePipeline = nullptr;
 	vkl.cullLayout = vkl.ssdoLayout = vkl.blurLayout = vkl.lightLayout = vkl.compositeLayout = nullptr;
-	vkl.cullCS = vkl.ssdoCS = vkl.blurCS = vkl.lightCS = vkl.compositeVS = vkl.compositePS = nullptr;
+	vkl.cullCS = vkl.ssdoCS = vkl.blurCS = vkl.lightCS = vkl.choiceCS = vkl.compositeVS = vkl.compositePS = nullptr;
 	vkl.constants = vkl.lightBuffer = vkl.tileLights = nullptr;
 	vkl.emptyTlas = nullptr;
 	vkl.litImage = vkl.ssdoRaw = vkl.ssdoBlurred = nullptr;
@@ -456,7 +479,11 @@ static void VK_EnsureLightingResources( int numLights, int lightsPerTile ) {
 		vkl.ssaoBlurred = VK_CreateImage( "SSAO blurred", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::R8_UNORM );
 		// made with the lit image, whose change also makes new binding sets
 		vkl.shadowMemoryTiles = (uint32_t)( ( ( vkr.width + 7 ) / 8 ) * ( ( vkr.height + 7 ) / 8 ) );
-		vkl.shadowMemory = VK_CreateBuffer( "shadow memory", (uint64_t)vkl.shadowMemoryTiles * 2 * 16, 16, true );
+		vkl.shadowMemory = nullptr;
+	}
+	if ( !vkl.shadowMemory || vkl.shadowMemoryChoice != vkl.lightChoice ) {
+		vkl.shadowMemoryChoice = vkl.lightChoice;
+		vkl.shadowMemory = VK_CreateBuffer( "shadow memory", (uint64_t)vkl.shadowMemoryTiles * 2 * ( vkl.lightChoice ? VK_CHOICE_TILE_WORDS : 4 ) * sizeof( uint32_t ), sizeof( uint32_t ), true );
 		vkl.shadowMemorySerial = 0;
 	}
 	if ( !vkl.lightBuffer || vkl.lightCapacity < (uint32_t)numLights ) {
@@ -479,14 +506,15 @@ VK_EnsureLightingSets
 ====================
 */
 static void VK_EnsureLightingSets( void ) {
-	const void *key[19] = {	// 17 (+ the SSAO target)
+	const void *key[20] = {	// 17 (+ the SSAO target)
 		vkl.lightBuffer.Get(), vkl.tileLights.Get(), vkl.litImage.Get(), vkl.ssdoRaw.Get(), VK_Material_ViewDepth(),
 		VK_VisBuffer_IDs(), VK_Material_GBuffer( 0 ), VK_Material_TileRates(), VK_Scene_Instances(), VK_Scene_Geometries(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
 		VK_GI_Irradiance( 0 ), VK_GI_FogVolume(),	// GI targets
 		vkl.ssaoRaw.Get(),
 		vkl.unshadowed.Get(),
-		VK_VisBuffer_Clusters() };
+		VK_VisBuffer_Clusters(),
+		vkl.shadowMemory.Get() };
 	if ( !memcmp( key, vkl.setKey, sizeof( key ) ) && vkl.cullSet ) {
 		return;
 	}
@@ -688,8 +716,9 @@ bool VK_LinearLight( void ) {
 VK_ShadowSlot
 
 	A light keeps its bit while it is in view. A bit is given to another light
-	only after eight frames, when nothing of the old one is left in the tiles. Without a free bit (more than 32
-	lights at once) the light is traced by every pixel, as before.
+	only after eight frames, when nothing of the old one is left in the tiles; with r_vkLightChoice a tile may
+	remember a light for sixteen. Without a free bit (more than 32 lights at once, 128 with r_vkLightChoice) the
+	light is traced by every pixel, as before.
 ====================
 */
 static uint32_t VK_ShadowSlot( const void *light, int stage ) {
@@ -697,12 +726,14 @@ static uint32_t VK_ShadowSlot( const void *light, int stage ) {
 		return 0;
 	}
 	int unused = -1;
-	for ( int i = 0; i < 32; i++ ) {
-		if ( vkl.slotLight[i] == light && vkl.slotStage[i] == stage && vkl.slotSerial[i] + 8 >= vkr.frameSerial ) {
+	const int numSlots = vkl.lightChoice ? VK_CHOICE_LIGHTS : 32;
+	const uint64_t keep = vkl.lightChoice ? 20 : 8;
+	for ( int i = 0; i < numSlots; i++ ) {
+		if ( vkl.slotLight[i] == light && vkl.slotStage[i] == stage && vkl.slotSerial[i] + keep >= vkr.frameSerial ) {
 			vkl.slotSerial[i] = vkr.frameSerial;
 			return VK_LIGHT_HAS_SLOT | ( (uint32_t)i << VK_LIGHT_SLOT_SHIFT );
 		}
-		if ( unused < 0 && ( !vkl.slotLight[i] || vkl.slotSerial[i] + 8 < vkr.frameSerial ) ) {
+		if ( unused < 0 && ( !vkl.slotLight[i] || vkl.slotSerial[i] + keep < vkr.frameSerial ) ) {
 			unused = i;
 		}
 	}
@@ -1101,6 +1132,7 @@ VK_BuildLightList
 ====================
 */
 static void VK_BuildLightList( const viewDef_t *view ) {
+	vkl.lightChoice = r_vkLightChoice.GetBool() && r_vkShadowMemory.GetBool() && vkl.choicePipeline;
 	vkl.lights.clear();
 	vkl.lightBounds.clear();
 	vklOffScreenLights.clear();
@@ -1221,7 +1253,7 @@ VK_LightingPass
 */
 static void VK_LightingPass( nvrhi::ICommandList *cmd, void * ) {
 	nvrhi::ComputeState state;
-	state.pipeline = vkl.lightPipeline;
+	state.pipeline = vkl.lightChoice ? vkl.choicePipeline : vkl.lightPipeline;
 	state.bindings = { vkl.frameLightSet, VK_BindlessTable() };
 	cmd->setComputeState( state );
 	cmd->dispatch( ( vkl.renderWidth + VK_LIGHTING_GROUP - 1 ) / VK_LIGHTING_GROUP, ( vkl.renderHeight + VK_LIGHTING_GROUP - 1 ) / VK_LIGHTING_GROUP );
@@ -1340,6 +1372,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 		c.prevRenderSize[0] = (float)( filled ? vkl.shadowPrevSize[0] : vkl.renderWidth );
 		c.prevRenderSize[1] = (float)( filled ? vkl.shadowPrevSize[1] : vkl.renderHeight );
 		c.prevRenderSize[2] = filled ? 1.0f : 0.0f;
+		c.prevRenderSize[3] = r_vkLightChoiceNoise.GetFloat();
 		memcpy( vkl.shadowPrevViewProj, c.viewProj, sizeof( vkl.shadowPrevViewProj ) );
 		vkl.shadowPrevSize[0] = vkl.renderWidth;
 		vkl.shadowPrevSize[1] = vkl.renderHeight;

@@ -1022,9 +1022,9 @@ const uint32_t VK_LIGHT_NO_SHADOWS		= 2;
 const uint32_t VK_LIGHT_NO_SPECULAR		= 4;
 const uint32_t VK_LIGHT_PARALLEL		= 8;
 const uint32_t VK_LIGHT_WORLD_SHADOWS	= 32;	// only world geometry casts shadows
-// bits 27 to 31 are the light's bit in the shadow masks of a tile
-const uint32_t VK_LIGHT_HAS_SLOT		= 1u << 26;
-const uint32_t VK_LIGHT_SLOT_SHIFT		= 27;
+// bits 25 to 31 are the light's bit in the shadow masks of a tile
+const uint32_t VK_LIGHT_HAS_SLOT		= 1u << 24;
+const uint32_t VK_LIGHT_SLOT_SHIFT		= 25;
 
 // only the direct light on surfaces looks at it, for all others it is a light without shadows
 const uint32_t VK_LIGHT_FILL_SHADOWS	= 256;
