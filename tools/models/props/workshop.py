@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Double lab sink and the kinked blast shutter with its hydraulic rams."""
+import random
 from facility import *
 from furniture import bent
 from washroom import oval, tube, screws
@@ -73,7 +74,7 @@ def shutter_small():
     P += leaf(-18.5, -165.6, -87, cols, [(-34, 34, -141)], (-29, -132, 29, -98))
     P += moved(leaf(0, 1.6, 57, cols, [(-34, 34, 9)], (-27, 17, 27, 45)), S)
     P += leaf(3.1, -29.4, 3, cols, [], None)+[L(rr(-20, -22, 20, -5, 1, 3), 4.1, 4.75, 'frame', .2)]+[L(rr(-18+k*4.1, -20, -15.4+k*4.1, -7, 1, 3), 4.6, 5.0, 'dark', .1) for k in range(9)]+[bolt((4.75, y, z), X, .45, .3) for y in (-19, 19) for z in (-20.8, -6.2)]
-    P += [L(rr(-31, -162.6, 31, -145, 1, 3), -17.5, -17.1, 'accent', .12)]+[L(rr(s*50-3.8, -28+k*3.2, s*50+3.8, -26.4+k*3.2, .6, 3), 4.1, 4.6, 'dark', .1) for s in (-1, 1) for k in range(8)]
+    P += [L(rr(-26+k*7.6, -161.6, -20.8+k*7.6, -146, 1, 3), -17.5, -17.1, 'dark', .1) for k in range(7)]+[L(rr(s*50-3.8, -28+k*3.2, s*50+3.8, -26.4+k*3.2, .6, 3), 4.1, 4.6, 'dark', .1) for s in (-1, 1) for k in range(8)]
     # back of the leaves
     B = lambda q, x0, x1, m, e=.25: W(q, x0, x1, m, e, 3); P += [B(rr(a, -164, a+36.4, -86, 1.2), -24.2, -23.3, 'paint') for a in (-56.4, -18.2, 20)]+[B(rr(a, -29, a+55.6, 2.6, 1.2), -4.3, -3.4, 'paint') for a in (-56.4, .8)]
     B2 = Matrix.Translation((-23.5, 0, -82.6)) @ Matrix.Rotation(math.atan2(19.9, 51.6), 4, 'Y'); P += moved([B(rr(a, 1.4, a+36.4, 53.6, 1.2), -.8, .2, 'paint') for a in (-56.4, -18.2, 20)], B2)
@@ -92,3 +93,35 @@ def shutter_small():
         P += moved([L(rr(y-8.6, 31, y+8.6, 55.6, 1.2, 3), .8, 1.6, 'frame', .2)]+[bolt((1.6, y+a, z), X, .7, .45) for a in (-7.4, 7.4) for z in (33, 53.6)], S)
     return join('shutter_small', flat(P))
 SHUTTER_S = [((-26, -64, -169), (-16, 64, -86)), ((-24, -64, -86), (-9, 64, -67)), ((-17, -64, -67), (-3, 64, -49)), ((-10, -64, -49), (4, 64, -31)), ((-6, -64, -31), (5.6, 64, 6))]
+
+# ---- fluorescent tubes: caps and pins are ours, the glass keeps the game's glowing material, so it still switches and flickers ----
+def tube_caps(x0, x1, z):
+    P = []
+    for x, s in ((x0, 1), (x1, -1)):
+        P += [disc((x, 0, z), (s, 0, 0), 1.56, 2.3, 'steel', .2, 32), disc((x+s*2.2, 0, z), (s, 0, 0), 1.5, .35, 'frame', .08, 32), disc((x-s*.02, 0, z), (s, 0, 0), 1.15, .1, 'rubber', .03, 24)]+[bevel(cyl('pin', (x-s*.75, y, z), (s, 0, 0), .16, .8, 10, 'steel'), .05, 1) for y in (-.62, .62)]+[ringed((x+s*1.1, 0, z), X, 1.6, .14, 'steel', .04, 32)]
+    return P
+def bulb_long(): return join('bulb', flat(tube_caps(4, 56, -75.5)))
+def bulb_short(): return join('bulb', flat(tube_caps(0, 52, 0)))
+def broken(x0, x1, z, seed):
+    """the tube is gone: glass teeth, dust and a loose filament at both sockets"""
+    P = tube_caps(x0, x1, z); r = random.Random(seed)
+    for x, s in ((x0+2.4, 1), (x1-2.4, -1)):
+        n = 28; L = [max(.5, 1.2+1.5*math.sin(k*2*math.pi/n*2+r.random()*2)+r.uniform(-.7, .9)+(2.2 if k % 9 == 4 else 0)) for k in range(n)]; ring_ = lambda rr_, f: [(x+s*f(k), rr_*math.cos(2*math.pi*k/n), z+s*rr_*math.sin(2*math.pi*k/n)) for k in range(n)]
+        P += [loft('glass', [ring_(1.42, lambda k: -.1), ring_(1.42, lambda k: L[k]*.5), ring_(1.42, lambda k: L[k]), ring_(1.34, lambda k: L[k]-.03), ring_(1.34, lambda k: L[k]*.5), ring_(1.34, lambda k: -.05)], 'lamp')]
+        P += [bent('lead', [(x, y, z), (x+s*1.1, y*.9, z), (x+s*1.5, y*.6, z-.1)], .07, .2, 'steel', 8, 3) for y in (-.5, .5)]+[bent('coil', [(x+s*(1.5+.1*k*(1 if k < 6 else .3)), -.3+.05*k+.09*math.cos(k*2.1), z-.1-.012*k*k+.09*math.sin(k*2.1)) for k in range(16)], .035, .05, 'steel', 6, 2)]
+    return P
+def bulb_long_broken(): return join('bulb', flat(broken(4, 56, -75.5, 3)))
+def bulb_short_broken(): return join('bulb', flat(broken(0, 52, 0, 5)))
+def glass(mat, x0, x1, z, r, uv, flare=None, n=32):
+    import numpy as np
+    xs = np.linspace(x0, x1, 9); a = np.arange(n+1)*2*math.pi/n; X_, A = np.meshgrid(xs, a, indexing='ij'); N = np.stack([0*A, np.cos(A), np.sin(A)], -1).reshape(-1, 3); P = N*r+np.stack([X_, 0*A, 0*A+z], -1).reshape(-1, 3); t = (X_-x0)/(x1-x0); U = np.stack(uv(t, A), -1).reshape(-1, 2); T = []
+    for i in range(len(xs)-1):
+        for j in range(n): k = i*(n+1)+j; T += [(k, k+1, k+n+1), (k+1, k+n+2, k+n+1)]
+    T = np.array(T); p = P[T[0]]
+    if np.dot(np.cross(p[1]-p[0], p[2]-p[0]), N[T[0][0]]) > 0: T = T[:, ::-1]   # clockwise from outside, as the writers want it
+    return [(mat, P, N, U, T)]
+def glass_long(): return glass('textures/base_light/gottubelight', 6.4, 53.6, -75.5, 1.45, lambda t, A: (.045+.91*t, .5+.5*__import__('numpy').cos(A)))
+def glass_short(): return glass('models/mapobjects/swinglights/work/swinglighttex2', 2.4, 49.6, 0, 1.45, lambda t, A: (A/(2*math.pi), .954-.908*t))
+def flare_long(): yield ('textures/sfx/flare', (15, .3, -78), (47, .3, -78), (47, -.3, -78), (15, -.3, -78), ((1, 1), (0, 1), (0, 0), (1, 0)))
+def flare_short(): yield ('textures/sfx/flaresizeable', (5, .5, -2.5), (47, .5, -2.5), (47, -.5, -2.5), (5, -.5, -2.5), ((0, 1), (1, 1), (1, 0), (0, 0)))
+BULB_L = [((4, -1.5, -77), (56, 1.5, -74))]; BULB_S = [((0, -1.5, -1.5), (52, 1.5, 1.5))]
