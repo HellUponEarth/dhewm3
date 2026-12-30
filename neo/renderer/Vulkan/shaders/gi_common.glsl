@@ -85,6 +85,7 @@ const uint FOG_HISTORY			= 1u;	// temporal reprojection of the froxels
 const uint FOG_SHADOWS			= 2u;	// shadow rays for the first lights of a froxel's cell
 const uint FOG_HALF				= 4u;	// half of the froxels are lit, the others keep what the history has
 const uint FOG_OTHER_HALF		= 8u;	// which half, changes every frame
+const uint FOG_PICK_LIGHT		= 16u;	// r_vkFogPickLight
 
 layout( set = 0, binding = 257, std140 ) uniform GIBlock { GIConstants gc; };
 

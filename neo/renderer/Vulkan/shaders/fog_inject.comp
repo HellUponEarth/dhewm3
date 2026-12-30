@@ -95,6 +95,20 @@ vec4 FroxelHistory( vec3 p ) {
 
 /*
 ====================
+FroxelDice
+
+	0 to 1, another number for every froxel, and one that fills the range evenly from frame to frame
+====================
+*/
+float FroxelDice( uvec3 f ) {
+	uint h = ( f.x * 73856093u ) ^ ( f.y * 19349663u ) ^ ( f.z * 83492791u );
+	h = ( h ^ ( h >> 15u ) ) * 747796405u;
+	h ^= h >> 14u;
+	return fract( float( h & 0xffffu ) / 65536.0 + float( lc.options.y & 255u ) * 0.6180340 );
+}
+
+/*
+====================
 ShaftVisibility
 
 	How much of a light with shafts gets to a froxel. A blade's shadow is about as wide as
@@ -189,6 +203,14 @@ void main() {
 		uint count = lightGrid[base];
 		uint traced = 0u;
 		uint maxShadowed = ( gc.fogGrid.w & FOG_SHADOWS ) != 0u ? uint( gc.fogParams2.w ) : 0u;
+		// One ray for all lamps of the cell instead of one each: it goes to a lamp drawn by its share of their light, which then
+		// stands for all of them. Right on average, and the history does the averaging. Relit levels have twice id's lamps in
+		// a place, and the cost of the fog went up with them.
+		bool pick = ( gc.fogGrid.w & FOG_PICK_LIGHT ) != 0u && maxShadowed > 0u;
+		float dice = pick ? FroxelDice( f ) : 0.0;
+		float total = 0.0;
+		vec3 picked = vec3( 0.0 ), pickedAt = vec3( 0.0 );
+		uint pickedMask = 0u;
 		for ( uint i = 0u; i < count; i++ ) {
 			Light l = lights[lightGrid[base + 1u + i]];
 			// shafts keep less of the past, which would show the jitter of p as a chess board
@@ -210,6 +232,20 @@ void main() {
 				// a light at the eye (the flashlight) always gets its ray. It had to
 				// queue with the others, so its beam vanished wherever enough lights overlapped
 				bool atEye = ( distance( l.origin.xyz, lc.viewOrigin.xyz ) < 64.0 || shaftLight || ( l.flags & LIGHT_SUN ) != 0u ) && maxShadowed > 0u;	// Turning Fans: + shaftLight
+				if ( pick && !atEye ) {
+					float share = max( light.r, max( light.g, light.b ) );
+					total += share;
+					float chance = share / total;
+					if ( dice < chance ) {
+						dice /= chance;
+						picked = light / share;
+						pickedAt = ShadowRayEnd( l, p, l.origin.xyz );
+						pickedMask = ShadowMaskOfLight( l.flags );
+					} else {
+						dice = ( dice - chance ) / ( 1.0 - chance );
+					}
+					continue;
+				}
 				if ( traced >= maxShadowed && !atEye ) {
 					continue;	// an unshadowed shaft would shine through walls: leave it out
 				}
@@ -220,6 +256,9 @@ void main() {
 			}
 			inScatter += light;
 			shafts += light * l.color.w;
+		}
+		if ( total > 0.0 ) {
+			inScatter += picked * total * TraceShadowMask( p, pickedAt, pickedMask );
 		}
 	}
 	if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {

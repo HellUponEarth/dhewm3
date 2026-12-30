@@ -151,7 +151,9 @@ idCVar r_vkFogGridWidth( "r_vkFogGridWidth", "160", CVAR_RENDERER | CVAR_INTEGER
 idCVar r_vkFogGridHeight( "r_vkFogGridHeight", "90", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "froxels down the view", 9, 270 );
 idCVar r_vkFogSlices( "r_vkFogSlices", "64", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "froxel depth slices", 16, 128 );
 idCVar r_vkFogShadowedLights( "r_vkFogShadowedLights", "4", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"lights with shadow rays per froxel (more lights of a cell are left out)" );
+	"without r_vkFogPickLight: lights with shadow rays per froxel (more lights of a cell are left out); 0 = no shadow rays" );
+idCVar r_vkFogPickLight( "r_vkFogPickLight", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"one shadow ray per froxel, to a lamp drawn by its share of the light there, instead of one for each of r_vkFogShadowedLights; 0 = one each" );
 idCVar r_vkFogAmbient( "r_vkFogAmbient", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the irradiance volumes' light in the fog" );
 idCVar r_vkFogTemporal( "r_vkFogTemporal", "0.9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of last frame's froxels kept (0 = no temporal filter)", 0.0f, 0.98f );
@@ -203,6 +205,7 @@ const uint32_t VK_FOG_HISTORY		= 1;
 const uint32_t VK_FOG_SHADOWS		= 2;
 const uint32_t VK_FOG_HALF			= 4;
 const uint32_t VK_FOG_OTHER_HALF	= 8;
+const uint32_t VK_FOG_PICK_LIGHT	= 16;
 
 // mirrors GIConstants in shaders/gi_common.glsl (std140)
 typedef struct {
@@ -2035,7 +2038,8 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	c.fogGrid[2] = (uint32_t)vkgi.fogSize[2];
 	const float fogHistory = r_vkFogTemporal.GetFloat();
 	c.fogGrid[3] = ( history && vkgi.haveFogHistory && fogHistory > 0.0f ? VK_FOG_HISTORY : 0 )
-		| ( in.tlasReal && in.shadows ? VK_FOG_SHADOWS : 0 );
+		| ( in.tlasReal && in.shadows ? VK_FOG_SHADOWS : 0 )
+		| ( ( history && fogHistory > 0.0f && r_vkFogPickLight.GetBool() ) ? VK_FOG_PICK_LIGHT : 0 );	// the history averages the draws
 	c.fogParams2[0] = r_vkFogAmbient.GetFloat();
 	c.fogParams2[1] = fogHistory;
 	uint32_t jitterIndex = (uint32_t)( vkr.frameSerial & 15 );
