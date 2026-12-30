@@ -905,6 +905,7 @@ const float BEND_SAME = 0.05f;				// units, curved copies that differ less share
 // triangle's three tangent planes are known for every point of the picture.
 struct bentPart_t {
 	panelPiece_t				shape;			// in the copy, both sides 0..1, counter-clockwise
+	panelPiece_t				edges;			// the direction from each corner of it to the next, see JoinParts()
 	idVec2						st;				// the triangle's first corner
 	idVec3						xyz, xyzS, xyzT;	// there, and the change along the picture
 	idVec3						normal, normalS, normalT;
@@ -989,6 +990,12 @@ void JoinParts( std::vector<bentPart_t> &parts ) {
 			}
 		}
 		std::rotate( shape.begin(), shape.begin() + first, shape.end() );
+		// PartAt() asks for every corner of a panel, normalizing there took a sixth of EnPro's loading time
+		parts[i].edges.resize( shape.size() );
+		for ( size_t k = 0; k < shape.size(); k++ ) {
+			parts[i].edges[k] = shape[( k + 1 ) % shape.size()] - shape[k];
+			parts[i].edges[k].Normalize();
+		}
 	}
 	std::sort( parts.begin(), parts.end(), []( const bentPart_t &a, const bentPart_t &b ) {
 		const int x = idMath::FtoiFast( a.shape[0].x * 1000.0f ), y = idMath::FtoiFast( b.shape[0].x * 1000.0f );
@@ -1206,14 +1213,17 @@ PartAt
 */
 const bentPart_t &PartAt( const std::vector<bentPart_t> &parts, const idVec2 &p, bool *found = NULL ) {
 	const float NEAR_EDGE = -1e-4f;		// parts of a picture
+	if ( parts.size() == 1 && !found ) {
+		return parts[0];
+	}
 	size_t best = 0;
 	float farthest = -idMath::INFINITY;
 	for ( size_t i = 0; i < parts.size() && farthest < NEAR_EDGE; i++ ) {
 		const panelPiece_t &shape = parts[i].shape;
 		float inside = idMath::INFINITY;
-		for ( size_t e = 0; e < shape.size(); e++ ) {
-			idVec2 d = shape[( e + 1 ) % shape.size()] - shape[e];
-			d.Normalize();
+		// an edge that is further away than the best part rules this one out
+		for ( size_t e = 0; e < shape.size() && inside > farthest; e++ ) {
+			const idVec2 &d = parts[i].edges[e];
 			inside = Min( inside, d.x * ( p.y - shape[e].y ) - d.y * ( p.x - shape[e].x ) );
 		}
 		if ( inside > farthest ) {
