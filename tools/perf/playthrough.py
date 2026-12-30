@@ -23,12 +23,15 @@ OPENED = re.compile(rb'Opened this log at (\S+ \S+)')
 SLOW = re.compile(r'^slow: (\d+) FPS, ([\d.]+) ms per frame \(worst ([\d.]+)\) in (\S+) at (-?\d+) (-?\d+) (-?\d+) (-?\d+)(?:, limited by (.+))?')
 STOP = re.compile(r'^stop: (\d+) ms in (\S+)(?: at (-?\d+) (-?\d+) (-?\d+))?: (.*)')
 LEVEL = re.compile(r'^level: (\S+), (\d+) s played, ([\d.]+) FPS on average, ([\d.]+) % of the time under 55 FPS, ([\d.]+) % under 30')
+WAY = re.compile(r'^way: ([^\s:]+):(.+)')
+LEVEL_FILE = re.compile(r'^level file: (\S+), changed (\d+)')
 PASS = re.compile(r'^    +([\d.]+) ms  (.+)')
 
 
 class Level:
     def __init__(self):
-        self.visits, self.slow, self.stops = [], [], []
+        self.visits, self.slow, self.stops, self.way = [], [], [], []   # way: x y z yaw FPS of every second
+        self.changed = 0        # when the level's .map was last changed, 0 if unknown
 
 
 def read_log(path, levels):
@@ -42,6 +45,10 @@ def read_log(path, levels):
             elif m := STOP.match(line):
                 at = tuple(map(int, m.group(3, 4, 5))) if m[3] else None
                 levels[m[2]].stops.append(dict(ms=int(m[1]), at=at, why=m[6].strip(), log=os.path.basename(path)))
+            elif m := WAY.match(line):
+                levels[m[1]].way += [list(map(int, second.split())) for second in m[2].split(',')]
+            elif m := LEVEL_FILE.match(line):
+                levels[m[1]].changed = int(m[2])
             elif m := LEVEL.match(line):
                 now = (m[1], int(m[2]), float(m[3]), float(m[4]), float(m[5]))
                 # the line repeats every minute with the sums so far; a lower time is a new visit
@@ -52,6 +59,25 @@ def read_log(path, levels):
             elif block and (m := PASS.match(line)):
                 if len(block['passes']) < 3:
                     block['passes'].append(m[2].strip())
+
+
+def find_logs(folder, since=''):
+    """Yields path, date and the first bytes of every session's log, oldest first."""
+    if os.path.isfile(folder):
+        paths = [folder]
+    else:
+        kept = os.path.join(folder, 'logs')
+        paths = sorted(os.path.join(kept, f) for f in os.listdir(kept) if f.endswith('.txt')) if os.path.isdir(kept) else []
+        paths += [p for p in [os.path.join(folder, 'dhewm3log.txt')] if os.path.exists(p)]
+    seen = set()
+    for path in paths:
+        # the last log is also among the kept ones once the game has been started again and closed early
+        with open(path, 'rb') as log:
+            head = log.read(4096)
+        opened = OPENED.match(head)     # the first line of every log
+        if opened and head not in seen and opened[1].decode() >= since:
+            seen.add(head)
+            yield path, opened[1].decode(), head
 
 
 def spots(blocks):
@@ -102,23 +128,10 @@ def main():
     parser.add_argument('--spots', type=int, default=8, help='how many spots and stops per level (default 8)')
     args = parser.parse_args()
 
-    if os.path.isfile(args.folder):
-        paths = [args.folder]
-    else:
-        kept = os.path.join(args.folder, 'logs')
-        paths = sorted(os.path.join(kept, f) for f in os.listdir(kept) if f.endswith('.txt')) if os.path.isdir(kept) else []
-        paths += [p for p in [os.path.join(args.folder, 'dhewm3log.txt')] if os.path.exists(p)]
     levels = defaultdict(Level)
-    sessions, seen = [], set()
-    for path in paths:
-        # the last log is also among the kept ones once the game has been started again and closed early
-        with open(path, 'rb') as log:
-            head = log.read(4096)
-        opened = OPENED.match(head)     # the first line of every log
-        if not opened or head in seen or opened[1].decode() < args.since:
-            continue
-        seen.add(head)
-        sessions.append(opened[1].decode())
+    sessions = []
+    for path, opened, _ in find_logs(args.folder, args.since):
+        sessions.append(opened)
         read_log(path, levels)
     if not sessions:
         parser.exit(1, 'no logs found\n')

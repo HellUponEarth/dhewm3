@@ -48,7 +48,11 @@ that are logged. `com_slowLog 0` turns it off.
 - A single frame of 100 ms or more gets a line that starts with `stop:`, with the position and the first file that was opened
   during it.
 - A line that starts with `level:` comes every minute and when a level ends: time played, average, and the share of slow seconds.
+- A line that starts with `way:` has twenty seconds of the player's way: position, direction and frames per second of each. A line
+  that starts with `level file:` says when the level's `.map` was last changed (seconds since 1970).
 - **All sessions are kept.** `dhewm3log.txt` starts anew with every start of the game, so the finished one is copied to
   `logs/<date>_<time>.txt` beside it first. The newest 200 stay.
 - `python3 tools/perf/playthrough.py "<folder of the saved games>"` reads them all and lists the worst spots of each level, with
   what limited the frame rate there.
+- `python3 tools/perf/slowmap.py "<folder of the saved games>" --game "<Doom 3 folder>" -o slow-spots.html` draws the same as a
+  page: every level seen from above, with the slow places and stops marked on it.

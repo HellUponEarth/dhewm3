@@ -34,6 +34,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "framework/Benchmark.h"
 #include "framework/Common.h"
 #include "framework/CVarSystem.h"
+#include "framework/FileSystem.h"
 #include "framework/Session_local.h"
 #include "renderer/RenderStats.h"
 #include "framework/FrameTimes.h"
@@ -346,12 +347,48 @@ typedef struct {
 
 static levelTotals_t	level;
 
+static const int	SLOWLOG_WAY_SECONDS = 20;		// seconds of the player's way in one line
+static idStr		way;							// not written yet
+static int			waySeconds;
+
+/*
+====================
+WriteWay
+
+	The blocks only know the slow places. The way, with the speed of every second of it, also tells which places are fast and
+	which were never visited; tools/perf/slowmap.py draws it.
+====================
+*/
+static void WriteWay( void ) {
+	if ( waySeconds > 0 ) {
+		common->Printf( "way: %s:%s\n", level.map.c_str(), way.c_str() );
+	}
+	way.Clear();
+	waySeconds = 0;
+}
+
+/*
+====================
+AddWaySecond
+====================
+*/
+static void AddWaySecond( double fps ) {
+	idVec3 origin( vec3_origin );
+	idMat3 axis( mat3_identity );
+	R_Stats_View( origin, axis );
+	way += va( "%s %.0f %.0f %.0f %.0f %.0f", waySeconds ? "," : "", origin.x, origin.y, origin.z, axis.ToAngles().yaw, fps );
+	if ( ++waySeconds == SLOWLOG_WAY_SECONDS ) {
+		WriteWay();
+	}
+}
+
 /*
 ====================
 WriteLevel
 ====================
 */
 static void WriteLevel( void ) {
+	WriteWay();
 	if ( level.seconds < 1 || level.ms == level.written ) {
 		return;
 	}
@@ -380,6 +417,7 @@ static void CountLevelFrame( double ms ) {
 		level.seconds++;
 		level.under55 += fps < 55.0;
 		level.under30 += fps < 30.0;
+		AddWaySecond( fps );
 		level.second = 0.0;
 		level.secondFrames = 0;
 	}
@@ -603,6 +641,11 @@ void SlowLog_LevelStarts( void ) {
 	WriteLevel();
 	level = levelTotals_t();
 	level.map = sessLocal.GetCurrentMapName();
+	// Slow places only compare between sessions with the same version of the level. Seconds since 1970; none inside a pk4.
+	ID_TIME_T changed;
+	fileSystem->ReadFile( va( "%s.map", level.map.c_str() ), NULL, &changed );
+	common->Printf( "level file: %s, %s\n", level.map.c_str(),
+		changed == 0 || changed == FILE_NOT_FOUND_TIMESTAMP ? "from a pk4" : va( "changed %lld", (long long)changed ) );
 	slowLogFresh = true;
 	SlowLog_Frame();
 }
