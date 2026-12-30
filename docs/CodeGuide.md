@@ -11,7 +11,7 @@ All paths are inside `neo/`.
 | --- | --- |
 | `framework/` | Everything that is not drawing, sound or gameplay: startup, the main loop, files, console, cvars, commands, decls, savegames, jobs |
 | `game/` | Doom 3's gameplay, built as its own library (`base`) |
-| `d3xp/` | The same for Resurrection of Evil. Most files are twins of `game/`: **a change in one belongs in the other** |
+| `d3xp/` | The same for Resurrection of Evil. Most files are twins of `game/`: **a change in one belongs in the other**, until [the two become one](OneGameCopy.md) |
 | `game_shared/` | Our additions that are the same for both games (gore, cloth, Jolt, monsters thinking in turns). There is one copy, and each game compiles it against its own headers |
 | `renderer/` | The front end: what is visible, materials, models, images |
 | `renderer/Vulkan/` | The back end: everything that talks to the graphics card. The shaders are in `shaders/` |
