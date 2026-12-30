@@ -33,6 +33,9 @@ If you have questions concerning this license or the applicable additional terms
 
 	Save and Restore of a class must handle the same members in the same order. Nothing checks that for you.
 
+	New data goes into a named idSaveBlock at the end of a class, so older builds can still load the savegame.
+	See docs/SafeSaves.md.
+
 ===============================================================================
 */
 
@@ -55,6 +58,8 @@ Save game related helper classes.
 const int INITIAL_RELEASE_BUILD_NUMBER = 1262;
 
 class idSaveGame {
+	friend class			idSaveBlock;	// Code Modification - Save Blocks
+
 public:
 							idSaveGame( idFile *savefile );
 							~idSaveGame();
@@ -113,7 +118,39 @@ private:
 	void					CallSave_r( const idTypeInfo *cls, const idClass *obj );
 };
 
+// Code Modification - Save Blocks
+const int SAVE_BLOCKS_VERSION = 8;		// the first INTERNAL_SAVEGAME_VERSION with blocks
+
+/*
+===============================================================================
+
+	idSaveBlock
+
+	Everything written while it exists is one block, stored with its name and length. A build that doesn't know the name
+	skips the block, and a savegame without it leaves the defaults. So data can be added without raising
+	INTERNAL_SAVEGAME_VERSION, which would lock out older builds.
+
+	Named blocks must come after all data of a Save function that has no name. Their order doesn't matter.
+	Without a name the block stands at a fixed place. That lets a small class, whose data lies in the middle of
+	another one's, have named blocks at its own end.
+
+===============================================================================
+*/
+
+class idSaveBlock {
+public:
+							idSaveBlock( idSaveGame *savefile, const char *name = "" );
+							~idSaveBlock( void );
+
+private:
+	idSaveGame *			savefile;
+	int						start;
+};
+// End of Code Modification - Save Blocks
+
 class idRestoreGame {
+	friend class			idRestoreBlock;	// Code Modification - Save Blocks
+
 public:
 							idRestoreGame( idFile *savefile );
 							~idRestoreGame();
@@ -190,7 +227,42 @@ private:
 
 	idList<idClass *>		objects;
 
+	// Code Modification - Save Blocks: the block that is being read
+	int						blockEnd;
+	int						firstNamed;		// where its named blocks start, -1 until one is asked for
+	// End of Code Modification - Save Blocks
+
 	void					CallRestore_r( const idTypeInfo *cls, idClass *obj );
 };
+
+// Code Modification - Save Blocks
+/*
+===============================================================================
+
+	idRestoreBlock
+
+	Reads what an idSaveBlock of the same name wrote. When it goes away, the file stands behind the block, however much
+	of it was read.
+
+===============================================================================
+*/
+
+class idRestoreBlock {
+public:
+							idRestoreBlock( idRestoreGame *savefile, const char *name = "" );
+							~idRestoreBlock( void );
+
+	bool					Found( void ) const { return found; }
+
+private:
+	idRestoreGame *			savefile;
+	bool					found;
+	bool					inFile;			// false in savegames from before there were blocks
+	int						outerEnd;
+	int						outerFirstNamed;
+
+	bool					Enter( int name );
+};
+// End of Code Modification - Save Blocks
 
 #endif /* !__SAVEGAME_H__*/
