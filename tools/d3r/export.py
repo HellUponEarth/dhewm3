@@ -24,6 +24,7 @@ All pictures are .png at full size. Open them in GIMP.
   name_n     normal map. Green points DOWN (DirectX style). Blender wants it up: invert the green channel there.
   name_orm   red = ambient occlusion, green = roughness, blue = metal
   no ending  a picture without a surface: sign, screen, decal, light shape. It has the name of the original.
+  name_lit   the colour with the original light still in it, for the few materials without these maps
   name_c     a decal that adds light. Its empty areas have to stay pure black.
 
 A second version of a name (name_2_d) belongs to a material that uses the same colour with other maps.
@@ -126,6 +127,9 @@ def main():
             game, kind, folder = around.most_common(1)[0][0] if around else ("Doom 3", "Other", "Doom 3\\Other\\" + os.path.dirname(key).replace("/", "\\"))
             original = ""
         dst = os.path.join(out, *folder.split("\\"), name + ".png")
+        if dst.lower() in info and not rel.startswith(d3r.SET_DIR):
+            # some materials show the same colour without a PBR surface: that picture keeps the light painted in it
+            dst = dst[:-4] + "_lit.png"
         if dst.lower() in info:
             sys.exit("two pictures for %s: %s and %s" % (dst, rel, info[dst.lower()][5]))
         info[dst.lower()] = [game, kind, os.path.relpath(dst, out), how, original, rel]
