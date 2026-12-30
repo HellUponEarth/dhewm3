@@ -46,6 +46,17 @@ def paving(size, Y, Z, count, seed):
     gap = np.hypot(*np.moveaxis(at-other, -1, 0)); d = (second**2-near**2)/np.maximum(2*gap, 1e-3)   # distance to the line between the two nearest middles
     return d, num, np.clip(at[..., 0]*2*n/w, -1, 1), np.clip(at[..., 1]*2*n/h, -1, 1)
 
+def slabs(size, Y, Z, plan, columns, rows):
+    """the same as blocks() for a drawn plan of rectangles (x0, y0, x1, y1), y down as in a drawing; they may run over the picture's edges.
+    The place inside a slab grows only near its sides, over half a block of a picture with so many columns and rows"""
+    w, h = size; D = h-Z; d = np.full(Y.shape, -1e9, 'f4'); num = np.zeros(Y.shape, int); u = np.zeros(Y.shape, 'f4'); v = u.copy()
+    for k, (x0, y0, x1, y1) in enumerate(plan):
+        for a in (-w, 0, w):
+            for b in (-h, 0, h):
+                l, r, t, f = Y-x0-a, x1+a-Y, D-y0-b, y1+b-D; e = np.minimum(np.minimum(l, r), np.minimum(t, f)); m = e > d
+                d = np.where(m, e, d); num = np.where(m, k, num); side = lambda p, q, n: np.where(p < q, -1, 1)*np.clip(1-np.minimum(p, q)*2*n, 0, 1); u = np.where(m, side(l, r, columns/w), u); v = np.where(m, side(f, t, rows/h), v)
+    return np.maximum(d, 0), num, u, v
+
 def skeleton(Y, Z, y, z):
     """height of half a body set into the wall at y, z: skull, spine and ribs; 0 where there is none"""
     u, v = Y-y, Z-z; H = np.zeros(Y.shape, 'f4'); ball = lambda a, b, ra, rb, t: t*np.sqrt(np.clip(1-((u-a)/ra)**2-((v-b)/rb)**2, 0, 1))
@@ -64,11 +75,11 @@ def skeleton(Y, Z, y, z):
     for a, b, q in ((14.6, 4.2, 1.25), (18.3, 4.6, 1.15), (16.7, 2.0, .6)): H = H-.95*ss(q, q*.55, np.hypot(u-a, v-b))
     return H
 
-def carve(size, res, seed, rows, columns, shift, rough, chips, joint, crag=0.0, stud=0.0, body=None, flags=False):
+def carve(size, res, seed, rows, columns, shift, rough, chips, joint, crag=0.0, stud=0.0, body=None, flags=False, plan=None):
     """height map in game units, 0 = the wall's surface; and the maps the colours need"""
     Y, Z = grid(size, res); S = Y.shape; w, h = size; N = lambda cell, k, o=4, g=.5: noise(size, S, cell, seed*100+k, o, g)
     wob = (N(9, 1)-.5)*1.5*rough; warp = lambda a, k: (N(14, k)-.5)*rough*1.2
-    y, z = (Y+warp(Y, 2)) % w, h-(h-Z+warp(Z, 3)) % h; d, num, u, v = paving(size, y, z, rows*columns, seed) if flags else blocks(size, y, z, rows, columns, shift); rng = np.random.default_rng(seed); count = rows*columns
+    y, z = (Y+warp(Y, 2)) % w, h-(h-Z+warp(Z, 3)) % h; d, num, u, v = slabs(size, y, z, plan, columns, rows) if plan else paving(size, y, z, rows*columns, seed) if flags else blocks(size, y, z, rows, columns, shift); rng = np.random.default_rng(seed); count = len(plan) if plan else rows*columns
     pick = lambda lo, hi: rng.uniform(lo, hi, count)[num]
     face = pick(-.22, .12)*(.4+rough)+(pick(-.12, .12)*u+pick(-.1, .1)*v)*(.4+rough)   # no two blocks sit quite the same
     # broken places: they start at the edges, eat into the face in steps and leave a coarse surface
@@ -227,6 +238,12 @@ def surface(c, size, colours, wet=0.0, rough=.86, cloudy=0.0):
 
 # ---- the walls. mean = average colour of the finished picture
 STONE = {
+    'qfloor': dict(size=(128, 128), carve=dict(seed=103, rows=4, columns=3, shift=(), rough=.42, chips=.6, joint=.4, crag=.12, plan=[
+        (0, 88, 53.5, 156.5-28.5), (0, 0, 53.5, 28.5), (53.5, -9, 110.5, 28.5), (110.5, -9, 128, 28.5), (0, 28.5, 45, 46), (45, 28.5, 85, 46), (85, 28.5, 105, 42.5), (85, 42.5, 105, 58), (105, 28.5, 122, 58), (122, 28.5, 128, 46.3), (122, 46.3, 128, 58),
+        (0, 46, 35, 88), (35, 46, 85, 88), (85, 58, 128, 99), (53.5, 88, 85, 99), (53.5, 99, 128, 119)]), limit=900, wet=.35, rough=.8, cloudy=.6, colours={
+        '': dict(face=(92, 86, 64), joint=(34, 36, 30), stain=(58, 50, 28), amount=.55, runs=.2, moss=(48, 52, 34), mean=(48, 46, 35))}),
+    'slabfloor': dict(size=(128, 128), carve=dict(seed=109, rows=2, columns=3, shift=(), rough=.12, chips=.35, joint=.22, plan=[(29, 37.5, 80, 165.5), (80, 37.5, 157, 165.5)]), limit=420, wet=.3, rough=.84, cloudy=.55, colours={
+        '': dict(face=(128, 122, 112), joint=(54, 44, 40), stain=(78, 70, 62), amount=.6, runs=.45, mean=(88, 86, 79))}),
     'cbrick2': dict(size=(128, 128), carve=dict(seed=3, rows=4, columns=2, shift=(.25, 0, .25, 0), rough=1.0, chips=1.0, joint=.55, crag=1.0), limit=1700, wet=.9, rough=.78, cloudy=1.0, colours={
         '': dict(face=(84, 82, 66), joint=(40, 38, 28), stain=(74, 56, 32), amount=.55, runs=.4, moss=(50, 56, 30), mean=(52, 49, 35))}),
     'bricks1a': dict(size=(128, 128), carve=dict(seed=47, rows=4, columns=2, shift=(0, .25, 0, .25), rough=.85, chips=.9, joint=.5, crag=.45, stud=1.9), limit=1500, wet=.6, rough=.84, cloudy=.7, colours={

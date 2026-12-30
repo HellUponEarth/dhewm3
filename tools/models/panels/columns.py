@@ -120,12 +120,6 @@ def across(prof, x0, x1, mat):
 # ---- ceilings: few triangles, there are many of them
 def frame_(w, h, rim, deep=-.45, mat='frame'):
     b = plate('body', rect(-3, -3, w+3, h+3), BACK, 0, mat); hole(b, R(rim, rim, w*8-rim, h*8-rim, 6), -deep, 'paint', taper=.1); return b
-def grate2():
-    scale(8, 64); b = frame_(64, 64, 14)
-    for x0 in (31, 151, 271, 391):
-        for k in range(15): hole(b, R(x0, 32+k*31.6-6.5, x0+90, 32+k*31.6+6.5), 2.4, 'dark', -.45)
-    P = [b]+[slab(R(x-5, 20, x+5, 492, 0), -1, -.2, 'frame', w=0) for x in (136, 256, 376)]; P += bolts((136, 376), (34, 256, 478), -.2, .55, .28); P += bolts((7, 505), (7, 170, 342, 505), 0, .42, .24)
-    return done('grate2', P, 64, 64)
 def cover_(name, h):
     scale(8, h); t = h*8; b = plate('body', rect(-3, -3, 67, h+3), BACK, 0, 'frame'); hole(b, R(26, 26, 486, t-26, 5), 1.6, 'dark'); P = [bevel(b, .2, 1, 28)]
     d = plate('lid', R(33, 33, 479, t-33, 16), -4, -.35, 'paint', .1)

@@ -42,7 +42,7 @@ def minwall2():   # one plate, four bolts, 64 x 32
 
 def minpanel1():   # a dark tray of studs in a frame, 64 x 32
     scale(2, 32); B = -4; o = plate('sheet', poly((1, 1), (127, 1), (127, 13), (122, 18), (122, 42), (127, 47), (127, 63), (1, 63), (1, 47), (6, 42), (6, 18), (1, 13)), B, 0, 'paint', .8); hole(o, R(18, 19, 110, 42), 3.2, 'paint', 0, .8)
-    P = [ground(128, 64, 3.8), bevel(o, .3)]; frame(P, 14, 15, 114, 46, 3.6, -.3, .8, 'paint', .35); P += [slab(R(20.4, 21.4, 107.6, 39.6, 1), -3.6, -2.0, 'dark', .3, .2), slab(R(40, 15.6, 84, 20.4, 1), .5, 1.1, 'frame', .3, .2), slab(R(55, 34.6, 73, 41, 1), -2.2, -.8, 'frame', .4, .25)]
+    P = [ground(128, 64, 3.8), bevel(o, .3)]; frame(P, 14, 15, 114, 46, 3.6, -.3, .8, 'paint', .35); P += [slab(R(20.4, 21.4, 107.6, 39.6, 1), -3.6, -2.0, 'paint', .3, .2), slab(R(40, 15.6, 84, 20.4, 1), .5, 1.1, 'frame', .3, .2), slab(R(55, 34.6, 73, 41, 1), -2.2, -.8, 'frame', .4, .25)]
     P += rivets([(27+8.4*k, 27.4) for k in range(3)]+[(31+8.4*k, 33) for k in range(2)]+[(84+8.4*k, 27.4) for k in range(3)]+[(88+8.4*k, 33) for k in range(2)], -2.0, 1.0, .5, 8, 'frame')+rivets([(x, y) for x in (13, 115) for y in (9, 55)], 0, 1.05, .45, 6)
     return done('minpanel1', P, 64, 32)
 

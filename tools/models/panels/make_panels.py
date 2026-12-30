@@ -9,6 +9,7 @@ puts a panel where one whole copy of a picture named in PANELS covers a wall (ne
 import ast, os, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), 'props'), os.path.dirname(HERE)]
 import build as props
+import cables, screens
 
 import numpy as np
 from skin import lin, ss, fbm
@@ -274,7 +275,7 @@ def z_mcityc6(v, P, c):
 def z_mcityc27a(v, P, c):   # plate, pale band, two hazard tags, a lighter door with labels
     y, d, x = P[:, 1], 128-P[:, 2], P[:, 0]; o = full(c, P); o[(d > 54.9) & (d < 65.7)] = lin(118, 118, 110); b = (d > 42.8) & (d < 47.2) & (x > .3); o[b] = (lin(34, 34, 32)+(lin(170, 170, 160)-lin(34, 34, 32))*stripes(P, 1.8, -1.0))[b]; o[(x > .5) & (np.hypot(y-32, d-44.8) < 3.6)] = lin(206, 206, 198)
     o[(d > 80) & (d < 119.4)] = lin(120, 130, 128); t = (d > 91) & (d < 119) & (x > .25); o[t & ((y < 12) | (y > 52))] = lin(118, 40, 34); o[t & (y > 28) & (y < 38)] = lin(192, 188, 178); return o
-def z_minpanel1(v, P, c):   # a warning sign in a striped frame
+def z_minpanel1w(v, P, c):   # a warning sign in a striped frame
     y, d, x = P[:, 1], 128-P[:, 2], P[:, 0]; o = full(c, P); g = (d > 26.8) & (d < 84.8) & (y > 8.8) & (y < 55.2) & ((x < -2.6) | (d > 66.6) & (d < 79.6) & (y > 22.8) & (y < 41.2)); o[g] = lin(*{'': (88, 88, 91), '_g': (112, 112, 115)}.get(v, (150, 150, 153)))
     b = (x < -1.6) & (x > -2.8) & (d > 35) & (d < 54) & (y > 16) & (y < 48); o[b] = (lin(24, 34, 26)+(lin(186, 172, 48)-lin(24, 34, 26))*stripes(P, 4.6, 1.0))[b]; i = b & (d > 38.2) & (d < 50.4) & (y > 19) & (y < 45); o[i] = lin(96, 96, 96)
     o[i & (d > 41) & (d < 48.4) & (y > 21.4) & (y < 42.6)] = lin(22, 84, 48); r = np.hypot(y-25.6, d-44.7); o[i & (r < 3) & (r > 2.3)] = lin(178, 196, 40); o[i & (d > 42) & (d < 47.4) & (y > 30.4) & (y < 41.6)] = lin(178, 196, 40); o[i & (d > 43) & (d < 46.4) & (y > 31.6) & (y < 40.4) & (np.sin(d*5.4) > .1)] = lin(26, 40, 26)
@@ -316,23 +317,57 @@ def z_skpanel7(v, P, c):   # a pale tag with small signs
 def z_enwall10(v, P, c):   # brown struts round the pale ring
     y, d = P[:, 1], 128-P[:, 2]; o = full(c, P); o[(P[:, 0] < -1.4) & (P[:, 0] > -3)] = lin(70, 68, 58); return o
 def z_cables(v, P, c, name, col, w, h):   # each kind of cable has its own colour, worn where they rub
-    import cables; k = cables.kinds(name, P); o = np.stack([lin(*q) for q in col])[k]; n = .5+.5*np.sin(P[:, 1]*2*np.pi/w*5+k*2.1)*np.sin(P[:, 2]*2*np.pi/h*3+k); return o*(.82+.3*n[:, None])
-def z_hoser5(v, P, c): return z_cables(v, P, c, 'hoser5', {'': ((30, 30, 31), (74, 54, 28), (84, 84, 86)), '6': ((172, 20, 24), (146, 96, 48), (54, 48, 74))}[v], 128, 64)
-def z_gohoser(v, P, c): return z_cables(v, P, c, 'gohoser', {'y': ((140, 134, 16), (196, 116, 26), (124, 26, 32)), 'b': ((20, 60, 88), (44, 64, 66), (26, 72, 104))}[v], 128, 32)
+    k = cables.kinds(name, P); o = np.stack([lin(*q) for q in col])[k]; n = .5+.5*np.sin(P[:, 1]*2*np.pi/w*5+k*2.1)*np.sin(P[:, 2]*2*np.pi/h*3+k); return o*(.82+.3*n[:, None])
+def z_hoser5(v, P, c): return (.72+.5*cables.braid(P))[:, None]*z_cables(v, P, c, 'hoser5', {'': ((30, 30, 31), (74, 54, 28), (84, 84, 86)), '6': ((172, 20, 24), (146, 96, 48), (54, 48, 74))}[v], 128, 64)
+def z_gohoser(v, P, c): return z_cables(v, P, c, 'gohoser', {'y': ((182, 172, 20), (184, 106, 26), (124, 26, 32)), 'b': ((28, 84, 122), (48, 74, 78), (34, 98, 140))}[v], 128, 32)
 def z_cpupanels1a(v, P, c):   # striped tag in the middle of the case
     y, d = P[:, 1], 64-P[:, 2]; o = full(c, P); t = (P[:, 0] > 0) & (y > 11.4) & (y < 20.6) & (d > 15) & (d < 20.6); o[t] = (lin(26, 26, 24)+(lin(222, 216, 184)-lin(26, 26, 24))*stripes(P, 3.2, -1.0))[t]; return o
 def z_conpanel1(v, P, c):   # striped tag in the slot
     y, d = P[:, 1], 64-P[:, 2]; o = full(c, P); t = (P[:, 0] > -.6) & (P[:, 0] < -.2) & (y > 5.4) & (y < 8.6) & (d > 5) & (d < 16.4); o[t] = (lin(60, 60, 60)+(lin(224, 158, 34)-lin(60, 60, 60))*stripes(P, 5, 1.0))[t]; return o
+def z_minpanel1(v, P, c):   # the tray, two of the EnPro ones have a striped label in it
+    x, y, d = P[:, 0], P[:, 1]*2, 64-P[:, 2]*2; o = full(c, P); t = (x < -1.6) & (y > 18) & (y < 110) & (d > 19) & (d < 42); o[t] = lin(52, 53, 52) if v[:1] != 'e' else lin(36, 36, 35)
+    if v[-1:] == 'h': t &= (y > 21) & (y < 107) & (d > 22) & (d < 39); o[t] = (lin(16, 16, 15)+(lin(150, 86, 26)-lin(16, 16, 15))*stripes(P, 9.6, -1.0))[t]
+    return o
 def z_boxpanel6(v, P, c): return rusted(P, c, 64, 64, (92, 52, 34) if not v else (44, 32, 22), -.1)
 def z_sopcrate(v, P, c):   # shipping labels, the orange crate has a white band
     s = 128/96; y, d, x = P[:, 1]*s, (96-P[:, 2])*s, P[:, 0]; o = full(c, P); saw = v == 'saw'
     if saw: o[(d > 30) & (d < 46.4) & (x > -.6)] = lin(150, 132, 118)
-    l = (y > 16.2) & (y < 47.8) & (d > 12.8) & (d < 28) & (x > .05); o[l] = lin(112, 54, 22) if saw else lin(150, 186, 178); r = np.sin(d*4.4) > .1; o[l & (d > 20.6) & (d < 26.6) & (y > 18) & (y < 38) & r] = lin(66, 74, 70); b = l & (y > 40) & (y < 45.6) & (d > 15) & (d < 20.6); o[b] = lin(60, 72, 70)
-    q = (y > 23.2) & (y < 41.6) & (d > 51.6) & (d < 58.2) & (x > 0); o[q] = lin(206, 206, 190); o[q & (d > 54.4) & r] = lin(110, 104, 60); k = q & (y > 34.6) & (d > 54.4); o[k] = (lin(40, 40, 34)+(lin(150, 140, 80)-lin(40, 40, 34))*stripes(P, 1.8, -1.0))[k]
+    l = (y > 16.2) & (y < 47.8) & (d > 12.8) & (d < 28) & (x > .05); o[l] = lin(112, 54, 22) if saw else lin(118, 148, 142); r = np.sin(d*4.4) > .1; o[l & (d > 21.4) & (d < 26.6) & (y > 18) & (y < 38) & r] = lin(66, 74, 70); b = l & (y > 40) & (y < 45.6) & (d > 15) & (d < 20.6); o[b] = lin(60, 72, 70)
+    q = (y > 23.2) & (y < 41.6) & (d > 51.6) & (d < 58.2) & (x > 0); o[q] = lin(170, 170, 156); o[q & (d > 54.8) & (d < 57.4) & (y > 24) & (y < 33.6)] = lin(96, 92, 58); o[q & (y > 34.6) & (d > 54.8)] = lin(44, 44, 38); o[q & (d > 52.4) & (d < 54) & (y > 24) & (y < 35) & (np.sin(y*3.4) > -.2)] = lin(50, 54, 50)
     z = (x > -.3) & (d > 80) & (d < 85.4) & (y > 24.4) & (y < 39.6) & (np.sin(y*5.1)+np.sin(y*9.7) > 0); o[z] = o[z]*1.7; g = (x > -.3) & (d > 105.6) & (d < 110.8) & ((abs(y-20.8) < 3.8) | (abs(y-44) < 3.8)); o[g] = lin(150, 70, 30) if saw else lin(112, 132, 128); return o
 def z_servertex1(v, P, c):   # blue doors, grey green columns, pale cabinets, a brown side
     s = 128/96; y, d, x = P[:, 1]*s, (96-P[:, 2])*s, P[:, 0]; o = full(c, P); o[y < 74] = lin(52, 72, 88); o[(y > 41) & (y < 62.4) & (x > -.2) & (d < 119)] = lin(98, 110, 102); o[(y > 130) & (y < 191.4)] = lin(108, 106, 98); o[(y > 191.4) & (y < 234) & (d < 64)] = lin(94, 90, 78)
     w = (y > 86) & (y < 113) & (d > 10) & (d < 28) & (x < -.2); o[w] = (lin(26, 26, 24)+(lin(96, 96, 88)-lin(26, 26, 24))*stripes(P, 8.4, -1.0))[w]; return o
+def z_floorslots(v, P, c): return rusted(P, c, 64, 64, (66, 52, 42), -.55)
+def z_deck(v, P, c):   # broad bands in two greys across each plate; the big plate is worn or rusty all over
+    if v == '': b = np.floor(P[:, 2]/6.4).astype(int) % 2 == 0; o = full(c, P); o[b] *= .72; return o
+    return rusted(P, c, 128, 128, {'a': (84, 52, 38), 'c': (62, 42, 26), 'f': (128, 92, 58)}[v], {'a': -.2, 'c': -.3, 'f': -.95}[v])
+def z_hexfloor(v, P, c):   # the sunk fields are rusty, the ribs and rims worn clean
+    d = P[:, 0] < -.3; o = rusted(P, c, 128, 128, (104, 66, 36) if not v else (84, 52, 40), -.45); r = np.tile(np.asarray(lin(84, 56, 34) if not v else lin(58, 44, 38)), (len(P), 1)); o[d] = r[d]; return o
+def z_treadplate(v, P, c): o = rusted(P, c, 64, 64, (84, 46, 32), -.5); b = P[:, 0] > .05; o[b] = lin(150, 118, 100); return o
+def z_floorgrate(v, P, c): return rusted(P, c, 64, 64, (92, 46, 32) if v == 'r' else (100, 56, 34) if v == 'cav' else (66, 54, 46), {'r': -.05, 'cav': -.05, 'a': -.9}.get(v, -.6))
+def z_bigplate(v, P, c): return rusted(P, c, 128, 128, (64, 50, 40), -.6)
+def z_grill(v, P, c): return rusted(P, c, 32, 32, (104, 62, 34) if v else (56, 54, 48), -.25 if v else -.8)
+def z_bargrate(v, P, c): return rusted(P, c, 64, 64, (66, 40, 28), -.35)
+def z_rustslots(v, P, c): return rusted(P, c, 64, 64, {'4': (112, 60, 38), '3': (52, 40, 26), '2': (62, 66, 50)}[v], -.3)
+def z_studlid(v, P, c): return rusted(P, c, 32, 64, (70, 44, 32), -.35)
+def z_treadplate2(v, P, c): o = rusted(P, c, 64, 64, (58, 54, 44), -.7); b = P[:, 0] > .05; o[b] = np.clip(np.asarray(c)*1.35, 0, .5); return o
+def z_haz(v, P, c):   # Marine Command's long wall in yellow or blue: a coloured top with or without stripes, a pale plate, two dark bands
+    q = lambda y0, y1: px(P, 72, y0, 952, y1, s=8); o = np.tile(np.asarray(lin(150, 148, 150)), (len(P), 1)); d = lin(62, 82, 108) if v == 'blu' else lin(152, 110, 34); a = q(-30, 252); o[a] = np.asarray(c)
+    if v:
+        b = q(126, 252); o = np.where(b[:, None], np.asarray(d)*.9+(np.asarray(c)-np.asarray(d)*.9)*stripes(P, 25, -1.0), o); o[q(252, 270)] = lin(214, 150, 16)
+    o[q(270, 508)] = lin(208, 210, 200); o[q(536, 604)] = d; o[q(734, 940)] = d; return o
+def z_post20c(v, P, c):   # a rusty orange edge around the dark locker
+    o = rusted(P, c, 32, 128, (62, 44, 34) if v != 'a' else (74, 48, 30), -.75); y, z = P[:, 1], P[:, 2]
+    if not v: e = (y < 3.4) | (y > 28.6) | (z < 8.5) | (z > 121.5); o[e] = rusted(P, lin(126, 70, 34), 32, 128, (60, 40, 30), -.5)[e]
+    return o
+def z_stecolumn1m(v, P, c): b = px(P, -20, 388, 276, 636, s=8); return np.where(b[:, None], lin(82, 88, 96)+(lin(112, 118, 126)-lin(82, 88, 96))*stripes(P, 8, -1.0), full(c, P))
+def z_lfwall18r(v, P, c): return rusted(P, c, 128, 32, (64, 44, 46), -.45)
+def z_gotgimwall2l(v, P, c):   # covers and tanks in slightly different greys, as if they came from different works
+    o = full(c, P); y, d = P[:, 1]*2, 256-P[:, 2]*2
+    for x0, y0, x1, y1, k in ((111, 7, 178, 41, 1.2), (280, 11, 434, 43, .8), (154, 51, 190, 82, 1.2), (126, 103, 246, 184, .8), (60, 205, 172, 250, .82), (232, 167, 346, 246, .84), (413, 180, 512, 208, 1.12), (579, 154, 621, 186, 1.2), (857, 9, 917, 57, 1.1), (921, 94, 1030, 124, .84), (962, 131, 1008, 191, .8), (720, 18, 750, 102, 1.16)):
+        o[(y > x0) & (y < x1) & (d > y0) & (d < y1)] *= k
+    return o
 def grid(w, h, n=32): return [(1, y) for y in range(n, w, n)]+[(2, z) for z in range(n, h, n)]
 
 # colour of the picture's copies: name -> (pictures, paint, structure)
@@ -367,7 +402,6 @@ PANELS = {
         decals=[('UAC TM 4403', '+x', 16, 7.0, 2.5, (206, 206, 196)), ('REGULATIONS REQUIRE', '+x', 16, 3.6, 1.35, (190, 190, 180))]),
     'stewall3b': dict(make=('columns', 'stewall3b'), size=(128, 128), looks={'': ([MC+'stewall3b', BW+'stewall3b'], (134, 143, 138), (136, 142, 148))}, zones=z_stewall3b, rusty=1.8,
         decals=[('MIXOM', '+x', 64, 43.9, 4.2, (150, 148, 128)), ('TURN TO CLOSE', '+x', 64, 23.2, 2.3, (186, 182, 156)), ('LIFT OUT', '+x', 33, 5.4, 2.8, (186, 188, 184)), ('LIFT OUT', '+x', 95, 5.4, 2.8, (186, 188, 184)), ('▲ ! ▲', '+x', 14, 96.8, 1.7, BLACK), ('NO STEP', '+x', 26, 66.0, 1.2, W)]),
-    'grate2': dict(make=('columns', 'grate2'), size=(64, 64), res=1024, ceiling=True, looks={'': ([BF+'sflgrate2'], (84, 76, 68), (88, 80, 72))}, rusty=3),
     'grate4': dict(make=('columns', 'grate4'), size=(64, 64), res=1024, ceiling=True, looks={'': ([BF+'sflpanel4a'], (76, 74, 72), (82, 80, 76))}, rusty=3),
     'cover6': dict(make=('columns', 'cover6'), size=(64, 64), res=1024, ceiling=True, looks={'': ([BF+'sflpanel6'], (78, 70, 62), (102, 95, 86))}, rusty=3),
     'cover7': dict(make=('columns', 'cover7'), size=(64, 128), res=1024, ceiling=True, looks={'': ([BF+'sflpanel7'], (78, 70, 62), (102, 95, 86))}, rusty=3),
@@ -483,7 +517,7 @@ PANELS = {
     'stewall1': dict(make=('base11', 'stewall1'), zones=z_stewall1, bare=.2, size=(64, 128), cuts=grid(64, 128, 64), looks={'': ([BW+'stewall1'], (204, 208, 200), (140, 142, 138)), 'grn': ([BW+'stewall1grn'], (124, 138, 128), (104, 108, 104)), 'blu': ([BW+'stewall1blu'], (98, 112, 124), (98, 102, 106)), 'mc': ([MC+'stewall1'], (102, 110, 110), (90, 94, 94))}, rusty=.4),
     'minwall13': dict(make=('base11', 'minwall13'), zones=z_minwall13, bare=.2, size=(64, 128), cuts=grid(64, 128, 64), looks={'': ([BW+'minwall13'], (124, 138, 131), (112, 116, 112)), 'whi': ([BW+'minwall13whi'], (192, 194, 188), (130, 132, 128)), 'yel': ([BW+'minwall13yel'], (188, 170, 108), (120, 118, 106)), 'mc': ([MC+'minwall13'], (46, 51, 53), (112, 116, 118))}, rusty=.4),
     'minwall2': dict(make=('base11', 'minwall2'), zones=z_minwall2, bare=.2, size=(64, 32), res=1024, cuts=[(1, 32)], looks={'': ([MC+'minwall2'], (120, 128, 132), (110, 112, 112)), 'grn': ([BW+'minwall2'], (118, 132, 122), (110, 112, 112)), 'yel': ([BW+'minwall2yel'], (170, 156, 100), (110, 112, 112)), 'blu': ([BW+'minwall2blu'], (102, 111, 118), (110, 112, 112))}, rusty=.6),
-    'minpanel1': dict(make=('base11', 'minpanel1'), bare=.2, size=(64, 32), res=1024, cuts=[(1, 32)], looks={'': ([BW+'minpanel1cut'], (106, 118, 110), (92, 94, 92)), 'blu': ([BW+'minpanel1cutblu'], (92, 98, 106), (92, 94, 96)), 'yel': ([BW+'minpanel1cutyel'], (148, 138, 94), (92, 92, 86)), 'e1': ([EN+'minpanel1cut1a', EN+'minpanel1cut2a'], (50, 50, 47), (58, 58, 55)), 'e2': ([EN+'minpanel1cut1', EN+'minpanel1cut2'], (74, 50, 36), (66, 56, 48))}, rusty=1),
+    'minpanel1': dict(make=('base11', 'minpanel1'), zones=z_minpanel1, bare=.2, size=(64, 32), res=1024, cuts=[(1, 32)], looks={'': ([BW+'minpanel1cut'], (106, 118, 110), (92, 94, 92)), 'blu': ([BW+'minpanel1cutblu'], (92, 98, 106), (92, 94, 96)), 'yel': ([BW+'minpanel1cutyel'], (148, 138, 94), (92, 92, 86)), 'e1': ([EN+'minpanel1cut1a'], (50, 50, 47), (58, 58, 55)), 'e1h': ([EN+'minpanel1cut2a'], (50, 50, 47), (58, 58, 55)), 'e2': ([EN+'minpanel1cut1'], (84, 48, 28), (66, 56, 48)), 'e2h': ([EN+'minpanel1cut2'], (84, 48, 28), (66, 56, 48))}, rusty=1),
     'enwall16': dict(make=('base11', 'enwall16'), zones=z_enwall16, bare=.15, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([EN+'enwall16'], (92, 86, 62), (70, 70, 62)), 'c': ([EN+'enwall16c'], (64, 58, 42), (54, 52, 44))}, rusty=3),
     'lfwall27c': dict(make=('base11', 'lfwall27c'), zones=z_lfwall27c, bare=.25, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BW+'lfwall27c'], (80, 82, 76), (60, 61, 58))}, rusty=1.8),
     'steribpanel6': dict(make=('base11', 'steribpanel6'), zones=z_steribpanel6, bare=.25, size=(64, 128), cuts=grid(64, 128, 64), looks={'': ([BW+'steribpanel6'], (90, 101, 111), (104, 102, 102))}, rusty=1.4),
@@ -582,7 +616,7 @@ PANELS = {
     'mcitya5': dict(make=('base18', 'mcitya5'), zones=z_mcitya5, stain=.12, bare=.1, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([MC+'mcitya5'], (206, 208, 194), (84, 88, 84))}, rusty=.6, decals=[('T4902a', '+x', 27.4, 72.4, 2.6, (70, 74, 70)), ('MIXOM', '+x', 100.4, 72.4, 2.6, (70, 74, 70)), ('UAC', '+x', 64, 40, 4.4, (206, 208, 204))]),
     'mcityc6': dict(make=('base18', 'mcityc6'), zones=z_mcityc6, stain=.12, bare=.1, size=(32, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={'': ([MC+'mcityc6'], (204, 206, 190), (92, 96, 94))}, rusty=.6),
     'mcityc27a': dict(make=('base18', 'mcityc27a'), zones=z_mcityc27a, stain=.25, bare=.1, size=(64, 128), cuts=grid(64, 128, 32), looks={'': ([MC+'mcityc27a'], (94, 99, 95), (112, 114, 108))}, rusty=.8),
-    'minpanel1w': dict(make=('base18', 'minpanel1w'), zones=z_minpanel1, stain=.25, bare=.1, size=(64, 128), cuts=grid(64, 128, 32), looks={'': ([BW+'minpanel1'], (80, 90, 84), (74, 74, 76)), '_y': ([BW+'minpanel1yel'], (170, 160, 112), (128, 128, 130)), '_b': ([BW+'minpanel1blu'], (110, 117, 124), (128, 128, 130)), '_g': ([BW+'ghopanel1'], (62, 74, 66), (98, 98, 100))}, rusty=.8),
+    'minpanel1w': dict(make=('base18', 'minpanel1w'), zones=z_minpanel1w, stain=.25, bare=.1, size=(64, 128), cuts=grid(64, 128, 32), looks={'': ([BW+'minpanel1'], (80, 90, 84), (74, 74, 76)), '_y': ([BW+'minpanel1yel'], (170, 160, 112), (128, 128, 130)), '_b': ([BW+'minpanel1blu'], (110, 117, 124), (128, 128, 130)), '_g': ([BW+'ghopanel1'], (62, 74, 66), (98, 98, 100))}, rusty=.8),
     'sopanel1': dict(make=('base18', 'sopanel1'), zones=z_sopanel1, stain=.2, bare=.1, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BW+'sopanel1'], (108, 114, 110), (104, 104, 104))}, rusty=.6, decals=[('UAC', '+x', 116, 69, 3.6, (214, 124, 48))]),
     'reactorwall1': dict(make=('base18', 'reactorwall1'), zones=z_reactorwall1, bare=.3, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BW+'reactorwall1'], (88, 87, 78), (84, 82, 74))}, rusty=1),
     'lfwall14b': dict(make=('base18', 'lfwall14b'), zones=z_lfwall14b, bare=.3, size=(64, 128), cuts=grid(64, 128, 32), accent=(112, 58, 34), looks={'': ([BW+'lfwall14b'], (74, 76, 74), (72, 74, 72))}, rusty=1),
@@ -608,13 +642,66 @@ PANELS = {
         lamp=(168, 182, 178), glow=(.86, 1, .97), glowing={'': 'parm0 * 1.4\n\t\tgreen\tparm1 * 1.4\n\t\tblue\tparm2 * 1.4'}),
     'enwall1': dict(make=('base20', 'enwall1'), bare=.25, size=(128, 128), cuts=grid(128, 128, 64), accent=(206, 206, 194), looks={'': (['textures/enpro/enwall1'], (92, 98, 84), (62, 56, 50)), 'a': (['textures/enpro/enwall1a'], (92, 90, 86), (62, 56, 50))}, rusty=.9),
     'enwall10': dict(make=('base20', 'enwall10'), zones=z_enwall10, bare=.2, size=(64, 128), cuts=grid(64, 128, 32), accent=(118, 118, 114), looks={'': (['textures/enpro/enwall10'], (88, 85, 68), (78, 76, 66))}, rusty=.8, lamp=(220, 226, 214)),
-    'hoser5': dict(make=('base20', 'hoser5'), zones=z_hoser5, bare=0, stain=.2, size=(128, 64), cuts=grid(128, 64, 32), looks={'': (['textures/object/hoser5'], (84, 84, 86), (40, 40, 40)), '6': (['textures/object/hoser6'], (54, 48, 74), (40, 40, 40))}, rusty=.2),
-    'gohoser': dict(make=('base20', 'gohoser'), zones=z_gohoser, bare=0, stain=.2, size=(128, 32), res=1024, cuts=[(1, 32), (1, 64), (1, 96)], looks={'y': (['textures/object/gohoser_y'], (196, 116, 26), (40, 40, 40)), 'b': (['textures/object/gohoser_b'], (26, 72, 104), (40, 40, 40))}, rusty=.2),
+    'hoser5': dict(make=('base20', 'hoser5'), normals=lambda P, N: cables.normals('hoser5', P, N), relief=lambda P: (cables.braid(P)-.5)*.09, zones=z_hoser5, bare=0, stain=.2, size=(128, 64), cuts=grid(128, 64, 32), looks={'': (['textures/object/hoser5'], (84, 84, 86), (40, 40, 40)), '6': (['textures/object/hoser6'], (54, 48, 74), (40, 40, 40))}, rusty=.2),
+    'gohoser': dict(make=('base20', 'gohoser'), normals=lambda P, N: cables.normals('gohoser', P, N), zones=z_gohoser, bare=0, stain=.2, size=(128, 32), res=1024, cuts=[(1, 32), (1, 64), (1, 96)], looks={'y': (['textures/object/gohoser_y'], (196, 116, 26), (40, 40, 40)), 'b': (['textures/object/gohoser_b'], (26, 72, 104), (40, 40, 40))}, rusty=.2),
     'cpupanels1a': dict(make=('base20', 'cpupanels1a'), zones=z_cpupanels1a, bare=.2, size=(32, 64), res=1024, cuts=[(2, 32)], accent=(66, 64, 52), looks={'': (['textures/object/cpupanels1a'], (62, 78, 76), (84, 88, 86))}, rusty=.8),
     'conpanel1': dict(make=('base20', 'conpanel1'), zones=z_conpanel1, bare=.15, stain=.2, size=(64, 64), res=1024, cuts=grid(64, 64, 32), accent=(222, 154, 34), looks={'': (['textures/object/conpanel1'], (150, 152, 147), (150, 152, 148)), 'tec': (['textures/object/conpanel1tec'], (70, 70, 70), (92, 92, 92))}, rusty=.4,
         lamp=(200, 204, 190), glow=(1, 1, .8), glowing={'': '.8\n\t\tgreen\t.8\n\t\tblue\t.8', 'tec': '.8\n\t\tgreen\t.8\n\t\tblue\t.8'}),
     'boxpanel6': dict(make=('base20', 'boxpanel6'), zones=z_boxpanel6, bare=.2, size=(64, 64), res=1024, cuts=grid(64, 64, 32), looks={'': (['textures/base_wall/a_boxpanel_06'], (82, 74, 66), (84, 62, 48)), '_rust': (['textures/base_wall/boxpanel_rust'], (44, 38, 30), (48, 40, 32))}, rusty=1.8),
-    'sopcrate': dict(make=('base20', 'sopcrate'), zones=z_sopcrate, entities=True, stain=.25, bare=0, size=(96, 96), cuts=grid(96, 96, 48), accent=(84, 104, 82), looks={'': (['textures/object/sopbox1'], (90, 92, 82), (116, 118, 108)), 'saw': (['textures/object/sopcsawbox'], (122, 56, 18), (78, 74, 36))}, rusty=.1, decals=[('4903', '+x', 21, 80.6, 4.2, (28, 34, 32))]),
+    'sopcrate': dict(make=('base20', 'sopcrate'), zones=z_sopcrate, entities=True, stain=.25, bare=0, size=(96, 96), cuts=grid(96, 96, 48), accent=(84, 104, 82), looks={'': (['textures/object/sopbox1'], (90, 92, 82), (116, 118, 108)), 'saw': (['textures/object/sopcsawbox'], (122, 56, 18), (78, 74, 36))}, rusty=.1, decals=[('4903', '+x', 20.6, 83.4, 4.2, (28, 34, 32))]),
+    # floors, and ceilings of the same pictures
+    'bigplate': dict(make=('base24', 'bigplate'), zones=z_bigplate, bare=.25, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BF+'sflpanel8'], (68, 64, 60), (78, 73, 67))}, rusty=.8),
+    'railplate': dict(make=('base24', 'railplate'), bare=.25, stain=.3, size=(128, 32), res=1024, cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([BF+'gothallpanel2'], (52, 65, 77), (140, 140, 138))}, rusty=.4),
+    'concretevent': dict(make=('base24', 'concretevent'), bare=0, stain=.4, size=(32, 32), res=1024, looks={'': ([BF+'floorvent02'], (106, 103, 96), (106, 103, 96))}, rusty=0),
+    'plaintile': dict(make=('base24', 'plaintile'), bare=.1, stain=.2, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'ghotile3'], (92, 92, 94), (92, 92, 94)), 'ste': ([BF+'stetile3'], (206, 206, 206), (206, 206, 206))}, rusty=.1),
+    'slotgrate5': dict(make=('base24', 'slotgrate5'), bare=.35, stain=.3, size=(64, 32), res=1024, cuts=[(1, 32)], looks={'': ([BF+'sflgrate5'], (66, 62, 58), (76, 72, 66))}, rusty=1.2),
+    'slotgrate4': dict(make=('base24', 'slotgrate4'), bare=.35, stain=.3, size=(64, 16), res=1024, cuts=[(1, 32)], looks={'': ([BF+'sflgrate4'], (62, 59, 56), (76, 72, 66))}, rusty=1.2),
+    'bargrate': dict(make=('base24', 'bargrate'), zones=z_bargrate, bare=.3, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'a_sflpanel4a_01'], (106, 72, 54), (104, 72, 56))}, rusty=1.5),
+    'studplate': dict(make=('base24', 'studplate'), bare=.4, stain=.3, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflpanel4b'], (72, 71, 69), (62, 61, 59))}, rusty=.6),
+    'studlid': dict(make=('base24', 'studlid'), zones=z_studlid, bare=.3, size=(32, 64), res=1024, cuts=[(2, 32)], looks={'': ([BF+'a_skpanel5_03'], (70, 58, 52), (72, 60, 56))}, rusty=1.5),
+    'clipplate': dict(make=('base24', 'clipplate'), bare=.3, stain=.4, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflpanel1b'], (68, 63, 59), (92, 86, 80))}, rusty=1),
+    'grillplate': dict(make=('base24', 'grillplate'), zones=z_grill, bare=.35, size=(32, 32), res=1024, looks={'': ([BF+'grill_floor3'], (64, 63, 60), (56, 56, 54)), '5': ([BF+'grill_floor5'], (62, 58, 54), (92, 60, 36))}, rusty=1),
+    'treadplate2': dict(make=('base24', 'treadplate2'), zones=z_treadplate2, bare=.35, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'diafloor', 'textures/phobos/pj_diafloor'], (72, 76, 69), (70, 71, 66))}, rusty=.8),
+    'rustslots': dict(make=('base24', 'rustslots'), zones=z_rustslots, bare=.35, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'4': ([BF+'a_sfloor_04_fin'], (104, 78, 60), (100, 68, 56))}, rusty=1.5),
+    'rustslots2': dict(make=('base24', 'rustslots2'), zones=z_rustslots, bare=.35, size=(64, 32), res=1024, cuts=[(1, 32)], looks={'3': ([BF+'a_sfloor_03_fin'], (72, 56, 42), (70, 50, 42)), '2': ([BF+'a_sfloor_02_fin'], (80, 72, 62), (82, 56, 48))}, rusty=1.5),
+    'hatchplate': dict(make=('base24', 'hatchplate'), bare=.35, stain=.4, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflpanel5'], (64, 63, 62), (68, 67, 66))}, rusty=.8),
+    'ceilinglid': dict(make=('base24', 'ceilinglid'), bare=.25, stain=.3, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'ghoceiling1a'], (40, 45, 49), (74, 74, 76))}, rusty=.4),
+    'ceilinglid2': dict(make=('base24', 'ceilinglid2'), bare=.25, stain=.3, accent=(62, 64, 66), size=(128, 64), res=1024, cuts=grid(128, 64, 64), looks={'': ([BF+'ghoceiling2a'], (42, 47, 52), (74, 74, 77))}, rusty=.4),
+    'rodtrim': dict(make=('base24', 'rodtrim'), bare=.3, stain=.35, size=(16, 64), res=1024, cuts=[(2, 32)], looks={'': ([BF+'insettrim'], (58, 68, 65), (124, 122, 114))}, rusty=.8),
+    'floorgrate': dict(make=('base23', 'floorgrate'), zones=z_floorgrate, bare=.35, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflgrate2'], (78, 74, 69), (88, 80, 72)), 'a': ([BF+'sflgrate2a'], (92, 94, 96), (92, 94, 96)), 'cav': ([BF+'sflgrate1cav'], (92, 74, 62), (88, 74, 62)), 'r': ([BF+'a_sflgrate2_01_fin'], (80, 66, 60), (80, 62, 54))}, rusty=1.5),
+    'floorslots': dict(make=('base23', 'floorslots'), zones=z_floorslots, bare=.4, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sfloor'], (74, 74, 72), (92, 93, 92))}, rusty=1),
+    'deckplates': dict(make=('base23', 'deckplates'), zones=z_deck, bare=.25, stain=.25, accent=(40, 40, 42), size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BF+'sofloor1'], (84, 88, 94), (84, 88, 92))}, rusty=.4),
+    'deckplate': dict(make=('base23', 'deckplate'), zones=z_deck, bare=.25, size=(128, 128), cuts=grid(128, 128, 64), looks={'a': ([BF+'a_sofloor1_d01a', BF+'a_sofloor1_d01aclean'], (72, 70, 70), (84, 66, 54)), 'c': ([BF+'a_sofloor1_d01c'], (54, 54, 46), (74, 58, 42)), 'f': ([BF+'a_sofloor1_d01f'], (126, 128, 123), (134, 104, 76))}, rusty=1.5),
+    'hexfloor': dict(make=('base23', 'hexfloor'), zones=z_hexfloor, bare=.3, size=(128, 128), cuts=grid(128, 128, 64), looks={'': (['textures/caves/cavhexfloor2'], (142, 133, 114), (110, 96, 80)), 'dark': (['textures/caves/cavhexrubber1'], (82, 72, 66), (70, 62, 58))}, rusty=1),
+    'treadplate': dict(make=('base23', 'treadplate'), zones=z_treadplate, bare=.35, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'a_diafloor_1b_fin'], (72, 66, 62), (84, 68, 60))}, rusty=1.5),
+    'floorplate': dict(make=('base23', 'floorplate'), bare=.25, stain=.35, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflpanel1d'], (74, 71, 67), (74, 71, 67))}, rusty=.5),
+    'floortiles': dict(make=('base23', 'floortiles'), bare=0, stain=.1, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'stectile1quad2'], (184, 188, 170), (184, 188, 170))}, rusty=0),
+    'stecolumn1m': dict(make=('base22', 'stecolumn1m'), zones=z_stecolumn1m, size=(32, 128), looks={'': ([MC+'stecolumn1'], (128, 131, 114), (88, 94, 100))}, rusty=1.8,
+        decals=[('UAC TM 4403', '+x', 16, 7.0, 2.5, (206, 206, 196)), ('REGULATIONS REQUIRE', '+x', 16, 3.6, 1.35, (190, 190, 180))]),
+    'stecolumn1p': dict(make=('base22', 'stecolumn1p'), bare=.1, stain=.12, size=(32, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={'': ([BW+'stecolumn1'], (206, 210, 203), (150, 152, 152)), 'grn': ([BW+'stecolumn1grn'], (156, 172, 163), (140, 146, 142)), 'blu': ([BW+'stecolumn1blu'], (104, 119, 133), (118, 122, 126)), 'yel': ([BW+'stecolumn1yel'], (182, 170, 115), (140, 136, 118))}, rusty=.5),
+    'stewall3by': dict(make=('base22', 'stewall3by'), zones=z_haz, size=(128, 128), looks={'': ([BW+'stewall3b_yel'], (196, 180, 122), (146, 146, 148))}, rusty=1.8),
+    'stewall3bh': dict(make=('base22', 'stewall3bh'), zones=z_haz, size=(128, 128), looks={'yel': ([BW+'stewall3bhaz_yel'], (192, 180, 116), (146, 146, 148)), 'blu': ([BW+'stewall3bhaz_blu'], (138, 150, 170), (146, 146, 148))}, rusty=1.2,
+        decals=[('UAC TM 4403', '+x', 64, 26.6, 2.6, (206, 206, 196)), ('REGULATIONS REQUIRE', '+x', 64, 22.6, 1.3, (196, 196, 186)), ('USE OF EVA ENABLED CLEARANCE', '+x', 64, 20.4, 1.3, (196, 196, 186))]),
+    'post20c': dict(make=('base22', 'post20c'), zones=z_post20c, size=(32, 128), looks={'': ([EN+'enwall20'], (78, 74, 72), (86, 82, 78)), 'd': ([EN+'enwall20d'], (68, 73, 74), (76, 80, 80)), 'f': ([EN+'enwall20f'], (62, 59, 56), (70, 68, 64)), 'a': (['textures/alphalabs/a_enwall20d'], (18, 52, 78), (60, 64, 66))}, rusty=2.4),
+    'minwall4y': dict(make=('base22', 'minwall4y'), size=(32, 128), res=1024, stain=.2, looks={'': ([BW+'minwall4yel'], (182, 170, 114), (140, 136, 118))}, rusty=1),
+    'minwall13b': dict(make=('base22', 'minwall13b'), zones=z_minwall13, bare=.2, size=(64, 128), res=1024, cuts=grid(64, 128, 64), looks={'': ([BW+'minwall13blu'], (120, 129, 140), (112, 116, 122))}, rusty=.4),
+    'enwall16d': dict(make=('base22', 'enwall16d'), zones=z_enwall16, bare=.15, size=(128, 128), res=1024, cuts=grid(128, 128, 64), looks={'d': ([EN+'enwall16d'], (128, 128, 122), (92, 92, 84))}, rusty=2),
+    'lfwall18r': dict(make=('base22', 'lfwall18r'), zones=z_lfwall18r, bare=.25, size=(128, 32), res=1024, cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([BW+'lfwall18'], (118, 62, 32), (72, 70, 62))}, rusty=1.8),
+    'lfwall16l': dict(make=('base22', 'lfwall16l'), zones=z_lfwall16, looks={'': (['textures/alphalabs/a_lfwall16a', BW+'a_lfwall16a'], (42, 56, 48), (38, 60, 80))}, rusty=1.8, decals=[('MIXOM', '+x', 32, 92, 3.2, (190, 188, 178)), ('DANGER', '+x', 36, 67.6, 1.8, BLACK), ('HOT PIPE', '+x', 36, 65, 1.2, BLACK), ('CL', '+x', 35.4, 46.6, 2.0, T)]),
+    'wafer2g': dict(make=('base22', 'wafer2g'), bare=.2, size=(64, 32), res=1024, cuts=grid(64, 32, 64), looks={'': ([BW+'stelabwafer2grn'], (92, 108, 78), (88, 100, 78))}, rusty=.8),
+    'lfwall2l': dict(make=('base22', 'lfwall2l'), bare=.55, cuts=[(2, 64)], looks={'': ([BW+'lfwall2glow'], (88, 93, 89), (66, 68, 68)), 'blu': ([BW+'lfwall2glow2'], (88, 93, 89), (66, 68, 68))}, rusty=2,
+        lamp=(150, 150, 146), glow=(1, 1, 1), glowing={'': '1\n\t\tgreen\t.66\n\t\tblue\t.3', 'blu': 'parm0 * .45\n\t\tgreen\tparm1 * .8\n\t\tblue\tparm2'}),
+    'tilelight': dict(make=('base22', 'tilelight'), bare=.4, size=(64, 64), res=1024, cuts=[(1, 32)], looks={'': (['textures/base_floor/stetile4sqlight'], (140, 141, 143), (112, 113, 115))}, rusty=.8,
+        lamp=(170, 170, 170), glow=(.8, .8, .8), glowing={'': 'parm0\n\t\tgreen\tparm1\n\t\tblue\tparm2'}),
+    'gotgimwall2l': dict(make=('base21', 'gotgimwall2l'), zones=z_gotgimwall2l, bare=.3, stain=.3, res=4096, size=(512, 128), cuts=grid(512, 128, 64), looks={'': (['textures/base_wall/gotgimwall2'], (98, 97, 98), (106, 104, 104))}, rusty=.7),
+    'cpupanels': dict(make=('base21', 'cpupanels'), bare=.1, stain=.2, res=2048, size=(256, 64), cuts=grid(256, 64, 64), accent=(204, 122, 66), looks={'': (['textures/object/cpupanels'], (47, 60, 58), (54, 62, 61))}, rusty=.4,
+        lamp=(10, 9, 8), glow=screens.glow, glowing={'': '.9\n\t\tgreen\t.9\n\t\tblue\t.9'}),
+    'gotbpanel2light': dict(make=('base21', 'gotbpanel2light'), bare=.2, size=(128, 32), res=1024, cuts=grid(128, 32, 32), looks={'': (['textures/base_wall/gotbpanel2light'], (38, 38, 38), (78, 75, 72))}, rusty=.8,
+        lamp=(200, 200, 196), glow=(1, 1, 1), glowing={'': 'parm0\n\t\tgreen\tparm1\n\t\tblue\tparm2'}),
+    'redskyroadwall': dict(make=('base21', 'redskyroadwall'), bare=.25, stain=.35, size=(128, 64), cuts=grid(128, 64, 32), looks={'': (['textures/outside/redskyroadwall'], (94, 93, 90), (88, 84, 78))}, rusty=2.2),
+    'sfltrim5': dict(make=('base21', 'sfltrim5'), bare=.2, size=(64, 16), res=1024, cuts=[(1, 16), (1, 32), (1, 48)], looks={'': (['textures/base_trim/sfltrim5', 'textures/base_trim/sfltrim5a'], (60, 47, 40), (72, 58, 48)), '_y': (['textures/base_trim/a_sfltrim5_d01', 'textures/base_trim/a_sfltrim5_d03'], (196, 144, 18), (104, 78, 26)), '_yd': (['textures/base_trim/a_sfltrim5_d02'], (156, 114, 14), (92, 70, 24))}, rusty=1.6),
+    'sfltrim2': dict(make=('base21', 'sfltrim2'), bare=.2, size=(64, 8), res=1024, cuts=[(1, 16), (1, 32), (1, 48)], looks={'': (['textures/base_trim/sfltrim2'], (60, 48, 41), (72, 60, 50)), '1': (['textures/base_trim/sfltrim1'], (66, 64, 61), (78, 75, 71))}, rusty=1.6),
+    'tltrim': dict(make=('base21', 'tltrim'), bare=.2, size=(32, 8), res=1024, cuts=[(1, 16)], looks={'': (['textures/base_light/tltrim'], (66, 54, 46), (74, 60, 50)), 'rim': (['textures/base_light/trimlightrim', 'textures/base_light/trimlightrim_d'], (84, 83, 79), (92, 91, 88))}, rusty=1.4),
     'servertex1': dict(make=('base20', 'servertex1'), zones=z_servertex1, stain=.2, bare=.1, size=(192, 96), cuts=[(1, 48), (1, 96), (1, 144), (2, 48)], accent=(214, 214, 208), looks={'': (['textures/object/servertex1'], (158, 154, 144), (100, 98, 92))}, rusty=.3),
     'outfactory14': dict(make=('base17', 'outfactory14'), zones=z_outfactory14, bare=.15, size=(128, 16), res=1024, cuts=[(1, 32), (1, 64), (1, 96)], looks={'': (['textures/outside/outfactory14'], (94, 66, 54), (108, 104, 100))}, rusty=1.6),
     'sopanel15': dict(make=('base15', 'sopanel15'), bare=.2, size=(32, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={'': ([BW+'sopanel15'], (122, 126, 120), (176, 176, 164))}, rusty=.6),
@@ -625,7 +712,7 @@ PANELS = {
 # treads of stairs in five sizes, the engine takes the one that fits (keyword "step"). They need their own file: an engine
 # without that keyword would take them for walls. The same goes for the ceilings, whose pictures are on many floors too.
 # a second design of the same name would silently take the place of the first, also in the packs that are out already
-_names = [n.value for t in ast.parse(open(__file__).read()).body if isinstance(t, ast.Assign) and getattr(t.targets[0], 'id', '') == 'PANELS' for n in t.value.keys]
+_tree = ast.parse(open(__file__).read()).body; _names = [t.name for t in _tree if isinstance(t, ast.FunctionDef)]+[n.value for t in _tree if isinstance(t, ast.Assign) and getattr(t.targets[0], 'id', '') == 'PANELS' for n in t.value.keys]
 assert len(_names) == len(set(_names)), sorted(n for n in set(_names) if _names.count(n) > 1)
 for w, d in ((56, 12), (76, 12), (64, 16), (96, 16), (128, 16)):
     PANELS['step%d' % w] = dict(make=('beams', 'step%d' % w), size=(w, d), res=2048 if w > 80 else 1024, step=True, cuts=[(1, w*.25), (1, w*.5), (1, w*.75)], rusty=3, looks={
@@ -633,13 +720,13 @@ for w, d in ((56, 12), (76, 12), (64, 16), (96, 16), (128, 16)):
         '_d': ([BF+'tecstairstepdirt'], (66, 63, 58), (84, 80, 72)), '_s': ([BF+'tecstairstep'], (88, 92, 96), (110, 110, 106))})
 import stone
 # brick and block walls, carved by stone.py
-for n, pictures in dict(cbrick2={'': [HE+'cbrick2']}, bricks1a={'': [HE+'bricks1a']}, sbricks1={'': [CA+'sbricks1'], 'a': [CA+'sbricks1a'], '4': [CA+'sbricks4']}, sbricks2={'': [CA+'sbricks2'], 'a': [CA+'sbricks2a']}, sbricks3={'': [CA+'sbricks3']}, sbricks5={'': [CA+'sbricks5']}, stone1={'': [HE+'stone1']}, cbrick2c={'': [HE+'cbrick2c']}, tembrick1={'': [CA+'tembrick1crum'], 's': [CA+'tembrick2smoo']}, tembrick2={'': [CA+'tembrick2']}).items():
+for n, pictures in dict(cbrick2={'': [HE+'cbrick2']}, bricks1a={'': [HE+'bricks1a']}, sbricks1={'': [CA+'sbricks1'], 'a': [CA+'sbricks1a'], '4': [CA+'sbricks4']}, sbricks2={'': [CA+'sbricks2'], 'a': [CA+'sbricks2a']}, sbricks3={'': [CA+'sbricks3']}, sbricks5={'': [CA+'sbricks5']}, stone1={'': [HE+'stone1']}, qfloor={'': [HE+'qfloor']}, slabfloor={'': ['textures/base_floor/textest']}, cbrick2c={'': [HE+'cbrick2c']}, tembrick1={'': [CA+'tembrick1crum'], 's': [CA+'tembrick2smoo']}, tembrick2={'': [CA+'tembrick2']}).items():
     PANELS[n] = dict(make=('stone', n), size=stone.STONE[n]['size'], rusty=0, looks={v: (m, None, None) for v, m in pictures.items()})
 props.PROPS.clear()
 for n, p in PANELS.items():
     p.setdefault('size', (64, 128)); w, h = p['size']; L = p['looks']
-    props.PROPS[n] = dict(path='models/mapobjects/d3r/%s.lwo' % n, make=p.get('make', ('walls', n)), size=p.get('res', 2048), rusty=p['rusty'], solid=[((-1, 1, 1), (0, 2, 2))], cuts=p.get('cuts', [(2, h*.25), (2, h*.5), (2, h*.75)]), old=None, zones=p.get('zones'), look=dict(stain=p.get('stain', .4), **{k: p[k] for k in ('bare', 'accent') if k in p}) if 'bare' in p else None, tile=tuple(map(int, p['size'])) if p.get('make', ' ')[0] == 'base' else None,
-        skins={v: 'skins/d3r/'+n+v if v else None for v in L}, paint={v: l[1] for v, l in L.items()}, frame={v: l[2] for v, l in L.items()}, decals=p.get('decals', []), sharp=65, **{k: p[k] for k in ('lamp', 'glow') if k in p})
+    props.PROPS[n] = dict(path='models/mapobjects/d3r/%s.lwo' % n, make=p.get('make', ('walls', n)), size=p.get('res', 2048), rusty=p['rusty'], solid=[((-1, 1, 1), (0, 2, 2))], cuts=p.get('cuts', [(2, h*.25), (2, h*.5), (2, h*.75)]), old=None, zones=p.get('zones'), look=dict(stain=p.get('stain', .4), **{k: p[k] for k in ('bare', 'accent', 'relief') if k in p}) if 'bare' in p else None, tile=tuple(map(int, p['size'])) if p.get('make', ' ')[0] == 'base' else None,
+        skins={v: 'skins/d3r/'+n+v if v else None for v in L}, paint={v: l[1] for v, l in L.items()}, frame={v: l[2] for v, l in L.items()}, decals=p.get('decals', []), sharp=65, **{k: p[k] for k in ('lamp', 'glow', 'normals') if k in p})
 
 def decls():
     mtr = skin = ''

@@ -63,15 +63,26 @@ def cable(line, r, x, n):
         a, b = Q[max(i-1, 0)], Q[min(i+1, len(Q)-1)]; l = math.hypot(b[0]-a[0], b[1]-a[1]); u = ((a[1]-b[1])/l, (b[0]-a[0])/l)
         rings.append([(x+r*math.cos(t), y+u[0]*r*math.sin(t), z+u[1]*r*math.sin(t)) for t in (2*math.pi*k/n for k in range(n))])
     return loft('cable', rings, 'paint')
+def sleeve(ys, w, o, r, x, ribs):
+    """a cable in a braided sleeve: rounded ribs that lean and follow its bends. Only the side one sees, the rest lies in the bundle"""
+    n = ribs*2; turn = [math.radians(a) for a in (-100, -58, -19, 19, 58, 100)]; rings = []
+    at = lambda u: p2(u, float(cables.height(ys, w, u))+o)
+    for i in range(-2, n+3):
+        ring = []
+        for a in turn:
+            u = w*(i+a*cables.LEAN)/n; y, z = at(u); b, c = at(u-.5), at(u+.5); l = math.hypot(c[0]-b[0], c[1]-b[1]); q = r+(.2 if i % 2 else -.27)
+            ring.append((x+q*math.cos(a), y+(b[1]-c[1])/l*q*math.sin(a), z+(c[0]-b[0])/l*q*math.sin(a)))
+        rings.append(ring)
+    return loft('sleeve', rings, 'paint')
 # ---- bundles of cables (hoser5, gohoser_y): the curves are in cables.py
-def bundle(name, floor, steps, sides):
+def bundle(name, floor, steps, sides, ribs=0):   # ribs: how many the thin cables have, 0 = smooth ones
     w, h, L = cables.BUNDLES[name]; scale(1, h); P = [ground(w, h, floor)]
     for kind, r, x, ys in L:
         n = steps[kind]; line = [w*k/n for k in range(-1, n+2)]; line = [(u, float(cables.height(ys, w, u))) for u in line]
         for o in (-h, 0, h):
-            if any(-r < y+o < h+r for _, y in line): P.append(cable([(u, y+o) for u, y in line], r, x, sides[kind]))
+            if any(-r < y+o < h+r for _, y in line): P.append(sleeve(ys, w, o, r, x, ribs) if ribs and kind == 'thin' else cable([(u, y+o) for u, y in line], r, x, sides[kind]))
     return done(name, P, w, h, back=-9)
-def hoser5(): return bundle('hoser5', 5, dict(dark=14, thin=16, thick=16), dict(dark=6, thin=8, thick=10))
+def hoser5(): return bundle('hoser5', 5, dict(dark=14, thin=16, thick=24), dict(dark=6, thin=8, thick=10), ribs=cables.RIBS)
 def gohoser(): return bundle('gohoser', 2.4, dict(dark=14, thin=16, thick=16), dict(dark=6, thin=8, thick=8))
 
 # ---- cover with a tagged case and two slots, 32 x 64 (cpupanels1a)

@@ -14,6 +14,8 @@ BUNDLES = {
         [('thin', 1.4, -1.4, [v/4 for v in q]) for q in ((14, 16, 21, 21, 15, 16, 17, 15), (28, 29, 36, 38, 35, 35, 34, 30), (53, 52, 55, 59, 62, 64, 60, 55), (106, 106, 109, 111, 110, 109, 108, 106))]+
         [('thick', 1.45, -1.35, [v/4 for v in (82, 82, 90, 93, 90, 89, 88, 85)])])}
 
+RIBS = 56     # raised ribs on each sleeved cable of hoser5
+LEAN = .9     # how far they lean: half ribs per radian around the cable
 def height(ys, w, x):
     """a smooth curve through the eight places that closes on itself at the picture's edge"""
     t = np.asarray(x, float)/w*8; i = np.floor(t).astype(int); t = t-i; y = np.asarray(ys, float); a, b, c, d = (y[(i+k) % 8] for k in (-1, 0, 1, 2))
@@ -26,3 +28,24 @@ def kinds(name, P):
         for o in (-h, 0, h):
             d = np.hypot(P[:, 0]-x, h-P[:, 2]-y-o)-r; m = d < best; best[m] = d[m]; kind[m] = ('dark', 'thin', 'thick').index(k)
     return kind
+def braid(P):
+    """0 to 1: the threads of the sleeves of hoser5, which run along the ribs in strands that cross"""
+    w, h, L = BUNDLES['hoser5']; o = np.full(len(P), .5); best = np.full(len(P), 1e9)
+    for k, r, x, ys in L:
+        y = height(ys, w, P[:, 1])
+        for s in (-h, 0, h):
+            b = h-P[:, 2]-y-s; d = np.hypot(P[:, 0]-x, b)-r; m = d < best; best[m] = d[m]
+            if k != 'thin': o[m] = .5; continue
+            a = np.arctan2(b[m], P[:, 0][m]-x); t = 2*np.pi*(P[:, 1][m]*RIBS/w-a*LEAN/2); o[m] = .5+.5*np.sin(t*3)*np.cos(a*7)
+    return o
+def normals(name, P, N):
+    """the round surface of the cables, and of the ribs on the sleeves, at the corners P. Other corners keep their normals N"""
+    w, h, L = BUNDLES[name]; out = np.array(N, float); best = np.full(len(P), .6)
+    for kind, r, x, ys in L:
+        u = P[:, 1]; y = height(ys, w, u); slope = (height(ys, w, u+.25)-height(ys, w, u-.25))*2; l = np.hypot(1, slope)
+        for o in (-h, 0, h):
+            b = (h-P[:, 2]-y-o)/l; a = P[:, 0]-x; d = np.hypot(a, b); k = np.abs(d-r); turn = np.arctan2(b, a); along = 0
+            if kind == 'thin' and name == 'hoser5': along = .24*2*np.pi*RIBS/w*np.sin(2*np.pi*(u*RIBS/w-turn*LEAN/2+.5))
+            n = np.stack([a/d, (along-b/d*slope)/l, -(b/d+along*slope)/l], 1)
+            n /= np.linalg.norm(n, axis=1)[:, None]; m = (k < best) & ((n*N).sum(1) > .3); best[m] = k[m]; out[m] = n[m]
+    return out
