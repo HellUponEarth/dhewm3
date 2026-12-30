@@ -209,11 +209,11 @@ idFireSpread::idFireSpread( void ) {
 ====================
 idFireSpread::Enabled
 
-	The clients of a multiplayer game would see none of it.
+	The clients of a multiplayer or co-op game would be burnt by flames they can't see.
 ====================
 */
 bool idFireSpread::Enabled( void ) {
-	return g_fireSpread.GetBool() && !gameLocal.isMultiplayer;
+	return g_fireSpread.GetBool() && !gameLocal.isMultiplayer && !gameLocal.isCoop;
 }
 
 /*

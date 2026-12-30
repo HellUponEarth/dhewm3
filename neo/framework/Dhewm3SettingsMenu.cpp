@@ -2820,6 +2820,30 @@ static void DrawMultiplayerMenu()
 	AddTooltip( "invite" );
 	ImGui::TextWrapped( "The invite holds your internet address, so send it only to people you want to play with." );
 
+	// Code Modification - Co-op
+	ImGui::SeparatorText( "Co-op Campaign" );
+	int skill = idMath::ClampInt( 0, 3, cvarSystem->GetCVarInteger( "g_skill" ) );
+	if ( ImGui::Combo( "Difficulty", &skill, "Recruit\0Marine\0Veteran\0Nightmare\0" ) ) {
+		cvarSystem->SetCVarInteger( "g_skill", skill );
+	}
+	if ( ImGui::Button( "Start from the Beginning" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "coop new\n" );
+	}
+	AddTooltip( "coop new" );
+	ImGui::SameLine();
+	if ( ImGui::Button( "Continue" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "coop\n" );
+	}
+	AddTooltip( "coop" );
+	ImGui::SameLine();
+	if ( ImGui::Button( "Bring Everybody Together" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "coopRegroup\n" );
+	}
+	AddTooltip( "coopRegroup" );
+	ImGui::TextWrapped( "Your friends join you with the invite above. Continue starts at the last level you reached together. "
+		"A game you play alone ends when you start one of these, so save it first." );
+	// End of Code Modification - Co-op
+
 	ImGui::SeparatorText( "Join a Friend" );
 	// These are commands and not calls, because joining tears down the game this menu is drawn over
 	if ( ImGui::Button( "Join with the Copied Invite" ) ) {

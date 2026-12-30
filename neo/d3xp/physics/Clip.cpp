@@ -48,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Moveable.h"
 
 #include "physics/Clip.h"
+#include "Coop.h"	// Code Modification - Co-op
 
 #define	MAX_SECTOR_DEPTH				12
 #define MAX_SECTORS						((1<<(MAX_SECTOR_DEPTH+1))-1)
@@ -973,6 +974,10 @@ int idClip::GetTraceClipModels( const idBounds &bounds, int contentMask, const i
 			clipModelList[i] = NULL;			// don't clip against the pass entity
 		} else if ( cm->entity == passOwner ) {
 			clipModelList[i] = NULL;			// missiles don't clip with their owner
+		// Code Modification - Co-op: two marines in one vent must not lock each other in
+		} else if ( gameLocal.isCoop && ( contentMask & CONTENTS_PLAYERCLIP ) && cm->entity && cm->entity->IsType( idPlayer::Type ) && passEntity->IsType( idPlayer::Type ) ) {
+			clipModelList[i] = NULL;
+		// End of Code Modification - Co-op
 		} else if ( cm->owner ) {
 			if ( cm->owner == passEntity ) {
 				clipModelList[i] = NULL;		// don't clip against own missiles

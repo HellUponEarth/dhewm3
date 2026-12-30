@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Game_local.h"
 #include "Gore.h"	// Code Modification - Gore
+#include "Coop.h"	// Code Modification - Co-op
 
 /*
 ===============================================================================
@@ -336,6 +337,8 @@ void idGameLocal::ServerClientBegin( int clientNum ) {
 	outMsg.WriteByte( clientNum );
 	outMsg.WriteInt( spawnIds[ clientNum ] );
 	networkSystem->ServerSendReliableMessage( -1, outMsg );
+
+	coop.ClientBegin( clientNum );	// Code Modification - Co-op
 }
 
 /*
@@ -368,10 +371,14 @@ void idGameLocal::ServerClientDisconnect( int clientNum ) {
 	// clear the client PVS
 	memset( clientPVS[ clientNum ], 0, sizeof( clientPVS[ clientNum ] ) );
 
+	coop.ClientLeft( clientNum );	// Code Modification - Co-op
+
 	// delete the player entity
 	delete entities[ clientNum ];
 
-	mpGame.DisconnectClient( clientNum );
+	if ( !isCoop ) {	// Code Modification - Co-op: no ranks
+		mpGame.DisconnectClient( clientNum );
+	}
 
 }
 
@@ -428,7 +435,9 @@ void idGameLocal::ServerWriteInitialReliableMessages( int clientNum ) {
 	}
 	networkSystem->ServerSendReliableMessage( clientNum, outMsg );
 
-	mpGame.ServerWriteInitialReliableMessages( clientNum );
+	if ( !isCoop ) {	// Code Modification - Co-op
+		mpGame.ServerWriteInitialReliableMessages( clientNum );
+	}
 }
 
 /*
@@ -529,6 +538,13 @@ void idGameLocal::WriteGameStateToSnapshot( idBitMsgDelta &msg ) const {
 		msg.WriteFloat( globalShaderParms[i] );
 	}
 
+	// Code Modification - Co-op
+	if ( isCoop ) {
+		coop.WriteGameState( msg );
+		return;
+	}
+	// End of Code Modification - Co-op
+
 	mpGame.WriteToSnapshot( msg );
 }
 
@@ -543,6 +559,13 @@ void idGameLocal::ReadGameStateFromSnapshot( const idBitMsgDelta &msg ) {
 	for( i = 0; i < MAX_GLOBAL_SHADER_PARMS; i++ ) {
 		globalShaderParms[i] = msg.ReadFloat();
 	}
+
+	// Code Modification - Co-op
+	if ( isCoop ) {
+		coop.ReadGameState( msg );
+		return;
+	}
+	// End of Code Modification - Co-op
 
 	mpGame.ReadFromSnapshot( msg );
 }
@@ -590,6 +613,12 @@ void idGameLocal::ServerWriteSnapshot( int clientNum, int sequence, idBitMsg &ms
 	// get PVS for this player
 	// don't use PVSAreas for networking - PVSAreas depends on animations (and md5 bounds), which are not synchronized
 	numSourceAreas = gameRenderWorld->BoundsInAreas( spectated->GetPlayerPhysics()->GetAbsBounds(), sourceAreas, idEntity::MAX_PVS_AREAS );
+	// Code Modification - Co-op: in a cutscene the player sees what the camera sees
+	if ( isCoop && GetCamera() && player->GetRenderView() ) {
+		numSourceAreas = gameRenderWorld->BoundsInAreas( idBounds( player->GetRenderView()->vieworg ).Expand( 8.0f ), sourceAreas, idEntity::MAX_PVS_AREAS );
+	}
+	coop.BeginSnapshot( clientNum );
+	// End of Code Modification - Co-op
 	pvsHandle = gameLocal.pvs.SetupCurrentPVS( sourceAreas, numSourceAreas, PVS_NORMAL );
 
 #if ASYNC_WRITE_TAGS
@@ -602,15 +631,22 @@ void idGameLocal::ServerWriteSnapshot( int clientNum, int sequence, idBitMsg &ms
 	for( ent = spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
 
 		// if the entity is not in the player PVS
-		if ( !ent->PhysicsTeamInPVS( pvsHandle ) && ent->entityNumber != clientNum ) {
+		if ( !coop.InSnapshot( ent ) && !ent->PhysicsTeamInPVS( pvsHandle ) && ent->entityNumber != clientNum ) {	// Code Modification - Co-op: InSnapshot
 			continue;
 		}
+
+		// Code Modification - Co-op: one the client knows keeps its old state for now, one it doesn't know must not be in the pvs yet
+		const bool sent = !ent->fl.networkSync || coop.SendsEntity( clientNum, ent, clientEntityStates[ clientNum ][ ent->entityNumber ] != NULL, msg.GetSize() );
+		if ( !sent && !clientEntityStates[ clientNum ][ ent->entityNumber ] ) {
+			continue;
+		}
+		// End of Code Modification - Co-op
 
 		// add the entity to the snapshot pvs
 		snapshot->pvs[ ent->entityNumber >> 5 ] |= 1 << ( ent->entityNumber & 31 );
 
 		// if that entity is not marked for network synchronization
-		if ( !ent->fl.networkSync ) {
+		if ( !ent->fl.networkSync || !sent ) {	// Code Modification - Co-op: sent
 			continue;
 		}
 
@@ -637,6 +673,7 @@ void idGameLocal::ServerWriteSnapshot( int clientNum, int sequence, idBitMsg &ms
 
 		// write the class specific data to the snapshot
 		ent->WriteToSnapshot( deltaMsg );
+		coop.WriteEntity( ent, deltaMsg );	// Code Modification - Co-op
 
 		if ( !deltaMsg.HasChanged() ) {
 			msg.RestoreWriteState( msgSize, msgWriteBit );
@@ -652,6 +689,7 @@ void idGameLocal::ServerWriteSnapshot( int clientNum, int sequence, idBitMsg &ms
 	}
 
 	msg.WriteBits( ENTITYNUM_NONE, GENTITYNUM_BITS );
+	coop.EndSnapshot( clientNum );	// Code Modification - Co-op
 
 	// write the PVS to the snapshot
 #if ASYNC_WRITE_PVS
@@ -795,6 +833,12 @@ void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &m
 	int id;
 
 	id = msg.ReadByte();
+	// Code Modification - Co-op: votes, teams and dropped weapons belong to the multiplayer rules
+	if ( isCoop && id != GAME_RELIABLE_MESSAGE_CHAT && id != GAME_RELIABLE_MESSAGE_KILL && id != GAME_RELIABLE_MESSAGE_EVENT && id != GAME_RELIABLE_MESSAGE_VIEWDELAY && id != GAME_RELIABLE_MESSAGE_COOP ) {
+		common->DPrintf( "client %d: message %d has no meaning in co-op\n", clientNum, id );
+		return;
+	}
+	// End of Code Modification - Co-op
 	switch( id ) {
 		case GAME_RELIABLE_MESSAGE_CHAT:
 		case GAME_RELIABLE_MESSAGE_TCHAT: {
@@ -874,6 +918,12 @@ void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &m
 			// End of Code Modification - Network Hardening
 			break;
 		}
+		// Code Modification - Co-op
+		case GAME_RELIABLE_MESSAGE_COOP: {
+			coop.ServerReadMessage( clientNum, msg );
+			break;
+		}
+		// End of Code Modification - Co-op
 		// Code Modification - Modern Multiplayer
 		case GAME_RELIABLE_MESSAGE_VIEWDELAY: {
 			idNetRewind::ReadViewDelay( clientNum, msg );
@@ -1089,6 +1139,7 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 			args.Clear();
 			args.SetInt( "spawn_entnum", i );
 			args.Set( "name", va( "entity%d", i ) );
+			coop.AddSpawnArgs( ( spawnId << GENTITYNUM_BITS ) | i, args );	// Code Modification - Co-op
 
 			if ( entityDefNumber >= 0 ) {
 				if ( entityDefNumber >= declManager->GetNumDecls( DECL_ENTITYDEF ) ) {
@@ -1116,6 +1167,7 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 
 		// read the class specific data from the snapshot
 		ent->ReadFromSnapshot( deltaMsg );
+		coop.ReadEntity( ent, deltaMsg );	// Code Modification - Co-op
 
 		ent->snapshotBits = msg.GetNumBitsRead() - numBitsRead;
 
@@ -1190,7 +1242,17 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 
 		// if the entity is not in the snapshot PVS
 		if ( !( snapshot->pvs[ent->entityNumber >> 5] & ( 1 << ( ent->entityNumber & 31 ) ) ) ) {
-			if ( ent->PhysicsTeamInPVS( pvsHandle ) ) {
+			if ( !coop.InSnapshot( ent ) && ent->PhysicsTeamInPVS( pvsHandle ) ) {	// Code Modification - Co-op: InSnapshot
+				// Code Modification - Co-op: what is missing may only be waiting for its turn
+				if ( isCoop ) {
+					if ( coop.HidesStale( ent ) ) {
+						ent->FreeModelDef();
+						ent->UpdateVisuals();
+						ent->GetPhysics()->UnlinkClip();
+					}
+					continue;
+				}
+				// End of Code Modification - Co-op
 				if ( ent->entityNumber >= MAX_CLIENTS && ent->entityNumber < mapSpawnCount ) {
 					// server says it's not in PVS, client says it's in PVS
 					// if that happens on map entities, most likely something is wrong
@@ -1224,6 +1286,11 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 		spawnId = deltaMsg.ReadBits( 32 - GENTITYNUM_BITS );
 		typeNum = deltaMsg.ReadBits( idClass::GetTypeNumBits() );
 		entityDefNumber = deltaMsg.ReadBits( entityDefBits );
+		// Code Modification - Co-op: the number is the server's, as above
+		if ( isCoop ) {
+			entityDefNumber = ClientRemapDecl( DECL_ENTITYDEF, entityDefNumber );
+		}
+		// End of Code Modification - Co-op
 
 		typeInfo = idClass::GetType( typeNum );
 
@@ -1236,6 +1303,7 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 
 		// read the class specific data from the base state
 		ent->ReadFromSnapshot( deltaMsg );
+		coop.ReadEntity( ent, deltaMsg );	// Code Modification - Co-op
 	}
 
 	// free the PVS
@@ -1528,6 +1596,12 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 			mpGame.ClientReadWarmupTime( msg );
 			break;
 		}
+		// Code Modification - Co-op
+		case GAME_RELIABLE_MESSAGE_COOP: {
+			coop.ClientReadMessage( msg );
+			break;
+		}
+		// End of Code Modification - Co-op
 		default: {
 			Error( "Unknown server->client reliable message: %d", id );
 			break;
@@ -1580,9 +1654,20 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 
 	// run prediction on all entities from the last snapshot
 	for( ent = snapshotEntities.Next(); ent != NULL; ent = ent->snapshotNode.Next() ) {
+		// Code Modification - Co-op: see ClientThink for the others
+		if ( isCoop && !coop.Predicts( ent ) ) {
+			continue;
+		}
+		// End of Code Modification - Co-op
 		ent->thinkFlags |= TH_PHYSICS;
 		ent->ClientPredictionThink();
 	}
+
+	// Code Modification - Co-op
+	if ( isCoop && isNewFrame ) {
+		coop.ClientThink();
+	}
+	// End of Code Modification - Co-op
 
 	// service any pending events
 	idEvent::ServiceEvents();

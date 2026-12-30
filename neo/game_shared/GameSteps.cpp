@@ -60,7 +60,7 @@ void idGameLocal::SetGameHz( bool fromSaveGame ) {
 	if ( !fromSaveGame ) {
 		hz = serverInfo.GetInt( "gameHz", va( "%d", hz ) );		// a command demo plays at the rate it was recorded at
 	}
-	if ( ( isMultiplayer && !fromSaveGame ) || gameRate == NULL || hz < 120 ) {
+	if ( ( ( isMultiplayer || isCoop ) && !fromSaveGame ) || gameRate == NULL || hz < 120 ) {
 		hz = USERCMD_HZ;		// the network code and older engines know nothing else
 	} else {
 		hz = 120;

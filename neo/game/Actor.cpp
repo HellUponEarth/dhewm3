@@ -55,6 +55,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Tear.h"	// Code Modification - Flesh Tearing
 #include "Bleeding.h"	// Code Modification - Bleed Damage
 #include "WallDamage.h"	// Code Modification - Wall Holes
+#include "Coop.h"	// Code Modification - Co-op
 
 // Code Modification - Gameplay Options
 static idCVar g_playerDamageScale( "g_playerDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -609,7 +610,9 @@ void idActor::Spawn( void ) {
 		// don't let them drop to the floor
 		args.Set( "dropToFloor", "0" );
 
+		coop.BeginAttachments();	// Code Modification - Co-op
 		gameLocal.SpawnEntityDef( args, &ent );
+		coop.EndAttachments();	// Code Modification - Co-op
 		if ( !ent ) {
 			gameLocal.Error( "Couldn't spawn '%s' to attach to entity '%s'", kv->GetValue().c_str(), name.c_str() );
 		} else {
@@ -727,7 +730,7 @@ void idActor::SetupHead( void ) {
 	int					i;
 	const idKeyValue	*sndKV;
 
-	if ( gameLocal.isClient ) {
+	if ( gameLocal.isClient && !gameLocal.isCoop ) {	// Code Modification - Co-op: every computer makes its own heads
 		return;
 	}
 
@@ -756,7 +759,9 @@ void idActor::SetupHead( void ) {
 			sndKV = spawnArgs.MatchPrefix( "snd_", sndKV );
 		}
 
+		coop.BeginAttachments();	// Code Modification - Co-op
 		headEnt = static_cast<idAFAttachment *>( gameLocal.SpawnEntityType( idAFAttachment::Type, &args ) );
+		coop.EndAttachments();	// Code Modification - Co-op
 		headEnt->SetName( va( "%s_head", name.c_str() ) );
 		headEnt->SetBody( this, headModel, damageJoint );
 		head = headEnt;
