@@ -62,6 +62,10 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	poseSliceShader			= NULL;
 	poseSliceOverlay		= NULL;
 	// End of Code Modification - Monster Crowds
+	// Code Modification - Real Hair
+	hairShown				= true;
+	hairFrame				= -1;
+	// End of Code Modification - Real Hair
 	worldArea				= -1;	// Code Modification - Light Reach
 	wallPanelArea			= -1;	// Code Modification - Wall Panels
 	referenceBounds			= bounds_zero;

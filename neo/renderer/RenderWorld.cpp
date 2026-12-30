@@ -1636,6 +1636,11 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 				continue;
 			}
 		}
+		// Code Modification - Real Hair: a shot goes through the hair and hits the head
+		if ( surf->shader->IsHair() ) {
+			continue;
+		}
+		// End of Code Modification - Real Hair
 
 		localTrace = R_LocalTrace( localStart, localEnd, radius, surf->geometry );
 

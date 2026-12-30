@@ -12,6 +12,7 @@
 #include "lighting_common.glsl"
 #include "pbr_brdf.glsl"
 #include "wet_surface.glsl"
+#include "hair_surface.glsl"
 
 #define NUM_SAMPLERS 36
 layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];

@@ -680,6 +680,7 @@ const uint32_t VK_INSTANCE_ANIMATED		= 65536;
 // what the decal volumes need to know about the surface (vk_decals.cpp)
 const uint32_t VK_INSTANCE_NO_DECALS	= 4194304;	// noOverlays
 const uint32_t VK_INSTANCE_LEVEL		= 8388608;	// geometry of the level itself, not of an entity
+const uint32_t VK_INSTANCE_HAIR			= 16777216;	// strands: alpha test without dots (shaders/alpha_test.glsl)
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // subviews and GUI 3D views (shaders/scene.glsl)
 const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips
@@ -736,6 +737,7 @@ const uint32_t VK_SURFACE_SCREEN			= 4096;
 const uint32_t VK_SURFACE_ADDS				= 8192;	// a decal that lightens what is below and never covers it (R_DecalAdds)
 const uint32_t VK_SURFACE_ADDS_LINEAR		= 16384;	// ... in amounts of light (r_vkLinearLight)
 const uint32_t VK_SURFACE_WET				= 1024;	// a clear liquid (decalTransmittance)
+const uint32_t VK_SURFACE_HAIR				= 32768;	// strands (idMaterial::IsHair)
 
 typedef struct {
 	int			numInstances;

@@ -355,6 +355,12 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	}
 	g.albedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ), occlusion );
 	g.specular = vec4( clamp( specular.rgb, 0.0, 1.0 ), roughness );
+	// hair has no use for a specular color or metalness: the direction of the strands goes there, and which strand it is
+	if ( ( surf.flags & SURFACE_HAIR ) != 0u ) {
+		model = SHADING_HAIR;
+		g.specular.rgb = vec3( EncodeNormal( dot( bt, bt ) > 0.0 ? bt : n ), metalness );
+		metalness = 0.0;
+	}
 	g.params = vec4( metalness, float( model ) / 255.0, sss );	// + scattering mask
 	// r_showBlendLayers 2 tints the painted weights
 	if ( parms.blendDebug != 0u ) {

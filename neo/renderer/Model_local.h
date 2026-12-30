@@ -205,6 +205,7 @@ private:
 	static void					SkinSurfacesJob( void *data, int begin, int end );
 	friend void					R_MD5_EndSkinBatch( void );	// Code Modification - Parallel Monsters
 	// End of Code Modification - Job System
+	void						Take( idMD5Mesh &from );	// Code Modification - Real Hair: from is empty afterwards
 };
 
 class idRenderModelMD5 : public idRenderModelStatic {
@@ -262,6 +263,7 @@ private:
 	void						LoadIQMSkeleton( const class idIQMFile &file, idJointMat *&bind );
 	bool						LoadIQM( void );		// false = no usable .iqm, load the .md5mesh
 	// End of Code Modification - IQM Models
+	void						LoadHair( void );		// Code Modification - Real Hair: see Hair.cpp
 };
 
 /*

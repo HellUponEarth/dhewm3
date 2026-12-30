@@ -50,3 +50,15 @@ bool AlphaTestPasses( float alpha, float reference, float lod, vec2 uv, vec2 dx,
 	float spread = h < 0.5 ? 2.0 * h * reference : reference + ( 2.0 * h - 1.0 ) * ( 1.0 - reference );
 	return alpha > mix( reference, spread, minified );
 }
+
+/*
+====================
+HairPasses
+
+	Dots would make hair look like felt. Its strips lie over each other in many layers, so nothing vanishes when the strands
+	of one run together: the reference only sinks a little, which makes up for the thin ones
+====================
+*/
+bool HairPasses( float alpha, float reference, float lod ) {
+	return alpha > reference / ( 1.0 + 0.3 * max( lod, 0.0 ) );
+}
