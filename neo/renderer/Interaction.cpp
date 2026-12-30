@@ -752,7 +752,7 @@ idScreenRect idInteraction::CalcInteractionScissorRectangle( const idFrustum &vi
 		if ( frustumState == idInteraction::FRUSTUM_VALID ) {
 			// retrieve all the areas the interaction frustum touches
 			for ( areaReference_t *ref = entityDef->entityRefs; ref; ref = ref->ownerNext ) {
-				area = entityDef->world->areaNumRefAllocator.Alloc();
+				area = entityDef->world->AllocAreaNumRef();
 				area->areaNum = ref->area->areaNum;
 				area->next = frustumAreas;
 				frustumAreas = area;
@@ -944,7 +944,7 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 		}
 
 		// Code Modification - Vulkan Renderer: the renderer traces shadow rays against the original
-		// surfaces (R_ShadowMap_AddCaster), so no stencil shadow volume is built. A surface that only casts a
+		// surfaces (viewDef_t::shadowCasters), so no stencil shadow volume is built. A surface that only casts a
 		// shadow (no light surface) must still keep the interaction from being made empty.
 		if ( HasShadows() && shader->SurfaceCastsShadow() && tri->silEdges != NULL ) {
 			interactionGenerated = true;
@@ -963,6 +963,92 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 	}
 }
 
+// Code Modification - View Jobs
+/*
+===============
+idInteraction::TakeBack
+
+Drops what an interaction added to the list, for the main thread to do again
+===============
+*/
+void idInteraction::TakeBack( activeSurfs_t &active, int firstSurf ) {
+	for ( int i = firstSurf; i < active.surfs.Num(); i++ ) {
+		if ( active.surfs[i].list == ACTIVE_CASTER ) {
+			active.casterListed[ active.surfs[i].surfaceNum ] = 0;
+		}
+	}
+	active.surfs.SetNum( firstSurf, false );
+}
+
+/*
+===============
+idInteraction::FindLightTris
+
+The triangles of a visible surface that this light shines on, NULL if there are none in view.
+A worker thread doesn't make anything that isn't there yet, failed is set then.
+===============
+*/
+srfTriangles_t *idInteraction::FindLightTris( surfaceInteraction_t *sint, bool onWorker, bool &failed ) {
+	const idMaterial *lightShader = lightDef->viewLight->lightShader;
+
+	// Code Modification - Parallel Monsters: the list of triangles that face the light is only drawn for translucent surfaces,
+	// fog and blend lights. The deferred renderer asks no more than whether an opaque surface is lit at all, and
+	// for a monster that list was cut out again for every light in every frame. It gets the whole surface.
+	// Code Modification - Moving Lights
+	const bool wholeSurface = sint->lightTris == LIGHT_TRIS_DEFERRED && R_WholeSurfaceIsEnough( entityDef, lightDef, sint->shader, sint->ambientTris );
+	if ( wholeSurface && !sint->ambientTris->ambientCache ) {
+		failed = onWorker;
+		if ( onWorker || !R_CreateAmbientCache( sint->ambientTris, sint->shader->ReceivesLighting() ) ) {
+			return NULL;	// out of vertex memory
+		}
+	}
+	if ( ( entityDef->dynamicModel || wholeSurface ) && sint->lightTris == LIGHT_TRIS_DEFERRED && sint->ambientTris->ambientCache
+	// End of Code Modification - Moving Lights
+		&& sint->shader->Coverage() != MC_TRANSLUCENT
+		// Code Modification - GPU Skinning: cutting the list out needs the vertexes on the CPU. Fog and blend lights
+		// draw the whole surface instead, their textures leave what is outside the light alone.
+		&& ( sint->ambientTris->pose || sint->ambientTris->gpuMesh	// Code Modification - GPU Blood Fluid: + gpuMesh, there is nothing here to cut
+			|| ( !lightShader->IsFogLight() && !lightShader->IsBlendLight() ) ) ) {
+		// End of Code Modification - GPU Skinning
+		return sint->ambientTris;
+	}
+	// End of Code Modification - Parallel Monsters
+
+	// make sure we have created this interaction, which may have been deferred
+	// on a previous use that only needed the shadow
+	if ( sint->lightTris == LIGHT_TRIS_DEFERRED ) {
+		if ( onWorker ) {
+			failed = true;
+			return NULL;
+		}
+		sint->lightTris = R_CreateLightTris( entityDef, sint->ambientTris, lightDef, sint->shader, sint->cullInfo );
+		R_FreeInteractionCullInfo( sint->cullInfo );
+	}
+
+	srfTriangles_t *lightTris = sint->lightTris;
+
+	// try to cull before adding
+	// FIXME: this may not be worthwhile. We have already done culling on the ambient,
+	// but individual surfaces may still be cropped somewhat more
+	if ( !lightTris || R_CullLocalBox( lightTris->bounds, entityDef->viewEntity->modelMatrix, 5, tr.viewDef->frustum ) ) {
+		return NULL;
+	}
+
+	// make sure the original surface has its ambient cache created
+	srfTriangles_t *tri = sint->ambientTris;
+	if ( !tri->ambientCache ) {
+		failed = onWorker;
+		if ( onWorker || !R_CreateAmbientCache( tri, sint->shader->ReceivesLighting() ) ) {
+			return NULL;	// skip if we were out of vertex memory
+		}
+	}
+
+	// reference the original surface's ambient cache
+	lightTris->ambientCache = tri->ambientCache;
+	return lightTris;
+}
+// End of Code Modification - View Jobs
+
 /*
 ==================
 idInteraction::AddActiveInteraction
@@ -974,7 +1060,7 @@ with this type of light, it can be skipped, but we might need to
 instantiate the dynamic model to find out
 ==================
 */
-void idInteraction::AddActiveInteraction( void ) {
+bool idInteraction::AddActiveInteraction( activeSurfs_t &active, bool onWorker ) {
 	viewLight_t *	vLight;
 	viewEntity_t *	vEntity;
 	idScreenRect	shadowScissor;
@@ -1010,7 +1096,7 @@ void idInteraction::AddActiveInteraction( void ) {
 		// this will also cull the case where the light origin is inside the
 		// view frustum and the entity bounds are outside the view frustum
 		if ( CullInteractionByViewFrustum( tr.viewDef->viewFrustum ) ) {
-			return;
+			return true;
 		}
 
 		// calculate the shadow scissor rectangle
@@ -1019,15 +1105,31 @@ void idInteraction::AddActiveInteraction( void ) {
 
 	// get out before making the dynamic model if the shadow scissor rectangle is empty
 	if ( shadowScissor.IsEmpty() ) {
-		return;
+		return true;
 	}
 
 	// We will need the dynamic surface created to make interactions, even if the
 	// model itself wasn't visible.  This just returns a cached value after it
 	// has been generated once in the view.
-	idRenderModel *model = R_EntityDefDynamicModel( entityDef );
+	// Code Modification - View Jobs: a worker takes only what is there already
+	idRenderModel *model;
+	if ( onWorker ) {
+		if ( entityDef->preparedViewCount == tr.viewCount && entityDef->dynamicModel ) {
+			model = entityDef->dynamicModel;
+		} else if ( !entityDef->parms.callback && !entityDef->dynamicModel && entityDef->parms.hModel->IsDynamicModel() == DM_STATIC ) {
+			model = entityDef->parms.hModel;
+		} else {
+			return false;
+		}
+		if ( IsDeferred() || entityDef->dynamicModelFrameCount != dynamicModelFrameCount ) {
+			return false;
+		}
+	} else {
+		model = R_EntityDefDynamicModel( entityDef );
+	}
+	// End of Code Modification - View Jobs
 	if ( model == NULL || model->NumSurfaces() <= 0 ) {
-		return;
+		return true;
 	}
 
 	// the dynamic model may have changed since we built the surface list
@@ -1049,103 +1151,88 @@ void idInteraction::AddActiveInteraction( void ) {
 
 	bool lightScissorsEmpty = lightScissor.IsEmpty();
 
+	// Code Modification - View Jobs: the deferred renderer lights the picture, not surfaces, so a light has to know no more
+	// than whether it lights something of this entity. Each wall used to be put into the lists of every light around it,
+	// lit and as a caster, and the back end threw nearly all of that away again.
+	const idMaterial *lightShader = vLight->lightShader;
+	const bool drawnPerSurface = lightShader->IsFogLight() || lightShader->IsBlendLight();
+	const bool hasShadows = HasShadows();
+	activeLight_t result;
+	result.inter = this;
+	result.onMainThread = false;
+	result.casts = false;
+	result.lit.Clear();
+	result.firstSurf = active.surfs.Num();
+
+	while ( active.casterListed.Num() < numSurfaces ) {
+		active.casterListed.Append( 0 );
+	}
+
 	// for each surface of this entity / light interaction
 	for ( int i = 0; i < numSurfaces; i++ ) {
 		surfaceInteraction_t *sint = &surfaces[i];
 
 		// see if the base surface is visible, we may still need to add shadows even if empty
-		if ( !lightScissorsEmpty && sint->ambientTris && sint->ambientTris->ambientViewCount == tr.viewCount ) {
-
-			// Code Modification - Parallel Monsters: the list of triangles that face the light is only drawn for translucent surfaces,
-			// fog and blend lights. The deferred renderer asks no more than whether an opaque surface is lit at all, and
-			// for a monster that list was cut out again for every light in every frame. It gets the whole surface.
-			// Code Modification - Moving Lights
-			const bool wholeSurface = sint->lightTris == LIGHT_TRIS_DEFERRED && R_WholeSurfaceIsEnough( entityDef, lightDef, sint->shader, sint->ambientTris );
-			if ( wholeSurface && !sint->ambientTris->ambientCache && !R_CreateAmbientCache( sint->ambientTris, sint->shader->ReceivesLighting() ) ) {
-				continue;	// out of vertex memory
+		if ( !lightScissorsEmpty && sint->ambientTris && sint->ambientTris->ambientViewCount == tr.viewCount
+			&& ( drawnPerSurface || result.lit.IsEmpty() || sint->shader->Coverage() == MC_TRANSLUCENT ) ) {
+			bool failed = false;
+			srfTriangles_t *lightTris = FindLightTris( sint, onWorker, failed );
+			if ( failed ) {
+				TakeBack( active, result.firstSurf );
+				return false;
 			}
-			if ( wholeSurface ) {
-				vertexCache.Touch( sint->ambientTris->ambientCache );
-			}
-			if ( ( entityDef->dynamicModel || wholeSurface ) && sint->lightTris == LIGHT_TRIS_DEFERRED && sint->ambientTris->ambientCache
-			// End of Code Modification - Moving Lights
-				&& sint->shader->Coverage() != MC_TRANSLUCENT
-				// Code Modification - GPU Skinning: cutting the list out needs the vertexes on the CPU. Fog and blend lights
-				// draw the whole surface instead, their textures leave what is outside the light alone.
-				&& ( sint->ambientTris->pose || sint->ambientTris->gpuMesh	// Code Modification - GPU Blood Fluid: + gpuMesh, there is nothing here to cut
-					|| ( !vLight->lightShader->IsFogLight() && !vLight->lightShader->IsBlendLight() ) ) ) {
-				// End of Code Modification - GPU Skinning
-				const idMaterial *shader = sint->shader;
-				R_GlobalShaderOverride( &shader );
-				const bool local = !lightDef->parms.noShadows && sint->shader->TestMaterialFlag( MF_NOSELFSHADOW );
-				R_LinkLightSurf( local ? &vLight->localInteractions : &vLight->globalInteractions, sint->ambientTris,
-					vEntity, shader, lightScissor );
-			} else {
-			// End of Code Modification - Parallel Monsters
-
-			// make sure we have created this interaction, which may have been deferred
-			// on a previous use that only needed the shadow
-			if ( sint->lightTris == LIGHT_TRIS_DEFERRED ) {
-				sint->lightTris = R_CreateLightTris( vEntity->entityDef, sint->ambientTris, vLight->lightDef, sint->shader, sint->cullInfo );
-				R_FreeInteractionCullInfo( sint->cullInfo );
-			}
-
-			srfTriangles_t *lightTris = sint->lightTris;
-
 			if ( lightTris ) {
+				result.lit = lightScissor;
 
-				// try to cull before adding
-				// FIXME: this may not be worthwhile. We have already done culling on the ambient,
-				// but individual surfaces may still be cropped somewhat more
-				if ( !R_CullLocalBox( lightTris->bounds, vEntity->modelMatrix, 5, tr.viewDef->frustum ) ) {
-
-					// make sure the original surface has its ambient cache created
-					srfTriangles_t *tri = sint->ambientTris;
-					if ( !tri->ambientCache ) {
-						if ( !R_CreateAmbientCache( tri, sint->shader->ReceivesLighting() ) ) {
-							// skip if we were out of vertex memory
-							continue;
-						}
-					}
-
-					// reference the original surface's ambient cache
-					lightTris->ambientCache = tri->ambientCache;
-
-					// touch the ambient surface so it won't get purged
-					vertexCache.Touch( lightTris->ambientCache );
-
-					// add the surface to the light list
-
-					const idMaterial *shader = sint->shader;
-					R_GlobalShaderOverride( &shader );
-
-					// there will only be localSurfaces if the light casts shadows and
-					// there are surfaces with NOSELFSHADOW
-					if ( sint->shader->Coverage() == MC_TRANSLUCENT ) {
-						R_LinkLightSurf( &vLight->translucentInteractions, lightTris,
-							vEntity, shader, lightScissor );
-					} else if ( !lightDef->parms.noShadows && sint->shader->TestMaterialFlag(MF_NOSELFSHADOW) ) {
-						R_LinkLightSurf( &vLight->localInteractions, lightTris,
-							vEntity, shader, lightScissor );
-					} else {
-						R_LinkLightSurf( &vLight->globalInteractions, lightTris,
-							vEntity, shader, lightScissor );
-					}
+				// there will only be localSurfaces if the light casts shadows and
+				// there are surfaces with NOSELFSHADOW
+				activeSurf_t surf;
+				surf.surfaceNum = i;
+				surf.tri = lightTris;
+				surf.shader = sint->shader;
+				surf.scissor = lightScissor;
+				if ( sint->shader->Coverage() == MC_TRANSLUCENT ) {
+					surf.list = ACTIVE_TRANSLUCENT;
+					active.surfs.Append( surf );
+				} else if ( drawnPerSurface ) {
+					surf.list = !lightDef->parms.noShadows && sint->shader->TestMaterialFlag( MF_NOSELFSHADOW ) ? ACTIVE_LOCAL : ACTIVE_GLOBAL;
+					active.surfs.Append( surf );
 				}
 			}
-			}	// Code Modification - Parallel Monsters
 		}
 
-		// Code Modification - Vulkan Renderer: collect the original surfaces as shadow casters; the
-		// renderer traces its shadow rays against them. Uses the same "does this surface cast a shadow" test
-		// as CreateInteraction(). Stencil shadow volumes are no longer built or drawn.
-		if ( HasShadows() && sint->ambientTris && sint->shader && sint->shader->SurfaceCastsShadow()
-			&& sint->ambientTris->silEdges != NULL && sint->shader->Spectrum() == lightDef->lightShader->Spectrum() ) {
-			R_ShadowMap_AddCaster( vLight, vEntity, lightDef, sint->shader, sint->ambientTris,
-				sint->shader->TestMaterialFlag( MF_NOSELFSHADOW ), shadowScissor );
+		// Collect the original surfaces as shadow casters; the renderer traces its shadow rays against them. Uses the
+		// same "does this surface cast a shadow" test as CreateInteraction(). Stencil shadow volumes are no longer
+		// built or drawn.
+		if ( hasShadows && !( result.casts && active.casterListed[i] ) && sint->ambientTris && sint->shader && sint->shader->SurfaceCastsShadow()
+			&& sint->ambientTris->silEdges != NULL && sint->shader->Spectrum() == lightDef->lightShader->Spectrum()
+			&& R_IsShadowCaster( vEntity, lightDef ) ) {
+			if ( onWorker && !sint->ambientTris->ambientCache ) {
+				TakeBack( active, result.firstSurf );
+				return false;
+			}
+			if ( !sint->ambientTris->ambientCache && !R_CreateAmbientCache( sint->ambientTris, sint->shader->ReceivesLighting() ) ) {
+				continue;
+			}
+			result.casts = true;
+			if ( !active.casterListed[i] ) {
+				active.casterListed[i] = 1;
+				activeSurf_t surf;
+				surf.list = ACTIVE_CASTER;
+				surf.surfaceNum = i;
+				surf.tri = sint->ambientTris;
+				surf.shader = sint->shader;
+				surf.scissor = shadowScissor;
+				active.surfs.Append( surf );
+			}
 		}
-		// End of Code Modification - Vulkan Renderer
 	}
+	result.numSurfs = active.surfs.Num() - result.firstSurf;
+	if ( result.casts || result.numSurfs > 0 || !result.lit.IsEmpty() ) {
+		active.lights.Append( result );
+	}
+	return true;
+	// End of Code Modification - View Jobs
 }
 
 /*

@@ -512,9 +512,9 @@ void VK_Forward_DrawTranslucentInteractions( const viewDef_t *view ) {
 		vkf.vLight = vLight;
 		vkf.ambient = lightShader->IsAmbientLight();
 		vkf.allowSpecular = !r_skipSpecular.GetBool() && !vkf.ambient;
-		// the deferred pass's rule: the front end leaves the caster lists empty when nothing may shadow
+		// the deferred pass's rule: the front end finds no casters when nothing may shadow
 		vkf.shadows = haveTlas && r_vkShadows.GetBool() && r_vkTranslucentShadows.GetBool() && !vkf.ambient
-			&& ( vLight->shadowMapCasters || vLight->shadowMapLocalCasters ) && !vLight->fillShadows;	// + fillShadows
+			&& vLight->hasCasters && !vLight->fillShadows;	// + fillShadows
 		for ( const drawSurf_t *surf = vLight->translucentInteractions; surf; surf = surf->nextOnLight ) {
 			VK_SurfaceInteractions( surf, set );
 		}

@@ -1348,13 +1348,28 @@ void VK_DeviceLost( const char *where ) {
 ====================
 R_Stats_VideoMemory
 
-	Also used to keep the textures inside the card's memory (ImageStreaming.cpp)
+	Also used to keep the textures inside the card's memory (ImageStreaming.cpp).
+	The driver asks the operating system, which took almost half of the scene step when every view did it, so the
+	answer is kept for a while.  Main and render thread.
 ====================
 */
 bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) {
+	static const int KEEP_MS = 250;
+	static std::mutex lock;
+	static VkPhysicalDevice keptDevice;
+	static int keptTime, kept[3];
+
 	*usedMB = *budgetMB = *cardMB = 0;
 	if ( !vkr.active || !native.physicalDevice ) {
 		return false;
+	}
+	std::lock_guard<std::mutex> guard( lock );
+	const int now = Sys_Milliseconds();
+	if ( keptDevice == (VkPhysicalDevice)native.physicalDevice && now - keptTime < KEEP_MS ) {
+		*usedMB = kept[0];
+		*budgetMB = kept[1];
+		*cardMB = kept[2];
+		return native.memoryBudget;
 	}
 	vk::PhysicalDeviceMemoryBudgetPropertiesEXT budget;
 	vk::PhysicalDeviceMemoryProperties2 props;
@@ -1375,6 +1390,11 @@ bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) {
 	*usedMB = (int)( used >> 20 );
 	*budgetMB = (int)( ( native.memoryBudget ? allowed : card ) >> 20 );
 	*cardMB = (int)( card >> 20 );
+	keptDevice = (VkPhysicalDevice)native.physicalDevice;
+	keptTime = now;
+	kept[0] = *usedMB;
+	kept[1] = *budgetMB;
+	kept[2] = *cardMB;
 	return native.memoryBudget;
 }
 
