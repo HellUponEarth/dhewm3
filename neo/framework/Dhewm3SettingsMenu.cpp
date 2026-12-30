@@ -2546,6 +2546,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_bodyBlood", "Blood Running Down Bodies (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
 	CVarOption( "g_bodySoak", "Blood Covering Bodies Around Wounds (0 = small stains)", OT_FLOAT, 0.0f, 3.0f ),
 	CVarOption( "g_bloodPools", "Blood Pools Under Bodies (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_bloodScannedStains", "Scanned Blood Stains On Floors", OT_BOOL ),
 	CVarOption( "g_bloodFluidStayTime", "3D Blood Drying Time (seconds)", OT_FLOAT, 1.0f, 120.0f ),
 	// End of Code Modification - Blood Fluid
 	// Code Modification - Blood Tracks
