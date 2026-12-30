@@ -12,6 +12,8 @@
 ===============================================================================
 */
 
+#include <algorithm>
+
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 #include "ui/DeviceContext.h"
@@ -189,6 +191,13 @@ void idGuiTargets::CollectValues( idWindow *window, idWindow *desktop, const idL
 	}
 }
 
+// from top to bottom, then from left to right, so that the numbers on the screen can be followed
+static bool ReadsBefore( const guiTarget_t &a, const guiTarget_t &b ) {
+	const int rowA = idMath::Ftoi( a.y / ROW_HEIGHT );
+	const int rowB = idMath::Ftoi( b.y / ROW_HEIGHT );
+	return rowA != rowB ? rowA < rowB : a.x < b.x;
+}
+
 /*
 ================
 idGuiTargets::Collect
@@ -225,6 +234,9 @@ void idGuiTargets::Collect( idUserInterface *gui, idList<guiTarget_t> &targets )
 		if ( !known ) {
 			targets.Append( target );
 		}
+	}
+	if ( targets.Num() > 1 ) {
+		std::stable_sort( targets.Ptr(), targets.Ptr() + targets.Num(), ReadsBefore );
 	}
 }
 

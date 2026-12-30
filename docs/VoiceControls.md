@@ -8,7 +8,8 @@ anywhere and none is saved. Off until the player turns it on.
 
 1. Copy the folder `voice` next to `dhewm3.exe`, see below.
 2. Open the settings with F10, page Voice, and set Voice Control to "Talk key" or "Talk key, and by itself in menus".
-3. Choose the microphone, tick "Try it out" and speak. The page shows what was heard, without doing it.
+3. Choose the microphone, tick "Try it out" and speak. The page shows what was heard, without doing it. Say
+   "try it out" again to end it.
 
 The talk key is the first free one of F11, F7, F6, F4, F3, F2. Hold it while you speak, or tap it and speak. With "by
 itself in menus" no key is needed in menus and the console. During play the microphone is only on with the key.
@@ -73,4 +74,6 @@ in the tables at the top of `VoiceControl.cpp`, the levels and the player's own.
   Combos and sliders don't give their label there: use `NamedCombo`, `NamedSliderFloat` and `NamedSliderInt`.
 
 Costs: nothing while `voice_mode` is 0. Turned on, the model takes about 160 MB of memory. The microphone and the
-recogniser only run while it listens, about 3 % of one processor core, never on the game's thread.
+recogniser only run while it listens, about 3 % of one processor core, never on the game's thread. During play the game's thread
+spends a few microseconds per frame on it. While it listens in a menu, reading the menu takes about 2 ms, five times a second
+(measured on a slow machine with the picture drawn by the processor).

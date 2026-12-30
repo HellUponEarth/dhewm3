@@ -760,7 +760,8 @@ void idVoiceControl::Heard( const voiceHeard_t &heard ) {
 
 	const voicePhrase_t phrase = *found;	// a copy, doing it changes the list
 	talkEnd = 0;
-	if ( tryOut && phrase.what != DO_YES && phrase.what != DO_NO ) {
+	// the phrase that turned the try-out on also ends it, or a player without a hand free would be stuck
+	if ( tryOut && phrase.what != DO_YES && phrase.what != DO_NO && phrase.say != "try it out" ) {
 		Message( colorSpoken, "Heard \"%s\"%s", phrase.say.c_str(), phrase.ask ? ", would ask first" : "" );
 		return;
 	}
@@ -1770,7 +1771,7 @@ void idVoiceControl::DrawSettings( void ) {
 	const bool wasTrying = tryOut;
 	ImGui::Checkbox( "Try it out", &tryOut );
 	ImGui::SameLine();
-	ImGui::TextDisabled( "Shows what it hears, without doing it" );
+	ImGui::TextDisabled( "Shows what it hears, without doing it. Say \"try it out\" again to end it" );
 	if ( tryOut ) {
 		if ( !wasTrying ) {
 			retryTime = 0;
