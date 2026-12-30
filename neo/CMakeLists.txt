@@ -1396,6 +1396,7 @@ elseif(WIN32)
 		sys/events.cpp
 		sys/sys_local.cpp
 		sys/win32/win_crash.cpp # Code Modification - Crash Reports
+		sys/LogFile.cpp # Code Modification - Background Log
 		sys/win32/win_input.cpp
 		sys/win32/win_main.cpp
 		sys/OldLogs.cpp # Code Modification - Slow Frame Log

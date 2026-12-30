@@ -50,8 +50,6 @@ static inline bool CrashReport_Active( void ) {
 static unsigned int		crsLastShot = 0;
 static double			crsFrameStart = 0.0;
 static bool				crsFrameValid = false;
-static bool				crsLogDirty = false;
-static unsigned int		crsLastFlush = 0;
 static unsigned int		crsLastSettings = 0;
 
 static void CrashReport_f( const idCmdArgs &args ) {
@@ -188,13 +186,6 @@ void CrashReport_Frame( void ) {
 	crsLongestMsec = 0.0;
 	crsFrameValid = !crs->loading;
 
-	// stdout is fully buffered on Windows (its line buffered mode doesn't exist there), so the log file used to
-	// end long before the crash
-	if ( crsLogDirty && now - crsLastFlush > 250 ) {
-		crsLogDirty = false;
-		crsLastFlush = now;
-		fflush( stdout );
-	}
 	if ( now - crsLastSettings > 1000 ) {
 		crsLastSettings = now;
 		CrashReport_Settings();
@@ -226,7 +217,6 @@ void CrashReport_Log( const char *text ) {
 	const int first = Min( len, CRASH_LOG_SIZE - (int)at );
 	memcpy( s->log + at, text, first );
 	memcpy( s->log, text + first, len - first );
-	crsLogDirty = true;
 }
 
 static void CrashReport_Recent( char list[][128], volatile int *count, const char *text ) {
