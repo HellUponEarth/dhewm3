@@ -7,3 +7,5 @@ Modelled panels that the engine puts in place of flat wall pictures (`r_wallPane
 column. Levels often mirror their walls, so signs on those panels read the same both ways.
 Needs `bpy`, `numpy`, `scipy`, `Pillow` and the modelling kit of `tools/models` (`kit.py`, `skin.py`, `props/build.py`, pull request 109).
 Everything in it is our own work: the scripts are GPL v3, the models and textures they make CC BY-NC-SA 4.0.
+
+`store.py` keeps the finished panels as Blender files with full size textures, to be worked on by hand. It needs `library.py`, which does the same for the other models, beside `kit.py`.

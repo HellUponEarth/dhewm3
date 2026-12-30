@@ -693,6 +693,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	delete src;
 	// Code Modification - Wall Panels
 	if ( wallPanelsWanted && areaNodes ) {
+		R_WallPanels_FitThinWalls( *this, wallPanels, localModels );
 		R_WallPanels_CloseEnds( *this, wallPanels, localModels );
 	}
 	R_WallPanels_EndMap( wallPanels );

@@ -27,6 +27,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //		entities	1					// optional, also on lights, doors and other entities made of brushes
 //		ceiling	1						// optional, only on ceilings, not on walls and floors
 //		lettering	1					// optional, stays readable where a level shows the picture mirrored
+//		bend	1						// optional, also on curved surfaces such as pipes and arches, see below
 //		step	1						// for the treads of stairs, see below
 //	}
 //
@@ -45,6 +46,10 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // The model's x axis points out of the wall (0 = the wall's surface), y runs along the picture's width from its left
 // edge at 0 and z is its height, 0 at the bottom. The rim of a recessed panel has to lie at x = 0, or there would be gaps to the
 // walls next to it.
+//
+// With "bend" the panel follows the picture around a curve: its y and z run along the surface and x stands on it everywhere. The
+// engine splits large plates, the model needs no extra edges for it. Every shape of a curve gets a model of its own, only pieces of
+// the same pipe share one, so such panels have to be light.
 //
 // With "pipe <radius> <smallest> <largest>" the model is a joint that sits around a pipe, once for every length of its
 // picture. Its z axis runs along the pipe, which has the given radius in the model and between smallest and largest in the level:
@@ -102,6 +107,9 @@ void	R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int
 // Moves the thin pictures of an area (signs, stains, rings around pipes) out to the front of the panels behind them. Call it once
 // the whole area has been parsed, before the model is finished.
 void	R_WallPanels_LiftDecals( idRenderModel *model, int area, const idList<wallPanel_t> &panels );
+// Makes panels shallower where their wall is thinner than they are deep, or they would stick out on its other side. Call it once
+// the level's areas and nodes have been read, before the next one.
+void	R_WallPanels_FitThinWalls( const idRenderWorld &world, idList<wallPanel_t> &panels, idList<idRenderModel *> &models );
 // Closes the recesses that run out of a panel where its wall ends, or one could look past the panel into the void. Call it once the
 // level's areas and nodes have been read. An area's strips become one more panel.
 void	R_WallPanels_CloseEnds( const idRenderWorld &world, idList<wallPanel_t> &panels, idList<idRenderModel *> &models );

@@ -172,6 +172,12 @@ def finish_normals(o, sharp=None):
     if sharp: o.data.set_sharp_from_angle(angle=math.radians(sharp))
     m = o.modifiers.new('w', 'WEIGHTED_NORMAL'); m.weight = 100; m.keep_sharp = bool(sharp); return apply(o)
 
+def set_normals(o, f):
+    """f(points, normals) gives the corners their shading normals: for shapes whose true surface is known, which finish_normals can only guess"""
+    import numpy as np
+    me = o.data; N = np.empty(len(me.loops)*3, 'f4'); me.corner_normals.foreach_get('vector', N); v = np.empty(len(me.loops), 'i4'); me.loops.foreach_get('vertex_index', v); P = np.empty(len(me.vertices)*3, 'f4'); me.vertices.foreach_get('co', P)
+    me.normals_split_custom_set(f(P.reshape(-1, 3)[v].astype('f8'), N.reshape(-1, 3)).tolist())
+
 def even_scale(me, ids):
     """the same texture size per unit of surface on every island. Blender's own average_islands_scale lets one sliver without
     texture area grow over the whole picture, so the factor is held near the usual one of the group here."""
