@@ -1127,7 +1127,15 @@ void idPlayBotLocal::GiveUpWay( const char *why ) {
 		numDetours = 0;
 	}
 	if ( ++numDetours == 10 ) {
-		Finding( "stuck", "The player can hardly move here any more." );
+		// not the bot's fault if the player is inside something
+		trace_t solid;
+		gameLocal.clip.Translation( solid, origin, origin, player->GetPhysics()->GetClipModel(), player->GetPhysics()->GetClipModel()->GetAxis(), MASK_PLAYERSOLID, player );
+		idEntity *inside = solid.fraction < 1.0f ? gameLocal.entities[ solid.c.entityNum ] : NULL;
+		if ( inside ) {
+			Finding( "stuck", va( "The player is wedged into %s and can't move any more.", inside->GetName() ) );
+		} else {
+			Finding( "stuck", "The player can hardly move here any more." );
+		}
 		numDetours = 0;
 		// a place nearby that is free
 		int free_ = grid.Nearest( origin + idVec3( gameLocal.random.CRandomFloat() * 48.0f, gameLocal.random.CRandomFloat() * 48.0f, 0.0f ), 96.0f, 40.0f );

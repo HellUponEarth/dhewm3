@@ -495,9 +495,15 @@ void idPlayBotGrid::Expand( int index ) {
 		if ( d < 4 && !low ) {
 			Ladder( index, dirs[ d ][ 0 ], dirs[ d ][ 1 ] );
 		}
-		for ( int i = low ? 3 : 0; i < ( low ? 5 : 6 ) && !done; i++ ) {
+		bool jumped = false;
+		for ( int i = low ? 3 : 0; i < ( low || jumped ? 5 : 6 ) && !done; i++ ) {
 			for ( int s = 0; s < ( d < 4 ? 3 : 1 ) && !done; s++ ) {
 				done = Step( index, raised[ i ], ways[ i ].crouch, ways[ i ].height, dirs[ d ][ 0 ], dirs[ d ][ 1 ], sides[ s ] );
+			}
+			if ( done && i == 2 ) {
+				// from the bottom of a hole it leads out again, but there may be a crawlspace below the edge
+				jumped = true;
+				done = false;
 			}
 		}
 	}

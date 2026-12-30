@@ -45,7 +45,7 @@ typedef struct botEdge_s {
 } botEdge_t;
 
 typedef struct botNode_s {
-	static const int		MAX_EDGES = 12;
+	static const int		MAX_EDGES = 16;
 
 	idVec3					pos;					// origin of a player standing here
 	idVec3					foot;					// where to stand to climb the ladder beside it

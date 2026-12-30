@@ -142,8 +142,10 @@ idWindow *idGuiTargets::FindClicked( idWindow *window, float x, float y, bool &b
 		|| dynamic_cast<idEditWindow *>( window ) != NULL ) {
 		return window;
 	}
+	// some buttons of the levels only act when the mouse button is let go
 	const idGuiScriptList *action = window->scripts[idWindow::ON_ACTION];
-	return action != NULL && action->list.Num() > 0 ? window : NULL;
+	const idGuiScriptList *release = window->scripts[idWindow::ON_ACTIONRELEASE];
+	return ( action != NULL && action->list.Num() > 0 ) || ( release != NULL && release->list.Num() > 0 ) ? window : NULL;
 }
 
 /*
