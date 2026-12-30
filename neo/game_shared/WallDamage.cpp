@@ -20,6 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "BendLattice.h"
 #include "Gore.h"
 #include "GoreLevel.h"
+#include "PropMaterial.h"
 #include "Tear.h"
 #include "WallDamage.h"
 
@@ -344,19 +345,12 @@ static const idMaterial *LiningOf( const idMaterial *material, bool metal, bool 
 ====================
 IsMetal
 
-	Hardly any wall of the levels says what it is made of. Those of the base are metal, so what isn't is told by its name.
+	Hardly any wall of the levels says what it is made of. Those of the base are metal.
 ====================
 */
 static bool IsMetal( const idMaterial *material ) {
-	// the caves have as much metal in them as the rest, only what the ancients built starts with these
-	static const char *others[] = { "rock", "rubble", "caves/s_", "caves/tem", "hell", "stone", "concrete", "brick", "dirt", "mud", "flesh", "tile", "wood", "plaster", "skin", "organic" };
-	if ( material->GetSurfaceType() != SURFTYPE_NONE ) {
-		return material->GetSurfaceType() == SURFTYPE_METAL || material->GetSurfaceType() == SURFTYPE_RICOCHET;
-	}
-	if ( idStr::FindText( material->GetName(), "metal", false ) >= 0 ) {
-		return true;
-	}
-	return !NameHas( material, others, sizeof( others ) / sizeof( others[0] ) );
+	const propMaterial_t made = PropMaterial( material );
+	return made == PROP_METAL || made == PROP_UNKNOWN;
 }
 
 /*
@@ -383,7 +377,8 @@ IsPliable
 ====================
 */
 static bool IsPliable( const idMaterial *material ) {
-	return material->GetSurfaceType() == SURFTYPE_CARDBOARD || material->GetSurfaceType() == SURFTYPE_PLASTIC;
+	const propMaterial_t made = PropMaterial( material );
+	return made == PROP_CARDBOARD || made == PROP_PLASTIC || made == PROP_SCREEN || made == PROP_CLOTH;
 }
 
 /*

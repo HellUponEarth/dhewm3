@@ -81,6 +81,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 #include "MapGlass.h"	// Code Modification - Breaking Glass
 #include "WallDamage.h"	// Code Modification - Wall Holes
+#include "PropBreak.h"	// Code Modification - Breaking Props
 #include "SteamLeaks.h"	// Code Modification - Steam Leaks
 #include "FireSpread.h"	// Code Modification - Spreading Fire
 
@@ -698,6 +699,7 @@ void idGameLocal::SaveGame( idFile *f ) {
 			fireSpread.Save( &savegame );
 		}
 		// End of Code Modification - Spreading Fire
+		propBreaker.Save( &savegame );	// Code Modification - Breaking Props
 	}
 	// End of Code Modification - Save Blocks
 
@@ -1594,6 +1596,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 			}
 		}
 		// End of Code Modification - Spreading Fire
+		propBreaker.Restore( &savegame );	// Code Modification - Breaking Props
 	} else if ( savegame.GetInternalSavegameVersion() >= 6 ) {
 		wallDamage.Restore( &savegame );
 	}
@@ -1629,6 +1632,7 @@ void idGameLocal::MapClear( bool clearClients ) {
 	goreSounds.Clear();	// Code Modification - Gore Sounds
 	tearManager.Clear();	// Code Modification - Flesh Tearing
 	wallDamage.Clear();	// Code Modification - Wall Holes
+	propBreaker.Clear();	// Code Modification - Breaking Props
 	steamLeaks.Clear();	// Code Modification - Steam Leaks
 	fireSpread.Clear();	// Code Modification - Spreading Fire
 	deathThroes.Clear();	// Code Modification - Slow Deaths
@@ -3794,6 +3798,7 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 
 	wallDamage.Explosion( origin, *damageDef );	// Code Modification - Wall Holes
 	fireSpread.Explosion( origin, damageDefName, *damageDef, inflictor, attacker );	// Code Modification - Spreading Fire
+	propBreaker.Explosion( origin, *damageDef, dmgPower );	// Code Modification - Breaking Props
 
 	bounds = idBounds( origin ).Expand( radius );
 

@@ -54,6 +54,7 @@ public:
 
 								// false if all of them lie still
 	bool						Think( const idEntity *owner, idRandom2 &random );
+	bool						IsMoving( void ) const { return numMoving > 0; }
 
 	void						CountTriangles( int &numVerts, int &numIndexes, const bool backSides ) const;
 	void						AddTriangles( srfTriangles_t *tris, const dword color, const bool backSides ) const;
