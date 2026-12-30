@@ -12,14 +12,18 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 
 #include "sys/platform.h"
+#include "framework/DeclEntityDef.h"
 #include "renderer/RenderWorld.h"
 #include "sound/sound.h"
 #include "ai/AI.h"
 #include "Player.h"
 #include "Light.h"
+#include "Mover.h"
 #include "WorldSpawn.h"
 
+#include "gamesys/SysCvar.h"
 #include "Game_local.h"
+#include "ecs/Ecs.h"
 #include "Horror.h"
 #include "DeathThroes.h"
 
@@ -40,7 +44,25 @@ static idCVar g_scareClock( "g_scareClock", "", CVAR_GAME | CVAR_ARCHIVE,
 	"internal: minutes played, when the next scare is due, when each one was last" );
 static idCVar g_showScares( "g_showScares", "0", CVAR_GAME | CVAR_BOOL, "prints what the horror director plans and does" );
 
+static idCVar g_fightPace( "g_fightPace", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"fights follow the player's health and ammunition: pauses between attacks when both run low, sooner attacks when there is "
+	"plenty; 0 = monsters attack as often as they like, the original behavior" );
+
 idHorrorDirector horrorDirector;
+
+// what the director knows about a monster that is after the player
+typedef struct {
+	int			turnStart;			// 0 = it isn't attacking
+	int			lastSign;			// last time it was seen attacking
+	bool		fired;				// in this turn
+	int			waitStart;			// since when it wants to attack and may not, 0 = it doesn't
+	int			lastAsked;
+	int			seenAttack;			// its lastAttackTime when looked at
+	int			nextReachCheck;
+	bool		mayWait;			// it can come closer meanwhile
+} attacker_t;
+
+static idEcsPool<attacker_t> attackers( "attackers" );
 
 static const int	HORROR_CHECK_MSEC		= 100;
 static const float	HORROR_AMBUSH_DIST		= 620.0f;	// an unseen monster this close makes a lamp fail
@@ -56,6 +78,34 @@ static const float	SCARE_CALM				= 0.15f;	// tension: half a minute after a figh
 static const int	PEACE_FADE_MSEC			= 5000;		// how long the light takes to go when the invasion begins
 static const float	PEACE_GAP				= 4.0f;		// minutes without a scare once the invasion has begun
 static const float	SCARE_PATIENCE			= 2.5f;		// minutes that a scare may wait for its moment
+
+// strength
+static const float	PACE_DESPERATE			= 0.2f;		// longest pauses
+static const float	PACE_WELL_OFF			= 0.65f;	// no pauses, the original game's pace
+static const float	PACE_STRONG				= 0.75f;	// attacks come sooner
+static const float	PACE_FULL_CLIPS			= 4.0f;		// this many full clips are plenty
+static const float	PACE_HARM_SEC			= 5.0f;		// how long a hit is remembered
+// attacks
+static const int	PACE_GAP_MSEC			= 2500;		// from the start of one attack to the next, for a desperate player
+static const int	PACE_MAX_WAIT			= 8000;
+static const float	PACE_CLOSE_DIST			= 140.0f;	// who stands this close waits less long, it would look foolish
+static const int	PACE_CLOSE_WAIT			= 5000;
+static const int	PACE_REACH_MSEC			= 500;
+static const int	PACE_FORGET_MSEC		= 1000;		// one that hasn't asked for so long has lost sight of the player
+static const int	PACE_ASKING_MSEC		= 300;		// one that has asked so lately still wants to
+static const int	PACE_AIM_MSEC			= 3500;		// a turn without a shot is over after this
+static const int	PACE_OVER_MSEC			= 2000;		// and one with shots this long after the last
+static const int	PACE_DONE_MSEC			= 500;		// or sooner, if it doesn't ask for more
+static const int	PACE_TURN_MSEC			= 3000;		// gunmen stop firing at a desperate player after this
+static const int	PACE_STRIKE_MSEC		= 1500;		// from one strike at a desperate player to the next, whoever strikes
+static const int	PACE_LULL_MSEC			= 2500;		// a strong player gets no longer pause
+// hunters
+static const int	PACE_QUIET_MSEC			= 40000;
+static const int	PACE_HUNT_MSEC			= 90000;	// between two, up to twice as long
+static const int	PACE_LOOK_MSEC			= 3000;		// how often one is looked for
+static const float	PACE_HUNT_DIST			= 1500.0f;
+static const float	PACE_HUNT_WAY			= 2500.0f;
+static const int	PACE_APART_MSEC			= 30000;	// between a scare and a hunter, either way
 
 /*
 ====================
@@ -78,6 +128,9 @@ idHorrorDirector::idHorrorDirector( void ) {
 	levelStart = nextScareCheck = nextPeaceCheck = 0;
 	running = wanted = test = -1;
 	switchedOn = false;
+	strength = 1.0f;
+	recentHarm = relief = 0.0f;
+	numTurns = nextTurn = nextStrike = lastAttack = lastHurry = nextHunter = hunterSent = scareEnd = 0;
 	giveUp = due = written = 0.0f;
 	now = 0.0;
 	for ( int i = 0; i < NUM_SCARES; i++ ) {
@@ -314,11 +367,13 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 	threat = 0.0f;
 	fighting = false;
 	company = 0;
+	numTurns = 0;
+	UpdateStrength( player );
 	for ( idEntity *ent = gameLocal.activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
 		if ( !ent->IsType( idAI::Type ) || ent->health <= 0 || ent->IsHidden() ) {
 			continue;
 		}
-		const idAI *ai = static_cast<const idAI *>( ent );
+		idAI *ai = static_cast<idAI *>( ent );
 		if ( idFigure::IsFigure( ai ) ) {
 			continue;
 		}
@@ -327,12 +382,13 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 			company |= dist < 1000.0f ? NOT_ALONE : 0;
 			continue;
 		}
-		if ( !idStr::Icmpn( ai->spawnArgs.GetString( "classname" ), "monster_boss", 12 ) ) {
+		if ( IsBoss( ai ) ) {
 			company |= BOSS;
 		}
 		if ( ai->GetEnemy() == player ) {
 			lastDanger = gameLocal.time;
 			fighting |= dist < HORROR_FIGHT_DIST;
+			WatchAttacker( ai );
 			threat = Max( threat, idMath::ClampFloat( 0.0f, 1.0f, 1.25f * ( 1.0f - dist / HORROR_THREAT_DIST ) ) );
 		} else {
 			unseen = Min( unseen, dist );
@@ -343,6 +399,8 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 		fighting = true;
 	}
 	lastHealth = player->health;
+	HurryAttack( player );
+	SendHunter( player );
 
 	const float often = g_lampFailures.GetFloat();
 	if ( running >= 0 ) {
@@ -363,6 +421,362 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 		// rare enough to stay a surprise
 		nextFailure = gameLocal.time + (int)( ( started ? 22000 + gameLocal.random.RandomInt( 35000 ) : 4000 ) / Max( often, 0.25f ) );
 	}
+}
+
+/*
+===============================================================================
+
+	The pace of fights
+
+	The monsters' scripts ask the game whether they can hit the player, and attack at once if they can. MayAttack
+	answers that question with "not yet" while it isn't their turn. They come closer meanwhile, as they do when
+	something is in the way. A turn lasts for the whole attack, and only long bursts are cut short. Those who then
+	stand in front of the player strike one after the other, not all at once: MayStrike.
+
+	Nothing can get stuck: nobody waits longer than PACE_MAX_WAIT to shoot, and nobody is kept from appearing,
+	moving or dying. All times are milliseconds of game time, not tics.
+
+===============================================================================
+*/
+
+/*
+====================
+idHorrorDirector::IsBoss
+====================
+*/
+bool idHorrorDirector::IsBoss( const idAI *ai ) {
+	return idStr::Icmpn( ai->spawnArgs.GetString( "classname" ), "monster_boss", 12 ) == 0;
+}
+
+/*
+====================
+idHorrorDirector::UpdateStrength
+====================
+*/
+void idHorrorDirector::UpdateStrength( idPlayer *player ) {
+	// the two guns with the most ammunition count, the others are spares
+	float best[ 2 ] = { 0.0f, 0.0f };
+	int numGuns = 0;
+	for ( int i = 0; i < MAX_WEAPONS; i++ ) {
+		const char *weapon = player->spawnArgs.GetString( va( "def_weapon%d", i ) );
+		if ( !( player->inventory.weapons & ( 1 << i ) ) || !weapon[ 0 ] ) {
+			continue;
+		}
+		const idDeclEntityDef *def = gameLocal.FindEntityDef( weapon, false );
+		if ( !def ) {
+			continue;
+		}
+		const int clip = def->dict.GetInt( "clipSize" );
+		const int perShot = def->dict.GetInt( "ammoRequired" );
+		if ( clip <= 0 || perShot <= 0 ) {
+			continue;		// fists, flashlight, grenades
+		}
+#ifdef _D3XP
+		const int shots = player->inventory.HasAmmo( weapon, true, player );
+#else
+		const int shots = player->inventory.HasAmmo( weapon );
+#endif
+		const float full = shots < 0 ? 1.0f : Min( shots * perShot / ( clip * PACE_FULL_CLIPS ), 1.0f );
+		numGuns++;
+		if ( full > best[ 0 ] ) {
+			best[ 1 ] = best[ 0 ];
+			best[ 0 ] = full;
+		} else {
+			best[ 1 ] = Max( best[ 1 ], full );
+		}
+	}
+	const float ammo = numGuns > 1 ? 0.5f * ( best[ 0 ] + best[ 1 ] ) : best[ 0 ];
+
+	// in Nightmare the health always sinks to 25, which is no reason for mercy
+	const float healthy = g_skill.GetInteger() >= 3 ? 40.0f : 100.0f;
+	const float health = Min( ( player->health + 0.3f * player->inventory.armor ) / healthy, 1.0f );
+
+	recentHarm *= idMath::Exp( -MS2SEC( HORROR_CHECK_MSEC ) / PACE_HARM_SEC );
+	recentHarm += Max( 0, lastHealth - player->health );
+
+	// whatever is worse counts most
+	strength = 0.7f * Min( health, ammo ) + 0.15f * ( health + ammo ) - 0.5f * recentHarm / healthy;
+	strength = idMath::ClampFloat( 0.0f, 1.0f, strength );
+	relief = g_fightPace.GetBool() ? idMath::ClampFloat( 0.0f, 1.0f, ( PACE_WELL_OFF - strength ) / ( PACE_WELL_OFF - PACE_DESPERATE ) ) : 0.0f;
+}
+
+/*
+====================
+idHorrorDirector::MayAttack
+====================
+*/
+bool idHorrorDirector::MayAttack( idAI *ai ) {
+	const idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !g_fightPace.GetBool() || gameLocal.isMultiplayer || gameLocal.inCinematic || !player || ai->GetEnemy() != player || IsBoss( ai ) ) {
+		return true;
+	}
+	attacker_t *attacker = attackers.Get( ai->entityNumber );
+	if ( !attacker ) {
+		attacker = &attackers.Add( ai->entityNumber );
+		attacker->seenAttack = ai->lastAttackTime;
+	}
+	const int time = gameLocal.time;
+	if ( attacker->turnStart ) {
+		attacker->lastAsked = time;
+		return true;		// the scripts go on asking during an attack
+	}
+
+	if ( relief > 0.0f ) {
+		if ( !attacker->nextReachCheck || time >= attacker->nextReachCheck ) {
+			attacker->nextReachCheck = time + PACE_REACH_MSEC;
+			// One that can't come closer would give up and look for cover.
+			attacker->mayWait = ai->CanReachEnemy();
+		}
+		const float dist = ( player->GetPhysics()->GetOrigin() - ai->GetPhysics()->GetOrigin() ).Length();
+		if ( attacker->mayWait ) {
+			if ( !attacker->waitStart || time - attacker->lastAsked > PACE_FORGET_MSEC ) {
+				attacker->waitStart = time;
+			}
+			attacker->lastAsked = time;
+			if ( time - attacker->waitStart < ( dist > PACE_CLOSE_DIST ? PACE_MAX_WAIT : PACE_CLOSE_WAIT ) ) {
+				const int maxTurns = relief > 0.66f ? 1 : relief > 0.33f ? 2 : 4;
+				if ( time < nextTurn || numTurns >= maxTurns ) {
+					return false;
+				}
+				// whoever has waited longest goes first
+				for ( int i = 0; i < attackers.Num(); i++ ) {
+					const attacker_t &other = attackers[ i ];
+					if ( !other.turnStart && other.waitStart && other.waitStart < attacker->waitStart && time - other.lastAsked < PACE_ASKING_MSEC ) {
+						return false;
+					}
+				}
+			}
+		}
+	}
+
+	if ( g_showScares.GetBool() ) {
+		gameLocal.Printf( "pace: %d %s attacks, strength %.2f, waited %.1f\n", time, ai->name.c_str(), strength,
+			attacker->waitStart ? MS2SEC( time - attacker->waitStart ) : 0.0f );
+	}
+	attacker->turnStart = attacker->lastSign = attacker->lastAsked = time;
+	attacker->fired = false;
+	attacker->waitStart = 0;
+	numTurns++;
+	nextTurn = time + idMath::FtoiFast( relief * PACE_GAP_MSEC * ( 0.8f + 0.4f * gameLocal.random.RandomFloat() ) );
+	return true;
+}
+
+/*
+====================
+idHorrorDirector::MayStrike
+====================
+*/
+bool idHorrorDirector::MayStrike( const idAI *ai ) {
+	const int time = gameLocal.time;
+	if ( relief <= 0.0f || gameLocal.isMultiplayer || gameLocal.inCinematic || ai->GetEnemy() != gameLocal.GetLocalPlayer() || IsBoss( ai ) ) {
+		return true;
+	}
+	if ( time < nextStrike ) {
+		return false;
+	}
+	nextStrike = time + idMath::FtoiFast( relief * PACE_STRIKE_MSEC );
+	return true;
+}
+
+/*
+====================
+idHorrorDirector::WatchAttacker
+
+	For everyone who is after the player. Attacks that nobody asked for, like strikes and shots from behind cover, count too.
+====================
+*/
+void idHorrorDirector::WatchAttacker( idAI *ai ) {
+	const int time = gameLocal.time;
+	attacker_t *attacker = attackers.Get( ai->entityNumber );
+	if ( !attacker ) {
+		attacker = &attackers.Add( ai->entityNumber );
+		attacker->seenAttack = ai->lastAttackTime;
+	}
+	if ( ai->lastAttackTime != attacker->seenAttack || ai->attack.Length() ) {
+		attacker->seenAttack = ai->lastAttackTime;
+		attacker->lastSign = time;
+		attacker->fired = true;
+		lastAttack = time;
+		if ( !attacker->turnStart ) {
+			nextTurn = Max( nextTurn, time + idMath::FtoiFast( 0.5f * relief * PACE_GAP_MSEC ) );
+		}
+	}
+	if ( attacker->turnStart ) {
+		// before the first shot there is a while of drawing back or taking aim
+		const int silent = time - attacker->lastSign;
+		const bool done = attacker->fired && silent > PACE_DONE_MSEC && time - attacker->lastAsked > PACE_DONE_MSEC;
+		if ( done || silent > ( attacker->fired ? PACE_OVER_MSEC : PACE_AIM_MSEC )
+			|| ( attacker->fired && ( time - attacker->turnStart ) * relief > PACE_TURN_MSEC ) ) {
+			attacker->turnStart = 0;
+			nextTurn = Max( nextTurn, time + idMath::FtoiFast( 0.5f * relief * PACE_GAP_MSEC ) );
+		} else {
+			numTurns++;
+		}
+	}
+}
+
+/*
+====================
+idHorrorDirector::HurryAttack
+
+	The scripts note in nextAttack when they want to shoot or throw again. Monsters without it only strike or leap.
+====================
+*/
+void idHorrorDirector::HurryAttack( idPlayer *player ) {
+	const int time = gameLocal.time;
+	if ( !g_fightPace.GetBool() || strength < PACE_STRONG || !fighting || running >= 0 || gameLocal.inCinematic
+		|| time - Max( lastAttack, lastHurry ) < PACE_LULL_MSEC ) {
+		return;
+	}
+	const float now = MS2SEC( gameLocal.realClientTime );	// what sys.getTime() gives them
+	float *best = NULL;
+	float bestDist = HORROR_FIGHT_DIST;
+	const idAI *who = NULL;
+	for ( int i = 0; i < attackers.Num(); i++ ) {
+		idEntity *ent = gameLocal.entities[ attackers.EntityNum( i ) ];
+		if ( !ent || !ent->IsType( idAI::Type ) || ent->health <= 0 || ent->IsHidden() || attackers[ i ].turnStart ) {
+			continue;
+		}
+		idAI *ai = static_cast<idAI *>( ent );
+		if ( ai->GetEnemy() != player || !ai->AI_ENEMY_VISIBLE || IsBoss( ai ) ) {
+			continue;
+		}
+		float *nextAttack = reinterpret_cast<float *>( ai->scriptObject.GetVariable( "nextAttack", ev_float ) );
+		const float dist = ( ai->GetPhysics()->GetOrigin() - player->GetPhysics()->GetOrigin() ).Length();
+		if ( nextAttack && *nextAttack > now && dist < bestDist ) {
+			best = nextAttack;
+			bestDist = dist;
+			who = ai;
+		}
+	}
+	if ( !best ) {
+		return;
+	}
+	if ( g_showScares.GetBool() ) {
+		gameLocal.Printf( "pace: %d %s attacks %.1f seconds sooner, strength %.2f\n", time, who->name.c_str(), *best - now, strength );
+	}
+	*best = now;
+	lastHurry = time;
+}
+
+/*
+====================
+idHorrorDirector::MayHunt
+
+	A monster that stands or walks about and would come if it heard a shot. Those that a level holds back for a moment
+	of its own stay where they are.
+====================
+*/
+bool idHorrorDirector::MayHunt( idAI *ai, idPlayer *player ) const {
+	static const char *heldBack[] = {
+		"trigger", "walk_on_trigger", "wake_on_attackcone", "ambush", "attack_path", "stay_on_attackpath", "no_sight", "spawner", "hide",
+		"teleport", "cinematic", "num_cinematics"
+	};
+	if ( ai->health <= 0 || ai->IsHidden() || ai->GetEnemy() || ai->AI_ACTIVATED || ai->num_cinematics || ai->IsBound()
+		|| ai->team == player->team || idFigure::IsFigure( ai ) || IsBoss( ai ) || !( ai->ReactionTo( player ) & ATTACK_ON_ACTIVATE ) ) {
+		return false;
+	}
+	for ( size_t i = 0; i < sizeof( heldBack ) / sizeof( heldBack[ 0 ] ); i++ ) {
+		if ( ai->spawnArgs.GetInt( heldBack[ i ] ) ) {
+			return false;
+		}
+	}
+	return !ai->spawnArgs.GetString( "trigger_anim" )[ 0 ] && gameLocal.InPlayerConnectedArea( ai ) && !ai->CanSee( player, false );
+}
+
+/*
+====================
+idHorrorDirector::IsWayOpen
+
+	The map of ways only knows about locked doors. A panel that a script opens later looks open to it, so the way is
+	walked along here.
+====================
+*/
+bool idHorrorDirector::IsWayOpen( const idAI *ai, idPlayer *player ) {
+	const int	MAX_STEPS = 64;
+	const idVec3 up( 0.0f, 0.0f, 24.0f );
+	idVec3		goal, at = ai->GetPhysics()->GetOrigin();
+	int			goalArea = 0;
+
+	if ( !ai->aas || ai->move.moveType == MOVETYPE_FLY ) {
+		return false;
+	}
+	player->GetAASLocation( ai->aas, goal, goalArea );
+	int area = ai->PointReachableAreaNum( at );
+	if ( !area || !goalArea ) {
+		return false;
+	}
+	float length = 0.0f;
+	for ( int i = 0; i < MAX_STEPS; i++ ) {
+		aasPath_t path;
+		if ( !ai->PathToGoal( path, area, at, goalArea, goal ) ) {
+			return false;
+		}
+		trace_t tr;
+		gameLocal.clip.TracePoint( tr, at + up, path.moveGoal + up, CONTENTS_SOLID, ai );
+		if ( tr.fraction < 1.0f && tr.c.entityNum != ENTITYNUM_WORLD ) {
+			const idEntity *ent = gameLocal.entities[ tr.c.entityNum ];
+			if ( ent && ent->IsType( idMover_Binary::Type ) ? !ent->IsType( idDoor::Type ) : ent && ent->IsType( idMover::Type ) ) {
+				return false;
+			}
+		}
+		length += ( path.moveGoal - at ).Length();
+		if ( length > PACE_HUNT_WAY ) {
+			return false;
+		}
+		if ( path.moveAreaNum == goalArea || path.moveAreaNum == 0 ) {
+			return path.moveAreaNum == goalArea;
+		}
+		at = path.moveGoal;
+		area = path.moveAreaNum;
+	}
+	return false;
+}
+
+/*
+====================
+idHorrorDirector::SendHunter
+
+	It has been quiet for long and the player is well off: somebody nearby has heard them.
+====================
+*/
+void idHorrorDirector::SendHunter( idPlayer *player ) {
+	const int time = gameLocal.time;
+	if ( !g_fightPace.GetBool() || time < nextHunter || strength < PACE_STRONG || !allowed || peace || fighting || ( company & BOSS )
+		|| gameLocal.inCinematic || player->fl.notarget || !player->IsUndisturbed()
+		|| time - lastDanger < PACE_QUIET_MSEC || time - levelStart < SCARE_LEVEL_MSEC ) {
+		return;
+	}
+	// a scare goes first: while it runs, a while after it, and when one is about to come
+	if ( running >= 0 || wanted >= 0 || ( scareEnd && time - scareEnd < PACE_APART_MSEC )
+		|| ( g_scares.GetFloat() > 0.0f && now > due - 0.5f && now < due + SCARE_PATIENCE ) ) {
+		return;
+	}
+	nextHunter = time + PACE_LOOK_MSEC;
+
+	idAI *best = NULL;
+	float bestDist = PACE_HUNT_DIST;
+	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
+		if ( !ent->IsType( idAI::Type ) ) {
+			continue;
+		}
+		idAI *ai = static_cast<idAI *>( ent );
+		const float dist = ( ai->GetPhysics()->GetOrigin() - player->GetPhysics()->GetOrigin() ).Length();
+		if ( dist > 300.0f && dist < bestDist && MayHunt( ai, player ) && IsWayOpen( ai, player ) ) {
+			best = ai;
+			bestDist = dist;
+		}
+	}
+	if ( !best ) {
+		return;
+	}
+	if ( g_showScares.GetBool() ) {
+		gameLocal.Printf( "pace: %d %s comes looking for the player from %.0f away, strength %.2f\n", time, best->name.c_str(), bestDist, strength );
+	}
+	best->fl.hasAwakened = true;	// or it sleeps on until the player sees it
+	best->Activate( player );
+	hunterSent = time;
+	nextHunter = time + PACE_HUNT_MSEC + gameLocal.random.RandomInt( PACE_HUNT_MSEC );
 }
 
 /*
@@ -573,7 +987,8 @@ idHorrorDirector::IsQuiet
 ====================
 */
 bool idHorrorDirector::IsQuiet( idPlayer *player ) const {
-	if ( fighting || tension > SCARE_CALM || company || gameLocal.time - levelStart < SCARE_LEVEL_MSEC ) {
+	if ( fighting || tension > SCARE_CALM || company || gameLocal.time - levelStart < SCARE_LEVEL_MSEC
+		|| ( hunterSent && gameLocal.time - hunterSent < PACE_APART_MSEC ) ) {
 		return false;
 	}
 	for ( int i = 0; i < MAX_LAMPS; i++ ) {
@@ -669,6 +1084,7 @@ void idHorrorDirector::Direct( idPlayer *player ) {
 			gameLocal.Printf( "scare: %s is over%s\n", scare->Name(), scare->Missed() ? ", not seen" : "" );
 		}
 		running = -1;
+		scareEnd = gameLocal.time;
 		Plan( scare->Missed() );
 		return;
 	}
@@ -781,6 +1197,7 @@ idHorrorDirector::PrintState
 void idHorrorDirector::PrintState( void ) const {
 	gameLocal.Printf( "%.1f minutes played, next scare due in %.1f, tension %.2f%s%s\n", now, Max( 0.0, due - now ), tension,
 		peace ? ", none before the invasion" : allowed ? "" : ", none on this level", running >= 0 ? va( ", running: %s", scares[ running ]->Name() ) : "" );
+	gameLocal.Printf( "pace of fights %s: strength %.2f, relief %.2f, %d attacking\n", g_fightPace.GetBool() ? "on" : "off", strength, relief, numTurns );
 	for ( int i = 0; i < NUM_SCARES; i++ ) {
 		gameLocal.Printf( "  %-10s %s\n", scares[i]->Name(), scares[i]->Weight() <= 0.0f ? "off" :
 			last[i] <= 0.0f ? "never yet" : va( "%.1f minutes ago", now - last[i] ) );

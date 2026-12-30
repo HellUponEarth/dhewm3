@@ -93,6 +93,7 @@ for people who want the original game.
 | What | Where |
 | --- | --- |
 | When something scary happens | `game_shared/Horror.cpp` |
+| How fights follow the health and ammunition | `game_shared/Horror.cpp`, `MayAttack()` |
 | What happens then; a new scare goes here | `game_shared/Scares.cpp` |
 | Subtitles and what is drawn over the HUD | `game_shared/RemasterHud.cpp` |
 | Supplies on and off the main path | `game_shared/RemasterExplore.cpp` |
