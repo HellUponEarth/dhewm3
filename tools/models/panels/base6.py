@@ -135,7 +135,7 @@ def stecolumn2m(): return column('stecolumn2m', True)
 
 # ---- riveted plate beside a pale edge (mcityc18c)
 def mcityc18c():
-    scale(.5, 128); P = [ground(64, 128, 2.2)]; o = plate('plate', R(.3, -1, 25.6, 65), -2.4, 0, 'paint', 0);
+    scale(.5, 128); P = [ground(64, 128, 2.2)]; o = plate('plate', R(.3, -1, 25.6, 65), -2.4, 0, 'paint', 0); 
     for y in (-.5, 30.8, 63.4): hole(o, R(23.9, y-3.4, 24.9, y+3.4, .2), 1.2, 'dark', 0)
     P += [bevel(o, .3), slab(R(28.2, -1, 32.6, 65), -2.4, .5, 'frame', .3, .35), slab(R(26, -1, 28, 65), -2.4, -1.4, 'dark', w=0)]; P += rivets([(1.6, 2.6+7.68*k) for k in range(8)], 0, .9, .4, 6)
     P += [slab(R(8.4, 28.6, 20.6, 30.4, .2), -.2, .2, 'frame', .08, .08), slab(R(8.4, 60, 20.6, 61.8, .2), -.2, .2, 'frame', .08, .08)]; return done('mcityc18c', P, 64, 128)

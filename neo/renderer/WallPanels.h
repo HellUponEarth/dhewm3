@@ -97,6 +97,9 @@ bool	R_WallPanels_BeginMap( const char *mapName );
 // Cuts the covered parts out of tri and appends their panels. tri is NULL afterwards if nothing of it is left. New
 // models are appended to models, which owns them. With entityModel the panels become surfaces of that model instead.
 void	R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel = NULL );
+// Moves the thin pictures of an area (signs, stains, rings around pipes) out to the front of the panels behind them. Call it once
+// the whole area has been parsed, before the model is finished.
+void	R_WallPanels_LiftDecals( idRenderModel *model, int area, const idList<wallPanel_t> &panels );
 // where a turning panel is at a time of the game in milliseconds
 void	R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis );
 // the panel whose light this is, NULL if there is none

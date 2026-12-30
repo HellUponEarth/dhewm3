@@ -191,8 +191,7 @@ static int R_DecalRoot( idList<int> &decalOfVertex, int vertex ) {
 	return vertex;
 }
 
-// One surface holds all decals of a material in a room. Gives the vertexes of each decal the same number.
-static void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVertex ) {
+void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVertex ) {
 	idHashIndex corners( 1024, Max( tri->numVerts, 1 ) );
 	decalOfVertex.SetNum( tri->numVerts );
 	for ( int i = 0; i < tri->numVerts; i++ ) {

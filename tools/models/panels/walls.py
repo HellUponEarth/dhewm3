@@ -39,13 +39,13 @@ def tube(pts, r, x, mat='frame', n=10, fil=16, seg=4):
         rings.append([p+(up*math.cos(2*math.pi*k/n)+s*math.sin(2*math.pi*k/n))*r/S for k in range(n)])
     return loft('tube', rings, mat)
 
-def done(name, P, w, h, wall=True, rays=160):
+def done(name, P, w, h, wall=True, rays=160, back=BACK):
     """wall: a recessed panel, trimmed to its exact size with an open back. Otherwise something that stands on a wall"""
     if not wall: P = P+[plate('wall', rect(-20, -20, w+20, h+20), -1, 0, 'dark')]
     o = join(name, P); print('INFO buried', cull_hidden(o, rays, 30, mirrored=False)); bm = bmesh.new(); bm.from_mesh(o.data)
     for ax, v, s in ((1, 0, -1), (1, w, 1), (2, 0, -1), (2, h, 1)):
         n = Vector([s if i == ax else 0 for i in range(3)]); bmesh.ops.bisect_plane(bm, geom=bm.verts[:]+bm.edges[:]+bm.faces[:], plane_co=n*(v*s), plane_no=n, dist=1e-4, clear_outer=True)
-    low = BACK+.01 if wall else .002
+    low = back+.01 if wall else .002
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().x < low], context='FACES'); bm.to_mesh(o.data); bm.free(); return o
 
 def body(w=64, h=128, mat='paint'): return plate('body', rect(-3, -3, w+3, h+3), BACK, 0, mat)

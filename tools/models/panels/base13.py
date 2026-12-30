@@ -10,6 +10,12 @@ from base12 import regular
 from walls import scale, tube
 
 def pp(B, pts, top, mat='paint', t=.5, w=.3): return bevel(plate('plate', poly(*pts), B, top, mat, t), w)
+def thin(P, a, s):
+    """flattens a model to lie on top of its surface: some lamps are plates a hair's breadth off a ceiling, whose own panels
+    would show through a deep window. a is the new height of the surface, s the scale of the depth"""
+    m = Matrix.Translation((a, 0, 0)) @ Matrix.Diagonal((s, 1, 1, 1))
+    for o in P: o.data.transform(m @ o.matrix_world); o.matrix_world.identity()   # the export reads the bare mesh
+    return P
 def mirror(pts, w): return [(w-x, y) for x, y in pts][::-1]
 
 # ---- sunken rail with two rows of bolts between two sheets, a hand wheel across it, 128 x 64 (sopanel13)
@@ -30,15 +36,15 @@ def sopanel13():
 # ---- piston between two round guides over a stepped apron, 64 x 128 (enwall11)
 def enwall11():
     scale(1, 128); B = -5; P = [ground(64, 128, 4.8)]
-    o = plate('back', poly((.4, -2), (63.6, -2), (63.6, 55), (.4, 55)), B, -.6, 'paint', .4); [hole(o, capsule(x, 5.4, 2.6, .8, math.pi/2), .9, 'dark', -.6, .15) for x in (6.6, 57.4)]; P.append(o)
-    P += [cyl('guide', (-.7, *p2(32+s*11.4, 36)), X, 16.2, 1.5, 40, 'paint', 13.6) for s in (-1, 1)]+[cyl('ring', (.35, *p2(32+s*11.4, 36)), X, 6.4, 1.0, 20, 'frame', 5) for s in (-1, 1)]+[cyl('eye', (.75, *p2(32+s*11.4, 36)), X, 3.4, .8, 14, 'dark', 2.8) for s in (-1, 1)]
+    o = plate('back', poly((.4, -2), (63.6, -2), (63.6, 55), (.4, 55)), B, -1.8, 'paint', .4); [hole(o, capsule(x, 5.4, 2.6, .8, math.pi/2), .9, 'dark', -1.8, .15) for x in (6.6, 57.4)]; P.append(o)
+    P += [cyl('guide', (-1.9, *p2(32+s*11.4, 36)), X, 16.2, 2.6, 40, 'paint', 13.6) for s in (-1, 1)]+[cyl('ring', (.2, *p2(32+s*11.4, 36)), X, 6.4, .8, 20, 'frame', 5) for s in (-1, 1)]+[cyl('eye', (.75, *p2(32+s*11.4, 36)), X, 3.4, .8, 14, 'dark', 2.8) for s in (-1, 1)]
     a = [(8, 21), (8, 18.4), (11, 17.4), (23, 17.4), (23, 20.4), (17, 20.6), (11, 24), (8, 29)]; P += [pp(B, q, .9, 'frame', .3, .2) for q in (a[::-1], mirror(a[::-1], 64))]
     s = [(-1, 50), (9, 50), (19.6, 58), (19.6, 79), (10.6, 93), (10.6, 100), (-1, 100)][::-1]; P += [pp(B, q, .3, 'paint', 2.0, .4) for q in (s, mirror(s, 64))]
     t = [(2.6, 53), (12.6, 61), (12.6, 74), (5, 86), (2.6, 86)][::-1]; P += [pp(B, q, .8, 'paint', .4, .25) for q in (t, mirror(t, 64))]
     P += [pp(B, ((11, 101), (15, 97), (22, 92.6), (42, 92.6), (49, 97), (53, 101), (54.4, 112), (48, 124), (16, 124), (9.6, 112)), .2, 'paint', 1.2, .4)]
-    P += [slab(R(20.6, 54, 43.4, 92), B, -2.4, 'frame', .4, .25), slab(R(23.4, 1.6, 40.6, 18, 1.6), B, .4, 'frame', .7, .35), pp(B, ((24.4, 14), (39.6, 14), (39.6, 73), (36.6, 76), (36.6, 84), (34.6, 86), (29.4, 86), (27.4, 84), (27.4, 76), (24.4, 73)), 1.0, 'frame', .8, .4)]
-    P += [slab(R(20.6, y, 43.4, y+3, .3), B, -.9, 'frame', .3, .2) for y in (58, 64, 70)]+[slab(R(28.6, 46, 35.4, 57, .6), .8, 1.25, 'dark', .2, .1), slab(R(30.4, 43.4, 33.6, 48, .3), .8, 1.35, 'frame', .15, .1)]
-    P += [slab(R(x, y, x+1.2, y+2.4), .8, 1.12, 'dark', .05, 0) for x in (28, 34.8) for y in (8, 22.6, 64)]+[slab(R(26, 120, 38, 122, .2), .1, .5, 'dark', .1, .08)]+[beam(a, b, 1.6, .1, .5, 'dark', .15) for a, b in (((19, 119), (23, 112)), ((45, 119), (41, 112)))]+[slab(R(x, 92, x+4.4, 93.4), .2, .6, 'dark', .08, 0) for x in (16, 43.6)]
+    P += [slab(R(20.6, 54, 43.4, 92), B, -2.4, 'frame', .4, .25), slab(R(23.4, 1.6, 40.6, 18, 1.6), B, .4, 'frame', .7, .35), pp(B, ((24.4, 14), (39.6, 14), (39.6, 73), (36.6, 76), (36.6, 84), (34.6, 86), (29.4, 86), (27.4, 84), (27.4, 76), (24.4, 73)), 1.6, 'paint', .8, .4)]
+    P += [slab(R(20.6, y, 43.4, y+3, .3), B, -.9, 'frame', .3, .2) for y in (58, 64, 70)]+[slab(R(28.6, 46, 35.4, 57, .6), 1.4, 1.85, 'dark', .2, .1), slab(R(30.4, 43.4, 33.6, 48, .3), 1.4, 1.95, 'frame', .15, .1)]
+    P += [slab(R(x, y, x+1.2, y+2.4), 1.4, 1.72, 'dark', .05, 0) for x in (28, 34.8) for y in (8, 22.6, 64)]+[slab(R(26, 120, 38, 122, .2), .1, .5, 'dark', .1, .08)]+[beam(a, b, 1.6, .1, .5, 'dark', .15) for a, b in (((19, 119), (23, 112)), ((45, 119), (41, 112)))]+[slab(R(x, 92, x+4.4, 93.4), .2, .6, 'dark', .08, 0) for x in (16, 43.6)]
     P += [slab(R(-1, 125, 65, 131), B, -.8, 'frame', .4, .25)]+[slab(R(x, y, x+1, y+5), .2, .6, 'dark', .05, 0) for x in (3.4, 59.6) for y in (88, 94)]+rivets([(x, y) for x in (9, 55) for y in (60.4, 73.4)]+[(14, 114), (50, 114)], .5, .8, .3, 6, 'frame'); return done('enwall11', P, 64, 128)
 
 # ---- three rods each side of a post in a deep window, 128 x 64 (mcityc29)
@@ -50,7 +56,7 @@ def mcityc29():
         P += [pp(-4.8, ((a, 20), (a+11, 20), (a+11, 25), (a+7, 29), (a+7, 98), (a+11, 102), (a+11, 107), (a+4, 107), (a, 103)), -.5, 'frame', .5, .3), pp(-4.8, ((b-11, 20), (b, 20), (b, 103), (b-4, 107), (b-11, 107), (b-11, 102), (b-7, 98), (b-7, 29), (b-11, 25)), -.5, 'frame', .5, .3)]
         for y in (32, 62.6, 93): P += [cyl('rod', (-1.8, *p2(a+10, y)), Y, 1.5, (b-a-20)/2, 12, 'lamp')]+[cyl('sleeve', (-1.8, *p2(x, y)), Y, 2.4, 3.8, 12, 'frame', 2.4) for x in (a+8, b-15.6)]+[slab(R(x-3.6, y-7, x+3.6, y+9, .4), -4.8, -2.6, 'frame', .4, .25) for x in (a+12, b-12)]
         P += [slab(R(a+(66 if a < 60 else 9), y, a+(90 if a < 60 else 33), y+4.4), -3.7, -3.3, 'dark', .1, 0) for y in (47, 74)]
-    P += [slab(R(90, 116, 166, 122.6, 1), -.2, .35, 'frame', .4, .22)]+rivets([(11, 11), (245, 11), (11, 116.6), (245, 116.6)], 0, 1.1, .5, 10, 'frame')+rivets([(x, y) for x in (9.6, 246.4) for y in (24, 103)], 0, .55, .3, 6, 'dark'); return done('mcityc29', P, 128, 64)
+    P += [slab(R(90, 116, 166, 122.6, 1), -.2, .35, 'frame', .4, .22)]+rivets([(11, 11), (245, 11), (11, 116.6), (245, 116.6)], 0, 1.1, .5, 10, 'frame')+rivets([(x, y) for x in (9.6, 246.4) for y in (24, 103)], 0, .55, .3, 6, 'dark'); return done('mcityc29', thin(P, 3.0, .36), 128, 64)
 
 def lfwall18a():   # two long boards in a frame, a sloped band between them, 128 x 32
     scale(4, 32); B = -2.6; P = [ground(512, 128, 2.4), slab(R(-3, -3, 15, 131), B, .1, 'frame', .35, .22), slab(R(497, -3, 515, 131), B, .1, 'frame', .35, .22), slab(R(17, 107, 495, 131), B, -.1, 'frame', .35, .22)]

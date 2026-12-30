@@ -75,4 +75,7 @@ private:
 // fits each of its decals best, and frees its geometry. False = there are none, and the surface is left alone.
 bool R_AddDecalShapes( const modelSurface_t &surf, idRenderModel *model );
 
+// One surface holds all decals of a material in a room. Gives the vertexes of each decal the same number, that of one of them.
+void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVertex );
+
 #endif /* !__LEVELDECALS_H__ */
