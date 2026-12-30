@@ -143,6 +143,7 @@ protected:
 
 private:
 	bool					netSyncPhysics;
+	int						netShotTime;		// Code Modification - Modern Multiplayer: when it was fired. Not saved, only used in multiplayer
 
 	void					AddDefaultDamageEffect( const trace_t &collision, const idVec3 &velocity );
 

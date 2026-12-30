@@ -2485,6 +2485,23 @@ static void DrawRunOption( idCVar& cvar, const char* label, const char* otherCVa
 }
 // End of Code Modification - Gameplay Options
 
+// Code Modification - Modern Multiplayer
+static CVarOption multiplayerOptions[] = {
+	CVarOption( "Connection" ),
+	CVarOption( "net_portMapping", "Let my router open a way in while I host", OT_BOOL ),
+	CVarOption( "net_ipv6", "Use IPv6 (from the next start on)", OT_BOOL ),
+	CVarOption( "Movement" ),
+	CVarOption( "net_clientInterpolate", "Smooth movement of other players", OT_BOOL ),
+	CVarOption( "si_rewind", []( idCVar& cvar ) {
+		bool on = cvar.GetInteger() > 0;
+		if ( ImGui::Checkbox( "Shots hit what the shooter sees (games you host)", &on ) ) {
+			cvar.SetInteger( on ? 250 : 0 );
+		}
+		AddCVarOptionTooltips( cvar );
+	} ),
+};
+// End of Code Modification - Modern Multiplayer
+
 static CVarOption gameOptions[] = {
 	CVarOption( "Movement and Weapons" ),
 	// Code Modification - Gameplay Options
@@ -2670,6 +2687,7 @@ void InitGameOptionsMenu()
 	}
 
 	InitOptions( gameOptions, IM_ARRAYSIZE(gameOptions) );
+	InitOptions( multiplayerOptions, IM_ARRAYSIZE(multiplayerOptions) );	// Code Modification - Modern Multiplayer
 }
 
 static int PlayerNameInputTextCallback(ImGuiInputTextCallbackData* data)
@@ -2715,6 +2733,51 @@ void DrawGameOptionsMenu()
 
 	DrawOptions( gameOptions, IM_ARRAYSIZE(gameOptions) );
 }
+
+
+// Code Modification - Modern Multiplayer
+static void DrawMultiplayerMenu()
+{
+	static char joinText[128] = "";
+	static idStr reachability;
+	static idStr invite;
+	static unsigned int lastLook = 0;
+
+	// asks the system for its network adapters, so not in every frame
+	const unsigned int now = Sys_Milliseconds();
+	if ( lastLook == 0 || now - lastLook > 1000 ) {
+		lastLook = now;
+		reachability = idAsyncNetwork::server.GetReachability();
+		invite = idAsyncNetwork::server.GetInvite();
+	}
+
+	ImGui::SeparatorText( "Your Game" );
+	ImGui::TextWrapped( "%s", reachability.c_str() );
+	ImGui::BeginDisabled( invite.Length() == 0 );
+	if ( ImGui::Button( "Copy Invite" ) ) {
+		Sys_SetClipboardData( invite.c_str() );
+	}
+	ImGui::EndDisabled();
+	AddTooltip( "invite" );
+	ImGui::TextWrapped( "The invite holds your internet address, so send it only to people you want to play with." );
+
+	ImGui::SeparatorText( "Join a Friend" );
+	// These are commands and not calls, because joining tears down the game this menu is drawn over
+	if ( ImGui::Button( "Join with the Copied Invite" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "join\n" );
+	}
+	AddTooltip( "join" );
+	ImGui::InputTextWithHint( "##jointext", "invite, code or address", joinText, sizeof( joinText ) );
+	ImGui::SameLine();
+	ImGui::BeginDisabled( joinText[0] == '\0' );
+	if ( ImGui::Button( "Join" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "join \"%s\"\n", idAsyncNetwork::SanitizeCommandArg( joinText ).c_str() ) );
+	}
+	ImGui::EndDisabled();
+
+	DrawOptions( multiplayerOptions, IM_ARRAYSIZE( multiplayerOptions ) );
+}
+// End of Code Modification - Modern Multiplayer
 
 
 static bool showStyleEditor = false;
@@ -2879,6 +2942,15 @@ void Com_DrawDhewm3SettingsMenu()
 			ImGui::EndChild();
 			ImGui::EndTabItem();
 		}
+		// Code Modification - Modern Multiplayer
+		if (ImGui::BeginTabItem("Multiplayer"))
+		{
+			BeginTabChild( "mpchild" );
+			DrawMultiplayerMenu();
+			ImGui::EndChild();
+			ImGui::EndTabItem();
+		}
+		// End of Code Modification - Modern Multiplayer
 		if (ImGui::BeginTabItem("Other Options"))
 		{
 			BeginTabChild( "otherchild" );

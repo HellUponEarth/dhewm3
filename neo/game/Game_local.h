@@ -157,6 +157,7 @@ enum {
 	GAME_RELIABLE_MESSAGE_MENU,
 	GAME_RELIABLE_MESSAGE_WARMUPTIME,
 	GAME_RELIABLE_MESSAGE_EVENT,
+	GAME_RELIABLE_MESSAGE_VIEWDELAY,		// Code Modification - Modern Multiplayer: how far in the past a client draws the others
 	GAME_RELIABLE_MESSAGE_COOP	// Code Modification - Co-op: new ones go to the end, the numbers are the protocol
 };
 

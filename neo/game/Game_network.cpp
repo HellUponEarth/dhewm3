@@ -834,7 +834,7 @@ void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &m
 
 	id = msg.ReadByte();
 	// Code Modification - Co-op: votes, teams and dropped weapons belong to the multiplayer rules
-	if ( isCoop && id != GAME_RELIABLE_MESSAGE_CHAT && id != GAME_RELIABLE_MESSAGE_KILL && id != GAME_RELIABLE_MESSAGE_EVENT && id != GAME_RELIABLE_MESSAGE_COOP ) {
+	if ( isCoop && id != GAME_RELIABLE_MESSAGE_CHAT && id != GAME_RELIABLE_MESSAGE_KILL && id != GAME_RELIABLE_MESSAGE_EVENT && id != GAME_RELIABLE_MESSAGE_VIEWDELAY && id != GAME_RELIABLE_MESSAGE_COOP ) {
 		common->DPrintf( "client %d: message %d has no meaning in co-op\n", clientNum, id );
 		return;
 	}
@@ -924,6 +924,12 @@ void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &m
 			break;
 		}
 		// End of Code Modification - Co-op
+		// Code Modification - Modern Multiplayer
+		case GAME_RELIABLE_MESSAGE_VIEWDELAY: {
+			idNetRewind::ReadViewDelay( clientNum, msg );
+			break;
+		}
+		// End of Code Modification - Modern Multiplayer
 		default: {
 			Warning( "Unknown client->server reliable message: %d", id );
 			break;
@@ -1670,6 +1676,7 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 
 	// show any debug info for this frame
 	if ( isNewFrame ) {
+		netView.Think();	// Code Modification - Modern Multiplayer
 		RunDebugInfo();
 		D_DrawDebugLines();
 	}
