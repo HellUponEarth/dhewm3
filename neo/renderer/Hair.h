@@ -10,9 +10,10 @@
 
 	The strips are a model of their own beside the head, <head>_hair.md5mesh, so the head itself, its animations and its skins
 	stay as they are. idRenderModelMD5::LoadHair adds them to the head as further meshes. Their joints are found by name.
-	The material keyword "hair" makes a surface hair: it is lit as strands (Vulkan/shaders/hair_surface.glsl).
+	The material keyword "hair" makes a surface hair: it is lit as strands (Vulkan/shaders/hair_surface.glsl). "hairOn" and "hairWith"
+	say how it follows the skin of its head, see idMaterial::HairFor().
 
-	Cost of one head: 3000 to 12000 triangles, all heads share two textures. On screen a pixel of hair costs about as much as one of
+	Cost of one head: 4000 to 20000 triangles, all heads share two textures. On screen a pixel of hair costs about as much as one of
 	skin, and its shadow rays look at the strips' alpha. Without hair files or with r_hair 0 there is no work at all.
 
 ===============================================================================

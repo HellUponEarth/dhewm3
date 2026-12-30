@@ -167,6 +167,12 @@ const idMaterial *idDeclSkin::RemapShaderBySkin( const idMaterial *shader ) cons
 		}
 	}
 
+	// Code Modification - Real Hair: hair goes with its head, a hidden head has none and a grey-haired one has grey hair
+	if ( shader->HairOn() ) {
+		return shader->HairFor( RemapShaderBySkin( shader->HairOn() ) );
+	}
+	// End of Code Modification - Real Hair
+
 	// didn't find a match or wildcard, so stay the same
 	return shader;
 }

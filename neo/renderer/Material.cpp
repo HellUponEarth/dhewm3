@@ -352,7 +352,11 @@ void idMaterial::CommonInit() {
 	subsurfaceAutoGen = 0;
 	subsurfaceAutoMatch = false;
 	// End of Code Modification - Subsurface Scattering
-	hair = false;	// Code Modification - Real Hair
+	// Code Modification - Real Hair
+	hair = false;
+	hairOn = NULL;
+	hairLooks.Clear();
+	// End of Code Modification - Real Hair
 	gui = NULL;
 	memset( deformRegisters, 0, sizeof( deformRegisters ) );
 	editorAlpha = 1.0;
@@ -394,6 +398,28 @@ idMaterial::~idMaterial
 */
 idMaterial::~idMaterial() {
 }
+
+// Code Modification - Real Hair
+/*
+===============
+idMaterial::HairFor
+===============
+*/
+const idMaterial *idMaterial::HairFor( const idMaterial *head ) const {
+	if ( head == hairOn ) {
+		return this;
+	}
+	if ( !head || !head->IsDrawn() ) {
+		return head;
+	}
+	for ( int i = 0; i < hairLooks.Num(); i++ ) {
+		if ( hairLooks[i].head == head ) {
+			return hairLooks[i].hair;
+		}
+	}
+	return this;
+}
+// End of Code Modification - Real Hair
 
 /*
 ===============
@@ -2470,6 +2496,25 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			hair = true;
 			cullType = CT_TWO_SIDED;
 			subsurfaceStrength = 0.0f;
+			continue;
+		}
+		// hairOn <skin of the head>: what a skin decl does to the head decides about its hair, which id's skins don't know
+		else if ( !token.Icmp( "hairOn" ) ) {
+			if ( src.ReadTokenOnLine( &token ) ) {
+				hairOn = static_cast<const idMaterial *>( declManager->FindDeclWithoutParsing( DECL_MATERIAL, token ) );
+			}
+			continue;
+		}
+		// hairWith <skin of the head> <hair>: the head is not parsed, that would load the textures of a look nobody wears
+		else if ( !token.Icmp( "hairWith" ) ) {
+			hairLook_t look;
+			if ( src.ReadTokenOnLine( &token ) ) {
+				look.head = static_cast<const idMaterial *>( declManager->FindDeclWithoutParsing( DECL_MATERIAL, token ) );
+				if ( src.ReadTokenOnLine( &token ) ) {
+					look.hair = declManager->FindMaterial( token );
+					hairLooks.Append( look );
+				}
+			}
 			continue;
 		}
 		// End of Code Modification - Real Hair
