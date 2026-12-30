@@ -121,7 +121,6 @@ private:
 		bool				moving;				// moved last frame (kinematic)
 		int					contents;
 		int					group;				// parts bound to a simulated entity don't hit it
-		int					stamp;				// frame it was last seen
 		int					next;				// next proxy of the entity, or in the free list
 		idVec3				origin;
 		idMat3				axis;
@@ -142,6 +141,8 @@ private:
 	idHashIndex				bodyHash;		// body handle -> bodies index
 	idList<physContact_t>	contacts;
 	int						frameSyncCount;
+	int						lookFrames[MAX_GENTITIES];		// frameSyncCount of the next frame in which each entity must be looked at
+	int						knownSpawnIds[MAX_GENTITIES];	// what was in each entity slot when it was looked at
 
 	// scratch for DescribeClipModel
 	idList<float>			scratchPoints;

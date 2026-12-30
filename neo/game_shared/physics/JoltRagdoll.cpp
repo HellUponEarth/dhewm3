@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "Game_local.h"
 #include "physics/JoltWorld.h"
 #include "physics/Physics_AF.h"
+#include "physics/Physics_Parametric.h"
 
 idCVar g_physicsJoltRagdolls( "g_physicsJoltRagdolls", "1", CVAR_GAME | CVAR_BOOL | CVAR_ARCHIVE,
 	"with g_physicsJolt 1: simulate ragdolls with Jolt Physics, too; 0 = Doom 3's own ragdolls" );
@@ -39,16 +40,18 @@ static const float	TWIST_SLACK			= DEG2RAD( 5.0f );
 // something lying down on it must not start it again, or two bodies would keep each other awake forever
 static const float	DISTURB_LINEAR		= 20.0f;
 static const float	DISTURB_ANGULAR		= 2.0f;
+// next to a moving mover, which may also just turn beside it like a fan
+static const float	DISTURB_MOVER		= 0.5f;
 // slower than this the figure keeps its pose instead
 static const float	MIN_TIME_SCALE		= 0.01f;
 // A limb that hangs behind a wall or under another body, this far out of its joint (units), collides with nothing
 // until the joint pulled it back to the second distance. The game's solver lets the contacts give way there.
 static const float	STUCK_DISTANCE		= 2.5f;
 static const float	FREED_DISTANCE		= 0.5f;
-static const int	MAX_STUCK_FRAMES	= 120;		// it may come to rest like that after all
-static const int	SNAP_FRAMES			= 30;		// after so many it is simply put back
+static const float	MAX_STUCK_TIME		= 2.0f;		// seconds, it may come to rest like that after all
+static const float	SNAP_TIME			= 0.5f;		// after so long it is simply put back
 // a limb is out of its joint for a moment after many falls, too, and that must not turn a lift around
-static const int	PRESSED_FRAMES		= 3;
+static const float	PRESSED_TIME		= 0.04f;
 // Bodies in a pile can push each other to and fro for long. Once one only crept (units per second) for so many
 // seconds it loses this share of its speed every frame. Not if it hangs on the world: lamps and chains swing.
 static const float	CREEP_SPEED			= 30.0f;
@@ -78,8 +81,8 @@ struct joltFigure_t {
 	idList<physContact_t>		contacts;
 	float						creepTime;
 	bool						hangs;		// one of its joints is on the world
-	int							stuckFrames;	// how long limbs have been out of their joints
-	int							pressedFrames;	// how long a mover has been forcing limbs out of their joints or into walls
+	float						stuckTime;	// how long limbs have been out of their joints
+	float						pressedTime;	// how long a mover has been forcing limbs out of their joints or into walls
 	int							stamp;		// last frame the world saw it
 	float						timeScale;	// Jolt's velocities are the figure's times this
 	bool						asleep;		// put to sleep in Jolt
@@ -416,14 +419,14 @@ bool idPhysics_AF::JoltFits( const idList<joltFigureJoint_t> &joints ) const {
 idPhysics_AF::JoltCreate
 ====================
 */
-bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints, float seconds ) {
+bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints ) {
 	JoltRelease();
 	idPhysicsService *ps = gameJolt.Service();
 	joltFigure = new joltFigure_t;
 	joltFigure_t &f = *joltFigure;
 	f.stamp = 0;
-	f.stuckFrames = 0;
-	f.pressedFrames = 0;
+	f.stuckTime = 0.0f;
+	f.pressedTime = 0.0f;
 	f.creepTime = 0.0f;
 	f.hangs = false;
 	f.timeScale = 1.0f;
@@ -456,9 +459,9 @@ bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints, float se
 			desc.layer = PHYS_LAYER_MOVING;
 			desc.mass = body->mass;
 			desc.restitution = body->bouncyness;
-			// the game takes this share of the speed away every frame
-			desc.linearDamping = body->linearFriction / seconds;
-			desc.angularDamping = body->angularFriction / seconds;
+			// the game takes this share of the speed away 60 times a second
+			desc.linearDamping = body->linearFriction * USERCMD_HZ;
+			desc.angularDamping = body->angularFriction * USERCMD_HZ;
 			desc.gravityFactor = 0.0f;
 			desc.userData = idJoltWorld::EntityUserData( self );
 			desc.continuous = true;
@@ -532,7 +535,7 @@ idPhysics_AF::JoltPressed
 ====================
 */
 bool idPhysics_AF::JoltPressed( void ) const {
-	return joltFigure && joltFigure->pressedFrames >= PRESSED_FRAMES;
+	return joltFigure && current.atRest < 0 && joltFigure->pressedTime >= PRESSED_TIME;
 }
 
 /*
@@ -582,7 +585,7 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 	}
 
 	static idList<joltFigureJoint_t> joints;
-	if ( !JoltFindJoints( joints ) || ( !( joltFigure && JoltFits( joints ) ) && !JoltCreate( joints, seconds ) ) ) {
+	if ( !JoltFindJoints( joints ) || ( !( joltFigure && JoltFits( joints ) ) && !JoltCreate( joints ) ) ) {
 		JoltRelease();
 		return false;
 	}
@@ -617,12 +620,15 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 		}
 	}
 
+	// A rest in between doesn't count: neighbours in a pile wake each other.
 	// comeToRest is off while somebody drives, who may well want to go slowly
-	bool creeps = !still && !f.hangs && !muscles.Num() && ( comeToRest || !f.vehicle );
+	bool creeps = !f.hangs && !muscles.Num() && ( comeToRest || !f.vehicle );
 	for ( int i = 0; creeps && i < bodies.Num(); i++ ) {
 		creeps = bodies[i]->current->spatialVelocity.SubVec3(0).LengthSqr() < Square( CREEP_SPEED );
 	}
-	f.creepTime = creeps ? f.creepTime + timeStep : 0.0f;
+	if ( !still ) {
+		f.creepTime = creeps ? f.creepTime + timeStep : 0.0f;
+	}
 	const float keep = f.creepTime > CREEP_TIME ? gameLocal.StepFactor( 1.0f - CREEP_LOSS ) : 1.0f;
 
 	for ( int i = 0; i < bodies.Num(); i++ ) {
@@ -694,7 +700,7 @@ void idPhysics_AF::JoltAfterStep( void ) {
 	idPhysicsService *ps = gameJolt.Service();
 	static idList<physBodyState_t> states;
 	states.SetNum( f.bodies.Num(), false );
-	bool awake = f.stepped, disturbed = false;
+	bool awake = f.stepped, disturbed = false, carried = false;
 	for ( int i = 0; i < f.bodies.Num(); i++ ) {
 		physBodyState_t &st = states[i];
 		if ( !ps->GetBodyState( f.bodies[i].handle, st ) ) {
@@ -705,14 +711,21 @@ void idPhysics_AF::JoltAfterStep( void ) {
 			const idVec3 angular( st.angularVelocity[0], st.angularVelocity[1], st.angularVelocity[2] );
 			awake = true;
 			disturbed |= linear.LengthSqr() > Square( DISTURB_LINEAR ) || angular.LengthSqr() > Square( DISTURB_ANGULAR );
+			carried |= linear.LengthSqr() > Square( DISTURB_MOVER );
 		}
 	}
 	if ( !awake ) {
 		return;
 	}
-	// what lies on a lift goes along however slow it is
 	const bool atMover = gameJolt.MoverTouches( GetAbsBounds().Expand( 2.0f ) );
-	disturbed |= !f.stepped && atMover;
+	if ( !f.stepped && atMover ) {
+		// what lies on a lift goes along however slow it is, also down, where the lift only takes its support away
+		for ( int i = 0; !carried && i < contacts.Num(); i++ ) {
+			const idEntity *ground = gameLocal.entities[contacts[i].entityNum];
+			carried = ground && ground->GetPhysics()->IsType( idPhysics_Parametric::Type ) && contacts[i].normal * gravityNormal < -0.5f;
+		}
+		disturbed |= carried;
+	}
 	if ( !f.stepped && ( !disturbed || noImpact ) ) {
 		for ( int i = 0; i < f.bodies.Num(); i++ ) {
 			const joltFigureBody_t &b = f.bodies[i];
@@ -759,9 +772,9 @@ void idPhysics_AF::JoltAfterStep( void ) {
 	}
 	JoltFindStuck();
 	JoltReadWheels();
-	// goes on while the mover waits, or it would press on after every frame
-	const bool forced = ( anyThrough || f.stuckFrames > 0 ) && ( atMover || f.pressedFrames >= PRESSED_FRAMES );
-	f.pressedFrames = forced ? f.pressedFrames + 1 : 0;
+	// goes on while the mover waits, or it would press on again and again
+	const bool forced = ( anyThrough || f.stuckTime > 0.0f ) && ( atMover || f.pressedTime >= PRESSED_TIME );
+	f.pressedTime = forced ? f.pressedTime + MS2SEC( gameLocal.msec ) : 0.0f;
 	if ( disturbed ) {
 		f.asleep = false;
 		f.stepped = true;
@@ -805,8 +818,9 @@ void idPhysics_AF::JoltFindStuck( void ) {
 		limb.stuck = JoltJointGap( desc ).LengthSqr() > Square( limb.stuck ? FREED_DISTANCE : STUCK_DISTANCE );
 		any |= limb.stuck;
 	}
-	f.stuckFrames = any ? f.stuckFrames + ( gameLocal.newTic60 ? 1 : 0 ) : 0;
-	if ( f.stuckFrames % SNAP_FRAMES != SNAP_FRAMES - 1 ) {
+	const int snaps = (int)( f.stuckTime / SNAP_TIME );
+	f.stuckTime = any ? f.stuckTime + MS2SEC( gameLocal.msec ) : 0.0f;
+	if ( (int)( f.stuckTime / SNAP_TIME ) <= snaps ) {
 		return;
 	}
 	// Again and again, because what hangs on a limb has to follow it and may be listed before it
@@ -921,7 +935,7 @@ bool idPhysics_AF::JoltEvaluate( float timeStep, bool &moved ) {
 		current.atRest = gameLocal.time;
 		comeToRest = true;
 	}
-	const bool stuck = joltFigure && joltFigure->stuckFrames > 0 && joltFigure->stuckFrames < MAX_STUCK_FRAMES;
+	const bool stuck = joltFigure && joltFigure->stuckTime > 0.0f && joltFigure->stuckTime < MAX_STUCK_TIME;
 	if ( comeToRest && TestIfAtRest( timeStep ) && !stuck ) {
 		// what it lies on wakes it when that moves
 		EvaluateContacts();
@@ -929,7 +943,13 @@ bool idPhysics_AF::JoltEvaluate( float timeStep, bool &moved ) {
 	} else {
 		for ( int i = 0; i < bodies.Num(); i++ ) {
 			if ( bodies[i]->current->spatialVelocity.SubVec3(0).LengthSqr() > Square( JOLT_WAKE_SPEED ) ) {
-				ActivateContactEntities();
+				// only what is at rest, for the others the time without movement would start again and again
+				for ( int j = 0; j < contactEntities.Num(); j++ ) {
+					idEntity *ent = contactEntities[j].GetEntity();
+					if ( ent && ent->GetPhysics()->IsAtRest() ) {
+						ent->ActivatePhysics( self );
+					}
+				}
 				break;
 			}
 		}
