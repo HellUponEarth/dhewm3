@@ -52,9 +52,20 @@ def kind(name):
     if '/characters/' in n or re.search('/zombie/|zsec', n): return 'cloth'
     return 'hide'
 
+def raw(rng, d, orm, name):
+    """torn flesh and bare bones. The 2004 pictures are nearly black and leave all brightness to a shine map, which physical materials
+    don't have: so the flesh is lifted and wet, and where a skeleton's bones stand proud of the hollows they show through the blood"""
+    orm = orm.copy(); h, w = d.shape[:2]; wet = step(d[..., 0]-1.6*np.maximum(d[..., 1], d[..., 2]), 0, .10)
+    if not re.search('gibmaster|brain', name):
+        d = d**.76
+        if '/skeleton/' in name:
+            bone = step(blur(orm[..., 0], 2), .55, .88)*np.clip(.42+.28*noise(rng, h, w, w/14)+.10*noise(rng, h, w, w/70), .05, .78); d = d*(1-bone[..., None])+np.array([.57, .47, .38], 'f4')*(.7+.9*d[..., :1])*bone[..., None]; wet *= 1-.45*bone
+    orm[..., 1] *= 1-.62*wet; return np.clip(d, 0, 1), orm
+
 def treat(d, orm, nrm, name):
     """colour, ORM (0..1) and the slopes to add to the normal map"""
     h, w = d.shape[:2]; rng = np.random.default_rng(zlib.crc32(name.split('/')[-1].lstrip('d').encode())); k = kind(name); s = w/2048 if k != 'face' else w/1024
+    if re.search('/gibs/|/skeleton/|/hound', name): d, orm = raw(rng, d, orm, name)
     lum = d @ np.array([.3, .59, .11], 'f4'); top, low = d.max(2), d.min(2); sat = (top-low)/np.maximum(top, .02); warm = (d[..., 0] >= d[..., 1]) & (d[..., 1] >= d[..., 2]*.94)
     dead = '/zombie' in name or 'zsec' in name; soft = lambda m: blur(m.astype('f4'), 2.5)
     skin = soft(warm & (sat < (.6 if dead else .5)) & (blur(lum, 3) > (.27 if dead else .42))) if k != 'hide' else np.zeros((h, w), 'f4')
@@ -127,7 +138,7 @@ def main():
     if 'detail.py' in text: sys.exit('this folder already has the detail')
     roots = [r for r in(a.newer, a.d3r) if r]; todo = {}; out = []; parts = re.split(r'(?m)^(?=models/\S+\n\{)', text)
     for b in parts:
-        c = re.search(r'(?i)diffusemap\s+(d3r/\S+?_d)(?:\.tga)?\s', b) or re.search(r'(?i)blend\s+diffusemap\s+map\s+(d3r/\S+?_d)(?:\.tga)?\s', b); o = re.search(r'pbrMap\s+(\S+?_orm)(?:\.tga)?\s', b); n = re.search(r'(d3r_models/(?:monsters|weapons)/\S+?)\.tga', b)
+        c = re.search(r'(?i)diffusemap\s+(d3r/\S+?_d)(?:\.tga)?\s', b) or re.search(r'(?i)blend\s+diffusemap\s+map\s+(d3r/\S+?_d)(?:\.tga)?\s', b); o = re.search(r'pbrMap\s+(\S+?_orm)(?:\.tga)?\s', b); n = re.search(r'(d3r_models/(?:monsters|weapons|rest)/\S+?)\.tga', b)
         if c and o and n and (not a.only or any(x in b for x in a.only)):
             new = n[1].rsplit('/', 1)[0]+'/'+'_'.join(c[1].split('/')[-2:]); to = '%s_%s' % (new[:-2], n[1].split('/')[-1]); e = todo.setdefault(c[1], (o[1], {})); e[1][n[1]] = to
             b = b.replace(c[1], new).replace(o[1], new[:-2]+'_orm').replace(n[1]+'.tga', to+'.tga')

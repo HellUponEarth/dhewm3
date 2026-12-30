@@ -23,6 +23,9 @@ import dds, detail, lwo, md5, relief, screens
 SKIP = re.compile(r'(^|/)(w_[^/]*|[^/]*(bfg_world|skeleton01|tongue|teeth|mpipe|chain|monkeywrench|machinegun|dufflebag|pda|sharprock|frame|shadow)[^/]*)$')   # weapons share materials with the world models; teeth and tongues are fine
 SKIP_VIEW = re.compile(r'(fx\d*|flash\w*|_mflash\w*|screen|gui|flare\d*|blast\d*|glow|soulring|soulknife\d)$')   # --weapons: what the player holds, all but the flashes and screens
 STATIC = 'models/items/armor/armor.lwo',   # --weapons: things to pick up whose shape is a sculpt too
+REST = r'md5/(monsters|chars|heads|characters|cinematics|gibs|weapons/[^/]*world)/|models/(gibs|weapons|monsters|characters)/[^:]*\.lwo$'   # --rest: whatever has no pack yet
+SKIP_REST = re.compile(r'^textures/|(tongue|teeth\w*|shadow|flash\w*|flare\w*|screen|gui|glow|fx\d*|blast\d*|lightning|shell\d?|soulring\d?|soulknife\w*|/chain|chain_stop|chair2_d)$')   # wall textures on cutscene sets must fit the level around them
+FLESH = re.compile(r'/(monsters|characters|chars|gibs|heads|dufflebag)/')   # everything else is hard and keeps its plates flat
 SKIN_VIEW = re.compile(r'(/arm2|/hand|/fist|/armor)$')   # the rest of --weapons is hard metal
 norm = lambda s: s.lower().replace('\\', '/').strip('"')
 
@@ -49,9 +52,9 @@ class Game:
 class Still:
     """a model without a skeleton, with the parts of md5.Mesh that main() uses"""
     names = ['origin']
-    def __init__(self, data, hull=False):
+    def __init__(self, data, hull=False, air=()):
         P, F = lwo.read(data); self.surfs = []; P = np.asarray(P, 'f8')
-        self.hull = [(P, np.array([(v[0], v[k], v[k+1]) for v, _, _ in F for k in range(1, len(v)-1)]))] if hull else []
+        self.hull = [(P, np.array([(v[0], v[k], v[k+1]) for v, m, _ in F if norm(m).removesuffix('.tga') not in air for k in range(1, len(v)-1)]).reshape(-1, 3))] if hull and not any(f[1].lower() == 'textures/common/collision' for f in F) else []   # a model with a collision surface keeps it; flames are in air: nothing touches them
         for mat in dict.fromkeys(f[1] for f in F):
             ix, T = {}, []
             for v, m, uv in F:
@@ -66,7 +69,7 @@ class Still:
             same = relief.weld(X)[1]; n = np.zeros((same.max()+1, 3)); f = np.cross(X[F[:, 2]]-X[F[:, 0]], X[F[:, 1]]-X[F[:, 0]])
             for k in range(3): np.add.at(n, same[F[:, k]], f)
             out.append((mat, X, relief.unit(n)[same], np.stack([U[:, 0], 1-U[:, 1]], 1), F[:, ::-1]))
-        for P, T in self.hull: out.append(('textures/common/collision', P, np.tile([0., 0, 1], (len(P), 1)), np.zeros((len(P), 2)), T[:, ::-1]))   # thousands of little triangles would make collision slow
+        for P, T in self.hull if all(len(t) for _, t in self.hull) else []: out.append(('textures/common/collision', P, np.tile([0., 0, 1], (len(P), 1)), np.zeros((len(P), 2)), T[:, ::-1]))   # thousands of little triangles would make collision slow
         lwo.write(path, out)
 
 def bump_image(body):
@@ -125,25 +128,33 @@ def limit(model):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--game', required=True); ap.add_argument('--d3r', required=True); ap.add_argument('--out', required=True); ap.add_argument('--only', action='append', default=[]); ap.add_argument('--jobs', type=int, default=4); ap.add_argument('--weapons', action='store_true', help='the first person arms and weapons instead of the monsters')
-    ap.add_argument('--props', action='append', default=[], metavar='FOLDER', help='models without a skeleton in this folder instead of the monsters, such as models/mapobjects/airlock/; their original triangles stay as invisible collision'); ap.add_argument('--detail', type=float, default=1., help='scales the triangle counts'); ap.add_argument('--max', type=int, default=90000, help='most triangles in one surface'); a = ap.parse_args(); kind, end, skip, models = ('weapons', '_vhd', SKIP_VIEW, r'md5/weapons/[^/]*_view/') if a.weapons else ('sets', '_shd', SKIP_VIEW, None) if a.props else ('monsters', '_hd', SKIP, r'md5/(monsters|chars|heads|characters)/')
+    ap.add_argument('--rest', action='store_true', help='cutscene bodies, guns that lie in the levels and body parts: all that no pack in --beside has'); ap.add_argument('--beside', metavar='FOLDER', help='the installed packs. Their skins are extended further, because the game reads only the first definition of a skin'); ap.add_argument('--list', action='store_true', help='only say what would be rebuilt')
+    ap.add_argument('--props', action='append', default=[], metavar='FOLDER', help='models without a skeleton in this folder instead of the monsters, such as models/mapobjects/airlock/; their original triangles stay as invisible collision'); ap.add_argument('--detail', type=float, default=1., help='scales the triangle counts'); ap.add_argument('--max', type=int, default=90000, help='most triangles in one surface'); a = ap.parse_args(); kind, end, skip, models = ('rest', '_rhd', SKIP_REST, REST) if a.rest else ('weapons', '_vhd', SKIP_VIEW, r'md5/weapons/[^/]*_view/') if a.weapons else ('sets', '_shd', SKIP_VIEW, None) if a.props else ('monsters', '_hd', SKIP, r'md5/(monsters|chars|heads|characters)/')
     G = Game(a.game); stock = {}; pbr = {}; tables = {}
     for n in G.list('.mtr'):
         for k, b in blocks(strip(G.text(n))): stock.setdefault(norm(k), b)
     for p in sorted(glob.glob(os.path.join(a.d3r, 'files', 'materials', '*.mtr'))):
         for k, b in blocks(strip(open(p, encoding='latin-1').read())): pbr.setdefault(norm(k), b)
     file = lambda img: os.path.join(a.d3r, 'files', *img.split('/'))+'.tga'
-    skins = {}
+    skins = {}; have = set(); order = {}
+    for p in sorted(glob.glob(os.path.join(a.beside, '*.pk4'))) if a.beside else []:   # a later pack replaces files of the same name
+        z = zipfile.ZipFile(p); have |= {n.lower() for n in z.namelist() if n.lower().endswith(('.md5mesh', '.lwo'))}; order.update({n.lower(): (z, n) for n in z.namelist() if n.lower().startswith('skins/') and n.lower().endswith('.skin') and '_d3r_a_rest' not in n})
+    for f in sorted(order):
+        for k, b in blocks(strip(order[f][0].read(order[f][1]).decode('latin-1'))): skins.setdefault(re.sub(r'^skin\s+', '', k, flags=re.I).strip('"'), b)
     for n in G.list('.skin'):
         for k, b in blocks(strip(G.text(n))): skins.setdefault(re.sub(r'^skin\s+', '', k, flags=re.I).strip('"'), b)
     pairs = {s: [(norm(x), norm(y)) for x, y in re.findall(r'(?m)^[ \t]*"?([^\s"]+)"?[ \t]+"?([^\s"]+)"?', b) if x.lower() != 'model'] for s, b in skins.items()}
+    air = {k for k, b in stock.items() if re.search(r'(?i)\bnonsolid\b', b)}
     # what to rebuild
-    still = {n for n in G.list('.lwo') if any(n.startswith(f) for f in a.props)} if a.props else set(STATIC) & set(G.f) if a.weapons else set(); hard = a.weapons or a.props
+    still = {n for n in G.list('.lwo') if any(n.startswith(f) for f in a.props)} if a.props else set(STATIC) & set(G.f) if a.weapons else {n for n in G.list('.lwo') if re.search(REST, n)} if a.rest else set(); hard = a.weapons or a.props
     meshes, keys, jobs, twin = {}, {}, {}, {}
     for n in ([] if a.props else G.list('.md5mesh'))+sorted(still):
+        if a.rest and n in have: continue
         if n not in still and not re.search(models, n) or a.only and not any(o in n for o in a.only): continue
-        m = Still(G.read(n), bool(a.props)) if n in still else md5.Mesh(text=G.text(n)); plan = []
+        m = Still(G.read(n), bool(a.props or a.rest), air) if n in still else md5.Mesh(text=G.text(n)); plan = []
         for i, s in enumerate(m.surfs):
-            sh = norm(s['shader']); body = stock.get(sh, ''); local = bump_image(body); new = pbr.get(sh, ''); fine = bump_image(new); ok = len(s['tri']) >= (16 if hard else 100) and local and fine and not skip.search(sh) and not re.search(r'\b(twosided|translucent)\b', body, re.I) and local+'.tga' in G.f and os.path.exists(file(fine))
+            sh = norm(s['shader']); body = stock.get(sh, ''); local = bump_image(body); new = pbr.get(sh, ''); fine = bump_image(new); ok = len(s['tri']) >= (16 if hard or a.rest else 100) and local and fine and not skip.search(sh) and not re.search(r'\b(twosided|translucent)\b', body, re.I) and local+'.tga' in G.f and os.path.exists(file(fine))
+            if a.list: print('%-6s %5d %-60s %s' % ('new' if ok else 'keep', len(s['tri']), sh, n if ok else n+(' no maps' if not fine or not os.path.exists(file(fine)) else ' no normal map' if not local else '')))
             if not ok: plan.append(None); continue
             P, UV = m.skin(s), s['vert'][:, :2]; h = hashlib.sha1(local.encode()+np.round(P, 2).tobytes()+np.round(UV, 4).tobytes()+s['tri'].tobytes()).hexdigest()
             known = keys.setdefault(sh, []); known.append(h) if h not in known else None; k = known.index(h); twin[sh, k] = h; plan.append((h, sh+end+(str(k) if k else '')))
@@ -152,6 +163,7 @@ def main():
             if rest and 'others' not in j: Q = [m.skin(o) for o in rest]; at = np.cumsum([0]+[len(q) for q in Q]); j['others'] = np.concatenate(Q), np.concatenate([o['tri']+i for o, i in zip(rest, at)])
             assert j['joints'] == m.names or True
         if any(plan): meshes[n] = m, plan
+    if a.list: return
     # materials that skins put on these surfaces need twins too
     grow = True
     while grow:
@@ -167,7 +179,7 @@ def main():
     tag = {h: 'g%02d' % i for i, h in enumerate(jobs)}; work = a.out+'_files'; todo = []
     for h, j in jobs.items():
         fine = sorted({bump_image(pbr[s]) for s in j['use']}); j['fine'] = {f: 'd3r_models/%s/%s_%s' % (kind, f.split('/')[-1], tag[h]) for f in fine}
-        todo.append((h, j['P'], j['UV'], j['T'], j['W'], j['local'], j['un'], int(min(a.max, j['cap'], max(1500 if hard else 4000, 37*a.detail*len(j['T'])))), [(file(f), d) for f, d in j['fine'].items()], work, j.get('others'), hard and not any(SKIN_VIEW.search(x) for x in j['use'] if 'invis' not in x), bool(a.props)))
+        todo.append((h, j['P'], j['UV'], j['T'], j['W'], j['local'], j['un'], int(min(a.max, j['cap'], max(1500 if hard or a.rest else 4000, 37*a.detail*len(j['T'])))), [(file(f), d) for f, d in j['fine'].items()], work, j.get('others'), (hard or a.rest and not any(FLESH.search('/'+x) for x in j['use'])) and not any(SKIN_VIEW.search(x) for x in j['use'] if 'invis' not in x), bool(a.props)))
     print(len(meshes), 'models,', len(jobs), 'surfaces,', len(twin), 'materials', flush=True); made = {}; t0 = time.time()
     with ProcessPoolExecutor(a.jobs) as ex:
         for i, r in enumerate(ex.map(geometry, sorted(todo, key=lambda x: -x[7]))): made[r[0]] = r; print('%d/%d' % (i+1, len(todo)), ' '.join(sorted(jobs[r[0]]['use']))[:90], r[5], flush=True)
@@ -184,7 +196,7 @@ def main():
             new, note, changed = screens.gun(open(d, encoding='latin-1').read()); print(n, *note) if note else None
             if changed: open(d, 'w', encoding='latin-1', newline='\n').write(new)
         total[n] = sum(len(o[3]) for o in out)
-    text = '// High detail '+('weapons' if a.weapons else 'parts of the levels' if a.props else 'monsters and characters')+', written by tools/models/monster/rebuild.py\n\n'; images = set()
+    text = '// High detail '+('weapons' if a.weapons else 'parts of the levels' if a.props else 'cutscene bodies, guns and body parts' if a.rest else 'monsters and characters')+', written by tools/models/monster/rebuild.py\n\n'; images = set()
     for (sh, k), h in twin.items():
         b = pbr[sh]; f = bump_image(b); b = re.sub(r'(?im)^\s*(unsmoothedtangents|renderbump\b[^\n]*)\s*$', '', b); b = re.sub(re.escape(f)+r'(\.tga)?', lambda _: jobs[h]['fine'][f]+'.tga', b, flags=re.I)
         text += name(sh, h)+'\n{\n\tnoDisplacement\n'+re.sub(r'\n\s*\n+', '\n', b).strip('\n')+'\n}\n\n'; images |= {norm(x)[:-4] for x in re.findall(r'd3r/[\w/\\.\-]+\.tga', b)}
@@ -194,7 +206,7 @@ def main():
         for x, y in lst:
             for h in keys.get(x, []): add.append('\t%s\t%s' % (name(x, h), name(y, h) if h in keys.get(y, []) else y))
         if add: text += 'skin %s\n{\n%s\n%s\n}\n\n' % (s, skins[s].strip('\n').rstrip(), '\n'.join(add))
-    open(work+'/skins/00_d3r_%s.skin' % kind, 'w', newline='\n').write(text)
+    open(work+'/skins/00_d3r_%s.skin' % ('a_rest' if a.rest else kind), 'w', newline='\n').write(text)
     holes = detail.cut_out(open(work+'/materials/00_d3r_%s.mtr' % kind).read())
     for i in sorted(images):
         if os.path.exists(file(i)): im = Image.open(file(i)); im = im if i in holes and im.mode == 'RGBA' else im.convert('RGB'); im = im.resize((min(im.width, 2048), min(im.height, 2048)), Image.LANCZOS) if max(im.size) > 2048 else im; dds.write(os.path.join(work, dds.cache_name(i+'.tga')), im, dds.TD_SPECULAR if i.endswith('_orm') else dds.TD_BUMP if i.endswith('_n') else dds.TD_DIFFUSE)
