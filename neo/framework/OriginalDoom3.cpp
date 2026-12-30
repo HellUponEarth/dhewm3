@@ -102,6 +102,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_corpseTwitch", "0" },
 	{ "g_corpseScare", "0" },
 	{ "g_strideWarp", "0" },
+	{ "g_smoothAnims", "0" },
 	{ "g_ragdollTension", "0" },
 	{ "g_aiThinkRate", "0" },	// monsters decide in every tic. g_aiBatchSteering only spreads work over the cores
 	{ "g_flashlightLag", "0" },

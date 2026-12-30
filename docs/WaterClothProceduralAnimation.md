@@ -69,6 +69,19 @@ Joints are found by common names; `proc_spine_joint` / `proc_head_joint` in an e
 override them. It only applies to monsters (idAI), never to players, so multiplayer is not
 affected. Nothing is written to savegames.
 
+### Smooth animations (`neo/game_shared/PoseInertia.h`)
+
+`g_smoothAnims 1` (default) changes how the original animations are shown, not when they play: attacks, damage,
+footsteps and movement keep their timing. `0` is the original.
+
+- **From one animation into the next** (monsters and people that use `idAI`): scripts ask for blends of 0 to 4 frames, and
+  an interrupted blend jumped to another mix of poses. Now the body arrives in the new animation with the pose and the
+  speed it had, and the difference dies out in about a fifth of a second (`idPoseInertia`, called by
+  `idAnimator::SmoothPose`). Left alone: ragdolls, cutscenes, the position of the origin joint (monsters walk by it), and
+  jumps of more than 48 units. Not saved.
+- **Between key frames** (everything with an md5anim): the animations have 24 keys a second. `idMD5Anim::SmoothKeys` draws
+  a curve through them instead of straight lines. The poses at the keys don't change, and the curve never swings past one.
+
 ### Wounds (`neo/game/WoundReact.h`)
 
 | CVar | Default | Meaning |
