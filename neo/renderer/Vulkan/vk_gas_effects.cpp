@@ -543,6 +543,8 @@ static float Gas_BirthTime( const idParticleStage *stage ) {
 	return idMath::ClampFloat( 0.03f, 0.2f, stage->particleLife * 0.25f );
 }
 
+static const float GAS_MAX_RADIUS = 96.0f;	// of a puff
+
 /*
 ====================
 Gas_Puff
@@ -602,7 +604,7 @@ static void Gas_Puff( const idParticleStage *stage, const particleGen_t &g, cons
 	idRandom unused( 0 );
 	const float cell = VK_Gas_CellSize( level );
 	const float middle = Max( 0.5f, idMath::Fabs( stage->size.Eval( 0.5f, unused ) ) );
-	float radius = idMath::ClampFloat( cell * 1.5f, 96.0f, idMath::Fabs( stage->size.Eval( Min( at / life, 1.0f ), unused ) ) );
+	float radius = idMath::ClampFloat( cell * 1.5f, GAS_MAX_RADIUS, idMath::Fabs( stage->size.Eval( Min( at / life, 1.0f ), unused ) ) );
 
 	idVec4 color = stage->color;
 	if ( stage->entityColor ) {
@@ -633,9 +635,11 @@ static void Gas_Puff( const idParticleStage *stage, const particleGen_t &g, cons
 		// optical depth of the sprite: the pictures cover about half of what the color says
 		const float opacity = idMath::ClampFloat( 0.0f, 0.95f, ( additive ? bright : color.w ) * 0.5f );
 		// the original pictures carry a part of the smoke when they are drawn too
-		const float mass = -idMath::Log( 1.0f - opacity ) * idMath::PI * middle * middle * 0.6f * ( 1.0f - 0.5f * Gas_PictureShare( stage, type ) );
+		float mass = -idMath::Log( 1.0f - opacity ) * idMath::PI * middle * middle * 0.6f * ( 1.0f - 0.5f * Gas_PictureShare( stage, type ) );
+		// pictures larger than the largest puff overlap far beyond it: all of their smoke in it would be a wall instead of a veil
+		mass *= Min( 1.0f, GAS_MAX_RADIUS / middle );
 		// the sprites start small and grow; all of their smoke in the starting size would be a black lump at the nozzle
-		radius = Min( 96.0f, Max( radius, idMath::Pow( mass / ( 0.957f * 0.1f ), 1.0f / 3.0f ) ) );
+		radius = Min( GAS_MAX_RADIUS, Max( radius, idMath::Pow( mass / ( 0.957f * 0.1f ), 1.0f / 3.0f ) ) );
 		puff.place[3] = radius;
 		const float extinction = mass * share / ( 0.957f * radius * radius * radius );
 		const bool dark = idStr::FindText( stage->material->GetName(), "black", false ) >= 0;

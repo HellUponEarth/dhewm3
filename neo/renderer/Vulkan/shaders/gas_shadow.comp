@@ -26,6 +26,8 @@ layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
 layout( set = 0, binding = 384, r8 ) uniform writeonly image2D shadowOut;
 layout( push_constant ) uniform Parms { vec4 mins; vec4 maxs; } parms;	// world box of all smoke
 
+const float GAS_DARKEST = 0.35;	// most of a light that smoke takes away; thin smoke shades as before
+
 void main() {
 	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
 	ivec2 full = pixel * 2;
@@ -74,7 +76,8 @@ void main() {
 							}
 						}
 					}
-					result = 1.0 - ( 1.0 - exp( -depth ) ) * best / sum;
+					// light that thick smoke scatters still reaches the floor: under a long bank of dust it would be black
+					result = 1.0 - GAS_DARKEST * ( 1.0 - exp( -depth / GAS_DARKEST ) ) * best / sum;
 				}
 			}
 		}

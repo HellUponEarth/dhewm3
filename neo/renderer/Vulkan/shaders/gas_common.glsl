@@ -192,5 +192,6 @@ uint GasBitsAt( int level, ivec3 cell ) {
 	return slot == GAS_NONE ? 0u : GasCellBits( slot, cell & 7 );
 }
 
+const float GAS_LIGHT_UNSURE = 0.02;	// weight of a light sample that has no smoke
 const ivec3 GAS_AXIS[3] = ivec3[3]( ivec3( 1, 0, 0 ), ivec3( 0, 1, 0 ), ivec3( 0, 0, 1 ) );
 #endif

@@ -68,21 +68,22 @@ void main() {
 	}
 	level = b.coord.w;
 	ivec3 sample4 = ivec3( gl_LocalInvocationID );
-	// the first of the eight cells that isn't inside a wall stands for them
+	// the thickest of the eight cells that isn't inside a wall stands for them. An empty one can lie behind the wall, in the dark
 	ivec3 cell = sample4 * 2;
 	bool found = false;
 	float ext = 0.0;
 	for ( int i = 0; i < 8; i++ ) {
 		ivec3 c = sample4 * 2 + ivec3( i & 1, ( i >> 1 ) & 1, i >> 2 );
-		ext = max( ext, texelFetch( densityIn, GasBrick( b.slot ) * 8 + c, 0 ).a );
-		if ( !found && ( GasCellBits( b.slot, c ) & GAS_SOLID ) == 0u ) {
+		float e = texelFetch( densityIn, GasBrick( b.slot ) * 8 + c, 0 ).a;
+		if ( ( !found || e > ext ) && ( GasCellBits( b.slot, c ) & GAS_SOLID ) == 0u ) {
 			cell = c;
+			ext = e;
 			found = true;
 		}
 	}
 	ivec3 texel = GasBrick( b.slot ) * 4 + sample4;
 	if ( !found ) {
-		imageStore( lightOut, texel, vec4( gas.look.w ) );
+		imageStore( lightOut, texel, vec4( vec3( gas.look.w ), GAS_LIGHT_UNSURE ) );
 		return;
 	}
 	vec3 p = ( vec3( b.coord.xyz * 8 + cell ) + 0.5 ) * gas.cell[level];
@@ -124,5 +125,5 @@ void main() {
 		vec3 toEye = normalize( lc.viewOrigin.xyz - p );
 		total += 0.5 * ( SampleIrradianceVolumes( p, up, toEye ) + SampleIrradianceVolumes( p, -up, toEye ) ) * gc.gatherParams2.y;
 	}
-	imageStore( lightOut, texel, vec4( clamp( total, vec3( gas.look.w ), vec3( 16.0 ) ), 1.0 ) );
+	imageStore( lightOut, texel, vec4( clamp( total, vec3( gas.look.w ), vec3( 16.0 ) ), ext > 1e-5 ? 1.0 : GAS_LIGHT_UNSURE ) );
 }

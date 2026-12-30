@@ -24,7 +24,7 @@ void main() {
 	imageStore( mediumOut, t, vec4( 0.0 ) );
 	imageStore( pressure, t, vec4( 0.0 ) );
 	if ( all( lessThan( gl_LocalInvocationID, uvec3( 4 ) ) ) ) {
-		imageStore( lightOut, GasBrick( b.slot ) * 4 + ivec3( gl_LocalInvocationID ), vec4( gas.look.w ) );
+		imageStore( lightOut, GasBrick( b.slot ) * 4 + ivec3( gl_LocalInvocationID ), vec4( vec3( gas.look.w ), GAS_LIGHT_UNSURE ) );
 	}
 	if ( ( b.flags & GAS_BLOCK_DARK ) != 0u ) {
 		// 10x10x10 texels for a group of 512
