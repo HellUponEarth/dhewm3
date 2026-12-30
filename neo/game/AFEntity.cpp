@@ -1655,6 +1655,7 @@ idAFEntity_Vehicle::idAFEntity_Vehicle( void ) {
 	exitKey				= false;
 	eyesOffset.Zero();
 	runOverTime			= 0;
+	lastVelocity.Zero();
 	// End of Code Modification - Drivable Vehicles
 }
 
@@ -2028,6 +2029,7 @@ void idAFEntity_VehicleSimple::Think( void ) {
 		// run the physics
 		RunPhysics();
 		// Code Modification - Drivable Vehicles
+		HoldAgainstActors();
 		RunOver();
 		RaiseDust();
 		// End of Code Modification - Drivable Vehicles
