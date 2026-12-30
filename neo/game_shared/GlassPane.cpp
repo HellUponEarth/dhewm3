@@ -988,6 +988,7 @@ idGlassPane::Save
 ====================
 */
 void idGlassPane::Save( idSaveGame *savefile ) const {
+	idSaveBlock block( savefile );
 	savefile->WriteInt( random.GetSeed() );
 	savefile->WriteBool( standing );
 
@@ -1033,6 +1034,7 @@ idGlassPane::Restore
 ====================
 */
 void idGlassPane::Restore( idRestoreGame *savefile, idBrittleFracture *owner ) {
+	idRestoreBlock block( savefile );
 	int num;
 	const bool version2 = ( savefile->GetInternalSavegameVersion() == 2 );
 

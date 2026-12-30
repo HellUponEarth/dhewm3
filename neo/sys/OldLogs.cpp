@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -15,18 +17,18 @@
 
 namespace fs = std::filesystem;
 
-static const size_t	OLDLOGS_KEPT = 200;		// a playthrough in short sittings, at some hundred KB each
+static const int	OLDLOGS_KEPT = 200;		// a playthrough in short sittings, at some hundred KB each
 
 /*
 ====================
-IsOldLog
+IsOldFile
 
-	only files named by OldLogs_Keep are ever deleted, whatever else the player puts into the folder
+	only files named by OldFiles_Keep are ever deleted, whatever else the player puts into the folder
 ====================
 */
-static bool IsOldLog( const std::string &name ) {
-	static const char pattern[] = "0000-00-00_00-00-00.txt";
-	if ( name.size() != sizeof( pattern ) - 1 ) {
+static bool IsOldFile( const std::string &name, const char *extension ) {
+	const std::string pattern = std::string( "0000-00-00_00-00-00" ) + extension;
+	if ( name.size() != pattern.size() ) {
 		return false;
 	}
 	for ( size_t i = 0; i < name.size(); i++ ) {
@@ -39,25 +41,68 @@ static bool IsOldLog( const std::string &name ) {
 
 /*
 ====================
-DeleteOldest
+OldFiles_List
 ====================
 */
-static void DeleteOldest( const fs::path &logs ) {
+std::vector<std::string> OldFiles_List( const char *folder, const char *extension ) {
 	std::error_code error;
-	std::vector<fs::path> old;
-	for ( fs::directory_iterator it( logs, error ), end; !error && it != end; it.increment( error ) ) {
+	std::vector<std::string> old;
+	for ( fs::directory_iterator it( folder, error ), end; !error && it != end; it.increment( error ) ) {
 		// compared as UTF-8, because string() throws at names that the system's code page can't express
-		const auto name = it->path().filename().u8string();
-		if ( IsOldLog( std::string( name.begin(), name.end() ) ) ) {
-			old.push_back( it->path() );
+		const auto utf8 = it->path().filename().u8string();
+		const std::string name( utf8.begin(), utf8.end() );
+		if ( IsOldFile( name, extension ) ) {
+			old.push_back( name );
 		}
 	}
-	if ( error || old.size() <= OLDLOGS_KEPT ) {
-		return;
-	}
 	std::sort( old.begin(), old.end() );	// the names sort by time
-	for ( size_t i = 0; i < old.size() - OLDLOGS_KEPT; i++ ) {
-		fs::remove( old[i], error );
+	return old;
+}
+
+/*
+====================
+IsEqual
+====================
+*/
+static bool IsEqual( const fs::path &a, const fs::path &b ) {
+	std::ifstream fileA( a, std::ios::binary ), fileB( b, std::ios::binary );
+	return fileA && fileB && std::equal( std::istreambuf_iterator<char>( fileA ), std::istreambuf_iterator<char>(),
+			std::istreambuf_iterator<char>( fileB ), std::istreambuf_iterator<char>() );
+}
+
+/*
+====================
+OldFiles_Keep
+====================
+*/
+void OldFiles_Keep( const char *file, const char *folder, const char *extension, int numKept ) {
+	try {
+		struct stat info;
+		if ( stat( file, &info ) != 0 || info.st_size == 0 ) {
+			return;
+		}
+		const time_t written = info.st_mtime;
+		const struct tm *local = localtime( &written );
+		char name[64];
+		if ( !local || !strftime( name, sizeof( name ), "%Y-%m-%d_%H-%M-%S", local ) ) {
+			return;
+		}
+		const fs::path to( folder );
+		std::error_code error;
+		fs::create_directories( to, error );
+		const std::vector<std::string> before = OldFiles_List( folder, extension );
+		if ( !before.empty() && IsEqual( file, to / before.back() ) ) {
+			return;
+		}
+		// a copy, because the file is still needed under its usual name
+		fs::copy_file( file, to / ( std::string( name ) + extension ), fs::copy_options::skip_existing, error );
+
+		const std::vector<std::string> old = OldFiles_List( folder, extension );
+		for ( size_t i = 0; i + numKept < old.size(); i++ ) {
+			fs::remove( to / old[i], error );
+		}
+	} catch ( const std::exception & ) {
+		// a copy is not worth stopping the game for
 	}
 }
 
@@ -68,23 +113,8 @@ OldLogs_Keep
 */
 void OldLogs_Keep( const char *folder, const char *logName ) {
 	try {
-		const fs::path log = fs::path( folder ) / logName;
-		struct stat info;
-		if ( stat( log.string().c_str(), &info ) != 0 || info.st_size == 0 ) {
-			return;
-		}
-		const time_t written = info.st_mtime;
-		const struct tm *local = localtime( &written );
-		char name[64];
-		if ( !local || !strftime( name, sizeof( name ), "%Y-%m-%d_%H-%M-%S.txt", local ) ) {
-			return;
-		}
-		const fs::path logs = fs::path( folder ) / "logs";
-		std::error_code error;
-		fs::create_directories( logs, error );
-		// a copy, because crash reports and players look for the last log under its usual name
-		fs::copy_file( log, logs / name, fs::copy_options::skip_existing, error );
-		DeleteOldest( logs );
+		const fs::path path( folder );
+		OldFiles_Keep( ( path / logName ).string().c_str(), ( path / "logs" ).string().c_str(), ".txt", OLDLOGS_KEPT );
 	} catch ( const std::exception & ) {
 		// a log is not worth stopping the game for
 	}

@@ -743,6 +743,7 @@ void idEvent::Save( idSaveGame *savefile ) {
 		savefile->WriteString( event->eventdef->GetName() );
 		savefile->WriteString( event->typeinfo->classname );
 		savefile->WriteObject( event->object );
+		idSaveBlock block( savefile );	// Code Modification - Save Blocks
 		savefile->WriteInt( event->eventdef->GetArgSize() );
 		format = event->eventdef->GetArgFormat();
 		for ( i = 0, size = 0; i < event->eventdef->GetNumArgs(); ++i) {
@@ -804,6 +805,7 @@ void idEvent::Save( idSaveGame *savefile ) {
 		savefile->WriteString( event->eventdef->GetName() );
 		savefile->WriteString( event->typeinfo->classname );
 		savefile->WriteObject( event->object );
+		idSaveBlock block( savefile );	// Code Modification - Save Blocks
 		savefile->WriteInt( event->eventdef->GetArgSize() );
 		savefile->Write( event->data, event->eventdef->GetArgSize() );
 
@@ -826,6 +828,7 @@ void idEvent::Restore( idRestoreGame *savefile ) {
 	const char	*format;
 	idStr s;
 
+	const bool newerBuild = savefile->GetInternalSavegameVersion() >= SAVE_BLOCKS_VERSION;	// Code Modification - Save Blocks: what is unknown here is left out
 	savefile->ReadInt( num );
 
 	for ( i = 0; i < num; i++ ) {
@@ -842,21 +845,28 @@ void idEvent::Restore( idRestoreGame *savefile ) {
 		// read the event name
 		savefile->ReadString( name );
 		event->eventdef = idEventDef::FindEvent( name );
-		if ( !event->eventdef ) {
+		if ( !event->eventdef && !newerBuild ) {
 			savefile->Error( "idEvent::Restore: unknown event '%s'", name.c_str() );
 		}
 
 		// read the classtype
 		savefile->ReadString( name );
 		event->typeinfo = idClass::GetClass( name );
-		if ( !event->typeinfo ) {
+		if ( !event->typeinfo && !newerBuild ) {
 			savefile->Error( "idEvent::Restore: unknown class '%s' on event '%s'", name.c_str(), event->eventdef->GetName() );
 		}
 
 		savefile->ReadObject( event->object );
 
 		// read the args
+		idRestoreBlock block( savefile );	// Code Modification - Save Blocks
 		savefile->ReadInt( argsize );
+		// Code Modification - Save Blocks
+		if ( newerBuild && ( !event->eventdef || !event->typeinfo || !event->object || argsize != (int)event->eventdef->GetArgSize() ) ) {
+			event->Free();
+			continue;
+		}
+		// End of Code Modification - Save Blocks
 		if ( argsize != event->eventdef->GetArgSize() ) {
 			savefile->Error( "idEvent::Restore: arg size (%zd) doesn't match saved arg size(%d) on event '%s'", event->eventdef->GetArgSize(), argsize, event->eventdef->GetName() );
 		}
@@ -931,21 +941,28 @@ void idEvent::Restore( idRestoreGame *savefile ) {
 		// read the event name
 		savefile->ReadString( name );
 		event->eventdef = idEventDef::FindEvent( name );
-		if ( !event->eventdef ) {
+		if ( !event->eventdef && !newerBuild ) {
 			savefile->Error( "idEvent::Restore: unknown event '%s'", name.c_str() );
 		}
 
 		// read the classtype
 		savefile->ReadString( name );
 		event->typeinfo = idClass::GetClass( name );
-		if ( !event->typeinfo ) {
+		if ( !event->typeinfo && !newerBuild ) {
 			savefile->Error( "idEvent::Restore: unknown class '%s' on event '%s'", name.c_str(), event->eventdef->GetName() );
 		}
 
 		savefile->ReadObject( event->object );
 
 		// read the args
+		idRestoreBlock block( savefile );	// Code Modification - Save Blocks
 		savefile->ReadInt( argsize );
+		// Code Modification - Save Blocks
+		if ( newerBuild && ( !event->eventdef || !event->typeinfo || !event->object || argsize != (int)event->eventdef->GetArgSize() ) ) {
+			event->Free();
+			continue;
+		}
+		// End of Code Modification - Save Blocks
 		if ( argsize != event->eventdef->GetArgSize() ) {
 			savefile->Error( "idEvent::Restore: arg size (%zd) doesn't match saved arg size(%d) on event '%s'", event->eventdef->GetArgSize(), argsize, event->eventdef->GetName() );
 		}

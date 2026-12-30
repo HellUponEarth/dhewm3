@@ -46,6 +46,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Game.h"
 #include "framework/Launcher.h" // Code Modification - Game Launcher: Com_ModNeedsD3XP()
 #include "framework/OriginalDoom3.h" // Code Modification - Original Doom 3
+#include "framework/SafeFile.h" // Code Modification - Safe Files
 #include "sound/sound.h"
 #include "ui/UserInterface.h"
 
@@ -168,6 +169,8 @@ idSessionLocal::GetSaveGameList
 void idSessionLocal::GetSaveGameList( idStrList &fileList, idList<fileTIME_T> &fileTimes ) {
 	int i;
 	idFileList *files;
+
+	SafeFile_Finish();	// Code Modification - Safe Files: a new savegame may still be on its way
 
 	// NOTE: no fs_game_base for savegames
 	idStr game = cvarSystem->GetCVarString( "fs_game" );
@@ -415,6 +418,7 @@ bool idSessionLocal::HandleSaveGameMenuCommand( idCmdArgs &args, int &icmd ) {
 		int choice = guiActive->State().GetInt( "loadgame_sel_0" );
 		if ( choice >= 0 && choice < loadGameList.Num() ) {
 			fileSystem->RemoveFile( va("savegames/%s.save", loadGameList[choice].c_str()) );
+			fileSystem->RemoveFile( va("savegames/backup/%s.save", loadGameList[choice].c_str()) );	// Code Modification - Safe Files
 			fileSystem->RemoveFile( va("savegames/%s.tga", loadGameList[choice].c_str()) );
 			fileSystem->RemoveFile( va("savegames/%s.txt", loadGameList[choice].c_str()) );
 			SetSaveGameGuiVars( );

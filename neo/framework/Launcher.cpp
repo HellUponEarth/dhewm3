@@ -41,6 +41,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "framework/Licensee.h"
 #include "sys/sys_public.h"
 
+#include "framework/SafeFile.h"
 #include "framework/Launcher.h"
 #include "framework/GameProfile.h"
 #include "framework/OriginalDoom3.h"
@@ -949,38 +950,32 @@ static void SaveSettings( const launcherState_t &st ) {
 	if ( file.Length() == 0 ) {
 		return;
 	}
-	idStr dir = file;
-	dir.StripFilename();
-	Sys_Mkdir( dir.c_str() );
-	FILE *f = fopen( file.c_str(), "wb" );
-	if ( !f ) {
-		common->Warning( "Launcher: couldn't write %s", file.c_str() );
-		return;
-	}
-	fprintf( f, "// dhewm3 startup launcher settings, written by the launcher\n" );
-	fprintf( f, "showAtStartup %d\n", st.showAtStartup ? 1 : 0 );
-	fprintf( f, "editorClassic %d\n", st.editorClassic ? 1 : 0 );
-	fprintf( f, "originalDoom3 %d\n", st.originalDoom3 ? 1 : 0 );
+	idStr text = "// dhewm3 startup launcher settings, written by the launcher\n";
+	text += va( "showAtStartup %d\n", st.showAtStartup ? 1 : 0 );
+	text += va( "editorClassic %d\n", st.editorClassic ? 1 : 0 );
+	text += va( "originalDoom3 %d\n", st.originalDoom3 ? 1 : 0 );
 	if ( st.selectedGame >= 0 && st.selectedGame < st.games.Num() ) {
-		fprintf( f, "gameRoot %s\n", st.games[ st.selectedGame ].root.c_str() );
-		fprintf( f, "gameDir %s\n", st.games[ st.selectedGame ].gameDir.c_str() );
+		text += va( "gameRoot %s\n", st.games[ st.selectedGame ].root.c_str() );
+		text += va( "gameDir %s\n", st.games[ st.selectedGame ].gameDir.c_str() );
 	}
 	for ( int i = 0; i < st.mods.Num(); i++ ) {
 		if ( st.mods[i].enabled ) {
-			fprintf( f, "mod %s\n", st.mods[i].path.c_str() );
+			text += va( "mod %s\n", st.mods[i].path.c_str() );
 		}
 	}
 	for ( int i = 0; i < st.searchPaths.Num(); i++ ) {
-		fprintf( f, "searchPath %s\n", st.searchPaths[i].c_str() );
+		text += va( "searchPath %s\n", st.searchPaths[i].c_str() );
 	}
-	fprintf( f, "gfxApply %d\n", st.gfxApply ? 1 : 0 );
+	text += va( "gfxApply %d\n", st.gfxApply ? 1 : 0 );
 	for ( int i = 0; i < GFX_COUNT; i++ ) {
 		if ( !st.fsrChosen && ( i == GFX_FSR || i == GFX_FSRSHARPNESS ) ) {
 			continue;
 		}
-		fprintf( f, "gfx %s %d %g\n", gfxDefs[i].key, st.gfx[i].on ? 1 : 0, st.gfx[i].value );
+		text += va( "gfx %s %d %g\n", gfxDefs[i].key, st.gfx[i].on ? 1 : 0, st.gfx[i].value );
 	}
-	fclose( f );
+	if ( !SafeFile_Replace( file, text ) ) {
+		common->Warning( "Launcher: couldn't write %s", file.c_str() );
+	}
 }
 
 /*

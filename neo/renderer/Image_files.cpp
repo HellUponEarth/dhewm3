@@ -44,6 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/platform.h"
 
+#include "framework/SafeFile.h"	// Code Modification - Safe Files
 #include "renderer/tr_local.h"
 
 #include "renderer/Image.h"
@@ -61,7 +62,7 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, bool ma
 R_WriteTGA
 ================
 */
-void R_WriteTGA( const char *filename, const byte *data, int width, int height, bool flipVertical ) {
+void R_WriteTGA( const char *filename, const byte *data, int width, int height, bool flipVertical, bool inBackground ) {
 	byte	*buffer;
 	int		i;
 	int		bufferSize = width*height*4 + 18;
@@ -87,7 +88,15 @@ void R_WriteTGA( const char *filename, const byte *data, int width, int height, 
 		buffer[i+3] = data[i-imgStart+3];		// alpha
 	}
 
-	fileSystem->WriteFile( filename, buffer, bufferSize );
+	// Code Modification - Safe Files: a slow drive doesn't hold up the game
+	if ( inBackground ) {
+		idFile *file = SafeFile_OpenWrite( filename, SAFEFILE_PLAIN );
+		file->Write( buffer, bufferSize );
+		fileSystem->CloseFile( file );
+	} else {
+		fileSystem->WriteFile( filename, buffer, bufferSize );
+	}
+	// End of Code Modification - Safe Files
 
 	Mem_Free (buffer);
 }

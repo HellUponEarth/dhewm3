@@ -61,6 +61,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/KeyInput.h"
 #include "framework/EventLoop.h"
 #include "framework/JobSystem.h" // Code Modification - Job System
+#include "framework/SafeFile.h"	// Code Modification - Safe Files
+#include "framework/SettingsBackup.h"	// Code Modification - Safe Files
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/EngineCore.h" // Code Modification - Engine Core
 #include "framework/Launcher.h" // Code Modification - Game Launcher
@@ -1248,11 +1250,7 @@ void idCommonLocal::WriteConfigToFile( const char *filename ) {
 	idBase64 out;
 #endif
 
-	f = fileSystem->OpenFileWrite( filename, "fs_configpath" );
-	if ( !f ) {
-		Printf ("Couldn't write %s.\n", filename );
-		return;
-	}
+	f = SafeFile_OpenWrite( filename, SAFEFILE_SETTINGS, "fs_configpath" );	// Code Modification - Safe Files
 
 #ifdef ID_WRITE_VERSION
 	assert( config_compressor );
@@ -2189,6 +2187,7 @@ void idCommonLocal::InitCommands( void ) {
 	cmdSystem->AddCommand( "quit", Com_Quit_f, CMD_FL_SYSTEM, "quits the game" );
 	cmdSystem->AddCommand( "exit", Com_Quit_f, CMD_FL_SYSTEM, "exits the game" );
 	cmdSystem->AddCommand( "writeConfig", Com_WriteConfig_f, CMD_FL_SYSTEM, "writes a config file" );
+	cmdSystem->AddCommand( "restoreSettings", SettingsBackup_Restore_f, CMD_FL_SYSTEM, "lists the backups of the settings, or loads one of them" );	// Code Modification - Safe Files
 	cmdSystem->AddCommand( "reloadEngine", Com_ReloadEngine_f, CMD_FL_SYSTEM, "reloads the engine down to including the file system" );
 	cmdSystem->AddCommand( "setMachineSpec", Com_SetMachineSpec_f, CMD_FL_SYSTEM, "detects system capabilities and sets com_machineSpec to appropriate value" );
 	cmdSystem->AddCommand( "execMachineSpec", Com_ExecMachineSpec_f, CMD_FL_SYSTEM, "execs the appropriate config files and sets cvars based on com_machineSpec" );
@@ -2299,6 +2298,7 @@ void idCommonLocal::Frame( void ) {
 
 		// write config file if anything changed
 		WriteConfiguration();
+		SafeFile_Frame();	// Code Modification - Safe Files
 
 		// Code Modification - Job System: Apply com_jobs / com_jobThreads changes between frames,
 		// when no job list can be running, and roll the per-frame statistics.
@@ -3212,9 +3212,11 @@ void idCommonLocal::InitGame( void ) {
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec editor.cfg\n" );
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec default.cfg\n" );
 
+	const idStr settings = SettingsBackup_FileToLoad();	// Code Modification - Safe Files
+
 	// skip the config file if "safe" is on the command line
 	if ( !SafeMode() ) {
-		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec " CONFIG_FILE "\n" );
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "exec \"%s\"\n", settings.c_str() ) );	// Code Modification - Safe Files
 	}
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec autoexec.cfg\n" );
 
@@ -3261,6 +3263,12 @@ void idCommonLocal::InitGame( void ) {
 		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
 	}
 	// End of Code Modification - Gore Levels
+
+	// Code Modification - Safe Files: write what came from a backup
+	if ( settings != CONFIG_FILE ) {
+		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
+	}
+	// End of Code Modification - Safe Files
 
 	// init the user command input code
 	usercmdGen->Init();
