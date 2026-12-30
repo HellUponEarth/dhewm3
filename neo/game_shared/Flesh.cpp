@@ -56,7 +56,7 @@ static const float	SPLAT_SPEED = 90.0f;		// units/s that the level has to take o
 static const int	MAX_SPLATS = 2;				// per piece: the landing, and where it slaps down after that
 static const int	STRAND_SHRINK = 250;		// ms
 static const int	LOOSE_TIME = 7000;			// ms until loose flesh falls off by its own weight
-static const float	SETTLED_MOVE = 1.0f;		// units: flesh whose middle stays within this for SETTLED_TIME lies there
+static const float	SETTLED_MOVE = 4.0f;		// units: flesh whose middle stays within this for SETTLED_TIME lies there, even if it creeps
 static const int	SETTLED_TIME = 1200;		// ms
 static const int	SWING_TIME = 5000;			// ms that dangling flesh swings at most after what it hangs on has moved
 
