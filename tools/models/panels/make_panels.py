@@ -368,6 +368,24 @@ def z_bigplate(v, P, c): return rusted(P, c, 128, 128, (64, 50, 40), -.6)
 def z_grill(v, P, c): return rusted(P, c, 32, 32, (104, 62, 34) if v else (56, 54, 48), -.25 if v else -.8)
 def z_bargrate(v, P, c): return rusted(P, c, 64, 64, (66, 40, 28), -.35)
 def z_rustslots(v, P, c): return rusted(P, c, 64, 64, {'4': (112, 60, 38), '3': (52, 40, 26), '2': (62, 66, 50)}[v], -.3)
+def z_hexplates(v, P, c): return rusted(P, c, 64, 64, (62, 40, 34), -.25)
+def z_clampgrate(v, P, c): return rusted(P, c, 64, 64, (108, 62, 24), -.15)
+def z_ribmat(v, P, c): o = full(c, P); o[(P[:, 0] < -.26)] *= .8; return o
+def z_discfloor(v, P, c):   # greener plates between grey bands
+    o = full(c, P)
+    if not v: d = (64-P[:, 2])*464/64; b = ((d > 50) & (d < 176)) | ((d > 283) & (d < 410)); o[b] = lin(96, 104, 104)
+    return o if not v else rusted(P, o, 64, 64, (76, 54, 42), -.5)
+def z_slotfloor(v, P, c): return rusted(P, c, 64, 64, (58, 48, 42), -.9)
+def holes(P):   # 0 to 1, the fine holes of ghofloor1c in ten fields
+    x, d = P[:, 1]*7.25, (64-P[:, 2])*7.25; k = np.floor(d/8.2); a = (x/8.2+.5*(k % 2)) % 1-.5; b = d/8.2 % 1-.5
+    f = np.zeros(len(P), bool)
+    for x0, x1 in ((40, 106), (120, 186), (200, 264), (280, 346), (360, 426)): f |= (x > x0) & (x < x1) & (((d > 41) & (d < 189)) | ((d > 271) & (d < 419)))
+    return ss(.34, .24, np.hypot(a, b))*f*(P[:, 0] > -.1)
+def z_holeplate(v, P, c): return np.asarray(c)*(1-.8*holes(P)[:, None])
+def ovals(P):   # 0 to 1, the dimples of cavfloorflat1, small because so many
+    y, d = P[:, 1], 64-P[:, 2]; k = np.floor(d/3.6); a = (y/4.2+.5*(k % 2)) % 1-.5; b = d/3.6 % 1-.5; m = np.abs(y-64)
+    return ss(.38, .27, np.hypot(a, b*1.15))*(m > 5)*(m < 57)*(np.abs(d-32) < 25)*(P[:, 0] > -.1)
+def z_hingeplate(v, P, c): return rusted(P, c, 128, 64, (96, 58, 44) if not v else (104, 72, 38), -.75)*(1-.55*ovals(P)[:, None])
 def z_studlid(v, P, c): return rusted(P, c, 32, 64, (70, 44, 32), -.35)
 def z_treadplate2(v, P, c): o = rusted(P, c, 64, 64, (58, 54, 44), -.7); b = P[:, 0] > .05; o[b] = np.clip(np.asarray(c)*1.35, 0, .5); return o
 def z_haz(v, P, c):   # Marine Command's long wall in yellow or blue: a coloured top with or without stripes, a pale plate, two dark bands
@@ -698,6 +716,18 @@ PANELS = {
     'ceilinglid': dict(make=('base24', 'ceilinglid'), bare=.25, stain=.3, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'ghoceiling1a'], (40, 45, 49), (74, 74, 76))}, rusty=.4),
     'ceilinglid2': dict(make=('base24', 'ceilinglid2'), bare=.25, stain=.3, accent=(62, 64, 66), size=(128, 64), res=1024, cuts=grid(128, 64, 64), looks={'': ([BF+'ghoceiling2a'], (42, 47, 52), (74, 74, 77))}, rusty=.4),
     'rodtrim': dict(make=('base24', 'rodtrim'), bare=.3, stain=.35, size=(16, 64), res=1024, cuts=[(2, 32)], looks={'': ([BF+'insettrim'], (58, 68, 65), (124, 122, 114))}, rusty=.8),
+    # floors and ceilings, second part
+    'hexplates': dict(make=('base26', 'hexplates'), floor=True, zones=z_hexplates, bare=.25, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': (['textures/recyc_floor/recycfloor1_1_fin'], (92, 57, 35), (84, 58, 42))}, rusty=1.6),
+    'clampgrate': dict(make=('base26', 'clampgrate'), floor=True, zones=z_clampgrate, bare=.25, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': (['textures/recyc_floor/a_sen_techgrate_02_fin'], (98, 80, 42), (84, 72, 48))}, rusty=1.4),
+    'ribmat': dict(make=('base26', 'ribmat'), floor=True, zones=z_ribmat, bare=.05, stain=.3, accent=(66, 66, 67), size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'stefloormat1'], (44, 44, 44), (92, 92, 92))}, rusty=.2),
+    'discfloor': dict(make=('base26', 'discfloor'), floor=True, zones=z_discfloor, edges=.5, bare=.15, stain=.3, accent=(168, 92, 40), size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sofloor3'], (84, 88, 96), (84, 88, 92))}, rusty=.4),
+    'studtile': dict(make=('base26', 'studtile'), floor=True, bare=.2, stain=.18, size=(32, 32), res=1024, looks={'': ([BF+'squaretile'], (122, 119, 115), (104, 103, 100))}, rusty=.5),
+    'eventile': dict(make=('base26', 'eventile'), floor=True, bare=.12, stain=.18, size=(32, 32), res=1024, looks={'': ([BF+'ghotile1'], (100, 100, 101), (100, 100, 101))}, rusty=.3),
+    'slotfloor': dict(make=('base26', 'slotfloor'), floor=True, zones=z_slotfloor, bare=.3, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflgrate3'], (50, 48, 46), (62, 60, 57))}, rusty=.9),
+    'lockplate': dict(make=('base26', 'lockplate'), floor=True, bare=.3, stain=.45, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflpanel4'], (60, 59, 58), (66, 65, 63))}, rusty=.7),
+    'holeplate': dict(make=('base26', 'holeplate'), floor=True, zones=z_holeplate, relief=lambda P: -.12*holes(P), bare=.12, stain=.18, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'ghofloor1c'], (144, 144, 146), (120, 120, 122))}, rusty=.3),
+    'trayplate': dict(make=('base26', 'trayplate'), floor=True, bare=.3, stain=.4, size=(64, 32), res=1024, cuts=[(1, 32)], looks={'': ([BF+'reactorwalk1a'], (42, 42, 38), (62, 62, 57))}, rusty=.8),
+    'hingeplate': dict(make=('base26', 'hingeplate'), floor=True, zones=z_hingeplate, relief=lambda P: -.2*ovals(P), bare=.2, size=(128, 64), res=1024, cuts=grid(128, 64, 64), looks={'': (['textures/caves/cavfloorflat1'], (66, 60, 57), (112, 60, 42)), '_y': (['textures/caves/cavfloorflat1yel'], (150, 112, 44), (104, 62, 48))}, rusty=1.3),
     'floorgrate': dict(make=('base23', 'floorgrate'), zones=z_floorgrate, bare=.35, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflgrate2'], (78, 74, 69), (88, 80, 72)), 'a': ([BF+'sflgrate2a'], (92, 94, 96), (92, 94, 96)), 'cav': ([BF+'sflgrate1cav'], (92, 74, 62), (88, 74, 62)), 'r': ([BF+'a_sflgrate2_01_fin'], (80, 66, 60), (80, 62, 54))}, rusty=1.5),
     'floorslots': dict(make=('base23', 'floorslots'), zones=z_floorslots, bare=.4, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sfloor'], (74, 74, 72), (92, 93, 92))}, rusty=1),
     'deckplates': dict(make=('base23', 'deckplates'), zones=z_deck, bare=.25, stain=.25, accent=(40, 40, 42), size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BF+'sofloor1'], (84, 88, 94), (84, 88, 92))}, rusty=.4),
@@ -755,7 +785,7 @@ for n, pictures in dict(cbrick2={'': [HE+'cbrick2']}, bricks1a={'': [HE+'bricks1
 props.PROPS.clear()
 for n, p in PANELS.items():
     p.setdefault('size', (64, 128)); w, h = p['size']; L = p['looks']
-    props.PROPS[n] = dict(path='models/mapobjects/d3r/%s.lwo' % n, make=p.get('make', ('walls', n)), size=p.get('res', 2048), rusty=p['rusty'], solid=[((-1, 1, 1), (0, 2, 2))], cuts=p.get('cuts', [(2, h*.25), (2, h*.5), (2, h*.75)]), old=None, zones=p.get('zones'), look=dict(stain=p.get('stain', .4), **{k: p[k] for k in ('bare', 'accent', 'relief', 'impacts') if k in p}) if 'bare' in p else None, tile=tuple(map(int, p['size'])) if p.get('make', ' ')[0] == 'base' else None,
+    props.PROPS[n] = dict(path='models/mapobjects/d3r/%s.lwo' % n, make=p.get('make', ('walls', n)), size=p.get('res', 2048), rusty=p['rusty'], solid=[((-1, 1, 1), (0, 2, 2))], cuts=p.get('cuts', [(2, h*.25), (2, h*.5), (2, h*.75)]), old=None, zones=p.get('zones'), look=dict(stain=p.get('stain', .4), **{k: p[k] for k in ('bare', 'accent', 'relief', 'impacts', 'floor', 'edges') if k in p}) if 'bare' in p else None, tile=tuple(map(int, p['size'])) if p.get('make', ' ')[0] == 'base' else None,
         skins={v: 'skins/d3r/'+n+v if v else None for v in L}, paint={v: l[1] for v, l in L.items()}, frame={v: l[2] for v, l in L.items()}, decals=p.get('decals', []), sharp=65, **{k: p[k] for k in ('lamp', 'glow', 'normals') if k in p})
 
 def decls():
