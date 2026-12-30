@@ -2368,10 +2368,8 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 		else if ( !token.Icmp( "pbrMap" ) ) {
 			str = R_ParsePastImageProgram( src );
 			pbrImageName = str;
-			// with r_pbr off nothing is loaded, so the original path uses no extra memory
-			if ( r_pbr.GetBool() ) {
-				GetPBRImage();
-			}
+			// the renderer uses it with r_pbr off as well: without this it is read from the drive in the frame that first shows it
+			GetPBRImage();
 			continue;
 		}
 		else if ( !token.Icmp( "pbrParms" ) ) {
@@ -2453,8 +2451,8 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		else if ( !token.Icmp( "subsurfaceMap" ) ) {
-			// the image is only loaded when the mask pass first needs it (r_sss 1)
 			subsurfaceImageName = R_ParsePastImageProgram( src );
+			GetSubsurfaceImage();	// as with pbrMap
 			if ( subsurfaceStrength < 0.0f ) {
 				subsurfaceStrength = 1.0f;
 			}

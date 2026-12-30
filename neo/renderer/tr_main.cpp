@@ -1180,6 +1180,7 @@ void R_RenderView( viewDef_t *parms ) {
 	// Code Modification - Glass Reflections: what windows in this view mirror from outside of it
 	static_cast<idRenderWorldLocal *>( parms->renderWorld )->AddGlassReflections();
 	// End of Code Modification - Glass Reflections
+	static_cast<idRenderWorldLocal *>( parms->renderWorld )->AddMeshesAhead();	// Code Modification - Meshes Ahead
 	watch.Step( VIEWSTEP_GLASS );	// Code Modification - Slow Frame Log
 
 	// sort all the ambient surfaces for translucency ordering

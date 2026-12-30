@@ -662,6 +662,7 @@ set(src_renderer
 	renderer/Model_liquid.cpp
 	renderer/LiquidRipples.cpp
 	renderer/GlassReflections.cpp	# Code Modification - Glass Reflections
+	renderer/MeshesAhead.cpp	# Code Modification - Meshes Ahead
 	renderer/Model_lwo.cpp
 	renderer/Model_ma.cpp
 	renderer/Model_md3.cpp
@@ -1108,6 +1109,7 @@ set(src_game_shared
 	game_shared/Organs.cpp
 	game_shared/physics/JoltRagdoll.cpp
 	game_shared/physics/JoltWorld.cpp
+	game_shared/PrecacheSpawns.cpp
 	game_shared/ProcAnim.cpp
 	game_shared/RemasterExplore.cpp
 	game_shared/RemasterHud.cpp

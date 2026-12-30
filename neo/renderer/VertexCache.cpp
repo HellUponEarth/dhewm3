@@ -239,6 +239,7 @@ void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer ) {
 	// load time lots of things may be created, but they aren't
 	// referenced by the GPU yet, and can be purged if needed.
 	block->frameUsed = currentFrame - NUM_VERTEX_FRAMES;
+	block->used = false;	// Code Modification - Meshes Ahead
 
 	// copy the data
 	block->virtMem = Mem_Alloc( size );
@@ -263,6 +264,12 @@ void idVertexCache::Touch( vertCache_t *block ) {
 	}
 
 	block->frameUsed = currentFrame;
+	// Code Modification - Meshes Ahead
+	if ( !block->used ) {
+		block->used = true;
+		newBytesThisFrame += block->size;
+	}
+	// End of Code Modification - Meshes Ahead
 
 	// move to the head of the LRU list
 	block->next->prev = block->prev;
@@ -401,6 +408,7 @@ void idVertexCache::EndFrame() {
 	listNum = currentFrame % NUM_VERTEX_FRAMES;
 	staticAllocThisFrame = 0;
 	staticCountThisFrame = 0;
+	newBytesThisFrame = 0;	// Code Modification - Meshes Ahead
 	dynamicAllocThisFrame = 0;
 	dynamicCountThisFrame = 0;
 	tempOverflow = false;

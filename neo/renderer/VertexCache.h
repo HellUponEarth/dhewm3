@@ -62,6 +62,7 @@ typedef struct vertCache_s {
 	// pool (renderer/Vulkan/vk_scene.cpp), -1 = not copied there. Released when the block is freed.
 	int				vkSceneGeometry;
 	// End of Code Modification - Vulkan Renderer
+	bool			used;				// Code Modification - Meshes Ahead: a view has had it, so the graphics card has a copy; front end only
 	int				allocFrame;			// Code Modification - Animated Geometry: tr.frameCount when a static block was allocated
 } vertCache_t;
 
@@ -92,6 +93,9 @@ public:
 	// out from under the GPU
 	void			Touch( vertCache_t *buffer );
 
+	// Code Modification - Meshes Ahead: size of the blocks touched for the first time in this frame
+	int				NewBytes( void ) const { return newBytesThisFrame; }
+
 	// this block won't have to zero a buffer pointer when it is purged,
 	// but it must still wait for the frames to pass, in case the GPU
 	// is still referencing it
@@ -116,6 +120,7 @@ private:
 
 	int				staticAllocThisFrame;	// debug counter
 	int				staticCountThisFrame;
+	int				newBytesThisFrame;		// Code Modification - Meshes Ahead
 	int				dynamicAllocThisFrame;
 	int				dynamicCountThisFrame;
 

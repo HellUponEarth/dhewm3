@@ -100,8 +100,20 @@ typedef struct {
 #include "renderer/WallHoles.h"	// Code Modification - Wall Holes
 #include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
 
+// Code Modification - Meshes Ahead: how far the search for meshes to copy has come (MeshesAhead.cpp)
+typedef struct {
+	bool			started;		// the player has seen the level
+	int				fromArea;		// the areas around this one, the nearest first
+	idList<int>		areas;
+	int				next;			// index into areas
+	int				doneFrame;		// when all of them had been looked through
+} meshesAhead_t;
+// End of Code Modification - Meshes Ahead
+
 class idRenderWorldLocal : public idRenderWorld {
 public:
+	meshesAhead_t			meshesAhead;	// Code Modification - Meshes Ahead
+
 							idRenderWorldLocal();
 	virtual					~idRenderWorldLocal();
 
@@ -277,6 +289,8 @@ public:
 	void					BuildConnectedAreas( void );
 	void					FindViewLightsAndEntities( void );
 	void					AddGlassReflections( void );	// Code Modification - Glass Reflections
+	void					AddMeshesAhead( void );		// Code Modification - Meshes Ahead
+	void					ClearMeshesAhead( void );	// Code Modification - Meshes Ahead
 
 	int						NumPortals( void ) const;
 	qhandle_t				FindPortal( const idBounds &b ) const;
