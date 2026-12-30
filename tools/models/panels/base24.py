@@ -7,7 +7,7 @@ from base6 import rivets
 from base13 import pp
 
 from base22 import again
-from base23 import bumps
+from base23 import bumps, slot
 from walls import scale
 from kit import MATS, link
 
@@ -48,15 +48,15 @@ def concretevent():
         for k in range(16): hole(b, R((10+20*k-4)*q, y0*q, (10+20*k+4)*q, y1*q), 1.6, 'dark')
     grv(b, -20, 157*q, 540, 161*q, .3); return done('concretevent', [b], 32, 32)
 
-# ---- plain square tile (ghotile3, stetile3)
+# ---- plain square tile (ghotile3, stetile3); shallow, because it also covers shelves of two units, whose other side is seen
 def plaintile():
-    scale(8, 64); return done('plaintile', [ground(64, 64, .6), pp(-3, box(5, 5, 507, 507, 4), 0, 'paint', .15, .26)], 64, 64)
+    scale(8, 64); return done('plaintile', [ground(64, 64, .6), pp(-1.2, box(1.5, 1.5, 510.5, 510.5, 2), 0, 'paint', .05, .12)], 64, 64)
 
 # ---- iron grates with staggered slots (sflgrate5, sflgrate4)
 def brickgrate(name, rows, h):
     scale(10, h); b = body(64, h)
     for k in range(rows):
-        for x0, x1 in ((38, 76), (113, 227), (263, 377), (413, 527), (563, 602)) if k % 2 == 0 else ((38, 152), (188, 302), (338, 452), (488, 602)): hole(b, R(x0, 40*k+33, x1, 40*k+47), 2.4, 'dark')
+        for x0, x1 in ((38, 76), (113, 227), (263, 377), (413, 527), (563, 602)) if k % 2 == 0 else ((38, 152), (188, 302), (338, 452), (488, 602)): slot(b, x0, 40*k+33, x1, 40*k+47, 2.4)
     m = h*5; w = m*.42
     for x0, x1 in ((-20, 10), (630, 660)): hole(b, R(x0, m-w, x1, m+w), .5, 'dark')
     for r in (R(-20, -20, 660, 5), R(-20, h*10-5, 660, h*10+20)): cut(b, plate('g', r, -.35, 1, 'paint'))
@@ -75,11 +75,11 @@ def bargrate():
     P += [slab(R(15*q, y*q, 305*q, (y+9)*q), -2.6, -.5, 'paint', 0, 0) for y in (17, 32, 279, 294)]; return done('bargrate', P, 64, 64)
 # ---- plate of blunt studs (sflpanel4b)
 def studplate():
-    scale(8, 64); return done('studplate', [ground(64, 64, 1.0)]+clipped()+[slab(R(26, 26, 486, 486), -3, -.62, 'paint', 0, 0), pyramids(16, 3.9, 56.2/16, -.6, .1)], 64, 64)
+    scale(8, 64); return done('studplate', [ground(64, 64, 1.0)]+clipped()+[slab(R(26, 26, 486, 486), -3, -1.0, 'paint', 0, 0), pyramids(16, 3.9, 56.2/16, -.98, .12)], 64, 64)
 
 # ---- cast plate with raised studs at both ends (a_skpanel5)
 def studlid():
-    scale(5, 64); P = [ground(32, 64, 1.4, 'frame'), slab(R(4, 4, 156, 316, 9), -3, -.35, 'frame', .35, .22)]; b = plate('lid', R(17, 18, 143, 302, 7), -3, 0, 'paint', .3); cut(b, plate('h', R(24, 27, 136, 293, 5), -.4, 1, 'paint', -.2)); P.append(bevel(b, .2, 1, 24))
+    scale(5, 64); rim = slab(R(4, 4, 156, 316, 9), -3, -.35, 'frame', .35, .22); cut(rim, plate('g', R(23, 25, 137, 295), -2.7, 1, 'frame')); P = [ground(32, 64, 1.4, 'frame'), rim]; b = plate('lid', R(17, 18, 143, 302, 7), -3, 0, 'paint', .3); cut(b, plate('h', R(24, 27, 136, 293, 5), -.4, 1, 'paint', -.2)); P.append(bevel(b, .2, 1, 24))
     at = [(x, y) for y, xs in ((38, (40, 80, 120)), (58, (60, 100)), (78, (40, 80, 120)), (97, (60, 100))) for x in xs]; at += [(x, 320-y) for x, y in at]
     P += [cyl('stud', (-.42, *p2(*p)), X, 1.05, .4, 9, 'paint', .75) for p in at]; P += [slab(R(x0, y0, x1, y1, 2), -2, -.05, 'frame', .15, .16) for x0, x1 in ((-6, 9), (151, 166)) for y0, y1 in ((92, 118), (150, 170), (200, 226))]
     return done('studlid', P+[slab(R(a, y, a+34, y+5), -1, -.2, 'frame', .06, .08) for a in (22, 104) for y in (9, 306)], 32, 64)

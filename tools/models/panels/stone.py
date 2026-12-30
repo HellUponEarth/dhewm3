@@ -75,7 +75,22 @@ def skeleton(Y, Z, y, z):
     for a, b, q in ((14.6, 4.2, 1.25), (18.3, 4.6, 1.15), (16.7, 2.0, .6)): H = H-.95*ss(q, q*.55, np.hypot(u-a, v-b))
     return H
 
-def carve(size, res, seed, rows, columns, shift, rough, chips, joint, crag=0.0, stud=0.0, body=None, flags=False, plan=None):
+def veins(S, size, n, seed):
+    """n cracks that wander, fork and run out, 0-1; the picture still tiles"""
+    from PIL import Image, ImageDraw
+    k = 2; h, w = S; s = k*w/size[0]; im = Image.new('L', (w*k, h*k)); g = ImageDraw.Draw(im); rng = np.random.default_rng(seed+7)
+    def run(x, y, a, left, wide):
+        lean = 0
+        while left > 0:
+            step = rng.uniform(.5, 1.8); lean = lean*.7+rng.normal(0, .28); b = a+lean+rng.normal(0, .35); q = (x+step*np.cos(b), y+step*np.sin(b)); t = max(1, round(wide*s*min(1, left/14)*rng.uniform(.6, 1.2)))
+            for i in (-w*k, 0, w*k):
+                for j in (-h*k, 0, h*k): g.line((x*s+i, y*s+j, q[0]*s+i, q[1]*s+j), fill=255, width=t)
+            x, y = q; left -= step
+            if left > 8 and rng.random() < .045: run(x, y, a+rng.choice((-1, 1))*rng.uniform(.5, 1.1), left*rng.uniform(.3, .7), wide*.7)
+    for _ in range(n): run(rng.uniform(0, size[0]), rng.uniform(0, size[1]), rng.uniform(0, 6.28), rng.uniform(22, 58), rng.uniform(.16, .3))
+    return gaussian_filter(np.asarray(im.resize((w, h), Image.BOX), 'f4')/255, .5, mode='wrap')
+
+def carve(size, res, seed, rows, columns, shift, rough, chips, joint, crag=0.0, stud=0.0, body=None, flags=False, plan=None, cracks=0, pits=0.0):
     """height map in game units, 0 = the wall's surface; and the maps the colours need"""
     Y, Z = grid(size, res); S = Y.shape; w, h = size; N = lambda cell, k, o=4, g=.5: noise(size, S, cell, seed*100+k, o, g)
     wob = (N(9, 1)-.5)*1.5*rough; warp = lambda a, k: (N(14, k)-.5)*rough*1.2
@@ -89,6 +104,8 @@ def carve(size, res, seed, rows, columns, shift, rough, chips, joint, crag=0.0, 
     relief = (mid-.5)*.8+(fine-.5)*.34; pores = ss(.70, .82, N(.9, 7, 3))*.05
     # hairline cracks: where two soft fields are equal
     line = np.abs(N(30, 8, 5)-.5); crack = ss(.012, .0, line)*ss(.52, .66, N(26, 9, 2))*(pick(0, 1) > .45)   # not every block has them, and they end at its joints
+    if cracks: crack = veins(S, size, cracks, seed)
+    if pits: pores = pores+pits*ss(.60, .74, N(2.2, 17, 3))*ss(.42, .6, N(17, 18, 3))
     if crag:   # weathered faces: hollows and ridges at three sizes, with sharp crests
         ridge = lambda cell, k: 1-2*np.abs(N(cell, k, 4, .55)-.5)*2.2
         relief = relief+crag*((N(13, 12, 5, .6)-.5)*1.5+(ridge(7, 13)-.55)*.42+(ridge(2.2, 14)-.55)*.24); pores = pores+crag*ss(.55, .72, N(1.5, 15, 3))*.12*ss(.4, .6, big)
@@ -242,7 +259,7 @@ STONE = {
         (0, 88, 53.5, 156.5-28.5), (0, 0, 53.5, 28.5), (53.5, -9, 110.5, 28.5), (110.5, -9, 128, 28.5), (0, 28.5, 45, 46), (45, 28.5, 85, 46), (85, 28.5, 105, 42.5), (85, 42.5, 105, 58), (105, 28.5, 122, 58), (122, 28.5, 128, 46.3), (122, 46.3, 128, 58),
         (0, 46, 35, 88), (35, 46, 85, 88), (85, 58, 128, 99), (53.5, 88, 85, 99), (53.5, 99, 128, 119)]), limit=900, wet=.35, rough=.8, cloudy=.6, colours={
         '': dict(face=(92, 86, 64), joint=(34, 36, 30), stain=(58, 50, 28), amount=.55, runs=.2, moss=(48, 52, 34), mean=(48, 46, 35))}),
-    'slabfloor': dict(size=(128, 128), carve=dict(seed=109, rows=2, columns=3, shift=(), rough=.12, chips=.35, joint=.22, plan=[(29, 37.5, 80, 165.5), (80, 37.5, 157, 165.5)]), limit=420, wet=.3, rough=.84, cloudy=.55, colours={
+    'slabfloor': dict(size=(128, 128), carve=dict(seed=109, rows=2, columns=3, shift=(), rough=.12, chips=.35, joint=.22, cracks=5, pits=.22, plan=[(29, 37.5, 80, 165.5), (80, 37.5, 157, 165.5)]), limit=420, wet=.3, rough=.84, cloudy=.55, colours={
         '': dict(face=(128, 122, 112), joint=(54, 44, 40), stain=(78, 70, 62), amount=.6, runs=.45, mean=(88, 86, 79))}),
     'cbrick2': dict(size=(128, 128), carve=dict(seed=3, rows=4, columns=2, shift=(.25, 0, .25, 0), rough=1.0, chips=1.0, joint=.55, crag=1.0), limit=1700, wet=.9, rough=.78, cloudy=1.0, colours={
         '': dict(face=(84, 82, 66), joint=(40, 38, 28), stain=(74, 56, 32), amount=.55, runs=.4, moss=(50, 56, 30), mean=(52, 49, 35))}),

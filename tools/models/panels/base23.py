@@ -22,11 +22,15 @@ def bumps(name, at, a, b, x, h, mat='paint'):
     for p in me.polygons: p.material_index = MATS.index(mat)
     return link(bpy.data.objects.new(name, me))
 
+def slot(b, x0, y0, x1, y1, d):
+    """a slot with a sloped rim that catches the light, also from the side"""
+    hole(b, R(x0-.5, y0-.5, x1+.5, y1+.5), .4, 'paint', taper=1.4); hole(b, R(x0, y0, x1, y1), d, 'dark')
+
 # ---- iron grate, four columns of fifteen slots (sflgrate2, a_sflgrate2)
 def floorgrate():
     scale(8, 64); b = body(64, 64)
     for x in (31, 151, 271, 391):
-        for k in range(15): hole(b, R(x, 32+k*31.6-7, x+91, 32+k*31.6+7), 2.6, 'dark')
+        for k in range(15): slot(b, x, 32+k*31.6-7, x+91, 32+k*31.6+7, 2.6)
     for r in (R(-9, -9, 5, 521), R(507, -9, 521, 521), R(-9, -9, 521, 5), R(-9, 507, 521, 521)): cut(b, plate('g', r, -.35, 1, 'paint'))
     return done('floorgrate', [b]+rivets([(x, y) for x in (18, 494) for y in (18, 256, 494)]+[(256, 18), (256, 494)], 0, .75, .16, 7), 64, 64)
 
@@ -95,9 +99,9 @@ def treadplate():
     return done('treadplate', P+[bumps('tread', at, 1.45, .42, 0, .2)], 64, 64)
 
 # ---- plain steel plate (sflpanel1d)
-def floorplate():
+def flatplate1d():
     scale(8, 64); P = [ground(64, 64, .9), pp(-3, box(9, 9, 503, 503, 6), 0, 'paint', .3, .24)]
-    return done('floorplate', P+[cyl('screw', (-.02, *p2(x, y)), X, .8, .1, 10, 'steel', .62) for x in (36, 476) for y in (36, 476)], 64, 64)
+    return done('flatplate1d', P+[cyl('screw', (-.02, *p2(x, y)), X, .8, .1, 10, 'steel', .62) for x in (36, 476) for y in (36, 476)], 64, 64)
 
 # ---- four glazed tiles (stectile1quad2)
 def floortiles():

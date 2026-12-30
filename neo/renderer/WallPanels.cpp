@@ -15,12 +15,14 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include <algorithm>
 #include <array>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "sys/platform.h"
+#include "idlib/geometry/Winding.h"
 #include "idlib/hashing/MD4.h"
 #include "framework/FileSystem.h"
 #include "framework/DeclSkin.h"
@@ -50,6 +52,7 @@ struct panelDef_t {
 	float						shafts;
 	float						pipe;			// the model is a joint for pipes of this radius, 0 = a panel
 	float						pipeMin, pipeMax;
+	bool						bend;			// also bends around curved surfaces
 };
 
 // one model at one spot of the level
@@ -127,6 +130,20 @@ float PolyArea( const panelPoly_t &poly ) {
 	float area = 0.0f;
 	for ( size_t i = 0; i < poly.size(); i++ ) {
 		const idVec2 &a = poly[i].st, &b = poly[( i + 1 ) % poly.size()].st;
+		area += a.x * b.y - b.x * a.y;
+	}
+	return idMath::Fabs( area ) * 0.5f;
+}
+
+/*
+====================
+PieceArea
+====================
+*/
+float PieceArea( const std::vector<idVec2> &piece ) {
+	float area = 0.0f;
+	for ( size_t i = 0; i < piece.size(); i++ ) {
+		const idVec2 &a = piece[i], &b = piece[( i + 1 ) % piece.size()];
 		area += a.x * b.y - b.x * a.y;
 	}
 	return idMath::Fabs( area ) * 0.5f;
@@ -794,7 +811,7 @@ void ParseFile( const char *fileName ) {
 		def.width = def.height = 0.0f;
 		def.pipe = def.pipeMin = def.pipeMax = 0.0f;
 		def.entities = false;
-		def.ceiling = def.lettering = def.step = false;
+		def.ceiling = def.lettering = def.step = def.bend = false;
 		placedModel_t place;
 		place.origin.Zero();
 		place.angle = 0.0f;
@@ -833,6 +850,8 @@ void ParseFile( const char *fileName ) {
 				def.entities = src.ParseBool();
 			} else if ( !token.Icmp( "step" ) ) {
 				def.step = src.ParseBool();
+			} else if ( !token.Icmp( "bend" ) ) {
+				def.bend = src.ParseBool();
 			} else if ( !token.Icmp( "ceiling" ) ) {
 				def.ceiling = src.ParseBool();
 			} else if ( !token.Icmp( "lettering" ) ) {
@@ -871,6 +890,795 @@ void ParseFile( const char *fileName ) {
 			continue;
 		}
 		panelDefs.insert( std::make_pair( std::string( material.c_str() ), def ) );	// the first one wins, as with materials
+	}
+}
+
+// ---- curved surfaces
+
+const float BEND_SAG = 0.12f;				// units, a panel is split so often that no part of it is further away from the curve
+const int	BEND_MAX_STEPS = 48;			// along one picture
+const float BEND_ROUND = 0.5f;				// how far the facets of the level are rounded towards their normals, a half makes circles
+const float BEND_MOST_STRETCH = 3.0f;
+const float BEND_SAME = 0.05f;				// units, curved copies that differ less share a model
+
+// The part of one copy of the picture that lies on one triangle of the level. The place, the normal and the pull towards the
+// triangle's three tangent planes are known for every point of the picture.
+struct bentPart_t {
+	panelPiece_t				shape;			// in the copy, both sides 0..1, counter-clockwise
+	idVec2						st;				// the triangle's first corner
+	idVec3						xyz, xyzS, xyzT;	// there, and the change along the picture
+	idVec3						normal, normalS, normalT;
+	idVec3						weight, weightS, weightT;	// of the three corners
+	idVec3						corner[3], cornerNormal[3];
+
+	void						Place( const idVec2 &p, idVec3 &outXyz, idVec3 &outNormal ) const;
+};
+
+// a model that has been bent already, for other pieces of pipe with the same shape
+struct bentModel_t {
+	std::vector<idVec3>			shape;		// places on the surface in the model's space
+	idRenderModel *				model;
+};
+
+typedef std::vector<panelPoly_t> splitSurface_t;	// a surface's triangles, split. The place in the picture is in xyz.y and xyz.z
+
+std::map<std::string, std::vector<bentModel_t>> bentModels;
+std::map<std::string, std::vector<splitSurface_t>> splitModels;	// panels split into smaller triangles, one entry for each number of steps
+
+/*
+====================
+bentPart_t::Place
+====================
+*/
+void bentPart_t::Place( const idVec2 &p, idVec3 &outXyz, idVec3 &outNormal ) const {
+	const idVec2 d = p - st;
+	const idVec3 flat = xyz + xyzS * d.x + xyzT * d.y, w = weight + weightS * d.x + weightT * d.y;
+	outNormal = normal + normalS * d.x + normalT * d.y;
+	outNormal.Normalize();
+	outXyz = flat;
+	// Phong tessellation: halfway to where the corners' tangent planes would have the point
+	for ( int i = 0; i < 3; i++ ) {
+		outXyz -= cornerNormal[i] * ( ( flat - corner[i] ) * cornerNormal[i] * w[i] * BEND_ROUND );
+	}
+}
+
+/*
+====================
+JoinParts
+
+	A quad of the level is two triangles, and where their common edge crosses a copy depends on the copy's place along the pipe.
+	Copies can only share a model if both parts become one.
+====================
+*/
+void JoinParts( std::vector<bentPart_t> &parts ) {
+	for ( size_t i = 0; i < parts.size(); i++ ) {
+		for ( size_t j = i + 1; j < parts.size(); j++ ) {
+			idFixedWinding hull[2];
+			for ( int k = 0; k < 2; k++ ) {
+				const panelPiece_t &shape = parts[k ? j : i].shape;
+				for ( size_t n = 0; n < shape.size(); n++ ) {
+					hull[k].AddPoint( idVec3( shape[n].x, shape[n].y, 0.0f ) );
+				}
+			}
+			hull[0].AddToConvexHull( &hull[1], idVec3( 0.0f, 0.0f, -1.0f ), 1e-4f );
+			panelPiece_t shape;
+			bool same = true;
+			for ( int k = 0; k < hull[0].GetNumPoints() && same; k++ ) {
+				idVec3 xyz[2], normal[2];
+				shape.push_back( hull[0][k].ToVec3().ToVec2() );
+				parts[i].Place( shape.back(), xyz[0], normal[0] );
+				parts[j].Place( shape.back(), xyz[1], normal[1] );
+				same = ( xyz[0] - xyz[1] ).LengthSqr() < Square( 0.02f ) && normal[0] * normal[1] > 0.9999f;
+			}
+			// the hull is only good if it has no more area than both parts
+			if ( !same || PieceArea( shape ) > ( PieceArea( parts[i].shape ) + PieceArea( parts[j].shape ) ) * 1.0005f + 1e-5f ) {
+				continue;
+			}
+			parts[i].shape = shape;
+			parts.erase( parts.begin() + j );
+			j = i;		// what did not fit before may fit now
+		}
+	}
+	for ( size_t i = 0; i < parts.size(); i++ ) {
+		// the same corner first, whichever triangle the part comes from
+		panelPiece_t &shape = parts[i].shape;
+		size_t first = 0;
+		for ( size_t k = 1; k < shape.size(); k++ ) {
+			if ( shape[k].x + shape[k].y * 0.01f < shape[first].x + shape[first].y * 0.01f - 1e-3f ) {
+				first = k;
+			}
+		}
+		std::rotate( shape.begin(), shape.begin() + first, shape.end() );
+	}
+	std::sort( parts.begin(), parts.end(), []( const bentPart_t &a, const bentPart_t &b ) {
+		const int x = idMath::FtoiFast( a.shape[0].x * 1000.0f ), y = idMath::FtoiFast( b.shape[0].x * 1000.0f );
+		return x < y || ( x == y && a.shape[0].y < b.shape[0].y );
+	} );
+}
+
+/*
+====================
+SplitPoly
+
+	Cuts a triangle into strips along one direction of the picture. One that is no longer than a strip stays whole, small details
+	need no more corners.
+====================
+*/
+void SplitPoly( const panelPoly_t &poly, int axis, int steps, splitSurface_t &out ) {
+	const float SAME = 0.02f;		// of a strip
+	float lo = idMath::INFINITY, hi = -idMath::INFINITY;
+	for ( size_t i = 0; i < poly.size(); i++ ) {
+		lo = Min( lo, poly[i].xyz[axis] * steps );
+		hi = Max( hi, poly[i].xyz[axis] * steps );
+	}
+	if ( hi - lo <= 1.0f + SAME ) {
+		out.push_back( poly );
+		return;
+	}
+	for ( int strip = (int)floorf( lo + SAME ); strip < hi - SAME; strip++ ) {
+		panelPoly_t part = poly;
+		for ( int side = 0; side < 2; side++ ) {
+			const float value = (float)( strip + side ), sign = side ? -1.0f : 1.0f;
+			// the first and the last strip take what sticks out by less than SAME
+			if ( side ? hi <= value + SAME : lo >= value - SAME ) {
+				continue;
+			}
+			panelPoly_t kept;
+			for ( size_t i = 0; i < part.size(); i++ ) {
+				const idDrawVert &from = part[i], &to = part[( i + 1 ) % part.size()];
+				const float df = ( from.xyz[axis] * steps - value ) * sign, dt = ( to.xyz[axis] * steps - value ) * sign;
+				if ( df >= 0.0f ) {
+					kept.push_back( from );
+				}
+				if ( ( df > 0.0f && dt < 0.0f ) || ( df < 0.0f && dt > 0.0f ) ) {
+					const float f = df / ( df - dt );
+					idDrawVert v = from;
+					v.xyz = from.xyz + ( to.xyz - from.xyz ) * f;
+					v.xyz[axis] = value / steps;
+					v.st = from.st + ( to.st - from.st ) * f;
+					v.normal = from.normal + ( to.normal - from.normal ) * f;
+					v.normal.Normalize();
+					kept.push_back( v );
+				}
+			}
+			part.swap( kept );
+		}
+		if ( part.size() >= 3 ) {
+			out.push_back( part );
+		}
+	}
+}
+
+// corners of a panel, found by their place in the picture
+struct cornerGrid_t {
+	std::set<std::array<int, 3>>							known;
+	std::map<std::pair<int, int>, std::vector<idVec3>>		cells;
+
+	void						Add( const idVec3 &p, const panelDef_t &def );
+};
+
+const float CORNER_CELL = 4.0f;		// units
+const float CORNER_NEAR = 0.01f;
+
+void cornerGrid_t::Add( const idVec3 &p, const panelDef_t &def ) {
+	const std::array<int, 3> place = { { idMath::FtoiFast( p.x * 256.0f ), idMath::FtoiFast( p.y * def.width * 256.0f ), idMath::FtoiFast( p.z * def.height * 256.0f ) } };
+	if ( known.insert( place ).second ) {
+		cells[std::make_pair( (int)floorf( p.y * def.width / CORNER_CELL ), (int)floorf( p.z * def.height / CORNER_CELL ) )].push_back( p );
+	}
+}
+
+/*
+====================
+ShareCorners
+
+	Gives the edges of a polygon the corners of its neighbours that lie on them. That makes no difference on a flat panel, on a
+	curve a gap would open there. border has points on the four sides of the picture that count at every depth.
+====================
+*/
+void ShareCorners( panelPoly_t &poly, const cornerGrid_t &grid, const std::vector<idVec2> &border, const panelDef_t &def ) {
+	panelPoly_t out;
+	std::vector<std::pair<float, idVec3>> on;
+	for ( size_t j = 0; j < poly.size(); j++ ) {
+		const idDrawVert &a = poly[j], &b = poly[( j + 1 ) % poly.size()];
+		out.push_back( a );
+		idVec3 d( b.xyz.x - a.xyz.x, ( b.xyz.y - a.xyz.y ) * def.width, ( b.xyz.z - a.xyz.z ) * def.height );
+		const float length = d.Normalize();
+		on.clear();
+		const float loY = Min( a.xyz.y, b.xyz.y ) * def.width - CORNER_NEAR, hiY = Max( a.xyz.y, b.xyz.y ) * def.width + CORNER_NEAR;
+		const float loZ = Min( a.xyz.z, b.xyz.z ) * def.height - CORNER_NEAR, hiZ = Max( a.xyz.z, b.xyz.z ) * def.height + CORNER_NEAR;
+		for ( int y = (int)floorf( loY / CORNER_CELL ); y <= (int)floorf( hiY / CORNER_CELL ); y++ ) {
+			for ( int z = (int)floorf( loZ / CORNER_CELL ); z <= (int)floorf( hiZ / CORNER_CELL ); z++ ) {
+				const std::map<std::pair<int, int>, std::vector<idVec3>>::const_iterator cell = grid.cells.find( std::make_pair( y, z ) );
+				for ( size_t k = 0; cell != grid.cells.end() && k < cell->second.size(); k++ ) {
+					const idVec3 &corner = cell->second[k];
+					const idVec3 p( corner.x - a.xyz.x, ( corner.y - a.xyz.y ) * def.width, ( corner.z - a.xyz.z ) * def.height );
+					const float t = p * d;
+					if ( t > CORNER_NEAR && t < length - CORNER_NEAR && ( p - d * t ).LengthSqr() < Square( CORNER_NEAR ) ) {
+						on.push_back( std::make_pair( t / length, corner ) );
+					}
+				}
+			}
+		}
+		for ( int k = 0; k < 2; k++ ) {
+			// k is the direction across the side of the picture that the edge lies on
+			const float side = a.xyz[1 + k] < 0.5f ? 0.0f : 1.0f, from = a.xyz[2 - k], to = b.xyz[2 - k];
+			if ( idMath::Fabs( a.xyz[1 + k] - side ) > 1e-4f || idMath::Fabs( b.xyz[1 + k] - side ) > 1e-4f || idMath::Fabs( to - from ) < 1e-3f ) {
+				continue;
+			}
+			for ( size_t n = 0; n < border.size(); n++ ) {
+				const float t = ( border[n][1 - k] - from ) / ( to - from );
+				if ( idMath::Fabs( border[n][k] - side ) < 1e-4f && t > 1e-3f && t < 0.999f ) {
+					on.push_back( std::make_pair( t, a.xyz + ( b.xyz - a.xyz ) * t ) );
+				}
+			}
+		}
+		std::sort( on.begin(), on.end(), []( const std::pair<float, idVec3> &l, const std::pair<float, idVec3> &r ) {
+			return l.first < r.first;
+		} );
+		for ( size_t k = 0; k < on.size(); k++ ) {
+			if ( k > 0 && on[k].first - on[k - 1].first < 1e-4f ) {
+				continue;
+			}
+			idDrawVert v = a;
+			v.xyz = on[k].second;
+			v.st = a.st + ( b.st - a.st ) * on[k].first;
+			v.normal = a.normal + ( b.normal - a.normal ) * on[k].first;
+			v.normal.Normalize();
+			out.push_back( v );
+		}
+	}
+	poly.swap( out );
+}
+
+/*
+====================
+SplitPanel
+
+	Splits the large triangles of a panel, a plate could not bend otherwise
+====================
+*/
+const std::vector<splitSurface_t> &SplitPanel( const panelDef_t &def, const idRenderModel *source, const int steps[2] ) {
+	const std::string name = va( "%s_%d_%d_%g_%g", def.model.c_str(), steps[0], steps[1], def.width, def.height );
+	std::map<std::string, std::vector<splitSurface_t>>::iterator known = splitModels.find( name );
+	if ( known != splitModels.end() ) {
+		return known->second;
+	}
+	std::vector<splitSurface_t> &surfaces = splitModels[name];
+	for ( int s = 0; s < source->NumSurfaces(); s++ ) {
+		surfaces.push_back( splitSurface_t() );
+		const modelSurface_t *from = source->Surface( s );
+		if ( !from->geometry || !from->geometry->verts || !from->shader || !from->shader->IsDrawn() ) {
+			continue;
+		}
+		const srfTriangles_t *tri = from->geometry;
+		for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
+			panelPoly_t corners( 3 );
+			for ( int j = 0; j < 3; j++ ) {
+				idDrawVert &v = corners[j];
+				v = tri->verts[tri->indexes[i + j]];
+				v.xyz.y = idMath::ClampFloat( 0.0f, 1.0f, v.xyz.y / def.width );
+				v.xyz.z = idMath::ClampFloat( 0.0f, 1.0f, 1.0f - v.xyz.z / def.height );
+			}
+			splitSurface_t strips;
+			SplitPoly( corners, 1, steps[0], strips );
+			for ( size_t j = 0; j < strips.size(); j++ ) {
+				SplitPoly( strips[j], 2, steps[1], surfaces.back() );
+			}
+		}
+	}
+	cornerGrid_t grid;
+	for ( size_t s = 0; s < surfaces.size(); s++ ) {
+		for ( size_t i = 0; i < surfaces[s].size(); i++ ) {
+			for ( size_t j = 0; j < surfaces[s][i].size(); j++ ) {
+				idVec3 p = surfaces[s][i][j].xyz;
+				grid.Add( p, def );
+				// the next copy begins where this one ends, so that both sides of the picture need the same corners
+				for ( int k = 1; k < 3; k++ ) {
+					if ( p[k] < 1e-4f || p[k] > 0.9999f ) {
+						idVec3 other = p;
+						other[k] = p[k] < 0.5f ? 1.0f : 0.0f;
+						grid.Add( other, def );
+					}
+				}
+			}
+		}
+	}
+	for ( size_t s = 0; s < surfaces.size(); s++ ) {
+		for ( size_t i = 0; i < surfaces[s].size(); i++ ) {
+			ShareCorners( surfaces[s][i], grid, std::vector<idVec2>(), def );
+		}
+	}
+	return surfaces;
+}
+
+struct bentMesh_t {
+	std::vector<idDrawVert>				verts;
+	std::vector<glIndex_t>				indexes;
+	std::map<std::array<int, 7>, int>	places;		// corners that several pieces share
+};
+
+/*
+====================
+PartAt
+
+	The part that has a point of the picture in it, or is the closest to it
+====================
+*/
+const bentPart_t &PartAt( const std::vector<bentPart_t> &parts, const idVec2 &p, bool *found = NULL ) {
+	const float NEAR_EDGE = -1e-4f;		// parts of a picture
+	size_t best = 0;
+	float farthest = -idMath::INFINITY;
+	for ( size_t i = 0; i < parts.size() && farthest < NEAR_EDGE; i++ ) {
+		const panelPiece_t &shape = parts[i].shape;
+		float inside = idMath::INFINITY;
+		for ( size_t e = 0; e < shape.size(); e++ ) {
+			idVec2 d = shape[( e + 1 ) % shape.size()] - shape[e];
+			d.Normalize();
+			inside = Min( inside, d.x * ( p.y - shape[e].y ) - d.y * ( p.x - shape[e].x ) );
+		}
+		if ( inside > farthest ) {
+			farthest = inside;
+			best = i;
+		}
+	}
+	if ( found ) {
+		*found = farthest >= NEAR_EDGE;
+	}
+	return parts[best];
+}
+
+/*
+====================
+AddBent
+
+	Bends one polygon of a panel. under has the part below each of its corners, or a single one for all
+====================
+*/
+void AddBent( const panelPoly_t &poly, const std::vector<const bentPart_t *> &under, const panelDef_t &def, float depth, const idVec3 &origin, const idMat3 &toLocal, bentMesh_t &bent ) {
+	std::vector<int> corners;
+	for ( size_t j = 0; j < poly.size(); j++ ) {
+		const bentPart_t &part = *under[under.size() > 1 ? j : 0];
+		idDrawVert v = poly[j];
+		idVec3 xyz, out;
+		part.Place( idVec2( v.xyz.y, v.xyz.z ), xyz, out );
+		idVec3 along = part.xyzS - out * ( part.xyzS * out ), up = out * ( part.xyzT * out ) - part.xyzT;
+		along.Normalize();
+		up.Normalize();
+		xyz += out * ( v.xyz.x * depth );
+		const idVec3 normal = out * ( v.normal.x / depth ) + along * ( v.normal.y * def.width / part.xyzS.Length() ) + up * ( v.normal.z * def.height / part.xyzT.Length() );
+		v.xyz = ( xyz - origin ) * toLocal;
+		v.normal = normal * toLocal;
+		v.normal.Normalize();
+		const std::array<int, 7> place = { { idMath::FtoiFast( v.xyz.x * 256.0f ), idMath::FtoiFast( v.xyz.y * 256.0f ), idMath::FtoiFast( v.xyz.z * 256.0f ),
+			idMath::FtoiFast( v.st.x * 4096.0f ), idMath::FtoiFast( v.st.y * 4096.0f ), idMath::FtoiFast( v.normal.x * 32.0f ) * 256 + idMath::FtoiFast( v.normal.y * 32.0f ), idMath::FtoiFast( v.normal.z * 32.0f ) } };
+		const std::pair<std::map<std::array<int, 7>, int>::iterator, bool> added = bent.places.insert( std::make_pair( place, (int)bent.verts.size() ) );
+		if ( added.second ) {
+			bent.verts.push_back( v );
+		}
+		corners.push_back( added.first->second );
+	}
+	// the picture's t runs down, so a picture that is not mirrored has its s x t against the normal
+	const bool mirrored = under[0]->xyzS.Cross( under[0]->xyzT ) * under[0]->normal > 0.0f;
+	for ( size_t j = 2; j < corners.size(); j++ ) {
+		const int a = corners[0], b = corners[mirrored ? j : j - 1], c = corners[mirrored ? j - 1 : j];
+		if ( a != b && b != c && c != a ) {
+			bent.indexes.push_back( a );
+			bent.indexes.push_back( b );
+			bent.indexes.push_back( c );
+		}
+	}
+}
+
+/*
+====================
+BentModel
+
+	The panel bent over the parts, in the space given by origin and axis
+====================
+*/
+idRenderModel *BentModel( const panelDef_t &def, const std::vector<bentPart_t> &parts, const int steps[2], float depth, const idVec3 &origin, const idMat3 &axis, idList<idRenderModel *> &models ) {
+	const idRenderModel *source = renderModelManager->CheckModel( def.model.c_str() );
+	if ( !source || source->IsDynamicModel() != DM_STATIC ) {
+		return NULL;
+	}
+	const std::string key = va( "%s_%d_%d_%d_%g_%g", def.model.c_str(), steps[0], steps[1], idMath::FtoiFast( depth * 16.0f ), def.width, def.height );
+	const idMat3 toLocal = axis.Transpose();
+	std::vector<idVec3> shape;
+	for ( size_t i = 0; i < parts.size(); i++ ) {
+		for ( size_t j = 0; j < parts[i].shape.size(); j++ ) {
+			idVec3 xyz, normal;
+			parts[i].Place( parts[i].shape[j], xyz, normal );
+			shape.push_back( ( xyz - origin ) * toLocal );
+			shape.push_back( normal * toLocal );
+			shape.push_back( idVec3( parts[i].shape[j].x, parts[i].shape[j].y, 0.0f ) * 16.0f );
+		}
+	}
+	std::vector<bentModel_t> &known = bentModels[key];
+	for ( size_t i = 0; i < known.size(); i++ ) {
+		bool same = known[i].shape.size() == shape.size();
+		for ( size_t j = 0; j < shape.size() && same; j++ ) {
+			same = ( known[i].shape[j] - shape[j] ).LengthSqr() < Square( BEND_SAME );
+		}
+		if ( same ) {
+			return known[i].model;
+		}
+	}
+
+	idRenderModel *model = renderModelManager->AllocModel();
+	model->InitEmpty( va( "_bent%d_%s", (int)known.size(), key.c_str() ) );
+	const std::vector<splitSurface_t> &surfaces = SplitPanel( def, source, steps );
+	float covered = 0.0f;
+	for ( size_t i = 0; i < parts.size(); i++ ) {
+		covered += PieceArea( parts[i].shape );
+	}
+	const bool whole = covered > PANEL_COVERED;
+
+	// What lies on an end of the pipe has to be cut. The rest follows the curve by itself, cutting it at every triangle of the
+	// level would only cost triangles.
+	struct cutPoly_t {
+		panelPoly_t				poly;
+		const bentPart_t		*part;		// NULL = each corner has its own
+	};
+	std::vector<std::vector<cutPoly_t>> polys( surfaces.size() );
+	cornerGrid_t cutCorners;
+	std::vector<idVec2> border;
+	for ( size_t k = 0; k < parts.size(); k++ ) {
+		for ( size_t j = 0; j < parts[k].shape.size(); j++ ) {
+			const idVec2 &p = parts[k].shape[j];
+			if ( p.x < 1e-4f || p.x > 0.9999f || p.y < 1e-4f || p.y > 0.9999f ) {
+				border.push_back( p );
+			}
+		}
+	}
+	for ( size_t s = 0; s < surfaces.size(); s++ ) {
+		std::vector<const panelPoly_t *> across;
+		for ( size_t i = 0; i < surfaces[s].size(); i++ ) {
+			const panelPoly_t &poly = surfaces[s][i];
+			idVec2 middle( 0.0f, 0.0f );
+			bool found = true;
+			for ( size_t j = 0; j < poly.size() && found && !whole; j++ ) {
+				const idVec2 p( poly[j].xyz.y, poly[j].xyz.z );
+				PartAt( parts, p, &found );
+				middle += p / (float)poly.size();
+			}
+			if ( found && !whole ) {
+				PartAt( parts, middle, &found );
+			}
+			if ( found || whole ) {
+				cutPoly_t in;
+				in.poly = poly;
+				in.part = NULL;
+				polys[s].push_back( in );
+			} else {
+				across.push_back( &poly );
+			}
+		}
+		for ( size_t k = 0; k < parts.size() && !across.empty(); k++ ) {
+			const bentPart_t &part = parts[k];
+			idVec2 lo = part.shape[0], hi = part.shape[0];
+			for ( size_t j = 1; j < part.shape.size(); j++ ) {
+				lo.Set( Min( lo.x, part.shape[j].x ), Min( lo.y, part.shape[j].y ) );
+				hi.Set( Max( hi.x, part.shape[j].x ), Max( hi.y, part.shape[j].y ) );
+			}
+			for ( size_t i = 0; i < across.size(); i++ ) {
+				panelPoly_t poly = *across[i];
+				bool outside[4] = { true, true, true, true };
+				for ( size_t j = 0; j < poly.size(); j++ ) {
+					outside[0] = outside[0] && poly[j].xyz.y < lo.x;
+					outside[1] = outside[1] && poly[j].xyz.y > hi.x;
+					outside[2] = outside[2] && poly[j].xyz.z < lo.y;
+					outside[3] = outside[3] && poly[j].xyz.z > hi.y;
+				}
+				if ( outside[0] || outside[1] || outside[2] || outside[3] ) {
+					continue;
+				}
+				// A side of a rib or a slot stands on the surface and has no width in the picture. It may stand just where two parts
+				// meet: a little beside it only one of them has it.
+				const idVec2 beside( poly[0].xyz.y < 0.5f ? 1.3e-4f : -1.3e-4f, poly[0].xyz.z < 0.5f ? 0.9e-4f : -0.9e-4f );
+				float size = 0.0f;
+				for ( size_t j = 2; j < poly.size(); j++ ) {
+					const idVec3 a = poly[j - 1].xyz - poly[0].xyz, b = poly[j].xyz - poly[0].xyz;
+					size += idMath::Fabs( a.y * b.z - a.z * b.y );
+				}
+				const bool upright = size < 1e-8f;
+				for ( size_t j = 0; j < poly.size() && upright; j++ ) {
+					poly[j].xyz += idVec3( 0.0f, beside.x, beside.y );
+				}
+				for ( size_t e = 0; e < part.shape.size() && poly.size() >= 3; e++ ) {
+					ClipModelPoly( poly, part.shape[e], part.shape[( e + 1 ) % part.shape.size()] );
+				}
+				for ( size_t j = 0; j < poly.size() && upright; j++ ) {
+					poly[j].xyz -= idVec3( 0.0f, beside.x, beside.y );
+				}
+				if ( poly.size() < 3 ) {
+					continue;
+				}
+				for ( size_t j = 0; j < poly.size(); j++ ) {
+					cutCorners.Add( poly[j].xyz, def );
+				}
+				cutPoly_t in;
+				in.poly = poly;
+				in.part = &part;
+				polys[s].push_back( in );
+			}
+		}
+	}
+	for ( size_t s = 0; s < surfaces.size(); s++ ) {
+		bentMesh_t bent;
+		for ( size_t i = 0; i < polys[s].size(); i++ ) {
+			panelPoly_t &poly = polys[s][i].poly;
+			ShareCorners( poly, cutCorners, border, def );
+			std::vector<const bentPart_t *> under( 1, polys[s][i].part );
+			if ( !under[0] ) {
+				under.clear();
+				for ( size_t j = 0; j < poly.size(); j++ ) {
+					under.push_back( &PartAt( parts, idVec2( poly[j].xyz.y, poly[j].xyz.z ) ) );
+				}
+			}
+			AddBent( poly, under, def, depth, origin, toLocal, bent );
+		}
+		if ( bent.indexes.empty() ) {
+			continue;
+		}
+		modelSurface_t surf;
+		surf.id = model->NumSurfaces();
+		surf.shader = source->Surface( (int)s )->shader;
+		surf.geometry = CopyTris( bent.verts, bent.indexes );
+		model->AddSurface( surf );
+	}
+	model->FinishSurfaces();
+	renderModelManager->AddModel( model );
+	models.Append( model );
+	panelModels[model->Name()] = model;
+	bentModel_t entry;
+	entry.shape = shape;
+	entry.model = model;
+	known.push_back( entry );
+	return model;
+}
+
+// triangles that hang together, with one run of the picture over all of them
+struct bentChart_t {
+	std::vector<int>			tris;		// first index of each triangle
+	std::vector<idVec2>			shift;		// whole pictures to add to its texture coordinates
+	int							wrap[2];	// the picture starts anew after so many copies, where a pipe closes. 0 = never
+};
+
+/*
+====================
+FindCharts
+
+	Finds the runs of the triangles in curved. The level compiler moves texture coordinates by whole pictures from one triangle
+	to the next.
+====================
+*/
+void FindCharts( const srfTriangles_t *tri, const std::vector<bool> &curved, std::vector<bentChart_t> &charts ) {
+	typedef std::array<int, 3> corner_t;
+	std::map<std::pair<corner_t, corner_t>, std::vector<int>> edges;	// first index of the edge in its triangle
+	const int numTris = tri->numIndexes / 3;
+	std::vector<std::pair<corner_t, corner_t>> edgeOf( numTris * 3 );
+	for ( int i = 0; i < numTris * 3; i++ ) {
+		if ( !curved[i / 3] ) {
+			continue;
+		}
+		const idVec3 &a = tri->verts[tri->indexes[i]].xyz, &b = tri->verts[tri->indexes[i - i % 3 + ( i + 1 ) % 3]].xyz;
+		corner_t from, to;
+		for ( int k = 0; k < 3; k++ ) {
+			from[k] = idMath::FtoiFast( a[k] * 8.0f );
+			to[k] = idMath::FtoiFast( b[k] * 8.0f );
+		}
+		edgeOf[i] = from < to ? std::make_pair( from, to ) : std::make_pair( to, from );
+		edges[edgeOf[i]].push_back( i );
+	}
+	std::vector<int> chartOf( numTris, -1 );
+	std::vector<idVec2> shiftOf( numTris );
+	for ( int first = 0; first < numTris; first++ ) {
+		if ( !curved[first] || chartOf[first] >= 0 ) {
+			continue;
+		}
+		const int self = (int)charts.size();
+		charts.push_back( bentChart_t() );
+		bentChart_t &chart = charts.back();
+		chart.wrap[0] = chart.wrap[1] = 0;
+		chartOf[first] = self;
+		const idVec2 &start = tri->verts[tri->indexes[first * 3]].st;
+		shiftOf[first].Set( -floorf( start.x ), -floorf( start.y ) );
+		std::vector<int> open( 1, first );
+		while ( !open.empty() ) {
+			const int t = open.back();
+			open.pop_back();
+			chart.tris.push_back( t * 3 );
+			chart.shift.push_back( shiftOf[t] );
+			for ( int e = 0; e < 3; e++ ) {
+				const std::vector<int> &others = edges[edgeOf[t * 3 + e]];
+				for ( size_t o = 0; o < others.size(); o++ ) {
+					const int u = others[o] / 3;
+					if ( u == t || ( chartOf[u] >= 0 && chartOf[u] != self ) ) {
+						continue;
+					}
+					idVec2 shift[2];
+					bool same = true;
+					for ( int k = 0; k < 2 && same; k++ ) {
+						const idDrawVert &a = tri->verts[tri->indexes[t * 3 + ( e + k ) % 3]];
+						const idDrawVert *b = &tri->verts[tri->indexes[u * 3 + others[o] % 3]];
+						const idDrawVert *c = &tri->verts[tri->indexes[u * 3 + ( others[o] % 3 + 1 ) % 3]];
+						if ( ( c->xyz - a.xyz ).LengthSqr() < ( b->xyz - a.xyz ).LengthSqr() ) {
+							b = c;
+						}
+						const idVec2 d = a.st + shiftOf[t] - b->st;
+						shift[k].Set( idMath::Rint( d.x ), idMath::Rint( d.y ) );
+						same = ( d - shift[k] ).LengthSqr() < Square( 0.02f ) && a.normal * b->normal > 0.9f;
+					}
+					if ( !same || shift[0] != shift[1] ) {
+						continue;
+					}
+					if ( chartOf[u] < 0 ) {
+						chartOf[u] = self;
+						shiftOf[u] = shift[0];
+						open.push_back( u );
+						continue;
+					}
+					const int around[2] = { abs( idMath::FtoiFast( shiftOf[u].x - shift[0].x ) ), abs( idMath::FtoiFast( shiftOf[u].y - shift[0].y ) ) };
+					for ( int k = 0; k < 2; k++ ) {
+						if ( around[k] && !around[1 - k] && ( !chart.wrap[k] || around[k] < chart.wrap[k] ) ) {
+							chart.wrap[k] = around[k];
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+/*
+====================
+BendPanels
+
+	Puts panels on the curved triangles of a picture and takes those away. The flat ones are left for R_WallPanels_Replace().
+====================
+*/
+void BendPanels( const panelDef_t &def, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel ) {
+	const int numTris = tri->numIndexes / 3;
+	std::vector<bool> curved;
+	FindBentPictures( tri, curved );
+	for ( int i = 0; i < numTris; i++ ) {
+		panelFace_t face;
+		curved[i] = curved[i] || !TrianglePlacement( tri, i * 3, face );
+	}
+	std::vector<bentChart_t> charts;
+	FindCharts( tri, curved, charts );
+
+	std::vector<bool> gone( numTris, false );
+	for ( size_t c = 0; c < charts.size(); c++ ) {
+		const bentChart_t &chart = charts[c];
+		std::map<std::pair<int, int>, std::vector<bentPart_t>> copies;
+		float sum = 0.0f, width = 0.0f, height = 0.0f;
+		bool good = true;
+		for ( size_t i = 0; i < chart.tris.size() && good; i++ ) {
+			const int index = chart.tris[i];
+			const idDrawVert *v[3];
+			idVec2 st[3];
+			for ( int j = 0; j < 3; j++ ) {
+				v[j] = &tri->verts[tri->indexes[index + j]];
+				st[j] = v[j]->st + chart.shift[i];
+			}
+			const idVec2 d1 = st[1] - st[0], d2 = st[2] - st[0];
+			const float det = d1.x * d2.y - d2.x * d1.y;
+			int cell[4];
+			CellRange( st, cell );
+			if ( idMath::Fabs( det ) < 1e-7f || cell[2] - cell[0] > PANEL_MAX_COPIES || cell[3] - cell[1] > PANEL_MAX_COPIES ) {
+				good = false;
+				break;
+			}
+			bentPart_t part;
+			part.xyz = v[0]->xyz;
+			part.xyzS = ( ( v[1]->xyz - v[0]->xyz ) * d2.y - ( v[2]->xyz - v[0]->xyz ) * d1.y ) / det;
+			part.xyzT = ( ( v[2]->xyz - v[0]->xyz ) * d1.x - ( v[1]->xyz - v[0]->xyz ) * d2.x ) / det;
+			part.normal = v[0]->normal;
+			part.normalS = ( ( v[1]->normal - v[0]->normal ) * d2.y - ( v[2]->normal - v[0]->normal ) * d1.y ) / det;
+			part.normalT = ( ( v[2]->normal - v[0]->normal ) * d1.x - ( v[1]->normal - v[0]->normal ) * d2.x ) / det;
+			part.weight.Set( 1.0f, 0.0f, 0.0f );
+			part.weightS = idVec3( d1.y - d2.y, d2.y, -d1.y ) / det;
+			part.weightT = idVec3( d2.x - d1.x, -d2.x, d1.x ) / det;
+			for ( int j = 0; j < 3; j++ ) {
+				part.corner[j] = v[j]->xyz;
+				part.cornerNormal[j] = v[j]->normal;
+			}
+			const float weight = idMath::Fabs( det );
+			sum += weight;
+			width += part.xyzS.Length() * weight;
+			height += part.xyzT.Length() * weight;
+			for ( int x = cell[0]; x < cell[2]; x++ ) {
+				for ( int y = cell[1]; y < cell[3]; y++ ) {
+					const panelPoly_t poly = CellPoly( tri, index, st, x, y );
+					if ( poly.size() < 3 || PolyArea( poly ) < 1e-6f ) {
+						continue;
+					}
+					part.shape.clear();
+					for ( size_t j = 0; j < poly.size(); j++ ) {
+						const idVec2 p( poly[j].st.x - x, poly[j].st.y - y );
+						if ( part.shape.empty() || ( ( p - part.shape.back() ).LengthSqr() > 1e-8f && ( p - part.shape[0] ).LengthSqr() > 1e-8f ) ) {
+							part.shape.push_back( p );
+						}
+					}
+					if ( part.shape.size() < 3 ) {
+						continue;
+					}
+					if ( det < 0.0f ) {
+						std::reverse( part.shape.begin(), part.shape.end() );
+					}
+					part.st.Set( st[0].x - x, st[0].y - y );
+					const int column = chart.wrap[0] ? ( x % chart.wrap[0] + chart.wrap[0] ) % chart.wrap[0] : x;
+					const int row = chart.wrap[1] ? ( y % chart.wrap[1] + chart.wrap[1] ) % chart.wrap[1] : y;
+					copies[std::make_pair( column, row )].push_back( part );
+				}
+			}
+		}
+		if ( !good || sum <= 0.0f ) {
+			continue;
+		}
+		width /= sum * def.width;
+		height /= sum * def.height;
+		if ( width > height * BEND_MOST_STRETCH || height > width * BEND_MOST_STRETCH ) {
+			continue;
+		}
+		// in steps, so that pipes with almost the same size share models
+		const float depth = Max( 1.0f, idMath::Rint( Min( width, height ) * 16.0f ) ) / 16.0f;
+		// Copies that share an edge need the same number of steps along it, slits would open between them otherwise: those in one
+		// column share the edges along the picture's s, those in one row the ones along its t.
+		std::map<int, int> along[2];
+		for ( std::map<std::pair<int, int>, std::vector<bentPart_t>>::iterator it = copies.begin(); it != copies.end(); ++it ) {
+			std::vector<bentPart_t> &parts = it->second;
+			JoinParts( parts );
+			for ( int k = 0; k < 2; k++ ) {
+				int &steps = along[k][k ? it->first.second : it->first.first];
+				steps = Max( steps, 1 );
+				for ( size_t i = 0; i < parts.size(); i++ ) {
+					// an arc of the length l with the angle t is l * t / 8 away from its chord
+					const float sag = ( k ? parts[i].xyzT : parts[i].xyzS ).Length() * ( k ? parts[i].normalT : parts[i].normalS ).Length() / 8.0f;
+					while ( steps < BEND_MAX_STEPS && sag > BEND_SAG * Square( steps ) ) {
+						steps += Max( steps / 4, 1 );		// not every number, so that copies with almost the same curve share models
+					}
+				}
+			}
+		}
+		for ( std::map<std::pair<int, int>, std::vector<bentPart_t>>::iterator it = copies.begin(); it != copies.end(); ++it ) {
+			const std::vector<bentPart_t> &parts = it->second;
+			const int steps[2] = { along[0][it->first.first], along[1][it->first.second] };
+			wallPanel_t p = {};
+			// the space of the model: x out of the surface and z up the picture, at the first part
+			const bentPart_t &first = parts[0];
+			first.Place( first.shape[0], p.origin, p.axis[0] );
+			p.axis[2] = p.axis[0] * ( first.xyzT * p.axis[0] ) - first.xyzT;
+			p.axis[2].Normalize();
+			p.axis[1] = p.axis[2].Cross( p.axis[0] );
+			p.model = BentModel( def, parts, steps, depth, p.origin, p.axis, models );
+			if ( !p.model ) {
+				return;
+			}
+			p.skin = def.skin.empty() ? NULL : declManager->FindSkin( def.skin.c_str() );
+			p.area = area;
+			if ( entityModel ) {
+				AddToModel( p, entityModel );
+			} else {
+				panels.Append( p );
+			}
+		}
+		for ( size_t i = 0; i < chart.tris.size(); i++ ) {
+			gone[chart.tris[i] / 3] = true;
+		}
+	}
+
+	int left = 0;
+	for ( int i = 0; i < numTris; i++ ) {
+		for ( int j = 0; j < 3 && !gone[i]; j++ ) {
+			tri->indexes[left++] = tri->indexes[i * 3 + j];
+		}
+	}
+	tri->numIndexes = left;
+	if ( !left ) {
+		R_FreeStaticTriSurf( tri );
+		tri = NULL;
 	}
 }
 
@@ -1159,6 +1967,13 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 		const idBounds bounds = source->Bounds();
 		def.width = Max( bounds[1].y, 1.0f );
 		def.height = Max( bounds[1].z, 1.0f );
+	}
+
+	if ( def.bend ) {
+		BendPanels( def, tri, area, panels, models, entityModel );
+		if ( !tri ) {
+			return;
+		}
 	}
 
 	// gather the triangles that lie in one plane and continue the same picture
@@ -1516,6 +2331,115 @@ static void FindSides( const idRenderModel *model, const std::vector<panelPiece_
 
 /*
 ====================
+ThinWall
+
+	How far one can go into the wall behind the panel before coming out on its other side, at most depth
+====================
+*/
+static float ThinWall( const idRenderWorld &world, const wallPanel_t &panel, float depth ) {
+	const float STEP = 1.0f;
+	std::vector<panelPiece_t> pieces;
+	const std::unordered_map<const idRenderModel *, std::vector<panelPiece_t>>::const_iterator cut = cutPieces.find( panel.model );
+	if ( cut != cutPieces.end() ) {
+		pieces = cut->second;
+	} else {
+		panelPiece_t whole;
+		whole.push_back( idVec2( 0.0f, 0.0f ) );
+		whole.push_back( idVec2( panel.size.x, 0.0f ) );
+		whole.push_back( panel.size );
+		whole.push_back( idVec2( 0.0f, panel.size.y ) );
+		pieces.push_back( whole );
+	}
+	float thin = depth;
+	for ( size_t i = 0; i < pieces.size(); i++ ) {
+		idVec2 middle( 0.0f, 0.0f );
+		for ( size_t j = 0; j < pieces[i].size(); j++ ) {
+			middle += pieces[i][j] / (float)pieces[i].size();
+		}
+		// the middle, and half way from there to every corner
+		for ( size_t j = 0; j <= pieces[i].size(); j++ ) {
+			const idVec2 p = j ? ( middle + pieces[i][j - 1] ) * 0.5f : middle;
+			const idVec3 at = panel.origin + panel.axis[1] * p.x + panel.axis[2] * p.y;
+			for ( float d = 0.5f * STEP; d < thin; d += STEP ) {
+				if ( world.PointInArea( at - panel.axis[0] * d ) < 0 ) {
+					continue;
+				}
+				float solid = Max( d - STEP, 0.0f ), open = d;
+				for ( int k = 0; k < 4; k++ ) {
+					const float half = 0.5f * ( solid + open );
+					( world.PointInArea( at - panel.axis[0] * half ) < 0 ? solid : open ) = half;
+				}
+				thin = solid;
+			}
+		}
+	}
+	return thin;
+}
+
+/*
+====================
+R_WallPanels_FitThinWalls
+====================
+*/
+void R_WallPanels_FitThinWalls( const idRenderWorld &world, idList<wallPanel_t> &panels, idList<idRenderModel *> &models ) {
+	const float LEAST_DEPTH = 0.1f;
+	for ( int i = 0; i < panels.Num(); i++ ) {
+		wallPanel_t &panel = panels[i];
+		if ( panel.size.x <= 0.0f || panel.spin != 0.0f || panel.area < 0 || !panel.model->NumSurfaces() ) {
+			continue;
+		}
+		const float depth = -panel.model->Bounds( NULL )[0].x;
+		if ( depth <= LEAST_DEPTH ) {
+			continue;
+		}
+		const float thin = ThinWall( world, panel, depth );
+		if ( thin >= depth ) {
+			continue;
+		}
+		// half of the wall for each of its two sides, in steps so that panels can share models
+		const float fit = Max( LEAST_DEPTH, 0.25f * idMath::Floor( 2.0f * thin ) );
+		if ( fit >= depth ) {
+			continue;
+		}
+		const idStr name = va( "%s_thin%d", panel.model->Name(), idMath::FtoiFast( fit * 100.0f + 0.5f ) );
+		std::unordered_map<std::string, idRenderModel *>::iterator found = panelModels.find( name.c_str() );
+		if ( found != panelModels.end() ) {
+			panel.model = found->second;
+			continue;
+		}
+		const float scale = fit / depth;
+		idRenderModel *copy = renderModelManager->AllocModel();
+		copy->InitEmpty( name );
+		for ( int j = 0; j < panel.model->NumSurfaces(); j++ ) {
+			modelSurface_t surf = *panel.model->Surface( j );
+			surf.id = copy->NumSurfaces();
+			surf.geometry = R_CopyStaticTriSurf( surf.geometry );
+			for ( int k = 0; k < surf.geometry->numVerts; k++ ) {
+				idDrawVert &v = surf.geometry->verts[k];
+				// what stands out in front of the wall keeps its shape
+				if ( v.xyz.x < 0.0f ) {
+					v.xyz.x *= scale;
+					v.normal.x /= scale;
+					v.normal.Normalize();
+				}
+			}
+			copy->AddSurface( surf );
+		}
+		copy->FinishSurfaces();
+		renderModelManager->AddModel( copy );
+		models.Append( copy );
+		panelModels[name.c_str()] = copy;
+		const std::unordered_map<const idRenderModel *, std::vector<panelPiece_t>>::const_iterator cut = cutPieces.find( panel.model );
+		if ( cut != cutPieces.end() ) {
+			const std::vector<panelPiece_t> pieces = cut->second;
+			cutPieces[copy] = pieces;
+		}
+		panel.model = copy;
+	}
+}
+
+/*
+====================
 R_WallPanels_CloseEnds
 ====================
 */
@@ -1665,4 +2589,6 @@ void R_WallPanels_EndMap( const idList<wallPanel_t> &panels ) {
 	placedModels.clear();
 	panelModels.clear();
 	cutPieces.clear();
+	bentModels.clear();
+	splitModels.clear();
 }

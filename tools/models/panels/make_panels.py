@@ -14,6 +14,7 @@ import cables, screens
 import numpy as np
 from skin import lin, ss, fbm
 EN, BW, MC = 'textures/enpro/', 'textures/base_wall/', 'textures/mcity/'
+OB, BT = 'textures/object/', 'textures/base_trim/'
 T, W, BLACK, RED = (176, 172, 160), (24, 24, 24), (20, 20, 20), (120, 26, 18)
 
 # ---- paint zones: (picture variant, points of the painted parts, paint) -> colour of each point
@@ -253,6 +254,23 @@ def z_diamondstairs(v, P, c): o = full(c, P); b = P[:, 2] < 4.2; o[b] = (lin(26,
 def z_bluetex1e2(v, P, c): return rusted(P, c, 64, 128, (122, 54, 34), .15)
 def z_tinnytrim(v, P, c): return rusted(P, c, 128, 32, (62, 30, 22), -.3)
 def flakes(P, w, h, more=0.0): return rusted(P, (0, 0, 0), w, h, (255, 255, 255), more)[:, :1]   # 0 to 1, for paint that is thin in places
+def z_pipeflange(v, P, c):   # three finishes: yellow with hazard marks, red with a dark band, black; the dirty ones have rust running down
+    y, d = P[:, 1]*2, 256-P[:, 2]*2; o = full(c, P); old = v.startswith('a')
+    if 'yel' in v:
+        q = np.asarray(lin(196, 158, 46)); k = flakes(P, 64, 128, -.75); m = ((d > 48.5) & (d < 53)) | (((np.abs(y-17) < 2) | (np.abs(y-111) < 2)) & (d > 53) & (d < 231)) | ((d > 230.5) & (d < 233))
+        o = np.where(m[:, None], q*(1-k)+o*k, o); b = (d > 233) & (d < 244); o[b] = (lin(54, 42, 28)*(1-stripes(P, 9.14, -1.0))+q*stripes(P, 9.14, -1.0))[b]
+        for a in (17, 111): b = (np.abs(y-a) < 4) & (d > 74) & (d < 105); o[b] = np.where((np.sin(d[b]*2.4)+.6*np.sin(d[b]*5.1+1) > -.35)[:, None], lin(34, 30, 26), np.asarray(c))
+    elif 'red' in v: b = d < 62; o[b] = np.asarray(c)*.42; m = (np.abs(np.abs(y-64)-13) < 1.2) & (d > 45) & (d < 62); o[m] = np.asarray(c)*1.3
+    elif 'burn' in v: b = ss(86, 110, d+9*np.sin(y*np.pi/32)+5*np.sin(y*np.pi/16+1))*ss(244, 226, d); o = o*(1-b[:, None])+rusted(P, lin(22, 17, 14), 64, 128, (44, 28, 16), .1)*b[:, None]
+    return runs(P, o, d-44) if old else o
+def runs(P, o, d, rust=(104, 58, 24), w=64, long=70):   # rust that has run down the pipe from a collar at d = 0
+    y = P[:, 1]*2*np.pi/w; r = sum(a*np.sin(k*y+p) for a, k, p in ((.5, 3, .4), (.45, 5, 2.1), (.4, 11, 4.0), (.35, 17, 1.2), (.3, 29, .3))); m = (ss(.55, 1.0, r)*ss(long, 4, d-26*r)*(d > -4)*.75)[:, None]; return o*(1-m)+lin(*rust)*m
+def z_pipeclip(v, P, c): d = 256-P[:, 2]*2; return runs(P, full(c, P), d-40, (92, 60, 36)) if v.startswith('a') else full(c, P)
+def z_pipebracket(v, P, c): d = 256-P[:, 2]*2; return runs(P, full(c, P), d-22, (112, 66, 34)) if v.startswith('a') else full(c, P)
+def z_pipeholes(v, P, c):
+    rust = {'02b': (112, 84, 72), '03c': (92, 58, 22), '03': (92, 58, 40), '03b': (92, 66, 30), '01': (112, 58, 44), '05': (104, 66, 48), '05b': (96, 56, 30)}.get(v, (74, 44, 34)); d = 256-P[:, 2]*2
+    o = rusted(P, c, 64, 128, rust, -.5); return runs(P, o, d-52, rust, long=40)
+def z_pipeworn(v, P, c): o = rusted(P, c, 32, 128, (72, 58, 44), -.7); return runs(P, o, 256-P[:, 2]*2-50, (120, 78, 28), 32, 26)
 def z_cavslashtrim(v, P, c):   # a yellow band, its lower half striped
     o = rusted(P, c, 128, 32, (76, 54, 38), -.6); y, d = P[:, 1], 32-P[:, 2]; b = (d > 4.4) & (d < 11) & (y > 20.6) & (y < 127); q = lin(214, 172, 22); k = b & (d > 7.2) & (y > 58.4) & (y < 111)
     b2 = np.broadcast_to(q, P.shape).copy(); b2[k] = (lin(52, 60, 36)+(q-lin(52, 60, 36))*stripes(P, 9, 1.0))[k]; f = flakes(P, 128, 32, -.45); return np.where(b[:, None], b2*(1-f)+o*f, o)
@@ -649,16 +667,28 @@ PANELS = {
         lamp=(200, 204, 190), glow=(1, 1, .8), glowing={'': '.8\n\t\tgreen\t.8\n\t\tblue\t.8', 'tec': '.8\n\t\tgreen\t.8\n\t\tblue\t.8'}),
     'boxpanel6': dict(make=('base20', 'boxpanel6'), zones=z_boxpanel6, bare=.2, size=(64, 64), res=1024, cuts=grid(64, 64, 32), looks={'': (['textures/base_wall/a_boxpanel_06'], (82, 74, 66), (84, 62, 48)), '_rust': (['textures/base_wall/boxpanel_rust'], (44, 38, 30), (48, 40, 32))}, rusty=1.8),
     'sopcrate': dict(make=('base20', 'sopcrate'), zones=z_sopcrate, entities=True, stain=.25, bare=0, size=(96, 96), cuts=grid(96, 96, 48), accent=(84, 104, 82), looks={'': (['textures/object/sopbox1'], (90, 92, 82), (116, 118, 108)), 'saw': (['textures/object/sopcsawbox'], (122, 56, 18), (78, 74, 36))}, rusty=.1, decals=[('4903', '+x', 20.6, 83.4, 4.2, (28, 34, 32))]),
+    # pipes, which the engine bends
+    'pipeflange': dict(make=('base25', 'pipeflange'), bend=True, zones=z_pipeflange, bare=.12, stain=.25, size=(64, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={
+        'red': ([OB+'tecpipe1red'], (62, 25, 30), (96, 96, 98)), 'yel': ([OB+'tecpipe1yel'], (132, 104, 66), (84, 84, 86)), 'blk': ([OB+'tecpipe1blk'], (38, 38, 39), (100, 100, 100)), 'burn': ([OB+'tecpipe1blkburn'], (32, 32, 33), (80, 80, 82)),
+        'ayel': ([OB+'a_tecpipe1yel'], (116, 90, 50), (92, 86, 78)), 'ared': ([OB+'a_tecpipe1red'], (64, 26, 22), (86, 74, 62)), 'ablk': ([OB+'a_tecpipe1blkdirty'], (40, 40, 41), (100, 94, 88))}, rusty=1.2),
+    'pipeclip': dict(make=('base25', 'pipeclip'), bend=True, zones=z_pipeclip, bare=.12, stain=.3, size=(64, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={
+        'sil': ([OB+'tecpipe2sil'], (96, 96, 98), (72, 72, 74)), 'blu': ([OB+'tecpipe2blu'], (40, 42, 60), (68, 68, 72)), 'grn': ([OB+'tecpipe2grn'], (24, 35, 30), (66, 68, 70)),
+        'asil': ([OB+'a_tecpipe2sil'], (90, 87, 83), (82, 80, 78)), 'agrn': ([OB+'a_tecpipe2grn'], (42, 46, 30), (72, 68, 64)), 'ablu': ([OB+'a_tecpipe2blu'], (26, 30, 50), (66, 58, 52))}, rusty=1),
+    'pipebracket': dict(make=('base25', 'pipebracket'), bend=True, zones=z_pipebracket, bare=.12, stain=.3, size=(64, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={'': ([OB+'tecpipe3grn'], (94, 103, 99), (86, 85, 88)), 'a': ([OB+'a_tecpipe3grn'], (98, 103, 93), (90, 86, 82))}, rusty=1.2),
+    'pipeholes': dict(make=('base25', 'pipeholes'), bend=True, zones=z_pipeholes, bare=.12, stain=.3, size=(64, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={
+        '02': ([BT+'a_reactorpipe_02black_fin', BT+'a_reactorpipe_02blackb_fin', BT+'a_reactorpipe_02blackb_fin_ns'], (66, 56, 51), (58, 46, 40)), '02b': ([BT+'a_reactorpipe_02b_fin'], (142, 130, 125), (134, 112, 100)), '03c': ([BT+'a_reactorpipe_03c_fin'], (64, 52, 32), (104, 74, 40)),
+        '03': ([BT+'a_reactorpipe_03_fin'], (72, 56, 48), (104, 74, 42)), '03b': ([BT+'a_reactorpipe_03b_fin'], (74, 66, 42), (104, 74, 42)), '01': ([BT+'a_reactorpipe_01_fin'], (98, 72, 62), (134, 82, 60)), '05': ([BT+'a_reactorpipe_05_fin'], (100, 82, 78), (150, 92, 52)), '05b': ([BT+'a_reactorpipe_05b_fin'], (84, 68, 62), (124, 104, 76))}, rusty=2.2),
+    'pipeworn': dict(make=('base25', 'pipeworn'), bend=True, zones=z_pipeworn, bare=.15, stain=.4, size=(32, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={'': (['textures/outside/outpipe1'], (67, 70, 66), (76, 68, 62))}, rusty=2.5),
     # floors, and ceilings of the same pictures
     'bigplate': dict(make=('base24', 'bigplate'), zones=z_bigplate, bare=.25, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BF+'sflpanel8'], (68, 64, 60), (78, 73, 67))}, rusty=.8),
     'railplate': dict(make=('base24', 'railplate'), bare=.25, stain=.3, size=(128, 32), res=1024, cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([BF+'gothallpanel2'], (52, 65, 77), (140, 140, 138))}, rusty=.4),
     'concretevent': dict(make=('base24', 'concretevent'), bare=0, stain=.4, size=(32, 32), res=1024, looks={'': ([BF+'floorvent02'], (106, 103, 96), (106, 103, 96))}, rusty=0),
-    'plaintile': dict(make=('base24', 'plaintile'), bare=.1, stain=.2, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'ghotile3'], (92, 92, 94), (92, 92, 94)), 'ste': ([BF+'stetile3'], (206, 206, 206), (206, 206, 206))}, rusty=.1),
+    'plaintile': dict(make=('base24', 'plaintile'), bare=.1, stain=.1, impacts=0, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'ghotile3'], (92, 92, 94), (92, 92, 94)), 'ste': ([BF+'stetile3'], (206, 206, 206), (206, 206, 206))}, rusty=0),
     'slotgrate5': dict(make=('base24', 'slotgrate5'), bare=.35, stain=.3, size=(64, 32), res=1024, cuts=[(1, 32)], looks={'': ([BF+'sflgrate5'], (66, 62, 58), (76, 72, 66))}, rusty=1.2),
     'slotgrate4': dict(make=('base24', 'slotgrate4'), bare=.35, stain=.3, size=(64, 16), res=1024, cuts=[(1, 32)], looks={'': ([BF+'sflgrate4'], (62, 59, 56), (76, 72, 66))}, rusty=1.2),
     'bargrate': dict(make=('base24', 'bargrate'), zones=z_bargrate, bare=.3, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'a_sflpanel4a_01'], (106, 72, 54), (104, 72, 56))}, rusty=1.5),
     'studplate': dict(make=('base24', 'studplate'), bare=.4, stain=.3, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflpanel4b'], (72, 71, 69), (62, 61, 59))}, rusty=.6),
-    'studlid': dict(make=('base24', 'studlid'), zones=z_studlid, bare=.3, size=(32, 64), res=1024, cuts=[(2, 32)], looks={'': ([BF+'a_skpanel5_03'], (70, 58, 52), (72, 60, 56))}, rusty=1.5),
+    'studlid': dict(make=('base24', 'studlid'), zones=z_studlid, bare=.05, size=(32, 64), res=1024, cuts=[(2, 32)], looks={'': ([BF+'a_skpanel5_03'], (70, 58, 52), (72, 60, 56))}, rusty=1.5),
     'clipplate': dict(make=('base24', 'clipplate'), bare=.3, stain=.4, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflpanel1b'], (68, 63, 59), (92, 86, 80))}, rusty=1),
     'grillplate': dict(make=('base24', 'grillplate'), zones=z_grill, bare=.35, size=(32, 32), res=1024, looks={'': ([BF+'grill_floor3'], (64, 63, 60), (56, 56, 54)), '5': ([BF+'grill_floor5'], (62, 58, 54), (92, 60, 36))}, rusty=1),
     'treadplate2': dict(make=('base24', 'treadplate2'), zones=z_treadplate2, bare=.35, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'diafloor', 'textures/phobos/pj_diafloor'], (72, 76, 69), (70, 71, 66))}, rusty=.8),
@@ -674,7 +704,7 @@ PANELS = {
     'deckplate': dict(make=('base23', 'deckplate'), zones=z_deck, bare=.25, size=(128, 128), cuts=grid(128, 128, 64), looks={'a': ([BF+'a_sofloor1_d01a', BF+'a_sofloor1_d01aclean'], (72, 70, 70), (84, 66, 54)), 'c': ([BF+'a_sofloor1_d01c'], (54, 54, 46), (74, 58, 42)), 'f': ([BF+'a_sofloor1_d01f'], (126, 128, 123), (134, 104, 76))}, rusty=1.5),
     'hexfloor': dict(make=('base23', 'hexfloor'), zones=z_hexfloor, bare=.3, size=(128, 128), cuts=grid(128, 128, 64), looks={'': (['textures/caves/cavhexfloor2'], (142, 133, 114), (110, 96, 80)), 'dark': (['textures/caves/cavhexrubber1'], (82, 72, 66), (70, 62, 58))}, rusty=1),
     'treadplate': dict(make=('base23', 'treadplate'), zones=z_treadplate, bare=.35, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'a_diafloor_1b_fin'], (72, 66, 62), (84, 68, 60))}, rusty=1.5),
-    'floorplate': dict(make=('base23', 'floorplate'), bare=.25, stain=.35, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflpanel1d'], (74, 71, 67), (74, 71, 67))}, rusty=.5),
+    'flatplate1d': dict(make=('base23', 'flatplate1d'), bare=.25, stain=.35, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflpanel1d'], (74, 71, 67), (74, 71, 67))}, rusty=.5),
     'floortiles': dict(make=('base23', 'floortiles'), bare=0, stain=.1, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'stectile1quad2'], (184, 188, 170), (184, 188, 170))}, rusty=0),
     'stecolumn1m': dict(make=('base22', 'stecolumn1m'), zones=z_stecolumn1m, size=(32, 128), looks={'': ([MC+'stecolumn1'], (128, 131, 114), (88, 94, 100))}, rusty=1.8,
         decals=[('UAC TM 4403', '+x', 16, 7.0, 2.5, (206, 206, 196)), ('REGULATIONS REQUIRE', '+x', 16, 3.6, 1.35, (190, 190, 180))]),
@@ -725,7 +755,7 @@ for n, pictures in dict(cbrick2={'': [HE+'cbrick2']}, bricks1a={'': [HE+'bricks1
 props.PROPS.clear()
 for n, p in PANELS.items():
     p.setdefault('size', (64, 128)); w, h = p['size']; L = p['looks']
-    props.PROPS[n] = dict(path='models/mapobjects/d3r/%s.lwo' % n, make=p.get('make', ('walls', n)), size=p.get('res', 2048), rusty=p['rusty'], solid=[((-1, 1, 1), (0, 2, 2))], cuts=p.get('cuts', [(2, h*.25), (2, h*.5), (2, h*.75)]), old=None, zones=p.get('zones'), look=dict(stain=p.get('stain', .4), **{k: p[k] for k in ('bare', 'accent', 'relief') if k in p}) if 'bare' in p else None, tile=tuple(map(int, p['size'])) if p.get('make', ' ')[0] == 'base' else None,
+    props.PROPS[n] = dict(path='models/mapobjects/d3r/%s.lwo' % n, make=p.get('make', ('walls', n)), size=p.get('res', 2048), rusty=p['rusty'], solid=[((-1, 1, 1), (0, 2, 2))], cuts=p.get('cuts', [(2, h*.25), (2, h*.5), (2, h*.75)]), old=None, zones=p.get('zones'), look=dict(stain=p.get('stain', .4), **{k: p[k] for k in ('bare', 'accent', 'relief', 'impacts') if k in p}) if 'bare' in p else None, tile=tuple(map(int, p['size'])) if p.get('make', ' ')[0] == 'base' else None,
         skins={v: 'skins/d3r/'+n+v if v else None for v in L}, paint={v: l[1] for v, l in L.items()}, frame={v: l[2] for v, l in L.items()}, decals=p.get('decals', []), sharp=65, **{k: p[k] for k in ('lamp', 'glow', 'normals') if k in p})
 
 def decls():
@@ -744,7 +774,7 @@ def placements(folder):
             for n, p in PANELS.items():
                 for v, (pictures, _, _) in p['looks'].items():
                     if bool(p.get('step') or p.get('ceiling')) != new: continue
-                    for m in pictures: f.write('%s {\n\tmodel\t%s\n%s\tsize\t%g %g\n%s}\n' % (m, props.PROPS[n]['path'], '\tskin\t%s\n' % props.PROPS[n]['skins'][v] if v else '', *p['size'], '\tstep\t1\n\tentities\t1\n' if p.get('step') else '\tceiling\t1\n' if new else '\tentities\t1\n' if p.get('entities') else '\tlettering\t1\n' if any(any(ch.isalpha() for ch in d[0]) for d in p.get('decals', ())) else ''))
+                    for m in pictures: f.write('%s {\n\tmodel\t%s\n%s\tsize\t%g %g\n%s}\n' % (m, props.PROPS[n]['path'], '\tskin\t%s\n' % props.PROPS[n]['skins'][v] if v else '', *p['size'], '\tstep\t1\n\tentities\t1\n' if p.get('step') else '\tceiling\t1\n' if new else '\tentities\t1\n' if p.get('entities') else '\tlettering\t1\n' if any(any(ch.isalpha() for ch in d[0]) for d in p.get('decals', ())) else '\tbend\t1\n\tentities\t1\n' if p.get('bend') else ''))
 
 def main():
     if len(sys.argv) < 2: sys.exit(__doc__)
