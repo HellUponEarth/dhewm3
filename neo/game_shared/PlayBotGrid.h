@@ -71,6 +71,7 @@ typedef struct botNode_s {
 class idPlayBotGrid {
 public:
 	static const int		MAX_FALL = 300;			// a longer fall kills, see idPlayer::CrashLand
+	static const int		MAX_SHAFT = 2048;		// the same with a ladder in it
 							idPlayBotGrid( void );
 
 	void					Clear( void );
@@ -168,6 +169,8 @@ private:
 	int						AddNode( const idVec3 &origin, bool crouch, bool always = false );
 	void					AddEdge( int from, int to, botMove_t move, int extraCost );
 	botLand_t				Land( const idVec3 &from, float depth, bool crouch, idVec3 &origin ) const;
+	bool					IsLadderShaft( const idVec3 &pos ) const;
+	void					Shaft( int index, int dx, int dy );
 	void					Expand( int index );
 	bool					Step( int index, const idVec3 &raised, bool crouch, int height, int dx, int dy, int side );
 	void					Gap( int index, int dx, int dy );

@@ -284,6 +284,47 @@ idPlayBotGrid::botLand_t idPlayBotGrid::Land( const idVec3 &from, float depth, b
 
 /*
 ================
+idPlayBotGrid::IsLadderShaft
+================
+*/
+bool idPlayBotGrid::IsLadderShaft( const idVec3 &pos ) const {
+	static const int	dirs[ 4 ][ 2 ] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+	trace_t				trace;
+
+	for ( int i = 0; i < 4; i++ ) {
+		gameLocal.clip.TraceBounds( trace, pos, pos + idVec3( dirs[ i ][ 0 ], dirs[ i ][ 1 ], 0.0f ) * 48.0f, PlayerBounds( false ), MASK_PLAYERSOLID, gameLocal.GetLocalPlayer() );
+		if ( trace.fraction > 0.0f && trace.fraction < 1.0f && trace.c.material && ( trace.c.material->GetSurfaceFlags() & SURF_LADDER ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+================
+idPlayBotGrid::Shaft
+
+	A hatch above a ladder may have railings, and the only place to get down between two cells
+================
+*/
+void idPlayBotGrid::Shaft( int index, int dx, int dy ) {
+	const idVec3	pos = nodes[ index ].pos;
+	idVec3			origin;
+	trace_t			trace;
+
+	// pressed against the railing, that is where the player ends up as well
+	gameLocal.clip.TraceBounds( trace, pos, pos + idVec3( dx, dy, 0.0f ) * CELL, PlayerBounds( false ), MASK_PLAYERSOLID, gameLocal.GetLocalPlayer() );
+	idVec3 beside = trace.endpos;
+	if ( ( beside - pos ).LengthSqr() < Square( 1.0f ) || Land( beside, 64.0f, false, origin ) != BOTLAND_HOLE || !IsLadderShaft( beside - idVec3( 0.0f, 0.0f, 64.0f ) ) ) {
+		return;
+	}
+	if ( Land( beside, MAX_SHAFT, false, origin ) == BOTLAND_FLOOR ) {
+		AddEdge( index, AddNode( origin, false ), BOTMOVE_DROP, 0 );
+	}
+}
+
+/*
+================
 idPlayBotGrid::Step
 
 	Tries to get into the cell beside a place, height units above its floor. Returns true if nothing is left to try.
@@ -337,6 +378,10 @@ bool idPlayBotGrid::Step( int index, const idVec3 &raised, bool crouch, int heig
 	if ( land == BOTLAND_STEEP ) {
 		return false;
 	}
+	if ( land == BOTLAND_HOLE && !crouch && IsLadderShaft( idVec3( target.x, target.y, pos.z - 64.0f ) ) ) {
+		// others climb down, the bot can't get hurt
+		land = Land( target, target.z - pos.z + MAX_SHAFT, crouch, origin );
+	}
 	bool landed = land == BOTLAND_FLOOR;
 	float up = landed ? origin.z - pos.z : 0.0f;
 	if ( !landed || up < -64.0f ) {
@@ -345,6 +390,16 @@ bool idPlayBotGrid::Step( int index, const idVec3 &raised, bool crouch, int heig
 			Gap( index, dx, dy );
 		}
 		if ( !landed ) {
+			return true;
+		}
+	}
+	if ( up < -STEP ) {
+		// a ledge below that only touches the player's side doesn't hold them
+		idBounds slim = bounds;
+		slim[ 0 ] += idVec3( 0.5f, 0.5f, 0.0f );
+		slim[ 1 ] -= idVec3( 0.5f, 0.5f, 0.0f );
+		gameLocal.clip.TraceBounds( trace, origin, origin - idVec3( 0.0f, 0.0f, 2.0f ), slim, MASK_PLAYERSOLID, gameLocal.GetLocalPlayer() );
+		if ( trace.fraction == 1.0f ) {
 			return true;
 		}
 	}
@@ -370,7 +425,23 @@ bool idPlayBotGrid::Step( int index, const idVec3 &raised, bool crouch, int heig
 	} else {
 		// a place too low to stand, or only the way to it is
 		gameLocal.clip.TraceBounds( trace, origin, origin, PlayerBounds( false ), MASK_PLAYERSOLID, gameLocal.GetLocalPlayer() );
-		AddEdge( index, AddNode( origin, trace.fraction < 1.0f ), up > STEP ? BOTMOVE_JUMP : up < -STEP ? BOTMOVE_DROP : BOTMOVE_WALK, CELL );
+		bool low = trace.fraction < 1.0f;
+		static const float	shifts[ 4 ] = { 4.0f, -4.0f, 8.0f, -8.0f };
+		for ( int i = 0; low && ( dx == 0 || dy == 0 ) && i < 4; i++ ) {
+			// A shaft up out of a vent, hardly wider than the player, needn't lie on the grid. Only looked for to
+			// the sides, or the first step into a low passage would lead back out of it.
+			const idVec3 shifted = origin + idVec3( -dy, dx, 0.0f ) * shifts[ i ];
+			gameLocal.clip.TraceBounds( trace, origin, shifted, bounds, MASK_PLAYERSOLID, gameLocal.GetLocalPlayer() );
+			if ( trace.fraction < 1.0f ) {
+				continue;
+			}
+			gameLocal.clip.TraceBounds( trace, shifted, shifted, PlayerBounds( false ), MASK_PLAYERSOLID, gameLocal.GetLocalPlayer() );
+			if ( trace.fraction == 1.0f ) {
+				origin = shifted;
+				low = false;
+			}
+		}
+		AddEdge( index, AddNode( origin, low ), up > STEP ? BOTMOVE_JUMP : up < -STEP ? BOTMOVE_DROP : BOTMOVE_WALK, CELL );
 	}
 	return true;
 }
@@ -379,7 +450,7 @@ bool idPlayBotGrid::Step( int index, const idVec3 &raised, bool crouch, int heig
 ================
 idPlayBotGrid::Gap
 
-	Looks for a floor at about the same height behind a hole
+	Looks for a floor behind a hole, at about the same height or as low as the player can fall unhurt
 ================
 */
 void idPlayBotGrid::Gap( int index, int dx, int dy ) {
@@ -397,11 +468,15 @@ void idPlayBotGrid::Gap( int index, int dx, int dy ) {
 	for ( int i = 3; i <= 7; i++ ) {
 		idVec3 target = raised + dir * ( i * CELL );
 		gameLocal.clip.TraceBounds( trace, raised, target, PlayerBounds( false ), MASK_PLAYERSOLID, gameLocal.GetLocalPlayer() );
-		if ( trace.fraction < 1.0f ) {
+		const bool blocked = trace.fraction < 1.0f;		// by a wall, right in front of it there may be a floor
+		if ( blocked && trace.fraction * i < 2.0f ) {
 			return;
 		}
-		if ( Land( target, 40.0f + 32.0f, false, origin ) == BOTLAND_FLOOR ) {
+		if ( Land( trace.endpos, 40.0f + 72.0f, false, origin ) == BOTLAND_FLOOR ) {
 			AddEdge( index, AddNode( origin, false ), BOTMOVE_GAP, 0 );
+			return;
+		}
+		if ( blocked ) {
 			return;
 		}
 	}
@@ -506,6 +581,9 @@ void idPlayBotGrid::Expand( int index ) {
 				done = false;
 			}
 		}
+		if ( d < 4 && !done && !jumped && !low ) {
+			Shaft( index, dirs[ d ][ 0 ], dirs[ d ][ 1 ] );
+		}
 	}
 }
 
@@ -525,7 +603,8 @@ void idPlayBotGrid::Changed( const idBounds &bounds ) {
 		if ( node.dead || node.pos.x < around[ 0 ].x || node.pos.x > around[ 1 ].x || node.pos.y < around[ 0 ].y || node.pos.y > around[ 1 ].y ) {
 			continue;
 		}
-		if ( PlayerBounds( node.crouch ).Translate( node.pos ).IntersectsBounds( touched ) ) {
+		// with room to stand, because a place too low for it may be high enough now
+		if ( PlayerBounds( false ).Translate( node.pos ).IntersectsBounds( touched ) ) {
 			hash.Remove( Key( node.cell[ 0 ], node.cell[ 1 ] ), i );
 			node.dead = true;
 		} else {
@@ -750,7 +829,8 @@ idDoor *idPlayBotGrid::DoorAt( int node, doorState_t *state ) const {
 	doorState_t		foundState = DOOR_OPEN;
 
 	if ( nodes[ node ].door != -1 ) {
-		const idBounds bounds = PlayerBounds( nodes[ node ].crouch ).Translate( nodes[ node ].pos ).Expand( -1.0f );
+		idBounds bounds = PlayerBounds( nodes[ node ].crouch ).Translate( nodes[ node ].pos ).Expand( -1.0f );
+		bounds[ 0 ].z += STEP;		// a hatch that sinks into the floor may stick out a little
 		for ( size_t i = 0; i < doors.size() && foundState != DOOR_LOCKED; i++ ) {
 			idDoor *door = DoorEntity( doors[ i ] );
 			if ( !door || door->IsHidden() ) {

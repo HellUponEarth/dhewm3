@@ -141,6 +141,9 @@ private:
 	int								doorTime;
 	int								jumpTime;
 	int								airTime;
+	idVec3							airOrigin;
+	int								rideTime;		// when the lift below the player last made way
+	idVec3							rideOrigin;
 	int								safeTime;
 	idVec3							safeOrigin;		// the last place the bot stood at, see Think
 	idVec3							lastOrigin;
@@ -194,6 +197,7 @@ private:
 	void							SetState( botState_t newState );
 	bool							Waiting( void );
 	int								CurrentNode( void );
+	bool							IsOnMover( void ) const;
 	bool							IsRiding( void ) const;
 
 	void							Choose( void );
@@ -315,6 +319,9 @@ void idPlayBotLocal::Reset( void ) {
 	doorTime = 0;
 	jumpTime = 0;
 	airTime = 0;
+	airOrigin.Zero();
+	rideTime = 0;
+	rideOrigin.Zero();
 	safeTime = 0;
 	safeOrigin = lastOrigin = player->GetPhysics()->GetOrigin();
 	goal.type = BOTGOAL_NONE;
@@ -965,6 +972,7 @@ void idPlayBotLocal::Choose( void ) {
 	goal = best;
 	grid.Path( goal.node, path );
 	pathIndex = 0;
+	climbNode = -1;
 	pathTime = gameLocal.time;
 	SetState( BOTSTATE_GO );
 	if ( g_playBotDebug.GetBool() ) {
@@ -1025,12 +1033,23 @@ int idPlayBotLocal::CurrentNode( void ) {
 
 /*
 ================
+idPlayBotLocal::IsOnMover
+================
+*/
+bool idPlayBotLocal::IsOnMover( void ) const {
+	idEntity *ground = static_cast<idPhysics_Player *>( player->GetPhysics() )->GetGroundEntity();
+	return ground && !ground->IsType( idWorldspawn::Type ) && !idPlayBotGrid::IsPassable( ground ) && ground->GetPhysics()->GetLinearVelocity().LengthSqr() > 1.0f;
+}
+
+/*
+================
 idPlayBotLocal::IsRiding
+
+	Not if the lift has jammed, with the player between it and the ceiling for example
 ================
 */
 bool idPlayBotLocal::IsRiding( void ) const {
-	idEntity *ground = static_cast<idPhysics_Player *>( player->GetPhysics() )->GetGroundEntity();
-	return ground && !ground->IsType( idWorldspawn::Type ) && !idPlayBotGrid::IsPassable( ground ) && ground->GetPhysics()->GetLinearVelocity().LengthSqr() > 1.0f;
+	return IsOnMover() && gameLocal.time - rideTime < SEC2MS( 1.5f );
 }
 
 /*
@@ -1909,8 +1928,13 @@ void idPlayBotLocal::Think( idPlayer *thePlayer ) {
 			Log( "save", "\"save\":\"playbot_auto%d\"", ( numSaves - 1 ) % 3 );
 		}
 
-		// down a shaft that kills everybody else
 		const idVec3 &origin = player->GetPhysics()->GetOrigin();
+		if ( !IsOnMover() || !origin.Compare( rideOrigin, 2.0f ) ) {
+			rideOrigin = origin;
+			rideTime = gameLocal.time;
+		}
+
+		// down a shaft that kills everybody else
 		if ( player->GetPhysics()->HasGroundContacts() && !IsRiding() ) {
 			if ( safeOrigin.z - origin.z > idPlayBotGrid::MAX_FALL + 16.0f ) {
 				if ( g_playBotDebug.GetBool() ) {
@@ -1942,8 +1966,11 @@ void idPlayBotLocal::Think( idPlayer *thePlayer ) {
 			safeOrigin = lastOrigin = origin;
 		}
 
-		// fallen out of the level
-		if ( player->GetPhysics()->HasGroundContacts() || player->OnLadder() || player->GetPhysics()->GetLinearVelocity().z > -400.0f ) {
+		// fallen out of the level, not just stuck in the air
+		if ( player->GetPhysics()->HasGroundContacts() || player->OnLadder() ) {
+			airOrigin = origin;
+		}
+		if ( player->GetPhysics()->GetLinearVelocity().z > -400.0f || airOrigin.z - origin.z < 64.0f ) {
 			airTime = gameLocal.time;
 		} else if ( gameLocal.time - airTime > SEC2MS( 5.0f ) ) {
 			Finding( "fall", "The player falls out of the level." );
@@ -1988,7 +2015,7 @@ void idPlayBotLocal::Think( idPlayer *thePlayer ) {
 		if ( state != BOTSTATE_USE ) {
 			Fight( NULL );
 		}
-		if ( gameLocal.time - progressTime > SEC2MS( g_playBotPatience.GetFloat() ) ) {
+		if ( !IsRiding() && gameLocal.time - progressTime > SEC2MS( g_playBotPatience.GetFloat() ) ) {
 			DeadEnd();
 		}
 	}
