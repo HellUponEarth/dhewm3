@@ -111,6 +111,9 @@ private:
 	int								trapped;		// how many times in a row there was nothing to do in a small part of the level
 	bool							dropped;		// and it got there by falling, an airlock is no trap
 	idVec3							wideOrigin;		// where it was before it fell into something
+	idVec3							hopDir;			// the way down from something the bot stands on
+	int								hopTime;		// until then
+	int								numNew;			// buttons of the screen that were never pressed
 	int								wideReached;	// places it could reach from there
 	int								nextLogTime;
 	int								nextSaveTime;
@@ -290,8 +293,7 @@ void idPlayBotLocal::Reset( void ) {
 	jumpTime = 0;
 	airTime = 0;
 	safeTime = 0;
-	safeOrigin.Zero();
-	lastOrigin.Zero();
+	safeOrigin = lastOrigin = player->GetPhysics()->GetOrigin();
 	goal.type = BOTGOAL_NONE;
 	startTime = gameLocal.time;
 	progressTime = gameLocal.time;
@@ -300,6 +302,9 @@ void idPlayBotLocal::Reset( void ) {
 	dropped = false;
 	wideOrigin.Zero();
 	wideReached = 0;
+	hopDir.Zero();
+	hopTime = 0;
+	numNew = 0;
 	nextLogTime = 0;
 	nextSaveTime = gameLocal.time + SEC2MS( 10.0f );
 	numSaves = 0;
@@ -860,7 +865,7 @@ void idPlayBotLocal::Choose( void ) {
 		}
 	}
 
-	if ( !dropped || numReached > wideReached / 2 ) {
+	if ( !dropped || numReached > wideReached / 4 * 3 ) {
 		wideOrigin = player->GetPhysics()->GetOrigin();
 		wideReached = numReached;
 		trapped = 0;
@@ -909,8 +914,13 @@ void idPlayBotLocal::Done( bool worked ) {
 		Log( "place", "\"stage\":%d,\"point\":%d", stage, point );
 		NextPoint();
 	}
-	known.tries++;
-	known.nextTime = gameLocal.time + SEC2MS( worked ? 30.0f : 15.0f );
+	if ( worked && goal.type == BOTGOAL_SCREEN && numNew > 0 ) {
+		known.nextTime = gameLocal.time + SEC2MS( 3.0f );		// a look at what the button did, then the next one
+	} else {
+		known.tries++;
+		known.nextTime = gameLocal.time + SEC2MS( worked ? 30.0f : 15.0f );
+	}
+	numNew = 0;
 	SetState( BOTSTATE_CHOOSE );
 }
 
@@ -1048,6 +1058,12 @@ void idPlayBotLocal::GiveUpWay( const char *why ) {
 			PutPlayer( grid.Node( free_ ).pos );
 		}
 	}
+	// standing on a chair or a corpse, whose place on the floor it can't get to: jump off
+	idEntity *under = static_cast<idPhysics_Player *>( player->GetPhysics() )->GetGroundEntity();
+	if ( under && !under->IsType( idWorldspawn::Type ) && idPlayBotGrid::IsPassable( under ) ) {
+		hopTime = gameLocal.time + SEC2MS( 0.8f );
+		hopDir = idAngles( 0.0f, gameLocal.random.RandomFloat() * 360.0f, 0.0f ).ToForward();
+	}
 	SetState( BOTSTATE_CHOOSE );
 }
 
@@ -1061,6 +1077,13 @@ idPlayBotLocal::Follow
 void idPlayBotLocal::Follow( void ) {
 	const idVec3 &	origin = player->GetPhysics()->GetOrigin();
 	bool			onGround = player->GetPhysics()->HasGroundContacts();
+
+	if ( gameLocal.time < hopTime ) {
+		MoveTo( hopDir, true );
+		cmd.upmove = 127;
+		pathTime = gameLocal.time;
+		return;
+	}
 
 	// the nearest of the next places counts, so being pushed along doesn't make the bot turn round
 	for ( int i = Min( pathIndex + 3, (int)path.size() - 1 ); i >= pathIndex; i-- ) {
@@ -1335,6 +1358,7 @@ void idPlayBotLocal::UseScreen( void ) {
 		int				best = -1;
 		int				bestCount = 0;
 
+		numNew = 0;
 		for ( int i = 0; i < numButtons; i++ ) {
 			int value = Digit( buttons[ i ] );
 			if ( value != -1 ) {
@@ -1346,6 +1370,7 @@ void idPlayBotLocal::UseScreen( void ) {
 				continue;
 			}
 			int count = known.pressed.count( buttons[ i ].name ) ? known.pressed[ buttons[ i ].name ] : 0;
+			numNew += count == 0;
 			if ( count <= known.tries && ( best == -1 || count < bestCount ) ) {
 				best = i;
 				bestCount = count;
@@ -1363,6 +1388,7 @@ void idPlayBotLocal::UseScreen( void ) {
 			digit++;
 		} else {
 			known.pressed[ button ]++;
+			numNew -= bestCount == 0;
 		}
 		pressTime = gameLocal.time;
 		doorState = grid.DoorState();
@@ -1452,7 +1478,7 @@ void idPlayBotLocal::Outfit( void ) {
 ================
 idPlayBotLocal::IsEnemy
 
-	The people of scripted scenes don't count, even when they are possessed: a scene may wait for one that is dead
+	The people of scripted scenes don't count before they attack, even when they are possessed: a scene may wait for them
 ================
 */
 bool idPlayBotLocal::IsEnemy( idEntity *ent ) const {
@@ -1460,7 +1486,7 @@ bool idPlayBotLocal::IsEnemy( idEntity *ent ) const {
 		return false;
 	}
 	const idAI *ai = static_cast<const idAI *>( ent );
-	return ai->team != player->team && ai->GetTalkState() == TALK_NEVER && idStr::Icmpn( ent->spawnArgs.GetString( "classname" ), "monster_", 8 ) == 0;
+	return ai->team != player->team && ai->GetTalkState() == TALK_NEVER && ( ai->GetEnemy() == player || idStr::Icmpn( ent->spawnArgs.GetString( "classname" ), "monster_", 8 ) == 0 );
 }
 
 /*

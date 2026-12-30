@@ -57,6 +57,7 @@ typedef struct botNode_s {
 	bool					edge;					// beside a drop: slowly here
 	bool					hurts;					// inside a trigger_hurt
 	bool					dead;					// something moved into it
+	bool					slide;					// look for ways that aren't straight too
 	bool					queued;					// waits for Expand
 	int						bannedUntil;			// the bot got stuck on the way here
 

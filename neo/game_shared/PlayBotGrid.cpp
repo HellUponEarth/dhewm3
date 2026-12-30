@@ -310,7 +310,27 @@ bool idPlayBotGrid::Step( int index, const idVec3 &raised, bool crouch, int heig
 	}
 	gameLocal.clip.TraceBounds( trace, beside, target, bounds, MASK_PLAYERSOLID, gameLocal.GetLocalPlayer() );
 	if ( trace.fraction < 1.0f ) {
-		return false;
+		// between pipes in a vent there is often no straight way, but the player slides along them
+		if ( !crouch || side != 0 || !nodes[ index ].slide ) {
+			return false;
+		}
+		idVec3 rest = target - beside;
+		target = beside;
+		for ( int i = 0; i < 4 && rest.LengthSqr() > 1.0f; i++ ) {
+			gameLocal.clip.TraceBounds( trace, target, target + rest, bounds, MASK_PLAYERSOLID, gameLocal.GetLocalPlayer() );
+			target = trace.endpos;
+			if ( trace.fraction == 1.0f ) {
+				break;
+			}
+			idVec3 normal( trace.c.normal.x, trace.c.normal.y, 0.0f );
+			normal.Normalize();
+			rest *= 1.0f - trace.fraction;
+			rest -= normal * ( ( rest * normal ) * 1.01f );
+		}
+		// still in the same cell = got nowhere, a lower or higher try may do better
+		if ( idMath::Floor( target.x / CELL ) == nodes[ index ].cell[ 0 ] && idMath::Floor( target.y / CELL ) == nodes[ index ].cell[ 1 ] ) {
+			return false;
+		}
 	}
 
 	botLand_t land = Land( target, target.z - pos.z + MAX_FALL, crouch, origin );
@@ -330,6 +350,20 @@ bool idPlayBotGrid::Step( int index, const idVec3 &raised, bool crouch, int heig
 	}
 	if ( up > Max( height, (int)STEP ) ) {
 		return false;
+	}
+	if ( crouch ) {
+		// to the middle of a narrow vent, where the player doesn't catch on the edges
+		for ( int axis = 0; axis < 2; axis++ ) {
+			idVec3 ends[ 2 ] = { origin, origin };
+			for ( int i = 0; i < 2; i++ ) {
+				ends[ i ][ axis ] += i == 0 ? -8.0f : 8.0f;
+				gameLocal.clip.TraceBounds( trace, origin, ends[ i ], bounds, MASK_PLAYERSOLID, gameLocal.GetLocalPlayer() );
+				ends[ i ] = trace.fraction < 1.0f ? trace.endpos : origin;
+			}
+			if ( ends[ 0 ] != origin && ends[ 1 ] != origin ) {
+				origin[ axis ] = ( ends[ 0 ][ axis ] + ends[ 1 ][ axis ] ) * 0.5f;
+			}
+		}
 	}
 	if ( !crouch ) {
 		AddEdge( index, AddNode( origin, false ), up > STEP ? BOTMOVE_JUMP : up < -STEP ? BOTMOVE_DROP : BOTMOVE_WALK, 0 );
@@ -594,6 +628,13 @@ void idPlayBotGrid::Update( idPlayer *player, int maxNodes ) {
 	if ( !IsBusy() ) {
 		queue.clear();
 		firstQueued = 0;
+		// once more through the vents, for the ways that aren't straight. Not before, the straight ones are better.
+		for ( int i = 0; i < Num(); i++ ) {
+			if ( nodes[ i ].crouch && !nodes[ i ].dead && !nodes[ i ].slide ) {
+				nodes[ i ].slide = true;
+				Queue( i );
+			}
+		}
 	}
 }
 
