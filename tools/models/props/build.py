@@ -693,6 +693,14 @@ PROPS = {
     'firealarm': dict(FIXED, path='models/mapobjects/base/misc/firealarm.ase', make=('viewers', 'fire_alarm'), solid=('viewers', 'ALARM_S'), rules=1, rusty=0.6, size=1024, zoom=6, decals=[('FIRE', '-y', 0, 1.7, .95, (214, 208, 196))], paint={'': (140, 24, 20)}, frame=(104, 104, 100), look=dict(kept=.6)),
     'firebell': dict(FIXED, path='models/mapobjects/base/misc/firebell.ase', make=('viewers', 'fire_bell'), solid=('viewers', 'BELL_S'), rules=1, rusty=0.8, size=1024, zoom=5, paint={'': (140, 24, 20)}, frame=(104, 100, 98), look=dict(kept=.6)),
     'floortankpipe': dict(FIXED, path='models/mapobjects/steve_temp/floortankpipe.ase', make=('viewers', 'tank_pipe'), solid=('viewers', 'PIPE_S'), rules=1, rusty=2.8, paint={'': (150, 84, 46)}, frame=(74, 66, 58), look=dict(kept=.3)),
+    'storagecloset': dict(FIXED, path='models/mapobjects/filler/storagecloset.ase', make=('annex', 'closet'), solid=('annex', 'CLOSET_S'), rules=1, rusty=1.0, paint={'': (126, 133, 126)}, frame=(66, 70, 66), lamp=(188, 184, 166)),
+    'db_plaque': dict(FIXED, path='models/mapobjects/double_barrel_plaque/db_plaque_lo.lwo', make=('annex', 'plaque'), solid=('annex', 'PLAQUE_S'), rules=1, rusty=.15, size=2048, zoom=3, paint={'': (124, 58, 32)}, frame=(82, 82, 78), look=dict(kept=.6, accent=(168, 130, 58)), decals=[('GROOVY', '+x', -12.4, 4.7, .9, (52, 40, 20))], zones=lambda *a: __import__('annex').boards(*a)),
+    'sargepic': dict(FIXED, path='models/mapobjects/d3xpfiller/sargepic/sargepic.lwo', make=('annex', 'picture'), solid=('annex', 'PICTURE_S'), rules=1, rusty=.1, size=1024, zoom=3, quads=('annex', 'picture_art'), paint={'': (40, 34, 30)}, frame=(96, 84, 66), look=dict(kept=.6, accent=(168, 130, 58))),
+    'fishtank': dict(FIXED, path='models/mapobjects/phobos/fishtank_lo.lwo', make=('annex', 'tank_case'), solid=('annex', 'TANK_S'), rules=1, busy=1, rusty=.7, quads=('annex', 'tank_glass'), paint={'': (84, 95, 97)}, frame=(58, 65, 67)),
+    'erebus_support': dict(FIXED, path='models/david/erebus_support.ma', make=('annex', 'support'), solid=('annex', 'SUPPORT_S'), rules=1, rusty=2.4, paint={'': (90, 70, 46)}, frame=(64, 52, 40)),
+    'erebus_silocap': dict(FIXED, path='models/david/erebus_silocap.ma', make=('annex', 'silocap'), solid=('annex', 'SILOCAP_S'), rules=1, rusty=1.9, paint={'': (140, 131, 116)}, frame=(86, 68, 52)),
+    'security_arms': dict(FIXED, path='models/mapobjects/phobos/security_arms.lwo', make=('annex', 'arms'), solid=('annex', 'ARMS_SEC'), rules=1, busy=1, rusty=1.0, paint={'': (54, 56, 58)}, frame=(108, 106, 108), lamp=(150, 150, 140), look=dict(kept=.5, blank=1, accent=(150, 76, 22))),
+    'security_plat': dict(FIXED, path='models/mapobjects/phobos/security_plat.lwo', make=('annex', 'platform'), solid=('annex', 'PLAT_S'), rules=1, busy=1, rusty=1.5, quads=('annex', 'platform_gui'), paint={'': (192, 134, 26)}, frame=(74, 74, 72), lamp=(210, 208, 196), glow=(.9, .88, .78), look=dict(kept=.45, blank=1, accent=(150, 104, 30))),
     'viewer_desk': dict(FIXED, path='models/mapobjects/erebus/viewer_desk.lwo', make=('viewers', 'viewer_desk'), solid=('viewers', 'DESK_S'), rules=1, busy=1, rusty=1.2, lamp=(96, 118, 190), glow=(.30, .36, .62), pulse='.55 + .45 * sintable[ time * .2 ]', noshadow=True, paint={'': (88, 132, 112)}, frame=(92, 88, 84), look=dict(kept=.5, accent=(150, 84, 40))),
     'viewer_screen': dict(FIXED, path='models/mapobjects/erebus/viewer_screen.lwo', make=('viewers', 'viewer_screen'), solid=('viewers', 'SCREEN_S'), rules=1, rusty=1.0, quads=('viewers', 'VIEW_GUI'), noshadow=True, paint={'': (82, 130, 112)}, frame=(64, 64, 60), look=dict(kept=.5, blank=1)),
     'viewer_screen2': dict(FIXED, path='models/mapobjects/erebus/viewer_screen2.lwo', make=('viewers', 'viewer_screen'), solid=('viewers', 'SCREEN_S'), rules=1, rusty=1.0, quads=('viewers', 'VIEW_GUI'), noshadow=True, paint={'': (84, 84, 82)}, frame=(52, 52, 52), look=dict(kept=.5, blank=1)),
@@ -854,8 +862,8 @@ def bake(name, scale):
 
 def save(path, surfaces):
     """writes a finished model into mod/; the game goes by the ending of the name"""
-    import ase, lwo
-    f = 'mod/'+path; os.makedirs(os.path.dirname(f), exist_ok=True); (ase if f.endswith('.ase') else lwo).write(f, surfaces)
+    import ase, lwo, ma
+    f = 'mod/'+path; os.makedirs(os.path.dirname(f), exist_ok=True); {'.ase': ase, '.ma': ma}.get(os.path.splitext(f)[1], lwo).write(f, surfaces)
 
 # finished models that the levels use a second time, in another format or lying askew: new name: (model, rotation, shift, material in place of its display)
 POSED = {

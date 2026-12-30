@@ -21,11 +21,30 @@ AGAIN = {I+'aircannister/d3xp_aircannister.lwo': (I+'aircannister/aircannister.l
     'mapobjects/lab/fridge1/fridge1.lwo': ('mapobjects/lab/fridge1/fridge1_delta2b.lwo', (-.45, -4.7, .61), (.8714, .889, .8699)),   # the same refrigerator in another size
     'mapobjects/chairs/d3xp_chair2.lwo': (B+'chair2.ase', (-.15, -.37, 0)), 'mapobjects/chairs/d3xp_chair5.lwo': (B+'chair5.ase', (0, 0, 0))}
 
+# the same model with other pictures: {material: its new name, None to leave the part out, or (new name, corner of the picture to use: u0, v0, u1, v1)}
+AR, SO, OURS = 'mapobjects/arcade_machine/arcade_', 'models/mapobjects/filler/sodamachine', 'd3r_models/city/sodamachine'
+game = lambda n: {'models/'+AR+'logo': 'models/mapobjects/arcade/arcade_add%d' % n, 'models/'+AR+'decal1': None}
+broken = lambda m, ours: {SO: m, SO+'_add': (m, (.004, .925, .152, .995)), SO+'_add2': None, OURS: ours+'_broken'}
+DRESS = {AR+'machine_biggamehunt.lwo': (AR+'machine.lwo', game(1)), AR+'machine_hellanoid.lwo': (AR+'machine.lwo', game(2)), AR+'machine_martianbuddy.lwo': (AR+'machine.lwo', game(3)),
+    'mapobjects/dietsoda/sodamachine_straight_busted.lwo': ('mapobjects/filler/sodamachine.lwo', broken('models/mapobjects/broken_soda/broken_base', OURS)),
+    'mapobjects/dietsoda/sodamachine_straight_busted2.lwo': ('mapobjects/filler/sodamachine.lwo', broken('models/mapobjects/broken_soda/broken_base2', OURS+'sq'))}
+AGAIN.update({n: (f, (0, 0, 0)) for n, (f, _) in DRESS.items()})
+# a broken machine's lamps flicker with the game's own rhythm
+BROKEN = '\n'.join('%s_broken\n{\n\tnoDisplacement\n\tbumpmap\t%s_n.tga\n\tdiffusemap\t%s_d.tga\n\tpbrMap\t%s_orm.tga\n\t{\n\t\tblend\tadd\n\t\tmap\t%s_glow.tga\n\t\trgb\tflickertable[ time * 8 ]\n\t}\n}\n' % (m, OURS, m, OURS, OURS) for m in (OURS, OURS+'sq'))
+
+def dressed(S, swap):
+    for m, p, n, u, f in S:
+        t = swap.get(m, m)
+        if isinstance(t, tuple): t, r = t; u = np.array(r[:2])+u*(np.array(r[2:])-r[:2])
+        if t: yield t, p, n, u, f
+
 def again(new, out, roots):
     src, t, *k = AGAIN[new]; k = np.array(k[0] if k else (1, 1, 1)); root = next((r for r in reversed(roots) if os.path.exists(os.path.join(r, 'models', src))), None); assert root, 'not finished yet: '+src
     b = open(os.path.join(root, 'models', src), 'rb').read(); S = ase.parts(b.decode()) if src.endswith('.ase') else lwo.parts(b); S = [(m, p*k+np.array(t), n, u, f) for m, p, n, u, f in S if 'collision' not in m]
+    if new in DRESS: S = list(dressed(S, DRESS[new][1]))
     lo, hi = np.min([s[1].min(0) for s in S], 0), np.max([s[1].max(0) for s in S], 0); f = os.path.join(out, 'models', new); os.makedirs(os.path.dirname(f), exist_ok=True)
     lwo.write(f, S+[lwo.collision([(tuple(lo), tuple(hi))])]); print('INFO', new, sum(len(s[4]) for s in S), 'triangles', [s[0] for s in S], np.round(lo, 1), np.round(hi, 1), flush=True)
 
 if __name__ == '__main__':
     for n in AGAIN: again(n, sys.argv[1], sys.argv[2:])
+    os.makedirs(sys.argv[1]+'/materials', exist_ok=True); open(sys.argv[1]+'/materials/00_d3r_props_again.mtr', 'w').write(BROKEN)
