@@ -391,7 +391,7 @@ def z_liftpad(v, P, c):   # the outer field a little paler than the sunk one
 def z_fiveboards(v, P, c):
     d = (128-P[:, 2])*7.5; o = full(c, P); o[d < 179] = lin(108, 112, 110); y = (d > 366) & (d < 554); k = (d > 554) & (d < 742); o[y] = lin(196, 140, 30); o[y] *= (1-.14*stripes(P, 24, -1.0))[y]
     o[k] = (lin(38, 41, 47)+(lin(68, 71, 77)-lin(38, 41, 47))*stripes(P, 24, -1.0))[k]; o[d > 742] = lin(54, 56, 44); o[k & (P[:, 0] > .12)] = lin(150, 152, 154); return o
-def z_chutewall(v, P, c): return rusted(P, c, 64, 256, (98, 72, 54), -.65)
+def z_chutewall(v, P, c): return rusted(P, c, 64, 256, (84, 64, 52), -.5)
 def z_crosscover(v, P, c): return np.asarray(c)*(1-.16*flakes(P, 128, 128, -.3))
 def z_studlid(v, P, c): return rusted(P, c, 32, 64, (70, 44, 32), -.35)
 def z_treadplate2(v, P, c): o = rusted(P, c, 64, 64, (58, 54, 44), -.7); b = P[:, 0] > .05; o[b] = np.clip(np.asarray(c)*1.35, 0, .5); return o
@@ -739,7 +739,7 @@ PANELS = {
     'liftpad': dict(make=('base27', 'liftpad'), zones=z_liftpad, floor=True, bare=.3, stain=.3, accent=(150, 150, 146), size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BW+'lflift'], (64, 65, 63), (102, 104, 100))}, rusty=.35),
     'fiveboards': dict(make=('base27', 'fiveboards'), bend=True, zones=z_fiveboards, bare=.12, stain=.3, accent=(196, 92, 40), size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BW+'sopanel1a'], (106, 111, 108), (62, 70, 68))}, rusty=.7),
     'partition': dict(make=('base27', 'partition'), bare=.08, stain=.14, impacts=.4, size=(64, 128), res=1024, cuts=grid(64, 128, 64), looks={'': ([BW+'offcubicleframe1'], (124, 124, 126), (118, 118, 120))}, rusty=.1),
-    'chutewall': dict(make=('base27', 'chutewall'), zones=z_chutewall, bare=.15, stain=.35, accent=(112, 96, 74), size=(64, 256), cuts=[(1, 32)]+[(2, k) for k in range(32, 256, 32)], looks={'': (['textures/outside/outfactory12'], (122, 104, 86), (122, 84, 64))}, rusty=1.4),
+    'chutewall': dict(make=('base27', 'chutewall'), zones=z_chutewall, bare=.3, stain=.12, accent=(112, 96, 74), size=(64, 256), cuts=[(1, 32)]+[(2, k) for k in range(32, 256, 32)], looks={'': (['textures/outside/outfactory12'], (98, 94, 88), (104, 76, 60))}, rusty=1.2),
     'footpost': dict(make=('base27', 'footpost'), bare=.2, stain=.35, accent=(168, 104, 40), size=(16, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={'': ([BW+'a_sopanel2a_d01b'], (64, 61, 57), (72, 66, 60)), 'g': ([BW+'sopanel2a'], (80, 90, 86), (84, 92, 90))}, rusty=.9),
     'grooveseam': dict(make=('base27', 'grooveseam'), bare=.15, stain=.18, size=(16, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={'': (['textures/base_door/stedoorframe2_trim'], (122, 122, 124), (122, 122, 124))}, rusty=.3),
     'enamelplate': dict(make=('base27', 'enamelplate'), bare=0, stain=.14, size=(64, 32), res=1024, cuts=[(1, 32)], looks={'': (['textures/object/a_conpanel7'], (122, 176, 158), (96, 116, 108)), 'blk': (['textures/object/a_conpanel7blk'], (54, 53, 53), (58, 57, 57))}, rusty=.3),
