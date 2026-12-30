@@ -352,6 +352,7 @@ void idMaterial::CommonInit() {
 	subsurfaceAutoGen = 0;
 	subsurfaceAutoMatch = false;
 	// End of Code Modification - Subsurface Scattering
+	hair = false;	// Code Modification - Real Hair
 	gui = NULL;
 	memset( deformRegisters, 0, sizeof( deformRegisters ) );
 	editorAlpha = 1.0;
@@ -2463,6 +2464,15 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Subsurface Scattering
+		// Code Modification - Real Hair: strips with strands painted on them, their roots where t is 0 (Hair.h). Light goes
+		// through them, so both sides are drawn and they look the same.
+		else if ( !token.Icmp( "hair" ) ) {
+			hair = true;
+			cullType = CT_TWO_SIDED;
+			subsurfaceStrength = 0.0f;
+			continue;
+		}
+		// End of Code Modification - Real Hair
 		// lightFallofImage <imageprogram>
 		// specifies the image to use for the third axis of projected
 		// light volumes
@@ -2633,7 +2643,7 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 
 	// we can't just call ReceivesLighting(), because the stages are still
 	// in temporary form
-	if ( cullType == CT_TWO_SIDED ) {
+	if ( cullType == CT_TWO_SIDED && !hair ) {	// Code Modification - Real Hair: one sheet, lit the same from both sides
 		for ( i = 0 ; i < numStages ; i++ ) {
 			if ( pd->parseStages[i].lighting != SL_AMBIENT || pd->parseStages[i].texture.texgen != TG_EXPLICIT ) {
 				cullType = CT_FRONT_SIDED;

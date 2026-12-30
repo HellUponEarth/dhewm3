@@ -20,11 +20,14 @@ layout( location = 0 ) out uint outId;
 
 void main() {
 	uint slot = inAlpha.x & 0xffffffu;
-	uint samplerIndex = inAlpha.x >> 24u;
+	uint samplerIndex = ( inAlpha.x >> 24u ) & 127u;
 	float alpha = texture( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), inTexCoord ).a;
 	// keeps the average coverage of minified textures (alpha_test.glsl)
 	float lod = textureQueryLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), inTexCoord ).y;
-	if ( !AlphaTestPasses( alpha, uintBitsToFloat( inAlpha.y ), lod, inTexCoord, dFdx( inTexCoord ), dFdy( inTexCoord ) ) ) {
+	// ALPHA_HAIR (visbuffer_mesh.glsl)
+	bool passes = ( inAlpha.x & 0x80000000u ) != 0u ? HairPasses( alpha, uintBitsToFloat( inAlpha.y ), lod )
+		: AlphaTestPasses( alpha, uintBitsToFloat( inAlpha.y ), lod, inTexCoord, dFdx( inTexCoord ), dFdy( inTexCoord ) );
+	if ( !passes ) {
 		discard;
 	}
 	outId = inId;

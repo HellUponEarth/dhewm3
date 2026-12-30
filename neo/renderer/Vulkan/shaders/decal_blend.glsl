@@ -213,8 +213,14 @@ void ApplyDecalLayer( DecalLayer layer, uint join, float deepen, float body, ino
 	if ( dot( normal, normal ) > 1e-12 ) {
 		surface.normal = normalize( normal );
 	}
+	vec3 strand = surface.specular.rgb;
+	bool hair = uint( surface.params.g * 255.0 + 0.5 ) == 4u;	// SHADING_HAIR = 4
 	surface.specular = vec4( surface.specular.rgb * ( 1.0 - s.a ) + s.rgb, surface.specular.a * ( 1.0 - r.a ) + r.r );
 	surface.specular.rgb = mix( surface.specular.rgb, litSpecular, light );
+	// hair keeps the direction of its strands there and stays hair, until a liquid covers it
+	if ( hair ) {
+		surface.specular.rgb = join == 2u && r.a > 0.3 ? s.rgb / max( s.a, 1e-3 ) : strand;
+	}
 	// The shading model and the scattering mask stay the surface's, except under a liquid that covers enough of the pixel
 	// (SHADING_WET = 3)
 	if ( r.a > 0.0 ) {

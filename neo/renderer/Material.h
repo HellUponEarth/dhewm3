@@ -854,6 +854,11 @@ private:
 public:
 	mutable int			glassStage;
 	// End of Code Modification - Glass Reflections
+	// Code Modification - Real Hair: also at the end, for the same reason
+	bool				IsHair( void ) const { return hair; }
+private:
+	bool				hair;					// "hair"
+	// End of Code Modification - Real Hair
 };
 
 typedef idList<const idMaterial *> idMatList;

@@ -37,7 +37,7 @@ void main() {
 	}
 	vec2 params = texelFetch( gParams, pixel, 0 ).rg;
 	uint model = uint( params.g * 255.0 + 0.5 );
-	if ( model == SHADING_UNLIT ) {
+	if ( model == SHADING_UNLIT || model == SHADING_HAIR ) {
 		return;
 	}
 	vec4 albedoOcc = texelFetch( gAlbedo, pixel, 0 );

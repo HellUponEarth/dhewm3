@@ -92,6 +92,7 @@ const uint INSTANCE_ANIMATED		= 65536u;
 // what the decal volumes need to know (vk_local.h)
 const uint INSTANCE_NO_DECALS		= 4194304u;
 const uint INSTANCE_LEVEL			= 8388608u;
+const uint INSTANCE_HAIR			= 16777216u;
 
 // material inputs of an instance (vkGpuSurface_t), registers already evaluated
 struct Surface {
@@ -141,12 +142,14 @@ const uint SURFACE_SCREEN				= 4096u;	// a monitor's light, known to rays only
 const uint SURFACE_ADDS					= 8192u;	// a decal that lightens what is below and never covers it
 const uint SURFACE_ADDS_LINEAR			= 16384u;	// ... in amounts of light (r_vkLinearLight)
 const uint SURFACE_WET					= 1024u;	// a clear liquid (decalTransmittance)
+const uint SURFACE_HAIR					= 32768u;	// strands (idMaterial::IsHair)
 
 // G-buffer shading models (params.g * 255)
 const uint SHADING_DOOM					= 0u;	// diffuse + specular color, Doom 3's lighting model
 const uint SHADING_PBR					= 1u;	// GGX metal / roughness (PBRShading.h)
 const uint SHADING_UNLIT				= 2u;	// emissive only
 const uint SHADING_WET				= 3u;	// diffuse + a smooth liquid's reflection (wet_surface.glsl)
+const uint SHADING_HAIR				= 4u;	// strands; the specular color holds their direction (hair_surface.glsl)
 
 // what the visibility buffer draws: one entry per cluster
 struct Cluster {

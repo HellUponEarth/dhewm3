@@ -54,6 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
+#include "renderer/Hair.h"	// Code Modification - Real Hair
 
 #include "Model_local.h"
 
@@ -1422,6 +1423,13 @@ static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferS
 		R_ClearEntityDefDynamicModel( def );
 	}
 
+	// Code Modification - Real Hair: the hair comes and goes with the distance and with r_hair, also on a body that lies still
+	if ( R_Hair_Update( def ) && def->dynamicModel ) {
+		R_RenderThread_Sync();
+		R_ClearEntityDefDynamicModel( def );
+	}
+	// End of Code Modification - Real Hair
+
 	// if we don't have a snapshot of the dynamic model, generate it now
 	if ( !def->dynamicModel ) {
 		// Code Modification - Render Thread: see above, the cached snapshot is reused in place
@@ -1431,8 +1439,10 @@ static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferS
 		// instantiate the snapshot of the dynamic model, possibly reusing memory from the cached snapshot
 		R_MD5_QueueSkinning( deferSkinning );		// Code Modification - Parallel Monsters
 		R_MD5_AllowGpuPoses( true );				// Code Modification - GPU Skinning
+		R_Hair_Show( def->hairShown );				// Code Modification - Real Hair
 		def->cachedDynamicModel = model->InstantiateDynamicModel( poseParms, tr.viewDef, def->cachedDynamicModel );	// Code Modification - Uncapped Frame Rate
 		R_MD5_AllowGpuPoses( false );				// Code Modification - GPU Skinning
+		R_Hair_Show( true );						// Code Modification - Real Hair
 		R_MD5_QueueSkinning( false );				// Code Modification - Parallel Monsters
 
 		if ( def->cachedDynamicModel ) {

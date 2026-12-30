@@ -319,6 +319,10 @@ public:
 	const idMaterial *		poseSliceShader;
 	const void *			poseSliceOverlay;
 	// End of Code Modification - Monster Crowds
+	// Code Modification - Real Hair: see R_Hair_Update()
+	bool					hairShown;			// what the snapshot was made with
+	int						hairFrame;			// decided once per frame
+	// End of Code Modification - Real Hair
 	int						worldArea;		// Code Modification - Light Reach: the area this is the geometry of, -1 for everything but the level itself
 	int						wallPanelArea;	// Code Modification - Wall Panels: the area of a panel of the level, -1 for everything else
 	// End of Code Modification - Unchanged Pose

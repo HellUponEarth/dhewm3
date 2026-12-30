@@ -2566,6 +2566,9 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	if ( emissive ) {
 		out.flags |= VK_SURFACE_EMISSIVE;
 	}
+	if ( material->IsHair() ) {
+		out.flags |= VK_SURFACE_HAIR;
+	}
 	if ( R_DecalAdds( material ) ) {
 		out.flags |= VK_LinearLight() ? VK_SURFACE_ADDS | VK_SURFACE_ADDS_LINEAR : VK_SURFACE_ADDS;
 	}
@@ -3047,6 +3050,9 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		}
 		inst.persistentId = VK_PersistentId( inst.entity, inst.material );
 		inst.flags |= VK_DecalFlags( surf );
+		if ( material->IsHair() ) {
+			inst.flags |= VK_INSTANCE_HAIR;
+		}
 		// pass flags and the material inputs
 		if ( isDecal ) {
 			inst.flags |= VK_INSTANCE_DECAL;
