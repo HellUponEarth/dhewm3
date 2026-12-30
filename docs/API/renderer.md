@@ -4917,6 +4917,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual const renderLight_t *idRenderWorld::GetRenderLight( qhandle_t lightHandle ) const`
 - method `virtual exitPortal_t idRenderWorld::GetPortal( int areaNum, int portalNum )` returns one portal from an area
 - method `virtual guiPoint_t idRenderWorld::GuiTrace( qhandle_t entityHandle, const idVec3 start, const idVec3 end ) const` Checks a ray trace against any gui surfaces in an entity, returning the fraction location of the trace on the gui surface, or -1,-1 if no hit. This doesn't do any occlusion testing, simply ignoring non-gui surfaces. start / end are in global world coordinates.
+- method `virtual idRenderModel *idRenderWorld::OwnModel( idRenderModel *model )` Entities share their models. This is a copy for one that gets dents, or the model itself if it is a copy already, and NULL if it can't have any. It belongs to the world, lasts as long as the level, and has the name of the shared one, for savegames.
 - method `virtual int idRenderWorld::BoundsInAreas( const idBounds &bounds, int *areas, int maxAreas ) const` fills the *areas array with the numbers of the areas the bounds cover returns the total number of areas the bounds cover
 - method `virtual int idRenderWorld::GetPortalState( qhandle_t portal )`
 - method `virtual int idRenderWorld::NumAreas( void ) const` returns the number of portal areas in a map, so game code can build information tables for the different areas
@@ -5056,9 +5057,11 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float wallHole_t::backRadius` on the far side, 0 = a crater that doesn't go through
 - member `float wallHole_t::bend` how deep the wall is pressed in, 0 = not at all
 - member `float wallHole_t::bendFall` what lies this deep in the wall doesn't move any more, 0 = both sides of the wall do
+- member `float wallHole_t::bendFront` the same in front of it, for something that isn't flat. 0 = all that sticks out of the wall moves along
 - member `float wallHole_t::depth` with backRadius the thickness of the wall
 - member `float wallHole_t::radius` 0 = no hole
 - member `float[2] wallHole_t::bendSize` half its sides, along the two normal vectors of dir
+- member `idRenderModel *wallHole_t::model` NULL = the level, otherwise one of idRenderWorld::OwnModel(). All of the above is in its space then
 - member `idVec3 wallHole_t::bendMiddle` of the rectangle that moves, on the surface of the wall
 - member `idVec3 wallHole_t::dir` into the wall
 - member `idVec3 wallHole_t::origin` on the surface of the wall
@@ -5550,11 +5553,14 @@ Made by tools/api/api.py, see [README](README.md).
 - function `float GridNoise( const float *grid, const int width, const int height, const float x, const float y )` Noise on a grid of random numbers that closes in x
 - function `float Mix( const float a, const float b, const float f )`
 - function `float PolyArea( const holePoly_t &p )`
+- function `int AddTouched( idRenderEntityLocal *def, const idWallShape &shape, const idBounds &bounds, std::vector<holeSurface_t> &surfaces )` The surfaces of one entity that a box around a change touches.
 - function `int FindSurfaces( idRenderWorldLocal *world, const idWallShape &shape, const int *areas, int numAreas, std::vector<holeSurface_t> &surfaces )` What a box around a change of a wall touches.
 - function `srfTriangles_t *CutSurface( const idWallShape &shape, const holeSurface_t &from, const srfTriangles_t *tri )` Returns NULL if nothing of it was hit.
 - function `srfTriangles_t *ReplaceTris( const srfTriangles_t *from, const std::vector<bool> &gone, const std::vector<holePoly_t> &pieces, const std::vector<int> &pieceTris, const std::vector<bool> &fans )` The surface with some of its triangles exchanged for pieces. The rest was worked out when the level was loaded and is still right, so it is copied: a hole costs the same in a large room as in a small one, and the light on the wall doesn't change. A surface that loses everything keeps one empty triangle, because the numbers of the other surfaces must stay.
 - function `static int RelightThrough( idRenderWorldLocal *world, const idVec3 &middle, int front, int back )` The lights of a level only reach the areas that they were seen to shine into when it was loaded. All others go by their size, so they are behind the wall already. Returns how many had to be looked at again.
+- function `void CopySurfaces( const idRenderModel *from, idRenderModelStatic *to )`
 - function `void FreeInteractionsOf( idRenderEntityLocal *def, const srfTriangles_t *tri )` Lists of lit triangles that were made from a surface which is no longer drawn
+- function `void LoadPolys( std::vector<holeSurface_t> &surfaces )` The triangles that were found, in world space. Apart from finding them, because a spot that is too fine for another dent is left alone, and copying thousands of triangles only to find that out took most of the time.
 - function `void R_CutPendingWallHoles( void )` those of idRenderWorldLocal::CutWallHole(), once per frame
 - function `void SplitPoly( const holePoly_t &p, const idVec3 &normal, const float dist, holePoly_t &front, holePoly_t &back )` Splits a polygon at a plane. Pieces that are too small to be seen are left out.
 - constant `const float BEND_SMALL` a dent smaller than this has half as many squares
@@ -5565,6 +5571,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const float HOLE_WELD` corners closer together are one
 - constant `const int HOLE_RINGS` outlines from the front of the wall to the back
 - constant `const int HOLE_SIDES` most corners of the outline
+- constant `const int MAX_BEND_TRIS` what is this fine already takes no more dents: one more would hardly show, but cost a hitch
 - constant `const int MAX_CUT_VERTS` a surface with more stays as it is, the light code can't take much more
 - cvar `r_holeMsec "1.0"` time per frame for cutting holes into walls, at least one is cut
 - cvar `r_showHoles "0"` print the time that each hole in a wall took
@@ -5582,6 +5589,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual void idBendShape::Move( idDrawVert &v ) const`
 - method `void idBendShape::Init( const wallHole_t &hole )`
 - member `const idVec3 *idBendShape::shape`
+- member `float idBendShape::ahead` like fall, in front
 - member `float idBendShape::deep`
 - member `float idBendShape::fall`
 - member `float[2] idBendShape::half`
@@ -5614,15 +5622,19 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float[9] idHoleShape::inner` a circle that lies inside of the outline
 - member `idVec3[9][28] idHoleShape::ring` x, y across, z along dir
 - member `int idHoleShape::sides` corners of each outline
+- method `virtual idRenderModel *idRenderWorldLocal::OwnModel( idRenderModel *model )` Wall Holes
 - method `virtual void idRenderWorldLocal::CutWallHole( const wallHole_t &hole )` Wall Holes
 - method `bool idWallHoles::AddPortal( idRenderWorldLocal *world, const idWinding &w, int front, int back )` What lies behind the wall is only drawn, lit and heard if the areas are joined.
 - method `bool idWallHoles::Cut( idRenderWorldLocal *world, const wallHole_t &hole )` false = nothing was there to cut
-- method `idRenderModelStatic *idWallHoles::OwnModel( idRenderEntityLocal *def )` The panels of a level share their models, so the one with the hole needs a copy.
+- method `idRenderModel *idWallHoles::OwnModel( idRenderModel *model )` for something that isn't part of the level, see idRenderWorld::OwnModel()
+- method `idRenderModelStatic *idWallHoles::OwnPanel( idRenderEntityLocal *def )` The panels of a level share their models, so the one with the hole needs a copy.
 - method `idWallHoles::idWallHoles( void )`
 - method `void idWallHoles::AddLining( idRenderWorldLocal *world, srfTriangles_t *tri, const idMaterial *material, int area )` Like a wall panel it is put into its area directly, because its bounds lie inside the solid wall.
 - method `void idWallHoles::Bend( idRenderWorldLocal *world, const wallHole_t &hole )`
+- method `void idWallHoles::CutModel( const wallHole_t &hole )` Several entities can have the model in several worlds, but only their lit triangles know about it. What moves in the meantime doesn't matter, as everything is in the space of the model.
 - method `void idWallHoles::CutPending( idRenderWorldLocal *world )` A shotgun makes more than a dozen holes at once. Nobody sees that some come a few frames later, but everybody would feel it if all were cut in one.
 - method `void idWallHoles::Exchange( idRenderEntityLocal *def, int surface, srfTriangles_t *with )`
+- method `void idWallHoles::FillCopies( void )`
 - method `void idWallHoles::KeepOriginal( idRenderModelStatic *model, int surface )` A restarted level is not read again, it goes on with the models it has.
 - method `void idWallHoles::Restore( idRenderWorldLocal *world )` Gives the level back its walls. The entities of the world must be gone.
 - class `class idWallShape` The part of a wall that changes, a box with dir as its depth.
@@ -5649,13 +5661,18 @@ Made by tools/api/api.py, see [README](README.md).
 
 - constant `const int MAX_HOLE_PORTALS` holes between two areas of a level, the others are drawn as craters
 - class `class idWallHoles`
+- typedef `typedef struct copy_t idWallHoles::copy_t`
 - typedef `typedef struct original_t idWallHoles::original_t`
 - method `int idWallHoles::NumPortals( void ) const`
 - method `void idWallHoles::Queue( const wallHole_t &hole )` cut at the start of the next frames, when nothing is drawn, a few at a time
+- member `idList<copy_t> idWallHoles::empty` copies for entities that have no surfaces yet
 - member `idList<idRenderModelStatic *> idWallHoles::models` insides of holes, and panels that got a hole
 - member `idList<original_t> idWallHoles::originals`
 - member `idList<wallHole_t> idWallHoles::pending`
 - member `int idWallHoles::numPortals`
+- struct `struct idWallHoles::copy_t`
+- member `const idRenderModel *idWallHoles::copy_t::from`
+- member `idRenderModelStatic *idWallHoles::copy_t::model`
 - struct `struct idWallHoles::original_t`
 - member `idRenderModelStatic *idWallHoles::original_t::model`
 - member `int idWallHoles::original_t::surface`

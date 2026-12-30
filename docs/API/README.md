@@ -27,7 +27,7 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [game-gamesys](game-gamesys.md) | 10 | 7 |  | 9 | 93 | 214 | 232 | 61 | 3 | 24 | 29 | 106 |  |
 | [game-physics](game-physics.md) | 39 | 19 | 6 | 19 | 13 | 1117 | 44 | 443 | 109 | 14 |  |  |  |
 | [game-script](game-script.md) | 11 | 5 | 2 | 11 |  | 361 | 39 | 130 | 226 | 12 |  |  |  |
-| [game_shared](game_shared.md) | 36 | 76 | 9 | 68 | 88 | 733 | 89 | 896 | 381 | 1 | 100 |  |  |
+| [game_shared](game_shared.md) | 36 | 77 | 9 | 69 | 92 | 735 | 89 | 903 | 385 | 1 | 100 |  |  |
 | [game_shared-ecs](game_shared-ecs.md) | 3 | 4 | 1 | 5 | 11 | 22 | 8 | 33 | 8 |  | 3 |  |  |
 | [game_shared-physics](game_shared-physics.md) | 1 | 4 |  |  | 3 | 48 | 1 | 62 | 14 |  | 3 |  |  |
 | [idlib](idlib.md) | 28 | 11 | 2 | 10 | 81 | 722 | 39 | 192 | 49 | 142 |  |  |  |
@@ -36,7 +36,7 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [idlib-geometry](idlib-geometry.md) | 10 | 6 | 1 | 8 | 2 | 211 |  | 70 | 10 | 12 |  |  |  |
 | [idlib-hashing](idlib-hashing.md) |  | 2 |  | 5 | 17 |  | 2 | 6 |  | 26 |  |  |  |
 | [idlib-math](idlib-math.md) | 58 | 3 | 3 | 11 | 117 | 1370 | 36 | 170 | 51 | 337 | 1 |  |  |
-| [renderer](renderer.md) | 66 | 269 | 39 | 288 | 833 | 1177 | 664 | 2597 | 668 | 246 | 83 | 42 |  |
+| [renderer](renderer.md) | 66 | 270 | 39 | 289 | 836 | 1182 | 664 | 2603 | 669 | 246 | 83 | 42 |  |
 | [renderer-Vulkan](renderer-Vulkan.md) | 8 | 210 | 4 | 175 | 998 | 51 | 130 | 2329 | 480 | 16 | 345 | 4 |  |
 | [shaders](shaders.md) |  |  |  |  |  |  |  |  |  |  |  |  | 382 |
 | [sound](sound.md) | 34 | 40 | 3 | 47 | 52 | 393 | 58 | 518 | 103 | 33 | 16 | 7 |  |
@@ -54,4 +54,4 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [tools-compilers-roqvq](tools-compilers-roqvq.md) | 4 | 6 |  | 6 | 5 | 74 | 1 | 133 | 2 | 58 |  |  |  |
 | [tools-debugger](tools-debugger.md) | 2 |  | 1 |  | 5 | 30 | 4 | 26 | 19 | 6 |  |  |  |
 | [ui](ui.md) | 51 | 16 | 5 | 15 | 24 | 919 | 38 | 533 | 160 | 31 | 9 |  |  |
-| **All** | 709 | 989 | 205 | 1032 | 4188 | 13751 | 2188 | 12850 | 4496 | 1548 | 723 | 280 | 382 |
+| **All** | 709 | 991 | 205 | 1034 | 4195 | 13758 | 2188 | 12863 | 4501 | 1548 | 723 | 280 | 382 |
