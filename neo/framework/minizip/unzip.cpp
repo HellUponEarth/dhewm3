@@ -2018,12 +2018,13 @@ extern int ZEXPORT unzSetOffset (unzFile file, uLong pos) {
 // adjusted for MiniZip 1.1 by Daniel Gibson
 
 
-extern unzFile unzReOpen (const char* path, unzFile file)
+/* Code Modification - Parallel File Reads: opens the file at pos. Never changes the shared handle "file", so several
+   threads can open files of one zip. size gets the uncompressed size */
+extern unzFile unzReOpen (const char* path, unzFile file, ZPOS64_T pos, ZPOS64_T* size)
 {
 	unz64_s* s;
-	unz64_s* zFile = (unz64_s*)file;
 
-	if(zFile == NULL)
+	if(file == NULL)
 		return NULL;
 
 	// create unz64_s* "s" as clone of "file"
@@ -2031,22 +2032,28 @@ extern unzFile unzReOpen (const char* path, unzFile file)
 	if(s == NULL)
 		return NULL;
 
-	memcpy(s, zFile, sizeof(unz64_s));
+	memcpy(s, file, sizeof(unz64_s));
+	s->pfile_in_zip_read = NULL;
 
-	// create new filestream for path
-	voidp fin = ZOPEN64(s->z_filefunc,
-	                    path,
-	                    ZLIB_FILEFUNC_MODE_READ | ZLIB_FILEFUNC_MODE_EXISTING);
+	// set a new filestream for path in s
+	s->filestream = ZOPEN64(s->z_filefunc,
+	                        path,
+	                        ZLIB_FILEFUNC_MODE_READ | ZLIB_FILEFUNC_MODE_EXISTING);
 
-	if( fin == NULL ) {
+	if( s->filestream == NULL ) {
 		TRYFREE(s);
 		return NULL;
 	}
 
-	// set that filestream in s
-	s->filestream = fin;
+	if( unzSetOffset64( s, pos ) != UNZ_OK ) {
+		ZCLOSE64(s->z_filefunc, s->filestream);
+		TRYFREE(s);
+		return NULL;
+	}
+	*size = s->cur_file_info.uncompressed_size;
 
 	unzOpenCurrentFile( s );
 
 	return (unzFile)s;
 }
+/* End of Code Modification - Parallel File Reads */

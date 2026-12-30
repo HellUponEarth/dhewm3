@@ -1468,6 +1468,7 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 			if ( image->allowDownSize == allowDownSize && image->depth == depth ) {
 				// note that it is used this level load
 				image->levelLoadReferenced = true;
+				R_ImageCache_ReadAhead( image );	// Code Modification - Parallel File Reads
 				if ( image->partialImage != NULL ) {
 					image->partialImage->levelLoadReferenced = true;
 				}
@@ -1485,6 +1486,7 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 			if ( image->allowDownSize == allowDownSize && image->depth == depth ) {
 				// the already created one is already the highest quality
 				image->levelLoadReferenced = true;
+				R_ImageCache_ReadAhead( image );	// Code Modification - Parallel File Reads
 				if ( image->partialImage != NULL ) {
 					image->partialImage->levelLoadReferenced = true;
 				}
@@ -1494,6 +1496,7 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 			image->allowDownSize = allowDownSize;
 			image->depth = depth;
 			image->levelLoadReferenced = true;
+			R_ImageCache_ReadAhead( image );	// Code Modification - Parallel File Reads
 			if ( image->partialImage != NULL ) {
 				image->partialImage->levelLoadReferenced = true;
 			}
@@ -1525,6 +1528,7 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 	image->filter = filter;
 
 	image->levelLoadReferenced = true;
+	R_ImageCache_ReadAhead( image );	// Code Modification - Parallel File Reads
 
 	// also create a shrunken version if we are going to dynamically cache the full size image
 	if ( image->ShouldImageBePartialCached() ) {
@@ -2010,7 +2014,7 @@ void idImageManager::EndLevelLoad() {
 	}
 
 	// load the ones we do need, if we are preloading
-	// Code Modification - Image Cache: the list first, so the job system can read the files of the next images meanwhile
+	// Code Modification - Image Cache: the list first, so the I/O threads can read the files of the next images meanwhile
 	idList<idImage *> needed;
 	for ( int i = 0 ; i < images.Num() ; i++ ) {
 		idImage	*image = images[ i ];
@@ -2018,13 +2022,8 @@ void idImageManager::EndLevelLoad() {
 			needed.Append( image );
 		}
 	}
-	int batchEnd = R_ImageCache_Prefetch( needed, 0 );
-	int nextBatchEnd = R_ImageCache_Prefetch( needed, batchEnd );
 	for ( int i = 0; i < needed.Num(); i++ ) {
-		if ( i == batchEnd ) {
-			batchEnd = nextBatchEnd;
-			nextBatchEnd = R_ImageCache_Prefetch( needed, batchEnd );
-		}
+		R_ImageCache_Prefetch( needed, i );
 		if ( needed[i]->texnum == idImage::TEXTURE_NOT_LOADED ) {	// the loading screen may have needed it by now
 			loadCount++;
 			needed[i]->ActuallyLoadImage( true, false );

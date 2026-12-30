@@ -164,7 +164,7 @@ idFile *R_ImageCacheFile_Open( idStr &name ) {
 ====================
 SkipTo
 
-	Forward where possible: going back inside a .pk4 opens the file again, which only the main thread may do.
+	Forward where possible: going back inside a .pk4 opens the file again and unpacks it from the start.
 ====================
 */
 static bool SkipTo( idFile *f, int offset ) {

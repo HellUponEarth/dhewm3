@@ -297,4 +297,9 @@ extern idFileSystem *		fileSystem;
 idFile *	FileSystem_OpenNearest( const char *first, const char *second, bool &openedSecond );
 // End of Code Modification - KTX2 Textures
 
+// Code Modification - Parallel File Reads: reads a file through and throws it away, so that it comes from memory when it is
+// opened for real. Any thread. Returns its size, -1 if there is no such file.
+int			FileSystem_ReadThrough( const char *relativePath );
+// End of Code Modification - Parallel File Reads
+
 #endif /* !__FILESYSTEM_H__ */

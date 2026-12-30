@@ -332,7 +332,7 @@ static void R_ImageAdd( byte *data1, int width1, int height1, byte *data2, int w
 
 
 // we build a canonical token form of the image program here
-static char parseBuffer[MAX_IMAGE_NAME];
+static thread_local char parseBuffer[MAX_IMAGE_NAME];	// Code Modification - Parallel File Reads: thread_local
 
 /*
 ===================

@@ -438,7 +438,7 @@ extern int ZEXPORT unzSetOffset (unzFile file, uLong pos);
 
 // the following function was added for doom3 by id Software
 
-extern unzFile unzReOpen( const char* path, unzFile file );
+extern unzFile unzReOpen( const char* path, unzFile file, ZPOS64_T pos, ZPOS64_T* size );	/* Code Modification - Parallel File Reads: pos, size */
 
 /*
   Re-Open a Zip file, i.e. clone an existing one and give it a new file descriptor.

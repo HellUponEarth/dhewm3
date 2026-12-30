@@ -30,7 +30,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // cached in reliefcache/ under the save path.
 //
 // Threads and data: the height fields are requested by the main thread while the back end is idle
-// (VK_Relief_LoadWorld), since image files can't be read anywhere else. Everything per surface belongs to the back
+// (VK_Relief_LoadWorld), since images can't be decoded anywhere else. Everything per surface belongs to the back
 // end's thread. The background threads only see jobs, which own copies of all they need.
 //
 // Cost: about 45 bytes per triangle in the pools plus its acceleration structure (r_vkReliefMaxTriangles limits it),
@@ -63,6 +63,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"
 #include "framework/Session.h"
+#include "framework/StreamingIO.h"
 #include "framework/DeclSkin.h"
 
 #include "renderer/ReliefMesh.h"
@@ -133,10 +134,13 @@ typedef struct reliefSource_s {
 	reliefField_t			field;
 	std::atomic<int>		state;
 	bool					saveCache;	// main thread: not in the cache yet
+	int						request;	// main thread: the I/O threads look for its cache file, 0 = done
+	bool					needsImage;	// what they found: not in the cache
 	std::vector<uint8_t>	rgba;		// input, empty when the heights came from the cache
 	int						width, height;
 	int						size;
-							reliefSource_s() : isHeightMap( false ), atlas( false ), state( RSRC_WORKING ), saveCache( false ), width( 0 ), height( 0 ), size( 0 ) {}
+							reliefSource_s() : isHeightMap( false ), atlas( false ), state( RSRC_WORKING ), saveCache( false ), request( 0 ), needsImage( false ), width( 0 ), height( 0 ), size( 0 ) {}
+							~reliefSource_s() { if ( request ) { StreamIO_Release( request ); } }	// may still be reading into it
 } reliefSource_t;
 
 typedef struct {
@@ -564,51 +568,59 @@ static void VK_Relief_HalfImage( std::vector<uint8_t> &rgba, int &width, int &he
 
 /*
 ====================
-VK_Relief_Source
+VK_Relief_FindCached
 
-	The heights of an image program, from memory, the cache or the image; NULL = no such image
+	Any thread
 ====================
 */
-static std::shared_ptr<reliefSource_t> VK_Relief_Source( const char *program, bool isHeightMap, bool prop ) {
-	const int size = VK_Relief_TextureSize();
-	const std::string key = std::string( va( "%c%d ", isHeightMap ? 'h' : ( prop ? 'a' : 'n' ), size ) ) + program;
-	std::unordered_map<std::string, std::shared_ptr<reliefSource_t> >::iterator it = vkrl.sources.find( key );
-	if ( it != vkrl.sources.end() ) {
-		return it->second;
-	}
-	std::shared_ptr<reliefSource_t> src = std::make_shared<reliefSource_t>();
-	src->program = program;
-	src->isHeightMap = isHeightMap;
-	src->atlas = prop && !isHeightMap;
-	src->size = size;
-	vkrl.sources[key] = src;
-
+static bool VK_Relief_FindCached( idFile *, void *, void *data ) {
+	reliefSource_t &src = *(reliefSource_t *)data;
 	ID_TIME_T sourceTime = FILE_NOT_FOUND_TIMESTAMP;
-	R_LoadImageProgram( program, NULL, NULL, NULL, &sourceTime );
-	if ( sourceTime == FILE_NOT_FOUND_TIMESTAMP ) {
-		src->state = RSRC_NONE;
-		return src;
-	}
+	R_LoadImageProgram( src.program.c_str(), NULL, NULL, NULL, &sourceTime );
 	bool flat = false;
-	if ( VK_Relief_ReadCache( *src, sourceTime, flat ) ) {
-		if ( flat ) {
+	if ( sourceTime == FILE_NOT_FOUND_TIMESTAMP ) {
+		src.state = RSRC_NONE;
+	} else if ( !VK_Relief_ReadCache( src, sourceTime, flat ) ) {
+		src.needsImage = true;
+	} else if ( flat ) {
+		src.state = RSRC_NONE;
+	}
+	return true;
+}
+
+/*
+====================
+VK_Relief_FinishSource
+
+	Reads the image if the heights weren't cached, and queues the work on them
+====================
+*/
+static void VK_Relief_FinishSource( const std::shared_ptr<reliefSource_t> &src ) {
+	if ( src->request ) {
+		const bool read = StreamIO_Wait( src->request ) == STREAMIO_DONE;
+		StreamIO_Release( src->request );
+		src->request = 0;
+		if ( !read ) {
 			src->state = RSRC_NONE;
-			return src;
 		}
-	} else {
+	}
+	if ( src->state == RSRC_NONE ) {
+		return;
+	}
+	if ( src->needsImage ) {
 		byte *pic = NULL;
 		int width = 0, height = 0;
-		R_LoadImageProgram( program, &pic, &width, &height, NULL );
+		R_LoadImageProgram( src->program.c_str(), &pic, &width, &height, NULL );
 		if ( !pic || width < 1 || height < 1 ) {
 			if ( pic ) {
 				R_StaticFree( pic );
 			}
 			src->state = RSRC_NONE;
-			return src;
+			return;
 		}
 		src->rgba.assign( pic, pic + (size_t)width * height * 4 );
 		R_StaticFree( pic );
-		while ( Min( width, height ) >= 2 * Max( 2, size ) && ( width & 1 ) == 0 && ( height & 1 ) == 0 ) {
+		while ( Min( width, height ) >= 2 * Max( 2, src->size ) && ( width & 1 ) == 0 && ( height & 1 ) == 0 ) {
 			VK_Relief_HalfImage( src->rgba, width, height );
 		}
 		src->width = width;
@@ -629,6 +641,50 @@ static std::shared_ptr<reliefSource_t> VK_Relief_Source( const char *program, bo
 		vkrq.fieldJobs.push_back( job );
 	}
 	vkrq.wake.notify_all();		// not notify_one: it could wake a thread that is only here for the other kind
+}
+
+/*
+====================
+VK_Relief_FinishSources
+====================
+*/
+static void VK_Relief_FinishSources( void ) {
+	for ( std::unordered_map<std::string, std::shared_ptr<reliefSource_t> >::iterator it = vkrl.sources.begin(); it != vkrl.sources.end(); ++it ) {
+		if ( it->second->request ) {
+			VK_Relief_FinishSource( it->second );
+			session->PacifierUpdate();
+		}
+	}
+}
+
+/*
+====================
+VK_Relief_Source
+
+	The heights of an image program, from memory, the cache or the image; state is RSRC_NONE if there are none.
+	While a level loads the I/O threads look for the cache files, and VK_Relief_EndLevelLoad() waits for them.
+====================
+*/
+static std::shared_ptr<reliefSource_t> VK_Relief_Source( const char *program, bool isHeightMap, bool prop ) {
+	const int size = VK_Relief_TextureSize();
+	const std::string key = std::string( va( "%c%d ", isHeightMap ? 'h' : ( prop ? 'a' : 'n' ), size ) ) + program;
+	std::unordered_map<std::string, std::shared_ptr<reliefSource_t> >::iterator it = vkrl.sources.find( key );
+	if ( it != vkrl.sources.end() ) {
+		return it->second;
+	}
+	std::shared_ptr<reliefSource_t> src = std::make_shared<reliefSource_t>();
+	src->program = program;
+	src->isHeightMap = isHeightMap;
+	src->atlas = prop && !isHeightMap;
+	src->size = size;
+	vkrl.sources[key] = src;
+	if ( StreamIO_ReadsInParallel() ) {
+		src->request = StreamIO_ReadWith( NULL, 0, NULL, 0, VK_Relief_FindCached, src.get() );
+	}
+	if ( !src->request ) {
+		VK_Relief_FindCached( NULL, NULL, src.get() );
+		VK_Relief_FinishSource( src );
+	}
 	return src;
 }
 
@@ -1012,6 +1068,7 @@ void VK_Relief_EndLevelLoad( void ) {
 	if ( vkrl.sources.empty() ) {
 		return;
 	}
+	VK_Relief_FinishSources();
 	const int waitStart = Sys_Milliseconds();
 	{
 		std::unique_lock<std::mutex> guard( vkrq.lock );

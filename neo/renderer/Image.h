@@ -236,7 +236,7 @@ public:
 	// Code Modification - Image Cache: block compressed copies of loaded images, see Image_load.cpp
 	void		ImageCacheFileName( idStr &name ) const;		// without extension
 	bool		LoadCachedImage();
-	struct imageCacheLoad_t *	OpenCachedImage();
+	bool		OpenCachedImage( struct imageCacheLoad_t &load ) const;	// any thread
 	void		UploadCachedImage( const struct imageCacheLoad_t &load );
 	void		GenerateCachedImage( byte *scaledBuffer, int width, int height, bool preserveBorder );
 	// End of Code Modification - Image Cache
@@ -520,7 +520,8 @@ extern imageLoadStats_t	imageLoadStats;
 
 // Code Modification - Image Cache: has the job system read the cache files of the images from index from on. Returns the
 // index after the last one it took. Two batches can wait at a time.
-int		R_ImageCache_Prefetch( const idList<idImage *> &images, int from );
+void	R_ImageCache_Prefetch( const idList<idImage *> &images, int from );	// before each of the images is loaded
+void	R_ImageCache_ReadAhead( const idImage *image );		// the level that loads will need it
 void	R_ImageCache_EndPrefetch( void );
 // End of Code Modification - Image Cache
 // End of Code Modification - Image Load Profiling

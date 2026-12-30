@@ -53,6 +53,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/ModelManager.h"
 
 #include "framework/EngineCore.h" // Code Modification - Render Thread
+#include "framework/StreamingIO.h"	// Code Modification - Parallel File Reads
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Loading Screen
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "framework/Session_local.h"
@@ -414,6 +415,7 @@ void idSessionLocal::Stop() {
 
 	// clear mapSpawned and demo playing flags
 	UnloadMap();
+	StreamIO_EndLevelLoad();	// Code Modification - Parallel File Reads: an error may have ended a level load halfway
 
 	// disconnect async client
 	idAsyncNetwork::client.DisconnectFromServer();
@@ -1682,6 +1684,8 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		currentMapName = fullMapName;
 	}
 
+	StreamIO_BeginLevelLoad( fullMapName );	// Code Modification - Parallel File Reads
+
 	// note which media we are going to need to load
 	if ( !reloadingSameMap ) {
 		declManager->BeginLevelLoad();
@@ -1788,6 +1792,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		SetBytesNeededForMapLoad( mapString.c_str(), fileSystem->GetReadCount() );
 	}
 	uiManager->EndLevelLoad();
+	StreamIO_EndLevelLoad();	// Code Modification - Parallel File Reads
 
 	if ( !idAsyncNetwork::IsActive() && !loadingSaveGame ) {
 		// run a few frames to allow everything to settle

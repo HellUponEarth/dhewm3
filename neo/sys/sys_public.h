@@ -285,6 +285,7 @@ void			Sys_ShowConsole( int visLevel, bool quitOnClose );
 
 void			Sys_Mkdir( const char *path );
 ID_TIME_T			Sys_FileTimeStamp( FILE *fp );
+bool			Sys_IsOnHardDisk( const char *path );	// Code Modification - Parallel File Reads: a drive with a moving head; false if unknown
 // NOTE: do we need to guarantee the same output on all platforms?
 const char *	Sys_TimeStampToStr( ID_TIME_T timeStamp );
 

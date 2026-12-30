@@ -34,6 +34,11 @@ If you have questions concerning this license or the applicable additional terms
 	#include <unistd.h>
 #endif
 
+// Code Modification - Parallel File Reads
+#include <atomic>
+#include <mutex>
+// End of Code Modification - Parallel File Reads
+
 #include "sys/platform.h"
 
 #ifdef ID_ENABLE_CURL
@@ -42,6 +47,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "idlib/hashing/MD4.h"
 #include "framework/SafeFile.h"	// Code Modification - Safe Files
+#include "framework/StreamingIO.h"	// Code Modification - Parallel File Reads
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/Licensee.h"
 #include "framework/Unzip.h"
@@ -285,7 +291,7 @@ typedef struct {
 	int					checksum;
 	int					numfiles;
 	int					length;
-	bool				referenced;
+	std::atomic<bool>	referenced;					// Code Modification - Parallel File Reads: any thread sets it
 	bool				addon;						// this is an addon pack - addon_search tells if it's 'active'
 	bool				addon_search;				// is in the search list
 	addonInfo_t			*addon_info;
@@ -319,6 +325,14 @@ typedef struct searchpath_s {
 // how many OSes to handle game paks for ( we don't have to know them precisely )
 #define BINARY_CONFIG "binary.conf"
 #define ADDON_CONFIG "addon.conf"
+
+// Code Modification - Parallel File Reads: keeps the I/O threads out while the search path changes
+class idReadsOnHold {
+public:
+						idReadsOnHold() { StreamIO_Hold( true ); }
+						~idReadsOnHold() { StreamIO_Hold( false ); }
+};
+// End of Code Modification - Parallel File Reads
 
 class idDEntry : public idStrList {
 public:
@@ -374,7 +388,7 @@ public:
 	virtual void			CloseFile( idFile *f );
 	virtual void			BackgroundDownload( backgroundDownload_t *bgl );
 	virtual void			ResetReadCount( void ) { readCount = 0; }
-	virtual void			AddToReadCount( int c ) { readCount += c; }
+	virtual void			AddToReadCount( int c ) { if ( !StreamIO_IsReadingAhead() ) { readCount += c; } }	// Code Modification - Parallel File Reads: the loading bar counts a file once
 	virtual int				GetReadCount( void ) { return readCount; }
 	virtual void			FindDLL( const char *basename, char dllPath[ MAX_OSPATH ] );
 	virtual void			ClearDirCache( void );
@@ -400,9 +414,12 @@ private:
 	friend int				BackgroundDownloadThread( void *pexit );
 
 	searchpath_t *			searchPaths;
-	int						readCount;			// total bytes read
-	int						loadCount;			// total files read
-	int						loadStack;			// total files in memory
+	// Code Modification - Parallel File Reads: any thread reads files
+	std::atomic<int>		readCount;			// total bytes read
+	std::atomic<int>		loadCount;			// total files read
+	std::atomic<int>		loadStack;			// total files in memory
+	std::mutex				dirCacheLock;		// guards dir_cache
+	// End of Code Modification - Parallel File Reads
 	idStr					gameFolder;			// this will be a single name without separators
 
 	searchpath_t			*addonPaks;			// not loaded up, but we saw them
@@ -433,7 +450,7 @@ private:
 	bool					backgroundThread_exit;
 
 	idList<pack_t *>		serverPaks;
-	bool					loadedFileFromDir;		// set to true once a file was loaded from a directory - can't switch to pure anymore
+	std::atomic<bool>		loadedFileFromDir;		// set to true once a file was loaded from a directory - can't switch to pure anymore
 	idStr					BuildWritePath( const char *relativePath, const char *basePath );
 
 	idList<int>				restartChecksums;		// used during a restart to set things in right order
@@ -808,7 +825,7 @@ idFileSystemLocal::BuildOSPath
 ===================
 */
 const char *idFileSystemLocal::BuildOSPath( const char *base, const char *game, const char *relativePath ) {
-	static char OSPath[MAX_STRING_CHARS];
+	static thread_local char OSPath[MAX_STRING_CHARS];	// Code Modification - Parallel File Reads: thread_local
 	idStr newPath;
 
 	if ( fs_caseSensitiveOS.GetBool() || com_developer.GetBool() ) {
@@ -858,7 +875,7 @@ search paths.
 ================
 */
 const char *idFileSystemLocal::OSPathToRelativePath( const char *OSPath ) {
-	static char relativePath[MAX_STRING_CHARS];
+	static thread_local char relativePath[MAX_STRING_CHARS];	// Code Modification - Parallel File Reads: thread_local
 	const char *s, *base;
 
 	// skip a drive letter?
@@ -1426,6 +1443,7 @@ int idFileSystemLocal::AddZipFile( const char *path ) {
 	idStr			fullpath = fs_savepath.GetString();
 	pack_t			*pak;
 	searchpath_t	*search, *last;
+	idReadsOnHold	hold;	// Code Modification - Parallel File Reads
 
 	fullpath.AppendPath( path );
 	pak = LoadZipFile( fullpath );
@@ -1884,6 +1902,9 @@ int	idFileSystemLocal::ListOSFiles( const char *directory, const char *extension
 	if ( !fs_caseSensitiveOS.GetBool() ) {
 		return Sys_ListFiles( directory, extension, list );
 	}
+
+	// Code Modification - Parallel File Reads
+	std::lock_guard<std::mutex> guard( dirCacheLock );
 
 	// try in cache
 	i = dir_cache_index - 1;
@@ -2595,6 +2616,7 @@ idFileSystemLocal::ClearPureChecksums
 =====================
 */
 void idFileSystemLocal::ClearPureChecksums( void ) {
+	idReadsOnHold hold;	// Code Modification - Parallel File Reads
 	common->DPrintf( "Cleared pure server lock\n" );
 	serverPaks.Clear();
 }
@@ -2619,6 +2641,7 @@ fsPureReply_t idFileSystemLocal::SetPureServerChecksums( const int pureChecksums
 	int				i, j, imissing;
 	bool			success = true;
 	bool			canPrepend = true;
+	idReadsOnHold	hold;	// Code Modification - Parallel File Reads
 
 	imissing = 0;
 	missingChecksums[ 0 ] = 0;
@@ -2821,6 +2844,8 @@ idFileSystemLocal::Restart
 ================
 */
 void idFileSystemLocal::Restart( void ) {
+	idReadsOnHold hold;	// Code Modification - Parallel File Reads
+
 	// free anything we currently have loaded
 	Shutdown( true );
 
@@ -2846,6 +2871,7 @@ Frees all resources and closes all files
 */
 void idFileSystemLocal::Shutdown( bool reloading ) {
 	searchpath_t *sp, *next, *loop;
+	idReadsOnHold hold;	// Code Modification - Parallel File Reads
 
 	backgroundThread_exit = true;
 	Sys_TriggerEvent();
@@ -3028,21 +3054,11 @@ idFile_InZip * idFileSystemLocal::ReadFileFromZip( pack_t *pak, fileInPack_t *pa
 	// relativePath == pakFile->name according to FilenameCompare()
 	// pakFile->Pos is position of that file within the zip
 
-	// set position in pk4 file to the file (in the zip/pk4) we want a handle on
-	unzSetOffset64( pak->handle, pakFile->pos );
-
-	// clone handle and assign a new internal filestream to zip file to it
-	unzFile uf = unzReOpen( pak->pakFilename, pak->handle );
+	// Code Modification - Parallel File Reads: the clone looks the file up, not pak->handle, which all threads share
+	ZPOS64_T uncompressedSize = 0;
+	unzFile uf = unzReOpen( pak->pakFilename, pak->handle, pakFile->pos, &uncompressedSize );
 	if ( uf == NULL ) {
 		common->FatalError( "Couldn't reopen %s", pak->pakFilename.c_str() );
-	}
-
-	// the following stuff is needed to get the uncompress filesize (for file->fileSize)
-	char	filename_inzip[MAX_ZIPPED_FILE_NAME];
-	unz_file_info64	file_info;
-	int err = unzGetCurrentFileInfo64( uf, &file_info, filename_inzip, sizeof(filename_inzip), NULL, 0, NULL, 0 );
-	if ( err != UNZ_OK ) {
-		common->FatalError( "Couldn't get file info for %s in %s, pos %llu", relativePath, pak->pakFilename.c_str(), pakFile->pos );
 	}
 
 	// create idFile_InZip and set fields accordingly
@@ -3051,7 +3067,8 @@ idFile_InZip * idFileSystemLocal::ReadFileFromZip( pack_t *pak, fileInPack_t *pa
 	file->name = relativePath;
 	file->fullPath = pak->pakFilename + "/" + relativePath;
 	file->zipFilePos = pakFile->pos;
-	file->fileSize = file_info.uncompressed_size;
+	file->fileSize = uncompressedSize;
+	// End of Code Modification - Parallel File Reads
 
 	return file;
 }
@@ -3083,7 +3100,12 @@ idFile *idFileSystemLocal::OpenFileReadFlags( const char *relativePath, int sear
 		common->FatalError( "idFileSystemLocal::OpenFileRead: NULL 'relativePath' parameter passed\n" );
 	}
 
-	CrashReport_File( relativePath );	// Code Modification - Crash Reports
+	// Code Modification - Parallel File Reads: a file read ahead isn't the one that a crash or a pure server asks about
+	const bool readingAhead = StreamIO_IsReadingAhead();
+	if ( !readingAhead ) {
+		CrashReport_File( relativePath );	// Code Modification - Crash Reports
+	}
+	// End of Code Modification - Parallel File Reads
 	SafeFile_WaitFor( relativePath );	// Code Modification - Safe Files: it may still be on its way
 
 	if ( foundInPak ) {
@@ -3161,7 +3183,7 @@ idFile *idFileSystemLocal::OpenFileReadFlags( const char *relativePath, int sear
 				common->Printf( "idFileSystem::OpenFileRead: %s (found in '%s/%s')\n", relativePath, dir->path.c_str(), dir->gamedir.c_str() );
 			}
 
-			if ( !loadedFileFromDir && !FileAllowedFromDir( relativePath ) ) {
+			if ( !readingAhead && !loadedFileFromDir && !FileAllowedFromDir( relativePath ) ) {	// Code Modification - Parallel File Reads: readingAhead
 				if ( restartChecksums.Num() ) {
 					common->FatalError( "'%s' loaded from directory: Failed to restart with pure mode restrictions for server connect", relativePath );
 				}
@@ -3349,6 +3371,28 @@ idFile *FileSystem_OpenNearest( const char *first, const char *second, bool &ope
 	return openedSecond ? b : a;
 }
 // End of Code Modification - KTX2 Textures
+
+// Code Modification - Parallel File Reads
+/*
+====================
+FileSystem_ReadThrough
+====================
+*/
+int FileSystem_ReadThrough( const char *relativePath ) {
+	idFile *f = fileSystemLocal.OpenFileReadFlags( relativePath, FSFLAG_SEARCH_DIRS | FSFLAG_SEARCH_PAKS | FSFLAG_PURE_NOREF, NULL, false );
+	if ( !f ) {
+		return -1;
+	}
+	const int PIECE = 1 << 18;
+	void *piece = Mem_Alloc( PIECE );
+	while ( f->Read( piece, PIECE ) == PIECE ) {
+	}
+	Mem_Free( piece );
+	const int size = f->Length();
+	fileSystemLocal.CloseFile( f );
+	return size;
+}
+// End of Code Modification - Parallel File Reads
 
 /*
 ===========
@@ -3805,6 +3849,7 @@ idFileSystemLocal::ClearDirCache
 */
 void idFileSystemLocal::ClearDirCache( void ) {
 	int i;
+	std::lock_guard<std::mutex> guard( dirCacheLock );	// Code Modification - Parallel File Reads
 
 	dir_cache_index = 0;
 	dir_cache_count = 0;
