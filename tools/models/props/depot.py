@@ -21,15 +21,15 @@ def vent_hood():
 VENT = [([(-33.6, -32.3), (17.3, -32.3), (33.4, 15), (10.3, 32.3), (-33.6, 32.3)], -16, 16)]
 
 def clamp_shell():
-    """quarter pipe along x: outside towards +y +z"""
-    A = lambda p, a, b, m, e=.25, s=3: moved([arc(p, a, b, m, e, s, 14)], TO_X); R = lambda r0, r1, x0, x1: [(r0, x0), (r1, x0), (r1, x1), (r0, x1)]; P = A(R(19, 20.3, -57, 57), 0, 90, 'frame')
+    """quarter pipe along x: outside towards +y +z. It turns inside the trough of the chamber (radius 21), so nothing may stand out further"""
+    A = lambda p, a, b, m, e=.25, s=3: moved([arc(p, a, b, m, e, s, 14)], TO_X); K = lambda r: 18.2+(r-18.4)*.66; R = lambda r0, r1, x0, x1: [(K(r0), x0), (K(r1), x0), (K(r1), x1), (K(r0), x1)]; P = A(R(19, 20.3, -57, 57), 0, 90, 'frame')
     for x0, x1 in ((-55.6, -29.6), (-18.6, 18.6), (29.6, 55.6)): P += A(R(20, 21, x0, x1), 4, 86, 'paint', .4)
     for x0, x1 in ((-28.6, -19.6), (19.6, 28.6)): P += A(R(20, 21.4, x0, x1), 0, 90, 'steel', .4)+A(R(21, 22, x0+2, x1-2), 26, 64, 'dark', .4)
     P += A(R(20.6, 21.8, -13, 13), 40, 52, 'dark', .4)+[q for x in (-50, 36) for q in A(R(20.6, 21.6, x, x+14), 12, 20, 'dark', .3)+A(R(20.6, 21.5, x, x+14), 56, 74, 'frame', .3)]+[q for x in range(-10, 11, 5) for q in A(R(21.4, 22.4, x-1.2, x+1.2), 41.6, 50.4, 'frame', .25)]
     P += A(R(18.4, 21.6, -57, -55.4), 0, 90, 'frame', .3)+A(R(18.4, 21.6, 55.4, 57), 0, 90, 'frame', .3)
-    P += [bolt((x, 21*math.cos(a), 21*math.sin(a)), (0, math.cos(a), math.sin(a)), .55, .35, 'steel', 'socket') for x in (-54, -31.2, -17, 17, 31.2, 54) for a in np.radians((9, 81))]+[disc((x, 21.2*math.cos(a), 21.2*math.sin(a)), (0, math.cos(a), math.sin(a)), 1.5, .7, 'steel', .2, 6) for x in (-24.1, 24.1) for a in np.radians((14, 76))]
+    P += [bolt((x, 19.9*math.cos(a), 19.9*math.sin(a)), (0, math.cos(a), math.sin(a)), .55, .35, 'steel', 'socket') for x in (-54, -31.2, -17, 17, 31.2, 54) for a in np.radians((9, 81))]+[disc((x, 20.1*math.cos(a), 20.1*math.sin(a)), (0, math.cos(a), math.sin(a)), 1.5, .5, 'steel', .2, 6) for x in (-24.1, 24.1) for a in np.radians((14, 76))]
     return join('clamp', P)
-CLAMP = [([(19*math.cos(a), 19*math.sin(a)) for a in np.radians((0, 30, 60, 90))]+[(21.4*math.cos(a), 21.4*math.sin(a)) for a in np.radians((90, 60, 30, 0))], -57, 57)]
+CLAMP = [([(19*math.cos(a), 19*math.sin(a)) for a in np.radians((0, 30, 60, 90))]+[(20.6*math.cos(a), 20.6*math.sin(a)) for a in np.radians((90, 60, 30, 0))], -57, 57)]
 
 def bracket():
     q = [(-20, 12), (12, -20), (20, -20), (20, 20), (-20, 20)]; o = F(ccw(q), -16, 16, 'paint', 0)

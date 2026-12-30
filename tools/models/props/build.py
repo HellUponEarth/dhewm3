@@ -64,6 +64,8 @@ def SLANTS(*a): import facility; return facility.shutter_stripes(*a)
 def PAGES(*a): import fittings; return fittings.page_print(*a)
 def STRIPES(*a): import delta; return delta.stripes(*a)
 
+CSCOPE = dict(rusty=.8, skins={'': None}, old=None, paint={'': (166, 168, 160)}, frame=(78, 80, 86), lamp=(186, 200, 206), glow=(.7, .82, .9), look=dict(blank=1, kept=.6, accent=(204, 138, 34)))
+MFS = dict(rusty=1.0, skins={'': None}, old=None, paint={'': (92, 106, 120)}, frame=(84, 82, 78), look=dict(blank=1, kept=.6, accent=(206, 150, 28)))
 INK, PALE, ORANGE = (24, 24, 24), (196, 196, 190), (206, 116, 44)
 def hazard(v, P, pc):
     """black diagonal stripes above and below the airlock door's lettering. The game turns this leaf over, so the lettering is upside down here"""
@@ -456,6 +458,19 @@ PROPS = {
     'pickaxe': dict(zoom=2, path='models/mapobjects/caves/digtools/pickaxe.lwo', make=('depot', 'pickaxe'), size=2048, rusty=2.0, solid=('depot', 'PICK'), skins={'': None}, old=None, paint={'': (112, 78, 46)}, frame=(72, 72, 70), zones=lambda *a: __import__('depot').wood_grain(-1, 31.8)(*a)),
     'electromic': dict(zoom=1.5, path='models/mapobjects/lab/electromic/electromic.lwo', make=('depot', 'microscope'), size=4096, rusty=.6, solid=('depot', 'SCOPE'), skins={'': None}, old=None, paint={'': (158, 158, 148)}, frame=(74, 78, 80), lamp=(176, 176, 164), glow=(0, 0, 0), look=dict(blank=1, kept=.6, accent=(186, 92, 26)), decals=[('ESO LABS', '-y', 0, 52, 1.2, INK), ('HIGH VOLTAGE', '+y', 0, 14.2, 1.1, INK)]),
     'tracklight': dict(zoom=1.5, path='models/mapobjects/lights/tracklight.ase', make=('depot', 'track_lamp'), size=2048, rusty=1.2, solid=('depot', 'TRACK'), quads=('depot', 'track_quads'), joined=[('models/mapobjects/lights/tracklight_off.ase', None, 'track_dark')], skins={'': None}, old=None, paint={'': (56, 70, 96)}, frame=(78, 80, 80)),
+    'cscopebase': dict(path='models/mapobjects/lab/cscope/cscopebase.lwo', make=('science', 'scope_base'), size=4096, solid=('science', 'SBASE'), **CSCOPE),
+    'cscopeback': dict(path='models/mapobjects/lab/cscope/cscopeback.lwo', make=('science', 'scope_back'), size=4096, solid=('science', 'SBACK'), **CSCOPE),
+    'cscopetop': dict(path='models/mapobjects/lab/cscope/cscopetop.lwo', make=('science', 'scope_canopy'), size=4096, solid=('science', 'SCANOPY'), **CSCOPE),
+    'cscopeshoulder': dict(path='models/mapobjects/lab/cscope/cscopeshoulder.lwo', make=('science', 'scope_shoulder'), size=2048, solid=('science', 'SSHOULDER'), **CSCOPE),
+    'cscopearm': dict(path='models/mapobjects/lab/cscope/cscopearm.lwo', make=('science', 'scope_arm'), size=2048, solid=('science', 'SARM'), **CSCOPE),
+    'cscopepivot': dict(path='models/mapobjects/lab/cscope/cscopepivot.lwo', make=('science', 'scope_pivot'), size=1024, solid=('science', 'SPIVOT'), **CSCOPE),
+    'cscopehand1': dict(path='models/mapobjects/lab/cscope/cscopehand1.lwo', make=('science', 'scope_hand3'), size=2048, solid=('science', 'SHAND3'), **CSCOPE),
+    'cscopehand2': dict(path='models/mapobjects/lab/cscope/cscopehand2.lwo', make=('science', 'scope_hand4'), size=2048, solid=('science', 'SHAND4'), **CSCOPE),
+    'mfscompmain': dict(path='models/mapobjects/lab/mfscomp/mfscompmain.lwo', make=('science', 'mfs_main'), size=4096, solid=('science', 'MMAIN'), **MFS),
+    'mfscompbase': dict(path='models/mapobjects/lab/mfscomp/mfscompbase.lwo', make=('science', 'mfs_base'), size=4096, solid=('science', 'MBASE'), **MFS),
+    'mfscompcell': dict(path='models/mapobjects/lab/mfscomp/mfscompcell.lwo', make=('science', 'mfs_cell'), size=2048, solid=('science', 'MCELL'), quads=('science', 'cell_glass'), lamp=(40, 120, 60), glow=(.1, .55, .2), **MFS),
+    'mfschamber': dict(path='models/mapobjects/lab/mfscomp/mfschamber.lwo', make=('science', 'mfs_chamber'), size=4096, solid=('science', 'MCHAMBER'), quads=('science', 'chamber_glass'), **MFS),
+    'mfswheel': dict(path='models/mapobjects/lab/mfscomp/mfswheel.lwo', make=('science', 'mfs_wheel'), size=4096, solid=('science', 'MWHEEL'), **MFS),
     'paper1': dict(zoom=3, path='models/mapobjects/filler/paper1.ase', make=('crew', 'papers'), size=1024, rusty=.12, plastic=True, noshadow=True, solid=[((-5, -6.4, .1), (5, 6.4, .3))], skins={'': None}, old=None, paint={'': (212, 208, 196)}, frame=(206, 202, 186), zones=lambda *a: __import__('crew').paper_print(*a)),
     'deldoor1vert': dict(path=D+'deldoor1/deldoor1vert.lwo', make=('sliding', 'shutter_window'), size=2048, rusty=1.5, solid=('sliding', 'SHUTTER_WINDOW'), skins={'': None}, old=None, paint={'': (104, 114, 110)}, frame=(84, 90, 88), lamp=(196, 194, 184), glow=(0, 0, 0), look=dict(blank=1, accent=(150, 34, 20)), decals=[('LIFT', s, k*-39.3, 95.4, 2.0, INK) for s, k in (('+x', 1), ('-x', -1))]+[('MAX 12', s, k*39.3, 95.4, 1.5, INK) for s, k in (('+x', 1), ('-x', -1))]),
     'tram_door2': dict(zoom=1.5, path='models/outdoors/tram/tram_door2.lwo', make=('sliding', 'tram_side'), size=1024, rusty=.9, solid=('sliding', 'TRAM2'), skins={'': None}, old=None, paint={'': (100, 98, 88)}, frame=(66, 68, 68), lamp=(196, 194, 184), glow=(0, 0, 0), look=dict(blank=1)),
