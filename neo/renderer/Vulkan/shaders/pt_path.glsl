@@ -42,8 +42,9 @@ vec3 HitDirect( SceneHit h, inout uint state ) {
 			return vec3( 0.0 );
 		}
 		light *= nl;
-		if ( ( l.flags & LIGHT_NO_SHADOWS ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
-			light *= TraceShadowMask( h.position + h.normal * PT_HIT_BIAS, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// casters by light
+		if ( CastsShadows( l ) && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
+			vec3 from = h.position + h.normal * PT_HIT_BIAS;
+			light *= TraceShadowMask( from, ShadowRayEnd( l, from, l.origin.xyz ), ShadowMaskOfLight( l.flags ) );	// casters by light
 		}
 	}
 	return light * float( count );
@@ -165,7 +166,7 @@ void ReservoirLight( ivec2 pixel, PTSurface s, vec3 origin, vec3 albedoD, inout 
 		vec3 total, diff;
 		if ( EvalLight( l, s, total, diff ) ) {
 			float visibility = 1.0;
-			if ( ( l.flags & ( LIGHT_AMBIENT | LIGHT_NO_SHADOWS ) ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
+			if ( ( l.flags & LIGHT_AMBIENT ) == 0u && CastsShadows( l ) && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
 				vec3 target = l.origin.xyz;
 				if ( l.origin.w > 0.0 ) {
 					// soft shadows: a point of a light sized disc facing the surface
@@ -175,7 +176,7 @@ void ReservoirLight( ivec2 pixel, PTSurface s, vec3 origin, vec3 albedoD, inout 
 					float a = Rand( state ) * 6.28318531;
 					target += ( t * cos( a ) + b * sin( a ) ) * ( sqrt( Rand( state ) ) * LampRadius( l, s.p ) );
 				}
-				visibility = TraceShadowMask( origin, target, ShadowMaskOfLight( l.flags ) );	// casters by light
+				visibility = TraceShadowMask( origin, ShadowRayEnd( l, origin, target ), ShadowMaskOfLight( l.flags ) );	// casters by light
 			}
 			diffuse += diff * ( r.W * visibility ) / albedoD;
 			specular += ( total - diff ) * ( r.W * visibility );

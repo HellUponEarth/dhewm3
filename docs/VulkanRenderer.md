@@ -81,6 +81,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkGIIntensity` | `0.1` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
 | `r_vkGIMode` | `1` | How the bounce light is gathered: `1` screen probes (Lumen style), `0` one ray per gather pixel as before, `2` fast: one ray per 4x4 pixels, better aimed, the depth buffer first. Can be switched while playing. |
 | `r_vkGIContact` | `1` | With `r_vkGIMode 1`, the bounce light in corners and at the foot of objects: `0` darkened by the ambient occlusion, `1` as the probes see it, closer to the reference and free, `2` short rays look for what is close to each pixel (slower, see "Screen probes"). |
+| `r_vkGlowLight` | `1` | Glowing materials light the room by themselves, in the bounce light and with path tracing. `0` = only light entities do, for levels that have one at every lamp; the lamps still look lit, also in mirrors. |
 | `r_vkGILateTextures` | `1` | Bounce light rays read the textures of what they hit only where the radiance cache has no fresh light (same picture). `0` = at every hit. |
 | `r_vkGIQuality` | `2` | Mode 1: `0` a probe per 24 pixels, `1` 16 pixels with fewer extra probes, `2` 16 pixels, `3` 10 pixels. Also the roughness limit of ray traced reflections (0.2 / 0.3 / 0.4 / 0.5) and, at `0`, half the cache updates. The launcher's GI slider sets it. |
 | `r_vkGIProbeReach` | `768` | Mode 1: length of the probes' rays; the irradiance volumes answer for what is further away. |
@@ -998,7 +999,7 @@ Everything here can be switched off on its own; the F10 menu has a row for each.
 | `r_vkLampOverlap` | 0 | the plain linear sum; 0.8 keeps most of the brightness the levels had where lamps overlap, brighter rooms |
 | `r_vkLampSizes`, `r_vkShadowFilter` | 1, 40 | soft shadows after the size of the lamp, and the filter for their noise |
 | `r_vkLampScale` | 3 | how large those lamps are: shadows are sharp where something stands on the floor and dissolve with the distance. 1 = small lamps, whose shadows look much like those of 2004 |
-| `r_vkFillLightShadows` | 1 | lamps that id marked `noshadows` for speed cast shadows too, unless they reach less than 64 units (glows on fixtures). Direct light only; complete after a level load |
+| `r_vkFillLightShadows` | 1 | lamps that id marked `noshadows` for speed cast shadows too, however small or far away, also with path tracing. Not in the bounce light, fog and smoke; complete after a level load |
 | `r_vkMaterialShine` | 1 | materials without a roughness map get one from their specular map |
 | `r_vkWetness` | 1 | puddles and dripping walls in sewers, caves and machine rooms |
 | `r_vkFlesh` | 1 | wet film on monsters, flesh and eyes |

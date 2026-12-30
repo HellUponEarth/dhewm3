@@ -159,7 +159,9 @@ void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 		}
 	}
 	hit.emissive = vec3( 0.0 );
-	if ( ( s.flags & SURFACE_EMISSIVE ) != 0u ) {
+	// a level lit by light entities at its lamps would get their light twice. Mirror images (giRayCone) still show the glow.
+	bool glowLight = ( gc.cacheParams3.y & GIF_NO_GLOW_LIGHT ) == 0u;
+	if ( ( s.flags & SURFACE_EMISSIVE ) != 0u && ( glowLight || giRayCone >= 0.0 ) ) {
 		hit.emissive = ToLinear( SampleLod( s.emissiveTexture, TransformST( s.emissiveMatrix, st ), lod ).rgb * s.emissiveColor.rgb );
 	}
 	if ( ( gc.decals.x | gc.decals.y ) != 0u ) {
@@ -325,6 +327,9 @@ uint CacheFindOrInsert( vec3 p, vec3 n, vec3 albedo, vec3 emissive ) {
 	uint key, bucket;
 	float size;
 	CacheCell( p, n, key, bucket, size );
+	if ( ( gc.cacheParams3.y & GIF_NO_GLOW_LIGHT ) != 0u ) {
+		emissive = vec3( 0.0 );	// a mirror ray brought it, CacheRadianceSharp() adds it to the mirror image again
+	}
 	return CacheFindOrInsertKey( key, bucket, size, p, n, albedo, emissive, 0u );
 }
 
