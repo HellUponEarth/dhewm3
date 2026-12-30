@@ -593,6 +593,7 @@ idBendDoor::Save
 ====================
 */
 void idBendDoor::Save( idSaveGame *savefile ) const {
+	idSaveBlock block( savefile );
 	savefile->WriteString( type->model );
 	savefile->WriteInt( joints.Num() );
 	for ( int i = 0; i < joints.Num(); i++ ) {
@@ -614,6 +615,7 @@ idBendDoor::Restore
 ====================
 */
 idBendDoor *idBendDoor::Restore( idRestoreGame *savefile, idAnimatedEntity *owner ) {
+	idRestoreBlock block( savefile );
 	idStr model;
 	int num;
 

@@ -812,6 +812,8 @@ set(src_framework
 	framework/EngineCore.cpp # Code Modification - Engine Core
 	framework/CrashReport.cpp # Code Modification - Crash Reports
 	framework/StreamingIO.cpp # Code Modification - Streaming I/O
+	framework/SafeFile.cpp # Code Modification - Safe Files
+	framework/SettingsBackup.cpp # Code Modification - Safe Files
 	framework/Console.cpp
 	framework/DemoFile.cpp
 	framework/DeclAF.cpp

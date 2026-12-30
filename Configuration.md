@@ -14,6 +14,13 @@ and a short description of what it does.
 Starting dhewm3 with the commandline argument `-h` (for example `dhewm3.exe -h`) will show some
 useful commandline arguments, for example how to tell dhewm3 where the game data can be found on your system.
 
+## Backups of settings and savegames
+
+At each start the settings are copied into `settings_backups` beside `dhewm.cfg`, if they have changed. Pick one under
+F10, Other Options, Settings Backups. A damaged `dhewm.cfg` is replaced by the newest backup without asking. The
+previous version of a savegame is kept in `savegames/backup` and is loaded if the new one is damaged. See
+`docs/SafeSaves.md`.
+
 ## Startup Launcher (game and mod selection)
 
 When built with Dear ImGui, dhewm3 shows a small launcher window before the game starts.

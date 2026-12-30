@@ -44,6 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include "idlib/hashing/CRC32.h"
 #include "idlib/LangDict.h"
+#include "framework/SafeFile.h"	// Code Modification - Safe Files
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/async/AsyncNetwork.h"
 #include "framework/Console.h"
@@ -2061,15 +2062,7 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 	descriptionFile.SetFileExtension( ".txt" );
 
 	// Open savegame file
-	idFile *fileOut = fileSystem->OpenFileWrite( gameFile );
-	if ( fileOut == NULL ) {
-		common->Warning( "Failed to open save file '%s'\n", gameFile.c_str() );
-		if ( pauseWorld ) {
-			soundSystem->SetPlayingSoundWorld( pauseWorld );
-			pauseWorld->UnPause();
-		}
-		return false;
-	}
+	idFile *fileOut = SafeFile_OpenWrite( gameFile, SAFEFILE_SAVEGAME );	// Code Modification - Safe Files
 
 	// Write SaveGame Header:
 	// Game Name / Version / Map Name / Persistant Player Info
@@ -2088,7 +2081,13 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 	// persistent player info
 	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
 		mapSpawnData.persistentPlayerInfo[i] = game->GetPersistentPlayerInfo( i );
+		// Code Modification - Safe Files: older builds ignore the unused last player, so they still load the savegame
+		if ( i == MAX_ASYNC_CLIENTS - 1 ) {
+			mapSpawnData.persistentPlayerInfo[i].Set( SAFEFILE_BEGIN, "1" );
+		}
+		// End of Code Modification - Safe Files
 		mapSpawnData.persistentPlayerInfo[i].WriteToFileHandle( fileOut );
+		mapSpawnData.persistentPlayerInfo[i].Delete( SAFEFILE_BEGIN );	// Code Modification - Safe Files
 	}
 
 	// let the game save its state
@@ -2107,15 +2106,7 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 
 	// Write description, which is just a text file with
 	// the unclean save name on line 1, map name on line 2, screenshot on line 3
-	idFile *fileDesc = fileSystem->OpenFileWrite( descriptionFile );
-	if ( fileDesc == NULL ) {
-		common->Warning( "Failed to open description file '%s'\n", descriptionFile.c_str() );
-		if ( pauseWorld ) {
-			soundSystem->SetPlayingSoundWorld( pauseWorld );
-			pauseWorld->UnPause();
-		}
-		return false;
-	}
+	idFile *fileDesc = SafeFile_OpenWrite( descriptionFile, SAFEFILE_PLAIN );	// Code Modification - Safe Files
 
 	idStr description = saveName;
 	description.Replace( "\\", "\\\\" );
@@ -2152,6 +2143,51 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 #endif
 }
 
+// Code Modification - Safe Files
+#ifndef ID_DEDICATED
+/*
+===============
+OpenSaveGame
+
+Reads all of it into memory. Takes the previous version if the savegame is damaged.
+===============
+*/
+static idFile *OpenSaveGame( const char *fileName, const char *gameDir ) {
+	const char *folders[2] = { "savegames/", "savegames/backup/" };
+	for ( int i = 0; i < 2; i++ ) {
+		const idStr path = idStr( folders[i] ) + fileName;
+		idFile *file = fileSystem->OpenFileRead( path, true, gameDir );
+		if ( file == NULL ) {
+			if ( i == 0 ) {
+				return NULL;
+			}
+			break;
+		}
+		idFile_Memory *copy = new idFile_Memory( path );
+		copy->SetGranularity( file->Length() + 1 );
+		idList<byte> data;
+		data.SetNum( file->Length() );
+		const bool complete = file->Read( data.Ptr(), data.Num() ) == data.Num();
+		const idStr date = Sys_TimeStampToStr( file->Timestamp() );
+		fileSystem->CloseFile( file );
+		copy->Write( data.Ptr(), data.Num() );
+		copy->MakeReadOnly();
+		if ( complete && !SafeFile_IsDamaged( copy, false ) ) {
+			if ( i > 0 ) {
+				common->Warning( "Loading the previous version of the savegame, %s", path.c_str() );
+				SafeFile_Tell( va( "This savegame is damaged. Its previous version was loaded:\n%s", date.c_str() ) );
+			}
+			return copy;
+		}
+		common->Warning( "The savegame %s is damaged", path.c_str() );
+		delete copy;
+	}
+	SafeFile_Tell( "This savegame is damaged, and there is no previous version of it." );
+	return NULL;
+}
+#endif
+// End of Code Modification - Safe Files
+
 /*
 ===============
 idSessionLocal::LoadGame
@@ -2183,7 +2219,7 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 	// Open savegame file
 	// only allow loads from the game directory because we don't want a base game to load
 	idStr game = cvarSystem->GetCVarString( "fs_game" );
-	savegameFile = fileSystem->OpenFileRead( in, true, game.Length() ? game : NULL );
+	savegameFile = OpenSaveGame( loadFile, game.Length() ? game.c_str() : NULL );	// Code Modification - Safe Files
 
 	if ( savegameFile == NULL ) {
 		common->Warning( "Couldn't open savegame file %s", in.c_str() );
@@ -2217,6 +2253,7 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 	// persistent player info
 	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
 		mapSpawnData.persistentPlayerInfo[i].ReadFromFileHandle( savegameFile );
+		mapSpawnData.persistentPlayerInfo[i].Delete( SAFEFILE_BEGIN );	// Code Modification - Safe Files
 	}
 
 	// check the version, if it doesn't match, cancel the loadgame,
@@ -3352,20 +3389,12 @@ void idSessionLocal::WriteCDKey( void ) {
 	// occasionally on windows, but mostly on Linux and OSX, the fs_configpath/base may not exist in full
 	OSPath = fileSystem->BuildOSPath( cvarSystem->GetCVarString( "fs_configpath" ), BASE_GAMEDIR, CDKEY_FILE );
 	fileSystem->CreateOSPath( OSPath );
-	f = fileSystem->OpenFileWrite( filename, "fs_configpath" );
-	if ( !f ) {
-		common->Printf( "Couldn't write %s.\n", filename.c_str() );
-		return;
-	}
+	f = SafeFile_OpenWrite( filename, SAFEFILE_PLAIN, "fs_configpath" );	// Code Modification - Safe Files
 	f->Printf( "%s%s", cdkey, CDKEY_TEXT );
 	fileSystem->CloseFile( f );
 
 	filename = XPKEY_FILEPATH;
-	f = fileSystem->OpenFileWrite( filename, "fs_configpath" );
-	if ( !f ) {
-		common->Printf( "Couldn't write %s.\n", filename.c_str() );
-		return;
-	}
+	f = SafeFile_OpenWrite( filename, SAFEFILE_PLAIN, "fs_configpath" );	// Code Modification - Safe Files
 	f->Printf( "%s%s", xpkey, CDKEY_TEXT );
 	fileSystem->CloseFile( f );
 }

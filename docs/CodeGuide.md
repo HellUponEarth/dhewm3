@@ -149,6 +149,7 @@ edit that file by hand. More in [VulkanRenderer.md](VulkanRenderer.md).
 | Startup, shutdown, errors | `framework/Common.cpp` |
 | Which folder or pk4 a file comes from | `framework/FileSystem.cpp` |
 | Loading a level, savegames | `framework/Session.cpp` |
+| Writing savegames and settings, backups | `framework/SafeFile.cpp`, `framework/SettingsBackup.cpp` |
 | Work on several processor cores | `framework/JobSystem.h`, [EngineCore.md](EngineCore.md) |
 | Quake 4 and Prey | `framework/GameProfile.cpp`, `framework/EngineModule.h`; Quake 4's effects: `renderer/EffectSystem.cpp`, its decls: `framework/DeclQ4Types.cpp` |
 | Measuring speed | `framework/Benchmark.cpp`, `framework/FrameTimes.cpp` |
@@ -191,7 +192,8 @@ static idCVar g_example( "g_example", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 
 **An entity.** Derive from `idEntity`, add `CLASS_PROTOTYPE` to the class and `CLASS_DECLARATION` to the `.cpp`,
 write `Spawn`, `Save` and `Restore`, and an entityDef whose `spawnclass` names the class. `game/Target.cpp` is
-full of small ones to copy. Anything `Save` writes, `Restore` must read in the same order.
+full of small ones to copy. Anything `Save` writes, `Restore` must read in the same order. What you add to a
+class that is saved already goes into a block of its own, see [SafeSaves.md](SafeSaves.md).
 
 **A script call.** An `idEventDef` and an `EVENT` line in the entity's `CLASS_DECLARATION`, then the line in
 `script/doom_events.script` in the pk4.
