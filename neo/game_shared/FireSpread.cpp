@@ -176,6 +176,24 @@ static float Gap( const idBounds &fire, const idBounds &other ) {
 
 /*
 ====================
+PropBounds
+
+	Many static props collide by brushes around them and have no body of their own.
+====================
+*/
+static idBounds PropBounds( idEntity *ent ) {
+	const idBounds &body = ent->GetPhysics()->GetAbsBounds();
+	const renderEntity_t *render = ent->GetRenderEntity();
+	if ( body[1].x - body[0].x > 1.0f || render->hModel == NULL ) {
+		return body;
+	}
+	idBounds picture;
+	picture.FromTransformedBounds( render->bounds, render->origin, render->axis );
+	return picture;
+}
+
+/*
+====================
 idFireSpread::idFireSpread
 ====================
 */
@@ -445,11 +463,11 @@ bool idFireSpread::Place( const fire_t &fire, idBounds &bounds ) {
 		bounds[1].z = pool->origin.z + 6.0f;
 		return true;
 	}
-	const idEntity *ent = fire.ent.GetEntity();
+	idEntity *ent = fire.ent.GetEntity();
 	if ( ent == NULL || ent->IsHidden() ) {
 		return false;
 	}
-	bounds = ent->GetPhysics()->GetAbsBounds();
+	bounds = PropBounds( ent );
 	return true;
 }
 
@@ -582,24 +600,20 @@ idFireSpread::HeatAround
 ====================
 */
 void idFireSpread::HeatAround( const idBounds &bounds, float seconds, const idEntity *from, int fromPool, idEntity *attacker, bool onlyMoved ) {
-	idEntity *list[MAX_GENTITIES];
-	idBounds reach = bounds.Expand( FIRE_REACH );
-	reach[1].z += FIRE_REACH;
-	const int num = gameLocal.clip.EntitiesTouchingBounds( reach, -1, list, MAX_GENTITIES );
 	const idVec3 center = bounds.GetCenter();
 
-	for ( int i = 0; i < num; i++ ) {
-		idEntity *ent = list[i];
+	// not from the clip sectors, those don't know the props that have no body
+	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
+		if ( ent == from || !( ent->IsType( idMoveable::Type ) || ent->IsType( idStaticEntity::Type ) ) ) {
+			continue;
+		}
+		const idBounds other = PropBounds( ent );
+		const float gap = Gap( bounds, other );
 		propMaterial_t material;
-		if ( ent == from || !CanBurn( ent, material ) || IsBurnt( ent ) ) {
+		if ( gap >= FIRE_REACH || !CanBurn( ent, material ) || IsBurnt( ent ) ) {
 			continue;
 		}
 		if ( onlyMoved && ( ent->GetPhysics()->GetOrigin() - ent->spawnArgs.GetVector( "origin" ) ).LengthSqr() < Square( MOVED ) ) {
-			continue;
-		}
-		const idBounds &other = ent->GetPhysics()->GetAbsBounds();
-		const float gap = Gap( bounds, other );
-		if ( gap >= FIRE_REACH ) {
 			continue;
 		}
 		trace_t tr;
@@ -669,7 +683,10 @@ int idFireSpread::AddOil( const idVec3 &above, float area ) {
 	pool_t *into = NULL;
 	for ( int i = 0; i < pools.Num(); i++ ) {
 		pool_t &pool = pools[i];
-		if ( !pool.burnt && idMath::Fabs( pool.origin.z - tr.endpos.z ) < 4.0f && ( pool.origin - tr.endpos ).LengthSqr() < Square( Max( pool.radius * 0.8f, 8.0f ) ) ) {
+		if ( idMath::Fabs( pool.origin.z - tr.endpos.z ) < 4.0f && ( pool.origin - tr.endpos ).LengthSqr() < Square( Max( pool.radius * 0.8f, 8.0f ) ) ) {
+			if ( pool.burnt ) {
+				return pool.id;		// burns as it falls
+			}
 			into = &pool;
 			break;
 		}
@@ -703,7 +720,7 @@ void idFireSpread::ThinkOil( void ) {
 	for ( int i = leaks.Num() - 1; i >= 0; i-- ) {
 		leak_t &leak = leaks[i];
 		idEntity *barrel = leak.barrel.GetEntity();
-		if ( barrel == NULL || barrel->IsHidden() || leak.oil <= 0.0f ) {
+		if ( barrel == NULL || barrel->IsHidden() || leak.oil <= 0.0f || IsBurnt( barrel ) ) {
 			leaks.RemoveIndex( i );
 			continue;
 		}
@@ -792,7 +809,7 @@ void idFireSpread::Explosion( const idVec3 &origin, const char *damageDefName, c
 		return;
 	}
 	if ( inflictor && inflictor->IsType( idExplodingBarrel::Type ) && PropMaterial( inflictor ) == PROP_FUEL ) {
-		Splash( inflictor->GetPhysics()->GetAbsBounds().GetCenter(), attacker );
+		Splash( PropBounds( inflictor ).GetCenter(), attacker );
 	}
 	// the flash is much smaller than the pressure wave, but hotter than any fire
 	const float radius = 0.4f * damageDef.GetFloat( "radius", "50" );

@@ -756,6 +756,16 @@ void idGameLocal::SaveGame( idFile *f ) {
 			idSaveBlock block( &savegame, "wallDamage" );
 			wallDamage.Save( &savegame );
 		}
+		// Code Modification - Spreading Fire
+		{
+			idSaveBlock block( &savegame, "steamLeaks" );
+			steamLeaks.Save( &savegame );
+		}
+		{
+			idSaveBlock block( &savegame, "fire" );
+			fireSpread.Save( &savegame );
+		}
+		// End of Code Modification - Spreading Fire
 	}
 	// End of Code Modification - Save Blocks
 
@@ -1712,6 +1722,20 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 				wallDamage.Restore( &savegame );
 			}
 		}
+		// Code Modification - Spreading Fire
+		{
+			idRestoreBlock block( &savegame, "steamLeaks" );
+			if ( block.Found() ) {
+				steamLeaks.Restore( &savegame );
+			}
+		}
+		{
+			idRestoreBlock block( &savegame, "fire" );
+			if ( block.Found() ) {
+				fireSpread.Restore( &savegame );
+			}
+		}
+		// End of Code Modification - Spreading Fire
 	} else if ( savegame.GetInternalSavegameVersion() >= 6 ) {
 		wallDamage.Restore( &savegame );
 	}
