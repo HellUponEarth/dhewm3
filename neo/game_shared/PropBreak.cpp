@@ -35,7 +35,7 @@ static idCVar g_propPieces( "g_propPieces", "160", CVAR_GAME | CVAR_ARCHIVE | CV
 
 typedef enum {
 	CUT_ANYHOW,				// shards of any shape
-	CUT_SIDES,				// each side of a box comes off, and tears
+	CUT_SIDES,				// each side of a box comes off, tears, gets holes and bends
 	CUT_GRAIN				// and splits into planks along its longer way
 } cutKind_t;
 
@@ -56,7 +56,7 @@ typedef struct {
 
 static const breakStyle_t breakStyles[] = {
 	{ PROP_WOOD,		CUT_GRAIN,	22, 0.20f, 2.0f, 6.0f, 0.9f, 40.0f, 3.0f, 0.25f, "bullet_impact_wood",		"bullet_impact_wood" },
-	{ PROP_CARDBOARD,	CUT_SIDES,	 9, 0.12f, 6.0f, 1.0f, 0.2f, 22.0f, 0.6f, 0.05f, "bullet_impact_cardboard",	NULL },
+	{ PROP_CARDBOARD,	CUT_SIDES,	16, 0.00f, 0.0f, 1.0f, 0.2f, 22.0f, 0.6f, 0.05f, "bullet_impact_cardboard",	NULL },
 	{ PROP_PLASTIC,		CUT_ANYHOW,	10, 0.30f, 1.0f, 1.5f, 0.3f, 26.0f, 1.0f, 0.35f, "large_plastic",			"small_plastic" },
 	{ PROP_SCREEN,		CUT_ANYHOW,	 9, 0.35f, 0.8f, 1.0f, 0.3f, 20.0f, 1.5f, 0.30f, "glass_shatter",			"small_plastic" },
 	{ PROP_GLASS,		CUT_ANYHOW,	 6, 0.60f, 0.4f, 1.5f, 0.2f,  5.0f, 1.0f, 0.10f, "glass_shatter",			NULL },
@@ -65,6 +65,8 @@ static const breakStyle_t breakStyles[] = {
 
 static const float		CRATE_SIZE			= 30.0f;	// what the table above is about
 static const int		MAX_PROP_TRIS		= 60000;	// cutting more would be a hitch
+static const float		TEAR_STEP			= 3.6f;		// between two corners of a torn edge or a fold
+static const float		HOLE_RADIUS			= 1.3f;		// of a shot through cardboard
 static const int		MAX_BREAK_BITS		= 700;		// of one prop, a trace or so each
 static const int		MAX_BURNING_PIECES	= 3;		// of a prop that burnt when it broke
 static const float		MAX_STEP_OVER		= 44.0f;	// a player jumps over this
@@ -224,10 +226,78 @@ static const breakStyle_t *CanBreak( const idEntity *prop ) {
 
 /*
 ====================
+cutShape_t
+
+	Where to cut: a plane, or a ball if it has a radius. A ragged one wanders by that much, but the chunk needs
+	corners that are close enough for it, see Refine().
+====================
+*/
+typedef struct cutShape_s {
+	idPlane				plane;
+	idVec3				center;
+	float				radius;
+	float				ragged;
+	float				phase;
+
+	float				Distance( const idVec3 &p ) const {
+		float dist = radius > 0.0f ? ( p - center ).Length() - radius : plane.Distance( p );
+		if ( ragged > 0.0f ) {
+			// the same for every triangle that has this corner, so nothing gapes
+			dist += ragged * ( 0.6f * idMath::Sin( ( p.x + 1.3f * p.y + 0.7f * p.z ) * 0.9f + phase )
+				+ 0.4f * idMath::Sin( ( 1.7f * p.x - p.y - 1.4f * p.z ) * 2.3f + 2.0f * phase ) );
+		}
+		return dist;
+	}
+} cutShape_t;
+
+/*
+====================
+Refine
+
+	Smaller triangles until no edge is longer. An edge is halved for its length alone, so both its triangles do the same.
+====================
+*/
+static void Refine( chunk_t &chunk, const float longest ) {
+	static const int MAX_REFINED = 6000;		// a very detailed one doesn't need it, and must not take forever
+	chunk_t done;
+
+	done.SetGranularity( 1024 );
+	while ( chunk.Num() > 0 ) {
+		const cutTri_t tri = chunk[chunk.Num() - 1];
+		chunk.SetNum( chunk.Num() - 1, false );
+		int split = -1;
+		float length = longest * longest;
+		for ( int i = 0; i < 3; i++ ) {
+			const float d = ( tri.v[( i + 1 ) % 3].xyz - tri.v[i].xyz ).LengthSqr();
+			if ( d > length * 1.0001f ) {
+				length = d;
+				split = i;
+			}
+		}
+		if ( split < 0 || done.Num() + chunk.Num() > MAX_REFINED ) {
+			done.Append( tri );
+			continue;
+		}
+		const int next = ( split + 1 ) % 3;
+		idDrawVert middle;
+		middle.LerpAll( tri.v[split], tri.v[next], 0.5f );
+		middle.normal.Normalize();
+		cutTri_t half = tri;
+		half.v[next] = middle;
+		chunk.Append( half );
+		half = tri;
+		half.v[split] = middle;
+		chunk.Append( half );
+	}
+	chunk.Swap( done );
+}
+
+/*
+====================
 CutChunk
 ====================
 */
-static void CutChunk( const chunk_t &chunk, const idPlane &plane, chunk_t &front, chunk_t &back ) {
+static void CutChunk( const chunk_t &chunk, const cutShape_t &shape, chunk_t &front, chunk_t &back ) {
 	front.SetGranularity( 64 );
 	back.SetGranularity( 64 );
 	for ( int i = 0; i < chunk.Num(); i++ ) {
@@ -235,7 +305,7 @@ static void CutChunk( const chunk_t &chunk, const idPlane &plane, chunk_t &front
 		float dist[3];
 		int numFront = 0, numBack = 0;
 		for ( int j = 0; j < 3; j++ ) {
-			dist[j] = plane.Distance( tri.v[j].xyz );
+			dist[j] = shape.Distance( tri.v[j].xyz );
 			if ( idMath::Fabs( dist[j] ) < 0.01f ) {
 				dist[j] = 0.0f;
 			}
@@ -336,15 +406,19 @@ SplitChunk
 	Replaces a chunk of the list by its two halves. False if there was nothing to divide.
 ====================
 */
-static bool SplitChunk( idList<chunk_t *> &chunks, const int num, const idVec3 &normal, const idVec3 &through ) {
-	idPlane plane;
-	plane.SetNormal( normal );
-	plane.Normalize();
-	plane.FitThroughPoint( through );
+static bool SplitChunk( idList<chunk_t *> &chunks, const int num, const idVec3 &normal, const idVec3 &through, const float ragged = 0.0f, const float phase = 0.0f ) {
+	cutShape_t shape;
+	shape.plane.SetNormal( normal );
+	shape.plane.Normalize();
+	shape.plane.FitThroughPoint( through );
+	shape.center.Zero();
+	shape.radius = 0.0f;
+	shape.ragged = ragged;
+	shape.phase = phase;
 
 	chunk_t *front = new chunk_t;
 	chunk_t *back = new chunk_t;
-	CutChunk( *chunks[num], plane, *front, *back );
+	CutChunk( *chunks[num], shape, *front, *back );
 	if ( front->Num() == 0 || back->Num() == 0 ) {
 		delete front;
 		delete back;
@@ -423,6 +497,7 @@ static void CutUp( const chunk_t &whole, const breakStyle_t &style, const int nu
 				idSwap( along, across );
 			}
 			if ( style.cut == CUT_SIDES ) {
+				Refine( *chunks[i], Max( TEAR_STEP, size[along] / 8.0f ) );
 				continue;
 			}
 			const int numPlanks = idMath::ClampInt( 1, 6, idMath::Ftoi( size[across] / 6.0f + 0.5f ) );
@@ -461,11 +536,44 @@ static void CutUp( const chunk_t &whole, const breakStyle_t &style, const int nu
 		normal[( longest + 2 ) % 3] = random.CRandomFloat() * slant;
 		idVec3 through = bounds.GetCenter();
 		through[longest] += size[longest] * 0.2f * random.CRandomFloat();
-		if ( SplitChunk( chunks, largest, normal, through ) ) {
+		const float ragged = style.cut == CUT_SIDES ? 1.6f : 0.0f;
+		if ( SplitChunk( chunks, largest, normal, through, ragged, ragged > 0.0f ? random.RandomFloat() * idMath::TWO_PI : 0.0f ) ) {
 			areas[largest] = AreaOf( *chunks[largest] );
 			areas.Append( AreaOf( *chunks[chunks.Num() - 1] ) );
 		} else {
 			areas[largest] = 0.0f;
+		}
+	}
+}
+
+/*
+====================
+PunchHole
+====================
+*/
+static void PunchHole( idList<chunk_t *> &chunks, const idVec3 &center, const float radius, const float phase ) {
+	cutShape_t shape;
+	shape.plane.Zero();
+	shape.center = center;
+	shape.radius = radius;
+	shape.ragged = radius * 0.5f;
+	shape.phase = phase;
+	for ( int i = 0; i < chunks.Num(); i++ ) {
+		if ( BoundsOf( *chunks[i] ).Expand( radius * 1.5f ).ContainsPoint( center ) ) {
+			// the triangles around it have to be smaller than the hole
+			chunk_t nearby, away;
+			for ( int j = 0; j < chunks[i]->Num(); j++ ) {
+				const cutTri_t &tri = ( *chunks[i] )[j];
+				const idVec3 middle = ( tri.v[0].xyz + tri.v[1].xyz + tri.v[2].xyz ) * ( 1.0f / 3.0f );
+				( ( middle - center ).Length() < radius * 1.5f + TEAR_STEP ? nearby : away ).Append( tri );
+			}
+			Refine( nearby, radius * 0.7f );
+			chunk_t outside, inside;
+			CutChunk( nearby, shape, outside, inside );
+			if ( inside.Num() > 0 && outside.Num() + away.Num() > 0 ) {
+				away.Append( outside );
+				chunks[i]->Swap( away );
+			}
 		}
 	}
 }
@@ -477,6 +585,65 @@ static void CutUp( const chunk_t &whole, const breakStyle_t &style, const int nu
 
 ===============================================================================
 */
+
+/*
+====================
+fold_t
+
+	How a piece of cardboard is bent: it curls, and has a few creases. In the space of the piece, where it lies flat.
+====================
+*/
+typedef struct fold_s {
+	static const int	NUM_CREASES = 3;
+	float				curl;			// height at one unit from the middle, grows with the square
+	idVec2				curlDir;
+	idVec2				creaseDir[NUM_CREASES];
+	float				creaseAt[NUM_CREASES];
+	float				creaseSlope[NUM_CREASES];
+
+	void				Init( const float size, idRandom2 &random );
+	void				Bend( idDrawVert &v ) const;
+} fold_t;
+
+/*
+====================
+fold_t::Init
+====================
+*/
+void fold_t::Init( const float size, idRandom2 &random ) {
+	float angle = random.RandomFloat() * idMath::TWO_PI;
+	curlDir.Set( idMath::Cos( angle ), idMath::Sin( angle ) );
+	curl = random.CRandomFloat() * 0.9f / Max( size, 4.0f );
+	for ( int i = 0; i < NUM_CREASES; i++ ) {
+		angle = random.RandomFloat() * idMath::TWO_PI;
+		creaseDir[i].Set( idMath::Cos( angle ), idMath::Sin( angle ) );
+		creaseAt[i] = random.CRandomFloat() * 0.3f * size;
+		creaseSlope[i] = ( random.RandomInt( 2 ) ? 1.0f : -1.0f ) * ( 0.2f + 0.4f * random.RandomFloat() );
+	}
+}
+
+/*
+====================
+fold_t::Bend
+====================
+*/
+void fold_t::Bend( idDrawVert &v ) const {
+	const idVec2 p( v.xyz.x, v.xyz.y );
+	const float along = p * curlDir;
+	float height = curl * along * along;
+	idVec2 slope = curlDir * ( 2.0f * curl * along );
+	for ( int i = 0; i < NUM_CREASES; i++ ) {
+		const float past = p * creaseDir[i] - creaseAt[i];
+		if ( past > 0.0f ) {
+			height += past * creaseSlope[i];
+			slope += creaseDir[i] * creaseSlope[i];
+		}
+	}
+	v.xyz.z += height;
+	v.normal.x -= slope.x * v.normal.z;
+	v.normal.y -= slope.y * v.normal.z;
+	v.normal.Normalize();
+}
 
 /*
 ====================
@@ -583,7 +750,7 @@ MakePiece
 	Gives the skin of the prop the thickness its material has: an inside, and a rim where it broke.
 ====================
 */
-static idPropPiece *MakePiece( const chunk_t &chunk, const float thickness, const idVec3 &middle, const idVec3 &origin, const idMat3 &axis ) {
+static idPropPiece *MakePiece( const chunk_t &chunk, const float thickness, const idVec3 &middle, const idVec3 &origin, const idMat3 &axis, const fold_t *fold ) {
 	idPropPiece *piece = new idPropPiece;
 	idList<idVec3> corners;
 	idHashIndex cornerHash;
@@ -631,6 +798,10 @@ static idPropPiece *MakePiece( const chunk_t &chunk, const float thickness, cons
 			in[j] = out[j];
 			in[j].xyz.Set( b * axis[0], b * axis[1], b * axis[2] );
 			in[j].normal = -out[j].normal;
+			if ( fold ) {
+				fold->Bend( out[j] );
+				fold->Bend( in[j] );
+			}
 		}
 		for ( int j = 0; j < 3; j++ ) {
 			part->indexes.Append( idPropPiece::AddVert( part, hash, out[j] ) );
@@ -750,6 +921,10 @@ void idPropBreaker::Save( idSaveGame *savefile ) const {
 	for ( int i = 0; i < worn.Num(); i++ ) {
 		worn[i].prop.Save( savefile );
 		savefile->WriteFloat( worn[i].damage );
+		savefile->WriteInt( worn[i].hits.Num() );
+		for ( int j = 0; j < worn[i].hits.Num(); j++ ) {
+			savefile->WriteVec3( worn[i].hits[j] );
+		}
 	}
 	savefile->WriteInt( pieces.Num() );
 	for ( int i = 0; i < pieces.Num(); i++ ) {
@@ -775,6 +950,12 @@ void idPropBreaker::Restore( idRestoreGame *savefile ) {
 	for ( int i = 0; i < num; i++ ) {
 		worn[i].prop.Restore( savefile );
 		savefile->ReadFloat( worn[i].damage );
+		int numHits;
+		savefile->ReadInt( numHits );
+		worn[i].hits.SetNum( numHits );
+		for ( int j = 0; j < numHits; j++ ) {
+			savefile->ReadVec3( worn[i].hits[j] );
+		}
 	}
 	savefile->ReadInt( num );
 	pieces.SetNum( num );
@@ -790,7 +971,7 @@ idPropBreaker::Wear
 	True once it has had enough.
 ====================
 */
-bool idPropBreaker::Wear( idEntity *prop, const float damage ) {
+bool idPropBreaker::Wear( idEntity *prop, const float damage, const idVec3 *hit ) {
 	const breakStyle_t *style = CanBreak( prop );
 	if ( style == NULL || damage <= 0.0f ) {
 		return false;
@@ -813,6 +994,10 @@ bool idPropBreaker::Wear( idEntity *prop, const float damage ) {
 		num = worn.Num() - 1;
 	}
 	worn[num].damage += damage;
+	if ( hit && style->cut == CUT_SIDES && worn[num].hits.Num() < MAX_HITS ) {
+		const renderEntity_t *render = prop->GetRenderEntity();
+		worn[num].hits.Append( ( *hit - render->origin ) * render->axis.Transpose() );
+	}
 	return worn[num].damage >= Toughness( *style, prop );
 }
 
@@ -893,7 +1078,7 @@ void idPropBreaker::Hit( const trace_t &collision, const idVec3 &dir, const char
 		}
 		return;
 	}
-	if ( Wear( ent, damage ) ) {
+	if ( Wear( ent, damage, &collision.c.point ) ) {
 		Break( ent, collision.c.point, dir, force );
 	}
 }
@@ -1055,6 +1240,15 @@ bool idPropBreaker::Break( idEntity *prop, const idVec3 &point, const idVec3 &di
 	const int numPieces = idMath::ClampInt( 2, 28, idMath::Ftoi( style->numPieces * idMath::ClampFloat( 0.3f, 1.6f, size ) / ( 1.0f - style->crumble ) ) );
 	idList<chunk_t *> chunks;
 	CutUp( whole, *style, numPieces, random, chunks );
+	if ( style->cut == CUT_SIDES ) {
+		for ( int i = 0; i < worn.Num(); i++ ) {
+			for ( int j = 0; worn[i].prop.GetEntity() == prop && j < worn[i].hits.Num(); j++ ) {
+				// the last one tore it apart
+				const float radius = HOLE_RADIUS * ( j == worn[i].hits.Num() - 1 ? 2.0f : 0.7f + 0.7f * random.RandomFloat() );
+				PunchHole( chunks, worn[i].hits[j], radius, random.RandomFloat() * idMath::TWO_PI );
+			}
+		}
+	}
 
 	// what is closest to the blow crumbles
 	const idVec3 blow = ( point - entOrigin ) * entAxis.Transpose();
@@ -1098,7 +1292,11 @@ bool idPropBreaker::Break( idEntity *prop, const idVec3 &point, const idVec3 &di
 		idVec3 origin;
 		idMat3 axis;
 		FrameOf( *chunks[i], origin, axis );
-		idPropPiece *piece = MakePiece( *chunks[i], style->thickness, middle, origin, axis );
+		fold_t fold;
+		if ( style->cut == CUT_SIDES ) {
+			fold.Init( BoxSize( BoundsOf( *chunks[i] ) ).Length() * 0.7f, random );
+		}
+		idPropPiece *piece = MakePiece( *chunks[i], style->thickness, middle, origin, axis, style->cut == CUT_SIDES ? &fold : NULL );
 
 		// The box around a piece is thicker than the piece, so it may stick in the floor. If there is no room at all it crumbles.
 		const idMat3 worldAxis = axis * entAxis;
@@ -1138,7 +1336,8 @@ bool idPropBreaker::Break( idEntity *prop, const idVec3 &point, const idVec3 &di
 	for ( int i = 0; i < chunks.Num(); i++ ) {
 		crumbledArea += crumbled[i] ? AreaOf( *chunks[i] ) : 0.0f;
 	}
-	if ( crumbledArea > 0.0f ) {
+	// cardboard and the like has no bits, a piece without room is just gone
+	if ( crumbledArea > 0.0f && style->bitArea > 0.0f ) {
 		idPropPiece *heap = new idPropPiece;
 		const float bitArea = Max( style->bitArea, crumbledArea / MAX_BREAK_BITS );
 		heap->bitMaterial = mainMaterial;

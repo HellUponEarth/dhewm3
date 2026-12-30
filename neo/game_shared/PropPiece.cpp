@@ -62,7 +62,8 @@ idPropPiece::AddVert
 ====================
 */
 int idPropPiece::AddVert( piecePart_t *part, idHashIndex &hash, const idDrawVert &v ) {
-	const int key = hash.GenerateKey( v.xyz );
+	// the sum of the coordinates that idHashIndex would take is the same for half of a flat piece
+	const int key = idMath::Ftoi( v.xyz.x * 4.0f ) * 73 + idMath::Ftoi( v.xyz.y * 4.0f ) * 1291 + idMath::Ftoi( v.xyz.z * 4.0f ) * 7919;
 	for ( int i = hash.First( key ); i != -1; i = hash.Next( i ) ) {
 		const idDrawVert &other = part->verts[i];
 		if ( other.xyz.Compare( v.xyz, 0.001f ) && other.st.Compare( v.st, 0.0001f ) && other.normal * v.normal > 0.999f ) {

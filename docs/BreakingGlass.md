@@ -90,7 +90,7 @@ Boxes, crates, laptops, monitors and other props break like their material. `g_p
 | Material | How it breaks |
 | --- | --- |
 | Wood | splits along the grain into planks, with long splinters |
-| Cardboard | the sides come off and tear |
+| Cardboard | the sides come off, tear, crease and bend, with holes where it was shot. No shards |
 | Plastic | shards |
 | Glass, stone | small pieces, large pieces |
 | Screens | the glass falls out except for the rim, and the screen is dark. Laptops break into shards |

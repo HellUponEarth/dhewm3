@@ -943,11 +943,20 @@ void idWallDamage::Hit( const trace_t &collision, float bend, float bendRadius, 
 		// what stops a shot is often a simple box around the thing
 		const renderEntity_t *render = target.entity->GetRenderEntity();
 		modelTrace_t seen;
-		if ( target.entity->GetModelDefHandle() != -1
-			&& gameRenderWorld->ModelTrace( seen, target.entity->GetModelDefHandle(), target.point + target.normal * 4.0f, target.point - target.normal * 16.0f, 0.0f ) ) {
-			target.point = seen.point;
-			target.normal = seen.normal;
-			target.material = seen.material;
+		idVec3 from = target.point + target.normal * 4.0f;
+		const idVec3 to = target.point - target.normal * 16.0f;
+		for ( int i = 0; i < 4 && target.entity->GetModelDefHandle() != -1; i++ ) {
+			if ( !gameRenderWorld->ModelTrace( seen, target.entity->GetModelDefHandle(), from, to, 0.0f ) ) {
+				break;
+			}
+			if ( seen.material && seen.material->IsDrawn() ) {
+				target.point = seen.point;
+				target.normal = seen.normal;
+				target.material = seen.material;
+				break;
+			}
+			// many models have an invisible hull for collisions around them
+			from = seen.point + ( to - from ) * 0.005f;
 		}
 		const idMat3 toModel = render->axis.Transpose();
 		target.point = ( target.point - render->origin ) * toModel;
