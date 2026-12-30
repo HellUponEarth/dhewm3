@@ -540,7 +540,7 @@ public:
 
 private:
 	const static int		INITIAL_SPAWN_COUNT = 1;
-	const static int		INTERNAL_SAVEGAME_VERSION = 3; // DG: added this for >= 1305 savegames. Code Modification - Breaking Glass: 2 = broken glass, bent doors. 3 = glass as shards
+	const static int		INTERNAL_SAVEGAME_VERSION = 5; // DG: added this for >= 1305 savegames. Code Modification - Breaking Glass: 2 = broken glass, bent doors. 3 = glass as shards. 4 = tetrahedra flesh. 5 = glass bits
 
 	idStr					mapFileName;			// name of the map, empty string if no map loaded
 	idMapFile *				mapFile;				// will be NULL during the game unless in-game editing is used
