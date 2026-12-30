@@ -3,7 +3,7 @@
 """Writes .ase models the way Doom 3 reads them. Some of the game's models have this format, and the maps name the file with its ending."""
 import numpy as np
 
-def write(path, surfaces):
+def write(path, surfaces, colours=None):
     """same input as lwo.write: (material, positions, normals, uv with v pointing up, triangles counter-clockwise from outside)"""
     mats = list(dict.fromkeys(s[0] for s in surfaces)); o = ['*3DSMAX_ASCIIEXPORT\t200\n*COMMENT "D3R models"\n*MATERIAL_LIST {\n\t*MATERIAL_COUNT %d\n' % len(mats)]
     for i, m in enumerate(mats): o.append('\t*MATERIAL %d {\n\t\t*MATERIAL_NAME "%s"\n\t\t*MAP_DIFFUSE {\n\t\t\t*BITMAP "//base/%s"\n\t\t}\n\t}\n' % (i, m, m))
@@ -16,7 +16,11 @@ def write(path, surfaces):
         o += ['\t\t\t*MESH_VERTEX %d\t%.4f\t%.4f\t%.4f\n' % (i, *p) for i, p in enumerate(np.asarray(P, 'f8').tolist())]; o.append('\t\t}\n\t\t*MESH_FACE_LIST {\n')
         o += ['\t\t\t*MESH_FACE %d: A: %d B: %d C: %d AB: 1 BC: 1 CA: 1 *MESH_SMOOTHING 1 *MESH_MTLID 0\n' % (i, a, b, c) for i, (a, b, c) in enumerate(L)]; o.append('\t\t}\n\t\t*MESH_NUMTVERTEX %d\n\t\t*MESH_TVERTLIST {\n' % n)
         o += ['\t\t\t*MESH_TVERT %d\t%.5f\t%.5f\t0.0\n' % (i, *u) for i, u in enumerate(np.asarray(U, 'f8').tolist())]; o.append('\t\t}\n\t\t*MESH_NUMTVFACES %d\n\t\t*MESH_TFACELIST {\n' % f)
-        o += ['\t\t\t*MESH_TFACE %d\t%d\t%d\t%d\n' % (i, *t) for i, t in enumerate(L)]; o.append('\t\t}\n\t\t*MESH_NORMALS {\n')
+        o += ['\t\t\t*MESH_TFACE %d\t%d\t%d\t%d\n' % (i, *t) for i, t in enumerate(L)]; o.append('\t\t}\n')
+        if colours:
+            o.append('\t\t*MESH_NUMCVERTEX %d\n\t\t*MESH_CVERTLIST {\n' % n); o += ['\t\t\t*MESH_VERTCOL %d\t%.4f\t%.4f\t%.4f\n' % (i, *c[:3]) for i, c in enumerate(np.asarray(colours[k], 'f8').tolist())]
+            o.append('\t\t}\n\t\t*MESH_NUMCVFACES %d\n\t\t*MESH_CFACELIST {\n' % f); o += ['\t\t\t*MESH_CFACE %d\t%d\t%d\t%d\n' % (i, *t) for i, t in enumerate(L)]; o.append('\t\t}\n')
+        o.append('\t\t*MESH_NORMALS {\n')
         for i, t in enumerate(L): o.append('\t\t\t*MESH_FACENORMAL %d\t%.4f\t%.4f\t%.4f\n' % (i, *F[i])+''.join('\t\t\t\t*MESH_VERTEXNORMAL %d\t%s\n' % (v, ns[v]) for v in t))
         o.append('\t\t}\n\t}\n\t*MATERIAL_REF %d\n}\n' % mats.index(m))
     open(path, 'w', newline='\n').write(''.join(o))

@@ -6,9 +6,10 @@ import numpy as np
 
 COLOURS = {}   # material -> colour of its surface, for effects that read vertex colours
 
-def write(path, surfaces):
+def write(path, surfaces, colours=None):
     """surfaces: (material, positions, normals, uv with v pointing up, triangles counter-clockwise from outside).
-    A surface called textures/common/collision, if there is one, is all the engine collides with."""
+    A surface called textures/common/collision, if there is one, is all the engine collides with.
+    colours: for each surface red, green, blue and alpha of every point, 0 to 1"""
     vx = lambda i: struct.pack('>H', i) if i < 0xff00 else struct.pack('>I', i | 0xff000000)
     s0 = lambda s: (lambda b: b+b'\0'*(len(b) & 1))(s.encode()+b'\0')
     chunk = lambda t, d: t+struct.pack('>I', len(d))+d+b'\0'*(len(d) & 1); sub = lambda t, d: t+struct.pack('>H', len(d))+d+b'\0'*(len(d) & 1)
@@ -18,8 +19,9 @@ def write(path, surfaces):
     pts = P[:, [0, 2, 1]].astype('>f4').tobytes(); UU = U.astype('>f4').tobytes(); NN = N[:, [0, 2, 1]].astype('>f4').tobytes()   # the file swaps y and z
     pol = b''.join(struct.pack('>H', 3)+idx[a]+idx[c]+idx[b] for a, b, c in T.tolist()); tag = b''.join(vx(i)+struct.pack('>H', g) for i, g in enumerate(G))
     uvm = b'TXUV'+struct.pack('>H', 2)+s0('UVMap')+b''.join(idx[i]+UU[8*i:8*i+8] for i in range(k)); nrm = b'NORM'+struct.pack('>H', 3)+s0('Normals')+b''.join(idx[i]+NN[12*i:12*i+12] for i in range(k))
+    CC = np.concatenate(colours).astype('>f4').tobytes() if colours else b''; rgba = chunk(b'VMAP', b'RGBA'+struct.pack('>H', 4)+s0('Colours')+b''.join(idx[i]+CC[16*i:16*i+16] for i in range(k))) if colours else b''
     lo, hi = P.min(0)[[0, 2, 1]], P.max(0)[[0, 2, 1]]
-    body = b'LWO2'+chunk(b'TAGS', b''.join(map(s0, tags)))+chunk(b'LAYR', struct.pack('>HH3f', 0, 0, 0, 0, 0)+s0(''))+chunk(b'PNTS', pts)+chunk(b'BBOX', np.concatenate([lo, hi]).astype('>f4').tobytes())+chunk(b'VMAP', uvm)+chunk(b'VMAP', nrm)+chunk(b'POLS', b'FACE'+pol)+chunk(b'PTAG', b'SURF'+tag)
+    body = b'LWO2'+chunk(b'TAGS', b''.join(map(s0, tags)))+chunk(b'LAYR', struct.pack('>HH3f', 0, 0, 0, 0, 0)+s0(''))+chunk(b'PNTS', pts)+chunk(b'BBOX', np.concatenate([lo, hi]).astype('>f4').tobytes())+chunk(b'VMAP', uvm)+chunk(b'VMAP', nrm)+rgba+chunk(b'POLS', b'FACE'+pol)+chunk(b'PTAG', b'SURF'+tag)
     for m in tags: body += chunk(b'SURF', s0(m)+s0('')+sub(b'COLR', struct.pack('>3fH', *COLOURS.get(m, (1, 1, 1)), 0))+sub(b'SMAN', struct.pack('>f', 0 if 'collision' in m else .7)))
     open(path, 'wb').write(chunk(b'FORM', body))
 
@@ -52,6 +54,27 @@ def read(b):
                 x = struct.unpack_from('>%df' % dim, b, j); j += 4*dim
                 if kind == b'TXUV': (uv if p is None else cut)[v if p is None else (p, v)] = x
     return [(p[0], p[2], p[1]) for p in pts], [(f, tags[ptag.get(n, 0)], [cut.get((n, v), uv.get(v, (0., 0.))) for v in f]) for n, f in enumerate(pols)]
+
+def colours(b):
+    """the vertex colours of a LightWave file as the game sees them: a function of polygon, point and material"""
+    def vx(j): return (struct.unpack_from('>I', b, j)[0] & 0xffffff, j+4) if b[j] == 255 else (struct.unpack_from('>H', b, j)[0], j+2)
+    i = 12; layers = 0; of, cut, surf = {}, {}, {}
+    while i+8 <= len(b):
+        t = b[i:i+4]; j = i+8; e = j+struct.unpack_from('>I', b, i+4)[0]; i = e+(e-j & 1)
+        if t == b'LAYR': layers += 1
+        if t == b'SURF':
+            n = b.index(0, j); s = b[j:n].decode('latin-1'); j = n+1+(n+1-j & 1); n = b.index(0, j); j = n+1+(n+1-j & 1)
+            while j+6 <= e:
+                z = struct.unpack_from('>H', b, j+4)[0]
+                if b[j:j+4] == b'COLR': surf[s] = struct.unpack_from('>3f', b, j+6)+(1.,)
+                j += 6+z+(z & 1)
+        if t in (b'VMAP', b'VMAD') and b[j:j+4] == b'RGBA' and layers < 2:
+            n = b.index(0, j+6); j = n+1+(n+1-j & 1)
+            while j < e:
+                v, j = vx(j); p = None
+                if t == b'VMAD': p, j = vx(j)
+                (of if p is None else cut)[v if p is None else (p, v)] = struct.unpack_from('>4f', b, j); j += 16
+    return lambda p, v, material: cut.get((p, v), of.get(v, surf.get(material, (1., 1., 1., 1.))))
 
 def box(lo, hi):
     """collision box"""
