@@ -171,22 +171,22 @@ entityDef damage_vehicle {
 
 PARTICLES = """particle vehicle_dust {
 	{
-		count				5
+		count				1
 		material			textures/particles/dust
-		time				1.600
+		time				2.200
 		cycles				1.000
-		bunching			0.300
+		bunching			0.000
 		distribution		rect 10.000 10.000 2.000
 		direction			cone 40.000
 		orientation			view
-		speed				 "34.000"  to "10.000"
-		size				 "12.000"  to "52.000"
+		speed				 "44.000"  to "8.000"
+		size				 "16.000"  to "84.000"
 		aspect				 "1.000"
 		rotation				 "40.000"  to "70.000"
 		randomDistribution	1
 		fadeIn				0.080
 		fadeOut				0.700
-		color 				0.340 0.240 0.180 0.300
+		color 				0.420 0.260 0.170 0.360
 		fadeColor 			0.000 0.000 0.000 0.000
 		offset 				0.000 0.000 4.000
 		gravity 			world -6.000

@@ -1802,11 +1802,14 @@ float idAFEntity_Vehicle::GetSteerAngle( void ) {
 	idealSteerAngle = player->usercmd.rightmove * ( GetSteerLimit() / 128.0f );	// Code Modification - Drivable Vehicles
 	angleDelta = idealSteerAngle - steerAngle;
 
-	if ( angleDelta > steerSpeed ) {
-		steerAngle += steerSpeed;
-	} else if ( angleDelta < -steerSpeed ) {
-		steerAngle -= steerSpeed;
+	// Code Modification - Drivable Vehicles: steerSpeed is for a step of 1/60 second, whatever the length of a step is
+	const float step = steerSpeed * gameLocal.msec / USERCMD_MSEC;
+	if ( angleDelta > step ) {
+		steerAngle += step;
+	} else if ( angleDelta < -step ) {
+		steerAngle -= step;
 	} else {
+	// End of Code Modification - Drivable Vehicles
 		steerAngle = idealSteerAngle;
 	}
 

@@ -11,8 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 //
 //   idAFEntity_Vehicle        the driver: getting in and out, the camera, the head lights, what gets run over
 //   idAFEntity_VehicleSimple  a hull on four suspensions. Its engine, brakes and springs come from the entityDef;
-//                             with g_physicsJolt 1 it is a Jolt vehicle (physics/JoltRagdoll.cpp), otherwise id's
-//                             own suspensions drive it.
+//                             Jolt drives it (physics/JoltRagdoll.cpp), without g_physicsJolt it just stands there.
 //   idPlayer                  the keys, and what a driver's weapon does
 //
 // To make another vehicle write an entityDef and an articulated figure, there is no code per vehicle. docs/Vehicles.md
@@ -42,12 +41,24 @@ static const float	ROLLING_BRAKE		= 0.06f;	// share of the brakes that slows it 
 static const float	HAND_BRAKE_FORCE	= 1.5f;		// of the rear wheels, times the brakes
 static const float	WHEEL_WIDTH			= 0.6f;		// of its radius, unless the entityDef says it
 static const float	DUST_SPEED			= 120.0f;
-static const int	DUST_INTERVAL		= 6;		// frames
-static const int	ENGINE_SOUND_INTERVAL = 6;		// frames
+static const int	DUST_INTERVAL		= 50;		// milliseconds
+static const int	ENGINE_SOUND_INTERVAL = 100;	// milliseconds
+static const float	ENGINE_SOUND_SPEED	= 5.0f;		// how fast it follows the engine, share per second
 static const float	EXIT_GAP			= 6.0f;		// between the hull and who got out
 static const float	RUN_OVER_LEAD		= 0.06f;	// seconds it looks ahead, a standing actor stops it like a wall
 static const int	RUN_OVER_AGAIN		= 500;		// milliseconds until the same actor is hurt again
 static const float	CAMERA_SIZE			= 6.0f;
+
+/*
+================
+IsTimeFor
+
+	  Once per interval, however long a step of the game is
+================
+*/
+static bool IsTimeFor( int interval ) {
+	return gameLocal.time / interval != gameLocal.previousTime / interval;
+}
 
 /*
 ================================================================================================
@@ -488,8 +499,8 @@ void idAFEntity_VehicleSimple::Drive( void ) {
 
 	// no pitch in this sound system: the engine gets louder instead
 	const float work = idMath::ClampFloat( 0.0f, 1.0f, idMath::Fabs( speed ) / topSpeed * 0.6f + idMath::Fabs( drive ) * 0.4f );
-	engineSound += ( work - engineSound ) * 0.08f;
-	if ( refSound.referenceSound && gameLocal.framenum % ENGINE_SOUND_INTERVAL == 0 ) {
+	engineSound += ( work - engineSound ) * Min( 1.0f, ENGINE_SOUND_SPEED * MS2SEC( gameLocal.msec ) );
+	if ( refSound.referenceSound && IsTimeFor( ENGINE_SOUND_INTERVAL ) ) {
 		const float idle = spawnArgs.GetFloat( "engineVolumeIdle", "-10" ), full = spawnArgs.GetFloat( "engineVolume", "0" );
 		refSound.referenceSound->FadeSound( SND_CHANNEL_BODY, idle + ( full - idle ) * engineSound, 0.1f );
 	}
@@ -516,11 +527,12 @@ idAFEntity_VehicleSimple::RaiseDust
 ================
 */
 void idAFEntity_VehicleSimple::RaiseDust( void ) {
-	if ( topSpeed <= 0.0f || !dustSmoke || gameLocal.framenum % DUST_INTERVAL != 0 ||
+	if ( topSpeed <= 0.0f || !dustSmoke || !IsTimeFor( DUST_INTERVAL ) ||
 			af.GetPhysics()->GetLinearVelocity().LengthSqr() < Square( DUST_SPEED ) ) {
 		return;
 	}
-	for ( int i = 0; i < 4; i++ ) {
+	// the front wheels run in the same tracks
+	for ( int i = 2; i < 4; i++ ) {
 		if ( suspension[i]->IsOnGround() ) {
 			const contactInfo_t &ground = suspension[i]->GetGround();
 			gameLocal.smokeParticles->EmitSmoke( dustSmoke, gameLocal.time, gameLocal.random.RandomFloat(), ground.point, ground.normal.ToMat3()
