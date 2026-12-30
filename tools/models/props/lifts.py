@@ -12,7 +12,7 @@ OUT_, IN = (0, -1, 0), (-1, 0, 0)
 
 # ---- lift cabin, x > 0 half. The door is at y = 0, the floor at z = 0, the cage reaches down to -16 and up to 166 ----
 XW = 53.0   # inner face of the side walls
-def cabin():
+def cabin(glass=False):
     P = []; w = lambda q, d0, d1, m, e=.12, s=2, tp=0: W(q, XW+d0, XW-d1, m, e, s, tp)   # on the side wall: d0 behind its face, d1 in front of it
     C = lambda q, d: W(q, XW+d, XW-30, 'dark', 0)
     # ---- floor: pan, chequer plates with drains, kerb
@@ -59,6 +59,7 @@ def cabin():
     # hand rail
     P += [tube('rail', [(XW-1.6, 31.4, 53.6), (XW-4.6, 32.0, 53.6), (XW-4.8, 33.4, 53.6), (XW-4.8, 41, 53.6), (XW-4.6, 42, 53.6), (XW-1.6, 42.4, 53.6)], .8, 'steel', 1, 14), tube('rail', [(XW-1.6, 94.8, 53.6), (XW-4.6, 95.4, 53.6), (XW-4.8, 96.8, 53.6), (XW-4.8, 104, 53.6), (XW-4.6, 105, 53.6), (XW-1.6, 105.6, 53.6)], .8, 'steel', 1, 14)]
     # ---- back wall with a slanted corner
+    solid_from = len(P)
     B = lambda q, y0, y1, m, e=.15, s=2, tp=0: F([(x, z) for x, z in q], y0, y1, m, e, s, tp)
     P += [B(rect(-3, -1, 48, 130), 128, 125.4, 'dark', 0), H([(47.4, 124.6), (54.6, 117.2), (54.6, 111), (62, 111), (62, 120), (56, 129), (47.4, 131)], -1, 129.6, 'frame', .3, 3)]
     def back(x0, x1, z0, z1, m='paint', y=122.4, holes=()): o = B(rr(x0, z0, x1, z1, .9, 3), 127, y, m, 0); [cut(o, F(rr(*h, .9, 3), y+2.6, 80, 'dark', 0)) for h in holes]; P.append(bevel(o, .25, 3, 30))
@@ -70,6 +71,9 @@ def cabin():
     P += [B([(x, 76+k*3.6) if t == 0 else (x, 77.4+k*3.6) for x, t in ((4.4, 0), (14.6, 0), (14.6, 1), (4.4, 1))], 122.3, 121.5, 'steel', .15) for k in range(4)]+[B(rr(-4, 63.4, 17.4, 69.4, 1, 3), 123, 120.6, 'frame', .3, 3), disc((0, 120.8, 66.4), OUT_, 5.6, 1.0, 'accent', .3, 40), disc((0, 120, 66.4), OUT_, 3.6, 1.0, 'steel', .3, 6)]
     P += [B(rr(18.9, z, 22.6, z+7, .6, 3), 123, 120.6, 'steel', .3, 3) for z in (46, 82)]+[bolt((x, 122.35, z), OUT_, .5, .32) for x, z in ((26.6, 13.6), (45, 13.6), (26.6, 62.4), (45, 62.4), (26.6, 66.6), (45, 66.6), (26.6, 125.4), (45, 125.4), (22.4, 13.6), (22.4, 32.4), (22.4, 102.6), (22.4, 125.4))]+[bolt((21.4, 121.35, z), OUT_, .5, .32) for z in (37, 60, 75, 98)]
     P += [B(rr(28, 48, 43.6, 61, .8, 3), 123, 121.8, 'frame', .2), B(rr(29.4, 49.4, 36, 59.6, .4, 3), 122, 121.5, 'lamp', .06, 1), B(rr(37.4, 49.4, 42.2, 59.6, .4, 3), 122, 121.5, 'dark', .1), B(rr(27.6, 69, 44, 88, .8, 3), 123, 121.9, 'frame', .2)]+[B(rr(29.4, 71+k*2.8, 42.2, 72.4+k*2.8, .6, 3), 122, 121.5, 'dark', .1, 1) for k in range(6)]
+    if glass:
+        for o in P[solid_from:]: [bpy.data.objects.remove(q) for q in (o if isinstance(o, list) else [o])]
+        P = P[:solid_from]+window_wall()
     # ---- ceiling: ring beam with the lamp troughs, raised middle with a fan and ducts
     ringq = [(-3, 12.4), (63, 12.4), (66, 111), (57, 131), (-3, 131)]; o = H(ringq, 128.4, 142, 'frame', 0); cut(o, H([(-9, 24), (29, 24), (36.6, 32), (36.6, 100), (29, 108), (-9, 108)], 120, 150, 'dark', 0)); P.append(bevel(o, .4, 3, 30))
     for y0 in (26.4, 92.4): P += [bevel(loft('trough', [[(x, y, z) for x, z in ((43.9, 129.2), (43.9, 127.6), (42.8, 127.6), (40.3, 130.8), (39.4, 130.8), (39.4, 132.6), (41, 132.6))] for y in (y0, y0+12)], 'frame'), .1, 1)]+[H(rr(38.9, y, 44.6, y+.9, .2, 2), 127.0, 131.8, 'steel', .15) for y in (y0-.4, y0+11.5)]
@@ -88,19 +92,35 @@ def cabin():
     P += [F(rr(23, 136+k*4, 38.4, 138+k*4, .9, 3), -.3, -.95, 'dark', .15) for k in range(6)]
     o = H(rect(-3, 12.3, 24.4, 17.6), 131.6, 143.2, 'frame', 0); cut(o, H(rect(-9, 14.6, 22.2, 30), 132.9, 142.1, 'dark', 0)); P.append(bevel(o, .3, 3, 30)); P += [H(rect(-3, 14.2, 22.6, 14.62), 132.6, 142.4, 'dark', 0)]+[bolt((23.3, 17.6, z), Y, .4, .25) for z in (133.4, 141.6)]
     # ---- outside: roof, side and back, seen when the cabin leaves
-    P += [H(inset(base, .3), 145, 166, 'frame', .5, 3), H(rr(-4, 20, 56, 112, 2, 3), 165.8, 167, 'paint', .3, 3), W([(4.2, -1), (110.6, -1), (110.6, 146), (4.2, 146)], XW+7.6, 62.1, 'frame', .3, 3), F(rect(-3, -1, 46, 146), 134.6, 127.6, 'frame', 0)]
+    P += [H(inset(base, .3), 145, 166, 'frame', .5, 3), H(rr(-4, 20, 56, 112, 2, 3), 165.8, 167, 'paint', .3, 3), W([(4.2, -1), (110.6, -1), (110.6, 146), (4.2, 146)], XW+7.6, 62.1, 'frame', .3, 3)]+([] if glass else [F(rect(-3, -1, 46, 146), 134.6, 127.6, 'frame', 0)])
     for y0, y1, z0, z1 in ((8, 40, 4, 66), (42, 76, 4, 122), (78, 108, 4, 66), (8, 40, 70, 122), (78, 108, 70, 122)): P += [W(rr(y0, z0, y1, z1, 1.5, 3), 61.9, 62.9, 'paint', .25, 3)]+[bolt((62.9, y, z), X, .7, .45) for y in (y0+2, y1-2) for z in (z0+2, z1-2)]
     P += [W(rr(48, 60, 70, 86, 1, 3), 62.7, 63.1, 'lamp', .1, 1)]+[W([(50+k*4.4, 74), (52.4+k*4.4, 74), (55.4+k*4.4, 84), (53+k*4.4, 84)], 63, 63.3, 'dark', .04, 1) for k in range(4)]+[W(rr(14, 14+k*6, 34, 17+k*6, 1.2, 3), 62.7, 63.35, 'frame', .2) for k in range(7)]+[W(rr(84, 78+k*6, 102, 81+k*6, 1.2, 3), 62.7, 63.35, 'frame', .2) for k in range(6)]
     G = lambda q, y0, y1, m, e=.25: F(q, y0, y1, m, e, 3)   # facing +y
-    P += [G(rr(20, 20, 44, 60, 1.5, 3), 134.2, 135.6, 'accent'), G(rr(20, 64, 44, 120, 1.5, 3), 134.2, 135.6, 'accent'), G(rr(-4, 20, 17.6, 120, 1.5, 3), 134.2, 135.2, 'paint')]+[G(rr(-4, 28+k*8, 15, 32+k*8, 1.4, 3), 135, 136, 'frame') for k in range(11)]+[bolt((x, 135.6, z), Y, .7, .45) for x in (22, 42) for z in (22, 58, 66, 118)]
+    if not glass: P += [G(rr(20, 20, 44, 60, 1.5, 3), 134.2, 135.6, 'accent'), G(rr(20, 64, 44, 120, 1.5, 3), 134.2, 135.6, 'accent'), G(rr(-4, 20, 17.6, 120, 1.5, 3), 134.2, 135.2, 'paint')]+[G(rr(-4, 28+k*8, 15, 32+k*8, 1.4, 3), 135, 136, 'frame') for k in range(11)]+[bolt((x, 135.6, z), Y, .7, .45) for x in (22, 42) for z in (22, 58, 66, 118)]
     P += [H(base, 146, 149.5, 'paint', .4, 3)]
     return halfx(join('elevator', P))
+def cabin_glass(): return cabin(True)
+def window_wall():
+    """back of the glass cabin: a low wall and a beam that follow the rounded corner, slim posts between them"""
+    out = [(66.6, 111), (66, 119.2), (58.8, 131.4), (47.6, 135.4), (-4, 135.4)]; inn = [(-4, 122.6), (47.3, 122.6), (52.2, 120.4), (54.8, 116), (55, 111)]; ring_ = lambda d: [(x-(d if x > 40 else 0), y-d) for x, y in out]+[(x-(-d if x > 40 else 0), y+d) for x, y in inn]
+    P = [H(ring_(0), z0, z1, m, e, 3) for z0, z1, m, e in ((-1, 17, 'paint', .4), (131.8, 146, 'paint', .4))]+[H(ring_(-.35), z0, z1, 'frame', .2, 3) for z0, z1 in ((3, 5.4), (134, 136))]+[H(ring_(1.6), z0, z1, 'frame', .3, 3) for z0, z1 in ((16.6, 18.6), (130.2, 132))]
+    pane = lambda d: [(61.4-d, 110.3), (60-d, 119.3-d*.4), (55-d*.7, 126.3-d*.7), (47-d*.3, 129.3-d), (-4, 129.3-d)]; P += [H(pane(-1.4)+pane(1.4)[::-1], z0, z1, 'rubber', .15) for z0, z1 in ((18.4, 19.6), (129.4, 130.6))]
+    for x, y in ((55, 126.4), (60, 119.4), (47, 129.4), (61.2, 111.4)): P += [H(rr(x-.9, y-.9, x+.9, y+.9, .4, 3), 17, 132, 'steel', 0)]+[H(rr(x-1.5, y-1.5, x+1.5, y+1.5, .6, 3), z0, z1, 'frame', .15) for z0, z1 in ((18, 22), (127, 131))]
+    B = lambda q, y0, y1, m, e=.15, s=2: F(q, y0, y1, m, e, s)
+    P += [B(rr(-4+0*k, 7, 14, 14.6, .8, 3), 123, 121.9, 'frame', .2) for k in (0,)]+[B(rr(18, 7, 44, 14.6, .8, 3), 123, 121.9, 'accent', .2)]+[B(rr(-3, 8.4+k*2, 12, 9.4+k*2, .4, 3), 122.4, 121.5, 'dark', .1, 1) for k in range(3)]+[bolt((x, 122, z), OUT_, .5, .32) for x in (19.4, 42.6) for z in (8.2, 13.4)]
+    # rail to lean on, in front of the pane
+    P += [bevel(cyl('rail', (-3, 118.6, 44), X, 1.1, 46, 20, 'steel'), .05, 1)]+[B(rr(x-1, 42.8, x+1, 45.2, .4, 3), 129, 118.2, 'frame', .2) for x in (6, 40)]
+    G = lambda q, y0, y1, m, e=.25: F(q, y0, y1, m, e, 3); P += [G(rr(-4+22*k, 6, 14+22*k+(4 if k else 0), 14.4, 1, 3), 135, 136.2, 'frame' if k else 'accent') for k in (0, 1)]+[G(rr(-4, 137.6, 40, 143.6, 1, 3), 135, 136.2, 'frame')]+[G(rr(1+k*6, 139, 4.6+k*6, 142.2, .8, 3), 136, 136.7, 'dark') for k in range(6)]
+    return P
 def np_range(a, b, d): n = max(1, int((b-a)/d)); return [a+(b-a)*k/n for k in range(n+1)]
 UV = ((0, 0), (1, 0), (1, 1), (0, 1))
 def cabin_screens():
     """the screens and lamps of the game, where it has them"""
     yield ('textures/common/entitygui2', (21.7, 14.8, 133.3), (-21.7, 14.8, 133.3), (-21.7, 14.8, 141.7), (21.7, 14.8, 141.7), UV); yield ('textures/common/entitygui', (53, 78.2, 60.9), (53, 59.4, 60.9), (53, 59.4, 73.3), (53, 78.2, 73.3), UV)
     for y in (27.4, 93.4): yield ('textures/base_light/striplight3', (42.7, y, 129.6), (42.7, y+10, 129.6), (40.5, y+10, 132.3), (40.5, y, 132.3), UV); yield ('textures/base_light/striplight3', (-42.7, y+10, 129.6), (-42.7, y, 129.6), (-40.5, y, 132.3), (-40.5, y+10, 132.3), UV)
+def cabin_glass_screens():
+    yield from cabin_screens(); p = [(61.4, 110.3), (59.9, 119.3), (55, 126.3), (47, 129.3), (-47, 129.3), (-55, 126.3), (-59.9, 119.3), (-61.4, 110.3)]; u = (1, .93, .87, .81, .2, .14, .07, 0)
+    for a, b, v, w in zip(p, p[1:], u, u[1:]): yield ('textures/glass/glass1', (*a, 18.9), (*b, 18.9), (*b, 129.9), (*a, 129.9), ((v, 0), (w, 0), (w, 1), (v, 1)))
 CABIN = [((-63.4, 0, -15.9), (63.4, 112, 0)), ((-58, 112, -15.9), (58, 135, 0)), ((-63, 0, 128), (63, 13, 165)), ((-63, 12, 141), (63, 135, 166)), ((-48, 122, 0), (48, 135, 141))]+[b for s in (-1, 1) for b in (((min(s*51.6, s*63.4), 18, 0), (max(s*51.6, s*63.4), 118, 141)), ((min(s*39.3, s*63.4), 0, 0), (max(s*39.3, s*63.4), 12, 128)), ((min(s*44, s*63.4), 12, 0), (max(s*44, s*63.4), 18, 141)), ((min(s*48, s*60), 116, 0), (max(s*48, s*60), 131, 141)))]
 
 # ---- corner computer desk, 78 x 91 x 90: two towers on the left, screens in the corner, open towards the front right ----
