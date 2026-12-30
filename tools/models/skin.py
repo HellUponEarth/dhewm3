@@ -63,7 +63,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     # base materials
     rough = np.full(len(idx), .5, 'f4'); metal = np.zeros(len(idx), 'f4'); base = np.zeros((len(idx), 3), 'f4')
     def put(n, c, r, m): k = is_[n]; base[k] = c; rough[k] = r; metal[k] = m
-    put('frame', lin(*(frame if not isinstance(frame, dict) else frame[variants[0]])), .40, .8); put('dark', lin(80, 82, 86), .44, .65); put('steel', lin(168, 168, 166), .34, 1); put('rubber', lin(*look.get('rubber', (27, 27, 28))), .72, 0)
+    put('frame', lin(*(frame if not isinstance(frame, dict) else frame[variants[0]])), .40, .8); put('dark', lin(80, 82, 86), .44, .65); put('steel', lin(*look.get('steel', (124, 124, 122) if quiet else (168, 168, 166))), .34, 1); put('rubber', lin(*look.get('rubber', (27, 27, 28))), .72, 0)
     put('lamp', lin(*lamp), .35, 0); put('accent', lin(150, 40, 16), .42, 0); put('screen', lin(8, 16, 17), .12, 0)
     if plastic or quiet: metal[~is_['steel']] = 0   # a surface is bare metal or it is not: coated parts reflect like paint
     if quiet: rough[is_['frame']] = .50; rough[is_['dark']] = .56; rough[is_['paint']] = .46
