@@ -526,6 +526,7 @@ Made by tools/api/api.py, see [README](README.md).
 - macro `#define SDL_setenv` DG: compat with SDL2
 - macro `#define WriteString(s)` write it to the Windows-only console window
 - cvar `com_forceGenericSIMD "0"` force generic platform independent SIMD
+- cvar `com_goreVersion "0"` internal: version of the gore levels this config was moved to
 - cvar `com_maxFPS "0"` with com_uncapFPS: the most frames per second to draw, 0 = no limit. Vsync limits it to the display's rate too
 - cvar `com_product_lang_ext "1"` Extension to use when creating language files.
 - cvar `com_timestampPrints "0"` print time with each console print, 1 = msec, 2 = sec
@@ -1092,7 +1093,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void CrashReport_StopWatching( void )` an error box is about to wait for the user
 - function `void CrashReport_View( const float[3] origin, const float[3] forward )`
 - variable `static bool crsFrameValid`
-- variable `static bool crsLogDirty`
 - variable `static bool crsSkipLog`
 - variable `static const char *crsLongestPhase`
 - variable `static const char *crsPhase` The phase that took longest in this frame is what a hitch is blamed on. Main thread only.
@@ -1101,7 +1101,6 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static double crsFrameStart`
 - variable `static double crsLongestMsec`
 - variable `static double crsPhaseStart`
-- variable `static unsigned int crsLastFlush`
 - variable `static unsigned int crsLastSettings`
 - variable `static unsigned int crsLastShot`
 - cvar `com_crashReport "1"` write a report to the CrashReports folder next to the game when it crashes, freezes or vanishes (Windows). 0 stops it at once, 1 needs a restart after that. Reports stay on this computer

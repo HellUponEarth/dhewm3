@@ -1413,7 +1413,7 @@ void idTearManager::FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveRe
 ====================
 idTearManager::InitTearTask
 
-  a tear with one round cut, the caller shapes the hole
+	  a tear with one round cut, the caller shapes the hole
 ====================
 */
 void idTearManager::InitTearTask( tearTask_t &task, const tearHit_t &hit, float radius, bool off, float force ) {

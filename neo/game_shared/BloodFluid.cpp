@@ -67,7 +67,7 @@ static idCVar g_bloodArteries( "g_bloodArteries", "1", CVAR_GAME | CVAR_ARCHIVE 
 static idCVar g_bloodWoundSpeed( "g_bloodWoundSpeed", "0.3", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: metres per second at which blood wells out of a wound, so it runs down the body; only arteries spray. 0 = every wound spurts, see g_bloodFluidReach", 0.0f, 5.0f );
 static idCVar g_bloodArterySpeed( "g_bloodArterySpeed", "1.75", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"3D blood: metres per second of an artery's hardest spurts; the last ones have six sevenths of it. 0 = as hard as it can, across the room", 0.0f, 20.0f );
+	"3D blood: metres per second of an artery's hardest spurts at the Standard amount of gore, 4 times that at 16X; the last ones have six sevenths of it. 0 = as hard as it can, across the room", 0.0f, 20.0f );
 static idCVar g_bloodFluidStayTime( "g_bloodFluidStayTime", "30", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: seconds blood that lies still stays 3D before only its decal is left", 0.5f, 120.0f );
 static idCVar g_bloodFluidDetail( "g_bloodFluidDetail", "0.8", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -782,7 +782,8 @@ void idBloodFluid::ThinkWounds( float dt ) {
 	const float pourReach = Min( 1.0f, 2.5f * jetReach );
 	const float jetShare = jetReach < 1.0f ? jetReach * 0.6f : 1.0f;
 	const float wellSpeed = WoundSpeed();
-	const float arterySpeed = g_bloodArterySpeed.GetFloat() * UNITS_PER_METRE;
+	// with more gore they reach further: about half a metre at Standard, not quite 3 metres at 16X
+	const float arterySpeed = g_bloodArterySpeed.GetFloat() * UNITS_PER_METRE * idMath::Sqrt( goreManager.Amount() );
 	for ( int i = wounds.Num() - 1; i >= 0; i-- ) {
 		fluidWound_t &w = wounds[i];
 		idEntity *ent = w.ent.GetEntity();

@@ -1095,7 +1095,9 @@ set(src_game_shared
 	game_shared/ecs/AISystems.cpp
 	game_shared/ecs/Ecs.cpp
 	game_shared/Flesh.cpp
+	game_shared/GlassBits.cpp
 	game_shared/GlassPane.cpp
+	game_shared/MapGlass.cpp
 	game_shared/GlassSheet.cpp
 	game_shared/Gore.cpp
 	game_shared/GoreLevel.cpp
@@ -1358,6 +1360,7 @@ elseif(WIN32)
 		sys/events.cpp
 		sys/sys_local.cpp
 		sys/win32/win_crash.cpp # Code Modification - Crash Reports
+		sys/LogFile.cpp # Code Modification - Background Log
 		sys/win32/win_input.cpp
 		sys/win32/win_main.cpp
 		sys/OldLogs.cpp # Code Modification - Slow Frame Log

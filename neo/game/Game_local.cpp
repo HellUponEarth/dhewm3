@@ -79,6 +79,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Bleeding.h"	// Code Modification - Bleed Damage
 #include "GoreSounds.h"	// Code Modification - Gore Sounds
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
+#include "MapGlass.h"	// Code Modification - Breaking Glass
 
 #ifndef GAME_DLL
 #include "tools/compilers/aas/AASFileManager.h"
@@ -3356,7 +3357,11 @@ void idGameLocal::SpawnMapEntities( void ) {
 			// precache any media specified in the map entity
 			CacheDictionaryMedia( &args );
 
-			SpawnEntityDef( args );
+			// Code Modification - Breaking Glass: some windows of the original levels break now
+			if ( !MapGlass_Spawn( mapFileName, args ) ) {
+				SpawnEntityDef( args );
+			}
+			// End of Code Modification - Breaking Glass
 			num++;
 		} else {
 			inhibit++;

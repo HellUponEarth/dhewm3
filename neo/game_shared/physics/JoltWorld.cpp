@@ -103,9 +103,9 @@ idEntity *idJoltWorld::EntityFromUserData( int userData ) {
 ====================
 idJoltWorld::DescribeClipModel
 
-  Trace models are convex polytopes (flat polygons become a one triangle fan mesh); other clip models are
-  collision models (brush models, map models) and become triangle meshes, which only static and kinematic
-  bodies can use.
+	  Trace models are convex polytopes (flat polygons become a one triangle fan mesh); other clip models are
+	  collision models (brush models, map models) and become triangle meshes, which only static and kinematic
+	  bodies can use.
 ====================
 */
 bool idJoltWorld::DescribeClipModel( const idClipModel *clip, physBodyDesc_t &desc ) {
@@ -365,7 +365,7 @@ void idJoltWorld::RemoveProxies( int entityNum ) {
 ====================
 idJoltWorld::SyncEntityProxies
 
-  one proxy body per solid clip model of an entity that Jolt doesn't simulate
+	  one proxy body per solid clip model of an entity that Jolt doesn't simulate
 ====================
 */
 void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {

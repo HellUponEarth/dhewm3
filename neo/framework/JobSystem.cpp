@@ -1027,13 +1027,13 @@ static void Jobs_Info_f( const idCmdArgs &args ) {
 }
 
 /*
-========================
+====================
 Jobs_Test_f
 
-Self test and rough benchmark: runs the same math once serially and once through
-ParallelFor and checks that both produce bit identical results. Then runs a small
-job graph (A -> B, A -> C, B + C -> D) and checks that the order was kept.
-========================
+	Self test and rough benchmark: runs the same math once serially and once through
+	ParallelFor and checks that both produce bit identical results. Then runs a small
+	job graph (A -> B, A -> C, B + C -> D) and checks that the order was kept.
+====================
 */
 typedef struct {
 	const float *	input;

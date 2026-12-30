@@ -234,11 +234,11 @@ void idStudioPreview::DrawWidget( float size, const char *emptyText ) {
 }
 
 /*
-================
+====================
 Studio_InputString
 
-An ImGui text field (or text box) that edits an idStr of any length.
-================
+	An ImGui text field (or text box) that edits an idStr of any length.
+====================
 */
 static idList<char> inputBuffer;
 

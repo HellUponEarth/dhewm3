@@ -415,8 +415,12 @@ bool idBrittleFracture::UpdateRenderEntity( renderEntity_s *renderEntity, const 
 	}
 
 	// Code Modification - Breaking Glass
+	int numVerts = numTris * 3;
+	int numIndexes = material->ShouldCreateBackSides() ? numTris * 6 : numTris * 3;
 	if ( glass != NULL ) {
-		numTris += glass->NumBrokenEdges() * 2;
+		numVerts += glass->NumBrokenEdges() * 4;
+		numIndexes += glass->NumBrokenEdges() * ( material->ShouldCreateBackSides() ? 12 : 6 );
+		glass->GetBits().CountTriangles( numVerts, numIndexes, material->ShouldCreateBackSides() );
 	}
 	// End of Code Modification - Breaking Glass
 
@@ -424,7 +428,7 @@ bool idBrittleFracture::UpdateRenderEntity( renderEntity_s *renderEntity, const 
 	renderEntity->hModel->InitEmpty( brittleFracture_SnapshotName );
 
 	// allocate triangle surfaces for the fractures and decals
-	tris = renderEntity->hModel->AllocSurfaceTriangles( numTris * 3, material->ShouldCreateBackSides() ? numTris * 6 : numTris * 3 );
+	tris = renderEntity->hModel->AllocSurfaceTriangles( numVerts, numIndexes );	// Code Modification - Breaking Glass
 	decalTris = renderEntity->hModel->AllocSurfaceTriangles( numDecalTris * 3, decalMaterial->ShouldCreateBackSides() ? numDecalTris * 6 : numDecalTris * 3 );
 
 	for ( i = 0; i < shards.Num(); i++ ) {
@@ -543,6 +547,7 @@ bool idBrittleFracture::UpdateRenderEntity( renderEntity_s *renderEntity, const 
 	// Code Modification - Breaking Glass
 	if ( glass != NULL ) {
 		glass->AddBrokenEdges( tris, renderEntity, material->ShouldCreateBackSides() );
+		glass->GetBits().AddTriangles( tris, ShardColor( NULL, renderEntity ), material->ShouldCreateBackSides() );
 	}
 	// End of Code Modification - Breaking Glass
 
@@ -638,16 +643,18 @@ void idBrittleFracture::Think( void ) {
 	for ( i = 0; i < shards.Num(); i++ ) {
 		droppedTime = shards[i]->droppedTime;
 		if ( droppedTime != -1 ) {
-			if ( gameLocal.time - droppedTime > aliveTime ) {	// Code Modification - Breaking Glass
+			// Code Modification - Breaking Glass
+			if ( gameLocal.time - droppedTime > aliveTime || ( glass != NULL && glass->ShardLanded( shards[i] ) ) ) {
 				RemoveShard( i );
 				i--;
 			}
+			// End of Code Modification - Breaking Glass
 			fading = true;
 		}
 	}
 
 	// remove the entity when nothing is visible
-	if ( !shards.Num() ) {
+	if ( !shards.Num() && ( glass == NULL || glass->GetBits().Num() == 0 ) ) {	// Code Modification - Breaking Glass
 		PostEventMS( &EV_Remove, 0 );
 		return;
 	}
@@ -685,6 +692,12 @@ void idBrittleFracture::Think( void ) {
 			bounds.AddBounds( shards[i]->clipModel->GetAbsBounds() );
 		}
 	}
+
+	// Code Modification - Breaking Glass
+	if ( glass != NULL && glass->GetBits().Num() > 0 ) {
+		bounds.AddBounds( glass->GetBits().GetBounds() );
+	}
+	// End of Code Modification - Breaking Glass
 
 	if ( fading || cracking ) {	// Code Modification - Breaking Glass
 		BecomeActive( TH_UPDATEVISUALS | TH_THINK );

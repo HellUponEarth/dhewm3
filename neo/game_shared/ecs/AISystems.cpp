@@ -96,9 +96,9 @@ static void AI_HearingSystem( void ) {
 }
 
 /*
-=================
+====================
 AI_SteeringSystem
-=================
+====================
 */
 typedef struct {
 	idList<const idAI *>	monsters;

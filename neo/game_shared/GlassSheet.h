@@ -82,12 +82,17 @@ public:
 							// solves once and lets the cracks run a bit further
 	bool					Crack( void );
 	bool					IsCracking( void ) const { return cracking; }
+	void					StopCracking( void ) { cracking = false; }
+	int						NumSteps( void ) const { return numSteps; }
+	const idVec2 &			GetHitPoint( void ) const { return hitPoint; }
 
 							// what the cracks have cut the pane into, without what is gone
 	void					FindPieces( void );
 	void					RemovePiece( const int piece );
 	int						NumCracks( void ) const { return numCracks; }
 	int						NumUnknowns( void ) const { return numUnknowns; }
+							// of the undamaged pane
+	float					TotalArea( void ) const;
 							// triangle under a point, -1 = a hole or outside
 	int						FindTri( const idVec2 &point ) const;
 

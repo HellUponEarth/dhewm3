@@ -318,6 +318,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idHashIndex idStrPool::poolHash`
 - member `idList<idPoolStr *> idStrPool::pool`
 
+## neo/idlib/containers/UnionFind.h (ours)
+
+- function `int UnionFind_Root( list_t &parent, int i )` The item that stands for the whole group. Shortens the way there for the next time.
+
 ## neo/idlib/containers/VectorSet.h
 
 - class `class idVectorSet : idList<type>` Vector Set Creates a set of vectors without duplicates.

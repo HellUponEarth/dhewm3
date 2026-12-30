@@ -7974,12 +7974,12 @@ static void HandleShortcuts( void ) {
 }
 
 /*
-================
+====================
 PushStudioStyle
 
-Studio's own look: graphite panels with a studio-ember accent. Pushed around the editor's
-windows only, so the rest of the engine's ImGui (settings menu) keeps the user's style.
-================
+	Studio's own look: graphite panels with a studio-ember accent. Pushed around the editor's
+	windows only, so the rest of the engine's ImGui (settings menu) keeps the user's style.
+====================
 */
 static const int STUDIO_STYLE_COLORS = 19;
 static const int STUDIO_STYLE_VARS = 4;

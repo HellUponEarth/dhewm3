@@ -21,6 +21,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include <complex>
 #include <unordered_map>
 
+#include "idlib/containers/UnionFind.h"
 #include "renderer/ReliefMesh.h"
 
 /*
@@ -801,19 +802,6 @@ void idReliefMesher::Weld() {
 
 /*
 ====================
-UnionFind
-====================
-*/
-static int UnionFind( std::vector<int> &parent, int i ) {
-	while ( parent[i] != i ) {
-		parent[i] = parent[parent[i]];
-		i = parent[i];
-	}
-	return i;
-}
-
-/*
-====================
 idReliefMesher::Connect
 
 	Triangles, their mapping from texture space to space, the edges between them, and what belongs together
@@ -921,21 +909,21 @@ void idReliefMesher::Connect() {
 			}
 		}
 		e.kind = flat ? EDGE_FLAT : EDGE_SMOOTH;
-		compOf[UnionFind( compOf, e.tri[0] )] = UnionFind( compOf, e.tri[1] );
+		compOf[UnionFind_Root( compOf, e.tri[0] )] = UnionFind_Root( compOf, e.tri[1] );
 		if ( flat ) {
-			chartOf[UnionFind( chartOf, e.tri[0] )] = UnionFind( chartOf, e.tri[1] );
+			chartOf[UnionFind_Root( chartOf, e.tri[0] )] = UnionFind_Root( chartOf, e.tri[1] );
 		}
 	}
 
 	std::vector<int> compIndex( tris.size(), -1 );
 	for ( size_t t = 0; t < tris.size(); t++ ) {
-		const int root = UnionFind( compOf, (int)t );
+		const int root = UnionFind_Root( compOf, (int)t );
 		if ( compIndex[root] < 0 ) {
 			compIndex[root] = (int)comps.size();
 			comps.push_back( reliefComponent_t() );
 		}
 		tris[t].component = compIndex[root];
-		tris[t].chart = UnionFind( chartOf, (int)t );
+		tris[t].chart = UnionFind_Root( chartOf, (int)t );
 		comps[compIndex[root]].tris.push_back( (int)t );
 	}
 

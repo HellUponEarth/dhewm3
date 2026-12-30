@@ -263,6 +263,12 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 
 	src->ExpectTokenString( "}" );
 
+	// Code Modification - Wall Panels: a sign lies a hair's breadth off its wall, the panel would hide it
+	if ( wallPanelsWanted && !idStr::Cmpn( model->Name(), "_area", 5 ) ) {
+		R_WallPanels_LiftDecals( model, atoi( model->Name() + 5 ), wallPanels );
+	}
+	// End of Code Modification - Wall Panels
+
 	R_SmoothCurves( model );	// Code Modification - Smooth Curves: rounds the facets of pipes and railings
 	model->FinishSurfaces();
 

@@ -279,9 +279,9 @@ void idDeclPlayback::GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const 
 }
 
 /*
-================
+====================
 Material type side table
-================
+====================
 */
 typedef struct {
 	const idMaterial *	material;
@@ -379,9 +379,9 @@ const char *Q4_GetMaterialTypeName( const idMaterial *material ) {
 }
 
 /*
-================
+====================
 DeclQ4Types_Register
-================
+====================
 */
 static const q4MaterialsExtension_t q4MaterialsExtension = {
 	Q4_GetMaterialType,

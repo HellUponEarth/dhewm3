@@ -17,7 +17,7 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [d3xp-gamesys](d3xp-gamesys.md) |  |  |  |  | 1 | 1 | 30 |  |  |  |  | 1 |  |
 | [d3xp-physics](d3xp-physics.md) | 1 |  |  |  |  | 12 | 2 | 5 |  |  |  |  |  |
 | [d3xp-script](d3xp-script.md) |  |  |  |  |  | 5 |  |  | 5 |  |  |  |  |
-| [framework](framework.md) | 91 | 103 | 55 | 149 | 403 | 1562 | 241 | 1249 | 834 | 123 | 49 | 103 |  |
+| [framework](framework.md) | 91 | 103 | 55 | 149 | 403 | 1562 | 239 | 1249 | 834 | 123 | 50 | 103 |  |
 | [framework-async](framework-async.md) | 7 | 7 | 10 | 17 | 2 | 249 | 38 | 176 | 100 | 7 | 7 | 12 |  |
 | [framework-fluid](framework-fluid.md) | 3 | 24 |  |  |  | 74 |  | 238 | 36 | 1 |  |  |  |
 | [framework-studio](framework-studio.md) | 11 | 30 | 18 | 1 | 383 | 94 | 30 | 379 | 127 | 2 | 15 | 4 |  |
@@ -27,20 +27,20 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [game-gamesys](game-gamesys.md) | 10 | 7 |  | 9 | 93 | 214 | 232 | 61 | 3 | 24 | 29 | 106 |  |
 | [game-physics](game-physics.md) | 39 | 19 | 6 | 19 | 13 | 1117 | 44 | 443 | 109 | 14 |  |  |  |
 | [game-script](game-script.md) | 11 | 5 | 2 | 11 |  | 361 | 39 | 130 | 226 | 12 |  |  |  |
-| [game_shared](game_shared.md) | 34 | 72 | 9 | 64 | 72 | 688 | 83 | 869 | 355 | 1 | 98 |  |  |
+| [game_shared](game_shared.md) | 35 | 75 | 9 | 67 | 73 | 715 | 84 | 888 | 369 | 1 | 99 |  |  |
 | [game_shared-ecs](game_shared-ecs.md) | 3 | 4 | 1 | 5 | 11 | 22 | 8 | 33 | 8 |  | 3 |  |  |
 | [game_shared-physics](game_shared-physics.md) | 1 | 4 |  |  | 3 | 48 | 1 | 62 | 14 |  | 3 |  |  |
 | [idlib](idlib.md) | 28 | 11 | 2 | 10 | 81 | 722 | 39 | 192 | 49 | 142 |  |  |  |
 | [idlib-bv](idlib-bv.md) | 4 |  |  |  | 3 | 209 | 6 | 13 |  | 1 |  |  |  |
-| [idlib-containers](idlib-containers.md) | 15 | 1 |  | 5 | 10 | 204 | 1 | 60 |  | 7 |  |  |  |
+| [idlib-containers](idlib-containers.md) | 15 | 1 |  | 5 | 11 | 204 | 1 | 60 |  | 7 |  |  |  |
 | [idlib-geometry](idlib-geometry.md) | 10 | 6 | 1 | 8 | 2 | 211 |  | 70 | 10 | 12 |  |  |  |
 | [idlib-hashing](idlib-hashing.md) |  | 2 |  | 5 | 17 |  | 2 | 6 |  | 26 |  |  |  |
 | [idlib-math](idlib-math.md) | 58 | 3 | 3 | 11 | 117 | 1370 | 36 | 170 | 51 | 337 | 1 |  |  |
-| [renderer](renderer.md) | 61 | 264 | 39 | 284 | 815 | 1135 | 663 | 2532 | 649 | 246 | 81 | 42 |  |
-| [renderer-Vulkan](renderer-Vulkan.md) | 8 | 210 | 4 | 175 | 996 | 51 | 129 | 2329 | 480 | 16 | 346 | 4 |  |
+| [renderer](renderer.md) | 61 | 265 | 39 | 284 | 816 | 1135 | 663 | 2538 | 651 | 246 | 81 | 42 |  |
+| [renderer-Vulkan](renderer-Vulkan.md) | 8 | 210 | 4 | 175 | 996 | 51 | 130 | 2329 | 480 | 16 | 345 | 4 |  |
 | [shaders](shaders.md) |  |  |  |  |  |  |  |  |  |  |  |  | 382 |
 | [sound](sound.md) | 34 | 40 | 3 | 47 | 52 | 393 | 58 | 518 | 103 | 33 | 16 | 7 |  |
-| [sys](sys.md) | 5 | 14 | 13 | 24 | 87 | 66 | 41 | 161 | 177 | 164 | 7 | 1 |  |
+| [sys](sys.md) | 5 | 14 | 13 | 24 | 91 | 66 | 41 | 161 | 177 | 164 | 7 | 1 |  |
 | [sys-aros](sys-aros.md) |  |  |  |  | 72 | 11 |  |  |  | 14 |  |  |  |
 | [sys-linux](sys-linux.md) |  |  |  |  | 9 | 1 | 3 |  |  | 1 |  |  |  |
 | [sys-linux-setup](sys-linux-setup.md) |  |  |  |  | 4 |  |  |  |  | 5 |  |  |  |
@@ -54,4 +54,4 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [tools-compilers-roqvq](tools-compilers-roqvq.md) | 4 | 6 |  | 6 | 5 | 74 | 1 | 133 | 2 | 58 |  |  |  |
 | [tools-debugger](tools-debugger.md) | 2 |  | 1 |  | 5 | 30 | 4 | 26 | 19 | 6 |  |  |  |
 | [ui](ui.md) | 51 | 16 | 5 | 15 | 24 | 919 | 38 | 533 | 160 | 31 | 9 |  |  |
-| **All** | 702 | 980 | 205 | 1024 | 4147 | 13663 | 2182 | 12757 | 4451 | 1548 | 719 | 280 | 382 |
+| **All** | 703 | 984 | 205 | 1027 | 4154 | 13690 | 2182 | 12782 | 4467 | 1548 | 720 | 280 | 382 |

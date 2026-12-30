@@ -67,7 +67,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static std::string XmlValue( const std::string &xml, const char *before, char end )`
 - function `static std::vector< ranked_t > Apps_Rank( const apps_t &apps, double (*key)`
 - function `static std::vector< std::string > Foreign_Modules( void )` DLLs that other programs put into the game: overlays, recorders, injected tools. A frequent cause of crashes.
-- function `static std::vector< std::string > Windows_Events( unsigned int seconds )` Driver resets, hardware errors and memory shortage; and, for a game that vanished, what Windows itself noted
+- function `static std::vector< std::string > Windows_Events( unsigned int seconds )` Driver resets, hardware errors, memory shortage and drives that don't answer; and, for a game that vanished, what Windows itself noted
 - function `static std::wstring Wide( const char *text, UINT codepage = CP_UTF8 )`
 - function `static unsigned long long FileTime64( const FILETIME &t )`
 - function `static void Crash_DescribeCppException( const EXCEPTION_RECORD *record, char *out, int size )`

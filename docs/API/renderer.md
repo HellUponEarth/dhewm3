@@ -1776,9 +1776,8 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool R_PiecesOverlap( const idBounds &a, const idBounds &b )` Whether both could be at the same pixel of the same wall. Boxes, so it can say yes once too often, which only costs speed.
 - function `static bool R_UsesVertexColors( const idMaterial *material )` The table that the numbers point into has no colors of vertexes
 - function `static float R_RowAt( const float[4] row, const idVec3 &p )`
-- function `static int R_DecalRoot( idList<int> &decalOfVertex, int vertex )` The end of a vertex's chain, which gets shorter on the way
 - function `static srfTriangles_t *R_CopyShape( const srfTriangles_t *tri, const idList<int> &shapeOfTriangle, int shape )` The triangles of one shape, NULL = none
-- function `static void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVertex )` One surface holds all decals of a material in a room. Gives the vertexes of each decal the same number.
+- function `void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVertex )` One surface holds all decals of a material in a room. Gives the vertexes of each decal the same number, that of one of them.
 - variable `static const char *[7] shapeNames`
 - constant `const float FLAT_NORMAL` cosine, 2 degrees
 - constant `const float OVERLAP` neighbors share an edge, and that is no overlap
@@ -4174,7 +4173,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static double Relief_Wave( int i, int n )` Keep flat areas flat and outlines smooth.
 - function `static double SegmentDistance( const rvec_t &p, const reliefSegment_t &s )`
 - function `static int Relief_FieldSize( int width, int height, int size )`
-- function `static int UnionFind( std::vector<int> &parent, int i )`
 - function `static rvec_t Lerp( const rvec_t &a, const rvec_t &b, double t )`
 - function `static uint64_t PointKey( const reliefPoint_t &p )`
 - function `static uint64_t VertexKey( int kind, int owner, uint64_t extra )`
@@ -5530,18 +5528,21 @@ Made by tools/api/api.py, see [README](README.md).
 - function `const wallPanel_t *R_WallPanels_OfLight( const idList<wallPanel_t> &panels, const idVec3 &lightOrigin )` the panel whose light this is, NULL if there is none
 - function `float PolyArea( const panelPoly_t &poly )`
 - function `idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bool mirrored, const std::vector<panelPiece_t> *pieces, idList<idRenderModel *> &models )` The scaled copy of a panel's model. The scale is in the vertexes, because an entity's axis has to stay a rotation.
-- function `int FindRoot( std::vector<int> &parent, int i )`
 - function `panelPoly_t CellPoly( const srfTriangles_t *tri, int index, const idVec2 *st, int x, int y )`
-- function `srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiece_t> &pieces, float width, float height )` Cuts a panel to the shape of a wall that shows only a part of the picture. The cut can run through a recess, so its sides are closed with strips as deep as the panel: without them one could look past the panel into the void.
+- function `srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiece_t> &pieces, float width, float height )` Cuts a panel to the shape of a wall that shows only a part of the picture. The cut can run through a recess, so its sides are closed: without that one could look past the panel into the void.
+- function `static float PanelFront( const idRenderModel *model, const idVec3[3] corner )` How far the panel reaches into the room under a triangle, whose corners are given in the panel's own space
 - function `void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Puts a joint around a straight pipe wherever its picture starts anew. The pipe itself stays as it is.
 - function `void AddToModel( const wallPanel_t &panel, idRenderModel *model )` Puts a panel into the model of an entity (a light, a mover), so that it moves with the entity and gets its shader parms.
 - function `void CellRange( const idVec2 *st, int[4] cell )`
 - function `void ClipModelPoly( panelPoly_t &poly, const idVec2 &a, const idVec2 &b )` Keeps the part of the polygon on the left of the line from a to b, in y and z
 - function `void ClipPoly( panelPoly_t &poly, int axis, float value, float side )` Keeps the part of the polygon with side * st[axis] >= side * value
+- function `void CloseRecesses( const std::vector<panelRim_t> &rims, const idVec2 &a, const idVec2 &b, std::vector<idDrawVert> &verts, std::vector<glIndex_t> &indexes )` Closes the recesses that the cut from a to b opens, from their floor up to the wall's plane. Only the topmost surface counts, and shallow places stay open: a strip in front of them would show as a dark line.
+- function `void FindBentPictures( const srfTriangles_t *tri, std::vector<bool> &bent )` Some door frames bend one picture around an arch, whose curve no panel fits. A panel on the straight pieces would break off where the curve begins, so small pieces that run on into a curved or skewed one stay flat with it. Larger walls keep their panels.
 - function `void MeasureStep( const srfTriangles_t *tri, stepTop_t &top )` Fits a rectangle around the triangles, one of its sides runs along one of their edges
 - function `void ParseFile( const char *fileName )`
 - function `void PlaceModels( const idMaterial *material, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Takes away what stood at the spots of placed models and puts the models there.
 - function `void R_WallPanels_EndMap( const idList<wallPanel_t> &panels )`
+- function `void R_WallPanels_LiftDecals( idRenderModel *model, int area, const idList<wallPanel_t> &panels )` Moves the thin pictures of an area (signs, stains, rings around pipes) out to the front of the panels behind them. Call it once the whole area has been parsed, before the model is finished.
 - function `void R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Cuts the covered parts out of tri and appends their panels. tri is NULL afterwards if nothing of it is left. New models are appended to models, which owns them. With entityModel the panels become surfaces of that model instead.
 - function `void R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis )` where a turning panel is at a time of the game in milliseconds
 - function `void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Puts modelled treads on the stairs in tri and takes the flat tops away. The risers and undersides stay.
@@ -5550,7 +5551,9 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `std::unordered_map<std::string, panelDef_t> panelDefs`
 - variable `std::unordered_map<std::string, std::vector<panelDef_t>> stepDefs` one for each size that has been modelled
 - variable `std::vector<placedModel_t> placedModels` this level's
+- constant `const float PANEL_BENT_PART` straight pieces of a bent picture up to this part of a copy stay flat
 - constant `const float PANEL_COVERED` the level compiler snaps corners a little
+- constant `const float PANEL_CUT_RECESS` how deep a recess has to be before its cut side is closed
 - constant `const float PANEL_LEAST` slivers of a picture stay flat
 - constant `const float STEP_FILLED` of its rectangle, anything else is not a plain step
 - constant `const float STEP_LEAST_DEPTH` the deepest ones are landings
@@ -5577,14 +5580,21 @@ Made by tools/api/api.py, see [README](README.md).
 - member `std::string panelDef_t::model`
 - member `std::string panelDef_t::skin`
 - struct `struct panelFace_t` one flat piece of wall with one placement of the picture
+- member `idVec2 panelFace_t::pointSt`
 - member `idVec3 panelFace_t::normal`
 - member `idVec3 panelFace_t::origin` where the picture's corner (0,0) is
+- member `idVec3 panelFace_t::point` a corner of the first triangle, close by unlike the origin
 - member `idVec3 panelFace_t::s` world vectors along one whole picture
 - member `idVec3 panelFace_t::t` world vectors along one whole picture
 - member `std::map<std::pair<int, int>, float> panelFace_t::covered` copy of the picture -> covered part of it
 - member `std::map<std::pair<int, int>, std::vector<std::vector<idVec2>>> panelFace_t::pieces` the same as polygons, 0..1 inside the copy
 - member `std::vector<idVec2> panelFace_t::st` three for each triangle, in this face's picture coordinates
 - member `std::vector<int> panelFace_t::tris` first index of each triangle
+- struct `struct panelRim_t` a piece of a panel's surface that ends at a cut, between two places along the cut
+- member `float panelRim_t::from`
+- member `float panelRim_t::to`
+- member `idDrawVert panelRim_t::a`
+- member `idDrawVert panelRim_t::b`
 - struct `struct placedModel_t` one model at one spot of the level
 - member `bool placedModel_t::placed`
 - member `float placedModel_t::angle`

@@ -58,6 +58,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include <algorithm>
 
 #include "sys/platform.h"
+#include "idlib/containers/UnionFind.h"
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"
@@ -771,29 +772,22 @@ static bool VK_Relief_IsAtlas( const srfTriangles_t *tri, float &surfaceArea ) {
 	for ( int i = 0; i < tri->numVerts; i++ ) {
 		part[i] = i;
 	}
-	const auto find = [&]( int v ) {
-		while ( part[v] != v ) {
-			part[v] = part[part[v]];
-			v = part[v];
-		}
-		return v;
-	};
 	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
-		part[find( tri->indexes[i + 1] )] = find( tri->indexes[i] );
-		part[find( tri->indexes[i + 2] )] = find( tri->indexes[i] );
+		part[UnionFind_Root( part, tri->indexes[i + 1] )] = UnionFind_Root( part, tri->indexes[i] );
+		part[UnionFind_Root( part, tri->indexes[i + 2] )] = UnionFind_Root( part, tri->indexes[i] );
 	}
 	std::vector<idBounds> extent( tri->numVerts );
 	for ( int i = 0; i < tri->numVerts; i++ ) {
 		extent[i].Clear();
 	}
 	for ( int i = 0; i < tri->numVerts; i++ ) {
-		extent[find( i )].AddPoint( idVec3( tri->verts[i].st[0], tri->verts[i].st[1], 0.0f ) );
+		extent[UnionFind_Root( part, i )].AddPoint( idVec3( tri->verts[i].st[0], tri->verts[i].st[1], 0.0f ) );
 	}
 	float pieces = 0.0f, whole = 0.0f;
 	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
 		const idVec3 &a = tri->verts[tri->indexes[i]].xyz;
 		const float area = ( tri->verts[tri->indexes[i + 1]].xyz - a ).Cross( tri->verts[tri->indexes[i + 2]].xyz - a ).Length();
-		const idVec3 size = extent[find( tri->indexes[i] )][1] - extent[find( tri->indexes[i] )][0];
+		const idVec3 size = extent[UnionFind_Root( part, tri->indexes[i] )][1] - extent[UnionFind_Root( part, tri->indexes[i] )][0];
 		( Max( size.x, size.y ) >= 0.75f ? whole : pieces ) += area;
 	}
 	surfaceArea = ( pieces + whole ) * 0.5f;

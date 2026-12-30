@@ -48,14 +48,14 @@ static void InitPatch( studioPatch_t &p, int width, int height, const char *mate
 }
 
 /*
-================
+====================
 FrontAgreement
 
-How well the side the renderer draws agrees with a wanted direction: the sum over the
-tessellated triangles of (front normal . wanted). The renderer's front normal of a
-triangle a, b, c is ( c - a ) x ( b - a ), the same order brush faces are built in.
-wanted() gives the direction the visible side should face at a point.
-================
+	How well the side the renderer draws agrees with a wanted direction: the sum over the
+	tessellated triangles of (front normal . wanted). The renderer's front normal of a
+	triangle a, b, c is ( c - a ) x ( b - a ), the same order brush faces are built in.
+	wanted() gives the direction the visible side should face at a point.
+====================
 */
 typedef idVec3 ( *studioWantedDir_t )( const idVec3 &p, const void *ctx );
 
@@ -306,13 +306,13 @@ void Studio_PatchInvert( studioPatch_t &p ) {
 }
 
 /*
-================
+====================
 Studio_PatchCaps
 
-Closes the first and last rows (a cylinder's ends): each cap runs from the edge to the
-centre of the edge, a fan that tessellates into a flat disc. The caps face away from the
-patch, so they close it from the outside.
-================
+	Closes the first and last rows (a cylinder's ends): each cap runs from the edge to the
+	centre of the edge, a fan that tessellates into a flat disc. The caps face away from the
+	patch, so they close it from the outside.
+====================
 */
 struct studioCapCtx_t {
 	idVec3		away;
@@ -375,12 +375,12 @@ void Studio_PatchCaps( const studioPatch_t &p, idList<studioPatch_t> &caps ) {
 }
 
 /*
-================
+====================
 Studio_PatchThicken
 
-A back copy of the patch thickness units behind its visible side, facing the other way,
-and optionally the four seams that join their edges into a closed slab.
-================
+	A back copy of the patch thickness units behind its visible side, facing the other way,
+	and optionally the four seams that join their edges into a closed slab.
+====================
 */
 struct studioSeamCtx_t {
 	idVec3		center;

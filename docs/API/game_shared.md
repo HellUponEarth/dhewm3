@@ -224,7 +224,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const int FLUID_GREEN_DROPS` the processor moves them: enough for a nest of spiders
 - constant `static const int FLUID_MAX_SURFACES` small drops make small pieces of surface, so there are many
 - cvar `g_bloodArteries "1"` 3D blood: hits in the throat, an armpit or the groin open an artery that sprays blood everywhere; how much of it, 0 = they bleed like any other wound
-- cvar `g_bloodArterySpeed "1.75"` 3D blood: metres per second of an artery's hardest spurts; the last ones have six sevenths of it. 0 = as hard as it can, across the room
+- cvar `g_bloodArterySpeed "1.75"` 3D blood: metres per second of an artery's hardest spurts at the Standard amount of gore, 4 times that at 16X; the last ones have six sevenths of it. 0 = as hard as it can, across the room
 - cvar `g_bloodFluid "1"` wounds pour 3D blood that flows over the level and leaves decals where it touches (needs g_gore and the gore pack)
 - cvar `g_bloodFluidDebug "0"` 3D blood: prints particles, vertices and time once per second
 - cvar `g_bloodFluidDecals "24"` 3D blood: most decals made per frame; more wait their turn
@@ -731,25 +731,88 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idTornFlesh::strand_s::holds`
 - member `int idTornFlesh::strand_s::snapTime` or then
 
+## neo/game_shared/GlassBits.cpp (ours)
+
+- constant `static const float BOUNCE` speed left after a bounce, away from the surface
+- constant `static const float GLINT_HALF_WIDTH`
+- constant `static const float MAX_SPEED`
+- constant `static const float REST_SPEED` bits that hit the floor slower than this stay there
+- constant `static const float SLIDE` and along it
+- constant `static const int LOOK_AHEAD` msec of flight a single trace covers
+- constant `static const int MAX_BITS` per entity, the ones that lie longest make room
+- constant `static const int MAX_BOUNCES`
+- method `bool idGlassBits::Think( const idEntity *owner, idRandom2 &random )` A trace per bit and tic would cost several ms. The way of a bit is known in advance, so a trace along a part of it is good for many tics.
+- method `idGlassBits::idGlassBits( void )`
+- method `int idGlassBits::NumGlints( void ) const`
+- method `static bool idGlassBits::HasGlint( const glassBit_t &bit )` They add up, and where hundreds lie on a window sill it would be a white bar. In a heap only a few catch the light.
+- method `static void idGlassBits::Cut( const glassPoly_t &poly, const float area, idRandom2 &random, idList<glassPoly_t> &pieces )` Always across the longest way through the piece, but never quite straight. The areas differ a lot on purpose: broken glass is a few large pieces and very many small ones.
+- method `void idGlassBits::Add( const glassPoly_t &poly, const idVec3 &origin, const idMat3 &axis, const idVec3 &velocity, const idVec3 &spin )`
+- method `void idGlassBits::AddGlints( srfTriangles_t *tris, const idVec2 &st, const bool backSides ) const` the light caught in the broken edges, for the surface of the cracks
+- method `void idGlassBits::AddResting( const glassPoly_t &poly, const idVec3 &origin, const idMat3 &axis )` one bit that already lies still
+- method `void idGlassBits::AddTriangles( srfTriangles_t *tris, const dword color, const bool backSides ) const`
+- method `void idGlassBits::CountTriangles( int &numVerts, int &numIndexes, const bool backSides ) const`
+- method `void idGlassBits::Crumble( const glassPoly_t &poly, const idVec3 &origin, const idMat3 &axis, const float bitArea, const idVec3 &velocity, const float scatter, idRandom2 &random )` breaks a piece up into bits that fly on with its speed and scatter
+- method `void idGlassBits::Restore( idRestoreGame *savefile )`
+- method `void idGlassBits::Save( idSaveGame *savefile ) const`
+- method `float idGlassBits::glassPoly_s::SignedArea( void ) const` > 0 if the corners go around counterclockwise
+- method `idVec2 idGlassBits::glassPoly_s::Center( void ) const`
+
+## neo/game_shared/GlassBits.h (ours)
+
+- constant `const int MAX_GLASS_BIT_POINTS` Glass Bits The thousands of small pieces a pane ends up as. They are cut out of the glass that broke, so together they are exactly that glass. A shard_t of idBrittleFracture has a collision model and a rigid body, about 20 us of work per tic, which is fine for some dozens. A bit is a point that flies, bounces and comes to rest, with the outline of its piece of glass around it. Bits at rest ...
+- class `class idGlassBits`
+- typedef `typedef struct glassBit_s idGlassBits::glassBit_t`
+- typedef `typedef struct glassPoly_s idGlassBits::glassPoly_t` a flat convex piece: x and y in the plane of the glass, z and w = the texture coordinates
+- method `const idBounds &idGlassBits::GetBounds( void ) const`
+- method `int idGlassBits::Num( void ) const`
+- member `idBounds idGlassBits::bounds`
+- member `idList<glassBit_t> idGlassBits::bits`
+- member `int idGlassBits::numMoving`
+- struct `struct idGlassBits::glassBit_s`
+- member `bool idGlassBits::glassBit_s::willHit` something is in the way at checkTime
+- member `byte idGlassBits::glassBit_s::numPoints`
+- member `idMat3 idGlassBits::glassBit_s::axis`
+- member `idVec3 idGlassBits::glassBit_s::checked` nothing is in the way up to this place
+- member `idVec3 idGlassBits::glassBit_s::hitNormal`
+- member `idVec3 idGlassBits::glassBit_s::origin`
+- member `idVec3 idGlassBits::glassBit_s::spin`
+- member `idVec3 idGlassBits::glassBit_s::velocity`
+- member `idVec4[6] idGlassBits::glassBit_s::points`
+- member `int idGlassBits::glassBit_s::checkTime` time for the next trace, 0 = lies still
+- member `short idGlassBits::glassBit_s::bounces`
+- struct `struct idGlassBits::glassPoly_s` a flat convex piece: x and y in the plane of the glass, z and w = the texture coordinates
+- method `float idGlassBits::glassPoly_s::Area( void ) const`
+- member `idVec4[16] idGlassBits::glassPoly_s::points`
+- member `int idGlassBits::glassPoly_s::numPoints`
+
 ## neo/game_shared/GlassPane.cpp (ours)
 
 - function `static void AddBrokenEdge( srfTriangles_t *tris, const idVec3 &a, const idVec3 &b, const idVec2 &stA, const idVec2 &stB, const idVec3 &normal, const dword color, const bool backSides )` The broken edge shows how thick the glass is.
 - function `static void AddCrack( srfTriangles_t *tris, const idVec3 &a, const idVec3 &b, const idVec3 &normal, const bool backSides )` Light from either side of the pane shows it, and the dark tint of the pane doesn't.
 - function `static void AddGlassQuad( srfTriangles_t *tris, const idVec3 *xyz, const idVec2 *st, const idVec3 &normal, const dword color, const bool backSides )`
+- function `static void GetPoly( const idFixedWinding &w, const idVec3 &origin, const idMat3 &axis, idGlassBits::glassPoly_t &poly )` The winding in the plane of its glass, counterclockwise.
 - variable `static const char *CRACK_MATERIAL` A crack scatters the light that reaches it: white paint, a lit picture that adds to what is behind it. The pictures made for glass take the dark tint of the pane and would leave nothing to see.
 - constant `static const float BLAST_SPEED` how fast an explosion throws them at most
+- constant `static const float CHUNK_AREA` what comes loose breaks up into pieces of about this size
+- constant `static const float CHUNK_SHARE` how many chunks reach the floor in one piece
 - constant `static const float CRACK_HALF_WIDTH`
 - constant `static const float GLASS_HALF_THICKNESS`
-- constant `static const float MIN_PIECE_AREA` smaller ones are dust
+- constant `static const float MAX_SPLINTER_AREA` larger pieces don't stay in the frame
+- constant `static const float MIN_CHUNK_AREA` smaller ones are bits right away
 - constant `static const idVec2 CRACK_ST` on the paint, the middle of the picture is empty
+- constant `static const int BLAST_CRACK_STEPS` nobody sees finer cracks in glass that flies apart, but everybody sees it wait
 - constant `static const int CRACK_STEPS_PER_TIC` for all the glass of the level, about 1 ms each
 - constant `static const int MAX_FALLING_PIECES`
 - constant `static const int MAX_GLASS_PLANES`
+- constant `static const int MAX_SHARD_TIME` msec, in case one never comes to rest
 - constant `static const int MAX_WAITING_HITS`
+- cvar `g_glassBits "3000"` about how many bits a whole window breaks into. Fewer are cheaper
 - method `bool idGlassPane::FindIntruder( idVec3 &point ) const` Someone coming through the pane while a force field of the level breaks it.
-- method `bool idGlassPane::GetHull( const glassPlane_t &plane, const int pieceNum, idFixedWinding &hull ) const`
+- method `bool idGlassPane::HasRimEdge( const glassPlane_t &plane, const idVec3 &start, const idVec3 &end ) const`
 - method `bool idGlassPane::Init( idBrittleFracture *owner, const idRenderModel *model )` takes the undamaged model of the entity apart. False if it isn't made of flat panes
+- method `bool idGlassPane::ShardLanded( const struct shard_s *shard )` Large ones burst where they hit something. The small ones may slide on, and once they lie still they need no rigid body any more.
 - method `bool idGlassPane::Think( void )` false if nothing is about to happen
+- method `float idGlassPane::BitArea( void ) const` So that the whole window makes about g_glassBits of them. A small one makes fewer, because bits below half a centimeter can't be seen, and a wall of glass makes more.
 - method `idGlassPane::idGlassPane( void )`
 - method `idGlassPane::~idGlassPane( void )`
 - method `int idGlassPane::NearestPlane( const idVec3 &point ) const`
@@ -759,8 +822,9 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idGlassPane::AddCracks( idRenderModel *model ) const`
 - method `void idGlassPane::AddHit( const idVec3 &point, const idVec3 &dir, const float radius, const float impulse, const float duration, const bool through, const float maxSpeed, const idVec3 &drift )`
 - method `void idGlassPane::DropLoose( const int plane )` The cracks have stopped. What the frame doesn't hold falls, what it barely holds follows a little later.
-- method `void idGlassPane::DropPiece( const int plane, const int piece )` It falls as a shard, and those are convex. A piece that is nearly convex keeps its outline, one that goes around a hole or a corner breaks up on the way.
+- method `void idGlassPane::DropPiece( const int plane, const int piece )` The cracks decide what comes loose. On the way out it breaks up: a part falls as shards, which last until they hit the floor, the rest is bits at once.
 - method `void idGlassPane::GetConvexParts( const glassPlane_t &plane, const int pieceNum, idList<idFixedWinding> &windings ) const` Joins the triangles of a piece into as few convex polygons as a simple search finds. All corners stay, so that polygons next to each other meet without gaps.
+- method `void idGlassPane::OpenSeams( void )` A window bent around a corner is several flat sheets next to each other. There is no frame between them, so nothing may stay hanging there.
 - method `void idGlassPane::Push( idEntity *pusher, const idVec3 &point, const idVec3 &impulse )` The game measures pushes to suit crates and bodies. For the glass only the kind of blow counts: how wide, how sudden, and roughly how hard.
 - method `void idGlassPane::Restore( idRestoreGame *savefile, idBrittleFracture *owner )` In savegame version 2 the pane kept bullet marks and falling pieces itself. They are read over: the pieces were only there for some seconds.
 - method `void idGlassPane::Save( idSaveGame *savefile ) const`
@@ -774,8 +838,10 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct glassPlane_s idGlassPane::glassPlane_t`
 - typedef `typedef struct glassPush_s idGlassPane::glassPush_t`
 - typedef `typedef struct looseSpot_s idGlassPane::looseSpot_t` a piece that hangs on for a moment
+- method `const idGlassBits &idGlassPane::GetBits( void ) const`
 - member `bool idGlassPane::standing` the shards are ours, not the ones the entity started with
 - member `idBrittleFracture *idGlassPane::self`
+- member `idGlassBits idGlassPane::bits`
 - member `idList<glassHit_t> idGlassPane::hits` waiting for their turn
 - member `idList<glassPlane_t *> idGlassPane::planes`
 - member `idList<glassPush_t> idGlassPane::pushes` parts of one blast
@@ -811,7 +877,6 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct crackSpot_s crackSpot_t`
 - typedef `typedef struct sheetUnknown_s sheetUnknown_t`
 - function `static float Cross2( const idVec2 &a, const idVec2 &b )`
-- function `static int FindRoot( idList<int> &parent, int i )` Union-find with path halving
 - function `static int SortSpots( const void *a, const void *b )`
 - function `static int SortUnknowns( const void *a, const void *b )`
 - function `static void BendRow( const idVec2[3] p, const float[3] sign, const double area, double[3][6] b )` How the six unknowns of a triangle bend it: xx, yy and twice xy. The height of a corner counts through the two edges it ends, see the divergence theorem. Order: three corners, three edges
@@ -843,6 +908,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idGlassSheet::Init( const idList<glassVert_t> &paneVerts, const idList<int> &indexes, const int seed )` a flat pane as triangles. False if it isn't one we can work with
 - method `bool idGlassSheet::InsertVert( const idVec2 &point, const float minDist )` False if that would be too close to what is there already
 - method `float idGlassSheet::EdgeSizeAt( const idVec2 &point ) const`
+- method `float idGlassSheet::TotalArea( void ) const` of the undamaged pane
 - method `float idGlassSheet::TriArea( const int tri ) const`
 - method `idGlassSheet::idGlassSheet( void )`
 - method `int idGlassSheet::CrackFrom( const int corner, const idVec2 &dir, const bool snap )` Lets a crack run one edge further from a corner, as close to 'dir' as the triangles allow. The next corner is moved onto the line if it is free to, so that cracks run straight and not along the triangles. Returns the vertex it ends at, -1 if there is no way
@@ -872,8 +938,11 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct glassTri_s idGlassSheet::glassTri_t` edge i runs from v[i] to v[( i + 1 ) % 3]
 - typedef `typedef struct glassVert_s idGlassSheet::glassVert_t`
 - method `bool idGlassSheet::IsCracking( void ) const`
+- method `const idVec2 &idGlassSheet::GetHitPoint( void ) const`
 - method `int idGlassSheet::NumCracks( void ) const`
+- method `int idGlassSheet::NumSteps( void ) const`
 - method `int idGlassSheet::NumUnknowns( void ) const`
+- method `void idGlassSheet::StopCracking( void )`
 - member `bool idGlassSheet::cracking`
 - member `float idGlassSheet::hitDuration`
 - member `float idGlassSheet::hitImpulse`
@@ -925,7 +994,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void SkinStain( idEntity *ent, const idMaterial *material, const idVec3 &point, const idVec3 &normal, const idVec3 &down, float width, float length, int joint, int shape, int id )` One stain on the skin at a point. down: the long side of it, in world space like the rest
 - constant `static const float CEILING_RANGE` highest ceiling blood is thrown up to
 - constant `static const float POOL_DROP` least blood that shows on the floor, as gorePool_t::blood
-- constant `static const float POOL_RADIUS` largest at g_bloodPools 1
+- constant `static const float POOL_RADIUS` largest at g_bloodPools 1 and the Standard amount of gore
 - constant `static const float POOL_SPEED` units per second the edge creeps on
 - constant `static const float SPLAT_SIZE` stains bigger than this are pools
 - constant `static const float SPRAY_SPEED` units per second
@@ -945,7 +1014,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `g_bloodPools "1"` how large the pools get that spread under bleeding bodies (0 = none)
 - cvar `g_bodyBlood "1"` how much blood runs down bodies from their wounds and stains skin and clothes, living or dead (0 = only a streak where liquid blood touches a dead body)
 - cvar `g_bodySoak "1"` how far blood spreads over a body around each wound while it bleeds (0 = a small stain that doesn't grow)
-- cvar `g_gore "3"` how much gore there is, blood, wounds and guts: 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x
+- cvar `g_gore "1"` how much gore there is, blood, wounds and guts: 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x
 - method `bool idGoreManager::AddBodyTrail( idEntity *ent, const idVec3 &from, const idVec3 &to, float width, float length, int delay, bloodKind_t kind )` Blood starts to run where the line from..to meets the skin
 - method `bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length, bloodKind_t kind )` The picture of a streak projected onto the model: s across the streak, t from its top (0) down the body (1), along the world's down direction as seen from the shot.
 - method `bool idGoreManager::FeedPool( const idVec3 &above, float &blood, bloodKind_t kind )` Blood lands on the floor below a point: in the pool that is there already, or as the start of one. Takes what it used.
@@ -953,6 +1022,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idGoreManager::ThinkSoak( goreSoak_t &soak )` Returns false when the wound has run dry
 - method `float idGoreManager::Amount( void ) const` 1, 2, 4, 8 or 16 times the standard amount of blood
 - method `float idGoreManager::CeilingReachSpeed( const idVec3 &origin, float minSpeed )` Launch speed that carries a drop from origin up to the ceiling above it (minSpeed when there is no ceiling within CEILING_RANGE).
+- method `float idGoreManager::Spread( void ) const` How far patches and pools spread: 1 at Standard, 2.5 at 16X. Blood covers an area, so sizes grow slower than Amount(). What follows from the size of a wound isn't scaled with it: wounds get larger with g_gore themselves.
 - method `idGoreManager::idGoreManager( void )`
 - method `int idGoreManager::Level( void ) const` g_gore: 0 = off, 1 = Standard to 5 = 16X. What it means for wounds is in GoreLevel.cpp
 - method `static bloodKind_t idGoreManager::BloodOf( const idEntity *ent )` What an entity bleeds. A def can say it with "blood_kind" "red", "green" or "none"; torn off pieces and guts carry the key of their monster. Everything that comes out of a body has to ask here.
@@ -1275,6 +1345,15 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idHorrorDirector::failingLamp_t::nextChange`
 - member `int idHorrorDirector::failingLamp_t::start` buzz | dark | stutter | over
 - member `int idHorrorDirector::failingLamp_t::wakeTime` buzz | dark | stutter | over
+
+## neo/game_shared/MapGlass.cpp (ours)
+
+- typedef `typedef struct mapGlass_s mapGlass_t`
+- function `bool MapGlass_Spawn( const char *mapName, const idDict &args )` The level was built around glass that never breaks. So whoever could not walk through before still can't, only shots, thrown things and dead bodies get through the hole.
+- variable `static const mapGlass_t[2] mapGlass` To make another window break, add it here. It has to be a func_static that is nothing but flat glass
+- struct `struct mapGlass_s`
+- member `const char *mapGlass_s::entity`
+- member `const char *mapGlass_s::map`
 
 ## neo/game_shared/Organs.cpp (ours)
 

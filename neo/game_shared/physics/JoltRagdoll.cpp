@@ -302,7 +302,7 @@ bool idAFConstraint_Spring::DescribeJoint( physJointDesc_t &desc ) const {
 ====================
 idPhysics_AF::JoltFindJoints
 
-  false: this figure needs the game's own solver
+	  false: this figure needs the game's own solver
 ====================
 */
 bool idPhysics_AF::JoltFindJoints( idList<joltFigureJoint_t> &joints ) const {
@@ -490,7 +490,7 @@ int idPhysics_AF::JoltBodyId( int handle ) const {
 ====================
 idPhysics_AF::JoltBeforeStep
 
-  false: Jolt doesn't simulate this figure
+	  false: Jolt doesn't simulate this figure
 ====================
 */
 bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
@@ -616,7 +616,7 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 ====================
 idPhysics_AF::JoltAfterStep
 
-  Before any entity thinks, so what they do to the figure this frame comes on top of the new state.
+	  Before any entity thinks, so what they do to the figure this frame comes on top of the new state.
 ====================
 */
 void idPhysics_AF::JoltAfterStep( void ) {
@@ -727,8 +727,8 @@ void idPhysics_AF::JoltAddContact( const physContact_t &contact ) {
 ====================
 idPhysics_AF::JoltImpacts
 
-  what CollisionImpulse does for the game's solver, without the impulse on the figure: Jolt did that part.
-  true: the figure should come to rest
+	  what CollisionImpulse does for the game's solver, without the impulse on the figure: Jolt did that part.
+	  true: the figure should come to rest
 ====================
 */
 bool idPhysics_AF::JoltImpacts( void ) {
@@ -772,8 +772,8 @@ bool idPhysics_AF::JoltImpacts( void ) {
 ====================
 idPhysics_AF::JoltEvaluate
 
-  false: Jolt did nothing for this figure this frame (it is new, or a cinematic holds the world), the game's
-  solver goes on from the same state
+	  false: Jolt did nothing for this figure this frame (it is new, or a cinematic holds the world), the game's
+	  solver goes on from the same state
 ====================
 */
 bool idPhysics_AF::JoltEvaluate( float timeStep, bool &moved ) {

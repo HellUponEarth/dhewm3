@@ -38,7 +38,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "Tear.h"
 
 // one setting for blood, wounds, guts and organs, see GoreLevel.h
-static idCVar g_gore( "g_gore", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+static idCVar g_gore( "g_gore", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"how much gore there is, blood, wounds and guts: 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x", 0, 5 );
 
 static idCVar g_bloodKinds( "g_bloodKinds", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
@@ -67,7 +67,7 @@ static const int	MAX_BODY_SOAKS	= 10;
 static const int	SOAK_TIME		= 150;		// ms between two looks at one
 static const int	MAX_POOLS		= 64;		// that can still grow; their stains stay
 static const float	POOL_SPEED		= 2.5f;		// units per second the edge creeps on
-static const float	POOL_RADIUS		= 34.0f;	// largest at g_bloodPools 1
+static const float	POOL_RADIUS		= 24.0f;	// largest at g_bloodPools 1 and the Standard amount of gore
 static const float	POOL_DROP		= 9.0f;		// least blood that shows on the floor, as gorePool_t::blood
 static const float	TRAIL_STEP		= 1.2f;		// units
 static const float	TRAIL_PIECE		= 7.0f;		// longest straight piece
@@ -192,6 +192,18 @@ idGoreManager::Amount
 */
 float idGoreManager::Amount( void ) const {
 	return (float)( 1 << ( idMath::ClampInt( 1, 5, g_gore.GetInteger() ) - 1 ) );
+}
+
+/*
+====================
+idGoreManager::Spread
+
+	How far patches and pools spread: 1 at Standard, 2.5 at 16X. Blood covers an area, so sizes grow slower than Amount().
+	What follows from the size of a wound isn't scaled with it: wounds get larger with g_gore themselves.
+====================
+*/
+float idGoreManager::Spread( void ) const {
+	return idMath::Pow( Amount(), 1.0f / 3.0f );
 }
 
 /*
@@ -649,7 +661,7 @@ void idGoreManager::BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3
 	modelTrace_t tr;
 	if ( SkinTrace( ent, origin + from, origin + to, tr ) ) {
 		if ( g_bodySoak.GetFloat() > 0.0f ) {
-			AddSoak( ent, tr, flow, seconds, idMath::FtoiFast( ( 2.0f + 2.0f * idMath::Sqrt( flow ) ) * amount ), kind );
+			AddSoak( ent, tr, flow, seconds, idMath::FtoiFast( ( 2.0f * Spread() + 1.5f * idMath::Sqrt( flow ) ) * amount ), kind );
 			return;
 		}
 		// the cloth around the hole is soaked, a bit further down than to the sides
@@ -677,7 +689,7 @@ void idGoreManager::AddSoak( idEntity *ent, const modelTrace_t &tr, float flow, 
 	const renderEntity_t *re = ent->GetRenderEntity();
 	const float part = ent->IsType( idAFAttachment::Type ) ? 0.6f : 1.0f;		// heads are small
 	const float scale = part * idMath::Sqrt( g_bodySoak.GetFloat() );
-	const float most = ( 8.0f + 3.0f * idMath::Sqrt( flow ) + 2.0f * rnd.RandomFloat() ) * scale;
+	const float most = ( 6.0f * Spread() + 3.0f * idMath::Sqrt( flow ) + 2.0f * rnd.RandomFloat() ) * scale;
 	const int endTime = gameLocal.time + SEC2MS( seconds );
 	int nearest = -1, oldest = -1, onBody = 0;
 	float nearestDist = idMath::INFINITY;
@@ -700,7 +712,7 @@ void idGoreManager::AddSoak( idEntity *ent, const modelTrace_t &tr, float flow, 
 	if ( nearest >= 0 && ( nearestDist < soaks[nearest].most * 0.35f || onBody >= MAX_BODY_SOAKS ) ) {
 		// hit there again: the same patch gets larger
 		goreSoak_t &soak = soaks[nearest];
-		soak.most = Min( soak.most + 0.25f * most, 22.0f * scale );
+		soak.most = Max( soak.most, Min( soak.most + 0.25f * most, ( 13.0f + 5.0f * Spread() ) * scale ) );
 		soak.startTime = gameLocal.time;
 		soak.endTime = Max( soak.endTime, endTime );
 		soak.trails = Min( soak.trails + 1, 8 );
@@ -855,7 +867,7 @@ bool idGoreManager::FeedPool( const idVec3 &above, float &blood, bloodKind_t kin
 	pool.radius = 1.5f;
 	pool.drawn = 0.0f;
 	pool.checked = 3.0f;
-	pool.limit = POOL_RADIUS * idMath::Sqrt( g_bloodPools.GetFloat() );
+	pool.limit = POOL_RADIUS * Spread() * idMath::Sqrt( g_bloodPools.GetFloat() );
 	pool.kind = kind;
 	blood = 0.0f;
 	return true;

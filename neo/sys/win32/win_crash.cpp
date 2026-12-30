@@ -1262,7 +1262,7 @@ static std::string XmlValue( const std::string &xml, const char *before, char en
 ====================
 Windows_Events
 
-	Driver resets, hardware errors and memory shortage; and, for a game that vanished, what Windows itself noted
+	Driver resets, hardware errors, memory shortage and drives that don't answer; and, for a game that vanished, what Windows itself noted
 ====================
 */
 static std::vector< std::string > Windows_Events( unsigned int seconds ) {
@@ -1279,14 +1279,18 @@ static std::vector< std::string > Windows_Events( unsigned int seconds ) {
 	GetModuleFileNameW( NULL, exe, MAX_PATH - 1 );
 	const std::string exeName = Lower( Utf8( wcsrchr( exe, L'\\' ) ? wcsrchr( exe, L'\\' ) + 1 : exe ) );
 
-	for ( int log = 0; log < 2; log++ ) {
+	static const wchar_t *logs[] = { L"System", L"Application", L"Microsoft-Windows-Ntfs/Operational" };
+	for ( int log = 0; log < 3; log++ ) {
 		wchar_t query[1024];
-		_snwprintf( query, 1023, log == 0 ?
+		_snwprintf( query, 1023, log == 2 ?
+			// a read or write that took more than 30 seconds, written down when it is over
+			L"*[System[TimeCreated[timediff(@SystemTime) <= %u] and EventID=147]]" : log == 0 ?
 			L"*[System[TimeCreated[timediff(@SystemTime) <= %u] and Provider[@Name='nvlddmkm' or @Name='amdkmdag' or @Name='amdwddmg' or @Name='igfx' "
-				L"or @Name='Display' or @Name='Microsoft-Windows-WHEA-Logger' or @Name='Microsoft-Windows-Resource-Exhaustion-Detector' or @Name='disk']]]" :
+				L"or @Name='Display' or @Name='Microsoft-Windows-WHEA-Logger' or @Name='Microsoft-Windows-Resource-Exhaustion-Detector' or @Name='disk' "
+				L"or @Name='storahci' or @Name='stornvme']]]" :
 			L"*[System[TimeCreated[timediff(@SystemTime) <= %u] and Provider[@Name='Application Error' or @Name='Application Hang']]]", seconds * 1000 );
 		query[1023] = 0;
-		evtHandle_t results = Query( NULL, log == 0 ? L"System" : L"Application", query, 0x1 | 0x200 );		// a channel, newest first
+		evtHandle_t results = Query( NULL, logs[log], query, 0x1 | 0x200 );		// a channel, newest first
 		evtHandle_t event = NULL;
 		DWORD count = 0;
 		for ( int n = 0; results && n < 8 && Next( results, 1, &event, 1000, 0, &count ) && count == 1; n++ ) {
@@ -1294,7 +1298,7 @@ static std::vector< std::string > Windows_Events( unsigned int seconds ) {
 			DWORD used = 0, properties = 0;
 			if ( Render( NULL, event, 1, (DWORD)( ( text.size() - 1 ) * sizeof( wchar_t ) ), &text[0], &used, &properties ) ) {
 				const std::string xml = Utf8( &text[0] );
-				if ( log == 0 || Lower( xml ).find( exeName ) != std::string::npos ) {
+				if ( log != 1 || Lower( xml ).find( exeName ) != std::string::npos ) {
 					char quote = xml.find( "<Provider Name='" ) != std::string::npos ? '\'' : '"';
 					std::string line = XmlValue( xml, quote == '\'' ? "<Provider Name='" : "<Provider Name=\"", quote );
 					std::string id = xml.substr( std::min( xml.size(), xml.find( "<EventID" ) ) );
@@ -1623,6 +1627,8 @@ static void Report_Findings( std::string &out, const std::vector< std::string > 
 			found.push_back( "The graphics driver reported an error or was restarted by Windows (see Windows events below)." );
 		} else if ( e.find( "resource-exhaustion" ) != std::string::npos ) {
 			found.push_back( "Windows warned that memory was running out." );
+		} else if ( e.find( "ntfs event 147" ) != std::string::npos || e.compare( 0, 5, "disk " ) == 0 || e.compare( 0, 4, "stor" ) == 0 ) {
+			found.push_back( "Windows logged that a drive failed or took very long to answer (see Windows events below)." );
 		}
 	}
 	if ( last ) {
@@ -1661,6 +1667,15 @@ static void Report_Findings( std::string &out, const std::vector< std::string > 
 	}
 	if ( disk >= 80.0 ) {
 		found.push_back( Format( "Other apps read and wrote %.0f MB per second: ", disk ) + Apps_List( Apps_Rank( apps, App_Disk, 5.0, 4 ), "%.0f MB/s" ) + "." );
+	}
+	// Windows only logs a drive that hangs when it answers again, often after this report
+	unsigned int diskBusy = 0;
+	for ( size_t i = samples.size(); i > 0 && samples[i - 1].disk >= 95.0; i-- ) {
+		diskBusy = last->time - samples[i - 1].time;
+	}
+	if ( diskBusy >= 10000 && disk < 5.0 && !game->loading ) {
+		found.push_back( Format( "The disk was fully busy for %u seconds, but other apps read and wrote only %.1f MB per second. "
+			"A drive may have stopped answering for a while.", diskBusy / 1000, disk ) );
 	}
 	std::sort( found.begin(), found.end() );
 	found.erase( std::unique( found.begin(), found.end() ), found.end() );

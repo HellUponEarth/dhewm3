@@ -460,12 +460,12 @@ static float VK_BoundsDistance( const idBounds &bounds, const idVec3 &p ) {
 }
 
 /*
-=====================
+====================
 VK_Lod_Pick
 
-The coarsest simplified level whose error, seen from the eye at the nearest point of the surface's bounds, stays
-under r_vkLodPixels. Levels are made the first time a mesh is far enough to want one.
-=====================
+	The coarsest simplified level whose error, seen from the eye at the nearest point of the surface's bounds, stays
+	under r_vkLodPixels. Levels are made the first time a mesh is far enough to want one.
+====================
 */
 
 /*

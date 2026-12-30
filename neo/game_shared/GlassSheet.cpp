@@ -8,6 +8,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 */
 
 #include "sys/platform.h"
+#include "idlib/containers/UnionFind.h"
 #include "idlib/geometry/JointTransform.h"
 #include "idlib/math/Random.h"
 #include "gamesys/SaveGame.h"
@@ -39,29 +40,14 @@ static ID_INLINE float Cross2( const idVec2 &a, const idVec2 &b ) {
 
 /*
 ====================
-FindRoot
-
-	Union-find with path halving
-====================
-*/
-static ID_INLINE int FindRoot( idList<int> &parent, int i ) {
-	while ( parent[i] != i ) {
-		parent[i] = parent[ parent[i] ];
-		i = parent[i];
-	}
-	return i;
-}
-
-/*
-====================
 JoinRoots
 
 	The lower number wins, so that the result doesn't depend on the order
 ====================
 */
 static ID_INLINE void JoinRoots( idList<int> &parent, const int a, const int b ) {
-	const int ra = FindRoot( parent, a );
-	const int rb = FindRoot( parent, b );
+	const int ra = UnionFind_Root( parent, a );
+	const int rb = UnionFind_Root( parent, b );
 	if ( ra < rb ) {
 		parent[rb] = ra;
 	} else {
@@ -97,6 +83,19 @@ float idGlassSheet::TriArea( const int tri ) const {
 	const glassTri_t &t = tris[tri];
 	const idVec2 &a = verts[t.v[0]].xy;
 	return 0.5f * Cross2( verts[t.v[1]].xy - a, verts[t.v[2]].xy - a );
+}
+
+/*
+====================
+idGlassSheet::TotalArea
+====================
+*/
+float idGlassSheet::TotalArea( void ) const {
+	float area = 0.0f;
+	for ( int i = 0; i < tris.Num(); i++ ) {
+		area += TriArea( i );
+	}
+	return area;
 }
 
 /*
@@ -609,7 +608,7 @@ void idGlassSheet::FindClasses( void ) {
 		}
 	}
 	for ( int i = 0; i < numCorners; i++ ) {
-		cornerClass[i] = FindRoot( cornerClass, i );
+		cornerClass[i] = UnionFind_Root( cornerClass, i );
 	}
 }
 

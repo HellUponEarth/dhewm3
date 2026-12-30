@@ -12,6 +12,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 
 #include "sys/platform.h"
+#include "idlib/containers/UnionFind.h"
 #include "renderer/tr_local.h"
 #include "renderer/LevelDecals.h"
 
@@ -237,27 +238,12 @@ const int			SQUARE_SHAPE = 3;		// each one is twice as wide as the one before
 
 /*
 ====================
-R_DecalRoot
-
-	The end of a vertex's chain, which gets shorter on the way
-====================
-*/
-static int R_DecalRoot( idList<int> &decalOfVertex, int vertex ) {
-	while ( decalOfVertex[vertex] != vertex ) {
-		decalOfVertex[vertex] = decalOfVertex[decalOfVertex[vertex]];
-		vertex = decalOfVertex[vertex];
-	}
-	return vertex;
-}
-
-/*
-====================
 R_NumberDecals
 
 	One surface holds all decals of a material in a room. Gives the vertexes of each decal the same number.
 ====================
 */
-static void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVertex ) {
+void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVertex ) {
 	idHashIndex corners( 1024, Max( tri->numVerts, 1 ) );
 	decalOfVertex.SetNum( tri->numVerts );
 	for ( int i = 0; i < tri->numVerts; i++ ) {
@@ -273,12 +259,12 @@ static void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVerte
 		}
 	}
 	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
-		const int first = R_DecalRoot( decalOfVertex, tri->indexes[i] );
-		decalOfVertex[R_DecalRoot( decalOfVertex, tri->indexes[i + 1] )] = first;
-		decalOfVertex[R_DecalRoot( decalOfVertex, tri->indexes[i + 2] )] = first;
+		const int first = UnionFind_Root( decalOfVertex, tri->indexes[i] );
+		decalOfVertex[UnionFind_Root( decalOfVertex, tri->indexes[i + 1] )] = first;
+		decalOfVertex[UnionFind_Root( decalOfVertex, tri->indexes[i + 2] )] = first;
 	}
 	for ( int i = 0; i < tri->numVerts; i++ ) {
-		decalOfVertex[i] = R_DecalRoot( decalOfVertex, i );
+		decalOfVertex[i] = UnionFind_Root( decalOfVertex, i );
 	}
 }
 

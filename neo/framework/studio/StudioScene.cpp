@@ -145,13 +145,13 @@ void idStudioScene::UpdateEntityDisplay( idStudioEntity *ent ) {
 }
 
 /*
-================
+====================
 idStudioScene::BuildBrushModel
 
-One render model per entity with one surface per material, built from the brush
-windings and patch tessellation exactly like dmap does (texture vectors from the
-brush primitive matrix, patch subdivision with the default curve error).
-================
+	One render model per entity with one surface per material, built from the brush
+	windings and patch tessellation exactly like dmap does (texture vectors from the
+	brush primitive matrix, patch subdivision with the default curve error).
+====================
 */
 // file scope, not local: builds without ImGui compile as C++98, which can't use local types as template arguments
 struct studioMatSurf_t {
@@ -413,9 +413,9 @@ void idStudioScene::BuildEntity( idStudioEntity *ent, bool visible, bool allowMo
 }
 
 /*
-================
+====================
 idStudioScene::Sync
-================
+====================
 */
 
 /*

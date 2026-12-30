@@ -2,6 +2,13 @@
 
 Made by tools/api/api.py, see [README](README.md).
 
+## neo/sys/LogFile.cpp (ours)
+
+- function `bool LogFile_Stop( int maxMsec )`
+- function `static void LogFile_Thread( logFile_t *log )`
+- function `void LogFile_Start( FILE *file )`
+- function `void LogFile_Write( const char *text )`
+
 ## neo/sys/OldLogs.cpp (ours)
 
 - function `static bool IsOldLog( const std::string &name )` only files named by OldLogs_Keep are ever deleted, whatever else the player puts into the folder

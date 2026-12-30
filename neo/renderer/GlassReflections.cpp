@@ -227,12 +227,12 @@ bool R_IsWindowGlass( const drawSurf_t *surf ) {
 }
 
 /*
-==================
+====================
 R_LoadGlassDirt
 
-During the level load, so that the images that the level keeps include it and the first window doesn't wait for it.
-The picture isn't part of the engine: without the file nothing is loaded, and no default image shows up on the glass.
-==================
+	During the level load, so that the images that the level keeps include it and the first window doesn't wait for it.
+	The picture isn't part of the engine: without the file nothing is loaded, and no default image shows up on the glass.
+====================
 */
 static idImage *glassDirtImage = NULL;
 
@@ -273,14 +273,14 @@ idImage *R_GlassDirtImage( void ) {
 */
 
 /*
-==================
+====================
 R_NoteScreenGlow
 
-Monitors and panels are drawn over the finished picture, so the room never knew that they shine. Their surfaces join
-the bounce light's world with the mean colour of what they show. A screen behind the player keeps the colour it had
-when it was last drawn; one that was never seen stays dark.
-Cost: one small sum per drawn screen, one ray tracing instance per screen around the view.
-==================
+	Monitors and panels are drawn over the finished picture, so the room never knew that they shine. Their surfaces join
+	the bounce light's world with the mean colour of what they show. A screen behind the player keeps the colour it had
+	when it was last drawn; one that was never seen stays dark.
+	Cost: one small sum per drawn screen, one ray tracing instance per screen around the view.
+====================
 */
 // A screen is the brightest thing around it, but its picture is stored no brighter than white paint in the light. The
 // room gets this many times the picture's light; reflections show the screen as the eye sees it.
