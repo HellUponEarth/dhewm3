@@ -106,6 +106,7 @@ idCVar r_vkCinematicDOF( "r_vkCinematicDOF", "1", CVAR_RENDERER | CVAR_BOOL | CV
 static idCVar r_vkLookVersion( "r_vkLookVersion", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE | CVAR_NOCHEAT,
 	"internal: version of the default look settings this config was moved to" );
 extern idCVar r_vkGIIntensity;
+extern idCVar r_vkGIMode;
 extern idCVar r_sss;
 extern idCVar r_vkFogDensity, r_vkLampOverlap;
 extern idCVar r_vkLiquidBody;
@@ -576,6 +577,15 @@ void VK_Post_Init( void ) {
 		r_vkLookVersion.SetInteger( 7 );
 		common->Printf( "Vulkan: look settings version 7 (r_vkShadowSoftness %g, r_vkShadowFilter %g, r_vkLampScale %g)\n",
 			r_vkShadowSoftness.GetFloat(), r_vkShadowFilter.GetFloat(), r_vkLampScale.GetFloat() );
+	}
+	// version 8: the fast bounce light. Every saved config has the former default in it. Who wants the finer light back
+	// sets 1 again, that stays
+	if ( r_vkLookVersion.GetInteger() < 8 ) {
+		if ( r_vkGIMode.GetInteger() == 1 ) {
+			r_vkGIMode.SetInteger( 2 );
+			common->Printf( "Vulkan: look settings version 8 (faster bounce light, r_vkGIMode 2; 1 = finer and slower)\n" );
+		}
+		r_vkLookVersion.SetInteger( 8 );
 	}
 	memset( vkpp.sceneRect, 0, sizeof( vkpp.sceneRect ) );
 	vkpp.initialized = false;

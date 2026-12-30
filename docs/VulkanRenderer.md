@@ -79,8 +79,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkTranslucentShadows` | `1` | Ray traced shadows on lit translucent surfaces; `0` leaves them unshadowed like the old renderer. |
 | `r_vkGI` | `1` | Ray traced global illumination: irradiance volumes, world radiance cache, per pixel final gather. |
 | `r_vkGIIntensity` | `0.1` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
-| `r_vkGIMode` | `1` | How the bounce light is gathered: `1` screen probes (Lumen style), `0` one ray per gather pixel as before, `2` fast: one ray per 4x4 pixels, better aimed, the depth buffer first. Can be switched while playing. |
-| `r_vkGIContact` | `1` | With `r_vkGIMode 1`, the bounce light in corners and at the foot of objects: `0` darkened by the ambient occlusion, `1` as the probes see it, closer to the reference and free, `2` short rays look for what is close to each pixel (slower, see "Screen probes"). |
+| `r_vkGIMode` | `2` | How the bounce light is gathered: `2` fast: one ray per 4x4 pixels, better aimed, the depth buffer first; `1` finer and slower: screen probes (Lumen style); `0` one ray per gather pixel as before. Can be switched while playing. A saved `1` from before the fast one was the default becomes `2` once (`r_vkLookVersion` 8). |
+| `r_vkGIContact` | `1` | With `r_vkGIMode 1` and `2`, the bounce light in corners and at the foot of objects: `0` darkened by the ambient occlusion, `1` as the rays see it, closer to the reference and free, `2` with `r_vkGIMode 1` also short rays that look for what is close to each pixel (slower, see "Screen probes"). |
 | `r_vkGlowLight` | `1` | Glowing materials light the room by themselves, in the bounce light and with path tracing. `0` = only light entities do, for levels that have one at every lamp; the lamps still look lit, also in mirrors. |
 | `r_vkGILateTextures` | `1` | Bounce light rays read the textures of what they hit only where the radiance cache has no fresh light (same picture). `0` = at every hit. |
 | `r_vkGIQuality` | `2` | Mode 1: `0` a probe per 24 pixels, `1` 16 pixels with fewer extra probes, `2` 16 pixels, `3` 10 pixels. Also the roughness limit of ray traced reflections (0.2 / 0.3 / 0.4 / 0.5) and, at `0`, half the cache updates. The launcher's GI slider sets it. |
@@ -532,7 +532,8 @@ two GI passes in brackets; they are part of their pass.
 Mode 0's gather with a sixteenth of the pixels traced (`r_vkGIQuality 3`: a quarter) and what the screen probes taught:
 the ray walks the depth pyramid before the ray tracing world, its direction is cosine distributed (no bright outliers), the
 blur runs twice, the second time wider, and compares distances to the surface's plane instead of depths, and the
-history isn't clamped to its neighbors, which single rays would do by chance. The surroundings, the monitors, changed lights
+history isn't clamped to its neighbors, which single rays would do by chance. In a test room it is closer to the reference than mode 1,
+in a third of its gather time at `r_vkGIQuality 2` and two thirds at `3` (software rasterizer). The surroundings, the monitors, changed lights
 and the reflections work as in mode 1. Idea from id's talk on idTech 8's bounce light (SIGGRAPH 2025), the code is our own.
 
 Not done: Lumen's surface cache cards (the hash cache serves instead), a far field, front layer translucency,
