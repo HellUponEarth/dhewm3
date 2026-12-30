@@ -141,14 +141,14 @@ BreakChip
 ====================
 */
 static void BreakChip( int index ) {
-	const int PLANES = 9, last = WALL_BEND_POINTS - 1;
+	const int CHIP_PLANES = 9, last = WALL_BEND_POINTS - 1;	// PLANES alone is a macro of Windows
 	idRandom2 random( 501 + index * 77 );
 	idVec3 *chip = dents[NUM_DENTS + index];
-	idVec3 plane[PLANES];		// how steep it goes down from the outline, and how far out it starts
+	idVec3 plane[CHIP_PLANES];		// how steep it goes down from the outline, and how far out it starts
 	float deepest = 0.01f;
 
-	for ( int i = 0; i < PLANES; i++ ) {
-		const float a = ( i + 0.7f * random.RandomFloat() ) * idMath::TWO_PI / PLANES;
+	for ( int i = 0; i < CHIP_PLANES; i++ ) {
+		const float a = ( i + 0.7f * random.RandomFloat() ) * idMath::TWO_PI / CHIP_PLANES;
 		const float steep = 0.8f + 1.6f * random.RandomFloat();
 		plane[i].Set( steep * idMath::Cos( a ), steep * idMath::Sin( a ), steep * ( 0.6f + 0.3f * random.RandomFloat() ) );
 	}
@@ -156,7 +156,7 @@ static void BreakChip( int index ) {
 		const float x = 2.0f * ( i % WALL_BEND_POINTS ) / last - 1.0f;
 		const float y = 2.0f * ( i / WALL_BEND_POINTS ) / last - 1.0f;
 		float deep = 1.0f + 0.25f * x - 0.2f * y;
-		for ( int j = 0; j < PLANES; j++ ) {
+		for ( int j = 0; j < CHIP_PLANES; j++ ) {
 			deep = Min( deep, plane[j].z - plane[j].x * x - plane[j].y * y );
 		}
 		chip[i].Set( 0.0f, 0.0f, Max( 0.0f, deep ) );
