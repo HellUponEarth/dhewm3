@@ -665,7 +665,7 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	// have no last frame of their own: they draw everything in the frustum in phase 0 (no HZB, no phase 1)
 	// and leave the visibility, the previous view projection and the statistics to the history view
 	const bool historyView = VK_Backend_IsHistoryView();
-	if ( historyView ) {
+	if ( historyView && !view->isSecondEye ) {	// the first eye asked for this frame's, reading them now would wait for the card
 		VK_ReadStats();
 	}
 	VK_EnsureTargets();

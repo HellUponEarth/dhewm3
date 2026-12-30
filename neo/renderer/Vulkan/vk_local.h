@@ -246,6 +246,8 @@ typedef struct {
 	vkFrame_t					frames[VK_MAX_FRAMES];
 	int							frameIndex;
 	uint64_t					frameSerial;	// serial of the frame being recorded (starts at 1)
+	uint64_t					historySerial;	// counts the views that keep a history, with a gap after a frame without one: what the
+												// last view left behind is usable if its number was one lower
 	uint64_t					completedSerial;// last frame known to be finished on the GPU
 
 	// GPU time of whole frames (the sum of the
@@ -459,6 +461,7 @@ bool					VK_Backend_SurfaceRect( const drawSurf_t *surf, nvrhi::Rect &rect );
 // true while the view whose results the next frame reuses is drawn (the first main 3D view of the frame);
 // subviews and GUI 3D views go through the same passes but keep the frame history untouched
 bool					VK_Backend_IsHistoryView( void );
+bool					VK_Backend_IsSecondEye( void );		// what follows the world and not the view was done for the first one
 
 /*
 ================================================================================================

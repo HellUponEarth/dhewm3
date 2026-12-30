@@ -309,13 +309,13 @@ bool VK_RTAO_AddPass( const viewDef_t *view, const vkRTAOInputs_t &in ) {
 	// they would only spoil it
 	vkao.temporal = VK_Backend_IsHistoryView() && r_vkRTAOFrames.GetInteger() > 1;
 	if ( vkao.temporal ) {
-		if ( vkao.serial != 0 && vkao.serial + 1 == vkr.frameSerial ) {
+		if ( vkao.serial != 0 && vkao.serial + 1 == vkr.historySerial ) {
 			memcpy( push.prevForward, vkao.forward, sizeof( push.prevForward ) );
 			push.prevSize[0] = (float)vkao.size[0];
 			push.prevSize[1] = (float)vkao.size[1];
 		}
 		vkao.current ^= 1;
-		vkao.serial = vkr.frameSerial;
+		vkao.serial = vkr.historySerial;
 		vkao.size[0] = in.renderWidth;
 		vkao.size[1] = in.renderHeight;
 		const idVec3 &forward = view->renderView.viewaxis[0];

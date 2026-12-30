@@ -22,6 +22,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 	See docs/Benchmark.md
 
 	benchmark <map> [monsters]	runs the views of a level
+	vrTest [map]				the same with both eyes of a headset, side by side in the window
 	benchmarkAdd [name]			adds the current view to the level's list
 	benchmarkStop				ends a run early
 

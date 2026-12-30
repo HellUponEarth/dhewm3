@@ -1330,7 +1330,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 
 	// only the main view, and only while it writes a half every frame
 	if ( r_vkShadowMemory.GetBool() && ( c.options[0] & VK_LIGHTING_SHADOWS ) && VK_Backend_IsHistoryView() ) {
-		const bool filled = vkl.shadowMemorySerial != 0 && vkl.shadowMemorySerial + 1 == vkr.frameSerial;
+		const bool filled = vkl.shadowMemorySerial != 0 && vkl.shadowMemorySerial + 1 == vkr.historySerial;
 		c.shadowMemory[0] = vkl.shadowMemoryHalf * vkl.shadowMemoryTiles;
 		vkl.shadowMemoryHalf ^= 1;
 		c.shadowMemory[1] = vkl.shadowMemoryHalf * vkl.shadowMemoryTiles;
@@ -1343,7 +1343,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 		memcpy( vkl.shadowPrevViewProj, c.viewProj, sizeof( vkl.shadowPrevViewProj ) );
 		vkl.shadowPrevSize[0] = vkl.renderWidth;
 		vkl.shadowPrevSize[1] = vkl.renderHeight;
-		vkl.shadowMemorySerial = vkr.frameSerial;
+		vkl.shadowMemorySerial = vkr.historySerial;
 	}
 
 	const int tilePass = VK_Graph_AddPass( "light tiles", VKQ_GRAPHICS, VK_LightTilePass, NULL );

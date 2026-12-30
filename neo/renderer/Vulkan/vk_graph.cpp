@@ -586,6 +586,38 @@ void R_Stats_HoldResolution( bool hold ) {
 	vkHoldResolution = hold;
 }
 
+static int		vkEyes, vkNextEyes;
+static float	vkEyeScale = 1.0f, vkNextEyeScale = 1.0f;
+
+/*
+====================
+R_Stats_SetEyes
+====================
+*/
+void R_Stats_SetEyes( int eyes, float scale ) {
+	vkNextEyes = eyes;
+	vkNextEyeScale = scale;
+}
+
+/*
+====================
+R_Stats_BeginEyes
+====================
+*/
+void R_Stats_BeginEyes( void ) {
+	vkEyes = vkNextEyes;
+	vkEyeScale = vkNextEyeScale;
+}
+
+/*
+====================
+R_Stats_Eyes
+====================
+*/
+int R_Stats_Eyes( void ) {
+	return vkEyes;
+}
+
 /*
 ====================
 VK_Graph_ResolutionHeld
@@ -833,6 +865,9 @@ VK_Graph_FrameSlotReused
 ====================
 */
 void VK_Graph_FrameSlotReused( int frameIndex ) {
+	if ( vkEyes > 0 ) {
+		vkr.renderScale = vkEyeScale;	// also for frames too slow to be a sample
+	}
 	// the sum of the frame's timed spans
 	const int used = vkg.spansUsed[frameIndex];
 	const bool lost = vkg.spansLost[frameIndex];
@@ -960,6 +995,9 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	if ( fsrScale > 0.0f ) {
 		minScale = 0.5f;
 		maxScale = fsrScale;
+	}
+	if ( vkEyes > 0 ) {
+		return;
 	}
 	// a new, lower limit counts at once
 	vkr.renderScale = Min( vkr.renderScale, maxScale );

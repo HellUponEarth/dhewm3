@@ -668,7 +668,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 	vkrf.traceHeight = Min( ( in.renderHeight + scale - 1 ) / scale, vkrf.targetHeight );
 	vkrf.historyView = VK_Backend_IsHistoryView();
 
-	const bool continuous = vkrf.lastHistorySerial + 1 == vkr.frameSerial && vkrf.historyWidth == in.renderWidth
+	const bool continuous = vkrf.lastHistorySerial + 1 == vkr.historySerial && vkrf.historyWidth == in.renderWidth
 		&& vkrf.historyHeight == in.renderHeight;
 	const bool history = vkrf.historyView && continuous && vkrf.haveHistory && r_vkReflTemporal.GetBool();
 	bool probes = r_vkReflProbes.GetBool();
@@ -680,7 +680,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 	int captureSlot = -1;
 	if ( probes ) {
 		// probes are captured for the main view only; mirrors and cameras read them
-		if ( vkrf.historyView ) {
+		if ( vkrf.historyView && !VK_Backend_IsSecondEye() ) {
 			captureSlot = VK_Refl_ScheduleProbes( view->renderView.vieworg, spacing, origin, captureCell );
 			memcpy( vkrf.gridOrigin, origin, sizeof( origin ) );
 			vkrf.haveGrid = true;
@@ -774,7 +774,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 
 	if ( vkrf.historyView ) {
 		vkrf.swapPending = r_vkSwapHistory.GetBool();
-		vkrf.lastHistorySerial = vkr.frameSerial;
+		vkrf.lastHistorySerial = vkr.historySerial;
 		vkrf.historyWidth = in.renderWidth;
 		vkrf.historyHeight = in.renderHeight;
 		vkrf.haveHistory = true;

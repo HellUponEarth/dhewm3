@@ -1661,7 +1661,8 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 		vkgas.level = frame->level;
 		Gas_Reset();
 	}
-	vkgas.simulate = frame->dt > 0.0f;
+	const bool secondEye = VK_Backend_IsSecondEye();	// sees the gas that the first one has moved
+	vkgas.simulate = frame->dt > 0.0f && !secondEye;
 	vkgas.gpuFaces.clear();
 	vkgas.gpuPages.clear();
 	vkgas.gpuBlocks.clear();
@@ -1723,7 +1724,11 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 	c.atlas2[3] = vkgas.quality < 2 ? 3.0f : 2.0f;
 
 	// embers
-	vkgas.gpuEmbers = frame->embers;
+	if ( secondEye ) {
+		vkgas.gpuEmbers.clear();
+	} else {
+		vkgas.gpuEmbers = frame->embers;
+	}
 	vkgas.emberFirst = vkgas.emberNext;
 	if ( !vkgas.gpuEmbers.empty() ) {
 		vkgas.emberNext = ( vkgas.emberNext + (int)vkgas.gpuEmbers.size() ) % GAS_EMBERS;
@@ -1739,7 +1744,7 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 		e.camera[a] = view->renderView.vieworg[a];
 	}
 	e.camera[3] = 1.0f / Max( view->projectionMatrix[0] * width, 1.0f );	// half a pixel at distance 1
-	e.parms[0] = Min( frame->dt, 0.05f );
+	e.parms[0] = secondEye ? 0.0f : Min( frame->dt, 0.05f );
 	e.parms[1] = 0.4f;		// the glow around it included
 	e.parms[2] = 0.03f;
 

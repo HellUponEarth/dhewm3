@@ -2719,7 +2719,7 @@ void DrawGameOptionsMenu()
 
 static bool showStyleEditor = false;
 
-static void DrawOtherOptionsMenu()
+static void DrawOtherOptionsMenu( bool &showSettingsWindow )
 {
 	ImGui::Spacing();
 	float scale = D3::ImGuiHooks::GetScale();
@@ -2771,6 +2771,19 @@ static void DrawOtherOptionsMenu()
 	if ( ImGui::Button( "Show ImGui Demo" ) ) {
 		D3::ImGuiHooks::OpenWindow( D3::ImGuiHooks::D3_ImGuiWin_Demo );
 	}
+
+	// Code Modification - Two Eyes
+	ImGui::SeparatorText( "VR speed test" );
+	const bool inLevel = sessLocal.mapSpawned;
+	ImGui::BeginDisabled( inLevel );
+	if ( ImGui::Button( "Start VR speed test" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "vrTest\n" );
+		showSettingsWindow = false;
+	}
+	ImGui::EndDisabled();
+	ImGui::TextWrapped( inLevel ? "Only from the main menu, because it loads another level."
+		: "Loads Mars City and draws it the way a headset would need it. Takes a few minutes, no headset needed." );
+	// End of Code Modification - Two Eyes
 }
 
 } //anon namespace
@@ -2882,7 +2895,7 @@ void Com_DrawDhewm3SettingsMenu()
 		if (ImGui::BeginTabItem("Other Options"))
 		{
 			BeginTabChild( "otherchild" );
-			DrawOtherOptionsMenu();
+			DrawOtherOptionsMenu( showSettingsWindow );
 			ImGui::EndChild();
 			ImGui::EndTabItem();
 		}
