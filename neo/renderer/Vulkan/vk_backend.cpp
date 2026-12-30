@@ -613,6 +613,31 @@ idCVar r_vkDepthReuse( "r_vkDepthReuse", "1", CVAR_RENDERER | CVAR_BOOL,
 
 /*
 ====================
+VK_StreamIndexes
+
+	The index list of a surface whose vertexes are in video memory already, copied once per frame
+====================
+*/
+static bool VK_StreamIndexes( const srfTriangles_t *tri, vkGeometry_t &out ) {
+	vkGeometryKey_t key;
+	key.vertexes = NULL;
+	key.indexes = tri->indexes;
+	auto it = vkb.geometry.find( key );
+	if ( it == vkb.geometry.end() ) {
+		vkGeometry_t geo = {};
+		geo.indexBuffer = VK_CurrentFrame().stream.Alloc( tri->indexes, (uint64_t)tri->numIndexes * sizeof( glIndex_t ), 16, &geo.indexOffset );
+		if ( !geo.indexBuffer ) {
+			return false;
+		}
+		it = vkb.geometry.insert( std::make_pair( key, geo ) ).first;
+	}
+	out.indexBuffer = it->second.indexBuffer;
+	out.indexOffset = it->second.indexOffset;
+	return true;
+}
+
+/*
+====================
 VK_GetGeometry
 ====================
 */
@@ -661,15 +686,19 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 	if ( !needSkyCoords && r_vkReuseStatic.GetBool() ) {
 		vkRange_t vertexRange, indexRange;
 		if ( VK_Scene_StaticSurface( surf, tri->indexes, vertexRange, indexRange ) ) {
-			out.vertexBuffer = VK_Scene_StaticVertices();
-			out.vertexOffset = (uint64_t)vertexRange.first * VK_SceneVertexBytes();
 			out.indexBuffer = VK_Scene_StaticIndexes();
 			out.indexOffset = (uint64_t)indexRange.first * sizeof( uint32_t );
+			// fog copied the vertexes of every wall it touches in every frame, half of the render thread's time in a large hall
+			if ( indexRange.count == 0 && !VK_StreamIndexes( tri, out ) ) {
+				return false;
+			}
+			out.vertexBuffer = VK_Scene_StaticVertices();
+			out.vertexOffset = (uint64_t)vertexRange.first * VK_SceneVertexBytes();
 			out.texCoordBuffer = out.vertexBuffer;
 			out.texCoordOffset = out.vertexOffset;
 			out.numIndexes = (uint32_t)tri->numIndexes;
 			out.packed = VK_SceneVertexBytes() != sizeof( idDrawVert );
-		return true;
+			return true;
 		}
 	}
 

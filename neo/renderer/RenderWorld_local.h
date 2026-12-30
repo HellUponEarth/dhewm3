@@ -358,6 +358,12 @@ public:
 	//-------------------------------
 	// tr_light.c
 	void					CreateLightDefInteractions( idRenderLightLocal *ldef );
+	areaNumRef_t *			AllocAreaNumRef( void );	// Code Modification - View Jobs
+	// Code Modification - View Jobs: the two halves of it. The first only looks, any thread may call it.
+	bool					CollectLightEntities( const idRenderLightLocal *ldef, idList<idRenderEntityLocal *> &entities, idList<idRenderEntityLocal *> &touched ) const;
+	void					CreateLightEntityInteractions( idRenderLightLocal *ldef, const idList<idRenderEntityLocal *> &entities, const idList<idRenderEntityLocal *> &touched );
+	void					CreateLightEntityInteraction( idRenderLightLocal *ldef, idRenderEntityLocal *edef );
+	// End of Code Modification - View Jobs
 };
 
 #endif /* !__RENDERWORLDLOCAL_H__ */

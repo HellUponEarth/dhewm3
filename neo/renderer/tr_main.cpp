@@ -703,12 +703,16 @@ bool R_CornerCullLocalBox( const idBounds &bounds, const float modelMatrix[16], 
 		}
 		if ( j == 8 ) {
 			// all points were behind one of the planes
-			tr.pc.c_box_cull_out++;
+			if ( !R_RenderThread_IsForeign() ) {	// Code Modification - View Jobs
+				tr.pc.c_box_cull_out++;
+			}
 			return true;
 		}
 	}
 
-	tr.pc.c_box_cull_in++;
+	if ( !R_RenderThread_IsForeign() ) {	// Code Modification - View Jobs
+		tr.pc.c_box_cull_in++;
+	}
 
 	return false;		// not culled
 }

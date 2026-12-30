@@ -431,6 +431,7 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 
 	// the scissorRect will be expanded as the light bounds is accepted into visible portal chains
 	vLight->scissorRect.Clear();
+	vLight->litRect.Clear();	// Code Modification - View Jobs
 
 	vLight->viewInsideLight = R_TestPointInViewLight( tr.viewDef->renderView.vieworg, light );
 
@@ -500,7 +501,7 @@ static bool R_ChangedJustNow( int frameNum ) {
 
 /*
 =================
-idRenderWorldLocal::CreateLightDefInteractions
+The interactions of a light
 
 When a lightDef is determined to effect the view (contact the frustum and non-0 light), it will check to
 make sure that it has interactions for all the entityDefs that it might possibly contact.
@@ -527,160 +528,214 @@ Both shadow and light surfaces have been generated.  Either or both surfaces may
 
 =================
 */
-void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) {
-	areaReference_t		*eref;
-	areaReference_t		*lref;
-	idRenderEntityLocal		*edef;
-	portalArea_t	*area;
-	idInteraction	*inter;
+// Code Modification - View Jobs: was one loop. Nearly all entities of a light's areas have been dealt with in an earlier
+// frame, and looking that up in the interaction table for every light is most of the time this takes.
+/*
+=================
+idRenderWorldLocal::CollectLightEntities
 
-	for ( lref = ldef->references ; lref ; lref = lref->ownerNext ) {
-		area = lref->area;
+Leaves out the entities that CreateLightEntityInteraction() would do nothing for. The ones that are known to touch the
+light but weren't in the view yet go into touched: once one light has brought them in, the other lights can skip them.
+Returns false if an area's entity list is broken.
+=================
+*/
+bool idRenderWorldLocal::CollectLightEntities( const idRenderLightLocal *ldef, idList<idRenderEntityLocal *> &entities, idList<idRenderEntityLocal *> &touched ) const {
+	bool intact = true;
+	for ( const areaReference_t *lref = ldef->references ; lref ; lref = lref->ownerNext ) {
+		const portalArea_t *area = lref->area;
 
 		// check all the models in this area
 		// Code Modification - Area Reference Guard: Studio's first frames spun here forever (a cycle in the area's
 		// entity list); a list can't hold more references than there are entity defs, so stop and say which
 		int areaRefCount = 0;
-		for ( eref = area->entityRefs.areaNext ; eref != &area->entityRefs ; eref = eref->areaNext ) {
+		for ( const areaReference_t *eref = area->entityRefs.areaNext ; eref != &area->entityRefs ; eref = eref->areaNext ) {
 			if ( ++areaRefCount > entityDefs.Num() + 1 ) {
-				static int warnings = 0;
-				if ( warnings++ < 10 ) common->Warning( "CreateLightDefInteractions: the entity list of area %d loops (light %d '%s', entity %d '%s'); "
-					"skipping the rest of it", area->areaNum, ldef->index, ldef->lightShader ? ldef->lightShader->GetName() : "",
-					eref->entity ? eref->entity->index : -1,
-					eref->entity && eref->entity->parms.hModel ? eref->entity->parms.hModel->Name() : "" );
+				intact = false;
 				break;
 			}
-		// End of Code Modification - Area Reference Guard
-			edef = eref->entity;
-
-			// if the entity doesn't have any light-interacting surfaces, we could skip this,
-			// but we don't want to instantiate dynamic models yet, so we can't check that on
-			// most things
-
-			// if the entity isn't viewed
-			if ( tr.viewDef && edef->viewCount != tr.viewCount ) {
-				// if the light doesn't cast shadows, skip
-				// Code Modification - Projectile Light Shadows: R_LightCastsShadows (was lightShader->LightCastsShadows())
-				if ( !R_LightCastsShadows( ldef ) ) {
-					continue;
-				}
-				// if we are suppressing its shadow in this view, skip
-				if ( !r_skipSuppress.GetBool() ) {
-					if ( edef->parms.suppressShadowInViewID && edef->parms.suppressShadowInViewID == tr.viewDef->renderView.viewID ) {
-						continue;
-					}
-					if ( edef->parms.suppressShadowInLightID && edef->parms.suppressShadowInLightID == ldef->parms.lightId ) {
-						continue;
-					}
-				}
-			}
-
-			// some big outdoor meshes are flagged to not create any dynamic interactions
-			// when the level designer knows that nearby moving lights shouldn't actually hit them
-			if ( edef->parms.noDynamicInteractions && edef->world->generateAllInteractionsCalled ) {
-				continue;
-			}
-
-			// if any of the edef's interaction match this light, we don't
-			// need to consider it.
-			if ( r_useInteractionTable.GetBool() && this->interactionTable ) {
-				// allocating these tables may take several megs on big maps, but it saves 3% to 5% of
-				// the CPU time.  The table is updated at interaction::AllocAndLink() and interaction::UnlinkAndFree()
-				int index = ldef->index * this->interactionTableWidth + edef->index;
-				inter = this->interactionTable[ index ];
+			// End of Code Modification - Area Reference Guard
+			idRenderEntityLocal *edef = eref->entity;
+			if ( r_useInteractionTable.GetBool() && interactionTable ) {
+				const idInteraction *inter = interactionTable[ ldef->index * interactionTableWidth + edef->index ];
 				if ( inter ) {
-					// if this entity wasn't in view already, the scissor rect will be empty,
-					// so it will only be used for shadow casting
-					if ( !inter->IsEmpty() ) {
-						R_SetEntityDefViewEntity( edef );
-					}
-					continue;
-				}
-			} else {
-				// scan the doubly linked lists, which may have several dozen entries
-
-				// we could check either model refs or light refs for matches, but it is
-				// assumed that there will be less lights in an area than models
-				// so the entity chains should be somewhat shorter (they tend to be fairly close).
-				// Code Modification - Area Reference Guard: same guard for the entity's interaction chain
-				int chainCount = 0;
-				for ( inter = edef->firstInteraction; inter != NULL; inter = inter->entityNext ) {
-					if ( inter->lightDef == ldef ) {
-						break;
-					}
-					if ( ++chainCount > lightDefs.Num() + 1 ) {
-						static int chainWarnings = 0;
-						if ( chainWarnings++ < 10 ) common->Warning( "CreateLightDefInteractions: the interaction chain of entity %d '%s' loops",
-							edef->index, edef->parms.hModel ? edef->parms.hModel->Name() : "" );
-						inter = NULL;
-						break;
-					}
-				}
-				if ( chainCount > lightDefs.Num() + 1 ) {
-					continue;	// don't link a new interaction into a broken chain
-				}
-				// End of Code Modification - Area Reference Guard
-
-				// if we already have an interaction, we don't need to do anything
-				if ( inter != NULL ) {
-					// if this entity wasn't in view already, the scissor rect will be empty,
-					// so it will only be used for shadow casting
-					if ( !inter->IsEmpty() ) {
-						R_SetEntityDefViewEntity( edef );
+					if ( !inter->IsEmpty() && edef->viewCount != tr.viewCount ) {
+						touched.Append( edef );
 					}
 					continue;
 				}
 			}
+			entities.Append( edef );
+		}
+	}
+	return intact;
+}
 
-			// do a check of the entity reference bounds against the light frustum,
-			// trying to avoid creating a viewEntity if it hasn't been already
-			float	modelMatrix[16];
-			float	*m;
+/*
+=================
+idRenderWorldLocal::CreateLightDefInteractions
+=================
+*/
+void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) {
+	static idList<idRenderEntityLocal *> entities( 1024 );
+	static idList<idRenderEntityLocal *> touched( 1024 );
+	entities.SetNum( 0, false );
+	touched.SetNum( 0, false );
+	if ( !CollectLightEntities( ldef, entities, touched ) ) {
+		common->Warning( "CreateLightDefInteractions: the entity list of an area loops (light %d '%s'), skipping the rest of it",
+			ldef->index, ldef->lightShader ? ldef->lightShader->GetName() : "" );
+	}
+	CreateLightEntityInteractions( ldef, entities, touched );
+}
 
-			if ( edef->viewCount == tr.viewCount ) {
-				m = edef->viewEntity->modelMatrix;
-			} else {
-				R_AxisToModelMatrix( edef->parms.axis, edef->parms.origin, modelMatrix );
-				m = modelMatrix;
-			}
-			const bool culled = R_CullLocalBox( edef->referenceBounds, m, 6, ldef->frustum );
+/*
+=================
+idRenderWorldLocal::CreateLightEntityInteractions
 
-			// Code Modification - Single Area Interactions: Studio's render world is one area with every entity and
-			// light of a map and no interaction table, so the empty interactions kept for culled pairs made each
-			// entity's chain as long as the light count: the chain scans above cost lights x entities x lights per
-			// frame and the editor's first frame on delta1 never finished. Without a table, culled pairs get no
-			// interaction and are culled again next time; maps loaded by the game (areas, table) are unchanged.
-			if ( culled && !this->interactionTable ) {
-				continue;
-			}
-			// End of Code Modification - Single Area Interactions
-
-			// Code Modification - Moving Lights: a move throws away everything the light had. The crane of Mars City
-			// Underground carries eight lamps past 900 entities, and 98 of 100 pairs made here for them in each frame were
-			// only a note that the two don't touch. Such a note pays off when both stay where they are.
-			if ( culled && ( R_ChangedJustNow( ldef->lastMovedFrameNum ) || R_ChangedJustNow( edef->lastModifiedFrameNum ) ) ) {
-				continue;
-			}
-			// End of Code Modification - Moving Lights
-
-			//
-			// create a new interaction, but don't do any work other than bbox to frustum culling
-			//
-			idInteraction *inter = idInteraction::AllocAndLink( edef, ldef );
-
-			if ( culled ) {
-				inter->MakeEmpty();
-				continue;
-			}
-
-			// we will do a more precise per-surface check when we are checking the entity
-
-			// if this entity wasn't in view already, the scissor rect will be empty,
-			// so it will only be used for shadow casting
-			R_SetEntityDefViewEntity( edef );
+Main thread, takes what CollectLightEntities() found
+=================
+*/
+void idRenderWorldLocal::CreateLightEntityInteractions( idRenderLightLocal *ldef, const idList<idRenderEntityLocal *> &entities, const idList<idRenderEntityLocal *> &touched ) {
+	for ( int i = 0; i < entities.Num(); i++ ) {
+		CreateLightEntityInteraction( ldef, entities[i] );
+	}
+	for ( int i = 0; i < touched.Num(); i++ ) {
+		if ( touched[i]->viewCount != tr.viewCount ) {
+			CreateLightEntityInteraction( ldef, touched[i] );
 		}
 	}
 }
+
+/*
+=================
+idRenderWorldLocal::CreateLightEntityInteraction
+=================
+*/
+void idRenderWorldLocal::CreateLightEntityInteraction( idRenderLightLocal *ldef, idRenderEntityLocal *edef ) {
+	idInteraction *inter;
+
+	// if the entity isn't viewed
+	if ( tr.viewDef && edef->viewCount != tr.viewCount ) {
+		// if the light doesn't cast shadows, skip
+		// Code Modification - Projectile Light Shadows: R_LightCastsShadows (was lightShader->LightCastsShadows())
+		if ( !R_LightCastsShadows( ldef ) ) {
+			return;
+		}
+		// if we are suppressing its shadow in this view, skip
+		if ( !r_skipSuppress.GetBool() ) {
+			if ( edef->parms.suppressShadowInViewID && edef->parms.suppressShadowInViewID == tr.viewDef->renderView.viewID ) {
+				return;
+			}
+			if ( edef->parms.suppressShadowInLightID && edef->parms.suppressShadowInLightID == ldef->parms.lightId ) {
+				return;
+			}
+		}
+	}
+
+	// some big outdoor meshes are flagged to not create any dynamic interactions
+	// when the level designer knows that nearby moving lights shouldn't actually hit them
+	if ( edef->parms.noDynamicInteractions && edef->world->generateAllInteractionsCalled ) {
+		return;
+	}
+
+	// if any of the edef's interaction match this light, we don't
+	// need to consider it.
+	if ( r_useInteractionTable.GetBool() && this->interactionTable ) {
+		// allocating these tables may take several megs on big maps, but it saves 3% to 5% of
+		// the CPU time.  The table is updated at interaction::AllocAndLink() and interaction::UnlinkAndFree()
+		int index = ldef->index * this->interactionTableWidth + edef->index;
+		inter = this->interactionTable[ index ];
+		if ( inter ) {
+			// if this entity wasn't in view already, the scissor rect will be empty,
+			// so it will only be used for shadow casting
+			if ( !inter->IsEmpty() ) {
+				R_SetEntityDefViewEntity( edef );
+			}
+			return;
+		}
+	} else {
+		// scan the doubly linked lists, which may have several dozen entries
+
+		// we could check either model refs or light refs for matches, but it is
+		// assumed that there will be less lights in an area than models
+		// so the entity chains should be somewhat shorter (they tend to be fairly close).
+		// Code Modification - Area Reference Guard: same guard for the entity's interaction chain
+		int chainCount = 0;
+		for ( inter = edef->firstInteraction; inter != NULL; inter = inter->entityNext ) {
+			if ( inter->lightDef == ldef ) {
+				break;
+			}
+			if ( ++chainCount > lightDefs.Num() + 1 ) {
+				static int chainWarnings = 0;
+				if ( chainWarnings++ < 10 ) common->Warning( "CreateLightDefInteractions: the interaction chain of entity %d '%s' loops",
+					edef->index, edef->parms.hModel ? edef->parms.hModel->Name() : "" );
+				inter = NULL;
+				break;
+			}
+		}
+		if ( chainCount > lightDefs.Num() + 1 ) {
+			return;	// don't link a new interaction into a broken chain
+		}
+		// End of Code Modification - Area Reference Guard
+
+		// if we already have an interaction, we don't need to do anything
+		if ( inter != NULL ) {
+			// if this entity wasn't in view already, the scissor rect will be empty,
+			// so it will only be used for shadow casting
+			if ( !inter->IsEmpty() ) {
+				R_SetEntityDefViewEntity( edef );
+			}
+			return;
+		}
+	}
+
+	// do a check of the entity reference bounds against the light frustum,
+	// trying to avoid creating a viewEntity if it hasn't been already
+	float	modelMatrix[16];
+	float	*m;
+
+	if ( edef->viewCount == tr.viewCount ) {
+		m = edef->viewEntity->modelMatrix;
+	} else {
+		R_AxisToModelMatrix( edef->parms.axis, edef->parms.origin, modelMatrix );
+		m = modelMatrix;
+	}
+	const bool culled = R_CullLocalBox( edef->referenceBounds, m, 6, ldef->frustum );
+
+	// Code Modification - Single Area Interactions: Studio's render world is one area with every entity and
+	// light of a map and no interaction table, so the empty interactions kept for culled pairs made each
+	// entity's chain as long as the light count: the chain scans above cost lights x entities x lights per
+	// frame and the editor's first frame on delta1 never finished. Without a table, culled pairs get no
+	// interaction and are culled again next time; maps loaded by the game (areas, table) are unchanged.
+	if ( culled && !this->interactionTable ) {
+		return;
+	}
+	// End of Code Modification - Single Area Interactions
+
+	// Code Modification - Moving Lights: a move throws away everything the light had. The crane of Mars City
+	// Underground carries eight lamps past 900 entities, and 98 of 100 pairs made here for them in each frame were
+	// only a note that the two don't touch. Such a note pays off when both stay where they are.
+	if ( culled && ( R_ChangedJustNow( ldef->lastMovedFrameNum ) || R_ChangedJustNow( edef->lastModifiedFrameNum ) ) ) {
+		return;
+	}
+	// End of Code Modification - Moving Lights
+
+	//
+	// create a new interaction, but don't do any work other than bbox to frustum culling
+	//
+	inter = idInteraction::AllocAndLink( edef, ldef );
+
+	if ( culled ) {
+		inter->MakeEmpty();
+		return;
+	}
+
+	// we will do a more precise per-surface check when we are checking the entity
+
+	// if this entity wasn't in view already, the scissor rect will be empty,
+	// so it will only be used for shadow casting
+	R_SetEntityDefViewEntity( edef );
+}
+// End of Code Modification - View Jobs
 
 //===============================================================================================================
 
@@ -863,6 +918,85 @@ idScreenRect	R_CalcLightScissorRectangle( viewLight_t *vLight ) {
 	return r;
 }
 
+// Code Modification - View Jobs
+static idCVar r_jobsView( "r_jobsView", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"with com_jobs 1: find out on several threads what is in view and what each light touches, 0 = all on the main thread" );
+
+/*
+=================
+R_ViewJobs
+=================
+*/
+static bool R_ViewJobs( void ) {
+	// the debug tools draw while they look
+	return r_jobsView.GetBool() && jobSystem->IsMultithreaded() && r_useInteractionScissors.GetInteger() >= 0
+		&& !r_showInteractionScissors.GetInteger() && !r_showInteractionFrustums.GetInteger();
+}
+
+typedef struct {
+	const idRenderWorldLocal *		world;
+	idRenderLightLocal *			light;
+	idList<idRenderEntityLocal *>	entities;
+	idList<idRenderEntityLocal *>	touched;
+	bool							intact;
+} lightWork_t;
+
+/*
+=================
+R_CollectLightEntitiesJob
+=================
+*/
+static void R_CollectLightEntitiesJob( void *data, int begin, int end ) {
+	lightWork_t **work = (lightWork_t **)data;
+	for ( int i = begin; i < end; i++ ) {
+		work[i]->intact = work[i]->world->CollectLightEntities( work[i]->light, work[i]->entities, work[i]->touched );
+	}
+}
+
+/*
+=================
+R_CreateViewInteractions
+
+create interactions with all entities the lights may touch, and add viewEntities
+that may cast shadows, even if they aren't directly visible.  Any real work
+will be deferred until we walk through the viewEntities
+=================
+*/
+static void R_CreateViewInteractions( void ) {
+	idRenderWorldLocal *world = tr.viewDef->renderWorld;
+	if ( !R_ViewJobs() ) {
+		for ( viewLight_t *vLight = tr.viewDef->viewLights; vLight; vLight = vLight->next ) {
+			world->CreateLightDefInteractions( vLight->lightDef );
+		}
+		return;
+	}
+
+	static idList<lightWork_t *> work( 256 );	// kept, so that the lists don't grow again in every frame
+	int numLights = 0;
+	for ( viewLight_t *vLight = tr.viewDef->viewLights; vLight; vLight = vLight->next ) {
+		if ( numLights == work.Num() ) {
+			work.Append( new lightWork_t );
+			work[numLights]->entities.SetGranularity( 256 );
+			work[numLights]->touched.SetGranularity( 256 );
+		}
+		work[numLights]->world = world;
+		work[numLights]->light = vLight->lightDef;
+		work[numLights]->entities.SetNum( 0, false );
+		work[numLights]->touched.SetNum( 0, false );
+		numLights++;
+	}
+	jobSystem->ParallelFor( "view lights", R_CollectLightEntitiesJob, work.Ptr(), numLights, 4 );
+
+	// one after the other: an entity that one light brings into the view is there for the lights after it
+	for ( int i = 0; i < numLights; i++ ) {
+		if ( !work[i]->intact ) {
+			common->Warning( "R_CreateViewInteractions: the entity list of an area loops (light %d), skipping the rest of it", work[i]->light->index );
+		}
+		world->CreateLightEntityInteractions( work[i]->light, work[i]->entities, work[i]->touched );
+	}
+}
+// End of Code Modification - View Jobs
+
 /*
 =================
 R_AddLightSurfaces
@@ -988,7 +1122,7 @@ void R_AddLightSurfaces( void ) {
 		// create interactions with all entities the light may touch, and add viewEntities
 		// that may cast shadows, even if they aren't directly visible.  Any real work
 		// will be deferred until we walk through the viewEntities
-		tr.viewDef->renderWorld->CreateLightDefInteractions( light );
+		// Code Modification - View Jobs: after this loop, on several threads (was CreateLightDefInteractions)
 		tr.pc.c_viewLights++;
 
 		// fog lights will need to draw the light frustum triangles, so make sure they
@@ -1008,6 +1142,8 @@ void R_AddLightSurfaces( void ) {
 		// world are no longer drawn; shadows are ray traced against the original surfaces.
 		// End of Code Modification - Vulkan Renderer
 	}
+
+	R_CreateViewInteractions();	// Code Modification - View Jobs
 }
 
 //===============================================================================================================
@@ -1331,8 +1467,6 @@ static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferS
 }
 
 // Code Modification - Parallel Monsters
-static idScreenRect R_CalcEntityScissorRectangle( viewEntity_t *vEntity );
-
 idCVar r_jobsMonsters( "r_jobsMonsters", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"with com_jobs 1: skin all animated models of a view in one parallel batch before the surfaces are added, "
 	"0 = one model after the other" );
@@ -1370,13 +1504,6 @@ static void R_PrepareAnimatedModels( void ) {
 		if ( !def->parms.joints || !def->parms.hModel || def->parms.timeGroup || def->parms.xrayIndex
 			|| def->parms.hModel->IsDynamicModel() != DM_CACHED || vEntity->scissorRect.IsEmpty() ) {
 			continue;
-		}
-		if ( r_useEntityScissors.GetBool() ) {
-			idScreenRect rect = vEntity->scissorRect;
-			rect.Intersect( R_CalcEntityScissorRectangle( vEntity ) );
-			if ( rect.IsEmpty() ) {
-				continue;
-			}
 		}
 		game->SelectTimeGroup( def->parms.timeGroup );
 		R_BuildDynamicModel( def, true );
@@ -1732,6 +1859,212 @@ private:
 };
 // End of Code Modification - Slow Frame Log
 
+// Code Modification - View Jobs
+/*
+===================
+R_ActiveEntities
+
+The entities of the view whose lights are still to be added, in the order of the view
+===================
+*/
+static idList<viewEntity_t *> &R_ActiveEntities( void ) {
+	static idList<viewEntity_t *> entities( 1024 );
+	return entities;
+}
+
+/*
+===================
+R_ScissorViewEntitiesJob
+===================
+*/
+static void R_ScissorViewEntitiesJob( void *data, int begin, int end ) {
+	viewEntity_t **entities = (viewEntity_t **)data;
+	for ( int i = begin; i < end; i++ ) {
+		// intersect the screen area covered by the entity with the portal crossing scissor rectangle
+		if ( !entities[i]->scissorRect.IsEmpty() ) {
+			entities[i]->scissorRect.Intersect( R_CalcEntityScissorRectangle( entities[i] ) );
+		}
+	}
+}
+
+/*
+===================
+R_ScissorViewEntities
+===================
+*/
+static void R_ScissorViewEntities( bool jobs ) {
+	if ( !r_useEntityScissors.GetBool() ) {
+		return;
+	}
+	static idList<viewEntity_t *> entities( 1024 );
+	entities.SetNum( 0, false );
+	for ( viewEntity_t *vEntity = tr.viewDef->viewEntitys; vEntity; vEntity = vEntity->next ) {
+		entities.Append( vEntity );
+	}
+	if ( jobs ) {
+		jobSystem->ParallelFor( "view scissors", R_ScissorViewEntitiesJob, entities.Ptr(), entities.Num(), 32 );
+	} else {
+		R_ScissorViewEntitiesJob( entities.Ptr(), 0, entities.Num() );
+	}
+}
+
+/*
+===================
+R_CollectEntityLights
+
+What the lights of the view do to one entity. Those that only the main thread can work out are noted.
+===================
+*/
+static void R_CollectEntityLights( const viewEntity_t *vEntity, activeSurfs_t &active, bool onWorker ) {
+	idInteraction *inter, *next;
+
+	if ( tr.viewDef->isXraySubview && vEntity->entityDef->parms.xrayIndex != 2 ) {
+		return;
+	}
+	memset( active.casterListed.Ptr(), 0, active.casterListed.Num() );
+
+	// all empty interactions are at the end of the list so once the
+	// first is encountered all the remaining interactions are empty
+	for ( inter = vEntity->entityDef->firstInteraction; inter != NULL && !inter->IsEmpty(); inter = next ) {
+		next = inter->entityNext;
+
+		// skip any lights that aren't currently visible
+		// this is run after any lights that are turned off have already
+		// been removed from the viewLights list, and had their viewCount cleared
+		if ( inter->lightDef->viewCount != tr.viewCount ) {
+			continue;
+		}
+		if ( !inter->AddActiveInteraction( active, onWorker ) ) {
+			activeLight_t later;
+			memset( &later, 0, sizeof( later ) );
+			later.inter = inter;
+			later.onMainThread = true;
+			active.lights.Append( later );
+		}
+	}
+}
+
+/*
+===================
+R_LinkActiveSurfs
+
+Puts what R_CollectEntityLights() found into the lists of the view and its lights
+===================
+*/
+static void R_LinkActiveSurfs( const activeSurfs_t &active, int firstLight, int numLights ) {
+	for ( int i = firstLight; i < firstLight + numLights; i++ ) {
+		const activeLight_t &light = active.lights[i];
+		viewLight_t *vLight = light.inter->lightDef->viewLight;
+		const viewEntity_t *vEntity = light.inter->entityDef->viewEntity;
+		vLight->hasCasters |= light.casts;
+		if ( !light.lit.IsEmpty() ) {
+			vLight->litRect.Union( light.lit );
+		}
+		for ( int j = 0; j < light.numSurfs; j++ ) {
+			const activeSurf_t &surf = active.surfs[light.firstSurf + j];
+			// touch the ambient surface so it won't get purged
+			vertexCache.Touch( surf.tri->ambientCache );
+			const idMaterial *shader = surf.shader;
+			R_GlobalShaderOverride( &shader );
+			const drawSurf_t **link =
+				surf.list == ACTIVE_CASTER ? &tr.viewDef->shadowCasters :
+				surf.list == ACTIVE_LOCAL ? &vLight->localInteractions :
+				surf.list == ACTIVE_TRANSLUCENT ? &vLight->translucentInteractions : &vLight->globalInteractions;
+			R_LinkLightSurf( link, surf.tri, vEntity, shader, surf.scissor );
+		}
+	}
+}
+
+// entities of a job: few enough that the level's walls, which touch every light, don't keep others waiting
+static const int ENTITIES_PER_JOB = 8;
+
+typedef struct {
+	activeSurfs_t	surfs;
+	int				firstLight[ENTITIES_PER_JOB + 1];	// of each entity, in surfs.lights
+} entityWork_t;
+
+/*
+===================
+R_CollectEntityLightsJob
+===================
+*/
+static void R_CollectEntityLightsJob( void *data, int begin, int end ) {
+	entityWork_t **work = (entityWork_t **)data;
+	const idList<viewEntity_t *> &entities = R_ActiveEntities();
+	for ( int i = begin; i < end; i++ ) {
+		activeSurfs_t &surfs = work[i]->surfs;
+		surfs.surfs.SetNum( 0, false );
+		surfs.lights.SetNum( 0, false );
+		for ( int j = 0; j < ENTITIES_PER_JOB; j++ ) {
+			work[i]->firstLight[j] = surfs.lights.Num();
+			if ( i * ENTITIES_PER_JOB + j < entities.Num() ) {
+				R_CollectEntityLights( entities[i * ENTITIES_PER_JOB + j], surfs, true );
+			}
+		}
+		work[i]->firstLight[ENTITIES_PER_JOB] = surfs.lights.Num();
+	}
+}
+
+/*
+===================
+R_AddActiveInteractions
+
+For all the entity / light interactions of the entities, add them to the view
+===================
+*/
+static void R_AddActiveInteractions( bool jobs ) {
+	const idList<viewEntity_t *> &entities = R_ActiveEntities();
+	static idList<entityWork_t *> work( 64 );	// kept, so that the lists don't grow again in every frame
+	static activeSurfs_t here;
+	if ( jobs ) {
+		const int numJobs = ( entities.Num() + ENTITIES_PER_JOB - 1 ) / ENTITIES_PER_JOB;
+		while ( work.Num() < numJobs ) {
+			work.Append( new entityWork_t );
+		}
+		jobSystem->ParallelFor( "view interactions", R_CollectEntityLightsJob, work.Ptr(), numJobs, 1 );
+	}
+
+	const float oldFloatTime = tr.viewDef->floatTime;
+	const int oldTime = tr.viewDef->renderView.time;
+	for ( int i = 0; i < entities.Num(); i++ ) {
+		const viewEntity_t *vEntity = entities[i];
+		const idRenderModel *model = vEntity->entityDef->parms.hModel;
+		idCrashNote crashNote( CRASH_NOTE_MODEL, model ? model->Name() : NULL );	// Code Modification - Crash Reports
+		const idModelStopwatch modelWatch( model );	// Code Modification - Slow Frame Log
+		const int timeGroup = vEntity->entityDef->parms.timeGroup;
+		game->SelectTimeGroup( timeGroup );
+		if ( timeGroup ) {
+			tr.viewDef->floatTime = game->GetTimeGroupTime( timeGroup ) * 0.001;
+			tr.viewDef->renderView.time = game->GetTimeGroupTime( timeGroup );
+		}
+
+		here.surfs.SetNum( 0, false );
+		here.lights.SetNum( 0, false );
+		if ( !jobs ) {
+			R_CollectEntityLights( vEntity, here, false );
+			R_LinkActiveSurfs( here, 0, here.lights.Num() );
+		} else {
+			const entityWork_t &found = *work[i / ENTITIES_PER_JOB];
+			memset( here.casterListed.Ptr(), 0, here.casterListed.Num() );
+			for ( int j = found.firstLight[i % ENTITIES_PER_JOB]; j < found.firstLight[i % ENTITIES_PER_JOB + 1]; j++ ) {
+				if ( !found.surfs.lights[j].onMainThread ) {
+					R_LinkActiveSurfs( found.surfs, j, 1 );
+					continue;
+				}
+				const int first = here.lights.Num();
+				found.surfs.lights[j].inter->AddActiveInteraction( here, false );
+				R_LinkActiveSurfs( here, first, here.lights.Num() - first );
+			}
+		}
+
+		if ( timeGroup ) {
+			tr.viewDef->floatTime = oldFloatTime;
+			tr.viewDef->renderView.time = oldTime;
+		}
+	}
+}
+// End of Code Modification - View Jobs
+
 /*
 ===================
 R_AddModelSurfaces
@@ -1745,7 +2078,6 @@ two or more lights.
 */
 void R_AddModelSurfaces( void ) {
 	viewEntity_t		*vEntity;
-	idInteraction		*inter, *next;
 	idRenderModel		*model;
 
 	// clear the ambient surface list
@@ -1753,6 +2085,13 @@ void R_AddModelSurfaces( void ) {
 	tr.viewDef->maxDrawSurfs = 0;	// will be set to INITIAL_DRAWSURFS on R_AddDrawSurf
 
 	idViewStepWatch watch( !tr.viewDef->isSubview );	// Code Modification - Slow Frame Log
+
+	// Code Modification - View Jobs
+	tr.viewDef->shadowCasters = NULL;
+	R_ActiveEntities().SetNum( 0, false );
+	const bool jobs = R_ViewJobs();
+	R_ScissorViewEntities( jobs );
+	// End of Code Modification - View Jobs
 
 	R_PrepareAnimatedModels();	// Code Modification - Parallel Monsters
 
@@ -1767,15 +2106,9 @@ void R_AddModelSurfaces( void ) {
 		// End of Code Modification - Crash Reports
 		const idModelStopwatch modelWatch( entityModel );	// Code Modification - Slow Frame Log
 
-		if ( r_useEntityScissors.GetBool() ) {
-			// calculate the screen area covered by the entity
-			idScreenRect scissorRect = R_CalcEntityScissorRectangle( vEntity );
-			// intersect with the portal crossing scissor rectangle
-			vEntity->scissorRect.Intersect( scissorRect );
-
-			if ( r_showEntityScissors.GetBool() ) {
-				R_ShowColoredScreenRect( vEntity->scissorRect, vEntity->entityDef->index );
-			}
+		// Code Modification - View Jobs: the scissor is worked out already
+		if ( r_useEntityScissors.GetBool() && r_showEntityScissors.GetBool() ) {
+			R_ShowColoredScreenRect( vEntity->scissorRect, vEntity->entityDef->index );
 		}
 
 		float oldFloatTime = 0.0f;
@@ -1824,40 +2157,16 @@ void R_AddModelSurfaces( void ) {
 				continue;
 			}
 
+			vEntity->entityDef->preparedViewCount = tr.viewCount;	// Code Modification - View Jobs: the lights take this snapshot
+
 			R_AddAmbientDrawsurfs( vEntity );
 			tr.pc.c_visibleViewEntities++;
 		} else {
 			tr.pc.c_shadowViewEntities++;
 		}
 
-		//
-		// for all the entity / light interactions on this entity, add them to the view
-		//
-		if ( tr.viewDef->isXraySubview ) {
-			if ( vEntity->entityDef->parms.xrayIndex == 2 ) {
-				for ( inter = vEntity->entityDef->firstInteraction; inter != NULL && !inter->IsEmpty(); inter = next ) {
-					next = inter->entityNext;
-					if ( inter->lightDef->viewCount != tr.viewCount ) {
-						continue;
-					}
-					inter->AddActiveInteraction();
-				}
-			}
-		} else {
-			// all empty interactions are at the end of the list so once the
-			// first is encountered all the remaining interactions are empty
-			for ( inter = vEntity->entityDef->firstInteraction; inter != NULL && !inter->IsEmpty(); inter = next ) {
-				next = inter->entityNext;
-
-				// skip any lights that aren't currently visible
-				// this is run after any lights that are turned off have already
-				// been removed from the viewLights list, and had their viewCount cleared
-				if ( inter->lightDef->viewCount != tr.viewCount ) {
-					continue;
-				}
-				inter->AddActiveInteraction();
-			}
-		}
+		// all the entity / light interactions on this entity are added to the view below
+		R_ActiveEntities().Append( vEntity );	// Code Modification - View Jobs
 
 		if ( vEntity->entityDef->parms.timeGroup ) {
 			tr.viewDef->floatTime = oldFloatTime;
@@ -1865,6 +2174,7 @@ void R_AddModelSurfaces( void ) {
 		}
 
 	}
+	R_AddActiveInteractions( jobs );	// Code Modification - View Jobs
 	watch.Step( VIEWSTEP_MODELS );	// Code Modification - Slow Frame Log
 }
 
@@ -1886,14 +2196,6 @@ void R_ShrinkViewLightScissors( void ) {
 			continue;
 		}
 
-		idScreenRect	surfRect;
-		surfRect.Clear();
-		const drawSurf_t *lists[3] = { vLight->globalInteractions, vLight->localInteractions, vLight->translucentInteractions };
-		for ( int i = 0 ; i < 3 ; i++ ) {
-			for ( const drawSurf_t *surf = lists[i] ; surf ; surf = surf->nextOnLight ) {
-				surfRect.Union( surf->scissorRect );
-			}
-		}
-		vLight->scissorRect.Intersect( surfRect );
+		vLight->scissorRect.Intersect( vLight->litRect );	// Code Modification - View Jobs
 	}
 }

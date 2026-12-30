@@ -1119,6 +1119,8 @@ VK_Scene_StaticSurface
 	The depth, glow, fog and decal draws of the frame list copied the vertexes
 	and indexes of every surface to the graphics card in every frame, walls and props included. A surface that is in the
 	static pools is drawn from there instead: the same vertexes and the same index list, so the depths stay equal.
+	A light's list of the triangles it reaches (fog, blend lights) is another list for the same vertexes: indexRange.count is 0
+	then, and the caller copies only its indexes.
 ====================
 */
 bool VK_Scene_StaticSurface( const drawSurf_t *surf, const void *indexes, vkRange_t &vertexes, vkRange_t &indexRange ) {
@@ -1129,11 +1131,17 @@ bool VK_Scene_StaticSurface( const drawSurf_t *surf, const void *indexes, vkRang
 		return false;
 	}
 	const int slot = VK_SlotOfBlock( block->vkSceneGeometry );
-	if ( slot < 0 || !vks.slots[slot].inUse || vks.slots[slot].indexSource != indexes || vks.slots[slot].numIndexes != tri->numIndexes ) {
+	if ( slot < 0 || !vks.slots[slot].inUse ) {
 		return false;
 	}
 	vertexes = vks.slots[slot].vertexes;
 	indexRange = vks.slots[slot].indexes;
+	if ( vks.slots[slot].indexSource != indexes || vks.slots[slot].numIndexes != tri->numIndexes ) {
+		if ( tri->ambientSurface == NULL || vks.slots[slot].indexSource != tri->ambientSurface->indexes ) {
+			return false;
+		}
+		indexRange.count = 0;
+	}
 	return true;
 }
 
@@ -3089,7 +3097,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	}
 
 	// shadow casters for the ray tracing world. Every surface
-	// in a view light's caster list (the front end applies Doom 3's rules: noShadow, suppressShadowInViewID,
+	// in the view's caster list (the front end applies Doom 3's rules: noShadow, suppressShadowInViewID,
 	// weapons, material flags) is marked; casters outside the view become ray tracing only instances.
 	{
 		idVkViewMap &drawn = vks.drawn;	// was a std::unordered_map
@@ -3097,57 +3105,52 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		for ( size_t i = 0; i < vks.instances.size(); i++ ) {
 			drawn.Get( ( (uint64_t)vks.instances[i].geometry << 40 ) ^ (uint64_t)(uintptr_t)vks.instanceSpaces[i] ) = (int)i;
 		}
-		for ( const viewLight_t *vLight = view->viewLights; vLight; vLight = vLight->next ) {
-			const drawSurf_t *lists[2] = { vLight->shadowMapCasters, vLight->shadowMapLocalCasters };
-			for ( int l = 0; l < 2; l++ ) {
-				for ( const drawSurf_t *surf = lists[l]; surf; surf = surf->nextOnLight ) {
-					if ( !surf->material || !surf->space ) {
-						continue;
-					}
-					// a wall is in the list of every light around it
-					uint64_t caster = (uint64_t)(uintptr_t)surf->geo * 0x9E3779B97F4A7C15ull;
-					caster = ( caster ^ ( caster >> 29 ) ^ (uint64_t)(uintptr_t)surf->space ) * 0xC2B2AE3D27D4EB4Full;
-					caster = ( caster ^ ( caster >> 31 ) ^ (uint64_t)(uintptr_t)surf->material ) * 0x9E3779B97F4A7C15ull;
-					if ( keep && vks.casters.Get( caster ) >= 0 ) {
-						continue;
-					}
-					const int geometry = VK_SceneGeometry( surf );
-					if ( geometry < 0 ) {
-						continue;
-					}
-					uint64_t key = ( (uint64_t)geometry << 40 ) ^ (uint64_t)(uintptr_t)surf->space;
-					int &known = drawn.Get( key );
-					if ( keep && vks.geometrySlots[geometry] >= 0 ) {
-						vks.casters.Get( caster ) = known >= 0 ? known : (int)vks.instances.size();
-					}
-					if ( known >= 0 ) {
-						vks.instances[known].flags |= VK_INSTANCE_CASTS_SHADOWS;
-						continue;
-					}
-					vkGpuInstance_t inst = VK_RayOnlyInstance( surf, geometry, VK_INSTANCE_CASTS_SHADOWS );
-					// rays must not take the copy that faces away
-					if ( surf->material->ShouldCreateBackSides() ) {
-						inst.flags |= VK_INSTANCE_BACK_TWIN;
-					}
-					inst.flags |= VK_DecalFlags( surf );
-					vkGpuSurface_t surface;
-					// textures for the mirror image in glass
-					if ( surf->space->notMirrored ) {
-						inst.flags |= VK_INSTANCE_NOT_MIRRORED;
-					}
-					if ( view->glassReflections || view->giSurroundings ) {	// + giSurroundings
-						VK_BuildSurface( surf, surface );
-						surface.flags |= VK_SURFACE_RT_ONLY;
-					} else {
-						memset( &surface, 0, sizeof( surface ) );
-					}
-					known = (int)vks.instances.size();
-					vks.instances.push_back( inst );
-					vks.instanceSpaces.push_back( surf->space );
-					vks.surfaces.push_back( surface );
-					vks.stats.numShadowOnly++;
-				}
+		for ( const drawSurf_t *surf = view->shadowCasters; surf; surf = surf->nextOnLight ) {
+			if ( !surf->material || !surf->space ) {
+				continue;
 			}
+			// lights whose work was split up can list a surface twice
+			uint64_t caster = (uint64_t)(uintptr_t)surf->geo * 0x9E3779B97F4A7C15ull;
+			caster = ( caster ^ ( caster >> 29 ) ^ (uint64_t)(uintptr_t)surf->space ) * 0xC2B2AE3D27D4EB4Full;
+			caster = ( caster ^ ( caster >> 31 ) ^ (uint64_t)(uintptr_t)surf->material ) * 0x9E3779B97F4A7C15ull;
+			if ( keep && vks.casters.Get( caster ) >= 0 ) {
+				continue;
+			}
+			const int geometry = VK_SceneGeometry( surf );
+			if ( geometry < 0 ) {
+				continue;
+			}
+			uint64_t key = ( (uint64_t)geometry << 40 ) ^ (uint64_t)(uintptr_t)surf->space;
+			int &known = drawn.Get( key );
+			if ( keep && vks.geometrySlots[geometry] >= 0 ) {
+				vks.casters.Get( caster ) = known >= 0 ? known : (int)vks.instances.size();
+			}
+			if ( known >= 0 ) {
+				vks.instances[known].flags |= VK_INSTANCE_CASTS_SHADOWS;
+				continue;
+			}
+			vkGpuInstance_t inst = VK_RayOnlyInstance( surf, geometry, VK_INSTANCE_CASTS_SHADOWS );
+			// rays must not take the copy that faces away
+			if ( surf->material->ShouldCreateBackSides() ) {
+				inst.flags |= VK_INSTANCE_BACK_TWIN;
+			}
+			inst.flags |= VK_DecalFlags( surf );
+			vkGpuSurface_t surface;
+			// textures for the mirror image in glass
+			if ( surf->space->notMirrored ) {
+				inst.flags |= VK_INSTANCE_NOT_MIRRORED;
+			}
+			if ( view->glassReflections || view->giSurroundings ) {	// + giSurroundings
+				VK_BuildSurface( surf, surface );
+				surface.flags |= VK_SURFACE_RT_ONLY;
+			} else {
+				memset( &surface, 0, sizeof( surface ) );
+			}
+			known = (int)vks.instances.size();
+			vks.instances.push_back( inst );
+			vks.instanceSpaces.push_back( surf->space );
+			vks.surfaces.push_back( surface );
+			vks.stats.numShadowOnly++;
 		}
 
 		// what else a window on screen mirrors (GlassReflections.cpp). In the ray

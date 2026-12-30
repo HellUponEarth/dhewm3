@@ -873,8 +873,8 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 		if ( lightShader->IsAmbientLight() ) {
 			base.flags |= VK_LIGHT_AMBIENT | VK_LIGHT_NO_SHADOWS | VK_LIGHT_NO_SPECULAR;
 		}
-		// the front end leaves the caster lists empty when nothing may shadow (noshadows lights, r_shadows 0)
-		if ( mirrored ? vLight->castsNoShadows : ( !vLight->shadowMapCasters && !vLight->shadowMapLocalCasters ) ) {
+		// the front end finds no casters when nothing may shadow (noshadows lights, r_shadows 0)
+		if ( mirrored ? vLight->castsNoShadows : !vLight->hasCasters ) {
 			base.flags |= VK_LIGHT_NO_SHADOWS;
 		} else if ( vLight->fillShadows ) {
 			base.flags |= VK_LIGHT_NO_SHADOWS | VK_LIGHT_FILL_SHADOWS;
