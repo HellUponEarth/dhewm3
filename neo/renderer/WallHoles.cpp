@@ -93,6 +93,7 @@ public:
 	bool						through;
 	bool						torn;
 	int							sides;				// corners of each outline
+	float						inner[HOLE_RINGS];	// a circle that lies inside of the outline
 	float						frontSize;			// around the outlines of the front half, the back can be much wider
 	idVec3						ring[HOLE_RINGS][HOLE_SIDES];	// x, y across, z along dir
 
@@ -195,7 +196,7 @@ void idHoleShape::Init( const wallHole_t &hole ) {
 	dir.NormalVectors( left, down );
 	depth = Max( hole.depth, 0.5f );
 	through = hole.backRadius > 0.0f;
-	torn = hole.torn && through;
+	torn = hole.torn;
 	reach = 0.0f;
 	sides = hole.radius < HOLE_SMALL ? 20 : HOLE_SIDES;
 	for ( int i = 0; i < COARSE_X * COARSE_Y; i++ ) {
@@ -213,7 +214,10 @@ void idHoleShape::Init( const wallHole_t &hole ) {
 		float radius;
 		if ( torn ) {
 			// two sheets with a hollow between them
-			radius = Mix( hole.radius, hole.backRadius, f ) * ( 1.0f + 0.7f * idMath::Sqrt( Max( 0.0f, 1.0f - Square( 2.0f * f - 1.0f ) ) ) );
+			radius = Mix( hole.radius, through ? hole.backRadius : hole.radius, f ) * ( 1.0f + 0.7f * idMath::Sqrt( Max( 0.0f, 1.0f - Square( 2.0f * f - 1.0f ) ) ) );
+			if ( !through && k == HOLE_RINGS - 1 ) {
+				radius = 0.0f;		// what lies behind the sheet, one point like the bottom of a crater
+			}
 		} else if ( through ) {
 			// narrow a third of the way in, and wide where the bullet came out
 			const float throat = 0.6f * hole.radius;
@@ -234,6 +238,14 @@ void idHoleShape::Init( const wallHole_t &hole ) {
 			if ( k <= HOLE_RINGS / 2 ) {
 				frontSize = Max( frontSize, r );
 			}
+		}
+		inner[k] = idMath::INFINITY;
+		for ( int i = 0; i < sides; i++ ) {
+			// where a side comes closest, or closer than that
+			const idVec3 &a = ring[k][i];
+			const idVec3 &b = ring[k][( i + 1 ) % sides];
+			const float length = idVec2( b.x - a.x, b.y - a.y ).Length();
+			inner[k] = Min( inner[k], length > 1e-4f ? idMath::Fabs( a.x * b.y - a.y * b.x ) / length : 0.0f );
 		}
 	}
 	size += 0.5f;
@@ -374,6 +386,15 @@ bool idHoleShape::Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) co
 	const float at = idMath::ClampFloat( 0.0f, 1.0f, middle.z / inside.size() / depth ) * ( HOLE_RINGS - 1 );
 	// a wall is flat, its edge must meet the first or last outline of the lining exactly
 	const int k = through && at > ( HOLE_RINGS - 1 ) * 0.5f ? HOLE_RINGS - 1 : at < 1.5f ? 0 : idMath::Ftoi( at );
+	// what an earlier shot cut small often lies in the hole as a whole
+	bool gone = true;
+	for ( size_t i = 0; i < inside.size() && gone; i++ ) {
+		const idVec3 p = ToLocal( inside[i].xyz );
+		gone = Square( p.x ) + Square( p.y ) < Square( inner[k] );
+	}
+	if ( gone ) {
+		return true;
+	}
 	std::vector<holePoly_t> todo( 1, inside ), next;
 	for ( int i = 0; i < sides && !todo.empty(); i++ ) {
 		const idVec3 &a = ring[k][i];
@@ -440,6 +461,18 @@ The edge of the inside goes where the wall is really drawn, which on a modelled 
 ================
 */
 void idHoleShape::SnapRims( const std::vector<holeSurface_t> &surfaces ) {
+	// most triangles are nowhere near the corner in question
+	std::vector<std::vector<idBounds> > across( surfaces.size() );
+	for ( size_t g = 0; g < surfaces.size(); g++ ) {
+		across[g].resize( surfaces[g].polys.size() );
+		for ( size_t j = 0; j < surfaces[g].polys.size(); j++ ) {
+			across[g][j].Clear();
+			for ( int i = 0; i < 3; i++ ) {
+				across[g][j].AddPoint( ToLocal( surfaces[g].polys[j][i].xyz ) );
+			}
+			across[g][j].ExpandSelf( HOLE_WELD );
+		}
+	}
 	for ( int side = 0; side < ( through ? 2 : 1 ); side++ ) {
 		const int k = side ? HOLE_RINGS - 1 : 0;
 		for ( int i = 0; i < sides; i++ ) {
@@ -450,6 +483,10 @@ void idHoleShape::SnapRims( const std::vector<holeSurface_t> &surfaces ) {
 					continue;
 				}
 				for ( size_t j = 0; j < surfaces[g].polys.size(); j++ ) {
+					const idBounds &box = across[g][j];
+					if ( ring[k][i].x < box[0].x || ring[k][i].x > box[1].x || ring[k][i].y < box[0].y || ring[k][i].y > box[1].y ) {
+						continue;
+					}
 					const holePoly_t &p = surfaces[g].polys[j];
 					const idVec3 n = ( p[1].xyz - p[0].xyz ).Cross( p[2].xyz - p[0].xyz );
 					const float d = n * dir;
@@ -515,7 +552,7 @@ srfTriangles_t *idHoleShape::Lining( int firstRing, int lastRing ) const {
 	if ( torn && firstRing == 0 ) {
 		AddFlaps( tri, 0 );
 	}
-	if ( torn && lastRing == HOLE_RINGS - 1 ) {
+	if ( torn && through && lastRing == HOLE_RINGS - 1 ) {
 		AddFlaps( tri, HOLE_RINGS - 1 );
 	}
 	return tri;
@@ -912,6 +949,19 @@ bool AddEdgePoints( holePoly_t &poly, const idHolePoints &all ) {
 	return true;
 }
 
+// A corner on a straight line gives an empty triangle, unless the triangles go round a point in the middle
+bool NeedsFan( const holePoly_t &poly ) {
+	const int num = (int)poly.size();
+	for ( int i = 0; i < num && num > 3; i++ ) {
+		const idVec3 a = poly[( i + 1 ) % num].xyz - poly[i].xyz;
+		const idVec3 b = poly[( i + 2 ) % num].xyz - poly[( i + 1 ) % num].xyz;
+		if ( a.Cross( b ).LengthSqr() < 1e-4f * a.LengthSqr() * b.LengthSqr() ) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /*
 ================
 CopyTris
@@ -921,7 +971,8 @@ right, so it is copied: a hole costs the same in a large room as in a small one,
 surface that loses everything keeps one empty triangle, because the numbers of the other surfaces must stay.
 ================
 */
-srfTriangles_t *CopyTris( const srfTriangles_t *from, const std::vector<bool> &gone, const std::vector<holePoly_t> &pieces, const std::vector<int> &pieceTris ) {
+srfTriangles_t *CopyTris( const srfTriangles_t *from, const std::vector<bool> &gone, const std::vector<holePoly_t> &pieces, const std::vector<int> &pieceTris,
+		const std::vector<bool> &fans ) {
 	const int numTris = from->numIndexes / 3;
 	int numVerts = from->numVerts, numIndexes = 3;
 	for ( size_t i = 0; i < pieces.size(); i++ ) {
@@ -951,10 +1002,9 @@ srfTriangles_t *CopyTris( const srfTriangles_t *from, const std::vector<bool> &g
 		}
 	}
 	for ( size_t i = 0; i < pieces.size(); i++ ) {
-		// round a point in the middle, because some of the corners lie on one line
 		const int first = tri->numVerts;
 		const int num = (int)pieces[i].size();
-		const bool fan = num > 3;
+		const bool fan = fans[i];
 		idDrawVert middle = pieces[i][0];
 		for ( int j = 0; j < num; j++ ) {
 			tri->verts[tri->numVerts++] = pieces[i][j];
@@ -969,11 +1019,11 @@ srfTriangles_t *CopyTris( const srfTriangles_t *from, const std::vector<bool> &g
 			middle.tangents[1].Normalize();
 			tri->verts[tri->numVerts++] = middle;
 		}
-		for ( int j = 0; j < ( fan ? num : 1 ); j++ ) {
+		for ( int j = 0; j < ( fan ? num : num - 2 ); j++ ) {
 			const int *corner = tri->indexes + tri->numIndexes;
 			tri->indexes[tri->numIndexes++] = first + ( fan ? num : 0 );
-			tri->indexes[tri->numIndexes++] = first + ( fan ? j : 1 );
-			tri->indexes[tri->numIndexes++] = first + ( fan ? ( j + 1 ) % num : 2 );
+			tri->indexes[tri->numIndexes++] = first + ( fan ? j : j + 1 );
+			tri->indexes[tri->numIndexes++] = first + ( fan ? ( j + 1 ) % num : j + 2 );
 			if ( tri->facePlanes ) {
 				idPlane &plane = tri->facePlanes[tri->numIndexes / 3 - 1];
 				if ( !plane.FromPoints( tri->verts[corner[0]].xyz, tri->verts[corner[1]].xyz, tri->verts[corner[2]].xyz ) ) {
@@ -1103,7 +1153,9 @@ srfTriangles_t *CutSurface( const idWallShape &shape, const holeSurface_t &from,
 			}
 		}
 	}
+	std::vector<bool> fans( pieces.size() );
 	for ( size_t i = 0; i < pieces.size(); i++ ) {
+		fans[i] = NeedsFan( pieces[i] );
 		for ( size_t k = 0; k < pieces[i].size(); k++ ) {
 			idDrawVert &v = pieces[i][k];
 			v.xyz = v.xyz * from.def->parms.axis + origin;
@@ -1117,7 +1169,7 @@ srfTriangles_t *CutSurface( const idWallShape &shape, const holeSurface_t &from,
 			v.tangents[1] = v.tangents[1] * toModel;
 		}
 	}
-	return CopyTris( tri, gone, pieces, pieceTris );
+	return CopyTris( tri, gone, pieces, pieceTris, fans );
 }
 
 /*
@@ -1249,7 +1301,7 @@ idRenderModelStatic *idWallHoles::OwnModel( idRenderEntityLocal *def ) {
 	for ( int i = 0; i < model->surfaces.Num(); i++ ) {
 		modelSurface_t surf = model->surfaces[i];
 		if ( surf.geometry ) {
-			surf.geometry = CopyTris( surf.geometry, std::vector<bool>( surf.geometry->numIndexes / 3, false ), std::vector<holePoly_t>(), std::vector<int>() );
+			surf.geometry = CopyTris( surf.geometry, std::vector<bool>( surf.geometry->numIndexes / 3, false ), std::vector<holePoly_t>(), std::vector<int>(), std::vector<bool>() );
 			VK_Relief_CopySurface( model->surfaces[i].geometry, surf.geometry );
 		}
 		copy->AddSurface( surf );

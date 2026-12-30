@@ -270,6 +270,32 @@ static float BulletBend( const idProjectile *projectile, const char *damageDefNa
 	return ( IsShotgun( damageDefName ) ? 2.0f : idMath::ClampFloat( 2.5f, 5.0f, 2.0f + 0.05f * force ) ) * GoreScale();
 }
 
+static bool NameHas( const idMaterial *material, const char *const *words, int num ) {
+	for ( int i = 0; i < num; i++ ) {
+		if ( idStr::FindText( material->GetName(), words[i], false ) >= 0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+================
+LiningOf
+
+What the inside looks like. Rock goes on as it is, but behind the paint of a wall there is concrete, or bare metal.
+================
+*/
+static const idMaterial *LiningOf( const idMaterial *material, bool metal, bool behind = false ) {
+	static const char *solid[] = { "rock", "cave", "hell", "stone", "brick", "dirt", "mud", "flesh", "organic", "wood" };
+	const bool plain = !material->HasAmbient() && material->Coverage() == MC_OPAQUE;	// it doesn't glow, and isn't see-through
+	if ( plain && !behind && ( metal || NameHas( material, solid, sizeof( solid ) / sizeof( solid[0] ) ) ) ) {
+		return material;
+	}
+	const idMaterial *lining = declManager->FindMaterial( metal ? LINING_METAL : LINING, false );
+	return lining != NULL ? lining : material;
+}
+
 /*
 ================
 IsMetal
@@ -280,17 +306,12 @@ Hardly any wall of the levels says what it is made of. Those of the base are met
 static bool IsMetal( const idMaterial *material ) {
 	static const char *others[] = { "rock", "cave", "hell", "stone", "concrete", "brick", "dirt", "mud", "flesh", "tile", "wood", "plaster", "skin", "organic" };
 	if ( material->GetSurfaceType() != SURFTYPE_NONE ) {
-		return material->GetSurfaceType() == SURFTYPE_METAL;
+		return material->GetSurfaceType() == SURFTYPE_METAL || material->GetSurfaceType() == SURFTYPE_RICOCHET;
 	}
 	if ( idStr::FindText( material->GetName(), "metal", false ) >= 0 ) {
 		return true;
 	}
-	for ( int i = 0; i < (int)( sizeof( others ) / sizeof( others[0] ) ); i++ ) {
-		if ( idStr::FindText( material->GetName(), others[i], false ) >= 0 ) {
-			return false;
-		}
-	}
-	return true;
+	return !NameHas( material, others, sizeof( others ) / sizeof( others[0] ) );
 }
 
 /*
@@ -483,7 +504,7 @@ bool idWallDamage::Make( const idVec3 &point, const idVec3 &normal, float radius
 	hole.origin = point;
 	hole.dir = -normal;
 	hole.seed = gameLocal.random.RandomInt( 0x7fff );
-	hole.lining = declManager->FindMaterial( LINING, false );
+	hole.lining = LiningOf( hit, false );
 	hole.atOnce = false;
 	hole.torn = false;
 	hole.bend = 0.0f;
@@ -491,9 +512,6 @@ bool idWallDamage::Make( const idVec3 &point, const idVec3 &normal, float radius
 	hole.bendSize[0] = hole.bendSize[1] = hole.bendFall = 0.0f;
 	hole.bendTurn = 0;
 	hole.bendShape = NULL;
-	if ( hole.lining == NULL ) {
-		hole.lining = hit;
-	}
 
 	while ( !Fits( hole, radius, 1.0f, true ) || !Fits( hole, radius, -1.0f, false ) ) {
 		radius *= 0.7f;
@@ -570,7 +588,7 @@ float idWallDamage::BendAt( const idVec3 &point, const idVec3 &dir ) const {
 ================
 idWallDamage::HitMetal
 
-Presses the metal in, and tears it open if radius isn't 0 and there is a room behind it. It never gets deeper than
+Presses the metal in, and tears it open if radius isn't 0. With a room behind it the hole goes through. It never gets deeper than
 MAX_BEND, or half of a wall that has nothing behind it: many shots don't dig a tunnel.
 ================
 */
@@ -585,8 +603,7 @@ bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const id
 	hole.origin = point;
 	hole.dir = -normal;
 	hole.seed = gameLocal.random.RandomInt( 0x7fff );
-	// its own picture, but not if that glows or is see-through
-	hole.lining = hit->HasAmbient() || hit->Coverage() != MC_OPAQUE ? declManager->FindMaterial( LINING_METAL ) : hit;
+	hole.lining = LiningOf( hit, true );
 	hole.atOnce = false;
 	hole.torn = true;
 	hole.radius = hole.backRadius = 0.0f;
@@ -668,11 +685,16 @@ bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const id
 		hole.bend = 0.0f;
 	}
 
-	if ( radius > 0.0f && room && numJoined < MAX_JOINED ) {
+	if ( radius > 0.0f && !floor ) {
 		radius = Min( radius, across * 0.6f );
-		if ( radius >= MIN_RADIUS * 0.7f ) {
+		if ( radius >= MIN_RADIUS * 0.7f && room && numJoined < MAX_JOINED ) {
 			hole.radius = radius;
 			hole.backRadius = radius * 1.15f;
+		} else if ( radius >= MIN_RADIUS * 0.7f && thickness > 3.0f ) {
+			// only the sheet tears, and there is something solid behind it
+			hole.radius = radius;
+			hole.depth = Min( thickness - 1.0f, Min( radius * 1.2f, 6.0f ) );
+			hole.lining = LiningOf( hit, true, true );
 		}
 	}
 	if ( hole.bend <= 0.0f && hole.radius <= 0.0f ) {
