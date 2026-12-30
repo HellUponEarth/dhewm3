@@ -961,6 +961,20 @@ bool idRenderWorldLocal::ProjectPool( const idVec3 &origin, const idVec3 &normal
 }
 // End of Code Modification - Blood On Bodies
 
+// Code Modification - Spreading Fire
+/*
+====================
+idRenderWorldLocal::SetCharred
+====================
+*/
+void idRenderWorldLocal::SetCharred( qhandle_t entityHandle, const float charred ) {
+	idRenderEntityLocal *def = entityHandle >= 0 && entityHandle < entityDefs.Num() ? entityDefs[entityHandle] : NULL;
+	if ( def ) {
+		def->charred = idMath::ClampFloat( 0.0f, 1.0f, charred );
+	}
+}
+// End of Code Modification - Spreading Fire
+
 /*
 ====================
 idRenderWorldLocal::ProjectDryingOverlay

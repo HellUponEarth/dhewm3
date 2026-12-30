@@ -64,6 +64,7 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	// End of Code Modification - Monster Crowds
 	worldArea				= -1;	// Code Modification - Light Reach
 	wallPanelArea			= -1;	// Code Modification - Wall Panels
+	charred					= 0.0f;	// Code Modification - Spreading Fire
 	referenceBounds			= bounds_zero;
 	viewCount				= 0;
 	viewEntity				= NULL;

@@ -2629,6 +2629,15 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 			out.specularColor[3] = 1.0f;
 		}
 	}
+	// burnt by the game's fire: soot has no colour of its own and no shine
+	const float charred = surf->space->charred;
+	if ( charred > 0.0f && ( out.flags & VK_SURFACE_LIT ) ) {
+		for ( int i = 0; i < 3; i++ ) {
+			out.diffuseColor[i] *= VK_CharredDiffuse( charred );
+			out.specularColor[i] *= VK_CharredSpecular( charred );
+			out.emissiveColor[i] *= 1.0f - charred;
+		}
+	}
 }
 
 /*
@@ -2773,7 +2782,7 @@ VK_BuildSurface
 static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	const idMaterial *material = surf->material;
 	const float *constant = material->ConstantRegisters();
-	if ( !r_vkKeepScene.GetBool() || !constant || surf->shaderRegisters != constant || material->GetNumBlendLayers() > 0 ) {
+	if ( !r_vkKeepScene.GetBool() || !constant || surf->shaderRegisters != constant || material->GetNumBlendLayers() > 0 || surf->space->charred > 0.0f ) {
 		VK_WorkOutSurface( surf, out );
 		return;
 	}

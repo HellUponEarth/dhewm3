@@ -83,6 +83,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "WallDamage.h"	// Code Modification - Wall Holes
 #include "PropBreak.h"	// Code Modification - Breaking Props
 #include "SteamLeaks.h"	// Code Modification - Steam Leaks
+#include "FireSpread.h"	// Code Modification - Spreading Fire
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
 
@@ -757,6 +758,16 @@ void idGameLocal::SaveGame( idFile *f ) {
 			wallDamage.Save( &savegame );
 		}
 		propBreaker.Save( &savegame );	// Code Modification - Breaking Props
+		// Code Modification - Spreading Fire
+		{
+			idSaveBlock block( &savegame, "steamLeaks" );
+			steamLeaks.Save( &savegame );
+		}
+		{
+			idSaveBlock block( &savegame, "fire" );
+			fireSpread.Save( &savegame );
+		}
+		// End of Code Modification - Spreading Fire
 	}
 	// End of Code Modification - Save Blocks
 
@@ -1136,6 +1147,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	idOrgan::Precache();		// Code Modification - Organs
 	idTearManager::Precache();		// Code Modification - Flesh Tearing
 	idSteamLeaks::Precache();		// Code Modification - Steam Leaks
+	idFireSpread::Precache();		// Code Modification - Spreading Fire
 
 	if ( !sameMap ) {
 		mapFile->RemovePrimitiveData();
@@ -1713,6 +1725,20 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 			}
 		}
 		propBreaker.Restore( &savegame );	// Code Modification - Breaking Props
+		// Code Modification - Spreading Fire
+		{
+			idRestoreBlock block( &savegame, "steamLeaks" );
+			if ( block.Found() ) {
+				steamLeaks.Restore( &savegame );
+			}
+		}
+		{
+			idRestoreBlock block( &savegame, "fire" );
+			if ( block.Found() ) {
+				fireSpread.Restore( &savegame );
+			}
+		}
+		// End of Code Modification - Spreading Fire
 	} else if ( savegame.GetInternalSavegameVersion() >= 6 ) {
 		wallDamage.Restore( &savegame );
 	}
@@ -1749,6 +1775,7 @@ void idGameLocal::MapClear( bool clearClients ) {
 	wallDamage.Clear();	// Code Modification - Wall Holes
 	propBreaker.Clear();	// Code Modification - Breaking Props
 	steamLeaks.Clear();	// Code Modification - Steam Leaks
+	fireSpread.Clear();	// Code Modification - Spreading Fire
 	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
@@ -2754,6 +2781,7 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		goreSounds.Think();	// Code Modification - Gore Sounds: dying breaths
 		deathThroes.Think();	// Code Modification - Slow Deaths
 		steamLeaks.Think();	// Code Modification - Steam Leaks
+		fireSpread.Think();	// Code Modification - Spreading Fire
 		// End of Code Modification - Gore
 
 #ifdef _D3XP
@@ -4032,6 +4060,7 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 	}
 
 	wallDamage.Explosion( origin, *damageDef );	// Code Modification - Wall Holes
+	fireSpread.Explosion( origin, damageDefName, *damageDef, inflictor, attacker );	// Code Modification - Spreading Fire
 	propBreaker.Explosion( origin, *damageDef, dmgPower );	// Code Modification - Breaking Props
 
 	bounds = idBounds( origin ).Expand( radius );

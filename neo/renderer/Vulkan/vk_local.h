@@ -1593,4 +1593,14 @@ extern idCVar r_vkHDROutput;
 extern idCVar r_vkHDRPaperWhite;
 extern idCVar r_vkHDRPeak;
 
+// what is left of a surface's light when it is burnt, see idRenderWorld::SetCharred(). Less than this and a heap
+// of burnt pieces is a black hole without any shape, as the contrast of the picture takes the rest
+ID_INLINE float VK_CharredDiffuse( float charred ) {
+	return 1.0f - 0.66f * charred;
+}
+
+ID_INLINE float VK_CharredSpecular( float charred ) {
+	return 1.0f - 0.50f * charred;
+}
+
 #endif // __VK_LOCAL_H__
