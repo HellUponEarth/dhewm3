@@ -4,7 +4,8 @@
 # Compiles the GLSL shaders of the Vulkan renderer to SPIR-V and writes them into ../vk_shaders.cpp, so
 # building the engine needs no shader compiler.
 # Run it after changing a shader: python3 compile_shaders.py  (needs glslangValidator from the Vulkan SDK
-# or the glslang-tools package). Every *.vert / *.frag / *.comp / *.mesh / *.task file is compiled.
+# or the glslang-tools package). Every *.vert / *.frag / *.comp / *.mesh / *.task file is compiled, and those that include
+# half.glsl a second time with 16-bit maths, under the name with ".16" behind it.
 import os, subprocess, sys, tempfile
 
 here = os.path.dirname( os.path.abspath( __file__ ) )
@@ -45,11 +46,18 @@ lines = [
 	'',
 ]
 table = []
+
+builds = []		# name in the table, file, options
+for name in sources:
+	builds.append( ( name, name, [] ) )
+	if '#include "half.glsl"' in open( os.path.join( here, name ) ).read():
+		builds.append( ( name + '.16', name, [ '-DHALF_FLOATS' ] ) )
+
 with tempfile.TemporaryDirectory() as tmp:
-	for name in sources:
+	for name, source, options in builds:
 		spv = os.path.join( tmp, name + '.spv' )
 		# AMD's headers are in libs/fsr3upscaler
-		res = subprocess.run( [ glslang, '--target-env', 'vulkan1.3', '-I../../../libs/fsr3upscaler', '-V', name, '-o', spv ], cwd=here,
+		res = subprocess.run( [ glslang, '--target-env', 'vulkan1.3', '-I../../../libs/fsr3upscaler', *options, '-V', source, '-o', spv ], cwd=here,
 							  capture_output=True, text=True )
 		if res.returncode != 0:
 			sys.stderr.write( res.stdout + res.stderr )
@@ -77,4 +85,4 @@ lines.append( '\t}' )
 lines.append( '\treturn NULL;' )
 lines.append( '}' )
 open( out_path, 'w', newline='\n' ).write( '\n'.join( lines ) + '\n' )
-print( 'wrote %s (%d shaders)' % ( os.path.normpath( out_path ), len( sources ) ) )
+print( 'wrote %s (%d shaders)' % ( os.path.normpath( out_path ), len( builds ) ) )

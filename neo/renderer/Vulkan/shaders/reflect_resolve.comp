@@ -12,6 +12,7 @@
 #include "lighting_common.glsl"
 #include "gi_common.glsl"
 #include "reflect_common.glsl"
+#include "half.glsl"
 
 layout( local_size_x = 8, local_size_y = 8 ) in;
 
@@ -31,13 +32,13 @@ const float DEPTH_TOLERANCE = 0.05;		// view depth difference, relative to the v
 GuideWeight
 ====================
 */
-float GuideWeight( vec4 center, vec4 other ) {
+half1 GuideWeight( vec4 center, vec4 other ) {
 	if ( other.z <= 0.0 ) {
-		return 0.0;
+		return half1( 0.0 );
 	}
-	float wn = pow( max( dot( OctDecode( center.xy ), OctDecode( other.xy ) ), 0.0 ), 32.0 );
-	float wd = exp( -abs( other.z - center.z ) / ( DEPTH_TOLERANCE * center.z ) );
-	float wr = max( 1.0 - abs( other.w - center.w ) * 5.0, 0.0 );
+	half1 wn = pow( max( dot( OctDecode( half2( center.xy ) ), OctDecode( half2( other.xy ) ) ), half1( 0.0 ) ), half1( 32.0 ) );
+	half1 wd = half1( exp( -abs( other.z - center.z ) / ( DEPTH_TOLERANCE * center.z ) ) );
+	half1 wr = half1( max( 1.0 - abs( other.w - center.w ) * 5.0, 0.0 ) );
 	return wn * wd * wr;
 }
 
@@ -70,8 +71,8 @@ void main() {
 	// 0.06 (was 0.05): fresh blood's 0.05 is stored as 13 / 255 = 0.051, so its
 	// mirror image got blurred
 	int radius = rc.resolveParams.y > 0.0 ? ( roughness < 0.06 ? 0 : ( roughness < 0.4 ? 1 : 2 ) ) : 0;
-	vec3 sum = c.rgb;
-	float weightSum = 1.0;
+	half3 sum = half3( c.rgb );
+	half1 weightSum = half1( 1.0 );
 	for ( int y = -radius; y <= radius; y++ ) {
 		for ( int x = -radius; x <= radius; x++ ) {
 			if ( x == 0 && y == 0 ) {
@@ -81,8 +82,8 @@ void main() {
 			if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, size ) ) ) {
 				continue;
 			}
-			float wgt = GuideWeight( s, texelFetch( guide, q, 0 ) );
-			sum += texelFetch( raw, q, 0 ).rgb * wgt;
+			half1 wgt = GuideWeight( s, texelFetch( guide, q, 0 ) );
+			sum += half4( texelFetch( raw, q, 0 ) ).rgb * wgt;
 			weightSum += wgt;
 		}
 	}
@@ -101,7 +102,7 @@ void main() {
 		for ( int i = 0; i < 9; i++ ) {
 			ivec2 q = clamp( g + ivec2( i % 3, i / 3 ) - 1, ivec2( 0 ), size - 1 );
 			vec4 o = texelFetch( raw, q, 0 );
-			if ( GuideWeight( s, texelFetch( guide, q, 0 ) ) > 0.1 ) {
+			if ( GuideWeight( s, texelFetch( guide, q, 0 ) ) > half1( 0.1 ) ) {
 				m1 += o.rgb;
 				m2 += o.rgb * o.rgb;
 				n += 1.0;

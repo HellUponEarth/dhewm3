@@ -925,10 +925,14 @@ VK_FindShaderBinary
 
 	The shaders have the format as specialization constants. NVRHI would want them at every place that makes a pipeline, so the
 	defaults in the byte code are changed instead: a boolean one is the instruction OpSpecConstantFalse or OpSpecConstantTrue.
+	Some shaders come a second time with 16-bit maths (compile_shaders.py), for the cards that VK_UseHalfFloats() picks.
 ====================
 */
 const vkShaderBinary_t *VK_FindShaderBinary( const char *name, bool packedInput ) {
-	const vkShaderBinary_t *bin = VK_FindGeneratedShader( name );
+	const vkShaderBinary_t *bin = vkr.halfFloats ? VK_FindGeneratedShader( va( "%s.16", name ) ) : NULL;
+	if ( !bin ) {
+		bin = VK_FindGeneratedShader( name );
+	}
 	if ( !bin || !vkPackedVertexes ) {
 		return bin;
 	}
@@ -939,7 +943,7 @@ const vkShaderBinary_t *VK_FindShaderBinary( const char *name, bool packedInput 
 	static std::mutex lock;
 	static std::unordered_map<std::string, std::unique_ptr<variant_t>> variants;
 	std::lock_guard<std::mutex> guard( lock );
-	std::unique_ptr<variant_t> &variant = variants[std::string( name ) + ( packedInput ? "+" : "" )];
+	std::unique_ptr<variant_t> &variant = variants[std::string( bin->name ) + ( packedInput ? "+" : "" )];
 	if ( variant ) {
 		return &variant->bin;
 	}

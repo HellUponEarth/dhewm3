@@ -714,6 +714,26 @@ void VK_SavePipelineCache( void ) {
 	fileSystem->WriteFile( VK_PIPELINE_CACHE_FILE, bytes.Ptr(), (int)size, "fs_savepath" );
 }
 
+idCVar r_vkHalfFloats( "r_vkHalfFloats", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"Vulkan renderer: 16-bit maths in the filters of shadows, reflections and bounce light. 0 = off, 1 = on RTX 2000 cards, 2 = on every card that can (needs vid_restart)", 0, 2 );
+
+/*
+====================
+VK_UseHalfFloats
+
+	The RTX 2000 cards issue 16-bit maths at twice the rate of 32-bit maths. The later ones don't, and the conversions cost extra.
+	The shaders need small numbers kept, or dark places lose their light (shaders/half.glsl).
+====================
+*/
+static bool VK_UseHalfFloats( const vk::PhysicalDeviceProperties &props, const vk::PhysicalDeviceVulkan12Properties &props12, bool shaderFloat16 ) {
+	if ( !shaderFloat16 || !props12.shaderDenormPreserveFloat16 || props12.denormBehaviorIndependence == vk::ShaderFloatControlsIndependence::eNone ) {
+		return false;
+	}
+	// the chips TU102, TU104 and TU106. The RTX 2050 is one of the next generation and has other numbers
+	const bool rtx2000 = props.vendorID == 0x10DE && props.deviceID >= 0x1E00 && props.deviceID <= 0x1F7F;
+	return r_vkHalfFloats.GetInteger() == 2 || ( r_vkHalfFloats.GetInteger() == 1 && rtx2000 );
+}
+
 /*
 ====================
 VK_CreateDevice
@@ -915,6 +935,7 @@ static bool VK_CreateDevice( void ) {
 			props12.maxPerStageDescriptorUpdateAfterBindSampledImages ) );
 		limit = limit > (uint32_t)VK_BINDLESS_RESERVE ? limit - (uint32_t)VK_BINDLESS_RESERVE : 0;
 		vkr.maxBindlessTextures = (int)Min( limit, (uint32_t)( 1 << 20 ) );
+		vkr.halfFloats = VK_UseHalfFloats( props, props12, s12.shaderFloat16 );
 	}
 	vkr.rayQuery = true;
 	vkr.meshShader = true;
@@ -958,8 +979,8 @@ static bool VK_CreateDevice( void ) {
 		CrashReport_GpuDevice( vkr.deviceName, vkr.driverVersion );
 	}
 
-	common->Printf( "Vulkan device: %s, Vulkan %s, driver %s, async compute %s\n", vkr.deviceName, vkr.apiVersion,
-		vkr.driverVersion, vkr.asyncCompute ? "on" : "off (no compute-only queue)" );
+	common->Printf( "Vulkan device: %s, Vulkan %s, driver %s, async compute %s, 16-bit maths %s\n", vkr.deviceName, vkr.apiVersion,
+		vkr.driverVersion, vkr.asyncCompute ? "on" : "off (no compute-only queue)", vkr.halfFloats ? "on" : "off" );
 	return true;
 }
 

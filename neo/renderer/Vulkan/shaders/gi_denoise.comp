@@ -8,6 +8,7 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #include "lighting_common.glsl"
 #include "gi_common.glsl"
+#include "half.glsl"
 
 layout( local_size_x = 8, local_size_y = 8 ) in;
 
@@ -61,8 +62,8 @@ void main() {
 	if ( planes ) {
 		tolerance = 0.01 * center.z;
 	}
-	vec4 r = vec4( 0.0 ), gg = vec4( 0.0 ), b = vec4( 0.0 );
-	float weightSum = 0.0;
+	half4 r = half4( 0.0 ), gg = half4( 0.0 ), b = half4( 0.0 );
+	half1 weightSum = half1( 0.0 );
 	for ( int i = -4; i <= 4; i++ ) {
 		ivec2 q = g + parms.direction * i;
 		if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, size ) ) ) {
@@ -77,12 +78,13 @@ void main() {
 		// 4 pixels apart, a body or a pipe has hardly two samples with the same normal, and none would
 		// be left to average. The harmonics know where their light comes from, so a slightly turned neighbor is fine.
 		w *= pow( max( dot( OctDecode( s.xy ), n0 ), 0.0 ), oneRay ? 3.0 : 16.0 );
-		r += texelFetch( inR, q, 0 ) * w;
-		gg += texelFetch( inG, q, 0 ) * w;
-		b += texelFetch( inB, q, 0 ) * w;
-		weightSum += w;
+		half1 share = half1( w );
+		r += half4( texelFetch( inR, q, 0 ) ) * share;
+		gg += half4( texelFetch( inG, q, 0 ) ) * share;
+		b += half4( texelFetch( inB, q, 0 ) ) * share;
+		weightSum += share;
 	}
-	float inv = weightSum > 0.0 ? 1.0 / weightSum : 0.0;
+	half1 inv = weightSum > half1( 0.0 ) ? half1( 1.0 ) / weightSum : half1( 0.0 );
 	imageStore( outR, g, r * inv );
 	imageStore( outG, g, gg * inv );
 	imageStore( outB, g, b * inv );
