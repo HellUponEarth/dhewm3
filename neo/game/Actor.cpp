@@ -1732,6 +1732,13 @@ idActor::UpdateAnimationControllers
 */
 bool idActor::UpdateAnimationControllers( void ) {
 
+	// Code Modification - Talking Faces: before the ragdoll, a dying scream moves the mouth too
+	if ( head.GetEntity() ) {
+		const bool fighting = IsType( idAI::Type ) && static_cast<idAI *>( this )->GetEnemy() != NULL;
+		face.Update( head.GetEntity(), this, fighting || gameLocal.time < painTime );
+	}
+	// End of Code Modification - Talking Faces
+
 	if ( af.IsActive() ) {
 		return idAFEntity_Base::UpdateAnimationControllers();
 	} else {

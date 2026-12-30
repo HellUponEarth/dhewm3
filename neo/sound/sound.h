@@ -170,6 +170,17 @@ static const int SCHANNEL_ANY = 0;	// used in queries and commands to effect eve
 static const int SCHANNEL_ONE = 1;	// any following integer can be used as a channel number
 typedef int s_channelType;	// the game uses its own series of enums, and we don't want to require casts
 
+// Code Modification - Talking Faces: 0 to 1, see snd_speech.h
+typedef struct {
+	float					jaw;		// 1 = wide open
+	float					lips;		// -1 = rounded as in "oo", 1 = drawn wide as in "ee"
+	float					closed;		// 1 = the lips touch, as in m, b and p
+	float					teeth;		// 1 = the teeth meet and show, as in s
+	float					talking;	// 0 in pauses
+	float					stress;		// 1 = this word stands out
+} speechShape_t;
+// End of Code Modification - Talking Faces
+
 
 class idSoundEmitter {
 public:
@@ -211,6 +222,11 @@ public:
 	// alone. to is in dB, over in seconds; asking again for the same is free. Not saved.
 	virtual void			Hush( const s_channelType channel, float to, float over ) = 0;
 	// End of Code Modification - Horror Director
+
+	// Code Modification - Talking Faces: what the mouth does in the voice playing on this channel, "ahead" seconds from
+	// now. False if there is none. The first call for a voice starts its analysis, which takes a few frames.
+	virtual bool			SpeechShape( const s_channelType channel, float ahead, speechShape_t &shape ) = 0;
+	// End of Code Modification - Talking Faces
 };
 
 /*

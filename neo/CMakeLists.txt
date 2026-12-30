@@ -947,6 +947,7 @@ set(src_snd
 	sound/snd_emitter.cpp
 	sound/snd_raytrace.cpp # Code Modification - Ray Traced Sound
 	sound/snd_shader.cpp
+	sound/snd_speech.cpp
 	sound/snd_system.cpp
 	sound/snd_wavebake.cpp
 	sound/snd_wavefile.cpp
@@ -1109,6 +1110,7 @@ set(src_game_shared
 	game_shared/DeathThroes.cpp
 	game_shared/ecs/AISystems.cpp
 	game_shared/ecs/Ecs.cpp
+	game_shared/FaceAnim.cpp
 	game_shared/Flesh.cpp
 	game_shared/GameSteps.cpp
 	game_shared/GlassBits.cpp

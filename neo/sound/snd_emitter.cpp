@@ -42,6 +42,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld.h"
 
 #include "sound/snd_local.h"
+#include "sound/snd_speech.h"	// Code Modification - Talking Faces
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
 
 // Code Modification - Game Profiles: picks Quake 4 shader pitch shifts
@@ -1259,6 +1260,46 @@ float idSoundEmitterLocal::CurrentAmplitude( void ) {
 
 	return amplitude;
 }
+
+// Code Modification - Talking Faces
+/*
+===================
+idSoundEmitterLocal::SpeechShape
+
+this is called from the main thread
+===================
+*/
+bool idSoundEmitterLocal::SpeechShape( const s_channelType channel, float ahead, speechShape_t &shape ) {
+	if ( !playing || removeStatus > REMOVE_STATUS_WAITSAMPLEFINISHED ) {
+		return false;
+	}
+
+	for ( int i = 0; i < SOUND_MAX_CHANNELS; i++ ) {
+		idSoundChannel *chan = &channels[i];
+		if ( !chan->triggerState || chan->triggerChannel != channel || !chan->leadinSample
+				|| ( chan->parms.soundShaderFlags & SSF_LOOPING ) ) {
+			continue;
+		}
+
+		int time = soundSystemLocal.GetCurrent44kHzTime() - chan->trigger44kHzTime;
+		if ( soundWorld->fpa[0] ) {
+			// if we are recording an AVI demo, don't use hardware time
+			time = soundWorld->game44kHz - chan->trigger44kHzTime;
+		} else if ( com_asyncSound.GetInteger() != 2 ) {
+			// a sound counts as started one mix buffer after StartSound, but the 60 Hz update plays it at once
+			time += MIXBUFFER_SAMPLES;
+		}
+		idSlowChannel slow = GetSlowChannel( chan );
+		if ( soundWorld->slowmoActive && slow.IsActive() ) {
+			time = slow.GetCurrentPosition().time;
+		}
+		if ( Speech_ShapeAt( chan->leadinSample, time + idMath::Ftoi( ahead * 44100.0f ), shape ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+// End of Code Modification - Talking Faces
 
 /*
 ===================
