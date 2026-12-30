@@ -138,6 +138,15 @@ def z_gotbflat3(v, P, c):   # hazard tabs on the drawers, the lower half of the 
     b = (y % 32 < 5.8) & ((z > 96) | (z > 64) & (y < 64)); o[b] = (lin(24, 24, 24)+(lin(150, 118, 34)-lin(24, 24, 24))*stripes(P, 6, 1.0))[b]; return o
 def z_sopanel2(v, P, c): o = full(c, P); z = P[:, 2]; y = P[:, 1]; o[(P[:, 0] > .12) & (z > 81) & (z < 93) & (abs(abs(y-32)-12.5) < 4.2)] = lin(196, 104, 30); return o
 def z_mchangar7(v, P, c): return rusted(P, c, 128, 128, (84, 40, 32) if v == 'a' else (70, 62, 34), -1.0+.55*(P[:, 2] < 76))   # flakes below the hatches
+def z_cavvac1(v, P, c):   # a warning stripe across the lower box
+    o = rusted(P, c, 128, 128, (52, 40, 24), -1.0); q = px(P, 15, 95, 113, 104.4, s=1) & (P[:, 0] < -1); return np.where(q[:, None], lin(26, 24, 20)+(lin(140, 104, 30)-lin(26, 24, 20))*stripes(P, 9, 1.0), o) if v == 'b' else o
+def z_cavvac2(v, P, c): return rusted(P, c, 64, 128, (52, 40, 24), -1.0)
+def z_cavwall4(v, P, c): return rusted(P, c, 64, 64, (54, 42, 26), -.95)
+def z_cavpanel1(v, P, c): return rusted(P, c, 64, 32, (70, 40, 22), .3)
+def z_warshutter1(v, P, c): return rusted(P, c, 128, 64, (60, 46, 34), -.6)
+def z_mchangar1(v, P, c):   # flaking orange with two short warning stripes
+    z = P[:, 2]; y = P[:, 1]; o = rusted(P, c, 128, 64, (58, 50, 26), -.7); t = (z > 19.4) & (z < 22.4) & ((abs(y-16.5) < 5.6) | (abs(y-111.5) < 5.6))
+    return np.where(t[:, None], lin(46, 36, 30)+(lin(176, 164, 146)-lin(46, 36, 30))*stripes(P, 3, 1.0), o)
 def z_redsky2(v, P, c): return rusted(P, c, 128, 256, (40, 27, 21), .1)
 def z_outfactory8(v, P, c): return rusted(P, c, 256, 64, (52, 34, 28), -.35)
 def z_girders(v, P, c):   # olive paint eaten by red rust, most at the edges of the fields and near the floor
@@ -290,6 +299,15 @@ PANELS = {
     'gotbflat3': dict(make=('base9', 'gotbflat3'), zones=z_gotbflat3, bare=0.25, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BW+'gotbflat3'], (40, 48, 54), (56, 64, 70)), 'b': ([BW+'gotbflat3b'], (48, 48, 44), (58, 58, 56))}, rusty=1,
         lamp=(20, 60, 24), glow=(.1, 1, .1), glowing={'': '.3 * sintable[ .2 + time ] + .2'}, decals=[('OM-0080', '+x', 98, 89.5, 5, (120, 122, 112))]),
     'stetrim2': dict(make=('base9', 'stetrim2'), bare=0.3, size=(16, 128), cuts=[(2, 64)], looks={'': (['textures/base_trim/stetrim2'], (54, 48, 40), (50, 45, 39))}, rusty=3),
+    'cavvac1': dict(make=('base10', 'cavvac1'), zones=z_cavvac1, bare=.2, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([CA+'cavvac1'], (58, 62, 40), (54, 56, 42)), 'b': ([CA+'cavvac1b'], (58, 62, 40), (54, 56, 42))}, rusty=1.6),
+    'cavvac4': dict(make=('base10', 'cavvac4'), zones=z_cavvac1, bare=.2, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([CA+'cavvac4'], (54, 62, 42), (52, 56, 42))}, rusty=3),
+    'cavvac2': dict(make=('base10', 'cavvac2'), zones=z_cavvac2, bare=.2, size=(64, 128), cuts=grid(64, 128, 64), looks={'': ([CA+'cavvac2'], (56, 60, 42), (54, 56, 42)), '_yel': ([CA+'cavvac2_yel'], (118, 82, 20), (74, 60, 32))}, rusty=3),
+    'cavwall4': dict(make=('base10', 'cavwall4'), zones=z_cavwall4, bare=.2, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([CA+'cavwall4'], (60, 62, 40), (56, 56, 42)), 'b': ([CA+'cavwall4b'], (58, 68, 46), (54, 60, 46))}, rusty=3),
+    'cavpanel1': dict(make=('base10', 'cavpanel1'), zones=z_cavpanel1, bare=.15, size=(64, 32), res=1024, cuts=[(1, 32)], looks={'': ([CA+'cavpanel1'], (72, 66, 48), (66, 42, 26))}, rusty=5),
+    'warshutter1': dict(make=('base10', 'warshutter1'), zones=z_warshutter1, bare=.2, size=(128, 64), cuts=grid(128, 64, 64), looks={'': ([CA+'warshutter1'], (70, 64, 56), (66, 58, 50))}, rusty=3),
+    'mchangar1': dict(make=('base10', 'mchangar1'), zones=z_mchangar1, bare=.25, size=(128, 64), cuts=grid(128, 64, 64), looks={'': ([MC+'mchangar1'], (150, 74, 26), (74, 74, 62))}, rusty=1.0),
+    'skpanelt': dict(make=('base10', 'skpanelT'), bare=.25, size=(8, 128), res=1024, cuts=[(2, 64)], looks={'': ([BW+'skpanelt'], (108, 114, 112), (126, 130, 128))}, rusty=.8),
+    'rib_panel': dict(make=('base10', 'rib_panel'), bare=.2, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BW+'rib_panel'], (64, 67, 68), (70, 72, 72))}, rusty=.8),
     'edge3': dict(make=('beams', 'edge3'), size=(128, 8), res=1024, cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([MC+'mchangar3'], (206, 122, 62), (120, 112, 100))}, rusty=2.4)}
 # treads of stairs in five sizes, the engine takes the one that fits (keyword "step"). They need their own file: an engine
 # without that keyword would take them for walls. The same goes for the ceilings, whose pictures are on many floors too.
@@ -299,7 +317,7 @@ for w, d in ((56, 12), (76, 12), (64, 16), (96, 16), (128, 16)):
         '_d': ([BF+'tecstairstepdirt'], (66, 63, 58), (84, 80, 72)), '_s': ([BF+'tecstairstep'], (88, 92, 96), (110, 110, 106))})
 import stone
 # brick and block walls, carved by stone.py
-for n, pictures in dict(cbrick2={'': [HE+'cbrick2']}, bricks1a={'': [HE+'bricks1a']}, sbricks1={'': [CA+'sbricks1'], 'a': [CA+'sbricks1a'], '4': [CA+'sbricks4']}, sbricks2={'': [CA+'sbricks2'], 'a': [CA+'sbricks2a']}, sbricks3={'': [CA+'sbricks3']}).items():
+for n, pictures in dict(cbrick2={'': [HE+'cbrick2']}, bricks1a={'': [HE+'bricks1a']}, sbricks1={'': [CA+'sbricks1'], 'a': [CA+'sbricks1a'], '4': [CA+'sbricks4']}, sbricks2={'': [CA+'sbricks2'], 'a': [CA+'sbricks2a']}, sbricks3={'': [CA+'sbricks3']}, cbrick2c={'': [HE+'cbrick2c']}, tembrick1={'': [CA+'tembrick1crum'], 's': [CA+'tembrick2smoo']}, tembrick2={'': [CA+'tembrick2']}).items():
     PANELS[n] = dict(make=('stone', n), size=stone.STONE[n]['size'], rusty=0, looks={v: (m, None, None) for v, m in pictures.items()})
 props.PROPS.clear()
 for n, p in PANELS.items():
