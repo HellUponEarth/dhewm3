@@ -27,6 +27,7 @@
 #include "Session_local.h" // sessLocal.GetActiveMenu()
 #include "async/AsyncNetwork.h"	// Code Modification - Precache Spawns
 #include "OriginalDoom3.h" // Code Modification - Original Doom 3
+#include "SettingsBackup.h" // Code Modification - Safe Files
 
 #include "sys/sys_imgui.h"
 #include "../libs/imgui/imgui_internal.h"
@@ -2719,8 +2720,56 @@ void DrawGameOptionsMenu()
 
 static bool showStyleEditor = false;
 
+// Code Modification - Safe Files
+/*
+====================
+DrawSettingsBackups
+====================
+*/
+static void DrawSettingsBackups()
+{
+	static idStrList names;
+	static int selected = 0;
+	static bool restored = false;
+	if ( ImGui::IsWindowAppearing() ) {
+		SettingsBackup_List( names );
+		selected = 0;
+		restored = false;
+	}
+
+	ImGui::SeparatorText( "Settings Backups" );
+	if ( names.Num() == 0 ) {
+		ImGui::TextDisabled( "There are none yet. One is made at each start after a session that changed something." );
+	} else {
+		if ( ImGui::BeginCombo( "Settings of", names[selected] ) ) {
+			for ( int i = 0; i < names.Num(); i++ ) {
+				if ( ImGui::Selectable( names[i], i == selected ) ) {
+					selected = i;
+				}
+			}
+			ImGui::EndCombo();
+		}
+		if ( ImGui::Button( "Restore These Settings" ) ) {
+			const idStr name = names[selected];
+			SettingsBackup_Restore( name );
+			SettingsBackup_List( names );
+			selected = Max( 0, names.FindIndex( name ) );
+			restored = true;
+		}
+		AddTooltip( "Brings back all settings and key bindings of that date.\nThe present ones are kept as the newest backup, so you can go back." );
+		if ( restored ) {
+			ImGui::SameLine();
+			ImGui::TextUnformatted( "Done. Restart the game for all of them to take effect." );
+		}
+	}
+	ImGui::Spacing();
+	ImGui::Separator();
+}
+// End of Code Modification - Safe Files
+
 static void DrawOtherOptionsMenu()
 {
+	DrawSettingsBackups();	// Code Modification - Safe Files
 	ImGui::Spacing();
 	float scale = D3::ImGuiHooks::GetScale();
 	if ( ImGui::DragFloat("ImGui scale", &scale, 0.005f, 0.25f, 8.0f, "%.3f") ) {

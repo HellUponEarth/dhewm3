@@ -866,7 +866,7 @@ void idRenderSystemLocal::CaptureRenderToFile( const char *fileName, bool fixAlp
 		data2[ i * 4 + 3 ] = 0xff;
 	}
 
-	R_WriteTGA( fileName, data2, rc->width, rc->height, true );
+	R_WriteTGA( fileName, data2, rc->width, rc->height, true, true );	// Code Modification - Safe Files: in the background
 
 	R_StaticFree( data );
 	R_StaticFree( data2 );

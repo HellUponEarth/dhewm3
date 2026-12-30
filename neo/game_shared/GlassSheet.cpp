@@ -1241,6 +1241,7 @@ idGlassSheet::Save
 ====================
 */
 void idGlassSheet::Save( idSaveGame *savefile ) const {
+	idSaveBlock block( savefile );
 	savefile->WriteInt( random.GetSeed() );
 	savefile->WriteFloat( maxEdge );
 	savefile->WriteVec2( stPerX );
@@ -1276,6 +1277,7 @@ idGlassSheet::Restore
 ====================
 */
 void idGlassSheet::Restore( idRestoreGame *savefile ) {
+	idRestoreBlock block( savefile );
 	int num;
 
 	savefile->ReadInt( num );

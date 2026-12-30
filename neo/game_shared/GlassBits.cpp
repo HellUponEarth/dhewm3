@@ -426,6 +426,7 @@ idGlassBits::Save
 ====================
 */
 void idGlassBits::Save( idSaveGame *savefile ) const {
+	idSaveBlock block( savefile );
 	savefile->WriteBounds( bounds );
 	savefile->WriteInt( bits.Num() );
 	for ( int i = 0; i < bits.Num(); i++ ) {
@@ -454,6 +455,7 @@ idGlassBits::Restore
 ====================
 */
 void idGlassBits::Restore( idRestoreGame *savefile ) {
+	idRestoreBlock block( savefile );
 	int num;
 
 	savefile->ReadBounds( bounds );
