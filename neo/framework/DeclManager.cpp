@@ -1252,6 +1252,7 @@ const idDecl* idDeclManagerLocal::FindDeclWithoutParsing( declType_t type, const
 	idDeclLocal* decl;
 	decl = FindTypeWithoutParsing(type, name, makeDefault);
 	if(decl) {
+		decl->AllocateSelf();	// Code Modification - Real Hair: one that nobody has used yet had no address to compare with
 		return decl->self;
 	}
 	return NULL;
