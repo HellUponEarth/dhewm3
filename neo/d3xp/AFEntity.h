@@ -349,6 +349,8 @@ public:
 	void					Spawn( void );
 	void					Use( idPlayer *player );
 	// Code Modification - Drivable Vehicles: game_shared/Vehicle.cpp
+	void					Save( idSaveGame *savefile ) const;
+	void					Restore( idRestoreGame *savefile );
 							// the vehicle this entity drives, or NULL
 	static idAFEntity_Vehicle *DrivenBy( const idEntity *ent );
 	idPlayer *				GetDriver( void ) const { return player; }
@@ -377,15 +379,14 @@ protected:
 	idEntityPtr<idEntity>	runOver;				// the last one that was hit
 	int						runOverTime;
 
-	void					SpawnDriving( void );
+	void					ReadSpawnArgs( void );
+	void					SpawnHeadlights( void );
 	void					SwitchLights( bool on );
 	bool					FindExit( idVec3 &origin ) const;
 	void					GetIn( idPlayer *driver );
 	bool					GetOut( void );
 	void					RunOver( void );
 	virtual float			GetSteerLimit( void ) const { return 30.0f; }	// degrees
-	void					SaveDriving( idSaveGame *savefile ) const;
-	void					RestoreDriving( idRestoreGame *savefile );
 	// End of Code Modification - Drivable Vehicles
 
 	float					GetSteerAngle( void );
@@ -410,6 +411,8 @@ public:
 							~idAFEntity_VehicleSimple( void );
 
 	void					Spawn( void );
+	void					Save( idSaveGame *savefile ) const;		// Code Modification - Drivable Vehicles
+	void					Restore( idRestoreGame *savefile );		// Code Modification - Drivable Vehicles
 	virtual void			Think( void );
 
 protected:

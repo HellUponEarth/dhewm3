@@ -1638,6 +1638,15 @@ int idPhysicsServiceJolt::CreateVehicle( const physVehicleDesc_t &given ) {
 	controller->mEngine.mMaxTorque = std::max( d.engineTorque, 0.0f ) * torque;
 	controller->mEngine.mMaxRPM = std::max( d.maxRPM, controller->mEngine.mMinRPM + 1.0f );
 	controller->mTransmission.mGearRatios = { PHYS_FIRST_GEAR, 1.78f, 1.3f, 1.0f, PHYS_LAST_GEAR };
+	if ( d.gearRatio > 0.0f ) {
+		// Through the gears the car feels the engine's own inertia many times over. In first gear it is as heavy as a
+		// tenth of the car: with Jolt's fixed value a low gear would hardly speed up a light car at all.
+		const float lever = std::max( d.wheels[0].radius, 0.5f ) * UNITS_TO_METERS / ( PHYS_FIRST_GEAR * d.gearRatio );
+		controller->mEngine.mInertia = 0.1f / body->GetMotionProperties()->GetInverseMass() * lever * lever;
+		// Jolt's gear changes are those of a truck, the driver feels them as a stutter
+		controller->mTransmission.mSwitchTime = 0.15f;
+		controller->mTransmission.mClutchReleaseTime = 0.1f;
+	}
 	std::vector<int> driven;
 	for ( int i = 0; i < d.numWheels; i++ ) {
 		const physWheelDesc_t &w = d.wheels[i];

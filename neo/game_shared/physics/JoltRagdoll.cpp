@@ -342,7 +342,7 @@ idPhysics_AF::JoltFindJoints
 */
 bool idPhysics_AF::JoltFindJoints( idList<joltFigureJoint_t> &joints ) const {
 	joints.SetNum( 0, false );
-	if ( masterBody || !self || !bodies.Num() || !g_physicsJoltRagdolls.GetBool() ) {
+	if ( masterBody || !self || !bodies.Num() || !( g_physicsJoltRagdolls.GetBool() || vehicle.size ) ) {
 		return false;
 	}
 	for ( int i = 0; i < bodies.Num(); i++ ) {
@@ -546,7 +546,7 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 	idPhysicsService *ps = gameJolt.Service();
 
 	const bool resting = current.atRest >= 0;
-	bool same = joltFigure && joltFigure->asleep && resting && !changedAF && !masterBody && g_physicsJoltRagdolls.GetBool() &&
+	bool same = joltFigure && joltFigure->asleep && resting && !changedAF && !masterBody && ( g_physicsJoltRagdolls.GetBool() || vehicle.size ) &&
 				joltFigure->bodies.Num() == bodies.Num() && joltFigure->joints.Num() + joltFigure->wheels.Num() == constraints.Num();
 	for ( int i = 0; same && i < bodies.Num(); i++ ) {
 		same = joltFigure->bodies[i].body == bodies[i] && joltFigure->bodies[i].clip == bodies[i]->clipModel;

@@ -6787,10 +6787,18 @@ void idPhysics_AF::Save( idSaveGame *saveFile ) const {
 		saveFile->WriteBool( false );
 	}
 
-	saveFile->WriteInt( constraints.Num() );
+	// Code Modification - Drivable Vehicles: suspensions aren't part of the figure's file, their vehicle adds them later
+	int numSaved = 0;
 	for ( i = 0; i < constraints.Num(); i++ ) {
-		constraints[i]->Save( saveFile );
+		numSaved += constraints[i]->GetType() != CONSTRAINT_SUSPENSION;
 	}
+	saveFile->WriteInt( numSaved );
+	for ( i = 0; i < constraints.Num(); i++ ) {
+		if ( constraints[i]->GetType() != CONSTRAINT_SUSPENSION ) {
+			constraints[i]->Save( saveFile );
+		}
+	}
+	// End of Code Modification - Drivable Vehicles
 
 	saveFile->WriteBool( changedAF );
 

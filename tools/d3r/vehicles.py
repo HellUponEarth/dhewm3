@@ -130,8 +130,8 @@ entityDef vehicle_rover {
 	"suspensionDown"		"12"
 	"springFrequency"		"1.5"
 	"springDamping"			"0.55"
-	// only without Jolt
-	"suspensionKCompress"	"1800"
+	// to stand on, with g_physicsJolt 0
+	"suspensionKCompress"	"4400"
 	"suspensionDamping"		"400"
 	"tireFriction"			"3000000"
 
@@ -234,7 +234,7 @@ body "hull" {
 HALF = 3072
 STEP = 128
 SKY = 1536
-SAND, ROCK, METAL, SKYBOX, CAULK = ("textures/rock/skysandnew", "textures/rock/sharprock", "textures/base_floor/a_diafloor_1_fin",
+SAND, ROCK, METAL, SKYBOX, CAULK = ("textures/rock/skysandnew", "textures/rock/sharprock", "textures/base_floor/a_diafloor_1b_fin",
                                     "textures/skies/desert", "textures/common/caulk")
 
 
@@ -342,12 +342,12 @@ def level():
             m.entity("moveable_metalbox1", origin="%d %d %.1f" % (650, 640 + i * 44 + row * 22, ground(650, 700) + 2 + row * 36))
     for i in range(8):
         m.standing("moveable_cone", -300 + i * 200, 420 if i % 2 else 330)
-    for i, kind in enumerate(("monster_zombie_maint", "monster_zombie_maint_bald", "monster_zombie_labcoat", "monster_zombie_maint", "monster_zombie_labcoat", "monster_imp")):
-        m.standing(kind, 1900 + 70 * (i % 3), -150 + 110 * i, angle="180")
+    for i, kind in enumerate(("monster_zombie_maint",) * 5 + ("monster_demon_imp",)):
+        m.standing(kind, 1900 + 70 * (i % 3), -250 + 110 * i, angle="180")
 
     m.entity("light", origin="0 0 700", light_radius="4600 4600 1700", light_center="2300 1500 1500", parallel="1",
-             texture="lights/squarelight1", _color="0.78 0.47 0.30")
-    m.entity("light", origin="0 0 700", light_radius="4600 4600 1700", texture="lights/ambientlight", _color="0.05 0.035 0.03", noshadows="1")
+             texture="lights/squarelight1a", _color="2.4 1.7 1.25")
+    m.entity("light", origin="0 0 700", light_radius="4600 4600 1700", texture="lights/ambientLight", _color="0.5 0.36 0.3", noshadows="1")
     return m.text()
 
 

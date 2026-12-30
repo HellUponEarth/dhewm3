@@ -1664,9 +1664,6 @@ idAFEntity_Vehicle::Spawn
 ================
 */
 void idAFEntity_Vehicle::Spawn( void ) {
-	const char *eyesJointName = spawnArgs.GetString( "eyesJoint", "eyes" );
-	const char *steeringWheelJointName = spawnArgs.GetString( "steeringWheelJoint", "steeringWheel" );
-
 	LoadAF();
 
 	SetCombatModel();
@@ -1674,6 +1671,26 @@ void idAFEntity_Vehicle::Spawn( void ) {
 	SetPhysics( af.GetPhysics() );
 
 	fl.takedamage = true;
+
+	// Code Modification - Drivable Vehicles
+	ReadSpawnArgs();
+	SpawnHeadlights();
+}
+
+/*
+================
+idAFEntity_Vehicle::ReadSpawnArgs
+
+  what a loaded game needs again
+================
+*/
+void idAFEntity_Vehicle::ReadSpawnArgs( void ) {
+	const char *eyesJointName = spawnArgs.GetString( "eyesJoint", "eyes" );
+	const char *steeringWheelJointName = spawnArgs.GetString( "steeringWheelJoint", "steeringWheel" );
+
+	drivable = spawnArgs.GetBool( "drivable" );
+	eyesOffset = spawnArgs.GetVector( "eyesOffset", "0 0 64" );
+	// End of Code Modification - Drivable Vehicles
 
 	if ( !eyesJointName[0] ) {
 		gameLocal.Error( "idAFEntity_Vehicle '%s' no eyes joint specified", name.c_str() );
@@ -1694,7 +1711,6 @@ void idAFEntity_Vehicle::Spawn( void ) {
 	if ( *smokeName != '\0' ) {
 		dustSmoke = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, smokeName ) );
 	}
-	SpawnDriving();	// Code Modification - Drivable Vehicles
 }
 
 /*
@@ -1852,6 +1868,34 @@ void idAFEntity_VehicleSimple::Spawn( void ) {
 	BecomeActive( TH_THINK );
 }
 
+// Code Modification - Drivable Vehicles
+/*
+================
+idAFEntity_VehicleSimple::Save
+================
+*/
+void idAFEntity_VehicleSimple::Save( idSaveGame *savefile ) const {
+	idSaveBlock block( savefile, "wheels" );
+	for ( int i = 0; i < 4; i++ ) {
+		savefile->WriteFloat( wheelAngles[i] );
+	}
+}
+
+/*
+================
+idAFEntity_VehicleSimple::Restore
+================
+*/
+void idAFEntity_VehicleSimple::Restore( idRestoreGame *savefile ) {
+	AddSuspensions();
+	SpawnEngine();
+	idRestoreBlock block( savefile, "wheels" );
+	for ( int i = 0; block.Found() && i < 4; i++ ) {
+		savefile->ReadFloat( wheelAngles[i] );
+	}
+}
+// End of Code Modification - Drivable Vehicles
+
 /*
 ================
 idAFEntity_VehicleSimple::AddSuspensions
@@ -1943,16 +1987,12 @@ void idAFEntity_VehicleSimple::Think( void ) {
 		}
 		// Code Modification - Drivable Vehicles
 		if ( topSpeed > 0.0f ) {
+			velocity = force = 0.0f;
 			if ( player && player->health <= 0 ) {
 				GetOut();
-				velocity = force = steerAngle = 0.0f;
+				steerAngle = 0.0f;
 			}
 			Drive();
-			if ( player ) {
-				// for id's suspensions, where the motor force is per wheel and frame
-				velocity = player->usercmd.forwardmove < 0 ? -topSpeed * 0.25f : topSpeed;
-				force = idMath::Fabs( player->usercmd.forwardmove ) * ( 1.0f / 127.0f ) * af.GetPhysics()->GetMass() * spawnArgs.GetFloat( "acceleration", "300" ) * 0.5f;
-			}
 		}
 		// End of Code Modification - Drivable Vehicles
 

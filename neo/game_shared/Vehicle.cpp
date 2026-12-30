@@ -91,23 +91,20 @@ idAFEntity_Vehicle *idAFEntity_Vehicle::DrivenBy( const idEntity *ent ) {
 /*
 ================
 idAFEntity_Vehicle::IsDrivable
+
+	  id's own suspension only stands, there is no engine without Jolt
 ================
 */
 bool idAFEntity_Vehicle::IsDrivable( void ) const {
-	return drivable && !player && g_vehicles.GetBool() && !gameLocal.isMultiplayer;
+	return drivable && !player && g_vehicles.GetBool() && !gameLocal.isMultiplayer && af.GetPhysics()->IsJoltVehicle();
 }
 
 /*
 ================
-idAFEntity_Vehicle::SpawnDriving
-
-	What only a vehicle made for the player has
+idAFEntity_Vehicle::SpawnHeadlights
 ================
 */
-void idAFEntity_Vehicle::SpawnDriving( void ) {
-	drivable = spawnArgs.GetBool( "drivable" );
-	eyesOffset = spawnArgs.GetVector( "eyesOffset", "0 0 64" );
-
+void idAFEntity_Vehicle::SpawnHeadlights( void ) {
 	const idKeyValue *kv = spawnArgs.MatchPrefix( "def_headlight" );
 	while ( kv ) {
 		const idVec3 offset = spawnArgs.GetVector( va( "headlight%s", kv->GetKey().c_str() + strlen( "def_headlight" ) ) );
@@ -374,10 +371,11 @@ void idAFEntity_Vehicle::DriverKeys( const usercmd_t &cmd, int oldButtons ) {
 
 /*
 ================
-idAFEntity_Vehicle::SaveDriving
+idAFEntity_Vehicle::Save
 ================
 */
-void idAFEntity_Vehicle::SaveDriving( idSaveGame *savefile ) const {
+void idAFEntity_Vehicle::Save( idSaveGame *savefile ) const {
+	idSaveBlock block( savefile, "driver" );
 	savefile->WriteObject( player );
 	savefile->WriteFloat( steerAngle );
 	savefile->WriteBool( exitKey );
@@ -387,15 +385,19 @@ void idAFEntity_Vehicle::SaveDriving( idSaveGame *savefile ) const {
 
 /*
 ================
-idAFEntity_Vehicle::RestoreDriving
+idAFEntity_Vehicle::Restore
 ================
 */
-void idAFEntity_Vehicle::RestoreDriving( idRestoreGame *savefile ) {
-	savefile->ReadObject( reinterpret_cast<idClass *&>( player ) );
-	savefile->ReadFloat( steerAngle );
-	savefile->ReadBool( exitKey );
-	runOver.Restore( savefile );
-	savefile->ReadInt( runOverTime );
+void idAFEntity_Vehicle::Restore( idRestoreGame *savefile ) {
+	ReadSpawnArgs();
+	idRestoreBlock block( savefile, "driver" );
+	if ( block.Found() ) {
+		savefile->ReadObject( reinterpret_cast<idClass *&>( player ) );
+		savefile->ReadFloat( steerAngle );
+		savefile->ReadBool( exitKey );
+		runOver.Restore( savefile );
+		savefile->ReadInt( runOverTime );
+	}
 }
 
 /*
@@ -419,7 +421,11 @@ void idAFEntity_VehicleSimple::SpawnEngine( void ) {
 	if ( topSpeed <= 0.0f ) {
 		return;
 	}
-	const float mass = physics->GetMass();
+	// the figure only knows its whole mass from the first step on
+	float mass = 0.0f;
+	for ( int i = 0; i < physics->GetNumBodies(); i++ ) {
+		mass += physics->GetMass( i );
+	}
 	const float acceleration = spawnArgs.GetFloat( "acceleration", "300" );
 	const float brakes = spawnArgs.GetFloat( "brakes", "500" );
 
@@ -570,7 +576,8 @@ void idPlayer::Weapon_Vehicle( void ) {
 			ShowTip( spawnArgs.GetString( "text_infoTitle" ), va( "%s: hand brake\n%s: get out\n%s: change view", brake.c_str(), leave.c_str(), camera.c_str() ), true );
 		}
 	}
-	buttonMask |= BUTTON_ATTACK;
+	// one press does one thing
+	buttonMask |= usercmd.buttons & BUTTON_ATTACK;
 }
 
 /*
