@@ -17,6 +17,19 @@ def sheet(path, left, right, thick=3.4, bow=0, seed=1, ragged=5, mat='paint', ac
     o = loft('plate', rings, mat); return bevel(o, .55, 2, 7)
 def ragged_ring(seed, w, h, n, amp):
     G = np.random.default_rng(seed); return [((w+G.uniform(-amp, amp))*(1 if abs(math.cos(a)) > .75 else 1.02*abs(math.cos(a))/.75)*(1 if math.cos(a) > 0 else -1), 206+(h+G.uniform(-amp, amp))*(1 if abs(math.sin(a)) > .7 else abs(math.sin(a))/.7)*(1 if math.sin(a) > 0 else -1)) for a in np.linspace(0, 2*math.pi, n, endpoint=False)+.04]
+def buckle(parts, y0=20, y1=44, step=9):
+    """pushes the back of the door in round the hole: a broad dent with folds running through it. Whatever lies deeper than y0 stays straight"""
+    f = lambda x, z: 14*math.exp(-(x/64)**2-((z-206)/92)**2)+11*abs(math.sin((x*.7+z)/33+1.3*math.sin(z/64)))*math.exp(-(x/96)**4-((z-215)/165)**4)
+    for o in parts:
+        if max(v.co.y for v in o.data.vertices) < y0+4: continue
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        for a, i in ((0, (-108, 109)), (2, (56, 400))):
+            lo, hi = min(v.co[a] for v in bm.verts), max(v.co[a] for v in bm.verts); n = [0, 0, 0]; n[a] = 1
+            for q in np.arange(*i, step):
+                if lo+.5 < q < hi-.5: c = [0, 0, 0]; c[a] = q; bmesh.ops.bisect_plane(bm, geom=bm.verts[:]+bm.edges[:]+bm.faces[:], plane_co=c, plane_no=n, dist=1e-4)
+        for v in bm.verts: v.co.y -= f(v.co.x, v.co.z)*min(1, max(0, (v.co.y-y0)/(y1-y0)))
+        bmesh.ops.triangulate(bm, faces=[p for p in bm.faces if len(p.verts) > 4]); bm.to_mesh(o.data); bm.free()
+    return parts
 def smashed_door():
     P = []
     # what still stands: two posts, a head and a sill, with long plain panels on the outside
@@ -43,6 +56,7 @@ def smashed_door():
             zz = (54, 110, 150, 200, 240, 320, 400); P += [sweep(smooth([(s*(x+G.uniform(-2, 2)*(0 < i < 6)), 24-(k % 2)*9+G.uniform(-3, 3)*(0 < i < 6), z) for i, z in enumerate(zz)], 60), r, m, n=20)]
             P += [bevel(cyl('collar', (s*x, 24-(k % 2)*9, z), Z, r+2.4, 7, 28, 'dark'), .7, 2) for z in (76, 306, 376)]
         for k in range(5): x, z, l = s*G.uniform(56, 106), (242, 326)[k % 2], G.uniform(24, 58); y = G.uniform(-20, 6); P += [sweep(smooth([(x, y, z), (x+2, y-4, z-l*.4), (x+G.uniform(-7, 7), y-7, z-l)], 26), 1.1, 'rubber', n=10), bevel(cyl('end', (x, y, z-3), Z, 2, 4, 14, 'steel'), .4, 2)]
+    P = buckle(flat(P))
     # torn plates
     P += [sheet([(-49.6, 412), (-54, 385), (-72, 340), (-100, 295), (-132, 254), (-140, 238)], [-84, -92, -102, -110, -112, -106], [-49, -48, -47, -47, -50, -58], bow=7, seed=2), sheet([(-49.6, 412), (-53, 388), (-64, 345), (-80, 300), (-91, 262), (-95, 240)], [49, 46, 48, 52, 56, 57], [86, 96, 106, 112, 113, 104], bow=11, seed=3)]
     P += [sheet([(-49, 446), (-50, 410), (-48, 360), (-40, 320), (-30, 290), (-36, 266)], [-38, -38, -36, -34, -31, -18], [38, 38, 36, 34, 31, 18], thick=5, bow=4, seed=4, ragged=3)]
