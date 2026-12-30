@@ -45,7 +45,7 @@ def mcityc27a():
     return done('mcityc27a', P, 64, 128)
 
 # ---- hatch with a warning board, two pads and a ring, 64 x 128 (minpanel1, ghopanel1)
-def minpanel1():
+def minpanel1w():
     scale(1, 128); B = -5; P = [ground(64, 128, 3.6)]
     o = plate('upper', poly((1, .8), (63, .8), (63, 15.4), (61, 17.4), (61, 77), (63, 79), (63, 95.2), (1, 95.2), (1, 79), (3, 77), (3, 17.4), (1, 15.4)), B, 0, 'paint', .5); hole(o, R(8.6, 26.6, 55.4, 85), 3, 'paint', 0, 1.5); P.append(bevel(o, .35))
     P += [slab(R(8, 16, 56, 25.6), -.2, .5, 'paint', .3, .2)]+[slab(R(x, 15.4, x+7.6, 16.8), 0, .8, 'frame', .15, .1) for x in (17.2, 39.2)]+[plate('slot', q, .4, .85, 'frame', .2) for q in (capsule(12, 20.4, 5.6, .8, math.radians(50)), capsule(52, 20.4, 5.6, .8, math.radians(130)))]
@@ -56,7 +56,7 @@ def minpanel1():
     P += rivets([(x, y) for x in (6, 58) for y in (5.8, 90.4)], 0, 1.2, .45, 9, 'steel')+[slab(R(x, 93, x+6.4, 94.4), -.2, .4, 'frame', .12, .08) for x in (8.6, 49)]
     o = plate('lower', poly((1, 96.6), (63, 96.6), (63, 104), (61, 106), (61, 118), (63, 120), (63, 127.2), (1, 127.2), (1, 120), (3, 118), (3, 106), (1, 104)), B, 0, 'paint', .5); hole(o, R(8.4, 104.4, 55.6, 117), 2.2, 'dark', 0, 1.2)
     P += [bevel(o, .35), slab(R(20, 103.6, 42.4, 106.2), -.4, .4, 'frame', .25, .15), slab(R(28, 114, 36, 116.4), -2.1, -.9, 'frame', .25, .15)]+rivets([(x if s else 64-x, y) for s in (0, 1) for x, y in ((13.6, 110), (18.2, 110), (22.8, 110), (16, 113), (20.4, 113))], -2.2, .9, .6, 8, 'steel')+rivets([(x, y) for x in (6, 58) for y in (100.8, 123.8)], 0, 1.2, .45, 9, 'steel')
-    return done('minpanel1', P, 64, 128)
+    return done('minpanel1w', P, 64, 128)
 
 # ---- five boards with rounded corners, one above the other, 128 x 128 (sopanel1)
 def sopanel1():
