@@ -75,6 +75,8 @@ def hazard(v, P, pc):
     """black diagonal stripes above and below the airlock door's lettering. The game turns this leaf over, so the lettering is upside down here"""
     x, y, z = P.T; run = 89.6*np.arctan2(-x, y); on = (np.hypot(x, y) > 88.5) & (run > 30.5) & (run < 74) & (np.abs(z) > 14.2) & (np.abs(z) < 20) & (np.modf((run+z)/7+50)[0] < .5)
     return np.where(on[:, None], np.array([.012, .012, .012], 'f4'), pc)
+def PHOBOS_BAND(v, p, c):
+    import phobos; return phobos.hazard(v, p, c)
 def laptop_print():
     """letters on the keys, in the places that office.laptop() gives them, and the name on the lid"""
     for k, (n, row) in enumerate(((14, 'EFFFFFFFFFFFFF'), (14, '`1234567890-=<'), (13, '>QWERTYUIOP[]'), (12, '^ASDFGHJKL;#'), (11, '^ZXCVBNM,.^'))):
@@ -634,6 +636,20 @@ PROPS = {
     'rifle_case': dict(FIXED, zoom=8, path='models/weapons/shell1/mshell_lo.lwo', make=('odds', 'brass'), solid=('odds', 'CASE'), noshadow=1, rules=1, size=512, rusty=.2, paint={'': (120, 100, 50)}, frame=(110, 100, 78), look=dict(steel=(168, 130, 62))),
     'shotgun_shell': dict(FIXED, zoom=8, path='models/weapons/shell1/sshell_bigger.lwo', make=('odds', 'shotshell'), solid=('odds', 'HULL'), noshadow=1, rules=1, size=512, rusty=.2, paint={'': (122, 12, 10)}, frame=(110, 100, 78), look=dict(steel=(158, 126, 64))),
     'cavedoor2': dict(FIXED, path='models/mapobjects/doors/cavedoor2/cavedoor2.lwo', make=('odds', 'cave_leaf'), solid=('odds', 'CAVED'), rules=1, rusty=2.2, size=2048, paint={'': (134, 90, 26)}, frame=(120, 78, 22)),
+    # --- Resurrection of Evil, batch 1: monorail doors and the dig sites (phobos.py, erebus.py) ---
+    'tram_door_frame': dict(FIXED, path='models/mapobjects/phobos/tram_door_frame.lwo', make=('phobos', 'frame'), solid=('phobos', 'FRAME'), rules=1, rusty=2.0, paint={'': (92, 62, 50)}, frame=(58, 54, 46), look=dict(kept=.6, accent=(130, 80, 28), steel=(128, 122, 112))),
+    'tram_door_a': dict(FIXED, path='models/mapobjects/phobos/tram_door_a.lwo', make=('phobos', 'door_right'), solid=('phobos', 'RIGHT'), rules=1, rusty=1.9, paint={'': (72, 60, 48)}, frame=(52, 47, 40), look=dict(kept=.55, accent=(130, 80, 28))),
+    'tram_door_b': dict(FIXED, path='models/mapobjects/phobos/tram_door_b.lwo', make=('phobos', 'door_left'), solid=('phobos', 'LEFT'), rules=1, rusty=1.9, paint={'': (72, 60, 48)}, frame=(52, 47, 40), look=dict(kept=.55, accent=(130, 80, 28))),
+    'tram_door_c': dict(FIXED, path='models/mapobjects/phobos/tram_door_c.lwo', make=('phobos', 'door_foot'), solid=('phobos', 'FOOTS'), rules=1, rusty=2.0, paint={'': (72, 60, 48)}, frame=(52, 47, 40), zones=PHOBOS_BAND, look=dict(kept=.55, accent=(130, 80, 28))),
+    'gon_pipe_1': dict(FIXED, path='models/mapobjects/phobos/gon_pipe_1.lwo', make=('erebus', 'hose'), solid=('erebus', 'HOSE'), rules=1, busy=1, rusty=.9, size=1024, paint={'': (120, 110, 84)}, frame=(84, 78, 62)),
+    'd3xp_ccase_comp2': dict(FIXED, path='models/mapobjects/exgen/d3xp_ccase_comp2.lwo', make=('erebus', 'field_case'), solid=('erebus', 'CASE_'), rules=1, rusty=1.0, plastic=True, paint={'': (34, 54, 38)}, frame=(62, 56, 48), look=dict(kept=.5, accent=(168, 112, 22)), decals=[('UAC', '+x', 0, 28.0, 1.4, (168, 112, 22))]),
+    'd3xp_pcell': dict(FIXED, path='models/mapobjects/exgen/d3xp_pcell.lwo', make=('erebus', 'power_cell'), solid=('erebus', 'CELL'), rules=1, busy=1, size=2048, zoom=2, rusty=.9, paint={'': (140, 82, 22)}, frame=(46, 43, 41), lamp=(120, 200, 205), glow=(.16, .85, .92), look=dict(kept=.5, accent=(168, 166, 158)), decals=[(t, '@5.72', at, z, .95, (170, 168, 160)) for at in (-3.95, 13.95) for t, z in (('P-CELL', -2.6), ('MK - 8', -4.2))]),
+    'ex_gen_monitor_frame': dict(FIXED, path='models/mapobjects/exgen/ex_gen_monitor_frame.lwo', make=('erebus', 'lab_screen'), solid=[((-9.9, -1.7, -10.1), (9.9, 1.7, 10.1))], quads=('erebus', 'LAB_GUI'), rules=1, size=2048, zoom=1.6, rusty=.8, paint={'': (62, 66, 72)}, frame=(48, 48, 47), look=dict(kept=.5, blank=1, accent=(150, 74, 20))),
+    'techdoor_window3': dict(FIXED, path='models/mapobjects/techdoor_window/techdoor_window3_lo.lwo', make=('erebus', 'lab_door'), solid=('erebus', 'LAB_DOOR'), rules=1, rusty=1.5, size=2048, paint={'': (66, 74, 72)}, frame=(44, 48, 46), lamp=(214, 206, 180), glow=(.9, .84, .66), look=dict(kept=.5, accent=(120, 84, 22))),
+    'small_wall_fixture1': dict(FIXED, path='models/mapobjects/base/lights/small_wall_fixture1.ase', make=('erebus', 'wall_lamp'), solid=('erebus', 'LAMP_'), quads=('erebus', 'lamp_glass'), rules=1, rusty=1.3, size=2048, paint={'': (58, 66, 60)}, frame=(62, 66, 64)),
+    'grinder_1': dict(FIXED, path='models/mapobjects/erebus/grinder_1.lwo', make=('erebus', 'crusher_wheel'), solid=('erebus', 'WHEEL'), rules=1, busy=1, rusty=1.7, size=2048, paint={'': (70, 68, 63)}, frame=(58, 57, 54), look=dict(kept=.4, accent=(150, 104, 24))),
+    'grinder_2': dict(FIXED, path='models/mapobjects/erebus/grinder_2.lwo', make=('erebus', 'crusher_roller'), solid=('erebus', 'ROLLER'), rules=1, rusty=1.7, size=2048, paint={'': (74, 73, 69)}, frame=(58, 57, 54), look=dict(kept=.4, accent=(150, 104, 24))),
+    'ceilingtank': dict(FIXED, path='models/mapobjects/recycle/ceilingtank.ase', make=('erebus', 'hung_tank'), solid=('erebus', 'TANK'), rules=1, rusty=2.6, paint={'': (64, 104, 108)}, frame=(70, 68, 62), look=dict(kept=.4, accent=(150, 104, 24)), decals=[('T-14', '@39.96', 20, 72, 16, (150, 156, 150))]),
     'airlock_gear': dict(FIXED, zoom=1.5, path=D+'airlockdoor/separates/d3r_airgear.lwo', make=('hung', 'air_gear'), solid=('hung', 'GEAR'), rules=1, busy=1, rusty=1.2, size=2048, skins={'': None, '_enpro': 'skins/airlockdoor'}, old=None, paint={'': (110, 106, 100), '_enpro': (66, 64, 55)}, frame=(80, 80, 80), look=dict(accent={'': (196, 92, 16), '_enpro': (110, 62, 24)}, plain=2)),
     'swing_hood': dict(FIXED, zoom=1.5, path='models/mapobjects/swinglights/d3r_swinghood.lwo', make=('hung', 'swing_hood'), solid=('hung', 'HOOD'), rules=1, rusty=1.5, size=2048, paint={'': (62, 52, 46)}, frame=(56, 54, 50), lamp=(190, 188, 170), glow=(1, .96, .86)),
     'crane_claw': dict(FIXED, zoom=1.5, path='models/mapobjects/crane/d3r_claw.lwo', make=('hung', 'claw'), solid=('hung', 'CLAW'), rules=1, busy=1, rusty=1.4, size=2048, paint={'': (176, 112, 22)}, frame=(58, 58, 58)),
@@ -768,7 +784,7 @@ def bake(name, scale):
         if y > 0: c, w = c[::-1], w[::-1]
         out.append(lwo.quad(mat, *c, uv=w))
     q = p.get('quads', ()); q = getattr(importlib.import_module(q[0]), q[1]) if len(q) == 2 and isinstance(q[0], str) else q; q = q() if callable(q) else q   # (module, list or function)
-    out += [lwo.quad(*x) for x in q]
+    out += [lwo.quad(*x[:5], x[5:]) if len(x) > 6 else lwo.quad(*x) for x in q]   # the four texture corners may follow one by one
     if p.get('more'): out += getattr(importlib.import_module(p['more'][0]), p['more'][1])()
     if p.get('rig'):
         r = getattr(importlib.import_module(p['rig'][0]), p['rig'][1])(out)
