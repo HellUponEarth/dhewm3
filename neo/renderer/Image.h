@@ -341,7 +341,7 @@ void	R_ImageStreaming_Shutdown( void );
 
 
 // data is RGBA
-void	R_WriteTGA( const char *filename, const byte *data, int width, int height, bool flipVertical = false );
+void	R_WriteTGA( const char *filename, const byte *data, int width, int height, bool flipVertical = false, bool inBackground = false );	// Code Modification - Safe Files: inBackground
 // data is an 8 bit index into palette, which is RGB (no A)
 void	R_WritePalTGA( const char *filename, const byte *data, const byte *palette, int width, int height, bool flipVertical = false );
 // data is in top-to-bottom raster order unless flipVertical is set

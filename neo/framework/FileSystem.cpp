@@ -41,6 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #endif
 
 #include "idlib/hashing/MD4.h"
+#include "framework/SafeFile.h"	// Code Modification - Safe Files
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/Licensee.h"
 #include "framework/Unzip.h"
@@ -959,6 +960,8 @@ idFileSystemLocal::RemoveFile
 */
 void idFileSystemLocal::RemoveFile( const char *relativePath ) {
 	idStr OSPath;
+
+	SafeFile_WaitFor( relativePath );	// Code Modification - Safe Files: or it would come back
 
 	if ( fs_devpath.GetString()[0] ) {
 		OSPath = BuildOSPath( fs_devpath.GetString(), gameFolder, relativePath );
@@ -2849,6 +2852,8 @@ void idFileSystemLocal::Shutdown( bool reloading ) {
 	Sys_DestroyThread(backgroundThread);
 	backgroundThread_exit = false;
 
+	SafeFile_Finish();	// Code Modification - Safe Files
+
 	gameFolder.Clear();
 
 	serverPaks.Clear();
@@ -3079,6 +3084,7 @@ idFile *idFileSystemLocal::OpenFileReadFlags( const char *relativePath, int sear
 	}
 
 	CrashReport_File( relativePath );	// Code Modification - Crash Reports
+	SafeFile_WaitFor( relativePath );	// Code Modification - Safe Files: it may still be on its way
 
 	if ( foundInPak ) {
 		*foundInPak = NULL;
