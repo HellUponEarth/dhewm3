@@ -27,6 +27,7 @@ All pictures are .png at full size. Open them in GIMP.
   name_lit   the colour with the original light still in it, for the few materials without these maps
   name_c     a decal that adds light. Its empty areas have to stay pure black.
 
+Colours that share one normal map have it only once. The column "Normal map" of the index says where.
 A second version of a name (name_2_d) belongs to a material that uses the same colour with other maps.
 
 "Index - remade textures.csv" lists every file, its size, the original it was made from, the file the game reads, and
@@ -93,6 +94,7 @@ def main():
     img = d3r.Images(fs, files)
     texts = d3r.merge_roe(fs)
     sets, extra, cutouts, new = d3r.plan(fs, img, texts)
+    normal = {rel: s.n for s in sets for rel in (s.d, s.orm)}
     source = {}     # made file -> the original picture it comes from
     for s in sets:
         first = s.dprog.leaves()[0]
@@ -156,9 +158,11 @@ def main():
             print("%d/%d, %.0f min left" % (n, len(jobs), (time.time() - start) / n * (len(jobs) - n) / 60), flush=True)
     with open(os.path.join(out, "Index - remade textures.csv"), "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["Game", "Type", "File here", "How it was made", "Original", "File in the game", "Width", "Height"])
+        w.writerow(["Game", "Type", "File here", "How it was made", "Original", "File in the game", "Width", "Height", "Normal map"])
+        here = {i[5]: i[2] for i in info.values()}
         for _, dst in jobs:
-            w.writerow(info[dst.lower()] + list(sizes[dst]))
+            i = info[dst.lower()]
+            w.writerow(i + list(sizes[dst]) + [here.get(normal.get(i[5]), "")])
     with open(os.path.join(out, "Guide.txt"), "w", encoding="utf-8", newline="\r\n") as f:
         f.write(GUIDE)
     shutil.copytree(os.path.join(files, "materials"), os.path.join(out, "Materials"), dirs_exist_ok=True)
