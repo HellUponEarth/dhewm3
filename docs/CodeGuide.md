@@ -108,6 +108,7 @@ for people who want the original game.
 | Models | `renderer/Model.cpp`, `renderer/Model_md5.cpp`, `renderer/Model_iqm.cpp`; monsters skinned on the card: `renderer/GpuSkinning.cpp`, `renderer/Vulkan/vk_skin.cpp` |
 | Real 3D from flat textures | `renderer/ReliefMesh.cpp`; models in place of wall pictures: `renderer/WallPanels.cpp` |
 | Holes and dents in walls | what a shot does: `game_shared/WallDamage.cpp`; how the wall is cut: `renderer/WallHoles.cpp` |
+| Spreading fire | what burns and how fast: `Fuel()` in `game_shared/FireSpread.cpp`; what a prop is made of: `game_shared/PropMaterial.cpp`; see [SpreadingFire.md](SpreadingFire.md) |
 | What gets drawn at all | `renderer/tr_main.cpp`, `renderer/tr_light.cpp`, `renderer/RenderWorld_portals.cpp` |
 | Copying the next rooms to the card before they are seen | `renderer/MeshesAhead.cpp`, `VK_Scene_MeshesAhead` in `renderer/Vulkan/vk_scene.cpp` |
 | Order of the passes | `renderer/Vulkan/vk_backend.cpp` |
