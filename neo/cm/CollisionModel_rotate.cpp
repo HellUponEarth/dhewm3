@@ -1378,6 +1378,7 @@ void idCollisionModelManagerLocal::Rotation180( trace_t *results, const idVec3 &
 		tw.maxDistFromHeartPlane1 = CM_BOX_EPSILON;
 
 		// trace through the model
+		SetupWideTrace( &tw );	// Code Modification - Wide Collision
 		idCollisionModelManagerLocal::TraceThroughModel( &tw );
 
 		// store results
@@ -1588,6 +1589,7 @@ void idCollisionModelManagerLocal::Rotation180( trace_t *results, const idVec3 &
 	tw.modelVertexRotation.Set( tw.origin, tw.axis, -tw.angle );
 
 	// trace through the model
+	SetupWideTrace( &tw );	// Code Modification - Wide Collision
 	idCollisionModelManagerLocal::TraceThroughModel( &tw );
 
 	// store results

@@ -564,6 +564,7 @@ int idCollisionModelManagerLocal::ContentsTrm( trace_t *results, const idVec3 &s
 	}
 
 	// trace through the model
+	SetupWideTrace( &tw );	// Code Modification - Wide Collision
 	idCollisionModelManagerLocal::TraceThroughModel( &tw );
 
 	*results = tw.trace;

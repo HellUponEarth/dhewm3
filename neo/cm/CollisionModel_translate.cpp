@@ -511,6 +511,94 @@ void idCollisionModelManagerLocal::TranslateVertexThroughTrmPolygon( cm_traceWor
 	}
 }
 
+// Code Modification - Wide Collision
+/*
+================
+idCollisionModelManagerLocal::SetupWideTrm
+
+  Puts the lines of the trm side by side: which vertex passes an edge at which side is then found for eight at a time.
+================
+*/
+void idCollisionModelManagerLocal::SetupWideTrm( cm_traceWork_t *tw ) {
+	int i, j;
+
+	if ( !tw->wide ) {
+		return;
+	}
+
+	// places that are not used keep the numbers of an earlier trace: their sides are never looked at
+	tw->vertexLines.num = tw->numVerts;
+	for ( i = 0; i < tw->numVerts; i++ ) {
+		if ( tw->vertices[i].used ) {
+			for ( j = 0; j < 6; j++ ) {
+				tw->vertexLines.p[j][i] = tw->vertices[i].pl[j];
+			}
+		}
+	}
+	// edges count from 1, edge 32 takes the free place 0
+	memset( tw->edgeVertexBits, 0, sizeof( tw->edgeVertexBits ) );
+	tw->edgeLines.num = Min( tw->numEdges + 1, SOA_MAX_LINES );
+	for ( i = 1; i <= tw->numEdges; i++ ) {
+		const cm_trmEdge_t &edge = tw->edges[i];
+		if ( edge.used ) {
+			for ( j = 0; j < 6; j++ ) {
+				tw->edgeLines.p[j][i & 31] = edge.pl[j];
+			}
+			tw->edgeVertexBits[i & 31] = ( 1u << edge.vertexNum[0] ) | ( 1u << edge.vertexNum[1] );
+		}
+	}
+}
+
+/*
+================
+idCollisionModelManagerLocal::FindCrossingTrmEdges
+
+  Returns a bit for each trm edge that passes through one of the polygon edges as seen along the movement: only those
+  can hit one, TranslateTrmEdgeThroughPolygon would skip the others. The sides are the same numbers
+  CM_SetEdgeSidedness and CM_SetVertexSidedness calculate one by one, so they are stored for all tests after this.
+================
+*/
+unsigned int idCollisionModelManagerLocal::FindCrossingTrmEdges( cm_traceWork_t *tw, const cm_polygon_t *p ) {
+	int i, edgeNum;
+	unsigned int candidates, crossing;
+	unsigned int sides[CM_MAX_POLYGON_EDGES], split[CM_MAX_POLYGON_EDGES];
+	cm_edge_t *e;
+	cm_vertex_t *v;
+
+	// the sides at which the trm vertices pass the polygon edges
+	idSIMDSoA::LineSides( tw->polygonEdgePlueckerCache[0].ToFloatPtr(), p->numEdges, tw->vertexLines, sides );
+	candidates = 0;
+	for ( i = 0; i < p->numEdges; i++ ) {
+		e = tw->model->edges + abs( p->edges[i] );
+		e->side = sides[i];
+		e->sideSet = ~0u;
+		// skip edges that are already checked, and internal ones, which never collide
+		if ( e->checkcount == checkCount || e->internal ) {
+			split[i] = 0;
+		} else {
+			split[i] = idSIMDSoA::SplitPairs( sides[i], tw->edgeVertexBits, tw->edgeLines.num );
+			candidates |= split[i];
+		}
+	}
+	if ( !candidates ) {
+		return 0;
+	}
+
+	// the sides at which the polygon vertices pass the trm edges
+	idSIMDSoA::LineSides( tw->polygonVertexPlueckerCache[0].ToFloatPtr(), p->numEdges, tw->edgeLines, sides );
+	crossing = 0;
+	for ( i = 0; i < p->numEdges; i++ ) {
+		edgeNum = p->edges[i];
+		e = tw->model->edges + abs( edgeNum );
+		v = tw->model->vertices + e->vertexNum[INTSIGNBITSET( edgeNum )];
+		v->side = sides[i];
+		v->sideSet = ~0u;
+		crossing |= split[i] & ( sides[i] ^ sides[i + 1 < p->numEdges ? i + 1 : 0] );
+	}
+	return crossing;
+}
+// End of Code Modification - Wide Collision
+
 /*
 ================
 idCollisionModelManagerLocal::TranslateTrmThroughPolygon
@@ -613,10 +701,13 @@ bool idCollisionModelManagerLocal::TranslateTrmThroughPolygon( cm_traceWork_t *t
 			}
 		}
 
+		// Code Modification - Wide Collision
+		const unsigned int crossing = tw->wide ? FindCrossingTrmEdges( tw, p ) : ~0u;
+
 		// trace trm edges through polygon
 		for ( i = 1; i <= tw->numEdges; i++ ) {
 			be = tw->edges + i;
-			if ( be->used ) {
+			if ( be->used && ( ( crossing >> ( i & 31 ) ) & 1 ) ) {	// Code Modification - Wide Collision
 				idCollisionModelManagerLocal::TranslateTrmEdgeThroughPolygon( tw, p, be);
 			}
 		}
@@ -841,6 +932,7 @@ void idCollisionModelManagerLocal::Translation( trace_t *results, const idVec3 &
 		tw.numEdges = tw.numPolys = 0;
 		tw.pointTrace = true;
 		// trace through the model
+		SetupWideTrace( &tw );	// Code Modification - Wide Collision
 		idCollisionModelManagerLocal::TraceThroughModel( &tw );
 		// store results
 		*results = tw.trace;
@@ -1027,6 +1119,10 @@ void idCollisionModelManagerLocal::Translation( trace_t *results, const idVec3 &
 	tw.maxDistFromHeartPlane2 += CM_BOX_EPSILON;
 
 	// trace through the model
+	// Code Modification - Wide Collision
+	SetupWideTrace( &tw );
+	SetupWideTrm( &tw );
+	// End of Code Modification - Wide Collision
 	idCollisionModelManagerLocal::TraceThroughModel( &tw );
 
 	// if we're getting contacts

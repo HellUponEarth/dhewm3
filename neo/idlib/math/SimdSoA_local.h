@@ -25,7 +25,10 @@ bool	SoA_HaveAVX2Kernels( void );
 	int		CullSpheres_##suffix( const float *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible, int begin, int end ); \
 	int		OBBOverlapsBoxes_##suffix( const float *obb, const boundsSoA_t &b, unsigned char *overlap, int begin, int end ); \
 	void	TransformPoints_##suffix( const float *m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int begin, int end ); \
-	void	Lerp_##suffix( const float *a, const float *b, float t, float *out, int begin, int end );
+	void	Lerp_##suffix( const float *a, const float *b, float t, float *out, int begin, int end ); \
+	void	CullBoxGroups_##suffix( const boxGroupQuery_t &q, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed ); \
+	void	LineSides_##suffix( const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides ); \
+	unsigned int	SplitPairs_##suffix( unsigned int sides, const unsigned int *pairMasks, int num );
 
 SOA_DECLARE_LEVEL( SSE41 )
 SOA_DECLARE_LEVEL( AVX2 )

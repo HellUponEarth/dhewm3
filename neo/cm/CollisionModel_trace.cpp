@@ -54,6 +54,149 @@ Trace through the spatial subdivision
 ===============================================================================
 */
 
+// Code Modification - Wide Collision
+/*
+================
+idCollisionModelManagerLocal::SetupWideTrace
+
+  Prepares the test that throws out eight polygons or brushes at a time. It repeats the first tests of
+  TranslateTrmThroughPolygon, RotateTrmThroughPolygon, TestTrmInPolygon and TestTrmVertsInBrush with some slack, and
+  whatever passes still goes through those, so the result of a trace never depends on it.
+
+  Call this right before TraceThroughModel, when the trace is set up.
+================
+*/
+void idCollisionModelManagerLocal::SetupWideTrace( cm_traceWork_t *tw ) {
+	int i;
+	float size, slack;
+
+	tw->wide = idSIMDSoA::GetLevel() > idSIMDSoA::LEVEL_SCALAR;
+	if ( !tw->wide || !tw->model->refGroups ) {
+		return;
+	}
+
+	// the largest numbers in the plane distances below, floats are good for about 1e-7 of that
+	size = 0.0f;
+	for ( i = 0; i < 3; i++ ) {
+		size += Max( idMath::Fabs( tw->model->bounds[0][i] ), idMath::Fabs( tw->model->bounds[1][i] ) );
+		size += Max( idMath::Fabs( tw->bounds[0][i] ), idMath::Fabs( tw->bounds[1][i] ) );
+	}
+	slack = size * 1e-5f;
+
+	boxGroupQuery_t &q = tw->groupQuery;
+	memset( &q, 0, sizeof( q ) );
+	q.contents = tw->contents;
+	q.sideSlack = idMath::INFINITY;
+
+	if ( !tw->positionTest ) {
+		for ( i = 0; i < 4; i++ ) {
+			q.slab[0][i] = tw->heartPlane1[i];
+		}
+		q.slabDist[0] = tw->maxDistFromHeartPlane1 + slack;
+	}
+	if ( !tw->positionTest && !tw->rotation ) {
+		for ( i = 0; i < 4; i++ ) {
+			q.slab[1][i] = tw->heartPlane2[i];
+		}
+		q.slabDist[1] = tw->maxDistFromHeartPlane2 + slack;
+		for ( i = 0; i < 3; i++ ) {
+			q.dir[i] = tw->dir[i];
+			q.dirSlack += idMath::Fabs( tw->dir[i] ) * 1e-5f;
+		}
+	} else if ( !tw->model->isConvex ) {
+		// the bounds have to cross the polygon plane. A convex model needs id's test, which ends the trace in front of one
+		for ( i = 0; i < 3; i++ ) {
+			q.center[i] = ( tw->bounds[0][i] + tw->bounds[1][i] ) * 0.5f;
+			q.extents[i] = tw->bounds[1][i] - q.center[i];
+		}
+		q.sideSlack = slack;
+	}
+}
+
+/*
+================
+CM_CullGroups
+
+  A polygon in several nodes is thrown out in each of them without setting its checkcount. That gives the same
+  result: the bounds of a trace only get smaller on the way, all else stays, so it would not pass later on either.
+  (Rounding may move them out by a hair when they shrink. What passes only because of that is still about
+  CM_BOX_EPSILON away from the movement, too far to be hit.)
+================
+*/
+static ID_INLINE int CM_CullGroups( cm_traceWork_t *tw, const cm_refGroups_t *groups, int first, byte passed[CM_GROUPS_PER_CULL] ) {
+	int i, num;
+
+	for ( i = 0; i < 3; i++ ) {
+		tw->groupQuery.mins[i] = tw->bounds[0][i];
+		tw->groupQuery.maxs[i] = tw->bounds[1][i];
+	}
+	num = Min( groups->numGroups - first, CM_GROUPS_PER_CULL );
+	idSIMDSoA::CullBoxGroups( tw->groupQuery, groups->boxes + first, num, passed );
+	return num;
+}
+
+/*
+================
+idCollisionModelManagerLocal::TraceTrmThroughPolygonGroups
+
+  returns true if the trace is done
+================
+*/
+bool idCollisionModelManagerLocal::TraceTrmThroughPolygonGroups( cm_traceWork_t *tw, const cm_refGroups_t *groups ) {
+	int first, num, i, bits;
+	byte passed[CM_GROUPS_PER_CULL];
+	bool done;
+
+	for ( first = 0; first < groups->numGroups; first += num ) {
+		num = CM_CullGroups( tw, groups, first, passed );
+		for ( i = 0; i < num; i++ ) {
+			cm_polygon_t **p = (cm_polygon_t **)groups->items + ( first + i ) * SOA_BOX_GROUP;
+			for ( bits = passed[i]; bits; bits >>= 1, p++ ) {
+				if ( !( bits & 1 ) ) {
+					continue;
+				}
+				if ( tw->positionTest ) {
+					done = TestTrmInPolygon( tw, *p );
+				} else if ( tw->rotation ) {
+					done = RotateTrmThroughPolygon( tw, *p );
+				} else {
+					done = TranslateTrmThroughPolygon( tw, *p );
+				}
+				if ( done ) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+/*
+================
+idCollisionModelManagerLocal::TestTrmVertsInBrushGroups
+
+  returns true if any of the trm vertices is inside a brush
+================
+*/
+bool idCollisionModelManagerLocal::TestTrmVertsInBrushGroups( cm_traceWork_t *tw, const cm_refGroups_t *groups ) {
+	int first, num, i, bits;
+	byte passed[CM_GROUPS_PER_CULL];
+
+	for ( first = 0; first < groups->numGroups; first += num ) {
+		num = CM_CullGroups( tw, groups, first, passed );
+		for ( i = 0; i < num; i++ ) {
+			cm_brush_t **b = (cm_brush_t **)groups->items + ( first + i ) * SOA_BOX_GROUP;
+			for ( bits = passed[i]; bits; bits >>= 1, b++ ) {
+				if ( ( bits & 1 ) && TestTrmVertsInBrush( tw, *b ) ) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+// End of Code Modification - Wide Collision
+
 /*
 ================
 idCollisionModelManagerLocal::TraceTrmThroughNode
@@ -63,6 +206,11 @@ void idCollisionModelManagerLocal::TraceTrmThroughNode( cm_traceWork_t *tw, cm_n
 	cm_polygonRef_t *pref;
 	cm_brushRef_t *bref;
 
+	// Code Modification - Wide Collision
+	const cm_refGroups_t *polygonGroups = tw->wide ? node->polygonGroups : NULL;
+	const cm_refGroups_t *brushGroups = tw->wide ? node->brushGroups : NULL;
+	// End of Code Modification - Wide Collision
+
 	// position test
 	if ( tw->positionTest ) {
 		// if already stuck in solid
@@ -70,7 +218,14 @@ void idCollisionModelManagerLocal::TraceTrmThroughNode( cm_traceWork_t *tw, cm_n
 			return;
 		}
 		// test if any of the trm vertices is inside a brush
-		for ( bref = node->brushes; bref; bref = bref->next ) {
+		// Code Modification - Wide Collision
+		if ( brushGroups ) {
+			if ( TestTrmVertsInBrushGroups( tw, brushGroups ) ) {
+				return;
+			}
+		}
+		// End of Code Modification - Wide Collision
+		else for ( bref = node->brushes; bref; bref = bref->next ) {
 			if ( idCollisionModelManagerLocal::TestTrmVertsInBrush( tw, bref->b ) ) {
 				return;
 			}
@@ -79,6 +234,12 @@ void idCollisionModelManagerLocal::TraceTrmThroughNode( cm_traceWork_t *tw, cm_n
 		if ( tw->pointTrace ) {
 			return;
 		}
+		// Code Modification - Wide Collision
+		if ( polygonGroups ) {
+			TraceTrmThroughPolygonGroups( tw, polygonGroups );
+			return;
+		}
+		// End of Code Modification - Wide Collision
 		// test if the trm is stuck in any polygons
 		for ( pref = node->polygons; pref; pref = pref->next ) {
 			if ( idCollisionModelManagerLocal::TestTrmInPolygon( tw, pref->p ) ) {
@@ -86,6 +247,11 @@ void idCollisionModelManagerLocal::TraceTrmThroughNode( cm_traceWork_t *tw, cm_n
 			}
 		}
 	}
+	// Code Modification - Wide Collision
+	else if ( polygonGroups ) {
+		TraceTrmThroughPolygonGroups( tw, polygonGroups );
+	}
+	// End of Code Modification - Wide Collision
 	else if ( tw->rotation ) {
 		// rotate through all polygons in this leaf
 		for ( pref = node->polygons; pref; pref = pref->next ) {
