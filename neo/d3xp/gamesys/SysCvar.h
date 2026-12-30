@@ -281,6 +281,7 @@ extern idCVar	si_timeLimit;
 extern idCVar	si_fragLimit;
 extern idCVar	si_gameType;
 extern idCVar	si_map;
+extern idCVar	si_skill;	// Code Modification - Co-op
 extern idCVar	si_spectators;
 
 #ifdef CTF

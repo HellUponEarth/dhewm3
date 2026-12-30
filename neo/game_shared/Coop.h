@@ -88,6 +88,8 @@ public:
 	// the level
 	void					BeginMap( void );
 	void					Shutdown( void );
+	void					Free( void );
+	static bool				IsSharedKey( const char *key );
 	void					MapSpawned( void );			// all map entities are there, no script has run yet
 	void					MapPopulated( void );		// the events of time 0 have run
 	void					RunFrame( void );			// server, at the end of a game frame
@@ -221,6 +223,7 @@ private:
 	void					RemoveRecord( const char *key );
 	void					SendRecords( int clientNum );
 	void					SendSpawnArgs( const idEntity *ent );
+	void					ShareWith( idPlayer *other, coopCall_t call, const idStr copy[ 3 ], idDict *inv );
 	void					SendInventory( int clientNum );
 	void					ClientReadRecord( const idBitMsg &msg );
 	void					ClientReadLevel( const idBitMsg &msg );

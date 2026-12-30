@@ -1468,6 +1468,19 @@ void idCoop::ClientBegin( int clientNum ) {
 	networkSystem->ServerSendReliableMessage( clientNum, msg );
 
 	SendInventory( clientNum );
+	// objectives are not in the inventory that comes from the last level
+	const idPlayer *joined = GetPlayer( clientNum );
+	for ( int i = 0; joined && !joined->inventory.objectiveNames.Num() && i < gameLocal.numClients; i++ ) {
+		const idPlayer *other = GetPlayer( i );
+		if ( other && other != joined && other->inventory.objectiveNames.Num() ) {
+			for ( int j = 0; j < other->inventory.objectiveNames.Num(); j++ ) {
+				const idObjectiveInfo &info = other->inventory.objectiveNames[ j ];
+				const idStr copy[ 3 ] = { info.title, info.text, info.screenshot };
+				ShareWith( GetPlayer( clientNum ), COOP_CALL_GIVE_OBJECTIVE, copy, NULL );
+			}
+			break;
+		}
+	}
 	Message( va( "%s joined.", gameLocal.userInfo[ clientNum ].GetString( "ui_name", "A marine" ) ) );
 }
 
@@ -1897,6 +1910,38 @@ void idCoop::Message( const char *text ) {
 
 /*
 ====================
+idCoop::ShareWith
+
+	One player gets it, on the server and on their own computer.
+====================
+*/
+void idCoop::ShareWith( idPlayer *other, coopCall_t call, const idStr copy[ 3 ], idDict *inv ) {
+	applying = true;
+	ApplyCall( other, call, copy[ 0 ], copy[ 1 ], copy[ 2 ], inv );
+	applying = false;
+	if ( !IsRemote( other ) ) {
+		return;
+	}
+	idBitMsg msg;
+	coopRecord_t *record = NewRecord( COOP_RECORD_CALL, msg, "", other->entityNumber );
+	msg.WriteByte( call );
+	msg.WriteString( copy[ 0 ], MAX_STRING );
+	msg.WriteString( copy[ 1 ], call == COOP_CALL_REMOVE_ITEM ? MAX_STRING : 400 );
+	msg.WriteString( copy[ 2 ], 128 );
+	int size = 0;
+	for ( int j = 0; inv && j < inv->GetNumKeyVals(); j++ ) {
+		size += inv->GetKeyVal( j )->GetKey().Length() + inv->GetKeyVal( j )->GetValue().Length() + 2;
+	}
+	const bool fits = inv && msg.GetSize() + size + 16 < ( int )sizeof( record->data );
+	msg.WriteBits( fits, 1 );
+	if ( fits ) {
+		msg.WriteDeltaDict( *inv, NULL );
+	}
+	EndRecord( record, msg );
+}
+
+/*
+====================
 idCoop::Share
 
 	The campaign gives "the player" a PDA, a key or an objective. Here everybody gets it: two players can't open a door
@@ -1926,28 +1971,7 @@ bool idCoop::Share( idPlayer *player, coopCall_t call, const char *text, const c
 		if ( !other || ( call == COOP_CALL_OPEN_PDA && other != player ) ) {
 			continue;
 		}
-		applying = true;
-		ApplyCall( other, call, copy[ 0 ], copy[ 1 ], copy[ 2 ], dict ? &inv : NULL );
-		applying = false;
-		if ( !IsRemote( other ) ) {
-			continue;
-		}
-		idBitMsg msg;
-		coopRecord_t *record = NewRecord( COOP_RECORD_CALL, msg, "", i );
-		msg.WriteByte( call );
-		msg.WriteString( copy[ 0 ], MAX_STRING );
-		msg.WriteString( copy[ 1 ], call == COOP_CALL_REMOVE_ITEM ? MAX_STRING : 400 );
-		msg.WriteString( copy[ 2 ], 128 );
-		int size = 0;
-		for ( int j = 0; j < inv.GetNumKeyVals(); j++ ) {
-			size += inv.GetKeyVal( j )->GetKey().Length() + inv.GetKeyVal( j )->GetValue().Length() + 2;
-		}
-		const bool fits = dict && msg.GetSize() + size + 16 < ( int )sizeof( record->data );
-		msg.WriteBits( fits, 1 );
-		if ( fits ) {
-			msg.WriteDeltaDict( inv, NULL );
-		}
-		EndRecord( record, msg );
+		ShareWith( other, call, copy, dict ? &inv : NULL );
 	}
 	return true;
 }
@@ -2032,7 +2056,7 @@ void idCoop::ShareWeapons( idPlayer *finder, const idDict &item ) {
 	for ( const idKeyValue *kv = item.MatchPrefix( "inv_weapon" ); kv != NULL; kv = item.MatchPrefix( "inv_weapon", kv ) ) {
 		for ( int i = 0; i < gameLocal.numClients; i++ ) {
 			idPlayer *other = GetPlayer( i );
-			if ( other && other != finder && other->health > 0 ) {
+			if ( other && other != finder ) {
 				other->Give( kv->GetKey().c_str() + 4, kv->GetValue() );
 			}
 		}
@@ -2100,6 +2124,39 @@ bool idCoop::SpawnNear( idPlayer *player, idVec3 &origin, idAngles &angles ) {
 
 /*
 ====================
+idCoop::IsSharedKey
+
+	Of idInventory::GetPersistantData: what all players have together.
+====================
+*/
+bool idCoop::IsSharedKey( const char *key ) {
+	static const char *shared[] = { "item", "pda_", "video", "email", "levelTrigger", NULL };
+	for ( int i = 0; shared[ i ]; i++ ) {
+		if ( idStr::Icmpn( key, shared[ i ], idStr::Length( shared[ i ] ) ) == 0 ) {
+			return true;
+		}
+	}
+	return !idStr::Icmp( key, "pdas" ) || !idStr::Icmp( key, "weapon_bits" );
+}
+
+/*
+====================
+idCoop::Free
+
+	The game library goes away. Its strings do so before this object.
+====================
+*/
+void idCoop::Free( void ) {
+	Shutdown();
+	saved.Clear();
+	for ( int i = 0; i < CLIENTS; i++ ) {
+		carried[ i ].Clear();
+		hasCarried[ i ] = false;
+	}
+}
+
+/*
+====================
 idCoop::BeforeSpawn
 
 	What a player starts with: what they had in the last level, else what the saved game says about them, else the same
@@ -2110,24 +2167,36 @@ void idCoop::BeforeSpawn( int clientNum ) {
 	if ( !IsServer() || clientNum < 0 || clientNum >= CLIENTS ) {
 		return;
 	}
-	idDict &info = gameLocal.persistentPlayerInfo[ clientNum ];
-	info.Clear();
+	idDict own;
 	if ( hasCarried[ clientNum ] ) {
-		info = carried[ clientNum ];
-		return;
-	}
-	const char *name = gameLocal.userInfo[ clientNum ].GetString( "ui_name" );
-	for ( int i = 0; i < saved.Num(); i++ ) {
-		if ( saved[ i ].name.Icmp( name ) == 0 ) {
-			info = saved[ i ].info;
-			return;
+		own = carried[ clientNum ];
+	} else {
+		const char *name = gameLocal.userInfo[ clientNum ].GetString( "ui_name" );
+		for ( int i = 0; i < saved.Num(); i++ ) {
+			if ( saved[ i ].name.Icmp( name ) == 0 ) {
+				own = saved[ i ].info;
+				break;
+			}
 		}
 	}
+
+	idDict &info = gameLocal.persistentPlayerInfo[ clientNum ];
+	info.Clear();
 	idPlayer *first = FirstPlayer();
 	if ( first && first->entityNumber != clientNum ) {
+		// keys, PDAs and objectives belong to all, also those that were found while this player's computer still loaded
 		first->inventory.GetPersistantData( info );
 		info.SetInt( "health", 100 );
 		info.SetInt( "current_weapon", first->currentWeapon );
+		info.SetInt( "weapon_bits", info.GetInt( "weapon_bits" ) | own.GetInt( "weapon_bits" ) );
+		for ( int i = 0; i < own.GetNumKeyVals(); i++ ) {
+			const idKeyValue *kv = own.GetKeyVal( i );
+			if ( !IsSharedKey( kv->GetKey() ) ) {
+				info.Set( kv->GetKey(), kv->GetValue() );
+			}
+		}
+	} else if ( own.GetNumKeyVals() ) {
+		info = own;
 	} else if ( saved.Num() ) {
 		info = saved[ 0 ].info;
 	}
@@ -2142,7 +2211,6 @@ void idCoop::Died( idPlayer *player ) {
 	if ( !IsServer() ) {
 		return;
 	}
-	player->SavePersistantInfo();
 	Message( va( "%s died.", gameLocal.userInfo[ player->entityNumber ].GetString( "ui_name", "A marine" ) ) );
 }
 
@@ -2154,9 +2222,13 @@ idCoop::Respawn
 ====================
 */
 void idCoop::Respawn( idPlayer *player ) {
+	player->SavePersistantInfo();		// now, because the others may have found something in the meantime
 	idDict &info = gameLocal.persistentPlayerInfo[ player->entityNumber ];
 	info.SetInt( "health", 100 );
 	info.SetInt( "armor", Max( info.GetInt( "armor" ), 25 ) );
+	// what everybody starts the campaign with may have been taken away since, as in hell
+	info.Set( "weapon", "weapon_fists" );
+	info.Set( "weapon_nightmare", "weapon_fists" );
 	player->SpawnFromSpawnSpot();
 	player->physicsObj.SetContents( CONTENTS_BODY );
 	player->physicsObj.SetMovementType( PM_NORMAL );
@@ -2313,15 +2385,14 @@ void idCoop::ChangeLevel( const char *map ) {
 		return;
 	}
 	changingLevel = true;
+	common->Printf( "co-op: next level %s\n", map );
 	saved.Clear();
 	for ( int i = 0; i < gameLocal.numClients; i++ ) {
 		idPlayer *player = GetPlayer( i );
 		if ( !player ) {
 			continue;
 		}
-		if ( player->health > 0 ) {
-			player->SavePersistantInfo();
-		}
+		player->SavePersistantInfo();
 		idDict &info = gameLocal.persistentPlayerInfo[ i ];
 		info.SetInt( "health", Max( info.GetInt( "health" ), 25 ) );
 		carried[ i ] = info;
@@ -2441,6 +2512,14 @@ void idCoop::Regroup_f( const idCmdArgs &args ) {
 	idPlayer *player = GetPlayer( gameLocal.localClientNum );
 	if ( player ) {
 		coop.Regroup( player );
+		return;
+	}
+	// a dedicated server has no player of its own, so it calls all of them together
+	for ( int i = 0; i < gameLocal.numClients; i++ ) {
+		player = GetPlayer( i );
+		if ( player && player != coop.FirstPlayer() ) {
+			coop.Regroup( player );
+		}
 	}
 }
 
@@ -2457,6 +2536,15 @@ void idCoop::Dump_f( const idCmdArgs &args ) {
 		return;
 	}
 	f->Printf( "time %d camera %d\n", gameLocal.time, gameLocal.GetCamera() ? gameLocal.GetCamera()->entityNumber : -1 );
+	for ( int i = 0; i < gameLocal.numClients; i++ ) {
+		const idPlayer *player = GetPlayer( i );
+		if ( player ) {
+			const idInventory &inv = player->inventory;
+			f->Printf( "player %d weapons %x weapon %d armor %d items %d pdas %d keys %d videos %d emails %d objectives %d spectating %d pda open %d\n", i, inv.weapons,
+				player->currentWeapon, inv.armor, inv.items.Num(), inv.pdas.Num(), inv.pdaSecurity.Num(), inv.videos.Num(), inv.emails.Num(), inv.objectiveNames.Num(),
+				( int )player->spectating, ( int )player->objectiveSystemOpen );
+		}
+	}
 	for ( int i = 0; i < gameLocal.num_entities; i++ ) {
 		idEntity *ent = gameLocal.entities[ i ];
 		if ( !ent || coop.IsLocal( ent ) ) {

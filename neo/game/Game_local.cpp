@@ -431,6 +431,7 @@ void idGameLocal::Shutdown( void ) {
 	Printf( "----- Game Shutdown -----\n" );
 
 	mpGame.Shutdown();
+	coop.Free();	// Code Modification - Co-op
 
 	MapShutdown();
 

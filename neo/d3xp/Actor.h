@@ -220,6 +220,7 @@ protected:
 	friend class			idAnimState;
 	friend class			idTearManager;	// Code Modification - Flesh Tearing: heads and attachments go with the part that came off
 	friend class			idBleeding;	// Code Modification - Bleed Damage
+	friend class			idCoop;	// Code Modification - Co-op
 
 	float					fovDot;				// cos( fovDegrees )
 	idVec3					eyeOffset;			// offset of eye relative to physics origin

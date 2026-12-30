@@ -60,6 +60,7 @@ typedef enum {
 	GAME_CTF,
 	GAME_COUNT,
 #endif
+	GAME_COOP	// Code Modification - Co-op: behind GAME_COUNT, it has no voting or scores
 } gameType_t;
 
 #ifdef CTF

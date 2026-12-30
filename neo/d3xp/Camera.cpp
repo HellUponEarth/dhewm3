@@ -40,6 +40,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 
 #include "Camera.h"
+#include "Coop.h"	// Code Modification - Co-op
 
 /*
 ===============================================================================
@@ -157,6 +158,11 @@ idCameraView::Stop
 =====================
 */
 void idCameraView::Stop( void ) {
+	// Code Modification - Co-op: the server says when it is over
+	if ( coop.IsClient() ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	if ( g_debugCinematic.GetBool() ) {
 		gameLocal.Printf( "%d: '%s' stop\n", gameLocal.framenum, GetName() );
 	}
@@ -433,8 +439,11 @@ void idCameraAnim::Start( void ) {
 	BecomeActive( TH_THINK );
 
 	// if the player has already created the renderview for this frame, have him update it again so that the camera starts this frame
-	if ( gameLocal.GetLocalPlayer()->GetRenderView()->time == gameLocal.time ) {
-		gameLocal.GetLocalPlayer()->CalculateRenderView();
+	// Code Modification - Co-op: on a server the player may not have seen anything yet
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( player && player->GetRenderView() && player->GetRenderView()->time == gameLocal.time ) {
+		player->CalculateRenderView();
+	// End of Code Modification - Co-op
 	}
 }
 
@@ -444,6 +453,11 @@ idCameraAnim::Stop
 =====================
 */
 void idCameraAnim::Stop( void ) {
+	// Code Modification - Co-op: the server says when it is over
+	if ( coop.IsClient() ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	if ( gameLocal.GetCamera() == this ) {
 		if ( g_debugCinematic.GetBool() ) {
 			gameLocal.Printf( "%d: '%s' stop\n", gameLocal.framenum, GetName() );

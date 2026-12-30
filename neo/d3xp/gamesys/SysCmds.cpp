@@ -59,6 +59,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "SysCmds.h"
 #include "Horror.h"	// Code Modification - Horror Director
 #include "ecs/Ecs.h"	// Code Modification - Entity Component System
+#include "Coop.h"	// Code Modification - Co-op
 
 /*
 ==================
@@ -619,7 +620,7 @@ static void Cmd_Say( bool team, const idCmdArgs &args ) {
 	idStr text;
 	const char *cmd = team ? "sayTeam" : "say" ;
 
-	if ( !gameLocal.isMultiplayer ) {
+	if ( !gameLocal.isMultiplayer && !gameLocal.isCoop ) {	// Code Modification - Co-op
 		gameLocal.Printf( "%s can only be used in a multiplayer game\n", cmd );
 		return;
 	}
@@ -718,7 +719,7 @@ Cmd_Kick_f
 static void Cmd_Kick_f( const idCmdArgs &args ) {
 	idPlayer *player;
 
-	if ( !gameLocal.isMultiplayer ) {
+	if ( !gameLocal.isMultiplayer && !gameLocal.isCoop ) {	// Code Modification - Co-op
 		gameLocal.Printf( "kick can only be used in a multiplayer game\n" );
 		return;
 	}
@@ -2807,6 +2808,12 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "serverMapRestart",		idGameLocal::MapRestart_f,	CMD_FL_GAME,				"restart the current game" );
 	cmdSystem->AddCommand( "serverForceReady",	idMultiplayerGame::ForceReady_f,CMD_FL_GAME,				"force all players ready" );
 	cmdSystem->AddCommand( "serverNextMap",			idGameLocal::NextMap_f,		CMD_FL_GAME,				"change to the next map" );
+
+	// Code Modification - Co-op
+	cmdSystem->AddCommand( "coop",					idCoop::Host_f,				CMD_FL_GAME,				"host the campaign for several players: coop [map]. Without a map it goes on where the last co-op game reached a level" );
+	cmdSystem->AddCommand( "coopRegroup",			idCoop::Regroup_f,			CMD_FL_GAME,				"co-op: go to the nearest other player" );
+	cmdSystem->AddCommand( "coopDump",				idCoop::Dump_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"co-op: write all entities to a file, to compare server and client" );
+	// End of Code Modification - Co-op
 
 	// localization help commands
 	cmdSystem->AddCommand( "nextGUI",				Cmd_NextGUI_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"teleport the player to the next func_static with a gui" );
