@@ -705,7 +705,7 @@ void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idLi
 			if ( at < room || at > length - room ) {
 				continue;
 			}
-			wallPanel_t p = {};
+			wallPanel_t p;
 			p.origin = a.xyz + along * at - a.normal * radius;
 			bool known = false;
 			for ( size_t j = 0; j < placed.size() && !known; j++ ) {
@@ -772,7 +772,7 @@ void PlaceModels( const idMaterial *material, srfTriangles_t *&tri, int area, id
 			panelDef_t def = {};
 			def.model = place.model;
 			def.width = def.height = 1.0f;		// as it is
-			wallPanel_t p = {};
+			wallPanel_t p;
 			p.model = ScaledModel( def, 1.0f, 1.0f, false, NULL, false, models );
 			if ( !p.model ) {
 				continue;
@@ -1655,7 +1655,7 @@ void BendPanels( const panelDef_t &def, srfTriangles_t *&tri, int area, idList<w
 		for ( std::map<std::pair<int, int>, std::vector<bentPart_t>>::iterator it = copies.begin(); it != copies.end(); ++it ) {
 			const std::vector<bentPart_t> &parts = it->second;
 			const int steps[2] = { along[0][it->first.first], along[1][it->first.second] };
-			wallPanel_t p = {};
+			wallPanel_t p;
 			// the space of the model: x out of the surface and z up the picture, at the first part
 			const bentPart_t &first = parts[0];
 			first.Place( first.shape[0], p.origin, p.axis[0] );
@@ -1867,7 +1867,7 @@ void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, in
 		if ( !model ) {
 			continue;
 		}
-		wallPanel_t p = {};	// these stand still and have no light
+		wallPanel_t p;	// these stand still and have no light
 		const idVec3 normal( 0.0f, 0.0f, 1.0f ), back = -top.front;
 		p.model = model;
 		p.skin = def->skin.empty() ? NULL : declManager->FindSkin( def->skin.c_str() );
@@ -2115,7 +2115,7 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 				it = f.covered.erase( it );
 				continue;
 			}
-			wallPanel_t p = {};
+			wallPanel_t p;
 			p.model = model;
 			p.skin = def.skin.empty() ? NULL : declManager->FindSkin( def.skin.c_str() );
 			p.area = area;
@@ -2537,7 +2537,7 @@ void R_WallPanels_CloseEnds( const idRenderWorld &world, idList<wallPanel_t> &pa
 		renderModelManager->AddModel( model );
 		models.Append( model );
 		panelModels[model->Name()] = model;
-		wallPanel_t p = {};
+		wallPanel_t p;
 		p.model = model;
 		p.area = area->first;
 		p.axis = mat3_identity;

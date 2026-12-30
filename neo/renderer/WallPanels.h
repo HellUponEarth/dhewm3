@@ -86,6 +86,11 @@ class idMaterial;
 struct srfTriangles_s;
 
 typedef struct wallPanel_s {
+							// "= {}" alone is not enough: the vectors' own constructors leave them unset. GCC and Clang clear the
+							// memory first, Visual C++ does not, and size is only set for panels in flat walls. A bent panel got
+							// whatever was on the stack and was squeezed flat by R_WallPanels_FitThinWalls().
+							wallPanel_s( void );
+
 	idRenderModel *			model;		// scaled copy for this size, shared by all panels of the size
 	const idDeclSkin *		skin;
 	int						area;
@@ -98,6 +103,20 @@ typedef struct wallPanel_s {
 	float					shafts;
 	idVec2					size;		// of the picture, 0 for joints and steps
 } wallPanel_t;
+
+ID_INLINE wallPanel_s::wallPanel_s( void ) {
+	model = NULL;
+	skin = NULL;
+	area = 0;
+	origin.Zero();
+	axis.Zero();
+	spin = 0.0f;
+	middle.Zero();
+	radius = 0.0f;
+	light = NULL;
+	shafts = 0.0f;
+	size.Zero();
+}
 
 // true if panels are wanted, call before a level's models are parsed
 bool	R_WallPanels_BeginMap( const char *mapName );
