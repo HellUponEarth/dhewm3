@@ -1563,6 +1563,8 @@ static void VK_DrawMarsSky( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 	if ( !vkb.lit || !VK_GI_Fog( fog ) || textures.fog[0] < 0 ) {
 		fog[3] = 0.0f;
 	}
+	vkSkyDust_t dust;
+	VK_Sky_Dust( dust );
 	const nvrhi::Viewport &vp = vkb.viewport;
 	for ( int i = 0; i < numDrawSurfs; i++ ) {
 		const drawSurf_t *surf = drawSurfs[i];
@@ -1576,6 +1578,7 @@ static void VK_DrawMarsSky( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 		VK_SetVec4( u.extra[2], sky->flash, sky->flashYaw, sky->wind.x, sky->wind.y );
 		VK_SetVec4( u.extra[3], fog[0], fog[1], fog[2], fog[3] );
 		VK_SetVec4( u.prog[0], vp.minX, vp.minY, 1.0f / Max( vp.maxX - vp.minX, 1.0f ), 1.0f / Max( vp.maxY - vp.minY, 1.0f ) );
+		VK_SetVec4( u.prog[1], dust.color[0], dust.color[1], dust.color[2], dust.origin[3] );
 		for ( int j = 0; j < 2; j++ ) {
 			u.texInfo[j] = textures.noise[j];
 			u.tex1Info[j] = textures.land[j];

@@ -7,6 +7,7 @@
 // extra[0]: towards the sun, storm             extra[1]: time, front, its yaw, overcast
 // extra[2]: flash, its yaw, wind               extra[3]: fog: near, far, slices, enabled
 // prog[0]: the view's corner in the image, 1 / its size
+// prog[1]: color of the dust, extinction per unit
 // texInfo: noise, tex1Info, tex2Info: landscape, its distance, tex3Info: fog volume
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
@@ -42,6 +43,11 @@ void main() {
 	vec4 fog = parms.extra[3];
 	if ( fog.w > 0.0 ) {
 		float slice = fog.z * log( max( 1.0 / gl_FragCoord.w, fog.x ) / fog.x ) / log( fog.y / fog.x );
+		// The surfaces of one sky stand at any distance, and the thickness of the dust would show their edges as straight
+		// lines. What is missing up to DUST_REACH is made up for here.
+		const float DUST_REACH = 5000.0;
+		float left = exp( -parms.prog[1].w * max( DUST_REACH - length( d ), 0.0 ) );
+		c = mix( parms.prog[1].rgb, c, left );
 		vec2 uv = ( gl_FragCoord.xy - parms.prog[0].xy ) * parms.prog[0].zw;
 		c *= textureLod( sampler3D( textures3D[parms.tex3Info.x], samplers[parms.tex3Info.y] ),
 			vec3( uv, ( clamp( slice, 1.0, fog.z ) - 0.5 ) / fog.z ), 0.0 ).a;
