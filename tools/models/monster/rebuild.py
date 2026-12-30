@@ -42,11 +42,14 @@ def blocks(t):
         yield m[1], t[m.end():i-1]
 
 class Game:
-    def __init__(self, root):
-        self.f = {}
-        for p in sorted(glob.glob(os.path.join(root, 'base', 'pak*.pk4'))):
-            z = zipfile.ZipFile(p)
-            for n in z.namelist(): self.f[n.lower()] = z, n
+    def __init__(self, root, addon=False):
+        self.f = {}; self.new = None   # with the add-on: the names that only Resurrection of Evil has
+        for d in ('base', 'd3xp') if addon else ('base',):
+            first = set(self.f)
+            for p in sorted(glob.glob(os.path.join(root, d, 'pak*.pk4'))):
+                z = zipfile.ZipFile(p)
+                for n in z.namelist(): self.f[n.lower()] = z, n
+        if addon: self.new = {n for n, (z, _) in self.f.items() if '/d3xp/' in z.filename.replace('\\', '/').lower()}-first
     def read(self, n): z, o = self.f[n]; return z.read(o)
     def text(self, n): return self.read(n).decode('latin-1')
     def list(self, ext): return sorted(n for n in self.f if n.endswith(ext))
