@@ -337,9 +337,11 @@ typedef struct {
 	idVec3				bendMiddle;		// of the rectangle that moves, on the surface of the wall
 	float				bendSize[2];	// half its sides, along the two normal vectors of dir
 	float				bendFall;		// what lies this deep in the wall doesn't move any more, 0 = both sides of the wall do
+	float				bendFront;		// the same in front of it, for something that isn't flat. 0 = all that sticks out of the wall moves along
 	int					bendTurn;		// quarters of a turn that the shape is laid on with
 	const idVec3 *		bendShape;		// WALL_BEND_POINTS squared moves, left and down and into the wall, 1 at the deepest
 	bool				atOnce;			// out of a savegame: everything is there in the first picture, however long it takes
+	idRenderModel *		model;			// NULL = the level, otherwise one of idRenderWorld::OwnModel(). All of the above is in its space then
 } wallHole_t;
 // End of Code Modification - Wall Holes
 
@@ -539,6 +541,9 @@ public:
 	// Only the picture: collision stays as it is. The holes are gone when the level starts again, a savegame has to keep them.
 	// Appended last so the vtable order is unchanged.
 	virtual void			CutWallHole( const wallHole_t &hole ) = 0;
+	// Entities share their models. This is a copy for one that gets dents, or the model itself if it is a copy already, and NULL if
+	// it can't have any. It belongs to the world, lasts as long as the level, and has the name of the shared one, for savegames.
+	virtual idRenderModel *	OwnModel( idRenderModel *model ) = 0;
 	// End of Code Modification - Wall Holes
 };
 

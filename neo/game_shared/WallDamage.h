@@ -15,11 +15,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 	Wall Damage
 
-	Metal walls, which are most of them, dent where a shot or an explosion hits,
-	and at the highest gore level they tear open as well. Everything else gets a
-	hole that crumbles. The renderer changes the picture (renderer/WallHoles.h), this decides where and how big, and
-	remembers all of it for everything that has to know about them: shots and
-	eyes go through, and a savegame keeps them.
+	Metal, which most of a base is made of, dents where a shot or an explosion
+	hits, and at the highest gore level it tears open as well. Rock and concrete
+	chip, and get holes that crumble at the highest levels. That goes for the
+	level, and for doors, lifts, props and all else with a model that has no
+	joints. The renderer changes the picture (renderer/WallHoles.h), this
+	decides where and how big, and remembers all of it for everything that has
+	to know about it: shots and eyes go through, and a savegame keeps it.
 
 	Collision stays as it is. Nobody can climb through a hole, however large it
 	is, or dig a way through the level with many shots.
@@ -28,8 +30,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 	bends doors. That takes too long for every bullet, so a few plates are bent
 	once, and each hit takes one of them, turned and scaled.
 
+	What is flat and solid, like a wall, moves with everything behind the dent.
+	Pipes, rough rock and most props are neither, HitSoft() presses them in like
+	clay.
+
 	To change what makes holes at which gore level, see BulletRadius() and
-	BlastRadius(); for dents HitMetal(), for what counts as metal IsMetal().
+	BlastRadius(); for dents HitMetal(), for chips HitSoft(), for what counts as
+	metal IsMetal().
 
 ===============================================================================
 */
@@ -43,6 +50,7 @@ public:
 	void						Clear( void );
 	void						Save( idSaveGame *savefile ) const;
 	void						Restore( idRestoreGame *savefile );
+	void						RestoreEntities( void );	// when they have their models back
 
 	// A projectile hit something. True = it flies on through a hole that is there already, and nothing is hit.
 	bool						PassProjectile( idProjectile *projectile, const trace_t &collision, const idVec3 &velocity );
@@ -53,7 +61,7 @@ public:
 	void						Explosion( const idVec3 &origin, const idDict &damageDef );
 	// Of a bullet mark. 0 at a hole, where it would hang in the air or paint the inside black, and small in a dent, which it
 	// would hide.
-	float						MarkSize( const idVec3 &point ) const;
+	float						MarkSize( const trace_t &collision ) const;
 
 	// like idClip::Translation and idClip::TracePoint, but through the holes
 	void						Translation( trace_t &results, const idVec3 &start, const idVec3 &end, const idClipModel *mdl,
@@ -66,20 +74,32 @@ private:
 	typedef struct {
 		wallHole_t				shape;
 		int						areas[2];		// in front and behind
+		idEntityPtr<idEntity>	entity;			// that has the shape's model, if it has one
 	} hole_t;
 
+	// what was hit, in the space of its model
+	typedef struct {
+		idVec3					point;
+		idVec3					normal;
+		const idMaterial *		material;
+		bool					floor;			// somebody can stand on it
+		idEntity *				entity;			// NULL = the level
+	} target_t;
+
 	idList<hole_t>				holes;
+	idList<idEntity *>			waiting;		// of a savegame, one for each hole, NULL = the level
 	int							numJoined;		// that lead from one area into another one
 	const idProjectile *		passing;
 	idVec3						passOrigin;
 	idVec3						passVelocity;
 
-	void						Hit( const idVec3 &point, const idVec3 &normal, float bend, float bendRadius, float radius, const idMaterial *hit );
-	bool						HitMetal( const idVec3 &point, const idVec3 &normal, const idMaterial *hit, float bend, float bendRadius, float radius );
-	float						BendAt( const idVec3 &point, const idVec3 &dir ) const;
+	void						Hit( const trace_t &collision, float bend, float bendRadius, float radius );
+	bool						HitMetal( const target_t &target, float bend, float bendRadius, float radius );
+	bool						HitSoft( const target_t &target, float bend, float bendRadius, bool chip );
+	float						BendAt( const target_t &target, const idVec3 &point ) const;
 	bool						Make( const idVec3 &point, const idVec3 &normal, float radius, const idMaterial *hit );
 	bool						Through( const idVec3 &point, const idVec3 &dir, float size, idVec3 &exit ) const;
-	void						Add( const wallHole_t &shape );
+	void						Add( const wallHole_t &shape, idEntity *entity );
 };
 
 extern idWallDamage				wallDamage;

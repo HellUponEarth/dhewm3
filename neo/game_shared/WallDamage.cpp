@@ -12,6 +12,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "gamesys/SysCvar.h"
 #include "Entity.h"
+#include "BrittleFracture.h"
 #include "Projectile.h"
 #include "Player.h"
 #include "Game_local.h"
@@ -20,7 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "WallDamage.h"
 
 static idCVar g_wallHoles( "g_wallHoles", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
-	"shots dent metal walls, more so at higher gore levels, and blow holes into walls at the two highest: every gun at 16X, "
+	"shots dent metal and chip rock, more so at higher gore levels, and blow holes into walls at the two highest: every gun at 16X, "
 	"at 8X only shotguns and explosions, and not into metal" );
 
 idWallDamage wallDamage;
@@ -39,11 +40,15 @@ const char *LINING = "textures/ktest/concretetest";
 const char *LINING_METAL = "textures/caves/metalswatch1";
 
 const int	NUM_DENTS = 8;				// the first half are small and steep, from bullets, the others wide, from explosions
+const int	NUM_CHIPS = 6;				// after them, what breaks off of rock and concrete
 const float	MAX_BEND = 12.0f;			// however often the same place is hit
 const float	MIN_BEND = 0.3f;			// less than that is not worth it
 const float	MIN_BEND_SIZE = 2.5f;
+const float	SOFT_FRONT = 8.0f;			// what sticks out of a curved thing by less moves along, the modelled walls do by up to 6
+const float	CHIP_DEPTH = 0.65f;			// of the dent that metal would have
+const float	CHIP_SIZE = 0.75f;
 
-static idVec3	dents[NUM_DENTS][WALL_BEND_POINTS * WALL_BEND_POINTS];
+static idVec3	dents[NUM_DENTS + NUM_CHIPS][WALL_BEND_POINTS * WALL_BEND_POINTS];
 static bool		dentsReady = false;
 
 /*
@@ -126,6 +131,43 @@ static void BendPlate( int index ) {
 	}
 }
 
+/*
+================
+BreakChip
+
+Rock doesn't bend, it breaks along planes: a ragged outline, and a bottom that is made of a few tilted faces.
+================
+*/
+static void BreakChip( int index ) {
+	const int PLANES = 9, last = WALL_BEND_POINTS - 1;
+	idRandom2 random( 501 + index * 77 );
+	idVec3 *chip = dents[NUM_DENTS + index];
+	idVec3 plane[PLANES];		// how steep it goes down from the outline, and how far out it starts
+	float deepest = 0.01f;
+
+	for ( int i = 0; i < PLANES; i++ ) {
+		const float a = ( i + 0.7f * random.RandomFloat() ) * idMath::TWO_PI / PLANES;
+		const float steep = 0.8f + 1.6f * random.RandomFloat();
+		plane[i].Set( steep * idMath::Cos( a ), steep * idMath::Sin( a ), steep * ( 0.6f + 0.3f * random.RandomFloat() ) );
+	}
+	for ( int i = 0; i < WALL_BEND_POINTS * WALL_BEND_POINTS; i++ ) {
+		const float x = 2.0f * ( i % WALL_BEND_POINTS ) / last - 1.0f;
+		const float y = 2.0f * ( i / WALL_BEND_POINTS ) / last - 1.0f;
+		float deep = 1.0f + 0.25f * x - 0.2f * y;
+		for ( int j = 0; j < PLANES; j++ ) {
+			deep = Min( deep, plane[j].z - plane[j].x * x - plane[j].y * y );
+		}
+		chip[i].Set( 0.0f, 0.0f, Max( 0.0f, deep ) );
+		if ( idMath::Fabs( x ) > 0.99f || idMath::Fabs( y ) > 0.99f ) {
+			chip[i].z = 0.0f;
+		}
+		deepest = Max( deepest, chip[i].z );
+	}
+	for ( int i = 0; i < WALL_BEND_POINTS * WALL_BEND_POINTS; i++ ) {
+		chip[i].z /= deepest;
+	}
+}
+
 static void BendPlates( void *data, int begin, int end ) {
 	for ( int i = begin; i < end; i++ ) {
 		BendPlate( i );
@@ -145,6 +187,9 @@ static void MakeDents( void ) {
 		jobSystem->ParallelFor( "wallDents", BendPlates, NULL, NUM_DENTS );
 	} else {
 		BendPlates( NULL, 0, NUM_DENTS );
+	}
+	for ( int i = 0; i < NUM_CHIPS; i++ ) {
+		BreakChip( i );
 	}
 	dentsReady = true;
 }
@@ -287,7 +332,7 @@ What the inside looks like. Rock goes on as it is, but behind the paint of a wal
 ================
 */
 static const idMaterial *LiningOf( const idMaterial *material, bool metal, bool behind = false ) {
-	static const char *solid[] = { "rock", "cave", "hell", "stone", "brick", "dirt", "mud", "flesh", "organic", "wood" };
+	static const char *solid[] = { "rock", "rubble", "hell", "stone", "brick", "dirt", "mud", "flesh", "organic", "wood" };
 	const bool plain = !material->HasAmbient() && material->Coverage() == MC_OPAQUE;	// it doesn't glow, and isn't see-through
 	if ( plain && !behind && ( metal || NameHas( material, solid, sizeof( solid ) / sizeof( solid[0] ) ) ) ) {
 		return material;
@@ -304,7 +349,8 @@ Hardly any wall of the levels says what it is made of. Those of the base are met
 ================
 */
 static bool IsMetal( const idMaterial *material ) {
-	static const char *others[] = { "rock", "cave", "hell", "stone", "concrete", "brick", "dirt", "mud", "flesh", "tile", "wood", "plaster", "skin", "organic" };
+	// the caves have as much metal in them as the rest, only what the ancients built starts with these
+	static const char *others[] = { "rock", "rubble", "caves/s_", "caves/tem", "hell", "stone", "concrete", "brick", "dirt", "mud", "flesh", "tile", "wood", "plaster", "skin", "organic" };
 	if ( material->GetSurfaceType() != SURFTYPE_NONE ) {
 		return material->GetSurfaceType() == SURFTYPE_METAL || material->GetSurfaceType() == SURFTYPE_RICOCHET;
 	}
@@ -316,12 +362,44 @@ static bool IsMetal( const idMaterial *material ) {
 
 /*
 ================
-InWall
+CanDent
 
-Inside of the solid part of the level, or outside of the level.
+What has joints is bent by them, and glass has its own way to break.
 ================
 */
-static bool InWall( const idVec3 &p ) {
+static bool CanDent( const idEntity *entity ) {
+	if ( entity == NULL || entity->IsHidden() || entity->IsType( idActor::Type ) || entity->IsType( idItem::Type )
+		|| entity->IsType( idProjectile::Type ) || entity->IsType( idBrittleFracture::Type ) || entity->IsType( idAFAttachment::Type ) ) {
+		return false;
+	}
+	const renderEntity_t *render = const_cast<idEntity *>( entity )->GetRenderEntity();
+	return render->hModel != NULL && render->callback == NULL && render->hModel->IsDynamicModel() == DM_STATIC && !render->hModel->IsDefaultModel();
+}
+
+// gives way like metal, but doesn't tear like it
+static bool IsPliable( const idMaterial *material ) {
+	return material->GetSurfaceType() == SURFTYPE_CARDBOARD || material->GetSurfaceType() == SURFTYPE_PLASTIC;
+}
+
+// NULL = the level
+static idRenderModel *ModelOf( const idEntity *entity ) {
+	return entity ? const_cast<idEntity *>( entity )->GetRenderEntity()->hModel : NULL;
+}
+
+/*
+================
+InWall
+
+Inside of the solid part of the level, or outside of the level. With an entity inside of that, in its own space. Curved surfaces
+and what isn't made of brushes have no inside.
+================
+*/
+static bool InWall( const idVec3 &p, const idEntity *entity ) {
+	if ( entity ) {
+		const idClipModel *clip = entity->GetPhysics()->GetClipModel();
+		return clip != NULL && !clip->IsRenderModel()
+			&& collisionModelManager->Contents( p, NULL, mat3_identity, MASK_SOLID, clip->Handle(), vec3_origin, mat3_identity ) != 0;
+	}
 	return gameRenderWorld->PointInArea( p ) < 0
 		|| ( collisionModelManager->Contents( p, NULL, mat3_identity, CONTENTS_SOLID, 0, vec3_origin, mat3_identity ) & CONTENTS_SOLID ) != 0;
 }
@@ -333,12 +411,12 @@ Fits
 Is there wall all around at this depth? Next to an edge the inside of a hole would stick out into the air.
 ================
 */
-static bool Fits( const wallHole_t &hole, float radius, float depth, bool wall ) {
+static bool Fits( const wallHole_t &hole, float radius, float depth, bool wall, const idEntity *entity = NULL ) {
 	idVec3 left, down;
 	hole.dir.NormalVectors( left, down );
 	for ( int i = 0; i < 8; i++ ) {
 		const float a = i * idMath::TWO_PI / 8.0f;
-		if ( InWall( hole.origin + hole.dir * depth + ( left * idMath::Cos( a ) + down * idMath::Sin( a ) ) * ( radius * 1.25f ) ) != wall ) {
+		if ( InWall( hole.origin + hole.dir * depth + ( left * idMath::Cos( a ) + down * idMath::Sin( a ) ) * ( radius * 1.25f ), entity ) != wall ) {
 			return false;
 		}
 	}
@@ -352,14 +430,14 @@ Flat
 Is the wall there everywhere behind a dent, or nowhere in front of it?
 ================
 */
-static bool Flat( const wallHole_t &hole, float depth, bool wall ) {
+static bool Flat( const wallHole_t &hole, float depth, bool wall, const idEntity *entity ) {
 	const int STEPS = 5;
 	idVec3 axes[2];
 	hole.dir.NormalVectors( axes[0], axes[1] );
 	for ( int i = 0; i < STEPS * STEPS; i++ ) {
 		const float x = ( 2.0f * ( i % STEPS ) / ( STEPS - 1 ) - 1.0f ) * hole.bendSize[0];
 		const float y = ( 2.0f * ( i / STEPS ) / ( STEPS - 1 ) - 1.0f ) * hole.bendSize[1];
-		if ( InWall( hole.bendMiddle + hole.dir * depth + axes[0] * x + axes[1] * y ) != wall ) {
+		if ( InWall( hole.bendMiddle + hole.dir * depth + axes[0] * x + axes[1] * y, entity ) != wall ) {
 			return false;
 		}
 	}
@@ -373,16 +451,16 @@ Thickness
 Of the wall at this point. room = there is space behind it that somebody can look into.
 ================
 */
-static float Thickness( const idVec3 &point, const idVec3 &dir, bool &room ) {
+static float Thickness( const idVec3 &point, const idVec3 &dir, bool &room, const idEntity *entity = NULL ) {
 	float thickness = 1.0f;
 	room = false;
-	while ( thickness <= MAX_THICKNESS && InWall( point + dir * thickness ) ) {
+	while ( thickness <= MAX_THICKNESS && InWall( point + dir * thickness, entity ) ) {
 		thickness += 1.0f;
 	}
 	if ( thickness <= MAX_THICKNESS ) {
 		room = true;
 		for ( float z = 1.0f; z <= MIN_ROOM && room; z += 1.0f ) {
-			room = !InWall( point + dir * ( thickness + z ) );
+			room = !InWall( point + dir * ( thickness + z ), entity );
 		}
 	}
 	return thickness;
@@ -399,6 +477,7 @@ void idWallDamage::Clear( void ) {
 		MakeDents();
 	}
 	holes.Clear();
+	waiting.Clear();
 	numJoined = 0;
 	passing = NULL;
 }
@@ -409,9 +488,18 @@ idWallDamage::Save
 ================
 */
 void idWallDamage::Save( idSaveGame *savefile ) const {
-	savefile->WriteInt( holes.Num() );
+	// an entity may be gone by now, or have the model of its wreck
+	idList<int> there;
 	for ( int i = 0; i < holes.Num(); i++ ) {
-		const wallHole_t &h = holes[i].shape;
+		if ( holes[i].shape.model == NULL || ( holes[i].entity.GetEntity() && ModelOf( holes[i].entity.GetEntity() ) == holes[i].shape.model ) ) {
+			there.Append( i );
+		}
+	}
+	savefile->WriteInt( there.Num() );
+	for ( int i = 0; i < there.Num(); i++ ) {
+		const wallHole_t &h = holes[there[i]].shape;
+		savefile->WriteObject( h.model ? holes[there[i]].entity.GetEntity() : NULL );
+		savefile->WriteFloat( h.bendFront );
 		savefile->WriteVec3( h.origin );
 		savefile->WriteVec3( h.dir );
 		savefile->WriteFloat( h.depth );
@@ -442,6 +530,13 @@ void idWallDamage::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( num );
 	for ( int i = 0; i < num; i++ ) {
 		wallHole_t h;
+		idEntity *entity = NULL;
+		h.model = NULL;
+		h.bendFront = 0.0f;
+		if ( savefile->GetInternalSavegameVersion() >= 7 ) {
+			savefile->ReadObject( reinterpret_cast<idClass *&>( entity ) );
+			savefile->ReadFloat( h.bendFront );
+		}
 		savefile->ReadVec3( h.origin );
 		savefile->ReadVec3( h.dir );
 		savefile->ReadFloat( h.depth );
@@ -461,10 +556,40 @@ void idWallDamage::Restore( idRestoreGame *savefile ) {
 		if ( h.bend > 0.0f ) {
 			MakeDents();
 		}
-		h.bendShape = dents[idMath::ClampInt( 0, NUM_DENTS - 1, dent )];
+		h.bendShape = dents[idMath::ClampInt( 0, NUM_DENTS + NUM_CHIPS - 1, dent )];
 		h.atOnce = true;
-		Add( h );
+		if ( entity ) {
+			// it is not restored yet
+			holes.Alloc().shape = h;
+			waiting.AssureSize( holes.Num(), NULL );
+			waiting[holes.Num() - 1] = entity;
+		} else {
+			Add( h, NULL );
+		}
 	}
+}
+
+/*
+================
+idWallDamage::RestoreEntities
+================
+*/
+void idWallDamage::RestoreEntities( void ) {
+	idList<hole_t> all = holes;
+	int num = 0;
+
+	for ( int i = 0; i < all.Num(); i++ ) {
+		if ( i >= waiting.Num() || waiting[i] == NULL ) {
+			holes[num++] = all[i];
+		}
+	}
+	holes.SetNum( num, false );
+	for ( int i = 0; i < waiting.Num(); i++ ) {
+		if ( waiting[i] && CanDent( waiting[i] ) ) {
+			Add( all[i].shape, waiting[i] );
+		}
+	}
+	waiting.Clear();
 }
 
 /*
@@ -472,9 +597,25 @@ void idWallDamage::Restore( idRestoreGame *savefile ) {
 idWallDamage::Add
 ================
 */
-void idWallDamage::Add( const wallHole_t &shape ) {
+void idWallDamage::Add( const wallHole_t &shape, idEntity *entity ) {
 	hole_t &hole = holes.Alloc();
 	hole.shape = shape;
+	hole.shape.model = NULL;
+	hole.entity = entity;
+	if ( entity ) {
+		idRenderModel *&model = entity->GetRenderEntity()->hModel;
+		idRenderModel *own = gameRenderWorld->OwnModel( model );
+		if ( own == NULL ) {
+			holes.SetNum( holes.Num() - 1, false );
+			return;
+		}
+		model = own;
+		hole.shape.model = own;
+		hole.areas[0] = hole.areas[1] = -1;
+		entity->UpdateVisuals();
+		gameRenderWorld->CutWallHole( hole.shape );
+		return;
+	}
 	hole.areas[0] = hole.areas[1] = gameRenderWorld->PointInArea( shape.origin - shape.dir * 2.0f );
 	if ( shape.backRadius > 0.0f ) {
 		hole.areas[1] = gameRenderWorld->PointInArea( shape.origin + shape.dir * ( shape.depth + 2.0f ) );
@@ -483,7 +624,7 @@ void idWallDamage::Add( const wallHole_t &shape ) {
 			gameLocal.pvs.JoinAreas( hole.areas[0], hole.areas[1] );
 		}
 	}
-	gameRenderWorld->CutWallHole( shape );
+	gameRenderWorld->CutWallHole( hole.shape );
 }
 
 /*
@@ -497,8 +638,7 @@ bool idWallDamage::Make( const idVec3 &point, const idVec3 &normal, float radius
 	const bool floor = normal * -gameLocal.GetGravity() > 0.7f * gameLocal.GetGravity().Length();
 	wallHole_t hole;
 
-	if ( holes.Num() >= MAX_WALL_HOLES || hit == NULL || hit->Coverage() == MC_TRANSLUCENT || hit->HasGui()
-		|| ( hit->GetSurfaceFlags() & SURF_NOIMPACT ) ) {
+	if ( holes.Num() >= MAX_WALL_HOLES ) {
 		return false;
 	}
 	hole.origin = point;
@@ -509,7 +649,7 @@ bool idWallDamage::Make( const idVec3 &point, const idVec3 &normal, float radius
 	hole.torn = false;
 	hole.bend = 0.0f;
 	hole.bendMiddle = point;
-	hole.bendSize[0] = hole.bendSize[1] = hole.bendFall = 0.0f;
+	hole.bendSize[0] = hole.bendSize[1] = hole.bendFall = hole.bendFront = 0.0f;
 	hole.bendTurn = 0;
 	hole.bendShape = NULL;
 
@@ -522,6 +662,9 @@ bool idWallDamage::Make( const idVec3 &point, const idVec3 &normal, float radius
 	int crowd = 0;
 	for ( int i = 0; i < holes.Num(); i++ ) {
 		const wallHole_t &h = holes[i].shape;
+		if ( h.model ) {
+			continue;
+		}
 		const float distance = ( h.origin - point ).LengthSqr();
 		if ( distance < Square( Max( h.radius, radius ) * 0.7f ) && h.radius >= radius * 0.7f ) {
 			return true;		// nothing is left there to break
@@ -555,7 +698,7 @@ bool idWallDamage::Make( const idVec3 &point, const idVec3 &normal, float radius
 			return false;
 		}
 	}
-	Add( hole );
+	Add( hole, NULL );
 	return true;
 }
 
@@ -563,14 +706,15 @@ bool idWallDamage::Make( const idVec3 &point, const idVec3 &normal, float radius
 ================
 idWallDamage::BendAt
 
-How deep the wall is pressed in here already
+How deep it is pressed in here already
 ================
 */
-float idWallDamage::BendAt( const idVec3 &point, const idVec3 &dir ) const {
+float idWallDamage::BendAt( const target_t &target, const idVec3 &point ) const {
+	const idRenderModel *model = ModelOf( target.entity );
 	float bend = 0.0f;
 	for ( int i = 0; i < holes.Num(); i++ ) {
 		const wallHole_t &h = holes[i].shape;
-		if ( h.bend <= 0.0f || h.dir * dir < 0.7f ) {
+		if ( h.model != model || h.bend <= 0.0f || h.dir * target.normal > -0.7f ) {
 			continue;
 		}
 		idVec3 left, down;
@@ -592,8 +736,12 @@ Presses the metal in, and tears it open if radius isn't 0. With a room behind it
 MAX_BEND, or half of a wall that has nothing behind it: many shots don't dig a tunnel.
 ================
 */
-bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const idMaterial *hit, float bend, float bendRadius, float radius ) {
-	const bool floor = normal * -gameLocal.GetGravity() > 0.7f * gameLocal.GetGravity().Length();
+bool idWallDamage::HitMetal( const target_t &target, float bend, float bendRadius, float radius ) {
+	const idVec3 &point = target.point;
+	const idVec3 &normal = target.normal;
+	const idMaterial *hit = target.material;
+	idEntity *entity = target.entity;
+	const bool floor = target.floor;
 	const bool blast = bendRadius > 15.0f;
 	wallHole_t hole;
 
@@ -607,6 +755,7 @@ bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const id
 	hole.atOnce = false;
 	hole.torn = true;
 	hole.radius = hole.backRadius = 0.0f;
+	hole.bendFront = 0.0f;
 	hole.bendTurn = gameLocal.random.RandomInt( 4 );
 	hole.bendShape = dents[( blast ? NUM_DENTS / 2 : 0 ) + gameLocal.random.RandomInt( NUM_DENTS / 2 )];
 
@@ -622,7 +771,7 @@ bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const id
 			float &r = room[side];
 			for ( r = 1.0f; r < bendRadius; r += 1.0f ) {
 				const idVec3 p = point + along * ( r + 1.0f );
-				if ( InWall( p + normal ) || !InWall( p - normal ) ) {
+				if ( InWall( p + normal, entity ) || !InWall( p - normal, entity ) ) {
 					break;
 				}
 			}
@@ -635,7 +784,7 @@ bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const id
 		hole.bendMiddle += axes[a] * ( 0.5f * ( room[1] - room[0] ) );
 		smaller = Min( smaller, hole.bendSize[a] / bendRadius );
 	}
-	while ( !Flat( hole, 1.0f, true ) || !Flat( hole, -1.0f, false ) ) {
+	while ( !Flat( hole, 1.0f, true, entity ) || !Flat( hole, -1.0f, false, entity ) ) {
 		hole.bendMiddle = ( hole.bendMiddle + point ) * 0.5f;
 		hole.bendSize[0] *= 0.8f;
 		hole.bendSize[1] *= 0.8f;
@@ -650,9 +799,13 @@ bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const id
 	const float across = Min( hole.bendSize[0], hole.bendSize[1] );
 	bend *= idMath::Sqrt( smaller );
 
+	const idRenderModel *model = ModelOf( entity );
 	int crowd = 0;
 	for ( int i = 0; i < holes.Num(); i++ ) {
 		const wallHole_t &h = holes[i].shape;
+		if ( h.model != model ) {
+			continue;
+		}
 		const float distance = ( h.origin - point ).LengthSqr();
 		if ( distance < Square( h.radius ) ) {
 			return true;		// nothing is left there to bend
@@ -663,11 +816,11 @@ bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const id
 	}
 
 	bool room;
-	const float thickness = Thickness( point, hole.dir, room );
+	const float thickness = Thickness( point, hole.dir, room, entity );
 	hole.depth = thickness;
 	hole.bendFall = 0.0f;
 	float most = MAX_BEND;
-	if ( !room || floor || !Flat( hole, thickness - 1.0f, true ) || !Flat( hole, thickness + 1.0f, false ) ) {
+	if ( !room || floor || !Flat( hole, thickness - 1.0f, true, entity ) || !Flat( hole, thickness + 1.0f, false, entity ) ) {
 		// only the near side moves, the metal behind it is pressed together
 		room = false;
 		hole.bendFall = Min( thickness - 0.5f, 3.0f * MAX_BEND );
@@ -676,9 +829,9 @@ bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const id
 	if ( floor ) {
 		most = Min( most, 2.0f );	// shoes would float
 	}
-	float before = BendAt( point, hole.dir );
+	float before = BendAt( target, point );
 	for ( int i = 0; i < 4; i++ ) {
-		before = Max( before, BendAt( point + axes[i >> 1] * ( ( i & 1 ? 0.4f : -0.4f ) * hole.bendSize[i >> 1] ), hole.dir ) );
+		before = Max( before, BendAt( target, point + axes[i >> 1] * ( ( i & 1 ? 0.4f : -0.4f ) * hole.bendSize[i >> 1] ) ) );
 	}
 	hole.bend = Min( bend, most - before );
 	if ( hole.bend < MIN_BEND ) {
@@ -687,7 +840,8 @@ bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const id
 
 	if ( radius > 0.0f && !floor ) {
 		radius = Min( radius, across * 0.6f );
-		if ( radius >= MIN_RADIUS * 0.7f && room && numJoined < MAX_JOINED ) {
+		// behind a door nothing would be drawn, so nobody can look through one
+		if ( radius >= MIN_RADIUS * 0.7f && room && !entity && numJoined < MAX_JOINED ) {
 			hole.radius = radius;
 			hole.backRadius = radius * 1.15f;
 		} else if ( radius >= MIN_RADIUS * 0.7f && thickness > 3.0f ) {
@@ -700,7 +854,64 @@ bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const id
 	if ( hole.bend <= 0.0f && hole.radius <= 0.0f ) {
 		return false;
 	}
-	Add( hole );
+	Add( hole, entity );
+	return true;
+}
+
+/*
+================
+idWallDamage::HitSoft
+
+For what isn't flat, or has edges close by. Nothing is known about its inside, so the dent fades out to all sides and in depth,
+and whatever lies in there moves along.
+================
+*/
+bool idWallDamage::HitSoft( const target_t &target, float bend, float bendRadius, bool chip ) {
+	const idRenderModel *model = ModelOf( target.entity );
+	const bool blast = bendRadius > 15.0f;
+	wallHole_t hole;
+
+	if ( holes.Num() >= MAX_WALL_HOLES ) {
+		return false;
+	}
+	memset( &hole, 0, sizeof( hole ) );
+	hole.origin = hole.bendMiddle = target.point;
+	hole.dir = -target.normal;
+	hole.bendTurn = gameLocal.random.RandomInt( 4 );
+	float most = MAX_BEND;
+	if ( chip ) {
+		bend *= CHIP_DEPTH;
+		bendRadius *= CHIP_SIZE;
+		most *= CHIP_DEPTH;
+		hole.bendShape = dents[NUM_DENTS + gameLocal.random.RandomInt( NUM_CHIPS )];
+	} else {
+		hole.bendShape = dents[( blast ? NUM_DENTS / 2 : 0 ) + gameLocal.random.RandomInt( NUM_DENTS / 2 )];
+	}
+	if ( target.floor ) {
+		most = Min( most, 2.0f );	// shoes would float
+	}
+	if ( target.entity ) {
+		// a tin can must not be turned inside out, but a door may bend by more than it is thick
+		idVec3 size = model->Bounds()[1] - model->Bounds()[0];
+		const float middle = Max( Min( size.x, size.y ), Min( Max( size.x, size.y ), size.z ) );
+		most = Min( most, 0.3f * middle );
+	}
+	int crowd = 0;
+	for ( int i = 0; i < holes.Num(); i++ ) {
+		const wallHole_t &h = holes[i].shape;
+		if ( h.model == model && ( h.origin - target.point ).LengthSqr() < Square( 0.5f * ( Max( h.radius, h.bendSize[0] ) + bendRadius ) )
+			&& ++crowd == MAX_CROWD ) {
+			return false;
+		}
+	}
+	hole.bend = Min( bend, most - BendAt( target, target.point ) );
+	if ( hole.bend < MIN_BEND ) {
+		return false;
+	}
+	hole.bendSize[0] = hole.bendSize[1] = Max( bendRadius, MIN_BEND_SIZE );
+	hole.bendFall = hole.depth = 3.0f * hole.bend + 4.0f;
+	hole.bendFront = SOFT_FRONT;
+	Add( hole, target.entity );
 	return true;
 }
 
@@ -709,17 +920,47 @@ bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const id
 idWallDamage::Hit
 ================
 */
-void idWallDamage::Hit( const idVec3 &point, const idVec3 &normal, float bend, float bendRadius, float radius, const idMaterial *hit ) {
-	if ( hit == NULL || hit->Coverage() == MC_TRANSLUCENT || hit->HasGui() || ( hit->GetSurfaceFlags() & SURF_NOIMPACT ) ) {
+void idWallDamage::Hit( const trace_t &collision, float bend, float bendRadius, float radius ) {
+	static const char *liquid[] = { "lava", "water", "slime", "skies" };
+	target_t target;
+
+	target.point = collision.c.point;
+	target.normal = collision.c.normal;
+	target.material = collision.c.material;
+	target.entity = NULL;
+	target.floor = target.normal * -gameLocal.GetGravity() > 0.7f * gameLocal.GetGravity().Length();
+	if ( collision.c.entityNum != ENTITYNUM_WORLD ) {
+		target.entity = gameLocal.entities[collision.c.entityNum];
+		if ( !CanDent( target.entity ) ) {
+			return;
+		}
+		// what stops a shot is often a simple box around the thing
+		const renderEntity_t *render = target.entity->GetRenderEntity();
+		modelTrace_t seen;
+		if ( target.entity->GetModelDefHandle() != -1
+			&& gameRenderWorld->ModelTrace( seen, target.entity->GetModelDefHandle(), target.point + target.normal * 4.0f, target.point - target.normal * 16.0f, 0.0f ) ) {
+			target.point = seen.point;
+			target.normal = seen.normal;
+			target.material = seen.material;
+		}
+		const idMat3 toModel = render->axis.Transpose();
+		target.point = ( target.point - render->origin ) * toModel;
+		target.normal = target.normal * toModel;
+	}
+	const idMaterial *hit = target.material;
+	if ( hit == NULL || hit->Coverage() == MC_TRANSLUCENT || hit->HasGui() || ( hit->GetSurfaceFlags() & SURF_NOIMPACT )
+		|| hit->GetSurfaceType() == SURFTYPE_GLASS || hit->GetSurfaceType() == SURFTYPE_LIQUID
+		|| NameHas( hit, liquid, sizeof( liquid ) / sizeof( liquid[0] ) ) ) {
 		return;
 	}
-	if ( IsMetal( hit ) ) {
-		if ( bend > 0.0f ) {
-			MakeDents();
-			HitMetal( point, normal, hit, bend, bendRadius, GoreLevel() >= GORE_16X ? radius : 0.0f );
+	MakeDents();
+	const bool metal = IsMetal( hit );
+	if ( metal || IsPliable( hit ) ) {
+		if ( bend > 0.0f && !HitMetal( target, bend, bendRadius, metal && GoreLevel() >= GORE_16X ? radius : 0.0f ) ) {
+			HitSoft( target, bend, bendRadius, false );
 		}
-	} else if ( radius > 0.0f ) {
-		Make( point, normal, radius, hit );
+	} else if ( target.entity || radius <= 0.0f || !Make( target.point, target.normal, radius, hit ) ) {
+		HitSoft( target, bend, bendRadius, true );
 	}
 }
 
@@ -729,13 +970,10 @@ idWallDamage::BulletHit
 ================
 */
 void idWallDamage::BulletHit( const idProjectile *projectile, const char *damageDefName, const trace_t &collision ) {
-	if ( collision.c.entityNum != ENTITYNUM_WORLD ) {
-		return;
-	}
 	const float radius = BulletRadius( projectile, damageDefName );
 	const float bend = BulletBend( projectile, damageDefName );
 	if ( radius > 0.0f || bend > 0.0f ) {
-		Hit( collision.c.point, collision.c.normal, bend, 4.0f + 1.8f * bend, radius, collision.c.material );
+		Hit( collision, bend, 4.0f + 1.8f * bend, radius );
 	}
 }
 
@@ -743,7 +981,7 @@ void idWallDamage::BulletHit( const idProjectile *projectile, const char *damage
 ================
 idWallDamage::Explosion
 
-The closest wall gets the hole.
+The closest thing gets it.
 ================
 */
 void idWallDamage::Explosion( const idVec3 &origin, const idDict &damageDef ) {
@@ -760,19 +998,19 @@ void idWallDamage::Explosion( const idVec3 &origin, const idDict &damageDef ) {
 		idVec3 dir = vec3_origin;
 		dir[i >> 1] = i & 1 ? reach : -reach;
 		gameLocal.clip.TracePoint( tr, origin, origin + dir, MASK_SOLID, NULL );
-		if ( tr.fraction >= 1.0f || tr.c.entityNum != ENTITYNUM_WORLD ) {
+		if ( tr.fraction >= 1.0f ) {
 			continue;
 		}
 		// straight at the surface, which may be slanted
 		gameLocal.clip.TracePoint( tr, origin, origin - tr.c.normal * reach, MASK_SOLID, NULL );
-		if ( tr.fraction < best.fraction && tr.c.entityNum == ENTITYNUM_WORLD ) {
+		if ( tr.fraction < best.fraction && ( tr.c.entityNum == ENTITYNUM_WORLD || CanDent( gameLocal.entities[tr.c.entityNum] ) ) ) {
 			best = tr;
 		}
 	}
 	if ( best.fraction < 1.0f ) {
 		const float closer = 1.0f - 0.5f * best.fraction;
 		const float bend = force * closer * GoreScale();
-		Hit( best.c.point, best.c.normal, bend * 0.75f, bend * 2.0f, radius * closer, best.c.material );
+		Hit( best, bend * 0.75f, bend * 2.0f, radius * closer );
 	}
 }
 
@@ -781,10 +1019,24 @@ void idWallDamage::Explosion( const idVec3 &origin, const idDict &damageDef ) {
 idWallDamage::MarkSize
 ================
 */
-float idWallDamage::MarkSize( const idVec3 &point ) const {
+float idWallDamage::MarkSize( const trace_t &collision ) const {
+	const idEntity *entity = collision.c.entityNum == ENTITYNUM_WORLD ? NULL : gameLocal.entities[collision.c.entityNum];
+	const idRenderModel *model = ModelOf( entity );
+	idVec3 point = collision.c.point;
 	float size = 1.0f;
+
+	if ( entity ) {
+		if ( model == NULL ) {
+			return size;
+		}
+		const renderEntity_t *render = const_cast<idEntity *>( entity )->GetRenderEntity();
+		point = ( point - render->origin ) * render->axis.Transpose();
+	}
 	for ( int i = 0; i < holes.Num(); i++ ) {
 		const wallHole_t &h = holes[i].shape;
+		if ( h.model != model ) {
+			continue;
+		}
 		const idVec3 v = point - h.origin;
 		const float z = v * h.dir;
 		if ( idMath::Fabs( z ) < 4.0f && ( v - h.dir * z ).LengthSqr() < Square( Max( h.radius, 1.0f ) ) ) {
@@ -809,7 +1061,7 @@ bool idWallDamage::Through( const idVec3 &point, const idVec3 &dir, float size, 
 		const wallHole_t &h = holes[i].shape;
 		const float along = dir * h.dir;
 		const float z = ( point - h.origin ) * h.dir;
-		if ( h.backRadius <= 0.0f || idMath::Fabs( along ) < 0.1f || z < -4.0f || z > h.depth + 4.0f ) {
+		if ( h.backRadius <= 0.0f || h.model || idMath::Fabs( along ) < 0.1f || z < -4.0f || z > h.depth + 4.0f ) {
 			continue;
 		}
 		// where it enters, where the hole is narrowest and where it leaves

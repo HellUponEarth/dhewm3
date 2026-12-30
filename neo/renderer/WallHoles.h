@@ -23,6 +23,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 	Metal bends before it tears. Its triangles are cut along a grid, and the
 	corners move the way the game's bend lattice moved.
 
+	Doors, lifts, props and whatever else isn't part of the level get a copy of
+	their model, which is changed in its own space.
+
 	The modelled panels that stand in front of flat walls (WallPanels.h) and
 	the insides of older holes are cut the same way.
 
@@ -48,6 +51,9 @@ public:
 	void						Queue( const wallHole_t &hole ) { pending.Append( hole ); }
 	void						CutPending( idRenderWorldLocal *world );
 
+	// for something that isn't part of the level, see idRenderWorld::OwnModel()
+	idRenderModel *				OwnModel( idRenderModel *model );
+
 	// Gives the level back its walls. The entities of the world must be gone.
 	void						Restore( idRenderWorldLocal *world );
 
@@ -60,17 +66,25 @@ private:
 		srfTriangles_t *		geometry;		// as the level has it
 	} original_t;
 
+	typedef struct {
+		const idRenderModel *	from;
+		idRenderModelStatic *	model;
+	} copy_t;
+
 	// false = nothing was there to cut
 	bool						Cut( idRenderWorldLocal *world, const wallHole_t &hole );
 	void						Bend( idRenderWorldLocal *world, const wallHole_t &hole );
+	void						CutModel( const wallHole_t &hole );
+	void						FillCopies( void );
 	void						Exchange( idRenderEntityLocal *def, int surface, srfTriangles_t *with );
 	void						KeepOriginal( idRenderModelStatic *model, int surface );
-	idRenderModelStatic *		OwnModel( idRenderEntityLocal *def );
+	idRenderModelStatic *		OwnPanel( idRenderEntityLocal *def );
 	void						AddLining( idRenderWorldLocal *world, srfTriangles_t *tri, const idMaterial *material, int area );
 	bool						AddPortal( idRenderWorldLocal *world, const idWinding &w, int front, int back );
 
 	idList<original_t>			originals;
 	idList<idRenderModelStatic *>	models;		// insides of holes, and panels that got a hole
+	idList<copy_t>				empty;		// copies for entities that have no surfaces yet
 	idList<wallHole_t>			pending;
 	int							numPortals;
 };
