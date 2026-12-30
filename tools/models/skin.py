@@ -121,7 +121,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     for m_, colour in prints: shade = mix(shade, np.broadcast_to(np.minimum(colour*2, 1), shade.shape).copy(), m_)
     save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*lampglow*shade+warm+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
     for v in variants:
-        c = base.copy(); pc = lin(*paint[v]); k = is_['paint']; c[k] = pc if zones is None else zones(v, real[k], pc)   # zones(variant, points, paint colour): several paint areas on one part, linear colours
+        c = base.copy(); pc = lin(*paint[v]); k = is_['paint']; c[k] = pc if zones is None else zones(v, real[k], np.tile(np.asarray(pc, "f4"), (int(k.sum()), 1)))   # zones(variant, points, paint colour per point): several paint areas on one part, linear colours
         if 'stone' in look:
             for m_, col in ((-hue*(.6 if wax else 2), st[0]), (hue*(.6 if wax else 2), st[1])): c = mix(c, np.broadcast_to(lin(*col), c.shape).copy(), np.clip(m_, 0, 1)*is_['paint'])
         if isinstance(frame, dict): c[is_['frame']] = lin(*frame[v])
