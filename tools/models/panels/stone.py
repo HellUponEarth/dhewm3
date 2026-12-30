@@ -34,7 +34,7 @@ def blocks(size, Y, Z, rows, columns, shift):
     c = np.floor(x/bw).astype(int); u = x/bw-c; v = (h-Z)/bh % 1
     return np.minimum(np.minimum(u, 1-u)*bw, np.minimum(v, 1-v)*bh), r*columns+c, u*2-1, 1-v*2
 
-def carve(size, res, seed, rows, columns, shift, rough, chips, joint, crag=0.0):
+def carve(size, res, seed, rows, columns, shift, rough, chips, joint, crag=0.0, stud=0.0):
     """height map in game units, 0 = the wall's surface; and the maps the colours need"""
     Y, Z = grid(size, res); S = Y.shape; w, h = size; N = lambda cell, k, o=4, g=.5: noise(size, S, cell, seed*100+k, o, g)
     wob = (N(9, 1)-.5)*1.5*rough; warp = lambda a, k: (N(14, k)-.5)*rough*1.2
@@ -55,7 +55,10 @@ def carve(size, res, seed, rows, columns, shift, rough, chips, joint, crag=0.0):
     H = face-(.16+.3*rough)*ss(3.2, .3, d)**2-(.55*rough)*ss(5, 0, np.hypot(np.maximum(0, 5-np.minimum(1-np.abs(u), 1)*size[0]/columns/2), np.maximum(0, 5-(1-np.abs(v))*size[1]/rows/2))*-1+7)-loss*chips+relief*(broken*(.55*rough+.1)+.16*rough+.03)-pores-crack*.22
     edge = d+(mid-.5)*1.2*rough+(fine-.5)*.35; lip = ss(joint*.45, joint*1.25+.35, edge); mortar = -DEEP+(N(3, 10)-.5)*.5+(fine-.5)*.2
     H = mortar+(np.maximum(H, mortar+.05)-mortar)*lip
-    return dict(H=np.clip(H, -1.9, .3).astype('f4'), lip=lip, broken=broken*lip, crack=crack, num=num, big=big, mid=mid, fine=fine, d=d, Y=Y, Z=Z, N=N, rng=rng, count=count)
+    iron = np.zeros(S, 'f4')
+    if stud:   # an iron stud on a washer in the middle of every block
+        e = np.hypot(u*w/columns/2, v*h/rows/2); iron = ss(stud+.06, stud-.06, e); H = H+(-.12+.17*ss(stud, stud-.18, e)+.42*np.sqrt(np.clip(1-(e/(stud*.62))**2, 0, 1))-H)*iron
+    return dict(H=np.clip(H, -1.9, .45).astype('f4'), iron=iron, lip=lip, broken=broken*lip, crack=crack, num=num, big=big, mid=mid, fine=fine, d=d, Y=Y, Z=Z, N=N, rng=rng, count=count)
 
 def mesh(H, size, limit, tolerance=.05):
     """triangles that follow the height map: starts with the picture's edges, then adds the points that are furthest off.
@@ -91,8 +94,8 @@ def surface(c, size, colours, wet=0.0, rough=.86, cloudy=0.0):
     ao = 1
     for r, k in ((.35, .9), (1.2, .55), (3.5, .28)): ao = ao*np.clip(1-k*np.clip(gaussian_filter(H, r/px, mode='wrap')-H, 0, 1.2), .12, 1)
     out = {'_n': n*.5+.5}; streak = N((7, 70), 21, 6, .6); cloud = N(40, 22, 5); spots = N(5, 23, 5); tint = np.random.default_rng(5).uniform(-1, 1, (c['count'], 2)); high = np.clip(H-gaussian_filter(H, .8/px, mode='wrap'), -.2, .2)
-    damp = ss(.48, .7, streak*.45+cloud*.55)*wet; r = np.clip(rough+(c['mid']-.5)*.2+(c['fine']-.5)*.12-damp*.45+(1-c['lip'])*.06, .25, 1)
-    out['_orm'] = np.stack([ao, r, 0*r], -1)
+    damp = ss(.48, .7, streak*.45+cloud*.55)*wet; r = np.clip(rough+(c['mid']-.5)*.2+(c['fine']-.5)*.12-damp*.45+(1-c['lip'])*.06-.25*c['iron'], .25, 1)
+    out['_orm'] = np.stack([ao, r, .7*c['iron']], -1)
     for v, k in colours.items():
         a = np.broadcast_to(lin(*k['face']), H.shape+(3,)).copy(); t = tint[c['num']]; a *= (1+.20*t[..., :1])*(1+np.array([.07, 0, -.09])*t[..., 1:])
         a *= np.clip(1+(cloud-.5)*(.42+2.6*cloudy)+(c['mid']-.5)*(.34+1.3*cloudy), .25, 2)[..., None]*np.clip(1+cloudy*4*high, .3, 1.8)[..., None]*(.80+.4*c['fine'])[..., None]*(1+grain*.5)[..., None]
@@ -101,6 +104,7 @@ def surface(c, size, colours, wet=0.0, rough=.86, cloudy=0.0):
         lay(k['stain'], ss(.52, .66, spots*.55+cloud*.45)*k.get('amount', .5)*(.5+c['fine'])); lay([x*.35 for x in k['face']], ss(.46, .74, streak*.7+cloud*.3)*(.45+1.1*c['fine'])*k.get('runs', .5)*.9)
         if 'moss' in k: lay(k['moss'], ss(.5, .62, cloud*.5+spots*.5)*ss(.9, .3, ao)*.8+ss(.56, .7, N(12, 24, 5))*.45)
         lay(k['joint'], (1-c['lip'])*.8); a *= (1-.7*c['crack'])[..., None]*np.clip(1+high*2.4, .5, 1.5)[..., None]*(.45+.55*ao)[..., None]*(1-.35*damp)[..., None]
+        if c['iron'].any(): lay([x*(.8+.4*q) for x, q in zip((74, 60, 48), (.6, .5, .4))], c['iron']*(.8+.2*c['fine']))
         if 'mean' in k: a *= lin(*k['mean'])/a.reshape(-1, 3).mean(0)
         out[v+'_d'] = srgb(np.clip(a, 0, 1))
     return out
@@ -109,6 +113,8 @@ def surface(c, size, colours, wet=0.0, rough=.86, cloudy=0.0):
 STONE = {
     'cbrick2': dict(size=(128, 128), carve=dict(seed=3, rows=4, columns=2, shift=(.25, 0, .25, 0), rough=1.0, chips=1.0, joint=.55, crag=1.0), limit=1700, wet=.9, rough=.78, cloudy=1.0, colours={
         '': dict(face=(84, 82, 66), joint=(40, 38, 28), stain=(74, 56, 32), amount=.55, runs=.4, moss=(50, 56, 30), mean=(52, 49, 35))}),
+    'bricks1a': dict(size=(128, 128), carve=dict(seed=47, rows=4, columns=2, shift=(0, .25, 0, .25), rough=.85, chips=.9, joint=.5, crag=.45, stud=1.9), limit=1500, wet=.6, rough=.84, cloudy=.7, colours={
+        '': dict(face=(108, 68, 48), joint=(48, 38, 28), stain=(66, 72, 64), amount=.8, runs=.5, mean=(74, 53, 41))}),
     'sbricks1': dict(size=(128, 128), carve=dict(seed=11, rows=4, columns=2, shift=(0, 0, 0, 0), rough=.42, chips=.75, joint=.45), limit=1100, wet=.25, colours={
         '': dict(face=(140, 88, 54), joint=(84, 66, 52), stain=(62, 32, 18), amount=.6, runs=.85, mean=(110, 68, 40)), 'a': dict(face=(150, 114, 82), joint=(96, 82, 68), stain=(92, 62, 42), amount=.45, runs=.5, mean=(126, 95, 68)),
         '4': dict(face=(86, 42, 14), joint=(40, 22, 12), stain=(36, 10, 4), amount=.7, runs=.85, mean=(62, 30, 10))}),
