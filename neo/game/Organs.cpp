@@ -25,6 +25,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "Tear.h"
 #include "GoreSounds.h"
 #include "Organs.h"
+#include "GoreLevel.h"
 
 idCVar g_organs( "g_organs", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"organs slip out of monsters that are torn open: heart, lungs, stomach, liver, kidneys, spleen, brain (0 = never)" );
@@ -258,7 +259,7 @@ void idOrgan::TornOpen( idAnimatedEntity *body, jointHandle_t joint, place_t pla
 			inside[num++] = i;
 		}
 	}
-	if ( num == 0 ) {
+	if ( num == 0 || ( GoreLevel().organs < 1.0f && gameLocal.random.RandomFloat() >= GoreLevel().organs ) ) {
 		return;
 	}
 
@@ -279,7 +280,7 @@ void idOrgan::TornOpen( idAnimatedEntity *body, jointHandle_t joint, place_t pla
 	if ( shot.Normalize() < 0.001f ) {
 		shot = -body->GetPhysics()->GetAxis()[0];
 	}
-	const int count = Min( num, idMath::ClampInt( 1, MAX_AT_ONCE, idMath::Ftoi( holeRadius / ( HOLE_PER_ORGAN * size ) ) ) );
+	const int count = Min( num, idMath::ClampInt( 1, Min( MAX_AT_ONCE, GoreLevel().organsAtOnce ), idMath::Ftoi( holeRadius / ( HOLE_PER_ORGAN * size ) ) ) );
 	for ( int i = 0; i < count; i++ ) {
 		const int pick = i + gameLocal.random.RandomInt( num - i );
 		const int organ = inside[pick];

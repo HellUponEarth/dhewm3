@@ -29,6 +29,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "Tear.h"
 #include "Sinew.h"
 #include "GoreSounds.h"
+#include "GoreLevel.h"
 
 // Code Modification - Deep Cuts: the chainsaw cuts a body open along the way it is moved, and the halves bend apart, sag
 // and hang by their flesh until it gives way. It is a part of idTearManager.
@@ -698,7 +699,7 @@ bool idTearManager::StartSlash( idAnimatedEntity *ent ) {
 	tearBlade_t &blade = body->blade;
 	const int zone = Zone( ent, blade.joint );
 	const bool vital = IsLiving( ent ) && zone != ZONE_ARM;
-	const float cost = blade.mouse ? 0.0f : vital ? FullHealth( ent ) * g_tearDamage.GetFloat() * 0.5f : Strength( ent ) * 0.35f;
+	const float cost = blade.mouse ? 0.0f : vital ? FullHealth( ent ) * g_tearDamage.GetFloat() * 0.5f : Strength( ent ) / GoreLevel().toughness * 0.35f;	// a blade cuts the same at every level
 	if ( blade.energy < cost ) {
 		return true;
 	}
@@ -755,7 +756,7 @@ bool idTearManager::StartSlash( idAnimatedEntity *ent ) {
 		}
 		in.open = blade.open;
 	}
-	in.rag = g_tearRip.GetFloat();
+	in.rag = g_tearRip.GetFloat() * GoreLevel().rip;
 	if ( in.prev >= 0 ) {
 		in.rag = blade.rag;
 	}
@@ -1349,7 +1350,7 @@ void idTearManager::Pull( const idVec3 &eye, const idMat3 &view, bool pulls ) {
 		if ( at.joint == pullJoint ) {
 			at.localOrigin = pullLocal;
 		}
-		Burst( figure ? static_cast<idAnimatedEntity *>( figure ) : ent, limb, dir, 10.0f, 4.0f * g_tearSize.GetFloat(), &at, 0 );
+		Burst( figure ? static_cast<idAnimatedEntity *>( figure ) : ent, limb, dir, 10.0f, 4.0f * g_tearSize.GetFloat() * GoreLevel().hole, &at, 0 );
 	} else {
 		hit.Init( ent, pullJoint );
 		JointFrame( ent, pullJoint, origin, axis );

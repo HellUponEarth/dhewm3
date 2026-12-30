@@ -675,6 +675,7 @@ set(src_renderer
 	renderer/ModelCarve.cpp	# Code Modification - Carving
 	renderer/CarveMesh.cpp	# Code Modification - Carving
 	renderer/CarveRim.cpp	# Code Modification - Weapon Wounds
+	renderer/CarveTetra.cpp	# Code Modification - Tetra Flesh
 	renderer/Model_prt.cpp
 	renderer/EffectSystem.cpp # Code Modification - Quake 4 Effects
 	renderer/Model_sprite.cpp
@@ -1093,6 +1094,9 @@ set(src_game_shared
 	game_shared/BendLattice.cpp
 	game_shared/GlassPane.cpp
 	game_shared/GlassSheet.cpp
+	game_shared/GoreLevel.cpp	# Code Modification - Gore Level
+	game_shared/SoftTets.cpp	# Code Modification - Tetra Flesh
+	game_shared/TetFlesh.cpp	# Code Modification - Tetra Flesh
 )
 
 add_globbed_headers(src_game_shared "game_shared")

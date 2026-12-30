@@ -24,6 +24,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "Guts.h"
 #include "GoreSounds.h"
 #include "BloodTracks.h"
+#include "GoreLevel.h"
 
 // Code Modification - Guts: rope physics for the intestines, see Guts.h
 
@@ -176,7 +177,8 @@ void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir 
 		shot = -actor->GetPhysics()->GetAxis()[0];
 	}
 	const char *defName = actor->spawnArgs.GetString( "def_guts", GUTS_DEF );
-	for ( int i = 0; i < GUT_STRANDS; i++ ) {
+	const int strands = Min( GUT_STRANDS, GoreLevel().gutStrands );
+	for ( int i = 0; i < strands; i++ ) {
 		idVec3 out = i < 2 ? -shot : ( i == 2 ? shot : vec3_origin );
 		out += idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), 0.0f ) * ( i < 3 ? 0.35f : 1.0f );
 		out.z *= 0.3f;

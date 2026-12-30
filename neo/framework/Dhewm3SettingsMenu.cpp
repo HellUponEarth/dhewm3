@@ -2513,7 +2513,7 @@ static CVarOption gameOptions[] = {
 		if ( ImGui::SliderInt( "Gore Amount", &val, 0, 5, amounts[val], ImGuiSliderFlags_AlwaysClamp ) ) {
 			cvar.SetInteger( val );
 		}
-		AddCVarOptionTooltips( cvar, "Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
+		AddCVarOptionTooltips( cvar, "Blood, wounds, torn off parts, guts and organs. Standard is calm, every step tears more, 16X is over the top. Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
 	} ),
 	// End of Code Modification - Gore Slider
 	// Code Modification - Blood Fluid
@@ -2552,6 +2552,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_tearPellets", "Small Holes Around Shotgun Wounds (-1 = one even hole)", OT_INT, -1.0f, 5.0f ),
 	CVarOption( "g_tearMouse", "Test Mode: Left Mouse Button Cuts, Right One Pulls", OT_BOOL ),
 	CVarOption( "g_tearSize", "Size Of Torn Pieces", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "g_tearTetra", "Flesh Stretches Before It Rips (tetrahedra, costs more)", OT_BOOL ),	// Code Modification - Tetra Flesh
 	CVarOption( "g_tearStretch", "Flesh Stretch (low = lumps, high = strips)", OT_FLOAT, 0.2f, 4.0f ),
 	CVarOption( "g_tearWobble", "Flesh Wobble (low = rubber, high = jelly)", OT_FLOAT, 0.2f, 4.0f ),
 	// Code Modification - Weapon Wounds

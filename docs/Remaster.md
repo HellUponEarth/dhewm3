@@ -10,8 +10,8 @@
 > removed tool and are kept only for reference.
 
 Every feature here is off by default (the default cvars play and look like the original release),
-except the gore: since 2026-12-23 heavy gore is on by default in the standard game (`g_gore` 3,
-wall runs, ceiling drips, dismemberment, limb damage, red mist, kept corpses, headshots kill humans). Nothing in this repository contains id Software game data; tools that derive
+except the gore: it is on by default at its Standard level (`g_gore` 1, with wall runs, ceiling drips, wounds that tear,
+kept corpses, headshots that kill humans). Nothing in this repository contains id Software game data; tools that derive
 files from the game work on your own copy and write into a separate folder that is for your
 own use only.
 
@@ -23,7 +23,23 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 
 | cvar | default | meaning |
 |---|---|---|
-| `g_gore` | 3 | Gore Amount slider in the Game options: 0 = off (original), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood. Counts scale with the amount, lengths and pool sizes with its square root; budgets grow up to 4x |
+| `g_gore` | 1 | Gore Amount slider in the Game options, one setting for all of the gore: 0 = off (original), 1 = Standard, 2 = 2X, 3 = 4X, 4 = 8X, 5 = 16X. Blood counts scale with the amount, lengths and pool sizes with its square root; budgets grow up to 4x. A higher value saved before the levels existed goes back to 1 once (`com_goreVersion`) |
+
+What a level does to a body is one row of `neo/game_shared/GoreLevel.cpp`. Standard is a calm look of its own, 16X is the
+gore as it was before there were levels (every factor 1), and the `g_tear*` settings below still work on top. An Imp, close up:
+
+| | Standard | 2X | 4X | 8X | 16X |
+|---|---|---|---|---|---|
+| pistol, machine gun, chaingun | holes 0.6 as wide | 0.7 | 0.8 | 0.9 | full size |
+| shotgun into the chest | a wound, the body stays whole | hole right through | wider | wider | widest, guts and organs |
+| shotgun into an arm, 3 pellets | wound | | | | the arm comes off |
+| super shotgun, rocket: parts of a body | 0.35 as many | 0.5 | 0.65 | 0.8 | all |
+| speed of the parts | 0.5 | 0.6 | 0.7 | 0.85 | 1 |
+| guts when a shot into the body kills | never | 25 % | 50 % | 75 % | always |
+| chance of organs in an open chest or belly | 25 % | 45 % | 65 % | 80 % | always |
+
+Cuts land and divide the same at every level, only their ragged edges and strands grow. Only the super shotgun and the
+rocket launcher blow bodies apart at any level, spiders bleed green, and flying heads just explode.
 
 The installer also rebuilds the levels' own unlit blood decals (`textures/decals*` named blood or splat, one filter or blend stage) as lit wet decals: `textures/d3remaster/wetdecals/*_d.tga` (dark red, coverage in alpha from the original image), `_n.tga` (thickness), the gore `wet_s.tga` specular and `pbrParms 0.15 0`. `--no-wet-decals` keeps them unlit.
 
@@ -178,6 +194,7 @@ a crowd costs nothing extra.
 | `g_tearShotgun` | 3 | how much more a close shotgun blast tears than the same damage from other weapons; 1 = the same |
 | `g_tearThrow` | 1 | how fast torn off limbs fly; 0 = they just drop |
 | `g_tearSize` | 1 | size of the pieces |
+| `g_tearTetra` | 0 | 1 = torn off flesh is made of tetrahedra: it peels off the wound, stretches, and rips where it is pulled the hardest. 0 = of up to 3 x 3 soft boxes, about half the cost per piece |
 | `g_tearStretch` | 1 | how far flesh stretches before it splits: low = lumps, high = strips and big flaps |
 | `g_tearWobble` | 1 | how soft it is: 0.2 = rubber, 3 = jelly |
 | `g_tearCut` | 1 | the chainsaw cuts bodies open; 0 = it tears flesh off like other weapons |

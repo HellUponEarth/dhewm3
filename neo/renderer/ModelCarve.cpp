@@ -41,7 +41,7 @@ public:
 	virtual int				Start( const idRenderModel *model, const carveJob_t &job, bool threaded );
 	virtual bool			Finish( int job, const idRenderModel *model, carveResult_t &result );
 	virtual void			Cancel( int job );
-	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft );	// Code Modification - Flesh Tearing
+	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft, tetraFlesh_t *tetra );	// Code Modification - Flesh Tearing
 	virtual int				Extras( const idRenderModel *model, const carveExtra_t **list );	// Code Modification - Deep Cuts
 	virtual int				Flaps( const idRenderModel *model, const carveFlap_t **list );
 	virtual void			SetLooks( const carveLook_t *looks, int num );
@@ -71,6 +71,7 @@ private:
 		carveCut_t			cut;
 		bool				tore;			// Code Modification - Flesh Tearing
 		softBody_t			soft;
+		tetraFlesh_t		tets;
 		sliceResult_t		sliced;			// Code Modification - Deep Cuts
 		int					numTies;
 		carveTie_t			ties[MAX_CARVE_TIES];
@@ -550,7 +551,7 @@ void idModelCarverLocal::Work( task_t &task ) {
 	if ( job.tear && job.numOps == 1 && ( burst || source.FitTear( job.tearHole, job.tearDepth > 0.0f ? job.tearDepth : 0.37f ) ) ) {
 		built_t &piece = task.built[1];
 		Copy( source, piece.carve );
-		if ( piece.carve.Chunk( job.tearHole, task.soft ) ) {
+		if ( piece.carve.Chunk( job.tearHole, task.soft, job.tetra ? &task.tets : NULL ) ) {
 			WriteMeshes( piece );
 			task.tore = piece.valid;
 		}
@@ -746,7 +747,12 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 		result.halves[1].model = Assemble( *md5, task->built[1], true );
 		result.tore = result.halves[1].model != NULL;
 		result.tearHole = task->job.tearHole;
-		result.soft = task->soft;
+		result.tetra = task->job.tetra;
+		if ( result.tetra ) {
+			result.tets = task->tets;
+		} else {
+			result.soft = task->soft;
+		}
 	}
 	// End of Code Modification - Flesh Tearing
 	FreeTask( task );
@@ -781,7 +787,7 @@ void idModelCarverLocal::Cancel( int job ) {
 }
 
 // Code Modification - Flesh Tearing
-idRenderModel *idModelCarverLocal::Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft ) {
+idRenderModel *idModelCarverLocal::Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft, tetraFlesh_t *tetra ) {
 	const idRenderModelMD5 *md5 = MD5( model );
 	if ( !md5 || !flesh ) {
 		return NULL;
@@ -795,7 +801,7 @@ idRenderModel *idModelCarverLocal::Tear( const idRenderModel *model, const carve
 			return NULL;
 		}
 	}
-	if ( !built.carve.Chunk( hole, soft ) ) {
+	if ( !built.carve.Chunk( hole, soft, tetra ) ) {
 		return NULL;
 	}
 	WriteMeshes( built );

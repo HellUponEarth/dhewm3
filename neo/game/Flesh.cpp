@@ -23,6 +23,8 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "GoreSounds.h"
 #include "Tear.h"
 #include "Flesh.h"
+#include "TetFlesh.h"
+#include "GoreLevel.h"
 
 // Code Modification - Flesh Tearing: see Flesh.h
 
@@ -30,7 +32,7 @@ idCVar g_tearStretch( "g_tearStretch", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOA
 	"how far flesh stretches before it splits: lower = small lumps, higher = long strips and big flaps", 0.1f, 5.0f );
 extern idCVar g_tearDangle;
 
-static idCVar g_tearWobble( "g_tearWobble", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+idCVar g_tearWobble( "g_tearWobble", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"how soft torn flesh is: 0.2 = like rubber, 1 = flesh, 3 = jelly", 0.2f, 4.0f );
 
 static const float	FLESH_RADIUS = 0.5f;		// of a corner against the level
@@ -61,6 +63,8 @@ idTornFlesh::idTornFlesh( void ) {
 	}
 	for ( int i = 0; i < MAX_SOFT_CELLS; i++ ) {
 		cells[i].Identity();
+	}
+	for ( int i = 0; i < MAX_STRANDS; i++ ) {
 		strands[i].holds = 0;
 		strands[i].reach = 0.0f;
 		strands[i].snapTime = 0;
@@ -107,7 +111,7 @@ void idTornFlesh::Save( idSaveGame *savefile ) const {
 	savefile->Write( cells, sizeof( cells ) );
 	savefile->Write( faces, sizeof( faces ) );
 	savefile->WriteInt( numFaces );
-	savefile->Write( strands, sizeof( strands ) );
+	savefile->Write( strands, MAX_SOFT_CELLS * sizeof( strands[0] ) );
 	savefile->WriteInt( state );
 	savefile->WriteInt( startTime );
 	savefile->WriteInt( stillFrames );
@@ -126,7 +130,7 @@ void idTornFlesh::Restore( idRestoreGame *savefile ) {
 	savefile->Read( cells, sizeof( cells ) );
 	savefile->Read( faces, sizeof( faces ) );
 	savefile->ReadInt( numFaces );
-	savefile->Read( strands, sizeof( strands ) );
+	savefile->Read( strands, MAX_SOFT_CELLS * sizeof( strands[0] ) );
 	savefile->ReadInt( state );
 	savefile->ReadInt( startTime );
 	savefile->ReadInt( stillFrames );
@@ -136,6 +140,17 @@ void idTornFlesh::Restore( idRestoreGame *savefile ) {
 	savefile->ReadVec3( localHinge );
 	ground.Restore( savefile );
 	savefile->ReadVec3( groundOrigin );
+	if ( state == FLESH_DANGLING ) {
+		hangCell = idMath::ClampInt( 0, NumStrands() - 1, spawnArgs.GetInt( "hang_cell" ) );
+		hangJoint = (jointHandle_t)spawnArgs.GetInt( "hang_joint", "-1" );
+		hangAt = spawnArgs.GetVector( "hang_at" );
+		hangOut = spawnArgs.GetVector( "hang_out" );
+		hangSkin = spawnArgs.GetBool( "hang_skin" );
+		hook = spawnArgs.GetVector( "hang_hook" );
+	}
+	if ( IsType( idTetFlesh::Type ) ) {
+		return;			// does the rest itself
+	}
 
 	// the savegame has the name of the monster's model: cut the piece out of it again
 	softBody_t same;
@@ -149,15 +164,8 @@ void idTornFlesh::Restore( idRestoreGame *savefile ) {
 		PostEventMS( &EV_Remove, 0 );
 		return;
 	}
-	if ( state == FLESH_DANGLING ) {
-		hangCell = idMath::ClampInt( 0, soft.NumCells() - 1, spawnArgs.GetInt( "hang_cell" ) );
-		hangJoint = (jointHandle_t)spawnArgs.GetInt( "hang_joint", "-1" );
-		hangAt = spawnArgs.GetVector( "hang_at" );
-		hangOut = spawnArgs.GetVector( "hang_out" );
-		hangSkin = spawnArgs.GetBool( "hang_skin" );
-		hook = spawnArgs.GetVector( "hang_hook" );
-	}
-	SetPiece( model );
+	SetPiece( model, soft.NumJoints() );
+	mirror = soft.axis[0].Cross( soft.axis[1] ) * soft.axis[2] < 0.0f ? -1.0f : 1.0f;
 	Clusters();
 	Pose( vec3_origin );
 	if ( modelDefHandle != -1 ) {
@@ -169,22 +177,22 @@ void idTornFlesh::Restore( idRestoreGame *savefile ) {
 	BecomeActive( TH_THINK );
 }
 
-void idTornFlesh::SetPiece( idRenderModel *model ) {
-	const int numJoints = soft.NumJoints();
+void idTornFlesh::SetPiece( idRenderModel *model, int numJoints ) {
 	joints = (idJointMat *)Mem_Alloc16( numJoints * sizeof( joints[0] ) );
 	renderEntity.hModel = model;
 	renderEntity.joints = joints;
 	renderEntity.numJoints = numJoints;
-	mirror = soft.axis[0].Cross( soft.axis[1] ) * soft.axis[2] < 0.0f ? -1.0f : 1.0f;
 }
 
 /*
 =====================
-idTornFlesh::Create
+idTornFlesh::SpawnPiece
+
+Everything that doesn't depend on what the flesh is made of. Owns the model, also when it fails.
 =====================
 */
-idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, const softBody_t &soft, const carveHole_t &hole,
-		const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force, bool burst, int kind ) {
+idTornFlesh *idTornFlesh::SpawnPiece( const idTypeInfo &type, idAnimatedEntity *body, idRenderModel *model, const carveHole_t &hole,
+		const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir ) {
 	const renderEntity_t *re = body->GetRenderEntity();
 	idDict args;
 	for ( const idKeyValue *kv = body->spawnArgs.MatchPrefix( "mtr_carve" ); kv; kv = body->spawnArgs.MatchPrefix( "mtr_carve", kv ) ) {
@@ -193,14 +201,12 @@ idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, 
 	idGoreManager::SetBlood( args, idGoreManager::BloodOf( body ) );
 	args.SetVector( "origin", re->origin );
 	idTearManager::WriteTear( args, hole, ops, body->GetAnimator()->ModelHandle()->Name() );
-	idEntity *ent = gameLocal.SpawnEntityType( idTornFlesh::Type, &args );
-	if ( !ent || !ent->IsType( idTornFlesh::Type ) ) {
+	idEntity *ent = gameLocal.SpawnEntityType( type, &args );
+	if ( !ent || !ent->IsType( type ) ) {
 		idTearManager::Carver()->Free( model );
 		return NULL;
 	}
 	idTornFlesh *flesh = static_cast<idTornFlesh *>( ent );
-	flesh->soft = soft;
-	flesh->SetPiece( model );
 	flesh->renderEntity.customSkin = re->customSkin;
 	memcpy( flesh->renderEntity.shaderParms, re->shaderParms, sizeof( re->shaderParms ) );
 	flesh->renderEntity.noShadow = re->noShadow;
@@ -210,10 +216,16 @@ idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, 
 	flesh->localOut = -dir * toJoint;
 	flesh->state = FLESH_LOOSE;
 	flesh->startTime = gameLocal.time;
+	flesh->renderEntity.hModel = model;
+	return flesh;
+}
+
+// The side it hangs on while it is loose. false = nothing to hang on.
+bool idTornFlesh::Hinge( void ) {
 	idVec3 out;
-	if ( !flesh->Homes( out ) ) {
-		flesh->PostEventMS( &EV_Remove, 0 );
-		return NULL;
+	const renderEntity_t *re = BodyPose();
+	if ( !re || !Homes( out ) ) {
+		return false;
 	}
 	// held at the bottom more often than not: the flap folds down and out, and shows the hole
 	idVec3 hinge = gameLocal.GetGravity();
@@ -221,7 +233,29 @@ idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, 
 	hinge += idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() );
 	hinge -= out * ( hinge * out );
 	hinge.Normalize();
-	flesh->localHinge = hinge * toJoint;
+	localHinge = hinge * ( re->joints[joint].ToMat3() * re->axis ).Transpose();
+	return true;
+}
+
+/*
+=====================
+idTornFlesh::Create
+=====================
+*/
+idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, const softBody_t &soft, const carveHole_t &hole,
+		const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force, bool burst, int kind ) {
+	idTornFlesh *flesh = SpawnPiece( idTornFlesh::Type, body, model, hole, ops, joint, dir );
+	if ( !flesh ) {
+		return NULL;
+	}
+	flesh->soft = soft;
+	flesh->SetPiece( model, soft.NumJoints() );
+	flesh->mirror = soft.axis[0].Cross( soft.axis[1] ) * soft.axis[2] < 0.0f ? -1.0f : 1.0f;
+	if ( !flesh->Hinge() ) {
+		flesh->PostEventMS( &EV_Remove, 0 );
+		return NULL;
+	}
+	idVec3 out = -dir;
 
 	const int numCells = soft.NumCells();
 	for ( int c = 0; c < numCells; c++ ) {
@@ -266,33 +300,96 @@ false when the piece has nothing to hang on any more.
 =====================
 */
 bool idTornFlesh::Homes( idVec3 &out ) {
-	idEntity *ent = body.GetEntity();
-	if ( !ent || ent->IsHidden() || !ent->IsType( idAnimatedEntity::Type ) ) {
-		return false;
-	}
-	idAnimatedEntity *animated = static_cast<idAnimatedEntity *>( ent );
-	animated->GetAnimator()->CreateFrame( gameLocal.time, false );
-	const renderEntity_t *re = ent->GetRenderEntity();
-	if ( !re->joints || joint < 0 || joint >= re->numJoints || tearManager.IsCutOff( animated, joint ) ) {
+	const renderEntity_t *re = BodyPose();
+	if ( !re ) {
 		return false;
 	}
 	const idVec3 before = homes[0];
 	const int numCorners = 2 * ( soft.num[0] + 1 ) * ( soft.num[1] + 1 );
 	for ( int i = 0; i < numCorners; i++ ) {
-		const softCorner_t &corner = soft.corners[i];
-		idVec3 p( 0.0f, 0.0f, 0.0f );
-		for ( int j = 0; j < corner.numJoints; j++ ) {
-			if ( corner.joint[j] < 0 || corner.joint[j] >= re->numJoints ) {
-				return false;
-			}
-			p += re->joints[ corner.joint[j] ] * corner.sw[j];
+		if ( !SkinCorner( soft.corners[i], re, homes[i] ) ) {
+			return false;
 		}
-		homes[i] = re->origin + p * re->axis;
 	}
 	const idMat3 axis = re->joints[joint].ToMat3() * re->axis;
 	out = localOut * axis;
 	// false after the body was teleported
 	return before == vec3_origin || ( homes[0] - before ).LengthSqr() < Square( 80.0f );
+}
+
+// what it hangs on as it is now, NULL when that is gone
+const renderEntity_t *idTornFlesh::BodyPose( void ) const {
+	idEntity *ent = body.GetEntity();
+	if ( !ent || ent->IsHidden() || !ent->IsType( idAnimatedEntity::Type ) ) {
+		return NULL;
+	}
+	idAnimatedEntity *animated = static_cast<idAnimatedEntity *>( ent );
+	animated->GetAnimator()->CreateFrame( gameLocal.time, false );
+	const renderEntity_t *re = ent->GetRenderEntity();
+	if ( !re->joints || joint < 0 || joint >= re->numJoints || tearManager.IsCutOff( animated, joint ) ) {
+		return NULL;
+	}
+	return re;
+}
+
+bool idTornFlesh::SkinCorner( const softCorner_t &corner, const renderEntity_t *re, idVec3 &world ) const {
+	idVec3 p( 0.0f, 0.0f, 0.0f );
+	for ( int j = 0; j < corner.numJoints; j++ ) {
+		if ( corner.joint[j] < 0 || corner.joint[j] >= re->numJoints ) {
+			return false;
+		}
+		p += re->joints[ corner.joint[j] ] * corner.sw[j];
+	}
+	world = re->origin + p * re->axis;
+	return true;
+}
+
+// the middle of the skin of the piece, where it was on the body
+idVec3 idTornFlesh::SkinHome( void ) const {
+	idVec3 at( 0.0f, 0.0f, 0.0f );
+	for ( int i = 0; i < 2 * ( soft.num[0] + 1 ) * ( soft.num[1] + 1 ); i += 2 ) {
+		at += homes[i] * ( 1.0f / ( ( soft.num[0] + 1 ) * ( soft.num[1] + 1 ) ) );
+	}
+	return at;
+}
+
+void idTornFlesh::Shift( const idVec3 &move ) {
+	for ( int i = 0; i < soft.NumCells() * SOFT_CELL_JOINTS; i++ ) {
+		points[i] += move;
+	}
+}
+
+void idTornFlesh::Push( const idVec3 &speed ) {
+	for ( int i = 0; i < soft.NumCells() * SOFT_CELL_JOINTS; i++ ) {
+		velocities[i] += speed;
+	}
+}
+
+// every cell in a direction of its own
+void idTornFlesh::Kick( const idVec3 &speed, float stray ) {
+	for ( int c = 0; c < soft.NumCells(); c++ ) {
+		const idVec3 kick( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() );
+		for ( int i = 0; i < SOFT_CELL_JOINTS; i++ ) {
+			velocities[ c * SOFT_CELL_JOINTS + i ] += kick * stray + speed;
+		}
+	}
+}
+
+// one side comes off first
+void idTornFlesh::Throw( const idVec3 &push, const idVec3 &lead, float stray ) {
+	const idVec3 center = Center();
+	for ( int i = 0; i < soft.NumCells() * SOFT_CELL_JOINTS; i++ ) {
+		velocities[i] += push * ( 1.0f + 0.7f * idMath::ClampFloat( -1.0f, 1.0f, ( points[i] - center ) * lead / Max( soft.size, 1.0f ) ) );
+	}
+	Kick( vec3_origin, stray );
+}
+
+// only this share of it still holds together
+void idTornFlesh::Shatter( float share ) {
+	for ( int f = 0; f < numFaces; f++ ) {
+		faces[f].holds &= gameLocal.random.RandomFloat() < share;
+	}
+	Clusters();
 }
 
 idVec3 idTornFlesh::CellCenter( int cell ) const {
@@ -325,7 +422,7 @@ idVec3 idTornFlesh::StrandEnd( int cell, bool home ) const {
 
 int idTornFlesh::Holding( void ) const {
 	int num = 0;
-	for ( int c = 0; c < soft.NumCells(); c++ ) {
+	for ( int c = 0; c < NumStrands(); c++ ) {
 		num += strands[c].holds;
 	}
 	return num;
@@ -388,14 +485,14 @@ void idTornFlesh::Snap( int s ) {
 	}
 	idVec3 back = StrandEnd( s, true ) - StrandEnd( s, false );
 	if ( back.Normalize() < 0.01f ) {
-		back = cells[s][0];
+		back = StrandTurn( s )[0];
 	}
 	strand.holds = 0;
 	strand.snapTime = gameLocal.time;
-	strand.local = back * cells[s].Transpose();
+	strand.local = back * StrandTurn( s ).Transpose();
 }
 
-static float HangLength( const softBody_t &soft ) {
+float idTornFlesh::HangLength( void ) const {
 	return idMath::ClampFloat( 1.0f, 3.5f, soft.size * 0.45f );
 }
 
@@ -410,8 +507,8 @@ void idTornFlesh::Dangle( idAnimatedEntity *from, jointHandle_t onJoint, const i
 		return;
 	}
 	hangCell = -1;
-	for ( int c = 0; c < soft.NumCells(); c++ ) {
-		if ( soft.used[c] && ( hangCell < 0 || ( CellCenter( c ) - at ).LengthSqr() < ( CellCenter( hangCell ) - at ).LengthSqr() ) ) {
+	for ( int c = 0; c < NumStrands(); c++ ) {
+		if ( HasStrand( c ) && ( hangCell < 0 || ( StrandCenter( c ) - at ).LengthSqr() < ( StrandCenter( hangCell ) - at ).LengthSqr() ) ) {
 			hangCell = c;
 		}
 	}
@@ -419,7 +516,7 @@ void idTornFlesh::Dangle( idAnimatedEntity *from, jointHandle_t onJoint, const i
 		hangCell = 0;
 		return;
 	}
-	for ( int c = 0; c < soft.NumCells(); c++ ) {
+	for ( int c = 0; c < NumStrands(); c++ ) {
 		if ( c != hangCell ) {
 			Snap( c );
 		}
@@ -461,9 +558,7 @@ bool idTornFlesh::Hook( idVec3 &out ) {
 	const idVec3 at = re->origin + re->joints[hangJoint].ToVec3() * re->axis + hangAt * frame;
 	if ( ( at - hook ).LengthSqr() > Square( 80.0f ) ) {
 		// teleported: come along, or it would be pulled across the level
-		for ( int i = 0; i < soft.NumCells() * SOFT_CELL_JOINTS; i++ ) {
-			points[i] += at - hook;
-		}
+		Shift( at - hook );
 	}
 	hook = at;
 	out = hangOut * frame;
@@ -492,12 +587,7 @@ A hit on flesh that hangs loose
 */
 void idTornFlesh::Shake( const idVec3 &dir ) {
 	stillFrames = 0;
-	for ( int c = 0; c < soft.NumCells(); c++ ) {
-		const idVec3 kick( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() );
-		for ( int i = 0; i < SOFT_CELL_JOINTS; i++ ) {
-			velocities[ c * SOFT_CELL_JOINTS + i ] += kick * 60.0f - dir * 60.0f;
-		}
-	}
+	Kick( dir * -60.0f, 60.0f );
 }
 
 /*
@@ -509,9 +599,7 @@ void idTornFlesh::Rip( const idVec3 &dir, float force, bool burst ) {
 	idVec3 out;
 	if ( state == FLESH_DANGLING ) {
 		LetGo();
-		for ( int i = 0; i < soft.NumCells() * SOFT_CELL_JOINTS; i++ ) {
-			velocities[i] += dir * ( 160.0f * force );
-		}
+		Push( dir * ( 160.0f * force ) );
 		return;
 	}
 	if ( state != FLESH_LOOSE || !Homes( out ) ) {
@@ -526,21 +614,14 @@ void idTornFlesh::Rip( const idVec3 &dir, float force, bool burst ) {
 	if ( burst ) {
 		// Nothing is behind it any more: it goes with the shot, and most of it is in pieces already.
 		push = ( dir + side * 0.4f + idVec3( 0.0f, 0.0f, 0.5f ) ) * ( 110.0f * force );
-		for ( int f = 0; f < numFaces; f++ ) {
-			faces[f].holds &= gameLocal.random.RandomFloat() < 0.3f;
-		}
-		Clusters();
+		Shatter( 0.3f );
 	}
 	const idVec3 center = Center();
 	// one side comes off first, and every cell is thrown a bit differently: that is what splits them
 	const idVec3 lead = out.Cross( idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() ) );
-	for ( int c = 0; c < soft.NumCells(); c++ ) {
-		const idVec3 stray = idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() ) * ( ( burst ? 130.0f : 70.0f ) * force );
-		for ( int i = 0; i < SOFT_CELL_JOINTS; i++ ) {
-			const int p = c * SOFT_CELL_JOINTS + i;
-			velocities[p] += push * ( 1.0f + 0.7f * idMath::ClampFloat( -1.0f, 1.0f, ( points[p] - center ) * lead / Max( soft.size, 1.0f ) ) ) + stray;
-		}
-		strands[c].reach = soft.size * ( 0.8f + 2.2f * gameLocal.random.RandomFloat() ) * g_tearStretch.GetFloat();
+	Throw( push, lead, ( burst ? 130.0f : 70.0f ) * force );
+	for ( int c = 0; c < NumStrands(); c++ ) {
+		strands[c].reach = soft.size * ( 0.8f + 2.2f * gameLocal.random.RandomFloat() ) * ( g_tearStretch.GetFloat() * GoreLevel().stretch );
 		if ( strands[c].holds ) {
 			strands[c].snapTime = gameLocal.time + ( burst ? gameLocal.random.RandomInt( 150 ) : 120 + gameLocal.random.RandomInt( 700 ) );
 		}
@@ -607,7 +688,7 @@ void idTornFlesh::CellAxes( int cell, idVec3 axes[3] ) const {
 
 // Makes three axes square to each other, each giving way as much as the others, and one unit long. Flat or inverted
 // cells get a valid turn too, so that they unfold again.
-static void SquareAxes( idVec3 axes[3], float mirror ) {
+void idTornFlesh::SquareAxes( idVec3 axes[3], float mirror ) {
 	for ( int d = 0; d < 3; d++ ) {
 		if ( axes[d].Normalize() < 1e-4f ) {
 			axes[d] = axes[( d + 1 ) % 3].Cross( axes[( d + 2 ) % 3] ) * mirror;
@@ -724,7 +805,7 @@ void idTornFlesh::Simulate( const idVec3 &out ) {
 			if ( state == FLESH_DANGLING ) {
 				// a sinew that can bend but not stretch
 				const idVec3 gap = StrandEnd( hangCell, false ) - hook;
-				const float dist = gap.Length(), reach = HangLength( soft );
+				const float dist = gap.Length(), reach = HangLength();
 				if ( dist > reach ) {
 					float sum = 0.0f;
 					for ( i = 0; i < SOFT_CELL_JOINTS; i++ ) {
@@ -768,7 +849,7 @@ void idTornFlesh::Simulate( const idVec3 &out ) {
 		}
 		const float rest = soft.cell[ face.bit == 2 ? 1 : 2 ];
 		const float now = ( CellCenter( face.cell[0] ) - CellCenter( face.cell[1] ) ).Length();
-		if ( now > rest * ( 1.0f + face.limit * g_tearStretch.GetFloat() ) ) {
+		if ( now > rest * ( 1.0f + face.limit * ( g_tearStretch.GetFloat() * GoreLevel().stretch ) ) ) {
 			face.holds = 0;
 			split = true;
 		}
@@ -804,15 +885,82 @@ void idTornFlesh::Simulate( const idVec3 &out ) {
 		velocities[i] = move / dt;
 		velocities[i].Truncate( 700.0f );
 	}
-	if ( landed && splats < MAX_SPLATS && gameLocal.time >= nextSplat ) {
+	if ( landed ) {
+		Splat();
+	}
+	CountStill( fastest, age );
+}
+
+void idTornFlesh::Splat( void ) {
+	if ( splats < MAX_SPLATS && gameLocal.time >= nextSplat ) {
 		goreSounds.Play( GORE_SPLAT, Center() );
 		splats++;
 		nextSplat = gameLocal.time + 350;
 	}
+}
+
+// fastest = the longest way a point went in this frame, squared
+void idTornFlesh::CountStill( float fastest, int age ) {
 	if ( state == FLESH_DANGLING && gameLocal.time - hookTime > SWING_TIME ) {
 		fastest = 0.0f;		// soft flesh never comes to rest completely
 	}
 	stillFrames = ( state == FLESH_FREE || state == FLESH_DANGLING ) && age > 500 && fastest < Square( 0.1f ) ? stillFrames + 1 : 0;
+}
+
+/*
+=====================
+idTornFlesh::PoseStrand
+=====================
+*/
+void idTornFlesh::PoseStrand( int c, const idVec3 &out, const idVec3 &center, idJointMat *mats, idBounds &bounds ) const {
+	const strand_t &strand = strands[c];
+	const idMat3 turn = StrandTurn( c );
+	idVec3 pos[SOFT_STRAND_JOINTS];
+	float scale[SOFT_STRAND_JOINTS];
+	idVec3 along;
+	if ( !HasStrand( c ) ) {
+		for ( int j = 0; j < SOFT_STRAND_JOINTS; j++ ) {
+			mats[j].SetRotation( mat3_identity );
+			mats[j].SetTranslation( vec3_origin );
+		}
+		return;
+	}
+	pos[3] = StrandEnd( c, false );
+	if ( strand.holds ) {
+		const bool sinew = state == FLESH_DANGLING;
+		pos[0] = sinew ? hook - out * 0.7f : StrandEnd( c, true ) - out * 0.5f;
+		along = pos[3] - pos[0];
+		const float length = along.Normalize();
+		pos[1] = pos[2] = ( pos[0] + pos[3] ) * 0.5f;
+		// it gets thinner while it stretches
+		scale[0] = scale[3] = 1.0f;
+		scale[1] = scale[2] = sinew ? 1.6f : 1.0f / ( 1.0f + length / Max( soft.size, 1.0f ) );
+	} else {
+		// both ends snap back; the one in the wound disappears in its flesh
+		const float t = idMath::ClampFloat( 0.0f, 1.0f, (float)( gameLocal.time - strand.snapTime ) / STRAND_SHRINK );
+		const idVec3 back = strand.local * turn;
+		const bool wound = t < 1.0f && body.GetEntity() != NULL && state != FLESH_DANGLING;
+		const float stub = 0.35f * soft.size;
+		pos[2] = pos[3] + back * ( stub * ( 1.0f + 1.5f * ( 1.0f - t ) ) );
+		scale[3] = 1.0f;
+		scale[2] = 0.15f;
+		pos[0] = wound ? StrandEnd( c, true ) - out * 0.5f : pos[3];
+		pos[1] = pos[0] + ( wound ? -back * ( stub * 2.5f * ( 1.0f - t ) ) : vec3_origin );
+		scale[0] = wound ? 1.0f - t : 0.0f;
+		scale[1] = 0.1f * scale[0];
+		along = -back;
+	}
+	if ( along.LengthSqr() < 0.5f ) {
+		along = turn[0];
+	}
+	idVec3 across, down;
+	along.NormalVectors( across, down );
+	down = along.Cross( across );
+	for ( int d = 0; d < SOFT_STRAND_JOINTS; d++ ) {
+		mats[d].SetRotation( idMat3( along, across * scale[d], down * scale[d] ) );
+		mats[d].SetTranslation( pos[d] - center );
+		bounds.AddPoint( pos[d] - center );
+	}
 }
 
 /*
@@ -825,7 +973,7 @@ void idTornFlesh::Pose( const idVec3 &out ) {
 	const idVec3 center = Center();
 	idMat3 turns[MAX_PARTICLES];
 	idBounds bounds;
-	int c, d, i, j;
+	int c, i;
 	bounds.Clear();
 	bounds.AddPoint( vec3_origin );
 	for ( i = 0; i < numCells * SOFT_CELL_JOINTS; i++ ) {
@@ -861,54 +1009,7 @@ void idTornFlesh::Pose( const idVec3 &out ) {
 		bounds.AddPoint( points[i] - center );
 	}
 	for ( c = 0; c < numCells; c++ ) {
-		const strand_t &strand = strands[c];
-		idJointMat *mats = joints + numCells * SOFT_CELL_JOINTS + c * SOFT_STRAND_JOINTS;
-		idVec3 pos[SOFT_STRAND_JOINTS];
-		float scale[SOFT_STRAND_JOINTS];
-		idVec3 along;
-		if ( !soft.used[c] ) {
-			for ( j = 0; j < SOFT_STRAND_JOINTS; j++ ) {
-				mats[j].SetRotation( mat3_identity );
-				mats[j].SetTranslation( vec3_origin );
-			}
-			continue;
-		}
-		pos[3] = StrandEnd( c, false );
-		if ( strand.holds ) {
-			const bool sinew = state == FLESH_DANGLING;
-			pos[0] = sinew ? hook - out * 0.7f : StrandEnd( c, true ) - out * 0.5f;
-			along = pos[3] - pos[0];
-			const float length = along.Normalize();
-			pos[1] = pos[2] = ( pos[0] + pos[3] ) * 0.5f;
-			// it gets thinner while it stretches
-			scale[0] = scale[3] = 1.0f;
-			scale[1] = scale[2] = sinew ? 1.6f : 1.0f / ( 1.0f + length / Max( soft.size, 1.0f ) );
-		} else {
-			// both ends snap back; the one in the wound disappears in its flesh
-			const float t = idMath::ClampFloat( 0.0f, 1.0f, (float)( gameLocal.time - strand.snapTime ) / STRAND_SHRINK );
-			const idVec3 back = strand.local * cells[c];
-			const bool wound = t < 1.0f && body.GetEntity() != NULL && state != FLESH_DANGLING;
-			const float stub = 0.35f * soft.size;
-			pos[2] = pos[3] + back * ( stub * ( 1.0f + 1.5f * ( 1.0f - t ) ) );
-			scale[3] = 1.0f;
-			scale[2] = 0.15f;
-			pos[0] = wound ? StrandEnd( c, true ) - out * 0.5f : pos[3];
-			pos[1] = pos[0] + ( wound ? -back * ( stub * 2.5f * ( 1.0f - t ) ) : vec3_origin );
-			scale[0] = wound ? 1.0f - t : 0.0f;
-			scale[1] = 0.1f * scale[0];
-			along = -back;
-		}
-		if ( along.LengthSqr() < 0.5f ) {
-			along = cells[c][0];
-		}
-		idVec3 across, down;
-		along.NormalVectors( across, down );
-		down = along.Cross( across );
-		for ( d = 0; d < SOFT_STRAND_JOINTS; d++ ) {
-			mats[d].SetRotation( idMat3( along, across * scale[d], down * scale[d] ) );
-			mats[d].SetTranslation( pos[d] - center );
-			bounds.AddPoint( pos[d] - center );
-		}
+		PoseStrand( c, out, center, joints + numCells * SOFT_CELL_JOINTS + c * SOFT_STRAND_JOINTS, bounds );
 	}
 	renderEntity.bounds = bounds.Expand( Max( soft.size * 0.6f, 1.0f ) );
 	GetPhysics()->SetOrigin( center );
@@ -943,7 +1044,7 @@ void idTornFlesh::Think( void ) {
 				return;
 			}
 			if ( !Homes( out ) ) {
-				for ( int c = 0; c < soft.NumCells(); c++ ) {
+				for ( int c = 0; c < NumStrands(); c++ ) {
 					Snap( c );
 				}
 				body = NULL;
@@ -951,15 +1052,11 @@ void idTornFlesh::Think( void ) {
 				startTime = gameLocal.time;
 			} else if ( state == FLESH_LOOSE && gameLocal.time - startTime > LOOSE_TIME ) {
 				idAnimatedEntity *from = static_cast<idAnimatedEntity *>( ent );
-				if ( gameLocal.random.RandomFloat() < 0.6f * g_tearDangle.GetFloat() && tearManager.NumDangling( from ) < MAX_DANGLING ) {
+				if ( gameLocal.random.RandomFloat() < 0.6f * g_tearDangle.GetFloat() * GoreLevel().dangle && tearManager.NumDangling( from ) < MAX_DANGLING ) {
 					// it slides out of the wound but one side holds on
 					const renderEntity_t *re = from->GetRenderEntity();
-					idVec3 at( 0.0f, 0.0f, 0.0f );
 					const idVec3 side = localHinge * re->joints[joint].ToMat3() * re->axis;
-					for ( int i = 0; i < 2 * ( soft.num[0] + 1 ) * ( soft.num[1] + 1 ); i += 2 ) {
-						at += homes[i] * ( 1.0f / ( ( soft.num[0] + 1 ) * ( soft.num[1] + 1 ) ) );
-					}
-					Dangle( from, joint, at + side * ( soft.size * 0.8f ), out, true );
+					Dangle( from, joint, SkinHome() + side * ( soft.size * 0.8f ), out, true );
 				} else
 				Rip( -out, 0.5f );		// its own weight
 			}
