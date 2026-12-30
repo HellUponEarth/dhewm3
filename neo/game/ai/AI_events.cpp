@@ -33,6 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "gamesys/SysCvar.h"
 #include "ai/AI.h"
 #include "Player.h"	// Code Modification - Burn Away
+#include "WallDamage.h"	// Code Modification - Wall Holes
 
 // Code Modification - Burn Away: the demons burn away after death (def key "burnaway", run by
 // their script); zombies and soldiers just lie there. With g_burnAllEnemies the engine burns away
@@ -1476,7 +1477,7 @@ void idAI::Event_CanHitEnemy( void ) {
 	dir = toPos - eye;
 	dir.Normalize();
 	toPos = eye + dir * MAX_WORLD_SIZE;
-	gameLocal.clip.TracePoint( tr, eye, toPos, MASK_SHOT_BOUNDINGBOX, this );
+	wallDamage.TracePoint( tr, eye, toPos, MASK_SHOT_BOUNDINGBOX, this );	// Code Modification - Wall Holes
 	hit = gameLocal.GetTraceEntity( tr );
 	if ( tr.fraction >= 1.0f || ( hit == enemyEnt ) ) {
 		lastHitCheckResult = true;
@@ -1627,7 +1628,7 @@ void idAI::Event_CanHitEnemyFromJoint( const char *jointname ) {
 	gameLocal.clip.Translation( tr, start, muzzle, projectileClipModel, mat3_identity, MASK_SHOT_BOUNDINGBOX, this );
 	muzzle = tr.endpos;
 
-	gameLocal.clip.Translation( tr, muzzle, toPos, projectileClipModel, mat3_identity, MASK_SHOT_BOUNDINGBOX, this );
+	wallDamage.Translation( tr, muzzle, toPos, projectileClipModel, mat3_identity, MASK_SHOT_BOUNDINGBOX, this );	// Code Modification - Wall Holes
 	if ( tr.fraction >= 1.0f || ( gameLocal.GetTraceEntity( tr ) == enemyEnt ) ) {
 		lastHitCheckResult = true;
 	} else {

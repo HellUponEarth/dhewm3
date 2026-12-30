@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "GoreSounds.h"	// Code Modification - Gore Sounds
+#include "WallDamage.h"	// Code Modification - Wall Holes
 
 static const char *moveCommandString[ NUM_MOVE_COMMANDS ] = {
 	"MOVE_NONE",
@@ -2491,7 +2492,7 @@ bool idAI::EntityCanSeePos( idActor *actor, const idVec3 &actorOrigin, const idV
 
 	physicsObj.DisableClip();
 
-	gameLocal.clip.TracePoint( results, eye, point, MASK_SOLID, actor );
+	wallDamage.TracePoint( results, eye, point, MASK_SOLID, actor );	// Code Modification - Wall Holes
 	if ( results.fraction >= 1.0f || ( gameLocal.GetTraceEntity( results ) == this ) ) {
 		physicsObj.EnableClip();
 		return true;
@@ -2500,7 +2501,7 @@ bool idAI::EntityCanSeePos( idActor *actor, const idVec3 &actorOrigin, const idV
 	const idBounds &bounds = physicsObj.GetBounds();
 	point[2] += bounds[1][2] - bounds[0][2];
 
-	gameLocal.clip.TracePoint( results, eye, point, MASK_SOLID, actor );
+	wallDamage.TracePoint( results, eye, point, MASK_SOLID, actor );	// Code Modification - Wall Holes
 	physicsObj.EnableClip();
 	if ( results.fraction >= 1.0f || ( gameLocal.GetTraceEntity( results ) == this ) ) {
 		return true;
@@ -3948,7 +3949,7 @@ bool idAI::EnemyPositionValid( void ) const {
 		return true;
 	}
 
-	gameLocal.clip.TracePoint( tr, GetEyePosition(), lastVisibleEnemyPos + lastVisibleEnemyEyeOffset, MASK_OPAQUE, this );
+	wallDamage.TracePoint( tr, GetEyePosition(), lastVisibleEnemyPos + lastVisibleEnemyEyeOffset, MASK_OPAQUE, this );	// Code Modification - Wall Holes
 	if ( tr.fraction < 1.0f ) {
 		// can't see the area yet, so don't know if he's there or not
 		return true;

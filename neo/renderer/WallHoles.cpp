@@ -24,7 +24,8 @@ static idCVar r_showHoles( "r_showHoles", "0", CVAR_RENDERER | CVAR_BOOL, "print
 
 namespace {
 
-const int	HOLE_SIDES = 28;			// corners of the outline
+const int	HOLE_SIDES = 28;			// most corners of the outline
+const float	HOLE_SMALL = 5.0f;			// smaller ones have fewer, a wall can have hundreds of them
 const int	HOLE_RINGS = 9;				// outlines from the front of the wall to the back
 const float	HOLE_FRONT = 6.0f;			// modelled walls stand out of the flat one by up to this much
 const float	HOLE_LINING_SIZE = 24.0f;	// units that the picture of the inside covers
@@ -50,6 +51,7 @@ public:
 	idVec3						ToWorld( const idVec3 &p ) const { return origin + left * p.x + down * p.y + dir * p.z; }
 
 	idBounds					WorldBounds( void ) const;
+	float						SizeUpTo( const float z ) const { return z < depth * 0.5f ? frontSize : size; }
 	bool						Touches( const idVec3 tri[3] ) const;
 	bool						Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) const;
 	void						SnapRims( const std::vector<holeSurface_t> &surfaces );
@@ -60,7 +62,9 @@ public:
 	float						depth;
 	bool						through;
 	float						zMin, zMax;			// what is cut, along dir
+	int							sides;				// corners of each outline
 	float						size;				// half the side of a square around every outline
+	float						frontSize;			// around the outlines of the front half, the back can be much wider
 	idVec3						ring[HOLE_RINGS][HOLE_SIDES];	// x, y across, z along dir
 };
 
@@ -137,16 +141,17 @@ void idHoleShape::Init( const wallHole_t &hole ) {
 	dir.NormalVectors( left, down );
 	depth = Max( hole.depth, 0.5f );
 	through = hole.backRadius > 0.0f;
+	sides = hole.radius < HOLE_SMALL ? 20 : HOLE_SIDES;
 	for ( int i = 0; i < COARSE_X * COARSE_Y; i++ ) {
 		coarse[i] = random.CRandomFloat();
 	}
 	for ( int i = 0; i < FINE_X * FINE_Y; i++ ) {
 		fine[i] = random.CRandomFloat();
 	}
-	for ( int i = 0; i < HOLE_SIDES; i++ ) {
-		corner[i] = ( i + 0.6f * ( random.RandomFloat() - 0.5f ) ) / HOLE_SIDES;
+	for ( int i = 0; i < sides; i++ ) {
+		corner[i] = ( i + 0.6f * ( random.RandomFloat() - 0.5f ) ) / sides;
 	}
-	size = 0.0f;
+	size = frontSize = 0.0f;
 	for ( int k = 0; k < HOLE_RINGS; k++ ) {
 		const float f = (float)k / ( HOLE_RINGS - 1 );
 		float radius;
@@ -158,7 +163,7 @@ void idHoleShape::Init( const wallHole_t &hole ) {
 		} else {
 			radius = k == HOLE_RINGS - 1 ? 0.0f : hole.radius * idMath::Pow( 1.0f - f * f * f, 0.6f );
 		}
-		for ( int i = 0; i < HOLE_SIDES; i++ ) {
+		for ( int i = 0; i < sides; i++ ) {
 			const float u = corner[i] + 1.0f;
 			const float rough = 0.2f * GridNoise( coarse, COARSE_X, COARSE_Y, u * COARSE_X, f * ( COARSE_Y - 1.1f ) )
 				+ 0.13f * GridNoise( fine, FINE_X, FINE_Y, u * FINE_X, f * ( FINE_Y - 1.1f ) );
@@ -167,9 +172,13 @@ void idHoleShape::Init( const wallHole_t &hole ) {
 			const float z = depth * ( f + ( rim ? 0.0f : 0.06f * ( random.RandomFloat() - 0.5f ) ) );
 			ring[k][i].Set( r * idMath::Cos( u * idMath::TWO_PI ), r * idMath::Sin( u * idMath::TWO_PI ), z );
 			size = Max( size, r );
+			if ( k <= HOLE_RINGS / 2 ) {
+				frontSize = Max( frontSize, r );
+			}
 		}
 	}
 	size += 0.5f;
+	frontSize += 0.5f;
 	zMin = -HOLE_FRONT;
 	zMax = through ? depth + HOLE_FRONT : depth;
 }
@@ -195,14 +204,15 @@ bool idHoleShape::Touches( const idVec3 tri[3] ) const {
 	for ( int i = 0; i < 3; i++ ) {
 		p[i] = ToLocal( tri[i] );
 	}
-	const float limit[3][2] = { { -size, size }, { -size, size }, { zMin, zMax } };
+	const float around = SizeUpTo( Max( Max( p[0].z, p[1].z ), p[2].z ) );
+	const float limit[3][2] = { { -around, around }, { -around, around }, { zMin, zMax } };
 	for ( int a = 0; a < 3; a++ ) {
 		if ( ( p[0][a] <= limit[a][0] && p[1][a] <= limit[a][0] && p[2][a] <= limit[a][0] )
 			|| ( p[0][a] >= limit[a][1] && p[1][a] >= limit[a][1] && p[2][a] >= limit[a][1] ) ) {
 			return false;
 		}
 	}
-	// long triangles pass by diagonally: the corners of the box must not all be on one side of the triangle's edges
+	// long triangles pass by diagonally: a circle around the hole must not lie outside of one of the triangle's edges
 	for ( int e = 0; e < 3; e++ ) {
 		const idVec3 &a = p[e];
 		const idVec3 &b = p[( e + 1 ) % 3];
@@ -217,7 +227,7 @@ bool idHoleShape::Touches( const idVec3 tri[3] ) const {
 			n = -n;
 			d = -d;
 		}
-		if ( size * ( idMath::Fabs( n.x ) + idMath::Fabs( n.y ) ) < d ) {
+		if ( around * n.Length() < d ) {
 			return false;
 		}
 	}
@@ -229,7 +239,7 @@ bool idHoleShape::Touches( const idVec3 tri[3] ) const {
 idHoleShape::Cut
 
 First a square around the hole is cut out, which keeps the many small pieces near the hole and the rest of a wall in a few
-large ones. Then every sixth or so of a turn is one wedge between the middle and two corners of the outline.
+large ones. Then every side of the outline is one wedge between the middle and two corners of the outline.
 Returns false, and adds nothing, if the hole passes beside it: the pieces round an earlier hole would multiply otherwise.
 ================
 */
@@ -238,7 +248,12 @@ bool idHoleShape::Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) co
 	bool hit = false;
 	holePoly_t inside = poly, front, back;
 	const idVec3 axes[3] = { left, down, dir };
-	const float limit[3][2] = { { -size, size }, { -size, size }, { zMin, zMax } };
+	float last = zMin;
+	for ( size_t i = 0; i < poly.size(); i++ ) {
+		last = Max( last, ToLocal( poly[i].xyz ).z );
+	}
+	const float around = SizeUpTo( last );
+	const float limit[3][2] = { { -around, around }, { -around, around }, { zMin, zMax } };
 
 	for ( int a = 0; a < 3 && !inside.empty(); a++ ) {
 		for ( int side = 0; side < 2 && !inside.empty(); side++ ) {
@@ -264,9 +279,9 @@ bool idHoleShape::Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) co
 	// a wall is flat, its edge must meet the first or last outline of the lining exactly
 	const int k = through && at > ( HOLE_RINGS - 1 ) * 0.5f ? HOLE_RINGS - 1 : at < 1.5f ? 0 : idMath::Ftoi( at );
 	std::vector<holePoly_t> todo( 1, inside ), next;
-	for ( int i = 0; i < HOLE_SIDES && !todo.empty(); i++ ) {
+	for ( int i = 0; i < sides && !todo.empty(); i++ ) {
 		const idVec3 &a = ring[k][i];
-		const idVec3 &b = ring[k][( i + 1 ) % HOLE_SIDES];
+		const idVec3 &b = ring[k][( i + 1 ) % sides];
 		const idVec3 da = left * a.x + down * a.y;
 		const idVec3 db = left * b.x + down * b.y;
 		// the two planes through the axis point out of the wedge, the third one points away from the axis
@@ -331,7 +346,7 @@ The edge of the inside goes where the wall is really drawn, which on a modelled 
 void idHoleShape::SnapRims( const std::vector<holeSurface_t> &surfaces ) {
 	for ( int side = 0; side < ( through ? 2 : 1 ); side++ ) {
 		const int k = side ? HOLE_RINGS - 1 : 0;
-		for ( int i = 0; i < HOLE_SIDES; i++ ) {
+		for ( int i = 0; i < sides; i++ ) {
 			const idVec3 start = ToWorld( idVec3( ring[k][i].x, ring[k][i].y, zMin ) );
 			float best = side ? -idMath::INFINITY : idMath::INFINITY;
 			for ( size_t g = 0; g < surfaces.size(); g++ ) {
@@ -368,7 +383,7 @@ void idHoleShape::SnapRims( const std::vector<holeSurface_t> &surfaces ) {
 		}
 	}
 	// what lies between must stay between, the wall can be thinner than the game thinks
-	for ( int i = 0; i < HOLE_SIDES; i++ ) {
+	for ( int i = 0; i < sides; i++ ) {
 		const float first = ring[0][i].z;
 		const float scale = ( ring[HOLE_RINGS - 1][i].z - first ) / depth;
 		for ( int k = 1; k < HOLE_RINGS - 1; k++ ) {
@@ -386,11 +401,11 @@ The inside between two of the outlines.
 */
 srfTriangles_t *idHoleShape::Lining( int firstRing, int lastRing ) const {
 	srfTriangles_t *tri = R_AllocStaticTriSurf();
-	R_AllocStaticTriSurfVerts( tri, ( lastRing - firstRing ) * HOLE_SIDES * 6 );
-	R_AllocStaticTriSurfIndexes( tri, ( lastRing - firstRing ) * HOLE_SIDES * 6 );
+	R_AllocStaticTriSurfVerts( tri, ( lastRing - firstRing ) * sides * 6 );
+	R_AllocStaticTriSurfIndexes( tri, ( lastRing - firstRing ) * sides * 6 );
 	for ( int k = firstRing; k < lastRing; k++ ) {
-		for ( int i = 0; i < HOLE_SIDES; i++ ) {
-			const int j = ( i + 1 ) % HOLE_SIDES;
+		for ( int i = 0; i < sides; i++ ) {
+			const int j = ( i + 1 ) % sides;
 			const idVec3 quad[4] = { ring[k][i], ring[k][j], ring[k + 1][j], ring[k + 1][i] };
 			for ( int half = 0; half < 2; half++ ) {
 				const idVec3 corner[3] = { quad[0], quad[half + 1], quad[half + 2] };
@@ -905,6 +920,41 @@ bool idWallHoles::AddPortal( idRenderWorldLocal *world, const idWinding &w, int 
 
 /*
 ================
+RelightThrough
+
+The lights of a level only reach the areas that they were seen to shine into when it was loaded. All others go by their size,
+so they are behind the wall already.
+Returns how many had to be looked at again.
+================
+*/
+static int RelightThrough( idRenderWorldLocal *world, const idVec3 &middle, int front, int back ) {
+	int numLights = 0;
+
+	for ( int i = 0; i < world->lightDefs.Num(); i++ ) {
+		idRenderLightLocal *light = world->lightDefs[i];
+		if ( !light || !light->parms.prelightModel ) {
+			continue;
+		}
+		bool shines = false;
+		for ( areaReference_t *ref = light->references; ref && !shines; ref = ref->ownerNext ) {
+			shines = ref->area->areaNum == front || ref->area->areaNum == back;
+		}
+		for ( int j = 0; j < 6 && shines; j++ ) {
+			shines = light->frustum[j].Distance( middle ) <= 0.0f;
+		}
+		if ( shines ) {
+			R_FreeLightDefDerivedData( light );
+			R_DeriveLightData( light );
+			R_CreateLightRefs( light );
+			R_CreateLightDefFogPortals( light );
+			numLights++;
+		}
+	}
+	return numLights;
+}
+
+/*
+================
 idWallHoles::Cut
 ================
 */
@@ -912,7 +962,7 @@ bool idWallHoles::Cut( idRenderWorldLocal *world, const wallHole_t &hole ) {
 	const double start = Sys_MillisecondsPrecise();
 	idHoleShape shape;
 	std::vector<holeSurface_t> surfaces;
-	int areas[16], numTris = 0;
+	int areas[16], numTris = 0, numLights = 0;
 
 	if ( !hole.lining || !world->areaNodes ) {
 		return false;
@@ -1016,14 +1066,16 @@ bool idWallHoles::Cut( idRenderWorldLocal *world, const wallHole_t &hole ) {
 		if ( plane.Normal() * shape.dir > 0.0f ) {
 			middle.ReverseSelf();
 		}
-		AddPortal( world, middle, front, back );
+		if ( AddPortal( world, middle, front, back ) ) {
+			numLights = RelightThrough( world, shape.origin + shape.dir * ( shape.depth * 0.5f ), front, back );
+		}
 		AddLining( world, shape.Lining( 0, HOLE_RINGS / 2 ), hole.lining, front );
 		AddLining( world, shape.Lining( HOLE_RINGS / 2, HOLE_RINGS - 1 ), hole.lining, back );
 	} else {
 		AddLining( world, shape.Lining( 0, HOLE_RINGS - 1 ), hole.lining, front );
 	}
 	if ( r_showHoles.GetBool() ) {
-		common->Printf( "wall hole: %d triangles of %d surfaces, areas %d and %d, %.2f ms\n", numTris, (int)surfaces.size(), front, back, Sys_MillisecondsPrecise() - start );
+		common->Printf( "wall hole: %d triangles of %d surfaces, areas %d and %d, %d lights, %.2f ms\n", numTris, (int)surfaces.size(), front, back, numLights, Sys_MillisecondsPrecise() - start );
 	}
 	return true;
 }

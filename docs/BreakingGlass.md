@@ -42,3 +42,29 @@ for some tics. At most 56 shards per pane fall as rigid bodies at a time. A larg
 makes about 5,500 bits: while they fly, for about a second, they cost 1 to 2 ms of processor time per frame, most of it
 for sending them to the graphics card (measured on the cloud machine). Lying still they cost no processor time, only
 about 10,000 small see-through triangles where they can be seen. An entity keeps at most 12,000 bits.
+
+## Holes in walls
+
+At the two highest gore levels shots break the walls of a level. `g_wallHoles 0` switches it off, and so does the
+"Original Doom 3" mode. Multiplayer and cutscenes never have holes.
+
+| `g_gore` | What breaks walls |
+| --- | --- |
+| 5 (16X) | Every gun and every explosion |
+| 4 (8X) | Shotguns and explosions |
+| 0 to 3 | Nothing, there are the usual marks |
+
+Where a room lies within 64 units behind the wall the hole goes right through, otherwise it is a crater. Floors only get
+shallow ones. Shots, sight and light pass through a hole; players and monsters don't, because the collision model of the
+level stays whole. So no level can be left early. Holes are saved. Movers, doors and other entities made of brushes don't
+get any.
+
+- `neo/game_shared/WallDamage` has the rules: which shot makes how large a hole (`BulletRadius()`, `BlastRadius()`), whether
+  there is enough wall around it, and what passes through it. The limits are at the top: 1,000 holes in a level, 120 of them
+  between two areas.
+- `neo/renderer/WallHoles` cuts the hole into the triangles of the level, adds its inside, and joins the two areas with a
+  portal.
+
+A hole costs 0.5 to 3 ms of processor time once, on the cloud machine, and at most one is cut per frame if they take
+longer than `r_holeMsec`. Where hundreds of holes lie in one wall a new one can take more than 10 ms. `r_showHoles 1` prints
+the times. Without holes there is no cost.
