@@ -1821,7 +1821,8 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 	// impacts
 	bool cameToRest = false;
 	for ( int i = 0; i < joltContacts.Num() && !cameToRest; i++ ) {
-		const physContact_t &c = joltContacts[i];
+		// a copy, because a projectile that explodes in Collide destroys its body and frees this list
+		const physContact_t c = joltContacts[i];
 		idEntity *other = idJoltWorld::EntityFromUserData( c.otherUserData );
 		trace_t collision;
 		memset( &collision, 0, sizeof( collision ) );
