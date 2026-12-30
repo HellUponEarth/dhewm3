@@ -162,74 +162,123 @@ shared Lit sharedLit[64];
 // frame's tile and its neighbours all agree about a light, two of its eight rows check it (four with coarse shading) and
 // the others take the known answer. As soon as one check disagrees, or the edge comes within a tile, every pixel traces again,
 // and goes on for three frames after the last disagreement, so that shadows too thin for the checks to hit every time are not lost.
-struct ShadowTile {
-	uint	lit;
-	uint	blocked;
-	uint	mixedLow;	// 2 bit countdown per light since its last disagreement
-	uint	mixedHigh;
-};
-layout( std430, set = 0, binding = 385 ) buffer ShadowMemory { ShadowTile shadowTiles[]; };
+//
+// r_vkLightChoice 1 (LIGHT_WORDS > 0) remembers up to 128 lights of a view instead of 32, and for each the share of its rays
+// that got through. A pixel with more lights in question than rays then spends the rays where it can be wrong the most, by
+// brightness times that doubt, and takes the remembered share for the others instead of nothing. A ray at random still
+// corrects what was remembered, weighted up by how unlikely the pick was, so the average is the light of all of them whatever
+// the memory says. This is what ReSTIR gets from its neighbours (pt_restir.comp), without giving up the exact sum of the
+// unshadowed light that the shadow filter needs.
+//
+// A tile in the buffer: MASK_WORDS words each of the lights that some ray reached, that some ray missed, and the two bits of a
+// countdown per light since those last disagreed; with r_vkLightChoice also a byte per light, its share, and the nearest and
+// farthest view distance in the tile.
+layout( constant_id = 50 ) const uint LIGHT_WORDS = 0u;		// pipeline constant: 0 = r_vkLightChoice 0, else 4
+const bool CHOICE = LIGHT_WORDS > 0u;
+const uint MASK_WORDS = CHOICE ? LIGHT_WORDS : 1u;
+const uint SHARE_WORDS = LIGHT_WORDS * 8u;
+const uint DISTANCE_WORD = MASK_WORDS * 4u + SHARE_WORDS;
+const uint TILE_WORDS = DISTANCE_WORD + ( CHOICE ? 1u : 0u );
+layout( std430, set = 0, binding = 385 ) buffer ShadowMemory { uint shadowTiles[]; };
 
-shared uint sharedReached;		// what this frame's rays found
-shared uint sharedBlocked;
-shared uint sharedKnownLit;		// what last frame's tiles agree on
-shared uint sharedKnownDark;
-shared uint sharedMixedLow;
-shared uint sharedMixedHigh;
+shared uint sharedReached[MASK_WORDS];		// what this frame's rays found
+shared uint sharedBlocked[MASK_WORDS];
+shared uint sharedKnownLit[MASK_WORDS];		// what last frame's tiles agree on
+shared uint sharedKnownDark[MASK_WORDS];
+shared uint sharedMixedLow[MASK_WORDS];
+shared uint sharedMixedHigh[MASK_WORDS];
 shared uint sharedHalfShadow;	// lamps with a half shadow in this tile or next to it
+// r_vkLightChoice
+shared uint sharedLastTile;					// this tile's place in last frame's half, NO_TILE = it wasn't on screen
+shared uint sharedSeenLit[MASK_WORDS];		// what last frame's own tile remembered
+shared uint sharedSeenBlocked[MASK_WORDS];
+shared uint sharedShares[SHARE_WORDS + 1u];
+shared uint sharedRays[LIGHT_WORDS * 32u + 1u];	// of each light: rays that got through, and from bit 16 on all rays
+shared uint sharedNear;						// view distance as float bits, which sort like the numbers
+shared uint sharedFar;
+const uint NO_TILE = 0xffffffffu;
 uint reachedBits = 0u;
 uint blockedBits = 0u;
 
 /*
 ====================
-ReadShadowMemory
+LastTile
 
 	Where the tile was last frame. Its own movement is unknown; the neighbours and the checks cover that.
 ====================
 */
-void ReadShadowMemory( ivec2 center ) {
-	sharedKnownLit = 0u;
-	sharedKnownDark = 0u;
-	sharedMixedLow = 0u;
-	sharedMixedHigh = 0u;
-	sharedHalfShadow = 0u;
+ivec2 LastTile( ivec2 center ) {
 	if ( lc.shadowMemory.w == 0u || lc.prevRenderSize.z == 0.0 ) {
-		return;
+		return ivec2( -1 );
 	}
 	center = min( center, ivec2( lc.renderSize.xy ) - 1 );
 	float w = texelFetch( viewDepth, center, 0 ).r;
 	if ( w <= 0.0 ) {
-		return;
+		return ivec2( -1 );
 	}
 	vec4 clip = lc.prevViewProj * vec4( ReconstructPosition( PixelToNdc( center ), w ), 1.0 );
 	if ( clip.w <= 0.0 ) {
-		return;
+		return ivec2( -1 );
 	}
 	vec2 pixel = vec2( clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5 ) * lc.prevRenderSize.xy;
 	ivec2 tiles = ( ivec2( lc.prevRenderSize.xy ) + 7 ) / 8;
 	ivec2 tile = ivec2( floor( pixel / 8.0 ) );
 	if ( any( lessThan( tile, ivec2( 0 ) ) ) || any( greaterThanEqual( tile, tiles ) ) ) {
+		return ivec2( -1 );
+	}
+	if ( CHOICE ) {
+		// Something else was in front of it last frame, after a camera cut or beside a moving edge. A memory of many frames
+		// would light the new surface wrongly for as long as it takes to learn better.
+		vec2 range = unpackHalf2x16( shadowTiles[( lc.shadowMemory.x + uint( tile.y ) * lc.shadowMemory.z + uint( tile.x ) ) * TILE_WORDS + DISTANCE_WORD] );
+		if ( clip.w < range.x * 0.95 || clip.w > range.y * 1.05 ) {
+			return ivec2( -1 );
+		}
+	}
+	return tile;
+}
+
+/*
+====================
+ReadShadowMemory
+
+	One word of the masks, 32 lights
+====================
+*/
+void ReadShadowMemory( ivec2 tile, uint word ) {
+	sharedKnownLit[word] = 0u;
+	sharedKnownDark[word] = 0u;
+	sharedMixedLow[word] = 0u;
+	sharedMixedHigh[word] = 0u;
+	sharedSeenLit[word] = 0u;
+	sharedSeenBlocked[word] = 0u;
+	if ( tile.x < 0 ) {
 		return;
 	}
+	ivec2 tiles = ( ivec2( lc.prevRenderSize.xy ) + 7 ) / 8;
 	uint lit = 0u, blocked = 0u, mixed = 0u, seen = 0u;
 	for ( int y = -1; y <= 1; y++ ) {
 		for ( int x = -1; x <= 1; x++ ) {
 			ivec2 t = clamp( tile + ivec2( x, y ), ivec2( 0 ), tiles - 1 );
-			uint at = lc.shadowMemory.x + uint( t.y ) * lc.shadowMemory.z + uint( t.x );
-			uint tl = shadowTiles[at].lit, tb = shadowTiles[at].blocked, m0 = shadowTiles[at].mixedLow, m1 = shadowTiles[at].mixedHigh;
+			uint at = ( lc.shadowMemory.x + uint( t.y ) * lc.shadowMemory.z + uint( t.x ) ) * TILE_WORDS + word;
+			uint tl = shadowTiles[at], tb = shadowTiles[at + MASK_WORDS];
+			uint m0 = shadowTiles[at + 2u * MASK_WORDS], m1 = shadowTiles[at + 3u * MASK_WORDS];
 			lit |= tl;
 			blocked |= tb;
 			mixed |= m0 | m1;
 			if ( x == 0 && y == 0 ) {
 				seen = tl | tb;
-				sharedMixedLow = m0;
-				sharedMixedHigh = m1;
+				sharedSeenLit[word] = tl;
+				sharedSeenBlocked[word] = tb;
+				sharedMixedLow[word] = m0;
+				sharedMixedHigh[word] = m1;
 			}
 		}
 	}
-	sharedHalfShadow = mixed | ( lit & blocked );
-	sharedKnownLit = seen & lit & ~blocked & ~mixed;
-	sharedKnownDark = seen & blocked & ~lit & ~mixed;
+	if ( ( mixed | ( lit & blocked ) ) != 0u ) {
+		atomicOr( sharedHalfShadow, 1u );
+	}
+	sharedKnownLit[word] = seen & lit & ~blocked & ~mixed;
+	sharedKnownDark[word] = seen & blocked & ~lit & ~mixed;
 }
 
 /*
@@ -237,13 +286,97 @@ void ReadShadowMemory( ivec2 center ) {
 WriteShadowMemory
 ====================
 */
-void WriteShadowMemory() {
-	uint at = lc.shadowMemory.y + gl_WorkGroupID.y * lc.shadowMemory.z + gl_WorkGroupID.x;
-	uint disagree = sharedReached & sharedBlocked;
+void WriteShadowMemory( uint word ) {
+	uint at = ( lc.shadowMemory.y + gl_WorkGroupID.y * lc.shadowMemory.z + gl_WorkGroupID.x ) * TILE_WORDS + word;
+	if ( CHOICE ) {
+		uint reached = 0u, blocked = 0u;
+		// The rays go where they matter, so a light can miss out for a frame: what was known of it stays. One light
+		// in sixteen forgets instead, in turns, and as an unknown one it has a better chance at a ray.
+		uint traced = 0u;
+		for ( uint i = 0u; i < 32u; i++ ) {
+			uint rays = sharedRays[word * 32u + i];
+			traced |= rays != 0u ? 1u << i : 0u;
+			reached |= ( rays & 0xffffu ) != 0u ? 1u << i : 0u;
+			blocked |= ( rays >> 16u ) > ( rays & 0xffffu ) ? 1u << i : 0u;
+		}
+		uint keep = ~traced & ~( 0x00010001u << ( ( lc.options.y + gl_WorkGroupID.x * 5u + gl_WorkGroupID.y * 3u ) & 15u ) );
+		uint disagree = reached & blocked;
+		shadowTiles[at] = reached | ( sharedSeenLit[word] & keep );
+		shadowTiles[at + MASK_WORDS] = blocked | ( sharedSeenBlocked[word] & keep );
+		shadowTiles[at + 2u * MASK_WORDS] = ( sharedMixedHigh[word] & ~sharedMixedLow[word] ) | disagree;
+		shadowTiles[at + 3u * MASK_WORDS] = ( sharedMixedHigh[word] & sharedMixedLow[word] ) | disagree;
+		return;
+	}
+	uint reached = sharedReached[word], blocked = sharedBlocked[word];
+	uint disagree = reached & blocked;
 	// countdown 3, 2, 1, 0
-	uint low = ( sharedMixedHigh & ~sharedMixedLow ) | disagree;
-	uint high = ( sharedMixedHigh & sharedMixedLow ) | disagree;
-	shadowTiles[at] = ShadowTile( sharedReached, sharedBlocked, low, high );
+	shadowTiles[at] = reached;
+	shadowTiles[at + MASK_WORDS] = blocked;
+	shadowTiles[at + 2u * MASK_WORDS] = ( sharedMixedHigh[word] & ~sharedMixedLow[word] ) | disagree;
+	shadowTiles[at + 3u * MASK_WORDS] = ( sharedMixedHigh[word] & sharedMixedLow[word] ) | disagree;
+}
+
+/*
+====================
+RememberedShare
+
+	The share of a light's rays that got through in this tile, half of them where nothing is known
+====================
+*/
+float RememberedShare( uint slot ) {
+	uint bit = 1u << ( slot & 31u );
+	if ( ( ( sharedSeenLit[slot >> 5u] | sharedSeenBlocked[slot >> 5u] ) & bit ) == 0u ) {
+		return 0.5;
+	}
+	return float( ( sharedShares[slot >> 2u] >> ( ( slot & 3u ) * 8u ) ) & 0xffu ) / 255.0;
+}
+
+struct LightMemory {
+	float	share;	// how much of the light gets here
+	float	doubt;	// how wrong that can be for a pixel: 1 for a half shadow, LEAST_DOUBT where all rays agreed
+	bool	sure;	// the tiles around agree as well
+};
+const float LEAST_DOUBT = 0.2;
+
+/*
+====================
+RememberedLight
+====================
+*/
+LightMemory RememberedLight( Light l ) {
+	if ( ( l.flags & LIGHT_HAS_SLOT ) == 0u ) {
+		return LightMemory( 0.5, 1.0, false );
+	}
+	uint slot = l.flags >> LIGHT_SLOT_SHIFT, bit = 1u << ( slot & 31u );
+	if ( ( ( sharedKnownLit[slot >> 5u] | sharedKnownDark[slot >> 5u] ) & bit ) != 0u ) {
+		return LightMemory( ( sharedKnownLit[slot >> 5u] & bit ) != 0u ? 1.0 : 0.0, LEAST_DOUBT, true );
+	}
+	float share = RememberedShare( slot );
+	return LightMemory( share, max( 2.0 * sqrt( share * ( 1.0 - share ) ), LEAST_DOUBT ), false );
+}
+
+/*
+====================
+WriteShares
+
+	Four lights. What was remembered counts as much as SHARE_MEMORY rays of this frame.
+====================
+*/
+const float SHARE_MEMORY = 48.0;
+
+void WriteShares( uint word ) {
+	uint packed4 = 0u;
+	for ( uint i = 0u; i < 4u; i++ ) {
+		uint slot = word * 4u + i, bit = 1u << ( slot & 31u );
+		float through = float( sharedRays[slot] & 0xffffu ), rays = float( sharedRays[slot] >> 16u );
+		bool seen = ( ( sharedSeenLit[slot >> 5u] | sharedSeenBlocked[slot >> 5u] ) & bit ) != 0u;
+		float share = RememberedShare( slot );
+		if ( rays > 0.0 ) {
+			share = seen ? ( through + share * SHARE_MEMORY ) / ( rays + SHARE_MEMORY ) : through / rays;
+		}
+		packed4 |= uint( share * 255.0 + 0.5 ) << ( i * 8u );
+	}
+	shadowTiles[( lc.shadowMemory.y + gl_WorkGroupID.y * lc.shadowMemory.z + gl_WorkGroupID.x ) * TILE_WORDS + 4u * MASK_WORDS + word] = packed4;
 }
 
 // the shadow rays and the specular table are shared with the
@@ -296,9 +429,13 @@ float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penu
 		penumbra = max( penumbra, 2.0 * radius * blocker / max( 1.0 - blocker, 0.05 ) );
 	}
 	if ( ( l.flags & LIGHT_HAS_SLOT ) != 0u ) {
-		uint bit = 1u << ( l.flags >> LIGHT_SLOT_SHIFT );
-		reachedBits |= visible > 0.0 ? bit : 0u;
-		blockedBits |= visible > 0.0 ? 0u : bit;
+		uint slot = l.flags >> LIGHT_SLOT_SHIFT;
+		if ( CHOICE ) {
+			atomicAdd( sharedRays[slot], visible > 0.0 ? 0x10001u : 0x10000u );
+		} else {
+			reachedBits |= visible > 0.0 ? 1u << slot : 0u;
+			blockedBits |= visible > 0.0 ? 0u : 1u << slot;
+		}
 	}
 	return visible;
 }
@@ -412,8 +549,6 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 	// neighbouring rows, which the graphics card runs together: spread out, every group of pixels would wait for some ray.
 	uint row = ( uint( pixel.y ) >> 1u ) & 3u;
 	bool checks = numPixels > 1u ? ( ( row + lc.options.y ) & 1u ) == 0u : row == ( ( lc.options.y * 2u + ( ( lc.options.y >> 1u ) & 1u ) ) & 3u );
-	uint knownLit = checks ? 0u : sharedKnownLit;
-	uint knownDark = checks ? 0u : sharedKnownDark;
 	for ( uint i = 0u; i < count; i++ ) {
 		uint entry = tileLights[base + 1u + i];
 		bool dark = ( entry & TILE_LIGHT_DARK ) != 0u;
@@ -483,15 +618,15 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 			}
 			// known answers cost no ray, which leaves the budget to the lights in question
 			if ( ( l.flags & LIGHT_HAS_SLOT ) != 0u ) {
-				uint bit = 1u << ( l.flags >> LIGHT_SLOT_SHIFT );
+				uint slot = l.flags >> LIGHT_SLOT_SHIFT, bit = 1u << ( slot & 31u );
 				// into the same sums as the traced ones, or the share would jump where
 				// a tile that knows a light meets one that traces it
-				if ( ( knownLit & bit ) != 0u ) {
+				if ( !checks && ( sharedKnownLit[slot >> 5u] & bit ) != 0u ) {
 					open += color;
 					passed += color;
 					continue;
 				}
-				if ( ( knownDark & bit ) != 0u ) {
+				if ( !checks && ( sharedKnownDark[slot >> 5u] & bit ) != 0u ) {
 					open += color;
 					continue;
 				}
@@ -503,6 +638,12 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 				}
 				open += color;	// the exact sum, whichever lights get the rays
 				uint light = entry;
+				if ( CHOICE ) {
+					// what is remembered of it, for now; its ray corrects that below
+					LightMemory known = RememberedLight( l );
+					passed += color * known.share;
+					brightness *= known.doubt;
+				}
 				if ( numKept < rayBudget ) {
 					keptLight[numKept] = light;
 					keptColor[numKept] = vec4( color, brightness );
@@ -533,19 +674,51 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 		}
 		total += color;
 	}
-	if ( otherSum > 0.0 ) {
-		// one more light than rays: the weakest kept one shares the last ray with the others
+	if ( CHOICE ) {
+		// what no eye would miss needs no ray in every frame: lights whose doubt is next to nothing in the light of this
+		// pixel take turns with those that the budget left over, and that ray is sent as seldom as it matters
+		vec3 all = total + open;
+		float little = lc.prevRenderSize.w * max( all.r, max( all.g, all.b ) );
 		uint weakest = 0u;
-		for ( uint k = 1u; k < numKept; k++ ) {
+		for ( uint k = 0u; k < numKept; k++ ) {
 			weakest = keptColor[k].w < keptColor[weakest].w ? k : weakest;
 		}
-		otherSum += keptColor[weakest].w;
-		ReservoirAdd( keptColor[weakest], keptLight[weakest], otherSum, pick, pickedColor, pickedLight );
-		keptLight[weakest] = pickedLight;
-		keptColor[weakest] = pickedColor * ( otherSum / pickedColor.w );
-	}
-	for ( uint k = 0u; k < numKept; k++ ) {
-		passed += keptColor[k].rgb * TraceLight( lights[keptLight[k]], p, rayOrigin, noise, penumbra );
+		for ( uint k = 0u; k < numKept; k++ ) {
+			if ( keptColor[k].w < little || ( k == weakest && otherSum > 0.0 ) ) {
+				otherSum += keptColor[k].w;
+				ReservoirAdd( keptColor[k], keptLight[k], otherSum, pick, pickedColor, pickedLight );
+				keptColor[k].w = 0.0;
+			}
+		}
+		for ( uint k = 0u; k < numKept; k++ ) {
+			if ( keptColor[k].w > 0.0 ) {
+				Light l = lights[keptLight[k]];
+				passed += keptColor[k].rgb * ( TraceLight( l, p, rayOrigin, noise, penumbra ) - RememberedLight( l ).share );
+			}
+		}
+		if ( otherSum > 0.0 && pick * little < otherSum ) {
+			Light l = lights[pickedLight];
+			LightMemory known = RememberedLight( l );
+			// where every tile around agrees a surprise is a light that just changed. The tiles learn it from this ray;
+			// weighted up it would be a spark
+			float weight = known.sure ? 1.0 : max( otherSum, little ) / pickedColor.w;
+			passed += pickedColor.rgb * ( TraceLight( l, p, rayOrigin, noise, penumbra ) - known.share ) * weight;
+		}
+	} else {
+		if ( otherSum > 0.0 ) {
+			// one more light than rays: the weakest kept one shares the last ray with the others
+			uint weakest = 0u;
+			for ( uint k = 1u; k < numKept; k++ ) {
+				weakest = keptColor[k].w < keptColor[weakest].w ? k : weakest;
+			}
+			otherSum += keptColor[weakest].w;
+			ReservoirAdd( keptColor[weakest], keptLight[weakest], otherSum, pick, pickedColor, pickedLight );
+			keptLight[weakest] = pickedLight;
+			keptColor[weakest] = pickedColor * ( otherSum / pickedColor.w );
+		}
+		for ( uint k = 0u; k < numKept; k++ ) {
+			passed += keptColor[k].rgb * TraceLight( lights[keptLight[k]], p, rayOrigin, noise, penumbra );
+		}
 	}
 	// indirect diffuse. The gather's SH holds the irradiance E
 	// around the pixel; E / pi for the normal is the cosine weighted average radiance, which lights the
@@ -582,10 +755,12 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 		result.open = open * occlusion;
 		result.overlap = LampOverlap( shown + sqrt( Luminance( ToLinear( emissive ) ) ), total + open + ToLinear( emissive ) );
 		// a channel no lamp shines in has no share: whatever, it is multiplied by 0
-		result.share.rgb = min( passed / max( open, vec3( 1e-7 ) ), vec3( 8.0 ) );
+		// a corrected share can fall below 0 in a pixel, the filter averages it
+		result.share.rgb = clamp( passed / max( open, vec3( 1e-7 ) ), vec3( CHOICE ? -8.0 : 0.0 ), vec3( 8.0 ) );
 		result.share.a = penumbra * lc.penumbra.x / max( w, 1.0 );
 		return result;
 	}
+	passed = max( passed, vec3( 0.0 ) );
 	result.rest = ( total + passed ) * occlusion;
 	result.rest = linear ? result.rest + ToLinear( emissive ) : ToLinear( result.rest + emissive );
 	if ( linear ) {
@@ -610,10 +785,35 @@ void main() {
 	if ( ( lc.options.x & LIGHTING_VRCS ) != 0u ) {
 		rate = uvec2( texelFetch( tileRates, ivec2( gl_WorkGroupID.xy ), 0 ).rg + 0.5 ) + 1u;
 	}
-	if ( i == 0u ) {
-		sharedReached = 0u;
-		sharedBlocked = 0u;
-		ReadShadowMemory( ivec2( gl_WorkGroupID.xy * 8u ) + 4 );
+	if ( CHOICE ) {
+		if ( i == 0u ) {
+			ivec2 last = LastTile( ivec2( gl_WorkGroupID.xy * 8u ) + 4 );
+			sharedLastTile = last.x < 0 ? NO_TILE : uint( last.x ) | ( uint( last.y ) << 16u );
+			sharedHalfShadow = 0u;
+			sharedNear = floatBitsToUint( 60000.0 );	// about the most that a half float holds
+			sharedFar = 0u;
+		}
+		sharedRays[i] = 0u;
+		sharedRays[i + 64u] = 0u;
+		memoryBarrierShared();
+		barrier();
+		ivec2 last = sharedLastTile == NO_TILE ? ivec2( -1 ) : ivec2( sharedLastTile & 0xffffu, sharedLastTile >> 16u );
+		if ( id != VIS_EMPTY ) {
+			uint viewDistance = floatBitsToUint( min( texelFetch( viewDepth, pixel, 0 ).r, 60000.0 ) );
+			atomicMin( sharedNear, viewDistance );
+			atomicMax( sharedFar, viewDistance );
+		}
+		if ( i < MASK_WORDS ) {
+			ReadShadowMemory( last, i );
+		}
+		if ( i < SHARE_WORDS && last.x >= 0 ) {
+			sharedShares[i] = shadowTiles[( lc.shadowMemory.x + uint( last.y ) * lc.shadowMemory.z + uint( last.x ) ) * TILE_WORDS + 4u * MASK_WORDS + i];
+		}
+	} else if ( i == 0u ) {
+		sharedReached[0] = 0u;
+		sharedBlocked[0] = 0u;
+		sharedHalfShadow = 0u;
+		ReadShadowMemory( LastTile( ivec2( gl_WorkGroupID.xy * 8u ) + 4 ), 0u );
 	}
 	memoryBarrierShared();
 	barrier();
@@ -636,16 +836,23 @@ void main() {
 		lit = LightPixel( pixel, leader == i ? rate.x * rate.y : 1u );
 		sharedLit[i] = lit;
 		if ( reachedBits != 0u ) {
-			atomicOr( sharedReached, reachedBits );
+			atomicOr( sharedReached[0], reachedBits );
 		}
 		if ( blockedBits != 0u ) {
-			atomicOr( sharedBlocked, blockedBits );
+			atomicOr( sharedBlocked[0], blockedBits );
 		}
 	}
 	memoryBarrierShared();
 	barrier();
-	if ( i == 0u && lc.shadowMemory.w != 0u ) {
-		WriteShadowMemory();
+	if ( i < MASK_WORDS && lc.shadowMemory.w != 0u ) {
+		WriteShadowMemory( i );
+	}
+	if ( i < SHARE_WORDS && lc.shadowMemory.w != 0u ) {
+		WriteShares( i );
+	}
+	if ( CHOICE && i == 0u && lc.shadowMemory.w != 0u ) {
+		shadowTiles[( lc.shadowMemory.y + gl_WorkGroupID.y * lc.shadowMemory.z + gl_WorkGroupID.x ) * TILE_WORDS + DISTANCE_WORD] =
+			packHalf2x16( vec2( uintBitsToFloat( sharedNear ), uintBitsToFloat( sharedFar ) ) );
 	}
 	if ( !inside ) {
 		return;

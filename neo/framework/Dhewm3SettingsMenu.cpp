@@ -1793,6 +1793,7 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkLampSizes", "Shadows Shaped by Their Lamp", OT_BOOL ),
 	CVarOption( "r_vkLampScale", "Lamp Size for Soft Shadows (1 = small)", OT_FLOAT, 0.0f, 8.0f ),
 	CVarOption( "r_vkFillLightShadows", "Shadows from Lamps That Had None in 2004 (after a level load)", OT_BOOL ),
+	CVarOption( "r_vkLightChoice", "Shadow Rays Go Where Shadows Are in Doubt", OT_BOOL ),	// Code Modification - Light Choice
 	CVarOption( "r_vkShadowFilter", "Shadow Noise Filter Size (0 = off)", OT_FLOAT, 0.0f, 48.0f ),
 	CVarOption( "r_vkFlashlightBeam", "Realistic Flashlight Beam", OT_BOOL ),
 	CVarOption( "r_vkFlesh", "Wet Flesh and Eyes (0 = off)", OT_FLOAT, 0.0f, 1.0f ),

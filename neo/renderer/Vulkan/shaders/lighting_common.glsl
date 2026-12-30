@@ -67,8 +67,8 @@ const uint LIGHT_FLASHLIGHT		= 64u;
 const uint LIGHT_HELD			= 128u;	// carried by the player
 const uint LIGHT_FILL_SHADOWS	= 256u;	// LIGHT_NO_SHADOWS for the bounce light, fog and smoke
 const uint LIGHT_SUN			= 512u;	// outdoors, far away
-const uint LIGHT_HAS_SLOT		= 1u << 26u;
-const uint LIGHT_SLOT_SHIFT		= 27u;
+const uint LIGHT_HAS_SLOT		= 1u << 24u;
+const uint LIGHT_SLOT_SHIFT		= 25u;
 
 /*
 ====================
@@ -126,7 +126,7 @@ struct LightingConstants {
 								// z: Own Shadow: distance around the eye where the player's body is, 0 = it casts no shadow, w: Lamp Overlap: r_vkLampOverlap
 	mat4	prevViewProj;		// last frame's viewProj, without jitter differences that matter at tile size
 	uvec4	shadowMemory;		// first tile of last frame's half, of this frame's half, tiles per row, 1 = in use
-	vec4	prevRenderSize;		// width, height of last frame, 1 = last frame's half holds something
+	vec4	prevRenderSize;		// width, height of last frame, 1 = last frame's half holds something, w: r_vkLightChoiceNoise
 };
 
 const uint LIGHTING_SHADOWS		= 1u;
