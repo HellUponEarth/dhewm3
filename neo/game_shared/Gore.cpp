@@ -53,10 +53,14 @@ static idCVar g_bodySoak( "g_bodySoak", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLO
 	"how far blood spreads over a body around each wound while it bleeds (0 = a small stain that doesn't grow)", 0.0f, 3.0f );
 static idCVar g_bloodPools( "g_bloodPools", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"how large the pools get that spread under bleeding bodies (0 = none)", 0.0f, 3.0f );
+static idCVar g_bloodScannedStains( "g_bloodScannedStains", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"blood leaves stains with scanned shapes on floors (needs zz_d3r_blood_stains.pk4; 0, or without the pack = the drawn ones, as on walls)" );
 
 static const float	SPRAY_SPEED		= 360.0f;	// units per second
 static const float	SPLAT_SIZE		= 20.0f;	// stains bigger than this are pools
 static const float	CEILING_RANGE	= 512.0f;	// highest ceiling blood is thrown up to
+static const int	GROUND_DROPS	= 7;		// scanned stains in their pack, see tools/gore/scanned_stains.py
+static const int	GROUND_FLOORS	= 4;
 static const int	MAX_RUNS		= 256;
 static const int	RUN_STEPS		= 3;
 static const int	MAX_TRAILS		= 64;		// blood running down bodies
@@ -87,6 +91,17 @@ static const idMaterial *GoreDecalMaterial( const char *name, bloodKind_t kind )
 	}
 	const idMaterial *wet = declManager->FindMaterial( va( "d3remaster/gore/wet/%s", name ), false );
 	return wet ? wet : declManager->FindMaterial( va( "d3remaster/gore/%s", name ), false );
+}
+
+/*
+====================
+GroundDecalMaterial
+
+	A scanned stain for the floor, NULL without the pack
+====================
+*/
+static const idMaterial *GroundDecalMaterial( const char *name, bloodKind_t kind ) {
+	return declManager->FindMaterial( va( "d3remaster/gore/%sground/splat_%s", kind == BLOOD_GREEN ? "green/" : "", name ), false );
 }
 
 /*
@@ -169,6 +184,14 @@ void idGoreManager::Precache( void ) const {
 		for ( int i = 1; i <= 4; i++ ) {
 			GoreDecalMaterial( va( "splat_floor%d", i ), kinds[k] );
 			GoreDecalMaterial( va( "splat_drop%d", i ), kinds[k] );
+		}
+		if ( g_bloodScannedStains.GetBool() ) {
+			for ( int i = 1; i <= GROUND_DROPS; i++ ) {
+				GroundDecalMaterial( va( "drop%d", i ), kinds[k] );
+			}
+			for ( int i = 1; i <= GROUND_FLOORS; i++ ) {
+				GroundDecalMaterial( va( "floor%d", i ), kinds[k] );
+			}
 		}
 		GoreDecalMaterial( "ceiling", kinds[k] );
 		GoreDecalMaterial( "wallrun", kinds[k] );
@@ -473,7 +496,14 @@ void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float s
 	} else {
 		name = va( "splat_drop%d", 1 + rnd.RandomInt( 4 ) );
 	}
-	const idMaterial *splat = GoreDecalMaterial( name, kind );
+	const idMaterial *splat = NULL;
+	if ( down > 0.7f && g_bloodScannedStains.GetBool() ) {
+		const bool large = size >= SPLAT_SIZE * 1.2f;
+		splat = GroundDecalMaterial( va( large ? "floor%d" : "drop%d", 1 + rnd.RandomInt( large ? GROUND_FLOORS : GROUND_DROPS ) ), kind );
+	}
+	if ( !splat ) {
+		splat = GoreDecalMaterial( name, kind );
+	}
 	if ( splat ) {
 		decalsThisFrame++;
 		gameLocal.ProjectDecal( pos, -normal, Max( 2.0f * size, 8.0f ), true, size, splat->GetName(), rnd.RandomFloat() * 360.0f );

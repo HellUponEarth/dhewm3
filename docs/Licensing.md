@@ -45,6 +45,10 @@ The mod has three kinds of files, and each one is handled differently.
 | **Remastered textures** | 4x upscaled colour maps, ORM, normal and height maps made from Doom 3's art | Shared as a Doom 3 mod under id Software's Doom 3 terms: non-commercial, only for owners of the game, and only usable with the game installed |
 | **Copies of game files** | material files with remaster stages, `default.cfg`, `pda.gui`, `mainmenu.gui`, map reworks, subtitle transcripts | **Never shared.** The tool builds them on each player's PC from their own copy (`--install`) |
 
+Two packs hold pictures made from Megascans scans, which are licensed to the person who got them from Fab and not covered by the
+license of the mod: `zz_glass_dirt.pk4` (dirt on windows) and `zz_d3r_blood_stains.pk4` (stains on floors). Without them the game
+computes the dirt and shows our own stains. Check Fab's license before a release includes either one, never put the raw scans or these packs in Git.
+
 ### Rules for the repository
 
 * Never commit any id Software file or anything generated from one: textures, materials, maps,

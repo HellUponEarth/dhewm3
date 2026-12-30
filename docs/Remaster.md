@@ -77,6 +77,7 @@ the console.
 | `g_bodyBlood` | 1 | how much blood runs down bodies, living or dead; 0 = only a streak where liquid blood touches a dead one |
 | `g_bodySoak` | 1 | how far blood spreads over the body around each wound while it bleeds; 0 = a small stain that doesn't grow |
 | `g_bloodPools` | 1 | size of the pools that spread slowly under a bleeding body and then stop; 0 = none |
+| `g_bloodScannedStains` | 1 | the marks blood leaves on floors have shapes cut from two scanned blood stains; 0, or without `zz_d3r_blood_stains.pk4` = the drawn ones, which walls and ceilings keep. `tools/gore/scanned_stains.py` makes the pack from the Megascans downloads. They are licensed to whoever got them from Fab: keep them and the pack out of Git |
 | `g_bloodFluidStayTime` | 30 | seconds resting blood stays 3D |
 | `g_bloodFluidDetail` | 0.8 | cell size of the surface mesh, about a unit |
 | `g_bloodFluidDecals` | 24 | decals per frame; more wait in a queue; 0 = the fluid leaves no decals |
