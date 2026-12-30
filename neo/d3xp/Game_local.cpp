@@ -749,7 +749,15 @@ void idGameLocal::SaveGame( idFile *f ) {
 	// write out pending events
 	idEvent::Save( &savegame );
 
-	wallDamage.Save( &savegame );	// Code Modification - Wall Holes
+	// Code Modification - Save Blocks: a named block for each system that belongs to the whole game
+	{
+		idSaveBlock systems( &savegame );
+		{
+			idSaveBlock block( &savegame, "wallDamage" );
+			wallDamage.Save( &savegame );
+		}
+	}
+	// End of Code Modification - Save Blocks
 
 	savegame.Close();
 }
@@ -1545,8 +1553,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadInt( num );
 	for( i = 0; i < num; i++ ) {
 		savegame.ReadObject( reinterpret_cast<idClass *&>( ent ) );
-		assert( ent );
-		if ( ent ) {
+		if ( ent ) {	// Code Modification - Save Blocks: NULL if only a newer build has the class
 			ent->spawnNode.AddToEnd( spawnedEntities );
 		}
 	}
@@ -1554,7 +1561,6 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadInt( num );
 	for( i = 0; i < num; i++ ) {
 		savegame.ReadObject( reinterpret_cast<idClass *&>( ent ) );
-		assert( ent );
 		if ( ent ) {
 			ent->activeNode.AddToEnd( activeEntities );
 		}
@@ -1697,11 +1703,19 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// Read out pending events
 	idEvent::Restore( &savegame );
 
-	// Code Modification - Wall Holes
-	if ( savegame.GetInternalSavegameVersion() >= 6 ) {
+	// Code Modification - Save Blocks
+	if ( savegame.GetInternalSavegameVersion() >= SAVE_BLOCKS_VERSION ) {
+		idRestoreBlock systems( &savegame );
+		{
+			idRestoreBlock block( &savegame, "wallDamage" );
+			if ( block.Found() ) {
+				wallDamage.Restore( &savegame );
+			}
+		}
+	} else if ( savegame.GetInternalSavegameVersion() >= 6 ) {
 		wallDamage.Restore( &savegame );
 	}
-	// End of Code Modification - Wall Holes
+	// End of Code Modification - Save Blocks
 
 	savegame.RestoreObjects();
 	wallDamage.RestoreEntities();	// Code Modification - Wall Holes
