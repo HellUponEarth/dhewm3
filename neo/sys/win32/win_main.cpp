@@ -62,6 +62,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/crash_public.h"	// Code Modification - Crash Reports
 #include "sys/win32/win_crash.h"	// Code Modification - Crash Reports
 #include "sys/OldLogs.h"	// Code Modification - Slow Frame Log
+#include "sys/LogFile.h"	// Code Modification - Background Log
 
 #ifdef D3_SDL3
   #define SDL_MAIN_HANDLED // dhewm3 implements WinMain() itself
@@ -154,7 +155,7 @@ void Sys_Error( const char *error, ... ) {
 		CrashReport_Fatal( errorText );
 		// End of Code Modification - Crash Reports
 
-		printf("%s", errorText);
+		LogFile_Write( errorText );	// Code Modification - Background Log
 		OutputDebugString( errorText );
 
 		hadError = true;
@@ -167,7 +168,7 @@ void Sys_Error( const char *error, ... ) {
 
 	if ( !hadError ) {
 		// if we had an error in another thread, printf() and OutputDebugString() has already been called for this
-		printf( "%s", text );
+		LogFile_Write( text );	// Code Modification - Background Log
 		OutputDebugString( text );
 	}
 
@@ -227,6 +228,7 @@ void Sys_Quit( void ) {
 	Sys_ShutdownInput();
 	Sys_DestroyConsole();
 	Sys_CrashCleanExit();	// Code Modification - Crash Reports
+	LogFile_Stop( 2000 );	// Code Modification - Background Log: ExitProcess ends its thread
 	ExitProcess( 0 );
 }
 
@@ -255,7 +257,7 @@ void Sys_Printf( const char *fmt, ... ) {
 	va_end(argptr);
 	msg[sizeof(msg)-1] = '\0';
 
-	printf("%s", msg);
+	LogFile_Write( msg );	// Code Modification - Background Log: a slow drive must not stop the game
 	CrashReport_Log( msg );	// Code Modification - Crash Reports
 
 	if ( win32.win_outputDebugString.GetBool() ) {
@@ -292,7 +294,7 @@ void Sys_DebugPrintf( const char *fmt, ... ) {
 	msg[ sizeof(msg)-1 ] = '\0';
 	va_end( argptr );
 
-	printf("%s", msg);
+	LogFile_Write( msg );	// Code Modification - Background Log
 
 	OutputDebugString( msg );
 }
@@ -308,7 +310,7 @@ void Sys_DebugVPrintf( const char *fmt, va_list arg ) {
 	idStr::vsnPrintf( msg, MAXPRINTMSG-1, fmt, arg );
 	msg[ sizeof(msg)-1 ] = '\0';
 
-	printf("%s", msg);
+	LogFile_Write( msg );	// Code Modification - Background Log
 
 	OutputDebugString( msg );
 }
@@ -1187,6 +1189,12 @@ static void cleanup_output(void) {
 	FILE *file;
 	int empty;
 
+	// Code Modification - Background Log: closing the file would wait for a drive that doesn't answer
+	if ( !LogFile_Stop( 2000 ) ) {
+		return;
+	}
+	// End of Code Modification - Background Log
+
 	/* Flush the output in case anything is queued */
 	fclose(stdout);
 	fclose(stderr);
@@ -1358,6 +1366,8 @@ int SDL_main(int argc, char *argv[]) {
 	InitializeCriticalSection( &printfCritSect );
 
 	Win_InitTime();
+
+	LogFile_Start( stdout );	// Code Modification - Background Log: after the last printf()
 
 #ifdef ID_DEDICATED
 	MSG msg;
