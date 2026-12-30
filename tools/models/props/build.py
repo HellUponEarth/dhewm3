@@ -625,6 +625,10 @@ PROPS = {
     'telering2': dict(FIXED, path='models/mapobjects/skullgate/telering2.lwo', make=('reactor', 'tele_ring'), solid=('reactor', 'TELE'), rules=1, rusty=.9, paint={'': (92, 96, 94)}, frame=(58, 54, 52), lamp=(196, 200, 196), look=dict(kept=.75, accent=(34, 46, 46))),
     'cpudisc': dict(FIXED, path='models/mapobjects/cpu/cpudisc.lwo', make=('reactor', 'cpu_disc'), solid=('reactor', 'DISC'), rules=1, rusty=.7, size=2048, paint={'': (92, 94, 90)}, frame=(66, 68, 68), look=dict(kept=.75)),
     'teleporter_exit': dict(FIXED, path='models/mapobjects/teleporter/teleporter_exit.lwo', make=('reactor', 'exit_pod'), solid=('reactor', 'POD'), rules=1, rusty=1, paint={'': (72, 80, 80)}, frame=(58, 64, 66), lamp=(196, 200, 196), look=dict(kept=.7, accent=(58, 10, 8))),
+    'xbridge1': dict(FIXED, path='models/seneca/xianroom/xbridge1.lwo', make=('bridge', 'tower'), solid=('bridge', 'TOWER'), rules=1, busy=1, rusty=1.3, paint={'': (116, 118, 110)}, frame=(64, 69, 74), lamp=(96, 196, 214), glow=(.16, .55, .66), look=dict(kept=.65, accent=(46, 58, 54)), decals=[('IMPACT', '+x', 0, 186, 9, (30, 32, 32))]),
+    'xbridge2': dict(FIXED, path='models/seneca/xianroom/xbridge2.lwo', make=('bridge', 'drive'), solid=('bridge', 'DRIVE'), rules=1, busy=1, rusty=1.1, paint={'': (62, 70, 78)}, frame=(46, 52, 58), lamp=(168, 174, 176), quads=('bridge', 'DRIVE_SCREEN'), look=dict(kept=.7, accent=(34, 48, 42), blank=1), decals=[('XB-2', '-y', -86, 33, 8, (120, 126, 128))]),
+    'xbridge3a': dict(FIXED, path='models/seneca/xianroom/xbridge3a.lwo', twin='models/seneca/xianroom/xbridge3a2.lwo', swap='y', make=('bridge', 'leaf'), solid=('bridge', 'LEAF'), rules=1, busy=1, rusty=1.1, paint={'': (98, 104, 108)}, frame=(62, 66, 70), lamp=(168, 172, 172), look=dict(kept=.65)),
+    'reactorlaser1': dict(FIXED, path='models/seneca/reactor/reactorlaser1.lwo', make=('bridge', 'laser'), solid=('bridge', 'LASER'), rules=1, busy=1, rusty=1.8, paint={'': (62, 63, 56)}, frame=(50, 47, 43), look=dict(kept=.55, accent=(104, 100, 84))),
     'site3_transportcall': dict(FIXED, path='models/mapobjects/site/site3_transportcall.ase', make=('sundries', 'bay'), solid=('sundries', 'BAY'), rules=1, rusty=1.3, paint={'': (66, 63, 56)}, frame=(82, 72, 60), size=4096, quads=('sundries', 'bay_glass')),
     'alphalabcon': dict(FIXED, path='models/mapobjects/guiobjects/alphalabcon/alphalabcon.lwo', make=('destab', 'arm_console'), solid=('destab', 'CONSOLE'), rules=1, rusty=.9, paint={'': (86, 90, 78)}, frame=(50, 62, 56), lamp=(60, 150, 60), look=dict(kept=.8, accent=(184, 116, 24), blank=1),
         quads=[('textures/common/entitygui', (15.5, 15.2, 34.5), (-16.5, 15.2, 34.5), (-16.5, 7.2, 59), (15.5, 7.2, 59))]),
@@ -755,7 +759,7 @@ def bake(name, scale):
         save(path, q+own+[lwo.collision(list(s)+list(solids(p)))])
     if p.get('unlit'): save(p['unlit'], out[:1]+[lwo.collision(solids(p))])   # the same model without its glowing parts
     if p.get('twin'):   # a mirror image that shares the textures
-        f = (lambda v: np.asarray(v)[:, [1, 0, 2]]) if p.get('swap') else (lambda v: np.asarray(v)*np.array([-1, 1, 1]))   # swap: x and y change places
+        f = (lambda v: np.asarray(v)*np.array([1, -1, 1])) if p.get('swap') == 'y' else (lambda v: np.asarray(v)[:, [1, 0, 2]]) if p.get('swap') else (lambda v: np.asarray(v)*np.array([-1, 1, 1]))   # swap: x and y change places; 'y': mirrored across y
         c = out+[lwo.collision(solids(p))]; save(p['twin'], [(m, f(a), f(b), u, np.asarray(t)[:, ::-1]) for m, a, b, u, t in c])
     for x in p.get('held', ()): held(x, out)
 
