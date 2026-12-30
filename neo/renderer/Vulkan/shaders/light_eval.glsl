@@ -53,7 +53,7 @@ vec3 OneLightAt( Light l, vec3 p, vec3 n, uint maxShadowed, uint shadowMask, ino
 			return vec3( 0.0 );	// unshadowed light would leak through walls: leave it out instead
 		}
 		traced++;
-		light *= TraceShadowMask( p, l.origin.xyz, shadowMask );
+		light *= TraceShadowMask( p, ShadowRayEnd( l, p, l.origin.xyz ), shadowMask );
 	}
 	return light;
 }
@@ -200,8 +200,9 @@ vec3 BestLightingAt( vec3 p, vec3 n, uint maxShadowed, float pick ) {
 		kept[weakest].rgb *= otherSum / max( kept[weakest].w, 1e-6 );
 	}
 	for ( uint k = 0u; k < numKept; k++ ) {
-		uint mask = ShadowMaskOfLight( lights[keptLight[k]].flags );
-		total += kept[k].rgb * TraceShadowMask( p, lights[keptLight[k]].origin.xyz, mask == RT_MASK_SHADOW ? gc.cacheParams3.w : mask );
+		Light l = lights[keptLight[k]];
+		uint mask = ShadowMaskOfLight( l.flags );
+		total += kept[k].rgb * TraceShadowMask( p, ShadowRayEnd( l, p, l.origin.xyz ), mask == RT_MASK_SHADOW ? gc.cacheParams3.w : mask );
 	}
 	return total;
 }

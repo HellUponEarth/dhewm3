@@ -233,6 +233,7 @@ typedef struct {
 	uint32_t	decals[4];
 	float		fogHidden[4];
 	int32_t		fogHzb[4];
+	vkSkyDust_t	dust;
 } vkGIConstants_t;
 
 // what a light looked like when it last counted as changed
@@ -349,8 +350,8 @@ static struct {
 
 	// one entry for each of the key VK_GI builds: with less room it never compares equal, and all binding sets are
 	// made again for every view
-	const void *					setKey[27];
-	const void *					otherSetKey[27];
+	const void *					setKey[28];
+	const void *					otherSetKey[28];
 	bool							swapPending;		// the last main view's results become the history
 
 	// this view (main thread -> recording threads)
@@ -599,6 +600,7 @@ static void VK_GI_FillFogInject( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStru
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkgi.froxels ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 60, VK_VisBuffer_HZB(), nvrhi::Format::UNKNOWN, nvrhi::AllSubresources ) );
 	VK_Gas_FogItems( d );	// distant smoke
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 61, VK_Sky_Air() ) );
 }
 
 /*
@@ -1377,7 +1379,7 @@ static void VK_GI_CheckSetKey( void ) {
 		VK_Material_GBuffer( VK_GBUFFER_MOTION ), VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
 		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), VK_Scene_Surfaces(),
 		vkgi.spAtlas.Get(), vkgi.reference.Get(), vkgi.litImage, vkgi.spRays.Get(), vkgi.spDepth.Get(),	// + these four
-		VK_Gas_FogKey() };
+		VK_Gas_FogKey(), VK_Sky_Air() };
 	if ( memcmp( key, vkgi.setKey, sizeof( key ) ) ) {
 		memcpy( vkgi.setKey, key, sizeof( key ) );
 		VK_GI_ForgetSets();
@@ -2065,6 +2067,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 		c.fogHzb[3] = 1;
 	}
 
+	VK_Sky_Dust( c.dust );
 	vkgi.giActive = gi;
 	vkgi.fogActive = fog;
 	VK_GI_CollectParticles( view );

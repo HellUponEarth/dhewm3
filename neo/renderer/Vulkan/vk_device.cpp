@@ -1862,6 +1862,7 @@ static void VK_Cleanup( void ) {
 	}
 
 	VK_SSS_Shutdown();
+	VK_Sky_Shutdown();
 	VK_VT_Shutdown();
 	VK_Stream_Shutdown();
 	VK_Post_Shutdown();
@@ -2040,6 +2041,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_LevelDecals_Init();
 	// acceleration structures, light tiles, SSDO, lighting.
 	VK_RT_Init();
+	VK_Sky_Init();		// the fog binds its air
 	// GI before lighting, which binds its targets
 	VK_GI_Init();
 	// particle collisions (after the scene and ray tracing)

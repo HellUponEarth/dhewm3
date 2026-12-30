@@ -60,6 +60,12 @@ struct GIConstants {
 	uvec4	decals;				// xy: address of the RayDecals, 0 = no blood or bullet holes in the ray hits (decals_rays.glsl)
 	vec4	fogHidden;			// texels of the HZB's first level per froxel in x and y; view distance = z / ( depth + w )
 	ivec4	fogHzb;				// level of the HZB to read, its last texel in x and y; w: 0 = light every froxel
+	// dust in the open air of Mars (vk_sky.cpp)
+	vec4	dustOrigin;			// w: extinction per unit, 0 = none
+	vec4	dustSize;			// 1 / size of the box
+	vec4	dustWind;			// how far the wind has carried it in x and y; z: storm, w: lightning
+	vec4	dustColor;			// what the sky sends into it from all sides
+	uvec4	dustNoise;			// texture
 };
 
 const uint GI_GATHER_HISTORY	= 1u;	// temporal accumulation (the history view with valid history)

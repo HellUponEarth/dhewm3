@@ -57,6 +57,7 @@ void idRenderWorldLocal::FreeWorld() {
 	decalVolumes.Clear();	// Code Modification - Decal Volumes
 	levelDecals.Clear();	// Code Modification - Decal Volumes
 	ClearMeshesAhead();		// Code Modification - Meshes Ahead
+	marsSky.Clear();		// Code Modification - Mars Sky
 	int i;
 
 	// this will free all the lightDefs and entityDefs

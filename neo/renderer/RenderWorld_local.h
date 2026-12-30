@@ -99,6 +99,7 @@ typedef struct {
 
 #include "renderer/WallHoles.h"	// Code Modification - Wall Holes
 #include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
+#include "renderer/MarsSky.h"	// Code Modification - Mars Sky
 
 // Code Modification - Meshes Ahead: how far the search for meshes to copy has come (MeshesAhead.cpp)
 typedef struct {
@@ -201,6 +202,7 @@ public:
 	int						numInterAreaPortals;	// Code Modification - Wall Holes: those of holes included, they are the last ones
 
 	idWallHoles				wallHoles;			// Code Modification - Wall Holes
+	idMarsSky				marsSky;			// Code Modification - Mars Sky
 
 	idList<idRenderModel *>	localModels;
 	idList<wallPanel_t>		wallPanels;			// Code Modification - Wall Panels: drawn in place of flat walls

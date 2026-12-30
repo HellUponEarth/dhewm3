@@ -1742,6 +1742,12 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkPTReuse", "Path Tracing Shares Light Paths (0 off, 1 ReSTIR GI, 2 ReSTIR PT)", OT_INT, 0, 2 ),	// Code Modification - Path Reuse
 	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),
 	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	// Code Modification - Mars Sky
+	CVarOption( "r_vkMarsSky", "Real Sky over Mars with Dust and Storms (off = the pictures of 2004)", OT_BOOL ),
+	CVarOption( "r_vkMarsStorm", "Storms on Mars (below 0 = they come and go, 0 = never, 1 = always)", OT_FLOAT, -1.0f, 1.0f ),
+	CVarOption( "r_vkMarsDust", "Dust in the Air of Mars (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "r_vkMarsSun", "Brightness of the Sun over Mars (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
+	// End of Code Modification - Mars Sky
 	// Code Modification - Scarier Visuals
 	CVarOption( "r_vkScreenGlow", "Screens Light the Room (0 = off)", OT_FLOAT, 0.0f, 4.0f ),
 	CVarOption( "g_screenLights", "Lamps at Screens Follow Their Colour", OT_BOOL ),	// Code Modification - Screen Lights

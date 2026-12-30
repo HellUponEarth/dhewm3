@@ -140,6 +140,7 @@ const uint SURFACE_RT_ONLY				= 2048u;
 const uint SURFACE_SCREEN				= 4096u;	// a monitor's light, known to rays only
 const uint SURFACE_ADDS					= 8192u;	// a decal that lightens what is below and never covers it
 const uint SURFACE_ADDS_LINEAR			= 16384u;	// ... in amounts of light (r_vkLinearLight)
+const uint SURFACE_SKY					= 32768u;	// the sky of Mars: rays see its map (emissiveTexture) in their direction
 const uint SURFACE_WET					= 1024u;	// a clear liquid (decalTransmittance)
 
 // G-buffer shading models (params.g * 255)

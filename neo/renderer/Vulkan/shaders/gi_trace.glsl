@@ -20,6 +20,9 @@ const float GI_ALBEDO_LOD		= 4.0;		// texture level for hit albedo: close to the
 float giRayCone					= -1.0;
 uint giMoreMask					= 0u;
 
+// the last hit was the sky, which is no glowing material (GIF_NO_GLOW_LIGHT)
+bool giHitSky					= false;
+
 struct SceneHit {
 	vec3	position;
 	vec3	normal;		// geometric, facing the ray
@@ -134,6 +137,14 @@ void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	vec3 w = vec3( 1.0 - bary.x - bary.y, bary.x, bary.y );
 	vec2 st = SceneVertexST( dynamicPool, vi.x ) * w.x + SceneVertexST( dynamicPool, vi.y ) * w.y + SceneVertexST( dynamicPool, vi.z ) * w.z;
 	Surface s = surfaces[instanceIndex];
+	giHitSky = ( s.flags & SURFACE_SKY ) != 0u;
+	if ( giHitSky ) {
+		vec2 uv = vec2( atan( dir.y, dir.x ) * 0.159154943 + 0.5, 0.5 - asin( clamp( dir.z, -1.0, 1.0 ) ) * 0.318309886 );
+		vec3 sky = SampleLod( s.emissiveTexture, uv, 0.0 ).rgb * s.emissiveColor.rgb;
+		hit.albedo = vec3( 0.0 );
+		hit.emissive = ( lc.options.x & LIGHTING_LINEAR ) != 0u ? sky : sqrt( sky );
+		return;
+	}
 	if ( ( s.flags == 0u && s.diffuseTexture == 0u ) || ( ( s.flags & SURFACE_RT_ONLY ) != 0u
 		&& ( gc.cacheParams3.y & GIF_WORLD ) == 0u ) ) {	// + the flag; Lumen GI: + GIF_WORLD
 		// ray tracing only casters carry no surface record: a neutral grey
@@ -327,7 +338,7 @@ uint CacheFindOrInsert( vec3 p, vec3 n, vec3 albedo, vec3 emissive ) {
 	uint key, bucket;
 	float size;
 	CacheCell( p, n, key, bucket, size );
-	if ( ( gc.cacheParams3.y & GIF_NO_GLOW_LIGHT ) != 0u ) {
+	if ( ( gc.cacheParams3.y & GIF_NO_GLOW_LIGHT ) != 0u && !giHitSky ) {
 		emissive = vec3( 0.0 );	// a mirror ray brought it, CacheRadianceSharp() adds it to the mirror image again
 	}
 	return CacheFindOrInsertKey( key, bucket, size, p, n, albedo, emissive, 0u );

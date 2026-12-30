@@ -596,7 +596,8 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 			idBounds bounds;
 			bounds.FromTransformedBounds( def->referenceBounds, def->parms.origin, def->parms.axis );
 			const bool forGlass = glass && nearGlass.IntersectsBounds( bounds );
-			const bool forGI = gi && nearGI.IntersectsBounds( bounds );
+			// a cliff far away still throws its shadow in the sun of Mars
+			const bool forGI = gi && ( nearGI.IntersectsBounds( bounds ) || marsSky.AreaInSun( def->worldArea ) );
 			if ( forGlass || forGI ) {
 				R_AddReflectionEntity( def, forGlass, forGI );
 			}

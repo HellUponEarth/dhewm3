@@ -108,6 +108,9 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkVolumetricFog` | `1` | Froxel volumetric fog lit by the Doom 3 lights (ray traced shadows) and the irradiance volumes. |
 | `r_vkFogDensity` / `r_vkFogAnisotropy` / `r_vkFogDistance` | `0.00002` / `0.3` / `4096` | Fog extinction per world unit (0.0002 greys out the dark), Henyey-Greenstein g, far end of the fog volume. |
 | `r_vkFanShafts` | `1` | Strength of the light shafts below turning fans (`spin`, `light` and `shafts` in `wallpanels/*.txt`, see `WallPanels.h`), `0` = none. Independent of `r_vkFogDensity`, needs `r_vkVolumetricFog 1`. |
+| `r_vkMarsSky` | `1` | The real sky over Mars, see "The sky of Mars"; `0` = id's pictures, nothing of it runs. |
+| `r_vkMarsStorm` / `r_vkMarsDust` | `-1` / `1` | Storms: below 0 = one every four minutes of level time, 0 = never, up to 1 = always, that strong. Thickness of the dust in the open air (`0` = none). |
+| `r_vkMarsSun` / `r_vkMarsSkyLight` | `1` / `1` | Brightness of the sun (`0` = no such light) and of the sky as rays see it: bounce light through windows, reflections. |
 | `r_vkFogGridWidth` / `r_vkFogGridHeight` / `r_vkFogSlices` | `160` / `90` / `64` | Froxel grid (depth slices are exponential from 8 units to `r_vkFogDistance`). |
 | `r_vkFogShadowedLights` / `r_vkFogAmbient` / `r_vkFogTemporal` | `4` / `1` / `0.9` | Lights with shadow rays per froxel, scale of the volumes' light in the fog, share of last frame's froxels kept. |
 | `r_vkFogSkipHidden` / `r_vkFogInterleave` | `1` / `1` | Don't light fog behind walls; light half of the fog in every frame, the halves take turns. `0` = all of it in every frame, slower, same picture. |
@@ -643,6 +646,27 @@ degenerate); the spark pass against a floor and a wall (young sparks within the 
 none behind the floor or the wall, sparks aimed at the wall bounce back, sparks aimed at the floor land,
 the streak runs along the motion, sparks fade out at the end of their life). The particle light
 compute shader only has a compile check: it needs the GI world, which has no headless harness yet.
+
+## The sky of Mars (`r_vkMarsSky 1`)
+
+The materials `textures/skies/desert` and `textures/skies/commoutside` no longer show id's pictures. `neo/renderer/MarsSky.cpp`
+finds the places of a level under such a sky, keeps the weather and adds both to every view that sees one of them;
+`vk_sky.cpp` and `shaders/sky_*` make the pictures.
+
+* **Sky** (`sky_common.glsl`): colors of haze, sun and clouds as functions of the direction, chosen to go with id's pictures: a clear
+  evening for `desert`, dark clouds for `commoutside`. Change the look in `SkyAir()`, `SkyClouds()` and `SkyWall()`.
+* **Landscape** (`sky_land.comp`): hills, a crater rim and the base, 6144 x 384 pixels all around, made on the graphics card once per
+  level. Haze and storm cover it by distance when it is drawn.
+* **Storm**: a wall of dust rises over the horizon, covers the sky and brings thick dust and lightning. It follows from the level's time
+  alone: nothing of it is saved, and everybody in a multiplayer game sees the same.
+* **Dust**: `fog_inject.comp` adds drifting dust to the volumetric fog where a coarse grid says that the sky is overhead (five rays per
+  cell on the processor when the sky is first seen, 30 to 80 ms).
+* **Sun**: one light per open place in view, with ray traced shadows (`VK_AddSuns`). Only the engine knows it, no map has it. It needs the
+  bounce light with its surroundings (`r_vkGI 1`, `r_vkGIMode` 1 or 2, `r_vkGIWorld 1`), or walls behind the player would throw no shadow.
+* **Light of the sky**: rays that hit a sky surface read a 128 x 64 map of the sky in their direction, renewed every frame.
+
+Cost: 14 MB of video memory and about a dozen texture reads per pixel of sky; outdoors also one light more and its shadow rays in the fog.
+Levels without such a sky and `r_vkMarsSky 0` run none of it.
 
 ## Volumetric smoke, gas and fire
 
@@ -1248,6 +1272,7 @@ The remaster installer builds the cache offline, without launching the game. The
 * `vk_fsr.cpp`, `neo/libs/fsr3upscaler`: FSR 3.1 upscaling (AMD FidelityFX SDK shader headers, MIT, `LICENSE.txt`).
 * `vk_clusterlod.cpp`, `vk_halfres.cpp`, `vk_blascompact.cpp`, `vk_micromap.cpp`: cluster LOD, half resolution translucency, BLAS compaction, opacity micromaps.
 * `vk_relief.cpp`, `neo/renderer/ReliefMesh.cpp`: real 3D meshes from height and normal maps for map surfaces and static models; `vk_meshlod.cpp`: simplified mesh levels.
+* `neo/renderer/MarsSky.cpp`, `vk_sky.cpp`, `shaders/sky*`: the sky, sun, dust and storms of Mars.
 * `vk_sss.cpp`: skin subsurface scattering; `vk_vt.cpp`: virtual texture page tables (stage 12).
 * `neo/renderer/RenderCommon.cpp`: back end globals and helpers shared by the front end and the Vulkan renderer (stage 12).
 * `neo/framework/PhysicsService.h`, `neo/framework/JoltPhysics.cpp`: the Jolt Physics service; `neo/game_shared/physics/JoltWorld.cpp`: its game side (stage 11b).
