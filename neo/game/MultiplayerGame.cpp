@@ -2135,6 +2135,11 @@ void idMultiplayerGame::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	gameState_t newState;
 
 	newState = (idMultiplayerGame::gameState_t)msg.ReadByte();
+	// Code Modification - Network Hardening: newState indexes GameStateStrings.
+	if ( newState < 0 || newState >= STATE_COUNT ) {
+		newState = gameState;
+	}
+	// End of Code Modification - Network Hardening
 	if ( newState != gameState ) {
 		gameLocal.DPrintf( "%s -> %s\n", GameStateStrings[ gameState ], GameStateStrings[ newState ] );
 		gameState = newState;
@@ -2165,6 +2170,11 @@ idMultiplayerGame::PlayGlobalSound
 void idMultiplayerGame::PlayGlobalSound( int to, snd_evt_t evt, const char *shader ) {
 	const idSoundShader *shaderDecl;
 
+	// Code Modification - Network Hardening: evt can come from the network and indexes GlobalSoundStrings.
+	if ( !shader && ( evt < 0 || evt >= SND_COUNT ) ) {
+		return;
+	}
+	// End of Code Modification - Network Hardening
 	if ( to == -1 || to == gameLocal.localClientNum ) {
 		if ( shader ) {
 			gameSoundWorld->PlayShaderDirectly( shader );
@@ -2200,26 +2210,32 @@ idMultiplayerGame::PrintMessageEvent
 ================
 */
 void idMultiplayerGame::PrintMessageEvent( int to, msg_evt_t evt, int parm1, int parm2 ) {
+	// Code Modification - Network Hardening: parm1 / parm2 arrive from the server as raw bytes and are used as client numbers
+	// to index userInfo and entities. Some events carry other values ( team, score ) in them, so keep the
+	// parms untouched and only use range checked copies where they index the client arrays.
+	const int client1 = ( parm1 >= 0 && parm1 < MAX_CLIENTS ) ? parm1 : 0;
+	const int client2 = ( parm2 >= 0 && parm2 < MAX_CLIENTS ) ? parm2 : 0;
+	// End of Code Modification - Network Hardening
 	switch ( evt ) {
 		case MSG_SUICIDE:
 			assert( parm1 >= 0 );
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04293" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
+			AddChatLine( common->GetLanguageDict()->GetString( "#str_04293" ), gameLocal.userInfo[ client1 ].GetString( "ui_name" ) );	// Code Modification - Network Hardening: range checked client index
 			break;
 		case MSG_KILLED:
 			assert( parm1 >= 0 && parm2 >= 0 );
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04292" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );
+			AddChatLine( common->GetLanguageDict()->GetString( "#str_04292" ), gameLocal.userInfo[ client1 ].GetString( "ui_name" ), gameLocal.userInfo[ client2 ].GetString( "ui_name" ) );	// Code Modification - Network Hardening: range checked client index
 			break;
 		case MSG_KILLEDTEAM:
 			assert( parm1 >= 0 && parm2 >= 0 );
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04291" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );
+			AddChatLine( common->GetLanguageDict()->GetString( "#str_04291" ), gameLocal.userInfo[ client1 ].GetString( "ui_name" ), gameLocal.userInfo[ client2 ].GetString( "ui_name" ) );	// Code Modification - Network Hardening: range checked client index
 			break;
 		case MSG_TELEFRAGGED:
 			assert( parm1 >= 0 && parm2 >= 0 );
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04290" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), gameLocal.userInfo[ parm2 ].GetString( "ui_name" ) );
+			AddChatLine( common->GetLanguageDict()->GetString( "#str_04290" ), gameLocal.userInfo[ client1 ].GetString( "ui_name" ), gameLocal.userInfo[ client2 ].GetString( "ui_name" ) );	// Code Modification - Network Hardening: range checked client index
 			break;
 		case MSG_DIED:
 			assert( parm1 >= 0 );
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04289" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
+			AddChatLine( common->GetLanguageDict()->GetString( "#str_04289" ), gameLocal.userInfo[ client1 ].GetString( "ui_name" ) );	// Code Modification - Network Hardening: range checked client index
 			break;
 		case MSG_VOTE:
 			AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_04288" ) );
@@ -2228,28 +2244,28 @@ void idMultiplayerGame::PrintMessageEvent( int to, msg_evt_t evt, int parm1, int
 			AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_04287" ) );
 			break;
 		case MSG_FORCEREADY:
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04286" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
-			if ( gameLocal.entities[ parm1 ] && gameLocal.entities[ parm1 ]->IsType( idPlayer::Type ) ) {
-				static_cast< idPlayer * >( gameLocal.entities[ parm1 ] )->forcedReady = true;
+			AddChatLine( common->GetLanguageDict()->GetString( "#str_04286" ), gameLocal.userInfo[ client1 ].GetString( "ui_name" ) );	// Code Modification - Network Hardening: range checked client index
+			if ( gameLocal.entities[ client1 ] && gameLocal.entities[ client1 ]->IsType( idPlayer::Type ) ) {	// Code Modification - Network Hardening: range checked client index
+				static_cast< idPlayer * >( gameLocal.entities[ client1 ] )->forcedReady = true;	// Code Modification - Network Hardening: range checked client index
 			}
 			break;
 		case MSG_JOINEDSPEC:
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04285" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
+			AddChatLine( common->GetLanguageDict()->GetString( "#str_04285" ), gameLocal.userInfo[ client1 ].GetString( "ui_name" ) );	// Code Modification - Network Hardening: range checked client index
 			break;
 		case MSG_TIMELIMIT:
 			AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_04284" ) );
 			break;
 		case MSG_FRAGLIMIT:
 			if ( gameLocal.gameType == GAME_LASTMAN ) {
-				AddChatLine( common->GetLanguageDict()->GetString( "#str_04283" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
+				AddChatLine( common->GetLanguageDict()->GetString( "#str_04283" ), gameLocal.userInfo[ client1 ].GetString( "ui_name" ) );	// Code Modification - Network Hardening: range checked client index
 			} else if ( gameLocal.gameType == GAME_TDM ) {
-				AddChatLine( common->GetLanguageDict()->GetString( "#str_04282" ), gameLocal.userInfo[ parm1 ].GetString( "ui_team" ) );
+				AddChatLine( common->GetLanguageDict()->GetString( "#str_04282" ), gameLocal.userInfo[ client1 ].GetString( "ui_team" ) );	// Code Modification - Network Hardening: range checked client index
 			} else {
-				AddChatLine( common->GetLanguageDict()->GetString( "#str_04281" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ) );
+				AddChatLine( common->GetLanguageDict()->GetString( "#str_04281" ), gameLocal.userInfo[ client1 ].GetString( "ui_name" ) );	// Code Modification - Network Hardening: range checked client index
 			}
 			break;
 		case MSG_JOINTEAM:
-			AddChatLine( common->GetLanguageDict()->GetString( "#str_04280" ), gameLocal.userInfo[ parm1 ].GetString( "ui_name" ), parm2 ? common->GetLanguageDict()->GetString( "#str_02500" ) : common->GetLanguageDict()->GetString( "#str_02499" ) );
+			AddChatLine( common->GetLanguageDict()->GetString( "#str_04280" ), gameLocal.userInfo[ client1 ].GetString( "ui_name" ), parm2 ? common->GetLanguageDict()->GetString( "#str_02500" ) : common->GetLanguageDict()->GetString( "#str_02499" ) );	// Code Modification - Network Hardening: range checked client index
 			break;
 		case MSG_HOLYSHIT:
 			AddChatLine( "%s", common->GetLanguageDict()->GetString( "#str_06732" ) );
@@ -2571,6 +2587,11 @@ void idMultiplayerGame::ClientStartVote( int clientNum, const char *_voteString 
 	}
 
 	voteString = _voteString;
+	// Code Modification - Network Hardening: clientNum indexes userInfo.
+	if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+		return;
+	}
+	// End of Code Modification - Network Hardening
 	AddChatLine( common->GetLanguageDict()->GetString( "#str_04279" ), gameLocal.userInfo[ clientNum ].GetString( "ui_name" ) );
 	gameSoundWorld->PlayShaderDirectly( GlobalSoundStrings[ SND_VOTE ] );
 	if ( clientNum == gameLocal.localClientNum ) {
@@ -2766,6 +2787,12 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 		case VOTE_GAMETYPE:
 			vote_gameTypeIndex = strtol( value, NULL, 10 );
 			assert( vote_gameTypeIndex >= 0 && vote_gameTypeIndex <= 3 );
+			// Code Modification - Network Hardening: an unknown index used to leave the client's raw string as the new si_gameType.
+			if ( vote_gameTypeIndex < 0 || vote_gameTypeIndex > 3 ) {
+				common->DPrintf( "client %d: invalid game type vote %d\n", clientNum, vote_gameTypeIndex );
+				return;
+			}
+			// End of Code Modification - Network Hardening
 			switch ( vote_gameTypeIndex ) {
 				case 0:
 					strcpy( value, "Deathmatch" );
@@ -2790,6 +2817,12 @@ void idMultiplayerGame::ServerCallVote( int clientNum, const idBitMsg &msg ) {
 			break;
 		case VOTE_KICK:
 			vote_clientNum = strtol( value, NULL, 10 );
+			// Code Modification - Network Hardening: the client picks this number, it indexes userInfo and must name a connected player.
+			if ( vote_clientNum < 0 || vote_clientNum >= MAX_CLIENTS || !gameLocal.entities[ vote_clientNum ] || !gameLocal.entities[ vote_clientNum ]->IsType( idPlayer::Type ) ) {
+				common->DPrintf( "client %d: called kick for invalid client %d\n", clientNum, vote_clientNum );
+				return;
+			}
+			// End of Code Modification - Network Hardening
 			if ( vote_clientNum == gameLocal.localClientNum ) {
 				gameLocal.ServerSendChatMessage( clientNum, "server", common->GetLanguageDict()->GetString( "#str_04257" ) );
 				common->DPrintf( "client %d: called kick for the server host\n", clientNum );
@@ -3389,10 +3422,22 @@ void idMultiplayerGame::ClientReadStartState( const idBitMsg &msg ) {
 
 	// read the state in preparation for reading snapshot updates
 	gameState = (idMultiplayerGame::gameState_t)msg.ReadByte();
+	// Code Modification - Network Hardening: gameState indexes GameStateStrings.
+	if ( gameState < 0 || gameState >= STATE_COUNT ) {
+		gameState = INACTIVE;
+	}
+	// End of Code Modification - Network Hardening
 	matchStartedTime = msg.ReadInt( );
 	startFragLimit = msg.ReadShort( );
 	while ( ( client = msg.ReadShort() ) != MAX_CLIENTS ) {
 		assert( gameLocal.entities[ client ] && gameLocal.entities[ client ]->IsType( idPlayer::Type ) );
+		// Code Modification - Network Hardening: the asserts vanish in release builds. A bad index from the server was used
+		// unchecked ( and a truncated message, ReadShort returning -1, looped forever ).
+		if ( client < 0 || client >= MAX_CLIENTS || !gameLocal.entities[ client ] || !gameLocal.entities[ client ]->IsType( idPlayer::Type ) ) {
+			gameLocal.Warning( "ClientReadStartState: invalid client %d", client );
+			return;
+		}
+		// End of Code Modification - Network Hardening
 		powerup = msg.ReadShort();
 		for ( i = 0; i < MAX_POWERUPS; i++ ) {
 			if ( powerup & ( 1 << i ) ) {

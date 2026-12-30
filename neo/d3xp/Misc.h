@@ -573,8 +573,16 @@ public:
 	void				Save( idSaveGame *savefile ) const;
 	void				Restore( idRestoreGame *savefile );
 
+	// Code Modification - Shallow Water Simulation: Feeds nearby entities to the liquid model as disturbers.
+	virtual void		Think( void );
+	// End of Code Modification - Shallow Water Simulation
+
 private:
 	void				Event_Touch( idEntity *other, trace_t *trace );
+
+	// Code Modification - Shallow Water Simulation: Clears the disturber parms when interaction stops.
+	void				ClearDisturbers( void );
+	// End of Code Modification - Shallow Water Simulation
 
 
 	idRenderModelLiquid *model;

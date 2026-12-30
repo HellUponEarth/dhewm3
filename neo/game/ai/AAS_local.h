@@ -117,6 +117,9 @@ public:
 	virtual void				ShowWalkPath( const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin ) const;
 	virtual void				ShowFlyPath( const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin ) const;
 	virtual bool				FindNearestGoal( aasGoal_t &goal, int areaNum, const idVec3 origin, const idVec3 &target, int travelFlags, aasObstacle_t *obstacles, int numObstacles, idAASCallback &callback ) const;
+	// Code Modification - Remaster HUD: the level map draws the AAS floors
+	const idAASFile *			GetFile( void ) const { return file; }
+	// End of Code Modification - Remaster HUD
 
 private:
 	idAASFile *					file;

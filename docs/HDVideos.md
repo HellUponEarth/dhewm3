@@ -4,7 +4,7 @@
 Doom 3 and Resurrection of Evil contain 49 video files (41 minutes): the intro and the logos, the transmissions
 and PDA discs, and the clips on screens inside the levels. They are RoQ files of 128 to 512 pixels.
 
-`videos.py`, a tool that belongs to our mod and not to this repository, makes a remastered version of each one from the player's own copy of the game. The engine
+`tools/d3r/videos.py` makes a remastered version of each one from the player's own copy of the game. The engine
 plays `<name>.d3v` in place of `<name>.roq` when it finds one next to it, in any pk4 or folder it searches. Materials,
 guis and scripts stay as they are.
 
@@ -18,7 +18,7 @@ guis and scripts stay as they are.
 
 ```
 py -3 -m pip install numpy "pillow>=11.2" onnx onnxruntime-directml av
-py -3 videos.py --game "D:\GOGGames\DOOM 3" --work F:\d3r_work
+py -3 tools/d3r/videos.py --game "D:\GOGGames\DOOM 3" --work F:\d3r_work
 ```
 
 `--list` only shows what there is to do, `--only <name> --frames 300:390 --no-pack` makes a sample, `--gentle` works

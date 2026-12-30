@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Model_local.h"	// Code Modification - Fast Model Traces
 #include "renderer/tr_local.h"
 #include "renderer/RenderStats.h"	// Code Modification - Benchmark
+#include "framework/GameProfile.h"	// Code Modification - Original Game Code
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "renderer/ModelCarve.h"	// Code Modification - Flesh Tearing
 
@@ -267,6 +268,8 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 	if ( entityHandle < 0 || entityHandle > LUDICROUS_INDEX ) {
 		common->Error( "idRenderWorld::UpdateEntityDef: index = %i", entityHandle );
 	}
+	renderEntity_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	re = Com_StructFromGame( re, whole );
 	while ( entityHandle >= entityDefs.Num() ) {
 		entityDefs.Append( NULL );
 	}
@@ -461,6 +464,8 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 	if ( lightHandle < 0 || lightHandle > LUDICROUS_INDEX ) {
 		common->Error( "idRenderWorld::UpdateLightDef: index = %i", lightHandle );
 	}
+	renderLight_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	rlight = Com_StructFromGame( rlight, whole );
 	while ( lightHandle >= lightDefs.Num() ) {
 		lightDefs.Append( NULL );
 	}
@@ -957,7 +962,8 @@ Sets the current view so any calls to the render world will use the correct parm
 ====================
 */
 void idRenderWorldLocal::SetRenderView( const renderView_t *renderView ) {
-	tr.primaryRenderView = *renderView;
+	renderView_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	tr.primaryRenderView = *Com_StructFromGame( renderView, whole );
 }
 
 /*
@@ -1012,6 +1018,8 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 		return;
 	}
 
+	renderView_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	renderView = Com_StructFromGame( renderView, whole );
 	copy = *renderView;
 	// Code Modification - Uncapped Frame Rate: the camera and everything that moved are drawn part of the way from the previous tic to
 	// this one. The game's own values are back in place before this returns.
@@ -1032,6 +1040,7 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	}
 
 	R_Interp_ApplyWorld( this );	// Code Modification - Uncapped Frame Rate
+	TurnWallPanels( renderView->time );	// Code Modification - Turning Fans
 
 	// close any gui drawing
 	tr.guiModel->EmitFullScreen();

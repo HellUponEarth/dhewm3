@@ -45,7 +45,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "renderer/tr_local.h"
 #include "renderer/CinematicHD.h"
 
-static idCVar r_hdVideos( "r_hdVideos", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "play the remastered version of a video (.d3v, made by the videos.py tool) where there is one; 0 = always the game's RoQ files. Counts for videos that load afterwards" );
+static idCVar r_hdVideos( "r_hdVideos", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "play the remastered version of a video (.d3v, made by tools/d3r/videos.py) where there is one; 0 = always the game's RoQ files. Counts for videos that load afterwards" );
 
 static const int	HDV_HEADER_BYTES	= 16;
 static const int	HDV_GROUP_BYTES		= 12;

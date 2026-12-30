@@ -22,17 +22,6 @@ For dhewm3 I will try to fix those issues in the next update, if that's even pos
 As far as I know the the vulnerabilities are currently not publicly known or actively exploited.
 I wouldn't bet on that though...
 
-# THIS FORK
-
-This is dhewm3 with a new engine: a Vulkan renderer with ray tracing, several CPU cores in use, ray traced sound,
-a startup launcher and more. See [docs/VulkanRenderer.md](docs/VulkanRenderer.md) and
-[Configuration.md](Configuration.md).
-
-**Engine only.** `neo/game` and `neo/d3xp` are dhewm3's own game code, unchanged, so Doom 3 and Resurrection of Evil
-play as they always did. Mods bring their own game library, see [docs/GameCode.md](docs/GameCode.md).
-
-Everything below is dhewm3's README. Please don't report problems with this fork to the dhewm3 project.
-
 # ABOUT
 
 _dhewm 3_ is a _Doom 3_ GPL source port, known to work on at least Windows, Linux, macOS and FreeBSD.
@@ -257,7 +246,7 @@ you can obtain the SDK from Autodesk.
 
 See COPYING.txt for the GNU GENERAL PUBLIC LICENSE
 
-What covers which part, and what must never be added here: [docs/Licensing.md](docs/Licensing.md).
+The engine and the d3remaster mod are licensed separately: see [docs/Licensing.md](docs/Licensing.md).
 
 ADDITIONAL TERMS:  The Doom 3 GPL Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU GPL which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
 

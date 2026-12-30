@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/containers/LinkList.h"
 #include "idlib/BitMsg.h"
 #include "framework/Game.h"
+#include "framework/JobSystem.h" // Code Modification - Job System: lets all game code reach the shared worker pool
 
 #include "gamesys/SaveGame.h"
 #include "physics/Clip.h"

@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #ifndef __GAME_WEAPON_H__
 #define __GAME_WEAPON_H__
 
+#include "idlib/math/Quat.h"	// Code Modification - Flashlight Beam
 #include "script/Script_Thread.h"
 #include "Entity.h"
 #include "Light.h"
@@ -72,6 +73,10 @@ public:
 	void					Spawn( void );
 	void					SetOwner( idPlayer *owner );
 	idPlayer*				GetOwner( void );
+	// Code Modification - Horror Director
+	bool					IsLightOn( void ) const { return lightOn && !IsHidden(); }
+	void					SetLightFailure( float brightness ) { lightFailure = brightness; }	// 1 = burns normally. Not saved
+	// End of Code Modification - Horror Director
 	virtual bool			ShouldConstructScriptObjectAtSpawn( void ) const;
 
 	static void				CacheWeapon( const char *weaponName );
@@ -235,6 +240,10 @@ private:
 	int						muzzleFlashEnd;
 	int						flashTime;
 	bool					lightOn;
+	// Code Modification - Horror Director
+	float					lightFailure;
+	void					UpdateFlashLights( void );
+	// End of Code Modification - Horror Director
 	bool					silent_fire;
 	bool					allowDrop;
 
@@ -313,6 +322,8 @@ private:
 	void					MuzzleFlashLight( void );
 	void					MuzzleRise( idVec3 &origin, idMat3 &axis );
 	void					UpdateNozzleFx( void );
+	idQuat					flashLagQuat;	// Code Modification - Flashlight Beam: not saved
+	int						flashLagTime;
 	void					UpdateFlashPosition( void );
 
 	// script events

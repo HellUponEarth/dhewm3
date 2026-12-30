@@ -17,7 +17,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // Code Modification - Blood Fluid: an engine side particle fluid whose surface is drawn as real 3D geometry.
 // Game DLLs get it through
 //     common->GetAdditionalFunction( idCommon::FT_FluidService, (idCommon::FunctionPointer *)&getService, NULL )
-// and fill it from their gore code (BloodFluid.cpp of our mod).
+// and fill it from their gore code (neo/game/BloodFluid.cpp).
 //
 // Why it is a service of the engine: the fluid is simulated and meshed on threads of its own, which a game DLL
 // can't start safely (idlib's allocator is single threaded there), and its meshes are render models. The

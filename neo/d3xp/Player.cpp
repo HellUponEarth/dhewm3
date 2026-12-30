@@ -37,9 +37,12 @@ If you have questions concerning this license or the applicable additional terms
 #include "ai/AI.h"
 #include "WorldSpawn.h"
 #include "Player.h"
+#include "RemasterHud.h"	// Code Modification - Remaster HUD
+#include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Camera.h"
 #include "Fx.h"
 #include "Misc.h"
+#include "Tear.h"	// Code Modification - Deep Cuts: the mouse test mode
 
 const int ASYNC_PLAYER_INV_AMMO_BITS = idMath::BitsForInteger( 999 );	// 9 bits to cover the range [0, 999]
 const int ASYNC_PLAYER_INV_CLIP_BITS = -7;								// -7 bits to cover the range [-1, 60]
@@ -71,6 +74,25 @@ const int HEALTHPULSE_TIME = 333;
 
 // minimum speed to bob and play run/walk animations at
 const float MIN_BOB_SPEED = 5.0f;
+
+// Code Modification - Head Bob: g_headBob 1 keeps the original walking bob, 2 replaces it with a
+// gentle, smooth one (a soft rise and fall with a slight sway), 0 turns all walking bob off. Step
+// smoothing and the landing dip always stay, they aren't bob.
+static idCVar g_headBob( "g_headBob", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+	"walking head bob: 0 = off, 1 = original, 2 = gentle", 0, 2 );
+// End of Code Modification - Head Bob
+
+// Code Modification - Survival Balance: less ammo from pickups and harder hitting enemies.
+// 1 = original; the d3remaster mod's remaster.cfg sets 0.5 and 2. The enemy factor multiplies the
+// skill level's own factor (0.8 / 1 / 1.7 / 3.5), so harder skills stay harder.
+static idCVar g_ammoPickupScale( "g_ammoPickupScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"multiplier for ammo from pickups and dropped weapons (1 = original)", 0.1f, 4.0f );
+static idCVar g_enemyDamageScale( "g_enemyDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"multiplier for the damage enemies do to the player in single player, on top of the skill level (1 = original)", 0.1f, 10.0f );
+static bool scaleAmmoPickup = false;	// set while idPlayer::GiveItem hands out an item's contents
+// Code Modification - Remaster Exploration: path, stash or drop factor of the item being picked up
+static float itemSupplyScale = 1.0f;
+// End of Code Modification - Survival Balance
 
 const idEventDef EV_Player_GetButtons( "getButtons", NULL, 'd' );
 const idEventDef EV_Player_GetMove( "getMove", NULL, 'v' );
@@ -856,6 +878,16 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 			return false;
 		}
 		amount = atoi( value );
+		// Code Modification - Survival Balance: pickups give g_ammoPickupScale of their ammo (at least 1)
+		if ( amount > 0 && scaleAmmoPickup && g_ammoPickupScale.GetFloat() != 1.0f && !g_defaultResources.GetBool() ) {	// Code Modification - Default Resources
+			amount = Max( 1, idMath::FtoiFast( amount * g_ammoPickupScale.GetFloat() + 0.5f ) );
+		}
+		// End of Code Modification - Survival Balance
+		// Code Modification - Remaster Exploration: fewer supplies on the main path, more in lockers
+		if ( scaleAmmoPickup ) {
+			amount = idRemasterExplore::ScaleAmount( amount, itemSupplyScale );
+		}
+		// End of Code Modification - Remaster Exploration
 		if ( amount ) {
 			ammo[ i ] += amount;
 			if ( ( max > 0 ) && ( ammo[ i ] > max ) ) {
@@ -873,6 +905,11 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 			return false;	// can't hold any more, so leave the item
 		}
 		amount = atoi( value );
+		// Code Modification - Remaster Exploration: fewer supplies on the main path, more in lockers
+		if ( scaleAmmoPickup ) {
+			amount = idRemasterExplore::ScaleAmount( amount, itemSupplyScale );
+		}
+		// End of Code Modification - Remaster Exploration
 		if ( amount ) {
 			armor += amount;
 			if ( armor > maxarmor ) {
@@ -1294,6 +1331,8 @@ idPlayer::idPlayer() {
 	oldViewYaw				= 0.0f;
 	viewBobAngles			= ang_zero;
 	viewBob					= vec3_zero;
+	gentleBobPhase			= 0.0f;	// Code Modification - Head Bob
+	gentleBobAmount			= 0.0f;	// Code Modification - Head Bob
 	landChange				= 0;
 	landTime				= 0;
 
@@ -3266,6 +3305,7 @@ void idPlayer::EnterCinematic( void ) {
 	Hide();
 	StopAudioLog();
 	StopSound( SND_CHANNEL_PDA, false );
+	idRemasterHud::StopSubtitles();	// Code Modification - Remaster HUD
 	if ( hud ) {
 		hud->HandleNamedEvent( "radioChatterDown" );
 	}
@@ -3494,6 +3534,11 @@ bool idPlayer::Give( const char *statname, const char *value ) {
 			return false;
 		}
 		amount = atoi( value );
+		// Code Modification - Remaster Exploration: fewer supplies on the main path, more in lockers
+		if ( scaleAmmoPickup ) {
+			amount = idRemasterExplore::ScaleAmount( amount, itemSupplyScale );
+		}
+		// End of Code Modification - Remaster Exploration
 		if ( amount ) {
 			health += amount;
 			if ( health > inventory.maxHealth ) {
@@ -3606,12 +3651,16 @@ bool idPlayer::GiveItem( idItem *item ) {
 
 	gave = false;
 	numPickup = inventory.pickupItemNames.Num();
+	scaleAmmoPickup = !gameLocal.isMultiplayer;	// Code Modification - Survival Balance
+	itemSupplyScale = idRemasterExplore::SupplyScale( item );	// Code Modification - Remaster Exploration
 	for( i = 0; i < attr.GetNumKeyVals(); i++ ) {
 		arg = attr.GetKeyVal( i );
 		if ( Give( arg->GetKey(), arg->GetValue() ) ) {
 			gave = true;
 		}
 	}
+	scaleAmmoPickup = false;	// Code Modification - Survival Balance
+	itemSupplyScale = 1.0f;	// Code Modification - Remaster Exploration
 
 	arg = item->spawnArgs.MatchPrefix( "inv_weapon", NULL );
 	if ( arg && hud ) {
@@ -3873,6 +3922,12 @@ idPlayer::ClearPowerup
 ==============
 */
 void idPlayer::ClearPowerup( int i ) {
+
+	// Code Modification - Network Hardening: i indexes powerupEndTime, never write outside of it.
+	if ( i < 0 || i >= MAX_POWERUPS ) {
+		return;
+	}
+	// End of Code Modification - Network Hardening
 
 	if ( gameLocal.isServer ) {
 		idBitMsg	msg;
@@ -4177,7 +4232,13 @@ void idPlayer::GiveVideo( const char *videoName, idDict *item ) {
 		return;
 	}
 
+	// Code Modification - Remaster Exploration: every new video disc is rewarded
+	const bool newVideo = inventory.videos.FindIndex( videoName ) < 0;
 	inventory.videos.AddUnique( videoName );
+	if ( newVideo ) {
+		idRemasterExplore::LogFound( this );
+	}
+	// End of Code Modification - Remaster Exploration
 
 	if ( item ) {
 		idItemInfo info;
@@ -4243,6 +4304,9 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
 
 	const idDeclPDA *pda = static_cast< const idDeclPDA* >( declManager->FindType( DECL_PDA, pdaName ) );
 
+	// Code Modification - Remaster Exploration: every new PDA is rewarded (after its videos are added)
+	const bool newPDA = inventory.pdas.FindIndex( pdaName ) < 0;
+	// End of Code Modification - Remaster Exploration
 	inventory.pdas.AddUnique( pdaName );
 
 	// Copy any videos over
@@ -4279,6 +4343,11 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
 			hud->HandleNamedEvent( "videoPickup" );
 		}
 	}
+	// Code Modification - Remaster Exploration
+	if ( newPDA ) {
+		idRemasterExplore::LogFound( this );
+	}
+	// End of Code Modification - Remaster Exploration
 }
 
 /*
@@ -5046,6 +5115,12 @@ void idPlayer::UpdateWeapon( void ) {
 		StopFiring();
 		weapon.GetEntity()->LowerWeapon();
 		dragEntity.Update( this );
+	// Code Modification - Deep Cuts
+	} else if ( g_tearMouse.GetBool() ) {
+		StopFiring();
+		weapon.GetEntity()->LowerWeapon();
+		tearManager.Mouse( this );
+	// End of Code Modification - Deep Cuts
 	} else if ( ActiveGui() ) {
 		// gui handling overrides weapon use
 		Weapon_GUI();
@@ -5169,6 +5244,11 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 	}
 
 	if ( token.Icmp( "addhealth" ) == 0 ) {
+		// Code Modification - Remaster Exploration: stations can stay offline until the level's PDA is found
+		if ( entityGui && health < 100 && !idRemasterExplore::HealthStationPowered( this ) ) {
+			return true;
+		}
+		// End of Code Modification - Remaster Exploration
 		if ( entityGui && health < 100 ) {
 			int _health = entityGui->spawnArgs.GetInt( "gui_parm1" );
 			int amt = ( _health >= HEALTH_PER_DOSE ) ? HEALTH_PER_DOSE : _health;
@@ -5203,6 +5283,7 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 	if ( token.Icmp( "stoppdavideo" ) == 0 ) {
 		if ( objectiveSystem && objectiveSystemOpen && pdaVideoWave.Length() > 0 ) {
 			StopSound( SND_CHANNEL_PDA, false );
+			idRemasterHud::StopSubtitles();	// Code Modification - Remaster HUD
 		}
 		return true;
 	}
@@ -5227,16 +5308,27 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 				if ( pdaVideoWave.Length() ) {
 					const idSoundShader *shader = declManager->FindSound( pdaVideoWave );
 					StartSoundShader( shader, SND_CHANNEL_PDA, 0, false, NULL );
+					idRemasterHud::StartSubtitles( pdaVideoWave );	// Code Modification - Remaster HUD
 				}
 			}
 		}
 	}
+
+	// Code Modification - PDA Map: the Map button the d3remaster tool adds to the PDA (set "cmd" "pdaMap")
+	if ( token.Icmp( "pdamap" ) == 0 ) {
+		if ( objectiveSystem && objectiveSystemOpen && !gameLocal.isMultiplayer ) {
+			idRemasterHud::ToggleMap( true );
+		}
+		return true;
+	}
+	// End of Code Modification - PDA Map
 
 	if ( token.Icmp( "playpdaaudio" ) == 0 ) {
 		if ( objectiveSystem && objectiveSystemOpen && pdaAudio.Length() > 0 ) {
 			const idSoundShader *shader = declManager->FindSound( pdaAudio );
 			int ms;
 			StartSoundShader( shader, SND_CHANNEL_PDA, 0, false, &ms );
+			idRemasterHud::StartSubtitles( pdaAudio );	// Code Modification - Remaster HUD
 			StartAudioLog();
 			CancelEvents( &EV_Player_StopAudioLog );
 			PostEventMS( &EV_Player_StopAudioLog, ms + 150 );
@@ -5249,6 +5341,7 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 			// idSoundShader *shader = declManager->FindSound( pdaAudio );
 			StopAudioLog();
 			StopSound( SND_CHANNEL_PDA, false );
+			idRemasterHud::StopSubtitles();	// Code Modification - Remaster HUD
 		}
 		return true;
 	}
@@ -5796,6 +5889,9 @@ void idPlayer::BobCycle( const idVec3 &pushVelocity ) {
 		delta *= 3;		// crouching
 	}
 	viewBobAngles.pitch += delta;
+	// Code Modification - Head Bob: only the original style keeps the angles from walking
+	const int headBobMode = g_headBob.GetInteger();
+	// End of Code Modification - Head Bob
 	delta = bobfracsin * pm_bobroll.GetFloat() * speed;
 	if ( physicsObj.IsCrouching() ) {
 		delta *= 3;		// crouching accentuates roll
@@ -5804,6 +5900,11 @@ void idPlayer::BobCycle( const idVec3 &pushVelocity ) {
 		delta = -delta;
 	}
 	viewBobAngles.roll += delta;
+	// Code Modification - Head Bob
+	if ( headBobMode != 1 ) {
+		viewBobAngles.Zero();
+	}
+	// End of Code Modification - Head Bob
 
 	// calculate position for view bobbing
 	viewBob.Zero();
@@ -5836,7 +5937,29 @@ void idPlayer::BobCycle( const idVec3 &pushVelocity ) {
 	if ( bob > 6 ) {
 		bob = 6;
 	}
-	viewBob[2] += bob;
+	// Code Modification - Head Bob: the gentle bob follows its own phase, so it eases in and out
+	// instead of jumping back to the start of the cycle when the player stops
+	if ( headBobMode == 1 ) {
+		viewBob[2] += bob;
+	} else if ( headBobMode == 2 ) {
+		const bool walking = physicsObj.HasGroundContacts() && ( usercmd.forwardmove || usercmd.rightmove ) && xyspeed > MIN_BOB_SPEED;
+		const float target = walking ? idMath::ClampFloat( 0.0f, 1.2f, xyspeed / 200.0f ) : 0.0f;
+		const float dt = MS2SEC( gameLocal.msec );
+		gentleBobAmount += ( target - gentleBobAmount ) * idMath::ClampFloat( 0.0f, 1.0f, dt * 6.0f );
+		// one step per half cycle: about 1.8 steps a second walking, 2.6 running
+		gentleBobPhase += dt * idMath::PI * ( 1.8f + 0.8f * bobFrac ) * ( gentleBobAmount > 0.01f ? 1.0f : 0.0f );
+		if ( gentleBobPhase > idMath::TWO_PI * 64.0f ) {
+			gentleBobPhase -= idMath::TWO_PI * 64.0f;
+		}
+		const float s = idMath::Sin( gentleBobPhase );
+		const float c = idMath::Sin( gentleBobPhase * 0.5f );
+		const float crouch = physicsObj.IsCrouching() ? 0.6f : 1.0f;
+		viewBob[2] -= 1.1f * gentleBobAmount * crouch * s * s;				// dips at every footfall
+		viewBob += viewaxis[1] * ( 0.45f * gentleBobAmount * crouch * c );	// sways from foot to foot
+		viewBobAngles.roll += 0.3f * gentleBobAmount * c;
+		viewBobAngles.pitch += 0.15f * gentleBobAmount * s * s;
+	}
+	// End of Code Modification - Head Bob
 
 	// add fall height
 	delta = gameLocal.time - landTime;
@@ -5914,6 +6037,12 @@ void idPlayer::UpdateViewAngles( void ) {
 	if ( !centerView.IsDone( gameLocal.time ) ) {
 		viewAngles.pitch = centerView.GetCurrentValue(gameLocal.time);
 	}
+
+	// Code Modification - Gamepad Aim Assist: slowdown and a gentle pull near enemies (g_aimAssist)
+	if ( entityNumber == gameLocal.localClientNum && !noclip ) {
+		idRemasterHud::AimAssist( this, viewAngles );
+	}
+	// End of Code Modification - Gamepad Aim Assist
 
 	// clamp the pitch
 	if ( noclip ) {
@@ -7325,6 +7454,8 @@ void idPlayer::Think( void ) {
 
 	UpdatePlayerIcons();
 
+	idRemasterExplore::UpdateMaxHealth( this );	// Code Modification - Remaster Exploration: PDA and video bonus
+
 	// latch button actions
 	oldButtons = usercmd.buttons;
 
@@ -7940,6 +8071,12 @@ void idPlayer::DamageFeedback( idEntity *victim, idEntity *inflictor, int &damag
 		else {
 			SetLastHitTime( gameLocal.time );
 		}
+		// Code Modification - Remaster HUD: hit marker for the local player's hits on enemies
+		if ( entityNumber == gameLocal.localClientNum && victim->health > 0 && victim->IsType( idActor::Type )
+			&& static_cast<idActor *>( victim )->team != team ) {
+			idRemasterHud::Hit( victim->health - damage <= 0 );
+		}
+		// End of Code Modification - Remaster HUD
 	}
 }
 
@@ -7979,6 +8116,11 @@ void idPlayer::CalcDamagePoints( idEntity *inflictor, idEntity *attacker, const 
 				default:
 					break;
 			}
+			// Code Modification - Survival Balance: enemies hit harder on every skill level
+			if ( attacker != this && g_enemyDamageScale.GetFloat() != 1.0f ) {
+				damage = Max( 1, idMath::FtoiFast( damage * g_enemyDamageScale.GetFloat() ) );
+			}
+			// End of Code Modification - Survival Balance
 		}
 	}
 
@@ -8216,6 +8358,13 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 		}
 
 		health -= damage;
+
+		// Code Modification - Gamepad Rumble: a hit shakes the pad, harder for bigger hits
+		if ( entityNumber == gameLocal.localClientNum ) {
+			const float hard = idMath::ClampFloat( 0.0f, 1.0f, damage / 40.0f );
+			idRemasterHud::Rumble( 0.35f + 0.65f * hard, 0.25f + 0.4f * hard, 120 + idMath::FtoiFast( 230.0f * hard ) );
+		}
+		// End of Code Modification - Gamepad Rumble
 
 		if ( health <= 0 ) {
 
@@ -9615,6 +9764,15 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	inventory.weapons = msg.ReadBits( MAX_WEAPONS );
 	weaponSpawnId = msg.ReadBits( 32 );
 	spectator = msg.ReadBits( idMath::BitsForInteger( MAX_CLIENTS ) );
+	// Code Modification - Network Hardening: the bit field can hold values up to 63 ( or -1 on a truncated message ), but entities
+	// below MAX_CLIENTS are the only ones that can be players. Weapon numbers index MAX_WEAPONS sized arrays.
+	if ( spectator < 0 || spectator >= MAX_CLIENTS ) {
+		spectator = entityNumber;
+	}
+	if ( newIdealWeapon < 0 || newIdealWeapon >= MAX_WEAPONS ) {
+		newIdealWeapon = idealWeapon;
+	}
+	// End of Code Modification - Network Hardening
 	newHitToggle = msg.ReadBits( 1 ) != 0;
 	weaponGone = msg.ReadBits( 1 ) != 0;
 	isLagged = msg.ReadBits( 1 ) != 0;
@@ -9817,6 +9975,11 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 		case EVENT_POWERUP: {
 			powerup = msg.ReadShort();
 			start = msg.ReadBits( 1 ) != 0;
+			// Code Modification - Network Hardening: ClearPowerup writes to powerupEndTime[ powerup ] without a check.
+			if ( powerup < 0 || powerup >= MAX_POWERUPS ) {
+				return true;
+			}
+			// End of Code Modification - Network Hardening
 			if ( start ) {
 				GivePowerUp( powerup, 0 );
 			} else {
