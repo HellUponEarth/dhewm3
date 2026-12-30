@@ -51,6 +51,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 #include "WorldSpawn.h"
 
+#include "PropBreak.h"	// Code Modification - Breaking Props
 #include "Weapon.h"
 #include "RemasterHud.h"	// Code Modification - Remaster HUD (rumble)
 
@@ -3212,6 +3213,10 @@ void idWeapon::Event_Melee( void ) {
 				ent->Damage( owner, owner, globalKickDir, meleeDefName, owner->PowerUpModifier( MELEE_DAMAGE ), tr.c.id );
 				hit = true;
 			}
+
+			// Code Modification - Breaking Props
+			propBreaker.Hit( tr, playerViewAxis[0], meleeDefName, owner->PowerUpModifier( MELEE_DAMAGE ) );
+			// End of Code Modification - Breaking Props
 
 			if ( weaponDef->dict.GetBool( "impact_damage_effect" ) ) {
 

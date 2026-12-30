@@ -81,6 +81,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 #include "MapGlass.h"	// Code Modification - Breaking Glass
 #include "WallDamage.h"	// Code Modification - Wall Holes
+#include "PropBreak.h"	// Code Modification - Breaking Props
 #include "SteamLeaks.h"	// Code Modification - Steam Leaks
 
 #ifndef GAME_DLL
@@ -682,6 +683,7 @@ void idGameLocal::SaveGame( idFile *f ) {
 			idSaveBlock block( &savegame, "wallDamage" );
 			wallDamage.Save( &savegame );
 		}
+		propBreaker.Save( &savegame );	// Code Modification - Breaking Props
 	}
 	// End of Code Modification - Save Blocks
 
@@ -1557,6 +1559,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 				wallDamage.Restore( &savegame );
 			}
 		}
+		propBreaker.Restore( &savegame );	// Code Modification - Breaking Props
 	} else if ( savegame.GetInternalSavegameVersion() >= 6 ) {
 		wallDamage.Restore( &savegame );
 	}
@@ -1591,6 +1594,7 @@ void idGameLocal::MapClear( bool clearClients ) {
 	goreSounds.Clear();	// Code Modification - Gore Sounds
 	tearManager.Clear();	// Code Modification - Flesh Tearing
 	wallDamage.Clear();	// Code Modification - Wall Holes
+	propBreaker.Clear();	// Code Modification - Breaking Props
 	steamLeaks.Clear();	// Code Modification - Steam Leaks
 	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
@@ -3738,6 +3742,7 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 	}
 
 	wallDamage.Explosion( origin, *damageDef );	// Code Modification - Wall Holes
+	propBreaker.Explosion( origin, *damageDef, dmgPower );	// Code Modification - Breaking Props
 
 	bounds = idBounds( origin ).Expand( radius );
 

@@ -1123,6 +1123,8 @@ set(src_game_shared
 	game_shared/SteamLeaks.cpp
 	game_shared/Tear.cpp
 	game_shared/TetFlesh.cpp
+	game_shared/PropBreak.cpp
+	game_shared/PropPiece.cpp
 	game_shared/WallDamage.cpp
 	game_shared/Watchers.cpp
 	game_shared/WoundReact.cpp

@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Projectile.h"
 #include "WallDamage.h"	// Code Modification - Wall Holes
+#include "PropBreak.h"	// Code Modification - Breaking Props
 
 // Code Modification - Projectile Light Shadows: the renderer (r_vkProjectileLightShadows) lets lights
 // marked with this parm cast shadows even when their material says noshadows. Same value as
@@ -614,6 +615,7 @@ bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity ) {
 	}
 
 	wallDamage.BulletHit( this, damageDefName, collision );	// Code Modification - Wall Holes
+	propBreaker.Hit( collision, dir, damageDefName, damagePower ? damagePower : 1.0f );	// Code Modification - Breaking Props
 
 	// if the projectile causes a damage effect
 	if ( spawnArgs.GetBool( "impact_damage_effect" ) ) {
@@ -2118,6 +2120,8 @@ idDebris::idDebris
 =================
 */
 idDebris::idDebris( void ) {
+	piece = NULL;	// Code Modification - Breaking Props
+	pieceChanged = false;
 	owner = NULL;
 	smokeFly = NULL;
 	smokeFlyTime = 0;
@@ -2130,6 +2134,7 @@ idDebris::~idDebris
 =================
 */
 idDebris::~idDebris( void ) {
+	FreePiece();	// Code Modification - Breaking Props
 }
 
 /*
@@ -2145,6 +2150,7 @@ void idDebris::Save( idSaveGame *savefile ) const {
 	savefile->WriteParticle( smokeFly );
 	savefile->WriteInt( smokeFlyTime );
 	savefile->WriteSoundShader( sndBounce );
+	SavePiece( savefile );	// Code Modification - Breaking Props
 }
 
 /*
@@ -2156,11 +2162,17 @@ void idDebris::Restore( idRestoreGame *savefile ) {
 	owner.Restore( savefile );
 
 	savefile->ReadStaticObject( physicsObj );
-	RestorePhysics( &physicsObj );
 
 	savefile->ReadParticle( smokeFly );
 	savefile->ReadInt( smokeFlyTime );
 	savefile->ReadSoundShader( sndBounce );
+
+	// Code Modification - Breaking Props: a heap of bits and the back of a screen never got a body
+	RestorePiece( savefile );
+	if ( piece == NULL || physicsObj.GetClipModel() ) {
+		RestorePhysics( &physicsObj );
+	}
+	// End of Code Modification - Breaking Props
 }
 
 /*
@@ -2297,6 +2309,11 @@ void idDebris::Think( void ) {
 
 	// run physics
 	RunPhysics();
+	// Code Modification - Breaking Props
+	if ( piece ) {
+		ThinkPiece();
+	}
+	// End of Code Modification - Breaking Props
 	Present();
 
 	if ( smokeFly && smokeFlyTime ) {
