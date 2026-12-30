@@ -120,7 +120,7 @@ idCVar r_vkMaxLights( "r_vkMaxLights", "1024", CVAR_RENDERER | CVAR_INTEGER | CV
 	"Vulkan renderer: most light stages lit per view", 16, 8192 );
 idCVar r_vkLightsPerTile( "r_vkLightsPerTile", "128", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: most lights per 16x16 pixel tile (further ones are dropped)", 8, 1024 );
-idCVar r_vkFanShafts( "r_vkFanShafts", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+idCVar r_vkFanShafts( "r_vkFanShafts", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"strength of the light shafts below turning fans (\"shafts\" in wallpanels/*.txt), 0 = none; needs r_vkVolumetricFog 1" );
 idCVar r_vkVRCSLighting( "r_vkVRCSLighting", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: the lighting pass uses the material pass's VRCS rates (with r_vkVRCS)" );
