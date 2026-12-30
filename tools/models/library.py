@@ -75,6 +75,9 @@ def gather(a):
             if e.is_dir(): continue
             n = norm(e.filename); files[n] = (p, e.filename, '%s %d' % (os.path.basename(p), e.CRC))
             if re.search(r'^models/.*\.(lwo|ase|md5mesh)$', n): own[n] = mine and base
+    # Reading everything takes minutes, so a run that was cut off goes on from the notes of the last one while the packs are the same
+    sign = [a.packs, a.skip, a.folder, a.out, digest(os.path.abspath(__file__))]+[[os.path.basename(p), os.path.getsize(p), int(os.path.getmtime(p))] for p in order+mod]; notes = os.path.join(a.work, 'jobs.json'); old = load(notes)
+    if old.get('sign') == sign: return write_pictures(a, old['jobs'], '')
     opened = {}
     def read(n): p, e, _ = files[n]; return opened.setdefault(p, zipfile.ZipFile(p)).read(e)
     mats, skins = {}, {}
@@ -120,16 +123,20 @@ def gather(a):
         used_mats = {m: material(m) for m in names}; crc = files[n][2].split()[-1]; sub = a.folder+'/' if a.folder else ''
         plan.append(dict(model=n, file=sub+at[0]+'/'+at[1], pack=own[n], key=hashlib.sha1(json.dumps([crc, used_mats, variants, 2]).encode()).hexdigest(), materials=used_mats, variants=variants, skins='\n\n'.join(text)))
         raw = os.path.join(a.work, 'raw', n); os.makedirs(os.path.dirname(raw), exist_ok=True); open(raw, 'wb').write(data)
-    save(os.path.join(a.work, 'plan.json'), plan); state = load(os.path.join(a.out, '_state.json')); done = state.setdefault('textures', {}); todo = []
+    save(os.path.join(a.work, 'plan.json'), plan); open(os.path.join(a.work, 'missing.txt'), 'w').write('\n'.join(sorted(missing))); save(notes, dict(sign=sign, jobs=jobs))
+    write_pictures(a, jobs, '%d models, %d missing pictures, ' % (len(plan), len(missing)))
+
+def write_pictures(a, jobs, text):
+    state = load(os.path.join(a.out, '_state.json')); done = state.setdefault('textures', {}); todo = []
     for here, (p, e, out, bump, key) in sorted(jobs.items()):
         if done.get(here, [None])[0] == key and os.path.exists(out): continue
         if os.path.exists(out) and here in done and digest(out) != done[here][1]: out = os.path.join(a.out, '_New versions', here)
         todo.append((here, key, (p, e, out, bump)))
-    print(len(plan), 'models,', len(jobs), 'pictures,', len(todo), 'to write,', len(missing), 'missing', flush=True); open(os.path.join(a.work, 'missing.txt'), 'w').write('\n'.join(sorted(missing)))
+    print(text+'%d pictures, %d to write' % (len(jobs), len(todo)), flush=True)
     with ProcessPoolExecutor(a.jobs) as ex:
         for i, ((here, key, j), r) in enumerate(zip(todo, ex.map(to_png, [t[2] for t in todo]))):
             if '_New versions' not in r: done[here] = [key, digest(r)]
-            if i % 100 == 99: print(i+1, flush=True); save(os.path.join(a.out, '_state.json'), state)
+            if i % 50 == 49: print(i+1, flush=True); save(os.path.join(a.out, '_state.json'), state)
     save(os.path.join(a.out, '_state.json'), state); print('pictures done', flush=True)
 
 # --- model files -------------------------------------------------------------------------------------------------------------------------

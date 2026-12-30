@@ -172,11 +172,23 @@ def dish():
     back = depth_curve([(0, 0), (56.9, 0), (109.6, 15.4), (150, 41), (189.9, 71.7), (211.8, 108.8)]); face = depth_curve([(0, 5.9), (56.2, 11.1), (108.4, 26.3), (153.5, 50.5), (188, 82.1), (204.9, 110.6)])
     P = [arc(back+[(211.8, 110.4), (209, 112), (206, 112)]+face[::-1], -90, 90, 'paint', 0, 1, 60)]; zf, zb = lambda r: float(np.interp(r, *zip(*face))), lambda r: float(np.interp(r, *zip(*back)))
     for k in range(9):   # ribs on the back, seams and bolts on the face
-        a = -80+20*k; prof = [(r, zb(r)+.5) for r in np.linspace(64, 208, 14)]+[(r, zb(r)-(9-5*(r-64)/144)) for r in np.linspace(208, 64, 14)]; P += [arc(prof, a-.9+.0*r_, a+.9, 'frame', .5, 2, 2) for r_ in (0,)]
+        a = -80+20*k
         P += [arc([(r, zf(r)-.5) for r in np.linspace(30, 203, 16)]+[(r, zf(r)+.9) for r in np.linspace(203, 30, 16)], a+10-.35, a+10+.35, 'dark', 0, 1, 2)] if k < 8 else []
         P += polar([bolt((0, 0, 0), Z, 1.3, 1, 'steel', 'hex')], a+7.4, 199, zf(199)+.6)+polar([bolt((0, 0, 0), Z, 1.3, 1, 'steel', 'hex')], a-7.4, 120, zf(120)+.4)
-    P += [arc([(r-1.6, zf(r-1.6)-.3), (r+1.6, zf(r+1.6)-.3), (r+1.6, zf(r+1.6)+1), (r-1.6, zf(r-1.6)+1)], -90, 90, 'frame', .3, 2, 60) for r in (56, 110, 156)]+[arc([(r-3, zb(r-3)+.5), (r+3, zb(r+3)+.5), (r+3, zb(r+3)-4), (r-3, zb(r-3)-4)], -90, 90, 'frame', .6, 2, 60) for r in (80, 130, 178)]
-    P += [arc([(204, 104), (213, 106), (214, 112), (210, 115), (204, 113)], -90, 90, 'frame', .9, 3, 60)]+[arc([(r0, zb(r0)-.2), (r1, zb(r1)-.2), (r1, zb(r1)-2.2), (r0, zb(r0)-2.2)], -80+20*k+3, -60+20*k-3, 'paint', .5, 2, 5) for k in range(8) for r0, r1 in ((88, 122), (138, 170))]+[arc([(r0+6, zb(r0+6)-2), (r1-6, zb(r1-6)-2), (r1-6, zb(r1-6)-3), (r0+6, zb(r0+6)-3)], -80+20*k+6, -60+20*k-9, 'dark' if k % 2 else 'accent', .3, 2, 4) for k in range(8) for r0, r1 in ((88, 122), (138, 170))]
+    P += [arc([(r-1.6, zf(r-1.6)-.3), (r+1.6, zf(r+1.6)-.3), (r+1.6, zf(r+1.6)+1), (r-1.6, zf(r-1.6)+1)], -90, 90, 'frame', .3, 2, 60) for r in (56, 110, 156)]+[arc([(r-3, zb(r-3)+.5), (r+3, zb(r+3)+.5), (r+3, zb(r+3)-4), (r-3, zb(r-3)-5)], -90, 90, 'frame', .6, 2, 60) for r in (62, 126)]
+    P += [arc([(204, 104), (213, 106), (214, 112), (210, 115), (204, 113)], -90, 90, 'frame', .9, 3, 60)]
+    # back: leaning armour plates around the rim with a step in each, a sunk lattice inside them
+    def slab_(r0, r1, a0, a1, lean, h, m, e, up=0):
+        S = []
+        for r in np.linspace(r0, r1, 12):
+            t = (r-r0)/(r1-r0); mid = [math.radians(x+lean*t) for x in np.linspace(a0+3*abs(t-.5), a1-3*abs(t-.5), 7)]
+            S.append([(r*math.cos(q), r*math.sin(q), zb(r)+.4-up) for q in mid]+[(r*math.cos(q), r*math.sin(q), zb(r)-h-up) for q in mid[::-1]])
+        return bevel(loft('plate', S, m), e, 2, 30)
+    for k in range(-3, 4):
+        a = 32*k; P += [slab_(133, 205, a-14.4, a+14.4, 18, 5, 'paint', 1), slab_(150, 190, a-7.4, a+8.6, 11, 1.6, 'frame', .5, 4.6), slab_(141, 146, a-7, a+3, 1, 1, 'steel', .3, 4.6)]
+        P += [q for r, d in ((139, -10.4), (139, 11.6), (199, 5.6), (199, 26)) for q in polar([bolt((0, 0, 0), (0, 0, -1), 1.8, 1.6, 'steel', 'hex')], a+d, r, zb(r)-4.6)]
+    P += [arc([(r, zb(r)+.4) for r in np.linspace(66, 122, 12)]+[(r, zb(r)-1) for r in np.linspace(122, 66, 12)], -90, 90, 'dark', 0, 1, 60)]+[arc([(r-.9, zb(r)+.2), (r+.9, zb(r)+.2), (r+.9, zb(r)-3), (r-.9, zb(r)-3)], -90, 90, 'accent', .2, 1, 60) for r in range(74, 120, 9)]
+    P += [slab_(65, 123, a-.6, a+.6, 0, 3.4, 'accent', .2) for a in range(-87, 90, 6) if a % 45]+[slab_(64, 125, a-4, a+4, 0, 6, 'frame', .8) for a in (-90, -45, 0, 45, 90)]+[slab_(76, 113, a-1.6, a+1.6, 0, 1, 'dark', .3, 5.8) for a in (-45, 0, 45)]
     # gearbox behind, receiver on its stem in front, three struts
     P += [arc([(.01, 2), (54, 2), (54, -5), (46, -11), (.01, -11)], -90, 90, 'frame', 1, 3, 48), arc([(.01, -10), (30, -10), (30, -16), (26, -19), (.01, -19)], -90, 90, 'dark', .8, 3, 40)]+[q for a in range(-75, 90, 30) for q in polar([bolt((0, 0, 0), (0, 0, -1), 2.6, 2, 'steel', 'hex')], a, 50, -7.4)+polar([Hz(rr(-9, -5, 6, 5, 2), -14, -10, 'paint', .7)], a, 38)]
     P += [arc([(.01, 5), (30, 5), (28, 12), (25, 14), (25, 78), (22, 86), (14, 94), (.01, 94)], -90, 90, 'frame', .8, 3, 40), arc([(24, 30), (26.4, 31), (26.4, 37), (24, 38)], -90, 90, 'steel', .4, 2, 40), arc([(24, 62), (26.4, 63), (26.4, 69), (24, 70)], -90, 90, 'steel', .4, 2, 40), arc([(.01, 93), (9, 93), (6, 103), (.01, 103)], -90, 90, 'dark', .6, 3, 32)]+[q for a in range(-72, 90, 36) for q in polar([Wx(rr(-3, 42, 3, 58, 1.2), 24.4, 25.8, 'dark', .4)], a)]
@@ -240,13 +252,19 @@ LAMP_R = 322
 def floor_console():
     """48 wide, 139 long: flat box that rises to a hood with a sunk screen"""
     side = [(0, 0), (0, 28.3), (-54.4, 28.3), (-91, 64.7), (-98.4, 68.8), (-103.4, 66.6), (-126, 44), (-134.6, 31.6), (-137, 20.6), (-134.4, 9.6), (-127.6, 0)]; P = []
-    b = Wx(side, -2, 22.4, 'frame', 0); hole = [(-128, 45.6), (-106, 67.6), (-100, 61.4), (-122, 39.4)]; cut(b, Wx(hole, -40, 14.4, 'dark', 0)); P += [bevel(b, .7, 3, 30)]
+    b = Wx(side, -2, 22.4, 'frame', 0); hole = [(-128, 45.6), (-106, 67.6), (-100, 61.4), (-122, 39.4)]; cut(b, Wx(hole, -40, 14.4, 'dark', 0)); P += [bevel(b, 1.6, 3, 30)]
     P += [Wx(inset(ccw(side), 3.2), 21, 23.4, 'paint', .6, 3), Wx([(-6, 5), (-6, 22.6), (-52, 22.6), (-58, 26), (-70, 14), (-70, 5)], 23, 24, 'frame', .35), Wx([(-60, 30), (-90, 59.4), (-96, 59.4), (-96, 48), (-74, 26)], 23, 24, 'frame', .35), disc((23, -113, 24), OX, 14, 1.1, 'frame', .4, 48), disc((23.9, -113, 24), OX, 10.4, .5, 'dark', .15, 48)]
     P += [disc((23.9, -113+8*math.cos(a), 24+8*math.sin(a)), OX, 1.7, .8, 'steel', .2, 16) for a in round_(8)]+[disc((23.9, -113, 24), OX, 4, 1, 'accent', .3, 32)]+[Wx(rr(-12-k*7, 8, -7.6-k*7, 19.6, 1.2), 23.8, 24.6, 'dark', .2) for k in range(6)]+[Wx([(-66-k*6, 34+k*6-3), (-62.6-k*6, 34+k*6), (-70-k*6, 41.4+k*6), (-73.4-k*6, 38+k*6)], 23.8, 24.6, 'steel', .2) for k in range(4)]+[bolt((24, y, z), OX, .9, .6, 'steel', 'hex') for y, z in ((-9, 21), (-50, 21), (-66, 7), (-9, 6.4), (-93, 57), (-93, 50))]
     P += [Wx(rr(-134.6, z, -130.6, z+7, .6), 22, 23.8, 'accent', .2) for z in (12, 24)]
     # screen: glass at the bottom of the hole, bezel, buttons under it
     t = T(0, -117, 56.6) @ Matrix.Rotation(math.radians(45), 4, 'X') @ T(0, 0, 0); P += moved([Hz(rr(-20, -14.4, 13.4, 14.4, 1), -7.4, -6.2, 'screen', .1), Hz([(13, -15), (14.6, -15), (14.6, 15), (13, 15)], -7, 1.0, 'dark', .15), Hz(rr(-20, 14.6, 15.4, 17, .4), -4, 1.1, 'dark', .2), Hz(rr(-20, -17, 15.4, -14.6, .4), -4, 1.1, 'dark', .2)]+[bolt((18.8, y, .1), Z, .8, .5, 'steel', 'socket') for y in (-13, 0, 13)], t)
     f = T(0, -130.3, 37.8) @ Matrix.Rotation(math.radians(55), 4, 'X'); P += moved([Hz(rr(-2, -5, 19, 5, 1), -1, .8, 'paint', .3)]+[Hz(rr(1+k*4.4, -3, 4+k*4.4, 0, .5), .6, 1.5, 'lamp' if k == 1 else 'dark', .15) for k in range(4)]+[Hz(rr(-2, 1.6, 17, 3.4, .4), .6, 1.2, 'dark', .1)], f)
+    # nose under the buttons: ribs that follow its bend, louvres, framed marker lights on the edge
+    nose = [(-133.4, 30.4), (-136.2, 20.6), (-133.6, 10.4), (-128.6, 2.6)]; out = lambda d: [(y-d*c, z+d*n) for (y, z), c, n in zip(nose, (.93, 1, .95, .85), (.3, .02, -.3, -.5))]
+    P += [Wx(ccw(out(-1)+out(2.4)[::-1]), x-1.5, x+1.5, 'frame', .5, 3) for x in (2.6, 7.8, 13, 18.2)]+[Wx(ccw(out(-1)+out(.7)[::-1]), -2, 20.4, 'dark', .3)]
+    P += [Fy(rr(3+k*5.2, 13, 7.4+k*5.2, 15, .6), -139.4, -136, 'steel', .15) for k in range(3)]
+    P += [Wx(rr(y-4.6, z-2.2, y+4.6, z+2.2, 1), 23, 24.2, 'steel', .3) for y, z in ((-120, 45.4), (-130, 33))]+[Wx(rr(y-3.6, z-1.3, y+3.6, z+1.3, .6), 24, 24.9, 'accent', .2) for y, z in ((-120, 45.4), (-130, 33))]
+    P += [disc((23, -84-6*i+3*(j % 2), 8+5.2*j), OX, 1.9, 1.5, 'dark', .3, 20) for i in range(3) for j in range(3)]
     # top of the low box and the slope behind the hood
     P += [Hz(rr(-2, -50, 17, -4, 1.6), 27, 29.4, 'paint', .4, 3)]+[Hz(rr(1, -12-k*5, 13, -9.4-k*5, .9), 29.2, 30, 'dark', .2) for k in range(4)]+[Hz(rr(-2, -47, 14, -34, 1), 29.2, 30.2, 'frame', .3), Hz(rr(4, -44, 10, -37, .8), 30, 30.7, 'accent', .2)]+[bolt((15.2, y, 29.4), Z, .8, .5, 'steel', 'hex') for y in (-6.4, -27, -47.6)]
     g = T(0, -72.7, 46.5) @ Matrix.Rotation(math.radians(-45), 4, 'X'); P += moved([Hz(rr(-2, -20, 17, 21, 1.6), -1.4, 1.2, 'paint', .4, 3)]+[Hz(rr(-2, -15+k*4.4, 13, -12.6+k*4.4, .9), 1, 1.9, 'dark', .2) for k in range(5)]+[Hz(rr(-2, 9.4, 11, 17, 1), 1, 2.1, 'frame', .3)]+[bolt((15, y, 1.2), Z, .8, .5, 'steel', 'hex') for y in (-17.4, 0, 18.4)], g)
