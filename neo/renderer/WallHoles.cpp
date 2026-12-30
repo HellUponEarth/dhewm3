@@ -7,6 +7,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 ===========================================================================
 */
 
+// the standard headers first: MSVC does not compile them after the engine's
+#include <algorithm>
+#include <vector>
+
 #include "sys/platform.h"
 #include "idlib/math/Random.h"
 #include "framework/Session.h"
@@ -15,9 +19,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "renderer/Model_local.h"
 #include "renderer/WallHoles.h"
 #include "renderer/Vulkan/vk_public.h"
-
-#include <algorithm>
-#include <vector>
 
 static idCVar r_holeMsec( "r_holeMsec", "1.0", CVAR_RENDERER | CVAR_FLOAT, "time per frame for cutting holes into walls, at least one is cut", 0.1f, 100.0f );
 static idCVar r_showHoles( "r_showHoles", "0", CVAR_RENDERER | CVAR_BOOL, "print the time that each hole in a wall took" );
