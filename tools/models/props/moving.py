@@ -13,8 +13,19 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path
 import game, lwo
 
 ONE = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]; I = 'models/items/'; F = 'models/mapobjects/filler/'; T = 'models/mapobjects/teleporterxl/teleporterxl_arms.lwo'
+def plates():
+    """eight plates of the folding bridge in Phobos 2, each turned a little further round the hub; their struts come down from 60 units above"""
+    P = 'models/mapobjects/phobos/bridge/d3r_bridge_plate.lwo'; rows = []
+    for i, (x, y) in enumerate(((-814.4661, 143.4971), (-785.9029, 287.0941), (-729.8741, 422.3595), (-648.533, 544.0951), (-545.0054, 647.6227), (-423.2697, 728.9639), (-288.0044, 784.9926), (-143.4074, 813.5558))):
+        a = -(2*i+1)*np.pi/32; c, s = np.cos(a), np.sin(a); O = np.array((x, y, 0)); R = [[c, 0, s], [s, 0, -c], [0, 1, 0]]
+        rows += [(P, R, O, 1, lambda p: p[:, 2] < 30), (P, R, O-np.array(R)@(0, 0, 60), 1, lambda p: p[:, 2] > 30)]
+    return rows
 # animated model: ([(finished model, R, t, k, test on the finished model's points or None)], names of the game's surfaces that stay)
 MODELS = {
+    'md5/environments/phobos/bridge': (plates(), ()),
+    'md5/environments/pcellgen/pcellgen': ([('models/mapobjects/phobos/d3r_cellgen_duo.lwo', ONE, (0, 0, 0), 1, None)], ()),
+    'md5/environments/pcellgen_single/pcellgen_single': ([('models/mapobjects/phobos/d3r_cellgen_solo.lwo', ONE, (0, 0, 0), 1, lambda p: p[:, 0] < 60), ('models/mapobjects/phobos/d3r_cellgen_solo.lwo', ONE, (-100, 0, 0), 1, lambda p: p[:, 0] > 60)], ()),
+    'md5/phobos2/tram': ([('models/mapobjects/cargo_lift/cargo_lift_lo.lwo', [[0, -.9999, .01428], [.9999, .0002, .01425], [-.01425, .01428, .9998]], (-680.9975, 1.0195, 47.2328), 1, None)], ()),
     'md5/props/foamcup': ([(F+'foamcup.lwo', [[-.83906, -.10168, .53446], [-.20595, -.8499, -.48502], [.50356, -.51703, .69218]], (-2.354, -3.5687, -.0088), 1, None)], ()),
     'md5/props/adrenaline': ([(I+'powerups/adrenalin_world.lwo', [[.42862, .40974, .80523], [.89207, -.05072, -.44904], [-.14315, .91079, -.38726]], (-2.2429, -3.7092, 5.1911), .72041, None)], ()),
     'md5/props/wrench': ([(F+'monkeywrench.lwo', [[-.99619, .08724, -.00084], [-.08725, -.9961, .01281], [.00028, .01284, .99992]], (-2.3238, -3.4085, 7.1732), .99973, None)], ()),
