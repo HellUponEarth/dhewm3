@@ -341,6 +341,39 @@ ID_TIME_T Sys_FileTimeStamp(FILE * fp) {
 	return st.st_mtime;
 }
 
+// Code Modification - Parallel File Reads
+#ifdef __linux__
+#include <sys/sysmacros.h>
+#endif
+
+/*
+================
+Sys_IsOnHardDisk
+================
+*/
+bool Sys_IsOnHardDisk( const char *path ) {
+	bool hardDisk = false;
+#ifdef __linux__
+	struct stat st;
+	if ( stat( path, &st ) == 0 ) {
+		// a partition has no queue of its own, its drive is the folder above
+		static const char *files[] = { "/sys/dev/block/%u:%u/queue/rotational", "/sys/dev/block/%u:%u/../queue/rotational" };
+		for ( int i = 0; i < 2; i++ ) {
+			char name[128];
+			idStr::snPrintf( name, sizeof( name ), files[i], major( st.st_dev ), minor( st.st_dev ) );
+			FILE *f = fopen( name, "r" );
+			if ( f ) {
+				hardDisk = fgetc( f ) == '1';
+				fclose( f );
+				break;
+			}
+		}
+	}
+#endif
+	return hardDisk;
+}
+// End of Code Modification - Parallel File Reads
+
 char *Sys_GetClipboardData(void) {
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	return SDL_GetClipboardText();

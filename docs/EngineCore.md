@@ -172,12 +172,32 @@ handed to the main thread (as before this change).
 
 ## Streaming I/O (`framework/StreamingIO.h`)
 
-One I/O thread reads byte ranges of files for every streaming system. The file system has no lock, so
-the main thread finds and opens the file and hands the `idFile` over; the thread only seeks and reads it
-(each opened file has its own handle, also inside a `.pk4`), and the main thread closes it when the request
-is released. Requests sit in a fixed table of 512, are taken by priority and then in order, and are polled
-(`StreamIO_Status`); the destination memory stays the caller's. Without threads (dedicated server) a read
-happens when its status is asked for.
+Threads that read files for the streaming systems and for level loads. Any thread may open and read files (each
+opened file has its own handle, also inside a `.pk4`); writing them stays with the main thread. A request reads a byte
+range of an opened file, or runs a function that opens its files itself. Requests sit in a fixed table of 512, are
+taken by priority and then in order, and are polled (`StreamIO_Status`) or waited for (`StreamIO_Wait`, which reads a
+request itself that no thread has begun); the destination memory stays the caller's. Without threads (dedicated server)
+a read happens when its status is asked for.
+
+In play one thread works, so that streaming takes no time from the frame. While a level loads (`StreamIO_BeginLevelLoad`
+to `StreamIO_EndLevelLoad`) there are more:
+
+* **Textures and relief.** Finding a cache file, comparing its age with the source image, reading and unpacking it is one
+  request per image. The main thread only uploads. Before this it found and opened all files itself, one after the other.
+* **Read ahead.** `StreamIO_ReadAhead` reads a file and throws it away, so the operating system has it in memory when it is
+  opened for real. Whoever opens it goes the same way as always, so mods, old savegames and the search order are not
+  affected, and a wrong guess only costs a read. Guessed are the level's own files, the models of its entities, the models
+  and animations of the monsters and things in it (from the text of the declarations), and each image as soon as a material
+  names it. At most 1.5 GB per level.
+* **Hard disks.** `fs_readThreads 0` asks the system whether the drives of the game's folders have a moving head. If so, two
+  threads read, otherwise 4 to 12, by the number of processor cores. (Virtual machines often claim to have a hard disk.)
+* **The search path** may only change while no thread looks for files: `StreamIO_Hold`, used by `idFileSystemLocal`.
+
+| Cvar | Default | |
+|---|---|---|
+| `fs_readThreads` | `0` | Threads that read while a level loads. 0 = by the drive and the processor, 1 = the game reads each file itself when it needs it, one after the other |
+
+The log says how many threads read, how many files were read ahead and how long the main thread waited for the others.
 
 ## Texture streaming (`renderer/ImageStreaming.cpp`, `renderer/Vulkan/vk_stream.cpp`)
 

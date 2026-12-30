@@ -796,6 +796,13 @@ void idCommonLocal::DPrintf( const char *fmt, ... ) {
 	va_end( argptr );
 	msg[sizeof(msg)-1] = '\0';
 
+	// Code Modification - Parallel File Reads: other threads only queue the text, com_refreshOnPrint is the main thread's
+	if ( EngineCore_IsPrintQueueThread() ) {
+		Printf( S_COLOR_RED"%s", msg );
+		return;
+	}
+	// End of Code Modification - Parallel File Reads
+
 	// never refresh the screen, which could cause reentrency problems
 	bool temp = com_refreshOnPrint;
 	com_refreshOnPrint = false;

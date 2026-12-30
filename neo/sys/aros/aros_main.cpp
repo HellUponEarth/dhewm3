@@ -280,6 +280,12 @@ ID_TIME_T Sys_FileTimeStamp(FILE * fp) {
     return st.st_mtime;
 }
 
+// Code Modification - Parallel File Reads
+bool Sys_IsOnHardDisk( const char * ) {
+    return false;
+}
+// End of Code Modification - Parallel File Reads
+
 bool Sys_FPU_StackIsEmpty( void ) {
     D( bug( "[ADoom3] %s()\n", __func__ ) );
 

@@ -303,6 +303,47 @@ ID_TIME_T Sys_FileTimeStamp( FILE *fp ) {
 	return (long) st.st_mtime;
 }
 
+// Code Modification - Parallel File Reads
+#include <winioctl.h>
+
+/*
+==============
+Sys_IsOnHardDisk
+
+Asks Windows whether the drive needs time to move to another place. Needs no administrator rights.
+==============
+*/
+bool Sys_IsOnHardDisk( const char *path ) {
+	char mount[MAX_PATH], volume[MAX_PATH];
+	if ( !GetVolumePathNameA( path, mount, sizeof( mount ) ) || !GetVolumeNameForVolumeMountPointA( mount, volume, sizeof( volume ) ) ) {
+		return false;	// a network drive
+	}
+	const size_t length = strlen( volume );
+	if ( length > 0 && volume[length - 1] == '\\' ) {
+		volume[length - 1] = '\0';	// with it this would be the root folder, not the drive
+	}
+	HANDLE drive = CreateFileA( volume, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL );
+	if ( drive == INVALID_HANDLE_VALUE ) {
+		return false;
+	}
+	// StorageDeviceSeekPenaltyProperty and DEVICE_SEEK_PENALTY_DESCRIPTOR are from Windows 7, we compile for older ones too
+	struct seekPenalty_t {
+		DWORD	version, size;
+		BOOLEAN	incursSeekPenalty;
+	};
+	STORAGE_PROPERTY_QUERY query;
+	memset( &query, 0, sizeof( query ) );
+	query.PropertyId = (STORAGE_PROPERTY_ID)7;
+	query.QueryType = PropertyStandardQuery;
+	seekPenalty_t answer;
+	memset( &answer, 0, sizeof( answer ) );
+	DWORD bytes = 0;
+	const BOOL ok = DeviceIoControl( drive, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof( query ), &answer, sizeof( answer ), &bytes, NULL );
+	CloseHandle( drive );
+	return ok && bytes >= sizeof( answer ) && answer.incursSeekPenalty;
+}
+// End of Code Modification - Parallel File Reads
+
 /*
 ==============
 Sys_Cwd

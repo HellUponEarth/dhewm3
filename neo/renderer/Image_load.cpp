@@ -38,6 +38,8 @@ If you have questions concerning this license or the applicable additional terms
 ===============================================================================
 */
 
+#include <atomic>	// Code Modification - Parallel File Reads
+
 #include "sys/platform.h"
 #include "idlib/hashing/MD4.h"
 #include "renderer/tr_local.h"
@@ -46,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Image.h"
 #include "framework/JobSystem.h"			// Code Modification - Image Cache
 #include "framework/MemorySystem.h"			// Code Modification - Image Cache
+#include "framework/StreamingIO.h"			// Code Modification - Parallel File Reads
 #include "renderer/ImageCacheFile.h"		// Code Modification - Image Cache
 #include "renderer/Vulkan/vk_bcencode.h"	// Code Modification - Image Cache
 
@@ -1622,9 +1625,14 @@ void idImage::ImageCacheFileName( idStr &name ) const {
 	name.StripFileExtension();
 }
 
-// A cache file on its way into an image. The main thread opens it and uploads it; reading and unpacking in between run
-// anywhere, so EndLevelLoad() has the next images read by the job system while it uploads.
+// A cache file on its way into an image. The main thread uploads it. Finding, reading and unpacking it before that run on
+// any thread, so EndLevelLoad() has the I/O threads do it for the next images while it uploads.
 struct imageCacheLoad_t {
+	const idImage *		image;
+	int					request;		// of the I/O threads, 0 = the main thread does it
+	unsigned int		key;			// ImageCacheKey() that the file must have
+	bool				streamSmall;	// start with the small levels
+	// what OpenCachedImage() finds
 	idFile *			file;
 	idStr				name;
 	ID_TIME_T			timestamp;
@@ -1633,17 +1641,45 @@ struct imageCacheLoad_t {
 	bool				streamed;		// the levels above come later
 	byte *				buffer;
 	int					bufferBytes;
+	std::atomic<int>	knownBytes;		// bufferBytes for the main thread while the read goes on
 	bool				ok;
 };
 
 /*
 ====================
-ImageCacheRead
+ImageCacheAlloc
 ====================
 */
-static void ImageCacheRead( void *data, int, int ) {
+static imageCacheLoad_t *ImageCacheAlloc( const idImage *image ) {
+	imageCacheLoad_t *load = new imageCacheLoad_t;
+	load->image = image;
+	load->request = 0;
+	load->key = ImageCacheKey( image->depth, image->allowDownSize, image->repeat );
+	load->streamSmall = R_ImageStreaming_Wanted( image ) && R_ImageStreaming_StartSmall();
+	load->file = NULL;
+	load->timestamp = FILE_NOT_FOUND_TIMESTAMP;
+	load->first = 0;
+	load->streamed = false;
+	load->buffer = NULL;
+	load->bufferBytes = 0;
+	load->knownBytes = 0;
+	load->ok = false;
+	return load;
+}
+
+/*
+====================
+ImageCacheRead
+
+	Fails if the image has no usable cache file (then file stays NULL) or if that is damaged
+====================
+*/
+static bool ImageCacheRead( idFile *, void *, void *data ) {
 	imageCacheLoad_t *load = (imageCacheLoad_t *)data;
-	load->ok = R_ImageCacheFile_ReadLevels( load->file, load->info, load->first, load->buffer );
+	if ( load->image->OpenCachedImage( *load ) ) {
+		load->ok = R_ImageCacheFile_ReadLevels( load->file, load->info, load->first, load->buffer );
+	}
+	return load->ok;
 }
 
 /*
@@ -1652,7 +1688,12 @@ ImageCacheFree
 ====================
 */
 static void ImageCacheFree( imageCacheLoad_t *load ) {
-	fileSystem->CloseFile( load->file );
+	if ( load->request ) {
+		StreamIO_Release( load->request );	// waits for a read in progress
+	}
+	if ( load->file ) {
+		fileSystem->CloseFile( load->file );
+	}
 	Mem_FreeTagged( load->buffer );
 	delete load;
 }
@@ -1661,22 +1702,22 @@ static void ImageCacheFree( imageCacheLoad_t *load ) {
 ====================
 idImage::OpenCachedImage
 
-	NULL when the image has no usable cache file
+	false when the image has no usable cache file
 ====================
 */
-imageCacheLoad_t *idImage::OpenCachedImage() {
+bool idImage::OpenCachedImage( imageCacheLoad_t &load ) const {
 	idStr name;
 	ImageCacheFileName( name );
 	idFile *f = R_ImageCacheFile_Open( name );
 	if ( !f ) {
-		return NULL;
+		return false;
 	}
 	const ID_TIME_T cacheTime = f->Timestamp();
 	ID_TIME_T sourceTime = FILE_NOT_FOUND_TIMESTAMP;
 	R_LoadImageProgram( imgName, NULL, NULL, NULL, &sourceTime, NULL );
 	const bool sourcePresent = sourceTime != FILE_NOT_FOUND_TIMESTAMP;
 
-	imageCacheFile_t info;
+	imageCacheFile_t &info = load.info;
 	// a source that changed after the cache file was written is encoded again
 	bool valid = !( sourcePresent && sourceTime > cacheTime ) && R_ImageCacheFile_ReadHeader( f, name, info );
 	if ( valid && info.madeByTool ) {
@@ -1686,40 +1727,36 @@ imageCacheLoad_t *idImage::OpenCachedImage() {
 		valid = ( info.depth == TD_BUMP ) == ( depth == TD_BUMP );
 	} else if ( valid && sourcePresent ) {
 		// without the source the cache file is all there is
-		valid = info.key == ImageCacheKey( depth, allowDownSize, repeat );
+		valid = info.key == load.key;
 	}
 	if ( !valid ) {
 		fileSystem->CloseFile( f );
-		return NULL;
+		return false;
 	}
 
-	imageCacheLoad_t *load = new imageCacheLoad_t;
-	load->file = f;
-	load->name = name;
-	load->timestamp = sourcePresent ? sourceTime : cacheTime;
-	load->info = info;
-	load->first = 0;
-	load->streamed = false;
-	load->ok = false;
+	load.file = f;
+	load.name = name;
+	load.timestamp = sourcePresent ? sourceTime : cacheTime;
 	// Code Modification - Image Cache Tool Files: tool files are full size; skip the levels above the downsize
 	// limit (the engine's own files were written at the downsized size, which their key covers)
 	if ( info.madeByTool ) {
 		int w = info.width, h = info.height;
 		GetDownsize( w, h );
-		while ( load->first + 1 < info.levels && ( Max( info.width >> load->first, 1 ) > w || Max( info.height >> load->first, 1 ) > h ) ) {
-			load->first++;
+		while ( load.first + 1 < info.levels && ( Max( info.width >> load.first, 1 ) > w || Max( info.height >> load.first, 1 ) > h ) ) {
+			load.first++;
 		}
 	}
 	// End of Code Modification - Image Cache Tool Files
 	// Code Modification - Texture Streaming: only the small levels now, ImageStreaming.cpp reads the rest when it is needed
-	if ( load->first == 0 && info.blockBytes != 64 && R_ImageStreaming_Wanted( this ) && R_ImageStreaming_StartSmall() ) {
-		load->first = R_ImageStreaming_FloorLevel( info.width, info.height, info.levels );
-		load->streamed = load->first > 0;
+	if ( load.first == 0 && info.blockBytes != 64 && load.streamSmall ) {
+		load.first = R_ImageStreaming_FloorLevel( info.width, info.height, info.levels );
+		load.streamed = load.first > 0;
 	}
 	// End of Code Modification - Texture Streaming
-	load->bufferBytes = R_ImageCacheFile_BufferBytes( info, load->first );
-	load->buffer = (byte *)Mem_AllocTagged( load->bufferBytes, MEMTAG_STREAMING, 16 );
-	return load;
+	load.bufferBytes = R_ImageCacheFile_BufferBytes( info, load.first );
+	load.buffer = (byte *)Mem_AllocTagged( load.bufferBytes, MEMTAG_STREAMING, 16 );
+	load.knownBytes = load.bufferBytes;
+	return true;
 }
 
 /*
@@ -1759,75 +1796,55 @@ void idImage::UploadCachedImage( const imageCacheLoad_t &load ) {
 ================
 R_ImageCache_Prefetch
 
-Reads the cache files of the next images on the job system. LoadCachedImage() then takes them instead of reading itself.
-Loading a level spent half of its time in these reads, one file after the other.
+The I/O threads find, read and unpack the cache files of the next images. LoadCachedImage() then takes them instead of
+doing that itself. Loading a level spent half of its time there, one file after the other.
 ================
 */
 idCVar image_prefetch( "image_prefetch", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL,
-	"read and unpack the cache files of several images at the same time while a level loads. 0 = one after the other" );
+	"read and unpack the cache files of several images at the same time while a level loads (fs_readThreads). 0 = one after the other" );
 
-typedef struct {
-	idJobList *					jobs;
-	idList<const idImage *>		images;
-	idList<imageCacheLoad_t *>	loads;		// NULL = has no usable file, or was taken
-} imagePrefetch_t;
-
-static imagePrefetch_t	prefetched[2];		// one batch is uploaded while the next one is read
-static int				prefetchNext;
-
-/*
-====================
-ImagePrefetchFinish
-
-	frees what nobody took and leaves the batch empty
-====================
-*/
-static void ImagePrefetchFinish( imagePrefetch_t &batch ) {
-	if ( batch.jobs ) {
-		batch.jobs->Wait();
-		jobSystem->FreeJobList( batch.jobs );
-		batch.jobs = NULL;
-	}
-	for ( int i = 0; i < batch.loads.Num(); i++ ) {
-		if ( batch.loads[i] ) {
-			ImageCacheFree( batch.loads[i] );
-		}
-	}
-	batch.loads.Clear();
-	batch.images.Clear();
-}
+static idList<imageCacheLoad_t *>	prefetched;		// in the order in which they are loaded
+static int							prefetchNext;	// index of the first image that hasn't been asked for
 
 /*
 ====================
 R_ImageCache_Prefetch
 ====================
 */
-int R_ImageCache_Prefetch( const idList<idImage *> &images, int from ) {
-	const int MAX_IMAGES = 64;
-	const int MAX_BYTES = 192 << 20;
-	imagePrefetch_t &batch = prefetched[prefetchNext];
-	prefetchNext ^= 1;
-	ImagePrefetchFinish( batch );
-	int bytes = 0, i = from;
-	if ( !image_prefetch.GetBool() || !jobSystem || !jobSystem->IsMultithreaded() || globalImages->image_usePrecompressedTextures.GetBool() ) {
-		return images.Num();
+void R_ImageCache_Prefetch( const idList<idImage *> &images, int from ) {
+	const int MAX_IMAGES = 96;
+	const int MAX_BYTES = 384 << 20;
+	if ( from == 0 ) {
+		R_ImageCache_EndPrefetch();
+		StreamIO_StopReadingAhead();	// from here on the images themselves are read
 	}
-	batch.jobs = jobSystem->AllocJobList( "image cache read" );
-	for ( ; i < images.Num() && batch.images.Num() < MAX_IMAGES && bytes < MAX_BYTES; i++ ) {
-		idImage *image = images[i];
-		if ( image->cubeFiles != CF_2D || image->isPartialImage || !ImageCacheWanted( image ) ) {
+	if ( !image_prefetch.GetBool() || !StreamIO_ReadsInParallel() || globalImages->image_usePrecompressedTextures.GetBool() ) {
+		return;
+	}
+	// the size of a file is only known once it is open; the others count as an average one
+	int bytes = 0, known = 0;
+	for ( int i = 0; i < prefetched.Num(); i++ ) {
+		const int size = prefetched[i]->knownBytes;
+		bytes += size;
+		known += size > 0;
+	}
+	const int average = Max( 1 << 20, known ? bytes / known : 4 << 20 );
+	bytes += average * ( prefetched.Num() - known );
+
+	for ( prefetchNext = Max( prefetchNext, from ); prefetchNext < images.Num() && prefetched.Num() < MAX_IMAGES && bytes < MAX_BYTES; prefetchNext++ ) {
+		const idImage *image = images[prefetchNext];
+		if ( image->cubeFiles != CF_2D || image->isPartialImage || image->texnum != idImage::TEXTURE_NOT_LOADED || !ImageCacheWanted( image ) ) {
 			continue;
 		}
-		imageCacheLoad_t *load = image->OpenCachedImage();
-		batch.images.Append( image );
-		batch.loads.Append( load );
-		if ( load ) {
-			batch.jobs->AddJob( ImageCacheRead, load );
-			bytes += load->bufferBytes;
+		imageCacheLoad_t *load = ImageCacheAlloc( image );
+		load->request = StreamIO_ReadWith( NULL, 0, NULL, 0, ImageCacheRead, load );
+		if ( !load->request ) {
+			ImageCacheFree( load );
+			return;		// no room for more requests, the next call goes on from here
 		}
+		prefetched.Append( load );
+		bytes += average;
 	}
-	batch.jobs->Submit();
-	return i;
 }
 
 /*
@@ -1836,8 +1853,28 @@ R_ImageCache_EndPrefetch
 ====================
 */
 void R_ImageCache_EndPrefetch( void ) {
-	ImagePrefetchFinish( prefetched[0] );
-	ImagePrefetchFinish( prefetched[1] );
+	for ( int i = 0; i < prefetched.Num(); i++ ) {
+		ImageCacheFree( prefetched[i] );
+	}
+	prefetched.Clear();
+	prefetchNext = 0;
+}
+
+/*
+====================
+R_ImageCache_ReadAhead
+
+	Until EndLevelLoad() asks for the images themselves, the drive has little to do
+====================
+*/
+void R_ImageCache_ReadAhead( const idImage *image ) {
+	if ( !StreamIO_ReadsInParallel() || !image_prefetch.GetBool() || image->texnum != idImage::TEXTURE_NOT_LOADED
+		|| image->cubeFiles != CF_2D || !ImageCacheWanted( image ) ) {
+		return;
+	}
+	idStr name;
+	image->ImageCacheFileName( name );
+	StreamIO_ReadAhead( name + ".ktx2", name + ".dds" );
 }
 
 /*
@@ -1847,24 +1884,19 @@ idImage::LoadCachedImage
 */
 bool idImage::LoadCachedImage() {
 	imageCacheLoad_t *load = NULL;
-	bool found = false;
-	for ( int b = 0; b < 2 && !found; b++ ) {
-		const int i = prefetched[b].images.FindIndex( this );
-		if ( i >= 0 ) {
-			found = true;
-			prefetched[b].jobs->Wait();
-			load = prefetched[b].loads[i];
-			prefetched[b].loads[i] = NULL;
-			prefetched[b].images[i] = NULL;
-		}
-	}
-	if ( !found ) {
-		load = OpenCachedImage();
-		if ( load ) {
-			ImageCacheRead( load, 0, 1 );
+	for ( int i = 0; i < prefetched.Num() && !load; i++ ) {
+		if ( prefetched[i]->image == this ) {
+			load = prefetched[i];
+			prefetched.RemoveIndex( i );
+			StreamIO_Wait( load->request );
 		}
 	}
 	if ( !load ) {
+		load = ImageCacheAlloc( this );
+		ImageCacheRead( NULL, NULL, load );
+	}
+	if ( !load->file ) {
+		ImageCacheFree( load );
 		return false;
 	}
 	const bool ok = load->ok;
