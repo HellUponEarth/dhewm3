@@ -8,6 +8,7 @@
 
 	Once per frame:			Automation_Frame
 	New message:			HandleMessage. The answer goes out through SendReply
+	Picture of an effect:	EffectPreview_Draw, for an engine that DarkRadiant started for that alone
 	Text of the console:	Automation_CapturePrint, called by idCommonLocal::VPrintf
 
 ===============================================================================
@@ -43,6 +44,7 @@
 #include "ui/UserInterface.h"
 
 #include "framework/Automation.h"
+#include "framework/EffectPreview.h"
 
 // CVAR_INIT: whoever connects can run console commands, so nothing but the command line may turn this on
 static idCVar com_automation( "com_automation", "0", CVAR_SYSTEM | CVAR_BOOL | CVAR_INIT, "let the level editor DarkRadiant on this computer control the game (command line only)" );
@@ -110,7 +112,7 @@ static void CloseClient( const char *reason ) {
 StartListening
 ====================
 */
-static bool StartListening( void ) {
+static bool StartListening( int port ) {
 #ifdef _WIN32
 	WSADATA data;
 	if ( WSAStartup( MAKEWORD( 1, 1 ), &data ) != 0 ) {
@@ -132,7 +134,7 @@ static bool StartListening( void ) {
 	sockaddr_in address;
 	memset( &address, 0, sizeof( address ) );
 	address.sin_family = AF_INET;
-	address.sin_port = htons( (unsigned short)com_automationPort.GetInteger() );
+	address.sin_port = htons( (unsigned short)port );
 	address.sin_addr.s_addr = htonl( INADDR_LOOPBACK );	// never reachable from other computers
 
 	if ( bind( listenSocket, (const sockaddr *)&address, sizeof( address ) ) == SOCKET_ERROR
@@ -143,6 +145,18 @@ static bool StartListening( void ) {
 		return false;
 	}
 	return true;
+}
+
+/*
+====================
+LargerSendBuffer
+
+	A picture has a megabyte. With the usual buffer of 64 KB it would leave over a dozen frames
+====================
+*/
+static void LargerSendBuffer( SOCKET s ) {
+	const int size = 8 * 1024 * 1024;
+	setsockopt( s, SOL_SOCKET, SO_SNDBUF, (const char *)&size, sizeof( size ) );
 }
 
 /*
@@ -175,15 +189,18 @@ static void RemoveFront( idList<char> &list, int size ) {
 SendReply
 ====================
 */
-static void SendReply( int seqno, const char *text ) {
-	idStr message = va( "response %d\n", seqno );
-	message += text;
+static void SendReply( int seqno, const char *text, int size = -1 ) {
+	const idStr header = va( "response %d\n", seqno );
+	if ( size < 0 ) {
+		size = idStr::Length( text );
+	}
 
-	const int length = message.Length();
+	const int length = header.Length() + size;
 	AppendBytes( output, "TDM[", 4 );
 	AppendBytes( output, &length, 4 );
 	AppendBytes( output, "]   ", 4 );
-	AppendBytes( output, message.c_str(), length );
+	AppendBytes( output, header.c_str(), header.Length() );
+	AppendBytes( output, text, size );
 	AppendBytes( output, "   (", 4 );
 	AppendBytes( output, &length, 4 );
 	AppendBytes( output, ")TDM", 4 );
@@ -305,7 +322,16 @@ static void HandleMessage( const idStr &message ) {
 
 	const idStr content = start < message.Length() ? message.Right( message.Length() - start ) : idStr();
 
-	if ( type.Icmp( "action" ) == 0 && name.Icmp( "conexec" ) == 0 ) {
+	if ( EffectPreview_Active() ) {
+		// nothing else: this engine has no game, and the port needs no console
+		if ( type.Icmp( "effect" ) == 0 ) {
+			static idList<char> picture;
+			EffectPreview_Draw( content, picture );
+			SendReply( seqno, picture.Ptr(), picture.Num() );
+		} else {
+			SendReply( seqno, "ERROR: this is the effect preview\n" );
+		}
+	} else if ( type.Icmp( "action" ) == 0 && name.Icmp( "conexec" ) == 0 ) {
 		RunConsoleCommands( seqno, content );
 	} else if ( type.Icmp( "query" ) == 0 && name.Icmp( "status" ) == 0 ) {
 		SendStatus( seqno );
@@ -392,17 +418,21 @@ Automation_Frame
 ====================
 */
 void Automation_Frame( void ) {
-	if ( !com_automation.GetBool() || startFailed ) {
+	if ( ( !com_automation.GetBool() && !EffectPreview_Active() ) || startFailed ) {
 		return;
 	}
+	const int port = EffectPreview_Active() ? EffectPreview_Port() : com_automationPort.GetInteger();
 
 	if ( listenSocket == INVALID_SOCKET ) {
-		if ( !StartListening() ) {
+		if ( !StartListening( port ) ) {
 			startFailed = true;
-			common->Warning( "DarkRadiant link: can't open port %d, is another game with com_automation running?", com_automationPort.GetInteger() );
+			common->Warning( "DarkRadiant link: can't open port %d, is another game with com_automation running?", port );
+			if ( EffectPreview_Active() ) {
+				cmdSystem->BufferCommandText( CMD_EXEC_NOW, "quit\n" );	// the editor tries another port
+			}
 			return;
 		}
-		common->Printf( "DarkRadiant link: waiting for the editor on local port %d\n", com_automationPort.GetInteger() );
+		common->Printf( "DarkRadiant link: waiting for the editor on local port %d\n", port );
 	}
 
 	if ( clientSocket == INVALID_SOCKET ) {
@@ -411,6 +441,9 @@ void Automation_Frame( void ) {
 			return;
 		}
 		SetNonBlocking( clientSocket );
+		if ( EffectPreview_Active() ) {
+			LargerSendBuffer( clientSocket );
+		}
 		common->Printf( "DarkRadiant link: connected\n" );
 	}
 
@@ -433,6 +466,15 @@ void Automation_Frame( void ) {
 	}
 
 	FlushOutput();
+}
+
+/*
+====================
+Automation_IsConnected
+====================
+*/
+bool Automation_IsConnected( void ) {
+	return clientSocket != INVALID_SOCKET;
 }
 
 /*

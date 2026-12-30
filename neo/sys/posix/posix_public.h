@@ -48,7 +48,7 @@ const char* Posix_GetSavePath();
 void		Posix_Exit( int ret );
 void		Posix_SetExitSpawn( const char *exeName ); // set the process to be spawned when we quit
 
-void		Posix_InitSignalHandlers( void ); // also opens/creates dhewm3.log
+void		Posix_InitSignalHandlers( bool effectPreview = false ); // also opens/creates dhewm3log.txt. Code Modification - Effect Preview: or its own log, it can run beside the game
 void		Posix_InitConsoleInput( void );
 void		Posix_Shutdown( void );
 

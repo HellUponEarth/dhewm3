@@ -27,8 +27,8 @@ Made by tools/api/api.py, see [README](README.md).
 - function `uintptr_t Sys_DLL_Load( const char *dllName )` DLL loading, the path should be a fully qualified OS path to the DLL file to be loaded
 - function `void *Sys_DLL_GetProcAddress( uintptr_t dllHandle, const char *procName )`
 - function `void Posix_Exit( int ret )`
-- function `void Posix_InitConsoleInput( void )`
-- function `void Posix_InitSignalHandlers( void )` also opens/creates dhewm3.log
+- function `void Posix_InitConsoleInput( void )` or its own log, because it can run beside the game
+- function `void Posix_InitSignalHandlers( bool effectPreview )` also opens/creates dhewm3log.txt
 - function `void Posix_SetExitSpawn( const char *exeName )` set the process to be spawned when we quit
 - function `void Posix_Shutdown( void )`
 - function `void Sys_DLL_Unload( uintptr_t dllHandle )`

@@ -53,6 +53,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 #include "sys/sys_imgui.h"
+#include "framework/EffectPreview.h" // Code Modification - Effect Preview
 
 // Code Modification - Vulkan Renderer: the window is created for the Vulkan renderer, without a GL
 // context (renderer/Vulkan/vk_public.h).
@@ -158,6 +159,12 @@ bool GLimp_Init(glimpParms_t parms) {
 
 	r_windowResizable.ClearModified();
 	flags |= SDL_WINDOW_ALLOW_HIGHDPI;
+
+	// Code Modification - Effect Preview: DarkRadiant shows its pictures, nobody needs the window
+	if ( EffectPreview_Active() ) {
+		flags = (My_SDL_WindowFlags)( ( flags | SDL_WINDOW_HIDDEN ) & ~SDL_WINDOW_ALLOW_HIGHDPI );
+	}
+	// End of Code Modification - Effect Preview
 
 	if ( r_windowResizable.GetBool() ) {
 		flags |= SDL_WINDOW_RESIZABLE;

@@ -787,7 +787,7 @@ static bool createPathRecursive(char* path)
 	return true;
 }
 
-void Posix_InitSignalHandlers( void )
+void Posix_InitSignalHandlers( bool effectPreview )	// Code Modification - Effect Preview
 {
 	Posix_InitTime(); // the base time for Sys_MillisecondsPrecise() should be set very early
 
@@ -821,7 +821,8 @@ void Posix_InitSignalHandlers( void )
 			return;
 		}
 		char logFileName[PATH_MAX] = {};
-		int fullLogLen = snprintf(logFileName, sizeof(logFileName), "%s/dhewm3log.txt", logPath);
+		int fullLogLen = snprintf(logFileName, sizeof(logFileName), "%s/%s", logPath,
+			effectPreview ? "effectpreview-log.txt" : "dhewm3log.txt");	// Code Modification - Effect Preview
 		// cast to size_t which is unsigned and would get really big if fullLogLen < 0 (=> error in snprintf())
 		if((size_t)fullLogLen >= sizeof(logFileName)) {
 			printf("WARNING: Couldn't create dhewm3log.txt at '%s' because its length would be '%d' which is > PATH_MAX (%zd) or < 0!\n",
@@ -829,7 +830,7 @@ void Posix_InitSignalHandlers( void )
 			return;
 		}
 		struct stat buf;
-		if(stat(logFileName, &buf) == 0) {
+		if(!effectPreview && stat(logFileName, &buf) == 0) {	// Code Modification - Effect Preview
 			OldLogs_Keep( logPath, "dhewm3log.txt" );	// Code Modification - Slow Frame Log
 			// logfile exists, rename to dhewm3log-old.txt
 			char oldLogFileName[PATH_MAX] = {};

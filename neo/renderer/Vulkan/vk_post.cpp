@@ -830,8 +830,11 @@ VK_Post_BloomLevel
 static void VK_Post_BloomLevel( int level, int *texW, int *texH, int *usedW, int *usedH ) {
 	*texW = Max( 1, ( ( vkr.width + 1 ) / 2 ) >> level );
 	*texH = Max( 1, ( ( vkr.height + 1 ) / 2 ) >> level );
-	*usedW = Min( Max( 1, vkpp.outRect[2] >> ( level + 1 ) ), *texW );
-	*usedH = Min( Max( 1, vkpp.outRect[3] >> ( level + 1 ) ), *texH );
+	// rounded up: of an odd width the last column would stay unwritten, and whatever is in there, NaN too,
+	// gets into the picture as soon as the filter touches it
+	const int up = ( 2 << level ) - 1;
+	*usedW = Min( Max( 1, ( vkpp.outRect[2] + up ) >> ( level + 1 ) ), *texW );
+	*usedH = Min( Max( 1, ( vkpp.outRect[3] + up ) >> ( level + 1 ) ), *texH );
 }
 
 /*

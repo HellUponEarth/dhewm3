@@ -28,17 +28,19 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/framework/Automation.cpp (ours)
 
 - typedef `typedef int SOCKET`
+- function `bool Automation_IsConnected( void )`
 - function `static bool ReadMessage( idStr &message )` Returns true if a complete message was taken from the input.
 - function `static bool SetNonBlocking( SOCKET s )`
 - function `static bool SocketWouldBlock( void )`
-- function `static bool StartListening( void )`
+- function `static bool StartListening( int port )`
 - function `static void AppendBytes( idList<char> &list, const void *data, int size )`
 - function `static void CloseClient( const char *reason )`
 - function `static void FlushOutput( void )`
 - function `static void HandleMessage( const idStr &message )` The text starts with lines like: seqno 5 / message "action" / action "conexec" / content:
+- function `static void LargerSendBuffer( SOCKET s )` A picture has a megabyte. With the usual buffer of 64 KB it would leave over a dozen frames
 - function `static void RemoveFront( idList<char> &list, int size )`
 - function `static void RunConsoleCommands( int seqno, const idStr &lines )` Runs the lines and replies with everything they printed.
-- function `static void SendReply( int seqno, const char *text )`
+- function `static void SendReply( int seqno, const char *text, int size )`
 - function `static void SendStatus( int seqno )`
 - function `void Automation_CapturePrint( const char *msg )`
 - function `void Automation_Frame( void )` call once per frame, outside of the game frame
@@ -2216,7 +2218,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idList<VidMode> vidModes`
 - variable `static BindingEntry *rebindOtherEntry` ditto
 - variable `static CVarOption[110] videoOptionsImmediately`
-- variable `static CVarOption[113] gameOptions`
+- variable `static CVarOption[114] gameOptions`
 - variable `static CVarOption[19] controlOptions`
 - variable `static ImU32 displayNameBGColor` background color for the first column of the binding table, that contains the name of the command
 - variable `static ImVec2 settingsMenuDefaultPos`
@@ -2362,6 +2364,61 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idEditField::cursor`
 - member `int idEditField::scroll`
 - member `int idEditField::widthInChars`
+
+## neo/framework/EffectPreview.cpp (ours)
+
+- typedef `typedef struct previewRequest_t previewRequest_t`
+- function `int EffectPreview_Port( void )` Draws one particle effect for DarkRadiant's particle editor, without a game and without a window. The editor starts the engine with "+set com_effectPreview &lt;port>", asks for one picture after the other through Automation.cpp and gets the pixels back. So the editor shows what the player will see, whatever changes in the renderer. 0 = this is an ordinary game
+- function `static bool ParseRequest( const char *text, previewRequest_t &r )` size &lt;width> &lt;height> time &lt;msec> origin &lt;x> &lt;y> &lt;z> forward &lt;x> &lt;y> &lt;z> up &lt;x> &lt;y> &lt;z> fov &lt;degrees> axis &lt;nine numbers> text { the particle's block, up to the end }
+- function `static bool SetEffect( const idStr &text )` Returns false when the text can't be understood
+- function `static void BuildRoom( const idBounds &bounds )` A box that is seen from inside only, so the camera can stand outside and look in
+- function `static void DrawFrame( const previewRequest_t &r, int time )`
+- function `static void DrawPicture( const previewRequest_t &r, int simulatedTo, idList<char> &reply )` Smoke is a simulation that only knows the way forward: after a jump in time the frames up to the wanted one are drawn too, but not sent
+- function `static void OpenWorld( void )`
+- function `static void PlaceEffect( const idMat3 &axis )` A new entity every time, because dynamic models keep the surfaces they made for one
+- function `static void RoomImage( idImage *image )` Large tiles with dark joints: without them nobody could tell how far away a wall is
+- function `static void SetDecl( declType_t type, const char *name, const char *text )` The decl is of no file, and is parsed when it is looked for the next time
+- function `void EffectPreview_Draw( const char *request, idList<char> &reply )` request: the lines described in EffectPreview.cpp. Fills reply with "picture &lt;width> &lt;height>\n" and the pixels, three bytes each, the bottom row first; or with a line that starts with ERROR
+- function `void EffectPreview_Frame( bool connected )` ends the engine when the editor is gone
+- function `void EffectPreview_SetCvars( void )` after the configs: no sound, a small window, no vsync
+- function `void EffectPreview_Shutdown( void )`
+- variable `static const char *EFFECT_NAME`
+- variable `static const char *ROOM_IMAGE`
+- variable `static const char *ROOM_MATERIAL`
+- variable `static struct preview`
+- member `bool wasConnected`
+- member `idBounds roomBounds`
+- member `idMat3 axis`
+- member `idRenderModel *room`
+- member `idRenderWorldLocal *world`
+- member `idStr text`
+- member `int lastConnected`
+- member `int time`
+- member `qhandle_t effectDef`
+- member `qhandle_t lightDef`
+- member `qhandle_t roomDef`
+- constant `static const int CATCH_UP` how much of the smoke's past is worth it after a jump in time
+- constant `static const int CATCH_UP_EDITED` shorter, because every step of a slider in the editor waits for it
+- constant `static const int CATCH_UP_STEP` msec
+- constant `static const int MAX_SIZE` pixels
+- constant `static const int START_TIME` msec. Some effects look at the time before their start, which must not be negative
+- constant `static const int WAIT_AFTER_EDITOR`
+- constant `static const int WAIT_FOR_EDITOR` msec
+- cvar `com_effectPreview "0"` draw particle effects for the level editor DarkRadiant, which connects to this local TCP port (command line only, 0 = off)
+- struct `struct previewRequest_t`
+- member `float previewRequest_t::fov` horizontal, degrees
+- member `idMat3 previewRequest_t::axis` of the effect
+- member `idStr previewRequest_t::text` the effect's block, with its braces
+- member `idVec3 previewRequest_t::forward`
+- member `idVec3 previewRequest_t::origin` of the view
+- member `idVec3 previewRequest_t::up`
+- member `int previewRequest_t::height`
+- member `int previewRequest_t::time` msec since the effect started
+- member `int previewRequest_t::width`
+
+## neo/framework/EffectPreview.h (ours)
+
+- function `bool EffectPreview_Active( void )`
 
 ## neo/framework/EngineCore.cpp (ours)
 

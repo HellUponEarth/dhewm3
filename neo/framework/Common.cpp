@@ -71,6 +71,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 #include "framework/Automation.h" // Code Modification - DarkRadiant Link
+#include "framework/EffectPreview.h" // Code Modification - Effect Preview
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "framework/Benchmark.h"	// Code Modification - Benchmark
 #include "framework/VoiceControl.h"	// Code Modification - Voice Controls
@@ -1318,6 +1319,11 @@ void idCommonLocal::WriteConfiguration( void ) {
 	if ( !com_fullyInitialized ) {
 		return;
 	}
+	// Code Modification - Effect Preview: its settings are not the player's
+	if ( EffectPreview_Active() ) {
+		return;
+	}
+	// End of Code Modification - Effect Preview
 
 	if ( !( cvarSystem->GetModifiedFlags() & CVAR_ARCHIVE ) ) {
 		return;
@@ -2363,6 +2369,16 @@ void idCommonLocal::Frame( void ) {
 
 		// Code Modification - DarkRadiant Link: here, because console commands of the player run at this point too
 		Automation_Frame();
+		// Code Modification - Effect Preview: the pictures were drawn right there, and there is no game to run
+		if ( EffectPreview_Active() ) {
+			EffectPreview_Frame( Automation_IsConnected() );
+			Com_UpdateFrameTime();
+			com_frameNumber++;
+			idLib::frameNumber = com_frameNumber;
+			Sys_Sleep( 1 );
+			return;
+		}
+		// End of Code Modification - Effect Preview
 		Benchmark_Frame();	// Code Modification - Benchmark
 		Voice_Frame();	// Code Modification - Voice Controls
 		SlowLog_Frame();	// Code Modification - Slow Frame Log
@@ -3094,6 +3110,7 @@ void idCommonLocal::Init( int argc, char **argv ) {
 				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "studio\n" );
 			} else
 			// End of Code Modification - Studio Editor
+			if ( !EffectPreview_Active() )	// Code Modification - Effect Preview
 			// if the user didn't give any commands, run default action
 			session->StartMenu( true );
 		}
@@ -3144,6 +3161,7 @@ void idCommonLocal::Shutdown( void ) {
 	idAsyncNetwork::client.Shutdown();
 
 	// save persistent console history
+	if ( !EffectPreview_Active() )	// Code Modification - Effect Preview: the player's history stays
 	console->SaveHistory();
 
 	// game specific shut down
@@ -3224,7 +3242,7 @@ void idCommonLocal::InitGame( void ) {
 	bool sysDetect = ( file == NULL );
 	if ( file ) {
 		fileSystem->CloseFile( file );
-	} else {
+	} else if ( !EffectPreview_Active() ) {	// Code Modification - Effect Preview: the game's own first start looks for it too
 		file = fileSystem->OpenFileWrite( CONFIG_SPEC, "fs_configpath" );
 		fileSystem->CloseFile( file );
 	}
@@ -3299,6 +3317,12 @@ void idCommonLocal::InitGame( void ) {
 
 	// re-override anything from the config files with command line args
 	StartupVariable( NULL, false );
+
+	// Code Modification - Effect Preview
+	if ( EffectPreview_Active() ) {
+		EffectPreview_SetCvars();
+	}
+	// End of Code Modification - Effect Preview
 
 	// if any archived cvars are modified after this, we will trigger a writing of the config file
 	cvarSystem->ClearModifiedFlags( CVAR_ARCHIVE );
@@ -3421,6 +3445,8 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 	// Code Modification - Studio Editor: free the editor's render world and models while the renderer is still up
 	Studio_Shutdown();
 	// End of Code Modification - Studio Editor
+
+	EffectPreview_Shutdown(); // Code Modification - Effect Preview: same reason
 
 	// shut down the session
 	session->Shutdown();

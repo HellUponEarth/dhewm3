@@ -834,6 +834,7 @@ set(src_framework
 	framework/DeclEffect.cpp # Code Modification - Quake 4 Effects
 	framework/DeclQ4Types.cpp # Code Modification - Quake 4 Support
 	framework/Automation.cpp # Code Modification - DarkRadiant Link
+	framework/EffectPreview.cpp # Code Modification - Effect Preview
 	framework/Benchmark.cpp # Code Modification - Benchmark
 	framework/FrameTimes.cpp # Code Modification - Slow Frame Log
 	# Code Modification - Studio Editor: the in-engine level editor
