@@ -630,6 +630,9 @@ PROPS = {
     'xbridge3a': dict(FIXED, path='models/seneca/xianroom/xbridge3a.lwo', twin='models/seneca/xianroom/xbridge3a2.lwo', swap='y', make=('bridge', 'leaf'), solid=('bridge', 'LEAF'), rules=1, busy=1, rusty=1.1, paint={'': (98, 104, 108)}, frame=(62, 66, 70), lamp=(168, 172, 172), look=dict(kept=.65)),
     'reactorlaser1': dict(FIXED, path='models/seneca/reactor/reactorlaser1.lwo', make=('bridge', 'laser'), solid=('bridge', 'LASER'), rules=1, busy=1, rusty=1.8, paint={'': (62, 63, 56)}, frame=(50, 47, 43), look=dict(kept=.55, accent=(104, 100, 84))),
     'delta_brokenbridge': dict(FIXED, path='models/mapobjects/delta3/brokenbridge/brokenbridge.lwo', make=('wreck', 'bridge'), solid=('wreck', 'BRIDGE'), quads=('wreck', 'sparks'), rules=1, busy=1, rusty=1.9, paint={'': (58, 66, 66)}, frame=(56, 57, 55), lamp=(120, 44, 14), glow=(.42, .10, .015), look=dict(kept=.45, accent=(150, 92, 16))),
+    'enpro_silo_a': dict(FIXED, path='models/mapobjects/enpro/enprocylinder_a.lwo', make=('silo', 'top'), solid=('silo', 'TOP'), mirror='round', rules=1, busy=1, rusty=.8, paint={'': (158, 160, 153)}, frame=(82, 84, 82), look=dict(kept=.7, accent=(150, 100, 30))),
+    'enpro_silo_b': dict(FIXED, path='models/mapobjects/enpro/enprocylinder_b.lwo', make=('silo', 'middle'), solid=('silo', 'MIDDLE'), mirror='round', rules=1, busy=1, rusty=.8, paint={'': (158, 160, 153)}, frame=(82, 84, 82), look=dict(kept=.7, accent=(150, 100, 30))),
+    'enpro_silo_c': dict(FIXED, path='models/mapobjects/enpro/enprocylinder_c.lwo', make=('silo', 'bottom'), solid=('silo', 'BOTTOM'), mirror='round', rules=1, busy=1, rusty=.8, paint={'': (158, 160, 153)}, frame=(82, 84, 82), lamp=(196, 160, 80), look=dict(kept=.7, accent=(150, 100, 30))),
     'sab_gear': dict(FIXED, path='models/mapobjects/cpu/d3r_sab_gear.lwo', make=('dome', 'gear'), solid=('dome', 'GEAR'), rules=1, busy=1, rusty=1.2, paint={'': (62, 66, 66)}, frame=(44, 48, 52), look=dict(kept=.7, accent=(140, 70, 24))),
     'sab_dome': dict(FIXED, path='models/mapobjects/cpu/d3r_sab_dome.lwo', joined=[('models/mapobjects/cpu/sab_room.lwo', 'sab_gear', None)], make=('dome', 'plates'), solid=('dome', 'DOME'), mirror='turned', rules=1, busy=1, rusty=1.2, paint={'': (62, 66, 66)}, frame=(44, 48, 52), look=dict(kept=.7, accent=(140, 70, 24))),
     'hangar_marquee': dict(FIXED, path='models/mapobjects/hangar/marquee.lwo', make=('rigs', 'work_light'), solid=('rigs', 'WORK_LIGHT'), rules=1, busy=1, rusty=1.3, paint={'': (74, 74, 70)}, frame=(70, 68, 62), quads=('rigs', 'work_light_glass'), look=dict(kept=.6, accent=(90, 14, 10))),
@@ -708,16 +711,20 @@ def solids(p):
     """collision shapes, or (module, name of the list) for long ones"""
     q = p['solid']; return getattr(importlib.import_module(q[0]), q[1]) if isinstance(q[0], str) and len(q) == 2 else q
 
+# further copies of the modelled part, as 2 x 2 matrices for x and y: mirror image, back like the front, four mirrored corners, four quarters of a turn.
+# Only the turned ones keep lettering readable.
+COPIES = {None: [], True: [(-1, 0, 0, 1)], 'turned': [(-1, 0, 0, -1)], 'quarter': [(-1, 0, 0, 1), (1, 0, 0, -1), (-1, 0, 0, -1)], 'round': [(0, -1, 1, 0), (-1, 0, 0, -1), (0, 1, -1, 0)]}
+
 def bake(name, scale):
     from kit import bpy, calm, reset, cull_hidden, unwrap, finish_normals, tris, link, Matrix, MATS
     import ase, lwo
     p = PROPS[name]; res = p['size']//scale; mod, fn, *arg = p['make']; mirror = p.get('mirror'); reset(); o = getattr(importlib.import_module(mod), fn)(*arg)
     if p.get('calm'): calm(o, *p['calm'])
-    dead = 0 if p.get('closed') else cull_hidden(o) if mirror else cull_hidden(o, mirrored=False); unwrap(o, res, max(3, res//512), p.get('cuts', ())); finish_normals(o); S = bpy.context.scene; S.render.engine = 'CYCLES'; S.cycles.use_denoising = False
-    print('INFO', name, tris(o)*(4 if mirror == 'quarter' else 2 if mirror else 1), 'triangles, hidden ones removed', dead, flush=True); me = o.data; objs = [o]; os.makedirs('maps', exist_ok=True)
-    for x, y in ([(-1, -1)] if mirror == 'turned' else [(-1, 1)] if mirror else [])+([(1, -1), (-1, -1)] if mirror == 'quarter' else []):
-        m = link(bpy.data.objects.new('twin', me.copy())); m.data.transform(Matrix.Diagonal((x, y, 1, 1))); objs.append(m)
-        if x*y < 0: m.data.flip_normals()
+    dead = 0 if p.get('closed') else cull_hidden(o) if mirror and mirror != 'round' else cull_hidden(o, mirrored=False); unwrap(o, res, max(3, res//512), p.get('cuts', ())); finish_normals(o); S = bpy.context.scene; S.render.engine = 'CYCLES'; S.cycles.use_denoising = False
+    print('INFO', name, tris(o)*(1+len(COPIES[mirror])), 'triangles, hidden ones removed', dead, flush=True); me = o.data; objs = [o]; os.makedirs('maps', exist_ok=True)
+    for a, b, c, d in COPIES[mirror]:
+        m = link(bpy.data.objects.new('twin', me.copy())); m.data.transform(Matrix(((a, b, 0, 0), (c, d, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)))); objs.append(m)
+        if a*d-b*c < 0: m.data.flip_normals()
     for x in S.objects: x.hide_render = x not in objs; x.select_set(x is o)
     bpy.context.view_layer.objects.active = o; img = bpy.data.images.new('b', res, res, float_buffer=True, is_data=True)
     def run(kind, samples, dist=None, inside=False):
@@ -737,9 +744,11 @@ def bake(name, scale):
     K = np.concatenate([co.reshape(-1, 3)[vi], uv.reshape(-1, 2), no.reshape(-1, 3)], 1); _, first, inv = np.unique(np.round(K*np.array([2000]*3+[16384]*2+[200]*3)).astype('i8'), axis=0, return_index=True, return_inverse=True); K = K[first]; T = inv.ravel()[t]
     T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
     np.savez_compressed('maps/%s_mesh.npz' % name, K=K, T=T)
-    if mirror == 'turned': M = K.copy(); M[:, [0, 1, 5, 6]] *= -1; T = np.concatenate([T, T+len(K)]); K = np.concatenate([K, M])   # the back is the front turned round, so lettering reads right on both sides
-    elif mirror: M = K.copy(); M[:, [0, 5]] *= -1; T = np.concatenate([T, T[:, ::-1]+len(K)]); K = np.concatenate([K, M])
-    if mirror == 'quarter': M = K.copy(); M[:, [1, 6]] *= -1; T = np.concatenate([T, T[:, ::-1]+len(K)]); K = np.concatenate([K, M])
+    one, tri = K, T
+    for a, b, c, d in COPIES[mirror]:
+        M = one.copy()
+        for i in (0, 5): M[:, i], M[:, i+1] = one[:, i]*a+one[:, i+1]*b, one[:, i]*c+one[:, i+1]*d
+        T = np.concatenate([T, (tri if a*d-b*c > 0 else tri[:, ::-1])+len(K)]); K = np.concatenate([K, M])
     P, N = K[:, :3], K[:, 5:]
     if p.get('turn'): t = p['turn']; P, N = (np.stack([v[:, 1]*t, v[:, 0]*-t, v[:, 2]], 1) for v in (P, N))   # modelled facing +x, the game's doors face -y; -1 = the other way round
     out = [('d3r_models/city/'+name, P, N, K[:, 3:5], T)]

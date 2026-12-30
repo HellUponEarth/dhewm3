@@ -23,7 +23,7 @@ def model(name):
     p = build.PROPS[name]; mod, fn, *arg = p['make']; reset(); o = getattr(importlib.import_module(mod), fn)(*arg); mirror = p.get('mirror'); c = p.get('calm') or TRY
     if c: calm(o, *c)
     objs = [o]
-    for x, y in ([(-1, -1)] if mirror == 'turned' else [(-1, 1)] if mirror else [])+([(1, -1), (-1, -1)] if mirror == 'quarter' else []): m = link(bpy.data.objects.new('twin', o.data.copy())); m.data.transform(Matrix.Diagonal((x, y, 1, 1))); objs.append(m)
+    for a, b, c, d in build.COPIES[mirror]: m = link(bpy.data.objects.new('twin', o.data.copy())); m.data.transform(Matrix(((a, b, 0, 0), (c, d, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)))); objs.append(m)
     V, F, n = [], [], 0
     for o in objs: V += [v.co.copy() for v in o.data.vertices]; F += [[i+n for i in f.vertices] for f in o.data.polygons]; n = len(V)
     return V, F
