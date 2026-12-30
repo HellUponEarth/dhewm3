@@ -912,6 +912,10 @@ bool idPhysics_RigidBody::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	}
 
 	// Code Modification - Jolt Physics: Jolt moved the body this frame
+	if ( joltBody && gameJolt.IsHeld() ) {
+		// a cinematic holds the world, but this one is part of it
+		JoltDestroyBody();
+	}
 	if ( joltBody ) {
 		return JoltEvaluate( timeStep );
 	}
@@ -1623,6 +1627,11 @@ idPhysics_RigidBody::JoltEnsureBody
 ================
 */
 bool idPhysics_RigidBody::JoltEnsureBody( void ) {
+	// Nothing may push these, like a floor grate that waits for its trigger to fall: solid ground until then
+	if ( noImpact && current.atRest >= 0 && !dropToFloor ) {
+		JoltDestroyBody();
+		return false;
+	}
 	if ( joltBody ) {
 		// Not in DisableClip: idEntity::RunPhysics turns the clip model off and on around every Evaluate, and a
 		// body that is gone by then would leave the game's own solver at work.
@@ -1808,10 +1817,18 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 	idMat3 oldAxis = current.i.orientation;
 	current.i.position.Set( st.origin[0], st.origin[1], st.origin[2] );
 	current.i.orientation = idMat3( st.axis[0], st.axis[1], st.axis[2], st.axis[3], st.axis[4], st.axis[5], st.axis[6], st.axis[7], st.axis[8] );
-	current.localOrigin = current.i.position;
-	current.localAxis = current.i.orientation;
 	idVec3 linear( st.linearVelocity[0], st.linearVelocity[1], st.linearVelocity[2] );
 	idVec3 angular( st.angularVelocity[0], st.angularVelocity[1], st.angularVelocity[2] );
+	if ( idJoltWorld::GoesThroughWall( self, clipModel, oldOrigin, oldAxis, current.i.position, current.i.orientation ) ) {
+		current.i.position = oldOrigin;
+		current.i.orientation = oldAxis;
+		linear.Zero();
+		angular.Zero();
+		JoltPushTransform();
+		ps->SetBodyVelocity( joltBody, vec3_origin.ToFloatPtr(), vec3_origin.ToFloatPtr() );
+	}
+	current.localOrigin = current.i.position;
+	current.localAxis = current.i.orientation;
 	current.i.linearMomentum = linear * mass;
 	// the inverse of GetAngularVelocity, so it returns Jolt's angular velocity
 	current.i.angularMomentum = ( current.i.orientation.Transpose() * inertiaTensor * current.i.orientation ) * angular;

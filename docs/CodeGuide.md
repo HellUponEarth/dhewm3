@@ -63,7 +63,7 @@ weapon does is text you can edit without building anything.
 | Triggers and what they set off | `game/Trigger.cpp`, `game/Target.cpp` |
 | Crates, barrels | `game/Moveable.cpp` |
 | Lights, small entities | `game/Light.cpp`, `game/Misc.cpp` |
-| Physics of ragdolls, boxes | `game/physics/Physics_AF.cpp`, `game/physics/Physics_RigidBody.cpp`; with `g_physicsJolt 1`: `game_shared/physics/JoltRagdoll.cpp`, `game_shared/physics/JoltWorld.cpp`, and the engine's side in `framework/JoltPhysics.cpp` |
+| Physics of ragdolls, boxes | `game/physics/Physics_AF.cpp`, `game/physics/Physics_RigidBody.cpp`; with `g_physicsJolt 1` (default): `game_shared/physics/JoltRagdoll.cpp`, `game_shared/physics/JoltWorld.cpp`, and the engine's side in `framework/JoltPhysics.cpp` |
 | Script language | `game/script/Script_Compiler.cpp`, `game/script/Script_Interpreter.cpp`; the calls: `game/script/Script_Thread.cpp` |
 | Cheats and test commands | `game/gamesys/SysCmds.cpp` |
 | Multiplayer | `game/MultiplayerGame.cpp`, `game/Game_network.cpp` |
