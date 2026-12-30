@@ -63,7 +63,7 @@ typedef enum {
 	COOP_CALL_HIDE_TIP,
 	COOP_CALL_INFLUENCE_LEVEL,	// the visions of hell
 	COOP_CALL_INFLUENCE_VIEW,
-	COOP_CALL_OPEN_PDA,
+	COOP_CALL_SET_PDA,
 	COOP_NUM_CALLS
 } coopCall_t;
 

@@ -5644,9 +5644,7 @@ void idPlayer::TogglePDA( void ) {
 		// Code Modification - Co-op: the screen is on the computer of the player, here it only counts that they stand still
 		if ( coop.IsServer() && inventory.pdas.Num() ) {
 			objectiveSystemOpen = !objectiveSystemOpen;
-			if ( objectiveSystemOpen ) {
-				coop.Share( this, COOP_CALL_OPEN_PDA );
-			}
+			coop.Share( this, COOP_CALL_SET_PDA, objectiveSystemOpen ? "1" : "0" );
 		}
 		// End of Code Modification - Co-op
 		return;

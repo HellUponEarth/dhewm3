@@ -2007,7 +2007,7 @@ idCoop::Share
 ====================
 */
 bool idCoop::Share( idPlayer *player, coopCall_t call, const char *text, const char *text2, const char *text3, const idDict *dict ) {
-	if ( !gameLocal.isCoop || ( applying && call != COOP_CALL_OPEN_PDA ) ) {
+	if ( !gameLocal.isCoop || ( applying && call != COOP_CALL_SET_PDA ) ) {
 		return false;
 	}
 	if ( gameLocal.isClient ) {
@@ -2026,7 +2026,7 @@ bool idCoop::Share( idPlayer *player, coopCall_t call, const char *text, const c
 	}
 	for ( int i = 0; i < gameLocal.numClients; i++ ) {
 		idPlayer *other = GetPlayer( i );
-		if ( !other || ( call == COOP_CALL_OPEN_PDA && other != player ) ) {
+		if ( !other || ( call == COOP_CALL_SET_PDA && other != player ) ) {
 			continue;
 		}
 		ShareWith( other, call, copy, dict ? &inv : NULL );
@@ -2103,8 +2103,8 @@ void idCoop::ApplyCall( idPlayer *player, int call, const char *text, const char
 			player->SetInfluenceView( text, text2, ent ? FiniteFloat( radius ) : 0.0f, ent );
 			break;
 		}
-		case COOP_CALL_OPEN_PDA:
-			if ( !player->objectiveSystemOpen ) {
+		case COOP_CALL_SET_PDA:
+			if ( player->objectiveSystemOpen != ( text[ 0 ] == '1' ) ) {	// pain closes it, too
 				player->TogglePDA();
 			}
 			break;
