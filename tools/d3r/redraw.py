@@ -263,7 +263,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", required=True, help="the Doom 3 folder (the one with base in it)")
     ap.add_argument("--out", help="the file to write (default: <game>/D3R/zz_d3r_redraw.pk4)")
-    ap.add_argument("--look", help="also save every new picture as .png in this folder")
+    ap.add_argument("--look", help="also save every new picture as .png in this folder, named as in the game")
     ap.add_argument("--add", help="a folder with more finished pictures (.tga) for the pack, named as in the game")
     ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="pictures drawn at once, 1.5 GB of memory each")
     a = ap.parse_args()
@@ -293,8 +293,9 @@ def main():
             for d, _, names in os.walk(src):
                 for n in names:
                     if n.endswith(".tga"):
-                        os.makedirs(a.look, exist_ok=True)
-                        Image.open(os.path.join(d, n)).save(os.path.join(a.look, n[:-4] + ".png"), compress_level=1)
+                        to = os.path.join(a.look, os.path.relpath(d, src))
+                        os.makedirs(to, exist_ok=True)
+                        Image.open(os.path.join(d, n)).save(os.path.join(to, n[:-4] + ".png"), compress_level=1)
         loose = d3cache.build_cache(fs, src, cache, a.jobs)
         relief = d3r.relief_normals(src, os.path.join(work, "relief"), loose, a.jobs)
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
