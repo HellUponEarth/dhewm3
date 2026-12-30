@@ -66,7 +66,11 @@ static idCVar g_coopDebug( "g_coopDebug", "0", CVAR_GAME | CVAR_BOOL, "co-op: pr
 idCoop coop;
 
 static const char *	COOP_PROGRESS_FILE		= "savegames/coop.progress";
+#ifdef _D3XP
+static const char *	COOP_FIRST_MAP			= "game/erebus1";
+#else
 static const char *	COOP_FIRST_MAP			= "game/mars_city1";
+#endif
 static const int	COOP_PROGRESS_VERSION	= 1;
 
 static const int	SNAPSHOT_FULL			= 12000;	// MAX_MESSAGE_SIZE is 16384, the reliable messages and the pvs need room too
@@ -1468,6 +1472,10 @@ void idCoop::ClientBegin( int clientNum ) {
 	networkSystem->ServerSendReliableMessage( clientNum, msg );
 
 	SendInventory( clientNum );
+	// a level can give the first PDA while the player spawns, which opens it. Their computer never heard of that.
+	if ( GetPlayer( clientNum ) ) {
+		GetPlayer( clientNum )->objectiveSystemOpen = false;
+	}
 	// objectives are not in the inventory that comes from the last level
 	const idPlayer *joined = GetPlayer( clientNum );
 	for ( int i = 0; joined && !joined->inventory.objectiveNames.Num() && i < gameLocal.numClients; i++ ) {
@@ -1916,28 +1924,29 @@ idCoop::ShareWith
 ====================
 */
 void idCoop::ShareWith( idPlayer *other, coopCall_t call, const idStr copy[ 3 ], idDict *inv ) {
+	// the record goes first: what happens here can lead to another one, a first PDA opens
+	if ( IsRemote( other ) ) {
+		idBitMsg msg;
+		coopRecord_t *record = NewRecord( COOP_RECORD_CALL, msg, "", other->entityNumber );
+		msg.WriteByte( call );
+		msg.WriteString( copy[ 0 ], MAX_STRING );
+		msg.WriteString( copy[ 1 ], call == COOP_CALL_REMOVE_ITEM ? MAX_STRING : 400 );
+		msg.WriteString( copy[ 2 ], 128 );
+		int size = 0;
+		for ( int j = 0; inv && j < inv->GetNumKeyVals(); j++ ) {
+			size += inv->GetKeyVal( j )->GetKey().Length() + inv->GetKeyVal( j )->GetValue().Length() + 2;
+		}
+		const bool fits = inv && msg.GetSize() + size + 16 < ( int )sizeof( record->data );
+		msg.WriteBits( fits, 1 );
+		if ( fits ) {
+			msg.WriteDeltaDict( *inv, NULL );
+		}
+		EndRecord( record, msg );
+	}
+	const bool wasApplying = applying;
 	applying = true;
 	ApplyCall( other, call, copy[ 0 ], copy[ 1 ], copy[ 2 ], inv );
-	applying = false;
-	if ( !IsRemote( other ) ) {
-		return;
-	}
-	idBitMsg msg;
-	coopRecord_t *record = NewRecord( COOP_RECORD_CALL, msg, "", other->entityNumber );
-	msg.WriteByte( call );
-	msg.WriteString( copy[ 0 ], MAX_STRING );
-	msg.WriteString( copy[ 1 ], call == COOP_CALL_REMOVE_ITEM ? MAX_STRING : 400 );
-	msg.WriteString( copy[ 2 ], 128 );
-	int size = 0;
-	for ( int j = 0; inv && j < inv->GetNumKeyVals(); j++ ) {
-		size += inv->GetKeyVal( j )->GetKey().Length() + inv->GetKeyVal( j )->GetValue().Length() + 2;
-	}
-	const bool fits = inv && msg.GetSize() + size + 16 < ( int )sizeof( record->data );
-	msg.WriteBits( fits, 1 );
-	if ( fits ) {
-		msg.WriteDeltaDict( *inv, NULL );
-	}
-	EndRecord( record, msg );
+	applying = wasApplying;
 }
 
 /*
@@ -1949,7 +1958,7 @@ idCoop::Share
 ====================
 */
 bool idCoop::Share( idPlayer *player, coopCall_t call, const char *text, const char *text2, const char *text3, const idDict *dict ) {
-	if ( !gameLocal.isCoop || applying ) {
+	if ( !gameLocal.isCoop || ( applying && call != COOP_CALL_OPEN_PDA ) ) {
 		return false;
 	}
 	if ( gameLocal.isClient ) {
@@ -2474,7 +2483,9 @@ void idCoop::Host_f( const idCmdArgs &args ) {
 	}
 	coop.saved.Clear();
 	memset( coop.hasCarried, 0, sizeof( coop.hasCarried ) );
-	if ( args.Argc() > 1 ) {
+	if ( args.Argc() > 1 && idStr::Icmp( args.Argv( 1 ), "new" ) == 0 ) {
+		map = COOP_FIRST_MAP;
+	} else if ( args.Argc() > 1 ) {
 		map = args.Argv( 1 );
 	} else if ( !coop.LoadProgress( map ) ) {
 		map = COOP_FIRST_MAP;

@@ -2709,7 +2709,7 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "serverNextMap",			idGameLocal::NextMap_f,		CMD_FL_GAME,				"change to the next map" );
 
 	// Code Modification - Co-op
-	cmdSystem->AddCommand( "coop",					idCoop::Host_f,				CMD_FL_GAME,				"host the campaign for several players: coop [map]. Without a map it goes on where the last co-op game reached a level" );
+	cmdSystem->AddCommand( "coop",					idCoop::Host_f,				CMD_FL_GAME,				"host the campaign for several players: coop [map|new]. new = from the first level, nothing = where the last co-op game reached a level" );
 	cmdSystem->AddCommand( "coopRegroup",			idCoop::Regroup_f,			CMD_FL_GAME,				"co-op: go to the nearest other player" );
 	cmdSystem->AddCommand( "coopDump",				idCoop::Dump_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"co-op: write all entities to a file, to compare server and client" );
 	// End of Code Modification - Co-op

@@ -3571,7 +3571,8 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
 
 	// This is kind of a hack, but it works nicely
 	// We don't want to display the 'you got a new pda' message during a map load
-	if ( gameLocal.GetFrameNum() > 10 ) {
+	// Code Modification - Co-op: levels give the marine their own PDA again, and a server is never that early in a map
+	if ( gameLocal.GetFrameNum() > 10 && ( newPDA || !gameLocal.isCoop ) ) {
 		if ( pda && hud ) {
 			idStr pdaName = pda->GetPdaName();
 			pdaName.RemoveColors();
@@ -3586,7 +3587,7 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
 			if ( !coop.IsRemote( this ) ) {	// Code Modification - Co-op
 				GetPDA()->RemoveAddedEmailsAndVideos();
 			}
-			if ( !objectiveSystemOpen ) {
+			if ( !objectiveSystemOpen && !coop.IsClient() ) {	// Code Modification - Co-op: the server opens it, once
 				TogglePDA();
 			}
 			if ( objectiveSystem ) {	// Code Modification - Co-op
