@@ -2605,6 +2605,15 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_crawlSpeed", "Crawling Speed", OT_FLOAT, 5.0f, 200.0f ),
 	CVarOption( "g_procAnimStagger", "Hits Push Monsters Off Balance (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
 	CVarOption( "g_strideWarp", "Steps Match the Speed (no sliding feet)", OT_BOOL ),
+	// Code Modification - Game Steps
+	CVarOption( "g_gameHz", []( idCVar &cvar ) {
+			int fast = cvar.GetInteger() >= 120;
+			if ( ImGui::Combo( "Steps of the Game a Second (from the next level load)", &fast, "60 (original, less processor time)\0" "120\0" ) ) {
+				cvar.SetInteger( fast ? 120 : 60 );
+			}
+			AddCVarOptionTooltips( cvar );
+		} ),
+	// End of Code Modification - Game Steps
 	CVarOption( "g_physicsJolt", "Jolt Physics for Loose Objects (from the next level load)", OT_BOOL ),
 	CVarOption( "g_physicsJoltRagdolls", "Jolt Physics for Falling Bodies Too", OT_BOOL ),
 	CVarOption( "g_ragdollTension", "Muscle Tension of the Dying (0 = limp at once)", OT_FLOAT, 0.0f, 3.0f ),

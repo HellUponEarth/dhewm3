@@ -33,7 +33,7 @@ The engine is one program, the game is a library it loads. They only see each ot
 idCommonLocal::Frame                    framework/Common.cpp
     Sys_GenerateEvents                  sys/events.cpp              mouse and keyboard
     idSessionLocal::Frame               framework/Session.cpp       how many tics are due
-        idGameLocal::RunFrame           game/Game_local.cpp         one tic of the world, 60 a second
+        idGameLocal::RunFrame           game/Game_local.cpp         one step of the world, 120 a second (g_gameHz)
             idPlayer::Think             game/Player.cpp
             idAI::Think                 game/ai/AI.cpp
     idSessionLocal::UpdateScreen        framework/Session.cpp
@@ -56,6 +56,7 @@ weapon does is text you can edit without building anything.
 | Monsters | `game/ai/AI.cpp`; finding a way: `game/ai/AI_pathing.cpp`; what scripts can call: `game/ai/AI_events.cpp` |
 | Loading what the scripts of a level spawn | `game_shared/PrecacheSpawns.cpp` |
 | How often monsters think | `game_shared/ecs/AISystems.cpp` |
+| Steps of the game a second, and how code that runs in every step has to handle time | `game_shared/GameSteps.cpp` |
 | Damage by body part, pain, ragdolls | `game/Actor.cpp`, `game/AFEntity.cpp` |
 | Doors, lifts, trains | `game/Mover.cpp` |
 | Pickups | `game/Item.cpp` |

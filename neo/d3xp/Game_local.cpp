@@ -2610,6 +2610,13 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 			msec = msec_fast;
 			msecPrecise = stepMsec;
 		}
+		// Code Modification - Game Steps: whole milliseconds of a 60 Hz tic, rounding every step would slow the world down more
+		else {
+			const int stepsPerTic = gameHz / USERCMD_HZ;
+			const int ticMsec = (int)( slowmoMsec / ticScale );
+			msec = newTic60 ? ticMsec - ( stepsPerTic - 1 ) * ( ticMsec / stepsPerTic ) : ticMsec / stepsPerTic;
+		}
+		// End of Code Modification - Game Steps
 
 		time += msec;
 		realClientTime = time;
