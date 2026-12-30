@@ -727,7 +727,9 @@ bool idCoop::SendsEntity( int clientNum, const idEntity *ent, bool known, int sn
 	if ( !gameLocal.isCoop || HasOwnState( ent ) ) {
 		return true;
 	}
-	if ( snapshotSize > SNAPSHOT_FULL ) {
+	// both go in one message: a snapshot has to leave room for the records on their way, or neither arrives
+	const int full = SNAPSHOT_FULL - idMath::ClampInt( 0, SNAPSHOT_FULL / 2, bytesSent[ clientNum ] - bytesAcked[ clientNum ] );
+	if ( snapshotSize > full ) {
 		return false;
 	}
 	if ( known ) {
@@ -738,7 +740,7 @@ bool idCoop::SendsEntity( int clientNum, const idEntity *ent, bool known, int sn
 		return false;		// it can't be spawned there without them
 	}
 	if ( ent->IsType( idActor::Type ) || ent->IsType( idProjectile::Type ) || ent->IsType( idMover_Binary::Type ) ) {
-		return snapshotSize < SNAPSHOT_FULL / 2;
+		return snapshotSize < full / 2;
 	}
 	snapshotIndex++;
 	if ( snapshotIndex <= firstInSnapshot[ clientNum ] || newInSnapshot >= SNAPSHOT_NEW_ENTITIES ) {
