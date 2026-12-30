@@ -53,6 +53,10 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     k = rusty if rusty is not None else 1 if leaf else .55; rust = np.clip(rust*k, 0, 1)
     grime = np.clip(crev*.75+(1-ss(.25, .9, ao))*.45+ss(.5, .8, streak)*.35+low*.25*ss(.4, .6, mid_n), 0, 1)*(.55+.45*mid_n*2*.8)
     grime = np.clip(grime*(1 if rusty is None else .75+.35*rusty), 0, .92)
+    quiet = bool((look or {}).get('calm'))   # open plates stay whole: wear, rust and dirt gather at edges, in corners, under runs and near the floor
+    if quiet:
+        near = np.clip(1.1*crev+.9*ss(.92, .55, ao)+.55*convex+.6*low+.55*ss(.60, .74, streak)*ss(.52, .66, blot), 0, 1); rust = rust*near; grime = grime*(.30+.70*near); scr = scr*(.25+.5*near)
+        chip = chip*np.maximum(ss(.12, .45, convex), .8*ss(.74, .80, blot)*ss(.6, .7, fine)); halo = halo*ss(.05, .4, convex)
     if 'plain' in look: rust = rust*np.min([ss(0, look['plain'], np.abs(c)) for c in (x, y)], axis=0)   # mirrored parts: no rust along the mirror planes, it would show as an ink-blot pattern
     if plastic: chip, halo, rust = chip*0, halo*0, rust*0; scr = scr*.3; grime = grime*.8   # nothing to rust, and no metal under the paint
     F = np.zeros((len(idx), 3), 'f4')
@@ -61,7 +65,8 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     def put(n, c, r, m): k = is_[n]; base[k] = c; rough[k] = r; metal[k] = m
     put('frame', lin(*(frame if not isinstance(frame, dict) else frame[variants[0]])), .40, .8); put('dark', lin(80, 82, 86), .44, .65); put('steel', lin(168, 168, 166), .34, 1); put('rubber', lin(*look.get('rubber', (27, 27, 28))), .72, 0)
     put('lamp', lin(*lamp), .35, 0); put('accent', lin(150, 40, 16), .42, 0); put('screen', lin(8, 16, 17), .12, 0)
-    if plastic: metal[~is_['steel']] = 0
+    if plastic or quiet: metal[~is_['steel']] = 0   # a surface is bare metal or it is not: coated parts reflect like paint
+    if quiet: rough[is_['frame']] = .50; rough[is_['dark']] = .56; rough[is_['paint']] = .46
     look = look or {}   # accent: colour of the small coloured parts; gloss: roughness of the paint, for porcelain; print: the lettering also goes on light and coloured plates; stains: (centre, radii, colour, strength) on paint and lamp parts
     lampglow = np.broadcast_to(np.array(glow, 'f4'), base.shape).copy()
     for lo, hi, col, gl in look.get('lamps', ()): k = is_['lamp'] & (real > lo).all(1) & (real < hi).all(1); base[k] = lin(*col); lampglow[k] = gl   # lamps of several colours: lower and upper corner of the box they are in, colour, light
@@ -89,14 +94,14 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
         scrl = np.where(w < .45, bars, on)*k*(0. if 'blank' in look else 1.)
         if 'blank' in look: chip, rust, scr, halo = (q*~k for q in (chip, rust, scr, halo)); base[k] = lin(12, 16, 21)   # clean dark glass behind a screen that the game draws
     metalc = mix(np.broadcast_to(lin(120, 119, 117), F.shape).copy(), lin(70, 66, 62), ss(.4, .7, mid_n)); rustc = mix(np.broadcast_to(lin(92, 48, 24), F.shape).copy(), lin(48, 28, 19), ss(.35, .65, fine)); dirt = lin(24, 21, 18)
-    tone = (.84+.34*big)*(.93+.14*grain)
+    tone = (.92+.16*big)*(.985+.03*grain) if quiet else (.84+.34*big)*(.93+.14*grain)
     res_ = {}
     def full(a, fill):
         o = np.empty((res*res,)+a.shape[1:], 'f4'); o[:] = fill; o[idx] = a; return o.reshape(res, res, *a.shape[1:])
     pad = distance_transform_edt(~ok, return_distances=False, return_indices=True)
     spread = lambda a: a[pad[0], pad[1]]
     # grey-coated parts look a little worn where hands rub
-    r = rough + (mid_n-.5)*.22 + (grain-.5)*.07; r = r+(.40-r)*(convex*.5); r = mix(r, .36+.25*fine, chip); r = mix(r, .82, np.clip(rust*painted+rust*.5*is_['steel'], 0, 1)); r = mix(r, .78, grime*.75); r = np.where(is_['screen'], .13+.25*grime, r); r = mix(r, .33, scr*.5*painted)
+    r = rough + ((big-.5)*.20+(mid_n-.5)*.07+(grain-.5)*.02 if quiet else (mid_n-.5)*.22 + (grain-.5)*.07); r = r+(.40-r)*(convex*.5); r = mix(r, .36+.25*fine, chip); r = mix(r, .82, np.clip(rust*painted+rust*.5*is_['steel'], 0, 1)); r = mix(r, .78, grime*.75); r = np.where(is_['screen'], .13+.25*grime, r); r = mix(r, .33, scr*.5*painted)
     for m_, _ in stain: r = mix(r, .7, m_*.8)
     m = metal*(1-rust*.7)*(1-grime*.55); m = mix(m, 1., chip*(1-rust*.8)*(1-grime*.5)); 
     aom = np.clip(ao**.9*(.45+.55*cav), 0, 1)
@@ -105,6 +110,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     save(spread(full(np.stack([aom, np.clip(r, .08, 1), np.clip(m, 0, 1)], 1), 0)), name+'_orm.png')
     # height in game units: paint film, chips, scratches, cast grain
     h = (grain-.5)*np.where(is_['dark'], .018, np.where(is_['rubber'], .012, .006))+(fine-.5)*.02*painted - chip*.045 - scr*.02 + rust*(fine-.5)*.09*painted - ss(.60, .8, blot)*.05*painted + weave*.035*zoom
+    if quiet: h = (grain-.5)*np.where(is_['dark'], .006, np.where(is_['rubber'], .008, .001))+(fine-.5)*.003*painted-chip*.045-scr*.012+rust*(fine-.5)*.06*painted+weave*.035*zoom   # the roughness tells what it is made of, the relief stays faint
     if 'stone' in look: h = h*~is_['paint']+lay*st[3]*zoom
     P = real; x, y, z = P.T; H = spread(full(h/zoom, 0)); px = np.median(np.linalg.norm(np.diff(L('pos'), axis=1)[ok[:, 1:] & ok[:, :-1]], axis=1)); print('INFO', name, 'units per texel %.4f' % px)
     dc = np.zeros_like(H); dr = np.zeros_like(H); dc[:, 1:-1] = (H[:, 2:]-H[:, :-2])/2/px; dr[1:-1] = (H[2:]-H[:-2])/2/px
@@ -133,7 +139,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
         c = mix(c, c*.62, halo*(1-chip)*painted); c = mix(c, metalc, chip); c = mix(c, metalc*.8, scr*.6*painted*ss(.4, .55, mid_n)); c = mix(c, rustc, rust*np.where(painted, .85, .35)*~is_['rubber']); c = mix(c, dirt, grime*np.where(is_['lamp'] | is_['screen'], .3, .72)); 
         for m_, colour in stain: c = mix(c, np.broadcast_to(colour, c.shape)*(.7+.6*fine[:, None]), m_)
         dust = ss(.55, 1, N[:, 2])*.25+low*.10; c = mix(c, lin(72, 62, 50), dust*ss(.35, .65, mid_n))
-        save(srgb(spread(full(c, 0))), name+v+'_d.png')
+        save(np.clip(srgb(spread(full(c, 0))), .024, .847), name+v+'_d.png')   # no real surface is blacker or whiter
         if look.get('broken'):   # the same lamp shot to pieces: a few grey splinters round a dark hole, for materials that change with a shader parameter
             q = real*np.array(look['broken'], 'f4'); w = (fbm(q, .22, 3, 201)-.5)*7; rad = np.hypot(q[:, 1]-look['hole'][0]*look['broken'][1]+w, q[:, 2]-look['hole'][1]*look['broken'][2]+w*.6); ang = np.arctan2(q[:, 2]-look['hole'][1]*look['broken'][2], q[:, 1]-look['hole'][0]*look['broken'][1]); teeth = np.abs(np.modf(np.abs(ang*2.7+np.sin(ang*5)*.6)+9)[0]-.5)*2
             left = ss(-.3, .3, rad-look['hole'][2]*(.55+.9*teeth)); crack = ss(.05, .0, np.abs(teeth-.06))*left; glass = mix(lin(52, 52, 48)*(.6+.6*mid_n[:, None]), lin(150, 150, 142)[None, :], crack*.7); b = np.where(is_['lamp'][:, None], mix(np.broadcast_to(lin(14, 13, 12), c.shape).copy(), glass, left), c); save(srgb(spread(full(b, 0))), name+v+'_broken_d.png')

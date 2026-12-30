@@ -111,6 +111,26 @@ def moved(objs, M):
         if M.determinant() < 0: o.data.flip_normals()
     return flat
 
+def calm(o, small=.06, keep=(), size=None):
+    """Takes away the small separate parts (bolts, slats, little plates) of a finished model, except inside the given balls
+    (x, y, z, radius): fine detail belongs in a few clusters, with quiet plates between them. small: share of the model's size.
+    keep as a number: that many balls, put where the most small parts are together"""
+    me = o.data; up = list(range(len(me.vertices)))
+    def root(i):
+        while up[i] != i: up[i] = up[up[i]]; i = up[i]
+        return i
+    for e in me.edges: up[root(e.vertices[0])] = root(e.vertices[1])
+    box = {}
+    for v in me.vertices:
+        b = box.setdefault(root(v.index), [v.co.copy(), v.co.copy()])
+        for k in range(3): b[0][k] = min(b[0][k], v.co[k]); b[1][k] = max(b[1][k], v.co[k])
+    lo, hi = [Vector([f(b[j][k] for b in box.values()) for k in range(3)]) for j, f in ((0, min), (1, max))]; limit = small*(size or (hi-lo).length)
+    if isinstance(keep, int):
+        tiny = [(a+b)/2 for a, b in box.values() if (b-a).length < limit]; rad, n, keep = .11*(hi-lo).length, keep, []
+        while tiny and len(keep) < n: c = max(tiny, key=lambda p: (sum((p-q).length < rad for q in tiny), tuple(p))); keep.append((*c, rad)); tiny = [q for q in tiny if (q-c).length > 2*rad]
+    gone = {r for r, (a, b) in box.items() if (b-a).length < limit and not any(((a+b)/2-Vector(q[:3])).length < q[3] for q in keep)}
+    bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[v for v in bm.verts if root(v.index) in gone], context='VERTS'); bm.to_mesh(me); bm.free(); return o
+
 def drop_faces(o, test):
     """delete faces nobody can see: test(center, normal) -> True to delete"""
     bm = bmesh.new(); bm.from_mesh(o.data)
