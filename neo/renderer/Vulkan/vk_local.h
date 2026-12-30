@@ -262,6 +262,7 @@ typedef struct {
 	int							frameListSpan;	// timed span of the open frame list, -1 = none
 	uint32_t					maxMicromapLevel;	// 0 = the device was made without them
 	bool						quadOperations;	// pixels of a 2x2 block can talk to each other
+	bool						halfFloats;		// shaders with 16-bit maths, see VK_UseHalfFloats()
 	float						gpuFrameMs;		// last measured frame, 0 = none yet
 	float						renderScale;	// dynamic resolution: fraction of the output size rendered (0..1]
 
