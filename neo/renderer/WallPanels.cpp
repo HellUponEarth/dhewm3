@@ -80,6 +80,7 @@ std::unordered_map<std::string, std::vector<panelDef_t>> stepDefs;	// one for ea
 std::vector<placedModel_t> placedModels;	// this level's
 std::string mapBlock;						// name of the blocks that belong to this level
 std::unordered_map<std::string, idRenderModel *> panelModels;	// this level's scaled copies
+std::unordered_map<const idRenderModel *, std::vector<std::vector<idVec2>>> cutPieces;	// the shapes of those cut to a part of the picture
 
 const float PANEL_COVERED = 0.995f;		// the level compiler snaps corners a little
 const float PANEL_LEAST = 0.01f;		// slivers of a picture stay flat
@@ -278,7 +279,10 @@ void ClipModelPoly( panelPoly_t &poly, const idVec2 &a, const idVec2 &b ) {
 	poly.swap( out );
 }
 
-const float PANEL_CUT_RECESS = 1.0f;	// how deep a recess has to be before its cut side is closed
+const float PANEL_CUT_RECESS = 1.0f;	// how deep a recess in a moving panel has to be before its cut side is closed, a shallow one would get a dark line
+const float PANEL_END_RECESS = 0.1f;	// the same in the level, where only the ends of a wall are closed
+const int	PANEL_SIDE_PARTS = 4;		// a side of a picture is closed in this many parts, the wall can go on beside only some
+const int	PANEL_ALL_PARTS = ( 1 << PANEL_SIDE_PARTS ) - 1;
 
 // a piece of a panel's surface that ends at a cut, between two places along the cut
 struct panelRim_t {
@@ -286,10 +290,48 @@ struct panelRim_t {
 	idDrawVert					a, b;
 };
 
+srfTriangles_t *CopyTris( const std::vector<idDrawVert> &verts, const std::vector<glIndex_t> &indexes ) {
+	srfTriangles_t *out = R_AllocStaticTriSurf();
+	out->numVerts = (int)verts.size();
+	out->numIndexes = (int)indexes.size();
+	R_AllocStaticTriSurfVerts( out, out->numVerts );
+	R_AllocStaticTriSurfIndexes( out, out->numIndexes );
+	memcpy( (void *)out->verts, (const void *)verts.data(), out->numVerts * sizeof( out->verts[0] ) );
+	memcpy( out->indexes, indexes.data(), out->numIndexes * sizeof( out->indexes[0] ) );
+	return out;
+}
+
+// Finds the edges of a polygon that lie on the line from p in the direction d.
+void AddRims( const idDrawVert *poly, int num, const idVec2 &p, const idVec2 &d, float tolerance, std::vector<panelRim_t> &rims ) {
+	for ( int j = 0; j < num; j++ ) {
+		panelRim_t rim;
+		rim.a = poly[j];
+		rim.b = poly[( j + 1 ) % num];
+		const idVec2 u( rim.a.xyz.y - p.x, rim.a.xyz.z - p.y ), v( rim.b.xyz.y - p.x, rim.b.xyz.z - p.y );
+		if ( idMath::Fabs( d.x * u.y - d.y * u.x ) > tolerance || idMath::Fabs( d.x * v.y - d.y * v.x ) > tolerance ) {
+			continue;
+		}
+		rim.from = u * d;
+		rim.to = v * d;
+		if ( rim.from > rim.to ) {
+			std::swap( rim.from, rim.to );
+			std::swap( rim.a, rim.b );
+		}
+		if ( rim.to - rim.from > 0.001f ) {
+			rims.push_back( rim );
+		}
+	}
+}
+
 // Closes the recesses that the cut from a to b opens, from their floor up to the wall's plane. Only the topmost surface
-// counts, and shallow places stay open: a strip in front of them would show as a dark line.
-void CloseRecesses( const std::vector<panelRim_t> &rims, const idVec2 &a, const idVec2 &b, std::vector<idDrawVert> &verts, std::vector<glIndex_t> &indexes ) {
+// counts, and places less than shallowest deep stay open. Of a side in PANEL_SIDE_PARTS equal
+// parts only those with their bit in parts are closed.
+void CloseRecesses( const std::vector<panelRim_t> &rims, const idVec2 &a, const idVec2 &b, std::vector<idDrawVert> &verts, std::vector<glIndex_t> &indexes, float shallowest, int parts ) {
 	std::vector<float> stops;
+	const float partLength = ( b - a ).Length() / PANEL_SIDE_PARTS;
+	for ( int i = 0; i <= PANEL_SIDE_PARTS; i++ ) {
+		stops.push_back( partLength * i );
+	}
 	for ( size_t i = 0; i < rims.size(); i++ ) {
 		stops.push_back( rims[i].from );
 		stops.push_back( rims[i].to );
@@ -302,6 +344,9 @@ void CloseRecesses( const std::vector<panelRim_t> &rims, const idVec2 &a, const 
 			continue;
 		}
 		const float mid = ( stops[i] + stops[i + 1] ) * 0.5f;
+		if ( mid < 0.0f || mid >= partLength * PANEL_SIDE_PARTS || !( parts & ( 1 << (int)( mid / partLength ) ) ) ) {
+			continue;
+		}
 		const panelRim_t *top = NULL;
 		float highest = -idMath::INFINITY;
 		for ( size_t j = 0; j < rims.size(); j++ ) {
@@ -313,7 +358,7 @@ void CloseRecesses( const std::vector<panelRim_t> &rims, const idVec2 &a, const 
 				}
 			}
 		}
-		if ( !top || highest > -PANEL_CUT_RECESS ) {
+		if ( !top || highest > -shallowest ) {
 			continue;
 		}
 		const int first = (int)verts.size();
@@ -337,9 +382,9 @@ void CloseRecesses( const std::vector<panelRim_t> &rims, const idVec2 &a, const 
 	}
 }
 
-// Cuts a panel to the shape of a wall that shows only a part of the picture. The cut can run through a recess, so its sides
-// are closed: without that one could look past the panel into the void.
-srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiece_t> &pieces, float width, float height ) {
+// Cuts a panel to the shape of a wall that shows only a part of the picture. The cut can run through a recess, without closed
+// sides one could look past the panel into the void. The level's own walls get them in R_WallPanels_CloseEnds().
+srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiece_t> &pieces, float width, float height, bool closed ) {
 	std::vector<idDrawVert> verts;
 	std::vector<glIndex_t> indexes;
 	for ( size_t k = 0; k < pieces.size(); k++ ) {
@@ -375,20 +420,19 @@ srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiec
 					}
 					indexes.push_back( to );
 				}
-				continue;
 			}
 			panelPoly_t poly( 3 );
 			for ( int j = 0; j < 3; j++ ) {
 				poly[j] = tri->verts[index[j]];
 			}
-			for ( size_t e = 0; e < sides && poly.size() >= 3; e++ ) {
+			for ( size_t e = 0; e < sides && poly.size() >= 3 && !inside; e++ ) {
 				ClipModelPoly( poly, piece[e], piece[( e + 1 ) % sides] );
 			}
 			if ( poly.size() < 3 ) {
 				continue;
 			}
 			const int first = (int)verts.size();
-			for ( size_t j = 0; j < poly.size(); j++ ) {
+			for ( size_t j = 0; j < poly.size() && !inside; j++ ) {
 				verts.push_back( poly[j] );
 				if ( j >= 2 ) {
 					indexes.push_back( first );
@@ -396,33 +440,17 @@ srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiec
 					indexes.push_back( first + (int)j );
 				}
 			}
+			// a triangle inside counts too: models have edges along the middle, where many walls are cut
 			for ( size_t e = 0; e < sides; e++ ) {
 				const idVec2 &p = piece[e];
 				idVec2 d = piece[( e + 1 ) % sides] - p;
 				if ( d.Normalize() < 0.05f ) {
 					continue;
 				}
-				for ( size_t j = 0; j < poly.size(); j++ ) {
-					panelRim_t rim;
-					rim.a = poly[j];
-					rim.b = poly[( j + 1 ) % poly.size()];
-					const idVec2 u( rim.a.xyz.y - p.x, rim.a.xyz.z - p.y ), v( rim.b.xyz.y - p.x, rim.b.xyz.z - p.y );
-					if ( idMath::Fabs( d.x * u.y - d.y * u.x ) > 0.002f || idMath::Fabs( d.x * v.y - d.y * v.x ) > 0.002f ) {
-						continue;
-					}
-					rim.from = u * d;
-					rim.to = v * d;
-					if ( rim.from > rim.to ) {
-						std::swap( rim.from, rim.to );
-						std::swap( rim.a, rim.b );
-					}
-					if ( rim.to - rim.from > 0.001f ) {
-						rims[e].push_back( rim );
-					}
-				}
+				AddRims( poly.data(), (int)poly.size(), p, d, 0.002f, rims[e] );
 			}
 		}
-		for ( size_t e = 0; e < sides; e++ ) {
+		for ( size_t e = 0; e < sides && closed; e++ ) {
 			const idVec2 &a = piece[e], &b = piece[( e + 1 ) % sides];
 			const idVec2 mid = ( a + b ) * 0.5f;
 			idVec2 d = b - a;
@@ -444,25 +472,18 @@ srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiec
 				open = !in;
 			}
 			if ( open ) {
-				CloseRecesses( rims[e], a, b, verts, indexes );
+				CloseRecesses( rims[e], a, b, verts, indexes, PANEL_CUT_RECESS, PANEL_ALL_PARTS );
 			}
 		}
 	}
 	if ( indexes.empty() ) {
 		return NULL;
 	}
-	srfTriangles_t *out = R_AllocStaticTriSurf();
-	out->numVerts = (int)verts.size();
-	out->numIndexes = (int)indexes.size();
-	R_AllocStaticTriSurfVerts( out, out->numVerts );
-	R_AllocStaticTriSurfIndexes( out, out->numIndexes );
-	memcpy( (void *)out->verts, (const void *)verts.data(), out->numVerts * sizeof( out->verts[0] ) );
-	memcpy( out->indexes, indexes.data(), out->numIndexes * sizeof( out->indexes[0] ) );
-	return out;
+	return CopyTris( verts, indexes );
 }
 
 // The scaled copy of a panel's model. The scale is in the vertexes, because an entity's axis has to stay a rotation.
-idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bool mirrored, const std::vector<panelPiece_t> *pieces, idList<idRenderModel *> &models ) {
+idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bool mirrored, const std::vector<panelPiece_t> *pieces, bool closed, idList<idRenderModel *> &models ) {
 	idStr name = va( "_panel_%s_%d_%d%s", def.model.c_str(), idMath::FtoiFast( width * 16.0f + 0.5f ), idMath::FtoiFast( height * 16.0f + 0.5f ), mirrored ? "_m" : "" );
 	if ( pieces ) {
 		// walls cut the same way share one model
@@ -474,7 +495,7 @@ idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bo
 				key.push_back( idMath::FtoiFast( ( *pieces )[i][j].y * 8.0f + 0.5f ) );
 			}
 		}
-		name += va( "_cut%08x", (unsigned int)MD4_BlockChecksum( key.data(), (int)( key.size() * sizeof( key[0] ) ) ) );
+		name += va( "_%s%08x", closed ? "closed" : "cut", (unsigned int)MD4_BlockChecksum( key.data(), (int)( key.size() * sizeof( key[0] ) ) ) );
 	}
 	std::unordered_map<std::string, idRenderModel *>::iterator found = panelModels.find( name.c_str() );
 	if ( found != panelModels.end() ) {
@@ -513,7 +534,7 @@ idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bo
 				tri->indexes[j + 2] = from->geometry->indexes[j + ( mirrored ? 1 : 2 )];
 			}
 			if ( pieces ) {
-				srfTriangles_t *cut = ClipTris( tri, *pieces, width, height );
+				srfTriangles_t *cut = ClipTris( tri, *pieces, width, height, closed );
 				R_FreeStaticTriSurf( tri );
 				if ( !cut ) {
 					continue;
@@ -525,6 +546,9 @@ idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bo
 		copy->FinishSurfaces();
 		renderModelManager->AddModel( copy );
 		models.Append( copy );
+		if ( pieces ) {
+			cutPieces[copy] = *pieces;
+		}
 	} else {
 		common->Warning( "wall panel model '%s' not found", def.model.c_str() );
 	}
@@ -600,7 +624,7 @@ void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idLi
 				continue;
 			}
 			placed.push_back( p.origin );
-			p.model = ScaledModel( def, radius, radius, false, NULL, models );
+			p.model = ScaledModel( def, radius, radius, false, NULL, false, models );
 			if ( !p.model ) {
 				return;
 			}
@@ -652,7 +676,7 @@ void PlaceModels( const idMaterial *material, srfTriangles_t *&tri, int area, id
 			def.model = place.model;
 			def.width = def.height = 1.0f;		// as it is
 			wallPanel_t p = {};
-			p.model = ScaledModel( def, 1.0f, 1.0f, false, NULL, models );
+			p.model = ScaledModel( def, 1.0f, 1.0f, false, NULL, false, models );
 			if ( !p.model ) {
 				continue;
 			}
@@ -918,7 +942,7 @@ void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, in
 			continue;
 		}
 		const float width = top.width / columns, depth = top.depth / rows;
-		idRenderModel *model = ScaledModel( *def, width, depth, false, NULL, models );
+		idRenderModel *model = ScaledModel( *def, width, depth, false, NULL, false, models );
 		if ( !model ) {
 			continue;
 		}
@@ -1147,7 +1171,7 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 						pieces.assign( 1, whole );
 					}
 				}
-				model = ScaledModel( def, width, height, mirrored && !def.lettering, pieces.empty() ? NULL : &pieces, models );
+				model = ScaledModel( def, width, height, mirrored && !def.lettering, pieces.empty() ? NULL : &pieces, entityModel != NULL, models );
 			}
 			if ( !model ) {
 				it = f.covered.erase( it );
@@ -1164,6 +1188,7 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 			p.radius = 0.5f * Min( width, height );
 			p.light = def.light.empty() ? NULL : declManager->FindMaterial( def.light.c_str() );
 			p.shafts = def.shafts;
+			p.size.Set( width, height );
 			if ( entityModel ) {
 				AddToModel( p, entityModel );
 			} else {
@@ -1323,6 +1348,134 @@ void R_WallPanels_LiftDecals( idRenderModel *model, int area, const idList<wallP
 	}
 }
 
+// one side of a panel and the edges of its surface that end there
+struct panelSide_t {
+	idVec2						a, b;
+	std::vector<panelRim_t>		rims;
+};
+
+// Lists the sides at which a recess ends.
+static void FindSides( const idRenderModel *model, const std::vector<panelPiece_t> &pieces, std::vector<panelSide_t> &sides ) {
+	for ( size_t k = 0; k < pieces.size(); k++ ) {
+		for ( size_t e = 0; e < pieces[k].size(); e++ ) {
+			panelSide_t side;
+			side.a = pieces[k][e];
+			side.b = pieces[k][( e + 1 ) % pieces[k].size()];
+			idVec2 d = side.b - side.a;
+			const float length = d.Normalize();
+			if ( length < 0.05f ) {
+				continue;
+			}
+			for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+				const srfTriangles_t *tri = model->Surface( i )->geometry;
+				for ( int j = 0; tri && j + 2 < tri->numIndexes; j += 3 ) {
+					const idDrawVert poly[3] = { tri->verts[tri->indexes[j]], tri->verts[tri->indexes[j + 1]], tri->verts[tri->indexes[j + 2]] };
+					AddRims( poly, 3, side.a, d, 0.02f, side.rims );
+				}
+			}
+			bool recess = false;
+			for ( size_t i = 0; i < side.rims.size() && !recess; i++ ) {
+				recess = side.rims[i].to > 0.0f && side.rims[i].from < length && Min( side.rims[i].a.xyz.x, side.rims[i].b.xyz.x ) < -PANEL_END_RECESS;
+			}
+			if ( recess ) {
+				sides.push_back( side );
+			}
+		}
+	}
+}
+
+void R_WallPanels_CloseEnds( const idRenderWorld &world, idList<wallPanel_t> &panels, idList<idRenderModel *> &models ) {
+	const float BESIDE = 0.5f;		// how far from the picture's edge and the wall's plane to look for the wall
+	struct ends_t {
+		std::vector<idDrawVert>	verts;
+		std::vector<glIndex_t>	indexes;
+	};
+	std::map<int, std::map<const idMaterial *, ends_t>> areas;
+	std::unordered_map<const idRenderModel *, std::vector<panelSide_t>> found;
+
+	for ( int i = 0; i < panels.Num(); i++ ) {
+		const wallPanel_t &panel = panels[i];
+		if ( panel.size.x <= 0.0f || panel.spin != 0.0f || panel.area < 0 || !panel.model->NumSurfaces() ) {
+			continue;
+		}
+		std::unordered_map<const idRenderModel *, std::vector<panelSide_t>>::iterator known = found.find( panel.model );
+		if ( known == found.end() ) {
+			known = found.insert( std::make_pair( panel.model, std::vector<panelSide_t>() ) ).first;
+			const std::unordered_map<const idRenderModel *, std::vector<panelPiece_t>>::const_iterator cut = cutPieces.find( panel.model );
+			if ( cut != cutPieces.end() ) {
+				FindSides( panel.model, cut->second, known->second );
+			} else {
+				panelPiece_t whole;
+				whole.push_back( idVec2( 0.0f, 0.0f ) );
+				whole.push_back( idVec2( panel.size.x, 0.0f ) );
+				whole.push_back( panel.size );
+				whole.push_back( idVec2( 0.0f, panel.size.y ) );
+				FindSides( panel.model, std::vector<panelPiece_t>( 1, whole ), known->second );
+			}
+		}
+		const std::vector<panelSide_t> &sides = known->second;
+		std::vector<idDrawVert> verts;
+		std::vector<glIndex_t> indexes;
+		for ( size_t s = 0; s < sides.size(); s++ ) {
+			const idVec2 &a = sides[s].a, &b = sides[s].b;
+			idVec2 out( b.y - a.y, a.x - b.x );
+			out.Normalize();
+			int parts = 0;
+			for ( int k = 0; k < PANEL_SIDE_PARTS; k++ ) {
+				const idVec2 p = a + ( b - a ) * ( ( k + 0.5f ) / PANEL_SIDE_PARTS ) + out * BESIDE;
+				const idVec3 beside = panel.origin + panel.axis[1] * p.x + panel.axis[2] * p.y;
+				// the wall goes on where there is room in front of its plane and none behind it
+				if ( world.PointInArea( beside + panel.axis[0] * BESIDE ) < 0 || world.PointInArea( beside - panel.axis[0] * BESIDE ) >= 0 ) {
+					parts |= 1 << k;
+				}
+			}
+			if ( parts ) {
+				CloseRecesses( sides[s].rims, a, b, verts, indexes, PANEL_END_RECESS, parts );
+			}
+		}
+		if ( indexes.empty() ) {
+			continue;
+		}
+		const idMaterial *material = panel.model->Surface( 0 )->shader;
+		ends_t &ends = areas[panel.area][panel.skin ? panel.skin->RemapShaderBySkin( material ) : material];
+		const int first = (int)ends.verts.size();
+		for ( size_t j = 0; j < verts.size(); j++ ) {
+			verts[j].xyz = verts[j].xyz * panel.axis + panel.origin;
+			verts[j].normal = verts[j].normal * panel.axis;
+			ends.verts.push_back( verts[j] );
+		}
+		for ( size_t j = 0; j < indexes.size(); j++ ) {
+			ends.indexes.push_back( first + indexes[j] );
+		}
+	}
+
+	for ( std::map<int, std::map<const idMaterial *, ends_t>>::const_iterator area = areas.begin(); area != areas.end(); ++area ) {
+		idRenderModel *model = renderModelManager->AllocModel();
+		model->InitEmpty( va( "_panelends%d", area->first ) );
+		for ( std::map<const idMaterial *, ends_t>::const_iterator it = area->second.begin(); it != area->second.end(); ++it ) {
+			const ends_t &ends = it->second;
+			if ( !it->first ) {
+				continue;
+			}
+			const_cast<idMaterial *>( it->first )->AddReference();
+			modelSurface_t surf;
+			surf.id = model->NumSurfaces();
+			surf.shader = it->first;
+			surf.geometry = CopyTris( ends.verts, ends.indexes );
+			model->AddSurface( surf );
+		}
+		model->FinishSurfaces();
+		renderModelManager->AddModel( model );
+		models.Append( model );
+		panelModels[model->Name()] = model;
+		wallPanel_t p = {};
+		p.model = model;
+		p.area = area->first;
+		p.axis = mat3_identity;
+		panels.Append( p );
+	}
+}
+
 void R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis ) {
 	// in double: after an hour a float only knows the angle to a tenth of a degree, and the blades would stutter
 	const float angle = (float)fmod( time * 0.001 * panel.spin, 360.0 );
@@ -1361,5 +1514,6 @@ void R_WallPanels_EndMap( const idList<wallPanel_t> &panels ) {
 	stepDefs.clear();
 	placedModels.clear();
 	panelModels.clear();
+	cutPieces.clear();
 }
 // End of Code Modification - Wall Panels
