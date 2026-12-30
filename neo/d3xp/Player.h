@@ -246,6 +246,8 @@ typedef struct {
 } aasLocation_t;
 
 class idPlayer : public idActor {
+	friend class idPlayBot;		// Code Modification - Play Bot: looks at what the player is focused on
+
 public:
 	enum {
 		EVENT_IMPULSE = idEntity::EVENT_MAXEVENTS,
