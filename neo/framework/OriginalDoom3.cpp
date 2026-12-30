@@ -60,6 +60,8 @@ static const originalValue_t originalValues[] = {
 	{ "g_bendDoors", "0" },
 	{ "g_vehicles", "0" },	// drivable ones
 	{ "g_wallHoles", "0" },	// shots dent and chip what they hit, and go through walls at 8X and 16X
+	{ "g_steamLeaks", "0" },
+	{ "g_fireSpread", "0" },
 	{ "g_oneHeadshotKill", "0" },
 	{ "g_bleedDamage", "0" },
 	{ "g_headshotScale", "1" },

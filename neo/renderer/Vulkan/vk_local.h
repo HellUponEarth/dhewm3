@@ -1623,4 +1623,13 @@ extern idCVar r_vkHDROutput;
 extern idCVar r_vkHDRPaperWhite;
 extern idCVar r_vkHDRPeak;
 
+// what is left of a surface's light when it is burnt, see idRenderWorld::SetCharred()
+ID_INLINE float VK_CharredDiffuse( float charred ) {
+	return 1.0f - 0.93f * charred;
+}
+
+ID_INLINE float VK_CharredSpecular( float charred ) {
+	return 1.0f - 0.85f * charred;
+}
+
 #endif // __VK_LOCAL_H__

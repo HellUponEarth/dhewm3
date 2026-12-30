@@ -453,7 +453,7 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 					}
 					R_SetDrawInteraction( surfaceStage, surfaceRegs, &din.diffuseImage, din.diffuseMatrix, din.diffuseColor.ToFloatPtr() );
 					for ( int i = 0; i < 4; i++ ) {
-						din.diffuseColor[i] *= lightColor[i];
+						din.diffuseColor[i] *= lightColor[i] * VK_CharredDiffuse( surf->space->charred );
 					}
 					din.vertexColor = surfaceStage->vertexColor;
 					break;
@@ -465,7 +465,7 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 					if ( !lightNoSpecular ) {
 						R_SetDrawInteraction( surfaceStage, surfaceRegs, &din.specularImage, din.specularMatrix, din.specularColor.ToFloatPtr() );
 						for ( int i = 0; i < 4; i++ ) {
-							din.specularColor[i] *= lightColor[i];
+							din.specularColor[i] *= lightColor[i] * VK_CharredSpecular( surf->space->charred );
 						}
 						din.vertexColor = surfaceStage->vertexColor;
 					}

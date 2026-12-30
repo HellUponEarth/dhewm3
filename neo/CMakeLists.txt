@@ -1114,6 +1114,7 @@ set(src_game_shared
 	game_shared/ecs/AISystems.cpp
 	game_shared/ecs/Ecs.cpp
 	game_shared/FaceAnim.cpp
+	game_shared/FireSpread.cpp
 	game_shared/Flesh.cpp
 	game_shared/GameSteps.cpp
 	game_shared/GlassBits.cpp
@@ -1131,12 +1132,14 @@ set(src_game_shared
 	game_shared/PoseInertia.cpp
 	game_shared/PrecacheSpawns.cpp
 	game_shared/ProcAnim.cpp
+	game_shared/PropMaterial.cpp
 	game_shared/RemasterExplore.cpp
 	game_shared/RemasterHud.cpp
 	game_shared/Scares.cpp
 	game_shared/Sinew.cpp
 	game_shared/Slash.cpp
 	game_shared/SoftTets.cpp
+	game_shared/SteamLeaks.cpp
 	game_shared/Tear.cpp
 	game_shared/TetFlesh.cpp
 	game_shared/Vehicle.cpp

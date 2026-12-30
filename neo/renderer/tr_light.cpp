@@ -302,6 +302,7 @@ viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def ) {
 	vModel->entityIndex = def->index;
 	vModel->xrayIndex = def->parms.xrayIndex;
 	vModel->worldArea = def->worldArea;	// Code Modification - Light Reach
+	vModel->charred = def->charred;	// Code Modification - Spreading Fire
 	// Code Modification - Quake 4 Vulkan: Doom 3 game code never fills renderEntity_t::q4
 	vModel->q4ShadowLODDistance = Com_IsQuake4() ? def->parms.q4.shadowLODDistance : 0.0f;
 	vModel->q4SuppressLOD = Com_IsQuake4() && def->parms.q4.suppressLOD != 0;

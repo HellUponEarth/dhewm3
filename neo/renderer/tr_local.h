@@ -325,6 +325,7 @@ public:
 	// End of Code Modification - Real Hair
 	int						worldArea;		// Code Modification - Light Reach: the area this is the geometry of, -1 for everything but the level itself
 	int						wallPanelArea;	// Code Modification - Wall Panels: the area of a panel of the level, -1 for everything else
+	float					charred;		// Code Modification - Spreading Fire: see idRenderWorld::SetCharred()
 	// End of Code Modification - Unchanged Pose
 
 	idBounds				referenceBounds;		// the local bounds used to place entityRefs, either from parms or a model
@@ -503,6 +504,7 @@ typedef struct viewEntity_s {
 	int					entityIndex;			// entityDef->index, -1 without an entityDef
 	int					xrayIndex;
 	int					worldArea;				// Code Modification - Light Reach
+	float				charred;				// Code Modification - Spreading Fire
 	// Code Modification - Quake 4 Vulkan: snapshot of renderEntity_t::q4 (0 / false outside the Quake 4 profile)
 	float				q4ShadowLODDistance;	// > 0: casts no shadows when farther than this from the view
 	bool				q4SuppressLOD;			// keep full detail
