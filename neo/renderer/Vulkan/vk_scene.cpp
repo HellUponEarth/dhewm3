@@ -179,6 +179,7 @@ typedef struct {
 	float			texCoordArea;	// mean area of a triangle in the picture
 	vertCache_t *	owner;			// the block it was copied from, NULL = a relief mesh (never dropped here)
 	uint64_t		usedSerial;		// last frame a view had it
+	uint64_t		aheadView;		// the view during which the copy queue began to copy it, only later ones may read it; 0 = none
 } vkStaticGeometry_t;
 
 typedef struct {
@@ -256,6 +257,9 @@ static struct {
 	int									numTransmittingDecals;
 	std::vector<vkGpuGeometry_t>		geometries;
 	std::vector<int>					aheadGeometry;			// opaque meshes that nobody sees yet, their acceleration structures are made too
+	std::vector<std::pair<int, uint64_t>>	copiedAhead;		// ( slot, aheadView ) of such meshes that are still on their way
+	uint64_t							viewNum;				// counts the views, from 1
+	bool								poolGrown;
 	int									newMeshes;				// r_vkShowMeshCopies: since the last view
 	uint64_t							newMeshBytes;
 	std::vector<idDrawVert>				dynamicVertices;
@@ -397,7 +401,7 @@ static uint64_t VK_PoolLimit( void ) {
 ====================
 VK_GrowPool
 
-	A larger buffer with the same contents. The copy goes into the frame list, after the writes that filled the old buffer and
+	A larger buffer with the same contents. The copy goes where the writes that filled the old buffer went, after them and
 	in front of every pass that reads the new one; the binding sets follow, they are looked up by buffer.
 ====================
 */
@@ -421,8 +425,9 @@ static bool VK_GrowPool( nvrhi::BufferHandle &buffer, idVkRangeAllocator &alloc,
 	if ( !larger ) {
 		return false;
 	}
-	VK_FrameList()->copyBuffer( larger, 0, buffer, 0, (uint64_t)alloc.Capacity() * old.structStride );
+	VK_CopyList()->copyBuffer( larger, 0, buffer, 0, (uint64_t)alloc.Capacity() * old.structStride );
 	buffer = larger;
+	vks.poolGrown = true;
 	const vkRange_t range = { alloc.Capacity(), (uint32_t)added };
 	alloc.Grow( range );
 	common->Printf( "Vulkan: %s grew from %d to %d MB\n", old.debugName.c_str(), (int)( old.byteSize / MB ), (int)( desc.byteSize / MB ) );
@@ -602,6 +607,7 @@ void VK_Scene_Shutdown( void ) {
 	vks.freeSlots.Clear();
 	vks.pendingFree.Clear();
 	vks.oldMeshlets.clear();
+	vks.copiedAhead.clear();
 	vks.prevTransforms.clear();
 	VK_ClearViewLists();
 
@@ -800,7 +806,7 @@ static void VK_UploadMeshlets( const vkMeshletData_t &data, vkRange_t &meshletRa
 		gpuMeshlets[i].vertexOffset += vertRange.first;
 		gpuMeshlets[i].triangleOffset += triRange.first;
 	}
-	nvrhi::ICommandList *cmd = VK_FrameList();
+	nvrhi::ICommandList *cmd = VK_CopyList();
 	cmd->writeBuffer( vks.meshlets, gpuMeshlets.data(), count * sizeof( vkGpuMeshlet_t ), (uint64_t)meshletRange.first * sizeof( vkGpuMeshlet_t ) );
 	cmd->writeBuffer( vks.meshletVertices, data.verts.data(), data.verts.size() * sizeof( uint32_t ), (uint64_t)vertRange.first * sizeof( uint32_t ) );
 	cmd->writeBuffer( vks.meshletTriangles, data.tris.data(), data.tris.size() * sizeof( uint32_t ), (uint64_t)triRange.first * sizeof( uint32_t ) );
@@ -985,8 +991,8 @@ static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *i
 		return -1;
 	}
 
-	// uploads are recorded into the frame list, which executes in front of the frame graph
-	nvrhi::ICommandList *cmd = VK_FrameList();
+	// executes in front of the frame graph
+	nvrhi::ICommandList *cmd = VK_CopyList();
 	VK_WriteSceneVertexes( cmd, vks.staticVertices, (const idDrawVert *)verts, numVerts, vr.first );
 	cmd->writeBuffer( vks.staticIndexes, indexes, (size_t)numIndexes * sizeof( uint32_t ), (uint64_t)ir.first * sizeof( uint32_t ) );
 
@@ -1013,6 +1019,7 @@ static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *i
 	geo.freedSerial = 0;
 	geo.owner = NULL;
 	geo.usedSerial = vkr.frameSerial;
+	geo.aheadView = 0;
 	geo.lodTicket = 0;
 	geo.clusterLod = false;
 	geo.numFullMeshlets = 0;
@@ -1132,7 +1139,7 @@ bool VK_Scene_StaticSurface( const drawSurf_t *surf, const void *indexes, vkRang
 		return false;
 	}
 	const int slot = VK_SlotOfBlock( block->vkSceneGeometry );
-	if ( slot < 0 || !vks.slots[slot].inUse ) {
+	if ( slot < 0 || !vks.slots[slot].inUse || vks.slots[slot].aheadView == vks.viewNum ) {
 		return false;
 	}
 	vertexes = vks.slots[slot].vertexes;
@@ -1269,7 +1276,7 @@ bool VK_Scene_AllocIndexes( const uint32_t *indexes, uint32_t count, vkRange_t &
 	if ( !vks.initialized || !VK_PoolAlloc( vks.staticIndexes, vks.indexAlloc, count, range ) ) {
 		return false;
 	}
-	VK_FrameList()->writeBuffer( vks.staticIndexes, indexes, (size_t)count * sizeof( uint32_t ), (uint64_t)range.first * sizeof( uint32_t ) );
+	VK_CopyList()->writeBuffer( vks.staticIndexes, indexes, (size_t)count * sizeof( uint32_t ), (uint64_t)range.first * sizeof( uint32_t ) );
 	return true;
 }
 
@@ -1690,10 +1697,25 @@ static bool VK_AheadRoom( const srfTriangles_t *tri ) {
 VK_Scene_MeshesAhead
 
 	Meshes of the rooms around the player, see MeshesAhead.cpp. The list is short, the front end counts the bytes.
+	The copy queue has until the next view to copy them, so their acceleration structures wait for the next frame.
 ====================
 */
 static void VK_Scene_MeshesAhead( const viewDef_t *view ) {
 	vks.aheadGeometry.clear();
+	// a mirror's view may not trace any rays
+	if ( VK_Backend_IsHistoryView() ) {
+		for ( size_t i = 0; i < vks.copiedAhead.size(); i++ ) {
+			const int slot = vks.copiedAhead[i].first;
+			// the mesh may be gone since, and its slot another one's
+			if ( vks.slots[slot].inUse && vks.slots[slot].aheadView == vks.copiedAhead[i].second ) {
+				vks.aheadGeometry.push_back( VK_StaticGeometryIndex( slot ) );
+			}
+		}
+		vks.copiedAhead.clear();
+	}
+	// what this view needs starts now, on its own
+	VK_ExecuteCopies();
+	vks.poolGrown = false;
 	for ( const drawSurf_t *surf = view->aheadSurfs; surf; surf = surf->nextOnLight ) {
 		const srfTriangles_t *tri = surf->geo;
 		const vertCache_t *block = tri->ambientCache;
@@ -1708,10 +1730,21 @@ static void VK_Scene_MeshesAhead( const viewDef_t *view ) {
 			break;
 		}
 		vks.slots[slot].usedSerial = vkr.frameSerial;
+		vks.slots[slot].aheadView = vkr.copyQueue ? vks.viewNum : 0;
 		// what rays can hit needs its acceleration structure as well. A perforated surface may get a micromap first.
 		if ( surf->material->Coverage() == MC_OPAQUE && !VK_IsGBufferDecal( surf ) ) {
-			vks.aheadGeometry.push_back( VK_StaticGeometryIndex( slot ) );
+			if ( vkr.copyQueue ) {
+				vks.copiedAhead.push_back( std::make_pair( slot, vks.viewNum ) );
+			} else {
+				vks.aheadGeometry.push_back( VK_StaticGeometryIndex( slot ) );
+			}
 		}
+	}
+	// a pool that grew has moved, with everything this view draws
+	if ( vks.poolGrown ) {
+		VK_ExecuteCopies();
+	} else {
+		VK_ExecuteCopiesAhead();
 	}
 }
 
@@ -2939,6 +2972,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// the next view builds. Slot reclaiming and id recycling are per frame, and only the history view (the
 	// first main view, see vk_backend.cpp) records the transforms that the next frame's velocity uses.
 	const bool historyView = VK_Backend_IsHistoryView();
+	VK_WaitForCopiesAhead();
+	vks.viewNum++;
 	if ( vks.lastViewSerial != vkr.frameSerial ) {
 		vks.lastViewSerial = vkr.frameSerial;
 		VK_ReclaimSlots();

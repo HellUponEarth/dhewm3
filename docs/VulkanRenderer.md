@@ -23,6 +23,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkValidation` | `0` | Khronos validation layer plus NVRHI's validation (slow, for development). |
 | `r_vkDevice` | `-1` | Index of the Vulkan device to use, `-1` picks the best one. |
 | `r_vkAsyncCompute` | `1` | Run async passes on a compute-only queue so they overlap graphics work (`vid_restart`). |
+| `r_vkCopyQueue` | `1` | Copy new meshes and streamed textures with the card's copy-only queue while it goes on drawing (`vid_restart`). The device line of the log says whether there is one; a card without one copies between two pieces of drawing, as with 0. Meshes of the next rooms (`r_vkMeshCopyKB`) are not waited for until the next view, so their ray tracing structures come one frame later. Sub images, video frames and textures that the card compresses itself stay on the graphics queue. Saves graphics card time only, the processor's share of a copy stays, plus one or two submissions in a frame that copies something. |
 | `r_vkParallelRecording` | `1` | Record the frame's passes on the job system's worker threads (needs `com_jobs 1`). |
 | `r_vkDynamicResolution` | `1` | Lower the 3D render resolution when the GPU misses `r_vkDynResTargetMs`. |
 | `r_vkDynResTargetMs` | `0` | GPU frame time to hold; `0` = the display refresh (`r_displayRefresh`, 60 Hz when unset). |

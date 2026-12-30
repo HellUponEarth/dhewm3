@@ -1890,6 +1890,7 @@ static CVarOption videoOptionsImmediately[] = {
 	// End of Code Modification - FSR Upscaling
 	CVarOption( "r_vkVRCS", "Variable Rate Shading", OT_BOOL ),
 	CVarOption( "r_vkAsyncCompute", "Async Compute", OT_BOOL ),
+	CVarOption( "r_vkCopyQueue", "Copy New Meshes and Textures Beside the Drawing (needs vid_restart)", OT_BOOL ),
 	// End of Code Modification - Vulkan Renderer Options
 };
 
