@@ -139,8 +139,3 @@ def outfactory8():   # rusty boards leaning out between two gutters, 128 x 128
             P.append(bevel(o, .3))
         P.append(fold(x0, x1, [(97, d-.1), (111.4, -2.6)], 'paint', B))
     P += [slab(R(-2, 112.4, 130, 130), B, -1.2, 'frame', .6, .35), slab(R(33, 112, 47, 118, .4), B, -.3, 'frame', .5, .3), slab(R(81, 112, 95, 118, .4), B, -.3, 'frame', .5, .3)]+rivets([(x, y) for x, y in ((4, 118), (12, 118), (8, 123), (17, 123), (100, 118), (108, 118), (104, 123), (113, 123), (62, 121), (70, 121))], -1.2, 1.1, .5, 8, 'frame'); return done('outfactory8', P, 128, 128)
-
-def outfactory2():   # crossed beams over a deep box, 64 x 64
-    scale(2, 64); B = -5; P = [ground(128, 128, 4.9)]; o = plate('frame', R(.3, .3, 127.7, 127.7), B, -.4, 'paint'); hole(o, R(21, 8, 109, 119), 4.4, 'paint', -.4, 3.6); P.append(o)
-    P += [beam(a, b, 13, B, d, 'paint', .4) for a, b, d in (((22, 14), (108, 112), -.6), ((22, 112), (108, 14), -.7))]+[beam(a, b, 7, -1, .1, 'frame', .3) for a, b in (((27, 20), (44, 39)), ((103, 20), (86, 39)), ((44, 87), (27, 106)), ((86, 87), (103, 106)))]+[bevel(plate('hub', regular(65, 63, 13, 8), B, .2, 'frame', .5), .25)]+rivets([(65, 63)], .2, 2.2, .5, 8)
-    P += [slab(R(x0, -3, x1, 131), B, d, 'frame', .5, .3) for x0, x1, d in ((-3, 5, .1), (13.4, 20, 0), (109.6, 116.6, 0), (125, 131, .1))]+[slab(R(x, 74+5*k, x+4.4, 76.6+5*k), -.6, .2, 'dark', .2, .1) for x in (7.2, 118.4) for k in range(4)]+[slab(R(-3, y, 131, y+5), B, -.15, 'frame', .4, .25) for y in (-2, 122)]; return done('outfactory2', P, 64, 64)
