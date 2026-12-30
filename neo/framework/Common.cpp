@@ -426,6 +426,122 @@ static void Com_LimitFrameRate() {
 }
 // End of Code Modification - Uncapped Frame Rate
 
+// Code Modification - Late Look
+static idCVar com_lowDelay( "com_lowDelay", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE,
+	"1 = when the graphics card or the display limits the frame rate, start a frame only when they are nearly ready for it, so "
+	"that finished frames with old input don't queue up, 0 = start every frame at once. Single player only" );
+
+/*
+====================
+Com_DelayFrame
+
+	While the processor is faster than the graphics card, it finishes a frame early and the frame then waits for the card, with
+	input that gets old. Here the processor waits first and reads the input afterwards.
+
+	The wait of the back end tells how much time there is. When it is longer than the game logic takes, the two needn't run side
+	by side: the back end is finished first, and the frame starts after its wait. What is still left then becomes the delay.
+	DELAY_RESERVE always stays, or the card would run dry whenever a frame takes the processor a bit longer, and that costs
+	frames. A frame that came too late shortens the delay at once, several in a row end it.
+
+	Some drivers wait for the frame they have just been given. No delay makes that wait shorter, it would only cost frames. So the
+	delay grows in steps, and growth that didn't shorten the wait is taken back.
+====================
+*/
+static void Com_DelayFrame() {
+	static const double	DELAY_RESERVE = 2.0;	// ms
+	static const double	DELAY_MAX = 25.0;
+	static const int	DELAY_SETTLE = 3;		// frames until a new delay shows in the waits
+	static const int	DELAY_WATCH = 8;		// frames that have to agree
+	static const double	DELAY_STEP = 4.0;		// the most the delay grows at once
+	static const double	DELAY_JUDGE = 2.0;		// less growth can't be told from the usual ups and downs
+	static const int	DELAY_USELESS = 3;		// useless growth so many times in a row ends the delay for a while
+	static const double	DELAY_PAUSE = 10000.0, DELAY_PAUSE_MAX = 300000.0;
+	static bool		hold;						// the back end is finished before the next frame starts
+	static double	delay, leastWait, tics;
+	static double	lastEnd, lastWaits, lastGame;
+	static double	growth, waitBefore;			// growth not judged yet and the wait before it
+	static double	pause = DELAY_PAUSE, pauseEnd;
+	static int		frames, lateFrames, useless;
+
+	// the benchmark measures what the machine can do
+	const bool stopped = Sys_MillisecondsPrecise() - lastEnd > 100.0;		// after a menu or a level load everything is different
+	const bool wanted = com_lowDelay.GetBool() && sessLocal.IsPlayingSinglePlayer() && !Benchmark_Active();
+	if ( hold && wanted && !stopped ) {
+		EngineCore_SyncRenderThread();
+	}
+	const double start = Sys_MillisecondsPrecise();
+	const double waits = FrameTimes_Ms( FRAMETIME_GPUWAIT ) + FrameTimes_Ms( FRAMETIME_DISPLAY );
+	const double waited = waits - lastWaits;
+	const double game = FrameTimes_Ms( FRAMETIME_GAME );
+	tics += ( game - lastGame - tics ) * 0.1;
+	lastWaits = waits;
+	lastGame = game;
+	if ( !wanted || stopped ) {
+		hold = false;
+		delay = growth = 0.0;
+		frames = lateFrames = useless = 0;
+		lastEnd = start;
+		return;
+	}
+
+	frames++;
+	if ( hold && waited < DELAY_RESERVE * 0.25 ) {
+		lateFrames++;
+		delay = lateFrames == 1 ? delay - DELAY_RESERVE * 0.5 : delay * 0.5;
+		if ( delay < 0.25 ) {
+			delay = 0.0;
+			hold = lateFrames < 3;
+		}
+		growth = 0.0;
+		frames = 0;
+	} else {
+		lateFrames = 0;
+		if ( frames > DELAY_SETTLE ) {
+			leastWait = frames == DELAY_SETTLE + 1 ? waited : Min( leastWait, waited );
+		}
+		if ( frames == DELAY_SETTLE + DELAY_WATCH ) {
+			const double spare = leastWait - DELAY_RESERVE;
+			const bool judge = growth >= DELAY_JUDGE;
+			if ( !hold ) {
+				hold = spare > tics && start > pauseEnd;
+				growth = 0.0;
+			} else if ( judge && leastWait > waitBefore - growth * 0.5 ) {
+				delay = Max( 0.0, delay - growth );
+				growth = 0.0;
+				if ( ++useless == DELAY_USELESS ) {
+					hold = false;
+					delay = 0.0;
+					useless = 0;
+					pauseEnd = start + pause;
+					pause = Min( pause * 2.0, DELAY_PAUSE_MAX );
+				}
+			} else if ( spare <= 0.0 ) {
+				delay = Max( 0.0, delay + spare );
+				growth = 0.0;
+			} else {
+				if ( judge ) {
+					useless = 0;
+					pause = DELAY_PAUSE;
+					growth = 0.0;
+				}
+				if ( growth == 0.0 ) {
+					waitBefore = leastWait;
+				}
+				const double step = Min( Min( spare * 0.5, DELAY_STEP ), DELAY_MAX - delay );
+				delay += step;
+				growth += step;
+			}
+			frames = 0;
+		}
+	}
+	if ( hold && delay > 0.0 ) {
+		Sys_SleepUntilPrecise( start + delay );
+		FrameTimes_Add( FRAMETIME_DELAY, Sys_MillisecondsPrecise() - start );
+	}
+	lastEnd = Sys_MillisecondsPrecise();
+}
+// End of Code Modification - Late Look
+
 // DG: waits until com_ticNumber should be increased and then calls Com_UpdateFrameTime() to make that happen
 void Com_WaitForNextTicStart() {
 	D3P_CPUSampleFn();
@@ -2447,6 +2563,7 @@ void idCommonLocal::Frame( void ) {
 
 		{
 			CrashReport_Phase( "waiting for the next frame" );	// Code Modification - Crash Reports
+			Com_DelayFrame();	// Code Modification - Late Look: before the tics are timed below
 			const double limitStart = Sys_MillisecondsPrecise();	// Code Modification - Slow Frame Log
 			// Code Modification - Uncapped Frame Rate: the next frame starts at once, whether or not a tic is due
 			if ( Com_UncappedFrames() ) {

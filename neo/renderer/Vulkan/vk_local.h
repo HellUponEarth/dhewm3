@@ -212,6 +212,7 @@ private:
 typedef struct {
 	nvrhi::EventQueryHandle	done;	// signaled when the GPU finished the frame
 	bool					submitted;
+	double					mouseRead;	// see MouseDelay_Read
 	idVkStreamBuffer		stream;
 } vkFrame_t;
 

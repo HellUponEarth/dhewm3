@@ -2663,6 +2663,12 @@ void idSessionLocal::PacifierUpdate() {
 	idAsyncNetwork::server.PacifierUpdate();
 }
 
+// Code Modification - Late Look
+static idCVar in_lateLook( "in_lateLook", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE,
+	"1 = read the mouse once more right before each picture and turn the view and the weapon by it, 0 = the view comes from "
+	"the game's last update. Single player only" );
+// End of Code Modification - Late Look
+
 /*
 ===============
 idSessionLocal::Draw
@@ -2713,6 +2719,11 @@ void idSessionLocal::Draw() {
 		// normal drawing for both single and multi player
 		if ( !com_skipGameDraw.GetBool() && GetLocalClientNum() >= 0 ) {
 			R_Interp_BeginFrame( rw, Com_TicFraction( lastGameTic ) );	// Code Modification - Uncapped Frame Rate
+			// Code Modification - Late Look: the last moment before the view is built
+			mouseLook_t look;
+			const bool lateLook = in_lateLook.GetBool() && IsPlayingSinglePlayer() && usercmdGen->LateLook( look );
+			R_Interp_FrameLook( rw, lateLook ? &look : NULL );
+			// End of Code Modification - Late Look
 			// draw the game view
 			int	start = Sys_Milliseconds();
 			gameDraw = game->Draw( GetLocalClientNum() );
@@ -3133,6 +3144,11 @@ void idSessionLocal::RunGameTic() {
 	if ( !cmdDemoFile ) {
 		// get a locally created command
 		cmd = usercmdGen->GetDirectUsercmd();
+		// Code Modification - Late Look
+		mouseLook_t look;
+		usercmdGen->CommandLook( look );
+		R_Interp_TicLook( rw, look );
+		// End of Code Modification - Late Look
 		lastGameTic++;
 	}
 

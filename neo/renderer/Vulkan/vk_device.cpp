@@ -1616,6 +1616,9 @@ static void VK_WaitForFrame( vkFrame_t &frame ) {
 		VK_WaitEventQueryChecked( frame.done );
 		vkGpuWaitMs += Sys_MillisecondsPrecise() - waitStart;
 		frame.submitted = false;
+		if ( frame.mouseRead > 0.0 ) {
+			MouseDelay_Finished( frame.mouseRead );
+		}
 		VK_Graph_FrameSlotReused( (int)( &frame - vkr.frames ) );
 		VK_FetchCrashShot( (int)( &frame - vkr.frames ) );
 	}
@@ -1823,6 +1826,7 @@ void VK_EndFrame( void ) {
 	vkr.device->resetEventQuery( frame.done );
 	vkr.device->setEventQuery( frame.done, nvrhi::CommandQueue::Graphics );
 	frame.submitted = true;
+	frame.mouseRead = MouseDelay_TakeRead();
 
 	if ( present ) {
 		vk::PresentInfoKHR info;

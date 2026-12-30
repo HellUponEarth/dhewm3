@@ -353,6 +353,10 @@ public:
 	int				KeyState( int key );
 
 	usercmd_t		GetDirectUsercmd( void );
+	// Code Modification - Late Look
+	void			CommandLook( mouseLook_t &look );
+	bool			LateLook( mouseLook_t &look );
+	// End of Code Modification - Late Look
 
 private:
 	void			MakeCurrent( void );
@@ -366,6 +370,7 @@ private:
 	void			JoystickMove( void );
 	void			JoystickFakeMouse(float axis_x, float axis_y, float deadzone);
 	void			MouseMove( void );
+	void			MouseTurn( float mx, float my, float &pitch, float &yaw ) const;	// Code Modification - Late Look
 	void			CmdButtons( void );
 
 	void			Mouse( void );
@@ -383,6 +388,7 @@ private:
 	}
 
 	idVec3			viewangles;
+	mouseLook_t		commandLook;	// Code Modification - Late Look
 	int				flags;
 	int				impulse;
 
@@ -498,6 +504,7 @@ idUsercmdGenLocal::idUsercmdGenLocal( void ) {
 	toggled_zoom.Clear();
 	toggled_run.on = false;	// Code Modification - Gameplay Options: always run is added on top of it
 
+	commandLook.pitch = commandLook.yaw = commandLook.time = 0.0;	// Code Modification - Late Look
 	lastLookValuePitch = lastLookValueYaw = 0.0f;
 	joyMouseRest[0] = joyMouseRest[1] = 0.0f;	// Code Modification - Game Steps
 
@@ -648,6 +655,21 @@ void idUsercmdGenLocal::KeyMove( void ) {
 	}
 }
 
+// Code Modification - Late Look
+/*
+=================
+idUsercmdGenLocal::MouseTurn
+
+Degrees the view turns for a mouse movement that sensitivity has been applied to
+=================
+*/
+void idUsercmdGenLocal::MouseTurn( float mx, float my, float &pitch, float &yaw ) const {
+	// m_invertLook 2 and 3 invert looking left/right, 1 and 3 looking up/down
+	yaw = -m_yaw.GetFloat() * mx * ( ( m_invertLook.GetInteger() & 2 ) ? -1.0f : 1.0f );
+	pitch = m_pitch.GetFloat() * my * ( ( m_invertLook.GetInteger() & 1 ) ? -1.0f : 1.0f );
+}
+// End of Code Modification - Late Look
+
 /*
 =================
 idUsercmdGenLocal::MouseMove
@@ -673,7 +695,7 @@ void idUsercmdGenLocal::MouseMove( void ) {
 	if ( smooth > 8 ) {
 		smooth = 8;
 	}
-	smooth *= samples;
+	smooth = ( smooth - 1 ) * samples + 1;	// 1 means unsmoothed at every rate, and not half of the movement a step later
 	mx = 0;
 	my = 0;
 	for ( i = 0 ; i < smooth ; i++ ) {
@@ -728,9 +750,13 @@ void idUsercmdGenLocal::MouseMove( void ) {
 	mouseDx = 0;
 	mouseDy = 0;
 
-	if ( !strafeMx && !strafeMy ) {
+	// Code Modification - Late Look: the strafe samples can cancel each other out while the view still has to turn
+	if ( !strafeMx && !strafeMy && !mx && !my ) {
 		return;
 	}
+	float turnPitch, turnYaw;
+	MouseTurn( mx, my, turnPitch, turnYaw );
+	// End of Code Modification - Late Look
 
 	if ( ButtonState( UB_STRAFE ) || !( cmd.buttons & BUTTON_MLOOK ) ) {
 		// add mouse X/Y movement to cmd
@@ -745,17 +771,19 @@ void idUsercmdGenLocal::MouseMove( void ) {
 	}
 
 	if ( !ButtonState( UB_STRAFE ) ) {
-		// m_invertLook 2 and 3 invert looking left/right
-		float invYaw = ( m_invertLook.GetInteger() & 2 ) ? -1.0f : 1.0f;
-		viewangles[YAW] -= m_yaw.GetFloat() * mx * invYaw;
+		// Code Modification - Late Look
+		viewangles[YAW] += turnYaw;
+		commandLook.yaw += turnYaw;
+		// End of Code Modification - Late Look
 	} else {
 		cmd.rightmove = idMath::ClampChar( (int)(cmd.rightmove + strafeMx) );
 	}
 
 	if ( !ButtonState( UB_STRAFE ) && ( cmd.buttons & BUTTON_MLOOK ) ) {
-		// m_invertLook 1 and 3 invert looking up/down
-		float invPitch = ( m_invertLook.GetInteger() & 1 ) ? -1.0f : 1.0f;
-		viewangles[PITCH] += m_pitch.GetFloat() * my * invPitch;
+		// Code Modification - Late Look
+		viewangles[PITCH] += turnPitch;
+		commandLook.pitch += turnPitch;
+		// End of Code Modification - Late Look
 	} else {
 		cmd.forwardmove = idMath::ClampChar( (int)(cmd.forwardmove - strafeMy) );
 	}
@@ -1458,6 +1486,7 @@ usercmd_t idUsercmdGenLocal::GetDirectUsercmd( void ) {
 
 	// process the system mouse events
 	Mouse();
+	commandLook.time = Sys_MillisecondsPrecise();	// Code Modification - Late Look
 
 	// process the system keyboard events
 	Keyboard();
@@ -1475,3 +1504,37 @@ usercmd_t idUsercmdGenLocal::GetDirectUsercmd( void ) {
 
 	return cmd;
 }
+
+// Code Modification - Late Look
+/*
+================
+idUsercmdGenLocal::CommandLook
+================
+*/
+void idUsercmdGenLocal::CommandLook( mouseLook_t &look ) {
+	look = commandLook;
+}
+
+/*
+================
+idUsercmdGenLocal::LateLook
+================
+*/
+bool idUsercmdGenLocal::LateLook( mouseLook_t &look ) {
+	look = commandLook;
+	// m_smooth asks for a view that comes later
+	if ( Inhibited() || ButtonState( UB_STRAFE ) || m_smooth.GetInteger() > 1 ) {
+		return false;
+	}
+	int dx, dy;
+	Sys_PeekMouseMotion( dx, dy );
+	look.time = Sys_MillisecondsPrecise();
+	float pitch, yaw;
+	MouseTurn( dx * sensitivity.GetFloat(), dy * sensitivity.GetFloat(), pitch, yaw );
+	look.yaw += yaw;
+	if ( ButtonState( UB_MLOOK ) ^ in_freeLook.GetInteger() ) {
+		look.pitch += pitch;
+	}
+	return true;
+}
+// End of Code Modification - Late Look

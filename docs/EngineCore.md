@@ -46,6 +46,8 @@ the thread-safety rules jobs must follow).
 | `r_jobsMonsters` | `1` | With `com_jobs 1`: skins every animated model in view, tangents included, in one parallel batch. `0` skins them one after the other. |
 | `r_jobsView` | `1` | With `com_jobs 1`: looks up on the worker threads which entity each light touches and what of it is lit or casts a shadow. Whatever has to be made first (a new interaction, a cut-out light list, a vertex cache) is still made on the main thread. `0` does all of it there. |
 | `com_uncapFPS` | `1` | Single player draws frames between the 60 game tics a second, see below. `0` is one frame per tic. |
+| `in_lateLook` | `1` | Reads the mouse once more right before each picture, see below. `0`: the view comes from the last tic. |
+| `com_lowDelay` | `1` | Starts a frame only when the graphics card is nearly ready for it, see below. `0`: at once. |
 | `com_maxFPS` | `0` | With `com_uncapFPS`: most frames per second, `0` = no limit (vsync still applies). |
 | `com_jobThreads` | `0` | Worker threads; `0` = logical cores - 1. |
 | `com_jobSpin` | `2000` | Pause loops an idle worker polls for new work before it sleeps. Waking a thread costs several microseconds, more than many small jobs take. `0` sleeps at once. |
@@ -220,3 +222,22 @@ sees these values: they are in place only while `RenderScene` runs.
 - Teleports and camera cuts are not blended (128 units or 60 degrees in one tic).
 - Models the game rebuilds itself (cloth, breaking glass, liquids) still move 60 times a second.
 - Off in menus, multiplayer, demos, AVI captures and editors, and on a 60 Hz display with vsync, where it could show nothing more.
+- After several tics in one frame the weapon and its lights are placed by the last tic, relative to the camera. Interpolated on
+  their own they drifted against it in fast turns.
+
+## Mouse delay (`in_lateLook`, `com_lowDelay`)
+
+Between a mouse movement and the picture that shows it lie the wait for the next tic, the interpolation above, the front end
+and the frames that queue for the graphics card. Two parts, single player only, which the game code never sees, so any game
+library works with them:
+
+- **Late look.** Right before `RenderScene` the mouse movement no tic has got yet is read, without taking it away, and the
+  camera turns by it, with the weapon and the lights the player holds (`R_Interp_TurnView`, `R_Interp_ApplyLook`). The next tic
+  gets the same movement, so aiming and firing are unchanged. The engine compares the view with the mouse and leaves it alone
+  while the game doesn't follow the mouse: cutscenes, the PDA, turrets. Off with `m_smooth` above 1.
+- **Low delay.** `Com_DelayFrame` moves the wait for the graphics card from the end of a frame to its start, before the input is
+  read. It keeps 2 ms in reserve so that the card doesn't run dry, and takes back a delay that didn't shorten the wait (some
+  drivers wait for the frame they were just given). It does nothing while the processor limits the frame rate.
+
+The log has a line per level, `mouse: a picture is finished ... ms after the mouse was read for it`. It ends when the graphics
+card is done, the display's own delay comes on top.

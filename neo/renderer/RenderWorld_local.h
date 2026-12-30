@@ -99,6 +99,7 @@ typedef struct {
 
 #include "renderer/WallHoles.h"	// Code Modification - Wall Holes
 #include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
+#include "framework/UsercmdGen.h"	// Code Modification - Late Look
 #include "renderer/MarsSky.h"	// Code Modification - Mars Sky
 
 // Code Modification - Meshes Ahead: how far the search for meshes to copy has come (MeshesAhead.cpp)
@@ -220,7 +221,26 @@ public:
 		renderView_t		prev, cur;			// the camera the game asked for in the last two tics it drew
 		int					prevTic, tic;
 		int					drawnTime;
+		mouseLook_t			prevLook, look;		// Code Modification - Late Look: what the mouse had done in these tics
 	} interpView_t;
+	// Code Modification - Late Look: see FrameInterpolation.cpp
+	typedef struct {
+		bool				on;					// the frame's scenes are turned to where the mouse is now
+		mouseLook_t			tic, now;
+		mouseLook_t			judged;				// CheckFollow: the last tic it looked at
+		float				judgedView[2];		// pitch, yaw
+		float				mouseMoved[2], viewMoved[2];
+		bool				follows[2];			// the game turns the view with the mouse
+		bool				turned;				// the scene being drawn is
+		int					viewID;
+		bool				fromTic;			// ... from where the last tic had them, not from their in-between place
+		idVec3				eyeBefore;			// the held things move with the view from here
+		idVec3				eye;				// to here
+		idMat3				turn;
+		idList<int>			entities;			// what the player holds: the weapon and its lights
+		idList<int>			lights;
+	} lateLook_t;
+	// End of Code Modification - Late Look
 	typedef struct {
 		bool				active;
 		bool				applied;			// the moving definitions hold in-between transforms
@@ -231,6 +251,7 @@ public:
 		interpView_t		views[INTERP_MAX_VIEWS];
 		idList<int>			entities;			// definitions that moved in this tic or the one before
 		idList<int>			lights;
+		lateLook_t			look;				// Code Modification - Late Look
 	} frameInterp_t;
 	frameInterp_t			interp;
 	// End of Code Modification - Uncapped Frame Rate

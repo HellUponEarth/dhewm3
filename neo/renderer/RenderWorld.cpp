@@ -181,6 +181,9 @@ idRenderWorldLocal::idRenderWorldLocal() {
 		interp.views[i].prevTic = interp.views[i].tic = -1;
 		interp.views[i].drawnTime = -1;
 	}
+	interp.look.on = interp.look.turned = false;	// Code Modification - Late Look
+	interp.look.follows[0] = interp.look.follows[1] = false;
+	interp.look.judged.time = 0.0;
 	// End of Code Modification - Uncapped Frame Rate
 	lastDecalId = 0;	// Code Modification - Joined Decals
 }
@@ -377,6 +380,7 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 
 	def->parms = *re;
 	def->jointsHash = r_skipUnchangedPose.GetBool() ? R_JointsHash( re ) : 0;	// Code Modification - Unchanged Pose
+	R_Interp_HoldEntity( this, def, re );	// Code Modification - Late Look
 
 	R_AxisToModelMatrix( def->parms.axis, def->parms.origin, def->modelMatrix );
 
@@ -537,6 +541,7 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 	}
 
 	light->parms = *rlight;
+	R_Interp_HoldLight( this, light );	// Code Modification - Late Look
 	light->lastModifiedFrameNum = tr.frameCount;
 	if ( session->writeDemo && light->archived ) {
 		WriteFreeLight( lightHandle );
@@ -1145,7 +1150,7 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	copy = *renderView;
 	// Code Modification - Uncapped Frame Rate: the camera and everything that moved are drawn part of the way from the previous tic to
 	// this one. The game's own values are back in place before this returns.
-	if ( interp.active ) {
+	if ( interp.active || interp.look.on ) {	// Code Modification - Late Look
 		R_Interp_View( this, copy );
 		renderView = &copy;
 	}
@@ -1162,6 +1167,7 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	}
 
 	R_Interp_ApplyWorld( this );	// Code Modification - Uncapped Frame Rate
+	R_Interp_ApplyLook( this );	// Code Modification - Late Look
 	TurnWallPanels( renderView->time );	// Code Modification - Turning Fans
 
 	// close any gui drawing

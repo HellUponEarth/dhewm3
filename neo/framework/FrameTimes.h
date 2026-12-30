@@ -26,6 +26,7 @@ typedef enum {
 	FRAMETIME_DISPLAY,		// the back end waited for the display (vsync)
 	FRAMETIME_SYNC,			// the main thread waited for the render thread
 	FRAMETIME_LIMIT,		// waited on purpose: frame limit, or no tic due
+	FRAMETIME_DELAY,		// waited before the frame so that it needn't wait for the graphics card, see Com_DelayFrame()
 	FRAMETIME_COUNT
 } frameTime_t;
 
@@ -34,6 +35,13 @@ void		FrameTimes_Add( frameTime_t what, double ms );
 void		FrameTimes_AddTic( void );
 double		FrameTimes_Ms( frameTime_t what );		// since the program started: take the difference
 int			FrameTimes_Tics( void );
+
+// How old the mouse position is that a picture shows, when the graphics card has finished it. The main thread says when the
+// mouse was read for the view it builds, the back end takes that along with the frame.
+void		MouseDelay_Read( double time );
+void		MouseDelay_HandOver( void );		// the view goes to the back end, which has finished the frame before
+double		MouseDelay_TakeRead( void );		// 0 = the frame shows no view of the player
+void		MouseDelay_Finished( double time );	// a frame with this mouse position is done
 
 // what FRAMETIME_BACKEND is made of. Its sum alone left open which part of the
 // renderer was slow on a player's machine, where nobody can attach a profiler.

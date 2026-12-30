@@ -93,6 +93,49 @@ int FrameTimes_Tics( void ) {
 	return ticSum.load( std::memory_order_relaxed );
 }
 
+static double					mouseRead;			// of the frame that is being made, main thread
+static std::atomic<double>		mouseReadDrawn;		// of the frame the back end draws
+static std::atomic<long long>	mouseDelaySum;		// microseconds
+static std::atomic<int>			mouseDelayFrames;
+
+/*
+====================
+MouseDelay_Read
+====================
+*/
+void MouseDelay_Read( double time ) {
+	mouseRead = time;
+}
+
+/*
+====================
+MouseDelay_HandOver
+====================
+*/
+void MouseDelay_HandOver( void ) {
+	mouseReadDrawn.store( mouseRead );
+	mouseRead = 0.0;
+}
+
+/*
+====================
+MouseDelay_TakeRead
+====================
+*/
+double MouseDelay_TakeRead( void ) {
+	return mouseReadDrawn.exchange( 0.0 );
+}
+
+/*
+====================
+MouseDelay_Finished
+====================
+*/
+void MouseDelay_Finished( double time ) {
+	mouseDelaySum.fetch_add( (long long)( ( Sys_MillisecondsPrecise() - time ) * 1000.0 ), std::memory_order_relaxed );
+	mouseDelayFrames.fetch_add( 1, std::memory_order_relaxed );
+}
+
 static std::atomic<long long>	stepSums[RENDERSTEP_COUNT];		// microseconds
 
 /*
@@ -319,7 +362,7 @@ static const char *Slowest( const double *ms ) {
 	const double game = ms[FRAMETIME_GAME];
 	const double recording = ms[FRAMETIME_BACKEND];
 	// waiting for the card is only there if the card is the slowest of them
-	if ( ms[FRAMETIME_GPUWAIT] > 0.1 * ( game + view + recording ) ) {
+	if ( ms[FRAMETIME_GPUWAIT] + ms[FRAMETIME_DELAY] > 0.1 * ( game + view + recording ) ) {
 		return "the graphics card";
 	}
 	if ( recording > game + view ) {
@@ -342,6 +385,8 @@ typedef struct {
 	int			stops;
 	double		longestStop;
 	double		written;		// ms at the last line
+	double		mouseDelay;		// ms, all frames since the program started, at the last line
+	int			mouseFrames;
 } levelTotals_t;
 
 static levelTotals_t	level;
@@ -359,6 +404,14 @@ static void WriteLevel( void ) {
 	common->Printf( "level: %s, %.0f s played, %.1f FPS on average, %.1f %% of the time under 55 FPS, %.1f %% under 30, %d stops, longest %.0f ms\n",
 		level.map.c_str(), level.ms / 1000.0, level.frames * 1000.0 / level.ms, level.under55 * 100.0 / level.seconds,
 		level.under30 * 100.0 / level.seconds, level.stops, level.longestStop );
+	const double mouseDelay = mouseDelaySum.load() * 0.001;
+	const int mouseFrames = mouseDelayFrames.load();
+	if ( mouseFrames > level.mouseFrames ) {
+		common->Printf( "mouse: a picture is finished %.1f ms after the mouse was read for it, on average since the last such line\n",
+			( mouseDelay - level.mouseDelay ) / ( mouseFrames - level.mouseFrames ) );
+	}
+	level.mouseDelay = mouseDelay;
+	level.mouseFrames = mouseFrames;
 }
 
 /*
@@ -423,8 +476,9 @@ static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t
 	R_Stats_View( origin, axis );
 	common->Printf( "slow: %.0f FPS, %.1f ms per frame (worst %.1f) in %s at %.0f %.0f %.0f %.0f, limited by %s\n", 1000.0 / Max( frameMs, 0.001 ), frameMs, w.worst,
 		sessLocal.GetCurrentMapName(), origin.x, origin.y, origin.z, axis.ToAngles().yaw, Slowest( ms ) );
-	common->Printf( "  main thread: game logic %.1f ms in %.1f tics, building the view %.1f, waiting for the render thread %.1f, frame limit %.1f\n",
-		ms[FRAMETIME_GAME], ( FrameTimes_Tics() - w.tics ) / frames, ms[FRAMETIME_FRONTEND], ms[FRAMETIME_SYNC], ms[FRAMETIME_LIMIT] );
+	common->Printf( "  main thread: game logic %.1f ms in %.1f tics, building the view %.1f, waiting for the render thread %.1f, frame limit %.1f, reading the mouse later %.1f\n",
+		ms[FRAMETIME_GAME], ( FrameTimes_Tics() - w.tics ) / frames, ms[FRAMETIME_FRONTEND], ms[FRAMETIME_SYNC], ms[FRAMETIME_LIMIT],
+		ms[FRAMETIME_DELAY] );
 	common->Printf( "%s; slowest model %.1f %s\n", StepLine( w.steps, RENDERSTEP_FIRST_VIEW, RENDERSTEP_COUNT, frames ).c_str(), slowestModelMs, slowestModel.c_str() );
 	common->Printf( "  render thread: recording %.1f ms, waiting for the graphics card %.1f, for the display %.1f\n",
 		ms[FRAMETIME_BACKEND], ms[FRAMETIME_GPUWAIT], ms[FRAMETIME_DISPLAY] );
@@ -602,6 +656,8 @@ SlowLog_LevelStarts
 void SlowLog_LevelStarts( void ) {
 	WriteLevel();
 	level = levelTotals_t();
+	level.mouseDelay = mouseDelaySum.load() * 0.001;
+	level.mouseFrames = mouseDelayFrames.load();
 	level.map = sessLocal.GetCurrentMapName();
 	slowLogFresh = true;
 	SlowLog_Frame();

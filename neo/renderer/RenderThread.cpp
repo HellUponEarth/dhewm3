@@ -454,6 +454,7 @@ R_RenderThread_BeginHandOff
 bool R_RenderThread_BeginHandOff( void ) {
 	// the previous frame's back end is done before anything of this frame is handed over
 	R_RenderThread_Sync();
+	MouseDelay_HandOver();
 #if RT_HAVE_THREADS
 	const bool wanted = r_renderThread.GetBool() && !r_skipBackEnd.GetBool();
 	if ( wanted && !rt.thread ) {

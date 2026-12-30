@@ -271,6 +271,8 @@ public:
 	idMat3					interpAxis;
 	idVec3					interpSavedOrigin;
 	idMat3					interpSavedAxis;
+	bool					lookListed;				// Code Modification - Late Look: held by the player
+	bool					lookTurned;				// ... and its planes are those of a turned view
 	// End of Code Modification - Uncapped Frame Rate
 };
 
@@ -361,6 +363,7 @@ public:
 	idMat3					interpAxis;
 	idVec3					interpSavedOrigin;
 	idMat3					interpSavedAxis;
+	bool					lookListed;				// Code Modification - Late Look: held by the player
 	idJointMat *			poseJoints[2];			// the poses of the last two tics it was drawn in
 	int						poseTic[2];
 	int						poseCur;
