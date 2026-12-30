@@ -284,9 +284,13 @@ float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penu
 			rayOrigin += toLamp * min( 2.5 * bodySize / max( reach, 1.0 ), 0.9 );
 		}
 	}
+	vec3 lamp = target;
 	target = ShadowRayEnd( l, rayOrigin, target );
 	float blocker;
 	float visible = TraceShadowBlocker( rayOrigin, target, ShadowMaskOfLight( l.flags ), blocker );	// casters by light
+	if ( ( l.flags & LIGHT_SUN ) != 0u ) {
+		blocker *= distance( rayOrigin, target ) / distance( rayOrigin, lamp );	// of the whole way
+	}
 	if ( visible <= 0.0 ) {
 		// similar triangles: narrow where the caster touches the surface, wide where it stands closer to the lamp
 		penumbra = max( penumbra, 2.0 * radius * blocker / max( 1.0 - blocker, 0.05 ) );

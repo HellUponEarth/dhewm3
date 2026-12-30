@@ -107,7 +107,7 @@ void main() {
 							continue;	// unshadowed it would light smoke behind walls
 						}
 						traced++;
-						light *= TraceShadowMask( p, l.origin.xyz, ShadowMaskOfLight( l.flags ) );
+						light *= TraceShadowMask( p, ShadowRayEnd( l, p, l.origin.xyz ), ShadowMaskOfLight( l.flags ) );
 					}
 					if ( ext > 1e-5 && max( light.r, max( light.g, light.b ) ) > 0.004 ) {
 						vec3 to = l.origin.xyz - p;

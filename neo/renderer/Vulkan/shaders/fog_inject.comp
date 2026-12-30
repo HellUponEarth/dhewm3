@@ -33,6 +33,7 @@ layout( local_size_x = 4, local_size_y = 4, local_size_z = 4 ) in;
 
 layout( set = 0, binding = 23 ) uniform texture3D history;
 layout( set = 0, binding = 60 ) uniform texture2D hzb;	// the farthest depth of every block of pixels
+layout( set = 0, binding = 61 ) uniform texture3D openAir;	// 1 = sees all of the sky
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image3D froxels;	// rgb: in-scattered light, a: extinction
 
 /*
@@ -116,6 +117,30 @@ float ShaftVisibility( uvec3 f, vec3 target, uint mask ) {
 	return lit * 0.25;
 }
 
+/*
+====================
+Dust
+
+	How thick the dust is at p, in shares of what the weather brings; it blows by in gusts
+====================
+*/
+float Dust( vec3 p ) {
+	vec3 uvw = ( p - gc.dustOrigin.xyz ) * gc.dustSize.xyz;
+	if ( any( lessThan( uvw, vec3( 0.0 ) ) ) || any( greaterThan( uvw, vec3( 1.0 ) ) ) ) {
+		return 0.0;
+	}
+	float open = textureLod( sampler3D( openAir, samplers[GI_LINEAR_SAMPLER] ), uvw, 0.0 ).r;
+	if ( open <= 0.0 ) {
+		return 0.0;
+	}
+	// the pictures repeat after 2048 and 512 units, and the wind starts over after 65536
+	vec2 q = p.xy - gc.dustWind.xy + p.z * vec2( 0.3, -0.45 );
+	float gust = SampleLod( gc.dustNoise.x, q / 2048.0, 0.0 ).r;
+	float wisp = SampleLod( gc.dustNoise.x, q / 512.0 + gust * 0.2, 1.0 ).g;
+	float cloud = smoothstep( 0.25, 0.85, gust * 0.6 + wisp * 0.4 );
+	return open * mix( 0.7 + 0.6 * cloud, 0.25 + 1.6 * cloud, gc.dustWind.z );
+}
+
 void main() {
 	uvec3 f = gl_GlobalInvocationID;
 	if ( any( greaterThanEqual( f, gc.fogGrid.xyz ) ) ) {
@@ -131,7 +156,8 @@ void main() {
 	// The history makes up nine tenths of the result anyway, so the shadow rays of every other frame are enough. The halves
 	// are 4x4x2 froxels large and lie like a chess board: the card runs 32 froxels at once, and those should do the same.
 	uint part = ( ( f.x >> 2 ) + ( f.y >> 2 ) + ( f.z >> 1 ) ) & 1u;
-	if ( ( gc.fogGrid.w & FOG_HALF ) != 0u && part != ( ( gc.fogGrid.w & FOG_OTHER_HALF ) != 0u ? 1u : 0u ) ) {
+	// Lightning is too quick for that, the board would show.
+	if ( ( gc.fogGrid.w & FOG_HALF ) != 0u && gc.dustWind.w < 0.01 && part != ( ( gc.fogGrid.w & FOG_OTHER_HALF ) != 0u ? 1u : 0u ) ) {
 		// the middle of the slice, where a view that stands still reads the very same froxel
 		vec4 kept = FroxelHistory( ReconstructPosition( ndc, FroxelSliceDistance( float( f.z ) + 0.5 ) ) );
 		if ( kept.a >= 0.0 ) {
@@ -145,6 +171,15 @@ void main() {
 
 	float density = gc.fogParams.x;
 	vec3 inScatter = vec3( 0.0 );
+	vec3 dustTint = vec3( 1.0 );
+	float ambientShare = 1.0;	// of the fog; the dust has the light of the sky already
+	if ( gc.dustOrigin.w > 0.0 ) {
+		float dust = Dust( p ) * gc.dustOrigin.w;
+		density += dust;
+		ambientShare = gc.fogParams.x / max( density, 1e-9 );
+		inScatter = gc.dustColor.rgb * ( 1.0 - ambientShare );
+		dustTint = mix( vec3( 1.0 ), vec3( 0.72, 0.53, 0.39 ), 1.0 - ambientShare );	// white lamps look tan in it
+	}
 	vec3 shafts = vec3( 0.0 );
 	bool hasShafts = false;		// also in the shadow of a blade
 	vec3 middle = ReconstructPosition( ndc, FroxelSliceDistance( float( f.z ) + 0.5 ) );
@@ -159,7 +194,7 @@ void main() {
 			// shafts keep less of the past, which would show the jitter of p as a chess board
 			bool shaftLight = l.color.w > 0.0;
 			vec3 at = shaftLight ? middle : p;
-			vec3 light = LightColorAt( l, at );
+			vec3 light = LightColorAt( l, at ) * dustTint;
 			// Even 1000 units of fog in this light would add less than a quarter of what a display can show: no shadow ray
 			// for that. Thin fog has many such lights, at the edges of their volumes.
 			if ( max( light.r, max( light.g, light.b ) ) * ( density + l.color.w ) * 1000.0 <= 0.001 ) {
@@ -174,13 +209,13 @@ void main() {
 			if ( ( l.flags & LIGHT_NO_SHADOWS ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
 				// a light at the eye (the flashlight) always gets its ray. It had to
 				// queue with the others, so its beam vanished wherever enough lights overlapped
-				bool atEye = ( distance( l.origin.xyz, lc.viewOrigin.xyz ) < 64.0 || shaftLight ) && maxShadowed > 0u;	// Turning Fans: + shaftLight
+				bool atEye = ( distance( l.origin.xyz, lc.viewOrigin.xyz ) < 64.0 || shaftLight || ( l.flags & LIGHT_SUN ) != 0u ) && maxShadowed > 0u;	// Turning Fans: + shaftLight
 				if ( traced >= maxShadowed && !atEye ) {
 					continue;	// an unshadowed shaft would shine through walls: leave it out
 				}
 				traced += atEye ? 0u : 1u;
 				uint mask = ShadowMaskOfLight( l.flags );	// casters by light
-				light *= shaftLight ? ShaftVisibility( f, l.origin.xyz, mask ) : TraceShadowMask( p, l.origin.xyz, mask );	// Turning Fans: + shaftLight
+				light *= shaftLight ? ShaftVisibility( f, l.origin.xyz, mask ) : TraceShadowMask( p, ShadowRayEnd( l, p, l.origin.xyz ), mask );	// Turning Fans: + shaftLight
 				hasShafts = hasShafts || shaftLight;
 			}
 			inScatter += light;
@@ -190,7 +225,7 @@ void main() {
 	if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
 		// isotropic ambient: the average of the irradiance around two opposite normals
 		vec3 up = vec3( 0.0, 0.0, 1.0 );
-		inScatter += 0.5 * ( SampleIrradianceVolumes( p, up, toEye ) + SampleIrradianceVolumes( p, -up, toEye ) ) * gc.fogParams2.x;
+		inScatter += 0.5 * ( SampleIrradianceVolumes( p, up, toEye ) + SampleIrradianceVolumes( p, -up, toEye ) ) * gc.fogParams2.x * ambientShare;
 	}
 	vec4 result = vec4( inScatter * density + shafts, density );	// + shafts
 	// beyond gas.march.y the ray march leaves the smoke to the fog

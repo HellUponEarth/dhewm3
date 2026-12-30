@@ -41,6 +41,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
+#include "renderer/MarsSky.h"
 #include "renderer/RenderWorld_local.h"	// mapName
 #include "renderer/BlendLayers.h"
 #include "renderer/GpuSkinning.h"
@@ -2491,6 +2492,9 @@ idCVar r_vkLiquidGloss( "r_vkLiquidGloss", "0.12", CVAR_RENDERER | CVAR_FLOAT | 
 idCVar r_vkLiquidBody( "r_vkLiquidBody", "0.28", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)", 0.0f, 1.0f );
 
+static idCVar r_vkMarsSkyLight( "r_vkMarsSkyLight", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how strongly the sky of Mars (r_vkMarsSky) lights rooms and mirrors through the bounce light: 0 = not at all, 1 = as bright as it looks", 0.0f, 10.0f );
+
 /*
 ====================
 VK_WorkOutSurface
@@ -2585,6 +2589,12 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 		out.metalness = material->GetPBRMetalness();
 	} else {
 		out.pbrTexture = VK_TextureCode( NULL, globalImages->whiteImage );
+	}
+	if ( VK_Sky_View() && R_IsMarsSky( material ) ) {
+		// not VK_SURFACE_EMISSIVE, which would put it into the lit image as well
+		out.flags |= VK_SURFACE_SKY;
+		out.emissiveTexture = VK_Sky_MapCode();
+		out.emissiveColor[0] = out.emissiveColor[1] = out.emissiveColor[2] = r_vkMarsSkyLight.GetFloat();
 	}
 	VK_BuildBlendLayers( surf, out );
 	const vkMaterialLook_t &look = VK_MaterialLook( material );

@@ -23,7 +23,9 @@ const uint RT_MASK_SHADOW = 1u;
 const uint RT_MASK_WORLD_SHADOW = 8u;
 const uint RT_MASK_GLASS = 16u;
 const uint RT_MASK_GLASS_SHADOW = 32u;
+const uint RT_MASK_GI_SHADOW = 128u;
 const uint LIGHT_FLAG_WORLD_SHADOWS = 32u;
+const uint LIGHT_FLAG_SUN = 512u;
 
 /*
 ====================
@@ -31,6 +33,9 @@ ShadowMaskOfLight
 ====================
 */
 uint ShadowMaskOfLight( uint lightFlags ) {
+	if ( ( lightFlags & LIGHT_FLAG_SUN ) != 0u ) {
+		return RT_MASK_SHADOW | RT_MASK_GI_SHADOW;	// also what stands outside of the view
+	}
 	return ( lightFlags & LIGHT_FLAG_WORLD_SHADOWS ) != 0u ? RT_MASK_WORLD_SHADOW : RT_MASK_SHADOW;
 }
 // ray flags of closest hit queries. Lit two sided materials (most grates and fences)

@@ -353,7 +353,7 @@ uint32_t				VK_TextureCode( idImage *image, idImage *fallback );
 vkTextureRef_t			VK_WhiteTexture( bool cube );
 // a renderer owned texture (scene depth copy, particle light)
 // in the bindless table; key 0..VK_GLEMU_EXTERNAL_KEYS-1 names the user, a new texture takes a new slot
-const int				VK_GLEMU_EXTERNAL_KEYS = 4;
+const int				VK_GLEMU_EXTERNAL_KEYS = 7;
 int						VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture );
 // the bindless table and the sampler array (bound as set 1 and as part of set 0)
 nvrhi::IBindingLayout *	VK_BindlessLayout( void );
@@ -739,6 +739,7 @@ const uint32_t VK_SURFACE_RT_ONLY			= 2048;
 const uint32_t VK_SURFACE_SCREEN			= 4096;
 const uint32_t VK_SURFACE_ADDS				= 8192;	// a decal that lightens what is below and never covers it (R_DecalAdds)
 const uint32_t VK_SURFACE_ADDS_LINEAR		= 16384;	// ... in amounts of light (r_vkLinearLight)
+const uint32_t VK_SURFACE_SKY				= 32768;	// the sky of Mars: rays see its map (emissiveTexture) in their direction
 const uint32_t VK_SURFACE_WET				= 1024;	// a clear liquid (decalTransmittance)
 const uint32_t VK_SURFACE_HAIR				= 32768;	// strands (idMaterial::IsHair)
 
@@ -1034,6 +1035,7 @@ const uint32_t VK_LIGHT_SLOT_SHIFT		= 27;
 // only the direct light on surfaces looks at it, for all others it is a light without shadows
 const uint32_t VK_LIGHT_FILL_SHADOWS	= 256;
 const uint32_t VK_LIGHT_HELD			= 128;	// carried by the player
+const uint32_t VK_LIGHT_SUN				= 512;	// outdoors: shadow rays end at the border of the light's volume
 const uint32_t VK_LIGHT_FLASHLIGHT		= 64;	// the player's, for whoever has to pick lights
 
 // the radius that soft shadows of this light use (r_vkLampSizes, r_vkShadowSoftness)
@@ -1483,6 +1485,29 @@ void					VK_Glass_BeginView( const viewDef_t *view, bool lit );
 // (after VK_Glass_WindowReady() agreed)
 bool					VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float polygonOffset, bool window );
 bool					VK_Glass_WindowReady( const drawSurf_t *surf );
+
+// the sky of Mars (vk_sky.cpp, MarsSky.h)
+typedef struct {				// slot in the bindless table, sampler
+	int			noise[2];
+	int			land[2];
+	int			landDepth[2];
+	int			fog[2];				// slot -1: none
+} vkSkyTextures_t;
+typedef struct {				// dust* of GIConstants in shaders/gi_common.glsl
+	float		origin[4];			// w: extinction per unit, 0 = no dust
+	float		size[4];			// 1 / size of the box
+	float		wind[4];			// how far it has come, z: storm
+	float		color[4];
+	uint32_t	noise[4];
+} vkSkyDust_t;
+void					VK_Sky_Init( void );				// before VK_GI_Init
+void					VK_Sky_Shutdown( void );
+void					VK_Sky_BeginView( const viewDef_t *view );	// before VK_Scene_BuildView
+const struct marsSkyView_s *	VK_Sky_View( void );		// NULL: this view shows no such sky
+void					VK_Sky_Textures( vkSkyTextures_t &out );
+uint32_t				VK_Sky_MapCode( void );				// the sky for rays, as VK_TextureCode
+nvrhi::ITexture *		VK_Sky_Air( void );					// which places are outdoors; never NULL
+void					VK_Sky_Dust( vkSkyDust_t &out );
 
 // skin subsurface scattering (vk_sss.cpp)
 void					VK_SSS_Init( void );

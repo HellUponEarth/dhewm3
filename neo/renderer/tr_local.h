@@ -593,6 +593,7 @@ typedef struct viewDef_s {
 	bool				giSurroundings;		// Code Modification - Lumen GI: the lists hold the surroundings for the bounce light too
 	struct decalVolumesView_s *	decalVolumes;	// Code Modification - Decal Volumes: NULL = none
 	const struct drawSurf_s	*aheadSurfs;	// Code Modification - Meshes Ahead: not drawn, only copied; chained by nextOnLight
+	const struct marsSkyView_s *	marsSky;	// Code Modification - Mars Sky: NULL = id's picture of a sky, if any
 	// End of Code Modification - Glass Reflections
 
 } viewDef_t;

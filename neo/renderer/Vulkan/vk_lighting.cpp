@@ -46,6 +46,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
+#include "renderer/MarsSky.h"
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -1097,6 +1098,70 @@ static void VK_AddParticleLights( const viewDef_t *view ) {
 
 /*
 ====================
+VK_AddSuns
+
+	One light per open place in view. Its volume is a box and its lamp so far away that all its rays are parallel; how far the
+	shadow rays go is in ShadowRayEnd (lighting_common.glsl)
+====================
+*/
+static void VK_AddSuns( const viewDef_t *view ) {
+	const marsSkyView_t *sky = VK_Sky_View();
+	const float FAR_AWAY = 100000.0f;
+	const float SOFT = 450.0f;		// the sun's radius out there, a quarter of a degree: fine dust in front of it
+	for ( int i = 0; sky && i < sky->numSuns && (int)vkl.lights.size() < r_vkMaxLights.GetInteger(); i++ ) {
+		const marsSun_t &sun = sky->suns[i];
+		const idBounds &b = sun.bounds;
+		vkGpuLight_t l;
+		memset( &l, 0, sizeof( l ) );
+		if ( !VK_ParticleLightRect( view, b, l.rect ) ) {
+			continue;
+		}
+		float nearest = idMath::INFINITY, farthest = 0.0f;
+		for ( int c = 0; c < 8; c++ ) {
+			const idVec3 corner( b[c & 1][0], b[( c >> 1 ) & 1][1], b[( c >> 2 ) & 1][2] );
+			const float z = ( corner - view->renderView.vieworg ) * view->renderView.viewaxis[0];
+			nearest = Min( nearest, z );
+			farthest = Max( farthest, z );
+		}
+		if ( farthest <= 0.0f ) {
+			continue;
+		}
+		l.depthRange[0] = Max( 0.0f, nearest );
+		l.depthRange[1] = farthest;
+		// 0 to 1 across the box, as for the particles above
+		float *planes[3] = { l.projectS, l.projectT, l.falloff };
+		for ( int a = 0; a < 3; a++ ) {
+			const float inv = 1.0f / Max( b[1][a] - b[0][a], 1.0f );
+			planes[a][a] = inv;
+			planes[a][3] = -b[0][a] * inv;
+		}
+		l.projectQ[3] = 1.0f;
+		memcpy( l.volumeS, l.projectS, sizeof( l.volumeS ) );
+		memcpy( l.volumeT, l.projectT, sizeof( l.volumeT ) );
+		const idVec3 origin = b.GetCenter() + sky->sunDir * FAR_AWAY;
+		for ( int a = 0; a < 3; a++ ) {
+			l.origin[a] = origin[a];
+			l.color[a] = r_lightScale.GetFloat() * sky->sunColor[a];
+		}
+		l.origin[3] = r_vkShadowSoftness.GetFloat() > 0.0f ? SOFT : 0.0f;
+		l.projectionTexture = l.falloffTexture = VK_LightTextureCode( globalImages->whiteImage );
+		l.flags = VK_LIGHT_PARALLEL | VK_LIGHT_SUN | VK_ShadowSlot( sun.id, 0 );
+		l.areas[0] = (uint32_t)sun.areas;
+		l.areas[1] = (uint32_t)( sun.areas >> 32 );
+		l.pad = ( (uint32_t)( (uintptr_t)sun.id >> 4 ) * 16u ) | 0x80000000u;
+		vkLightBounds_t bounds;
+		for ( int a = 0; a < 3; a++ ) {
+			bounds.mins[a] = b[0][a];
+			bounds.maxs[a] = b[1][a];
+		}
+		bounds.mins[3] = bounds.maxs[3] = 0.0f;
+		vkl.lights.push_back( l );
+		vkl.lightBounds.push_back( bounds );
+	}
+}
+
+/*
+====================
 VK_BuildLightList
 ====================
 */
@@ -1106,6 +1171,7 @@ static void VK_BuildLightList( const viewDef_t *view ) {
 	vklOffScreenLights.clear();
 	VK_AddLevelLights( view, view->viewLights, false, r_vkMaxLights.GetInteger() );
 	VK_AddParticleLights( view );
+	VK_AddSuns( view );
 	// after the view's lights and not in their count, so neither the light tiles nor
 	// the light grid see them; only the radiance cache entries of glass rays go through them
 	vkl.numViewLights = (int)vkl.lights.size();

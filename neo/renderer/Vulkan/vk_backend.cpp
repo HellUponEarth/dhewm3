@@ -58,6 +58,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/VertexCache.h"
 #include "renderer/Cinematic.h"
 #include "renderer/tr_local.h"
+#include "renderer/MarsSky.h"
 #include "renderer/RenderStats.h"
 #include "renderer/Model_local.h"	// idRenderModelPrt
 
@@ -126,6 +127,7 @@ enum {
 	VK_PROGRAM_HEAT_HAZE,		// heathaze.frag: the stock heatHaze ARB programs
 	VK_PROGRAM_REMASTER_GLASS,	// remaster_glass.frag: stages that name d3remaster_glass.vfp
 	VK_PROGRAM_REMASTER_LIQUID,	// remaster_liquid.frag: stages that name d3remaster_liquid.vfp
+	VK_PROGRAM_SKY,				// sky.frag: the sky of Mars
 	VK_NUM_PROGRAMS
 };
 
@@ -304,6 +306,7 @@ void VK_Backend_Init( void ) {
 	vkb.programFS[VK_PROGRAM_HEAT_HAZE] = VK_CreateShader( "heathaze.frag", nvrhi::ShaderType::Pixel );
 	vkb.programFS[VK_PROGRAM_REMASTER_GLASS] = VK_CreateShader( "remaster_glass.frag", nvrhi::ShaderType::Pixel );
 	vkb.programFS[VK_PROGRAM_REMASTER_LIQUID] = VK_CreateShader( "remaster_liquid.frag", nvrhi::ShaderType::Pixel );
+	vkb.programFS[VK_PROGRAM_SKY] = VK_CreateShader( "sky.frag", nvrhi::ShaderType::Pixel );
 	vkb.historyViewSerial = 0;
 	vkb.historyView = false;
 	cmdSystem->RemoveCommand( "vkDumpSurfaces" );
@@ -1576,6 +1579,54 @@ static void VK_DrawPortalSky( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 	}
 }
 
+// added to the black that the sky left in the lit image, with the glow of the fog in front of it
+static const int VK_MARS_SKY_STATE = GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK;
+
+/*
+====================
+VK_DrawMarsSky
+
+	After the composite, before the smoke that floats in front of it
+====================
+*/
+static void VK_DrawMarsSky( drawSurf_t **drawSurfs, int numDrawSurfs ) {
+	const marsSkyView_t *sky = VK_Sky_View();
+	if ( !sky ) {
+		return;
+	}
+	const idVkDetailTimer timer( "sky of Mars, pixels" );
+	vkSkyTextures_t textures;
+	VK_Sky_Textures( textures );
+	float fog[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	if ( !vkb.lit || !VK_GI_Fog( fog ) || textures.fog[0] < 0 ) {
+		fog[3] = 0.0f;
+	}
+	vkSkyDust_t dust;
+	VK_Sky_Dust( dust );
+	const nvrhi::Viewport &vp = vkb.viewport;
+	for ( int i = 0; i < numDrawSurfs; i++ ) {
+		const drawSurf_t *surf = drawSurfs[i];
+		if ( !R_IsMarsSky( surf->material ) ) {
+			continue;
+		}
+		vkStageUniforms_t u;
+		VK_SetupSurfaceUniforms( surf, u );
+		VK_SetVec4( u.extra[0], sky->sunDir.x, sky->sunDir.y, sky->sunDir.z, sky->storm );
+		VK_SetVec4( u.extra[1], sky->time, sky->front, sky->frontYaw, sky->overcast );
+		VK_SetVec4( u.extra[2], sky->flash, sky->flashYaw, sky->wind.x, sky->wind.y );
+		VK_SetVec4( u.extra[3], fog[0], fog[1], fog[2], fog[3] );
+		VK_SetVec4( u.prog[0], vp.minX, vp.minY, 1.0f / Max( vp.maxX - vp.minX, 1.0f ), 1.0f / Max( vp.maxY - vp.minY, 1.0f ) );
+		VK_SetVec4( u.prog[1], dust.color[0], dust.color[1], dust.color[2], dust.origin[3] );
+		for ( int j = 0; j < 2; j++ ) {
+			u.texInfo[j] = textures.noise[j];
+			u.tex1Info[j] = textures.land[j];
+			u.tex2Info[j] = textures.landDepth[j];
+			u.tex3Info[j] = textures.fog[j];
+		}
+		VK_DrawSurface( surf, u, VK_MARS_SKY_STATE, 0.0f, false, VK_PROGRAM_SKY );
+	}
+}
+
 /*
 ====================
 VK_FillDepth
@@ -1753,6 +1804,9 @@ void VK_Backend_PrecompileMaterial( const idMaterial *material ) {
 				VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
 				VK_StagePipeline( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
 				VK_StagePipeline( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | GLS_DEPTHFUNC_EQUAL, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
+			}
+			if ( R_IsMarsSky( material ) ) {
+				VK_StagePipeline( VK_MARS_SKY_STATE, cull, true, 0, VK_PROGRAM_SKY, packed != 0 );
 			}
 			for ( int i = 0; i < material->GetNumStages(); i++ ) {
 				const shaderStage_t *stage = material->GetStage( i );
@@ -2706,6 +2760,9 @@ static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 		}
 		if ( vkb.is3D ) {
 			VK_HalfResChoose( surf );
+			if ( VK_Sky_View() && R_IsMarsSky( surf->material ) ) {
+				continue;	// VK_DrawMarsSky
+			}
 		}
 		VK_RenderShaderPasses( surf );
 		vkb.halfDrawing = false;
@@ -2778,6 +2835,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		idStepWatch steps;
 		const double relief = RenderStep_Ms( RENDERSTEP_RELIEF );
 		VK_Graph_Begin();
+		VK_Sky_BeginView( view );
 		const int scenePass = VK_Scene_BuildView( view );
 		steps.Step( RENDERSTEP_SCENE );
 		RenderStep_Add( RENDERSTEP_SCENE, relief - RenderStep_Ms( RENDERSTEP_RELIEF ) );	// timed in there
@@ -2851,6 +2909,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// mirror pictures back over the composite
 		VK_DrawSubviewCopies( drawSurfs, numDrawSurfs );
 		VK_DrawPortalSky( drawSurfs, numDrawSurfs );
+		VK_DrawMarsSky( drawSurfs, numDrawSurfs );
 		if ( vkb.lit ) {
 			VK_Gas_Composite( VK_FrameList() );
 		}
