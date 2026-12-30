@@ -99,7 +99,7 @@ static bool VK_ImGui_CreateObjects( nvrhi::IFramebuffer *fb ) {
 			.setSrcBlendAlpha( nvrhi::BlendFactor::One ).setDestBlendAlpha( nvrhi::BlendFactor::InvSrcAlpha );
 		desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
 		desc.renderState.rasterState.setCullNone().setDepthClipEnable( true ).setScissorEnable( true );
-		vki.pipeline = device->createGraphicsPipeline( desc, fb->getFramebufferInfo() );
+		vki.pipeline = VK_CreateGraphicsPipeline( desc, fb->getFramebufferInfo() );
 		vki.pipelineFormat = vkr.swapFormat;
 	}
 	return vki.pipeline != NULL;
@@ -122,10 +122,8 @@ VK_ImGui_Draw
 void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width, int height ) {
 	ImDrawData *dd = vki.drawData;
 	vki.drawData = NULL;
-	if ( !dd || !dd->Valid || dd->CmdListsCount == 0 || dd->DisplaySize.x <= 0.0f || dd->DisplaySize.y <= 0.0f ) {
-		return;
-	}
-	if ( !VK_ImGui_CreateObjects( fb ) ) {
+	const bool ready = VK_ImGui_CreateObjects( fb );	// with the first picture of the program, not with the first menu in play
+	if ( !ready || !dd || !dd->Valid || dd->CmdListsCount == 0 || dd->DisplaySize.x <= 0.0f || dd->DisplaySize.y <= 0.0f ) {
 		return;
 	}
 

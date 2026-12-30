@@ -368,6 +368,10 @@ void VK_Backend_Init( void ) {
 	blitLayout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
 	blitLayout.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, 32 ) );
 	vkb.blitLayout = device->createBindingLayout( blitLayout );
+	// _currentRender and the pictures of mirrors
+	vkb.copyPipelines[(int)nvrhi::Format::RGBA8_UNORM] = VK_CreateGraphicsPipeline( VK_FullscreenDesc( vkb.fullscreenVS, vkb.copyFS, vkb.blitLayout ),
+		nvrhi::FramebufferInfo().addColorFormat( nvrhi::Format::RGBA8_UNORM ) );
+	VK_HalfRes_Init();
 
 	vkb.depthBiases.Clear();
 	vkb.depthBiases.Append( idVec2( 0.0f, 0.0f ) );
@@ -508,12 +512,13 @@ static nvrhi::RasterCullMode VK_CullMode( int cullType, bool mirror ) {
 ====================
 VK_StagePipeline
 
-	Program selects the fragment shader (VK_PROGRAM_*)
+	Program selects the fragment shader (VK_PROGRAM_*), halfRes the layer of vk_halfres.cpp. A new use of a program or of
+	state bits belongs into VK_PrepareMaterial, too
 ====================
 */
-static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterCullMode cull, bool depthTest, int biasIndex, int program = VK_PROGRAM_STAGE, bool packed = false ) {	// + packed
+static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterCullMode cull, bool depthTest, int biasIndex,
+		int program = VK_PROGRAM_STAGE, bool packed = false, bool halfRes = false ) {
 	stateBits &= VK_PIPELINE_STATE_BITS;
-	const bool halfRes = vkb.halfDrawing;
 	uint64_t key = (uint64_t)(uint32_t)stateBits | ( (uint64_t)cull << 32 ) | ( (uint64_t)depthTest << 34 ) | ( (uint64_t)biasIndex << 35 )
 		| ( (uint64_t)program << 43 ) | ( (uint64_t)halfRes << 60 ) | ( (uint64_t)packed << 61 );
 	if ( program < 0 || program >= VK_NUM_PROGRAMS || !vkb.programFS[program] ) {
@@ -523,6 +528,7 @@ static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterC
 	if ( it != vkb.stagePipelines.end() ) {
 		return it->second;
 	}
+	nvrhi::GraphicsPipelineHandle &pipeline = vkb.stagePipelines[key];
 
 	nvrhi::GraphicsPipelineDesc desc;
 	desc.setPrimType( nvrhi::PrimitiveType::TriangleList );
@@ -591,12 +597,7 @@ static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterC
 	if ( halfRes ) {
 		ds.setDepthTestEnable( false ).setDepthWriteEnable( false );
 	}
-	nvrhi::GraphicsPipelineHandle pipeline = vkr.device->createGraphicsPipeline( desc,
-		( halfRes ? VK_HalfRes_Framebuffer() : vkr.backFramebuffer.Get() )->getFramebufferInfo() );
-	if ( !pipeline ) {
-		common->Warning( "Vulkan: creating a stage pipeline failed (state 0x%x)", stateBits );
-	}
-	vkb.stagePipelines[key] = pipeline;
+	VK_OrderPipeline( pipeline, desc, halfRes ? VK_HalfRes_Target() : VK_BackTarget() );
 	return pipeline;
 }
 
@@ -1125,6 +1126,8 @@ bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipelin
 	return true;
 }
 
+static const int VK_GLOW_STATE = GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | GLS_DEPTHFUNC_LESS;
+
 /*
 ====================
 VK_Backend_DrawGlowQuads
@@ -1158,8 +1161,7 @@ void VK_Backend_DrawGlowQuads( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes
 	const float color[4] = { brightness, brightness, brightness, 1.0f };
 	VK_SetVertexColor( SVC_MODULATE, color, u );
 
-	const int stateBits = GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | GLS_DEPTHFUNC_LESS;
-	nvrhi::IGraphicsPipeline *pipeline = VK_StagePipeline( stateBits, nvrhi::RasterCullMode::None, true, 0 );
+	nvrhi::IGraphicsPipeline *pipeline = VK_StagePipeline( VK_GLOW_STATE, nvrhi::RasterCullMode::None, true, 0 );
 	nvrhi::Rect scissor;
 	if ( !pipeline || !VK_ScissorRect( surf.scissorRect, scissor ) ) {
 		return;
@@ -1232,12 +1234,12 @@ nvrhi::IInputLayout *VK_Backend_StageInput( bool packed ) {
 
 /*
 ====================
-VK_Backend_CreateSurfacePipeline
+VK_Backend_OrderSurfacePipeline
 
 	For surfaces that are added to the picture: tested against the depth buffer but not written to it, the alpha stays
 ====================
 */
-nvrhi::GraphicsPipelineHandle VK_Backend_CreateSurfacePipeline( nvrhi::IShader *vs, nvrhi::IShader *ps, nvrhi::IBindingLayout *layout, bool packed,
+void VK_Backend_OrderSurfacePipeline( nvrhi::GraphicsPipelineHandle &pipeline, nvrhi::IShader *vs, nvrhi::IShader *ps, nvrhi::IBindingLayout *layout, bool packed,
 		nvrhi::RasterCullMode cull, int biasIndex, nvrhi::ComparisonFunc depthFunc, nvrhi::BlendFactor src, nvrhi::BlendFactor dst ) {
 	nvrhi::GraphicsPipelineDesc desc;
 	desc.setPrimType( nvrhi::PrimitiveType::TriangleList );
@@ -1257,7 +1259,7 @@ nvrhi::GraphicsPipelineHandle VK_Backend_CreateSurfacePipeline( nvrhi::IShader *
 		rs.rasterState.setSlopeScaleDepthBias( vkb.depthBiases[biasIndex].x );
 		rs.rasterState.setDepthBias( (int)vkb.depthBiases[biasIndex].y );
 	}
-	return vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
+	VK_OrderPipeline( pipeline, desc, VK_BackTarget() );
 }
 
 /*
@@ -1348,7 +1350,8 @@ static void VK_DrawSurface( const drawSurf_t *surf, const vkStageUniforms_t &u, 
 	if ( !vkb.is3D ) {
 		stateBits |= GLS_DEPTHMASK;
 	}
-	nvrhi::IGraphicsPipeline *pipeline = VK_StagePipeline( stateBits, cull, vkb.is3D, biasIndex, program, VK_Backend_PackedSurface( surf, needSkyCoords ) );
+	nvrhi::IGraphicsPipeline *pipeline = VK_StagePipeline( stateBits, cull, vkb.is3D, biasIndex, program,
+		VK_Backend_PackedSurface( surf, needSkyCoords ), vkb.halfDrawing );
 	if ( VK_Backend_DrawSurfaceWith( surf, pipeline, vkb.stageSet, vkb.stageCB, &u, sizeof( u ), needSkyCoords ) ) {
 		vkb.draws++;
 	}
@@ -1780,80 +1783,6 @@ static void VK_DumpSurface( int index, const drawSurf_t *surf, int fillResult ) 
 
 /*
 ====================
-VK_Backend_PrecompileMaterial
-
-	Creates the pipelines VK_FillDepth, VK_DrawDiffusePreview and VK_DrawShaderPasses ask for when they draw
-	the material in a 3D view (normal and mirrored) or in 2D, so a level never compiles one mid game.
-	Called for every material the level loaded; the depth biases come from the current r_offset cvars.
-====================
-*/
-void VK_Backend_PrecompileMaterial( const idMaterial *material ) {
-	if ( !material || !material->IsDrawn() || !vkr.backFramebuffer ) {
-		return;
-	}
-	const float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
-	const int materialBias = polygonOffset != 0.0f ? VK_DepthBiasIndex( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() * polygonOffset ) : 0;
-
-	// once for vertexes of the frame, once for those of the scene pools
-	const int numFormats = vkb.packedInput ? 2 : 1;
-	for ( int packed = 0; packed < numFormats; packed++ ) {
-		for ( int mirror = 0; mirror < 2; mirror++ ) {
-			const nvrhi::RasterCullMode cull = VK_CullMode( material->GetCullType(), mirror != 0 );
-			// depth fill and preview lighting
-			if ( material->Coverage() != MC_TRANSLUCENT ) {
-				VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
-				VK_StagePipeline( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
-				VK_StagePipeline( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | GLS_DEPTHFUNC_EQUAL, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
-			}
-			if ( R_IsMarsSky( material ) ) {
-				VK_StagePipeline( VK_MARS_SKY_STATE, cull, true, 0, VK_PROGRAM_SKY, packed != 0 );
-			}
-			for ( int i = 0; i < material->GetNumStages(); i++ ) {
-				const shaderStage_t *stage = material->GetStage( i );
-				const float offset = stage->privatePolygonOffset != 0.0f ? stage->privatePolygonOffset : polygonOffset;
-				const int bias = offset != 0.0f ? VK_DepthBiasIndex( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() * offset ) : 0;
-				VK_StagePipeline( stage->drawStateBits, cull, true, bias, VK_PROGRAM_STAGE, packed != 0 );
-				if ( material->Coverage() == MC_PERFORATED && stage->hasAlphaTest ) {
-					VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, bias, VK_PROGRAM_STAGE, packed != 0 );
-				}
-				if ( !mirror && !packed ) {
-					// GUIs and the HUD: no depth test, no depth writes
-					VK_StagePipeline( stage->drawStateBits | GLS_DEPTHMASK, cull, false, bias );
-				}
-			}
-		}
-	}
-}
-
-/*
-====================
-VK_EndLevelLoad
-====================
-*/
-void VK_EndLevelLoad( void ) {
-	if ( !vkr.active ) {
-		return;
-	}
-	const int start = Sys_Milliseconds();
-	size_t before = vkb.stagePipelines.size();
-	const int numMaterials = declManager->GetNumDecls( DECL_MATERIAL );
-	for ( int i = 0; i < numMaterials; i++ ) {
-		// only what the level parsed; DeclByIndex( ..., false ) doesn't parse the rest
-		const idDecl *decl = declManager->DeclByIndex( DECL_MATERIAL, i, false );
-		if ( decl && decl->GetState() == DS_PARSED ) {
-			VK_Backend_PrecompileMaterial( static_cast<const idMaterial *>( decl ) );
-		}
-	}
-	VK_SavePipelineCache();
-	VK_Relief_EndLevelLoad();
-	// print what the pipeline creation reported
-	VK_FlushMessages();
-	common->Printf( "Vulkan: %d pipelines created for the level in %d ms\n", (int)( vkb.stagePipelines.size() - before ),
-		Sys_Milliseconds() - start );
-}
-
-/*
-====================
 VK_DrawDiffusePreview
 
 	Preview lighting: the diffuse stage of a lit material with a headlight term, added on the black depth pass
@@ -1956,6 +1885,8 @@ static void VK_SetReliefLightVolume( const drawSurf_t *surf, const viewLight_t *
 	u.tex2Info[1] = 1;
 }
 
+static const int VK_FOG_STATE = GLS_DEPTHMASK | GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA;
+
 /*
 ====================
 VK_FogSurface
@@ -2034,11 +1965,10 @@ static void VK_FogLight( const viewLight_t *vLight ) {
 
 	const vkTextureRef_t fog = VK_ImageRef( globalImages->fogImage );
 	const vkTextureRef_t fogEnter = VK_ImageRef( globalImages->fogEnterImage );
-	const int fogBits = GLS_DEPTHMASK | GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA;
 	const drawSurf_t *lists[2] = { vLight->globalInteractions, vLight->localInteractions };
 	for ( int l = 0; l < 2; l++ ) {
 		for ( const drawSurf_t *surf = lists[l]; surf; surf = surf->nextOnLight ) {
-			VK_FogSurface( vLight, surf, fogPlanes, color, fog, fogEnter, fogBits | GLS_DEPTHFUNC_EQUAL, -1 );
+			VK_FogSurface( vLight, surf, fogPlanes, color, fog, fogEnter, VK_FOG_STATE | GLS_DEPTHFUNC_EQUAL, -1 );
 		}
 	}
 	// the light frustum's back faces close the fog volume where no surface is (depth less, not equal)
@@ -2047,7 +1977,7 @@ static void VK_FogLight( const viewLight_t *vLight ) {
 	ds.space = &vkb.view->worldSpace;
 	ds.geo = frustumTris;
 	ds.scissorRect = vkb.view->scissor;
-	VK_FogSurface( vLight, &ds, fogPlanes, color, fog, fogEnter, fogBits, CT_BACK_SIDED );
+	VK_FogSurface( vLight, &ds, fogPlanes, color, fog, fogEnter, VK_FOG_STATE, CT_BACK_SIDED );
 }
 
 /*
@@ -2130,7 +2060,31 @@ static void VK_FogAllLights( void ) {
 // the _currentRender lookup, scaled down with distance. Same math as the old renderer's distortion map
 // port (RB_PostProcess_DrawDistortion), drawn directly with the stage's own blend state like the stock
 // programs. Other ARB program stages stay undrawn.
-static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t *pStage, const char *name );
+static void VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t *pStage, int program );
+
+/*
+====================
+VK_NewStageProgram
+
+	The VK_PROGRAM_* that stands in for a stage's ARB program, -1 when there is none and the stage stays undrawn
+====================
+*/
+static int VK_NewStageProgram( const newShaderStage_t *newStage ) {
+	if ( !newStage || newStage->numFragmentProgramImages < 2 || !newStage->fragmentProgramImages[1] ) {
+		return -1;
+	}
+	const char *name = R_ARBProgramName( GL_FRAGMENT_PROGRAM_ARB, newStage->fragmentProgram );
+	if ( !name ) {
+		return -1;
+	}
+	if ( idStr::FindText( name, "d3remaster_glass", false ) >= 0 ) {
+		return VK_PROGRAM_REMASTER_GLASS;
+	}
+	if ( idStr::FindText( name, "d3remaster_liquid", false ) >= 0 ) {
+		return VK_PROGRAM_REMASTER_LIQUID;
+	}
+	return idStr::FindText( name, "heathaze", false ) >= 0 ? VK_PROGRAM_HEAT_HAZE : -1;
+}
 
 /*
 ====================
@@ -2164,17 +2118,15 @@ VK_DrawHeatHaze
 */
 static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage ) {
 	const newShaderStage_t *newStage = pStage->newStage;
-	if ( !vkb.is3D || !newStage || newStage->numFragmentProgramImages < 2 || !newStage->fragmentProgramImages[1] ) {
+	const int program = VK_NewStageProgram( newStage );
+	if ( !vkb.is3D || program < 0 ) {
+		return;
+	}
+	if ( program != VK_PROGRAM_HEAT_HAZE ) {
+		VK_DrawRemasterProgram( surf, pStage, program );
 		return;
 	}
 	const char *name = R_ARBProgramName( GL_FRAGMENT_PROGRAM_ARB, newStage->fragmentProgram );
-	// the d3remaster glass and liquid programs
-	if ( name && VK_DrawRemasterProgram( surf, pStage, name ) ) {
-		return;
-	}
-	if ( !name || idStr::FindText( name, "heathaze", false ) < 0 ) {
-		return;
-	}
 	const bool useMask = idStr::FindText( name, "mask", false ) >= 0 && newStage->numFragmentProgramImages > 2
 		&& newStage->fragmentProgramImages[2];
 	const bool useVertexColor = idStr::FindText( name, "vertex", false ) >= 0;
@@ -2252,16 +2204,9 @@ static void VK_RemasterImage( int info[4], const newShaderStage_t *newStage, int
 VK_DrawRemasterProgram
 ====================
 */
-static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t *pStage, const char *name ) {
-	const bool glass = idStr::FindText( name, "d3remaster_glass", false ) >= 0;
-	const bool liquid = !glass && idStr::FindText( name, "d3remaster_liquid", false ) >= 0;
-	if ( !glass && !liquid ) {
-		return false;
-	}
+static void VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t *pStage, int program ) {
+	const bool glass = program == VK_PROGRAM_REMASTER_GLASS;
 	const newShaderStage_t *newStage = pStage->newStage;
-	if ( !vkb.is3D ) {
-		return true;
-	}
 	vkStageUniforms_t u;
 	VK_SetupSurfaceUniforms( surf, u );
 	const float *regs = surf->shaderRegisters;
@@ -2276,7 +2221,6 @@ static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t 
 	VK_SetVec4( u.color, 1, 1, 1, 1 );
 	VK_SetVec4( u.vertexColorScale, 1, 1, 1, 1 );
 	VK_SetVec4( u.vertexColorAdd, 0, 0, 0, 0 );
-	int program;
 	if ( glass ) {
 		// d3remaster_glass.vfp units: 0 _currentRender, 1 normal, 2 tint, 3 frost, 4 _currentRenderBlur
 		// (not used: the shader blurs _currentRender), 5 environment cube, 6 overlay, 7 reflection mask
@@ -2292,7 +2236,6 @@ static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t 
 		VK_RemasterImage( u.tex3Info, newStage, 3 );
 		VK_RemasterImage( u.tex4Info, newStage, 5 );
 		VK_RemasterImage( u.bumpInfo, newStage, 6 );
-		program = VK_PROGRAM_REMASTER_GLASS;
 	} else {
 		// d3remaster_liquid.vfp units: 0 _currentRender, 1 _liquidRipples, 2 flow normal map, 3 environment cube
 		VK_RemasterImage( u.texInfo, newStage, 2 );
@@ -2314,7 +2257,6 @@ static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t 
 		if ( vkb.lit && r_vkReflections.GetBool() ) {
 			u.prog[1][3] *= 0.15f;
 		}
-		program = VK_PROGRAM_REMASTER_LIQUID;
 	}
 	// a cube map where a 2D texture is expected (or the other way round) would read garbage
 	if ( u.tex4Info[0] >= 0 && u.tex4Info[2] != VK_TT_CUBE ) {
@@ -2325,7 +2267,6 @@ static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t 
 	}
 	const float polygonOffset = surf->material->TestMaterialFlag( MF_POLYGONOFFSET ) ? surf->material->GetPolygonOffset() : 0.0f;
 	VK_DrawSurface( surf, u, pStage->drawStateBits, polygonOffset, false, program );
-	return true;
 }
 
 // Soft particles (#3878 in the old renderer): particle quads fade where they get close to the opaque scene
@@ -2507,6 +2448,31 @@ static void VK_HalfResFlush( void ) {
 
 /*
 ====================
+VK_HalfResMaterial
+====================
+*/
+static bool VK_HalfResMaterial( const idMaterial *material ) {
+	return !material->TestMaterialFlag( MF_POLYGONOFFSET ) && material->GetSort() < SS_POST_PROCESS;
+}
+
+/*
+====================
+VK_HalfResStage
+
+	Whether the layer can hold it. VK_SetSoftParticle fades just these three blends, and only a faded stage hides behind
+	the scene
+====================
+*/
+static bool VK_HalfResStage( const shaderStage_t *stage ) {
+	const int bits = stage->drawStateBits;
+	const int src = bits & GLS_SRCBLEND_BITS, dst = bits & GLS_DSTBLEND_BITS;
+	return !stage->newStage && stage->privatePolygonOffset == 0.0f && !( bits & ( GLS_REDMASK | GLS_GREENMASK | GLS_BLUEMASK ) )
+		&& ( ( src == GLS_SRCBLEND_SRC_ALPHA && dst == GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA )
+			|| ( src == GLS_SRCBLEND_ONE && dst == GLS_DSTBLEND_ONE ) || ( src == GLS_SRCBLEND_SRC_ALPHA && dst == GLS_DSTBLEND_ONE ) );
+}
+
+/*
+====================
 VK_HalfResSurface
 
 	Whether a surface can go into the layer: soft particles (the layer has no depth test, their shader does it), large
@@ -2537,20 +2503,12 @@ static bool VK_HalfResSurface( const drawSurf_t *surf, nvrhi::Rect &rect ) {
 		return false;
 	}
 	const idMaterial *shader = surf->material;
-	if ( shader->TestMaterialFlag( MF_POLYGONOFFSET ) || shader->GetSort() >= SS_POST_PROCESS ) {
+	if ( !VK_HalfResMaterial( shader ) ) {
 		return false;
 	}
 	for ( int i = 0; i < shader->GetNumStages(); i++ ) {
 		const shaderStage_t *stage = shader->GetStage( i );
-		if ( surf->shaderRegisters[ stage->conditionRegister ] == 0 || stage->lighting != SL_AMBIENT ) {
-			continue;
-		}
-		const int bits = stage->drawStateBits;
-		const int src = bits & GLS_SRCBLEND_BITS, dst = bits & GLS_DSTBLEND_BITS;
-		// VK_SetSoftParticle fades just these three, and only a faded stage hides behind the scene
-		if ( stage->newStage || stage->privatePolygonOffset != 0.0f || ( bits & ( GLS_REDMASK | GLS_GREENMASK | GLS_BLUEMASK ) )
-			|| !( ( src == GLS_SRCBLEND_SRC_ALPHA && dst == GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA )
-				|| ( src == GLS_SRCBLEND_ONE && dst == GLS_DSTBLEND_ONE ) || ( src == GLS_SRCBLEND_SRC_ALPHA && dst == GLS_DSTBLEND_ONE ) ) ) {
+		if ( surf->shaderRegisters[ stage->conditionRegister ] != 0 && stage->lighting == SL_AMBIENT && !VK_HalfResStage( stage ) ) {
 			return false;
 		}
 	}
@@ -2771,6 +2729,144 @@ static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 		VK_HalfResFlush();
 	}
 	return i;
+}
+
+/*
+================================================================================================
+
+	Preparing the pipelines of a level
+
+================================================================================================
+*/
+
+/*
+====================
+VK_PrepareMaterial
+
+	What the functions above ask for when they draw the material, in this winding and vertex format. The conditions of
+	its stages can change at any time, so all stages count.
+====================
+*/
+static void VK_PrepareMaterial( const idMaterial *material, bool mirror, bool packed ) {
+	const nvrhi::RasterCullMode cull = VK_CullMode( material->GetCullType(), mirror );
+	const float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
+	const int materialBias = VK_Backend_DepthBiasIndex( polygonOffset );
+
+	// VK_FillDepth, VK_DrawDiffusePreview
+	if ( material->Coverage() != MC_TRANSLUCENT ) {
+		VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, materialBias, VK_PROGRAM_STAGE, packed );
+		VK_StagePipeline( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | GLS_DEPTHFUNC_EQUAL, cull, true, materialBias, VK_PROGRAM_STAGE, packed );
+	}
+	if ( material->GetSort() == SS_SUBVIEW ) {
+		VK_StagePipeline( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS, cull, true, materialBias, VK_PROGRAM_STAGE, packed );
+		VK_StagePipeline( GLS_DEPTHMASK, cull, true, materialBias, VK_PROGRAM_STAGE, packed );	// VK_DrawSubviewCopies
+	}
+	if ( material->GetSort() == SS_PORTAL_SKY ) {
+		VK_StagePipeline( 0, cull, true, 0, VK_PROGRAM_STAGE, packed );
+	}
+	if ( R_IsMarsSky( material ) ) {
+		VK_StagePipeline( VK_MARS_SKY_STATE, cull, true, 0, VK_PROGRAM_SKY, packed );
+	}
+	VK_Glass_PrepareMaterial( material, cull, packed );
+	VK_Forward_PrepareMaterial( material, cull, materialBias, packed );
+
+	for ( int i = 0; i < material->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = material->GetStage( i );
+		const int bias = stage->privatePolygonOffset != 0.0f ? VK_Backend_DepthBiasIndex( stage->privatePolygonOffset ) : materialBias;
+		if ( material->Coverage() == MC_PERFORATED && stage->hasAlphaTest ) {
+			VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, bias, VK_PROGRAM_STAGE, packed );
+		}
+		if ( stage->lighting != SL_AMBIENT ) {
+			continue;		// the visibility buffer draws these
+		}
+		if ( stage->newStage ) {
+			const int program = VK_NewStageProgram( stage->newStage );
+			if ( program >= 0 ) {
+				VK_StagePipeline( stage->drawStateBits, cull, true, materialBias, program, packed );
+			}
+			continue;
+		}
+		VK_StagePipeline( stage->drawStateBits, cull, true, bias, VK_PROGRAM_STAGE, packed );
+		// particles are made anew in every frame, and so are GUIs, which have no depth
+		if ( !packed && VK_HalfResMaterial( material ) && VK_HalfResStage( stage ) ) {
+			VK_StagePipeline( stage->drawStateBits, cull, true, 0, VK_PROGRAM_STAGE, false, true );
+		}
+		if ( !packed && !mirror ) {
+			VK_StagePipeline( stage->drawStateBits | GLS_DEPTHMASK, cull, false, bias );
+		}
+	}
+}
+
+/*
+====================
+VK_PrepareLightVolume
+
+	Fog and blend lights are drawn over whatever surfaces they reach
+====================
+*/
+static void VK_PrepareLightVolume( const idMaterial *lightShader, bool packed ) {
+	const nvrhi::RasterCullMode culls[3] = { nvrhi::RasterCullMode::Front, nvrhi::RasterCullMode::Back, nvrhi::RasterCullMode::None };
+	for ( int c = 0; c < 3; c++ ) {
+		if ( lightShader->IsFogLight() ) {
+			VK_StagePipeline( VK_FOG_STATE | GLS_DEPTHFUNC_EQUAL, culls[c], true, 0, VK_PROGRAM_LIGHT_VOLUME, packed );
+			if ( !packed && culls[c] != nvrhi::RasterCullMode::None ) {
+				VK_StagePipeline( VK_FOG_STATE, culls[c], true, 0, VK_PROGRAM_LIGHT_VOLUME );	// the volume's back faces
+			}
+			continue;
+		}
+		for ( int i = 0; i < lightShader->GetNumStages(); i++ ) {
+			VK_StagePipeline( GLS_DEPTHMASK | lightShader->GetStage( i )->drawStateBits | GLS_DEPTHFUNC_EQUAL, culls[c], true, 0,
+				VK_PROGRAM_LIGHT_VOLUME, packed );
+		}
+	}
+}
+
+/*
+====================
+VK_PrepareMaterials
+====================
+*/
+int VK_PrepareMaterials( void ) {
+	VK_BeginPipelines();
+	VK_StagePipeline( VK_GLOW_STATE, nvrhi::RasterCullMode::None, true, 0 );
+	const int numMaterials = declManager->GetNumDecls( DECL_MATERIAL );
+	for ( int i = 0; i < numMaterials; i++ ) {
+		// only what is parsed; DeclByIndex( ..., false ) doesn't parse the rest
+		const idMaterial *material = static_cast<const idMaterial *>( declManager->DeclByIndex( DECL_MATERIAL, i, false ) );
+		if ( !material || material->GetState() != DS_PARSED || !material->IsDrawn() ) {
+			continue;
+		}
+		// once for vertexes of the frame, once for those of the scene pools
+		for ( int packed = 0; packed < ( vkb.packedInput ? 2 : 1 ); packed++ ) {
+			if ( material->IsFogLight() || material->IsBlendLight() ) {
+				VK_PrepareLightVolume( material, packed != 0 );
+				continue;
+			}
+			VK_PrepareMaterial( material, false, packed != 0 );
+			VK_PrepareMaterial( material, true, packed != 0 );
+		}
+	}
+	return VK_EndPipelines();
+}
+
+/*
+====================
+VK_EndLevelLoad
+====================
+*/
+void VK_EndLevelLoad( void ) {
+	if ( !vkr.active ) {
+		return;
+	}
+	vkr.levelReady = false;
+	const double start = Sys_MillisecondsPrecise();
+	const int made = VK_PrepareMaterials();
+	const double saving = Sys_MillisecondsPrecise();
+	VK_SavePipelineCache();
+	common->Printf( "Vulkan: %d shaders prepared for the level in %.0f ms, saved in %.0f\n", made, saving - start, Sys_MillisecondsPrecise() - saving );
+	VK_Relief_EndLevelLoad();
+	VK_FlushMessages();
+	vkr.levelReady = true;
 }
 
 /*
@@ -3105,22 +3201,6 @@ static nvrhi::IBindingSet *VK_BlitSet( nvrhi::ITexture *texture ) {
 
 /*
 ====================
-VK_BlitPipelineDesc
-====================
-*/
-static nvrhi::GraphicsPipelineDesc VK_BlitPipelineDesc( nvrhi::IShader *fs ) {
-	nvrhi::GraphicsPipelineDesc desc;
-	desc.setPrimType( nvrhi::PrimitiveType::TriangleList );
-	desc.setVertexShader( vkb.fullscreenVS );
-	desc.setPixelShader( fs );
-	desc.addBindingLayout( vkb.blitLayout );
-	desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
-	desc.renderState.rasterState.setCullNone().setDepthClipEnable( true ).setScissorEnable( true );
-	return desc;
-}
-
-/*
-====================
 VK_Backend_CopyToTexture
 ====================
 */
@@ -3147,7 +3227,7 @@ void VK_Backend_CopyToTexture( nvrhi::ITexture *dst, int dstLevel, int dstFace, 
 
 	nvrhi::GraphicsPipelineHandle &pipeline = vkb.copyPipelines[(int)dstDesc.format];
 	if ( !pipeline ) {
-		pipeline = vkr.device->createGraphicsPipeline( VK_BlitPipelineDesc( vkb.copyFS ), target.fb->getFramebufferInfo() );
+		pipeline = VK_CreateGraphicsPipeline( VK_FullscreenDesc( vkb.fullscreenVS, vkb.copyFS, vkb.blitLayout ), target.fb->getFramebufferInfo() );
 		if ( !pipeline ) {
 			return;
 		}
@@ -3203,10 +3283,7 @@ static bool VK_PresentHDR( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb ) {
 		return false;
 	}
 	if ( !vkb.hdrPipeline || vkb.hdrFormat != vkr.swapFormat ) {
-		nvrhi::GraphicsPipelineDesc desc = VK_BlitPipelineDesc( vkb.hdrFS );
-		desc.bindingLayouts.resize( 0 );
-		desc.addBindingLayout( vkb.hdrLayout );
-		vkb.hdrPipeline = vkr.device->createGraphicsPipeline( desc, fb->getFramebufferInfo() );
+		vkb.hdrPipeline = VK_CreateGraphicsPipeline( VK_FullscreenDesc( vkb.fullscreenVS, vkb.hdrFS, vkb.hdrLayout ), fb->getFramebufferInfo() );
 		vkb.hdrFormat = vkr.swapFormat;
 	}
 	// the set keeps its textures alive, so their addresses can't be reused while it exists
@@ -3257,7 +3334,7 @@ void VK_Backend_Present( nvrhi::ICommandList *cmd, int swapIndex ) {
 
 	if ( !vkr.hdrOutput || !VK_PresentHDR( cmd, fb ) ) {
 	if ( !vkb.presentPipeline || vkb.presentFormat != vkr.swapFormat ) {
-		vkb.presentPipeline = vkr.device->createGraphicsPipeline( VK_BlitPipelineDesc( vkb.presentFS ), fb->getFramebufferInfo() );
+		vkb.presentPipeline = VK_CreateGraphicsPipeline( VK_FullscreenDesc( vkb.fullscreenVS, vkb.presentFS, vkb.blitLayout ), fb->getFramebufferInfo() );
 		vkb.presentFormat = vkr.swapFormat;
 		if ( !vkb.presentPipeline ) {
 			return;

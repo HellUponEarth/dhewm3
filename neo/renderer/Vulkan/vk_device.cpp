@@ -80,6 +80,7 @@ static struct {
 	int							computeFamily;	// -1 = none, async passes run on the graphics queue
 	vk::Queue					computeQueue;
 	vk::PipelineCache			pipelineCache;	// loaded from / saved to VK_PIPELINE_CACHE_FILE
+	size_t						pipelineCacheBytes;	// of the file; the cache only ever grows
 	nvrhi::vulkan::DeviceHandle	nvrhiDevice;	// unwrapped, for the semaphore functions
 
 	vk::SwapchainKHR			swapchain;
@@ -128,7 +129,7 @@ static const size_t						VK_MAX_QUEUED_MESSAGES = 256;
 VK_QueueMessage
 ====================
 */
-static void VK_QueueMessage( bool warning, const char *prefix, const char *text ) {
+void VK_QueueMessage( bool warning, const char *prefix, const char *text ) {
 	std::lock_guard<std::mutex> lock( vkMessageLock );
 	if ( vkMessageQueue.size() >= VK_MAX_QUEUED_MESSAGES ) {
 		vkMessagesDropped++;
@@ -687,7 +688,9 @@ static void VK_LoadPipelineCache( void ) {
 	if ( res != vk::Result::eSuccess ) {
 		native.pipelineCache = nullptr;
 	}
+	native.pipelineCacheBytes = 0;
 	if ( data ) {
+		native.pipelineCacheBytes = (size_t)len;
 		common->Printf( "Vulkan: pipeline cache %s, %d bytes\n", VK_PIPELINE_CACHE_FILE, len );
 		fileSystem->FreeFile( data );
 	}
@@ -703,15 +706,18 @@ void VK_SavePipelineCache( void ) {
 		return;
 	}
 	size_t size = 0;
-	if ( native.device.getPipelineCacheData( native.pipelineCache, &size, NULL ) != vk::Result::eSuccess || size == 0 ) {
-		return;
+	if ( native.device.getPipelineCacheData( native.pipelineCache, &size, NULL ) != vk::Result::eSuccess || size == 0
+		|| size == native.pipelineCacheBytes ) {
+		return;		// nothing new: tens of megabytes that needn't be written at every level load
 	}
 	idList<byte> bytes;
 	bytes.SetNum( (int)size );
 	if ( native.device.getPipelineCacheData( native.pipelineCache, &size, bytes.Ptr() ) != vk::Result::eSuccess ) {
 		return;
 	}
-	fileSystem->WriteFile( VK_PIPELINE_CACHE_FILE, bytes.Ptr(), (int)size, "fs_savepath" );
+	if ( fileSystem->WriteFile( VK_PIPELINE_CACHE_FILE, bytes.Ptr(), (int)size, "fs_savepath" ) > 0 ) {
+		native.pipelineCacheBytes = size;
+	}
 }
 
 /*
@@ -1190,7 +1196,7 @@ void VK_EnsureBackBuffer( void ) {
 	cdesc.height = h;
 	// half floats, so the lit image, additive surfaces and the
 	// post chain keep values above 1 (tone mapped by the post chain, clamped by present without it)
-	cdesc.format = nvrhi::Format::RGBA16_FLOAT;
+	cdesc.format = VK_BACK_COLOR_FORMAT;
 	cdesc.debugName = "backColor";
 	cdesc.isRenderTarget = true;
 	cdesc.setClearValue( nvrhi::Color( 0.0f, 0.0f, 0.0f, 1.0f ) );
@@ -2088,6 +2094,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Glass_Init();
 	VK_Post_Init();	// resolve and post-processing
 	VK_SSS_Init();	// skin subsurface scattering
+	VK_PrepareMaterials();	// after vid_restart the level is still there
 
 	vkr.active = true;
 	return true;

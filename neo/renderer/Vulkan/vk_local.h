@@ -241,6 +241,7 @@ typedef struct {
 	nvrhi::TextureHandle		backDepth;		// D24S8 or D32S8
 	nvrhi::FramebufferHandle	backFramebuffer;
 	nvrhi::Format				depthFormat;
+	bool						levelReady;		// a level's pipelines are made (VK_EndLevelLoad)
 
 	// frames
 	vkFrame_t					frames[VK_MAX_FRAMES];
@@ -302,7 +303,9 @@ void					VK_FlushFrameList( void );
 void					VK_EndFrame( void );
 // writes the driver's pipeline cache to VK_PIPELINE_CACHE_FILE
 void					VK_SavePipelineCache( void );
-// prints the queued NVRHI / validation layer messages (main thread only)
+// for text from threads that may not print; prefix and text are copied
+void					VK_QueueMessage( bool warning, const char *prefix, const char *text );
+// prints the queued messages (main thread only)
 void					VK_FlushMessages( void );
 // (re)creates the window framebuffer textures for glConfig.vidWidth / vidHeight
 void					VK_EnsureBackBuffer( void );
@@ -410,6 +413,21 @@ nvrhi::IBindingSet *	VK_KeepSet( nvrhi::BindingSetHandle &set, nvrhi::BindingSet
 // NULL without shader or layout; bindless = the shader also reads the texture table (set 1)
 nvrhi::ComputePipelineHandle VK_CreateComputePipeline( nvrhi::IShader *shader, nvrhi::IBindingLayout *layout, bool bindless = false );
 
+// Pipelines take long to make, so nothing calls vkr.device for them: these tell the log about one that is made in play
+nvrhi::ComputePipelineHandle VK_CreateComputePipeline( const nvrhi::ComputePipelineDesc &desc );
+nvrhi::GraphicsPipelineHandle VK_CreateGraphicsPipeline( const nvrhi::GraphicsPipelineDesc &desc, const nvrhi::FramebufferInfo &target );
+nvrhi::MeshletPipelineHandle VK_CreateMeshletPipeline( const nvrhi::MeshletPipelineDesc &desc, const nvrhi::FramebufferInfo &target );
+// one triangle over the whole target: no depth, no blending
+nvrhi::GraphicsPipelineDesc VK_FullscreenDesc( nvrhi::IShader *vs, nvrhi::IShader *ps, nvrhi::IBindingLayout *layout );
+// the formats of vkr.backFramebuffer. They never change, so pipelines for it can be made before there is a window
+const nvrhi::Format		VK_BACK_COLOR_FORMAT = nvrhi::Format::RGBA16_FLOAT;
+nvrhi::FramebufferInfo	VK_BackTarget( void );
+// what VK_OrderPipeline gets between Begin and End is made at the End, on all cores; pipeline has to stay where it is
+// until then. Outside of them it is made at once. End returns how many there were
+void					VK_BeginPipelines( void );
+void					VK_OrderPipeline( nvrhi::GraphicsPipelineHandle &pipeline, const nvrhi::GraphicsPipelineDesc &desc, const nvrhi::FramebufferInfo &target );
+int						VK_EndPipelines( void );
+
 // written = shaders write it
 nvrhi::BufferHandle		VK_CreateBuffer( const char *name, uint64_t bytes, uint32_t stride, bool written,
 										 nvrhi::ResourceStates state = nvrhi::ResourceStates::ShaderResource );
@@ -434,8 +452,8 @@ void					VK_AddSamplers( nvrhi::BindingSetDesc &set );
 ================================================================================================
 */
 
-// creates the stage pipelines the given material can need, so they don't compile mid game
-void					VK_Backend_PrecompileMaterial( const idMaterial *material );
+// makes every pipeline that the loaded materials can need, returns how many were new
+int						VK_PrepareMaterials( void );
 // what the forward interaction pass shares with the stage draws
 // OpenGL clip space transform of a surface with the depth hacks (the stage and forward vertex shaders)
 void					VK_Backend_SurfaceMVP( const drawSurf_t *surf, float mvp[16] );
@@ -451,8 +469,9 @@ nvrhi::RasterCullMode	VK_Backend_CullMode( int cullType );
 // idDrawVert input layout: position, st, normal, color, sky coordinates (stream 1), tangents (5, 6)
 // does the surface draw from the scene pools, with packed vertexes? Then the pipeline must, too
 nvrhi::IInputLayout *	VK_Backend_StageInput( bool packed );
-nvrhi::GraphicsPipelineHandle VK_Backend_CreateSurfacePipeline( nvrhi::IShader *vs, nvrhi::IShader *ps, nvrhi::IBindingLayout *layout, bool packed,
-							nvrhi::RasterCullMode cull, int biasIndex, nvrhi::ComparisonFunc depthFunc, nvrhi::BlendFactor src, nvrhi::BlendFactor dst );
+void					VK_Backend_OrderSurfacePipeline( nvrhi::GraphicsPipelineHandle &pipeline, nvrhi::IShader *vs, nvrhi::IShader *ps,
+							nvrhi::IBindingLayout *layout, bool packed, nvrhi::RasterCullMode cull, int biasIndex, nvrhi::ComparisonFunc depthFunc,
+							nvrhi::BlendFactor src, nvrhi::BlendFactor dst );
 bool					VK_Backend_PackedSurface( const drawSurf_t *surf, bool needSkyCoords );
 const viewDef_t *		VK_Backend_View( void );
 // top left corner of the scene in the framebuffer; the pixels a surface may touch
@@ -499,7 +518,9 @@ typedef void ( *vkPassFunc_t )( nvrhi::ICommandList *cmd, void *data );
 
 void					VK_Graph_Init( void );
 void					VK_Graph_Shutdown( void );
+void					VK_HalfRes_Init( void );
 void					VK_HalfRes_Shutdown( void );
+nvrhi::FramebufferInfo	VK_HalfRes_Target( void );		// the formats of the layer, for pipelines that draw into it
 bool					VK_HalfRes_BeginView( nvrhi::ICommandList *cmd, nvrhi::ITexture *sceneDepth, const nvrhi::Rect &view );
 void					VK_HalfRes_Clear( nvrhi::ICommandList *cmd );
 nvrhi::IFramebuffer *	VK_HalfRes_Framebuffer( void );
@@ -1083,6 +1104,7 @@ void					VK_Lighting_RenderSize( int *width, int *height );
 void					VK_Forward_Init( void );
 void					VK_Forward_Shutdown( void );
 void					VK_Forward_DrawTranslucentInteractions( const viewDef_t *view );
+void					VK_Forward_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, int biasIndex, bool packed );
 
 /*
 ================================================================================================
@@ -1484,6 +1506,7 @@ void					VK_Glass_BeginView( const viewDef_t *view, bool lit );
 // window: the surface is drawn whole, with the refracted picture behind it, dirt and frosted edges
 // (after VK_Glass_WindowReady() agreed)
 bool					VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float polygonOffset, bool window );
+void					VK_Glass_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, bool packed );
 bool					VK_Glass_WindowReady( const drawSurf_t *surf );
 
 // the sky of Mars (vk_sky.cpp, MarsSky.h)

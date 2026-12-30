@@ -508,6 +508,8 @@ typedef struct {
 	double		sums[FRAMETIME_COUNT];
 	double		steps[RENDERSTEP_COUNT];
 	int			tics;
+	int			shaders;
+	double		shaderMs;
 } frameSums_t;
 
 /*
@@ -529,6 +531,7 @@ static void WriteStop( double frameMs, frameSums_t &before ) {
 		now.steps[i] = RenderStep_Ms( (renderStep_t)i );
 	}
 	now.tics = FrameTimes_Tics();
+	VK_LatePipelines( now.shaders, now.shaderMs );
 	if ( frameMs >= SLOWLOG_STOP_MS && written < SLOWLOG_STOPS ) {
 		written++;
 		idVec3 origin( vec3_origin );
@@ -543,6 +546,9 @@ static void WriteStop( double frameMs, frameSums_t &before ) {
 			if ( ms >= frameMs * 0.1 ) {
 				line += va( "; %s %.0f", RenderStep_Name( (renderStep_t)i ), ms );
 			}
+		}
+		if ( now.shaders > before.shaders ) {
+			line += va( "; %d shaders prepared, %.0f", now.shaders - before.shaders, now.shaderMs - before.shaderMs );
 		}
 		if ( files > 0 ) {
 			std::lock_guard<std::mutex> lock( firstFileLock );

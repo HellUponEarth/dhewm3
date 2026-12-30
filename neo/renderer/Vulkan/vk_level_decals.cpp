@@ -37,6 +37,7 @@ extern idCVar r_vkShowDecalBlocks;
 
 const int MAX_NUMBERS			= 254;		// of a byte: 0 is no decal, 255 stays free
 const uint32_t LEVEL_BUFFERS	= 40;		// binding numbers no other set of the material passes has
+const nvrhi::Format LEVEL_DECAL_FORMAT = nvrhi::Format::RGBA8_UINT;
 
 // mirror of LevelDecal in shaders/decals_level.comp
 typedef struct {
@@ -73,20 +74,6 @@ static vkLevelDecals_t vkld;
 
 /*
 ====================
-VK_LevelDecalShader
-====================
-*/
-static nvrhi::ShaderHandle VK_LevelDecalShader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
-	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
-}
-
-/*
-====================
 VK_LevelDecals_Init
 ====================
 */
@@ -101,13 +88,22 @@ void VK_LevelDecals_Init( void ) {
 	desc.addItem( nvrhi::BindingLayoutItem::Texture_SRV( LEVEL_BUFFERS ) );
 	desc.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( LEVEL_BUFFERS + 1 ) );
 	vkld.layout = vkr.device->createBindingLayout( desc );
-	vkld.vs = VK_LevelDecalShader( "decal.vert", nvrhi::ShaderType::Vertex );
-	vkld.ps = VK_LevelDecalShader( "decal_id.frag", nvrhi::ShaderType::Pixel );
+	vkld.vs = VK_LoadShader( "decal.vert", nvrhi::ShaderType::Vertex );
+	vkld.ps = VK_LoadShader( "decal_id.frag", nvrhi::ShaderType::Pixel );
 	nvrhi::ComputePipelineDesc apply;
-	apply.CS = VK_LevelDecalShader( "decals_level.comp", nvrhi::ShaderType::Compute );
+	apply.CS = VK_LoadShader( "decals_level.comp" );
 	apply.bindingLayouts = { VK_Material_Layout(), VK_BindlessLayout(), vkld.layout };
 	if ( vkld.layout && vkld.vs && vkld.ps && apply.CS ) {
-		vkld.applyPipeline = vkr.device->createComputePipeline( apply );
+		vkld.applyPipeline = VK_CreateComputePipeline( apply );
+	}
+	// every layer writes one channel
+	nvrhi::GraphicsPipelineDesc ids = VK_FullscreenDesc( vkld.vs, vkld.ps, VK_Material_Layout() );
+	ids.addBindingLayout( VK_BindlessLayout() );
+	bool layers = true;
+	for ( int i = 0; i < LEVEL_DECAL_LAYERS; i++ ) {
+		ids.renderState.blendState.targets[0].setColorWriteMask( (nvrhi::ColorMask)( 1 << i ) );
+		vkld.idPipelines[i] = VK_CreateGraphicsPipeline( ids, nvrhi::FramebufferInfo().addColorFormat( LEVEL_DECAL_FORMAT ) );
+		layers &= vkld.idPipelines[i] != nullptr;
 	}
 	nvrhi::BufferDesc table;
 	table.byteSize = sizeof( vkLevelDecalTable_t );
@@ -116,7 +112,7 @@ void VK_LevelDecals_Init( void ) {
 	table.initialState = nvrhi::ResourceStates::ShaderResource;
 	table.keepInitialState = true;
 	vkld.tableBuffer = vkr.device->createBuffer( table );
-	vkld.initialized = vkld.applyPipeline && vkld.tableBuffer;
+	vkld.initialized = layers && vkld.applyPipeline && vkld.tableBuffer;
 	if ( !vkld.initialized ) {
 		common->Warning( "Vulkan: no decals by number, the level's are drawn as meshes" );
 	}
@@ -143,7 +139,7 @@ static bool VK_LevelDecalTargets( void ) {
 	nvrhi::TextureDesc desc;
 	desc.width = vkr.width;
 	desc.height = vkr.height;
-	desc.format = nvrhi::Format::RGBA8_UINT;
+	desc.format = LEVEL_DECAL_FORMAT;
 	desc.isRenderTarget = true;
 	desc.debugName = "decal numbers";
 	desc.initialState = nvrhi::ResourceStates::ShaderResource;
@@ -154,20 +150,6 @@ static bool VK_LevelDecalTargets( void ) {
 		return false;
 	}
 	vkld.framebuffer = vkr.device->createFramebuffer( nvrhi::FramebufferDesc().addColorAttachment( vkld.ids ) );
-	for ( int i = 0; i < LEVEL_DECAL_LAYERS && !vkld.idPipelines[i]; i++ ) {
-		nvrhi::GraphicsPipelineDesc pd;
-		pd.VS = vkld.vs;
-		pd.PS = vkld.ps;
-		pd.primType = nvrhi::PrimitiveType::TriangleList;
-		pd.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
-		pd.renderState.rasterState.setCullNone();
-		pd.renderState.blendState.targets[0].setColorWriteMask( (nvrhi::ColorMask)( 1 << i ) );
-		pd.bindingLayouts = { VK_Material_Layout(), VK_BindlessLayout() };
-		vkld.idPipelines[i] = vkr.device->createGraphicsPipeline( pd, vkld.framebuffer->getFramebufferInfo() );
-		if ( !vkld.idPipelines[i] ) {
-			return false;
-		}
-	}
 	nvrhi::BindingSetDesc set;
 	set.addItem( nvrhi::BindingSetItem::Texture_SRV( LEVEL_BUFFERS, vkld.ids ) );
 	set.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( LEVEL_BUFFERS + 1, vkld.tableBuffer ) );

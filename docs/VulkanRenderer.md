@@ -247,9 +247,11 @@ the Vulkan renderer runs; their replacements are the passes of the new pipeline.
   pools (also the inputs of the ray tracing BVH builds) and stays there until the vertex cache frees it;
   per-frame geometry goes into a dynamic pool. Every drawn surface becomes an instance with its
   transform, last frame's transform (for motion vectors), geometry, material and flags.
-* **No shader compile stutter**: the pipeline cache is loaded from and saved to
-  `vulkan/pipelines.bin` in the save path, and every pipeline a level's materials need is created at
-  the end of the level load.
+* **No shader compile stutter**: the pipelines that are always the same are created when the renderer starts,
+  those a level's materials can need at the end of the level load, on all cores (`VK_PrepareMaterials`). The
+  driver's work is kept in `vulkan/pipelines.bin` in the save path, so only the first start of a new version
+  takes long. A shader that is still prepared in play gets a line in the log with its name, and the `stop:`
+  line of that frame says how long it took: add it to one of the two places.
 
 Stage 2 also had a frustum culling pass on the async queue; stage 3 replaced it with the two phase
 culling below.
@@ -1265,7 +1267,7 @@ The remaster installer builds the cache offline, without launching the game. The
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
 * `vk_device.cpp`: instance, device, swapchain, frames, stream buffers.
-* `vk_common.cpp`: the calls every pass starts with: load a shader, describe a layout, make a buffer or image, keep binding sets.
+* `vk_common.cpp`: the calls every pass starts with: load a shader, describe a layout, make a pipeline, a buffer or an image, keep binding sets.
 * `vk_glemu.cpp`: GL texture emulation and the bindless texture table.
 * `vk_backend.cpp`: executes the render command list (views, copies, present), level pipelines.
 * `vk_graph.cpp`: frame graph, parallel recording, async compute submission, dynamic resolution.

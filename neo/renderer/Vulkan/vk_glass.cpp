@@ -105,7 +105,6 @@ static struct {
 	nvrhi::BindingLayoutHandle		layout;
 	nvrhi::BufferHandle				cb;
 	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle>	pipelines;	// by cull mode, depth bias and source blend
-	nvrhi::IFramebuffer *			pipelinesFor;
 
 	nvrhi::BindingSetHandle			set;
 	nvrhi::BindingSetDesc			setDesc;
@@ -192,7 +191,6 @@ VK_Glass_Init
 */
 void VK_Glass_Init( void ) {
 	vkgl.initialized = false;
-	vkgl.pipelinesFor = NULL;
 	vkgl.view = NULL;
 	vkgl.draws = 0;
 	vkgl.drawsSerial = 0;
@@ -225,7 +223,6 @@ void VK_Glass_Shutdown( void ) {
 	vkgl.behind = nullptr;
 	vkgl.setDesc = nvrhi::BindingSetDesc();
 	vkgl.pipelines.clear();
-	vkgl.pipelinesFor = NULL;
 	vkgl.cb = nullptr;
 	vkgl.layout = nullptr;
 	vkgl.ps = nullptr;
@@ -251,17 +248,48 @@ VK_Glass_Pipeline
 */
 static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, int biasIndex, nvrhi::BlendFactor src, bool window, bool packed ) {	// + packed
 	const uint32_t key = (uint32_t)cull | ( window ? 8 : 0 ) | ( (uint32_t)biasIndex << 4 ) | ( (uint32_t)src << 16 ) | ( packed ? 0x80000000u : 0u );
-	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle>::iterator it = vkgl.pipelines.find( key );
-	if ( it != vkgl.pipelines.end() ) {
-		return it->second;
+	const bool made = vkgl.pipelines.find( key ) != vkgl.pipelines.end();
+	nvrhi::GraphicsPipelineHandle &pipeline = vkgl.pipelines[key];
+	if ( !made ) {
+		VK_Backend_OrderSurfacePipeline( pipeline, packed ? vkgl.packedVS : vkgl.vs, vkgl.ps, vkgl.layout, packed, cull, biasIndex,
+			nvrhi::ComparisonFunc::LessOrEqual, src, window ? nvrhi::BlendFactor::Zero : nvrhi::BlendFactor::One );
 	}
-	nvrhi::GraphicsPipelineHandle pipeline = VK_Backend_CreateSurfacePipeline( packed ? vkgl.packedVS : vkgl.vs, vkgl.ps, vkgl.layout, packed, cull, biasIndex,
-		nvrhi::ComparisonFunc::LessOrEqual, src, window ? nvrhi::BlendFactor::Zero : nvrhi::BlendFactor::One );
-	if ( !pipeline ) {
-		common->Warning( "Vulkan: creating a glass pipeline failed" );
-	}
-	vkgl.pipelines[key] = pipeline;
 	return pipeline;
+}
+
+/*
+====================
+VK_Glass_SrcBlend
+
+	stage NULL: the reflection goes on top of the material's own stages
+====================
+*/
+static nvrhi::BlendFactor VK_Glass_SrcBlend( const shaderStage_t *stage ) {
+	switch ( stage ? stage->drawStateBits & GLS_SRCBLEND_BITS : GLS_SRCBLEND_ONE ) {
+		case GLS_SRCBLEND_DST_ALPHA:	return nvrhi::BlendFactor::DstAlpha;
+		case GLS_SRCBLEND_SRC_ALPHA:	return nvrhi::BlendFactor::SrcAlpha;
+		default:						return nvrhi::BlendFactor::One;
+	}
+}
+
+/*
+====================
+VK_Glass_PrepareMaterial
+
+	What VK_Glass_Draw can ask for
+====================
+*/
+void VK_Glass_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, bool packed ) {
+	const int stageNum = R_GlassReflectStage( material );
+	if ( !vkgl.initialized || stageNum == GLASS_NONE ) {
+		return;
+	}
+	const shaderStage_t *stage = stageNum >= 0 ? material->GetStage( stageNum ) : NULL;
+	const float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
+	const int biasIndex = VK_Backend_DepthBiasIndex( stage && stage->privatePolygonOffset != 0.0f ? stage->privatePolygonOffset : polygonOffset );
+	VK_Glass_Pipeline( cull, biasIndex, VK_Glass_SrcBlend( stage ), false, packed );
+	VK_Glass_Pipeline( cull, biasIndex, nvrhi::BlendFactor::One, false, packed );	// r_vkGlassClean
+	VK_Glass_Pipeline( cull, biasIndex, nvrhi::BlendFactor::One, true, packed );
 }
 
 /*
@@ -273,17 +301,6 @@ void VK_Glass_BeginView( const viewDef_t *view, bool lit ) {
 	vkgl.view = NULL;
 	if ( !vkgl.initialized || !lit || !r_vkGlassReflections.GetBool() || !vkr.backFramebuffer || !VK_GI_Active() ) {
 		return;
-	}
-	// the first view, not the first window, compiles the shader: that would be a hitch in the game
-	if ( vkgl.pipelinesFor != vkr.backFramebuffer.Get() ) {
-		vkgl.pipelines.clear();
-		vkgl.pipelinesFor = vkr.backFramebuffer.Get();
-		const bool packed = VK_SceneVertexBytes() != sizeof( idDrawVert );	// glass is mostly part of the level
-		for ( int window = 0; window < 2; window++ ) {
-			VK_Glass_Pipeline( nvrhi::RasterCullMode::Front, 0, nvrhi::BlendFactor::One, window != 0, packed );
-			VK_Glass_Pipeline( nvrhi::RasterCullMode::None, 0, nvrhi::BlendFactor::One, window != 0, packed );
-		}
-		VK_Glass_Pipeline( nvrhi::RasterCullMode::None, 0, nvrhi::BlendFactor::DstAlpha, false, packed );
 	}
 	bool haveTlas;
 	nvrhi::rt::IAccelStruct *tlas = VK_Lighting_FrameTlas( &haveTlas );
@@ -414,17 +431,12 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 		}
 	}
 
-	nvrhi::BlendFactor src = nvrhi::BlendFactor::One;
+	nvrhi::BlendFactor src = VK_Glass_SrcBlend( stage );
 	for ( int i = 0; i < 4; i++ ) {
 		u.color[i] = stage ? regs[ stage->color.registers[i] ] : 1.0f;
 		u.vertexColorAdd[i] = 1.0f;
 	}
 	if ( stage ) {
-		switch ( stage->drawStateBits & GLS_SRCBLEND_BITS ) {
-			case GLS_SRCBLEND_DST_ALPHA:	src = nvrhi::BlendFactor::DstAlpha; break;
-			case GLS_SRCBLEND_SRC_ALPHA:	src = nvrhi::BlendFactor::SrcAlpha; break;
-			default:						break;
-		}
 		// VK_SetVertexColor
 		for ( int i = 0; i < 4; i++ ) {
 			if ( stage->vertexColor == SVC_MODULATE || ( stage->vertexColor == SVC_INVERSE_MODULATE && i == 3 ) ) {

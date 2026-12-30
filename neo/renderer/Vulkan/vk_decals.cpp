@@ -176,15 +176,10 @@ VK_DecalPipeline
 ====================
 */
 static nvrhi::ComputePipelineHandle VK_DecalPipeline( const char *name, const nvrhi::BindingLayoutVector &layouts ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
 	nvrhi::ComputePipelineDesc desc;
-	desc.CS = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
+	desc.CS = VK_LoadShader( name );
 	desc.bindingLayouts = layouts;
-	return desc.CS ? vkr.device->createComputePipeline( desc ) : nullptr;
+	return VK_CreateComputePipeline( desc );
 }
 
 /*

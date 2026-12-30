@@ -248,7 +248,6 @@ static struct {
 	nvrhi::ShaderHandle				finalVS, finalPS;
 	nvrhi::BindingLayoutHandle		finalLayout;
 	nvrhi::GraphicsPipelineHandle	finalPipeline;
-	nvrhi::IFramebuffer *			finalPipelineFor;
 	nvrhi::BindingSetHandle			finalSet;
 	nvrhi::BindingSetDesc			finalSetDesc;
 
@@ -597,7 +596,6 @@ void VK_Post_Init( void ) {
 	vkpp.jitterIndex = 0;
 	vkpp.lastTime = 0;
 	vkpp.targetWidth = vkpp.targetHeight = 0;
-	vkpp.finalPipelineFor = NULL;
 	vkpp.useBlur = false;
 	vkpp.bloomLevels = 0;
 
@@ -638,7 +636,8 @@ void VK_Post_Init( void ) {
 	probe.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkpp.constants ) );
 	probe.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, NULL ) );
 	vkpp.finalLayout = VK_LayoutFromSet( probe, nvrhi::ShaderType::Pixel );
-	if ( !vkpp.finalVS || !vkpp.finalPS || !vkpp.finalLayout ) {
+	vkpp.finalPipeline = VK_CreateGraphicsPipeline( VK_FullscreenDesc( vkpp.finalVS, vkpp.finalPS, vkpp.finalLayout ), VK_BackTarget() );
+	if ( !vkpp.finalPipeline ) {
 		common->Warning( "Vulkan: post_final.frag failed, post-processing is off" );
 		return;
 	}
@@ -659,7 +658,6 @@ void VK_Post_Shutdown( void ) {
 		vkpp.passes[p].layout = nullptr;
 	}
 	vkpp.finalPipeline = nullptr;
-	vkpp.finalPipelineFor = NULL;
 	vkpp.finalLayout = nullptr;
 	vkpp.finalVS = vkpp.finalPS = nullptr;
 	vkpp.constants = vkpp.exposure = nullptr;
@@ -1308,20 +1306,6 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	}
 
 	// final: sharpen, grain, dither into the view's area of the window framebuffer
-	if ( !vkpp.finalPipeline || vkpp.finalPipelineFor != vkr.backFramebuffer.Get() ) {
-		nvrhi::GraphicsPipelineDesc desc;
-		desc.VS = vkpp.finalVS;
-		desc.PS = vkpp.finalPS;
-		desc.primType = nvrhi::PrimitiveType::TriangleList;
-		desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
-		desc.renderState.rasterState.setCullNone().setScissorEnable( true );
-		desc.bindingLayouts = { vkpp.finalLayout };
-		vkpp.finalPipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
-		vkpp.finalPipelineFor = vkr.backFramebuffer.Get();
-		if ( !vkpp.finalPipeline ) {
-			return;
-		}
-	}
 	nvrhi::BindingSetDesc fdesc;
 	fdesc.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkpp.constants ) );
 	// the edge AA output when it ran

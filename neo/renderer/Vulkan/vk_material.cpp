@@ -66,6 +66,12 @@ const int VK_MATERIAL_TILE = 8;
 // without pbrParms write zero coverage there and keep the surface's roughness, as before. Cost: one more
 // RGBA8 render target (8 MB at 1080p), cleared each frame and written where decals are.
 static const int VK_DECAL_TARGETS = 4;
+// premultiplied albedo, normal and specular hold weighted sums, so half floats; roughness: r roughness, g metalness, both
+// * coverage, a coverage
+static const char *vkDecalNames[VK_DECAL_TARGETS] = { "decal albedo", "decal normal", "decal specular", "decal roughness" };
+static const nvrhi::Format vkDecalFormats[VK_DECAL_TARGETS] = {
+	nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA8_UNORM
+};
 // joined decals lost the look of blood piling up, because the pool only takes the
 // largest coverage. The sum of the coverages goes into the roughness target (joined decals keep their
 // roughness in the specular target's alpha), so it costs no memory, only the writes to that target.
@@ -156,7 +162,6 @@ static struct {
 	nvrhi::ComputePipelineHandle	classifyPipeline, detailPipeline, argsPipeline, typePipelines[VK_NUM_MATERIAL_TYPES], updatePipeline;
 	nvrhi::GraphicsPipelineHandle	decalPipeline;
 	nvrhi::GraphicsPipelineHandle	debugPipeline;
-	nvrhi::IFramebuffer *			debugPipelineFor;
 
 	// window sized targets
 	nvrhi::TextureHandle			gbuffer[VK_GBUFFER_COUNT];
@@ -303,14 +308,32 @@ void VK_Material_Init( void ) {
 	}
 	vkm.updatePipeline = VK_CreateComputePipeline( vkm.updateCS, vkm.updateLayout );
 
+	vkm.debugPipeline = VK_CreateGraphicsPipeline( VK_FullscreenDesc( vkm.debugVS, vkm.debugPS, vkm.debugLayout ), VK_BackTarget() );
+
+	// blending premultiplied decals over each other: one, one minus source alpha on every target
+	nvrhi::GraphicsPipelineDesc decal = VK_FullscreenDesc( vkm.decalVS, vkm.decalPS, vkm.materialLayout );
+	decal.addBindingLayout( VK_BindlessLayout() );
+	nvrhi::FramebufferInfo decalTarget;
+	for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {
+		decalTarget.addColorFormat( vkDecalFormats[i] );
+		decal.renderState.blendState.targets[i].enableBlend().setSrcBlend( nvrhi::BlendFactor::One ).setDestBlend( nvrhi::BlendFactor::InvSrcAlpha )
+			.setSrcBlendAlpha( nvrhi::BlendFactor::One ).setDestBlendAlpha( nvrhi::BlendFactor::InvSrcAlpha );
+	}
+	vkm.decalPipeline = VK_CreateGraphicsPipeline( decal, decalTarget );
+	// everything adds up, except the coverage (alpha of the first target), which keeps the largest
+	for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {
+		decal.renderState.blendState.targets[i].setDestBlend( nvrhi::BlendFactor::One ).setDestBlendAlpha( nvrhi::BlendFactor::One );
+	}
+	decal.renderState.blendState.targets[0].setBlendOpAlpha( nvrhi::BlendOp::Max );
+	vkm.joinedDecalPipeline = VK_CreateGraphicsPipeline( decal, decalTarget );
+
 	vkm.tileCounts = VK_CreateBuffer( "material tile counts", 4 * sizeof( uint32_t ), sizeof( uint32_t ), true );
 	vkm.args = VK_CreateIndirectArgs( "material dispatch args", VK_NUM_MATERIAL_TYPES * 3 * sizeof( uint32_t ), nvrhi::ResourceStates::IndirectArgument );
 	vkm.targetWidth = vkm.targetHeight = 0;
 	vkm.prevRenderWidth = vkm.prevRenderHeight = 0;
-	vkm.debugPipelineFor = NULL;
 	vkm.haveView = false;
 	vkm.initialized = vkm.classifyPipeline && vkm.detailPipeline && vkm.argsPipeline && vkm.typePipelines[0] && vkm.typePipelines[1] && vkm.updatePipeline
-		&& vkm.decalVS && vkm.decalPS;
+		&& vkm.decalPipeline && vkm.joinedDecalPipeline;
 	if ( !vkm.initialized ) {
 		common->Warning( "Vulkan: the material pipelines couldn't be created" );
 	}
@@ -396,15 +419,12 @@ static void VK_EnsureMaterialTargets( void ) {
 	}
 	vkm.viewDepth = VK_MaterialTarget( "G-buffer view depth", vkr.width, vkr.height, nvrhi::Format::R32_FLOAT, true, false );
 	vkm.prevRenderWidth = vkm.prevRenderHeight = 0;	// no tile details at the new size
-	// albedo and specular hold weighted sums there, so half floats (were
-	// RGBA8). 16 MB more at 1080p.
-	vkm.decalTargets[0] = VK_MaterialTarget( "decal albedo", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT, false, true );
-	vkm.decalTargets[1] = VK_MaterialTarget( "decal normal", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT, false, true );
-	vkm.decalTargets[2] = VK_MaterialTarget( "decal specular", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT, false, true );
-	// roughness target (r roughness, g metalness, both * coverage, a coverage)
-	vkm.decalTargets[3] = VK_MaterialTarget( "decal roughness", vkr.width, vkr.height, nvrhi::Format::RGBA8_UNORM, false, true );
-	vkm.decalFramebuffer = vkr.device->createFramebuffer( nvrhi::FramebufferDesc().addColorAttachment( vkm.decalTargets[0] )
-		.addColorAttachment( vkm.decalTargets[1] ).addColorAttachment( vkm.decalTargets[2] ).addColorAttachment( vkm.decalTargets[3] ) );
+	nvrhi::FramebufferDesc decals;
+	for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {
+		vkm.decalTargets[i] = VK_MaterialTarget( vkDecalNames[i], vkr.width, vkr.height, vkDecalFormats[i], false, true );
+		decals.addColorAttachment( vkm.decalTargets[i] );
+	}
+	vkm.decalFramebuffer = vkr.device->createFramebuffer( decals );
 
 	const int tilesX = ( vkr.width + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
 	const int tilesY = ( vkr.height + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
@@ -412,41 +432,6 @@ static void VK_EnsureMaterialTargets( void ) {
 	vkm.tileDetail = VK_MaterialTarget( "VRCS tile details", tilesX, tilesY, nvrhi::Format::RGBA8_UNORM, true, false );
 	vkm.tileCapacity = (uint32_t)( tilesX * tilesY );
 	vkm.tiles = VK_CreateBuffer( "material tiles", (uint64_t)vkm.tileCapacity * VK_NUM_MATERIAL_TYPES * sizeof( uint32_t ), sizeof( uint32_t ), true );
-
-	// blending premultiplied decals over each other: one, one minus source alpha on every target
-	if ( !vkm.decalPipeline ) {
-		nvrhi::GraphicsPipelineDesc pd;
-		pd.VS = vkm.decalVS;
-		pd.PS = vkm.decalPS;
-		pd.primType = nvrhi::PrimitiveType::TriangleList;
-		pd.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
-		pd.renderState.rasterState.setCullNone();
-		for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {
-			nvrhi::BlendState::RenderTarget &rt = pd.renderState.blendState.targets[i];
-			rt.setBlendEnable( true ).setSrcBlend( nvrhi::BlendFactor::One ).setDestBlend( nvrhi::BlendFactor::InvSrcAlpha )
-				.setSrcBlendAlpha( nvrhi::BlendFactor::One ).setDestBlendAlpha( nvrhi::BlendFactor::InvSrcAlpha );
-		}
-		pd.bindingLayouts = { vkm.materialLayout, VK_BindlessLayout() };
-		vkm.decalPipeline = vkr.device->createGraphicsPipeline( pd, vkm.decalFramebuffer->getFramebufferInfo() );
-		if ( !vkm.decalPipeline ) {
-			common->Warning( "Vulkan: creating the decal pipeline failed" );
-			vkm.initialized = false;
-		}
-		// everything adds up, except the coverage (alpha of the first
-		// target), which keeps the largest
-		for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {
-			nvrhi::BlendState::RenderTarget &rt = pd.renderState.blendState.targets[i];
-			rt.setDestBlend( nvrhi::BlendFactor::One ).setDestBlendAlpha( nvrhi::BlendFactor::One );
-			if ( i == 0 ) {
-				rt.setBlendOpAlpha( nvrhi::BlendOp::Max );
-			}
-		}
-		vkm.joinedDecalPipeline = vkr.device->createGraphicsPipeline( pd, vkm.decalFramebuffer->getFramebufferInfo() );
-		if ( !vkm.joinedDecalPipeline ) {
-			common->Warning( "Vulkan: creating the joined decal pipeline failed" );
-			vkm.initialized = false;
-		}
-	}
 	memset( vkm.setKey, 0, sizeof( vkm.setKey ) );
 }
 
@@ -878,22 +863,8 @@ VK_Material_DrawDebug
 */
 void VK_Material_DrawDebug( nvrhi::ICommandList *cmd ) {
 	const int mode = r_vkShowGBuffer.GetInteger();
-	if ( mode <= 0 || !vkm.haveView || !vkm.debugSet || !vkr.backFramebuffer || !vkm.debugPS ) {
+	if ( mode <= 0 || !vkm.haveView || !vkm.debugSet || !vkr.backFramebuffer || !vkm.debugPipeline ) {
 		return;
-	}
-	if ( !vkm.debugPipeline || vkm.debugPipelineFor != vkr.backFramebuffer.Get() ) {
-		nvrhi::GraphicsPipelineDesc desc;
-		desc.VS = vkm.debugVS;
-		desc.PS = vkm.debugPS;
-		desc.primType = nvrhi::PrimitiveType::TriangleList;
-		desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
-		desc.renderState.rasterState.setCullNone();
-		desc.bindingLayouts = { vkm.debugLayout };
-		vkm.debugPipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
-		vkm.debugPipelineFor = vkr.backFramebuffer.Get();
-		if ( !vkm.debugPipeline ) {
-			return;
-		}
 	}
 	nvrhi::GraphicsState state;
 	state.pipeline = vkm.debugPipeline;

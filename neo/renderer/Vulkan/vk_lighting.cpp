@@ -204,7 +204,6 @@ static struct vkLightingState_t {	// a named type (was anonymous): MSVC gives an
 	nvrhi::TextureHandle			ssaoRaw, ssaoBlurred;
 	nvrhi::BindingSetHandle			ssaoSet, ssaoBlurSet;
 	nvrhi::GraphicsPipelineHandle	compositePipeline;
-	nvrhi::IFramebuffer *			compositePipelineFor;
 
 	nvrhi::BufferHandle				constants;
 	nvrhi::BufferHandle				lightBuffer;
@@ -380,6 +379,8 @@ void VK_Lighting_Init( void ) {
 		}
 	}
 
+	vkl.compositePipeline = VK_CreateGraphicsPipeline( VK_FullscreenDesc( vkl.compositeVS, vkl.compositePS, vkl.compositeLayout ), VK_BackTarget() );
+
 	vkl.constants = VK_CreateConstants( "lighting constants", sizeof( vkLightingConstants_t ) );
 	if ( vkr.rayQuery ) {
 		nvrhi::rt::AccelStructDesc desc;
@@ -391,10 +392,9 @@ void VK_Lighting_Init( void ) {
 	vkl.lightCapacity = 0;
 	vkl.tileLightsBytes = 0;
 	vkl.targetWidth = vkl.targetHeight = 0;
-	vkl.compositePipelineFor = NULL;
 	vkl.haveView = false;
-	vkl.initialized = vkl.cullPipeline && vkl.ssdoPipeline && vkl.blurPipeline && vkl.lightPipeline && vkl.compositePS
-		&& vkl.compositeVS && vkl.emptyTlas;
+	vkl.initialized = vkl.cullPipeline && vkl.ssdoPipeline && vkl.blurPipeline && vkl.lightPipeline && vkl.compositePipeline
+		&& vkl.emptyTlas;
 	if ( !vkl.initialized ) {
 		common->Warning( "Vulkan: the lighting pipelines couldn't be created, 3D views stay unlit" );
 	}
@@ -1597,7 +1597,7 @@ VK_Lighting_CanComposite
 ====================
 */
 bool VK_Lighting_CanComposite( void ) {
-	return vkl.haveView && vkl.compositeSet && vkr.backFramebuffer && vkl.compositePipeline && vkl.compositePipelineFor == vkr.backFramebuffer.Get();
+	return vkl.haveView && vkl.compositeSet && vkr.backFramebuffer && vkl.compositePipeline;
 }
 
 /*
@@ -1606,22 +1606,8 @@ VK_Lighting_Composite
 ====================
 */
 bool VK_Lighting_Composite( nvrhi::ICommandList *cmd ) {
-	if ( !vkl.haveView || !vkl.compositeSet || !vkr.backFramebuffer ) {
+	if ( !VK_Lighting_CanComposite() ) {
 		return false;
-	}
-	if ( !vkl.compositePipeline || vkl.compositePipelineFor != vkr.backFramebuffer.Get() ) {
-		nvrhi::GraphicsPipelineDesc desc;
-		desc.VS = vkl.compositeVS;
-		desc.PS = vkl.compositePS;
-		desc.primType = nvrhi::PrimitiveType::TriangleList;
-		desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
-		desc.renderState.rasterState.setCullNone();
-		desc.bindingLayouts = { vkl.compositeLayout };
-		vkl.compositePipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
-		vkl.compositePipelineFor = vkr.backFramebuffer.Get();
-		if ( !vkl.compositePipeline ) {
-			return false;
-		}
 	}
 	nvrhi::GraphicsState state;
 	state.pipeline = vkl.compositePipeline;
