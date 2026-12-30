@@ -1,0 +1,675 @@
+Places where one text does for both games, so that the one copy needs no guard there. Read by onecopy.py.
+None of these changes what a game does, but for what docs/OneGameCopy.md lists.
+A place is the file, Doom 3's lines and the expansion's lines; white space doesn't count. If a branch changes one of them
+the place no longer matches, gets a guard, and shows up in "onecopy.py list" to be decided again.
+
+==== AFEntity.cpp
+<<<< game
+|||| d3xp
+#include "Fx.h"
+>>>> one
+#include "Fx.h"
+~~~~
+==== BrittleFracture.cpp
+<<<< game
+		axis[2] = windingPlane.Normal();
+|||| d3xp
+>>>> one
+~~~~
+==== BrittleFracture.cpp
+<<<< game
+|||| d3xp
+		axis[2] = windingPlane.Normal();
+>>>> one
+		axis[2] = windingPlane.Normal();
+~~~~
+==== Entity.cpp
+<<<< game
+				gameLocal.Warning( "  from (%.2f %.2f %.2f) to (%.2f %.2f %.2f)\n", oldOrg.x, oldOrg.y, oldOrg.z, org.x, org.y, org.z);
+|||| d3xp
+>>>> one
+				gameLocal.Warning( "  from (%.2f %.2f %.2f) to (%.2f %.2f %.2f)\n", oldOrg.x, oldOrg.y, oldOrg.z, org.x, org.y, org.z);
+~~~~
+==== Entity.cpp
+<<<< game
+	idVec3 oldOrg = physics->GetOrigin();
+
+|||| d3xp
+>>>> one
+	idVec3 oldOrg = physics->GetOrigin();
+
+~~~~
+==== GameBase.h
+<<<< game
+|||| d3xp
+
+#define TIME_GROUP1				0
+#define TIME_GROUP2				1
+>>>> one
+
+#define TIME_GROUP1				0
+#define TIME_GROUP2				1
+~~~~
+==== Game_local.cpp
+<<<< game
+					Printf( "%d: entity '%s': %.1f ms\n", time, ent->name.c_str(), ms );
+|||| d3xp
+					Printf( "%d: entity '%s': %f ms\n", time, ent->name.c_str(), ms );
+>>>> one
+					Printf( "%d: entity '%s': %.1f ms\n", time, ent->name.c_str(), ms );
+~~~~
+==== Game_local.cpp
+<<<< game
+	gameRenderWorld->ProjectDecalOntoWorld( winding, projectionOrigin, parallel, depth * 0.5f, declManager->FindMaterial( material ), time );
+|||| d3xp
+	gameRenderWorld->ProjectDecalOntoWorld( winding, projectionOrigin, parallel, depth * 0.5f, declManager->FindMaterial( material ), gameLocal.slow.time /* _D3XP */ );
+>>>> one
+	gameRenderWorld->ProjectDecalOntoWorld( winding, projectionOrigin, parallel, depth * 0.5f, declManager->FindMaterial( material ), gameLocal.SlowTime() );
+~~~~
+==== Game_local.cpp
+<<<< game
+	player = clientNum >= 0 ? static_cast<idPlayer *>( gameLocal.entities[ clientNum ] ) : NULL;
+
+	if ( !player )
+		return;
+
+|||| d3xp
+	player = static_cast< idPlayer * >( entities[ clientNum ] );
+>>>> one
+	player = clientNum >= 0 ? static_cast<idPlayer *>( gameLocal.entities[ clientNum ] ) : NULL;
+
+	if ( !player )
+		return;
+
+~~~~
+==== Game_local.cpp
+<<<< game
+	playerPVS.h = (unsigned int)-1;
+	playerConnectedAreas.h = (unsigned int)-1;
+|||| d3xp
+	playerPVS.h = -1;
+	playerConnectedAreas.h = -1;
+>>>> one
+	playerPVS.h = (unsigned int)-1;
+	playerConnectedAreas.h = (unsigned int)-1;
+~~~~
+==== Game_local.cpp
+<<<< game
+#include "Horror.h"	// Code Modification - Horror Director
+#include "ecs/Ecs.h"	// Code Modification - Entity Component System
+#include "ecs/AISystems.h"
+|||| d3xp
+#include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
+>>>> one
+#include "Horror.h"	// Code Modification - Horror Director
+#include "ecs/Ecs.h"	// Code Modification - Entity Component System
+#include "ecs/AISystems.h"
+~~~~
+==== Game_local.cpp
+<<<< game
+#include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
+|||| d3xp
+#include "Horror.h"	// Code Modification - Horror Director
+#include "ecs/Ecs.h"	// Code Modification - Entity Component System
+#include "ecs/AISystems.h"
+>>>> one
+#include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
+~~~~
+==== Game_local.cpp
+<<<< game
+|||| d3xp
+
+const float USERCMD_MSEC_PRECISE = 1000.0f/60.0f;
+>>>> one
+
+const float USERCMD_MSEC_PRECISE = 1000.0f/60.0f;
+~~~~
+==== Game_local.h
+<<<< game
+	virtual void			SelectTimeGroup( int timeGroup );
+	virtual int				GetTimeGroupTime( int timeGroup );
+	virtual void			GetBestGameType( const char* map, const char* gametype, char buf[ MAX_STRING_CHARS ] );
+
+	void					Tokenize( idStrList &out, const char *in );
+
+|||| d3xp
+>>>> one
+#ifndef _D3XP
+	virtual void			SelectTimeGroup( int timeGroup );
+	virtual int				GetTimeGroupTime( int timeGroup );
+	virtual void			GetBestGameType( const char* map, const char* gametype, char buf[ MAX_STRING_CHARS ] );
+#endif
+~~~~
+==== Game_local.h
+<<<< game
+
+	virtual void			GetMapLoadingGUI( char gui[ MAX_STRING_CHARS ] );
+|||| d3xp
+>>>> one
+
+	virtual void			GetMapLoadingGUI( char gui[ MAX_STRING_CHARS ] );
+~~~~
+==== Game_local.h
+<<<< game
+|||| d3xp
+
+	virtual void				GetMapLoadingGUI( char gui[ MAX_STRING_CHARS ] );
+>>>> one
+
+	virtual void				GetMapLoadingGUI( char gui[ MAX_STRING_CHARS ] );
+~~~~
+==== Game_local.h
+<<<< game
+|||| d3xp
+
+	virtual void				GetMapLoadingGUI( char gui[ MAX_STRING_CHARS ] );
+>>>> one
+~~~~
+==== Game_local.h
+<<<< game
+|||| d3xp
+
+// DG: USERCMD_MSEC is 16, USERCMD_MSEC_PRECISE is a float and 16.6666..
+extern const float USERCMD_MSEC_PRECISE;
+>>>> one
+
+// DG: USERCMD_MSEC is 16, USERCMD_MSEC_PRECISE is a float and 16.6666..
+extern const float USERCMD_MSEC_PRECISE;
+~~~~
+==== Misc.cpp
+<<<< game
+		}
+|||| d3xp
+>>>> one
+		}
+~~~~
+==== Misc.cpp
+<<<< game
+
+	if ( savefile->GetBuildNumber() == INITIAL_RELEASE_BUILD_NUMBER ) {
+		// these weren't saved out in the first release
+		for( i = 0; i < num; i++ ) {
+			lastTargetPos[ i ].Zero();
+		}
+	} else {
+|||| d3xp
+>>>> one
+
+	if ( savefile->GetBuildNumber() == INITIAL_RELEASE_BUILD_NUMBER ) {
+		// these weren't saved out in the first release
+		for( i = 0; i < num; i++ ) {
+			lastTargetPos[ i ].Zero();
+		}
+	} else {
+~~~~
+==== MultiplayerGame.cpp
+<<<< game
+|||| d3xp
+			if ( gameSoundWorld ) {
+>>>> one
+			if ( gameSoundWorld ) {
+~~~~
+==== MultiplayerGame.cpp
+<<<< game
+|||| d3xp
+			}
+>>>> one
+			}
+~~~~
+==== MultiplayerGame.cpp
+<<<< game
+|||| d3xp
+		if ( p ) {
+>>>> one
+		if ( p ) {
+~~~~
+==== MultiplayerGame.cpp
+<<<< game
+|||| d3xp
+		}
+		else {
+			mainGui->SetStateInt( "team", 0 );
+		}
+>>>> one
+		}
+		else {
+			mainGui->SetStateInt( "team", 0 );
+		}
+~~~~
+==== MultiplayerGame.cpp
+<<<< game
+|||| d3xp
+#include "framework/DeclEntityDef.h"
+>>>> one
+#include "framework/DeclEntityDef.h"
+~~~~
+==== MultiplayerGame.cpp
+<<<< game
+|||| d3xp
+/*
+#ifdef CTF
+
+	Threewave note:
+	The below IsGametype...() functions were implemented for CTF,
+	but we did not #ifdef CTF them, because doing so would clutter
+	the codebase substantially.  Please consider them part of the merged
+	CTF code.
+*/
+
+/*
+================
+idMultiplayerGame::IsGametypeTeamBased
+================
+*/
+bool idMultiplayerGame::IsGametypeTeamBased( void ) /* CTF */
+{
+	switch ( gameLocal.gameType )
+	{
+	case GAME_SP:
+	case GAME_DM:
+	case GAME_TOURNEY:
+	case GAME_LASTMAN:
+		return false;
+	case GAME_TDM:
+		return true;
+
+	default:
+		assert( !"Add support for your new gametype here." );
+	}
+
+	return false;
+}
+
+/*
+================
+idMultiplayerGame::IsGametypeFlagBased
+================
+*/
+bool idMultiplayerGame::IsGametypeFlagBased( void )  {
+	switch ( gameLocal.gameType )
+	{
+	case GAME_SP:
+	case GAME_DM:
+	case GAME_TOURNEY:
+	case GAME_LASTMAN:
+	case GAME_TDM:
+		return false;
+
+
+	default:
+		assert( !"Add support for your new gametype here." );
+	}
+
+	return false;
+
+}
+
+
+>>>> one
+/*
+#ifdef CTF
+
+	Threewave note:
+	The below IsGametype...() functions were implemented for CTF,
+	but we did not #ifdef CTF them, because doing so would clutter
+	the codebase substantially.  Please consider them part of the merged
+	CTF code.
+*/
+
+/*
+================
+idMultiplayerGame::IsGametypeTeamBased
+================
+*/
+bool idMultiplayerGame::IsGametypeTeamBased( void ) /* CTF */
+{
+	switch ( gameLocal.gameType )
+	{
+	case GAME_SP:
+	case GAME_DM:
+	case GAME_TOURNEY:
+	case GAME_LASTMAN:
+		return false;
+	case GAME_TDM:
+		return true;
+
+	default:
+		assert( !"Add support for your new gametype here." );
+	}
+
+	return false;
+}
+
+/*
+================
+idMultiplayerGame::IsGametypeFlagBased
+================
+*/
+bool idMultiplayerGame::IsGametypeFlagBased( void )  {
+	switch ( gameLocal.gameType )
+	{
+	case GAME_SP:
+	case GAME_DM:
+	case GAME_TOURNEY:
+	case GAME_LASTMAN:
+	case GAME_TDM:
+		return false;
+
+
+	default:
+		assert( !"Add support for your new gametype here." );
+	}
+
+	return false;
+
+}
+
+
+~~~~
+==== MultiplayerGame.h
+<<<< game
+	GAME_LASTMAN
+|||| d3xp
+	GAME_LASTMAN,
+>>>> one
+	GAME_LASTMAN,
+~~~~
+==== MultiplayerGame.h
+<<<< game
+	GAME_SP,
+|||| d3xp
+	GAME_SP = 0,
+>>>> one
+	GAME_SP = 0,
+~~~~
+==== MultiplayerGame.h
+<<<< game
+|||| d3xp
+	// We declare this publically above so we can call it during a map restart.
+>>>> one
+	// We declare this publically above so we can call it during a map restart.
+~~~~
+==== MultiplayerGame.h
+<<<< game
+|||| d3xp
+
+
+public:
+
+
+
+/* #ifdef CTF ... merge the below IsGametypeFlagBased */
+bool            IsGametypeFlagBased( void );
+bool            IsGametypeTeamBased( void );
+/* #endif CTF */
+
+>>>> one
+
+
+public:
+
+
+
+/* #ifdef CTF ... merge the below IsGametypeFlagBased */
+bool            IsGametypeFlagBased( void );
+bool            IsGametypeTeamBased( void );
+/* #endif CTF */
+
+~~~~
+==== Player.cpp
+<<<< game
+				AddPickupName( name, "" );
+|||| d3xp
+				AddPickupName( name, "", owner ); //_D3XP
+>>>> one
+				AddPickupName( name, "", owner ); //_D3XP
+~~~~
+==== Player.cpp
+<<<< game
+		if ( entityNumber == gameLocal.localClientNum && victim->health > 0 && static_cast<idActor *>( victim )->team != team ) {
+|||| d3xp
+		if ( entityNumber == gameLocal.localClientNum && victim->health > 0 && victim->IsType( idActor::Type )
+			&& static_cast<idActor *>( victim )->team != team ) {
+>>>> one
+		if ( entityNumber == gameLocal.localClientNum && victim->health > 0 && victim->IsType( idActor::Type )
+			&& static_cast<idActor *>( victim )->team != team ) {
+~~~~
+==== Player.cpp
+<<<< game
+int idInventory::HasAmmo( const char *weapon_classname ) {
+|||| d3xp
+int idInventory::HasAmmo( const char *weapon_classname, bool includeClip, idPlayer* owner ) {		//_D3XP
+>>>> one
+int idInventory::HasAmmo( const char *weapon_classname, bool includeClip, idPlayer* owner ) {		//_D3XP
+~~~~
+==== Player.cpp
+<<<< game
+void idInventory::AddPickupName( const char *name, const char *icon ) {
+|||| d3xp
+void idInventory::AddPickupName( const char *name, const char *icon, idPlayer* owner ) { //_D3XP
+>>>> one
+void idInventory::AddPickupName( const char *name, const char *icon, idPlayer* owner ) { //_D3XP
+~~~~
+==== Player.h
+<<<< game
+	int						HasAmmo( const char *weapon_classname );			// looks up the ammo information for the weapon class first
+|||| d3xp
+	int						HasAmmo( const char *weapon_classname, bool includeClip = false, idPlayer* owner = NULL );			// _D3XP
+
+>>>> one
+	int						HasAmmo( const char *weapon_classname, bool includeClip = false, idPlayer* owner = NULL );			// _D3XP
+
+~~~~
+==== Player.h
+<<<< game
+	void					AddPickupName( const char *name, const char *icon );
+|||| d3xp
+	void					AddPickupName( const char *name, const char *icon, idPlayer* owner ); //_D3XP
+>>>> one
+	void					AddPickupName( const char *name, const char *icon, idPlayer* owner ); //_D3XP
+~~~~
+==== Player.h
+<<<< game
+|||| d3xp
+class idFuncMountedObject;
+>>>> one
+class idFuncMountedObject;
+~~~~
+==== PlayerIcon.cpp
+<<<< game
+|||| d3xp
+#include "gamesys/SysCvar.h"
+>>>> one
+#include "gamesys/SysCvar.h"
+~~~~
+==== PlayerView.cpp
+<<<< game
+			blob->startFadeTime = gameLocal.time;
+			blob->finishTime = gameLocal.time + blobTime * g_blobTime.GetFloat();
+|||| d3xp
+			blob->startFadeTime = gameLocal.slow.time;
+			// DG: use precise timing because gameLocal.msec varies by +/- 1 each frame
+			blob->finishTime = gameLocal.slow.time + blobTime * g_blobTime.GetFloat() * ( gameLocal.msecPrecise / USERCMD_MSEC_PRECISE );
+>>>> one
+			blob->startFadeTime = gameLocal.SlowTime();
+			// DG: use precise timing because gameLocal.msec varies by +/- 1 each frame
+			blob->finishTime = gameLocal.SlowTime() + blobTime * g_blobTime.GetFloat() * ( gameLocal.msecPrecise / USERCMD_MSEC_PRECISE );
+~~~~
+==== PlayerView.h
+<<<< game
+|||| d3xp
+public:
+>>>> one
+public:
+~~~~
+==== Projectile.cpp
+<<<< game
+|||| d3xp
+#include "Misc.h"
+>>>> one
+#include "Misc.h"
+~~~~
+==== SmokeParticles.cpp
+<<<< game
+bool idSmokeParticles::EmitSmoke( const idDeclParticle *smoke, const int systemStartTime, const float diversity, const idVec3 &origin, const idMat3 &axis ) {
+|||| d3xp
+bool idSmokeParticles::EmitSmoke( const idDeclParticle *smoke, const int systemStartTime, const float diversity, const idVec3 &origin, const idMat3 &axis, int timeGroup /*_D3XP*/ ) {
+>>>> one
+bool idSmokeParticles::EmitSmoke( const idDeclParticle *smoke, const int systemStartTime, const float diversity, const idVec3 &origin, const idMat3 &axis, int timeGroup /*_D3XP*/ ) {
+~~~~
+==== SmokeParticles.cpp
+<<<< game
+|||| d3xp
+#include "Entity.h"
+>>>> one
+#include "Entity.h"
+~~~~
+==== SmokeParticles.h
+<<<< game
+											const idVec3 &origin, const idMat3 &axis );
+|||| d3xp
+											const idVec3 &origin, const idMat3 &axis, int timeGroup /*_D3XP*/ );
+>>>> one
+											const idVec3 &origin, const idMat3 &axis, int timeGroup /*_D3XP*/ );
+~~~~
+==== Weapon.cpp
+<<<< game
+|||| d3xp
+#include "Misc.h"
+>>>> one
+#include "Misc.h"
+~~~~
+==== Weapon.h
+<<<< game
+|||| d3xp
+class idFuncEmitter;
+
+>>>> one
+class idFuncEmitter;
+
+~~~~
+==== ai/AAS_routing.cpp
+<<<< game
+	gameLocal.Printf( "%6d area travel times (%zu KB)\n", numAreaTravelTimes, ( numAreaTravelTimes * sizeof( unsigned short ) ) >> 10 );
+	gameLocal.Printf( "%6d area cache entries (%zu KB)\n", areaCacheIndexSize, ( areaCacheIndexSize * sizeof( idRoutingCache * ) ) >> 10 );
+	gameLocal.Printf( "%6d portal cache entries (%zu KB)\n", portalCacheIndexSize, ( portalCacheIndexSize * sizeof( idRoutingCache * ) ) >> 10 );
+|||| d3xp
+	gameLocal.Printf( "%6d area travel times (%zd KB)\n", numAreaTravelTimes, ( numAreaTravelTimes * sizeof( unsigned short ) ) >> 10 );
+	gameLocal.Printf( "%6d area cache entries (%zd KB)\n", areaCacheIndexSize, ( areaCacheIndexSize * sizeof( idRoutingCache * ) ) >> 10 );
+	gameLocal.Printf( "%6d portal cache entries (%zd KB)\n", portalCacheIndexSize, ( portalCacheIndexSize * sizeof( idRoutingCache * ) ) >> 10 );
+>>>> one
+	gameLocal.Printf( "%6d area travel times (%zu KB)\n", numAreaTravelTimes, ( numAreaTravelTimes * sizeof( unsigned short ) ) >> 10 );
+	gameLocal.Printf( "%6d area cache entries (%zu KB)\n", areaCacheIndexSize, ( areaCacheIndexSize * sizeof( idRoutingCache * ) ) >> 10 );
+	gameLocal.Printf( "%6d portal cache entries (%zu KB)\n", portalCacheIndexSize, ( portalCacheIndexSize * sizeof( idRoutingCache * ) ) >> 10 );
+~~~~
+==== ai/AI.cpp
+<<<< game
+|||| d3xp
+#include "Fx.h"
+>>>> one
+#include "Fx.h"
+~~~~
+==== ai/AI.cpp
+<<<< game
+|||| d3xp
+#include "Misc.h"
+>>>> one
+#include "Misc.h"
+~~~~
+==== ai/AI.cpp
+<<<< game
+|||| d3xp
+#include "framework/DeclEntityDef.h"
+>>>> one
+#include "framework/DeclEntityDef.h"
+~~~~
+==== ai/AI.h
+<<<< game
+|||| d3xp
+
+class idFuncEmitter;
+>>>> one
+
+class idFuncEmitter;
+~~~~
+==== ai/AI_pathing.cpp
+<<<< game
+
+#include <stddef.h>
+|||| d3xp
+>>>> one
+
+#include <stddef.h>
+~~~~
+==== anim/Anim_Testmodel.cpp
+<<<< game
+|||| d3xp
+			// Maya ascii format is supported natively now
+>>>> one
+			// Maya ascii format is supported natively now
+~~~~
+==== gamesys/SysCmds.cpp
+<<<< game
+		player->inventory.weapons = BIT( MAX_WEAPONS ) - 1;
+|||| d3xp
+		player->inventory.weapons = 0xffffffff >> ( 32 - MAX_WEAPONS );
+>>>> one
+		player->inventory.weapons = 0xffffffff >> ( 32 - MAX_WEAPONS );
+~~~~
+==== physics/Clip.cpp
+<<<< game
+|||| d3xp
+		// May be important: This occurs in CTF when a player connects and spawns
+		// in the PVS of a player that has a flag that is spawning the idMoveableItem
+		// "nuggets".  The error seems benign and the assert was getting in the way
+		// of testing.
+>>>> one
+		// May be important: This occurs in CTF when a player connects and spawns
+		// in the PVS of a player that has a flag that is spawning the idMoveableItem
+		// "nuggets".  The error seems benign and the assert was getting in the way
+		// of testing.
+~~~~
+==== script/Script_Thread.cpp
+<<<< game
+#include "Script_Thread.h"
+#include "game/ai/AI.h"	// Code Modification - Entity Component System
+|||| d3xp
+#include "script/Script_Thread.h"
+#include "ai/AI.h"	// Code Modification - Entity Component System
+>>>> one
+#include "script/Script_Thread.h"
+#include "ai/AI.h"	// Code Modification - Entity Component System
+~~~~
+==== script/Script_Thread.cpp
+<<<< game
+#include "game/gamesys/SysCvar.h"
+#include "game/Player.h"
+#include "game/Camera.h"
+|||| d3xp
+#include "gamesys/SysCvar.h"
+#include "Player.h"
+#include "Camera.h"
+>>>> one
+#include "gamesys/SysCvar.h"
+#include "Player.h"
+#include "Camera.h"
+~~~~
+==== Game_local.h
+<<<< game
+|||| d3xp
+
+
+	void					Tokenize( idStrList &out, const char *in );
+>>>> one
+
+
+	void					Tokenize( idStrList &out, const char *in );
+~~~~
+==== Player.cpp
+<<<< game
+		inventory.AddPickupName( item->spawnArgs.GetString( "inv_name" ), item->spawnArgs.GetString( "inv_icon" ) );
+|||| d3xp
+		inventory.AddPickupName( item->spawnArgs.GetString( "inv_name" ), item->spawnArgs.GetString( "inv_icon" ), this ); //_D3XP
+>>>> one
+		inventory.AddPickupName( item->spawnArgs.GetString( "inv_name" ), item->spawnArgs.GetString( "inv_icon" ), this ); //_D3XP
+~~~~
