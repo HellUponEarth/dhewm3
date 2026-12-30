@@ -287,3 +287,104 @@ def head():
         P += [lathe([(.01, 0), (2.6, 0), (2.6, .9), (.01, .9)], (15, s*32.7, 125.6), (.0, s*.88, .47), 'steel', .25, 40)]
     return join('gon_nobby_1', flat(P))
 HEAD = [((-23, -17, 97.7), (-18, 17, 136.4)), ((-18, -27, 112), (8, 27, 137)), ((8, -34, 108), (27, 34, 137)), ((8, -13, 112), (31, 13, 134)), ((-18, -11, 137), (19, 11, 146))]
+
+# --- covered walk of the bridge: one bay modelled flat (x along the wall, y into the room, z up) and laid along the curve ---------------------------------
+PAN, WNG = [(0, 145), (27, 210), (26.2, 262.4), (60, 304.1), (198, 304.1), (254, 269.8)], [(0, 145), (15.4, 216), (15.4, 269.8), (55, 317.5), (205, 317.5), (254, 269.8)]
+def on(A, B):
+    """matrix onto the plate between two points (y, z) of the section, facing the room"""
+    return plane((0, (A[0]+B[0])/2, (A[1]+B[1])/2), (-1, 0, 0), (0, B[0]-A[0], B[1]-A[1])), math.hypot(B[0]-A[0], B[1]-A[1])
+def r3(x0, y0, x1, y1, r): return rr(x0, y0, x1, y1, r, 1 if r < .45 else 2 if r < 1.4 else 3)   # the bays stand in rows of eight: few points per corner
+def shell_(pan, wng, half, wing):
+    """plates of the section with their slanted cheeks"""
+    P = []
+    for A, B, a, b in zip(pan, pan[1:], wng, wng[1:]):
+        M, L = on(A, B); n = Vector((0, B[1]-A[1], A[0]-B[0])).normalized(); P += moved([Hz(r3(-half, -L/2+.7, half, L/2-.7, 1.3), -1.8, 0, 'paint', .55, 2), Hz(r3(-half-.6, -L/2-1, half+.6, L/2+1, .2), -3.2, -1.7, 'dark', 0)], M)
+        for s in (-1, 1):
+            q = [Vector((s*(half+.5), *A)), Vector((s*(half+.5), *B)), Vector((s*wing, *b)), Vector((s*wing, *a))]; c = sum(q, Vector())/4
+            q = [Vector(t) for t in {tuple(round(v, 3) for v in t) for t in q}]
+            if (Vector((0, *B))-Vector((0, *b))).length+(Vector((0, *A))-Vector((0, *a))).length > .5: P.append(bevel(hull('cheek', [tuple(p-n*k) for p in q for k in (.25, 2.6)], 'frame'), .35, 2, 28))
+    return P
+def niche(back=-8.6):
+    """eight-sided recess with a thick collar"""
+    o = lambda w, z0, z1, c: [(-w+c, z0), (w-c, z0), (w, z0+c), (w, z1-c), (w-c, z1), (-w+c, z1), (-w, z1-c), (-w, z0+c)]; at = lambda q, y: [(x, y, z) for x, z in q]
+    c = loft('collar', [at(o(16.4, 21, 143, 8.6), -1), at(o(16.4, 21, 143, 8.6), 2.6), at(o(12.6, 25.4, 138.6, 7), 9.6), at(o(10.4, 28, 136, 6), 9.6), at(o(9.6, 31, 133, 5.6), 4)][::-1], 'paint'); cut(c, Fy(o(8.6, 32, 132, 5), -30, 30, 'dark', 0)); P = [bevel(c, .5, 2, 24)]
+    w = Fy(o(10.6, 30, 134, 6), back, 1, 'paint', 0); cut(w, Fy(o(8.6, 32, 132, 5), back+1.2, 30, 'paint', 0)); P.append(w)
+    return P+[Hz(r3(s*7.6-1.1, back+1, s*7.6+1.1, 7.6, .4), z-.7, z+.7, 'frame', .25, 1) for s in (-1, 1) for z in (47, 64.5, 82, 99.5, 117)]+[bolt((s*14.2, 5.4, z), (s*.78, .62, 0), .8, .5, 'steel', 'hex') for s in (-1, 1) for z in (38, 82, 126)]
+def bay(open_=True):
+    """one bay: wall panel (with the lit niche or a blank shield), cable posts, braced slab above it, ceiling plates, brown channels at both ends"""
+    P = shell_(PAN, WNG, 28, 42.8); half = 57
+    # wall: main panel, posts with a cable slot, dark halves at both ends, sill and head strip
+    m = Fy(r3(-30.6, 17, 30.6, 141, 1.6), -2.4, .5, 'paint', 0)
+    if open_: cut(m, Fy([(x*.93, z) for x, z in ((-7.8, 23), (7.8, 23), (15, 31), (15, 133), (7.8, 141.4), (-7.8, 141.4), (-15, 133), (-15, 31))], -9, 9, 'dark', 0)); P += niche()
+    else:
+        sh = [(-15, 36), (0, 30.4), (15, 36), (15, 119), (12, 123.4), (0, 125.6), (-12, 123.4), (-15, 119)]; cut(m, Fy(inset(ccw(sh), -1.1), -.5, 9, 'dark', 0)); P += [Fy(sh, -1.4, 1.7, 'paint', .8, 3), Fy(r3(-6, 104, 6, 109, 1), 1.2, 2.1, 'frame', .3, 2)]+[bolt((x, 1.7, z), Y, .8, .45, 'steel', 'hex') for x in (-12.4, 12.4) for z in (39, 116.6)]
+    P += [bevel(m, .5, 3, 30), Fy(r3(-57, 14.2, 57, 16.2, .1), -3, .9, 'frame', .4, 2), Fy(r3(-56.8, 141.8, 56.8, 146.4, .1), -3, .4, 'rubber', .3, 2), Fy(r3(-57, 14.4, 57, 145, .1), -4, -2.2, 'dark', 0)] if not open_ else [bevel(m, .5, 3, 30), Fy(r3(-57, 14.2, 57, 16.2, .1), -3, .9, 'frame', .4, 2), Fy(r3(-56.8, 141.8, 56.8, 146.4, .1), -3, .4, 'rubber', .3, 2)]+[Fy(r3(*sorted((s*13.5, s*57))[:1], 14.4, sorted((s*13.5, s*57))[1], 145, .1), -4, -2.2, 'dark', 0) for s in (-1, 1)]
+    P += [bolt((s*26.8, .5, z), Y, .8, .4, 'steel', 'socket') for s in (-1, 1) for z in (21.5, 25.4, 136.4)]+[Fy(r3(s*24-3, 129, s*24+3, 131.4, .8), .2, 1, 'dark', .2, 2) for s in (-1, 1)]
+    for s in (-1, 1):
+        X0 = lambda a, b: sorted((s*a, s*b)); a, b = X0(33, 41.6); post = Fy(r3(a, 16.4, b, 141.4, .8), -2.4, 2.6, 'frame', 0); a, b = X0(36, 38.6); cut(post, *[Fy(r3(a, z0, b, z1, 1.2), 1.2, 9, 'dark', 0) for z0, z1 in ((24, 58), (64, 98), (104, 134))]); P.append(bevel(post, .6, 2, 30))
+        P += [sweep([Vector((s*37.3, 1.5, z)) for z in np.linspace(24.6, 133.6, 14)], .75, 'rubber', n=12)]+[Fy(r3(*X0(x0, x1)[:1], 16.4, X0(x0, x1)[1], 141.4, .3), -2.4, .3, 'rubber', .3, 2) for x0, x1 in ((31.2, 32.6), (42, 43.2))]
+        a, b = X0(43.8, 56.7); d = Fy(r3(a, 16.6, b, 141, .7), -2.4, -.2, 'paint', 0); a, b = X0(46, 56.71); cut(d, Fy(r3(a, 84, b, 134, .5), -1.1, 9, 'dark', 0), *[Fy(r3(a, z, b, z+2, .4), -1.6, 9, 'dark', 0) for z in np.arange(26, 50, 4.2)]); P += [bevel(d, .35, 1, 30)]
+        a, b = X0(47.2, 56.5); P += [Fy(r3(a, 85.4, b, 132.6, .5), -1.6, -.5, 'paint', .3, 2)]+[bolt((s*45, -.2, z), Y, .55, .35, 'steel', 'socket') for z in (56, 72)]
+        # brown channel over the dark strip, all the way over the ceiling
+        for A, B in zip(WNG, WNG[1:]):
+            M, L = on(A, B); a, b = X0(43.4, 56.7); P += moved([Hz(r3(a, -L/2+.4, b, L/2-.4, .8), -2.2, 0, 'accent', .5, 2), Hz(r3(*X0(43, 57)[:1], -L/2-.8, X0(43, 57)[1], L/2+.8, .1), -3.4, -2.1, 'dark', 0)], M)
+        P += [Fy(r3(*X0(44.4, 56)[:1], 214, X0(44.4, 56)[1], 217.6, .8), 13, 17, 'frame', .6, 2)]
+    # channel's own conduit on one side only
+    run = [Vector((50.4, y+n.x*1.7, z+n.y*1.7)) for (y, z), n in zip(WNG, [Vector((1, -.1)), Vector((1, -.2)), Vector((.93, -.36)), Vector((.36, -.93)), Vector((-.3, -.95)), Vector((-.55, -.84))])]; run[0].z += 3; P += [sweep(bent(run, 7, 5), 1.25, 'steel', n=12)]
+    # braced slab: crossed bars on a boss, name plate, grip slots
+    M, L = on(PAN[0], PAN[1]); l = L/2-6; bars = []
+    for s in (-1, 1):
+        a = math.degrees(math.atan2(l*2, 46)); bars.append(moved([Hz(r3(-math.hypot(23, l), -1.7, math.hypot(23, l), 1.7, .9), -.6, 1.2 if s > 0 else 1.25, 'paint', .5, 2)], M @ R(s*a, 'Z')))
+    P += bars[0]+bars[1]+moved([lathe([(.01, -.5), (4.6, -.5), (4.6, 1.5), (3.8, 2.1), (.01, 2.1)], (0, 0, 0), Z, 'paint', .3, 20), bolt((0, 0, 2.1), Z, 1.5, .8, 'steel', 'hex'), Hz(r3(-6, l-7.6, 6, l-1.4, .8), -.5, .7, 'frame', .3, 2)]+[bolt((s*20.6, t*(l-2.6), 1.1), Z, .8, .5, 'steel', 'hex') for s in (-1, 1) for t in (-1, 1)], M)
+    # upright plate: shallow field with a vent below; slope and ceiling: broad plates with few parts
+    M, L = on(PAN[1], PAN[2]); P += moved([Hz(r3(-22.6, -16, 22.6, 20, 2.2), -.6, .55, 'paint', .5, 2), Hz(r3(-7, -23, 7, -20, 1.2), -.6, .5, 'dark', .3, 2)]+[bolt((s*20, -13.4, .55), Z, .8, .45, 'steel', 'socket') for s in (-1, 1)]+[bolt((20, 17.4, .55), Z, .8, .45, 'steel', 'socket')], M)
+    M, L = on(PAN[3], PAN[4]); P += moved([Hz(r3(-28.4, -.7, 28.4, .7, .1), -1.2, .15, 'rubber', .2, 2), Hz(r3(-20, 14, 20, 52, 2), -.5, .7, 'paint', .5, 2)]+[Hz(r3(-15, y, 15, y+2.2, .9), .4, .95, 'dark', .15, 1) for y in np.arange(20, 46, 4.4)]+[bolt((s*18, y, .7), Z, .8, .45, 'steel', 'hex') for s in (-1, 1) for y in (16.4, 49.6)], M)
+    M, L = on(PAN[4], PAN[5]); P += moved([Hz(r3(-9, -4, 9, -.6, 1.4), -.4, .6, 'frame', .3, 2)], M)
+    # flat edge towards the middle of the hall, tread plates along the foot of the wall
+    P += [Hz(r3(-56.6, 255, 56.6, 300, .8), 269.9, 272.4, 'paint', .5, 2), Hz(r3(-56.6, 301, 56.6, 354, .8), 269.9, 272.4, 'paint', .5, 2), Hz(r3(-57, 254, 57, 354, .1), 271.6, 273, 'dark', 0)]+[bolt((s*50, y, 269.9), (0, 0, -1), 1, .5, 'steel', 'hex') for s in (-1, 1) for y in (260, 295)]
+    P += [Hz(r3(-56.7, .4, 56.7, 36, .6), 12.4, 14.25, 'steel', .35, 2)]+[cyl('stud', (x+(k % 2)*5, y, 14.2), Z, 1, .25, 8, 'steel') for k, y in enumerate((7, 14, 21, 28)) for x in np.arange(-50, 47, 10)]
+    return P
+def walk(open_=True):
+    o = join('bay', flat(bay(open_))); bm = bmesh.new(); bm.from_mesh(o.data)
+    for x in (-28.55, -14.3, 0, 14.3, 28.55): bmesh.ops.bisect_plane(bm, geom=bm.verts[:]+bm.edges[:]+bm.faces[:], plane_co=(x, 0, 0), plane_no=(1, 0, 0), dist=.02)
+    dead = [f for f in bm.faces if f.calc_area() > 4 and (f.normal.y < -.99 and f.calc_center_median().z < 270 or f.normal.z > .99 and f.calc_center_median().z > 262)]; bmesh.ops.delete(bm, geom=dead, context='FACES'); bm.to_mesh(o.data); return o
+def walk_blank(): return walk(False)
+# the curve the walls stand on, and where the dark strips begin and end along it
+CURVE = [(-576, 224), (-567.1, 119.4), (-539.4, 8.7), (-495.5, -97), (-429.8, -186.7), (-343.3, -259.5), (-241.3, -309.7), (-134, -340.5), (0, -352)]
+STRIPS = [(0, 25.1), (105, 134.9), (219.3, 251.3), (334.5, 362), (446, 477), (559.3, 591), (673, 700.3), (784.7, 814.9), (898.4, 919.3)]
+def curve():
+    """point, direction and bend at a length along the wall"""
+    from scipy.interpolate import CubicSpline
+    Q = np.array(CURVE, 'f8'); u = np.r_[0, np.cumsum(np.hypot(*np.diff(Q, axis=0).T))]; f = CubicSpline(u, Q, bc_type=((1, (0, -1)), (1, (1, 0)))); g = np.linspace(0, u[-1], 4000); p = f(g); l = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]; back = lambda s: np.interp(np.asarray(s)*l[-1]/STRIPS[-1][1], l, g)
+    def at(s): v = back(s); d, e = f(v, 1), f(v, 2); k = np.hypot(d[..., 0], d[..., 1]); return f(v), d/k[..., None], (d[..., 0]*e[..., 1]-d[..., 1]*e[..., 0])/k**3
+    return at
+def along_wall(surfs):
+    """eight bays of the finished flat one, every second turned over, bent along the curve"""
+    at = curve(); out = []
+    for m, P, N, U, F in surfs:
+        P, N, F = (np.asarray(v) for v in (P, N, F)); A = []
+        for i, (a, b) in enumerate(zip(STRIPS, STRIPS[1:])):
+            t, nx, G = (P[:, 0], N[:, 0], F) if i % 2 == 0 else (-P[:, 0], -N[:, 0], F[:, ::-1]); K = [0 if i == 0 else sum(a)/2, a[1], b[0], b[1] if i == 7 else sum(b)/2]; s = np.interp(t, [-57, -43, 43, 57], K); k = np.interp(np.clip(np.abs(t), 0, 57), [0, 42.9, 43.1, 57], [(b[0]-a[1])/86]*2+[1, 1])
+            c, d, r = at(s); n = np.stack([-d[:, 1], d[:, 0]], 1); q = c+n*P[:, 1:2]; w = nx/np.maximum(.2, k*(1-r*P[:, 1])); v = np.c_[d*w[:, None]+n*N[:, 1:2], N[:, 2]]; A.append((np.c_[q, P[:, 2]], v/np.linalg.norm(v, axis=1)[:, None], U, G+i*len(P)))
+        out.append((m, *(np.concatenate([x[j] for x in A]) for j in range(4))))
+    return out
+def wall_solids():
+    at = curve(); out = []
+    for s0, s1 in zip(np.linspace(0, STRIPS[-1][1], 17), np.linspace(0, STRIPS[-1][1], 17)[1:]):
+        c, d, _ = at(np.array([s0, s1])); n = np.stack([-d[:, 1], d[:, 0]], 1); ring = lambda a, b: [tuple(v) for v in ccw([tuple(c[0]+n[0]*a), tuple(c[1]+n[1]*a), tuple(c[1]+n[1]*b), tuple(c[0]+n[0]*b)])]
+        out += [('column', ring(-8, .4), 12, 146), ('column', ring(-8, 14), 146, 216), ('column', ring(-2, 26), 210, 266), ('column', ring(20, 62), 290, 319), ('column', ring(60, 204), 304, 319), ('column', ring(200, 254), 288, 319), ('column', ring(252, 354), 270, 274), ('column', ring(-1, 36), 8, 14.2)]
+    return out
+# straight piece of roof between two walls
+RPAN, RWNG = [(0, 216), (21.8, 262.4), (62.9, 286.1), (199.4, 286.1), (254.4, 270)], [(0, 216), (0, 270), (54.5, 317.5), (204.4, 317.5), (254.4, 270)]
+def roof():
+    P = shell_(RPAN, RWNG, 48.6, 63.8); M, L = on(RPAN[0], RPAN[1]); P += moved([Hz(r3(-41, -17, 41, 17, 2.4), -.5, .6, 'paint', .5, 2), Hz(r3(-14, -23, 6, -20, 1.2), -.6, .5, 'dark', .3, 2)]+[bolt((x, y, .6), Z, .9, .5, 'steel', 'hex') for x, y in ((-37.6, -13.6), (37.6, -13.6), (37.6, 13.6))], M)
+    M, L = on(RPAN[2], RPAN[3]); P += moved([Hz(r3(-49, -.7, 49, .7, .1), -1.2, .15, 'rubber', .2, 2), Hz(r3(-32, 15, 20, 55, 2.2), -.5, .7, 'paint', .5, 2)]+[Hz(r3(-26, y, 14, y+2.4, 1), .4, .95, 'dark', .15, 1) for y in np.arange(21, 49, 4.6)]+[bolt((x, y, .7), Z, .9, .5, 'steel', 'hex') for x in (-29.6, 17.6) for y in (17.6, 52.4)], M)
+    M, L = on(RPAN[3], RPAN[4]); P += moved([Hz(r3(-10, -20, 10, -16, 1.4), -.4, .6, 'frame', .3, 2)], M)+[Hz(r3(-63.7, 255.4, 63.7, 302, .8), 269.9, 272.4, 'paint', .5, 2), Hz(r3(-63.7, 303, 63.7, 353, .8), 269.9, 272.4, 'paint', .5, 2), Hz(r3(-64, 254.4, 64, 353, .1), 271.6, 273, 'dark', 0)]+[bolt((s*56, y, 269.9), (0, 0, -1), 1, .5, 'steel', 'hex') for s in (-1, 1) for y in (261, 296)]
+    o = join('bridge_roof', flat(moved(flat(P), T(64, -352, 0)))); bm = bmesh.new(); bm.from_mesh(o.data)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_area() > 4 and (f.normal.y < -.99 or f.normal.z > .99)], context='FACES'); bm.to_mesh(o.data); return o
+ROOF = [((0, -354, 216), (128, -336, 262)), ((0, -340, 286), (128, -152, 319)), ((0, -156, 270), (128, 1, 288))]
+def row(out): s = along_wall(out); return s, wall_solids()
+def wall_paint(p, c):
+    """second colours of the wall: dark strips at the ends of a bay, pale collar round the niche"""
+    from skin import lin
+    c[(np.abs(p[:, 0]) > 43.4) & (p[:, 2] < 145)] = lin(40, 45, 52); x = np.abs(p[:, 0]); c[(x < 17) & (p[:, 2] > 20) & (p[:, 2] < 144) & ((p[:, 1] > 2) | (p[:, 1] < -.2)) & ((p[:, 1] > 2.65) | (p[:, 1] < -.2) | (x > 14)) | (x > 16.2) & (x < 17) & (p[:, 1] > .6) & (p[:, 2] < 145)] = lin(158, 158, 143); return c

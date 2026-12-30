@@ -672,6 +672,9 @@ PROPS = {
     'gon_door_l_1': dict(FIXED, path='models/mapobjects/phobos/gon_door_l_1.lwo', make=('ropeway', 'door_l'), solid=('ropeway', 'DOOR_L'), quads=('ropeway', 'pane_l'), rules=1, rusty=1.9, size=2048, paint={'': (66, 52, 41)}, frame=(82, 76, 68), lamp=(196, 194, 182), glow=(.35, .34, .3), look=dict(kept=.45, accent=(66, 46, 24))),
     'gon_arm_1': dict(FIXED, path='models/mapobjects/phobos/gon_arm_1.lwo', make=('ropeway', 'hanger'), solid=('ropeway', 'HANGER'), rules=1, rusty=1.5, size=2048, paint={'': (50, 50, 48)}, frame=(58, 57, 54), look=dict(kept=.35)),
     'gon_nobby_1': dict(FIXED, path='models/mapobjects/phobos/gon_nobby_1.lwo', make=('ropeway', 'head'), solid=('ropeway', 'HEAD'), rules=1, rusty=1.7, size=2048, paint={'': (52, 50, 46)}, frame=(74, 73, 70), look=dict(kept=.35)),
+    'bridge_wall_1': dict(FIXED, path='models/mapobjects/phobos/bridge/bridge_wall_1.lwo', make=('ropeway', 'walk'), solid=[], row=('ropeway', 'row'), rules=1, rusty=1.9, paint={'': (112, 113, 101)}, frame=(70, 67, 69), zones=lambda v, p, c: __import__('ropeway').wall_paint(p, c), look=dict(kept=.45, accent=(74, 61, 45))),
+    'bridge_wall_2': dict(FIXED, path='models/mapobjects/phobos/bridge/bridge_wall_2.lwo', make=('ropeway', 'walk_blank'), solid=[], row=('ropeway', 'row'), rules=1, rusty=1.9, paint={'': (112, 113, 101)}, frame=(70, 67, 69), zones=lambda v, p, c: __import__('ropeway').wall_paint(p, c), look=dict(kept=.45, accent=(74, 61, 45))),
+    'bridge_roof_1': dict(FIXED, path='models/mapobjects/phobos/bridge/bridge_roof_1.lwo', make=('ropeway', 'roof'), solid=('ropeway', 'ROOF'), size=2048, rules=1, rusty=1.9, paint={'': (112, 113, 101)}, frame=(70, 67, 69), look=dict(kept=.45, accent=(74, 61, 45))),
     'airlock_gear': dict(FIXED, zoom=1.5, path=D+'airlockdoor/separates/d3r_airgear.lwo', make=('hung', 'air_gear'), solid=('hung', 'GEAR'), rules=1, busy=1, rusty=1.2, size=2048, skins={'': None, '_enpro': 'skins/airlockdoor'}, old=None, paint={'': (110, 106, 100), '_enpro': (66, 64, 55)}, frame=(80, 80, 80), look=dict(accent={'': (196, 92, 16), '_enpro': (110, 62, 24)}, plain=2)),
     'swing_hood': dict(FIXED, zoom=1.5, path='models/mapobjects/swinglights/d3r_swinghood.lwo', make=('hung', 'swing_hood'), solid=('hung', 'HOOD'), rules=1, rusty=1.5, size=2048, paint={'': (62, 52, 46)}, frame=(56, 54, 50), lamp=(190, 188, 170), glow=(1, .96, .86)),
     'crane_claw': dict(FIXED, zoom=1.5, path='models/mapobjects/crane/d3r_claw.lwo', make=('hung', 'claw'), solid=('hung', 'CLAW'), rules=1, busy=1, rusty=1.4, size=2048, paint={'': (176, 112, 22)}, frame=(58, 58, 58)),
@@ -808,6 +811,8 @@ def bake(name, scale):
     q = p.get('quads', ()); q = getattr(importlib.import_module(q[0]), q[1]) if len(q) == 2 and isinstance(q[0], str) else q; q = q() if callable(q) else q   # (module, list or function)
     out += [lwo.quad(*x[:5], x[5:]) if len(x) > 6 else lwo.quad(*x) for x in q]   # the four texture corners may follow one by one
     if p.get('more'): out += getattr(importlib.import_module(p['more'][0]), p['more'][1])()
+    if p.get('row'):   # flat piece that is repeated and bent: function that gives all surfaces and what they collide with
+        s, c = getattr(importlib.import_module(p['row'][0]), p['row'][1])(out); return save(p['path'], s+[lwo.collision(c)])
     if p.get('rig'):
         r = getattr(importlib.import_module(p['rig'][0]), p['rig'][1])(out)
         for path, J, surfs in [(p['path'],)+r] if isinstance(r, tuple) else r: os.makedirs(os.path.dirname('mod/'+path), exist_ok=True); rigged('mod/'+path, J, surfs)
