@@ -13,12 +13,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 /*
 ===============================================================================
 
-	Holes in the walls of a level.
+	Holes and dents in the walls of a level.
 
 	A hole changes real triangles, so everything that draws or traces the
 	level sees it without knowing about holes. Only the triangles that it
 	touches are cut, the rest of their surface is copied as it is. The inside
 	of the hole is a small model of its own.
+
+	Metal bends before it tears. Its triangles are cut along a grid, and the
+	corners move the way the game's bend lattice moved.
 
 	The modelled panels that stand in front of flat walls (WallPanels.h) and
 	the insides of older holes are cut the same way.
@@ -59,6 +62,8 @@ private:
 
 	// false = nothing was there to cut
 	bool						Cut( idRenderWorldLocal *world, const wallHole_t &hole );
+	void						Bend( idRenderWorldLocal *world, const wallHole_t &hole );
+	void						Exchange( idRenderEntityLocal *def, int surface, srfTriangles_t *with );
 	void						KeepOriginal( idRenderModelStatic *model, int surface );
 	idRenderModelStatic *		OwnModel( idRenderEntityLocal *def );
 	void						AddLining( idRenderWorldLocal *world, srfTriangles_t *tri, const idMaterial *material, int area );

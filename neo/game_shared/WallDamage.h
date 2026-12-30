@@ -15,16 +15,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 	Wall Damage
 
-	Shots and explosions blow holes into the walls of the level. The renderer
-	cuts the picture (renderer/WallHoles.h), this decides where and how big, and
-	remembers the holes for everything that has to know about them: shots and
+	Metal walls, which are most of them, dent where a shot or an explosion hits,
+	and at the highest gore level they tear open as well. Everything else gets a
+	hole that crumbles. The renderer changes the picture (renderer/WallHoles.h), this decides where and how big, and
+	remembers all of it for everything that has to know about them: shots and
 	eyes go through, and a savegame keeps them.
 
 	Collision stays as it is. Nobody can climb through a hole, however large it
-	is, so no part of a level can be skipped.
+	is, or dig a way through the level with many shots.
+
+	The shape of a dent is worked out by the bend lattice, the same one that
+	bends doors. That takes too long for every bullet, so a few plates are bent
+	once, and each hit takes one of them, turned and scaled.
 
 	To change what makes holes at which gore level, see BulletRadius() and
-	BlastRadius().
+	BlastRadius(); for dents HitMetal(), for what counts as metal IsMetal().
 
 ===============================================================================
 */
@@ -46,8 +51,9 @@ public:
 
 	void						BulletHit( const idProjectile *projectile, const char *damageDefName, const trace_t &collision );
 	void						Explosion( const idVec3 &origin, const idDict &damageDef );
-	// a bullet mark would hang in the air there, or paint the inside of the hole black
-	bool						IsHole( const idVec3 &point ) const;
+	// Of a bullet mark. 0 at a hole, where it would hang in the air or paint the inside black, and small in a dent, which it
+	// would hide.
+	float						MarkSize( const idVec3 &point ) const;
 
 	// like idClip::Translation and idClip::TracePoint, but through the holes
 	void						Translation( trace_t &results, const idVec3 &start, const idVec3 &end, const idClipModel *mdl,
@@ -68,6 +74,9 @@ private:
 	idVec3						passOrigin;
 	idVec3						passVelocity;
 
+	void						Hit( const idVec3 &point, const idVec3 &normal, float bend, float bendRadius, float radius, const idMaterial *hit );
+	bool						HitMetal( const idVec3 &point, const idVec3 &normal, const idMaterial *hit, float bend, float bendRadius, float radius );
+	float						BendAt( const idVec3 &point, const idVec3 &dir ) const;
 	bool						Make( const idVec3 &point, const idVec3 &normal, float radius, const idMaterial *hit );
 	bool						Through( const idVec3 &point, const idVec3 &dir, float size, idVec3 &exit ) const;
 	void						Add( const wallHole_t &shape );
