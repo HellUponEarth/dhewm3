@@ -23,7 +23,7 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 
 | cvar | default | meaning |
 |---|---|---|
-| `g_gore` | 1 | Gore Amount slider in the Game options, one setting for all of the gore: 0 = off (original), 1 = Standard, 2 = 2X, 3 = 4X, 4 = 8X, 5 = 16X. Blood counts scale with the amount, lengths and pool sizes with its square root; budgets grow up to 4x. A higher value saved before the levels existed goes back to 1 once (`com_goreVersion`) |
+| `g_gore` | 1 | Gore Amount slider in the Game options, one setting for all of the gore: 0 = off (original), 1 = Standard, 2 = 2X, 3 = 4X, 4 = 8X, 5 = 16X. The 3D blood grows with the square root of the amount, patches on bodies and pools with its cube root, so Standard is calm and each level adds to it. A higher value saved before the levels existed goes back to 1 once (`com_goreVersion`) |
 
 What a level does to a body is one row of `neo/game_shared/GoreLevel.cpp`. Standard is a calm look of its own, 16X is the
 gore as it was before there were levels (every factor 1), and the `g_tear*` settings below still work on top. An Imp, close up:
@@ -70,7 +70,7 @@ the console.
 | `g_bloodFluidJets` | 1 | strength of the pulsing sprays out of wounds; 0 = wounds only pour. Up to 4 per body and 12 in all, the newest wounds first |
 | `g_bloodFluidWeaken` | 1 | a wound's spurts start strong and each one is weaker, until it only drips; higher = sooner, 0 = about the same force all the time |
 | `g_bloodWoundSpeed` | 0.3 | metres per second at which blood wells out of a wound; it runs down the body, and nothing but arteries and bodies blown apart by explosives throws blood. 0 = every wound spurts, as before |
-| `g_bloodArterySpeed` | 1.75 | metres per second of an artery's hardest spurts, in low arcs to both sides; the last ones have six sevenths of it. Doom 3's gravity is almost three times the real one, so from the chest they land about half a metre away. 0 = as hard as it can, across the room |
+| `g_bloodArterySpeed` | 1.75 | metres per second of an artery's hardest spurts at `g_gore` 1, in low arcs to both sides; the last ones have six sevenths of it. Doom 3's gravity is almost three times the real one, so from the chest they land about half a metre away. The speed grows with the square root of the amount: at 16x it is 7 metres per second, and they land not quite 3 metres away. 0 = as hard as it can, across the room |
 | `g_bloodFluidReach` | 18 | with `g_bloodWoundSpeed 0`: how far a wound spurts, in units (18 = a pair of shoulders); 0 = across the room, as before. Only bodies blown apart by a rocket still throw blood far |
 | `g_bloodArteries` | 1 | a hit in the throat, an armpit or the groin opens an artery: it sprays in pulses; the value is how much; 0 = like any other wound (`idBloodFluid::HitsArtery`, found from the joints of the skeleton) |
 | `g_bloodExitWounds` | 1 | bullets and shotgun pellets go through a body: the blood, arteries included, comes out where they leave it, and the cloth where they went in is only soaked (`idTearManager::FindExit`); 0 = it comes out where they hit |

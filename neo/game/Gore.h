@@ -70,6 +70,7 @@ public:
 	int					Level( void ) const;
 	// 1, 2, 4, 8 or 16 times the standard amount of blood
 	float				Amount( void ) const;
+	float				Spread( void ) const;
 
 	// what the 3D blood leaves behind ( idBloodFluid )
 	void				FluidStain( const idVec3 &pos, const idVec3 &normal, float size, bloodKind_t kind );
