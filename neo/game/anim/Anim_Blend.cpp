@@ -52,6 +52,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "anim/Anim.h"
 #include "Tear.h"	// Code Modification - Deep Cuts
+#include "Coop.h"	// Code Modification - Co-op
 
 static const char *channelNames[ ANIM_NumAnimChannels ] = {
 	"all", "torso", "legs", "head", "eyelids"
@@ -695,6 +696,12 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 		end = index + frameLookup[ frame ].num;
 		while( index < end ) {
 			const frameCommand_t &command = frameCommands[ index++ ];
+			// Code Modification - Co-op
+			if ( !coop.AllowsFrameCommand( ent, command.type ) ) {
+				continue;
+			}
+			coop.inFrameCommand = idCoop::IsCosmeticFrameCommand( command.type );
+			// End of Code Modification - Co-op
 			switch( command.type ) {
 				case FC_SCRIPTFUNCTION: {
 					gameLocal.CallFrameCommand( ent, command.function );
@@ -952,6 +959,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 					break;
 				}
 			}
+			coop.inFrameCommand = false;	// Code Modification - Co-op
 		}
 	}
 }

@@ -156,7 +156,8 @@ enum {
 	GAME_RELIABLE_MESSAGE_STARTSTATE,
 	GAME_RELIABLE_MESSAGE_MENU,
 	GAME_RELIABLE_MESSAGE_WARMUPTIME,
-	GAME_RELIABLE_MESSAGE_EVENT
+	GAME_RELIABLE_MESSAGE_EVENT,
+	GAME_RELIABLE_MESSAGE_COOP	// Code Modification - Co-op: new ones go to the end, the numbers are the protocol
 };
 
 typedef enum {
@@ -295,6 +296,7 @@ public:
 
 	gameType_t				gameType;
 	bool					isMultiplayer;			// set if the game is run in multiplayer mode
+	bool					isCoop;					// the campaign with several players, see Coop.h. isMultiplayer is false then	// Code Modification - Co-op
 	bool					isServer;				// set if the game is run for a dedicated or listen server
 	bool					isClient;				// set if the game is run for a client
 													// discriminates between the RunFrame path and the ClientPrediction path
@@ -463,6 +465,8 @@ public:
 	bool					NeedRestart();
 
 private:
+	friend class			idCoop;	// Code Modification - Co-op
+
 	const static int		INITIAL_SPAWN_COUNT = 1;
 	const static int		INTERNAL_SAVEGAME_VERSION = 7; // DG: added this for >= 1305 savegames. Code Modification - Breaking Glass: 2 = broken glass, bent doors. 3 = glass as shards. 4 = tetrahedra flesh. 5 = glass bits. 6 = holes in walls. 7 = dents in entities
 

@@ -48,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Item.h"
 #include "ai/AI.h"	// Code Modification - Remaster Exploration
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
+#include "Coop.h"	// Code Modification - Co-op
 
 /*
 ===============================================================================
@@ -765,16 +766,18 @@ void idObjective::Event_Trigger( idEntity *activator ) {
 	if ( player ) {
 
 		if ( spawnArgs.GetString( "inv_objective", NULL ) ) {
-			if ( player && player->hud ) {
+			if ( player && ( player->hud || gameLocal.isCoop ) ) {	// Code Modification - Co-op: a dedicated server has no hud
 				idStr shotName = gameLocal.GetMapName();
 				shotName.StripFileExtension();
 				shotName += "/";
 				shotName += spawnArgs.GetString( "screenshot" );
 				shotName.SetFileExtension( ".tga" );
-				player->hud->SetStateString( "screenshot", shotName );
-				player->hud->SetStateString( "objective", "1" );
-				player->hud->SetStateString( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
-				player->hud->SetStateString( "objectivetitle", spawnArgs.GetString( "objectivetitle" ) );
+				if ( player->hud ) {	// Code Modification - Co-op
+					player->hud->SetStateString( "screenshot", shotName );
+					player->hud->SetStateString( "objective", "1" );
+					player->hud->SetStateString( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
+					player->hud->SetStateString( "objectivetitle", spawnArgs.GetString( "objectivetitle" ) );
+				}
 				player->GiveObjective( spawnArgs.GetString( "objectivetitle" ), spawnArgs.GetString( "objectivetext" ), shotName );
 
 				// a tad slow but keeps from having to update all objectives in all maps with a name ptr
@@ -816,7 +819,9 @@ void idObjective::Event_HideObjective(idEntity *e) {
 	if ( player ) {
 		idVec3 v = player->GetPhysics()->GetOrigin() - playerPos;
 		if ( v.Length() > 64.0f ) {
-			player->HideObjective();
+			if ( !coop.Share( player, COOP_CALL_HIDE_OBJECTIVE ) ) {	// Code Modification - Co-op
+				player->HideObjective();
+			}
 			PostEventMS( &EV_Remove, 0 );
 		} else {
 			PostEventMS( &EV_HideObjective, 100, player );
@@ -1351,10 +1356,12 @@ void idObjectiveComplete::Event_Trigger( idEntity *activator ) {
 		RemoveItem( player );
 
 		if ( spawnArgs.GetString( "inv_objective", NULL ) ) {
-			if ( player->hud ) {
-				player->hud->SetStateString( "objective", "2" );
-				player->hud->SetStateString( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
-				player->hud->SetStateString( "objectivetitle", spawnArgs.GetString( "objectivetitle" ) );
+			if ( player->hud || gameLocal.isCoop ) {	// Code Modification - Co-op: a dedicated server has no hud
+				if ( player->hud ) {
+					player->hud->SetStateString( "objective", "2" );
+					player->hud->SetStateString( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
+					player->hud->SetStateString( "objectivetitle", spawnArgs.GetString( "objectivetitle" ) );
+				}
 				player->CompleteObjective( spawnArgs.GetString( "objectivetitle" ) );
 				PostEventMS( &EV_GetPlayerPos, 2000 );
 			}
@@ -1386,7 +1393,9 @@ void idObjectiveComplete::Event_HideObjective( idEntity *e ) {
 		idVec3 v = player->GetPhysics()->GetOrigin();
 		v -= playerPos;
 		if ( v.Length() > 64.0f ) {
-			player->hud->HandleNamedEvent( "closeObjective" );
+			if ( !coop.Share( player, COOP_CALL_HIDE_OBJECTIVE ) ) {	// Code Modification - Co-op
+				player->hud->HandleNamedEvent( "closeObjective" );
+			}
 			PostEventMS( &EV_Remove, 0 );
 		} else {
 			PostEventMS( &EV_HideObjective, 100, player );

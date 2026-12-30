@@ -59,6 +59,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Fx.h"
 #include "Misc.h"
 #include "Tear.h"	// Code Modification - Deep Cuts: the mouse test mode
+#include "Coop.h"	// Code Modification - Co-op
 
 const int ASYNC_PLAYER_INV_AMMO_BITS = idMath::BitsForInteger( 999 );	// 9 bits to cover the range [0, 999]
 const int ASYNC_PLAYER_INV_CLIP_BITS = -7;								// -7 bits to cover the range [-1, 60]
@@ -1540,7 +1541,7 @@ void idPlayer::Spawn( void ) {
 	skin = renderEntity.customSkin;
 
 	// only the local player needs guis
-	if ( !gameLocal.isMultiplayer || entityNumber == gameLocal.localClientNum ) {
+	if ( ( !gameLocal.isMultiplayer && !coop.IsRemote( this ) ) || entityNumber == gameLocal.localClientNum ) {	// Code Modification - Co-op: IsRemote
 
 		// load HUD
 		if ( gameLocal.isMultiplayer ) {
@@ -1615,6 +1616,10 @@ void idPlayer::Spawn( void ) {
 			forceRespawn = true;
 			assert( spectating );
 		}
+	// Code Modification - Co-op: the server knows where the player stands and sends the weapon
+	} else if ( coop.IsClient() ) {
+		Init();
+	// End of Code Modification - Co-op
 	} else {
 		SetupWeaponEntity();
 		SpawnFromSpawnSpot();
@@ -1641,7 +1646,7 @@ void idPlayer::Spawn( void ) {
 		hud->HandleNamedEvent( "itemPickup" );
 	}
 
-	if ( GetPDA() ) {
+	if ( GetPDA() && !coop.IsRemote( this ) ) {	// Code Modification - Co-op: there is one personal PDA per computer
 		// Add any emails from the inventory
 		for ( int i = 0; i < inventory.emails.Num(); i++ ) {
 			GetPDA()->AddEmail( inventory.emails[i] );
@@ -1674,7 +1679,7 @@ void idPlayer::Spawn( void ) {
 	inventory.pdaOpened = false;
 	inventory.selPDA = 0;
 
-	if ( !gameLocal.isMultiplayer ) {
+	if ( !gameLocal.isMultiplayer && !coop.IsClient() ) {	// Code Modification - Co-op: IsClient
 		if ( g_skill.GetInteger() < 2 ) {
 			if ( health < 25 ) {
 				health = 25;
@@ -2253,6 +2258,12 @@ use normal spawn selection.
 void idPlayer::SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles ) {
 	idEntity *spot;
 	idStr skin;
+
+	// Code Modification - Co-op
+	if ( coop.SpawnNear( this, origin, angles ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 
 	spot = gameLocal.SelectInitialSpawnPoint( this );
 
@@ -3071,6 +3082,8 @@ bool idPlayer::GiveItem( idItem *item ) {
 	scaleAmmoPickup = false;	// Code Modification - Survival Balance
 	itemSupplyScale = 1.0f;	// Code Modification - Remaster Exploration
 
+	coop.ShareWeapons( this, item->spawnArgs );	// Code Modification - Co-op
+
 	arg = item->spawnArgs.MatchPrefix( "inv_weapon", NULL );
 	if ( arg && hud ) {
 		// We need to update the weapon hud manually, but not
@@ -3342,6 +3355,11 @@ idPlayer::GiveInventoryItem
 ===============
 */
 bool idPlayer::GiveInventoryItem( idDict *item ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_GIVE_ITEM, "", "", "", item ) ) {
+		return true;
+	}
+	// End of Code Modification - Co-op
 	if ( gameLocal.isMultiplayer && spectating ) {
 		return false;
 	}
@@ -3389,6 +3407,11 @@ idPlayer::GiveObjective
 ===============
 */
 void idPlayer::GiveObjective( const char *title, const char *text, const char *screenshot ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_GIVE_OBJECTIVE, title, text, screenshot ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	idObjectiveInfo info;
 	info.title = title;
 	info.text = text;
@@ -3406,6 +3429,11 @@ idPlayer::CompleteObjective
 ===============
 */
 void idPlayer::CompleteObjective( const char *title ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_COMPLETE_OBJECTIVE, title, hud ? hud->State().GetString( "objectivetext" ) : "" ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	int c = inventory.objectiveNames.Num();
 	for ( int i = 0;  i < c; i++ ) {
 		if ( idStr::Icmp(inventory.objectiveNames[i].title, title) == 0 ) {
@@ -3426,6 +3454,11 @@ idPlayer::GiveVideo
 ===============
 */
 void idPlayer::GiveVideo( const char *videoName, idDict *item ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_GIVE_VIDEO, videoName, "", "", item ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 
 	if ( videoName == NULL || *videoName == 0 ) {
 		return;
@@ -3456,7 +3489,14 @@ idPlayer::GiveSecurity
 ===============
 */
 void idPlayer::GiveSecurity( const char *security ) {
-	GetPDA()->SetSecurity( security );
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_GIVE_SECURITY, security ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
+	if ( !gameLocal.isCoop || ( GetPDA() && !coop.IsRemote( this ) ) ) {	// Code Modification - Co-op
+		GetPDA()->SetSecurity( security );
+	}
 	if ( hud ) {
 		hud->SetStateString( "pda_security", "1" );
 		hud->HandleNamedEvent( "securityPickup" );
@@ -3469,13 +3509,20 @@ idPlayer::GiveEmail
 ===============
 */
 void idPlayer::GiveEmail( const char *emailName ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_GIVE_EMAIL, emailName ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 
 	if ( emailName == NULL || *emailName == 0 ) {
 		return;
 	}
 
 	inventory.emails.AddUnique( emailName );
-	GetPDA()->AddEmail( emailName );
+	if ( !gameLocal.isCoop || ( GetPDA() && !coop.IsRemote( this ) ) ) {	// Code Modification - Co-op
+		GetPDA()->AddEmail( emailName );
+	}
 
 	if ( hud ) {
 		hud->HandleNamedEvent( "emailPickup" );
@@ -3489,6 +3536,11 @@ idPlayer::GivePDA
 */
 void idPlayer::GivePDA( const char *pdaName, idDict *item )
 {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_GIVE_PDA, pdaName ? pdaName : "", "", "", item ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	if ( gameLocal.isMultiplayer && spectating ) {
 		return;
 	}
@@ -3530,11 +3582,15 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
 		}
 
 		if ( inventory.pdas.Num() == 1 ) {
-			GetPDA()->RemoveAddedEmailsAndVideos();
+			if ( !coop.IsRemote( this ) ) {	// Code Modification - Co-op
+				GetPDA()->RemoveAddedEmailsAndVideos();
+			}
 			if ( !objectiveSystemOpen ) {
 				TogglePDA();
 			}
-			objectiveSystem->HandleNamedEvent( "showPDATip" );
+			if ( objectiveSystem ) {	// Code Modification - Co-op
+				objectiveSystem->HandleNamedEvent( "showPDATip" );
+			}
 		}
 
 		if ( inventory.pdas.Num() > 1 && pda->GetNumVideos() > 0 && hud ) {
@@ -3571,6 +3627,11 @@ idPlayer::RemoveInventoryItem
 ===============
 */
 void idPlayer::RemoveInventoryItem( const char *name ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_REMOVE_ITEM, name ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	idDict *item = FindInventoryItem(name);
 	if ( item ) {
 		RemoveInventoryItem( item );
@@ -4043,7 +4104,9 @@ void idPlayer::Weapon_NPC( void ) {
 
 	if ( ( usercmd.buttons & BUTTON_ATTACK ) && !( oldButtons & BUTTON_ATTACK ) ) {
 		buttonMask |= BUTTON_ATTACK;
-		focusCharacter->TalkTo( this );
+		if ( !coop.IsClient() ) {	// Code Modification - Co-op
+			focusCharacter->TalkTo( this );
+		}
 	}
 }
 
@@ -4122,10 +4185,17 @@ void idPlayer::Weapon_GUI( void ) {
 				focusGUIent->UpdateVisuals();
 			}
 		}
-		if ( gameLocal.isClient ) {
+		// Code Modification - Co-op: the PDA of a client works on its own computer
+		if ( gameLocal.isClient && !( gameLocal.isCoop && ui && ui == objectiveSystem ) ) {
+		// End of Code Modification - Co-op
 			// we predict enough, but don't want to execute commands
 			return;
 		}
+		// Code Modification - Co-op
+		if ( ui && ui == focusUI ) {
+			coop.GuiClick( this, focusGUIent, ui, ( usercmd.buttons & BUTTON_ATTACK ) != 0 );
+		}
+		// End of Code Modification - Co-op
 		if ( focusGUIent ) {
 			HandleGuiCommands( focusGUIent, command );
 		} else {
@@ -4315,6 +4385,10 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 			if ( entityGui->GetRenderEntity() && entityGui->GetRenderEntity()->gui[ 0 ] ) {
 				entityGui->GetRenderEntity()->gui[ 0 ]->SetStateInt( "gui_parm1", _health );
 			}
+			// Code Modification - Co-op
+			const idStr healthLeft = va( "%d", _health );
+			coop.GuiParm( entityGui, "gui_parm1", healthLeft );
+			// End of Code Modification - Co-op
 			health += amt;
 			if ( health > 100 ) {
 				health = 100;
@@ -5543,6 +5617,14 @@ idPlayer::TogglePDA
 */
 void idPlayer::TogglePDA( void ) {
 	if ( objectiveSystem == NULL ) {
+		// Code Modification - Co-op: the screen is on the computer of the player, here it only counts that they stand still
+		if ( coop.IsServer() && inventory.pdas.Num() ) {
+			objectiveSystemOpen = !objectiveSystemOpen;
+			if ( objectiveSystemOpen ) {
+				coop.Share( this, COOP_CALL_OPEN_PDA );
+			}
+		}
+		// End of Code Modification - Co-op
 		return;
 	}
 
@@ -5607,6 +5689,7 @@ void idPlayer::TogglePDA( void ) {
 		objectiveSystem->Activate( false, gameLocal.time );
 	}
 	objectiveSystemOpen ^= 1;
+	coop.PDAToggled( this );	// Code Modification - Co-op
 }
 
 /*
@@ -5720,7 +5803,7 @@ idPlayer::PerformImpulse
 */
 void idPlayer::PerformImpulse( int impulse ) {
 
-	if ( gameLocal.isClient ) {
+	if ( gameLocal.isClient && !( gameLocal.isCoop && objectiveSystemOpen && impulse == IMPULSE_19 ) ) {	// Code Modification - Co-op: PDAToggled tells the server
 		idBitMsg	msg;
 		byte		msgBuf[MAX_EVENT_PARAM_SIZE];
 
@@ -5803,7 +5886,7 @@ void idPlayer::PerformImpulse( int impulse ) {
 }
 
 bool idPlayer::HandleESC( void ) {
-	if ( gameLocal.inCinematic ) {
+	if ( gameLocal.inCinematic && !gameLocal.isCoop ) {	// Code Modification - Co-op: the menu instead
 		return SkipCinematic();
 	}
 
@@ -5836,7 +5919,7 @@ void idPlayer::EvaluateControls( void ) {
 	}
 
 	// in MP, idMultiplayerGame decides spawns
-	if ( forceRespawn && !gameLocal.isMultiplayer && !g_testDeath.GetBool() ) {
+	if ( forceRespawn && !gameLocal.isMultiplayer && !gameLocal.isCoop && !g_testDeath.GetBool() ) {	// Code Modification - Co-op: see idCoop::RunFrame
 		// in single player, we let the session handle restarting the level or loading a game
 		gameLocal.sessionCommand = "died";
 	}
@@ -6426,6 +6509,11 @@ void idPlayer::Think( void ) {
 		if ( objectiveSystemOpen && AI_PAIN ) {
 			TogglePDA();
 		}
+		// Code Modification - Co-op: a click in the PDA on another computer is no shot
+		if ( objectiveSystemOpen && objectiveSystem == NULL ) {
+			usercmd.buttons &= ~BUTTON_ATTACK;
+		}
+		// End of Code Modification - Co-op
 		usercmd.forwardmove = 0;
 		usercmd.rightmove = 0;
 		usercmd.upmove = 0;
@@ -6491,7 +6579,9 @@ void idPlayer::Think( void ) {
 
 		// not done on clients for various reasons. don't do it on server and save the sound channel for other things
 		if ( !gameLocal.isMultiplayer ) {
-			SetCurrentHeartRate();
+			if ( !coop.IsRemote( this ) ) {	// Code Modification - Co-op: the heart of another player is not to be heard here
+				SetCurrentHeartRate();
+			}
 			float scale = g_damageScale.GetFloat();
 			if ( g_useDynamicProtection.GetBool() && scale < 1.0f && gameLocal.time - lastDmgTime > 500 ) {
 				if ( scale < 1.0f ) {
@@ -6694,11 +6784,15 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
 
 	fl.takedamage = true;		// can still be gibbed
 
+	coop.Died( this );	// Code Modification - Co-op
+
 	// get rid of weapon
 	weapon.GetEntity()->OwnerDied();
 
 	// drop the weapon as an item
-	DropWeapon( true );
+	if ( !gameLocal.isCoop ) {	// Code Modification - Co-op: they come back with it
+		DropWeapon( true );
+	}
 
 	if ( !g_testDeath.GetBool() ) {
 		LookAtKiller( inflictor, attacker );
@@ -6913,6 +7007,12 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 	if ( !attacker ) {
 		attacker = gameLocal.world;
 	}
+
+	// Code Modification - Co-op
+	if ( !coop.AllowsDamage( this, attacker ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 
 	if ( attacker->IsType( idAI::Type ) ) {
 		if ( PowerUpActive( BERSERK ) ) {
@@ -7846,6 +7946,10 @@ void idPlayer::Event_SelectWeapon( const char *weaponName ) {
 	int i;
 	int weaponNum;
 
+	if ( coop.IsClient() ) {	// Code Modification - Co-op
+		return;
+	}
+
 	if ( gameLocal.isClient ) {
 		gameLocal.Warning( "Cannot switch weapons from script in multiplayer" );
 		return;
@@ -7894,7 +7998,7 @@ idPlayer::Event_OpenPDA
 ==================
 */
 void idPlayer::Event_OpenPDA( void ) {
-	if ( !gameLocal.isMultiplayer ) {
+	if ( !gameLocal.isMultiplayer && !coop.IsClient() ) {	// Code Modification - Co-op: the server's weapon script opens it, once
 		TogglePDA();
 	}
 }
@@ -7986,7 +8090,16 @@ void idPlayer::ClientPredictionThink( void ) {
 	buttonMask &= usercmd.buttons;
 	usercmd.buttons &= ~buttonMask;
 
-	if ( objectiveSystemOpen ) {
+	// Code Modification - Co-op: the PDA of the campaign, as in Think
+	if ( gameLocal.isCoop && objectiveSystemOpen && gameLocal.isNewFrame && objectiveSystem ) {
+		if ( AI_PAIN ) {
+			TogglePDA();
+		} else {
+			RouteGuiMouse( objectiveSystem );
+		}
+	}
+	if ( objectiveSystemOpen || ( gameLocal.isCoop && gameLocal.inCinematic ) ) {
+	// End of Code Modification - Co-op
 		usercmd.forwardmove = 0;
 		usercmd.rightmove = 0;
 		usercmd.upmove = 0;
@@ -8031,6 +8144,11 @@ void idPlayer::ClientPredictionThink( void ) {
 
 	// update GUIs, Items, and character interactions
 	UpdateFocus();
+	// Code Modification - Co-op
+	if ( gameLocal.isCoop && gameLocal.isNewFrame ) {
+		UpdateLocation();
+	}
+	// End of Code Modification - Co-op
 
 	// service animations
 	if ( !spectating && !af.IsActive() ) {
@@ -8267,6 +8385,9 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		}
 	} else if ( oldHealth <= 0 && health > 0 ) {
 		// respawn
+		if ( gameLocal.isCoop ) {	// Code Modification - Co-op: Init takes the inventory from there
+			SavePersistantInfo();
+		}
 		Init();
 		StopRagdoll();
 		SetPhysics( &physicsObj );
@@ -8495,12 +8616,19 @@ idPlayer::ShowTip
 ===============
 */
 void idPlayer::ShowTip( const char *title, const char *tip, bool autoHide ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_SHOW_TIP, title, tip, autoHide ? "1" : "0" ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	if ( tipUp ) {
 		return;
 	}
-	hud->SetStateString( "tip", tip );
-	hud->SetStateString( "tiptitle", title );
-	hud->HandleNamedEvent( "tipWindowUp" );
+	if ( hud ) {	// Code Modification - Co-op
+		hud->SetStateString( "tip", tip );
+		hud->SetStateString( "tiptitle", title );
+		hud->HandleNamedEvent( "tipWindowUp" );
+	}
 	if ( autoHide ) {
 		PostEventSec( &EV_Player_HideTip, 5.0f );
 	}
@@ -8513,7 +8641,9 @@ idPlayer::HideTip
 ===============
 */
 void idPlayer::HideTip( void ) {
-	hud->HandleNamedEvent( "tipWindowDown" );
+	if ( hud ) {	// Code Modification - Co-op
+		hud->HandleNamedEvent( "tipWindowDown" );
+	}
 	tipUp = false;
 }
 
@@ -8532,7 +8662,9 @@ idPlayer::ShowObjective
 ===============
 */
 void idPlayer::ShowObjective( const char *obj ) {
-	hud->HandleNamedEvent( obj );
+	if ( hud ) {	// Code Modification - Co-op
+		hud->HandleNamedEvent( obj );
+	}
 	objectiveUp = true;
 }
 
@@ -8542,7 +8674,9 @@ idPlayer::HideObjective
 ===============
 */
 void idPlayer::HideObjective( void ) {
-	hud->HandleNamedEvent( "closeObjective" );
+	if ( hud ) {	// Code Modification - Co-op
+		hud->HandleNamedEvent( "closeObjective" );
+	}
 	objectiveUp = false;
 }
 

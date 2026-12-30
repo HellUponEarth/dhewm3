@@ -50,6 +50,8 @@ class idAI;
 */
 
 extern const idEventDef EV_Player_GetButtons;
+extern const idEventDef EV_Player_StopAudioLog;	// Code Modification - Co-op
+extern const idEventDef EV_Player_HideTip;	// Code Modification - Co-op
 extern const idEventDef EV_Player_GetMove;
 extern const idEventDef EV_Player_GetViewAngles;
 extern const idEventDef EV_Player_EnableWeapon;
@@ -207,6 +209,8 @@ typedef struct {
 } aasLocation_t;
 
 class idPlayer : public idActor {
+	friend class			idCoop;	// Code Modification - Co-op
+
 public:
 	enum {
 		EVENT_IMPULSE = idEntity::EVENT_MAXEVENTS,

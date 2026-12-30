@@ -1093,6 +1093,7 @@ set(src_game_shared
 	game_shared/BloodFluid.cpp
 	game_shared/BloodTracks.cpp
 	game_shared/Cloth.cpp
+	game_shared/Coop.cpp
 	game_shared/DeathThroes.cpp
 	game_shared/ecs/AISystems.cpp
 	game_shared/ecs/Ecs.cpp
