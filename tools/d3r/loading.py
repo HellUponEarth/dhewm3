@@ -131,7 +131,7 @@ s_constantAmplitude 1
 
 SETTLE = 600        # --settle: frames between arriving at a spot and the shot: textures stream in, bounce light and smoke build up
 SERIES = 3          # shots of each spot at each exposure, a second apart: many lamps flicker, the brightest one counts
-EXPOSURES = (None, 1.2, 1.8, 2.7, 4)    # r_vkExposure: the player's own look first, then brighter. See picture()
+EXPOSURES = (None, 1.5, 2.5, 4, 6.5, 10, 16)    # r_vkExposure: the player's own look first, then brighter. See picture()
 PAINTING = 4 / 3    # shape of hell1, a painting instead of a shot (the game never shows the one of generic.gui)
 FAR = 1400          # how far bars reach past the right edge of the 4:3 area, enough for a 32:9 screen
 
