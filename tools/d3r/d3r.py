@@ -188,6 +188,8 @@ def parse(text, path):
 
 
 def classify(m):
+    if "/ice/" in m.name:       # a metal panel under ice shows the ice, which would shine like chrome
+        return "plastic"
     if m.surface:
         return m.surface
     for cls, words in PATH_HINTS:
