@@ -1605,6 +1605,8 @@ static CVarOption controlOptions[] = {
 	CVarOption("Mouse Settings"),
 	CVarOption("sensitivity", "Sensitivity", OT_FLOAT, 0.01f, 30.0f),
 	CVarOption("m_smooth", "Smoothing Samples", OT_INT, 1, 8),
+	CVarOption("in_lateLook", "Read the mouse right before each picture", OT_BOOL),
+	CVarOption("com_lowDelay", "Low delay (don't let finished pictures queue up)", OT_BOOL),
 	CVarOption("in_nograb", "Don't grab Mouse Cursor (for debugging/testing)", OT_BOOL),
 	CVarOption("m_invertLook", [](idCVar& cvar) {
 			int val = cvar.GetInteger();

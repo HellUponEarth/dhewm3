@@ -11,6 +11,7 @@
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "framework/Common.h"
+#include "framework/FrameTimes.h"
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"
 #include "renderer/FrameInterpolation.h"
@@ -139,6 +140,33 @@ void R_Interp_BeginFrame( idRenderWorld *world, float fraction ) {
 }
 
 /*
+====================
+R_Interp_TicLook
+====================
+*/
+void R_Interp_TicLook( idRenderWorld *world, const mouseLook_t &look ) {
+	idRenderWorldLocal *w = static_cast<idRenderWorldLocal *>( world );
+	if ( w ) {
+		w->interp.look.tic = look;
+	}
+}
+
+/*
+====================
+R_Interp_FrameLook
+====================
+*/
+void R_Interp_FrameLook( idRenderWorld *world, const mouseLook_t *look ) {
+	idRenderWorldLocal *w = static_cast<idRenderWorldLocal *>( world );
+	if ( w ) {
+		w->interp.look.on = look != NULL;
+		if ( look ) {
+			w->interp.look.now = *look;
+		}
+	}
+}
+
+/*
 ================================================================================================
 
 	Entities and lights
@@ -262,17 +290,12 @@ void R_Interp_ApplyWorld( idRenderWorldLocal *world ) {
 
 /*
 ====================
-R_Interp_RestoreWorld
+R_Interp_Restore
 ====================
 */
-void R_Interp_RestoreWorld( idRenderWorldLocal *world ) {
-	idRenderWorldLocal::frameInterp_t &in = world->interp;
-	if ( !in.applied ) {
-		return;
-	}
-	in.applied = false;
-	for ( int i = 0; i < in.entities.Num(); i++ ) {
-		idRenderEntityLocal *def = in.entities[i] < world->entityDefs.Num() ? world->entityDefs[in.entities[i]] : NULL;
+static void R_Interp_Restore( idRenderWorldLocal *world, const idList<int> &entities, const idList<int> &lights ) {
+	for ( int i = 0; i < entities.Num(); i++ ) {
+		idRenderEntityLocal *def = entities[i] < world->entityDefs.Num() ? world->entityDefs[entities[i]] : NULL;
 		if ( def && def->interpApplied ) {
 			def->interpApplied = false;
 			def->parms.origin = def->interpSavedOrigin;
@@ -280,14 +303,183 @@ void R_Interp_RestoreWorld( idRenderWorldLocal *world ) {
 			R_AxisToModelMatrix( def->parms.axis, def->parms.origin, def->modelMatrix );
 		}
 	}
-	for ( int i = 0; i < in.lights.Num(); i++ ) {
-		idRenderLightLocal *light = in.lights[i] < world->lightDefs.Num() ? world->lightDefs[in.lights[i]] : NULL;
+	for ( int i = 0; i < lights.Num(); i++ ) {
+		idRenderLightLocal *light = lights[i] < world->lightDefs.Num() ? world->lightDefs[lights[i]] : NULL;
 		if ( light && light->interpApplied ) {
 			// the derived planes stay: only drawing reads them, and the next scene derives them again
 			light->interpApplied = false;
 			light->parms.origin = light->interpSavedOrigin;
 			light->parms.axis = light->interpSavedAxis;
 		}
+	}
+}
+
+/*
+====================
+R_Interp_RestoreWorld
+====================
+*/
+void R_Interp_RestoreWorld( idRenderWorldLocal *world ) {
+	idRenderWorldLocal::frameInterp_t &in = world->interp;
+	if ( in.applied ) {
+		in.applied = false;
+		R_Interp_Restore( world, in.entities, in.lights );
+	}
+	R_Interp_Restore( world, in.look.entities, in.look.lights );
+}
+
+/*
+================================================================================================
+
+	Late look
+
+	The game reads the mouse at the start of a tic. A frame shows the time between two tics, after the game logic has run, so
+	its camera is one tic and more behind the hand. What the mouse did since then is known, though: the camera is turned by it,
+	and everything the player holds turns around the eye with it. The game never sees this. Its next tic gets the same mouse
+	movement and arrives at the same angles, and a shot goes where that tic looks.
+
+================================================================================================
+*/
+
+static const float	LOOK_JUDGE_ANGLE = 0.5f;	// degrees the mouse has to turn before the view is compared with it
+static const float	LOOK_FOLLOW_SHARE = 0.25f;	// a view that turns by less than this share doesn't follow
+static const float	LOOK_MAX_PITCH = 89.0f;		// the game's own limit
+
+/*
+====================
+R_Interp_CheckFollow
+
+	The PDA, a cutscene or a hallucination takes the mouse away from the view. The game doesn't tell, and the original game
+	library never will, but it shows: the mouse turns and the view stands still. Pitch and yaw apart, because at the end of its
+	range the pitch stands still alone. Recoil only adds movement, so it can't be mistaken for standing still.
+====================
+*/
+static void R_Interp_CheckFollow( idRenderWorldLocal::lateLook_t &look, const idMat3 &viewaxis ) {
+	if ( look.tic.time == look.judged.time ) {
+		return;
+	}
+	const idAngles angles = viewaxis[0].ToAngles();
+	const float view[2] = { angles.pitch, angles.yaw };
+	const float mouse[2] = { (float)( look.tic.pitch - look.judged.pitch ), (float)( look.tic.yaw - look.judged.yaw ) };
+	for ( int i = 0; i < 2; i++ ) {
+		if ( look.judged.time == 0.0 ) {
+			look.mouseMoved[i] = look.viewMoved[i] = 0.0f;
+		} else {
+			look.mouseMoved[i] += mouse[i];
+			look.viewMoved[i] += idMath::AngleNormalize180( view[i] - look.judgedView[i] );
+			if ( idMath::Fabs( look.mouseMoved[i] ) >= LOOK_JUDGE_ANGLE ) {
+				look.follows[i] = idMath::Fabs( look.viewMoved[i] ) >= LOOK_FOLLOW_SHARE * idMath::Fabs( look.mouseMoved[i] );
+				look.mouseMoved[i] = look.viewMoved[i] = 0.0f;
+			}
+		}
+		look.judgedView[i] = view[i];
+	}
+	look.judged = look.tic;
+}
+
+/*
+====================
+R_Interp_TurnView
+
+	shown: what the mouse had done at the time the view shows
+====================
+*/
+static void R_Interp_TurnView( idRenderWorldLocal::lateLook_t &look, const mouseLook_t &shown, renderView_t &view ) {
+	const float pitch = look.follows[0] ? (float)( look.now.pitch - shown.pitch ) : 0.0f;
+	const float yaw = look.follows[1] ? (float)( look.now.yaw - shown.yaw ) : 0.0f;
+	if ( pitch == 0.0f && yaw == 0.0f ) {
+		return;
+	}
+	const idAngles from( idMath::AngleNormalize180( view.viewaxis[0].ToAngles().pitch ), view.viewaxis[0].ToYaw(), 0.0f );
+	idAngles to( from.pitch + pitch, from.yaw + yaw, 0.0f );
+	// recoil can be beyond the limit already
+	to.pitch = idMath::ClampFloat( Min( -LOOK_MAX_PITCH, from.pitch ), Max( LOOK_MAX_PITCH, from.pitch ), to.pitch );
+	view.viewaxis *= from.ToMat3().Transpose() * to.ToMat3();
+}
+
+/*
+====================
+R_Interp_HoldEntity
+====================
+*/
+void R_Interp_HoldEntity( idRenderWorldLocal *world, idRenderEntityLocal *def, const renderEntity_t *re ) {
+	if ( !def->lookListed && re->weaponDepthHack && re->allowSurfaceInViewID ) {
+		def->lookListed = true;
+		world->interp.look.entities.AddUnique( def->index );
+	}
+}
+
+/*
+====================
+R_Interp_HoldLight
+====================
+*/
+void R_Interp_HoldLight( idRenderWorldLocal *world, idRenderLightLocal *light ) {
+	if ( !light->lookListed && light->parms.allowLightInViewID ) {
+		light->lookListed = true;
+		world->interp.look.lights.AddUnique( light->index );
+	}
+}
+
+/*
+====================
+R_Interp_ApplyLook
+====================
+*/
+void R_Interp_ApplyLook( idRenderWorldLocal *world ) {
+	idRenderWorldLocal::lateLook_t &look = world->interp.look;
+
+	for ( int i = look.entities.Num() - 1; i >= 0; i-- ) {
+		const int index = look.entities[i];
+		idRenderEntityLocal *def = index < world->entityDefs.Num() ? world->entityDefs[index] : NULL;
+		if ( !def || !def->lookListed ) {
+			look.entities.RemoveIndex( i );		// freed, or another entity's by now
+			continue;
+		}
+		if ( !look.turned || !def->parms.weaponDepthHack || def->parms.allowSurfaceInViewID != look.viewID ) {
+			continue;
+		}
+		if ( !def->interpApplied ) {
+			def->interpSavedOrigin = def->parms.origin;
+			def->interpSavedAxis = def->parms.axis;
+			def->interpApplied = true;
+		}
+		if ( look.fromTic ) {
+			def->parms.origin = def->interpSavedOrigin;
+			def->parms.axis = def->interpSavedAxis;
+		}
+		def->parms.origin = look.eye + ( def->parms.origin - look.eyeBefore ) * look.turn;
+		def->parms.axis *= look.turn;
+		R_AxisToModelMatrix( def->parms.axis, def->parms.origin, def->modelMatrix );
+	}
+
+	for ( int i = look.lights.Num() - 1; i >= 0; i-- ) {
+		const int index = look.lights[i];
+		idRenderLightLocal *light = index < world->lightDefs.Num() ? world->lightDefs[index] : NULL;
+		if ( !light || !light->lookListed ) {
+			look.lights.RemoveIndex( i );
+			continue;
+		}
+		if ( !look.turned || light->parms.allowLightInViewID != look.viewID ) {
+			if ( light->lookTurned ) {
+				light->lookTurned = false;
+				R_DeriveLightData( light );		// its planes still belong to the last turned view
+			}
+			continue;
+		}
+		if ( !light->interpApplied ) {
+			light->interpSavedOrigin = light->parms.origin;
+			light->interpSavedAxis = light->parms.axis;
+			light->interpApplied = true;
+		}
+		if ( look.fromTic ) {
+			light->parms.origin = light->interpSavedOrigin;
+			light->parms.axis = light->interpSavedAxis;
+		}
+		light->parms.origin = look.eye + ( light->parms.origin - look.eyeBefore ) * look.turn;
+		light->parms.axis *= look.turn;
+		light->lookTurned = true;
+		R_DeriveLightData( light );
 	}
 }
 
@@ -301,22 +493,27 @@ void R_Interp_RestoreWorld( idRenderWorldLocal *world ) {
 
 /*
 ====================
-R_Interp_View
+R_Interp_ViewBetweenTics
+
+	shown: what the mouse had done at the time the view shows
+	Returns true if there was more than one tic since the last frame.
 ====================
 */
-void R_Interp_View( idRenderWorldLocal *world, renderView_t &view ) {
+static bool R_Interp_ViewBetweenTics( idRenderWorldLocal *world, renderView_t &view, mouseLook_t &shown ) {
 	idRenderWorldLocal::frameInterp_t &in = world->interp;
 	if ( !in.active || in.numViews >= INTERP_MAX_VIEWS ) {
-		return;
+		return false;
 	}
 	// the game draws the same scenes in the same order every frame; if that changes, the jump test catches it
 	idRenderWorldLocal::interpView_t &v = in.views[in.numViews++];
 	if ( v.tic != in.tic ) {
 		v.prev = v.cur;
+		v.prevLook = v.look;
 		v.prevTic = v.tic;
 		v.tic = in.tic;
 	}
 	v.cur = view;
+	v.look = in.look.tic;
 
 	const int tics = in.tic - v.prevTic;
 	if ( v.prevTic >= 0 && tics <= Com_GameTics( INTERP_MAX_TICS ) && idMath::Fabs( v.prev.fov_x - view.fov_x ) <= INTERP_MAX_FOV_CHANGE
@@ -327,12 +524,48 @@ void R_Interp_View( idRenderWorldLocal *world, renderView_t &view ) {
 		view.fov_x = v.prev.fov_x + ( v.cur.fov_x - v.prev.fov_x ) * t;
 		view.fov_y = v.prev.fov_y + ( v.cur.fov_y - v.prev.fov_y ) * t;
 		view.time = v.prev.time + idMath::Ftoi( ( v.cur.time - v.prev.time ) * t + 0.5f );
+		shown.pitch = v.prevLook.pitch + ( v.look.pitch - v.prevLook.pitch ) * t;
+		shown.yaw = v.prevLook.yaw + ( v.look.yaw - v.prevLook.yaw ) * t;
+		shown.time = v.prevLook.time + ( v.look.time - v.prevLook.time ) * t;
 	}
 	// smoke and other models the game rebuilds per frame empty themselves and expect a new time each frame
 	if ( view.time == v.drawnTime ) {
 		view.forceUpdate = true;
 	}
 	v.drawnTime = view.time;
+	return v.prevTic >= 0 && tics > 1;
+}
+
+/*
+====================
+R_Interp_View
+====================
+*/
+void R_Interp_View( idRenderWorldLocal *world, renderView_t &view ) {
+	idRenderWorldLocal::lateLook_t &look = world->interp.look;
+	const bool player = view.viewID != 0;		// what a camera of the level shows has none
+	look.turned = false;
+	if ( player ) {
+		R_Interp_CheckFollow( look, view.viewaxis );
+	}
+	mouseLook_t shown = look.tic;
+	const renderView_t tic = view;
+	const bool severalTics = R_Interp_ViewBetweenTics( world, view, shown );
+	if ( player ) {
+		// Several tics since the last frame: the first of them got all of the mouse movement, so the view, which moves evenly
+		// through them all, and the gun, which knows the last two, would come apart. The gun goes where the last tic had it.
+		look.fromTic = severalTics;
+		const renderView_t before = severalTics ? tic : view;
+		if ( look.on ) {
+			R_Interp_TurnView( look, shown, view );
+		}
+		look.turned = before.vieworg != view.vieworg || before.viewaxis != view.viewaxis || severalTics;
+		look.turn = before.viewaxis.Transpose() * view.viewaxis;
+		look.eyeBefore = before.vieworg;
+		look.eye = view.vieworg;
+		look.viewID = view.viewID;
+		MouseDelay_Read( look.on && look.follows[1] ? look.now.time : shown.time );
+	}
 }
 
 /*

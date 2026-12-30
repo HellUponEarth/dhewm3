@@ -95,6 +95,7 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	poseMoved				= false;
 	poseBlended				= false;
 	poseBlendFrame			= -1;
+	lookListed				= false;	// Code Modification - Late Look
 	// End of Code Modification - Uncapped Frame Rate
 }
 
@@ -157,6 +158,8 @@ idRenderLightLocal::idRenderLightLocal() {
 	interpListed			= false;
 	interpApplied			= false;
 	interpPass				= 0;
+	lookListed				= false;	// Code Modification - Late Look
+	lookTurned				= false;
 	// End of Code Modification - Uncapped Frame Rate
 }
 

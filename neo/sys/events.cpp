@@ -1936,6 +1936,39 @@ void Sys_EndMouseInputEvents() {
 	mouse_polls.SetNum(0, false);
 }
 
+// Code Modification - Late Look
+/*
+================
+Sys_PeekMouseMotion
+
+	Main thread only, like everything that pumps events
+================
+*/
+void Sys_PeekMouseMotion( int &dx, int &dy ) {
+	dx = dy = 0;
+	for ( int i = 0; i < mouse_polls.Num(); i++ ) {
+		if ( mouse_polls[i].action == M_DELTAX ) {
+			dx += mouse_polls[i].value;
+		} else if ( mouse_polls[i].action == M_DELTAY ) {
+			dy += mouse_polls[i].value;
+		}
+	}
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+	if ( !in_relativeMouseMode ) {
+		return;
+	}
+	static SDL_Event events[1024];		// 8000 a second is the most a mouse sends
+	SDL_PumpEvents();
+	const int num = SDL_PeepEvents( events, sizeof( events ) / sizeof( events[0] ), SDL_PEEKEVENT, SDL_MOUSEMOTION, SDL_MOUSEMOTION );
+	for ( int i = 0; i < num; i++ ) {
+		// whole numbers, as Sys_GetEvent() takes them
+		dx += (int)events[i].motion.xrel;
+		dy += (int)events[i].motion.yrel;
+	}
+#endif
+}
+// End of Code Modification - Late Look
+
 /*
 ================
 Joystick Input Methods

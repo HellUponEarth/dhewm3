@@ -259,6 +259,7 @@ void			Sys_EndKeyboardInputEvents( void );
 int				Sys_PollMouseInputEvents( void );
 int				Sys_ReturnMouseInputEvent( const int n, int &action, int &value );
 void			Sys_EndMouseInputEvents( void );
+void			Sys_PeekMouseMotion( int &dx, int &dy );	// Code Modification - Late Look: all of it that wasn't polled yet, which stays to be polled
 
 // joystick input polling
 void			Sys_SetRumble( int device, int low, int hi );
