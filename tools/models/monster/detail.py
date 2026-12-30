@@ -48,6 +48,7 @@ def scratches(rng, h, w, count, longest):
 def kind(name):
     n = name.lower()
     if re.search('sentry|helmet|goggles|_metal|security/|marine/|player/body|player/arm|/weapons/|/armor/|sabaoth|cyberdemon', n): return 'armour'
+    if '/mapobjects/' in n: return 'hide' if re.search('corpses|meat|labimp|torso|deadimp|zombie|hellknight|puddle|hanging|goo|mummy|spout', n) else 'bone'
     if re.search('head|hsarge|poppy', n) and '/monsters/' not in n: return 'face'
     if '/characters/' in n or re.search('/zombie/|zsec', n): return 'cloth'
     return 'hide'
@@ -70,7 +71,7 @@ def treat(d, orm, nrm, name):
     dead = '/zombie' in name or 'zsec' in name; soft = lambda m: blur(m.astype('f4'), 2.5)
     skin = soft(warm & (sat < (.6 if dead else .5)) & (blur(lum, 3) > (.27 if dead else .42))) if k != 'hide' else np.zeros((h, w), 'f4')
     metal = step(orm[..., 2], .25, .6); rest = np.clip(1-skin, 0, 1)
-    armour = rest if k == 'armour' else rest*metal; cloth = rest-armour if k == 'cloth' else 0*rest; hide = rest-armour if k == 'hide' else 0*rest
+    armour = rest if k == 'armour' else rest*metal; cloth = rest-armour if k == 'cloth' else 0*rest; hide = rest-armour if k == 'hide' else 0*rest; bone = rest-armour if k == 'bone' else 0*rest
     if k == 'face': rest = rest*0; armour = rest; cloth = rest     # what is not skin on a face is hair, eyes and mouth: left alone
     # convex edges and hollows, from the normal map (green down)
     nx, ny = blur(nrm[..., 0], 1.5*s), blur(nrm[..., 1], 1.5*s); bend = (np.gradient(nx, axis=1)+np.gradient(ny, axis=0))/s; edge, pit = np.maximum(bend, 0), np.maximum(-bend, 0)
@@ -92,6 +93,9 @@ def treat(d, orm, nrm, name):
     if hide.max() > .1:
         a, b = cells(rng, h, w, 30*s), cells(rng, h, w, 11*s); amt = np.clip(.8+.35*big, .3, 1.4); c1, c2 = np.exp(-a/(2.2*s)), np.exp(-b/(1.1*s)); pore = np.minimum(np.maximum(noise(rng, h, w, 5*s)-1, 0), 1.5)
         H += hide*amt*(-.80*c1-.32*c2-.22*pore+.08*fine)*s; c *= (1-hide*amt*(.16*c1+.10*c2+.08*pore))[..., None]; c *= 1+(hide*np.clip(big, -1.5, 1.5))[..., None]*np.array([.035, -.01, -.02], 'f4'); r += hide*(.10*c1+.06*c2-.05*np.clip(big, -1, 1)); ao *= 1-hide*.18*c1
+    if bone.max() > .1:   # old bone and carved stone: pits, chipped edges, a few long cracks and dirt in the hollows
+        crack = np.exp(-cells(rng, h, w, 150*s)/(1.2*s))*step(big+.5*mid, .1, 1.1); pits = np.minimum(np.maximum(noise(rng, h, w, 7*s)-1.1, 0), 1.6); chips = step(edge*6*s**.5+.20*mid+.08*fine, .45, .85); dirt = step(pit*6*s**.5+.14*mid+.12*big, .15, .8)
+        H += bone*(-1.1*crack-.35*pits-.35*blur(chips, .8)+.12*fine+.18*mid)*s; c *= (1-bone*(.45*crack+.14*pits+.035*np.clip(-mid, 0, 2)))[..., None]; c = c*(1+.28*(bone*chips)[..., None]); c = c*(1-.38*(bone*dirt)[..., None])+np.array([.05, .035, .022], 'f4')*(.38*(bone*dirt)[..., None]); r += bone*(.10*crack+.06*pits+.07*dirt+.04*fine-.05*chips); ao *= 1-bone*.35*crack
     slope = np.stack([np.gradient(H, axis=1), np.gradient(H, axis=0)], -1)
     return np.clip(c, 0, 1), np.clip(np.stack([ao, r, m], -1), 0, 1), slope*1.6
 
@@ -138,7 +142,7 @@ def main():
     if 'detail.py' in text: sys.exit('this folder already has the detail')
     roots = [r for r in(a.newer, a.d3r) if r]; todo = {}; out = []; parts = re.split(r'(?m)^(?=models/\S+\n\{)', text)
     for b in parts:
-        c = re.search(r'(?i)diffusemap\s+(d3r/\S+?_d)(?:\.tga)?\s', b) or re.search(r'(?i)blend\s+diffusemap\s+map\s+(d3r/\S+?_d)(?:\.tga)?\s', b); o = re.search(r'pbrMap\s+(\S+?_orm)(?:\.tga)?\s', b); n = re.search(r'(d3r_models/(?:monsters|weapons|rest)/\S+?)\.tga', b)
+        c = re.search(r'(?i)diffusemap\s+(d3r/\S+?_d)(?:\.tga)?\s', b) or re.search(r'(?i)blend\s+diffusemap\s+map\s+(d3r/\S+?_d)(?:\.tga)?\s', b); o = re.search(r'pbrMap\s+(\S+?_orm)(?:\.tga)?\s', b); n = re.search(r'(d3r_models/(?:monsters|weapons|rest|sets)/\S+?)\.tga', b)
         if c and o and n and (not a.only or any(x in b for x in a.only)):
             new = n[1].rsplit('/', 1)[0]+'/'+'_'.join(c[1].split('/')[-2:]); to = '%s_%s' % (new[:-2], n[1].split('/')[-1]); e = todo.setdefault(c[1], (o[1], {})); e[1][n[1]] = to
             b = b.replace(c[1], new).replace(o[1], new[:-2]+'_orm').replace(n[1]+'.tga', to+'.tga')

@@ -9,6 +9,7 @@ near the game mesh (a screened Poisson problem on the mesh itself, so texture se
 import numpy as np
 from scipy.spatial import cKDTree
 from scipy import sparse
+import scipy.sparse.csgraph
 from scipy.ndimage import gaussian_filter, map_coordinates
 from scipy.sparse.linalg import splu
 
@@ -146,11 +147,12 @@ def raster(UV, T, res):
         if k.any(): tri.append(np.full(k.sum(), f)); rc.append(q[k][:, ::-1]); bc.append(np.stack([1-w1-w2, w1, w2], 1)[k])
     return np.concatenate(tri), np.concatenate(rc), np.concatenate(bc)
 
-def rebake(coarse, frames, normal, new, res):
+def rebake(coarse, frames, normal, new, res, every=None):
     """the part of the sculpt's normals that the new mesh does not hold, as a map for the new mesh (green down).
-    coarse, new: (P, UV, T); new also with the index of the coarse triangle each new vertex came from."""
+    coarse, new: (P, UV, T); new also with the index of the coarse triangle each new vertex came from.
+    every: all triangles of the new mesh, when new holds only one of its many copies."""
     from scipy.ndimage import distance_transform_edt
-    P, UV, T = coarse; X, U, F = new; first, same = weld(X, 1e-4); fr = smooth_frames(X, U, F, same)
+    P, UV, T = coarse; X, U, F = new; first, same = weld(X, 1e-4); fr = smooth_frames(X, U, F if every is None else every, same)
     ct, crc, cb = raster(UV, T, res); key = (crc[:, 0] % res)*res+crc[:, 1] % res; order = np.argsort(key, kind='stable'); key, ct, cb = key[order], ct[order], cb[order]
     CP = np.einsum('ij,ijk->ik', cb, P[T[ct]]); CF = np.einsum('ij,ijkl->ikl', cb, frames[T[ct]])
     img = unit(np.stack([map_coordinates(normal[..., k], np.meshgrid((np.arange(res)+.5)*normal.shape[0]/res-.5, (np.arange(res)+.5)*normal.shape[1]/res-.5, indexing='ij'), order=3, mode='wrap') for k in range(3)], -1)).reshape(-1, 3)

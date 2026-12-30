@@ -27,9 +27,11 @@ def read(b):
     """points and faces (point indexes, material, uv with v pointing up) of a LightWave file, in the game's axes"""
     def vx(j): return (struct.unpack_from('>I', b, j)[0] & 0xffffff, j+4) if b[j] == 255 else (struct.unpack_from('>H', b, j)[0], j+2)
     def s0(j): e = b.index(0, j); n = e+1-j; return b[j:e].decode('latin-1'), j+n+(n & 1)
-    i = 12; tags, pts, pols, ptag, uv, cut = [], [], [], {}, {}, {}
+    i = 12; tags, pts, pols, ptag, uv, cut = [], [], [], {}, {}, {}; layers = 0   # the game draws the first layer only
     while i+8 <= len(b):
         t = b[i:i+4]; j = i+8; e = j+struct.unpack_from('>I', b, i+4)[0]; i = e+(e-j & 1)
+        if t == b'LAYR': layers += 1
+        if layers > 1: continue
         if t == b'TAGS':
             while j < e: s, j = s0(j); tags.append(s)
         elif t == b'PNTS': pts = [struct.unpack_from('>3f', b, k) for k in range(j, e, 12)]
