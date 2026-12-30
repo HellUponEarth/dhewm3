@@ -20,6 +20,7 @@ extern bool	automationCapturesPrints;
 
 void		Automation_Frame( void );		// call once per frame, outside of the game frame
 void		Automation_CapturePrint( const char *msg );
+bool		Automation_IsConnected( void );
 void		Automation_Shutdown( void );
 
 #endif /* !__AUTOMATION_H__ */
