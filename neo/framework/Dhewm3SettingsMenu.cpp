@@ -2733,7 +2733,8 @@ static bool showStyleEditor = false;
 
 // Code Modification - Safe Files
 /*
-=============DrawSettingsBackups
+====================
+DrawSettingsBackups
 ====================
 */
 static void DrawSettingsBackups()
@@ -2777,7 +2778,6 @@ static void DrawSettingsBackups()
 }
 // End of Code Modification - Safe Files
 
-=======
 static void DrawOtherOptionsMenu( bool &showSettingsWindow )
 {
 	DrawSettingsBackups();	// Code Modification - Safe Files

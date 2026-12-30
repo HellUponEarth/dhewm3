@@ -90,11 +90,13 @@ def veins(S, size, n, seed):
     for _ in range(n): run(rng.uniform(0, size[0]), rng.uniform(0, size[1]), rng.uniform(0, 6.28), rng.uniform(22, 58), rng.uniform(.16, .3))
     return gaussian_filter(np.asarray(im.resize((w, h), Image.BOX), 'f4')/255, .5, mode='wrap')
 
-def carve(size, res, seed, rows, columns, shift, rough, chips, joint, crag=0.0, stud=0.0, body=None, flags=False, plan=None, cracks=0, pits=0.0):
+def carve(size, res, seed, rows, columns, shift, rough, chips, joint, crag=0.0, stud=0.0, body=None, flags=False, plan=None, cracks=0, pits=0.0, wander=0.0):
     """height map in game units, 0 = the wall's surface; and the maps the colours need"""
     Y, Z = grid(size, res); S = Y.shape; w, h = size; N = lambda cell, k, o=4, g=.5: noise(size, S, cell, seed*100+k, o, g)
     wob = (N(9, 1)-.5)*1.5*rough; warp = lambda a, k: (N(14, k)-.5)*rough*1.2
-    y, z = (Y+warp(Y, 2)) % w, h-(h-Z+warp(Z, 3)) % h; d, num, u, v = slabs(size, y, z, plan, columns, rows) if plan else paving(size, y, z, rows*columns, seed) if flags else blocks(size, y, z, rows, columns, shift); rng = np.random.default_rng(seed); count = len(plan) if plan else rows*columns
+    y, z = (Y+warp(Y, 2)) % w, h-(h-Z+warp(Z, 3)) % h
+    if wander: y, z = (y+(N(34, 21, 2)-.5)*wander) % w, h-(h-z+(N(34, 22, 2)-.5)*wander) % h   # stones nobody squared: their joints run crooked
+    d, num, u, v = slabs(size, y, z, plan, columns, rows) if plan else paving(size, y, z, rows*columns, seed) if flags else blocks(size, y, z, rows, columns, shift); rng = np.random.default_rng(seed); count = len(plan) if plan else rows*columns
     pick = lambda lo, hi: rng.uniform(lo, hi, count)[num]
     face = pick(-.22, .12)*(.4+rough)+(pick(-.12, .12)*u+pick(-.1, .1)*v)*(.4+rough)   # no two blocks sit quite the same
     # broken places: they start at the edges, eat into the face in steps and leave a coarse surface
@@ -118,6 +120,17 @@ def carve(size, res, seed, rows, columns, shift, rough, chips, joint, crag=0.0, 
     if stud:   # an iron stud on a washer in the middle of every block
         e = np.hypot(u*w/columns/2, v*h/rows/2); iron = ss(stud+.06, stud-.06, e); H = H+(-.12+.17*ss(stud, stud-.18, e)+.42*np.sqrt(np.clip(1-(e/(stud*.62))**2, 0, 1))-H)*iron
     return dict(H=np.clip(H, -1.9, 1.0 if body else .45).astype('f4'), iron=iron, lip=lip, broken=broken*lip, crack=crack, num=num, big=big, mid=mid, fine=fine, d=d, Y=Y, Z=Z, N=N, rng=rng, count=count)
+
+def rubble(size, res, seed, chunks, high=1.0):
+    """same maps as carve(), for bare rock and rubble without joints: soft hills, sharp ridges and broken stones lying on them"""
+    Y, Z = grid(size, res); S = Y.shape; w, h = size; N = lambda cell, k, o=4, g=.5: noise(size, S, cell, seed*100+k, o, g); rng = np.random.default_rng(seed)
+    ridge = lambda cell, k: 1-2*np.abs(N(cell, k, 4, .55)-.5)*2.2; big, mid, fine = N(34, 4, 5), N(6, 5, 5), N(1.6, 6, 4)
+    H = -.75+high*((N(44, 1, 3)-.5)*3.0+(ridge(23, 2)-.55)*.6+(N(9, 3, 5, .6)-.5)*1.0+(N(3, 7, 4)-.5)*.3)+(fine-.5)*.14; num = np.zeros(S, int); edge = np.zeros(S, 'f4')
+    for k in range(chunks):
+        cy, cz, r = rng.uniform(0, w), rng.uniform(0, h), 1.2+6.5*rng.random()**2.6; a, b = (Y-cy+w/2) % w-w/2, (Z-cz+h/2) % h-h/2; n = rng.integers(5, 9); squash = rng.uniform(.62, 1); turn = rng.uniform(0, 3.1); a, b = (a*np.cos(turn)+b*np.sin(turn))/squash, b*np.cos(turn)-a*np.sin(turn); t = np.sort(rng.uniform(0, 2*np.pi/n*.6, n)+np.arange(n)*2*np.pi/n)
+        m = np.max([a*np.cos(q)+b*np.sin(q)-r*rng.uniform(.6, 1) for q in t], 0)+(mid-.5)*min(2.2, r*.45)+(fine-.5)*.5; top = rng.uniform(.5, 1.0)*min(1, .3+r/7)+(a*rng.uniform(-.9, .9)+b*rng.uniform(-.9, .9))/r*.5; low = H[(np.hypot(a, b) < 1)].mean()
+        e = low+top*np.sqrt(np.clip(-m*.8, 0, 1))+(fine-.5)*.14+(mid-.5)*.35; on = (m < 0) & (e > H); H = np.where(on, e, H); num = np.where(on, k+1, num); edge = np.maximum(edge*(m > 1), ss(1.2, 0, np.abs(m))*(m < 1))
+    return dict(H=np.clip(H, -1.9, .45).astype('f4'), iron=np.zeros(S, 'f4'), lip=np.ones(S, 'f4'), broken=ss(.42, .62, N(18, 16, 4)).astype('f4'), crack=edge*.35, num=num, big=big, mid=mid, fine=fine, d=np.full(S, 20., 'f4'), Y=Y, Z=Z, N=N, rng=rng, count=chunks+1)
 
 # ---- a temple wall: blocks, a frieze of carved slabs, signs, half circles of writing and pilasters
 def sign(d, x, y, r, rng, w, kind=None):
@@ -259,10 +272,12 @@ STONE = {
         (0, 88, 53.5, 156.5-28.5), (0, 0, 53.5, 28.5), (53.5, -9, 110.5, 28.5), (110.5, -9, 128, 28.5), (0, 28.5, 45, 46), (45, 28.5, 85, 46), (85, 28.5, 105, 42.5), (85, 42.5, 105, 58), (105, 28.5, 122, 58), (122, 28.5, 128, 46.3), (122, 46.3, 128, 58),
         (0, 46, 35, 88), (35, 46, 85, 88), (85, 58, 128, 99), (53.5, 88, 85, 99), (53.5, 99, 128, 119)]), limit=900, wet=.35, rough=.8, cloudy=.6, colours={
         '': dict(face=(92, 86, 64), joint=(34, 36, 30), stain=(58, 50, 28), amount=.55, runs=.2, moss=(48, 52, 34), mean=(48, 46, 35))}),
+    'concslab': dict(size=(64, 64), carve=dict(seed=131, rows=1, columns=1, shift=(0,), rough=.06, chips=.15, joint=.1, cracks=3, pits=.12), limit=360, wet=.3, rough=.86, cloudy=.5, colours={
+        '': dict(face=(76, 73, 68), joint=(46, 44, 40), stain=(58, 52, 44), amount=.35, runs=0, mean=(66, 64, 59))}),
     'slabfloor': dict(size=(128, 128), carve=dict(seed=109, rows=2, columns=3, shift=(), rough=.12, chips=.35, joint=.22, cracks=5, pits=.22, plan=[(29, 37.5, 80, 165.5), (80, 37.5, 157, 165.5)]), limit=420, wet=.3, rough=.84, cloudy=.55, colours={
         '': dict(face=(128, 122, 112), joint=(54, 44, 40), stain=(78, 70, 62), amount=.6, runs=.45, mean=(88, 86, 79))}),
     'cbrick2': dict(size=(128, 128), carve=dict(seed=3, rows=4, columns=2, shift=(.25, 0, .25, 0), rough=1.0, chips=1.0, joint=.55, crag=1.0), limit=1700, wet=.9, rough=.78, cloudy=1.0, colours={
-        '': dict(face=(84, 82, 66), joint=(40, 38, 28), stain=(74, 56, 32), amount=.55, runs=.4, moss=(50, 56, 30), mean=(52, 49, 35))}),
+        '': dict(face=(84, 82, 66), joint=(40, 38, 28), stain=(74, 56, 32), amount=.55, runs=.4, moss=(50, 56, 30), mean=(52, 49, 35)), 'b': dict(face=(112, 108, 88), joint=(56, 54, 44), stain=(84, 70, 46), amount=.4, runs=.3, moss=(62, 66, 46), mean=(77, 74, 60))}),
     'bricks1a': dict(size=(128, 128), carve=dict(seed=47, rows=4, columns=2, shift=(0, .25, 0, .25), rough=.85, chips=.9, joint=.5, crag=.45, stud=1.9), limit=1500, wet=.6, rough=.84, cloudy=.7, colours={
         '': dict(face=(108, 68, 48), joint=(48, 38, 28), stain=(66, 72, 64), amount=.8, runs=.5, mean=(74, 53, 41))}),
     'sbricks1': dict(size=(128, 128), carve=dict(seed=11, rows=4, columns=2, shift=(0, 0, 0, 0), rough=.42, chips=.75, joint=.45), limit=1100, wet=.25, colours={
@@ -278,12 +293,24 @@ STONE = {
         '': dict(face=(96, 86, 58), joint=(112, 102, 74), stain=(48, 40, 24), amount=.6, runs=.2, mean=(48, 44, 29))}),
     'cbrick2c': dict(size=(128, 128), carve=dict(seed=61, rows=4, columns=2, shift=(.25, 0, .25, 0), rough=.9, chips=.85, joint=.45, crag=.75, body=(62, 48)), limit=1900, wet=.5, rough=.82, cloudy=.7, colours={
         '': dict(face=(104, 102, 86), joint=(58, 54, 42), stain=(98, 74, 48), amount=.5, runs=.4, moss=(66, 74, 48), mean=(84, 81, 67))}),
+    'hellblocks': dict(size=(256, 256), carve=dict(seed=127, rows=6, columns=4, shift=(), rough=1.0, chips=.95, joint=1.3, crag=.7, wander=15, plan=[
+        (20, -3, 84, 45), (84, -3, 168, 42), (168, -3, 232, 45), (232, -3, 276, 40), (8, 45, 64, 86), (64, 45, 146, 88), (146, 42, 210, 86), (210, 43, 264, 88), (20, 88, 92, 123), (92, 88, 106, 104), (92, 104, 106, 123),
+        (106, 88, 168, 123), (168, 86, 240, 121), (240, 88, 276, 122), (-6, 123, 50, 168), (50, 123, 136, 170), (136, 123, 204, 167), (204, 121, 250, 168), (20, 170, 92, 210), (92, 170, 164, 212), (164, 167, 220, 210), (220, 168, 276, 212),
+        (-6, 212, 58, 253), (58, 210, 118, 253), (118, 212, 196, 253), (196, 210, 250, 253)]), limit=2600, wet=.35, rough=.86, cloudy=.8, colours={
+        '': dict(face=(92, 88, 80), joint=(34, 33, 31), stain=(120, 112, 102), amount=.35, runs=.25, mean=(60, 57, 52))}),
+    'rockslabs': dict(size=(128, 128), carve=dict(seed=131, rows=4, columns=3, shift=(), rough=.7, chips=.6, joint=.75, crag=.4, wander=2.5, plan=[tuple(v*.32 for v in q) for q in (
+        (-2, -2, 165, 125), (165, -2, 264, 35), (264, -2, 398, 35), (165, 35, 398, 98), (165, 98, 347, 125), (347, 98, 398, 125), (-2, 125, 165, 216), (165, 125, 345, 216), (345, 125, 398, 216), (-2, 216, 142, 270), (142, 216, 264, 270),
+        (264, 216, 329, 263), (329, 216, 379, 312), (379, 216, 398, 312), (264, 263, 329, 312), (-2, 270, 106, 398), (106, 270, 264, 398), (264, 312, 398, 398))]), limit=1500, wet=.4, rough=.8, cloudy=.35, colours={
+        '': dict(face=(112, 112, 84), joint=(38, 37, 31), stain=(74, 72, 52), amount=.45, runs=.15, mean=(68, 68, 57))}),
+    'rubblewall': dict(size=(128, 128), rubble=dict(seed=137, chunks=95), limit=1700, wet=.15, rough=.92, cloudy=.6, colours={
+        '': dict(face=(116, 78, 56), joint=(84, 56, 40), stain=(136, 116, 100), amount=.35, runs=.1, mean=(99, 66, 47)), 'b': dict(face=(122, 84, 62), joint=(84, 58, 42), stain=(142, 124, 110), amount=.35, runs=.1, mean=(104, 72, 52)),
+        'hell': dict(face=(62, 58, 52), joint=(36, 34, 30), stain=(50, 40, 32), amount=.35, runs=.1, mean=(40, 37, 33))}),
     'tembrick1': dict(size=(128, 128), carve=dict(seed=71, rows=2, columns=1, shift=(0, 0), rough=.5, chips=.8, joint=.5, crag=.12), limit=1000, wet=.2, cloudy=.35, colours={
         '': dict(face=(130, 86, 58), joint=(76, 52, 38), stain=(74, 40, 24), amount=.5, runs=.8, mean=(112, 74, 50)), 's': dict(face=(94, 52, 22), joint=(42, 26, 14), stain=(34, 18, 8), amount=.75, runs=.9, mean=(80, 45, 20))}),
     'tembrick2': dict(size=(256, 256), temple=dict(seed=83, rough=.55, chips=1.0), limit=5200, wet=.2, cloudy=.35, colours={
         '': dict(face=(122, 78, 50), joint=(60, 40, 28), stain=(86, 48, 26), amount=.5, runs=.8, sunk=(104, 62, 32), mean=(108, 68, 42))})}
 
-def shape(s, res): return temple(s['size'], res, **s['temple']) if 'temple' in s else carve(s['size'], res, **s['carve'])
+def shape(s, res): return temple(s['size'], res, **s['temple']) if 'temple' in s else rubble(s['size'], res, **s['rubble']) if 'rubble' in s else carve(s['size'], res, **s['carve'])
 
 def bake(name, scale):
     import lwo
