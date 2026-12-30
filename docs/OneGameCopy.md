@@ -74,4 +74,8 @@ On 905ebad7, GCC, release: of the 210 object files of the two libraries 190 have
 functions that differ are those above, those that pass the extra argument of `EmitSmoke`, `HasAmmo` and `AddPickupName`, those
 that ask `IsGametypeTeamBased()`, and a few the compiler inlined or ordered in another way.
 
+Doom 3 in the cloud, old against new: shots, dents, holes and glass in Administration and Alpha Labs 1 give the same lines from
+the game code, and savegames load both ways. MinGW compiles every merged file for both games. Not run: Resurrection of Evil
+(its data isn't there), MSVC.
+
 What a change of these folders also touches: `docs/CodeGuide.md`, `docs/Licensing.md`, `tools/api/api.py`.
