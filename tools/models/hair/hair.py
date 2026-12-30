@@ -58,7 +58,7 @@ STYLES = {'swann': dict(skin='swann_hd', ear=(0.475, 0.31, 0.635, 0.52), mouth=(
     dict(name='swann_beard', color=(0.19, 0.155, 0.13), where=(0.0, 0.575, 0.26, 0.90), dark=0.40, apart=0.08, length=(0.32, 0.52), width=0.14, lift=(0.03, 0.09), steps=2, comb=beard, tiles='coarse', messy=0.22),
     dict(name='swann_brows', color=(0.26, 0.195, 0.15), where=(0.05, 0.29, 0.26, 0.355), dark=0.38, apart=0.055, length=(0.24, 0.38), width=0.055, lift=(0.03, 0.06), steps=3, comb=brow, tiles='coarse', messy=0.12)]),
 'betruger': dict(skin='betruger_hd', ear=(0.55, 0.36, 0.70, 0.54), ear_at=(3.3, 11.0), mouth=(0.0, 0.64, 0.14, 0.735), parts=[
-    dict(SCALP, name='betruger', color=(0.30, 0.30, 0.31), where=((0, 0), (1, 0), (1, 0.57), (0.8, 0.48), (0.74, 0.41), (0.68, 0.33), (0.60, 0.32), (0.53, 0.34), (0.48, 0.38), (0.47, 0.25), (0.45, 0.16), (0.3, 0.145), (0, 0.145))),
+    dict(SCALP, name='betruger', color=(0.43, 0.42, 0.41), where=((0, 0), (1, 0), (1, 0.57), (0.8, 0.48), (0.74, 0.41), (0.68, 0.33), (0.60, 0.32), (0.53, 0.34), (0.48, 0.38), (0.47, 0.25), (0.45, 0.16), (0.3, 0.145), (0, 0.145))),
     dict(BROWS, name='betruger_brows', color=(0.24, 0.23, 0.23), where=arch((0.08, 0.39), (0.14, 0.355), (0.2, 0.348), (0.29, 0.375)))]),
 'campbell': dict(skin='campbell_hd', ear=(0.54, 0.37, 0.68, 0.55), ear_at=(3.4, 10.5), mouth=(0.0, 0.66, 0.14, 0.74), parts=[
     dict(CROP, name='campbell', color=(0.80, 0.77, 0.66), length=(0.16, 0.3), width=0.13, lift=(0.10, 0.24), where=((0, 0), (1, 0), (1, 0.58), (0.72, 0.55), (0.69, 0.45), (0.66, 0.36), (0.56, 0.35), (0.5, 0.29), (0.46, 0.2), (0.44, 0.16), (0, 0.16))),
