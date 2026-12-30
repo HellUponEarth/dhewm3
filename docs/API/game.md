@@ -1663,7 +1663,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `usercmd_t[32] idGameLocal::usercmds` client input commands
 - constant `static const float idGameLocal::msecPrecise` DG: unlike msec, msecPrecise remains constant (in the base game, in d3xp it might be scaled for slowmo) so it can be used when the correct time for multiple frames must be calculated, or when setting an int-timer for next frame (where it rounds down which is safe for that case) 16.66666
 - constant `static const int idGameLocal::INITIAL_SPAWN_COUNT`
-- constant `static const int idGameLocal::INTERNAL_SAVEGAME_VERSION` DG: added this for >= 1305 savegames. 2 = broken glass, bent doors. 3 = glass as shards. 4 = tetrahedra flesh. 5 = glass bits
+- constant `static const int idGameLocal::INTERNAL_SAVEGAME_VERSION` DG: added this for >= 1305 savegames. 2 = broken glass, bent doors. 3 = glass as shards. 4 = tetrahedra flesh. 5 = glass bits. 6 = holes in walls
 - struct `struct snapshot_s`
 - member `entityState_t *snapshot_s::firstEntityState`
 - member `int snapshot_s::sequence`
@@ -4104,6 +4104,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idPVS::FrontPortalPVS( void ) const`
 - method `void idPVS::GetConnectedAreas( int srcArea, bool *connectedAreas ) const` assumes the 'areas' array is initialized to false
 - method `void idPVS::Init( void )` setup for the current map
+- method `void idPVS::JoinAreas( int area1, int area2 )` somebody can look from one area into the other one from now on
 - method `void idPVS::PassagePVS( void ) const`
 - method `void idPVS::Shutdown( void )`
 - struct `struct pvsArea_s`
@@ -4138,6 +4139,7 @@ Made by tools/api/api.py, see [README](README.md).
 - class `class idPVS`
 - member `bool *idPVS::connectedAreas`
 - member `byte *idPVS::areaPVS`
+- member `idList<int> idPVS::joined` pairs of areas
 - member `int *idPVS::areaQueue`
 - member `int idPVS::areaVisBytes`
 - member `int idPVS::areaVisInts`

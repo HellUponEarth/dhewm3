@@ -60,6 +60,11 @@ private:
 		srfTriangles_t *		geometry;		// as the level has it
 	} original_t;
 
+	idList<original_t>			originals;
+	idList<idRenderModelStatic *>	models;		// insides of holes, and panels that got a hole
+	idList<wallHole_t>			pending;
+	int							numPortals;
+
 	// false = nothing was there to cut
 	bool						Cut( idRenderWorldLocal *world, const wallHole_t &hole );
 	void						Bend( idRenderWorldLocal *world, const wallHole_t &hole );
@@ -68,11 +73,6 @@ private:
 	idRenderModelStatic *		OwnModel( idRenderEntityLocal *def );
 	void						AddLining( idRenderWorldLocal *world, srfTriangles_t *tri, const idMaterial *material, int area );
 	bool						AddPortal( idRenderWorldLocal *world, const idWinding &w, int front, int back );
-
-	idList<original_t>			originals;
-	idList<idRenderModelStatic *>	models;		// insides of holes, and panels that got a hole
-	idList<wallHole_t>			pending;
-	int							numPortals;
 };
 
 #endif /* !__WALLHOLES_H__ */

@@ -392,12 +392,12 @@ void idTearManager::Precache( void ) {
 
 /*
 ====================
-IsShotgun
+idTearManager::IsShotgun
 
 	Every damage def knows its own name. All shotguns of the game and Resurrection of Evil have it there.
 ====================
 */
-static bool IsShotgun( const idDict &damageDef ) {
+bool idTearManager::IsShotgun( const idDict &damageDef ) {
 	return idStr::FindText( damageDef.GetString( "classname" ), "shotgun", false ) >= 0;
 }
 

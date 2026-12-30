@@ -17,6 +17,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "Game_local.h"
 
 #include "BendLattice.h"
+#include "Gore.h"
+#include "GoreLevel.h"
+#include "Tear.h"
 #include "WallDamage.h"
 
 static idCVar g_wallHoles( "g_wallHoles", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
@@ -33,7 +36,6 @@ const int	MAX_JOINED = 120;			// the renderer has portals for 128, further ones 
 const int	MAX_CROWD = 4;				// holes that touch a new one
 const float	MAX_THICKNESS = 64.0f;		// of a wall that a shot goes through
 const float	MIN_ROOM = 6.0f;			// less space than that behind a wall is only a gap in it
-const float	THROAT = 0.6f;				// how narrow a hole is at its narrowest, as the renderer cuts it
 const float	MIN_RADIUS = 1.5f;
 const char *LINING = "textures/ktest/concretetest";
 const char *LINING_METAL = "textures/caves/metalswatch1";
@@ -47,11 +49,11 @@ static idVec3	dents[NUM_DENTS][WALL_BEND_POINTS * WALL_BEND_POINTS];
 static bool		dentsReady = false;
 
 /*
-================
+====================
 BendPlate
 
-Presses something round into a square plate that is held at its edges, and lets go of it. What stays is the dent.
-================
+	Presses something round into a square plate that is held at its edges, and lets go of it. What stays is the dent.
+====================
 */
 static void BendPlate( int index ) {
 	const int CELLS = 16;
@@ -126,6 +128,11 @@ static void BendPlate( int index ) {
 	}
 }
 
+/*
+====================
+BendPlates
+====================
+*/
 static void BendPlates( void *data, int begin, int end ) {
 	for ( int i = begin; i < end; i++ ) {
 		BendPlate( i );
@@ -133,9 +140,9 @@ static void BendPlates( void *data, int begin, int end ) {
 }
 
 /*
-================
+====================
 MakeDents
-================
+====================
 */
 static void MakeDents( void ) {
 	if ( dentsReady ) {
@@ -150,89 +157,74 @@ static void MakeDents( void ) {
 }
 
 /*
-================
-GoreLevel
-================
+====================
+WallGore
+
+	The gore level as far as walls are concerned, 0 = they stay as they are.
+====================
 */
-static int GoreLevel( void ) {
+static int WallGore( void ) {
 	if ( !g_wallHoles.GetBool() || gameLocal.isMultiplayer || gameLocal.inCinematic ) {
 		return 0;
 	}
-	return cvarSystem->GetCVarInteger( "g_gore" );
+	return goreManager.Level();
 }
 
 /*
-================
-GoreScale
-
-How much of its full size a dent has
-================
-*/
-static float GoreScale( void ) {
-	static const float scale[] = { 0.0f, 0.5f, 0.62f, 0.75f, 0.87f, 1.0f };
-	return scale[idMath::ClampInt( 0, GORE_16X, GoreLevel() )];
-}
-
-/*
-================
+====================
 BlastForce
 
-0 = too weak, like the fireball of an imp.
-================
+	0 = too weak, like the fireball of an imp.
+====================
 */
 static float BlastForce( const idDict &damageDef ) {
 	const float damage = damageDef.GetFloat( "damage", "20" );
-	if ( GoreLevel() <= 0 || damage < 40.0f || idStr::FindText( damageDef.GetString( "classname" ), "pound", false ) >= 0 ) {
+	if ( WallGore() <= 0 || damage < 40.0f || idStr::FindText( damageDef.GetString( "classname" ), "pound", false ) >= 0 ) {
 		return 0.0f;
 	}
 	return idMath::ClampFloat( 6.0f, 18.0f, 5.0f + 0.06f * damage );
 }
 
 /*
-================
+====================
 BlastRadius
 
-Of the hole
-================
+	Of the hole
+====================
 */
 static float BlastRadius( const idDict &damageDef ) {
-	return GoreLevel() < GORE_8X ? 0.0f : BlastForce( damageDef );
+	return WallGore() < GORE_8X ? 0.0f : BlastForce( damageDef );
 }
 
 /*
-================
-BulletForce
+====================
+BulletDef
 
-The damage of a shot from a gun, 0 = not a gun, or an explosion does the work.
-================
+	The damage def of a shot from a gun, NULL = not a gun, or an explosion does the work.
+====================
 */
-static float BulletForce( const idProjectile *projectile, const char *damageDefName ) {
+static const idDict *BulletDef( const idProjectile *projectile, const char *damageDefName ) {
 	// guns, not what monsters throw
 	const idEntity *owner = projectile->GetOwner();
 	if ( idStr::FindText( damageDefName, "bullet", false ) < 0 && ( owner == NULL || !owner->IsType( idPlayer::Type ) ) ) {
-		return 0.0f;
+		return NULL;
+	}
+	if ( *projectile->spawnArgs.GetString( "def_splash_damage" ) != '\0' ) {
+		return NULL;		// a rocket makes its hole with its explosion
 	}
 	const idDict *damageDef = gameLocal.FindEntityDefDict( damageDefName, false );
-	if ( damageDef == NULL || *projectile->spawnArgs.GetString( "def_splash_damage" ) != '\0' ) {
-		return 0.0f;		// a rocket makes its hole with its explosion
-	}
-	return damageDef->GetFloat( "damage" );
-}
-
-static bool IsShotgun( const char *damageDefName ) {
-	return idStr::FindText( damageDefName, "shotgun", false ) >= 0;
+	return damageDef != NULL && damageDef->GetFloat( "damage" ) > 0.0f ? damageDef : NULL;
 }
 
 /*
-================
+====================
 BulletRadius
 
-0 = this one leaves a normal bullet mark.
-================
+	0 = this one leaves a normal bullet mark.
+====================
 */
 static float BulletRadius( const idProjectile *projectile, const char *damageDefName ) {
-	const int level = GoreLevel();
-	if ( level < GORE_8X ) {
+	if ( WallGore() < GORE_8X ) {
 		return 0.0f;
 	}
 	if ( projectile->IsType( idBFGProjectile::Type ) ) {
@@ -240,36 +232,43 @@ static float BulletRadius( const idProjectile *projectile, const char *damageDef
 		const idDict *splash = gameLocal.FindEntityDefDict( projectile->spawnArgs.GetString( "def_splash_damage" ), false );
 		return splash ? BlastRadius( *splash ) : 0.0f;
 	}
-	const bool shotgun = IsShotgun( damageDefName );
-	const float force = BulletForce( projectile, damageDefName );
-	if ( force <= 0.0f || ( level < GORE_16X && !shotgun ) ) {
+	const idDict *damageDef = BulletDef( projectile, damageDefName );
+	if ( damageDef == NULL ) {
 		return 0.0f;
 	}
-	// the pellets are many, so each one is small
-	return shotgun ? 2.4f : idMath::ClampFloat( 2.6f, 6.0f, 2.4f + 0.06f * force );
+	if ( idTearManager::IsShotgun( *damageDef ) ) {
+		return 2.4f;		// the pellets are many, so each one is small
+	}
+	return WallGore() < GORE_16X ? 0.0f : idMath::ClampFloat( 2.6f, 6.0f, 2.4f + 0.06f * damageDef->GetFloat( "damage" ) );
 }
 
 /*
-================
+====================
 BulletBend
 
-How deep it presses metal in, 0 = not at all
-================
+	How deep it presses metal in, 0 = not at all
+====================
 */
 static float BulletBend( const idProjectile *projectile, const char *damageDefName ) {
-	if ( GoreLevel() <= 0 ) {
+	if ( WallGore() <= 0 ) {
 		return 0.0f;
 	}
 	if ( projectile->IsType( idBFGProjectile::Type ) ) {
-		return MAX_BEND * GoreScale();
+		return MAX_BEND * GoreLevel().dent;
 	}
-	const float force = BulletForce( projectile, damageDefName );
-	if ( force <= 0.0f ) {
+	const idDict *damageDef = BulletDef( projectile, damageDefName );
+	if ( damageDef == NULL ) {
 		return 0.0f;
 	}
-	return ( IsShotgun( damageDefName ) ? 2.0f : idMath::ClampFloat( 2.5f, 5.0f, 2.0f + 0.05f * force ) ) * GoreScale();
+	const float bend = idTearManager::IsShotgun( *damageDef ) ? 2.0f : idMath::ClampFloat( 2.5f, 5.0f, 2.0f + 0.05f * damageDef->GetFloat( "damage" ) );
+	return bend * GoreLevel().dent;
 }
 
+/*
+====================
+NameHas
+====================
+*/
 static bool NameHas( const idMaterial *material, const char *const *words, int num ) {
 	for ( int i = 0; i < num; i++ ) {
 		if ( idStr::FindText( material->GetName(), words[i], false ) >= 0 ) {
@@ -280,11 +279,11 @@ static bool NameHas( const idMaterial *material, const char *const *words, int n
 }
 
 /*
-================
+====================
 LiningOf
 
-What the inside looks like. Rock goes on as it is, but behind the paint of a wall there is concrete, or bare metal.
-================
+	What the inside looks like. Rock goes on as it is, but behind the paint of a wall there is concrete, or bare metal.
+====================
 */
 static const idMaterial *LiningOf( const idMaterial *material, bool metal, bool behind = false ) {
 	static const char *solid[] = { "rock", "cave", "hell", "stone", "brick", "dirt", "mud", "flesh", "organic", "wood" };
@@ -297,11 +296,11 @@ static const idMaterial *LiningOf( const idMaterial *material, bool metal, bool 
 }
 
 /*
-================
+====================
 IsMetal
 
-Hardly any wall of the levels says what it is made of. Those of the base are metal, so what isn't is told by its name.
-================
+	Hardly any wall of the levels says what it is made of. Those of the base are metal, so what isn't is told by its name.
+====================
 */
 static bool IsMetal( const idMaterial *material ) {
 	static const char *others[] = { "rock", "cave", "hell", "stone", "concrete", "brick", "dirt", "mud", "flesh", "tile", "wood", "plaster", "skin", "organic" };
@@ -315,11 +314,11 @@ static bool IsMetal( const idMaterial *material ) {
 }
 
 /*
-================
+====================
 InWall
 
-Inside of the solid part of the level, or outside of the level.
-================
+	Inside of the solid part of the level, or outside of the level.
+====================
 */
 static bool InWall( const idVec3 &p ) {
 	return gameRenderWorld->PointInArea( p ) < 0
@@ -327,11 +326,11 @@ static bool InWall( const idVec3 &p ) {
 }
 
 /*
-================
+====================
 Fits
 
-Is there wall all around at this depth? Next to an edge the inside of a hole would stick out into the air.
-================
+	Is there wall all around at this depth? Next to an edge the inside of a hole would stick out into the air.
+====================
 */
 static bool Fits( const wallHole_t &hole, float radius, float depth, bool wall ) {
 	idVec3 left, down;
@@ -346,11 +345,11 @@ static bool Fits( const wallHole_t &hole, float radius, float depth, bool wall )
 }
 
 /*
-================
+====================
 Flat
 
-Is the wall there everywhere behind a dent, or nowhere in front of it?
-================
+	Is the wall there everywhere behind a dent, or nowhere in front of it?
+====================
 */
 static bool Flat( const wallHole_t &hole, float depth, bool wall ) {
 	const int STEPS = 5;
@@ -367,11 +366,11 @@ static bool Flat( const wallHole_t &hole, float depth, bool wall ) {
 }
 
 /*
-================
+====================
 Thickness
 
-Of the wall at this point. room = there is space behind it that somebody can look into.
-================
+	Of the wall at this point. room = there is space behind it that somebody can look into.
+====================
 */
 static float Thickness( const idVec3 &point, const idVec3 &dir, bool &room ) {
 	float thickness = 1.0f;
@@ -389,9 +388,9 @@ static float Thickness( const idVec3 &point, const idVec3 &dir, bool &room ) {
 }
 
 /*
-================
+====================
 idWallDamage::Clear
-================
+====================
 */
 void idWallDamage::Clear( void ) {
 	// takes too long for the first shot of a fight
@@ -404,9 +403,9 @@ void idWallDamage::Clear( void ) {
 }
 
 /*
-================
+====================
 idWallDamage::Save
-================
+====================
 */
 void idWallDamage::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( holes.Num() );
@@ -431,9 +430,9 @@ void idWallDamage::Save( idSaveGame *savefile ) const {
 }
 
 /*
-================
+====================
 idWallDamage::Restore
-================
+====================
 */
 void idWallDamage::Restore( idRestoreGame *savefile ) {
 	int num;
@@ -468,9 +467,9 @@ void idWallDamage::Restore( idRestoreGame *savefile ) {
 }
 
 /*
-================
+====================
 idWallDamage::Add
-================
+====================
 */
 void idWallDamage::Add( const wallHole_t &shape ) {
 	hole_t &hole = holes.Alloc();
@@ -487,11 +486,11 @@ void idWallDamage::Add( const wallHole_t &shape ) {
 }
 
 /*
-================
+====================
 idWallDamage::Make
 
-Goes right through where a room is behind the wall, otherwise it is a crater.
-================
+	Goes right through where a room is behind the wall, otherwise it is a crater.
+====================
 */
 bool idWallDamage::Make( const idVec3 &point, const idVec3 &normal, float radius, const idMaterial *hit ) {
 	const bool floor = normal * -gameLocal.GetGravity() > 0.7f * gameLocal.GetGravity().Length();
@@ -560,11 +559,11 @@ bool idWallDamage::Make( const idVec3 &point, const idVec3 &normal, float radius
 }
 
 /*
-================
+====================
 idWallDamage::BendAt
 
-How deep the wall is pressed in here already
-================
+	How deep the wall is pressed in here already
+====================
 */
 float idWallDamage::BendAt( const idVec3 &point, const idVec3 &dir ) const {
 	float bend = 0.0f;
@@ -585,12 +584,12 @@ float idWallDamage::BendAt( const idVec3 &point, const idVec3 &dir ) const {
 }
 
 /*
-================
+====================
 idWallDamage::HitMetal
 
-Presses the metal in, and tears it open if radius isn't 0. With a room behind it the hole goes through. It never gets deeper than
-MAX_BEND, or half of a wall that has nothing behind it: many shots don't dig a tunnel.
-================
+	Presses the metal in, and tears it open if radius isn't 0. With a room behind it the hole goes through. It never gets deeper than
+	MAX_BEND, or half of a wall that has nothing behind it: many shots don't dig a tunnel.
+====================
 */
 bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const idMaterial *hit, float bend, float bendRadius, float radius ) {
 	const bool floor = normal * -gameLocal.GetGravity() > 0.7f * gameLocal.GetGravity().Length();
@@ -705,9 +704,9 @@ bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const id
 }
 
 /*
-================
+====================
 idWallDamage::Hit
-================
+====================
 */
 void idWallDamage::Hit( const idVec3 &point, const idVec3 &normal, float bend, float bendRadius, float radius, const idMaterial *hit ) {
 	if ( hit == NULL || hit->Coverage() == MC_TRANSLUCENT || hit->HasGui() || ( hit->GetSurfaceFlags() & SURF_NOIMPACT ) ) {
@@ -716,7 +715,7 @@ void idWallDamage::Hit( const idVec3 &point, const idVec3 &normal, float bend, f
 	if ( IsMetal( hit ) ) {
 		if ( bend > 0.0f ) {
 			MakeDents();
-			HitMetal( point, normal, hit, bend, bendRadius, GoreLevel() >= GORE_16X ? radius : 0.0f );
+			HitMetal( point, normal, hit, bend, bendRadius, WallGore() >= GORE_16X ? radius : 0.0f );
 		}
 	} else if ( radius > 0.0f ) {
 		Make( point, normal, radius, hit );
@@ -724,9 +723,9 @@ void idWallDamage::Hit( const idVec3 &point, const idVec3 &normal, float bend, f
 }
 
 /*
-================
+====================
 idWallDamage::BulletHit
-================
+====================
 */
 void idWallDamage::BulletHit( const idProjectile *projectile, const char *damageDefName, const trace_t &collision ) {
 	if ( collision.c.entityNum != ENTITYNUM_WORLD ) {
@@ -740,11 +739,11 @@ void idWallDamage::BulletHit( const idProjectile *projectile, const char *damage
 }
 
 /*
-================
+====================
 idWallDamage::Explosion
 
-The closest wall gets the hole.
-================
+	The closest wall gets the hole.
+====================
 */
 void idWallDamage::Explosion( const idVec3 &origin, const idDict &damageDef ) {
 	const float radius = BlastRadius( damageDef );
@@ -771,15 +770,15 @@ void idWallDamage::Explosion( const idVec3 &origin, const idDict &damageDef ) {
 	}
 	if ( best.fraction < 1.0f ) {
 		const float closer = 1.0f - 0.5f * best.fraction;
-		const float bend = force * closer * GoreScale();
+		const float bend = force * closer * GoreLevel().dent;
 		Hit( best.c.point, best.c.normal, bend * 0.75f, bend * 2.0f, radius * closer, best.c.material );
 	}
 }
 
 /*
-================
+====================
 idWallDamage::MarkSize
-================
+====================
 */
 float idWallDamage::MarkSize( const idVec3 &point ) const {
 	float size = 1.0f;
@@ -798,11 +797,11 @@ float idWallDamage::MarkSize( const idVec3 &point ) const {
 }
 
 /*
-================
+====================
 idWallDamage::Through
 
-Does a line that meets a wall at this point go through a hole?
-================
+	Does a line that meets a wall at this point go through a hole?
+====================
 */
 bool idWallDamage::Through( const idVec3 &point, const idVec3 &dir, float size, idVec3 &exit ) const {
 	for ( int i = 0; i < holes.Num(); i++ ) {
@@ -813,8 +812,8 @@ bool idWallDamage::Through( const idVec3 &point, const idVec3 &dir, float size, 
 			continue;
 		}
 		// where it enters, where the hole is narrowest and where it leaves
-		const float at[3] = { 0.0f, 0.3f * h.depth, h.depth };
-		const float open[3] = { h.radius, h.radius * THROAT, h.backRadius };
+		const float at[3] = { 0.0f, WALL_THROAT_DEPTH * h.depth, h.depth };
+		const float open[3] = { h.radius, h.radius * WALL_THROAT, h.backRadius };
 		bool clear = true;
 		for ( int j = 0; j < 3 && clear; j++ ) {
 			const idVec3 p = point + dir * ( ( at[j] - z ) / along );
@@ -831,9 +830,9 @@ bool idWallDamage::Through( const idVec3 &point, const idVec3 &dir, float size, 
 }
 
 /*
-================
+====================
 idWallDamage::PassProjectile
-================
+====================
 */
 bool idWallDamage::PassProjectile( idProjectile *projectile, const trace_t &collision, const idVec3 &velocity ) {
 	if ( !holes.Num() || collision.c.entityNum != ENTITYNUM_WORLD ) {
@@ -854,11 +853,11 @@ bool idWallDamage::PassProjectile( idProjectile *projectile, const trace_t &coll
 }
 
 /*
-================
+====================
 idWallDamage::FinishPass
 
-The physics can't move a body while they evaluate it, so this waits until they are done.
-================
+	The physics can't move a body while they evaluate it, so this waits until they are done.
+====================
 */
 void idWallDamage::FinishPass( idProjectile *projectile ) {
 	if ( passing != projectile ) {
@@ -871,9 +870,9 @@ void idWallDamage::FinishPass( idProjectile *projectile ) {
 }
 
 /*
-================
+====================
 idWallDamage::Translation
-================
+====================
 */
 void idWallDamage::Translation( trace_t &results, const idVec3 &start, const idVec3 &end, const idClipModel *mdl,
 		const idMat3 &axis, int contentMask, const idEntity *passEntity ) const {

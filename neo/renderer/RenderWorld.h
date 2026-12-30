@@ -322,6 +322,8 @@ typedef enum {
 
 // Code Modification - Wall Holes
 const int WALL_BEND_POINTS = 17;		// along each side of a dent
+const float WALL_THROAT = 0.6f;			// how narrow a hole is at its narrowest, a part of its radius
+const float WALL_THROAT_DEPTH = 0.3f;	// and where that is, a part of its depth
 
 // What a shot or an explosion does to a wall: metal bends first, and then there may be a hole
 typedef struct {

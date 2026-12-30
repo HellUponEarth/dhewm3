@@ -2402,6 +2402,76 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3[75] idTetFlesh::nodeHomes` not saved where the nodes would be if nothing had happened
 - member `tetraFlesh_t idTetFlesh::tetra`
 
+## neo/game_shared/WallDamage.cpp (ours)
+
+- function `static bool Fits( const wallHole_t &hole, float radius, float depth, bool wall )` Is there wall all around at this depth? Next to an edge the inside of a hole would stick out into the air.
+- function `static bool Flat( const wallHole_t &hole, float depth, bool wall )` Is the wall there everywhere behind a dent, or nowhere in front of it?
+- function `static bool InWall( const idVec3 &p )` Inside of the solid part of the level, or outside of the level.
+- function `static bool IsMetal( const idMaterial *material )` Hardly any wall of the levels says what it is made of. Those of the base are metal, so what isn't is told by its name.
+- function `static bool IsShotgun( const char *damageDefName )`
+- function `static bool NameHas( const idMaterial *material, const char *const *words, int num )`
+- function `static const idMaterial *LiningOf( const idMaterial *material, bool metal, bool behind )` What the inside looks like. Rock goes on as it is, but behind the paint of a wall there is concrete, or bare metal.
+- function `static float BlastForce( const idDict &damageDef )` 0 = too weak, like the fireball of an imp.
+- function `static float BlastRadius( const idDict &damageDef )` Of the hole
+- function `static float BulletBend( const idProjectile *projectile, const char *damageDefName )` How deep it presses metal in, 0 = not at all
+- function `static float BulletForce( const idProjectile *projectile, const char *damageDefName )` The damage of a shot from a gun, 0 = not a gun, or an explosion does the work.
+- function `static float BulletRadius( const idProjectile *projectile, const char *damageDefName )` 0 = this one leaves a normal bullet mark.
+- function `static float GoreScale( void )` How much of its full size a dent has
+- function `static float Thickness( const idVec3 &point, const idVec3 &dir, bool &room )` Of the wall at this point. room = there is space behind it that somebody can look into.
+- function `static int GoreLevel( void )`
+- function `static void BendPlate( int index )` Presses something round into a square plate that is held at its edges, and lets go of it. What stays is the dent.
+- function `static void BendPlates( void *data, int begin, int end )`
+- function `static void MakeDents( void )`
+- variable `const char *LINING`
+- variable `const char *LINING_METAL`
+- variable `static bool dentsReady`
+- variable `static idVec3[8][289] dents`
+- constant `const float MAX_BEND` however often the same place is hit
+- constant `const float MAX_THICKNESS` of a wall that a shot goes through
+- constant `const float MIN_BEND` less than that is not worth it
+- constant `const float MIN_BEND_SIZE`
+- constant `const float MIN_RADIUS`
+- constant `const float MIN_ROOM` less space than that behind a wall is only a gap in it
+- constant `const float THROAT` how narrow a hole is at its narrowest, as the renderer cuts it
+- constant `const int GORE_16X`
+- constant `const int GORE_8X` g_gore
+- constant `const int MAX_CROWD` holes that touch a new one
+- constant `const int MAX_JOINED` the renderer has portals for 128, further ones become craters
+- constant `const int MAX_WALL_HOLES` after that there are only bullet marks
+- constant `const int NUM_DENTS` the first half are small and steep, from bullets, the others wide, from explosions
+- cvar `g_wallHoles "1"` shots dent metal walls, more so at higher gore levels, and blow holes into walls at the two highest: every gun at 16X, at 8X only shotguns and explosions, and not into metal
+- method `bool idWallDamage::HitMetal( const idVec3 &point, const idVec3 &normal, const idMaterial *hit, float bend, float bendRadius, float radius )` Presses the metal in, and tears it open if radius isn't 0. With a room behind it the hole goes through. It never gets deeper than MAX_BEND, or half of a wall that has nothing behind it: many shots don't dig a tunnel.
+- method `bool idWallDamage::Make( const idVec3 &point, const idVec3 &normal, float radius, const idMaterial *hit )` Goes right through where a room is behind the wall, otherwise it is a crater.
+- method `bool idWallDamage::PassProjectile( idProjectile *projectile, const trace_t &collision, const idVec3 &velocity )` A projectile hit something. True = it flies on through a hole that is there already, and nothing is hit.
+- method `bool idWallDamage::Through( const idVec3 &point, const idVec3 &dir, float size, idVec3 &exit ) const` Does a line that meets a wall at this point go through a hole?
+- method `float idWallDamage::BendAt( const idVec3 &point, const idVec3 &dir ) const` How deep the wall is pressed in here already
+- method `float idWallDamage::MarkSize( const idVec3 &point ) const` Of a bullet mark. 0 at a hole, where it would hang in the air or paint the inside black, and small in a dent, which it would hide.
+- method `void idWallDamage::Add( const wallHole_t &shape )`
+- method `void idWallDamage::BulletHit( const idProjectile *projectile, const char *damageDefName, const trace_t &collision )`
+- method `void idWallDamage::Clear( void )`
+- method `void idWallDamage::Explosion( const idVec3 &origin, const idDict &damageDef )` The closest wall gets the hole.
+- method `void idWallDamage::FinishPass( idProjectile *projectile )` The physics can't move a body while they evaluate it, so this waits until they are done.
+- method `void idWallDamage::Hit( const idVec3 &point, const idVec3 &normal, float bend, float bendRadius, float radius, const idMaterial *hit )`
+- method `void idWallDamage::Restore( idRestoreGame *savefile )`
+- method `void idWallDamage::Save( idSaveGame *savefile ) const`
+- method `void idWallDamage::Translation( trace_t &results, const idVec3 &start, const idVec3 &end, const idClipModel *mdl, const idMat3 &axis, int contentMask, const idEntity *passEntity ) const` like idClip::Translation and idClip::TracePoint, but through the holes
+
+## neo/game_shared/WallDamage.h (ours)
+
+- variable `idWallDamage wallDamage`
+- class `class idWallDamage`
+- typedef `typedef struct hole_t idWallDamage::hole_t`
+- method `idWallDamage::idWallDamage( void )`
+- method `void idWallDamage::TracePoint( trace_t &results, const idVec3 &start, const idVec3 &end, int contentMask, const idEntity *passEntity ) const`
+- member `const idProjectile *idWallDamage::passing`
+- member `idList<hole_t> idWallDamage::holes`
+- member `idVec3 idWallDamage::passOrigin`
+- member `idVec3 idWallDamage::passVelocity`
+- member `int idWallDamage::numJoined` that lead from one area into another one
+- struct `struct idWallDamage::hole_t`
+- member `int[2] idWallDamage::hole_t::areas` in front and behind
+- member `wallHole_t idWallDamage::hole_t::shape`
+
 ## neo/game_shared/Watchers.cpp (ours)
 
 - function `static bool IsSevered( const idAnimatedEntity *ent )` The body this head belonged to has lost it, or most of what was below it

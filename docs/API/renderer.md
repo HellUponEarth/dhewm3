@@ -2576,6 +2576,7 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct srfTriangles_s` our only drawing geometry type
 - member `bool srfTriangles_s::borrowedIndexes` the same for indexes
 - member `bool srfTriangles_s::borrowedVerts` these fill padding, the size and the other offsets stay verts belong to another surface and are never freed with this one
+- member `bool srfTriangles_s::cutGeometry` made during play, so no time for meshlets. Fills padding too.
 - member `bool srfTriangles_s::deformedSurface` if true, indexes, silIndexes, mirrorVerts, and silEdges are
 - member `bool srfTriangles_s::facePlanesCalculated` set when the face planes have been calculated
 - member `bool srfTriangles_s::freed` R_FreeStaticTriSurf() has it already
@@ -4851,6 +4852,7 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct guiPoint_t guiPoint_t` is returned by idRenderWorld::GuiTrace()
 - typedef `typedef struct modelTrace_s modelTrace_t` is for tracing vs. visual geometry
 - typedef `typedef struct renderLight_s renderLight_t`
+- typedef `typedef struct wallHole_t wallHole_t` What a shot or an explosion does to a wall: metal bends first, and then there may be a hole
 - constant `PS_BLOCK_AIR = 4` windows between pressurized and unpresurized areas
 - constant `PS_BLOCK_ALL = 7`
 - constant `PS_BLOCK_LOCATION = 2` game map location strings often stop in hallways
@@ -4883,6 +4885,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const int SHADERPARM_TIMEOFFSET`
 - constant `const int SHADERPARM_TIMESCALE`
 - constant `const int SHADERPARM_TIME_OF_DEATH` for the monster skin-burn-away effect enable and time offset
+- constant `const int WALL_BEND_POINTS` Wall Holes along each side of a dent
 - constant `static const int NUM_PORTAL_ATTRIBUTES`
 - macro `#define PROC_FILE_EXT` Render World
 - macro `#define PROC_FILE_ID` Render World
@@ -4921,6 +4924,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual qhandle_t idRenderWorld::AddEntityDef( const renderEntity_t *re )` entityDefs and lightDefs are added to a given world to determine what will be drawn for a rendered scene. Most update work is defered until it is determined that it is actually needed for a given view.
 - method `virtual qhandle_t idRenderWorld::AddLightDef( const renderLight_t *rlight )`
 - method `virtual qhandle_t idRenderWorld::FindPortal( const idBounds &b ) const` returns 0 if no portal contacts the bounds This is used by the game to identify portals that are contained inside doors, so the connection between areas can be topologically terminated when the door shuts.
+- method `virtual void idRenderWorld::CutWallHole( const wallHole_t &hole )` cuts the walls of the level and what is modelled on them, see renderer/WallHoles.h. Only the picture: collision stays as it is. The holes are gone when the level starts again, a savegame has to keep them. Appended last so the vtable order is unchanged.
 - method `virtual void idRenderWorld::DebugArrow( const idVec4 &color, const idVec3 &start, const idVec3 &end, int size, const int lifetime )`
 - method `virtual void idRenderWorld::DebugAxis( const idVec3 &origin, const idMat3 &axis )`
 - method `virtual void idRenderWorld::DebugBounds( const idVec4 &color, const idBounds &bounds, const idVec3 &org, const int lifetime )`
@@ -5042,6 +5046,22 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int renderView_s::x` sized from 0 to SCREEN_WIDTH / SCREEN_HEIGHT (640/480), not actual resolution
 - member `int renderView_s::y` sized from 0 to SCREEN_WIDTH / SCREEN_HEIGHT (640/480), not actual resolution
 - member `struct renderView_s::q4` Quake 4 view flags (RF_* in the Quake 4 game), appended so Doom 3 code that fills the fields above is unaffected. The engine sets this itself from idRenderWorld::RenderSceneWithFlags; whatever the game leaves here is ignored.
+- struct `struct wallHole_t` What a shot or an explosion does to a wall: metal bends first, and then there may be a hole
+- member `bool wallHole_t::atOnce` out of a savegame: everything is there in the first picture, however long it takes
+- member `bool wallHole_t::torn` sheet metal with its edges folded back, not something that crumbles
+- member `const idMaterial *wallHole_t::lining` the inside
+- member `const idVec3 *wallHole_t::bendShape` WALL_BEND_POINTS squared moves, left and down and into the wall, 1 at the deepest
+- member `float wallHole_t::backRadius` on the far side, 0 = a crater that doesn't go through
+- member `float wallHole_t::bend` how deep the wall is pressed in, 0 = not at all
+- member `float wallHole_t::bendFall` what lies this deep in the wall doesn't move any more, 0 = both sides of the wall do
+- member `float wallHole_t::depth` with backRadius the thickness of the wall
+- member `float wallHole_t::radius` 0 = no hole
+- member `float[2] wallHole_t::bendSize` half its sides, along the two normal vectors of dir
+- member `idVec3 wallHole_t::bendMiddle` of the rectangle that moves, on the surface of the wall
+- member `idVec3 wallHole_t::dir` into the wall
+- member `idVec3 wallHole_t::origin` on the surface of the wall
+- member `int wallHole_t::bendTurn` quarters of a turn that the shape is laid on with
+- member `int wallHole_t::seed` the same seed gives the same ragged shape
 
 ## neo/renderer/RenderWorld_demo.cpp
 
@@ -5128,12 +5148,13 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idList<wallPanel_t> idRenderWorldLocal::wallPanels` drawn in place of flat walls
 - member `idScreenRect *idRenderWorldLocal::areaScreenRect`
 - member `idStr idRenderWorldLocal::mapName` ie: maps/tim_dm2.proc, written to demoFile
+- member `idWallHoles idRenderWorldLocal::wallHoles` Wall Holes
 - member `int idRenderWorldLocal::connectedAreaNum` incremented every time a door portal state changes
 - member `int idRenderWorldLocal::interactionTableHeight` lightDefs
 - member `int idRenderWorldLocal::interactionTableWidth` entityDefs
 - member `int idRenderWorldLocal::lastDecalId`
 - member `int idRenderWorldLocal::numAreaNodes`
-- member `int idRenderWorldLocal::numInterAreaPortals`
+- member `int idRenderWorldLocal::numInterAreaPortals` those of holes included, they are the last ones
 - member `int idRenderWorldLocal::numPortalAreas`
 - member `int idRenderWorldLocal::pendingViewFlags`
 - member `portalArea_t *idRenderWorldLocal::portalAreas`
@@ -5518,6 +5539,126 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int vtVkSurface_t::numLevels`
 - member `int vtVkSurface_t::pagesWide` pages per side at mip 0
 
+## neo/renderer/WallHoles.cpp (ours)
+
+- typedef `typedef std::vector<idDrawVert> holePoly_t`
+- typedef `typedef struct holeSurface_t holeSurface_t` A surface that the hole touches, and the triangles of it that have to be cut, in world space
+- function `bool AddEdgePoints( holePoly_t &poly, const idHolePoints &all )` Puts the corners of other pieces into the edges that they lie on. Otherwise single pixels between the pieces show what is behind them, and the texture relief takes every such edge for the end of the wall. Returns false if there are none.
+- function `bool NeedsFan( const holePoly_t &poly )` A corner on a straight line gives an empty triangle, unless the triangles go round a point in the middle
+- function `float GridNoise( const float *grid, const int width, const int height, const float x, const float y )` Noise on a grid of random numbers that closes in x
+- function `float Mix( const float a, const float b, const float f )`
+- function `float PolyArea( const holePoly_t &p )`
+- function `int FindSurfaces( idRenderWorldLocal *world, const idWallShape &shape, const int *areas, int numAreas, std::vector<holeSurface_t> &surfaces )` What a box around a change of a wall touches.
+- function `srfTriangles_t *CopyTris( const srfTriangles_t *from, const std::vector<bool> &gone, const std::vector<holePoly_t> &pieces, const std::vector<int> &pieceTris, const std::vector<bool> &fans )` The surface with some of its triangles exchanged for pieces. The rest was worked out when the level was loaded and is still right, so it is copied: a hole costs the same in a large room as in a small one, and the light on the wall doesn't change. A surface that loses everything keeps one empty triangle, because the numbers of the other surfaces must stay.
+- function `srfTriangles_t *CutSurface( const idWallShape &shape, const holeSurface_t &from, const srfTriangles_t *tri )` Returns NULL if nothing of it was hit.
+- function `static int RelightThrough( idRenderWorldLocal *world, const idVec3 &middle, int front, int back )` The lights of a level only reach the areas that they were seen to shine into when it was loaded. All others go by their size, so they are behind the wall already. Returns how many had to be looked at again.
+- function `void FreeInteractionsOf( idRenderEntityLocal *def, const srfTriangles_t *tri )` Lists of lit triangles that were made from a surface which is no longer drawn
+- function `void R_CutPendingWallHoles( void )` those of idRenderWorldLocal::CutWallHole(), once per frame
+- function `void SplitPoly( const holePoly_t &p, const idVec3 &normal, const float dist, holePoly_t &front, holePoly_t &back )` Splits a polygon at a plane. Pieces that are too small to be seen are left out.
+- constant `const float BEND_SMALL` a dent smaller than this has half as many squares
+- constant `const float HOLE_FRONT` modelled walls stand out of the flat one by up to this much
+- constant `const float HOLE_LINING_SIZE` units that the picture of the inside covers
+- constant `const float HOLE_SLIVER` smaller pieces are dropped
+- constant `const float HOLE_SMALL` smaller ones have fewer, a wall can have hundreds of them
+- constant `const float HOLE_WELD` corners closer together are one
+- constant `const int HOLE_RINGS` outlines from the front of the wall to the back
+- constant `const int HOLE_SIDES` most corners of the outline
+- constant `const int MAX_CUT_VERTS` a surface with more stays as it is, the light code can't take much more
+- cvar `r_holeMsec "1.0"` time per frame for cutting holes into walls, at least one is cut
+- cvar `r_showHoles "0"` print the time that each hole in a wall took
+- struct `struct holeSurface_t` A surface that the hole touches, and the triangles of it that have to be cut, in world space
+- member `const idMaterial *holeSurface_t::shader`
+- member `idRenderEntityLocal *holeSurface_t::def`
+- member `int holeSurface_t::surface`
+- member `std::vector<holePoly_t> holeSurface_t::polys`
+- member `std::vector<int> holeSurface_t::tris`
+- class `class idBendShape : idWallShape`
+- method `idVec3 idBendShape::MoveAt( const float x, const float y, idVec3 &alongX, idVec3 &alongY ) const` A smooth curve through the points (Catmull, Rom, 1974), and how it changes from place to place: straight lines between them would show in every reflection.
+- method `idVec3 idBendShape::Point( const int x, const int y ) const` The shape as it is laid on
+- method `virtual bool idBendShape::Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) const` Squares, whose corners can follow the bend.
+- method `virtual float idBendShape::SizeUpTo( const int axis, const float z ) const`
+- method `virtual void idBendShape::Move( idDrawVert &v ) const`
+- method `void idBendShape::Init( const wallHole_t &hole )`
+- member `const idVec3 *idBendShape::shape`
+- member `float idBendShape::deep`
+- member `float idBendShape::fall`
+- member `float[2] idBendShape::half`
+- member `int idBendShape::cells` along each side
+- member `int idBendShape::turn`
+- class `class idHolePoints` The corners of all pieces of a surface. A modelled wall has hundreds of triangles in the way of a hole, so they are sorted into squares across it. What lies outside is in the squares at the border.
+- method `int idHolePoints::Square( int a, float d ) const`
+- method `void idHolePoints::Init( const idVec3 &origin, const idVec3 &left, const idVec3 &down, float size )`
+- method `void idHolePoints::Near( const idBounds &bounds, std::vector<int> &out ) const`
+- method `void idHolePoints::Weld( idVec3 &p )` one place for corners that only rounding keeps apart
+- member `float idHolePoints::scale`
+- member `float[2] idHolePoints::start`
+- member `idVec3[2] idHolePoints::axis`
+- member `std::vector<idVec3> idHolePoints::list`
+- member `std::vector<int>[24][24] idHolePoints::squares`
+- constant `idHolePoints::SQUARES = 24`
+- class `class idHoleShape : idWallShape`
+- method `srfTriangles_t *idHoleShape::Lining( int firstRing, int lastRing ) const` The inside between two of the outlines.
+- method `virtual bool idHoleShape::Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) const` First a square around the hole is cut out, which keeps the many small pieces near the hole and the rest of a wall in a few large ones. Then every side of the outline is one wedge between the middle and two corners of the outline. Returns false, and adds nothing, if the hole passes beside it: the pieces round an earlier hole would multiply otherwise.
+- method `virtual float idHoleShape::SizeUpTo( const int axis, const float z ) const`
+- method `void idHoleShape::AddFace( srfTriangles_t *tri, const idVec3[3] corner, const idVec3 &toward ) const` One triangle of the inside, seen from the side that toward points to.
+- method `void idHoleShape::AddFlaps( srfTriangles_t *tri, int rim ) const` The metal that was in the way of the shot is still there: it split from the middle, and the points of the star are folded along the shot. Each one hangs on to three or four corners of the outline.
+- method `void idHoleShape::Init( const wallHole_t &hole )` Two layers of noise with uneven corners look like broken off chunks. The seed is part of the hole, so that a loaded game has the same holes.
+- method `void idHoleShape::MiddleWinding( idWinding &w ) const` Around the hole, in the middle of the wall. Larger than the hole, so that nothing at its edge is left out.
+- method `void idHoleShape::SnapRims( const std::vector<holeSurface_t> &surfaces )` The edge of the inside goes where the wall is really drawn, which on a modelled wall is in front of or behind the flat one.
+- member `bool idHoleShape::through`
+- member `bool idHoleShape::torn`
+- member `float idHoleShape::depth`
+- member `float idHoleShape::frontSize` around the outlines of the front half, the back can be much wider
+- member `float[9] idHoleShape::inner` a circle that lies inside of the outline
+- member `idVec3[9][28] idHoleShape::ring` x, y across, z along dir
+- member `int idHoleShape::sides` corners of each outline
+- method `virtual void idRenderWorldLocal::CutWallHole( const wallHole_t &hole )` Wall Holes
+- method `bool idWallHoles::AddPortal( idRenderWorldLocal *world, const idWinding &w, int front, int back )` What lies behind the wall is only drawn, lit and heard if the areas are joined.
+- method `bool idWallHoles::Cut( idRenderWorldLocal *world, const wallHole_t &hole )` false = nothing was there to cut
+- method `idRenderModelStatic *idWallHoles::OwnModel( idRenderEntityLocal *def )` The panels of a level share their models, so the one with the hole needs a copy.
+- method `idWallHoles::idWallHoles( void )`
+- method `void idWallHoles::AddLining( idRenderWorldLocal *world, srfTriangles_t *tri, const idMaterial *material, int area )` Like a wall panel it is put into its area directly, because its bounds lie inside the solid wall.
+- method `void idWallHoles::Bend( idRenderWorldLocal *world, const wallHole_t &hole )`
+- method `void idWallHoles::CutPending( idRenderWorldLocal *world )` A shotgun makes more than a dozen holes at once. Nobody sees that some come a few frames later, but everybody would feel it if all were cut in one.
+- method `void idWallHoles::Exchange( idRenderEntityLocal *def, int surface, srfTriangles_t *with )`
+- method `void idWallHoles::KeepOriginal( idRenderModelStatic *model, int surface )` A restarted level is not read again, it goes on with the models it has.
+- method `void idWallHoles::Restore( idRenderWorldLocal *world )` Gives the level back its walls. The entities of the world must be gone.
+- class `class idWallShape` The part of a wall that changes, a box with dir as its depth
+- method `bool idWallShape::ClipToBox( const holePoly_t &poly, std::vector<holePoly_t> &out, holePoly_t &inside ) const` Returns false, and adds nothing, if the polygon lies outside.
+- method `bool idWallShape::IsSmall( const holePoly_t &poly, const float limit ) const` Pieces that an earlier shot left are not split again unless they have to be. Otherwise every shot at the same place would double their number.
+- method `bool idWallShape::Touches( const idVec3[3] tri ) const` Whether a triangle reaches into the box. It may say yes to one that only comes close.
+- method `idBounds idWallShape::WorldBounds( void ) const`
+- method `idVec3 idWallShape::ToLocal( const idVec3 &p ) const`
+- method `idVec3 idWallShape::ToWorld( const idVec3 &p ) const`
+- method `idWallShape::~idWallShape( void )`
+- method `virtual bool idWallShape::Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) const` Adds the pieces of a polygon. Returns false, and adds nothing, if it stays as it is.
+- method `virtual float idWallShape::SizeUpTo( const int axis, const float z ) const` half the side of the box, along left or down, for something that reaches to this depth
+- method `virtual void idWallShape::Move( idDrawVert &v ) const` after everything was cut
+- member `float idWallShape::reach` from the middle to the farthest point that counts, 0 = like SizeUpTo()
+- member `float idWallShape::size` half the side of a square around everything
+- member `float idWallShape::zMax` what is cut, along dir
+- member `float idWallShape::zMin` what is cut, along dir
+- member `idVec3 idWallShape::dir`
+- member `idVec3 idWallShape::down`
+- member `idVec3 idWallShape::left`
+- member `idVec3 idWallShape::origin`
+
+## neo/renderer/WallHoles.h (ours)
+
+- constant `const int MAX_HOLE_PORTALS` holes between two areas of a level, the others are drawn as craters
+- class `class idWallHoles`
+- typedef `typedef struct original_t idWallHoles::original_t`
+- method `int idWallHoles::NumPortals( void ) const`
+- method `void idWallHoles::Queue( const wallHole_t &hole )` cut at the start of the next frames, when nothing is drawn, a few at a time
+- member `idList<idRenderModelStatic *> idWallHoles::models` insides of holes, and panels that got a hole
+- member `idList<original_t> idWallHoles::originals`
+- member `idList<wallHole_t> idWallHoles::pending`
+- member `int idWallHoles::numPortals`
+- struct `struct idWallHoles::original_t`
+- member `idRenderModelStatic *idWallHoles::original_t::model`
+- member `int idWallHoles::original_t::surface`
+- member `srfTriangles_t *idWallHoles::original_t::geometry` as the level has it
+
 ## neo/renderer/WallPanels.cpp (ours)
 
 - typedef `typedef std::vector<idDrawVert> panelPoly_t`
@@ -5527,33 +5668,39 @@ Made by tools/api/api.py, see [README](README.md).
 - function `bool TrianglePlacement( const srfTriangles_t *tri, int index, panelFace_t &face )` The picture's placement on a triangle, false if it is bent, skewed or has no area
 - function `const wallPanel_t *R_WallPanels_OfLight( const idList<wallPanel_t> &panels, const idVec3 &lightOrigin )` the panel whose light this is, NULL if there is none
 - function `float PolyArea( const panelPoly_t &poly )`
-- function `idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bool mirrored, const std::vector<panelPiece_t> *pieces, idList<idRenderModel *> &models )` The scaled copy of a panel's model. The scale is in the vertexes, because an entity's axis has to stay a rotation.
+- function `idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bool mirrored, const std::vector<panelPiece_t> *pieces, bool closed, idList<idRenderModel *> &models )` The scaled copy of a panel's model. The scale is in the vertexes, because an entity's axis has to stay a rotation.
 - function `panelPoly_t CellPoly( const srfTriangles_t *tri, int index, const idVec2 *st, int x, int y )`
-- function `srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiece_t> &pieces, float width, float height )` Cuts a panel to the shape of a wall that shows only a part of the picture. The cut can run through a recess, so its sides are closed: without that one could look past the panel into the void.
+- function `srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiece_t> &pieces, float width, float height, bool closed )` Cuts a panel to the shape of a wall that shows only a part of the picture. The cut can run through a recess, without closed sides one could look past the panel into the void. The level's own walls get them in R_WallPanels_CloseEnds().
+- function `srfTriangles_t *CopyTris( const std::vector<idDrawVert> &verts, const std::vector<glIndex_t> &indexes )`
 - function `static float PanelFront( const idRenderModel *model, const idVec3[3] corner )` How far the panel reaches into the room under a triangle, whose corners are given in the panel's own space
+- function `static void FindSides( const idRenderModel *model, const std::vector<panelPiece_t> &pieces, std::vector<panelSide_t> &sides )` Lists the sides at which a recess ends.
 - function `void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Puts a joint around a straight pipe wherever its picture starts anew. The pipe itself stays as it is.
+- function `void AddRims( const idDrawVert *poly, int num, const idVec2 &p, const idVec2 &d, float tolerance, std::vector<panelRim_t> &rims )` Finds the edges of a polygon that lie on the line from p in the direction d.
 - function `void AddToModel( const wallPanel_t &panel, idRenderModel *model )` Puts a panel into the model of an entity (a light, a mover), so that it moves with the entity and gets its shader parms.
 - function `void CellRange( const idVec2 *st, int[4] cell )`
 - function `void ClipModelPoly( panelPoly_t &poly, const idVec2 &a, const idVec2 &b )` Keeps the part of the polygon on the left of the line from a to b, in y and z
 - function `void ClipPoly( panelPoly_t &poly, int axis, float value, float side )` Keeps the part of the polygon with side * st[axis] >= side * value
-- function `void CloseRecesses( const std::vector<panelRim_t> &rims, const idVec2 &a, const idVec2 &b, std::vector<idDrawVert> &verts, std::vector<glIndex_t> &indexes )` Closes the recesses that the cut from a to b opens, from their floor up to the wall's plane. Only the topmost surface counts, and shallow places stay open: a strip in front of them would show as a dark line.
+- function `void CloseRecesses( const std::vector<panelRim_t> &rims, const idVec2 &a, const idVec2 &b, std::vector<idDrawVert> &verts, std::vector<glIndex_t> &indexes, float shallowest, int parts )` Closes the recesses that the cut from a to b opens, from their floor up to the wall's plane. Only the topmost surface counts, and places less than shallowest deep stay open. Of a side in PANEL_SIDE_PARTS equal parts only those with their bit in parts are closed.
 - function `void FindBentPictures( const srfTriangles_t *tri, std::vector<bool> &bent )` Some door frames bend one picture around an arch, whose curve no panel fits. A panel on the straight pieces would break off where the curve begins, so small pieces that run on into a curved or skewed one stay flat with it. Larger walls keep their panels.
 - function `void MeasureStep( const srfTriangles_t *tri, stepTop_t &top )` Fits a rectangle around the triangles, one of its sides runs along one of their edges
 - function `void ParseFile( const char *fileName )`
 - function `void PlaceModels( const idMaterial *material, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Takes away what stood at the spots of placed models and puts the models there.
+- function `void R_WallPanels_CloseEnds( const idRenderWorld &world, idList<wallPanel_t> &panels, idList<idRenderModel *> &models )` Closes the recesses that run out of a panel where its wall ends, or one could look past the panel into the void. Call it once the level's areas and nodes have been read. An area's strips become one more panel.
 - function `void R_WallPanels_EndMap( const idList<wallPanel_t> &panels )`
 - function `void R_WallPanels_LiftDecals( idRenderModel *model, int area, const idList<wallPanel_t> &panels )` Moves the thin pictures of an area (signs, stains, rings around pipes) out to the front of the panels behind them. Call it once the whole area has been parsed, before the model is finished.
 - function `void R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Cuts the covered parts out of tri and appends their panels. tri is NULL afterwards if nothing of it is left. New models are appended to models, which owns them. With entityModel the panels become surfaces of that model instead.
 - function `void R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis )` where a turning panel is at a time of the game in milliseconds
 - function `void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Puts modelled treads on the stairs in tri and takes the flat tops away. The risers and undersides stay.
 - variable `std::string mapBlock` name of the blocks that belong to this level
+- variable `std::unordered_map<const idRenderModel *, std::vector<std::vector<idVec2>>> cutPieces` the shapes of those cut to a part of the picture
 - variable `std::unordered_map<std::string, idRenderModel *> panelModels` this level's scaled copies
 - variable `std::unordered_map<std::string, panelDef_t> panelDefs`
 - variable `std::unordered_map<std::string, std::vector<panelDef_t>> stepDefs` one for each size that has been modelled
 - variable `std::vector<placedModel_t> placedModels` this level's
 - constant `const float PANEL_BENT_PART` straight pieces of a bent picture up to this part of a copy stay flat
 - constant `const float PANEL_COVERED` the level compiler snaps corners a little
-- constant `const float PANEL_CUT_RECESS` how deep a recess has to be before its cut side is closed
+- constant `const float PANEL_CUT_RECESS` how deep a recess in a moving panel has to be before its cut side is closed, a shallow one would get a dark line
+- constant `const float PANEL_END_RECESS` the same in the level, where only the ends of a wall are closed
 - constant `const float PANEL_LEAST` slivers of a picture stay flat
 - constant `const float STEP_FILLED` of its rectangle, anything else is not a plain step
 - constant `const float STEP_LEAST_DEPTH` the deepest ones are landings
@@ -5562,7 +5709,9 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const float STEP_MOST_DEPTH` the deepest ones are landings
 - constant `const float STEP_MOST_RISE` what the player can walk up, and a little more
 - constant `const float STEP_MOST_STRETCH`
+- constant `const int PANEL_ALL_PARTS`
 - constant `const int PANEL_MAX_COPIES` pictures along one triangle, against absurd texture coordinates
+- constant `const int PANEL_SIDE_PARTS` a side of a picture is closed in this many parts, the wall can go on beside only some
 - cvar `r_wallPanels "1"` put modelled panels in place of flat wall pictures that a mod has panels for (wallpanels/*.txt), used when a level loads
 - struct `struct panelDef_t`
 - member `bool panelDef_t::ceiling` only on ceilings, for pictures that are on many floors too
@@ -5595,6 +5744,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float panelRim_t::to`
 - member `idDrawVert panelRim_t::a`
 - member `idDrawVert panelRim_t::b`
+- struct `struct panelSide_t` one side of a panel and the edges of its surface that end there
+- member `idVec2 panelSide_t::a`
+- member `idVec2 panelSide_t::b`
+- member `std::vector<panelRim_t> panelSide_t::rims`
 - struct `struct placedModel_t` one model at one spot of the level
 - member `bool placedModel_t::placed`
 - member `float placedModel_t::angle`
@@ -5623,6 +5776,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float wallPanel_s::spin` degrees per second, 0 = stands still
 - member `idMat3 wallPanel_s::axis`
 - member `idRenderModel *wallPanel_s::model` scaled copy for this size, shared by all panels of the size
+- member `idVec2 wallPanel_s::size` of the picture, 0 for joints and steps
 - member `idVec3 wallPanel_s::middle` of the picture, what it turns around
 - member `idVec3 wallPanel_s::origin`
 - member `int wallPanel_s::area`
@@ -7054,6 +7208,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `deformInfo_t *R_BuildDeformInfo( int numVerts, const idDrawVert *verts, int numIndexes, const int *indexes, bool useUnsmoothedTangents )`
 - function `int R_DeformInfoMemoryUsed( deformInfo_t *deformInfo )`
 - function `int R_TriSurfMemory( const srfTriangles_t *tri )` For memory profiling
+- function `silEdge_t *R_AllocStaticTriSurfSilEdges( int numSilEdges )` Wall Holes
 - function `srfTriangles_t *R_AllocStaticTriSurf( void )`
 - function `srfTriangles_t *R_CopyStaticTriSurf( const srfTriangles_t *tri )` This only duplicates the indexes and verts, not any of the derived data.
 - function `srfTriangles_t *R_MergeSurfaceList( const srfTriangles_t **surfaces, int numSurfaces )` Only deals with vertexes and indexes, not silhouettes, planes, etc. Does NOT perform a cleanup triangles, so there may be duplicated verts in the result.
