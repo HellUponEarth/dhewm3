@@ -69,7 +69,43 @@ def surfaces():
         for i in range(m): k = base+2*i; T += [(k, k+2, k+1), (k+1, k+2, k+3)]
     return [(NAME, np.array(P), np.array(N), np.array(U), np.array(T))]
 
+def floor_corner():
+    """the web of the ceiling turned over: from the floor up both walls, taller than wide"""
+    _, P, N, U, T = surfaces()[0]; k = np.array((.725, .72, -1.85)); N = N/k; return [(NAME, P*k, N/np.maximum(np.linalg.norm(N, axis=1), 1e-6)[:, None], U, T[:, ::-1])]
+
+def curtain():
+    """torn sheets that hang from the ceiling to the foot of a wall, one behind the other, and long loose strands"""
+    rnd = random.Random(11); P, N, U, T = [], [], [], []; A, B, C = EDGE; top = [np.array(p, 'f8') for p in ((-66.7, -191.3, 155), (-81.3, -154, 155), (-44.6, -119.3, 155), (-97.5, -117.6, 155), (-175, -100.5, 155), (-231.3, -114.5, 155), (-195.3, -55.9, 155), (-118.4, -89, 155), (-81.3, -103.2, 155))]
+    low = [np.array(p, 'f8') for p in ((27, -130.5, 62.6), (7.5, -100.5, 69.5), (1.5, -15.9, 2.7), (-51.1, -4.7, 26), (-101.3, 6, 33.9), (-138.8, 14, 32.1), (-184, 23.5, 13.8), (-179, 9, 89))]
+    def sheet(a, b, c, sag, uv, n=16):
+        base = len(P); idx = {}; side = np.cross(b-a, c-a); side /= np.linalg.norm(side); side *= 1 if side[2] < 0 else -1; rag = rnd.uniform(0, 6)
+        for i in range(n+1):
+            for j in range(n+1-i):
+                s, t, r = i/n, j/n, (n-i-j)/n; p = a*s+b*t+c*r; e = 27*s*t*r; idx[i, j] = len(P); size = np.linalg.norm(a-c)
+                P.append(p+side*sag*size*e+np.array((0, 0, -sag*size*.5*4*s*t))+1.6*e*np.array((math.sin(p[1]*.16+rag), math.sin(p[2]*.13+rag), math.cos(p[0]*.11+rag)))); U.append([uv[0][q]*s+uv[1][q]*t+uv[2][q]*r for q in (0, 1)]); N.append(side)
+        for i in range(n):
+            for j in range(n-i):
+                T.append((idx[i, j], idx[i+1, j], idx[i, j+1]))
+                if i+j < n-1: T.append((idx[i+1, j], idx[i+1, j+1], idx[i, j+1]))
+        q = np.array(P[base:]); g = np.zeros_like(q)
+        for t in T:
+            if t[0] >= base:
+                t = np.array(t)-base; v = np.cross(q[t[1]]-q[t[0]], q[t[2]]-q[t[0]])
+                for k in t: g[k] += v
+        g /= np.maximum(np.linalg.norm(g, axis=1), 1e-6)[:, None]; g *= np.where((g@side)[:, None] < 0, -1, 1); N[base:] = [tuple(x) for x in g]
+    for a, b, c, sag, uv in ((0, 2, 0, .06, (A, B, C)), (1, 2, 1, .10, (B, A, C)), (2, 8, 2, .12, (A, B, C)), (8, 7, 3, .09, (C, A, B)), (3, 4, 4, .13, (A, C, B)), (7, 6, 5, .08, (B, A, C)), (4, 6, 6, .11, (A, B, C)), (5, 6, 7, .07, (B, C, A))): sheet(top[a], top[b], low[c], sag, uv)
+    for a, b, c, sag, uv in ((2, 3, 1, .05, (B, C, A)), (4, 5, 5, .06, (C, B, A))): sheet(low[a], low[b], top[c+2], sag, uv, 12)   # rags that rise from the foot of the wall
+    for _ in range(26):
+        a = top[rnd.randrange(9)]+np.array((rnd.uniform(-12, 12), rnd.uniform(-12, 12), 0)); b = low[rnd.randrange(8)]*np.array((1, 1, rnd.uniform(.2, 1))); base = len(P); m = 14; sag = rnd.uniform(.03, .14)*np.linalg.norm(b-a)
+        for i in range(m+1):
+            p = a+(b-a)*i/m-np.array([0, 0, sag*4*(i/m)*(1-i/m)])
+            for s in (-1, 1): P.append(p+np.array([0, 0, s*1.5])); N.append((.2, -.95, -.2)); U.append((.16*i/m, .95+s*.045))
+        for i in range(m): k = base+2*i; T += [(k, k+2, k+1), (k+1, k+2, k+3)]
+    return [(NAME, np.array(P), np.array(N, 'f8'), np.array(U), np.array(T))]
+
 def write():
-    """model, picture and material, into the folder mod"""
+    """models, picture and material, into the folder mod"""
     import dds, lwo
-    os.makedirs(os.path.dirname('mod/'+PATH), exist_ok=True); lwo.write('mod/'+PATH, surfaces()); dds.write('mod/'+dds.cache_name(NAME+'_d.tga'), picture(), dds.TD_DIFFUSE); return MATERIAL
+    os.makedirs(os.path.dirname('mod/'+PATH), exist_ok=True)
+    for path, f in ((PATH, surfaces), (PATH.replace('corner_ceiling', 'corner_floor'), floor_corner), (PATH.replace('corner_ceiling', 'square'), curtain)): lwo.write('mod/'+path, f())
+    dds.write('mod/'+dds.cache_name(NAME+'_d.tga'), picture(), dds.TD_DIFFUSE); return MATERIAL

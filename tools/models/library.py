@@ -185,7 +185,7 @@ def blend(a):
     import bpy
     from mathutils import Matrix, Quaternion, Vector
     plan = load(os.path.join(a.work, 'plan.json')); path_ = os.path.join(a.out, '_state.json'); state = load(path_); done = state.setdefault('models', {}); bad = []; n_done = 0; todo = [p for i, p in enumerate(plan) if i % a.of == a.part]
-    log = os.path.join(a.work, 'models_%d.json' % a.part); fresh = {}
+    log = os.path.join(a.work, 'models_%d.json' % a.part); fresh = load(log); done.update(fresh)   # a run that Blender cut short goes on where it stopped
     def material(name, d):
         m = bpy.data.materials.new(name[-63:] if len(name) > 63 else name); m['game material'] = name; m.use_fake_user = True; m.use_backface_culling = not d.get('two sides')
         if not m.node_tree: m.use_nodes = True
@@ -220,14 +220,15 @@ def blend(a):
                     if par >= 0: e.parent = E[par]
                 bpy.ops.object.mode_set(mode='OBJECT')
             shown = {}
-            for i, x in enumerate(M): shown.setdefault(bool(HIDDEN.search(x)), []).append(i)
+            for i, x in enumerate(M):
+                if len(set(F[i])) == len(F[i]): shown.setdefault(bool(HIDDEN.search(x)), []).append(i)   # Blender crashes on the normals of a face that uses a point twice
             start = np.cumsum([0]+[len(f) for f in F])
             for hide, idx in sorted(shown.items()):
                 pts = sorted({v for i in idx for v in F[i]}); new = {v: k for k, v in enumerate(pts)}; me = bpy.data.meshes.new(title+(' (invisible in game)' if hide else '')); me.from_pydata(P[pts].tolist(), [], [[new[v] for v in F[i]] for i in idx]); slots = list(dict.fromkeys(M[i] for i in idx))
                 for s in slots: me.materials.append(made[s])
                 me.polygons.foreach_set('material_index', [slots.index(M[i]) for i in idx]); me.polygons.foreach_set('use_smooth', [True]*len(idx)); uv = me.uv_layers.new(name='UVMap'); uv.data.foreach_set('uv', np.concatenate([U[start[i]:start[i+1]] for i in idx]).ravel())
                 if N is not None:
-                    q = N[pts]; me.normals_split_custom_set_from_vertices(q.tolist())
+                    q = np.nan_to_num(N[pts]); me.validate(clean_customdata=False); me.update(); me.normals_split_custom_set_from_vertices(q.tolist())
                 ob = bpy.data.objects.new(me.name, me); bpy.context.scene.collection.objects.link(ob); ob['game file'] = p['model']
                 if hide: ob.hide_viewport = ob.hide_render = False; ob.hide_set(True)
                 if bones:
@@ -238,8 +239,8 @@ def blend(a):
                     ob.parent = arm; mod = ob.modifiers.new('Skeleton', 'ARMATURE'); mod.object = arm
             note = bpy.data.texts.new('About this model'); note.write('Game file: %s\nFrom: %s.pk4\nMaterial names are the game\'s: please keep them. 1 unit here = 1 unit in the game.\nNormal maps have green pointing down, the materials here turn it round.\n' % (p['model'], p['pack']))
             if p['skins']: note.write('\nOTHER LOOKS (skins). The materials are in this file too:\n\n'+p['skins']+'\n')
-            os.makedirs(os.path.dirname(out), exist_ok=True); bpy.context.preferences.filepaths.save_version = 0; bpy.ops.wm.save_as_mainfile(filepath=out, compress=True, relative_remap=False, check_existing=False); bpy.ops.file.make_paths_relative(); bpy.ops.wm.save_mainfile(compress=True); fresh[p['model']] = [p['key'], digest(out), p['file']] if '_New versions' not in out else done.get(p['model'], ['', '', p['file']]); n_done += 1
-            if n_done % 50 == 0: print('#', n_done, flush=True); save(log, fresh)
+            os.makedirs(os.path.dirname(out), exist_ok=True); bpy.context.preferences.filepaths.save_version = 0; bpy.ops.wm.save_as_mainfile(filepath=out, compress=True, relative_remap=False, check_existing=False); bpy.ops.file.make_paths_relative(); bpy.ops.wm.save_mainfile(compress=True); fresh[p['model']] = [p['key'], digest(out), p['file']] if '_New versions' not in out else done.get(p['model'], ['', '', p['file']]); n_done += 1; save(log, fresh)
+            if n_done % 50 == 0: print('#', n_done, flush=True)
         except Exception as e: bad.append(p['model']); print('FAIL', p['model'], repr(e), flush=True)
     save(log, fresh); print('# models written', n_done, 'failed', len(bad), flush=True)
 
