@@ -562,7 +562,7 @@ PROPS = {
     'machineclaw2': dict(FIXED, path='models/mapobjects/machineroom/machineclaw2.lwo', make=('hardware', 'claw_leg'), solid=('hardware', 'CLAWL'), paint={'': (74, 80, 72)}, frame=(56, 59, 58), look=dict(kept=.6, accent=(170, 88, 22))),
     'machineclaw5b': dict(FIXED, path='models/mapobjects/machineroom/machineclaw5b.lwo', make=('hardware', 'claw_finger'), solid=('hardware', 'CLAWF'), paint={'': (74, 80, 72)}, frame=(56, 59, 58), size=2048),
     'airscrubbig': dict(FIXED, path='models/mapobjects/recycle/airscrubbig.ase', make=('hardware', 'scrubber'), solid=('hardware', 'SCRUB'), paint={'': (86, 62, 44)}, frame=(72, 64, 56), rusty=1.8, look=dict(kept=.45, accent=(84, 58, 40))),
-    'rec1pump1': dict(FIXED, path='models/mapobjects/recycle/rec1pump1.ase', make=('hardware', 'pump'), solid=('hardware', 'PUMP'), paint={'': (84, 88, 62)}, frame=(76, 74, 68), rusty=1.6, quads=('hardware', 'pump_glass'), look=dict(kept=.5, accent=(112, 62, 34))),
+    'rec1pump1': dict(FIXED, path='models/mapobjects/recycle/rec1pump1.ase', make=('hardware', 'pump'), solid=('hardware', 'PUMP'), paint={'': (84, 88, 62)}, frame=(76, 74, 68), rusty=1.6, quads=('hardware', 'pump_glass'), look=dict(kept=.5, accent=(80, 48, 34))),
     'turnstile': dict(FIXED, path='models/mapobjects/rideodeath/turnstile.lwo', make=('hardware', 'turnstile'), solid=('hardware', 'TURN'), paint={'': (74, 70, 64)}, frame=(66, 60, 54), rusty=1.7, quads=('hardware', 'turn_glass'), look=dict(kept=.5, accent=(150, 72, 24))),
     # ---- batch 20: robots of the machine room, Delta's crane, teleporters ----
     'cranesusp': dict(FIXED, path='models/mapobjects/crane/cranesusp.lwo', make=('bigrigs', 'crane_tower'), solid=('bigrigs', 'TOWER'), rules=1, rusty=1.3, paint={'': (38, 52, 72)}, frame=(72, 66, 58), look=dict(kept=.6, accent=(150, 96, 30)), decals=[('C-04', '+x', 0, 72, 9, PALE), ('C-04', '-x', 0, 72, 9, PALE)]),
@@ -599,6 +599,25 @@ PROPS = {
     'hall_ceiling3': dict(FIXED, path='models/mapobjects/cpu/hall_ceiling3.ase', make=('cpuhall', 'ceiling_3'), solid=('cpuhall', 'SC3'), rules=1, rusty=.7, paint={'': (80, 85, 82)}, frame=(56, 60, 64), size=4096),
     'hall_light1': dict(FIXED, path='models/mapobjects/cpu/hall_light1.ase', twin='models/mapobjects/cpu/hall_light4.ase', swap=True, make=('cpuhall', 'light_1'), solid=('cpuhall', 'SL1'), rules=1, rusty=.7, paint={'': (80, 85, 82)}, frame=(56, 60, 64), size=1024, quads=('cpuhall', 'glow_1')),
     'hall_light2': dict(FIXED, path='models/mapobjects/cpu/hall_light2.ase', twin='models/mapobjects/cpu/hall_light3.ase', swap=True, make=('cpuhall', 'light_2'), solid=('cpuhall', 'SL2'), rules=1, rusty=.7, paint={'': (80, 85, 82)}, frame=(56, 60, 64), size=1024, quads=('cpuhall', 'glow_2')),
+    'mlight': dict(FIXED, path='models/mapobjects/morgue/mlight.ase', make=('sundries', 'theatre_lamp'), solid=('sundries', 'MLAMP'), rules=1, rusty=0.5, paint={'': (148, 154, 156)}, frame=(84, 88, 90), lamp=(120, 190, 186), size=4096, glow=(.16, .62, .58), pulse='( .3 * sintable[ .15 + time * .5 ] ) + .7', look=dict(kept=.5)),
+    'sq_lamp': dict(FIXED, path='models/mapobjects/lights/sq_lamp.ase', make=('sundries', 'panel_lamp'), solid=('sundries', 'LAMPSQ'), rules=1, rusty=0.8, paint={'': (128, 128, 124)}, frame=(88, 90, 90), size=2048, quads=('sundries', 'panel_lamp_lit')),
+    'chair5': dict(FIXED, path='models/mapobjects/base/chairs/chair5.ase', make=('sundries', 'chair'), solid=('sundries', 'CHAIR5'), rules=1, rusty=1.2, paint={'': (60, 58, 56)}, frame=(72, 66, 58), size=2048, look=dict(kept=.5, rubber=(36, 34, 40))),
+    'shipping_crates3': dict(FIXED, path='models/mapobjects/shipping_crates/shipping_crates3.lwo', make=('sundries', 'cut_crate'), solid=('sundries', 'CRATE3'), rules=1, rusty=1.0, paint={'': (86, 80, 72)}, frame=(44, 52, 62), size=2048, look=dict(kept=.6, accent=(150, 150, 142))),
+    'cannister': dict(FIXED, path='models/mapobjects/cannister/cannister.ase', make=('sundries', 'bottle'), solid=('sundries', 'BOTT'), rules=1, rusty=0.6, paint={'': (170, 170, 164)}, frame=(92, 92, 90), size=2048, look=dict(kept=.7, accent=(30, 96, 84))),
+    'exp_barrel2b': dict(FIXED, path='models/mapobjects/fuel_barrel/exp_barrel2b.lwo', make=('sundries', 'barrel_side'), solid=('sundries', 'PIECE'), rules=1, rusty=2.4, paint={'': (120, 92, 28)}, frame=(80, 80, 80), size=1024),
+    'exp_barrel2c': dict(FIXED, path='models/mapobjects/fuel_barrel/exp_barrel2c.lwo', make=('sundries', 'barrel_top'), solid=('sundries', 'TOPP'), rules=1, rusty=2.4, paint={'': (120, 92, 28)}, frame=(80, 80, 80), size=2048),
+    'p_barrel': dict(FIXED, path='models/mapobjects/fuel_barrel/p_barrel.ase', make=('sundries', 'drum'), solid=('sundries', 'DRUMP'), rules=1, rusty=1.7, paint={'': (118, 124, 118)}, frame=(88, 80, 74), size=2048, look=dict(blank=1, kept=.6, accent=(130, 34, 20))),
+    'saucerlamp': dict(FIXED, path='models/mapobjects/swinglights/saucerlamp/saucerlamp.lwo', make=('sundries', 'saucer'), solid=('sundries', 'SAUCER'), rules=1, rusty=1.1, paint={'': (40, 37, 32)}, frame=(56, 54, 50), lamp=(190, 188, 170), size=2048, glow=(1, .96, .86)),
+    'swinglight1a': dict(FIXED, path='models/mapobjects/swinglights/swinglight1a.lwo', make=('sundries', 'strip_shade'), solid=('sundries', 'SHADE'), rules=1, rusty=1.0, paint={'': (116, 118, 116)}, frame=(84, 86, 86), size=2048),
+    'utlamp_pole': dict(FIXED, path='models/mal/utlamp_pole.lwo', make=('sundries', 'pole'), solid=('sundries', 'POLE'), rules=1, rusty=1.0, paint={'': (152, 98, 16)}, frame=(80, 82, 82), size=1024),
+    'utlamp_lights': dict(FIXED, path='models/mal/utlamp_lights.lwo', make=('sundries', 'flood'), solid=('sundries', 'FLOOD'), rules=1, rusty=0.9, paint={'': (152, 98, 16)}, frame=(80, 82, 82), size=2048, quads=('sundries', 'flood_lit')),
+    'mcburst': dict(FIXED, path='models/mapobjects/pipes/mcburst/mcburst.lwo', make=('sundries', 'three_pipes'), solid=('sundries', 'PB3'), rules=1, rusty=1.8, paint={'': (40, 37, 35)}, frame=(50, 48, 46), size=2048, look=dict(kept=.4, accent=(66, 38, 34))),
+    'alphaburst1': dict(FIXED, path='models/mapobjects/pipes/alphaburst/alphaburst1.lwo', make=('sundries', 'big_burst'), solid=('sundries', 'PB1'), rules=1, rusty=1.0, paint={'': (98, 102, 101)}, frame=(74, 78, 78), size=2048, look=dict(kept=.6, accent=(96, 66, 30))),
+    'alphaburst2': dict(FIXED, path='models/mapobjects/pipes/alphaburst/alphaburst2.lwo', make=('sundries', 'small_burst'), solid=('sundries', 'PB2'), rules=1, rusty=1.0, paint={'': (98, 102, 101)}, frame=(74, 78, 78), size=2048, look=dict(kept=.6, accent=(96, 66, 30))),
+    'shutter_big': dict(FIXED, path='models/mapobjects/shutter/shutter_big.lwo', make=('sundries', 'shutter'), solid=('sundries', 'SHUT'), rules=1, rusty=1.0, paint={'': (92, 99, 86)}, frame=(68, 67, 64), size=4096, look=dict(kept=.6, accent=(146, 104, 20))),
+    'trihatch': dict(FIXED, path='models/mapobjects/utility/trihatch/trihatch.lwo', make=('sundries', 'hatch'), solid=('sundries', 'TRIH'), rules=1, rusty=0.9, paint={'': (52, 52, 52)}, frame=(86, 86, 86), size=2048, look=dict(kept=.6, accent=(140, 98, 14))),
+    'fridge1_nodoor': dict(FIXED, path='models/mapobjects/lab/fridge1/sd/fridge1_nodoor.lwo', make=('sundries', 'fridge_open'), solid=('sundries', 'FRO'), rules=1, rusty=0.7, paint={'': (156, 160, 156)}, frame=(104, 110, 112), size=2048),
+    'site3_transportcall': dict(FIXED, path='models/mapobjects/site/site3_transportcall.ase', make=('sundries', 'bay'), solid=('sundries', 'BAY'), rules=1, rusty=1.3, paint={'': (66, 63, 56)}, frame=(82, 72, 60), size=4096, quads=('sundries', 'bay_glass')),
     'alphalabcon': dict(FIXED, path='models/mapobjects/guiobjects/alphalabcon/alphalabcon.lwo', make=('destab', 'arm_console'), solid=('destab', 'CONSOLE'), rules=1, rusty=.9, paint={'': (86, 90, 78)}, frame=(50, 62, 56), lamp=(60, 150, 60), look=dict(kept=.8, accent=(184, 116, 24), blank=1),
         quads=[('textures/common/entitygui', (15.5, 15.2, 34.5), (-16.5, 15.2, 34.5), (-16.5, 7.2, 59), (15.5, 7.2, 59))]),
     'shaftcap': dict(FIXED, path='models/mapobjects/lab/destab/shaftcap.lwo', make=('destab', 'shaft_cap'), solid=('destab', 'CAP'), rules=1, rusty=.8, paint={'': (62, 70, 72)}, frame=(56, 60, 64), lamp=(150, 30, 20), look=dict(kept=.7, accent=(176, 108, 20))),
@@ -613,7 +632,7 @@ PROPS = {
     'machineclaw3a': dict(FIXED, calm=(.10, 1), path='models/mapobjects/machineroom/machineclaw3a.lwo', make=('cranes', 'claw_short'), solid=('cranes', 'CLAWS'), paint={'': (74, 76, 68)}, frame=(58, 60, 58), look=dict(kept=.6, accent=(170, 88, 22))),
     'machineclaw4': dict(FIXED, calm=(.12, 1), path='models/mapobjects/machineroom/machineclaw4.lwo', make=('cranes', 'wheel'), solid=('cranes', 'WHEEL'), paint={'': (74, 76, 68)}, frame=(58, 60, 58), look=dict(kept=.6, accent=(170, 88, 22)), size=2048),
     'machineclaw5a': dict(FIXED, calm=(.13, 1), path='models/mapobjects/machineroom/machineclaw5a.lwo', make=('cranes', 'knuckle'), solid=('cranes', 'KNUCK'), paint={'': (74, 76, 68)}, frame=(58, 60, 58), look=dict(kept=.6, accent=(170, 88, 22)), size=2048),
-    'mac_britacase': dict(FIXED, calm=(.10, 1), path='models/mapobjects/machineroom/mac_britacase.lwo', make=('cranes', 'head_case'), solid=('cranes', 'HCASE'), paint={'': (72, 80, 70)}, frame=(58, 60, 58), look=dict(kept=.6, accent=(140, 40, 28))),
+    'mac_britacase': dict(FIXED, calm=(.10, 1), path='models/mapobjects/machineroom/mac_britacase.lwo', make=('cranes', 'head_case'), solid=('cranes', 'HCASE'), paint={'': (104, 110, 106)}, frame=(52, 55, 62), look=dict(kept=.6, accent=(140, 40, 28))),
     'mac_thing': dict(FIXED, calm=(.05, 2), path='models/mapobjects/machineroom/mac_thing.lwo', make=('cranes', 'housing'), solid=('cranes', 'HOUSE'), paint={'': (82, 80, 75)}, frame=(64, 63, 60), rusty=1.6, quads=('cranes', 'housing_lamps')),
     'railpiece': dict(FIXED, calm=(.12, 1), path='models/mapobjects/machineroom/railpiece.ase', make=('cranes', 'rail_car'), solid=('cranes', 'RCAR'), paint={'': (78, 80, 74)}, frame=(58, 60, 58), size=2048, lamp=(150, 60, 24)),
     'axiscrane0': dict(FIXED, calm=(.12, 2), path='models/mapobjects/deltacrane/axiscrane/0.lwo', make=('cranes', 'crane_mast'), solid=('cranes', 'MAST'), paint={'': (140, 92, 22)}, frame=(104, 102, 94), rusty=1.6, look=dict(kept=.5, accent=(132, 134, 126))),
@@ -625,9 +644,9 @@ PROPS = {
     'axiscrane9': dict(FIXED, calm=(.13, 1), path='models/mapobjects/deltacrane/axiscrane/9.lwo', make=('cranes', 'crane_base'), solid=('cranes', 'CBASE'), paint={'': (140, 92, 22)}, frame=(72, 74, 62), rusty=1.6, look=dict(kept=.5, accent=(132, 134, 126))),
     'telepad': dict(FIXED, calm=(.08, 1), path='models/mapobjects/telepad/telepad.lwo', make=('cranes', 'pad'), solid=('cranes', 'PAD'), paint={'': (92, 98, 96)}, frame=(66, 70, 72), quads=('cranes', 'pad_glass'), rusty=0.9, lamp=(150, 170, 180), look=dict(kept=.7, accent=(40, 90, 120))),
     'telepadindoor': dict(FIXED, busy=1, rules=1, path='models/mapobjects/telepad/telepadindoorlft.lwo', make=('cranes', 'pad_door'), solid=('cranes', 'PADDOOR'), paint={'': (92, 98, 96)}, frame=(66, 70, 72), twin='models/mapobjects/telepad/telepadindoorrt.lwo', size=2048, quads=('cranes', 'pad_door_glass'), rusty=0.7),
-    'teleporterxl_arms': dict(FIXED, calm=(.06, 1), path='models/mapobjects/teleporterxl/teleporterxl_arms.lwo', make=('cranes', 'tele_dishes_pair'), solid=('cranes', 'TARMS'), paint={'': (104, 112, 98)}, frame=(70, 74, 70), rusty=1.2, look=dict(kept=.6, accent=(150, 70, 24))),
-    'teleporterxl_bot': dict(FIXED, calm=(.10, 2), path='models/mapobjects/teleporterxl/teleporterxl_bot.lwo', make=('cranes', 'tele_floor'), solid=('cranes', 'TFLOOR'), paint={'': (84, 92, 80)}, frame=(66, 68, 64), rusty=1.5, look=dict(kept=.6, accent=(86, 34, 30))),
-    'teleporterxl_top': dict(FIXED, calm=(.10, 1), path='models/mapobjects/teleporterxl/teleporterxl_top.lwo', make=('cranes', 'tele_top_pair'), solid=('cranes', 'TTOP'), paint={'': (78, 80, 74)}, frame=(70, 70, 66), rusty=1.3, lamp=(170, 160, 130), look=dict(kept=.6, accent=(86, 34, 30))),
+    'teleporterxl_arms': dict(FIXED, calm=(.06, 1), path='models/mapobjects/teleporterxl/teleporterxl_arms.lwo', make=('cranes', 'tele_dishes_pair'), solid=('cranes', 'TARMS'), paint={'': (66, 71, 64)}, frame=(48, 52, 50), rusty=1.2, look=dict(kept=.6, accent=(150, 70, 24))),
+    'teleporterxl_bot': dict(FIXED, calm=(.10, 2), path='models/mapobjects/teleporterxl/teleporterxl_bot.lwo', make=('cranes', 'tele_floor'), solid=('cranes', 'TFLOOR'), paint={'': (62, 68, 60)}, frame=(50, 54, 50), rusty=1.5, look=dict(kept=.6, accent=(56, 15, 14))),
+    'teleporterxl_top': dict(FIXED, calm=(.10, 1), path='models/mapobjects/teleporterxl/teleporterxl_top.lwo', make=('cranes', 'tele_top_pair'), solid=('cranes', 'TTOP'), paint={'': (78, 80, 74)}, frame=(52, 58, 56), rusty=1.3, lamp=(170, 160, 130), look=dict(kept=.6, accent=(56, 15, 14))),
     'airtank': dict(FIXED, rules=1, path='models/mapobjects/washroom/airtank.lwo', make=('cranes', 'air_tank'), solid=('cranes', 'ATANK'), old='models/mapobjects/washroom/airtank', skins={'': None, '_grey': 'skins/airtank_grey'}, paint={'': (150, 72, 20), '_grey': (108, 112, 110)}, frame=(96, 98, 96), size=2048, zoom=2, rusty=.8, lamp=(200, 198, 184), look=dict(kept=.7, accent=(44, 84, 50))),
     'gendesk3': dict(FIXED, calm=(.03, 1), path='models/mapobjects/tables/gendesk/gendesk3.lwo', make=('cranes', 'folding_desk'), solid=('cranes', 'FDESK'), paint={'': (116, 118, 112)}, frame=(74, 76, 76), size=2048, rusty=0.8),
     'cavedoor2frm': dict(FIXED, path='models/mapobjects/doors/cavedoor2/cavedoor2frm.lwo', make=('fixtures', 'cave_frame'), mirror=True, solid=('fixtures', 'CAVEF'), quads=('fixtures', 'cave_lights'), rusty=2.0, skins={'': None, '_02': 'skins/a_cavedoor1frm_d02'}, paint={'': (64, 49, 38), '_02': (160, 118, 20)}, frame=(62, 57, 50), look=dict(kept=.5, accent=(150, 84, 24))),
@@ -721,16 +740,36 @@ def bake(name, scale):
         for path, J, surfs in [(p['path'],)+r] if isinstance(r, tuple) else r: os.makedirs(os.path.dirname('mod/'+path), exist_ok=True); rigged('mod/'+path, J, surfs)
         return
     f = 'mod/'+p['path']; os.makedirs(os.path.dirname(f), exist_ok=True); lwo.COLOURS.update(FLARES)
-    (ase if f.endswith('.ase') else lwo).write(f, out+[lwo.collision(solids(p))])
+    save(p['path'], out+[lwo.collision(solids(p))])
     parts = lambda n: 'maps/%s_parts.pkl' % n; pickle.dump((out, solids(p)), open(parts(name), 'wb'))
     for path, other, fn in p.get('joined', ()):   # the same model under another name: with another prop's model added, or with the quads of another function
         q, s = pickle.load(open(parts(other), 'rb')) if other else ([], []); own = out[:1]+[lwo.quad(*x) for x in getattr(importlib.import_module(p['quads'][0]), fn)()] if fn else out
-        lwo.write('mod/'+path, q+own+[lwo.collision(list(s)+list(solids(p)))])
-    if p.get('unlit'): lwo.write('mod/'+p['unlit'], out[:1]+[lwo.collision(solids(p))])   # the same model without its glowing parts
+        save(path, q+own+[lwo.collision(list(s)+list(solids(p)))])
+    if p.get('unlit'): save(p['unlit'], out[:1]+[lwo.collision(solids(p))])   # the same model without its glowing parts
     if p.get('twin'):   # a mirror image that shares the textures
         f = (lambda v: np.asarray(v)[:, [1, 0, 2]]) if p.get('swap') else (lambda v: np.asarray(v)*np.array([-1, 1, 1]))   # swap: x and y change places
-        c = out+[lwo.collision(solids(p))]; lwo.write('mod/'+p['twin'], [(m, f(a), f(b), u, np.asarray(t)[:, ::-1]) for m, a, b, u, t in c])
+        c = out+[lwo.collision(solids(p))]; save(p['twin'], [(m, f(a), f(b), u, np.asarray(t)[:, ::-1]) for m, a, b, u, t in c])
     for x in p.get('held', ()): held(x, out)
+
+def save(path, surfaces):
+    """writes a finished model into mod/; the game goes by the ending of the name"""
+    import ase, lwo
+    f = 'mod/'+path; os.makedirs(os.path.dirname(f), exist_ok=True); (ase if f.endswith('.ase') else lwo).write(f, surfaces)
+
+# finished models that the levels use a second time, in another format or lying askew: new name: (model, rotation, shift, material in place of its display)
+POSED = {
+    'models/mapobjects/washroom/tippy_bsink.ase': ('models/mapobjects/washroom/bsink.ase', ((.9957, .0621, -.0692), (-.0699, .9911, -.1132), (.0615, .1175, .9912)), (1.33, .9, 1.44)),
+    'models/mapobjects/washroom/tippy_toilet.ase': ('models/mapobjects/washroom/toilet.ase', ((-.3281, -.3577, .8743), (-.9437, .0820, -.3205), (.0429, -.9302, -.3645)), (.45, .12, 18.41)),
+    'models/mapobjects/monitors/hangingmonitor.ase': ('models/mapobjects/monitors/hangingmonitor.lwo', None, None, 'models/mapobjects/monitors/hangingmonitorscreen'),   # a picture in place of the display
+    'models/mapobjects/lab/cube1/cube1_2.lwo': ('models/mapobjects/lab/cube1/cube1.lwo', None, None),
+}
+def pose(folder, _=1):
+    """writes the models of POSED from the finished ones in folder (a mod with models/ in it)"""
+    import ase, lwo
+    for path, (src, R, t, *shown) in POSED.items():
+        b = open(os.path.join(folder, src), 'rb').read(); s = ase.parts(b.decode()) if src.endswith('.ase') else lwo.parts(b)
+        if R: r = np.linalg.svd(np.array(R)); r = r[0] @ r[2]; s = [(m, P @ r.T+np.array(t), N @ r.T, U, T) for m, P, N, U, T in s]
+        save(path, [(shown[0] if shown and m == GUI else m, *x) for m, *x in s])
 
 def rigged(path, joints, surfs):
     """writes a .md5mesh whose parts move on their own joints"""
@@ -770,7 +809,7 @@ def decls():
     os.makedirs('mod/materials', exist_ok=True); os.makedirs('mod/skins', exist_ok=True); t = ''
     for n, p in PROPS.items():
         for v, s in p['skins'].items():
-            t += 'd3r_models/city/%s%s\n{\n%s\tnoDisplacement\n\tbumpmap\td3r_models/city/%s_n.tga\n\tdiffusemap\td3r_models/city/%s%s_d.tga\n\tpbrMap\td3r_models/city/%s_orm.tga\n%s}\n\n' % (n, v, '\tnoShadows\n\tnoSelfShadow\n' if p.get('noshadow') else '', n, n, v, n, '\t{\n\t\tblend\tadd\n\t\tmap\td3r_models/city/%s_glow.tga\n\t\tcolored\n\t}\n' % n if p.get('glow') else '')
+            t += 'd3r_models/city/%s%s\n{\n%s\tnoDisplacement\n\tbumpmap\td3r_models/city/%s_n.tga\n\tdiffusemap\td3r_models/city/%s%s_d.tga\n\tpbrMap\td3r_models/city/%s_orm.tga\n%s}\n\n' % (n, v, '\tnoShadows\n\tnoSelfShadow\n' if p.get('noshadow') else '', n, n, v, n, '\t{\n\t\tblend\tadd\n\t\tmap\td3r_models/city/%s_glow.tga\n\t\t%s\n\t}\n' % (n, 'rgb\t'+p['pulse'] if p.get('pulse') else 'colored') if p.get('glow') else '')
             if s: game.setdefault(s, []).append(('d3r_models/city/'+n, 'd3r_models/city/'+n+v))
     import webs; t += webs.write()
     # Wire walls of the lift cage: people can't walk through, shots can

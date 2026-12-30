@@ -55,6 +55,29 @@ def read(b):
                 if kind == b'TXUV': (uv if p is None else cut)[v if p is None else (p, v)] = x
     return [(p[0], p[2], p[1]) for p in pts], [(f, tags[ptag.get(n, 0)], [cut.get((n, v), uv.get(v, (0., 0.))) for v in f]) for n, f in enumerate(pols)]
 
+def parts(b):
+    """what write() was given, read back from a file it wrote; the collision surface stays among the parts"""
+    vx = lambda j: (struct.unpack_from('>I', b, j)[0] & 0xffffff, j+4) if b[j] == 255 else (struct.unpack_from('>H', b, j)[0], j+2)
+    i, tags, V, tris, mat = 12, [], {}, [], []
+    while i+8 <= len(b):
+        t, n = b[i:i+4], struct.unpack_from('>I', b, i+4)[0]; j = i+8; e = j+n; i = e+(n & 1)
+        if t == b'TAGS': tags = [x.decode() for x in b[j:e].replace(b'\0\0', b'\0').split(b'\0') if x]
+        elif t == b'PNTS': V['P'] = np.frombuffer(b, '>f4', n//4, j).reshape(-1, 3)[:, [0, 2, 1]].astype('f8')
+        elif t == b'VMAP' and b[j:j+4] in (b'TXUV', b'NORM'):
+            kind, d = b[j:j+4], struct.unpack_from('>H', b, j+4)[0]; j = b.index(b'\0', j+6)+1; j += j & 1; o = np.zeros((len(V['P']), d))
+            while j < e: v, j = vx(j); o[v] = struct.unpack_from('>%df' % d, b, j); j += 4*d
+            V[kind] = o
+        elif t == b'POLS':
+            j += 4
+            while j < e: x, j = vx(j+2); y, j = vx(j); z, j = vx(j); tris.append((x, z, y))
+        elif t == b'PTAG':
+            j += 4
+            while j < e: _, j = vx(j); mat.append(struct.unpack_from('>H', b, j)[0]); j += 2
+    out = []; N = V[b'NORM'][:, [0, 2, 1]]; tris, mat = np.array(tris), np.array(mat)
+    for k, m in enumerate(tags):
+        u, inv = np.unique(tris[mat == k], return_inverse=True); out.append((m, V['P'][u], N[u], V[b'TXUV'][u], inv.reshape(-1, 3)))
+    return out
+
 def colours(b):
     """the vertex colours of a LightWave file as the game sees them: a function of polygon, point and material"""
     def vx(j): return (struct.unpack_from('>I', b, j)[0] & 0xffffff, j+4) if b[j] == 255 else (struct.unpack_from('>H', b, j)[0], j+2)

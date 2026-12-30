@@ -24,3 +24,14 @@ def write(path, surfaces, colours=None):
         for i, t in enumerate(L): o.append('\t\t\t*MESH_FACENORMAL %d\t%.4f\t%.4f\t%.4f\n' % (i, *F[i])+''.join('\t\t\t\t*MESH_VERTEXNORMAL %d\t%s\n' % (v, ns[v]) for v in t))
         o.append('\t\t}\n\t}\n\t*MATERIAL_REF %d\n}\n' % mats.index(m))
     open(path, 'w', newline='\n').write(''.join(o))
+
+def parts(text):
+    """what write() was given, read back from a file it wrote"""
+    import re
+    mats = re.findall(r'\*MATERIAL_NAME "([^"]+)"', text); out = []
+    num = lambda key, g: np.array([x.split()[1:] for x in re.findall(r'\*'+key+r' (\d+\t[^\n]+)', g)], 'f8')
+    for g in text.split('*GEOMOBJECT {')[1:]:
+        P, U, T = num('MESH_VERTEX', g), num('MESH_TVERT', g)[:, :2], num('MESH_TFACE', g).astype(int); N = np.zeros_like(P)
+        for x in re.findall(r'\*MESH_VERTEXNORMAL ([^\n]+)', g): v = x.split(); N[int(v[0])] = [float(c) for c in v[1:]]
+        out.append((mats[int(re.search(r'\*MATERIAL_REF (\d+)', g)[1])], P, N, U, T))
+    return out
