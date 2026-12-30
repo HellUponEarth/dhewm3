@@ -164,10 +164,13 @@ def cull_hidden(o, rays=160, far=14.0, seed=1, mirrored=True):
         if not ok: dead.append(f)
     c = len(dead); bmesh.ops.delete(bm, geom=dead, context='FACES'); bm.to_mesh(o.data); bm.free(); return c
 
-def finish_normals(o):
-    """smooth shading with area weighted normals, so big faces stay flat and bevels round the corners"""
+def finish_normals(o, sharp=None):
+    """smooth shading with area weighted normals, so big faces stay flat and bevels round the corners. Edges steeper than
+    sharp degrees stay hard: without it the wall of a hole that has no bevel can hand its normal to a thin triangle in
+    front, which then turns black."""
     for p in o.data.polygons: p.use_smooth = True
-    m = o.modifiers.new('w', 'WEIGHTED_NORMAL'); m.weight = 100; m.keep_sharp = False; return apply(o)
+    if sharp: o.data.set_sharp_from_angle(angle=math.radians(sharp))
+    m = o.modifiers.new('w', 'WEIGHTED_NORMAL'); m.weight = 100; m.keep_sharp = bool(sharp); return apply(o)
 
 def even_scale(me, ids):
     """the same texture size per unit of surface on every island. Blender's own average_islands_scale lets one sliver without
