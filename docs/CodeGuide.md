@@ -56,6 +56,7 @@ weapon does is text you can edit without building anything.
 | Monsters | `game/ai/AI.cpp`; finding a way: `game/ai/AI_pathing.cpp`; what scripts can call: `game/ai/AI_events.cpp` |
 | Loading what the scripts of a level spawn | `game_shared/PrecacheSpawns.cpp` |
 | How often monsters think | `game_shared/ecs/AISystems.cpp` |
+| Mouths and expressions of talking characters | the poses: `game_shared/FaceAnim.cpp`; what is heard in a voice: `sound/snd_speech.cpp`. See [TalkingFaces.md](TalkingFaces.md) |
 | Damage by body part, pain, ragdolls | `game/Actor.cpp`, `game/AFEntity.cpp` |
 | Doors, lifts, trains | `game/Mover.cpp` |
 | Pickups | `game/Item.cpp` |

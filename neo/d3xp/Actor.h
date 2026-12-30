@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "AFEntity.h"
 #include "IK.h"
 #include "PlayerView.h"
+#include "FaceAnim.h"	// Code Modification - Talking Faces
 
 /*
 ===============================================================================
@@ -272,6 +273,8 @@ protected:
 	int						painTime;
 
 	idList<idAttachInfo>	attachments;
+
+	idFaceAnim				face;		// Code Modification - Talking Faces
 
 #ifdef _D3XP
 	int						damageCap;

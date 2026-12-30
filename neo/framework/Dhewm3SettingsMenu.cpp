@@ -1824,6 +1824,9 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "g_muzzleFlashBrightness", "Muzzle Flash Brightness (1 = original game)", OT_FLOAT, 0.0f, 4.0f ),
 	// End of Code Modification - Muzzle Flash Light
 	CVarOption( "g_livingMonsters", "Monsters Breathe, Lean and Flinch", OT_BOOL ),
+	// Code Modification - Talking Faces
+	CVarOption( "g_talkingFaces", "Faces Follow the Voices (0 = original faces)", OT_FLOAT, 0.0f, 1.5f ),
+	// End of Code Modification - Talking Faces
 	CVarOption( "g_ownShadow", "Own Shadow", OT_BOOL ),
 	CVarOption( "r_vkCinematicDOF", "Camera Focus in Cutscenes", OT_BOOL ),
 	// End of Code Modification - Scarier Visuals
