@@ -1,3 +1,13 @@
 stage
 3200 1408 -288
 872 -616 -300
+press main_control_gui TriggerButton4 4 1.5 until crane_position x 2272
+press main_control_gui TriggerButton3 4 1.5 until crane_position y 88
+press main_control_gui TriggerButton6 4 1.5
+press main_control_gui TriggerButton8 0.1 7
+press main_control_gui TextButton 0.1 28
+press main_control_gui TriggerButton1 4 1.5 until crane_position x 2144
+press main_control_gui TriggerButton2 4 1.5 until crane_position y -16
+press main_control_gui TriggerButton6 4 1.5
+press main_control_gui TriggerButton8 0.1 7
+press main_control_gui TextButton 0.1 28

@@ -88,6 +88,17 @@ typedef struct botStage_s {
 	std::vector<idVec3>				points;
 } botStage_t;
 
+// a button that has to be pressed at the right moment, or instead of another one
+typedef struct {
+	std::string						ent;
+	std::string						button;
+	float							hold;			// seconds
+	float							wait;			// seconds until the next one
+	std::string						mover;			// held down until this entity is at the place, "" = just the time
+	int								axis;
+	float							at;
+} botPress_t;
+
 class idPlayBotLocal {
 public:
 	void							Think( idPlayer *player );
@@ -135,6 +146,13 @@ private:
 
 	// the route
 	std::vector<botStage_t>			stages;
+	std::vector<botPress_t>			presses;		// in the order they are needed, gone once done
+	const botPress_t *				NextPress( idEntity *ent ) const;
+	float							MoverDist( const botPress_t &press ) const;
+	botPress_t						pressing;		// the one that is being done
+	float							moverSide;		// where the mover came from
+	float							holdTime;
+	float							waitTime;
 	int								stage;
 	int								point;
 	bool							routeDone;
@@ -320,7 +338,7 @@ void idPlayBotLocal::Reset( void ) {
 	view = player->viewAngles;
 	LoadRoute();
 	SetState( BOTSTATE_CHOOSE );
-	Log( "start", "\"map\":\"%s\",\"places\":%d", gameLocal.GetMapName(), (int)stages.size() );
+	Log( "start", "\"map\":\"%s\",\"places\":%d,\"presses\":%d", gameLocal.GetMapName(), (int)stages.size(), (int)presses.size() );
 }
 
 /*
@@ -329,10 +347,14 @@ idPlayBotLocal::LoadRoute
 
 	playbot/<level>.route holds places on the way to the exit, the bot goes for them before it tries anything else.
 	Lines "stage" or "stage <entity>", each followed by lines "x y z". Without the file the bot looks around by itself.
+	"press <entity> <button> <hold> <wait>" is for puzzles: these buttons of a screen in this order, seconds held down
+	and until the next one. All other buttons of that screen are left alone. With "until <mover> <x|y|z> <value>" at the
+	end the button is held, and pressed again if need be, until something it moves, such as a crane, has got there.
 ================
 */
 void idPlayBotLocal::LoadRoute( void ) {
 	stages.clear();
+	presses.clear();
 	stage = 0;
 	point = 0;
 	routeDone = true;
@@ -352,6 +374,24 @@ void idPlayBotLocal::LoadRoute( void ) {
 				next.on = token;
 			}
 			stages.push_back( next );
+		} else if ( token.Icmp( "press" ) == 0 ) {
+			botPress_t next;
+			src.ReadToken( &token );
+			next.ent = token.c_str();
+			src.ReadToken( &token );
+			next.button = token.c_str();
+			next.hold = src.ParseFloat();
+			next.wait = src.ParseFloat();
+			next.axis = 0;
+			next.at = 0.0f;
+			if ( src.CheckTokenString( "until" ) ) {
+				src.ReadToken( &token );
+				next.mover = token.c_str();
+				src.ReadToken( &token );
+				next.axis = idMath::ClampInt( 0, 2, token[ 0 ] - 'x' );
+				next.at = src.ParseFloat();
+			}
+			presses.push_back( next );
 		} else if ( !stages.empty() ) {
 			idVec3 origin;
 			src.UnreadToken( &token );
@@ -362,6 +402,34 @@ void idPlayBotLocal::LoadRoute( void ) {
 		}
 	}
 	routeDone = stages.empty();
+}
+
+/*
+================
+idPlayBotLocal::NextPress
+
+	The button of this screen that the route asks for next, or NULL
+================
+*/
+const botPress_t *idPlayBotLocal::NextPress( idEntity *ent ) const {
+	for ( size_t i = 0; i < presses.size(); i++ ) {
+		if ( presses[ i ].ent == ent->GetName() ) {
+			return &presses[ i ];
+		}
+	}
+	return NULL;
+}
+
+/*
+================
+idPlayBotLocal::MoverDist
+
+	How far the thing that this button moves still has to go, the sign says in which direction
+================
+*/
+float idPlayBotLocal::MoverDist( const botPress_t &press ) const {
+	idEntity *mover = gameLocal.FindEntity( press.mover.c_str() );
+	return mover ? press.at - mover->GetPhysics()->GetOrigin()[ press.axis ] : 0.0f;
 }
 
 /*
@@ -1359,7 +1427,19 @@ void idPlayBotLocal::UseScreen( void ) {
 		int				bestCount = 0;
 
 		numNew = 0;
+		const botPress_t *next = NextPress( ent );
+		holdTime = 0.1f;
+		waitTime = 1.5f;
 		for ( int i = 0; i < numButtons; i++ ) {
+			if ( next ) {
+				if ( idStr::Icmp( next->button.c_str(), buttons[ i ].name ) == 0 ) {
+					best = i;
+					holdTime = next->hold;
+					waitTime = next->wait;
+					break;
+				}
+				continue;
+			}
 			int value = Digit( buttons[ i ] );
 			if ( value != -1 ) {
 				if ( hasCode && value == code[ 0 ] - '0' ) {
@@ -1376,10 +1456,10 @@ void idPlayBotLocal::UseScreen( void ) {
 				bestCount = count;
 			}
 		}
-		if ( best == -1 && numPresses == 0 && gameLocal.time - focusTime < SEC2MS( 3.0f ) ) {
+		if ( best == -1 && ( numPresses == 0 || next ) && gameLocal.time - focusTime < SEC2MS( 3.0f ) ) {
 			return;		// many screens start with a short animation
 		}
-		if ( best == -1 || numPresses >= 14 || !ScreenPoint( ent, goal.screen, buttons[ best ].x, buttons[ best ].y, aim, normal ) ) {
+		if ( best == -1 || ( numPresses >= 14 && !next ) || !ScreenPoint( ent, goal.screen, buttons[ best ].x, buttons[ best ].y, aim, normal ) ) {
 			Done( true );
 			return;
 		}
@@ -1390,6 +1470,12 @@ void idPlayBotLocal::UseScreen( void ) {
 			known.pressed[ button ]++;
 			numNew -= bestCount == 0;
 		}
+		if ( next ) {
+			numNew = 0;
+			pressing = *next;
+			moverSide = MoverDist( pressing );
+			presses.erase( presses.begin() + ( next - &presses[ 0 ] ) );
+		}
 		pressTime = gameLocal.time;
 		doorState = grid.DoorState();
 		if ( g_playBotDebug.GetBool() ) {
@@ -1399,8 +1485,28 @@ void idPlayBotLocal::UseScreen( void ) {
 
 	LookAt( aim );
 	int time = gameLocal.time - pressTime;
-	if ( time > 150 && time <= 250 ) {
+	if ( time > 150 && time <= 150 + SEC2MS( holdTime ) ) {
 		cmd.buttons |= BUTTON_ATTACK;
+	}
+	if ( NextPress( ent ) || waitTime > 1.5f ) {
+		if ( !pressing.mover.empty() ) {
+			float dist = MoverDist( pressing );
+			if ( time > 150 && dist * moverSide <= 0.0f ) {
+				cmd.buttons &= ~BUTTON_ATTACK;		// there
+			} else if ( time > 150 + SEC2MS( holdTime + waitTime ) && idMath::Fabs( dist ) > 2.0f ) {
+				presses.insert( presses.begin(), pressing );		// slipped off the button
+			}
+		}
+		// a puzzle, the next button whatever this one did
+		if ( time > 150 + SEC2MS( holdTime + waitTime ) ) {
+			numPresses++;
+			pressTime = 0;
+			focusTime = gameLocal.time - SEC2MS( 0.4f );
+			if ( !NextPress( ent ) ) {
+				Done( true );
+			}
+		}
+		return;
 	}
 	// a digit works at once, anything else gets time to show an effect
 	bool isDigit = digit > 0 && digit < 3;

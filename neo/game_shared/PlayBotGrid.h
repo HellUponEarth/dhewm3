@@ -105,7 +105,7 @@ public:
 private:
 	static const int		CELL = 16;
 	static const int		STEP = 18;				// pm_stepsize and a bit
-	static const int		JUMP = 46;				// pm_jumpheight less a bit
+	static const int		JUMP = 48;				// pm_jumpheight
 	static const int		NEARBY = 800;
 
 	typedef enum {
