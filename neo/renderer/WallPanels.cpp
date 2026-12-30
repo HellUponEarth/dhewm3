@@ -80,6 +80,7 @@ std::unordered_map<std::string, idRenderModel *> panelModels;	// this level's sc
 
 const float PANEL_COVERED = 0.995f;		// the level compiler snaps corners a little
 const float PANEL_LEAST = 0.01f;		// slivers of a picture stay flat
+const float PANEL_BENT_PART = 0.4f;		// straight pieces of a bent picture up to this part of a copy stay flat
 const int PANEL_MAX_COPIES = 64;		// pictures along one triangle, against absurd texture coordinates
 
 typedef std::vector<idDrawVert> panelPoly_t;
@@ -155,6 +156,92 @@ bool TrianglePlacement( const srfTriangles_t *tri, int index, panelFace_t &face 
 	face.origin = a.xyz - face.s * a.st.x - face.t * a.st.y;
 	const float s = face.s.Length(), t = face.t.Length();
 	return s > 1.0f && t > 1.0f && idMath::Fabs( face.s * face.t ) < 0.02f * s * t;
+}
+
+int FindRoot( std::vector<int> &parent, int i ) {
+	while ( parent[i] != i ) {
+		i = parent[i] = parent[parent[i]];
+	}
+	return i;
+}
+
+// Some door frames bend one picture around an arch, whose curve no panel fits. A panel on the straight pieces would break off
+// where the curve begins, so small pieces that run on into a curved or skewed one stay flat with it. Larger walls keep their
+// panels.
+void FindBentPictures( const srfTriangles_t *tri, std::vector<bool> &bent ) {
+	const int numTris = tri->numIndexes / 3;
+	std::vector<panelFace_t> placement( numTris );
+	std::vector<bool> placed( numTris );
+	bool any = false;
+	bent.assign( numTris, false );
+	for ( int i = 0; i < numTris; i++ ) {
+		placed[i] = TrianglePlacement( tri, 3 * i, placement[i] );
+		any = any || !placed[i];
+	}
+	if ( !any ) {
+		return;
+	}
+
+	// corners in the same place have different numbers if anything else about them differs
+	std::map<std::array<int, 3>, int> places;
+	std::map<std::pair<int, int>, std::vector<int>> edges;
+	for ( int i = 0; i < numTris; i++ ) {
+		int corner[3];
+		for ( int j = 0; j < 3; j++ ) {
+			const idVec3 &p = tri->verts[tri->indexes[3 * i + j]].xyz;
+			const std::array<int, 3> place = { { (int)idMath::Rint( p.x * 8.0f ), (int)idMath::Rint( p.y * 8.0f ), (int)idMath::Rint( p.z * 8.0f ) } };
+			corner[j] = places.insert( std::make_pair( place, (int)places.size() ) ).first->second;
+		}
+		for ( int j = 0; j < 3; j++ ) {
+			const int a = corner[j], b = corner[( j + 1 ) % 3];
+			edges[std::make_pair( Min( a, b ), Max( a, b ) )].push_back( i );
+		}
+	}
+
+	// join the triangles that continue the same picture, and note which of these pieces run on into one without a placement
+	std::vector<idVec3> normals( numTris );
+	std::vector<bool> touched( numTris, false );
+	std::vector<int> parent( numTris );
+	for ( int i = 0; i < numTris; i++ ) {
+		const idVec3 &a = tri->verts[tri->indexes[3 * i]].xyz;
+		normals[i] = ( tri->verts[tri->indexes[3 * i + 2]].xyz - a ).Cross( tri->verts[tri->indexes[3 * i + 1]].xyz - a );
+		if ( normals[i].Normalize() < 1e-3f ) {
+			normals[i].Zero();
+		}
+		parent[i] = i;
+	}
+	for ( std::map<std::pair<int, int>, std::vector<int>>::const_iterator it = edges.begin(); it != edges.end(); ++it ) {
+		for ( size_t j = 0; j < it->second.size(); j++ ) {
+			const int a = it->second[j];
+			if ( !placed[a] ) {
+				continue;
+			}
+			const panelFace_t &f = placement[a];
+			for ( size_t k = 0; k < it->second.size(); k++ ) {
+				const int b = it->second[k];
+				if ( !placed[b] ) {
+					touched[a] = touched[a] || normals[b] * f.normal > 0.93f;
+				} else if ( k > j && f.normal * placement[b].normal > 0.999f
+					&& ( f.s - placement[b].s ).LengthSqr() < Square( 0.01f * f.s.Length() ) && ( f.t - placement[b].t ).LengthSqr() < Square( 0.01f * f.t.Length() ) ) {
+					parent[FindRoot( parent, a )] = FindRoot( parent, b );
+				}
+			}
+		}
+	}
+	std::vector<float> area( numTris, 0.0f );
+	std::vector<bool> touches( numTris, false );
+	for ( int i = 0; i < numTris; i++ ) {
+		if ( placed[i] ) {
+			const idVec3 &a = tri->verts[tri->indexes[3 * i]].xyz;
+			const int root = FindRoot( parent, i );
+			area[root] += 0.5f * ( tri->verts[tri->indexes[3 * i + 1]].xyz - a ).Cross( tri->verts[tri->indexes[3 * i + 2]].xyz - a ).Length();
+			touches[root] = touches[root] || touched[i];
+		}
+	}
+	for ( int i = 0; i < numTris; i++ ) {
+		const int root = FindRoot( parent, i );
+		bent[i] = placed[i] && touches[root] && area[root] <= PANEL_BENT_PART * placement[i].s.Length() * placement[i].t.Length();
+	}
 }
 
 // One convex piece of wall inside a copy of the picture, in the panel's own y and z, counter-clockwise seen from the room.
@@ -633,13 +720,6 @@ struct stepTop_t {
 	bool						valid;
 };
 
-int FindRoot( std::vector<int> &parent, int i ) {
-	while ( parent[i] != i ) {
-		i = parent[i] = parent[parent[i]];
-	}
-	return i;
-}
-
 // fits a rectangle around the triangles, one of its sides runs along one of their edges
 void MeasureStep( const srfTriangles_t *tri, stepTop_t &top ) {
 	float best = idMath::INFINITY, area = 0.0f;
@@ -884,9 +964,11 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 	// gather the triangles that lie in one plane and continue the same picture
 	std::vector<panelFace_t> faces;
 	std::vector<int> triFace( tri->numIndexes / 3, -1 );
+	std::vector<bool> bent;
+	FindBentPictures( tri, bent );
 	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
 		panelFace_t face;
-		if ( !TrianglePlacement( tri, i, face ) || ( def.ceiling && face.normal.z > -0.7f ) ) {
+		if ( bent[i / 3] || !TrianglePlacement( tri, i, face ) || ( def.ceiling && face.normal.z > -0.7f ) ) {
 			continue;
 		}
 		int k;
