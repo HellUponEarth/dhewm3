@@ -386,6 +386,13 @@ def ovals(P):   # 0 to 1, the dimples of cavfloorflat1, small because so many
     y, d = P[:, 1], 64-P[:, 2]; k = np.floor(d/3.6); a = (y/4.2+.5*(k % 2)) % 1-.5; b = d/3.6 % 1-.5; m = np.abs(y-64)
     return ss(.38, .27, np.hypot(a, b*1.15))*(m > 5)*(m < 57)*(np.abs(d-32) < 25)*(P[:, 0] > -.1)
 def z_hingeplate(v, P, c): return rusted(P, c, 128, 64, (96, 58, 44) if not v else (104, 72, 38), -.75)*(1-.55*ovals(P)[:, None])
+def z_liftpad(v, P, c):   # the outer field a little paler than the sunk one
+    o = rusted(P, c, 128, 128, (58, 52, 45), -1.2); o[P[:, 0] < -.4] *= .72; return o
+def z_fiveboards(v, P, c):
+    d = (128-P[:, 2])*7.5; o = full(c, P); o[d < 179] = lin(108, 112, 110); y = (d > 366) & (d < 554); k = (d > 554) & (d < 742); o[y] = lin(196, 140, 30); o[y] *= (1-.14*stripes(P, 24, -1.0))[y]
+    o[k] = (lin(38, 41, 47)+(lin(68, 71, 77)-lin(38, 41, 47))*stripes(P, 24, -1.0))[k]; o[d > 742] = lin(54, 56, 44); o[k & (P[:, 0] > .12)] = lin(150, 152, 154); return o
+def z_chutewall(v, P, c): return rusted(P, c, 64, 256, (98, 72, 54), -.65)
+def z_crosscover(v, P, c): return np.asarray(c)*(1-.16*flakes(P, 128, 128, -.3))
 def z_studlid(v, P, c): return rusted(P, c, 32, 64, (70, 44, 32), -.35)
 def z_treadplate2(v, P, c): o = rusted(P, c, 64, 64, (58, 54, 44), -.7); b = P[:, 0] > .05; o[b] = np.clip(np.asarray(c)*1.35, 0, .5); return o
 def z_haz(v, P, c):   # Marine Command's long wall in yellow or blue: a coloured top with or without stripes, a pale plate, two dark bands
@@ -728,6 +735,17 @@ PANELS = {
     'holeplate': dict(make=('base26', 'holeplate'), floor=True, zones=z_holeplate, relief=lambda P: -.12*holes(P), bare=.12, stain=.18, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'ghofloor1c'], (144, 144, 146), (120, 120, 122))}, rusty=.3),
     'trayplate': dict(make=('base26', 'trayplate'), floor=True, bare=.3, stain=.4, size=(64, 32), res=1024, cuts=[(1, 32)], looks={'': ([BF+'reactorwalk1a'], (42, 42, 38), (62, 62, 57))}, rusty=.8),
     'hingeplate': dict(make=('base26', 'hingeplate'), floor=True, zones=z_hingeplate, relief=lambda P: -.2*ovals(P), bare=.2, size=(128, 64), res=1024, cuts=grid(128, 64, 64), looks={'': (['textures/caves/cavfloorflat1'], (66, 60, 57), (112, 60, 42)), '_y': (['textures/caves/cavfloorflat1yel'], (150, 112, 44), (104, 62, 48))}, rusty=1.3),
+    # small walls, a lift floor and trims
+    'liftpad': dict(make=('base27', 'liftpad'), zones=z_liftpad, floor=True, bare=.3, stain=.3, accent=(150, 150, 146), size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BW+'lflift'], (64, 65, 63), (102, 104, 100))}, rusty=.35),
+    'fiveboards': dict(make=('base27', 'fiveboards'), bend=True, zones=z_fiveboards, bare=.12, stain=.3, accent=(196, 92, 40), size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BW+'sopanel1a'], (106, 111, 108), (62, 70, 68))}, rusty=.7),
+    'partition': dict(make=('base27', 'partition'), bare=.08, stain=.14, impacts=.4, size=(64, 128), res=1024, cuts=grid(64, 128, 64), looks={'': ([BW+'offcubicleframe1'], (124, 124, 126), (118, 118, 120))}, rusty=.1),
+    'chutewall': dict(make=('base27', 'chutewall'), zones=z_chutewall, bare=.15, stain=.35, accent=(112, 96, 74), size=(64, 256), cuts=[(1, 32)]+[(2, k) for k in range(32, 256, 32)], looks={'': (['textures/outside/outfactory12'], (122, 104, 86), (122, 84, 64))}, rusty=1.4),
+    'footpost': dict(make=('base27', 'footpost'), bare=.2, stain=.35, accent=(168, 104, 40), size=(16, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={'': ([BW+'a_sopanel2a_d01b'], (64, 61, 57), (72, 66, 60)), 'g': ([BW+'sopanel2a'], (80, 90, 86), (84, 92, 90))}, rusty=.9),
+    'grooveseam': dict(make=('base27', 'grooveseam'), bare=.15, stain=.18, size=(16, 128), res=1024, cuts=[(2, 32), (2, 64), (2, 96)], looks={'': (['textures/base_door/stedoorframe2_trim'], (122, 122, 124), (122, 122, 124))}, rusty=.3),
+    'enamelplate': dict(make=('base27', 'enamelplate'), bare=0, stain=.14, size=(64, 32), res=1024, cuts=[(1, 32)], looks={'': (['textures/object/a_conpanel7'], (122, 176, 158), (96, 116, 108)), 'blk': (['textures/object/a_conpanel7blk'], (54, 53, 53), (58, 57, 57))}, rusty=.3),
+    # curved in most places, so they need the engine that bends panels
+    'crosscover': dict(make=('base27', 'crosscover'), bend=True, zones=z_crosscover, bare=.05, stain=.16, size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([EN+'encyl7'], (212, 215, 206), (196, 198, 190))}, rusty=.5),
+    'ribbedsteel': dict(make=('base8', 'stewall6'), relief=lambda P: .07*np.sin(P[:, 1]*2*np.pi/1.6), bend=True, bare=.12, stain=.2, size=(64, 128), res=1024, cuts=grid(64, 128, 64), looks={'': ([BW+'stewall6grn'], (134, 148, 140), (120, 126, 120)), 'y': ([BW+'stewall6yel'], (166, 156, 114), (130, 126, 112))}, rusty=.4),
     'floorgrate': dict(make=('base23', 'floorgrate'), zones=z_floorgrate, bare=.35, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sflgrate2'], (78, 74, 69), (88, 80, 72)), 'a': ([BF+'sflgrate2a'], (92, 94, 96), (92, 94, 96)), 'cav': ([BF+'sflgrate1cav'], (92, 74, 62), (88, 74, 62)), 'r': ([BF+'a_sflgrate2_01_fin'], (80, 66, 60), (80, 62, 54))}, rusty=1.5),
     'floorslots': dict(make=('base23', 'floorslots'), zones=z_floorslots, bare=.4, size=(64, 64), res=1024, cuts=[(1, 32), (2, 32)], looks={'': ([BF+'sfloor'], (74, 74, 72), (92, 93, 92))}, rusty=1),
     'deckplates': dict(make=('base23', 'deckplates'), zones=z_deck, bare=.25, stain=.25, accent=(40, 40, 42), size=(128, 128), cuts=grid(128, 128, 64), looks={'': ([BF+'sofloor1'], (84, 88, 94), (84, 88, 92))}, rusty=.4),
