@@ -466,6 +466,9 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 		if ( !shader || !shader->IsDrawn() || shader->HasGui() || shader->Coverage() == MC_TRANSLUCENT ) {
 			continue;
 		}
+		if ( R_MeshMayWait( tri ) ) {
+			continue;	// in one of the next frames
+		}
 		if ( !tri->ambientCache && !R_CreateAmbientCache( tri, shader->ReceivesLighting() ) ) {
 			continue;
 		}

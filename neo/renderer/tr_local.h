@@ -551,6 +551,7 @@ typedef struct viewDef_s {
 	struct viewLight_s	*reflectionLights;
 	bool				giSurroundings;		// Code Modification - Lumen GI: the lists hold the surroundings for the bounce light too
 	struct decalVolumesView_s *	decalVolumes;	// Code Modification - Decal Volumes: NULL = none
+	const struct drawSurf_s	*aheadSurfs;	// Code Modification - Meshes Ahead: not drawn, only copied; chained by nextOnLight
 	// End of Code Modification - Glass Reflections
 
 } viewDef_t;
@@ -1215,6 +1216,7 @@ void R_LinkLightSurf( const drawSurf_t **link, const srfTriangles_t *tri, const 
 				   const idMaterial *shader, const idScreenRect &scissor );
 
 bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting );
+bool R_MeshMayWait( const srfTriangles_t *tri );	// Code Modification - Meshes Ahead
 
 /*
 ============================================================

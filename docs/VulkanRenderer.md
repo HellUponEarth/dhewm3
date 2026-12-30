@@ -1115,6 +1115,8 @@ Animated MD5 models are posed by a compute shader (`r_vkGpuSkinning 1`, the defa
 | `r_vkLightVolumes` | 1 | A 16x16 pixel light tile leaves out lights whose volume none of its pixels is in. Same picture. Not archived. |
 | `r_vkLightAreas` | 1 | No shadow rays between surfaces of the level and lamps whose light can't get there through the doorways. Doors count as open. Not archived. |
 | `r_vkPackedVertexes` | 1 | Vertexes of walls, props and monsters take 36 instead of 60 bytes on the graphics card. Needs `vid_restart`. |
+| `r_vkMeshCopyKB` | 2048 | The meshes of the next rooms are copied to the graphics card before the player gets there, this many KB per frame, and so are new meshes that only the bounce light and mirror images see. What is on screen or throws a shadow into it is never held back. Costs a few milliseconds of the render thread while there is something to copy. 0 = everything in the frame that first needs it. |
+| `r_vkMeshAheadRooms` | 3 | How many doorways ahead, closed doors included. 0 = none. `r_vkShowMeshCopies 1` prints what is copied. |
 | `r_vkKeepScene` | 1 | Of the instance, surface and geometry tables only the 4 KB blocks that changed since the last view are sent. Materials and static shadow casters are worked out once per view. Same picture. |
 | `r_useConstantMaterials` | 1 | Materials without time, sound or entity values are evaluated once when they are loaded. The setting is Doom 3's own, but never had an effect: the parser didn't set its flag. Not archived. |
 | `r_vkSubviewScissor` | 1 | A mirror's view is drawn and lit only where the mirror shows it, not at the size of the screen. |

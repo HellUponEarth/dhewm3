@@ -25,6 +25,7 @@
 #include "UsercmdGen.h" // key bindings
 #include "DeclEntityDef.h"
 #include "Session_local.h" // sessLocal.GetActiveMenu()
+#include "async/AsyncNetwork.h"	// Code Modification - Precache Spawns
 #include "OriginalDoom3.h" // Code Modification - Original Doom 3
 
 #include "sys/sys_imgui.h"
@@ -1163,7 +1164,12 @@ static void InitBindingEntries()
 	// hardcorps uses: idCVar pm_character("pm_character", "0", CVAR_GAME | CVAR_BOOL, "Change Player character. 1 = Scarlet. 0 = Doom Marine");
 	// but I guess (hope) they use the same weapons..
 	const idDict* playerDict = GetEntityDefDict( "player_doommarine" );
-	const idDict* playerDictMP = GetEntityDefDict( "player_doommarine_mp" );
+	// Code Modification - Precache Spawns: while a level runs, asking for an entityDef loads its model, animations and sounds.
+	// The multiplayer marine is in no singleplayer level, so opening this page stopped the game for a third of a second.
+	// Only the name of RoE's chainsaw, which is multiplayer only, is missing then
+	const bool singlePlayerLevel = session->GetCurrentMapName()[0] != '\0' && !idAsyncNetwork::IsActive();
+	const idDict* playerDictMP = singlePlayerLevel ? nullptr : GetEntityDefDict( "player_doommarine_mp" );
+	// End of Code Modification - Precache Spawns
 	bool impulse27used = false;
 	for ( int i = 0; i <= 13; ++i ) {
 		int weapNum = i;

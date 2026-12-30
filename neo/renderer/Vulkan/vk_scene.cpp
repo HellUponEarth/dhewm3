@@ -71,6 +71,8 @@ const int VK_EVICT_UNSEEN_FRAMES = 60;
 // 0 = register every static block, as before.
 idCVar r_vkStreamAnimated( "r_vkStreamAnimated", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"stream the geometry of animated models that changed in the last two frames instead of copying it into the static pools" );
+idCVar r_vkShowMeshCopies( "r_vkShowMeshCopies", "0", CVAR_RENDERER | CVAR_BOOL,
+	"print how many new meshes were copied to the graphics card, and how long the frame's list of meshes and its acceleration structures took" );
 idCVar r_vkShowScene( "r_vkShowScene", "0", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: print GPU scene statistics every frame (visible count lags a few frames)" );
 
@@ -252,6 +254,9 @@ static struct {
 	int									numJoinedDecals;
 	int									numTransmittingDecals;
 	std::vector<vkGpuGeometry_t>		geometries;
+	std::vector<int>					aheadGeometry;			// opaque meshes that nobody sees yet, their acceleration structures are made too
+	int									newMeshes;				// r_vkShowMeshCopies: since the last view
+	uint64_t							newMeshBytes;
 	std::vector<idDrawVert>				dynamicVertices;
 	std::vector<vkPosedGeometry_t>		posedGeometry;
 	uint32_t							numPosedVertices;		// after the dynamicVertices in the buffer
@@ -374,6 +379,21 @@ static uint64_t VK_PoolBytes( void ) {
 
 /*
 ====================
+VK_PoolLimit
+====================
+*/
+static uint64_t VK_PoolLimit( void ) {
+	const uint64_t MB = 1024 * 1024;
+	if ( r_vkSceneMaxMB.GetInteger() > 0 ) {
+		return (uint64_t)r_vkSceneMaxMB.GetInteger() * MB;
+	}
+	int used, budget, card;
+	R_Stats_VideoMemory( &used, &budget, &card );
+	return (uint64_t)card * MB / 4;
+}
+
+/*
+====================
 VK_GrowPool
 
 	A larger buffer with the same contents. The copy goes into the frame list, after the writes that filled the old buffer and
@@ -383,12 +403,7 @@ VK_GrowPool
 static bool VK_GrowPool( nvrhi::BufferHandle &buffer, idVkRangeAllocator &alloc, uint32_t count ) {
 	const uint64_t MB = 1024 * 1024;
 	const nvrhi::BufferDesc old = buffer->getDesc();
-	uint64_t limit = (uint64_t)r_vkSceneMaxMB.GetInteger() * MB;
-	if ( limit == 0 ) {
-		int used, budget, card;
-		R_Stats_VideoMemory( &used, &budget, &card );
-		limit = (uint64_t)card * MB / 4;
-	}
+	const uint64_t limit = VK_PoolLimit();
 	const uint64_t bytes = VK_PoolBytes();
 	if ( bytes >= limit ) {
 		return false;
@@ -1607,6 +1622,101 @@ static void VK_PlaceFluidGeometry( void ) {
 
 /*
 ====================
+VK_StaticSlot
+
+	The surface's slot in the static pools. A new mesh is copied there now; -1 when they are full.
+====================
+*/
+static int VK_StaticSlot( const drawSurf_t *surf, const void *verts ) {
+	const srfTriangles_t *tri = surf->geo;
+	const void *indexes = tri->indexes;
+	vertCache_t *block = tri->ambientCache;
+	int slot = VK_SlotOfBlock( block->vkSceneGeometry );
+	if ( slot >= 0 ) {
+		return slot;
+	}
+	R_MD5_PoseOnCpu( tri );
+	// a dynamic model that came to rest, such as a severed limb, keeps the
+	// plain clusters it had while it moved. Working out meshlets took 46 ms inside the frame for a monster of
+	// 86,000 triangles, again for each piece torn off it. The picture is the same either way.
+	const bool dynamicModel = surf->space && surf->space->hModel && surf->space->hModel->IsDynamicModel() != DM_STATIC;
+	// Stains of blood get no meshlets either: they are made in the middle of a fight, and lie flat on what is drawn anyway.
+	const bool meshlets = !dynamicModel && !( surf->dsFlags & DSF_PROJECTED_DECAL ) && !tri->cutGeometry;	// a wall with holes is new after every shot
+	// what fits into one meshlet is quicker made than copied for the thread
+	const bool onThread = meshlets && tri->numIndexes / 3 > VK_MESHLET_MAX_TRIS;
+	slot = VK_RegisterStatic( block, tri, verts, indexes, meshlets && !onThread );
+	// drawn as it is until a thread has made its meshlets, then the coarser versions of them
+	if ( slot >= 0 && onThread ) {
+		if ( ++vks.nextLodTicket == 0 ) {
+			vks.nextLodTicket = 1;
+		}
+		vks.slots[slot].lodTicket = vks.nextLodTicket;
+		vks.slots[slot].clusterLod = !VK_IsGBufferDecal( surf ) && VK_ClusterLod_Wanted( surf, tri->numIndexes );
+		VK_ClusterLod_Request( slot, vks.nextLodTicket, (const idDrawVert *)verts, tri->numVerts, (const uint32_t *)indexes, tri->numIndexes,
+			vks.slots[slot].clusterLod );
+	}
+	if ( slot >= 0 ) {
+		vks.newMeshes++;
+		vks.newMeshBytes += (uint64_t)tri->numVerts * VK_SceneVertexBytes() + (uint64_t)tri->numIndexes * sizeof( uint32_t );
+	}
+	return slot;
+}
+
+/*
+====================
+VK_AheadRoom
+
+	A mesh that nobody sees yet must not push another one out, nor make the pools grow to the end
+====================
+*/
+static bool VK_AheadRoom( const srfTriangles_t *tri ) {
+	if ( vks.vertexAlloc.HasRoom( tri->numVerts ) && vks.indexAlloc.HasRoom( tri->numIndexes ) ) {
+		return true;
+	}
+	return VK_PoolBytes() < VK_PoolLimit() / 2;
+}
+
+/*
+====================
+VK_Scene_MeshesAhead
+
+	Meshes of the rooms around the player, see MeshesAhead.cpp. The list is short, the front end counts the bytes.
+====================
+*/
+static void VK_Scene_MeshesAhead( const viewDef_t *view ) {
+	vks.aheadGeometry.clear();
+	for ( const drawSurf_t *surf = view->aheadSurfs; surf; surf = surf->nextOnLight ) {
+		const srfTriangles_t *tri = surf->geo;
+		const vertCache_t *block = tri->ambientCache;
+		if ( !block || block->tag == TAG_TEMP || block->user == NULL || !tri->indexes || VK_SlotOfBlock( block->vkSceneGeometry ) >= 0 ) {
+			continue;
+		}
+		if ( !VK_AheadRoom( tri ) ) {
+			break;
+		}
+		const int slot = VK_StaticSlot( surf, vertexCache.Position( tri->ambientCache ) );
+		if ( slot < 0 ) {
+			break;
+		}
+		vks.slots[slot].usedSerial = vkr.frameSerial;
+		// what rays can hit needs its acceleration structure as well. A perforated surface may get a micromap first.
+		if ( surf->material->Coverage() == MC_OPAQUE && !VK_IsGBufferDecal( surf ) ) {
+			vks.aheadGeometry.push_back( VK_StaticGeometryIndex( slot ) );
+		}
+	}
+}
+
+/*
+====================
+VK_Scene_AheadGeometry
+====================
+*/
+const std::vector<int> &VK_Scene_AheadGeometry( void ) {
+	return vks.aheadGeometry;
+}
+
+/*
+====================
 VK_FindSceneGeometry
 ====================
 */
@@ -1635,29 +1745,7 @@ static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 	// + a kept snapshot ignores a static slot it may have got earlier
 	const bool keptPose = r_vkStreamAnimated.GetBool() && VK_IsKeptPoseBlock( surf );
 	if ( block->tag != TAG_TEMP && block->user != NULL && !keptPose && ( VK_SlotOfBlock( block->vkSceneGeometry ) >= 0 || !VK_IsFreshAnimatedBlock( surf, block ) ) ) {
-		int slot = VK_SlotOfBlock( block->vkSceneGeometry );
-		if ( slot < 0 ) {
-			R_MD5_PoseOnCpu( tri );
-			// a dynamic model that came to rest, such as a severed limb, keeps the
-			// plain clusters it had while it moved. Working out meshlets took 46 ms inside the frame for a monster of
-			// 86,000 triangles, again for each piece torn off it. The picture is the same either way.
-			const bool dynamicModel = surf->space && surf->space->hModel && surf->space->hModel->IsDynamicModel() != DM_STATIC;
-			// Stains of blood get no meshlets either: they are made in the middle of a fight, and lie flat on what is drawn anyway.
-			const bool meshlets = !dynamicModel && !( surf->dsFlags & DSF_PROJECTED_DECAL ) && !tri->cutGeometry;	// Code Modification - Wall Holes: cutGeometry
-			// what fits into one meshlet is quicker made than copied for the thread
-			const bool onThread = meshlets && tri->numIndexes / 3 > VK_MESHLET_MAX_TRIS;
-			slot = VK_RegisterStatic( block, tri, verts, indexes, meshlets && !onThread );
-			// drawn as it is until a thread has made its meshlets, then the coarser versions of them
-			if ( slot >= 0 && onThread ) {
-				if ( ++vks.nextLodTicket == 0 ) {
-					vks.nextLodTicket = 1;
-				}
-				vks.slots[slot].lodTicket = vks.nextLodTicket;
-				vks.slots[slot].clusterLod = !VK_IsGBufferDecal( surf ) && VK_ClusterLod_Wanted( surf, tri->numIndexes );
-				VK_ClusterLod_Request( slot, vks.nextLodTicket, (const idDrawVert *)verts, tri->numVerts, (const uint32_t *)indexes, tri->numIndexes,
-					vks.slots[slot].clusterLod );
-			}
-		}
+		const int slot = VK_StaticSlot( surf, verts );
 		if ( slot >= 0 ) {
 			vks.slots[slot].usedSerial = vkr.frameSerial;
 		}
@@ -3103,6 +3191,23 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			vks.surfaces.push_back( surface );
 		}
 	}
+
+	const int seenMeshes = vks.newMeshes;
+	const uint64_t seenBytes = vks.newMeshBytes;
+	VK_Scene_MeshesAhead( view );
+	if ( r_vkShowMeshCopies.GetBool() ) {
+		// the steps of this view aren't over yet, so its line is written by the next one
+		static idStr line;
+		static double lastScene, lastRays;
+		const double scene = RenderStep_Ms( RENDERSTEP_SCENE ), rays = RenderStep_Ms( RENDERSTEP_RAYTRACING );
+		common->Printf( "%s scene %.1f ms, ray tracing structures %.1f ms\n", line.c_str(), scene - lastScene, rays - lastRays );
+		line = va( "mesh copies: %d at once (%d KB), %d ahead (%d KB), pools %d MB;", seenMeshes, (int)( seenBytes >> 10 ),
+			vks.newMeshes - seenMeshes, (int)( ( vks.newMeshBytes - seenBytes ) >> 10 ), (int)( VK_PoolBytes() >> 20 ) );
+		lastScene = scene;
+		lastRays = rays;
+	}
+	vks.newMeshes = 0;
+	vks.newMeshBytes = 0;
 
 	const double reliefStart = Sys_MillisecondsPrecise();
 	VK_Relief_EndView();
