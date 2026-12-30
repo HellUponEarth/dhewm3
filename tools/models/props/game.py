@@ -11,7 +11,8 @@ import md5
 def packs():
     root = os.environ.get('D3R_GAME', ''); found = sorted(glob.glob(os.path.join(glob.escape(root), 'base', 'pak*.pk4'))) if root else []
     if not found: sys.exit('this prop moves with an animation of the game: give the folder of your Doom 3 with --game "D:/GOGGames/DOOM 3"')
-    return [zipfile.ZipFile(p) for p in reversed(found)]   # later packs replace files of earlier ones
+    addon = sorted(glob.glob(os.path.join(glob.escape(root), 'd3xp', 'pak*.pk4')))   # Resurrection of Evil, for what only it has
+    return [zipfile.ZipFile(p) for p in found[::-1]+addon[::-1]]   # later packs replace files of earlier ones
 
 def mesh(path):
     """a .md5mesh of the game: its joints and surfaces"""

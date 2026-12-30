@@ -64,6 +64,12 @@ def back():
     for a, w in ((22, 13), (158, 13)): P += [on(a, w, 59.6, 70.6, -.6, .55, 'frame', .3, 1.4), on(a, w-3.6, 61.2, 69, .3, .9, 'dark', .25, .9), on(a, w, 43, 54.6, -.6, .55, 'frame', .3, 1.4)]
     P += [on(22, 6.6, 46, 51.6, .3, 1.1, 'paint', .3, .8), on(158, 6.6, 46, 51.6, .3, 1.1, 'paint', .3, .8), on(-14, 3.2, 62, 68, -.6, .5, 'steel', .15, .5), on(-14, 1.3, 63, 67, .3, 1.2, 'dark', .15, .4)]
     return flat(P)+[round_([(.02, 81.2), (12.2, 81.2), (12.6, 81.7), (12.2, 82.2), (4, 83.3), (.02, 83.4)], 'accent', .2, 96), round_([(23.6, 73), (24.5, 72.2), (24.5, 71.2), (23.6, 70.8)], 'paint', .1)]
+def coat(p, c, up=0):
+    """warning stripes on a band behind and above the two doors, worn by hand height"""
+    from skin import lin
+    a = np.degrees(np.arctan2(p[:, 1], p[:, 0])); r = np.hypot(p[:, 0], p[:, 1]); z = p[:, 2]-up
+    band = (z > 48.2) & (z < 53.4) & (abs(a-90) < 35) & (r > 23.5); s = ((np.radians(a)*24+z)/2.6) % 2 < 1
+    c = np.where(band[:, None], np.where(s[:, None], lin(150, 124, 76), lin(38, 34, 32)), c); return c
 DOOR = [(21.4, -32.6), (22.8, -32.6), (22.8, -22.6), (21.9, -20.1), (18.9, -17.9), (14.1, -17.6), (14.1, -19.1), (18.2, -19.3), (20.6, -20.8), (21.4, -23)]
 def door(s):
     f = lambda q: ccw([(s*x, y) for x, y in q]); P = [Hz(f(DOOR), 12.4, 49.6, 'steel', .3, 2)]
