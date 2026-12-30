@@ -71,6 +71,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Automation.h" // Code Modification - DarkRadiant Link
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "framework/Benchmark.h"	// Code Modification - Benchmark
+#include "framework/VoiceControl.h"	// Code Modification - Voice Controls
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
@@ -2228,6 +2229,7 @@ void idCommonLocal::InitCommands( void ) {
 
 	// build helpers
 	Benchmark_Init();	// Code Modification - Benchmark
+	Voice_Init();	// Code Modification - Voice Controls
 	cmdSystem->AddCommand( "startBuild", Com_StartBuild_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "prepares to make a build" );
 	cmdSystem->AddCommand( "finishBuild", Com_FinishBuild_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "finishes the build process" );
 
@@ -2328,6 +2330,7 @@ void idCommonLocal::Frame( void ) {
 		// Code Modification - DarkRadiant Link: here, because console commands of the player run at this point too
 		Automation_Frame();
 		Benchmark_Frame();	// Code Modification - Benchmark
+		Voice_Frame();	// Code Modification - Voice Controls
 		SlowLog_Frame();	// Code Modification - Slow Frame Log
 		// End of Code Modification - DarkRadiant Link
 
@@ -3334,6 +3337,8 @@ idCommonLocal::ShutdownGame
 =================
 */
 void idCommonLocal::ShutdownGame( bool reloading ) {
+
+	Voice_Shutdown();	// Code Modification - Voice Controls: its thread must not outlive what it reports to
 
 	// kill sound first
 	idSoundWorld *sw = soundSystem->GetPlayingSoundWorld();

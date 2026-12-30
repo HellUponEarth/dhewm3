@@ -971,6 +971,7 @@ set(src_ui
 	ui/GameBustOutWindow.cpp
 	ui/GameSSDWindow.cpp
 	ui/GuiScript.cpp
+	ui/GuiTargets.cpp # Code Modification - Voice Controls
 	ui/ListGUI.cpp
 	ui/ListWindow.cpp
 	ui/MarkerWindow.cpp
@@ -1055,6 +1056,15 @@ endif()
 # End of Code Modification - SIMD SoA Math
 
 add_globbed_headers(src_idlib "idlib")
+
+# Code Modification - Voice Controls: not for the dedicated server
+set(src_voice
+	framework/VoiceControl.cpp
+	framework/VoiceControl.h
+	framework/VoiceRecognizer.cpp
+	framework/VoiceRecognizer.h
+)
+# End of Code Modification - Voice Controls
 
 if(IMGUI)
 
@@ -1516,6 +1526,7 @@ if(CORE)
 		${src_sys_base}
 		${src_sys_core}
 		${src_imgui}
+		${src_voice} # Code Modification - Voice Controls
 		${src_editor_tools}
 	)
 	
@@ -1524,7 +1535,7 @@ if(CORE)
 		set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT ${DHEWM3BINARY})
 	endif()
 
-	source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_core} ${src_sys_base} ${src_sys_core} ${src_imgui} ${src_editor_tools})
+	source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_core} ${src_sys_base} ${src_sys_core} ${src_imgui} ${src_voice} ${src_editor_tools})
 
 	target_include_directories(${DHEWM3BINARY} PRIVATE "${CMAKE_SOURCE_DIR}/libs/imgui")
 

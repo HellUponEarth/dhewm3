@@ -59,6 +59,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 #include "framework/studio/Studio.h" // Code Modification - Studio Editor
+#include "framework/VoiceControl.h" // Code Modification - Voice Controls
 
 #if defined(__AROS__)
 #define CDKEY_FILEPATH CDKEY_FILE
@@ -2369,6 +2370,12 @@ idSessionLocal::ProcessEvent
 ===============
 */
 bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
+	// Code Modification - Voice Controls: the talk key also works in menus and the console, which take all keys
+	if ( Voice_KeyEvent( event ) ) {
+		return true;
+	}
+	// End of Code Modification - Voice Controls
+
 	// hitting escape anywhere brings up the menu
 	// DG: but shift-escape should bring up console instead so ignore that
 	if ( !guiActive && event->evType == SE_KEY && event->evValue2 == 1
@@ -2715,6 +2722,8 @@ void idSessionLocal::Draw() {
 	if ( !fullConsole ) {
 		console->Draw( false );
 	}
+
+	Voice_Draw();	// Code Modification - Voice Controls
 }
 
 /*
