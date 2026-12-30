@@ -94,7 +94,7 @@ ROE_CAMERAS = {
 }
 
 # Best quality instead of best speed: a picture has all the time in the world. The rest of the look (bloom, colour
-# fringes, brightness of the lights) is the player's own configuration. s_constantAmplitude: many lamps shine as
+# fringes, brightness of the lights, path tracing on or off) is the player's own configuration. s_constantAmplitude: many lamps shine as
 # bright as their hum is loud, so without it they are dark in a game without sound.
 LOOK = """\
 r_aspectRatio -1
@@ -120,6 +120,12 @@ ui_showGun 0
 g_skipViewEffects 1
 g_lampFailures 0
 r_vkEmbers 0
+r_vkPTAuto 0
+r_vkPTBounces 2
+r_vkPTCandidates 32
+r_vkPTSpatialSamples 8
+r_vkPTHistoryFrames 128
+g_scares 0
 s_constantAmplitude 1
 """
 
@@ -183,14 +189,16 @@ def take_shots(a, cameras, mod):
     out = os.path.join(a.save, mod or "base", "d3r_loading")
     if os.path.isdir(out):
         shutil.rmtree(out)
+    # the whole screen by default: Windows cuts a window that is as large as the screen or larger
+    screen = (("r_fullscreen", 0), ("r_mode", -1), ("r_customWidth", a.size[0]), ("r_customHeight", a.size[1])) if a.size \
+        else (("r_fullscreen", 1), ("r_fullscreenDesktop", 1))
     command = [a.exe, "+set", "fs_basepath", os.path.abspath(a.game), "+set", "fs_savepath", os.path.abspath(a.save),
                "+set", "fs_configpath", config]
     if mod:
         command += ["+set", "fs_game", mod]
     if a.addons:
         command += ["+set", "fs_addons", a.addons]
-    for name, value in (("com_launcher", 0), ("com_skipIntro", 1), ("s_noSound", 1), ("r_fullscreen", 0), ("r_mode", -1),
-                        ("r_customWidth", a.size[0]), ("r_customHeight", a.size[1])):
+    for name, value in (("com_launcher", 0), ("com_skipIntro", 1), ("s_noSound", 1)) + screen:
         command += ["+set", name, str(value)]
     command += a.extra + ["+exec", "d3r_loading_0.cfg"]
     print("taking %d pictures, about %d minutes: please leave mouse and keyboard alone" % (len(levels), len(levels) // 2 + 1), flush=True)
@@ -318,11 +326,11 @@ def main():
     ap.add_argument("--work", required=True, help="folder for the shots and the upscaler")
     ap.add_argument("--level", action="append", help="only this level (several times for more)")
     ap.add_argument("--no-roe", action="store_true", help="leave Resurrection of Evil out")
-    ap.add_argument("--exe", help="shots: the game, default <game>/dhewm3.exe")
+    ap.add_argument("--exe", help="shots: the game, default <game>/dhewm3.exe. Must be the engine that the remade levels are made for")
     ap.add_argument("--save", default=os.path.join(os.path.expanduser("~"), "Documents", "My Games", "dhewm3"),
                     help="shots: folder with your settings and saved games")
-    ap.add_argument("--addons", help="shots: value for fs_addons, default the one in your settings")
-    ap.add_argument("--size", type=lambda s: [int(v) for v in s.split("x")], default=[2560, 1440], help="shots: size of the window")
+    ap.add_argument("--addons", help="shots: mods to load, full paths joined by ; (fs_addons), default <game>/D3R")
+    ap.add_argument("--size", type=lambda s: [int(v) for v in s.split("x")], help="shots: size of the window, like 1280x720, default the whole screen")
     ap.add_argument("--settle", type=int, default=SETTLE, help="shots: frames to wait before each picture")
     ap.add_argument("--extra", nargs=argparse.REMAINDER, default=[], help="shots: more arguments for the game")
     ap.add_argument("--out", help="pack: default <game>/D3R/zz_d3r_loading.pk4")
@@ -337,6 +345,9 @@ def main():
         a.exe = a.exe or os.path.join(a.game, "dhewm3.exe")
         if not os.path.isfile(a.exe):
             sys.exit("no game at " + a.exe)
+        mod = os.path.abspath(os.path.join(a.game, "D3R"))
+        if a.addons is None and os.path.isdir(mod):
+            a.addons = mod          # the launcher adds it in a normal start, and it is switched off here
         pick = lambda table: {l: c for l, c in table.items() if not a.level or l in a.level}
         take_shots(a, pick(CAMERAS), None)
         if with_roe:
