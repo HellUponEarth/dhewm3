@@ -253,6 +253,8 @@ See COPYING.txt for the GNU GENERAL PUBLIC LICENSE
 
 To put your own Blender models and textures in the game: [docs/OwnModels.md](docs/OwnModels.md).
 
+Hair of the characters: [docs/Hair.md](docs/Hair.md).
+
 The engine and the d3remaster mod are licensed separately: see [docs/Licensing.md](docs/Licensing.md).
 
 ADDITIONAL TERMS:  The Doom 3 GPL Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU GPL which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
@@ -399,10 +401,12 @@ ClosestOnTri in neo/framework/fluid/FluidSim.cpp and neo/renderer/Vulkan/shaders
 |---|---|---|
 | [Jolt Physics](https://github.com/jrouwe/JoltPhysics) 5.7.0 | neo/libs/JoltPhysics | MIT, Copyright 2021 Jorrit Rouwe, see LICENSE there |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3 | neo/libs/meshoptimizer | MIT, Copyright (c) 2016-2026 Arseny Kapoulkine, see LICENSE.md there |
+| [miniupnpc](https://github.com/miniupnp/miniupnp) 2.3.3 | neo/libs/miniupnpc | BSD-3-Clause, Copyright (c) 2005-2025 Thomas Bernard, see LICENSE there |
 | [NVRHI](https://github.com/NVIDIA-RTX/NVRHI), changed | neo/libs/nvrhi | MIT, Copyright (c) 2014-2021 NVIDIA CORPORATION, see LICENSE.txt and ThirdPartyLicenses.txt there |
 | [AMD FidelityFX Super Resolution 3](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) upscaler | neo/libs/fsr3upscaler | MIT, Copyright (C) 2024 Advanced Micro Devices, Inc., see LICENSE.txt there |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) 1.4.370 | neo/libs/vulkan | Apache-2.0 or MIT, Copyright The Khronos Group Inc. and others, see include/LICENSE.md there |
 | [Zstandard](https://github.com/facebook/zstd) 1.6.0 | neo/libs/zstd | BSD-3-Clause, Copyright (c) Meta Platforms, Inc. and affiliates, see LICENSE there |
+| [Vosk](https://github.com/alphacep/vosk-api) 0.3.45 with an English speech model, optional | not included, see [docs/VoiceControls.md](docs/VoiceControls.md) | Apache-2.0, Copyright Alpha Cephei Inc. |
 
 ## PropTree
 

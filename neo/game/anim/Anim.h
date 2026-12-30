@@ -44,6 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Model.h"
 
 #include "physics/Clip.h"
+#include "PoseInertia.h"	// Code Modification - Smooth Animations
 
 //
 // animation channels
@@ -266,6 +267,9 @@ public:
 	void					CheckModelHierarchy( const idRenderModel *model ) const;
 	void					GetInterpolatedFrame( frameBlend_t &frame, idJointQuat *joints, const int *index, int numIndexes ) const;
 	void					GetSingleFrame( int framenum, idJointQuat *joints, const int *index, int numIndexes ) const;
+	// Code Modification - Smooth Animations
+	void					SmoothKeys( const frameBlend_t &frame, idJointQuat *joints, const int *index, int numIndexes ) const;
+	// End of Code Modification - Smooth Animations
 	int						Length( void ) const;
 	int						NumFrames( void ) const;
 	int						NumJoints( void ) const;
@@ -579,6 +583,7 @@ public:
 private:
 	void						FreeData( void );
 	void						PushAnims( int channel, int currentTime, int blendTime );
+	void						SmoothPose( idJointQuat *pose, int currentTime );	// Code Modification - Smooth Animations
 
 private:
 	const idDeclModelDef *		modelDef;
@@ -604,6 +609,8 @@ private:
 	idList<idJointQuat>			AFPoseJointFrame;
 	idBounds					AFPoseBounds;
 	int							AFPoseTime;
+
+	idPoseInertia				inertia;			// Code Modification - Smooth Animations: not saved
 };
 
 /*

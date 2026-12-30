@@ -258,7 +258,7 @@ idTearManager::MoveFlaps
 ====================
 */
 void idTearManager::MoveFlaps( void ) {
-	const float dt = MS2SEC( USERCMD_MSEC );
+	const float dt = gameLocal.Tic60Seconds();
 	const idVec3 gravity = gameLocal.GetGravity();
 	for ( int b = 0; b < bodies.Num(); b++ ) {
 		tearBody_t &body = bodies[b];

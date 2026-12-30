@@ -48,7 +48,7 @@ typedef enum {
 } aiTurnReason_t;
 
 typedef struct aiTurn_s {
-	int						lastFrame;			// gameLocal.framenum of its last turn
+	int						lastFrame;			// gameLocal.framenum60 of its last turn
 	int						everyFrameUntil;	// gameLocal.time
 	bool					always;				// never waits: bosses
 	bool					hadMoveDone;		// AI_MOVE_DONE at the last tic
@@ -82,7 +82,7 @@ void						AISystems_Init( void );
 void						AISystems_Clear( void );
 void						AISystems_PrintInfo( int frames );
 
-// tics from one turn of a monster to the next, 1 = no turns
+// 60 Hz tics from one turn of a monster to the next, 1 = no turns
 int							AISystems_TurnPeriod( void );
 float						AISystems_FullRateDistance( void );	// g_aiThinkFullDistance
 void						AISystems_CountTurn( aiTurnReason_t reason );

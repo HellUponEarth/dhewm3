@@ -41,6 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 
 #include "sound/snd_local.h"
+#include "sound/snd_speech.h"	// Code Modification - Talking Faces
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "framework/FileSystem.h" // Code Modification - Quake 4 Support
 #include <limits.h>
@@ -636,6 +637,7 @@ void idSoundSystemLocal::Shutdown() {
 	}
 
 	// destroy all the sounds (hardware buffers as well)
+	Speech_Shutdown();	// Code Modification - Talking Faces
 	delete soundCache;
 	soundCache = NULL;
 

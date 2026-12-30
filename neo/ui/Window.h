@@ -350,6 +350,7 @@ protected:
 	friend class idSimpleWindow;
 	friend class idUserInterfaceLocal;
 	friend class idScreenButtons;	// Code Modification - Play Bot: finds the parts that react to a click, see ui/ScreenButtons.cpp
+	friend class idGuiTargets;	// Code Modification - Voice Controls
 	bool IsSimple();
 	void UpdateWinVars();
 	void DisableRegister(const char *_name);

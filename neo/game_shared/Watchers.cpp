@@ -169,7 +169,7 @@ void idWatchers::Think( void ) {
 		Search();
 	}
 	const idVec3 target = player->GetEyePosition();
-	const float dt = MS2SEC( idMath::ClampInt( 1, 34, gameLocal.time - gameLocal.previousTime ) );
+	const float dt = idMath::ClampFloat( 0.001f, 0.034f, gameLocal.Tic60Seconds() );
 	for ( int i = list.Num() - 1; i >= 0; i-- ) {
 		watcher_t &w = list[i];
 		idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( w.ent.GetEntity() );

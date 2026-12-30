@@ -20,3 +20,6 @@ void	R_Stats_End( renderStats_t &stats, idList<renderPassTime_t> &passes ) { mem
 void	R_Stats_HoldResolution( bool ) {}
 bool	R_Stats_View( idVec3 &, idMat3 & ) { return false; }
 bool	R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) { *usedMB = *budgetMB = *cardMB = 0; return false; }
+void	R_Stats_SetEyes( int, float ) {}
+int		R_Stats_Eyes( void ) { return 0; }
+void	R_Stats_BeginEyes( void ) {}

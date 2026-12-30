@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "AFEntity.h"
 #include "IK.h"
 #include "PlayerView.h"
+#include "FaceAnim.h"	// Code Modification - Talking Faces
 
 /*
 ===============================================================================
@@ -159,6 +160,7 @@ public:
 	virtual void			GetViewPos( idVec3 &origin, idMat3 &axis ) const;
 	void					SetFOV( float fov );
 	bool					CheckFOV( const idVec3 &pos ) const;
+	bool					IsOutOfSight( void ) const;	// Code Modification - Drivable Vehicles
 	bool					CanSee( idEntity *ent, bool useFOV ) const;
 	virtual void			GetAIAimTargets( const idVec3 &lastSightPos, idVec3 &headPos, idVec3 &chestPos );
 
@@ -207,6 +209,8 @@ public:
 	void					SetWaitState( const char *_waitstate );
 	bool					AnimDone( int channel, int blendFrames ) const;
 	virtual void			SpawnGibs( const idVec3 &dir, const char *damageDefName );
+
+	idEntity*				GetHeadEntity() { return head.GetEntity(); }	// Code Modification - Modern Multiplayer: like d3xp
 
 protected:
 	friend class			idAnimState;
@@ -264,6 +268,8 @@ protected:
 	int						painTime;
 
 	idList<idAttachInfo>	attachments;
+
+	idFaceAnim				face;		// Code Modification - Talking Faces
 
 	virtual void			Gib( const idVec3 &dir, const char *damageDefName );
 

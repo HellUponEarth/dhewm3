@@ -66,8 +66,9 @@ const uint LIGHT_PARALLEL		= 8u;
 const uint LIGHT_FLASHLIGHT		= 64u;
 const uint LIGHT_HELD			= 128u;	// carried by the player
 const uint LIGHT_FILL_SHADOWS	= 256u;	// LIGHT_NO_SHADOWS for the bounce light, fog and smoke
-const uint LIGHT_HAS_SLOT		= 1u << 26u;
-const uint LIGHT_SLOT_SHIFT		= 27u;
+const uint LIGHT_SUN			= 512u;	// outdoors, far away
+const uint LIGHT_HAS_SLOT		= 1u << 24u;
+const uint LIGHT_SLOT_SHIFT		= 25u;
 
 /*
 ====================
@@ -86,9 +87,18 @@ ShadowRayEnd
 
 	Where a shadow ray towards a lamp ends. id put the "noshadows" lamps into their fixtures and grates, as nothing
 	blocked them, so those rays stop short of the lamp.
+	The sun's volume has all that can stand in its way; without an end at its border the ray would cross the whole level.
 ====================
 */
 vec3 ShadowRayEnd( Light l, vec3 from, vec3 lamp ) {
+	if ( ( l.flags & LIGHT_SUN ) != 0u ) {
+		vec3 way = lamp - from;
+		vec4 from4 = vec4( from, 1.0 );
+		vec3 at = vec3( dot( l.volumeS, from4 ), dot( l.volumeT, from4 ), dot( l.falloff, from4 ) );
+		vec3 speed = vec3( dot( l.volumeS.xyz, way ), dot( l.volumeT.xyz, way ), dot( l.falloff.xyz, way ) );
+		vec3 border = ( step( vec3( 0.0 ), speed ) - at ) / mix( vec3( -1e-6 ), speed, notEqual( speed, vec3( 0.0 ) ) );
+		return from + way * clamp( min( border.x, min( border.y, border.z ) ), 0.0, 1.0 );
+	}
 	if ( ( l.flags & LIGHT_FILL_SHADOWS ) == 0u ) {
 		return lamp;
 	}
@@ -116,7 +126,7 @@ struct LightingConstants {
 								// z: Own Shadow: distance around the eye where the player's body is, 0 = it casts no shadow, w: Lamp Overlap: r_vkLampOverlap
 	mat4	prevViewProj;		// last frame's viewProj, without jitter differences that matter at tile size
 	uvec4	shadowMemory;		// first tile of last frame's half, of this frame's half, tiles per row, 1 = in use
-	vec4	prevRenderSize;		// width, height of last frame, 1 = last frame's half holds something
+	vec4	prevRenderSize;		// width, height of last frame, 1 = last frame's half holds something, w: r_vkLightChoiceNoise
 };
 
 const uint LIGHTING_SHADOWS		= 1u;

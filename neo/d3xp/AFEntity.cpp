@@ -1733,6 +1733,12 @@ idAFEntity_Vehicle::idAFEntity_Vehicle( void ) {
 	steerAngle			= 0.0f;
 	steerSpeed			= 0.0f;
 	dustSmoke			= NULL;
+	// Code Modification - Drivable Vehicles
+	drivable			= false;
+	exitKey				= false;
+	eyesOffset.Zero();
+	runOverTime			= 0;
+	// End of Code Modification - Drivable Vehicles
 }
 
 /*
@@ -1741,9 +1747,6 @@ idAFEntity_Vehicle::Spawn
 ================
 */
 void idAFEntity_Vehicle::Spawn( void ) {
-	const char *eyesJointName = spawnArgs.GetString( "eyesJoint", "eyes" );
-	const char *steeringWheelJointName = spawnArgs.GetString( "steeringWheelJoint", "steeringWheel" );
-
 	LoadAF();
 
 	SetCombatModel();
@@ -1751,6 +1754,26 @@ void idAFEntity_Vehicle::Spawn( void ) {
 	SetPhysics( af.GetPhysics() );
 
 	fl.takedamage = true;
+
+	// Code Modification - Drivable Vehicles
+	ReadSpawnArgs();
+	SpawnHeadlights();
+}
+
+/*
+================
+idAFEntity_Vehicle::ReadSpawnArgs
+
+  what a loaded game needs again
+================
+*/
+void idAFEntity_Vehicle::ReadSpawnArgs( void ) {
+	const char *eyesJointName = spawnArgs.GetString( "eyesJoint", "eyes" );
+	const char *steeringWheelJointName = spawnArgs.GetString( "steeringWheelJoint", "steeringWheel" );
+
+	drivable = spawnArgs.GetBool( "drivable" );
+	eyesOffset = spawnArgs.GetVector( "eyesOffset", "0 0 64" );
+	// End of Code Modification - Drivable Vehicles
 
 	if ( !eyesJointName[0] ) {
 		gameLocal.Error( "idAFEntity_Vehicle '%s' no eyes joint specified", name.c_str() );
@@ -1824,7 +1847,7 @@ void idAFEntity_Vehicle::RunWheels( idAFBody * const wheels[], const jointHandle
 	}
 
 	// spawn dust particle effects
-	if ( force != 0.0f && !( gameLocal.framenum & 7 ) ) {
+	if ( force != 0.0f && gameLocal.newTic60 && !( gameLocal.framenum60 & 7 ) ) {	// Code Modification - Game Steps: 60 Hz tics
 		int numContacts;
 		idAFConstraint_Contact *contacts[2];
 		for ( i = 0; i < numWheels; i++ ) {
@@ -1842,27 +1865,13 @@ idAFEntity_Vehicle::Use
 ================
 */
 void idAFEntity_Vehicle::Use( idPlayer *other ) {
-	idVec3 origin;
-	idMat3 axis;
-
-	if ( player ) {
-		if ( player == other ) {
-			other->Unbind();
-			player = NULL;
-
-			af.GetPhysics()->SetComeToRest( true );
-		}
+	// Code Modification - Drivable Vehicles: both moved to game_shared/Vehicle.cpp
+	if ( !player ) {
+		GetIn( other );
+	} else if ( player == other ) {
+		GetOut();
 	}
-	else {
-		player = other;
-		animator.GetJointTransform( eyesJoint, gameLocal.time, origin, axis );
-		origin = renderEntity.origin + origin * renderEntity.axis;
-		player->GetPhysics()->SetOrigin( origin );
-		player->BindToBody( this, 0, true );
-
-		af.GetPhysics()->SetComeToRest( false );
-		af.GetPhysics()->Activate();
-	}
+	// End of Code Modification - Drivable Vehicles
 }
 
 /*
@@ -1873,14 +1882,17 @@ idAFEntity_Vehicle::GetSteerAngle
 float idAFEntity_Vehicle::GetSteerAngle( void ) {
 	float idealSteerAngle, angleDelta;
 
-	idealSteerAngle = player->usercmd.rightmove * ( 30.0f / 128.0f );
+	idealSteerAngle = player->usercmd.rightmove * ( GetSteerLimit() / 128.0f );	// Code Modification - Drivable Vehicles
 	angleDelta = idealSteerAngle - steerAngle;
 
-	if ( angleDelta > steerSpeed ) {
-		steerAngle += steerSpeed;
-	} else if ( angleDelta < -steerSpeed ) {
-		steerAngle -= steerSpeed;
+	// Code Modification - Drivable Vehicles: steerSpeed is for a step of 1/60 second, whatever the length of a step is
+	const float step = steerSpeed * gameLocal.msec / USERCMD_MSEC;
+	if ( angleDelta > step ) {
+		steerAngle += step;
+	} else if ( angleDelta < -step ) {
+		steerAngle -= step;
 	} else {
+	// End of Code Modification - Drivable Vehicles
 		steerAngle = idealSteerAngle;
 	}
 
@@ -1909,6 +1921,14 @@ idAFEntity_VehicleSimple::idAFEntity_VehicleSimple( void ) {
 	for ( i = 0; i < 4; i++ ) {
 		suspension[i] = NULL;
 	}
+	// Code Modification - Drivable Vehicles
+	wheelModel = NULL;
+	memset( wheelJoints, -1, sizeof( wheelJoints ) );
+	memset( wheelAngles, 0, sizeof( wheelAngles ) );
+	memset( wheelInset, 0, sizeof( wheelInset ) );
+	topSpeed = 0.0f;
+	engineSound = 0.0f;
+	// End of Code Modification - Drivable Vehicles
 }
 
 /*
@@ -1927,6 +1947,48 @@ idAFEntity_VehicleSimple::Spawn
 ================
 */
 void idAFEntity_VehicleSimple::Spawn( void ) {
+	// Code Modification - Drivable Vehicles: a loaded game needs the first part, too
+	AddSuspensions();
+	SpawnEngine();
+	memset( wheelAngles, 0, sizeof( wheelAngles ) );
+	BecomeActive( TH_THINK );
+}
+
+// Code Modification - Drivable Vehicles
+/*
+================
+idAFEntity_VehicleSimple::Save
+================
+*/
+void idAFEntity_VehicleSimple::Save( idSaveGame *savefile ) const {
+	idSaveBlock block( savefile, "wheels" );
+	for ( int i = 0; i < 4; i++ ) {
+		savefile->WriteFloat( wheelAngles[i] );
+	}
+}
+
+/*
+================
+idAFEntity_VehicleSimple::Restore
+================
+*/
+void idAFEntity_VehicleSimple::Restore( idRestoreGame *savefile ) {
+	AddSuspensions();
+	SpawnEngine();
+	idRestoreBlock block( savefile, "wheels" );
+	for ( int i = 0; block.Found() && i < 4; i++ ) {
+		savefile->ReadFloat( wheelAngles[i] );
+	}
+}
+// End of Code Modification - Drivable Vehicles
+
+/*
+================
+idAFEntity_VehicleSimple::AddSuspensions
+================
+*/
+void idAFEntity_VehicleSimple::AddSuspensions( void ) {
+	// End of Code Modification - Drivable Vehicles
 	static const char *wheelJointKeys[] = {
 		"wheelJointFrontLeft",
 		"wheelJointFrontRight",
@@ -1955,21 +2017,35 @@ void idAFEntity_VehicleSimple::Spawn( void ) {
 		}
 
 		GetAnimator()->GetJointTransform( wheelJoints[i], 0, origin, axis );
+		// Code Modification - Drivable Vehicles: the joint of a wheel may be at its inner side
+		wheelInset[i].Set( 0.0f, ( i & 1 ) ? spawnArgs.GetFloat( "wheelInset" ) : -spawnArgs.GetFloat( "wheelInset" ), 0.0f );
+		origin -= wheelInset[i];
+		// End of Code Modification - Drivable Vehicles
 		origin = renderEntity.origin + origin * renderEntity.axis;
 
 		suspension[i] = new idAFConstraint_Suspension();
 		suspension[i]->Setup( va( "suspension%d", i ), af.GetPhysics()->GetBody( 0 ), origin, af.GetPhysics()->GetAxis( 0 ), wheelModel );
-		suspension[i]->SetSuspension(	g_vehicleSuspensionUp.GetFloat(),
-										g_vehicleSuspensionDown.GetFloat(),
-										g_vehicleSuspensionKCompress.GetFloat(),
-										g_vehicleSuspensionDamping.GetFloat(),
-										g_vehicleTireFriction.GetFloat() );
-
 		af.GetPhysics()->AddConstraint( suspension[i] );
 	}
 
-	memset( wheelAngles, 0, sizeof( wheelAngles ) );
-	BecomeActive( TH_THINK );
+	UpdateSuspensions();
+}
+
+/*
+================
+idAFEntity_VehicleSimple::UpdateSuspensions
+================
+*/
+void idAFEntity_VehicleSimple::UpdateSuspensions( void ) {
+	// Code Modification - Drivable Vehicles: the entityDef may say more than the cvars, which are the same for all
+	for ( int i = 0; i < 4; i++ ) {
+		suspension[i]->SetSuspension(	spawnArgs.GetFloat( "suspensionUp", g_vehicleSuspensionUp.GetString() ),
+										spawnArgs.GetFloat( "suspensionDown", g_vehicleSuspensionDown.GetString() ),
+										spawnArgs.GetFloat( "suspensionKCompress", g_vehicleSuspensionKCompress.GetString() ),
+										spawnArgs.GetFloat( "suspensionDamping", g_vehicleSuspensionDamping.GetString() ),
+										spawnArgs.GetFloat( "tireFriction", g_vehicleTireFriction.GetString() ) );
+	}
+	// End of Code Modification - Drivable Vehicles
 }
 
 /*
@@ -1995,6 +2071,16 @@ void idAFEntity_VehicleSimple::Think( void ) {
 			force = idMath::Fabs( player->usercmd.forwardmove * g_vehicleForce.GetFloat() ) * (1.0f / 128.0f);
 			steerAngle = GetSteerAngle();
 		}
+		// Code Modification - Drivable Vehicles
+		if ( topSpeed > 0.0f ) {
+			velocity = force = 0.0f;
+			if ( player && player->health <= 0 ) {
+				GetOut();
+				steerAngle = 0.0f;
+			}
+			Drive();
+		}
+		// End of Code Modification - Drivable Vehicles
 
 		// update the wheel motor force and steering
 		for ( i = 0; i < 2; i++ ) {
@@ -2020,16 +2106,14 @@ void idAFEntity_VehicleSimple::Think( void ) {
 		}
 
 		// update suspension with latest cvar settings
-		for ( i = 0; i < 4; i++ ) {
-			suspension[i]->SetSuspension(	g_vehicleSuspensionUp.GetFloat(),
-											g_vehicleSuspensionDown.GetFloat(),
-											g_vehicleSuspensionKCompress.GetFloat(),
-											g_vehicleSuspensionDamping.GetFloat(),
-											g_vehicleTireFriction.GetFloat() );
-		}
+		UpdateSuspensions();	// Code Modification - Drivable Vehicles
 
 		// run the physics
 		RunPhysics();
+		// Code Modification - Drivable Vehicles
+		RunOver();
+		RaiseDust();
+		// End of Code Modification - Drivable Vehicles
 
 		// move and rotate the wheels visually
 		for ( i = 0; i < 4; i++ ) {
@@ -2037,6 +2121,12 @@ void idAFEntity_VehicleSimple::Think( void ) {
 
 			origin = suspension[i]->GetWheelOrigin();
 			velocity = body->GetPointVelocity( origin ) * body->GetWorldAxis()[0];
+			// Code Modification - Drivable Vehicles: wheels that spin and lock
+			if ( af.GetPhysics()->IsJoltVehicle() ) {
+				velocity = suspension[i]->GetSpin() * wheelRadius;
+			}
+			idVec3 inset = wheelInset[i];
+			// End of Code Modification - Drivable Vehicles
 			wheelAngles[i] += velocity * MS2SEC( gameLocal.msec ) / wheelRadius;
 
 			// additional rotation about the wheel axis
@@ -2047,6 +2137,7 @@ void idAFEntity_VehicleSimple::Think( void ) {
 				// rotate the wheel for steering
 				steerRotation.SetAngle( steerAngle );
 				steerRotation.SetVec( 0, 0, 1 );
+				inset *= steerRotation.ToMat3();	// Code Modification - Drivable Vehicles
 				// set wheel rotation
 				animator.SetJointAxis( wheelJoints[i], JOINTMOD_WORLD, wheelRotation.ToMat3() * steerRotation.ToMat3() );
 			} else {
@@ -2056,6 +2147,7 @@ void idAFEntity_VehicleSimple::Think( void ) {
 
 			// set wheel position for suspension
 			origin = ( origin - renderEntity.origin ) * renderEntity.axis.Transpose();
+			origin += inset;	// Code Modification - Drivable Vehicles
 			GetAnimator()->SetJointPos( wheelJoints[i], JOINTMOD_WORLD_OVERRIDE, origin );
 		}
 /*
@@ -2695,7 +2787,9 @@ void idAFEntity_SteamPipe::Think( void ) {
 		steamDir.x = gameLocal.random.CRandomFloat() * steamForce;
 		steamDir.y = gameLocal.random.CRandomFloat() * steamForce;
 		steamDir.z = steamUpForce;
-		force.SetForce( steamDir );
+		if ( gameLocal.newTic60 ) {		// Code Modification - Game Steps: a new way more often would shake it less
+			force.SetForce( steamDir );
+		}
 		force.Evaluate( gameLocal.time );
 	}
 

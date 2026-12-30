@@ -89,6 +89,8 @@ typedef struct areaNumRef_s {
 class idRenderEntityLocal;
 class idRenderLightLocal;
 
+struct activeSurfs_t;	// Code Modification - View Jobs
+
 class idInteraction {
 public:
 	// this may be 0 if the light and entity do not actually intersect
@@ -142,8 +144,9 @@ public:
 	int						MemoryUsed( void );
 
 	// makes sure all necessary light surfaces and shadow surfaces are created, and
-	// calls R_LinkLightSurf() for each one
-	void					AddActiveInteraction( void );
+	// adds each one to the list for R_LinkActiveSurfs()
+	// Code Modification - View Jobs: false = nothing was added, this one has to be made or changed by the main thread
+	bool					AddActiveInteraction( activeSurfs_t &active, bool onWorker );
 
 private:
 	enum {
@@ -163,6 +166,11 @@ private:
 
 	// unlink from entity and light lists
 	void					Unlink( void );
+
+	// Code Modification - View Jobs
+	srfTriangles_t *		FindLightTris( surfaceInteraction_t *sint, bool onWorker, bool &failed );
+	static void				TakeBack( activeSurfs_t &active, int firstSurf );
+	// End of Code Modification - View Jobs
 
 	// try to determine if the entire interaction, including shadows, is guaranteed
 	// to be outside the view frustum

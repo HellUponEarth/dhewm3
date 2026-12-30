@@ -38,6 +38,8 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Projectile.h"
 #include "WallDamage.h"	// Code Modification - Wall Holes
+#include "PropBreak.h"	// Code Modification - Breaking Props
+#include "FireSpread.h"	// Code Modification - Spreading Fire
 
 // Code Modification - Projectile Light Shadows: the renderer (r_vkProjectileLightShadows) lets lights
 // marked with this parm cast shadows even when their material says noshadows. Same value as
@@ -98,6 +100,7 @@ idProjectile::idProjectile( void ) {
 	fl.networkSync		= true;
 
 	netSyncPhysics		= false;
+	netShotTime			= 0;	// Code Modification - Modern Multiplayer
 }
 
 /*
@@ -441,6 +444,7 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 
 	UpdateVisuals();
 
+	netShotTime = gameLocal.time;	// Code Modification - Modern Multiplayer
 	state = LAUNCHED;
 }
 
@@ -460,7 +464,16 @@ void idProjectile::Think( void ) {
 	}
 
 	// run physics
+	// Code Modification - Modern Multiplayer: bullets hit the others where the shooter saw them when the shot was fired
+	const bool rewind = gameLocal.isServer && gameLocal.isMultiplayer && spawnArgs.GetBool( "net_instanthit" );
+	if ( rewind ) {
+		idNetRewind::Begin( owner.GetEntity(), netShotTime );
+	}
 	RunPhysics();
+	if ( rewind ) {
+		idNetRewind::End();
+	}
+	// End of Code Modification - Modern Multiplayer
 	wallDamage.FinishPass( this );	// Code Modification - Wall Holes
 
 	Present();
@@ -614,6 +627,8 @@ bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity ) {
 	}
 
 	wallDamage.BulletHit( this, damageDefName, collision );	// Code Modification - Wall Holes
+	fireSpread.BulletHit( damageDefName, collision, owner.GetEntity() );	// Code Modification - Spreading Fire
+	propBreaker.Hit( collision, dir, damageDefName, damagePower ? damagePower : 1.0f );	// Code Modification - Breaking Props
 
 	// if the projectile causes a damage effect
 	if ( spawnArgs.GetBool( "impact_damage_effect" ) ) {
@@ -1393,12 +1408,13 @@ void idGuidedProjectile::Think( void ) {
 		diff = dirAng - angles + rndAng * frac;
 
 		// clamp the to the max turn rate
+		const float turnMax = turn_max * gameLocal.ticScale;	// Code Modification - Game Steps: turn_max is per 60 Hz tic
 		diff.Normalize180();
 		for( i = 0; i < 3; i++ ) {
-			if ( diff[ i ] > turn_max ) {
-				diff[ i ] = turn_max;
-			} else if ( diff[ i ] < -turn_max ) {
-				diff[ i ] = -turn_max;
+			if ( diff[ i ] > turnMax ) {
+				diff[ i ] = turnMax;
+			} else if ( diff[ i ] < -turnMax ) {
+				diff[ i ] = -turnMax;
 			}
 		}
 		angles += diff;
@@ -2118,6 +2134,8 @@ idDebris::idDebris
 =================
 */
 idDebris::idDebris( void ) {
+	piece = NULL;	// Code Modification - Breaking Props
+	pieceChanged = false;
 	owner = NULL;
 	smokeFly = NULL;
 	smokeFlyTime = 0;
@@ -2130,6 +2148,7 @@ idDebris::~idDebris
 =================
 */
 idDebris::~idDebris( void ) {
+	FreePiece();	// Code Modification - Breaking Props
 }
 
 /*
@@ -2145,6 +2164,7 @@ void idDebris::Save( idSaveGame *savefile ) const {
 	savefile->WriteParticle( smokeFly );
 	savefile->WriteInt( smokeFlyTime );
 	savefile->WriteSoundShader( sndBounce );
+	SavePiece( savefile );	// Code Modification - Breaking Props
 }
 
 /*
@@ -2156,11 +2176,17 @@ void idDebris::Restore( idRestoreGame *savefile ) {
 	owner.Restore( savefile );
 
 	savefile->ReadStaticObject( physicsObj );
-	RestorePhysics( &physicsObj );
 
 	savefile->ReadParticle( smokeFly );
 	savefile->ReadInt( smokeFlyTime );
 	savefile->ReadSoundShader( sndBounce );
+
+	// Code Modification - Breaking Props: a heap of bits and the back of a screen never got a body
+	RestorePiece( savefile );
+	if ( piece == NULL || physicsObj.GetClipModel() ) {
+		RestorePhysics( &physicsObj );
+	}
+	// End of Code Modification - Breaking Props
 }
 
 /*
@@ -2297,6 +2323,11 @@ void idDebris::Think( void ) {
 
 	// run physics
 	RunPhysics();
+	// Code Modification - Breaking Props
+	if ( piece ) {
+		ThinkPiece();
+	}
+	// End of Code Modification - Breaking Props
 	Present();
 
 	if ( smokeFly && smokeFlyTime ) {

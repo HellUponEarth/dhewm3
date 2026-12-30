@@ -573,7 +573,7 @@ if(WIN32)
 	set(sys_libs ${sys_libs}
 		winmm
 		iphlpapi
-		wsock32
+		ws2_32 # Code Modification - Modern Multiplayer: IPv6, was wsock32
 		ole32
 	)
 endif()
@@ -668,6 +668,7 @@ set(src_renderer
 	renderer/Model_md3.cpp
 	renderer/Model_md5.cpp
 	renderer/Model_iqm.cpp		# Code Modification - IQM Models
+	renderer/Hair.cpp		# Code Modification - Real Hair
 	renderer/GpuSkinning.cpp	# Code Modification - GPU Skinning: with the traces, which a server needs too
 	renderer/ModelCarve.cpp	# Code Modification - Carving
 	renderer/CarveMesh.cpp	# Code Modification - Carving
@@ -702,6 +703,7 @@ set(src_renderer
 	renderer/tr_stencilshadow.cpp
 	renderer/VirtualTexture.cpp
 	renderer/tr_blendlayers.cpp # Code Modification - Blend Layers
+	renderer/MarsSky.cpp # Code Modification - Mars Sky
 	renderer/WallHoles.cpp # Code Modification - Wall Holes
 	renderer/WallPanels.cpp # Code Modification - Wall Panels
 	renderer/tr_subview.cpp
@@ -750,6 +752,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_fluid.cpp	# Code Modification - GPU Blood Fluid
 	renderer/Vulkan/vk_gas_effects.cpp	# Code Modification - Volumetric Gas
 	renderer/Vulkan/vk_halfres.cpp	# Code Modification - Half Resolution Particles
+	renderer/Vulkan/vk_sky.cpp	# Code Modification - Mars Sky
 	renderer/Vulkan/vk_sss.cpp	# Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
 	renderer/Vulkan/vk_vt.cpp	# Code Modification - Vulkan Renderer Stage 12: virtual texturing
 	renderer/Vulkan/vk_stream.cpp	# Code Modification - Texture Streaming: MIP feedback
@@ -812,6 +815,8 @@ set(src_framework
 	framework/EngineCore.cpp # Code Modification - Engine Core
 	framework/CrashReport.cpp # Code Modification - Crash Reports
 	framework/StreamingIO.cpp # Code Modification - Streaming I/O
+	framework/SafeFile.cpp # Code Modification - Safe Files
+	framework/SettingsBackup.cpp # Code Modification - Safe Files
 	framework/Console.cpp
 	framework/DemoFile.cpp
 	framework/DeclAF.cpp
@@ -831,6 +836,7 @@ set(src_framework
 	framework/DeclEffect.cpp # Code Modification - Quake 4 Effects
 	framework/DeclQ4Types.cpp # Code Modification - Quake 4 Support
 	framework/Automation.cpp # Code Modification - DarkRadiant Link
+	framework/EffectPreview.cpp # Code Modification - Effect Preview
 	framework/Benchmark.cpp # Code Modification - Benchmark
 	framework/FrameTimes.cpp # Code Modification - Slow Frame Log
 	# Code Modification - Studio Editor: the in-engine level editor
@@ -858,6 +864,8 @@ set(src_framework
 	framework/async/AsyncClient.cpp
 	framework/async/AsyncNetwork.cpp
 	framework/async/AsyncServer.cpp
+	framework/async/Introduction.cpp # Code Modification - Modern Multiplayer
+	framework/async/RouterPort.cpp # Code Modification - Modern Multiplayer
 	framework/async/MsgChannel.cpp
 	framework/async/NetworkSystem.cpp
 	framework/async/ServerScan.cpp
@@ -944,6 +952,7 @@ set(src_snd
 	sound/snd_emitter.cpp
 	sound/snd_raytrace.cpp # Code Modification - Ray Traced Sound
 	sound/snd_shader.cpp
+	sound/snd_speech.cpp
 	sound/snd_system.cpp
 	sound/snd_wavebake.cpp
 	sound/snd_wavefile.cpp
@@ -971,6 +980,7 @@ set(src_ui
 	ui/GameBustOutWindow.cpp
 	ui/GameSSDWindow.cpp
 	ui/GuiScript.cpp
+	ui/GuiTargets.cpp # Code Modification - Voice Controls
 	ui/ListGUI.cpp
 	ui/ListWindow.cpp
 	ui/MarkerWindow.cpp
@@ -1057,6 +1067,15 @@ endif()
 
 add_globbed_headers(src_idlib "idlib")
 
+# Code Modification - Voice Controls: not for the dedicated server
+set(src_voice
+	framework/VoiceControl.cpp
+	framework/VoiceControl.h
+	framework/VoiceRecognizer.cpp
+	framework/VoiceRecognizer.h
+)
+# End of Code Modification - Voice Controls
+
 if(IMGUI)
 
 	if(SDL3)
@@ -1097,10 +1116,14 @@ set(src_game_shared
 	game_shared/DeathThroes.cpp
 	game_shared/ecs/AISystems.cpp
 	game_shared/ecs/Ecs.cpp
+	game_shared/FaceAnim.cpp
+	game_shared/FireSpread.cpp
 	game_shared/Flesh.cpp
+	game_shared/GameSteps.cpp
 	game_shared/GlassBits.cpp
 	game_shared/GlassPane.cpp
 	game_shared/MapGlass.cpp
+	game_shared/NetSmooth.cpp
 	game_shared/GlassSheet.cpp
 	game_shared/Gore.cpp
 	game_shared/GoreLevel.cpp
@@ -1112,16 +1135,22 @@ set(src_game_shared
 	game_shared/physics/JoltWorld.cpp
 	game_shared/PlayBot.cpp
 	game_shared/PlayBotGrid.cpp
+	game_shared/PoseInertia.cpp
 	game_shared/PrecacheSpawns.cpp
 	game_shared/ProcAnim.cpp
+	game_shared/PropMaterial.cpp
 	game_shared/RemasterExplore.cpp
 	game_shared/RemasterHud.cpp
 	game_shared/Scares.cpp
 	game_shared/Sinew.cpp
 	game_shared/Slash.cpp
 	game_shared/SoftTets.cpp
+	game_shared/SteamLeaks.cpp
 	game_shared/Tear.cpp
 	game_shared/TetFlesh.cpp
+	game_shared/Vehicle.cpp
+	game_shared/PropBreak.cpp
+	game_shared/PropPiece.cpp
 	game_shared/WallDamage.cpp
 	game_shared/Watchers.cpp
 	game_shared/WoundReact.cpp
@@ -1347,6 +1376,7 @@ elseif(APPLE)
 		sys/events.cpp
 		sys/sys_local.cpp
 		sys/posix/posix_net.cpp
+		sys/net_address.cpp # Code Modification - Modern Multiplayer
 		sys/posix/posix_main.cpp
 		sys/OldLogs.cpp # Code Modification - Slow Frame Log
 		sys/stub/crash_stub.cpp # Code Modification - Crash Reports
@@ -1372,6 +1402,7 @@ elseif(WIN32)
 		sys/win32/win_main.cpp
 		sys/OldLogs.cpp # Code Modification - Slow Frame Log
 		sys/win32/win_net.cpp
+		sys/net_address.cpp # Code Modification - Modern Multiplayer
 		sys/win32/win_shared.cpp
 		sys/win32/win_syscon.cpp
 	)
@@ -1402,6 +1433,7 @@ else()
 		sys/events.cpp
 		sys/sys_local.cpp
 		sys/posix/posix_net.cpp
+		sys/net_address.cpp # Code Modification - Modern Multiplayer
 		sys/posix/posix_main.cpp
 		sys/OldLogs.cpp # Code Modification - Slow Frame Log
 		sys/stub/crash_stub.cpp # Code Modification - Crash Reports
@@ -1512,6 +1544,34 @@ endfunction()
 add_library(zstd STATIC libs/zstd/zstd.c)
 # End of Code Modification - KTX2 Textures
 
+# Code Modification - Modern Multiplayer: miniupnpc (BSD) asks home routers for an open port
+set(src_miniupnpc
+	libs/miniupnpc/src/addr_is_reserved.c
+	libs/miniupnpc/src/connecthostport.c
+	libs/miniupnpc/src/igd_desc_parse.c
+	libs/miniupnpc/src/minisoap.c
+	libs/miniupnpc/src/minissdpc.c
+	libs/miniupnpc/src/miniupnpc.c
+	libs/miniupnpc/src/miniwget.c
+	libs/miniupnpc/src/minixml.c
+	libs/miniupnpc/src/portlistingparse.c
+	libs/miniupnpc/src/receivedata.c
+	libs/miniupnpc/src/upnpcommands.c
+	libs/miniupnpc/src/upnpdev.c
+	libs/miniupnpc/src/upnperrors.c
+	libs/miniupnpc/src/upnpreplyparse.c
+)
+add_library(miniupnpc STATIC ${src_miniupnpc})
+target_include_directories(miniupnpc PRIVATE libs/miniupnpc libs/miniupnpc/include)
+target_compile_definitions(miniupnpc PRIVATE MINIUPNP_STATICLIB)
+if(MSVC)
+	target_compile_definitions(miniupnpc PRIVATE _CRT_SECURE_NO_WARNINGS _WINSOCK_DEPRECATED_NO_WARNINGS)
+endif()
+if(NOT WIN32)
+	target_compile_definitions(miniupnpc PRIVATE _GNU_SOURCE _DEFAULT_SOURCE MINIUPNPC_SET_SOCKET_TIMEOUT MINIUPNPC_GET_SRC_ADDR)
+endif()
+# End of Code Modification - Modern Multiplayer
+
 if(CORE)
 	add_executable(${DHEWM3BINARY} WIN32 MACOSX_BUNDLE
 		${src_core}
@@ -1519,6 +1579,7 @@ if(CORE)
 		${src_sys_base}
 		${src_sys_core}
 		${src_imgui}
+		${src_voice} # Code Modification - Voice Controls
 		${src_editor_tools}
 	)
 	
@@ -1527,7 +1588,7 @@ if(CORE)
 		set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT ${DHEWM3BINARY})
 	endif()
 
-	source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_core} ${src_sys_base} ${src_sys_core} ${src_imgui} ${src_editor_tools})
+	source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_core} ${src_sys_base} ${src_sys_core} ${src_imgui} ${src_voice} ${src_editor_tools})
 
 	target_include_directories(${DHEWM3BINARY} PRIVATE "${CMAKE_SOURCE_DIR}/libs/imgui")
 
@@ -1592,6 +1653,7 @@ endif()
 
 	target_link_libraries(${DHEWM3BINARY}
 		zstd # Code Modification - KTX2 Textures
+		miniupnpc # Code Modification - Modern Multiplayer
 		idlib
 		${OPENAL_LIBRARY}
 		${CURL_LIBRARY}
@@ -1634,6 +1696,7 @@ endif()
 	# End of Code Modification - Jolt Physics
 	target_link_libraries(${DHEWM3BINARY}ded
 		zstd # Code Modification - KTX2 Textures
+		miniupnpc # Code Modification - Modern Multiplayer
 		idlib
 		${CURL_LIBRARY}
 		${SDLx_LIBRARY}

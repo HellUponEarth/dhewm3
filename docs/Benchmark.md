@@ -6,6 +6,7 @@ Measures what each drawing step costs the graphics card in the heavy places of a
 | Command | What it does |
 |---|---|
 | `benchmark <map> [monsters]` | loads the level, looks at each view, writes the results, goes back to the menu |
+| `vrTest [map]` | the VR speed test, see below. Also a button: F10, Other Options |
 | `benchmarkAdd [name]` | while playing: adds the current view to the level's list |
 | `benchmarkStop` | ends a run early and writes down what it has |
 
@@ -22,6 +23,20 @@ Measures what each drawing step costs the graphics card in the heavy places of a
 - Every view is measured for `com_benchmarkFrames` frames (default 60) after `com_benchmarkSettle` frames (60) to settle. `com_benchmarkShots 1` saves a picture of each view. `com_benchmarkQuit 1` closes the game after the last view.
 
 `r_vkPassTimes <frames>` prints the same list to the console while playing.
+
+## VR speed test
+
+`vrTest` answers whether the frame rate for a VR headset is within reach, without a headset. There is no headset support behind it.
+It measures up to 12 views of Mars City (or of the given map) four times: the normal picture, one eye at half resolution, both eyes
+at half resolution, and both eyes at two thirds, per axis. The eyes stand side by side in the window, which shows them squeezed.
+
+- The output has the size of a Quest 3's screens, 2064x2208 per eye, brought up from the lower resolution by our own upscaler.
+- Off while the eyes are drawn: path tracing, FSR, motion blur, depth of field, dark corners, colour fringes and grain.
+- The table appears in the console at the end and stands at the top of `benchmarks/results/vr_<map>_001.txt`.
+- **What the numbers leave out:** the headset's own software, and the lopsided angles real eyes need. Building the view and the ray
+  tracing scene runs once per eye here; finished support would share much of it, so it would be faster than this. The smoke, the 3D
+  blood and the bounce light's probes already run once per frame. Each eye reuses the other's last picture, so the image can shimmer a little
+  more than it should; look at the numbers, not at the picture.
 
 ## Slow frame log
 

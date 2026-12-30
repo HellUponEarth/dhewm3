@@ -1504,6 +1504,7 @@ idPlayer::idPlayer() {
 	isChatting				= false;
 
 	selfSmooth				= false;
+	netViewDelay			= 0;	// Code Modification - Modern Multiplayer
 }
 
 /*
@@ -3394,7 +3395,11 @@ idPlayer::ExitCinematic
 ===============
 */
 void idPlayer::ExitCinematic( void ) {
-	Show();
+	// Code Modification - Drivable Vehicles: a driver stays hidden
+	if ( !idAFEntity_Vehicle::DrivenBy( this ) ) {
+		Show();
+	}
+	// End of Code Modification - Drivable Vehicles
 
 	if ( weaponEnabled && weapon.GetEntity() ) {
 		weapon.GetEntity()->ExitCinematic();
@@ -5142,6 +5147,10 @@ void idPlayer::UpdateWeapon( void ) {
 		weapon.GetEntity()->LowerWeapon();
 		tearManager.Mouse( this );
 	// End of Code Modification - Deep Cuts
+	// Code Modification - Drivable Vehicles
+	} else if ( idAFEntity_Vehicle::DrivenBy( this ) || ( focusVehicle && focusVehicle->IsDrivable() ) ) {
+		Weapon_Vehicle();
+	// End of Code Modification - Drivable Vehicles
 	} else if ( ActiveGui() ) {
 		// gui handling overrides weapon use
 		Weapon_GUI();
@@ -5476,6 +5485,7 @@ void idPlayer::UpdateFocus( void ) {
 	oldUI			= focusUI;
 	oldChar			= focusCharacter;
 	oldTalkCursor	= talkCursor;
+	idAFEntity_Vehicle *oldVehicle = focusVehicle;	// Code Modification - Drivable Vehicles
 
 	if ( focusTime <= gameLocal.time ) {
 		ClearFocus();
@@ -5682,6 +5692,7 @@ void idPlayer::UpdateFocus( void ) {
 	if ( cursor && ( oldTalkCursor != talkCursor ) ) {
 		cursor->SetStateInt( "talkcursor", talkCursor );
 	}
+	FocusVehicle( oldVehicle );	// Code Modification - Drivable Vehicles
 
 	if ( oldChar != focusCharacter && hud ) {
 		if ( focusCharacter ) {
@@ -5884,7 +5895,11 @@ void idPlayer::BobCycle( const idVec3 &pushVelocity ) {
 
 		// check for footstep / splash sounds
 		old = bobCycle;
-		bobCycle = (int)( old + bobmove * gameLocal.msecPrecise ) & 255;
+		// Code Modification - Game Steps: whole numbers for a 60 Hz tic, shared out over its steps
+		const int bobTic = (int)( bobmove * gameLocal.msecPrecise / gameLocal.ticScale );
+		const int bobRest = (int)( bobTic * ( 1.0f - gameLocal.ticScale ) );
+		bobCycle = ( old + ( gameLocal.newTic60 ? bobTic - bobRest : bobRest ) ) & 255;
+		// End of Code Modification - Game Steps
 		bobFoot = ( bobCycle & 128 ) >> 7;
 		bobfracsin = idMath::Fabs( sin( ( bobCycle & 127 ) / 127.0 * idMath::PI ) );
 	}
@@ -6106,8 +6121,8 @@ void idPlayer::UpdateViewAngles( void ) {
 	// orient the model towards the direction we're looking
 	SetAngles( idAngles( 0, viewAngles.yaw, 0 ) );
 
-	// save in the log for analyzing weapon angle offsets
-	loggedViewAngles[ gameLocal.framenum & (NUM_LOGGED_VIEW_ANGLES-1) ] = viewAngles;
+	// save in the log for analyzing weapon angle offsets, which counts 60 Hz tics
+	loggedViewAngles[ gameLocal.framenum60 & (NUM_LOGGED_VIEW_ANGLES-1) ] = viewAngles;
 }
 
 /*
@@ -6264,7 +6279,9 @@ void idPlayer::UpdateAir( void ) {
 				hud->HandleNamedEvent( "noAir" );
 			}
 		}
-		airTics--;
+		if ( gameLocal.newTic60 ) {	// Code Modification - Game Steps
+			airTics--;
+		}
 		if ( airTics < 0 ) {
 			airTics = 0;
 			// check for damage
@@ -6284,7 +6301,7 @@ void idPlayer::UpdateAir( void ) {
 				hud->HandleNamedEvent( "Air" );
 			}
 		}
-		airTics+=2;	// regain twice as fast as lose
+		airTics += gameLocal.newTic60 ? 2 : 0;	// Code Modification - Game Steps: newTic60. regain twice as fast as lose
 		if ( airTics > pm_airTics.GetInteger() ) {
 			airTics = pm_airTics.GetInteger();
 		}
@@ -6737,8 +6754,9 @@ void idPlayer::UseVehicle( void ) {
 	idEntity *ent;
 
 	if ( GetBindMaster() && GetBindMaster()->IsType( idAFEntity_Vehicle::Type ) ) {
-		Show();
+		// Code Modification - Drivable Vehicles: shown again by GetOut, if there is room for that
 		static_cast<idAFEntity_Vehicle*>(GetBindMaster())->Use( this );
+		// End of Code Modification - Drivable Vehicles
 	} else {
 		start = GetEyePosition();
 		end = start + viewAngles.ToForward() * 80.0f;
@@ -7073,7 +7091,8 @@ void idPlayer::AdjustBodyAngles( void ) {
 	}
 
 	if ( blend ) {
-		legsYaw = legsYaw * 0.9f + idealLegsYaw * 0.1f;
+		const float legsKeep = gameLocal.StepFactor( 0.9f );	// Code Modification - Game Steps: was 0.9f
+		legsYaw = legsYaw * legsKeep + idealLegsYaw * ( 1.0f - legsKeep );
 	}
 	legsAxis = idAngles( 0.0f, legsYaw, 0.0f ).ToMat3();
 	animator.SetJointAxis( hipJoint, JOINTMOD_WORLD, legsAxis );
@@ -7267,7 +7286,8 @@ void idPlayer::Move( void ) {
 			SetEyeHeight( newEyeOffset );
 		} else {
 			// smooth out duck height changes
-			SetEyeHeight( EyeHeight() * pm_crouchrate.GetFloat() + newEyeOffset * ( 1.0f - pm_crouchrate.GetFloat() ) );
+			const float eyeKeep = gameLocal.StepFactor( pm_crouchrate.GetFloat() );	// Code Modification - Game Steps
+			SetEyeHeight( EyeHeight() * eyeKeep + newEyeOffset * ( 1.0f - eyeKeep ) );
 		}
 	}
 
@@ -7292,7 +7312,7 @@ void idPlayer::Move( void ) {
 				vel.ToVec2() *= pm_walkspeed.GetFloat();
 			} else {
 				// give em a push in the direction they're going
-				vel *= 1.1f;
+				vel *= gameLocal.StepFactor( 1.1f );	// Code Modification - Game Steps: was 1.1f
 			}
 			physicsObj.SetLinearVelocity( vel );
 		}
@@ -7593,7 +7613,7 @@ void idPlayer::Think( void ) {
 
 	if ( !g_stopTime.GetBool() ) {
 
-		if ( !noclip && !spectating && ( health > 0 ) && !IsHidden() ) {
+		if ( !noclip && !spectating && ( health > 0 ) && !IsOutOfSight() ) {	// Code Modification - Drivable Vehicles
 			TouchTriggers();
 		}
 
@@ -7607,7 +7627,7 @@ void idPlayer::Think( void ) {
 #endif
 			if ( g_useDynamicProtection.GetBool() && scale < 1.0f && gameLocal.time - lastDmgTime > 500 ) {
 				if ( scale < 1.0f ) {
-					scale += 0.05f;
+					scale += 0.05f * gameLocal.ticScale;	// Code Modification - Game Steps: ticScale
 				}
 				if ( scale > 1.0f ) {
 					scale = 1.0f;
@@ -8098,6 +8118,11 @@ void idPlayer::CalcDamagePoints( idEntity *inflictor, idEntity *attacker, const 
 
 	damageDef->GetInt( "damage", "20", damage );
 	damage = GetDamageForLocation( damage, location );
+	// Code Modification - Drivable Vehicles
+	if ( idAFEntity_Vehicle::DrivenBy( this ) ) {
+		damage = idMath::FtoiFast( damage * idAFEntity_Vehicle::DrivenBy( this )->GetDamageShare() );
+	}
+	// End of Code Modification - Drivable Vehicles
 
 	idPlayer *player = attacker->IsType( idPlayer::Type ) ? static_cast<idPlayer*>(attacker) : NULL;
 	if ( !gameLocal.isMultiplayer ) {
@@ -8544,11 +8569,11 @@ idAngles idPlayer::GunTurningOffset( void ) {
 
 	a.Zero();
 
-	if ( gameLocal.framenum < NUM_LOGGED_VIEW_ANGLES ) {
+	if ( gameLocal.framenum60 < NUM_LOGGED_VIEW_ANGLES ) {
 		return a;
 	}
 
-	idAngles current = loggedViewAngles[ gameLocal.framenum & (NUM_LOGGED_VIEW_ANGLES-1) ];
+	idAngles current = loggedViewAngles[ gameLocal.framenum60 & (NUM_LOGGED_VIEW_ANGLES-1) ];
 
 	idAngles	av, base;
 	int weaponAngleOffsetAverages;
@@ -8560,7 +8585,7 @@ idAngles idPlayer::GunTurningOffset( void ) {
 
 	// calcualte this so the wrap arounds work properly
 	for ( int j = 1 ; j < weaponAngleOffsetAverages ; j++ ) {
-		idAngles a2 = loggedViewAngles[ ( gameLocal.framenum - j ) & (NUM_LOGGED_VIEW_ANGLES-1) ];
+		idAngles a2 = loggedViewAngles[ ( gameLocal.framenum60 - j ) & (NUM_LOGGED_VIEW_ANGLES-1) ];
 
 		idAngles delta = a2 - current;
 
@@ -8892,6 +8917,10 @@ void idPlayer::CalculateRenderView( void ) {
 				// allow the right player view weapons
 				renderView->viewID = entityNumber + 1;
 			}
+		// Code Modification - Drivable Vehicles
+		} else if ( idAFEntity_Vehicle::DrivenBy( this ) && idAFEntity_Vehicle::DrivenBy( this )->HasChaseCamera() ) {
+			idAFEntity_Vehicle::DrivenBy( this )->GetChaseView( viewAngles, renderView->vieworg, renderView->viewaxis );
+		// End of Code Modification - Drivable Vehicles
 		} else if ( pm_thirdPerson.GetBool() ) {
 			OffsetThirdPersonView( pm_thirdPersonAngle.GetFloat(), pm_thirdPersonRange.GetFloat(), pm_thirdPersonHeight.GetFloat(), pm_thirdPersonClip.GetBool() );
 		} else if ( pm_thirdPersonDeath.GetBool() ) {
@@ -9481,7 +9510,7 @@ void idPlayer::ClientPredictionThink( void ) {
 	UpdateViewAngles();
 
 	// update the smoothed view angles
-	if ( gameLocal.framenum >= smoothedFrame && entityNumber != gameLocal.localClientNum ) {
+	if ( gameLocal.framenum >= smoothedFrame && entityNumber != gameLocal.localClientNum && !netView.IsActive() ) {	// Code Modification - Modern Multiplayer
 		idAngles anglesDiff = viewAngles - smoothedAngles;
 		anglesDiff.Normalize180();
 		if ( idMath::Fabs( anglesDiff.yaw ) < 90.0f && idMath::Fabs( anglesDiff.pitch ) < 90.0f ) {
@@ -9493,11 +9522,28 @@ void idPlayer::ClientPredictionThink( void ) {
 	}
 	smoothedOriginUpdated = false;
 
+	// Code Modification - Modern Multiplayer: move with the real angles, then show the others where they were a moment ago.
+	// The commands of the others that came with the snapshot are real, the repeated ones after them are a guess.
+	const bool interpolate = entityNumber != gameLocal.localClientNum && netView.IsActive();
+	if ( interpolate ) {
+		if ( !isLagged ) {
+			Move();
+		}
+		AddNetPlace( usercmd.duplicateCount == 0 && netTrack.GetKnownTime() == gameLocal.previousTime );
+		if ( gameLocal.isNewFrame ) {
+			netView.Observe( gameLocal.time - netTrack.GetKnownTime() );
+			netTrack.Draw( gameLocal.time - netView.GetDelay() );
+		}
+		viewAngles = netTrack.GetDrawAngles();
+		smoothedAngles = viewAngles;
+	}
+	// End of Code Modification - Modern Multiplayer
+
 	if ( !af.IsActive() ) {
 		AdjustBodyAngles();
 	}
 
-	if ( !isLagged ) {
+	if ( !isLagged && !interpolate ) {
 		// don't allow client to move when lagged
 		Move();
 	}
@@ -9587,6 +9633,18 @@ void idPlayer::ClientPredictionThink( void ) {
 
 /*
 ================
+idPlayer::AddNetPlace
+================
+*/
+// Code Modification - Modern Multiplayer
+void idPlayer::AddNetPlace( bool known ) {
+	const idEntity *ground = physicsObj.GetGroundEntity();
+	netTrack.Add( gameLocal.time, known, physicsObj.GetOrigin(), viewAngles, ground && !ground->IsType( idActor::Type ) ? ground : NULL );
+}
+// End of Code Modification - Modern Multiplayer
+
+/*
+================
 idPlayer::GetPhysicsToVisualTransform
 ================
 */
@@ -9595,6 +9653,15 @@ bool idPlayer::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis ) {
 		af.GetPhysicsToVisualTransform( origin, axis );
 		return true;
 	}
+
+	// Code Modification - Modern Multiplayer
+	if ( entityNumber != gameLocal.localClientNum && netView.IsActive() ) {
+		axis = idAngles( 0.0f, netTrack.GetDrawAngles().yaw, 0.0f ).ToMat3();
+		smoothedOrigin = netTrack.GetDrawOrigin() + modelOffset * axis;
+		origin = ( smoothedOrigin - GetPhysics()->GetOrigin() ) * axis.Transpose();
+		return true;
+	}
+	// End of Code Modification - Modern Multiplayer
 
 	// smoothen the rendered origin and angles of other clients
 	// smooth self origin if snapshots are telling us prediction is off
@@ -9682,6 +9749,10 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
 	msg.WriteBits( weaponGone, 1 );
 	msg.WriteBits( isLagged, 1 );
 	msg.WriteBits( isChatting, 1 );
+	// Code Modification - Modern Multiplayer: the clients only got the angles with later commands, if there were any
+	msg.WriteShort( (short)ANGLE2SHORT( viewAngles.pitch ) );
+	msg.WriteShort( (short)ANGLE2SHORT( viewAngles.yaw ) );
+	// End of Code Modification - Modern Multiplayer
 #ifdef CTF
 	/* Needed for the scoreboard */
 	msg.WriteBits( carryingFlag, 1 );
@@ -9735,6 +9806,14 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	weaponGone = msg.ReadBits( 1 ) != 0;
 	isLagged = msg.ReadBits( 1 ) != 0;
 	isChatting = msg.ReadBits( 1 ) != 0;
+	// Code Modification - Modern Multiplayer
+	const float snapshotPitch = idMath::AngleNormalize180( SHORT2ANGLE( msg.ReadShort() ) );
+	const float snapshotYaw = idMath::AngleNormalize180( SHORT2ANGLE( msg.ReadShort() ) );
+	if ( entityNumber != gameLocal.localClientNum ) {
+		viewAngles.Set( snapshotPitch, snapshotYaw, viewAngles.roll );
+		AddNetPlace( true );
+	}
+	// End of Code Modification - Modern Multiplayer
 #ifdef CTF
 	carryingFlag = msg.ReadBits( 1 ) != 0;
 #endif

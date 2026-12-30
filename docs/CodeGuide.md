@@ -33,7 +33,7 @@ The engine is one program, the game is a library it loads. They only see each ot
 idCommonLocal::Frame                    framework/Common.cpp
     Sys_GenerateEvents                  sys/events.cpp              mouse and keyboard
     idSessionLocal::Frame               framework/Session.cpp       how many tics are due
-        idGameLocal::RunFrame           game/Game_local.cpp         one tic of the world, 60 a second
+        idGameLocal::RunFrame           game/Game_local.cpp         one step of the world, 120 a second (g_gameHz)
             idPlayer::Think             game/Player.cpp
             idAI::Think                 game/ai/AI.cpp
     idSessionLocal::UpdateScreen        framework/Session.cpp
@@ -56,13 +56,15 @@ weapon does is text you can edit without building anything.
 | Monsters | `game/ai/AI.cpp`; finding a way: `game/ai/AI_pathing.cpp`; what scripts can call: `game/ai/AI_events.cpp` |
 | Loading what the scripts of a level spawn | `game_shared/PrecacheSpawns.cpp` |
 | How often monsters think | `game_shared/ecs/AISystems.cpp` |
+| Steps of the game a second, and how code that runs in every step has to handle time | `game_shared/GameSteps.cpp` |
+| Mouths and expressions of talking characters | the poses: `game_shared/FaceAnim.cpp`; what is heard in a voice: `sound/snd_speech.cpp`. See [TalkingFaces.md](TalkingFaces.md) |
 | Damage by body part, pain, ragdolls | `game/Actor.cpp`, `game/AFEntity.cpp` |
 | Doors, lifts, trains | `game/Mover.cpp` |
 | Pickups | `game/Item.cpp` |
 | Triggers and what they set off | `game/Trigger.cpp`, `game/Target.cpp` |
 | Crates, barrels | `game/Moveable.cpp` |
 | Lights, small entities | `game/Light.cpp`, `game/Misc.cpp` |
-| Physics of ragdolls, boxes | `game/physics/Physics_AF.cpp`, `game/physics/Physics_RigidBody.cpp`; with `g_physicsJolt 1`: `game_shared/physics/JoltRagdoll.cpp`, `game_shared/physics/JoltWorld.cpp`, and the engine's side in `framework/JoltPhysics.cpp` |
+| Physics of ragdolls, boxes | `game/physics/Physics_AF.cpp`, `game/physics/Physics_RigidBody.cpp`; with `g_physicsJolt 1` (default): `game_shared/physics/JoltRagdoll.cpp`, `game_shared/physics/JoltWorld.cpp`, and the engine's side in `framework/JoltPhysics.cpp` |
 | Script language | `game/script/Script_Compiler.cpp`, `game/script/Script_Interpreter.cpp`; the calls: `game/script/Script_Thread.cpp` |
 | Cheats and test commands | `game/gamesys/SysCmds.cpp` |
 | Multiplayer | `game/MultiplayerGame.cpp`, `game/Game_network.cpp` |
@@ -93,11 +95,13 @@ for people who want the original game.
 | What | Where |
 | --- | --- |
 | When something scary happens | `game_shared/Horror.cpp` |
+| How fights follow the health and ammunition | `game_shared/Horror.cpp`, `MayAttack()` |
 | What happens then; a new scare goes here | `game_shared/Scares.cpp` |
 | Subtitles and what is drawn over the HUD | `game_shared/RemasterHud.cpp` |
 | Supplies on and off the main path | `game_shared/RemasterExplore.cpp` |
 | Cloth | `game_shared/Cloth.cpp` |
 | Monsters that flinch and breathe on top of their animations | `game_shared/ProcAnim.cpp` |
+| Monsters that flow from one animation into the next | `game_shared/PoseInertia.cpp` |
 
 ### Graphics
 
@@ -108,6 +112,7 @@ for people who want the original game.
 | Models | `renderer/Model.cpp`, `renderer/Model_md5.cpp`, `renderer/Model_iqm.cpp`; monsters skinned on the card: `renderer/GpuSkinning.cpp`, `renderer/Vulkan/vk_skin.cpp` |
 | Real 3D from flat textures | `renderer/ReliefMesh.cpp`; models in place of wall pictures: `renderer/WallPanels.cpp` |
 | Holes and dents in walls | what a shot does: `game_shared/WallDamage.cpp`; how the wall is cut: `renderer/WallHoles.cpp` |
+| Spreading fire | what burns and how fast: `Fuel()` in `game_shared/FireSpread.cpp`; what a prop is made of: `game_shared/PropMaterial.cpp`; see [SpreadingFire.md](SpreadingFire.md) |
 | What gets drawn at all | `renderer/tr_main.cpp`, `renderer/tr_light.cpp`, `renderer/RenderWorld_portals.cpp` |
 | Copying the next rooms to the card before they are seen | `renderer/MeshesAhead.cpp`, `VK_Scene_MeshesAhead` in `renderer/Vulkan/vk_scene.cpp` |
 | Order of the passes | `renderer/Vulkan/vk_backend.cpp` |
@@ -119,6 +124,7 @@ for people who want the original game.
 | How dark the game is | the five values named at `r_vkExposure` in `renderer/Vulkan/vk_post.cpp` |
 | Bloom, exposure, blur, film look | `renderer/Vulkan/vk_post.cpp` |
 | Fog | `renderer/Vulkan/vk_gi.cpp`, `renderer/Vulkan/shaders/fog_inject.comp` |
+| Sky, sun, dust and storms of Mars | `renderer/MarsSky.cpp` (weather, places), `renderer/Vulkan/shaders/sky_common.glsl` (look), `renderer/Vulkan/vk_sky.cpp` |
 | Videos on screens and in cutscenes | `renderer/Cinematic.cpp` (the game's RoQ files), `renderer/CinematicHD.cpp` (remastered ones, [HDVideos.md](HDVideos.md)) |
 | Upscaling | `renderer/Vulkan/vk_fsr.cpp` |
 | Smoke, fire, particles | `renderer/Vulkan/vk_gas.cpp`, `renderer/Vulkan/vk_particles.cpp`; sparks and their light: `renderer/Vulkan/vk_sparks.cpp`, `renderer/Vulkan/vk_spark_lights.cpp` |
@@ -140,6 +146,7 @@ edit that file by hand. More in [VulkanRenderer.md](VulkanRenderer.md).
 | How GUIs are drawn | `ui/DeviceContext.cpp` |
 | Sound volume, echo, streaming | `sound/snd_world.cpp`, `sound/snd_system.cpp` |
 | Ray traced sound | `sound/snd_raytrace.cpp`; the sound waves of a level, worked out beforehand: `sound/snd_wavebake.cpp`, `sound/snd_waves.cpp` |
+| Voice controls | `framework/VoiceControl.cpp`, [VoiceControls.md](VoiceControls.md) |
 | Keys and gamepad | `sys/events.cpp`, `framework/KeyInput.cpp`, `framework/UsercmdGen.cpp` |
 
 ### Engine
@@ -149,6 +156,7 @@ edit that file by hand. More in [VulkanRenderer.md](VulkanRenderer.md).
 | Startup, shutdown, errors | `framework/Common.cpp` |
 | Which folder or pk4 a file comes from | `framework/FileSystem.cpp` |
 | Loading a level, savegames | `framework/Session.cpp` |
+| Writing savegames and settings, backups | `framework/SafeFile.cpp`, `framework/SettingsBackup.cpp` |
 | Work on several processor cores | `framework/JobSystem.h`, [EngineCore.md](EngineCore.md) |
 | Quake 4 and Prey | `framework/GameProfile.cpp`, `framework/EngineModule.h`; Quake 4's effects: `renderer/EffectSystem.cpp`, its decls: `framework/DeclQ4Types.cpp` |
 | Measuring speed | `framework/Benchmark.cpp`, `framework/FrameTimes.cpp` |
@@ -191,7 +199,8 @@ static idCVar g_example( "g_example", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 
 **An entity.** Derive from `idEntity`, add `CLASS_PROTOTYPE` to the class and `CLASS_DECLARATION` to the `.cpp`,
 write `Spawn`, `Save` and `Restore`, and an entityDef whose `spawnclass` names the class. `game/Target.cpp` is
-full of small ones to copy. Anything `Save` writes, `Restore` must read in the same order.
+full of small ones to copy. Anything `Save` writes, `Restore` must read in the same order. What you add to a
+class that is saved already goes into a block of its own, see [SafeSaves.md](SafeSaves.md).
 
 **A script call.** An `idEventDef` and an `EVENT` line in the entity's `CLASS_DECLARATION`, then the line in
 `script/doom_events.script` in the pk4.

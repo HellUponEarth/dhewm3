@@ -44,6 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include "idlib/hashing/CRC32.h"
 #include "idlib/LangDict.h"
+#include "framework/SafeFile.h"	// Code Modification - Safe Files
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/async/AsyncNetwork.h"
 #include "framework/Console.h"
@@ -59,6 +60,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 #include "framework/studio/Studio.h" // Code Modification - Studio Editor
+#include "framework/VoiceControl.h" // Code Modification - Voice Controls
 
 #if defined(__AROS__)
 #define CDKEY_FILEPATH CDKEY_FILE
@@ -347,6 +349,7 @@ void idSessionLocal::Clear() {
 	cmdDemoFile = NULL;
 
 	syncNextGameFrame = false;
+	loggedGameHz = USERCMD_HZ;	// Code Modification - Game Steps
 	mapSpawned = false;
 	guiActive = NULL;
 	aviCaptureMode = false;
@@ -1279,7 +1282,11 @@ SaveCmdDemoFromFile
 */
 void idSessionLocal::SaveCmdDemoToFile( idFile *file ) {
 
-	mapSpawnData.serverInfo.WriteToFileHandle( file );
+	// Code Modification - Game Steps: the commands only mean the same at the rate they were made at, see LoadCmdDemoFromFile
+	idDict serverInfo = mapSpawnData.serverInfo;
+	serverInfo.SetInt( "gameHz", loggedGameHz );
+	serverInfo.WriteToFileHandle( file );
+	// End of Code Modification - Game Steps
 
 	for ( int i = 0 ; i < MAX_ASYNC_CLIENTS ; i++ ) {
 		mapSpawnData.userInfo[i].WriteToFileHandle( file );
@@ -1302,6 +1309,9 @@ idSessionLocal::LoadCmdDemoFromFile
 void idSessionLocal::LoadCmdDemoFromFile( idFile *file ) {
 
 	mapSpawnData.serverInfo.ReadFromFileHandle( file );
+	// Code Modification - Game Steps: the game takes this over its own setting. Demos without it are older, they had 60.
+	mapSpawnData.serverInfo.SetInt( "gameHz", mapSpawnData.serverInfo.GetInt( "gameHz", va( "%d", USERCMD_HZ ) ) );
+	// End of Code Modification - Game Steps
 
 	for ( int i = 0 ; i < MAX_ASYNC_CLIENTS ; i++ ) {
 		mapSpawnData.userInfo[i].ReadFromFileHandle( file );
@@ -1415,18 +1425,18 @@ void idSessionLocal::TimeCmdDemo( const char *demoName ) {
 		RunGameTic();
 		count++;
 
-		if ( count / 3600 != ( count - 1 ) / 3600 ) {
+		if ( count % Com_GameTics( 3600 ) == 0 ) {
 			minuteEnd = Sys_Milliseconds();
 			sec = ( minuteEnd - minuteStart ) / 1000.0;
 			minuteStart = minuteEnd;
-			common->Printf( "minute %i took %3.1f seconds\n", count / 3600, sec );
+			common->Printf( "minute %i took %3.1f seconds\n", count / Com_GameTics( 3600 ), sec );
 			UpdateScreen();
 		}
 	}
 
 	int		endTime = Sys_Milliseconds();
 	sec = ( endTime - startTime ) / 1000.0;
-	common->Printf( "%i seconds of game, replayed in %5.1f seconds\n", count / 60, sec );
+	common->Printf( "%i seconds of game, replayed in %5.1f seconds\n", count / Com_GameTics( 60 ), sec );
 }
 
 /*
@@ -1456,6 +1466,7 @@ void idSessionLocal::UnloadMap() {
 	}
 
 	mapSpawned = false;
+	Com_SetGameHz( USERCMD_HZ );	// Code Modification - Game Steps: menus and demos; the next level asks again
 
 	// DG: that state needs to be reset now
 	Sys_SetInteractiveIngameGuiActive( false, NULL );
@@ -1780,7 +1791,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	if ( !idAsyncNetwork::IsActive() && !loadingSaveGame ) {
 		// run a few frames to allow everything to settle
-		for ( i = 0; i < 10; i++ ) {
+		for ( i = 0; i < Com_GameTics( 10 ); i++ ) {	// Code Modification - Game Steps: the same time
 			game->RunFrame( mapSpawnData.mapSpawnUsercmd );
 		}
 	}
@@ -1796,7 +1807,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	// up to 0.6 seconds, so the game runs past that point while the loading screen is still up.
 	if ( !idAsyncNetwork::IsActive() && !loadingSaveGame ) {
 		const int before = Sys_Milliseconds();
-		for ( i = 0; i < 8; i++ ) {		// with the 10 above 288 ms, the pictures are due after 250
+		for ( i = 0; i < Com_GameTics( 8 ); i++ ) {		// with the 10 above 288 ms, the pictures are due after 250
 			game->RunFrame( mapSpawnData.mapSpawnUsercmd );
 		}
 		common->Printf( "%6d msec for the first pictures\n", Sys_Milliseconds() - before );
@@ -1826,6 +1837,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	// start saving commands for possible writeCmdDemo usage
 	logIndex = 0;
+	loggedGameHz = com_gameHz;	// Code Modification - Game Steps: writeCmdDemo works after the level too
 	statIndex = 0;
 	lastSaveIndex = 0;
 
@@ -2061,15 +2073,7 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 	descriptionFile.SetFileExtension( ".txt" );
 
 	// Open savegame file
-	idFile *fileOut = fileSystem->OpenFileWrite( gameFile );
-	if ( fileOut == NULL ) {
-		common->Warning( "Failed to open save file '%s'\n", gameFile.c_str() );
-		if ( pauseWorld ) {
-			soundSystem->SetPlayingSoundWorld( pauseWorld );
-			pauseWorld->UnPause();
-		}
-		return false;
-	}
+	idFile *fileOut = SafeFile_OpenWrite( gameFile, SAFEFILE_SAVEGAME );	// Code Modification - Safe Files
 
 	// Write SaveGame Header:
 	// Game Name / Version / Map Name / Persistant Player Info
@@ -2088,7 +2092,13 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 	// persistent player info
 	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
 		mapSpawnData.persistentPlayerInfo[i] = game->GetPersistentPlayerInfo( i );
+		// Code Modification - Safe Files: older builds ignore the unused last player, so they still load the savegame
+		if ( i == MAX_ASYNC_CLIENTS - 1 ) {
+			mapSpawnData.persistentPlayerInfo[i].Set( SAFEFILE_BEGIN, "1" );
+		}
+		// End of Code Modification - Safe Files
 		mapSpawnData.persistentPlayerInfo[i].WriteToFileHandle( fileOut );
+		mapSpawnData.persistentPlayerInfo[i].Delete( SAFEFILE_BEGIN );	// Code Modification - Safe Files
 	}
 
 	// let the game save its state
@@ -2107,15 +2117,7 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 
 	// Write description, which is just a text file with
 	// the unclean save name on line 1, map name on line 2, screenshot on line 3
-	idFile *fileDesc = fileSystem->OpenFileWrite( descriptionFile );
-	if ( fileDesc == NULL ) {
-		common->Warning( "Failed to open description file '%s'\n", descriptionFile.c_str() );
-		if ( pauseWorld ) {
-			soundSystem->SetPlayingSoundWorld( pauseWorld );
-			pauseWorld->UnPause();
-		}
-		return false;
-	}
+	idFile *fileDesc = SafeFile_OpenWrite( descriptionFile, SAFEFILE_PLAIN );	// Code Modification - Safe Files
 
 	idStr description = saveName;
 	description.Replace( "\\", "\\\\" );
@@ -2152,6 +2154,51 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 #endif
 }
 
+// Code Modification - Safe Files
+#ifndef ID_DEDICATED
+/*
+===============
+OpenSaveGame
+
+Reads all of it into memory. Takes the previous version if the savegame is damaged.
+===============
+*/
+static idFile *OpenSaveGame( const char *fileName, const char *gameDir ) {
+	const char *folders[2] = { "savegames/", "savegames/backup/" };
+	for ( int i = 0; i < 2; i++ ) {
+		const idStr path = idStr( folders[i] ) + fileName;
+		idFile *file = fileSystem->OpenFileRead( path, true, gameDir );
+		if ( file == NULL ) {
+			if ( i == 0 ) {
+				return NULL;
+			}
+			break;
+		}
+		idFile_Memory *copy = new idFile_Memory( path );
+		copy->SetGranularity( file->Length() + 1 );
+		idList<byte> data;
+		data.SetNum( file->Length() );
+		const bool complete = file->Read( data.Ptr(), data.Num() ) == data.Num();
+		const idStr date = Sys_TimeStampToStr( file->Timestamp() );
+		fileSystem->CloseFile( file );
+		copy->Write( data.Ptr(), data.Num() );
+		copy->MakeReadOnly();
+		if ( complete && !SafeFile_IsDamaged( copy, false ) ) {
+			if ( i > 0 ) {
+				common->Warning( "Loading the previous version of the savegame, %s", path.c_str() );
+				SafeFile_Tell( va( "This savegame is damaged. Its previous version was loaded:\n%s", date.c_str() ) );
+			}
+			return copy;
+		}
+		common->Warning( "The savegame %s is damaged", path.c_str() );
+		delete copy;
+	}
+	SafeFile_Tell( "This savegame is damaged, and there is no previous version of it." );
+	return NULL;
+}
+#endif
+// End of Code Modification - Safe Files
+
 /*
 ===============
 idSessionLocal::LoadGame
@@ -2183,7 +2230,7 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 	// Open savegame file
 	// only allow loads from the game directory because we don't want a base game to load
 	idStr game = cvarSystem->GetCVarString( "fs_game" );
-	savegameFile = fileSystem->OpenFileRead( in, true, game.Length() ? game : NULL );
+	savegameFile = OpenSaveGame( loadFile, game.Length() ? game.c_str() : NULL );	// Code Modification - Safe Files
 
 	if ( savegameFile == NULL ) {
 		common->Warning( "Couldn't open savegame file %s", in.c_str() );
@@ -2217,6 +2264,7 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 	// persistent player info
 	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
 		mapSpawnData.persistentPlayerInfo[i].ReadFromFileHandle( savegameFile );
+		mapSpawnData.persistentPlayerInfo[i].Delete( SAFEFILE_BEGIN );	// Code Modification - Safe Files
 	}
 
 	// check the version, if it doesn't match, cancel the loadgame,
@@ -2369,6 +2417,12 @@ idSessionLocal::ProcessEvent
 ===============
 */
 bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
+	// Code Modification - Voice Controls: the talk key also works in menus and the console, which take all keys
+	if ( Voice_KeyEvent( event ) ) {
+		return true;
+	}
+	// End of Code Modification - Voice Controls
+
 	// hitting escape anywhere brings up the menu
 	// DG: but shift-escape should bring up console instead so ignore that
 	if ( !guiActive && event->evType == SE_KEY && event->evValue2 == 1
@@ -2467,12 +2521,12 @@ void idSessionLocal::AdvanceRenderDemo( bool singleFrameOnly ) {
 	int skipFrames = 0;
 
 	if ( !aviCaptureMode && !timeDemo && !singleFrameOnly ) {
-		skipFrames = ( (latchedTicNumber - lastDemoTic) / USERCMD_PER_DEMO_FRAME ) - 1;
+		skipFrames = ( (latchedTicNumber - lastDemoTic) / Com_GameTics( USERCMD_PER_DEMO_FRAME ) ) - 1;
 		// never skip too many frames, just let it go into slightly slow motion
 		if ( skipFrames > 4 ) {
 			skipFrames = 4;
 		}
-		lastDemoTic = latchedTicNumber - latchedTicNumber % USERCMD_PER_DEMO_FRAME;
+		lastDemoTic = latchedTicNumber - latchedTicNumber % Com_GameTics( USERCMD_PER_DEMO_FRAME );
 	} else {
 		// always advance a single frame with avidemo and timedemo
 		lastDemoTic = latchedTicNumber;
@@ -2715,6 +2769,8 @@ void idSessionLocal::Draw() {
 	if ( !fullConsole ) {
 		console->Draw( false );
 	}
+
+	Voice_Draw();	// Code Modification - Voice Controls
 }
 
 /*
@@ -2864,21 +2920,22 @@ void idSessionLocal::Frame() {
 	}
 
 	// se how many tics we should have before continuing
-	int	minTic = latchedTicNumber + 1;
+	// Code Modification - Game Steps: the numbers of tics in here are 60 Hz ones. At 120 steps a second a frame runs two.
+	int	minTic = latchedTicNumber + Com_GameTics( 1 );
 	if ( com_minTics.GetInteger() > 1 ) {
-		minTic = lastGameTic + com_minTics.GetInteger();
+		minTic = lastGameTic + Com_GameTics( com_minTics.GetInteger() );
 	}
 
 	if ( readDemo ) {
 		if ( !timeDemo && numDemoFrames != 1 ) {
-			minTic = lastDemoTic + USERCMD_PER_DEMO_FRAME;
+			minTic = lastDemoTic + Com_GameTics( USERCMD_PER_DEMO_FRAME );
 		} else {
 			// timedemos and demoshots will run as fast as they can, other demos
 			// will not run more than 30 hz
 			minTic = latchedTicNumber;
 		}
 	} else if ( writeDemo ) {
-		minTic = lastGameTic + USERCMD_PER_DEMO_FRAME;		// demos are recorded at 30 hz
+		minTic = lastGameTic + Com_GameTics( USERCMD_PER_DEMO_FRAME );		// demos are recorded at 30 hz
 	}
 
 	// fixedTic lets us run a forced number of usercmd each frame without timing
@@ -2971,21 +3028,21 @@ void idSessionLocal::Frame() {
 
 	// don't let a long onDemand sound load unsync everything
 	if ( timeHitch ) {
-		int	skip = timeHitch / USERCMD_MSEC;
+		int	skip = Com_GameTics( timeHitch / USERCMD_MSEC );
 		lastGameTic += skip;
 		numCmdsToRun -= skip;
 		timeHitch = 0;
 	}
 
 	// don't get too far behind after a hitch
-	if ( numCmdsToRun > 10 ) {
-		lastGameTic = latchedTicNumber - 10;
+	if ( numCmdsToRun > Com_GameTics( 10 ) ) {
+		lastGameTic = latchedTicNumber - Com_GameTics( 10 );
 	}
 
 	// never use more than USERCMD_PER_DEMO_FRAME,
 	// which makes it go into slow motion when recording
 	if ( writeDemo ) {
-		int fixedTic = USERCMD_PER_DEMO_FRAME;
+		int fixedTic = Com_GameTics( USERCMD_PER_DEMO_FRAME );
 		// we should have waited long enough
 		if ( numCmdsToRun < fixedTic ) {
 			common->Error( "idSessionLocal::Frame: numCmdsToRun < fixedTic" );
@@ -2995,10 +3052,11 @@ void idSessionLocal::Frame() {
 	} else if ( com_fixedTic.GetInteger() > 0 ) {
 		// this may cause commands run in a previous frame to
 		// be run again if we are going at above the real time rate
-		lastGameTic = latchedTicNumber - com_fixedTic.GetInteger();
+		lastGameTic = latchedTicNumber - Com_GameTics( com_fixedTic.GetInteger() );
 	} else if (	aviCaptureMode ) {
-		lastGameTic = latchedTicNumber - com_aviDemoTics.GetInteger();
+		lastGameTic = latchedTicNumber - Com_GameTics( com_aviDemoTics.GetInteger() );
 	}
+	// End of Code Modification - Game Steps
 
 	// force only one game frame update this frame.  the game code requests this after skipping cinematics
 	// so we come back immediately after the cinematic is done instead of a few frames later which can
@@ -3106,7 +3164,7 @@ void idSessionLocal::RunGameTic() {
 		loggedUsercmds[logIndex].cmd = cmd;
 		// save the consistencyHash for demo playback verification
 		loggedUsercmds[logIndex].consistencyHash = ret.consistencyHash;
-		if (logIndex % 30 == 0 && statIndex < MAX_LOGGED_STATS) {
+		if (logIndex % Com_GameTics( 30 ) == 0 && statIndex < MAX_LOGGED_STATS) {
 			loggedStats[statIndex].health = ret.health;
 			loggedStats[statIndex].heartRate = ret.heartRate;
 			loggedStats[statIndex].stamina = ret.stamina;
@@ -3352,20 +3410,12 @@ void idSessionLocal::WriteCDKey( void ) {
 	// occasionally on windows, but mostly on Linux and OSX, the fs_configpath/base may not exist in full
 	OSPath = fileSystem->BuildOSPath( cvarSystem->GetCVarString( "fs_configpath" ), BASE_GAMEDIR, CDKEY_FILE );
 	fileSystem->CreateOSPath( OSPath );
-	f = fileSystem->OpenFileWrite( filename, "fs_configpath" );
-	if ( !f ) {
-		common->Printf( "Couldn't write %s.\n", filename.c_str() );
-		return;
-	}
+	f = SafeFile_OpenWrite( filename, SAFEFILE_PLAIN, "fs_configpath" );	// Code Modification - Safe Files
 	f->Printf( "%s%s", cdkey, CDKEY_TEXT );
 	fileSystem->CloseFile( f );
 
 	filename = XPKEY_FILEPATH;
-	f = fileSystem->OpenFileWrite( filename, "fs_configpath" );
-	if ( !f ) {
-		common->Printf( "Couldn't write %s.\n", filename.c_str() );
-		return;
-	}
+	f = SafeFile_OpenWrite( filename, SAFEFILE_PLAIN, "fs_configpath" );	// Code Modification - Safe Files
 	f->Printf( "%s%s", xpkey, CDKEY_TEXT );
 	fileSystem->CloseFile( f );
 }

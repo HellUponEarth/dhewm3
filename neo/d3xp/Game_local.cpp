@@ -83,6 +83,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "ecs/AISystems.h"
 #include "MapGlass.h"	// Code Modification - Breaking Glass
 #include "WallDamage.h"	// Code Modification - Wall Holes
+#include "PropBreak.h"	// Code Modification - Breaking Props
+#include "SteamLeaks.h"	// Code Modification - Steam Leaks
+#include "FireSpread.h"	// Code Modification - Spreading Fire
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
 
@@ -91,7 +94,6 @@ const idVec3 DEFAULT_GRAVITY_VEC3( 0, 0, -DEFAULT_GRAVITY );
 
 const int	CINEMATIC_SKIP_DELAY	= SEC2MS( 2.0f );
 
-const float USERCMD_MSEC_PRECISE = 1000.0f/60.0f;
 
 #ifdef GAME_DLL
 
@@ -111,6 +113,7 @@ idCollisionModelManager *	collisionModelManager = NULL;
 idJobSystem *				jobSystem = NULL; // Code Modification - Job System
 const screenColorService_t *screenColors = NULL; // Code Modification - Screen Lights
 const screenButtonsService_t *screenButtons = NULL; // Code Modification - Play Bot
+const gameRateService_t *	gameRate = NULL; // Code Modification - Game Steps
 idCVar *					idCVar::staticVars = NULL;
 
 idCVar com_forceGenericSIMD( "com_forceGenericSIMD", "0", CVAR_BOOL|CVAR_SYSTEM, "force generic platform independent SIMD" );
@@ -203,6 +206,11 @@ extern "C" ID_GAME_API gameExport_t *GetGameAPI( gameImport_t *import ) {
 			screenButtons = static_cast<const screenButtonsService_t *>( import->importEx->GetEngineExtension( SCREEN_BUTTONS_EXTENSION, SCREEN_BUTTONS_VERSION ) );
 		}
 		// End of Code Modification - Play Bot
+		// Code Modification - Game Steps
+		if ( import->importEx ) {
+			gameRate = static_cast<const gameRateService_t *>( import->importEx->GetEngineExtension( GAME_RATE_EXTENSION, GAME_RATE_VERSION ) );
+		}
+		// End of Code Modification - Game Steps
 	}
 
 	// set interface pointers used by idLib
@@ -299,6 +307,7 @@ void idGameLocal::Clear( void ) {
 	cinematicStopTime = 0;
 	cinematicMaxSkipTime = 0;
 	framenum = 0;
+	InitStepLength( USERCMD_HZ );	// Code Modification - Game Steps: before ResetSlowTimeVars
 	previousTime = 0;
 	time = 0;
 	vacuumAreaNum = 0;
@@ -683,7 +692,7 @@ void idGameLocal::SaveGame( idFile *f ) {
 	savegame.WriteInt( time );
 
 #ifdef _D3XP
-	savegame.WriteInt( msec );
+	savegame.WriteInt( (int)( msecPrecise / ticScale + 0.01f ) );	// Code Modification - Game Steps: savegames hold 60 Hz tics
 #endif
 
 	savegame.WriteInt( vacuumAreaNum );
@@ -704,11 +713,11 @@ void idGameLocal::SaveGame( idFile *f ) {
 	portalSkyEnt.Save( &savegame );
 	savegame.WriteBool( portalSkyActive );
 
-	fast.Save( &savegame );
-	slow.Save( &savegame );
+	fast.Save( &savegame, ticScale );
+	slow.Save( &savegame, ticScale );
 
 	savegame.WriteInt( slowmoState );
-	savegame.WriteFloat( slowmoMsec );
+	savegame.WriteFloat( slowmoMsec / ticScale );	// Code Modification - Game Steps
 	savegame.WriteBool( quickSlowmoReset );
 #endif
 
@@ -755,7 +764,26 @@ void idGameLocal::SaveGame( idFile *f ) {
 	// write out pending events
 	idEvent::Save( &savegame );
 
-	wallDamage.Save( &savegame );	// Code Modification - Wall Holes
+	// Code Modification - Save Blocks: a named block for each system that belongs to the whole game
+	{
+		idSaveBlock systems( &savegame );
+		{
+			idSaveBlock block( &savegame, "wallDamage" );
+			wallDamage.Save( &savegame );
+		}
+		propBreaker.Save( &savegame );	// Code Modification - Breaking Props
+		// Code Modification - Spreading Fire
+		{
+			idSaveBlock block( &savegame, "steamLeaks" );
+			steamLeaks.Save( &savegame );
+		}
+		{
+			idSaveBlock block( &savegame, "fire" );
+			fireSpread.Save( &savegame );
+		}
+		// End of Code Modification - Spreading Fire
+	}
+	// End of Code Modification - Save Blocks
 
 	savegame.Close();
 }
@@ -1087,6 +1115,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	previousTime	= 0;
 	time			= 0;
 	framenum		= 0;
+	UpdateTic60();	// Code Modification - Game Steps
 	sessionCommand = "";
 	nextGibTime		= 0;
 
@@ -1132,6 +1161,8 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	idGutStrand::Precache();	// Code Modification - Guts
 	idOrgan::Precache();		// Code Modification - Organs
 	idTearManager::Precache();		// Code Modification - Flesh Tearing
+	idSteamLeaks::Precache();		// Code Modification - Steam Leaks
+	idFireSpread::Precache();		// Code Modification - Spreading Fire
 
 	if ( !sameMap ) {
 		mapFile->RemovePrimitiveData();
@@ -1407,6 +1438,8 @@ void idGameLocal::InitFromNewMap(const char* mapName, idRenderWorld* renderWorld
 	gameRenderWorld = renderWorld;
 	gameSoundWorld = soundWorld;
 
+	SetGameHz( false );	// Code Modification - Game Steps
+
 	LoadMap( mapName, randseed );
 
 	InitScriptForMap();
@@ -1495,6 +1528,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		return false;
 	}
 
+	SetGameHz( true );	// Code Modification - Game Steps
+
 	// load the map needed for this savegame
 	LoadMap( mapName, 0 );
 
@@ -1549,8 +1584,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadInt( num );
 	for( i = 0; i < num; i++ ) {
 		savegame.ReadObject( reinterpret_cast<idClass *&>( ent ) );
-		assert( ent );
-		if ( ent ) {
+		if ( ent ) {	// Code Modification - Save Blocks: NULL if only a newer build has the class
 			ent->spawnNode.AddToEnd( spawnedEntities );
 		}
 	}
@@ -1558,7 +1592,6 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadInt( num );
 	for( i = 0; i < num; i++ ) {
 		savegame.ReadObject( reinterpret_cast<idClass *&>( ent ) );
-		assert( ent );
 		if ( ent ) {
 			ent->activeNode.AddToEnd( activeEntities );
 		}
@@ -1599,6 +1632,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadInt( (int &)gameType );
 
 	savegame.ReadInt( framenum );
+	UpdateTic60();	// Code Modification - Game Steps
 	savegame.ReadInt( previousTime );
 	savegame.ReadInt( time );
 
@@ -1624,14 +1658,15 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	portalSkyEnt.Restore( &savegame );
 	savegame.ReadBool( portalSkyActive );
 
-	fast.Restore( &savegame );
-	slow.Restore( &savegame );
+	fast.Restore( &savegame, ticScale );
+	slow.Restore( &savegame, ticScale );
 
 	int blah;
 	savegame.ReadInt( blah );
 	slowmoState = (slowmoState_t)blah;
 
 	savegame.ReadFloat( slowmoMsec );
+	slowmoMsec *= ticScale;	// Code Modification - Game Steps
 	savegame.ReadBool( quickSlowmoReset );
 
 	if ( slowmoState == SLOWMO_STATE_OFF ) {
@@ -1640,7 +1675,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		}
 		// DG: not saving/restoring msecPrecise to avoid breaking savegames
 		//     if slowmo is off, this is the value msec(Precise) should have
-		msecPrecise = USERCMD_MSEC_PRECISE;
+		msecPrecise = stepMsec;
 	}
 	else {
 		if ( gameSoundWorld ) {
@@ -1648,10 +1683,10 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		}
 		// DG: msec(Precise) should be set frequently anyway, so using the approximate msec
 		//     in the slowmo-case should be good enough (I know, famous last words etc)
-		msecPrecise = msec;
+		msecPrecise = slow.msecPrecise;	// Code Modification - Game Steps: was msec
 	}
 	if ( gameSoundWorld ) {
-		gameSoundWorld->SetSlowmoSpeed( slowmoMsec / USERCMD_MSEC_PRECISE ); // DG: slowmoMsec now is precise
+		gameSoundWorld->SetSlowmoSpeed( slowmoMsec / stepMsec ); // DG: slowmoMsec now is precise
 	}
 #endif
 
@@ -1701,11 +1736,34 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// Read out pending events
 	idEvent::Restore( &savegame );
 
-	// Code Modification - Wall Holes
-	if ( savegame.GetInternalSavegameVersion() >= 6 ) {
+	// Code Modification - Save Blocks
+	if ( savegame.GetInternalSavegameVersion() >= SAVE_BLOCKS_VERSION ) {
+		idRestoreBlock systems( &savegame );
+		{
+			idRestoreBlock block( &savegame, "wallDamage" );
+			if ( block.Found() ) {
+				wallDamage.Restore( &savegame );
+			}
+		}
+		propBreaker.Restore( &savegame );	// Code Modification - Breaking Props
+		// Code Modification - Spreading Fire
+		{
+			idRestoreBlock block( &savegame, "steamLeaks" );
+			if ( block.Found() ) {
+				steamLeaks.Restore( &savegame );
+			}
+		}
+		{
+			idRestoreBlock block( &savegame, "fire" );
+			if ( block.Found() ) {
+				fireSpread.Restore( &savegame );
+			}
+		}
+		// End of Code Modification - Spreading Fire
+	} else if ( savegame.GetInternalSavegameVersion() >= 6 ) {
 		wallDamage.Restore( &savegame );
 	}
-	// End of Code Modification - Wall Holes
+	// End of Code Modification - Save Blocks
 
 	savegame.RestoreObjects();
 	wallDamage.RestoreEntities();	// Code Modification - Wall Holes
@@ -1732,10 +1790,14 @@ idGameLocal::MapClear
 void idGameLocal::MapClear( bool clearClients ) {
 	// Code Modification - Gore: running blood effects belong to the old map
 	goreManager.Clear();
+	netView.Clear();	// Code Modification - Modern Multiplayer
 	bleeding.Clear();	// Code Modification - Bleed Damage
 	goreSounds.Clear();	// Code Modification - Gore Sounds
 	tearManager.Clear();	// Code Modification - Flesh Tearing
 	wallDamage.Clear();	// Code Modification - Wall Holes
+	propBreaker.Clear();	// Code Modification - Breaking Props
+	steamLeaks.Clear();	// Code Modification - Steam Leaks
+	fireSpread.Clear();	// Code Modification - Spreading Fire
 	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
@@ -2549,7 +2611,7 @@ void idGameLocal::RunTimeGroup2( int msec_fast ) { // dezo2/DG: added argument f
 //   with audio in cutscenes (those only worked right at 62.5fps with exactly 16ms frames,
 //   but now even without vsync we're enforcing 16.666ms frames for proper 60fps)
 static int CalcMSec( long long framenum ) {
-	long long divisor = 100LL * USERCMD_HZ;
+	long long divisor = 100LL * gameLocal.gameHz;	// Code Modification - Game Steps: was USERCMD_HZ
 	return int( (framenum * 100000LL) / divisor - ((framenum-1) * 100000LL) / divisor );
 }
 
@@ -2596,14 +2658,26 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 	} else do {
 		// update the game time
 		framenum++;
+		UpdateTic60();	// Code Modification - Game Steps
 		previousTime = time;
 
 		// dezo2/DG: recalculate each frame, see comment at CalcMSec()
-		int msec_fast = CalcMSec( framenum );
+		// Code Modification - Modern Multiplayer: the network code and the clients count exactly 16 msec per frame. With a
+		// server clock 4% faster than that, blood, sounds and other events reached the clients later and later
+		// ( two and a half seconds after a minute )
+		int msec_fast = isMultiplayer ? USERCMD_MSEC : CalcMSec( framenum );
+		// End of Code Modification - Modern Multiplayer
 		if ( slowmoState == SLOWMO_STATE_OFF ) {
 			msec = msec_fast;
-			msecPrecise = USERCMD_MSEC_PRECISE;
+			msecPrecise = stepMsec;
 		}
+		// Code Modification - Game Steps: whole milliseconds of a 60 Hz tic, rounding every step would slow the world down more
+		else {
+			const int stepsPerTic = gameHz / USERCMD_HZ;
+			const int ticMsec = (int)( slowmoMsec / ticScale );
+			msec = newTic60 ? ticMsec - ( stepsPerTic - 1 ) * ( ticMsec / stepsPerTic ) : ticMsec / stepsPerTic;
+		}
+		// End of Code Modification - Game Steps
 
 		time += msec;
 		realClientTime = time;
@@ -2740,6 +2814,8 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		bleeding.Think();	// Code Modification - Bleed Damage
 		goreSounds.Think();	// Code Modification - Gore Sounds: dying breaths
 		deathThroes.Think();	// Code Modification - Slow Deaths
+		steamLeaks.Think();	// Code Modification - Steam Leaks
+		fireSpread.Think();	// Code Modification - Spreading Fire
 		// End of Code Modification - Gore
 
 #ifdef _D3XP
@@ -2750,6 +2826,8 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 #endif
 
 		timer_events.Stop();
+
+		idNetRewind::Record();	// Code Modification - Modern Multiplayer
 
 		horrorDirector.RunFrame( player );	// Code Modification - Horror Director: needs the player pvs
 
@@ -3752,10 +3830,15 @@ idEntity *idGameLocal::GetTraceEntity( const trace_t &trace ) const {
 		return NULL;
 	}
 	master = entities[ trace.c.entityNum ]->GetBindMaster();
-	if ( master ) {
-		return master;
+	// Code Modification - Drivable Vehicles: who hits a vehicle hits its driver
+	if ( !master ) {
+		master = entities[ trace.c.entityNum ];
 	}
-	return entities[ trace.c.entityNum ];
+	if ( master->IsType( idAFEntity_Vehicle::Type ) && static_cast<idAFEntity_Vehicle *>( master )->GetDriver() ) {
+		return static_cast<idAFEntity_Vehicle *>( master )->GetDriver();
+	}
+	return master;
+	// End of Code Modification - Drivable Vehicles
 }
 
 /*
@@ -3962,7 +4045,7 @@ idGameLocal::AlertAI
 void idGameLocal::AlertAI( idEntity *ent ) {
 	if ( ent && ent->IsType( idActor::Type ) ) {
 		// alert them for the next frame
-		lastAIAlertTime = time + msec;
+		lastAIAlertTime = time + msec / ticScale;	// Code Modification - Game Steps: monsters listen 60 times a second
 		lastAIAlertEntity = static_cast<idActor *>( ent );
 	}
 }
@@ -4019,6 +4102,8 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 	}
 
 	wallDamage.Explosion( origin, *damageDef );	// Code Modification - Wall Holes
+	fireSpread.Explosion( origin, damageDefName, *damageDef, inflictor, attacker );	// Code Modification - Spreading Fire
+	propBreaker.Explosion( origin, *damageDef, dmgPower );	// Code Modification - Breaking Props
 
 	bounds = idBounds( origin ).Expand( radius );
 
@@ -4979,7 +5064,7 @@ void idGameLocal::ComputeSlowMsec() {
 
 		// stop the state
 		slowmoState = SLOWMO_STATE_OFF;
-		slowmoMsec = USERCMD_MSEC_PRECISE; // DG: slowmoMsec now is precise
+		slowmoMsec = stepMsec; // DG: slowmoMsec now is precise
 	}
 
 	// check the player state
@@ -5000,7 +5085,7 @@ void idGameLocal::ComputeSlowMsec() {
 		slowmoMsec = msecPrecise;
 		if ( gameSoundWorld ) {
 			gameSoundWorld->SetSlowmo( true );
-			gameSoundWorld->SetSlowmoSpeed( slowmoMsec / USERCMD_MSEC_PRECISE ); // DG: slowmoMsec now is precise
+			gameSoundWorld->SetSlowmoSpeed( slowmoMsec / stepMsec ); // DG: slowmoMsec now is precise
 		}
 	}
 	else if ( !powerupOn && slowmoState == SLOWMO_STATE_ON ) {
@@ -5013,40 +5098,44 @@ void idGameLocal::ComputeSlowMsec() {
 	}
 
 	// DG: for more precision in slowmo timing
-	static const float quarterFrameTime = USERCMD_MSEC_PRECISE * 0.25;
+	const float quarterFrameTime = stepMsec * 0.25f;
+	// Code Modification - Game Steps
+	const float stepRate = 1.0f - StepFactor( 1.0f - g_slowmoStepRate.GetFloat() );
+	const float closeEnough = g_slowmoStepRate.GetFloat() * ticScale;
+	// End of Code Modification - Game Steps
 
 	// do any necessary ramping
 	if ( slowmoState == SLOWMO_STATE_RAMPUP ) {
 		delta = quarterFrameTime - slowmoMsec; // DG: slowmoMsec now is precise
 
-		if ( fabs( delta ) < g_slowmoStepRate.GetFloat() ) {
+		if ( fabs( delta ) < closeEnough ) {
 			slowmoMsec = quarterFrameTime; // DG: slowmoMsec now is precise
 			slowmoState = SLOWMO_STATE_ON;
 		}
 		else {
-			slowmoMsec += delta * g_slowmoStepRate.GetFloat();
+			slowmoMsec += delta * stepRate;
 		}
 
 		if ( gameSoundWorld ) {
-			gameSoundWorld->SetSlowmoSpeed( slowmoMsec / USERCMD_MSEC_PRECISE ); // DG: slowmoMsec now is precise
+			gameSoundWorld->SetSlowmoSpeed( slowmoMsec / stepMsec ); // DG: slowmoMsec now is precise
 		}
 	}
 	else if ( slowmoState == SLOWMO_STATE_RAMPDOWN ) {
-		delta = USERCMD_MSEC_PRECISE - slowmoMsec; // DG: slowmoMsec now is precise
+		delta = stepMsec - slowmoMsec; // DG: slowmoMsec now is precise
 
-		if ( fabs( delta ) < g_slowmoStepRate.GetFloat() ) {
-			slowmoMsec = USERCMD_MSEC_PRECISE; // DG: slowmoMsec now is precise
+		if ( fabs( delta ) < closeEnough ) {
+			slowmoMsec = stepMsec; // DG: slowmoMsec now is precise
 			slowmoState = SLOWMO_STATE_OFF;
 			if ( gameSoundWorld ) {
 				gameSoundWorld->SetSlowmo( false );
 			}
 		}
 		else {
-			slowmoMsec += delta * g_slowmoStepRate.GetFloat();
+			slowmoMsec += delta * stepRate;
 		}
 
 		if ( gameSoundWorld ) {
-			gameSoundWorld->SetSlowmoSpeed( slowmoMsec / USERCMD_MSEC_PRECISE ); // DG: slowmoMsec now is precise
+			gameSoundWorld->SetSlowmoSpeed( slowmoMsec / stepMsec ); // DG: slowmoMsec now is precise
 		}
 	}
 }
@@ -5057,22 +5146,22 @@ idGameLocal::ResetSlowTimeVars
 ============
 */
 void idGameLocal::ResetSlowTimeVars() {
-	msec				= USERCMD_MSEC;
-	msecPrecise			= USERCMD_MSEC_PRECISE;
-	slowmoMsec			= USERCMD_MSEC_PRECISE; // DG: slowmoMsec now is precise
+	msec				= (int)stepMsec;
+	msecPrecise			= stepMsec;
+	slowmoMsec			= stepMsec; // DG: slowmoMsec now is precise
 	slowmoState			= SLOWMO_STATE_OFF;
 
 	fast.framenum		= 0;
 	fast.previousTime	= 0;
 	fast.time			= 0;
-	fast.msec			= USERCMD_MSEC;
-	fast.msecPrecise	= USERCMD_MSEC_PRECISE;
+	fast.msec			= (int)stepMsec;
+	fast.msecPrecise	= stepMsec;
 
 	slow.framenum		= 0;
 	slow.previousTime	= 0;
 	slow.time			= 0;
-	slow.msec			= USERCMD_MSEC;
-	fast.msecPrecise	= USERCMD_MSEC_PRECISE;
+	slow.msec			= (int)stepMsec;
+	slow.msecPrecise	= stepMsec;	// Code Modification - Game Steps: was fast a second time
 }
 
 /*

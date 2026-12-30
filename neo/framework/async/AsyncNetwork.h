@@ -166,6 +166,10 @@ public:
 	static idCVar			serverAllowServerMod;			// let a pure server start with a different game code than what is referenced in game code
 	static idCVar			idleServer;						// serverinfo reply, indicates all clients are idle
 	static idCVar			clientDownload;					// preferred download policy
+	// Code Modification - Modern Multiplayer
+	static idCVar			portMapping;					// ask the home router for an open port
+	static int				GetMaxRate( const idCVar &rate );
+	// End of Code Modification - Modern Multiplayer
 
 	// same message used for offline check and network reply
 	static void				BuildInvalidKeyMsg( idStr &msg, bool valid[ 2 ] );
@@ -194,6 +198,8 @@ private:
 	static void				Kick_f( const idCmdArgs &args );
 	static void				CheckNewVersion_f( const idCmdArgs &args );
 	static void				UpdateUI_f( const idCmdArgs &args );
+	static void				Invite_f( const idCmdArgs &args );	// Code Modification - Modern Multiplayer
+	static void				Join_f( const idCmdArgs &args );	// Code Modification - Modern Multiplayer
 };
 
 #endif /* !__ASYNCNETWORK_H__ */

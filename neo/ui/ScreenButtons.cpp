@@ -13,12 +13,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/DeviceContext.h"
 #include "ui/Window.h"
 #include "ui/UserInterfaceLocal.h"
+#include "ui/GuiTargets.h"
 #include "ui/ScreenButtons.h"
 
 /*
 	Windows overlap, hide each other and move, so their rectangles alone don't tell what can be clicked.
-	The screen is probed on a grid of points instead, each following the way idWindow::HandleEvent
-	hands a click down to the window that runs its onAction script.
+	The screen is probed on a grid of points instead, see idGuiTargets::FindClicked.
 */
 
 class idScreenButtons {
@@ -28,34 +28,8 @@ public:
 private:
 	static const int		STEP = 10;			// distance of the probes, in units of a 640 x 480 screen
 
-	static idWindow *		ClickTarget( idWindow *window, float x, float y );
 	static const char *		Label( idWindow *window );
 };
-
-/*
-================
-idScreenButtons::ClickTarget
-================
-*/
-idWindow *idScreenButtons::ClickTarget( idWindow *window, float x, float y ) {
-	if ( !window->visible || window->noEvents ) {
-		return NULL;
-	}
-	for ( int i = window->children.Num() - 1; i >= 0; i-- ) {
-		idWindow *child = window->children[ i ];
-		if ( !child->visible || child->noEvents || !child->Contains( child->drawRect, x, y ) || !child->Contains( child->clientRect, x, y ) ) {
-			continue;
-		}
-		idWindow *target = ClickTarget( child, x, y );
-		if ( target ) {
-			return target;
-		}
-		if ( child->flags & WIN_MODAL ) {
-			return NULL;
-		}
-	}
-	return window->scripts[ idWindow::ON_ACTION ] ? window : NULL;
-}
 
 /*
 ================
@@ -94,7 +68,8 @@ int idScreenButtons::GetButtons( const idUserInterface *gui, screenButton_t *but
 
 	hits.SetNum( columns * rows );
 	for ( int i = 0; i < hits.Num(); i++ ) {
-		hits[ i ] = ClickTarget( desktop, ( i % columns + 0.5f ) * STEP, ( i / columns + 0.5f ) * STEP );
+		bool blocked = false;
+		hits[ i ] = idGuiTargets::FindClicked( desktop, ( i % columns + 0.5f ) * STEP, ( i / columns + 0.5f ) * STEP, blocked );
 		if ( hits[ i ] ) {
 			found.AddUnique( hits[ i ] );
 		}

@@ -538,7 +538,7 @@ void idEntity::Spawn( void ) {
 #endif
 
 	// go dormant within 5 frames so that when the map starts most monsters are dormant
-	dormantStart = gameLocal.time - DELAY_DORMANT_TIME + gameLocal.msec * 5;
+	dormantStart = gameLocal.time - DELAY_DORMANT_TIME + (int)( gameLocal.msec * 5 / gameLocal.ticScale );	// Code Modification - Game Steps: 5 tics of 60 Hz
 
 	origin = renderEntity.origin;
 	axis = renderEntity.axis;
@@ -781,6 +781,10 @@ void idEntity::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( snapshotBits );
 
 	savefile->ReadDict( &spawnArgs );
+	// Code Modification - Save Blocks: the number is another one in a build with more or fewer definitions
+	const idDeclEntityDef *def = gameLocal.FindEntityDef( spawnArgs.GetString( "classname" ), false );
+	entityDefNumber = def ? def->Index() : -1;
+	// End of Code Modification - Save Blocks
 	savefile->ReadString( name );
 	SetName( name );
 

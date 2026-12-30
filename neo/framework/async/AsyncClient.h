@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "framework/async/MsgChannel.h"
 #include "framework/async/ServerScan.h"
+#include "framework/async/Introduction.h"	// Code Modification - Modern Multiplayer
 #include "framework/UsercmdGen.h"
 #include "framework/FileSystem.h"
 #include "framework/Session.h"
@@ -88,6 +89,11 @@ public:
 	void				ClosePort( void );
 	void				ConnectToServer( const netadr_t adr );
 	void				ConnectToServer( const char *address );
+	// Code Modification - Modern Multiplayer: all addresses of one host at once, the first that answers is used
+	void				ConnectToServer( const netadr_t *list, int num, const char *introCode );
+						// an invite, the six letters of a host, or an address
+	void				Join( const char *text );
+	// End of Code Modification - Modern Multiplayer
 	void				Reconnect( void );
 	void				DisconnectFromServer( void );
 	void				GetServerInfo( const netadr_t adr );
@@ -136,6 +142,13 @@ private:
 	int					clientPredictTime;			// prediction time used to send user commands
 
 	netadr_t			serverAddress;				// IP address of server
+	// Code Modification - Modern Multiplayer
+	netadr_t			candidates[MAX_PEER_ADDRESSES];	// where the server may be, until one answers
+	int					numCandidates;
+	idIntroduction		introduction;
+	idStr				joinCode;					// to reconnect
+	int					challengeStartTime;
+	// End of Code Modification - Modern Multiplayer
 	int					serverId;					// server identification
 	int					serverChallenge;			// challenge from server
 	int					serverMessageSequence;		// sequence number of last server message
@@ -187,6 +200,8 @@ private:
 
 	void				Clear( void );
 	void				ClearPendingPackets( void );
+	bool				IsCandidate( const netadr_t &from ) const;		// Code Modification - Modern Multiplayer
+	void				ShowConnectProblem( void );						// Code Modification - Modern Multiplayer
 	void				DuplicateUsercmds( int frame, int time );
 	void				SendUserInfoToServer( void );
 	void				SendEmptyToServer( bool force = false, bool mapLoad = false );

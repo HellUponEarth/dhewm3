@@ -383,7 +383,7 @@ idSinews::Simulate
 ====================
 */
 void idSinews::Simulate( void ) {
-	const float dt = MS2SEC( idMath::ClampInt( 4, 34, gameLocal.time - gameLocal.previousTime ) );
+	const float dt = idMath::ClampFloat( 0.004f, 0.034f, gameLocal.Tic60Seconds() );
 	const idVec3 fall = gameLocal.GetGravity() * ( dt * dt );
 	float fastest = 0.0f;
 	for ( int i = 0; i < numSinews; i++ ) {
@@ -502,6 +502,9 @@ idSinews::Think
 ====================
 */
 void idSinews::Think( void ) {
+	if ( !gameLocal.newTic60 ) {
+		return;		// 60 times a second at any step rate: more would only make it stiffer and cost twice as much
+	}
 	if ( ( thinkFlags & TH_THINK ) && joints ) {
 		bool moved;
 		if ( !Ends( moved ) ) {

@@ -151,7 +151,9 @@ idCVar r_vkFogGridWidth( "r_vkFogGridWidth", "160", CVAR_RENDERER | CVAR_INTEGER
 idCVar r_vkFogGridHeight( "r_vkFogGridHeight", "90", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "froxels down the view", 9, 270 );
 idCVar r_vkFogSlices( "r_vkFogSlices", "64", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "froxel depth slices", 16, 128 );
 idCVar r_vkFogShadowedLights( "r_vkFogShadowedLights", "4", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"lights with shadow rays per froxel (more lights of a cell are left out)" );
+	"without r_vkFogPickLight: lights with shadow rays per froxel (more lights of a cell are left out); 0 = no shadow rays" );
+idCVar r_vkFogPickLight( "r_vkFogPickLight", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"one shadow ray per froxel, to a lamp drawn by its share of the light there, instead of one for each of r_vkFogShadowedLights; 0 = one each" );
 idCVar r_vkFogAmbient( "r_vkFogAmbient", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the irradiance volumes' light in the fog" );
 idCVar r_vkFogTemporal( "r_vkFogTemporal", "0.9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of last frame's froxels kept (0 = no temporal filter)", 0.0f, 0.98f );
@@ -203,6 +205,7 @@ const uint32_t VK_FOG_HISTORY		= 1;
 const uint32_t VK_FOG_SHADOWS		= 2;
 const uint32_t VK_FOG_HALF			= 4;
 const uint32_t VK_FOG_OTHER_HALF	= 8;
+const uint32_t VK_FOG_PICK_LIGHT	= 16;
 
 // mirrors GIConstants in shaders/gi_common.glsl (std140)
 typedef struct {
@@ -233,6 +236,7 @@ typedef struct {
 	uint32_t	decals[4];
 	float		fogHidden[4];
 	int32_t		fogHzb[4];
+	vkSkyDust_t	dust;
 } vkGIConstants_t;
 
 // what a light looked like when it last counted as changed
@@ -349,8 +353,8 @@ static struct {
 
 	// one entry for each of the key VK_GI builds: with less room it never compares equal, and all binding sets are
 	// made again for every view
-	const void *					setKey[27];
-	const void *					otherSetKey[27];
+	const void *					setKey[28];
+	const void *					otherSetKey[28];
 	bool							swapPending;		// the last main view's results become the history
 
 	// this view (main thread -> recording threads)
@@ -599,6 +603,7 @@ static void VK_GI_FillFogInject( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStru
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkgi.froxels ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 60, VK_VisBuffer_HZB(), nvrhi::Format::UNKNOWN, nvrhi::AllSubresources ) );
 	VK_Gas_FogItems( d );	// distant smoke
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 61, VK_Sky_Air() ) );
 }
 
 /*
@@ -1377,7 +1382,7 @@ static void VK_GI_CheckSetKey( void ) {
 		VK_Material_GBuffer( VK_GBUFFER_MOTION ), VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
 		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), VK_Scene_Surfaces(),
 		vkgi.spAtlas.Get(), vkgi.reference.Get(), vkgi.litImage, vkgi.spRays.Get(), vkgi.spDepth.Get(),	// + these four
-		VK_Gas_FogKey() };
+		VK_Gas_FogKey(), VK_Sky_Air() };
 	if ( memcmp( key, vkgi.setKey, sizeof( key ) ) ) {
 		memcpy( vkgi.setKey, key, sizeof( key ) );
 		VK_GI_ForgetSets();
@@ -1884,11 +1889,11 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	vkgi.gatherHeight = ( in.renderHeight + scale - 1 ) / scale;
 	vkgi.historyView = VK_Backend_IsHistoryView();
 	// the probes and the cache shading follow the main view; subviews (mirrors, cameras) read them
-	vkgi.worldUpdate = vkgi.historyView;
+	vkgi.worldUpdate = vkgi.historyView && !VK_Backend_IsSecondEye();
 	VK_GI_CheckSetKey();
 
 	// history: the previous main view of the last frame at the same render size
-	const bool continuous = vkgi.lastHistorySerial + 1 == vkr.frameSerial && vkgi.historyWidth == in.renderWidth
+	const bool continuous = vkgi.lastHistorySerial + 1 == vkr.historySerial && vkgi.historyWidth == in.renderWidth
 		&& vkgi.historyHeight == in.renderHeight;
 	const bool history = vkgi.historyView && continuous;
 
@@ -2033,7 +2038,8 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	c.fogGrid[2] = (uint32_t)vkgi.fogSize[2];
 	const float fogHistory = r_vkFogTemporal.GetFloat();
 	c.fogGrid[3] = ( history && vkgi.haveFogHistory && fogHistory > 0.0f ? VK_FOG_HISTORY : 0 )
-		| ( in.tlasReal && in.shadows ? VK_FOG_SHADOWS : 0 );
+		| ( in.tlasReal && in.shadows ? VK_FOG_SHADOWS : 0 )
+		| ( ( history && fogHistory > 0.0f && r_vkFogPickLight.GetBool() ) ? VK_FOG_PICK_LIGHT : 0 );	// the history averages the draws
 	c.fogParams2[0] = r_vkFogAmbient.GetFloat();
 	c.fogParams2[1] = fogHistory;
 	uint32_t jitterIndex = (uint32_t)( vkr.frameSerial & 15 );
@@ -2065,6 +2071,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 		c.fogHzb[3] = 1;
 	}
 
+	VK_Sky_Dust( c.dust );
 	vkgi.giActive = gi;
 	vkgi.fogActive = fog;
 	VK_GI_CollectParticles( view );
@@ -2099,7 +2106,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 
 	if ( vkgi.historyView ) {
 		vkgi.swapPending = r_vkSwapHistory.GetBool();
-		vkgi.lastHistorySerial = vkr.frameSerial;
+		vkgi.lastHistorySerial = vkr.historySerial;
 		vkgi.historyWidth = in.renderWidth;
 		vkgi.historyHeight = in.renderHeight;
 		memcpy( vkgi.prevViewProj, viewProj, sizeof( vkgi.prevViewProj ) );

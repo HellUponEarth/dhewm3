@@ -964,13 +964,34 @@ void idMover::Event_TeamBlocked( idEntity *blockedEntity, idEntity *blockingEnti
 	}
 }
 
+// Code Modification - Game Steps
+/*
+===============
+IsCrushTic
+
+	Whoever is in the way is hurt in every 60 Hz tic, but at once by a door that turns back at the first touch.
+===============
+*/
+static bool IsCrushTic( const idEntity *mover ) {
+	static int lastMover = -1, lastTime = 0;
+	static bool crushes = false;
+	if ( mover->entityNumber != lastMover || gameLocal.time != lastTime ) {
+		const bool first = mover->entityNumber != lastMover || lastTime != gameLocal.previousTime;
+		crushes = first || gameLocal.newTic60;
+		lastMover = mover->entityNumber;
+		lastTime = gameLocal.time;
+	}
+	return crushes;
+}
+// End of Code Modification - Game Steps
+
 /*
 ===============
 idMover::Event_PartBlocked
 ===============
 */
 void idMover::Event_PartBlocked( idEntity *blockingEntity ) {
-	if ( damage > 0.0f ) {
+	if ( damage > 0.0f && IsCrushTic( this ) ) {	// Code Modification - Game Steps: IsCrushTic
 		blockingEntity->Damage( this, this, vec3_origin, "damage_moverCrush", damage, INVALID_JOINT );
 	}
 	if ( g_debugMover.GetBool() ) {
@@ -3756,7 +3777,7 @@ idDoor::Event_PartBlocked
 ===============
 */
 void idDoor::Event_PartBlocked( idEntity *blockingEntity ) {
-	if ( damage > 0.0f ) {
+	if ( damage > 0.0f && IsCrushTic( this ) ) {	// Code Modification - Game Steps: IsCrushTic
 		blockingEntity->Damage( this, this, vec3_origin, "damage_moverCrush", damage, INVALID_JOINT );
 	}
 }
@@ -4193,7 +4214,7 @@ idPlat::Event_PartBlocked
 ===============
 */
 void idPlat::Event_PartBlocked( idEntity *blockingEntity ) {
-	if ( damage > 0.0f ) {
+	if ( damage > 0.0f && IsCrushTic( this ) ) {	// Code Modification - Game Steps: IsCrushTic
 		blockingEntity->Damage( this, this, vec3_origin, "damage_moverCrush", damage, INVALID_JOINT );
 	}
 }
@@ -4284,7 +4305,7 @@ idMover_Periodic::Event_PartBlocked
 ===============
 */
 void idMover_Periodic::Event_PartBlocked( idEntity *blockingEntity ) {
-	if ( damage > 0.0f ) {
+	if ( damage > 0.0f && IsCrushTic( this ) ) {	// Code Modification - Game Steps: IsCrushTic
 		blockingEntity->Damage( this, this, vec3_origin, "damage_moverCrush", damage, INVALID_JOINT );
 	}
 }

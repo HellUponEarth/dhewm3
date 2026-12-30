@@ -565,7 +565,7 @@ idOrgan::Simulate
 ====================
 */
 void idOrgan::Simulate( bool held, const idVec3 &wound ) {
-	const float dt = MS2SEC( idMath::ClampInt( 4, 34, gameLocal.time - gameLocal.previousTime ) );
+	const float dt = idMath::ClampFloat( 0.004f, 0.034f, gameLocal.Tic60Seconds() );
 	const float size = scale * Size();
 	idVec3 old[MAX_POINTS];
 	for ( int i = 0; i < numPoints; i++ ) {
@@ -686,6 +686,9 @@ idOrgan::Think
 ====================
 */
 void idOrgan::Think( void ) {
+	if ( !gameLocal.newTic60 ) {
+		return;		// 60 times a second at any step rate: more would only make it stiffer and cost twice as much
+	}
 	if ( ( thinkFlags & TH_THINK ) && numPoints > 0 ) {
 		idVec3 wound = points[numPoints - 1];
 		bool held = false;

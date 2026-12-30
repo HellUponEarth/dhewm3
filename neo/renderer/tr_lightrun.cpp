@@ -352,6 +352,24 @@ void R_FreeLightDefFrustum( idRenderLightLocal *ldef ) {
 	}
 }
 
+// Code Modification - Turning Fans
+/*
+=================
+R_HasTurningPicture
+
+"rotate", "scroll" and the like in one of the stages
+=================
+*/
+static bool R_HasTurningPicture( const idMaterial *shader ) {
+	for ( int i = 0; i < shader->GetNumStages(); i++ ) {
+		if ( shader->GetStage( i )->texture.hasMatrix ) {
+			return true;
+		}
+	}
+	return false;
+}
+// End of Code Modification - Turning Fans
+
 /*
 =================
 R_DeriveLightData
@@ -375,9 +393,10 @@ void R_DeriveLightData( idRenderLightLocal *light ) {
 	}
 
 	// Code Modification - Turning Fans: the light above a fan shines through its blades. The one of the level has a picture of
-	// turning blades instead, which would be there twice.
+	// turning blades instead, which would be there twice. That picture also tells which light is the fan's: a relit level has
+	// other lamps behind the blades, wide ones, and with shafts of their own they filled the room with white air.
 	light->shafts = 0.0f;
-	if ( light->world && !light->parms.parallel ) {
+	if ( light->world && !light->parms.parallel && R_HasTurningPicture( light->lightShader ) ) {
 		const wallPanel_t *fan = R_WallPanels_OfLight( light->world->wallPanels, light->parms.origin + light->parms.axis * light->parms.lightCenter );
 		if ( fan ) {
 			light->shafts = fan->shafts;

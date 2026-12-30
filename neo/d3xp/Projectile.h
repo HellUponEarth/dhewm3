@@ -143,6 +143,7 @@ protected:
 
 private:
 	bool					netSyncPhysics;
+	int						netShotTime;		// Code Modification - Modern Multiplayer: when it was fired. Not saved, only used in multiplayer
 
 	void					AddDefaultDamageEffect( const trace_t &collision, const idVec3 &velocity );
 
@@ -254,6 +255,8 @@ private:
 	void					ApplyDamage();
 };
 
+class idPropPiece;	// Code Modification - Breaking Props
+
 /*
 ===============================================================================
 
@@ -283,6 +286,13 @@ public :
 	void					Fizzle( void );
 	virtual bool			Collide( const trace_t &collision, const idVec3 &velocity );
 
+	// Code Modification - Breaking Props: a piece of a prop instead of a model from the disk, see PropPiece.cpp
+	void					LaunchPiece( idPropPiece *newPiece, const idVec3 &origin, const idMat3 &axis, const idVec3 &velocity, const idVec3 &spin, const float mass, const float bounce, const idSoundShader *bounceSound );
+	static idBounds			PieceClipBounds( const idBounds &bounds );
+	bool					IsPiece( void ) const { return piece != NULL; }
+	bool					IsPieceOf( const idEntity *prop ) const { return piece != NULL && owner.GetEntity() == prop; }
+	void					SetPieceOf( idEntity *prop ) { owner = prop; }	// it goes when the prop breaks
+	// End of Code Modification - Breaking Props
 
 private:
 	idEntityPtr<idEntity>	owner;
@@ -291,6 +301,17 @@ private:
 	int						smokeFlyTime;
 	const idSoundShader *	sndBounce;
 
+	// Code Modification - Breaking Props
+	idPropPiece *			piece;				// NULL = a debris of id's
+	mutable bool			pieceChanged;		// since its bits were drawn
+
+	void					SetPiece( idPropPiece *newPiece );
+	void					FreePiece( void );
+	void					ThinkPiece( void );
+	void					SavePiece( idSaveGame *savefile ) const;
+	void					RestorePiece( idRestoreGame *savefile );
+	static bool				PieceCallback( renderEntity_s *renderEntity, const renderView_s *renderView );
+	// End of Code Modification - Breaking Props
 
 	void					Event_Explode( void );
 	void					Event_Fizzle( void );

@@ -54,6 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/JobSystem.h" // Code Modification - Job System
 #include "renderer/GpuSkinning.h" // Code Modification - GPU Skinning
 #include "renderer/DecalVolumes.h"	// Code Modification - Decal Volumes
+#include "renderer/Hair.h"	// Code Modification - Real Hair
 
 static const char *MD5_SnapshotName = "_MD5_Snapshot_";
 
@@ -707,6 +708,7 @@ void idRenderModelMD5::LoadModel() {
 
 	// Code Modification - IQM Models: an .iqm of the same name replaces the file
 	if ( LoadIQM() ) {
+		LoadHair();		// Code Modification - Real Hair
 		return;
 	}
 	// End of Code Modification - IQM Models
@@ -735,6 +737,7 @@ void idRenderModelMD5::LoadModel() {
 
 	// set the timestamp for reloadmodels
 	fileSystem->ReadFile( name, NULL, &timeStamp );
+	LoadHair();		// Code Modification - Real Hair
 }
 
 /*
@@ -979,7 +982,8 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		// treated like a skin nodraw, so it is neither skinned nor drawn nor shadowed
 		const bool q4Hidden = Com_IsQuake4() && i < 32 && ( ent->q4.suppressSurfaceMask & ( 1 << i ) );
 		// End of Code Modification - Quake 4 Render Options
-		if ( !shader || q4Hidden || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
+		const bool noHair = mesh->shader->IsHair() && !R_Hair_IsShown();	// Code Modification - Real Hair
+		if ( !shader || q4Hidden || noHair || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
 			staticModel->DeleteSurfaceWithId( i );
 			mesh->surfaceNum = -1;
 			continue;
@@ -1133,6 +1137,11 @@ bool idRenderModelMD5::TracePose( const struct renderEntity_s *ent, const idVec3
 		} else if ( !shader->IsDrawn() || ( shader->Coverage() != MC_OPAQUE && shader->Coverage() != MC_PERFORATED ) ) {
 			continue;
 		}
+		// Code Modification - Real Hair: a shot goes through the hair and hits the head
+		if ( mesh.shader->IsHair() ) {
+			continue;
+		}
+		// End of Code Modification - Real Hair
 		const std::shared_ptr<md5GpuMesh_t> traceMesh = R_MD5_TraceMesh( mesh.deformInfo, mesh.scaledWeights, mesh.weightIndex,
 			mesh.numWeights, mesh.texCoords.Ptr() );
 		if ( !traceMesh ) {

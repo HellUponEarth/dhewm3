@@ -854,6 +854,21 @@ private:
 public:
 	mutable int			glassStage;
 	// End of Code Modification - Glass Reflections
+	// Code Modification - Real Hair: also at the end, for the same reason
+	bool				IsHair( void ) const { return hair; }
+						// the skin of the head this hair grows on, NULL if the material doesn't name it
+	const idMaterial *	HairOn( void ) const { return hairOn; }
+						// this hair when a skin decl has turned HairOn() into head: another colour, or none
+	const idMaterial *	HairFor( const idMaterial *head ) const;
+private:
+	struct hairLook_t {
+		const idMaterial *	head;
+		const idMaterial *	hair;
+	};
+	bool				hair;					// "hair"
+	const idMaterial *	hairOn;					// "hairOn"
+	idList<hairLook_t>	hairLooks;				// "hairWith"
+	// End of Code Modification - Real Hair
 };
 
 typedef idList<const idMaterial *> idMatList;

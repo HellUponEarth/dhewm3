@@ -3937,6 +3937,11 @@ idAFConstraint_Suspension::idAFConstraint_Suspension( void ) {
 	wheelModel = NULL;
 	memset( &trace, 0, sizeof( trace ) );
 	epsilon = LCP_EPSILON;
+	// Code Modification - Drivable Vehicles
+	wheelOffset.Zero();
+	memset( &wheel, 0, sizeof( wheel ) );
+	spin = 0.0f;
+	// End of Code Modification - Drivable Vehicles
 }
 
 /*
@@ -3951,6 +3956,7 @@ void idAFConstraint_Suspension::Setup( const char *name, idAFBody *body, const i
 	localOrigin = ( origin - body->GetWorldOrigin() ) * body->GetWorldAxis().Transpose();
 	localAxis = axis * body->GetWorldAxis().Transpose();
 	wheelModel = clipModel;
+	wheelOffset = localOrigin;	// Code Modification - Drivable Vehicles: until the first step
 }
 
 /*
@@ -3996,7 +4002,9 @@ void idAFConstraint_Suspension::Evaluate( float invTimeStep ) {
 
 	axis *= rotation.ToMat3();
 
-	gameLocal.clip.Translation( trace, start, end, wheelModel, axis, MASK_SOLID, NULL );
+	// Code Modification - Drivable Vehicles: the way of a wheel starts inside the hull
+	gameLocal.clip.Translation( trace, start, end, wheelModel, axis, MASK_SOLID, body1->GetClipModel()->GetEntity() );
+	// End of Code Modification - Drivable Vehicles
 
 	wheelOffset = ( trace.endpos - body1->GetWorldOrigin() ) * body1->GetWorldAxis().Transpose();
 
@@ -6311,6 +6319,20 @@ bool idPhysics_AF::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	}
 	// End of Code Modification - Jolt Ragdolls
 
+	// Code Modification - Game Steps: much of what follows works per step (friction, muscles, contacts) and every figure is
+	// tuned for 60 of them, so it goes on in 60 Hz tics
+	if ( !gameLocal.newTic60 ) {
+		return false;
+	}
+	if ( gameLocal.ticScale != 1.0f ) {
+		timeStep *= gameLocal.Tic60Seconds() / MS2SEC( timeStepMSec );
+		current.lastTimeStep = timeStep;
+		for ( int j = 0; j < bodies.Num(); j++ ) {
+			bodies[j]->current->externalForce *= gameLocal.ticScale;	// was added up in every step
+		}
+	}
+	// End of Code Modification - Game Steps
+
 	// move the af velocity into the frame of a pusher
 	AddPushVelocity( -current.pushVelocity );
 
@@ -6687,6 +6709,10 @@ idPhysics_AF::idPhysics_AF( void ) {
 	softLimits = false;
 	// End of Code Modification - Ragdoll Tension
 	joltFigure = NULL;	// Code Modification - Jolt Ragdolls
+	// Code Modification - Drivable Vehicles
+	memset( &vehicle, 0, sizeof( vehicle ) );
+	memset( vehicleInput, 0, sizeof( vehicleInput ) );
+	// End of Code Modification - Drivable Vehicles
 
 #ifdef AF_TIMINGS
 	lastTimerReset = 0;
@@ -6775,10 +6801,18 @@ void idPhysics_AF::Save( idSaveGame *saveFile ) const {
 		saveFile->WriteBool( false );
 	}
 
-	saveFile->WriteInt( constraints.Num() );
+	// Code Modification - Drivable Vehicles: suspensions aren't part of the figure's file, their vehicle adds them later
+	int numSaved = 0;
 	for ( i = 0; i < constraints.Num(); i++ ) {
-		constraints[i]->Save( saveFile );
+		numSaved += constraints[i]->GetType() != CONSTRAINT_SUSPENSION;
 	}
+	saveFile->WriteInt( numSaved );
+	for ( i = 0; i < constraints.Num(); i++ ) {
+		if ( constraints[i]->GetType() != CONSTRAINT_SUSPENSION ) {
+			constraints[i]->Save( saveFile );
+		}
+	}
+	// End of Code Modification - Drivable Vehicles
 
 	saveFile->WriteBool( changedAF );
 

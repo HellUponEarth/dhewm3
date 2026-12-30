@@ -58,8 +58,13 @@ static const originalValue_t originalValues[] = {
 	// --- gameplay ---
 	{ "g_glassFracture", "0" },	// glass breaks at the shot that kills it and leaves other holes
 	{ "g_bendDoors", "0" },
+	{ "g_vehicles", "0" },	// drivable ones
 	{ "g_wallHoles", "0" },	// shots dent and chip what they hit, and go through walls at 8X and 16X
+	{ "g_propBreak", "0" },	// crates, boxes and screens break, pipes leak steam
+	{ "g_steamLeaks", "0" },
+	{ "g_fireSpread", "0" },
 	{ "g_oneHeadshotKill", "0" },
+	{ "si_rewind", "0" },	// multiplayer: shots hit where the shooter saw the others
 	{ "g_bleedDamage", "0" },
 	{ "g_headshotScale", "1" },
 	{ "g_enemyDamageScale", "1" },
@@ -90,16 +95,19 @@ static const originalValue_t originalValues[] = {
 	{ "g_healthRegen", "0" },
 	{ "g_unlimitedAmmo", "0" },
 	{ "g_physicsJolt", "0" },
+	{ "g_gameHz", "60" },	// everything takes the same time at 120, but fights don't come out the same to the last digit
 	{ "g_hitmarker", "0" },
 	// failing lamps change what the player can see, flinching monsters where they get hit
 	{ "g_lampFailures", "0" },
 	{ "g_scares", "0" },
+	{ "g_fightPace", "0" },	// monsters attack when their scripts say so
 	{ "g_livingMonsters", "0" },
 	{ "g_woundReact", "0" },
 	{ "g_slowDeath", "0" },
 	{ "g_corpseTwitch", "0" },
 	{ "g_corpseScare", "0" },
 	{ "g_strideWarp", "0" },
+	{ "g_smoothAnims", "0" },
 	{ "g_ragdollTension", "0" },
 	{ "g_aiThinkRate", "0" },	// monsters decide in every tic. g_aiBatchSteering only spreads work over the cores
 	{ "g_flashlightLag", "0" },

@@ -57,6 +57,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include "cm/CollisionModel.h"
 #include "framework/GameProfile.h"
+#include "framework/JobSystem.h"
 #include "renderer/tr_local.h"
 #include "renderer/Model_local.h"
 #include "renderer/RenderWorld_local.h"
@@ -1072,6 +1073,30 @@ void VK_Gas_LevelChanged( void ) {
 	gasf.open = NULL;
 }
 
+static const float GAS_SOLIDS_REACH = 2100.0f + 1024.0f;
+
+typedef struct {
+	const idRenderWorldLocal *	world;
+	idVec3						eye;
+	std::vector<byte>			nearby;		// of each entityDef
+} gasNearby_t;
+
+/*
+====================
+Gas_FindNearbyJob
+
+	Nearly all of a level's entities are out of reach, and only finding that out was most of the work
+====================
+*/
+static void Gas_FindNearbyJob( void *data, int begin, int end ) {
+	gasNearby_t &search = *(gasNearby_t *)data;
+	for ( int i = begin; i < end; i++ ) {
+		const idRenderEntityLocal *def = search.world->entityDefs[i];
+		search.nearby[i] = def && def->parms.hModel && !def->parms.weaponDepthHack && def->wallPanelArea < 0
+			&& ( def->parms.origin - search.eye ).LengthSqr() <= Square( GAS_SOLIDS_REACH );
+	}
+}
+
 /*
 ====================
 Gas_CollectSolids
@@ -1080,7 +1105,6 @@ Gas_CollectSolids
 ====================
 */
 static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &eye, int viewID, int time ) {
-	const float REACH = 2100.0f;
 	vkGasFrame_t &f = *gasf.open;
 	typedef struct { vkGasBody_t body; float distance; } nearBody_t;
 	std::vector<nearBody_t> bodies;
@@ -1113,15 +1137,17 @@ static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &ey
 		n.distance = ( center - eye ).LengthSqr();
 		bodies.push_back( n );
 	};
+	static gasNearby_t search;
+	search.world = world;
+	search.eye = eye;
+	search.nearby.resize( world->entityDefs.Num() );
+	jobSystem->ParallelFor( "gas solids", Gas_FindNearbyJob, &search, world->entityDefs.Num(), 256 );
 	for ( int i = 0; i < world->entityDefs.Num(); i++ ) {
+		if ( !search.nearby[i] ) {
+			continue;
+		}
 		const idRenderEntityLocal *def = world->entityDefs[i];
-		if ( !def || !def->parms.hModel || def->parms.weaponDepthHack || def->wallPanelArea >= 0 ) {
-			continue;
-		}
 		const renderEntity_t &ent = def->parms;
-		if ( ( ent.origin - eye ).LengthSqr() > Square( REACH + 1024.0f ) ) {
-			continue;
-		}
 		if ( ent.joints && ent.numJoints > 0 ) {
 			idBounds b;
 			b.FromTransformedBounds( def->referenceBounds, ent.origin, ent.axis );

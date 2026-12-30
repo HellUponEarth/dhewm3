@@ -45,12 +45,13 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     leaf = name == 'techdr1rt'
     real = P; P = P*zoom; x, y, z = P.T   # the wear below is made for things the size of a door
     big = fbm(P, .06, 4, 3); mid_n = fbm(P, .35, 4, 11); fine = fbm(P, 1.6, 3, 23); grain = noise(P, 9., 31)*.6+noise(P, 17., 5)*.4
-    streak = fbm(P, (.9, .9, .035), 4, 41); blot = fbm(P, .16, 5, 57)
+    streak = fbm(P, .4 if (look or {}).get('floor') else (.9, .9, .035), 4, 41)   # nothing runs down on a floor
+    blot = fbm(P, .16, 5, 57)
     # scratches: ridges of strongly stretched noise in turned directions
     scr = 0; TILE = None   # their directions are turned, so they cannot repeat
     for k, (a, f) in enumerate(((.35, 3.2), (-.5, 2.6), (1.25, 3.0))):
         c, s = np.cos(a), np.sin(a); q = np.stack([x*.3, (y*c+z*s)*.09, (-y*s+z*c)*f], 1); n = fbm(q, 1., 2, 70+9*k); gate = ss(.56, .68, fbm(P, .22, 2, 90+k)); scr = np.maximum(scr, gate*(1-ss(.0, .022, np.abs(n-.5))))
-    convex = ss(.02, .5, 1-edge)                       # 1 on outer edges
+    convex = ss(.02, .5, 1-edge)*(look or {}).get('edges', 1)                       # 1 on outer edges
     crev = 1-ss(.35, .95, cav)                         # 1 in corners
     low = ss(34, 2, z)*(not tile); hand = np.exp(-((z-52)/14)**2)*(not tile)
     is_ = {n: mid == i for i, n in enumerate(('paint', 'frame', 'dark', 'steel', 'rubber', 'lamp', 'accent', 'screen'))}
@@ -71,7 +72,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     put('frame', lin(*(frame if not isinstance(frame, dict) else frame[variants[0]])), .40, .8); put('dark', lin(80, 82, 86), .44, .65); put('steel', lin(168, 168, 166), .34, 1); put('rubber', lin(27, 27, 28), .72, 0)
     put('lamp', lin(*lamp), .35, 0); put('accent', lin(150, 40, 16), .42, 0); put('screen', lin(8, 16, 17), .12, 0)
     if plastic: metal[~is_['steel']] = 0
-    look = look or {}   # accent: colour of the small coloured parts; gloss: roughness of the paint, for porcelain; print: the lettering also goes on light and coloured plates; stains: (centre, radii, colour, strength) on paint and lamp parts
+    look = look or {}   # accent: colour of the small coloured parts; gloss: roughness of the paint, for porcelain; print: the lettering also goes on light and coloured plates; floor: the piece lies flat; edges: how worn the edges are; stains: (centre, radii, colour, strength) on paint and lamp parts
     if 'accent' in look: base[is_['accent']] = lin(*look['accent'])
     if 'bare' in look: metal[is_['paint']] = look['bare']; rough[is_['paint']] = .40   # rolled steel with a thin worn coat: how much of it shines like metal
     if 'gloss' in look: rough[is_['paint']] = look['gloss']; grime = grime*np.where(is_['paint'], .6, 1)

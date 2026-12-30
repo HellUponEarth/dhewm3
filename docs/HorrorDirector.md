@@ -30,6 +30,32 @@ A fight ends every scare at once except the silence, which can only end with a f
 `g_scares 0` turns the director off, and the launcher's "Original Doom 3" does that too. The dead body that jerks up then
 keeps its own clock.
 
+## The pace of fights
+
+The same director times the attacks, so that a scare and an attack never start together. `g_fightPace 0` turns this off, and
+so do the "Fights Follow Your Health and Ammo" switch in F10 (Combat) and the launcher's "Original Doom 3".
+
+It looks at how well off the player is (`UpdateStrength()`): health and armor, how full the two best supplied guns are, and
+the hits of the last seconds. Whatever is worse counts most.
+
+- **Badly off:** fewer monsters attack at a time, down to one, with pauses of up to 2.5 seconds between attacks. Long bursts
+  end sooner, and those who stand in front of the player strike one after the other. Whoever has waited longest goes first.
+- **Well off:** when nobody has attacked for 2.5 seconds in a fight, the nearest monster in sight does so at once. When it
+  has been quiet for 40 seconds, a monster that waits nearby comes looking for the player, at most every minute and a half.
+- **In between:** the original game's pace.
+
+A monster's script asks before it attacks (`canHitEnemy`, `canHitEnemyFromAnim`, `testChargeAttack`, `testMeleeAttack`), and
+`MayAttack()` and `MayStrike()` answer "not yet" as if something were in the way. So the scripts stay as they are, and mods
+with their own monsters are paced too.
+
+Nothing can get stuck: a monster waits eight seconds at most to shoot, and nothing keeps it from appearing, moving or
+dying. Bosses, turrets, cutscenes, fights between monsters and monsters that can't reach the player are left alone. Only
+monsters that the level has anyway come looking, and never one that a level holds back with a key such as `trigger`,
+`ambush`, `hide` or `teleport` (`MayHunt()`), nor one behind a locked door or a panel that only a script opens (`IsWayOpen()`).
+
+`g_showScares 1` prints every attack with the player's strength, `scare` alone prints the state. All times are in
+milliseconds and don't depend on the length of a tic. Nothing is saved; after loading, the pace starts afresh.
+
 ## Sounds and packs
 
 The voices, the dragging and the sound of the dying light are the sound shaders `horror_voice_hello`, `horror_voice_here`,

@@ -156,7 +156,8 @@ enum {
 	GAME_RELIABLE_MESSAGE_STARTSTATE,
 	GAME_RELIABLE_MESSAGE_MENU,
 	GAME_RELIABLE_MESSAGE_WARMUPTIME,
-	GAME_RELIABLE_MESSAGE_EVENT
+	GAME_RELIABLE_MESSAGE_EVENT,
+	GAME_RELIABLE_MESSAGE_VIEWDELAY		// Code Modification - Modern Multiplayer: how far in the past a client draws the others
 };
 
 typedef enum {
@@ -289,7 +290,15 @@ public:
 	// DG: unlike msec, msecPrecise remains constant (in the base game, in d3xp it might be scaled for slowmo)
 	//     so it can be used when the correct time for multiple frames must be calculated,
 	//     or when setting an int-timer for next frame (where it rounds down which is safe for that case)
-	static const float		msecPrecise;			// 16.66666
+	float					msecPrecise;			// 16.66666 at 60 steps a second	// Code Modification - Game Steps: was static const
+
+	// Code Modification - Game Steps: see game_shared/GameSteps.cpp
+	int						gameHz;					// steps a second, 60 or 120
+	float					stepMsec;				// 1000 / gameHz, the length of a step without slow motion
+	float					ticScale;				// USERCMD_HZ / gameHz, how much of a 60 Hz tic a step is
+	int						framenum60;				// framenum in 60 Hz tics
+	bool					newTic60;				// a 60 Hz tic falls on this step
+	// End of Code Modification - Game Steps
 
 	int						vacuumAreaNum;			// -1 if level doesn't have any outside areas
 
@@ -432,6 +441,14 @@ public:
 
 	const idVec3 &			GetGravity( void ) const;
 
+	// Code Modification - Game Steps
+	void					SetGameHz( bool fromSaveGame );
+	void					InitStepLength( int hz );
+	void					UpdateTic60( void );
+	float					StepFactor( float factor60 ) const;	// what a value multiplied by factor60 in every 60 Hz tic is multiplied by in this step
+	float					Tic60Seconds( void ) const;		// how long what only runs with newTic60 has to go on by
+	// End of Code Modification - Game Steps
+
 	// added the following to assist licensees with merge issues
 	int						GetFrameNum() const { return framenum; };
 	int						GetTime() const { return time; };
@@ -464,7 +481,7 @@ public:
 
 private:
 	const static int		INITIAL_SPAWN_COUNT = 1;
-	const static int		INTERNAL_SAVEGAME_VERSION = 7; // DG: added this for >= 1305 savegames. Code Modification - Breaking Glass: 2 = broken glass, bent doors. 3 = glass as shards. 4 = tetrahedra flesh. 5 = glass bits. 6 = holes in walls. 7 = dents in entities
+	const static int		INTERNAL_SAVEGAME_VERSION = 8; // DG: added this for >= 1305 savegames. Code Modification - Breaking Glass: 2 = broken glass, bent doors. 3 = glass as shards. 4 = tetrahedra flesh. 5 = glass bits. 6 = holes in walls. 7 = dents in entities. Code Modification - Save Blocks: 8 = blocks. Add named blocks from here on and leave this number alone, or older builds refuse the savegame
 
 	idStr					mapFileName;			// name of the map, empty string if no map loaded
 	idMapFile *				mapFile;				// will be NULL during the game unless in-game editing is used

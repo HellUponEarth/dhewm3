@@ -303,7 +303,7 @@ void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfa
 
   Shadow casters
 
-  Every light keeps a list of the original surfaces that cast its shadows. The Vulkan renderer
+  A view has a list of the original surfaces that cast shadows of its lights. The Vulkan renderer
   traces its shadow rays against them (stencil shadow volumes are no longer built at run time).
 
 ====================================================================
@@ -311,50 +311,27 @@ void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfa
 
 /*
 ====================
-R_ShadowMap_AddCaster
+R_IsShadowCaster
 
-	Adds a shadow casting surface of an interaction to the light's caster list.
-	Mirrors the checks the stencil path does for its shadow volumes.
+	Mirrors the checks the stencil path does for its shadow volumes
 ====================
 */
-void R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const idRenderLightLocal *lightDef,
-							const idMaterial *shader, srfTriangles_t *tri, bool noSelfShadow, const idScreenRect &scissor ) {
-	if ( !tri || !shader ) {
-		return;
-	}
+bool R_IsShadowCaster( const viewEntity_t *vEntity, const idRenderLightLocal *lightDef ) {
 	// view weapons are drawn with a depth hack and never cast shadows
 	if ( vEntity->weaponDepthHack ) {
-		return;
+		return false;
 	}
-
-	const idRenderEntityLocal *entityDef = vEntity->entityDef;
-
 	// check for view specific shadow suppression (player shadows, etc)
 	if ( !r_skipSuppress.GetBool() ) {
-		if ( entityDef->parms.suppressShadowInViewID &&
-			entityDef->parms.suppressShadowInViewID == tr.viewDef->renderView.viewID ) {
-			return;
+		const renderEntity_t &parms = vEntity->entityDef->parms;
+		if ( parms.suppressShadowInViewID && parms.suppressShadowInViewID == tr.viewDef->renderView.viewID ) {
+			return false;
 		}
-		if ( entityDef->parms.suppressShadowInLightID &&
-			entityDef->parms.suppressShadowInLightID == lightDef->parms.lightId ) {
-			return;
-		}
-	}
-
-	// the shadow map is rendered from the original surface vertexes
-	if ( !tri->ambientCache ) {
-		if ( !R_CreateAmbientCache( tri, shader->ReceivesLighting() ) ) {
-			return;
+		if ( parms.suppressShadowInLightID && parms.suppressShadowInLightID == lightDef->parms.lightId ) {
+			return false;
 		}
 	}
-	vertexCache.Touch( tri->ambientCache );
-
-	const idMaterial *linkShader = shader;
-	R_GlobalShaderOverride( &linkShader );
-
-	// NOSELFSHADOW surfaces cast shadows on other surfaces only, like the stencil path's localShadows
-	R_LinkLightSurf( noSelfShadow ? &vLight->shadowMapLocalCasters : &vLight->shadowMapCasters,
-		tri, vEntity, linkShader, scissor );
+	return true;
 }
 
 /*

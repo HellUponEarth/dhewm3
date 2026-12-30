@@ -19,7 +19,7 @@
 static const float	INTERP_MAX_MOVE = 128.0f;
 static const float	INTERP_MIN_ROW_DOT = 0.5f;		// 60 degrees in one tic: a camera cut
 static const float	INTERP_MAX_FOV_CHANGE = 10.0f;
-static const int	INTERP_MAX_TICS = 4;			// older states are not blended
+static const int	INTERP_MAX_TICS = 4;			// of 60 Hz, older states are not blended
 
 static int interpFramesSinceTic = 0;
 
@@ -107,7 +107,7 @@ void R_Interp_SetActive( idRenderWorld *world, bool active ) {
 		w->interp.views[i].tic = w->interp.views[i].prevTic = -1;
 	}
 	// nothing recorded before a pause may be blended with after it
-	w->interp.tic += INTERP_MAX_TICS + 1;
+	w->interp.tic += Com_GameTics( INTERP_MAX_TICS ) + 1;
 	interpFramesSinceTic = 0;
 }
 
@@ -319,7 +319,7 @@ void R_Interp_View( idRenderWorldLocal *world, renderView_t &view ) {
 	v.cur = view;
 
 	const int tics = in.tic - v.prevTic;
-	if ( v.prevTic >= 0 && tics <= INTERP_MAX_TICS && idMath::Fabs( v.prev.fov_x - view.fov_x ) <= INTERP_MAX_FOV_CHANGE
+	if ( v.prevTic >= 0 && tics <= Com_GameTics( INTERP_MAX_TICS ) && idMath::Fabs( v.prev.fov_x - view.fov_x ) <= INTERP_MAX_FOV_CHANGE
 		&& !R_Interp_IsJump( v.prev.vieworg, v.prev.viewaxis, view.vieworg, view.viewaxis, tics ) ) {
 		// below 60 FPS the camera was last seen several tics ago, the entities know the tic before this one
 		const float t = ( tics - 1 + in.fraction ) / tics;
@@ -395,7 +395,7 @@ const renderEntity_t *R_Interp_Pose( idRenderEntityLocal *def, renderEntity_t &c
 	const int prev = def->poseCur ^ 1;
 	const int tics = tic - def->poseTic[prev];
 	float t = 1.0f;
-	if ( def->poseMoved && def->poseTic[prev] >= 0 && tics <= INTERP_MAX_TICS ) {
+	if ( def->poseMoved && def->poseTic[prev] >= 0 && tics <= Com_GameTics( INTERP_MAX_TICS ) ) {
 		t = ( tics - 1 + world->interp.fraction ) / tics;
 	}
 	if ( t >= 1.0f ) {

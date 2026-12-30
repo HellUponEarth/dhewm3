@@ -56,7 +56,7 @@ Shots break the walls of a level the way their material would. `g_wallHoles 0` s
 | 0 | The usual marks | The usual marks |
 
 Hardly any material of the game says what it is made of, so a wall is metal unless its type or its name says otherwise:
-see `IsMetal()`.
+see `PropMaterial()`.
 
 Where a room lies within 64 units behind the wall a hole goes right through. If not, rock gets a crater, and only the
 sheet of a metal wall tears. Floors only get shallow ones. Shots, sight and light pass through a hole; players and
@@ -81,3 +81,35 @@ longer than `r_holeMsec`. Where dozens of shots hit the same place it can take 1
 `MAX_BEND_TRIS` triangles by then takes no more dents. The plates take about 0.3 s of
 processor time, spread over the job threads, once per start of the game. `r_showHoles 1` prints the times. Without hits there
 is no cost.
+
+## Props that break by what they are made of
+
+Boxes, crates, laptops, monitors and other props break like their material. `g_propBreak 0` switches it off, and so does the
+"Original Doom 3" mode. Multiplayer and cutscenes never have it.
+
+| Material | How it breaks |
+| --- | --- |
+| Wood | splits along the grain into planks, with long splinters |
+| Cardboard | the sides come off and tear |
+| Plastic | shards |
+| Glass, stone | small pieces, large pieces |
+| Screens | the glass falls out except for the rim, and the screen is dark. Laptops break into shards |
+| Metal | doesn't break, it dents (see above) |
+| Metal pipes | leak steam where they are shot |
+
+`PropMaterial()` says what something is made of. Hardly anything in id's levels does, so the name of the model or the material
+decides. An entity in a level or a def overrides it with a key: `"prop_material" "wood"`. There is no wooden crate in the
+original game; a crate that is remade in wood only needs that key.
+
+What stays whole, because a level may need it: props that a script names, that something targets or is bound to, that
+drop something or that an item lies on; screens with buttons; exploding barrels, which explode; and fixed props that
+are higher than a player can jump, or that hold a gap shut (`MustStay()`, `BlocksWay()`). Walls and doors are no props.
+
+- `neo/game_shared/PropBreak` has the rules, and `breakStyles[]` has the numbers for each material: how many pieces, how much
+  crumbles, how much damage it takes. Other code breaks a prop with `PropBreak_Break()`.
+- `neo/game_shared/PropPiece` is the geometry of a piece. The piece itself is id's `idDebris`, which now can have one instead of a
+  model from the disk. The small bits are the `GlassBits` of the windows.
+- `neo/game_shared/SteamLeaks` is the steam.
+
+Pieces block nobody. At most `g_propPieces` lie around, then the oldest go. Breaking a prop takes 1 to 3 ms of processor time once
+(cloud machine), pieces that lie still cost nothing there. All of it is saved.

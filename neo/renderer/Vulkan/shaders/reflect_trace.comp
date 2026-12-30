@@ -178,7 +178,7 @@ void main() {
 	uint id = texelFetch( ids, pixel, 0 ).r;
 	vec2 params = texelFetch( gParams, pixel, 0 ).rg;
 	uint model = uint( params.g * 255.0 + 0.5 );
-	if ( id == VIS_EMPTY || model == SHADING_UNLIT ) {
+	if ( id == VIS_EMPTY || model == SHADING_UNLIT || model == SHADING_HAIR ) {
 		imageStore( reflection, g, vec4( 0.0 ) );
 		imageStore( guide, g, vec4( 0.0 ) );
 		return;

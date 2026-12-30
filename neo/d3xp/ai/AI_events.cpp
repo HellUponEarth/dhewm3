@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ai/AI.h"
 #include "Player.h"	// Code Modification - Burn Away
 #include "WallDamage.h"	// Code Modification - Wall Holes
+#include "Horror.h"		// Code Modification - Fight Pace
 
 // Code Modification - Burn Away: the demons burn away after death (def key "burnaway", run by
 // their script); zombies and soldiers just lie there. With g_burnAllEnemies the engine burns away
@@ -521,7 +522,7 @@ void idAI::Event_ClosestReachableEnemyOfEntity( idEntity *team_mate ) {
 	bestDistSquared = idMath::INFINITY;
 	bestEnt = NULL;
 	for( ent = actor->enemyList.Next(); ent != NULL; ent = ent->enemyNode.Next() ) {
-		if ( ent->fl.hidden ) {
+		if ( ent->IsOutOfSight() ) {	// Code Modification - Drivable Vehicles
 			continue;
 		}
 		delta = ent->GetPhysics()->GetOrigin() - origin;
@@ -1598,7 +1599,7 @@ void idAI::Event_CanHitEnemy( void ) {
 
 	// don't check twice per frame
 	if ( gameLocal.time == lastHitCheckTime ) {
-		idThread::ReturnInt( lastHitCheckResult );
+		idThread::ReturnInt( lastHitCheckResult && horrorDirector.MayAttack( this ) );	// Code Modification - Fight Pace
 		return;
 	}
 
@@ -1623,7 +1624,7 @@ void idAI::Event_CanHitEnemy( void ) {
 		lastHitCheckResult = false;
 	}
 
-	idThread::ReturnInt( lastHitCheckResult );
+	idThread::ReturnInt( lastHitCheckResult && horrorDirector.MayAttack( this ) );	// Code Modification - Fight Pace
 }
 
 /*
@@ -1683,11 +1684,8 @@ void idAI::Event_CanHitEnemyFromAnim( const char *animname ) {
 	gameLocal.clip.Translation( tr, start, fromPos, projectileClipModel, mat3_identity, MASK_SHOT_RENDERMODEL, this );
 	fromPos = tr.endpos;
 
-	if ( GetAimDir( fromPos, enemy.GetEntity(), this, dir ) ) {
-		idThread::ReturnInt( true );
-	} else {
-		idThread::ReturnInt( false );
-	}
+	// Code Modification - Fight Pace: it could hit, but is it its turn?
+	idThread::ReturnInt( GetAimDir( fromPos, enemy.GetEntity(), this, dir ) && horrorDirector.MayAttack( this ) );
 }
 
 /*
@@ -1811,7 +1809,7 @@ void idAI::Event_TestChargeAttack( void ) {
 		gameRenderWorld->DebugBounds( path.endEvent == 0 ? colorYellow : colorRed, physicsObj.GetBounds(), end, gameLocal.msec );
 	}
 
-	if ( ( path.endEvent == 0 ) || ( path.blockingEntity == enemyEnt ) ) {
+	if ( ( ( path.endEvent == 0 ) || ( path.blockingEntity == enemyEnt ) ) && horrorDirector.MayAttack( this ) ) {	// Code Modification - Fight Pace
 		idVec3 delta = end - physicsObj.GetOrigin();
 		float time = delta.LengthFast();
 		idThread::ReturnFloat( time );
@@ -1922,7 +1920,7 @@ idAI::Event_TestMeleeAttack
 =====================
 */
 void idAI::Event_TestMeleeAttack( void ) {
-	bool result = TestMelee();
+	bool result = TestMelee() && horrorDirector.MayStrike( this );	// Code Modification - Fight Pace
 	idThread::ReturnInt( result );
 }
 
@@ -2885,12 +2883,13 @@ void idAI::Event_CanReachEntity( idEntity *ent ) {
 	}
 }
 
+// Code Modification - Fight Pace: the director asks this too, so the answer and the event are apart now
 /*
 ================
-idAI::Event_CanReachEnemy
+idAI::CanReachEnemy
 ================
 */
-void idAI::Event_CanReachEnemy( void ) {
+bool idAI::CanReachEnemy( void ) {
 	aasPath_t	path;
 	int			toAreaNum;
 	int			areaNum;
@@ -2899,14 +2898,12 @@ void idAI::Event_CanReachEnemy( void ) {
 
 	enemyEnt = enemy.GetEntity();
 	if ( !enemyEnt ) {
-		idThread::ReturnInt( false );
-		return;
+		return false;
 	}
 
 	if ( move.moveType != MOVETYPE_FLY ) {
 		if ( enemyEnt->OnLadder() ) {
-			idThread::ReturnInt( false );
-			return;
+			return false;
 		}
 		enemyEnt->GetAASLocation( aas, pos, toAreaNum );
 	}  else {
@@ -2915,18 +2912,23 @@ void idAI::Event_CanReachEnemy( void ) {
 	}
 
 	if ( !toAreaNum ) {
-		idThread::ReturnInt( false );
-		return;
+		return false;
 	}
 
 	const idVec3 &org = physicsObj.GetOrigin();
 	areaNum	= PointReachableAreaNum( org );
-	if ( !PathToGoal( path, areaNum, org, toAreaNum, pos ) ) {
-		idThread::ReturnInt( false );
-	} else {
-		idThread::ReturnInt( true );
-	}
+	return PathToGoal( path, areaNum, org, toAreaNum, pos );
 }
+
+/*
+================
+idAI::Event_CanReachEnemy
+================
+*/
+void idAI::Event_CanReachEnemy( void ) {
+	idThread::ReturnInt( CanReachEnemy() );
+}
+// End of Code Modification - Fight Pace
 
 /*
 ================

@@ -60,6 +60,12 @@ struct GIConstants {
 	uvec4	decals;				// xy: address of the RayDecals, 0 = no blood or bullet holes in the ray hits (decals_rays.glsl)
 	vec4	fogHidden;			// texels of the HZB's first level per froxel in x and y; view distance = z / ( depth + w )
 	ivec4	fogHzb;				// level of the HZB to read, its last texel in x and y; w: 0 = light every froxel
+	// dust in the open air of Mars (vk_sky.cpp)
+	vec4	dustOrigin;			// w: extinction per unit, 0 = none
+	vec4	dustSize;			// 1 / size of the box
+	vec4	dustWind;			// how far the wind has carried it in x and y; z: storm, w: lightning
+	vec4	dustColor;			// what the sky sends into it from all sides
+	uvec4	dustNoise;			// texture
 };
 
 const uint GI_GATHER_HISTORY	= 1u;	// temporal accumulation (the history view with valid history)
@@ -79,6 +85,7 @@ const uint FOG_HISTORY			= 1u;	// temporal reprojection of the froxels
 const uint FOG_SHADOWS			= 2u;	// shadow rays for the first lights of a froxel's cell
 const uint FOG_HALF				= 4u;	// half of the froxels are lit, the others keep what the history has
 const uint FOG_OTHER_HALF		= 8u;	// which half, changes every frame
+const uint FOG_PICK_LIGHT		= 16u;	// r_vkFogPickLight
 
 layout( set = 0, binding = 257, std140 ) uniform GIBlock { GIConstants gc; };
 

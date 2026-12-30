@@ -27,6 +27,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 #include "gamesys/SysCvar.h"
 #include "Entity.h"
+#include "Actor.h"
 #include "Game_local.h"
 #include "physics/Physics_RigidBody.h"
 #include "physics/Physics_AF.h"
@@ -35,7 +36,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 #include "physics/JoltWorld.h"
 
-idCVar g_physicsJolt( "g_physicsJolt", "0", CVAR_GAME | CVAR_BOOL | CVAR_ARCHIVE,
+idCVar g_physicsJolt( "g_physicsJolt", "1", CVAR_GAME | CVAR_BOOL | CVAR_ARCHIVE,
 	"simulate rigid bodies (props, barrels, debris, gibs) with Jolt Physics; read at map start (server / single player)" );
 idCVar g_physicsJoltStats( "g_physicsJoltStats", "0", CVAR_GAME | CVAR_BOOL, "print Jolt Physics body counts every second" );
 
@@ -46,6 +47,14 @@ static const int JOLT_PROXY_CONTENTS = CONTENTS_SOLID | CONTENTS_BODY | CONTENTS
 
 // farther than this in one frame (units) is a teleport and must not kick everything on its way
 static const float MAX_MOVE_PER_FRAME = 64.0f;
+
+// Nearly everything in a level just stands there. What doesn't think is looked at once in so many frames, that is soon
+// enough to notice that a script hid or moved it.
+static const int IDLE_FRAMES = 4;
+
+// how deep a mover presses something into the world (units) before it counts as stuck, and through how many others
+static const float SQUEEZE_DEPTH = 1.0f;
+static const int MAX_SQUEEZE_ROW = 8;
 
 /*
 ====================
@@ -60,6 +69,8 @@ idJoltWorld::idJoltWorld( void ) {
 	frameSyncCount = 0;
 	freeProxy = -1;
 	memset( entityProxies, -1, sizeof( entityProxies ) );
+	memset( knownSpawnIds, -1, sizeof( knownSpawnIds ) );
+	memset( lookFrames, 0, sizeof( lookFrames ) );
 }
 
 /*
@@ -252,6 +263,125 @@ bool idJoltWorld::IsSimulated( const idEntity *ent ) {
 
 /*
 ====================
+idJoltWorld::IsHeld
+====================
+*/
+bool idJoltWorld::IsHeld( void ) const {
+	return gameLocal.inCinematic && g_cinematic.GetBool();
+}
+
+/*
+====================
+idJoltWorld::GoesThroughWall
+====================
+*/
+bool idJoltWorld::GoesThroughWall( const idEntity *self, const idClipModel *clip, const idVec3 &oldOrigin, const idMat3 &oldAxis,
+									const idVec3 &origin, const idMat3 &axis ) {
+	const idVec3 middle = clip->GetBounds().GetCenter();
+	const idVec3 start = oldOrigin + middle * oldAxis;
+	const idVec3 end = origin + middle * axis;
+	trace_t trace;
+	gameLocal.clip.TranslationModel( trace, start, end, NULL, mat3_identity, CONTENTS_SOLID, 0, vec3_origin, mat3_identity );
+	if ( trace.fraction < 1.0f ) {
+		return true;
+	}
+	if ( !gameLocal.clip.TracePoint( trace, start, end, CONTENTS_SOLID, self ) ) {
+		return false;
+	}
+	const idEntity *other = gameLocal.entities[trace.c.entityNum];
+	return other && other->GetPhysics()->IsType( idPhysics_Static::Type ) && !other->GetBindMaster();
+}
+
+/*
+====================
+Reach
+
+	How far a trace model reaches from its middle in this direction (unit length)
+====================
+*/
+static float Reach( const idClipModel *clip, const idVec3 &middle, const idVec3 &dir ) {
+	const idTraceModel *trm = clip->GetTraceModel();
+	float reach = 0.0f;
+	for ( int i = 0; i < trm->numVerts; i++ ) {
+		reach = Max( reach, ( clip->GetOrigin() + trm->verts[i] * clip->GetAxis() - middle ) * dir );
+	}
+	return reach;
+}
+
+/*
+====================
+idJoltWorld::IsSqueezed
+
+	Compares the room between the pusher and what doesn't give way, on a line through the middle of each part, with
+	the size of the part. Clip models would not do: what lies on the floor always sinks into it a little.
+====================
+*/
+bool idJoltWorld::IsSqueezed( const idEntity *ent, const idEntity *pusher, const idVec3 &newOrigin, const idMat3 &newAxis ) {
+	const idClipModel *mover = pusher->GetPhysics()->GetClipModel();
+	const idPhysics *phys = ent->GetPhysics();
+	const bool pressed = phys->IsType( idPhysics_AF::Type ) && static_cast<const idPhysics_AF *>( phys )->JoltPressed();
+
+	for ( int i = 0; i < phys->GetNumClipModels(); i++ ) {
+		const idClipModel *clip = phys->GetClipModel( i );
+		if ( !clip || !clip->IsTraceModel() || !clip->GetContents() ) {
+			continue;
+		}
+		// where the pusher would take the middle of the part
+		const idVec3 middle = clip->GetOrigin() + clip->GetBounds().GetCenter() * clip->GetAxis();
+		idVec3 dir = newOrigin + ( ( middle - mover->GetOrigin() ) * mover->GetAxis().Transpose() ) * newAxis - middle;
+		if ( dir.Normalize() < 0.001f ) {
+			continue;
+		}
+		const float back = Reach( clip, middle, -dir );
+		float size = back + Reach( clip, middle, dir );
+
+		trace_t trace;
+		gameLocal.clip.TranslationModel( trace, middle, middle - dir * ( back + 1.0f ), NULL, mat3_identity, -1, mover->Handle(), newOrigin, newAxis );
+		if ( trace.fraction >= 1.0f ) {
+			continue;		// not in front of the pusher
+		}
+		if ( pressed ) {
+			return true;	// a heap of limbs has room everywhere, but its joints already give way
+		}
+		const float room = trace.fraction * ( back + 1.0f );
+		const float give = Min( SQUEEZE_DEPTH, 0.25f * size );
+
+		// other loose things in a row are pressed together before anything holds
+		const idEntity *pass = ent;
+		idVec3 start = middle;
+		for ( int j = 0; j < MAX_SQUEEZE_ROW; j++ ) {
+			const idVec3 end = middle + dir * ( size - give - room );
+			if ( ( end - start ) * dir <= 0.0f ) {
+				return true;
+			}
+			if ( !gameLocal.clip.TracePoint( trace, start, end, MASK_SOLID, pass ) ) {
+				break;
+			}
+			const idEntity *other = gameLocal.entities[trace.c.entityNum];
+			if ( !other ) {
+				break;
+			}
+			const idPhysics *otherPhys = other->GetPhysics();
+			if ( otherPhys->IsType( idPhysics_RigidBody::Type ) && IsSimulated( other ) ) {
+				const idClipModel *next = otherPhys->GetClipModel();
+				const idVec3 nextMiddle = next->GetOrigin() + next->GetBounds().GetCenter() * next->GetAxis();
+				size += Reach( next, nextMiddle, -dir ) + Reach( next, nextMiddle, dir );
+				start = trace.endpos;
+				pass = other;
+				continue;
+			}
+			// monsters and players walk away, the other parts of a lift go along
+			if ( other->IsType( idActor::Type ) || ( otherPhys->IsType( idPhysics_Parametric::Type ) && otherPhys->GetLinearVelocity() * dir > 0.0f ) ) {
+				break;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+====================
 idJoltWorld::EndMap
 ====================
 */
@@ -270,6 +400,8 @@ void idJoltWorld::EndMap( void ) {
 	proxies.Clear();
 	freeProxy = -1;
 	memset( entityProxies, -1, sizeof( entityProxies ) );
+	memset( knownSpawnIds, -1, sizeof( knownSpawnIds ) );
+	memset( lookFrames, 0, sizeof( lookFrames ) );
 	contacts.Clear();
 	if ( service && active ) {
 		idVec3 g = gameLocal.GetGravity();
@@ -385,8 +517,6 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 		const idClipModel *clip = p.clipIndex < numClips ? phys->GetClipModel( p.clipIndex ) : NULL;
 		if ( p.spawnId != gameLocal.spawnIds[entityNum] || clip == NULL || clip != p.clip || clip->Handle() != p.cmHandle || p.isStatic != isStatic ) {
 			RemoveProxy( i );
-		} else {
-			p.stamp = frameSyncCount;
 		}
 		i = next;
 	}
@@ -443,7 +573,6 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 			service->SetBodyFilter( body, p.group, p.contents, 0, false );
 			p.origin = o;
 			p.axis = a;
-			p.stamp = frameSyncCount;
 			p.next = entityProxies[entityNum];
 			entityProxies[entityNum] = index;
 			continue;
@@ -476,6 +605,9 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 			}
 		}
 		p.moving = changed;
+		if ( changed ) {
+			lookFrames[entityNum] = frameSyncCount + 1;		// to see that it stopped
+		}
 		p.origin = o;
 		p.axis = a;
 	}
@@ -489,20 +621,35 @@ idJoltWorld::SyncProxies
 void idJoltWorld::SyncProxies( float seconds ) {
 	frameSyncCount++;
 	movedBounds.SetNum( 0, false );
-	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
-		if ( ent->entityNumber == ENTITYNUM_WORLD ) {
+	for ( idEntity *ent = gameLocal.activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
+		// what is bound to it moves without thinking
+		for ( idEntity *part = ent; part != NULL; part = part->GetNextTeamEntity() ) {
+			lookFrames[part->entityNumber] = frameSyncCount;
+		}
+	}
+	for ( int i = 0; i < gameLocal.num_entities; i++ ) {
+		if ( i == ENTITYNUM_WORLD ) {
+			continue;
+		}
+		if ( lookFrames[i] != frameSyncCount && knownSpawnIds[i] == gameLocal.spawnIds[i] && ( i + frameSyncCount ) % IDLE_FRAMES != 0 ) {
+			continue;
+		}
+		knownSpawnIds[i] = gameLocal.spawnIds[i];
+		idEntity *ent = gameLocal.entities[i];
+		if ( !ent ) {
+			RemoveProxies( i );
 			continue;
 		}
 		idPhysics *phys = ent->GetPhysics();
 		if ( phys && phys->IsType( idPhysics_RigidBody::Type ) ) {
-			idPhysics_RigidBody *rb = static_cast<idPhysics_RigidBody *>( phys );
-			if ( rb->JoltEnsureBody() ) {
-				RemoveProxies( ent->entityNumber );
+			if ( static_cast<idPhysics_RigidBody *>( phys )->JoltEnsureBody() ) {
+				RemoveProxies( i );
 				continue;
 			}
 		} else if ( phys && phys->IsType( idPhysics_AF::Type ) ) {
 			if ( static_cast<idPhysics_AF *>( phys )->JoltBeforeStep( seconds, frameSyncCount ) ) {
-				RemoveProxies( ent->entityNumber );
+				RemoveProxies( i );
+				lookFrames[i] = frameSyncCount + 1;		// or it would count as gone
 				continue;
 			}
 		}
@@ -512,12 +659,6 @@ void idJoltWorld::SyncProxies( float seconds ) {
 	for ( int i = figures.Num() - 1; i >= 0; i-- ) {
 		if ( figures[i]->JoltStamp() != frameSyncCount ) {
 			figures[i]->JoltRelease();
-		}
-	}
-	// proxies of entities that are gone
-	for ( int i = 0; i < proxies.Num(); i++ ) {
-		if ( proxies[i].entityNum >= 0 && proxies[i].stamp != frameSyncCount ) {
-			RemoveProxy( i );
 		}
 	}
 }
@@ -555,8 +696,7 @@ void idJoltWorld::RunFrame( void ) {
 	if ( !active || service == NULL ) {
 		return;
 	}
-	// cinematics freeze the entities that aren't in them; freeze their rigid bodies too
-	if ( gameLocal.inCinematic && g_cinematic.GetBool() ) {
+	if ( IsHeld() ) {
 		return;
 	}
 	if ( worldGravity != gameLocal.GetGravity() ) {
@@ -565,7 +705,9 @@ void idJoltWorld::RunFrame( void ) {
 	}
 	const float seconds = MS2SEC( gameLocal.msec );
 	SyncProxies( seconds );
-	service->Step( seconds, 1 );
+	if ( service->GetNumActiveBodies() > 0 ) {
+		service->Step( seconds, 1 );
+	}
 	DistributeContacts();
 	for ( int i = 0; i < bodies.Num(); i++ ) {
 		bodies[i]->JoltAfterStep();
@@ -573,7 +715,7 @@ void idJoltWorld::RunFrame( void ) {
 	for ( int i = 0; i < figures.Num(); i++ ) {
 		figures[i]->JoltAfterStep();
 	}
-	if ( g_physicsJoltStats.GetBool() && ( gameLocal.framenum % 60 ) == 0 ) {
+	if ( g_physicsJoltStats.GetBool() && ( gameLocal.framenum % gameLocal.gameHz ) == 0 ) {
 		PrintStats();
 	}
 }

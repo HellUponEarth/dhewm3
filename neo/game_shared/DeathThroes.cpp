@@ -504,7 +504,7 @@ idDeathThroes::Think
 */
 void idDeathThroes::Think( void ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
-	if ( gameLocal.isMultiplayer || !player ) {
+	if ( gameLocal.isMultiplayer || !player || !gameLocal.newTic60 ) {	// adds to velocities
 		return;
 	}
 	for ( int i = 0; i < throes.Num(); i++ ) {
@@ -537,7 +537,7 @@ void idDeathThroes::Think( void ) {
 		return;
 	}
 	// The cvar goes to the config file each time it changes, so only once a minute.
-	playedMsec += gameLocal.msec;
+	playedMsec += idMath::FtoiFast( gameLocal.Tic60Seconds() * 1000.0f + 0.5f );
 	if ( playedMsec >= 60000 ) {
 		playedMsec -= 60000;
 		if ( g_corpseScare.GetFloat() > 0.0f && !directed ) {

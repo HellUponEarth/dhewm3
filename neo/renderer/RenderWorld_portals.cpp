@@ -578,6 +578,22 @@ uint64_t idRenderWorldLocal::LightReachAreas( const idRenderLightLocal *light, f
 
 //======================================================================================================
 
+// Code Modification - View Jobs
+/*
+===================
+idRenderWorldLocal::AllocAreaNumRef
+
+Worker threads that work out what a light touches need these as well
+===================
+*/
+areaNumRef_t *idRenderWorldLocal::AllocAreaNumRef( void ) {
+	Sys_EnterCriticalSection( CRITICAL_SECTION_THREE );
+	areaNumRef_t *ref = areaNumRefAllocator.Alloc();
+	Sys_LeaveCriticalSection( CRITICAL_SECTION_THREE );
+	return ref;
+}
+// End of Code Modification - View Jobs
+
 /*
 ===================
 idRenderWorldLocal::FloodFrustumAreas_r
@@ -625,7 +641,7 @@ areaNumRef_t *idRenderWorldLocal::FloodFrustumAreas_r( const idFrustum &frustum,
 
 		newBounds[1][0] = frustum.GetFarDistance();
 
-		a = areaNumRefAllocator.Alloc();
+		a = AllocAreaNumRef();
 		a->areaNum = p->intoArea;
 		a->next = areas;
 		areas = a;

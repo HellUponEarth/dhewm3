@@ -58,7 +58,7 @@ void main() {
 					continue;	// an unshadowed light would light steam behind walls: leave it out
 				}
 				traced++;
-				light *= TraceShadowMask( p, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// casters by light
+				light *= TraceShadowMask( p, ShadowRayEnd( l, p, l.origin.xyz ), ShadowMaskOfLight( l.flags ) );	// casters by light
 			}
 			total += light;
 		}

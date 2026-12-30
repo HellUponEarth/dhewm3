@@ -83,6 +83,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 #include "MapGlass.h"	// Code Modification - Breaking Glass
 #include "WallDamage.h"	// Code Modification - Wall Holes
+#include "PropBreak.h"	// Code Modification - Breaking Props
+#include "SteamLeaks.h"	// Code Modification - Steam Leaks
+#include "FireSpread.h"	// Code Modification - Spreading Fire
 
 #ifndef GAME_DLL
 #include "tools/compilers/aas/AASFileManager.h"
@@ -112,6 +115,7 @@ idCollisionModelManager *	collisionModelManager = NULL;
 idJobSystem *				jobSystem = NULL; // Code Modification - Job System
 const screenColorService_t *screenColors = NULL; // Code Modification - Screen Lights
 const screenButtonsService_t *screenButtons = NULL; // Code Modification - Play Bot
+const gameRateService_t *	gameRate = NULL; // Code Modification - Game Steps
 idCVar *					idCVar::staticVars = NULL;
 
 idCVar com_forceGenericSIMD( "com_forceGenericSIMD", "0", CVAR_BOOL|CVAR_SYSTEM, "force generic platform independent SIMD" );
@@ -129,8 +133,6 @@ idAnimManager				animationLib;
 // the rest of the engine will only reference the "game" variable, while all local aspects stay hidden
 idGameLocal					gameLocal;
 idGame *					game = &gameLocal;	// statically pointed at an idGameLocal
-
-const float idGameLocal::msecPrecise = 1000.0f/60.0f;
 
 const char *idGameLocal::sufaceTypeNames[ MAX_SURFACE_TYPES ] = {
 	"none",	"metal", "stone", "flesh", "wood", "cardboard", "liquid", "glass", "plastic",
@@ -170,6 +172,11 @@ extern "C" ID_GAME_API gameExport_t *GetGameAPI( gameImport_t *import ) {
 			screenButtons = static_cast<const screenButtonsService_t *>( import->importEx->GetEngineExtension( SCREEN_BUTTONS_EXTENSION, SCREEN_BUTTONS_VERSION ) );
 		}
 		// End of Code Modification - Play Bot
+		// Code Modification - Game Steps
+		if ( import->importEx ) {
+			gameRate = static_cast<const gameRateService_t *>( import->importEx->GetEngineExtension( GAME_RATE_EXTENSION, GAME_RATE_VERSION ) );
+		}
+		// End of Code Modification - Game Steps
 	}
 
 	// set interface pointers used by idLib
@@ -266,6 +273,7 @@ void idGameLocal::Clear( void ) {
 	cinematicStopTime = 0;
 	cinematicMaxSkipTime = 0;
 	framenum = 0;
+	InitStepLength( USERCMD_HZ );	// Code Modification - Game Steps
 	previousTime = 0;
 	time = 0;
 	msec = USERCMD_MSEC;
@@ -682,7 +690,26 @@ void idGameLocal::SaveGame( idFile *f ) {
 	// write out pending events
 	idEvent::Save( &savegame );
 
-	wallDamage.Save( &savegame );	// Code Modification - Wall Holes
+	// Code Modification - Save Blocks: a named block for each system that belongs to the whole game
+	{
+		idSaveBlock systems( &savegame );
+		{
+			idSaveBlock block( &savegame, "wallDamage" );
+			wallDamage.Save( &savegame );
+		}
+		propBreaker.Save( &savegame );	// Code Modification - Breaking Props
+		// Code Modification - Spreading Fire
+		{
+			idSaveBlock block( &savegame, "steamLeaks" );
+			steamLeaks.Save( &savegame );
+		}
+		{
+			idSaveBlock block( &savegame, "fire" );
+			fireSpread.Save( &savegame );
+		}
+		// End of Code Modification - Spreading Fire
+	}
+	// End of Code Modification - Save Blocks
 
 	savegame.Close();
 }
@@ -1008,6 +1035,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	previousTime	= 0;
 	time			= 0;
 	framenum		= 0;
+	UpdateTic60();	// Code Modification - Game Steps
 	sessionCommand = "";
 	nextGibTime		= 0;
 
@@ -1046,6 +1074,8 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	idGutStrand::Precache();	// Code Modification - Guts
 	idOrgan::Precache();		// Code Modification - Organs
 	idTearManager::Precache();		// Code Modification - Flesh Tearing
+	idSteamLeaks::Precache();		// Code Modification - Steam Leaks
+	idFireSpread::Precache();		// Code Modification - Spreading Fire
 
 	if ( !sameMap ) {
 		mapFile->RemovePrimitiveData();
@@ -1293,6 +1323,8 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 	gameRenderWorld = renderWorld;
 	gameSoundWorld = soundWorld;
 
+	SetGameHz( false );	// Code Modification - Game Steps
+
 	LoadMap( mapName, randseed );
 
 	InitScriptForMap();
@@ -1381,6 +1413,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		return false;
 	}
 
+	SetGameHz( true );	// Code Modification - Game Steps
+
 	// load the map needed for this savegame
 	LoadMap( mapName, 0 );
 
@@ -1435,8 +1469,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadInt( num );
 	for( i = 0; i < num; i++ ) {
 		savegame.ReadObject( reinterpret_cast<idClass *&>( ent ) );
-		assert( ent );
-		if ( ent ) {
+		if ( ent ) {	// Code Modification - Save Blocks: NULL if only a newer build has the class
 			ent->spawnNode.AddToEnd( spawnedEntities );
 		}
 	}
@@ -1444,7 +1477,6 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadInt( num );
 	for( i = 0; i < num; i++ ) {
 		savegame.ReadObject( reinterpret_cast<idClass *&>( ent ) );
-		assert( ent );
 		if ( ent ) {
 			ent->activeNode.AddToEnd( activeEntities );
 		}
@@ -1485,6 +1517,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadInt( (int &)gameType );
 
 	savegame.ReadInt( framenum );
+	UpdateTic60();	// Code Modification - Game Steps
 	savegame.ReadInt( previousTime );
 	savegame.ReadInt( time );
 
@@ -1548,11 +1581,34 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// Read out pending events
 	idEvent::Restore( &savegame );
 
-	// Code Modification - Wall Holes
-	if ( savegame.GetInternalSavegameVersion() >= 6 ) {
+	// Code Modification - Save Blocks
+	if ( savegame.GetInternalSavegameVersion() >= SAVE_BLOCKS_VERSION ) {
+		idRestoreBlock systems( &savegame );
+		{
+			idRestoreBlock block( &savegame, "wallDamage" );
+			if ( block.Found() ) {
+				wallDamage.Restore( &savegame );
+			}
+		}
+		propBreaker.Restore( &savegame );	// Code Modification - Breaking Props
+		// Code Modification - Spreading Fire
+		{
+			idRestoreBlock block( &savegame, "steamLeaks" );
+			if ( block.Found() ) {
+				steamLeaks.Restore( &savegame );
+			}
+		}
+		{
+			idRestoreBlock block( &savegame, "fire" );
+			if ( block.Found() ) {
+				fireSpread.Restore( &savegame );
+			}
+		}
+		// End of Code Modification - Spreading Fire
+	} else if ( savegame.GetInternalSavegameVersion() >= 6 ) {
 		wallDamage.Restore( &savegame );
 	}
-	// End of Code Modification - Wall Holes
+	// End of Code Modification - Save Blocks
 
 	savegame.RestoreObjects();
 	wallDamage.RestoreEntities();	// Code Modification - Wall Holes
@@ -1579,10 +1635,14 @@ idGameLocal::MapClear
 void idGameLocal::MapClear( bool clearClients ) {
 	// Code Modification - Gore: running blood effects belong to the old map
 	goreManager.Clear();
+	netView.Clear();	// Code Modification - Modern Multiplayer
 	bleeding.Clear();	// Code Modification - Bleed Damage
 	goreSounds.Clear();	// Code Modification - Gore Sounds
 	tearManager.Clear();	// Code Modification - Flesh Tearing
 	wallDamage.Clear();	// Code Modification - Wall Holes
+	propBreaker.Clear();	// Code Modification - Breaking Props
+	steamLeaks.Clear();	// Code Modification - Steam Leaks
+	fireSpread.Clear();	// Code Modification - Spreading Fire
 	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
@@ -2328,7 +2388,7 @@ void idGameLocal::SortActiveEntityList( void ) {
 //   with audio in cutscenes (those only worked right at 62.5fps with exactly 16ms frames,
 //   but now even without vsync we're enforcing 16.666ms frames for proper 60fps)
 static int CalcMSec( long long framenum ) {
-	long long divisor = 100LL * USERCMD_HZ;
+	long long divisor = 100LL * gameLocal.gameHz;	// Code Modification - Game Steps: was USERCMD_HZ
 	return int( (framenum * 100000LL) / divisor - ((framenum-1) * 100000LL) / divisor );
 }
 
@@ -2367,8 +2427,16 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 	} else do {
 		// update the game time
 		framenum++;
+		UpdateTic60();	// Code Modification - Game Steps
 		previousTime = time;
 		msec = CalcMSec( framenum ); // dezo2/DG: recalculate each frame, see comment at CalcMSec()
+		// Code Modification - Modern Multiplayer: the network code and the clients count exactly 16 msec per frame. With a
+		// server clock 4% faster than that, blood, sounds and other events reached the clients later and later
+		// ( two and a half seconds after a minute )
+		if ( isMultiplayer ) {
+			msec = USERCMD_MSEC;
+		}
+		// End of Code Modification - Modern Multiplayer
 		time += msec;
 		realClientTime = time;
 
@@ -2491,9 +2559,13 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		bleeding.Think();	// Code Modification - Bleed Damage
 		goreSounds.Think();	// Code Modification - Gore Sounds: dying breaths
 		deathThroes.Think();	// Code Modification - Slow Deaths
+		steamLeaks.Think();	// Code Modification - Steam Leaks
+		fireSpread.Think();	// Code Modification - Spreading Fire
 		// End of Code Modification - Gore
 
 		timer_events.Stop();
+
+		idNetRewind::Record();	// Code Modification - Modern Multiplayer
 
 		horrorDirector.RunFrame( player );	// Code Modification - Horror Director: needs the player pvs
 
@@ -3470,10 +3542,15 @@ idEntity *idGameLocal::GetTraceEntity( const trace_t &trace ) const {
 		return NULL;
 	}
 	master = entities[ trace.c.entityNum ]->GetBindMaster();
-	if ( master ) {
-		return master;
+	// Code Modification - Drivable Vehicles: who hits a vehicle hits its driver
+	if ( !master ) {
+		master = entities[ trace.c.entityNum ];
 	}
-	return entities[ trace.c.entityNum ];
+	if ( master->IsType( idAFEntity_Vehicle::Type ) && static_cast<idAFEntity_Vehicle *>( master )->GetDriver() ) {
+		return static_cast<idAFEntity_Vehicle *>( master )->GetDriver();
+	}
+	return master;
+	// End of Code Modification - Drivable Vehicles
 }
 
 /*
@@ -3680,7 +3757,7 @@ idGameLocal::AlertAI
 void idGameLocal::AlertAI( idEntity *ent ) {
 	if ( ent && ent->IsType( idActor::Type ) ) {
 		// alert them for the next frame
-		lastAIAlertTime = time + msecPrecise;
+		lastAIAlertTime = time + msecPrecise / ticScale;	// Code Modification - Game Steps: monsters listen 60 times a second
 		lastAIAlertEntity = static_cast<idActor *>( ent );
 	}
 }
@@ -3729,6 +3806,8 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 	}
 
 	wallDamage.Explosion( origin, *damageDef );	// Code Modification - Wall Holes
+	fireSpread.Explosion( origin, damageDefName, *damageDef, inflictor, attacker );	// Code Modification - Spreading Fire
+	propBreaker.Explosion( origin, *damageDef, dmgPower );	// Code Modification - Breaking Props
 
 	bounds = idBounds( origin ).Expand( radius );
 

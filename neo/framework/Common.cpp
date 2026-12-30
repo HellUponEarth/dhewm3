@@ -61,6 +61,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/KeyInput.h"
 #include "framework/EventLoop.h"
 #include "framework/JobSystem.h" // Code Modification - Job System
+#include "framework/SafeFile.h"	// Code Modification - Safe Files
+#include "framework/SettingsBackup.h"	// Code Modification - Safe Files
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/EngineCore.h" // Code Modification - Engine Core
 #include "framework/Launcher.h" // Code Modification - Game Launcher
@@ -69,8 +71,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 #include "framework/Automation.h" // Code Modification - DarkRadiant Link
+#include "framework/EffectPreview.h" // Code Modification - Effect Preview
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "framework/Benchmark.h"	// Code Modification - Benchmark
+#include "framework/VoiceControl.h"	// Code Modification - Voice Controls
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
@@ -147,13 +151,21 @@ static idCVar com_goreVersion( "com_goreVersion", "0", CVAR_INTEGER | CVAR_SYSTE
 	"internal: version of the gore levels this config was moved to" );
 // End of Code Modification - Gore Levels
 
+// Code Modification - Jolt Physics
+static idCVar com_physicsVersion( "com_physicsVersion", "0", CVAR_INTEGER | CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_NOCHEAT,
+	"internal: version of the physics settings this config was moved to" );
+// End of Code Modification - Jolt Physics
+
 idCVar com_product_lang_ext( "com_product_lang_ext", "1", CVAR_INTEGER | CVAR_SYSTEM | CVAR_ARCHIVE, "Extension to use when creating language files." );
 
 // in the high-fps branch, the next three values will be set based on com_gameHz
 // here (in the old 60fps-only code) they're const and just to reduce difference to the other branch
 //const int    com_gameHzVal = 60;
 //const int    com_gameFrameLengthMS = 16; // length of one frame in msec, 1000 / com_gameHz
-const double  com_preciseFrameLengthMS = 1000.0 / 60.0;
+// Code Modification - Game Steps: no longer const, see Com_SetGameHz
+int           com_gameHz = USERCMD_HZ;
+static double com_preciseFrameLengthMS = 1000.0 / USERCMD_HZ;
+// End of Code Modification - Game Steps
 
 double com_preciseFrameTimeMS = 0; // like com_frameTime but as double: time (since start) for the current frame in milliseconds
 
@@ -165,7 +177,7 @@ int				time_backend;			// renderSystem backend time
 
 int				com_frameTime;			// time (since start) for the current frame in milliseconds
 int				com_frameNumber;		// variable frame number
-volatile int	com_ticNumber;			// 60 hz tics
+volatile int	com_ticNumber;			// com_gameHz tics
 int				com_editors;			// currently opened editor(s)
 bool			com_editorActive;		//  true if an editor has focus
 
@@ -309,14 +321,10 @@ void Com_UpdateTicNumber() {
 			nextTicTime = now + com_preciseFrameLengthMS;
 			com_ticNumber = 1;
 		} else {
-			// usually numTics should be 1, except if timeDiff > 16.6667 (skipped a frame?)
-			// should be `1 + timediff / com_preciseFrameLengthMS`
-			// <=> 1 + timediff / (1000.0 / USERCMD_HZ) // 1000ms in one second
-			// <=> 1 + timediff * (USERCMD_HZ / 1000.0) // USERCMD_HZ = 60;
-			// <=> 1 + timediff * 0.06;
+			// usually numTics should be 1, except if timeDiff > com_preciseFrameLengthMS (skipped a frame?)
 			// Code Modification - Uncapped Frame Rate: in units of the scaled tic length, like nextTicTime below. A frame
 			// that came late in slow motion (timescale 0.1) counted several tics at once and then waited them out.
-			int numTics = 1 + timeDiff * 0.06 * com_timescale.GetFloat();
+			int numTics = 1 + timeDiff * ( com_gameHz / 1000.0 ) * com_timescale.GetFloat();	// Code Modification - Game Steps: com_gameHz
 			com_ticNumber += numTics;
 
 			// the number of msec per tic can be varied with the timescale cvar
@@ -345,6 +353,36 @@ void Com_UpdateFrameTime() {
 
 	lastTicNum = ticNum;
 }
+
+// Code Modification - Game Steps
+/*
+====================
+Com_SetGameHz
+
+	The game library decides how many steps a second it wants (gameRateService_t), because everything in it that
+	counts steps has to know. One that never asks, like the original one, gets the 60 it was written for.
+	Multiples of 60 only: a frame of a 60 Hz display then always holds the same number of steps.
+====================
+*/
+void Com_SetGameHz( int hz ) {
+	hz = idMath::ClampInt( 1, 4, hz / USERCMD_HZ ) * USERCMD_HZ;
+	if ( hz == com_gameHz ) {
+		return;
+	}
+	Com_UpdateFrameTime();		// what passed until now was in tics of the old length
+	com_gameHz = hz;
+	com_preciseFrameLengthMS = 1000.0 / hz;
+}
+
+/*
+====================
+Com_GameTics
+====================
+*/
+int Com_GameTics( int tics60 ) {
+	return tics60 * ( com_gameHz / USERCMD_HZ );
+}
+// End of Code Modification - Game Steps
 
 // Code Modification - Uncapped Frame Rate
 /*
@@ -1248,11 +1286,7 @@ void idCommonLocal::WriteConfigToFile( const char *filename ) {
 	idBase64 out;
 #endif
 
-	f = fileSystem->OpenFileWrite( filename, "fs_configpath" );
-	if ( !f ) {
-		Printf ("Couldn't write %s.\n", filename );
-		return;
-	}
+	f = SafeFile_OpenWrite( filename, SAFEFILE_SETTINGS, "fs_configpath" );	// Code Modification - Safe Files
 
 #ifdef ID_WRITE_VERSION
 	assert( config_compressor );
@@ -1285,6 +1319,11 @@ void idCommonLocal::WriteConfiguration( void ) {
 	if ( !com_fullyInitialized ) {
 		return;
 	}
+	// Code Modification - Effect Preview: its settings are not the player's
+	if ( EffectPreview_Active() ) {
+		return;
+	}
+	// End of Code Modification - Effect Preview
 
 	if ( !( cvarSystem->GetModifiedFlags() & CVAR_ARCHIVE ) ) {
 		return;
@@ -2189,6 +2228,7 @@ void idCommonLocal::InitCommands( void ) {
 	cmdSystem->AddCommand( "quit", Com_Quit_f, CMD_FL_SYSTEM, "quits the game" );
 	cmdSystem->AddCommand( "exit", Com_Quit_f, CMD_FL_SYSTEM, "exits the game" );
 	cmdSystem->AddCommand( "writeConfig", Com_WriteConfig_f, CMD_FL_SYSTEM, "writes a config file" );
+	cmdSystem->AddCommand( "restoreSettings", SettingsBackup_Restore_f, CMD_FL_SYSTEM, "lists the backups of the settings, or loads one of them" );	// Code Modification - Safe Files
 	cmdSystem->AddCommand( "reloadEngine", Com_ReloadEngine_f, CMD_FL_SYSTEM, "reloads the engine down to including the file system" );
 	cmdSystem->AddCommand( "setMachineSpec", Com_SetMachineSpec_f, CMD_FL_SYSTEM, "detects system capabilities and sets com_machineSpec to appropriate value" );
 	cmdSystem->AddCommand( "execMachineSpec", Com_ExecMachineSpec_f, CMD_FL_SYSTEM, "execs the appropriate config files and sets cvars based on com_machineSpec" );
@@ -2228,6 +2268,7 @@ void idCommonLocal::InitCommands( void ) {
 
 	// build helpers
 	Benchmark_Init();	// Code Modification - Benchmark
+	Voice_Init();	// Code Modification - Voice Controls
 	cmdSystem->AddCommand( "startBuild", Com_StartBuild_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "prepares to make a build" );
 	cmdSystem->AddCommand( "finishBuild", Com_FinishBuild_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "finishes the build process" );
 
@@ -2299,6 +2340,7 @@ void idCommonLocal::Frame( void ) {
 
 		// write config file if anything changed
 		WriteConfiguration();
+		SafeFile_Frame();	// Code Modification - Safe Files
 
 		// Code Modification - Job System: Apply com_jobs / com_jobThreads changes between frames,
 		// when no job list can be running, and roll the per-frame statistics.
@@ -2327,7 +2369,18 @@ void idCommonLocal::Frame( void ) {
 
 		// Code Modification - DarkRadiant Link: here, because console commands of the player run at this point too
 		Automation_Frame();
+		// Code Modification - Effect Preview: the pictures were drawn right there, and there is no game to run
+		if ( EffectPreview_Active() ) {
+			EffectPreview_Frame( Automation_IsConnected() );
+			Com_UpdateFrameTime();
+			com_frameNumber++;
+			idLib::frameNumber = com_frameNumber;
+			Sys_Sleep( 1 );
+			return;
+		}
+		// End of Code Modification - Effect Preview
 		Benchmark_Frame();	// Code Modification - Benchmark
+		Voice_Frame();	// Code Modification - Voice Controls
 		SlowLog_Frame();	// Code Modification - Slow Frame Log
 		// End of Code Modification - DarkRadiant Link
 
@@ -2404,7 +2457,10 @@ void idCommonLocal::Frame( void ) {
 				&& fabsf(60.0f - GLimp_GetDisplayRefresh()) < 1.0f ) {
 				// if we're using vsync and the display is running at about 60Hz, start next tic
 				// immediately so our internal tic time and vsync don't drift apart
-				double now = Sys_MillisecondsPrecise();
+				// Code Modification - Game Steps: all tics of the frame are due now, not only the next one. Waiting for the others
+				// would start every frame late.
+				double now = Sys_MillisecondsPrecise() - ( Com_GameTics( 1 ) - 1 ) * com_preciseFrameLengthMS;
+				// End of Code Modification - Game Steps
 				if ( nextTicTime > now ) {
 					nextTicTime = now;
 				} // else a new tic is started anyway (which often means that this frame was too long)
@@ -2645,6 +2701,9 @@ void idCommonLocal::LoadGameDLL( void ) {
 		}
 	}
 	static gameImportEx_t gameImportEx;
+	static gameRateService_t gameRateService;	// Code Modification - Game Steps
+	gameRateService.SetGameHz			= Com_SetGameHz;	// Code Modification - Game Steps
+	Com_RegisterEngineExtension( GAME_RATE_EXTENSION, GAME_RATE_VERSION, &gameRateService );
 	gameImportEx.version				= GAME_IMPORT_EX_VERSION;
 	gameImportEx.structSize				= sizeof( gameImportEx );
 	gameImportEx.gameProfile			= Com_GameProfile();
@@ -2748,7 +2807,7 @@ int idCommonLocal::AsyncThread(void* arg)
 		// TODO: Should this be synchronized with the main thread somehow?
 		//       Might make sense to run this when game tics are done, while main thread is rendering?
 		//       For now I'll assume that just doing this 60 times per second works well enough...
-		nextTicTargetMsec += com_preciseFrameLengthMS;
+		nextTicTargetMsec += 1000.0 / 60.0;	// Code Modification - Game Steps: the sound doesn't need the steps of the game
 		Sys_SleepUntilPrecise( nextTicTargetMsec );
 	}
 	return 0;
@@ -3051,6 +3110,7 @@ void idCommonLocal::Init( int argc, char **argv ) {
 				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "studio\n" );
 			} else
 			// End of Code Modification - Studio Editor
+			if ( !EffectPreview_Active() )	// Code Modification - Effect Preview
 			// if the user didn't give any commands, run default action
 			session->StartMenu( true );
 		}
@@ -3101,6 +3161,7 @@ void idCommonLocal::Shutdown( void ) {
 	idAsyncNetwork::client.Shutdown();
 
 	// save persistent console history
+	if ( !EffectPreview_Active() )	// Code Modification - Effect Preview: the player's history stays
 	console->SaveHistory();
 
 	// game specific shut down
@@ -3181,7 +3242,7 @@ void idCommonLocal::InitGame( void ) {
 	bool sysDetect = ( file == NULL );
 	if ( file ) {
 		fileSystem->CloseFile( file );
-	} else {
+	} else if ( !EffectPreview_Active() ) {	// Code Modification - Effect Preview: the game's own first start looks for it too
 		file = fileSystem->OpenFileWrite( CONFIG_SPEC, "fs_configpath" );
 		fileSystem->CloseFile( file );
 	}
@@ -3212,9 +3273,11 @@ void idCommonLocal::InitGame( void ) {
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec editor.cfg\n" );
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec default.cfg\n" );
 
+	const idStr settings = SettingsBackup_FileToLoad();	// Code Modification - Safe Files
+
 	// skip the config file if "safe" is on the command line
 	if ( !SafeMode() ) {
-		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec " CONFIG_FILE "\n" );
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "exec \"%s\"\n", settings.c_str() ) );	// Code Modification - Safe Files
 	}
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec autoexec.cfg\n" );
 
@@ -3241,10 +3304,25 @@ void idCommonLocal::InitGame( void ) {
 	}
 	// End of Code Modification - Gore Levels
 
+	// Code Modification - Jolt Physics: Jolt used to be off and configs hold that, so it is switched on once. Whoever turns it
+	// off afterwards keeps it off.
+	const bool movePhysics = com_physicsVersion.GetInteger() < 1;
+	if ( movePhysics ) {
+		cvarSystem->SetCVarBool( "g_physicsJolt", true );
+		com_physicsVersion.SetInteger( 1 );
+	}
+	// End of Code Modification - Jolt Physics
+
 	Com_ApplyOriginalDoom3(); // Code Modification - Original Doom 3: after the configs, before the command line
 
 	// re-override anything from the config files with command line args
 	StartupVariable( NULL, false );
+
+	// Code Modification - Effect Preview
+	if ( EffectPreview_Active() ) {
+		EffectPreview_SetCvars();
+	}
+	// End of Code Modification - Effect Preview
 
 	// if any archived cvars are modified after this, we will trigger a writing of the config file
 	cvarSystem->ClearModifiedFlags( CVAR_ARCHIVE );
@@ -3261,6 +3339,18 @@ void idCommonLocal::InitGame( void ) {
 		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
 	}
 	// End of Code Modification - Gore Levels
+
+	// Code Modification - Safe Files: write what came from a backup
+	if ( settings != CONFIG_FILE ) {
+		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
+	}
+	// End of Code Modification - Safe Files
+
+	// Code Modification - Jolt Physics: the same for the physics
+	if ( movePhysics ) {
+		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
+	}
+	// End of Code Modification - Jolt Physics
 
 	// init the user command input code
 	usercmdGen->Init();
@@ -3335,6 +3425,12 @@ idCommonLocal::ShutdownGame
 */
 void idCommonLocal::ShutdownGame( bool reloading ) {
 
+	// Code Modification - Render Thread: it may still draw the last frame, which reads the render worlds that the session and
+	// the menus free below
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
+	Voice_Shutdown();	// Code Modification - Voice Controls: its thread must not outlive what it reports to
+
 	// kill sound first
 	idSoundWorld *sw = soundSystem->GetPlayingSoundWorld();
 	if ( sw ) {
@@ -3350,6 +3446,8 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 	// Code Modification - Studio Editor: free the editor's render world and models while the renderer is still up
 	Studio_Shutdown();
 	// End of Code Modification - Studio Editor
+
+	EffectPreview_Shutdown(); // Code Modification - Effect Preview: same reason
 
 	// shut down the session
 	session->Shutdown();

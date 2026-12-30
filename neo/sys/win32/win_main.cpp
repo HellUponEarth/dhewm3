@@ -1072,9 +1072,13 @@ static void redirect_output(void)
 
 	FILE *newfp;
 
+	// Code Modification - Effect Preview: it can run beside the game, whose log has to stay
+	const bool effectPreview = strstr( GetCommandLineA(), "com_effectPreview" ) != NULL;
 	SDL_strlcpy( stdoutPath, path, SDL_arraysize(stdoutPath) );
-	SDL_strlcat( stdoutPath, DIR_SEPERATOR STDOUT_FILE, SDL_arraysize(stdoutPath) );
+	SDL_strlcat( stdoutPath, effectPreview ? DIR_SEPERATOR TEXT("effectpreview-log.txt") : DIR_SEPERATOR STDOUT_FILE, SDL_arraysize(stdoutPath) );
 
+	if ( !effectPreview ) {
+	// End of Code Modification - Effect Preview
 	OldLogs_Keep( path, "dhewm3log.txt" );	// Code Modification - Slow Frame Log: the next block renames it
 
 	{ /* DG: rename old stdout log */
@@ -1083,6 +1087,7 @@ static void redirect_output(void)
 		SDL_strlcat( stdoutPathBK, DIR_SEPERATOR TEXT("dhewm3log-old.txt"), SDL_arraysize(stdoutPath) );
 		rename( stdoutPath, stdoutPathBK );
 	} /* DG end */
+	}	// Code Modification - Effect Preview
 
 	  /* Redirect standard input and standard output */
 	newfp = freopen(stdoutPath, TEXT("w"), stdout);
@@ -1105,7 +1110,8 @@ static void redirect_output(void)
 	}
 
 	SDL_strlcpy( stderrPath, path, SDL_arraysize(stderrPath) );
-	SDL_strlcat( stderrPath, DIR_SEPERATOR STDERR_FILE, SDL_arraysize(stderrPath) );
+	SDL_strlcat( stderrPath, effectPreview ? DIR_SEPERATOR TEXT("effectpreview-stderr.txt") : DIR_SEPERATOR STDERR_FILE,	// Code Modification - Effect Preview
+		 SDL_arraysize(stderrPath) );
 
 	newfp = freopen(stderrPath, TEXT("w"), stderr);
 	if ( newfp == NULL ) {	/* This happens on NT */

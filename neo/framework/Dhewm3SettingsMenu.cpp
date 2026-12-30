@@ -27,6 +27,8 @@
 #include "Session_local.h" // sessLocal.GetActiveMenu()
 #include "async/AsyncNetwork.h"	// Code Modification - Precache Spawns
 #include "OriginalDoom3.h" // Code Modification - Original Doom 3
+#include "SettingsBackup.h" // Code Modification - Safe Files
+#include "VoiceControl.h" // Code Modification - Voice Controls
 
 #include "sys/sys_imgui.h"
 #include "../libs/imgui/imgui_internal.h"
@@ -57,6 +59,41 @@ const char* GetLocalizedString( const char* id, const char* fallback )
 	}
 	return ret;
 }
+
+// Code Modification - Voice Controls: ImGui's combos and sliders with a name that can be spoken. Use these here
+// instead of ImGui::Combo, ImGui::SliderFloat and ImGui::SliderInt.
+template< typename... args_t >
+static bool NamedCombo( const char* label, args_t... args )
+{
+	Voice_NameCombo( label );
+	return ImGui::Combo( label, args... );
+}
+
+static bool NamedSliderFloat( const char* label, float* v, float minVal, float maxVal, const char* format = "%.3f", ImGuiSliderFlags flags = 0 )
+{
+	Voice_NameSlider( label );
+	bool changed = ImGui::SliderFloat( label, v, minVal, maxVal, format, flags );
+	const float step = Voice_SliderStep( label );
+	if ( step != 0.0f ) {
+		*v = idMath::ClampFloat( minVal, maxVal, *v + step * ( maxVal - minVal ) );
+		changed = true;
+	}
+	return changed;
+}
+
+static bool NamedSliderInt( const char* label, int* v, int minVal, int maxVal, const char* format = "%d", ImGuiSliderFlags flags = 0 )
+{
+	Voice_NameSlider( label );
+	bool changed = ImGui::SliderInt( label, v, minVal, maxVal, format, flags );
+	const float step = Voice_SliderStep( label );
+	if ( step != 0.0f ) {
+		const int size = Max( 1, idMath::FtoiFast( idMath::Fabs( step ) * ( maxVal - minVal ) ) );
+		*v = idMath::ClampInt( minVal, maxVal, *v + ( step > 0.0f ? size : -size ) );
+		changed = true;
+	}
+	return changed;
+}
+// End of Code Modification - Voice Controls
 
 // TODO: move the following two functions into sys_imgui.cpp ?
 static void AddTooltip( const char* text )
@@ -1128,6 +1165,7 @@ static void InitBindingEntries()
 		{ "savegame quick", "Quick Save"     , "#str_04067" },
 		{ "loadgame quick", "Quick Load"     , "#str_04068" },
 		{ "screenshot",     "Screenshot"     , "#str_04069" },
+		{ "voiceTalk",      "Talk (voice control)", nullptr }, // Code Modification - Voice Controls
 		{ "clientMessageMode",   "Chat"      , "#str_02068" },
 		{ "clientMessageMode 1", "Team Chat" , "#str_02122" },
 		{ "_impulse20",     "Toggle Team"    , "#str_04070" },
@@ -1519,7 +1557,7 @@ struct CVarOption {
 					float f = cvar->GetFloat();
 					float fOrig = f;
 					// TODO: make format configurable?
-					ImGui::SliderFloat(label, &f, minVal, maxVal, "%.2f", 0);
+					NamedSliderFloat(label, &f, minVal, maxVal, "%.2f", 0);
 					AddCVarOptionTooltips( *cvar );
 					if(f != fOrig) {
 						cvar->SetFloat(f);
@@ -1530,7 +1568,7 @@ struct CVarOption {
 				{
 					int i = cvar->GetInteger();
 					int iOrig = i;
-					ImGui::SliderInt(label, &i, minVal, maxVal);
+					NamedSliderInt(label, &i, minVal, maxVal);
 					AddCVarOptionTooltips( *cvar );
 					if (i != iOrig) {
 						cvar->SetInteger(i);
@@ -1569,7 +1607,7 @@ static CVarOption controlOptions[] = {
 	CVarOption("in_nograb", "Don't grab Mouse Cursor (for debugging/testing)", OT_BOOL),
 	CVarOption("m_invertLook", [](idCVar& cvar) {
 			int val = cvar.GetInteger();
-			if ( ImGui::Combo( "Invert Mouse Look", &val, "Don't Invert Mouse\0Invert Up/Down\0Invert Left/Right\0Invert Both Directions\0" ) ) {
+			if ( NamedCombo( "Invert Mouse Look", &val, "Don't Invert Mouse\0Invert Up/Down\0Invert Left/Right\0Invert Both Directions\0" ) ) {
 				cvar.SetInteger( val );
 			}
 			AddCVarOptionTooltips( cvar, "If you played too many flight sims.." );
@@ -1588,7 +1626,7 @@ static CVarOption controlOptions[] = {
 			const char* items[] = { "Auto-Detect", "XBox Controller-like",
 					"Nintendo-style", "Playstation 4/5 Controller-like",
 					"Playstation 2/3 Controller-like" };
-			ImGui::Combo("Gamepad Layout", &sel, items, IM_ARRAYSIZE(items));
+			NamedCombo("Gamepad Layout", &sel, items, IM_ARRAYSIZE(items));
 			AddCVarOptionTooltips( cvar, "Button Layout of Gamepad (esp. for the displayed names of the 4 buttons on the right)" );
 			if(sel != selOrig) {
 				cvar.SetInteger(sel-1);
@@ -1635,7 +1673,7 @@ static CVarOption videoOptionsImmediately[] = {
 		if ( curVsync == -1 ) {
 			curVsync = 2;
 		}
-		if ( ImGui::Combo( "Vertical Sync", &curVsync, "Disable VSync\0Enable VSync\0Adaptive VSync\0" ) ) {
+		if ( NamedCombo( "Vertical Sync", &curVsync, "Disable VSync\0Enable VSync\0Adaptive VSync\0" ) ) {
 			if ( curVsync == 2 ) {
 				curVsync = -1;
 			}
@@ -1657,7 +1695,7 @@ static CVarOption videoOptionsImmediately[] = {
 		{
 			int texAni = cvar.GetInteger();
 			const char* fmtStr = (texAni > 1) ? "%d" : "No Anisotropic Filtering";
-			ImGui::SliderInt( "Anisotropic Filtering", &texAni, 1,
+			NamedSliderInt( "Anisotropic Filtering", &texAni, 1,
 			                  glConfig.maxTextureAnisotropy, fmtStr,
 			                  ImGuiSliderFlags_AlwaysClamp );
 			if ( texAni != cvar.GetInteger() ) {
@@ -1666,7 +1704,7 @@ static CVarOption videoOptionsImmediately[] = {
 		} else {
 			ImGui::BeginDisabled();
 			int texAni = 0;
-			ImGui::SliderInt( "Anisotropic Filtering", &texAni, 1, 8, "Not supported" );
+			NamedSliderInt( "Anisotropic Filtering", &texAni, 1, 8, "Not supported" );
 			ImGui::EndDisabled();
 			descr = "Anisotropic filtering is not supported by this system!";
 		}
@@ -1680,7 +1718,7 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_screenshotFormat", []( idCVar& cvar ) {
 		// "Screenshot format. 0 = TGA (default), 1 = BMP, 2 = PNG, 3 = JPG"
 		int curFormat = idMath::ClampInt( 0, 3, cvar.GetInteger() );
-		if ( ImGui::Combo( "Screenshot Format", &curFormat, "TGA\0BMP\0PNG\0JPG\0" ) ) {
+		if ( NamedCombo( "Screenshot Format", &curFormat, "TGA\0BMP\0PNG\0JPG\0" ) ) {
 			cvar.SetInteger( curFormat );
 		}
 		AddTooltip( "r_screenshotFormat" );
@@ -1703,7 +1741,7 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "Advanced Options" ),
 	CVarOption( "r_enableDepthCapture", []( idCVar& cvar ) {
 			int sel = idMath::ClampInt( -1, 1, cvar.GetInteger() ) + 1; // +1 for -1..1 to 0..2
-			if ( ImGui::Combo( "Capture Depth Buffer to Texture", &sel, "Auto (enable if needed for Soft Particles)\0Disabled\0Always Enabled\0" ) ) {
+			if ( NamedCombo( "Capture Depth Buffer to Texture", &sel, "Auto (enable if needed for Soft Particles)\0Disabled\0Always Enabled\0" ) ) {
 				--sel; // back to -1..1 from 0..2
 				cvar.SetInteger( sel );
 				if ( sel == 0 && r_useSoftParticles.GetBool() ) {
@@ -1742,6 +1780,12 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkPTReuse", "Path Tracing Shares Light Paths (0 off, 1 ReSTIR GI, 2 ReSTIR PT)", OT_INT, 0, 2 ),	// Code Modification - Path Reuse
 	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),
 	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	// Code Modification - Mars Sky
+	CVarOption( "r_vkMarsSky", "Real Sky over Mars with Dust and Storms (off = the pictures of 2004)", OT_BOOL ),
+	CVarOption( "r_vkMarsStorm", "Storms on Mars (below 0 = they come and go, 0 = never, 1 = always)", OT_FLOAT, -1.0f, 1.0f ),
+	CVarOption( "r_vkMarsDust", "Dust in the Air of Mars (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "r_vkMarsSun", "Brightness of the Sun over Mars (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
+	// End of Code Modification - Mars Sky
 	// Code Modification - Scarier Visuals
 	CVarOption( "r_vkScreenGlow", "Screens Light the Room (0 = off)", OT_FLOAT, 0.0f, 4.0f ),
 	CVarOption( "g_screenLights", "Lamps at Screens Follow Their Colour", OT_BOOL ),	// Code Modification - Screen Lights
@@ -1749,6 +1793,7 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkLampSizes", "Shadows Shaped by Their Lamp", OT_BOOL ),
 	CVarOption( "r_vkLampScale", "Lamp Size for Soft Shadows (1 = small)", OT_FLOAT, 0.0f, 8.0f ),
 	CVarOption( "r_vkFillLightShadows", "Shadows from Lamps That Had None in 2004 (after a level load)", OT_BOOL ),
+	CVarOption( "r_vkLightChoice", "Shadow Rays Go Where Shadows Are in Doubt", OT_BOOL ),	// Code Modification - Light Choice
 	CVarOption( "r_vkShadowFilter", "Shadow Noise Filter Size (0 = off)", OT_FLOAT, 0.0f, 48.0f ),
 	CVarOption( "r_vkFlashlightBeam", "Realistic Flashlight Beam", OT_BOOL ),
 	CVarOption( "r_vkFlesh", "Wet Flesh and Eyes (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
@@ -1824,6 +1869,9 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "g_muzzleFlashBrightness", "Muzzle Flash Brightness (1 = original game)", OT_FLOAT, 0.0f, 4.0f ),
 	// End of Code Modification - Muzzle Flash Light
 	CVarOption( "g_livingMonsters", "Monsters Breathe, Lean and Flinch", OT_BOOL ),
+	// Code Modification - Talking Faces
+	CVarOption( "g_talkingFaces", "Faces Follow the Voices (0 = original faces)", OT_FLOAT, 0.0f, 1.5f ),
+	// End of Code Modification - Talking Faces
 	CVarOption( "g_ownShadow", "Own Shadow", OT_BOOL ),
 	CVarOption( "r_vkCinematicDOF", "Camera Focus in Cutscenes", OT_BOOL ),
 	// End of Code Modification - Scarier Visuals
@@ -1998,7 +2046,7 @@ static void InitVideoOptionsMenu()
 static void DrawVideoOptionsMenu()
 {
 	ImGui::Spacing();
-	ImGui::Combo( "##qualPresets", &qualityPreset, "Low Quality\0Medium Quality\0High Quality\0Ultra Quality\0" );
+	NamedCombo( "##qualPresets", &qualityPreset, "Low Quality\0Medium Quality\0High Quality\0Ultra Quality\0" );
 	AddTooltip( "com_machineSpec" );
 	ImGui::SameLine();
 	if ( ImGui::Button( "Load Quality Preset" ) ) {
@@ -2011,7 +2059,7 @@ static void DrawVideoOptionsMenu()
 
 	// fullscreen
 	int fullscreenChoice = r_fullscreen.GetBool();
-	if ( ImGui::Combo( "Window Mode", &fullscreenChoice, "Windowed\0Fullscreen\0" ) ) {
+	if ( NamedCombo( "Window Mode", &fullscreenChoice, "Windowed\0Fullscreen\0" ) ) {
 		r_fullscreen.SetBool( fullscreenChoice != 0 );
 	}
 	AddTooltip( "r_fullscreen" );
@@ -2045,7 +2093,7 @@ static void DrawVideoOptionsMenu()
 
 	const char* resLabel = ( fullscreenChoice && fullscreenDesktop ) ? "Window Resolution (ignored for Fullscreen Desktop Mode!)###resMode" : "Resolution###resMode";
 
-	if ( ImGui::Combo( resLabel, &selModeIdx, [](void* data, int idx) -> const char* {
+	if ( NamedCombo( resLabel, &selModeIdx, [](void* data, int idx) -> const char* {
 				const idList<VidMode>& vms = *static_cast< const idList<VidMode>* >(data);
 				return vms[idx].label.c_str();
 			}, &vidModes, vidModes.Num() ) )
@@ -2091,7 +2139,7 @@ static void DrawVideoOptionsMenu()
 	}
 
 	int usePreComprTex = globalImages->image_usePrecompressedTextures.GetInteger();
-	if ( ImGui::Combo( "Use precompressed (.dds) textures", &usePreComprTex,
+	if ( NamedCombo( "Use precompressed (.dds) textures", &usePreComprTex,
 	                   "No, only uncompressed\0Yes, no matter which format\0Only if high quality (BPCT/BC7)\0" ) )
 	{
 		globalImages->image_usePrecompressedTextures.SetInteger(usePreComprTex);
@@ -2107,7 +2155,7 @@ static void DrawVideoOptionsMenu()
 	AddCVarOptionTooltips( globalImages->image_usePrecompressedTextures, descr );
 
 	int useCompression = globalImages->image_useCompression.GetInteger();
-	if ( ImGui::Combo( "Compress uncompressed textures on load", &useCompression,
+	if ( NamedCombo( "Compress uncompressed textures on load", &useCompression,
 	                   "Leave uncompressed (best quality)\0Compress with S3TC (aka DXT aka BC1-3)\0Compress with BPCT (BC7)\0" ) )
 	{
 		globalImages->image_useCompression.SetInteger(useCompression);
@@ -2233,7 +2281,7 @@ static void DrawAudioOptionsMenu()
 
 	ImGui::SeparatorText( "Settings that require restarting dhewm3" );
 
-	if ( ImGui::Combo( "Sound Device", &selAlDevice, [](void* data, int idx) -> const char* {
+	if ( NamedCombo( "Sound Device", &selAlDevice, [](void* data, int idx) -> const char* {
 			const idStrList& devs = *static_cast< const idStrList* >(data);
 			return devs[idx].c_str();
 		}, &alDevices, alDevices.Num() ) )
@@ -2270,7 +2318,7 @@ static void DrawAudioOptionsMenu()
 	if ( vol == 0.0f && signbit(vol) != 0 ) {
 		vol = 0.0f; // turn -0.0 into 0.0
 	}
-	if ( ImGui::SliderFloat( "Volume", &vol, -40, 10, "%.1f" ) ) {
+	if ( NamedSliderFloat( "Volume", &vol, -40, 10, "%.1f" ) ) {
 		idSoundSystemLocal::s_volume.SetFloat( vol );
 	}
 	AddTooltip( "s_volume_dB" );
@@ -2284,28 +2332,28 @@ static void DrawAudioOptionsMenu()
 
 	if ( idSoundSystemLocal::alOutputLimiterAvailable ) {
 		int outLimSel = 1 + idMath::ClampInt( -1, 1, idSoundSystemLocal::s_alOutputLimiter.GetInteger() );
-		if ( ImGui::Combo( "OpenAL output limiter", &outLimSel, "Auto (let OpenAL decide)\0Disabled\0Enabled\0" ) ) {
+		if ( NamedCombo( "OpenAL output limiter", &outLimSel, "Auto (let OpenAL decide)\0Disabled\0Enabled\0" ) ) {
 			idSoundSystemLocal::s_alOutputLimiter.SetInteger( outLimSel - 1 );
 		}
 		AddCVarOptionTooltips( idSoundSystemLocal::s_alOutputLimiter );
 	} else {
 		ImGui::BeginDisabled();
 		int c = 0;
-		ImGui::Combo( "OpenAL output limiter", &c, "Auto (let OpenAL decide)\0" );
+		NamedCombo( "OpenAL output limiter", &c, "Auto (let OpenAL decide)\0" );
 		AddTooltip( "Your OpenAL version doesn't support configuring output-limiter (needs ALC_SOFT_output_limiter extension)" );
 		ImGui::EndDisabled();
 	}
 
 	if ( idSoundSystemLocal::alHRTFavailable ) {
 		int hrtfSel = 1 + idMath::ClampInt( -1, 1, idSoundSystemLocal::s_alHRTF.GetInteger() );
-		if ( ImGui::Combo( "Use HRTF", &hrtfSel, "Auto (let OpenAL decide)\0Disabled\0Enabled\0" ) ) {
+		if ( NamedCombo( "Use HRTF", &hrtfSel, "Auto (let OpenAL decide)\0Disabled\0Enabled\0" ) ) {
 			idSoundSystemLocal::s_alHRTF.SetInteger( hrtfSel - 1 );
 		}
 		AddCVarOptionTooltips( idSoundSystemLocal::s_alHRTF );
 	} else {
 		ImGui::BeginDisabled();
 		int c = 0;
-		ImGui::Combo( "Use HRTF", &c, "Auto (let OpenAL decide)\0" );
+		NamedCombo( "Use HRTF", &c, "Auto (let OpenAL decide)\0" );
 		AddTooltip( "Your OpenAL version doesn't support configuring HRTF (needs ALC_SOFT_HRTF extension)" );
 		ImGui::EndDisabled();
 	}
@@ -2330,7 +2378,7 @@ static void DrawAudioOptionsMenu()
 	AddDescrTooltip( "Growls, machines and explosions bend around corners like real sound waves.\nOnly in levels that were baked with the console command bakeSoundWaves, and only with ray traced sound." );
 
 	float doppler = cvarSystem->GetCVarFloat( "s_doppler" );
-	if ( ImGui::SliderFloat( "Doppler effect", &doppler, 0.0f, 5.0f, doppler > 0.0f ? "%.1f" : "Off", ImGuiSliderFlags_AlwaysClamp ) ) {
+	if ( NamedSliderFloat( "Doppler effect", &doppler, 0.0f, 5.0f, doppler > 0.0f ? "%.1f" : "Off", ImGuiSliderFlags_AlwaysClamp ) ) {
 		cvarSystem->SetCVarFloat( "s_doppler", doppler );
 	}
 	AddTooltip( "s_doppler" );
@@ -2339,7 +2387,7 @@ static void DrawAudioOptionsMenu()
 
 	if ( idSoundSystemLocal::useEFXReverb ) {
 		float reverbGain = idSoundSystemLocal::s_alReverbGain.GetFloat();
-		if ( ImGui::SliderFloat( "Strength of EFX Reverb Effects", &reverbGain, 0, 1,
+		if ( NamedSliderFloat( "Strength of EFX Reverb Effects", &reverbGain, 0, 1,
 				"%.2f", ImGuiSliderFlags_AlwaysClamp ) )
 		{
 			idSoundSystemLocal::s_alReverbGain.SetFloat( reverbGain );
@@ -2349,7 +2397,7 @@ static void DrawAudioOptionsMenu()
 	} else {
 		ImGui::BeginDisabled();
 		float f = 0.0f;
-		ImGui::SliderFloat( "Strength of EFX Reverb Effects", &f, 0, 1, "Disabled" );
+		NamedSliderFloat( "Strength of EFX Reverb Effects", &f, 0, 1, "Disabled" );
 		if ( !idSoundSystemLocal::EFXAvailable ) {
 			AddTooltip( "Your OpenAL version doesn't support EFX" );
 		} else {
@@ -2485,6 +2533,23 @@ static void DrawRunOption( idCVar& cvar, const char* label, const char* otherCVa
 }
 // End of Code Modification - Gameplay Options
 
+// Code Modification - Modern Multiplayer
+static CVarOption multiplayerOptions[] = {
+	CVarOption( "Connection" ),
+	CVarOption( "net_portMapping", "Let my router open a way in while I host", OT_BOOL ),
+	CVarOption( "net_ipv6", "Use IPv6 (from the next start on)", OT_BOOL ),
+	CVarOption( "Movement" ),
+	CVarOption( "net_clientInterpolate", "Smooth movement of other players", OT_BOOL ),
+	CVarOption( "si_rewind", []( idCVar& cvar ) {
+		bool on = cvar.GetInteger() > 0;
+		if ( ImGui::Checkbox( "Shots hit what the shooter sees (games you host)", &on ) ) {
+			cvar.SetInteger( on ? 250 : 0 );
+		}
+		AddCVarOptionTooltips( cvar );
+	} ),
+};
+// End of Code Modification - Modern Multiplayer
+
 static CVarOption gameOptions[] = {
 	CVarOption( "Movement and Weapons" ),
 	// Code Modification - Gameplay Options
@@ -2509,6 +2574,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_enemyDamageScale", "Enemy Damage (1 = original)", OT_FLOAT, 0.5f, 4.0f ),
 	CVarOption( "g_monsterHealthScale", "Monster Health (1 = original)", OT_FLOAT, 0.25f, 4.0f ),
 	CVarOption( "g_bossHealthScale", "Boss Health (1 = original)", OT_FLOAT, 0.5f, 4.0f ),
+	CVarOption( "g_fightPace", "Fights Follow Your Health and Ammo", OT_BOOL ),	// Code Modification - Fight Pace
 	CVarOption( "g_healthRegen", "Health Regeneration (points per second, 0 = off)", OT_FLOAT, 0.0f, 10.0f ),
 	CVarOption( "g_unlimitedAmmo", "Unlimited Ammo (you still reload)", OT_BOOL ),
 	// End of Code Modification - Gameplay Options
@@ -2517,7 +2583,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "com_showFPS", []( idCVar& cvar ) {
 		int curFormat = idMath::ClampInt( 0, 2, cvar.GetInteger() );
 		const char* choices = "Don't show framerate\0Show only framerate\0Show framerate and frame times (avg/min/max)\0";
-		if ( ImGui::Combo( "Show Framerate (FPS)", &curFormat, choices ) ) {
+		if ( NamedCombo( "Show Framerate (FPS)", &curFormat, choices ) ) {
 			cvar.SetInteger( curFormat );
 		}
 		AddTooltip( "com_showFPS" );
@@ -2530,7 +2596,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_gore", []( idCVar& cvar ) {
 		static const char *amounts[] = { "Off", "Standard", "2X", "4X", "8X", "16X" };
 		int val = idMath::ClampInt( 0, 5, cvar.GetInteger() );
-		if ( ImGui::SliderInt( "Gore Amount", &val, 0, 5, amounts[val], ImGuiSliderFlags_AlwaysClamp ) ) {
+		if ( NamedSliderInt( "Gore Amount", &val, 0, 5, amounts[val], ImGuiSliderFlags_AlwaysClamp ) ) {
 			cvar.SetInteger( val );
 		}
 		AddCVarOptionTooltips( cvar, "Blood, wounds, torn off parts, guts and organs. Standard is calm, every step tears more, 16X is over the top. Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
@@ -2605,6 +2671,16 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_crawlSpeed", "Crawling Speed", OT_FLOAT, 5.0f, 200.0f ),
 	CVarOption( "g_procAnimStagger", "Hits Push Monsters Off Balance (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
 	CVarOption( "g_strideWarp", "Steps Match the Speed (no sliding feet)", OT_BOOL ),
+	// Code Modification - Game Steps
+	CVarOption( "g_gameHz", []( idCVar &cvar ) {
+			int fast = cvar.GetInteger() >= 120;
+			if ( ImGui::Combo( "Steps of the Game a Second (from the next level load)", &fast, "60 (original, less processor time)\0" "120\0" ) ) {
+				cvar.SetInteger( fast ? 120 : 60 );
+			}
+			AddCVarOptionTooltips( cvar );
+		} ),
+	// End of Code Modification - Game Steps
+	CVarOption( "g_smoothAnims", "Monsters Flow From One Move Into the Next (off = original, they snap)", OT_BOOL ),	// Code Modification - Smooth Animations
 	CVarOption( "g_physicsJolt", "Jolt Physics for Loose Objects (from the next level load)", OT_BOOL ),
 	CVarOption( "g_physicsJoltRagdolls", "Jolt Physics for Falling Bodies Too", OT_BOOL ),
 	CVarOption( "g_ragdollTension", "Muscle Tension of the Dying (0 = limp at once)", OT_FLOAT, 0.0f, 3.0f ),
@@ -2622,7 +2698,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "Remaster" ),
 	CVarOption( "g_headBob", []( idCVar& cvar ) {
 		int val = idMath::ClampInt( 0, 2, cvar.GetInteger() );
-		if ( ImGui::Combo( "Head Bob", &val, "Off\0Original\0Gentle\0" ) ) {
+		if ( NamedCombo( "Head Bob", &val, "Off\0Original\0Gentle\0" ) ) {
 			cvar.SetInteger( val );
 		}
 		AddCVarOptionTooltips( cvar, "Gentle: a small step dip and sway instead of the original bob" );
@@ -2670,6 +2746,7 @@ void InitGameOptionsMenu()
 	}
 
 	InitOptions( gameOptions, IM_ARRAYSIZE(gameOptions) );
+	InitOptions( multiplayerOptions, IM_ARRAYSIZE(multiplayerOptions) );	// Code Modification - Modern Multiplayer
 }
 
 static int PlayerNameInputTextCallback(ImGuiInputTextCallbackData* data)
@@ -2717,10 +2794,103 @@ void DrawGameOptionsMenu()
 }
 
 
+// Code Modification - Modern Multiplayer
+static void DrawMultiplayerMenu()
+{
+	static char joinText[128] = "";
+	static idStr reachability;
+	static idStr invite;
+	static unsigned int lastLook = 0;
+
+	// asks the system for its network adapters, so not in every frame
+	const unsigned int now = Sys_Milliseconds();
+	if ( lastLook == 0 || now - lastLook > 1000 ) {
+		lastLook = now;
+		reachability = idAsyncNetwork::server.GetReachability();
+		invite = idAsyncNetwork::server.GetInvite();
+	}
+
+	ImGui::SeparatorText( "Your Game" );
+	ImGui::TextWrapped( "%s", reachability.c_str() );
+	ImGui::BeginDisabled( invite.Length() == 0 );
+	if ( ImGui::Button( "Copy Invite" ) ) {
+		Sys_SetClipboardData( invite.c_str() );
+	}
+	ImGui::EndDisabled();
+	AddTooltip( "invite" );
+	ImGui::TextWrapped( "The invite holds your internet address, so send it only to people you want to play with." );
+
+	ImGui::SeparatorText( "Join a Friend" );
+	// These are commands and not calls, because joining tears down the game this menu is drawn over
+	if ( ImGui::Button( "Join with the Copied Invite" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "join\n" );
+	}
+	AddTooltip( "join" );
+	ImGui::InputTextWithHint( "##jointext", "invite, code or address", joinText, sizeof( joinText ) );
+	ImGui::SameLine();
+	ImGui::BeginDisabled( joinText[0] == '\0' );
+	if ( ImGui::Button( "Join" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "join \"%s\"\n", idAsyncNetwork::SanitizeCommandArg( joinText ).c_str() ) );
+	}
+	ImGui::EndDisabled();
+
+	DrawOptions( multiplayerOptions, IM_ARRAYSIZE( multiplayerOptions ) );
+}
+// End of Code Modification - Modern Multiplayer
+
+
 static bool showStyleEditor = false;
 
-static void DrawOtherOptionsMenu()
+// Code Modification - Safe Files
+/*
+====================
+DrawSettingsBackups
+====================
+*/
+static void DrawSettingsBackups()
 {
+	static idStrList names;
+	static int selected = 0;
+	static bool restored = false;
+	if ( ImGui::IsWindowAppearing() ) {
+		SettingsBackup_List( names );
+		selected = 0;
+		restored = false;
+	}
+
+	ImGui::SeparatorText( "Settings Backups" );
+	if ( names.Num() == 0 ) {
+		ImGui::TextDisabled( "There are none yet. One is made at each start after a session that changed something." );
+	} else {
+		if ( ImGui::BeginCombo( "Settings of", names[selected] ) ) {
+			for ( int i = 0; i < names.Num(); i++ ) {
+				if ( ImGui::Selectable( names[i], i == selected ) ) {
+					selected = i;
+				}
+			}
+			ImGui::EndCombo();
+		}
+		if ( ImGui::Button( "Restore These Settings" ) ) {
+			const idStr name = names[selected];
+			SettingsBackup_Restore( name );
+			SettingsBackup_List( names );
+			selected = Max( 0, names.FindIndex( name ) );
+			restored = true;
+		}
+		AddTooltip( "Brings back all settings and key bindings of that date.\nThe present ones are kept as the newest backup, so you can go back." );
+		if ( restored ) {
+			ImGui::SameLine();
+			ImGui::TextUnformatted( "Done. Restart the game for all of them to take effect." );
+		}
+	}
+	ImGui::Spacing();
+	ImGui::Separator();
+}
+// End of Code Modification - Safe Files
+
+static void DrawOtherOptionsMenu( bool &showSettingsWindow )
+{
+	DrawSettingsBackups();	// Code Modification - Safe Files
 	ImGui::Spacing();
 	float scale = D3::ImGuiHooks::GetScale();
 	if ( ImGui::DragFloat("ImGui scale", &scale, 0.005f, 0.25f, 8.0f, "%.3f") ) {
@@ -2732,7 +2902,7 @@ static void DrawOtherOptionsMenu()
 	}
 
 	int style_idx = imgui_style.GetInteger();
-	if ( ImGui::Combo( "ImGui Style", &style_idx, "dhewm3\0ImGui Default\0Userstyle\0") )
+	if ( NamedCombo( "ImGui Style", &style_idx, "dhewm3\0ImGui Default\0Userstyle\0") )
 	{
 		switch( style_idx )
 		{
@@ -2771,6 +2941,19 @@ static void DrawOtherOptionsMenu()
 	if ( ImGui::Button( "Show ImGui Demo" ) ) {
 		D3::ImGuiHooks::OpenWindow( D3::ImGuiHooks::D3_ImGuiWin_Demo );
 	}
+
+	// Code Modification - Two Eyes
+	ImGui::SeparatorText( "VR speed test" );
+	const bool inLevel = sessLocal.mapSpawned;
+	ImGui::BeginDisabled( inLevel );
+	if ( ImGui::Button( "Start VR speed test" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "vrTest\n" );
+		showSettingsWindow = false;
+	}
+	ImGui::EndDisabled();
+	ImGui::TextWrapped( inLevel ? "Only from the main menu, because it loads another level."
+		: "Loads Mars City and draws it the way a headset would need it. Takes a few minutes, no headset needed." );
+	// End of Code Modification - Two Eyes
 }
 
 } //anon namespace
@@ -2798,8 +2981,8 @@ static void InitDhewm3SettingsMenu()
 	InitGameOptionsMenu();
 
 	const ImGuiStyle& style = ImGui::GetStyle();
-	float defaultWidth = ImGui::CalcTextSize( "Control BindingsControl OptionsVideo OptionsAudio OptionsGame OptionsOther Options" ).x;
-	defaultWidth += 2.0f * style.WindowPadding.x + 12.0f * style.FramePadding.x + 5.0f * style.ItemInnerSpacing.x;
+	float defaultWidth = ImGui::CalcTextSize( "Control BindingsControl OptionsVideo OptionsAudio OptionsGame OptionsVoiceOther Options" ).x; // Code Modification - Voice Controls: one more
+	defaultWidth += 2.0f * style.WindowPadding.x + 14.0f * style.FramePadding.x + 6.0f * style.ItemInnerSpacing.x;
 	ImVec2 displaySize = ImGui::GetIO().DisplaySize;
 	settingsMenuDefaultSize.x = fminf( defaultWidth, displaySize.x * 0.8f );
 	settingsMenuDefaultSize.y = displaySize.y * 0.95f;
@@ -2879,10 +3062,27 @@ void Com_DrawDhewm3SettingsMenu()
 			ImGui::EndChild();
 			ImGui::EndTabItem();
 		}
+		// Code Modification - Voice Controls
+		if ( ImGui::BeginTabItem( "Voice" ) ) {
+			BeginTabChild( "voicechild" );
+			Voice_DrawSettings();
+			ImGui::EndChild();
+			ImGui::EndTabItem();
+		}
+		// End of Code Modification - Voice Controls
+		// Code Modification - Modern Multiplayer
+		if (ImGui::BeginTabItem("Multiplayer"))
+		{
+			BeginTabChild( "mpchild" );
+			DrawMultiplayerMenu();
+			ImGui::EndChild();
+			ImGui::EndTabItem();
+		}
+		// End of Code Modification - Modern Multiplayer
 		if (ImGui::BeginTabItem("Other Options"))
 		{
 			BeginTabChild( "otherchild" );
-			DrawOtherOptionsMenu();
+			DrawOtherOptionsMenu( showSettingsWindow );
 			ImGui::EndChild();
 			ImGui::EndTabItem();
 		}

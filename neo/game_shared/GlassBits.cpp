@@ -209,11 +209,11 @@ idGlassBits::Think
 ====================
 */
 bool idGlassBits::Think( const idEntity *owner, idRandom2 &random ) {
-	if ( numMoving == 0 ) {
+	if ( numMoving == 0 || !gameLocal.newTic60 ) {
 		return false;
 	}
 	const idVec3 gravity = gameLocal.GetGravity();
-	const float dt = MS2SEC( gameLocal.time - gameLocal.previousTime );
+	const float dt = gameLocal.Tic60Seconds();
 	idVec3 up = -gravity;
 	up.Normalize();
 
@@ -426,6 +426,7 @@ idGlassBits::Save
 ====================
 */
 void idGlassBits::Save( idSaveGame *savefile ) const {
+	idSaveBlock block( savefile );
 	savefile->WriteBounds( bounds );
 	savefile->WriteInt( bits.Num() );
 	for ( int i = 0; i < bits.Num(); i++ ) {
@@ -454,6 +455,7 @@ idGlassBits::Restore
 ====================
 */
 void idGlassBits::Restore( idRestoreGame *savefile ) {
+	idRestoreBlock block( savefile );
 	int num;
 
 	savefile->ReadBounds( bounds );

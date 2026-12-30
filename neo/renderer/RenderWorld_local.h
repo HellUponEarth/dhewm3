@@ -99,6 +99,7 @@ typedef struct {
 
 #include "renderer/WallHoles.h"	// Code Modification - Wall Holes
 #include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
+#include "renderer/MarsSky.h"	// Code Modification - Mars Sky
 
 // Code Modification - Meshes Ahead: how far the search for meshes to copy has come (MeshesAhead.cpp)
 typedef struct {
@@ -141,6 +142,7 @@ public:
 	virtual bool			ProjectPool( const idVec3 &origin, const idVec3 &normal, const float radius, const float depth, const idMaterial *material, const int startTime, const int id );	// Code Modification - Blood On Bodies
 	virtual void			CutWallHole( const wallHole_t &hole );	// Code Modification - Wall Holes
 	virtual idRenderModel *	OwnModel( idRenderModel *model );		// Code Modification - Wall Holes
+	virtual void			SetCharred( qhandle_t entityHandle, const float charred );	// Code Modification - Spreading Fire
 	virtual void			RemoveDecals( qhandle_t entityHandle );
 
 	virtual void			SetRenderView( const renderView_t *renderView );
@@ -201,6 +203,7 @@ public:
 	int						numInterAreaPortals;	// Code Modification - Wall Holes: those of holes included, they are the last ones
 
 	idWallHoles				wallHoles;			// Code Modification - Wall Holes
+	idMarsSky				marsSky;			// Code Modification - Mars Sky
 
 	idList<idRenderModel *>	localModels;
 	idList<wallPanel_t>		wallPanels;			// Code Modification - Wall Panels: drawn in place of flat walls
@@ -358,6 +361,12 @@ public:
 	//-------------------------------
 	// tr_light.c
 	void					CreateLightDefInteractions( idRenderLightLocal *ldef );
+	areaNumRef_t *			AllocAreaNumRef( void );	// Code Modification - View Jobs
+	// Code Modification - View Jobs: the two halves of it. The first only looks, any thread may call it.
+	bool					CollectLightEntities( const idRenderLightLocal *ldef, idList<idRenderEntityLocal *> &entities, idList<idRenderEntityLocal *> &touched ) const;
+	void					CreateLightEntityInteractions( idRenderLightLocal *ldef, const idList<idRenderEntityLocal *> &entities, const idList<idRenderEntityLocal *> &touched );
+	void					CreateLightEntityInteraction( idRenderLightLocal *ldef, idRenderEntityLocal *edef );
+	// End of Code Modification - View Jobs
 };
 
 #endif /* !__RENDERWORLDLOCAL_H__ */

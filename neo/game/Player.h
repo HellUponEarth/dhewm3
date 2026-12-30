@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Projectile.h"
 #include "PlayerIcon.h"
 #include "GameEdit.h"
+#include "NetSmooth.h"	// Code Modification - Modern Multiplayer
 
 class idAI;
 
@@ -645,6 +646,13 @@ private:
 
 	idPlayerIcon			playerIcon;
 
+	// Code Modification - Modern Multiplayer: smooth movement and fair shots, see NetSmooth.h. Not saved, there are no savegames in multiplayer
+	friend class			idNetRewind;
+	idNetTrack				netTrack;
+	int						netViewDelay;			// server: msec this player sees the others in the past
+	void					AddNetPlace( bool known );
+	// End of Code Modification - Modern Multiplayer
+
 	bool					selfSmooth;
 
 	void					LookAtKiller( idEntity *inflictor, idEntity *attacker );
@@ -687,6 +695,10 @@ private:
 	void					UpdateObjectiveInfo( void );
 
 	void					UseVehicle( void );
+	// Code Modification - Drivable Vehicles
+	void					Weapon_Vehicle( void );
+	void					FocusVehicle( idAFEntity_Vehicle *oldVehicle );
+	// End of Code Modification - Drivable Vehicles
 
 	void					Event_GetButtons( void );
 	void					Event_GetMove( void );

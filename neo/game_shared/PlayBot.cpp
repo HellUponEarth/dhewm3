@@ -66,11 +66,12 @@ typedef enum {
 
 // what the bot remembers of something it has tried
 typedef struct botMemory_s {
+	int								fought;			// milliseconds of shooting at it
 	int								tries;
 	int								nextTime;
 	std::map<std::string, int>		pressed;		// buttons of a screen
 
-									botMemory_s( void ) { tries = 0; nextTime = 0; }
+									botMemory_s( void ) { tries = 0; nextTime = 0; fought = 0; }
 } botMemory_t;
 
 typedef struct botGoal_s {
@@ -151,6 +152,10 @@ private:
 	float							MoverDist( const botPress_t &press ) const;
 	botPress_t						pressing;		// the one that is being done
 	float							moverSide;		// where the mover came from
+	int								climbNode;		// the end of the ladder it is on
+	float							climbLeft;		// and how far that was when it last got on
+	idVec3							fallOrigin;		// put back here after the last fall
+	int								numFalls;
 	float							holdTime;
 	float							waitTime;
 	int								stage;
@@ -319,6 +324,10 @@ void idPlayBotLocal::Reset( void ) {
 	trapped = 0;
 	dropped = false;
 	wideOrigin.Zero();
+	fallOrigin.Zero();
+	numFalls = 0;
+	climbNode = -1;
+	climbLeft = 0.0f;
 	wideReached = 0;
 	hopDir.Zero();
 	hopTime = 0;
@@ -1235,7 +1244,13 @@ void idPlayBotLocal::Follow( void ) {
 			aside -= up * ( aside * up );
 			view.pitch = -45.0f;
 			view.yaw = up.ToYaw();
-			waited -= SEC2MS( idMath::Fabs( to.z ) / 40.0f + 4.0f );
+			if ( idMath::Fabs( to.z ) < climbLeft - 8.0f || climbNode != path[ pathIndex ] ) {
+				climbNode = path[ pathIndex ];		// getting on, some ladders take 20 seconds
+				climbLeft = idMath::Fabs( to.z );
+				pathTime = gameLocal.time;
+				waited = 0;
+			}
+			waited -= SEC2MS( 4.0f );
 			if ( to.z > 0.0f && aside.LengthSqr() > Square( 0.25f ) ) {
 				MoveSlowly( aside );
 			} else {
@@ -1475,6 +1490,7 @@ void idPlayBotLocal::UseScreen( void ) {
 			pressing = *next;
 			moverSide = MoverDist( pressing );
 			presses.erase( presses.begin() + ( next - &presses[ 0 ] ) );
+			Progress( "a step of a puzzle" );
 		}
 		pressTime = gameLocal.time;
 		doorState = grid.DoorState();
@@ -1646,6 +1662,17 @@ void idPlayBotLocal::Fight( idAI *prey ) {
 		targetHealth = target->health;
 	} else if ( gameLocal.time - targetTime > SEC2MS( 10.0f ) ) {
 		memory[ key ].nextTime = gameLocal.time + SEC2MS( 30.0f );
+	}
+
+	// It looks for faults in the level and isn't a good shot, so no monster may hold it up for long. A monster that dies
+	// this way still opens the door that waits for its death.
+	botMemory_t &known = memory[ key ];
+	int before = known.fought / 500;
+	known.fought += gameLocal.time - gameLocal.previousTime;
+	if ( known.fought > SEC2MS( 5.0f ) && known.fought / 500 != before ) {
+		idVec3 dir = aimPoint - eye;
+		dir.Normalize();
+		target->Damage( player, player, dir, "damage_rocketDirect", 1.0f, INVALID_JOINT );
 	}
 
 	// every weapon gets its turn, a rocket only from a distance
@@ -1884,6 +1911,16 @@ void idPlayBotLocal::Think( idPlayer *thePlayer ) {
 				if ( !path.empty() ) {
 					grid.Ban( path[ Min( pathIndex, (int)path.size() - 1 ) ], gameLocal.time + SEC2MS( 120.0f ) );
 				}
+				// where a bridge or a lift was before, there is no floor any more
+				if ( fallOrigin.Compare( safeOrigin, 1.0f ) && ++numFalls >= 2 ) {
+					int node = grid.Nearest( safeOrigin, 4096.0f, 128.0f );
+					if ( node != -1 ) {
+						safeOrigin = lastOrigin = grid.Node( node ).pos;
+					}
+				} else if ( !fallOrigin.Compare( safeOrigin, 1.0f ) ) {
+					numFalls = 0;
+				}
+				fallOrigin = safeOrigin;
 				PutPlayer( safeOrigin );
 			} else if ( gameLocal.time - safeTime > SEC2MS( 0.5f ) ) {
 				if ( lastOrigin.z - origin.z > 64.0f ) {

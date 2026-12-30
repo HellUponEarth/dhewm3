@@ -705,7 +705,7 @@ void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idLi
 			if ( at < room || at > length - room ) {
 				continue;
 			}
-			wallPanel_t p = {};
+			wallPanel_t p;
 			p.origin = a.xyz + along * at - a.normal * radius;
 			bool known = false;
 			for ( size_t j = 0; j < placed.size() && !known; j++ ) {
@@ -772,7 +772,7 @@ void PlaceModels( const idMaterial *material, srfTriangles_t *&tri, int area, id
 			panelDef_t def = {};
 			def.model = place.model;
 			def.width = def.height = 1.0f;		// as it is
-			wallPanel_t p = {};
+			wallPanel_t p;
 			p.model = ScaledModel( def, 1.0f, 1.0f, false, NULL, false, models );
 			if ( !p.model ) {
 				continue;
@@ -899,6 +899,7 @@ const float BEND_SAG = 0.12f;				// units, a panel is split so often that no par
 const int	BEND_MAX_STEPS = 48;			// along one picture
 const float BEND_ROUND = 0.5f;				// how far the facets of the level are rounded towards their normals, a half makes circles
 const float BEND_MOST_STRETCH = 3.0f;
+const float BEND_SLIVER = 4.0f;				// square units, a triangle without width in the picture may be this large
 const float BEND_SAME = 0.05f;				// units, curved copies that differ less share a model
 
 // The part of one copy of the picture that lies on one triangle of the level. The place, the normal and the pull towards the
@@ -1001,6 +1002,65 @@ void JoinParts( std::vector<bentPart_t> &parts ) {
 		const int x = idMath::FtoiFast( a.shape[0].x * 1000.0f ), y = idMath::FtoiFast( b.shape[0].x * 1000.0f );
 		return x < y || ( x == y && a.shape[0].y < b.shape[0].y );
 	} );
+}
+
+/*
+====================
+PartsTouch
+
+	true if a corner of the one lies on the other, in the picture and in the level
+====================
+*/
+bool PartsTouch( const bentPart_t &a, const bentPart_t &b ) {
+	for ( size_t i = 0; i < a.shape.size(); i++ ) {
+		const idVec2 &p = a.shape[i];
+		bool inside = true;
+		for ( size_t k = 0; k < b.shape.size() && inside; k++ ) {
+			const idVec2 d = p - b.shape[k];
+			inside = b.edges[k].x * d.y - b.edges[k].y * d.x > -1e-3f;
+		}
+		idVec3 xyz[2], normal;
+		if ( inside ) {
+			a.Place( p, xyz[0], normal );
+			b.Place( p, xyz[1], normal );
+			if ( ( xyz[0] - xyz[1] ).LengthSqr() < Square( 0.25f ) ) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/*
+====================
+SeparateParts
+
+	Where the picture runs around a shaft and back along another, the same copy of it lies in two places of the level. Each needs
+	a panel of its own, one of them would stay empty otherwise.
+====================
+*/
+void SeparateParts( const std::vector<bentPart_t> &parts, std::vector<std::vector<bentPart_t>> &places ) {
+	std::vector<bool> taken( parts.size(), false );
+	for ( size_t first = 0; first < parts.size(); first++ ) {
+		if ( taken[first] ) {
+			continue;
+		}
+		std::vector<size_t> open( 1, first );
+		taken[first] = true;
+		for ( size_t next = 0; next < open.size(); next++ ) {
+			for ( size_t i = 0; i < parts.size(); i++ ) {
+				if ( !taken[i] && ( PartsTouch( parts[i], parts[open[next]] ) || PartsTouch( parts[open[next]], parts[i] ) ) ) {
+					taken[i] = true;
+					open.push_back( i );
+				}
+			}
+		}
+		std::sort( open.begin(), open.end() );		// as JoinParts() left them
+		places.push_back( std::vector<bentPart_t>() );
+		for ( size_t i = 0; i < open.size(); i++ ) {
+			places.back().push_back( parts[open[i]] );
+		}
+	}
 }
 
 /*
@@ -1576,7 +1636,17 @@ void BendPanels( const panelDef_t &def, srfTriangles_t *&tri, int area, idList<w
 			const float det = d1.x * d2.y - d2.x * d1.y;
 			int cell[4];
 			CellRange( st, cell );
-			if ( idMath::Fabs( det ) < 1e-7f || cell[2] - cell[0] > PANEL_MAX_COPIES || cell[3] - cell[1] > PANEL_MAX_COPIES ) {
+			if ( idMath::Fabs( det ) < 1e-7f ) {
+				// The level compiler leaves slivers without any width in the picture where it closes gaps between edges. The panels
+				// beside one cover it, and it must not keep a whole shaft flat.
+				const float size = ( v[1]->xyz - v[0]->xyz ).Cross( v[2]->xyz - v[0]->xyz ).Length() * 0.5f;
+				if ( size < BEND_SLIVER ) {
+					continue;
+				}
+				good = false;
+				break;
+			}
+			if ( cell[2] - cell[0] > PANEL_MAX_COPIES || cell[3] - cell[1] > PANEL_MAX_COPIES ) {
 				good = false;
 				break;
 			}
@@ -1653,25 +1723,29 @@ void BendPanels( const panelDef_t &def, srfTriangles_t *&tri, int area, idList<w
 			}
 		}
 		for ( std::map<std::pair<int, int>, std::vector<bentPart_t>>::iterator it = copies.begin(); it != copies.end(); ++it ) {
-			const std::vector<bentPart_t> &parts = it->second;
+			std::vector<std::vector<bentPart_t>> places;
+			SeparateParts( it->second, places );
 			const int steps[2] = { along[0][it->first.first], along[1][it->first.second] };
-			wallPanel_t p = {};
-			// the space of the model: x out of the surface and z up the picture, at the first part
-			const bentPart_t &first = parts[0];
-			first.Place( first.shape[0], p.origin, p.axis[0] );
-			p.axis[2] = p.axis[0] * ( first.xyzT * p.axis[0] ) - first.xyzT;
-			p.axis[2].Normalize();
-			p.axis[1] = p.axis[2].Cross( p.axis[0] );
-			p.model = BentModel( def, parts, steps, depth, p.origin, p.axis, models );
-			if ( !p.model ) {
-				return;
-			}
-			p.skin = def.skin.empty() ? NULL : declManager->FindSkin( def.skin.c_str() );
-			p.area = area;
-			if ( entityModel ) {
-				AddToModel( p, entityModel );
-			} else {
-				panels.Append( p );
+			for ( size_t n = 0; n < places.size(); n++ ) {
+				const std::vector<bentPart_t> &parts = places[n];
+				wallPanel_t p;
+				// the space of the model: x out of the surface and z up the picture, at the first part
+				const bentPart_t &first = parts[0];
+				first.Place( first.shape[0], p.origin, p.axis[0] );
+				p.axis[2] = p.axis[0] * ( first.xyzT * p.axis[0] ) - first.xyzT;
+				p.axis[2].Normalize();
+				p.axis[1] = p.axis[2].Cross( p.axis[0] );
+				p.model = BentModel( def, parts, steps, depth, p.origin, p.axis, models );
+				if ( !p.model ) {
+					return;
+				}
+				p.skin = def.skin.empty() ? NULL : declManager->FindSkin( def.skin.c_str() );
+				p.area = area;
+				if ( entityModel ) {
+					AddToModel( p, entityModel );
+				} else {
+					panels.Append( p );
+				}
 			}
 		}
 		for ( size_t i = 0; i < chart.tris.size(); i++ ) {
@@ -1867,7 +1941,7 @@ void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, in
 		if ( !model ) {
 			continue;
 		}
-		wallPanel_t p = {};	// these stand still and have no light
+		wallPanel_t p;	// these stand still and have no light
 		const idVec3 normal( 0.0f, 0.0f, 1.0f ), back = -top.front;
 		p.model = model;
 		p.skin = def->skin.empty() ? NULL : declManager->FindSkin( def->skin.c_str() );
@@ -2115,7 +2189,7 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 				it = f.covered.erase( it );
 				continue;
 			}
-			wallPanel_t p = {};
+			wallPanel_t p;
 			p.model = model;
 			p.skin = def.skin.empty() ? NULL : declManager->FindSkin( def.skin.c_str() );
 			p.area = area;
@@ -2537,7 +2611,7 @@ void R_WallPanels_CloseEnds( const idRenderWorld &world, idList<wallPanel_t> &pa
 		renderModelManager->AddModel( model );
 		models.Append( model );
 		panelModels[model->Name()] = model;
-		wallPanel_t p = {};
+		wallPanel_t p;
 		p.model = model;
 		p.area = area->first;
 		p.axis = mat3_identity;

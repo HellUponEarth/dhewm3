@@ -44,6 +44,7 @@ the thread-safety rules jobs must follow).
 | --- | --- | --- |
 | `com_jobs` | `1` | `1` runs jobs on worker threads (the Vulkan renderer's parallel recording needs it). |
 | `r_jobsMonsters` | `1` | With `com_jobs 1`: skins every animated model in view, tangents included, in one parallel batch. `0` skins them one after the other. |
+| `r_jobsView` | `1` | With `com_jobs 1`: looks up on the worker threads which entity each light touches and what of it is lit or casts a shadow. Whatever has to be made first (a new interaction, a cut-out light list, a vertex cache) is still made on the main thread. `0` does all of it there. |
 | `com_uncapFPS` | `1` | Single player draws frames between the 60 game tics a second, see below. `0` is one frame per tic. |
 | `com_maxFPS` | `0` | With `com_uncapFPS`: most frames per second, `0` = no limit (vsync still applies). |
 | `com_jobThreads` | `0` | Worker threads; `0` = logical cores - 1. |

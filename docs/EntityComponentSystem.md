@@ -13,6 +13,9 @@ scripts, maps and savegames stay as they are.
   (`idEcs::RunFrame`). `idEcs::ForEach` splits it over the processor cores. The rules of `framework/JobSystem.h` apply: a
   job only reads the game and writes only to the component it was called for.
 
+The world runs at 120 steps a second (`g_gameHz`). A tick in this text is one of 60 a second: monsters only decide in every
+second step, while movement and physics go on in all of them (`game_shared/GameSteps.cpp`).
+
 `ecs_info` prints the components, what each system costs per tick, and why monsters got their turn.
 
 The files are in `neo/game_shared`, so both games compile the same ones.

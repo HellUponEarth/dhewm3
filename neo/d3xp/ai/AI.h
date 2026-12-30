@@ -309,8 +309,6 @@ public:
 	void					WorkOutSteering( aiSteer_t &steer ) const;
 							// False if the original function gives another way than WorkOutSteering did.
 	bool					CheckSteering( const aiSteer_t &steer ) const;
-							// What sys.getFrameTime() has to tell the running script, in tics.
-	static int				ScriptFrameTics( void ) { return scriptFrameTics; }
 	// End of Code Modification - Entity Component System
 							// Frees any nodes used for the dynamic obstacle avoidance.
 	static void				FreeObstacleAvoidanceNodes( void );
@@ -327,6 +325,7 @@ public:
 
 protected:
 	friend class			idFigure;			// Code Modification - Horror Director: turns it where it has to stand
+	friend class			idHorrorDirector;	// Code Modification - Fight Pace: sees when it attacks, and the way it would come
 	// navigation
 	idAAS *					aas;
 	int						travelFlags;
@@ -505,7 +504,6 @@ protected:
 	void					GetMoveDelta( const idMat3 &oldaxis, const idMat3 &axis, idVec3 &delta );
 	void					CheckObstacleAvoidance( const idVec3 &goalPos, idVec3 &newPos );
 	// Code Modification - Entity Component System
-	static int				scriptFrameTics;
 	bool					decides;					// this tic is one of its turns
 	void					AddComponents( void );
 	void					TakeTurn( void );
@@ -536,6 +534,7 @@ protected:
 	float					TravelDistance( const idVec3 &start, const idVec3 &end ) const;
 	int						PointReachableAreaNum( const idVec3 &pos, const float boundsScale = 2.0f ) const;
 	bool					PathToGoal( aasPath_t &path, int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin ) const;
+	bool					CanReachEnemy( void );		// Code Modification - Fight Pace: was part of Event_CanReachEnemy
 	void					DrawRoute( void ) const;
 	bool					GetMovePos( idVec3 &seekPos );
 	bool					MoveDone( void ) const;

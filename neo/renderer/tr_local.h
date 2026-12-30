@@ -319,8 +319,13 @@ public:
 	const idMaterial *		poseSliceShader;
 	const void *			poseSliceOverlay;
 	// End of Code Modification - Monster Crowds
+	// Code Modification - Real Hair: see R_Hair_Update()
+	bool					hairShown;			// what the snapshot was made with
+	int						hairFrame;			// decided once per frame
+	// End of Code Modification - Real Hair
 	int						worldArea;		// Code Modification - Light Reach: the area this is the geometry of, -1 for everything but the level itself
 	int						wallPanelArea;	// Code Modification - Wall Panels: the area of a panel of the level, -1 for everything else
+	float					charred;		// Code Modification - Spreading Fire: see idRenderWorld::SetCharred()
 	// End of Code Modification - Unchanged Pose
 
 	idBounds				referenceBounds;		// the local bounds used to place entityRefs, either from parms or a model
@@ -368,6 +373,41 @@ public:
 };
 
 
+// Code Modification - View Jobs: what the lights do to some entities of a view. Worker threads fill one of these each, and
+// the main thread puts them into the lists of the view in the order the entities have.
+typedef enum {
+	ACTIVE_CASTER,
+	ACTIVE_GLOBAL,
+	ACTIVE_LOCAL,
+	ACTIVE_TRANSLUCENT
+} activeList_t;
+
+typedef struct {
+	activeList_t			list;
+	int						surfaceNum;				// in the model
+	const srfTriangles_t *	tri;
+	const idMaterial *		shader;
+	idScreenRect			scissor;
+} activeSurf_t;
+
+typedef struct {
+	class idInteraction *	inter;
+	bool					onMainThread;			// not looked at yet, AddActiveInteraction() has to be called there
+	bool					casts;
+	idScreenRect			lit;					// empty = nothing on screen
+	int						firstSurf, numSurfs;
+} activeLight_t;
+
+struct activeSurfs_t {
+							activeSurfs_t( void ) : surfs( 256 ), lights( 256 ), casterListed( 256 ) {}
+
+	idList<activeSurf_t>	surfs;
+	idList<activeLight_t>	lights;
+	idList<byte>			casterListed;			// surfaces of the entity at hand that are casters of another light already
+};
+// End of Code Modification - View Jobs
+
+
 // viewLights are allocated on the frame temporary stack memory
 // a viewLight contains everything that the back end needs out of an idRenderLightLocal,
 // which the front end may be modifying simultaniously if running in SMP mode.
@@ -404,11 +444,11 @@ typedef struct viewLight_s {
 	const struct drawSurf_s	*globalInteractions;		// get shadows from everything
 	const struct drawSurf_s	*translucentInteractions;	// get shadows from everything
 
-	// Code Modification - Shadow Maps: caster lists for shadow maps and reflective shadow maps.
-	// Only filled when r_shadowMapping or r_indirectLighting is enabled.
-	const struct drawSurf_s	*shadowMapCasters;			// original surfaces that shadow everything
-	const struct drawSurf_s	*shadowMapLocalCasters;		// NOSELFSHADOW casters, don't shadow localInteractions
-	// End of Code Modification - Shadow Maps
+	// Code Modification - View Jobs: the two lists above are filled for fog and blend lights only, the others just need to
+	// know what part of the screen they light. The casters of all lights are in viewDef_t::shadowCasters.
+	idScreenRect			litRect;					// union of the scissors of everything lit
+	bool					hasCasters;
+	// End of Code Modification - View Jobs
 
 	// Code Modification - Glass Reflections: viewDef_t::reflectionLights only, their caster lists stay empty
 	bool					castsNoShadows;
@@ -464,6 +504,7 @@ typedef struct viewEntity_s {
 	int					entityIndex;			// entityDef->index, -1 without an entityDef
 	int					xrayIndex;
 	int					worldArea;				// Code Modification - Light Reach
+	float				charred;				// Code Modification - Spreading Fire
 	// Code Modification - Quake 4 Vulkan: snapshot of renderEntity_t::q4 (0 / false outside the Quake 4 profile)
 	float				q4ShadowLODDistance;	// > 0: casts no shadows when farther than this from the view
 	bool				q4SuppressLOD;			// keep full detail
@@ -505,6 +546,7 @@ typedef struct viewDef_s {
 	bool				isSubview;				// true if this view is not the main view
 	bool				isMirror;				// the portal is a mirror, invert the face culling
 	bool				isXraySubview;
+	bool				isSecondEye;			// Code Modification - Two Eyes: the same moment as the view before it, from the right eye
 
 	bool				isEditor;
 
@@ -530,6 +572,7 @@ typedef struct viewDef_s {
 
 	struct viewLight_s	*viewLights;			// chain of all viewLights effecting view
 	struct viewEntity_s	*viewEntitys;			// chain of all viewEntities effecting view, including off screen ones casting shadows
+	const struct drawSurf_s	*shadowCasters;		// Code Modification - View Jobs: what casts a shadow of any light, once; chained by nextOnLight
 	// we use viewEntities as a check to see if a given view consists solely
 	// of 2D rendering, which we can optimize in certain ways.  A 2D view will
 	// not have any viewEntities
@@ -552,6 +595,7 @@ typedef struct viewDef_s {
 	bool				giSurroundings;		// Code Modification - Lumen GI: the lists hold the surroundings for the bounce light too
 	struct decalVolumesView_s *	decalVolumes;	// Code Modification - Decal Volumes: NULL = none
 	const struct drawSurf_s	*aheadSurfs;	// Code Modification - Meshes Ahead: not drawn, only copied; chained by nextOnLight
+	const struct marsSkyView_s *	marsSky;	// Code Modification - Mars Sky: NULL = id's picture of a sky, if any
 	// End of Code Modification - Glass Reflections
 
 } viewDef_t;
@@ -1310,8 +1354,7 @@ class idParticleStage;
 class idRenderWorldLocal;
 
 // every light keeps the surfaces that cast its shadows (Interaction.cpp), for the ray traced shadows
-void	R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const idRenderLightLocal *lightDef,
-							   const idMaterial *shader, srfTriangles_t *tri, bool noSelfShadow, const idScreenRect &scissor );
+bool	R_IsShadowCaster( const viewEntity_t *vEntity, const idRenderLightLocal *lightDef );
 
 // lit decal materials that the material pass blends into the surface below
 bool	R_MeshDecals_IsDecalMaterial( const idMaterial *material );

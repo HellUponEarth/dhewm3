@@ -26,6 +26,11 @@ nothing made by id Software is shipped with the engine.
 * The path reuse shaders `neo/renderer/Vulkan/shaders/pt_reuse_*` are adapted from yuphin's Lumen, under the MIT license (stated in
   `pt_reuse_common.glsl` and the README).
 * Zstandard in `neo/libs/zstd` is Meta Platforms', under the BSD-3-Clause license (`LICENSE` there).
+* Vosk, its speech model and the libraries beside it are not in this repository. They are separate files in the folder `voice`
+  next to the engine, loaded when voice control is on: Vosk, Kaldi, OpenFst and the English model under the Apache License 2.0,
+  OpenBLAS under the BSD-3-Clause license, GCC's runtime libraries under the GPL v3 with the runtime library exception, winpthreads
+  under the MIT license. All of them may be used with a GPL v3 program. Give their texts (`voice/licenses`) along with that folder.
+* miniupnpc in `neo/libs/miniupnpc` is Thomas Bernard's, under the BSD-3-Clause license (`LICENSE` there).
 * Every file we added names its license and who wrote it at the top. "Dhewm3Enhanced contributors" is the copyright holder of
   our own work. Files that hold code of id Software keep id's notice and say which part it is.
 * Published code we copied or followed is credited where it stands and in the README. Give the README and COPYING.txt along with

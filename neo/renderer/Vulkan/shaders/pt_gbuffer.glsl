@@ -42,5 +42,6 @@ PTSurface LoadSurface( ivec2 pixel ) {
 	s.pbr = model == SHADING_PBR && ( lc.options.x & LIGHTING_PBR ) != 0u;
 	s.unlit = model == SHADING_UNLIT;
 	s.wet = model == SHADING_WET;
+	s.hair = model == SHADING_HAIR;
 	return s;
 }

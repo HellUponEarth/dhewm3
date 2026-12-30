@@ -31,6 +31,11 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 	  has gone for a while may a scare start. The director picks one that the
 	  player hasn't had for long, waits a few minutes for a place where it works,
 	  and picks another if there is none
+	- the pace of fights. A player who is badly hurt or short of ammunition is
+	  attacked by fewer at a time and with pauses between them; one who has
+	  plenty of both gets the next attack sooner, and when it has been quiet for
+	  long, a monster that waits nearby comes looking. Only monsters that the
+	  level has anyway, and never a scare at the same moment
 
 	Single player only. Nothing is saved: the lamps burn normally after loading,
 	so savegames keep their format. When the scares were is kept in a cvar
@@ -65,6 +70,10 @@ public:
 	void					PrintState( void ) const;
 
 	void					PlayerStepped( idPlayer *player, const idSoundShader *sound );
+	// asked by a monster that wants to shoot, throw or leap at its enemy and could do it now; false = not yet
+	bool					MayAttack( idAI *ai );
+	// the same for claws, teeth and clubs
+	bool					MayStrike( const idAI *ai );
 	// the light of the lamps that reaches a point, about 0..1 per lamp; without the player's flashlight
 	static float			LightAt( const idVec3 &point );
 
@@ -107,6 +116,19 @@ private:
 	float					giveUp;						// minute in which another one is tried
 	int						test;						// index, -1 = none
 
+	// the pace of fights
+	float					strength;					// 0..1, how well the player is off
+	float					recentHarm;					// health lost lately
+	float					relief;						// 0 = attacks come as they like .. 1 = as few as possible
+	int						numTurns;					// monsters that are attacking
+	int						nextTurn;					// not before
+	int						nextStrike;					// not before
+	int						lastAttack;					// on the player, by anybody
+	int						lastHurry;					// when an attack was last brought forward
+	int						nextHunter;
+	int						hunterSent;					// 0 = none yet
+	int						scareEnd;					// 0 = none yet
+
 	// g_scareClock, minutes of play
 	double					now;
 	float					due;
@@ -132,6 +154,14 @@ private:
 	static bool				IsOn( int scare );
 	void					Plan( bool missed );
 	void					Direct( idPlayer *player );
+
+	static bool				IsBoss( const idAI *ai );
+	void					UpdateStrength( idPlayer *player );
+	void					WatchAttacker( idAI *ai );
+	void					HurryAttack( idPlayer *player );
+	bool					MayHunt( idAI *ai, idPlayer *player ) const;
+	static bool				IsWayOpen( const idAI *ai, idPlayer *player );
+	void					SendHunter( idPlayer *player );
 };
 
 extern idHorrorDirector		horrorDirector;

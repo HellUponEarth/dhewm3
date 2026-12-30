@@ -17,7 +17,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 //   JoltEvaluate    called by Evaluate in place of the game's solver: links the clip models, reports impacts and
 //                   decides about coming to rest
 // Because nothing but the state is shared, a figure may change solvers at any time. It does when it uses what
-// Jolt has no part for here (see JoltFindJoints): bound to a master, steering, suspensions, contact motors.
+// Jolt has no part for here (see JoltFindJoints): bound to a master, steering, contact motors, suspensions
+// without an engine (idPhysics_AF::SetVehicle).
 //
 // Gravity is in the external force of every body, as in the original solver, and Jolt gets it from there.
 
@@ -28,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "Game_local.h"
 #include "physics/JoltWorld.h"
 #include "physics/Physics_AF.h"
+#include "physics/Physics_Parametric.h"
 
 idCVar g_physicsJoltRagdolls( "g_physicsJoltRagdolls", "1", CVAR_GAME | CVAR_BOOL | CVAR_ARCHIVE,
 	"with g_physicsJolt 1: simulate ragdolls with Jolt Physics, too; 0 = Doom 3's own ragdolls" );
@@ -38,13 +40,18 @@ static const float	TWIST_SLACK			= DEG2RAD( 5.0f );
 // something lying down on it must not start it again, or two bodies would keep each other awake forever
 static const float	DISTURB_LINEAR		= 20.0f;
 static const float	DISTURB_ANGULAR		= 2.0f;
+// next to a moving mover, which may also just turn beside it like a fan
+static const float	DISTURB_MOVER		= 0.5f;
 // slower than this the figure keeps its pose instead
 static const float	MIN_TIME_SCALE		= 0.01f;
 // A limb that hangs behind a wall or under another body, this far out of its joint (units), collides with nothing
 // until the joint pulled it back to the second distance. The game's solver lets the contacts give way there.
 static const float	STUCK_DISTANCE		= 2.5f;
 static const float	FREED_DISTANCE		= 0.5f;
-static const int	MAX_STUCK_FRAMES	= 120;		// it may come to rest like that after all
+static const float	MAX_STUCK_TIME		= 2.0f;		// seconds, it may come to rest like that after all
+static const float	SNAP_TIME			= 0.5f;		// after so long it is simply put back
+// a limb is out of its joint for a moment after many falls, too, and that must not turn a lift around
+static const float	PRESSED_TIME		= 0.04f;
 // Bodies in a pile can push each other to and fro for long. Once one only crept (units per second) for so many
 // seconds it loses this share of its speed every frame. Not if it hangs on the world: lamps and chains swing.
 static const float	CREEP_SPEED			= 30.0f;
@@ -74,7 +81,8 @@ struct joltFigure_t {
 	idList<physContact_t>		contacts;
 	float						creepTime;
 	bool						hangs;		// one of its joints is on the world
-	int							stuckFrames;	// how long limbs have been out of their joints
+	float						stuckTime;	// how long limbs have been out of their joints
+	float						pressedTime;	// how long a mover has been forcing limbs out of their joints or into walls
 	int							stamp;		// last frame the world saw it
 	float						timeScale;	// Jolt's velocities are the figure's times this
 	bool						asleep;		// put to sleep in Jolt
@@ -82,6 +90,9 @@ struct joltFigure_t {
 	bool						held;		// this frame the figure stands still
 	bool						evaluated;	// Evaluate ran since the last step
 	bool						pushPose;	// Jolt may have moved it while the game didn't
+	int							vehicle;	// 0: none
+	physVehicleDesc_t			engine;		// what the vehicle was made from
+	idList<physWheelDesc_t>		wheels;
 };
 
 /*
@@ -291,6 +302,37 @@ bool idAFConstraint_Spring::DescribeJoint( physJointDesc_t &desc ) const {
 }
 
 /*
+====================
+idAFConstraint_Suspension::DescribeWheel
+====================
+*/
+void idAFConstraint_Suspension::DescribeWheel( physWheelDesc_t &desc ) const {
+	desc = wheel;
+	SetVec( desc.position, localOrigin + localAxis[2] * suspensionUp );
+	desc.suspensionMin = 0.0f;
+	desc.suspensionMax = suspensionUp + suspensionDown;
+}
+
+/*
+====================
+idAFConstraint_Suspension::SetWheelState
+
+	Leaves what Evaluate leaves for the game's solver
+====================
+*/
+void idAFConstraint_Suspension::SetWheelState( const physWheelState_t &state ) {
+	const idVec3 origin( state.origin[0], state.origin[1], state.origin[2] );
+	const idVec3 up = localAxis[2] * body1->GetWorldAxis();
+	wheelOffset = ( origin - body1->GetWorldOrigin() ) * body1->GetWorldAxis().Transpose();
+	spin = state.speed;
+	trace.endpos = origin;
+	trace.fraction = state.onGround ? 0.5f : 1.0f;
+	trace.c.point = origin - up * wheel.radius;
+	trace.c.normal = up;
+	trace.c.material = state.groundMaterial;
+}
+
+/*
 ================================================================================================
 
 	The figure's bodies in Jolt
@@ -307,7 +349,7 @@ idPhysics_AF::JoltFindJoints
 */
 bool idPhysics_AF::JoltFindJoints( idList<joltFigureJoint_t> &joints ) const {
 	joints.SetNum( 0, false );
-	if ( masterBody || !self || !bodies.Num() || !g_physicsJoltRagdolls.GetBool() ) {
+	if ( masterBody || !self || !bodies.Num() || !( g_physicsJoltRagdolls.GetBool() || vehicle.size ) ) {
 		return false;
 	}
 	for ( int i = 0; i < bodies.Num(); i++ ) {
@@ -318,6 +360,9 @@ bool idPhysics_AF::JoltFindJoints( idList<joltFigureJoint_t> &joints ) const {
 	}
 	for ( int i = 0; i < constraints.Num(); i++ ) {
 		const idAFConstraint *c = constraints[i];
+		if ( c->type == CONSTRAINT_SUSPENSION && vehicle.size ) {
+			continue;		// a wheel, not a joint
+		}
 		joltFigureJoint_t &j = joints.Alloc();
 		memset( &j, 0, sizeof( j ) );		// compared with memcmp
 		j.desc.Init( PHYS_JOINT_FIXED, 0, 0 );
@@ -334,7 +379,8 @@ bool idPhysics_AF::JoltFindJoints( idList<joltFigureJoint_t> &joints ) const {
 			return false;
 		}
 	}
-	return true;
+	idList<physWheelDesc_t> wheels;
+	return !vehicle.size || JoltFindWheels( wheels ) >= 0;
 }
 
 /*
@@ -360,6 +406,11 @@ bool idPhysics_AF::JoltFits( const idList<joltFigureJoint_t> &joints ) const {
 			return false;
 		}
 	}
+	if ( vehicle.size || f.vehicle ) {
+		idList<physWheelDesc_t> wheels;
+		return JoltFindWheels( wheels ) >= 0 && f.vehicle && memcmp( &f.engine, &vehicle, sizeof( vehicle ) ) == 0 &&
+				f.wheels.Num() == wheels.Num() && memcmp( f.wheels.Ptr(), wheels.Ptr(), wheels.Num() * sizeof( wheels[0] ) ) == 0;
+	}
 	return true;
 }
 
@@ -368,13 +419,14 @@ bool idPhysics_AF::JoltFits( const idList<joltFigureJoint_t> &joints ) const {
 idPhysics_AF::JoltCreate
 ====================
 */
-bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints, float seconds ) {
+bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints ) {
 	JoltRelease();
 	idPhysicsService *ps = gameJolt.Service();
 	joltFigure = new joltFigure_t;
 	joltFigure_t &f = *joltFigure;
 	f.stamp = 0;
-	f.stuckFrames = 0;
+	f.stuckTime = 0.0f;
+	f.pressedTime = 0.0f;
 	f.creepTime = 0.0f;
 	f.hangs = false;
 	f.timeScale = 1.0f;
@@ -383,6 +435,7 @@ bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints, float se
 	f.held = false;
 	f.evaluated = true;
 	f.pushPose = false;
+	f.vehicle = 0;
 	gameJolt.RegisterFigure( this );
 
 	for ( int i = 0; i < bodies.Num(); i++ ) {
@@ -406,9 +459,9 @@ bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints, float se
 			desc.layer = PHYS_LAYER_MOVING;
 			desc.mass = body->mass;
 			desc.restitution = body->bouncyness;
-			// the game takes this share of the speed away every frame
-			desc.linearDamping = body->linearFriction / seconds;
-			desc.angularDamping = body->angularFriction / seconds;
+			// the game takes this share of the speed away 60 times a second
+			desc.linearDamping = body->linearFriction * USERCMD_HZ;
+			desc.angularDamping = body->angularFriction * USERCMD_HZ;
 			desc.gravityFactor = 0.0f;
 			desc.userData = idJoltWorld::EntityUserData( self );
 			desc.continuous = true;
@@ -431,6 +484,10 @@ bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints, float se
 		desc.bodyA = f.bodies[desc.bodyA].handle;
 		desc.bodyB = desc.bodyB >= 0 ? f.bodies[desc.bodyB].handle : gameJolt.WorldBody();
 		j.handle = ps->CreateJoint( desc );
+	}
+	if ( vehicle.size && !JoltCreateVehicle() ) {
+		JoltRelease();
+		return false;
 	}
 	return true;
 }
@@ -474,6 +531,15 @@ int idPhysics_AF::JoltStamp( void ) const {
 
 /*
 ====================
+idPhysics_AF::JoltPressed
+====================
+*/
+bool idPhysics_AF::JoltPressed( void ) const {
+	return joltFigure && current.atRest < 0 && joltFigure->pressedTime >= PRESSED_TIME;
+}
+
+/*
+====================
 idPhysics_AF::JoltBodyId
 ====================
 */
@@ -497,8 +563,8 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 	idPhysicsService *ps = gameJolt.Service();
 
 	const bool resting = current.atRest >= 0;
-	bool same = joltFigure && joltFigure->asleep && resting && !changedAF && !masterBody && g_physicsJoltRagdolls.GetBool() &&
-				joltFigure->bodies.Num() == bodies.Num() && joltFigure->joints.Num() == constraints.Num();
+	bool same = joltFigure && joltFigure->asleep && resting && !changedAF && !masterBody && ( g_physicsJoltRagdolls.GetBool() || vehicle.size ) &&
+				joltFigure->bodies.Num() == bodies.Num() && joltFigure->joints.Num() + joltFigure->wheels.Num() == constraints.Num();
 	for ( int i = 0; same && i < bodies.Num(); i++ ) {
 		same = joltFigure->bodies[i].body == bodies[i] && joltFigure->bodies[i].clip == bodies[i]->clipModel;
 	}
@@ -519,7 +585,7 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 	}
 
 	static idList<joltFigureJoint_t> joints;
-	if ( !JoltFindJoints( joints ) || ( !( joltFigure && JoltFits( joints ) ) && !JoltCreate( joints, seconds ) ) ) {
+	if ( !JoltFindJoints( joints ) || ( !( joltFigure && JoltFits( joints ) ) && !JoltCreate( joints ) ) ) {
 		JoltRelease();
 		return false;
 	}
@@ -543,20 +609,27 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 				constraints[i]->Evaluate( 1.0f / timeStep );
 			}
 		}
-		for ( int i = 0; i < constraints.Num(); i++ ) {
+		for ( int i = 0; i < f.joints.Num(); i++ ) {
 			physJointDesc_t desc;
 			desc.Init( PHYS_JOINT_FIXED, 0, 0 );
-			constraints[i]->DescribeJoint( desc );
+			f.joints[i].constraint->DescribeJoint( desc );
 			ps->SetJointFriction( f.joints[i].handle, af_skipFriction.GetBool() ? 0.0f : desc.friction );
+		}
+		if ( f.vehicle ) {
+			ps->SetVehicleInput( f.vehicle, vehicleInput[0], vehicleInput[1], vehicleInput[2], vehicleInput[3] );
 		}
 	}
 
-	bool creeps = !still && !f.hangs && !muscles.Num();
+	// A rest in between doesn't count: neighbours in a pile wake each other.
+	// comeToRest is off while somebody drives, who may well want to go slowly
+	bool creeps = !f.hangs && !muscles.Num() && ( comeToRest || !f.vehicle );
 	for ( int i = 0; creeps && i < bodies.Num(); i++ ) {
 		creeps = bodies[i]->current->spatialVelocity.SubVec3(0).LengthSqr() < Square( CREEP_SPEED );
 	}
-	f.creepTime = creeps ? f.creepTime + timeStep : 0.0f;
-	const float keep = f.creepTime > CREEP_TIME ? 1.0f - CREEP_LOSS : 1.0f;
+	if ( !still ) {
+		f.creepTime = creeps ? f.creepTime + timeStep : 0.0f;
+	}
+	const float keep = f.creepTime > CREEP_TIME ? gameLocal.StepFactor( 1.0f - CREEP_LOSS ) : 1.0f;
 
 	for ( int i = 0; i < bodies.Num(); i++ ) {
 		idAFBody *body = bodies[i];
@@ -627,7 +700,7 @@ void idPhysics_AF::JoltAfterStep( void ) {
 	idPhysicsService *ps = gameJolt.Service();
 	static idList<physBodyState_t> states;
 	states.SetNum( f.bodies.Num(), false );
-	bool awake = f.stepped, disturbed = false;
+	bool awake = f.stepped, disturbed = false, carried = false;
 	for ( int i = 0; i < f.bodies.Num(); i++ ) {
 		physBodyState_t &st = states[i];
 		if ( !ps->GetBodyState( f.bodies[i].handle, st ) ) {
@@ -638,13 +711,21 @@ void idPhysics_AF::JoltAfterStep( void ) {
 			const idVec3 angular( st.angularVelocity[0], st.angularVelocity[1], st.angularVelocity[2] );
 			awake = true;
 			disturbed |= linear.LengthSqr() > Square( DISTURB_LINEAR ) || angular.LengthSqr() > Square( DISTURB_ANGULAR );
+			carried |= linear.LengthSqr() > Square( DISTURB_MOVER );
 		}
 	}
 	if ( !awake ) {
 		return;
 	}
-	// what lies on a lift goes along however slow it is
-	disturbed |= !f.stepped && gameJolt.MoverTouches( GetAbsBounds().Expand( 2.0f ) );
+	const bool atMover = gameJolt.MoverTouches( GetAbsBounds().Expand( 2.0f ) );
+	if ( !f.stepped && atMover ) {
+		// what lies on a lift goes along however slow it is, also down, where the lift only takes its support away
+		for ( int i = 0; !carried && i < contacts.Num(); i++ ) {
+			const idEntity *ground = gameLocal.entities[contacts[i].entityNum];
+			carried = ground && ground->GetPhysics()->IsType( idPhysics_Parametric::Type ) && contacts[i].normal * gravityNormal < -0.5f;
+		}
+		disturbed |= carried;
+	}
 	if ( !f.stepped && ( !disturbed || noImpact ) ) {
 		for ( int i = 0; i < f.bodies.Num(); i++ ) {
 			const joltFigureBody_t &b = f.bodies[i];
@@ -659,16 +740,30 @@ void idPhysics_AF::JoltAfterStep( void ) {
 		f.timeScale = 1.0f;
 		current.lastTimeStep = MS2SEC( gameLocal.msec );
 	}
+	bool anyThrough = false;
 	for ( int i = 0; i < f.bodies.Num(); i++ ) {
 		const physBodyState_t &st = states[i];
 		joltFigureBody_t &b = f.bodies[i];
 		AFBodyPState_t *state = bodies[i]->current;
+		const idVec3 oldOrigin = b.origin;
+		const idMat3 oldAxis = b.axis;
 		b.origin.Set( st.origin[0], st.origin[1], st.origin[2] );
 		b.axis = idMat3( st.axis[0], st.axis[1], st.axis[2], st.axis[3], st.axis[4], st.axis[5], st.axis[6], st.axis[7], st.axis[8] );
+		const bool through = idJoltWorld::GoesThroughWall( self, bodies[i]->clipModel, oldOrigin, oldAxis, b.origin, b.axis );
+		if ( through ) {
+			b.origin = oldOrigin;
+			b.axis = oldAxis;
+			f.pushPose = true;
+			anyThrough = true;
+		}
 		state->worldOrigin = b.origin;
 		state->worldAxis = b.axis;
-		const idVec3 linear = idVec3( st.linearVelocity[0], st.linearVelocity[1], st.linearVelocity[2] ) / f.timeScale;
-		const idVec3 angular = idVec3( st.angularVelocity[0], st.angularVelocity[1], st.angularVelocity[2] ) / f.timeScale;
+		idVec3 linear = idVec3( st.linearVelocity[0], st.linearVelocity[1], st.linearVelocity[2] ) / f.timeScale;
+		idVec3 angular = idVec3( st.angularVelocity[0], st.angularVelocity[1], st.angularVelocity[2] ) / f.timeScale;
+		if ( through ) {
+			linear.Zero();
+			angular.Zero();
+		}
 		// TestIfAtRest needs it: at the top of its flight a body is slow, too
 		bodies[i]->acceleration.SubVec3(0) = ( linear - state->spatialVelocity.SubVec3(0) ) / current.lastTimeStep;
 		bodies[i]->acceleration.SubVec3(1) = ( angular - state->spatialVelocity.SubVec3(1) ) / current.lastTimeStep;
@@ -676,6 +771,10 @@ void idPhysics_AF::JoltAfterStep( void ) {
 		state->spatialVelocity.SubVec3(1) = angular;
 	}
 	JoltFindStuck();
+	JoltReadWheels();
+	// goes on while the mover waits, or it would press on again and again
+	const bool forced = ( anyThrough || f.stuckTime > 0.0f ) && ( atMover || f.pressedTime >= PRESSED_TIME );
+	f.pressedTime = forced ? f.pressedTime + MS2SEC( gameLocal.msec ) : 0.0f;
 	if ( disturbed ) {
 		f.asleep = false;
 		f.stepped = true;
@@ -688,9 +787,23 @@ void idPhysics_AF::JoltAfterStep( void ) {
 
 /*
 ====================
+idPhysics_AF::JoltJointGap
+
+	The way the limb would have to go to be back in its joint
+====================
+*/
+idVec3 idPhysics_AF::JoltJointGap( const physJointDesc_t &desc ) const {
+	const joltFigureBody_t &limb = joltFigure->bodies[desc.bodyA];
+	const joltFigureBody_t &parent = joltFigure->bodies[desc.bodyB];
+	return parent.origin + idVec3( desc.anchorB[0], desc.anchorB[1], desc.anchorB[2] ) * parent.axis
+		- limb.origin - idVec3( desc.anchorA[0], desc.anchorA[1], desc.anchorA[2] ) * limb.axis;
+}
+
+/*
+====================
 idPhysics_AF::JoltFindStuck
 
-	Finds the limbs that something holds back
+	Finds the limbs that something holds back, and puts them back in place if it does so for long
 ====================
 */
 void idPhysics_AF::JoltFindStuck( void ) {
@@ -702,13 +815,33 @@ void idPhysics_AF::JoltFindStuck( void ) {
 			continue;
 		}
 		joltFigureBody_t &limb = f.bodies[desc.bodyA];
-		const joltFigureBody_t &parent = f.bodies[desc.bodyB];
-		const idVec3 a = limb.origin + idVec3( desc.anchorA[0], desc.anchorA[1], desc.anchorA[2] ) * limb.axis;
-		const idVec3 b = parent.origin + idVec3( desc.anchorB[0], desc.anchorB[1], desc.anchorB[2] ) * parent.axis;
-		limb.stuck = ( a - b ).LengthSqr() > Square( limb.stuck ? FREED_DISTANCE : STUCK_DISTANCE );
+		limb.stuck = JoltJointGap( desc ).LengthSqr() > Square( limb.stuck ? FREED_DISTANCE : STUCK_DISTANCE );
 		any |= limb.stuck;
 	}
-	f.stuckFrames = any ? f.stuckFrames + 1 : 0;
+	const int snaps = (int)( f.stuckTime / SNAP_TIME );
+	f.stuckTime = any ? f.stuckTime + MS2SEC( gameLocal.msec ) : 0.0f;
+	if ( (int)( f.stuckTime / SNAP_TIME ) <= snaps ) {
+		return;
+	}
+	// Again and again, because what hangs on a limb has to follow it and may be listed before it
+	for ( int pass = 0; any && pass < f.joints.Num(); pass++ ) {
+		any = false;
+		for ( int i = 0; i < f.joints.Num(); i++ ) {
+			const physJointDesc_t &desc = f.joints[i].desc;
+			if ( desc.type == PHYS_JOINT_DISTANCE || desc.bodyB < 0 ) {
+				continue;
+			}
+			const idVec3 gap = JoltJointGap( desc );
+			if ( gap.LengthSqr() > Square( FREED_DISTANCE ) ) {
+				f.bodies[desc.bodyA].origin += gap;
+				AFBodyPState_t *state = bodies[desc.bodyA]->current;
+				state->worldOrigin = f.bodies[desc.bodyA].origin;
+				state->spatialVelocity.Zero();
+				any = true;
+			}
+		}
+	}
+	f.pushPose = true;
 }
 
 /*
@@ -802,7 +935,7 @@ bool idPhysics_AF::JoltEvaluate( float timeStep, bool &moved ) {
 		current.atRest = gameLocal.time;
 		comeToRest = true;
 	}
-	const bool stuck = joltFigure && joltFigure->stuckFrames > 0 && joltFigure->stuckFrames < MAX_STUCK_FRAMES;
+	const bool stuck = joltFigure && joltFigure->stuckTime > 0.0f && joltFigure->stuckTime < MAX_STUCK_TIME;
 	if ( comeToRest && TestIfAtRest( timeStep ) && !stuck ) {
 		// what it lies on wakes it when that moves
 		EvaluateContacts();
@@ -810,7 +943,13 @@ bool idPhysics_AF::JoltEvaluate( float timeStep, bool &moved ) {
 	} else {
 		for ( int i = 0; i < bodies.Num(); i++ ) {
 			if ( bodies[i]->current->spatialVelocity.SubVec3(0).LengthSqr() > Square( JOLT_WAKE_SPEED ) ) {
-				ActivateContactEntities();
+				// only what is at rest, for the others the time without movement would start again and again
+				for ( int j = 0; j < contactEntities.Num(); j++ ) {
+					idEntity *ent = contactEntities[j].GetEntity();
+					if ( ent && ent->GetPhysics()->IsAtRest() ) {
+						ent->ActivatePhysics( self );
+					}
+				}
 				break;
 			}
 		}
@@ -834,4 +973,106 @@ float idPhysics_AF::JoltTimeScale( int endTimeMSec ) const {
 		return ( time - timeScaleRampStart ) / ( timeScaleRampEnd - timeScaleRampStart );
 	}
 	return af_timeScale.GetFloat() != 1.0f ? af_timeScale.GetFloat() : timeScale;
+}
+
+/*
+================================================================================================
+
+	Vehicles: the suspensions of a figure with an engine are the wheels of one Jolt vehicle
+
+================================================================================================
+*/
+
+/*
+====================
+idPhysics_AF::SetVehicle
+====================
+*/
+void idPhysics_AF::SetVehicle( const physVehicleDesc_t &desc ) {
+	memcpy( &vehicle, &desc, sizeof( vehicle ) );		// compared with memcmp
+	vehicle.body = 0;
+	vehicle.wheels = NULL;
+	vehicle.numWheels = 0;
+}
+
+/*
+====================
+idPhysics_AF::DriveVehicle
+====================
+*/
+void idPhysics_AF::DriveVehicle( float drive, float steer, float brake, float handBrake ) {
+	vehicleInput[0] = drive;
+	vehicleInput[1] = steer;
+	vehicleInput[2] = brake;
+	vehicleInput[3] = handBrake;
+}
+
+/*
+====================
+idPhysics_AF::IsJoltVehicle
+====================
+*/
+bool idPhysics_AF::IsJoltVehicle( void ) const {
+	return joltFigure && joltFigure->vehicle;
+}
+
+/*
+====================
+idPhysics_AF::JoltFindWheels
+====================
+*/
+int idPhysics_AF::JoltFindWheels( idList<physWheelDesc_t> &wheels ) const {
+	int hull = -1;
+	wheels.SetNum( 0, false );
+	for ( int i = 0; i < constraints.Num(); i++ ) {
+		if ( constraints[i]->type != CONSTRAINT_SUSPENSION ) {
+			continue;
+		}
+		const int id = bodies.FindIndex( constraints[i]->body1 );
+		if ( id < 0 || constraints[i]->body2 || ( hull >= 0 && id != hull ) || wheels.Num() == PHYS_MAX_WHEELS ) {
+			return -1;
+		}
+		hull = id;
+		physWheelDesc_t &wheel = wheels.Alloc();
+		memset( &wheel, 0, sizeof( wheel ) );		// compared with memcmp
+		static_cast<const idAFConstraint_Suspension *>( constraints[i] )->DescribeWheel( wheel );
+	}
+	return hull;
+}
+
+/*
+====================
+idPhysics_AF::JoltCreateVehicle
+====================
+*/
+bool idPhysics_AF::JoltCreateVehicle( void ) {
+	joltFigure_t &f = *joltFigure;
+	const int hull = JoltFindWheels( f.wheels );
+	if ( hull < 0 ) {
+		return false;
+	}
+	memcpy( &f.engine, &vehicle, sizeof( vehicle ) );
+	physVehicleDesc_t desc = vehicle;
+	desc.body = f.bodies[hull].handle;
+	desc.wheels = f.wheels.Ptr();
+	desc.numWheels = f.wheels.Num();
+	f.vehicle = gameJolt.Service()->CreateVehicle( desc );
+	return f.vehicle != 0;
+}
+
+/*
+====================
+idPhysics_AF::JoltReadWheels
+====================
+*/
+void idPhysics_AF::JoltReadWheels( void ) {
+	if ( !joltFigure->vehicle ) {
+		return;
+	}
+	for ( int i = 0, wheel = 0; i < constraints.Num(); i++ ) {
+		physWheelState_t state;
+		if ( constraints[i]->type == CONSTRAINT_SUSPENSION && gameJolt.Service()->GetWheelState( joltFigure->vehicle, wheel++, state ) ) {
+			static_cast<idAFConstraint_Suspension *>( constraints[i] )->SetWheelState( state );
+		}
+	}
 }

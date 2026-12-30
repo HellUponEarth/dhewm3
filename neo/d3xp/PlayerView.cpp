@@ -320,7 +320,7 @@ void idPlayerView::DamageImpulse( idVec3 localKickDir, const idDict *damageDef )
 			screenBlob_t* blob = GetScreenBlob();
 			blob->startFadeTime = gameLocal.slow.time;
 			// DG: use precise timing because gameLocal.msec varies by +/- 1 each frame
-			blob->finishTime = gameLocal.slow.time + blobTime * g_blobTime.GetFloat() * ( gameLocal.msecPrecise / USERCMD_MSEC_PRECISE );
+			blob->finishTime = gameLocal.slow.time + blobTime * g_blobTime.GetFloat() * ( gameLocal.msecPrecise / gameLocal.stepMsec );
 
 			const char* materialName = damageDef->GetString( "mtr_blob" );
 			blob->material = declManager->FindMaterial( materialName );

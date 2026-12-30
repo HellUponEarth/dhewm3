@@ -246,6 +246,8 @@ typedef struct {
 	vkFrame_t					frames[VK_MAX_FRAMES];
 	int							frameIndex;
 	uint64_t					frameSerial;	// serial of the frame being recorded (starts at 1)
+	uint64_t					historySerial;	// counts the views that keep a history, with a gap after a frame without one: what the
+												// last view left behind is usable if its number was one lower
 	uint64_t					completedSerial;// last frame known to be finished on the GPU
 
 	// GPU time of whole frames (the sum of the
@@ -351,7 +353,7 @@ uint32_t				VK_TextureCode( idImage *image, idImage *fallback );
 vkTextureRef_t			VK_WhiteTexture( bool cube );
 // a renderer owned texture (scene depth copy, particle light)
 // in the bindless table; key 0..VK_GLEMU_EXTERNAL_KEYS-1 names the user, a new texture takes a new slot
-const int				VK_GLEMU_EXTERNAL_KEYS = 4;
+const int				VK_GLEMU_EXTERNAL_KEYS = 7;
 int						VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture );
 // the bindless table and the sampler array (bound as set 1 and as part of set 0)
 nvrhi::IBindingLayout *	VK_BindlessLayout( void );
@@ -459,6 +461,7 @@ bool					VK_Backend_SurfaceRect( const drawSurf_t *surf, nvrhi::Rect &rect );
 // true while the view whose results the next frame reuses is drawn (the first main 3D view of the frame);
 // subviews and GUI 3D views go through the same passes but keep the frame history untouched
 bool					VK_Backend_IsHistoryView( void );
+bool					VK_Backend_IsSecondEye( void );		// what follows the world and not the view was done for the first one
 
 /*
 ================================================================================================
@@ -680,6 +683,7 @@ const uint32_t VK_INSTANCE_ANIMATED		= 65536;
 // what the decal volumes need to know about the surface (vk_decals.cpp)
 const uint32_t VK_INSTANCE_NO_DECALS	= 4194304;	// noOverlays
 const uint32_t VK_INSTANCE_LEVEL		= 8388608;	// geometry of the level itself, not of an entity
+const uint32_t VK_INSTANCE_HAIR			= 16777216;	// strands: alpha test without dots (shaders/alpha_test.glsl)
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // subviews and GUI 3D views (shaders/scene.glsl)
 const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips
@@ -735,7 +739,9 @@ const uint32_t VK_SURFACE_RT_ONLY			= 2048;
 const uint32_t VK_SURFACE_SCREEN			= 4096;
 const uint32_t VK_SURFACE_ADDS				= 8192;	// a decal that lightens what is below and never covers it (R_DecalAdds)
 const uint32_t VK_SURFACE_ADDS_LINEAR		= 16384;	// ... in amounts of light (r_vkLinearLight)
+const uint32_t VK_SURFACE_SKY				= 32768;	// the sky of Mars: rays see its map (emissiveTexture) in their direction
 const uint32_t VK_SURFACE_WET				= 1024;	// a clear liquid (decalTransmittance)
+const uint32_t VK_SURFACE_HAIR				= 32768;	// strands (idMaterial::IsHair)
 
 typedef struct {
 	int			numInstances;
@@ -1022,13 +1028,14 @@ const uint32_t VK_LIGHT_NO_SHADOWS		= 2;
 const uint32_t VK_LIGHT_NO_SPECULAR		= 4;
 const uint32_t VK_LIGHT_PARALLEL		= 8;
 const uint32_t VK_LIGHT_WORLD_SHADOWS	= 32;	// only world geometry casts shadows
-// bits 27 to 31 are the light's bit in the shadow masks of a tile
-const uint32_t VK_LIGHT_HAS_SLOT		= 1u << 26;
-const uint32_t VK_LIGHT_SLOT_SHIFT		= 27;
+// bits 25 to 31 are the light's bit in the shadow masks of a tile
+const uint32_t VK_LIGHT_HAS_SLOT		= 1u << 24;
+const uint32_t VK_LIGHT_SLOT_SHIFT		= 25;
 
 // only the direct light on surfaces looks at it, for all others it is a light without shadows
 const uint32_t VK_LIGHT_FILL_SHADOWS	= 256;
 const uint32_t VK_LIGHT_HELD			= 128;	// carried by the player
+const uint32_t VK_LIGHT_SUN				= 512;	// outdoors: shadow rays end at the border of the light's volume
 const uint32_t VK_LIGHT_FLASHLIGHT		= 64;	// the player's, for whoever has to pick lights
 
 // the radius that soft shadows of this light use (r_vkLampSizes, r_vkShadowSoftness)
@@ -1479,6 +1486,29 @@ void					VK_Glass_BeginView( const viewDef_t *view, bool lit );
 bool					VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float polygonOffset, bool window );
 bool					VK_Glass_WindowReady( const drawSurf_t *surf );
 
+// the sky of Mars (vk_sky.cpp, MarsSky.h)
+typedef struct {				// slot in the bindless table, sampler
+	int			noise[2];
+	int			land[2];
+	int			landDepth[2];
+	int			fog[2];				// slot -1: none
+} vkSkyTextures_t;
+typedef struct {				// dust* of GIConstants in shaders/gi_common.glsl
+	float		origin[4];			// w: extinction per unit, 0 = no dust
+	float		size[4];			// 1 / size of the box
+	float		wind[4];			// how far it has come, z: storm
+	float		color[4];
+	uint32_t	noise[4];
+} vkSkyDust_t;
+void					VK_Sky_Init( void );				// before VK_GI_Init
+void					VK_Sky_Shutdown( void );
+void					VK_Sky_BeginView( const viewDef_t *view );	// before VK_Scene_BuildView
+const struct marsSkyView_s *	VK_Sky_View( void );		// NULL: this view shows no such sky
+void					VK_Sky_Textures( vkSkyTextures_t &out );
+uint32_t				VK_Sky_MapCode( void );				// the sky for rays, as VK_TextureCode
+nvrhi::ITexture *		VK_Sky_Air( void );					// which places are outdoors; never NULL
+void					VK_Sky_Dust( vkSkyDust_t &out );
+
 // skin subsurface scattering (vk_sss.cpp)
 void					VK_SSS_Init( void );
 void					VK_SSS_Shutdown( void );
@@ -1592,5 +1622,15 @@ void					VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int w
 extern idCVar r_vkHDROutput;
 extern idCVar r_vkHDRPaperWhite;
 extern idCVar r_vkHDRPeak;
+
+// what is left of a surface's light when it is burnt, see idRenderWorld::SetCharred(). Less than this and a heap
+// of burnt pieces is a black hole without any shape, as the contrast of the picture takes the rest
+ID_INLINE float VK_CharredDiffuse( float charred ) {
+	return 1.0f - 0.66f * charred;
+}
+
+ID_INLINE float VK_CharredSpecular( float charred ) {
+	return 1.0f - 0.50f * charred;
+}
 
 #endif // __VK_LOCAL_H__

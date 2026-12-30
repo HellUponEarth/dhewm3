@@ -596,7 +596,7 @@ void idEditField::Draw( int x, int y, int width, bool showCursor, const idMateri
 		return;
 	}
 
-	if ( (int)( com_ticNumber >> 4 ) & 1 ) {
+	if ( (int)( com_frameTime >> 8 )	/* Code Modification - Game Steps: was com_ticNumber >> 4 */ & 1 ) {
 		return;		// off blink
 	}
 

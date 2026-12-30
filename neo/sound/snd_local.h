@@ -486,6 +486,7 @@ public:
 	virtual	int			Index( void ) const;
 
 	virtual void		Hush( const s_channelType channel, float to, float over );	// Code Modification - Horror Director
+	virtual bool		SpeechShape( const s_channelType channel, float ahead, speechShape_t &shape );	// Code Modification - Talking Faces
 
 	//----------------------------------------------
 

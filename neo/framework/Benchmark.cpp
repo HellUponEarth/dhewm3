@@ -18,6 +18,9 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //
 // GPU times come from the timers that dynamic resolution takes anyway. The resolution is held at its maximum during
 // a run, otherwise a slow view would hide by dropping it.
+//
+// vrTest looks at a few of the views once more the way a headset would need them: two pictures, side by side in the
+// window. It answers whether the frame rate is within reach before any work goes into headset support.
 
 #include <time.h>
 
@@ -30,6 +33,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "framework/Console.h"
 #include "framework/FileSystem.h"
 #include "framework/Game.h"
+#include "framework/KeyInput.h"
 #include "framework/Session_local.h"
 #include "renderer/RenderStats.h"
 #include "framework/Benchmark.h"
@@ -58,6 +62,25 @@ static const int	BENCHMARK_LOAD_SECONDS = 600;
 static const int	BENCHMARK_CINEMATIC_SECONDS = 120;
 static const float	BENCHMARK_EYE_HEIGHT = 68.0f;
 static const float	BENCHMARK_TARGET_MS = 1000.0f / 60.0f;
+
+static const char *	VR_MAP = "game/mars_city1";
+static const int	VR_SPOTS = 3;
+static const int	VR_MAX_VIEWS = 12;
+
+typedef struct {
+	const char *	name;
+	int				eyes;		// R_Stats_SetEyes
+	float			scale;
+} benchmarkPicture_t;
+
+// each one is measured over all views before the next, because a new size makes all render targets anew
+static const benchmarkPicture_t vrPictures[] = {
+	{ "normal picture", 0, 1.0f },
+	{ "one eye, half resolution", 1, 0.5f },
+	{ "both eyes, half resolution", 2, 0.5f },
+	{ "both eyes, two thirds", 2, 2.0f / 3.0f }
+};
+static const int	VR_PICTURES = sizeof( vrPictures ) / sizeof( vrPictures[0] );
 
 typedef enum {
 	BENCHMARK_OFF,
@@ -92,6 +115,8 @@ typedef struct {
 	benchmarkState_t			state;
 	idStr						map;
 	int							monsters;
+	bool						vr;				// the views are there once per vrPictures
+	bool						showConsole;	// once the menu is back, which closes it
 	idList<benchmarkView_t>		views;
 	idList<benchmarkResult_t>	results;
 	int							current;
@@ -187,7 +212,7 @@ MakeViews
 	other as possible, looking in four directions.
 ====================
 */
-static void MakeViews( void ) {
+static void MakeViews( int maxSpots ) {
 	idMapFile map;
 	if ( !map.Parse( va( "maps/%s", bench.map.c_str() ), true ) ) {
 		return;
@@ -214,7 +239,7 @@ static void MakeViews( void ) {
 	for ( int i = 0; i < distances.Num(); i++ ) {
 		distances[i] = idMath::INFINITY;
 	}
-	const int spots = Min( com_benchmarkSpots.GetInteger(), places.Num() );
+	const int spots = Min( maxSpots, places.Num() );
 	int next = 0;
 	for ( int i = 0; i < spots; i++ ) {
 		const idVec3 place = places[next];
@@ -234,6 +259,60 @@ static void MakeViews( void ) {
 				next = j;
 			}
 		}
+	}
+}
+
+/*
+====================
+WriteVrResults
+
+	The averages of each picture, over the views that were measured in all of them
+====================
+*/
+static void WriteVrResults( idFile *file ) {
+	const int numViews = bench.views.Num() / VR_PICTURES;
+	double frameMs[VR_PICTURES] = {}, worstMs[VR_PICTURES] = {}, gpuMs[VR_PICTURES] = {}, buildMs[VR_PICTURES] = {}, recordMs[VR_PICTURES] = {};
+	int memoryMB[VR_PICTURES] = {}, size[VR_PICTURES][2] = {}, counted = 0;
+	for ( int i = 0; i < numViews; i++ ) {
+		bool all = true;
+		for ( int p = 0; p < VR_PICTURES; p++ ) {
+			const int at = p * numViews + i;
+			all &= at < bench.results.Num() && bench.results[at].valid;
+		}
+		if ( !all ) {
+			continue;
+		}
+		counted++;
+		for ( int p = 0; p < VR_PICTURES; p++ ) {
+			const benchmarkResult_t &r = bench.results[p * numViews + i];
+			frameMs[p] += r.frameMs;
+			worstMs[p] = Max( worstMs[p], (double)r.frameMs );
+			gpuMs[p] += r.stats.gpuMs;
+			buildMs[p] += r.stats.frontEndMs;
+			recordMs[p] += r.stats.backEndMs;
+			memoryMB[p] = Max( memoryMB[p], r.stats.memoryUsedMB );
+			// the target always has room for both
+			size[p][0] = vrPictures[p].eyes ? r.stats.renderWidth / 2 : r.stats.renderWidth;
+			size[p][1] = r.stats.renderHeight;
+		}
+	}
+	idStr text = va( "Two-eye test: %d views, the size of a Quest 3 (%dx%d per eye), no headset involved\n", counted, EYE_WIDTH, EYE_HEIGHT );
+	if ( counted == 0 ) {
+		text += "It was stopped before every picture was measured.\n";
+	}
+	for ( int p = 0; p < VR_PICTURES && counted > 0; p++ ) {
+		text += va( "  %-27s %5.1f FPS on average, %5.1f in the slowest view\n", vrPictures[p].name, 1000.0 * counted / Max( frameMs[p], 0.001 ), 1000.0 / Max( worstMs[p], 0.001 ) );
+		text += va( "  %-27s graphics card %.1f ms; processor: building the view %.1f, recording it %.1f ms; %dx%d%s, %d MB\n", "", gpuMs[p] / counted,
+			buildMs[p] / counted, recordMs[p] / counted, size[p][0], size[p][1], vrPictures[p].eyes ? " per eye" : "", memoryMB[p] );
+	}
+	if ( counted > 0 ) {
+		text += "A headset needs 72 or 90 FPS, or 36 or 45 when its software fills in every second frame.\n";
+		text += "Both eyes build the whole view here. Finished support would build most of it once, so of the\n";
+		text += va( "second eye's %.1f ms of building, much would go away. The headset's own software (about 1 ms or more) is not in here.\n", ( buildMs[2] - buildMs[1] ) / counted );
+	}
+	common->Printf( "%s", text.c_str() );
+	if ( file ) {
+		file->Printf( "%s\n", text.c_str() );
 	}
 }
 
@@ -264,7 +343,7 @@ static void WriteResults( void ) {
 		return;
 	}
 
-	idStr name = bench.map;
+	idStr name = bench.vr ? "vr_" + bench.map : bench.map;
 	name.Replace( "/", "_" );
 	idStr fileName;
 	for ( int i = 1; i < 1000; i++ ) {
@@ -280,8 +359,13 @@ static void WriteResults( void ) {
 		const renderStats_t &first = bench.results[order[0]].stats;
 		file->Printf( "Benchmark of %s, %s\n%s\n%s, driver %s, video memory %d MB\n", bench.map.c_str(),
 			Sys_TimeStampToStr( time( NULL ) ), cvarSystem->GetCVarString( "si_version" ), first.gpuName, first.driver, first.memoryCardMB );
-		file->Printf( "output %dx%d, drawn at %dx%d, %d monsters added\n\n", first.outputWidth, first.outputHeight,
-			first.renderWidth, first.renderHeight, bench.monsters );
+		if ( bench.vr ) {
+			file->Printf( "\n" );
+			WriteVrResults( file );
+		} else {
+			file->Printf( "output %dx%d, drawn at %dx%d, %d monsters added\n\n", first.outputWidth, first.outputHeight,
+				first.renderWidth, first.renderHeight, bench.monsters );
+		}
 		file->Printf( "%d of %d views take the graphics card longer than %.1f ms.\n", numSlow, numValid, BENCHMARK_TARGET_MS );
 		file->Printf( "Lines in brackets are a part of another line or run beside it, they are not in the total.\n" );
 		for ( int i = 0; i < order.Num(); i++ ) {
@@ -315,6 +399,10 @@ static void WriteResults( void ) {
 		fileSystem->CloseFile( file );
 	}
 
+	if ( bench.vr ) {
+		common->Printf( "Everything is in %s\n", fileName.c_str() );
+		return;
+	}
 	common->Printf( "---- benchmark of %s ----\n", bench.map.c_str() );
 	for ( int i = 0; i < Min( 5, order.Num() ); i++ ) {
 		const benchmarkResult_t &r = bench.results[order[i]];
@@ -336,6 +424,7 @@ static void Finish( const char *why ) {
 	}
 	bench.state = BENCHMARK_OFF;
 	R_Stats_HoldResolution( false );
+	R_Stats_SetEyes( 0, 1.0f );
 	GLimp_SetSwapInterval( cvarSystem->GetCVarInteger( "r_swapInterval" ) );
 	if ( why ) {
 		common->Printf( "benchmark: %s\n", why );
@@ -345,9 +434,59 @@ static void Finish( const char *why ) {
 	bench.results.Clear();
 	// back to the menu: the player has been moved around and can fly
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "disconnect\n" );
+	bench.showConsole = bench.vr;
 	if ( com_benchmarkQuit.GetBool() ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "quit\n" );
 	}
+}
+
+/*
+====================
+Start
+====================
+*/
+static void Start( void ) {
+	bench.tries = 0;
+	bench.current = 0;
+	bench.results.Clear();
+	SetState( BENCHMARK_LOADING );
+	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "devmap %s\n", bench.map.c_str() ) );
+}
+
+/*
+====================
+VrTest_f
+====================
+*/
+static void VrTest_f( const idCmdArgs &args ) {
+	if ( bench.state != BENCHMARK_OFF ) {
+		common->Printf( "vrTest: a benchmark is already running\n" );
+		return;
+	}
+	bench.map = args.Argc() > 1 ? args.Argv( 1 ) : VR_MAP;
+	bench.map.StripFileExtension();
+	bench.monsters = 0;
+	bench.vr = true;
+	bench.views.Clear();
+	ReadViews();
+	if ( bench.views.Num() == 0 ) {
+		MakeViews( VR_SPOTS );
+	}
+	const int numViews = Min( bench.views.Num(), VR_MAX_VIEWS );
+	if ( numViews == 0 ) {
+		common->Printf( "vrTest: can't find anything to look at in map '%s'\n", bench.map.c_str() );
+		return;
+	}
+	bench.views.SetNum( numViews );
+	for ( int p = 1; p < VR_PICTURES; p++ ) {
+		for ( int i = 0; i < numViews; i++ ) {
+			benchmarkView_t view = bench.views[i];
+			view.name = va( "%s, %s", vrPictures[p].name, view.name.c_str() );
+			view.commands = "";		// a second trigger would switch the effect off again
+			bench.views.Append( view );
+		}
+	}
+	Start();
 }
 
 /*
@@ -367,14 +506,13 @@ static void Benchmark_f( const idCmdArgs &args ) {
 	bench.map = args.Argv( 1 );
 	bench.map.StripFileExtension();
 	bench.monsters = args.Argc() > 2 ? idMath::ClampInt( 0, 200, atoi( args.Argv( 2 ) ) ) : 0;
+	bench.vr = false;
 	bench.views.Clear();
-	bench.results.Clear();
-	bench.current = 0;
 
 	ReadViews();
 	const bool listed = bench.views.Num() > 0;
 	if ( !listed ) {
-		MakeViews();
+		MakeViews( com_benchmarkSpots.GetInteger() );
 	}
 	if ( bench.views.Num() == 0 ) {
 		common->Printf( "benchmark: can't find anything to look at in map '%s'\n", bench.map.c_str() );
@@ -388,9 +526,7 @@ static void Benchmark_f( const idCmdArgs &args ) {
 		view.commands = "";		// a second trigger would switch the effect off again
 		bench.views.Append( view );
 	}
-	bench.tries = 0;
-	SetState( BENCHMARK_LOADING );
-	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "devmap %s\n", bench.map.c_str() ) );
+	Start();
 }
 
 /*
@@ -439,6 +575,7 @@ Benchmark_Init
 */
 void Benchmark_Init( void ) {
 	cmdSystem->AddCommand( "benchmark", Benchmark_f, CMD_FL_SYSTEM, "measures what each drawing step costs in a level: benchmark <map> [number of monsters]", idCmdSystem::ArgCompletion_MapName );
+	cmdSystem->AddCommand( "vrTest", VrTest_f, CMD_FL_SYSTEM, "measures the frame rate with both eyes of a headset drawn into the window, takes a few minutes: vrTest [map]", idCmdSystem::ArgCompletion_MapName );
 	cmdSystem->AddCommand( "benchmarkAdd", BenchmarkAdd_f, CMD_FL_SYSTEM, "adds the current view to the level's benchmark" );
 	cmdSystem->AddCommand( "benchmarkStop", BenchmarkStop_f, CMD_FL_SYSTEM, "ends the benchmark and writes down what it has" );
 }
@@ -490,11 +627,32 @@ static void SpawnMonsters( const benchmarkView_t &view ) {
 
 /*
 ====================
+ShowConsole
+
+	The player started vrTest from a menu button, and the console is where the numbers are
+====================
+*/
+static void ShowConsole( void ) {
+	if ( !console->Active() ) {
+		sysEvent_t event = {};
+		event.evType = SE_KEY;
+		event.evValue = K_CONSOLE;
+		event.evValue2 = 1;
+		console->ProcessEvent( &event, false );
+	}
+}
+
+/*
+====================
 Benchmark_Frame
 ====================
 */
 void Benchmark_Frame( void ) {
 	if ( bench.state == BENCHMARK_OFF ) {
+		if ( bench.showConsole && sessLocal.GetActiveMenu() ) {
+			bench.showConsole = false;
+			ShowConsole();
+		}
 		return;
 	}
 	bench.frames++;
@@ -522,6 +680,10 @@ void Benchmark_Frame( void ) {
 			SetState( BENCHMARK_GO );
 			break;
 		case BENCHMARK_GO:
+			if ( bench.vr ) {
+				const benchmarkPicture_t &picture = vrPictures[bench.current / ( bench.views.Num() / VR_PICTURES )];
+				R_Stats_SetEyes( picture.eyes, picture.scale );
+			}
 			GoToView( view );
 			if ( bench.tries == 0 && view.commands.Length() ) {
 				cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "%s\n", view.commands.c_str() ) );
@@ -607,7 +769,7 @@ void Benchmark_Frame( void ) {
 			R_Stats_End( result.stats, result.passes );
 			result.valid = result.stats.frames > 0;
 			bench.results.Append( result );
-			if ( com_benchmarkShots.GetBool() ) {
+			if ( com_benchmarkShots.GetBool() && !bench.vr ) {	// screenshots only take a part as large as the window
 				idStr shot = bench.map;
 				shot.Replace( "/", "_" );
 				cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "screenshot benchmarks/pictures/%s_view%02d.tga\n", shot.c_str(), bench.current + 1 ) );

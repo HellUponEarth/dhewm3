@@ -102,6 +102,11 @@ idAsyncServer::idAsyncServer( void ) {
 	nextAsyncStatsTime = 0;
 	noRconOutput = true;
 	lastAuthTime = 0;
+	// Code Modification - Modern Multiplayer
+	toldReachability = false;
+	infoReplies = 0;
+	infoReplyTime = 0;
+	// End of Code Modification - Modern Multiplayer
 
 	memset( stats_outrate, 0, sizeof( stats_outrate ) );
 	stats_current = 0;
@@ -198,7 +203,11 @@ void idAsyncServer::Spawn( void ) {
 	serverDataChecksum = declManager->GetChecksum();
 
 	// get a pseudo random server id, but don't use the id which is reserved for connectionless packets
-	serverId = Sys_Milliseconds() & CONNECTIONLESS_MESSAGE_ID_MASK;
+	// Code Modification - Modern Multiplayer: truly random, so that nobody can send packets in a player's name by counting milliseconds
+	Sys_RandomBytes( &serverId, sizeof( serverId ) );
+	serverId &= CONNECTIONLESS_MESSAGE_ID_MASK;
+	toldReachability = false;
+	// End of Code Modification - Modern Multiplayer
 
 	active = true;
 
@@ -243,6 +252,11 @@ void idAsyncServer::Kill( void ) {
 	fileSystem->ClearPureChecksums();
 
 	active = false;
+
+	// Code Modification - Modern Multiplayer: the game is over, close the door
+	routerPort.Close();
+	introduction.Stop();
+	// End of Code Modification - Modern Multiplayer
 
 	// shutdown any current game
 	session->Stop();
@@ -671,8 +685,8 @@ void idAsyncServer::InitClient( int clientNum, int clientId, int clientRate ) {
 	client.gameFrame = 0;
 	client.gameTime = 0;
 	client.channel.ResetRate();
-	client.clientRate = clientRate ? clientRate : idAsyncNetwork::serverMaxClientRate.GetInteger();
-	client.channel.SetMaxOutgoingRate( Min( idAsyncNetwork::serverMaxClientRate.GetInteger(), client.clientRate ) );
+	client.clientRate = clientRate ? clientRate : idAsyncNetwork::GetMaxRate( idAsyncNetwork::serverMaxClientRate );
+	client.channel.SetMaxOutgoingRate( Min( idAsyncNetwork::GetMaxRate( idAsyncNetwork::serverMaxClientRate ), client.clientRate ) );
 	client.clientPing = 0;
 	client.lastConnectTime = serverTime;
 	client.lastEmptyTime = serverTime;
@@ -1460,7 +1474,7 @@ void idAsyncServer::ProcessChallengeMessage( const netadr_t from, const idBitMsg
 		i = oldest;
 		challenges[i].address = from;
 		challenges[i].clientId = clientId;
-		challenges[i].challenge = ( (rand() << 16) ^ rand() ) ^ serverTime;
+		Sys_RandomBytes( &challenges[i].challenge, sizeof( challenges[i].challenge ) );	// Code Modification - Modern Multiplayer
 		challenges[i].time = serverTime;
 		challenges[i].connected = false;
 		challenges[i].authState = CDK_WAIT;
@@ -2006,7 +2020,7 @@ RCon_FindFailureSlot
 static rconFailure_t *RCon_FindFailureSlot( const netadr_t from, int now, bool create ) {
 	int i, oldest = 0;
 	for ( i = 0; i < RCON_MAX_TRACKED; i++ ) {
-		if ( rconFailures[ i ].failures > 0 && Sys_CompareNetAdrBase( from, rconFailures[ i ].address ) ) {
+		if ( rconFailures[ i ].failures > 0 && Sys_CompareNetAdrHousehold( from, rconFailures[ i ].address ) ) {
 			return &rconFailures[ i ];
 		}
 		if ( rconFailures[ i ].lastFailureTime < rconFailures[ oldest ].lastFailureTime ) {
@@ -2092,7 +2106,7 @@ void idAsyncServer::ProcessGetInfoMessage( const netadr_t from, const idBitMsg &
 	idBitMsg	outMsg;
 	byte		msgBuf[MAX_MESSAGE_SIZE];
 
-	if ( !IsActive() ) {
+	if ( !IsActive() || !MayAnswerStranger( from ) ) {	// Code Modification - Modern Multiplayer
 		return;
 	}
 
@@ -2163,6 +2177,10 @@ bool idAsyncServer::ConnectionlessMessage( const netadr_t from, const idBitMsg &
 	char		string[MAX_STRING_CHARS*2];  // M. Quinn - Even Balance - PB Packets need more than 1024
 
 	msg.ReadString( string, sizeof( string ) );
+
+	if ( introduction.ProcessMessage( from, string, msg ) ) {	// Code Modification - Modern Multiplayer
+		return false;
+	}
 
 	// info request
 	if ( idStr::Icmp( string, "getInfo" ) == 0 ) {
@@ -2448,6 +2466,8 @@ void idAsyncServer::RunFrame( void ) {
 	// send heart beat to master servers
 	MasterHeartbeat();
 
+	UpdateReachability();	// Code Modification - Modern Multiplayer
+
 	// check for clients that timed out
 	CheckClientTimeouts();
 
@@ -2516,7 +2536,7 @@ void idAsyncServer::RunFrame( void ) {
 
 		// modify maximum rate if necesary
 		if ( idAsyncNetwork::serverMaxClientRate.IsModified() ) {
-			client.channel.SetMaxOutgoingRate( Min( client.clientRate, idAsyncNetwork::serverMaxClientRate.GetInteger() ) );
+			client.channel.SetMaxOutgoingRate( Min( client.clientRate, idAsyncNetwork::GetMaxRate( idAsyncNetwork::serverMaxClientRate ) ) );
 		}
 
 		// if the channel is not yet ready to send new data
@@ -2526,7 +2546,11 @@ void idAsyncServer::RunFrame( void ) {
 
 		// send additional message fragments if the last message was too large to send at once
 		if ( client.channel.UnsentFragmentsLeft() ) {
-			client.channel.SendNextFragment( serverPort, serverTime );
+			// Code Modification - Modern Multiplayer: as many as the rate allows
+			do {
+				client.channel.SendNextFragment( serverPort, serverTime );
+			} while( client.channel.UnsentFragmentsLeft() && client.channel.ReadyToSend( serverTime ) );
+			// End of Code Modification - Modern Multiplayer
 			continue;
 		}
 
@@ -2585,6 +2609,7 @@ void idAsyncServer::PacifierUpdate( void ) {
 	}
 	realTime = Sys_Milliseconds();
 	ProcessConnectionLessMessages();
+	introduction.RunFrame();	// Code Modification - Modern Multiplayer
 	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
 		if ( clients[i].clientState >= SCS_PUREWAIT ) {
 			if ( clients[i].channel.UnsentFragmentsLeft() ) {
@@ -2612,6 +2637,141 @@ void idAsyncServer::PrintOOB( const netadr_t to, int opcode, const char *string 
 	outMsg.WriteString( string );
 	serverPort.SendPacket( to, outMsg.GetData(), outMsg.GetSize() );
 }
+
+// Code Modification - Modern Multiplayer
+/*
+==================
+idAsyncServer::MayAnswerStranger
+
+The answer to getInfo is much longer than the question, and anybody can write somebody else's address on a question.
+A limit keeps a home that hosts a game from being used to flood others.
+==================
+*/
+bool idAsyncServer::MayAnswerStranger( const netadr_t &from ) {
+	const int INFO_REPLIES_PER_SECOND = 20;
+
+	if ( Sys_IsLANAddress( from ) ) {
+		return true;
+	}
+	const int now = Sys_Milliseconds();
+	if ( now - infoReplyTime >= 1000 || now < infoReplyTime ) {
+		infoReplyTime = now;
+		infoReplies = 0;
+	}
+	return infoReplies++ < INFO_REPLIES_PER_SECOND;
+}
+
+/*
+==================
+idAsyncServer::UpdateReachability
+==================
+*/
+void idAsyncServer::UpdateReachability( void ) {
+	const bool internet = active && !idAsyncNetwork::LANServer.GetBool();
+
+	if ( internet && idAsyncNetwork::portMapping.GetBool() ) {
+		// a port of the wrong kind of address is 0 and left alone
+		routerPort.Open( serverPort.GetAdr().type == NA_IP6 ? 0 : serverPort.GetPort(), serverPort.GetPort6() );
+	} else {
+		routerPort.Close();
+	}
+
+	if ( internet && idIntroduction::IsAvailable() ) {
+		if ( !introduction.IsRunning() && introduction.GetState() != INTRO_NO_SERVER ) {
+			introduction.StartHost( &serverPort );
+		}
+		introduction.RunFrame();
+	} else {
+		introduction.Stop();
+	}
+
+	if ( internet && !toldReachability && routerPort.GetStatus().state != ROUTER_ASKING ) {
+		toldReachability = true;
+		common->Printf( "%s\n", GetReachability().c_str() );
+	}
+}
+
+/*
+==================
+idAsyncServer::GetInvite
+==================
+*/
+idStr idAsyncServer::GetInvite( void ) const {
+	netadr_t	list[4];
+	netadr_t	own[4];
+	int			num = 0;
+
+	if ( !active || idAsyncNetwork::LANServer.GetBool() ) {
+		return "";
+	}
+
+	const routerPort_t router = routerPort.GetStatus();
+	if ( router.mapped && !router.shared && router.address.type == NA_IP ) {
+		list[num++] = router.address;
+	}
+	const int numOwn = Sys_GetLocalAddresses( own, 4 );
+	for ( int i = 0; i < numOwn; i++ ) {
+		if ( !Sys_IsPublicAddress( own[i] ) ) {
+			continue;
+		}
+		// a machine directly on the internet, and every machine with IPv6
+		own[i].port = own[i].type == NA_IP6 ? serverPort.GetPort6() : serverPort.GetPort();
+		if ( own[i].port && ( own[i].type == NA_IP6 || num == 0 ) ) {
+			list[num++] = own[i];
+		}
+	}
+	return Invite_Encode( list, num );
+}
+
+/*
+==================
+idAsyncServer::GetReachability
+==================
+*/
+idStr idAsyncServer::GetReachability( void ) const {
+	if ( !active ) {
+		return "No game is being hosted.";
+	}
+	if ( idAsyncNetwork::LANServer.GetBool() ) {
+		return "This game is for the home network only.";
+	}
+
+	const routerPort_t router = routerPort.GetStatus();
+	if ( router.state == ROUTER_ASKING ) {
+		return "Asking the router for a way in...";
+	}
+	idStr text;
+	if ( router.mapped && !router.shared ) {
+		text = "Your router lets friends in. Send them the invite.";
+	} else {
+		bool public4 = false;
+		bool public6 = false;
+		netadr_t own[4];
+		const int numOwn = Sys_GetLocalAddresses( own, 4 );
+		for ( int i = 0; i < numOwn; i++ ) {
+			if ( Sys_IsPublicAddress( own[i] ) ) {
+				public4 = public4 || own[i].type == NA_IP;
+				public6 = public6 || ( own[i].type == NA_IP6 && serverPort.GetPort6() );
+			}
+		}
+		if ( public4 ) {
+			text = "This computer is directly on the internet. Send friends the invite.";
+		} else if ( router.pinhole ) {
+			text = "Your router lets friends with IPv6 in. Send them the invite.";
+		} else if ( public6 ) {
+			text = "Friends with IPv6 can try the invite, but your router may block them.";
+		} else if ( router.shared ) {
+			text = "Your internet provider shares one address between many homes, so nobody can reach this game from outside.";
+		} else {
+			text = va( "The router opened no way in. Turn on UPnP in the router, or let UDP port %d through.", serverPort.GetPort() );
+		}
+	}
+	if ( introduction.GetState() == INTRO_READY ) {
+		text += va( " Or give them the code %s.", introduction.GetCode() );
+	}
+	return text;
+}
+// End of Code Modification - Modern Multiplayer
 
 /*
 ==================

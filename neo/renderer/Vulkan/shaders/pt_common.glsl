@@ -91,6 +91,7 @@ struct PTSurface {
 	bool	pbr;
 	bool	unlit;
 	bool	wet;		// specular is the reflectance at normal incidence
+	bool	hair;		// specular is the direction of the strands and which one it is, packed
 };
 
 /*
@@ -114,6 +115,9 @@ SpecularF0
 vec3 SpecularF0( PTSurface s ) {
 	if ( s.wet ) {
 		return ToLinear( s.specular );
+	}
+	if ( s.hair ) {
+		return vec3( 0.0 );
 	}
 	return s.pbr ? mix( vec3( 0.04 ), s.albedo, s.metalness ) : ToLinear( clamp( s.specular * 2.0, 0.0, 1.0 ) );
 }
@@ -141,10 +145,18 @@ bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
 	}
 	vec3 ld = normalize( l.origin.xyz - s.p );
 	float nl = dot( s.n, ld );
+	float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
+	if ( s.hair ) {
+		if ( nl <= HAIR_BEHIND ) {
+			return false;
+		}
+		total = HAIR_DirectLight( DecodeNormal( s.specular.rg ), s.n, ld, s.v, s.albedo, s.roughness, s.specular.b, specularScale ) * light;
+		diffuse = total;
+		return true;
+	}
 	if ( nl <= 0.0 ) {
 		return false;
 	}
-	float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
 	if ( s.wet ) {
 		// the look of the blood was tuned in display values and stays
 		vec3 shownAlbedo = ToDisplay( s.albedo );

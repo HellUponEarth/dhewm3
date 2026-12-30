@@ -456,7 +456,7 @@ idBendDoor::Think
 ====================
 */
 void idBendDoor::Think( void ) {
-	if ( asleep ) {
+	if ( asleep || !gameLocal.newTic60 ) {
 		return;
 	}
 	const bool more = SetPushers( gameLocal.time - startTime );
@@ -464,7 +464,7 @@ void idBendDoor::Think( void ) {
 		asleep = !more;
 		return;		// lies still between two blows
 	}
-	const float deltaTime = idMath::ClampFloat( 0.001f, 0.034f, MS2SEC( gameLocal.time - gameLocal.previousTime ) );
+	const float deltaTime = idMath::ClampFloat( 0.001f, 0.034f, gameLocal.Tic60Seconds() );
 	lattice.Step( deltaTime );
 	changed = true;
 	self->UpdateVisuals();
@@ -593,6 +593,7 @@ idBendDoor::Save
 ====================
 */
 void idBendDoor::Save( idSaveGame *savefile ) const {
+	idSaveBlock block( savefile );
 	savefile->WriteString( type->model );
 	savefile->WriteInt( joints.Num() );
 	for ( int i = 0; i < joints.Num(); i++ ) {
@@ -614,6 +615,7 @@ idBendDoor::Restore
 ====================
 */
 idBendDoor *idBendDoor::Restore( idRestoreGame *savefile, idAnimatedEntity *owner ) {
+	idRestoreBlock block( savefile );
 	idStr model;
 	int num;
 

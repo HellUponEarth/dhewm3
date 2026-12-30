@@ -8,7 +8,8 @@
 
 Runs on Linux without a graphics card or a screen (needs xvfb and the software Vulkan driver; g++
 makes it much faster). Several levels are played at the same time, faster than real time. report/index.html shows the
-result, report/report.json holds the same for a program. The exit code is 0 when every level could be finished.
+result, report/report.json holds the same for a program. known.json lists the places where the bot itself doesn't know
+how to go on. The exit code is 0 when it met nothing else.
 docs/PlaytestBot.md explains how the bot plays and what the findings mean.
 """
 import argparse
@@ -42,6 +43,9 @@ PRETTY = {'r_customWidth': 640, 'r_customHeight': 360, 'image_downSize': 1, 'ima
           'image_downSizeSpecular': 1, 'image_downSizeSpecularLimit': 256, 'r_vkRayTracing': 0}
 ALWAYS = {'com_launcher': 0, 'com_skipIntro': 1, 'r_fullscreen': 0, 'r_mode': -1, 's_noSound': 1, 'r_swapInterval': 0, 'r_vkDynamicResolution': 0,
           'com_coresVersion': 1, 'r_vkGI': 0, 'r_vkVolumetricFog': 0, 'r_vkBloodFluid': 0}
+
+KNOWN = os.path.join(HERE, 'known.json')
+NEXT_PLACE = re.compile(r'next place on the way is (-?\d+ -?\d+ -?\d+)')
 
 BOT = re.compile(r'PLAYBOT (\{.*\})\s*$')
 SIGNAL = re.compile(r'crashed with signal (\w+)')
@@ -189,9 +193,33 @@ def play(options, level, layer):
         add('time', 'The bot ran out of time (%d minutes), the level is neither finished nor known to be blocked.' % options.minutes)
     # helped over a dead end = a player would still be standing there
     blocked = [f for f in result['findings'] if f['what'] in ('dead end', 'crash', 'freeze', 'fall', 'film', 'stuck')]
-    result['verdict'] = 'finished' if result['finished'] and not blocked else 'helped' if result['finished'] else 'unfinished' if killed == 'limit' and not blocked else 'blocked'
+    result['verdict'] = 'finished' if result['finished'] and not blocked else 'helped' if result['finished'] else 'unfinished' if killed == 'limit' else 'blocked'
     result['real_seconds'] = round(time.time() - began)
     return result
+
+
+def is_known(known, level, finding):
+    """The bot was stuck here before: on the way to the same place, or close by."""
+    if finding['what'] not in ('dead end', 'stuck', 'door'):
+        return False        # a crash or a freeze is always worth a look
+    place = NEXT_PLACE.search(finding['text'])
+    for old in known.get(level, []):
+        if old['what'] == finding['what'] and (place and old.get('to') == place.group(1)
+                                               or max(abs(a - b) for a, b in zip(old['pos'], finding['pos'])) < 300):
+            return True
+    return False
+
+
+def learn(known, results):
+    """Adds what was found now, for a build whose levels are known to be all right."""
+    for r in results:
+        for finding in r['findings']:
+            if finding['what'] in ('dead end', 'stuck', 'door') and not is_known(known, r['level'], finding):
+                place = NEXT_PLACE.search(finding['text'])
+                known.setdefault(r['level'], []).append({'what': finding['what'], 'pos': finding['pos'], **({'to': place.group(1)} if place else {})})
+    with open(KNOWN, 'w') as f:
+        f.write('{\n' + ',\n'.join(' %s: [\n%s\n ]' % (json.dumps(level), ',\n'.join('  ' + json.dumps(old) for old in known[level]))
+                                  for level in ORDER if level in known) + '\n}\n')
 
 
 def picture(options, level, number, finding):
@@ -219,7 +247,7 @@ def picture(options, level, number, finding):
         finding['picture'] = os.path.basename(target)
 
 
-VERDICTS = {'finished': 'Can be finished', 'helped': 'Finished only with help', 'blocked': 'Can not be finished', 'unfinished': 'Ran out of time'}
+VERDICTS = {'finished': 'Can be finished', 'known': 'The bot needs help here', 'helped': 'Finished only with help', 'blocked': 'Can not be finished', 'unfinished': 'Ran out of time'}
 
 
 def go_back(finding):
@@ -235,18 +263,18 @@ def write_report(options, results):
             '<title>Playtest</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;background:#15171a;color:#dde1e6}',
             'table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.35rem .8rem .35rem 0;border-bottom:1px solid #333}img{max-width:100%}',
             'code{background:#23262b;padding:.1rem .3rem;overflow-wrap:anywhere}pre{overflow-x:auto;font-size:13px}',
-            '.finished{color:#7fd18b}.helped,.unfinished{color:#e8b95a}.blocked{color:#f0776c}</style>',
-            '<h1>Playtest</h1><p>%s</p><table><tr><th>Level<th>Result<th>Findings<th>Time in the game</tr>' % html.escape(options.title)]
+            '.finished{color:#7fd18b}.known{color:#9fb4cc}.helped,.unfinished{color:#e8b95a}.blocked{color:#f0776c}</style>',
+            '<h1>Playtest</h1><p>%s</p><table><tr><th>Level<th>Result<th>New findings<th>Time in the game</tr>' % html.escape(options.title)]
     for r in results:
         page.append('<tr><td><a style="color:inherit" href="#%s">%s</a><td class="%s">%s<td>%d<td>%d min %02d s</tr>' % (
-            r['level'], r['level'], r['verdict'], VERDICTS[r['verdict']], len(r['findings']), r['game_seconds'] // 60, r['game_seconds'] % 60))
+            r['level'], r['level'], r['verdict'], VERDICTS[r['verdict']], sum(not f.get('known') for f in r['findings']), r['game_seconds'] // 60, r['game_seconds'] % 60))
     page.append('</table>')
     for r in results:
         if not r['findings']:
             continue
         page.append('<h2 id="%s">%s</h2>' % (r['level'], r['level']))
         for finding in r['findings']:
-            page.append('<h3>%s</h3><p>%s</p>' % (html.escape(finding['what'].capitalize()), html.escape(finding['text'])))
+            page.append('<h3>%s%s</h3><p>%s</p>' % (html.escape(finding['what'].capitalize()), ' (known, the bot can\'t do this part yet)' if finding.get('known') else '', html.escape(finding['text'])))
             if finding.get('pos'):
                 page.append('<p>After %d s. To get there: <code>map game/%s</code>, then <code>%s</code></p>' % (finding['time'], r['level'], go_back(finding)))
             if finding.get('picture'):
@@ -275,11 +303,16 @@ def main():
     parser.add_argument('--patience', type=float, default=150, help='game seconds without progress that count as a dead end')
     parser.add_argument('--picture', type=float, default=240, help='seconds to draw one picture, 0 = no pictures')
     parser.add_argument('--set', action='append', default=[], metavar='NAME=VALUE', help='another setting for the game')
+    parser.add_argument('--learn', action='store_true', help='add the dead ends of this run to known.json, after checking that they are the bot\'s fault')
     options = parser.parse_args()
     options.game, options.out = os.path.abspath(options.game), os.path.abspath(options.out)
     options.mod = options.mod and os.path.abspath(options.mod)
-    known = {os.path.basename(p)[:-6] for p in glob.glob(os.path.join(HERE, 'routes', '*.route'))}
-    levels = options.levels or [level for level in ORDER if level in known]
+    routes = {os.path.basename(p)[:-6] for p in glob.glob(os.path.join(HERE, 'routes', '*.route'))}
+    levels = options.levels or [level for level in ORDER if level in routes]
+    known = {}
+    if os.path.exists(KNOWN):
+        with open(KNOWN) as f:
+            known = json.load(f)
     os.makedirs(options.out, exist_ok=True)
 
     with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
@@ -289,21 +322,28 @@ def main():
 
         def one(level):
             result = play(options, level, layer)
+            for finding in result['findings']:
+                finding['known'] = is_known(known, level, finding)
+            if result['verdict'] == 'helped' and all(f['known'] for f in result['findings']):
+                result['verdict'] = 'known'
             with say:
+                new = [f for f in result['findings'] if not f['known']]
                 print('%-15s %-24s %4d s in the game, %4d s real, %s' % (level, VERDICTS[result['verdict']], result['game_seconds'], result['real_seconds'],
-                      '; '.join('%s: %s' % (f['what'], f['text']) for f in result['findings']) or 'nothing found'), flush=True)
+                      '; '.join('%s: %s' % (f['what'], f['text']) for f in new) or 'nothing new'), flush=True)
             return result
 
         results = list(pool.map(one, levels))
         write_report(options, results)
+        if options.learn:
+            learn(known, results)
         if options.picture:
             for result in results:
                 for number, finding in enumerate(result['findings'][:4]):
-                    if finding['what'] != 'time':
+                    if finding['what'] != 'time' and not finding['known']:
                         picture(options, result['level'], number, finding)
             write_report(options, results)
     print('report:', os.path.join(options.out, 'index.html'))
-    return 0 if all(r['verdict'] == 'finished' for r in results) else 1
+    return 0 if all(r['verdict'] in ('finished', 'known') for r in results) else 1
 
 
 if __name__ == '__main__':

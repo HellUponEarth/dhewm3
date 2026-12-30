@@ -703,12 +703,16 @@ bool R_CornerCullLocalBox( const idBounds &bounds, const float modelMatrix[16], 
 		}
 		if ( j == 8 ) {
 			// all points were behind one of the planes
-			tr.pc.c_box_cull_out++;
+			if ( !R_RenderThread_IsForeign() ) {	// Code Modification - View Jobs
+				tr.pc.c_box_cull_out++;
+			}
 			return true;
 		}
 	}
 
-	tr.pc.c_box_cull_in++;
+	if ( !R_RenderThread_IsForeign() ) {	// Code Modification - View Jobs
+		tr.pc.c_box_cull_in++;
+	}
 
 	return false;		// not culled
 }
@@ -1176,6 +1180,11 @@ void R_RenderView( viewDef_t *parms ) {
 
 	// any viewLight that didn't have visible surfaces can have it's shadows removed
 	R_ShrinkViewLightScissors();
+
+	// Code Modification - Mars Sky: before the surroundings are collected, whose walls throw shadows in its sun
+	tr.viewDef->marsSky = static_cast<idRenderWorldLocal *>( parms->renderWorld )->marsSky.AddView(
+		*static_cast<idRenderWorldLocal *>( parms->renderWorld ), tr.viewDef );
+	// End of Code Modification - Mars Sky
 
 	// Code Modification - Glass Reflections: what windows in this view mirror from outside of it
 	static_cast<idRenderWorldLocal *>( parms->renderWorld )->AddGlassReflections();

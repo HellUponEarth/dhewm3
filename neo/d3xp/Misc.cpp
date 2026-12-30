@@ -1071,6 +1071,13 @@ idAnimated::idAnimated
 ================
 */
 idAnimated::~idAnimated() {
+	// Code Modification - Cutscene Editor
+	idAFAttachment *head = GetHead();
+	if ( head != NULL ) {
+		head->ClearBody();
+		head->PostEventMS( &EV_Remove, 0 );
+	}
+	// End of Code Modification - Cutscene Editor
 	delete bendDoor;	// Code Modification - Bending Metal
 	delete combatModel;
 	combatModel = NULL;
@@ -1154,6 +1161,87 @@ void idAnimated::Present( void ) {
 }
 // End of Code Modification - Bending Metal
 
+// Code Modification - Cutscene Editor
+/*
+===============
+idAnimated::GetHead
+
+The head is found among the bound entities instead of being remembered, so savegames stay as they are.
+================
+*/
+idAFAttachment *idAnimated::GetHead( void ) const {
+	for ( idEntity *part = GetNextTeamEntity(); part != NULL; part = part->GetNextTeamEntity() ) {
+		if ( part->IsType( idAFAttachment::Type ) && static_cast<idAFAttachment *>( part )->GetBody() == this ) {
+			return static_cast<idAFAttachment *>( part );
+		}
+	}
+	return NULL;
+}
+
+/*
+===============
+idAnimated::SetupHead
+
+Has to run before the first animation: the head is bound the way it sits on the body's default pose.
+================
+*/
+void idAnimated::SetupHead( void ) {
+	const char *headModel = spawnArgs.GetString( "def_head" );
+	if ( !headModel[ 0 ] || gameLocal.isClient ) {
+		return;
+	}
+
+	const char *jointName = spawnArgs.GetString( "head_joint" );
+	jointHandle_t joint = animator.GetJointHandle( jointName );
+	if ( joint == INVALID_JOINT ) {
+		gameLocal.Warning( "Joint '%s' not found for 'head_joint' on '%s'", jointName, name.c_str() );
+		return;
+	}
+
+	idAFAttachment *head = static_cast<idAFAttachment *>( gameLocal.SpawnEntityType( idAFAttachment::Type, NULL ) );
+	head->SetName( va( "%s_head", name.c_str() ) );
+	head->SetBody( this, headModel, joint );
+
+	idVec3 origin;
+	idMat3 axis;
+	animator.GetJointTransform( joint, gameLocal.time, origin, axis );
+	head->SetOrigin( renderEntity.origin + origin * renderEntity.axis );
+	head->SetAxis( renderEntity.axis );
+	head->BindToJoint( this, joint, true );
+
+	int idle = head->GetAnimator()->GetAnim( "idle" );
+	if ( idle ) {
+		head->GetAnimator()->CycleAnim( ANIMCHANNEL_ALL, idle, gameLocal.time, 0 );
+	}
+}
+
+/*
+===============
+idAnimated::Hide
+================
+*/
+void idAnimated::Hide( void ) {
+	idAFEntity_Gibbable::Hide();
+	idAFAttachment *head = GetHead();
+	if ( head != NULL ) {
+		head->Hide();
+	}
+}
+
+/*
+===============
+idAnimated::Show
+================
+*/
+void idAnimated::Show( void ) {
+	idAFEntity_Gibbable::Show();
+	idAFAttachment *head = GetHead();
+	if ( head != NULL ) {
+		head->Show();
+	}
+}
+// End of Code Modification - Cutscene Editor
+
 /*
 ===============
 idAnimated::Spawn
@@ -1189,6 +1277,11 @@ void idAnimated::Spawn( void ) {
 	spawnArgs.GetInt( "num_anims", "0", num_anims );
 
 	blendFrames = spawnArgs.GetInt( "blend_in" );
+
+	// Code Modification - Cutscene Editor: an actor that is moved along a path walks on the spot, the path moves it
+	animator.RemoveOriginOffset( spawnArgs.GetBool( "anim_in_place" ) );
+	SetupHead();
+	// End of Code Modification - Cutscene Editor
 
 	animname = spawnArgs.GetString( num_anims ? "anim1" : "anim" );
 	if ( !animname.Length() ) {
@@ -1683,7 +1776,9 @@ idStaticEntity::Think
 void idStaticEntity::Think( void ) {
 	idEntity::Think();
 	if ( thinkFlags & TH_THINK ) {
-		if ( runGui && renderEntity.gui[0] ) {
+		// Code Modification - Game Steps: this draws the whole screen, 60 times a second is enough
+		if ( runGui && renderEntity.gui[0] && gameLocal.newTic60 ) {
+		// End of Code Modification - Game Steps
 			idPlayer *player = gameLocal.GetLocalPlayer();
 			if ( player ) {
 				if ( !player->objectiveSystemOpen ) {
@@ -3709,6 +3804,7 @@ void idShockwave::Think() {
 					} else {
 						force = force * ent->GetPhysics()->GetMass() * magnitude;
 					}
+					force /= gameLocal.ticScale;	// Code Modification - Game Steps: for one step only, as strong as one of 60 Hz
 
 					// Kick it up, move force point off object origin
 					float rad = ent->GetPhysics()->GetBounds().GetRadius();

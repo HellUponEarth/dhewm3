@@ -1175,8 +1175,10 @@ VK_EnsureBackBuffer
 ====================
 */
 void VK_EnsureBackBuffer( void ) {
-	const int w = Max( glConfig.vidWidth, 1 );
-	const int h = Max( glConfig.vidHeight, 1 );
+	// glConfig has the window's size again when the render thread gets here
+	const bool eyes = R_Stats_Eyes() > 0;
+	const int w = eyes ? EYE_WIDTH * 2 : Max( glConfig.vidWidth, 1 );
+	const int h = eyes ? EYE_HEIGHT : Max( glConfig.vidHeight, 1 );
 	if ( vkr.backColor && vkr.width == w && vkr.height == h ) {
 		return;
 	}
@@ -1346,13 +1348,28 @@ void VK_DeviceLost( const char *where ) {
 ====================
 R_Stats_VideoMemory
 
-	Also used to keep the textures inside the card's memory (ImageStreaming.cpp)
+	Also used to keep the textures inside the card's memory (ImageStreaming.cpp).
+	The driver asks the operating system, which took almost half of the scene step when every view did it, so the
+	answer is kept for a while.  Main and render thread.
 ====================
 */
 bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) {
+	static const int KEEP_MS = 250;
+	static std::mutex lock;
+	static VkPhysicalDevice keptDevice;
+	static int keptTime, kept[3];
+
 	*usedMB = *budgetMB = *cardMB = 0;
 	if ( !vkr.active || !native.physicalDevice ) {
 		return false;
+	}
+	std::lock_guard<std::mutex> guard( lock );
+	const int now = Sys_Milliseconds();
+	if ( keptDevice == (VkPhysicalDevice)native.physicalDevice && now - keptTime < KEEP_MS ) {
+		*usedMB = kept[0];
+		*budgetMB = kept[1];
+		*cardMB = kept[2];
+		return native.memoryBudget;
 	}
 	vk::PhysicalDeviceMemoryBudgetPropertiesEXT budget;
 	vk::PhysicalDeviceMemoryProperties2 props;
@@ -1373,6 +1390,11 @@ bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) {
 	*usedMB = (int)( used >> 20 );
 	*budgetMB = (int)( ( native.memoryBudget ? allowed : card ) >> 20 );
 	*cardMB = (int)( card >> 20 );
+	keptDevice = (VkPhysicalDevice)native.physicalDevice;
+	keptTime = now;
+	kept[0] = *usedMB;
+	kept[1] = *budgetMB;
+	kept[2] = *cardMB;
 	return native.memoryBudget;
 }
 
@@ -1862,6 +1884,7 @@ static void VK_Cleanup( void ) {
 	}
 
 	VK_SSS_Shutdown();
+	VK_Sky_Shutdown();
 	VK_VT_Shutdown();
 	VK_Stream_Shutdown();
 	VK_Post_Shutdown();
@@ -2040,6 +2063,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_LevelDecals_Init();
 	// acceleration structures, light tiles, SSDO, lighting.
 	VK_RT_Init();
+	VK_Sky_Init();		// the fog binds its air
 	// GI before lighting, which binds its targets
 	VK_GI_Init();
 	// particle collisions (after the scene and ray tracing)

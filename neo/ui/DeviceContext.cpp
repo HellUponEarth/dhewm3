@@ -991,7 +991,7 @@ int idDeviceContext::MaxCharHeight(float scale) {
 }
 
 void idDeviceContext::DrawEditCursor( float x, float y, float scale ) {
-	if ( (int)( com_ticNumber >> 4 ) & 1 ) {
+	if ( (int)( com_frameTime >> 8 )	/* Code Modification - Game Steps: was com_ticNumber >> 4 */ & 1 ) {
 		return;
 	}
 	SetFontByScale(scale);
