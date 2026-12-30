@@ -135,7 +135,8 @@ def curve(X, T, N, A, rest, turn=11., shortest=.35, most=60000):
         agree = (count == 2) & (np.linalg.norm(sl, axis=1) > 1.998) & (np.linalg.norm(sh, axis=1) > 1.998); sl, sh = unit(sl), unit(sh); d = X[hi]-X[lo]; L = np.linalg.norm(d, axis=1); bend = np.ones(len(u)); np.minimum.at(bend, inv, np.einsum('ij,ij->i', nl, nh)); cut = (bend < lim) & (L > shortest)
         if not cut.any(): break
         p, q = np.einsum('ij,ij->i', d, sl), np.einsum('ij,ij->i', d, sh); even = np.where(p*q < 0, np.minimum(abs(p), abs(q))/np.maximum(np.maximum(abs(p), abs(q)), 1e-9), 0); even = np.clip((even-.15)/.3, 0, 1)   # a plate with a bend at one end only is no curve
-        off = -(p[:, None]*sl-q[:, None]*sh)/8; long = np.linalg.norm(off, axis=1); off *= (np.minimum(1, .15*L/np.maximum(long, 1e-9))*agree*even*~rest((X[lo]+X[hi])/2))[:, None]
+        off = -(p[:, None]*sl-q[:, None]*sh)/8; long = np.linalg.norm(off, axis=1); off *= (   # never more than .8 units: a door has to fit its frame
+            np.minimum(1, np.minimum(.15*L, .8)/np.maximum(long, 1e-9))*agree*even*~rest((X[lo]+X[hi])/2))[:, None]
         at = np.full(len(u), -1); at[cut] = len(X)+np.arange(cut.sum()); X = np.concatenate([X, ((X[lo]+X[hi])/2+off)[cut]]); m = at[inv].reshape(k, 3); c = m >= 0; n = c.sum(1)
         MN = unit(N+np.roll(N, -1, 1)); MA = (A+np.roll(A, -1, 1))/2; out = [(T[n == 0], N[n == 0], A[n == 0], tag[n == 0])]
         def put(s, r, *corners):   # corners: 0 1 2 = old ones, 3 4 5 = middles after them, counted from corner r
@@ -156,13 +157,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument('--game', required=True); ap.add_argument('--out', required=True); ap.add_argument('--beside', metavar='FOLDER', help='installed packs: what they have stays as it is'); ap.add_argument('--blender'); ap.add_argument('--addon', action='store_true', help='the models of Resurrection of Evil'); ap.add_argument('--only', action='append', default=[]); ap.add_argument('--jobs', type=int, default=4); ap.add_argument('--list', action='store_true'); a = ap.parse_args()
     G = Game(a.game); mine = None
     if a.addon:
-        mine = set()
+        mine = set(); first = set(G.f)
         for p in sorted(glob.glob(os.path.join(a.game, 'd3xp', 'pak*.pk4'))):
             z = zipfile.ZipFile(p)
             for n in z.namelist(): G.f[n.lower()] = z, n; mine.add(n.lower())
+        mine -= first   # both games share one mod folder, so a name that both use stays
     stock = {}; have = set(); todo = []; t0 = time.time(); work = a.out+'_files'; tmp = a.out+'_work'
     for n in G.list('.mtr'):
-        for k, b in blocks(strip(G.text(n))): stock[norm(k)] = b if mine and n in mine else stock.get(norm(k), b)
+        for k, b in blocks(strip(G.text(n))): stock[norm(k)] = b if mine is not None and n.startswith('materials/') and G.f[n][0].filename.replace('\\', '/').lower().find('/d3xp/') >= 0 else stock.get(norm(k), b)
     for p in glob.glob(os.path.join(a.beside, '*.pk4')) if a.beside else []: have |= {n.lower() for n in zipfile.ZipFile(p).namelist()}
     hard = lambda m: (lambda b: bool(re.search(r'(?i)\bbumpmap\b', b)) and not re.search(r'(?i)\b(translucent|twosided|deform|gui\w*)\b', b) and 'common/' not in m)(stock.get(m, ''))
     for n in G.list('.lwo')+G.list('.ase'):
