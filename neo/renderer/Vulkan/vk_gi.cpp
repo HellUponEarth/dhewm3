@@ -89,8 +89,8 @@ idCVar r_vkGIGridLights( "r_vkGIGridLights", "32", CVAR_RENDERER | CVAR_INTEGER 
 // surroundings off screen with their own materials and lights (GlassReflections.cpp), the strongest lights
 // first, a cache that follows switched and flickering lights within a few frames, and probes that step out
 // of walls. r_vkGIMode 0 is the former code path, none of this runs or takes memory then.
-idCVar r_vkGIMode( "r_vkGIMode", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"how the bounce light is gathered: 1 = screen probes (Lumen style), 0 = one ray per pixel (the former way), 2 = fast: one ray per 4x4 pixels, better aimed, the depth buffer first", 0, 2 );
+idCVar r_vkGIMode( "r_vkGIMode", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"how the bounce light is gathered: 2 = fast: one ray per 4x4 pixels, better aimed, the depth buffer first, 1 = finer and slower: screen probes (Lumen style), 0 = one ray per pixel (the former way)", 0, 2 );
 idCVar r_vkGIQuality( "r_vkGIQuality", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"r_vkGIMode 1: 0 = low (a probe per 24 pixels, 0.4x the rays), 1 = medium (16 pixels, fewer extra probes), 2 = high (16 pixels), 3 = ultra (10 pixels, 2.5x the rays); r_vkGIMode 2: 3 = four times the rays", 0, 3 );
 idCVar r_vkGIProbeReach( "r_vkGIProbeReach", "768", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
@@ -125,11 +125,11 @@ idCVar r_vkGlowLight( "r_vkGlowLight", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARC
 // no cost of its own but a second look into the cache's bucket for rays that do need them
 idCVar r_vkGILateTextures( "r_vkGILateTextures", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"bounce light rays read the textures of what they hit only where the radiance cache has no fresh light yet (same picture); 0 = always" );
-// The ambient occlusion on top of the probes' light made corners darker than the reference. 1 costs nothing. 2 is one short ray
+// The ambient occlusion on top of the rays' light made corners darker than the reference. 1 costs nothing. 2 is one short ray
 // for every second gather pixel and the blur of gi_denoise.comp, about half of the gather on top: right at the foot of
 // things too, but in the levels it measured no better than 1. See sp_near.glsl
 idCVar r_vkGIContact( "r_vkGIContact", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"r_vkGIMode 1, bounce light in corners and under things: 0 = darkened by the ambient occlusion, 1 = as the probes see it (closer to the reference), 2 = short rays look for what is close to each pixel (slower)", 0, 2 );
+	"r_vkGIMode 1 and 2, bounce light in corners and under things: 0 = darkened by the ambient occlusion, 1 = as the rays see it (closer to the reference), 2 = r_vkGIMode 1 also traces short rays to what is close to each pixel (slower)", 0, 2 );
 idCVar r_vkGIReference( "r_vkGIReference", "0", CVAR_RENDERER | CVAR_BOOL,
 	"brute force bounce light that converges while the camera stands still, to compare the real time ones with (very slow)" );
 idCVar r_vkShowGI( "r_vkShowGI", "0", CVAR_RENDERER | CVAR_INTEGER,
@@ -2159,7 +2159,7 @@ VK_GI_BounceOpen
 ====================
 */
 bool VK_GI_BounceOpen( void ) {
-	return vkgi.referenceActive || ( vkgi.mode == 1 && r_vkGIContact.GetInteger() > 0 );
+	return vkgi.referenceActive || ( vkgi.mode >= 1 && r_vkGIContact.GetInteger() > 0 );
 }
 
 /*

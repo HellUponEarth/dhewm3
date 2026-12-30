@@ -956,7 +956,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void R_LoadGlassDirt( void )` before the image manager ends the level load
 - function `void R_NoteScreenGlow( const idUserInterface *gui )` Glowing Screens
 - variable `idCVar r_vkGI` ray traced global illumination (irradiance volumes, radiance cache, final gather); 0 = direct light only
-- variable `idCVar r_vkGIMode` how the bounce light is gathered: 1 = screen probes (Lumen style), 0 = one ray per pixel (the former way), 2 = fast: one ray per 4x4 pixels, better aimed, the depth buffer first
+- variable `idCVar r_vkGIMode` how the bounce light is gathered: 2 = fast: one ray per 4x4 pixels, better aimed, the depth buffer first, 1 = finer and slower: screen probes (Lumen style), 0 = one ray per pixel (the former way)
 - variable `idCVar r_vkRayTracing` Vulkan renderer: build the ray tracing world (needed by the ray traced shadows); 0 turns every ray traced effect off
 - variable `static idImage *glassDirtImage` R_LoadGlassDirt During the level load, so that the images that the level keeps include it and the first window doesn't wait for it. The picture isn't part of the engine: without the file nothing is loaded, and no default image shows up on the glass.
 - variable `static int screenColorAsked` frame in which a light last asked for a screen's colour
