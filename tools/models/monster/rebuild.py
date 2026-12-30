@@ -177,11 +177,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--game', required=True); ap.add_argument('--d3r', required=True); ap.add_argument('--out', required=True); ap.add_argument('--only', action='append', default=[]); ap.add_argument('--jobs', type=int, default=4); ap.add_argument('--weapons', action='store_true', help='the first person arms and weapons instead of the monsters')
     ap.add_argument('--rest', action='store_true', help='cutscene bodies, guns that lie in the levels and body parts: all that no pack in --beside has'); ap.add_argument('--beside', metavar='FOLDER', help='the installed packs. Their skins are extended further, because the game reads only the first definition of a skin'); ap.add_argument('--list', action='store_true', help='only say what would be rebuilt')
-    ap.add_argument('--props', action='append', default=[], metavar='FOLDER', help='models without a skeleton in this folder instead of the monsters, such as models/mapobjects/airlock/; their original triangles stay as invisible collision'); ap.add_argument('--sculpt', action='store_true', help='with --props: these are sculpted flesh, bone and stone, not machines with flat plates'); ap.add_argument('--detail', type=float, default=1., help='scales the triangle counts'); ap.add_argument('--max', type=int, default=90000, help='most triangles in one surface'); a = ap.parse_args(); kind, end, skip, models = ('rest', '_rhd', SKIP_REST, REST) if a.rest else ('weapons', '_vhd', SKIP_VIEW, r'md5/weapons/[^/]*_view/') if a.weapons else ('sets', '_shd', SKIP_REST if a.sculpt else SKIP_VIEW, None) if a.props else ('monsters', '_hd', SKIP, r'md5/(monsters|chars|heads|characters)/')
+    ap.add_argument('--props', action='append', default=[], metavar='FOLDER', help='models without a skeleton in this folder instead of the monsters, such as models/mapobjects/airlock/; their original triangles stay as invisible collision'); ap.add_argument('--sculpt', action='store_true', help='with --props: these are sculpted flesh, bone and stone, not machines with flat plates'); ap.add_argument('--detail', type=float, default=1., help='scales the triangle counts'); ap.add_argument('--addon', action='store_true', help='the models that only Resurrection of Evil has'); ap.add_argument('--max', type=int, default=90000, help='most triangles in one surface'); a = ap.parse_args(); kind, end, skip, models = ('rest', '_rhd', SKIP_REST, REST) if a.rest else ('weapons', '_vhd', SKIP_VIEW, r'md5/weapons/[^/]*_view/') if a.weapons else ('sets', '_shd', SKIP_REST if a.sculpt else SKIP_VIEW, None) if a.props else ('monsters', '_hd', SKIP, r'md5/(monsters|chars|heads|characters)/')
     mine = 'a_rest' if a.rest else 'a_0sets' if a.sculpt else kind   # name of the skin file: the game reads them in this order and the first definition of a skin wins
-    G = Game(a.game); stock = {}; pbr = {}; tables = {}
+    G = Game(a.game, a.addon); stock = {}; pbr = {}; tables = {}
+    if a.addon: kind += '_xp'; mine += '_xp'; end = '_x'+end[1:]   # names of their own: the packs of the main game may have rebuilt the same material on another shape
     for n in G.list('.mtr'):
-        for k, b in blocks(strip(G.text(n))): stock.setdefault(norm(k), b)
+        for k, b in blocks(strip(G.text(n))): stock[norm(k)] = b if a.addon and n in G.new else stock.get(norm(k), b)
     for p in sorted(glob.glob(os.path.join(a.d3r, 'files', 'materials', '*.mtr'))):
         for k, b in blocks(strip(open(p, encoding='latin-1').read())): pbr.setdefault(norm(k), b)
     file = lambda img: os.path.join(a.d3r, 'files', *img.split('/'))+'.tga'
@@ -198,7 +199,7 @@ def main():
     still = {n for n in G.list('.lwo') if any(n.startswith(f) for f in a.props)} if a.props else set(STATIC) & set(G.f) if a.weapons else {n for n in G.list('.lwo') if re.search(REST, n)} if a.rest else set(); hard = a.weapons or a.props and not a.sculpt
     meshes, keys, jobs, twin, smooth = {}, {}, {}, {}, {}
     for n in ([] if a.props else G.list('.md5mesh'))+sorted(still):
-        if (a.rest or a.sculpt) and n in have: continue
+        if (a.rest or a.sculpt or a.addon) and n in have or a.addon and n not in G.new: continue
         if n not in still and not re.search(models, n) or a.only and not any(o in n for o in a.only): continue
         m = Still(G.read(n), bool(a.props or a.rest), air) if n in still else md5.Mesh(text=G.text(n)); plan = []
         for i, s in enumerate(m.surfs):
