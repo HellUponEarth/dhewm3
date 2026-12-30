@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "Game_local.h"
 
 #include "GoreLevel.h"
+#include "FireSpread.h"
 #include "PropMaterial.h"
 #include "PropPiece.h"
 #include "SteamLeaks.h"
@@ -65,6 +66,7 @@ static const breakStyle_t breakStyles[] = {
 static const float		CRATE_SIZE			= 30.0f;	// what the table above is about
 static const int		MAX_PROP_TRIS		= 60000;	// cutting more would be a hitch
 static const int		MAX_BREAK_BITS		= 700;		// of one prop, a trace or so each
+static const int		MAX_BURNING_PIECES	= 3;		// of a prop that burnt when it broke
 static const float		MAX_STEP_OVER		= 44.0f;	// a player jumps over this
 static const float		LEAK_CHANCE			= 0.6f;		// of a shot into a pipe
 
@@ -1088,6 +1090,7 @@ bool idPropBreaker::Break( idEntity *prop, const idVec3 &point, const idVec3 &di
 	up.Normalize();
 	const idSoundShader *bounceSound = style->bounceSound ? declManager->FindSound( style->bounceSound ) : NULL;
 	idDebris *speaker = NULL;
+	int numPassedOn = 0;
 	for ( int i = 0; i < chunks.Num(); i++ ) {
 		if ( crumbled[i] ) {
 			continue;
@@ -1125,6 +1128,7 @@ bool idPropBreaker::Break( idEntity *prop, const idVec3 &point, const idVec3 &di
 		// all of them at once would be a rattle
 		Litter( debris );
 		debris->LaunchPiece( piece, worldOrigin, worldAxis, velocity, spin, style->mass, style->bounce, ( i & 3 ) == 0 ? bounceSound : NULL );
+		fireSpread.PassOn( prop, debris, numPassedOn++ < MAX_BURNING_PIECES );
 		if ( speaker == NULL ) {
 			speaker = debris;
 		}
@@ -1158,6 +1162,7 @@ bool idPropBreaker::Break( idEntity *prop, const idVec3 &point, const idVec3 &di
 		if ( debris ) {
 			Litter( debris );
 			debris->LaunchPiece( heap, vec3_origin, mat3_identity, vec3_origin, vec3_origin, 0.0f, 0.0f, NULL );
+			fireSpread.PassOn( prop, debris, false );
 		} else {
 			delete heap;
 		}

@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "Player.h"
 #include "Game_local.h"
 
+#include "PropBreak.h"
 #include "FireSpread.h"
 
 static idCVar g_fireSpread( "g_fireSpread", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
@@ -48,12 +49,13 @@ const int	COOL_MSEC = 3000;			// what was warmed longer ago is cold again
 const float	FIRE_REACH = 30.0f;			// sideways; upwards it's twice as far
 const float	FLAME_SPACE = 26.0f;		// between two flames on something long
 const int	FADE_MSEC = 1500;
-const int	MAX_BURNT = 256;			// the oldest ones forget that they are black, long out of sight
+const int	MAX_BURNT = 512;			// the oldest ones forget that they are black, long out of sight
 const int	MAX_POOLS = 64;
 const float	MAX_POOL_RADIUS = 26.0f;
 const float	BARREL_OIL = 2600.0f;		// what one hole lets out
 const float	OIL_SPEED = 420.0f;			// square units per second
 const float	MOVED = 16.0f;
+const float	COLLAPSE_FORCE = 25.0f;		// units per second, what is burnt through falls and isn't thrown
 
 typedef struct {
 	float	seconds;	// in the middle of a fire until it burns too, 0 = doesn't burn
@@ -382,13 +384,21 @@ bool idFireSpread::Ignite( idEntity *ent, idEntity *attacker ) {
 /*
 ====================
 idFireSpread::PassOn
+
+	Only a few pieces of one thing should go on burning, or they use up all the fires there may be.
 ====================
 */
-void idFireSpread::PassOn( idEntity *from, idEntity *to ) {
+void idFireSpread::PassOn( idEntity *from, idEntity *to, bool burn ) {
 	if ( from == NULL || to == NULL || !Enabled() || IsBurnt( to ) ) {
 		return;
 	}
-	for ( int i = 0; i < fires.Num(); i++ ) {
+	for ( int i = 0; i < burnt.Num(); i++ ) {
+		if ( burnt[i].ent.GetEntity() == from ) {
+			Char( to, burnt[i].charred );
+			break;
+		}
+	}
+	for ( int i = 0; burn && i < fires.Num(); i++ ) {
 		if ( fires[i].pool == 0 && fires[i].ent.GetEntity() == from ) {
 			const int left = fires[i].endTime - gameLocal.time;
 			if ( left > FADE_MSEC ) {
@@ -417,14 +427,17 @@ void idFireSpread::Char( idEntity *ent, float charred ) {
 		}
 		burnt_t &b = burnt.Alloc();
 		b.ent = ent;
+		b.charred = 0.0f;
 	}
-	burnt[i].charred = charred;
+	burnt[i].charred = Max( burnt[i].charred, charred );	// a piece of something black is black from the start
 	burnt[i].modelDef = -1;
 }
 
 /*
 ====================
 idFireSpread::End
+
+	What is burnt through falls apart, if it is something that breaks and may. The rest stays there, black.
 ====================
 */
 void idFireSpread::End( int index ) {
@@ -445,6 +458,10 @@ void idFireSpread::End( int index ) {
 	}
 	FreePicture( fire );
 	fires.RemoveIndex( index );
+	// only now, so that the pieces don't take over a fire that is out
+	if ( ent && !ent->IsHidden() ) {
+		PropBreak_Break( ent, PropBounds( ent ).GetCenter(), idVec3( 0.0f, 0.0f, -1.0f ), COLLAPSE_FORCE );
+	}
 }
 
 /*

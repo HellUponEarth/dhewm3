@@ -26,8 +26,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 	throw burning oil around. Barrels that are shot leak oil. It lies there in
 	black pools until something lights it, and a barrel in the flames goes off.
 
-	It always ends. Everything burns once and then stays there, black. The level
-	itself doesn't burn, only so many things burn at the same time, and a fire
+	It always ends. Everything burns once. Then it falls apart (PropBreak.h) or
+	stays there, black. The level itself doesn't burn, only so many things burn at the same time, and a fire
 	hurts but doesn't stop anybody, so it can't close a way through a level.
 
 	Nobody who is dead or alive catches fire: killed enemies stay as they are and
@@ -52,8 +52,8 @@ public:
 
 	// Sets something on fire at once. False if it can't burn, has burnt already, or enough is burning.
 	bool				Ignite( idEntity *ent, idEntity *attacker );
-	// A piece of something burning goes on burning. Nothing happens if from doesn't burn.
-	void				PassOn( idEntity *from, idEntity *to );
+	// A piece of something is as black as that was, and with burn it goes on burning if that did.
+	void				PassOn( idEntity *from, idEntity *to, bool burn );
 	bool				IsBurning( const idEntity *ent ) const;
 
 	void				Explosion( const idVec3 &origin, const char *damageDefName, const idDict &damageDef, idEntity *inflictor, idEntity *attacker );

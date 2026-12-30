@@ -39,8 +39,8 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Projectile.h"
 #include "WallDamage.h"	// Code Modification - Wall Holes
-#include "FireSpread.h"	// Code Modification - Spreading Fire
 #include "PropBreak.h"	// Code Modification - Breaking Props
+#include "FireSpread.h"	// Code Modification - Spreading Fire
 
 // Code Modification - Projectile Light Shadows: the renderer (r_vkProjectileLightShadows) lets lights
 // marked with this parm cast shadows even when their material says noshadows. Same value as

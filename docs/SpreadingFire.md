@@ -17,7 +17,7 @@ its model and then at its largest surface. To correct a single prop, give it tha
 * A fire warms what is within 30 units, twice as far above it, and not through walls. The heat adds up and is lost again after
   three seconds away from the fire.
 * Barrels leak oil where they are shot. Exploding barrels in a fire go off and throw burning oil around.
-* It always ends. A thing burns once and then stays there, black. At most `g_fireSpreadMax` things burn together.
+* It always ends. A thing burns once. Then wood, cardboard and other things that break fall apart in black pieces (docs/BreakingGlass.md), the rest stays there, black. A burning prop that is shot to pieces leaves a few burning pieces. At most `g_fireSpreadMax` things burn together.
 * The living are hurt (5 every half second), but nobody is stopped by it. Neither the living nor the dead catch fire, and
   bodies give off no embers.
 

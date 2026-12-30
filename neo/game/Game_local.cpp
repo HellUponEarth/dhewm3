@@ -689,6 +689,7 @@ void idGameLocal::SaveGame( idFile *f ) {
 			idSaveBlock block( &savegame, "wallDamage" );
 			wallDamage.Save( &savegame );
 		}
+		propBreaker.Save( &savegame );	// Code Modification - Breaking Props
 		// Code Modification - Spreading Fire
 		{
 			idSaveBlock block( &savegame, "steamLeaks" );
@@ -699,7 +700,6 @@ void idGameLocal::SaveGame( idFile *f ) {
 			fireSpread.Save( &savegame );
 		}
 		// End of Code Modification - Spreading Fire
-		propBreaker.Save( &savegame );	// Code Modification - Breaking Props
 	}
 	// End of Code Modification - Save Blocks
 
@@ -1582,6 +1582,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 				wallDamage.Restore( &savegame );
 			}
 		}
+		propBreaker.Restore( &savegame );	// Code Modification - Breaking Props
 		// Code Modification - Spreading Fire
 		{
 			idRestoreBlock block( &savegame, "steamLeaks" );
@@ -1596,7 +1597,6 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 			}
 		}
 		// End of Code Modification - Spreading Fire
-		propBreaker.Restore( &savegame );	// Code Modification - Breaking Props
 	} else if ( savegame.GetInternalSavegameVersion() >= 6 ) {
 		wallDamage.Restore( &savegame );
 	}
