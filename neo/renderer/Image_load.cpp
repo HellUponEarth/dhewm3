@@ -2413,7 +2413,11 @@ void idImage::UploadScratch( const byte *data, int cols, int rows ) {
 		Bind();
 
 		// if the scratchImage isn't in the format we want, specify it as a new texture
-		if ( cols != uploadWidth || rows != uploadHeight ) {
+		// Code Modification - Modern Multiplayer: an image file of the same size is compressed, and the Vulkan renderer
+		// writes no parts of compressed textures. The network graph showed its placeholder, a red cross, all the time
+		if ( cols != uploadWidth || rows != uploadHeight || internalFormat != GL_RGB8 ) {
+			internalFormat = GL_RGB8;
+			// End of Code Modification - Modern Multiplayer
 			uploadWidth = cols;
 			uploadHeight = rows;
 			qglTexImage2D( GL_TEXTURE_2D, 0, GL_RGB8, cols, rows, 0, GL_RGBA, GL_UNSIGNED_BYTE, data );

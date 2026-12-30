@@ -30,6 +30,8 @@ traffic for the host).
 - `si_rewind 250` (server): a shot is checked against the place where the shooter saw the other player, at most this many ms ago.
   0 = the original rule, and players are guessed again, because one had to aim ahead otherwise. The price: one can be hit just
   after stepping behind a corner. The "Original Doom 3" setting switches this off.
+- The small graph at the lower left is Doom 3's own: yellow means the connection runs behind the server. `net_clientLagOMeter 0`
+  hides it.
 - `net_showSmoothing 1` prints what happens to the console.
 
 Multiplayer stays at 60 game steps a second. A step now is exactly 16 ms long as the network code counts it. Before, the server's
