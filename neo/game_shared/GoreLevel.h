@@ -40,6 +40,7 @@ typedef struct {
 	int				gutStrands;		// at once, out of a belly that is open
 	float			organs;			// chance that organs come out of a hole
 	int				organsAtOnce;
+	float			dent;			// how deep a shot or an explosion presses in a metal wall
 } goreLevel_t;
 
 // the row of g_gore. With 0 there is no gore at all, see idTearManager::CanTear

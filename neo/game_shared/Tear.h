@@ -122,6 +122,7 @@ public:
 	static int			KindOf( const idDict &damageDef, int other = WOUND_BULLET );
 	// only a rocket and the super shotgun are strong enough to leave nothing but pieces of a body
 	static bool			BlowsApart( const idDict *damageDef );
+	static bool			IsShotgun( const idDict &damageDef );
 	// where a shot into the skin at start leaves the body again, world space. The hole
 	// ( ProcessBullets, GoThrough ) and the blood both ask here, so they are in the same place.
 	// Only bullets and pellets do, the others stop in the body: ask GoesThrough first.

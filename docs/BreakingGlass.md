@@ -43,16 +43,16 @@ makes about 5,500 bits: while they fly, for about a second, they cost 1 to 2 ms 
 for sending them to the graphics card (measured on the cloud machine). Lying still they cost no processor time, only
 about 10,000 small see-through triangles where they can be seen. An entity keeps at most 12,000 bits.
 
-## Dents and holes in walls
+## Dents and holes in walls and everything else
 
 Shots break the walls of a level the way their material would. `g_wallHoles 0` switches it off, and so does the
 "Original Doom 3" mode. Multiplayer and cutscenes never have it.
 
-| `g_gore` | Metal walls | Rock, brick, concrete |
+| `g_gore` | Metal | Rock, brick, concrete |
 | --- | --- | --- |
 | 5 (16X) | Every gun and explosion bends them, then tears them open | Every gun and explosion breaks pieces out |
 | 4 (8X) | They bend | Shotguns and explosions break pieces out |
-| 1 to 3 | They bend, less at lower levels | The usual marks |
+| 1 to 3 | They bend, less at lower levels | Small chips |
 | 0 | The usual marks | The usual marks |
 
 Hardly any material of the game says what it is made of, so a wall is metal unless its type or its name says otherwise:
@@ -62,7 +62,12 @@ Where a room lies within 64 units behind the wall a hole goes right through. If 
 sheet of a metal wall tears. Floors only get shallow ones. Shots, sight and light pass through a hole; players and
 monsters don't, because the collision model of the level stays whole. Nobody can leave a level early or dig through it
 either: a dent is never deeper than `MAX_BEND`, or half of a wall that has nothing behind it, however often it is hit.
-All of it is saved. Movers, doors and other entities made of brushes don't get any.
+All of it is saved.
+
+Pipes, curved walls and rough cave rock are not flat, so they are pressed in like clay (`HitSoft()`): dents in metal, chips in
+rock. The same goes for doors, lifts, crates, barrels and other props. An entity that is hit gets its own copy of its model,
+the others of its kind stay whole, and the dents move with it. It never gets a hole that one can see through, only torn
+craters. Left out are models with joints (monsters, animated machines), glass, liquids and screens.
 
 - `neo/game_shared/WallDamage` has the rules: which shot does how much (`BulletBend()`, `BulletRadius()`, `BlastForce()`),
   whether there is enough wall around it, and what passes through. The limits are at the top: 1,000 hits in a level, 120 holes
@@ -72,6 +77,7 @@ All of it is saved. Movers, doors and other entities made of brushes don't get a
   and moves the corners of what bends.
 
 A hit costs about 3 ms of processor time once, on the cloud machine, and at most one is worked on per frame if they take
-longer than `r_holeMsec`. Where dozens of shots hit the same place it can take 15 ms. The plates take about 0.3 s of
+longer than `r_holeMsec`. Where dozens of shots hit the same place it can take 15 to 25 ms, and a spot that has more than
+`MAX_BEND_TRIS` triangles by then takes no more dents. The plates take about 0.3 s of
 processor time, spread over the job threads, once per start of the game. `r_showHoles 1` prints the times. Without hits there
 is no cost.

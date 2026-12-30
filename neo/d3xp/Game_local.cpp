@@ -1697,6 +1697,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// End of Code Modification - Wall Holes
 
 	savegame.RestoreObjects();
+	wallDamage.RestoreEntities();	// Code Modification - Wall Holes
 
 	mpGame.Reset();
 

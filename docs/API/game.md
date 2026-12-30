@@ -1349,7 +1349,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static int CalcMSec( long long framenum )` dezo2/DG: returns number of milliseconds for this frame, either 1000/gameHz or 1000/gameHz + 1, (16 or 17) so the frametimes of gameHz frames add up to 1000ms. This prevents animations or videos from running slightly to slow or running out of sync with audio in cutscenes (those only worked right at 62.5fps with exactly 16ms frames, but now even without vsync we're enforcing 16.666ms frames for ...
 - function `void TestGameAPI( void )`
 - function `void gameError( const char *fmt )`
-- variable `const screenColorService_t *screenColors` NULL with an engine that doesn't have it
 - variable `static bool (*)() isDemoFnPtr` DG: hack to support the Demo version of Doom3 NOTE: I couldn't just make this a global bool variable that's initialized in idGameLocal::Init(), because we decide whether it's the demo after loading and initializing the game DLL (when loading the main menu)
 - variable `static bool (*)(idInterpreter *, idProgram *, int) updateDebuggerFnPtr`
 - variable `static gameExport_t gameExport`
@@ -1663,7 +1662,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `usercmd_t[32] idGameLocal::usercmds` client input commands
 - constant `static const float idGameLocal::msecPrecise` DG: unlike msec, msecPrecise remains constant (in the base game, in d3xp it might be scaled for slowmo) so it can be used when the correct time for multiple frames must be calculated, or when setting an int-timer for next frame (where it rounds down which is safe for that case) 16.66666
 - constant `static const int idGameLocal::INITIAL_SPAWN_COUNT`
-- constant `static const int idGameLocal::INTERNAL_SAVEGAME_VERSION` DG: added this for >= 1305 savegames. 2 = broken glass, bent doors. 3 = glass as shards. 4 = tetrahedra flesh. 5 = glass bits
+- constant `static const int idGameLocal::INTERNAL_SAVEGAME_VERSION` DG: added this for >= 1305 savegames. 2 = broken glass, bent doors. 3 = glass as shards. 4 = tetrahedra flesh. 5 = glass bits. 6 = holes in walls. 7 = dents in entities
 - struct `struct snapshot_s`
 - member `entityState_t *snapshot_s::firstEntityState`
 - member `int snapshot_s::sequence`
@@ -1963,6 +1962,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game/Light.cpp
 
+- variable `const screenColorService_t *screenColors` NULL with an engine that doesn't have it
 - constant `const idEventDef EV_Light_FadeIn`
 - constant `const idEventDef EV_Light_FadeOut`
 - constant `const idEventDef EV_Light_Off`
@@ -4104,6 +4104,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idPVS::FrontPortalPVS( void ) const`
 - method `void idPVS::GetConnectedAreas( int srcArea, bool *connectedAreas ) const` assumes the 'areas' array is initialized to false
 - method `void idPVS::Init( void )` setup for the current map
+- method `void idPVS::JoinAreas( int area1, int area2 )` somebody can look from one area into the other one from now on
 - method `void idPVS::PassagePVS( void ) const`
 - method `void idPVS::Shutdown( void )`
 - struct `struct pvsArea_s`
@@ -4138,6 +4139,7 @@ Made by tools/api/api.py, see [README](README.md).
 - class `class idPVS`
 - member `bool *idPVS::connectedAreas`
 - member `byte *idPVS::areaPVS`
+- member `idList<int> idPVS::joined` pairs of areas
 - member `int *idPVS::areaQueue`
 - member `int idPVS::areaVisBytes`
 - member `int idPVS::areaVisInts`

@@ -4301,7 +4301,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool IsNumberedPak( const char *name, const char *prefix, int numDigits )` name = prefix, then exactly numDigits digits, then ".pk4"
 - function `void Com_ApplyOriginalDoom3( void )` Overrides the cvars. Must run after the config files were executed and before the command line is re-applied, so "+set" still wins. Does nothing when the mode is off.
 - function `void Com_EndOriginalDoom3( void )` Leaves the mode and gives all cvars their real values back (a mod was picked in the main menu).
-- variable `static const originalValue_t[59] originalValues` Names that don't exist in a build are harmless: they become plain unsaved variables. Gameplay and gore only. The user wants graphics (ray tracing, lighting, 3D surfaces, visual animation) and engine optimizations left exactly as the player has them set, so no r_* or image_* rows here. Comfort options (subtitles, rumble, head bob, HUD layout, skipping the intro) are the player's too.
+- variable `static const originalValue_t[60] originalValues` Names that don't exist in a build are harmless: they become plain unsaved variables. Gameplay and gore only. The user wants graphics (ray tracing, lighting, 3D surfaces, visual animation) and engine optimizations left exactly as the player has them set, so no r_* or image_* rows here. Comfort options (subtitles, rumble, head bob, HUD layout, skipping the intro) are the player's too.
 - cvar `com_originalDoom3 "0"` play Doom 3 as shipped: only the game's own files, without our gameplay and gore changes. Graphics stay as set. Command line or launcher only; your own settings are kept
 - struct `struct originalValue_t`
 - member `const char *originalValue_t::name`
