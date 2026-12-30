@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelDecal: bullet holes, scorch marks and blood on walls and other things that don't move. A decal is a copy of
+	the triangles under it, clipped to the picture. Monsters get idRenderModelOverlay instead.
+
+	Making one:				CreateProjectionInfo, then CreateDecal goes through the model's triangles
+	Look and fading:		decalInfo in the material; UpdateFade, RemoveFadedDecals
+	Drawing:				AddDecalDrawSurfs. With r_keepDecals 1 decals that don't change stay in the vertex cache
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
@@ -351,6 +364,11 @@ void R_FreeDecalClusters( srfTriangles_t *tri ) {
 	}
 }
 
+/*
+====================
+R_DecalClusters
+====================
+*/
 static const decalClusters_t *R_DecalClusters( srfTriangles_t *tri ) {
 	if ( tri->numIndexes < DECAL_CLUSTER_MIN_INDEXES ) {
 		return NULL;
@@ -552,7 +570,13 @@ void idRenderModelDecal::AddDepthFadedWinding( const idWinding &w, const decalPr
 	AddWinding( front, localInfo, base, writer );
 }
 
-// a fade plane goes through the triangle, as idFixedWinding::Split() sees it
+/*
+====================
+R_DecalFadeSplits
+
+	a fade plane goes through the triangle, as idFixedWinding::Split() sees it
+====================
+*/
 static bool R_DecalFadeSplits( const idWinding &w, const idPlane &plane ) {
 	bool front = false, back = false;
 	for ( int i = 0; i < 3; i++ ) {
@@ -978,8 +1002,15 @@ void idRenderModelDecal::UpdateFade( int time ) {
 }
 // End of Code Modification - Decal Batching
 
-// Code Modification - Decal Order: tells the back end that the drawSurf just added holds decals made during
-// play (blood, bullet holes), which belong on top of the level's own decals
+// Code Modification - Decal Order
+/*
+====================
+R_MarkProjectedDecal
+
+	Tells the back end that the drawSurf just added holds decals made during
+	play (blood, bullet holes), which belong on top of the level's own decals
+====================
+*/
 static void R_MarkProjectedDecal( const srfTriangles_t *tri ) {
 	if ( tr.viewDef->numDrawSurfs > 0 && tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1]->geo == tri ) {
 		tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1]->dsFlags |= DSF_PROJECTED_DECAL;

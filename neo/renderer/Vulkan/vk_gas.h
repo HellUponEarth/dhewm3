@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Volumetric Gas /////////////////////////////////////////////////////////////////
 //
 // What the two halves of the volumetric gas share: vk_gas_effects.cpp (main thread) turns the game's smoke and
 // fire effects into puffs of gas and collects what the gas collides with; vk_gas.cpp (back end, maybe on
@@ -36,6 +35,11 @@ const float	VK_GAS_BODY_REACH = 3.0f;	// how far a moving body stirs the gas, in
 const int	VK_GAS_QUALITIES = 7;		// 0 = best
 const int	VK_GAS_FILL_PER_FRAME = 256;	// blocks that effects coming into view may take in one frame
 
+/*
+====================
+VK_Gas_CellSize
+====================
+*/
 inline float VK_Gas_CellSize( int level ) {
 	return level == 0 ? 4.0f : 2.0f;
 }
@@ -54,18 +58,27 @@ typedef struct {
 	float		velocity[4];
 } vkGasBody_t;
 
-// triangles that hold gas, in their model's space, sorted into 32 unit cells. Never changes once built.
-class vkGasMesh {
-public:
-	static const int				CELL = 32;
-	std::vector<idVec3>				verts;		// three per triangle, clockwise seen from the front
-	std::vector<uint32_t>			lists;		// triangle numbers, grouped by cell
-	std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> cells;	// first, count in lists
-	idBounds						bounds;
+/*
+===============================================================================
 
-	void							Finish( void );	// after verts are filled in
-	bool	Blocks( const idVec3 &from, const idVec3 &to ) const;	// a triangle lies between the two
-	static uint64_t					Key( int x, int y, int z ) {
+	idVkGasMesh
+
+	Triangles that hold gas, in their model's space, sorted into 32 unit cells. Never changes once built.
+
+===============================================================================
+*/
+
+class idVkGasMesh {
+public:
+	static const int											CELL = 32;
+	std::vector<idVec3>											verts;			// three per triangle, clockwise seen from the front
+	std::vector<uint32_t>										lists;			// triangle numbers, grouped by cell
+	std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>>	cells;			// first, count in lists
+	idBounds													bounds;
+
+	void														Finish( void );	// after verts are filled in
+	bool														Blocks( const idVec3 &from, const idVec3 &to ) const;	// a triangle lies between the two
+	static uint64_t												Key( int x, int y, int z ) {
 		return ( (uint64_t)( x & 0x1fffff ) << 42 ) | ( (uint64_t)( y & 0x1fffff ) << 21 ) | (uint64_t)( z & 0x1fffff );
 	}
 };
@@ -73,7 +86,7 @@ public:
 // a door, lift or static model
 typedef struct {
 	int									id;		// render entity
-	std::shared_ptr<const vkGasMesh>	mesh;
+	std::shared_ptr<const idVkGasMesh>	mesh;
 	idVec3								origin;
 	idMat3								axis;
 	idBounds							bounds;	// world
@@ -103,7 +116,7 @@ typedef struct {
 	idPlane								frustum[5];		// of the view, positive sides face outward
 	std::vector<uint8_t>				seenAreas;		// per area of the level: the view reaches into it
 	float								playerSpeed;	// of the body that pushes for the player, -1 = there is none
-	std::shared_ptr<const vkGasMesh>	world;
+	std::shared_ptr<const idVkGasMesh>	world;
 	std::vector<vkGasPuff_t>			puffs;
 	std::vector<uint8_t>				puffLevels;
 	std::vector<vkGasMover_t>			movers;
@@ -126,4 +139,3 @@ extern idCVar r_vkFireEmbers;
 extern idCVar r_vkGasSprites;
 
 #endif // !__VK_GAS_H__
-// End of Code Modification - Volumetric Gas //////////////////////////////////////////////////////////

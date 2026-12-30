@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Loads a level's .proc file: InitFromMap calls a Parse function for each block. tools/compilers/dmap/output.cpp writes it.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/ModelManager.h"
@@ -304,7 +312,6 @@ idRenderModel *idRenderWorldLocal::ParseShadowModel( idLexer *src ) {
 	src->ExpectTokenString( "}" );
 
 	// we do NOT do a model->FinishSurfaceces, because we don't need sil edges, planes, tangents, etc.
-//	model->FinishSurfaces();
 
 	return model;
 }
@@ -837,8 +844,15 @@ void idRenderWorldLocal::AddWorldModelEntities() {
 	// End of Code Modification - Wall Panels
 }
 
-// Code Modification - Turning Fans: the game doesn't know the panels, so nobody else moves them. The time is that of the view, so
-// they stand still in a paused game and are where they were after a loaded one.
+// Code Modification - Turning Fans
+/*
+====================
+idRenderWorldLocal::TurnWallPanels
+
+	The game doesn't know the panels, so nobody else moves them. The time is that of the view, so
+	they stand still in a paused game and are where they were after a loaded one.
+====================
+*/
 void idRenderWorldLocal::TurnWallPanels( int time ) {
 	for ( int i = 0 ; i < turningPanels.Num() ; i++ ) {
 		const wallPanel_t &panel = wallPanels[turningPanels[i].panel];

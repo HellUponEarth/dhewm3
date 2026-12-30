@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Code Modification - Vulkan Renderer Stage 6: per draw constants of the forward interaction pass (std140).
+// per draw constants of the forward interaction pass (std140).
 // Mirrors vkForwardUniforms_t in vk_forward.cpp. Everything is in the surface's object space, like the
 // old renderer's interaction programs, except what the shadow rays need (world space).
 #extension GL_GOOGLE_include_directive : require
@@ -27,15 +27,9 @@ layout( set = 0, binding = 256, std140 ) uniform ForwardBlock {
 const uint FORWARD_AMBIENT		= 1u;	// ambient light: no normal, no specular
 const uint FORWARD_SHADOWS		= 2u;	// trace a shadow ray
 const uint FORWARD_SPECULAR		= 4u;	// r_skipSpecular 0 and the light allows specular
-const uint FORWARD_LINEAR			= 16u;	// Code Modification - Linear Light
-const uint FORWARD_WORLD_SHADOWS	= 8u;	// Code Modification - Quake 4 Vulkan: only world geometry casts shadows
-
-// Doom 3 normal maps keep x in alpha (RXGB)
-vec3 DecodeNormalMapTexel( vec4 texel ) {
-	return vec3( texel.a, texel.g, texel.b ) * 2.0 - 1.0;
-}
+const uint FORWARD_LINEAR			= 16u;
+const uint FORWARD_WORLD_SHADOWS	= 8u;	// only world geometry casts shadows
 
 const uint VERTEX_COLOR_IGNORE	= 0u;
 const uint VERTEX_COLOR_MODULATE	= 1u;
 const uint VERTEX_COLOR_INVERSE	= 2u;
-// End of Code Modification - Vulkan Renderer Stage 6

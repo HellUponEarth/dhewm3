@@ -12,7 +12,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 
 
-// Code Modification - Texture Relief /////////////////////////////////////////////////////////////////
 /*
 ================================================================================================
 
@@ -66,27 +65,26 @@ typedef struct {
 } reliefField_t;
 
 typedef struct {
-	float		scale;				// world units per unit of height (height map: from 0 to 1; normal map: 1 = as deep
+	float			scale;			// world units per unit of height (height map: from 0 to 1; normal map: 1 = as deep
 									// as the normals say)
-	float		bias;				// outward only: height that stays on the surface
-	bool		outward;			// false: the highest point stays on the surface, everything else goes into it
-	float		maxDepth;			// world units
-	float		camera[3];			// in the surface's space
-	float		reuseRadius;		// the mesh must stay good enough while the camera is this close to there
-	float		errorPerUnit;		// allowed error in world units at distance 1
-	float		minError;			// never finer than this, world units
-	float		fade;				// world units over which the relief fades in next to edges that can't move
-	uint32_t	maxTriangles;		// gives up above it
+	float			bias;			// outward only: height that stays on the surface
+	bool			outward;		// false: the highest point stays on the surface, everything else goes into it
+	float			maxDepth;		// world units
+	float			camera[3];		// in the surface's space
+	float			reuseRadius;	// the mesh must stay good enough while the camera is this close to there
+	float			errorPerUnit;	// allowed error in world units at distance 1
+	float			minError;		// never finer than this, world units
+	float			fade;			// world units over which the relief fades in next to edges that can't move
+	uint32_t		maxTriangles;	// gives up above it
 	// props: many instances share one mesh, their textures are atlases, and parts can be thin
-	bool		prop;
-	float		uniformDistance;	// props: the whole mesh is made for this distance, camera and reuseRadius don't matter
+	bool			prop;
+	float			uniformDistance;	// props: the whole mesh is made for this distance, camera and reuseRadius don't matter
 	const float *	solid;			// props: triangles of the whole model (9 floats each), to find how thick its parts are
-	int			numSolidTris;
-	// Code Modification - Relief Contact Fix: the opaque world triangles around the surface (9 floats each, in its space). Without
+	int				numSolidTris;
+	// the opaque world triangles around the surface (9 floats each, in its space). Without
 	// them a poster 0.25 units in front of a wall sank through the wall, and the wall sank away under picture frames.
 	const float *	others;
-	int			numOthers;
-	// End of Code Modification - Relief Contact Fix
+	int				numOthers;
 } reliefParms_t;
 
 typedef struct {
@@ -116,4 +114,3 @@ reliefResult_t	Relief_BuildMesh( const reliefField_t &field, const reliefVert_t 
 					const reliefParms_t &parms, reliefMesh_t &out );
 
 #endif /* !__RELIEFMESH_H__ */
-// End of Code Modification - Texture Relief //////////////////////////////////////////////////////////

@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Original Doom 3: Whole file is new.
 #ifndef __ORIGINALDOOM3_H__
 #define __ORIGINALDOOM3_H__
 

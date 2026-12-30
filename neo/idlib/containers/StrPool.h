@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Keeps each string once and counts who uses it.
+
+===============================================================================
+*/
+
 #ifndef __STRPOOL_H__
 #define __STRPOOL_H__
 

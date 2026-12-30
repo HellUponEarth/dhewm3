@@ -51,10 +51,6 @@ include(TestBigEndian)
 option(CORE			"Build the core" ON)
 option(BASE			"Build the base game code" ON)
 option(D3XP			"Build the d3xp game code" ON)
-# Code Modification - Vulkan Renderer Stage 12: the old MFC editors (TOOLS) drew with OpenGL and were removed
-# with the OpenGL renderer; the in-engine Studio editor replaces them.
-set(TOOLS OFF)
-# End of Code Modification - Vulkan Renderer Stage 12
 option(DEDICATED	"Build the dedicated server" OFF)
 option(ONATIVE		"Optimize for the host CPU" OFF)
 option(SDL2			"Use SDL2 instead of SDL1.2" ON)
@@ -675,7 +671,7 @@ set(src_renderer
 	renderer/ModelCarve.cpp	# Code Modification - Carving
 	renderer/CarveMesh.cpp	# Code Modification - Carving
 	renderer/CarveRim.cpp	# Code Modification - Weapon Wounds
-	renderer/CarveTetra.cpp	# Code Modification - Tetra Flesh
+	renderer/CarveTetra.cpp
 	renderer/Model_prt.cpp
 	renderer/EffectSystem.cpp # Code Modification - Quake 4 Effects
 	renderer/Model_sprite.cpp
@@ -699,7 +695,6 @@ set(src_renderer
 	renderer/tr_light.cpp
 	renderer/tr_lightrun.cpp
 	renderer/tr_main.cpp
-	renderer/tr_orderIndexes.cpp
 	renderer/tr_polytope.cpp
 	renderer/tr_rendertools.cpp
 	renderer/tr_shadowbounds.cpp
@@ -732,6 +727,7 @@ add_globbed_headers(src_renderer "renderer")
 # Code Modification - Vulkan Renderer: compiled into the engine executable only (not the dedicated server)
 set(src_vulkan
 	renderer/Vulkan/vk_backend.cpp
+	renderer/Vulkan/vk_common.cpp
 	renderer/Vulkan/vk_graph.cpp
 	renderer/Vulkan/vk_scene.cpp
 	renderer/Vulkan/vk_visbuffer.cpp
@@ -891,8 +887,6 @@ add_globbed_headers(src_cm "cm")
 set(src_dmap
 	tools/compilers/dmap/dmap.cpp
 	tools/compilers/dmap/facebsp.cpp
-	tools/compilers/dmap/gldraw.cpp
-	tools/compilers/dmap/glfile.cpp
 	tools/compilers/dmap/leakfile.cpp
 	tools/compilers/dmap/map.cpp
 	tools/compilers/dmap/optimize.cpp
@@ -1089,29 +1083,54 @@ set(src_imgui sys/sys_imgui.h)
 endif()
 
 
-# Code Modification - Breaking Glass and Bending Metal: compiled into both game libraries, each with its own headers
+# game code that is ours and the same for Doom 3 and Resurrection of Evil: compiled into both libraries, each time
+# against that library's own Entity.h, Player.h and so on
 set(src_game_shared
 	game_shared/BendDoor.cpp
 	game_shared/BendLattice.cpp
+	game_shared/Bleeding.cpp
+	game_shared/BloodFluid.cpp
+	game_shared/BloodTracks.cpp
+	game_shared/Cloth.cpp
+	game_shared/DeathThroes.cpp
+	game_shared/ecs/AISystems.cpp
+	game_shared/ecs/Ecs.cpp
+	game_shared/Flesh.cpp
 	game_shared/GlassBits.cpp
 	game_shared/GlassPane.cpp
 	game_shared/MapGlass.cpp
 	game_shared/GlassSheet.cpp
-	game_shared/GoreLevel.cpp	# Code Modification - Gore Level
-	game_shared/SoftTets.cpp	# Code Modification - Tetra Flesh
-	game_shared/TetFlesh.cpp	# Code Modification - Tetra Flesh
+	game_shared/Gore.cpp
+	game_shared/GoreLevel.cpp
+	game_shared/GoreSounds.cpp
+	game_shared/Guts.cpp
+	game_shared/Horror.cpp
+	game_shared/Organs.cpp
+	game_shared/physics/JoltRagdoll.cpp
+	game_shared/physics/JoltWorld.cpp
+	game_shared/ProcAnim.cpp
+	game_shared/RemasterExplore.cpp
+	game_shared/RemasterHud.cpp
+	game_shared/Scares.cpp
+	game_shared/Sinew.cpp
+	game_shared/Slash.cpp
+	game_shared/SoftTets.cpp
+	game_shared/Tear.cpp
+	game_shared/TetFlesh.cpp
 	game_shared/WallDamage.cpp
+	game_shared/Watchers.cpp
+	game_shared/WoundReact.cpp
+	game_shared/Wounds.cpp
 )
 
 add_globbed_headers(src_game_shared "game_shared")
-# End of Code Modification - Breaking Glass and Bending Metal
 
 set(src_game
+	${src_game_shared}
 	game/AF.cpp
 	game/AFEntity.cpp
 	game/Actor.cpp
 	game/Camera.cpp
-	game/Cloth.cpp
 	game/Entity.cpp
 	game/BrittleFracture.cpp
 	game/Fx.cpp
@@ -1129,28 +1148,6 @@ set(src_game
 	game/PlayerIcon.cpp
 	game/PlayerView.cpp
 	game/Projectile.cpp
-	game/ProcAnim.cpp
-	game/WoundReact.cpp	# Code Modification - Wound Reactions
-	game/DeathThroes.cpp	# Code Modification - Slow Deaths
-	game/Horror.cpp
-	game/Scares.cpp
-	game/ecs/AISystems.cpp	# Code Modification - Entity Component System
-	game/ecs/Ecs.cpp
-	game/Gore.cpp	# Code Modification - Gore
-	game/BloodFluid.cpp	# Code Modification - Blood Fluid
-	game/BloodTracks.cpp	# Code Modification - Blood Tracks
-	game/Tear.cpp	# Code Modification - Flesh Tearing
-	game/Slash.cpp	# Code Modification - Deep Cuts
-	game/Flesh.cpp	# Code Modification - Flesh Tearing
-	game/Sinew.cpp	# Code Modification - Ripped Cuts
-	game/Wounds.cpp	# Code Modification - Weapon Wounds
-	game/Watchers.cpp	# Code Modification - Weapon Wounds
-	game/Guts.cpp	# Code Modification - Guts
-	game/Organs.cpp	# Code Modification - Organs
-	game/Bleeding.cpp	# Code Modification - Bleed Damage
-	game/GoreSounds.cpp	# Code Modification - Gore Sounds
-	game/RemasterHud.cpp	# Code Modification - Remaster HUD
-	game/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	game/Pvs.cpp
 	game/SecurityCamera.cpp
 	game/SmokeParticles.cpp
@@ -1167,7 +1164,6 @@ set(src_game
 	game/ai/AI_events.cpp
 	game/ai/AI_pathing.cpp
 	game/ai/AI_Vagary.cpp
-	game/gamesys/DebugGraph.cpp
 	game/gamesys/Class.cpp
 	game/gamesys/Event.cpp
 	game/gamesys/SaveGame.cpp
@@ -1196,22 +1192,19 @@ set(src_game
 	game/physics/Physics_Parametric.cpp
 	game/physics/Physics_Player.cpp
 	game/physics/Physics_RigidBody.cpp
-	game/physics/JoltWorld.cpp # Code Modification - Jolt Physics
-	game/physics/JoltRagdoll.cpp # Code Modification - Jolt Ragdolls
 	game/physics/Physics_Static.cpp
 	game/physics/Physics_StaticMulti.cpp
 	game/physics/Push.cpp
 )
 
 add_globbed_headers(src_game "game")
-list(APPEND src_game ${src_game_shared})	# Code Modification - Breaking Glass and Bending Metal
 
 set(src_d3xp
+	${src_game_shared}
 	d3xp/AF.cpp
 	d3xp/AFEntity.cpp
 	d3xp/Actor.cpp
 	d3xp/Camera.cpp
-	d3xp/Cloth.cpp
 	d3xp/Entity.cpp
 	d3xp/BrittleFracture.cpp
 	d3xp/Fx.cpp
@@ -1229,28 +1222,6 @@ set(src_d3xp
 	d3xp/PlayerIcon.cpp
 	d3xp/PlayerView.cpp
 	d3xp/Projectile.cpp
-	d3xp/ProcAnim.cpp
-	d3xp/WoundReact.cpp	# Code Modification - Wound Reactions
-	d3xp/DeathThroes.cpp	# Code Modification - Slow Deaths
-	d3xp/Horror.cpp
-	d3xp/Scares.cpp
-	d3xp/ecs/AISystems.cpp	# Code Modification - Entity Component System
-	d3xp/ecs/Ecs.cpp
-	d3xp/Gore.cpp	# Code Modification - Gore
-	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
-	d3xp/BloodTracks.cpp	# Code Modification - Blood Tracks
-	d3xp/Tear.cpp	# Code Modification - Flesh Tearing
-	d3xp/Slash.cpp	# Code Modification - Deep Cuts
-	d3xp/Flesh.cpp	# Code Modification - Flesh Tearing
-	d3xp/Sinew.cpp	# Code Modification - Ripped Cuts
-	d3xp/Wounds.cpp	# Code Modification - Weapon Wounds
-	d3xp/Watchers.cpp	# Code Modification - Weapon Wounds
-	d3xp/Guts.cpp	# Code Modification - Guts
-	d3xp/Organs.cpp	# Code Modification - Organs
-	d3xp/Bleeding.cpp	# Code Modification - Bleed Damage
-	d3xp/GoreSounds.cpp	# Code Modification - Gore Sounds
-	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD
-	d3xp/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	d3xp/Pvs.cpp
 	d3xp/SecurityCamera.cpp
 	d3xp/SmokeParticles.cpp
@@ -1267,7 +1238,6 @@ set(src_d3xp
 	d3xp/ai/AI_events.cpp
 	d3xp/ai/AI_pathing.cpp
 	d3xp/ai/AI_Vagary.cpp
-	d3xp/gamesys/DebugGraph.cpp
 	d3xp/gamesys/Class.cpp
 	d3xp/gamesys/Event.cpp
 	d3xp/gamesys/SaveGame.cpp
@@ -1296,8 +1266,6 @@ set(src_d3xp
 	d3xp/physics/Physics_Parametric.cpp
 	d3xp/physics/Physics_Player.cpp
 	d3xp/physics/Physics_RigidBody.cpp
-	d3xp/physics/JoltWorld.cpp # Code Modification - Jolt Physics
-	d3xp/physics/JoltRagdoll.cpp # Code Modification - Jolt Ragdolls
 	d3xp/physics/Physics_Static.cpp
 	d3xp/physics/Physics_StaticMulti.cpp
 	d3xp/physics/Push.cpp
@@ -1306,15 +1274,12 @@ set(src_d3xp
 )
 
 add_globbed_headers(src_d3xp "d3xp")
-list(APPEND src_d3xp ${src_game_shared})	# Code Modification - Breaking Glass and Bending Metal
 
 set(src_debuggerServer
 	tools/debugger/DebuggerBreakpoint.h
 	tools/debugger/DebuggerBreakpoint.cpp
 	tools/debugger/DebuggerServer.h
 	tools/debugger/DebuggerServer.cpp
-	tools/debugger/DebuggerScript.h
-	tools/debugger/DebuggerScript.cpp
 	tools/debugger/DebuggerMessages.h
 	tools/debugger/debugger.cpp
 )
@@ -1329,21 +1294,14 @@ set(src_core
 	${src_renderbump}
 	${src_snd}
 	${src_ui}
-	${src_tools}
 )
 
 set(src_stub_openal		sys/stub/openal_stub.cpp)
 set(src_stub_gl			sys/stub/stub_gl.cpp sys/stub/stub_render.cpp)
 
 
-set(src_tools
-	tools/guied/GEWindowWrapper_stub.cpp
-)
-
-# TODO: add_globbed_headers(src_tools "tools/guied")
-
-# Code Modification - Vulkan Renderer Stage 12: the MFC editors were removed, the engine only has the stubs
-set(src_editor_tools "tools/edit_stub.cpp" "tools/edit_public.h" "tools/debugger/debugger_common.h")
+# Code Modification - Vulkan Renderer Stage 12: the MFC editors were removed, the server side of the script debugger stays
+set(src_editor_tools "tools/edit_public.h" "tools/debugger/debugger_common.h")
 list(APPEND src_editor_tools
 	${src_debuggerServer}
 )
@@ -1430,13 +1388,7 @@ elseif(WIN32)
 		sys/glimp.cpp
 	)
 
-	if(TOOLS)
-		set(src_sys_core ${src_sys_core} "sys/win32/rc/doom.rc")
-	else()
-		# adding both .rc files breaks the build, but I think it only contains the icon
-		# and doom.rc also contains that (+icons for editor etc, AFAIK), so this is fine
-		set(src_sys_core ${src_sys_core} "${CMAKE_SOURCE_DIR}/sys/win32/rc/dhewm3.rc" )
-	endif()
+	set(src_sys_core ${src_sys_core} "${CMAKE_SOURCE_DIR}/sys/win32/rc/dhewm3.rc" )
 
 else()
 	set(src_sys_base
@@ -1611,10 +1563,9 @@ if(CORE)
 	# End of Code Modification - Vulkan Renderer
 
 if(HARDLINK_GAME)
-	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "${TOOLS_DEFINES}")
 	target_include_directories(${DHEWM3BINARY} PRIVATE ${game_includes})
 else()
-	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "__DOOM_DLL__;${TOOLS_DEFINES}")
+	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "__DOOM_DLL__")
 endif()
 	set_target_properties(${DHEWM3BINARY} PROPERTIES LINK_FLAGS "${ldflags}")
 	# Code Modification - Vulkan Renderer: after COMPILE_DEFINITIONS was set above

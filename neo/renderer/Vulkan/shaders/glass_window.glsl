@@ -1,16 +1,26 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Code Modification - Glass Reflections: the body of a window (r_vkGlassDetail): what is behind the pane, bent by the
+// the body of a window (r_vkGlassDetail): what is behind the pane, bent by the
 // glass and blurred where it is frosted, and the dirt on it, lit by the light that reaches the pane from both sides.
 // Everything is laid out in object space units (about 2.5 cm), so it sticks to a moving door.
 // For glass_reflect.frag, after ArrivingLight().
 
 const uint RT_MASK_SOLID = 4u;		// vk_raytrace.cpp: opaque and alpha tested, not the weapon
 
+/*
+====================
+Hash2
+====================
+*/
 float Hash2( ivec2 p, uint seed ) {
 	return float( PcgHash( uint( p.x ) ^ PcgHash( uint( p.y ) ^ seed ) ) ) * ( 1.0 / 4294967296.0 );
 }
 
+/*
+====================
+ValueNoise
+====================
+*/
 float ValueNoise( vec2 p, uint seed ) {
 	ivec2 i = ivec2( floor( p ) );
 	vec2 f = p - vec2( i );
@@ -19,7 +29,13 @@ float ValueNoise( vec2 p, uint seed ) {
 		mix( Hash2( i + ivec2( 0, 1 ), seed ), Hash2( i + ivec2( 1, 1 ), seed ), f.x ), f.y );
 }
 
-// octaves smaller than a pixel turn into their average, or dirt far away would flicker
+/*
+====================
+Fbm
+
+	Octaves smaller than a pixel turn into their average, or dirt far away would flicker
+====================
+*/
 float Fbm( vec2 p, vec2 frequency, int octaves, float pixel, uint seed ) {
 	float sum = 0.0, amplitude = 0.5, total = 0.0;
 	for ( int i = 0; i < octaves; i++ ) {
@@ -32,7 +48,13 @@ float Fbm( vec2 p, vec2 frequency, int octaves, float pixel, uint seed ) {
 	return sum / total;
 }
 
-// distance from a point of the pane to the frame in one direction, maxDistance when there is none
+/*
+====================
+FrameDistance
+
+	Distance from a point of the pane to the frame in one direction, maxDistance when there is none
+====================
+*/
 float FrameDistance( vec3 origin, vec3 dir, float maxDistance ) {
 	rayQueryEXT q;
 	rayQueryInitializeEXT( q, tlas, gl_RayFlagsNoneEXT, RT_MASK_SOLID, origin, 0.0, dir, maxDistance );
@@ -49,12 +71,23 @@ float FrameDistance( vec3 origin, vec3 dir, float maxDistance ) {
 	return ( geometries[geometry].flags & GEOMETRY_DYNAMIC ) != 0u ? maxDistance : rayQueryGetIntersectionTEXT( q, true );
 }
 
+/*
+====================
+SceneNdc
+====================
+*/
 vec2 SceneNdc( vec3 p ) {
 	vec4 clip = lc.viewProj * vec4( p, 1.0 );
 	return clip.xy / max( clip.w, 0.01 );
 }
 
-// the copied picture at a framebuffer position; w is 0 where something stands in front of the pane
+/*
+====================
+BehindAt
+
+	The copied picture at a framebuffer position; w is 0 where something stands in front of the pane
+====================
+*/
 vec4 BehindAt( vec2 pixel, float paneDepth ) {
 	pixel = clamp( pixel, glass.copyRect.xy, glass.copyRect.zw );
 	ivec2 px = clamp( ivec2( pixel - glass.sceneOffset.xy ), ivec2( 0 ), ivec2( lc.renderSize.xy ) - 1 );
@@ -65,7 +98,13 @@ vec4 BehindAt( vec2 pixel, float paneDepth ) {
 	return vec4( textureLod( sampler2D( behindGlass, samplers[TRILINEAR_CLAMP] ), pixel * glass.sceneOffset.zw, 0.0 ).rgb, 1.0 );
 }
 
-// gloss: how much of the mirror image the dirt and the frost leave
+/*
+====================
+WindowBody
+
+	gloss: how much of the mirror image the dirt and the frost leave
+====================
+*/
 vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bool share, out float gloss ) {
 	// axes in the pane, t up where the pane stands
 	vec3 localNormal = normalize( inLocalNormal );
@@ -81,7 +120,7 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bo
 	float width = glass.window.w;
 	float reach = width * 3.0;
 	vec3 inside = inPosition - normalize( inNormal ) * 0.5;
-	// Code Modification - Shared Glass Rays: one direction per pixel of a 2x2 block; a pixel to the side the frame is as
+	// one direction per pixel of a 2x2 block; a pixel to the side the frame is as
 	// far away, give or take the pixel
 	vec4 frameAt = vec4( 0.0 );
 	bool all4 = !share;
@@ -97,7 +136,6 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bo
 			FrameDistance( inside, -axisT, reach ), FrameDistance( inside, axisT, reach ) );
 	}
 	float left = frameAt.x, right = frameAt.y, down = frameAt.z, up = frameAt.w;
-	// End of Code Modification - Shared Glass Rays
 	// small panes keep a clear middle
 	float widthS = min( width, 0.3 * ( left + right ) ), widthT = min( width, 0.3 * ( down + up ) );
 	float ragged = 0.45 + 1.1 * Fbm( p, vec2( 0.16 ), 4, pixel, seed );
@@ -169,7 +207,7 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bo
 
 	// dirt and frost are what the light on the pane shows, from the eye's side and through it
 	if ( dirt + frost > 0.01 ) {
-		vec3 light = ToDisplay( ArrivingLight( inPosition + pane * 0.5, pane, toEye ) + ToLinear( 0.5 ) * ArrivingLight( inPosition - pane * 0.5, -pane, -toEye ) );	// Code Modification - Linear Light
+		vec3 light = ToDisplay( ArrivingLight( inPosition + pane * 0.5, pane, toEye ) + ToLinear( 0.5 ) * ArrivingLight( inPosition - pane * 0.5, -pane, -toEye ) );
 		color += light * ( vec3( 0.105, 0.092, 0.075 ) * dirt + vec3( 0.27, 0.285, 0.29 ) * frost );
 	}
 	gloss = ( 1.0 - 0.85 * dirt ) * ( 1.0 - 0.7 * haze ) * ( 1.0 - 0.8 * frost );
@@ -178,4 +216,3 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bo
 	}
 	return color;
 }
-// End of Code Modification - Glass Reflections

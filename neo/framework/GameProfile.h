@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Game Profiles: Whole file is new.
 #ifndef __GAMEPROFILE_H__
 #define __GAMEPROFILE_H__
 
@@ -64,7 +63,7 @@ typedef struct {
 // The active profile. Before Com_LatchGameProfile() this follows com_gameProfile, afterwards it is fixed.
 gameProfile_t				Com_GameProfile( void );
 const gameProfileInfo_t &	Com_GameProfileInfo( void );
-const gameProfileInfo_t &	Com_GameProfileInfo( gameProfile_t profile );
+const gameProfileInfo_t &	Com_GameProfileInfoFor( gameProfile_t profile );
 
 // Fixes the profile for the rest of the run. Called right before the file system starts.
 void						Com_LatchGameProfile( void );
@@ -87,9 +86,15 @@ inline bool					Com_IsDoom3Profile( void ) { return Com_GameProfile() == GAMEPRO
 inline bool					Com_IsQuake4( void ) { return Com_GameProfile() == GAMEPROFILE_QUAKE4; }
 inline bool					Com_IsPrey( void ) { return Com_GameProfile() == GAMEPROFILE_PREY; }
 
-// renderEntity_t, renderLight_t, renderView_t and soundShaderParms_t end with a "q4" block that a library built for plain
-// dhewm3 doesn't know: its structs stop before it, so reading the whole struct through the game's pointer runs past the end.
-// The engine takes such a struct through this: the same pointer for Quake 4, otherwise a copy with an empty q4 block.
+/*
+====================
+Com_StructFromGame
+
+	renderEntity_t, renderLight_t, renderView_t and soundShaderParms_t end with a "q4" block that a library built for plain
+	dhewm3 doesn't know: its structs stop before it, so reading the whole struct through the game's pointer runs past the end.
+	The engine takes such a struct through this: the same pointer for Quake 4, otherwise a copy with an empty q4 block.
+====================
+*/
 template< class type >
 const type *Com_StructFromGame( const type *fromGame, type &copy ) {
 	if ( Com_IsQuake4() ) {
@@ -121,4 +126,3 @@ void						Com_RegisterEngineExtension( const char *name, int version, void *serv
 void *						Com_GetEngineExtension( const char *name, int version );
 
 #endif /* !__GAMEPROFILE_H__ */
-// End of Code Modification - Game Profiles

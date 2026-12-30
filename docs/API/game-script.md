@@ -1,0 +1,824 @@
+# game-script
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/game/script/Script_Compiler.cpp
+
+- macro `#define FUNCTION_PRIORITY`
+- macro `#define INT_PRIORITY`
+- macro `#define NOT_PRIORITY`
+- macro `#define TILDE_PRIORITY`
+- macro `#define TOP_PRIORITY`
+- method `bool idCompiler::CheckToken( const char *string )` Returns true and gets the next token if the current token equals string Returns false and does nothing otherwise
+- method `bool idCompiler::EmitPush( idVarDef *expression, const idTypeDef *funcArg )` Emits an opcode to push the variable onto the stack.
+- method `bool idCompiler::TypeMatches( etype_t type1, etype_t type2 ) const`
+- method `float idCompiler::Divide( float numerator, float denominator )`
+- method `idCompiler::idCompiler( void )`
+- method `idTypeDef *idCompiler::CheckType( void )` Parses a variable type, including functions types
+- method `idTypeDef *idCompiler::GetTypeForEventArg( char argType )`
+- method `idTypeDef *idCompiler::ParseFunction( idTypeDef *returnType, const char *name )` parse a function type
+- method `idTypeDef *idCompiler::ParseType( void )` Parses a variable type, including functions types
+- method `idVarDef *idCompiler::EmitFunctionParms( int op, idVarDef *func, int startarg, int startsize, idVarDef *object )`
+- method `idVarDef *idCompiler::EmitOpcode( const opcode_t *op, idVarDef *var_a, idVarDef *var_b )` Emits a primitive statement, returning the var it places it's value in
+- method `idVarDef *idCompiler::EmitOpcode( int op, idVarDef *var_a, idVarDef *var_b )` Emits a primitive statement, returning the var it places it's value in
+- method `idVarDef *idCompiler::FindImmediate( const idTypeDef *type, const eval_t *eval, const char *string ) const` tries to find an existing immediate with the same value
+- method `idVarDef *idCompiler::GetExpression( int priority )`
+- method `idVarDef *idCompiler::GetImmediate( idTypeDef *type, const eval_t *eval, const char *string )` returns an existing immediate with the same value, or allocates a new one
+- method `idVarDef *idCompiler::GetTerm( void )`
+- method `idVarDef *idCompiler::JumpConstant( int value )` Creates a def for a jump constant
+- method `idVarDef *idCompiler::JumpDef( int jumpfrom, int jumpto )` Creates a def for a relative jump from one code location to another
+- method `idVarDef *idCompiler::JumpFrom( int jumpfrom )` Creates a def for a relative jump from code location to current code location
+- method `idVarDef *idCompiler::JumpTo( int jumpto )` Creates a def for a relative jump from current code location
+- method `idVarDef *idCompiler::LookupDef( const char *name, const idVarDef *baseobj )`
+- method `idVarDef *idCompiler::OptimizeOpcode( const opcode_t *op, idVarDef *var_a, idVarDef *var_b )` try to optimize when the operator works on constants only
+- method `idVarDef *idCompiler::ParseEventCall( idVarDef *object, idVarDef *func )`
+- method `idVarDef *idCompiler::ParseFunctionCall( idVarDef *func )`
+- method `idVarDef *idCompiler::ParseImmediate( void )` Looks for a preexisting constant
+- method `idVarDef *idCompiler::ParseObjectCall( idVarDef *object, idVarDef *func )`
+- method `idVarDef *idCompiler::ParseSysObjectCall( idVarDef *func )`
+- method `idVarDef *idCompiler::ParseValue( void )` Returns the def for the current token
+- method `idVarDef *idCompiler::SizeConstant( int size )` Creates a def for a size constant
+- method `idVarDef *idCompiler::VirtualFunctionConstant( idVarDef *func )` Creates a def for an index into a virtual function table
+- method `void idCompiler::CompileFile( const char *text, const char *filename, bool console )` compiles the 0 terminated text, adding definitions to the program structure
+- method `void idCompiler::Error( const char *error ) const` Aborts the current file load
+- method `void idCompiler::ExpectToken( const char *string )` Issues an Error if the current token isn't equal to string Gets the next token
+- method `void idCompiler::NextToken( void )` Sets token, immediateType, and possibly immediate
+- method `void idCompiler::ParseDefs( void )` Called at the outer layer and when a local statement is hit
+- method `void idCompiler::ParseDoWhileStatement( void )`
+- method `void idCompiler::ParseEventDef( idTypeDef *type, const char *name )`
+- method `void idCompiler::ParseForStatement( void )` Form of for statement with a counter: a = 0; start: &lt;&lt; patch4 if ( !( a &lt; 10 ) ) { goto end; &lt;&lt; patch1 } else { goto process; &lt;&lt; patch3 } increment: &lt;&lt; patch2 a = a + 1; goto start; &lt;&lt; goto patch4 process: statements; goto increment; &lt;&lt; goto patch2 end: Form of for statement without a counter: a = 0; start: &lt;&lt; patch2 if ( !( a &lt; 10 ) ) { goto end; &lt;&lt; patch1 } process: statements; goto start; ...
+- method `void idCompiler::ParseFunctionDef( idTypeDef *returnType, const char *name )`
+- method `void idCompiler::ParseIfStatement( void )`
+- method `void idCompiler::ParseName( idStr &name )` Checks to see if the current token is a valid name
+- method `void idCompiler::ParseNamespace( idVarDef *newScope )` Parses anything within a namespace definition
+- method `void idCompiler::ParseObjectDef( const char *objname )`
+- method `void idCompiler::ParseReturnStatement( void )`
+- method `void idCompiler::ParseStatement( void )`
+- method `void idCompiler::ParseVariableDef( idTypeDef *type, const char *name )`
+- method `void idCompiler::ParseWhileStatement( void )`
+- method `void idCompiler::PatchLoop( int start, int continuePos )`
+- method `void idCompiler::Warning( const char *message ) const` Prints a warning about the current line
+
+## neo/game/script/Script_Compiler.h
+
+- typedef `typedef struct opcode_s opcode_t`
+- constant `NUM_OPCODES = 123`
+- constant `OP_ADDRESS = 45`
+- constant `OP_ADD_F = 12`
+- constant `OP_ADD_FS = 15`
+- constant `OP_ADD_S = 14`
+- constant `OP_ADD_SF = 16`
+- constant `OP_ADD_SV = 18`
+- constant `OP_ADD_V = 13`
+- constant `OP_ADD_VS = 17`
+- constant `OP_AND = 111`
+- constant `OP_AND_BOOLBOOL = 114`
+- constant `OP_AND_BOOLF = 112`
+- constant `OP_AND_FBOOL = 113`
+- constant `OP_BITAND = 119`
+- constant `OP_BITOR = 120`
+- constant `OP_BREAK = 121` placeholder op.  not used in final code
+- constant `OP_CALL = 96`
+- constant `OP_COMP_F = 5`
+- constant `OP_CONTINUE = 122` placeholder op.  not used in final code
+- constant `OP_DIV_F = 10`
+- constant `OP_EQ_E = 24`
+- constant `OP_EQ_EO = 25`
+- constant `OP_EQ_F = 21`
+- constant `OP_EQ_OE = 26`
+- constant `OP_EQ_OO = 27`
+- constant `OP_EQ_S = 23`
+- constant `OP_EQ_V = 22`
+- constant `OP_EVENTCALL = 46`
+- constant `OP_GE = 36`
+- constant `OP_GOTO = 110`
+- constant `OP_GT = 38`
+- constant `OP_IF = 94`
+- constant `OP_IFNOT = 95`
+- constant `OP_INDIRECT_BOOL = 43`
+- constant `OP_INDIRECT_ENT = 42`
+- constant `OP_INDIRECT_F = 39`
+- constant `OP_INDIRECT_OBJ = 44`
+- constant `OP_INDIRECT_S = 41`
+- constant `OP_INDIRECT_V = 40`
+- constant `OP_INT_F = 93`
+- constant `OP_LE = 35`
+- constant `OP_LT = 37`
+- constant `OP_MOD_F = 11`
+- constant `OP_MUL_F = 6`
+- constant `OP_MUL_FV = 8`
+- constant `OP_MUL_V = 7`
+- constant `OP_MUL_VF = 9`
+- constant `OP_NEG_F = 91`
+- constant `OP_NEG_V = 92`
+- constant `OP_NE_E = 31`
+- constant `OP_NE_EO = 32`
+- constant `OP_NE_F = 28`
+- constant `OP_NE_OE = 33`
+- constant `OP_NE_OO = 34`
+- constant `OP_NE_S = 30`
+- constant `OP_NE_V = 29`
+- constant `OP_NOT_BOOL = 86`
+- constant `OP_NOT_ENT = 90`
+- constant `OP_NOT_F = 87`
+- constant `OP_NOT_S = 89`
+- constant `OP_NOT_V = 88`
+- constant `OP_OBJECTCALL = 47`
+- constant `OP_OBJTHREAD = 98`
+- constant `OP_OR = 115`
+- constant `OP_OR_BOOLBOOL = 118`
+- constant `OP_OR_BOOLF = 116`
+- constant `OP_OR_FBOOL = 117`
+- constant `OP_PUSH_BTOF = 106`
+- constant `OP_PUSH_BTOS = 109`
+- constant `OP_PUSH_ENT = 102`
+- constant `OP_PUSH_F = 99`
+- constant `OP_PUSH_FTOB = 107`
+- constant `OP_PUSH_FTOS = 105`
+- constant `OP_PUSH_OBJ = 103`
+- constant `OP_PUSH_OBJENT = 104`
+- constant `OP_PUSH_S = 101`
+- constant `OP_PUSH_V = 100`
+- constant `OP_PUSH_VTOS = 108`
+- constant `OP_RETURN = 0`
+- constant `OP_STOREP_BOOL = 67`
+- constant `OP_STOREP_BOOLTOF = 74`
+- constant `OP_STOREP_BTOS = 71`
+- constant `OP_STOREP_ENT = 65`
+- constant `OP_STOREP_F = 62`
+- constant `OP_STOREP_FLD = 66`
+- constant `OP_STOREP_FTOBOOL = 73`
+- constant `OP_STOREP_FTOS = 70`
+- constant `OP_STOREP_OBJ = 68`
+- constant `OP_STOREP_OBJENT = 69`
+- constant `OP_STOREP_S = 64`
+- constant `OP_STOREP_V = 63`
+- constant `OP_STOREP_VTOS = 72`
+- constant `OP_STORE_BOOL = 53`
+- constant `OP_STORE_BOOLTOF = 61`
+- constant `OP_STORE_BTOS = 58`
+- constant `OP_STORE_ENT = 52`
+- constant `OP_STORE_ENTOBJ = 56`
+- constant `OP_STORE_F = 49`
+- constant `OP_STORE_FTOBOOL = 60`
+- constant `OP_STORE_FTOS = 57`
+- constant `OP_STORE_OBJ = 55`
+- constant `OP_STORE_OBJENT = 54`
+- constant `OP_STORE_S = 51`
+- constant `OP_STORE_V = 50`
+- constant `OP_STORE_VTOS = 59`
+- constant `OP_SUB_F = 19`
+- constant `OP_SUB_V = 20`
+- constant `OP_SYSCALL = 48`
+- constant `OP_THREAD = 97`
+- constant `OP_UADD_F = 80`
+- constant `OP_UADD_V = 81`
+- constant `OP_UAND_F = 84`
+- constant `OP_UDECP_F = 4`
+- constant `OP_UDEC_F = 3`
+- constant `OP_UDIV_F = 77`
+- constant `OP_UDIV_V = 78`
+- constant `OP_UINCP_F = 2`
+- constant `OP_UINC_F = 1`
+- constant `OP_UMOD_F = 79`
+- constant `OP_UMUL_F = 75`
+- constant `OP_UMUL_V = 76`
+- constant `OP_UOR_F = 85`
+- constant `OP_USUB_F = 82`
+- constant `OP_USUB_V = 83`
+- constant `const char *const RESULT_STRING`
+- class `class idCompiler`
+- variable `static bool[256] idCompiler::punctuationValid`
+- variable `static const char *[] idCompiler::punctuation`
+- variable `static const opcode_t[] idCompiler::opcodes`
+- member `bool idCompiler::callthread`
+- member `bool idCompiler::console`
+- member `bool idCompiler::eof`
+- member `const idVarDef *idCompiler::basetype` for accessing fields
+- member `eval_t idCompiler::immediate`
+- member `idParser *idCompiler::parserPtr`
+- member `idParser idCompiler::parser`
+- member `idToken idCompiler::token`
+- member `idTypeDef *idCompiler::immediateType`
+- member `idVarDef *idCompiler::scope` the function being parsed, or NULL
+- member `int idCompiler::braceDepth`
+- member `int idCompiler::currentFileNumber`
+- member `int idCompiler::currentLineNumber`
+- member `int idCompiler::errorCount`
+- member `int idCompiler::loopDepth`
+- struct `struct opcode_s`
+- member `bool opcode_s::rightAssociative`
+- member `const char *opcode_s::name`
+- member `const char *opcode_s::opname`
+- member `idVarDef *opcode_s::type_a`
+- member `idVarDef *opcode_s::type_b`
+- member `idVarDef *opcode_s::type_c`
+- member `int opcode_s::priority`
+
+## neo/game/script/Script_Interpreter.cpp
+
+- method `virtual bool idGameEditExt::CheckForBreakPointHit( const idInterpreter *interpreter, const function_t *function1, const function_t *function2, int depth ) const` idInterpreter
+- method `virtual bool idGameEditExt::GetRegisterValue( const idInterpreter *interpreter, const char *name, idStr &out, int scopeDepth ) const`
+- method `virtual bool idGameEditExt::ReturnedFromFunction( const idProgram *program, const idInterpreter *interpreter, int index ) const`
+- method `virtual const function_t *idGameEditExt::GetInterpreterCallStackFunction( const idInterpreter *interpreter, int stackDepth )`
+- method `virtual const idThread *idGameEditExt::GetThread( const idInterpreter *interpreter ) const`
+- method `virtual int idGameEditExt::GetInterpreterCallStackDepth( const idInterpreter *interpreter )`
+- method `virtual void idGameEditExt::MSG_WriteCallstackFunc( idBitMsg *msg, const prstack_t *stack, const idProgram *program, int instructionPtr )`
+- method `virtual void idGameEditExt::MSG_WriteInterpreterInfo( idBitMsg *msg, const idInterpreter *interpreter, const idProgram *program, int instructionPtr )`
+- method `bool idInterpreter::BeginMultiFrameEvent( idEntity *ent, const idEventDef *event )`
+- method `bool idInterpreter::Execute( void )`
+- method `bool idInterpreter::GetRegisterValue( const char *name, idStr &out, int scopeDepth )` Returns a string representation of the value of the register. This is used primarily for the debugger and debugging
+- method `bool idInterpreter::MultiFrameEventInProgress( void ) const`
+- method `const char *idInterpreter::CurrentFile( void ) const`
+- method `const function_t *idInterpreter::GetCurrentFunction( void ) const`
+- method `const prstack_t *idInterpreter::GetCallstack( void ) const`
+- method `idInterpreter::idInterpreter( void )`
+- method `idThread *idInterpreter::GetThread( void ) const`
+- method `int idInterpreter::CurrentLine( void ) const`
+- method `int idInterpreter::GetCallstackDepth( void ) const`
+- method `void idInterpreter::CallEvent( const function_t *func, int argsize )`
+- method `void idInterpreter::CallSysEvent( const function_t *func, int argsize )`
+- method `void idInterpreter::DisplayInfo( void ) const`
+- method `void idInterpreter::EndMultiFrameEvent( idEntity *ent, const idEventDef *event )`
+- method `void idInterpreter::EnterFunction( const function_t *func, bool clearStack )` Returns the new program statement counter NOTE: If this is called from within a event called by this interpreter, the function arguments will be invalid after calling this function.
+- method `void idInterpreter::EnterObjectFunction( idEntity *self, const function_t *func, bool clearStack )` Calls a function on a script object. NOTE: If this is called from within a event called by this interpreter, the function arguments will be invalid after calling this function.
+- method `void idInterpreter::Error( const char *fmt ) const` Aborts the currently executing function
+- method `void idInterpreter::LeaveFunction( idVarDef *returnDef )`
+- method `void idInterpreter::Reset( void )`
+- method `void idInterpreter::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idInterpreter::Save( idSaveGame *savefile ) const` save games archives object for save game file
+- method `void idInterpreter::SetThread( idThread *pThread )`
+- method `void idInterpreter::StackTrace( void ) const`
+- method `void idInterpreter::ThreadCall( idInterpreter *source, const function_t *func, int args )` Copys the args from the calling thread's stack
+- method `void idInterpreter::Warning( const char *fmt ) const` Prints file and line number information with warning.
+
+## neo/game/script/Script_Interpreter.h
+
+- macro `#define LOCALSTACK_SIZE`
+- macro `#define MAX_STACK_DEPTH`
+- class `class idInterpreter`
+- method `const char *idInterpreter::FloatToString( float value )`
+- method `const char *idInterpreter::GetString( idVarDef *def )`
+- method `idEntity *idInterpreter::GetEntity( int entnum ) const`
+- method `idScriptObject *idInterpreter::GetScriptObject( int entnum ) const`
+- method `varEval_t idInterpreter::GetVariable( idVarDef *def )`
+- method `void idInterpreter::AppendString( idVarDef *def, const char *from )`
+- method `void idInterpreter::NextInstruction( int position )`
+- method `void idInterpreter::PopParms( int numParms )`
+- method `void idInterpreter::Push( intptr_t value )`
+- method `void idInterpreter::PushString( const char *string )`
+- method `void idInterpreter::PushVector( const idVec3 &vector )`
+- method `void idInterpreter::SetString( idVarDef *def, const char *from )`
+- member `bool idInterpreter::debug`
+- member `bool idInterpreter::doneProcessing`
+- member `bool idInterpreter::terminateOnExit`
+- member `bool idInterpreter::threadDying`
+- member `byte[12288] idInterpreter::localstack`
+- member `const function_t *idInterpreter::currentFunction`
+- member `const idEventDef *idInterpreter::multiFrameEvent`
+- member `idEntity *idInterpreter::eventEntity`
+- member `idThread *idInterpreter::thread`
+- member `int idInterpreter::callStackDepth`
+- member `int idInterpreter::instructionPointer`
+- member `int idInterpreter::localstackBase`
+- member `int idInterpreter::localstackUsed`
+- member `int idInterpreter::maxLocalstackUsed`
+- member `int idInterpreter::maxStackDepth`
+- member `int idInterpreter::popParms`
+- member `prstack_t[64] idInterpreter::callStack`
+- struct `struct prstack_s`
+- member `const function_t *prstack_s::f`
+- member `int prstack_s::s`
+- member `int prstack_s::stackbase`
+
+## neo/game/script/Script_Program.cpp
+
+- method `const char *function_t::Name( void ) const`
+- method `function_t::function_t( void )`
+- method `size_t function_t::Allocated( void ) const`
+- method `void function_t::Clear( void )`
+- method `void function_t::SetName( const char *name )`
+- method `bool idProgram::CompileText( const char *source, const char *text, bool console )`
+- method `bool idProgram::Restore( idRestoreGame *savefile )`
+- method `byte *idProgram::ReserveMem( int size )` reserves memory for global variables and returns the starting pointer
+- method `function_t &idProgram::AllocFunction( idVarDef *def )`
+- method `function_t *idProgram::FindFunction( const char *name ) const` Searches for the specified function in the currently loaded script. A full namespace should be specified if not in the global namespace. Returns 0 if function not found. Returns >0 if function found.
+- method `function_t *idProgram::FindFunction( const char *name, const idTypeDef *type ) const` Searches for the specified object function in the currently loaded script. Returns 0 if function not found. Returns >0 if function found.
+- method `idProgram::idProgram( void )`
+- method `idProgram::~idProgram( void )`
+- method `idTypeDef *idProgram::AllocType( etype_t etype, idVarDef *edef, const char *ename, int esize, idTypeDef *aux )`
+- method `idTypeDef *idProgram::AllocType( idTypeDef &type )`
+- method `idTypeDef *idProgram::FindType( const char *name )` Returns a preexisting complex type that matches the name, or returns NULL if not found
+- method `idTypeDef *idProgram::GetType( idTypeDef &type, bool allocate )` Returns a preexisting complex type that matches the parm, or allocates a new one and copies it out.
+- method `idVarDef *idProgram::AllocDef( idTypeDef *type, const char *name, idVarDef *scope, bool constant )`
+- method `idVarDef *idProgram::AllocVarDef( idTypeDef *type, const char *name, idVarDef *scope )`
+- method `idVarDef *idProgram::FindFreeResultDef( idTypeDef *type, const char *name, idVarDef *scope, const idVarDef *a, const idVarDef *b )`
+- method `idVarDef *idProgram::GetDef( const idTypeDef *type, const char *name, const idVarDef *scope ) const` If type is NULL, it will match any type
+- method `idVarDef *idProgram::GetDefList( const char *name ) const`
+- method `int idProgram::CalculateChecksum( bool forOldSavegame ) const` Used to insure program code has not
+- method `int idProgram::GetFilenum( const char *name )`
+- method `statement_t *idProgram::AllocStatement( void )`
+- method `void idProgram::AddDefToNameList( idVarDef *def, const char *name )`
+- method `void idProgram::BeginCompilation( void )` called before compiling a batch of files, clears the pr struct
+- method `void idProgram::CompileFile( const char *filename )`
+- method `void idProgram::CompileStats( void )` called after all files are compiled to report memory usage.
+- method `void idProgram::Disassemble( void ) const`
+- method `void idProgram::DisassembleStatement( idFile *file, int instructionPointer ) const`
+- method `void idProgram::FinishCompilation( void )` Called after all files are compiled to check for errors
+- method `void idProgram::FreeData( void )`
+- method `void idProgram::FreeDef( idVarDef *d, const idVarDef *scope )`
+- method `void idProgram::Restart( void )` Restores all variables to their initial value
+- method `void idProgram::ReturnEntity( idEntity *ent )`
+- method `void idProgram::Save( idSaveGame *savefile ) const` save games
+- method `void idProgram::SetEntity( const char *name, idEntity *ent )`
+- method `void idProgram::Startup( const char *defaultScript )`
+- method `bool idScriptObject::HasObject( void ) const`
+- method `bool idScriptObject::SetType( const char *typeName )` Allocates an object and initializes memory.
+- method `byte *idScriptObject::GetVariable( const char *name, etype_t etype ) const`
+- method `const char *idScriptObject::GetTypeName( void ) const`
+- method `const function_t *idScriptObject::GetConstructor( void ) const`
+- method `const function_t *idScriptObject::GetDestructor( void ) const`
+- method `const function_t *idScriptObject::GetFunction( const char *name ) const`
+- method `idScriptObject::idScriptObject( void )`
+- method `idScriptObject::~idScriptObject( void )`
+- method `idTypeDef *idScriptObject::GetTypeDef( void ) const`
+- method `void idScriptObject::ClearObject( void )` Resets the memory for the script object without changing its type.
+- method `void idScriptObject::Free( void )`
+- method `void idScriptObject::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idScriptObject::Save( idSaveGame *savefile ) const` archives object for save game file
+- method `bool idTypeDef::Inherits( const idTypeDef *basetype ) const` Returns true if basetype is an ancestor of this type.
+- method `bool idTypeDef::MatchesType( const idTypeDef &matchtype ) const` Returns true if both types' base types and parameters match
+- method `bool idTypeDef::MatchesVirtualFunction( const idTypeDef &matchfunc ) const` Returns true if both functions' base types and parameters match
+- method `const char *idTypeDef::GetParmName( int parmNumber ) const`
+- method `const char *idTypeDef::Name( void ) const`
+- method `const function_t *idTypeDef::GetFunction( int funcNumber ) const`
+- method `etype_t idTypeDef::Type( void ) const`
+- method `idTypeDef *idTypeDef::FieldType( void ) const` If type is a field, then returns it's type
+- method `idTypeDef *idTypeDef::GetParmType( int parmNumber ) const`
+- method `idTypeDef *idTypeDef::PointerType( void ) const` If type is a pointer, then returns the type it points to
+- method `idTypeDef *idTypeDef::ReturnType( void ) const` If type is a function, then returns the function's return type
+- method `idTypeDef *idTypeDef::SuperClass( void ) const` If type is an object, then returns the object's superclass
+- method `idTypeDef::idTypeDef( const idTypeDef &other )`
+- method `idTypeDef::idTypeDef( etype_t etype, idVarDef *edef, const char *ename, int esize, idTypeDef *aux )`
+- method `int idTypeDef::GetFunctionNumber( const function_t *func ) const`
+- method `int idTypeDef::NumFunctions( void ) const`
+- method `int idTypeDef::NumParameters( void ) const`
+- method `int idTypeDef::Size( void ) const`
+- method `size_t idTypeDef::Allocated( void ) const`
+- method `void idTypeDef::AddField( idTypeDef *fieldtype, const char *name )` Adds a new field to an object type.
+- method `void idTypeDef::AddFunction( const function_t *func )`
+- method `void idTypeDef::AddFunctionParm( idTypeDef *parmtype, const char *name )` Adds a new parameter for a function type.
+- method `void idTypeDef::SetFieldType( idTypeDef *type )` If type is a field, then sets the function's return type
+- method `void idTypeDef::SetName( const char *newname )`
+- method `void idTypeDef::SetPointerType( idTypeDef *type )` If type is a pointer, then sets the pointer's type
+- method `void idTypeDef::SetReturnType( idTypeDef *type )` If type is a function, then sets the function's return type
+- method `void idTypeDef::operator=( const idTypeDef &other )`
+- method `const char *idVarDef::GlobalName( void ) const`
+- method `const char *idVarDef::Name( void ) const`
+- method `idVarDef::idVarDef( idTypeDef *typeptr )`
+- method `idVarDef::~idVarDef( void )`
+- method `int idVarDef::DepthOfScope( const idVarDef *otherScope ) const`
+- method `void idVarDef::PrintInfo( idFile *file, int instructionPointer ) const`
+- method `void idVarDef::SetFunction( function_t *func )`
+- method `void idVarDef::SetObject( idScriptObject *object )`
+- method `void idVarDef::SetString( const char *string, bool constant )`
+- method `void idVarDef::SetValue( const eval_t &value, bool constant )`
+- method `void idVarDefName::AddDef( idVarDef *def )`
+- method `void idVarDefName::RemoveDef( idVarDef *def )`
+
+## neo/game/script/Script_Program.h
+
+- enum `enum etype_t`
+- typedef `typedef enum etype_t etype_t`
+- typedef `typedef idScriptVariable<float, ev_float, float> idScriptFloat`
+- typedef `typedef idScriptVariable<float, ev_float, int> idScriptInt`
+- typedef `typedef idScriptVariable<idStr, ev_string, const char *> idScriptString`
+- typedef `typedef idScriptVariable<idVec3, ev_vector, idVec3> idScriptVector`
+- typedef `typedef idScriptVariable<int, ev_boolean, int> idScriptBool` Script object variable access template instantiations These objects will automatically handle looking up of the current value of a variable in a script object. They can be stored as part of a class for up-to-date values of the variable, or can be used in functions to sample the data for non-dynamic values.
+- typedef `typedef struct statement_s statement_t`
+- typedef `typedef union eval_s eval_t`
+- typedef `typedef union varEval_s varEval_t` idVarDef Define the name, type, and location of variables, functions, and objects defined in script.
+- variable `idTypeDef type_argsize` only used for function call and thread opcodes
+- variable `idTypeDef type_boolean`
+- variable `idTypeDef type_entity` stored as entity number pointer
+- variable `idTypeDef type_field`
+- variable `idTypeDef type_float`
+- variable `idTypeDef type_function`
+- variable `idTypeDef type_jumpoffset` only used for jump opcodes
+- variable `idTypeDef type_namespace`
+- variable `idTypeDef type_object` stored as entity number pointer
+- variable `idTypeDef type_pointer`
+- variable `idTypeDef type_scriptevent`
+- variable `idTypeDef type_string`
+- variable `idTypeDef type_vector`
+- variable `idTypeDef type_virtualfunction`
+- variable `idTypeDef type_void` simple types. function types are dynamically allocated
+- variable `idVarDef def_argsize` only used for function call and thread opcodes
+- variable `idVarDef def_boolean`
+- variable `idVarDef def_entity`
+- variable `idVarDef def_field`
+- variable `idVarDef def_float`
+- variable `idVarDef def_function`
+- variable `idVarDef def_jumpoffset` only used for jump opcodes
+- variable `idVarDef def_namespace`
+- variable `idVarDef def_object`
+- variable `idVarDef def_pointer`
+- variable `idVarDef def_scriptevent`
+- variable `idVarDef def_string`
+- variable `idVarDef def_vector`
+- variable `idVarDef def_virtualfunction`
+- variable `idVarDef def_void`
+- constant `ev_argsize = 13`
+- constant `ev_boolean = 14`
+- constant `ev_entity = 6`
+- constant `ev_error = -1`
+- constant `ev_field = 7`
+- constant `ev_float = 4`
+- constant `ev_function = 8`
+- constant `ev_jumpoffset = 12`
+- constant `ev_namespace = 2`
+- constant `ev_object = 11`
+- constant `ev_pointer = 10`
+- constant `ev_scriptevent = 1`
+- constant `ev_string = 3`
+- constant `ev_vector = 5`
+- constant `ev_virtualfunction = 9`
+- constant `ev_void = 0`
+- macro `#define MAX_FUNCS`
+- macro `#define MAX_GLOBALS` in bytes - DG: increased this for better support of mods that use the vanilla game dll
+- macro `#define MAX_STATEMENTS` statement_t - 18 bytes last I checked
+- macro `#define MAX_STRINGS`
+- macro `#define MAX_STRING_LEN`
+- struct `struct eval_s`
+- member `const char *eval_s::stringPtr`
+- member `float eval_s::_float`
+- member `float[3] eval_s::vector`
+- member `function_t *eval_s::function`
+- member `int eval_s::_int`
+- member `int eval_s::entity`
+- class `class function_t`
+- member `const idEventDef *function_t::eventdef`
+- member `const idTypeDef *function_t::type`
+- member `idList<int> function_t::parmSize`
+- member `idStr function_t::name`
+- member `idVarDef *function_t::def`
+- member `int function_t::filenum` source file defined in
+- member `int function_t::firstStatement`
+- member `int function_t::locals` total ints of parms + locals
+- member `int function_t::numStatements`
+- member `int function_t::parmTotal`
+- class `class idCompileError : idException` Causes the compiler to exit out of compiling the current function and display an error message with line and file info.
+- method `idCompileError::idCompileError( const char *text )`
+- class `class idProgram` Handles compiling and storage of script data. Multiple idProgram objects would represent seperate programs with no knowledge of each other. Scripts meant to access shared data and functions should all be compiled by a single idProgram.
+- method `const char *idProgram::GetFilename( int num )`
+- method `const char *idProgram::GetFilenameForStatement( int index )`
+- method `function_t *idProgram::GetFunction( int index )`
+- method `int idProgram::GetFunctionIndex( const function_t *func )`
+- method `int idProgram::GetLineNumberForStatement( int index )`
+- method `int idProgram::GetReturnedInteger( void )`
+- method `int idProgram::NumFilenames( void )`
+- method `int idProgram::NumStatements( void )`
+- method `statement_t &idProgram::GetStatement( int index )`
+- method `void idProgram::ReturnFloat( float value )`
+- method `void idProgram::ReturnInteger( int value )`
+- method `void idProgram::ReturnString( const char *string )`
+- method `void idProgram::ReturnVector( const idVec3 &vec )`
+- member `byte[296608] idProgram::variables`
+- member `idHashIndex idProgram::varDefNameHash`
+- member `idList<idTypeDef *> idProgram::types`
+- member `idList<idVarDef *> idProgram::varDefs`
+- member `idList<idVarDefName *> idProgram::varDefNames`
+- member `idStaticList<byte, 296608> idProgram::variableDefaults`
+- member `idStaticList<function_t, 3072> idProgram::functions`
+- member `idStaticList<statement_t, 81920> idProgram::statements`
+- member `idStr idProgram::filename`
+- member `idStrList idProgram::fileList`
+- member `idVarDef *idProgram::returnDef`
+- member `idVarDef *idProgram::returnStringDef`
+- member `idVarDef *idProgram::sysDef`
+- member `int idProgram::filenum`
+- member `int idProgram::numVariables`
+- member `int idProgram::top_defs`
+- member `int idProgram::top_files`
+- member `int idProgram::top_functions`
+- member `int idProgram::top_statements`
+- member `int idProgram::top_types`
+- class `class idScriptObject` In-game representation of objects in scripts. Use the idScriptVariable template (below) to access variables.
+- member `byte *idScriptObject::data`
+- member `idTypeDef *idScriptObject::type`
+- class `class idScriptVariable` Helper template that handles looking up script variables stored in objects. If the specified variable doesn't exist, or is the wrong data type, idScriptVariable will cause an error.
+- method `bool idScriptVariable::IsLinked( void ) const`
+- method `idScriptVariable::idScriptVariable<type, etype, returnType>( void )`
+- method `idScriptVariable<type, etype, returnType> &idScriptVariable::operator=( const returnType &value )`
+- method `returnType idScriptVariable::operator type-parameter-0-2( void )`
+- method `void idScriptVariable::LinkTo( idScriptObject &obj, const char *name )`
+- method `void idScriptVariable::Unlink( void )`
+- member `type *idScriptVariable::data`
+- class `class idTypeDef` Contains type information for variables and functions.
+- member `etype_t idTypeDef::type`
+- member `idList<const function_t *> idTypeDef::functions`
+- member `idList<idTypeDef *> idTypeDef::parmTypes`
+- member `idStr idTypeDef::name`
+- member `idStrList idTypeDef::parmNames`
+- member `idTypeDef *idTypeDef::auxType` function types are more complex return type
+- member `idVarDef *idTypeDef::def` a def that points to this type
+- member `int idTypeDef::size`
+- class `class idVarDef`
+- enum `enum idVarDef::initialized_t`
+- typedef `typedef enum initialized_t idVarDef::initialized_t`
+- method `etype_t idVarDef::Type( void ) const`
+- method `idTypeDef *idVarDef::TypeDef( void ) const`
+- method `idVarDef *idVarDef::Next( void ) const` next var def with same name
+- method `void idVarDef::SetTypeDef( idTypeDef *_type )`
+- member `idTypeDef *idVarDef::typeDef`
+- member `idVarDef *idVarDef::next` next var with the same name
+- member `idVarDef *idVarDef::scope` function, namespace, or object the var was defined in
+- member `idVarDefName *idVarDef::name` name of this var
+- member `initialized_t idVarDef::initialized`
+- member `int idVarDef::num` global index/ID of variable
+- member `int idVarDef::numUsers` number of users if this is a constant
+- member `varEval_t idVarDef::value`
+- constant `idVarDef::initializedConstant = 2`
+- constant `idVarDef::initializedVariable = 1`
+- constant `idVarDef::stackVariable = 3`
+- constant `idVarDef::uninitialized = 0`
+- class `class idVarDefName`
+- method `const char *idVarDefName::Name( void ) const`
+- method `idVarDef *idVarDefName::GetDefs( void ) const`
+- method `idVarDefName::idVarDefName( const char *n )`
+- method `idVarDefName::idVarDefName( void )`
+- member `idStr idVarDefName::name`
+- member `idVarDef *idVarDefName::defs`
+- struct `struct statement_s`
+- member `idVarDef *statement_s::a`
+- member `idVarDef *statement_s::b`
+- member `idVarDef *statement_s::c`
+- member `unsigned short statement_s::file`
+- member `unsigned short statement_s::flags` DG: added this for ugly hacks
+- member `unsigned short statement_s::linenumber` DG: moved linenumber and file up here to prevent wasting 8 bytes of padding on 64bit
+- member `unsigned short statement_s::op`
+- constant `statement_s::FLAG_OBJECTCALL_IMPL_NOT_PARSED_YET = 1` op is OP_OBJECTCALL and when the statement was created the function/method implementation hasn't been parsed yet (only the declaration/prototype) see idCompiler::EmitFunctionParms() and idProgram::CalculateChecksum()
+- struct `struct varEval_s` idVarDef Define the name, type, and location of variables, functions, and objects defined in script.
+- member `byte *varEval_s::bytePtr`
+- member `char *varEval_s::stringPtr`
+- member `float *varEval_s::floatPtr`
+- member `function_t *varEval_s::functionPtr`
+- member `idScriptObject **varEval_s::objectPtrPtr`
+- member `idVec3 *varEval_s::vectorPtr`
+- member `int *varEval_s::entityNumberPtr`
+- member `int *varEval_s::intPtr`
+- member `int varEval_s::argSize`
+- member `int varEval_s::jumpOffset`
+- member `int varEval_s::ptrOffset`
+- member `int varEval_s::stackOffset` offset in stack for local variables
+- member `int varEval_s::virtualFunction`
+- member `varEval_s *varEval_s::evalPtr`
+
+## neo/game/script/Script_Thread.cpp
+
+- constant `const idEventDef EV_Thread_ClearPersistantArgs`
+- constant `const idEventDef EV_Thread_CopySpawnArgs`
+- constant `const idEventDef EV_Thread_DebugArrow`
+- constant `const idEventDef EV_Thread_DebugBounds`
+- constant `const idEventDef EV_Thread_DebugCircle`
+- constant `const idEventDef EV_Thread_DebugLine`
+- constant `const idEventDef EV_Thread_DrawText`
+- constant `const idEventDef EV_Thread_Error`
+- constant `const idEventDef EV_Thread_GetFrameTime`
+- constant `const idEventDef EV_Thread_GetPersistantFloat`
+- constant `const idEventDef EV_Thread_GetPersistantString`
+- constant `const idEventDef EV_Thread_GetPersistantVector`
+- constant `const idEventDef EV_Thread_GetTicsPerSecond`
+- constant `const idEventDef EV_Thread_GetTraceBody`
+- constant `const idEventDef EV_Thread_GetTraceEndPos`
+- constant `const idEventDef EV_Thread_GetTraceEntity`
+- constant `const idEventDef EV_Thread_GetTraceFraction`
+- constant `const idEventDef EV_Thread_GetTraceJoint`
+- constant `const idEventDef EV_Thread_GetTraceNormal`
+- constant `const idEventDef EV_Thread_InfluenceActive`
+- constant `const idEventDef EV_Thread_IsClient`
+- constant `const idEventDef EV_Thread_IsMultiplayer`
+- constant `const idEventDef EV_Thread_RadiusDamage`
+- constant `const idEventDef EV_Thread_SetPersistantArg`
+- constant `const idEventDef EV_Thread_SquareRoot`
+- constant `const idEventDef EV_Thread_StartMusic`
+- constant `const idEventDef EV_Thread_StrLeft`
+- constant `const idEventDef EV_Thread_StrLen`
+- constant `const idEventDef EV_Thread_StrMid`
+- constant `const idEventDef EV_Thread_StrRight`
+- constant `const idEventDef EV_Thread_StrSkip`
+- constant `const idEventDef EV_Thread_StrToFloat`
+- constant `const idEventDef EV_Thread_Trace`
+- constant `const idEventDef EV_Thread_TracePoint`
+- constant `const idEventDef EV_Thread_VecToAngles`
+- constant `const idEventDef EV_Thread_Warning`
+- method `virtual bool idGameEditExt::ThreadIsDoneProcessing( const idThread *thread ) const`
+- method `virtual bool idGameEditExt::ThreadIsDying( const idThread *thread ) const`
+- method `virtual bool idGameEditExt::ThreadIsWaiting( const idThread *thread ) const`
+- method `virtual const char *idGameEditExt::ThreadGetName( const idThread *thread ) const` IdThread
+- method `virtual const idThread *idGameEditExt::GetThreadByIndex( int index ) const`
+- method `virtual int idGameEditExt::GetTotalScriptThreads( void ) const`
+- method `virtual int idGameEditExt::ThreadGetNum( const idThread *thread ) const`
+- method `virtual void idGameEditExt::MSG_WriteThreadInfo( idBitMsg *msg, const idThread *thread, const idInterpreter *interpreter )` MSG helpers
+- method `bool idThread::Execute( void )`
+- method `bool idThread::IsWaiting( void )` Checks if thread is still waiting for some event to occur.
+- method `bool idThread::IsWaitingFor( idEntity *obj )`
+- method `bool idThread::Start( void )`
+- method `idThread::idThread( const function_t *func )`
+- method `idThread::idThread( idEntity *self, const function_t *func )`
+- method `idThread::idThread( idInterpreter *source, const function_t *func, int args )`
+- method `idThread::idThread( idInterpreter *source, idEntity *self, const function_t *func, int args )`
+- method `idThread::idThread( void )`
+- method `idThread::~idThread( void )`
+- method `static bool idThread::BeginMultiFrameEvent( idEntity *ent, const idEventDef *event )`
+- method `static idClass *idThread::CreateInstance( void )`
+- method `static idThread *idThread::CurrentThread( void )`
+- method `static idThread *idThread::GetThread( int num )`
+- method `static int idThread::CurrentThreadNum( void )`
+- method `static void idThread::EndMultiFrameEvent( idEntity *ent, const idEventDef *event )`
+- method `static void idThread::KillThread( const char *name )`
+- method `static void idThread::KillThread( int num )`
+- method `static void idThread::ListThreads_f( const idCmdArgs &args )`
+- method `static void idThread::ObjectMoveDone( int threadnum, idEntity *obj )`
+- method `static void idThread::Restart( void )`
+- method `static void idThread::ReturnEntity( idEntity *ent )`
+- method `static void idThread::ReturnFloat( float value )`
+- method `static void idThread::ReturnInt( int value )`
+- method `static void idThread::ReturnString( const char *text )`
+- method `static void idThread::ReturnVector( const idVec3 &vec )`
+- method `virtual idTypeInfo *idThread::GetType( void ) const`
+- method `void idThread::CallFunction( const function_t *func, bool clearStack )` NOTE: If this is called from within a event called by this thread, the function arguments will be invalid after calling this function.
+- method `void idThread::CallFunction( idEntity *obj, const function_t *func, bool clearStack )` NOTE: If this is called from within a event called by this thread, the function arguments will be invalid after calling this function.
+- method `void idThread::ClearWaitFor( void )`
+- method `void idThread::DelayedStart( int delay )`
+- method `void idThread::DisplayInfo( void )`
+- method `void idThread::End( void )`
+- method `void idThread::Error( const char *fmt ) const`
+- method `void idThread::Event_AngToForward( idAngles &ang )`
+- method `void idThread::Event_AngToRight( idAngles &ang )`
+- method `void idThread::Event_AngToUp( idAngles &ang )`
+- method `void idThread::Event_Assert( float value )`
+- method `void idThread::Event_CacheSoundShader( const char *soundName )`
+- method `void idThread::Event_ClearPersistantArgs( void )`
+- method `void idThread::Event_ClearSignalThread( int signal, idEntity *ent )`
+- method `void idThread::Event_CopySpawnArgs( idEntity *ent )`
+- method `void idThread::Event_DebugArrow( const idVec3 &color, const idVec3 &start, const idVec3 &end, const int size, const float lifetime )`
+- method `void idThread::Event_DebugBounds( const idVec3 &color, const idVec3 &mins, const idVec3 &maxs, const float lifetime )`
+- method `void idThread::Event_DebugCircle( const idVec3 &color, const idVec3 &origin, const idVec3 &dir, const float radius, const int numSteps, const float lifetime )`
+- method `void idThread::Event_DebugLine( const idVec3 &color, const idVec3 &start, const idVec3 &end, const float lifetime )`
+- method `void idThread::Event_DrawText( const char *text, const idVec3 &origin, float scale, const idVec3 &color, const int align, const float lifetime )`
+- method `void idThread::Event_Error( const char *text )`
+- method `void idThread::Event_Execute( void )`
+- method `void idThread::Event_FadeIn( idVec3 &color, float time )`
+- method `void idThread::Event_FadeOut( idVec3 &color, float time )`
+- method `void idThread::Event_FadeTo( idVec3 &color, float alpha, float time )`
+- method `void idThread::Event_FirstPerson( void )`
+- method `void idThread::Event_GetCosine( float angle )`
+- method `void idThread::Event_GetCvar( const char *name ) const`
+- method `void idThread::Event_GetEntity( const char *name )`
+- method `void idThread::Event_GetFrameTime( void )`
+- method `void idThread::Event_GetPersistantFloat( const char *key )`
+- method `void idThread::Event_GetPersistantString( const char *key )`
+- method `void idThread::Event_GetPersistantVector( const char *key )`
+- method `void idThread::Event_GetSine( float angle )`
+- method `void idThread::Event_GetSquareRoot( float theSquare )`
+- method `void idThread::Event_GetTicsPerSecond( void )`
+- method `void idThread::Event_GetTime( void )`
+- method `void idThread::Event_GetTraceBody( void )`
+- method `void idThread::Event_GetTraceEndPos( void )`
+- method `void idThread::Event_GetTraceEntity( void )`
+- method `void idThread::Event_GetTraceFraction( void )`
+- method `void idThread::Event_GetTraceJoint( void )`
+- method `void idThread::Event_GetTraceNormal( void )`
+- method `void idThread::Event_InfluenceActive( void )`
+- method `void idThread::Event_IsClient( void )`
+- method `void idThread::Event_IsMultiplayer( void )`
+- method `void idThread::Event_KillThread( const char *name )`
+- method `void idThread::Event_OnSignal( int signal, idEntity *ent, const char *func )`
+- method `void idThread::Event_Pause( void )`
+- method `void idThread::Event_Print( const char *text )`
+- method `void idThread::Event_PrintLn( const char *text )`
+- method `void idThread::Event_RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEntity *attacker, idEntity *ignore, const char *damageDefName, float dmgPower )`
+- method `void idThread::Event_Random( float range ) const`
+- method `void idThread::Event_Say( const char *text )`
+- method `void idThread::Event_SetCamera( idEntity *ent )`
+- method `void idThread::Event_SetCvar( const char *name, const char *value ) const`
+- method `void idThread::Event_SetPersistantArg( const char *key, const char *value )`
+- method `void idThread::Event_SetShaderParm( int parmnum, float value )`
+- method `void idThread::Event_SetSpawnArg( const char *key, const char *value )`
+- method `void idThread::Event_SetThreadName( const char *name )`
+- method `void idThread::Event_Spawn( const char *classname )`
+- method `void idThread::Event_SpawnFloat( const char *key, float defaultvalue )`
+- method `void idThread::Event_SpawnString( const char *key, const char *defaultvalue )`
+- method `void idThread::Event_SpawnVector( const char *key, idVec3 &defaultvalue )`
+- method `void idThread::Event_StartMusic( const char *name )`
+- method `void idThread::Event_StrLeft( const char *string, int num )`
+- method `void idThread::Event_StrLen( const char *string )`
+- method `void idThread::Event_StrMid( const char *string, int start, int num )`
+- method `void idThread::Event_StrRight( const char *string, int num )`
+- method `void idThread::Event_StrSkip( const char *string, int num )`
+- method `void idThread::Event_StrToFloat( const char *string )` idThread::Event_StrToFloat( const char *string )
+- method `void idThread::Event_TerminateThread( int num )` script callable Events
+- method `void idThread::Event_Trace( const idVec3 &start, const idVec3 &end, const idVec3 &mins, const idVec3 &maxs, int contents_mask, idEntity *passEntity )`
+- method `void idThread::Event_TracePoint( const idVec3 &start, const idVec3 &end, int contents_mask, idEntity *passEntity )`
+- method `void idThread::Event_Trigger( idEntity *ent )`
+- method `void idThread::Event_VecCrossProduct( idVec3 &vec1, idVec3 &vec2 )`
+- method `void idThread::Event_VecDotProduct( idVec3 &vec1, idVec3 &vec2 )`
+- method `void idThread::Event_VecLength( idVec3 &vec )`
+- method `void idThread::Event_VecNormalize( idVec3 &vec )`
+- method `void idThread::Event_VecToAngles( idVec3 &vec )`
+- method `void idThread::Event_Wait( float time )`
+- method `void idThread::Event_WaitFor( idEntity *ent )`
+- method `void idThread::Event_WaitForThread( int num )`
+- method `void idThread::Event_WaitFrame( void )`
+- method `void idThread::Event_Warning( const char *text )`
+- method `void idThread::Init( void )`
+- method `void idThread::ManualDelete( void )` tells the thread manager not to delete this thread when it ends
+- method `void idThread::ObjectMoveDone( idEntity *obj )`
+- method `void idThread::Pause( void )`
+- method `void idThread::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idThread::Save( idSaveGame *savefile ) const` save games archives object for save game file
+- method `void idThread::SetThreadName( const char *name )`
+- method `void idThread::ThreadCallback( idThread *thread )`
+- method `void idThread::WaitFrame( void )`
+- method `void idThread::WaitMS( int time )`
+- method `void idThread::WaitSec( float time )`
+- method `void idThread::Warning( const char *fmt ) const`
+
+## neo/game/script/Script_Thread.h
+
+- constant `const idEventDef EV_Thread_AngToForward`
+- constant `const idEventDef EV_Thread_AngToRight`
+- constant `const idEventDef EV_Thread_AngToUp`
+- constant `const idEventDef EV_Thread_Assert`
+- constant `const idEventDef EV_Thread_ClearSignal`
+- constant `const idEventDef EV_Thread_Cosine`
+- constant `const idEventDef EV_Thread_Execute`
+- constant `const idEventDef EV_Thread_FadeIn`
+- constant `const idEventDef EV_Thread_FadeOut`
+- constant `const idEventDef EV_Thread_FadeTo`
+- constant `const idEventDef EV_Thread_FirstPerson`
+- constant `const idEventDef EV_Thread_GetCvar`
+- constant `const idEventDef EV_Thread_GetEntity`
+- constant `const idEventDef EV_Thread_GetTime`
+- constant `const idEventDef EV_Thread_KillThread`
+- constant `const idEventDef EV_Thread_Normalize`
+- constant `const idEventDef EV_Thread_OnSignal`
+- constant `const idEventDef EV_Thread_Pause`
+- constant `const idEventDef EV_Thread_Print`
+- constant `const idEventDef EV_Thread_PrintLn`
+- constant `const idEventDef EV_Thread_Random`
+- constant `const idEventDef EV_Thread_Restart`
+- constant `const idEventDef EV_Thread_Say`
+- constant `const idEventDef EV_Thread_SetCallback`
+- constant `const idEventDef EV_Thread_SetCamera`
+- constant `const idEventDef EV_Thread_SetCvar`
+- constant `const idEventDef EV_Thread_SetSpawnArg`
+- constant `const idEventDef EV_Thread_SetThreadName`
+- constant `const idEventDef EV_Thread_Sine`
+- constant `const idEventDef EV_Thread_Spawn`
+- constant `const idEventDef EV_Thread_SpawnFloat`
+- constant `const idEventDef EV_Thread_SpawnString`
+- constant `const idEventDef EV_Thread_SpawnVector`
+- constant `const idEventDef EV_Thread_TerminateThread` script callable events
+- constant `const idEventDef EV_Thread_TraceFraction`
+- constant `const idEventDef EV_Thread_TracePos`
+- constant `const idEventDef EV_Thread_Trigger`
+- constant `const idEventDef EV_Thread_VecCrossProduct`
+- constant `const idEventDef EV_Thread_VecDotProduct`
+- constant `const idEventDef EV_Thread_VecLength`
+- constant `const idEventDef EV_Thread_Wait`
+- constant `const idEventDef EV_Thread_WaitFor`
+- constant `const idEventDef EV_Thread_WaitForThread`
+- constant `const idEventDef EV_Thread_WaitFrame`
+- class `class idThread : idClass`
+- method `bool idThread::IsDoneProcessing( void )`
+- method `bool idThread::IsDying( void )`
+- method `bool idThread::ThreadDying( void )`
+- method `const char *idThread::GetThreadName( void )`
+- method `idThread *idThread::WaitingOnThread( void )`
+- method `int idThread::GetThreadNum( void )`
+- method `static idList<idThread *> &idThread::GetThreads( void )`
+- method `void idThread::ContinueProcessing( void )`
+- method `void idThread::DisableDebugInfo( void )`
+- method `void idThread::DoneProcessing( void )`
+- method `void idThread::EnableDebugInfo( void )`
+- method `void idThread::EndThread( void )`
+- method `void idThread::ManualControl( void )`
+- method `void idThread::SetThreadNum( int num )`
+- variable `static idEventFunc<idThread>[] idThread::eventCallbacks`
+- variable `static idList<idThread *> idThread::threadList`
+- variable `static idThread *idThread::currentThread`
+- variable `static idTypeInfo idThread::Type`
+- variable `static int idThread::threadIndex`
+- variable `static trace_t idThread::trace`
+- member `bool idThread::manualControl`
+- member `idDict idThread::spawnArgs`
+- member `idInterpreter idThread::interpreter`
+- member `idStr idThread::threadName`
+- member `idThread *idThread::waitingForThread`
+- member `int idThread::creationTime`
+- member `int idThread::lastExecuteTime`
+- member `int idThread::threadNum`
+- member `int idThread::waitingFor`
+- member `int idThread::waitingUntil`

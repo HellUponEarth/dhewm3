@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	testmodel and testanim: shows any model or animation in front of the player.
+
+===============================================================================
+*/
+
 #ifndef __ANIM_TESTMODEL_H__
 #define __ANIM_TESTMODEL_H__
 
@@ -56,6 +64,7 @@ public:
 	virtual bool			ShouldConstructScriptObjectAtSpawn( void ) const;
 
 	void					NextAnim( const idCmdArgs &args );
+	void					StartAnim( void );
 	void					PrevAnim( const idCmdArgs &args );
 	void					NextFrame( const idCmdArgs &args );
 	void					PrevFrame( const idCmdArgs &args );

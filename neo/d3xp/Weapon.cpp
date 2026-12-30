@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idWeapon: the view weapon and its model in the world. When it fires and reloads is up to its script in the pk4
+	(script/weapon_*.script), this is what the script can use.
+
+	Bullets and shells:		Event_LaunchProjectiles, Event_EjectBrass. Fists and chainsaw: Event_Melee
+	Ammo:					AmmoAvailable, UseAmmo. Drawing: PresentWeapon
+	Lights and flashes:		MuzzleFlashLight, UpdateFlashPosition
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/DeclEntityDef.h"
 #include "framework/DeclSkin.h"
@@ -58,7 +71,13 @@ static idCVar g_shotgunDamageScale( "g_shotgunDamageScale", "1", CVAR_GAME | CVA
 static idCVar g_shotgunSpreadScale( "g_shotgunSpreadScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"spread multiplier for shotgun pellets (1 = original, smaller = tighter)", 0.1f, 2.0f );
 
-// weapon_shotgun, and weapon_shotgun_double in Resurrection of Evil
+/*
+====================
+IsShotgunDef
+
+	weapon_shotgun, and weapon_shotgun_double in Resurrection of Evil
+====================
+*/
 static bool IsShotgunDef( const idDeclEntityDef *def ) {
 	return def && idStr::Icmpn( def->GetName(), "weapon_shotgun", 14 ) == 0;
 }
@@ -70,6 +89,11 @@ static bool IsShotgunDef( const idDeclEntityDef *def ) {
 static idCVar g_pistolDamageScale( "g_pistolDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"damage multiplier for the pistol (1 = original)", 0.1f, 5.0f );
 
+/*
+====================
+IsPistolDef
+====================
+*/
 static bool IsPistolDef( const idDeclEntityDef *def ) {
 	return def && idStr::Icmp( def->GetName(), "weapon_pistol" ) == 0;
 }
@@ -85,8 +109,14 @@ static idCVar g_flashlightLag( "g_flashlightLag", "1", CVAR_GAME | CVAR_ARCHIVE 
 static idCVar g_flashlightConeScale( "g_flashlightConeScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"width of the flashlight beam (1 = original, smaller = narrower); takes effect when the flashlight is (re)selected", 0.2f, 2.0f );
 
-// at least 1, so a weapon with a clip never becomes clipless. Multiplayer keeps the original sizes:
-// the clip count is sent in a few bits, and server and clients have to agree on it.
+/*
+====================
+ScaledClipValue
+
+	at least 1, so a weapon with a clip never becomes clipless. Multiplayer keeps the original sizes:
+	the clip count is sent in a few bits, and server and clients have to agree on it.
+====================
+*/
 static int ScaledClipValue( int value ) {
 	if ( value <= 0 || gameLocal.isMultiplayer || g_magazineScale.GetFloat() == 1.0f ) {
 		return value;
@@ -94,7 +124,13 @@ static int ScaledClipValue( int value ) {
 	return Max( 1, idMath::FtoiFast( value * g_magazineScale.GetFloat() + 0.5f ) );
 }
 
-// two shells or fewer are barrels, not a magazine: one shell less would leave the double barrel half loaded
+/*
+====================
+ScaledClipSize
+
+	two shells or fewer are barrels, not a magazine: one shell less would leave the double barrel half loaded
+====================
+*/
 static int ScaledClipSize( int value ) {
 	return value <= 2 ? value : ScaledClipValue( value );
 }
@@ -1731,21 +1767,6 @@ void idWeapon::HideWeapon( void ) {
 
 /*
 ================
-idWeapon::ShowWeapon
-================
-*/
-void idWeapon::ShowWeapon( void ) {
-	Show();
-	if ( worldModel.GetEntity() ) {
-		worldModel.GetEntity()->Show();
-	}
-	if ( lightOn ) {
-		MuzzleFlashLight();
-	}
-}
-
-/*
-================
 idWeapon::HideWorldModel
 ================
 */
@@ -2250,42 +2271,30 @@ idWeapon::AlertMonsters
 ================
 */
 void idWeapon::AlertMonsters( void ) {
-	trace_t	tr;
-	idEntity *ent;
 	idVec3 end = muzzleFlash.origin + muzzleFlash.axis * muzzleFlash.target;
 
-	gameLocal.clip.TracePoint( tr, muzzleFlash.origin, end, CONTENTS_OPAQUE | MASK_SHOT_RENDERMODEL | CONTENTS_FLASHLIGHT_TRIGGER, owner );
-	if ( g_debugWeapon.GetBool() ) {
-		gameRenderWorld->DebugLine( colorYellow, muzzleFlash.origin, end, 0 );
-		gameRenderWorld->DebugArrow( colorGreen, muzzleFlash.origin, tr.endpos, 2, 0 );
-	}
-
-	if ( tr.fraction < 1.0f ) {
-		ent = gameLocal.GetTraceEntity( tr );
-		if ( ent->IsType( idAI::Type ) ) {
-			static_cast<idAI *>( ent )->TouchedByFlashlight( owner );
-		} else if ( ent->IsType( idTrigger::Type ) ) {
-			ent->Signal( SIG_TOUCH );
-			ent->ProcessEvent( &EV_Touch, owner, &tr );
+	for ( int i = 0; i < 2; i++ ) {
+		if ( i == 1 ) {
+			// jitter the trace to try to catch cases where a trace down the center doesn't hit the monster
+			end += muzzleFlash.axis * muzzleFlash.right * idMath::Sin16( MS2SEC( gameLocal.time ) * 31.34f );
+			end += muzzleFlash.axis * muzzleFlash.up * idMath::Sin16( MS2SEC( gameLocal.time ) * 12.17f );
 		}
-	}
 
-	// jitter the trace to try to catch cases where a trace down the center doesn't hit the monster
-	end += muzzleFlash.axis * muzzleFlash.right * idMath::Sin16( MS2SEC( gameLocal.time ) * 31.34f );
-	end += muzzleFlash.axis * muzzleFlash.up * idMath::Sin16( MS2SEC( gameLocal.time ) * 12.17f );
-	gameLocal.clip.TracePoint( tr, muzzleFlash.origin, end, CONTENTS_OPAQUE | MASK_SHOT_RENDERMODEL | CONTENTS_FLASHLIGHT_TRIGGER, owner );
-	if ( g_debugWeapon.GetBool() ) {
-		gameRenderWorld->DebugLine( colorYellow, muzzleFlash.origin, end, 0 );
-		gameRenderWorld->DebugArrow( colorGreen, muzzleFlash.origin, tr.endpos, 2, 0 );
-	}
+		trace_t tr;
+		gameLocal.clip.TracePoint( tr, muzzleFlash.origin, end, CONTENTS_OPAQUE | MASK_SHOT_RENDERMODEL | CONTENTS_FLASHLIGHT_TRIGGER, owner );
+		if ( g_debugWeapon.GetBool() ) {
+			gameRenderWorld->DebugLine( colorYellow, muzzleFlash.origin, end, 0 );
+			gameRenderWorld->DebugArrow( colorGreen, muzzleFlash.origin, tr.endpos, 2, 0 );
+		}
 
-	if ( tr.fraction < 1.0f ) {
-		ent = gameLocal.GetTraceEntity( tr );
-		if ( ent->IsType( idAI::Type ) ) {
-			static_cast<idAI *>( ent )->TouchedByFlashlight( owner );
-		} else if ( ent->IsType( idTrigger::Type ) ) {
-			ent->Signal( SIG_TOUCH );
-			ent->ProcessEvent( &EV_Touch, owner, &tr );
+		if ( tr.fraction < 1.0f ) {
+			idEntity *ent = gameLocal.GetTraceEntity( tr );
+			if ( ent->IsType( idAI::Type ) ) {
+				static_cast<idAI *>( ent )->TouchedByFlashlight( owner );
+			} else if ( ent->IsType( idTrigger::Type ) ) {
+				ent->Signal( SIG_TOUCH );
+				ent->ProcessEvent( &EV_Touch, owner, &tr );
+			}
 		}
 	}
 }
@@ -2778,15 +2787,6 @@ idWeapon::LowAmmo
 */
 int	idWeapon::LowAmmo() const {
 	return lowAmmo;
-}
-
-/*
-================
-idWeapon::AmmoRequired
-================
-*/
-int	idWeapon::AmmoRequired( void ) const {
-	return ammoRequired;
 }
 
 #ifdef _D3XP

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Base of the forces that push physics objects from outside.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "physics/Force.h"

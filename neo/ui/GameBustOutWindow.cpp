@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The "Bust Out" arcade game: paddle, ball, bricks and power ups.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session_local.h"
 #include "renderer/Image.h"

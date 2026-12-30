@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	One line of editable text with history and tab completion, used by the console and the chat line.
+	What tab completes for a command comes from the argCompletion_t it was added with.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Common.h"
 #include "framework/KeyInput.h"

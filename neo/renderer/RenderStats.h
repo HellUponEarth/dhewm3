@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Benchmark ///////////////////////////////////////////////////////////////////////
 // What the renderer measured over a number of frames, for the benchmark command (framework/Benchmark.cpp).
 // Nothing is collected outside a capture, so normal play pays nothing for it.
 
@@ -65,4 +64,3 @@ void	R_Stats_AddBackEnd( double ms );
 bool	R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB );
 
 #endif /* !__RENDERSTATS_H__ */
-// End of Code Modification - Benchmark ////////////////////////////////////////////////////////////////

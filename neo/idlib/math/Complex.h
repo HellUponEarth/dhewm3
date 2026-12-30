@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Complex numbers, for the roots of polynomials.
+
+===============================================================================
+*/
+
 #ifndef __MATH_COMPLEX_H__
 #define __MATH_COMPLEX_H__
 

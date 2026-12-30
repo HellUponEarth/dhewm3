@@ -11,7 +11,18 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Carving Thread: before idlib's headers, which redefine names the standard library uses
+/*
+===============================================================================
+
+	idModelCarverLocal: the thread that cuts models for the game (idTearManager), see ModelCarve.h.
+
+	The game starts a task with Start and asks Finish every frame until it is done. Work does the cutting on the thread,
+	with a copy of the mesh, so the game never waits. New kind of cut: Apply.
+
+===============================================================================
+*/
+
+// before idlib's headers, which redefine names the standard library uses
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -28,7 +39,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "renderer/GpuSkinning.h"
 #include "renderer/ModelCarve.h"
 
-// Code Modification - Carving: converts between the renderer's MD5 meshes and CarveMesh, see ModelCarve.h
+/*
+===============================================================================
+
+	idModelCarverLocal
+
+	Converts between the renderer's MD5 meshes and CarveMesh, see ModelCarve.h
+
+===============================================================================
+*/
+
 class idModelCarverLocal : public idModelCarver {
 public:
 							idModelCarverLocal( void );
@@ -41,26 +61,24 @@ public:
 	virtual int				Start( const idRenderModel *model, const carveJob_t &job, bool threaded );
 	virtual bool			Finish( int job, const idRenderModel *model, carveResult_t &result );
 	virtual void			Cancel( int job );
-	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft, tetraFlesh_t *tetra );	// Code Modification - Flesh Tearing
-	virtual int				Extras( const idRenderModel *model, const carveExtra_t **list );	// Code Modification - Deep Cuts
+	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft, tetraFlesh_t *tetra );
+	virtual int				Extras( const idRenderModel *model, const carveExtra_t **list );
 	virtual int				Flaps( const idRenderModel *model, const carveFlap_t **list );
 	virtual void			SetLooks( const carveLook_t *looks, int num );
 	virtual idRenderModel *	Sinews( const idRenderModel *model, int seed, int num, float size, const idMaterial *flesh );
 	virtual int				SkinCenter( const idRenderModel *model, int joint, idVec3 &center );
 	void					Shutdown( void );
-	void					FreeNow( void );	// Code Modification - Flesh Tearing
+	void					FreeNow( void );
 
 private:
-	idList<idRenderModel *>	freed;				// Code Modification - Flesh Tearing: see Free()
-
 	// one new model without the parts only the main thread can make
 	typedef struct built_s {
-		bool				valid;
-		idCarveModel		carve;
-		idMD5Mesh *			meshes;			// one per mesh of carve; empty where the source's is shared
-		idList<carveOpening_t> openings;
-		int					boxVerts[MAX_CARVE_BOXES];
-		idBounds			box[MAX_CARVE_BOXES];
+		bool					valid;
+		idCarveModel			carve;
+		idMD5Mesh *				meshes;	// one per mesh of carve; empty where the source's is shared
+		idList<carveOpening_t>	openings;
+		int						boxVerts[MAX_CARVE_BOXES];
+		idBounds				box[MAX_CARVE_BOXES];
 	} built_t;
 
 	typedef struct task_s {
@@ -69,10 +87,10 @@ private:
 		built_t				built[2];		// [0] starts as the copy of the source model
 		bool				haveCut;
 		carveCut_t			cut;
-		bool				tore;			// Code Modification - Flesh Tearing
+		bool				tore;
 		softBody_t			soft;
 		tetraFlesh_t		tets;
-		sliceResult_t		sliced;			// Code Modification - Deep Cuts
+		sliceResult_t		sliced;
 		int					numTies;
 		carveTie_t			ties[MAX_CARVE_TIES];
 		int					pits;
@@ -80,12 +98,28 @@ private:
 		bool				done;			// guarded by lock
 		bool				cancelled;		// main thread only
 	} task_t;
+	// an explosion in a crowd is dozens of jobs. Each body has one at a time, so
+	// different threads never work on the same model.
+	enum { MAX_CARVE_THREADS = 4 };
 
-	static const idRenderModelMD5 *MD5( const idRenderModel *model );
+	idList<idRenderModel *>	freed;	// see Free()
+
+	// Everything the thread touches is in the task, a copy: the game can free or replace the model any time.
+	idList<task_t *>		tasks;	// main thread only
+	int						nextId;
+	std::thread				threads[MAX_CARVE_THREADS];	// start with the first hole
+	int						numThreads;
+	std::mutex				lock;
+	std::condition_variable	wake;
+	std::deque<task_t *>	queue;
+	bool					quit;
+
+	static const idRenderModelMD5 *	MD5( const idRenderModel *model );
 	static void				BindJoints( const idRenderModelMD5 &model, idList<idJointMat> &joints );
 	static void				Read( const idRenderModelMD5 &model, const idMaterial *flesh, idCarveModel &out );
 	static bool				Apply( idCarveModel &carve, const carveOp_t &op, bool &changed, idList<carveOpening_t> &openings );
 	static bool				WriteMesh( const idCarveMesh &in, const idCarveModel &model, idMD5Mesh &out );
+	static const idRenderModelMD5 *	Cut( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh, built_t &built, bool &changed );
 	static void				WriteMeshes( built_t &built );
 	static void				ShareMesh( const idMD5Mesh &in, idMD5Mesh &out );
 	static void				MoveMesh( idMD5Mesh &in, idMD5Mesh &out );
@@ -94,24 +128,15 @@ private:
 	static void				Work( task_t &task );
 	static void				FreeTask( task_t *task );
 	void					Run( void );
-
-	// Everything the thread touches is in the task, a copy: the game can free or replace the model any time.
-	idList<task_t *>		tasks;			// main thread only
-	int						nextId;
-	// Code Modification - Flesh Tearing: an explosion in a crowd is dozens of jobs. Each body has one at a time, so
-	// different threads never work on the same model.
-	enum { MAX_CARVE_THREADS = 4 };
-	std::thread				threads[MAX_CARVE_THREADS];	// start with the first hole
-	int						numThreads;
-	// End of Code Modification - Flesh Tearing
-	std::mutex				lock;
-	std::condition_variable	wake;
-	std::deque<task_t *>	queue;
-	bool					quit;
 };
 
 static idModelCarverLocal *modelCarver = NULL;		// not a static object: a fatal error exits without stopping the thread
 
+/*
+====================
+R_GetModelCarver
+====================
+*/
 idModelCarver *R_GetModelCarver( void ) {
 	if ( !modelCarver ) {
 		modelCarver = new idModelCarverLocal;
@@ -119,14 +144,22 @@ idModelCarver *R_GetModelCarver( void ) {
 	return modelCarver;
 }
 
-// Code Modification - Flesh Tearing
+/*
+====================
+R_FreeCarvedModels
+====================
+*/
 void R_FreeCarvedModels( void ) {
 	if ( modelCarver ) {
 		modelCarver->FreeNow();
 	}
 }
-// End of Code Modification - Flesh Tearing
 
+/*
+====================
+R_ShutdownModelCarver
+====================
+*/
 void R_ShutdownModelCarver( void ) {
 	// the object stays, because the game DLL still frees models through it when it is unloaded
 	if ( modelCarver ) {
@@ -134,6 +167,11 @@ void R_ShutdownModelCarver( void ) {
 	}
 }
 
+/*
+====================
+idModelCarverLocal::MD5
+====================
+*/
 const idRenderModelMD5 *idModelCarverLocal::MD5( const idRenderModel *model ) {
 	const idRenderModelMD5 *md5 = dynamic_cast<const idRenderModelMD5 *>( model );
 	if ( !md5 || md5->defaulted || md5->joints.Num() == 0 || md5->joints.Num() - md5->carveExtras.Num() > MAX_CARVE_JOINTS ) {
@@ -145,10 +183,20 @@ const idRenderModelMD5 *idModelCarverLocal::MD5( const idRenderModel *model ) {
 	return md5->meshes.Num() ? md5 : NULL;
 }
 
+/*
+====================
+idModelCarverLocal::CanCarve
+====================
+*/
 bool idModelCarverLocal::CanCarve( const idRenderModel *model ) const {
 	return MD5( model ) != NULL;
 }
 
+/*
+====================
+idModelCarverLocal::BindJoints
+====================
+*/
 void idModelCarverLocal::BindJoints( const idRenderModelMD5 &model, idList<idJointMat> &joints ) {
 	joints.SetNum( model.joints.Num() );
 	for ( int i = 0; i < model.joints.Num(); i++ ) {
@@ -165,11 +213,16 @@ void idModelCarverLocal::BindJoints( const idRenderModelMD5 &model, idList<idJoi
 	}
 }
 
+/*
+====================
+idModelCarverLocal::Read
+====================
+*/
 void idModelCarverLocal::Read( const idRenderModelMD5 &model, const idMaterial *flesh, idCarveModel &out ) {
 	idList<idJointMat> joints;
 	BindJoints( model, joints );
 	const int numJoints = joints.Num();
-	out.extras = model.carveExtras;		// Code Modification - Deep Cuts
+	out.extras = model.carveExtras;
 	out.flaps = model.carveFlaps;
 	out.fleshShader = flesh;
 	out.jointAxis.SetNum( numJoints );
@@ -245,6 +298,11 @@ void idModelCarverLocal::Read( const idRenderModelMD5 &model, const idMaterial *
 	}
 }
 
+/*
+====================
+idModelCarverLocal::ShareMesh
+====================
+*/
 void idModelCarverLocal::ShareMesh( const idMD5Mesh &in, idMD5Mesh &out ) {
 	if ( !in.shared ) {
 		in.shared = new int( 1 );
@@ -260,16 +318,20 @@ void idModelCarverLocal::ShareMesh( const idMD5Mesh &in, idMD5Mesh &out ) {
 	out.deformInfo = in.deformInfo;
 }
 
+/*
+====================
+idModelCarverLocal::WriteMesh
+====================
+*/
 bool idModelCarverLocal::WriteMesh( const idCarveMesh &in, const idCarveModel &model, idMD5Mesh &out ) {
 	const int numVerts = in.NumVerts();
-	// Code Modification - Carving Thread: R_BuildDeformInfo ends the level with an error on a bad index, which only
+	// R_BuildDeformInfo ends the level with an error on a bad index, which only
 	// the main thread may do. None is known; this only keeps a mistake from taking the game down.
 	for ( int i = 0; i < in.tris.Num(); i++ ) {
 		if ( in.tris[i] < 0 || in.tris[i] >= numVerts ) {
 			return false;
 		}
 	}
-	// End of Code Modification - Carving Thread
 	out.shader = in.shader;
 	out.texCoords = in.st;
 	out.numTris = in.tris.Num() / 3;
@@ -294,12 +356,17 @@ bool idModelCarverLocal::WriteMesh( const idCarveMesh &in, const idCarveModel &m
 	return true;
 }
 
-// false = this operation leaves nothing to draw
+/*
+====================
+idModelCarverLocal::Apply
+
+	false = this operation leaves nothing to draw
+====================
+*/
 bool idModelCarverLocal::Apply( idCarveModel &carve, const carveOp_t &op, bool &changed, idList<carveOpening_t> &openings ) {
-	const int numJoints = carve.NumBase();		// Code Modification - Deep Cuts: Split looks after the others
+	const int numJoints = carve.NumBase();		// Split looks after the others
 	openings.Clear();
 	if ( !op.split ) {
-		// Code Modification - Deep Cuts
 		if ( !op.slash || op.hole.extents.x > 0.0f ) {
 			changed |= carve.Hole( op.hole, &openings );
 		}
@@ -307,7 +374,6 @@ bool idModelCarverLocal::Apply( idCarveModel &carve, const carveOp_t &op, bool &
 			carve.Slash( op.flaps, op.hole );
 			changed = true;
 		}
-		// End of Code Modification - Deep Cuts
 		return true;
 	}
 	if ( op.cut.joint < 0 || op.cut.joint >= numJoints || op.cut.child < ( op.cut.numLine ? 0 : 1 ) || op.cut.child >= numJoints || op.fallback < 0 || op.fallback >= numJoints ) {
@@ -321,7 +387,13 @@ bool idModelCarverLocal::Apply( idCarveModel &carve, const carveOp_t &op, bool &
 	return carve.Split( op.cut, op.keepFar, keep, op.fallback, &openings );
 }
 
-// the expensive half of making a model; any thread
+/*
+====================
+idModelCarverLocal::WriteMeshes
+
+	The expensive half of making a model; any thread
+====================
+*/
 void idModelCarverLocal::WriteMeshes( built_t &built ) {
 	built.meshes = new idMD5Mesh[ Max( built.carve.meshes.Num(), 1 ) ];
 	int numMeshes = 0;
@@ -339,6 +411,11 @@ void idModelCarverLocal::WriteMeshes( built_t &built ) {
 	built.valid = numMeshes > 0;
 }
 
+/*
+====================
+idModelCarverLocal::MoveMesh
+====================
+*/
 void idModelCarverLocal::MoveMesh( idMD5Mesh &in, idMD5Mesh &out ) {
 	out.texCoords.Swap( in.texCoords );
 	out.numWeights = in.numWeights;
@@ -352,7 +429,13 @@ void idModelCarverLocal::MoveMesh( idMD5Mesh &in, idMD5Mesh &out ) {
 	in.deformInfo = NULL;
 }
 
-// The cheap half, on the main thread: idStr and the counters of shared meshes are not safe anywhere else.
+/*
+====================
+idModelCarverLocal::Assemble
+
+	The cheap half, on the main thread: idStr and the counters of shared meshes are not safe anywhere else.
+====================
+*/
 idRenderModel *idModelCarverLocal::Assemble( const idRenderModelMD5 &source, built_t &built, bool soft ) {
 	if ( !built.valid ) {
 		return NULL;
@@ -373,11 +456,11 @@ idRenderModel *idModelCarverLocal::Assemble( const idRenderModelMD5 &source, bui
 	result->joints.SetGranularity( 1 );
 	result->joints.SetNum( numJoints );
 	for ( int i = 0; i < numJoints; i++ ) {
-		result->joints[i].name = soft ? va( "soft%d", i ) :	// Code Modification - Flesh Tearing
-			i < carve.NumBase() ? source.joints[i].name.c_str() : va( "flap%d", i );	// Code Modification - Deep Cuts
+		result->joints[i].name = soft ? va( "soft%d", i ) :
+			i < carve.NumBase() ? source.joints[i].name.c_str() : va( "flap%d", i );
 		result->joints[i].parent = carve.jointParent[i] >= 0 ? &result->joints[ carve.jointParent[i] ] : NULL;
 	}
-	// Code Modification - Flesh Tearing: a soft piece has joints of its own, none with a parent
+	// a soft piece has joints of its own, none with a parent
 	if ( soft ) {
 		result->defaultPose.SetNum( numJoints );
 		for ( int i = 0; i < numJoints; i++ ) {
@@ -387,7 +470,7 @@ idRenderModel *idModelCarverLocal::Assemble( const idRenderModelMD5 &source, bui
 	} else {
 		result->defaultPose = source.defaultPose;
 		result->restPose = source.restPose;
-		// Code Modification - Deep Cuts: the pose is relative to the parent, which is the joint they are a copy of
+		// the pose is relative to the parent, which is the joint they are a copy of
 		result->defaultPose.SetNum( numJoints );
 		for ( int i = carve.NumBase(); i < numJoints; i++ ) {
 			result->defaultPose[i].q.Set( 0.0f, 0.0f, 0.0f, 1.0f );
@@ -395,9 +478,7 @@ idRenderModel *idModelCarverLocal::Assemble( const idRenderModelMD5 &source, bui
 		}
 		result->carveExtras = carve.extras;
 		result->carveFlaps = carve.flaps;
-		// End of Code Modification - Deep Cuts
 	}
-	// End of Code Modification - Flesh Tearing
 	// filled in place: idMD5Mesh owns plain pointers and must never be copied by the list
 	result->meshes.SetGranularity( 1 );
 	result->meshes.SetNum( numMeshes );
@@ -419,22 +500,38 @@ idRenderModel *idModelCarverLocal::Assemble( const idRenderModelMD5 &source, bui
 
 /*
 ====================
-idModelCarverLocal::Carve
+idModelCarverLocal::Cut
+
+	Applies the cuts to a copy of the model. Returns the model, NULL if it can't be carved.
 ====================
 */
-idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh ) {
+const idRenderModelMD5 *idModelCarverLocal::Cut( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh, built_t &built, bool &changed ) {
 	const idRenderModelMD5 *md5 = MD5( model );
 	if ( !md5 || !flesh ) {
 		return NULL;
 	}
-	built_t built;
 	built.meshes = NULL;
 	Read( *md5, flesh, built.carve );
-	bool changed = false;
+	changed = false;
 	for ( int i = 0; i < numOps; i++ ) {
 		if ( !Apply( built.carve, ops[i], changed, built.openings ) ) {
 			return NULL;
 		}
+	}
+	return md5;
+}
+
+/*
+====================
+idModelCarverLocal::Carve
+====================
+*/
+idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh ) {
+	built_t built;
+	bool changed;
+	const idRenderModelMD5 *md5 = Cut( model, ops, numOps, flesh, built, changed );
+	if ( !md5 ) {
+		return NULL;
 	}
 	if ( !changed ) {
 		return NULL;
@@ -445,9 +542,15 @@ idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carv
 	return result;
 }
 
-// Code Modification - Flesh Tearing: with a render thread, freeing a model waits until the last frame is drawn. The
-// game does this in its tic for every tear, which cost it a good part of a frame each time. The next scene has to
-// wait for the same thing anyway, so the models go there.
+/*
+====================
+idModelCarverLocal::Free
+
+	With a render thread, freeing a model waits until the last frame is drawn. The
+	game does this in its tic for every tear, which cost it a good part of a frame each time. The next scene has to
+	wait for the same thing anyway, so the models go there.
+====================
+*/
 void idModelCarverLocal::Free( idRenderModel *model ) {
 	if ( model && quit ) {
 		renderModelManager->FreeModel( model );		// no more scenes: the game DLL is being unloaded
@@ -456,33 +559,47 @@ void idModelCarverLocal::Free( idRenderModel *model ) {
 	}
 }
 
+/*
+====================
+idModelCarverLocal::FreeNow
+====================
+*/
 void idModelCarverLocal::FreeNow( void ) {
 	for ( int i = 0; i < freed.Num(); i++ ) {
 		renderModelManager->FreeModel( freed[i] );
 	}
 	freed.SetNum( 0, false );
 }
-// End of Code Modification - Flesh Tearing
 
 /*
 ===============================================================================
 
-	Code Modification - Carving Thread: jobs
+	jobs
 
 ===============================================================================
 */
 
+/*
+====================
+idModelCarverLocal::idModelCarverLocal
+====================
+*/
 idModelCarverLocal::idModelCarverLocal( void ) {
 	nextId = 0;
 	numThreads = 0;
 	quit = false;
 }
 
+/*
+====================
+idModelCarverLocal::Copy
+====================
+*/
 void idModelCarverLocal::Copy( const idCarveModel &in, idCarveModel &out ) {
 	out.jointAxis = in.jointAxis;
 	out.jointOrigin = in.jointOrigin;
 	out.jointParent = in.jointParent;
-	out.extras = in.extras;			// Code Modification - Deep Cuts
+	out.extras = in.extras;
 	out.flaps = in.flaps;
 	out.fleshShader = in.fleshShader;
 	for ( int m = 0; m < in.meshes.Num(); m++ ) {
@@ -490,12 +607,17 @@ void idModelCarverLocal::Copy( const idCarveModel &in, idCarveModel &out ) {
 	}
 }
 
-// any thread
+/*
+====================
+idModelCarverLocal::Work
+
+	Any thread
+====================
+*/
 void idModelCarverLocal::Work( task_t &task ) {
 	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 	carveJob_t &job = task.job;
-	idCarveModel &source = task.built[0].carve;
-	// Code Modification - Deep Cuts
+	const idCarveModel &source = task.built[0].carve;
 	if ( job.slice ) {
 		if ( !source.PlanSlash( job.blade, job.canCut, job.ops[0].hole, job.ops[0].flaps, task.sliced ) ) {
 			task.msec = std::chrono::duration<float, std::milli>( std::chrono::steady_clock::now() - start ).count();
@@ -511,7 +633,6 @@ void idModelCarverLocal::Work( task_t &task ) {
 			job.ops[0].flaps.child = 0;
 		}
 	}
-	// End of Code Modification - Deep Cuts
 	carveHole_t *pits[MAX_CARVE_PITS + 1];
 	int numPits = 0;
 	for ( int p = 0; p < job.numPits; p++ ) {
@@ -544,7 +665,6 @@ void idModelCarverLocal::Work( task_t &task ) {
 		// both halves start from the same body
 		Copy( source, task.built[1].carve );
 	}
-	// Code Modification - Flesh Tearing
 	if ( ( job.burst > 0 || job.rend ) && !burst ) {
 		job.numOps = 0;		// no limb there
 	}
@@ -559,7 +679,6 @@ void idModelCarverLocal::Work( task_t &task ) {
 			job.ops[0].hole = job.tearHole;
 		}
 	}
-	// End of Code Modification - Flesh Tearing
 	for ( int i = 0; i < job.numOps; i++ ) {
 		built_t &built = task.built[i];
 		bool changed = false;
@@ -595,6 +714,11 @@ void idModelCarverLocal::Work( task_t &task ) {
 	task.msec = std::chrono::duration<float, std::milli>( std::chrono::steady_clock::now() - start ).count();
 }
 
+/*
+====================
+idModelCarverLocal::Run
+====================
+*/
 void idModelCarverLocal::Run( void ) {
 	std::unique_lock<std::mutex> l( lock );
 	for ( ;; ) {
@@ -615,6 +739,11 @@ void idModelCarverLocal::Run( void ) {
 	R_FreeTriSurfThreadData();
 }
 
+/*
+====================
+idModelCarverLocal::Start
+====================
+*/
 int idModelCarverLocal::Start( const idRenderModel *model, const carveJob_t &job, bool threaded ) {
 	const idRenderModelMD5 *md5 = MD5( model );
 	if ( !md5 || !job.flesh || quit ) {
@@ -625,7 +754,7 @@ int idModelCarverLocal::Start( const idRenderModel *model, const carveJob_t &job
 	task->job = job;
 	task->haveCut = false;
 	task->cut = carveCut_t();
-	memset( &task->sliced, 0, sizeof( task->sliced ) );	// Code Modification - Deep Cuts
+	memset( &task->sliced, 0, sizeof( task->sliced ) );
 	task->tore = false;
 	task->numTies = 0;
 	task->pits = 0;
@@ -662,19 +791,29 @@ int idModelCarverLocal::Start( const idRenderModel *model, const carveJob_t &job
 	return task->id;
 }
 
+/*
+====================
+idModelCarverLocal::FreeTask
+====================
+*/
 void idModelCarverLocal::FreeTask( task_t *task ) {
 	delete[] task->built[0].meshes;
 	delete[] task->built[1].meshes;
 	delete task;
 }
 
+/*
+====================
+idModelCarverLocal::Finish
+====================
+*/
 bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResult_t &result ) {
 	result.haveCut = false;
 	result.tore = false;
 	result.numTies = 0;
 	result.pits = 0;
 	result.msec = 0.0f;
-	memset( &result.sliced, 0, sizeof( result.sliced ) );	// Code Modification - Deep Cuts
+	memset( &result.sliced, 0, sizeof( result.sliced ) );
 	for ( int i = 0; i < 2; i++ ) {
 		result.halves[i].model = NULL;
 		result.halves[i].numOpenings = 0;
@@ -720,13 +859,11 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 	result.pits = task->pits;
 	result.firstPit = task->job.ops[0].hole;
 	memcpy( result.pitHoles, task->job.pits, sizeof( result.pitHoles ) );
-	// Code Modification - Deep Cuts
 	result.sliced = task->sliced;
 	if ( task->sliced.cut ) {
 		result.slit = task->job.ops[0].hole;
 		result.flaps = task->job.ops[0].flaps;
 	}
-	// End of Code Modification - Deep Cuts
 	for ( int i = 0; i < task->job.numOps; i++ ) {
 		carveHalf_t &half = result.halves[i];
 		half.model = Assemble( *md5, task->built[i], false );
@@ -742,7 +879,6 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 			half.box[b] = task->built[i].box[b];
 		}
 	}
-	// Code Modification - Flesh Tearing
 	if ( task->tore && result.halves[0].model ) {
 		result.halves[1].model = Assemble( *md5, task->built[1], true );
 		result.tore = result.halves[1].model != NULL;
@@ -754,12 +890,17 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 			result.soft = task->soft;
 		}
 	}
-	// End of Code Modification - Flesh Tearing
 	FreeTask( task );
 	return true;
 }
 
-// The thread may be in the middle of it, so the task goes when it is done.
+/*
+====================
+idModelCarverLocal::Cancel
+
+	The thread may be in the middle of it, so the task goes when it is done.
+====================
+*/
 void idModelCarverLocal::Cancel( int job ) {
 	for ( int i = tasks.Num() - 1; i >= 0; i-- ) {
 		task_t *task = tasks[i];
@@ -786,20 +927,17 @@ void idModelCarverLocal::Cancel( int job ) {
 	}
 }
 
-// Code Modification - Flesh Tearing
+/*
+====================
+idModelCarverLocal::Tear
+====================
+*/
 idRenderModel *idModelCarverLocal::Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft, tetraFlesh_t *tetra ) {
-	const idRenderModelMD5 *md5 = MD5( model );
-	if ( !md5 || !flesh ) {
-		return NULL;
-	}
 	built_t built;
-	built.meshes = NULL;
-	Read( *md5, flesh, built.carve );
-	bool changed = false;
-	for ( int i = 0; i < numOps; i++ ) {
-		if ( !Apply( built.carve, ops[i], changed, built.openings ) ) {
-			return NULL;
-		}
+	bool changed;
+	const idRenderModelMD5 *md5 = Cut( model, ops, numOps, flesh, built, changed );
+	if ( !md5 ) {
+		return NULL;
 	}
 	if ( !built.carve.Chunk( hole, soft, tetra ) ) {
 		return NULL;
@@ -809,8 +947,12 @@ idRenderModel *idModelCarverLocal::Tear( const idRenderModel *model, const carve
 	delete[] built.meshes;
 	return result;
 }
-// End of Code Modification - Flesh Tearing
 
+/*
+====================
+idModelCarverLocal::Shutdown
+====================
+*/
 void idModelCarverLocal::Shutdown( void ) {
 	{
 		std::lock_guard<std::mutex> l( lock );
@@ -821,35 +963,52 @@ void idModelCarverLocal::Shutdown( void ) {
 		threads[i].join();
 	}
 	numThreads = 0;
-	FreeNow();	// Code Modification - Flesh Tearing
+	FreeNow();
 	queue.clear();
 	for ( int i = 0; i < tasks.Num(); i++ ) {
 		FreeTask( tasks[i] );
 	}
 	tasks.Clear();
 }
-// End of Code Modification - Carving Thread
 
-// Code Modification - Deep Cuts
+/*
+====================
+idModelCarverLocal::Extras
+====================
+*/
 int idModelCarverLocal::Extras( const idRenderModel *model, const carveExtra_t **list ) {
 	const idRenderModelMD5 *md5 = dynamic_cast<const idRenderModelMD5 *>( model );
 	*list = md5 ? md5->carveExtras.Ptr() : NULL;
 	return md5 ? md5->carveExtras.Num() : 0;
 }
 
+/*
+====================
+idModelCarverLocal::Flaps
+====================
+*/
 int idModelCarverLocal::Flaps( const idRenderModel *model, const carveFlap_t **list ) {
 	const idRenderModelMD5 *md5 = dynamic_cast<const idRenderModelMD5 *>( model );
 	*list = md5 ? md5->carveFlaps.Ptr() : NULL;
 	return md5 ? md5->carveFlaps.Num() : 0;
 }
-// End of Code Modification - Deep Cuts
 
+/*
+====================
+idModelCarverLocal::SetLooks
+====================
+*/
 void idModelCarverLocal::SetLooks( const carveLook_t *looks, int num ) {
 	for ( int i = 0; i < num && i < MAX_CARVE_LOOKS; i++ ) {
 		idCarveModel::looks[i] = looks[i];
 	}
 }
 
+/*
+====================
+idModelCarverLocal::Sinews
+====================
+*/
 idRenderModel *idModelCarverLocal::Sinews( const idRenderModel *model, int seed, int num, float size, const idMaterial *flesh ) {
 	const idRenderModelMD5 *md5 = MD5( model );
 	if ( !md5 || !flesh || num < 1 || num > MAX_CARVE_TIES ) {
@@ -865,6 +1024,11 @@ idRenderModel *idModelCarverLocal::Sinews( const idRenderModel *model, int seed,
 	return result;
 }
 
+/*
+====================
+idModelCarverLocal::SkinCenter
+====================
+*/
 int idModelCarverLocal::SkinCenter( const idRenderModel *model, int joint, idVec3 &center ) {
 	center.Zero();
 	const idRenderModelMD5 *md5 = MD5( model );
@@ -900,7 +1064,7 @@ int idModelCarverLocal::SkinCenter( const idRenderModel *model, int joint, idVec
 ====================
 idModelCarverLocal::SetRestPose
 
-The model keeps the first pose it takes: savegames have the holes in it.
+	The model keeps the first pose it takes: savegames have the holes in it.
 ====================
 */
 void idModelCarverLocal::SetRestPose( const idRenderModel *model, const idJointQuat *pose, int numJoints ) {
@@ -951,6 +1115,11 @@ void idModelCarverLocal::SetRestPose( const idRenderModel *model, const idJointQ
 	md5->restPose.Clear();
 }
 
+/*
+====================
+idModelCarverLocal::BindPose
+====================
+*/
 void idModelCarverLocal::BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis ) {
 	origin.Zero();
 	axis.Identity();
@@ -962,4 +1131,3 @@ void idModelCarverLocal::BindPose( const idRenderModel *model, int joint, idVec3
 		axis = joints[joint].ToMat3();
 	}
 }
-// End of Code Modification - Carving

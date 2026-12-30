@@ -23,24 +23,24 @@ static const float	MAX_SPEED			= 1500.0f;
 static const float	GLINT_HALF_WIDTH	= 0.09f;
 
 /*
-================
-idGlassBits::glassPoly_t::Area
-================
+====================
+idGlassBits::glassPoly_t::SignedArea
+====================
 */
-float idGlassBits::glassPoly_t::Area( void ) const {
+float idGlassBits::glassPoly_t::SignedArea( void ) const {
 	float area = 0.0f;
 	for ( int i = 2; i < numPoints; i++ ) {
 		const idVec2 a = points[i - 1].ToVec2() - points[0].ToVec2();
 		const idVec2 b = points[i].ToVec2() - points[0].ToVec2();
 		area += a.x * b.y - a.y * b.x;
 	}
-	return 0.5f * idMath::Fabs( area );
+	return 0.5f * area;
 }
 
 /*
-================
+====================
 idGlassBits::glassPoly_t::Center
-================
+====================
 */
 idVec2 idGlassBits::glassPoly_t::Center( void ) const {
 	idVec2 center( 0.0f, 0.0f );
@@ -51,9 +51,9 @@ idVec2 idGlassBits::glassPoly_t::Center( void ) const {
 }
 
 /*
-================
+====================
 idGlassBits::idGlassBits
-================
+====================
 */
 idGlassBits::idGlassBits( void ) {
 	bits.SetGranularity( 1024 );
@@ -62,12 +62,12 @@ idGlassBits::idGlassBits( void ) {
 }
 
 /*
-================
+====================
 idGlassBits::Cut
 
-Always across the longest way through the piece, but never quite straight. The areas
-differ a lot on purpose: broken glass is a few large pieces and very many small ones.
-================
+	Always across the longest way through the piece, but never quite straight. The areas
+	differ a lot on purpose: broken glass is a few large pieces and very many small ones.
+====================
 */
 void idGlassBits::Cut( const glassPoly_t &poly, const float area, idRandom2 &random, idList<glassPoly_t> &pieces ) {
 	idList<glassPoly_t> stack;
@@ -126,9 +126,9 @@ void idGlassBits::Cut( const glassPoly_t &poly, const float area, idRandom2 &ran
 }
 
 /*
-================
+====================
 idGlassBits::Add
-================
+====================
 */
 void idGlassBits::Add( const glassPoly_t &poly, const idVec3 &origin, const idMat3 &axis, const idVec3 &velocity, const idVec3 &spin ) {
 	glassBit_t bit;
@@ -156,9 +156,9 @@ void idGlassBits::Add( const glassPoly_t &poly, const idVec3 &origin, const idMa
 }
 
 /*
-================
+====================
 idGlassBits::Crumble
-================
+====================
 */
 void idGlassBits::Crumble( const glassPoly_t &poly, const idVec3 &origin, const idMat3 &axis, const float bitArea, const idVec3 &velocity, const float scatter, idRandom2 &random ) {
 	idList<glassPoly_t> pieces;
@@ -190,9 +190,9 @@ void idGlassBits::Crumble( const glassPoly_t &poly, const idVec3 &origin, const 
 }
 
 /*
-================
+====================
 idGlassBits::AddResting
-================
+====================
 */
 void idGlassBits::AddResting( const glassPoly_t &poly, const idVec3 &origin, const idMat3 &axis ) {
 	Add( poly, origin, axis, vec3_origin, vec3_origin );
@@ -201,12 +201,12 @@ void idGlassBits::AddResting( const glassPoly_t &poly, const idVec3 &origin, con
 }
 
 /*
-================
+====================
 idGlassBits::Think
 
-A trace per bit and tic would cost several ms. The way of a bit is known in advance, so a
-trace along a part of it is good for many tics.
-================
+	A trace per bit and tic would cost several ms. The way of a bit is known in advance, so a
+	trace along a part of it is good for many tics.
+====================
 */
 bool idGlassBits::Think( const idEntity *owner, idRandom2 &random ) {
 	if ( numMoving == 0 ) {
@@ -305,9 +305,9 @@ bool idGlassBits::Think( const idEntity *owner, idRandom2 &random ) {
 }
 
 /*
-================
+====================
 idGlassBits::CountTriangles
-================
+====================
 */
 void idGlassBits::CountTriangles( int &numVerts, int &numIndexes, const bool backSides ) const {
 	for ( int i = 0; i < bits.Num(); i++ ) {
@@ -317,9 +317,9 @@ void idGlassBits::CountTriangles( int &numVerts, int &numIndexes, const bool bac
 }
 
 /*
-================
+====================
 idGlassBits::AddTriangles
-================
+====================
 */
 void idGlassBits::AddTriangles( srfTriangles_t *tris, const dword color, const bool backSides ) const {
 	for ( int i = 0; i < bits.Num(); i++ ) {
@@ -349,21 +349,21 @@ void idGlassBits::AddTriangles( srfTriangles_t *tris, const dword color, const b
 }
 
 /*
-================
+====================
 idGlassBits::HasGlint
 
-They add up, and where hundreds lie on a window sill it would be a white bar. In a heap only a few
-catch the light.
-================
+	They add up, and where hundreds lie on a window sill it would be a white bar. In a heap only a few
+	catch the light.
+====================
 */
 bool idGlassBits::HasGlint( const glassBit_t &bit ) {
 	return ( bit.checkTime != 0 || ( idMath::Ftoi( bit.points[0].z * 4096.0f ) & 3 ) == 0 );
 }
 
 /*
-================
+====================
 idGlassBits::NumGlints
-================
+====================
 */
 int idGlassBits::NumGlints( void ) const {
 	int num = 0;
@@ -374,11 +374,11 @@ int idGlassBits::NumGlints( void ) const {
 }
 
 /*
-================
+====================
 idGlassBits::AddGlints
 
-The longest edge of a bit, 4 vertexes and 12 indexes each.
-================
+	The longest edge of a bit, 4 vertexes and 12 indexes each.
+====================
 */
 void idGlassBits::AddGlints( srfTriangles_t *tris, const idVec2 &st, const bool backSides ) const {
 	static const int quadIndexes[12] = { 0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3 };
@@ -421,9 +421,9 @@ void idGlassBits::AddGlints( srfTriangles_t *tris, const idVec2 &st, const bool 
 }
 
 /*
-================
+====================
 idGlassBits::Save
-================
+====================
 */
 void idGlassBits::Save( idSaveGame *savefile ) const {
 	savefile->WriteBounds( bounds );
@@ -449,9 +449,9 @@ void idGlassBits::Save( idSaveGame *savefile ) const {
 }
 
 /*
-================
+====================
 idGlassBits::Restore
-================
+====================
 */
 void idGlassBits::Restore( idRestoreGame *savefile ) {
 	int num;

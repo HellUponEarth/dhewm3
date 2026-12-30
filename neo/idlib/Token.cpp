@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	One token of a lexer: its text, its type and, for numbers, its value.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Math.h"
 

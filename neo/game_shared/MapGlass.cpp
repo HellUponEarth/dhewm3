@@ -15,8 +15,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "MapGlass.h"
 
 typedef struct mapGlass_s {
-	const char *			map;
-	const char *			entity;
+	const char *	map;
+	const char *	entity;
 } mapGlass_t;
 
 // To make another window break, add it here. It has to be a func_static that is nothing but flat glass
@@ -26,12 +26,12 @@ static const mapGlass_t mapGlass[] = {
 };
 
 /*
-================
+====================
 MapGlass_Spawn
 
-The level was built around glass that never breaks. So whoever could not walk through
-before still can't, only shots, thrown things and dead bodies get through the hole.
-================
+	The level was built around glass that never breaks. So whoever could not walk through
+	before still can't, only shots, thrown things and dead bodies get through the hole.
+====================
 */
 bool MapGlass_Spawn( const char *mapName, const idDict &args ) {
 	if ( gameLocal.isMultiplayer || !cvarSystem->GetCVarBool( "g_glassFracture" ) ) {

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Joins neighbouring areas again where the result is still convex. Fewer areas, faster routes.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/aas/AASBuild_local.h"

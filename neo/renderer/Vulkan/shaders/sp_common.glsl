@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Code Modification - Lumen GI: what the screen probe passes share (r_vkGIMode 1, the final gather in the style of
+// what the screen probe passes share (r_vkGIMode 1, the final gather in the style of
 // Unreal Engine's Lumen; written from its published description, no code of it).
 //
 // A probe sits on a surface on screen: one per tile of spGrid.z x spGrid.z pixels, and up to 4 more in tiles whose
@@ -43,40 +43,76 @@ struct ScreenProbeSH {
 	vec4	b;
 };
 
+/*
+====================
+SP_Index
+====================
+*/
 uint SP_Index( ivec2 tile ) {
 	return uint( tile.x ) + uint( tile.y ) * gc.spGrid.x;
 }
 
-// top left texel of a probe's map in the atlases; adaptive probes follow in the rows below the tiles
+/*
+====================
+SP_Atlas
+
+	Top left texel of a probe's map in the atlases; adaptive probes follow in the rows below the tiles
+====================
+*/
 ivec2 SP_Atlas( uint probe ) {
 	return ivec2( probe % gc.spGrid.x, probe / gc.spGrid.x ) * SP_SIDE;
 }
 
+/*
+====================
+SP_Normal
+====================
+*/
 vec3 SP_Normal( uint packed ) {
 	return OctDecode( unpackSnorm2x16( packed ) );
 }
 
-// the direction through a point of the map, and the solid angle of a texel there
+/*
+====================
+SP_Direction
+
+	The direction through a point of the map, and the solid angle of a texel there
+====================
+*/
 vec3 SP_Direction( vec2 texel ) {
 	return OctDecode( texel / float( SP_SIDE ) * 2.0 - 1.0 );
 }
 
+/*
+====================
+SP_SolidAngle
+====================
+*/
 float SP_SolidAngle( vec2 texel ) {
 	vec2 e = texel / float( SP_SIDE ) * 2.0 - 1.0;
-	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
-	float t = clamp( -n.z, 0.0, 1.0 );
-	n.x += n.x >= 0.0 ? -t : t;
-	n.y += n.y >= 0.0 ? -t : t;
+	vec3 n = OctUnfold( e );
 	float r = inversesqrt( dot( n, n ) );
 	return r * r * r * 4.0 / float( SP_SIDE * SP_SIDE );
 }
 
-// world size of a pixel at view distance w
+/*
+====================
+SP_PixelSize
+
+	World size of a pixel at view distance w
+====================
+*/
 float SP_PixelSize( float w ) {
 	return w * 2.0 * lc.renderSize.z * length( vec3( lc.invRows[0].x, lc.invRows[1].x, lc.invRows[2].x ) );
 }
 
-// how well a probe stands for a surface sample: both on one plane, facing the same way
+/*
+====================
+SP_Weight
+
+	How well a probe stands for a surface sample: both on one plane, facing the same way
+====================
+*/
 float SP_Weight( vec3 probePos, vec3 probeNormal, vec3 p, vec3 n, float footprint ) {
 	vec3 d = probePos - p;
 	float plane = max( abs( dot( d, n ) ), abs( dot( d, probeNormal ) ) );
@@ -84,8 +120,3 @@ float SP_Weight( vec3 probePos, vec3 probeNormal, vec3 p, vec3 n, float footprin
 	facing *= facing;
 	return exp2( -6.0 * plane / footprint ) * facing * facing;
 }
-
-float SP_Luminance( vec3 c ) {
-	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-}
-// End of Code Modification - Lumen GI

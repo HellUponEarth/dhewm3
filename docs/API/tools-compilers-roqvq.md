@@ -1,0 +1,319 @@
+# tools-compilers-roqvq
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/tools/compilers/roqvq/NSBitmapImageRep.cpp
+
+- method `NSBitmapImageRep &NSBitmapImageRep::operator=( const NSBitmapImageRep &a )`
+- method `NSBitmapImageRep::NSBitmapImageRep( const char *filename )`
+- method `NSBitmapImageRep::NSBitmapImageRep( int wide, int high )`
+- method `NSBitmapImageRep::NSBitmapImageRep( void )`
+- method `NSBitmapImageRep::~NSBitmapImageRep( void )`
+- method `bool NSBitmapImageRep::hasAlpha( void )`
+- method `byte *NSBitmapImageRep::bitmapData( void )`
+- method `int NSBitmapImageRep::pixelsHigh( void )`
+- method `int NSBitmapImageRep::pixelsWide( void )`
+- method `int NSBitmapImageRep::samplesPerPixel( void )`
+
+## neo/tools/compilers/roqvq/codec.cpp
+
+- function `float glimit( const float val )`
+- macro `#define STRIDE_FACTOR` good value for stride factor is not well-understood
+- method `codec::codec( void )`
+- method `codec::~codec( void )`
+- method `float codec::GetCurrentRMSE( quadcel *pquad )`
+- method `float codec::Snr( byte *old, byte *bnew, int size )`
+- method `int codec::AddQuad( quadcel *pquad, int lownum )`
+- method `int codec::BestCodeword( unsigned char *tempvector, int dimension, double **codebook )`
+- method `int codec::ComputeMotionBlock( byte *old, byte *bnew, int size )`
+- method `int codec::GetCurrentQuadOutputSize( quadcel *pquad )`
+- method `int codec::MotMeanX( void )`
+- method `int codec::MotMeanY( void )`
+- method `void codec::FvqData( byte *bitmap, int size, int realx, int realy, quadcel *pquad, bool clamp )`
+- method `void codec::GetData( unsigned char *iData, int qSize, int startX, int startY, NSBitmapImageRep *bitmap )`
+- method `void codec::InitImages( void )`
+- method `void codec::InitQStatus( void )`
+- method `void codec::LowestQuad( quadcel *qtemp, int *status, float *snr, int bweigh )`
+- method `void codec::MakePreviousImage( quadcel *pquad )`
+- method `void codec::QuadX( int startX, int startY, int quadSize )`
+- method `void codec::Segment( int *alist, float *flist, int numElements, float rmse )`
+- method `void codec::Sort( float *list, int *intIndex, int numElements )` Because Shellsort is a variation on Insertion Sort, it has the same inconsistency that I noted in the InsertionSort class. Notice where I subtract a move to compensate for calling a swap for visual purposes.
+- method `void codec::SparseEncode( void )`
+- method `void codec::VQ( const int numEntries, const int dimension, const unsigned char *vectors, float *snr, double **codebook, const bool optimize )`
+- method `void codec::VqData2( byte *cel, quadcel *pquad )`
+- method `void codec::VqData4( byte *cel, quadcel *pquad )`
+- method `void codec::VqData8( byte *cel, quadcel *pquad )`
+
+## neo/tools/compilers/roqvq/codec.h
+
+- constant `const float MIN_SNR`
+- constant `const float MOTION_MIN`
+- macro `#define FULLFRAME`
+- macro `#define IPSIZE`
+- macro `#define JUSTMOTION`
+- macro `#define MAXERRORMAX`
+- macro `#define VQDATA`
+- class `class codec`
+- member `NSBitmapImageRep *[2] codec::previousImage` the ones in video ram and offscreen ram
+- member `NSBitmapImageRep *codec::image`
+- member `NSBitmapImageRep *codec::newImage`
+- member `bool codec::detail`
+- member `bool[256] codec::used2`
+- member `bool[256] codec::used4`
+- member `byte *codec::luti`
+- member `byte[256] codec::luty`
+- member `double **codec::codebook2`
+- member `double **codec::codebook4`
+- member `int codec::codebookmade`
+- member `int codec::codebooksize`
+- member `int codec::dimension2`
+- member `int codec::dimension4`
+- member `int codec::dxMean`
+- member `int codec::dyMean`
+- member `int codec::initRGBtab`
+- member `int codec::numQuadCels`
+- member `int codec::onQuad`
+- member `int codec::overAmount`
+- member `int codec::pixelsHigh`
+- member `int codec::pixelsWide`
+- member `int codec::slop`
+- member `int codec::whichFrame`
+- member `int[256] codec::index2`
+- member `quadcel *codec::qStatus`
+
+## neo/tools/compilers/roqvq/gdefs.h
+
+- macro `#define BIEMULT`
+- macro `#define BMULT`
+- macro `#define BQEMULT`
+- macro `#define CLAMP(v,l,h)`
+- macro `#define GIEMULT`
+- macro `#define GMULT`
+- macro `#define GQEMULT`
+- macro `#define RGBADIST( src0, src1 )`
+- macro `#define RGBDIST( src0, src1 )`
+- macro `#define RIEMULT`
+- macro `#define RMULT` use these for televisions
+- macro `#define RQEMULT`
+- macro `#define dabs(a)`
+- macro `#define gsign(a)`
+- macro `#define lum(a)`
+- macro `#define mmax(a, b)`
+- macro `#define mmin(a, b)`
+- macro `#define mnint(a)`
+- macro `#define xswap(a,b)`
+
+## neo/tools/compilers/roqvq/quaddefs.h
+
+- typedef `typedef struct dataQuadCel dataQuadCel`
+- typedef `typedef struct dtlCel dtlCel`
+- typedef `typedef struct norm norm`
+- typedef `typedef struct pPixel pPixel`
+- typedef `typedef struct quadcel quadcel`
+- typedef `typedef struct shortQuadCel shortQuadCel`
+- macro `#define CCC`
+- macro `#define CCCBITMAP`
+- macro `#define COLA`
+- macro `#define COLB`
+- macro `#define COLC`
+- macro `#define COLPATA`
+- macro `#define COLPATB`
+- macro `#define COLPATS`
+- macro `#define COLS`
+- macro `#define DEAD`
+- macro `#define DEP`
+- macro `#define FCC`
+- macro `#define FCCDOMAIN`
+- macro `#define GENERATION`
+- macro `#define MAXSIZE`
+- macro `#define MINSIZE`
+- macro `#define MOT`
+- macro `#define PAT`
+- macro `#define PATNUMBE2`
+- macro `#define PATNUMBE3`
+- macro `#define PATNUMBE4`
+- macro `#define PATNUMBE5`
+- macro `#define PATNUMBER`
+- macro `#define RoQ_ID`
+- macro `#define RoQ_PUZZLE_QUAD`
+- macro `#define RoQ_QUAD`
+- macro `#define RoQ_QUAD_CODEBOOK`
+- macro `#define RoQ_QUAD_HANG`
+- macro `#define RoQ_QUAD_INFO`
+- macro `#define RoQ_QUAD_JPEG`
+- macro `#define RoQ_QUAD_SMALL`
+- macro `#define RoQ_QUAD_VQ`
+- macro `#define SLD`
+- struct `struct dataQuadCel`
+- member `float[7] dataQuadCel::snr` snrssss
+- member `unsigned int[7] dataQuadCel::bitmaps` ccc bitmap
+- member `unsigned int[8] dataQuadCel::cols`
+- struct `struct dtlCel`
+- member `float dtlCel::ymean`
+- member `int[4] dtlCel::a`
+- member `int[4] dtlCel::b`
+- member `int[4] dtlCel::g`
+- member `int[4] dtlCel::r`
+- member `unsigned char[256] dtlCel::dtlMap`
+- struct `struct norm`
+- member `float norm::normal`
+- member `unsigned short norm::index`
+- struct `struct pPixel`
+- member `byte pPixel::a`
+- member `byte pPixel::b`
+- member `byte pPixel::g`
+- member `byte pPixel::r`
+- struct `struct quadcel`
+- member `bool quadcel::mark`
+- member `byte quadcel::size` 32, 16, 8, or 4
+- member `float quadcel::cccsnr` ccc bitmap snr to actual image
+- member `float quadcel::dctsnr`
+- member `float quadcel::fccsnr` fcc bitmap snr to actual image
+- member `float quadcel::motsnr` delta snr to previous image
+- member `float quadcel::patsnr`
+- member `float quadcel::rsnr` what's the current snr
+- member `float quadcel::sldsnr` solid color snr
+- member `float[7] quadcel::snr` snrssss
+- member `int quadcel::status`
+- member `unsigned int quadcel::bitmap` ccc bitmap
+- member `unsigned int quadcel::cola` color a for ccc
+- member `unsigned int quadcel::colb` color b for ccc
+- member `unsigned int quadcel::colc` color b for ccc
+- member `unsigned int quadcel::colpata`
+- member `unsigned int quadcel::colpatb`
+- member `unsigned int quadcel::colpats`
+- member `unsigned int quadcel::sldcol` sold color
+- member `word quadcel::domain` where to copy from for fcc
+- member `word quadcel::xat` where is it at on the screen
+- member `word quadcel::yat`
+- member `word[5] quadcel::patten` which pattern
+- struct `struct shortQuadCel`
+- member `byte shortQuadCel::size` 32, 16, 8, or 4
+- member `word shortQuadCel::xat` where is it at on the screen
+- member `word shortQuadCel::yat`
+
+## neo/tools/compilers/roqvq/roq.cpp
+
+- function `void RoQFileEncode_f( const idCmdArgs &args )` video file encoding
+- method `NSBitmapImageRep *roq::CurrentImage( void )`
+- method `bool roq::HasSound( void )`
+- method `bool roq::IsLastFrame( void )`
+- method `bool roq::IsQuiet( void )`
+- method `bool roq::ParamNoAlpha( void )`
+- method `bool roq::Scaleable( void )`
+- method `bool roq::SearchType( void )`
+- method `const char *roq::CurrentFilename( void )`
+- method `int roq::FirstFrameSize( void )`
+- method `int roq::NormalFrameSize( void )`
+- method `int roq::NumberOfFrames( void )`
+- method `roq::roq( void )`
+- method `roq::~roq( void )`
+- method `void roq::CloseRoQFile( void )`
+- method `void roq::EncodeStream( const char *paramInputFile )`
+- method `void roq::InitRoQFile( const char *roqFilename )`
+- method `void roq::InitRoQPatterns( void )`
+- method `void roq::LoadAndDisplayImage( const char *filename )` load a frame, create a window (if neccesary) and display the frame
+- method `void roq::MarkQuadx( int xat, int yat, int size, float cerror, int choice )`
+- method `void roq::Write16Word( word *aWord, idFile *stream )`
+- method `void roq::Write32Word( unsigned int *aWord, idFile *stream )`
+- method `void roq::WriteCodeBook( byte *codebook )`
+- method `void roq::WriteCodeBookToStream( byte *codebook, int csize, word cflags )`
+- method `void roq::WriteFrame( quadcel *pquad )`
+- method `void roq::WriteHangFrame( void )`
+
+## neo/tools/compilers/roqvq/roq.h
+
+- variable `roq *theRoQ` current roq file
+- class `class NSBitmapImageRep`
+- member `byte *NSBitmapImageRep::bmap`
+- member `int NSBitmapImageRep::height`
+- member `int NSBitmapImageRep::width`
+- member `time_t NSBitmapImageRep::timestamp`
+- class `class roq`
+- method `void roq::CloseRoQFile( bool which )`
+- method `void roq::WritePuzzleFrame( quadcel *pquad )`
+- method `void roq::WwriteCodeBookToStream( byte *codes, int csize, word cflags )`
+- member `NSBitmapImageRep *roq::image`
+- member `bool roq::dataStuff`
+- member `bool roq::lastFrame`
+- member `bool roq::quietMode`
+- member `byte[4096] roq::codes`
+- member `codec *roq::encoder`
+- member `idFile *roq::RoQFile`
+- member `idStr roq::currentFile`
+- member `idStr roq::roqOutfile`
+- member `int roq::numQuadCels`
+- member `int roq::numberOfFrames`
+- member `int roq::previousSize`
+- member `roqParam *roq::paramFile`
+
+## neo/tools/compilers/roqvq/roqParam.cpp
+
+- function `static const char *ReadNumber( const char *text, char *number )` Copies the digits at text to number and returns the first character after them. One is always taken.
+- function `static int FrameNumber( const char *number, bool timecode )` A plain number, or hours, minutes, seconds and frames in two digits each at 30 frames a second.
+- function `static int ParseRange( const char *rangeStr, bool timecode, int field, int[] skipnum, int[] startnum, int[] endnum, int[] numfiles, bool[] padding, int[] numpadding )` [start-end] or [start-end+skip]. Returns the number of files.
+- method `bool roqParam::HasSound( void )`
+- method `bool roqParam::IsScaleable( void )`
+- method `bool roqParam::MoreFrames( void )`
+- method `bool roqParam::NoAlpha( void )`
+- method `bool roqParam::SearchType( void )`
+- method `bool roqParam::TwentyFourToThirty( void )`
+- method `const char *roqParam::GetNextImageFilename( void )`
+- method `int roqParam::FirstFrameSize( void )`
+- method `int roqParam::NormalFrameSize( void )`
+- method `int roqParam::NumberOfFrames( void )`
+- method `void roqParam::GetNthInputFileName( idStr &fileName, int n )`
+- method `void roqParam::InitFromFile( const char *fileName )`
+
+## neo/tools/compilers/roqvq/roqParam.h
+
+- class `class roqParam`
+- member `bool *roqParam::padding`
+- member `bool *roqParam::padding2`
+- member `bool roqParam::addPath`
+- member `bool roqParam::encodeVideo`
+- member `bool roqParam::endPalette`
+- member `bool roqParam::fixedPalette`
+- member `bool roqParam::fullSearch`
+- member `bool roqParam::hasSound`
+- member `bool roqParam::isScaleable`
+- member `bool roqParam::justDelta`
+- member `bool roqParam::justDeltaFlag`
+- member `bool roqParam::keyColor`
+- member `bool roqParam::make3DO`
+- member `bool roqParam::makeVectors`
+- member `bool roqParam::noAlphaAtAll`
+- member `bool roqParam::scaleDown`
+- member `bool roqParam::screenShots`
+- member `bool roqParam::startPalette`
+- member `bool roqParam::twentyFourToThirty`
+- member `bool roqParam::useTimecodeForRange`
+- member `byte roqParam::keyB`
+- member `byte roqParam::keyG`
+- member `byte roqParam::keyR`
+- member `idStr roqParam::currentFile`
+- member `idStr roqParam::currentPath`
+- member `idStr roqParam::endPal`
+- member `idStr roqParam::outputFilename`
+- member `idStr roqParam::soundfile`
+- member `idStr roqParam::startPal`
+- member `idStr roqParam::tempFilename`
+- member `idStrList roqParam::file`
+- member `idStrList roqParam::file2`
+- member `int *roqParam::endnum`
+- member `int *roqParam::endnum2`
+- member `int *roqParam::numfiles`
+- member `int *roqParam::numpadding`
+- member `int *roqParam::numpadding2`
+- member `int *roqParam::range`
+- member `int *roqParam::skipnum`
+- member `int *roqParam::skipnum2`
+- member `int *roqParam::startnum`
+- member `int *roqParam::startnum2`
+- member `int roqParam::field`
+- member `int roqParam::firstframesize`
+- member `int roqParam::jpegDefault`
+- member `int roqParam::normalframesize`
+- member `int roqParam::numInputFiles`
+- member `int roqParam::onFrame`
+- member `int roqParam::realnum`

@@ -1,0 +1,1928 @@
+# game-physics
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/game/physics/Clip.cpp
+
+- typedef `typedef struct clipLink_s clipLink_t`
+- typedef `typedef struct clipSector_s clipSector_t`
+- typedef `typedef struct listParms_s listParms_t` idClip::ClipModelsTouchingBounds_r
+- typedef `typedef struct trmCache_s trmCache_t`
+- function `bool TestHugeTranslation( trace_t &results, const idClipModel *mdl, const idVec3 &start, const idVec3 &end, const idMat3 &trmAxis )`
+- variable `idBlockAlloc<clipLink_t, 1024> clipLinkAllocator`
+- variable `idVec3 vec3_boxEpsilon`
+- variable `static idHashIndex traceModelHash`
+- variable `static idList<trmCache_s *> traceModelCache` idClipModel trace model cache
+- macro `#define MAX_SECTORS`
+- macro `#define MAX_SECTOR_DEPTH`
+- struct `struct clipLink_s`
+- member `idClipModel *clipLink_s::clipModel`
+- member `struct clipLink_s *clipLink_s::nextInSector`
+- member `struct clipLink_s *clipLink_s::nextLink`
+- member `struct clipLink_s *clipLink_s::prevInSector`
+- member `struct clipSector_s *clipLink_s::sector`
+- struct `struct clipSector_s`
+- member `float clipSector_s::dist`
+- member `int clipSector_s::axis` -1 = leaf node
+- member `struct clipLink_s *clipSector_s::clipLinks`
+- member `struct clipSector_s *[2] clipSector_s::children`
+- method `bool idClip::GetModelContactFeature( const contactInfo_t &contact, const idClipModel *clipModel, idFixedWinding &winding ) const` get a contact feature
+- method `bool idClip::Motion( trace_t &results, const idVec3 &start, const idVec3 &end, const idRotation &rotation, const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity )`
+- method `bool idClip::Rotation( trace_t &results, const idVec3 &start, const idRotation &rotation, const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity )`
+- method `bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &end, const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity )` clip versus the rest of the world
+- method `const idTraceModel *idClip::TraceModelForClipModel( const idClipModel *mdl ) const`
+- method `idClip::idClip( void )`
+- method `int idClip::ClipModelsTouchingBounds( const idBounds &bounds, int contentMask, idClipModel **clipModelList, int maxCount ) const`
+- method `int idClip::Contacts( contactInfo_t *contacts, const int maxContacts, const idVec3 &start, const idVec6 &dir, const float depth, const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity )`
+- method `int idClip::Contents( const idVec3 &start, const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity )`
+- method `int idClip::ContentsModel( const idVec3 &start, const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )`
+- method `int idClip::EntitiesTouchingBounds( const idBounds &bounds, int contentMask, idEntity **entityList, int maxCount ) const` get entities/clip models within or touching the given bounds
+- method `int idClip::GetTraceClipModels( const idBounds &bounds, int contentMask, const idEntity *passEntity, idClipModel **clipModelList ) const` an ent will be excluded from testing if: cm->entity == passEntity ( don't clip against the pass entity ) cm->entity == passOwner ( missiles don't clip with owner ) cm->owner == passEntity ( don't interact with your own missiles ) cm->owner == passOwner ( don't interact with other missiles from same owner )
+- method `int idClip::ObstaclesTouchingBounds( const idBounds &bounds, int contentMask, idClipModel **clipModelList, int maxCount ) const` the same for actors and moveables with a simple collision shape, writes nothing and can run on several threads
+- method `struct clipSector_s *idClip::CreateClipSectors_r( const int depth, const idBounds &bounds, idVec3 &maxSector )` Builds a uniformly subdivided tree for the given world size
+- method `void idClip::ClipModelsTouchingBounds_r( const struct clipSector_s *node, struct listParms_s &parms ) const`
+- method `void idClip::DrawClipModels( const idVec3 &eye, const float radius, const idEntity *passEntity )`
+- method `void idClip::Init( void )`
+- method `void idClip::ObstaclesTouchingBounds_r( const struct clipSector_s *node, struct listParms_s &parms ) const` Doesn't use touchCount to find duplicates, that would be a write to shared data. The lists are short because walls, triggers and the like are left out, so looking through them is as fast.
+- method `void idClip::PrintStatistics( void )` stats and debug drawing
+- method `void idClip::RotationModel( trace_t &results, const idVec3 &start, const idRotation &rotation, const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )`
+- method `void idClip::Shutdown( void )`
+- method `void idClip::TraceRenderModel( trace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, const idMat3 &axis, idClipModel *touch, float nearest ) const` nearest = the fraction to beat
+- method `void idClip::TranslateThroughClipModels( trace_t &results, const idVec3 &start, const idVec3 &end, const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity )` results holds what blocked the way so far
+- method `void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const idVec3 &end, const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity )` clip versus all entities but not the world
+- method `void idClip::TranslationModel( trace_t &results, const idVec3 &start, const idVec3 &end, const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )` clip versus a specific model
+- method `bool idClipModel::LoadModel( const char *name )`
+- method `cmHandle_t idClipModel::Handle( void ) const` returns handle used to collide vs this model
+- method `idClipModel::idClipModel( const char *name )`
+- method `idClipModel::idClipModel( const idClipModel *model )`
+- method `idClipModel::idClipModel( const idTraceModel &trm )`
+- method `idClipModel::idClipModel( const int renderModelHandle )`
+- method `idClipModel::idClipModel( void )`
+- method `idClipModel::~idClipModel( void )`
+- method `static cmHandle_t idClipModel::CheckModel( const char *name )`
+- method `static idTraceModel *idClipModel::GetCachedTraceModel( int traceModelIndex )`
+- method `static int idClipModel::AllocTraceModel( const idTraceModel &trm )`
+- method `static int idClipModel::GetTraceModelHashKey( const idTraceModel &trm )`
+- method `static void idClipModel::ClearTraceModelCache( void )`
+- method `static void idClipModel::FreeTraceModel( int traceModelIndex )`
+- method `static void idClipModel::RestoreTraceModels( idRestoreGame *savefile )`
+- method `static void idClipModel::SaveTraceModels( idSaveGame *savefile )`
+- method `void idClipModel::GetMassProperties( const float density, float &mass, idVec3 &centerOfMass, idMat3 &inertiaTensor ) const`
+- method `void idClipModel::Init( void )` initialize
+- method `void idClipModel::Link( idClip &clp )` must have been linked with an entity and id before
+- method `void idClipModel::Link( idClip &clp, idEntity *ent, int newId, const idVec3 &newOrigin, const idMat3 &newAxis, int renderModelHandle )`
+- method `void idClipModel::Link_r( struct clipSector_s *node )`
+- method `void idClipModel::LoadModel( const idTraceModel &trm )`
+- method `void idClipModel::LoadModel( const int renderModelHandle )`
+- method `void idClipModel::Restore( idRestoreGame *savefile )`
+- method `void idClipModel::Save( idSaveGame *savefile ) const`
+- method `void idClipModel::SetPosition( const idVec3 &newOrigin, const idMat3 &newAxis )` unlinks the clip model
+- method `void idClipModel::Unlink( void )` unlink from sectors
+- struct `struct listParms_s` idClip::ClipModelsTouchingBounds_r
+- member `idBounds listParms_s::bounds`
+- member `idClipModel **listParms_s::list`
+- member `int listParms_s::contentMask`
+- member `int listParms_s::count`
+- member `int listParms_s::maxCount`
+- struct `struct trmCache_s`
+- member `float trmCache_s::volume`
+- member `idMat3 trmCache_s::inertiaTensor`
+- member `idTraceModel trmCache_s::trm`
+- member `idVec3 trmCache_s::centerOfMass`
+- member `int trmCache_s::refCount`
+
+## neo/game/physics/Clip.h
+
+- macro `#define CLIPMODEL_ID_TO_JOINT_HANDLE( id )` Handles collision detection with the world and between physics objects.
+- macro `#define JOINT_HANDLE_TO_CLIPMODEL_ID( id )` Handles collision detection with the world and between physics objects.
+- class `class idClip`
+- method `bool idClip::TraceBounds( trace_t &results, const idVec3 &start, const idVec3 &end, const idBounds &bounds, int contentMask, const idEntity *passEntity )`
+- method `bool idClip::TracePoint( trace_t &results, const idVec3 &start, const idVec3 &end, int contentMask, const idEntity *passEntity )` special case translations versus the rest of the world
+- method `const idBounds &idClip::GetWorldBounds( void ) const`
+- method `idClipModel *idClip::DefaultClipModel( void )`
+- member `idBounds idClip::worldBounds`
+- member `idClipModel idClip::defaultClipModel`
+- member `idClipModel idClip::temporaryClipModel`
+- member `int idClip::numClipSectors`
+- member `int idClip::numContacts`
+- member `int idClip::numContents`
+- member `int idClip::numMotions`
+- member `int idClip::numRenderModelTraces`
+- member `int idClip::numRotations`
+- member `int idClip::numTranslations` statistics
+- member `int idClip::touchCount`
+- member `struct clipSector_s *idClip::clipSectors`
+- class `class idClipModel`
+- method `bool idClipModel::IsEnabled( void ) const` returns true if enabled for collision detection
+- method `bool idClipModel::IsEqual( const idTraceModel &trm ) const`
+- method `bool idClipModel::IsLinked( void ) const` returns true if the clip model is linked
+- method `bool idClipModel::IsRenderModel( void ) const` returns true if this is a render model
+- method `bool idClipModel::IsTraceModel( void ) const` returns true if this is a trace model
+- method `const idBounds &idClipModel::GetAbsBounds( void ) const`
+- method `const idBounds &idClipModel::GetBounds( void ) const`
+- method `const idMat3 &idClipModel::GetAxis( void ) const`
+- method `const idMaterial *idClipModel::GetMaterial( void ) const`
+- method `const idTraceModel *idClipModel::GetTraceModel( void ) const`
+- method `const idVec3 &idClipModel::GetOrigin( void ) const`
+- method `idEntity *idClipModel::GetEntity( void ) const`
+- method `idEntity *idClipModel::GetOwner( void ) const`
+- method `int idClipModel::GetContents( void ) const`
+- method `int idClipModel::GetId( void ) const`
+- method `void idClipModel::Disable( void )` keep linked but disable for clipping
+- method `void idClipModel::Enable( void )` enable for clipping
+- method `void idClipModel::Rotate( const idRotation &rotation )` unlinks the clip model
+- method `void idClipModel::SetContents( int newContents )` override contents
+- method `void idClipModel::SetEntity( idEntity *newEntity )`
+- method `void idClipModel::SetId( int newId )`
+- method `void idClipModel::SetMaterial( const idMaterial *m )`
+- method `void idClipModel::SetOwner( idEntity *newOwner )`
+- method `void idClipModel::Translate( const idVec3 &translation )` unlinks the clip model
+- member `bool idClipModel::enabled` true if this clip model is used for clipping
+- member `cmHandle_t idClipModel::collisionModelHandle` handle to collision model
+- member `const idMaterial *idClipModel::material` material for trace models
+- member `idBounds idClipModel::absBounds` absolute bounds
+- member `idBounds idClipModel::bounds` bounds
+- member `idEntity *idClipModel::entity` entity using this clip model
+- member `idEntity *idClipModel::owner` owner of the entity that owns this clip model
+- member `idMat3 idClipModel::axis` orientation of clip model
+- member `idVec3 idClipModel::origin` origin of clip model
+- member `int idClipModel::contents` all contents ored together
+- member `int idClipModel::id` id for entities that use multiple clip models
+- member `int idClipModel::renderModelHandle` render model def handle
+- member `int idClipModel::touchCount`
+- member `int idClipModel::traceModelIndex` trace model used for collision detection
+- member `struct clipLink_s *idClipModel::clipLinks` links into sectors
+
+## neo/game/physics/Force.cpp
+
+- method `idForce::idForce( void )`
+- method `idForce::~idForce( void )`
+- method `static idClass *idForce::CreateInstance( void )`
+- method `static void idForce::ClearForceList( void )`
+- method `static void idForce::DeletePhysics( const idPhysics *phys )`
+- method `virtual idTypeInfo *idForce::GetType( void ) const`
+- method `virtual void idForce::Evaluate( int time )` evalulate the force up to the given time
+- method `virtual void idForce::RemovePhysics( const idPhysics *phys )` removes any pointers to the physics object
+
+## neo/game/physics/Force.h
+
+- class `class idForce : idClass`
+- variable `static idEventFunc<idForce>[] idForce::eventCallbacks`
+- variable `static idList<idForce *> idForce::forceList`
+- variable `static idTypeInfo idForce::Type`
+
+## neo/game/physics/Force_Constant.cpp
+
+- method `idForce_Constant::idForce_Constant( void )`
+- method `idForce_Constant::~idForce_Constant( void )`
+- method `static idClass *idForce_Constant::CreateInstance( void )`
+- method `virtual idTypeInfo *idForce_Constant::GetType( void ) const`
+- method `virtual void idForce_Constant::Evaluate( int time )`
+- method `virtual void idForce_Constant::RemovePhysics( const idPhysics *phys )`
+- method `void idForce_Constant::Restore( idRestoreGame *savefile )`
+- method `void idForce_Constant::Save( idSaveGame *savefile ) const`
+- method `void idForce_Constant::SetForce( const idVec3 &force )` constant force
+- method `void idForce_Constant::SetPhysics( idPhysics *physics )`
+- method `void idForce_Constant::SetPosition( idPhysics *physics, int id, const idVec3 &point )` set force position
+
+## neo/game/physics/Force_Constant.h
+
+- class `class idForce_Constant : idForce` Constant force
+- variable `static idEventFunc<idForce_Constant>[] idForce_Constant::eventCallbacks`
+- variable `static idTypeInfo idForce_Constant::Type`
+- member `idPhysics *idForce_Constant::physics`
+- member `idVec3 idForce_Constant::force` properties
+- member `idVec3 idForce_Constant::point`
+- member `int idForce_Constant::id`
+
+## neo/game/physics/Force_Drag.cpp
+
+- method `idForce_Drag::idForce_Drag( void )`
+- method `idForce_Drag::~idForce_Drag( void )`
+- method `static idClass *idForce_Drag::CreateInstance( void )`
+- method `virtual idTypeInfo *idForce_Drag::GetType( void ) const`
+- method `virtual void idForce_Drag::Evaluate( int time )`
+- method `virtual void idForce_Drag::RemovePhysics( const idPhysics *phys )`
+- method `void idForce_Drag::Init( float damping )` initialize the drag force
+- method `void idForce_Drag::SetDragPosition( const idVec3 &pos )` set position to drag towards
+- method `void idForce_Drag::SetPhysics( idPhysics *physics, int id, const idVec3 &p )` set physics object being dragged
+
+## neo/game/physics/Force_Drag.h
+
+- class `class idForce_Drag : idForce` Drag force
+- variable `static idEventFunc<idForce_Drag>[] idForce_Drag::eventCallbacks`
+- variable `static idTypeInfo idForce_Drag::Type`
+- member `float idForce_Drag::damping` properties
+- member `idPhysics *idForce_Drag::physics` positioning physics object
+- member `idVec3 idForce_Drag::dragPosition` drag towards this position
+- member `idVec3 idForce_Drag::p` position on clip model
+- member `int idForce_Drag::id` clip model id of physics object
+
+## neo/game/physics/Force_Field.cpp
+
+- method `idForce_Field::idForce_Field( void )`
+- method `idForce_Field::~idForce_Field( void )`
+- method `static idClass *idForce_Field::CreateInstance( void )`
+- method `virtual idTypeInfo *idForce_Field::GetType( void ) const`
+- method `virtual void idForce_Field::Evaluate( int time )`
+- method `void idForce_Field::Explosion( float force )` explosion from clip model origin
+- method `void idForce_Field::Implosion( float force )` implosion towards clip model origin
+- method `void idForce_Field::RandomTorque( float force )` add random torque
+- method `void idForce_Field::Restore( idRestoreGame *savefile )`
+- method `void idForce_Field::Save( idSaveGame *savefile ) const`
+- method `void idForce_Field::SetClipModel( idClipModel *clipModel )` clip model describing the extents of the force field
+- method `void idForce_Field::Uniform( const idVec3 &force )` uniform constant force
+
+## neo/game/physics/Force_Field.h
+
+- enum `enum forceFieldApplyType`
+- enum `enum forceFieldType` Force field
+- constant `FORCEFIELD_APPLY_FORCE = 0`
+- constant `FORCEFIELD_APPLY_IMPULSE = 2`
+- constant `FORCEFIELD_APPLY_VELOCITY = 1`
+- constant `FORCEFIELD_EXPLOSION = 1`
+- constant `FORCEFIELD_IMPLOSION = 2`
+- constant `FORCEFIELD_UNIFORM = 0`
+- class `class idForce_Field : idForce`
+- method `void idForce_Field::SetApplyType( const forceFieldApplyType type )` should the force field apply a force, velocity or impulse
+- method `void idForce_Field::SetMonsterOnly( bool set )` make the force field only push monsters
+- method `void idForce_Field::SetPlayerOnly( bool set )` make the force field only push players
+- variable `static idEventFunc<idForce_Field>[] idForce_Field::eventCallbacks`
+- variable `static idTypeInfo idForce_Field::Type`
+- member `bool idForce_Field::monsterOnly`
+- member `bool idForce_Field::playerOnly`
+- member `float idForce_Field::magnitude`
+- member `float idForce_Field::randomTorque`
+- member `forceFieldApplyType idForce_Field::applyType`
+- member `forceFieldType idForce_Field::type` force properties
+- member `idClipModel *idForce_Field::clipModel`
+- member `idVec3 idForce_Field::dir`
+
+## neo/game/physics/Force_Spring.cpp
+
+- method `idForce_Spring::idForce_Spring( void )`
+- method `idForce_Spring::~idForce_Spring( void )`
+- method `static idClass *idForce_Spring::CreateInstance( void )`
+- method `virtual idTypeInfo *idForce_Spring::GetType( void ) const`
+- method `virtual void idForce_Spring::Evaluate( int time )`
+- method `virtual void idForce_Spring::RemovePhysics( const idPhysics *phys )`
+- method `void idForce_Spring::InitSpring( float Kstretch, float Kcompress, float damping, float restLength, float maxLength, bool pullEntity1 )` initialize the spring - ivan added some arguments for FraggingFree
+- method `void idForce_Spring::Restore( idRestoreGame *savefile )`
+- method `void idForce_Spring::Save( idSaveGame *savefile ) const` ivan start
+- method `void idForce_Spring::SetPosition( idPhysics *physics1, int id1, const idVec3 &p1, idPhysics *physics2, int id2, const idVec3 &p2 )` set the entities and positions on these entities the spring is attached to
+
+## neo/game/physics/Force_Spring.h
+
+- class `class idForce_Spring : idForce` Spring force
+- variable `static idEventFunc<idForce_Spring>[] idForce_Spring::eventCallbacks`
+- variable `static idTypeInfo idForce_Spring::Type`
+- member `bool idForce_Spring::pullEntity1` added by FraggingFree
+- member `float idForce_Spring::Kcompress`
+- member `float idForce_Spring::Kstretch` spring properties
+- member `float idForce_Spring::damping`
+- member `float idForce_Spring::maxLength` added by FraggingFree
+- member `float idForce_Spring::restLength`
+- member `idPhysics *idForce_Spring::physics1` positioning first physics object
+- member `idPhysics *idForce_Spring::physics2` second physics object
+- member `idVec3 idForce_Spring::p1` position on clip model
+- member `idVec3 idForce_Spring::p2` position on clip model
+- member `int idForce_Spring::id1` clip model id of first physics object
+- member `int idForce_Spring::id2` clip model id of second physics object
+
+## neo/game/physics/Physics.cpp
+
+- method `idPhysics::~idPhysics( void )`
+- method `static idClass *idPhysics::CreateInstance( void )`
+- method `static int idPhysics::SnapTimeToPhysicsFrame( int t )`
+- method `virtual idTypeInfo *idPhysics::GetType( void ) const`
+- method `virtual void idPhysics::SetClipBox( const idBounds &bounds, float density )`
+- method `void idPhysics::Restore( idRestoreGame *savefile )`
+- method `void idPhysics::Save( idSaveGame *savefile ) const` Must not be virtual
+
+## neo/game/physics/Physics.h
+
+- typedef `typedef struct impactInfo_s impactInfo_t`
+- macro `#define CONTACT_EPSILON` Physics abstract class A physics object is a tool to manipulate the position and orientation of an entity. The physics object is a container for idClipModels used for collision detection. The physics deals with moving these collision models through the world according to the laws of physics or other rules. The mass of a clip model is the volume of the clip model times the density. An arbitrary ...
+- class `class idPhysics : idClass`
+- method `virtual bool idPhysics::Evaluate( int timeStepMSec, int endTimeMSec )` evaluate the physics with the given time step, returns true if the object moved
+- method `virtual bool idPhysics::EvaluateContacts( void )` contacts
+- method `virtual bool idPhysics::HasGroundContacts( void ) const` ground contacts
+- method `virtual bool idPhysics::IsAtRest( void ) const`
+- method `virtual bool idPhysics::IsGroundClipModel( int entityNum, int id ) const`
+- method `virtual bool idPhysics::IsGroundEntity( int entityNum ) const`
+- method `virtual bool idPhysics::IsPushable( void ) const`
+- method `virtual const contactInfo_t &idPhysics::GetContact( int num ) const`
+- method `virtual const idBounds &idPhysics::GetAbsBounds( int id ) const`
+- method `virtual const idBounds &idPhysics::GetBounds( int id ) const` get the bounds of a specific clip model or the whole physics object
+- method `virtual const idMat3 &idPhysics::GetAxis( int id ) const`
+- method `virtual const idVec3 &idPhysics::GetAngularVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics::GetGravity( void ) const`
+- method `virtual const idVec3 &idPhysics::GetGravityNormal( void ) const`
+- method `virtual const idVec3 &idPhysics::GetLinearVelocity( int id ) const` get linear and angular velocity
+- method `virtual const idVec3 &idPhysics::GetOrigin( int id ) const` get the position and orientation in world space
+- method `virtual const idVec3 &idPhysics::GetPushedAngularVelocity( const int id ) const`
+- method `virtual const idVec3 &idPhysics::GetPushedLinearVelocity( const int id ) const`
+- method `virtual const trace_t *idPhysics::GetBlockingInfo( void ) const` get blocking info, returns NULL if the object is not blocked
+- method `virtual float idPhysics::GetMass( int id ) const`
+- method `virtual idClipModel *idPhysics::GetClipModel( int id ) const`
+- method `virtual idEntity *idPhysics::GetBlockingEntity( void ) const`
+- method `virtual int idPhysics::ClipContents( const idClipModel *model ) const`
+- method `virtual int idPhysics::GetAngularEndTime( void ) const`
+- method `virtual int idPhysics::GetClipMask( int id ) const`
+- method `virtual int idPhysics::GetContents( int id ) const`
+- method `virtual int idPhysics::GetLinearEndTime( void ) const` movement end times in msec for reached events at the end of predefined motion
+- method `virtual int idPhysics::GetNumClipModels( void ) const`
+- method `virtual int idPhysics::GetNumContacts( void ) const`
+- method `virtual int idPhysics::GetRestStartTime( void ) const`
+- method `virtual int idPhysics::GetTime( void ) const` get the last physics update time
+- method `virtual void idPhysics::Activate( void )`
+- method `virtual void idPhysics::AddContactEntity( idEntity *e )`
+- method `virtual void idPhysics::AddForce( const int id, const idVec3 &point, const idVec3 &force )`
+- method `virtual void idPhysics::ApplyImpulse( const int id, const idVec3 &point, const idVec3 &impulse )`
+- method `virtual void idPhysics::ClearContacts( void )`
+- method `virtual void idPhysics::ClipRotation( trace_t &results, const idRotation &rotation, const idClipModel *model ) const`
+- method `virtual void idPhysics::ClipTranslation( trace_t &results, const idVec3 &translation, const idClipModel *model ) const` get first collision when translating or rotating this physics object
+- method `virtual void idPhysics::DisableClip( void )` disable/enable the clip models contained by this physics object
+- method `virtual void idPhysics::EnableClip( void )`
+- method `virtual void idPhysics::GetImpactInfo( const int id, const idVec3 &point, impactInfo_t *info ) const` collision interaction between different physics objects
+- method `virtual void idPhysics::LinkClip( void )`
+- method `virtual void idPhysics::PutToRest( void )`
+- method `virtual void idPhysics::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idPhysics::RemoveContactEntity( idEntity *e )`
+- method `virtual void idPhysics::RestoreState( void )`
+- method `virtual void idPhysics::Rotate( const idRotation &rotation, int id )`
+- method `virtual void idPhysics::SaveState( void )` save and restore the physics state
+- method `virtual void idPhysics::SetAngularVelocity( const idVec3 &newAngularVelocity, int id )`
+- method `virtual void idPhysics::SetAxis( const idMat3 &newAxis, int id )`
+- method `virtual void idPhysics::SetClipMask( int mask, int id )` get/set the contents a specific clip model or the whole physics object collides with
+- method `virtual void idPhysics::SetClipModel( idClipModel *model, float density, int id, bool freeOld )` clip models
+- method `virtual void idPhysics::SetContents( int contents, int id )` get/set the contents of a specific clip model or the whole physics object
+- method `virtual void idPhysics::SetGravity( const idVec3 &newGravity )` gravity
+- method `virtual void idPhysics::SetLinearVelocity( const idVec3 &newLinearVelocity, int id )` set linear and angular velocity
+- method `virtual void idPhysics::SetMass( float mass, int id )` get/set the mass of a specific clip model or the whole physics object
+- method `virtual void idPhysics::SetMaster( idEntity *master, const bool orientated )` set the master entity for objects bound to a master
+- method `virtual void idPhysics::SetOrigin( const idVec3 &newOrigin, int id )` set the position and orientation in master space or world space if no master set
+- method `virtual void idPhysics::SetPushed( int deltaTime )` set pushed state
+- method `virtual void idPhysics::SetSelf( idEntity *e )` set pointer to entity using physics
+- method `virtual void idPhysics::Translate( const idVec3 &translation, int id )` translate or rotate the physics object in world space
+- method `virtual void idPhysics::UnlinkClip( void )` link/unlink the clip models contained by this physics object
+- method `virtual void idPhysics::UpdateTime( int endTimeMSec )` update the time without moving
+- method `virtual void idPhysics::WriteToSnapshot( idBitMsgDelta &msg ) const` networking
+- variable `static idEventFunc<idPhysics>[] idPhysics::eventCallbacks`
+- variable `static idTypeInfo idPhysics::Type`
+- struct `struct impactInfo_s`
+- member `float impactInfo_s::invMass` inverse mass
+- member `idMat3 impactInfo_s::invInertiaTensor` inverse inertia tensor
+- member `idVec3 impactInfo_s::position` impact position relative to center of mass
+- member `idVec3 impactInfo_s::velocity` velocity at the impact position
+
+## neo/game/physics/Physics_AF.cpp
+
+- function `static void SoftenLimit( const idPhysics_AF *physics, idAFBody *body1, idAFBody *body2, const idVec3 &axis, const idVec3 &limitAxis, float a, float cosLimit, float invTimeStep )` A limb used to swing freely until it hit its limit like a wall. In the last third of the way tendons and skin brake it. axis and limitAxis are apart by the angle whose cosine is a. Only ever takes speed away, so bodies come to rest as before.
+- function `void idPhysics_AF_RestorePState( idRestoreGame *saveFile, AFPState_t &state )`
+- function `void idPhysics_AF_SavePState( idSaveGame *saveFile, const AFPState_t &state )`
+- variable `static idTimer timer_ac`
+- variable `static idTimer timer_collision`
+- variable `static idTimer timer_lcp`
+- variable `static idTimer timer_pc`
+- variable `static idTimer timer_total`
+- variable `static int lastTimerReset`
+- variable `static int numArticulatedFigures`
+- constant `const float AF_VELOCITY_MAX`
+- constant `const float CENTER_OF_MASS_EPSILON`
+- constant `const float CONTACT_LCP_EPSILON`
+- constant `const float ERROR_REDUCTION`
+- constant `const float ERROR_REDUCTION_MAX`
+- constant `const float IMPULSE_THRESHOLD`
+- constant `const float LCP_EPSILON`
+- constant `const float LIMIT_ERROR_REDUCTION`
+- constant `const float LIMIT_LCP_EPSILON`
+- constant `const float MAX_MOVE_TIME`
+- constant `const float MIN_MOVE_TIME`
+- constant `const float NO_MOVE_ROTATION_TOLERANCE`
+- constant `const float NO_MOVE_TIME`
+- constant `const float NO_MOVE_TRANSLATION_TOLERANCE`
+- constant `const float SUSPEND_ANGULAR_ACCELERATION`
+- constant `const float SUSPEND_ANGULAR_VELOCITY`
+- constant `const float SUSPEND_LINEAR_ACCELERATION`
+- constant `const float SUSPEND_LINEAR_VELOCITY`
+- constant `const idVec6 vec6_lcp_epsilon`
+- constant `const int AF_VELOCITY_EXPONENT_BITS`
+- constant `const int AF_VELOCITY_MANTISSA_BITS`
+- constant `const int AF_VELOCITY_TOTAL_BITS`
+- method `bool idAFBody::GetContactMotorDirection( idVec3 &dir ) const`
+- method `bool idAFBody::GetFrictionDirection( idVec3 &dir ) const`
+- method `idAFBody::idAFBody( const idStr &name, idClipModel *clipModel, float density )`
+- method `idAFBody::idAFBody( void )`
+- method `idAFBody::~idAFBody( void )`
+- method `idVec3 idAFBody::GetPointVelocity( const idVec3 &point ) const`
+- method `void idAFBody::AddForce( const idVec3 &point, const idVec3 &force )`
+- method `void idAFBody::Init( void )`
+- method `void idAFBody::InverseWorldSpatialInertiaMultiply( idVecX &dst, const float *v ) const` dst = this->inverseWorldSpatialInertia * v;
+- method `void idAFBody::Restore( idRestoreGame *saveFile )`
+- method `void idAFBody::Save( idSaveGame *saveFile )`
+- method `void idAFBody::SetBouncyness( float bounce )`
+- method `void idAFBody::SetClipModel( idClipModel *clipModel )`
+- method `void idAFBody::SetContactMotorDirection( const idVec3 &dir )`
+- method `void idAFBody::SetDensity( float density, const idMat3 &inertiaScale )`
+- method `void idAFBody::SetFriction( float linear, float angular, float contact )`
+- method `void idAFBody::SetFrictionDirection( const idVec3 &dir )`
+- method `const idVecX &idAFConstraint::GetMultiplier( void )`
+- method `idAFConstraint::idAFConstraint( void )`
+- method `idAFConstraint::~idAFConstraint( void )`
+- method `virtual void idAFConstraint::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint::DebugDraw( void )`
+- method `virtual void idAFConstraint::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint::GetCenter( idVec3 &center )`
+- method `virtual void idAFConstraint::GetForce( idAFBody *body, idVec6 &force )`
+- method `virtual void idAFConstraint::Restore( idRestoreGame *saveFile )`
+- method `virtual void idAFConstraint::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint::Save( idSaveGame *saveFile ) const`
+- method `virtual void idAFConstraint::SetBody1( idAFBody *body )`
+- method `virtual void idAFConstraint::SetBody2( idAFBody *body )`
+- method `virtual void idAFConstraint::Translate( const idVec3 &translation )`
+- method `void idAFConstraint::ApplyImpulseFriction( float friction )` slows down the turning of the bodies against each other directly, instead of with a friction constraint
+- method `void idAFConstraint::InitSize( int size )`
+- method `float idAFConstraint_BallAndSocketJoint::GetFriction( void ) const`
+- method `idAFConstraint_BallAndSocketJoint::idAFConstraint_BallAndSocketJoint( const idStr &name, idAFBody *body1, idAFBody *body2 )`
+- method `idAFConstraint_BallAndSocketJoint::~idAFConstraint_BallAndSocketJoint( void )`
+- method `idVec3 idAFConstraint_BallAndSocketJoint::GetAnchor( void ) const`
+- method `virtual void idAFConstraint_BallAndSocketJoint::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_BallAndSocketJoint::DebugDraw( void )`
+- method `virtual void idAFConstraint_BallAndSocketJoint::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_BallAndSocketJoint::GetCenter( idVec3 &center )`
+- method `virtual void idAFConstraint_BallAndSocketJoint::GetForce( idAFBody *body, idVec6 &force )`
+- method `virtual void idAFConstraint_BallAndSocketJoint::Restore( idRestoreGame *saveFile )`
+- method `virtual void idAFConstraint_BallAndSocketJoint::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_BallAndSocketJoint::Save( idSaveGame *saveFile ) const`
+- method `virtual void idAFConstraint_BallAndSocketJoint::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_BallAndSocketJoint::SetAnchor( const idVec3 &worldPosition )`
+- method `void idAFConstraint_BallAndSocketJoint::SetConeLimit( const idVec3 &coneAxis, const float coneAngle, const idVec3 &body1Axis )`
+- method `void idAFConstraint_BallAndSocketJoint::SetLimitEpsilon( const float e )`
+- method `void idAFConstraint_BallAndSocketJoint::SetNoLimit( void )`
+- method `void idAFConstraint_BallAndSocketJoint::SetPyramidLimit( const idVec3 &pyramidAxis, const idVec3 &baseAxis, const float angle1, const float angle2, const idVec3 &body1Axis )`
+- method `bool idAFConstraint_BallAndSocketJointFriction::Add( idPhysics_AF *phys, float invTimeStep )`
+- method `idAFConstraint_BallAndSocketJointFriction::idAFConstraint_BallAndSocketJointFriction( void )`
+- method `virtual void idAFConstraint_BallAndSocketJointFriction::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_BallAndSocketJointFriction::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_BallAndSocketJointFriction::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_BallAndSocketJointFriction::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_BallAndSocketJointFriction::Setup( idAFConstraint_BallAndSocketJoint *cc )`
+- method `bool idAFConstraint_ConeLimit::Add( idPhysics_AF *phys, float invTimeStep )`
+- method `idAFConstraint_ConeLimit::idAFConstraint_ConeLimit( void )`
+- method `virtual void idAFConstraint_ConeLimit::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_ConeLimit::DebugDraw( void )`
+- method `virtual void idAFConstraint_ConeLimit::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_ConeLimit::Restore( idRestoreGame *saveFile )`
+- method `virtual void idAFConstraint_ConeLimit::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_ConeLimit::Save( idSaveGame *saveFile ) const`
+- method `virtual void idAFConstraint_ConeLimit::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_ConeLimit::SetAnchor( const idVec3 &coneAnchor )`
+- method `void idAFConstraint_ConeLimit::SetBody1Axis( const idVec3 &body1Axis )`
+- method `void idAFConstraint_ConeLimit::Setup( idAFBody *b1, idAFBody *b2, const idVec3 &coneAnchor, const idVec3 &coneAxis, const float coneAngle, const idVec3 &body1Axis )` the coneAnchor is the top of the cone in body2 space the coneAxis is the axis of the cone in body2 space the coneAngle is the angle the cone hull makes at the top the body1Axis is the axis in body1 space that should stay within the cone
+- method `idAFConstraint_Contact::idAFConstraint_Contact( void )`
+- method `idAFConstraint_Contact::~idAFConstraint_Contact( void )`
+- method `virtual void idAFConstraint_Contact::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_Contact::DebugDraw( void )`
+- method `virtual void idAFConstraint_Contact::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_Contact::GetCenter( idVec3 &center )`
+- method `virtual void idAFConstraint_Contact::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_Contact::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_Contact::Setup( idAFBody *b1, idAFBody *b2, contactInfo_t &c )`
+- method `bool idAFConstraint_ContactFriction::Add( idPhysics_AF *phys, float invTimeStep )`
+- method `idAFConstraint_ContactFriction::idAFConstraint_ContactFriction( void )`
+- method `virtual void idAFConstraint_ContactFriction::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_ContactFriction::DebugDraw( void )`
+- method `virtual void idAFConstraint_ContactFriction::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_ContactFriction::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_ContactFriction::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_ContactFriction::Setup( idAFConstraint_Contact *cc )`
+- method `idAFConstraint_CylindricalJoint::idAFConstraint_CylindricalJoint( const idStr &name, idAFBody *body1, idAFBody *body2 )`
+- method `virtual void idAFConstraint_CylindricalJoint::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_CylindricalJoint::DebugDraw( void )`
+- method `virtual void idAFConstraint_CylindricalJoint::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_CylindricalJoint::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_CylindricalJoint::Translate( const idVec3 &translation )`
+- method `idAFConstraint_Fixed::idAFConstraint_Fixed( const idStr &name, idAFBody *body1, idAFBody *body2 )`
+- method `virtual void idAFConstraint_Fixed::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_Fixed::DebugDraw( void )`
+- method `virtual void idAFConstraint_Fixed::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_Fixed::GetCenter( idVec3 &center )`
+- method `virtual void idAFConstraint_Fixed::Restore( idRestoreGame *saveFile )`
+- method `virtual void idAFConstraint_Fixed::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_Fixed::Save( idSaveGame *saveFile ) const`
+- method `virtual void idAFConstraint_Fixed::SetBody1( idAFBody *body )`
+- method `virtual void idAFConstraint_Fixed::SetBody2( idAFBody *body )`
+- method `virtual void idAFConstraint_Fixed::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_Fixed::InitOffset( void )`
+- method `float idAFConstraint_Hinge::GetAngle( void ) const`
+- method `float idAFConstraint_Hinge::GetFriction( void ) const`
+- method `idAFConstraint_Hinge::idAFConstraint_Hinge( const idStr &name, idAFBody *body1, idAFBody *body2 )`
+- method `idAFConstraint_Hinge::~idAFConstraint_Hinge( void )`
+- method `idVec3 idAFConstraint_Hinge::GetAnchor( void ) const`
+- method `idVec3 idAFConstraint_Hinge::GetAxis( void ) const`
+- method `virtual void idAFConstraint_Hinge::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_Hinge::DebugDraw( void )`
+- method `virtual void idAFConstraint_Hinge::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_Hinge::GetCenter( idVec3 &center )`
+- method `virtual void idAFConstraint_Hinge::GetForce( idAFBody *body, idVec6 &force )`
+- method `virtual void idAFConstraint_Hinge::Restore( idRestoreGame *saveFile )`
+- method `virtual void idAFConstraint_Hinge::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_Hinge::Save( idSaveGame *saveFile ) const`
+- method `virtual void idAFConstraint_Hinge::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_Hinge::SetAnchor( const idVec3 &worldPosition )`
+- method `void idAFConstraint_Hinge::SetAxis( const idVec3 &axis )`
+- method `void idAFConstraint_Hinge::SetLimit( const idVec3 &axis, const float angle, const idVec3 &body1Axis )`
+- method `void idAFConstraint_Hinge::SetLimitEpsilon( const float e )`
+- method `void idAFConstraint_Hinge::SetNoLimit( void )`
+- method `void idAFConstraint_Hinge::SetSteerAngle( const float degrees )`
+- method `void idAFConstraint_Hinge::SetSteerSpeed( const float speed )`
+- method `bool idAFConstraint_HingeFriction::Add( idPhysics_AF *phys, float invTimeStep )`
+- method `idAFConstraint_HingeFriction::idAFConstraint_HingeFriction( void )`
+- method `virtual void idAFConstraint_HingeFriction::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_HingeFriction::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_HingeFriction::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_HingeFriction::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_HingeFriction::Setup( idAFConstraint_Hinge *cc )`
+- method `bool idAFConstraint_HingeSteering::Add( idPhysics_AF *phys, float invTimeStep )`
+- method `idAFConstraint_HingeSteering::idAFConstraint_HingeSteering( void )`
+- method `virtual void idAFConstraint_HingeSteering::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_HingeSteering::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_HingeSteering::Restore( idRestoreGame *saveFile )`
+- method `virtual void idAFConstraint_HingeSteering::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_HingeSteering::Save( idSaveGame *saveFile ) const`
+- method `virtual void idAFConstraint_HingeSteering::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_HingeSteering::Setup( idAFConstraint_Hinge *cc )`
+- method `idAFConstraint_Line::idAFConstraint_Line( const idStr &name, idAFBody *body1, idAFBody *body2 )`
+- method `virtual void idAFConstraint_Line::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_Line::DebugDraw( void )`
+- method `virtual void idAFConstraint_Line::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_Line::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_Line::Translate( const idVec3 &translation )`
+- method `idAFConstraint_Plane::idAFConstraint_Plane( const idStr &name, idAFBody *body1, idAFBody *body2 )`
+- method `virtual void idAFConstraint_Plane::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_Plane::DebugDraw( void )`
+- method `virtual void idAFConstraint_Plane::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_Plane::Restore( idRestoreGame *saveFile )`
+- method `virtual void idAFConstraint_Plane::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_Plane::Save( idSaveGame *saveFile ) const`
+- method `virtual void idAFConstraint_Plane::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_Plane::SetPlane( const idVec3 &normal, const idVec3 &anchor )`
+- method `bool idAFConstraint_PyramidLimit::Add( idPhysics_AF *phys, float invTimeStep )`
+- method `idAFConstraint_PyramidLimit::idAFConstraint_PyramidLimit( void )`
+- method `virtual void idAFConstraint_PyramidLimit::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_PyramidLimit::DebugDraw( void )`
+- method `virtual void idAFConstraint_PyramidLimit::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_PyramidLimit::Restore( idRestoreGame *saveFile )`
+- method `virtual void idAFConstraint_PyramidLimit::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_PyramidLimit::Save( idSaveGame *saveFile ) const`
+- method `virtual void idAFConstraint_PyramidLimit::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_PyramidLimit::SetAnchor( const idVec3 &pyramidAxis )`
+- method `void idAFConstraint_PyramidLimit::SetBody1Axis( const idVec3 &body1Axis )`
+- method `void idAFConstraint_PyramidLimit::Setup( idAFBody *b1, idAFBody *b2, const idVec3 &pyramidAnchor, const idVec3 &pyramidAxis, const idVec3 &baseAxis, const float pyramidAngle1, const float pyramidAngle2, const idVec3 &body1Axis )`
+- method `idAFConstraint_Slider::idAFConstraint_Slider( const idStr &name, idAFBody *body1, idAFBody *body2 )`
+- method `virtual void idAFConstraint_Slider::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_Slider::DebugDraw( void )`
+- method `virtual void idAFConstraint_Slider::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_Slider::GetCenter( idVec3 &center )`
+- method `virtual void idAFConstraint_Slider::Restore( idRestoreGame *saveFile )`
+- method `virtual void idAFConstraint_Slider::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_Slider::Save( idSaveGame *saveFile ) const`
+- method `virtual void idAFConstraint_Slider::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_Slider::SetAxis( const idVec3 &ax )`
+- method `idAFConstraint_Spring::idAFConstraint_Spring( const idStr &name, idAFBody *body1, idAFBody *body2 )`
+- method `virtual void idAFConstraint_Spring::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_Spring::DebugDraw( void )`
+- method `virtual void idAFConstraint_Spring::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_Spring::GetCenter( idVec3 &center )`
+- method `virtual void idAFConstraint_Spring::Restore( idRestoreGame *saveFile )`
+- method `virtual void idAFConstraint_Spring::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_Spring::Save( idSaveGame *saveFile ) const`
+- method `virtual void idAFConstraint_Spring::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_Spring::SetAnchor( const idVec3 &worldAnchor1, const idVec3 &worldAnchor2 )`
+- method `void idAFConstraint_Spring::SetLimit( const float minLength, const float maxLength )`
+- method `void idAFConstraint_Spring::SetSpring( const float stretch, const float compress, const float damping, const float restLength )`
+- method `const idVec3 idAFConstraint_Suspension::GetWheelOrigin( void ) const`
+- method `idAFConstraint_Suspension::idAFConstraint_Suspension( void )`
+- method `virtual void idAFConstraint_Suspension::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_Suspension::DebugDraw( void )`
+- method `virtual void idAFConstraint_Suspension::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_Suspension::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_Suspension::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_Suspension::SetSuspension( const float up, const float down, const float k, const float d, const float f )`
+- method `void idAFConstraint_Suspension::Setup( const char *name, idAFBody *body, const idVec3 &origin, const idMat3 &axis, idClipModel *clipModel )`
+- method `float idAFConstraint_UniversalJoint::GetFriction( void ) const`
+- method `idAFConstraint_UniversalJoint::idAFConstraint_UniversalJoint( const idStr &name, idAFBody *body1, idAFBody *body2 )`
+- method `idAFConstraint_UniversalJoint::~idAFConstraint_UniversalJoint( void )`
+- method `idVec3 idAFConstraint_UniversalJoint::GetAnchor( void ) const`
+- method `virtual void idAFConstraint_UniversalJoint::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_UniversalJoint::DebugDraw( void )`
+- method `virtual void idAFConstraint_UniversalJoint::Evaluate( float invTimeStep )` NOTE: this joint is homokinetic
+- method `virtual void idAFConstraint_UniversalJoint::GetCenter( idVec3 &center )`
+- method `virtual void idAFConstraint_UniversalJoint::GetForce( idAFBody *body, idVec6 &force )`
+- method `virtual void idAFConstraint_UniversalJoint::Restore( idRestoreGame *saveFile )`
+- method `virtual void idAFConstraint_UniversalJoint::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_UniversalJoint::Save( idSaveGame *saveFile ) const`
+- method `virtual void idAFConstraint_UniversalJoint::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_UniversalJoint::SetAnchor( const idVec3 &worldPosition )`
+- method `void idAFConstraint_UniversalJoint::SetConeLimit( const idVec3 &coneAxis, const float coneAngle )`
+- method `void idAFConstraint_UniversalJoint::SetLimitEpsilon( const float e )`
+- method `void idAFConstraint_UniversalJoint::SetNoLimit( void )`
+- method `void idAFConstraint_UniversalJoint::SetPyramidLimit( const idVec3 &pyramidAxis, const idVec3 &baseAxis, const float angle1, const float angle2 )`
+- method `void idAFConstraint_UniversalJoint::SetShafts( const idVec3 &cardanShaft1, const idVec3 &cardanShaft2 )`
+- method `bool idAFConstraint_UniversalJointFriction::Add( idPhysics_AF *phys, float invTimeStep )`
+- method `idAFConstraint_UniversalJointFriction::idAFConstraint_UniversalJointFriction( void )`
+- method `virtual void idAFConstraint_UniversalJointFriction::ApplyFriction( float invTimeStep )`
+- method `virtual void idAFConstraint_UniversalJointFriction::Evaluate( float invTimeStep )`
+- method `virtual void idAFConstraint_UniversalJointFriction::Rotate( const idRotation &rotation )`
+- method `virtual void idAFConstraint_UniversalJointFriction::Translate( const idVec3 &translation )`
+- method `void idAFConstraint_UniversalJointFriction::Setup( idAFConstraint_UniversalJoint *cc )`
+- method `void idAFTree::CalculateForces( float timeStep ) const` calculate forces on the bodies in the tree
+- method `void idAFTree::DebugDraw( const idVec4 &color ) const`
+- method `void idAFTree::Factor( void ) const` factor matrix for the primary constraints in the tree
+- method `void idAFTree::Response( const idAFConstraint *constraint, int row, int auxiliaryIndex ) const` calculate body forces in the tree in response to a constraint force
+- method `void idAFTree::SetMaxSubTreeAuxiliaryIndex( void )`
+- method `void idAFTree::Solve( int auxiliaryIndex ) const` solve for primary constraints in the tree
+- method `void idAFTree::SortBodies( void )` sort body list to make sure parents come first
+- method `void idAFTree::SortBodies_r( idList<idAFBody *> &sortedList, idAFBody *body )`
+- method `bool idPhysics_AF::ApplyCollisions( float timeStep )`
+- method `bool idPhysics_AF::CollisionImpulse( float timeStep, idAFBody *body, trace_t &collision )` apply impulse to the colliding bodies the current state of the body should be set to the moment of impact this is silly as it doesn't take the AF structure into account
+- method `bool idPhysics_AF::IsClosedLoop( const idAFBody *body1, const idAFBody *body2 ) const`
+- method `bool idPhysics_AF::TestIfAtRest( float timeStep )`
+- method `float idPhysics_AF::GetContactFrictionScale( void ) const` get the current contact friction scale
+- method `float idPhysics_AF::GetJointFrictionScale( void ) const` get the current joint friction scale
+- method `idAFBody *idPhysics_AF::GetBody( const char *bodyName ) const` retrieve body or constraint
+- method `idAFBody *idPhysics_AF::GetBody( const int id ) const`
+- method `idAFConstraint *idPhysics_AF::GetConstraint( const char *constraintName ) const`
+- method `idAFConstraint *idPhysics_AF::GetConstraint( const int id ) const`
+- method `idEntity *idPhysics_AF::SetupCollisionForBody( idAFBody *body ) const`
+- method `idPhysics_AF::idPhysics_AF( void )`
+- method `idPhysics_AF::~idPhysics_AF( void )`
+- method `int idPhysics_AF::AddBody( idAFBody *body )` bodies get an id in the order they are added starting at zero as such the first body added will get id zero
+- method `int idPhysics_AF::GetBodyContactConstraints( const int id, idAFConstraint_Contact *[] contacts, int maxContacts ) const` get all the contact constraints acting on the body
+- method `int idPhysics_AF::GetBodyId( const char *bodyName ) const`
+- method `int idPhysics_AF::GetBodyId( idAFBody *body ) const` get body or constraint id
+- method `int idPhysics_AF::GetConstraintId( const char *constraintName ) const`
+- method `int idPhysics_AF::GetConstraintId( idAFConstraint *constraint ) const`
+- method `int idPhysics_AF::GetNumBodies( void ) const` number of bodies and constraints
+- method `int idPhysics_AF::GetNumConstraints( void ) const`
+- method `static idClass *idPhysics_AF::CreateInstance( void )`
+- method `static void idPhysics_AF::AddRelativeSpin( idAFBody *body1, idAFBody *body2, const idVec3 &spin )` turns two bodies against each other, without turning the figure as a whole
+- method `virtual bool idPhysics_AF::Evaluate( int timeStepMSec, int endTimeMSec )`
+- method `virtual bool idPhysics_AF::EvaluateContacts( void )`
+- method `virtual bool idPhysics_AF::IsAtRest( void ) const`
+- method `virtual bool idPhysics_AF::IsPushable( void ) const`
+- method `virtual const idBounds &idPhysics_AF::GetAbsBounds( int id ) const`
+- method `virtual const idBounds &idPhysics_AF::GetBounds( int id ) const`
+- method `virtual const idMat3 &idPhysics_AF::GetAxis( int id ) const`
+- method `virtual const idVec3 &idPhysics_AF::GetAngularVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_AF::GetLinearVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_AF::GetOrigin( int id ) const`
+- method `virtual const idVec3 &idPhysics_AF::GetPushedAngularVelocity( const int id ) const`
+- method `virtual const idVec3 &idPhysics_AF::GetPushedLinearVelocity( const int id ) const`
+- method `virtual float idPhysics_AF::GetMass( int id ) const`
+- method `virtual idClipModel *idPhysics_AF::GetClipModel( int id ) const`
+- method `virtual idTypeInfo *idPhysics_AF::GetType( void ) const`
+- method `virtual int idPhysics_AF::ClipContents( const idClipModel *model ) const`
+- method `virtual int idPhysics_AF::GetContents( int id ) const`
+- method `virtual int idPhysics_AF::GetNumClipModels( void ) const`
+- method `virtual int idPhysics_AF::GetRestStartTime( void ) const`
+- method `virtual int idPhysics_AF::GetTime( void ) const`
+- method `virtual void idPhysics_AF::Activate( void )`
+- method `virtual void idPhysics_AF::AddForce( const int id, const idVec3 &point, const idVec3 &force )`
+- method `virtual void idPhysics_AF::ApplyImpulse( const int id, const idVec3 &point, const idVec3 &impulse )`
+- method `virtual void idPhysics_AF::ClipRotation( trace_t &results, const idRotation &rotation, const idClipModel *model ) const`
+- method `virtual void idPhysics_AF::ClipTranslation( trace_t &results, const idVec3 &translation, const idClipModel *model ) const`
+- method `virtual void idPhysics_AF::DisableClip( void )`
+- method `virtual void idPhysics_AF::EnableClip( void )`
+- method `virtual void idPhysics_AF::GetImpactInfo( const int id, const idVec3 &point, impactInfo_t *info ) const`
+- method `virtual void idPhysics_AF::LinkClip( void )`
+- method `virtual void idPhysics_AF::PutToRest( void )` put to rest untill something collides with this physics object
+- method `virtual void idPhysics_AF::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idPhysics_AF::RestoreState( void )`
+- method `virtual void idPhysics_AF::Rotate( const idRotation &rotation, int id )`
+- method `virtual void idPhysics_AF::SaveState( void )`
+- method `virtual void idPhysics_AF::SetAngularVelocity( const idVec3 &newAngularVelocity, int id )`
+- method `virtual void idPhysics_AF::SetAxis( const idMat3 &newAxis, int id )`
+- method `virtual void idPhysics_AF::SetClipModel( idClipModel *model, float density, int id, bool freeOld )`
+- method `virtual void idPhysics_AF::SetContents( int contents, int id )`
+- method `virtual void idPhysics_AF::SetLinearVelocity( const idVec3 &newLinearVelocity, int id )`
+- method `virtual void idPhysics_AF::SetMass( float mass, int id )`
+- method `virtual void idPhysics_AF::SetMaster( idEntity *master, const bool orientated )` the binding is orientated based on the constraints being used
+- method `virtual void idPhysics_AF::SetOrigin( const idVec3 &newOrigin, int id )`
+- method `virtual void idPhysics_AF::SetPushed( int deltaTime )`
+- method `virtual void idPhysics_AF::Translate( const idVec3 &translation, int id )`
+- method `virtual void idPhysics_AF::UnlinkClip( void )`
+- method `virtual void idPhysics_AF::UpdateTime( int endTimeMSec )`
+- method `virtual void idPhysics_AF::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idPhysics_AF::AddConstraint( idAFConstraint *constraint )`
+- method `void idPhysics_AF::AddFrameConstraint( idAFConstraint *constraint )`
+- method `void idPhysics_AF::AddFrameConstraints( void )`
+- method `void idPhysics_AF::AddGravity( void )`
+- method `void idPhysics_AF::AddPushVelocity( const idVec6 &pushVelocity )`
+- method `void idPhysics_AF::ApplyFriction( float timeStep, float endTimeMSec )`
+- method `void idPhysics_AF::ApplyMuscles( float timeStep )` Turns the bodies back towards the pose they were in, less and less. The solver then keeps the joints together.
+- method `void idPhysics_AF::AuxiliaryForces( float timeStep )`
+- method `void idPhysics_AF::BuildTrees( void )`
+- method `void idPhysics_AF::CheckForCollisions( float timeStep )` check for collisions between the current and next state if there is a collision the next state is set to the state at the moment of impact assumes all bodies are linked for collision detection and relinks all bodies after moving them
+- method `void idPhysics_AF::ClearExternalForce( void )`
+- method `void idPhysics_AF::DebugDraw( void )`
+- method `void idPhysics_AF::DeleteBody( const char *bodyName )` delete body or constraint
+- method `void idPhysics_AF::DeleteBody( const int id )`
+- method `void idPhysics_AF::DeleteConstraint( const char *constraintName )`
+- method `void idPhysics_AF::DeleteConstraint( const int id )`
+- method `void idPhysics_AF::DisableImpact( void )`
+- method `void idPhysics_AF::EnableImpact( void )` enable/disable activation by impact
+- method `void idPhysics_AF::EvaluateBodies( float timeStep )`
+- method `void idPhysics_AF::EvaluateConstraints( float timeStep )`
+- method `void idPhysics_AF::Evolve( float timeStep )`
+- method `void idPhysics_AF::ForceBodyId( idAFBody *body, int newId )` force a body to have a certain id
+- method `void idPhysics_AF::PrimaryFactor( void )`
+- method `void idPhysics_AF::PrimaryForces( float timeStep )`
+- method `void idPhysics_AF::RemoveFrameConstraints( void )`
+- method `void idPhysics_AF::Rest( void )`
+- method `void idPhysics_AF::Restore( idRestoreGame *savefile )`
+- method `void idPhysics_AF::Save( idSaveGame *savefile ) const`
+- method `void idPhysics_AF::SetContactFrictionDent( const float dent, const float start, const float end )` set contact friction dent
+- method `void idPhysics_AF::SetDefaultFriction( float linear, float angular, float contact )` set the default friction for bodies
+- method `void idPhysics_AF::SetJointFrictionDent( const float dent, const float start, const float end )` set joint friction dent
+- method `void idPhysics_AF::SetSuspendSpeed( const idVec2 &velocity, const idVec2 &acceleration )` suspend settings
+- method `void idPhysics_AF::SetSuspendTime( const float minTime, const float maxTime )` set minimum and maximum simulation time in seconds
+- method `void idPhysics_AF::SetSuspendTolerance( const float noMoveTime, const float translationTolerance, const float rotationTolerance )` set the time and tolerances used to determine if the simulation can be suspended when the figure hardly moves for a while
+- method `void idPhysics_AF::SetTimeScaleRamp( const float start, const float end )` set time scale ramp
+- method `void idPhysics_AF::SetupContactConstraints( void )`
+- method `void idPhysics_AF::SwapStates( void )`
+- method `void idPhysics_AF::Tense( float seconds, float strength )` a loaded body is limp.
+- method `void idPhysics_AF::UnlinkConstraint( idAFConstraint *constraint )` Every body has a list of the constraints it is attached to, which only BuildTrees() filled again after a change. That is part of Evaluate(), which a ragdoll at rest leaves early. A lift or door that pushes the ragdoll before then goes through these lists (SetupCollisionForBody), read the constraints that were deleted, and disabled the clip model of whatever was in that memory by now. Tearing a ...
+- method `void idPhysics_AF::UpdateClipModels( void )` update the clip model positions
+- method `void idPhysics_AF::UpdateFrictionDents( float endTimeMSec )` was the first half of ApplyFriction, both solvers need it
+- method `void idPhysics_AF::VerifyContactConstraints( void )`
+
+## neo/game/physics/Physics_AF.h
+
+- enum `enum constraintType_t`
+- typedef `typedef enum constraintType_t constraintType_t`
+- typedef `typedef struct AFBodyPState_s AFBodyPState_t`
+- typedef `typedef struct AFCollision_s AFCollision_t`
+- typedef `typedef struct AFPState_s AFPState_t`
+- constant `CONSTRAINT_BALLANDSOCKETJOINT = 2`
+- constant `CONSTRAINT_CONELIMIT = 13`
+- constant `CONSTRAINT_CONTACT = 11`
+- constant `CONSTRAINT_CYLINDRICALJOINT = 7`
+- constant `CONSTRAINT_FIXED = 1`
+- constant `CONSTRAINT_FRICTION = 12`
+- constant `CONSTRAINT_HINGE = 4`
+- constant `CONSTRAINT_HINGESTEERING = 5`
+- constant `CONSTRAINT_INVALID = 0`
+- constant `CONSTRAINT_LINE = 8`
+- constant `CONSTRAINT_PLANE = 9`
+- constant `CONSTRAINT_PYRAMIDLIMIT = 14`
+- constant `CONSTRAINT_SLIDER = 6`
+- constant `CONSTRAINT_SPRING = 10`
+- constant `CONSTRAINT_SUSPENSION = 15`
+- constant `CONSTRAINT_UNIVERSALJOINT = 3`
+- struct `struct AFBodyPState_s`
+- member `idMat3 AFBodyPState_s::worldAxis` axis at worldOrigin
+- member `idVec3 AFBodyPState_s::worldOrigin` position in world space
+- member `idVec6 AFBodyPState_s::externalForce` external force and torque applied to body
+- member `idVec6 AFBodyPState_s::spatialVelocity` linear and rotational velocity of body
+- struct `struct AFCollision_s`
+- member `idAFBody *AFCollision_s::body`
+- member `trace_t AFCollision_s::trace`
+- struct `struct AFPState_s`
+- member `float AFPState_s::activateTime` time since last activation
+- member `float AFPState_s::lastTimeStep` last time step
+- member `float AFPState_s::noMoveTime` time the articulated figure is hardly moving
+- member `idVec6 AFPState_s::pushVelocity` velocity with which the af is pushed
+- member `int AFPState_s::atRest` >= 0 if articulated figure is at rest
+- class `class idAFBody`
+- method `const idMat3 &idAFBody::GetWorldAxis( void ) const`
+- method `const idStr &idAFBody::GetName( void ) const`
+- method `const idVec3 &idAFBody::GetAngularVelocity( void ) const`
+- method `const idVec3 &idAFBody::GetCenterOfMass( void ) const`
+- method `const idVec3 &idAFBody::GetLinearVelocity( void ) const`
+- method `const idVec3 &idAFBody::GetWorldOrigin( void ) const`
+- method `float idAFBody::GetBouncyness( void ) const`
+- method `float idAFBody::GetContactFriction( void ) const`
+- method `float idAFBody::GetContactMotorForce( void ) const`
+- method `float idAFBody::GetContactMotorVelocity( void ) const`
+- method `float idAFBody::GetInverseMass( void ) const`
+- method `idClipModel *idAFBody::GetClipModel( void ) const`
+- method `idMat3 idAFBody::GetInverseWorldInertia( void ) const`
+- method `idVec6 &idAFBody::GetResponseForce( int index )`
+- method `int idAFBody::GetClipMask( void ) const`
+- method `void idAFBody::SetAngularVelocity( const idVec3 &angular ) const`
+- method `void idAFBody::SetClipMask( const int mask )`
+- method `void idAFBody::SetContactMotorForce( float force )`
+- method `void idAFBody::SetContactMotorVelocity( float vel )`
+- method `void idAFBody::SetLinearVelocity( const idVec3 &linear ) const`
+- method `void idAFBody::SetSelfCollision( const bool enable )`
+- method `void idAFBody::SetWorldAxis( const idMat3 &axis )`
+- method `void idAFBody::SetWorldOrigin( const idVec3 &origin )`
+- member `AFBodyPState_t *idAFBody::current` current physics state
+- member `AFBodyPState_t *idAFBody::next` next physics state
+- member `AFBodyPState_t idAFBody::saved` saved physics state
+- member `AFBodyPState_t[2] idAFBody::state` physics state
+- member `float *idAFBody::response` forces on body in response to auxiliary constraint forces
+- member `float idAFBody::angularFriction` rotational friction
+- member `float idAFBody::bouncyness` bounce
+- member `float idAFBody::contactFriction` friction with contact surfaces
+- member `float idAFBody::contactMotorForce` maximum force applied to reach the motor velocity
+- member `float idAFBody::contactMotorVelocity` contact motor velocity
+- member `float idAFBody::invMass` inverse mass
+- member `float idAFBody::linearFriction` translational friction
+- member `float idAFBody::mass` derived properties mass of body
+- member `idAFBody *idAFBody::parent` parent of this body
+- member `idAFConstraint *idAFBody::primaryConstraint` primary constraint (this->constraint->body1 = this)
+- member `idAFTree *idAFBody::tree` tree structure this body is part of
+- member `idClipModel *idAFBody::clipModel` model used for collision detection
+- member `idList<idAFBody *> idAFBody::children` children of this body
+- member `idList<idAFConstraint *> idAFBody::constraints` all constraints attached to this body
+- member `idMat3 idAFBody::atRestAxis` axis at rest
+- member `idMat3 idAFBody::inertiaTensor` inertia tensor
+- member `idMat3 idAFBody::inverseInertiaTensor` inverse inertia tensor
+- member `idMatX idAFBody::I` transformed inertia
+- member `idMatX idAFBody::J` transformed constraint matrix
+- member `idMatX idAFBody::invI` transformed inertia
+- member `idMatX idAFBody::inverseWorldSpatialInertia` simulation variables used during calculations inverse spatial inertia in world space
+- member `idStr idAFBody::name` properties name of body
+- member `idVec3 idAFBody::atRestOrigin` origin at rest
+- member `idVec3 idAFBody::centerOfMass` center of mass of body
+- member `idVec3 idAFBody::contactMotorDir` contact motor direction
+- member `idVec3 idAFBody::frictionDir` specifies a single direction of friction in body space
+- member `idVecX idAFBody::acceleration` acceleration
+- member `idVecX idAFBody::auxForce` force from auxiliary constraints
+- member `idVecX idAFBody::s` temp solution
+- member `idVecX idAFBody::totalForce` total force acting on body
+- member `int *idAFBody::responseIndex` index to response forces
+- member `int idAFBody::clipMask` contents this body collides with
+- member `int idAFBody::maxAuxiliaryIndex` largest index of an auxiliary constraint constraining this body
+- member `int idAFBody::maxSubTreeAuxiliaryIndex` largest index of an auxiliary constraint constraining this body or one of it's children
+- member `int idAFBody::numResponses` number of response forces
+- member `struct bodyFlags_s idAFBody::fl`
+- struct `struct idAFBody::bodyFlags_s`
+- member `bool idAFBody::bodyFlags_s::clipMaskSet` true if this body has a clip mask set
+- member `bool idAFBody::bodyFlags_s::isZero` true if 's' is zero during calculations
+- member `bool idAFBody::bodyFlags_s::selfCollision` true if this body can collide with other bodies of this AF
+- member `bool idAFBody::bodyFlags_s::spatialInertiaSparse` true if the spatial inertia matrix is sparse
+- member `bool idAFBody::bodyFlags_s::useContactMotorDir` true if a contact motor should be used
+- member `bool idAFBody::bodyFlags_s::useFrictionDir` true if a single friction direction should be used
+- class `class idAFConstraint` base class for all constraints
+- method `const idStr &idAFConstraint::GetName( void ) const`
+- method `constraintType_t idAFConstraint::GetType( void ) const`
+- method `idAFBody *idAFConstraint::GetBody1( void ) const`
+- method `idAFBody *idAFConstraint::GetBody2( void ) const`
+- method `void idAFConstraint::SetPhysics( idPhysics_AF *p )`
+- member `constraintType_t idAFConstraint::type` constraint type
+- member `idAFBody *idAFConstraint::body1` first constrained body
+- member `idAFBody *idAFConstraint::body2` second constrained body, NULL for world
+- member `idAFConstraint *idAFConstraint::boxConstraint` constraint the boxIndex refers to
+- member `idMatX idAFConstraint::J` transformed constraint matrix
+- member `idMatX idAFConstraint::J1` simulation variables set by Evaluate matrix with left hand side of constraint equations
+- member `idMatX idAFConstraint::J2` simulation variables set by Evaluate matrix with left hand side of constraint equations
+- member `idMatX idAFConstraint::invI` simulation variables used during calculations transformed inertia
+- member `idPhysics_AF *idAFConstraint::physics` for adding additional constraints like limits
+- member `idStr idAFConstraint::name` name of constraint
+- member `idVecX idAFConstraint::c1` right hand side of constraint equations
+- member `idVecX idAFConstraint::c2` right hand side of constraint equations
+- member `idVecX idAFConstraint::e` low and high bounds and lcp epsilon
+- member `idVecX idAFConstraint::hi` low and high bounds and lcp epsilon
+- member `idVecX idAFConstraint::lm` lagrange multipliers
+- member `idVecX idAFConstraint::lo` low and high bounds and lcp epsilon
+- member `idVecX idAFConstraint::s` temp solution
+- member `int idAFConstraint::firstIndex` index of the first constraint row in the lcp matrix
+- member `int[6] idAFConstraint::boxIndex` indexes for special box constrained variables
+- member `struct constraintFlags_s idAFConstraint::fl`
+- struct `struct idAFConstraint::constraintFlags_s`
+- member `bool idAFConstraint::constraintFlags_s::allowPrimary` true if the constraint can be used as a primary constraint
+- member `bool idAFConstraint::constraintFlags_s::frameConstraint` true if this constraint is added to the frame constraints
+- member `bool idAFConstraint::constraintFlags_s::isPrimary` true if this is a primary constraint
+- member `bool idAFConstraint::constraintFlags_s::isZero` true if 's' is zero during calculations
+- member `bool idAFConstraint::constraintFlags_s::noCollision` true if body1 and body2 never collide with each other
+- class `class idAFConstraint_BallAndSocketJoint : idAFConstraint` ball and socket or spherical joint which allows 3 degrees of freedom constrains body1 relative to body2 with a ball and socket joint
+- method `void idAFConstraint_BallAndSocketJoint::SetFriction( const float f )`
+- member `float idAFConstraint_BallAndSocketJoint::friction` joint friction
+- member `idAFConstraint_BallAndSocketJointFriction *idAFConstraint_BallAndSocketJoint::fc` friction constraint
+- member `idAFConstraint_ConeLimit *idAFConstraint_BallAndSocketJoint::coneLimit` cone shaped limit
+- member `idAFConstraint_PyramidLimit *idAFConstraint_BallAndSocketJoint::pyramidLimit` pyramid shaped limit
+- member `idVec3 idAFConstraint_BallAndSocketJoint::anchor1` anchor in body1 space
+- member `idVec3 idAFConstraint_BallAndSocketJoint::anchor2` anchor in body2 space
+- class `class idAFConstraint_BallAndSocketJointFriction : idAFConstraint` ball and socket joint friction
+- member `idAFConstraint_BallAndSocketJoint *idAFConstraint_BallAndSocketJointFriction::joint`
+- class `class idAFConstraint_ConeLimit : idAFConstraint` constrains an axis attached to body1 to be inside a cone relative to body2
+- method `void idAFConstraint_ConeLimit::SetEpsilon( const float e )`
+- member `float idAFConstraint_ConeLimit::cosAngle` cos( coneAngle / 2 )
+- member `float idAFConstraint_ConeLimit::cosHalfAngle` cos( coneAngle / 4 )
+- member `float idAFConstraint_ConeLimit::epsilon` lcp epsilon
+- member `float idAFConstraint_ConeLimit::sinHalfAngle` sin( coneAngle / 4 )
+- member `idVec3 idAFConstraint_ConeLimit::body1Axis` axis in body1 space that should stay within the cone
+- member `idVec3 idAFConstraint_ConeLimit::coneAnchor` top of the cone in body2 space
+- member `idVec3 idAFConstraint_ConeLimit::coneAxis` cone axis in body2 space
+- class `class idAFConstraint_Contact : idAFConstraint` constrains body1 to either be in contact with or move away from body2
+- method `const contactInfo_t &idAFConstraint_Contact::GetContact( void ) const`
+- member `contactInfo_t idAFConstraint_Contact::contact` contact information
+- member `idAFConstraint_ContactFriction *idAFConstraint_Contact::fc` contact friction
+- class `class idAFConstraint_ContactFriction : idAFConstraint` contact friction
+- member `idAFConstraint_Contact *idAFConstraint_ContactFriction::cc` contact constraint
+- class `class idAFConstraint_CylindricalJoint : idAFConstraint` cylindrical joint which allows 2 degrees of freedom constrains body1 to lie on a line relative to body2 and allows only translation along and rotation about the line
+- class `class idAFConstraint_Fixed : idAFConstraint` fixed or rigid joint which allows zero degrees of freedom constrains body1 to have a fixed position and orientation relative to body2
+- method `void idAFConstraint_Fixed::SetRelativeAxis( const idMat3 &axis )`
+- method `void idAFConstraint_Fixed::SetRelativeOrigin( const idVec3 &origin )`
+- member `idMat3 idAFConstraint_Fixed::relAxis` rotation of body1 relative to body2
+- member `idVec3 idAFConstraint_Fixed::offset` offset of body1 relative to body2 in body2 space
+- class `class idAFConstraint_Hinge : idAFConstraint` hinge, revolute or pin joint which allows 1 degree of freedom constrains all motion of body1 relative to body2 except the rotation about the hinge axis
+- method `void idAFConstraint_Hinge::GetAxis( idVec3 &a1, idVec3 &a2 ) const`
+- method `void idAFConstraint_Hinge::SetFriction( const float f )`
+- member `float idAFConstraint_Hinge::friction` hinge friction
+- member `idAFConstraint_ConeLimit *idAFConstraint_Hinge::coneLimit` cone limit
+- member `idAFConstraint_HingeFriction *idAFConstraint_Hinge::fc` friction constraint
+- member `idAFConstraint_HingeSteering *idAFConstraint_Hinge::steering` steering
+- member `idMat3 idAFConstraint_Hinge::initialAxis` initial axis of body1 relative to body2
+- member `idVec3 idAFConstraint_Hinge::anchor1` anchor in body1 space
+- member `idVec3 idAFConstraint_Hinge::anchor2` anchor in body2 space
+- member `idVec3 idAFConstraint_Hinge::axis1` axis in body1 space
+- member `idVec3 idAFConstraint_Hinge::axis2` axis in body2 space
+- class `class idAFConstraint_HingeFriction : idAFConstraint` hinge joint friction
+- member `idAFConstraint_Hinge *idAFConstraint_HingeFriction::hinge` hinge
+- class `class idAFConstraint_HingeSteering : idAFConstraint` constrains two bodies attached to each other with a hinge to get a specified relative orientation
+- method `void idAFConstraint_HingeSteering::SetEpsilon( const float e )`
+- method `void idAFConstraint_HingeSteering::SetSteerAngle( const float degrees )`
+- method `void idAFConstraint_HingeSteering::SetSteerSpeed( const float speed )`
+- member `float idAFConstraint_HingeSteering::epsilon` lcp epsilon
+- member `float idAFConstraint_HingeSteering::steerAngle` desired steer angle in degrees
+- member `float idAFConstraint_HingeSteering::steerSpeed` steer speed
+- member `idAFConstraint_Hinge *idAFConstraint_HingeSteering::hinge` hinge
+- class `class idAFConstraint_Line : idAFConstraint` line constraint which allows 4 degrees of freedom constrains body1 to lie on a line relative to body2, does not constrain the orientation.
+- class `class idAFConstraint_Plane : idAFConstraint` plane constraint which allows 5 degrees of freedom constrains body1 to lie in a plane relative to body2, does not constrain the orientation.
+- member `idVec3 idAFConstraint_Plane::anchor1` anchor in body1 space
+- member `idVec3 idAFConstraint_Plane::anchor2` anchor in body2 space
+- member `idVec3 idAFConstraint_Plane::planeNormal` plane normal in body2 space
+- class `class idAFConstraint_PyramidLimit : idAFConstraint` constrains an axis attached to body1 to be inside a pyramid relative to body2
+- method `void idAFConstraint_PyramidLimit::SetEpsilon( const float e )`
+- member `float idAFConstraint_PyramidLimit::epsilon` lcp epsilon
+- member `float[2] idAFConstraint_PyramidLimit::cosAngle` cos( pyramidAngle / 2 )
+- member `float[2] idAFConstraint_PyramidLimit::cosHalfAngle` cos( pyramidAngle / 4 )
+- member `float[2] idAFConstraint_PyramidLimit::sinHalfAngle` sin( pyramidAngle / 4 )
+- member `idMat3 idAFConstraint_PyramidLimit::pyramidBasis` pyramid basis in body2 space with base[2] being the pyramid axis
+- member `idVec3 idAFConstraint_PyramidLimit::body1Axis` axis in body1 space that should stay within the cone
+- member `idVec3 idAFConstraint_PyramidLimit::pyramidAnchor` top of the pyramid in body2 space
+- class `class idAFConstraint_Slider : idAFConstraint` slider, prismatic or translational constraint which allows 1 degree of freedom constrains body1 to lie on a line relative to body2, the orientation is also fixed relative to body2
+- member `idMat3 idAFConstraint_Slider::relAxis` rotation of body1 relative to body2
+- member `idVec3 idAFConstraint_Slider::axis` axis along which body1 slides in body2 space
+- member `idVec3 idAFConstraint_Slider::offset` offset of body1 relative to body2
+- class `class idAFConstraint_Spring : idAFConstraint` spring constraint which allows 6 or 5 degrees of freedom based on the spring limits constrains body1 relative to body2 with a spring
+- member `float idAFConstraint_Spring::damping` spring damping
+- member `float idAFConstraint_Spring::kcompress` spring constant when compressed
+- member `float idAFConstraint_Spring::kstretch` spring constant when stretched
+- member `float idAFConstraint_Spring::maxLength` maximum spring length
+- member `float idAFConstraint_Spring::minLength` minimum spring length
+- member `float idAFConstraint_Spring::restLength` rest length of spring
+- member `idVec3 idAFConstraint_Spring::anchor1` anchor in body1 space
+- member `idVec3 idAFConstraint_Spring::anchor2` anchor in body2 space
+- class `class idAFConstraint_Suspension : idAFConstraint` vehicle suspension
+- method `void idAFConstraint_Suspension::EnableMotor( const bool enable )`
+- method `void idAFConstraint_Suspension::SetEpsilon( const float e )`
+- method `void idAFConstraint_Suspension::SetMotorForce( const float force )`
+- method `void idAFConstraint_Suspension::SetMotorVelocity( const float vel )`
+- method `void idAFConstraint_Suspension::SetSteerAngle( const float degrees )`
+- member `bool idAFConstraint_Suspension::motorEnabled` whether the motor is enabled or not
+- member `float idAFConstraint_Suspension::epsilon` lcp epsilon
+- member `float idAFConstraint_Suspension::friction` friction
+- member `float idAFConstraint_Suspension::motorForce` motor force
+- member `float idAFConstraint_Suspension::motorVelocity` desired velocity
+- member `float idAFConstraint_Suspension::steerAngle` desired steer angle in degrees
+- member `float idAFConstraint_Suspension::suspensionDamping` spring damping
+- member `float idAFConstraint_Suspension::suspensionDown` suspension down movement
+- member `float idAFConstraint_Suspension::suspensionKCompress` spring compress constant
+- member `float idAFConstraint_Suspension::suspensionUp` suspension up movement
+- member `idClipModel *idAFConstraint_Suspension::wheelModel` wheel model
+- member `idMat3 idAFConstraint_Suspension::localAxis` orientation of suspension relative to body1
+- member `idVec3 idAFConstraint_Suspension::localOrigin` position of suspension relative to body1
+- member `idVec3 idAFConstraint_Suspension::wheelOffset` wheel position relative to body1
+- member `trace_t idAFConstraint_Suspension::trace` contact point with the ground
+- class `class idAFConstraint_UniversalJoint : idAFConstraint` universal, Cardan or Hooke joint which allows 2 degrees of freedom like a ball and socket joint but also constrains the rotation about the cardan shafts
+- method `void idAFConstraint_UniversalJoint::GetShafts( idVec3 &cardanShaft1, idVec3 &cardanShaft2 )`
+- method `void idAFConstraint_UniversalJoint::SetFriction( const float f )`
+- member `float idAFConstraint_UniversalJoint::friction` joint friction
+- member `idAFConstraint_ConeLimit *idAFConstraint_UniversalJoint::coneLimit` cone shaped limit
+- member `idAFConstraint_PyramidLimit *idAFConstraint_UniversalJoint::pyramidLimit` pyramid shaped limit
+- member `idAFConstraint_UniversalJointFriction *idAFConstraint_UniversalJoint::fc` friction constraint
+- member `idVec3 idAFConstraint_UniversalJoint::anchor1` anchor in body1 space
+- member `idVec3 idAFConstraint_UniversalJoint::anchor2` anchor in body2 space
+- member `idVec3 idAFConstraint_UniversalJoint::axis1` cardan axis in body1 space
+- member `idVec3 idAFConstraint_UniversalJoint::axis2` cardan axis in body2 space
+- member `idVec3 idAFConstraint_UniversalJoint::shaft1` body1 cardan shaft in body1 space
+- member `idVec3 idAFConstraint_UniversalJoint::shaft2` body2 cardan shaft in body2 space
+- class `class idAFConstraint_UniversalJointFriction : idAFConstraint` universal joint friction
+- member `idAFConstraint_UniversalJoint *idAFConstraint_UniversalJointFriction::joint` universal joint
+- class `class idAFTree`
+- member `idList<idAFBody *> idAFTree::sortedBodies`
+- class `class idPhysics_AF : idPhysics_Base`
+- typedef `typedef struct muscle_t idPhysics_AF::muscle_t` Ragdoll Tension
+- method `bool idPhysics_AF::HasSoftLimits( void ) const`
+- method `bool idPhysics_AF::IsJoltFigure( void ) const`
+- method `idAFBody *idPhysics_AF::GetMasterBody( void ) const`
+- method `void idPhysics_AF::LockWorldConstraints( const bool lock )` lock of unlock the world constraints
+- method `void idPhysics_AF::SetChanged( void )` call when structure of articulated figure changes
+- method `void idPhysics_AF::SetCollision( const bool enable )` enable or disable collision detection
+- method `void idPhysics_AF::SetComeToRest( bool enable )` enable or disable coming to a dead stop
+- method `void idPhysics_AF::SetContactFrictionScale( const float scale )` set the contact friction scale
+- method `void idPhysics_AF::SetForcePushable( const bool enable )` set force pushable
+- method `void idPhysics_AF::SetJointFrictionScale( const float scale )` set the joint friction scale
+- method `void idPhysics_AF::SetSelfCollision( const bool enable )` enable or disable self collision
+- method `void idPhysics_AF::SetTimeScale( const float ts )` set the time scale value
+- variable `static idEventFunc<idPhysics_AF>[] idPhysics_AF::eventCallbacks`
+- variable `static idTypeInfo idPhysics_AF::Type`
+- member `AFPState_t idPhysics_AF::current` physics state
+- member `AFPState_t idPhysics_AF::saved`
+- member `bool idPhysics_AF::changedAF` true when the articulated figure just changed
+- member `bool idPhysics_AF::comeToRest` if true the figure can come to rest
+- member `bool idPhysics_AF::enableCollision` if true collision detection is enabled
+- member `bool idPhysics_AF::forcePushable` if true can be pushed even when bound to a master
+- member `bool idPhysics_AF::linearTime` if true use the linear time algorithm
+- member `bool idPhysics_AF::noImpact` if true do not activate when another object collides
+- member `bool idPhysics_AF::selfCollision` if true the self collision is allowed
+- member `bool idPhysics_AF::softLimits`
+- member `bool idPhysics_AF::worldConstraintsLocked` if true world constraints cannot be moved
+- member `float idPhysics_AF::angularFriction` default rotational friction
+- member `float idPhysics_AF::bouncyness` default bouncyness
+- member `float idPhysics_AF::contactFriction` default friction with contact surfaces
+- member `float idPhysics_AF::contactFrictionDent` contact friction dives from 1 to this value and goes up again
+- member `float idPhysics_AF::contactFrictionDentEnd` end time of contact friction dent
+- member `float idPhysics_AF::contactFrictionDentScale` dent scale
+- member `float idPhysics_AF::contactFrictionDentStart` start time of contact friction dent
+- member `float idPhysics_AF::contactFrictionScale` contact friction scale
+- member `float idPhysics_AF::forceTotalMass` force this total mass
+- member `float idPhysics_AF::impulseThreshold` threshold below which impulses are ignored to avoid continuous activation
+- member `float idPhysics_AF::jointFrictionDent` joint friction dives from 1 to this value and goes up again
+- member `float idPhysics_AF::jointFrictionDentEnd` end time of joint friction dent
+- member `float idPhysics_AF::jointFrictionDentScale` dent scale
+- member `float idPhysics_AF::jointFrictionDentStart` start time of joint friction dent
+- member `float idPhysics_AF::jointFrictionScale` joint friction scale
+- member `float idPhysics_AF::linearFriction` properties default translational friction
+- member `float idPhysics_AF::maxMoveTime` if > 0 the simulation is always suspeded after running this many seconds
+- member `float idPhysics_AF::minMoveTime` if > 0 the simulation is never suspended before running this many seconds
+- member `float idPhysics_AF::muscleDuration`
+- member `float idPhysics_AF::muscleStrength`
+- member `float idPhysics_AF::muscleTime` seconds of its own time, so slow motion is slow here, too
+- member `float idPhysics_AF::noMoveRotation` maximum rotation considered no movement
+- member `float idPhysics_AF::noMoveTime` suspend simulation if hardly any movement for this many seconds
+- member `float idPhysics_AF::noMoveTranslation` maximum translation considered no movement
+- member `float idPhysics_AF::timeScale` the time is scaled with this value for slow motion effects
+- member `float idPhysics_AF::timeScaleRampEnd` end of time scale change
+- member `float idPhysics_AF::timeScaleRampStart` start of time scale change
+- member `float idPhysics_AF::totalMass` total mass of articulated figure
+- member `idAFBody *idPhysics_AF::masterBody` master body
+- member `idLCP *idPhysics_AF::lcp` linear complementarity problem solver
+- member `idList<AFCollision_t> idPhysics_AF::collisions` collisions
+- member `idList<idAFBody *> idPhysics_AF::bodies` all bodies
+- member `idList<idAFConstraint *> idPhysics_AF::auxiliaryConstraints` list with auxiliary constraints
+- member `idList<idAFConstraint *> idPhysics_AF::constraints` all frame independent constraints
+- member `idList<idAFConstraint *> idPhysics_AF::frameConstraints` constraints that only live one frame
+- member `idList<idAFConstraint *> idPhysics_AF::primaryConstraints` list with primary constraints
+- member `idList<idAFConstraint_Contact *> idPhysics_AF::contactConstraints` contact constraints
+- member `idList<idAFTree *> idPhysics_AF::trees` articulated figure tree structures
+- member `idList<int> idPhysics_AF::contactBodies` body id for each contact
+- member `idList<muscle_t> idPhysics_AF::muscles`
+- member `idVec2 idPhysics_AF::suspendAcceleration` simulation may not be suspended if a body has more acceleration
+- member `idVec2 idPhysics_AF::suspendVelocity` simulation may not be suspended if a body has more velocity
+- member `joltFigure_t *idPhysics_AF::joltFigure` simulated by the code below
+- struct `struct idPhysics_AF::muscle_t` Ragdoll Tension
+- member `const idAFBody *idPhysics_AF::muscle_t::body1`
+- member `const idAFConstraint *idPhysics_AF::muscle_t::joint` only compared: torn bodies delete joints
+- member `idMat3 idPhysics_AF::muscle_t::pose` of body1 seen from body2
+
+## neo/game/physics/Physics_Actor.cpp
+
+- method `const idMat3 &idPhysics_Actor::GetGravityAxis( void ) const`
+- method `float idPhysics_Actor::GetMasterDeltaYaw( void ) const` get delta yaw of master
+- method `idEntity *idPhysics_Actor::GetGroundEntity( void ) const` returns the ground entity
+- method `idPhysics_Actor::idPhysics_Actor( void )`
+- method `idPhysics_Actor::~idPhysics_Actor( void )`
+- method `static idClass *idPhysics_Actor::CreateInstance( void )`
+- method `virtual bool idPhysics_Actor::EvaluateContacts( void )`
+- method `virtual bool idPhysics_Actor::IsPushable( void ) const`
+- method `virtual const idBounds &idPhysics_Actor::GetAbsBounds( int id ) const`
+- method `virtual const idBounds &idPhysics_Actor::GetBounds( int id ) const`
+- method `virtual const idMat3 &idPhysics_Actor::GetAxis( int id ) const`
+- method `virtual const idVec3 &idPhysics_Actor::GetOrigin( int id ) const`
+- method `virtual float idPhysics_Actor::GetMass( int id ) const`
+- method `virtual idClipModel *idPhysics_Actor::GetClipModel( int id ) const`
+- method `virtual idTypeInfo *idPhysics_Actor::GetType( void ) const`
+- method `virtual int idPhysics_Actor::ClipContents( const idClipModel *model ) const`
+- method `virtual int idPhysics_Actor::GetContents( int id ) const` idPhysics_Actor::SetClipMask
+- method `virtual int idPhysics_Actor::GetNumClipModels( void ) const`
+- method `virtual void idPhysics_Actor::ClipRotation( trace_t &results, const idRotation &rotation, const idClipModel *model ) const`
+- method `virtual void idPhysics_Actor::ClipTranslation( trace_t &results, const idVec3 &translation, const idClipModel *model ) const`
+- method `virtual void idPhysics_Actor::DisableClip( void )`
+- method `virtual void idPhysics_Actor::EnableClip( void )`
+- method `virtual void idPhysics_Actor::LinkClip( void )`
+- method `virtual void idPhysics_Actor::SetClipModel( idClipModel *model, const float density, int id, bool freeOld )`
+- method `virtual void idPhysics_Actor::SetContents( int contents, int id )` idPhysics_Actor::SetClipMask
+- method `virtual void idPhysics_Actor::SetGravity( const idVec3 &newGravity )`
+- method `virtual void idPhysics_Actor::SetMass( float mass, int id )`
+- method `virtual void idPhysics_Actor::UnlinkClip( void )`
+- method `void idPhysics_Actor::Restore( idRestoreGame *savefile )`
+- method `void idPhysics_Actor::Save( idSaveGame *savefile ) const`
+- method `void idPhysics_Actor::SetClipModelAxis( void )` align the clip model with the gravity direction
+
+## neo/game/physics/Physics_Actor.h
+
+- class `class idPhysics_Actor : idPhysics_Base` Actor physics base class An actor typically uses one collision model which is aligned with the gravity direction. The collision model is usually a simple box with the origin at the bottom center.
+- method `virtual void idPhysics_Actor::SetClipModel( idClipModel *model, float density, int id, bool freeOld )`
+- variable `static idEventFunc<idPhysics_Actor>[] idPhysics_Actor::eventCallbacks`
+- variable `static idTypeInfo idPhysics_Actor::Type`
+- member `float idPhysics_Actor::invMass`
+- member `float idPhysics_Actor::mass` derived properties
+- member `float idPhysics_Actor::masterDeltaYaw`
+- member `float idPhysics_Actor::masterYaw`
+- member `idClipModel *idPhysics_Actor::clipModel` clip model used for collision detection
+- member `idEntity *idPhysics_Actor::masterEntity` master
+- member `idEntityPtr<idEntity> idPhysics_Actor::groundEntityPtr` results of last evaluate
+- member `idMat3 idPhysics_Actor::clipModelAxis` axis of clip model aligned with gravity direction
+
+## neo/game/physics/Physics_Base.cpp
+
+- method `bool idPhysics_Base::IsOutsideWorld( void ) const` returns true if the whole physics object is outside the world bounds
+- method `idPhysics_Base::idPhysics_Base( void )`
+- method `idPhysics_Base::~idPhysics_Base( void )`
+- method `static idClass *idPhysics_Base::CreateInstance( void )`
+- method `virtual bool idPhysics_Base::Evaluate( int timeStepMSec, int endTimeMSec )`
+- method `virtual bool idPhysics_Base::EvaluateContacts( void )`
+- method `virtual bool idPhysics_Base::HasGroundContacts( void ) const`
+- method `virtual bool idPhysics_Base::IsAtRest( void ) const`
+- method `virtual bool idPhysics_Base::IsGroundClipModel( int entityNum, int id ) const`
+- method `virtual bool idPhysics_Base::IsGroundEntity( int entityNum ) const`
+- method `virtual bool idPhysics_Base::IsPushable( void ) const`
+- method `virtual const contactInfo_t &idPhysics_Base::GetContact( int num ) const`
+- method `virtual const idBounds &idPhysics_Base::GetAbsBounds( int id ) const`
+- method `virtual const idBounds &idPhysics_Base::GetBounds( int id ) const`
+- method `virtual const idMat3 &idPhysics_Base::GetAxis( int id ) const`
+- method `virtual const idVec3 &idPhysics_Base::GetAngularVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_Base::GetGravity( void ) const`
+- method `virtual const idVec3 &idPhysics_Base::GetGravityNormal( void ) const`
+- method `virtual const idVec3 &idPhysics_Base::GetLinearVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_Base::GetOrigin( int id ) const`
+- method `virtual const idVec3 &idPhysics_Base::GetPushedAngularVelocity( const int id ) const`
+- method `virtual const idVec3 &idPhysics_Base::GetPushedLinearVelocity( const int id ) const`
+- method `virtual const trace_t *idPhysics_Base::GetBlockingInfo( void ) const`
+- method `virtual float idPhysics_Base::GetMass( int id ) const`
+- method `virtual idClipModel *idPhysics_Base::GetClipModel( int id ) const`
+- method `virtual idEntity *idPhysics_Base::GetBlockingEntity( void ) const`
+- method `virtual idTypeInfo *idPhysics_Base::GetType( void ) const`
+- method `virtual int idPhysics_Base::ClipContents( const idClipModel *model ) const`
+- method `virtual int idPhysics_Base::GetAngularEndTime( void ) const`
+- method `virtual int idPhysics_Base::GetClipMask( int id ) const`
+- method `virtual int idPhysics_Base::GetContents( int id ) const` idPhysics_Base::SetClipMask
+- method `virtual int idPhysics_Base::GetLinearEndTime( void ) const`
+- method `virtual int idPhysics_Base::GetNumClipModels( void ) const`
+- method `virtual int idPhysics_Base::GetNumContacts( void ) const`
+- method `virtual int idPhysics_Base::GetRestStartTime( void ) const`
+- method `virtual int idPhysics_Base::GetTime( void ) const`
+- method `virtual void idPhysics_Base::Activate( void )`
+- method `virtual void idPhysics_Base::AddContactEntity( idEntity *e )`
+- method `virtual void idPhysics_Base::AddForce( const int id, const idVec3 &point, const idVec3 &force )`
+- method `virtual void idPhysics_Base::ApplyImpulse( const int id, const idVec3 &point, const idVec3 &impulse )`
+- method `virtual void idPhysics_Base::ClearContacts( void )`
+- method `virtual void idPhysics_Base::ClipRotation( trace_t &results, const idRotation &rotation, const idClipModel *model ) const`
+- method `virtual void idPhysics_Base::ClipTranslation( trace_t &results, const idVec3 &translation, const idClipModel *model ) const`
+- method `virtual void idPhysics_Base::DisableClip( void )`
+- method `virtual void idPhysics_Base::EnableClip( void )`
+- method `virtual void idPhysics_Base::GetImpactInfo( const int id, const idVec3 &point, impactInfo_t *info ) const`
+- method `virtual void idPhysics_Base::LinkClip( void )`
+- method `virtual void idPhysics_Base::PutToRest( void )`
+- method `virtual void idPhysics_Base::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idPhysics_Base::RemoveContactEntity( idEntity *e )`
+- method `virtual void idPhysics_Base::RestoreState( void )`
+- method `virtual void idPhysics_Base::Rotate( const idRotation &rotation, int id )`
+- method `virtual void idPhysics_Base::SaveState( void )`
+- method `virtual void idPhysics_Base::SetAngularVelocity( const idVec3 &newAngularVelocity, int id )`
+- method `virtual void idPhysics_Base::SetAxis( const idMat3 &newAxis, int id )`
+- method `virtual void idPhysics_Base::SetClipMask( int mask, int id )`
+- method `virtual void idPhysics_Base::SetClipModel( idClipModel *model, float density, int id, bool freeOld )`
+- method `virtual void idPhysics_Base::SetContents( int contents, int id )`
+- method `virtual void idPhysics_Base::SetGravity( const idVec3 &newGravity )`
+- method `virtual void idPhysics_Base::SetLinearVelocity( const idVec3 &newLinearVelocity, int id )`
+- method `virtual void idPhysics_Base::SetMass( float mass, int id )`
+- method `virtual void idPhysics_Base::SetMaster( idEntity *master, const bool orientated )`
+- method `virtual void idPhysics_Base::SetOrigin( const idVec3 &newOrigin, int id )`
+- method `virtual void idPhysics_Base::SetPushed( int deltaTime )`
+- method `virtual void idPhysics_Base::SetSelf( idEntity *e )`
+- method `virtual void idPhysics_Base::Translate( const idVec3 &translation, int id )`
+- method `virtual void idPhysics_Base::UnlinkClip( void )`
+- method `virtual void idPhysics_Base::UpdateTime( int endTimeMSec )`
+- method `virtual void idPhysics_Base::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idPhysics_Base::ActivateContactEntities( void )` active all contact entities
+- method `void idPhysics_Base::AddContactEntitiesForContacts( void )` add contact entity links to contact entities
+- method `void idPhysics_Base::AddGroundContacts( const idClipModel *clipModel )` add ground contacts for the clip model
+- method `void idPhysics_Base::DrawVelocity( int id, float linearScale, float angularScale ) const` draw linear and angular velocity
+- method `void idPhysics_Base::Restore( idRestoreGame *savefile )`
+- method `void idPhysics_Base::Save( idSaveGame *savefile ) const`
+
+## neo/game/physics/Physics_Base.h
+
+- macro `#define contactEntity_t` Physics base for a moving object using one or more collision models.
+- class `class idPhysics_Base : idPhysics`
+- variable `static idEventFunc<idPhysics_Base>[] idPhysics_Base::eventCallbacks`
+- variable `static idTypeInfo idPhysics_Base::Type`
+- member `idEntity *idPhysics_Base::self` entity using this physics object
+- member `idList<contactInfo_t> idPhysics_Base::contacts` contacts with other physics objects
+- member `idList<idEntityPtr<idEntity>> idPhysics_Base::contactEntities` entities touching this physics object
+- member `idVec3 idPhysics_Base::gravityNormal` normalized direction of gravity
+- member `idVec3 idPhysics_Base::gravityVector` direction and magnitude of gravity
+- member `int idPhysics_Base::clipMask` contents the physics object collides with
+
+## neo/game/physics/Physics_Monster.cpp
+
+- function `void idPhysics_Monster_RestorePState( idRestoreGame *savefile, monsterPState_t &state )`
+- function `void idPhysics_Monster_SavePState( idSaveGame *savefile, const monsterPState_t &state )`
+- constant `const float MONSTER_VELOCITY_MAX`
+- constant `const float OVERCLIP`
+- constant `const int MONSTER_VELOCITY_EXPONENT_BITS`
+- constant `const int MONSTER_VELOCITY_MANTISSA_BITS`
+- constant `const int MONSTER_VELOCITY_TOTAL_BITS`
+- method `bool idPhysics_Monster::OnGround( void ) const` returns true if monster is standing on the ground
+- method `float idPhysics_Monster::GetMaxStepHeight( void ) const`
+- method `idEntity *idPhysics_Monster::GetSlideMoveEntity( void ) const` get entity blocking the move
+- method `idPhysics_Monster::idPhysics_Monster( void )`
+- method `monsterMoveResult_t idPhysics_Monster::GetMoveResult( void ) const` returns the movement result
+- method `monsterMoveResult_t idPhysics_Monster::SlideMove( idVec3 &start, idVec3 &velocity, const idVec3 &delta )`
+- method `monsterMoveResult_t idPhysics_Monster::StepMove( idVec3 &start, idVec3 &velocity, const idVec3 &delta )` move start into the delta direction the velocity is clipped conform any collisions
+- method `static idClass *idPhysics_Monster::CreateInstance( void )`
+- method `virtual bool idPhysics_Monster::Evaluate( int timeStepMSec, int endTimeMSec )`
+- method `virtual bool idPhysics_Monster::IsAtRest( void ) const`
+- method `virtual const idVec3 &idPhysics_Monster::GetLinearVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_Monster::GetPushedLinearVelocity( const int id ) const`
+- method `virtual idTypeInfo *idPhysics_Monster::GetType( void ) const`
+- method `virtual int idPhysics_Monster::GetRestStartTime( void ) const`
+- method `virtual int idPhysics_Monster::GetTime( void ) const`
+- method `virtual void idPhysics_Monster::Activate( void )`
+- method `virtual void idPhysics_Monster::ApplyImpulse( const int id, const idVec3 &point, const idVec3 &impulse )`
+- method `virtual void idPhysics_Monster::GetImpactInfo( const int id, const idVec3 &point, impactInfo_t *info ) const`
+- method `virtual void idPhysics_Monster::PutToRest( void )`
+- method `virtual void idPhysics_Monster::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idPhysics_Monster::RestoreState( void )`
+- method `virtual void idPhysics_Monster::Rotate( const idRotation &rotation, int id )`
+- method `virtual void idPhysics_Monster::SaveState( void )`
+- method `virtual void idPhysics_Monster::SetAxis( const idMat3 &newAxis, int id )`
+- method `virtual void idPhysics_Monster::SetLinearVelocity( const idVec3 &newLinearVelocity, int id )`
+- method `virtual void idPhysics_Monster::SetMaster( idEntity *master, const bool orientated )` the binding is never orientated
+- method `virtual void idPhysics_Monster::SetOrigin( const idVec3 &newOrigin, int id )`
+- method `virtual void idPhysics_Monster::SetPushed( int deltaTime )`
+- method `virtual void idPhysics_Monster::Translate( const idVec3 &translation, int id )`
+- method `virtual void idPhysics_Monster::UpdateTime( int endTimeMSec )`
+- method `virtual void idPhysics_Monster::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idPhysics_Monster::CheckGround( monsterPState_t &state )`
+- method `void idPhysics_Monster::DisableImpact( void )`
+- method `void idPhysics_Monster::EnableImpact( void )` enable/disable activation by impact
+- method `void idPhysics_Monster::ForceDeltaMove( bool force )` overrides any velocity for pure delta movement
+- method `void idPhysics_Monster::Rest( void )`
+- method `void idPhysics_Monster::Restore( idRestoreGame *savefile )`
+- method `void idPhysics_Monster::Save( idSaveGame *savefile ) const`
+- method `void idPhysics_Monster::SetDelta( const idVec3 &d )` set delta for next move
+- method `void idPhysics_Monster::SetMaxStepHeight( const float newMaxStepHeight )` maximum step up the monster can take, default 18 units
+- method `void idPhysics_Monster::UseFlyMove( bool force )` whether velocity should be affected by gravity
+- method `void idPhysics_Monster::UseVelocityMove( bool force )` don't use delta movement
+
+## neo/game/physics/Physics_Monster.h
+
+- enum `enum monsterMoveResult_t` Monster physics Simulates the motion of a monster through the environment. The monster motion is typically driven by animations.
+- typedef `typedef enum monsterMoveResult_t monsterMoveResult_t` Monster physics Simulates the motion of a monster through the environment. The monster motion is typically driven by animations.
+- typedef `typedef struct monsterPState_s monsterPState_t`
+- constant `MM_BLOCKED = 2`
+- constant `MM_FALLING = 4`
+- constant `MM_OK = 0`
+- constant `MM_SLIDING = 1`
+- constant `MM_STEPPED = 3`
+- class `class idPhysics_Monster : idPhysics_Actor`
+- method `void idPhysics_Monster::SetMinFloorCosine( const float newMinFloorCosine )` minimum cosine of floor angle to be able to stand on the floor
+- variable `static idEventFunc<idPhysics_Monster>[] idPhysics_Monster::eventCallbacks`
+- variable `static idTypeInfo idPhysics_Monster::Type`
+- member `bool idPhysics_Monster::fly`
+- member `bool idPhysics_Monster::forceDeltaMove`
+- member `bool idPhysics_Monster::noImpact` if true do not activate when another object collides
+- member `bool idPhysics_Monster::useVelocityMove`
+- member `float idPhysics_Monster::maxStepHeight` properties maximum step height
+- member `float idPhysics_Monster::minFloorCosine` minimum cosine of floor angle
+- member `idEntity *idPhysics_Monster::blockingEntity`
+- member `idVec3 idPhysics_Monster::delta` delta for next move
+- member `monsterMoveResult_t idPhysics_Monster::moveResult` results of last evaluate
+- member `monsterPState_t idPhysics_Monster::current` monster physics state
+- member `monsterPState_t idPhysics_Monster::saved`
+- struct `struct monsterPState_s`
+- member `bool monsterPState_s::onGround`
+- member `idVec3 monsterPState_s::localOrigin`
+- member `idVec3 monsterPState_s::origin`
+- member `idVec3 monsterPState_s::pushVelocity`
+- member `idVec3 monsterPState_s::velocity`
+- member `int monsterPState_s::atRest`
+
+## neo/game/physics/Physics_Parametric.cpp
+
+- function `void idPhysics_Parametric_RestorePState( idRestoreGame *savefile, parametricPState_t &state )`
+- function `void idPhysics_Parametric_SavePState( idSaveGame *savefile, const parametricPState_t &state )`
+- method `bool idPhysics_Parametric::IsPusher( void ) const`
+- method `bool idPhysics_Parametric::TestIfAtRest( void ) const`
+- method `bool idPhysics_Parametric::UsingSplineAngles( void ) const`
+- method `extrapolation_t idPhysics_Parametric::GetAngularExtrapolationType( void ) const`
+- method `extrapolation_t idPhysics_Parametric::GetLinearExtrapolationType( void ) const`
+- method `idCurve_Spline<idVec3> *idPhysics_Parametric::GetSpline( void ) const`
+- method `idPhysics_Parametric::idPhysics_Parametric( void )`
+- method `idPhysics_Parametric::~idPhysics_Parametric( void )`
+- method `int idPhysics_Parametric::GetSplineAcceleration( void ) const`
+- method `int idPhysics_Parametric::GetSplineDeceleration( void ) const`
+- method `static idClass *idPhysics_Parametric::CreateInstance( void )`
+- method `virtual bool idPhysics_Parametric::Evaluate( int timeStepMSec, int endTimeMSec )`
+- method `virtual bool idPhysics_Parametric::IsAtRest( void ) const`
+- method `virtual bool idPhysics_Parametric::IsPushable( void ) const`
+- method `virtual const idBounds &idPhysics_Parametric::GetAbsBounds( int id ) const`
+- method `virtual const idBounds &idPhysics_Parametric::GetBounds( int id ) const`
+- method `virtual const idMat3 &idPhysics_Parametric::GetAxis( int id ) const`
+- method `virtual const idVec3 &idPhysics_Parametric::GetAngularVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_Parametric::GetLinearVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_Parametric::GetOrigin( int id ) const`
+- method `virtual const trace_t *idPhysics_Parametric::GetBlockingInfo( void ) const`
+- method `virtual float idPhysics_Parametric::GetMass( int id ) const`
+- method `virtual idClipModel *idPhysics_Parametric::GetClipModel( int id ) const`
+- method `virtual idEntity *idPhysics_Parametric::GetBlockingEntity( void ) const`
+- method `virtual idTypeInfo *idPhysics_Parametric::GetType( void ) const`
+- method `virtual int idPhysics_Parametric::GetAngularEndTime( void ) const`
+- method `virtual int idPhysics_Parametric::GetContents( int id ) const` idPhysics_Parametric::SetClipMask
+- method `virtual int idPhysics_Parametric::GetLinearEndTime( void ) const`
+- method `virtual int idPhysics_Parametric::GetNumClipModels( void ) const`
+- method `virtual int idPhysics_Parametric::GetRestStartTime( void ) const`
+- method `virtual int idPhysics_Parametric::GetTime( void ) const`
+- method `virtual void idPhysics_Parametric::Activate( void )`
+- method `virtual void idPhysics_Parametric::DisableClip( void )`
+- method `virtual void idPhysics_Parametric::EnableClip( void )`
+- method `virtual void idPhysics_Parametric::LinkClip( void )`
+- method `virtual void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idPhysics_Parametric::RestoreState( void )`
+- method `virtual void idPhysics_Parametric::Rotate( const idRotation &rotation, int id )`
+- method `virtual void idPhysics_Parametric::SaveState( void )`
+- method `virtual void idPhysics_Parametric::SetAngularVelocity( const idVec3 &newAngularVelocity, int id )`
+- method `virtual void idPhysics_Parametric::SetAxis( const idMat3 &newAxis, int id )`
+- method `virtual void idPhysics_Parametric::SetClipModel( idClipModel *model, float density, int id, bool freeOld )`
+- method `virtual void idPhysics_Parametric::SetContents( int contents, int id )` idPhysics_Parametric::SetClipMask
+- method `virtual void idPhysics_Parametric::SetLinearVelocity( const idVec3 &newLinearVelocity, int id )`
+- method `virtual void idPhysics_Parametric::SetMass( float mass, int id )`
+- method `virtual void idPhysics_Parametric::SetMaster( idEntity *master, const bool orientated )`
+- method `virtual void idPhysics_Parametric::SetOrigin( const idVec3 &newOrigin, int id )`
+- method `virtual void idPhysics_Parametric::Translate( const idVec3 &translation, int id )` idPhysics_Parametric::Move
+- method `virtual void idPhysics_Parametric::UnlinkClip( void )`
+- method `virtual void idPhysics_Parametric::UpdateTime( int endTimeMSec )`
+- method `virtual void idPhysics_Parametric::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idPhysics_Parametric::GetAngles( idAngles &curAngles ) const`
+- method `void idPhysics_Parametric::GetLocalAngles( idAngles &curAngles ) const`
+- method `void idPhysics_Parametric::GetLocalOrigin( idVec3 &curOrigin ) const`
+- method `void idPhysics_Parametric::Rest( void )`
+- method `void idPhysics_Parametric::Restore( idRestoreGame *savefile )`
+- method `void idPhysics_Parametric::Save( idSaveGame *savefile ) const`
+- method `void idPhysics_Parametric::SetAngularExtrapolation( extrapolation_t type, int time, int duration, const idAngles &base, const idAngles &speed, const idAngles &baseSpeed )`
+- method `void idPhysics_Parametric::SetLinearExtrapolation( extrapolation_t type, int time, int duration, const idVec3 &base, const idVec3 &speed, const idVec3 &baseSpeed )`
+- method `void idPhysics_Parametric::SetLinearInterpolation( int time, int accelTime, int decelTime, int duration, const idVec3 &startPos, const idVec3 &endPos )`
+- method `void idPhysics_Parametric::SetPusher( int flags )`
+- method `void idPhysics_Parametric::SetSpline( idCurve_Spline<idVec3> *spline, int accelTime, int decelTime, bool useSplineAngles )`
+
+## neo/game/physics/Physics_Parametric.h
+
+- typedef `typedef struct parametricPState_s parametricPState_t` Parametric physics Used for predefined or scripted motion. The motion of an object is completely parametrized. By adjusting the parameters an object is forced to follow a predefined path. The parametric physics is typically used for doors, bridges, rotating fans etc.
+- class `class idPhysics_Parametric : idPhysics_Base`
+- variable `static idEventFunc<idPhysics_Parametric>[] idPhysics_Parametric::eventCallbacks`
+- variable `static idTypeInfo idPhysics_Parametric::Type`
+- member `bool idPhysics_Parametric::hasMaster` master
+- member `bool idPhysics_Parametric::isBlocked`
+- member `bool idPhysics_Parametric::isOrientated`
+- member `bool idPhysics_Parametric::isPusher` pusher
+- member `idClipModel *idPhysics_Parametric::clipModel`
+- member `int idPhysics_Parametric::pushFlags`
+- member `parametricPState_t idPhysics_Parametric::current` parametric physics state
+- member `parametricPState_t idPhysics_Parametric::saved`
+- member `trace_t idPhysics_Parametric::pushResults` results of last evaluate
+- struct `struct parametricPState_s` Parametric physics Used for predefined or scripted motion. The motion of an object is completely parametrized. By adjusting the parameters an object is forced to follow a predefined path. The parametric physics is typically used for doors, bridges, rotating fans etc.
+- member `bool parametricPState_s::useSplineAngles` set the orientation using the spline
+- member `idAngles parametricPState_s::angles` world angles
+- member `idAngles parametricPState_s::localAngles` local angles
+- member `idCurve_Spline<idVec3> *parametricPState_s::spline` spline based description of the position over time
+- member `idExtrapolate<idAngles> parametricPState_s::angularExtrapolation` extrapolation based description of the orientation over time
+- member `idExtrapolate<idVec3> parametricPState_s::linearExtrapolation` extrapolation based description of the position over time
+- member `idInterpolateAccelDecelLinear<float> parametricPState_s::splineInterpolate` position along the spline over time
+- member `idInterpolateAccelDecelLinear<idAngles> parametricPState_s::angularInterpolation` interpolation based description of the orientation over time
+- member `idInterpolateAccelDecelLinear<idVec3> parametricPState_s::linearInterpolation` interpolation based description of the position over time
+- member `idMat3 parametricPState_s::axis` world axis
+- member `idVec3 parametricPState_s::localOrigin` local origin
+- member `idVec3 parametricPState_s::origin` world origin
+- member `int parametricPState_s::atRest` set when simulation is suspended
+- member `int parametricPState_s::time` physics time
+
+## neo/game/physics/Physics_Player.cpp
+
+- function `void idPhysics_Player_RestorePState( idRestoreGame *savefile, playerPState_t &state )`
+- function `void idPhysics_Player_SavePState( idSaveGame *savefile, const playerPState_t &state )`
+- variable `int c_pmove`
+- constant `const float MIN_WALK_NORMAL` can't walk on very steep slopes
+- constant `const float OVERCLIP`
+- constant `const float PLAYER_VELOCITY_MAX`
+- constant `const float PM_ACCELERATE`
+- constant `const float PM_AIRACCELERATE`
+- constant `const float PM_AIRFRICTION`
+- constant `const float PM_FLYACCELERATE`
+- constant `const float PM_FLYFRICTION`
+- constant `const float PM_FRICTION`
+- constant `const float PM_LADDERSPEED`
+- constant `const float PM_NOCLIPFRICTION`
+- constant `const float PM_STEPSCALE`
+- constant `const float PM_STOPSPEED` movement parameters
+- constant `const float PM_SWIMSCALE`
+- constant `const float PM_WATERACCELERATE`
+- constant `const float PM_WATERFRICTION`
+- constant `const int PLAYER_MOVEMENT_FLAGS_BITS`
+- constant `const int PLAYER_MOVEMENT_TYPE_BITS`
+- constant `const int PLAYER_VELOCITY_EXPONENT_BITS`
+- constant `const int PLAYER_VELOCITY_MANTISSA_BITS`
+- constant `const int PLAYER_VELOCITY_TOTAL_BITS`
+- constant `const int PMF_ALL_TIMES`
+- constant `const int PMF_DUCKED` movementFlags set when ducking
+- constant `const int PMF_JUMPED` set when the player jumped this frame
+- constant `const int PMF_JUMP_HELD` set when jump button is held down
+- constant `const int PMF_STEPPED_DOWN` set when the player stepped down this frame
+- constant `const int PMF_STEPPED_UP` set when the player stepped up this frame
+- constant `const int PMF_TIME_KNOCKBACK` movementTime is an air-accelerate only time
+- constant `const int PMF_TIME_LAND` movementTime is time before rejump
+- constant `const int PMF_TIME_WATERJUMP` movementTime is waterjump
+- macro `#define MAX_CLIP_PLANES` idPhysics_Player::SlideMove Returns true if the velocity was clipped in some way
+- method `bool idPhysics_Player::CheckJump( void )`
+- method `bool idPhysics_Player::CheckWaterJump( void )`
+- method `bool idPhysics_Player::HasJumped( void ) const`
+- method `bool idPhysics_Player::HasSteppedUp( void ) const`
+- method `bool idPhysics_Player::IsCrouching( void ) const`
+- method `bool idPhysics_Player::OnLadder( void ) const`
+- method `bool idPhysics_Player::SlideMove( bool gravity, bool stepUp, bool stepDown, bool push )` Returns true if the velocity was clipped in some way
+- method `const idVec3 &idPhysics_Player::PlayerGetOrigin( void ) const` idPhysics_Player::GetOrigin
+- method `float idPhysics_Player::CmdScale( const usercmd_t &cmd ) const` Returns the scale factor to apply to cmd movements This allows the clients to use axial -127 to 127 values for all directions without getting a sqrt(2) distortion in speed.
+- method `float idPhysics_Player::GetMaxStepHeight( void ) const`
+- method `float idPhysics_Player::GetStepUp( void ) const`
+- method `idPhysics_Player::idPhysics_Player( void )`
+- method `static idClass *idPhysics_Player::CreateInstance( void )`
+- method `virtual bool idPhysics_Player::Evaluate( int timeStepMSec, int endTimeMSec )`
+- method `virtual bool idPhysics_Player::IsAtRest( void ) const`
+- method `virtual const idVec3 &idPhysics_Player::GetLinearVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_Player::GetPushedLinearVelocity( const int id ) const`
+- method `virtual idTypeInfo *idPhysics_Player::GetType( void ) const`
+- method `virtual int idPhysics_Player::GetRestStartTime( void ) const`
+- method `virtual int idPhysics_Player::GetTime( void ) const`
+- method `virtual void idPhysics_Player::ApplyImpulse( const int id, const idVec3 &point, const idVec3 &impulse )`
+- method `virtual void idPhysics_Player::GetImpactInfo( const int id, const idVec3 &point, impactInfo_t *info ) const`
+- method `virtual void idPhysics_Player::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idPhysics_Player::RestoreState( void )`
+- method `virtual void idPhysics_Player::Rotate( const idRotation &rotation, int id )`
+- method `virtual void idPhysics_Player::SaveState( void )`
+- method `virtual void idPhysics_Player::SetAxis( const idMat3 &newAxis, int id )`
+- method `virtual void idPhysics_Player::SetLinearVelocity( const idVec3 &newLinearVelocity, int id )`
+- method `virtual void idPhysics_Player::SetMaster( idEntity *master, const bool orientated )` the binding is never orientated
+- method `virtual void idPhysics_Player::SetOrigin( const idVec3 &newOrigin, int id )`
+- method `virtual void idPhysics_Player::SetPushed( int deltaTime )`
+- method `virtual void idPhysics_Player::Translate( const idVec3 &translation, int id )`
+- method `virtual void idPhysics_Player::UpdateTime( int endTimeMSec )`
+- method `virtual void idPhysics_Player::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idPhysics_Player::Accelerate( const idVec3 &wishdir, const float wishspeed, const float accel )` Handles user intended acceleration
+- method `void idPhysics_Player::AirMove( void )`
+- method `void idPhysics_Player::CheckDuck( void )` Sets clip model size
+- method `void idPhysics_Player::CheckGround( void )`
+- method `void idPhysics_Player::CheckLadder( void )`
+- method `void idPhysics_Player::ClearPushedVelocity( void )`
+- method `void idPhysics_Player::CorrectAllSolid( trace_t &trace, int contents )`
+- method `void idPhysics_Player::DeadMove( void )`
+- method `void idPhysics_Player::DropTimers( void )`
+- method `void idPhysics_Player::FlyMove( void )`
+- method `void idPhysics_Player::Friction( void )` Handles both ground friction and water friction
+- method `void idPhysics_Player::LadderMove( void )`
+- method `void idPhysics_Player::MovePlayer( int msec )`
+- method `void idPhysics_Player::NoclipMove( void )`
+- method `void idPhysics_Player::Restore( idRestoreGame *savefile )`
+- method `void idPhysics_Player::Save( idSaveGame *savefile ) const`
+- method `void idPhysics_Player::SetDebugLevel( bool set )`
+- method `void idPhysics_Player::SetKnockBack( const int knockBackTime )`
+- method `void idPhysics_Player::SetMaxJumpHeight( const float newMaxJumpHeight )`
+- method `void idPhysics_Player::SetMaxStepHeight( const float newMaxStepHeight )`
+- method `void idPhysics_Player::SetMovementType( const pmtype_t type )`
+- method `void idPhysics_Player::SetPlayerInput( const usercmd_t &cmd, const idAngles &newViewAngles )`
+- method `void idPhysics_Player::SetSpeed( const float newWalkSpeed, const float newCrouchSpeed )` initialisation
+- method `void idPhysics_Player::SetWaterLevel( void )`
+- method `void idPhysics_Player::SpectatorMove( void )`
+- method `void idPhysics_Player::WalkMove( void )`
+- method `void idPhysics_Player::WaterJumpMove( void )` Flying out of the water
+- method `void idPhysics_Player::WaterMove( void )`
+- method `waterLevel_t idPhysics_Player::GetWaterLevel( void ) const` feed back from last physics frame
+
+## neo/game/physics/Physics_Player.h
+
+- enum `enum pmtype_t` movementType
+- enum `enum waterLevel_t`
+- typedef `typedef enum pmtype_t pmtype_t` movementType
+- typedef `typedef enum waterLevel_t waterLevel_t`
+- typedef `typedef struct playerPState_s playerPState_t`
+- constant `PM_DEAD = 1` no acceleration or turning, but free falling
+- constant `PM_FREEZE = 3` stuck in place without control
+- constant `PM_NOCLIP = 4` flying without collision detection nor gravity
+- constant `PM_NORMAL = 0` normal physics
+- constant `PM_SPECTATOR = 2` flying without gravity but with collision detection
+- constant `WATERLEVEL_FEET = 1`
+- constant `WATERLEVEL_HEAD = 3`
+- constant `WATERLEVEL_NONE = 0`
+- constant `WATERLEVEL_WAIST = 2`
+- macro `#define MAXTOUCH`
+- class `class idPhysics_Player : idPhysics_Actor`
+- variable `static idEventFunc<idPhysics_Player>[] idPhysics_Player::eventCallbacks`
+- variable `static idTypeInfo idPhysics_Player::Type`
+- member `bool idPhysics_Player::groundPlane`
+- member `bool idPhysics_Player::ladder` movement
+- member `bool idPhysics_Player::walking` walk movement
+- member `const idMaterial *idPhysics_Player::groundMaterial`
+- member `float idPhysics_Player::crouchSpeed`
+- member `float idPhysics_Player::frametime`
+- member `float idPhysics_Player::maxJumpHeight`
+- member `float idPhysics_Player::maxStepHeight`
+- member `float idPhysics_Player::playerSpeed`
+- member `float idPhysics_Player::walkSpeed` properties
+- member `idAngles idPhysics_Player::viewAngles`
+- member `idVec3 idPhysics_Player::ladderNormal`
+- member `idVec3 idPhysics_Player::viewForward`
+- member `idVec3 idPhysics_Player::viewRight`
+- member `int idPhysics_Player::debugLevel` if set, diagnostic output will be printed
+- member `int idPhysics_Player::framemsec` run-time variables
+- member `int idPhysics_Player::waterType`
+- member `playerPState_t idPhysics_Player::current` player physics state
+- member `playerPState_t idPhysics_Player::saved`
+- member `trace_t idPhysics_Player::groundTrace`
+- member `usercmd_t idPhysics_Player::command` player input
+- member `waterLevel_t idPhysics_Player::waterLevel` results of last evaluate
+- struct `struct playerPState_s`
+- member `float playerPState_s::stepUp`
+- member `idVec3 playerPState_s::localOrigin`
+- member `idVec3 playerPState_s::origin`
+- member `idVec3 playerPState_s::pushVelocity`
+- member `idVec3 playerPState_s::velocity`
+- member `int playerPState_s::movementFlags`
+- member `int playerPState_s::movementTime`
+- member `int playerPState_s::movementType`
+
+## neo/game/physics/Physics_RigidBody.cpp
+
+- function `void RigidBodyDerivatives( const float t, const void *clientData, const float *state, float *derivatives )`
+- function `void idPhysics_RigidBody_RestorePState( idRestoreGame *savefile, rigidBodyPState_t &state )`
+- function `void idPhysics_RigidBody_SavePState( idSaveGame *savefile, const rigidBodyPState_t &state )`
+- constant `const float RB_FORCE_MAX`
+- constant `const float RB_MOMENTUM_MAX`
+- constant `const float STOP_SPEED`
+- constant `const int RB_FORCE_EXPONENT_BITS`
+- constant `const int RB_FORCE_MANTISSA_BITS`
+- constant `const int RB_FORCE_TOTAL_BITS`
+- constant `const int RB_MOMENTUM_EXPONENT_BITS`
+- constant `const int RB_MOMENTUM_MANTISSA_BITS`
+- constant `const int RB_MOMENTUM_TOTAL_BITS`
+- macro `#define MAX_INERTIA_SCALE` idPhysics_RigidBody::SetClipModel
+- method `bool idPhysics_RigidBody::CheckForCollisions( const float deltaTime, rigidBodyPState_t &next, trace_t &collision )` Check for collisions between the current and next state. If there is a collision the next state is set to the state at the moment of impact.
+- method `bool idPhysics_RigidBody::CollisionImpulse( const trace_t &collision, idVec3 &impulse )` Calculates the collision impulse using the velocity relative to the collision object. The current state should be set to the moment of impact.
+- method `bool idPhysics_RigidBody::JoltEnsureBody( void )` Called by the Jolt world every frame. Bodies that stay on the game's own solver: bound ones, clients in multiplayer (the server simulates), flat trace models (Jolt needs a volume).
+- method `bool idPhysics_RigidBody::JoltEvaluate( float timeStep )` Takes the state Jolt computed this frame, links the clip model there and tells the entity about new impacts like the game's own solver does (idEntity::Collide: sounds, damage, decals).
+- method `bool idPhysics_RigidBody::TestIfAtRest( void ) const` Returns true if the body is considered at rest. Does not catch all cases where the body is at rest but is generally good enough.
+- method `idPhysics_RigidBody::idPhysics_RigidBody( void )`
+- method `idPhysics_RigidBody::~idPhysics_RigidBody( void )`
+- method `static idClass *idPhysics_RigidBody::CreateInstance( void )`
+- method `virtual bool idPhysics_RigidBody::Evaluate( int timeStepMSec, int endTimeMSec )` Evaluate the impulse based rigid body physics. When a collision occurs an impulse is applied at the moment of impact but the remaining time after the collision is ignored.
+- method `virtual bool idPhysics_RigidBody::EvaluateContacts( void )`
+- method `virtual bool idPhysics_RigidBody::IsAtRest( void ) const`
+- method `virtual bool idPhysics_RigidBody::IsPushable( void ) const`
+- method `virtual const idBounds &idPhysics_RigidBody::GetAbsBounds( int id ) const`
+- method `virtual const idBounds &idPhysics_RigidBody::GetBounds( int id ) const`
+- method `virtual const idMat3 &idPhysics_RigidBody::GetAxis( int id ) const`
+- method `virtual const idVec3 &idPhysics_RigidBody::GetAngularVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_RigidBody::GetLinearVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_RigidBody::GetOrigin( int id ) const`
+- method `virtual const idVec3 &idPhysics_RigidBody::GetPushedAngularVelocity( const int id ) const`
+- method `virtual const idVec3 &idPhysics_RigidBody::GetPushedLinearVelocity( const int id ) const`
+- method `virtual float idPhysics_RigidBody::GetMass( int id ) const`
+- method `virtual idClipModel *idPhysics_RigidBody::GetClipModel( int id ) const`
+- method `virtual idTypeInfo *idPhysics_RigidBody::GetType( void ) const`
+- method `virtual int idPhysics_RigidBody::ClipContents( const idClipModel *model ) const`
+- method `virtual int idPhysics_RigidBody::GetContents( int id ) const`
+- method `virtual int idPhysics_RigidBody::GetNumClipModels( void ) const`
+- method `virtual int idPhysics_RigidBody::GetRestStartTime( void ) const`
+- method `virtual int idPhysics_RigidBody::GetTime( void ) const`
+- method `virtual void idPhysics_RigidBody::Activate( void )`
+- method `virtual void idPhysics_RigidBody::AddForce( const int id, const idVec3 &point, const idVec3 &force )`
+- method `virtual void idPhysics_RigidBody::ApplyImpulse( const int id, const idVec3 &point, const idVec3 &impulse )`
+- method `virtual void idPhysics_RigidBody::ClipRotation( trace_t &results, const idRotation &rotation, const idClipModel *model ) const`
+- method `virtual void idPhysics_RigidBody::ClipTranslation( trace_t &results, const idVec3 &translation, const idClipModel *model ) const`
+- method `virtual void idPhysics_RigidBody::DisableClip( void )`
+- method `virtual void idPhysics_RigidBody::EnableClip( void )`
+- method `virtual void idPhysics_RigidBody::GetImpactInfo( const int id, const idVec3 &point, impactInfo_t *info ) const`
+- method `virtual void idPhysics_RigidBody::LinkClip( void )`
+- method `virtual void idPhysics_RigidBody::PutToRest( void )` put to rest untill something collides with this physics object
+- method `virtual void idPhysics_RigidBody::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idPhysics_RigidBody::RestoreState( void )`
+- method `virtual void idPhysics_RigidBody::Rotate( const idRotation &rotation, int id )`
+- method `virtual void idPhysics_RigidBody::SaveState( void )`
+- method `virtual void idPhysics_RigidBody::SetAngularVelocity( const idVec3 &newAngularVelocity, int id )`
+- method `virtual void idPhysics_RigidBody::SetAxis( const idMat3 &newAxis, int id )`
+- method `virtual void idPhysics_RigidBody::SetClipModel( idClipModel *model, const float density, int id, bool freeOld )`
+- method `virtual void idPhysics_RigidBody::SetContents( int contents, int id )`
+- method `virtual void idPhysics_RigidBody::SetLinearVelocity( const idVec3 &newLinearVelocity, int id )`
+- method `virtual void idPhysics_RigidBody::SetMass( float mass, int id )`
+- method `virtual void idPhysics_RigidBody::SetMaster( idEntity *master, const bool orientated )`
+- method `virtual void idPhysics_RigidBody::SetOrigin( const idVec3 &newOrigin, int id )`
+- method `virtual void idPhysics_RigidBody::SetPushed( int deltaTime )`
+- method `virtual void idPhysics_RigidBody::Translate( const idVec3 &translation, int id )` idPhysics::Move
+- method `virtual void idPhysics_RigidBody::UnlinkClip( void )`
+- method `virtual void idPhysics_RigidBody::UpdateTime( int endTimeMSec )`
+- method `virtual void idPhysics_RigidBody::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idPhysics_RigidBody::ContactFriction( float deltaTime )` Does not solve friction for multiple simultaneous contacts but applies contact friction in isolation. Uses absolute velocity at the contact points instead of the velocity relative to the contact object.
+- method `void idPhysics_RigidBody::DebugDraw( void )`
+- method `void idPhysics_RigidBody::DisableImpact( void )`
+- method `void idPhysics_RigidBody::DropToFloor( void )` same as above but drop to the floor first
+- method `void idPhysics_RigidBody::DropToFloorAndRest( void )` Drops the object straight down to the floor and verifies if the object is at rest on the floor.
+- method `void idPhysics_RigidBody::EnableImpact( void )` enable/disable activation by impact
+- method `void idPhysics_RigidBody::Integrate( float deltaTime, rigidBodyPState_t &next )` Calculate next state from the current state using an integrator.
+- method `void idPhysics_RigidBody::JoltAddContact( const physContact_t &contact )`
+- method `void idPhysics_RigidBody::JoltAfterStep( void )` woken by a collision: become active
+- method `void idPhysics_RigidBody::JoltDestroyBody( void )`
+- method `void idPhysics_RigidBody::JoltForgetBody( void )` the world was reset: the handle is gone
+- method `void idPhysics_RigidBody::JoltPushRules( void )` what it collides with and what pulls it, both may change at any time
+- method `void idPhysics_RigidBody::JoltPushTransform( void )`
+- method `void idPhysics_RigidBody::JoltPushVelocity( void )`
+- method `void idPhysics_RigidBody::NoContact( void )` no contact determination and contact friction
+- method `void idPhysics_RigidBody::Rest( void )`
+- method `void idPhysics_RigidBody::Restore( idRestoreGame *savefile )`
+- method `void idPhysics_RigidBody::Save( idSaveGame *savefile ) const`
+- method `void idPhysics_RigidBody::SetBouncyness( const float b )`
+- method `void idPhysics_RigidBody::SetFriction( const float linear, const float angular, const float contact )` initialisation
+
+## neo/game/physics/Physics_RigidBody.h
+
+- typedef `typedef struct rididBodyIState_s rigidBodyIState_t`
+- typedef `typedef struct rigidBodyPState_s rigidBodyPState_t`
+- constant `const float RB_VELOCITY_MAX` Rigid body physics Employs an impulse based dynamic simulation which is not very accurate but relatively fast and still reliable due to the continuous collision detection.
+- constant `const int RB_VELOCITY_EXPONENT_BITS`
+- constant `const int RB_VELOCITY_MANTISSA_BITS`
+- constant `const int RB_VELOCITY_TOTAL_BITS`
+- class `class idPhysics_RigidBody : idPhysics_Base`
+- method `int idPhysics_RigidBody::JoltBody( void ) const`
+- method `virtual void idPhysics_RigidBody::SetClipModel( idClipModel *model, float density, int id, bool freeOld )`
+- method `void idPhysics_RigidBody::Integrate( const float deltaTime, rigidBodyPState_t &next )`
+- variable `static idEventFunc<idPhysics_RigidBody>[] idPhysics_RigidBody::eventCallbacks`
+- variable `static idTypeInfo idPhysics_RigidBody::Type`
+- member `bool idPhysics_RigidBody::dropToFloor` true if dropping to the floor and putting to rest
+- member `bool idPhysics_RigidBody::hasMaster` master
+- member `bool idPhysics_RigidBody::isOrientated`
+- member `bool idPhysics_RigidBody::noContact` if true do not determine contacts and no contact friction
+- member `bool idPhysics_RigidBody::noImpact` if true do not activate when another object collides
+- member `bool idPhysics_RigidBody::testSolid` true if testing for solid when dropping to the floor
+- member `float idPhysics_RigidBody::angularFriction` rotational friction
+- member `float idPhysics_RigidBody::bouncyness` bouncyness
+- member `float idPhysics_RigidBody::contactFriction` friction with contact surfaces
+- member `float idPhysics_RigidBody::inverseMass` 1 / mass
+- member `float idPhysics_RigidBody::joltStillTime` seconds it hardly moved
+- member `float idPhysics_RigidBody::linearFriction` rigid body properties translational friction
+- member `float idPhysics_RigidBody::mass` derived properties mass of body
+- member `idClipModel *idPhysics_RigidBody::clipModel` clip model used for collision detection
+- member `idList<physContact_t> idPhysics_RigidBody::joltContacts`
+- member `idMat3 idPhysics_RigidBody::inertiaTensor` mass distribution
+- member `idMat3 idPhysics_RigidBody::inverseInertiaTensor` inverse inertia tensor
+- member `idODE *idPhysics_RigidBody::integrator` integrator
+- member `idVec3 idPhysics_RigidBody::centerOfMass` center of mass of trace model
+- member `idVec3 idPhysics_RigidBody::joltGravity` Jolt's body has this
+- member `int idPhysics_RigidBody::joltBody`
+- member `rigidBodyPState_t idPhysics_RigidBody::current` state of the rigid body
+- member `rigidBodyPState_t idPhysics_RigidBody::saved`
+- struct `struct rididBodyIState_s`
+- member `idMat3 rididBodyIState_s::orientation` orientation of trace model
+- member `idVec3 rididBodyIState_s::angularMomentum` rotational momentum relative to center of mass
+- member `idVec3 rididBodyIState_s::linearMomentum` translational momentum relative to center of mass
+- member `idVec3 rididBodyIState_s::position` position of trace model
+- struct `struct rigidBodyPState_s`
+- member `float rigidBodyPState_s::lastTimeStep` length of last time step
+- member `idMat3 rigidBodyPState_s::localAxis` axis relative to master
+- member `idVec3 rigidBodyPState_s::externalForce` external force relative to center of mass
+- member `idVec3 rigidBodyPState_s::externalTorque` external torque relative to center of mass
+- member `idVec3 rigidBodyPState_s::localOrigin` origin relative to master
+- member `idVec6 rigidBodyPState_s::pushVelocity` push velocity
+- member `int rigidBodyPState_s::atRest` set when simulation is suspended
+- member `rigidBodyIState_t rigidBodyPState_s::i` state used for integration
+
+## neo/game/physics/Physics_Static.cpp
+
+- method `idPhysics_Static::idPhysics_Static( void )`
+- method `idPhysics_Static::~idPhysics_Static( void )`
+- method `static idClass *idPhysics_Static::CreateInstance( void )`
+- method `virtual bool idPhysics_Static::Evaluate( int timeStepMSec, int endTimeMSec )`
+- method `virtual bool idPhysics_Static::EvaluateContacts( void )`
+- method `virtual bool idPhysics_Static::HasGroundContacts( void ) const`
+- method `virtual bool idPhysics_Static::IsAtRest( void ) const`
+- method `virtual bool idPhysics_Static::IsGroundClipModel( int entityNum, int id ) const`
+- method `virtual bool idPhysics_Static::IsGroundEntity( int entityNum ) const`
+- method `virtual bool idPhysics_Static::IsPushable( void ) const`
+- method `virtual const contactInfo_t &idPhysics_Static::GetContact( int num ) const`
+- method `virtual const idBounds &idPhysics_Static::GetAbsBounds( int id ) const`
+- method `virtual const idBounds &idPhysics_Static::GetBounds( int id ) const`
+- method `virtual const idMat3 &idPhysics_Static::GetAxis( int id ) const`
+- method `virtual const idVec3 &idPhysics_Static::GetAngularVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_Static::GetGravity( void ) const`
+- method `virtual const idVec3 &idPhysics_Static::GetGravityNormal( void ) const`
+- method `virtual const idVec3 &idPhysics_Static::GetLinearVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_Static::GetOrigin( int id ) const`
+- method `virtual const idVec3 &idPhysics_Static::GetPushedAngularVelocity( const int id ) const`
+- method `virtual const idVec3 &idPhysics_Static::GetPushedLinearVelocity( const int id ) const`
+- method `virtual const trace_t *idPhysics_Static::GetBlockingInfo( void ) const`
+- method `virtual float idPhysics_Static::GetMass( int id ) const`
+- method `virtual idClipModel *idPhysics_Static::GetClipModel( int id ) const`
+- method `virtual idEntity *idPhysics_Static::GetBlockingEntity( void ) const`
+- method `virtual idTypeInfo *idPhysics_Static::GetType( void ) const`
+- method `virtual int idPhysics_Static::ClipContents( const idClipModel *model ) const`
+- method `virtual int idPhysics_Static::GetAngularEndTime( void ) const`
+- method `virtual int idPhysics_Static::GetClipMask( int id ) const`
+- method `virtual int idPhysics_Static::GetContents( int id ) const`
+- method `virtual int idPhysics_Static::GetLinearEndTime( void ) const`
+- method `virtual int idPhysics_Static::GetNumClipModels( void ) const`
+- method `virtual int idPhysics_Static::GetNumContacts( void ) const`
+- method `virtual int idPhysics_Static::GetRestStartTime( void ) const`
+- method `virtual int idPhysics_Static::GetTime( void ) const`
+- method `virtual void idPhysics_Static::Activate( void )`
+- method `virtual void idPhysics_Static::AddContactEntity( idEntity *e )`
+- method `virtual void idPhysics_Static::AddForce( const int id, const idVec3 &point, const idVec3 &force )`
+- method `virtual void idPhysics_Static::ApplyImpulse( const int id, const idVec3 &point, const idVec3 &impulse )`
+- method `virtual void idPhysics_Static::ClearContacts( void )`
+- method `virtual void idPhysics_Static::ClipRotation( trace_t &results, const idRotation &rotation, const idClipModel *model ) const`
+- method `virtual void idPhysics_Static::ClipTranslation( trace_t &results, const idVec3 &translation, const idClipModel *model ) const`
+- method `virtual void idPhysics_Static::DisableClip( void )`
+- method `virtual void idPhysics_Static::EnableClip( void )`
+- method `virtual void idPhysics_Static::GetImpactInfo( const int id, const idVec3 &point, impactInfo_t *info ) const`
+- method `virtual void idPhysics_Static::LinkClip( void )`
+- method `virtual void idPhysics_Static::PutToRest( void )`
+- method `virtual void idPhysics_Static::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idPhysics_Static::RemoveContactEntity( idEntity *e )`
+- method `virtual void idPhysics_Static::RestoreState( void )`
+- method `virtual void idPhysics_Static::Rotate( const idRotation &rotation, int id )`
+- method `virtual void idPhysics_Static::SaveState( void )`
+- method `virtual void idPhysics_Static::SetAngularVelocity( const idVec3 &newAngularVelocity, int id )`
+- method `virtual void idPhysics_Static::SetAxis( const idMat3 &newAxis, int id )`
+- method `virtual void idPhysics_Static::SetClipMask( int mask, int id )`
+- method `virtual void idPhysics_Static::SetClipModel( idClipModel *model, float density, int id, bool freeOld )`
+- method `virtual void idPhysics_Static::SetContents( int contents, int id )`
+- method `virtual void idPhysics_Static::SetGravity( const idVec3 &newGravity )`
+- method `virtual void idPhysics_Static::SetLinearVelocity( const idVec3 &newLinearVelocity, int id )`
+- method `virtual void idPhysics_Static::SetMass( float mass, int id )`
+- method `virtual void idPhysics_Static::SetMaster( idEntity *master, const bool orientated )`
+- method `virtual void idPhysics_Static::SetOrigin( const idVec3 &newOrigin, int id )`
+- method `virtual void idPhysics_Static::SetPushed( int deltaTime )`
+- method `virtual void idPhysics_Static::SetSelf( idEntity *e )`
+- method `virtual void idPhysics_Static::Translate( const idVec3 &translation, int id )`
+- method `virtual void idPhysics_Static::UnlinkClip( void )`
+- method `virtual void idPhysics_Static::UpdateTime( int endTimeMSec )`
+- method `virtual void idPhysics_Static::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idPhysics_Static::Restore( idRestoreGame *savefile )`
+- method `void idPhysics_Static::Save( idSaveGame *savefile ) const`
+
+## neo/game/physics/Physics_Static.h
+
+- typedef `typedef struct staticPState_s staticPState_t` Physics for a non moving object using at most one collision model.
+- class `class idPhysics_Static : idPhysics`
+- variable `static idEventFunc<idPhysics_Static>[] idPhysics_Static::eventCallbacks`
+- variable `static idTypeInfo idPhysics_Static::Type`
+- member `bool idPhysics_Static::hasMaster` master
+- member `bool idPhysics_Static::isOrientated`
+- member `idClipModel *idPhysics_Static::clipModel` collision model
+- member `idEntity *idPhysics_Static::self` entity using this physics object
+- member `staticPState_t idPhysics_Static::current` physics state
+- struct `struct staticPState_s` Physics for a non moving object using at most one collision model.
+- member `idMat3 staticPState_s::axis`
+- member `idMat3 staticPState_s::localAxis`
+- member `idVec3 staticPState_s::localOrigin`
+- member `idVec3 staticPState_s::origin`
+
+## neo/game/physics/Physics_StaticMulti.cpp
+
+- variable `staticPState_t defaultState`
+- method `idPhysics_StaticMulti::idPhysics_StaticMulti( void )`
+- method `idPhysics_StaticMulti::~idPhysics_StaticMulti( void )`
+- method `static idClass *idPhysics_StaticMulti::CreateInstance( void )`
+- method `virtual bool idPhysics_StaticMulti::Evaluate( int timeStepMSec, int endTimeMSec )`
+- method `virtual bool idPhysics_StaticMulti::EvaluateContacts( void )`
+- method `virtual bool idPhysics_StaticMulti::HasGroundContacts( void ) const`
+- method `virtual bool idPhysics_StaticMulti::IsAtRest( void ) const`
+- method `virtual bool idPhysics_StaticMulti::IsGroundClipModel( int entityNum, int id ) const`
+- method `virtual bool idPhysics_StaticMulti::IsGroundEntity( int entityNum ) const`
+- method `virtual bool idPhysics_StaticMulti::IsPushable( void ) const`
+- method `virtual const contactInfo_t &idPhysics_StaticMulti::GetContact( int num ) const`
+- method `virtual const idBounds &idPhysics_StaticMulti::GetAbsBounds( int id ) const`
+- method `virtual const idBounds &idPhysics_StaticMulti::GetBounds( int id ) const`
+- method `virtual const idMat3 &idPhysics_StaticMulti::GetAxis( int id ) const`
+- method `virtual const idVec3 &idPhysics_StaticMulti::GetAngularVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_StaticMulti::GetGravity( void ) const`
+- method `virtual const idVec3 &idPhysics_StaticMulti::GetGravityNormal( void ) const`
+- method `virtual const idVec3 &idPhysics_StaticMulti::GetLinearVelocity( int id ) const`
+- method `virtual const idVec3 &idPhysics_StaticMulti::GetOrigin( int id ) const`
+- method `virtual const idVec3 &idPhysics_StaticMulti::GetPushedAngularVelocity( const int id ) const`
+- method `virtual const idVec3 &idPhysics_StaticMulti::GetPushedLinearVelocity( const int id ) const`
+- method `virtual const trace_t *idPhysics_StaticMulti::GetBlockingInfo( void ) const`
+- method `virtual float idPhysics_StaticMulti::GetMass( int id ) const`
+- method `virtual idClipModel *idPhysics_StaticMulti::GetClipModel( int id ) const`
+- method `virtual idEntity *idPhysics_StaticMulti::GetBlockingEntity( void ) const`
+- method `virtual idTypeInfo *idPhysics_StaticMulti::GetType( void ) const`
+- method `virtual int idPhysics_StaticMulti::ClipContents( const idClipModel *model ) const`
+- method `virtual int idPhysics_StaticMulti::GetAngularEndTime( void ) const`
+- method `virtual int idPhysics_StaticMulti::GetClipMask( int id ) const`
+- method `virtual int idPhysics_StaticMulti::GetContents( int id ) const`
+- method `virtual int idPhysics_StaticMulti::GetLinearEndTime( void ) const`
+- method `virtual int idPhysics_StaticMulti::GetNumClipModels( void ) const`
+- method `virtual int idPhysics_StaticMulti::GetNumContacts( void ) const`
+- method `virtual int idPhysics_StaticMulti::GetRestStartTime( void ) const`
+- method `virtual int idPhysics_StaticMulti::GetTime( void ) const`
+- method `virtual void idPhysics_StaticMulti::Activate( void )`
+- method `virtual void idPhysics_StaticMulti::AddContactEntity( idEntity *e )`
+- method `virtual void idPhysics_StaticMulti::AddForce( const int id, const idVec3 &point, const idVec3 &force )`
+- method `virtual void idPhysics_StaticMulti::ApplyImpulse( const int id, const idVec3 &point, const idVec3 &impulse )`
+- method `virtual void idPhysics_StaticMulti::ClearContacts( void )`
+- method `virtual void idPhysics_StaticMulti::ClipRotation( trace_t &results, const idRotation &rotation, const idClipModel *model ) const`
+- method `virtual void idPhysics_StaticMulti::ClipTranslation( trace_t &results, const idVec3 &translation, const idClipModel *model ) const`
+- method `virtual void idPhysics_StaticMulti::DisableClip( void )`
+- method `virtual void idPhysics_StaticMulti::EnableClip( void )`
+- method `virtual void idPhysics_StaticMulti::GetImpactInfo( const int id, const idVec3 &point, impactInfo_t *info ) const`
+- method `virtual void idPhysics_StaticMulti::LinkClip( void )`
+- method `virtual void idPhysics_StaticMulti::PutToRest( void )`
+- method `virtual void idPhysics_StaticMulti::ReadFromSnapshot( const idBitMsgDelta &msg )`
+- method `virtual void idPhysics_StaticMulti::RemoveContactEntity( idEntity *e )`
+- method `virtual void idPhysics_StaticMulti::RestoreState( void )`
+- method `virtual void idPhysics_StaticMulti::Rotate( const idRotation &rotation, int id )`
+- method `virtual void idPhysics_StaticMulti::SaveState( void )`
+- method `virtual void idPhysics_StaticMulti::SetAngularVelocity( const idVec3 &newAngularVelocity, int id )`
+- method `virtual void idPhysics_StaticMulti::SetAxis( const idMat3 &newAxis, int id )`
+- method `virtual void idPhysics_StaticMulti::SetClipMask( int mask, int id )`
+- method `virtual void idPhysics_StaticMulti::SetClipModel( idClipModel *model, float density, int id, bool freeOld )`
+- method `virtual void idPhysics_StaticMulti::SetContents( int contents, int id )`
+- method `virtual void idPhysics_StaticMulti::SetGravity( const idVec3 &newGravity )`
+- method `virtual void idPhysics_StaticMulti::SetLinearVelocity( const idVec3 &newLinearVelocity, int id )`
+- method `virtual void idPhysics_StaticMulti::SetMass( float mass, int id )`
+- method `virtual void idPhysics_StaticMulti::SetMaster( idEntity *master, const bool orientated )`
+- method `virtual void idPhysics_StaticMulti::SetOrigin( const idVec3 &newOrigin, int id )`
+- method `virtual void idPhysics_StaticMulti::SetPushed( int deltaTime )`
+- method `virtual void idPhysics_StaticMulti::SetSelf( idEntity *e )`
+- method `virtual void idPhysics_StaticMulti::Translate( const idVec3 &translation, int id )`
+- method `virtual void idPhysics_StaticMulti::UnlinkClip( void )`
+- method `virtual void idPhysics_StaticMulti::UpdateTime( int endTimeMSec )`
+- method `virtual void idPhysics_StaticMulti::WriteToSnapshot( idBitMsgDelta &msg ) const`
+- method `void idPhysics_StaticMulti::RemoveIndex( int id, bool freeClipModel )`
+- method `void idPhysics_StaticMulti::Restore( idRestoreGame *savefile )`
+- method `void idPhysics_StaticMulti::Save( idSaveGame *savefile ) const`
+
+## neo/game/physics/Physics_StaticMulti.h
+
+- class `class idPhysics_StaticMulti : idPhysics` Physics for a non moving object using no or multiple collision models.
+- variable `static idEventFunc<idPhysics_StaticMulti>[] idPhysics_StaticMulti::eventCallbacks`
+- variable `static idTypeInfo idPhysics_StaticMulti::Type`
+- member `bool idPhysics_StaticMulti::hasMaster` master
+- member `bool idPhysics_StaticMulti::isOrientated`
+- member `idEntity *idPhysics_StaticMulti::self` entity using this physics object
+- member `idList<idClipModel *> idPhysics_StaticMulti::clipModels` collision model
+- member `idList<staticPState_t> idPhysics_StaticMulti::current` physics state
+
+## neo/game/physics/Push.cpp
+
+- constant `PUSH_BLOCKED = 2` blocked
+- constant `PUSH_NO = 0` not pushed
+- constant `PUSH_OK = 1` pushed ok
+- method `bool idPush::RotateEntityToAxial( idEntity *ent, idVec3 rotationPoint )`
+- method `float idPush::ClipPush( trace_t &results, idEntity *pusher, const int flags, const idVec3 &oldOrigin, const idMat3 &oldAxis, idVec3 &newOrigin, idMat3 &newAxis )` Try to push other entities by moving the given entity.
+- method `float idPush::ClipRotationalPush( trace_t &results, idEntity *pusher, const int flags, const idMat3 &newAxis, const idRotation &rotation )` Try to push other entities by moving the given entity.
+- method `float idPush::ClipTranslationalPush( trace_t &results, idEntity *pusher, const int flags, const idVec3 &newOrigin, const idVec3 &move )` Try to push other entities by moving the given entity. If results.fraction &lt; 1.0 the move was blocked by results.c.entityNum Returns total mass of all pushed entities.
+- method `int idPush::DiscardEntities( idEntity *[] entityList, int numEntities, int flags, idEntity *pusher )`
+- method `int idPush::TryRotatePushEntity( trace_t &results, idEntity *check, idClipModel *clipModel, const int flags, const idMat3 &newAxis, const idRotation &rotation )`
+- method `int idPush::TryTranslatePushEntity( trace_t &results, idEntity *check, idClipModel *clipModel, const int flags, const idVec3 &newOrigin, const idVec3 &move )`
+- method `void idPush::ClipEntityRotation( trace_t &trace, const idEntity *ent, const idClipModel *clipModel, idClipModel *skip, const idRotation &rotation )`
+- method `void idPush::ClipEntityTranslation( trace_t &trace, const idEntity *ent, const idClipModel *clipModel, idClipModel *skip, const idVec3 &translation )`
+- method `void idPush::InitSavingPushedEntityPositions( void )` initialize saving the positions of entities being pushed
+- method `void idPush::RestorePushedEntityPositions( void )` move all pushed entities back to their previous position
+- method `void idPush::SaveEntityPosition( idEntity *ent )`
+
+## neo/game/physics/Push.h
+
+- macro `#define PUSHFL_APPLYIMPULSE` apply impulse to pushed entities
+- macro `#define PUSHFL_CLIP` also clip against all non-moveable entities
+- macro `#define PUSHFL_CRUSH` kill blocking entities
+- macro `#define PUSHFL_NOGROUNDENTITIES` Allows physics objects to be pushed geometrically. don't push entities the clip model rests upon
+- macro `#define PUSHFL_ONLYMOVEABLE` Allows physics objects to be pushed geometrically. only push moveable entities
+- class `class idPush`
+- method `idEntity *idPush::GetPushedEntity( int i ) const` get the ith pushed entity
+- method `int idPush::GetNumPushedEntities( void ) const` returns the number of pushed entities
+- member `int idPush::numPushed` number of pushed entities
+- member `int idPush::pushedGroupSize`
+- member `struct pushedGroup_s[4096] idPush::pushedGroup`
+- member `struct pushed_s[4096] idPush::pushed` pushed entities
+- struct `struct idPush::pushedGroup_s`
+- member `bool idPush::pushedGroup_s::groundContact`
+- member `bool idPush::pushedGroup_s::test`
+- member `float idPush::pushedGroup_s::fraction`
+- member `idEntity *idPush::pushedGroup_s::ent`
+- struct `struct idPush::pushed_s`
+- member `idAngles idPush::pushed_s::deltaViewAngles` actor delta view angles
+- member `idEntity *idPush::pushed_s::ent` pushed entity

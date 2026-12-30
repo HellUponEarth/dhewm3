@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The vector functions for SSE3.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/math/Simd_SSE3.h"
@@ -267,7 +275,6 @@ idSIMD_SSE3::TransformVerts
 ============
 */
 void VPCALL idSIMD_SSE3::TransformVerts( idDrawVert *verts, const int numVerts, const idJointMat *joints, const idVec4 *weights, const int *index, const int numWeights ) {
-#if 1
 
 	assert( sizeof( idDrawVert ) == DRAWVERT_SIZE );
 	assert( (int)&((idDrawVert *)0)->xyz == DRAWVERT_XYZ_OFFSET );
@@ -341,25 +348,6 @@ void VPCALL idSIMD_SSE3::TransformVerts( idDrawVert *verts, const int numVerts, 
 	done:
 	}
 
-#else
-
-	int i, j;
-	const byte *jointsPtr = (byte *)joints;
-
-	for( j = i = 0; i < numVerts; i++ ) {
-		idVec3 v;
-
-		v = ( *(idJointMat *) ( jointsPtr + index[j*2+0] ) ) * weights[j];
-		while( index[j*2+1] == 0 ) {
-			j++;
-			v += ( *(idJointMat *) ( jointsPtr + index[j*2+0] ) ) * weights[j];
-		}
-		j++;
-
-		verts[i].xyz = v;
-	}
-
-#endif
 }
 
 #endif /* _MSC_VER */

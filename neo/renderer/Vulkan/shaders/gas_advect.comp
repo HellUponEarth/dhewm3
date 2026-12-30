@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - Volumetric Gas, step 1: the gas moves with its own velocity (semi-Lagrangian), takes in this
+// the gas moves with its own velocity (semi-Lagrangian), takes in this
 // step's puffs, and gets its forces: hot gas rises, light gas lifts, a swirl breaks up smooth plumes, bodies push it.
 #define GAS_SIM
 #include "gas_common.glsl"
@@ -24,6 +24,11 @@ shared float faceY[1000];
 shared float faceZ[1000];
 int Index( ivec3 l ) { return ( ( l.z + 1 ) * 10 + l.y + 1 ) * 10 + l.x + 1; }
 
+/*
+====================
+ShareVelocity
+====================
+*/
 void ShareVelocity( ivec3 firstCell, int i ) {
 	ivec3 l = ivec3( i % 10, ( i / 10 ) % 10, i / 100 ) - 1;
 	ivec3 cell = firstCell + l;
@@ -38,11 +43,22 @@ float Face( int a, int i ) { return a == 0 ? faceX[i] : a == 1 ? faceY[i] : face
 
 const int STRIDE[3] = int[3]( 1, 10, 100 );
 
+/*
+====================
+VelocityAtCenter
+====================
+*/
 vec3 VelocityAtCenter( int me ) {
 	return 0.5 * vec3( faceX[me] + faceX[me + 1], faceY[me] + faceY[me + 10], faceZ[me] + faceZ[me + 100] );
 }
 
-// in the middle of the cell's lower face on axis f
+/*
+====================
+VelocityAtFace
+
+	In the middle of the cell's lower face on axis f
+====================
+*/
 vec3 VelocityAtFace( int me, int f ) {
 	vec3 v;
 	int back = me - STRIDE[f];
@@ -52,14 +68,26 @@ vec3 VelocityAtFace( int me, int f ) {
 	return v;
 }
 
-// where the gas at p was one step ago, in cells; never further than a block, so it stays among the blocks around
+/*
+====================
+Backtrace
+
+	Where the gas at p was one step ago, in cells; never further than a block, so it stays among the blocks around
+====================
+*/
 vec3 Backtrace( vec3 p, vec3 v, float scale ) {
 	vec3 d = v * scale;
 	float len = length( d );
 	return p - ( len > 7.0 ? d * ( 7.0 / len ) : d );
 }
 
-// the walk from the cell center p to target, stopped in front of the first blocked face
+/*
+====================
+StopAtWalls
+
+	The walk from the cell center p to target, stopped in front of the first blocked face
+====================
+*/
 vec3 StopAtWalls( vec3 p, vec3 target ) {
 	vec3 d = target - p;
 	ivec3 cell = ivec3( floor( p ) );
@@ -89,6 +117,11 @@ vec3 StopAtWalls( vec3 p, vec3 target ) {
 
 struct Medium { vec4 density; float heat; vec2 medium; };
 
+/*
+====================
+FetchMedium
+====================
+*/
 Medium FetchMedium( ivec3 cell ) {
 	uint slot = GasPage( level, cell >> 3 );
 	if ( slot == GAS_NONE ) {
@@ -98,7 +131,13 @@ Medium FetchMedium( ivec3 cell ) {
 	return Medium( texelFetch( densityIn, t, 0 ), texelFetch( velocityIn, t, 0 ).a, texelFetch( mediumIn, t, 0 ).rg );
 }
 
-// the same as GasSample of the three textures, but looks the bricks up once
+/*
+====================
+SampleMedium
+
+	The same as GasSample of the three textures, but looks the bricks up once
+====================
+*/
 Medium SampleMedium( vec3 p ) {
 	vec3 q = p - 0.5;
 	ivec3 i = ivec3( floor( q ) );
@@ -126,7 +165,13 @@ Medium SampleMedium( vec3 p ) {
 	return sum;
 }
 
-// trilinear, but only from cells that p's own cell can reach: no smoke through a thin wall
+/*
+====================
+SampleOpen
+
+	Trilinear, but only from cells that p's own cell can reach: no smoke through a thin wall
+====================
+*/
 Medium SampleOpen( vec3 p ) {
 	ivec3 base = ivec3( floor( p ) );
 	vec3 f = p - vec3( base ) - 0.5;
@@ -311,4 +356,3 @@ void main() {
 	imageStore( densityOut, texel, m.density );
 	imageStore( mediumOut, texel, vec4( m.medium, 0.0, 0.0 ) );
 }
-// End of Code Modification - Volumetric Gas

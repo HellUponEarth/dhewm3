@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Texture Streaming: Whole file is new.
 //
 // The GPU side of the texture streaming's MIP feedback (renderer/ImageStreaming.cpp). The material passes
 // (material_eval.glsl) write, for one pixel in 64 per frame, the texture size each sampled bindless texture
@@ -53,26 +52,15 @@ static struct {
 	uint64_t				sequence;
 } vkst;
 
-static nvrhi::BufferHandle VK_Stream_CreateBuffer( const char *name, uint64_t bytes, bool readback ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = bytes;
-	desc.structStride = readback ? 0 : 4;
-	desc.debugName = name;
-	desc.canHaveUAVs = !readback;
-	if ( readback ) {
-		desc.cpuAccess = nvrhi::CpuAccessMode::Read;
-		desc.initialState = nvrhi::ResourceStates::CopyDest;
-	} else {
-		desc.initialState = nvrhi::ResourceStates::UnorderedAccess;
-	}
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
-}
-
+/*
+====================
+VK_Stream_Init
+====================
+*/
 void VK_Stream_Init( void ) {
 	// one entry per bindless slot the table can hold; slots past the buffer just give no feedback
 	vkst.entries = (uint32_t)Min( (uint64_t)Max( vkr.maxBindlessTextures, 1 ), (uint64_t)VK_STREAM_MAX_ENTRIES );
-	vkst.feedback = VK_Stream_CreateBuffer( "texture streaming feedback", (uint64_t)vkst.entries * 4, false );
+	vkst.feedback = VK_CreateBuffer( "texture streaming feedback", (uint64_t)vkst.entries * 4, 4, true, nvrhi::ResourceStates::UnorderedAccess );
 	for ( int i = 0; i < VK_STREAM_SLOTS; i++ ) {
 		vkst.slots[i].readback = nullptr;
 		vkst.slots[i].busy = false;
@@ -86,6 +74,11 @@ void VK_Stream_Init( void ) {
 	vkst.initialized = vkst.feedback != nullptr;
 }
 
+/*
+====================
+VK_Stream_Shutdown
+====================
+*/
 void VK_Stream_Shutdown( void ) {
 	vkst.feedback = nullptr;
 	for ( int i = 0; i < VK_STREAM_SLOTS; i++ ) {
@@ -96,15 +89,31 @@ void VK_Stream_Shutdown( void ) {
 	vkst.initialized = false;
 }
 
+/*
+====================
+VK_Stream_FeedbackBuffer
+====================
+*/
 nvrhi::IBuffer *VK_Stream_FeedbackBuffer( void ) {
 	return vkst.feedback;
 }
 
+/*
+====================
+VK_Stream_Enable
+====================
+*/
 void VK_Stream_Enable( bool enable ) {
 	vkst.enabled = enable;
 }
 
-// finished readbacks into the CPU copy, newest wins
+/*
+====================
+VK_Stream_Poll
+
+	Finished readbacks into the CPU copy, newest wins
+====================
+*/
 static void VK_Stream_Poll( void ) {
 	if ( vkst.polledSerial == vkr.frameSerial ) {
 		return;
@@ -135,6 +144,11 @@ static void VK_Stream_Poll( void ) {
 	}
 }
 
+/*
+====================
+VK_Stream_BeginView
+====================
+*/
 uint32_t VK_Stream_BeginView( bool historyView ) {
 	vkst.recordSlot = -1;
 	if ( !vkst.initialized ) {
@@ -156,7 +170,7 @@ uint32_t VK_Stream_BeginView( bool historyView ) {
 	}
 	vkStreamSlot_t &s = vkst.slots[slot];
 	if ( !s.readback ) {
-		s.readback = VK_Stream_CreateBuffer( "texture streaming feedback readback", (uint64_t)vkst.entries * 4, true );
+		s.readback = VK_CreateReadback( "texture streaming feedback readback", (uint64_t)vkst.entries * 4 );
 		if ( !s.readback ) {
 			return 0;
 		}
@@ -170,18 +184,33 @@ uint32_t VK_Stream_BeginView( bool historyView ) {
 	return 1u | ( ( step & 7u ) << 8u ) | ( ( step >> 3u ) << 11u );
 }
 
+/*
+====================
+VK_Stream_ClearFeedback
+====================
+*/
 void VK_Stream_ClearFeedback( nvrhi::ICommandList *cmd ) {
 	if ( vkst.recordSlot >= 0 ) {
 		cmd->clearBufferUInt( vkst.feedback, 0u );
 	}
 }
 
+/*
+====================
+VK_Stream_CopyFeedback
+====================
+*/
 void VK_Stream_CopyFeedback( nvrhi::ICommandList *cmd ) {
 	if ( vkst.recordSlot >= 0 ) {
 		cmd->copyBuffer( vkst.slots[vkst.recordSlot].readback, 0, vkst.feedback, 0, (uint64_t)vkst.entries * 4 );
 	}
 }
 
+/*
+====================
+VK_Stream_Feedback
+====================
+*/
 const uint32_t *VK_Stream_Feedback( int *count, uint64_t *sequence ) {
 	*count = (int)vkst.latest.size();
 	*sequence = vkst.sequence;

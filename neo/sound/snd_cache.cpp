@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Keeps the sound files in memory. A sound loads when its shader is first needed, and a level load drops what it does
+	not use (BeginLevelLoad, EndLevelLoad).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 
@@ -199,7 +208,6 @@ void idSoundCache::EndLevelLoad() {
 			continue;
 		}
 		if ( !sample->levelLoadReferenced ) {
-//			common->Printf( "Purging %s\n", sample->name.c_str() );
 			purgeCount += sample->objectMemSize;
 			sample->PurgeSoundSample();
 		} else {

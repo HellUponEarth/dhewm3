@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer SSAO: ground truth ambient occlusion (horizon based, after Jimenez et
+// ground truth ambient occlusion (horizon based, after Jimenez et
 // al. 2016) at half resolution, the search itself is in gtao.glsl. It darkens the light that comes from everywhere
 // (the GI bounce and Doom 3's ambient lights), which the per light SSDO contact shadows don't touch.
 #extension GL_GOOGLE_include_directive : require
@@ -32,4 +32,3 @@ void main() {
 	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
 	imageStore( aoOut, half_, vec4( ScreenVisibility( half_, pixel, w, p, n ) ) );
 }
-// End of Code Modification - Vulkan Renderer SSAO

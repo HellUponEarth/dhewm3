@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads and writes .aas files. Raise AAS_FILEVERSION when the format changes, every map must then be compiled again.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/DeclEntityDef.h"
@@ -264,15 +272,7 @@ bool idAASSettings::FromParser( idLexer &src ) {
 	}
 
 	// parse the file
-	while ( 1 ) {
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( token == "bboxes" ) {
 			if ( !ParseBBoxes( src ) ) { return false; }
 		}
@@ -341,37 +341,6 @@ bool idAASSettings::FromParser( idLexer &src ) {
 
 	if ( numBoundingBoxes <= 0 ) {
 		src.Error( "no valid bounding box" );
-	}
-
-	return true;
-}
-
-/*
-============
-idAASSettings::FromFile
-============
-*/
-bool idAASSettings::FromFile( const idStr &fileName ) {
-	idLexer src( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS | LEXFL_NOSTRINGCONCAT );
-	idStr name;
-
-	name = fileName;
-
-	common->Printf( "loading %s\n", name.c_str() );
-
-	if ( !src.LoadFile( name ) ) {
-		common->Error( "WARNING: couldn't load %s\n", name.c_str() );
-		return false;
-	}
-
-	if ( !src.ExpectTokenString( "settings" ) ) {
-		common->Error( "%s is not a settings file", name.c_str() );
-		return false;
-	}
-
-	if ( !FromParser( src ) ) {
-		common->Error( "failed to parse %s", name.c_str() );
-		return false;
 	}
 
 	return true;

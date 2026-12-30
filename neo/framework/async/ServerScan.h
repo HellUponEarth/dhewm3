@@ -104,7 +104,6 @@ public:
 	scan_state_t		GetState() { return scan_state; }
 	void				SetState( scan_state_t );
 
-	bool				GetBestPing( networkServer_t &serv );
 
 						// prepare for a LAN scan. idAsyncClient does the network job (UDP broadcast), we do the storage
 	void				SetupLANScan( );

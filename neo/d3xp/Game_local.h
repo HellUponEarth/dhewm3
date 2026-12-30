@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idGameLocal and the globals of the game library: gameLocal, animationLib, and the engine interfaces the game was given.
+
+===============================================================================
+*/
+
 #ifndef __GAME_LOCAL_H__
 #define	__GAME_LOCAL_H__
 
@@ -449,9 +457,6 @@ public:
 	idAAS *					GetAAS( int num ) const;
 	idAAS *					GetAAS( const char *name ) const;
 	void					SetAASAreaState( const idBounds &bounds, const int areaContents, bool closed );
-	aasHandle_t				AddAASObstacle( const idBounds &bounds );
-	void					RemoveAASObstacle( const aasHandle_t handle );
-	void					RemoveAllAASObstacles( void );
 
 	bool					CheatsOk( bool requirePlayer = true );
 	void					SetSkill( int value );

@@ -12,6 +12,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 
 #include "sys/platform.h"
+#include "idlib/containers/UnionFind.h"
 #include "renderer/tr_local.h"
 #include "renderer/LevelDecals.h"
 
@@ -24,13 +25,24 @@ const float FLAT_NORMAL		= 0.9995f;			// cosine, 2 degrees
 const float SAME_WALL		= 1.0f;				// decals closer than this can cover the same pixel
 const float OVERLAP			= 0.25f;			// neighbors share an edge, and that is no overlap
 
+/*
+====================
+idLevelDecals::Clear
+====================
+*/
 void idLevelDecals::Clear( void ) {
 	surfaces.Clear();
 	hash.Free();
 	pieces.Clear();
 }
 
-// How a triangle lies and how its texture is laid out. False when it has no area or no texture.
+/*
+====================
+R_DecalLayout
+
+	How a triangle lies and how its texture is laid out. False when it has no area or no texture.
+====================
+*/
 static bool R_DecalLayout( const idDrawVert &a, const idDrawVert &b, const idDrawVert &c, levelDecalPiece_t &out ) {
 	const idVec3 e1 = b.xyz - a.xyz, e2 = c.xyz - a.xyz;
 	idVec3 normal = e2.Cross( e1 );		// clockwise is the front
@@ -59,16 +71,31 @@ static bool R_DecalLayout( const idDrawVert &a, const idDrawVert &b, const idDra
 	return true;
 }
 
+/*
+====================
+R_RowAt
+====================
+*/
 static float R_RowAt( const float row[4], const idVec3 &p ) {
 	return row[0] * p.x + row[1] * p.y + row[2] * p.z + row[3];
 }
 
+/*
+====================
+R_FitsPiece
+====================
+*/
 static bool R_FitsPiece( const levelDecalPiece_t &piece, const idDrawVert &v ) {
 	return idMath::Fabs( R_RowAt( piece.plane, v.xyz ) ) < SAME_PLANE && idMath::Fabs( R_RowAt( piece.s, v.xyz ) - v.st[0] ) < SAME_ST
 		&& idMath::Fabs( R_RowAt( piece.t, v.xyz ) - v.st[1] ) < SAME_ST
 		&& v.normal.x * piece.plane[0] + v.normal.y * piece.plane[1] + v.normal.z * piece.plane[2] > FLAT_NORMAL;
 }
 
+/*
+====================
+idLevelDecals::AddSurface
+====================
+*/
 void idLevelDecals::AddSurface( const srfTriangles_t *tri, bool numbers ) {
 	surface_t surface;
 	surface.tri = tri;
@@ -100,7 +127,13 @@ void idLevelDecals::AddSurface( const srfTriangles_t *tri, bool numbers ) {
 	hash.Add( Key( tri ), surfaces.Append( surface ) );
 }
 
-// Whether both could be at the same pixel of the same wall. Boxes, so it can say yes once too often, which only costs speed.
+/*
+====================
+R_PiecesOverlap
+
+	Whether both could be at the same pixel of the same wall. Boxes, so it can say yes once too often, which only costs speed.
+====================
+*/
 static bool R_PiecesOverlap( const idBounds &a, const idBounds &b ) {
 	for ( int i = 0; i < 3; i++ ) {
 		const float shared = Min( a[1][i], b[1][i] ) - Max( a[0][i], b[0][i] );
@@ -112,7 +145,13 @@ static bool R_PiecesOverlap( const idBounds &a, const idBounds &b ) {
 	return true;
 }
 
-// the table that the numbers point into has no colors of vertexes
+/*
+====================
+R_UsesVertexColors
+
+	The table that the numbers point into has no colors of vertexes
+====================
+*/
 static bool R_UsesVertexColors( const idMaterial *material ) {
 	for ( int i = 0; i < material->GetNumStages(); i++ ) {
 		if ( material->GetStage( i )->vertexColor != SVC_IGNORE ) {
@@ -122,6 +161,11 @@ static bool R_UsesVertexColors( const idMaterial *material ) {
 	return false;
 }
 
+/*
+====================
+idLevelDecals::Build
+====================
+*/
 void idLevelDecals::Build( const idList<const idRenderModel *> &models ) {
 	Clear();
 	for ( int m = 0; m < models.Num(); m++ ) {
@@ -159,6 +203,11 @@ void idLevelDecals::Build( const idList<const idRenderModel *> &models ) {
 	}
 }
 
+/*
+====================
+idLevelDecals::Find
+====================
+*/
 const levelDecalPiece_t *idLevelDecals::Find( const srfTriangles_t *tri, int &numPieces ) const {
 	for ( int i = hash.First( Key( tri ) ); i != -1; i = hash.Next( i ) ) {
 		if ( surfaces[i].tri == tri && surfaces[i].numIndexes == tri->numIndexes ) {
@@ -170,6 +219,11 @@ const levelDecalPiece_t *idLevelDecals::Find( const srfTriangles_t *tri, int &nu
 	return NULL;
 }
 
+/*
+====================
+idLevelDecals::PrintStats
+====================
+*/
 void idLevelDecals::PrintStats( void ) const {
 	int numbered = 0;
 	for ( int i = 0; i < pieces.Num(); i++ ) {
@@ -182,15 +236,13 @@ static const char *	shapeNames[] = { "_1x8", "_1x4", "_1x2", "_1x1", "_2x1", "_4
 const int			NUM_SHAPES = sizeof( shapeNames ) / sizeof( shapeNames[0] );
 const int			SQUARE_SHAPE = 3;		// each one is twice as wide as the one before
 
-// the end of a vertex's chain, which gets shorter on the way
-static int R_DecalRoot( idList<int> &decalOfVertex, int vertex ) {
-	while ( decalOfVertex[vertex] != vertex ) {
-		decalOfVertex[vertex] = decalOfVertex[decalOfVertex[vertex]];
-		vertex = decalOfVertex[vertex];
-	}
-	return vertex;
-}
+/*
+====================
+R_NumberDecals
 
+	One surface holds all decals of a material in a room. Gives the vertexes of each decal the same number.
+====================
+*/
 void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVertex ) {
 	idHashIndex corners( 1024, Max( tri->numVerts, 1 ) );
 	decalOfVertex.SetNum( tri->numVerts );
@@ -207,16 +259,22 @@ void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVertex ) {
 		}
 	}
 	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
-		const int first = R_DecalRoot( decalOfVertex, tri->indexes[i] );
-		decalOfVertex[R_DecalRoot( decalOfVertex, tri->indexes[i + 1] )] = first;
-		decalOfVertex[R_DecalRoot( decalOfVertex, tri->indexes[i + 2] )] = first;
+		const int first = UnionFind_Root( decalOfVertex, tri->indexes[i] );
+		decalOfVertex[UnionFind_Root( decalOfVertex, tri->indexes[i + 1] )] = first;
+		decalOfVertex[UnionFind_Root( decalOfVertex, tri->indexes[i + 2] )] = first;
 	}
 	for ( int i = 0; i < tri->numVerts; i++ ) {
-		decalOfVertex[i] = R_DecalRoot( decalOfVertex, i );
+		decalOfVertex[i] = UnionFind_Root( decalOfVertex, i );
 	}
 }
 
-// the triangles of one shape, NULL = none
+/*
+====================
+R_CopyShape
+
+	The triangles of one shape, NULL = none
+====================
+*/
 static srfTriangles_t *R_CopyShape( const srfTriangles_t *tri, const idList<int> &shapeOfTriangle, int shape ) {
 	idList<int> newVertex, oldVertex, indexes;
 	newVertex.SetNum( tri->numVerts );
@@ -250,6 +308,11 @@ static srfTriangles_t *R_CopyShape( const srfTriangles_t *tri, const idList<int>
 	return out;
 }
 
+/*
+====================
+R_AddDecalShapes
+====================
+*/
 bool R_AddDecalShapes( const modelSurface_t &surf, idRenderModel *model ) {
 	if ( !r_decalShapes.GetBool() || !surf.shader || !surf.geometry || !R_MeshDecals_IsDecalMaterial( surf.shader ) ) {
 		return false;

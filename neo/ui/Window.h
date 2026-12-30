@@ -125,7 +125,6 @@ struct idRegEntry {
 	int index;
 };
 
-class rvGEWindowWrapper;
 #define Q4_GUI_INIT_EVENT "__q4OnInit" // Code Modification - Quake 4 Support: named event that holds onInit scripts
 #define Q4_GUI_ICON_PREFIX "__q4icon_" // Code Modification - Quake 4 Support: desktop vars made by defineicon
 
@@ -233,13 +232,11 @@ public:
 	void SetupFromState();
 	void SetupBackground();
 	drawWin_t *FindChildByName(const char *name);
-	idSimpleWindow *FindSimpleWinByName(const char *_name);
 	idWindow *GetParent() { return parent; }
 	idUserInterfaceLocal *GetGui() {return gui;};
 	bool Contains(float x, float y);
 	size_t Size();
 	virtual size_t Allocated();
-	idStr* GetStrPtrByName(const char *_name);
 
 	virtual idWinVar *GetWinVarByName	(const char *_name, bool winLookup = false, drawWin_t** owner = NULL);
 
@@ -338,20 +335,17 @@ public:
 	int			GetChildIndex		( idWindow* window );
 	int			GetChildCount		( void );
 	idWindow*	GetChild			( int index );
-	void		RemoveChild			( idWindow *win );
 	bool		InsertChild			( idWindow *win, idWindow* before );
 
 	void		ScreenToClient		( idRectangle* rect );
 	void		ClientToScreen		( idRectangle* rect );
 
-	bool		UpdateFromDictionary ( idDict& dict );
 
 protected:
-
-	friend		class rvGEWindowWrapper;
-
 	idWindow*	FindChildByPoint	( float x, float y, idWindow** below );
 	void		SetDefaults			( void );
+	void		SetDefaultLook		( void );
+	float		InitScroller		( class idSliderWindow *scroller, bool horizontal );
 
 	friend class idSimpleWindow;
 	friend class idUserInterfaceLocal;
@@ -372,7 +366,6 @@ protected:
 	void EvaluateRegisters(float *registers);
 	void SaveExpressionParseState();
 	void RestoreExpressionParseState();
-	void ParseBracedExpression(idParser *src);
 	bool ParseScriptEntry(const char *name, idParser *src);
 	bool ParseRegEntry(const char *name, idParser *src);
 	virtual bool ParseInternalVar(const char *name, idParser *src);

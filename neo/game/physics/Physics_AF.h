@@ -68,7 +68,7 @@ class idAFBody;
 class idAFTree;
 class idPhysics_AF;
 // Code Modification - Jolt Ragdolls
-struct idJoltFigure;
+struct joltFigure_t;
 struct joltFigureJoint_t;
 // End of Code Modification - Jolt Ragdolls
 
@@ -157,6 +157,7 @@ protected:
 protected:
 	virtual void			Evaluate( float invTimeStep );
 	virtual void			ApplyFriction( float invTimeStep );
+	void					ApplyImpulseFriction( float friction );
 	void					InitSize( int size );
 };
 
@@ -1069,7 +1070,7 @@ private:
 	void					ApplyMuscles( float timeStep );
 	// End of Code Modification - Ragdoll Tension
 	// Code Modification - Jolt Ragdolls
-	idJoltFigure *			joltFigure;						// NULL: simulated by the code below
+	joltFigure_t *			joltFigure;						// NULL: simulated by the code below
 	bool					JoltFindJoints( idList<joltFigureJoint_t> &joints ) const;
 	bool					JoltFits( const idList<joltFigureJoint_t> &joints ) const;
 	bool					JoltCreate( const idList<joltFigureJoint_t> &joints, float seconds );
@@ -1094,7 +1095,6 @@ private:
 	void					AuxiliaryForces( float timeStep );
 	void					VerifyContactConstraints( void );
 	void					SetupContactConstraints( void );
-	void					ApplyContactForces( void );
 	void					Evolve( float timeStep );
 	idEntity *				SetupCollisionForBody( idAFBody *body ) const;
 	bool					CollisionImpulse( float timeStep, idAFBody *body, trace_t &collision );

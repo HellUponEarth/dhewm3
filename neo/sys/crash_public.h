@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Crash Reports: Whole file is new. The memory the game shares with its crash watcher.
+// The memory the game shares with its crash watcher.
 //
 // A crash report can't be written by the process that crashed: its heap, its stack or the GPU driver may be
 // what broke, and some ends (stack corruption, heap corruption, a kill from outside) never run any code of the
@@ -52,8 +52,8 @@ typedef enum {
 } crashNote_t;
 
 typedef struct {
-	volatile unsigned int	id;
-	char					name[28];
+	volatile unsigned int		id;
+	char						name[28];
 	// addresses of names in the game's memory: setting one is a single store, so it can be done per surface.
 	// The watcher reads the names out of the crashed process
 	volatile unsigned long long	notes[CRASH_NUM_NOTES];
@@ -150,6 +150,5 @@ crashThread_t *		Sys_CrashInitThread( const char *name );
 // has the watcher write a report of the running game and waits for it; only the first fatal one counts
 void				Sys_CrashReport( crashKind_t kind, const char *message );
 
-// End of Code Modification - Crash Reports
 
 #endif /* !__CRASH_PUBLIC_H__ */

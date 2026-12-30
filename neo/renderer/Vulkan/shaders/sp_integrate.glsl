@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Code Modification - Lumen GI: from probes to gather pixels: a blend of the probes around that sit on the pixel's surface,
+// from probes to gather pixels: a blend of the probes around that sit on the pixel's surface,
 // written where gi_gather.comp puts its rays' result, so the temporal filter and the lighting pass don't change.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -143,4 +143,3 @@ void main() {
 	imageStore( shB, g, b );
 	imageStore( guide, g, vec4( OctEncode( bumped ), w, frames / float( gc.spParams.w ) ) );
 }
-// End of Code Modification - Lumen GI

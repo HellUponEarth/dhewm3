@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	UDP and TCP sockets for Windows. posix/posix_net.cpp is the same for the other systems, change both.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Common.h"
 

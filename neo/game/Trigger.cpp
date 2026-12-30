@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	trigger_ entities notice something (touch, time, use, an entity's name) and trigger their targets or call a script.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "script/Script_Thread.h"
 #include "Player.h"

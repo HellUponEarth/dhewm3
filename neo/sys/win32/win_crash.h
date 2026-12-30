@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Crash Reports: Whole file is new. The Windows only parts of sys/crash_public.h.
+// The Windows only parts of sys/crash_public.h.
 
 #ifndef __WIN_CRASH_H__
 #define __WIN_CRASH_H__
@@ -21,6 +21,5 @@ bool	Sys_CrashWatcherMain( void );
 // the game ends on purpose, no report about that
 void	Sys_CrashCleanExit( void );
 
-// End of Code Modification - Crash Reports
 
 #endif /* !__WIN_CRASH_H__ */

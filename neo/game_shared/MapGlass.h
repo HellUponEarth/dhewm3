@@ -22,7 +22,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 ===============================================================================
 */
 
-									// spawns the entity as breakable glass if it is one of those windows. False = spawn it as usual
-bool								MapGlass_Spawn( const char *mapName, const idDict &args );
+// spawns the entity as breakable glass if it is one of those windows. False = spawn it as usual
+bool	MapGlass_Spawn( const char *mapName, const idDict &args );
 
 #endif /* !__GAME_MAPGLASS_H__ */

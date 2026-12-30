@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Doubly linked list whose links are members of the objects, so adding and removing never allocates.
+
+===============================================================================
+*/
+
 #ifndef __LINKLIST_H__
 #define __LINKLIST_H__
 

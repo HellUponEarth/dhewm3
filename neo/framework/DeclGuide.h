@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Support: Whole file is new.
 #ifndef __DECLGUIDE_H__
 #define __DECLGUIDE_H__
 
@@ -60,4 +59,3 @@ bool	DeclGuide_ExpandCall( idLexer &src, idStr &body );
 bool	DeclGuide_ExpandInline( idStr &text, const char *sourceName );
 
 #endif /* !__DECLGUIDE_H__ */
-// End of Code Modification - Quake 4 Support

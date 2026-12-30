@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Drops the vertices and edges that only served to build the file.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/aas/AASFile_local.h"

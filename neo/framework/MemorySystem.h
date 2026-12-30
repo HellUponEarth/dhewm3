@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Memory System: Whole file is new. Tagged allocations with per-system budgets, per-thread
+// Tagged allocations with per-system budgets, per-thread
 // frame (linear) allocators, per-thread small object pools and fixed capacity arrays sized at startup.
 
 #ifndef __FRAMEWORK_MEMORYSYSTEM_H__
@@ -130,12 +130,12 @@ public:
 					~idFixedList( void ) { Shutdown(); }
 
 	// allocates room for exactly 'capacity' elements; call again to resize (drops the contents)
-	void			Init( int capacity_, memTag_t tag_ = MEMTAG_FIXED_LISTS ) {
+	void			Init( int newCapacity, memTag_t newTag = MEMTAG_FIXED_LISTS ) {
 		Shutdown();
-		tag = tag_;
-		if ( capacity_ > 0 ) {
-			list = (T *)Mem_AllocTagged( sizeof( T ) * capacity_, tag, sizeof( T ) >= 16 ? 16 : 8 );
-			capacity = list ? capacity_ : 0;
+		tag = newTag;
+		if ( newCapacity > 0 ) {
+			list = (T *)Mem_AllocTagged( sizeof( T ) * newCapacity, tag, sizeof( T ) >= 16 ? 16 : 8 );
+			capacity = list ? newCapacity : 0;
 		}
 	}
 	void			Shutdown( void ) {
@@ -189,15 +189,14 @@ public:
 	const T &		operator[]( int index ) const { assert( index >= 0 && index < num ); return list[index]; }
 
 private:
-					idFixedList( const idFixedList & );
-	void			operator=( const idFixedList & );
-
 	T *				list;
 	int				num;
 	int				capacity;
 	memTag_t		tag;
+
+					idFixedList( const idFixedList & );
+	void			operator=( const idFixedList & );
 };
 
-// End of Code Modification - Memory System
 
 #endif /* !__FRAMEWORK_MEMORYSYSTEM_H__ */

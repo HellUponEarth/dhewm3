@@ -12,7 +12,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 
 
-// Code Modification - Cluster LOD ////////////////////////////////////////////////////////////////////
 //
 // Level of detail in small pieces, the idea behind Nanite. A mesh is cut into clusters of up to 124 triangles; groups of
 // neighbouring clusters are simplified together to half their triangles with the group's outline kept, cut into
@@ -32,14 +31,14 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include <assert.h>
 #include <float.h>
 #include <algorithm>
-#include <condition_variable>
-#include <deque>
-#include <mutex>
-#include <thread>
+#include <memory>
 #include <vector>
 #include <meshoptimizer.h>
 #define CLUSTERLOD_IMPLEMENTATION
 #include <clusterlod.h>
+
+// before idlib, whose macros the standard headers do not survive
+#include "renderer/Vulkan/vk_workerthread.h"
 
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
@@ -58,43 +57,39 @@ idCVar r_vkShowClusterLod( "r_vkShowClusterLod", "0", CVAR_RENDERER | CVAR_BOOL,
 
 const int VKC_FLOATS = 12;	// position 3, texture coordinate 2, normal 3, color 4
 
-struct vkClusterJob_t {
-	int						slot;
-	uint32_t				ticket;
-	bool					levels;			// wanted after the plain meshlets
-	std::vector<float>		vertexes;		// VKC_FLOATS each: a copy, the vertex cache may free or reuse the block
+// a copy, the vertex cache may free or reuse the block
+struct vkClusterSource_t {
+	std::vector<float>			vertexes;	// VKC_FLOATS each
 	std::vector<unsigned int>	indexes;
 };
 
-struct vkClusterResult_t {
-	int						slot;
-	uint32_t				ticket;
-	vkMeshletData_t			data;
-	uint32_t				numFull;		// 0 = plain meshlets
-	std::vector<uint32_t>	levelTris;
-	int						msec;
+struct vkClusterJob_t {
+	int							slot;
+	uint32_t					ticket;
+	bool						levels;		// the coarser versions as well, not only the plain meshlets
+	std::shared_ptr<const vkClusterSource_t>	source;
+	// result
+	vkMeshletData_t				data;
+	uint32_t					numFull;	// 0 = plain meshlets
+	std::vector<uint32_t>		levelTris;
+	int							msec;
 };
 
-struct vkClusterThread_s {
-	std::mutex					lock;
-	std::condition_variable		wake;
-	std::thread					thread;
-	std::deque<vkClusterJob_t *>	todo;
-	std::deque<vkClusterJob_t *>	levels;		// has its plain meshlets; only worked on while todo is empty
-	std::deque<vkClusterResult_t *>	done;
-	bool						quit;
-};
-static vkClusterThread_s vkcThread;
+/*
+====================
+VK_ClusterLod_LockBorders
 
-// vertexes on an open edge of the mesh: another surface may continue there, and it knows nothing of this one's levels
-static void VK_ClusterLod_LockBorders( const vkClusterJob_t &job, size_t numVerts, std::vector<unsigned char> &locks ) {
+	Vertexes on an open edge of the mesh: another surface may continue there, and it knows nothing of this one's levels
+====================
+*/
+static void VK_ClusterLod_LockBorders( const vkClusterSource_t &source, size_t numVerts, std::vector<unsigned char> &locks ) {
 	const size_t stride = VKC_FLOATS * sizeof( float );
 	std::vector<unsigned int> remap( numVerts );
-	meshopt_generatePositionRemap( remap.data(), job.vertexes.data(), numVerts, stride );
-	std::vector<uint64_t> edges( job.indexes.size() );
-	for ( size_t i = 0; i < job.indexes.size(); i++ ) {
-		const unsigned int a = remap[job.indexes[i]];
-		const unsigned int b = remap[job.indexes[i % 3 == 2 ? i - 2 : i + 1]];
+	meshopt_generatePositionRemap( remap.data(), source.vertexes.data(), numVerts, stride );
+	std::vector<uint64_t> edges( source.indexes.size() );
+	for ( size_t i = 0; i < source.indexes.size(); i++ ) {
+		const unsigned int a = remap[source.indexes[i]];
+		const unsigned int b = remap[source.indexes[i % 3 == 2 ? i - 2 : i + 1]];
 		edges[i] = ( (uint64_t)a << 32 ) | b;
 	}
 	std::vector<uint64_t> sorted( edges );
@@ -112,18 +107,25 @@ static void VK_ClusterLod_LockBorders( const vkClusterJob_t &job, size_t numVert
 	}
 }
 
-// must not use common, idStr or the frame memory: it runs on the thread
-static void VK_ClusterLod_Build( const vkClusterJob_t &job, vkClusterResult_t &out ) {
-	const size_t numVerts = job.vertexes.size() / VKC_FLOATS;
+/*
+====================
+VK_ClusterLod_Build
+
+	Must not use common, idStr or the frame memory: it runs on the thread
+====================
+*/
+static void VK_ClusterLod_Build( vkClusterJob_t &job ) {
+	const vkClusterSource_t &source = *job.source;
+	const size_t numVerts = source.vertexes.size() / VKC_FLOATS;
 	const size_t stride = VKC_FLOATS * sizeof( float );
-	out.numFull = 0;
-	for ( size_t i = 0; i < job.indexes.size(); i++ ) {
-		if ( job.indexes[i] >= numVerts ) {
+	job.numFull = 0;
+	for ( size_t i = 0; i < source.indexes.size(); i++ ) {
+		if ( source.indexes[i] >= numVerts ) {
 			return;
 		}
 	}
 	std::vector<unsigned char> locks;
-	VK_ClusterLod_LockBorders( job, numVerts, locks );
+	VK_ClusterLod_LockBorders( source, numVerts, locks );
 
 	clodConfig config = clodDefaultConfig( VK_MESHLET_MAX_TRIS );
 	config.max_vertices = VK_MESHLET_MAX_VERTS;
@@ -135,12 +137,12 @@ static void VK_ClusterLod_Build( const vkClusterJob_t &job, vkClusterResult_t &o
 	const float weights[9] = { 0.25f, 0.25f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
 	clodMesh mesh;
 	memset( &mesh, 0, sizeof( mesh ) );
-	mesh.indices = job.indexes.data();
-	mesh.index_count = job.indexes.size();
+	mesh.indices = source.indexes.data();
+	mesh.index_count = source.indexes.size();
 	mesh.vertex_count = numVerts;
-	mesh.vertex_positions = job.vertexes.data();
+	mesh.vertex_positions = source.vertexes.data();
 	mesh.vertex_positions_stride = stride;
-	mesh.vertex_attributes = job.vertexes.data() + 3;
+	mesh.vertex_attributes = source.vertexes.data() + 3;
 	mesh.vertex_attributes_stride = stride;
 	mesh.vertex_lock = locks.data();
 	mesh.attribute_weights = weights;
@@ -154,105 +156,82 @@ static void VK_ClusterLod_Build( const vkClusterJob_t &job, vkClusterResult_t &o
 			unsigned int verts[VK_MESHLET_MAX_VERTS];
 			unsigned char tris[VK_MESHLET_MAX_TRIS * 3];
 			const size_t clusterVerts = clodLocalIndices( verts, tris, c.indices, c.index_count );
-			VK_AppendMeshlet( job.vertexes.data(), stride, numVerts, verts, (unsigned int)clusterVerts, tris, (unsigned int)( c.index_count / 3 ), out.data );
-			vkGpuMeshlet_t &g = out.data.meshlets.back();
+			VK_AppendMeshlet( source.vertexes.data(), stride, numVerts, verts, (unsigned int)clusterVerts, tris, (unsigned int)( c.index_count / 3 ), job.data );
+			vkGpuMeshlet_t &g = job.data.meshlets.back();
 			// the same numbers end up in the clusters of this group and in the ones made from it, so both decide alike
 			memcpy( g.parentSphere, group.simplified.center, sizeof( float ) * 3 );
 			g.parentSphere[3] = group.simplified.radius;
 			g.parentError = Min( group.simplified.error, 1e30f );
 			if ( c.refined < 0 ) {
 				g.lodError = -1.0f;
-				out.numFull++;		// the library hands these out before all others
+				job.numFull++;		// the library hands these out before all others
 			} else {
 				const clodBounds &own = groups[c.refined];
 				memcpy( g.lodSphere, own.center, sizeof( float ) * 3 );
 				g.lodSphere[3] = own.radius;
 				g.lodError = own.error;
 			}
-			if ( out.levelTris.size() <= (size_t)group.depth ) {
-				out.levelTris.resize( group.depth + 1, 0 );
+			if ( job.levelTris.size() <= (size_t)group.depth ) {
+				job.levelTris.resize( group.depth + 1, 0 );
 			}
-			out.levelTris[group.depth] += (uint32_t)( c.index_count / 3 );
+			job.levelTris[group.depth] += (uint32_t)( c.index_count / 3 );
 		}
 		groups.push_back( group.simplified );
 		return (int)groups.size() - 1;
 	} );
 }
 
-static void VK_ClusterLod_Thread( void ) {
-	std::unique_lock<std::mutex> guard( vkcThread.lock );
-	for ( ;; ) {
-		while ( !vkcThread.quit && vkcThread.todo.empty() && vkcThread.levels.empty() ) {
-			vkcThread.wake.wait( guard );
-		}
-		if ( vkcThread.quit ) {
-			return;
-		}
-		const bool plain = !vkcThread.todo.empty();
-		std::deque<vkClusterJob_t *> &queue = plain ? vkcThread.todo : vkcThread.levels;
-		vkClusterJob_t *job = queue.front();
-		queue.pop_front();
-		guard.unlock();
-		vkClusterResult_t *result = new vkClusterResult_t;
-		result->slot = job->slot;
-		result->ticket = job->ticket;
-		result->numFull = 0;
-		const int start = Sys_Milliseconds();
-		if ( plain ) {
-			VK_ComputeMeshlets( job->vertexes.data(), job->vertexes.size() / VKC_FLOATS, job->indexes.data(), job->indexes.size(), result->data,
-				VKC_FLOATS * sizeof( float ) );
-		} else {
-			VK_ClusterLod_Build( *job, *result );
-		}
-		result->msec = Sys_Milliseconds() - start;
-		const bool again = plain && job->levels;
-		if ( !again ) {
-			delete job;
-		}
-		guard.lock();
-		if ( again ) {
-			vkcThread.levels.push_back( job );
-		}
-		vkcThread.done.push_back( result );
+/*
+====================
+VK_ClusterLod_Work
+====================
+*/
+static void VK_ClusterLod_Work( vkClusterJob_t &job ) {
+	const int start = Sys_Milliseconds();
+	if ( job.levels ) {
+		VK_ClusterLod_Build( job );
+	} else {
+		const vkClusterSource_t &source = *job.source;
+		VK_ComputeMeshlets( source.vertexes.data(), source.vertexes.size() / VKC_FLOATS, source.indexes.data(), source.indexes.size(), job.data, VKC_FLOATS * sizeof( float ) );
 	}
+	job.msec = Sys_Milliseconds() - start;
+	job.source.reset();
 }
 
-static void VK_ClusterLod_StopThread( void ) {
-	{
-		std::lock_guard<std::mutex> guard( vkcThread.lock );
-		vkcThread.quit = true;
-	}
-	vkcThread.wake.notify_all();
-	if ( vkcThread.thread.joinable() ) {
-		vkcThread.thread.join();
-	}
-	for ( size_t i = 0; i < vkcThread.todo.size(); i++ ) {
-		delete vkcThread.todo[i];
-	}
-	for ( size_t i = 0; i < vkcThread.levels.size(); i++ ) {
-		delete vkcThread.levels[i];
-	}
-	for ( size_t i = 0; i < vkcThread.done.size(); i++ ) {
-		delete vkcThread.done[i];
-	}
-	vkcThread.todo.clear();
-	vkcThread.levels.clear();
-	vkcThread.done.clear();
-	vkcThread.quit = false;
-}
+static idVkWorkerThread<vkClusterJob_t> clusterThread( VK_ClusterLod_Work );
 
+/*
+====================
+VK_ClusterLod_Init
+====================
+*/
 void VK_ClusterLod_Init( void ) {
-	VK_ClusterLod_StopThread();
+	clusterThread.Stop();
 }
 
+/*
+====================
+VK_ClusterLod_Shutdown
+====================
+*/
 void VK_ClusterLod_Shutdown( void ) {
-	VK_ClusterLod_StopThread();
+	clusterThread.Stop();
 }
 
+/*
+====================
+VK_ClusterLod_Enabled
+====================
+*/
 bool VK_ClusterLod_Enabled( void ) {
 	return r_vkClusterLod.GetBool();
 }
 
+/*
+====================
+VK_ClusterLod_Wanted
+====================
+*/
 bool VK_ClusterLod_Wanted( const drawSurf_t *surf, int numIndexes ) {
 	if ( !r_vkClusterLod.GetBool() || numIndexes / 3 < r_vkClusterLodMinTriangles.GetInteger() ) {
 		return false;
@@ -261,14 +240,18 @@ bool VK_ClusterLod_Wanted( const drawSurf_t *surf, int numIndexes ) {
 	return surf->space && !surf->space->weaponDepthHack && !surf->space->q4SuppressLOD && surf->material && !surf->material->HasGui();
 }
 
+/*
+====================
+VK_ClusterLod_Request
+
+	Two jobs that share one copy of the mesh. The levels wait until no mesh is without its plain meshlets.
+====================
+*/
 void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, int numVerts, const uint32_t *indexes, int numIndexes, bool levels ) {
-	vkClusterJob_t *job = new vkClusterJob_t;
-	job->slot = slot;
-	job->ticket = ticket;
-	job->levels = levels;
-	job->indexes.assign( indexes, indexes + numIndexes );
-	job->vertexes.resize( (size_t)numVerts * VKC_FLOATS );
-	float *out = job->vertexes.data();
+	std::shared_ptr<vkClusterSource_t> source = std::make_shared<vkClusterSource_t>();
+	source->indexes.assign( indexes, indexes + numIndexes );
+	source->vertexes.resize( (size_t)numVerts * VKC_FLOATS );
+	float *out = source->vertexes.data();
 	for ( int i = 0; i < numVerts; i++, out += VKC_FLOATS ) {
 		const idDrawVert &v = verts[i];
 		out[0] = v.xyz[0];
@@ -283,70 +266,71 @@ void VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, 
 			out[8 + k] = v.color[k] * ( 1.0f / 255.0f );
 		}
 	}
-	{
-		std::lock_guard<std::mutex> guard( vkcThread.lock );
-		vkcThread.todo.push_back( job );
+	for ( int i = 0; i < ( levels ? 2 : 1 ); i++ ) {
+		vkClusterJob_t *job = new vkClusterJob_t;
+		job->slot = slot;
+		job->ticket = ticket;
+		job->levels = i == 1;
+		job->source = source;
+		job->numFull = 0;
+		clusterThread.Add( job, job->levels );
 	}
-	if ( !vkcThread.thread.joinable() ) {
-		vkcThread.thread = std::thread( VK_ClusterLod_Thread );
-	}
-	vkcThread.wake.notify_all();
 }
 
-// the mesh was freed (a level change frees them all): don't spend time on it. One already being worked on is thrown away
-// by VK_Scene_SetMeshlets.
+/*
+====================
+VK_ClusterLod_Cancel
+
+	The mesh was freed (a level change frees them all): don't spend time on it. One already being worked on is thrown away
+	by VK_Scene_SetMeshlets.
+====================
+*/
 void VK_ClusterLod_Cancel( uint32_t ticket ) {
 	if ( !ticket ) {
 		return;
 	}
-	std::lock_guard<std::mutex> guard( vkcThread.lock );
-	std::deque<vkClusterJob_t *> *queues[2] = { &vkcThread.todo, &vkcThread.levels };
-	for ( int i = 0; i < 2; i++ ) {
-		for ( std::deque<vkClusterJob_t *>::iterator it = queues[i]->begin(); it != queues[i]->end(); ++it ) {
-			if ( ( *it )->ticket == ticket ) {
-				delete *it;
-				queues[i]->erase( it );
-				return;
-			}
-		}
-	}
+	clusterThread.Cancel( [ticket]( const vkClusterJob_t &job ) { return job.ticket == ticket; } );
 }
 
+/*
+====================
+VK_ClusterLod_Collect
+====================
+*/
 void VK_ClusterLod_Collect( void ) {
-	std::vector<vkClusterResult_t *> done;
-	{
-		std::lock_guard<std::mutex> guard( vkcThread.lock );
-		// a few per frame, so that uploading them is not felt
-		size_t bytes = 0, count = 0;
-		while ( count < vkcThread.done.size() && bytes < 4 * 1024 * 1024 ) {
-			const vkMeshletData_t &data = vkcThread.done[count]->data;
-			bytes += data.meshlets.size() * sizeof( vkGpuMeshlet_t ) + ( data.verts.size() + data.tris.size() ) * sizeof( uint32_t );
-			count++;
+	// a few per frame, so that uploading them is not felt
+	size_t bytes = 0;
+	while ( bytes < 4 * 1024 * 1024 ) {
+		vkClusterJob_t *job = clusterThread.Finished();
+		if ( !job ) {
+			break;
 		}
-		done.assign( vkcThread.done.begin(), vkcThread.done.begin() + count );
-		vkcThread.done.erase( vkcThread.done.begin(), vkcThread.done.begin() + count );
-	}
-	for ( size_t i = 0; i < done.size(); i++ ) {
-		vkClusterResult_t *result = done[i];
+		const vkMeshletData_t &data = job->data;
+		bytes += data.meshlets.size() * sizeof( vkGpuMeshlet_t ) + ( data.verts.size() + data.tris.size() ) * sizeof( uint32_t );
 		// a mesh that has no coarser levels keeps its plain meshlets
-		if ( result->levelTris.empty() || result->data.meshlets.size() > result->numFull ) {
-			VK_Scene_SetMeshlets( result->slot, result->ticket, result->data, result->numFull );
+		if ( !job->levels || job->data.meshlets.size() > job->numFull ) {
+			VK_Scene_SetMeshlets( job->slot, job->ticket, job->data, job->numFull );
 		}
-		if ( r_vkShowClusterLod.GetBool() && !result->levelTris.empty() ) {
+		if ( r_vkShowClusterLod.GetBool() && !job->levelTris.empty() ) {
 			idStr levels;
-			for ( size_t l = 0; l < result->levelTris.size(); l++ ) {
-				levels += va( " %u", result->levelTris[l] );
+			for ( size_t l = 0; l < job->levelTris.size(); l++ ) {
+				levels += va( " %u", job->levelTris[l] );
 			}
-			common->Printf( "cluster LOD: slot %d,%s triangles, %d + %d clusters, %d ms\n", result->slot, levels.c_str(), (int)result->numFull,
-				(int)( result->data.meshlets.size() - result->numFull ), result->msec );
+			common->Printf( "cluster LOD: slot %d,%s triangles, %d + %d clusters, %d ms\n", job->slot, levels.c_str(), (int)job->numFull,
+				(int)( job->data.meshlets.size() - job->numFull ), job->msec );
 		}
-		delete result;
+		delete job;
 	}
 }
 
-// pixels one unit covers at distance 1, over the pixels an error may cover
+/*
+====================
+VK_ClusterLod_ViewScale
+
+	Pixels one unit covers at distance 1, over the pixels an error may cover
+====================
+*/
 float VK_ClusterLod_ViewScale( const viewDef_t *view, int renderWidth ) {
 	// projectionMatrix[0] is cot( fov_x / 2 )
 	return fabsf( view->projectionMatrix[0] ) * renderWidth * 0.5f / Max( r_vkClusterLodPixels.GetFloat(), 0.1f );
 }
-// End of Code Modification - Cluster LOD /////////////////////////////////////////////////////////////

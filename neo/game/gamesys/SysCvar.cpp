@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Cvars of the game: si_ server info, ui_ user info, g_ game, ai_ monsters, pm_ player movement, af_ ragdolls, rb_ rigid
+	bodies. A cvar that one file uses can live in that file.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Licensee.h"
 #include "framework/BuildVersion.h"

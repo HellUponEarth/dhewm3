@@ -77,6 +77,11 @@ struct Shifted {
 	bool	specular;
 };
 
+/*
+====================
+PackPath
+====================
+*/
 PackedPath PackPath( Path path ) {
 	PackedPath o;
 	o.hitWeight = vec4( path.hit, path.weight );
@@ -87,6 +92,11 @@ PackedPath PackPath( Path path ) {
 	return o;
 }
 
+/*
+====================
+UnpackPath
+====================
+*/
 Path UnpackPath( PackedPath i ) {
 	Path path;
 	path.hit = i.hitWeight.xyz;
@@ -99,23 +109,44 @@ Path UnpackPath( PackedPath i ) {
 	return path;
 }
 
+/*
+====================
+PathOrigin
+====================
+*/
 vec3 PathOrigin( PTSurface s ) {
 	return s.p + ( s.n + s.v ) * ( lc.shadow.x + lc.shadow.y * s.w );
 }
 
+/*
+====================
+SpecularShare
+====================
+*/
 float SpecularShare( PTSurface s, vec3 f0 ) {
-	float pd = Luma( DiffuseAlbedo( s ) );
-	float ps = Luma( f0 );
+	float pd = Luminance( DiffuseAlbedo( s ) );
+	float ps = Luminance( f0 );
 	return ( pd + ps ) > 0.0 ? clamp( ps / ( pd + ps ), 0.1, 0.9 ) : 0.5;
 }
 
+/*
+====================
+TargetOfLight
+====================
+*/
 float TargetOfLight( PTSurface s, vec3 light, bool specular ) {
-	float t = Luma( specular ? light : light * max( DiffuseAlbedo( s ), vec3( 0.01 ) ) );
+	float t = Luminance( specular ? light : light * max( DiffuseAlbedo( s ), vec3( 0.01 ) ) );
 	return Broken( vec3( t ) ) ? 0.0 : t;
 }
 
-// What a surface sends to the eye of light from dir, and how likely its own rays go there. Both per solid angle, with the
-// choice of the lobe in the probability.
+/*
+====================
+LobeLight
+
+	What a surface sends to the eye of light from dir, and how likely its own rays go there. Both per solid angle, with the
+	choice of the lobe in the probability.
+====================
+*/
 vec3 LobeLight( PTSurface s, bool specular, vec3 dir, out float pdf ) {
 	vec3 f0 = SpecularF0( s );
 	float share = SpecularShare( s, f0 );
@@ -143,13 +174,25 @@ vec3 LobeLight( PTSurface s, bool specular, vec3 dir, out float pdf ) {
 	return fresnel * ( density * SmithG1( nl, a2 ) );
 }
 
-// A hit can serve another surface when that one scatters widely and isn't right next to it: otherwise the light changes
-// too much between the two.
+/*
+====================
+Reconnectable
+
+	A hit can serve another surface when that one scatters widely and isn't right next to it: otherwise the light changes
+	too much between the two.
+====================
+*/
 bool Reconnectable( PTSurface s, bool specular, float dist ) {
 	return ( !specular || s.roughness >= pt.reuse2.x ) && dist >= pt.reuse2.y;
 }
 
-// the lobe and the direction that a path's random numbers give at a surface
+/*
+====================
+SampleLobe
+
+	The lobe and the direction that a path's random numbers give at a surface
+====================
+*/
 void SampleLobe( PTSurface s, inout uint state, out bool specular, out vec3 dir ) {
 	specular = Rand( state ) < SpecularShare( s, SpecularF0( s ) );
 	vec2 u = vec2( Rand( state ), Rand( state ) );
@@ -164,7 +207,13 @@ void SampleLobe( PTSurface s, inout uint state, out bool specular, out vec3 dir 
 	dir = reflect( -s.v, t * h.x + b * h.y + s.n * h.z );
 }
 
-// the light of a path that is already in the surface's own reservoir
+/*
+====================
+OwnPath
+
+	The light of a path that is already in the surface's own reservoir
+====================
+*/
 Shifted OwnPath( PTSurface s, vec3 origin, Path path ) {
 	Shifted own;
 	own.jacobian = 1.0;
@@ -184,7 +233,13 @@ Shifted OwnPath( PTSurface s, vec3 origin, Path path ) {
 	return own;
 }
 
-// the path that a seed gives at a surface, traced
+/*
+====================
+TracePath
+
+	The path that a seed gives at a surface, traced
+====================
+*/
 bool TracePath( PTSurface s, vec3 origin, uint seed, out Path path, out Shifted found ) {
 	path.hit = vec3( 0.0 );
 	path.normal = s.n;
@@ -233,7 +288,13 @@ bool TracePath( PTSurface s, vec3 origin, uint seed, out Path path, out Shifted 
 	return true;
 }
 
-// the path's hit seen from another surface; nobody has asked yet whether something is in between
+/*
+====================
+ReconnectPath
+
+	The path's hit seen from another surface; nobody has asked yet whether something is in between
+====================
+*/
 bool ReconnectPath( PTSurface s, vec3 origin, Path path, vec3 pathOrigin, out Shifted shifted ) {
 	shifted.light = vec3( 0.0 );
 	shifted.target = 0.0;
@@ -259,7 +320,13 @@ bool ReconnectPath( PTSurface s, vec3 origin, Path path, vec3 pathOrigin, out Sh
 	return shifted.target > 0.0 && !Broken( vec3( shifted.jacobian ) );
 }
 
-// a path given to a surface; replayed ones are traced and take over what they find there
+/*
+====================
+ShiftPath
+
+	A path given to a surface; replayed ones are traced and take over what they find there
+====================
+*/
 bool ShiftPath( PTSurface s, vec3 origin, inout Path path, vec3 pathOrigin, out Shifted shifted ) {
 	if ( ( path.flags & PATH_REPLAY ) == 0u ) {
 		return ReconnectPath( s, origin, path, pathOrigin, shifted );
@@ -283,13 +350,25 @@ bool ShiftPath( PTSurface s, vec3 origin, inout Path path, vec3 pathOrigin, out 
 	return true;
 }
 
-// Weighted reservoir sampling: true when the new path takes the place of the chosen one. samples is its confidence.
+/*
+====================
+ReservoirMerge
+
+	Weighted reservoir sampling: true when the new path takes the place of the chosen one. samples is its confidence.
+====================
+*/
 bool ReservoirMerge( inout float weightSum, Shifted shifted, float weight, float samples, inout uint state ) {
 	float w = samples * shifted.target * shifted.jacobian * weight;
 	return !Broken( vec3( w ) ) && ReservoirAdd( weightSum, w, state );
 }
 
-// Does a ray from origin end at the hit? Asks for the surface as well as for a free way: what was hit may have left.
+/*
+====================
+PathArrives
+
+	Does a ray from origin end at the hit? Asks for the surface as well as for a free way: what was hit may have left.
+====================
+*/
 bool PathArrives( vec3 origin, vec3 hit ) {
 	vec3 d = hit - origin;
 	float dist = length( d );

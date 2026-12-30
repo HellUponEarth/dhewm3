@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Linux and BSD: where the game data and saves live, starting programs, and main().
+
+===============================================================================
+*/
+
 #include <errno.h>
 #include <unistd.h>
 #include <sys/stat.h>

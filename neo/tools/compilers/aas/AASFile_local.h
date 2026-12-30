@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idAASFileLocal, the areas in memory.
+
+===============================================================================
+*/
+
 #ifndef __AASFILELOCAL_H__
 #define __AASFILELOCAL_H__
 

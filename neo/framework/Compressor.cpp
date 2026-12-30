@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The compressors behind idCompressor: run length, Huffman, arithmetic, LZSS and LZW, all working on bit streams.
+	Network messages and demos use them. New one: derive from idCompressor_BitStream and add an Alloc function.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "framework/Compressor.h"
@@ -1493,7 +1502,6 @@ idCompressor_Arithmetic::ProbabilityForCount
 ================
 */
 int idCompressor_Arithmetic::ProbabilityForCount( unsigned int count ) {
-#if 1
 
 	int len, mid, offset, res;
 
@@ -1517,21 +1525,6 @@ int idCompressor_Arithmetic::ProbabilityForCount( unsigned int count ) {
 	}
 	return offset+res;
 
-#else
-
-	int j;
-
-	for( j = 0; j < (1<<AC_WORD_LENGTH); j++ ) {
-		if ( count >= probabilities[ j ].low && count < probabilities[ j ].high ) {
-			return j;
-		}
-	}
-
-	assert( false );
-
-	return 0;
-
-#endif
 }
 
 /*
@@ -1778,6 +1771,60 @@ int idCompressor_Arithmetic::Read( void *outData, int outLength ) {
 /*
 =================================================================================
 
+	idCompressor_Blocks
+
+	What LZSS and LZW share: data is decompressed a block at a time and handed out from there.
+
+=================================================================================
+*/
+
+class idCompressor_Blocks : public idCompressor_BitStream {
+protected:
+	int				blockSize;
+	int				blockIndex;
+
+	int				ReadBlocks( void *outData, int outLength, const byte *block );
+	virtual void	DecompressBlock( void ) = 0;
+};
+
+/*
+================
+idCompressor_Blocks::ReadBlocks
+================
+*/
+int idCompressor_Blocks::ReadBlocks( void *outData, int outLength, const byte *block ) {
+	int i, n;
+
+	if ( compress == true || outLength <= 0 ) {
+		return 0;
+	}
+
+	if ( !blockSize ) {
+		DecompressBlock();
+	}
+
+	for ( n = i = 0; i < outLength; i += n ) {
+		if ( !blockSize ) {
+			return i;
+		}
+		n = blockSize - blockIndex;
+		if ( outLength - i >= n ) {
+			memcpy( ((byte *)outData) + i, block + blockIndex, n );
+			DecompressBlock();
+			blockIndex = 0;
+		} else {
+			memcpy( ((byte *)outData) + i, block + blockIndex, outLength - i );
+			n = outLength - i;
+			blockIndex += n;
+		}
+	}
+
+	return outLength;
+}
+
+/*
+=================================================================================
+
 	idCompressor_LZSS
 
 	In 1977 Abraham Lempel and Jacob Ziv presented a dictionary based scheme for
@@ -1804,7 +1851,7 @@ const int LZSS_HASH_MASK		= ( 1 << LZSS_HASH_BITS ) - 1;
 const int LZSS_OFFSET_BITS		= 11;
 const int LZSS_LENGTH_BITS		= 5;
 
-class idCompressor_LZSS : public idCompressor_BitStream {
+class idCompressor_LZSS : public idCompressor_Blocks {
 public:
 					idCompressor_LZSS( void ) {}
 
@@ -1820,8 +1867,6 @@ protected:
 	int				minMatchWords;
 
 	byte			block[LZSS_BLOCK_SIZE];
-	int				blockSize;
-	int				blockIndex;
 
 	int				hashTable[LZSS_HASH_SIZE];
 	int				hashNext[LZSS_BLOCK_SIZE * 8];
@@ -2044,33 +2089,7 @@ idCompressor_LZSS::Read
 ================
 */
 int idCompressor_LZSS::Read( void *outData, int outLength ) {
-	int i, n;
-
-	if ( compress == true || outLength <= 0 ) {
-		return 0;
-	}
-
-	if ( !blockSize ) {
-		DecompressBlock();
-	}
-
-	for ( n = i = 0; i < outLength; i += n ) {
-		if ( !blockSize ) {
-			return i;
-		}
-		n = blockSize - blockIndex;
-		if ( outLength - i >= n ) {
-			memcpy( ((byte *)outData) + i, block + blockIndex, n );
-			DecompressBlock();
-			blockIndex = 0;
-		} else {
-			memcpy( ((byte *)outData) + i, block + blockIndex, outLength - i );
-			n = outLength - i;
-			blockIndex += n;
-		}
-	}
-
-	return outLength;
+	return ReadBlocks( outData, outLength, block );
 }
 
 /*
@@ -2222,7 +2241,7 @@ void idCompressor_LZSS_WordAligned::DecompressBlock( void ) {
 =================================================================================
 */
 
-class idCompressor_LZW : public idCompressor_BitStream {
+class idCompressor_LZW : public idCompressor_Blocks {
 public:
 					idCompressor_LZW( void ) {}
 
@@ -2259,8 +2278,6 @@ protected:
 
 	// Block data
 	byte			block[LZW_BLOCK_SIZE];
-	int				blockSize;
-	int				blockIndex;
 
 	// Used by the compressor
 	int				w;
@@ -2299,33 +2316,7 @@ idCompressor_LZW::Read
 ================
 */
 int idCompressor_LZW::Read( void *outData, int outLength ) {
-	int i, n;
-
-	if ( compress == true || outLength <= 0 ) {
-		return 0;
-	}
-
-	if ( !blockSize ) {
-		DecompressBlock();
-	}
-
-	for ( n = i = 0; i < outLength; i += n ) {
-		if ( !blockSize ) {
-			return i;
-		}
-		n = blockSize - blockIndex;
-		if ( outLength - i >= n ) {
-			memcpy( ((byte *)outData) + i, block + blockIndex, n );
-			DecompressBlock();
-			blockIndex = 0;
-		} else {
-			memcpy( ((byte *)outData) + i, block + blockIndex, outLength - i );
-			n = outLength - i;
-			blockIndex += n;
-		}
-	}
-
-	return outLength;
+	return ReadBlocks( outData, outLength, block );
 }
 
 /*
@@ -2506,24 +2497,6 @@ idCompressor * idCompressor::AllocNoCompression( void ) {
 
 /*
 ================
-idCompressor::AllocBitStream
-================
-*/
-idCompressor * idCompressor::AllocBitStream( void ) {
-	return new idCompressor_BitStream();
-}
-
-/*
-================
-idCompressor::AllocRunLength
-================
-*/
-idCompressor * idCompressor::AllocRunLength( void ) {
-	return new idCompressor_RunLength();
-}
-
-/*
-================
 idCompressor::AllocRunLength_ZeroBased
 ================
 */
@@ -2556,15 +2529,6 @@ idCompressor::AllocLZSS
 */
 idCompressor * idCompressor::AllocLZSS( void ) {
 	return new idCompressor_LZSS();
-}
-
-/*
-================
-idCompressor::AllocLZSS_WordAligned
-================
-*/
-idCompressor * idCompressor::AllocLZSS_WordAligned( void ) {
-	return new idCompressor_LZSS_WordAligned();
 }
 
 /*

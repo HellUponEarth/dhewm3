@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Cuts areas where the floor under them changes, so that an area has either floor everywhere or nowhere.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/aas/AASBuild_local.h"

@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Lumen GI: blends the screen probes into the gather pixels. See sp_integrate.glsl.
+// blends the screen probes into the gather pixels. See sp_integrate.glsl.
 #extension GL_GOOGLE_include_directive : require
 #include "sp_integrate.glsl"
-// End of Code Modification - Lumen GI

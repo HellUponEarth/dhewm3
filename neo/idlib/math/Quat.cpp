@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Quaternions, and idCQuat without the w to save space.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Angles.h"
 #include "idlib/math/Matrix.h"
@@ -59,7 +67,6 @@ idRotation idQuat::ToRotation( void ) const {
 	if ( angle == 0.0f ) {
 		vec.Set( 0.0f, 0.0f, 1.0f );
 	} else {
-		//vec *= (1.0f / sin( angle ));
 		vec.Normalize();
 		vec.FixDegenerateNormal();
 		angle *= 2.0f * idMath::M_RAD2DEG;
@@ -190,18 +197,11 @@ idQuat &idQuat::Slerp( const idQuat &from, const idQuat &to, float t ) {
 	}
 
 	if ( ( 1.0f - cosom ) > 1e-6f ) {
-#if 0
-		omega = acos( cosom );
-		sinom = 1.0f / sin( omega );
-		scale0 = sin( ( 1.0f - t ) * omega ) * sinom;
-		scale1 = sin( t * omega ) * sinom;
-#else
 		scale0 = 1.0f - cosom * cosom;
 		sinom = idMath::InvSqrt( scale0 );
 		omega = idMath::ATan16( scale0 * sinom, cosom );
 		scale0 = idMath::Sin16( ( 1.0f - t ) * omega ) * sinom;
 		scale1 = idMath::Sin16( t * omega ) * sinom;
-#endif
 	} else {
 		scale0 = 1.0f - t;
 		scale1 = t;

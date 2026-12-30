@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Code Modification - Volumetric Gas: what the passes of the live gas simulation share (vk_gas.cpp).
+// what the passes of the live gas simulation share (vk_gas.cpp).
 //
 // Smoke, steam, dust and fire live in one sparse grid: blocks of 8x8x8 cells that only exist where there is gas.
 // Two levels use the same pool: level 0 with coarse cells for smoke, level 1 with cells half as big for fire
@@ -65,15 +65,30 @@ const uint GASF_VOLUMES		= 2u;	// the irradiance volumes are valid
 layout( std430, set = 0, binding = 40 ) readonly buffer GasParamsBuffer { GasParams gas; };
 layout( std430, set = 0, binding = 42 ) readonly buffer GasPages { uint gasPages[]; };
 
+/*
+====================
+GasBrick
+====================
+*/
 ivec3 GasBrick( uint slot ) {
 	return ivec3( int( slot ) % GAS_ATLAS_ROW, ( int( slot ) / GAS_ATLAS_ROW ) % GAS_ATLAS_ROW, int( slot ) / ( GAS_ATLAS_ROW * GAS_ATLAS_ROW ) );
 }
 
+/*
+====================
+GasPageIndex
+====================
+*/
 uint GasPageIndex( int level, ivec3 block ) {
 	ivec3 m = block & ( GAS_WINDOW - 1 );
 	return uint( level ) * GAS_PAGES + uint( ( m.z * GAS_WINDOW.y + m.y ) * GAS_WINDOW.x + m.x );
 }
 
+/*
+====================
+GasPage
+====================
+*/
 uint GasPage( int level, ivec3 block ) {
 	ivec3 rel = block - gas.windowMin[level].xyz;
 	if ( any( lessThan( rel, ivec3( 0 ) ) ) || any( greaterThanEqual( rel, GAS_WINDOW ) ) ) {
@@ -82,8 +97,14 @@ uint GasPage( int level, ivec3 block ) {
 	return gasPages[GasPageIndex( level, block )] - 1u;		// 0 = no block, which becomes GAS_NONE
 }
 
-// trilinear sample of a brick atlas at a cell coordinate (cell centers at .5), 0 where there is no block. Inside a
-// brick the texture unit filters; only samples between two bricks take eight fetches
+/*
+====================
+GasSample
+
+	Trilinear sample of a brick atlas at a cell coordinate (cell centers at .5), 0 where there is no block. Inside a
+	brick the texture unit filters; only samples between two bricks take eight fetches
+====================
+*/
 vec4 GasSample( texture3D atlas, sampler linearClamp, int level, vec3 p ) {
 	vec3 q = p - 0.5;
 	ivec3 i = ivec3( floor( q ) );
@@ -109,15 +130,27 @@ vec4 GasSample( texture3D atlas, sampler linearClamp, int level, vec3 p ) {
 	return sum;
 }
 
-// weight of a puff at a cell: 1 at its center, 0 at its radius; the volume integral is 0.957 r^3
+/*
+====================
+GasPuffWeight
+
+	Weight of a puff at a cell: 1 at its center, 0 at its radius; the volume integral is 0.957 r^3
+====================
+*/
 float GasPuffWeight( GasPuff puff, vec3 world ) {
 	vec3 d = ( world - puff.place.xyz ) / puff.place.w;
 	float k = max( 1.0 - dot( d, d ), 0.0 );
 	return k * k;
 }
 
-// smooth, divergence free swirl (three turned ABC flows): what makes smoke curl and fire weave below the size of a cell's
-// own motion
+/*
+====================
+GasSwirl
+
+	Smooth, divergence free swirl (three turned ABC flows): what makes smoke curl and fire weave below the size of a cell's
+	own motion
+====================
+*/
 vec3 GasSwirl( vec3 p, float time ) {
 	vec3 a = vec3( sin( p.z + time ) + cos( p.y * 1.1 - time * 0.7 ), sin( p.x * 0.9 - time * 0.8 ) + cos( p.z + time * 1.3 ), sin( p.y + time * 0.6 ) + cos( p.x * 1.2 + time ) );
 	p = vec3( p.y * 2.03 + p.z * 0.4, p.z * 2.11 - p.x * 0.3, p.x * 1.97 + p.y * 0.35 );
@@ -138,11 +171,21 @@ const uint GAS_LOWER	= 1u;
 const uint GAS_UPPER	= 8u;
 const uint GAS_SOLID	= 64u;
 
+/*
+====================
+GasCellBits
+====================
+*/
 uint GasCellBits( uint slot, ivec3 local ) {
 	uint i = uint( ( local.z * 8 + local.y ) * 8 + local.x );
 	return ( gasFaces[slot * 128u + ( i >> 2 )] >> ( ( i & 3u ) * 8u ) ) & 255u;
 }
 
+/*
+====================
+GasBitsAt
+====================
+*/
 uint GasBitsAt( int level, ivec3 cell ) {
 	uint slot = GasPage( level, cell >> 3 );
 	return slot == GAS_NONE ? 0u : GasCellBits( slot, cell & 7 );
@@ -150,4 +193,3 @@ uint GasBitsAt( int level, ivec3 cell ) {
 
 const ivec3 GAS_AXIS[3] = ivec3[3]( ivec3( 1, 0, 0 ), ivec3( 0, 1, 0 ), ivec3( 0, 0, 1 ) );
 #endif
-// End of Code Modification - Volumetric Gas

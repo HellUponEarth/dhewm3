@@ -22,13 +22,13 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 carveLook_t idCarveModel::looks[MAX_CARVE_LOOKS];
 
 /*
-=====================
+====================
 idCarveModel::AddRim
 
-Copies the triangles around the hole into a mesh with the decal of its look. The copies have the weights of the
-originals, so they lie exactly on them in every pose. The decal is mapped by the distance from the middle of the hole,
-not flat along the shot, or it would be smeared down the side of an arm.
-=====================
+	Copies the triangles around the hole into a mesh with the decal of its look. The copies have the weights of the
+	originals, so they lie exactly on them in every pose. The decal is mapped by the distance from the middle of the hole,
+	not flat along the shot, or it would be smeared down the side of an arm.
+====================
 */
 void idCarveModel::AddRim( const carveHole_t &hole ) {
 	if ( hole.look <= 0 || hole.look >= MAX_CARVE_LOOKS || !looks[hole.look].rim ) {

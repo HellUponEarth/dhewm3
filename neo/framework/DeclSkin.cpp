@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Skins: a list of material replacements a model can be drawn with. RemapShaderBySkin is what the renderer calls.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "framework/DeclSkin.h"
@@ -131,27 +139,6 @@ const char *idDeclSkin::DefaultDefinition( void ) const {
 		"{\n"
 	"\t"	"\"*\"\t\"_default\"\n"
 		"}";
-}
-
-/*
-================
-idDeclSkin::GetNumModelAssociations
-================
-*/
-const int idDeclSkin::GetNumModelAssociations(void ) const {
-	return associatedModels.Num();
-}
-
-/*
-================
-idDeclSkin::GetAssociatedModel
-================
-*/
-const char *idDeclSkin::GetAssociatedModel( int index ) const {
-	if ( index >= 0 && index < associatedModels.Num() ) {
-		return associatedModels[ index ];
-	}
-	return "";
 }
 
 /*

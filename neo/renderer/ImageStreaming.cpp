@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Texture Streaming: Whole file is new.
 //
 // Texture streaming for images loaded from the image cache (ImageCacheFile.h). The
 // remaster mod's upscaled textures need about 12 GB of video memory when every level is resident; most of
@@ -129,6 +128,11 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+CeilLog2
+====================
+*/
 static int CeilLog2( int v ) {
 	int l = 0;
 	while ( ( 1 << l ) < v ) {
@@ -137,6 +141,11 @@ static int CeilLog2( int v ) {
 	return l;
 }
 
+/*
+====================
+R_ImageStreaming_FloorLevel
+====================
+*/
 int R_ImageStreaming_FloorLevel( int w, int h, int levels ) {
 	const int minSize = Max( 1, image_streamMinSize.GetInteger() );
 	int level = 0;
@@ -146,7 +155,13 @@ int R_ImageStreaming_FloorLevel( int w, int h, int levels ) {
 	return level;
 }
 
-// true when images start with their small levels
+/*
+====================
+R_ImageStreaming_StartSmall
+
+	True when images start with their small levels
+====================
+*/
 bool R_ImageStreaming_StartSmall( void ) {
 	const int mode = image_streamMode.GetInteger();
 	if ( mode != 2 ) {
@@ -160,6 +175,11 @@ bool R_ImageStreaming_StartSmall( void ) {
 	return card > 0 && card < image_streamSmallCardMB.GetInteger();
 }
 
+/*
+====================
+R_ImageStreaming_Wanted
+====================
+*/
 bool R_ImageStreaming_Wanted( const idImage *image ) {
 	// images that must stay sharp (GUIs, "nopicmip" and highquality materials) are never streamed
 	return image_streamMode.GetInteger() != 0 && image->allowDownSize && !image->generatorFunction && image->cubeFiles == CF_2D
@@ -174,6 +194,11 @@ bool R_ImageStreaming_Wanted( const idImage *image ) {
 ================================================================================================
 */
 
+/*
+====================
+R_ImageStreaming_UploadLevels
+====================
+*/
 void R_ImageStreaming_UploadLevels( idImage *image, const byte *levels, const imageCacheFile_t &info, int first ) {
 	image->Bind();
 	for ( int level = first; level < info.levels; level++ ) {
@@ -199,6 +224,11 @@ void R_ImageStreaming_UploadLevels( idImage *image, const byte *levels, const im
 ================================================================================================
 */
 
+/*
+====================
+CancelRequest
+====================
+*/
 static void CancelRequest( imageStream_t &s ) {
 	if ( s.request ) {
 		StreamIO_Release( s.request );	// waits for a read in progress, closes the file
@@ -212,6 +242,11 @@ static void CancelRequest( imageStream_t &s ) {
 	}
 }
 
+/*
+====================
+R_ImageStreaming_Register
+====================
+*/
 void R_ImageStreaming_Register( idImage *image, const char *cacheFile, const imageCacheFile_t &info, int residentLevel ) {
 	if ( image->stream ) {
 		R_ImageStreaming_Forget( image );
@@ -240,6 +275,11 @@ void R_ImageStreaming_Register( idImage *image, const char *cacheFile, const ima
 	Mem_TagAdd( MEMTAG_GPU_TEXTURES, s->residentBytes );
 }
 
+/*
+====================
+R_ImageStreaming_Forget
+====================
+*/
 void R_ImageStreaming_Forget( idImage *image ) {
 	imageStream_t *s = image->stream;
 	if ( !s ) {
@@ -261,6 +301,11 @@ void R_ImageStreaming_Forget( idImage *image ) {
 ================================================================================================
 */
 
+/*
+====================
+ApplyFeedback
+====================
+*/
 static void ApplyFeedback( void ) {
 	int count = 0;
 	uint64_t sequence = 0;
@@ -300,17 +345,35 @@ static void ApplyFeedback( void ) {
 ================================================================================================
 */
 
-// frames since an image was drawn; one that was only loaded so far counts as unused for ever
+/*
+====================
+UnusedFrames
+
+	Frames since an image was drawn; one that was only loaded so far counts as unused for ever
+====================
+*/
 static int UnusedFrames( const imageStream_t &s ) {
 	return s.image->frameUsed <= 0 ? 1 << 20 : Min( backEnd.frameCount - s.image->frameUsed, 1 << 20 );
 }
 
-// true while the screen asks for an image
+/*
+====================
+OnScreen
+
+	True while the screen asks for an image
+====================
+*/
 static bool OnScreen( const imageStream_t &s ) {
 	return s.lastFeedbackFrame >= 0 && tr.frameCount - s.lastFeedbackFrame <= image_streamHoldFrames.GetInteger();
 }
 
-// the level an image should have resident, ignoring the budget
+/*
+====================
+TargetLevel
+
+	The level an image should have resident, ignoring the budget
+====================
+*/
 static int TargetLevel( const imageStream_t &s ) {
 	if ( s.failed ) {
 		return s.residentLevel;
@@ -335,13 +398,25 @@ static int TargetLevel( const imageStream_t &s ) {
 	return s.wantLevel;
 }
 
-// I/O thread
+/*
+====================
+ReadLevels
+
+	I/O thread
+====================
+*/
 static bool ReadLevels( idFile *f, void *dest, void *data ) {
 	const imageStream_t *s = (const imageStream_t *)data;
 	return R_ImageCacheFile_ReadLevels( f, s->file, s->requestLevel, (byte *)dest );
 }
 
-// starts the read of the levels from level down; false if the read can't start now
+/*
+====================
+StartRead
+
+	Starts the read of the levels from level down; false if the read can't start now
+====================
+*/
 static bool StartRead( imageStream_t &s, int level, int priority ) {
 	const int bytes = R_ImageCacheFile_BufferBytes( s.file, level );
 	byte *buffer = (byte *)Mem_AllocTagged( bytes, MEMTAG_STREAMING, 16 );
@@ -368,7 +443,13 @@ static bool StartRead( imageStream_t &s, int level, int priority ) {
 	return true;
 }
 
-// uploads finished reads, at most uploadBudget bytes
+/*
+====================
+FinishReads
+
+	Uploads finished reads, at most uploadBudget bytes
+====================
+*/
 static void FinishReads( long long &uploadBudget ) {
 	for ( int i = 0; i < streaming.images.Num(); i++ ) {
 		imageStream_t &s = *streaming.images[i];
@@ -414,9 +495,9 @@ static void FinishReads( long long &uploadBudget ) {
 ====================
 UpdateBudget
 
-Two times a second: the driver call is not free. Windows lowers what a game may use when other programs want
-memory, so the limit follows it at once on the way down; on the way up only in steps, or a texture would be
-dropped and read again over and over.
+	Two times a second: the driver call is not free. Windows lowers what a game may use when other programs want
+	memory, so the limit follows it at once on the way down; on the way up only in steps, or a texture would be
+	dropped and read again over and over.
 ====================
 */
 static void UpdateBudget( void ) {
@@ -444,10 +525,20 @@ static void UpdateBudget( void ) {
 	}
 }
 
+/*
+====================
+SortByOrder
+====================
+*/
 static int SortByOrder( imageStream_t * const *a, imageStream_t * const *b ) {
 	return ( *b )->order - ( *a )->order;
 }
 
+/*
+====================
+R_ImageStreaming_Update
+====================
+*/
 void R_ImageStreaming_Update( void ) {
 	// the material passes write MIP feedback only while there is something to stream
 	const bool enabled = image_streamMode.GetInteger() != 0;
@@ -578,6 +669,11 @@ void R_ImageStreaming_Update( void ) {
 ================================================================================================
 */
 
+/*
+====================
+ImageStreamingInfo_f
+====================
+*/
 static void ImageStreamingInfo_f( const idCmdArgs &args ) {
 	int levelsShort = 0, full = 0, reading = 0, failed = 0, noFeedback = 0;
 	long long fullBytes = 0;
@@ -612,6 +708,11 @@ static void ImageStreamingInfo_f( const idCmdArgs &args ) {
 	}
 }
 
+/*
+====================
+R_ImageStreaming_Init
+====================
+*/
 void R_ImageStreaming_Init( void ) {
 	if ( streaming.initialized ) {
 		return;
@@ -630,6 +731,11 @@ void R_ImageStreaming_Init( void ) {
 	streaming.initialized = true;
 }
 
+/*
+====================
+R_ImageStreaming_Shutdown
+====================
+*/
 void R_ImageStreaming_Shutdown( void ) {
 	if ( !streaming.initialized ) {
 		return;

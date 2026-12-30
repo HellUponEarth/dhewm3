@@ -26,13 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	State and functions shared by the Windows files.
+
+===============================================================================
+*/
+
 #ifndef __WIN_LOCAL_H__
 #define __WIN_LOCAL_H__
-
-#if defined(_MFC_VER) && !defined(_D3SDK) && !defined(GAME_DLL)
-#define _ATL_CSTRING_EXPLICIT_CONSTRUCTORS	// prevent auto literal to string conversion
-#include "tools/comafx/StdAfx.h"
-#endif
 
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
@@ -60,19 +63,6 @@ struct Win32Vars_t {
 	HINSTANCE		hInstance;
 
 	OSVERSIONINFOEX	osversion;
-
-#ifdef ID_ALLOW_TOOLS
-	HDC				hDC; // handle to device
-	HGLRC			hGLRC; // handle to GL rendering context
-	PIXELFORMATDESCRIPTOR pfd; // for ChoosePixelFormat
-	const int* piAttribIList; // for wglChoosePixelFormatARB, if available, set in GLimp_Init()
-
-	// the following are set in GLimp_Init()
-	BOOL(WINAPI *wglChoosePixelFormatARB) (HDC hdc, const int* piAttribIList,
-		 const FLOAT* pfAttribFList, UINT nMaxFormats, int* piFormats, UINT* nNumFormats);
-	BOOL(WINAPI *wglGetPixelFormatAttribivARB) (HDC hdc, int iPixelFormat,
-		 int iLayerPlane, UINT nAttributes, const int* piAttributes, int* piValues);
-#endif
 
 	static idCVar	win_outputDebugString;
 	static idCVar	win_outputEditString;

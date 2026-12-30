@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The vector functions for 3DNow!, on 32 bit AMD processors of the time.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/math/Simd_3DNow.h"

@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_RigidBody: one solid object that falls, bounces, slides and comes to rest.
+
+	A frame:				Evaluate: Integrate, then CheckForCollisions, CollisionImpulse, ContactFriction
+	Coming to rest:			TestIfAtRest
+	With g_physicsJolt 1:	Jolt Physics moves it instead, see JoltWorld.h and JoltEnsureBody
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 
@@ -919,10 +931,6 @@ bool idPhysics_RigidBody::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	timer_total.Start();
 #endif
 
-	// move the rigid body velocity into the frame of a pusher
-//	current.i.linearMomentum -= current.pushVelocity.SubVec3( 0 ) * mass;
-//	current.i.angularMomentum -= current.pushVelocity.SubVec3( 1 ) * inertiaTensor;
-
 	clipModel->Unlink();
 
 	next = current;
@@ -992,9 +1000,6 @@ bool idPhysics_RigidBody::Evaluate( int timeStepMSec, int endTimeMSec ) {
 		}
 	}
 
-	// move the rigid body velocity back into the world frame
-//	current.i.linearMomentum += current.pushVelocity.SubVec3( 0 ) * mass;
-//	current.i.angularMomentum += current.pushVelocity.SubVec3( 1 ) * inertiaTensor;
 	current.pushVelocity.Zero();
 
 	current.lastTimeStep = timeStep;
@@ -1669,7 +1674,13 @@ bool idPhysics_RigidBody::JoltEnsureBody( void ) {
 	return true;
 }
 
-// what it collides with and what pulls it, both may change at any time
+/*
+====================
+idPhysics_RigidBody::JoltPushRules
+
+	what it collides with and what pulls it, both may change at any time
+====================
+*/
 void idPhysics_RigidBody::JoltPushRules( void ) {
 	idPhysicsService *ps = gameJolt.Service();
 	const idEntity *master = self->GetTeamMaster();
@@ -1680,6 +1691,11 @@ void idPhysics_RigidBody::JoltPushRules( void ) {
 	}
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltDestroyBody
+====================
+*/
 void idPhysics_RigidBody::JoltDestroyBody( void ) {
 	if ( joltBody == 0 ) {
 		return;
@@ -1692,17 +1708,32 @@ void idPhysics_RigidBody::JoltDestroyBody( void ) {
 	joltContacts.Clear();
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltForgetBody
+====================
+*/
 void idPhysics_RigidBody::JoltForgetBody( void ) {
 	joltBody = 0;
 	joltContacts.Clear();
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltPushTransform
+====================
+*/
 void idPhysics_RigidBody::JoltPushTransform( void ) {
 	if ( joltBody ) {
 		gameJolt.Service()->SetBodyTransform( joltBody, current.i.position.ToFloatPtr(), current.i.orientation.ToFloatPtr(), current.atRest < 0 );
 	}
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltPushVelocity
+====================
+*/
 void idPhysics_RigidBody::JoltPushVelocity( void ) {
 	if ( joltBody ) {
 		idVec3 linear = current.i.linearMomentum * inverseMass;
@@ -1711,6 +1742,11 @@ void idPhysics_RigidBody::JoltPushVelocity( void ) {
 	}
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltAddContact
+====================
+*/
 void idPhysics_RigidBody::JoltAddContact( const physContact_t &contact ) {
 	// a body that keeps bouncing doesn't need more than a few impacts reported per frame
 	if ( joltContacts.Num() < 8 ) {
@@ -1718,6 +1754,11 @@ void idPhysics_RigidBody::JoltAddContact( const physContact_t &contact ) {
 	}
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltAfterStep
+====================
+*/
 void idPhysics_RigidBody::JoltAfterStep( void ) {
 	if ( joltBody == 0 || current.atRest < 0 ) {
 		return;
@@ -1780,7 +1821,8 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 	// impacts
 	bool cameToRest = false;
 	for ( int i = 0; i < joltContacts.Num() && !cameToRest; i++ ) {
-		const physContact_t &c = joltContacts[i];
+		// a copy, because a projectile that explodes in Collide destroys its body and frees this list
+		const physContact_t c = joltContacts[i];
 		idEntity *other = idJoltWorld::EntityFromUserData( c.otherUserData );
 		trace_t collision;
 		memset( &collision, 0, sizeof( collision ) );

@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Streaming I/O: Whole file is new.
 //
 // One I/O thread serves every streaming system. A single thread is enough: the reads are large and
 // sequential (a texture's mip levels are contiguous in its cache file), so one queue keeps the disk
@@ -19,38 +18,20 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // fixed table (no allocation per read); the thread takes the highest priority queued request.
 // Without threads (dedicated server, old SDL) StreamIO_Status() reads a queued request on the spot.
 
-#include "sys/sys_sdl.h"
+#include "sys/sdl_threads.h"
 
 #include "sys/platform.h"
 #include "sys/sys_public.h"
-#include "framework/CrashReport.h"	// Code Modification - Crash Reports
+#include "framework/CrashReport.h"
 #include "framework/Common.h"
 #include "framework/FileSystem.h"
 #include "framework/File.h"
 #include "framework/StreamingIO.h"
 
-#if !defined( ID_DEDICATED ) && ( SDL_VERSION_ATLEAST( 3, 0, 0 ) || SDL_VERSION_ATLEAST( 2, 0, 9 ) )
+#if !defined( ID_DEDICATED ) && ID_SDL_THREADS
 	#define SIO_HAVE_THREADS 1
 #else
 	#define SIO_HAVE_THREADS 0
-#endif
-
-#if SIO_HAVE_THREADS
-#if SDL_VERSION_ATLEAST( 3, 0, 0 )
-typedef SDL_Mutex		sioMutex_t;
-typedef SDL_Condition	sioCond_t;
-#define SioCondCreate		SDL_CreateCondition
-#define SioCondDestroy		SDL_DestroyCondition
-#define SioCondWait			SDL_WaitCondition
-#define SioCondBroadcast	SDL_BroadcastCondition
-#else
-typedef SDL_mutex		sioMutex_t;
-typedef SDL_cond		sioCond_t;
-#define SioCondCreate		SDL_CreateCond
-#define SioCondDestroy		SDL_DestroyCond
-#define SioCondWait			SDL_CondWait
-#define SioCondBroadcast	SDL_CondBroadcast
-#endif
 #endif
 
 typedef struct {
@@ -70,9 +51,9 @@ static struct {
 	bool				initialized;
 #if SIO_HAVE_THREADS
 	SDL_Thread *		thread;
-	sioMutex_t *		lock;
-	sioCond_t *			wake;			// the I/O thread waits for queued requests or quit
-	sioCond_t *			done;			// the main thread waits for a read in progress
+	sdlMutex_t *		lock;
+	sdlCond_t *			wake;			// the I/O thread waits for queued requests or quit
+	sdlCond_t *			done;			// the main thread waits for a read in progress
 	bool				quit;
 #endif
 	streamIORequest_t	requests[STREAMIO_MAX_REQUESTS];
@@ -85,6 +66,11 @@ static struct {
 	double				readMsec;
 } sio;
 
+/*
+====================
+StreamIO_Lock
+====================
+*/
 static void StreamIO_Lock( void ) {
 #if SIO_HAVE_THREADS
 	if ( sio.lock ) {
@@ -93,6 +79,11 @@ static void StreamIO_Lock( void ) {
 #endif
 }
 
+/*
+====================
+StreamIO_Unlock
+====================
+*/
 static void StreamIO_Unlock( void ) {
 #if SIO_HAVE_THREADS
 	if ( sio.lock ) {
@@ -101,10 +92,20 @@ static void StreamIO_Unlock( void ) {
 #endif
 }
 
+/*
+====================
+StreamIO_Handle
+====================
+*/
 static int StreamIO_Handle( int slot ) {
 	return ( ( sio.requests[slot].generation & 0xfffff ) << 10 ) | ( slot + 1 );
 }
 
+/*
+====================
+StreamIO_Find
+====================
+*/
 static streamIORequest_t *StreamIO_Find( int handle ) {
 	const int slot = ( handle & 1023 ) - 1;
 	if ( handle <= 0 || slot < 0 || slot >= STREAMIO_MAX_REQUESTS ) {
@@ -117,8 +118,14 @@ static streamIORequest_t *StreamIO_Find( int handle ) {
 	return &r;
 }
 
-// any thread, without the lock: only the thread that set STREAMIO_READING touches the request
-static bool StreamIO_DoRead( streamIORequest_t &r, double &msec ) {
+/*
+====================
+StreamIO_DoRead
+
+	Any thread, without the lock: only the thread that set STREAMIO_READING touches the request
+====================
+*/
+static bool StreamIO_DoRead( const streamIORequest_t &r, double &msec ) {
 	const double start = Sys_MillisecondsPrecise();
 	bool ok = r.file && r.offset >= 0 && r.length >= 0;
 	if ( ok && r.reader ) {
@@ -135,6 +142,11 @@ static bool StreamIO_DoRead( streamIORequest_t &r, double &msec ) {
 	return ok;
 }
 
+/*
+====================
+StreamIO_TakeQueued
+====================
+*/
 static int StreamIO_TakeQueued( void ) {
 	int best = -1;
 	for ( int i = 0; i < STREAMIO_MAX_REQUESTS; i++ ) {
@@ -150,6 +162,11 @@ static int StreamIO_TakeQueued( void ) {
 	return best;
 }
 
+/*
+====================
+StreamIO_Finish
+====================
+*/
 static void StreamIO_Finish( streamIORequest_t &r, bool ok, double msec ) {
 	r.status = ok ? STREAMIO_DONE : STREAMIO_FAILED;
 	sio.pending--;
@@ -161,13 +178,18 @@ static void StreamIO_Finish( streamIORequest_t &r, bool ok, double msec ) {
 }
 
 #if SIO_HAVE_THREADS
+/*
+====================
+StreamIO_Thread
+====================
+*/
 static int SDLCALL StreamIO_Thread( void * ) {
-	CrashReport_InitThread( "file streaming" );	// Code Modification - Crash Reports
+	CrashReport_InitThread( "file streaming" );
 	SDL_LockMutex( sio.lock );
 	while ( 1 ) {
 		int slot = -1;
 		while ( !sio.quit && ( slot = StreamIO_TakeQueued() ) < 0 ) {
-			SioCondWait( sio.wake, sio.lock );
+			SDL_COND_WAIT( sio.wake, sio.lock );
 		}
 		if ( sio.quit ) {
 			break;
@@ -181,13 +203,18 @@ static int SDLCALL StreamIO_Thread( void * ) {
 
 		SDL_LockMutex( sio.lock );
 		StreamIO_Finish( r, ok, msec );
-		SioCondBroadcast( sio.done );
+		SDL_COND_BROADCAST( sio.done );
 	}
 	SDL_UnlockMutex( sio.lock );
 	return 0;
 }
 #endif
 
+/*
+====================
+StreamIO_Init
+====================
+*/
 void StreamIO_Init( void ) {
 	if ( sio.initialized ) {
 		return;
@@ -195,8 +222,8 @@ void StreamIO_Init( void ) {
 	memset( &sio, 0, sizeof( sio ) );
 #if SIO_HAVE_THREADS
 	sio.lock = SDL_CreateMutex();
-	sio.wake = SioCondCreate();
-	sio.done = SioCondCreate();
+	sio.wake = SDL_COND_CREATE();
+	sio.done = SDL_COND_CREATE();
 	if ( sio.lock && sio.wake && sio.done ) {
 		// reads need little stack; SDL's default (or the platform's) is plenty
 		sio.thread = SDL_CreateThread( StreamIO_Thread, "streamIO", NULL );
@@ -204,10 +231,10 @@ void StreamIO_Init( void ) {
 	if ( !sio.thread ) {
 		common->Warning( "StreamIO: couldn't start the I/O thread, streaming reads run on the main thread" );
 		if ( sio.wake ) {
-			SioCondDestroy( sio.wake );
+			SDL_COND_DESTROY( sio.wake );
 		}
 		if ( sio.done ) {
-			SioCondDestroy( sio.done );
+			SDL_COND_DESTROY( sio.done );
 		}
 		if ( sio.lock ) {
 			SDL_DestroyMutex( sio.lock );
@@ -219,6 +246,11 @@ void StreamIO_Init( void ) {
 	sio.initialized = true;
 }
 
+/*
+====================
+StreamIO_Shutdown
+====================
+*/
 void StreamIO_Shutdown( void ) {
 	if ( !sio.initialized ) {
 		return;
@@ -227,7 +259,7 @@ void StreamIO_Shutdown( void ) {
 	if ( sio.thread ) {
 		SDL_LockMutex( sio.lock );
 		sio.quit = true;
-		SioCondBroadcast( sio.wake );
+		SDL_COND_BROADCAST( sio.wake );
 		SDL_UnlockMutex( sio.lock );
 		SDL_WaitThread( sio.thread, NULL );	// finishes the read in progress first
 		sio.thread = NULL;
@@ -242,8 +274,8 @@ void StreamIO_Shutdown( void ) {
 	}
 #if SIO_HAVE_THREADS
 	if ( sio.lock ) {
-		SioCondDestroy( sio.wake );
-		SioCondDestroy( sio.done );
+		SDL_COND_DESTROY( sio.wake );
+		SDL_COND_DESTROY( sio.done );
 		SDL_DestroyMutex( sio.lock );
 		sio.lock = NULL;
 	}
@@ -251,6 +283,11 @@ void StreamIO_Shutdown( void ) {
 	sio.initialized = false;
 }
 
+/*
+====================
+StreamIO_Queue
+====================
+*/
 static int StreamIO_Queue( idFile *file, int offset, int length, void *dest, int priority, streamIOReader_t reader, void *readerData ) {
 	if ( !sio.initialized || !file || offset < 0 || length < 0 || ( length > 0 && !dest ) ) {
 		return 0;
@@ -280,7 +317,7 @@ static int StreamIO_Queue( idFile *file, int offset, int length, void *dest, int
 		handle = StreamIO_Handle( slot );
 #if SIO_HAVE_THREADS
 		if ( sio.thread ) {
-			SioCondBroadcast( sio.wake );
+			SDL_COND_BROADCAST( sio.wake );
 		}
 #endif
 	}
@@ -288,14 +325,29 @@ static int StreamIO_Queue( idFile *file, int offset, int length, void *dest, int
 	return handle;
 }
 
+/*
+====================
+StreamIO_Read
+====================
+*/
 int StreamIO_Read( idFile *file, int offset, int length, void *dest, int priority ) {
 	return StreamIO_Queue( file, offset, length, dest, priority, NULL, NULL );
 }
 
+/*
+====================
+StreamIO_ReadWith
+====================
+*/
 int StreamIO_ReadWith( idFile *file, int length, void *dest, int priority, streamIOReader_t reader, void *data ) {
 	return StreamIO_Queue( file, 0, length, dest, priority, reader, data );
 }
 
+/*
+====================
+StreamIO_Status
+====================
+*/
 streamIOStatus_t StreamIO_Status( int handle ) {
 	StreamIO_Lock();
 	streamIORequest_t *r = StreamIO_Find( handle );
@@ -316,6 +368,11 @@ streamIOStatus_t StreamIO_Status( int handle ) {
 	return status;
 }
 
+/*
+====================
+StreamIO_Release
+====================
+*/
 void StreamIO_Release( int handle ) {
 	StreamIO_Lock();
 	streamIORequest_t *r = StreamIO_Find( handle );
@@ -326,7 +383,7 @@ void StreamIO_Release( int handle ) {
 #if SIO_HAVE_THREADS
 	// the destination memory may be freed right after this returns, so a read in progress must end first
 	while ( r->status == STREAMIO_READING && sio.done ) {
-		SioCondWait( sio.done, sio.lock );
+		SDL_COND_WAIT( sio.done, sio.lock );
 	}
 #endif
 	if ( r->status == STREAMIO_QUEUED ) {
@@ -342,10 +399,11 @@ void StreamIO_Release( int handle ) {
 	}
 }
 
-int StreamIO_Pending( void ) {
-	return sio.pending;
-}
-
+/*
+====================
+StreamIO_GetStats
+====================
+*/
 void StreamIO_GetStats( int &reads, double &megabytes, double &readMsec ) {
 	StreamIO_Lock();
 	reads = sio.reads;

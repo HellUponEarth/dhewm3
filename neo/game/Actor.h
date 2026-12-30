@@ -160,7 +160,6 @@ public:
 	void					SetFOV( float fov );
 	bool					CheckFOV( const idVec3 &pos ) const;
 	bool					CanSee( idEntity *ent, bool useFOV ) const;
-	bool					PointVisible( const idVec3 &point ) const;
 	virtual void			GetAIAimTargets( const idVec3 &lastSightPos, idVec3 &headPos, idVec3 &chestPos );
 
 							// damage
@@ -276,6 +275,8 @@ protected:
 
 private:
 	void					SyncAnimChannels( int channel, int syncToChannel, int blendFrames );
+	void					BlendWith( idAnimState &state, int channel, const idAnimState &from, int fromChannel );
+	void					BlendIdleChannelsWith( int channel );
 	void					FinishSetup( void );
 	void					SetupHead( void );
 	void					PlayFootStepSound( void );

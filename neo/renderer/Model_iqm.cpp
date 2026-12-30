@@ -73,8 +73,22 @@ static const int iqmFormatBytes[IQM_FORMATS] = { 1, 1, 2, 2, 4, 4, 2, 4, 8 };
 
 static const int IQM_MAX_WEIGHTS = 8;
 
+/*
+===============================================================================
+
+	idIQMFile
+
+	An IQM file in memory, with every offset checked before it is used.
+
+===============================================================================
+*/
+
 class idIQMFile {
 public:
+	idStr					name;
+	ID_TIME_T				timestamp;
+	iqmHeader_t				header;
+
 							idIQMFile() { data = NULL; }
 							~idIQMFile() { Mem_Free( data ); }
 
@@ -93,17 +107,18 @@ public:
 	// the triangles of a mesh, counted from its first vertex, in the winding of the engine and in a good order for the card
 	void					Triangles( const iqmMesh_t &mesh, bool keepOrder, idList<int> &indexes ) const;
 
-	idStr					name;
-	ID_TIME_T				timestamp;
-	iqmHeader_t				header;
-
 private:
-	bool					Check( int size );
-
 	byte *					data;
 	const iqmArray_t *		arrays[IQM_ATTRIBUTES];
+
+	bool					Check( int size );
 };
 
+/*
+====================
+IQM_Open
+====================
+*/
 static bool IQM_Open( const char *modelName, idStr &iqmName, idFile *&file ) {
 	iqmName = modelName;
 	iqmName.SetFileExtension( "iqm" );
@@ -117,6 +132,11 @@ static bool IQM_Open( const char *modelName, idStr &iqmName, idFile *&file ) {
 	return file != NULL;
 }
 
+/*
+====================
+R_ModelFileTime
+====================
+*/
 ID_TIME_T R_ModelFileTime( const char *modelName ) {
 	ID_TIME_T time;
 	fileSystem->ReadFile( modelName, NULL, &time );
@@ -129,6 +149,11 @@ ID_TIME_T R_ModelFileTime( const char *modelName ) {
 	return time;
 }
 
+/*
+====================
+idIQMFile::Open
+====================
+*/
 bool idIQMFile::Open( const char *modelName ) {
 	idFile *f;
 	if ( !IQM_Open( modelName, name, f ) ) {
@@ -148,12 +173,23 @@ bool idIQMFile::Open( const char *modelName ) {
 	return ok;
 }
 
+/*
+====================
+InFile
+====================
+*/
 static bool InFile( unsigned int at, unsigned int count, unsigned int bytes, unsigned int size ) {
 	return at % 4 == 0 && at <= size && (unsigned long long)count * bytes <= size - at;
 }
 
-// A single vertex at infinity makes the engine build shadows and lookup tables without end. Tested as whole numbers, because
-// we compile with -ffinite-math-only, where a comparison doesn't find a NaN.
+/*
+====================
+Sane
+
+	A single vertex at infinity makes the engine build shadows and lookup tables without end. Tested as whole numbers, because
+	we compile with -ffinite-math-only, where a comparison doesn't find a NaN.
+====================
+*/
 static bool Sane( const float *numbers, int count ) {
 	for ( int i = 0; i < count; i++ ) {
 		unsigned int bits;
@@ -165,7 +201,13 @@ static bool Sane( const float *numbers, int count ) {
 	return true;
 }
 
-// Everything the functions below read without looking again. The numbers are little endian like every platform we run on.
+/*
+====================
+idIQMFile::Check
+
+	Everything the functions below read without looking again. The numbers are little endian like every platform we run on.
+====================
+*/
 bool idIQMFile::Check( int fileSize ) {
 	const unsigned int size = fileSize;
 	memcpy( &header, data, sizeof( header ) );
@@ -224,6 +266,11 @@ bool idIQMFile::Check( int fileSize ) {
 	return Size( IQM_POSITION ) >= 3;
 }
 
+/*
+====================
+HalfToFloat
+====================
+*/
 static float HalfToFloat( unsigned short h ) {
 	const int exponent = ( h >> 10 ) & 31;
 	const float m = (float)( h & 1023 ) / 1024.0f;
@@ -237,6 +284,11 @@ template< class type > static float Whole( const byte *in, int i, float scale ) 
 	return Max( (float)v / scale, -1.0f );
 }
 
+/*
+====================
+idIQMFile::Get
+====================
+*/
 void idIQMFile::Get( iqmAttribute_t which, int vertex, float *out, int count ) const {
 	const iqmArray_t *a = arrays[which];
 	if ( !a ) {
@@ -260,6 +312,11 @@ void idIQMFile::Get( iqmAttribute_t which, int vertex, float *out, int count ) c
 	}
 }
 
+/*
+====================
+idIQMFile::Material
+====================
+*/
 const idMaterial *idIQMFile::Material( const iqmMesh_t &mesh ) const {
 	idStr material = Text( mesh.material );
 	if ( !material.Length() ) {
@@ -269,6 +326,11 @@ const idMaterial *idIQMFile::Material( const iqmMesh_t &mesh ) const {
 	return declManager->FindMaterial( material );
 }
 
+/*
+====================
+idIQMFile::Triangles
+====================
+*/
 void idIQMFile::Triangles( const iqmMesh_t &mesh, bool keepOrder, idList<int> &indexes ) const {
 	const unsigned int *tri = (const unsigned int *)( data + header.trianglesAt ) + mesh.firstTriangle * 3;
 	indexes.SetNum( mesh.triangles * 3 );
@@ -315,6 +377,11 @@ void idIQMFile::Triangles( const iqmMesh_t &mesh, bool keepOrder, idList<int> &i
 ================================================================================================
 */
 
+/*
+====================
+idRenderModelStatic::LoadIQM
+====================
+*/
 bool idRenderModelStatic::LoadIQM( const char *fileName ) {
 	idIQMFile file;
 	if ( !file.Open( fileName ) ) {
@@ -387,8 +454,14 @@ bool idRenderModelStatic::LoadIQM( const char *fileName ) {
 ================================================================================================
 */
 
-// The skeleton of the .md5mesh that the model replaces: the game's animations and definitions fit no other.
-// Returns false when there is no such file. bind gets a matrix per joint in the space of the model, to be freed with Mem_Free16().
+/*
+====================
+idRenderModelMD5::LoadReplacedSkeleton
+
+	The skeleton of the .md5mesh that the model replaces: the game's animations and definitions fit no other.
+	Returns false when there is no such file. bind gets a matrix per joint in the space of the model, to be freed with Mem_Free16().
+====================
+*/
 bool idRenderModelMD5::LoadReplacedSkeleton( idJointMat *&bind ) {
 	idLexer parser( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS );
 	if ( fileSystem->ReadFile( name, NULL, NULL ) <= 0 || !parser.LoadFile( name ) ) {
@@ -398,6 +471,11 @@ bool idRenderModelMD5::LoadReplacedSkeleton( idJointMat *&bind ) {
 	return true;
 }
 
+/*
+====================
+idRenderModelMD5::LoadIQMSkeleton
+====================
+*/
 void idRenderModelMD5::LoadIQMSkeleton( const idIQMFile &file, idJointMat *&bind ) {
 	const int num = file.header.joints;
 	joints.SetGranularity( 1 );
@@ -432,9 +510,9 @@ void idRenderModelMD5::LoadIQMSkeleton( const idIQMFile &file, idJointMat *&bind
 ====================
 idRenderModelMD5::LoadIQM
 
-The file has the vertexes in the bind pose and the engine wants an offset from each joint, like in .md5mesh files. The offsets are
-made with the bind pose of the skeleton the engine will use, not with the one in the file. So it doesn't matter how the
-modelling program turned the bones, as long as the body stands in the original pose.
+	The file has the vertexes in the bind pose and the engine wants an offset from each joint, like in .md5mesh files. The offsets are
+	made with the bind pose of the skeleton the engine will use, not with the one in the file. So it doesn't matter how the
+	modelling program turned the bones, as long as the body stands in the original pose.
 ====================
 */
 bool idRenderModelMD5::LoadIQM( void ) {

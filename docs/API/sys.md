@@ -1,0 +1,815 @@
+# sys
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/sys/LogFile.cpp (ours)
+
+- function `bool LogFile_Stop( int maxMsec )`
+- function `static void LogFile_Thread( logFile_t *log )`
+- function `void LogFile_Start( FILE *file )`
+- function `void LogFile_Write( const char *text )`
+
+## neo/sys/OldLogs.cpp (ours)
+
+- function `static bool IsOldLog( const std::string &name )` only files named by OldLogs_Keep are ever deleted, whatever else the player puts into the folder
+- function `static void DeleteOldest( const fs::path &logs )`
+- function `void OldLogs_Keep( const char *folder, const char *logName )` Call it before a new log is started: puts a copy of the finished one into the folder "logs" beside it, named after the time it was last written to, such as 2026-12-29_19-39-05.txt. The game itself only keeps the last two sessions, which is too few to look back on a whole playthrough. Never fails the start of the game: what can't be copied is left out.
+- constant `static const size_t OLDLOGS_KEPT` a playthrough in short sittings, at some hundred KB each
+
+## neo/sys/cpu.cpp
+
+- function `int Sys_GetProcessorId( void )` returns a selection of the CPUID_* flags
+- function `static bool HasDAZ( void )`
+- function `static bool HasSSE3( void )`
+- function `static void CPUid( int index, int *a, int *b, int *c, int *d )`
+- function `static void EnableMXCSRFlag( int flag, bool enable, const char *name )`
+- function `void Sys_FPU_SetDAZ( bool enable )` sets Denormals-Are-Zero mode
+- function `void Sys_FPU_SetFTZ( bool enable )` sets Flush-To-Zero mode
+- function `void Sys_FPU_SetPrecision( void )` sets the FPU precision
+- macro `#define MXCSR_DAZ`
+- macro `#define MXCSR_FTZ`
+- macro `#define REG_S`
+- macro `#define REG_b`
+- macro `#define STREFLOP_FLDCW(cw)`
+- macro `#define STREFLOP_FSTCW(cw)`
+- macro `#define STREFLOP_LDMXCSR(cw)`
+- macro `#define STREFLOP_STMXCSR(cw)`
+- macro `#define c_SSE3`
+- macro `#define d_FXSAVE`
+- macro `#define d_SSE2`
+
+## neo/sys/crash_public.h (ours)
+
+- enum `enum crashKind_t`
+- enum `enum crashNote_t` what a thread works on right now
+- typedef `typedef enum crashKind_t crashKind_t`
+- typedef `typedef enum crashNote_t crashNote_t` what a thread works on right now
+- typedef `typedef struct crashHitch_t crashHitch_t`
+- typedef `typedef struct crashShared_s crashShared_t`
+- typedef `typedef struct crashShot_t crashShot_t`
+- typedef `typedef struct crashThread_t crashThread_t`
+- constant `CRASH_KIND_EXCEPTION = 1` access violation, uncaught C++ exception, abort(), ...
+- constant `CRASH_KIND_FATAL = 2` common->FatalError(), includes a lost GPU device
+- constant `CRASH_KIND_FREEZE = 3` no frame for a long time
+- constant `CRASH_KIND_MANUAL = 5` the crashReport console command
+- constant `CRASH_KIND_NONE = 0`
+- constant `CRASH_KIND_VANISHED = 4` the process ended without a word
+- constant `CRASH_NOTE_GUI = 0`
+- constant `CRASH_NOTE_MATERIAL = 2`
+- constant `CRASH_NOTE_MODEL = 1`
+- constant `CRASH_NUM_NOTES = 3`
+- constant `const int CRASH_LOG_SIZE` power of two
+- constant `const int CRASH_NUM_FRAMES` power of two
+- constant `const int CRASH_NUM_HITCHES`
+- constant `const int CRASH_NUM_OTHERS`
+- constant `const int CRASH_NUM_RECENT` files and commands, each
+- constant `const int CRASH_NUM_SHOTS`
+- constant `const int CRASH_NUM_THREADS`
+- constant `const int CRASH_SHOT_HEIGHT`
+- constant `const int CRASH_SHOT_WIDTH`
+- struct `struct crashHitch_t`
+- member `char[64] crashHitch_t::phase`
+- member `int crashHitch_t::msec`
+- member `unsigned int crashHitch_t::time`
+- struct `struct crashShared_s`
+- member `char[1024] crashShared_s::configPath`
+- member `char[1024] crashShared_s::reportDir` UTF-8, answer of the watcher
+- member `char[128] crashShared_s::map`
+- member `char[12][128] crashShared_s::commands`
+- member `char[12][128] crashShared_s::files`
+- member `char[2048] crashShared_s::gpuNotes` what a lost device reported
+- member `char[2048] crashShared_s::message`
+- member `char[2048] crashShared_s::notes` active mod, important switches
+- member `char[256] crashShared_s::gpuName` the graphics card as the renderer sees it
+- member `char[256] crashShared_s::otherGpuUse` written by the watcher every 2 seconds, so the log can say why the game waits for the graphics card longer than its own drawing takes. The last byte is never written, so a half written text still ends
+- member `char[256] crashShared_s::version` what the game was doing
+- member `char[262144] crashShared_s::log`
+- member `char[64] crashShared_s::gpuDriver`
+- member `char[64] crashShared_s::phase`
+- member `crashHitch_t[24] crashShared_s::hitches`
+- member `crashShot_t[3] crashShared_s::shots`
+- member `crashThread_t[48] crashShared_s::threads`
+- member `float crashShared_s::gpuFrameMs`
+- member `float crashShared_s::renderScale`
+- member `float[3] crashShared_s::viewForward`
+- member `float[3] crashShared_s::viewOrigin`
+- member `int crashShared_s::fullscreen`
+- member `int crashShared_s::gpuMemoryBudgetMB` what Windows lets the game use right now
+- member `int crashShared_s::gpuMemoryUsedMB` by the game
+- member `int crashShared_s::inGame`
+- member `int crashShared_s::vidHeight`
+- member `int crashShared_s::vidWidth`
+- member `unsigned int crashShared_s::startTime` all times are Sys_CrashTime(), which both processes read alike
+- member `unsigned int crashShared_s::threadId`
+- member `unsigned int[4] crashShared_s::otherThreads`
+- member `unsigned long long crashShared_s::exceptionPointers` EXCEPTION_POINTERS in the game's memory
+- member `unsigned long long[4] crashShared_s::otherPointers`
+- member `unsigned short[256] crashShared_s::frameMs10` tenths of a millisecond
+- member `volatile int crashShared_s::cleanExit` Sys_Quit() was reached
+- member `volatile int crashShared_s::commandCount`
+- member `volatile int crashShared_s::dialog`
+- member `volatile int crashShared_s::enabled` settings, from the com_crashReport* cvars
+- member `volatile int crashShared_s::fileCount`
+- member `volatile int crashShared_s::frameCount`
+- member `volatile int crashShared_s::freezeSeconds`
+- member `volatile int crashShared_s::hitchCount`
+- member `volatile int crashShared_s::keep`
+- member `volatile int crashShared_s::kind` the report that is asked for; written by the game before it signals the watcher
+- member `volatile int crashShared_s::loading` a level load, frames take long
+- member `volatile int crashShared_s::logPos` bytes ever written, the ring holds the last ones
+- member `volatile int crashShared_s::otherCount` threads that crashed while the first one had its report written; two threads that meet in the same data often crash together
+- member `volatile int crashShared_s::shotCount`
+- member `volatile unsigned int crashShared_s::heartbeat` 0 = not watched (yet, or an error box is open)
+- struct `struct crashShot_t`
+- member `int crashShot_t::height`
+- member `int crashShot_t::width`
+- member `unsigned char[2073600] crashShot_t::rgba`
+- member `unsigned int crashShot_t::time`
+- member `volatile int crashShot_t::sequence` odd while the game writes the picture
+- struct `struct crashThread_t`
+- member `char[28] crashThread_t::name`
+- member `volatile unsigned int crashThread_t::id`
+- member `volatile unsigned long long[3] crashThread_t::notes` addresses of names in the game's memory: setting one is a single store, so it can be done per surface. The watcher reads the names out of the crashed process
+
+## neo/sys/events.cpp
+
+- enum `enum D3_Gamepad_Type`
+- function `const char *D3_GetGamepadStartButtonName( void )` start button isn't bindable, but I want to use its name in the imgui-based menu
+- function `const char *Sys_GetLocalizedJoyKeyName( int key )` returns display name of the key (between K_FIRST_JOY and K_LAST_JOY) With SDL2 it'll return the name in the SDL_GameController standard layout (which is based on XBox/XInput => on Nintendo gamepads, A/B and X/Y will be flipped), with SDL3 it will return the "real" button name
+- function `const char *Sys_GetLocalizedScancodeName( int key )` returns localized name of the key (between K_FIRST_SCANCODE and K_LAST_SCANCODE), regarding the current keyboard layout - if that name is in ASCII or corresponds to a "High-ASCII" char supported by Doom3. Otherwise return same name as Sys_GetScancodeName() !! Returned string is only valid until next call to this function !!
+- function `const char *Sys_GetLocalizedScancodeNameUTF8( int key )` the same, but using UTF-8 instead of "High-ASCII"
+- function `const char *Sys_GetScancodeName( int key )` for keynums between K_FIRST_SCANCODE and K_LAST_SCANCODE returns e.g. "SC_A" for K_SC_A
+- function `int Sys_GetKeynumForScancodeName( const char *name )` returns keyNum_t (K_SC_* constant) for given scancode name (like "SC_A") only makes sense to call it if name starts with "SC_" (or "sc_") returns -1 if not found
+- function `int Sys_PollJoystickInputEvents( int deviceNum )`
+- function `int Sys_PollKeyboardInputEvents( void )` keyboard input polling
+- function `int Sys_PollMouseInputEvents( void )` mouse input polling
+- function `int Sys_ReturnJoystickInputEvent( const int n, int &action, int &value )`
+- function `int Sys_ReturnKeyboardInputEvent( const int n, int &ch, bool &state )`
+- function `int Sys_ReturnMouseInputEvent( const int n, int &action, int &value )`
+- function `static bool isAscii( const char *str_ )`
+- function `static byte mapkey( SDL_Keycode key )`
+- function `static const char *getLocalizedScancodeName( int key, bool useUtf8 )`
+- function `static int getKeynumForSDLscancode( SDL_Scancode scancode )`
+- function `static sys_jEvents mapjoyaxis( SDL_GameControllerAxis axis )`
+- function `static sys_jEvents mapjoybutton( SDL_GameControllerButton button )`
+- function `static void PushButton( int key, bool value )`
+- function `static void PushConsoleEvent( const char *s )`
+- function `static void RememberGamepad( SDL_GameController *gc )`
+- function `static void Rumble_f( const idCmdArgs &args )`
+- function `static void handleMouseGrab( void )`
+- function `static void initConsoleKeyMapping( void )`
+- function `static void setGamepadType( SDL_GameController *gc )`
+- function `sysEvent_t Sys_GetEvent( void )`
+- function `unsigned char Sys_GetConsoleKey( bool shifted )`
+- function `unsigned char Sys_MapCharForKey( int key )` map a scancode key to a char does nothing on win32, as SE_KEY == SE_CHAR there on other OSes, consider the keyboard mapping
+- function `void Sys_ClearEvents( void )`
+- function `void Sys_EndJoystickInputEvents( void )`
+- function `void Sys_EndKeyboardInputEvents( void )`
+- function `void Sys_EndMouseInputEvents( void )`
+- function `void Sys_GenerateEvents( void )` event generation
+- function `void Sys_GrabMouseCursor( bool grabIt )` Note: Usually grabbing is handled in idCommonLocal::Frame() -> Sys_GenerateEvents() -> handleMouseGrab() This function should only be used to release the mouse before long operations where common->Frame() won't be called for a while
+- function `void Sys_InitInput( void )` input is tied to windows, so it needs to be started up and shut down whenever the main window is recreated
+- function `void Sys_InitScanTable( void )`
+- function `void Sys_SetInteractiveIngameGuiActive( bool active, idUserInterface *ui )`
+- function `void Sys_SetRumble( int device, int low, int hi )` joystick input polling
+- function `void Sys_ShutdownInput( void )`
+- variable `const char *[10] _in_kbdNames` NOTE: g++-4.7 doesn't like when this is static (for idCmdSystem::ArgCompletion_String&lt;kbdNames>)
+- variable `static ConsoleKeyMapping[9] consoleKeyMappings`
+- variable `static bool in_hasFocus` set in Sys_GetEvent() on window focus gained/lost events
+- variable `static bool in_relativeMouseMode` set in handleMouseGrab(), used in Sys_GetEvent() to decide what kind of internal mouse event to generate
+- variable `static bool[309] buttonStates`
+- variable `static enum D3_Gamepad_Type gamepadType`
+- variable `static float[6] joyAxis`
+- variable `static idList<SDL_GameController *> openGamepads`
+- variable `static idList<joystick_poll_t> joystick_polls`
+- variable `static idList<kbd_poll_t> kbd_polls`
+- variable `static idList<mouse_poll_t> mouse_polls`
+- variable `static idList<sysEvent_t> event_overflow`
+- variable `static int consoleKeyMappingIdx`
+- variable `static scancodename_t[52] scancodemappings` scancodenames[keynum - K_FIRST_SCANCODE] belongs to keynum
+- constant `D3_GAMEPAD_NINTENDO = 1` nintendo-like (A/B and X/Y are switched)
+- constant `D3_GAMEPAD_PLAYSTATION = 2` PS-like (geometric symbols instead of A/B/X/Y)
+- constant `D3_GAMEPAD_PLAYSTATION_OLD = 3` PS2/PS3-like: the back button is called "select" instead of "share"
+- constant `D3_GAMEPAD_XINPUT = 0` XBox/XInput standard, the default
+- macro `#define D3_SC_MAPPING(X)`
+- macro `#define IS_SDL_BTN_DOWN(EV)`
+- macro `#define SDLK_APPLICATION`
+- macro `#define SDLK_KP_0`
+- macro `#define SDLK_KP_1`
+- macro `#define SDLK_KP_2`
+- macro `#define SDLK_KP_3`
+- macro `#define SDLK_KP_4`
+- macro `#define SDLK_KP_5`
+- macro `#define SDLK_KP_6`
+- macro `#define SDLK_KP_7`
+- macro `#define SDLK_KP_8`
+- macro `#define SDLK_KP_9`
+- macro `#define SDLK_LGUI`
+- macro `#define SDLK_NUMLOCKCLEAR`
+- macro `#define SDLK_PRINTSCREEN`
+- macro `#define SDLK_RGUI`
+- macro `#define SDLK_SCROLLLOCK`
+- macro `#define SDLK_z`
+- macro `#define SDL_CONTROLLERAXISMOTION`
+- macro `#define SDL_CONTROLLERBUTTONDOWN`
+- macro `#define SDL_CONTROLLERBUTTONUP`
+- macro `#define SDL_CONTROLLER_AXIS_LEFTX`
+- macro `#define SDL_CONTROLLER_AXIS_LEFTY`
+- macro `#define SDL_CONTROLLER_AXIS_MAX`
+- macro `#define SDL_CONTROLLER_AXIS_RIGHTX`
+- macro `#define SDL_CONTROLLER_AXIS_RIGHTY`
+- macro `#define SDL_CONTROLLER_AXIS_TRIGGERLEFT`
+- macro `#define SDL_CONTROLLER_AXIS_TRIGGERRIGHT`
+- macro `#define SDL_CONTROLLER_BUTTON_A`
+- macro `#define SDL_CONTROLLER_BUTTON_B`
+- macro `#define SDL_CONTROLLER_BUTTON_BACK`
+- macro `#define SDL_CONTROLLER_BUTTON_DPAD_DOWN`
+- macro `#define SDL_CONTROLLER_BUTTON_DPAD_LEFT`
+- macro `#define SDL_CONTROLLER_BUTTON_DPAD_RIGHT`
+- macro `#define SDL_CONTROLLER_BUTTON_DPAD_UP`
+- macro `#define SDL_CONTROLLER_BUTTON_GUIDE`
+- macro `#define SDL_CONTROLLER_BUTTON_INVALID`
+- macro `#define SDL_CONTROLLER_BUTTON_LEFTSHOULDER`
+- macro `#define SDL_CONTROLLER_BUTTON_LEFTSTICK`
+- macro `#define SDL_CONTROLLER_BUTTON_MISC1`
+- macro `#define SDL_CONTROLLER_BUTTON_PADDLE1`
+- macro `#define SDL_CONTROLLER_BUTTON_PADDLE2`
+- macro `#define SDL_CONTROLLER_BUTTON_PADDLE3`
+- macro `#define SDL_CONTROLLER_BUTTON_PADDLE4`
+- macro `#define SDL_CONTROLLER_BUTTON_RIGHTSHOULDER`
+- macro `#define SDL_CONTROLLER_BUTTON_RIGHTSTICK`
+- macro `#define SDL_CONTROLLER_BUTTON_START`
+- macro `#define SDL_CONTROLLER_BUTTON_TOUCHPAD`
+- macro `#define SDL_CONTROLLER_BUTTON_X`
+- macro `#define SDL_CONTROLLER_BUTTON_Y`
+- macro `#define SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT`
+- macro `#define SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR`
+- macro `#define SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT`
+- macro `#define SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO`
+- macro `#define SDL_CONTROLLER_TYPE_PS3`
+- macro `#define SDL_CONTROLLER_TYPE_PS4`
+- macro `#define SDL_CONTROLLER_TYPE_PS5`
+- macro `#define SDL_CONTROLLER_TYPE_UNKNOWN`
+- macro `#define SDL_CONTROLLER_TYPE_VIRTUAL`
+- macro `#define SDL_CONTROLLER_TYPE_XBOX360`
+- macro `#define SDL_CONTROLLER_TYPE_XBOXONE`
+- macro `#define SDL_GameController`
+- macro `#define SDL_GameControllerAxis`
+- macro `#define SDL_GameControllerButton`
+- macro `#define SDL_GameControllerGetJoystick`
+- macro `#define SDL_GameControllerGetProduct`
+- macro `#define SDL_GameControllerGetType`
+- macro `#define SDL_GameControllerGetVendor`
+- macro `#define SDL_GameControllerName`
+- macro `#define SDL_GameControllerOpen`
+- macro `#define SDL_GetKeyFromScancode(SC)` in SDL3 SDL_GetKeyFromScancode() got additional arguments that I don't care about
+- macro `#define SDL_JOYDEVICEADDED`
+- macro `#define SDL_JOYDEVICEREMOVED`
+- macro `#define SDL_JoystickGUID`
+- macro `#define SDL_JoystickGetGUID`
+- macro `#define SDL_JoystickGetGUIDString`
+- macro `#define SDL_JoystickName`
+- macro `#define SDL_KEYDOWN`
+- macro `#define SDL_KEYUP`
+- macro `#define SDL_Keycode`
+- macro `#define SDL_MOUSEBUTTONDOWN`
+- macro `#define SDL_MOUSEBUTTONUP`
+- macro `#define SDL_MOUSEMOTION`
+- macro `#define SDL_MOUSEWHEEL`
+- macro `#define SDL_QUIT`
+- macro `#define SDL_TEXTINPUT`
+- macro `#define SDL_USEREVENT`
+- macro `#define caxis`
+- macro `#define cbutton` game controllers have been renamed to gamepads and the corresponding SDL_Event members are now prefixed with g instead of c
+- cvar `in_grabKeyboard "0"` if enabled, grabs all keyboard input if mouse is grabbed (so keyboard shortcuts from the OS like Alt-Tab or Windows Key won't work)
+- cvar `in_ignoreConsoleKey "0"` Console only opens with Shift+Esc, not ` or ^ etc
+- cvar `in_kbd "keyboard layout"`
+- cvar `in_nograb "0"` prevents input grabbing
+- cvar `joy_rumble "0"` strength of gamepad rumble on damage and weapon fire (0 = off, 1 = full)
+- command `in_rumble = Rumble_f` gamepad rumble: in_rumble &lt;low 0..1> &lt;high 0..1> &lt;ms>
+- struct `struct ConsoleKeyMapping`
+- member `const char *ConsoleKeyMapping::langName`
+- member `unsigned char ConsoleKeyMapping::key`
+- member `unsigned char ConsoleKeyMapping::keyShifted`
+- struct `struct joystick_poll_t`
+- method `joystick_poll_t::joystick_poll_t( int a, int v )`
+- method `joystick_poll_t::joystick_poll_t( void )` TODO: or -1?
+- member `int joystick_poll_t::action`
+- member `int joystick_poll_t::value`
+- struct `struct kbd_poll_t`
+- method `kbd_poll_t::kbd_poll_t( int k, bool s )`
+- method `kbd_poll_t::kbd_poll_t( void )`
+- member `bool kbd_poll_t::state`
+- member `int kbd_poll_t::key`
+- struct `struct mouse_poll_t`
+- method `mouse_poll_t::mouse_poll_t( int a, int v )`
+- method `mouse_poll_t::mouse_poll_t( void )`
+- member `int mouse_poll_t::action`
+- member `int mouse_poll_t::value`
+- struct `struct scancodename_t`
+- member `const char *scancodename_t::name`
+- member `int scancodename_t::sdlScancode`
+
+## neo/sys/glimp.cpp
+
+- typedef `typedef Uint32 My_SDL_WindowFlags` for compat with SDL3 - unfortunately SDL2 also has a SDL_WindowFlags type, but it's an enum
+- function `GLExtension_t GLimp_ExtensionPointer( const char *name )`
+- function `bool GLimp_Init( glimpParms_t parms )` the OpenGL renderer was removed, so the window is always created for Vulkan (SDL2 or SDL3) and has no GL context. A system that can't run the Vulkan renderer (no driver, or a GPU without hardware ray tracing / mesh shaders) can't start the game.
+- function `bool GLimp_SetScreenParms( glimpParms_t parms )`
+- function `bool GLimp_SetSwapInterval( int swapInterval )` sys/glimp.cpp
+- function `bool GLimp_SetWindowResizable( bool enableResizable )`
+- function `float GLimp_GetDisplayRefresh( void )`
+- function `glimpParms_t GLimp_GetCurState( void )` sets a glimpParms_t based on the current true state (according to SDL) Note: here, ret.fullScreenDesktop is only true if currently in fullscreen desktop mode (and ret.fullScreen is true as well)
+- function `int GLimp_GetSwapInterval( void )` Uncapped Frame Rate
+- function `static void SetSDLIcon( void )`
+- function `void GLimp_ActivateContext( void )`
+- function `void GLimp_DeactivateContext( void )`
+- function `void GLimp_GrabInput( int flags )`
+- function `void GLimp_ResetGamma( void )`
+- function `void GLimp_SetGamma( unsigned short[256] red, unsigned short[256] green, unsigned short[256] blue )`
+- function `void GLimp_Shutdown( void )`
+- function `void GLimp_SwapBuffers( void )`
+- function `void GLimp_UpdateWindowSize( void )`
+- variable `static SDL_Window *window`
+- variable `static bool vkWindow` true while the window was created for the Vulkan renderer
+- variable `static int cur_swapInterval`
+- macro `#define SDL_WINDOW_ALLOW_HIGHDPI` backwards-compat with SDL2
+
+## neo/sys/imgui_savestyle.cpp
+
+- enum `enum D3CHECK_ImguiCol_` recreate enum ImGuiCol_ from the D3_IMSTYLE_COLORS table to compare its members so we can easily detect when (and where) one is added
+- function `static char *skipWhitespace( const char *s )`
+- function `static void parseBehaviorLine( ImGuiStyle &s, const char *line )`
+- function `static void parseColorLine( ImGuiStyle &s, const char *line )`
+- function `static void parseStyleLine( ImGuiStyle &s, const char *line )`
+- variable `static struct ImGuiColorBackwardCompat[4] backwardCompatColorMappings`
+- constant `D3CHECK_ImGuiCol_Border = 5`
+- constant `D3CHECK_ImGuiCol_BorderShadow = 6`
+- constant `D3CHECK_ImGuiCol_Button = 21`
+- constant `D3CHECK_ImGuiCol_ButtonActive = 23`
+- constant `D3CHECK_ImGuiCol_ButtonHovered = 22`
+- constant `D3CHECK_ImGuiCol_COUNT = 60`
+- constant `D3CHECK_ImGuiCol_CheckMark = 18`
+- constant `D3CHECK_ImGuiCol_ChildBg = 3`
+- constant `D3CHECK_ImGuiCol_DragDropTarget = 53`
+- constant `D3CHECK_ImGuiCol_DragDropTargetBg = 54`
+- constant `D3CHECK_ImGuiCol_FrameBg = 7`
+- constant `D3CHECK_ImGuiCol_FrameBgActive = 9`
+- constant `D3CHECK_ImGuiCol_FrameBgHovered = 8`
+- constant `D3CHECK_ImGuiCol_Header = 24`
+- constant `D3CHECK_ImGuiCol_HeaderActive = 26`
+- constant `D3CHECK_ImGuiCol_HeaderHovered = 25`
+- constant `D3CHECK_ImGuiCol_InputTextCursor = 33`
+- constant `D3CHECK_ImGuiCol_MenuBarBg = 13`
+- constant `D3CHECK_ImGuiCol_ModalWindowDimBg = 59`
+- constant `D3CHECK_ImGuiCol_NavCursor = 56`
+- constant `D3CHECK_ImGuiCol_NavWindowingDimBg = 58`
+- constant `D3CHECK_ImGuiCol_NavWindowingHighlight = 57`
+- constant `D3CHECK_ImGuiCol_PlotHistogram = 43`
+- constant `D3CHECK_ImGuiCol_PlotHistogramHovered = 44`
+- constant `D3CHECK_ImGuiCol_PlotLines = 41`
+- constant `D3CHECK_ImGuiCol_PlotLinesHovered = 42`
+- constant `D3CHECK_ImGuiCol_PopupBg = 4`
+- constant `D3CHECK_ImGuiCol_ResizeGrip = 30`
+- constant `D3CHECK_ImGuiCol_ResizeGripActive = 32`
+- constant `D3CHECK_ImGuiCol_ResizeGripHovered = 31`
+- constant `D3CHECK_ImGuiCol_ScrollbarBg = 14`
+- constant `D3CHECK_ImGuiCol_ScrollbarGrab = 15`
+- constant `D3CHECK_ImGuiCol_ScrollbarGrabActive = 17`
+- constant `D3CHECK_ImGuiCol_ScrollbarGrabHovered = 16`
+- constant `D3CHECK_ImGuiCol_Separator = 27`
+- constant `D3CHECK_ImGuiCol_SeparatorActive = 29`
+- constant `D3CHECK_ImGuiCol_SeparatorHovered = 28`
+- constant `D3CHECK_ImGuiCol_SliderGrab = 19`
+- constant `D3CHECK_ImGuiCol_SliderGrabActive = 20`
+- constant `D3CHECK_ImGuiCol_Tab = 35`
+- constant `D3CHECK_ImGuiCol_TabDimmed = 38`
+- constant `D3CHECK_ImGuiCol_TabDimmedSelected = 39`
+- constant `D3CHECK_ImGuiCol_TabDimmedSelectedOverline = 40`
+- constant `D3CHECK_ImGuiCol_TabHovered = 34`
+- constant `D3CHECK_ImGuiCol_TabSelected = 36`
+- constant `D3CHECK_ImGuiCol_TabSelectedOverline = 37`
+- constant `D3CHECK_ImGuiCol_TableBorderLight = 47`
+- constant `D3CHECK_ImGuiCol_TableBorderStrong = 46`
+- constant `D3CHECK_ImGuiCol_TableHeaderBg = 45`
+- constant `D3CHECK_ImGuiCol_TableRowBg = 48`
+- constant `D3CHECK_ImGuiCol_TableRowBgAlt = 49`
+- constant `D3CHECK_ImGuiCol_Text = 0`
+- constant `D3CHECK_ImGuiCol_TextDisabled = 1`
+- constant `D3CHECK_ImGuiCol_TextLink = 50`
+- constant `D3CHECK_ImGuiCol_TextSelectedBg = 51`
+- constant `D3CHECK_ImGuiCol_TitleBg = 10`
+- constant `D3CHECK_ImGuiCol_TitleBgActive = 11`
+- constant `D3CHECK_ImGuiCol_TitleBgCollapsed = 12`
+- constant `D3CHECK_ImGuiCol_TreeLines = 52`
+- constant `D3CHECK_ImGuiCol_UnsavedMarker = 55`
+- constant `D3CHECK_ImGuiCol_WindowBg = 2`
+- macro `#define D3_IMATTR_BOOL( NAME )`
+- macro `#define D3_IMATTR_DIR( NAME )`
+- macro `#define D3_IMATTR_FLOAT( NAME )`
+- macro `#define D3_IMATTR_INT( NAME )`
+- macro `#define D3_IMATTR_VEC2( NAME )`
+- macro `#define D3_IMSTYLE_ATTRS` this table contains all members of struct ImGuiStyle that come before the Colors array when updating Dear ImGui, this might have to be adjusted for members that have been added/removed/renamed
+- macro `#define D3_IMSTYLE_BEHAVIORS` this table contains the members of struct ImGuiStyle that come after the Colors array when updating Dear ImGui, this might have to be adjusted for members that have been added/removed/renamed
+- macro `#define D3_IMSTYLE_COLOR( NAME )`
+- macro `#define D3_IMSTYLE_COLORS` this table contains one entry for every value of enum ImGuiCol_ (except for ImGuiCol_COUNT) as you can see, the "ImGuiCol_" prefix is left out in this table, it's added programatically when needed when updating Dear ImGui, this might have to be adjusted for enum members that have been added/removed/renamed
+- macro `#define DGIMST_ENABLE_IF_DOCKING(x)` some members of struct ImGuiStyle and enum ImGuiCol_ only exist in the Docking branch..
+- macro `#define DG_IMSAVESTYLE_FOPEN`
+- macro `#define DG_IMSAVESTYLE_NAMESPACE`
+- macro `#define warnPrintf(...)` TODO: maybe use your own logging system instead of fprintf() to stderr
+- struct `struct D3_ImGuiStyle_Check` recreate struct ImGuiStyle from the tables above and see if they're identical (this struct is only used for the static assertions below)
+- member `ImGuiDir D3_ImGuiStyle_Check::ColorButtonPosition` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImGuiDir D3_ImGuiStyle_Check::WindowMenuButtonPosition` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::ButtonTextAlign` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::CellPadding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::DisplaySafeAreaPadding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::DisplayWindowPadding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::FramePadding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::ItemInnerSpacing` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::ItemSpacing` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::SelectableTextAlign` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::SeparatorTextAlign` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::SeparatorTextPadding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::TableAngledHeadersTextAlign` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::TouchExtraPadding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::WindowMinSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::WindowPadding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec2 D3_ImGuiStyle_Check::WindowTitleAlign` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `ImVec4[60] D3_ImGuiStyle_Check::Colors`
+- member `bool D3_ImGuiStyle_Check::AntiAliasedFill` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `bool D3_ImGuiStyle_Check::AntiAliasedLines` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `bool D3_ImGuiStyle_Check::AntiAliasedLinesUseTex` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::Alpha` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::ChildBorderSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::ChildRounding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::CircleTessellationMaxError` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::ColumnsMinSpacing` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::CurveTessellationTol` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::DisabledAlpha` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::DragDropTargetBorderSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::DragDropTargetPadding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::DragDropTargetRounding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::FontScaleDpi` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::FontScaleMain` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::FontSizeBase` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::FrameBorderSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::FrameRounding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::GrabMinSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::GrabRounding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::HoverDelayNormal` just like the other members/attributes, expand the behaviors
+- member `float D3_ImGuiStyle_Check::HoverDelayShort` just like the other members/attributes, expand the behaviors
+- member `float D3_ImGuiStyle_Check::HoverStationaryDelay` just like the other members/attributes, expand the behaviors
+- member `float D3_ImGuiStyle_Check::ImageBorderSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::IndentSpacing` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::LogSliderDeadzone` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::MouseCursorScale` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::PopupBorderSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::PopupRounding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::ScrollbarPadding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::ScrollbarRounding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::ScrollbarSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::SeparatorTextBorderSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::TabBarBorderSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::TabBarOverlineSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::TabBorderSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::TabCloseButtonMinWidthSelected` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::TabCloseButtonMinWidthUnselected` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::TabMinWidthBase` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::TabMinWidthShrink` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::TabRounding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::TableAngledHeadersAngle` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::TreeLinesRounding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::TreeLinesSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::WindowBorderHoverPadding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::WindowBorderSize` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::WindowRounding` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- member `float D3_ImGuiStyle_Check::_MainScale` just like the other members/attributes, expand the behaviors
+- member `float D3_ImGuiStyle_Check::_NextFrameFontSizeBase` just like the other members/attributes, expand the behaviors
+- member `int D3_ImGuiStyle_Check::HoverFlagsForTooltipMouse` just like the other members/attributes, expand the behaviors
+- member `int D3_ImGuiStyle_Check::HoverFlagsForTooltipNav` just like the other members/attributes, expand the behaviors
+- member `int D3_ImGuiStyle_Check::TreeLinesFlags` this expands to all the ImGuiStyle members, up to (excluding) Colors exactly like in ImGuiStyle (except the pseudo-enums like ImGuiDir are plain ints here)
+- method `ImGuiTextBuffer DG::WriteImGuiStyleToCode( const ImGuiStyle &s, const ImGuiStyle *refStyle )` generate C++ code that replicates the given style into a text buffer (that you can write to a file or set the clipboard from or whatever) if refStyle is set, only differences in style compared to refStyle are written
+- method `bool DG::ReadImGuiStyle( ImGuiStyle &s, const char *filename )` reads the the given filename (opened with fopen()) and sets the given ImGuiStyle accordingly. if any attributes/colors/behaviors are missing the the file, they are not modified in style, so it probably makes sense to initialize style to a sane default before calling this function. returns true on success, false if opening the file failed
+- method `bool DG::WriteImGuiStyle( const ImGuiStyle &s, const char *filename )` writes the given ImGuiStyle to the given filename (opened with fopen()) returns true on success, false if opening the file failed
+- method `static int DG::numSpaces( const char *name, int targetLen )`
+- struct `struct ImGuiColorBackwardCompat` for renamed colors
+- member `const char *ImGuiColorBackwardCompat::oldColorStr`
+- member `enum ImGuiCol_ ImGuiColorBackwardCompat::newColorVal`
+- class `class is_same`
+- constant `static const bool is_same::value`
+
+## neo/sys/platform.h
+
+- typedef `typedef int qhandle_t`
+- typedef `typedef unsigned char byte` TYPE DEFINITIONS *
+- typedef `typedef unsigned int dword` 32 bits
+- typedef `typedef unsigned int uint`
+- typedef `typedef unsigned long ulong`
+- typedef `typedef unsigned short word` 16 bits
+- macro `#define ALIGN16( x )`
+- macro `#define ASSERT`
+- macro `#define BIT( num )`
+- macro `#define D3_ARCH` (for a quick and dirty solution, comment out the previous line, but keep in mind that savegames may not be compatible with other builds of dhewm3)
+- macro `#define ID_GAME_API`
+- macro `#define ID_INLINE`
+- macro `#define ID_MAX_ALLOCA_SIZE` NOTE: By default Win32 uses a 1MB stack. Doom3 1.3.1 uses 4MB (probably set after compiling with EDITBIN /STACK dhewm3 now uses a 8MB stack, set with a linker flag in CMakeLists.txt (/STACK:8388608 for MSVC, -Wl,--stack,8388608 for mingw) Linux has a 8MB stack by default, and so does macOS, at least for the main thread. Anyway, a 1MB limit for _alloca() should be safe even when using it ...
+- macro `#define ID_MAYBE_INLINE` DG: alternative to forced inlining of ID_INLINE for functions that do alloca() and are called in a loop so inlining them might cause stack overflow
+- macro `#define ID_STATIC_TEMPLATE`
+- macro `#define ID_TIME_T`
+- macro `#define MAX_STRING_CHARS` max length of a string
+- macro `#define MAX_WORLD_COORD` maximum world size
+- macro `#define MAX_WORLD_SIZE`
+- macro `#define MIN_WORLD_COORD`
+- macro `#define NULL`
+- macro `#define PACKED`
+- macro `#define PATHSEPERATOR_CHAR`
+- macro `#define PATHSEPERATOR_STR`
+- macro `#define _alloca`
+- macro `#define _alloca( x )`
+- macro `#define _alloca16( x )` NOTE: Do *not* use __builtin_alloca_with_align(), unlike regular alloca it frees at end of block instead of end of function !
+- macro `#define assertmem( x, y )`
+- macro `#define id_attribute(x)`
+
+## neo/sys/proggyvector_font_base85.h
+
+- variable `static const char[248321] D3::ImGuiHooks::ProggyVector_compressed_data_base85` File: 'ProggyVector-Dotted.ttf' (399600 bytes) Exported using binary_to_compressed_c.cpp
+
+## neo/sys/sdl_threads.h
+
+- typedef `typedef SDL_cond sdlCond_t`
+- typedef `typedef SDL_mutex sdlMutex_t`
+- function `SDL_Thread *Sdl_CreateThread( int (*)(void *) func, const char *name, void *data, size_t stackSize )`
+- macro `#define ID_SDL_THREADS` SDL 2 and SDL 3 have different names for the same condition variables. The systems with threads of their own (JobSystem.cpp, RenderThread.cpp, StreamingIO.cpp, snd_raytrace.cpp) use the names below. They all need SDL 2.0.9 or newer, the first that lets us choose the stack size. With an older one ID_SDL_THREADS is 0 and everything runs on the main thread.
+- macro `#define SDL_COND_BROADCAST`
+- macro `#define SDL_COND_CREATE`
+- macro `#define SDL_COND_DESTROY`
+- macro `#define SDL_COND_SIGNAL`
+- macro `#define SDL_COND_WAIT`
+
+## neo/sys/sys_imgui.cpp
+
+- macro `#define ImGui_ImplSDLx_InitForOpenGL`
+- macro `#define ImGui_ImplSDLx_NewFrame`
+- macro `#define ImGui_ImplSDLx_ProcessEvent`
+- macro `#define ImGui_ImplSDLx_Shutdown`
+- macro `#define SDL_CONTROLLERAXISMOTION`
+- macro `#define SDL_CONTROLLERBUTTONDOWN`
+- macro `#define SDL_KEYDOWN`
+- macro `#define SDL_MOUSEBUTTONDOWN`
+- macro `#define SDL_MOUSEMOTION`
+- macro `#define SDL_MOUSEWHEEL`
+- macro `#define SDL_TEXTINPUT` compat with SDL2
+- cvar `imgui_scale "-1.0"` factor to scale ImGUI menus by (-1: auto)
+- method `ImGuiStyle D3::ImGuiHooks::GetImGuiStyle( Style d3style )`
+- method `bool D3::ImGuiHooks::Init( void *sdlWindow, void *sdlGlContext )` using void* instead of SDL_Window and SDL_GLContext to avoid dragging SDL headers into sys_imgui.h
+- method `bool D3::ImGuiHooks::ProcessEvent( const void *sdlEvent )` called with every SDL event by Sys_GetEvent() returns true if ImGui has handled the event (so it shouldn't be handled by D3)
+- method `bool D3::ImGuiHooks::ShouldShowCursor( void )` returns true if the system cursor should be shown because an ImGui menu is active
+- method `bool D3::ImGuiHooks::WriteUserStyle( void )` write current style settings (incl. colors) as userStyle
+- method `float D3::ImGuiHooks::GetScale( void )`
+- method `idStr D3::ImGuiHooks::GetUserStyleFilename( void )`
+- method `int D3::ImGuiHooks::GetOpenWindowsMask( void )` enum D3ImGuiWindow values of all currently open imgui windows or-ed together (0 if none are open)
+- method `static float D3::ImGuiHooks::GetDefaultScale( void )`
+- method `static void D3::ImGuiHooks::UpdateWarningOverlay( void )`
+- method `void D3::ImGuiHooks::AddDhewm3Font( void )` The startup launcher runs its own ImGui context before the game window exists and should look like the in-game menus, so it needs the same embedded font.
+- method `void D3::ImGuiHooks::CloseWindow( D3ImGuiWindow win )`
+- method `void D3::ImGuiHooks::CopyCurrentStyle( bool onlyChanges )` copy current style to clipboard
+- method `void D3::ImGuiHooks::EndFrame( void )` called at the end of the D3 frame, when all other D3 rendering is done renders ImGui menus then
+- method `void D3::ImGuiHooks::NewFrame( void )` is called once per D3 frame, after all events have been gotten => ProcessEvent() has already been called (probably multiple times)
+- method `void D3::ImGuiHooks::OpenWindow( D3ImGuiWindow win )`
+- method `void D3::ImGuiHooks::SetDhewm3StyleColors( ImGuiStyle *dst )` set the default dhewm3 imgui style colors
+- method `void D3::ImGuiHooks::SetImGuiStyle( Style style )` set the overall style for ImGui: Both shape (sizes, roundings, etc) and colors
+- method `void D3::ImGuiHooks::SetKeyBindMode( bool enable )` for binding keys from an ImGui-based menu: send input events to dhewm3 even if ImGui window has focus
+- method `void D3::ImGuiHooks::SetScale( float scale )`
+- method `void D3::ImGuiHooks::SetUserStyleColors( void )`
+- method `void D3::ImGuiHooks::ShowWarningOverlay( const char *text )` show a red overlay-window at the center of the screen that contains a warning symbol (triangle with !) and the given text disappears after a few seconds or when a key is pressed or the mouse is moved
+- method `void D3::ImGuiHooks::Shutdown( void )`
+- variable `bool D3::ImGuiHooks::keybindModeEnabled`
+- variable `static ImGuiStyle D3::ImGuiHooks::userStyle`
+- variable `static ImVec2 D3::ImGuiHooks::warningOverlayStartPos`
+- variable `static SDL_Window *D3::ImGuiHooks::sdlWindow`
+- variable `static bool D3::ImGuiHooks::hadKeyDownEvent` was there a key down or button (mouse/gamepad) down event this frame? used to make the warning overlay disappear
+- variable `static bool D3::ImGuiHooks::haveNewFrame`
+- variable `static bool D3::ImGuiHooks::imgui_initialized`
+- variable `static double D3::ImGuiHooks::warningOverlayStartTime`
+- variable `static idStr D3::ImGuiHooks::warningOverlayText`
+- variable `static int D3::ImGuiHooks::openImguiWindows` or-ed enum D3ImGuiWindow values
+
+## neo/sys/sys_imgui.h
+
+- enum `enum D3::ImGuiHooks::D3ImGuiWindow`
+- enum `enum D3::ImGuiHooks::Style`
+- method `bool D3::ImGuiHooks::IsImguiEnabled( void )`
+- variable `ImGuiContext *D3::ImGuiHooks::imguiCtx` this is only here so IsImguiEnabled() can use it inline
+- constant `D3::ImGuiHooks::D3_ImGuiWin_Demo = 2` ImGui demo window
+- constant `D3::ImGuiHooks::D3_ImGuiWin_None = 0`
+- constant `D3::ImGuiHooks::D3_ImGuiWin_Settings = 1` advanced dhewm3 settings menu
+- constant `D3::ImGuiHooks::D3_ImGuiWin_Studio = 4` the in-engine level editor (framework/studio)
+- constant `D3::ImGuiHooks::Dhewm3 = 0`
+- constant `D3::ImGuiHooks::ImGui_Default = 1`
+- constant `D3::ImGuiHooks::User = 2`
+
+## neo/sys/sys_local.cpp
+
+- function `const char *Sys_TimeStampToStr( time_t timeStamp )` NOTE: do we need to guarantee the same output on all platforms?
+- variable `const char *[11] sysLanguageNames`
+- variable `idSysLocal sysLocal`
+- cvar `sys_lang "english"`
+- method `virtual bool idSysLocal::LockMemory( void *ptr, int bytes )`
+- method `virtual bool idSysLocal::UnlockMemory( void *ptr, int bytes )`
+- method `virtual int idSysLocal::GetProcessorId( void )`
+- method `virtual sysEvent_t idSysLocal::GenerateMouseButtonEvent( int button, bool down )`
+- method `virtual sysEvent_t idSysLocal::GenerateMouseMoveEvent( int deltax, int deltay )`
+- method `virtual uintptr_t idSysLocal::DLL_Load( const char *dllName )`
+- method `virtual unsigned int idSysLocal::GetMilliseconds( void )`
+- method `virtual void *idSysLocal::DLL_GetProcAddress( uintptr_t dllHandle, const char *procName )`
+- method `virtual void idSysLocal::DLL_GetFileName( const char *baseName, char *dllName, int maxLength )`
+- method `virtual void idSysLocal::DLL_Unload( uintptr_t dllHandle )`
+- method `virtual void idSysLocal::DebugPrintf( const char *fmt )`
+- method `virtual void idSysLocal::DebugVPrintf( const char *fmt, va_list arg )`
+- method `virtual void idSysLocal::FPU_SetDAZ( bool enable )`
+- method `virtual void idSysLocal::FPU_SetFTZ( bool enable )`
+
+## neo/sys/sys_local.h
+
+- class `class idSysLocal : idSys`
+
+## neo/sys/sys_public.h
+
+- enum `enum cpuidSimd_t`
+- enum `enum joystickAxis_t`
+- enum `enum netadrtype_t` Networking
+- enum `enum sysEventType_t`
+- enum `enum sysPath_t`
+- enum `enum sys_jEvents`
+- enum `enum sys_mEvents`
+- typedef `typedef enum cpuidSimd_t cpuidSimd_t`
+- typedef `typedef enum joystickAxis_t joystickAxis_t`
+- typedef `typedef enum netadrtype_t netadrtype_t` Networking
+- typedef `typedef enum sysEventType_t sysEventType_t`
+- typedef `typedef enum sys_jEvents sys_jEvents`
+- typedef `typedef enum sys_mEvents sys_mEvents`
+- typedef `typedef int (*)(void *) xthread_t`
+- typedef `typedef struct netadr_t netadr_t`
+- typedef `typedef struct xthreadInfo xthreadInfo`
+- function `bool Sys_IsWindowVisible( void )`
+- function `unsigned int Sys_Milliseconds( void )` should only be used for profiling purposes, any game related timing information should come from event timestamps
+- function `void Sys_ShowWindow( bool show )`
+- function `void Sys_ShutdownNetworking( void )`
+- variable `idSys *sys`
+- constant `AXIS_LEFT_TRIG = 4`
+- constant `AXIS_LEFT_X = 0`
+- constant `AXIS_LEFT_Y = 1`
+- constant `AXIS_RIGHT_TRIG = 5`
+- constant `AXIS_RIGHT_X = 2`
+- constant `AXIS_RIGHT_Y = 3`
+- constant `CPUID_3DNOW = 32` 3DNow!
+- constant `CPUID_ALTIVEC = 512` AltiVec
+- constant `CPUID_GENERIC = 2` unrecognized processor
+- constant `CPUID_MMX = 16` Multi Media Extensions
+- constant `CPUID_NONE = 0`
+- constant `CPUID_SSE = 64` Streaming SIMD Extensions
+- constant `CPUID_SSE2 = 128` Streaming SIMD Extensions 2
+- constant `CPUID_SSE3 = 256` Streaming SIMD Extentions 3 aka Prescott's New Instructions
+- constant `CPUID_UNSUPPORTED = 1` unsupported (386/486)
+- constant `CRITICAL_SECTION_ONE = 1`
+- constant `CRITICAL_SECTION_SYS = 4`
+- constant `CRITICAL_SECTION_THREE = 3`
+- constant `CRITICAL_SECTION_TWO = 2`
+- constant `CRITICAL_SECTION_ZERO = 0`
+- constant `J_ACTION_FIRST = 0`
+- constant `J_ACTION_MAX = 19`
+- constant `J_AXIS_LEFT_TRIG = 36`
+- constant `J_AXIS_LEFT_X = 32`
+- constant `J_AXIS_LEFT_Y = 33`
+- constant `J_AXIS_MAX = 37`
+- constant `J_AXIS_MIN = 32`
+- constant `J_AXIS_RIGHT_TRIG = 37`
+- constant `J_AXIS_RIGHT_X = 34`
+- constant `J_AXIS_RIGHT_Y = 35`
+- constant `J_BTN_BACK = 4`
+- constant `J_BTN_EAST = 1` right face button, like Xbox B
+- constant `J_BTN_GUIDE = 5` Note: this one should probably not be used?
+- constant `J_BTN_LPADDLE1 = 17` Upper or primary paddle, under your left hand (e.g. Xbox Elite paddle P3)
+- constant `J_BTN_LPADDLE2 = 19` Lower or secondary paddle, under your left hand (e.g. Xbox Elite paddle P4)
+- constant `J_BTN_LSHOULDER = 9`
+- constant `J_BTN_LSTICK = 7` press left stick
+- constant `J_BTN_MISC1 = 15` Additional button (e.g. Xbox Series X share button, PS5 microphone button, Nintendo Switch Pro capture button, Amazon Luna microphone button)
+- constant `J_BTN_NORTH = 3` top face button, like Xbox Y
+- constant `J_BTN_RPADDLE1 = 16` Upper or primary paddle, under your right hand (e.g. Xbox Elite paddle P1)
+- constant `J_BTN_RPADDLE2 = 18` Lower or secondary paddle, under your right hand (e.g. Xbox Elite paddle P2)
+- constant `J_BTN_RSHOULDER = 10`
+- constant `J_BTN_RSTICK = 8` press right stick
+- constant `J_BTN_SOUTH = 0` these names are similar to the SDL3 SDL_GamepadButton names bottom face button, like Xbox A
+- constant `J_BTN_START = 6`
+- constant `J_BTN_WEST = 2` left face button, like Xbox X
+- constant `J_DPAD_DOWN = 12`
+- constant `J_DPAD_LEFT = 13`
+- constant `J_DPAD_RIGHT = 14`
+- constant `J_DPAD_UP = 11`
+- constant `MAX_JOYSTICK_AXIS = 6`
+- constant `MAX_JOY_EVENT = 38`
+- constant `M_ACTION1 = 0`
+- constant `M_ACTION2 = 1`
+- constant `M_ACTION3 = 2`
+- constant `M_ACTION4 = 3`
+- constant `M_ACTION5 = 4`
+- constant `M_ACTION6 = 5`
+- constant `M_ACTION7 = 6`
+- constant `M_ACTION8 = 7`
+- constant `M_DELTAX = 8`
+- constant `M_DELTAY = 9`
+- constant `M_DELTAZ = 10`
+- constant `NA_BAD = 0` an address lookup failed
+- constant `NA_BROADCAST = 2`
+- constant `NA_IP = 3`
+- constant `NA_LOOPBACK = 1`
+- constant `PATH_BASE = 0`
+- constant `PATH_CONFIG = 1`
+- constant `PATH_EXE = 3`
+- constant `PATH_SAVE = 2`
+- constant `SE_CHAR = 2` evValue is a "High ASCII" (ISO-8859-1) char
+- constant `SE_CONSOLE = 6` evPtr is a char*, from typing something at a non-game console
+- constant `SE_JOYSTICK = 5` evValue is an axis number and evValue2 is the current state (-127 to 127)
+- constant `SE_KEY = 1` evValue is a key code, evValue2 is the down flag
+- constant `SE_MOUSE = 3` evValue and evValue2 are relative signed x / y moves
+- constant `SE_MOUSE_ABS = 4` evValue and evValue2 are absolute x / y coordinates in the window
+- constant `SE_NONE = 0` evTime is still valid
+- constant `TRIGGER_EVENT_ONE = 1`
+- constant `TRIGGER_EVENT_THREE = 3`
+- constant `TRIGGER_EVENT_TWO = 2`
+- constant `TRIGGER_EVENT_ZERO = 0`
+- constant `const int MAX_CRITICAL_SECTIONS`
+- constant `const int MAX_TRIGGER_EVENTS`
+- macro `#define PORT_ANY`
+- class `class idPort`
+- method `int idPort::GetPort( void ) const`
+- method `netadr_t idPort::GetAdr( void ) const`
+- member `int idPort::bytesRead`
+- member `int idPort::bytesWritten`
+- member `int idPort::netSocket` OS specific socket
+- member `int idPort::packetsRead`
+- member `int idPort::packetsWritten`
+- member `netadr_t idPort::bound_to` interface and port
+- class `class idSys`
+- method `virtual bool idSys::LockMemory( void *ptr, int bytes )`
+- method `virtual bool idSys::UnlockMemory( void *ptr, int bytes )`
+- method `virtual int idSys::GetProcessorId( void )`
+- method `virtual sysEvent_t idSys::GenerateMouseButtonEvent( int button, bool down )`
+- method `virtual sysEvent_t idSys::GenerateMouseMoveEvent( int deltax, int deltay )`
+- method `virtual uintptr_t idSys::DLL_Load( const char *dllName )`
+- method `virtual unsigned int idSys::GetMilliseconds( void )`
+- method `virtual void *idSys::DLL_GetProcAddress( uintptr_t dllHandle, const char *procName )`
+- method `virtual void idSys::DLL_GetFileName( const char *baseName, char *dllName, int maxLength )`
+- method `virtual void idSys::DLL_Unload( uintptr_t dllHandle )`
+- method `virtual void idSys::DebugPrintf( const char *fmt )`
+- method `virtual void idSys::DebugVPrintf( const char *fmt, va_list arg )`
+- method `virtual void idSys::FPU_SetDAZ( bool enable )`
+- method `virtual void idSys::FPU_SetFTZ( bool enable )`
+- method `virtual void idSys::OpenURL( const char *url, bool quit )`
+- method `virtual void idSys::StartProcess( const char *exePath, bool quit )`
+- class `class idTCP`
+- member `int idTCP::fd` OS specific socket
+- member `netadr_t idTCP::address` remote address
+- struct `struct netadr_t`
+- member `netadrtype_t netadr_t::type`
+- member `unsigned char[4] netadr_t::ip`
+- member `unsigned short netadr_t::port`
+- struct `struct sysEvent_t`
+- member `int sysEvent_t::evPtrLength` bytes of data pointed to by evPtr, for journaling
+- member `int sysEvent_t::evValue` for keys: K_* or ASCII code; for joystick: axis; for mouse: mouseX
+- member `int sysEvent_t::evValue2` for keys: 0/1 for up/down; for axis: value; for mouse: mouseY
+- member `sysEventType_t sysEvent_t::evType`
+- member `void *sysEvent_t::evPtr` this must be manually freed if not NULL
+- struct `struct xthreadInfo`
+- member `SDL_Thread *xthreadInfo::threadHandle`
+- member `const char *xthreadInfo::name`
+- member `unsigned long xthreadInfo::threadId`
+
+## neo/sys/threads.cpp
+
+- function `bool Sys_IsMainThread( void )` returns true if the current thread is the main thread
+- function `void Sys_CreateThread( xthread_t function, void *parms, xthreadInfo &info, const char *name )`
+- function `void Sys_DestroyThread( xthreadInfo &info )` sets threadHandle back to 0
+- function `void Sys_EnterCriticalSection( int index )`
+- function `void Sys_InitThreads( void )`
+- function `void Sys_LeaveCriticalSection( int index )`
+- function `void Sys_ShutdownThreads( void )`
+- function `void Sys_Sleep( int msec )` allow game to yield CPU time NOTE: due to SDL_TIMESLICE this is very bad portability karma, and should be completely removed
+- function `void Sys_TriggerEvent( int index )`
+- function `void Sys_WaitForEvent( int index )`
+- variable `static SDL_cond *[4] cond`
+- variable `static SDL_mutex *[5] mutex`
+- variable `static SDL_threadID mainThreadID`
+- variable `static bool mainThreadIDset`
+- variable `static bool[4] signaled`
+- variable `static bool[4] waiting`
+- variable `static size_t thread_count`
+- variable `static xthreadInfo *[10] thread`
+- macro `#define SDL_CondSignal`
+- macro `#define SDL_CondWait`
+- macro `#define SDL_CreateCond`
+- macro `#define SDL_DestroyCond`
+- macro `#define SDL_GetCurrentThreadID` in SDL3 SDL_ThreadID is the type (that's called SDL_threadID with lowercase-t in SDL2), in SDL1.2 and SDL2 SDL_ThreadID() is a function that returns the current thread's ID... So use SDL_GetCurrentThreadID() in all cases to avoid this clash
+- macro `#define SDL_cond`
+- macro `#define SDL_mutex` backwards-compat with SDL2
+- macro `#define SDL_threadID`

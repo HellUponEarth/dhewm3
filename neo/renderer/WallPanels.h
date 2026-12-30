@@ -14,7 +14,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #ifndef __WALLPANELS_H__
 #define __WALLPANELS_H__
 
-// Code Modification - Wall Panels: levels are flat walls with pictures of machinery on them. A modelled version of a
+// levels are flat walls with pictures of machinery on them. A modelled version of a
 // picture can take its place, cut to shape where a wall shows only a part of the picture. Only what is drawn changes: the level
 // files, collision, visibility and the AI's paths are not touched.
 //
@@ -110,6 +110,5 @@ void	R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, id
 // the panel whose light this is, NULL if there is none
 const wallPanel_t *R_WallPanels_OfLight( const idList<wallPanel_t> &panels, const idVec3 &lightOrigin );
 void	R_WallPanels_EndMap( const idList<wallPanel_t> &panels );
-// End of Code Modification - Wall Panels
 
 #endif /* !__WALLPANELS_H__ */

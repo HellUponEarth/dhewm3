@@ -26,9 +26,9 @@ static const goreLevel_t	goreLevels[NUM_GORE_LEVELS] = {
 };
 
 /*
-================
+====================
 GoreLevel
-================
+====================
 */
 const goreLevel_t &GoreLevel( void ) {
 	return goreLevels[idMath::ClampInt( 1, NUM_GORE_LEVELS, goreManager.Level() ) - 1];

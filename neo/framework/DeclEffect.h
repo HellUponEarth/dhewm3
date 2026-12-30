@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Effects: clean-room declaration of the .fx effect format used by
+// clean-room declaration of the .fx effect format used by
 // Quake 4 (effects/*.fx, decl keyword "effect"). It was written from the effect files themselves
 // and the observed behaviour in game, not from any Raven or reverse engineered source, so the
 // engine stays shareable under the GPL. The runtime that plays these decls is renderer/EffectSystem.cpp.
@@ -183,8 +183,22 @@ typedef struct fxSegment_s {
 	fxParticle_t			particle;
 } fxSegment_t;
 
+/*
+===============================================================================
+
+	idDeclEffect
+
+	One effect (.fx) of Quake 4: the parsed segments that idEffectSystem plays.
+
+===============================================================================
+*/
+
 class idDeclEffect : public idDecl {
 public:
+	float					size;			// bounding radius around the origin
+	bool					hasLoopingParts;// constant segments
+	idList<fxSegment_t *>	segments;
+
 							idDeclEffect();
 	virtual					~idDeclEffect();
 
@@ -195,10 +209,6 @@ public:
 	virtual void			Print( void ) const;
 
 	int						FindSegment( const char *name ) const;
-
-	float					size;			// bounding radius around the origin
-	bool					hasLoopingParts;// constant segments
-	idList<fxSegment_t *>	segments;
 
 private:
 	bool					ParseSegment( idLexer &src, fxSegment_t *seg );
@@ -215,4 +225,3 @@ void DeclEffect_Register( idDeclManager *declManager );
 
 #endif /* !__DECLEFFECT_H__ */
 
-// End of Code Modification - Quake 4 Effects

@@ -58,7 +58,8 @@ public:
 	virtual void			Evaluate( void );
 	virtual void			ClearJointMods( void );
 
-	bool					SolveTwoBones( const idVec3 &startPos, const idVec3 &endPos, const idVec3 &dir, float len0, float len1, idVec3 &jointPos );
+	// Code Modification - Wound Reactions: static, the hands of the wounded ( WoundReact.cpp ) use it without an idIK
+	static bool				SolveTwoBones( const idVec3 &startPos, const idVec3 &endPos, const idVec3 &dir, float len0, float len1, idVec3 &jointPos );
 	float					GetBoneAxis( const idVec3 &startPos, const idVec3 &endPos, const idVec3 &dir, idMat3 &axis );
 
 protected:

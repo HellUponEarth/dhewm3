@@ -26,6 +26,22 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPlayer and idInventory: the marine.
+
+	Every tic:				idPlayer::Think
+	Movement:				physics/Physics_Player.cpp, speeds: AdjustSpeed and the pm_ cvars
+	Damage and armor:		CalcDamagePoints, Damage. Dying: Killed
+	Weapons:				SelectWeapon, UpdateWeapon, Weapon.cpp
+	Key presses:			PerformImpulse (one press), usercmd.buttons (held)
+	View:					CalculateViewWeaponPos, CalculateFirstPersonView, GetViewPos
+	HUD:					UpdateHudStats, UpdateHudWeapon, DrawHUD. PDA: UpdatePDAInfo, GivePDA
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/NetworkSystem.h"
@@ -107,7 +123,13 @@ static idCVar g_healthRegen( "g_healthRegen", "0", CVAR_GAME | CVAR_ARCHIVE | CV
 static const int	REGEN_DELAY			= 5000;	// msec without damage before health comes back
 static const int	UNLIMITED_AMMO_MIN	= 100;	// what an empty weapon counts as holding
 
-// The Soul Cube and the Artifact count their charge as ammo: they'd always be ready.
+/*
+====================
+AmmoIsUnlimited
+
+	The Soul Cube and the Artifact count their charge as ammo: they'd always be ready.
+====================
+*/
 static bool AmmoIsUnlimited( ammo_t type ) {
 	if ( !g_unlimitedAmmo.GetBool() || gameLocal.isMultiplayer ) {
 		return false;
@@ -3513,7 +3535,6 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
 				TogglePDA();
 			}
 			objectiveSystem->HandleNamedEvent( "showPDATip" );
-			//ShowTip( spawnArgs.GetString( "text_infoTitle" ), spawnArgs.GetString( "text_firstPDA" ), true );
 		}
 
 		if ( inventory.pdas.Num() > 1 && pda->GetNumVideos() > 0 && hud ) {
@@ -3651,10 +3672,12 @@ void idPlayer::NextBestWeapon( void ) {
 
 /*
 ===============
-idPlayer::NextWeapon
+idPlayer::CycleWeapon
+
+To the next (1) or previous (-1) weapon that has ammo.
 ===============
 */
-void idPlayer::NextWeapon( void ) {
+void idPlayer::CycleWeapon( int step ) {
 	const char *weap;
 	int w;
 
@@ -3673,9 +3696,11 @@ void idPlayer::NextWeapon( void ) {
 
 	w = idealWeapon;
 	while( 1 ) {
-		w++;
+		w += step;
 		if ( w >= MAX_WEAPONS ) {
 			w = 0;
+		} else if ( w < 0 ) {
+			w = MAX_WEAPONS - 1;
 		}
 		weap = spawnArgs.GetString( va( "def_weapon%d", w ) );
 		if ( !spawnArgs.GetBool( va( "weapon%d_cycle", w ) ) ) {
@@ -3701,52 +3726,20 @@ void idPlayer::NextWeapon( void ) {
 
 /*
 ===============
+idPlayer::NextWeapon
+===============
+*/
+void idPlayer::NextWeapon( void ) {
+	CycleWeapon( 1 );
+}
+
+/*
+===============
 idPlayer::PrevWeapon
 ===============
 */
 void idPlayer::PrevWeapon( void ) {
-	const char *weap;
-	int w;
-
-	if ( !weaponEnabled || spectating || hiddenWeapon || gameLocal.inCinematic || gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) || health < 0 ) {
-		return;
-	}
-
-	if ( gameLocal.isClient ) {
-		return;
-	}
-
-	// check if we have any weapons
-	if ( !inventory.weapons ) {
-		return;
-	}
-
-	w = idealWeapon;
-	while( 1 ) {
-		w--;
-		if ( w < 0 ) {
-			w = MAX_WEAPONS - 1;
-		}
-		weap = spawnArgs.GetString( va( "def_weapon%d", w ) );
-		if ( !spawnArgs.GetBool( va( "weapon%d_cycle", w ) ) ) {
-			continue;
-		}
-		if ( !weap[ 0 ] ) {
-			continue;
-		}
-		if ( ( inventory.weapons & ( 1 << w ) ) == 0 ) {
-			continue;
-		}
-		if ( inventory.HasAmmo( weap ) ) {
-			break;
-		}
-	}
-
-	if ( ( w != currentWeapon ) && ( w != idealWeapon ) ) {
-		idealWeapon = w;
-		weaponSwitchTime = gameLocal.time + WEAPON_SWITCH_DELAY;
-		UpdateHudWeapon();
-	}
+	CycleWeapon( -1 );
 }
 
 /*
@@ -5618,15 +5611,6 @@ void idPlayer::TogglePDA( void ) {
 
 /*
 ==============
-idPlayer::ToggleScoreboard
-==============
-*/
-void idPlayer::ToggleScoreboard( void ) {
-	scoreBoardOpen ^= 1;
-}
-
-/*
-==============
 idPlayer::Spectate
 ==============
 */
@@ -6382,13 +6366,33 @@ void idPlayer::StartFxOnBone( const char *fx, const char *bone ) {
 
 /*
 ==============
+idPlayer::UpdateHeadAndShadows
+
+The player's own view shows neither the shadow of the body nor shadows from the muzzle flash.
+==============
+*/
+void idPlayer::UpdateHeadAndShadows( void ) {
+	const int hideShadowIn = ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() ) ? 0 : entityNumber + 1;
+
+	renderEntity.suppressShadowInViewID = hideShadowIn;
+	renderEntity.suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
+
+	if ( head.GetEntity() ) {
+		renderEntity_t *headRenderEnt = head.GetEntity()->GetRenderEntity();
+		headRenderEnt->customSkin = influenceSkin;
+		headRenderEnt->suppressShadowInViewID = hideShadowIn;
+		headRenderEnt->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
+	}
+}
+
+/*
+==============
 idPlayer::Think
 
 Called every tic for each player
 ==============
 */
 void idPlayer::Think( void ) {
-	renderEntity_t *headRenderEnt;
 
 	UpdatePlayerIcons();
 
@@ -6546,36 +6550,7 @@ void idPlayer::Think( void ) {
 		DrawPlayerIcons();
 	}
 
-	if ( head.GetEntity() ) {
-		headRenderEnt = head.GetEntity()->GetRenderEntity();
-	} else {
-		headRenderEnt = NULL;
-	}
-
-	if ( headRenderEnt ) {
-		if ( influenceSkin ) {
-			headRenderEnt->customSkin = influenceSkin;
-		} else {
-			headRenderEnt->customSkin = NULL;
-		}
-	}
-
-	if ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() ) {
-		renderEntity.suppressShadowInViewID	= 0;
-		if ( headRenderEnt ) {
-			headRenderEnt->suppressShadowInViewID = 0;
-		}
-	} else {
-		renderEntity.suppressShadowInViewID	= entityNumber+1;
-		if ( headRenderEnt ) {
-			headRenderEnt->suppressShadowInViewID = entityNumber+1;
-		}
-	}
-	// never cast shadows from our first-person muzzle flashes
-	renderEntity.suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
-	if ( headRenderEnt ) {
-		headRenderEnt->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
-	}
+	UpdateHeadAndShadows();
 
 	if ( !g_stopTime.GetBool() ) {
 		UpdateAnimation();
@@ -7499,10 +7474,6 @@ void idPlayer::CalculateFirstPersonView( void ) {
 	} else {
 		// offset for local bobbing and kicks
 		GetViewPos( firstPersonViewOrigin, firstPersonViewAxis );
-#if 0
-		// shakefrom sound stuff only happens in first person
-		firstPersonViewAxis = firstPersonViewAxis * playerView.ShakeAxis();
-#endif
 	}
 }
 
@@ -7809,16 +7780,6 @@ void idPlayer::Event_StopFxFov( void ) {
 
 /*
 ==================
-idPlayer::StartFxFov
-==================
-*/
-void idPlayer::StartFxFov( float duration ) {
-	fxFov = true;
-	PostEventSec( &EV_Player_StopFxFov, duration );
-}
-
-/*
-==================
 idPlayer::Event_EnableWeapon
 ==================
 */
@@ -8011,7 +7972,6 @@ idPlayer::ClientPredictionThink
 ================
 */
 void idPlayer::ClientPredictionThink( void ) {
-	renderEntity_t *headRenderEnt;
 
 	oldFlags = usercmd.flags;
 	oldButtons = usercmd.buttons;
@@ -8101,36 +8061,7 @@ void idPlayer::ClientPredictionThink( void ) {
 
 	UpdateDeathSkin( false );
 
-	if ( head.GetEntity() ) {
-		headRenderEnt = head.GetEntity()->GetRenderEntity();
-	} else {
-		headRenderEnt = NULL;
-	}
-
-	if ( headRenderEnt ) {
-		if ( influenceSkin ) {
-			headRenderEnt->customSkin = influenceSkin;
-		} else {
-			headRenderEnt->customSkin = NULL;
-		}
-	}
-
-	if ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() ) {
-		renderEntity.suppressShadowInViewID	= 0;
-		if ( headRenderEnt ) {
-			headRenderEnt->suppressShadowInViewID = 0;
-		}
-	} else {
-		renderEntity.suppressShadowInViewID	= entityNumber+1;
-		if ( headRenderEnt ) {
-			headRenderEnt->suppressShadowInViewID = entityNumber+1;
-		}
-	}
-	// never cast shadows from our first-person muzzle flashes
-	renderEntity.suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
-	if ( headRenderEnt ) {
-		headRenderEnt->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
-	}
+	UpdateHeadAndShadows();
 
 	if ( !gameLocal.inCinematic ) {
 		UpdateAnimation();

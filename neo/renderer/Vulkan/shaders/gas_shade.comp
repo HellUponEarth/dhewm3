@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - Volumetric Gas: the bricks the picture is drawn from: scattered light and extinction, and heat, with a
+// the bricks the picture is drawn from: scattered light and extinction, and heat, with a
 // border of the neighbors' cells so that the ray march needs one filtered read per sample. Also tells the CPU
 // what each block holds, which decides where blocks are added and removed.
 #define GAS_SIM
@@ -21,6 +21,11 @@ shared uint sides;
 
 int level;
 
+/*
+====================
+Cell
+====================
+*/
 bool Cell( ivec3 cell, out vec4 density, out float heat ) {
 	density = vec4( 0.0 );
 	heat = 0.0;
@@ -34,6 +39,11 @@ bool Cell( ivec3 cell, out vec4 density, out float heat ) {
 	return true;
 }
 
+/*
+====================
+LightAt
+====================
+*/
 vec3 LightAt( ivec3 cell ) {
 	vec3 q = ( vec3( cell ) + 0.5 ) * 0.5 - 0.5;
 	ivec3 i = ivec3( floor( q ) );
@@ -103,4 +113,3 @@ void main() {
 		stats[b.slot] = sides | min( maxHeat, 4095u ) << 6 | min( maxDensity, 16383u ) << 18;
 	}
 }
-// End of Code Modification - Volumetric Gas

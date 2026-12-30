@@ -12,7 +12,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 
 
-// Code Modification - Half Resolution Particles ///////////////////////////////////////////////////////
 // Smoke, steam and fire up close cover the screen many times over, and every layer is blended at full resolution although
 // the pictures on the particles are soft and magnified. Surfaces that qualify (VK_HalfResSurface in vk_backend.cpp) are
 // drawn into a layer of a quarter of the pixels instead, which goes over the picture when something else has to be drawn on
@@ -52,6 +51,11 @@ static struct {
 	bool							failed;
 } vkhr;
 
+/*
+====================
+VK_HalfRes_Shutdown
+====================
+*/
 void VK_HalfRes_Shutdown( void ) {
 	vkhr.compositeSet = vkhr.depthSet = nullptr;
 	vkhr.compositePipeline = vkhr.depthPipeline = nullptr;
@@ -62,16 +66,11 @@ void VK_HalfRes_Shutdown( void ) {
 	vkhr.failed = false;
 }
 
-static nvrhi::ShaderHandle VK_HalfRes_Shader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
-	if ( !bin ) {
-		return nullptr;
-	}
-	nvrhi::ShaderDesc desc;
-	desc.setShaderType( type ).setDebugName( name ).setEntryName( "main" );
-	return vkr.device->createShader( desc, bin->code, bin->size );
-}
-
+/*
+====================
+VK_HalfRes_Texture
+====================
+*/
 static nvrhi::TextureHandle VK_HalfRes_Texture( nvrhi::Format format, const char *name, const nvrhi::Color &clear ) {
 	nvrhi::TextureDesc desc;
 	desc.width = ( vkr.width + 1 ) / 2;
@@ -85,10 +84,15 @@ static nvrhi::TextureHandle VK_HalfRes_Texture( nvrhi::Format format, const char
 	return vkr.device->createTexture( desc );
 }
 
+/*
+====================
+VK_HalfRes_Pipeline
+====================
+*/
 static nvrhi::GraphicsPipelineHandle VK_HalfRes_Pipeline( const char *fragment, bool blend, const nvrhi::FramebufferInfo &info ) {
 	nvrhi::GraphicsPipelineDesc desc;
-	desc.VS = VK_HalfRes_Shader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
-	desc.PS = VK_HalfRes_Shader( fragment, nvrhi::ShaderType::Pixel );
+	desc.VS = VK_LoadShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
+	desc.PS = VK_LoadShader( fragment, nvrhi::ShaderType::Pixel );
 	desc.primType = nvrhi::PrimitiveType::TriangleList;
 	desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
 	desc.renderState.rasterState.setCullNone().setScissorEnable( true );
@@ -104,7 +108,13 @@ static nvrhi::GraphicsPipelineHandle VK_HalfRes_Pipeline( const char *fragment, 
 	return vkr.device->createGraphicsPipeline( desc, info );
 }
 
-// textures of the window's size, pipelines and sets; false when the driver refuses something
+/*
+====================
+VK_HalfRes_Ensure
+
+	Textures of the window's size, pipelines and sets; false when the driver refuses something
+====================
+*/
 static bool VK_HalfRes_Ensure( nvrhi::ITexture *sceneDepth ) {
 	if ( vkhr.failed ) {
 		return false;
@@ -159,6 +169,11 @@ static bool VK_HalfRes_Ensure( nvrhi::ITexture *sceneDepth ) {
 	return vkhr.compositeSet && vkhr.depthSet;
 }
 
+/*
+====================
+VK_HalfRes_Fullscreen
+====================
+*/
 static void VK_HalfRes_Fullscreen( nvrhi::ICommandList *cmd, nvrhi::IGraphicsPipeline *pipeline, nvrhi::IFramebuffer *framebuffer,
 								   nvrhi::IBindingSet *set, const nvrhi::Rect &rect, const vkHalfResParms_t &parms ) {
 	const nvrhi::FramebufferInfoEx &info = framebuffer->getFramebufferInfo();
@@ -173,7 +188,13 @@ static void VK_HalfRes_Fullscreen( nvrhi::ICommandList *cmd, nvrhi::IGraphicsPip
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
 }
 
-// the layer's depth picture for the part of the window that the view covers
+/*
+====================
+VK_HalfRes_BeginView
+
+	The layer's depth picture for the part of the window that the view covers
+====================
+*/
 bool VK_HalfRes_BeginView( nvrhi::ICommandList *cmd, nvrhi::ITexture *sceneDepth, const nvrhi::Rect &view ) {
 	if ( !VK_HalfRes_Ensure( sceneDepth ) ) {
 		return false;
@@ -186,19 +207,40 @@ bool VK_HalfRes_BeginView( nvrhi::ICommandList *cmd, nvrhi::ITexture *sceneDepth
 	return true;
 }
 
+/*
+====================
+VK_HalfRes_Clear
+====================
+*/
 void VK_HalfRes_Clear( nvrhi::ICommandList *cmd ) {
 	cmd->clearTextureFloat( vkhr.color, nvrhi::AllSubresources, nvrhi::Color( 0.0f, 0.0f, 0.0f, 1.0f ) );
 }
 
+/*
+====================
+VK_HalfRes_Framebuffer
+====================
+*/
 nvrhi::IFramebuffer *VK_HalfRes_Framebuffer( void ) {
 	return vkhr.colorFramebuffer;
 }
 
+/*
+====================
+VK_HalfRes_Depth
+====================
+*/
 nvrhi::ITexture *VK_HalfRes_Depth( void ) {
 	return vkhr.depth;
 }
 
-// rect: window pixels that the layer covers
+/*
+====================
+VK_HalfRes_Composite
+
+	rect: window pixels that the layer covers
+====================
+*/
 void VK_HalfRes_Composite( nvrhi::ICommandList *cmd, const nvrhi::Rect &rect, const float *projection ) {
 	vkHalfResParms_t parms;
 	parms.rect[0] = rect.minX / 2;
@@ -210,4 +252,3 @@ void VK_HalfRes_Composite( nvrhi::ICommandList *cmd, const nvrhi::Rect &rect, co
 	parms.projection[2] = parms.projection[3] = 0.0f;
 	VK_HalfRes_Fullscreen( cmd, vkhr.compositePipeline, vkr.backFramebuffer, vkhr.compositeSet, rect, parms );
 }
-// End of Code Modification - Half Resolution Particles ////////////////////////////////////////////////

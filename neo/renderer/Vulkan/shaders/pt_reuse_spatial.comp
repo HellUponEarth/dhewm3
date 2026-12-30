@@ -42,11 +42,22 @@ layout( set = 0, binding = 397, rgba16f ) uniform image2D ioSpecular;	// radianc
 
 const int MAX_NEIGHBORS = 8;
 
+/*
+====================
+PixelIndex
+====================
+*/
 uint PixelIndex( ivec2 pixel ) {
 	return uint( pixel.y ) * uint( lc.renderSize.x ) + uint( pixel.x );
 }
 
-// a random pixel around this one that shows a similar surface
+/*
+====================
+Neighbor
+
+	A random pixel around this one that shows a similar surface
+====================
+*/
 bool Neighbor( ivec2 pixel, PTSurface s, inout uint state, out ivec2 q ) {
 	float a = Rand( state ) * 6.28318531;
 	float d = sqrt( Rand( state ) ) * pt.reuse2.z;

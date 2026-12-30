@@ -433,6 +433,8 @@ private:
 
 	idList<pack_t *>		serverPaks;
 	bool					loadedFileFromDir;		// set to true once a file was loaded from a directory - can't switch to pure anymore
+	idStr					BuildWritePath( const char *relativePath, const char *basePath );
+
 	idList<int>				restartChecksums;		// used during a restart to set things in right order
 	idList<int>				addonChecksums;			// list of checksums that should go to the search list directly ( for restarts )
 
@@ -467,7 +469,6 @@ private:
 							// searches all the paks, no pure check
 	pack_t *				GetPackForChecksum( int checksum, bool searchAddons = false );
 							// searches all the paks, no pure check
-	pack_t *				FindPakForFileChecksum( const char *relativePath, int fileChecksum, bool bReference );
 	idFile_InZip *			ReadFileFromZip( pack_t *pak, fileInPack_t *pakFile, const char *relativePath );
 	int						GetFileChecksum( idFile *file );
 	pureStatus_t			GetPackStatus( pack_t *pak );
@@ -1887,7 +1888,6 @@ int	idFileSystemLocal::ListOSFiles( const char *directory, const char *extension
 		j = (i+MAX_CACHED_DIRS) % MAX_CACHED_DIRS;
 		if ( dir_cache[j].Matches( directory, extension ) ) {
 			if ( fs_debug.GetInteger() ) {
-				//common->Printf( "idFileSystemLocal::ListOSFiles: cache hit: %s\n", directory );
 			}
 			list = dir_cache[j];
 			return list.Num();
@@ -1896,7 +1896,6 @@ int	idFileSystemLocal::ListOSFiles( const char *directory, const char *extension
 	}
 
 	if ( fs_debug.GetInteger() ) {
-		//common->Printf( "idFileSystemLocal::ListOSFiles: cache miss: %s\n", directory );
 	}
 
 	ret = Sys_ListFiles( directory, extension, list );
@@ -1917,45 +1916,41 @@ int	idFileSystemLocal::ListOSFiles( const char *directory, const char *extension
 
 /*
 ================
-idFileSystemLocal::Dir_f
+ListDir
 ================
 */
-void idFileSystemLocal::Dir_f( const idCmdArgs &args ) {
-	idStr		relativePath;
-	idStr		extension;
-	idFileList *fileList;
-	int			i;
-
+static void ListDir( const idCmdArgs &args, bool tree ) {
 	if ( args.Argc() < 2 || args.Argc() > 3 ) {
-		common->Printf( "usage: dir <directory> [extension]\n" );
+		common->Printf( "usage: %s <directory> [extension]\n", tree ? "dirtree" : "dir" );
 		return;
 	}
 
-	if ( args.Argc() == 2 ) {
-		relativePath = args.Argv( 1 );
-		extension = "";
-	}
-	else {
-		relativePath = args.Argv( 1 );
-		extension = args.Argv( 2 );
-		if ( extension[0] != '.' ) {
-			common->Warning( "extension should have a leading dot" );
-		}
+	idStr relativePath = args.Argv( 1 );
+	idStr extension = args.Argv( 2 );
+	if ( args.Argc() == 3 && extension[0] != '.' ) {
+		common->Warning( "extension should have a leading dot" );
 	}
 	relativePath.BackSlashesToSlashes();
 	relativePath.StripTrailing( '/' );
 
-	common->Printf( "Listing of %s/*%s\n", relativePath.c_str(), extension.c_str() );
+	common->Printf( "Listing of %s/*%s%s\n", relativePath.c_str(), extension.c_str(), tree ? " /s" : "" );
 	common->Printf( "---------------\n" );
 
-	fileList = fileSystemLocal.ListFiles( relativePath, extension );
-
-	for ( i = 0; i < fileList->GetNumFiles(); i++ ) {
+	idFileList *fileList = tree ? fileSystem->ListFilesTree( relativePath, extension ) : fileSystem->ListFiles( relativePath, extension );
+	for ( int i = 0; i < fileList->GetNumFiles(); i++ ) {
 		common->Printf( "%s\n", fileList->GetFile( i ) );
 	}
-	common->Printf( "%d files\n", fileList->list.Num() );
+	common->Printf( "%d files\n", fileList->GetNumFiles() );
+	fileSystem->FreeFileList( fileList );
+}
 
-	fileSystemLocal.FreeFileList( fileList );
+/*
+================
+idFileSystemLocal::Dir_f
+================
+*/
+void idFileSystemLocal::Dir_f( const idCmdArgs &args ) {
+	ListDir( args, false );
 }
 
 /*
@@ -1964,41 +1959,7 @@ idFileSystemLocal::DirTree_f
 ================
 */
 void idFileSystemLocal::DirTree_f( const idCmdArgs &args ) {
-	idStr		relativePath;
-	idStr		extension;
-	idFileList *fileList;
-	int			i;
-
-	if ( args.Argc() < 2 || args.Argc() > 3 ) {
-		common->Printf( "usage: dirtree <directory> [extension]\n" );
-		return;
-	}
-
-	if ( args.Argc() == 2 ) {
-		relativePath = args.Argv( 1 );
-		extension = "";
-	}
-	else {
-		relativePath = args.Argv( 1 );
-		extension = args.Argv( 2 );
-		if ( extension[0] != '.' ) {
-			common->Warning( "extension should have a leading dot" );
-		}
-	}
-	relativePath.BackSlashesToSlashes();
-	relativePath.StripTrailing( '/' );
-
-	common->Printf( "Listing of %s/*%s /s\n", relativePath.c_str(), extension.c_str() );
-	common->Printf( "---------------\n" );
-
-	fileList = fileSystemLocal.ListFilesTree( relativePath, extension );
-
-	for ( i = 0; i < fileList->GetNumFiles(); i++ ) {
-		common->Printf( "%s\n", fileList->GetFile( i ) );
-	}
-	common->Printf( "%d files\n", fileList->list.Num() );
-
-	fileSystemLocal.FreeFileList( fileList );
+	ListDir( args, true );
 }
 
 /*
@@ -2340,6 +2301,26 @@ void idFileSystemLocal::FollowAddonDependencies( pack_t *pak ) {
 
 /*
 ================
+PrintPurePaks
+
+What a restart for a pure server has found so far and what it still looks for.
+================
+*/
+static void PrintPurePaks( const idList<pack_t *> &found, const idList<int> &left ) {
+	idStr checks;
+	for ( int i = 0; i < found.Num(); i++ ) {
+		checks += va( "%p ", found[ i ] );
+	}
+	common->Printf( "%d pure paks - %s \n", found.Num(), checks.c_str() );
+	checks.Clear();
+	for ( int i = 0; i < left.Num(); i++ ) {
+		checks += va( "%x ", left[ i ] );
+	}
+	common->Printf( "%d paks left - %s\n", left.Num(), checks.c_str() );
+}
+
+/*
+================
 idFileSystemLocal::Startup
 ================
 */
@@ -2459,17 +2440,7 @@ void idFileSystemLocal::Startup( void ) {
 						// last of the list can't be swapped back
 						if ( fs_debug.GetBool() ) {
 							common->Printf( "found pure checksum %x at index %d, but the end of search path is reached\n", ( *search )->pack->checksum, i );
-							idStr checks;
-							checks.Clear();
-							for ( i = 0; i < serverPaks.Num(); i++ ) {
-								checks += va( "%p ", serverPaks[ i ] );
-							}
-							common->Printf( "%d pure paks - %s \n", serverPaks.Num(), checks.c_str() );
-							checks.Clear();
-							for ( i = 0; i < restartChecksums.Num(); i++ ) {
-								checks += va( "%x ", restartChecksums[ i ] );
-							}
-							common->Printf( "%d paks left - %s\n", restartChecksums.Num(), checks.c_str() );
+							PrintPurePaks( serverPaks, restartChecksums );
 						}
 						common->FatalError( "Failed to restart with pure mode restrictions for server connect" );
 					}
@@ -2491,17 +2462,7 @@ void idFileSystemLocal::Startup( void ) {
 		// the list must be empty
 		if ( restartChecksums.Num() ) {
 			if ( fs_debug.GetBool() ) {
-				idStr checks;
-				checks.Clear();
-				for ( i = 0; i < serverPaks.Num(); i++ ) {
-					checks += va( "%p ", serverPaks[ i ] );
-				}
-				common->Printf( "%d pure paks - %s \n", serverPaks.Num(), checks.c_str() );
-				checks.Clear();
-				for ( i = 0; i < restartChecksums.Num(); i++ ) {
-					checks += va( "%x ", restartChecksums[ i ] );
-				}
-				common->Printf( "%d paks left - %s\n", restartChecksums.Num(), checks.c_str() );
+				PrintPurePaks( serverPaks, restartChecksums );
 			}
 			common->FatalError( "Failed to restart with pure mode restrictions for server connect" );
 		}
@@ -2836,7 +2797,7 @@ void idFileSystemLocal::Init( void ) {
 	if ( ReadFile( "default.cfg", NULL, NULL ) <= 0 ) {
 		// DG: the demo gamedata is in demo/ instead of base/. to make it "just work", add a fallback for that
 		// Code Modification - Game Profiles: The Doom 3 demo fallback makes no sense for other games.
-		if(Com_IsDoom3Profile() && (fs_game.GetString()[0] == '\0' || idStr::Icmp(fs_game.GetString(), BASE_GAMEDIR) == 0)) {
+		if ( Com_IsDoom3Profile() && ( fs_game.GetString()[0] == '\0' || idStr::Icmp( fs_game.GetString(), BASE_GAMEDIR ) == 0 ) ) {
 			common->Warning("Couldn't find default.cfg in %s/, trying again with demo/\n", BASE_GAMEDIR);
 			fs_game.SetString("demo");
 			fs_game_base.SetString("demo");
@@ -3346,7 +3307,13 @@ idFile *idFileSystemLocal::OpenFileRead( const char *relativePath, bool allowCop
 }
 
 // Code Modification - KTX2 Textures
-// place in the search path of the folder or pack that an open file came from
+/*
+====================
+idFileSystemLocal::SearchPathIndex
+
+	place in the search path of the folder or pack that an open file came from
+====================
+*/
 int idFileSystemLocal::SearchPathIndex( idFile *file, const char *relativePath, const pack_t *pak ) {
 	int index = 0;
 	for ( searchpath_t *search = searchPaths; search; search = search->next, index++ ) {
@@ -3358,6 +3325,11 @@ int idFileSystemLocal::SearchPathIndex( idFile *file, const char *relativePath, 
 	return index;
 }
 
+/*
+====================
+FileSystem_OpenNearest
+====================
+*/
 idFile *FileSystem_OpenNearest( const char *first, const char *second, bool &openedSecond ) {
 	const int flags = FSFLAG_SEARCH_DIRS | FSFLAG_SEARCH_PAKS;
 	pack_t *pakA = NULL, *pakB = NULL;
@@ -3374,24 +3346,28 @@ idFile *FileSystem_OpenNearest( const char *first, const char *second, bool &ope
 
 /*
 ===========
-idFileSystemLocal::OpenFileWrite
+idFileSystemLocal::BuildWritePath
+
+In the folder that the cvar basePath names, or fs_savepath if it names none.
 ===========
 */
-idFile *idFileSystemLocal::OpenFileWrite( const char *relativePath, const char *basePath ) {
-	const char *path;
-	idStr OSpath;
-	idFile_Permanent *f;
-
+idStr idFileSystemLocal::BuildWritePath( const char *relativePath, const char *basePath ) {
 	if ( !searchPaths ) {
 		common->FatalError( "Filesystem call made without initialization\n" );
 	}
 
-	path = cvarSystem->GetCVarString( basePath );
-	if ( !path[0] ) {
-		path = fs_savepath.GetString();
-	}
+	const char *path = cvarSystem->GetCVarString( basePath );
+	return BuildOSPath( path[0] ? path : fs_savepath.GetString(), gameFolder, relativePath );
+}
 
-	OSpath = BuildOSPath( path, gameFolder, relativePath );
+/*
+===========
+idFileSystemLocal::OpenFileWrite
+===========
+*/
+idFile *idFileSystemLocal::OpenFileWrite( const char *relativePath, const char *basePath ) {
+	idFile_Permanent *f;
+	idStr OSpath = BuildWritePath( relativePath, basePath );
 
 	if ( fs_debug.GetInteger() ) {
 		common->Printf( "idFileSystem::OpenFileWrite: %s\n", OSpath.c_str() );
@@ -3492,20 +3468,8 @@ idFileSystemLocal::OpenFileAppend
 ===========
 */
 idFile *idFileSystemLocal::OpenFileAppend( const char *relativePath, bool sync, const char *basePath ) {
-	const char *path;
-	idStr OSpath;
 	idFile_Permanent *f;
-
-	if ( !searchPaths ) {
-		common->FatalError( "Filesystem call made without initialization\n" );
-	}
-
-	path = cvarSystem->GetCVarString( basePath );
-	if ( !path[0] ) {
-		path = fs_savepath.GetString();
-	}
-
-	OSpath = BuildOSPath( path, gameFolder, relativePath );
+	idStr OSpath = BuildWritePath( relativePath, basePath );
 	CreateOSPath( OSpath );
 
 	if ( fs_debug.GetInteger() ) {
@@ -3777,48 +3741,6 @@ bool idFileSystemLocal::PerformingCopyFiles( void ) const {
 
 /*
 =================
-idFileSystemLocal::FindPakForFileChecksum
-=================
-*/
-pack_t *idFileSystemLocal::FindPakForFileChecksum( const char *relativePath, int findChecksum, bool bReference ) {
-	searchpath_t	*search;
-	pack_t			*pak;
-	fileInPack_t	*pakFile;
-	int				hash;
-	assert( !serverPaks.Num() );
-	hash = HashFileName( relativePath );
-	for ( search = searchPaths; search; search = search->next ) {
-		if ( search->pack && search->pack->hashTable[ hash ] ) {
-			pak = search->pack;
-			for ( pakFile = pak->hashTable[ hash ]; pakFile; pakFile = pakFile->next ) {
-				if ( !FilenameCompare( pakFile->name, relativePath ) ) {
-					idFile_InZip *file = ReadFileFromZip( pak, pakFile, relativePath );
-					if ( findChecksum == GetFileChecksum( file ) ) {
-						if ( fs_debug.GetBool() ) {
-							common->Printf( "found '%s' with checksum 0x%x in pak '%s'\n", relativePath, findChecksum, pak->pakFilename.c_str() );
-						}
-						if ( bReference ) {
-							pak->referenced = true;
-							// FIXME: use dependencies for pak references
-						}
-						CloseFile( file );
-						return pak;
-					} else if ( fs_debug.GetBool() ) {
-						common->Printf( "'%s' in pak '%s' has != checksum %x\n", relativePath, pak->pakFilename.c_str(), GetFileChecksum( file ) );
-					}
-					CloseFile( file );
-				}
-			}
-		}
-	}
-	if ( fs_debug.GetBool() ) {
-		common->Printf( "no pak file found for '%s' checksumed %x\n", relativePath, findChecksum );
-	}
-	return NULL;
-}
-
-/*
-=================
 idFileSystemLocal::GetFileChecksum
 =================
 */
@@ -3901,21 +3823,6 @@ bool idFileSystemLocal::HasD3XP( void ) {
 		return true;
 	}
 
-#if 0
-	// check for a d3xp directory with a pk4 file
-	// copied over from ListMods - only looks in basepath
-	ListOSFiles( fs_basepath.GetString(), "/", dirs );
-	for ( i = 0; i < dirs.Num(); i++ ) {
-		if ( dirs[i].Icmp( "d3xp" ) == 0 ) {
-			gamepath = BuildOSPath( fs_basepath.GetString(), dirs[ i ], "" );
-			ListOSFiles( gamepath, ".pk4", pk4s );
-			if ( pk4s.Num() ) {
-				d3xp = 1;
-				return true;
-			}
-		}
-	}
-#else
 	// check for d3xp's d3xp/pak000.pk4 in any search path
 	// checking wether the pak is loaded by checksum wouldn't be enough:
 	// we may have a different fs_game right now but still need to reply that it's installed
@@ -3933,7 +3840,6 @@ bool idFileSystemLocal::HasD3XP( void ) {
 			return true;
 		}
 	}
-#endif
 
 	// if we didn't find a pk4 file then the user might have unpacked so look for default.cfg file
 	// that's the old way mostly used during developement. don't think it hurts to leave it there

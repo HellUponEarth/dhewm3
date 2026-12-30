@@ -1,0 +1,5213 @@
+# framework
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/framework/Atomics.h (ours)
+
+- typedef `typedef struct idAtomicInt64_t idAtomicInt64_t`
+- typedef `typedef struct idAtomicInt_t idAtomicInt_t`
+- typedef `typedef struct idAtomicPtr_t idAtomicPtr_t`
+- function `static bool Atomic_CompareExchangePtr( idAtomicPtr_t *p, void *expected, void *desired )` True if *p was 'expected' and is now 'desired'
+- macro `#define ATOMIC_ADD( a, v )` returns the value before the addition
+- macro `#define ATOMIC_ADD64( a, v )`
+- macro `#define ATOMIC_EXCHANGE_PTR( p, v )`
+- macro `#define ATOMIC_GET( a )`
+- macro `#define ATOMIC_GET64( a )`
+- macro `#define ATOMIC_GET_PTR( p )`
+- macro `#define ATOMIC_PAUSE()`
+- macro `#define ATOMIC_SET( a, v )`
+- macro `#define ATOMIC_SET64( a, v )`
+- macro `#define ATOMIC_SET_PTR( p, v )`
+- struct `struct idAtomicInt64_t`
+- member `long long idAtomicInt64_t::value`
+- struct `struct idAtomicInt_t`
+- member `int idAtomicInt_t::value`
+- struct `struct idAtomicPtr_t`
+- member `void *idAtomicPtr_t::value`
+
+## neo/framework/Automation.cpp (ours)
+
+- typedef `typedef int SOCKET`
+- function `static bool ReadMessage( idStr &message )` Returns true if a complete message was taken from the input.
+- function `static bool SetNonBlocking( SOCKET s )`
+- function `static bool SocketWouldBlock( void )`
+- function `static bool StartListening( void )`
+- function `static void AppendBytes( idList<char> &list, const void *data, int size )`
+- function `static void CloseClient( const char *reason )`
+- function `static void FlushOutput( void )`
+- function `static void HandleMessage( const idStr &message )` The text starts with lines like: seqno 5 / message "action" / action "conexec" / content:
+- function `static void RemoveFront( idList<char> &list, int size )`
+- function `static void RunConsoleCommands( int seqno, const idStr &lines )` Runs the lines and replies with everything they printed.
+- function `static void SendReply( int seqno, const char *text )`
+- function `static void SendStatus( int seqno )`
+- function `void Automation_CapturePrint( const char *msg )`
+- function `void Automation_Frame( void )` call once per frame, outside of the game frame
+- function `void Automation_Shutdown( void )`
+- variable `static SOCKET clientSocket`
+- variable `static SOCKET listenSocket`
+- variable `static bool startFailed`
+- variable `static idList<char> input`
+- variable `static idList<char> output`
+- variable `static idStr captured`
+- constant `static const int FOOTER_SIZE`
+- constant `static const int HEADER_SIZE` The messages are framed like this: "TDM[" length "] " text " (" length ")TDM" This is the protocol of The Dark Mod, which DarkRadiant speaks already.
+- constant `static const int MAX_MESSAGE_SIZE`
+- macro `#define INVALID_SOCKET`
+- macro `#define SOCKET_ERROR`
+- macro `#define closesocket`
+- cvar `com_automation "0"` let the level editor DarkRadiant on this computer control the game (command line only)
+- cvar `com_automationPort "3879"` local TCP port of com_automation, DarkRadiant uses 3879
+
+## neo/framework/Automation.h (ours)
+
+- variable `bool automationCapturesPrints` true while a command of the editor is running, its output is copied to the reply
+
+## neo/framework/Benchmark.cpp (ours)
+
+- enum `enum benchmarkState_t`
+- typedef `typedef enum benchmarkState_t benchmarkState_t`
+- typedef `typedef struct benchmarkResult_t benchmarkResult_t`
+- typedef `typedef struct benchmarkView_t benchmarkView_t`
+- typedef `typedef struct benchmark_t benchmark_t`
+- function `bool Benchmark_Active( void )`
+- function `static bool ShowsView( const benchmarkView_t &view )` Cutscenes and scripted cameras show something else than the player's view
+- function `static idStr ViewFileName( const char *map )`
+- function `static void BenchmarkAdd_f( const idCmdArgs &args )`
+- function `static void BenchmarkStop_f( const idCmdArgs &args )`
+- function `static void Benchmark_f( const idCmdArgs &args )`
+- function `static void Finish( const char *why )`
+- function `static void GoToView( const benchmarkView_t &view )`
+- function `static void MakeViews( void )` A tour for levels without a list: places where somebody stands (monsters, items, players), as far apart from each other as possible, looking in four directions.
+- function `static void ReadViews( void )` One view per line: x y z pitch yaw roll "name" ["console commands"]
+- function `static void SetState( benchmarkState_t state )`
+- function `static void SpawnMonsters( const benchmarkView_t &view )`
+- function `static void WriteResults( void )`
+- function `void Benchmark_Frame( void )` call once per frame, outside of the game frame
+- function `void Benchmark_Init( void )` Measures how long each drawing step takes in the heavy places of a level. See docs/Benchmark.md benchmark &lt;map> [monsters] runs the views of a level benchmarkAdd [name] adds the current view to the level's list benchmarkStop ends a run early adds the console commands
+- variable `static benchmark_t bench`
+- constant `BENCHMARK_GO = 2` jump to the view
+- constant `BENCHMARK_LOADING = 1`
+- constant `BENCHMARK_MEASURE = 4`
+- constant `BENCHMARK_OFF = 0`
+- constant `BENCHMARK_SETTLE = 3`
+- constant `static const float BENCHMARK_EYE_HEIGHT`
+- constant `static const float BENCHMARK_TARGET_MS`
+- constant `static const int BENCHMARK_CINEMATIC_SECONDS`
+- constant `static const int BENCHMARK_LOAD_SECONDS`
+- cvar `com_benchmarkFrames "60"` benchmark: how many frames to measure per view
+- cvar `com_benchmarkMonster "monster_zombie_maint"` benchmark: which monster 'benchmark &lt;map> &lt;number>' fills the last view with
+- cvar `com_benchmarkQuit "0"` benchmark: quit the game when it is done, for runs from a script
+- cvar `com_benchmarkSettle "60"` benchmark: frames to wait after the jump to a view, textures stream in and the temporal passes build up their history
+- cvar `com_benchmarkShots "0"` benchmark: also save a picture of every view
+- cvar `com_benchmarkSpots "12"` benchmark: how many places of a level without a list of views to look at, four directions each
+- cvar `com_benchmarkWalk "0"` walk back and forth along the view by this many units per frame while measuring: 3D walls and ray tracing structures are made as the camera moves, which a benchmark that stands still doesn't show
+- command `benchmark = Benchmark_f` measures what each drawing step costs in a level: benchmark &lt;map> [number of monsters]
+- command `benchmarkAdd = BenchmarkAdd_f` adds the current view to the level's benchmark
+- command `benchmarkStop = BenchmarkStop_f` ends the benchmark and writes down what it has
+- struct `struct benchmarkResult_t`
+- member `bool benchmarkResult_t::valid`
+- member `float benchmarkResult_t::frameMs` real time from frame to frame
+- member `float benchmarkResult_t::memoryMs` per frame
+- member `float benchmarkResult_t::memoryRequests` per frame
+- member `float benchmarkResult_t::tics` per frame
+- member `float[18] benchmarkResult_t::steps` per frame, of the recording
+- member `float[7] benchmarkResult_t::times` per frame
+- member `idList<renderPassTime_t> benchmarkResult_t::passes`
+- member `idStr benchmarkResult_t::name`
+- member `int benchmarkResult_t::memoryHeld`
+- member `renderStats_t benchmarkResult_t::stats`
+- struct `struct benchmarkView_t`
+- member `bool benchmarkView_t::monsters` spawn the crowd in front of it
+- member `idAngles benchmarkView_t::angles`
+- member `idStr benchmarkView_t::commands` console commands on arrival, for effects that are not always on (trigger, spawn)
+- member `idStr benchmarkView_t::name`
+- member `idVec3 benchmarkView_t::origin`
+- struct `struct benchmark_t`
+- member `benchmarkState_t benchmark_t::state`
+- member `double benchmark_t::measureStart`
+- member `double benchmark_t::startMemoryMs`
+- member `double[18] benchmark_t::startSteps`
+- member `double[7] benchmark_t::startTimes`
+- member `idList<benchmarkResult_t> benchmark_t::results`
+- member `idList<benchmarkView_t> benchmark_t::views`
+- member `idStr benchmark_t::map`
+- member `int benchmark_t::current`
+- member `int benchmark_t::frames` in the current state
+- member `int benchmark_t::measuredFrames`
+- member `int benchmark_t::monsters`
+- member `int benchmark_t::startRequests`
+- member `int benchmark_t::startTics`
+- member `int benchmark_t::stateTime` Sys_Milliseconds() when it began
+- member `int benchmark_t::tries`
+
+## neo/framework/BuildDefines.h
+
+- macro `#define ASYNC_PROTOCOL_MINOR` DOOM III gold: 33 1.1 beta patch: 34 1.1 patch: 35 1.2 XP: 36-39 1.3 patch: 40 1.3.1: 41 dhewm WIP 42
+- macro `#define ASYNC_PROTOCOL_VERSION` DOOM III gold: 33 1.1 beta patch: 34 1.1 patch: 35 1.2 XP: 36-39 1.3 patch: 40 1.3.1: 41 dhewm WIP 42
+- macro `#define GAME_INIT_ID_INVALID` special game init ids
+- macro `#define GAME_INIT_ID_MAP_LOAD`
+- macro `#define ID_ALLOW_CHEATS`
+- macro `#define ID_CLIENTINFO_TAGS`
+- macro `#define ID_CONSOLE_LOCK`
+- macro `#define ID_ENFORCE_KEY`
+- macro `#define ID_ENFORCE_KEY_CLIENT`
+- macro `#define ID_NOLANADDRESS`
+- macro `#define ID_PURE_ALLOWDDS`
+- macro `#define MAX_ASYNC_CLIENTS`
+- macro `#define MAX_MASTER_SERVERS` index 0 is hardcoded to be the idnet master which leaves 4 to user customization
+- macro `#define MAX_NICKLEN`
+- macro `#define MAX_SERVER_PORTS` max number of servers that will be scanned for at a single IP address
+- macro `#define MAX_THREADS`
+- macro `#define MAX_USERCMD_BACKUP`
+- macro `#define MAX_USERCMD_DUPLICATION`
+- macro `#define MAX_USERCMD_RELAY`
+
+## neo/framework/BuildVersion.h
+
+- constant `const int BUILD_NUMBER` The build number. Savegames and network games carry it, see SAVEGAME_VERSION in Licensee.h before you raise it.
+
+## neo/framework/CVarSystem.cpp
+
+- function `const char *CreateColumn( const char *text, int columnWidth, const char *indent, idStr &string )`
+- function `int idListSortCompare( const idInternalCVar *const *a, const idInternalCVar *const *b )` NOTE: the const wonkyness is required to make msvc happy
+- function `void CVar_EndOverrides( void )`
+- function `void CVar_Override( const char *name, const char *value )` Implemented in CVarSystem.cpp. Free functions instead of idCVarSystem methods, because that interface is shared with the game libraries and must keep its layout. Changes the value for this run only; the config keeps the value from before.
+- variable `idCVarSystemLocal localCVarSystem`
+- macro `#define FORMAT_STRING`
+- macro `#define NUM_COLUMNS` 78 - 1
+- macro `#define NUM_DESCRIPTION_CHARS`
+- macro `#define NUM_NAME_CHARS`
+- command `cvar_restart = Restart_f` restart the cvar system
+- command `listCvars = List_f` lists cvars
+- command `reset = Reset_f` resets a cvar
+- command `set = Set_f` sets a cvar
+- command `seta = SetA_f` sets a cvar and flags it as archive
+- command `sets = SetS_f` sets a cvar and flags it as server info
+- command `sett = SetT_f` sets a cvar and flags it as tool
+- command `setu = SetU_f` sets a cvar and flags it as user info
+- command `toggle = Toggle_f` toggles a cvar
+- class `class idCVarSystemLocal : idCVarSystem`
+- method `idCVarSystemLocal::idCVarSystemLocal( void )`
+- method `idCVarSystemLocal::~idCVarSystemLocal( void )`
+- method `idInternalCVar *idCVarSystemLocal::FindInternal( const char *name ) const`
+- method `static void idCVarSystemLocal::ListByFlags( const idCmdArgs &args, cvarFlags_t flags )`
+- method `static void idCVarSystemLocal::List_f( const idCmdArgs &args )`
+- method `static void idCVarSystemLocal::Reset_f( const idCmdArgs &args )`
+- method `static void idCVarSystemLocal::Restart_f( const idCmdArgs &args )`
+- method `static void idCVarSystemLocal::SetA_f( const idCmdArgs &args )`
+- method `static void idCVarSystemLocal::SetS_f( const idCmdArgs &args )`
+- method `static void idCVarSystemLocal::SetT_f( const idCmdArgs &args )`
+- method `static void idCVarSystemLocal::SetU_f( const idCmdArgs &args )`
+- method `static void idCVarSystemLocal::Set_f( const idCmdArgs &args )`
+- method `static void idCVarSystemLocal::Toggle_f( const idCmdArgs &args )`
+- method `virtual bool idCVarSystemLocal::Command( const idCmdArgs &args )`
+- method `virtual bool idCVarSystemLocal::GetCVarBool( const char *name ) const`
+- method `virtual bool idCVarSystemLocal::IsInitialized( void ) const`
+- method `virtual const char *idCVarSystemLocal::GetCVarString( const char *name ) const`
+- method `virtual const idDict *idCVarSystemLocal::MoveCVarsToDict( int flags ) const`
+- method `virtual float idCVarSystemLocal::GetCVarFloat( const char *name ) const`
+- method `virtual idCVar *idCVarSystemLocal::Find( const char *name )`
+- method `virtual int idCVarSystemLocal::GetCVarInteger( const char *name ) const`
+- method `virtual int idCVarSystemLocal::GetModifiedFlags( void ) const`
+- method `virtual void idCVarSystemLocal::ArgCompletion( const char *cmdString, void (*)(const char *) callback )`
+- method `virtual void idCVarSystemLocal::ClearModifiedFlags( int flags )`
+- method `virtual void idCVarSystemLocal::CommandCompletion( void (*)(const char *) callback )`
+- method `virtual void idCVarSystemLocal::Init( void )`
+- method `virtual void idCVarSystemLocal::Register( idCVar *cvar )`
+- method `virtual void idCVarSystemLocal::RemoveFlaggedAutoCompletion( int flags )`
+- method `virtual void idCVarSystemLocal::ResetFlaggedVariables( int flags )`
+- method `virtual void idCVarSystemLocal::SetCVarBool( const char *name, const bool value, int flags )`
+- method `virtual void idCVarSystemLocal::SetCVarFloat( const char *name, const float value, int flags )`
+- method `virtual void idCVarSystemLocal::SetCVarInteger( const char *name, const int value, int flags )`
+- method `virtual void idCVarSystemLocal::SetCVarString( const char *name, const char *value, int flags )`
+- method `virtual void idCVarSystemLocal::SetCVarsFromDict( const idDict &dict )`
+- method `virtual void idCVarSystemLocal::SetModifiedFlags( int flags )`
+- method `virtual void idCVarSystemLocal::Shutdown( void )`
+- method `virtual void idCVarSystemLocal::WriteFlaggedVariables( int flags, const char *setCmd, idFile *f ) const` Appends lines containing "set variable value" for all variables with the "flags" flag set to true.
+- method `void idCVarSystemLocal::EndOverrides( void )`
+- method `void idCVarSystemLocal::Override( const char *name, const char *value )` Overriding a variable again (the engine was reloaded, which executes the config again) keeps the value that was saved the first time.
+- method `void idCVarSystemLocal::RegisterInternal( idCVar *cvar )`
+- method `void idCVarSystemLocal::SetInternal( const char *name, const char *value, int flags )`
+- variable `static idDict idCVarSystemLocal::moveCVarsToDict` use a static dictionary to MoveCVarsToDict can be used from game
+- member `bool idCVarSystemLocal::initialized`
+- member `idHashIndex idCVarSystemLocal::cvarHash`
+- member `idList<idInternalCVar *> idCVarSystemLocal::cvars`
+- member `int idCVarSystemLocal::modifiedFlags`
+- class `class idInternalCVar : idCVar`
+- method `const char **idInternalCVar::CopyValueStrings( const char **strings )`
+- method `idInternalCVar::idInternalCVar( const char *newName, const char *newValue, int newFlags )`
+- method `idInternalCVar::idInternalCVar( const idCVar *cvar )`
+- method `idInternalCVar::idInternalCVar( void )`
+- method `idInternalCVar::~idInternalCVar( void )`
+- method `virtual void idInternalCVar::InternalServerSetString( const char *newValue )`
+- method `virtual void idInternalCVar::InternalSetBool( const bool newValue )`
+- method `virtual void idInternalCVar::InternalSetFloat( const float newValue )`
+- method `virtual void idInternalCVar::InternalSetInteger( const int newValue )`
+- method `virtual void idInternalCVar::InternalSetString( const char *newValue )`
+- method `void idInternalCVar::Reset( void )`
+- method `void idInternalCVar::Set( const char *newValue, bool force, bool fromServer )`
+- method `void idInternalCVar::Update( const idCVar *cvar )`
+- method `void idInternalCVar::UpdateCheat( void )`
+- method `void idInternalCVar::UpdateValue( void )`
+- member `bool idInternalCVar::hasSavedString` false = the config had no value, take the default once the variable is registered
+- member `bool idInternalCVar::overridden` value for this run only, see CVar_Override()
+- member `idStr idInternalCVar::descriptionString` description
+- member `idStr idInternalCVar::nameString` name
+- member `idStr idInternalCVar::overrideString`
+- member `idStr idInternalCVar::resetString` resetting will change to this value
+- member `idStr idInternalCVar::savedString` the player's own value, written to the config
+- member `idStr idInternalCVar::valueString` value
+
+## neo/framework/CVarSystem.h
+
+- enum `enum cvarFlags_t` Console Variables (CVars) are used to hold scalar or string variables that can be changed or displayed at the console as well as accessed directly in code. CVars are mostly used to hold settings that can be changed from the console or saved to and loaded from configuration files. CVars are also occasionally used to communicate information between different modules of the program. CVars are ...
+- typedef `typedef enum cvarFlags_t cvarFlags_t` Console Variables (CVars) are used to hold scalar or string variables that can be changed or displayed at the console as well as accessed directly in code. CVars are mostly used to hold settings that can be changed from the console or saved to and loaded from configuration files. CVars are also occasionally used to communicate information between different modules of the program. CVars are ...
+- variable `idCVarSystem *cvarSystem`
+- constant `CVAR_ALL = -1` all flags
+- constant `CVAR_ARCHIVE = 131072` set to cause it to be saved to a config file
+- constant `CVAR_BOOL = 1` variable is a boolean
+- constant `CVAR_CHEAT = 8192` variable is considered a cheat
+- constant `CVAR_FLOAT = 4` variable is a float
+- constant `CVAR_GAME = 128` game variable
+- constant `CVAR_GUI = 64` gui variable
+- constant `CVAR_INIT = 32768` can only be set from the command-line
+- constant `CVAR_INTEGER = 2` variable is an integer
+- constant `CVAR_MODIFIED = 262144` set when the variable is modified
+- constant `CVAR_NETWORKSYNC = 2048` cvar is synced from the server to clients
+- constant `CVAR_NOCHEAT = 16384` variable is not considered a cheat
+- constant `CVAR_RENDERER = 16` renderer variable
+- constant `CVAR_ROM = 65536` display only, cannot be set by user at all
+- constant `CVAR_SERVERINFO = 1024` sent from servers, available to menu
+- constant `CVAR_SOUND = 32` sound variable
+- constant `CVAR_STATIC = 4096` statically declared, not user created
+- constant `CVAR_SYSTEM = 8` system variable
+- constant `CVAR_TOOL = 256` tool variable
+- constant `CVAR_USERINFO = 512` sent to servers, available to menu
+- constant `static const idCVar *const staticCVarsInvalid`
+- class `class idCVar`
+- method `argCompletion_t idCVar::GetValueCompletion( void ) const`
+- method `bool idCVar::GetBool( void ) const`
+- method `bool idCVar::IsModified( void ) const`
+- method `const char **idCVar::GetValueStrings( void ) const`
+- method `const char *idCVar::GetDescription( void ) const`
+- method `const char *idCVar::GetName( void ) const`
+- method `const char *idCVar::GetString( void ) const`
+- method `float idCVar::GetFloat( void ) const`
+- method `float idCVar::GetMaxValue( void ) const`
+- method `float idCVar::GetMinValue( void ) const`
+- method `idCVar::idCVar( const char *name, const char *value, int flags, const char *description, argCompletion_t valueCompletion )` Always use one of the following constructors.
+- method `idCVar::idCVar( const char *name, const char *value, int flags, const char *description, const char **valueStrings, argCompletion_t valueCompletion )`
+- method `idCVar::idCVar( const char *name, const char *value, int flags, const char *description, float valueMin, float valueMax, argCompletion_t valueCompletion )`
+- method `idCVar::idCVar( void )` Never use the default constructor.
+- method `idCVar::~idCVar( void )`
+- method `int idCVar::GetFlags( void ) const`
+- method `int idCVar::GetInteger( void ) const`
+- method `static void idCVar::RegisterStaticVars( void )`
+- method `virtual void idCVar::InternalSetBool( const bool newValue )`
+- method `virtual void idCVar::InternalSetFloat( const float newValue )`
+- method `virtual void idCVar::InternalSetInteger( const int newValue )`
+- method `virtual void idCVar::InternalSetString( const char *newValue )`
+- method `void idCVar::ClearModified( void )`
+- method `void idCVar::Init( const char *name, const char *value, int flags, const char *description, float valueMin, float valueMax, const char **valueStrings, argCompletion_t valueCompletion )` CVar Registration Each DLL using CVars has to declare a private copy of the static variable idCVar::staticVars like this: idCVar * idCVar::staticVars = NULL; Furthermore idCVar::RegisterStaticVars() has to be called after the cvarSystem pointer is set when the DLL is first initialized.
+- method `void idCVar::SetBool( const bool value )`
+- method `void idCVar::SetFloat( const float value )`
+- method `void idCVar::SetInteger( const int value )`
+- method `void idCVar::SetInternalVar( idCVar *cvar )`
+- method `void idCVar::SetModified( void )`
+- method `void idCVar::SetString( const char *value )`
+- variable `static idCVar *idCVar::staticVars`
+- member `argCompletion_t idCVar::valueCompletion` value auto-completion function
+- member `const char **idCVar::valueStrings` valid value strings
+- member `const char *idCVar::description` description
+- member `const char *idCVar::name` name
+- member `const char *idCVar::value` value
+- member `float idCVar::floatValue` atof( value )
+- member `float idCVar::valueMax` maximum value
+- member `float idCVar::valueMin` minimum value
+- member `idCVar *idCVar::internalVar` internal cvar
+- member `idCVar *idCVar::next` next statically declared cvar
+- member `int idCVar::flags` CVAR_? flags
+- member `int idCVar::integerValue` atoi( string )
+- class `class idCVarSystem`
+- method `idCVarSystem::~idCVarSystem( void )`
+- method `virtual bool idCVarSystem::Command( const idCmdArgs &args )` Called by the command system when argv(0) doesn't match a known command. Returns true if argv(0) is a variable reference and prints or changes the CVar.
+- method `virtual bool idCVarSystem::GetCVarBool( const char *name ) const`
+- method `virtual bool idCVarSystem::IsInitialized( void ) const`
+- method `virtual const char *idCVarSystem::GetCVarString( const char *name ) const` Gets the value of a CVar by name.
+- method `virtual const idDict *idCVarSystem::MoveCVarsToDict( int flags ) const` Moves CVars to and from dictionaries.
+- method `virtual float idCVarSystem::GetCVarFloat( const char *name ) const`
+- method `virtual idCVar *idCVarSystem::Find( const char *name )` Finds the CVar with the given name. Returns NULL if there is no CVar with the given name.
+- method `virtual int idCVarSystem::GetCVarInteger( const char *name ) const`
+- method `virtual int idCVarSystem::GetModifiedFlags( void ) const`
+- method `virtual void idCVarSystem::ArgCompletion( const char *cmdString, void (*)(const char *) callback )`
+- method `virtual void idCVarSystem::ClearModifiedFlags( int flags )`
+- method `virtual void idCVarSystem::CommandCompletion( void (*)(const char *) callback )` Command and argument completion using callback for each valid string.
+- method `virtual void idCVarSystem::Init( void )`
+- method `virtual void idCVarSystem::Register( idCVar *cvar )` Registers a CVar.
+- method `virtual void idCVarSystem::RemoveFlaggedAutoCompletion( int flags )` Removes auto-completion from the flagged variables.
+- method `virtual void idCVarSystem::ResetFlaggedVariables( int flags )` Resets variables with one of the given flags set.
+- method `virtual void idCVarSystem::SetCVarBool( const char *name, const bool value, int flags )`
+- method `virtual void idCVarSystem::SetCVarFloat( const char *name, const float value, int flags )`
+- method `virtual void idCVarSystem::SetCVarInteger( const char *name, const int value, int flags )`
+- method `virtual void idCVarSystem::SetCVarString( const char *name, const char *value, int flags )` Sets the value of a CVar by name.
+- method `virtual void idCVarSystem::SetCVarsFromDict( const idDict &dict )`
+- method `virtual void idCVarSystem::SetModifiedFlags( int flags )` Sets/gets/clears modified flags that tell what kind of CVars have changed.
+- method `virtual void idCVarSystem::Shutdown( void )`
+- method `virtual void idCVarSystem::WriteFlaggedVariables( int flags, const char *setCmd, idFile *f ) const` Writes variables with one of the given flags set to the given file.
+
+## neo/framework/CmdSystem.cpp
+
+- typedef `typedef struct commandDef_s commandDef_t` idCmdSystemLocal
+- function `int idListSortCompare( const commandDef_t *const *a, const commandDef_t *const *b )` NOTE: the const wonkyness is required to make msvc happy
+- variable `idCmdSystemLocal cmdSystemLocal`
+- command `echo = Echo_f` prints text
+- command `exec = Exec_f` executes a config file
+- command `listCmds = List_f` lists commands
+- command `listGameCmds = GameList_f` lists game commands
+- command `listRendererCmds = RendererList_f` lists renderer commands
+- command `listSoundCmds = SoundList_f` lists sound commands
+- command `listSystemCmds = SystemList_f` lists system commands
+- command `listToolCmds = ToolList_f` lists tool commands
+- command `parse = Parse_f` prints tokenized string
+- command `vstr = Vstr_f` inserts the current value of a cvar as command text
+- command `wait = Wait_f` delays remaining buffered commands one or more frames
+- struct `struct commandDef_s` idCmdSystemLocal
+- member `argCompletion_t commandDef_s::argCompletion`
+- member `char *commandDef_s::description`
+- member `char *commandDef_s::name`
+- member `cmdFunction_t commandDef_s::function`
+- member `int commandDef_s::flags`
+- member `struct commandDef_s *commandDef_s::next`
+- class `class idCmdSystemLocal : idCmdSystem`
+- method `commandDef_t *idCmdSystemLocal::GetCommands( void ) const`
+- method `static void idCmdSystemLocal::Echo_f( const idCmdArgs &args )` Just prints the rest of the line to the console
+- method `static void idCmdSystemLocal::Exec_f( const idCmdArgs &args )`
+- method `static void idCmdSystemLocal::GameList_f( const idCmdArgs &args )`
+- method `static void idCmdSystemLocal::ListByFlags( const idCmdArgs &args, cmdFlags_t flags )`
+- method `static void idCmdSystemLocal::List_f( const idCmdArgs &args )`
+- method `static void idCmdSystemLocal::Parse_f( const idCmdArgs &args )` This just prints out how the rest of the line was parsed, as a debugging tool.
+- method `static void idCmdSystemLocal::PrintMemInfo_f( const idCmdArgs &args )`
+- method `static void idCmdSystemLocal::RendererList_f( const idCmdArgs &args )`
+- method `static void idCmdSystemLocal::SoundList_f( const idCmdArgs &args )`
+- method `static void idCmdSystemLocal::SystemList_f( const idCmdArgs &args )`
+- method `static void idCmdSystemLocal::ToolList_f( const idCmdArgs &args )`
+- method `static void idCmdSystemLocal::Vstr_f( const idCmdArgs &args )` Inserts the current value of a cvar as command text
+- method `static void idCmdSystemLocal::Wait_f( const idCmdArgs &args )` Causes execution of the remainder of the command buffer to be delayed until next frame.
+- method `virtual bool idCmdSystemLocal::PostReloadEngine( void )`
+- method `virtual void idCmdSystemLocal::AddCommand( const char *cmdName, cmdFunction_t function, int flags, const char *description, argCompletion_t argCompletion )`
+- method `virtual void idCmdSystemLocal::ArgCompletion( const char *cmdString, void (*)(const char *) callback )`
+- method `virtual void idCmdSystemLocal::ArgCompletion_DeclName( const idCmdArgs &args, void (*)(const char *) callback, int type )`
+- method `virtual void idCmdSystemLocal::ArgCompletion_FolderExtension( const idCmdArgs &args, void (*)(const char *) callback, const char *folder, bool stripFolder )`
+- method `virtual void idCmdSystemLocal::BufferCommandArgs( cmdExecution_t exec, const idCmdArgs &args )`
+- method `virtual void idCmdSystemLocal::BufferCommandText( cmdExecution_t exec, const char *text )`
+- method `virtual void idCmdSystemLocal::CommandCompletion( void (*)(const char *) callback )`
+- method `virtual void idCmdSystemLocal::ExecuteCommandBuffer( void )`
+- method `virtual void idCmdSystemLocal::Init( void )`
+- method `virtual void idCmdSystemLocal::RemoveCommand( const char *cmdName )`
+- method `virtual void idCmdSystemLocal::RemoveFlaggedCommands( int flags )`
+- method `virtual void idCmdSystemLocal::SetupReloadEngine( const idCmdArgs &args )`
+- method `virtual void idCmdSystemLocal::Shutdown( void )`
+- method `void idCmdSystemLocal::AppendCommandText( const char *text )` Adds command text at the end of the buffer, does NOT add a final \n
+- method `void idCmdSystemLocal::ExecuteCommandText( const char *text )` Tokenizes, then executes.
+- method `void idCmdSystemLocal::ExecuteTokenizedString( const idCmdArgs &args )`
+- method `void idCmdSystemLocal::InsertCommandText( const char *text )` Adds command text immediately after the current command Adds a \n to the text
+- method `void idCmdSystemLocal::SetWait( int numFrames )`
+- member `byte[65536] idCmdSystemLocal::textBuf`
+- member `commandDef_t *idCmdSystemLocal::commands`
+- member `idCmdArgs idCmdSystemLocal::postReload` a command stored to be executed after a reloadEngine and all associated commands have been processed
+- member `idList<idCmdArgs> idCmdSystemLocal::tokenizedCmds` piggybacks on the text buffer, avoids tokenize again and screwing it up
+- member `idStr idCmdSystemLocal::completionString`
+- member `idStrList idCmdSystemLocal::completionParms`
+- member `int idCmdSystemLocal::textLength`
+- member `int idCmdSystemLocal::wait`
+- constant `static const int idCmdSystemLocal::MAX_CMD_BUFFER`
+
+## neo/framework/CmdSystem.h
+
+- enum `enum cmdExecution_t` parameters for command buffer stuffing
+- enum `enum cmdFlags_t` command flags
+- typedef `typedef enum cmdExecution_t cmdExecution_t` parameters for command buffer stuffing
+- typedef `typedef enum cmdFlags_t cmdFlags_t` command flags
+- typedef `typedef void (*)(const idCmdArgs &) cmdFunction_t` command function
+- typedef `typedef void (*)(const idCmdArgs &, void (*)(const char *)) argCompletion_t` argument completion function
+- variable `idCmdSystem *cmdSystem`
+- constant `CMD_EXEC_APPEND = 2` add to end of the command buffer (normal case)
+- constant `CMD_EXEC_INSERT = 1` insert at current position, but don't run yet
+- constant `CMD_EXEC_NOW = 0` don't return until completed
+- constant `CMD_FL_ALL = -1`
+- constant `CMD_FL_CHEAT = 1` command is considered a cheat
+- constant `CMD_FL_GAME = 16` game command
+- constant `CMD_FL_RENDERER = 4` renderer command
+- constant `CMD_FL_SOUND = 8` sound command
+- constant `CMD_FL_SYSTEM = 2` system command
+- constant `CMD_FL_TOOL = 32` tool command
+- class `class idCmdSystem`
+- method `idCmdSystem::~idCmdSystem( void )`
+- method `static void idCmdSystem::ArgCompletion_Boolean( const idCmdArgs &args, void (*)(const char *) callback )` Default argument completion functions.
+- method `static void idCmdSystem::ArgCompletion_ConfigName( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `static void idCmdSystem::ArgCompletion_DemoName( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `static void idCmdSystem::ArgCompletion_FileName( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `static void idCmdSystem::ArgCompletion_ImageName( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `static void idCmdSystem::ArgCompletion_MapName( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `static void idCmdSystem::ArgCompletion_ModelName( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `static void idCmdSystem::ArgCompletion_SaveGame( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `static void idCmdSystem::ArgCompletion_SoundName( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `static void idCmdSystem::ArgCompletion_VideoName( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `virtual bool idCmdSystem::PostReloadEngine( void )`
+- method `virtual void idCmdSystem::AddCommand( const char *cmdName, cmdFunction_t function, int flags, const char *description, argCompletion_t argCompletion )` Registers a command and the function to call for it.
+- method `virtual void idCmdSystem::ArgCompletion( const char *cmdString, void (*)(const char *) callback )`
+- method `virtual void idCmdSystem::ArgCompletion_DeclName( const idCmdArgs &args, void (*)(const char *) callback, int type )` Base for decl name auto-completion.
+- method `virtual void idCmdSystem::ArgCompletion_FolderExtension( const idCmdArgs &args, void (*)(const char *) callback, const char *folder, bool stripFolder )` Base for path/file auto-completion.
+- method `virtual void idCmdSystem::BufferCommandArgs( cmdExecution_t exec, const idCmdArgs &args )` Adds to the command buffer in tokenized form ( CMD_EXEC_NOW or CMD_EXEC_APPEND only )
+- method `virtual void idCmdSystem::BufferCommandText( cmdExecution_t exec, const char *text )` Adds command text to the command buffer, does not add a final \n
+- method `virtual void idCmdSystem::CommandCompletion( void (*)(const char *) callback )` Command and argument completion using callback for each valid string.
+- method `virtual void idCmdSystem::ExecuteCommandBuffer( void )` Pulls off \n \r or ; terminated lines of text from the command buffer and executes the commands. Stops when the buffer is empty. Normally called once per frame, but may be explicitly invoked.
+- method `virtual void idCmdSystem::Init( void )`
+- method `virtual void idCmdSystem::RemoveCommand( const char *cmdName )` Removes a command.
+- method `virtual void idCmdSystem::RemoveFlaggedCommands( int flags )` Remove all commands with one of the flags set.
+- method `virtual void idCmdSystem::SetupReloadEngine( const idCmdArgs &args )` Setup a reloadEngine to happen on next command run, and give a command to execute after reload
+- method `virtual void idCmdSystem::Shutdown( void )`
+- method `void idCmdSystem::ArgCompletion_Decl( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `void idCmdSystem::ArgCompletion_Integer( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `void idCmdSystem::ArgCompletion_String( const idCmdArgs &args, void (*)(const char *) callback )`
+
+## neo/framework/Common.cpp
+
+- enum `enum errorParm_t`
+- typedef `typedef enum errorParm_t errorParm_t`
+- typedef `typedef idHashTable<idStrList> ListHash`
+- function `bool TestGuiParm( const char *parm, const char *value, idStrList &excludeList )`
+- function `bool TestMapVal( idStr &str )`
+- function `float Com_TicFraction( int tic )` How far the clock is into the given tic, 0 to 1. A tic that is not the newest one (the game is behind, or paused) is over: 1.
+- function `int LocalizeMap( const char *mapName, idLangDict &langDict, ListHash &listHash, idStrList &excludeList, bool writeFile )`
+- function `static bool checkForHelp( int argc, char **argv )`
+- function `static bool isDemo( void )`
+- function `static bool updateDebugger( idInterpreter *interpreter, idProgram *program, int instructionPointer )`
+- function `static void AppendQuoted( idStr &out, const idStr &text )` Tabs and line ends are written as \t and \n again.
+- function `static void Com_Crash_f( const idCmdArgs &args )` A way to force a bus error for development reasons
+- function `static void Com_Error_f( const idCmdArgs &args )` Just throw a fatal error to test error shutdown procedures.
+- function `static void Com_Freeze_f( const idCmdArgs &args )` Just freeze in place for a given number of seconds to test error recovery.
+- function `static void Com_LimitFrameRate( void )` com_maxFPS while frames are not tied to the tics
+- function `static void Com_Quit_f( const idCmdArgs &args )`
+- function `static void PrintMemInfo_f( const idCmdArgs &args )` This prints out memory debugging data
+- function `void Com_ExecMachineSpec_f( const idCmdArgs &args )`
+- function `void Com_FinishBuild_f( const idCmdArgs &args )`
+- function `void Com_Help_f( const idCmdArgs &args )`
+- function `void Com_LocalizeGuis_f( const idCmdArgs &args )` LocalizeGuis_f
+- function `void Com_LocalizeMaps_f( const idCmdArgs &args )` LocalizeMaps_f
+- function `void Com_ReloadEngine_f( const idCmdArgs &args )`
+- function `void Com_ReloadLanguage_f( const idCmdArgs &args )` ReloadLanguage_f
+- function `void Com_SetMachineSpec_f( const idCmdArgs &args )` Com_SetMachineSpecs_f
+- function `void Com_StartBuild_f( const idCmdArgs &args )`
+- function `void Com_UpdateFrameTime( void )` DG: updates com_frameTime based on the current tic number (which is also updated if necessary) and com_preciseFrameLengthMS
+- function `void Com_UpdateTicNumber( void )` DG: updates the tic number based on the (real) time expired since it has last been updated
+- function `void Com_WaitForNextTicStart( void )` DG: waits until com_ticNumber should be increased and then calls Com_UpdateFrameTime() to make that happen
+- function `void Com_WriteConfig_f( const idCmdArgs &args )` Write the config file to a specific name
+- function `void GetFileList( const char *dir, const char *ext, idStrList &list )`
+- function `void LoadGuiParmExcludeList( idStrList &list )`
+- function `void LoadMapLocalizeData( ListHash &listHash )`
+- variable `double com_preciseFrameTimeMS` like com_frameTime but as double: time (since start) for the current frame in milliseconds
+- variable `idCmdArgs[32] com_consoleLines`
+- variable `idCommonLocal commonLocal`
+- variable `int com_frameNumber` variable frame number
+- variable `int com_numConsoleLines` COMMAND LINE FUNCTIONS + characters separate the commandLine string into multiple console command lines. All of these are valid: doom +set test blah +map test doom set test blah+map test doom set test blah + map test
+- variable `static double nextTicTime`
+- variable `struct version_s version`
+- constant `ERP_DISCONNECT = 3` don't kill server
+- constant `ERP_DROP = 2` print to console and disconnect from game
+- constant `ERP_FATAL = 1` exit the entire game with a popup window
+- constant `ERP_NONE = 0`
+- constant `const double com_preciseFrameLengthMS` in the high-fps branch, the next three values will be set based on com_gameHz here (in the old 60fps-only code) they're const and just to reduce difference to the other branch const int com_gameHzVal = 60; const int com_gameFrameLengthMS = 16; // length of one frame in msec, 1000 / com_gameHz
+- macro `#define ASYNCSOUND_INFO`
+- macro `#define BUILD_DEBUG`
+- macro `#define MAX_CONSOLE_LINES` COMMAND LINE FUNCTIONS + characters separate the commandLine string into multiple console command lines. All of these are valid: doom +set test blah +map test doom set test blah+map test doom set test blah + map test
+- macro `#define MAX_PRINT_MSG_SIZE`
+- macro `#define MAX_WARNING_LIST`
+- macro `#define SDL_setenv` DG: compat with SDL2
+- macro `#define WriteString(s)` write it to the Windows-only console window
+- cvar `com_forceGenericSIMD "0"` force generic platform independent SIMD
+- cvar `com_goreVersion "0"` internal: version of the gore levels this config was moved to
+- cvar `com_maxFPS "0"` with com_uncapFPS: the most frames per second to draw, 0 = no limit. Vsync limits it to the display's rate too
+- cvar `com_product_lang_ext "1"` Extension to use when creating language files.
+- cvar `com_timestampPrints "0"` print time with each console print, 1 = msec, 2 = sec
+- cvar `timescale "1"` scales the time
+- command `crash = Com_Crash_f` causes a crash
+- command `dhewm3Settings = Com_Dhewm3Settings_f` Toggles (opens/closes) the (advanced) dhewm3 settings menu
+- command `dmap = Dmap_f` compiles a map
+- command `error = Com_Error_f` causes an error
+- command `execMachineSpec = Com_ExecMachineSpec_f` execs the appropriate config files and sets cvars based on com_machineSpec
+- command `exit = Com_Quit_f` exits the game
+- command `finishBuild = Com_FinishBuild_f` finishes the build process
+- command `freeze = Com_Freeze_f` freezes the game for a number of seconds
+- command `help = Com_Help_f` shows help
+- command `listDictKeys = idDict::ListKeys_f` lists all keys used by dictionaries
+- command `listDictValues = idDict::ListValues_f` lists all values used by dictionaries
+- command `localizeGuis = Com_LocalizeGuis_f` localize guis
+- command `localizeMaps = Com_LocalizeMaps_f` localize maps
+- command `memoryDump = Mem_Dump_f` creates a memory dump
+- command `memoryDumpCompressed = Mem_DumpCompressed_f` creates a compressed memory dump
+- command `printMemInfo = PrintMemInfo_f` prints memory debugging data
+- command `quit = Com_Quit_f` quits the game
+- command `reloadEngine = Com_ReloadEngine_f` reloads the engine down to including the file system
+- command `reloadLanguage = Com_ReloadLanguage_f` reload language dict
+- command `renderbump = RenderBump_f` renders a bump map
+- command `renderbumpFlat = RenderBumpFlat_f` renders a flat bump map
+- command `roq = RoQFileEncode_f` encodes a roq file
+- command `runAAS = RunAAS_f` compiles an AAS file for a map
+- command `runAASDir = RunAASDir_f` compiles AAS files for all maps in a folder
+- command `runReach = RunReach_f` calculates reachability for an AAS file
+- command `setMachineSpec = Com_SetMachineSpec_f` detects system capabilities and sets com_machineSpec to appropriate value
+- command `showDictMemory = idDict::ShowMemoryUsage_f` shows memory used by dictionaries
+- command `showStringMemory = idStr::ShowMemoryUsage_f` shows memory used by strings
+- command `startBuild = Com_StartBuild_f` prepares to make a build
+- command `testSIMD = idSIMD::Test_f` test SIMD code
+- command `writeConfig = Com_WriteConfig_f` writes a config file
+- class `class idCommonLocal : idCommon`
+- method `bool idCommonLocal::AddStartupCommands( void )` Adds command line parameters as script statements Commands are separated by + signs Returns true if any late commands were added, which will keep the demoloop from immediately starting
+- method `bool idCommonLocal::CommandLineSelectsGame( void ) const` The launcher must not get in the way of scripted starts: anything but plain cvar settings (+map, +connect, +dmap, +exec, editors, ...) or an explicit game/mod choice means the command line already knows what to run.
+- method `bool idCommonLocal::SafeMode( void )` Check for "safe" on the command line, which will skip loading of config file (DoomConfig.cfg)
+- method `idCommonLocal::idCommonLocal( void )`
+- method `static int idCommonLocal::AsyncThread( void *arg )`
+- method `virtual bool idCommonLocal::GetAdditionalFunction( idCommon::FunctionType ft, idCommon::FunctionPointer *out_fnptr, void **out_userArg )` returns true if that function is available in this version of dhewm3 *out_fnptr will be the function (you'll have to cast it probably) *out_userArg will be an argument you have to pass to the function, if appropriate (else NULL) NOTE: this doesn't do anything yet, but allows to add ugly mod-specific hacks without breaking the Game interface
+- method `virtual bool idCommonLocal::IsInitialized( void ) const`
+- method `virtual bool idCommonLocal::SetCallback( idCommon::CallbackType cbt, idCommon::FunctionPointer cb, void *userArg )` returns true if setting the callback was successful, else false When a game DLL is unloaded the callbacks are automatically removed from the Engine so you usually don't have to worry about that; but you can call this with cb = NULL and userArg = NULL to remove a callback manually (e.g. if userArg refers to an object you deleted)
+- method `virtual const char *idCommonLocal::BindingFromKey( const char *key )` Returns the binding bound to key
+- method `virtual const char *idCommonLocal::KeysFromBinding( const char *bind )` Returns the key bound to the command
+- method `virtual const idLangDict *idCommonLocal::GetLanguageDict( void )`
+- method `virtual int idCommonLocal::ButtonState( int key )` Returns the state of the button
+- method `virtual int idCommonLocal::KeyState( int key )` ButtonState() Returns the state of the key
+- method `virtual void idCommonLocal::ActivateTool( bool active )` Activates or Deactivates a tool
+- method `virtual void idCommonLocal::Async( void )` Called 60 times per second (by AsyncThread), updates audio. We are not using thread safe libraries, so any functionality put here must be VERY VERY careful about what it calls.
+- method `virtual void idCommonLocal::BeginRedirect( char *buffer, int buffersize, void (*)(const char *) flush )`
+- method `virtual void idCommonLocal::ClearWarnings( const char *reason )`
+- method `virtual void idCommonLocal::DPrintf( const char *fmt )` prints message that only shows up if the "developer" cvar is set
+- method `virtual void idCommonLocal::DWarning( const char *fmt )` prints warning message in yellow that only shows up if the "developer" cvar is set
+- method `virtual void idCommonLocal::EndRedirect( void )`
+- method `virtual void idCommonLocal::Error( const char *fmt )`
+- method `virtual void idCommonLocal::FatalError( const char *fmt )` Dump out of the game to a system dialog
+- method `virtual void idCommonLocal::Frame( void )`
+- method `virtual void idCommonLocal::GUIFrame( bool execCmd, bool network )`
+- method `virtual void idCommonLocal::Init( int argc, char **argv )`
+- method `virtual void idCommonLocal::InitTool( const toolFlag_t tool, const idDict *dict )`
+- method `virtual void idCommonLocal::PrintWarnings( void )`
+- method `virtual void idCommonLocal::Printf( const char *fmt )` Both client and server can use this, and it will output to the appropriate place. A raw string should NEVER be passed as fmt, because of "%f" type crashers.
+- method `virtual void idCommonLocal::Quit( void )`
+- method `virtual void idCommonLocal::SetRefreshOnPrint( bool set )`
+- method `virtual void idCommonLocal::Shutdown( void )`
+- method `virtual void idCommonLocal::StartupVariable( const char *match, bool once )` Searches for command line parameters that are set commands. If match is not NULL, only that cvar will be looked for. That is necessary because cddir and basedir need to be set before the filesystem is started, but all other sets should be after execing the config and default.
+- method `virtual void idCommonLocal::VPrintf( const char *fmt, va_list arg )` A raw string should NEVER be passed as fmt, because of "%f" type crashes.
+- method `virtual void idCommonLocal::Warning( const char *fmt )` prints WARNING %s and adds the warning message to a queue to be printed later on
+- method `virtual void idCommonLocal::WriteConfigToFile( const char *filename )`
+- method `virtual void idCommonLocal::WriteFlaggedCVarsToFile( const char *filename, int flags, const char *setCmd )`
+- method `void idCommonLocal::CheckToolMode( void )` Check for "renderbump", "dmap", or "editor" on the command line, and force fullscreen off in those cases
+- method `void idCommonLocal::ClearCommandLine( void )`
+- method `void idCommonLocal::DumpWarnings( void )`
+- method `void idCommonLocal::FilterLangList( idStrList *list, idStr lang )`
+- method `void idCommonLocal::InitCommands( void )`
+- method `void idCommonLocal::InitGame( void )`
+- method `void idCommonLocal::InitLanguageDict( void )` localization
+- method `void idCommonLocal::InitRenderSystem( void )`
+- method `void idCommonLocal::InitSIMD( void )`
+- method `void idCommonLocal::LoadGameDLL( void )`
+- method `void idCommonLocal::LoadGameDLLbyName( const char *dll, idStr &s )` Helper for LoadGameDLL() to make it less painful to try different dll names.
+- method `void idCommonLocal::LocalizeGui( const char *fileName, idLangDict &langDict )`
+- method `void idCommonLocal::ParseCommandLine( int argc, char **argv )`
+- method `void idCommonLocal::PrintLoadingMessage( const char *msg )`
+- method `void idCommonLocal::SetMachineSpec( void )`
+- method `void idCommonLocal::ShutdownGame( bool reloading )`
+- method `void idCommonLocal::UnloadGameDLL( void )`
+- method `void idCommonLocal::WriteConfiguration( void )` Writes key bindings and archived cvars to config file if modified
+- member `bool idCommonLocal::com_fullyInitialized`
+- member `bool idCommonLocal::com_refreshOnPrint` update the screen every print for dmap
+- member `char *idCommonLocal::rd_buffer`
+- member `char[4096] idCommonLocal::errorMessage`
+- member `idLangDict idCommonLocal::languageDict`
+- member `idStr idCommonLocal::warningCaption`
+- member `idStrList idCommonLocal::errorList`
+- member `idStrList idCommonLocal::warningList`
+- member `int idCommonLocal::com_errorEntered` 0, ERP_DROP, etc
+- member `int idCommonLocal::rd_buffersize`
+- member `uintptr_t idCommonLocal::gameDLL`
+- member `void (*)(const char *) idCommonLocal::rd_flush`
+- member `volatile bool idCommonLocal::runAsyncThread`
+- member `xthreadInfo idCommonLocal::asyncThread`
+- method `idGameCallbacks::idGameCallbacks( void )`
+- method `void idGameCallbacks::Reset( void )` called when Game DLL is unloaded (=> the registered callbacks become invalid)
+- struct `struct version_s`
+- method `version_s::version_s( void )`
+- member `char[256] version_s::string`
+
+## neo/framework/Common.h
+
+- enum `enum toolFlag_t` Common
+- typedef `typedef enum toolFlag_t toolFlag_t` Common
+- typedef `typedef struct gpuRayResult_s gpuRayResult_t`
+- variable `bool com_debuggerSupported` only set to true when the updateDebugger function is set. see GetAdditionalFunction()
+- variable `bool com_editorActive` true if an editor has focus
+- variable `idCVar com_allowConsole` allow toggling console with the tilde key
+- variable `idCVar com_asyncSound`
+- variable `idCVar com_dbgClientAdr` debuggerApp client address
+- variable `idCVar com_developer` developer mode
+- variable `idCVar com_enableDebuggerServer` toggle debugger server and try to connect to com_dbgClientAdr
+- variable `idCVar com_machineSpec` hardware classification, -1 = not detected, 0 = low quality, 1 = medium quality, 2 = high quality, 3 = ultra quality
+- variable `idCVar com_makingBuild` 1 when making a build
+- variable `idCVar com_purgeAll` purge everything between level loads
+- variable `idCVar com_showAsyncStats` show async network stats
+- variable `idCVar com_showFPS` show frames rendered per second
+- variable `idCVar com_showMemoryUsage` show total and per frame memory usage
+- variable `idCVar com_showSoundDecoders` show sound decoders
+- variable `idCVar com_skipRenderer` skip the renderer completely
+- variable `idCVar com_speeds` show engine timings
+- variable `idCVar com_updateLoadSize` update the load size after loading a map
+- variable `idCVar com_version`
+- variable `idCommon *common`
+- variable `int com_editors` currently opened editor(s)
+- variable `int com_frameTime` time (since start) for the current frame in milliseconds
+- variable `int time_backend` renderSystem backend time
+- variable `int time_frontend` renderSystem frontend time
+- variable `int time_gameDraw` game present time
+- variable `int time_gameFrame` com_speeds times
+- variable `volatile int com_ticNumber` 60 hz tics, incremented by async function
+- constant `EDITOR_AAS = 2048`
+- constant `EDITOR_AF = 256`
+- constant `EDITOR_DEBUGGER = 8`
+- constant `EDITOR_DECL = 128`
+- constant `EDITOR_GUI = 4`
+- constant `EDITOR_LIGHT = 32`
+- constant `EDITOR_MATERIAL = 4096`
+- constant `EDITOR_NONE = 0`
+- constant `EDITOR_PARTICLE = 512`
+- constant `EDITOR_PDA = 1024`
+- constant `EDITOR_RADIANT = 2`
+- constant `EDITOR_SCRIPT = 16`
+- constant `EDITOR_SOUND = 64`
+- constant `GPURAY_ALL = 1`
+- constant `GPURAY_HIT = 1`
+- constant `GPURAY_MISS = 2`
+- constant `GPURAY_PENDING = 0`
+- constant `GPURAY_SOLID = 0`
+- constant `GPURAY_UNKNOWN = -1`
+- macro `#define STRTABLE_ID`
+- macro `#define STRTABLE_ID_LENGTH`
+- struct `struct MemInfo_t`
+- member `idStr MemInfo_t::filebase`
+- member `int MemInfo_t::assetTotals`
+- member `int MemInfo_t::gameSubsystemTotal` subsystem totals
+- member `int MemInfo_t::imageAssetsTotal` asset totals
+- member `int MemInfo_t::memoryManagerTotal` memory manager totals
+- member `int MemInfo_t::modelAssetsTotal`
+- member `int MemInfo_t::renderSubsystemTotal`
+- member `int MemInfo_t::soundAssetsTotal`
+- member `int MemInfo_t::total`
+- struct `struct gpuRayResult_s`
+- member `bool gpuRayResult_s::frontFace` the ray hit the side the material draws (always for two sided)
+- member `const idMaterial *gpuRayResult_s::material` NULL without a hit
+- member `float gpuRayResult_s::fraction` of start -> end where the ray hit, 1 without a hit
+- member `float[3] gpuRayResult_s::normal` the surface's normal, facing the ray
+- member `float[3] gpuRayResult_s::point`
+- member `int gpuRayResult_s::entity` render entity handle in the main render world, -1 for world geometry or no hit
+- member `int gpuRayResult_s::status` GPURAY_HIT or GPURAY_MISS
+- class `class idCommon`
+- enum `enum idCommon::CallbackType`
+- enum `enum idCommon::FunctionType`
+- typedef `typedef void *(*)(void *) idCommon::FunctionPointer` Some Mods (like Ruiner and DarkMod when it still was a mod) used "SourceHook" to override Doom3 Methods to call their own code before the original method was executed.. this is super ugly and probably not super portable either. So let's offer something that's slightly less ugly: A function pointer based interface to provide similar (but known!) hacks. For example, Ruiner used SourceHook to ...
+- method `idCommon::~idCommon( void )`
+- method `virtual bool idCommon::GetAdditionalFunction( FunctionType ft, FunctionPointer *out_fnptr, void **out_userArg )` returns true if that function is available in this version of dhewm3 *out_fnptr will be the function (you'll have to cast it probably) *out_userArg will be an argument you have to pass to the function, if appropriate (else NULL)
+- method `virtual bool idCommon::IsInitialized( void ) const` Returns true if common initialization is complete.
+- method `virtual bool idCommon::SetCallback( CallbackType cbt, FunctionPointer cb, void *userArg )` returns true if setting the callback was successful, else false When a game DLL is unloaded the callbacks are automatically removed from the Engine so you usually don't have to worry about that; but you can call this with cb = NULL and userArg = NULL to remove a callback manually (e.g. if userArg refers to an object you deleted)
+- method `virtual const char *idCommon::BindingFromKey( const char *key )` Returns the binding bound to the key
+- method `virtual const char *idCommon::KeysFromBinding( const char *bind )` Returns key bound to the command
+- method `virtual const idLangDict *idCommon::GetLanguageDict( void )` Returns a pointer to the dictionary with language specific strings.
+- method `virtual int idCommon::ButtonState( int key )` Directly sample a button.
+- method `virtual int idCommon::KeyState( int key )` Directly sample a keystate.
+- method `virtual void idCommon::ActivateTool( bool active )` Activates or deactivates a tool.
+- method `virtual void idCommon::Async( void )` Called 60 times a second from a background thread for sound mixing. Not called until idCommon::Init() has completed.
+- method `virtual void idCommon::BeginRedirect( char *buffer, int buffersize, void (*)(const char *) flush )` Begins redirection of console output to the given buffer.
+- method `virtual void idCommon::ClearWarnings( const char *reason )` Removes all queued warnings.
+- method `virtual void idCommon::DPrintf( const char *fmt )` Prints message that only shows up if the "developer" cvar is set, and NEVER forces a screen update, which could cause reentrancy problems.
+- method `virtual void idCommon::DWarning( const char *fmt )` Prints WARNING %s message in yellow that only shows up if the "developer" cvar is set.
+- method `virtual void idCommon::EndRedirect( void )` Stops redirection of console output.
+- method `virtual void idCommon::Error( const char *fmt )` Issues a C++ throw. Normal errors just abort to the game loop, which is appropriate for media or dynamic logic errors.
+- method `virtual void idCommon::FatalError( const char *fmt )` Fatal errors quit all the way to a system dialog box, which is appropriate for static internal errors or cases where the system may be corrupted.
+- method `virtual void idCommon::Frame( void )` Called repeatedly as the foreground thread for rendering and game logic.
+- method `virtual void idCommon::GUIFrame( bool execCmd, bool network )` Called repeatedly by blocking function calls with GUI interactivity.
+- method `virtual void idCommon::Init( int argc, char **argv )` Initialize everything. if the OS allows, pass argc/argv directly (without executable name) otherwise pass the command line in a single string (without executable name)
+- method `virtual void idCommon::InitTool( const toolFlag_t tool, const idDict *dict )` Initializes a tool with the given dictionary.
+- method `virtual void idCommon::PrintWarnings( void )` Prints all queued warnings.
+- method `virtual void idCommon::Printf( const char *fmt )` Prints message to the console, which may cause a screen update if com_refreshOnPrint is set.
+- method `virtual void idCommon::Quit( void )` Shuts down everything.
+- method `virtual void idCommon::SetRefreshOnPrint( bool set )` Update the screen with every message printed.
+- method `virtual void idCommon::Shutdown( void )` Shuts down everything.
+- method `virtual void idCommon::StartupVariable( const char *match, bool once )` Checks for and removes command line "+set var arg" constructs. If match is NULL, all set commands will be executed, otherwise only a set with the exact name. Only used during startup. set once to clear the cvar from +set for early init code
+- method `virtual void idCommon::VPrintf( const char *fmt, va_list arg )` Same as Printf, with a more usable API - Printf pipes to this.
+- method `virtual void idCommon::Warning( const char *fmt )` Prints WARNING %s message and adds the warning message to a queue for printing later on.
+- method `virtual void idCommon::WriteConfigToFile( const char *filename )` Writes the user's configuration to a file
+- method `virtual void idCommon::WriteFlaggedCVarsToFile( const char *filename, int flags, const char *setCmd )` Writes cvars with the given flags to a file.
+- constant `idCommon::CB_ReloadImages = 1` called on reloadImages and vid_restart commands (before anything "real" happens) expecting callback to be like void cb(void* userarg, const idCmdArgs& cmdArgs) where cmdArgs contains the command+arguments that was called
+- constant `idCommon::FT_FluidService = 6` the engine's 3D fluid (framework/FluidService.h). idFluidService *fn(void): the service, created on first call.
+- constant `idCommon::FT_GpuRayQuery = 3` rays against the GPU's ray tracing world (Vulkan renderer), answered one or two frames later. Only available while the Vulkan renderer runs (else the functions return -1 / GPURAY_UNKNOWN). int fn(const float start[3], const float end[3], int flags): queues a ray, returns a ticket (>= 0) or -1. flags: GPURAY_SOLID (opaque and alpha tested surfaces) or GPURAY_ALL (also translucent ones).
+- constant `idCommon::FT_GpuRayQueryResult = 4` int fn(int ticket, gpuRayResult_t *result): GPURAY_PENDING until the GPU answered, then GPURAY_HIT or GPURAY_MISS with *result filled; GPURAY_UNKNOWN for a ticket that was dropped or answered more than 60 frames ago.
+- constant `idCommon::FT_IsDemo = 1` the function's signature is bool fn(void) - no arguments. it returns true if we're currently running the doom3 demo not relevant for mods, only for game/ aka base.dll/base.so/...
+- constant `idCommon::FT_ModelCarver = 7` cuts chunks out of skinned models (renderer/ModelCarve.h). idModelCarver *fn(void)
+- constant `idCommon::FT_PhysicsService = 5` the engine's rigid body world (framework/PhysicsService.h). idPhysicsService *fn(void): the service, created on first call; the function is unavailable (GetAdditionalFunction returns false) when the engine was built without Jolt.
+- constant `idCommon::FT_SecondFluidService = 8` a second fluid that never mixes with the first, always on the processor. idFluidService *fn(void)
+- constant `idCommon::FT_UpdateDebugger = 2` the function's signature is bool fn(idInterpreter*, idProgram*, int) with arguments: idInterpreter *interpreter, idProgram *program, int instructionPointer it returns true if the game debugger is active. relevant for mods.
+
+## neo/framework/Compressor.cpp
+
+- typedef `typedef struct nodetype huffmanNode_t`
+- constant `const int AC_HIGH_INIT`
+- constant `const int AC_LOW_INIT`
+- constant `const int AC_MSB2_MASK`
+- constant `const int AC_MSB2_SHIFT`
+- constant `const int AC_MSB_MASK`
+- constant `const int AC_MSB_SHIFT`
+- constant `const int AC_NUM_BITS`
+- constant `const int AC_WORD_LENGTH` idCompressor_Arithmetic The following algorithm is based on the Arithmetic Coding methods described by Mark Nelson. The probability table is implicitly stored.
+- constant `const int HMAX` idCompressor_Huffman The following algorithm is based on the adaptive Huffman algorithm described in Sayood's Data Compression book. The ranks are not actually stored, but implicitly defined by the location of a node within a doubly-linked list Maximum symbol
+- constant `const int INTERNAL_NODE` internal node
+- constant `const int LZSS_BLOCK_SIZE` idCompressor_LZSS In 1977 Abraham Lempel and Jacob Ziv presented a dictionary based scheme for text compression called LZ77. For any new text LZ77 outputs an offset/length pair to previously seen text and the next new byte after the previously seen text. In 1982 James Storer and Thomas Szymanski presented a modification on the work of Lempel and Ziv called LZSS. LZ77 always outputs an ...
+- constant `const int LZSS_HASH_BITS`
+- constant `const int LZSS_HASH_MASK`
+- constant `const int LZSS_HASH_SIZE`
+- constant `const int LZSS_LENGTH_BITS`
+- constant `const int LZSS_OFFSET_BITS`
+- constant `const int NYT` NYT = Not Yet Transmitted
+- method `static idCompressor *idCompressor::AllocArithmetic( void )`
+- method `static idCompressor *idCompressor::AllocHuffman( void )`
+- method `static idCompressor *idCompressor::AllocLZSS( void )`
+- method `static idCompressor *idCompressor::AllocLZW( void )`
+- method `static idCompressor *idCompressor::AllocNoCompression( void )` compressor allocation
+- method `static idCompressor *idCompressor::AllocRunLength_ZeroBased( void )`
+- class `class idCompressor_Arithmetic : idCompressor_BitStream`
+- typedef `typedef struct acProbs_s idCompressor_Arithmetic::acProbs_t`
+- typedef `typedef struct acSymbol_s idCompressor_Arithmetic::acSymbol_t`
+- method `idCompressor_Arithmetic::idCompressor_Arithmetic( void )`
+- method `int idCompressor_Arithmetic::GetBit( void )`
+- method `int idCompressor_Arithmetic::GetCurrentCount( void )`
+- method `int idCompressor_Arithmetic::ProbabilityForCount( unsigned int count )`
+- method `int idCompressor_Arithmetic::SymbolFromCount( unsigned int count, acSymbol_t *symbol )`
+- method `virtual int idCompressor_Arithmetic::Read( void *outData, int outLength )`
+- method `virtual int idCompressor_Arithmetic::Write( const void *inData, int inLength )`
+- method `virtual void idCompressor_Arithmetic::FinishCompress( void )`
+- method `virtual void idCompressor_Arithmetic::Init( idFile *f, bool compress, int wordLength )`
+- method `void idCompressor_Arithmetic::CharToSymbol( byte c, acSymbol_t *symbol )`
+- method `void idCompressor_Arithmetic::EncodeSymbol( acSymbol_t *symbol )`
+- method `void idCompressor_Arithmetic::InitProbabilities( void )`
+- method `void idCompressor_Arithmetic::PutBit( int bit )`
+- method `void idCompressor_Arithmetic::RemoveSymbolFromStream( acSymbol_t *symbol )`
+- method `void idCompressor_Arithmetic::UpdateProbabilities( acSymbol_t *symbol )`
+- method `void idCompressor_Arithmetic::WriteOverflowBits( void )`
+- member `acProbs_t[256] idCompressor_Arithmetic::probabilities`
+- member `int idCompressor_Arithmetic::symbolBit`
+- member `int idCompressor_Arithmetic::symbolBuffer`
+- member `unsigned int idCompressor_Arithmetic::scale`
+- member `unsigned int idCompressor_Arithmetic::underflowBits`
+- member `unsigned short idCompressor_Arithmetic::code`
+- member `unsigned short idCompressor_Arithmetic::high`
+- member `unsigned short idCompressor_Arithmetic::low`
+- struct `struct idCompressor_Arithmetic::acProbs_s`
+- member `unsigned int idCompressor_Arithmetic::acProbs_s::high`
+- member `unsigned int idCompressor_Arithmetic::acProbs_s::low`
+- struct `struct idCompressor_Arithmetic::acSymbol_s`
+- member `int idCompressor_Arithmetic::acSymbol_s::position`
+- member `unsigned int idCompressor_Arithmetic::acSymbol_s::high`
+- member `unsigned int idCompressor_Arithmetic::acSymbol_s::low`
+- class `class idCompressor_BitStream : idCompressor_None` Base class for bit stream compression.
+- method `idCompressor_BitStream::idCompressor_BitStream( void )`
+- method `int idCompressor_BitStream::Compare( const byte *src1, int bitPtr1, const byte *src2, int bitPtr2, int maxBits ) const`
+- method `int idCompressor_BitStream::ReadBits( int numBits )`
+- method `virtual float idCompressor_BitStream::GetCompressionRatio( void ) const`
+- method `virtual int idCompressor_BitStream::Read( void *outData, int outLength )`
+- method `virtual int idCompressor_BitStream::Write( const void *inData, int inLength )`
+- method `virtual void idCompressor_BitStream::FinishCompress( void )`
+- method `virtual void idCompressor_BitStream::Init( idFile *f, bool compress, int wordLength )`
+- method `void idCompressor_BitStream::InitCompress( const void *inData, const int inLength )`
+- method `void idCompressor_BitStream::InitDecompress( void *outData, int outLength )`
+- method `void idCompressor_BitStream::UnreadBits( int numBits )`
+- method `void idCompressor_BitStream::WriteBits( int value, int numBits )`
+- member `byte *idCompressor_BitStream::writeData`
+- member `byte[65536] idCompressor_BitStream::buffer`
+- member `const byte *idCompressor_BitStream::readData`
+- member `int idCompressor_BitStream::readBit`
+- member `int idCompressor_BitStream::readByte`
+- member `int idCompressor_BitStream::readLength`
+- member `int idCompressor_BitStream::readTotalBytes`
+- member `int idCompressor_BitStream::wordLength`
+- member `int idCompressor_BitStream::writeBit`
+- member `int idCompressor_BitStream::writeByte`
+- member `int idCompressor_BitStream::writeLength`
+- member `int idCompressor_BitStream::writeTotalBytes`
+- class `class idCompressor_Blocks : idCompressor_BitStream` What LZSS and LZW share: data is decompressed a block at a time and handed out from there.
+- method `int idCompressor_Blocks::ReadBlocks( void *outData, int outLength, const byte *block )`
+- method `virtual void idCompressor_Blocks::DecompressBlock( void )`
+- member `int idCompressor_Blocks::blockIndex`
+- member `int idCompressor_Blocks::blockSize`
+- class `class idCompressor_Huffman : idCompressor_None`
+- method `huffmanNode_t **idCompressor_Huffman::Get_ppnode( void )`
+- method `idCompressor_Huffman::idCompressor_Huffman( void )`
+- method `int idCompressor_Huffman::GetBit( byte *fout, int *offset )`
+- method `int idCompressor_Huffman::Get_bit( void )` Get one bit from the input file (buffered)
+- method `int idCompressor_Huffman::Receive( huffmanNode_t *node, int *ch )` Get a symbol.
+- method `virtual float idCompressor_Huffman::GetCompressionRatio( void ) const`
+- method `virtual int idCompressor_Huffman::Read( void *outData, int outLength )`
+- method `virtual int idCompressor_Huffman::Write( const void *inData, int inLength )`
+- method `virtual void idCompressor_Huffman::FinishCompress( void )`
+- method `virtual void idCompressor_Huffman::Init( idFile *f, bool compress, int wordLength )`
+- method `void idCompressor_Huffman::AddRef( byte ch )`
+- method `void idCompressor_Huffman::Add_bit( char bit, byte *fout )` Add a bit to the output file (buffered)
+- method `void idCompressor_Huffman::Free_ppnode( huffmanNode_t **ppnode )`
+- method `void idCompressor_Huffman::Increment( huffmanNode_t *node )`
+- method `void idCompressor_Huffman::PutBit( int bit, byte *fout, int *offset )`
+- method `void idCompressor_Huffman::Send( huffmanNode_t *node, huffmanNode_t *child, byte *fout )` Send the prefix code for this node.
+- method `void idCompressor_Huffman::Swap( huffmanNode_t *node1, huffmanNode_t *node2 )` Swap the location of the given two nodes in the tree.
+- method `void idCompressor_Huffman::Swaplist( huffmanNode_t *node1, huffmanNode_t *node2 )` Swap the given two nodes in the linked list (update ranks)
+- method `void idCompressor_Huffman::Transmit( int ch, byte *fout )` Send a symbol.
+- member `byte[65536] idCompressor_Huffman::seq`
+- member `huffmanNode_t **idCompressor_Huffman::freelist`
+- member `huffmanNode_t *[257] idCompressor_Huffman::loc`
+- member `huffmanNode_t *[768] idCompressor_Huffman::nodePtrs`
+- member `huffmanNode_t *idCompressor_Huffman::lhead`
+- member `huffmanNode_t *idCompressor_Huffman::ltail`
+- member `huffmanNode_t *idCompressor_Huffman::tree`
+- member `huffmanNode_t[768] idCompressor_Huffman::nodeList`
+- member `int idCompressor_Huffman::bloc`
+- member `int idCompressor_Huffman::blocIn`
+- member `int idCompressor_Huffman::blocMax`
+- member `int idCompressor_Huffman::blocNode`
+- member `int idCompressor_Huffman::blocPtrs`
+- member `int idCompressor_Huffman::compressedSize`
+- member `int idCompressor_Huffman::unCompressedSize`
+- class `class idCompressor_LZSS : idCompressor_Blocks`
+- method `bool idCompressor_LZSS::FindMatch( int startWord, int startValue, int &wordOffset, int &numWords )`
+- method `idCompressor_LZSS::idCompressor_LZSS( void )`
+- method `int idCompressor_LZSS::GetWordFromBlock( int wordOffset ) const`
+- method `virtual int idCompressor_LZSS::Read( void *outData, int outLength )`
+- method `virtual int idCompressor_LZSS::Write( const void *inData, int inLength )`
+- method `virtual void idCompressor_LZSS::CompressBlock( void )`
+- method `virtual void idCompressor_LZSS::DecompressBlock( void )`
+- method `virtual void idCompressor_LZSS::FinishCompress( void )`
+- method `virtual void idCompressor_LZSS::Init( idFile *f, bool compress, int wordLength )`
+- method `void idCompressor_LZSS::AddToHash( int index, int hash )`
+- member `byte[65535] idCompressor_LZSS::block`
+- member `int idCompressor_LZSS::lengthBits`
+- member `int idCompressor_LZSS::minMatchWords`
+- member `int idCompressor_LZSS::offsetBits`
+- member `int[1024] idCompressor_LZSS::hashTable`
+- member `int[524280] idCompressor_LZSS::hashNext`
+- class `class idCompressor_LZSS_WordAligned : idCompressor_LZSS` Outputs word aligned compressed data.
+- method `idCompressor_LZSS_WordAligned::idCompressor_LZSS_WordAligned( void )`
+- method `virtual void idCompressor_LZSS_WordAligned::CompressBlock( void )`
+- method `virtual void idCompressor_LZSS_WordAligned::DecompressBlock( void )`
+- method `virtual void idCompressor_LZSS_WordAligned::Init( idFile *f, bool compress, int wordLength )`
+- class `class idCompressor_LZW : idCompressor_Blocks` http://www.unisys.com/about__unisys/lzw http://www.dogma.net/markn/articles/lzw/lzw.htm http://www.cs.cf.ac.uk/Dave/Multimedia/node214.html http://www.cs.duke.edu/csed/curious/compression/lzw.html http://oldwww.rasip.fer.hr/research/compress/algorithms/fund/lz/lzw.html This is the same compression scheme used by GIF with the exception that the EOI and clear codes are not explicitly stored. ...
+- method `bool idCompressor_LZW::BumpBits( void )` Possibly increments codeBits Returns true if the dictionary was cleared
+- method `idCompressor_LZW::idCompressor_LZW( void )`
+- method `int idCompressor_LZW::AddToDict( int w, int k )`
+- method `int idCompressor_LZW::Lookup( int w, int k )`
+- method `int idCompressor_LZW::WriteChain( int code )` The chain is stored backwards, so we have to write it to a buffer then output the buffer in reverse
+- method `virtual int idCompressor_LZW::Read( void *outData, int outLength )`
+- method `virtual int idCompressor_LZW::Write( const void *inData, int inLength )`
+- method `virtual void idCompressor_LZW::DecompressBlock( void )`
+- method `virtual void idCompressor_LZW::FinishCompress( void )`
+- method `virtual void idCompressor_LZW::Init( idFile *f, bool compress, int wordLength )`
+- member `byte[32767] idCompressor_LZW::block` Block data
+- member `idHashIndex idCompressor_LZW::index`
+- member `int idCompressor_LZW::codeBits`
+- member `int idCompressor_LZW::k`
+- member `int idCompressor_LZW::nextCode`
+- member `int idCompressor_LZW::oldCode` Used by the decompressor
+- member `int idCompressor_LZW::w`
+- member `int idCompressor_LZW::w` Used by the compressor
+- member `struct[4096] idCompressor_LZW::dictionary` Dictionary data
+- constant `static const int idCompressor_LZW::LZW_BLOCK_SIZE`
+- constant `static const int idCompressor_LZW::LZW_DICT_BITS`
+- constant `static const int idCompressor_LZW::LZW_DICT_SIZE`
+- constant `static const int idCompressor_LZW::LZW_FIRST_CODE`
+- constant `static const int idCompressor_LZW::LZW_START_BITS`
+- class `class idCompressor_None : idCompressor`
+- method `idCompressor_None::idCompressor_None( void )`
+- method `virtual const char *idCompressor_None::GetFullPath( void )`
+- method `virtual const char *idCompressor_None::GetName( void )`
+- method `virtual float idCompressor_None::GetCompressionRatio( void ) const`
+- method `virtual int idCompressor_None::Length( void )`
+- method `virtual int idCompressor_None::Read( void *outData, int outLength )`
+- method `virtual int idCompressor_None::Seek( long offset, fsOrigin_t origin )`
+- method `virtual int idCompressor_None::Tell( void )`
+- method `virtual int idCompressor_None::Write( const void *inData, int inLength )`
+- method `virtual time_t idCompressor_None::Timestamp( void )`
+- method `virtual void idCompressor_None::FinishCompress( void )`
+- method `virtual void idCompressor_None::Flush( void )`
+- method `virtual void idCompressor_None::ForceFlush( void )`
+- method `virtual void idCompressor_None::Init( idFile *f, bool compress, int wordLength )`
+- member `bool idCompressor_None::compress`
+- member `idFile *idCompressor_None::file`
+- class `class idCompressor_RunLength : idCompressor_BitStream` The following algorithm implements run length compression with an arbitrary word size.
+- method `idCompressor_RunLength::idCompressor_RunLength( void )`
+- method `virtual int idCompressor_RunLength::Read( void *outData, int outLength )`
+- method `virtual int idCompressor_RunLength::Write( const void *inData, int inLength )`
+- method `virtual void idCompressor_RunLength::Init( idFile *f, bool compress, int wordLength )`
+- member `int idCompressor_RunLength::runLengthCode`
+- class `class idCompressor_RunLength_ZeroBased : idCompressor_BitStream` The following algorithm implements run length compression with an arbitrary word size for data with a lot of zero bits.
+- method `idCompressor_RunLength_ZeroBased::idCompressor_RunLength_ZeroBased( void )`
+- method `virtual int idCompressor_RunLength_ZeroBased::Read( void *outData, int outLength )`
+- method `virtual int idCompressor_RunLength_ZeroBased::Write( const void *inData, int inLength )`
+- struct `struct nodetype`
+- member `int nodetype::symbol`
+- member `int nodetype::weight`
+- member `struct nodetype **nodetype::head` highest ranked node in block
+- member `struct nodetype *nodetype::left` tree structure
+- member `struct nodetype *nodetype::next` doubly-linked list
+- member `struct nodetype *nodetype::parent` tree structure
+- member `struct nodetype *nodetype::prev` doubly-linked list
+- member `struct nodetype *nodetype::right` tree structure
+
+## neo/framework/Compressor.h
+
+- class `class idCompressor : idFile` is a layer ontop of idFile which provides lossless data compression. The compressor can be used as a regular file and multiple compressors can be stacked ontop of each other.
+- method `virtual const char *idCompressor::GetFullPath( void )`
+- method `virtual const char *idCompressor::GetName( void )` common idFile interface
+- method `virtual float idCompressor::GetCompressionRatio( void ) const`
+- method `virtual int idCompressor::Length( void )`
+- method `virtual int idCompressor::Read( void *outData, int outLength )`
+- method `virtual int idCompressor::Seek( long offset, fsOrigin_t origin )`
+- method `virtual int idCompressor::Tell( void )`
+- method `virtual int idCompressor::Write( const void *inData, int inLength )`
+- method `virtual time_t idCompressor::Timestamp( void )`
+- method `virtual void idCompressor::FinishCompress( void )`
+- method `virtual void idCompressor::Flush( void )`
+- method `virtual void idCompressor::ForceFlush( void )`
+- method `virtual void idCompressor::Init( idFile *f, bool compress, int wordLength )` initialization
+
+## neo/framework/Console.cpp
+
+- function `float SCR_DrawAsyncStats( float y )`
+- function `float SCR_DrawFPS( float y )`
+- function `float SCR_DrawMemoryUsage( float y )`
+- function `float SCR_DrawSoundDecoders( float y )`
+- function `static void Con_Clear_f( const idCmdArgs &args )`
+- function `static void Con_Dump_f( const idCmdArgs &args )`
+- function `void SCR_DrawTextLeftAlign( float &y, const char *text )`
+- function `void SCR_DrawTextRightAlign( float &y, const char *text )`
+- variable `static idConsoleLocal localConsole`
+- macro `#define COMMAND_HISTORY`
+- macro `#define CONSOLE_FIRSTREPEAT`
+- macro `#define CONSOLE_REPEAT`
+- macro `#define CON_TEXTSIZE`
+- macro `#define FPS_FRAMES` SCR_DrawFPS
+- macro `#define LINE_WIDTH`
+- macro `#define NUM_CON_TIMES`
+- macro `#define TOTAL_LINES`
+- command `clear = Con_Clear_f` clears the console
+- command `conDump = Con_Dump_f` dumps the console text to a file
+- class `class idConsoleLocal : idConsole`
+- method `virtual bool idConsoleLocal::Active( void )`
+- method `virtual bool idConsoleLocal::ProcessEvent( const sysEvent_t *event, bool forceAccept )`
+- method `virtual void idConsoleLocal::ClearNotifyLines( void )`
+- method `virtual void idConsoleLocal::Close( void )`
+- method `virtual void idConsoleLocal::Draw( bool forceFullScreen )` ForceFullScreen is used by the editor
+- method `virtual void idConsoleLocal::Init( void )`
+- method `virtual void idConsoleLocal::LoadGraphics( void )` Can't be combined with init, because init happens before the renderSystem is initialized
+- method `virtual void idConsoleLocal::LoadHistory( void )`
+- method `virtual void idConsoleLocal::Print( const char *text )` Handles cursor positioning, line wrapping, etc
+- method `virtual void idConsoleLocal::SaveHistory( void )`
+- method `virtual void idConsoleLocal::Shutdown( void )`
+- method `void idConsoleLocal::Bottom( void )`
+- method `void idConsoleLocal::Clear( void )`
+- method `void idConsoleLocal::DrawInput( void )` Draw the editline after a ] prompt
+- method `void idConsoleLocal::DrawNotify( void )` Draws the last few lines of output transparently over the game top
+- method `void idConsoleLocal::DrawSolidConsole( float frac )` Draws the console with the solid background
+- method `void idConsoleLocal::Dump( const char *toFile )` Save the console contents out to a file
+- method `void idConsoleLocal::KeyDownEvent( int key )` Handles history and console scrollback
+- method `void idConsoleLocal::Linefeed( void )`
+- method `void idConsoleLocal::PageDown( void )`
+- method `void idConsoleLocal::PageUp( void )`
+- method `void idConsoleLocal::Scroll( void )` deals with scrolling text because we don't have key repeat
+- method `void idConsoleLocal::SetDisplayFraction( float frac )` Causes the console to start opening the desired amount.
+- method `void idConsoleLocal::Top( void )`
+- method `void idConsoleLocal::UpdateDisplayFraction( void )` Scrolls the console up or down based on conspeed
+- variable `static idCVar idConsoleLocal::con_noPrint`
+- variable `static idCVar idConsoleLocal::con_notifyTime`
+- variable `static idCVar idConsoleLocal::con_speed`
+- member `bool idConsoleLocal::keyCatching`
+- member `const idMaterial *idConsoleLocal::charSetShader`
+- member `const idMaterial *idConsoleLocal::consoleShader`
+- member `const idMaterial *idConsoleLocal::whiteShader`
+- member `float idConsoleLocal::displayFrac` approaches finalFrac at scr_conspeed
+- member `float idConsoleLocal::finalFrac` 0.0 to 1.0 lines of console to display
+- member `idEditField idConsoleLocal::consoleField`
+- member `idEditField[64] idConsoleLocal::historyEditLines`
+- member `idVec4 idConsoleLocal::color` for transparent notify lines
+- member `int idConsoleLocal::current` line where next message will be printed
+- member `int idConsoleLocal::display` bottom of console displays this line
+- member `int idConsoleLocal::fracTime` time of last displayFrac update
+- member `int idConsoleLocal::historyLine` the line being displayed from history buffer
+- member `int idConsoleLocal::lastKeyEvent` time of last key event for scroll delay
+- member `int idConsoleLocal::nextHistoryLine` the last line in the history buffer, not masked
+- member `int idConsoleLocal::nextKeyEvent` keyboard repeat rate
+- member `int idConsoleLocal::vislines` in scanlines
+- member `int idConsoleLocal::x` offset in current line for next print
+- member `int[4] idConsoleLocal::times` cls.realtime time the line was generated
+- member `short[196608] idConsoleLocal::text`
+
+## neo/framework/Console.h
+
+- variable `idConsole *console` statically initialized to an idConsoleLocal
+- class `class idConsole` The console is strictly for development and advanced users. It should never be used to convey actual game information to the user, which should always be done through a GUI. The force options are for the editor console display window, which doesn't respond to pull up / pull down
+- method `idConsole::~idConsole( void )`
+- method `virtual bool idConsole::Active( void )` the system code can release the mouse pointer when the console is active
+- method `virtual bool idConsole::ProcessEvent( const sysEvent_t *event, bool forceAccept )`
+- method `virtual void idConsole::ClearNotifyLines( void )` clear the timers on any recent prints that are displayed in the notify lines
+- method `virtual void idConsole::Close( void )` some console commands, like timeDemo, will force the console closed before they start
+- method `virtual void idConsole::Draw( bool forceFullScreen )`
+- method `virtual void idConsole::Init( void )`
+- method `virtual void idConsole::LoadGraphics( void )` can't be combined with Init, because Init happens before renderer is started
+- method `virtual void idConsole::LoadHistory( void )`
+- method `virtual void idConsole::Print( const char *text )`
+- method `virtual void idConsole::SaveHistory( void )`
+- method `virtual void idConsole::Shutdown( void )`
+
+## neo/framework/CrashReport.cpp (ours)
+
+- function `bool CrashReport_WantsShot( void )`
+- function `const char *CrashReport_Phase( const char *phase )` what the main thread is busy with; the string must be a literal. Returns the previous one.
+- function `static bool CrashReport_Active( void )`
+- function `static void CrashReport_Recent( char[][128] list, volatile int *count, const char *text )`
+- function `static void CrashReport_Settings( void )`
+- function `static void CrashReport_f( const idCmdArgs &args )`
+- function `unsigned long long CrashReport_Note( crashNote_t note, unsigned long long name )` Names what this thread works on until the end of the block. The name must outlive the block; it is only read if the game crashes meanwhile.
+- function `void CrashReport_Command( const char *text )`
+- function `void CrashReport_Fatal( const char *message )` writes the report and returns; the caller goes on to shut the engine down
+- function `void CrashReport_File( const char *name )`
+- function `void CrashReport_Frame( void )` main thread, once per frame
+- function `void CrashReport_GpuDevice( const char *name, const char *driver )` renderer
+- function `void CrashReport_GpuNote( const char *text )` appended, what a lost device reported
+- function `void CrashReport_GpuState( float frameMs, float renderScale, int usedMB, int budgetMB, int width, int height, bool fullscreen )`
+- function `void CrashReport_Heartbeat( void )` main thread, during long work outside the frame loop
+- function `void CrashReport_Init( void )` main thread, after the configs ran
+- function `void CrashReport_InitThread( const char *name )`
+- function `void CrashReport_Log( const char *text )`
+- function `void CrashReport_Map( const char *name, bool loading )`
+- function `void CrashReport_Shot( const unsigned char *rgba, int rowPitch, int width, int height )` top row first, RGBA, at most CRASH_SHOT_WIDTH x CRASH_SHOT_HEIGHT
+- function `void CrashReport_SkipLog( bool skip )` main thread: its prints were logged before
+- function `void CrashReport_StopWatching( void )` an error box is about to wait for the user
+- function `void CrashReport_View( const float[3] origin, const float[3] forward )`
+- variable `static bool crsFrameValid`
+- variable `static bool crsSkipLog`
+- variable `static const char *crsLongestPhase`
+- variable `static const char *crsPhase` The phase that took longest in this frame is what a hitch is blamed on. Main thread only.
+- variable `static crashShared_t *crs` never goes away again once set: other threads use it
+- variable `static crashThread_t *crsThread`
+- variable `static double crsFrameStart`
+- variable `static double crsLongestMsec`
+- variable `static double crsPhaseStart`
+- variable `static unsigned int crsLastSettings`
+- variable `static unsigned int crsLastShot`
+- cvar `com_crashReport "1"` write a report to the CrashReports folder next to the game when it crashes, freezes or vanishes (Windows). 0 stops it at once, 1 needs a restart after that. Reports stay on this computer
+- cvar `com_crashReportDialog "1"` show where the report was saved after a crash
+- cvar `com_crashReportFreeze "20"` seconds without a frame that count as a freeze (three times that while a level loads), 0 = never
+- cvar `com_crashReportHitch "150"` frames that take this many milliseconds are listed in the reports, 0 = none
+- cvar `com_crashReportKeep "10"` number of crash reports to keep, the oldest are deleted
+- cvar `com_crashReportShots "4"` small pictures per second that are kept in memory for a crash report, 0 = none
+- command `crashReport = CrashReport_f` writes a report of the running game (picture, log, hardware, background apps), with an optional note
+
+## neo/framework/CrashReport.h (ours)
+
+- class `class idCrashNote` Marks what the current thread is doing for as long as it is in scope, so that a crash report can say it.
+- method `idCrashNote::idCrashNote( crashNote_t note, const char *name )`
+- method `idCrashNote::~idCrashNote( void )`
+- member `crashNote_t idCrashNote::kind`
+- member `unsigned long long idCrashNote::old`
+
+## neo/framework/DeclAF.cpp
+
+- function `static bool ParseConstraintBody( idLexer &src, idToken &token, idDeclAF_Constraint *constraint )` The two bodies that every kind of constraint has. Returns false if token is something else.
+- function `static bool ParseLimitAngles( idLexer &src, idDeclAF_Constraint *constraint )`
+- method `bool idAFVector::Finish( const char *fileName, const getJointTransform_t GetJointTransform, const idJointMat *frame, void *model ) const`
+- method `bool idAFVector::Parse( idLexer &src )`
+- method `bool idAFVector::Write( idFile *f ) const`
+- method `const char *idAFVector::ToString( idStr &str, const int precision )`
+- method `idAFVector::idAFVector( void )`
+- method `bool idDeclAF::ParseBallAndSocketJoint( idLexer &src )`
+- method `bool idDeclAF::ParseBody( idLexer &src )`
+- method `bool idDeclAF::ParseContents( idLexer &src, int &c ) const`
+- method `bool idDeclAF::ParseFixed( idLexer &src )`
+- method `bool idDeclAF::ParseHinge( idLexer &src )`
+- method `bool idDeclAF::ParseSettings( idLexer &src )`
+- method `bool idDeclAF::ParseSlider( idLexer &src )`
+- method `bool idDeclAF::ParseSpring( idLexer &src )`
+- method `bool idDeclAF::ParseUniversalJoint( idLexer &src )`
+- method `bool idDeclAF::RebuildTextSource( void )`
+- method `bool idDeclAF::Save( void )`
+- method `bool idDeclAF::WriteBallAndSocketJoint( idFile *f, const idDeclAF_Constraint &c ) const`
+- method `bool idDeclAF::WriteBody( idFile *f, const idDeclAF_Body &body ) const`
+- method `bool idDeclAF::WriteConstraint( idFile *f, const idDeclAF_Constraint &c ) const`
+- method `bool idDeclAF::WriteFixed( idFile *f, const idDeclAF_Constraint &c ) const`
+- method `bool idDeclAF::WriteHinge( idFile *f, const idDeclAF_Constraint &c ) const`
+- method `bool idDeclAF::WriteSettings( idFile *f ) const`
+- method `bool idDeclAF::WriteSlider( idFile *f, const idDeclAF_Constraint &c ) const`
+- method `bool idDeclAF::WriteSpring( idFile *f, const idDeclAF_Constraint &c ) const`
+- method `bool idDeclAF::WriteUniversalJoint( idFile *f, const idDeclAF_Constraint &c ) const`
+- method `idDeclAF::idDeclAF( void )`
+- method `idDeclAF::~idDeclAF( void )`
+- method `idDeclAF_Constraint *idDeclAF::BeginConstraint( idLexer &src, declAFConstraintType_t type )` Adds a constraint of the given type and reads its name and opening brace. NULL if they are missing.
+- method `static const char *idDeclAF::ContentsToString( const int contents, idStr &str )`
+- method `static const char *idDeclAF::JointModToString( declAFJointMod_t jointMod )`
+- method `static declAFJointMod_t idDeclAF::JointModFromString( const char *str )`
+- method `static int idDeclAF::ContentsFromString( const char *str )`
+- method `virtual bool idDeclAF::Parse( const char *text, const int textLength )`
+- method `virtual const char *idDeclAF::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclAF::Size( void ) const`
+- method `virtual void idDeclAF::Finish( const getJointTransform_t GetJointTransform, const idJointMat *frame, void *model ) const`
+- method `virtual void idDeclAF::FreeData( void )`
+- method `void idDeclAF::DeleteBody( const char *name )` delete the body with the given name and delete all constraints that reference the body
+- method `void idDeclAF::DeleteConstraint( const char *name )`
+- method `void idDeclAF_Body::SetDefault( const idDeclAF *file )`
+- method `void idDeclAF_Constraint::SetDefault( const idDeclAF *file )`
+
+## neo/framework/DeclAF.h
+
+- enum `enum declAFConstraintType_t`
+- enum `enum declAFJointMod_t`
+- typedef `typedef bool (*)(void *, const idJointMat *, const char *, idVec3 &, idMat3 &) getJointTransform_t`
+- typedef `typedef enum declAFConstraintType_t declAFConstraintType_t`
+- typedef `typedef enum declAFJointMod_t declAFJointMod_t`
+- constant `DECLAF_CONSTRAINT_BALLANDSOCKETJOINT = 2`
+- constant `DECLAF_CONSTRAINT_FIXED = 1`
+- constant `DECLAF_CONSTRAINT_HINGE = 4`
+- constant `DECLAF_CONSTRAINT_INVALID = 0`
+- constant `DECLAF_CONSTRAINT_SLIDER = 5`
+- constant `DECLAF_CONSTRAINT_SPRING = 6`
+- constant `DECLAF_CONSTRAINT_UNIVERSALJOINT = 3`
+- constant `DECLAF_JOINTMOD_AXIS = 0`
+- constant `DECLAF_JOINTMOD_BOTH = 2`
+- constant `DECLAF_JOINTMOD_ORIGIN = 1`
+- class `class idAFVector`
+- method `const idVec3 &idAFVector::ToVec3( void ) const`
+- method `idVec3 &idAFVector::ToVec3( void )`
+- member `bool idAFVector::negate`
+- member `enum idAFVector::type`
+- member `idStr idAFVector::joint1`
+- member `idStr idAFVector::joint2`
+- member `idVec3 idAFVector::vec`
+- constant `idAFVector::VEC_BONECENTER = 2`
+- constant `idAFVector::VEC_BONEDIR = 3`
+- constant `idAFVector::VEC_COORDS = 0`
+- constant `idAFVector::VEC_JOINT = 1`
+- class `class idDeclAF : idDecl`
+- member `bool idDeclAF::modified`
+- member `bool idDeclAF::selfCollision`
+- member `float idDeclAF::defaultAngularFriction`
+- member `float idDeclAF::defaultConstraintFriction`
+- member `float idDeclAF::defaultContactFriction`
+- member `float idDeclAF::defaultLinearFriction`
+- member `float idDeclAF::maxMoveTime`
+- member `float idDeclAF::minMoveTime`
+- member `float idDeclAF::noMoveRotation`
+- member `float idDeclAF::noMoveTime`
+- member `float idDeclAF::noMoveTranslation`
+- member `float idDeclAF::totalMass`
+- member `idList<idDeclAF_Body *> idDeclAF::bodies`
+- member `idList<idDeclAF_Constraint *> idDeclAF::constraints`
+- member `idStr idDeclAF::model`
+- member `idStr idDeclAF::skin`
+- member `idVec2 idDeclAF::suspendAcceleration`
+- member `idVec2 idDeclAF::suspendVelocity`
+- member `int idDeclAF::clipMask`
+- member `int idDeclAF::contents`
+- class `class idDeclAF_Body`
+- member `bool idDeclAF_Body::selfCollision`
+- member `declAFJointMod_t idDeclAF_Body::jointMod`
+- member `float idDeclAF_Body::angularFriction`
+- member `float idDeclAF_Body::contactFriction`
+- member `float idDeclAF_Body::density`
+- member `float idDeclAF_Body::linearFriction`
+- member `float idDeclAF_Body::width`
+- member `idAFVector idDeclAF_Body::contactMotorDirection`
+- member `idAFVector idDeclAF_Body::frictionDirection`
+- member `idAFVector idDeclAF_Body::origin`
+- member `idAFVector idDeclAF_Body::v1`
+- member `idAFVector idDeclAF_Body::v2`
+- member `idAngles idDeclAF_Body::angles`
+- member `idMat3 idDeclAF_Body::inertiaScale`
+- member `idStr idDeclAF_Body::containedJoints`
+- member `idStr idDeclAF_Body::jointName`
+- member `idStr idDeclAF_Body::name`
+- member `int idDeclAF_Body::clipMask`
+- member `int idDeclAF_Body::contents`
+- member `int idDeclAF_Body::modelType`
+- member `int idDeclAF_Body::numSides`
+- class `class idDeclAF_Constraint`
+- member `declAFConstraintType_t idDeclAF_Constraint::type`
+- member `enum idDeclAF_Constraint::limit`
+- member `float idDeclAF_Constraint::compress`
+- member `float idDeclAF_Constraint::damping`
+- member `float idDeclAF_Constraint::friction`
+- member `float idDeclAF_Constraint::maxLength`
+- member `float idDeclAF_Constraint::minLength`
+- member `float idDeclAF_Constraint::restLength`
+- member `float idDeclAF_Constraint::stretch`
+- member `float[3] idDeclAF_Constraint::limitAngles`
+- member `idAFVector idDeclAF_Constraint::anchor`
+- member `idAFVector idDeclAF_Constraint::anchor2`
+- member `idAFVector idDeclAF_Constraint::axis`
+- member `idAFVector idDeclAF_Constraint::limitAxis`
+- member `idAFVector[2] idDeclAF_Constraint::shaft`
+- member `idStr idDeclAF_Constraint::body1`
+- member `idStr idDeclAF_Constraint::body2`
+- member `idStr idDeclAF_Constraint::name`
+- constant `idDeclAF_Constraint::LIMIT_CONE = 0`
+- constant `idDeclAF_Constraint::LIMIT_NONE = -1`
+- constant `idDeclAF_Constraint::LIMIT_PYRAMID = 1`
+
+## neo/framework/DeclEffect.cpp (ours)
+
+- function `static bool FX_PeekIsNumber( idLexer &src )`
+- function `static bool FX_ReadNumber( idLexer &src, float &value )` Reads one number; the lexer returns a leading minus sign as punctuation.
+- function `static int FX_ReadNumberList( idLexer &src, float *values, int maxValues )` Reads "a, b, c" (commas optional) and returns how many numbers were read.
+- function `static void FX_ReadRange( idLexer &src, float[2] range )` Timing keys hold "min,max"; a single value means min == max.
+- function `static void FX_SkipUnknown( idLexer &src, const idToken &key, const char *declName, const char *where )` Skips an unknown key and its value: a braced block or the rest of the line.
+- function `void DeclEffect_Register( idDeclManager *declManager )` registers the decl type and the effects folder; only called for the Quake 4 game profile
+- variable `static const char *[11] fxParmNames`
+- method `bool idDeclEffect::ParseDomain( idLexer &src, fxDomain_t &dom )` &lt;domain> v, v, ... [flags]
+- method `bool idDeclEffect::ParseEnvelope( idLexer &src, fxEnvelope_t &env )` Envelope &lt;table> [count c,c,c] [offset o,o,o] [rate r]
+- method `bool idDeclEffect::ParseParmBlock( idLexer &src, fxParticle_t *part, int which )` which: 0 = start, 1 = motion, 2 = end
+- method `bool idDeclEffect::ParseParticle( idLexer &src, fxParticle_t *part )`
+- method `bool idDeclEffect::ParseSegment( idLexer &src, fxSegment_t *seg )`
+- method `idDeclEffect::idDeclEffect( void )`
+- method `idDeclEffect::~idDeclEffect( void )`
+- method `int idDeclEffect::FindSegment( const char *name ) const`
+- method `virtual bool idDeclEffect::Parse( const char *text, const int textLength )`
+- method `virtual const char *idDeclEffect::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclEffect::Size( void ) const`
+- method `virtual void idDeclEffect::FreeData( void )`
+- method `virtual void idDeclEffect::Print( void ) const`
+- method `void idDeclEffect::InitParticle( fxParticle_t *part, fxParticleType_t type )`
+- method `void idDeclEffect::InitSegment( fxSegment_t *seg, fxSegmentType_t type )`
+
+## neo/framework/DeclEffect.h (ours)
+
+- enum `enum fxDomainType_t` how a start or end value is picked
+- enum `enum fxParmId_t`
+- enum `enum fxParticleType_t`
+- enum `enum fxSegmentType_t`
+- enum `enum fxTrailType_t`
+- typedef `typedef enum fxDomainType_t fxDomainType_t` how a start or end value is picked
+- typedef `typedef enum fxParmId_t fxParmId_t`
+- typedef `typedef enum fxParticleType_t fxParticleType_t`
+- typedef `typedef enum fxSegmentType_t fxSegmentType_t`
+- typedef `typedef enum fxTrailType_t fxTrailType_t`
+- typedef `typedef struct fxDomain_s fxDomain_t`
+- typedef `typedef struct fxEnvelope_s fxEnvelope_t` motion envelope: value = start + ( end - start ) * table( fraction * count + offset )
+- typedef `typedef struct fxParm_s fxParm_t`
+- typedef `typedef struct fxParticle_s fxParticle_t`
+- typedef `typedef struct fxSegment_s fxSegment_t`
+- constant `FXDF_ATTENUATE = 32` scaled by the effect's distance attenuation
+- constant `FXDF_CONE = 16` velocity: direction spread inside a cone
+- constant `FXDF_LINEARSPACING = 8` spread evenly by spawn index instead of randomly
+- constant `FXDF_RELATIVE = 1` end value is added to the start value
+- constant `FXDF_SURFACE = 2` sphere/cylinder: on the surface only
+- constant `FXDF_USEENDORIGIN = 4` value is measured towards the effect's end origin (beams)
+- constant `FXDOMAIN_BOX = 3` each component random between min and max
+- constant `FXDOMAIN_CYLINDER = 5` inside (or on) the cylinder along x between min and max
+- constant `FXDOMAIN_LINE = 2` random point on the line between two values
+- constant `FXDOMAIN_NONE = 0`
+- constant `FXDOMAIN_POINT = 1` fixed value
+- constant `FXDOMAIN_SPHERE = 4` inside (or on, with "surface") the ellipsoid between min and max
+- constant `FXDOMAIN_SPIRAL = 6` cylinder whose angle follows x, the 7th value is the spiral pitch
+- constant `FXPARM_ACCELERATION = 2`
+- constant `FXPARM_ANGLE = 8`
+- constant `FXPARM_COUNT = 11`
+- constant `FXPARM_FADE = 6`
+- constant `FXPARM_FRICTION = 3`
+- constant `FXPARM_LENGTH = 10`
+- constant `FXPARM_OFFSET = 9`
+- constant `FXPARM_POSITION = 0`
+- constant `FXPARM_ROTATE = 7`
+- constant `FXPARM_SIZE = 4`
+- constant `FXPARM_TINT = 5`
+- constant `FXPARM_VELOCITY = 1`
+- constant `FXPF_ADDITIVE = 1` "blend add": fade scales the color, not alpha
+- constant `FXPF_FLIPNORMAL = 16`
+- constant `FXPF_GENERATEDLINE = 32`
+- constant `FXPF_GENERATEDNORMAL = 4`
+- constant `FXPF_GENERATEDORIGINNORMAL = 8`
+- constant `FXPF_PERSIST = 2` stays at its end state until the effect stops
+- constant `FXPF_SHADOWS = 64` lights
+- constant `FXPF_SPECULAR = 128` lights
+- constant `FXPT_DEBRIS = 5` entity spawned by the game
+- constant `FXPT_DECAL = 8` projected onto the world once
+- constant `FXPT_ELECTRICITY = 4` jittered line, optionally forked
+- constant `FXPT_LIGHT = 9` dynamic light
+- constant `FXPT_LINE = 2` quad from the particle along its length, facing the view around that axis
+- constant `FXPT_LINKED = 7` strip through the live particles of the segment
+- constant `FXPT_MODEL = 6` render model per particle
+- constant `FXPT_NONE = 0`
+- constant `FXPT_ORIENTED = 3` quad oriented by the particle angles
+- constant `FXPT_SPRITE = 1` view facing quad
+- constant `FXSEG_DECAL = 5`
+- constant `FXSEG_DELAY = 7` only keeps the effect alive
+- constant `FXSEG_DOUBLEVISION = 8`
+- constant `FXSEG_EFFECT = 9` plays another effect
+- constant `FXSEG_EMITTER = 0` spawns "count" particles per second while active
+- constant `FXSEG_LIGHT = 4`
+- constant `FXSEG_SHAKE = 6`
+- constant `FXSEG_SOUND = 3`
+- constant `FXSEG_SPAWNER = 1` spawns "count" particles when it starts
+- constant `FXSEG_TRAIL = 2` spawns particles along the path the effect moves
+- constant `FXSF_ATTENUATEEMITTER = 4` spawn count scaled by distance attenuation
+- constant `FXSF_CONSTANT = 2` repeats until the effect stops
+- constant `FXSF_INVERSEATTENUATE = 8`
+- constant `FXSF_LOCKED = 1` particles follow the effect origin and axis
+- constant `FXTRAIL_BURN = 1` copies of the particle at earlier times
+- constant `FXTRAIL_EFFECT = 3` a named effect segment follows the particle
+- constant `FXTRAIL_MOTION = 2` quad stretched back along the path
+- constant `FXTRAIL_NONE = 0`
+- constant `const declType_t DECL_Q4_EFFECT` Doom 3 stops at DECL_MAPDEF (14); slots 15-19 and 24-27 are reserved for Quake 4, 20-23 for Prey. A constant instead of an enum entry keeps DeclManager.h free of per-game edits.
+- struct `struct fxDomain_s`
+- member `float[7] fxDomain_s::values`
+- member `fxDomainType_t fxDomain_s::type`
+- member `int fxDomain_s::flags`
+- member `int fxDomain_s::numValues`
+- struct `struct fxEnvelope_s` motion envelope: value = start + ( end - start ) * table( fraction * count + offset )
+- member `const idDeclTable *fxEnvelope_s::table` NULL = no envelope, the value stays at its start value
+- member `float fxEnvelope_s::rate` non-zero: cycles per second instead of per particle life
+- member `idVec3 fxEnvelope_s::count`
+- member `idVec3 fxEnvelope_s::offset`
+- struct `struct fxParm_s`
+- member `fxDomain_t fxParm_s::end`
+- member `fxDomain_t fxParm_s::start`
+- member `fxEnvelope_t fxParm_s::envelope`
+- struct `struct fxParticle_s`
+- member `const idDeclTable *fxParticle_s::jitterTable`
+- member `const idMaterial *fxParticle_s::material`
+- member `const idMaterial *fxParticle_s::trailMaterial`
+- member `float fxParticle_s::impactBounce`
+- member `float fxParticle_s::jitterRate`
+- member `float fxParticle_s::tiling` texture repeats per unit along lines, 0 = once
+- member `float[2] fxParticle_s::duration` particle life in seconds
+- member `float[2] fxParticle_s::gravity` multiplier of the world gravity, negative rises
+- member `float[2] fxParticle_s::trailCount`
+- member `float[2] fxParticle_s::trailTime`
+- member `fxParm_t[11] fxParticle_s::parms`
+- member `fxParticleType_t fxParticle_s::type`
+- member `fxTrailType_t fxParticle_s::trailType`
+- member `idStr fxParticle_s::entityDef` debris (and other spawned entities)
+- member `idStr fxParticle_s::impactEffect`
+- member `idStr fxParticle_s::model` model particles
+- member `idStr fxParticle_s::timeoutEffect`
+- member `idStr fxParticle_s::trailName` FXTRAIL_EFFECT: segment of the same effect
+- member `idVec3 fxParticle_s::jitterSize`
+- member `int fxParticle_s::flags`
+- member `int fxParticle_s::fork` electricity forks
+- member `int fxParticle_s::impactRemove` number of impacts before the particle dies, 0 = never
+- struct `struct fxSegment_s`
+- member `bool fxSegment_s::hasParticle`
+- member `const idSoundShader *fxSegment_s::soundShader`
+- member `float fxSegment_s::detail` skipped when fx_detail is below this
+- member `float fxSegment_s::scale` shake / double vision strength
+- member `float[2] fxSegment_s::attenuation` near and far distance for attenuation
+- member `float[2] fxSegment_s::count`
+- member `float[2] fxSegment_s::density` particles per unit travelled (trails, emitters)
+- member `float[2] fxSegment_s::duration` seconds, 0 = instant
+- member `float[2] fxSegment_s::freqShift`
+- member `float[2] fxSegment_s::start` delay after the effect starts, seconds
+- member `float[2] fxSegment_s::volume` dB
+- member `fxParticle_t fxSegment_s::particle`
+- member `fxSegmentType_t fxSegment_s::type`
+- member `idStr fxSegment_s::effectName` FXSEG_EFFECT
+- member `idStr fxSegment_s::name`
+- member `int fxSegment_s::flags`
+- member `int fxSegment_s::particleCap` 0 = no cap
+- class `class idDeclEffect : idDecl` One effect (.fx) of Quake 4: the parsed segments that idEffectSystem plays.
+- member `bool idDeclEffect::hasLoopingParts` constant segments
+- member `float idDeclEffect::size` bounding radius around the origin
+- member `idList<fxSegment_t *> idDeclEffect::segments`
+
+## neo/framework/DeclEntityDef.cpp
+
+- method `virtual bool idDeclEntityDef::Parse( const char *text, const int textLength )`
+- method `virtual const char *idDeclEntityDef::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclEntityDef::Size( void ) const`
+- method `virtual void idDeclEntityDef::FreeData( void )`
+- method `virtual void idDeclEntityDef::Print( void ) const` Dumps all key/value pairs, including inherited ones
+
+## neo/framework/DeclEntityDef.h
+
+- class `class idDeclEntityDef : idDecl`
+- member `idDict idDeclEntityDef::dict`
+
+## neo/framework/DeclFX.cpp
+
+- method `virtual bool idDeclFX::Parse( const char *text, const int textLength )`
+- method `virtual const char *idDeclFX::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclFX::Size( void ) const`
+- method `virtual void idDeclFX::FreeData( void )`
+- method `virtual void idDeclFX::List( void ) const`
+- method `virtual void idDeclFX::Print( void ) const`
+- method `void idDeclFX::ParseSingleFXAction( idLexer &src, idFXSingleAction &FXAction )`
+
+## neo/framework/DeclFX.h
+
+- typedef `typedef struct idFXSingleAction idFXSingleAction` single fx structure
+- constant `FX_ATTACHENTITY = 7`
+- constant `FX_ATTACHLIGHT = 6`
+- constant `FX_DECAL = 2`
+- constant `FX_LAUNCH = 8`
+- constant `FX_LIGHT = 0`
+- constant `FX_MODEL = 3`
+- constant `FX_PARTICLE = 1`
+- constant `FX_SHAKE = 5`
+- constant `FX_SHOCKWAVE = 9`
+- constant `FX_SOUND = 4`
+- class `class idDeclFX : idDecl` grouped fx structures
+- member `idList<idFXSingleAction> idDeclFX::events`
+- member `idStr idDeclFX::joint`
+- struct `struct idFXSingleAction` single fx structure
+- member `bool idFXSingleAction::bindParticles`
+- member `bool idFXSingleAction::explicitAxis`
+- member `bool idFXSingleAction::noshadows`
+- member `bool idFXSingleAction::particleTrackVelocity`
+- member `bool idFXSingleAction::shakeFalloff`
+- member `bool idFXSingleAction::shakeIgnoreMaster`
+- member `bool idFXSingleAction::shakeStarted`
+- member `bool idFXSingleAction::soundStarted`
+- member `bool idFXSingleAction::trackOrigin`
+- member `float idFXSingleAction::delay`
+- member `float idFXSingleAction::duration`
+- member `float idFXSingleAction::fadeInTime`
+- member `float idFXSingleAction::fadeOutTime`
+- member `float idFXSingleAction::lightRadius`
+- member `float idFXSingleAction::random1`
+- member `float idFXSingleAction::random2`
+- member `float idFXSingleAction::restart`
+- member `float idFXSingleAction::rotate`
+- member `float idFXSingleAction::shakeAmplitude`
+- member `float idFXSingleAction::shakeDistance`
+- member `float idFXSingleAction::shakeImpulse`
+- member `float idFXSingleAction::shakeTime`
+- member `float idFXSingleAction::size`
+- member `idMat3 idFXSingleAction::axis`
+- member `idStr idFXSingleAction::data`
+- member `idStr idFXSingleAction::fire`
+- member `idStr idFXSingleAction::name`
+- member `idVec3 idFXSingleAction::lightColor`
+- member `idVec3 idFXSingleAction::offset`
+- member `int idFXSingleAction::sibling`
+- member `int idFXSingleAction::type`
+
+## neo/framework/DeclGuide.cpp (ours)
+
+- typedef `typedef struct declGuide_t declGuide_t`
+- function `bool DeclGuide_ExpandCall( idLexer &src, idStr &body )` src is positioned on the guide name of a "guide [type] &lt;name> &lt;guideName>( args )" decl. Consumes the guide call and returns the expanded "{ ... }" body in body.
+- function `bool DeclGuide_ExpandInline( idStr &text, const char *sourceName )` Replaces every "inlineGuide &lt;guideName>( args )" in text with the guide's body. Returns false (text unchanged) on a missing guide or bad call.
+- function `static bool EvaluateGuide( idLexer &src, idStr &out )` Reads "&lt;guideName>( a, b )" from src and builds the guide's text with the arguments filled in.
+- function `static bool ParseGuideDefinition( idLexer &src, bool isInline )` Parses "&lt;name>( p1, p2 ) { body }" after the guide / inlineGuide keyword.
+- function `static const declGuide_t *FindGuide( const char *name )`
+- function `void DeclGuide_Clear( void )`
+- function `void DeclGuide_LoadAll( void )` (Re)reads every guides/*.guide file. Called before the decl folders are parsed.
+- variable `static idHashIndex guideHash`
+- variable `static idList<declGuide_t> guides`
+- constant `static const int GUIDE_FILE_LEXER_FLAGS`
+- constant `static const int GUIDE_MAX_PARMS` the most parameters a shipped guide uses is well below this
+- struct `struct declGuide_t`
+- member `idStr declGuide_t::body` "{ ... }" for guide, the inside of the braces for inlineGuide
+- member `idStr declGuide_t::name`
+- member `idStrList declGuide_t::parms`
+
+## neo/framework/DeclManager.cpp
+
+- typedef `typedef struct huffmanCode_s huffmanCode_t`
+- typedef `typedef struct huffmanNode_s huffmanNode_t`
+- function `huffmanNode_t *InsertHuffmanNode( huffmanNode_t *firstNode, huffmanNode_t *node )`
+- function `int HuffmanCompressText( const char *text, int textLength, byte *compressed, int maxCompressedSize )`
+- function `int HuffmanDecompressText( char *text, int textLength, const byte *compressed, int compressedSize )`
+- function `int HuffmanHeight_r( huffmanNode_t *node )`
+- function `void BuildHuffmanCode_r( huffmanNode_t *node, huffmanCode_t code, huffmanCode_t[256] codes )`
+- function `void ClearHuffmanFrequencies( void )`
+- function `void FreeHuffmanTree_r( huffmanNode_t *node )`
+- function `void ListHuffmanFrequencies_f( const idCmdArgs &args )`
+- function `void SetupHuffman( void )`
+- function `void ShutdownHuffman( void )`
+- variable `const char *[4] listDeclStrings` idDeclManagerLocal
+- variable `idDeclManagerLocal declManagerLocal`
+- variable `int c_savedMemory` idDeclFile::LoadAndParse This is used during both the initial load, and any reloads
+- variable `static huffmanCode_t[256] huffmanCodes`
+- variable `static huffmanNode_t *huffmanTree`
+- variable `static int maxHuffmanBits`
+- variable `static int totalCompressedLength`
+- variable `static int totalUncompressedLength`
+- variable `static int[256] huffmanFrequencies` compression ratio = 64%
+- constant `const int MAX_HUFFMAN_SYMBOLS` decl text huffman compression
+- command `listDecls = ListDecls_f` lists all decls
+- command `listHuffmanFrequencies = ListHuffmanFrequencies_f` lists decl text character frequencies
+- command `reloadDecls = ReloadDecls_f` reloads decls
+- command `touch = TouchDecl_f` touches a decl
+- struct `struct huffmanCode_s`
+- member `int huffmanCode_s::numBits`
+- member `unsigned long[8] huffmanCode_s::bits`
+- struct `struct huffmanNode_s`
+- member `int huffmanNode_s::frequency`
+- member `int huffmanNode_s::symbol`
+- member `struct huffmanNode_s *[2] huffmanNode_s::children`
+- member `struct huffmanNode_s *huffmanNode_s::next`
+- class `class idDeclFile`
+- method `idDeclFile::idDeclFile( const char *fileName, declType_t defaultType )`
+- method `idDeclFile::idDeclFile( void )`
+- method `int idDeclFile::LoadAndParse( void )`
+- method `void idDeclFile::Reload( bool force )` ForceReload will cause it to reload even if the timestamp hasn't changed
+- member `declType_t idDeclFile::defaultType`
+- member `idDeclLocal *idDeclFile::decls`
+- member `idStr idDeclFile::fileName`
+- member `int idDeclFile::checksum`
+- member `int idDeclFile::fileSize`
+- member `int idDeclFile::numLines`
+- member `time_t idDeclFile::timestamp`
+- class `class idDeclFolder`
+- member `declType_t idDeclFolder::defaultType`
+- member `idStr idDeclFolder::extension`
+- member `idStr idDeclFolder::folder`
+- class `class idDeclLocal : idDeclBase`
+- method `idDeclLocal::idDeclLocal( void )`
+- method `idDeclLocal::~idDeclLocal( void )`
+- method `virtual bool idDeclLocal::EverReferenced( void ) const`
+- method `virtual bool idDeclLocal::IsImplicit( void ) const`
+- method `virtual bool idDeclLocal::IsValid( void ) const`
+- method `virtual bool idDeclLocal::Parse( const char *text, const int textLength )`
+- method `virtual bool idDeclLocal::ReplaceSourceFileText( void )`
+- method `virtual bool idDeclLocal::SetDefaultText( void )`
+- method `virtual bool idDeclLocal::SourceFileChanged( void ) const`
+- method `virtual const char *idDeclLocal::DefaultDefinition( void ) const`
+- method `virtual const char *idDeclLocal::GetFileName( void ) const`
+- method `virtual const char *idDeclLocal::GetName( void ) const`
+- method `virtual declState_t idDeclLocal::GetState( void ) const`
+- method `virtual declType_t idDeclLocal::GetType( void ) const`
+- method `virtual int idDeclLocal::GetLineNum( void ) const`
+- method `virtual int idDeclLocal::GetTextLength( void ) const`
+- method `virtual int idDeclLocal::Index( void ) const`
+- method `virtual size_t idDeclLocal::Size( void ) const`
+- method `virtual void idDeclLocal::EnsureNotPurged( void )`
+- method `virtual void idDeclLocal::FreeData( void )`
+- method `virtual void idDeclLocal::GetText( char *text ) const`
+- method `virtual void idDeclLocal::Invalidate( void )`
+- method `virtual void idDeclLocal::List( void ) const`
+- method `virtual void idDeclLocal::MakeDefault( void )`
+- method `virtual void idDeclLocal::Print( void ) const`
+- method `virtual void idDeclLocal::Reload( void )`
+- method `virtual void idDeclLocal::SetText( const char *text )`
+- method `void idDeclLocal::AllocateSelf( void )`
+- method `void idDeclLocal::ParseLocal( void )` Parses the decl definition. After calling parse, a decl will be guaranteed usable.
+- method `void idDeclLocal::Purge( void )` Does a MakeDefualt, but flags the decl so that it will Parse() the next time the decl is found.
+- method `void idDeclLocal::SetTextLocal( const char *text, const int length )` Set textSource possible with compression.
+- member `bool idDeclLocal::everReferenced` set to true if the decl was ever used
+- member `bool idDeclLocal::parsedOutsideLevelLoad` these decls will never be purged
+- member `bool idDeclLocal::redefinedInReload` used during file reloading to make sure a decl that has
+- member `bool idDeclLocal::referencedThisLevel` set to true when the decl is used for the current level
+- member `char *idDeclLocal::textSource` decl text definition
+- member `declState_t idDeclLocal::declState` decl state
+- member `declType_t idDeclLocal::type` decl type
+- member `idDecl *idDeclLocal::self`
+- member `idDeclFile *idDeclLocal::sourceFile` source file in which the decl was defined
+- member `idDeclLocal *idDeclLocal::nextInFile` its source removed will be defaulted next decl in the decl file
+- member `idStr idDeclLocal::name` name of the decl
+- member `int idDeclLocal::checksum` checksum of the decl text
+- member `int idDeclLocal::compressedLength` compressed length
+- member `int idDeclLocal::index` index in the per-type list
+- member `int idDeclLocal::sourceLine` this is where the actual declaration token starts
+- member `int idDeclLocal::sourceTextLength` length of decl text in source file
+- member `int idDeclLocal::sourceTextOffset` offset in source file to decl text
+- member `int idDeclLocal::textLength` length of textSource
+- class `class idDeclManagerLocal : idDeclManager`
+- method `const idDeclFile *idDeclManagerLocal::GetImplicitDeclFile( void ) const`
+- method `idDeclLocal *idDeclManagerLocal::FindTypeWithoutParsing( declType_t type, const char *name, bool makeDefault )` This finds or creats the decl, but does not cause a parse. This is only used internally.
+- method `idDeclType *idDeclManagerLocal::GetDeclType( int type ) const`
+- method `static void idDeclManagerLocal::ListDecls_f( const idCmdArgs &args )`
+- method `static void idDeclManagerLocal::MakeNameCanonical( const char *name, char *result, int maxLength )`
+- method `static void idDeclManagerLocal::ReloadDecls_f( const idCmdArgs &args )` Reload will not find any new files created in the directories, it will only reload existing files. A reload will never cause anything to be purged.
+- method `static void idDeclManagerLocal::TouchDecl_f( const idCmdArgs &args )`
+- method `virtual bool idDeclManagerLocal::RenameDecl( declType_t type, const char *oldName, const char *newName )` BSM Added for the material editors rename capabilities
+- method `virtual const char *idDeclManagerLocal::GetDeclNameFromType( declType_t type ) const`
+- method `virtual const idDecl *idDeclManagerLocal::DeclByIndex( declType_t type, int index, bool forceParse )`
+- method `virtual const idDecl *idDeclManagerLocal::FindDeclWithoutParsing( declType_t type, const char *name, bool makeDefault )`
+- method `virtual const idDecl *idDeclManagerLocal::FindType( declType_t type, const char *name, bool makeDefault )` External users will always cause the decl to be parsed before returning
+- method `virtual const idDeclSkin *idDeclManagerLocal::FindSkin( const char *name, bool makeDefault )`
+- method `virtual const idDeclSkin *idDeclManagerLocal::SkinByIndex( int index, bool forceParse )`
+- method `virtual const idMaterial *idDeclManagerLocal::FindMaterial( const char *name, bool makeDefault )`
+- method `virtual const idMaterial *idDeclManagerLocal::MaterialByIndex( int index, bool forceParse )`
+- method `virtual const idSoundShader *idDeclManagerLocal::FindSound( const char *name, bool makeDefault )`
+- method `virtual const idSoundShader *idDeclManagerLocal::SoundByIndex( int index, bool forceParse )`
+- method `virtual declType_t idDeclManagerLocal::GetDeclTypeFromName( const char *typeName ) const`
+- method `virtual idDecl *idDeclManagerLocal::CreateNewDecl( declType_t type, const char *name, const char *fileName )`
+- method `virtual int idDeclManagerLocal::GetChecksum( void ) const`
+- method `virtual int idDeclManagerLocal::GetNumDeclTypes( void ) const`
+- method `virtual int idDeclManagerLocal::GetNumDecls( declType_t type )`
+- method `virtual void idDeclManagerLocal::BeginLevelLoad( void )`
+- method `virtual void idDeclManagerLocal::EndLevelLoad( void )`
+- method `virtual void idDeclManagerLocal::Init( void )`
+- method `virtual void idDeclManagerLocal::ListType( const idCmdArgs &args, declType_t type )` list* Lists decls currently referenced list* ever Lists decls that have been referenced at least once since app launched list* all Lists every decl declared, even if it hasn't been referenced or parsed FIXME: alphabetized, wildcards?
+- method `virtual void idDeclManagerLocal::MediaPrint( const char *fmt )` This is just used to nicely indent media caching prints
+- method `virtual void idDeclManagerLocal::PrintType( const idCmdArgs &args, declType_t type )`
+- method `virtual void idDeclManagerLocal::RegisterDeclFolder( const char *folder, const char *extension, declType_t defaultType )`
+- method `virtual void idDeclManagerLocal::RegisterDeclType( const char *typeName, declType_t type, idDecl *(*)() allocator )`
+- method `virtual void idDeclManagerLocal::Reload( bool force )`
+- method `virtual void idDeclManagerLocal::ReloadFile( const char *filename, bool force )`
+- method `virtual void idDeclManagerLocal::Shutdown( void )`
+- method `virtual void idDeclManagerLocal::WritePrecacheCommands( idFile *f )`
+- variable `static idCVar idDeclManagerLocal::decl_show`
+- member `bool idDeclManagerLocal::insideLevelLoad`
+- member `idDeclFile idDeclManagerLocal::implicitDecls` this holds all the decls that were created because explicit
+- member `idHashIndex[32] idDeclManagerLocal::hashTables`
+- member `idList<idDeclFile *> idDeclManagerLocal::loadedFiles`
+- member `idList<idDeclFolder *> idDeclManagerLocal::declFolders`
+- member `idList<idDeclLocal *>[32] idDeclManagerLocal::linearLists`
+- member `idList<idDeclType *> idDeclManagerLocal::declTypes`
+- member `int idDeclManagerLocal::checksum` text definitions were not found. Decls that became default because of a parse error are not in this list. checksum of all loaded decl text
+- member `int idDeclManagerLocal::indent` for MediaPrint
+- class `class idDeclType`
+- member `declType_t idDeclType::type`
+- member `idDecl *(*)() idDeclType::allocator`
+- member `idStr idDeclType::typeName`
+
+## neo/framework/DeclManager.h
+
+- enum `enum declState_t`
+- enum `enum declType_t` Declaration Manager All "small text" data types, like materials, sound shaders, fx files, entity defs, etc. are managed uniformly, allowing reloading, purging, listing, printing, etc. All "large text" data types that never have more than one declaration in a given file, like maps, models, AAS files, etc. are not handled here. A decl will never, ever go away once it is created. The manager is ...
+- typedef `typedef enum declState_t declState_t`
+- typedef `typedef enum declType_t declType_t` Declaration Manager All "small text" data types, like materials, sound shaders, fx files, entity defs, etc. are managed uniformly, allowing reloading, purging, listing, printing, etc. All "large text" data types that never have more than one declaration in a given file, like maps, models, AAS files, etc. are not handled here. A decl will never, ever go away once it is created. The manager is ...
+- function `idDecl *idDeclAllocator( void )`
+- function `void idListDecls_f( const idCmdArgs &args )`
+- function `void idPrintDecls_f( const idCmdArgs &args )`
+- variable `idDeclManager *declManager`
+- constant `DECL_AF = 8`
+- constant `DECL_AUDIO = 11`
+- constant `DECL_EMAIL = 12`
+- constant `DECL_ENTITYDEF = 4`
+- constant `DECL_FX = 6`
+- constant `DECL_MAPDEF = 14`
+- constant `DECL_MATERIAL = 1`
+- constant `DECL_MAX_TYPES = 32`
+- constant `DECL_MODELDEF = 5`
+- constant `DECL_MODELEXPORT = 13`
+- constant `DECL_PARTICLE = 7`
+- constant `DECL_PDA = 9`
+- constant `DECL_SKIN = 2`
+- constant `DECL_SOUND = 3`
+- constant `DECL_TABLE = 0`
+- constant `DECL_VIDEO = 10`
+- constant `DS_DEFAULTED = 1` set if a parse failed due to an error, or the lack of any source
+- constant `DS_PARSED = 2`
+- constant `DS_UNPARSED = 0`
+- constant `const int DECL_LEXER_FLAGS` just set a flag instead of fatal erroring
+- class `class idDecl`
+- method `bool idDecl::EverReferenced( void ) const` Returns true if the decl was ever referenced.
+- method `bool idDecl::IsImplicit( void ) const` Returns true if the decl was defaulted or the text was created with a call to SetDefaultText.
+- method `bool idDecl::IsValid( void ) const` The only way non-manager code can have an invalid decl is if the *ByIndex() call was used with forceParse = false to walk the lists to look at names without touching the media.
+- method `bool idDecl::ReplaceSourceFileText( void )` Saves out new text for the decl. Used by decl editors to replace the decl text in the source file.
+- method `bool idDecl::SourceFileChanged( void ) const` Returns true if the source file changed since it was loaded and parsed.
+- method `const char *idDecl::GetFileName( void ) const` Returns the name of the file in which the decl is defined.
+- method `const char *idDecl::GetName( void ) const` Returns the name of the decl.
+- method `declState_t idDecl::GetState( void ) const` Returns the decl state which is usefull for finding out if a decl defaulted.
+- method `declType_t idDecl::GetType( void ) const` Returns the decl type.
+- method `idDecl::idDecl( void )` The constructor should initialize variables such that an immediate call to FreeData() does no harm.
+- method `idDecl::~idDecl( void )`
+- method `int idDecl::GetLineNum( void ) const` Returns the line number the decl starts.
+- method `int idDecl::GetTextLength( void ) const` Returns the length of the decl text.
+- method `int idDecl::Index( void ) const` Returns the index in the per-type list.
+- method `virtual bool idDecl::Parse( const char *text, const int textLength )` The manager will have already parsed past the type, name and opening brace. All necessary media will be touched before return. The manager will have called FreeData() before issuing a Parse(). The subclass can call MakeDefault() internally at any point if there are parse errors.
+- method `virtual bool idDecl::SetDefaultText( void )` Sets textSource to a default text if necessary. This may be overridden to provide a default definition based on the decl name. For instance materials may default to an implicit definition using a texture with the same name as the decl.
+- method `virtual const char *idDecl::DefaultDefinition( void ) const` Each declaration type must have a default string that it is guaranteed to parse acceptably. When a decl is not explicitly found, is purged, or has an error while parsing, MakeDefault() will do a FreeData(), then a Parse() with DefaultDefinition(). The defaultDefintion should start with an open brace and end with a close brace.
+- method `virtual size_t idDecl::Size( void ) const` Returns the size of the decl in memory.
+- method `virtual void idDecl::FreeData( void )` Frees any pointers held by the subclass. This may be called before any Parse(), so the constructor must have set sane values. The decl will be invalid after issuing this call, but it will always be immediately followed by a Parse()
+- method `virtual void idDecl::List( void ) const` If this isn't overridden, it will just print the decl name. The manager will have printed 7 characters on the line already, containing the reference state and index number.
+- method `virtual void idDecl::Print( void ) const` The print function will already have dumped the text source and common data, subclasses can override this to dump more explicit data.
+- method `void idDecl::EnsureNotPurged( void )` if a pointer might possible be stale from a previous level, call this to have it re-parsed
+- method `void idDecl::GetText( char *text ) const` Returns the decl text.
+- method `void idDecl::Invalidate( void )` Sets state back to unparsed. Used by decl editors to undo any changes to the decl.
+- method `void idDecl::MakeDefault( void )` Frees data and makes the decl a default.
+- method `void idDecl::SetText( const char *text )` Sets new decl text.
+- member `idDeclBase *idDecl::base`
+- class `class idDeclBase`
+- method `idDeclBase::~idDeclBase( void )`
+- method `virtual bool idDeclBase::EverReferenced( void ) const`
+- method `virtual bool idDeclBase::IsImplicit( void ) const`
+- method `virtual bool idDeclBase::IsValid( void ) const`
+- method `virtual bool idDeclBase::Parse( const char *text, const int textLength )`
+- method `virtual bool idDeclBase::ReplaceSourceFileText( void )`
+- method `virtual bool idDeclBase::SetDefaultText( void )`
+- method `virtual bool idDeclBase::SourceFileChanged( void ) const`
+- method `virtual const char *idDeclBase::DefaultDefinition( void ) const`
+- method `virtual const char *idDeclBase::GetFileName( void ) const`
+- method `virtual const char *idDeclBase::GetName( void ) const`
+- method `virtual declState_t idDeclBase::GetState( void ) const`
+- method `virtual declType_t idDeclBase::GetType( void ) const`
+- method `virtual int idDeclBase::GetLineNum( void ) const`
+- method `virtual int idDeclBase::GetTextLength( void ) const`
+- method `virtual int idDeclBase::Index( void ) const`
+- method `virtual size_t idDeclBase::Size( void ) const`
+- method `virtual void idDeclBase::EnsureNotPurged( void )`
+- method `virtual void idDeclBase::FreeData( void )`
+- method `virtual void idDeclBase::GetText( char *text ) const`
+- method `virtual void idDeclBase::Invalidate( void )`
+- method `virtual void idDeclBase::List( void ) const`
+- method `virtual void idDeclBase::MakeDefault( void )`
+- method `virtual void idDeclBase::Print( void ) const`
+- method `virtual void idDeclBase::Reload( void )`
+- method `virtual void idDeclBase::SetText( const char *text )`
+- class `class idDeclManager`
+- method `idDeclManager::~idDeclManager( void )`
+- method `virtual bool idDeclManager::RenameDecl( declType_t type, const char *oldName, const char *newName )` BSM - Added for the material editors rename capabilities
+- method `virtual const char *idDeclManager::GetDeclNameFromType( declType_t type ) const` Returns the type name for a decl type.
+- method `virtual const idDecl *idDeclManager::DeclByIndex( declType_t type, int index, bool forceParse )` The complete lists of decls can be walked to populate editor browsers. If forceParse is set false, you can get the decl to check name / filename / etc. without causing it to parse the source and load media.
+- method `virtual const idDecl *idDeclManager::FindDeclWithoutParsing( declType_t type, const char *name, bool makeDefault )`
+- method `virtual const idDecl *idDeclManager::FindType( declType_t type, const char *name, bool makeDefault )` If makeDefault is true, a default decl of appropriate type will be created if an explicit one isn't found. If makeDefault is false, NULL will be returned if the decl wasn't explcitly defined.
+- method `virtual const idDeclSkin *idDeclManager::FindSkin( const char *name, bool makeDefault )`
+- method `virtual const idDeclSkin *idDeclManager::SkinByIndex( int index, bool forceParse )`
+- method `virtual const idMaterial *idDeclManager::FindMaterial( const char *name, bool makeDefault )` Convenience functions for specific types.
+- method `virtual const idMaterial *idDeclManager::MaterialByIndex( int index, bool forceParse )`
+- method `virtual const idSoundShader *idDeclManager::FindSound( const char *name, bool makeDefault )`
+- method `virtual const idSoundShader *idDeclManager::SoundByIndex( int index, bool forceParse )`
+- method `virtual declType_t idDeclManager::GetDeclTypeFromName( const char *typeName ) const` Returns the decl type for a type name.
+- method `virtual idDecl *idDeclManager::CreateNewDecl( declType_t type, const char *name, const char *fileName )` Creates a new default decl of the given type with the given name in the given file used by editors to create a new decls.
+- method `virtual int idDeclManager::GetChecksum( void ) const` Returns a checksum for all loaded decl text.
+- method `virtual int idDeclManager::GetNumDeclTypes( void ) const` Returns the number of decl types.
+- method `virtual int idDeclManager::GetNumDecls( declType_t type )` Returns the number of decls of the given type.
+- method `virtual void idDeclManager::BeginLevelLoad( void )`
+- method `virtual void idDeclManager::EndLevelLoad( void )`
+- method `virtual void idDeclManager::Init( void )`
+- method `virtual void idDeclManager::ListType( const idCmdArgs &args, declType_t type )` List and print decls.
+- method `virtual void idDeclManager::MediaPrint( const char *fmt )` When media files are loaded, a reference line can be printed at a proper indentation if decl_show is set
+- method `virtual void idDeclManager::PrintType( const idCmdArgs &args, declType_t type )`
+- method `virtual void idDeclManager::RegisterDeclFolder( const char *folder, const char *extension, declType_t defaultType )` Registers a new folder with decl files.
+- method `virtual void idDeclManager::RegisterDeclType( const char *typeName, declType_t type, idDecl *(*)() allocator )` Registers a new decl type.
+- method `virtual void idDeclManager::Reload( bool force )`
+- method `virtual void idDeclManager::ReloadFile( const char *filename, bool force )`
+- method `virtual void idDeclManager::Shutdown( void )`
+- method `virtual void idDeclManager::WritePrecacheCommands( idFile *f )`
+
+## neo/framework/DeclPDA.cpp
+
+- method `virtual bool idDeclAudio::Parse( const char *text, const int textLength )`
+- method `virtual const char *idDeclAudio::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclAudio::Size( void ) const`
+- method `virtual void idDeclAudio::FreeData( void )`
+- method `virtual void idDeclAudio::List( void ) const`
+- method `virtual void idDeclAudio::Print( void ) const`
+- method `virtual bool idDeclEmail::Parse( const char *text, const int textLength )`
+- method `virtual const char *idDeclEmail::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclEmail::Size( void ) const`
+- method `virtual void idDeclEmail::FreeData( void )`
+- method `virtual void idDeclEmail::List( void ) const`
+- method `virtual void idDeclEmail::Print( void ) const`
+- method `virtual bool idDeclPDA::Parse( const char *text, const int textLength )`
+- method `virtual const char *idDeclPDA::DefaultDefinition( void ) const`
+- method `virtual const idDeclAudio *idDeclPDA::GetAudioByIndex( int index ) const`
+- method `virtual const idDeclEmail *idDeclPDA::GetEmailByIndex( int index ) const`
+- method `virtual const idDeclVideo *idDeclPDA::GetVideoByIndex( int index ) const`
+- method `virtual const int idDeclPDA::GetNumAudios( void ) const`
+- method `virtual const int idDeclPDA::GetNumEmails( void ) const`
+- method `virtual const int idDeclPDA::GetNumVideos( void ) const`
+- method `virtual size_t idDeclPDA::Size( void ) const`
+- method `virtual void idDeclPDA::AddAudio( const char *name, bool unique ) const`
+- method `virtual void idDeclPDA::AddEmail( const char *name, bool unique ) const`
+- method `virtual void idDeclPDA::AddVideo( const char *name, bool unique ) const`
+- method `virtual void idDeclPDA::FreeData( void )`
+- method `virtual void idDeclPDA::List( void ) const`
+- method `virtual void idDeclPDA::Print( void ) const`
+- method `virtual void idDeclPDA::RemoveAddedEmailsAndVideos( void ) const`
+- method `virtual void idDeclPDA::SetSecurity( const char *sec ) const`
+- method `virtual bool idDeclVideo::Parse( const char *text, const int textLength )`
+- method `virtual const char *idDeclVideo::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclVideo::Size( void ) const`
+- method `virtual void idDeclVideo::FreeData( void )`
+- method `virtual void idDeclVideo::List( void ) const`
+- method `virtual void idDeclVideo::Print( void ) const`
+
+## neo/framework/DeclPDA.h
+
+- class `class idDeclAudio : idDecl`
+- method `const char *idDeclAudio::GetAudioName( void ) const`
+- method `const char *idDeclAudio::GetInfo( void ) const`
+- method `const char *idDeclAudio::GetPreview( void ) const`
+- method `const char *idDeclAudio::GetWave( void ) const`
+- method `idDeclAudio::idDeclAudio( void )`
+- member `idStr idDeclAudio::audio`
+- member `idStr idDeclAudio::audioName`
+- member `idStr idDeclAudio::info`
+- member `idStr idDeclAudio::preview`
+- class `class idDeclEmail : idDecl` idDeclPDA
+- method `const char *idDeclEmail::GetBody( void ) const`
+- method `const char *idDeclEmail::GetDate( void ) const`
+- method `const char *idDeclEmail::GetFrom( void ) const`
+- method `const char *idDeclEmail::GetImage( void ) const`
+- method `const char *idDeclEmail::GetSubject( void ) const`
+- method `const char *idDeclEmail::GetTo( void ) const`
+- method `idDeclEmail::idDeclEmail( void )`
+- member `idStr idDeclEmail::date`
+- member `idStr idDeclEmail::from`
+- member `idStr idDeclEmail::image`
+- member `idStr idDeclEmail::subject`
+- member `idStr idDeclEmail::text`
+- member `idStr idDeclEmail::to`
+- class `class idDeclPDA : idDecl`
+- method `const char *idDeclPDA::GetFullName( void ) const`
+- method `const char *idDeclPDA::GetID( void ) const`
+- method `const char *idDeclPDA::GetIcon( void ) const`
+- method `const char *idDeclPDA::GetPdaName( void ) const`
+- method `const char *idDeclPDA::GetPost( void ) const`
+- method `const char *idDeclPDA::GetSecurity( void ) const`
+- method `const char *idDeclPDA::GetTitle( void ) const`
+- method `idDeclPDA::idDeclPDA( void )`
+- member `idStr idDeclPDA::fullName`
+- member `idStr idDeclPDA::icon`
+- member `idStr idDeclPDA::id`
+- member `idStr idDeclPDA::pdaName`
+- member `idStr idDeclPDA::post`
+- member `idStr idDeclPDA::security`
+- member `idStr idDeclPDA::title`
+- member `idStrList idDeclPDA::audios`
+- member `idStrList idDeclPDA::emails`
+- member `idStrList idDeclPDA::videos`
+- member `int idDeclPDA::originalEmails`
+- member `int idDeclPDA::originalVideos`
+- class `class idDeclVideo : idDecl`
+- method `const char *idDeclVideo::GetInfo( void ) const`
+- method `const char *idDeclVideo::GetPreview( void ) const`
+- method `const char *idDeclVideo::GetRoq( void ) const`
+- method `const char *idDeclVideo::GetVideoName( void ) const`
+- method `const char *idDeclVideo::GetWave( void ) const`
+- method `idDeclVideo::idDeclVideo( void )`
+- member `idStr idDeclVideo::audio`
+- member `idStr idDeclVideo::info`
+- member `idStr idDeclVideo::preview`
+- member `idStr idDeclVideo::video`
+- member `idStr idDeclVideo::videoName`
+
+## neo/framework/DeclParticle.cpp
+
+- variable `const ParticleParmDesc[2] ParticleDirectionDesc`
+- variable `const ParticleParmDesc[3] ParticleDistributionDesc`
+- variable `const ParticleParmDesc[5] ParticleCustomDesc`
+- variable `const ParticleParmDesc[5] ParticleOrientationDesc`
+- constant `const int CustomParticleCount`
+- struct `struct ParticleParmDesc`
+- member `const char *ParticleParmDesc::desc`
+- member `const char *ParticleParmDesc::name`
+- member `int ParticleParmDesc::count`
+- method `bool idDeclParticle::RebuildTextSource( void )`
+- method `bool idDeclParticle::Save( const char *fileName )`
+- method `idParticleStage *idDeclParticle::ParseParticleStage( idLexer &src )`
+- method `virtual bool idDeclParticle::Parse( const char *text, const int textLength )`
+- method `virtual const char *idDeclParticle::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclParticle::Size( void ) const`
+- method `virtual void idDeclParticle::FreeData( void )`
+- method `void idDeclParticle::GetStageBounds( idParticleStage *stage )`
+- method `void idDeclParticle::ParseParametric( idLexer &src, idParticleParm *parm )`
+- method `void idDeclParticle::ParseParms( idLexer &src, float *parms, int maxParms )` Parses a variable length list of parms on one line
+- method `void idDeclParticle::WriteParticleParm( idFile *f, idParticleParm *parm, const char *name )`
+- method `void idDeclParticle::WriteStage( idFile *f, idParticleStage *stage )`
+- method `float idParticleParm::Eval( float frac, idRandom &rand ) const` idParticleParm
+- method `float idParticleParm::Integrate( float frac, idRandom &rand ) const`
+- method `idParticleStage::idParticleStage( void )`
+- method `int idParticleStage::ParticleVerts( particleGen_t *g, idVec3 origin, idDrawVert *verts ) const`
+- method `virtual int idParticleStage::CreateParticle( particleGen_t *g, idDrawVert *verts ) const` Returns 0 if no particle is created because it is completely faded out Returns 4 if a normal quad is created Returns 8 if two cross faded quads are created Vertex order is: 0 1 2 3
+- method `virtual int idParticleStage::NumQuadsPerParticle( void ) const` includes trails and cross faded animations
+- method `void idParticleStage::Default( void )` Sets the stage to a default state
+- method `void idParticleStage::ParticleColors( particleGen_t *g, idDrawVert *verts ) const`
+- method `void idParticleStage::ParticleOrigin( particleGen_t *g, idVec3 &origin ) const`
+- method `void idParticleStage::ParticleTexCoords( particleGen_t *g, idDrawVert *verts ) const`
+- method `void idParticleStage::operator=( const idParticleStage &src )`
+
+## neo/framework/DeclParticle.h
+
+- enum `enum prtCustomPth_t`
+- enum `enum prtDirection_t`
+- enum `enum prtDistribution_t`
+- enum `enum prtOrientation_t`
+- typedef `typedef enum prtCustomPth_t prtCustomPth_t`
+- typedef `typedef enum prtDirection_t prtDirection_t`
+- typedef `typedef enum prtDistribution_t prtDistribution_t`
+- typedef `typedef enum prtOrientation_t prtOrientation_t`
+- typedef `typedef struct particleGen_t particleGen_t`
+- typedef `typedef struct renderEntity_s renderEntity_t`
+- typedef `typedef struct renderView_s renderView_t`
+- constant `PDIR_CONE = 0` parm0 is the solid cone angle
+- constant `PDIR_OUTWARD = 1` direction is relative to offset from origin, parm0 is an upward bias
+- constant `PDIST_CYLINDER = 1` ( sizeX sizeY sizeZ )
+- constant `PDIST_RECT = 0` ( sizeX sizeY sizeZ )
+- constant `PDIST_SPHERE = 2` ( sizeX sizeY sizeZ ringFraction )
+- constant `POR_AIMED = 1` angle and aspect are disregarded
+- constant `POR_VIEW = 0`
+- constant `POR_X = 2`
+- constant `POR_Y = 3`
+- constant `POR_Z = 4`
+- constant `PPATH_DRIP = 4`
+- constant `PPATH_FLIES = 2`
+- constant `PPATH_HELIX = 1` ( sizeX sizeY sizeZ radialSpeed climbSpeed )
+- constant `PPATH_ORBIT = 3`
+- constant `PPATH_STANDARD = 0`
+- class `class idDeclParticle : idDecl` group of particle stages
+- member `float idDeclParticle::depthHack`
+- member `idBounds idDeclParticle::bounds`
+- member `idList<idParticleStage *> idDeclParticle::stages`
+- class `class idParticleParm` idDeclParticle
+- method `idParticleParm::idParticleParm( void )`
+- member `const idDeclTable *idParticleParm::table`
+- member `float idParticleParm::from`
+- member `float idParticleParm::to`
+- class `class idParticleStage` single particle stage
+- method `idParticleStage::~idParticleStage( void )`
+- method `int idParticleStage::ParticleVerts( particleGen_t *g, const idVec3 origin, idDrawVert *verts ) const`
+- member `bool idParticleStage::entityColor` force color from render entity ( fadeColor is still valid )
+- member `bool idParticleStage::hidden` for editor use
+- member `bool idParticleStage::randomDistribution` randomly orient the quad on emission ( defaults to true )
+- member `bool idParticleStage::worldGravity` apply gravity in world space
+- member `const idMaterial *idParticleStage::material`
+- member `float idParticleStage::animationRate` frames per second
+- member `float idParticleStage::boundsExpansion` user tweak to fix poorly calculated bounds
+- member `float idParticleStage::cycles` allows things to oneShot ( 1 cycle ) or run for a set number of cycles
+- member `float idParticleStage::deadTime` time after particleLife before respawning
+- member `float idParticleStage::fadeInFraction` in 0.0 to 1.0 range
+- member `float idParticleStage::fadeIndexFraction` in 0.0 to 1.0 range, causes later index smokes to be more faded
+- member `float idParticleStage::fadeOutFraction` in 0.0 to 1.0 range
+- member `float idParticleStage::gravity` can be negative to float up
+- member `float idParticleStage::initialAngle` in degrees, random angle is used if zero ( default )
+- member `float idParticleStage::particleLife` total seconds of life for each particle
+- member `float idParticleStage::spawnBunching` 0.0 = all come out at first instant, 1.0 = evenly spaced over cycle time
+- member `float idParticleStage::timeOffset` time offset from system start for the first particle to spawn
+- member `float[4] idParticleStage::directionParms`
+- member `float[4] idParticleStage::distributionParms`
+- member `float[4] idParticleStage::orientationParms`
+- member `float[8] idParticleStage::customPathParms`
+- member `idBounds idParticleStage::bounds` derived
+- member `idParticleParm idParticleStage::aspect` greater than 1 makes the T axis longer
+- member `idParticleParm idParticleStage::rotationSpeed` half the particles will have negative rotation speeds
+- member `idParticleParm idParticleStage::size`
+- member `idParticleParm idParticleStage::speed`
+- member `idVec3 idParticleStage::offset` offset from origin to spawn all particles, also applies to customPath
+- member `idVec4 idParticleStage::color`
+- member `idVec4 idParticleStage::fadeColor` either 0 0 0 0 for additive, or 1 1 1 0 for blended materials
+- member `int idParticleStage::animationFrames` if > 1, subdivide the texture S axis into frames and crossfade
+- member `int idParticleStage::cycleMsec` ( particleLife + deadTime ) in msec
+- member `int idParticleStage::totalParticles` total number of particles, although some may be invisible at a given time
+- member `prtCustomPth_t idParticleStage::customPathType` use custom C code routines for determining the origin
+- member `prtDirection_t idParticleStage::directionType`
+- member `prtDistribution_t idParticleStage::distributionType`
+- member `prtOrientation_t idParticleStage::orientation` view, aimed, or axis fixed
+- struct `struct particleGen_t`
+- member `const renderEntity_t *particleGen_t::renderEnt` for shaderParms, etc
+- member `const renderView_t *particleGen_t::renderView`
+- member `float particleGen_t::age` in seconds, calculated as fraction * stage->particleLife
+- member `float particleGen_t::animationFrameFrac` set by ParticleTexCoords, used to make the cross faded version
+- member `float particleGen_t::frac` 0.0 to 1.0
+- member `idMat3 particleGen_t::axis`
+- member `idRandom particleGen_t::originalRandom` needed so aimed particles can reset the random for another origin calculation
+- member `idRandom particleGen_t::random`
+- member `idVec3 particleGen_t::origin` dynamic smoke particles can have individual origins and axis
+- member `int particleGen_t::index` particle number in the system
+
+## neo/framework/DeclQ4Types.cpp (ours)
+
+- typedef `typedef struct q4MaterialTypeInfo_t q4MaterialTypeInfo_t` Material type side table
+- function `const char *Q4_GetMaterialTypeImage( const idMaterial *material )`
+- function `const char *Q4_GetMaterialTypeName( const idMaterial *material )`
+- function `const idDeclMaterialType *Q4_GetMaterialType( const idMaterial *material )`
+- function `static bool PB_ReadFloats( idLexer &src, float *out, int count )`
+- function `static int Q4_FindMaterialTypeInfo( const idMaterial *material )`
+- function `static int Q4_MaterialTypeKey( const idMaterial *material )`
+- function `void DeclQ4Types_Register( idDeclManager *manager )` registers the decl types and their folders; called by the decl manager under the Quake 4 profile
+- function `void Q4_SetMaterialTypeInfo( const idMaterial *material, const char *typeName, const char *typeImage )` material type data read from "materialType" / "materialImage" in a material. Kept beside idMaterial instead of inside it so the class layout stays the one game DLLs were built with.
+- variable `static idHashIndex q4MaterialTypeHash` hashed by material pointer: the game asks for every impact and footstep
+- variable `static idList<q4MaterialTypeInfo_t> q4MaterialTypes`
+- constant `static const int Q4_DECL_LEXER_FLAGS`
+- constant `static const q4MaterialsExtension_t q4MaterialsExtension` DeclQ4Types_Register
+- method `virtual bool idDeclLipSync::Parse( const char *text, const int textLength )`
+- method `virtual const char *idDeclLipSync::GetVisemes( const char *language ) const` viseme string for a language, falling back to english, or "" when there is none virtual so a game DLL can call it through the object (the game cannot link engine methods)
+- method `virtual void idDeclLipSync::FreeData( void )`
+- method `virtual bool idDeclMaterialType::Parse( const char *text, const int textLength )`
+- method `virtual void idDeclMaterialType::FreeData( void )`
+- method `virtual bool idDeclPlayback::Parse( const char *text, const int textLength )`
+- method `virtual void idDeclPlayback::FreeData( void )`
+- method `virtual void idDeclPlayback::GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const` linear blend between the frames around a time in milliseconds from the start virtual: called from the game DLL
+- struct `struct q4MaterialTypeInfo_t` Material type side table
+- member `const idMaterial *q4MaterialTypeInfo_t::material`
+- member `idStr q4MaterialTypeInfo_t::typeImage`
+- member `idStr q4MaterialTypeInfo_t::typeName`
+
+## neo/framework/DeclQ4Types.h (ours)
+
+- typedef `typedef struct q4MaterialsExtension_t q4MaterialsExtension_t`
+- typedef `typedef struct q4PlaybackFrame_t q4PlaybackFrame_t` one recorded frame of a playback; values missing from a frame carry over from the frame before
+- constant `PBF_POSITION = 1`
+- constant `PBF_ROTATION = 4`
+- constant `PBF_VIEWANGLES = 2`
+- constant `const declType_t DECL_Q4_LIPSYNC`
+- constant `const declType_t DECL_Q4_MATERIALTYPE` see DeclEffect.h for the slot plan (Quake 4 owns 15-19 and 24-27)
+- constant `const declType_t DECL_Q4_PLAYBACK`
+- macro `#define Q4_MATERIALS_EXTENSION` the game library reads the material type side table through this engine extension
+- macro `#define Q4_MATERIALS_VERSION`
+- class `class idDeclLipSync : idDecl` The mouth shapes of one line of speech in Quake 4.
+- method `const char *idDeclLipSync::GetDescription( void ) const`
+- method `const char *idDeclLipSync::GetLanguage( int index ) const`
+- method `const char *idDeclLipSync::GetText( void ) const` string table id of the spoken line (#str_...)
+- method `int idDeclLipSync::GetNumLanguages( void ) const`
+- method `virtual const char *idDeclLipSync::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclLipSync::Size( void ) const`
+- member `idStr idDeclLipSync::description`
+- member `idStr idDeclLipSync::text`
+- member `idStrList idDeclLipSync::languages`
+- member `idStrList idDeclLipSync::visemes`
+- class `class idDeclMaterialType : idDecl` What a surface is made of in Quake 4, for the sounds and effects of a hit.
+- method `const char *idDeclMaterialType::GetDescription( void ) const`
+- method `int idDeclMaterialType::GetBlue( void ) const`
+- method `int idDeclMaterialType::GetGreen( void ) const`
+- method `int idDeclMaterialType::GetPackedColor( void ) const`
+- method `int idDeclMaterialType::GetRed( void ) const` colour that marks this type in a materialImage, 0-255 per channel
+- method `virtual const char *idDeclMaterialType::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclMaterialType::Size( void ) const`
+- member `idStr idDeclMaterialType::description`
+- member `int[3] idDeclMaterialType::rgb`
+- class `class idDeclPlayback : idDecl` A recorded path of view positions and angles in Quake 4.
+- method `const idVec3 &idDeclPlayback::GetOrigin( void ) const`
+- method `const q4PlaybackFrame_t &idDeclPlayback::GetFrame( int index ) const` frame values with earlier frames carried forward; flags tell what this frame itself wrote
+- method `float idDeclPlayback::GetFrameRate( void ) const`
+- method `int idDeclPlayback::GetDuration( void ) const` length in milliseconds inline: called from the game DLL
+- method `int idDeclPlayback::GetNumFrames( void ) const`
+- method `virtual const char *idDeclPlayback::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclPlayback::Size( void ) const`
+- member `float idDeclPlayback::frameRate`
+- member `idList<q4PlaybackFrame_t> idDeclPlayback::frames`
+- member `idVec3 idDeclPlayback::origin`
+- struct `struct q4MaterialsExtension_t`
+- member `const char *(*)(const idMaterial *) q4MaterialsExtension_t::GetMaterialTypeImage`
+- member `const idDeclMaterialType *(*)(const idMaterial *) q4MaterialsExtension_t::GetMaterialType`
+- struct `struct q4PlaybackFrame_t` one recorded frame of a playback; values missing from a frame carry over from the frame before
+- member `idAngles q4PlaybackFrame_t::rotation` "rotate" pitch, yaw, roll
+- member `idVec2 q4PlaybackFrame_t::viewAngles` "ang" pitch, yaw
+- member `idVec3 q4PlaybackFrame_t::position` "pos"
+- member `int q4PlaybackFrame_t::flags` PBF_* bits set for values written in this very frame
+
+## neo/framework/DeclSkin.cpp
+
+- method `const idMaterial *idDeclSkin::RemapShaderBySkin( const idMaterial *shader ) const`
+- method `virtual bool idDeclSkin::Parse( const char *text, const int textLength )`
+- method `virtual bool idDeclSkin::SetDefaultText( void )`
+- method `virtual const char *idDeclSkin::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclSkin::Size( void ) const`
+- method `virtual void idDeclSkin::FreeData( void )`
+
+## neo/framework/DeclSkin.h
+
+- typedef `typedef struct skinMapping_t skinMapping_t` idDeclSkin
+- class `class idDeclSkin : idDecl`
+- member `idList<skinMapping_t> idDeclSkin::mappings`
+- member `idStrList idDeclSkin::associatedModels`
+- struct `struct skinMapping_t` idDeclSkin
+- member `const idMaterial *skinMapping_t::from` 0 == any unmatched shader
+- member `const idMaterial *skinMapping_t::to`
+
+## neo/framework/DeclTable.cpp
+
+- method `virtual bool idDeclTable::Parse( const char *text, const int textLength )`
+- method `virtual const char *idDeclTable::DefaultDefinition( void ) const`
+- method `virtual float idDeclTable::TableLookup( float index ) const` virtual so game DLLs can call it through the object; the Quake 4 game uses tables directly and cannot link engine methods
+- method `virtual size_t idDeclTable::Size( void ) const`
+- method `virtual void idDeclTable::FreeData( void )`
+
+## neo/framework/DeclTable.h
+
+- class `class idDeclTable : idDecl` tables are used to map a floating point input value to a floating point output value, with optional wrap / clamp and interpolation
+- method `bool idDeclTable::IsClamped( void ) const`
+- method `bool idDeclTable::IsSnapped( void ) const`
+- method `const idList<float> &idDeclTable::GetValues( void ) const` read access for the compute version of the turbulent deform (tr_gpudeform.cpp), which runs TableLookup() on the GPU.
+- member `bool idDeclTable::clamp`
+- member `bool idDeclTable::snap`
+- member `idList<float> idDeclTable::values`
+
+## neo/framework/DemoChecksum.h
+
+- macro `#define DEMO_PAK_CHECKSUM` every time a new demo pk4 file is built, this checksum must be updated. the easiest way to get it is to just run the game and see what it spits out
+
+## neo/framework/DemoFile.cpp
+
+- macro `#define DEMO_MAGIC`
+- method `bool idDemoFile::OpenForReading( const char *fileName )`
+- method `bool idDemoFile::OpenForWriting( const char *fileName )`
+- method `const char *idDemoFile::ReadHashString( void )`
+- method `idDemoFile::idDemoFile( void )`
+- method `idDemoFile::~idDemoFile( void )`
+- method `static idCompressor *idDemoFile::AllocCompressor( int type )`
+- method `virtual int idDemoFile::Read( void *buffer, int len )`
+- method `virtual int idDemoFile::Write( const void *buffer, int len )`
+- method `void idDemoFile::Close( void )`
+- method `void idDemoFile::Log( const char *p )`
+- method `void idDemoFile::ReadDict( idDict &dict )`
+- method `void idDemoFile::SetLog( bool b, const char *p )`
+- method `void idDemoFile::WriteDict( const idDict &dict )`
+- method `void idDemoFile::WriteHashString( const char *str )`
+
+## neo/framework/DemoFile.h
+
+- enum `enum demoSystem_t` Demo file
+- typedef `typedef enum demoSystem_t demoSystem_t` Demo file
+- constant `DS_FINISHED = 0`
+- constant `DS_RENDER = 1`
+- constant `DS_SOUND = 2`
+- constant `DS_VERSION = 3`
+- class `class idDemoFile : idFile`
+- method `virtual const char *idDemoFile::GetFullPath( void )`
+- method `virtual const char *idDemoFile::GetName( void )`
+- variable `static idCVar idDemoFile::com_compressDemos`
+- variable `static idCVar idDemoFile::com_logDemos`
+- variable `static idCVar idDemoFile::com_preloadDemos`
+- member `bool idDemoFile::log`
+- member `bool idDemoFile::writing`
+- member `byte *idDemoFile::fileImage`
+- member `idCompressor *idDemoFile::compressor`
+- member `idFile *idDemoFile::f`
+- member `idFile *idDemoFile::fLog`
+- member `idList<idStr *> idDemoFile::demoStrings`
+- member `idStr idDemoFile::logStr`
+
+## neo/framework/Dhewm3SettingsMenu.cpp
+
+- enum `enum BindingEntrySelectionState`
+- enum `enum OptionType`
+- function `const char *GetKeyName( int keyNum, bool localized )`
+- function `const char *GetLocalizedString( const char *id, const char *fallback )`
+- function `const idDict *GetEntityDefDict( const char *name )`
+- function `static BindingEntry *FindBindingEntryForKey( int keyNum )` return NULL if not currently bound to anything
+- function `static bool BeginTabChild( const char *name )`
+- function `static bool IsCancelKeyPressed( void )` is Escape or gamepad Start or gamepad B (or equivalents on non-xinput-devices) pressed?
+- function `static bool IsClearKeyPressed( void )` is Delete, Backspace or gamepad Y (or equivalent on non-xinput-devices) pressed?
+- function `static bool IsConfirmKeyPressed( void )` is Enter (or Keypad Enter) or gamepad A (or equivalent on non-xinput-devices) pressed? used for confirmation in popup dialogs, and to initiate key binding in the binding tables
+- function `static bool IsKeyPressed( ImGuiKey key )`
+- function `static bool VideoHasApplyableChanges( void )`
+- function `static bool VideoHasResettableChanges( void )`
+- function `static const char *GetGamepadBindNowButtonName( void )` TODO: rename to confirm or sth
+- function `static const char *GetGamepadCancelButtonNames( void )`
+- function `static const char *GetGamepadStartName( void )`
+- function `static const char *GetGamepadUnbindButtonName( void )`
+- function `static float CalcDialogButtonWidth( void )`
+- function `static int PlayerNameInputTextCallback( ImGuiInputTextCallbackData *data )`
+- function `static void AddCVarOptionTooltips( const idCVar &cvar, const char *desc )` * Other (CVar-based) Menus * *
+- function `static void AddDescrTooltip( const char *description )`
+- function `static void AddTooltip( const char *text )` TODO: move the following two functions into sys_imgui.cpp ?
+- function `static void ApplyVideoSettings( void )`
+- function `static void DrawAudioOptionsMenu( void )`
+- function `static void DrawBindingsMenu( void )`
+- function `static void DrawOptions( CVarOption[] options, int numOptions )`
+- function `static void DrawOtherOptionsMenu( void )`
+- function `static void DrawRunOption( idCVar &cvar, const char *label, const char *otherCVar, const char *desc )` Always run and toggle run do nothing in single player without in_allowAlwaysRunInSP, so one tick sets both and the box shows what really happens in the game.
+- function `static void DrawVideoOptionsMenu( void )`
+- function `static void InitAudioOptionsMenu( void )`
+- function `static void InitBindingEntries( void )`
+- function `static void InitDhewm3SettingsMenu( void )`
+- function `static void InitOptions( CVarOption[] options, int numOptions )`
+- function `static void InitVideoOptionsMenu( void )`
+- function `static void SetVideoStuffFromCVars( void )`
+- function `static void UpdateKeyBindingsInEntries( void )` this initialization should be done every time the bindings tab is opened, in case the bindings have been changed in the mean time (through console or classic menu)
+- function `static void VideoResetChanges( void )`
+- function `void Com_Dhewm3Settings_f( const idCmdArgs &args )` DG: implemented in Dhewm3SettingsMenu.cpp (the only Com_*_f() function not implemented in this file)
+- function `void Com_DrawDhewm3SettingsMenu( void )` called from D3::ImGuiHooks::NewFrame() (if this window is enabled)
+- function `void Com_OpenCloseDhewm3SettingsMenu( bool open )` !! Don't call this function directly, always use !! !! D3::ImGuiHooks::OpenWindow( D3::ImGuiHooks::D3_ImGuiWin_Settings ) !! !! or D3::ImGuiHooks::CloseWindow( D3::ImGuiHooks::D3_ImGuiWin_Settings ) !! (unless you're implementing those two functions, they call this..)
+- function `void DrawGameOptionsMenu( void )`
+- function `void InitGameOptionsMenu( void )`
+- variable `idCVar imgui_style` Which ImGui style to use. 0: Dhewm3 theme, 1: Default ImGui theme, 2: User theme
+- variable `idList<VidMode> vidModes`
+- variable `static BindingEntry *rebindOtherEntry` ditto
+- variable `static CVarOption[110] videoOptionsImmediately`
+- variable `static CVarOption[113] gameOptions`
+- variable `static CVarOption[19] controlOptions`
+- variable `static ImU32 displayNameBGColor` background color for the first column of the binding table, that contains the name of the command
+- variable `static ImVec2 settingsMenuDefaultPos`
+- variable `static ImVec2 settingsMenuDefaultSize`
+- variable `static bool bindingsMenuAlreadyOpen`
+- variable `static bool d3settingsWinInitialized`
+- variable `static bool initialFullscreen`
+- variable `static bool initialFullscreenDesktop`
+- variable `static bool showStyleEditor`
+- variable `static char[128] playerNameBuf`
+- variable `static float audioMenuItemOffset`
+- variable `static idCVar *ui_nameVar`
+- variable `static idList<BindingEntry> bindingEntries`
+- variable `static idStrList alDevices`
+- variable `static int firstObscureEntryIndex`
+- variable `static int initialMode`
+- variable `static int initialUseCompression`
+- variable `static int initialUseNormalCompr`
+- variable `static int initialUsePrecomprTextures`
+- variable `static int qualityPreset`
+- variable `static int rebindKeyNum` only used for HandleRebindPopup()
+- variable `static int selAlDevice`
+- variable `static int[2] initialCustomVidRes`
+- constant `BESS_NotSelected = 0`
+- constant `BESS_Selected = 1`
+- constant `BESS_WantBind = 2`
+- constant `BESS_WantClear = 3`
+- constant `BESS_WantRebind = 4` we were in WantBind, but the key is already bound to another command, so show a confirmation popup
+- constant `OT_BOOL = 2`
+- constant `OT_CUSTOM = 5` using a callback in Draw()
+- constant `OT_FLOAT = 3`
+- constant `OT_HEADING = 1` not an option, just a heading on the page
+- constant `OT_INT = 4`
+- constant `OT_NONE = 0`
+- constant `static const ImVec4 RedButtonActiveColor`
+- constant `static const ImVec4 RedButtonColor`
+- constant `static const ImVec4 RedButtonHoveredColor`
+- cvar `imgui_numBindingColumns "3"` Number of columns with bindings in Dhewm3SettingsMenu's Bindings tab
+- struct `struct BindingEntry`
+- method `BindingEntry::BindingEntry( const BindingEntryTemplate &bet )`
+- method `BindingEntry::BindingEntry( const char *_command, const char *_displayName, const char *descr )`
+- method `BindingEntry::BindingEntry( const char *_displayName )`
+- method `BindingEntry::BindingEntry( const idStr &_command, const char *_displayName, const char *descr )`
+- method `BindingEntry::BindingEntry( const idStr &_command, const idStr &_displayName, const char *descr )`
+- method `BindingEntry::BindingEntry( void )`
+- method `BindingEntrySelectionState BindingEntry::Draw( int bindRowNum, const BindingEntrySelectionState oldSelState )`
+- method `BindingEntrySelectionState BindingEntry::HandleBindPopup( const char *popupName, bool newOpen )`
+- method `BindingEntrySelectionState BindingEntry::HandleClearPopup( const char *popupName, bool newOpen )`
+- method `BindingEntrySelectionState BindingEntry::HandleRebindPopup( const char *popupName, bool newOpen )`
+- method `bool BindingEntry::DrawAllBindingsWindow( BindingEntrySelectionState &selState, bool newOpen, const ImVec2 &btnMin, const ImVec2 &btnMax )`
+- method `bool BindingEntry::IsHeading( void ) const`
+- method `void BindingEntry::AddKeyBinding( int keyNum )`
+- method `void BindingEntry::Bind( int keyNum )`
+- method `void BindingEntry::CompactBindings( void )` remove all entries from bindings that don't have a key set
+- method `void BindingEntry::HandlePopup( BindingEntrySelectionState &selectionState )`
+- method `void BindingEntry::RemoveBindingEntry( unsigned int idx )` only removes the entry from bindings, does *not* unbind!
+- method `void BindingEntry::RemoveKeyBinding( int keyNum )`
+- method `void BindingEntry::Unbind( int keyNum )`
+- method `void BindingEntry::UpdateSelectionState( int bindIdx, BindingEntrySelectionState &selState )` also updates this->selectedColumn
+- member `const char *BindingEntry::description`
+- member `idList<BoundKey> BindingEntry::bindings`
+- member `idStr BindingEntry::command` "_impulse3" or "_forward" or similar - or "" for heading entry
+- member `idStr BindingEntry::displayName`
+- member `int BindingEntry::selectedBinding` which binding is currently selected in the UI, if any (and only if this binding entry is currently active according to Draw()'s oldSelState) index in bindings or one of the enum values
+- constant `BindingEntry::BIND_ALL = -2` all are selected (clicked command name column): clear all, or add a new binding in some visible column (idx in bindings &lt; numBindingColumns)
+- constant `BindingEntry::BIND_APPEND = -3` append new binding at the end, or set it in unused bindings entry, if any (used by AllBindingsWindow)
+- constant `BindingEntry::BIND_NONE = -1` no binding currently selected
+- struct `struct BindingEntryTemplate`
+- member `const char *BindingEntryTemplate::command`
+- member `const char *BindingEntryTemplate::description`
+- member `const char *BindingEntryTemplate::name`
+- member `const char *BindingEntryTemplate::nameLocStr`
+- struct `struct BoundKey`
+- method `BoundKey::BoundKey( int _keyNum )`
+- method `BoundKey::BoundKey( void )`
+- method `void BoundKey::Clear( void )`
+- method `void BoundKey::Set( int _keyNum )`
+- member `idStr BoundKey::internalKeyName` the one used in bind commands in the D3 console and config
+- member `idStr BoundKey::keyName`
+- member `int BoundKey::keyNum`
+- struct `struct CVarOption`
+- typedef `typedef void (*)(idCVar &) CVarOption::DrawCallback` for OT_CUSTOM
+- method `CVarOption::CVarOption( const char *_name, DrawCallback drawCB )`
+- method `CVarOption::CVarOption( const char *_name, const char *_label, OptionType _type, float _minVal, float _maxVal )`
+- method `CVarOption::CVarOption( const char *headingLabel )`
+- method `CVarOption::CVarOption( void )`
+- method `void CVarOption::Draw( void )`
+- method `void CVarOption::Init( void )`
+- member `DrawCallback CVarOption::drawCallback`
+- member `OptionType CVarOption::type`
+- member `const char *CVarOption::label`
+- member `const char *CVarOption::name`
+- member `float CVarOption::maxVal`
+- member `float CVarOption::minVal` TODO: the following two could be a union, together with drawCallback and possibly others!
+- member `idCVar *CVarOption::cvar`
+- struct `struct VidMode`
+- method `VidMode::VidMode( int w, int h, int m )`
+- method `VidMode::VidMode( void )`
+- method `void VidMode::Init( void )`
+- member `idStr VidMode::label`
+- member `int VidMode::height`
+- member `int VidMode::mode`
+- member `int VidMode::width`
+
+## neo/framework/EditField.cpp
+
+- function `static void FindIndexMatch( const char *s )`
+- function `static void FindMatches( const char *s )`
+- function `static void PrintCvarMatches( const char *s )`
+- function `static void PrintMatches( const char *s )`
+- variable `static autoComplete_t globalAutoComplete`
+- method `char *idEditField::GetBuffer( void )`
+- method `idEditField::idEditField( void )`
+- method `idEditField::~idEditField( void )`
+- method `int idEditField::GetAutoCompleteLength( void ) const`
+- method `int idEditField::GetCursor( void ) const`
+- method `void idEditField::AutoComplete( void )`
+- method `void idEditField::CharEvent( int c )`
+- method `void idEditField::Clear( void )`
+- method `void idEditField::ClearAutoComplete( void )`
+- method `void idEditField::Draw( int x, int y, int width, bool showCursor, const idMaterial *material )`
+- method `void idEditField::KeyDownEvent( int key )`
+- method `void idEditField::Paste( void )`
+- method `void idEditField::SetBuffer( const char *buffer )`
+- method `void idEditField::SetCursor( int c )`
+- method `void idEditField::SetWidthInChars( int w )`
+
+## neo/framework/EditField.h
+
+- typedef `typedef struct autoComplete_s autoComplete_t`
+- constant `const int MAX_EDIT_LINE` Edit field
+- struct `struct autoComplete_s`
+- member `bool autoComplete_s::valid`
+- member `char[256] autoComplete_s::completionString`
+- member `char[256] autoComplete_s::currentMatch`
+- member `int autoComplete_s::findMatchIndex`
+- member `int autoComplete_s::length`
+- member `int autoComplete_s::matchCount`
+- member `int autoComplete_s::matchIndex`
+- class `class idEditField`
+- member `autoComplete_t idEditField::autoComplete`
+- member `char[256] idEditField::buffer`
+- member `int idEditField::cursor`
+- member `int idEditField::scroll`
+- member `int idEditField::widthInChars`
+
+## neo/framework/EngineCore.cpp (ours)
+
+- function `bool EngineCore_DeferThreadError( const char *msg, bool fatal )` common->Error / FatalError on the render thread (a thread marked with EngineCore_SetPrintQueueThread) must not stop the session from there: the message is kept, the caller throws idException to end the back end, and the main thread raises the error again at its next sync with the render thread true: deferred, throw
+- function `bool EngineCore_IsPrintQueueThread( void )` Once the queue exists (the render thread started), every thread but the main thread queues: job workers run the render thread's jobs while the main thread runs the game logic
+- function `bool EngineCore_RenderThreadActive( void )`
+- function `bool EngineCore_TakeThreadError( char *msg, int size, bool &fatal )` main thread
+- function `static void EngineCore_ApplySoALevel( void )`
+- function `static void SoA_PrintLine( const char *line )`
+- function `static void SoA_Test_f( const idCmdArgs &args )`
+- function `void EngineCore_BeginFrame( void )`
+- function `void EngineCore_CloseRenderWindow( void )`
+- function `void EngineCore_FlushPrints( void )` main thread
+- function `void EngineCore_Init( void )` main thread: after the job system's Init(), once at the start of every frame (after jobSystem->BeginFrame()), and after the job system's Shutdown()
+- function `void EngineCore_InitPrintQueue( void )` common->Printf / Warning from a thread marked here go to a queue the main thread prints at its next EngineCore_FlushPrints() (the console and the warning list have no lock) main thread, before a thread queues
+- function `void EngineCore_OpenRenderWindow( void )`
+- function `void EngineCore_QueuePrint( const char *msg )`
+- function `void EngineCore_SetPrintQueueThread( bool queue )` call on the thread itself
+- function `void EngineCore_SetRenderThreadHooks( const engineRenderThreadHooks_t *hooks )` NULL removes them
+- function `void EngineCore_Shutdown( void )`
+- function `void EngineCore_SyncRenderThread( void )`
+- variable `static SDL_mutex *printQueueLock`
+- variable `static bool haveRenderThreadHooks`
+- variable `static bool haveThreadError`
+- variable `static bool printMainThread`
+- variable `static bool printQueueThread`
+- variable `static bool threadErrorFatal`
+- variable `static char[1024] threadErrorMsg`
+- variable `static engineRenderThreadHooks_t renderThreadHooks` see EngineCore.h. The renderer's render thread (renderer/RenderThread.cpp) installs the hooks; the framework calls them without knowing whether a render thread exists.
+- variable `static idStrList printQueue`
+- constant `static const int MAX_QUEUED_PRINTS` a runaway print loop must not eat the memory
+- cvar `com_simdSoA "-1"` highest instruction set of the SoA math kernels (culling, binning, transforms): -1 = best the CPU supports, 0 = scalar, 1 = SSE4.1, 2 = AVX2 + FMA
+- command `soaTest = SoA_Test_f` checks the SSE4.1 / AVX2 SoA math kernels against the scalar reference and times them
+
+## neo/framework/EngineCore.h (ours)
+
+- struct `struct engineRenderThreadHooks_t` hooks between the framework (session, console, prints) and the optional render thread of the renderer (renderer/RenderThread.cpp, cvar r_renderThread). The renderer installs them when its thread starts; without a render thread every call below does nothing (or returns false). The back end of frame n may only run while the game logic of frame n+1 runs (the "overlap window" around the session's ...
+- member `bool (*)() engineRenderThreadHooks_t::active` the back end goes to the render thread this frame
+- member `void (*)() engineRenderThreadHooks_t::closeWindow` main thread: end of the overlap, waits for the back end
+- member `void (*)() engineRenderThreadHooks_t::openWindow` main thread: the pending back end may now run on the render thread
+- member `void (*)() engineRenderThreadHooks_t::sync` main thread: wait for (or run) the pending back end
+
+## neo/framework/EngineModule.cpp (ours)
+
+- function `void EngineModules_BeginLevelLoad( void )`
+- function `void EngineModules_EndLevelLoad( void )`
+- function `void EngineModules_Init( void )`
+- function `void EngineModules_List( void )` prints the compiled-in modules at startup
+- function `void EngineModules_RegisterDecls( idDeclManager *declManager )` Hook dispatch, used by the engine only. Each calls the hook of every module of the active profile.
+- function `void EngineModules_Shutdown( void )`
+- variable `static idEngineModule *[16] engineModules`
+- variable `static int numEngineModules`
+- constant `static const int MAX_ENGINE_MODULES` Modules register from global constructors, which run in no defined order relative to other globals, so the list is a plain array that needs no construction.
+- macro `#define FOR_ACTIVE_MODULES( call )`
+- method `idEngineModule::idEngineModule( gameProfile_t profile )` Registers the module (call from the constructor of a global instance).
+
+## neo/framework/EngineModule.h (ours)
+
+- class `class idEngineModule` One module that is compiled in from outside of this repository, see above.
+- method `gameProfile_t idEngineModule::Profile( void ) const`
+- method `idEngineModule::~idEngineModule( void )`
+- method `virtual const char *idEngineModule::Name( void ) const`
+- method `virtual void idEngineModule::BeginLevelLoad( void )`
+- method `virtual void idEngineModule::EndLevelLoad( void )`
+- method `virtual void idEngineModule::Init( void )` After decls, renderer, sound and UI are up, right before the game library is loaded. Register services for the game library with Com_RegisterEngineExtension() here.
+- method `virtual void idEngineModule::RegisterDecls( idDeclManager *declManager )` After the engine's own decl types are registered, before any decl folder is parsed. Register extra decl types/folders here.
+- method `virtual void idEngineModule::Shutdown( void )` Right after the game library was unloaded / before the engine shuts down.
+- member `gameProfile_t idEngineModule::profile`
+
+## neo/framework/EventLoop.cpp
+
+- variable `idEventLoop eventLoopLocal`
+- method `idEventLoop::idEventLoop( void )`
+- method `idEventLoop::~idEventLoop( void )`
+- method `int idEventLoop::JournalLevel( void ) const` Returns the journal level, 1 = record, 2 = play back.
+- method `int idEventLoop::Milliseconds( void )` Gets the current time in a way that will be journaled properly, as opposed to Sys_Milliseconds(), which always reads a real timer.
+- method `int idEventLoop::RunEventLoop( bool commandExecution )` Dispatches all pending events and returns the current time.
+- method `sysEvent_t idEventLoop::GetEvent( void )` It is possible to get an event at the beginning of a frame that has a time stamp lower than the last event from the previous frame.
+- method `sysEvent_t idEventLoop::GetRealEvent( void )`
+- method `void idEventLoop::Init( void )`
+- method `void idEventLoop::ProcessEvent( sysEvent_t ev )`
+- method `void idEventLoop::Shutdown( void )` Closes the journal file if needed.
+
+## neo/framework/EventLoop.h
+
+- variable `idEventLoop *eventLoop`
+- constant `const int MAX_PUSHED_EVENTS` The event loop receives events from the system and dispatches them to the various parts of the engine. The event loop also handles journaling. The file system copies .cfg files to the journaled file.
+- class `class idEventLoop`
+- variable `static idCVar idEventLoop::com_journal`
+- member `idFile *idEventLoop::com_journalDataFile`
+- member `idFile *idEventLoop::com_journalFile` Journal file.
+- member `int idEventLoop::com_pushedEventsHead`
+- member `int idEventLoop::com_pushedEventsTail`
+- member `int idEventLoop::initialTimeOffset` all events will have this subtracted from their time
+- member `sysEvent_t[64] idEventLoop::com_pushedEvents`
+
+## neo/framework/File.cpp
+
+- function `int FS_WriteFloatString( char *buf, const char *fmt, va_list argPtr )`
+- macro `#define MAX_PRINT_MSG`
+- macro `#define ZIP_SEEK_BUF_SIZE` idFile_InZip::Seek returns zero on success and -1 on failure
+- method `virtual const char *idFile::GetFullPath( void )` Get the full file path.
+- method `virtual const char *idFile::GetName( void )` Get the name of the file.
+- method `virtual int idFile::Length( void )` Returns the length of the file.
+- method `virtual int idFile::Printf( const char *fmt )` Like fprintf.
+- method `virtual int idFile::Read( void *buffer, int len )` data from the file to the buffer.
+- method `virtual int idFile::ReadBool( bool &value )`
+- method `virtual int idFile::ReadChar( char &value )`
+- method `virtual int idFile::ReadFloat( float &value )`
+- method `virtual int idFile::ReadInt( int &value )` Endian portable alternatives to Read(...)
+- method `virtual int idFile::ReadMat3( idMat3 &mat )`
+- method `virtual int idFile::ReadShort( short &value )`
+- method `virtual int idFile::ReadString( idStr &string )`
+- method `virtual int idFile::ReadUnsignedChar( unsigned char &value )`
+- method `virtual int idFile::ReadUnsignedInt( unsigned int &value )`
+- method `virtual int idFile::ReadUnsignedShort( unsigned short &value )`
+- method `virtual int idFile::ReadVec2( idVec2 &vec )`
+- method `virtual int idFile::ReadVec3( idVec3 &vec )`
+- method `virtual int idFile::ReadVec4( idVec4 &vec )`
+- method `virtual int idFile::ReadVec6( idVec6 &vec )`
+- method `virtual int idFile::Seek( long offset, fsOrigin_t origin )` on a file.
+- method `virtual int idFile::Tell( void )` Returns offset in file.
+- method `virtual int idFile::VPrintf( const char *fmt, va_list arg )` Like fprintf but with argument pointer
+- method `virtual int idFile::Write( const void *buffer, int len )` data from the buffer to the file.
+- method `virtual int idFile::WriteBool( const bool value )`
+- method `virtual int idFile::WriteChar( const char value )`
+- method `virtual int idFile::WriteFloat( const float value )`
+- method `virtual int idFile::WriteFloatString( const char *fmt )` Write a string with high precision floating point numbers to the file.
+- method `virtual int idFile::WriteInt( const int value )` Endian portable alternatives to Write(...)
+- method `virtual int idFile::WriteMat3( const idMat3 &mat )`
+- method `virtual int idFile::WriteShort( const short value )`
+- method `virtual int idFile::WriteString( const char *string )`
+- method `virtual int idFile::WriteUnsignedChar( const unsigned char value )`
+- method `virtual int idFile::WriteUnsignedInt( const unsigned int value )`
+- method `virtual int idFile::WriteUnsignedShort( const unsigned short value )`
+- method `virtual int idFile::WriteVec2( const idVec2 &vec )`
+- method `virtual int idFile::WriteVec3( const idVec3 &vec )`
+- method `virtual int idFile::WriteVec4( const idVec4 &vec )`
+- method `virtual int idFile::WriteVec6( const idVec6 &vec )`
+- method `virtual time_t idFile::Timestamp( void )` Return a time value for reload operations.
+- method `virtual void idFile::Flush( void )` Causes any buffered data to be written to the file.
+- method `virtual void idFile::ForceFlush( void )` Forces flush on files being writting to.
+- method `virtual void idFile::Rewind( void )` Go back to the beginning of the file.
+- method `idFile_BitMsg::idFile_BitMsg( const idBitMsg &msg )`
+- method `idFile_BitMsg::idFile_BitMsg( idBitMsg &msg )`
+- method `idFile_BitMsg::~idFile_BitMsg( void )`
+- method `virtual int idFile_BitMsg::Length( void )`
+- method `virtual int idFile_BitMsg::Read( void *buffer, int len )`
+- method `virtual int idFile_BitMsg::Seek( long offset, fsOrigin_t origin )` returns zero on success and -1 on failure
+- method `virtual int idFile_BitMsg::Tell( void )`
+- method `virtual int idFile_BitMsg::Write( const void *buffer, int len )`
+- method `virtual time_t idFile_BitMsg::Timestamp( void )`
+- method `virtual void idFile_BitMsg::Flush( void )`
+- method `virtual void idFile_BitMsg::ForceFlush( void )`
+- method `idFile_InZip::idFile_InZip( void )`
+- method `idFile_InZip::~idFile_InZip( void )`
+- method `virtual int idFile_InZip::Length( void )`
+- method `virtual int idFile_InZip::Read( void *buffer, int len )` Properly handles partial reads
+- method `virtual int idFile_InZip::Seek( long offset, fsOrigin_t origin )` returns zero on success and -1 on failure
+- method `virtual int idFile_InZip::Tell( void )`
+- method `virtual int idFile_InZip::Write( const void *buffer, int len )`
+- method `virtual time_t idFile_InZip::Timestamp( void )`
+- method `virtual void idFile_InZip::Flush( void )`
+- method `virtual void idFile_InZip::ForceFlush( void )`
+- method `idFile_Memory::idFile_Memory( const char *name )` file for writing
+- method `idFile_Memory::idFile_Memory( const char *name, char *data, int length )` file for writing
+- method `idFile_Memory::idFile_Memory( const char *name, const char *data, int length )` file for reading
+- method `idFile_Memory::idFile_Memory( void )` file for writing without name
+- method `idFile_Memory::~idFile_Memory( void )`
+- method `virtual int idFile_Memory::Length( void )`
+- method `virtual int idFile_Memory::Read( void *buffer, int len )`
+- method `virtual int idFile_Memory::Seek( long offset, fsOrigin_t origin )` returns zero on success and -1 on failure
+- method `virtual int idFile_Memory::Tell( void )`
+- method `virtual int idFile_Memory::Write( const void *buffer, int len )`
+- method `virtual time_t idFile_Memory::Timestamp( void )`
+- method `virtual void idFile_Memory::Clear( bool freeMemory )` clear the file
+- method `virtual void idFile_Memory::Flush( void )`
+- method `virtual void idFile_Memory::ForceFlush( void )`
+- method `virtual void idFile_Memory::MakeReadOnly( void )` changes memory file to read only
+- method `void idFile_Memory::SetData( const char *data, int length )` set data for reading
+- method `idFile_Permanent::idFile_Permanent( void )`
+- method `idFile_Permanent::~idFile_Permanent( void )`
+- method `virtual int idFile_Permanent::Length( void )`
+- method `virtual int idFile_Permanent::Read( void *buffer, int len )` Properly handles partial reads
+- method `virtual int idFile_Permanent::Seek( long offset, fsOrigin_t origin )` returns zero on success and -1 on failure
+- method `virtual int idFile_Permanent::Tell( void )`
+- method `virtual int idFile_Permanent::Write( const void *buffer, int len )` Properly handles partial writes
+- method `virtual time_t idFile_Permanent::Timestamp( void )`
+- method `virtual void idFile_Permanent::Flush( void )`
+- method `virtual void idFile_Permanent::ForceFlush( void )`
+
+## neo/framework/File.h
+
+- enum `enum fsOrigin_t` mode parm for Seek
+- typedef `typedef enum fsOrigin_t fsOrigin_t` mode parm for Seek
+- constant `FS_SEEK_CUR = 0`
+- constant `FS_SEEK_END = 1`
+- constant `FS_SEEK_SET = 2`
+- class `class idFile`
+- method `idFile::~idFile( void )`
+- method `virtual int idFile::WriteUnsignedShort( unsigned short value )`
+- class `class idFile_BitMsg : idFile`
+- method `virtual const char *idFile_BitMsg::GetFullPath( void )`
+- method `virtual const char *idFile_BitMsg::GetName( void )`
+- member `idBitMsg *idFile_BitMsg::msg`
+- member `idStr idFile_BitMsg::name` name of the file
+- member `int idFile_BitMsg::mode` open mode
+- class `class idFile_InZip : idFile`
+- method `virtual const char *idFile_InZip::GetFullPath( void )`
+- method `virtual const char *idFile_InZip::GetName( void )`
+- member `idStr idFile_InZip::fullPath` full file path including pak file name
+- member `idStr idFile_InZip::name` name of the file in the pak
+- member `int idFile_InZip::fileSize` size of the file
+- member `unsigned long long idFile_InZip::zipFilePos` zip file info position in pak
+- member `void *idFile_InZip::z` unzip info
+- class `class idFile_Memory : idFile`
+- method `const char *idFile_Memory::GetDataPtr( void ) const` returns const pointer to the memory buffer
+- method `virtual const char *idFile_Memory::GetFullPath( void )`
+- method `virtual const char *idFile_Memory::GetName( void )`
+- method `void idFile_Memory::SetGranularity( int g )` set the file granularity
+- member `char *idFile_Memory::curPtr` current read/write pointer
+- member `char *idFile_Memory::filePtr` buffer holding the file data
+- member `idStr idFile_Memory::name` name of the file
+- member `int idFile_Memory::allocated` allocated size
+- member `int idFile_Memory::fileSize` size of the file
+- member `int idFile_Memory::granularity` file granularity
+- member `int idFile_Memory::maxSize` maximum size of file
+- member `int idFile_Memory::mode` open mode
+- class `class idFile_Permanent : idFile`
+- method `FILE *idFile_Permanent::GetFilePtr( void )` returns file pointer
+- method `virtual const char *idFile_Permanent::GetFullPath( void )`
+- method `virtual const char *idFile_Permanent::GetName( void )`
+- member `FILE *idFile_Permanent::o` file handle
+- member `bool idFile_Permanent::handleSync` true if written data is immediately flushed
+- member `idStr idFile_Permanent::fullPath` full file path - OS path
+- member `idStr idFile_Permanent::name` relative path of the file - relative path
+- member `int idFile_Permanent::fileSize` size of the file
+- member `int idFile_Permanent::mode` open mode
+
+## neo/framework/FileSystem.cpp
+
+- enum `enum pureStatus_t`
+- typedef `typedef bool (*)(const struct pureExclusion_s &, int, const idStr &) pureExclusionFunc_t`
+- typedef `typedef enum pureStatus_t pureStatus_t`
+- typedef `typedef struct addonInfo_t addonInfo_t`
+- typedef `typedef struct directory_t directory_t`
+- typedef `typedef struct fileInPack_s fileInPack_t`
+- typedef `typedef struct pack_t pack_t`
+- typedef `typedef struct pureExclusion_s pureExclusion_t`
+- typedef `typedef struct searchpath_s searchpath_t`
+- function `bool excludeExtension( const pureExclusion_t &excl, int l, const idStr &name )`
+- function `bool excludeFullName( const pureExclusion_t &excl, int l, const idStr &name )`
+- function `bool excludePathPrefixAndExtension( const pureExclusion_t &excl, int l, const idStr &name )`
+- function `idFile *FileSystem_OpenNearest( const char *first, const char *second, bool &openedSecond )` opens the one of two files that comes first in the search path, so a mod's .dds still replaces a .ktx2 of the game and the other way round. first wins inside the same folder or pack. A free function, because the game libraries share the layout of idFileSystem.
+- function `int BackgroundDownloadThread( void *pexit )` BackgroundDownload Reads part of a file from a background thread.
+- function `static void ListDir( const idCmdArgs &args, bool tree )`
+- function `static void PrintPurePaks( const idList<pack_t *> &found, const idList<int> &left )` What a restart for a pure server has found so far and what it still looks for.
+- variable `idFileSystemLocal fileSystemLocal`
+- variable `static idInitExclusions initExclusions`
+- variable `static pureExclusion_t[24] pureExclusions`
+- constant `PURE_ALWAYS = 2` always referenced - for pak* named files, unless NEVER
+- constant `PURE_NEUTRAL = 1` neutral regarding pureness. gets in the pure list if referenced
+- constant `PURE_NEVER = 3` VO paks. may be referenced, won't be in the pure lists
+- constant `PURE_UNKNOWN = 0` need to run the pak through GetPackStatus
+- macro `#define ADDON_CONFIG`
+- macro `#define BINARY_CONFIG` how many OSes to handle game paks for ( we don't have to know them precisely )
+- macro `#define FILE_HASH_SIZE`
+- macro `#define FSFLAG_PURE_NOREF`
+- macro `#define FSFLAG_SEARCH_ADDONS`
+- macro `#define FSFLAG_SEARCH_DIRS` search flags when opening a file
+- macro `#define FSFLAG_SEARCH_PAKS`
+- macro `#define MAX_CACHED_DIRS` 3 search path (fs_savepath fs_basepath fs_cdpath) + .jpg and .tga
+- macro `#define MAX_ZIPPED_FILE_NAME`
+- command `dir = Dir_f` lists a folder
+- command `dirtree = DirTree_f` lists a folder with subfolders
+- command `path = Path_f` lists search paths
+- command `touchFile = TouchFile_f` touches a file
+- command `touchFileList = TouchFileList_f` touches a list of files
+- struct `struct addonInfo_t`
+- member `idList<idDict *> addonInfo_t::mapDecls`
+- member `idList<int> addonInfo_t::depends`
+- struct `struct directory_t`
+- member `idStr directory_t::gamedir` base
+- member `idStr directory_t::path` c:\doom
+- struct `struct fileInPack_s`
+- member `ZPOS64_T fileInPack_s::pos` file info position in zip
+- member `idStr fileInPack_s::name` name of the file
+- member `struct fileInPack_s *fileInPack_s::next` next file in the hash
+- class `class idDEntry : idStrList`
+- method `bool idDEntry::Matches( const char *directory, const char *extension ) const`
+- method `idDEntry::idDEntry( void )`
+- method `idDEntry::~idDEntry( void )`
+- method `void idDEntry::Clear( void )`
+- method `void idDEntry::Init( const char *directory, const char *extension, const idStrList &list )`
+- member `idStr idDEntry::directory`
+- member `idStr idDEntry::extension`
+- class `class idFileSystemLocal : idFileSystem`
+- method `FILE *idFileSystemLocal::OpenOSFile( const char *name, const char *mode, idStr *caseSensitiveName )` optional caseSensitiveName is set to case sensitive file name as found on disc (fs_caseSensitiveOS only)
+- method `FILE *idFileSystemLocal::OpenOSFileCorrectName( idStr &path, const char *mode )`
+- method `addonInfo_t *idFileSystemLocal::ParseAddonDef( const char *buf, const int len )`
+- method `bool idFileSystemLocal::FileAllowedFromDir( const char *path )` some files can be obtained from directories without compromising si_pure
+- method `idFileSystemLocal::idFileSystemLocal( void )`
+- method `idFile_InZip *idFileSystemLocal::ReadFileFromZip( pack_t *pak, fileInPack_t *pakFile, const char *relativePath )` searches all the paks, no pure check
+- method `idStr idFileSystemLocal::BuildWritePath( const char *relativePath, const char *basePath )` In the folder that the cvar basePath names, or fs_savepath if it names none.
+- method `int idFileSystemLocal::AddUnique( const char *name, idStrList &list, idHashIndex &hashIndex ) const`
+- method `int idFileSystemLocal::DirectFileLength( FILE *o )`
+- method `int idFileSystemLocal::GetFileChecksum( idFile *file )`
+- method `int idFileSystemLocal::GetFileList( const char *relativePath, const idStrList &extensions, idStrList &list, idHashIndex &hashIndex, bool fullRelativePath, const char *gamedir )` Does not clear the list first so this can be used to progressively build a file list. When 'sort' is true only the new files added to the list are sorted.
+- method `int idFileSystemLocal::GetFileListTree( const char *relativePath, const idStrList &extensions, idStrList &list, idHashIndex &hashIndex, const char *gamedir )`
+- method `int idFileSystemLocal::HashFileName( const char *fname ) const` return a hash value for the filename
+- method `int idFileSystemLocal::ListOSFiles( const char *directory, const char *extension, idStrList &list )` call to the OS for a listing of files in an OS directory optionally, perform some caching of the entries
+- method `int idFileSystemLocal::SearchPathIndex( idFile *file, const char *relativePath, const pack_t *pak )` place in the search path of the folder or pack that an open file came from
+- method `pack_t *idFileSystemLocal::GetPackForChecksum( int checksum, bool searchAddons )` searches all the paks, no pure check
+- method `pack_t *idFileSystemLocal::LoadZipFile( const char *zipfile )`
+- method `pureStatus_t idFileSystemLocal::GetPackStatus( pack_t *pak )`
+- method `static int idFileSystemLocal::CurlProgressFunction( void *clientp, double dltotal, double dlnow, double ultotal, double ulnow )` curl_progress_callback in curl.h
+- method `static size_t idFileSystemLocal::CurlWriteFunction( void *ptr, size_t size, size_t nmemb, void *stream )`
+- method `static void idFileSystemLocal::DirTree_f( const idCmdArgs &args )`
+- method `static void idFileSystemLocal::Dir_f( const idCmdArgs &args )`
+- method `static void idFileSystemLocal::Path_f( const idCmdArgs &args )`
+- method `static void idFileSystemLocal::TouchFileList_f( const idCmdArgs &args )` Takes a text file and touches every file in it, use one file per line.
+- method `static void idFileSystemLocal::TouchFile_f( const idCmdArgs &args )` The only purpose of this function is to allow game script files to copy arbitrary files furing an "fs_copyfiles 1" run.
+- method `virtual bool idFileSystemLocal::FileIsInPAK( const char *relativePath )`
+- method `virtual bool idFileSystemLocal::FilenameCompare( const char *s1, const char *s2 ) const` Ignore case and separator char distinctions RETURNS false WHEN EQUAL THIS IS SO STUPID IT HURTS!
+- method `virtual bool idFileSystemLocal::HasD3XP( void )`
+- method `virtual bool idFileSystemLocal::IsInitialized( void ) const`
+- method `virtual bool idFileSystemLocal::PerformingCopyFiles( void ) const`
+- method `virtual bool idFileSystemLocal::RunningD3XP( void )`
+- method `virtual const char *idFileSystemLocal::BuildOSPath( const char *base, const char *game, const char *relativePath )`
+- method `virtual const char *idFileSystemLocal::OSPathToRelativePath( const char *OSPath )` takes a full OS path, as might be found in data from a media creation program, and converts it to a relativePath by stripping off directories Returns false if the osPath tree doesn't match any of the existing search paths.
+- method `virtual const char *idFileSystemLocal::RelativePathToOSPath( const char *relativePath, const char *basePath )` Returns a fully qualified path that can be used with stdio libraries
+- method `virtual const idDict *idFileSystemLocal::GetMapDecl( int i )` retrieve the decl dictionary, add a 'path' value
+- method `virtual findFile_t idFileSystemLocal::FindFile( const char *path, bool scheduleAddons )`
+- method `virtual fsPureReply_t idFileSystemLocal::SetPureServerChecksums( const int[128] pureChecksums, int[128] missingChecksums )` set the pure paks according to what the server asks if that's not possible, identify why and build an answer can be: loadedFileFromDir - some files were loaded from directories instead of paks (a restart in pure pak-only is required) missing/wrong checksums - some pak files would need to be installed/updated (downloaded for instance) some pak files currently referenced are not referenced by ...
+- method `virtual idFile *idFileSystemLocal::MakeTemporaryFile( void )`
+- method `virtual idFile *idFileSystemLocal::OpenExplicitFileRead( const char *OSPath )`
+- method `virtual idFile *idFileSystemLocal::OpenExplicitFileWrite( const char *OSPath )`
+- method `virtual idFile *idFileSystemLocal::OpenFileAppend( const char *relativePath, bool sync, const char *basePath )`
+- method `virtual idFile *idFileSystemLocal::OpenFileByMode( const char *relativePath, fsMode_t mode )`
+- method `virtual idFile *idFileSystemLocal::OpenFileRead( const char *relativePath, bool allowCopyFiles, const char *gamedir )`
+- method `virtual idFile *idFileSystemLocal::OpenFileReadFlags( const char *relativePath, int searchFlags, pack_t **foundInPak, bool allowCopyFiles, const char *gamedir )` Finds the file in the search path, following search flag recommendations Returns filesize and an open FILE pointer. Used for streaming data out of either a separate file or a ZIP file.
+- method `virtual idFile *idFileSystemLocal::OpenFileWrite( const char *relativePath, const char *basePath )`
+- method `virtual idFileList *idFileSystemLocal::ListFiles( const char *relativePath, const char *extension, bool sort, bool fullRelativePath, const char *gamedir )`
+- method `virtual idFileList *idFileSystemLocal::ListFilesTree( const char *relativePath, const char *extension, bool sort, const char *gamedir )`
+- method `virtual idModList *idFileSystemLocal::ListMods( void )`
+- method `virtual int idFileSystemLocal::AddZipFile( const char *path )` adds a downloaded pak file to the list so we can work out what we have and what we still need the isNew flag is set to true, indicating that we cannot add this pak to the search lists without a restart
+- method `virtual int idFileSystemLocal::GetNumMaps( void )` account for actual decls and for addon maps
+- method `virtual int idFileSystemLocal::GetReadCount( void )`
+- method `virtual int idFileSystemLocal::ReadFile( const char *relativePath, void **buffer, time_t *timestamp )` Filename are relative to the search path a null buffer will just return the file length and time without loading timestamp can be NULL if not required
+- method `virtual int idFileSystemLocal::ValidateDownloadPakForChecksum( int checksum, char[1024] path )`
+- method `virtual int idFileSystemLocal::WriteFile( const char *relativePath, const void *buffer, int size, const char *basePath )` Filenames are relative to the search path
+- method `virtual void idFileSystemLocal::AddToReadCount( int c )`
+- method `virtual void idFileSystemLocal::BackgroundDownload( backgroundDownload_t *bgl )`
+- method `virtual void idFileSystemLocal::ClearDirCache( void )`
+- method `virtual void idFileSystemLocal::ClearPureChecksums( void )`
+- method `virtual void idFileSystemLocal::CloseFile( idFile *f )`
+- method `virtual void idFileSystemLocal::CopyFile( const char *fromOSPath, const char *toOSPath )` Copy a fully specified file from one place to another
+- method `virtual void idFileSystemLocal::CreateOSPath( const char *OSPath )` Creates any directories needed to store the given filename
+- method `virtual void idFileSystemLocal::FindDLL( const char *basename, char[4096] dllPath )`
+- method `virtual void idFileSystemLocal::FindMapScreenshot( const char *path, char *buf, int len )`
+- method `virtual void idFileSystemLocal::FreeFile( void *buffer )`
+- method `virtual void idFileSystemLocal::FreeFileList( idFileList *fileList )`
+- method `virtual void idFileSystemLocal::FreeModList( idModList *modList )`
+- method `virtual void idFileSystemLocal::GetPureServerChecksums( int[128] checksums )`
+- method `virtual void idFileSystemLocal::Init( void )` Called only at inital startup, not when the filesystem is resetting due to a game change
+- method `virtual void idFileSystemLocal::RemoveFile( const char *relativePath )`
+- method `virtual void idFileSystemLocal::ResetReadCount( void )`
+- method `virtual void idFileSystemLocal::Restart( void )`
+- method `virtual void idFileSystemLocal::SetRestartChecksums( const int[128] pureChecksums )`
+- method `virtual void idFileSystemLocal::Shutdown( bool reloading )` Frees all resources and closes all files
+- method `virtual void idFileSystemLocal::StartBackgroundDownloadThread( void )` idFileSystemLocal::StartBackgroundReadThread
+- method `virtual void idFileSystemLocal::UpdatePureServerChecksums( void )`
+- method `void idFileSystemLocal::AddGameDirectory( const char *path, const char *dir )` Sets gameFolder, adds the directory to the head of the search paths, then loads any pk4 files.
+- method `void idFileSystemLocal::CopyFile( idFile *src, const char *toOSPath )`
+- method `void idFileSystemLocal::FollowAddonDependencies( pack_t *pak )` idFileSystemLocal::FollowDependencies
+- method `void idFileSystemLocal::GetExtensionList( const char *extension, idStrList &extensionList ) const`
+- method `void idFileSystemLocal::MountAddons( void )` Doom 3 only knows a single mod folder (fs_game, optionally on top of fs_game_base). The launcher lets the player stack several asset-only mods, so their folders/pk4s are added here after fs_game, which gives them the highest priority (the search list is built by prepending). Entries are absolute OS paths, because the launcher may find mods outside of fs_basepath/fs_savepath (e.g. in a ...
+- method `void idFileSystemLocal::ReplaceSeparators( idStr &path, char sep )` Fix things up differently for win/unix/mac
+- method `void idFileSystemLocal::SetupGameDirectories( const char *gameName )` Takes care of the correct search order.
+- method `void idFileSystemLocal::Startup( void )`
+- variable `static idCVar idFileSystemLocal::fs_addons` Extra mod folders/pk4s mounted on top of fs_game (set by the startup launcher).
+- variable `static idCVar idFileSystemLocal::fs_basepath`
+- variable `static idCVar idFileSystemLocal::fs_caseSensitiveOS`
+- variable `static idCVar idFileSystemLocal::fs_cdpath`
+- variable `static idCVar idFileSystemLocal::fs_configpath`
+- variable `static idCVar idFileSystemLocal::fs_copyfiles`
+- variable `static idCVar idFileSystemLocal::fs_debug`
+- variable `static idCVar idFileSystemLocal::fs_devpath`
+- variable `static idCVar idFileSystemLocal::fs_game`
+- variable `static idCVar idFileSystemLocal::fs_gameDllPath` DG: additional directory to search for game DLLs
+- variable `static idCVar idFileSystemLocal::fs_game_base`
+- variable `static idCVar idFileSystemLocal::fs_restrict`
+- variable `static idCVar idFileSystemLocal::fs_savepath`
+- variable `static idCVar idFileSystemLocal::fs_searchAddons`
+- member `backgroundDownload_t *idFileSystemLocal::backgroundDownloads`
+- member `backgroundDownload_t idFileSystemLocal::defaultBackgroundDownload`
+- member `bool idFileSystemLocal::backgroundThread_exit`
+- member `bool idFileSystemLocal::loadedFileFromDir` set to true once a file was loaded from a directory - can't switch to pure anymore
+- member `idDEntry[6] idFileSystemLocal::dir_cache` fifo
+- member `idDict idFileSystemLocal::mapDict` for GetMapDecl
+- member `idList<int> idFileSystemLocal::addonChecksums` list of checksums that should go to the search list directly ( for restarts )
+- member `idList<int> idFileSystemLocal::restartChecksums` used during a restart to set things in right order
+- member `idList<pack_t *> idFileSystemLocal::serverPaks`
+- member `idStr idFileSystemLocal::gameFolder` this will be a single name without separators
+- member `int idFileSystemLocal::d3xp` 0: didn't check, -1: not installed, 1: installed
+- member `int idFileSystemLocal::dir_cache_count`
+- member `int idFileSystemLocal::dir_cache_index`
+- member `int idFileSystemLocal::loadCount` total files read
+- member `int idFileSystemLocal::loadStack` total files in memory
+- member `int idFileSystemLocal::readCount` total bytes read
+- member `searchpath_t *idFileSystemLocal::addonPaks` not loaded up, but we saw them
+- member `searchpath_t *idFileSystemLocal::searchPaths`
+- member `xthreadInfo idFileSystemLocal::backgroundThread`
+- class `class idInitExclusions` ensures that lengths for pure exclusions are correct
+- method `idInitExclusions::idInitExclusions( void )`
+- struct `struct pack_t`
+- member `addonInfo_t *pack_t::addon_info`
+- member `bool pack_t::addon` this is an addon pack - addon_search tells if it's 'active'
+- member `bool pack_t::addon_search` is in the search list
+- member `bool pack_t::isNew` for downloaded paks
+- member `bool pack_t::referenced`
+- member `fileInPack_t *[1024] pack_t::hashTable`
+- member `fileInPack_t *pack_t::buildBuffer`
+- member `idStr pack_t::pakFilename` c:\doom\base\pak0.pk4
+- member `int pack_t::checksum`
+- member `int pack_t::length`
+- member `int pack_t::numfiles`
+- member `pureStatus_t pack_t::pureStatus`
+- member `unzFile pack_t::handle`
+- struct `struct pureExclusion_s`
+- member `const char *pureExclusion_s::ext`
+- member `const char *pureExclusion_s::name`
+- member `int pureExclusion_s::extLen`
+- member `int pureExclusion_s::nameLen`
+- member `pureExclusionFunc_t pureExclusion_s::func`
+- struct `struct searchpath_s`
+- member `directory_t *searchpath_s::dir`
+- member `pack_t *searchpath_s::pack` only one of pack / dir will be non NULL
+- member `struct searchpath_s *searchpath_s::next`
+
+## neo/framework/FileSystem.h
+
+- enum `enum dlMime_t`
+- enum `enum dlStatus_t`
+- enum `enum dlType_t`
+- enum `enum findFile_t`
+- enum `enum fsMode_t` modes for OpenFileByMode. used as bit mask internally
+- enum `enum fsPureReply_t`
+- typedef `typedef enum dlMime_t dlMime_t`
+- typedef `typedef enum dlStatus_t dlStatus_t`
+- typedef `typedef enum dlType_t dlType_t`
+- typedef `typedef enum findFile_t findFile_t`
+- typedef `typedef enum fsMode_t fsMode_t` modes for OpenFileByMode. used as bit mask internally
+- typedef `typedef enum fsPureReply_t fsPureReply_t`
+- typedef `typedef struct fileDownload_s fileDownload_t`
+- typedef `typedef struct urlDownload_s urlDownload_t`
+- variable `idFileSystem *fileSystem`
+- constant `DLTYPE_FILE = 1`
+- constant `DLTYPE_URL = 0`
+- constant `DL_ABORTING = 3` this one can be set during a download, it will force the next progress callback to abort - then will go to DL_FAILED
+- constant `DL_DONE = 2` download completed, success
+- constant `DL_FAILED = 4`
+- constant `DL_FILE_EXEC = 0`
+- constant `DL_FILE_OPEN = 1`
+- constant `DL_INPROGRESS = 1` in progress
+- constant `DL_WAIT = 0` waiting in the list for beginning of the download
+- constant `FIND_ADDON = 2`
+- constant `FIND_NO = 0`
+- constant `FIND_YES = 1`
+- constant `FS_APPEND = 2`
+- constant `FS_READ = 0`
+- constant `FS_WRITE = 1`
+- constant `PURE_MISSING = 2` pak files missing on the client
+- constant `PURE_OK = 0` we are good to connect as-is
+- constant `PURE_RESTART = 1` restart required
+- constant `static const int MAX_OSPATH` DG: https://www.gnu.org/software/libc/manual/html_node/Limits-for-Files.html says that FILENAME_MAX can be *really* big on some systems and thus is not suitable for buffer lengths. So limit it to prevent stack overflow/out of memory issues
+- constant `static const int MAX_PURE_PAKS`
+- constant `static const time_t FILE_NOT_FOUND_TIMESTAMP` FIXME: DG: this assumes 32bit time_t, but it's 64bit now, at least on some platforms incl. Win32 in modern VS => change it (to -1?) or does that break anything?
+- struct `struct backgroundDownload_t`
+- member `backgroundDownload_t *backgroundDownload_t::next` set by the fileSystem
+- member `dlType_t backgroundDownload_t::opcode`
+- member `fileDownload_t backgroundDownload_t::file`
+- member `idFile *backgroundDownload_t::f`
+- member `urlDownload_t backgroundDownload_t::url`
+- member `volatile bool backgroundDownload_t::completed`
+- struct `struct fileDownload_s`
+- member `int fileDownload_s::length`
+- member `int fileDownload_s::position`
+- member `void *fileDownload_s::buffer`
+- class `class idFileList` file list for directory listings
+- method `const char *idFileList::GetBasePath( void ) const`
+- method `const char *idFileList::GetFile( int index ) const`
+- method `const idStrList &idFileList::GetList( void ) const`
+- method `int idFileList::GetNumFiles( void ) const`
+- member `idStr idFileList::basePath`
+- member `idStrList idFileList::list`
+- class `class idFileSystem`
+- method `idFileSystem::~idFileSystem( void )`
+- method `virtual bool idFileSystem::FileIsInPAK( const char *relativePath )` Returns true if a file is in a pak file.
+- method `virtual bool idFileSystem::FilenameCompare( const char *s1, const char *s2 ) const` ignore case and seperator char distinctions
+- method `virtual bool idFileSystem::HasD3XP( void )` is D3XP installed? even if not running it atm
+- method `virtual bool idFileSystem::IsInitialized( void ) const` Returns true if the file system is initialized.
+- method `virtual bool idFileSystem::PerformingCopyFiles( void ) const` Returns true if we are doing an fs_copyfiles.
+- method `virtual bool idFileSystem::RunningD3XP( void )` are we using D3XP content ( through a real d3xp run or through a double mod )
+- method `virtual const char *idFileSystem::BuildOSPath( const char *base, const char *game, const char *relativePath )` Builds a full OS path from the given components.
+- method `virtual const char *idFileSystem::OSPathToRelativePath( const char *OSPath )` Converts a relative path to a full OS path.
+- method `virtual const char *idFileSystem::RelativePathToOSPath( const char *relativePath, const char *basePath )` Converts a full OS path to a relative path.
+- method `virtual const idDict *idFileSystem::GetMapDecl( int i )`
+- method `virtual findFile_t idFileSystem::FindFile( const char *path, bool scheduleAddons )` look for a file in the loaded paks or the addon paks if the file is found in addons, FS's internal structures are ready for a reloadEngine
+- method `virtual fsPureReply_t idFileSystem::SetPureServerChecksums( const int[128] pureChecksums, int[128] missingChecksums )` 0-terminated list of pak checksums if pureChecksums[ 0 ] == 0, all data sources will be allowed otherwise, only pak files that match one of the checksums will be checked for files with the sole exception of .cfg files. the function tries to configure pure mode from the paks already referenced and this new list it returns wether the switch was successfull, and sets the missing checksums the ...
+- method `virtual idFile *idFileSystem::MakeTemporaryFile( void )`
+- method `virtual idFile *idFileSystem::OpenExplicitFileRead( const char *OSPath )` Opens a file for reading from a full OS path.
+- method `virtual idFile *idFileSystem::OpenExplicitFileWrite( const char *OSPath )` Opens a file for writing to a full OS path.
+- method `virtual idFile *idFileSystem::OpenFileAppend( const char *filename, bool sync, const char *basePath )` Opens a file for writing at the end.
+- method `virtual idFile *idFileSystem::OpenFileByMode( const char *relativePath, fsMode_t mode )` Opens a file for reading, writing, or appending depending on the value of mode.
+- method `virtual idFile *idFileSystem::OpenFileRead( const char *relativePath, bool allowCopyFiles, const char *gamedir )` Opens a file for reading.
+- method `virtual idFile *idFileSystem::OpenFileWrite( const char *relativePath, const char *basePath )` Opens a file for writing, will create any needed subdirectories.
+- method `virtual idFileList *idFileSystem::ListFiles( const char *relativePath, const char *extension, bool sort, bool fullRelativePath, const char *gamedir )` Lists files with the given extension in the given directory. Directory should not have either a leading or trailing '/' The returned files will not include any directories or '/' unless fullRelativePath is set. The extension must include a leading dot and may not contain wildcards. If extension is "/", only subdirectories will be returned.
+- method `virtual idFileList *idFileSystem::ListFilesTree( const char *relativePath, const char *extension, bool sort, const char *gamedir )` Lists files in the given directory and all subdirectories with the given extension. Directory should not have either a leading or trailing '/' The returned files include a full relative path. The extension must include a leading dot and may not contain wildcards.
+- method `virtual idModList *idFileSystem::ListMods( void )` Returns a list of mods found along with descriptions 'mods' contains the directory names to be passed to fs_game 'descriptions' contains a free form string to be used in the UI
+- method `virtual int idFileSystem::AddZipFile( const char *path )` make downloaded pak files known so pure negociation works next time
+- method `virtual int idFileSystem::GetNumMaps( void )` get map/addon decls and take into account addon paks that are not on the search list the decl 'name' is in the "path" entry of the dict
+- method `virtual int idFileSystem::GetReadCount( void )` retrieves the current read count
+- method `virtual int idFileSystem::ReadFile( const char *relativePath, void **buffer, time_t *timestamp )` Reads a complete file. Returns the length of the file, or -1 on failure. A null buffer will just return the file length without loading. A null timestamp will be ignored. As a quick check for existance. -1 length == not present. A 0 byte will always be appended at the end, so string ops are safe. The buffer should be considered read-only, because it may be cached for other uses.
+- method `virtual int idFileSystem::ValidateDownloadPakForChecksum( int checksum, char[1024] path )` lookup a relative path, return the size or 0 if not found
+- method `virtual int idFileSystem::WriteFile( const char *relativePath, const void *buffer, int size, const char *basePath )` Writes a complete file, will create any needed subdirectories. Returns the length of the file, or -1 on failure.
+- method `virtual void idFileSystem::AddToReadCount( int c )` adds to the read count
+- method `virtual void idFileSystem::BackgroundDownload( backgroundDownload_t *bgl )` Returns immediately, performing the read from a background thread.
+- method `virtual void idFileSystem::ClearDirCache( void )` case sensitive filesystems use an internal directory cache the cache is cleared when calling OpenFileWrite and RemoveFile in some cases you may need to use this directly
+- method `virtual void idFileSystem::ClearPureChecksums( void )` equivalent to calling SetPureServerChecksums with an empty list
+- method `virtual void idFileSystem::CloseFile( idFile *f )` Closes a file.
+- method `virtual void idFileSystem::CopyFile( const char *fromOSPath, const char *toOSPath )` don't use for large copies - allocates a single memory block for the copy
+- method `virtual void idFileSystem::CreateOSPath( const char *OSPath )` Creates the given OS path for as far as it doesn't exist already.
+- method `virtual void idFileSystem::FindDLL( const char *basename, char[4096] dllPath )` look for a dynamic module
+- method `virtual void idFileSystem::FindMapScreenshot( const char *path, char *buf, int len )`
+- method `virtual void idFileSystem::FreeFile( void *buffer )` Frees the memory allocated by ReadFile.
+- method `virtual void idFileSystem::FreeFileList( idFileList *fileList )` Frees the given file list.
+- method `virtual void idFileSystem::FreeModList( idModList *modList )` Frees the given mod list
+- method `virtual void idFileSystem::GetPureServerChecksums( int[128] checksums )` fills a 0-terminated list of pak checksums for a client if OS is -1, give the current game pak checksum. if >= 0, lookup the game pak table (server only)
+- method `virtual void idFileSystem::Init( void )` Initializes the file system.
+- method `virtual void idFileSystem::RemoveFile( const char *relativePath )` Removes the given file.
+- method `virtual void idFileSystem::ResetReadCount( void )` resets the bytes read counter
+- method `virtual void idFileSystem::Restart( void )` Restarts the file system.
+- method `virtual void idFileSystem::SetRestartChecksums( const int[128] pureChecksums )` before doing a restart, force the pure list and the search order if the given checksum list can't be completely processed and set, will error out
+- method `virtual void idFileSystem::Shutdown( bool reloading )` the file system.
+- method `virtual void idFileSystem::UpdatePureServerChecksums( void )` Returns a space separated string containing the checksums of all referenced pak files. will call SetPureServerChecksums internally to restrict itself
+- class `class idModList` mod list
+- method `const char *idModList::GetDescription( int index ) const`
+- method `const char *idModList::GetMod( int index ) const`
+- method `int idModList::GetNumMods( void ) const`
+- member `idStrList idModList::descriptions`
+- member `idStrList idModList::mods`
+- struct `struct urlDownload_s`
+- member `char[1024] urlDownload_s::dlerror`
+- member `dlStatus_t urlDownload_s::status`
+- member `idStr urlDownload_s::url`
+- member `int urlDownload_s::dlnow`
+- member `int urlDownload_s::dlstatus`
+- member `int urlDownload_s::dltotal`
+
+## neo/framework/FluidService.cpp (ours)
+
+- function `idFluidService *Fluid_GetSecondService( void )` Blood of another color. It has its own drops, so the two colors never mix, and always runs on the processor: the graphics card's fluid is one global simulation. Few monsters need it.
+- function `idFluidService *Fluid_GetService( void )` Created on first use, so a game without this gore has no extra threads.
+- function `static fluid::vec3_t ToFluid( const float *v )`
+- function `static int Fluid_NumThreads( void )`
+- function `static void FromFluid( const fluid::vec3_t &v, float *out )`
+- function `void Fluid_ShutdownService( void )`
+- variable `static idFluidServiceLocal *fluidService`
+- variable `static idFluidServiceLocal *secondFluidService`
+- cvar `r_bloodDropSize "0.5"` 3D blood: how thick its drops and streams are; 1.2 = the thick blood it had at first
+- class `class idFluidServiceLocal : idFluidService`
+- typedef `typedef struct gpuChange_s idFluidServiceLocal::gpuChange_t`
+- typedef `typedef struct gpuRegion_s idFluidServiceLocal::gpuRegion_t` the same steps with the drops on the graphics card. The thread only prepares the input and sorts out the results, which come a few frames later (framework/fluid/FluidGpu.h).
+- typedef `typedef struct triangleInput_s idFluidServiceLocal::triangleInput_t`
+- method `const fluid::gpuMesh_t *idFluidServiceLocal::GpuPlace( const std::shared_ptr<const fluid::idTriMesh> &mesh )` Where a mesh is in the renderer's buffers; the first time it goes along with the next packet
+- method `fluid::vec3_t idFluidServiceLocal::ToFluidScaled( const float *v ) const` places, distances and speeds; ToFluid is for directions
+- method `idFluidServiceLocal::idFluidServiceLocal( bool second )`
+- method `idFluidServiceLocal::~idFluidServiceLocal( void )`
+- method `idRenderModelFluid *idFluidServiceLocal::SlotModel( int slot )`
+- method `static void idFluidServiceLocal::GpuListener( void )` From the renderer's back end
+- method `std::unique_lock<std::mutex> idFluidServiceLocal::Wait( void )` the thread stays idle while the caller has the lock
+- method `virtual bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurfaces, const fluidStain_t **stains, int *numStains )`
+- method `virtual bool idFluidServiceLocal::Step( float seconds, const fluidSettings_t &settings, const float[3] viewOrigin, const fluidEmit_t *emits, int numEmits, const fluidCollider_t *colliders, int numColliders )`
+- method `virtual int idFluidServiceLocal::AddMesh( const float *points, int numPoints, const int *indexes, int numTriangles )`
+- method `virtual int idFluidServiceLocal::Version( void ) const`
+- method `virtual void idFluidServiceLocal::GetStats( fluidStats_t &stats ) const`
+- method `virtual void idFluidServiceLocal::Reset( void )`
+- method `virtual void idFluidServiceLocal::SetWorld( const float *points, int numPoints, const int *indexes, const unsigned char *triangleFlags, int numTriangles )`
+- method `void idFluidServiceLocal::BuildWorld( void )`
+- method `void idFluidServiceLocal::GpuForget( void )` Everything about the blood of the graphics card. The slots stay: the game may still show them.
+- method `void idFluidServiceLocal::GpuResult( const fluid::gpuResult_t &result )`
+- method `void idFluidServiceLocal::GpuStep( void )`
+- method `void idFluidServiceLocal::MakeDrawVerts( void )` Tangents and the rest of the renderer's vertex are made here, so the main thread only copies them.
+- method `void idFluidServiceLocal::Run( void )`
+- method `void idFluidServiceLocal::RunGpu( void )`
+- method `void idFluidServiceLocal::SwitchTo( bool gpu )` r_vkBloodFluid was changed: the blood that is there goes, the level stays. Game thread, no step is running.
+- member `bool idFluidServiceLocal::busy` a step belongs to the thread; everything below it is off limits
+- member `bool idFluidServiceLocal::collected` game thread only
+- member `bool idFluidServiceLocal::gpuResultWaiting` under the lock
+- member `bool idFluidServiceLocal::quit`
+- member `bool idFluidServiceLocal::useGpu` changed by the game thread while the other one has nothing to do
+- member `bool idFluidServiceLocal::working` the thread is not waiting; it also is when results of the graphics card arrive
+- member `const bool idFluidServiceLocal::second` see Fluid_GetSecondService(): never touches the graphics card's fluid
+- member `const idMaterial *idFluidServiceLocal::material`
+- member `float idFluidServiceLocal::gpuCellSize`
+- member `float idFluidServiceLocal::gpuRestSeconds` passed without a packet, all blood lay still
+- member `float idFluidServiceLocal::gpuViewScale`
+- member `float idFluidServiceLocal::scale` r_bloodDropSize; only changes in Reset, while the thread is idle
+- member `float idFluidServiceLocal::seconds`
+- member `fluid::gpuResult_t idFluidServiceLocal::gpuLast` without its lists
+- member `fluid::idFluidSim idFluidServiceLocal::sim`
+- member `fluid::settings_t idFluidServiceLocal::nextSettings`
+- member `fluid::stats_t idFluidServiceLocal::gpuStats`
+- member `fluid::vec3_t idFluidServiceLocal::nextView` the thread reads the settings for results too, so it takes new ones over itself
+- member `fluid::vec3_t idFluidServiceLocal::viewOrigin`
+- member `fluidStats_t idFluidServiceLocal::lastStats`
+- member `int idFluidServiceLocal::generation`
+- member `int idFluidServiceLocal::gpuNumSlots`
+- member `int idFluidServiceLocal::gpuPending` packets without a result
+- member `std::condition_variable idFluidServiceLocal::idle`
+- member `std::condition_variable idFluidServiceLocal::wake`
+- member `std::map<const fluid::idTriMesh *, std::shared_ptr<const fluid::gpuMesh_t>> idFluidServiceLocal::gpuPlaces`
+- member `std::map<int, gpuChange_t> idFluidServiceLocal::gpuChanges` what Collect hands out next, under the lock
+- member `std::map<uint32_t, int> idFluidServiceLocal::gpuSpawned` number of a packet -> new drops, of those not in gpuLast
+- member `std::mutex idFluidServiceLocal::lock`
+- member `std::shared_ptr<const fluid::idTriMesh> idFluidServiceLocal::world`
+- member `std::thread idFluidServiceLocal::thread`
+- member `std::unique_ptr<triangleInput_t> idFluidServiceLocal::newWorld` input and output of a step, owned by the thread while busy
+- member `std::unordered_map<int, fluid::collider_t> idFluidServiceLocal::lastColliders`
+- member `std::unordered_map<uint32_t, gpuRegion_t> idFluidServiceLocal::gpuRegions`
+- member `std::vector<fluid::collider_t> idFluidServiceLocal::colliders`
+- member `std::vector<fluid::emit_t> idFluidServiceLocal::emits`
+- member `std::vector<fluid::mesh_t> idFluidServiceLocal::meshes`
+- member `std::vector<fluid::stain_t> idFluidServiceLocal::gpuStains`
+- member `std::vector<fluid::stain_t> idFluidServiceLocal::stains`
+- member `std::vector<fluidStain_t> idFluidServiceLocal::outStains`
+- member `std::vector<fluidSurface_t> idFluidServiceLocal::outSurfaces`
+- member `std::vector<idRenderModelFluid *> idFluidServiceLocal::models` owned by the model manager
+- member `std::vector<int> idFluidServiceLocal::gpuFreeSlots`
+- member `std::vector<std::shared_ptr<const fluid::gpuMesh_t>> idFluidServiceLocal::gpuNewMeshes`
+- member `std::vector<std::shared_ptr<const fluid::idTriMesh>> idFluidServiceLocal::meshList`
+- member `std::vector<std::vector<idDrawVert>> idFluidServiceLocal::drawVerts` of meshes
+- member `uint32_t idFluidServiceLocal::gpuCells`
+- member `uint32_t idFluidServiceLocal::gpuEpoch` the fluid thread's
+- member `uint32_t idFluidServiceLocal::gpuNumber` the fluid thread's
+- member `uint32_t idFluidServiceLocal::gpuRefs`
+- member `uint32_t idFluidServiceLocal::gpuTris`
+- member `uint64_t idFluidServiceLocal::gpuSet`
+- struct `struct idFluidServiceLocal::gpuChange_s`
+- member `fluid::vec3_t idFluidServiceLocal::gpuChange_s::maxs` game units
+- member `fluid::vec3_t idFluidServiceLocal::gpuChange_s::mins` game units
+- member `uint32_t idFluidServiceLocal::gpuChange_s::key` 0 = the piece is gone
+- struct `struct idFluidServiceLocal::gpuRegion_s` the same steps with the drops on the graphics card. The thread only prepares the input and sorts out the results, which come a few frames later (framework/fluid/FluidGpu.h).
+- member `float idFluidServiceLocal::gpuRegion_s::distance` not in the last result: &lt; 0
+- member `int idFluidServiceLocal::gpuRegion_s::slot`
+- member `uint32_t idFluidServiceLocal::gpuRegion_s::hash`
+- struct `struct idFluidServiceLocal::triangleInput_s`
+- member `std::vector<fluid::vec3_t> idFluidServiceLocal::triangleInput_s::points`
+- member `std::vector<int> idFluidServiceLocal::triangleInput_s::indexes`
+- member `std::vector<uint8_t> idFluidServiceLocal::triangleInput_s::flags`
+- class `class idRenderModelFluid : idRenderModelStatic` A piece of the surface. The mesh is swapped in by Collect; the renderer copies it when the entity was updated (DM_CACHED), so blood at rest costs nothing per frame. It is an ordinary lit opaque surface to the renderer: lights, shadows, reflections and path tracing work without anything made for blood.
+- method `idRenderModelFluid::idRenderModelFluid( void )`
+- method `virtual dynamicModel_t idRenderModelFluid::IsDynamicModel( void ) const`
+- method `virtual idBounds idRenderModelFluid::Bounds( const struct renderEntity_s *ent ) const`
+- method `virtual idRenderModel *idRenderModelFluid::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
+- member `const idMaterial *idRenderModelFluid::material`
+- member `idBounds idRenderModelFluid::meshBounds`
+- member `std::vector<idDrawVert> idRenderModelFluid::verts` complete, made by the fluid's thread
+- member `std::vector<int> idRenderModelFluid::indexes`
+- member `unsigned int idRenderModelFluid::gpuMesh` not 0 = the mesh is on the graphics card
+
+## neo/framework/FluidService.h (ours)
+
+- typedef `typedef struct fluidCollider_s fluidCollider_t` something that moves and that blood runs over
+- typedef `typedef struct fluidEmit_s fluidEmit_t` blood that leaves a wound
+- typedef `typedef struct fluidSettings_s fluidSettings_t`
+- typedef `typedef struct fluidStain_s fluidStain_t` a place that got bloody
+- typedef `typedef struct fluidStats_s fluidStats_t`
+- typedef `typedef struct fluidSurface_s fluidSurface_t` one piece of the fluid's surface. index stays the same while the piece exists, so it can be bound to one render entity; origin zero and no rotation, the vertices are in world space.
+- constant `const int FLUID_MAX_COLLIDERS`
+- constant `const int FLUID_SERVICE_VERSION`
+- struct `struct fluidCollider_s` something that moves and that blood runs over
+- member `float[3] fluidCollider_s::halfExtents`
+- member `float[3] fluidCollider_s::origin`
+- member `float[9] fluidCollider_s::axis`
+- member `int fluidCollider_s::id` >= 0, comes back with the stains it gets
+- member `int fluidCollider_s::mesh` from AddMesh, or 0 = a box of halfExtents
+- struct `struct fluidEmit_s` blood that leaves a wound
+- member `float fluidEmit_s::radius`
+- member `float fluidEmit_s::speed`
+- member `float fluidEmit_s::spread` 0 = a jet, 1 = a half sphere
+- member `float[3] fluidEmit_s::baseVelocity` of the body the wound is in
+- member `float[3] fluidEmit_s::dir`
+- member `float[3] fluidEmit_s::origin`
+- member `int fluidEmit_s::count` particles
+- struct `struct fluidSettings_s`
+- member `const idMaterial *fluidSettings_s::material`
+- member `float fluidSettings_s::cellSize` detail of the surface, about a unit
+- member `float fluidSettings_s::drySeconds` how long blood that came to rest stays 3D
+- member `float fluidSettings_s::maxMsec` a step that takes longer lowers the number of particles
+- member `float fluidSettings_s::viewDistance` blood further from the view has no surface
+- member `float[3] fluidSettings_s::gravity`
+- member `int fluidSettings_s::maxParticles`
+- member `int fluidSettings_s::maxSurfaces` limit of render models
+- struct `struct fluidStain_s` a place that got bloody
+- member `float fluidStain_s::size` suggested diameter of the decal
+- member `float[3] fluidStain_s::normal`
+- member `float[3] fluidStain_s::pos`
+- member `float[3] fluidStain_s::velocity` of the blood that hit it
+- member `int fluidStain_s::collider` id of the collider, -1 = the level
+- struct `struct fluidStats_s`
+- member `float fluidStats_s::msec` of a step, on its own threads
+- member `int fluidStats_s::awake`
+- member `int fluidStats_s::limit` what maxMsec currently allows
+- member `int fluidStats_s::particles`
+- member `int fluidStats_s::surfaces`
+- member `int fluidStats_s::verts`
+- struct `struct fluidSurface_s` one piece of the fluid's surface. index stays the same while the piece exists, so it can be bound to one render entity; origin zero and no rotation, the vertices are in world space.
+- member `float[3] fluidSurface_s::maxs`
+- member `float[3] fluidSurface_s::mins`
+- member `idRenderModel *fluidSurface_s::model` NULL = this piece is gone
+- member `int fluidSurface_s::generation` put it into a shader parm, so the renderer notices the new mesh
+- member `int fluidSurface_s::index`
+- class `class idFluidService` What a game library sees of the 3D blood. The implementation is in FluidService.cpp.
+- method `idFluidService::~idFluidService( void )`
+- method `virtual bool idFluidService::Collect( const fluidSurface_t **surfaces, int *numSurfaces, const fluidStain_t **stains, int *numStains )` true: no step is running, the arrays hold what the last one changed and stay valid until Step or Reset
+- method `virtual bool idFluidService::Step( float seconds, const fluidSettings_t &settings, const float[3] viewOrigin, const fluidEmit_t *emits, int numEmits, const fluidCollider_t *colliders, int numColliders )` only right after Collect returned true; false = nothing to do (no blood anywhere)
+- method `virtual int idFluidService::AddMesh( const float *points, int numPoints, const int *indexes, int numTriangles )` a door, lift or other solid model in its own space; valid until Reset. 0 = no triangles
+- method `virtual int idFluidService::Version( void ) const`
+- method `virtual void idFluidService::GetStats( fluidStats_t &stats ) const`
+- method `virtual void idFluidService::Reset( void )` drops the level, all meshes and all blood; the game must have freed its render entities before
+- method `virtual void idFluidService::SetWorld( const float *points, int numPoints, const int *indexes, const unsigned char *triangleFlags, int numTriangles )` the level's collision triangles. triangleFlags may be NULL; 1 = blood that hits it is gone (sky)
+
+## neo/framework/FrameTimes.cpp (ours)
+
+- typedef `typedef struct frameSums_t frameSums_t`
+- typedef `typedef struct levelTotals_t levelTotals_t` The blocks and stops only show the bad moments. This line says how much of the time in a level they were, and it comes every minute, so that a crash takes little of it away.
+- typedef `typedef struct sceneModel_t sceneModel_t`
+- typedef `typedef struct slowWindow_t slowWindow_t`
+- function `bool SlowLog_Measuring( void )` The same for the render thread's scene step: what a model took there, and how much of it was copied for this frame alone because its mesh isn't on the graphics card. Only counted while SlowLog_Measuring().
+- function `const char *RenderStep_Name( renderStep_t step )`
+- function `double FrameTimes_Ms( frameTime_t what )` since the program started: take the difference
+- function `double RenderStep_Ms( renderStep_t step )` since the program started
+- function `int FrameTimes_Tics( void )`
+- function `static const char *Slowest( const double *ms )` what the frame had to wait for most; the threads work side by side, so the longest one decides
+- function `static idStr StepLine( const double *before, int first, int end, double frames )`
+- function `static void CountLevelFrame( double ms )`
+- function `static void MeasureScene( bool on )`
+- function `static void StartWindow( slowWindow_t &w, double now )`
+- function `static void WriteLevel( void )`
+- function `static void WriteSceneModels( double frames )`
+- function `static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t &stats, const idList<renderPassTime_t> &passes )`
+- function `static void WriteStop( double frameMs, frameSums_t &before )` One long frame between fast ones hardly shows in the averages of a window, and often no window is open at all, so it gets its own line. The render thread is a frame behind: what it did can be in the line of the next frame.
+- function `void FrameTimes_Add( frameTime_t what, double ms )` from any thread; a few atomic additions per frame
+- function `void FrameTimes_AddTic( void )`
+- function `void RenderStep_Add( renderStep_t step, double ms )`
+- function `void SceneStep_Model( const char *name, double ms, size_t copiedBytes )`
+- function `void SlowLog_File( const char *name )` a file was opened; from any thread
+- function `void SlowLog_Frame( void )` The pass times need a few extra timers on the graphics card, so they are only taken for the frames that get logged.
+- function `void SlowLog_LevelStarts( void )` a level is loaded, its first frame comes next
+- function `void ViewStep_Model( const char *name, double ms )` A single model can cost more than all others together, so the slowest one is remembered by name. Main thread only.
+- variable `static bool slowLogFresh` what was measured so far doesn't count
+- variable `static double slowestModelMs`
+- variable `static idStr slowestModel` since the window started
+- variable `static levelTotals_t level`
+- variable `static std::atomic<bool> sceneMeasuring`
+- variable `static std::atomic<int> filesOpened` Files opened since the last frame. The first name is enough to see what was loaded: a monster's model comes before its textures and sounds.
+- variable `static std::atomic<int> ticSum`
+- variable `static std::atomic<long long>[18] stepSums` microseconds
+- variable `static std::atomic<long long>[7] timeSums` microseconds
+- variable `static std::mutex firstFileLock`
+- variable `static std::mutex sceneMutex` the render thread writes, the main thread reads
+- variable `static std::string firstFile`
+- variable `static std::unordered_map<std::string, sceneModel_t> sceneModels`
+- constant `static const double SLOWLOG_LEVEL_MS` the line about the whole level comes this often
+- constant `static const double SLOWLOG_LONGEST_MS` ... or this long
+- constant `static const double SLOWLOG_PAUSE_MS` a long fight must not fill the log
+- constant `static const double SLOWLOG_STOP_MS` a single frame this long gets a line of its own
+- constant `static const double SLOWLOG_WINDOW_MS` this long under the limit starts a measurement
+- constant `static const float SLOWLOG_PART_MS` parts of a pass that take less aren't worth a line
+- constant `static const int SLOWLOG_FRAMES` frames to measure
+- constant `static const int SLOWLOG_PASSES`
+- constant `static const int SLOWLOG_SCENE_MODELS`
+- constant `static const int SLOWLOG_STOPS` ... this often per run of the program
+- cvar `com_slowLog "1"` while the game is slower than com_slowLogFps, write to the log every few seconds where the time goes
+- cvar `com_slowLogFps "50"` com_slowLog: frames per second below which the game counts as slow
+- struct `struct frameSums_t`
+- member `double[18] frameSums_t::steps`
+- member `double[7] frameSums_t::sums`
+- member `int frameSums_t::tics`
+- method `idStepWatch::idStepWatch( void )`
+- method `void idStepWatch::Step( renderStep_t step )`
+- method `idViewStepWatch::idViewStepWatch( bool on )`
+- method `void idViewStepWatch::Restart( void )`
+- method `void idViewStepWatch::Step( renderStep_t step )`
+- struct `struct levelTotals_t` The blocks and stops only show the bad moments. This line says how much of the time in a level they were, and it comes every minute, so that a crash takes little of it away.
+- member `double levelTotals_t::longestStop`
+- member `double levelTotals_t::ms`
+- member `double levelTotals_t::second` the second that is being counted
+- member `double levelTotals_t::written` ms at the last line
+- member `idStr levelTotals_t::map` kept, because the line may be written when the next level is already named
+- member `int levelTotals_t::frames`
+- member `int levelTotals_t::secondFrames`
+- member `int levelTotals_t::seconds`
+- member `int levelTotals_t::stops`
+- member `int levelTotals_t::under30`
+- member `int levelTotals_t::under55` not 60: with vsync a perfect second can have 59
+- struct `struct sceneModel_t`
+- member `double sceneModel_t::bytes`
+- member `double sceneModel_t::ms`
+- member `int sceneModel_t::surfaces`
+- struct `struct slowWindow_t`
+- member `double slowWindow_t::last` the frame before
+- member `double slowWindow_t::memoryMs`
+- member `double slowWindow_t::start`
+- member `double slowWindow_t::worst`
+- member `double[18] slowWindow_t::steps`
+- member `double[7] slowWindow_t::sums`
+- member `int slowWindow_t::frames`
+- member `int slowWindow_t::memoryRequests`
+- member `int slowWindow_t::tics`
+
+## neo/framework/FrameTimes.h (ours)
+
+- enum `enum frameTime_t`
+- enum `enum renderStep_t` what FRAMETIME_BACKEND is made of. Its sum alone left open which part of the renderer was slow on a player's machine, where nobody can attach a profiler.
+- typedef `typedef enum frameTime_t frameTime_t`
+- typedef `typedef enum renderStep_t renderStep_t` what FRAMETIME_BACKEND is made of. Its sum alone left open which part of the renderer was slow on a player's machine, where nobody can attach a profiler.
+- constant `FRAMETIME_BACKEND = 2` recording and submitting them, waits not included; runs beside the game logic
+- constant `FRAMETIME_COUNT = 7`
+- constant `FRAMETIME_DISPLAY = 4` the back end waited for the display (vsync)
+- constant `FRAMETIME_FRONTEND = 1` building the views
+- constant `FRAMETIME_GAME = 0` game logic, all tics of the frame
+- constant `FRAMETIME_GPUWAIT = 3` the back end waited until the graphics card had finished an older frame
+- constant `FRAMETIME_LIMIT = 6` waited on purpose: frame limit, or no tic due
+- constant `FRAMETIME_SYNC = 5` the main thread waited for the render thread
+- constant `RENDERSTEP_COUNT = 18`
+- constant `RENDERSTEP_EFFECTS = 4` setting up smoke, blood, particles
+- constant `RENDERSTEP_FINISH = 9` end of the frame: last submit, cleaning up
+- constant `RENDERSTEP_FIRST_VIEW = 10`
+- constant `RENDERSTEP_LIGHTING = 3` setting up the lighting, reflection and bounce light passes
+- constant `RENDERSTEP_POST = 8` post processing
+- constant `RENDERSTEP_RAYTRACING = 2` choosing and making acceleration structures
+- constant `RENDERSTEP_RECORD = 5` recording the passes, on several threads
+- constant `RENDERSTEP_RELIEF = 0` 3D wall meshes: taking finished ones over, asking for new ones
+- constant `RENDERSTEP_SCENE = 1` the view's list of meshes, instances and materials, new meshes included
+- constant `RENDERSTEP_SUBMIT = 6` handing them to the driver
+- constant `RENDERSTEP_SURFACES = 7` what is drawn one by one: glass, particles, decals, HUD
+- constant `VIEWSTEP_BODIES = 13` posing monsters and other animated models, on several threads
+- constant `VIEWSTEP_DECALS = 15` blood stains and bullet holes
+- constant `VIEWSTEP_FIND = 10` what FRAMETIME_FRONTEND is made of, on the main thread, for the main view which rooms, lights and models are in sight
+- constant `VIEWSTEP_GLASS = 16` what windows mirror
+- constant `VIEWSTEP_LIGHTS = 11` the lights
+- constant `VIEWSTEP_MODELS = 14` all other models: particles, screens, liquids, and the list of surfaces
+- constant `VIEWSTEP_SMOKE = 12` what becomes volumetric smoke, and what it hits
+- constant `VIEWSTEP_SUBVIEWS = 17` mirrors and camera screens: whole views of their own
+- class `class idStepWatch` Adds the time since the last call (or since it was made) to a step
+- member `double idStepWatch::last`
+- class `class idViewStepWatch` The same for the steps of a view; does nothing when it is off
+- member `bool idViewStepWatch::on`
+- member `double idViewStepWatch::last`
+
+## neo/framework/Game.h
+
+- enum `enum allowReply_t`
+- enum `enum escReply_t`
+- typedef `typedef enum allowReply_t allowReply_t`
+- typedef `typedef enum escReply_t escReply_t`
+- typedef `typedef gameExport_t *(*)(gameImport_t *) GetGameAPI_t`
+- typedef `typedef int (*)() GetGameProfile_t`
+- typedef `typedef struct gameExport_t gameExport_t`
+- typedef `typedef struct gameImportEx_s gameImportEx_t`
+- typedef `typedef struct gameImport_t gameImport_t`
+- typedef `typedef struct gameReturn_t gameReturn_t` Public game interface with methods to run the game.
+- typedef `typedef struct prstack_s prstack_t`
+- typedef `typedef struct refSound_t refSound_t` Public game interface with methods for in-game editing.
+- variable `idGame *game` statically pointed at an idGameLocal
+- variable `idGameEdit *gameEdit`
+- constant `ALLOW_BADPASS = 1` core will prompt for password and connect again
+- constant `ALLOW_NO = 3` core will abort with transmitted message
+- constant `ALLOW_NOTYET = 2` core will wait with transmitted message
+- constant `ALLOW_YES = 0`
+- constant `ESC_GUI = 2` set an explicit GUI
+- constant `ESC_IGNORE = 0` do nothing
+- constant `ESC_MAIN = 1` start main menu GUI
+- constant `TEST_PARTICLE_FLIGHT = 3`
+- constant `TEST_PARTICLE_IMPACT = 1`
+- constant `TEST_PARTICLE_MODEL = 0`
+- constant `TEST_PARTICLE_MUZZLE = 2`
+- constant `TEST_PARTICLE_SELECTED = 4`
+- constant `const int GAME_API_VERSION` Game API.
+- constant `const int GAME_IMPORT_EX_VERSION` Game Profiles
+- struct `struct gameExport_t`
+- member `idGame *gameExport_t::game` interface to run the game
+- member `idGameEdit *gameExport_t::gameEdit` interface for in-game editing
+- member `int gameExport_t::version` API version
+- struct `struct gameImportEx_s`
+- member `int gameImportEx_s::gameProfile` gameProfile_t the engine runs, see framework/GameProfile.h
+- member `int gameImportEx_s::structSize` sizeof( gameImportEx_t ), fields are only ever appended
+- member `int gameImportEx_s::version` GAME_IMPORT_EX_VERSION
+- member `void *(*)(const char *, int) gameImportEx_s::GetEngineExtension` Looks up an engine service registered with Com_RegisterEngineExtension(), NULL if missing or if it has a different interface version.
+- struct `struct gameImport_t`
+- member `const struct gameImportEx_s *gameImport_t::importEx` Appended like jobSystem above, so Doom 3 game libraries keep loading. Quake 4 / Prey game libraries rebuilt for this engine read it to find their extra engine services. never NULL when set by this engine
+- member `idAASFileManager *gameImport_t::AASFileManager` AAS file manager
+- member `idCVarSystem *gameImport_t::cvarSystem` console variable system
+- member `idCmdSystem *gameImport_t::cmdSystem` console command system
+- member `idCollisionModelManager *gameImport_t::collisionModelManager` collision model manager
+- member `idCommon *gameImport_t::common` common
+- member `idDeclManager *gameImport_t::declManager` declaration manager
+- member `idFileSystem *gameImport_t::fileSystem` file system
+- member `idJobSystem *gameImport_t::jobSystem` Appended at the end and GAME_API_VERSION intentionally left unchanged, so existing mod DLLs built against the old struct keep loading (they simply never read this field). A game DLL that reads it must therefore be run with an engine that sets it (this engine or newer). shared worker thread pool, see framework/JobSystem.h
+- member `idNetworkSystem *gameImport_t::networkSystem` network system
+- member `idRenderModelManager *gameImport_t::renderModelManager` render model manager
+- member `idRenderSystem *gameImport_t::renderSystem` render system
+- member `idSoundSystem *gameImport_t::soundSystem` sound system
+- member `idSys *gameImport_t::sys` non-portable system services
+- member `idUserInterfaceManager *gameImport_t::uiManager` user interface manager
+- member `int gameImport_t::version` API version
+- struct `struct gameReturn_t` Public game interface with methods to run the game.
+- member `bool gameReturn_t::syncNextGameFrame` used when cinematics are skipped to prevent session from simulating several game frames to
+- member `char[1024] gameReturn_t::sessionCommand` "map", "disconnect", "victory", etc
+- member `int gameReturn_t::combat`
+- member `int gameReturn_t::consistencyHash` used to check for network game divergence
+- member `int gameReturn_t::health`
+- member `int gameReturn_t::heartRate`
+- member `int gameReturn_t::stamina`
+- class `class idGame`
+- method `idGame::~idGame( void )`
+- method `virtual allowReply_t idGame::ServerAllowClient( int numClients, const char *IP, const char *guid, const char *password, char[1024] reason )` Early check to deny connect.
+- method `virtual bool idGame::ClientApplySnapshot( int clientNum, int sequence )` Patches the network entity states at the client with a snapshot.
+- method `virtual bool idGame::DownloadRequest( const char *IP, const char *guid, const char *paks, char[1024] urls )`
+- method `virtual bool idGame::Draw( int clientNum )` Makes rendering and sound system calls to display for a given clientNum.
+- method `virtual bool idGame::InitFromSaveGame( const char *mapName, idRenderWorld *renderWorld, idSoundWorld *soundWorld, idFile *saveGameFile )` Loads a map from a savegame file.
+- method `virtual bool idGame::ServerApplySnapshot( int clientNum, int sequence )` Patches the network entity states at the server with a snapshot for the given client.
+- method `virtual const char *idGame::HandleGuiCommands( const char *menuCommand )` When the game is running it's own UI fullscreen, GUI commands are passed through here return NULL once the fullscreen UI mode should stop, or "main" to go to main menu
+- method `virtual const idDict &idGame::GetPersistentPlayerInfo( int clientNum )` The session calls this before moving the single player game to a new level.
+- method `virtual const idDict *idGame::GetUserInfo( int clientNum )` Retrieve the game's userInfo dict for a client.
+- method `virtual const idDict *idGame::SetUserInfo( int clientNum, const idDict &userInfo, bool isClient, bool canModify )` Sets the user info for a client. if canModify is true, the game can modify the user info in the returned dictionary pointer, server will forward the change back canModify is never true on network client
+- method `virtual escReply_t idGame::HandleESC( idUserInterface **gui )` Let the game do it's own UI when ESCAPE is used
+- method `virtual gameReturn_t idGame::ClientPrediction( int clientNum, const usercmd_t *clientCmds, bool lastPredictFrame )` Runs prediction on entities at the client.
+- method `virtual gameReturn_t idGame::RunFrame( const usercmd_t *clientCmds )` Runs a game frame, may return a session command for level changing, etc
+- method `virtual idUserInterface *idGame::StartMenu( void )` get the games menu if appropriate ( multiplayer )
+- method `virtual int idGame::GetTimeGroupTime( int timeGroup )`
+- method `virtual void idGame::CacheDictionaryMedia( const idDict *dict )` Caches media referenced from in key/value pairs in the given dictionary.
+- method `virtual void idGame::ClientProcessReliableMessage( int clientNum, const idBitMsg &msg )` Processes a reliable message from the server.
+- method `virtual void idGame::ClientReadSnapshot( int clientNum, int sequence, const int gameFrame, const int gameTime, const int dupeUsercmds, const int aheadOfServer, const idBitMsg &msg )` Reads a snapshot and updates the client game state.
+- method `virtual void idGame::GetBestGameType( const char *map, const char *gametype, char[1024] buf )`
+- method `virtual void idGame::GetClientStats( int clientNum, char *data, const int len )` Returns a summary of stats for a given client
+- method `virtual void idGame::GetMapLoadingGUI( char[1024] gui )`
+- method `virtual void idGame::HandleMainMenuCommands( const char *menuCommand, idUserInterface *gui )` main menu commands not caught in the engine are passed here
+- method `virtual void idGame::Init( void )` Initialize the game for the first time.
+- method `virtual void idGame::InitFromNewMap( const char *mapName, idRenderWorld *renderWorld, idSoundWorld *soundWorld, bool isServer, bool isClient, int randseed )` Loads a map and spawns all the entities.
+- method `virtual void idGame::MapShutdown( void )` Shut down the current map.
+- method `virtual void idGame::SaveGame( idFile *saveGameFile )` Saves the current game state, the session may have written some data to the file already.
+- method `virtual void idGame::SelectTimeGroup( int timeGroup )` Used to manage divergent time-lines
+- method `virtual void idGame::ServerClientBegin( int clientNum )` Spawns the player entity to be used by the client.
+- method `virtual void idGame::ServerClientConnect( int clientNum, const char *guid )` Connects a client.
+- method `virtual void idGame::ServerClientDisconnect( int clientNum )` Disconnects a client and removes the player entity from the game.
+- method `virtual void idGame::ServerProcessReliableMessage( int clientNum, const idBitMsg &msg )` Processes a reliable message from a client.
+- method `virtual void idGame::ServerWriteInitialReliableMessages( int clientNum )` Writes initial reliable messages a client needs to recieve when first joining the game.
+- method `virtual void idGame::ServerWriteSnapshot( int clientNum, int sequence, idBitMsg &msg, byte *clientInPVS, int numPVSClients )` Writes a snapshot of the server game state for the given client.
+- method `virtual void idGame::SetLocalClient( int clientNum )` Set the local client number. Distinguishes listen ( == 0 ) / dedicated ( == -1 )
+- method `virtual void idGame::SetPersistentPlayerInfo( int clientNum, const idDict &playerInfo )` The session calls this right before a new level is loaded.
+- method `virtual void idGame::SetServerInfo( const idDict &serverInfo )` Sets the serverinfo at map loads and when it changes.
+- method `virtual void idGame::Shutdown( void )` Shut down the entire game.
+- method `virtual void idGame::SpawnPlayer( int clientNum )` Spawns the player entity to be used by the client.
+- method `virtual void idGame::SwitchTeam( int clientNum, int team )` Switch a player to a particular team
+- method `virtual void idGame::ThrottleUserInfo( void )` The game gets a chance to alter userinfo before they are emitted to server.
+- class `class idGameEdit` FIXME: this interface needs to be reworked but it properly separates code for the time being
+- method `idGameEdit::~idGameEdit( void )`
+- method `virtual int idGameEdit::MapGetUniqueMatchingKeyVals( const char *key, const char *[] list, const int max ) const`
+- class `class idGameEditExt : idGameEdit` In game script Debugging Support
+- method `idGameEditExt::~idGameEditExt( void )`
+- struct `struct refSound_t` Public game interface with methods for in-game editing.
+- member `bool refSound_t::waitfortrigger` samples in a multi-sample list from the shader are used don't start it at spawn time
+- member `const idSoundShader *refSound_t::shader` no spatialization will be performed if == listenerID this really shouldn't be here, it is a holdover from single channel behavior
+- member `float refSound_t::diversity` 0.0 to 1.0 value used to select which
+- member `idSoundEmitter *refSound_t::referenceSound` this is the interface to the sound system, created
+- member `idVec3 refSound_t::origin` with idSoundWorld::AllocSoundEmitter() when needed
+- member `int refSound_t::listenerId` SSF_PRIVATE_SOUND only plays if == listenerId from PlaceListener
+- member `soundShaderParms_t refSound_t::parms` override volume, flags, etc
+
+## neo/framework/GameCallbacks_local.h
+
+- variable `idGameCallbacks gameCallbacks`
+- struct `struct idGameCallbacks`
+- typedef `typedef void (*)(void *, const idCmdArgs &) idGameCallbacks::ReloadImagesCallback`
+- member `ReloadImagesCallback idGameCallbacks::reloadImagesCB`
+- member `void *idGameCallbacks::reloadImagesUserArg`
+
+## neo/framework/GameProfile.cpp (ours)
+
+- typedef `typedef struct engineExtension_t engineExtension_t` Engine extensions
+- function `bool Com_IsGameInstalledAt( const char *installRoot, gameProfile_t profile )` Whether installRoot (the folder that holds the base folder) contains that game, judged by files only that game ships. Prey also uses "base/pak000.pk4", so a Doom 3 match requires that the folder is not a Prey installation.
+- function `const char *Com_GameBaseDir( void )` Base game folder of the active profile ("base" for Doom 3 and Prey, "q4base" for Quake 4).
+- function `const gameProfileInfo_t &Com_GameProfileInfo( void )`
+- function `const gameProfileInfo_t &Com_GameProfileInfoFor( gameProfile_t profile )`
+- function `gameProfile_t Com_DetectGameProfile( const char *installRoot )` First game found in installRoot (Quake 4, Prey, Doom 3 in that order), GAMEPROFILE_NONE if none.
+- function `gameProfile_t Com_GameProfile( void )` The active profile. Before Com_LatchGameProfile() this follows com_gameProfile, afterwards it is fixed.
+- function `gameProfile_t Com_GameProfileFromName( const char *name )` Name -> profile, GAMEPROFILE_NONE if unknown.
+- function `static bool HasAnyPk4( const idStr &dir )`
+- function `static bool HasEntry( const idStr &dir, const char *name, bool wantDir )` Case-insensitive lookup of one entry in a folder, so it works the same on case sensitive systems.
+- function `static bool IsPreyInstall( const idStr &root )`
+- function `static idStr Join( const char *a, const char *b )`
+- function `void *Com_GetEngineExtension( const char *name, int version )`
+- function `void Com_LatchGameProfile( void )` Fixes the profile for the rest of the run. Called right before the file system starts.
+- function `void Com_RegisterEngineExtension( const char *name, int version, void *service )` Engine extensions Services a non-Doom 3 game library needs from the engine (Quake 4's effect system, Prey's extra sound/render calls, ...) are looked up by name through gameImportEx_t::GetEngineExtension() instead of growing gameImport_t for every game. Engine code registers a service once at startup; the game library asks for it by name and interface version and gets NULL if this engine lacks ...
+- variable `static const gameProfileInfo_t[3] gameProfiles`
+- variable `static idList<engineExtension_t> engineExtensions` Filled during engine startup from the main thread only, read by the game library afterwards.
+- variable `static int latchedProfile`
+- cvar `com_gameProfile "doom3"` game the engine runs: doom3 (original path), quake4 or prey. Command line or launcher only.
+- struct `struct engineExtension_t` Engine extensions
+- member `idStr engineExtension_t::name`
+- member `int engineExtension_t::version`
+- member `void *engineExtension_t::service`
+
+## neo/framework/GameProfile.h (ours)
+
+- enum `enum gameProfile_t` Game profiles The engine can run other idTech 4 games (Quake 4, Prey) from the player's own retail data, with a game library the player rebuilds locally. A game profile says which of those games is running, so engine code that only exists for one game can be switched on for it alone. Selected with com_gameProfile (command line or launcher, before the file system starts; it can't change ...
+- typedef `typedef enum gameProfile_t gameProfile_t` Game profiles The engine can run other idTech 4 games (Quake 4, Prey) from the player's own retail data, with a game library the player rebuilds locally. A game profile says which of those games is running, so engine code that only exists for one game can be switched on for it alone. Selected with com_gameProfile (command line or launcher, before the file system starts; it can't change ...
+- typedef `typedef struct gameProfileInfo_t gameProfileInfo_t`
+- function `bool Com_IsDoom3Profile( void )`
+- function `bool Com_IsPrey( void )`
+- function `bool Com_IsQuake4( void )`
+- function `const type *Com_StructFromGame( const type *fromGame, type &copy )` renderEntity_t, renderLight_t, renderView_t and soundShaderParms_t end with a "q4" block that a library built for plain dhewm3 doesn't know: its structs stop before it, so reading the whole struct through the game's pointer runs past the end. The engine takes such a struct through this: the same pointer for Quake 4, otherwise a copy with an empty q4 block.
+- constant `GAMEPROFILE_COUNT = 3`
+- constant `GAMEPROFILE_DOOM3 = 0`
+- constant `GAMEPROFILE_NONE = 3` returned by detection when nothing was found
+- constant `GAMEPROFILE_PREY = 2`
+- constant `GAMEPROFILE_QUAKE4 = 1`
+- struct `struct gameProfileInfo_t`
+- member `const char *gameProfileInfo_t::baseGameDir` replaces BASE_GAMEDIR for this game
+- member `const char *gameProfileInfo_t::gameLibName` game library name without platform suffix, see idSys::DLL_GetFileName()
+- member `const char *gameProfileInfo_t::mpGameLibName` separate multiplayer library (Quake 4), or NULL when gameLibName does both
+- member `const char *gameProfileInfo_t::name` value of com_gameProfile
+- member `const char *gameProfileInfo_t::title` shown to the player
+
+## neo/framework/JobSystem.cpp (ours)
+
+- enum `enum jobListState_t`
+- typedef `typedef idAtomicInt_t jobAtomic_t` atomics for the lock-free job taking (framework/Atomics.h)
+- typedef `typedef idAtomicPtr_t jobAtomicPtr_t`
+- typedef `typedef struct jobEntry_t jobEntry_t`
+- typedef `typedef struct jobGraphTestData_t jobGraphTestData_t`
+- typedef `typedef struct jobTestData_t jobTestData_t` Jobs_Test_f Self test and rough benchmark: runs the same math once serially and once through ParallelFor and checks that both produce bit identical results. Then runs a small job graph (A -> B, A -> C, B + C -> D) and checks that the order was kept.
+- function `static void JobGraphTestKernel( void *data, int begin, int end )`
+- function `static void JobTestKernel( void *data, int begin, int end )`
+- function `static void Jobs_Info_f( const idCmdArgs &args )`
+- function `static void Jobs_Test_f( const idCmdArgs &args )`
+- variable `static idJobSystemLocal jobSystemLocal`
+- variable `static int jobDomain`
+- variable `static int jobThreadIndex`
+- constant `JOBLIST_FINISHED = 3` every job of the last submission finished
+- constant `JOBLIST_HELD = 1` submitted, waiting for dependencies
+- constant `JOBLIST_IDLE = 0` never submitted since construction / Clear()
+- constant `JOBLIST_PUBLISHED = 2` in a slot (or the overflow queue), jobs may be taken
+- constant `static const int MAX_ACTIVE_JOB_LISTS` How the work is shared Submitted job lists are published in a fixed table of slots. A thread looking for work scans the table and reserves the next job of a list with one atomic increment of that list's nextJob counter; finished jobs increment numDone. No lock is taken per job, so many tiny jobs no longer serialize on a mutex and every core stays busy. A list can only be freed after Wait() ...
+- constant `static const size_t JOB_WORKER_STACK_SIZE`
+- macro `#define JOB_ATOMIC_ADD( a, v )`
+- macro `#define JOB_ATOMIC_GET( a )`
+- macro `#define JOB_ATOMIC_GET_PTR( p )`
+- macro `#define JOB_ATOMIC_SET( a, v )`
+- macro `#define JOB_ATOMIC_SET_PTR( p, v )`
+- macro `#define JOB_GET_CPU_COUNT`
+- macro `#define JOB_PAUSE()` spin hint while a worker briefly polls for new work before it sleeps
+- macro `#define LIST_ADD( a, v )`
+- macro `#define LIST_GET( a )`
+- macro `#define LIST_SET( a, v )`
+- cvar `com_coresVersion "0"` internal: version of the multi-core defaults this config was moved to
+- cvar `com_jobSpin "2000"` with com_jobs 1: pause loops an idle job worker polls for new work before it sleeps. 0 = sleep at once (saves power, adds wake-up latency)
+- cvar `com_jobThreads "0"` number of job worker threads when com_jobs is 1. 0 = automatic (logical CPU cores - 1)
+- cvar `com_jobs "1"` use the multithreaded job system. 0 = original single-threaded path (jobs run inline on the calling thread), 1 = run jobs on worker threads
+- command `jobs_info = Jobs_Info_f` prints job system state and statistics of the last frame
+- command `jobs_test = Jobs_Test_f` runs a job system self test / benchmark
+- class `class idJobListLocal : idJobList`
+- method `idJobListLocal::idJobListLocal( idJobSystemLocal *owner, const char *name )`
+- method `idJobListLocal::~idJobListLocal( void )`
+- method `virtual bool idJobListLocal::IsDone( void ) const`
+- method `virtual const char *idJobListLocal::GetName( void ) const`
+- method `virtual int idJobListLocal::NumJobs( void ) const`
+- method `virtual void idJobListLocal::AddJob( jobFunc_t func, void *data )`
+- method `virtual void idJobListLocal::AddParallelFor( jobFunc_t func, void *data, int count, int minBatchSize )`
+- method `virtual void idJobListLocal::Clear( void )`
+- method `virtual void idJobListLocal::DependsOn( idJobList *other )`
+- method `virtual void idJobListLocal::Submit( void )`
+- method `virtual void idJobListLocal::Wait( void )`
+- member `bool idJobListLocal::running` submitted and not waited for yet (owning thread only)
+- member `idJobSystemLocal *idJobListLocal::owner`
+- member `idList<idJobListLocal *> idJobListLocal::dependencies` protected by idJobSystemLocal::mutex set by DependsOn(), kept until Clear()
+- member `idList<idJobListLocal *> idJobListLocal::dependents` held lists to release when this one finishes
+- member `idList<jobEntry_t> idJobListLocal::jobs` written by the owning thread before Submit(), read-only while running
+- member `idStr idJobListLocal::name`
+- member `int idJobListLocal::domain` see jobDomain, set by SubmitList()
+- member `int idJobListLocal::numJobs` jobs.Num() at Submit()
+- member `int idJobListLocal::pendingDeps`
+- member `int idJobListLocal::slot` index in the slot table while published, else -1
+- member `jobAtomic_t idJobListLocal::busyMicroSec` CPU time spent in this list's jobs, for jobs_info
+- member `jobAtomic_t idJobListLocal::nextJob` next job index a thread may reserve
+- member `jobAtomic_t idJobListLocal::numDone` finished jobs
+- member `jobAtomic_t idJobListLocal::state` jobListState_t; written under the mutex, read without it by the owner
+- class `class idJobSystemLocal : idJobSystem`
+- typedef `typedef struct listSlot_t idJobSystemLocal::listSlot_t`
+- typedef `typedef struct listStats_t idJobSystemLocal::listStats_t` statistics, protected by mutex
+- typedef `typedef struct worker_t idJobSystemLocal::worker_t`
+- method `bool idJobSystemLocal::IsListDone( const idJobListLocal *list )`
+- method `bool idJobSystemLocal::RunAnyJob( int scanStart, int domain )` Scans the slot table for any published list with a job left and runs one job. Returns false when no work was found.
+- method `bool idJobSystemLocal::TakeFromList( idJobListLocal *list, int &index )` Reserves the next job of a list the caller knows to be alive (its own list).
+- method `idJobSystemLocal::idJobSystemLocal( void )`
+- method `int idJobSystemLocal::WantedWorkers( void ) const`
+- method `static int idJobSystemLocal::WorkerThread( void *parm )`
+- method `virtual bool idJobSystemLocal::IsMultithreaded( void ) const`
+- method `virtual idJobList *idJobSystemLocal::AllocJobList( const char *name )`
+- method `virtual int idJobSystemLocal::GetNumParallelSlots( void ) const`
+- method `virtual int idJobSystemLocal::GetNumWorkers( void ) const`
+- method `virtual int idJobSystemLocal::GetThreadIndex( void ) const`
+- method `virtual int idJobSystemLocal::RegisterThread( const char *name )`
+- method `virtual void idJobSystemLocal::BeginFrame( void )`
+- method `virtual void idJobSystemLocal::FreeJobList( idJobList *jobList )`
+- method `virtual void idJobSystemLocal::Init( void )`
+- method `virtual void idJobSystemLocal::ParallelFor( const char *name, jobFunc_t func, void *data, int count, int minBatchSize )`
+- method `virtual void idJobSystemLocal::Shutdown( void )`
+- method `void idJobSystemLocal::AddDependency( idJobListLocal *list, idJobListLocal *other )`
+- method `void idJobSystemLocal::AddListStatsLocked( const idJobListLocal *list )`
+- method `void idJobSystemLocal::ClearList( idJobListLocal *list )`
+- method `void idJobSystemLocal::FinishList( idJobListLocal *list )` Called by the thread that finished a list's last job.
+- method `void idJobSystemLocal::Lock( void )` internal, used by idJobListLocal and the worker threads
+- method `void idJobSystemLocal::PrintInfo( void )`
+- method `void idJobSystemLocal::PublishLocked( idJobListLocal *list, idList<idJobListLocal *> &runInline )` Makes a list's jobs available. Called with the mutex held. In single-threaded mode the list is queued to run on the calling thread after the mutex is released.
+- method `void idJobSystemLocal::RetireList( idJobListLocal *list )` Takes a list out of its slot and waits until no thread can still read it there.
+- method `void idJobSystemLocal::RunJob( idJobListLocal *list, int index )` Runs one reserved job and counts it. The thread that finishes the last job of the list publishes its dependents and wakes the threads waiting for it.
+- method `void idJobSystemLocal::RunListInline( idJobListLocal *list )`
+- method `void idJobSystemLocal::StartWorkers( int count )`
+- method `void idJobSystemLocal::StopWorkers( void )`
+- method `void idJobSystemLocal::SubmitList( idJobListLocal *list )`
+- method `void idJobSystemLocal::Unlock( void )`
+- method `void idJobSystemLocal::WaitList( idJobListLocal *list )`
+- member `bool idJobSystemLocal::initialized`
+- member `idList<idJobListLocal *> idJobSystemLocal::overflow` published lists that found no free slot (protected by mutex)
+- member `idList<listStats_t> idJobSystemLocal::frameStats`
+- member `idList<listStats_t> idJobSystemLocal::lastFrameStats`
+- member `int idJobSystemLocal::lastFrameJobs`
+- member `int idJobSystemLocal::lastFrameJobsOnWorkers`
+- member `int idJobSystemLocal::lastFrameLists`
+- member `int idJobSystemLocal::numWorkers`
+- member `int idJobSystemLocal::statJobs`
+- member `int idJobSystemLocal::statJobsOnWorkers`
+- member `int idJobSystemLocal::statLists`
+- member `jobAtomic_t idJobSystemLocal::nextThreadSlot` RegisterThread() hands out MAX_JOB_THREADS + 1 ...
+- member `jobAtomic_t idJobSystemLocal::slotHighWater` slots [0, slotHighWater) may be in use
+- member `jobAtomic_t idJobSystemLocal::workEpoch` incremented on every publish, lets sleeping threads detect new work
+- member `listSlot_t[256] idJobSystemLocal::slots`
+- member `sdlCond_t *idJobSystemLocal::doneCond` broadcast when a job list finished
+- member `sdlCond_t *idJobSystemLocal::workCond` broadcast when lists were published or the workers must quit
+- member `sdlMutex_t *idJobSystemLocal::mutex`
+- member `volatile bool idJobSystemLocal::quit`
+- member `worker_t[32] idJobSystemLocal::workers`
+- struct `struct idJobSystemLocal::listSlot_t`
+- member `jobAtomicPtr_t idJobSystemLocal::listSlot_t::list` idJobListLocal *, NULL when free
+- member `jobAtomic_t idJobSystemLocal::listSlot_t::users` threads between reading 'list' and reserving a job
+- struct `struct idJobSystemLocal::listStats_t` statistics, protected by mutex
+- member `double idJobSystemLocal::listStats_t::ms`
+- member `idStr idJobSystemLocal::listStats_t::name`
+- member `int idJobSystemLocal::listStats_t::jobs`
+- member `int idJobSystemLocal::listStats_t::lists`
+- struct `struct idJobSystemLocal::worker_t`
+- member `SDL_Thread *idJobSystemLocal::worker_t::thread`
+- member `idJobSystemLocal *idJobSystemLocal::worker_t::system`
+- member `int idJobSystemLocal::worker_t::index`
+- struct `struct jobEntry_t`
+- member `int jobEntry_t::begin`
+- member `int jobEntry_t::end`
+- member `jobFunc_t jobEntry_t::func`
+- member `void *jobEntry_t::data`
+- struct `struct jobGraphTestData_t`
+- member `const int *jobGraphTestData_t::inputA`
+- member `const int *jobGraphTestData_t::inputB`
+- member `int *jobGraphTestData_t::values` stage writes values[i] = f( input values )
+- member `int jobGraphTestData_t::add`
+- struct `struct jobTestData_t` Jobs_Test_f Self test and rough benchmark: runs the same math once serially and once through ParallelFor and checks that both produce bit identical results. Then runs a small job graph (A -> B, A -> C, B + C -> D) and checks that the order was kept.
+- member `const float *jobTestData_t::input`
+- member `float *jobTestData_t::output`
+
+## neo/framework/JobSystem.h (ours)
+
+- typedef `typedef void (*)(void *, int, int) jobFunc_t` signature of every job: process items [begin, end) of whatever data points to
+- variable `idJobSystem *jobSystem` Job System
+- constant `const int MAX_JOB_THREADS`
+- constant `const int MAX_JOB_THREAD_SLOTS` every thread that runs jobs or uses per-thread memory (frame allocators, small object pools) gets a small index. 0 is the main thread, workers are 1..MAX_JOB_THREADS, and a few slots are left for long lived engine threads (render thread, streaming thread) that call RegisterThread().
+- class `class idJobList` Jobs that are submitted and waited for together. Get one from idJobSystem::AllocJobList.
+- method `idJobList::~idJobList( void )`
+- method `virtual bool idJobList::IsDone( void ) const` true if all submitted jobs are finished (or nothing was submitted)
+- method `virtual const char *idJobList::GetName( void ) const`
+- method `virtual int idJobList::NumJobs( void ) const`
+- method `virtual void idJobList::AddJob( jobFunc_t func, void *data )` add a single job, executed as func( data, 0, 1 )
+- method `virtual void idJobList::AddParallelFor( jobFunc_t func, void *data, int count, int minBatchSize )` split [0, count) into batches of at least minBatchSize items; func is called once per batch
+- method `virtual void idJobList::Clear( void )` remove all jobs so the list can be reused; must not be called while it is running
+- method `virtual void idJobList::DependsOn( idJobList *other )` appended so older game DLLs that only use the slots above keep working. Do not start this list before 'other' has finished. Call before Submit(), on either list order: if 'other' is submitted later, this list simply waits until it finished. This turns job lists into a graph (for example animation -> skinning -> culling) that the workers drain without the submitting thread waiting between the ...
+- method `virtual void idJobList::Submit( void )` start executing the added jobs. In single-threaded mode this runs all of them right away.
+- method `virtual void idJobList::Wait( void )` block until all jobs finished; the calling thread executes pending jobs of this list meanwhile
+- class `class idJobSystem` The worker threads. Use the global jobSystem.
+- method `idJobSystem::~idJobSystem( void )`
+- method `virtual bool idJobSystem::IsMultithreaded( void ) const` true when worker threads are running and jobs are executed in parallel
+- method `virtual idJobList *idJobSystem::AllocJobList( const char *name )`
+- method `virtual int idJobSystem::GetNumParallelSlots( void ) const` suggested number of batches for a ParallelFor so every worker and the caller get work
+- method `virtual int idJobSystem::GetNumWorkers( void ) const` number of running worker threads (0 in single-threaded mode)
+- method `virtual int idJobSystem::GetThreadIndex( void ) const` appended, see MAX_JOB_THREAD_SLOTS. index of the calling thread in [0, MAX_JOB_THREAD_SLOTS): 0 = main thread, 1..MAX_JOB_THREADS = job workers, above = threads that called RegisterThread(). -1 for any other thread (for example the async sound / network thread): such threads must not assume a slot of their own.
+- method `virtual int idJobSystem::RegisterThread( const char *name )` engine only: gives a long lived engine thread its own slot for per-thread memory; call on that thread. Returns the index, or -1 when every slot is taken (the thread then counts as unregistered).
+- method `virtual void idJobSystem::BeginFrame( void )` engine only, main thread: applies com_jobs / com_jobThreads changes, resets the per-frame stats
+- method `virtual void idJobSystem::FreeJobList( idJobList *jobList )`
+- method `virtual void idJobSystem::Init( void )` engine only
+- method `virtual void idJobSystem::ParallelFor( const char *name, jobFunc_t func, void *data, int count, int minBatchSize )` convenience: blocking parallel for loop over [0, count); runs serially when jobs are disabled
+- method `virtual void idJobSystem::Shutdown( void )`
+
+## neo/framework/JoltPhysics.cpp (ours)
+
+- typedef `typedef std::unordered_map<const JPH::PhysicsMaterial *, const idMaterial *> materialBackMap_t` one plain Jolt material per game material; the service maps it back. Not a subclass: Jolt is built without RTTI (its default), and a subclass compiled with RTTI in the engine would need Jolt's type info.
+- function `idPhysicsService *Physics_GetService( void )` Created on first use, so engines that never load a map with physics pay nothing
+- function `static JPH::Quat ToJoltRot( const float[9] a )` Doom's axis rows are the body's local axes in world space: the columns of the rotation matrix
+- function `static JPH::RVec3 ToJoltPos( const float[3] v )`
+- function `static JPH::Vec3 ToJoltVec( const float[3] v )` ---- conversions ----
+- function `static bool Finite3( const float[3] v )`
+- function `static bool LayersCollide( int a, int b )` Which object layers touch: static world vs everything that moves except proxies (they are moved by the game, which already keeps them out of the world); debris doesn't hit debris (cheap gibs and shells)
+- function `static int Phys_NumThreads( void )` Jolt runs its own worker pool: its jobs form a graph that spawns jobs and waits on barriers, which the engine's job lists (fixed batches, submit then wait) can't express. It uses as many threads as the engine's pool; the step runs while the game thread waits on it, so the two pools are rarely busy at once.
+- function `static void FromJolt( JPH::Vec3Arg v, float[3] out )`
+- function `static void FromJoltPos( JPH::RVec3Arg v, float[3] out )`
+- function `static void FromJoltRot( JPH::QuatArg q, float[9] a )`
+- function `static void JoltTrace( const char *fmt )`
+- function `static void Phys_Printf( const char *fmt )`
+- function `static void Phys_VFormat( char *buf, size_t size, const char *fmt, va_list ap )` before idlib's headers, which #define vsnprintf away in favor of idStr::vsnPrintf
+- function `void Physics_ShutdownService( void )`
+- variable `idPhysicsServiceJolt *physicsServiceJolt`
+- constant `const float METERS_TO_UNITS`
+- constant `const float UNITS_TO_METERS`
+- constant `const int HANDLE_INDEX_BITS`
+- constant `const int HANDLE_INDEX_MASK`
+- constant `const int MAX_BODIES`
+- constant `const int MAX_BODY_PAIRS`
+- constant `const int MAX_CONTACT_CONSTRAINTS`
+- constant `const int MAX_QUEUED_CONTACTS`
+- constant `const JPH::BroadPhaseLayer BroadPhase::MOVING`
+- constant `const JPH::BroadPhaseLayer BroadPhase::NON_MOVING`
+- constant `const unsigned int BroadPhase::NUM`
+- class `class idJoltBroadPhaseLayers : JPH::BroadPhaseLayerInterface` Sorts the layers of the game into the two trees Jolt searches: what never moves and what does.
+- method `virtual JPH::BroadPhaseLayer idJoltBroadPhaseLayers::GetBroadPhaseLayer( JPH::ObjectLayer layer ) const`
+- method `virtual unsigned int idJoltBroadPhaseLayers::GetNumBroadPhaseLayers( void ) const`
+- class `class idJoltLayerMaskFilter : JPH::ObjectLayerFilter` Limits a query to the layers whose bits are set in the mask.
+- method `idJoltLayerMaskFilter::idJoltLayerMaskFilter( int mask )`
+- method `virtual bool idJoltLayerMaskFilter::ShouldCollide( JPH::ObjectLayer layer ) const`
+- member `int idJoltLayerMaskFilter::mask`
+- class `class idJoltObjectPairFilter : JPH::ObjectLayerPairFilter` Which two bodies can hit each other, see LayersCollide.
+- method `virtual bool idJoltObjectPairFilter::ShouldCollide( JPH::ObjectLayer a, JPH::ObjectLayer b ) const`
+- class `class idJoltObjectVsBroadPhase : JPH::ObjectVsBroadPhaseLayerFilter` Whether a body has to look through one of those trees at all.
+- method `virtual bool idJoltObjectVsBroadPhase::ShouldCollide( JPH::ObjectLayer layer, JPH::BroadPhaseLayer bp ) const`
+- class `class idPhysicsServiceJolt : idPhysicsService, JPH::ContactListener, JPH::SimShapeFilter` SimShapeFilter rather than Jolt's GroupFilter: that one has its code in the library, which is built without RTTI, so a class derived from it here would not link.
+- method `JPH::RefConst<JPH::Shape> idPhysicsServiceJolt::BuildShape( const physBodyDesc_t &desc )`
+- method `bodySlot_t *idPhysicsServiceJolt::Slot( int handle )`
+- method `const JPH::PhysicsMaterial *idPhysicsServiceJolt::Material( const idMaterial *m )`
+- method `const bodySlot_t *idPhysicsServiceJolt::Slot( int handle ) const`
+- method `const constraintSlot_t *idPhysicsServiceJolt::FindConstraint( int handle ) const`
+- method `const idMaterial *idPhysicsServiceJolt::MaterialAt( const JPH::Shape *shape, const JPH::SubShapeID &id ) const` of the surface that was touched
+- method `const idMaterial *idPhysicsServiceJolt::MaterialOf( const JPH::PhysicsMaterial *m ) const` only read during Step (contact callbacks) and between steps, only written between steps
+- method `const vehicleSlot_t *idPhysicsServiceJolt::FindVehicle( int handle ) const`
+- method `idPhysicsServiceJolt::idPhysicsServiceJolt( void )`
+- method `idPhysicsServiceJolt::~idPhysicsServiceJolt( void )`
+- method `int idPhysicsServiceJolt::HandleOfBody( const JPH::Body &b ) const`
+- method `int idPhysicsServiceJolt::SlotIndex( int handle ) const` -1 = the handle is not, or no longer, that of a body
+- method `int idPhysicsServiceJolt::StoreConstraint( JPH::Constraint *c, int bodyA, int bodyB )`
+- method `static JPH::uint64 idPhysicsServiceJolt::PairKey( int bodyA, int bodyB )` bodies that are joined and don't collide, by their two slot indexes
+- method `virtual bool idPhysicsServiceJolt::CastRay( const float[3] start, const float[3] end, int layerMask, int ignoreBody, physRayResult_t &result ) const`
+- method `virtual bool idPhysicsServiceJolt::GetBodyState( int body, physBodyState_t &state ) const`
+- method `virtual bool idPhysicsServiceJolt::GetWheelState( int vehicle, int wheel, physWheelState_t &state ) const`
+- method `virtual bool idPhysicsServiceJolt::IsJointBroken( int joint ) const`
+- method `virtual bool idPhysicsServiceJolt::ShouldCollide( const JPH::Body &b1, const JPH::Shape *, const JPH::SubShapeID &, const JPH::Body &b2, const JPH::Shape *, const JPH::SubShapeID & ) const` JPH::SimShapeFilter, called from the worker threads during Step
+- method `virtual int idPhysicsServiceJolt::CreateBody( const physBodyDesc_t &desc )`
+- method `virtual int idPhysicsServiceJolt::CreateConstraint( const physConstraintDesc_t &desc )`
+- method `virtual int idPhysicsServiceJolt::CreateJoint( const physJointDesc_t &desc )`
+- method `virtual int idPhysicsServiceJolt::CreateVehicle( const physVehicleDesc_t &desc )`
+- method `virtual int idPhysicsServiceJolt::GetContacts( physContact_t *contacts, int maxContacts )`
+- method `virtual int idPhysicsServiceJolt::GetNumActiveBodies( void ) const`
+- method `virtual int idPhysicsServiceJolt::GetNumBodies( void ) const`
+- method `virtual int idPhysicsServiceJolt::GetVersion( void ) const`
+- method `virtual void idPhysicsServiceJolt::AddAngularImpulse( int body, const float[3] impulse )`
+- method `virtual void idPhysicsServiceJolt::AddImpulse( int body, const float[3] point, const float[3] impulse )`
+- method `virtual void idPhysicsServiceJolt::DestroyBody( int body )`
+- method `virtual void idPhysicsServiceJolt::DestroyConstraint( int constraint )`
+- method `virtual void idPhysicsServiceJolt::DestroyVehicle( int vehicle )`
+- method `virtual void idPhysicsServiceJolt::MoveKinematic( int body, const float[3] origin, const float[9] axis, float seconds )`
+- method `virtual void idPhysicsServiceJolt::OnContactAdded( const JPH::Body &b1, const JPH::Body &b2, const JPH::ContactManifold &manifold, JPH::ContactSettings &settings )` JPH::ContactListener, called from the worker threads during Step
+- method `virtual void idPhysicsServiceJolt::ResetWorld( const float[3] gravity )`
+- method `virtual void idPhysicsServiceJolt::SetBodyEnabled( int body, bool enabled )`
+- method `virtual void idPhysicsServiceJolt::SetBodyFilter( int body, int group, int contents, int clipMask, bool selfCollision )`
+- method `virtual void idPhysicsServiceJolt::SetBodyFriction( int body, float friction )`
+- method `virtual void idPhysicsServiceJolt::SetBodyGravity( int body, const float *gravity )`
+- method `virtual void idPhysicsServiceJolt::SetBodyGravityFactor( int body, float factor )`
+- method `virtual void idPhysicsServiceJolt::SetBodyMass( int body, float mass, const float[9] inertia )`
+- method `virtual void idPhysicsServiceJolt::SetBodyReportsContacts( int body, bool report )`
+- method `virtual void idPhysicsServiceJolt::SetBodyTransform( int body, const float[3] origin, const float[9] axis, bool wake )`
+- method `virtual void idPhysicsServiceJolt::SetBodyVelocity( int body, const float[3] linear, const float[3] angular )`
+- method `virtual void idPhysicsServiceJolt::SetJointFriction( int joint, float friction )`
+- method `virtual void idPhysicsServiceJolt::SetVehicleInput( int vehicle, float drive, float steer, float brake, float handBrake )`
+- method `virtual void idPhysicsServiceJolt::SetWorldGravity( const float[3] gravity )`
+- method `virtual void idPhysicsServiceJolt::SleepBody( int body )`
+- method `virtual void idPhysicsServiceJolt::Step( float seconds, int subSteps )`
+- method `virtual void idPhysicsServiceJolt::WakeBody( int body )`
+- method `void idPhysicsServiceJolt::ApplyBodyGravity( float seconds )`
+- method `void idPhysicsServiceJolt::CreateSystem( const float[3] gravity )`
+- method `void idPhysicsServiceJolt::FreeConstraint( int index )`
+- method `void idPhysicsServiceJolt::FreeVehicle( int index )`
+- method `void idPhysicsServiceJolt::RemoveConstraintsOf( int body )`
+- method `void idPhysicsServiceJolt::Separate( int index, bool on )`
+- method `void idPhysicsServiceJolt::UpdateJointLoads( float seconds )` The friction of a joint grows with the force it carries, as in Doom's articulated figures; Jolt wants a torque, so each step uses the force of the one before. The same force decides whether the joint breaks.
+- member `JPH::JobSystemThreadPool *idPhysicsServiceJolt::jobs`
+- member `JPH::TempAllocatorImpl *idPhysicsServiceJolt::tempAllocator`
+- member `bool idPhysicsServiceJolt::optimizeBroadPhase`
+- member `idJoltBroadPhaseLayers idPhysicsServiceJolt::bpLayers`
+- member `idJoltObjectPairFilter idPhysicsServiceJolt::objPairs`
+- member `idJoltObjectVsBroadPhase idPhysicsServiceJolt::objVsBp`
+- member `int idPhysicsServiceJolt::droppedContacts`
+- member `materialBackMap_t idPhysicsServiceJolt::materialBack`
+- member `std::mutex idPhysicsServiceJolt::contactLock`
+- member `std::unique_ptr<JPH::PhysicsSystem> idPhysicsServiceJolt::system` recreated by ResetWorld: a fresh system per map gives the same simulation for the same calls (Jolt is only deterministic from an identical start, and a reused broad phase keeps the last map's tree)
+- member `std::unordered_map<JPH::uint64, int> idPhysicsServiceJolt::separated` PairKey -> number of joints
+- member `std::unordered_map<const idMaterial *, JPH::Ref<JPH::PhysicsMaterial>> idPhysicsServiceJolt::materials`
+- member `std::vector<bodySlot_t> idPhysicsServiceJolt::bodies`
+- member `std::vector<const idMaterial *> idPhysicsServiceJolt::meshMaterials` MeshShape::GetTriangleUserData - 1 -> material
+- member `std::vector<constraintSlot_t> idPhysicsServiceJolt::constraints`
+- member `std::vector<int> idPhysicsServiceJolt::freeBodies`
+- member `std::vector<int> idPhysicsServiceJolt::freeConstraints`
+- member `std::vector<int> idPhysicsServiceJolt::gravityBodies` handles of the bodies with their own gravity
+- member `std::vector<physContact_t> idPhysicsServiceJolt::contactQueue`
+- member `std::vector<vehicleSlot_t> idPhysicsServiceJolt::vehicles`
+- struct `struct idPhysicsServiceJolt::bodySlot_t`
+- member `JPH::BodyID idPhysicsServiceJolt::bodySlot_t::id`
+- member `JPH::Vec3 idPhysicsServiceJolt::bodySlot_t::gravity`
+- member `bool idPhysicsServiceJolt::bodySlot_t::enabled`
+- member `bool idPhysicsServiceJolt::bodySlot_t::filtered` SetBodyFilter
+- member `bool idPhysicsServiceJolt::bodySlot_t::ownGravity` SetBodyGravity
+- member `bool idPhysicsServiceJolt::bodySlot_t::reports`
+- member `bool idPhysicsServiceJolt::bodySlot_t::selfCollision`
+- member `bool idPhysicsServiceJolt::bodySlot_t::used`
+- member `float idPhysicsServiceJolt::bodySlot_t::gravityFactor` with the world's gravity
+- member `int idPhysicsServiceJolt::bodySlot_t::clipMask`
+- member `int idPhysicsServiceJolt::bodySlot_t::contents`
+- member `int idPhysicsServiceJolt::bodySlot_t::generation`
+- member `int idPhysicsServiceJolt::bodySlot_t::group`
+- member `int idPhysicsServiceJolt::bodySlot_t::userData`
+- struct `struct idPhysicsServiceJolt::constraintSlot_t`
+- member `JPH::Ref<JPH::Constraint> idPhysicsServiceJolt::constraintSlot_t::constraint`
+- member `bool idPhysicsServiceJolt::constraintSlot_t::broken`
+- member `bool idPhysicsServiceJolt::constraintSlot_t::joint` made by CreateJoint
+- member `bool idPhysicsServiceJolt::constraintSlot_t::separates` its two bodies don't collide
+- member `bool idPhysicsServiceJolt::constraintSlot_t::used`
+- member `float idPhysicsServiceJolt::constraintSlot_t::breakForce` newtons
+- member `float idPhysicsServiceJolt::constraintSlot_t::friction` torque per force, meters
+- member `int idPhysicsServiceJolt::constraintSlot_t::bodyA`
+- member `int idPhysicsServiceJolt::constraintSlot_t::bodyB`
+- member `int idPhysicsServiceJolt::constraintSlot_t::generation`
+- struct `struct idPhysicsServiceJolt::vehicleSlot_t`
+- member `JPH::Ref<JPH::VehicleConstraint> idPhysicsServiceJolt::vehicleSlot_t::constraint`
+- member `bool idPhysicsServiceJolt::vehicleSlot_t::used`
+- member `int idPhysicsServiceJolt::vehicleSlot_t::body`
+- member `int idPhysicsServiceJolt::vehicleSlot_t::generation`
+
+## neo/framework/KeyInput.cpp
+
+- typedef `typedef struct keyname_t keyname_t`
+- function `void Key_BindUnBindTwo_f( const idCmdArgs &args )` binds keynum to bindcommand and unbinds if there are already two binds on the key
+- function `void Key_Bind_f( const idCmdArgs &args )`
+- function `void Key_ListBinds_f( const idCmdArgs &args )`
+- function `void Key_Unbind_f( const idCmdArgs &args )`
+- function `void Key_Unbindall_f( const idCmdArgs &args )`
+- variable `bool key_overstrikeMode`
+- variable `char[32] lastKeys`
+- variable `idKey *keys`
+- variable `int lastKeyIndex`
+- variable `static const char *[7] cheatCodes`
+- variable `static const char[46] unnamedkeys` keys that can be set without a special name
+- variable `static const keyname_t[118] keynames` names not in this list can either be lowercase ascii, or '0xnn' hex sequences
+- constant `static const int MAX_KEYS` DG: was 256, made it more flexible
+- cvar `in_namePressed "0"` print the name of the key/button pressed
+- command `bind = Key_Bind_f` binds a command to a key
+- command `bindunbindtwo = Key_BindUnBindTwo_f` binds a key but unbinds it first if there are more than two binds
+- command `listBinds = Key_ListBinds_f` lists key bindings
+- command `unbind = Key_Unbind_f` unbinds any command from a key
+- command `unbindall = Key_Unbindall_f` unbinds any commands from all keys
+- class `class idKey`
+- method `idKey::idKey( void )`
+- member `bool idKey::down`
+- member `idStr idKey::binding`
+- member `int idKey::repeats` if > 1, it is autorepeating
+- member `int idKey::usercmdAction` for testing by the asyncronous usercmd generation
+- method `static bool idKeyInput::ExecKeyBinding( int keyNum )`
+- method `static bool idKeyInput::GetOverstrikeMode( void )`
+- method `static bool idKeyInput::IsDown( int keyNum )`
+- method `static bool idKeyInput::KeyIsBoundTo( int keyNum, const char *binding )` idKeyInput::KeyIsBountTo
+- method `static bool idKeyInput::UnbindBinding( const char *bind )`
+- method `static const char *idKeyInput::BindingFromKey( const char *key )` returns the binding for the localized name of the key
+- method `static const char *idKeyInput::GetBinding( int keyNum )`
+- method `static const char *idKeyInput::KeyNumToString( int keyNum, bool localized )` Returns a string (either a single ascii char, a K_* name, or a 0x11 hex string) for the given keynum. NOTE: with localized = true, the returned string is only valid until the next call (at least for K_SC_*)! (currently this is no problem)
+- method `static const char *idKeyInput::KeysFromBinding( const char *bind )` returns the localized name of the key for the binding
+- method `static int idKeyInput::GetUsercmdAction( int keyNum )`
+- method `static int idKeyInput::NumBinds( const char *binding )`
+- method `static int idKeyInput::StringToKeyNum( const char *str )` Returns a key number to be used to index keys[] by looking at the given string. Single ascii characters return themselves, while the K_* names are matched up. 0x11 will be interpreted as raw hex, which will allow new controlers to be configured even if they don't have defined names.
+- method `static void idKeyInput::ArgCompletion_KeyName( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `static void idKeyInput::ClearStates( void )`
+- method `static void idKeyInput::Init( void )`
+- method `static void idKeyInput::KeyReveal( int keyNum )` simple print in the console the name of the key pressed
+- method `static void idKeyInput::PreliminaryKeyEvent( int keyNum, bool down )` Tracks global key up/down state Called by the system for both key up and key down events
+- method `static void idKeyInput::SetBinding( int keyNum, const char *binding )`
+- method `static void idKeyInput::SetOverstrikeMode( bool state )`
+- method `static void idKeyInput::Shutdown( void )`
+- method `static void idKeyInput::WriteBindings( idFile *f )` Writes lines containing "bind key value"
+- struct `struct keyname_t`
+- member `const char *keyname_t::name`
+- member `const char *keyname_t::strId` localized string id
+- member `int keyname_t::keynum`
+
+## neo/framework/KeyInput.h
+
+- enum `enum keyNum_t` these are the key numbers that are used by the key system normal keys should be passed as lowercased ascii Some high ascii (> 127) characters that are mapped directly to keys on western european keyboards are inserted in this table so that those keys are bindable (otherwise they get bound as one of the special keys in this table)
+- typedef `typedef enum keyNum_t keyNum_t` these are the key numbers that are used by the key system normal keys should be passed as lowercased ascii Some high ascii (> 127) characters that are mapped directly to keys on western european keyboards are inserted in this table so that those keys are bindable (otherwise they get bound as one of the special keys in this table)
+- constant `K_ACUTE_ACCENT = 180` accute accent
+- constant `K_ALT = 140`
+- constant `K_AUX1 = 230`
+- constant `K_AUX10 = 244`
+- constant `K_AUX11 = 245`
+- constant `K_AUX12 = 246`
+- constant `K_AUX13 = 247`
+- constant `K_AUX14 = 248`
+- constant `K_AUX15 = 250`
+- constant `K_AUX16 = 251`
+- constant `K_AUX2 = 233`
+- constant `K_AUX3 = 234`
+- constant `K_AUX4 = 235`
+- constant `K_AUX5 = 237`
+- constant `K_AUX6 = 238`
+- constant `K_AUX7 = 239`
+- constant `K_AUX8 = 240`
+- constant `K_AUX9 = 243`
+- constant `K_BACKSPACE = 127`
+- constant `K_CAPSLOCK = 129`
+- constant `K_CEDILLA_C = 231` lowercase c with Cedilla
+- constant `K_COMMAND = 128`
+- constant `K_CONSOLE = 308` special keycode used for the "console key" and only to open/close the console (not bindable)
+- constant `K_CTRL = 141`
+- constant `K_DEL = 144`
+- constant `K_DOWNARROW = 134`
+- constant `K_END = 148`
+- constant `K_ENTER = 13`
+- constant `K_ESCAPE = 27`
+- constant `K_F1 = 149`
+- constant `K_F10 = 158`
+- constant `K_F11 = 159`
+- constant `K_F12 = 160`
+- constant `K_F13 = 162`
+- constant `K_F14 = 163`
+- constant `K_F15 = 164`
+- constant `K_F2 = 150`
+- constant `K_F3 = 151`
+- constant `K_F4 = 152`
+- constant `K_F5 = 153`
+- constant `K_F6 = 154`
+- constant `K_F7 = 155`
+- constant `K_F8 = 156`
+- constant `K_F9 = 157`
+- constant `K_FIRST_JOY = 197`
+- constant `K_FIRST_SCANCODE = 256` DG: map all relevant scancodes from SDL to K_SC_* (taken from Yamagi Quake II) (relevant are ones that are likely to be keyboardlayout-dependent, i.e. printable characters of sorts, *not* Ctrl, Alt, F1, Del, ...)
+- constant `K_GRAVE_A = 229` lowercase a with grave accent FIXME: used to be 224; this probably isn't used anyway
+- constant `K_GRAVE_E = 232` lowercase e with grave accent
+- constant `K_GRAVE_I = 236` lowercase i with grave accent
+- constant `K_GRAVE_O = 242` lowercase o with grave accent
+- constant `K_GRAVE_U = 249` lowercase u with grave accent
+- constant `K_HOME = 147`
+- constant `K_INS = 143`
+- constant `K_INVERTED_EXCLAMATION = 161` upside down !
+- constant `K_JOY_BTN_BACK = 201`
+- constant `K_JOY_BTN_EAST = 198` right face button, like Xbox B
+- constant `K_JOY_BTN_GUIDE = 202` Note: this one should probably not be used?
+- constant `K_JOY_BTN_LPADDLE1 = 214` Upper or primary paddle, under your left hand (e.g. Xbox Elite paddle P3)
+- constant `K_JOY_BTN_LPADDLE2 = 216` Lower or secondary paddle, under your left hand (e.g. Xbox Elite paddle P4)
+- constant `K_JOY_BTN_LSHOULDER = 206`
+- constant `K_JOY_BTN_LSTICK = 204` press left stick
+- constant `K_JOY_BTN_MISC1 = 212` Additional button (e.g. Xbox Series X share button, PS5 microphone button, Nintendo Switch Pro capture button, Amazon Luna microphone button)
+- constant `K_JOY_BTN_NORTH = 200` top face button, like Xbox Y
+- constant `K_JOY_BTN_RPADDLE1 = 213` Upper or primary paddle, under your right hand (e.g. Xbox Elite paddle P1)
+- constant `K_JOY_BTN_RPADDLE2 = 215` Lower or secondary paddle, under your right hand (e.g. Xbox Elite paddle P2)
+- constant `K_JOY_BTN_RSHOULDER = 207`
+- constant `K_JOY_BTN_RSTICK = 205` press right stick
+- constant `K_JOY_BTN_SOUTH = 197` bottom face button, like Xbox A
+- constant `K_JOY_BTN_START = 203` hardcoded to generate Esc to open/close menu
+- constant `K_JOY_BTN_WEST = 199` left face button, like Xbox X
+- constant `K_JOY_DPAD_DOWN = 209`
+- constant `K_JOY_DPAD_LEFT = 210`
+- constant `K_JOY_DPAD_RIGHT = 211`
+- constant `K_JOY_DPAD_UP = 208`
+- constant `K_JOY_STICK1_DOWN = 218`
+- constant `K_JOY_STICK1_LEFT = 219`
+- constant `K_JOY_STICK1_RIGHT = 220`
+- constant `K_JOY_STICK1_UP = 217`
+- constant `K_JOY_STICK2_DOWN = 222`
+- constant `K_JOY_STICK2_LEFT = 223`
+- constant `K_JOY_STICK2_RIGHT = 224`
+- constant `K_JOY_STICK2_UP = 221`
+- constant `K_JOY_TRIGGER1 = 225`
+- constant `K_JOY_TRIGGER2 = 226`
+- constant `K_KP_5 = 169`
+- constant `K_KP_DEL = 176`
+- constant `K_KP_DOWNARROW = 172`
+- constant `K_KP_END = 171`
+- constant `K_KP_ENTER = 174`
+- constant `K_KP_EQUALS = 184`
+- constant `K_KP_HOME = 165`
+- constant `K_KP_INS = 175`
+- constant `K_KP_LEFTARROW = 168`
+- constant `K_KP_MINUS = 179`
+- constant `K_KP_NUMLOCK = 182`
+- constant `K_KP_PGDN = 173`
+- constant `K_KP_PGUP = 167`
+- constant `K_KP_PLUS = 181`
+- constant `K_KP_RIGHTARROW = 170`
+- constant `K_KP_SLASH = 177`
+- constant `K_KP_STAR = 183`
+- constant `K_KP_UPARROW = 166`
+- constant `K_LAST_JOY = 226`
+- constant `K_LAST_KEY = 309` DG: this said "this better be &lt; 256!"; I hope I fixed all places in code assuming this..
+- constant `K_LAST_SCANCODE = 307` TODO: keep up to date!
+- constant `K_LEFTARROW = 135`
+- constant `K_LWIN = 137` The 3 windows keys
+- constant `K_MASCULINE_ORDINATOR = 186`
+- constant `K_MENU = 139`
+- constant `K_MOUSE1 = 187` K_MOUSE enums must be contiguous (no char codes in the middle)
+- constant `K_MOUSE2 = 188`
+- constant `K_MOUSE3 = 189`
+- constant `K_MOUSE4 = 190`
+- constant `K_MOUSE5 = 191`
+- constant `K_MOUSE6 = 192`
+- constant `K_MOUSE7 = 193`
+- constant `K_MOUSE8 = 194`
+- constant `K_MWHEELDOWN = 195`
+- constant `K_MWHEELUP = 196`
+- constant `K_NUM_SCANCODES = 52`
+- constant `K_PAUSE = 132`
+- constant `K_PGDN = 145`
+- constant `K_PGUP = 146`
+- constant `K_POWER = 131`
+- constant `K_PRINT_SCR = 252` SysRq / PrintScr
+- constant `K_RIGHTARROW = 136`
+- constant `K_RIGHT_ALT = 253` used by some languages as "Alt-Gr"
+- constant `K_RIGHT_CTRL = 254` DG: added the following two
+- constant `K_RIGHT_SHIFT = 255`
+- constant `K_RWIN = 138`
+- constant `K_SCROLL = 130`
+- constant `K_SC_A = 256` !!! NOTE: if you add a scancode here, make sure to also add it to !!! !!! scancodemappings[] in sys/events.cpp (and preserve order) !!!
+- constant `K_SC_APOSTROPHE = 289`
+- constant `K_SC_B = 257`
+- constant `K_SC_BACKSLASH = 286`
+- constant `K_SC_C = 258`
+- constant `K_SC_COMMA = 291`
+- constant `K_SC_CURRENCYSUBUNIT = 307`
+- constant `K_SC_CURRENCYUNIT = 306`
+- constant `K_SC_D = 259`
+- constant `K_SC_DECIMALSEPARATOR = 305`
+- constant `K_SC_E = 260`
+- constant `K_SC_EQUALS = 283`
+- constant `K_SC_F = 261`
+- constant `K_SC_G = 262`
+- constant `K_SC_GRAVE = 290`
+- constant `K_SC_H = 263`
+- constant `K_SC_I = 264`
+- constant `K_SC_INTERNATIONAL1 = 295`
+- constant `K_SC_INTERNATIONAL2 = 296` K_SC_INTERNATIONAL1, *&lt; used on Asian keyboards, see footnotes in USB doc
+- constant `K_SC_INTERNATIONAL3 = 297`
+- constant `K_SC_INTERNATIONAL4 = 298` K_SC_INTERNATIONAL3, *&lt; Yen
+- constant `K_SC_INTERNATIONAL5 = 299`
+- constant `K_SC_INTERNATIONAL6 = 300`
+- constant `K_SC_INTERNATIONAL7 = 301`
+- constant `K_SC_INTERNATIONAL8 = 302`
+- constant `K_SC_INTERNATIONAL9 = 303`
+- constant `K_SC_J = 265`
+- constant `K_SC_K = 266`
+- constant `K_SC_L = 267`
+- constant `K_SC_LEFTBRACKET = 284`
+- constant `K_SC_M = 268`
+- constant `K_SC_MINUS = 282` leaving out SDL_SCANCODE_1 ... _0, we handle them separately already also return, escape, backspace, tab, space, already handled as keycodes
+- constant `K_SC_N = 269`
+- constant `K_SC_NONUSBACKSLASH = 294` leaving out lots of keys incl. from keypad, we already handle them as normal keys
+- constant `K_SC_NONUSHASH = 287`
+- constant `K_SC_O = 270`
+- constant `K_SC_P = 271`
+- constant `K_SC_PERIOD = 292`
+- constant `K_SC_Q = 272`
+- constant `K_SC_R = 273`
+- constant `K_SC_RIGHTBRACKET = 285`
+- constant `K_SC_S = 274`
+- constant `K_SC_SEMICOLON = 288`
+- constant `K_SC_SLASH = 293`
+- constant `K_SC_T = 275`
+- constant `K_SC_THOUSANDSSEPARATOR = 304`
+- constant `K_SC_U = 276`
+- constant `K_SC_V = 277`
+- constant `K_SC_W = 278`
+- constant `K_SC_X = 279`
+- constant `K_SC_Y = 280`
+- constant `K_SC_Z = 281`
+- constant `K_SHIFT = 142`
+- constant `K_SPACE = 32`
+- constant `K_SUPERSCRIPT_TWO = 178` superscript 2
+- constant `K_TAB = 9`
+- constant `K_TILDE_N = 241` lowercase n with tilde
+- constant `K_UPARROW = 133`
+- class `class idKeyInput`
+
+## neo/framework/Launcher.cpp (ours)
+
+- enum `enum gfxEffect_t` Graphics options Each effect gets one on/off switch and at most one slider. The slider drives several of the effect's cvars at once with values that work well together, so players don't have to know every tuning cvar. Everything else keeps its default (or whatever the player set in the console/config).
+- enum `enum gfxPreset_t`
+- enum `enum gfxSlider_t`
+- enum `enum launcherResult_t` User interface
+- function `bool Com_ApplyLauncherGraphics( void )` Sets the graphics/performance cvars chosen in the launcher. Must run after the config files were executed (they would overwrite the archived cvars otherwise) and before the command line is re-applied. Returns true if anything was set. Does nothing after the first call.
+- function `bool Com_LauncherStartsStudio( void )` True when the editor to start is Studio (the in-engine editor, all builds) rather than Radiant.
+- function `bool Com_ModNeedsD3XP( const char *modDir )` The launcher only knows the canonical names of the mods that depend on RoE. (moved here from Session_menu.cpp so the main menu's mod list and the launcher agree)
+- function `bool Com_RunStartupLauncher( bool commandLineSelectsGame )` Runs the launcher if it should be shown. Must be called after the command line was applied to the cvars and before fileSystem->Init(). commandLineSelectsGame: the command line already chose a game/mod or runs a command (+map, +connect, +dmap, ...), in which case the launcher stays out of the way. Returns false if the player chose to quit.
+- function `static bool FileExists( const idStr &path )`
+- function `static bool GameLibraryExists( const char *modDir )` Same places LoadGameDLLbyName() looks in, so "has game code" matches what will really be loaded.
+- function `static bool IsReservedDir( const idStr &dir )`
+- function `static bool LooksLikeLooseMod( const idStr &dirPath, const idStr &dirName )` The file system reads loose files in a game folder just like files inside pk4s, so a mod can ship without any pk4 (e.g. the d3remaster folder: only textures/, materials/ and cfg files). A folder counts as a mod when it has a pk4, a description.txt or game code, or when it holds Doom 3 asset folders or an autoexec.cfg. Requiring those markers keeps unrelated folders of a store install ...
+- function `static bool ModVisible( const launcherState_t &st, const launcherMod_t &mod )` Mods that can't run on the selected game are hidden instead of shown disabled.
+- function `static bool OriginalActive( const launcherState_t &st )`
+- function `static bool OriginalAvailable( const launcherState_t &st )` Only offered for Doom 3 and Resurrection of Evil
+- function `static bool SamePath( const idStr &a, const idStr &b )`
+- function `static bool SelectedIsRoE( const launcherState_t &st )`
+- function `static const char *KnownModTitle( const idStr &dirName )` Names of mods whose folder may lack a description.txt (the remaster tools write one, but a hand copied install may not have it)
+- function `static float GfxLerp( float a, float b, float t )`
+- function `static idStr JoinPath( const idStr &a, const char *b )`
+- function `static idStr ReadModTitle( const idStr &modPath, const idStr &fallback )`
+- function `static idStr SettingsFile( void )`
+- function `static int GfxFps( const launcherGfx_t &g )`
+- function `static int GfxLevel( const launcherGfx_t &g )`
+- function `static int GfxMaxThreads( void )`
+- function `static launcherResult_t DrawLauncher( launcherState_t &st )`
+- function `static launcherResult_t RunLauncherWindow( launcherState_t &st )`
+- function `static void AddMod( launcherState_t &st, const idStr &root, const idStr &path, const idStr &dirName, bool isPk4, int profile )`
+- function `static void AddSearchPath( launcherState_t &st, const char *path )`
+- function `static void AddSteamLibraries( const idStr &steamRoot, idStrList &libraries )` Reads the "path" entries of Steam's libraryfolders.vdf, so games installed in secondary Steam libraries are found too.
+- function `static void AddStoreInstallPaths( idStrList &roots )` Default install locations of the store versions of Doom 3. Only folders that exist are scanned.
+- function `static void AddUniquePath( idStrList &list, const idStr &path )`
+- function `static void ApplySelection( launcherState_t &st )`
+- function `static void DrawGraphicsTab( launcherState_t &st )`
+- function `static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset )` Presets are a starting point. "Defaults" is the renderer without a config. Motion blur and the cinematic look are a matter of taste and stay off in Low..Ultra; path tracing is never in a preset.
+- function `static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrList &values )` Translates the switches and sliders into cvar values. Effects that are off are set to off explicitly, so the launcher's view is what the game uses.
+- function `static void GfxSetDefaults( launcherState_t &st )`
+- function `static void ListDirs( const idStr &path, idStrList &out )`
+- function `static void ListPk4s( const idStr &path, idStrList &out )`
+- function `static void LoadSettings( launcherState_t &st )`
+- function `static void NormalizePath( idStr &path )`
+- function `static void Rescan( launcherState_t &st )`
+- function `static void SaveSettings( const launcherState_t &st )`
+- function `static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames )`
+- function `static void SortMods( launcherState_t &st )` Keeps enabled mods at the top, in their load order.
+- variable `static bool launcherEditorIsStudio` which editor the button opens (Studio in builds without the MFC tools)
+- variable `static bool launcherStartsEditor` set when the player picked "Editor" instead of "Play"
+- variable `static const char *[4] gfxQualityNames`
+- variable `static const char *[5] gfxPresetNames`
+- variable `static const gfxEffectDef_t[32] gfxDefs`
+- variable `static const int[9] gfxFpsSteps` the frame rates the Target FPS slider offers
+- variable `static idStrList launcherGfxNames` The launcher runs before the config files are executed, and almost all effect cvars are archived, so values set right away would be overwritten by dhewm.cfg. They are kept here and applied by Com_ApplyLauncherGraphics() after the configs ran (see idCommonLocal::InitGame()).
+- variable `static idStrList launcherGfxValues`
+- constant `GFX_ASYNCCOMPUTE = 30`
+- constant `GFX_AUTOEXPOSURE = 13`
+- constant `GFX_BLOOM = 12`
+- constant `GFX_CINEMATIC = 17`
+- constant `GFX_CLOTH = 23`
+- constant `GFX_COUNT = 32`
+- constant `GFX_DOF = 15`
+- constant `GFX_DYNRES = 26`
+- constant `GFX_EDGEAA = 11`
+- constant `GFX_FOG = 5`
+- constant `GFX_FSR = 27`
+- constant `GFX_FSRSHARPNESS = 28`
+- constant `GFX_GAS = 21`
+- constant `GFX_GI = 3`
+- constant `GFX_GODRAYS = 6`
+- constant `GFX_JOBS = 25`
+- constant `GFX_MOTIONBLUR = 14`
+- constant `GFX_PARALLELRECORDING = 31`
+- constant `GFX_PARTICLECOLLISIONS = 20`
+- constant `GFX_PATHTRACING = 4`
+- constant `GFX_PRESET_COUNT = 5`
+- constant `GFX_PRESET_HIGH = 3`
+- constant `GFX_PRESET_LOW = 1`
+- constant `GFX_PRESET_MEDIUM = 2`
+- constant `GFX_PRESET_ORIGINAL = 0`
+- constant `GFX_PRESET_ULTRA = 4`
+- constant `GFX_PROCANIM = 24`
+- constant `GFX_REFLECTIONS = 7`
+- constant `GFX_REFLRT = 9`
+- constant `GFX_SHADOWS = 0` rows for the Vulkan renderer's effects. The old OpenGL renderer and its cvars are gone, so the old rows (shadow maps, r_postProcess chain, GPU driven GL paths, ...) are replaced by these. Rows in launcher.cfg with old keys are simply ignored.
+- constant `GFX_SHARPEN = 16`
+- constant `GFX_SLIDER_FPS = 4` target frame rate
+- constant `GFX_SLIDER_FSR = 6` 1..4, the values of r_vkFSR
+- constant `GFX_SLIDER_NONE = 0`
+- constant `GFX_SLIDER_QUALITY = 1` 1..4: Low, Medium, High, Ultra
+- constant `GFX_SLIDER_SAMPLES = 5` 1..4: 4x, 8x, 16x, 32x
+- constant `GFX_SLIDER_STRENGTH = 2` 0..1, shown in percent
+- constant `GFX_SLIDER_THREADS = 3` 0 = automatic, else worker thread count
+- constant `GFX_SSAO = 2`
+- constant `GFX_SSDO = 1`
+- constant `GFX_SSR = 8`
+- constant `GFX_SSS = 18`
+- constant `GFX_TAA = 10`
+- constant `GFX_VIRTUALTEXTURE = 19`
+- constant `GFX_VRCS = 29`
+- constant `GFX_WATER = 22`
+- constant `LAUNCHER_EDITOR = 2` like Play, then open the level editor
+- constant `LAUNCHER_PLAY = 1`
+- constant `LAUNCHER_QUIT = 3`
+- constant `LAUNCHER_RUNNING = 0`
+- constant `static const int GFX_FPS_STEPS`
+- macro `#define GFX_SET( name, value )`
+- macro `#define IMGUI_SDL_INIT_FOR_OPENGL`
+- macro `#define IMGUI_SDL_NEW_FRAME`
+- macro `#define IMGUI_SDL_PROCESS_EVENT`
+- macro `#define IMGUI_SDL_SHUTDOWN`
+- macro `#define QGLPROC(name, rettype, args)` ImGui's OpenGL2 backend calls the qgl function pointers, which the renderer only loads later. Load them for this context; R_InitOpenGL() reloads all of them for the game window.
+- cvar `com_launcher "1"` startup game/mod launcher: 0 = never show it (original startup), 1 = show it unless disabled in the launcher, 2 = always show it
+- struct `struct gfxEffectDef_t`
+- member `bool gfxEffectDef_t::defaultOn` the renderer's own default
+- member `const char *gfxEffectDef_t::help` what it does and what it costs
+- member `const char *gfxEffectDef_t::key` name in launcher.cfg
+- member `const char *gfxEffectDef_t::label`
+- member `const char *gfxEffectDef_t::section` a new section starts when this is set
+- member `const char *gfxEffectDef_t::sliderLabel`
+- member `float gfxEffectDef_t::defaultValue`
+- member `gfxSlider_t gfxEffectDef_t::slider`
+- struct `struct launcherGame_t` Data model and detection
+- member `idStr launcherGame_t::gameDir` BASE_GAMEDIR or "d3xp"
+- member `idStr launcherGame_t::root` installation folder (becomes fs_basepath)
+- member `idStr launcherGame_t::title`
+- member `int launcherGame_t::profile` gameProfile_t of this installation
+- struct `struct launcherGfx_t`
+- member `bool launcherGfx_t::on`
+- member `float launcherGfx_t::value`
+- struct `struct launcherMod_t`
+- member `bool launcherMod_t::caseWarning` uppercase folder name on a case sensitive OS: the file system lowercases it
+- member `bool launcherMod_t::enabled`
+- member `bool launcherMod_t::hasGameCode` a game library for it exists, so it must be fs_game
+- member `bool launcherMod_t::isPk4`
+- member `bool launcherMod_t::needsD3XP`
+- member `idStr launcherMod_t::dirName` folder name (what fs_game would be), or the pk4 file name
+- member `idStr launcherMod_t::path` absolute path of the mod folder or the .pk4 file
+- member `idStr launcherMod_t::root` folder the mod was found in
+- member `idStr launcherMod_t::title`
+- member `int launcherMod_t::profile` game the mod was found next to (Doom 3 for user folders)
+- struct `struct launcherState_t`
+- member `bool launcherState_t::basePathFromCommandLine`
+- member `bool launcherState_t::editorClassic` builds with the id tools can still open Radiant (their original Editor button); this remembers the choice. Builds without them only have Studio.
+- member `bool launcherState_t::fsrChosen` false = leave what the F10 menu has set
+- member `bool launcherState_t::gfxApply` false = leave the graphics cvars alone (original behaviour)
+- member `bool launcherState_t::originalDoom3` ticked; only counts while a Doom 3 game is selected
+- member `bool launcherState_t::showAtStartup`
+- member `char[4096] launcherState_t::newPath`
+- member `idList<launcherGame_t> launcherState_t::games`
+- member `idList<launcherMod_t> launcherState_t::mods` enabled mods first, in load order
+- member `idStr launcherState_t::status`
+- member `idStr launcherState_t::wantedGameDir`
+- member `idStr launcherState_t::wantedGameRoot` from launcher.cfg, used to restore the selection
+- member `idStrList launcherState_t::searchPaths` user-added folders
+- member `idStrList launcherState_t::wantedMods`
+- member `int launcherState_t::selectedGame`
+- member `launcherGfx_t[32] launcherState_t::gfx`
+
+## neo/framework/Licensee.h
+
+- macro `#define ASYNC_PROTOCOL_MAJOR` see ASYNC_PROTOCOL_VERSION use a different major for each game
+- macro `#define BASE_GAMEDIR` paths
+- macro `#define CDKEY_FILE` CD Key file info goes into BASE_GAMEDIR whatever the fs_game is set to two distinct files for easier win32 installer job
+- macro `#define CDKEY_TEXT` Do not give this file to ANYONE.\n" \
+- macro `#define CONFIG_FILE`
+- macro `#define CONFIG_SPEC`
+- macro `#define EDITOR_DEFAULT_PROJECT` editor info
+- macro `#define EDITOR_REGISTRY_KEY`
+- macro `#define EDITOR_WINDOWTEXT`
+- macro `#define ENGINE_VERSION` printed in console, used for window title
+- macro `#define GAME_NAME` Definitions for information that is related to a licensee's game name and location. appears in errors
+- macro `#define IDNET_HOST`
+- macro `#define IDNET_MASTER_PORT`
+- macro `#define ID__DATE__` for reproducible builds we hardcode values that would otherwise come from __DATE__ and __TIME__ NOTE: remember to update esp. the date for (pre-) releases and RCs and the like
+- macro `#define ID__TIME__`
+- macro `#define LINUX_DEFAULT_PATH`
+- macro `#define NUM_SERVER_PORTS` broadcast scan this many ports after PORT_SERVER so a single machine can run multiple servers
+- macro `#define PORT_SERVER`
+- macro `#define RENDERDEMO_VERSION` &lt;= Doom v1.1: 1. no DS_VERSION token ( default ) Doom v1.2: 2
+- macro `#define SAVEGAME_VERSION` Savegame Version Update when you can no longer maintain compatibility with previous savegames NOTE: a seperate core savegame version and game savegame version could be useful 16: Doom v1.1 17: Doom v1.2 / D3XP. Can still read old v16 with defaults for new data 18: dhewm3 with CstDoom3 anchored window support - can still read v16 and v17, unless gamedata changed
+- macro `#define SOURCE_CODE_BASE_FOLDER` base folder where the source code lives
+- macro `#define WIN32_CONSOLE_CLASS` win32 info
+- macro `#define XPKEY_FILE`
+
+## neo/framework/MemorySystem.cpp (ours)
+
+- typedef `typedef struct frameArena_t frameArena_t`
+- typedef `typedef struct frameOverflow_s frameOverflow_t`
+- typedef `typedef struct memTagStats_t memTagStats_t`
+- typedef `typedef struct memTaggedHeader_t memTaggedHeader_t` Tagged aligned allocation (system allocator: thread safe)
+- typedef `typedef struct poolBlock_s poolBlock_t`
+- typedef `typedef struct poolPage_s poolPage_t`
+- typedef `typedef struct poolSlot_t poolSlot_t`
+- function `const char *Mem_TagName( memTag_t tag )` tags
+- function `int Mem_FrameIndex( void )` index (0 or 1) of the current frame arena, so double buffered data can follow it
+- function `long long Mem_TagSize( memTag_t tag )`
+- function `static byte *Mem_FrameTake( frameArena_t &a, size_t bytes )`
+- function `static int Mem_EnterSlot( void )`
+- function `static int Mem_PoolClass( size_t size )`
+- function `static memTag_t Mem_TagForName( const char *name )`
+- function `static void Mem_BudgetCompletion( const idCmdArgs &args, void (*)(const char *) callback )`
+- function `static void Mem_Budget_f( const idCmdArgs &args )`
+- function `static void Mem_Budgets_f( const idCmdArgs &args )`
+- function `static void Mem_FrameReset( frameArena_t &a )`
+- function `static void Mem_LeaveSlot( int slot )`
+- function `void *Mem_AllocTagged( size_t size, memTag_t tag, size_t alignment )` thread safe aligned allocation (alignment: power of two, at most 4096), tagged; NULL on failure
+- function `void *Mem_FrameAlloc( size_t size, size_t alignment )` frame memory: any thread, no locks, no free; valid until the second Mem_FrameBegin() after the call. Returns NULL only when the arena and the fallback are both exhausted.
+- function `void *Mem_PoolAlloc( size_t size )`
+- function `void Mem_FrameBegin( void )` main thread, at the start of a frame while no job runs: makes the older of the two frame arenas current and resets it, and reports budget overruns of the last frame
+- function `void Mem_FreeTagged( void *ptr )`
+- function `void Mem_InitSystem( void )` engine only, main thread
+- function `void Mem_PoolFree( void *ptr, size_t size )` the same size that was allocated
+- function `void Mem_SetBudget( memTag_t tag, long long bytes )` 0 = unlimited
+- function `void Mem_ShutdownSystem( void )`
+- function `void Mem_TagAdd( memTag_t tag, long long bytes )` negative to subtract
+- function `void Mem_TagOverrun( memTag_t tag )` count a failed fixed capacity request
+- variable `static bool frameArenasTried`
+- variable `static bool memSystemInitialized`
+- variable `static const char *[17] memTagNames` Tags
+- variable `static const size_t[12] poolClassSizes`
+- variable `static frameArena_t[2] frameArenas`
+- variable `static idAtomicInt_t memSharedSlotLock`
+- variable `static idAtomicPtr_t poolPages` poolPage_t list
+- variable `static int frameCurrent`
+- variable `static memTagStats_t[17] memTags`
+- variable `static poolSlot_t[37] poolSlots`
+- constant `static const int MEM_NUM_SLOTS`
+- constant `static const int MEM_SHARED_SLOT` Per-thread slots Main thread, job workers and registered engine threads have their own slot (idJobSystem::GetThreadIndex()). Any other thread shares one extra slot that is guarded by a spin lock, so it still works, just not lock-free.
+- constant `static const int MEM_TAGGED_MAGIC`
+- constant `static const int POOL_NUM_CLASSES`
+- constant `static const size_t FRAME_CHUNK_SIZE` Frame memory Each arena is one big block. Threads take 64 KB chunks from it with one atomic add and then bump a pointer in their chunk without any synchronization.
+- constant `static const size_t POOL_PAGE_HEADER`
+- constant `static const size_t POOL_PAGE_SIZE` Small object pools 64 KB pages aligned to 64 KB, so a block's page (and with it the owning slot and size class) is found by masking its address. A page belongs to the slot that created it. Blocks freed by their own slot go on a plain free list; blocks freed by another thread are pushed on the owner's lock-free "remote" list, which the owner takes over as a whole (exchange) when its own list is ...
+- cvar `com_frameMemoryMB "32"` size of each of the two frame memory arenas (Mem_FrameAlloc) in MB; read at startup. Requests beyond it still succeed through a slower fallback and are reported as frame memory overruns
+- cvar `com_memBudgetWarnings "1"` print a warning (at most once per second per tag) when a memory tag goes over its budget or a fixed capacity list is full
+- command `memBudget = Mem_Budget_f` sets the budget of a memory tag in MB (0 = none)
+- command `memBudgets = Mem_Budgets_f` prints memory per system tag: size, peak, budget and overruns
+- struct `struct frameArena_t`
+- member `byte *[37] frameArena_t::cur`
+- member `byte *[37] frameArena_t::end`
+- member `byte *frameArena_t::base`
+- member `idAtomicInt64_t frameArena_t::used` handed out to threads
+- member `idAtomicPtr_t frameArena_t::overflow` frameOverflow_t list of fallback blocks, freed on reset
+- member `size_t frameArena_t::size`
+- struct `struct frameOverflow_s`
+- member `struct frameOverflow_s *frameOverflow_s::next`
+- struct `struct memTagStats_t`
+- member `double memTagStats_t::lastReportMs` main thread only
+- member `idAtomicInt64_t memTagStats_t::budget`
+- member `idAtomicInt64_t memTagStats_t::peak`
+- member `idAtomicInt64_t memTagStats_t::size`
+- member `idAtomicInt_t memTagStats_t::frameOverruns` since the last report
+- member `idAtomicInt_t memTagStats_t::overruns` since startup
+- struct `struct memTaggedHeader_t` Tagged aligned allocation (system allocator: thread safe)
+- member `int memTaggedHeader_t::magic`
+- member `int memTaggedHeader_t::tag`
+- member `size_t memTaggedHeader_t::size`
+- member `void *memTaggedHeader_t::base` what malloc returned
+- struct `struct poolBlock_s`
+- member `struct poolBlock_s *poolBlock_s::next`
+- struct `struct poolPage_s`
+- member `int poolPage_s::sizeClass`
+- member `int poolPage_s::slot`
+- member `struct poolPage_s *poolPage_s::nextPage` all pages, for shutdown
+- struct `struct poolSlot_t`
+- member `byte *[12] poolSlot_t::cur` bump area of the newest page
+- member `byte *[12] poolSlot_t::end`
+- member `idAtomicPtr_t[12] poolSlot_t::remote` poolBlock_t freed by other threads
+- member `poolBlock_t *[12] poolSlot_t::freeList`
+
+## neo/framework/MemorySystem.h (ours)
+
+- enum `enum memTag_t` Memory system Doom 3's idHeap (Mem_Alloc) is a fine general purpose allocator for the main thread, but it isn't thread safe and nothing says which system owns how much. The frame loop of a modern engine avoids general purpose allocation altogether: - Tags: every allocation of this system is tagged with the system that owns it (MEMTAG_*). Each tag has a current size, a peak and a budget; going ...
+- typedef `typedef enum memTag_t memTag_t` Memory system Doom 3's idHeap (Mem_Alloc) is a fine general purpose allocator for the main thread, but it isn't thread safe and nothing says which system owns how much. The frame loop of a modern engine avoids general purpose allocation altogether: - Tags: every allocation of this system is tagged with the system that owns it (MEMTAG_*). Each tag has a current size, a peak and a budget; going ...
+- constant `MEMTAG_ANIM = 14`
+- constant `MEMTAG_COUNT = 17`
+- constant `MEMTAG_FIXED_LISTS = 16` idFixedList storage
+- constant `MEMTAG_FRAME = 1` frame memory arenas
+- constant `MEMTAG_GAME = 12`
+- constant `MEMTAG_GPU_ACCEL = 9` BLAS / TLAS (reported by the renderer)
+- constant `MEMTAG_GPU_GEOMETRY = 8` reported by the renderer
+- constant `MEMTAG_GPU_TEXTURES = 7` reported by the renderer
+- constant `MEMTAG_GPU_TRANSIENT = 10` frame graph transient targets (reported by the renderer)
+- constant `MEMTAG_GPU_UPLOAD = 6` upload rings (reported by the renderer)
+- constant `MEMTAG_JOBS = 3`
+- constant `MEMTAG_MISC = 0`
+- constant `MEMTAG_PHYSICS = 13`
+- constant `MEMTAG_POOL = 2` small object pool pages
+- constant `MEMTAG_RENDERER = 5` CPU side renderer data
+- constant `MEMTAG_RENDER_SNAPSHOT = 4` state copied for the renderer at the end of a frame
+- constant `MEMTAG_SOUND = 15`
+- constant `MEMTAG_STREAMING = 11` streaming I/O buffers and resident pools
+- constant `const size_t MEM_POOL_MAX_SIZE` small object pools: any thread, no locks; sizes above MEM_POOL_MAX_SIZE go to Mem_AllocTagged
+- class `class idFixedList` idFixedList&lt;T> Capacity fixed by Init(); storage tagged. Never reallocates, so pointers to its elements stay valid. Elements are constructed in place on Append() and destroyed on Clear() / RemoveIndexFast() / Shutdown().
+- method `T &idFixedList::operator[]( int index )`
+- method `T *idFixedList::Alloc( void )` NULL (and an overrun counted for the tag) when full
+- method `T *idFixedList::Ptr( void )`
+- method `bool idFixedList::Append( const T &value )` false (and an overrun counted for the tag) when full
+- method `bool idFixedList::IsFull( void ) const`
+- method `const T &idFixedList::operator[]( int index ) const`
+- method `const T *idFixedList::Ptr( void ) const`
+- method `idFixedList::idFixedList<T>( const idFixedList<T> & )`
+- method `idFixedList::idFixedList<T>( void )`
+- method `idFixedList::~idFixedList<T>( void )`
+- method `int idFixedList::Capacity( void ) const`
+- method `int idFixedList::Num( void ) const`
+- method `void idFixedList::Clear( void )`
+- method `void idFixedList::Init( int newCapacity, memTag_t newTag )` allocates room for exactly 'capacity' elements; call again to resize (drops the contents)
+- method `void idFixedList::RemoveIndexFast( int index )`
+- method `void idFixedList::Shutdown( void )`
+- method `void idFixedList::operator=( const idFixedList<T> & )`
+- member `T *idFixedList::list`
+- member `int idFixedList::capacity`
+- member `int idFixedList::num`
+- member `memTag_t idFixedList::tag`
+
+## neo/framework/OriginalDoom3.cpp (ours)
+
+- function `bool Com_OriginalAllowsLooseFile( const char *gameDir, const char *relativePath, bool isFolder )` Whether a loose file, or (isFolder) the listing of a folder, may be used: configs, savegames and the like. Always true for mod folders.
+- function `bool Com_OriginalAllowsPak( const char *gameDir, const char *pakName )` File system filters. gameDir is the game folder ("base", "d3xp", a mod folder). Whether a pk4 is one the game shipped or was patched with. Always true for mod folders.
+- function `bool Com_OriginalDoom3( void )` True while the mode is on. Always false for other games (Quake 4, Prey).
+- function `static bool IsGameContentDir( const char *gameDir )`
+- function `static bool IsNumberedPak( const char *name, const char *prefix, int numDigits )` name = prefix, then exactly numDigits digits, then ".pk4"
+- function `void Com_ApplyOriginalDoom3( void )` Overrides the cvars. Must run after the config files were executed and before the command line is re-applied, so "+set" still wins. Does nothing when the mode is off.
+- function `void Com_EndOriginalDoom3( void )` Leaves the mode and gives all cvars their real values back (a mod was picked in the main menu).
+- variable `static const originalValue_t[59] originalValues` Names that don't exist in a build are harmless: they become plain unsaved variables. Gameplay and gore only. The user wants graphics (ray tracing, lighting, 3D surfaces, visual animation) and engine optimizations left exactly as the player has them set, so no r_* or image_* rows here. Comfort options (subtitles, rumble, head bob, HUD layout, skipping the intro) are the player's too.
+- cvar `com_originalDoom3 "0"` play Doom 3 as shipped: only the game's own files, without our gameplay and gore changes. Graphics stay as set. Command line or launcher only; your own settings are kept
+- struct `struct originalValue_t`
+- member `const char *originalValue_t::name`
+- member `const char *originalValue_t::value`
+
+## neo/framework/PhysicsService.h (ours)
+
+- enum `enum physConstraintType_t`
+- enum `enum physJointType_t`
+- enum `enum physLayer_t`
+- enum `enum physMotion_t`
+- enum `enum physShape_t`
+- typedef `typedef enum physConstraintType_t physConstraintType_t`
+- typedef `typedef enum physJointType_t physJointType_t`
+- typedef `typedef enum physLayer_t physLayer_t`
+- typedef `typedef enum physMotion_t physMotion_t`
+- typedef `typedef enum physShape_t physShape_t`
+- typedef `typedef idPhysicsService *(*)() physicsServiceFunc_t` what FT_PhysicsService hands out
+- typedef `typedef struct physBodyDesc_s physBodyDesc_t`
+- typedef `typedef struct physBodyState_s physBodyState_t`
+- typedef `typedef struct physConstraintDesc_s physConstraintDesc_t`
+- typedef `typedef struct physContact_s physContact_t` a new touch between two bodies during the last Step, reported once per body (so twice per pair when both bodies ask for contacts); "body" is the one the report is for
+- typedef `typedef struct physJointDesc_s physJointDesc_t` A joint between body A (the limb) and body B (what it hangs on). Unlike physConstraintDesc_t each body has its own frame in its own local space, so the joint doesn't depend on the pose the bodies are in right now.
+- typedef `typedef struct physRayResult_s physRayResult_t`
+- typedef `typedef struct physVehicleDesc_s physVehicleDesc_t`
+- typedef `typedef struct physWheelDesc_s physWheelDesc_t`
+- typedef `typedef struct physWheelState_s physWheelState_t`
+- constant `PHYS_CONSTRAINT_CONE = 4` point + the twist axis may tilt up to limits[1] radians from axis
+- constant `PHYS_CONSTRAINT_FIXED = 0` welds two bodies
+- constant `PHYS_CONSTRAINT_HINGE = 2` rotation around axis through anchor, limits in radians
+- constant `PHYS_CONSTRAINT_POINT = 1` ball and socket at anchor
+- constant `PHYS_CONSTRAINT_SLIDER = 3` translation along axis, limits in units
+- constant `PHYS_CONSTRAINT_SWINGTWIST = 5` ragdoll joint: twist around axis (limits[0..1]), swing (limits[2], limits[3])
+- constant `PHYS_JOINT_DISTANCE = 4` the two points stay between limits[0] and limits[1] units apart
+- constant `PHYS_JOINT_FIXED = 0` welds A to B in the pose the two frames describe
+- constant `PHYS_JOINT_HINGE = 2` A turns around the common axis, limits in radians (0: the normals line up)
+- constant `PHYS_JOINT_SLIDER = 3` A slides along the common axis, limits in units
+- constant `PHYS_JOINT_SWINGTWIST = 1` ball joint: the frames' points meet, swing and twist of A are limited
+- constant `PHYS_LAYER_DEBRIS = 2` gibs, shells, chunks: hit static, moving and proxies, not each other
+- constant `PHYS_LAYER_MOVING = 1` props and anything that should hit everything
+- constant `PHYS_LAYER_PROXY = 3` kinematic stand-ins for game objects not simulated here (actors, movers)
+- constant `PHYS_LAYER_STATIC = 0` static world: collides with moving and debris
+- constant `PHYS_MOTION_DYNAMIC = 2` simulated
+- constant `PHYS_MOTION_KINEMATIC = 1` moved by the game (doors, platforms, proxies for actors and other physics)
+- constant `PHYS_MOTION_STATIC = 0` never moves (world, func_static)
+- constant `PHYS_NUM_LAYERS = 4`
+- constant `PHYS_SHAPE_BOX = 0` halfExtents: half size along the local axes
+- constant `PHYS_SHAPE_CAPSULE = 2` halfExtents[0]: radius, halfExtents[2]: half height of the cylinder part, along local z
+- constant `PHYS_SHAPE_CONVEX = 4` points: the convex hull of numPoints points (local space)
+- constant `PHYS_SHAPE_CYLINDER = 3` halfExtents[0]: radius, halfExtents[2]: half height, along local z
+- constant `PHYS_SHAPE_MESH = 5` points + indexes: triangle mesh (static or kinematic bodies only)
+- constant `PHYS_SHAPE_SPHERE = 1` halfExtents[0]: radius
+- constant `const int PHYSICS_SERVICE_VERSION` Version 2 added everything from SetBodyFilter on. New functions go to the END of the class and the structs of version 1 never change, so a game DLL built against an older version keeps working; a new struct starts with its size, set by its Init function.
+- constant `const int PHYS_LAYERS_ALL`
+- constant `const int PHYS_MAX_WHEELS`
+- macro `#define PHYS_LAYERBIT( layer )` bits for the layer masks of ray casts
+- class `class idPhysicsService` What a game library sees of the rigid body world. The implementation is in JoltPhysics.cpp.
+- method `idPhysicsService::~idPhysicsService( void )`
+- method `virtual bool idPhysicsService::CastRay( const float[3] start, const float[3] end, int layerMask, int ignoreBody, physRayResult_t &result ) const` closest hit of the segment start -> end on bodies of the layers in layerMask, skipping ignoreBody
+- method `virtual bool idPhysicsService::GetBodyState( int body, physBodyState_t &state ) const`
+- method `virtual bool idPhysicsService::GetWheelState( int vehicle, int wheel, physWheelState_t &state ) const`
+- method `virtual bool idPhysicsService::IsJointBroken( int joint ) const` true once it broke (breakForce); it stays broken until destroyed
+- method `virtual int idPhysicsService::CreateBody( const physBodyDesc_t &desc )` returns 0 when the description is invalid (and prints why)
+- method `virtual int idPhysicsService::CreateConstraint( const physConstraintDesc_t &desc )`
+- method `virtual int idPhysicsService::CreateJoint( const physJointDesc_t &desc )` the handle also works with DestroyConstraint
+- method `virtual int idPhysicsService::CreateVehicle( const physVehicleDesc_t &desc )` wheels on springs under a body; goes away with the body
+- method `virtual int idPhysicsService::GetContacts( physContact_t *contacts, int maxContacts )` new contacts of the last Step; returns how many were written
+- method `virtual int idPhysicsService::GetNumActiveBodies( void ) const`
+- method `virtual int idPhysicsService::GetNumBodies( void ) const`
+- method `virtual int idPhysicsService::GetVersion( void ) const`
+- method `virtual void idPhysicsService::AddAngularImpulse( int body, const float[3] impulse )`
+- method `virtual void idPhysicsService::AddImpulse( int body, const float[3] point, const float[3] impulse )`
+- method `virtual void idPhysicsService::DestroyBody( int body )`
+- method `virtual void idPhysicsService::DestroyConstraint( int constraint )`
+- method `virtual void idPhysicsService::DestroyVehicle( int vehicle )`
+- method `virtual void idPhysicsService::MoveKinematic( int body, const float[3] origin, const float[9] axis, float seconds )` kinematic bodies: reach this transform at the end of the next step (gives them velocity for pushing)
+- method `virtual void idPhysicsService::ResetWorld( const float[3] gravity )` removes every body and constraint, sets the gravity (game units per second squared)
+- method `virtual void idPhysicsService::SetBodyEnabled( int body, bool enabled )` takes a body out of the world without destroying it (hidden entities), and back in
+- method `virtual void idPhysicsService::SetBodyFilter( int body, int group, int contents, int clipMask, bool selfCollision )` Doom's contents rule on top of the layers: two bodies with a filter hit each other if the clip mask of one names the contents of the other. Bodies of the same group (> 0, the parts of one ragdoll) only do if both have selfCollision and no joint without "collide" connects them. Bodies without a filter hit everything their layer hits.
+- method `virtual void idPhysicsService::SetBodyFriction( int body, float friction )`
+- method `virtual void idPhysicsService::SetBodyGravity( int body, const float *gravity )` this body falls in its own direction from now on (units per second squared); NULL: with the world again
+- method `virtual void idPhysicsService::SetBodyGravityFactor( int body, float factor )`
+- method `virtual void idPhysicsService::SetBodyMass( int body, float mass, const float[9] inertia )` mass and inertia around the body's origin, 9 floats in local space, mass * units^2
+- method `virtual void idPhysicsService::SetBodyReportsContacts( int body, bool report )` contacts are only reported for bodies that ask for them
+- method `virtual void idPhysicsService::SetBodyTransform( int body, const float[3] origin, const float[9] axis, bool wake )` teleports; wake = wake the body (and what touches it)
+- method `virtual void idPhysicsService::SetBodyVelocity( int body, const float[3] linear, const float[3] angular )`
+- method `virtual void idPhysicsService::SetJointFriction( int joint, float friction )`
+- method `virtual void idPhysicsService::SetVehicleInput( int vehicle, float drive, float steer, float brake, float handBrake )` drive -1 (reverse) to 1, steer -1 (left) to 1 (right), brakes 0 to 1
+- method `virtual void idPhysicsService::SetWorldGravity( const float[3] gravity )`
+- method `virtual void idPhysicsService::SleepBody( int body )`
+- method `virtual void idPhysicsService::Step( float seconds, int subSteps )` advances the world; runs on worker threads, returns when done
+- method `virtual void idPhysicsService::WakeBody( int body )`
+- struct `struct physBodyDesc_s`
+- member `bool physBodyDesc_s::continuous` swept collision for small fast bodies (debris, shells)
+- member `bool physBodyDesc_s::startAwake`
+- member `const float *physBodyDesc_s::points` xyz per point, local space
+- member `const idMaterial *const *physBodyDesc_s::materials` surface materials reported by contacts and rays
+- member `const int *physBodyDesc_s::indexes` 3 per triangle (mesh)
+- member `const int *physBodyDesc_s::triangleMaterials` per triangle index into materials (mesh, optional)
+- member `float physBodyDesc_s::angularDamping`
+- member `float physBodyDesc_s::density` mass per cubic unit when mass is 0
+- member `float physBodyDesc_s::friction`
+- member `float physBodyDesc_s::gravityFactor` 1 = normal gravity
+- member `float physBodyDesc_s::linearDamping`
+- member `float physBodyDesc_s::mass` > 0: total mass; 0: from density
+- member `float physBodyDesc_s::restitution` bounciness, 0..1
+- member `float[3] physBodyDesc_s::angularVelocity` radians per second, world space
+- member `float[3] physBodyDesc_s::halfExtents`
+- member `float[3] physBodyDesc_s::linearVelocity`
+- member `float[3] physBodyDesc_s::origin`
+- member `float[9] physBodyDesc_s::axis`
+- member `int physBodyDesc_s::layer` physLayer_t
+- member `int physBodyDesc_s::motion` physMotion_t
+- member `int physBodyDesc_s::numMaterials` convex and primitive shapes use materials[0]
+- member `int physBodyDesc_s::numPoints`
+- member `int physBodyDesc_s::numTriangles`
+- member `int physBodyDesc_s::shape` physShape_t
+- member `int physBodyDesc_s::userData` game value reported with contacts and rays (entity number)
+- struct `struct physBodyState_s`
+- member `bool physBodyState_s::awake`
+- member `float[3] physBodyState_s::angularVelocity`
+- member `float[3] physBodyState_s::linearVelocity`
+- member `float[3] physBodyState_s::origin`
+- member `float[9] physBodyState_s::axis`
+- struct `struct physConstraintDesc_s`
+- member `float physConstraintDesc_s::friction` motor friction torque or force, 0 = free
+- member `float[3] physConstraintDesc_s::anchor` world space
+- member `float[3] physConstraintDesc_s::axis` world space, unit length
+- member `float[3] physConstraintDesc_s::normal` world space, perpendicular to axis (hinge, swing twist)
+- member `float[4] physConstraintDesc_s::limits` see the types; both 0 = no limit
+- member `int physConstraintDesc_s::bodyA` 0: the world
+- member `int physConstraintDesc_s::bodyB`
+- member `int physConstraintDesc_s::type` physConstraintType_t
+- struct `struct physContact_s` a new touch between two bodies during the last Step, reported once per body (so twice per pair when both bodies ask for contacts); "body" is the one the report is for
+- member `const idMaterial *physContact_s::otherMaterial` surface of otherBody that was hit (may be NULL)
+- member `float physContact_s::speed` approach speed along the normal, units per second (>= 0)
+- member `float[3] physContact_s::normal` surface normal of otherBody at the contact, pointing at body
+- member `float[3] physContact_s::point`
+- member `int physContact_s::body`
+- member `int physContact_s::otherBody`
+- member `int physContact_s::otherUserData` of otherBody
+- member `int physContact_s::userData` of body
+- struct `struct physJointDesc_s` A joint between body A (the limb) and body B (what it hangs on). Unlike physConstraintDesc_t each body has its own frame in its own local space, so the joint doesn't depend on the pose the bodies are in right now.
+- method `void physJointDesc_s::Init( int jointType, int a, int b )`
+- member `bool physJointDesc_s::collide` the two bodies may hit each other
+- member `bool physJointDesc_s::pyramid` the two swings are limited independently instead of as a cone
+- member `float physJointDesc_s::breakForce` the joint lets go above this force (jerks count, so allow several times the weight), 0: never
+- member `float physJointDesc_s::friction` friction torque per unit of force the joint carries (a length)
+- member `float physJointDesc_s::swingNormal` swing twist: largest turn around normalB, radians (pi = free)
+- member `float physJointDesc_s::swingSide` largest turn around normalB x axisB, radians
+- member `float[2] physJointDesc_s::limits` limits[0] > limits[1]: no limit. swing twist: the twist, radians
+- member `float[3] physJointDesc_s::anchorA`
+- member `float[3] physJointDesc_s::anchorB`
+- member `float[3] physJointDesc_s::axisA` twist, hinge or slide axis, unit length
+- member `float[3] physJointDesc_s::axisB`
+- member `float[3] physJointDesc_s::normalA` perpendicular to axisA
+- member `float[3] physJointDesc_s::normalB`
+- member `int physJointDesc_s::bodyA`
+- member `int physJointDesc_s::bodyB` 0: the world, its frame is in world space
+- member `int physJointDesc_s::size` sizeof( physJointDesc_t ), so the struct can grow at the end
+- member `int physJointDesc_s::type` physJointType_t
+- struct `struct physRayResult_s`
+- member `const idMaterial *physRayResult_s::material`
+- member `float physRayResult_s::fraction`
+- member `float[3] physRayResult_s::normal`
+- member `float[3] physRayResult_s::point`
+- member `int physRayResult_s::body` 0: no hit
+- member `int physRayResult_s::userData`
+- struct `struct physVehicleDesc_s`
+- method `void physVehicleDesc_s::Init( int hull )`
+- member `const physWheelDesc_t *physVehicleDesc_s::wheels`
+- member `float physVehicleDesc_s::engineTorque`
+- member `float physVehicleDesc_s::maxRPM`
+- member `float physVehicleDesc_s::maxTilt` radians the vehicle may lean at most, 0: it may roll over
+- member `float[3] physVehicleDesc_s::forward` local space of the body
+- member `float[3] physVehicleDesc_s::up`
+- member `int physVehicleDesc_s::body` a dynamic body: the hull
+- member `int physVehicleDesc_s::numWheels`
+- member `int physVehicleDesc_s::size` sizeof( physVehicleDesc_t )
+- struct `struct physWheelDesc_s`
+- member `bool physWheelDesc_s::driven` the engine turns it; driven wheels go in pairs, left then right
+- member `float physWheelDesc_s::brakeTorque` mass * units^2 / seconds^2, like every torque here
+- member `float physWheelDesc_s::grip` scales the tire's friction, 1 = a normal tire
+- member `float physWheelDesc_s::handBrakeTorque`
+- member `float physWheelDesc_s::maxSteerAngle` radians, 0: doesn't steer
+- member `float physWheelDesc_s::radius`
+- member `float physWheelDesc_s::suspensionDamping` 0: bounces forever, 1: doesn't bounce
+- member `float physWheelDesc_s::suspensionFrequency` spring, oscillations per second (1 to 2 for a car)
+- member `float physWheelDesc_s::suspensionMax`
+- member `float physWheelDesc_s::suspensionMin` distance of the wheel's center below position, units
+- member `float physWheelDesc_s::width`
+- member `float[3] physWheelDesc_s::position` where the suspension is fixed, local space of the vehicle body
+- struct `struct physWheelState_s`
+- member `bool physWheelState_s::onGround`
+- member `const idMaterial *physWheelState_s::groundMaterial` NULL in the air
+- member `float physWheelState_s::speed` radians per second, positive: rolls forward
+- member `float[3] physWheelState_s::origin` center of the wheel, world space
+- member `float[9] physWheelState_s::axis` world space, rows as in Doom's vehicles: forward, left, up, with steering and rolling
+
+## neo/framework/Profiling.h
+
+- macro `#define D3P_BeginCPUSample(NAME)`
+- macro `#define D3P_BeginCPUSampleDynamic(ID, NAMESTR)` NAMESTR is a dynamic string to be used as name, ID must be a static name (not string, like in D3P_BeginCPUSample())
+- macro `#define D3P_CPUSampleFn()` scoped sample for whole function, using the function name as name (no backtrace => cheaper)
+- macro `#define D3P_CPUSampleFnBacktrace()` scoped sample for whole function with its backtrace, using the function name as name
+- macro `#define D3P_EndCPUSample(ID_NAME)` ID_NAME is the ID from D3_PROF_BeginCPUSampleDynamic or the NAME from D3P_BeginCPUSample
+- macro `#define D3P_FRAMEMARK`
+- macro `#define D3P_NAMED_FRAMEMARK(NAMESTR)` at least tracy supports defining additional frame marks (though D3P_FRAMEMARK must always be set!) useful to visualize renderframes (starting/ending at GLimp_SwapBuffers()) vs engine frames (idCommonLocal::Frame())
+- macro `#define D3P_ScopedCPUSample(NAME)`
+- macro `#define D3_PROFILING_ENABLED`
+
+## neo/framework/Session.cpp
+
+- function `bool Com_UncappedFrames( void )` Only single player gameplay: the menus have nothing to smooth, multiplayer has its own prediction, and demos, AVI captures and the debug pacing cvars need one frame per tic.
+- function `static const idDict *Q4_LoadingMapDefDict( const char *mapName )` Quake 4 picks its loading screen from the map's mapDef instead of guis/map/&lt;map>.gui. A mapDef either names its own gui ("loadgui") or only a picture ("loadimage"), which the shared guis/loading/generic.gui shows through gui::loading_bkgnd.
+- function `static idFile *OpenQuickSave( int index )` NULL if there is none with that number yet.
+- function `static idStr FindUnusedFileName( const char *format )`
+- function `static idStr QuickSaveName( int index )` The first one is just called "QuickSave" without a number, the others "QuickSave2", "QuickSave3" etc.
+- function `static void LoadMap( const char *command, idStr map, bool developer )` Starts a new game on the map. If it is in an addon pak the engine reloads first and then runs the command again.
+- function `static void Q4_PickLoadingGui( const char *mapName, const idStr &strippedName, char[1024] guiMap )`
+- function `static void Q4_SetLoadingGuiState( idUserInterface *gui, const char *mapName, const idStr &strippedName )`
+- function `static void Sess_WritePrecache_f( const idCmdArgs &args )`
+- function `static void Session_AVICmdDemo_f( const idCmdArgs &args )`
+- function `static void Session_AVIDemo_f( const idCmdArgs &args )`
+- function `static void Session_AVIGame_f( const idCmdArgs &args )`
+- function `static void Session_CompressDemo_f( const idCmdArgs &args )`
+- function `static void Session_DemoShot_f( const idCmdArgs &args )`
+- function `static void Session_DevMap_f( const idCmdArgs &args )` Restart the server on a different map in developer mode
+- function `static void Session_Disconnect_f( const idCmdArgs &args )`
+- function `static void Session_ExitCmdDemo_f( const idCmdArgs &args )`
+- function `static void Session_Map_f( const idCmdArgs &args )` Restart the server on a different map
+- function `static void Session_PlayCmdDemo_f( const idCmdArgs &args )`
+- function `static void Session_PlayDemo_f( const idCmdArgs &args )`
+- function `static void Session_PromptKey_f( const idCmdArgs &args )`
+- function `static void Session_RecordDemo_f( const idCmdArgs &args )`
+- function `static void Session_StopRecordingDemo_f( const idCmdArgs &args )`
+- function `static void Session_TestGUI_f( const idCmdArgs &args )`
+- function `static void Session_TestMap_f( const idCmdArgs &args )`
+- function `static void Session_TimeCmdDemo_f( const idCmdArgs &args )`
+- function `static void Session_TimeDemoQuit_f( const idCmdArgs &args )`
+- function `static void Session_TimeDemo_f( const idCmdArgs &args )`
+- function `static void Session_WriteCmdDemo_f( const idCmdArgs &args )`
+- function `void LoadGame_f( const idCmdArgs &args )`
+- function `void SaveGame_f( const idCmdArgs &args )`
+- function `void Session_Hitch_f( const idCmdArgs &args )`
+- function `void Session_RescanSI_f( const idCmdArgs &args )`
+- function `void TakeViewNotes2_f( const idCmdArgs &args )`
+- function `void TakeViewNotes_f( const idCmdArgs &args )`
+- constant `const int PREVIEW_HEIGHT`
+- constant `const int PREVIEW_WIDTH`
+- constant `const int PREVIEW_X` these must be kept up to date with window Levelshot in guis/mainmenu.gui
+- constant `const int PREVIEW_Y`
+- constant `static const int ANGLE_GRAPH_HEIGHT` idSessionLocal::DrawCmdGraph Graphs yaw angle for testing smoothness
+- constant `static const int ANGLE_GRAPH_STRETCH`
+- macro `#define CDKEY_DIGITS` digits to letters table
+- macro `#define CDKEY_FILEPATH`
+- macro `#define XPKEY_FILEPATH`
+- cvar `com_skipIntroVideos "0"` start a new game without the intro movie
+- cvar `com_uncapFPS "1"` 1 = draw as many frames as the machine manages, smoothed between the game's 60 updates a second (shows the world up to 1/60 s later, costs CPU time for every extra frame), 0 = one frame per game update, 60 at most
+- command `aviCmdDemo = Session_AVICmdDemo_f` writes AVIs for a command demo
+- command `aviDemo = Session_AVIDemo_f` writes AVIs for a demo
+- command `aviGame = Session_AVIGame_f` writes AVIs for the current game
+- command `compressDemo = Session_CompressDemo_f` compresses a demo file
+- command `demoShot = Session_DemoShot_f` writes a screenshot for a demo
+- command `devmap = Session_DevMap_f` loads a map in developer mode
+- command `disconnect = Session_Disconnect_f` disconnects from a game
+- command `exitCmdDemo = Session_ExitCmdDemo_f` exits a command demo
+- command `hitch = Session_Hitch_f` hitches the game
+- command `loadGame = LoadGame_f` loads a game
+- command `map = Session_Map_f` loads a map
+- command `playCmdDemo = Session_PlayCmdDemo_f` plays back a command demo
+- command `playDemo = Session_PlayDemo_f` plays back a demo
+- command `promptKey = Session_PromptKey_f` prompt and sets the CD Key
+- command `recordDemo = Session_RecordDemo_f` records a demo
+- command `rescanSI = Session_RescanSI_f` internal - rescan serverinfo cvars and tell game
+- command `saveGame = SaveGame_f` saves a game
+- command `stopRecording = Session_StopRecordingDemo_f` stops demo recording
+- command `takeViewNotes = TakeViewNotes_f` take notes about the current map from the current view
+- command `takeViewNotes2 = TakeViewNotes2_f` extended take view notes
+- command `testGUI = Session_TestGUI_f` tests a gui
+- command `testmap = Session_TestMap_f` tests a map
+- command `timeCmdDemo = Session_TimeCmdDemo_f` times a command demo
+- command `timeDemo = Session_TimeDemo_f` times a demo
+- command `timeDemoQuit = Session_TimeDemoQuit_f` times a demo and quits
+- command `writeCmdDemo = Session_WriteCmdDemo_f` writes a command demo
+- command `writePrecache = Sess_WritePrecache_f` writes precache commands
+- method `bool idSessionLocal::IsPlayingSinglePlayer( bool allowFixedTic ) const` Uncapped Frame Rate
+- method `bool idSessionLocal::LoadGame( const char *saveName )`
+- method `bool idSessionLocal::MaybeWaitOnCDKey( void )` return true if we actually waiting on an auth reply
+- method `bool idSessionLocal::QuickLoad( void )`
+- method `bool idSessionLocal::QuickSave( void )` Takes a free number, or the oldest one if all com_numQuicksaves are used.
+- method `bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char *saveFileName )` DG: added saveFileName so we can set a sensible filename for autosaves (see comment in MoveToNewMap())
+- method `const char *idSessionLocal::GetAuthMsg( void )`
+- method `idSessionLocal::idSessionLocal( void )`
+- method `idSessionLocal::~idSessionLocal( void )`
+- method `idStr idSessionLocal::GetAutoSaveName( const char *mapName ) const`
+- method `int idSessionLocal::GetBytesNeededForMapLoad( const char *mapName )`
+- method `int idSessionLocal::GetLocalClientNum( void )`
+- method `virtual bool idSessionLocal::CDKeysAreValid( bool strict )` checking that the key is present and uses only valid characters if d3xp is installed, check for a valid xpkey as well emit an auth packet to the master if possible and needed
+- method `virtual bool idSessionLocal::CheckKey( const char *key, bool netConnect, bool[2] offline_valid )` the function will only modify keys to _OK or _CHECKING if the offline checks are passed if the function returns false, the offline checks failed, and offline_valid holds which keys are bad
+- method `virtual bool idSessionLocal::IsMultiplayer( void )`
+- method `virtual bool idSessionLocal::ProcessEvent( const sysEvent_t *event )`
+- method `virtual bool idSessionLocal::WaitingForGameAuth( void )`
+- method `virtual const char *idSessionLocal::GetCDKey( bool xp )`
+- method `virtual const char *idSessionLocal::GetCurrentMapName( void )`
+- method `virtual int idSessionLocal::GetSaveGameVersion( void )`
+- method `virtual void idSessionLocal::CDKeysAuthReply( bool valid, const char *auth_msg )`
+- method `virtual void idSessionLocal::ClearCDKey( bool[2] valid )` idSessionLocal::ClearKey
+- method `virtual void idSessionLocal::Frame( void )`
+- method `virtual void idSessionLocal::Init( void )` Called in an orderly fashion at system startup, so commands, cvars, files, etc are all available
+- method `virtual void idSessionLocal::PacifierUpdate( void )`
+- method `virtual void idSessionLocal::ReadCDKey( void )`
+- method `virtual void idSessionLocal::SetPlayingSoundWorld( void )`
+- method `virtual void idSessionLocal::Shutdown( void )`
+- method `virtual void idSessionLocal::Stop( void )` called on errors and game exits
+- method `virtual void idSessionLocal::TimeHitch( int msec )` this is used by the sound system when an OnDemand sound is loaded, so the game action doesn't advance and get things out of sync
+- method `virtual void idSessionLocal::UpdateScreen( bool outOfSequence )`
+- method `virtual void idSessionLocal::WriteCDKey( void )`
+- method `void idSessionLocal::AVICmdDemo( const char *name )`
+- method `void idSessionLocal::AVIGame( const char *name )` Start AVI recording the current game session
+- method `void idSessionLocal::AVIRenderDemo( const char *name )`
+- method `void idSessionLocal::AdvanceRenderDemo( bool singleFrameOnly )`
+- method `void idSessionLocal::BeginAVICapture( const char *name )`
+- method `void idSessionLocal::Clear( void )`
+- method `void idSessionLocal::ClearWipe( void )`
+- method `void idSessionLocal::CompleteWipe( void )`
+- method `void idSessionLocal::CompressDemoFile( const char *scheme, const char *name )`
+- method `void idSessionLocal::DemoShot( const char *name )` A demoShot is a single frame demo
+- method `void idSessionLocal::Draw( void )`
+- method `void idSessionLocal::DrawCmdGraph( void )`
+- method `void idSessionLocal::DrawWipeModel( void )` called by Draw when the scene to scene wipe is still running
+- method `void idSessionLocal::EmitGameAuth( void )` we toggled some key state to CDKEY_CHECKING. send a standalone auth packet to validate
+- method `void idSessionLocal::EndAVICapture( void )`
+- method `void idSessionLocal::ExecuteMapChange( bool noFadeWipe )` Performs the initialization of a game based on mapSpawnData, used for both single player and multiplayer, but not for renderDemos, which don't create a game at all. Exits with mapSpawned = true
+- method `void idSessionLocal::LoadCmdDemoFromFile( idFile *file )`
+- method `void idSessionLocal::LoadLoadingGui( const char *mapName )`
+- method `void idSessionLocal::MoveToNewMap( const char *mapName )` Leaves the existing userinfo and serverinfo
+- method `void idSessionLocal::RunGameTic( void )`
+- method `void idSessionLocal::SaveCmdDemoToFile( idFile *file )` SaveCmdDemoFromFile
+- method `void idSessionLocal::ScrubSaveGameFileName( idStr &saveFileName ) const` Turns a bad file name into a good one or your money back
+- method `void idSessionLocal::SetBytesNeededForMapLoad( const char *mapName, int bytesNeeded )`
+- method `void idSessionLocal::ShowLoadingGui( void )`
+- method `void idSessionLocal::StartNewGame( const char *mapName, bool devmap )` loads a map and starts a new game on it
+- method `void idSessionLocal::StartPlayingCmdDemo( const char *demoName )`
+- method `void idSessionLocal::StartPlayingRenderDemo( idStr name )`
+- method `void idSessionLocal::StartRecordingRenderDemo( const char *name )`
+- method `void idSessionLocal::StartWipe( const char *materialName, bool hold )` Draws and captures the current state, then starts a wipe with that image
+- method `void idSessionLocal::StopPlayingRenderDemo( void )` Reports timeDemo numbers and finishes any avi recording
+- method `void idSessionLocal::StopRecordingRenderDemo( void )`
+- method `void idSessionLocal::TakeNotes( const char *p, bool extended )`
+- method `void idSessionLocal::TestGUI( const char *name )`
+- method `void idSessionLocal::TimeCmdDemo( const char *demoName )`
+- method `void idSessionLocal::TimeRenderDemo( const char *name, bool twice )`
+- method `void idSessionLocal::UnloadMap( void )` Performs cleanup that needs to happen between maps, or when a game is exited. Exits with mapSpawned = false
+- method `void idSessionLocal::WriteCmdDemo( const char *name, bool save )` Dumps the accumulated commands for the current level. This should still work after disconnecting from a level
+
+## neo/framework/Session.h
+
+- enum `enum msgBoxType_t`
+- typedef `typedef const char *(*)(const char *) HandleGuiCommand_t`
+- typedef `typedef enum msgBoxType_t msgBoxType_t`
+- typedef `typedef struct logStats_t logStats_t` needed by the gui system for the load game menu
+- variable `idSession *session`
+- constant `MSG_ABORT = 1`
+- constant `MSG_CDKEY = 5`
+- constant `MSG_INFO = 6`
+- constant `MSG_OK = 0`
+- constant `MSG_OKCANCEL = 2`
+- constant `MSG_PROMPT = 4`
+- constant `MSG_WAIT = 7`
+- constant `MSG_YESNO = 3`
+- constant `static const int MAX_LOGGED_STATS` log every half second
+- class `class idSession`
+- method `idSession::~idSession( void )`
+- method `virtual bool idSession::CDKeysAreValid( bool strict )` verify the current set of keys for validity strict -> keys in state CDKEY_CHECKING state are not ok
+- method `virtual bool idSession::CheckKey( const char *key, bool netConnect, bool[2] offline_valid )` check keys for validity when typed in by the user ( with checksum verification ) store the new set of keys if they are found valid
+- method `virtual bool idSession::IsMultiplayer( void )` Returns true if a multiplayer game is running. CVars and commands are checked differently in multiplayer mode.
+- method `virtual bool idSession::ProcessEvent( const sysEvent_t *event )` Processes the given event.
+- method `virtual bool idSession::WaitingForGameAuth( void )`
+- method `virtual const char *idSession::GetCDKey( bool xp )` returns NULL for if xp is true and xp key is not valid or not present
+- method `virtual const char *idSession::GetCurrentMapName( void )`
+- method `virtual const char *idSession::MessageBox( msgBoxType_t type, const char *message, const char *title, bool wait, const char *fire_yes, const char *fire_no, bool network )` fires up the optional GUI event, also returns them if you set wait to true if MSG_PROMPT and wait, returns the prompt string or NULL if aborted if MSG_CDKEY and want, returns the cd key or NULL if aborted network tells wether one should still run the network loop in a wait dialog
+- method `virtual int idSession::GetSaveGameVersion( void )`
+- method `virtual void idSession::CDKeysAuthReply( bool valid, const char *auth_msg )` got reply from master about the keys. if !valid, auth_msg given
+- method `virtual void idSession::ClearCDKey( bool[2] valid )` wipe the key on file if the network check finds it invalid
+- method `virtual void idSession::DownloadProgressBox( backgroundDownload_t *bgl, const char *title, int progress_start, int progress_end )` monitor this download in a progress box to either abort or completion
+- method `virtual void idSession::Frame( void )` Called every frame, possibly spinning in place if we are above maxFps, or we haven't advanced at least one demo frame. Returns the number of milliseconds since the last frame.
+- method `virtual void idSession::GuiFrameEvents( void )` Updates gui and dispatched events to it
+- method `virtual void idSession::Init( void )` Called in an orderly fashion at system startup, so commands, cvars, files, etc are all available.
+- method `virtual void idSession::PacifierUpdate( void )` Called when console prints happen, allowing the loading screen to redraw if enough time has passed.
+- method `virtual void idSession::ReadCDKey( void )` read and write the cd key data to files doesn't perform any validity checks
+- method `virtual void idSession::SetCDKeyGuiVars( void )` configure gui variables for mainmenu.gui and cd key state
+- method `virtual void idSession::SetGUI( idUserInterface *gui, HandleGuiCommand_t handle )`
+- method `virtual void idSession::SetPlayingSoundWorld( void )`
+- method `virtual void idSession::Shutdown( void )` Shut down the session.
+- method `virtual void idSession::StartMenu( bool playIntro )` Activates the main menu
+- method `virtual void idSession::Stop( void )` Called on errors and game exits.
+- method `virtual void idSession::StopBox( void )`
+- method `virtual void idSession::TimeHitch( int msec )` this is used by the sound system when an OnDemand sound is loaded, so the game action doesn't advance and get things out of sync
+- method `virtual void idSession::UpdateScreen( bool outOfSequence )` Redraws the screen, handling games, guis, console, etc during normal once-a-frame updates, outOfSequence will be false, but when the screen is updated in a modal manner, as with utility output, the mouse cursor will be released if running windowed.
+- method `virtual void idSession::WriteCDKey( void )`
+- member `idDemoFile *idSession::readDemo` The renderer and sound system will write changes to writeDemo. Demos can be recorded and played at the same time when splicing.
+- member `idDemoFile *idSession::writeDemo`
+- member `idRenderWorld *idSession::rw` The render world and sound world used for this session.
+- member `idSoundWorld *idSession::sw`
+- member `int idSession::renderdemoVersion`
+- struct `struct logStats_t` needed by the gui system for the load game menu
+- member `short logStats_t::combat`
+- member `short logStats_t::health`
+- member `short logStats_t::heartRate`
+- member `short logStats_t::stamina`
+
+## neo/framework/Session_local.h
+
+- enum `enum timeDemo_t`
+- typedef `typedef enum timeDemo_t timeDemo_t`
+- typedef `typedef struct logCmd_t logCmd_t`
+- typedef `typedef struct mapSpawnData_t mapSpawnData_t`
+- variable `idSessionLocal sessLocal`
+- constant `TD_NO = 0`
+- constant `TD_YES = 1`
+- constant `TD_YES_THEN_QUIT = 2`
+- constant `const int CONNECT_TRANSMIT_TIME`
+- constant `const int MAX_LOGGED_USERCMDS` one hour of single player, 15 minutes of four player
+- constant `const int USERCMD_PER_DEMO_FRAME`
+- struct `struct fileTIME_T`
+- method `int fileTIME_T::operator int( void )`
+- member `int fileTIME_T::index`
+- member `time_t fileTIME_T::timeStamp`
+- class `class idSessionLocal : idSession`
+- enum `enum idSessionLocal::cdKeyState_t`
+- typedef `typedef enum cdKeyState_t idSessionLocal::cdKeyState_t`
+- method `bool idSessionLocal::IsDemoVersion( void )` DG: true if running the Demo version of Doom3 (for FT_IsDemo, see Common.h)
+- method `bool idSessionLocal::IsLoadingMap( void ) const` Benchmark
+- method `void idSessionLocal::LoadSession( const char *name )`
+- method `void idSessionLocal::PlayIntroGui( void )`
+- method `void idSessionLocal::SaveSession( const char *name )`
+- variable `static idCVar idSessionLocal::com_aviDemoHeight`
+- variable `static idCVar idSessionLocal::com_aviDemoSamples`
+- variable `static idCVar idSessionLocal::com_aviDemoTics`
+- variable `static idCVar idSessionLocal::com_aviDemoWidth`
+- variable `static idCVar idSessionLocal::com_disableAutoSaves`
+- variable `static idCVar idSessionLocal::com_fixedTic`
+- variable `static idCVar idSessionLocal::com_guid`
+- variable `static idCVar idSessionLocal::com_minTics`
+- variable `static idCVar idSessionLocal::com_numQuicksaves`
+- variable `static idCVar idSessionLocal::com_showAngles`
+- variable `static idCVar idSessionLocal::com_showDemo`
+- variable `static idCVar idSessionLocal::com_showTics`
+- variable `static idCVar idSessionLocal::com_skipGameDraw`
+- variable `static idCVar idSessionLocal::com_wipeSeconds`
+- variable `static idCVar idSessionLocal::gui_configServerRate`
+- member `HandleGuiCommand_t idSessionLocal::guiHandle`
+- member `bool idSessionLocal::authWaitBox`
+- member `bool idSessionLocal::aviCaptureMode` if true, screenshots will be taken and sound captured
+- member `bool idSessionLocal::demoversion` DG: true if running the Demo version of Doom3, for FT_IsDemo (see Common.h)
+- member `bool idSessionLocal::insideExecuteMapChange` draw loading screen and update
+- member `bool idSessionLocal::insideUpdateScreen` true while inside ::UpdateScreen()
+- member `bool idSessionLocal::loadingSaveGame` currently loading map from a SaveGame
+- member `bool idSessionLocal::mapSpawned` cleared on Stop()
+- member `bool idSessionLocal::menuActive`
+- member `bool idSessionLocal::msgIgnoreButtons`
+- member `bool idSessionLocal::msgRunning`
+- member `bool idSessionLocal::syncNextGameFrame`
+- member `bool idSessionLocal::waitingOnBind`
+- member `bool idSessionLocal::wipeHold`
+- member `cdKeyState_t idSessionLocal::cdkey_state`
+- member `cdKeyState_t idSessionLocal::xpkey_state`
+- member `char[17] idSessionLocal::cdkey`
+- member `char[17] idSessionLocal::xpkey`
+- member `const idMaterial *idSessionLocal::whiteMaterial`
+- member `const idMaterial *idSessionLocal::wipeMaterial`
+- member `float idSessionLocal::aviDemoFrameCount`
+- member `idFile *idSessionLocal::cmdDemoFile` if non-zero, we are reading commands from a file
+- member `idFile *idSessionLocal::savegameFile` this is the savegame file to load from
+- member `idListGUI *idSessionLocal::guiMainMenu_MapList` easy map list handling
+- member `idSoundWorld *idSessionLocal::menuSoundWorld` so the game soundWorld can be muted
+- member `idStr idSessionLocal::authMsg`
+- member `idStr idSessionLocal::aviDemoShortName`
+- member `idStr idSessionLocal::currentMapName` for checking reload on same level
+- member `idStrList idSessionLocal::loadGameList`
+- member `idStrList idSessionLocal::modsList`
+- member `idStr[2] idSessionLocal::msgFireBack`
+- member `idUserInterface *idSessionLocal::guiActive` TODO: make this private (after sync networking removal and idnet tweaks)
+- member `idUserInterface *idSessionLocal::guiGameOver`
+- member `idUserInterface *idSessionLocal::guiInGame`
+- member `idUserInterface *idSessionLocal::guiIntro`
+- member `idUserInterface *idSessionLocal::guiLoading`
+- member `idUserInterface *idSessionLocal::guiMainMenu`
+- member `idUserInterface *idSessionLocal::guiMsg`
+- member `idUserInterface *idSessionLocal::guiMsgRestore` store the calling GUI for restore
+- member `idUserInterface *idSessionLocal::guiRestartMenu`
+- member `idUserInterface *idSessionLocal::guiTakeNotes`
+- member `idUserInterface *idSessionLocal::guiTest`
+- member `int idSessionLocal::authEmitTimeout`
+- member `int idSessionLocal::aviTicStart`
+- member `int idSessionLocal::bytesNeededForMapLoad` screen on prints
+- member `int idSessionLocal::demoTimeOffset`
+- member `int idSessionLocal::lastDemoTic`
+- member `int idSessionLocal::lastGameTic` while latchedTicNumber > lastGameTic, run game frames
+- member `int idSessionLocal::lastPacifierTime` we don't want to redraw the loading screen for every single console print that happens
+- member `int idSessionLocal::lastSaveIndex`
+- member `int idSessionLocal::latchedTicNumber` set to com_ticNumber each frame
+- member `int idSessionLocal::logIndex`
+- member `int idSessionLocal::msgRetIndex`
+- member `int idSessionLocal::numClients` from serverInfo
+- member `int idSessionLocal::numDemoFrames` for timeDemo and demoShot
+- member `int idSessionLocal::savegameVersion`
+- member `int idSessionLocal::statIndex`
+- member `int idSessionLocal::timeDemoStartTime`
+- member `int idSessionLocal::timeHitch`
+- member `logCmd_t[216000] idSessionLocal::loggedUsercmds`
+- member `logStats_t[7200] idSessionLocal::loggedStats`
+- member `mapSpawnData_t idSessionLocal::mapSpawnData` this is the information required to be set before ExecuteMapChange() is called, which can be saved off at any time with the following commands so it can all be played back
+- member `renderView_t idSessionLocal::currentDemoRenderView`
+- member `timeDemo_t idSessionLocal::timeDemo`
+- member `unsigned int idSessionLocal::wipeStartTime` DG: make wiping use Sys_Milliseconds() instead of tics so we can get rid of the AsyncThread
+- member `unsigned int idSessionLocal::wipeStopTime`
+- constant `idSessionLocal::CDKEY_CHECKING = 3` sent a check request ( gameAuth only )
+- constant `idSessionLocal::CDKEY_INVALID = 1` that key is wrong
+- constant `idSessionLocal::CDKEY_NA = 4` does not apply, xp key when xp is not present
+- constant `idSessionLocal::CDKEY_OK = 2` valid
+- constant `idSessionLocal::CDKEY_UNKNOWN = 0` need to perform checks on the key
+- constant `static const int idSessionLocal::CDKEY_AUTH_TIMEOUT`
+- constant `static const int idSessionLocal::CDKEY_BUF_LEN`
+- struct `struct logCmd_t`
+- member `int logCmd_t::consistencyHash`
+- member `usercmd_t logCmd_t::cmd`
+- struct `struct mapSpawnData_t`
+- member `idDict mapSpawnData_t::serverInfo`
+- member `idDict mapSpawnData_t::syncedCVars`
+- member `idDict[32] mapSpawnData_t::persistentPlayerInfo`
+- member `idDict[32] mapSpawnData_t::userInfo`
+- member `usercmd_t[32] mapSpawnData_t::mapSpawnUsercmd` needed for tracking delta angles
+
+## neo/framework/Session_menu.cpp
+
+- function `int idListSaveGameCompare( const fileTIME_T *a, const fileTIME_T *b )`
+- function `static void loadMod( const idStr &modName )` helper function to load a mod (from mods menu)
+- variable `idCVar joy_gamepadLayout` Button layout of gamepad. -1: auto (needs SDL 2.0.12 or newer), 0: XBox-style, 1: Nintendo-style, 2: PS4/5-style, 3: PS2/3-style
+- macro `#define NOTEDATFILE` idSessionLocal::HandleNoteCommands
+- method `bool idSessionLocal::BoxDialogSanityCheck( void )`
+- method `bool idSessionLocal::HandleSaveGameMenuCommand( idCmdArgs &args, int &icmd )` idSessionLocal::HandleSaveGameMenuCommands
+- method `idUserInterface *idSessionLocal::GetActiveMenu( void )`
+- method `virtual const char *idSessionLocal::MessageBox( msgBoxType_t type, const char *message, const char *title, bool wait, const char *fire_yes, const char *fire_no, bool network )`
+- method `virtual void idSessionLocal::DownloadProgressBox( backgroundDownload_t *bgl, const char *title, int progress_start, int progress_end )`
+- method `virtual void idSessionLocal::ExitMenu( void )`
+- method `virtual void idSessionLocal::GuiFrameEvents( void )`
+- method `virtual void idSessionLocal::SetCDKeyGuiVars( void )`
+- method `virtual void idSessionLocal::SetGUI( idUserInterface *gui, HandleGuiCommand_t handle )`
+- method `virtual void idSessionLocal::StartMenu( bool playIntro )` idSessionLocal::StartMainMenu
+- method `virtual void idSessionLocal::StopBox( void )`
+- method `void idSessionLocal::DispatchCommand( idUserInterface *gui, const char *menuCommand, bool doIngame )`
+- method `void idSessionLocal::GetSaveGameList( idStrList &fileList, idList<fileTIME_T> &fileTimes )`
+- method `void idSessionLocal::HandleInGameCommands( const char *menuCommand )` Executes any commands returned by the gui
+- method `void idSessionLocal::HandleIntroMenuCommands( const char *menuCommand )` Executes any commands returned by the gui
+- method `void idSessionLocal::HandleMainMenuCommands( const char *menuCommand )` Executes any commands returned by the gui
+- method `void idSessionLocal::HandleMsgCommands( const char *menuCommand )`
+- method `void idSessionLocal::HandleNoteCommands( const char *menuCommand )`
+- method `void idSessionLocal::HandleRestartMenuCommands( const char *menuCommand )` Executes any commands returned by the gui
+- method `void idSessionLocal::MenuEvent( const sysEvent_t *event )` Executes any commands returned by the gui
+- method `void idSessionLocal::SetMainMenuGuiVars( void )`
+- method `void idSessionLocal::SetMainMenuSkin( void )`
+- method `void idSessionLocal::SetModsMenuGuiVars( void )`
+- method `void idSessionLocal::SetPbMenuGuiVars( void )`
+- method `void idSessionLocal::SetSaveGameGuiVars( void )`
+- method `void idSessionLocal::UpdateMPLevelShot( void )`
+
+## neo/framework/StreamingIO.cpp (ours)
+
+- typedef `typedef struct streamIORequest_t streamIORequest_t`
+- function `int StreamIO_Read( idFile *file, int offset, int length, void *dest, int priority )` file: opened by the caller, owned by the streaming system until the request is released (it is closed then). Returns a handle > 0, or 0 when the queue is full (the file is still the caller's then).
+- function `int StreamIO_ReadWith( idFile *file, int length, void *dest, int priority, streamIOReader_t reader, void *data )`
+- function `static bool StreamIO_DoRead( const streamIORequest_t &r, double &msec )` Any thread, without the lock: only the thread that set STREAMIO_READING touches the request
+- function `static int StreamIO_Handle( int slot )`
+- function `static int StreamIO_Queue( idFile *file, int offset, int length, void *dest, int priority, streamIOReader_t reader, void *readerData )`
+- function `static int StreamIO_TakeQueued( void )`
+- function `static int StreamIO_Thread( void * )`
+- function `static streamIORequest_t *StreamIO_Find( int handle )`
+- function `static void StreamIO_Finish( streamIORequest_t &r, bool ok, double msec )`
+- function `static void StreamIO_Lock( void )`
+- function `static void StreamIO_Unlock( void )`
+- function `streamIOStatus_t StreamIO_Status( int handle )`
+- function `void StreamIO_GetStats( int &reads, double &megabytes, double &readMsec )` statistics since StreamIO_Init(): finished reads, their megabytes and the I/O thread's time reading
+- function `void StreamIO_Init( void )`
+- function `void StreamIO_Release( int handle )` cancels a queued read, waits for one in progress
+- function `void StreamIO_Shutdown( void )` waits for the read in progress, closes all files
+- variable `static struct sio`
+- member `SDL_Thread *thread`
+- member `bool initialized`
+- member `bool quit`
+- member `double megabytes`
+- member `double readMsec`
+- member `int pending` queued + reading
+- member `int reads` statistics (written under the lock)
+- member `sdlCond_t *done` the main thread waits for a read in progress
+- member `sdlCond_t *wake` the I/O thread waits for queued requests or quit
+- member `sdlMutex_t *lock`
+- member `streamIORequest_t[512] requests`
+- member `unsigned int nextOrder`
+- macro `#define SIO_HAVE_THREADS`
+- struct `struct streamIORequest_t`
+- member `idFile *streamIORequest_t::file`
+- member `int streamIORequest_t::generation` part of the handle, so a released slot's old handle is unknown
+- member `int streamIORequest_t::length`
+- member `int streamIORequest_t::offset`
+- member `int streamIORequest_t::priority`
+- member `streamIOReader_t streamIORequest_t::reader` NULL = the plain bytes at offset
+- member `streamIOStatus_t streamIORequest_t::status`
+- member `unsigned int streamIORequest_t::order` submission order, oldest first among equal priorities
+- member `void *streamIORequest_t::dest`
+- member `void *streamIORequest_t::readerData`
+
+## neo/framework/StreamingIO.h (ours)
+
+- enum `enum streamIOStatus_t` Streaming I/O: ranged file reads on an I/O thread, for the streaming systems (texture mips now, geometry and acceleration structures later). The file system has no lock, so the main thread finds and opens the file and hands the idFile over; the I/O thread only seeks and reads it (every opened file, also one inside a .pk4, has its own handle). The main thread closes it again. Requests are taken ...
+- typedef `typedef bool (*)(idFile *, void *, void *) streamIOReader_t` The same for data that has to be unpacked: reader does all the reading, on the I/O thread. It returns false when the data is damaged. data must stay valid until the request is released. length is for the statistics.
+- typedef `typedef enum streamIOStatus_t streamIOStatus_t` Streaming I/O: ranged file reads on an I/O thread, for the streaming systems (texture mips now, geometry and acceleration structures later). The file system has no lock, so the main thread finds and opens the file and hands the idFile over; the I/O thread only seeks and reads it (every opened file, also one inside a .pk4, has its own handle). The main thread closes it again. Requests are taken ...
+- constant `STREAMIO_DONE = 3`
+- constant `STREAMIO_FAILED = 4`
+- constant `STREAMIO_NONE = 0` unknown or released handle
+- constant `STREAMIO_QUEUED = 1`
+- constant `STREAMIO_READING = 2`
+- constant `const int STREAMIO_MAX_REQUESTS` fixed capacity, a full queue refuses new reads
+
+## neo/framework/UsercmdGen.cpp
+
+- enum `enum usercmdButton_t`
+- typedef `typedef enum usercmdButton_t usercmdButton_t`
+- typedef `typedef struct userCmdString_t userCmdString_t`
+- function `static float joyAxisToMouseDelta( float axis, float deadzone )`
+- variable `bool D3_IN_interactiveIngameGuiActive` Sys_SetInteractiveIngameGuiActive Tell the input system that currently an interactive *ingame* UI has focus, so there is an active cursor. Used for an ungodly hack to make gamepad button south (A) behave like left mouse button in that case, so "clicking" with gamepad in the PDA (and ingame GUIs) works as expected. Not set for proper menus like main menu etc - the gamepad hacks for that are in ...
+- variable `static idUsercmdGenLocal localUsercmdGen`
+- variable `userCmdString_t[89] userCmdStrings`
+- constant `UB_ATTACK = 20` NOTE: this value (20) is hardcoded in idUserInterfaceLocal::HandleEvent() !
+- constant `UB_BACK = 6`
+- constant `UB_BUTTON0 = 12`
+- constant `UB_BUTTON1 = 13`
+- constant `UB_BUTTON2 = 14`
+- constant `UB_BUTTON3 = 15`
+- constant `UB_BUTTON4 = 16`
+- constant `UB_BUTTON5 = 17`
+- constant `UB_BUTTON6 = 18`
+- constant `UB_BUTTON7 = 19`
+- constant `UB_DOWN = 2`
+- constant `UB_FORWARD = 5`
+- constant `UB_IMPULSE0 = 25`
+- constant `UB_IMPULSE1 = 26`
+- constant `UB_IMPULSE10 = 35`
+- constant `UB_IMPULSE11 = 36`
+- constant `UB_IMPULSE12 = 37`
+- constant `UB_IMPULSE13 = 38`
+- constant `UB_IMPULSE14 = 39`
+- constant `UB_IMPULSE15 = 40`
+- constant `UB_IMPULSE16 = 41`
+- constant `UB_IMPULSE17 = 42`
+- constant `UB_IMPULSE18 = 43`
+- constant `UB_IMPULSE19 = 44`
+- constant `UB_IMPULSE2 = 27`
+- constant `UB_IMPULSE20 = 45`
+- constant `UB_IMPULSE21 = 46`
+- constant `UB_IMPULSE22 = 47`
+- constant `UB_IMPULSE23 = 48`
+- constant `UB_IMPULSE24 = 49`
+- constant `UB_IMPULSE25 = 50`
+- constant `UB_IMPULSE26 = 51`
+- constant `UB_IMPULSE27 = 52`
+- constant `UB_IMPULSE28 = 53`
+- constant `UB_IMPULSE29 = 54`
+- constant `UB_IMPULSE3 = 28`
+- constant `UB_IMPULSE30 = 55`
+- constant `UB_IMPULSE31 = 56`
+- constant `UB_IMPULSE32 = 57`
+- constant `UB_IMPULSE33 = 58`
+- constant `UB_IMPULSE34 = 59`
+- constant `UB_IMPULSE35 = 60`
+- constant `UB_IMPULSE36 = 61`
+- constant `UB_IMPULSE37 = 62`
+- constant `UB_IMPULSE38 = 63`
+- constant `UB_IMPULSE39 = 64`
+- constant `UB_IMPULSE4 = 29`
+- constant `UB_IMPULSE40 = 65`
+- constant `UB_IMPULSE41 = 66`
+- constant `UB_IMPULSE42 = 67`
+- constant `UB_IMPULSE43 = 68`
+- constant `UB_IMPULSE44 = 69`
+- constant `UB_IMPULSE45 = 70`
+- constant `UB_IMPULSE46 = 71`
+- constant `UB_IMPULSE47 = 72`
+- constant `UB_IMPULSE48 = 73`
+- constant `UB_IMPULSE49 = 74`
+- constant `UB_IMPULSE5 = 30`
+- constant `UB_IMPULSE50 = 75`
+- constant `UB_IMPULSE51 = 76`
+- constant `UB_IMPULSE52 = 77`
+- constant `UB_IMPULSE53 = 78`
+- constant `UB_IMPULSE54 = 79`
+- constant `UB_IMPULSE55 = 80`
+- constant `UB_IMPULSE56 = 81`
+- constant `UB_IMPULSE57 = 82`
+- constant `UB_IMPULSE58 = 83`
+- constant `UB_IMPULSE59 = 84`
+- constant `UB_IMPULSE6 = 31`
+- constant `UB_IMPULSE60 = 85`
+- constant `UB_IMPULSE61 = 86`
+- constant `UB_IMPULSE62 = 87`
+- constant `UB_IMPULSE63 = 88`
+- constant `UB_IMPULSE7 = 32`
+- constant `UB_IMPULSE8 = 33`
+- constant `UB_IMPULSE9 = 34`
+- constant `UB_LEFT = 3`
+- constant `UB_LOOKDOWN = 8`
+- constant `UB_LOOKUP = 7`
+- constant `UB_MAX_BUTTONS = 89`
+- constant `UB_MLOOK = 24`
+- constant `UB_MOVELEFT = 10`
+- constant `UB_MOVERIGHT = 11`
+- constant `UB_NONE = 0`
+- constant `UB_RIGHT = 4`
+- constant `UB_SHOWSCORES = 23`
+- constant `UB_SPEED = 21`
+- constant `UB_STRAFE = 9`
+- constant `UB_UP = 1`
+- constant `UB_ZOOM = 22`
+- constant `const int KEY_MOVESPEED`
+- constant `const int MAX_CHAT_BUFFER`
+- constant `const int NUM_USER_COMMANDS`
+- cvar `in_aimAssistScale "1"` set by the game: gamepad look speed factor of the aim assist (1 = none)
+- cvar `in_joyLookActive "0"` set by the engine: the gamepad look stick is deflected
+- cvar `in_useGamepad "1"` enables/disables the gamepad for PC use
+- cvar `joy_dampenLook "1"` Do not allow full acceleration on look
+- cvar `joy_deadZone "0.25"` specifies how large the dead-zone is on the joystick
+- cvar `joy_deltaPerMSLook "0.003"` Max amount to be added on look per MS
+- cvar `joy_gammaLook "1"` use a log curve instead of a power curve for movement
+- cvar `joy_invertLook "0"` inverts the look controls so the forward looks up (flight controls) - the proper way to play games!
+- cvar `joy_pitchSpeed "130"` pitch speed when pressing up or down on the joystick
+- cvar `joy_powerScale "2"` Raise joystick values to this power
+- cvar `joy_triggerThreshold "0.05"` how far the joystick triggers have to be pressed before they register as down
+- cvar `joy_yawSpeed "240"` pitch speed when pressing left or right on the joystick
+- class `class buttonState_t`
+- method `buttonState_t::buttonState_t( void )`
+- method `void buttonState_t::Clear( void )`
+- method `void buttonState_t::SetKeyState( int keystate, bool toggle )`
+- member `bool buttonState_t::held`
+- member `int buttonState_t::on`
+- class `class idUsercmdGenLocal : idUsercmdGen`
+- method `bool idUsercmdGenLocal::AlwaysRunAllowed( void ) const` DG: if in_allowAlwaysRunInSP is set, you can use always run or toggle run even in SP. Why not, we're all adults here, if you run out of stamina it's your problem (though I'll probably add another CVar to disable stamina in SP)
+- method `bool idUsercmdGenLocal::Inhibited( void )` is user cmd generation inhibited
+- method `idUsercmdGenLocal::idUsercmdGenLocal( void )`
+- method `virtual const char *idUsercmdGenLocal::GetUserCommandName( int index )` idUsercmdGenLocal::GetNumUserCommands
+- method `virtual int idUsercmdGenLocal::ButtonState( int key )` Returns (the fraction of the frame) that the key was down
+- method `virtual int idUsercmdGenLocal::CommandStringUsercmdData( const char *cmdString )` Returns the button if the command string is used by the async usercmd generator.
+- method `virtual int idUsercmdGenLocal::GetNumUserCommands( void )`
+- method `virtual int idUsercmdGenLocal::KeyState( int key )` Returns (the fraction of the frame) that the key was down bk20060111
+- method `virtual usercmd_t idUsercmdGenLocal::GetDirectUsercmd( void )`
+- method `virtual usercmd_t idUsercmdGenLocal::TicCmd( int ticNumber )` Returns a buffered usercmd
+- method `virtual void idUsercmdGenLocal::Clear( void )`
+- method `virtual void idUsercmdGenLocal::ClearAngles( void )`
+- method `virtual void idUsercmdGenLocal::InhibitUsercmd( inhibit_t subsystem, bool inhibit )`
+- method `virtual void idUsercmdGenLocal::Init( void )`
+- method `virtual void idUsercmdGenLocal::InitForNewMap( void )`
+- method `virtual void idUsercmdGenLocal::MouseState( int *x, int *y, int *button, bool *down )`
+- method `virtual void idUsercmdGenLocal::Shutdown( void )`
+- method `virtual void idUsercmdGenLocal::UsercmdInterrupt( void )` Called asyncronously
+- method `void idUsercmdGenLocal::AdjustAngles( void )` Moves the local angle positions
+- method `void idUsercmdGenLocal::CircleToSquare( float &axis_x, float &axis_y ) const`
+- method `void idUsercmdGenLocal::CmdButtons( void )`
+- method `void idUsercmdGenLocal::HandleJoystickAxis( int keyNum, float unclampedValue, float threshold, bool positive )`
+- method `void idUsercmdGenLocal::InitCurrent( void )` inits the current command for this frame
+- method `void idUsercmdGenLocal::Joystick( void )`
+- method `void idUsercmdGenLocal::JoystickFakeMouse( float axis_x, float axis_y, float deadzone )`
+- method `void idUsercmdGenLocal::JoystickMove( void )`
+- method `void idUsercmdGenLocal::Key( int keyNum, bool down )` Handles async mouse/keyboard button actions
+- method `void idUsercmdGenLocal::KeyMove( void )` Sets the usercmd_t based on key states
+- method `void idUsercmdGenLocal::Keyboard( void )`
+- method `void idUsercmdGenLocal::MakeCurrent( void )` creates the current command for this frame
+- method `void idUsercmdGenLocal::Mouse( void )`
+- method `void idUsercmdGenLocal::MouseMove( void )`
+- variable `static idCVar idUsercmdGenLocal::in_allowAlwaysRunInSP` DG: I don't care, I'm not a cop
+- variable `static idCVar idUsercmdGenLocal::in_alwaysRun`
+- variable `static idCVar idUsercmdGenLocal::in_angleSpeedKey`
+- variable `static idCVar idUsercmdGenLocal::in_freeLook`
+- variable `static idCVar idUsercmdGenLocal::in_pitchSpeed`
+- variable `static idCVar idUsercmdGenLocal::in_toggleCrouch`
+- variable `static idCVar idUsercmdGenLocal::in_toggleRun`
+- variable `static idCVar idUsercmdGenLocal::in_toggleZoom`
+- variable `static idCVar idUsercmdGenLocal::in_yawSpeed`
+- variable `static idCVar idUsercmdGenLocal::m_invertLook` DG: added this
+- variable `static idCVar idUsercmdGenLocal::m_pitch`
+- variable `static idCVar idUsercmdGenLocal::m_showMouseRate`
+- variable `static idCVar idUsercmdGenLocal::m_smooth`
+- variable `static idCVar idUsercmdGenLocal::m_strafeScale`
+- variable `static idCVar idUsercmdGenLocal::m_strafeSmooth`
+- variable `static idCVar idUsercmdGenLocal::m_yaw`
+- variable `static idCVar idUsercmdGenLocal::sensitivity`
+- member `bool idUsercmdGenLocal::heldJump` TODO: ???
+- member `bool idUsercmdGenLocal::initialized`
+- member `bool idUsercmdGenLocal::joyLookThisFrame` a look stick action ran in this JoystickMove
+- member `bool idUsercmdGenLocal::mouseDown`
+- member `bool[2] idUsercmdGenLocal::tearMouse` Deep Cuts
+- member `bool[309] idUsercmdGenLocal::keyState`
+- member `buttonState_t idUsercmdGenLocal::toggled_crouch`
+- member `buttonState_t idUsercmdGenLocal::toggled_run`
+- member `buttonState_t idUsercmdGenLocal::toggled_zoom`
+- member `float idUsercmdGenLocal::lastLookValuePitch`
+- member `float idUsercmdGenLocal::lastLookValueYaw`
+- member `float[6] idUsercmdGenLocal::joystickAxis` set by joystick events
+- member `idVec3 idUsercmdGenLocal::viewangles`
+- member `int idUsercmdGenLocal::continuousMouseX` for gui event generatioin, never zerod
+- member `int idUsercmdGenLocal::continuousMouseY` for gui event generatioin, never zerod
+- member `int idUsercmdGenLocal::flags`
+- member `int idUsercmdGenLocal::impulse`
+- member `int idUsercmdGenLocal::inhibitCommands` true when in console or menu locally
+- member `int idUsercmdGenLocal::lastCommandTime`
+- member `int idUsercmdGenLocal::lastPollTime`
+- member `int idUsercmdGenLocal::mouseButton` for gui event generatioin
+- member `int idUsercmdGenLocal::mouseDx` added to by mouse events
+- member `int idUsercmdGenLocal::mouseDy` added to by mouse events
+- member `int idUsercmdGenLocal::pollTime`
+- member `int[89] idUsercmdGenLocal::buttonState`
+- member `usercmd_t idUsercmdGenLocal::cmd` the current cmd being built
+- member `usercmd_t[64] idUsercmdGenLocal::buffered`
+- struct `struct userCmdString_t`
+- member `const char *userCmdString_t::string`
+- member `usercmdButton_t userCmdString_t::button`
+- method `bool usercmd_t::operator==( const usercmd_t &rhs ) const`
+- method `void usercmd_t::ByteSwap( void )` on big endian systems, byte swap the shorts and ints
+
+## neo/framework/UsercmdGen.h
+
+- enum `enum inhibit_t`
+- typedef `typedef enum inhibit_t inhibit_t`
+- variable `idUsercmdGen *usercmdGen`
+- constant `INHIBIT_ASYNC = 1`
+- constant `INHIBIT_SESSION = 0`
+- constant `const int BUTTON_5`
+- constant `const int BUTTON_6`
+- constant `const int BUTTON_7`
+- constant `const int BUTTON_ATTACK` usercmd_t->button bits
+- constant `const int BUTTON_MLOOK`
+- constant `const int BUTTON_RUN`
+- constant `const int BUTTON_SCORES`
+- constant `const int BUTTON_ZOOM`
+- constant `const int IMPULSE_0` usercmd_t->impulse commands weap 0
+- constant `const int IMPULSE_1` weap 1
+- constant `const int IMPULSE_10` weap 10
+- constant `const int IMPULSE_11` weap 11
+- constant `const int IMPULSE_12` weap 12
+- constant `const int IMPULSE_13` weap reload
+- constant `const int IMPULSE_14` weap next
+- constant `const int IMPULSE_15` weap prev
+- constant `const int IMPULSE_16` &lt;unused>
+- constant `const int IMPULSE_17` ready to play ( toggles ui_ready )
+- constant `const int IMPULSE_18` center view
+- constant `const int IMPULSE_19` show PDA/INV/MAP
+- constant `const int IMPULSE_2` weap 2
+- constant `const int IMPULSE_20` toggle team ( toggles ui_team )
+- constant `const int IMPULSE_21` &lt;unused>
+- constant `const int IMPULSE_22` spectate
+- constant `const int IMPULSE_23` &lt;unused>
+- constant `const int IMPULSE_24` &lt;unused>
+- constant `const int IMPULSE_25` &lt;unused>
+- constant `const int IMPULSE_26` &lt;unused>
+- constant `const int IMPULSE_27` &lt;unused>
+- constant `const int IMPULSE_28` vote yes
+- constant `const int IMPULSE_29` vote no
+- constant `const int IMPULSE_3` weap 3
+- constant `const int IMPULSE_4` weap 4
+- constant `const int IMPULSE_40` use vehicle
+- constant `const int IMPULSE_5` weap 5
+- constant `const int IMPULSE_6` weap 6
+- constant `const int IMPULSE_7` weap 7
+- constant `const int IMPULSE_8` weap 8
+- constant `const int IMPULSE_9` weap 9
+- constant `const int MAX_BUFFERED_USERCMD`
+- constant `const int UCF_IMPULSE_SEQUENCE` usercmd_t->flags toggled every time an impulse command is sent
+- constant `const int USERCMD_HZ` Samples a set of user commands from player input. 60 frames per second
+- constant `const int USERCMD_MSEC`
+- class `class idUsercmdGen`
+- method `idUsercmdGen::~idUsercmdGen( void )`
+- method `virtual const char *idUsercmdGen::GetUserCommandName( int index )` Returns the name of a user command via index.
+- method `virtual int idUsercmdGen::ButtonState( int key )` Directly sample a button.
+- method `virtual int idUsercmdGen::CommandStringUsercmdData( const char *cmdString )` Set a value that can safely be referenced by UsercmdInterrupt() for each key binding.
+- method `virtual int idUsercmdGen::GetNumUserCommands( void )` Returns the number of user commands.
+- method `virtual int idUsercmdGen::KeyState( int key )` Directly sample a keystate.
+- method `virtual usercmd_t idUsercmdGen::GetDirectUsercmd( void )` Directly sample a usercmd.
+- method `virtual usercmd_t idUsercmdGen::TicCmd( int ticNumber )` Returns a buffered command for the given game tic.
+- method `virtual void idUsercmdGen::Clear( void )` Clears all key states and face straight.
+- method `virtual void idUsercmdGen::ClearAngles( void )` Clears view angles.
+- method `virtual void idUsercmdGen::InhibitUsercmd( inhibit_t subsystem, bool inhibit )` When the console is down or the menu is up, only emit default usercmd, so the player isn't moving around. Each subsystem (session and game) may want an inhibit will OR the requests.
+- method `virtual void idUsercmdGen::Init( void )` Sets up all the cvars and console commands.
+- method `virtual void idUsercmdGen::InitForNewMap( void )` Prepares for a new map.
+- method `virtual void idUsercmdGen::MouseState( int *x, int *y, int *button, bool *down )` Continuously modified, never reset. For full screen guis.
+- method `virtual void idUsercmdGen::Shutdown( void )` Shut down.
+- method `virtual void idUsercmdGen::UsercmdInterrupt( void )` Called async at regular intervals.
+- class `class usercmd_t`
+- member `byte usercmd_t::buttons` buttons
+- member `byte usercmd_t::flags` additional flags
+- member `int usercmd_t::duplicateCount` duplication count for networking
+- member `int usercmd_t::gameFrame` frame number
+- member `int usercmd_t::gameTime` game time
+- member `int usercmd_t::sequence` just for debugging
+- member `short usercmd_t::mx` mouse delta x - DG: not really delta, but from continuousMouseX which accumulates
+- member `short usercmd_t::my` mouse delta y - DG: same but from continuousMouseY
+- member `short[3] usercmd_t::angles` view angles
+- member `signed char usercmd_t::forwardmove` forward/backward movement
+- member `signed char usercmd_t::impulse` impulse command
+- member `signed char usercmd_t::rightmove` left/right movement
+- member `signed char usercmd_t::upmove` up/down movement

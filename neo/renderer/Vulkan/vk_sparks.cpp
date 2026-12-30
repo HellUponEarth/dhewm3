@@ -12,7 +12,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 
 
-// Code Modification - Vulkan Renderer Particles //////////////////////////////////////////////////////
 //
 // GPU sparks (r_vkSparks). The level's continuous spark emitters (particle stages whose material is a spark
 // and that cycle forever, mostly func_emitter sparks on broken panels and pipes) are taken off the CPU
@@ -55,18 +54,16 @@ idCVar r_vkSparkLife( "r_vkSparkLife", "1.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_
 idCVar r_vkSparkSize( "r_vkSparkSize", "0.22", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "half width of a spark (units)" );
 idCVar r_vkSparkStreak( "r_vkSparkStreak", "0.025", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"length of a spark's streak, in seconds of its flight" );
-// Code Modification - Vulkan Renderer Spark Glow: as bright as the embers so they bloom the same way (user,
+// as bright as the embers so they bloom the same way (user,
 // 2026-12-21). New name so an archived 6 doesn't keep the old brightness.
 idCVar r_vkSparkBrightness( "r_vkSparkIntensity", "9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"spark brightness (above 1 they reach the bloom)" );
-// End of Code Modification - Vulkan Renderer Spark Glow
 idCVar r_vkSparkSteps( "r_vkSparkSteps", "8", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "ray segments of a spark's flight", 2, 32 );
-// Code Modification - Vulkan Renderer Sparks Tuning: the first flash (r_vkSparkLight 2.5, 200 units) lit a
+// the first flash (r_vkSparkLight 2.5, 200 units) lit a
 // dark room five times brighter. New names so the archived old values don't keep the old strength.
 idCVar r_vkSparkLight( "r_vkSparkFlash", "0.9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"brightness of the flash a burst lights its surroundings with (0 = none)" );
 idCVar r_vkSparkLightRadius( "r_vkSparkFlashRadius", "140", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "radius of that flash (units)" );
-// End of Code Modification - Vulkan Renderer Sparks Tuning
 idCVar r_vkSparkLightTime( "r_vkSparkLightTime", "0.18", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"seconds the flash takes to fade to a third" );
 
@@ -114,42 +111,28 @@ typedef struct {
 } vkSparkSeen_t;
 
 static struct {
-	bool							initialized;
-	nvrhi::BindingLayoutHandle		layout;
-	nvrhi::ComputePipelineHandle	pipeline;
-	nvrhi::BufferHandle				constants;
-	nvrhi::BufferHandle				records, vertexes, indexes;
-	uint32_t						capacity;
-	nvrhi::BindingSetHandle			set;
-	const void *					setKey[8];
+	bool								initialized;
+	nvrhi::BindingLayoutHandle			layout;
+	nvrhi::ComputePipelineHandle		pipeline;
+	nvrhi::BufferHandle					constants;
+	nvrhi::BufferHandle					records, vertexes, indexes;
+	uint32_t							capacity;
+	nvrhi::BindingSetHandle				set;
+	nvrhi::BindingSetDesc				setDesc;	// what the set was made from
 
 	// front end
-	std::mutex						lock;
-	int								frontFrame;
-	std::vector<vkSparkEmitter_t>	emitters;
+	std::mutex							lock;
+	int									frontFrame;
+	std::vector<vkSparkEmitter_t>		emitters;
 	std::unordered_map<uint64_t, int>	emitterIndex;
 	std::unordered_map<uint64_t, vkSparkSeen_t>	seen;
 
 	// back end, this frame
-	std::vector<vkSparkRecord_t>	recordData;
-	vkSparkConstants_t				frameConstants;
-	uint64_t						drawSerial;
-	uint32_t						drawCount;
+	std::vector<vkSparkRecord_t>		recordData;
+	vkSparkConstants_t					frameConstants;
+	uint64_t							drawSerial;
+	uint32_t							drawCount;
 } vksp;
-
-static uint32_t VK_Sparks_Hash( uint32_t x ) {
-	x ^= x >> 16;
-	x *= 0x7feb352dU;
-	x ^= x >> 15;
-	x *= 0x846ca68bU;
-	x ^= x >> 16;
-	return x;
-}
-
-static float VK_Sparks_Random( uint32_t &state ) {
-	state = VK_Sparks_Hash( state + 0x9e3779b9U );
-	return (float)( state >> 8 ) * ( 1.0f / 16777216.0f );
-}
 
 /*
 ================================================================================================
@@ -159,6 +142,11 @@ static float VK_Sparks_Random( uint32_t &state ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Sparks_ReplaceStage
+====================
+*/
 bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const renderEntity_t *ent, const renderView_t *view ) {
 	if ( !vksp.initialized || !stage || !ent || !view || !r_vkSparks.GetBool() || !VK_IsActive() || !vkr.rayQuery ) {
 		return false;
@@ -175,10 +163,10 @@ bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const r
 	e.origin = ent->origin + ent->axis * stage->offset;
 	e.dir = ent->axis[2];
 	e.dir.Normalize();
-	float g = stage->gravity != 0.0f ? stage->gravity : 150.0f;		// a spark always falls
+	const float g = stage->gravity != 0.0f ? stage->gravity : 150.0f;		// a spark always falls
 	// ParticleOrigin() adds gravity * age^2: an acceleration of twice the gravity
 	e.accel = stage->worldGravity || stage->gravity == 0.0f ? idVec3( 0.0f, 0.0f, -2.0f * g ) : ent->axis[2] * ( -2.0f * g );
-	float speed = 0.5f * ( idMath::Fabs( stage->speed.from ) + idMath::Fabs( stage->speed.to ) );
+	const float speed = 0.5f * ( idMath::Fabs( stage->speed.from ) + idMath::Fabs( stage->speed.to ) );
 	e.speed = ( speed > 1.0f ? speed : 160.0f ) * Max( 0.0f, r_vkSparkSpeed.GetFloat() );
 	e.life = Min( Max( 0.2f, stage->particleLife ), Max( 0.2f, r_vkSparkLife.GetFloat() ) );
 	e.color = stage->color;
@@ -186,9 +174,9 @@ bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const r
 		e.color.Set( ent->shaderParms[SHADERPARM_RED], ent->shaderParms[SHADERPARM_GREEN], ent->shaderParms[SHADERPARM_BLUE], 1.0f );
 	}
 	e.time = view->time * 0.001f + ent->shaderParms[SHADERPARM_TIMEOFFSET] - stage->timeOffset;
-	uint32_t seed = VK_Sparks_Hash( (uint32_t)stageNum * 977u ^ (uint32_t)idMath::FtoiFast( e.origin.x * 7.0f ) );
-	seed = VK_Sparks_Hash( seed ^ (uint32_t)idMath::FtoiFast( e.origin.y * 13.0f ) );
-	seed = VK_Sparks_Hash( seed ^ (uint32_t)idMath::FtoiFast( e.origin.z * 17.0f ) );
+	uint32_t seed = VK_Hash( (uint32_t)stageNum * 977u ^ (uint32_t)idMath::FtoiFast( e.origin.x * 7.0f ) );
+	seed = VK_Hash( seed ^ (uint32_t)idMath::FtoiFast( e.origin.y * 13.0f ) );
+	seed = VK_Hash( seed ^ (uint32_t)idMath::FtoiFast( e.origin.z * 17.0f ) );
 	e.seed = seed;
 	e.count = idMath::ClampInt( 1, 512, r_vkSparkCount.GetInteger() );
 
@@ -235,29 +223,45 @@ bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const r
 ================================================================================================
 */
 
-// an emitter's bursts: every interval seconds (its own, 0.85 to 1.15 times the average) from its own phase
-// Code Modification - Vulkan Renderer Sparks Tuning: up to 30% let an emitter wait almost 4 s between bursts,
-// which read as "only one burst"; 15% keeps neighbouring emitters out of step without long gaps.
+/*
+====================
+VK_Sparks_Interval
+
+	An emitter's bursts: every interval seconds (its own, 0.85 to 1.15 times the average) from its own phase
+	up to 30% let an emitter wait almost 4 s between bursts,
+	which read as "only one burst"; 15% keeps neighbouring emitters out of step without long gaps.
+====================
+*/
 static float VK_Sparks_Interval( const vkSparkEmitter_t &e ) {
 	uint32_t state = e.seed;
-	return Max( 0.25f, r_vkSparkInterval.GetFloat() ) * ( 0.85f + 0.3f * VK_Sparks_Random( state ) );
+	return Max( 0.25f, r_vkSparkInterval.GetFloat() ) * ( 0.85f + 0.3f * VK_RandomFloat( state ) );
 }
-// End of Code Modification - Vulkan Renderer Sparks Tuning
 
+/*
+====================
+VK_Sparks_Phase
+====================
+*/
 static float VK_Sparks_Phase( const vkSparkEmitter_t &e, float interval ) {
-	uint32_t state = VK_Sparks_Hash( e.seed ^ 0x51ed27u );
-	return VK_Sparks_Random( state ) * interval;
+	uint32_t state = VK_Hash( e.seed ^ 0x51ed27u );
+	return VK_RandomFloat( state ) * interval;
 }
 
-// calls func( burstStart, burstIndex ) for the bursts of an emitter that may still be visible or lit
+/*
+====================
+VK_Sparks_ForBursts
+
+	Calls func( burstStart, burstIndex ) for the bursts of an emitter that may still be visible or lit
+====================
+*/
 template<typename F>
 static void VK_Sparks_ForBursts( const vkSparkEmitter_t &e, float lifeAndLight, F func ) {
 	const float interval = VK_Sparks_Interval( e );
 	const float phase = VK_Sparks_Phase( e, interval );
 	const float local = e.time - phase;
-	int latest = (int)idMath::Floor( local / interval );
+	const int latest = (int)idMath::Floor( local / interval );
 	for ( int b = latest; b >= latest - 8; b-- ) {
-		float start = phase + b * interval;
+		const float start = phase + b * interval;
 		if ( start > e.time ) {
 			continue;
 		}
@@ -268,8 +272,14 @@ static void VK_Sparks_ForBursts( const vkSparkEmitter_t &e, float lifeAndLight, 
 	}
 }
 
-// a few sparks of every live burst, launched exactly as spark_sim.comp launches them, carry the light the
-// burst casts along its way (vk_spark_lights.cpp)
+/*
+====================
+VK_Sparks_AddLeaders
+
+	A few sparks of every live burst, launched exactly as spark_sim.comp launches them, carry the light the
+	burst casts along its way (vk_spark_lights.cpp)
+====================
+*/
 void VK_Sparks_AddLeaders( void ) {
 	std::lock_guard<std::mutex> guard( vksp.lock );
 	if ( vksp.frontFrame != tr.frameCount || !r_vkSparks.GetBool() ) {
@@ -280,18 +290,18 @@ void VK_Sparks_AddLeaders( void ) {
 		const int stride = Max( 8, e.count / 5 );
 		VK_Sparks_ForBursts( e, e.life + VK_SPARK_BURST_SPREAD, [&]( float start, int burst ) {
 			for ( int i = 0; i < e.count; i += stride ) {
-				uint32_t state = VK_Sparks_Hash( e.seed ^ VK_Sparks_Hash( (uint32_t)burst * 7919u + (uint32_t)i ) );
+				uint32_t state = VK_Hash( e.seed ^ VK_Hash( (uint32_t)burst * 7919u + (uint32_t)i ) );
 				uint32_t launch = state;	// the shader draws its own numbers from the same seed
-				const float delay = VK_Sparks_Random( state ) * VK_SPARK_BURST_SPREAD;
+				const float delay = VK_RandomFloat( state ) * VK_SPARK_BURST_SPREAD;
 				vkSparkLeader_t l;
-				l.life = e.life * ( 0.55f + 0.45f * VK_Sparks_Random( state ) );
+				l.life = e.life * ( 0.55f + 0.45f * VK_RandomFloat( state ) );
 				l.age = e.time - start - delay;
 				if ( l.age <= 0.0f || l.age >= l.life ) {
 					continue;
 				}
-				const float z = 1.0f + ( cosMax - 1.0f ) * VK_Sparks_Random( launch );
+				const float z = 1.0f + ( cosMax - 1.0f ) * VK_RandomFloat( launch );
 				const float r = idMath::Sqrt( Max( 0.0f, 1.0f - z * z ) );
-				const float a = idMath::TWO_PI * VK_Sparks_Random( launch );
+				const float a = idMath::TWO_PI * VK_RandomFloat( launch );
 				const idVec3 helper = idMath::Fabs( e.dir.z ) < 0.9f ? idVec3( 0.0f, 0.0f, 1.0f ) : idVec3( 1.0f, 0.0f, 0.0f );
 				idVec3 x = helper.Cross( e.dir );
 				x.Normalize();
@@ -301,7 +311,7 @@ void VK_Sparks_AddLeaders( void ) {
 				l.stage = NULL;
 				l.origin = e.origin;
 				l.axis.Identity();
-				l.velocity = dir * ( e.speed * ( 0.6f + 0.55f * VK_Sparks_Random( launch ) ) );
+				l.velocity = dir * ( e.speed * ( 0.6f + 0.55f * VK_RandomFloat( launch ) ) );
 				l.accel = e.accel;
 				l.sparks = stride;
 				VK_SparkLights_AddLeader( l );
@@ -318,56 +328,49 @@ void VK_Sparks_AddLeaders( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Sparks_Init
+====================
+*/
 void VK_Sparks_Init( void ) {
 	vksp.initialized = false;
 	vksp.capacity = 0;
 	vksp.set = nullptr;
-	memset( vksp.setKey, 0, sizeof( vksp.setKey ) );
 	vksp.drawSerial = 0;
 	vksp.drawCount = 0;
 	vksp.frontFrame = -1;
 	if ( !vkr.rayQuery ) {
 		return;
 	}
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "spark_sim.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader spark_sim.comp is missing" );
+	nvrhi::ShaderHandle cs = VK_LoadShader( "spark_sim.comp" );
+	if ( !cs ) {
 		return;
 	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( int i = 0; i < 6; i++ ) {
-		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 11 + i ) );
-	}
-	layout.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
+	VK_AddSceneLayout( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vksp.layout = vkr.device->createBindingLayout( layout );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( vksp.layout ).addBindingLayout( VK_BindlessLayout() );
-	vksp.pipeline = cs ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vksp.pipeline = VK_CreateComputePipeline( cs, vksp.layout, true );
 	if ( !vksp.pipeline ) {
 		common->Warning( "Vulkan: the spark pipeline failed" );
 		return;
 	}
-	nvrhi::BufferDesc cb;
-	cb.byteSize = sizeof( vkSparkConstants_t );
-	cb.isConstantBuffer = true;
-	cb.debugName = "spark constants";
-	cb.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	cb.keepInitialState = true;
-	vksp.constants = vkr.device->createBuffer( cb );
+	vksp.constants = VK_CreateConstants( "spark constants", sizeof( vkSparkConstants_t ) );
 	vksp.initialized = vksp.constants != nullptr;
 }
 
+/*
+====================
+VK_Sparks_Shutdown
+====================
+*/
 void VK_Sparks_Shutdown( void ) {
 	vksp.initialized = false;
 	vksp.set = nullptr;
-	memset( vksp.setKey, 0, sizeof( vksp.setKey ) );
 	vksp.pipeline = nullptr;
 	vksp.layout = nullptr;
 	vksp.constants = vksp.records = vksp.vertexes = vksp.indexes = nullptr;
@@ -389,6 +392,11 @@ void VK_Sparks_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Sparks_Ensure
+====================
+*/
 static bool VK_Sparks_Ensure( uint32_t count, nvrhi::rt::IAccelStruct *tlas ) {
 	if ( !vksp.records || vksp.capacity < count ) {
 		uint32_t capacity = 256;
@@ -403,29 +411,20 @@ static bool VK_Sparks_Ensure( uint32_t count, nvrhi::rt::IAccelStruct *tlas ) {
 		vksp.capacity = capacity;
 		vksp.set = nullptr;
 	}
-	const void *key[8] = { tlas, VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
-		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), vksp.records.Get() };
-	if ( !vksp.set || memcmp( key, vksp.setKey, sizeof( key ) ) ) {
-		nvrhi::BindingSetDesc d;
-		nvrhi::IBuffer *scene[6] = {
-			VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-			VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-		for ( int i = 0; i < 6; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, scene[i] ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
-		for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vksp.constants ) );
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vksp.records ) );
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vksp.vertexes ) );
-		vksp.set = vkr.device->createBindingSet( d, vksp.layout );
-		memcpy( vksp.setKey, key, sizeof( key ) );
-	}
-	return vksp.set != nullptr;
+	nvrhi::BindingSetDesc d;
+	VK_AddSceneItems( d, tlas );
+	VK_AddSamplers( d );
+	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vksp.constants ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vksp.records ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vksp.vertexes ) );
+	return VK_KeepSet( vksp.set, vksp.setDesc, d, vksp.layout ) != NULL;
 }
 
+/*
+====================
+VK_Sparks_Pass
+====================
+*/
 static void VK_Sparks_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vksp.constants, &vksp.frameConstants, sizeof( vksp.frameConstants ) );
 	cmd->writeBuffer( vksp.records, vksp.recordData.data(), vksp.recordData.size() * sizeof( vkSparkRecord_t ) );
@@ -436,7 +435,13 @@ static void VK_Sparks_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( ( (uint32_t)vksp.recordData.size() + 63 ) / 64, 1, 1 );
 }
 
-// the main view: the live sparks of this frame's emitters and their flight pass
+/*
+====================
+VK_Sparks_AddPasses
+
+	The main view: the live sparks of this frame's emitters and their flight pass
+====================
+*/
 void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass ) {
 	vksp.drawCount = 0;
 	nvrhi::rt::IAccelStruct *tlas = tlasPass >= 0 ? VK_RT_TLAS() : NULL;
@@ -452,11 +457,11 @@ void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass ) {
 		for ( const vkSparkEmitter_t &e : vksp.emitters ) {
 			VK_Sparks_ForBursts( e, e.life + VK_SPARK_BURST_SPREAD, [&]( float start, int burst ) {
 				for ( int i = 0; i < e.count; i++ ) {
-					uint32_t state = VK_Sparks_Hash( e.seed ^ VK_Sparks_Hash( (uint32_t)burst * 7919u + (uint32_t)i ) );
+					uint32_t state = VK_Hash( e.seed ^ VK_Hash( (uint32_t)burst * 7919u + (uint32_t)i ) );
 					const uint32_t seed = state;
-					float delay = VK_Sparks_Random( state ) * VK_SPARK_BURST_SPREAD;
-					float life = e.life * ( 0.55f + 0.45f * VK_Sparks_Random( state ) );
-					float age = e.time - start - delay;
+					const float delay = VK_RandomFloat( state ) * VK_SPARK_BURST_SPREAD;
+					const float life = e.life * ( 0.55f + 0.45f * VK_RandomFloat( state ) );
+					const float age = e.time - start - delay;
 					if ( age <= 0.0f || age >= life ) {
 						continue;
 					}
@@ -511,12 +516,17 @@ void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.counts[1] = (uint32_t)idMath::ClampInt( 2, 32, r_vkSparkSteps.GetInteger() );
 	c.counts[2] = (uint32_t)idMath::ClampInt( 1, 8, r_vkParticleMaxBounces.GetInteger() );
 
-	int pass = VK_Graph_AddPass( "sparks", VKQ_GRAPHICS, VK_Sparks_Pass, NULL );
+	const int pass = VK_Graph_AddPass( "sparks", VKQ_GRAPHICS, VK_Sparks_Pass, NULL );
 	VK_Graph_DependsOn( pass, tlasPass );
 	vksp.drawSerial = vkr.frameSerial;
 	vksp.drawCount = (uint32_t)vksp.recordData.size();
 }
 
+/*
+====================
+VK_Sparks_Draw
+====================
+*/
 void VK_Sparks_Draw( void ) {
 	if ( !vksp.initialized || vksp.drawCount == 0 || vksp.drawSerial != vkr.frameSerial || !VK_Backend_IsHistoryView() ) {
 		return;
@@ -524,7 +534,13 @@ void VK_Sparks_Draw( void ) {
 	VK_Backend_DrawGlowQuads( vksp.vertexes, vksp.indexes, vksp.drawCount * 6, VK_GlowCapsule(), Max( 0.0f, r_vkSparkBrightness.GetFloat() ) );
 }
 
-// the flash of each burst that is still lit: at the emitter, a little way out along its direction
+/*
+====================
+VK_Sparks_Lights
+
+	The flash of each burst that is still lit: at the emitter, a little way out along its direction
+====================
+*/
 void VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out ) {
 	const float strength = r_vkSparkLight.GetFloat();
 	if ( !vksp.initialized || !r_vkSparks.GetBool() || strength <= 0.0f ) {
@@ -538,16 +554,16 @@ void VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &ou
 	}
 	for ( const vkSparkEmitter_t &e : vksp.emitters ) {
 		VK_Sparks_ForBursts( e, fadeTime * 4.0f, [&]( float start, int ) {
-			float t = e.time - start;
+			const float t = e.time - start;
 			// a flash that fades to a third every fadeTime seconds, rising over the burst's spread
-			float k = Min( 1.0f, t / VK_SPARK_BURST_SPREAD ) * idMath::Exp( -t / fadeTime );
+			const float k = Min( 1.0f, t / VK_SPARK_BURST_SPREAD ) * idMath::Exp( -t / fadeTime );
 			if ( k < 0.02f ) {
 				return;
 			}
 			vkParticleLight_t l;
 			l.origin = e.origin + e.dir * 12.0f;
 			l.radius = radius;
-			float scale = strength * k;
+			const float scale = strength * k;
 			// white hot, tinted by the stage's color
 			l.color.Set( scale * ( 0.6f + 0.4f * e.color.x ), scale * ( 0.45f + 0.35f * e.color.y ), scale * ( 0.25f + 0.25f * e.color.z ) );
 			l.shadows = true;
@@ -555,4 +571,3 @@ void VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &ou
 		} );
 	}
 }
-// End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////

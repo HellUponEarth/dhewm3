@@ -1,0 +1,1927 @@
+# ui
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/ui/BindWindow.cpp
+
+- method `idBindWindow::idBindWindow( idDeviceContext *d, idUserInterfaceLocal *gui )`
+- method `idBindWindow::idBindWindow( idUserInterfaceLocal *gui )`
+- method `idBindWindow::~idBindWindow( void )`
+- method `virtual const char *idBindWindow::HandleEvent( const sysEvent_t *event, bool *updateVisuals )`
+- method `virtual idWinVar *idBindWindow::GetWinVarByName( const char *_name, bool winLookup, drawWin_t **owner )`
+- method `virtual void idBindWindow::Activate( bool activate, idStr &act )`
+- method `virtual void idBindWindow::Draw( int time, float x, float y )`
+- method `virtual void idBindWindow::PostParse( void )`
+- method `void idBindWindow::CommonInit( void )`
+
+## neo/ui/BindWindow.h
+
+- class `class idBindWindow : idWindow`
+- method `virtual size_t idBindWindow::Allocated( void )`
+- member `bool idBindWindow::waitingOnKey`
+- member `idWinStr idBindWindow::bindName`
+
+## neo/ui/ChoiceWindow.cpp
+
+- method `idChoiceWindow::idChoiceWindow( idDeviceContext *d, idUserInterfaceLocal *gui )`
+- method `idChoiceWindow::idChoiceWindow( idUserInterfaceLocal *gui )`
+- method `idChoiceWindow::~idChoiceWindow( void )`
+- method `virtual bool idChoiceWindow::ParseInternalVar( const char *name, idParser *src )`
+- method `virtual const char *idChoiceWindow::HandleEvent( const sysEvent_t *event, bool *updateVisuals )`
+- method `virtual idWinVar *idChoiceWindow::GetWinVarByName( const char *_name, bool winLookup, drawWin_t **owner )`
+- method `virtual void idChoiceWindow::Activate( bool activate, idStr &act )`
+- method `virtual void idChoiceWindow::Draw( int time, float x, float y )`
+- method `virtual void idChoiceWindow::PostParse( void )`
+- method `virtual void idChoiceWindow::RunNamedEvent( const char *eventName )`
+- method `void idChoiceWindow::CommonInit( void )`
+- method `void idChoiceWindow::HideUnusedSetting( void )` The Vulkan renderer smooths edges in other ways (r_vkTAA, r_vkEdgeAA) and never uses r_multiSamples. id's menu and menus made from it still have a row for it, whose only effect was a restart of the renderer.
+- method `void idChoiceWindow::InitVars( void )`
+- method `void idChoiceWindow::UpdateChoice( void )`
+- method `void idChoiceWindow::UpdateChoicesAndVals( void )` update the lists whenever the WinVar have changed
+- method `void idChoiceWindow::UpdateVars( bool read, bool force )` true: read the updated cvar from cvar system, gui from dict false: write to the cvar system, to the gui dict force == true overrides liveUpdate 0
+- method `void idChoiceWindow::ValidateChoice( void )`
+
+## neo/ui/ChoiceWindow.h
+
+- class `class idChoiceWindow : idWindow`
+- method `virtual size_t idChoiceWindow::Allocated( void )`
+- member `idCVar *idChoiceWindow::cvar`
+- member `idMultiWinVar idChoiceWindow::updateStr`
+- member `idStr idChoiceWindow::latchedChoices`
+- member `idStr idChoiceWindow::latchedVals`
+- member `idStrList idChoiceWindow::choices`
+- member `idStrList idChoiceWindow::values`
+- member `idWinBool idChoiceWindow::liveUpdate`
+- member `idWinStr idChoiceWindow::choiceVals`
+- member `idWinStr idChoiceWindow::choicesStr`
+- member `idWinStr idChoiceWindow::cvarStr`
+- member `idWinStr idChoiceWindow::guiStr`
+- member `idWinStr idChoiceWindow::updateGroup`
+- member `int idChoiceWindow::choiceType`
+- member `int idChoiceWindow::currentChoice`
+
+## neo/ui/DeviceContext.cpp
+
+- function `const char *GUI_AssetName( const char *doom3Name )` Quake 4 keeps the shared gui images (white, cursors, scrollbars) in gfx/guis/ instead of guis/assets/ and ui/assets/. Returns the name to load.
+- function `static bool CstGetVidScale( float &_xScale, float &_yScale )` #modified-fva; BEGIN
+- function `static void CstAdjustParmsForAnchor( int anchor, float &_xScale, float &_yScale, float &_xOffset, float &_yOffset )`
+- function `static void PicTexCoords( float &w, float &h, float scalex, float scaley, float &s0, float &t0, float &s1, float &t1 )` A negative size or scale flips the picture. The size comes back positive.
+- cvar `gui_mediumFontLimit "0.60"`
+- cvar `gui_smallFontLimit "0.30"`
+- cvar `hud_anchor "0"` anchor the HUD's elements to the screen edges and corners on wide screens (0 = original layout)
+- cvar `hud_anchorGuis "guis/hud.gui,guis/remaster_overlay.gui"` comma separated HUD gui files that hud_anchor lays out
+- cvar `hud_safeArea "0"` keeps anchored HUD elements this share of the screen away from its edges (TVs that crop the image)
+- cvar `hud_scale "1"` size of anchored HUD elements (scaled towards their corner or edge)
+- method `bool idDeviceContext::ClippedCoords( float *x, float *y, float *w, float *h, float *s1, float *t1, float *s2, float *t2 )`
+- method `bool idDeviceContext::RotateVerts( idDrawVert[4] verts ) const` Turns the picture with the "rotate" and "shear" of its window. Returns false if there is nothing to turn.
+- method `idDeviceContext::idDeviceContext( void )`
+- method `int idDeviceContext::CharWidth( const char c, float scale )`
+- method `int idDeviceContext::DrawText( const char *text, float textScale, int textAlign, idVec4 color, idRectangle rectDraw, bool wrap, int cursor, bool calcOnly, idList<int> *breaks, int limit )`
+- method `int idDeviceContext::DrawText( float x, float y, float scale, idVec4 color, const char *text, float adjust, int limit, int style, int cursor )`
+- method `int idDeviceContext::FindFont( const char *name )`
+- method `int idDeviceContext::MaxCharHeight( float scale )`
+- method `int idDeviceContext::MaxCharWidth( float scale )`
+- method `int idDeviceContext::TextWidth( const char *text, float scale, int limit )`
+- method `static bool idDeviceContext::CstGetParams( int anchor, int anchorTo, float anchorFactor, idVec2 &out_Scale, idVec2 &out_Offset )` DG: used in idWindow::Contains(), so it can adjust coordinates
+- method `static int idDeviceContext::CstAutoAnchor( float x, float y, float w, float h )`
+- method `void idDeviceContext::AdjustCoords( float *x, float *y, float *w, float *h )` DG: Note: not sure if AdjustCoords() works entirely as it should, but it seems good enough for the idRenderWindow with the mars globe in the main menu
+- method `void idDeviceContext::AdjustVerts( idDrawVert[4] verts ) const` AdjustCoords for the corners of a picture. It has to come after all turning, or a stretched GUI skews its pictures.
+- method `void idDeviceContext::Clear( void )`
+- method `void idDeviceContext::CstSetSize( int anchor, int anchorTo, float factor )` #modified-fva; BEGIN
+- method `void idDeviceContext::DrawCursor( float *x, float *y, float size )`
+- method `void idDeviceContext::DrawEditCursor( float x, float y, float scale )`
+- method `void idDeviceContext::DrawFilledRect( float x, float y, float width, float height, const idVec4 &color )`
+- method `void idDeviceContext::DrawMaterial( float x, float y, float w, float h, const idMaterial *mat, const idVec4 &color, float scalex, float scaley )`
+- method `void idDeviceContext::DrawMaterialRotated( float x, float y, float w, float h, const idMaterial *mat, const idVec4 &color, float scalex, float scaley, float angle )` Clips only if the angle is 0.
+- method `void idDeviceContext::DrawRect( float x, float y, float width, float height, float size, const idVec4 &color )`
+- method `void idDeviceContext::DrawStretchPic( float x, float y, float w, float h, float s0, float t0, float s1, float t1, const idMaterial *mat, bool adjustCoords )` fva/DG: added adjustCoords argument for CstDoom3 anchored GUIs and our old scale-menus-to-4:3-fix
+- method `void idDeviceContext::DrawStretchPicRotated( float x, float y, float w, float h, float s0, float t0, float s1, float t1, const idMaterial *mat, float angle, bool adjustCoords )` fva/DG: added adjustCoords argument for CstDoom3 anchored GUIs and our old scale-menus-to-4:3-fix
+- method `void idDeviceContext::GetTransformInfo( idVec3 &origin, idMat3 &mat )` added method
+- method `void idDeviceContext::Init( void )`
+- method `void idDeviceContext::PaintChar( float x, float y, float width, float height, float scale, float s, float t, float s2, float t2, const idMaterial *hShader )`
+- method `void idDeviceContext::PopClipRect( void )`
+- method `void idDeviceContext::PushClipRect( float x, float y, float w, float h )`
+- method `void idDeviceContext::PushClipRect( idRectangle r )`
+- method `void idDeviceContext::SetCursor( int n )`
+- method `void idDeviceContext::SetFont( int num )`
+- method `void idDeviceContext::SetFontByScale( float scale )`
+- method `void idDeviceContext::SetMenuScaleFix( bool enable )` DG: this is used for the "make sure menus are rendered as 4:3" hack
+- method `void idDeviceContext::SetSize( float width, float height )`
+- method `void idDeviceContext::SetTransformInfo( const idVec3 &origin, const idMat3 &mat )`
+- method `void idDeviceContext::SetupFonts( void )`
+- method `void idDeviceContext::Shutdown( void )`
+- method `char *idRectangle::String( void ) const`
+
+## neo/ui/DeviceContext.h
+
+- constant `const int BLINK_DIVISOR`
+- constant `const int VIRTUAL_HEIGHT`
+- constant `const int VIRTUAL_WIDTH`
+- class `class idDeviceContext`
+- method `bool idDeviceContext::ClippedCoords( float *x, float *y, float *w, float *h )`
+- method `bool idDeviceContext::GetOverStrike( void )`
+- method `bool idDeviceContext::Initialized( void )`
+- method `bool idDeviceContext::IsMenuScaleFixActive( void ) const`
+- method `idDeviceContext::~idDeviceContext( void )`
+- method `void idDeviceContext::EnableClipping( bool b )`
+- method `void idDeviceContext::EnableLocalization( void )`
+- method `void idDeviceContext::SetOverStrike( bool b )`
+- variable `static bool idDeviceContext::hudLayout` the stock HUD scripts are laid out for 640x480 and don't use cstAnchor, so while a HUD gui (hud_anchorGuis) is drawn its top level windows get an anchor picked from where they sit (left third -> left edge, ...), and every aspect preserving anchor honours hud_scale and hud_safeArea. set by idUserInterfaceLocal::Redraw while a HUD gui draws
+- variable `static idList<fontInfoEx_t> idDeviceContext::fonts`
+- variable `static idVec4 idDeviceContext::colorBlack`
+- variable `static idVec4 idDeviceContext::colorBlue`
+- variable `static idVec4 idDeviceContext::colorGreen`
+- variable `static idVec4 idDeviceContext::colorNone`
+- variable `static idVec4 idDeviceContext::colorOrange`
+- variable `static idVec4 idDeviceContext::colorPurple`
+- variable `static idVec4 idDeviceContext::colorRed`
+- variable `static idVec4 idDeviceContext::colorWhite`
+- variable `static idVec4 idDeviceContext::colorYellow`
+- member `bool idDeviceContext::cstAdjustCoords`
+- member `bool idDeviceContext::enableClipping`
+- member `bool idDeviceContext::initialized`
+- member `bool idDeviceContext::mbcs`
+- member `bool idDeviceContext::overStrikeMode`
+- member `const idMaterial *[2] idDeviceContext::cursorImages`
+- member `const idMaterial *[7] idDeviceContext::scrollBarImages`
+- member `const idMaterial *idDeviceContext::whiteImage`
+- member `float idDeviceContext::cst_xOffset` #modified-fva; BEGIN
+- member `float idDeviceContext::cst_yOffset`
+- member `float idDeviceContext::vidHeight`
+- member `float idDeviceContext::vidWidth`
+- member `float idDeviceContext::xScale`
+- member `float idDeviceContext::yScale`
+- member `fontInfoEx_t *idDeviceContext::activeFont`
+- member `fontInfo_t *idDeviceContext::useFont`
+- member `idList<idRectangle> idDeviceContext::clipRects`
+- member `idMat3 idDeviceContext::mat`
+- member `idStr idDeviceContext::fontLang`
+- member `idStr idDeviceContext::fontName`
+- member `idVec2 idDeviceContext::fixOffsetForMenu`
+- member `idVec2 idDeviceContext::fixScaleForMenu` DG: this is used for the "make sure menus are rendered as 4:3" hack
+- member `idVec3 idDeviceContext::origin`
+- member `int idDeviceContext::cursor`
+- constant `idDeviceContext::ALIGN_CENTER = 1`
+- constant `idDeviceContext::ALIGN_LEFT = 0`
+- constant `idDeviceContext::ALIGN_RIGHT = 2`
+- constant `idDeviceContext::CST_ANCHOR_BOTTOM = 11`
+- constant `idDeviceContext::CST_ANCHOR_BOTTOM_CENTER = 7`
+- constant `idDeviceContext::CST_ANCHOR_BOTTOM_LEFT = 6`
+- constant `idDeviceContext::CST_ANCHOR_BOTTOM_RIGHT = 8`
+- constant `idDeviceContext::CST_ANCHOR_CENTER_CENTER = 4`
+- constant `idDeviceContext::CST_ANCHOR_CENTER_LEFT = 3`
+- constant `idDeviceContext::CST_ANCHOR_CENTER_RIGHT = 5`
+- constant `idDeviceContext::CST_ANCHOR_HCENTER = 13`
+- constant `idDeviceContext::CST_ANCHOR_LEFT = 12`
+- constant `idDeviceContext::CST_ANCHOR_NONE = -1`
+- constant `idDeviceContext::CST_ANCHOR_RIGHT = 14`
+- constant `idDeviceContext::CST_ANCHOR_TOP = 9`
+- constant `idDeviceContext::CST_ANCHOR_TOP_CENTER = 1`
+- constant `idDeviceContext::CST_ANCHOR_TOP_LEFT = 0`
+- constant `idDeviceContext::CST_ANCHOR_TOP_RIGHT = 2`
+- constant `idDeviceContext::CST_ANCHOR_VCENTER = 10`
+- constant `idDeviceContext::CURSOR_ARROW = 0`
+- constant `idDeviceContext::CURSOR_COUNT = 2`
+- constant `idDeviceContext::CURSOR_HAND = 1`
+- constant `idDeviceContext::SCROLLBAR_COUNT = 7`
+- constant `idDeviceContext::SCROLLBAR_DOWN = 6`
+- constant `idDeviceContext::SCROLLBAR_HBACK = 0`
+- constant `idDeviceContext::SCROLLBAR_LEFT = 4`
+- constant `idDeviceContext::SCROLLBAR_RIGHT = 3`
+- constant `idDeviceContext::SCROLLBAR_THUMB = 2`
+- constant `idDeviceContext::SCROLLBAR_UP = 5`
+- constant `idDeviceContext::SCROLLBAR_VBACK = 1`
+
+## neo/ui/EditWindow.cpp
+
+- method `idEditWindow::idEditWindow( idDeviceContext *d, idUserInterfaceLocal *gui )`
+- method `idEditWindow::idEditWindow( idUserInterfaceLocal *gui )`
+- method `idEditWindow::~idEditWindow( void )`
+- method `virtual bool idEditWindow::ParseInternalVar( const char *name, idParser *src )`
+- method `virtual const char *idEditWindow::HandleEvent( const sysEvent_t *event, bool *updateVisuals )`
+- method `virtual idWinVar *idEditWindow::GetWinVarByName( const char *_name, bool winLookup, drawWin_t **owner )`
+- method `virtual void idEditWindow::Activate( bool activate, idStr &act )`
+- method `virtual void idEditWindow::Draw( int time, float x, float y )`
+- method `virtual void idEditWindow::GainFocus( void )`
+- method `virtual void idEditWindow::HandleBuddyUpdate( idWindow *buddy )`
+- method `virtual void idEditWindow::PostParse( void )`
+- method `virtual void idEditWindow::RunNamedEvent( const char *eventName )`
+- method `void idEditWindow::CommonInit( void )`
+- method `void idEditWindow::EnsureCursorVisible( void )`
+- method `void idEditWindow::InitCvar( void )`
+- method `void idEditWindow::UpdateCvar( bool read, bool force )` true: read the updated cvar from cvar system false: write to the cvar system force == true overrides liveUpdate 0
+
+## neo/ui/EditWindow.h
+
+- constant `const int MAX_EDITFIELD`
+- class `class idEditWindow : idWindow`
+- method `virtual size_t idEditWindow::Allocated( void )`
+- member `bool idEditWindow::forceScroll`
+- member `bool idEditWindow::numeric`
+- member `bool idEditWindow::readonly`
+- member `bool idEditWindow::wrap`
+- member `float idEditWindow::sizeBias`
+- member `idCVar *idEditWindow::cvar`
+- member `idList<int> idEditWindow::breaks`
+- member `idSliderWindow *idEditWindow::scroller`
+- member `idStr idEditWindow::sourceFile`
+- member `idWinBool idEditWindow::liveUpdate`
+- member `idWinBool idEditWindow::password`
+- member `idWinStr idEditWindow::cvarGroup`
+- member `idWinStr idEditWindow::cvarStr`
+- member `int idEditWindow::cursorLine`
+- member `int idEditWindow::cursorPos`
+- member `int idEditWindow::cvarMax`
+- member `int idEditWindow::lastTextLength`
+- member `int idEditWindow::maxChars`
+- member `int idEditWindow::paintOffset`
+- member `int idEditWindow::textIndex`
+
+## neo/ui/FieldWindow.cpp
+
+- method `idFieldWindow::idFieldWindow( idDeviceContext *d, idUserInterfaceLocal *gui )`
+- method `idFieldWindow::idFieldWindow( idUserInterfaceLocal *gui )`
+- method `idFieldWindow::~idFieldWindow( void )`
+- method `virtual bool idFieldWindow::ParseInternalVar( const char *name, idParser *src )`
+- method `virtual void idFieldWindow::Draw( int time, float x, float y )`
+- method `void idFieldWindow::CalcPaintOffset( int len )`
+- method `void idFieldWindow::CommonInit( void )`
+
+## neo/ui/FieldWindow.h
+
+- class `class idFieldWindow : idWindow`
+- member `bool idFieldWindow::showCursor`
+- member `idStr idFieldWindow::cursorVar`
+- member `int idFieldWindow::cursorPos`
+- member `int idFieldWindow::lastCursorPos`
+- member `int idFieldWindow::lastTextLength`
+- member `int idFieldWindow::paintOffset`
+
+## neo/ui/GameBearShootWindow.cpp
+
+- macro `#define BEAR_GRAVITY`
+- macro `#define BEAR_SHRINK_TIME`
+- macro `#define BEAR_SIZE`
+- macro `#define MAX_WINDFORCE`
+- cvar `bearTurretAngle "0"`
+- cvar `bearTurretForce "200"`
+- method `BSEntity::BSEntity( idGameBearShootWindow *_game )`
+- method `BSEntity::~BSEntity( void )`
+- method `virtual void BSEntity::Draw( idDeviceContext *dc )`
+- method `virtual void BSEntity::ReadFromSaveGame( idFile *savefile, idGameBearShootWindow *_game )`
+- method `virtual void BSEntity::Update( float timeslice )`
+- method `virtual void BSEntity::WriteToSaveGame( idFile *savefile )`
+- method `void BSEntity::SetMaterial( const char *name )`
+- method `void BSEntity::SetSize( float _width, float _height )`
+- method `void BSEntity::SetVisible( bool isVisible )`
+- method `idGameBearShootWindow::idGameBearShootWindow( idDeviceContext *d, idUserInterfaceLocal *gui )`
+- method `idGameBearShootWindow::idGameBearShootWindow( idUserInterfaceLocal *gui )`
+- method `idGameBearShootWindow::~idGameBearShootWindow( void )`
+- method `virtual bool idGameBearShootWindow::ParseInternalVar( const char *name, idParser *src )`
+- method `virtual const char *idGameBearShootWindow::HandleEvent( const sysEvent_t *event, bool *updateVisuals )`
+- method `virtual idWinVar *idGameBearShootWindow::GetWinVarByName( const char *_name, bool winLookup, drawWin_t **owner )`
+- method `virtual void idGameBearShootWindow::Draw( int time, float x, float y )`
+- method `virtual void idGameBearShootWindow::PostParse( void )`
+- method `virtual void idGameBearShootWindow::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idGameBearShootWindow::WriteToSaveGame( idFile *savefile )`
+- method `void idGameBearShootWindow::CommonInit( void )`
+- method `void idGameBearShootWindow::ResetGameState( void )`
+- method `void idGameBearShootWindow::UpdateBear( void )`
+- method `void idGameBearShootWindow::UpdateButtons( void )`
+- method `void idGameBearShootWindow::UpdateGame( void )`
+- method `void idGameBearShootWindow::UpdateHelicopter( void )`
+- method `void idGameBearShootWindow::UpdateScore( void )`
+
+## neo/ui/GameBearShootWindow.h
+
+- class `class BSEntity`
+- member `bool BSEntity::fadeIn`
+- member `bool BSEntity::fadeOut`
+- member `bool BSEntity::visible`
+- member `const idMaterial *BSEntity::material`
+- member `float BSEntity::height`
+- member `float BSEntity::rotation`
+- member `float BSEntity::rotationSpeed`
+- member `float BSEntity::width`
+- member `idGameBearShootWindow *BSEntity::game`
+- member `idStr BSEntity::materialName`
+- member `idVec2 BSEntity::position`
+- member `idVec2 BSEntity::velocity`
+- member `idVec4 BSEntity::entColor`
+- class `class idGameBearShootWindow : idWindow`
+- member `BSEntity *idGameBearShootWindow::bear`
+- member `BSEntity *idGameBearShootWindow::goal`
+- member `BSEntity *idGameBearShootWindow::gunblast`
+- member `BSEntity *idGameBearShootWindow::helicopter`
+- member `BSEntity *idGameBearShootWindow::turret`
+- member `BSEntity *idGameBearShootWindow::wind`
+- member `bool idGameBearShootWindow::bearHitTarget`
+- member `bool idGameBearShootWindow::bearIsShrinking`
+- member `bool idGameBearShootWindow::gameOver`
+- member `bool idGameBearShootWindow::updateScore`
+- member `float idGameBearShootWindow::bearScale`
+- member `float idGameBearShootWindow::timeRemaining`
+- member `float idGameBearShootWindow::timeSlice`
+- member `float idGameBearShootWindow::turretAngle`
+- member `float idGameBearShootWindow::turretForce`
+- member `float idGameBearShootWindow::windForce`
+- member `idList<BSEntity *> idGameBearShootWindow::entities`
+- member `idWinBool idGameBearShootWindow::gamerunning`
+- member `idWinBool idGameBearShootWindow::onContinue`
+- member `idWinBool idGameBearShootWindow::onFire`
+- member `idWinBool idGameBearShootWindow::onNewGame`
+- member `int idGameBearShootWindow::bearShrinkStartTime`
+- member `int idGameBearShootWindow::currentLevel`
+- member `int idGameBearShootWindow::goalsHit`
+- member `int idGameBearShootWindow::windUpdateTime`
+
+## neo/ui/GameBustOutWindow.cpp
+
+- macro `#define BALL_MAXSPEED`
+- macro `#define BALL_RADIUS`
+- macro `#define BALL_SPEED`
+- macro `#define S_UNIQUE_CHANNEL`
+- method `BOBrick::BOBrick( BOEntity *_ent, float _x, float _y, float _width, float _height )`
+- method `BOBrick::BOBrick( void )`
+- method `BOBrick::~BOBrick( void )`
+- method `collideDir_t BOBrick::checkCollision( idVec2 pos, idVec2 vel )`
+- method `virtual void BOBrick::ReadFromSaveGame( idFile *savefile, idGameBustOutWindow *game )`
+- method `virtual void BOBrick::WriteToSaveGame( idFile *savefile )`
+- method `void BOBrick::SetColor( idVec4 bcolor )`
+- method `BOEntity::BOEntity( idGameBustOutWindow *_game )`
+- method `BOEntity::~BOEntity( void )`
+- method `virtual void BOEntity::Draw( idDeviceContext *dc )`
+- method `virtual void BOEntity::ReadFromSaveGame( idFile *savefile, idGameBustOutWindow *_game )`
+- method `virtual void BOEntity::Update( float timeslice, int guiTime )`
+- method `virtual void BOEntity::WriteToSaveGame( idFile *savefile )`
+- method `void BOEntity::SetColor( float r, float g, float b, float a )` BOEntity::SetVisible
+- method `void BOEntity::SetMaterial( const char *name )`
+- method `void BOEntity::SetSize( float _width, float _height )`
+- method `void BOEntity::SetVisible( bool isVisible )`
+- method `BOEntity *idGameBustOutWindow::CreateNewBall( void )`
+- method `BOEntity *idGameBustOutWindow::CreatePowerup( BOBrick *brick )`
+- method `idGameBustOutWindow::idGameBustOutWindow( idDeviceContext *d, idUserInterfaceLocal *gui )`
+- method `idGameBustOutWindow::idGameBustOutWindow( idUserInterfaceLocal *gui )`
+- method `idGameBustOutWindow::~idGameBustOutWindow( void )`
+- method `virtual bool idGameBustOutWindow::ParseInternalVar( const char *name, idParser *src )`
+- method `virtual const char *idGameBustOutWindow::HandleEvent( const sysEvent_t *event, bool *updateVisuals )`
+- method `virtual idWinVar *idGameBustOutWindow::GetWinVarByName( const char *_name, bool winLookup, drawWin_t **owner )`
+- method `virtual void idGameBustOutWindow::Draw( int time, float x, float y )`
+- method `virtual void idGameBustOutWindow::PostParse( void )`
+- method `virtual void idGameBustOutWindow::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idGameBustOutWindow::WriteToSaveGame( idFile *savefile )`
+- method `void idGameBustOutWindow::ClearBalls( void )`
+- method `void idGameBustOutWindow::ClearBoard( void )`
+- method `void idGameBustOutWindow::ClearPowerups( void )`
+- method `void idGameBustOutWindow::CommonInit( void )`
+- method `void idGameBustOutWindow::LoadBoardFiles( void )`
+- method `void idGameBustOutWindow::ResetGameState( void )`
+- method `void idGameBustOutWindow::SetCurrentBoard( void )`
+- method `void idGameBustOutWindow::UpdateBall( void )`
+- method `void idGameBustOutWindow::UpdateGame( void )`
+- method `void idGameBustOutWindow::UpdatePaddle( void )`
+- method `void idGameBustOutWindow::UpdatePowerups( void )`
+- method `void idGameBustOutWindow::UpdateScore( void )`
+
+## neo/ui/GameBustOutWindow.h
+
+- enum `enum collideDir_t`
+- enum `enum powerupType_t`
+- typedef `typedef enum collideDir_t collideDir_t`
+- typedef `typedef enum powerupType_t powerupType_t`
+- constant `COLLIDE_DOWN = 1`
+- constant `COLLIDE_LEFT = 3`
+- constant `COLLIDE_NONE = 0`
+- constant `COLLIDE_RIGHT = 4`
+- constant `COLLIDE_UP = 2`
+- constant `POWERUP_BIGPADDLE = 1`
+- constant `POWERUP_MULTIBALL = 2`
+- constant `POWERUP_NONE = 0`
+- macro `#define BOARD_ROWS`
+- class `class BOBrick`
+- member `BOEntity *BOBrick::ent`
+- member `bool BOBrick::isBroken`
+- member `float BOBrick::height`
+- member `float BOBrick::width`
+- member `float BOBrick::x`
+- member `float BOBrick::y`
+- member `powerupType_t BOBrick::powerup`
+- class `class BOEntity`
+- member `bool BOEntity::fadeOut`
+- member `bool BOEntity::removed`
+- member `bool BOEntity::visible`
+- member `const idMaterial *BOEntity::material`
+- member `float BOEntity::height`
+- member `float BOEntity::width`
+- member `idGameBustOutWindow *BOEntity::game`
+- member `idStr BOEntity::materialName`
+- member `idVec2 BOEntity::position`
+- member `idVec2 BOEntity::velocity`
+- member `idVec4 BOEntity::color`
+- member `powerupType_t BOEntity::powerup`
+- class `class idGameBustOutWindow : idWindow`
+- member `BOBrick *idGameBustOutWindow::paddle`
+- member `bool idGameBustOutWindow::ballHitCeiling`
+- member `bool idGameBustOutWindow::boardDataLoaded`
+- member `bool idGameBustOutWindow::gameOver`
+- member `bool idGameBustOutWindow::updateScore`
+- member `byte *idGameBustOutWindow::levelBoardData`
+- member `float idGameBustOutWindow::ballSpeed`
+- member `float idGameBustOutWindow::paddleVelocity`
+- member `float idGameBustOutWindow::timeSlice`
+- member `idList<BOBrick *>[12] idGameBustOutWindow::board`
+- member `idList<BOEntity *> idGameBustOutWindow::balls`
+- member `idList<BOEntity *> idGameBustOutWindow::entities`
+- member `idList<BOEntity *> idGameBustOutWindow::powerUps`
+- member `idWinBool idGameBustOutWindow::gamerunning`
+- member `idWinBool idGameBustOutWindow::onContinue`
+- member `idWinBool idGameBustOutWindow::onFire`
+- member `idWinBool idGameBustOutWindow::onNewGame`
+- member `idWinBool idGameBustOutWindow::onNewLevel`
+- member `int idGameBustOutWindow::ballsInPlay`
+- member `int idGameBustOutWindow::ballsRemaining`
+- member `int idGameBustOutWindow::bigPaddleTime`
+- member `int idGameBustOutWindow::currentLevel`
+- member `int idGameBustOutWindow::gameScore`
+- member `int idGameBustOutWindow::nextBallScore`
+- member `int idGameBustOutWindow::numBricks`
+- member `int idGameBustOutWindow::numLevels`
+
+## neo/ui/GameSSDWindow.cpp
+
+- variable `const char *[2] explosionMaterials`
+- variable `const char *[6][2] powerupMaterials` SSDPowerup
+- macro `#define ASTEROID_MATERIAL`
+- macro `#define ASTRONAUT_MATERIAL`
+- macro `#define CROSSHAIR_STANDARD_MATERIAL` SSDCrossHair
+- macro `#define CROSSHAIR_SUPER_MATERIAL` SSDCrossHair
+- macro `#define ENTITY_START_DIST`
+- macro `#define EXPLOSION_MATERIAL_COUNT`
+- macro `#define MAX_SOUND_CHANNEL`
+- macro `#define POWERUP_MATERIAL_COUNT`
+- macro `#define PROJECTILE_MATERIAL`
+- macro `#define V_HEIGHT`
+- macro `#define V_WIDTH`
+- macro `#define Z_FAR`
+- macro `#define Z_NEAR`
+- method `SSDAsteroid::SSDAsteroid( void )`
+- method `SSDAsteroid::~SSDAsteroid( void )`
+- method `static SSDAsteroid *SSDAsteroid::GetNewAsteroid( idGameSSDWindow *_game, const idVec3 &startPosition, const idVec2 &_size, float _speed, float rotate, int _health )`
+- method `static SSDAsteroid *SSDAsteroid::GetSpecificAsteroid( int id )`
+- method `static void SSDAsteroid::ReadAsteroids( idFile *savefile, idGameSSDWindow *_game )`
+- method `static void SSDAsteroid::WriteAsteroids( idFile *savefile )`
+- method `virtual void SSDAsteroid::EntityUpdate( void )`
+- method `virtual void SSDAsteroid::ReadFromSaveGame( idFile *savefile, idGameSSDWindow *_game )`
+- method `virtual void SSDAsteroid::WriteToSaveGame( idFile *savefile )`
+- method `void SSDAsteroid::Init( idGameSSDWindow *_game, const idVec3 &startPosition, const idVec2 &_size, float _speed, float rotate, int _health )`
+- method `SSDAstronaut::SSDAstronaut( void )`
+- method `SSDAstronaut::~SSDAstronaut( void )`
+- method `static SSDAstronaut *SSDAstronaut::GetNewAstronaut( idGameSSDWindow *_game, const idVec3 &startPosition, float _speed, float rotate, int _health )`
+- method `static SSDAstronaut *SSDAstronaut::GetSpecificAstronaut( int id )`
+- method `static void SSDAstronaut::ReadAstronauts( idFile *savefile, idGameSSDWindow *_game )`
+- method `static void SSDAstronaut::WriteAstronauts( idFile *savefile )`
+- method `virtual void SSDAstronaut::ReadFromSaveGame( idFile *savefile, idGameSSDWindow *_game )`
+- method `virtual void SSDAstronaut::WriteToSaveGame( idFile *savefile )`
+- method `void SSDAstronaut::Init( idGameSSDWindow *_game, const idVec3 &startPosition, float _speed, float rotate, int _health )`
+- method `SSDCrossHair::SSDCrossHair( void )`
+- method `SSDCrossHair::~SSDCrossHair( void )`
+- method `virtual void SSDCrossHair::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void SSDCrossHair::WriteToSaveGame( idFile *savefile )`
+- method `void SSDCrossHair::Draw( idDeviceContext *dc, const idVec2 &cursor )`
+- method `void SSDCrossHair::InitCrosshairs( void )`
+- method `SSDEntity::SSDEntity( void )`
+- method `SSDEntity::~SSDEntity( void )`
+- method `bool SSDEntity::HitTest( const idVec2 &pt )`
+- method `idBounds SSDEntity::WorldToScreen( const idBounds worldBounds )`
+- method `idVec3 SSDEntity::ScreenToWorld( const idVec3 &screenPos )`
+- method `idVec3 SSDEntity::WorldToScreen( const idVec3 &worldPos )`
+- method `virtual void SSDEntity::DestroyEntity( void )`
+- method `virtual void SSDEntity::Draw( idDeviceContext *dc )`
+- method `virtual void SSDEntity::ReadFromSaveGame( idFile *savefile, idGameSSDWindow *_game )`
+- method `virtual void SSDEntity::WriteToSaveGame( idFile *savefile )`
+- method `void SSDEntity::EntityInit( void )`
+- method `void SSDEntity::SetGame( idGameSSDWindow *_game )`
+- method `void SSDEntity::SetMaterial( const char *_name )`
+- method `void SSDEntity::SetPosition( const idVec3 &_position )`
+- method `void SSDEntity::SetRadius( float _radius, float _hitFactor )`
+- method `void SSDEntity::SetRotation( float _rotation )`
+- method `void SSDEntity::SetSize( const idVec2 &_size )`
+- method `void SSDEntity::Update( void )`
+- method `SSDExplosion::SSDExplosion( void )`
+- method `SSDExplosion::~SSDExplosion( void )`
+- method `static SSDExplosion *SSDExplosion::GetNewExplosion( idGameSSDWindow *_game, const idVec3 &_position, const idVec2 &_size, int _length, int _type, SSDEntity *_buddy, bool _killBuddy, bool _followBuddy )`
+- method `static SSDExplosion *SSDExplosion::GetSpecificExplosion( int id )`
+- method `static void SSDExplosion::ReadExplosions( idFile *savefile, idGameSSDWindow *_game )`
+- method `static void SSDExplosion::WriteExplosions( idFile *savefile )`
+- method `virtual void SSDExplosion::EntityUpdate( void )`
+- method `virtual void SSDExplosion::ReadFromSaveGame( idFile *savefile, idGameSSDWindow *_game )`
+- method `virtual void SSDExplosion::WriteToSaveGame( idFile *savefile )`
+- method `void SSDExplosion::Init( idGameSSDWindow *_game, const idVec3 &_position, const idVec2 &_size, int _length, int _type, SSDEntity *_buddy, bool _killBuddy, bool _followBuddy )`
+- method `SSDMover::SSDMover( void )`
+- method `SSDMover::~SSDMover( void )`
+- method `virtual void SSDMover::EntityUpdate( void )`
+- method `virtual void SSDMover::ReadFromSaveGame( idFile *savefile, idGameSSDWindow *_game )`
+- method `virtual void SSDMover::WriteToSaveGame( idFile *savefile )`
+- method `void SSDMover::MoverInit( const idVec3 &_speed, float _rotationSpeed )`
+- method `SSDPoints::SSDPoints( void )`
+- method `SSDPoints::~SSDPoints( void )`
+- method `static SSDPoints *SSDPoints::GetNewPoints( idGameSSDWindow *_game, SSDEntity *_ent, int _points, int _length, int _distance, const idVec4 &color )`
+- method `static SSDPoints *SSDPoints::GetSpecificPoints( int id )`
+- method `static void SSDPoints::ReadPoints( idFile *savefile, idGameSSDWindow *_game )`
+- method `static void SSDPoints::WritePoints( idFile *savefile )`
+- method `virtual void SSDPoints::EntityUpdate( void )`
+- method `virtual void SSDPoints::ReadFromSaveGame( idFile *savefile, idGameSSDWindow *_game )`
+- method `virtual void SSDPoints::WriteToSaveGame( idFile *savefile )`
+- method `void SSDPoints::Init( idGameSSDWindow *_game, SSDEntity *_ent, int _points, int _length, int _distance, const idVec4 &color )`
+- method `SSDPowerup::SSDPowerup( void )`
+- method `SSDPowerup::~SSDPowerup( void )`
+- method `static SSDPowerup *SSDPowerup::GetNewPowerup( idGameSSDWindow *_game, float _speed, float _rotation )`
+- method `static SSDPowerup *SSDPowerup::GetSpecificPowerup( int id )`
+- method `static void SSDPowerup::ReadPowerups( idFile *savefile, idGameSSDWindow *_game )`
+- method `static void SSDPowerup::WritePowerups( idFile *savefile )`
+- method `virtual void SSDPowerup::OnHit( int key )`
+- method `virtual void SSDPowerup::OnStrikePlayer( void )`
+- method `virtual void SSDPowerup::ReadFromSaveGame( idFile *savefile, idGameSSDWindow *_game )`
+- method `virtual void SSDPowerup::WriteToSaveGame( idFile *savefile )`
+- method `void SSDPowerup::Init( idGameSSDWindow *_game, float _speed, float _rotation )`
+- method `void SSDPowerup::OnActivatePowerup( void )`
+- method `SSDProjectile::SSDProjectile( void )`
+- method `SSDProjectile::~SSDProjectile( void )`
+- method `static SSDProjectile *SSDProjectile::GetNewProjectile( idGameSSDWindow *_game, const idVec3 &_beginPosition, const idVec3 &_endPosition, float _speed, float _size )`
+- method `static SSDProjectile *SSDProjectile::GetSpecificProjectile( int id )`
+- method `static void SSDProjectile::ReadProjectiles( idFile *savefile, idGameSSDWindow *_game )`
+- method `static void SSDProjectile::WriteProjectiles( idFile *savefile )`
+- method `virtual void SSDProjectile::EntityUpdate( void )`
+- method `virtual void SSDProjectile::ReadFromSaveGame( idFile *savefile, idGameSSDWindow *_game )`
+- method `virtual void SSDProjectile::WriteToSaveGame( idFile *savefile )`
+- method `void SSDProjectile::Init( idGameSSDWindow *_game, const idVec3 &_beginPosition, const idVec3 &_endPosition, float _speed, float _size )`
+- method `SSDEntity *idGameSSDWindow::EntityHitTest( const idVec2 &pt )`
+- method `SSDEntity *idGameSSDWindow::GetSpecificEntity( int type, int id )`
+- method `idGameSSDWindow::idGameSSDWindow( idDeviceContext *d, idUserInterfaceLocal *gui )`
+- method `idGameSSDWindow::idGameSSDWindow( idUserInterfaceLocal *gui )`
+- method `idGameSSDWindow::~idGameSSDWindow( void )`
+- method `idVec2 idGameSSDWindow::GetCursorWorld( void )`
+- method `virtual bool idGameSSDWindow::ParseInternalVar( const char *name, idParser *src )` Initialization
+- method `virtual const char *idGameSSDWindow::HandleEvent( const sysEvent_t *event, bool *updateVisuals )`
+- method `virtual idWinVar *idGameSSDWindow::GetWinVarByName( const char *_name, bool winLookup, drawWin_t **owner )`
+- method `virtual void idGameSSDWindow::Draw( int time, float x, float y )`
+- method `virtual void idGameSSDWindow::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idGameSSDWindow::WriteToSaveGame( idFile *savefile )`
+- method `void idGameSSDWindow::AddDamage( int damage )`
+- method `void idGameSSDWindow::AddHealth( int health )`
+- method `void idGameSSDWindow::AddScore( SSDEntity *ent, int points )`
+- method `void idGameSSDWindow::AsteroidStruckPlayer( SSDAsteroid *asteroid )`
+- method `void idGameSSDWindow::AstronautStruckPlayer( SSDAstronaut *astronaut )`
+- method `void idGameSSDWindow::BeginLevel( int level )` Starting the Game
+- method `void idGameSSDWindow::CheckForHits( void )`
+- method `void idGameSSDWindow::CommonInit( void )`
+- method `void idGameSSDWindow::ContinueGame( void )` Continue game resets the players health
+- method `void idGameSSDWindow::FireWeapon( int key )`
+- method `void idGameSSDWindow::GameComplete( void )`
+- method `void idGameSSDWindow::GameOver( void )`
+- method `void idGameSSDWindow::HitAsteroid( SSDAsteroid *asteroid, int key )`
+- method `void idGameSSDWindow::HitAstronaut( SSDAstronaut *astronaut, int key )`
+- method `void idGameSSDWindow::LevelComplete( void )` Stopping the Game
+- method `void idGameSSDWindow::OnNuke( void )`
+- method `void idGameSSDWindow::OnRescueAll( void )`
+- method `void idGameSSDWindow::OnSuperBlaster( void )`
+- method `void idGameSSDWindow::ParseAsteroidData( int level, const idStr &asteroidDataString )`
+- method `void idGameSSDWindow::ParseAstronautData( int level, const idStr &astronautDataString )`
+- method `void idGameSSDWindow::ParseLevelData( int level, const idStr &levelDataString )`
+- method `void idGameSSDWindow::ParsePowerupData( int level, const idStr &powerupDataString )`
+- method `void idGameSSDWindow::ParseWeaponData( int weapon, const idStr &weaponDataString )`
+- method `void idGameSSDWindow::PlaySound( const char *sound )`
+- method `void idGameSSDWindow::RefreshGuiData( void )`
+- method `void idGameSSDWindow::ResetEntities( void )`
+- method `void idGameSSDWindow::ResetGameStats( void )`
+- method `void idGameSSDWindow::ResetLevelStats( void )`
+- method `void idGameSSDWindow::SpawnAsteroid( void )`
+- method `void idGameSSDWindow::SpawnAstronaut( void )` Astronaut Methods
+- method `void idGameSSDWindow::SpawnPowerup( void )` Powerup Methods
+- method `void idGameSSDWindow::StartGame( void )` Game Running Methods
+- method `void idGameSSDWindow::StartSuperBlaster( void )`
+- method `void idGameSSDWindow::StopGame( void )`
+- method `void idGameSSDWindow::StopSuperBlaster( void )`
+- method `void idGameSSDWindow::UpdateGame( void )`
+- method `void idGameSSDWindow::ZOrderEntities( void )`
+
+## neo/ui/GameSSDWindow.h
+
+- typedef `typedef struct SSDAsteroidData_t SSDAsteroidData_t`
+- typedef `typedef struct SSDAstronautData_t SSDAstronautData_t`
+- typedef `typedef struct SSDGameStats_t SSDGameStats_t` Data that is used for the game that is currently running. Memset this to completely reset the game
+- typedef `typedef struct SSDLevelData_t SSDLevelData_t`
+- typedef `typedef struct SSDLevelStats_t SSDLevelStats_t` Data that is used for each level. This data is reset each new level.
+- typedef `typedef struct SSDPowerupData_t SSDPowerupData_t`
+- typedef `typedef struct SSDWeaponData_t SSDWeaponData_t`
+- constant `SSD_ENTITY_ASTEROID = 1`
+- constant `SSD_ENTITY_ASTRONAUT = 2`
+- constant `SSD_ENTITY_BASE = 0`
+- constant `SSD_ENTITY_EXPLOSION = 3`
+- constant `SSD_ENTITY_POINTS = 4`
+- constant `SSD_ENTITY_POWERUP = 6`
+- constant `SSD_ENTITY_PROJECTILE = 5`
+- macro `#define MAX_ASTEROIDS` SSDAsteroid
+- macro `#define MAX_ASTRONAUT` SSDAstronaut
+- macro `#define MAX_EXPLOSIONS` SSDExplosion
+- macro `#define MAX_POINTS`
+- macro `#define MAX_POWERUPS`
+- macro `#define MAX_PROJECTILES`
+- class `class SSDAsteroid : SSDMover`
+- variable `static SSDAsteroid[64] SSDAsteroid::asteroidPool`
+- member `int SSDAsteroid::health`
+- struct `struct SSDAsteroidData_t`
+- member `float SSDAsteroidData_t::rotateMax`
+- member `float SSDAsteroidData_t::rotateMin`
+- member `float SSDAsteroidData_t::sizeMax`
+- member `float SSDAsteroidData_t::sizeMin`
+- member `float SSDAsteroidData_t::speedMax`
+- member `float SSDAsteroidData_t::speedMin`
+- member `int SSDAsteroidData_t::asteroidDamage`
+- member `int SSDAsteroidData_t::asteroidHealth`
+- member `int SSDAsteroidData_t::asteroidPoints`
+- member `int SSDAsteroidData_t::spawnMax`
+- member `int SSDAsteroidData_t::spawnMin`
+- class `class SSDAstronaut : SSDMover`
+- variable `static SSDAstronaut[8] SSDAstronaut::astronautPool`
+- member `int SSDAstronaut::health`
+- struct `struct SSDAstronautData_t`
+- member `float SSDAstronautData_t::rotateMax`
+- member `float SSDAstronautData_t::rotateMin`
+- member `float SSDAstronautData_t::speedMax`
+- member `float SSDAstronautData_t::speedMin`
+- member `int SSDAstronautData_t::health`
+- member `int SSDAstronautData_t::penalty`
+- member `int SSDAstronautData_t::points`
+- member `int SSDAstronautData_t::spawnMax`
+- member `int SSDAstronautData_t::spawnMin`
+- class `class SSDCrossHair`
+- member `const idMaterial *[2] SSDCrossHair::crosshairMaterial`
+- member `float SSDCrossHair::crosshairHeight`
+- member `float SSDCrossHair::crosshairWidth`
+- member `int SSDCrossHair::currentCrosshair`
+- constant `SSDCrossHair::CROSSHAIR_COUNT = 2`
+- constant `SSDCrossHair::CROSSHAIR_STANDARD = 0`
+- constant `SSDCrossHair::CROSSHAIR_SUPER = 1`
+- class `class SSDEntity`
+- method `virtual void SSDEntity::EntityUpdate( void )`
+- method `virtual void SSDEntity::OnHit( int key )`
+- method `virtual void SSDEntity::OnStrikePlayer( void )`
+- member `bool SSDEntity::destroyed`
+- member `bool SSDEntity::inUse`
+- member `bool SSDEntity::noHit`
+- member `bool SSDEntity::noPlayerDamage`
+- member `const idMaterial *SSDEntity::material`
+- member `float SSDEntity::hitRadius`
+- member `float SSDEntity::radius`
+- member `float SSDEntity::rotation`
+- member `float SSDEntity::textScale`
+- member `idGameSSDWindow *SSDEntity::game`
+- member `idStr SSDEntity::materialName`
+- member `idStr SSDEntity::text`
+- member `idVec2 SSDEntity::size`
+- member `idVec3 SSDEntity::position`
+- member `idVec4 SSDEntity::foreColor`
+- member `idVec4 SSDEntity::matColor`
+- member `int SSDEntity::currentTime`
+- member `int SSDEntity::elapsed`
+- member `int SSDEntity::id`
+- member `int SSDEntity::lastUpdate`
+- member `int SSDEntity::type` SSDEntity Information
+- class `class SSDExplosion : SSDEntity`
+- variable `static SSDExplosion[64] SSDExplosion::explosionPool`
+- member `SSDEntity *SSDExplosion::buddy` The entity that is exploding
+- member `bool SSDExplosion::followBuddy`
+- member `bool SSDExplosion::killBuddy`
+- member `idVec2 SSDExplosion::finalSize`
+- member `int SSDExplosion::beginTime`
+- member `int SSDExplosion::endTime`
+- member `int SSDExplosion::explosionType`
+- member `int SSDExplosion::length`
+- constant `SSDExplosion::EXPLOSION_NORMAL = 0`
+- constant `SSDExplosion::EXPLOSION_TELEPORT = 1`
+- struct `struct SSDGameStats_t` Data that is used for the game that is currently running. Memset this to completely reset the game
+- member `SSDLevelStats_t SSDGameStats_t::levelStats`
+- member `bool SSDGameStats_t::gameRunning`
+- member `int SSDGameStats_t::currentLevel`
+- member `int SSDGameStats_t::currentWeapon`
+- member `int SSDGameStats_t::health`
+- member `int SSDGameStats_t::nextLevel`
+- member `int SSDGameStats_t::prebonusscore`
+- member `int SSDGameStats_t::score`
+- struct `struct SSDLevelData_t`
+- member `float SSDLevelData_t::spawnBuffer`
+- member `int SSDLevelData_t::needToWin`
+- struct `struct SSDLevelStats_t` Data that is used for each level. This data is reset each new level.
+- member `SSDEntity *SSDLevelStats_t::targetEnt`
+- member `int SSDLevelStats_t::destroyedAsteroids`
+- member `int SSDLevelStats_t::hitCount`
+- member `int SSDLevelStats_t::killedAstronauts`
+- member `int SSDLevelStats_t::nextAsteroidSpawnTime`
+- member `int SSDLevelStats_t::nextAstronautSpawnTime` Astronaut Level Data
+- member `int SSDLevelStats_t::nextPowerupSpawnTime` Powerup Level Data
+- member `int SSDLevelStats_t::savedAstronauts`
+- member `int SSDLevelStats_t::shotCount`
+- class `class SSDMover : SSDEntity`
+- member `float SSDMover::rotationSpeed`
+- member `idVec3 SSDMover::speed`
+- class `class SSDPoints : SSDEntity`
+- variable `static SSDPoints[16] SSDPoints::pointsPool`
+- member `idVec3 SSDPoints::beginPosition`
+- member `idVec3 SSDPoints::endPosition`
+- member `idVec4 SSDPoints::beginColor`
+- member `idVec4 SSDPoints::endColor`
+- member `int SSDPoints::beginTime`
+- member `int SSDPoints::distance`
+- member `int SSDPoints::endTime`
+- member `int SSDPoints::length`
+- class `class SSDPowerup : SSDMover` Powerups work in two phases: 1.) Closed container hurls at you If you shoot the container it open 3.) If an opened powerup hits the player he aquires the powerup Powerup Types: Health - Give a specific amount of health Super Blaster - Increases the power of the blaster (lasts a specific amount of time) Asteroid Nuke - Destroys all asteroids on screen as soon as it is aquired Rescue Powerup - ...
+- variable `static SSDPowerup[64] SSDPowerup::powerupPool`
+- member `int SSDPowerup::powerupState`
+- member `int SSDPowerup::powerupType`
+- constant `SSDPowerup::POWERUP_STATE_CLOSED = 0`
+- constant `SSDPowerup::POWERUP_STATE_OPEN = 1`
+- constant `SSDPowerup::POWERUP_TYPE_ASTEROID_NUKE = 2`
+- constant `SSDPowerup::POWERUP_TYPE_BONUS_POINTS = 4`
+- constant `SSDPowerup::POWERUP_TYPE_DAMAGE = 5`
+- constant `SSDPowerup::POWERUP_TYPE_HEALTH = 0`
+- constant `SSDPowerup::POWERUP_TYPE_MAX = 6`
+- constant `SSDPowerup::POWERUP_TYPE_RESCUE_ALL = 3`
+- constant `SSDPowerup::POWERUP_TYPE_SUPER_BLASTER = 1`
+- struct `struct SSDPowerupData_t`
+- member `float SSDPowerupData_t::rotateMax`
+- member `float SSDPowerupData_t::rotateMin`
+- member `float SSDPowerupData_t::speedMax`
+- member `float SSDPowerupData_t::speedMin`
+- member `int SSDPowerupData_t::spawnMax`
+- member `int SSDPowerupData_t::spawnMin`
+- class `class SSDProjectile : SSDEntity`
+- variable `static SSDProjectile[64] SSDProjectile::projectilePool`
+- member `idVec3 SSDProjectile::dir`
+- member `idVec3 SSDProjectile::endPosition`
+- member `idVec3 SSDProjectile::speed`
+- member `int SSDProjectile::beginTime`
+- member `int SSDProjectile::endTime`
+- struct `struct SSDWeaponData_t`
+- member `float SSDWeaponData_t::speed`
+- member `int SSDWeaponData_t::damage`
+- member `int SSDWeaponData_t::size`
+- class `class idGameSSDWindow : idWindow`
+- variable `static idRandom idGameSSDWindow::random`
+- member `SSDCrossHair idGameSSDWindow::crosshair`
+- member `SSDGameStats_t idGameSSDWindow::gameStats` All current game data is stored in this structure (except the entity list)
+- member `idBounds idGameSSDWindow::screenBounds`
+- member `idList<SSDAsteroidData_t> idGameSSDWindow::asteroidData`
+- member `idList<SSDAstronautData_t> idGameSSDWindow::astronautData`
+- member `idList<SSDEntity *> idGameSSDWindow::entities`
+- member `idList<SSDLevelData_t> idGameSSDWindow::levelData`
+- member `idList<SSDPowerupData_t> idGameSSDWindow::powerupData`
+- member `idList<SSDWeaponData_t> idGameSSDWindow::weaponData`
+- member `idWinBool idGameSSDWindow::beginLevel` WinVars used to call functions from the guis
+- member `idWinBool idGameSSDWindow::continueGame`
+- member `idWinBool idGameSSDWindow::refreshGuiData`
+- member `idWinBool idGameSSDWindow::resetGame`
+- member `int idGameSSDWindow::currentSound`
+- member `int idGameSSDWindow::levelCount` Level Data
+- member `int idGameSSDWindow::ssdTime`
+- member `int idGameSSDWindow::superBlasterTimeout`
+- member `int idGameSSDWindow::weaponCount` Weapon Data
+
+## neo/ui/GuiScript.cpp
+
+- typedef `typedef struct guiCommandDef_t guiCommandDef_t`
+- function `static idWindow *Q4Script_FindWindow( idWindow *window, idList<idGSWinVar> *src, int parm )` "name" or empty = the calling window.
+- function `static void Q4Script_ConsoleCmd( idWindow *window, idList<idGSWinVar> *src )` consoleCmd "text": runs a console command.
+- function `static void Q4Script_Ignore( idWindow *window, idList<idGSWinVar> *src )` Calls that only matter to the Quake 4 game code (light colors on the entity) do nothing here.
+- function `static void Q4Script_NamedEvent( idWindow *window, idList<idGSWinVar> *src )` namedEvent "[window::]event": runs a named event on a window, the desktop by default.
+- function `static void Q4Script_NonInteractive( idWindow *window, idList<idGSWinVar> *src )` nonInteractive "1"|"0": turns the whole gui's input handling off or on again.
+- function `static void Q4Script_ResetVideo( idWindow *window, idList<idGSWinVar> *src )` resetVideo [window]: restarts the cinematics of a window.
+- function `static void Q4Script_StopTransitions( idWindow *window, idList<idGSWinVar> *src )` stopTransitions [window]: cancels the running transitions of a window.
+- function `void Script_EndGame( idWindow *window, idList<idGSWinVar> *src )`
+- function `void Script_EvalRegs( idWindow *window, idList<idGSWinVar> *src )`
+- function `void Script_LocalSound( idWindow *window, idList<idGSWinVar> *src )`
+- function `void Script_ResetCinematics( idWindow *window, idList<idGSWinVar> *src )`
+- function `void Script_ResetTime( idWindow *window, idList<idGSWinVar> *src )`
+- function `void Script_RunScript( idWindow *window, idList<idGSWinVar> *src )` run scripts must come after any set cmd set's in the script
+- function `void Script_Set( idWindow *window, idList<idGSWinVar> *src )`
+- function `void Script_SetFocus( idWindow *window, idList<idGSWinVar> *src )`
+- function `void Script_ShowCursor( idWindow *window, idList<idGSWinVar> *src )`
+- function `void Script_Transition( idWindow *window, idList<idGSWinVar> *src )`
+- variable `guiCommandDef_t[10] commandList`
+- variable `int scriptCommandCount`
+- variable `static guiCommandDef_t[6] q4CommandList`
+- constant `static const int q4CommandCount`
+- struct `struct guiCommandDef_t`
+- member `const char *guiCommandDef_t::name`
+- member `int guiCommandDef_t::mMaxParms`
+- member `int guiCommandDef_t::mMinParms`
+- member `void (*)(idWindow *, idList<idGSWinVar> *) guiCommandDef_t::handler`
+- method `bool idGuiScript::Parse( idParser *src )`
+- method `idGuiScript::idGuiScript( void )`
+- method `idGuiScript::~idGuiScript( void )`
+- method `void idGuiScript::FixupParms( idWindow *win )`
+- method `void idGuiScript::ReadFromSaveGame( idFile *savefile )`
+- method `void idGuiScript::WriteToSaveGame( idFile *savefile )`
+- method `void idGuiScriptList::Execute( idWindow *win )`
+- method `void idGuiScriptList::FixupParms( idWindow *win )`
+- method `void idGuiScriptList::ReadFromSaveGame( idFile *savefile )`
+- method `void idGuiScriptList::WriteToSaveGame( idFile *savefile )`
+
+## neo/ui/GuiScript.h
+
+- struct `struct idGSWinVar`
+- method `idGSWinVar::idGSWinVar( void )`
+- member `bool idGSWinVar::own`
+- member `idWinVar *idGSWinVar::var`
+- class `class idGuiScript`
+- method `size_t idGuiScript::Size( void )`
+- method `void idGuiScript::Execute( idWindow *win )`
+- member `idGuiScriptList *idGuiScript::elseList`
+- member `idGuiScriptList *idGuiScript::ifList`
+- member `idList<idGSWinVar> idGuiScript::parms`
+- member `int idGuiScript::conditionReg`
+- member `void (*)(idWindow *, idList<idGSWinVar> *) idGuiScript::handler`
+- class `class idGuiScriptList`
+- method `idGuiScriptList::idGuiScriptList( void )`
+- method `idGuiScriptList::~idGuiScriptList( void )`
+- method `size_t idGuiScriptList::Size( void )`
+- method `void idGuiScriptList::Append( idGuiScript *gs )`
+- method `void idGuiScriptList::ReadFromDemoFile( class idDemoFile *f )`
+- method `void idGuiScriptList::WriteToDemoFile( class idDemoFile *f )`
+- member `idList<idGuiScript *> idGuiScriptList::list`
+
+## neo/ui/ListGUI.cpp
+
+- method `virtual bool idListGUILocal::Del( int id )`
+- method `virtual bool idListGUILocal::IsConfigured( void ) const`
+- method `virtual int idListGUILocal::GetNumSelections( void )`
+- method `virtual int idListGUILocal::GetSelection( char *s, int size, int sel ) const` returns the id, not the list index (or -1)
+- method `virtual void idListGUILocal::Add( int id, const idStr &s )`
+- method `virtual void idListGUILocal::Clear( void )`
+- method `virtual void idListGUILocal::Push( const idStr &s )` use the element count as index for the ids
+- method `virtual void idListGUILocal::SetSelection( int sel )`
+- method `virtual void idListGUILocal::SetStateChanges( bool enable )`
+- method `virtual void idListGUILocal::Shutdown( void )`
+- method `void idListGUILocal::StateChanged( void )`
+
+## neo/ui/ListGUI.h
+
+- class `class idListGUI` feed data to a listDef each item has an id and a display string
+- method `idListGUI::~idListGUI( void )`
+- method `virtual bool idListGUI::Del( int id )`
+- method `virtual bool idListGUI::IsConfigured( void ) const`
+- method `virtual int idListGUI::GetNumSelections( void )`
+- method `virtual int idListGUI::GetSelection( char *s, int size, int sel ) const` returns the id, not the list index (or -1)
+- method `virtual int idListGUI::Num( void )`
+- method `virtual void idListGUI::Add( int id, const idStr &s )`
+- method `virtual void idListGUI::Clear( void )`
+- method `virtual void idListGUI::Config( idUserInterface *pGUI, const char *name )`
+- method `virtual void idListGUI::Push( const idStr &s )` use the element count as index for the ids
+- method `virtual void idListGUI::SetSelection( int sel )`
+- method `virtual void idListGUI::SetStateChanges( bool enable )` by default, any modification to the list will trigger a full GUI refresh immediately
+- method `virtual void idListGUI::Shutdown( void )`
+
+## neo/ui/ListGUILocal.h
+
+- class `class idListGUILocal : idList<idStr>, idListGUI` feed data to a listDef each item has an id and a display string
+- method `idListGUILocal::idListGUILocal( void )`
+- method `virtual int idListGUILocal::Num( void )`
+- method `virtual void idListGUILocal::Config( idUserInterface *pGUI, const char *name )` idListGUI interface
+- member `bool idListGUILocal::m_stateUpdates`
+- member `idList<int> idListGUILocal::m_ids`
+- member `idStr idListGUILocal::m_name`
+- member `idUserInterface *idListGUILocal::m_pGUI`
+- member `int idListGUILocal::m_water`
+
+## neo/ui/ListWindow.cpp
+
+- constant `static const int doubleClickSpeed` Time in milliseconds between clicks to register as a double-click
+- constant `static const int pixelOffset` Number of pixels above the text that the rect starts
+- constant `static const int tabBorder` number of pixels between columns
+- method `bool idListWindow::IsSelected( int index )`
+- method `idListWindow::idListWindow( idDeviceContext *d, idUserInterfaceLocal *gui )`
+- method `idListWindow::idListWindow( idUserInterfaceLocal *gui )`
+- method `int idListWindow::GetCurrentSel( void )`
+- method `virtual bool idListWindow::ParseInternalVar( const char *name, idParser *src )`
+- method `virtual const char *idListWindow::HandleEvent( const sysEvent_t *event, bool *updateVisuals )`
+- method `virtual idWinVar *idListWindow::GetWinVarByName( const char *_name, bool winLookup, drawWin_t **owner )`
+- method `virtual void idListWindow::Activate( bool activate, idStr &act )`
+- method `virtual void idListWindow::Draw( int time, float x, float y )`
+- method `virtual void idListWindow::HandleBuddyUpdate( idWindow *buddy )`
+- method `virtual void idListWindow::PostParse( void )`
+- method `virtual void idListWindow::StateChanged( bool redraw )`
+- method `void idListWindow::AddCurrentSel( int sel )`
+- method `void idListWindow::ClearSelection( int sel )`
+- method `void idListWindow::CommonInit( void )`
+- method `void idListWindow::SetCurrentSel( int sel )`
+- method `void idListWindow::UpdateList( void )`
+
+## neo/ui/ListWindow.h
+
+- constant `TAB_TYPE_ICON = 1`
+- constant `TAB_TYPE_TEXT = 0`
+- class `class idListWindow : idWindow`
+- method `virtual size_t idListWindow::Allocated( void )`
+- member `bool idListWindow::horizontal`
+- member `bool idListWindow::multipleSel`
+- member `float idListWindow::sizeBias`
+- member `idHashTable<const idMaterial *> idListWindow::iconMaterials`
+- member `idList<idTabRect> idListWindow::tabInfo`
+- member `idList<int> idListWindow::currentSel`
+- member `idSliderWindow *idListWindow::scroller`
+- member `idStr idListWindow::listName`
+- member `idStr idListWindow::tabAlignStr`
+- member `idStr idListWindow::tabIconSizeStr`
+- member `idStr idListWindow::tabIconVOffsetStr`
+- member `idStr idListWindow::tabStopStr`
+- member `idStr idListWindow::tabTypeStr`
+- member `idStr idListWindow::tabVAlignStr`
+- member `idStr idListWindow::typed`
+- member `idStrList idListWindow::listItems`
+- member `int idListWindow::clickTime`
+- member `int idListWindow::top`
+- member `int idListWindow::typedTime`
+- struct `struct idTabRect`
+- member `float idTabRect::iconVOffset`
+- member `idVec2 idTabRect::iconSize`
+- member `int idTabRect::align`
+- member `int idTabRect::type`
+- member `int idTabRect::valign`
+- member `int idTabRect::w`
+- member `int idTabRect::x`
+
+## neo/ui/MarkerWindow.cpp
+
+- constant `static const int COMBAT_MAX`
+- constant `static const int HEALTH_MAX`
+- constant `static const int RATE_MAX`
+- constant `static const int STAMINA_MAX`
+- method `idMarkerWindow::idMarkerWindow( idDeviceContext *d, idUserInterfaceLocal *gui )`
+- method `idMarkerWindow::idMarkerWindow( idUserInterfaceLocal *gui )`
+- method `idMarkerWindow::~idMarkerWindow( void )`
+- method `virtual bool idMarkerWindow::ParseInternalVar( const char *name, idParser *src )`
+- method `virtual const char *idMarkerWindow::HandleEvent( const sysEvent_t *event, bool *updateVisuals )`
+- method `virtual const char *idMarkerWindow::RouteMouseCoords( float xd, float yd )`
+- method `virtual void idMarkerWindow::Activate( bool activate, idStr &act )`
+- method `virtual void idMarkerWindow::Draw( int time, float x, float y )`
+- method `virtual void idMarkerWindow::MouseEnter( void )`
+- method `virtual void idMarkerWindow::MouseExit( void )`
+- method `virtual void idMarkerWindow::PostParse( void )`
+- method `void idMarkerWindow::CommonInit( void )`
+- method `void idMarkerWindow::Line( int x1, int y1, int x2, int y2, dword *out, dword color )`
+- method `void idMarkerWindow::Point( int x, int y, dword *out, dword color )`
+
+## neo/ui/MarkerWindow.h
+
+- typedef `typedef struct markerData_t markerData_t`
+- class `class idMarkerWindow : idWindow`
+- method `virtual size_t idMarkerWindow::Allocated( void )`
+- member `const idMaterial *idMarkerWindow::markerMat`
+- member `const idMaterial *idMarkerWindow::markerStop`
+- member `dword *idMarkerWindow::imageBuff`
+- member `idList<markerData_t> idMarkerWindow::markerTimes`
+- member `idStr idMarkerWindow::statData`
+- member `idVec4 idMarkerWindow::markerColor`
+- member `int idMarkerWindow::currentMarker`
+- member `int idMarkerWindow::currentTime`
+- member `int idMarkerWindow::numStats`
+- member `int idMarkerWindow::stopTime`
+- member `logStats_t[7200] idMarkerWindow::loggedStats`
+- struct `struct markerData_t`
+- member `const idMaterial *markerData_t::mat`
+- member `idRectangle markerData_t::rect`
+- member `int markerData_t::time`
+
+## neo/ui/Rectangle.h
+
+- function `void RotateVector( idVec3 &v, idVec3 origin, float a, float c, float s )` simple rectangle
+- class `class idRectangle`
+- method `bool idRectangle::Contains( float xt, float yt )`
+- method `const idVec4 &idRectangle::ToVec4( void ) const`
+- method `float &idRectangle::operator[]( const int index )`
+- method `float &idRectangle::operator[]( int index )`
+- method `float idRectangle::Bottom( void ) const`
+- method `float idRectangle::Right( void ) const`
+- method `idRectangle &idRectangle::operator*=( const float a )`
+- method `idRectangle &idRectangle::operator+=( const idRectangle &a )`
+- method `idRectangle &idRectangle::operator-=( const idRectangle &a )`
+- method `idRectangle &idRectangle::operator/=( const float a )`
+- method `idRectangle &idRectangle::operator/=( const idRectangle &a )`
+- method `idRectangle &idRectangle::operator=( const idVec4 v )`
+- method `idRectangle::idRectangle( float ix, float iy, float iw, float ih )`
+- method `idRectangle::idRectangle( void )`
+- method `int idRectangle::operator==( const idRectangle &a ) const`
+- method `void idRectangle::ClipAgainst( idRectangle r, bool sizeOnly )`
+- method `void idRectangle::Empty( void )`
+- method `void idRectangle::Offset( float x, float y )`
+- method `void idRectangle::Rotate( float a, idRectangle &out )`
+- member `float idRectangle::h` height;
+- member `float idRectangle::w` width
+- member `float idRectangle::x` horiz position
+- member `float idRectangle::y` vert position
+- class `class idRegion`
+- method `bool idRegion::Contains( float xt, float yt )`
+- method `idRectangle *idRegion::GetRect( int index )`
+- method `idRegion::idRegion( void )`
+- method `int idRegion::GetRectCount( void )`
+- method `void idRegion::AddRect( float x, float y, float w, float h )`
+- method `void idRegion::Empty( void )`
+- member `idList<idRectangle> idRegion::rects`
+
+## neo/ui/RegExp.cpp
+
+- method `void idRegister::GetFromRegs( float *registers )`
+- method `void idRegister::ReadFromDemoFile( idDemoFile *f )`
+- method `void idRegister::ReadFromSaveGame( idFile *savefile )`
+- method `void idRegister::SetToRegs( float *registers )`
+- method `void idRegister::WriteToDemoFile( idDemoFile *f )`
+- method `void idRegister::WriteToSaveGame( idFile *savefile )`
+- method `idRegister *idRegisterList::FindReg( const char *name )`
+- method `void idRegisterList::AddReg( const char *name, int type, idParser *src, idWindow *win, idWinVar *var )`
+- method `void idRegisterList::AddReg( const char *name, int type, idVec4 data, idWindow *win, idWinVar *var )`
+- method `void idRegisterList::GetFromRegs( float *registers )`
+- method `void idRegisterList::ReadFromDemoFile( idDemoFile *f )` idRegisterList::ReadFromSaveGame
+- method `void idRegisterList::ReadFromSaveGame( idFile *savefile )`
+- method `void idRegisterList::Reset( void )`
+- method `void idRegisterList::SetToRegs( float *registers )`
+- method `void idRegisterList::WriteToDemoFile( idDemoFile *f )` idRegisterList::ReadFromSaveGame
+- method `void idRegisterList::WriteToSaveGame( idFile *savefile )`
+
+## neo/ui/RegExp.h
+
+- class `class idRegister`
+- enum `enum idRegister::REGTYPE`
+- method `idRegister::idRegister( const char *p, int t )`
+- method `idRegister::idRegister( void )`
+- method `void idRegister::CopyRegs( idRegister *src )`
+- method `void idRegister::Enable( bool b )`
+- variable `static int[8] idRegister::REGCOUNT`
+- member `bool idRegister::enabled`
+- member `idStr idRegister::name`
+- member `idWinVar *idRegister::var`
+- member `int idRegister::regCount`
+- member `short idRegister::type`
+- member `unsigned short[4] idRegister::regs`
+- constant `idRegister::BOOL = 2`
+- constant `idRegister::FLOAT = 1`
+- constant `idRegister::INT = 3`
+- constant `idRegister::NUMTYPES = 8`
+- constant `idRegister::RECTANGLE = 7`
+- constant `idRegister::STRING = 4`
+- constant `idRegister::VEC2 = 5`
+- constant `idRegister::VEC3 = 6`
+- constant `idRegister::VEC4 = 0`
+- class `class idRegisterList`
+- method `idRegisterList::idRegisterList( void )`
+- method `idRegisterList::~idRegisterList( void )`
+- member `idHashIndex idRegisterList::regHash`
+- member `idList<idRegister *> idRegisterList::regs`
+
+## neo/ui/RenderWindow.cpp
+
+- method `idRenderWindow::idRenderWindow( idDeviceContext *d, idUserInterfaceLocal *gui )`
+- method `idRenderWindow::idRenderWindow( idUserInterfaceLocal *gui )`
+- method `idRenderWindow::~idRenderWindow( void )`
+- method `virtual bool idRenderWindow::ParseInternalVar( const char *name, idParser *src )`
+- method `virtual idWinVar *idRenderWindow::GetWinVarByName( const char *_name, bool winLookup, drawWin_t **owner )`
+- method `virtual void idRenderWindow::Draw( int time, float x, float y )`
+- method `virtual void idRenderWindow::PostParse( void )`
+- method `void idRenderWindow::BuildAnimation( int time )`
+- method `void idRenderWindow::CommonInit( void )`
+- method `void idRenderWindow::PreRender( void )`
+- method `void idRenderWindow::Render( int time )`
+
+## neo/ui/RenderWindow.h
+
+- class `class idRenderWindow : idWindow`
+- method `virtual size_t idRenderWindow::Allocated( void )`
+- member `bool idRenderWindow::updateAnimation`
+- member `const idMD5Anim *idRenderWindow::modelAnim`
+- member `idRenderWorld *idRenderWindow::world`
+- member `idStr idRenderWindow::animClass`
+- member `idWinBool idRenderWindow::needsRender`
+- member `idWinStr idRenderWindow::animName`
+- member `idWinStr idRenderWindow::modelName`
+- member `idWinVec4 idRenderWindow::lightColor`
+- member `idWinVec4 idRenderWindow::lightOrigin`
+- member `idWinVec4 idRenderWindow::modelOrigin`
+- member `idWinVec4 idRenderWindow::modelRotate`
+- member `idWinVec4 idRenderWindow::viewOffset`
+- member `int idRenderWindow::animEndTime`
+- member `int idRenderWindow::animLength`
+- member `qhandle_t idRenderWindow::lightDef`
+- member `qhandle_t idRenderWindow::modelDef`
+- member `qhandle_t idRenderWindow::worldModelDef`
+- member `renderEntity_t idRenderWindow::worldEntity`
+- member `renderLight_t idRenderWindow::rLight`
+- member `renderView_t idRenderWindow::refdef`
+
+## neo/ui/SimpleWindow.cpp
+
+- method `idSimpleWindow::idSimpleWindow( idWindow *win )`
+- method `idSimpleWindow::~idSimpleWindow( void )`
+- method `idWinVar *idSimpleWindow::GetWinVarByName( const char *_name )`
+- method `intptr_t idSimpleWindow::GetWinVarOffset( idWinVar *wv, drawWin_t *owner )`
+- method `size_t idSimpleWindow::Size( void )`
+- method `virtual void idSimpleWindow::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idSimpleWindow::WriteToSaveGame( idFile *savefile )`
+- method `void idSimpleWindow::CalcClientRect( float xofs, float yofs )`
+- method `void idSimpleWindow::DrawBackground( const idRectangle &drawRect )`
+- method `void idSimpleWindow::DrawBorderAndCaption( const idRectangle &drawRect )`
+- method `void idSimpleWindow::Redraw( float x, float y )`
+- method `void idSimpleWindow::SetupTransforms( float x, float y )`
+- method `void idSimpleWindow::StateChanged( bool redraw )`
+
+## neo/ui/SimpleWindow.h
+
+- typedef `typedef struct drawWin_t drawWin_t`
+- struct `struct drawWin_t`
+- member `idSimpleWindow *drawWin_t::simp`
+- member `idWindow *drawWin_t::win`
+- class `class idSimpleWindow`
+- method `idWindow *idSimpleWindow::GetParent( void )`
+- member `bool idSimpleWindow::cstNoClipBackground`
+- member `const idMaterial *idSimpleWindow::background`
+- member `float idSimpleWindow::borderSize`
+- member `float idSimpleWindow::matScalex`
+- member `float idSimpleWindow::matScaley`
+- member `float idSimpleWindow::textAlignx`
+- member `float idSimpleWindow::textAligny`
+- member `idDeviceContext *idSimpleWindow::dc`
+- member `idRectangle idSimpleWindow::clientRect` client area
+- member `idRectangle idSimpleWindow::drawRect` overall rect
+- member `idRectangle idSimpleWindow::textRect`
+- member `idStr idSimpleWindow::name`
+- member `idUserInterfaceLocal *idSimpleWindow::gui`
+- member `idVec2 idSimpleWindow::origin`
+- member `idWinBackground idSimpleWindow::backGroundName`
+- member `idWinBool idSimpleWindow::hideCursor`
+- member `idWinBool idSimpleWindow::visible`
+- member `idWinFloat idSimpleWindow::cstAnchorFactor` for anchor transitions
+- member `idWinFloat idSimpleWindow::rotate`
+- member `idWinFloat idSimpleWindow::textScale`
+- member `idWinInt idSimpleWindow::cstAnchor` #modified-fva; BEGIN
+- member `idWinInt idSimpleWindow::cstAnchorTo` for anchor transitions
+- member `idWinRectangle idSimpleWindow::rect` overall rect
+- member `idWinStr idSimpleWindow::text`
+- member `idWinVec2 idSimpleWindow::shear`
+- member `idWinVec4 idSimpleWindow::backColor`
+- member `idWinVec4 idSimpleWindow::borderColor`
+- member `idWinVec4 idSimpleWindow::foreColor`
+- member `idWinVec4 idSimpleWindow::matColor`
+- member `idWindow *idSimpleWindow::mParent`
+- member `int idSimpleWindow::flags`
+- member `int idSimpleWindow::fontNum`
+- member `int idSimpleWindow::textAlign`
+- member `int idSimpleWindow::textShadow`
+
+## neo/ui/SliderWindow.cpp
+
+- method `idSliderWindow::idSliderWindow( idDeviceContext *d, idUserInterfaceLocal *gui )`
+- method `idSliderWindow::idSliderWindow( idUserInterfaceLocal *gui )`
+- method `idSliderWindow::~idSliderWindow( void )`
+- method `virtual bool idSliderWindow::ParseInternalVar( const char *name, idParser *src )`
+- method `virtual const char *idSliderWindow::HandleEvent( const sysEvent_t *event, bool *updateVisuals )`
+- method `virtual const char *idSliderWindow::RouteMouseCoords( float xd, float yd )`
+- method `virtual idWinVar *idSliderWindow::GetWinVarByName( const char *_name, bool winLookup, drawWin_t **owner )`
+- method `virtual void idSliderWindow::Activate( bool activate, idStr &act )`
+- method `virtual void idSliderWindow::Draw( int time, float x, float y )`
+- method `virtual void idSliderWindow::DrawBackground( const idRectangle &drawRect )`
+- method `virtual void idSliderWindow::PostParse( void )`
+- method `virtual void idSliderWindow::RunNamedEvent( const char *eventName )`
+- method `virtual void idSliderWindow::SetBuddy( idWindow *buddy )`
+- method `void idSliderWindow::CommonInit( void )`
+- method `void idSliderWindow::InitCvar( void )`
+- method `void idSliderWindow::InitWithDefaults( const char *_name, const idRectangle &rect, const idVec4 &foreColor, const idVec4 &matColor, const char *_background, const char *thumbShader, bool _vertical, bool _scrollbar )`
+- method `void idSliderWindow::SetRange( float _low, float _high, float _step )`
+- method `void idSliderWindow::SetValue( float _value )`
+- method `void idSliderWindow::UpdateCvar( bool read, bool force )` true: read the updated cvar from cvar system false: write to the cvar system force == true overrides liveUpdate 0
+
+## neo/ui/SliderWindow.h
+
+- class `class idSliderWindow : idWindow`
+- method `float idSliderWindow::GetHigh( void )`
+- method `float idSliderWindow::GetLow( void )`
+- method `float idSliderWindow::GetValue( void )`
+- method `virtual size_t idSliderWindow::Allocated( void )`
+- member `bool idSliderWindow::cvar_init`
+- member `bool idSliderWindow::scrollbar`
+- member `bool idSliderWindow::vertical`
+- member `bool idSliderWindow::verticalFlip`
+- member `const idMaterial *idSliderWindow::thumbMat`
+- member `float idSliderWindow::high`
+- member `float idSliderWindow::lastValue`
+- member `float idSliderWindow::low`
+- member `float idSliderWindow::stepSize`
+- member `float idSliderWindow::thumbHeight`
+- member `float idSliderWindow::thumbWidth`
+- member `idCVar *idSliderWindow::cvar`
+- member `idRectangle idSliderWindow::thumbRect`
+- member `idStr idSliderWindow::thumbShader`
+- member `idWinBool idSliderWindow::liveUpdate`
+- member `idWinFloat idSliderWindow::value`
+- member `idWinStr idSliderWindow::cvarGroup`
+- member `idWinStr idSliderWindow::cvarStr`
+- member `idWindow *idSliderWindow::buddyWin`
+
+## neo/ui/UserInterface.cpp
+
+- variable `idUserInterfaceManagerLocal uiManagerLocal`
+- method `static bool idUserInterface::IsUserInterfaceScaledTo43( const idUserInterface *ui )` DG: making this static so it doesn't change the vtable (and thus ABI) returns true if the ui's window is *not* being scaled to 4:3
+- method `bool idUserInterfaceLocal::IsAnchoredHud( void ) const` Widescreen HUD
+- method `bool idUserInterfaceLocal::MaybeSetCstWinRegs( bool force )` DG: used so we can notify GUI scripts about changes in side padding. Relevant if they use cstAnchor, so they can know how big padding on the left/right or above/below a centered windowDef with full 640x480 size is. Then they can adjust the sizes of windowDefs anchored to left/right or upper/lower borders to fill up the gap if force=true, the variables are set no matter if the size has changed ...
+- method `idUserInterfaceLocal::idUserInterfaceLocal( void )`
+- method `idUserInterfaceLocal::~idUserInterfaceLocal( void )`
+- method `size_t idUserInterfaceLocal::Size( void )`
+- method `virtual bool idUserInterfaceLocal::GetStateBool( const char *varName, const char *defaultString ) const`
+- method `virtual bool idUserInterfaceLocal::InitFromFile( const char *qpath, bool rebuild, bool cache )`
+- method `virtual bool idUserInterfaceLocal::IsInteractive( void ) const`
+- method `virtual bool idUserInterfaceLocal::ReadFromSaveGame( idFile *savefile )`
+- method `virtual bool idUserInterfaceLocal::WriteToSaveGame( idFile *savefile ) const`
+- method `virtual const char *idUserInterfaceLocal::Activate( bool activate, int time )`
+- method `virtual const char *idUserInterfaceLocal::Comment( void ) const`
+- method `virtual const char *idUserInterfaceLocal::GetStateString( const char *varName, const char *defaultString ) const` Gets a gui state variable
+- method `virtual const char *idUserInterfaceLocal::HandleEvent( const sysEvent_t *event, int time, bool *updateVisuals )`
+- method `virtual const char *idUserInterfaceLocal::Name( void ) const`
+- method `virtual const idDict &idUserInterfaceLocal::State( void ) const`
+- method `virtual float idUserInterfaceLocal::GetStateFloat( const char *varName, const char *defaultString ) const`
+- method `virtual int idUserInterfaceLocal::GetStateInt( const char *varName, const char *defaultString ) const`
+- method `virtual void idUserInterfaceLocal::DeleteStateVar( const char *varName )`
+- method `virtual void idUserInterfaceLocal::DrawCursor( void )`
+- method `virtual void idUserInterfaceLocal::HandleNamedEvent( const char *namedEvent )`
+- method `virtual void idUserInterfaceLocal::ReadFromDemoFile( class idDemoFile *f )`
+- method `virtual void idUserInterfaceLocal::Redraw( int time )`
+- method `virtual void idUserInterfaceLocal::SetCursor( float x, float y )`
+- method `virtual void idUserInterfaceLocal::SetKeyBindingNames( void )`
+- method `virtual void idUserInterfaceLocal::SetStateBool( const char *varName, const bool value )`
+- method `virtual void idUserInterfaceLocal::SetStateFloat( const char *varName, const float value )`
+- method `virtual void idUserInterfaceLocal::SetStateInt( const char *varName, const int value )`
+- method `virtual void idUserInterfaceLocal::SetStateString( const char *varName, const char *value )`
+- method `virtual void idUserInterfaceLocal::StateChanged( int time, bool redraw )`
+- method `virtual void idUserInterfaceLocal::Trigger( int time )`
+- method `virtual void idUserInterfaceLocal::WriteToDemoFile( class idDemoFile *f )`
+- method `void idUserInterfaceLocal::RecurseSetKeyBindingNames( idWindow *window )`
+- method `virtual bool idUserInterfaceManagerLocal::CheckGui( const char *qpath ) const`
+- method `virtual idListGUI *idUserInterfaceManagerLocal::AllocListGUI( void ) const`
+- method `virtual idUserInterface *idUserInterfaceManagerLocal::Alloc( void ) const`
+- method `virtual idUserInterface *idUserInterfaceManagerLocal::FindDemoGui( const char *qpath )`
+- method `virtual idUserInterface *idUserInterfaceManagerLocal::FindGui( const char *qpath, bool autoLoad, bool needInteractive, bool forceUnique )`
+- method `virtual void idUserInterfaceManagerLocal::BeginLevelLoad( void )`
+- method `virtual void idUserInterfaceManagerLocal::DeAlloc( idUserInterface *gui )`
+- method `virtual void idUserInterfaceManagerLocal::EndLevelLoad( void )`
+- method `virtual void idUserInterfaceManagerLocal::FreeListGUI( idListGUI *listgui )`
+- method `virtual void idUserInterfaceManagerLocal::Init( void )` idUserInterfaceManagerLocal
+- method `virtual void idUserInterfaceManagerLocal::ListGuis( void ) const`
+- method `virtual void idUserInterfaceManagerLocal::Reload( bool all )`
+- method `virtual void idUserInterfaceManagerLocal::SetSize( float width, float height )`
+- method `virtual void idUserInterfaceManagerLocal::Shutdown( void )`
+- method `virtual void idUserInterfaceManagerLocal::Touch( const char *name )`
+- method `virtual void idUserInterfaceManagerLocal::WritePrecacheCommands( idFile *f )`
+
+## neo/ui/UserInterface.h
+
+- variable `idUserInterfaceManager *uiManager`
+- class `class idUserInterface`
+- method `idUserInterface::~idUserInterface( void )`
+- method `virtual bool idUserInterface::GetStateBool( const char *varName, const char *defaultString ) const`
+- method `virtual bool idUserInterface::InitFromFile( const char *qpath, bool rebuild, bool cache )` returns false if it failed to load
+- method `virtual bool idUserInterface::IsInteractive( void ) const` Returns true if the gui is interactive.
+- method `virtual bool idUserInterface::IsUniqued( void ) const`
+- method `virtual bool idUserInterface::ReadFromSaveGame( idFile *savefile )`
+- method `virtual bool idUserInterface::WriteToSaveGame( idFile *savefile ) const`
+- method `virtual const char *idUserInterface::Activate( bool activate, int time )` Activated the gui.
+- method `virtual const char *idUserInterface::Comment( void ) const` Returns a comment on the gui.
+- method `virtual const char *idUserInterface::GetStateString( const char *varName, const char *defaultString ) const` Gets a gui state variable
+- method `virtual const char *idUserInterface::HandleEvent( const sysEvent_t *event, int time, bool *updateVisuals )` handles an event, can return an action string, the caller interprets any return and acts accordingly
+- method `virtual const char *idUserInterface::Name( void ) const` Returns the name of the gui.
+- method `virtual const idDict &idUserInterface::State( void ) const` Provides read access to the idDict that holds this gui's state.
+- method `virtual float idUserInterface::CursorX( void )`
+- method `virtual float idUserInterface::CursorY( void )`
+- method `virtual float idUserInterface::GetStateFloat( const char *varName, const char *defaultString ) const`
+- method `virtual int idUserInterface::GetStateInt( const char *varName, const char *defaultString ) const`
+- method `virtual void idUserInterface::DeleteStateVar( const char *varName )` Removes a gui state variable
+- method `virtual void idUserInterface::DrawCursor( void )` repaints the cursor
+- method `virtual void idUserInterface::HandleNamedEvent( const char *eventName )` handles a named event
+- method `virtual void idUserInterface::ReadFromDemoFile( class idDemoFile *f )`
+- method `virtual void idUserInterface::Redraw( int time )` repaints the ui
+- method `virtual void idUserInterface::SetCursor( float x, float y )`
+- method `virtual void idUserInterface::SetKeyBindingNames( void )`
+- method `virtual void idUserInterface::SetStateBool( const char *varName, const bool value )`
+- method `virtual void idUserInterface::SetStateFloat( const char *varName, const float value )`
+- method `virtual void idUserInterface::SetStateInt( const char *varName, const int value )`
+- method `virtual void idUserInterface::SetStateString( const char *varName, const char *value )` Sets a gui state variable.
+- method `virtual void idUserInterface::SetUniqued( bool b )`
+- method `virtual void idUserInterface::StateChanged( int time, bool redraw )` The state has changed and the gui needs to update from the state idDict.
+- method `virtual void idUserInterface::Trigger( int time )` Triggers the gui and runs the onTrigger scripts.
+- method `virtual void idUserInterface::WriteToDemoFile( class idDemoFile *f )`
+- class `class idUserInterfaceManager`
+- method `idUserInterfaceManager::~idUserInterfaceManager( void )`
+- method `virtual bool idUserInterfaceManager::CheckGui( const char *qpath ) const` Returns true if gui exists.
+- method `virtual idListGUI *idUserInterfaceManager::AllocListGUI( void ) const` Allocates a new GUI list handler
+- method `virtual idUserInterface *idUserInterfaceManager::Alloc( void ) const` Allocates a new gui.
+- method `virtual idUserInterface *idUserInterfaceManager::FindDemoGui( const char *qpath )` Returns NULL if gui by that name does not exist.
+- method `virtual idUserInterface *idUserInterfaceManager::FindGui( const char *qpath, bool autoLoad, bool needUnique, bool forceUnique )` Returns NULL if gui by that name does not exist.
+- method `virtual void idUserInterfaceManager::BeginLevelLoad( void )`
+- method `virtual void idUserInterfaceManager::DeAlloc( idUserInterface *gui )` De-allocates a gui.. ONLY USE FOR PRECACHING
+- method `virtual void idUserInterfaceManager::EndLevelLoad( void )`
+- method `virtual void idUserInterfaceManager::FreeListGUI( idListGUI *listgui )` De-allocates a list gui
+- method `virtual void idUserInterfaceManager::Init( void )`
+- method `virtual void idUserInterfaceManager::ListGuis( void ) const` lists all guis
+- method `virtual void idUserInterfaceManager::Reload( bool all )` Reloads changed guis, or all guis.
+- method `virtual void idUserInterfaceManager::SetSize( float width, float height )` Sets the size for 640x480 adjustment.
+- method `virtual void idUserInterfaceManager::Shutdown( void )`
+- method `virtual void idUserInterfaceManager::Touch( const char *name )`
+- method `virtual void idUserInterfaceManager::WritePrecacheCommands( idFile *f )`
+
+## neo/ui/UserInterfaceLocal.h
+
+- class `class idUserInterfaceLocal : idUserInterface`
+- method `bool idUserInterfaceLocal::Active( void ) const`
+- method `const char *idUserInterfaceLocal::GetSourceFile( void ) const`
+- method `idDict *idUserInterfaceLocal::GetStateDict( void )`
+- method `idStr &idUserInterfaceLocal::GetPendingCmd( void )`
+- method `idStr &idUserInterfaceLocal::GetReturnCmd( void )`
+- method `idWindow *idUserInterfaceLocal::GetDesktop( void ) const`
+- method `int idUserInterfaceLocal::GetRefs( void )`
+- method `int idUserInterfaceLocal::GetTime( void ) const`
+- method `time_t idUserInterfaceLocal::GetTimeStamp( void ) const`
+- method `virtual bool idUserInterfaceLocal::IsUniqued( void ) const`
+- method `virtual float idUserInterfaceLocal::CursorX( void )`
+- method `virtual float idUserInterfaceLocal::CursorY( void )`
+- method `virtual void idUserInterfaceLocal::SetUniqued( bool b )`
+- method `void idUserInterfaceLocal::AddRef( void )`
+- method `void idUserInterfaceLocal::ClearRefs( void )`
+- method `void idUserInterfaceLocal::SetBindHandler( idWindow *win )`
+- method `void idUserInterfaceLocal::SetTime( int _time )`
+- member `bool idUserInterfaceLocal::active`
+- member `bool idUserInterfaceLocal::interactive`
+- member `bool idUserInterfaceLocal::loading`
+- member `bool idUserInterfaceLocal::uniqued`
+- member `float idUserInterfaceLocal::cursorX`
+- member `float idUserInterfaceLocal::cursorY`
+- member `idDict idUserInterfaceLocal::state`
+- member `idStr idUserInterfaceLocal::activateStr`
+- member `idStr idUserInterfaceLocal::pendingCmd`
+- member `idStr idUserInterfaceLocal::returnCmd`
+- member `idStr idUserInterfaceLocal::source`
+- member `idWindow *idUserInterfaceLocal::bindHandler`
+- member `idWindow *idUserInterfaceLocal::desktop`
+- member `int idUserInterfaceLocal::lastGlHeight`
+- member `int idUserInterfaceLocal::lastGlWidth`
+- member `int idUserInterfaceLocal::refs`
+- member `int idUserInterfaceLocal::time`
+- member `time_t idUserInterfaceLocal::timeStamp`
+- class `class idUserInterfaceManagerLocal : idUserInterfaceManager`
+- member `idDeviceContext idUserInterfaceManagerLocal::dc`
+- member `idList<idUserInterfaceLocal *> idUserInterfaceManagerLocal::demoGuis`
+- member `idList<idUserInterfaceLocal *> idUserInterfaceManagerLocal::guis`
+- member `idRectangle idUserInterfaceManagerLocal::screenRect`
+
+## neo/ui/Window.cpp
+
+- function `idWindow *WindowAllocator( idDeviceContext *dc, idUserInterfaceLocal *gui )` AllocWindow The windows that are a class of their own. A new one only needs a line in the table.
+- function `static idWindow *AllocWindow( const char *def, idDeviceContext *dc, idUserInterfaceLocal *gui )`
+- macro `#define TOP_PRIORITY` idWindow::ParseExpressionPriority Returns a register index
+- cvar `cst_hudAdjustAspect "1"` adjust the HUD's aspect when the screen aspect ratio isn't 4:3
+- method `bool idWindow::Contains( const idRectangle &sr, float x, float y )`
+- method `bool idWindow::Contains( float x, float y )`
+- method `bool idWindow::ContainsStateVars( void )`
+- method `bool idWindow::InsertChild( idWindow *win, idWindow *before )` Inserts the given window as a child into the given location in the zorder.
+- method `bool idWindow::Interactive( void )`
+- method `bool idWindow::IsSimple( void )`
+- method `bool idWindow::ParseRegEntry( const char *name, idParser *src )`
+- method `bool idWindow::ParseScript( idParser *src, idGuiScriptList &list, int *timeParm, bool allowIf )`
+- method `bool idWindow::ParseScriptEntry( const char *name, idParser *src )`
+- method `bool idWindow::RunScript( int n )`
+- method `bool idWindow::RunScriptList( idGuiScriptList *src )`
+- method `bool idWindow::RunTimeEvents( int time )`
+- method `drawWin_t *idWindow::FindChildByName( const char *name )`
+- method `float idWindow::EvalRegs( int test, bool force )`
+- method `float idWindow::GetMaxCharHeight( void )`
+- method `float idWindow::GetMaxCharWidth( void )`
+- method `float idWindow::InitScroller( class idSliderWindow *scroller, bool horizontal )` The scroll bar of a list or a text field. Returns how much of the window it takes up.
+- method `idWinVar *idWindow::GetQ4ComponentVar( const idStr &fullName, drawWin_t **owner )` Quake 4 guis write "win::matcolor_w" for one component of a vec4 or rect var. The proxy var is kept in this window's defined vars, so later lookups find it and it lives as long as the script using it.
+- method `idWindow *idWindow::FindChildByPoint( float x, float y, idWindow **below )` Finds the window under the given point
+- method `idWindow *idWindow::FindChildByPoint( float x, float y, idWindow *below )`
+- method `idWindow *idWindow::GetCaptureChild( void )`
+- method `idWindow *idWindow::GetChild( int index )` Returns the child window at the given index
+- method `idWindow *idWindow::GetFocusedChild( void )`
+- method `idWindow *idWindow::SetCapture( idWindow *w )`
+- method `idWindow *idWindow::SetFocus( idWindow *w, bool scripts )`
+- method `idWindow::idWindow( idDeviceContext *d, idUserInterfaceLocal *gui )`
+- method `idWindow::idWindow( idUserInterfaceLocal *gui )`
+- method `idWindow::~idWindow( void )`
+- method `int idWindow::ExpressionConstant( float f )`
+- method `int idWindow::ExpressionTemporary( void )`
+- method `int idWindow::GetChildCount( void )` Returns the number of children
+- method `int idWindow::GetChildIndex( idWindow *window )` Returns the index of the given child window
+- method `int idWindow::NumTransitions( void )`
+- method `intptr_t idWindow::EmitOp( intptr_t a, intptr_t b, wexpOpType_t opType, wexpOp_t **opp )`
+- method `intptr_t idWindow::GetWinVarOffset( idWinVar *wv, drawWin_t *dw )`
+- method `intptr_t idWindow::ParseEmitOp( idParser *src, intptr_t a, wexpOpType_t opType, int priority, wexpOp_t **opp )`
+- method `intptr_t idWindow::ParseExpression( idParser *src, idWinVar *var, intptr_t component )` Returns a register index
+- method `intptr_t idWindow::ParseExpressionPriority( idParser *src, int priority, idWinVar *var, intptr_t component )` Returns a register index
+- method `intptr_t idWindow::ParseTerm( idParser *src, idWinVar *var, intptr_t component )` Returns a register index
+- method `size_t idWindow::Size( void )`
+- method `virtual bool idWindow::Parse( idParser *src, bool rebuild )`
+- method `virtual bool idWindow::ParseInternalVar( const char *name, idParser *src )`
+- method `virtual const char *idWindow::HandleEvent( const sysEvent_t *event, bool *updateVisuals )`
+- method `virtual const char *idWindow::RouteMouseCoords( float xd, float yd )`
+- method `virtual idWinVar *idWindow::GetWinVarByName( const char *_name, bool winLookup, drawWin_t **owner )`
+- method `virtual size_t idWindow::Allocated( void )`
+- method `virtual void idWindow::Activate( bool activate, idStr &act )`
+- method `virtual void idWindow::ArchiveToDictionary( idDict *dict, bool useNames )`
+- method `virtual void idWindow::Draw( int time, float x, float y )`
+- method `virtual void idWindow::DrawBackground( const idRectangle &drawRect )`
+- method `virtual void idWindow::GainCapture( void )`
+- method `virtual void idWindow::GainFocus( void )`
+- method `virtual void idWindow::InitFromDictionary( idDict *dict, bool byName )`
+- method `virtual void idWindow::LoseCapture( void )`
+- method `virtual void idWindow::LoseFocus( void )`
+- method `virtual void idWindow::MouseEnter( void )`
+- method `virtual void idWindow::MouseExit( void )`
+- method `virtual void idWindow::Moved( void )`
+- method `virtual void idWindow::PostParse( void )`
+- method `virtual void idWindow::ReadFromDemoFile( class idDemoFile *f, bool rebuild )`
+- method `virtual void idWindow::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idWindow::Redraw( float x, float y )`
+- method `virtual void idWindow::RunNamedEvent( const char *eventName )`
+- method `virtual void idWindow::Sized( void )`
+- method `virtual void idWindow::StateChanged( bool redraw )`
+- method `virtual void idWindow::Trigger( void )`
+- method `virtual void idWindow::WriteToDemoFile( class idDemoFile *f )`
+- method `virtual void idWindow::WriteToSaveGame( idFile *savefile )`
+- method `void idWindow::AddChild( idWindow *win )`
+- method `void idWindow::AddCommand( const char *cmd )`
+- method `void idWindow::AddTransition( idWinVar *dest, idVec4 from, idVec4 to, int time, float accelTime, float decelTime )`
+- method `void idWindow::AddUpdateVar( idWinVar *var )`
+- method `void idWindow::BringToTop( idWindow *w )`
+- method `void idWindow::CalcClientRect( float xofs, float yofs )`
+- method `void idWindow::CalcRects( float x, float y )`
+- method `void idWindow::CleanUp( void )`
+- method `void idWindow::ClearFlag( unsigned int f )`
+- method `void idWindow::ClientToScreen( idRectangle *rect )`
+- method `void idWindow::CommonInit( void )`
+- method `void idWindow::DebugDraw( int time, float x, float y )`
+- method `void idWindow::DisableRegister( const char *_name )`
+- method `void idWindow::DrawBorderAndCaption( const idRectangle &drawRect )`
+- method `void idWindow::EvaluateRegisters( float *registers )` Parameters are taken from the localSpace and the renderView, then all expressions are evaluated, leaving the shader registers set to their apropriate values.
+- method `void idWindow::FixupParms( void )`
+- method `void idWindow::FixupTransitions( void )`
+- method `void idWindow::Move( float x, float y )`
+- method `void idWindow::ParseString( idParser *src, idStr &out )`
+- method `void idWindow::ParseVec4( idParser *src, idVec4 &out )`
+- method `void idWindow::ReadSaveGameString( idStr &string, idFile *savefile )`
+- method `void idWindow::ReadSaveGameTransition( idTransitionData &trans, idFile *savefile )`
+- method `void idWindow::ResetCinematics( void )`
+- method `void idWindow::ResetTime( int time )`
+- method `void idWindow::RestoreExpressionParseState( void )`
+- method `void idWindow::SaveExpressionParseState( void )`
+- method `void idWindow::ScreenToClient( idRectangle *rect )`
+- method `void idWindow::SetChildWinVarVal( const char *name, const char *var, const char *val )`
+- method `void idWindow::SetDC( idDeviceContext *d )`
+- method `void idWindow::SetDefaultLook( void )` No background, default colors and text size, not turned or scaled.
+- method `void idWindow::SetDefaults( void )` A default window with no text, no background and default colors.
+- method `void idWindow::SetFlag( unsigned int f )`
+- method `void idWindow::SetFont( void )`
+- method `void idWindow::SetInitialState( const char *_name )`
+- method `void idWindow::SetParent( idWindow *w )`
+- method `void idWindow::SetupBackground( void )`
+- method `void idWindow::SetupFromState( void )`
+- method `void idWindow::SetupTransforms( float x, float y )`
+- method `void idWindow::Size( float x, float y, float w, float h )`
+- method `void idWindow::StartTransition( void )`
+- method `void idWindow::Time( void )`
+- method `void idWindow::Transition( void )`
+- method `void idWindow::UpdateWinVars( void )`
+- method `void idWindow::WriteSaveGameString( const char *string, idFile *savefile )` idWindow::WriteString
+- method `void idWindow::WriteSaveGameTransition( idTransitionData &trans, idFile *savefile )`
+- method `wexpOp_t *idWindow::ExpressionOp( void )`
+
+## neo/ui/Window.h
+
+- enum `enum wexpOpType_t`
+- enum `enum wexpRegister_t`
+- typedef `typedef enum wexpOpType_t wexpOpType_t`
+- typedef `typedef enum wexpRegister_t wexpRegister_t`
+- typedef `typedef struct wexpOp_t wexpOp_t`
+- variable `const char[4] DEFAULT_TEXTSCALE`
+- variable `const char[5] CAPTION_HEIGHT`
+- variable `const char[5] SCROLLER_SIZE`
+- variable `const char[8] DEFAULT_BACKCOLOR`
+- variable `const char[8] DEFAULT_BORDERCOLOR`
+- variable `const char[8] DEFAULT_FORECOLOR`
+- constant `WEXP_REG_NUM_PREDEFINED = 1`
+- constant `WEXP_REG_TIME = 0`
+- constant `WOP_TYPE_ADD = 0`
+- constant `WOP_TYPE_AND = 12`
+- constant `WOP_TYPE_COND = 19`
+- constant `WOP_TYPE_DIVIDE = 3`
+- constant `WOP_TYPE_EQ = 10`
+- constant `WOP_TYPE_GE = 7`
+- constant `WOP_TYPE_GT = 6`
+- constant `WOP_TYPE_LE = 9`
+- constant `WOP_TYPE_LT = 8`
+- constant `WOP_TYPE_MOD = 4`
+- constant `WOP_TYPE_MULTIPLY = 2`
+- constant `WOP_TYPE_NE = 11`
+- constant `WOP_TYPE_OR = 13`
+- constant `WOP_TYPE_SUBTRACT = 1`
+- constant `WOP_TYPE_TABLE = 5`
+- constant `WOP_TYPE_VAR = 14`
+- constant `WOP_TYPE_VARB = 18`
+- constant `WOP_TYPE_VARF = 16`
+- constant `WOP_TYPE_VARI = 17`
+- constant `WOP_TYPE_VARS = 15`
+- constant `const int MAX_EXPRESSION_OPS`
+- constant `const int MAX_EXPRESSION_REGISTERS`
+- constant `const int MAX_LIST_ITEMS`
+- constant `const int MAX_WINDOW_NAME`
+- constant `const int SCROLLBAR_SIZE`
+- constant `const int WIN_ACTIVE`
+- constant `const int WIN_BORDER`
+- constant `const int WIN_CANFOCUS`
+- constant `const int WIN_CAPTION`
+- constant `const int WIN_CAPTURE`
+- constant `const int WIN_CHILD`
+- constant `const int WIN_DESKTOP`
+- constant `const int WIN_FOCUS`
+- constant `const int WIN_HCENTER`
+- constant `const int WIN_HOLDCAPTURE`
+- constant `const int WIN_INTRANSITION`
+- constant `const int WIN_INVERTRECT`
+- constant `const int WIN_MENUGUI`
+- constant `const int WIN_MODAL`
+- constant `const int WIN_MOVABLE`
+- constant `const int WIN_NATURALMAT`
+- constant `const int WIN_NOCLIP`
+- constant `const int WIN_NOCURSOR`
+- constant `const int WIN_NOWRAP`
+- constant `const int WIN_NO_SCALETO43` DG: if a gui explicitly wants to be stretched despite r_scaleMenusTo43 1 it can set `scaleto43 0` (useful when using anchors in fullscreen menus)
+- constant `const int WIN_SCALETO43` DG: for the "scaleto43" window flag (=> scale window to 4:3 with "empty" bars left/right or above/below)
+- constant `const int WIN_SELECTED`
+- constant `const int WIN_SHOWCOORDS`
+- constant `const int WIN_SHOWTIME`
+- constant `const int WIN_SIZABLE`
+- constant `const int WIN_TRANSFORM`
+- constant `const int WIN_VCENTER`
+- constant `const int WIN_WANTENTER`
+- macro `#define Q4_GUI_ICON_PREFIX` desktop vars made by defineicon
+- macro `#define Q4_GUI_INIT_EVENT` named event that holds onInit scripts
+- struct `struct idRegEntry`
+- member `const char *idRegEntry::name`
+- member `idRegister::REGTYPE idRegEntry::type`
+- member `int idRegEntry::index`
+- struct `struct idTimeLineEvent`
+- method `idTimeLineEvent::idTimeLineEvent( void )`
+- method `idTimeLineEvent::~idTimeLineEvent( void )`
+- method `size_t idTimeLineEvent::Size( void )`
+- member `bool idTimeLineEvent::pending`
+- member `idGuiScriptList *idTimeLineEvent::event`
+- member `int idTimeLineEvent::time`
+- struct `struct idTransitionData`
+- member `idInterpolateAccelDecelLinear<idVec4> idTransitionData::interp`
+- member `idWinVar *idTransitionData::data`
+- member `int idTransitionData::offset`
+- class `class idWindow`
+- method `bool idWindow::HasOps( void )`
+- method `const char *idWindow::GetComment( void )`
+- method `const char *idWindow::GetName( void )`
+- method `idDeviceContext *idWindow::GetDC( void )`
+- method `idRegisterList *idWindow::RegList( void )`
+- method `idUserInterfaceLocal *idWindow::GetGui( void )`
+- method `idWindow *idWindow::GetParent( void )`
+- method `unsigned int idWindow::GetFlags( void )`
+- method `virtual void idWindow::HandleBuddyUpdate( idWindow *buddy )`
+- method `virtual void idWindow::HasAction( void )`
+- method `virtual void idWindow::HasScripts( void )`
+- method `virtual void idWindow::SetBuddy( idWindow *buddy )`
+- method `void idWindow::AddDefinedVar( idWinVar *var )`
+- method `void idWindow::Adjust( float xd, float yd )`
+- method `void idWindow::ClearTransitions( void )` stopTransitions gui call
+- method `void idWindow::ConvertRegEntry( const char *name, idParser *src, idStr &out, int tabs )`
+- method `void idWindow::DrawCaption( int time, float x, float y )`
+- method `void idWindow::Dump( void )`
+- method `void idWindow::GetScriptString( const char *name, idStr &out )`
+- method `void idWindow::SetAdjustMode( idWindow *child )`
+- method `void idWindow::SetComment( const char *p )`
+- method `void idWindow::SetRegs( const char *key, const char *val )`
+- method `void idWindow::SetScriptParams( void )`
+- variable `static bool[4096] idWindow::registerIsTemporary` statics to assist during parsing
+- variable `static const char *[11] idWindow::ScriptNames`
+- variable `static const idRegEntry[] idWindow::RegisterVars`
+- variable `static idCVar idWindow::gui_debug`
+- variable `static idCVar idWindow::gui_edit`
+- member `bool *idWindow::saveTemps`
+- member `bool idWindow::cstNoClipBackground`
+- member `bool idWindow::hover`
+- member `const idMaterial *idWindow::background` background asset
+- member `float idWindow::actualX` physical coords
+- member `float idWindow::actualY` ''
+- member `float idWindow::borderSize`
+- member `float idWindow::forceAspectHeight`
+- member `float idWindow::forceAspectWidth`
+- member `float idWindow::matScalex`
+- member `float idWindow::matScaley`
+- member `float idWindow::textAlignx`
+- member `float idWindow::textAligny`
+- member `float idWindow::xOffset`
+- member `float idWindow::yOffset`
+- member `idDeviceContext *idWindow::dc`
+- member `idGuiScriptList *[11] idWindow::scripts`
+- member `idList<drawWin_t> idWindow::drawWindows`
+- member `idList<float> *idWindow::saveRegs`
+- member `idList<float> idWindow::expressionRegisters`
+- member `idList<idTimeLineEvent *> idWindow::timeLineEvents`
+- member `idList<idTransitionData> idWindow::transitions`
+- member `idList<idWinVar *> idWindow::definedVars`
+- member `idList<idWinVar *> idWindow::updateVars`
+- member `idList<idWindow *> idWindow::children` child windows
+- member `idList<rvNamedEvent *> idWindow::namedEvents` added named events
+- member `idList<wexpOp_t> *idWindow::saveOps` evaluate to make expressionRegisters
+- member `idList<wexpOp_t> idWindow::ops` evaluate to make expressionRegisters
+- member `idRectangle idWindow::clientRect` client area
+- member `idRectangle idWindow::drawRect` overall rect
+- member `idRectangle idWindow::textRect` text extented rect
+- member `idRegisterList idWindow::regList`
+- member `idStr idWindow::cmd`
+- member `idStr idWindow::comment`
+- member `idStr idWindow::name`
+- member `idUserInterfaceLocal *idWindow::gui`
+- member `idVec2 idWindow::origin`
+- member `idVec2 idWindow::shear`
+- member `idWinBackground idWindow::backGroundName`
+- member `idWinBool idWindow::hideCursor`
+- member `idWinBool idWindow::noEvents`
+- member `idWinBool idWindow::noTime`
+- member `idWinBool idWindow::visible`
+- member `idWinFloat idWindow::cstAnchorFactor` for anchor transitions
+- member `idWinFloat idWindow::rotate`
+- member `idWinFloat idWindow::textScale`
+- member `idWinInt idWindow::cstAnchor` #modified-fva; BEGIN
+- member `idWinInt idWindow::cstAnchorTo` for anchor transitions
+- member `idWinRectangle idWindow::rect` overall rect
+- member `idWinStr idWindow::text`
+- member `idWinVec4 idWindow::backColor`
+- member `idWinVec4 idWindow::borderColor`
+- member `idWinVec4 idWindow::foreColor`
+- member `idWinVec4 idWindow::hoverColor`
+- member `idWinVec4 idWindow::matColor`
+- member `idWindow *idWindow::captureChild` if a child window has mouse capture
+- member `idWindow *idWindow::focusedChild` if a child window has the focus
+- member `idWindow *idWindow::overChild` if a child window has mouse capture
+- member `idWindow *idWindow::parent` parent window
+- member `int idWindow::childID` this childs id
+- member `int idWindow::cstAutoAnchor` anchor picked for this draw by hud_anchor (not saved)
+- member `int idWindow::lastTimeRun`
+- member `int idWindow::timeLine` time stamp used for various fx
+- member `signed char idWindow::textAlign`
+- member `signed char idWindow::textShadow`
+- member `unsigned char idWindow::cursor`
+- member `unsigned char idWindow::fontNum`
+- member `unsigned int idWindow::flags` visible, focus, mouseover, cursor, border, etc..
+- constant `idWindow::ADJUST_BOTTOM = 3`
+- constant `idWindow::ADJUST_BOTTOMLEFT = 8`
+- constant `idWindow::ADJUST_BOTTOMRIGHT = 6`
+- constant `idWindow::ADJUST_LEFT = 4`
+- constant `idWindow::ADJUST_MOVE = 0`
+- constant `idWindow::ADJUST_RIGHT = 2`
+- constant `idWindow::ADJUST_TOP = 1`
+- constant `idWindow::ADJUST_TOPLEFT = 5`
+- constant `idWindow::ADJUST_TOPRIGHT = 7`
+- constant `idWindow::ON_ACTION = 2`
+- constant `idWindow::ON_ACTIONRELEASE = 8`
+- constant `idWindow::ON_ACTIVATE = 3`
+- constant `idWindow::ON_DEACTIVATE = 4`
+- constant `idWindow::ON_ENTER = 9`
+- constant `idWindow::ON_ENTERRELEASE = 10`
+- constant `idWindow::ON_ESC = 5`
+- constant `idWindow::ON_FRAME = 6`
+- constant `idWindow::ON_MOUSEENTER = 0`
+- constant `idWindow::ON_MOUSEEXIT = 1`
+- constant `idWindow::ON_TRIGGER = 7`
+- constant `idWindow::SCRIPT_COUNT = 11`
+- constant `static const int idWindow::NumRegisterVars`
+- class `class rvNamedEvent`
+- method `rvNamedEvent::rvNamedEvent( const char *name )`
+- method `rvNamedEvent::~rvNamedEvent( void )`
+- method `size_t rvNamedEvent::Size( void )`
+- member `idGuiScriptList *rvNamedEvent::mEvent`
+- member `idStr rvNamedEvent::mName`
+- struct `struct wexpOp_t`
+- member `intptr_t wexpOp_t::a`
+- member `intptr_t wexpOp_t::b`
+- member `intptr_t wexpOp_t::c`
+- member `intptr_t wexpOp_t::d`
+- member `wexpOpType_t wexpOp_t::opType`
+
+## neo/ui/Winvar.cpp
+
+- constant `static const int VAR_GUIPREFIX_LEN`
+- method `void idMultiWinVar::Set( const char *val )`
+- method `void idMultiWinVar::SetGuiInfo( idDict *dict )`
+- method `void idMultiWinVar::Update( void )`
+- method `idWinVar::idWinVar( void )`
+- method `idWinVar::~idWinVar( void )`
+- method `virtual void idWinVar::Init( const char *_name, idWindow *win )`
+- method `void idWinVar::SetGuiInfo( idDict *gd, const char *_name )`
+
+## neo/ui/Winvar.h
+
+- variable `const char *VAR_GUIPREFIX`
+- class `class idMultiWinVar : idList<idWinVar *>` multiplexes access to a list if idWinVar*
+- class `class idWinBackground : idWinStr`
+- method `const char *idWinBackground::operator const char *( void )`
+- method `const idStr &idWinBackground::operator const idStr &( void )`
+- method `idStr &idWinBackground::operator=( const idStr &other )`
+- method `idWinBackground &idWinBackground::operator=( const idWinBackground &other )`
+- method `idWinBackground::idWinBackground( void )`
+- method `idWinBackground::~idWinBackground( void )`
+- method `int idWinBackground::Length( void )`
+- method `int idWinBackground::operator==( const char *other ) const`
+- method `int idWinBackground::operator==( const idStr &other ) const`
+- method `virtual const char *idWinBackground::c_str( void ) const`
+- method `virtual size_t idWinBackground::Size( void )`
+- method `virtual void idWinBackground::Init( const char *_name, idWindow *win )`
+- method `virtual void idWinBackground::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idWinBackground::Set( const char *val )`
+- method `virtual void idWinBackground::Update( void )`
+- method `virtual void idWinBackground::WriteToSaveGame( idFile *savefile )`
+- method `void idWinBackground::SetMaterialPtr( const idMaterial **m )`
+- method `void idWinBackground::UpdateMaterial( void )` the window keeps the material that belongs to the name in data
+- member `const idMaterial **idWinBackground::mat`
+- member `idStr idWinBackground::data`
+- class `class idWinBool : idWinVar`
+- method `bool &idWinBool::operator=( const bool &other )`
+- method `bool idWinBool::operator bool( void )`
+- method `idWinBool &idWinBool::operator=( const idWinBool &other )`
+- method `idWinBool::idWinBool( void )`
+- method `idWinBool::~idWinBool( void )`
+- method `int idWinBool::operator==( const bool &other )`
+- method `virtual const char *idWinBool::c_str( void ) const`
+- method `virtual float idWinBool::x( void ) const`
+- method `virtual void idWinBool::Init( const char *_name, idWindow *win )`
+- method `virtual void idWinBool::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idWinBool::Set( const char *val )`
+- method `virtual void idWinBool::Update( void )`
+- method `virtual void idWinBool::WriteToSaveGame( idFile *savefile )` SaveGames
+- member `bool idWinBool::data`
+- class `class idWinFloat : idWinVar`
+- method `float &idWinFloat::operator=( const float &other )`
+- method `float idWinFloat::operator float( void )`
+- method `idWinFloat &idWinFloat::operator=( const idWinFloat &other )`
+- method `idWinFloat::idWinFloat( void )`
+- method `idWinFloat::~idWinFloat( void )`
+- method `virtual const char *idWinFloat::c_str( void ) const`
+- method `virtual float idWinFloat::x( void ) const`
+- method `virtual void idWinFloat::Init( const char *_name, idWindow *win )`
+- method `virtual void idWinFloat::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idWinFloat::Set( const char *val )`
+- method `virtual void idWinFloat::Update( void )`
+- method `virtual void idWinFloat::WriteToSaveGame( idFile *savefile )`
+- member `float idWinFloat::data`
+- class `class idWinInt : idWinVar`
+- method `idWinInt &idWinInt::operator=( const idWinInt &other )`
+- method `idWinInt::idWinInt( void )`
+- method `idWinInt::~idWinInt( void )`
+- method `int &idWinInt::operator=( const int &other )`
+- method `int idWinInt::operator int( void )`
+- method `virtual const char *idWinInt::c_str( void ) const`
+- method `virtual float idWinInt::x( void ) const` no suitable conversion
+- method `virtual void idWinInt::Init( const char *_name, idWindow *win )`
+- method `virtual void idWinInt::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idWinInt::Set( const char *val )`
+- method `virtual void idWinInt::Update( void )`
+- method `virtual void idWinInt::WriteToSaveGame( idFile *savefile )` SaveGames
+- member `int idWinInt::data`
+- class `class idWinRectangle : idWinVar`
+- method `const idRectangle &idWinRectangle::operator const idRectangle &( void )`
+- method `float idWinRectangle::Bottom( void ) const`
+- method `float idWinRectangle::Right( void ) const`
+- method `float idWinRectangle::h( void ) const`
+- method `float idWinRectangle::w( void ) const`
+- method `float idWinRectangle::y( void ) const`
+- method `idRectangle &idWinRectangle::operator=( const idRectangle &other )`
+- method `idRectangle &idWinRectangle::operator=( const idVec4 &other )`
+- method `idVec4 &idWinRectangle::ToVec4( void )`
+- method `idWinRectangle &idWinRectangle::operator=( const idWinRectangle &other )`
+- method `idWinRectangle::idWinRectangle( void )`
+- method `idWinRectangle::~idWinRectangle( void )`
+- method `int idWinRectangle::operator==( const idRectangle &other ) const`
+- method `virtual const char *idWinRectangle::c_str( void ) const`
+- method `virtual float idWinRectangle::x( void ) const`
+- method `virtual void idWinRectangle::Init( const char *_name, idWindow *win )`
+- method `virtual void idWinRectangle::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idWinRectangle::Set( const char *val )`
+- method `virtual void idWinRectangle::Update( void )`
+- method `virtual void idWinRectangle::WriteToSaveGame( idFile *savefile )`
+- member `idRectangle idWinRectangle::data`
+- class `class idWinStr : idWinVar`
+- method `const char *idWinStr::operator const char *( void )`
+- method `const idStr &idWinStr::operator const idStr &( void )`
+- method `idStr &idWinStr::operator=( const idStr &other )`
+- method `idWinStr &idWinStr::operator=( const idWinStr &other )`
+- method `idWinStr::idWinStr( void )`
+- method `idWinStr::~idWinStr( void )`
+- method `int idWinStr::Length( void )`
+- method `int idWinStr::LengthWithoutColors( void )`
+- method `int idWinStr::operator==( const char *other ) const`
+- method `int idWinStr::operator==( const idStr &other ) const`
+- method `virtual const char *idWinStr::c_str( void ) const`
+- method `virtual float idWinStr::x( void ) const` return wether string is emtpy
+- method `virtual size_t idWinStr::Size( void )`
+- method `virtual void idWinStr::Init( const char *_name, idWindow *win )`
+- method `virtual void idWinStr::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idWinStr::Set( const char *val )`
+- method `virtual void idWinStr::Update( void )`
+- method `virtual void idWinStr::WriteToSaveGame( idFile *savefile )` SaveGames
+- method `void idWinStr::RemoveColors( void )`
+- member `idStr idWinStr::data`
+- class `class idWinVar`
+- method `bool idWinVar::GetEval( void )`
+- method `bool idWinVar::NeedsUpdate( void )`
+- method `const char *idWinVar::GetName( void ) const`
+- method `idDict *idWinVar::GetDict( void ) const`
+- method `idWinVar &idWinVar::operator=( const idWinVar &other )`
+- method `static int idWinVar::ReadString( idFile *savefile, idStr &string )`
+- method `static void idWinVar::WriteString( idFile *savefile, const idStr &string )` a string in a saved game: its length, then its characters
+- method `virtual const char *idWinVar::c_str( void ) const`
+- method `virtual float idWinVar::x( void ) const`
+- method `virtual size_t idWinVar::Size( void )`
+- method `virtual void idWinVar::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idWinVar::Set( const char *val )`
+- method `virtual void idWinVar::Update( void )`
+- method `virtual void idWinVar::WriteToSaveGame( idFile *savefile )`
+- method `void idWinVar::SetEval( bool b )`
+- method `void idWinVar::SetName( const char *_name )`
+- member `bool idWinVar::eval`
+- member `char *idWinVar::name`
+- member `idDict *idWinVar::guiDict`
+- class `class idWinVec2 : idWinVar`
+- method `const idVec2 &idWinVec2::operator const idVec2 &( void )`
+- method `float idWinVec2::y( void ) const`
+- method `idVec2 &idWinVec2::operator=( const idVec2 &other )`
+- method `idWinVec2 &idWinVec2::operator=( const idWinVec2 &other )`
+- method `idWinVec2::idWinVec2( void )`
+- method `idWinVec2::~idWinVec2( void )`
+- method `int idWinVec2::operator==( const idVec2 &other ) const`
+- method `virtual const char *idWinVec2::c_str( void ) const`
+- method `virtual float idWinVec2::x( void ) const`
+- method `virtual void idWinVec2::Init( const char *_name, idWindow *win )`
+- method `virtual void idWinVec2::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idWinVec2::Set( const char *val )`
+- method `virtual void idWinVec2::Update( void )`
+- method `virtual void idWinVec2::WriteToSaveGame( idFile *savefile )`
+- method `void idWinVec2::Zero( void )`
+- member `idVec2 idWinVec2::data`
+- class `class idWinVec3 : idWinVar`
+- method `const idVec3 &idWinVec3::operator const idVec3 &( void )`
+- method `float idWinVec3::y( void ) const`
+- method `float idWinVec3::z( void ) const`
+- method `idVec3 &idWinVec3::operator=( const idVec3 &other )`
+- method `idWinVec3 &idWinVec3::operator=( const idWinVec3 &other )`
+- method `idWinVec3::idWinVec3( void )`
+- method `idWinVec3::~idWinVec3( void )`
+- method `int idWinVec3::operator==( const idVec3 &other ) const`
+- method `virtual const char *idWinVec3::c_str( void ) const`
+- method `virtual float idWinVec3::x( void ) const`
+- method `virtual void idWinVec3::Init( const char *_name, idWindow *win )`
+- method `virtual void idWinVec3::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idWinVec3::Set( const char *val )`
+- method `virtual void idWinVec3::Update( void )`
+- method `virtual void idWinVec3::WriteToSaveGame( idFile *savefile )`
+- method `void idWinVec3::Zero( void )`
+- member `idVec3 idWinVec3::data`
+- class `class idWinVec4 : idWinVar`
+- method `const idVec3 &idWinVec4::ToVec3( void ) const`
+- method `const idVec4 &idWinVec4::operator const idVec4 &( void )`
+- method `float idWinVec4::w( void ) const`
+- method `float idWinVec4::y( void ) const`
+- method `float idWinVec4::z( void ) const`
+- method `idVec4 &idWinVec4::operator=( const idVec4 &other )`
+- method `idWinVec4 &idWinVec4::operator=( const idWinVec4 &other )`
+- method `idWinVec4::idWinVec4( void )`
+- method `idWinVec4::~idWinVec4( void )`
+- method `int idWinVec4::operator==( const idVec4 &other ) const`
+- method `virtual const char *idWinVec4::c_str( void ) const`
+- method `virtual float idWinVec4::x( void ) const`
+- method `virtual void idWinVec4::Init( const char *_name, idWindow *win )`
+- method `virtual void idWinVec4::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idWinVec4::Set( const char *val )`
+- method `virtual void idWinVec4::Update( void )`
+- method `virtual void idWinVec4::WriteToSaveGame( idFile *savefile )`
+- method `void idWinVec4::Zero( void )`
+- member `idVec4 idWinVec4::data`
+- class `class idWinVec4Component : idWinVar` Quake 4 guis address one component of a color or rect, e.g. "win::matcolor_w". This var forwards reads and writes to that component of the real var; transitions on it are turned into transitions of the whole var (Script_Transition).
+- method `idVec4 idWinVec4Component::BaseValue( void ) const`
+- method `idWinVec4Component::idWinVec4Component( idWinVar *_base, int _component )`
+- method `virtual const char *idWinVec4Component::c_str( void ) const`
+- method `virtual float idWinVec4Component::x( void ) const`
+- method `virtual void idWinVec4Component::Init( const char *_name, idWindow *win )`
+- method `virtual void idWinVec4Component::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idWinVec4Component::Set( const char *val )`
+- method `virtual void idWinVec4Component::Update( void )`
+- method `virtual void idWinVec4Component::WriteToSaveGame( idFile *savefile )` the base var saves the value
+- method `void idWinVec4Component::SetBaseValue( const idVec4 &value )`
+- member `idWinVar *idWinVec4Component::base`
+- member `int idWinVec4Component::component`

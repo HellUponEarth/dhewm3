@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Engine Core: Whole file is new. See framework/EngineCore.cpp.
+// See framework/EngineCore.cpp.
 
 #ifndef __FRAMEWORK_ENGINECORE_H__
 #define __FRAMEWORK_ENGINECORE_H__
@@ -22,9 +22,8 @@ void	EngineCore_Init( void );
 void	EngineCore_BeginFrame( void );
 void	EngineCore_Shutdown( void );
 
-// End of Code Modification - Engine Core
 
-// Code Modification - Render Thread: hooks between the framework (session, console, prints) and the optional
+// hooks between the framework (session, console, prints) and the optional
 // render thread of the renderer (renderer/RenderThread.cpp, cvar r_renderThread). The renderer installs them
 // when its thread starts; without a render thread every call below does nothing (or returns false).
 //
@@ -55,6 +54,5 @@ void	EngineCore_FlushPrints( void );						// main thread
 // main thread raises the error again at its next sync with the render thread
 bool	EngineCore_DeferThreadError( const char *msg, bool fatal );	// true: deferred, throw
 bool	EngineCore_TakeThreadError( char *msg, int size, bool &fatal );	// main thread
-// End of Code Modification - Render Thread
 
 #endif /* !__FRAMEWORK_ENGINECORE_H__ */

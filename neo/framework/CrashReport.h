@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Crash Reports: Whole file is new. What the engine notes down for a crash report,
+// What the engine notes down for a crash report,
 // see sys/crash_public.h. All of these are cheap, return at once where crash reports aren't supported or
 // com_crashReport is 0, and may be called from any thread unless noted.
 
@@ -38,10 +38,22 @@ void	CrashReport_View( const float origin[3], const float forward[3] );
 // Names what this thread works on until the end of the block. The name must outlive the block; it is only read
 // if the game crashes meanwhile.
 unsigned long long	CrashReport_Note( crashNote_t note, unsigned long long name );
+
+/*
+===============================================================================
+
+	idCrashNote
+
+	Marks what the current thread is doing for as long as it is in scope, so that a crash
+	report can say it.
+
+===============================================================================
+*/
+
 class idCrashNote {
 public:
-	idCrashNote( crashNote_t note, const char *name ) : kind( note ) { old = CrashReport_Note( note, (unsigned long long)(size_t)name ); }
-	~idCrashNote() { CrashReport_Note( kind, old ); }
+						idCrashNote( crashNote_t note, const char *name ) : kind( note ) { old = CrashReport_Note( note, (unsigned long long)(size_t)name ); }
+						~idCrashNote() { CrashReport_Note( kind, old ); }
 private:
 	crashNote_t			kind;
 	unsigned long long	old;
@@ -58,6 +70,5 @@ bool	CrashReport_WantsShot( void );
 // top row first, RGBA, at most CRASH_SHOT_WIDTH x CRASH_SHOT_HEIGHT
 void	CrashReport_Shot( const unsigned char *rgba, int rowPitch, int width, int height );
 
-// End of Code Modification - Crash Reports
 
 #endif /* !__FRAMEWORK_CRASHREPORT_H__ */

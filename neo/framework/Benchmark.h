@@ -12,7 +12,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 
 
-// Code Modification - Benchmark: this whole file is new.
 #ifndef __BENCHMARK_H__
 #define __BENCHMARK_H__
 
@@ -34,4 +33,3 @@ void		Benchmark_Frame( void );	// call once per frame, outside of the game frame
 bool		Benchmark_Active( void );
 
 #endif /* !__BENCHMARK_H__ */
-// End of Code Modification - Benchmark

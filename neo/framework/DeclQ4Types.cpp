@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Support: parsers for the Quake 4 material type and lip sync decls
+// parsers for the Quake 4 material type and lip sync decls
 // (see DeclQ4Types.h). Written from the retail data files only.
 
 #include "sys/platform.h"
@@ -27,9 +27,9 @@ static const int Q4_DECL_LEXER_FLAGS = LEXFL_NOSTRINGCONCAT | LEXFL_NOSTRINGESCA
 	| LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT | LEXFL_NOFATALERRORS;
 
 /*
-================
+====================
 idDeclMaterialType::Parse
-================
+====================
 */
 bool idDeclMaterialType::Parse( const char *text, const int textLength ) {
 	idLexer src;
@@ -67,9 +67,9 @@ bool idDeclMaterialType::Parse( const char *text, const int textLength ) {
 }
 
 /*
-================
+====================
 idDeclMaterialType::FreeData
-================
+====================
 */
 void idDeclMaterialType::FreeData( void ) {
 	description.Clear();
@@ -77,9 +77,9 @@ void idDeclMaterialType::FreeData( void ) {
 }
 
 /*
-================
+====================
 idDeclLipSync::Parse
-================
+====================
 */
 bool idDeclLipSync::Parse( const char *text, const int textLength ) {
 	idLexer src;
@@ -117,9 +117,9 @@ bool idDeclLipSync::Parse( const char *text, const int textLength ) {
 }
 
 /*
-================
+====================
 idDeclLipSync::FreeData
-================
+====================
 */
 void idDeclLipSync::FreeData( void ) {
 	description.Clear();
@@ -129,9 +129,9 @@ void idDeclLipSync::FreeData( void ) {
 }
 
 /*
-================
+====================
 idDeclLipSync::GetVisemes
-================
+====================
 */
 const char *idDeclLipSync::GetVisemes( const char *language ) const {
 	for ( int i = 0; i < languages.Num(); i++ ) {
@@ -148,9 +148,9 @@ const char *idDeclLipSync::GetVisemes( const char *language ) const {
 }
 
 /*
-================
-idDeclPlayback::Parse
-================
+====================
+PB_ReadFloats
+====================
 */
 static bool PB_ReadFloats( idLexer &src, float *out, int count ) {
 	for ( int i = 0; i < count; i++ ) {
@@ -162,6 +162,11 @@ static bool PB_ReadFloats( idLexer &src, float *out, int count ) {
 	return !src.HadError();
 }
 
+/*
+====================
+idDeclPlayback::Parse
+====================
+*/
 bool idDeclPlayback::Parse( const char *text, const int textLength ) {
 	idLexer src;
 	idToken token;
@@ -235,9 +240,9 @@ bool idDeclPlayback::Parse( const char *text, const int textLength ) {
 }
 
 /*
-================
+====================
 idDeclPlayback::FreeData
-================
+====================
 */
 void idDeclPlayback::FreeData( void ) {
 	origin.Zero();
@@ -246,9 +251,9 @@ void idDeclPlayback::FreeData( void ) {
 }
 
 /*
-================
+====================
 idDeclPlayback::GetFrameAtTime
-================
+====================
 */
 void idDeclPlayback::GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const {
 	if ( frames.Num() == 0 ) {
@@ -258,13 +263,13 @@ void idDeclPlayback::GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const 
 		out.rotation.Zero();
 		return;
 	}
-	float f = Max( 0, timeMS ) * frameRate / 1000.0f;
-	int i = idMath::FtoiFast( idMath::Floor( f ) );
+	const float f = Max( 0, timeMS ) * frameRate / 1000.0f;
+	const int i = idMath::FtoiFast( idMath::Floor( f ) );
 	if ( i >= frames.Num() - 1 ) {
 		out = frames[frames.Num() - 1];
 		return;
 	}
-	float lerp = f - i;
+	const float lerp = f - i;
 	const q4PlaybackFrame_t &a = frames[i];
 	const q4PlaybackFrame_t &b = frames[i + 1];
 	out.flags = a.flags;
@@ -274,9 +279,9 @@ void idDeclPlayback::GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const 
 }
 
 /*
-================
+====================
 Material type side table
-================
+====================
 */
 typedef struct {
 	const idMaterial *	material;
@@ -289,10 +294,20 @@ static idList<q4MaterialTypeInfo_t> q4MaterialTypes;
 // hashed by material pointer: the game asks for every impact and footstep
 static idHashIndex q4MaterialTypeHash;
 
+/*
+====================
+Q4_MaterialTypeKey
+====================
+*/
 static int Q4_MaterialTypeKey( const idMaterial *material ) {
 	return static_cast<int>( reinterpret_cast<uintptr_t>( material ) >> 4 );
 }
 
+/*
+====================
+Q4_FindMaterialTypeInfo
+====================
+*/
 static int Q4_FindMaterialTypeInfo( const idMaterial *material ) {
 	const int key = Q4_MaterialTypeKey( material );
 	for ( int i = q4MaterialTypeHash.First( key ); i != -1; i = q4MaterialTypeHash.Next( i ) ) {
@@ -303,6 +318,11 @@ static int Q4_FindMaterialTypeInfo( const idMaterial *material ) {
 	return -1;
 }
 
+/*
+====================
+Q4_SetMaterialTypeInfo
+====================
+*/
 void Q4_SetMaterialTypeInfo( const idMaterial *material, const char *typeName, const char *typeImage ) {
 	int index = Q4_FindMaterialTypeInfo( material );
 	// a reparsed material without either key clears its old entry (entries are never removed,
@@ -324,8 +344,13 @@ void Q4_SetMaterialTypeInfo( const idMaterial *material, const char *typeName, c
 	q4MaterialTypes[index].typeImage = typeImage ? typeImage : "";
 }
 
+/*
+====================
+Q4_GetMaterialType
+====================
+*/
 const idDeclMaterialType *Q4_GetMaterialType( const idMaterial *material ) {
-	int index = Q4_FindMaterialTypeInfo( material );
+	const int index = Q4_FindMaterialTypeInfo( material );
 	if ( index < 0 || !q4MaterialTypes[index].typeName.Length() ) {
 		return NULL;
 	}
@@ -333,26 +358,41 @@ const idDeclMaterialType *Q4_GetMaterialType( const idMaterial *material ) {
 	return static_cast<const idDeclMaterialType *>( declManager->FindType( DECL_Q4_MATERIALTYPE, q4MaterialTypes[index].typeName, false ) );
 }
 
+/*
+====================
+Q4_GetMaterialTypeImage
+====================
+*/
 const char *Q4_GetMaterialTypeImage( const idMaterial *material ) {
-	int index = Q4_FindMaterialTypeInfo( material );
+	const int index = Q4_FindMaterialTypeInfo( material );
 	return index < 0 ? "" : q4MaterialTypes[index].typeImage.c_str();
 }
 
+/*
+====================
+Q4_GetMaterialTypeName
+====================
+*/
 const char *Q4_GetMaterialTypeName( const idMaterial *material ) {
-	int index = Q4_FindMaterialTypeInfo( material );
+	const int index = Q4_FindMaterialTypeInfo( material );
 	return index < 0 ? "" : q4MaterialTypes[index].typeName.c_str();
 }
 
 /*
-================
+====================
 DeclQ4Types_Register
-================
+====================
 */
 static const q4MaterialsExtension_t q4MaterialsExtension = {
 	Q4_GetMaterialType,
 	Q4_GetMaterialTypeImage
 };
 
+/*
+====================
+DeclQ4Types_Register
+====================
+*/
 void DeclQ4Types_Register( idDeclManager *manager ) {
 	Com_RegisterEngineExtension( Q4_MATERIALS_EXTENSION, Q4_MATERIALS_VERSION, const_cast<q4MaterialsExtension_t *>( &q4MaterialsExtension ) );
 	manager->RegisterDeclType( "materialType", DECL_Q4_MATERIALTYPE, idDeclAllocator<idDeclMaterialType> );
@@ -379,4 +419,3 @@ void DeclQ4Types_Register( idDeclManager *manager ) {
 	}
 }
 
-// End of Code Modification - Quake 4 Support

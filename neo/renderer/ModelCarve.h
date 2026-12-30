@@ -16,7 +16,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 #include "renderer/CarveMesh.h"
 
-// Code Modification - Carving: the engine side of holes in monsters, for the game DLL.
+// the engine side of holes in monsters, for the game DLL.
 //
 // A carved model is a private copy of the MD5 model with triangles cut away and flesh added. It has the same
 // name, joints and default pose as the original, so animations, ragdolls and savegames don't notice; meshes
@@ -27,7 +27,7 @@ class idMaterial;
 
 typedef struct carveOp_s {
 	bool					split;			// false = remove hole, true = keep one side of cut
-	bool					slash;			// Code Modification - Deep Cuts: the hole is a slit with flaps; without a hole when extents.x is 0
+	bool					slash;			// the hole is a slit with flaps; without a hole when extents.x is 0
 	carveSlash_t			flaps;
 	carveHole_t				hole;
 	carveCut_t				cut;
@@ -39,7 +39,7 @@ typedef struct carveOp_s {
 	void					SetKeepJoint( int j ) { keepJoint[j >> 3] |= 1 << ( j & 7 ); }
 } carveOp_t;
 
-// Code Modification - Carving Thread: a hole takes several milliseconds of mesh work, which cost whole frames when
+// a hole takes several milliseconds of mesh work, which cost whole frames when
 // it ran inside the frame of the hit. A job copies the model once, on the calling thread, and does the rest on a
 // thread of its own; the game goes on with the old model and puts the new one in when it is ready, usually in the
 // next frame.
@@ -65,13 +65,12 @@ typedef struct carveJob_s {
 	int						numBoxes;
 	byte					boxOf[MAX_CARVE_JOINTS];	// number of the box + 1, 0 = none
 	int						boxJoint[MAX_CARVE_BOXES];
-	// Code Modification - Flesh Tearing: tears this out instead of ops[0], together with the piece that comes off.
+	// tears this out instead of ops[0], together with the piece that comes off.
 	// It is made to fit the body first; without enough flesh there, ops[0] is cut as if tear was false.
 	bool					tear;
 	bool					tetra;			// fills the piece with tetrahedra, false = with 3 x 3 cells
 	carveHole_t				tearHole;
-	// End of Code Modification - Flesh Tearing
-	// Code Modification - Deep Cuts: plans the slit and puts it into ops[0]; canCut and findCut work on it
+	// plans the slit and puts it into ops[0]; canCut and findCut work on it
 	bool					slice;
 	carveSlice_t			blade;
 	// The body is torn in half through tearHole, see idCarveModel::PlanRend. blade says what there is of limbs and ragdoll.
@@ -97,14 +96,12 @@ typedef struct carveResult_s {
 	bool					haveCut;		// both sides of it are big enough
 	carveCut_t				cut;
 	carveHalf_t				halves[2];
-	// Code Modification - Flesh Tearing
 	bool					tore;			// halves[1] is the piece
 	carveHole_t				tearHole;		// as it was cut
 	bool					tetra;			// which of the two describes the piece
 	softBody_t				soft;
 	tetraFlesh_t			tets;
-	// End of Code Modification - Flesh Tearing
-	sliceResult_t			sliced;			// Code Modification - Deep Cuts
+	sliceResult_t			sliced;
 	carveHole_t				slit;			// as they were cut
 	carveSlash_t			flaps;
 	int						numTies;
@@ -114,7 +111,16 @@ typedef struct carveResult_s {
 	carveHole_t				pitHoles[MAX_CARVE_PITS];
 	float					msec;			// work of the thread
 } carveResult_t;
-// End of Code Modification - Carving Thread
+
+/*
+===============================================================================
+
+	idModelCarver
+
+	What a game library sees of the carving. The implementation is in ModelCarve.cpp.
+
+===============================================================================
+*/
 
 class idModelCarver {
 public:
@@ -133,7 +139,7 @@ public:
 	// its own ( relative to the parents ), and only a mesh that is folded up like that takes it.
 	virtual void			SetRestPose( const idRenderModel *model, const idJointQuat *pose, int numJoints ) = 0;
 
-	// Code Modification - Carving Thread: main thread only.
+	// main thread only.
 	// threaded false = the work is done before Start returns. 0 = the model can't be carved.
 	virtual int				Start( const idRenderModel *model, const carveJob_t &job, bool threaded ) = 0;
 	// false = not ready yet. model has to be the one the job was started with, because the meshes without a hole
@@ -141,12 +147,10 @@ public:
 	virtual bool			Finish( int job, const idRenderModel *model, carveResult_t &result ) = 0;
 	virtual void			Cancel( int job ) = 0;
 
-	// Code Modification - Flesh Tearing: the piece that hole tears out after ops, for savegames
+	// the piece that hole tears out after ops, for savegames
 	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft, tetraFlesh_t *tetra = NULL ) = 0;
-	// End of Code Modification - Flesh Tearing
-	// End of Code Modification - Carving Thread
 
-	// Code Modification - Deep Cuts: a cut model has more joints than the one it was made from, these come last. The
+	// a cut model has more joints than the one it was made from, these come last. The
 	// lists live as long as the model.
 	virtual int				Extras( const idRenderModel *model, const carveExtra_t **list ) = 0;
 	virtual int				Flaps( const idRenderModel *model, const carveFlap_t **list ) = 0;
@@ -163,8 +167,7 @@ public:
 typedef idModelCarver *		( *modelCarverFunc_t )( void );
 
 idModelCarver *				R_GetModelCarver( void );	// engine only
-void						R_ShutdownModelCarver( void );	// Code Modification - Carving Thread
-void						R_FreeCarvedModels( void );	// Code Modification - Flesh Tearing: once per scene, when no older frame is being drawn
-// End of Code Modification - Carving
+void						R_ShutdownModelCarver( void );
+void						R_FreeCarvedModels( void );	// once per scene, when no older frame is being drawn
 
 #endif /* !__MODELCARVE_H__ */

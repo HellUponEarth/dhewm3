@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Volumetric Gas: the shadow the smoke throws on the level, at half resolution. The light image is already
+// the shadow the smoke throws on the level, at half resolution. The light image is already
 // complete, so this takes the light that matters most at the pixel, finds how much of it the smoke stops, and
 // darkens the pixel by that light's share.
 #extension GL_GOOGLE_include_directive : require
@@ -81,4 +81,3 @@ void main() {
 	}
 	imageStore( shadowOut, pixel, vec4( result ) );
 }
-// End of Code Modification - Volumetric Gas

@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Support: Whole file is new. See framework/DeclGuide.h.
+// See framework/DeclGuide.h.
 
 #include "sys/platform.h"
 #include "idlib/Lexer.h"
@@ -34,11 +34,21 @@ typedef struct {
 static idList<declGuide_t>	guides;
 static idHashIndex			guideHash;
 
+/*
+====================
+DeclGuide_Clear
+====================
+*/
 void DeclGuide_Clear( void ) {
 	guides.Clear();
 	guideHash.Clear();
 }
 
+/*
+====================
+FindGuide
+====================
+*/
 static const declGuide_t *FindGuide( const char *name ) {
 	const int key = guideHash.GenerateKey( name, false );
 	for ( int i = guideHash.First( key ); i != -1; i = guideHash.Next( i ) ) {
@@ -49,7 +59,13 @@ static const declGuide_t *FindGuide( const char *name ) {
 	return NULL;
 }
 
-// Parses "<name>( p1, p2 ) { body }" after the guide / inlineGuide keyword.
+/*
+====================
+ParseGuideDefinition
+
+	Parses "<name>( p1, p2 ) { body }" after the guide / inlineGuide keyword.
+====================
+*/
 static bool ParseGuideDefinition( idLexer &src, bool isInline ) {
 	idToken token;
 	declGuide_t guide;
@@ -92,6 +108,11 @@ static bool ParseGuideDefinition( idLexer &src, bool isInline ) {
 	return true;
 }
 
+/*
+====================
+DeclGuide_LoadAll
+====================
+*/
 void DeclGuide_LoadAll( void ) {
 	DeclGuide_Clear();
 
@@ -118,7 +139,13 @@ void DeclGuide_LoadAll( void ) {
 	common->Printf( "%d decl guides loaded\n", guides.Num() );
 }
 
-// Reads "<guideName>( a, b )" from src and builds the guide's text with the arguments filled in.
+/*
+====================
+EvaluateGuide
+
+	Reads "<guideName>( a, b )" from src and builds the guide's text with the arguments filled in.
+====================
+*/
 static bool EvaluateGuide( idLexer &src, idStr &out ) {
 	idToken guideName, token;
 	if ( !src.ReadToken( &guideName ) ) {
@@ -163,10 +190,20 @@ static bool EvaluateGuide( idLexer &src, idStr &out ) {
 	return true;
 }
 
+/*
+====================
+DeclGuide_ExpandCall
+====================
+*/
 bool DeclGuide_ExpandCall( idLexer &src, idStr &body ) {
 	return EvaluateGuide( src, body );
 }
 
+/*
+====================
+DeclGuide_ExpandInline
+====================
+*/
 bool DeclGuide_ExpandInline( idStr &text, const char *sourceName ) {
 	if ( text.Find( "inlineGuide", false ) < 0 ) {
 		return true;
@@ -205,4 +242,3 @@ bool DeclGuide_ExpandInline( idStr &text, const char *sourceName ) {
 	return true;
 }
 
-// End of Code Modification - Quake 4 Support

@@ -317,11 +317,9 @@ public:
 	virtual idThread *		ConstructScriptObject( void );
 	virtual void			DeconstructScriptObject( void );
 	void					SetSignal( signalNum_t signalnum, idThread *thread, const function_t *function );
-	void					ClearSignal( idThread *thread, signalNum_t signalnum );
 	void					ClearSignalThread( signalNum_t signalnum, idThread *thread );
 	bool					HasSignal( signalNum_t signalnum ) const;
 	void					Signal( signalNum_t signalnum );
-	void					SignalEvent( idThread *thread, signalNum_t signalnum );
 
 	// gui
 	void					TriggerGuis( void );
@@ -360,6 +358,7 @@ public:
 
 	void					ServerSendEvent( int eventId, const idBitMsg *msg, bool saveEvent, int excludeClient ) const;
 	void					ClientSendEvent( int eventId, const idBitMsg *msg ) const;
+	void					WriteEvent( idBitMsg &outMsg, int eventId, const idBitMsg *msg ) const;
 
 protected:
 	renderEntity_t			renderEntity;						// used to present a model to the renderer

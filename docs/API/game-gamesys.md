@@ -1,0 +1,824 @@
+# game-gamesys
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/game/gamesys/Class.cpp
+
+- variable `static idHierarchy<idTypeInfo> classHierarchy`
+- variable `static idTypeInfo *typelist` this is the head of a singly linked list of all the idTypes
+- variable `static int eventCallbackMemory`
+- macro `#define new`
+- method `bool idClass::PostEventArgs( const idEventDef *ev, int time, int numargs )`
+- method `bool idClass::PostEventMS( const idEventDef *ev, int time )`
+- method `bool idClass::PostEventMS( const idEventDef *ev, int time, idEventArg arg1 )`
+- method `bool idClass::PostEventMS( const idEventDef *ev, int time, idEventArg arg1, idEventArg arg2 )`
+- method `bool idClass::PostEventMS( const idEventDef *ev, int time, idEventArg arg1, idEventArg arg2, idEventArg arg3 )`
+- method `bool idClass::PostEventMS( const idEventDef *ev, int time, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4 )`
+- method `bool idClass::PostEventMS( const idEventDef *ev, int time, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4, idEventArg arg5 )`
+- method `bool idClass::PostEventMS( const idEventDef *ev, int time, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4, idEventArg arg5, idEventArg arg6 )`
+- method `bool idClass::PostEventMS( const idEventDef *ev, int time, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4, idEventArg arg5, idEventArg arg6, idEventArg arg7 )`
+- method `bool idClass::PostEventMS( const idEventDef *ev, int time, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4, idEventArg arg5, idEventArg arg6, idEventArg arg7, idEventArg arg8 )`
+- method `bool idClass::PostEventSec( const idEventDef *ev, float time )`
+- method `bool idClass::PostEventSec( const idEventDef *ev, float time, idEventArg arg1 )`
+- method `bool idClass::PostEventSec( const idEventDef *ev, float time, idEventArg arg1, idEventArg arg2 )`
+- method `bool idClass::PostEventSec( const idEventDef *ev, float time, idEventArg arg1, idEventArg arg2, idEventArg arg3 )`
+- method `bool idClass::PostEventSec( const idEventDef *ev, float time, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4 )`
+- method `bool idClass::PostEventSec( const idEventDef *ev, float time, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4, idEventArg arg5 )`
+- method `bool idClass::PostEventSec( const idEventDef *ev, float time, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4, idEventArg arg5, idEventArg arg6 )`
+- method `bool idClass::PostEventSec( const idEventDef *ev, float time, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4, idEventArg arg5, idEventArg arg6, idEventArg arg7 )`
+- method `bool idClass::PostEventSec( const idEventDef *ev, float time, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4, idEventArg arg5, idEventArg arg6, idEventArg arg7, idEventArg arg8 )`
+- method `bool idClass::ProcessEvent( const idEventDef *ev )`
+- method `bool idClass::ProcessEvent( const idEventDef *ev, idEventArg arg1 )`
+- method `bool idClass::ProcessEvent( const idEventDef *ev, idEventArg arg1, idEventArg arg2 )`
+- method `bool idClass::ProcessEvent( const idEventDef *ev, idEventArg arg1, idEventArg arg2, idEventArg arg3 )`
+- method `bool idClass::ProcessEvent( const idEventDef *ev, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4 )`
+- method `bool idClass::ProcessEvent( const idEventDef *ev, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4, idEventArg arg5 )`
+- method `bool idClass::ProcessEvent( const idEventDef *ev, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4, idEventArg arg5, idEventArg arg6 )`
+- method `bool idClass::ProcessEvent( const idEventDef *ev, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4, idEventArg arg5, idEventArg arg6, idEventArg arg7 )`
+- method `bool idClass::ProcessEvent( const idEventDef *ev, idEventArg arg1, idEventArg arg2, idEventArg arg3, idEventArg arg4, idEventArg arg5, idEventArg arg6, idEventArg arg7, idEventArg arg8 )`
+- method `bool idClass::ProcessEventArgPtr( const idEventDef *ev, intptr_t *data )`
+- method `bool idClass::ProcessEventArgs( const idEventDef *ev, int numargs )`
+- method `classSpawnFunc_t idClass::CallSpawnFunc( idTypeInfo *cls )`
+- method `const char *idClass::GetClassname( void ) const` Returns the text classname of the object.
+- method `idClass::~idClass( void )` Destructor for object. Cancels any events that depend on this object.
+- method `static idClass *idClass::CreateInstance( const char *name )`
+- method `static idClass *idClass::CreateInstance( void )`
+- method `static idTypeInfo *idClass::GetClass( const char *name )` Returns the idTypeInfo for the name of the class passed in. This is a static function so it must be called as idClass::GetClass( classname )
+- method `static idTypeInfo *idClass::GetType( const int typeNum )`
+- method `static void *idClass::operator new( size_t )`
+- method `static void *idClass::operator new( size_t s, int, int, char *, int )`
+- method `static void idClass::DisplayInfo_f( const idCmdArgs &args )`
+- method `static void idClass::Init( void )` Should be called after all idTypeInfos are initialized, so must be called manually upon game code initialization. Tells all the idTypeInfos to initialize their event callback table for the associated class. This should only be called once during the execution of the program or DLL.
+- method `static void idClass::ListClasses_f( const idCmdArgs &args )`
+- method `static void idClass::Shutdown( void )`
+- method `static void idClass::operator delete( void * )` idClass::delete
+- method `static void idClass::operator delete( void *, int, int, char *, int )`
+- method `virtual idTypeInfo *idClass::GetType( void ) const`
+- method `void idClass::CallSpawn( void )`
+- method `void idClass::CancelEvents( const idEventDef *ev )`
+- method `void idClass::Event_Remove( void )`
+- method `void idClass::Event_SafeRemove( void )`
+- method `void idClass::FindUninitializedMemory( void )`
+- method `void idClass::Spawn( void )`
+- method `idTypeInfo::idTypeInfo( const char *classname, const char *superclass, idEventFunc<idClass> *eventCallbacks, idClass *(*)() CreateInstance, void (idClass::*)() Spawn, void (idClass::*)(idSaveGame *) const Save, void (idClass::*)(idRestoreGame *) Restore )` idTypeInfo::idClassType() Constructor for class. Should only be called from CLASS_DECLARATION macro. Handles linking class definition into class hierarchy. This should only happen at startup as idTypeInfos are statically defined. Since static variables can be initialized in any order, the constructor must handle the case that subclasses are initialized before superclasses.
+- method `idTypeInfo::~idTypeInfo( void )`
+- method `void idTypeInfo::Init( void )` Initializes the event callback table for the class. Creates a table for fast lookups of event functions. Should only be called once.
+- method `void idTypeInfo::Shutdown( void )` Should only be called when DLL or EXE is being shutdown. Although it cleans up any allocated memory, it doesn't bother to remove itself from the class list since the program is shutting down.
+
+## neo/game/gamesys/Class.h
+
+- typedef `typedef void (idClass::*)() classSpawnFunc_t`
+- typedef `typedef void (idClass::*)() eventCallback_t`
+- constant `const idEventDef EV_Remove` Base class for all game objects. Provides fast run-time type checking and run-time instancing of objects.
+- constant `const idEventDef EV_SafeRemove`
+- macro `#define ABSTRACT_DECLARATION( nameofsuperclass, nameofclass )` This macro must be included in the code to properly initialize variables used in type checking. It also defines the list of events that the class responds to. Take special care to ensure that the proper superclass is indicated or the run-time tyep information will be incorrect. Use this on abstract classes only.
+- macro `#define ABSTRACT_PROTOTYPE( nameofclass )` This macro must be included in the definition of any abstract subclass of idClass. It prototypes variables used in class instanciation and type checking. Use this on single inheritance abstract classes only.
+- macro `#define CLASS_DECLARATION( nameofsuperclass, nameofclass )` This macro must be included in the code to properly initialize variables used in type checking and run-time instanciation. It also defines the list of events that the class responds to. Take special care to ensure that the proper superclass is indicated or the run-time type information will be incorrect. Use this on concrete classes only.
+- macro `#define CLASS_PROTOTYPE( nameofclass )` This macro must be included in the definition of any subclass of idClass. It prototypes variables used in class instanciation and type checking. Use this on single inheritance concrete classes only.
+- macro `#define END_CLASS`
+- macro `#define EVENT( event, function )` added & so gcc could compile this
+- macro `#define new`
+- class `class idAllocError : idException`
+- method `idAllocError::idAllocError( const char *text )`
+- class `class idClass`
+- method `bool idClass::IsType( const idTypeInfo &c ) const` Checks if the object's class is a subclass of the class defined by the passed in idTypeInfo.
+- method `bool idClass::RespondsTo( const idEventDef &ev ) const`
+- method `static idTypeInfo *idClass::GetType( int num )`
+- method `static int idClass::GetNumTypes( void )`
+- method `static int idClass::GetTypeNumBits( void )`
+- method `void idClass::Restore( idRestoreGame *savefile )`
+- method `void idClass::Save( idSaveGame *savefile ) const`
+- variable `static bool idClass::initialized`
+- variable `static idEventFunc<idClass>[] idClass::eventCallbacks`
+- variable `static idList<idTypeInfo *> idClass::typenums`
+- variable `static idList<idTypeInfo *> idClass::types`
+- variable `static idTypeInfo idClass::Type`
+- variable `static int idClass::memused`
+- variable `static int idClass::numobjects`
+- variable `static int idClass::typeNumBits`
+- class `class idEventArg`
+- method `idEventArg::idEventArg( const char *data )`
+- method `idEventArg::idEventArg( const class idEntity *data )`
+- method `idEventArg::idEventArg( const idStr &data )`
+- method `idEventArg::idEventArg( const struct trace_s *data )`
+- method `idEventArg::idEventArg( float data )`
+- method `idEventArg::idEventArg( idVec3 &data )`
+- method `idEventArg::idEventArg( int data )`
+- method `idEventArg::idEventArg( void )`
+- member `int idEventArg::type`
+- member `intptr_t idEventArg::value`
+- class `class idEventFunc`
+- member `const idEventDef *idEventFunc::event`
+- member `eventCallback_t idEventFunc::function`
+- class `class idTypeInfo`
+- method `bool idTypeInfo::IsType( const idTypeInfo &superclass ) const` Checks if the object's class is a subclass of the class defined by the passed in idTypeInfo.
+- method `bool idTypeInfo::RespondsTo( const idEventDef &ev ) const`
+- member `bool idTypeInfo::freeEventMap`
+- member `const char *idTypeInfo::classname`
+- member `const char *idTypeInfo::superclass`
+- member `eventCallback_t *idTypeInfo::eventMap`
+- member `idClass *(*)() idTypeInfo::CreateInstance`
+- member `idEventFunc<idClass> *idTypeInfo::eventCallbacks`
+- member `idHierarchy<idTypeInfo> idTypeInfo::node`
+- member `idTypeInfo *idTypeInfo::next`
+- member `idTypeInfo *idTypeInfo::super`
+- member `int idTypeInfo::lastChild`
+- member `int idTypeInfo::typeNum`
+- member `void (idClass::*)() idTypeInfo::Spawn`
+- member `void (idClass::*)(idRestoreGame *) idTypeInfo::Restore`
+- member `void (idClass::*)(idSaveGame *) const idTypeInfo::Save`
+
+## neo/game/gamesys/Event.cpp
+
+- variable `static bool eventError`
+- variable `static char[128] eventErrorMsg`
+- variable `static idEvent[4096] EventPool`
+- variable `static idLinkList<idEvent> EventQueue`
+- variable `static idLinkList<idEvent> FreeEvents` idEvent
+- macro `#define MAX_EVENTSPERFRAME` sys_event.cpp Event are used for scheduling tasks and for linking script commands.
+- method `idEvent::~idEvent( void )`
+- method `static idEvent *idEvent::Alloc( const idEventDef *evdef, int numargs, va_list args )`
+- method `static void idEvent::CancelEvents( const idClass *obj, const idEventDef *evdef )`
+- method `static void idEvent::ClearEventList( void )`
+- method `static void idEvent::CopyArgs( const idEventDef *evdef, int numargs, va_list args, intptr_t[8] data )`
+- method `static void idEvent::Init( void )`
+- method `static void idEvent::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `static void idEvent::RestoreTrace( idRestoreGame *savefile, trace_t &trace )` idEvent::ReadTrace idRestoreGame has a ReadTrace procedure, but unfortunately idEvent wants the material string name at the of the data structure rather than in the middle
+- method `static void idEvent::Save( idSaveGame *savefile )` save games archives object for save game file
+- method `static void idEvent::SaveTrace( idSaveGame *savefile, const trace_t &trace )` idEvent::WriteTrace idSaveGame has a WriteTrace procedure, but unfortunately idEvent wants the material string name at the of the data structure rather than in the middle
+- method `static void idEvent::ServiceEvents( void )`
+- method `static void idEvent::Shutdown( void )`
+- method `void idEvent::Free( void )`
+- method `void idEvent::Schedule( idClass *object, const idTypeInfo *cls, int time )`
+- method `idEventDef::idEventDef( const char *command, const char *formatspec, char returnType )`
+- method `static const idEventDef *idEventDef::FindEvent( const char *name )`
+- method `static int idEventDef::NumEventCommands( void )`
+
+## neo/game/gamesys/Event.h
+
+- macro `#define D_EVENT_ENTITY`
+- macro `#define D_EVENT_ENTITY_NULL` event can handle NULL entity pointers
+- macro `#define D_EVENT_FLOAT`
+- macro `#define D_EVENT_INTEGER`
+- macro `#define D_EVENT_MAXARGS` if changed, enable the CREATE_EVENT_CODE define in Event.cpp to generate switch statement for idClass::ProcessEventArgPtr.
+- macro `#define D_EVENT_STRING`
+- macro `#define D_EVENT_TRACE`
+- macro `#define D_EVENT_VECTOR`
+- macro `#define D_EVENT_VOID`
+- macro `#define E_EVENT_SIZEOF_VEC` stack size of idVec3, aligned to native pointer size
+- macro `#define MAX_EVENTS`
+- class `class idEvent`
+- method `byte *idEvent::GetData( void )`
+- variable `static bool idEvent::initialized`
+- variable `static idDynamicBlockAlloc<byte, 16 * 1024, 256> idEvent::eventDataAllocator`
+- member `byte *idEvent::data`
+- member `const idEventDef *idEvent::eventdef`
+- member `const idTypeInfo *idEvent::typeinfo`
+- member `idClass *idEvent::object`
+- member `idLinkList<idEvent> idEvent::eventNode`
+- member `int idEvent::time`
+- class `class idEventDef`
+- method `char idEventDef::GetReturnType( void ) const`
+- method `const char *idEventDef::GetArgFormat( void ) const`
+- method `const char *idEventDef::GetName( void ) const`
+- method `int idEventDef::GetArgOffset( int arg ) const`
+- method `int idEventDef::GetEventNum( void ) const`
+- method `int idEventDef::GetNumArgs( void ) const`
+- method `size_t idEventDef::GetArgSize( void ) const`
+- method `unsigned int idEventDef::GetFormatspecIndex( void ) const`
+- variable `static idEventDef *[4096] idEventDef::eventDefList`
+- variable `static int idEventDef::numEventDefs`
+- member `const char *idEventDef::formatspec`
+- member `const char *idEventDef::name`
+- member `const idEventDef *idEventDef::next`
+- member `int idEventDef::eventnum`
+- member `int idEventDef::numargs`
+- member `int idEventDef::returnType`
+- member `int[8] idEventDef::argOffset`
+- member `size_t idEventDef::argsize`
+- member `unsigned int idEventDef::formatspecIndex`
+
+## neo/game/gamesys/NoGameTypeInfo.h
+
+- typedef `typedef struct classTypeInfo_t classTypeInfo_t`
+- typedef `typedef struct classVariableInfo_t classVariableInfo_t`
+- typedef `typedef struct constantInfo_t constantInfo_t` This file has been generated with the Type Info Generator v1.0 (c) 2004 id Software
+- typedef `typedef struct enumTypeInfo_t enumTypeInfo_t`
+- typedef `typedef struct enumValueInfo_t enumValueInfo_t`
+- variable `static classTypeInfo_t[1] classTypeInfo`
+- variable `static enumTypeInfo_t[1] enumTypeInfo`
+- struct `struct classTypeInfo_t`
+- member `const char *classTypeInfo_t::superType`
+- member `const char *classTypeInfo_t::typeName`
+- member `const classVariableInfo_t *classTypeInfo_t::variables`
+- member `int classTypeInfo_t::size`
+- struct `struct classVariableInfo_t`
+- member `const char *classVariableInfo_t::name`
+- member `const char *classVariableInfo_t::type`
+- member `int classVariableInfo_t::offset`
+- member `int classVariableInfo_t::size`
+- struct `struct constantInfo_t` This file has been generated with the Type Info Generator v1.0 (c) 2004 id Software
+- member `const char *constantInfo_t::name`
+- member `const char *constantInfo_t::type`
+- member `const char *constantInfo_t::value`
+- struct `struct enumTypeInfo_t`
+- member `const char *enumTypeInfo_t::typeName`
+- member `const enumValueInfo_t *enumTypeInfo_t::values`
+- struct `struct enumValueInfo_t`
+- member `const char *enumValueInfo_t::name`
+- member `int enumValueInfo_t::value`
+
+## neo/game/gamesys/SaveGame.cpp
+
+- method `idRestoreGame::idRestoreGame( idFile *savefile )` idRestoreGame::RestoreGame
+- method `idRestoreGame::~idRestoreGame( void )`
+- method `int idRestoreGame::GetBuildNumber( void )` Used to retrieve the saved game buildNumber from within class Restore methods
+- method `void idRestoreGame::CallRestore_r( const idTypeInfo *cls, idClass *obj )`
+- method `void idRestoreGame::CreateObjects( void )` void idRestoreGame::CreateObjects
+- method `void idRestoreGame::DeleteObjects( void )` void idRestoreGame::DeleteObjects
+- method `void idRestoreGame::Error( const char *fmt )`
+- method `void idRestoreGame::Read( void *buffer, int len )`
+- method `void idRestoreGame::ReadAngles( idAngles &angles )`
+- method `void idRestoreGame::ReadBool( bool &value )`
+- method `void idRestoreGame::ReadBounds( idBounds &bounds )`
+- method `void idRestoreGame::ReadBuildNumber( void )`
+- method `void idRestoreGame::ReadByte( byte &value )`
+- method `void idRestoreGame::ReadClipModel( idClipModel *&clipModel )`
+- method `void idRestoreGame::ReadContactInfo( contactInfo_t &contactInfo )`
+- method `void idRestoreGame::ReadDict( idDict *dict )`
+- method `void idRestoreGame::ReadFX( const idDeclFX *&fx )`
+- method `void idRestoreGame::ReadFloat( float &value )`
+- method `void idRestoreGame::ReadInt( int &value )`
+- method `void idRestoreGame::ReadJoint( jointHandle_t &value )`
+- method `void idRestoreGame::ReadMat3( idMat3 &mat )`
+- method `void idRestoreGame::ReadMaterial( const idMaterial *&material )`
+- method `void idRestoreGame::ReadModel( idRenderModel *&model )`
+- method `void idRestoreGame::ReadModelDef( const idDeclModelDef *&modelDef )`
+- method `void idRestoreGame::ReadObject( idClass *&obj )`
+- method `void idRestoreGame::ReadParticle( const idDeclParticle *&particle )`
+- method `void idRestoreGame::ReadRefSound( refSound_t &refSound )`
+- method `void idRestoreGame::ReadRenderEntity( renderEntity_t &renderEntity )`
+- method `void idRestoreGame::ReadRenderLight( renderLight_t &renderLight )`
+- method `void idRestoreGame::ReadRenderView( renderView_t &view )`
+- method `void idRestoreGame::ReadShort( short &value )`
+- method `void idRestoreGame::ReadSignedChar( signed char &value )`
+- method `void idRestoreGame::ReadSkin( const idDeclSkin *&skin )`
+- method `void idRestoreGame::ReadSoundCommands( void )`
+- method `void idRestoreGame::ReadSoundShader( const idSoundShader *&shader )`
+- method `void idRestoreGame::ReadStaticObject( idClass &obj )`
+- method `void idRestoreGame::ReadString( idStr &string )`
+- method `void idRestoreGame::ReadTrace( trace_t &trace )`
+- method `void idRestoreGame::ReadTraceModel( idTraceModel &trace )`
+- method `void idRestoreGame::ReadUserInterface( idUserInterface *&ui )`
+- method `void idRestoreGame::ReadUsercmd( usercmd_t &usercmd )`
+- method `void idRestoreGame::ReadVec2( idVec2 &vec )`
+- method `void idRestoreGame::ReadVec3( idVec3 &vec )`
+- method `void idRestoreGame::ReadVec4( idVec4 &vec )`
+- method `void idRestoreGame::ReadVec6( idVec6 &vec )`
+- method `void idRestoreGame::ReadWinding( idWinding &winding )`
+- method `void idRestoreGame::RestoreObjects( void )` void idRestoreGame::RestoreObjects
+- method `idSaveGame::idSaveGame( idFile *savefile )`
+- method `idSaveGame::~idSaveGame( void )`
+- method `void idSaveGame::AddObject( const idClass *obj )`
+- method `void idSaveGame::CallSave_r( const idTypeInfo *cls, const idClass *obj )`
+- method `void idSaveGame::Close( void )`
+- method `void idSaveGame::Write( const void *buffer, int len )`
+- method `void idSaveGame::WriteAngles( const idAngles &angles )`
+- method `void idSaveGame::WriteBool( const bool value )`
+- method `void idSaveGame::WriteBounds( const idBounds &bounds )`
+- method `void idSaveGame::WriteBuildNumber( const int value )`
+- method `void idSaveGame::WriteByte( const byte value )`
+- method `void idSaveGame::WriteClipModel( const class idClipModel *clipModel )`
+- method `void idSaveGame::WriteContactInfo( const contactInfo_t &contactInfo )`
+- method `void idSaveGame::WriteDict( const idDict *dict )`
+- method `void idSaveGame::WriteFX( const idDeclFX *fx )`
+- method `void idSaveGame::WriteFloat( const float value )`
+- method `void idSaveGame::WriteInt( const int value )`
+- method `void idSaveGame::WriteJoint( const jointHandle_t value )`
+- method `void idSaveGame::WriteMat3( const idMat3 &mat )`
+- method `void idSaveGame::WriteMaterial( const idMaterial *material )`
+- method `void idSaveGame::WriteModel( const idRenderModel *model )`
+- method `void idSaveGame::WriteModelDef( const class idDeclModelDef *modelDef )`
+- method `void idSaveGame::WriteObject( const idClass *obj )`
+- method `void idSaveGame::WriteObjectList( void )`
+- method `void idSaveGame::WriteParticle( const idDeclParticle *particle )`
+- method `void idSaveGame::WriteRefSound( const refSound_t &refSound )`
+- method `void idSaveGame::WriteRenderEntity( const renderEntity_t &renderEntity )`
+- method `void idSaveGame::WriteRenderLight( const renderLight_t &renderLight )`
+- method `void idSaveGame::WriteRenderView( const renderView_t &view )`
+- method `void idSaveGame::WriteShort( const short value )`
+- method `void idSaveGame::WriteSignedChar( const signed char value )`
+- method `void idSaveGame::WriteSkin( const idDeclSkin *skin )`
+- method `void idSaveGame::WriteSoundCommands( void )`
+- method `void idSaveGame::WriteSoundShader( const idSoundShader *shader )`
+- method `void idSaveGame::WriteStaticObject( const idClass &obj )`
+- method `void idSaveGame::WriteString( const char *string )`
+- method `void idSaveGame::WriteTrace( const trace_t &trace )`
+- method `void idSaveGame::WriteTraceModel( const idTraceModel &trace )`
+- method `void idSaveGame::WriteUserInterface( const idUserInterface *ui, bool unique )`
+- method `void idSaveGame::WriteUsercmd( const usercmd_t &usercmd )`
+- method `void idSaveGame::WriteVec2( const idVec2 &vec )`
+- method `void idSaveGame::WriteVec3( const idVec3 &vec )`
+- method `void idSaveGame::WriteVec4( const idVec4 &vec )`
+- method `void idSaveGame::WriteVec6( const idVec6 &vec )`
+- method `void idSaveGame::WriteWinding( const idWinding &winding )` idSaveGame::WriteBounds
+
+## neo/game/gamesys/SaveGame.h
+
+- constant `const int INITIAL_RELEASE_BUILD_NUMBER` Save game related helper classes.
+- class `class idRestoreGame`
+- method `int idRestoreGame::GetInternalSavegameVersion( void ) const` if it's 0, this is from a GetBuildNumber() &lt; 1305 savegame otherwise, compare it to idGameLocal::INTERNAL_SAVEGAME_VERSION
+- method `void idRestoreGame::ReadInternalSavegameVersion( void )` DG: added these methods, internalSavegameVersion makes us independent of the global BUILD_NUMBER
+- member `idFile *idRestoreGame::file`
+- member `idList<idClass *> idRestoreGame::objects`
+- member `int idRestoreGame::buildNumber`
+- member `int idRestoreGame::internalSavegameVersion` DG added this
+- class `class idSaveGame`
+- member `idFile *idSaveGame::file`
+- member `idList<const idClass *> idSaveGame::objects`
+
+## neo/game/gamesys/SysCmds.cpp
+
+- typedef `typedef struct gameDebugLine_t gameDebugLine_t`
+- function `bool FindEntityGUIs( idEntity *ent, const modelSurface_t **surfaces, int maxSurfs, int &guiSurfaces )` helper function for Cmd_NextGUI_f. Checks the passed entity to determine if it has any valid gui surfaces.
+- function `float Cmd_GetFloatArg( const idCmdArgs &args, int &argNum )`
+- function `static void ArgCompletion_DefFile( const idCmdArgs &args, void (*)(const char *) callback )`
+- function `static void Cmd_AASStats_f( const idCmdArgs &args )`
+- function `static void Cmd_AddChatLine_f( const idCmdArgs &args )`
+- function `static void Cmd_AddDebugLine_f( const idCmdArgs &args )`
+- function `static void Cmd_BindRagdoll_f( const idCmdArgs &args )`
+- function `static void Cmd_BlinkDebugLine_f( const idCmdArgs &args )`
+- function `static void Cmd_BloodFluidTest_f( const idCmdArgs &args )` bloodFluidTest [&lt;flow> [&lt;seconds>]]: a wound in the air in front of the player that bleeds 3D blood the way the player looks. Aim at a wall, a ceiling or down some stairs (see g_bloodFluidDebug).
+- function `static void Cmd_BloodTracksTest_f( const idCmdArgs &args )` Nothing crawls or stands next to a close kill on demand, a look at the pictures needs it
+- function `static void Cmd_CloseViewNotes_f( const idCmdArgs &args )`
+- function `static void Cmd_CollisionModelInfo_f( const idCmdArgs &args )`
+- function `static void Cmd_CorpseTest_f( const idCmdArgs &args )` corpseTest die|twitch|scare: on the closest dead body. "scare" needs it 75 to 135 units away on the same floor.
+- function `static void Cmd_DeleteSelected_f( const idCmdArgs &args )`
+- function `static void Cmd_DisasmScript_f( const idCmdArgs &args )`
+- function `static void Cmd_ExportModels_f( const idCmdArgs &args )`
+- function `static void Cmd_GameError_f( const idCmdArgs &args )`
+- function `static void Cmd_GoreGibTest_f( const idCmdArgs &args )` goreGibTest &lt;entity> [&lt;splash damage def>]: an explosion right next to the entity, through the same idGameLocal::RadiusDamage path barrels and rockets use (see g_tearDebug).
+- function `static void Cmd_Kick_f( const idCmdArgs &args )`
+- function `static void Cmd_ListAnims_f( const idCmdArgs &args )`
+- function `static void Cmd_ListCollisionModels_f( const idCmdArgs &args )`
+- function `static void Cmd_ListDebugLines_f( const idCmdArgs &args )`
+- function `static void Cmd_OrganTest_f( const idCmdArgs &args )` organTest [&lt;name>]: throws an organ, or one of each, in front of the player
+- function `static void Cmd_RecordViewNotes_f( const idCmdArgs &args )`
+- function `static void Cmd_ReexportModels_f( const idCmdArgs &args )`
+- function `static void Cmd_ReloadAnims_f( const idCmdArgs &args )`
+- function `static void Cmd_RemoveDebugLine_f( const idCmdArgs &args )`
+- function `static void Cmd_SaveLights_f( const idCmdArgs &args )`
+- function `static void Cmd_SaveMoveables_f( const idCmdArgs &args )`
+- function `static void Cmd_SaveParticles_f( const idCmdArgs &args )`
+- function `static void Cmd_SaveRagdolls_f( const idCmdArgs &args )`
+- function `static void Cmd_SaveSelected_f( const idCmdArgs &args )`
+- function `static void Cmd_Say( bool team, const idCmdArgs &args )`
+- function `static void Cmd_SayTeam_f( const idCmdArgs &args )`
+- function `static void Cmd_Say_f( const idCmdArgs &args )`
+- function `static void Cmd_Scare_f( const idCmdArgs &args )`
+- function `static void Cmd_ShowViewNotes_f( const idCmdArgs &args )`
+- function `static void Cmd_TearStroke_f( const idCmdArgs &args )` tearCut &lt;x1> &lt;y1> &lt;x2> &lt;y2> [&lt;frames>]: what the left mouse button does with g_tearMouse, along a line in degrees from the middle of the view, right and down. tearPull is the right button.
+- function `static void Cmd_TearTest_f( const idCmdArgs &args )` tearTest [&lt;amount> [&lt;entity> [&lt;joint> [&lt;damage def>]]]]: hurts the flesh where the player looks, or at a random spot of the entity, without taking health. 0.6 = it comes loose, 1 = it tears off, 2 = the bone breaks, -1 = a shotgun blast, -2 = one tick of the chainsaw (see g_tearDebug), 5 and more = a bullet with that much damage.
+- function `static void Cmd_TearWeapon_f( const idCmdArgs &args )` tearWeapon &lt;bullet|shotgun|plasma|explosion|blade|blunt>: what the wounds of the tearTest commands after it look like. jawTest &lt;entity>: its jaw comes loose.
+- function `static void Cmd_TestBoneFx_f( const idCmdArgs &args )`
+- function `static void Cmd_TestDamage_f( const idCmdArgs &args )`
+- function `static void Cmd_TestDeath_f( const idCmdArgs &args )` Cmd_TestDamage_f
+- function `static void Cmd_TestLampFailure_f( const idCmdArgs &args )`
+- function `static void Cmd_TestSave_f( const idCmdArgs &args )`
+- function `static void Cmd_UnbindRagdoll_f( const idCmdArgs &args )`
+- function `static void Cmd_WeaponSplat_f( const idCmdArgs &args )`
+- function `static void MapZoom_f( const idCmdArgs &args )`
+- function `static void PrintFloat( float f )`
+- function `static void ToggleMap_f( const idCmdArgs &args )` The level map (bind a key to toggleMap)
+- function `void Cmd_ActiveEntityList_f( const idCmdArgs &args )`
+- function `void Cmd_CenterView_f( const idCmdArgs &args )` Centers the players pitch
+- function `void Cmd_ClearLights_f( const idCmdArgs &args )`
+- function `void Cmd_Damage_f( const idCmdArgs &args )`
+- function `void Cmd_EntityList_f( const idCmdArgs &args )`
+- function `void Cmd_GetViewpos_f( const idCmdArgs &args )`
+- function `void Cmd_Give_f( const idCmdArgs &args )` Give items to a client
+- function `void Cmd_God_f( const idCmdArgs &args )` Sets client to godmode argv(0) god
+- function `void Cmd_KillMonsters_f( const idCmdArgs &args )` Kills all the monsters in a level.
+- function `void Cmd_KillMovables_f( const idCmdArgs &args )` Kills all the moveables in a level.
+- function `void Cmd_KillRagdolls_f( const idCmdArgs &args )` Kills all the ragdolls in a level.
+- function `void Cmd_Kill_f( const idCmdArgs &args )`
+- function `void Cmd_ListSpawnArgs_f( const idCmdArgs &args )`
+- function `void Cmd_NextGUI_f( const idCmdArgs &args )`
+- function `void Cmd_Noclip_f( const idCmdArgs &args )` argv(0) noclip
+- function `void Cmd_Notarget_f( const idCmdArgs &args )` Sets client to notarget argv(0) notarget
+- function `void Cmd_PlayerModel_f( const idCmdArgs &args )`
+- function `void Cmd_PopLight_f( const idCmdArgs &args )`
+- function `void Cmd_ReloadScript_f( const idCmdArgs &args )`
+- function `void Cmd_Remove_f( const idCmdArgs &args )` Removes the specified entity
+- function `void Cmd_Script_f( const idCmdArgs &args )`
+- function `void Cmd_SetViewpos_f( const idCmdArgs &args )`
+- function `void Cmd_Spawn_f( const idCmdArgs &args )`
+- function `void Cmd_Teleport_f( const idCmdArgs &args )`
+- function `void Cmd_TestFx_f( const idCmdArgs &args )`
+- function `void Cmd_TestId_f( const idCmdArgs &args )` outputs a string from the string table for the specified id
+- function `void Cmd_TestLight_f( const idCmdArgs &args )`
+- function `void Cmd_TestPointLight_f( const idCmdArgs &args )`
+- function `void Cmd_Trigger_f( const idCmdArgs &args )`
+- function `void D_DrawDebugLines( void )`
+- function `void KillEntities( const idCmdArgs &args, const idTypeInfo &superClass )` Kills all the entities of the given class in a level.
+- variable `gameDebugLine_t[128] debugLines`
+- macro `#define MAX_DEBUGLINES`
+- command `aasStats = Cmd_AASStats_f` shows AAS stats
+- command `addChatLine = Cmd_AddChatLine_f` internal use - core to game chat lines
+- command `addarrow = Cmd_AddDebugLine_f` adds a debug arrow
+- command `addline = Cmd_AddDebugLine_f` adds a debug line
+- command `bindRagdoll = Cmd_BindRagdoll_f` binds ragdoll at the current drag position
+- command `blinkline = Cmd_BlinkDebugLine_f` blinks a debug line
+- command `bloodFluidTest = Cmd_BloodFluidTest_f` pours 3D blood in front of the player: bloodFluidTest [flow] [seconds]
+- command `bloodTracksTest = Cmd_BloodTracksTest_f` a smear ahead of the player and blood on the gun: bloodTracksTest [green]
+- command `centerview = Cmd_CenterView_f` centers the view
+- command `clearLights = Cmd_ClearLights_f` clears all lights
+- command `clientCallVote = idMultiplayerGame::CallVote_f` call a vote: clientCallVote si_.. proposed_value
+- command `clientDropWeapon = idMultiplayerGame::DropWeapon_f` drop current weapon
+- command `clientMessageMode = idMultiplayerGame::MessageMode_f` ingame gui message mode
+- command `clientVoiceChat = idMultiplayerGame::VoiceChat_f` voice chats: clientVoiceChat &lt;sound shader>
+- command `clientVoiceChatTeam = idMultiplayerGame::VoiceChatTeam_f` team voice chats: clientVoiceChat &lt;sound shader>
+- command `clientVote = idMultiplayerGame::Vote_f` cast your vote: clientVote yes | no
+- command `closeViewNotes = Cmd_CloseViewNotes_f` close the view showing any notes for this map
+- command `collisionModelInfo = Cmd_CollisionModelInfo_f` shows collision model info
+- command `corpseTest = Cmd_CorpseTest_f` the closest dead body moves: corpseTest die|twitch|scare
+- command `damage = Cmd_Damage_f` apply damage to an entity
+- command `deleteSelected = Cmd_DeleteSelected_f` deletes selected entity
+- command `disasmScript = Cmd_DisasmScript_f` disassembles script
+- command `ecs_info = idEcs::Info_f` lists the entity components and what their systems cost per game tic
+- command `exportmodels = Cmd_ExportModels_f` exports models
+- command `gameError = Cmd_GameError_f` causes a game error
+- command `gameKick = Cmd_Kick_f` same as kick, but recognizes player names
+- command `game_memory = idClass::DisplayInfo_f` displays game class info
+- command `getviewpos = Cmd_GetViewpos_f` prints the current view position
+- command `give = Cmd_Give_f` gives one or more items
+- command `god = Cmd_God_f` enables god mode
+- command `goreGibTest = Cmd_GoreGibTest_f` an explosion next to an entity, the way barrels and rockets do it
+- command `jawTest = Cmd_TearWeapon_f` the jaw of an entity comes loose: jawTest &lt;entity>
+- command `keepTestModel = idTestModel::KeepTestModel_f` keeps the last test model in the game
+- command `kill = Cmd_Kill_f` kills the player
+- command `killMonsters = Cmd_KillMonsters_f` removes all monsters
+- command `killMoveables = Cmd_KillMovables_f` removes all moveables
+- command `killRagdolls = Cmd_KillRagdolls_f` removes all ragdolls
+- command `listActiveEntities = Cmd_ActiveEntityList_f` lists active game entities
+- command `listAnims = Cmd_ListAnims_f` lists all animations
+- command `listClasses = idClass::ListClasses_f` lists game classes
+- command `listCollisionModels = Cmd_ListCollisionModels_f` lists collision models
+- command `listEntities = Cmd_EntityList_f` lists game entities
+- command `listLines = Cmd_ListDebugLines_f` lists all debug lines
+- command `listMonsters = idAI::List_f` lists monsters
+- command `listSpawnArgs = Cmd_ListSpawnArgs_f` list the spawn args of an entity
+- command `listThreads = idThread::ListThreads_f` lists script threads
+- command `listTypeInfo = ListTypeInfo_f` list type info
+- command `mapZoom = MapZoom_f` zooms the level map: mapZoom 2 = in, 0.5 = out
+- command `nextAnim = idTestModel::TestModelNextAnim_f` shows next animation on test model
+- command `nextFrame = idTestModel::TestModelNextFrame_f` shows next animation frame on test model
+- command `nextGUI = Cmd_NextGUI_f` teleport the player to the next func_static with a gui
+- command `noclip = Cmd_Noclip_f` disables collision detection for the player
+- command `notarget = Cmd_Notarget_f` disables the player as a target
+- command `organTest = Cmd_OrganTest_f` throws an organ in front of you, or one of each: organTest [heart, lung_left, lung_right, stomach, liver, kidney, spleen, brain]
+- command `playerModel = Cmd_PlayerModel_f` sets the given model on the player
+- command `popLight = Cmd_PopLight_f` removes the last created light
+- command `prevAnim = idTestModel::TestModelPrevAnim_f` shows previous animation on test model
+- command `prevFrame = idTestModel::TestModelPrevFrame_f` shows previous animation frame on test model
+- command `recordViewNotes = Cmd_RecordViewNotes_f` record the current view position with notes
+- command `reexportmodels = Cmd_ReexportModels_f` reexports models
+- command `reloadScript = Cmd_ReloadScript_f` reloads scripts
+- command `reloadanims = Cmd_ReloadAnims_f` reloads animations
+- command `remove = Cmd_Remove_f` removes an entity
+- command `removeline = Cmd_RemoveDebugLine_f` removes a debug line
+- command `saveLights = Cmd_SaveLights_f` saves all lights to the .map file
+- command `saveMoveables = Cmd_SaveMoveables_f` save all moveables to the .map file
+- command `saveParticles = Cmd_SaveParticles_f` saves all lights to the .map file
+- command `saveRagdolls = Cmd_SaveRagdolls_f` save all ragdoll poses to the .map file
+- command `saveSelected = Cmd_SaveSelected_f` saves the selected entity to the .map file
+- command `say = Cmd_Say_f` text chat
+- command `sayTeam = Cmd_SayTeam_f` team text chat
+- command `scare = Cmd_Scare_f` scare &lt;name> [ending]: starts a scare as soon as it can happen here (g_scares), without a name lists them
+- command `script = Cmd_Script_f` executes a line of script
+- command `serverForceReady = idMultiplayerGame::ForceReady_f` force all players ready
+- command `serverMapRestart = idGameLocal::MapRestart_f` restart the current game
+- command `serverNextMap = idGameLocal::NextMap_f` change to the next map
+- command `setviewpos = Cmd_SetViewpos_f` sets the current view position
+- command `showViewNotes = Cmd_ShowViewNotes_f` show any view notes for the current map, successive calls will cycle to the next note
+- command `spawn = Cmd_Spawn_f` spawns a game entity
+- command `tearCut = Cmd_TearStroke_f` cuts along a line, in degrees from the middle of the view: tearCut &lt;x1> &lt;y1> &lt;x2> &lt;y2> [frames]
+- command `tearPull = Cmd_TearStroke_f` grabs a body and pulls along a line: tearPull &lt;x1> &lt;y1> &lt;x2> &lt;y2> [frames]
+- command `tearTest = Cmd_TearTest_f` tears flesh or a limb off the monster the player looks at: tearTest [amount] [entity] [joint]
+- command `tearWeapon = Cmd_TearWeapon_f` the kind of weapon tearTest stands for: bullet, shotgun, plasma, explosion, blade, blunt
+- command `teleport = Cmd_Teleport_f` teleports the player to an entity location
+- command `testAnim = idTestModel::TestAnim_f` tests an animation
+- command `testBlend = idTestModel::TestBlend_f` tests animation blending
+- command `testBoneFx = Cmd_TestBoneFx_f` tests an FX system bound to a joint
+- command `testDamage = Cmd_TestDamage_f` tests a damage def
+- command `testDeath = Cmd_TestDeath_f` tests death
+- command `testFx = Cmd_TestFx_f` tests an FX system
+- command `testLampFailure = Cmd_TestLampFailure_f` makes a lamp nearby fail (g_lampFailures)
+- command `testLight = Cmd_TestLight_f` tests a light
+- command `testModel = idTestModel::TestModel_f` tests a model
+- command `testParticleStopTime = idTestModel::TestParticleStopTime_f` tests particle stop time on a test model
+- command `testPointLight = Cmd_TestPointLight_f` tests a point light
+- command `testSave = Cmd_TestSave_f` writes out a test savegame
+- command `testSaveGame = TestSaveGame_f` test a save game for a level
+- command `testShaderParm = idTestModel::TestShaderParm_f` sets a shaderParm on an existing testModel
+- command `testSkin = idTestModel::TestSkin_f` tests a skin on an existing testModel
+- command `testid = Cmd_TestId_f` output the string for the specified id.
+- command `toggleMap = ToggleMap_f` opens or closes the level map
+- command `trigger = Cmd_Trigger_f` triggers an entity
+- command `unbindRagdoll = Cmd_UnbindRagdoll_f` unbinds the selected ragdoll
+- command `weaponSplat = Cmd_WeaponSplat_f` projects a blood splat on the player weapon
+- command `where = Cmd_GetViewpos_f` prints the current view position
+- command `writeGameState = WriteGameState_f` write game state
+- struct `struct gameDebugLine_t`
+- member `bool gameDebugLine_t::arrow`
+- member `bool gameDebugLine_t::blink`
+- member `bool gameDebugLine_t::used`
+- member `idVec3 gameDebugLine_t::end`
+- member `idVec3 gameDebugLine_t::start`
+- member `int gameDebugLine_t::color`
+- method `void idGameLocal::InitConsoleCommands( void )` Let the system know about all of our commands so it can perform tab completion
+- method `void idGameLocal::ShutdownConsoleCommands( void )`
+
+## neo/game/gamesys/SysCvar.cpp
+
+- variable `const char *[3] si_readyArgs`
+- variable `const char *[3] si_spectateArgs`
+- variable `const char *[3] ui_teamArgs`
+- variable `struct gameVersion_s gameVersion`
+- macro `#define BUILD_DEBUG`
+- cvar `g_TDMArrows "1"` draw arrows over teammates in team deathmatch
+- cvar `g_countDown "10"` pregame countdown in seconds
+- cvar `g_gameReviewPause "10"` scores review time in seconds (at end game)
+- cvar `g_nightmare "0"` if nightmare mode is allowed
+- cvar `g_password ""` game password
+- cvar `g_version "game version"`
+- cvar `gamedate ""`
+- cvar `gamename ""` noset vars
+- cvar `mod_validSkins "skins/characters/player/marine_mp;skins/characters/player/marine_mp_green;skins/characters/player/marine_mp_blue;skins/characters/player/marine_mp_red;skins/characters/player/marine_mp_yellow"` valid skins for the game
+- cvar `net_serverDlBaseURL ""` base URL for the download redirection
+- cvar `net_serverDlTable ""` pak names for which download is provided, separated by ;
+- cvar `net_serverDownload "0"` enable server download redirects. 0: off 1: redirect to si_serverURL 2: use builtin download. see net_serverDl cvars for configuration
+- cvar `password ""` client password used when connecting
+- cvar `si_maxPlayers "4"` max number of players allowed on the server
+- cvar `si_name "dhewm server"` name of the server
+- cvar `si_pure "1"` server is pure and does not allow modified data
+- cvar `si_serverURL ""` where to reach the server admins and get information about the server
+- cvar `si_teamDamage "0"` enable team damage
+- cvar `si_usePass "0"` enable client password checking
+- cvar `si_warmup "0"` do pre-game warmup
+- cvar `ui_autoReload "1"` auto reload weapon
+- cvar `ui_autoSwitch "1"` auto switch weapon
+- cvar `ui_chat "0"` player is chatting
+- cvar `ui_name "Player"` player name
+- cvar `ui_ready "player is ready to start playing"`
+- cvar `ui_showGun "1"` show gun
+- cvar `ui_skin "player skin"`
+- cvar `ui_spectate "play or spectate"`
+- cvar `ui_team "player team"`
+- struct `struct gameVersion_s`
+- method `gameVersion_s::gameVersion_s( void )`
+- member `char[256] gameVersion_s::string`
+
+## neo/game/gamesys/SysCvar.h
+
+- variable `const char *[] si_gameTypeArgs` All game cvars should be defined here.
+- variable `const char *[] ui_skinArgs`
+- variable `idCVar aas_goalArea`
+- variable `idCVar aas_pullPlayer`
+- variable `idCVar aas_randomPullPlayer`
+- variable `idCVar aas_showAreas`
+- variable `idCVar aas_showFlyPath`
+- variable `idCVar aas_showHideArea`
+- variable `idCVar aas_showPath`
+- variable `idCVar aas_showPushIntoArea`
+- variable `idCVar aas_showWallEdges`
+- variable `idCVar aas_test`
+- variable `idCVar af_contactFrictionScale` scales the contact friction
+- variable `idCVar af_forceFriction` force the given friction value
+- variable `idCVar af_highlightBody` name of the body to highlight
+- variable `idCVar af_highlightConstraint` name of the constraint to highlight
+- variable `idCVar af_jointFrictionScale` scales the joint friction
+- variable `idCVar af_maxAngularVelocity` maximum angular velocity
+- variable `idCVar af_maxLinearVelocity` maximum linear velocity
+- variable `idCVar af_showActive` show tree-like structures of articulated figures not at rest
+- variable `idCVar af_showBodies` show bodies
+- variable `idCVar af_showBodyNames` show body names
+- variable `idCVar af_showConstrainedBodies` show the two bodies contrained by the highlighted constraint
+- variable `idCVar af_showConstraintNames` show constraint names
+- variable `idCVar af_showConstraints` show constraints
+- variable `idCVar af_showInertia` show the inertia tensor of each body
+- variable `idCVar af_showLimits` show joint limits
+- variable `idCVar af_showMass` show the mass of each body
+- variable `idCVar af_showPrimaryOnly` show primary constraints only
+- variable `idCVar af_showTimings` show articulated figure cpu usage
+- variable `idCVar af_showTotalMass` show the total mass of each articulated figure
+- variable `idCVar af_showTrees` show tree-like structures
+- variable `idCVar af_showVelocity` show the velocity of each body
+- variable `idCVar af_skipFriction` skip friction
+- variable `idCVar af_skipLimits` skip joint limits
+- variable `idCVar af_skipSelfCollision` skip self collision detection
+- variable `idCVar af_testSolid` test for bodies initially stuck in solid
+- variable `idCVar af_timeScale` scales the time
+- variable `idCVar af_useImpulseFriction` use impulse based contact friction
+- variable `idCVar af_useJointImpulseFriction` use impulse based joint friction
+- variable `idCVar af_useLinearTime` use linear time algorithm for tree-like structures
+- variable `idCVar af_useSymmetry` use constraint matrix symmetry
+- variable `idCVar ai_blockedFailSafe` enable blocked fail safe handling
+- variable `idCVar ai_debugMove` draws movement information for monsters
+- variable `idCVar ai_debugScript` displays script calls for the specified monster entity number
+- variable `idCVar ai_debugTrajectory` draws trajectory tests for monsters
+- variable `idCVar ai_showCombatNodes` draws attack cones for monsters
+- variable `idCVar ai_showObstacleAvoidance` draws obstacle avoidance information for monsters. if 2, draws obstacles for player, as well
+- variable `idCVar ai_showPaths` draws path_* entities
+- variable `idCVar ai_testPredictPath`
+- variable `idCVar developer` change anytime vars
+- variable `idCVar g_armorProtection` armor takes this percentage of damage
+- variable `idCVar g_armorProtectionMP` armor takes this percentage of damage in mp
+- variable `idCVar g_balanceTDM` maintain even teams
+- variable `idCVar g_blobSize`
+- variable `idCVar g_blobTime`
+- variable `idCVar g_bloodEffects` show blood splats, sprays and gibs
+- variable `idCVar g_cinematic` skips updating entities that aren't marked 'cinematic' '1' during cinematics
+- variable `idCVar g_cinematicMaxSkipTime` # of seconds to allow game to run when skipping cinematic. prevents lock-up when cinematic doesn't end.
+- variable `idCVar g_damageScale` scale final damage on player by this factor
+- variable `idCVar g_debugAnim` displays information on which animations are playing on the specified entity number. set to -1 to disable.
+- variable `idCVar g_debugBounds` checks for models with bounds > 2048
+- variable `idCVar g_debugCinematic`
+- variable `idCVar g_debugDamage`
+- variable `idCVar g_debugMove`
+- variable `idCVar g_debugMover`
+- variable `idCVar g_debugScript`
+- variable `idCVar g_debugTriggers`
+- variable `idCVar g_debugWeapon`
+- variable `idCVar g_decals` show decals such as bullet holes
+- variable `idCVar g_disasm` disassemble script into base/script/disasm.txt on the local drive when script is compiled
+- variable `idCVar g_doubleVision` show double vision when taking damage
+- variable `idCVar g_dragDamping`
+- variable `idCVar g_dragEntity` allows dragging physics objects around by placing the crosshair over them and holding the fire button
+- variable `idCVar g_dragShowSelection`
+- variable `idCVar g_dropItemRotation`
+- variable `idCVar g_dvAmplitude`
+- variable `idCVar g_dvFrequency`
+- variable `idCVar g_dvTime`
+- variable `idCVar g_editEntityMode` 0 = off\n1 = lights\n2 = sounds\n3 = articulated figures\n4 = particle systems\n5 = monsters\n6 = entity names\n7 = entity models
+- variable `idCVar g_exportMask`
+- variable `idCVar g_flushSave` 1 = don't buffer file writing for save games.
+- variable `idCVar g_fov`
+- variable `idCVar g_frametime` displays timing information for each game frame
+- variable `idCVar g_gravity`
+- variable `idCVar g_gun_x`
+- variable `idCVar g_gun_y`
+- variable `idCVar g_gun_z`
+- variable `idCVar g_healthTakeAmt` how much health to take in nightmare mode
+- variable `idCVar g_healthTakeLimit` how low can health get taken in nightmare mode
+- variable `idCVar g_healthTakeTime` how often to take health in nightmare mode
+- variable `idCVar g_hitEffect` mess up player camera when taking damage
+- variable `idCVar g_kickAmplitude`
+- variable `idCVar g_kickTime`
+- variable `idCVar g_knockback`
+- variable `idCVar g_mapCycle` map cycling script for multiplayer games - see mapcycle.scriptcfg
+- variable `idCVar g_maxShowDistance`
+- variable `idCVar g_monsters`
+- variable `idCVar g_mpWeaponAngleScale` Control the weapon sway in MP
+- variable `idCVar g_muzzleFlash` show muzzle flashes
+- variable `idCVar g_muzzleFlashBrightness` brightness of the light of a muzzle flash, 1 = the original game's
+- variable `idCVar g_muzzleFlashReach` how many times as far as in the original game the light of a muzzle flash reaches
+- variable `idCVar g_projectileLights` show dynamic lights on projectiles
+- variable `idCVar g_showActiveEntities` draws boxes around thinking entities. dormant entities (outside of pvs) are drawn yellow. non-dormant are green.
+- variable `idCVar g_showBrass` enables ejected shells from weapon
+- variable `idCVar g_showCollisionModels`
+- variable `idCVar g_showCollisionTraces`
+- variable `idCVar g_showCollisionWorld`
+- variable `idCVar g_showEnemies` draws boxes around monsters that have targeted the the player
+- variable `idCVar g_showEntityInfo`
+- variable `idCVar g_showHud`
+- variable `idCVar g_showPVS`
+- variable `idCVar g_showPlayerShadow` enables shadow of player model
+- variable `idCVar g_showProjectilePct` enables display of player hit percentage
+- variable `idCVar g_showTargets` draws entities and their targets. hidden entities are drawn grey.
+- variable `idCVar g_showTestModelFrame` displays the current animation and frame # for testmodels
+- variable `idCVar g_showTriggers` draws trigger entities (orange) and their targets (green). disabled triggers are drawn grey.
+- variable `idCVar g_showcamerainfo` displays the current frame # for the camera when playing cinematics
+- variable `idCVar g_showviewpos`
+- variable `idCVar g_skill`
+- variable `idCVar g_skipFX`
+- variable `idCVar g_skipParticles`
+- variable `idCVar g_skipViewEffects` skip damage and other view effects
+- variable `idCVar g_stopTime`
+- variable `idCVar g_tearMouse` test mode: hold the left mouse button and move it across a body to cut, hold the right one to grab and pull
+- variable `idCVar g_testDeath`
+- variable `idCVar g_testHealthVision`
+- variable `idCVar g_testModelAnimate` test model animation,\n0 = cycle anim with origin reset\n1 = cycle anim with fixed origin\n2 = cycle anim with continuous origin\n3 = frame by frame with continuous origin\n4 = play anim once
+- variable `idCVar g_testModelBlend` number of frames to blend
+- variable `idCVar g_testModelRotate` test model rotation speed
+- variable `idCVar g_testParticle` test particle visualation, set by the particle editor
+- variable `idCVar g_testParticleName` name of the particle being tested by the particle editor
+- variable `idCVar g_testPostProcess` name of material to draw over screen
+- variable `idCVar g_timeentities` when non-zero, shows entities whose think functions exceeded the # of milliseconds specified
+- variable `idCVar g_useDynamicProtection` scale damage and armor dynamically to keep the player alive more often
+- variable `idCVar g_vehicleForce`
+- variable `idCVar g_vehicleSuspensionDamping`
+- variable `idCVar g_vehicleSuspensionDown`
+- variable `idCVar g_vehicleSuspensionKCompress`
+- variable `idCVar g_vehicleSuspensionUp`
+- variable `idCVar g_vehicleTireFriction`
+- variable `idCVar g_vehicleVelocity`
+- variable `idCVar g_viewNodalX`
+- variable `idCVar g_viewNodalZ`
+- variable `idCVar g_voteFlags` vote flags. bit mask of votes not allowed on this server\nbit 0 (+1) restart now\nbit 1 (+2) time limit\nbit 2 (+4) frag limit\nbit 3 (+8) game type\nbit 4 (+16) kick player\nbit 5 (+32) change map\nbit 6 (+64) spectators\nbit 7 (+128) next map
+- variable `idCVar ik_debug` show IK debug lines
+- variable `idCVar ik_enable` enable IK
+- variable `idCVar net_clientLagOMeter` draw prediction graph
+- variable `idCVar net_clientPredictGUI` test guis in networking without prediction
+- variable `idCVar net_clientSelfSmoothing` smooth self position if network causes prediction error.
+- variable `idCVar pm_airTics` how long in milliseconds the player can go without air before he starts taking damage
+- variable `idCVar pm_bboxwidth` x/y size of player's bounding box
+- variable `idCVar pm_bobpitch`
+- variable `idCVar pm_bobroll`
+- variable `idCVar pm_bobup`
+- variable `idCVar pm_crouchbob` bob much faster when crouched
+- variable `idCVar pm_crouchheight` height of player's bounding box while crouched
+- variable `idCVar pm_crouchrate` time it takes for player's view to change from standing to crouching
+- variable `idCVar pm_crouchspeed` speed the player can move while crouched
+- variable `idCVar pm_crouchviewheight` height of player's view while crouched
+- variable `idCVar pm_deadheight` height of player's bounding box while dead
+- variable `idCVar pm_deadviewheight` height of player's view while dead
+- variable `idCVar pm_jumpheight` approximate height the player can jump
+- variable `idCVar pm_maxviewpitch` amount player's view can look down
+- variable `idCVar pm_minviewpitch` amount player's view can look up (negative values are up)
+- variable `idCVar pm_modelView` draws camera from POV of player model (1 = always, 2 = when dead)
+- variable `idCVar pm_noclipspeed` speed the player can move while in noclip
+- variable `idCVar pm_normalheight` height of player's bounding box while standing
+- variable `idCVar pm_normalviewheight` height of player's view while standing
+- variable `idCVar pm_runbob` bob faster when running
+- variable `idCVar pm_runpitch`
+- variable `idCVar pm_runroll`
+- variable `idCVar pm_runspeed` speed the player can move while running
+- variable `idCVar pm_spectatebbox` size of the spectator bounding box
+- variable `idCVar pm_spectatespeed` speed the player can move while spectating
+- variable `idCVar pm_stamina` length of time player can run
+- variable `idCVar pm_staminarate` rate that player regains stamina. divide pm_stamina by this value to determine how long it takes to fully recharge.
+- variable `idCVar pm_staminathreshold` when stamina drops below this value, player gradually slows to a walk
+- variable `idCVar pm_stepsize` maximum height the player can step up without jumping
+- variable `idCVar pm_thirdPerson` enables third person view
+- variable `idCVar pm_thirdPersonAngle` direction of camera from player in 3rd person in degrees (0 = behind player, 180 = in front)
+- variable `idCVar pm_thirdPersonClip` clip third person view into world space
+- variable `idCVar pm_thirdPersonDeath` enables third person view when player dies
+- variable `idCVar pm_thirdPersonHeight` height of camera from normal view height in 3rd person
+- variable `idCVar pm_thirdPersonRange` camera distance from player in 3rd person
+- variable `idCVar pm_usecylinder` use a cylinder approximation instead of a bounding box for player collision detection
+- variable `idCVar pm_walkbob` bob slowly when walking
+- variable `idCVar pm_walkspeed` speed the player can move while walking
+- variable `idCVar r_aspectRatio` aspect ratio of view:\n0 = 4:3\n1 = 16:9\n2 = 16:10\n-1 = auto (guess from resolution)
+- variable `idCVar rb_showActive` show rigid bodies that are not at rest
+- variable `idCVar rb_showBodies` show rigid bodies
+- variable `idCVar rb_showInertia` show the inertia tensor of each rigid body
+- variable `idCVar rb_showMass` show the mass of each rigid body
+- variable `idCVar rb_showTimings` show rigid body cpu usage
+- variable `idCVar rb_showVelocity` show the velocity of each rigid body
+- variable `idCVar si_fragLimit` frag limit
+- variable `idCVar si_gameType`
+- variable `idCVar si_map` map to be played next on server
+- variable `idCVar si_spectators` allow spectators or require all clients to play
+- variable `idCVar si_timeLimit` time limit in minutes
+
+## neo/game/gamesys/TypeInfo.cpp
+
+- typedef `typedef void (*)(const char *, const char *, const char *, const char *, const char *, const char *, const void *, int) WriteVariableType_t`
+- function `bool IsAllowedToChangedFromSaveGames( const char *varName, const char *varType, const char *scope, const char *prefix, const char *postfix, const char *value )`
+- function `bool IsRenderHandleVariable( const char *varName, const char *varType, const char *scope, const char *prefix, const char *postfix, const char *value )`
+- function `const char *GetTypeVariableName( const char *typeName, int offset )` Game Type Info
+- function `int SortTypeInfoByName( const int *a, const int *b )` ListTypeInfo_f
+- function `int SortTypeInfoBySize( const int *a, const int *b )`
+- function `void CompareGameState_f( const idCmdArgs &args )`
+- function `void InitTypeVariables( const void *typePtr, const char *typeName, int value )`
+- function `void ListTypeInfo_f( const idCmdArgs &args )`
+- function `void PrintType( const void *typePtr, const char *typeName )`
+- function `void TestSaveGame_f( const idCmdArgs &args )`
+- function `void WriteGameState_f( const idCmdArgs &args )`
+- function `void WriteTypeToFile( idFile *fp, const void *typePtr, const char *typeName )`
+- macro `#define private` This is real evil but allows the code to inspect arbitrary class variables.
+- macro `#define protected`
+- class `class idTypeInfoTools`
+- method `static bool idTypeInfoTools::IsSubclassOf( const char *typeName, const char *superType )`
+- method `static bool idTypeInfoTools::ParseTemplateArguments( idLexer &src, idStr &arguments )`
+- method `static const char *idTypeInfoTools::OutputString( const char *string )`
+- method `static const classTypeInfo_t *idTypeInfoTools::FindClassInfo( const char *typeName )`
+- method `static const enumTypeInfo_t *idTypeInfoTools::FindEnumInfo( const char *typeName )`
+- method `static int idTypeInfoTools::WriteVariable_r( const void *varPtr, const char *varName, const char *varType, const char *scope, const char *prefix, const int pointerDepth )`
+- method `static void idTypeInfoTools::CompareGameState( const char *fileName )`
+- method `static void idTypeInfoTools::InitTypeVariables( const void *typePtr, const char *typeName, int value )`
+- method `static void idTypeInfoTools::InitVariable( const char *varName, const char *varType, const char *scope, const char *prefix, const char *postfix, const char *value, const void *varPtr, int varSize )`
+- method `static void idTypeInfoTools::PrintType( const void *typePtr, const char *typeName )`
+- method `static void idTypeInfoTools::PrintVariable( const char *varName, const char *varType, const char *scope, const char *prefix, const char *postfix, const char *value, const void *varPtr, int varSize )`
+- method `static void idTypeInfoTools::VerifyVariable( const char *varName, const char *varType, const char *scope, const char *prefix, const char *postfix, const char *value, const void *varPtr, int varSize )`
+- method `static void idTypeInfoTools::WriteClass_r( const void *classPtr, const char *className, const char *classType, const char *scope, const char *prefix, const int pointerDepth )`
+- method `static void idTypeInfoTools::WriteGameState( const char *fileName )`
+- method `static void idTypeInfoTools::WriteGameStateVariable( const char *varName, const char *varType, const char *scope, const char *prefix, const char *postfix, const char *value, const void *varPtr, int varSize )`
+- method `static void idTypeInfoTools::WriteTypeToFile( idFile *fp, const void *typePtr, const char *typeName )`
+- method `static void idTypeInfoTools::WriteVariable( const char *varName, const char *varType, const char *scope, const char *prefix, const char *postfix, const char *value, const void *varPtr, int varSize )`
+- variable `static WriteVariableType_t idTypeInfoTools::Write`
+- variable `static bool idTypeInfoTools::typeError`
+- variable `static idFile *idTypeInfoTools::fp`
+- variable `static idLexer *idTypeInfoTools::src`
+- variable `static int idTypeInfoTools::initValue`

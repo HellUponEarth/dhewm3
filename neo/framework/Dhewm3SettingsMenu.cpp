@@ -1,3 +1,14 @@
+/*
+===============================================================================
+
+	The settings menu on F10, drawn with Dear ImGui.
+
+	New option on a page:	a CVarOption in that page's table: controlOptions, videoOptionsImmediately, gameOptions
+	New page:				a Draw...Menu function and its tab in Com_DrawDhewm3SettingsMenu
+
+===============================================================================
+*/
+
 #ifndef IMGUI_DISABLE
 
 #include <algorithm> // std::sort - TODO: replace with something custom..
@@ -2157,10 +2168,6 @@ static void DrawVideoOptionsMenu()
 		ImGui::Text( "OpenGL renderer: %s", glConfig.renderer_string );
 		ImGui::Text( "OpenGL version: %s", glConfig.version_string );
 
-		if ( glConfig.glDebugOutputAvailable && glConfig.haveDebugContext ) {
-			ImGui::Text( "    using an OpenGL debug context to show warnings from the OpenGL driver" );
-		}
-
 		ImGui::EndDisabled();
 		ImGui::TreePop();
 	} else {
@@ -2447,8 +2454,15 @@ static void DrawAudioOptionsMenu()
 	}
 }
 
-// Code Modification - Gameplay Options: always run and toggle run do nothing in single player without
-// in_allowAlwaysRunInSP, so one tick sets both and the box shows what really happens in the game.
+// Code Modification - Gameplay Options
+/*
+====================
+DrawRunOption
+
+	Always run and toggle run do nothing in single player without
+	in_allowAlwaysRunInSP, so one tick sets both and the box shows what really happens in the game.
+====================
+*/
 static void DrawRunOption( idCVar& cvar, const char* label, const char* otherCVar, const char* desc )
 {
 	const bool allowed = cvarSystem->GetCVarBool( "in_allowAlwaysRunInSP" );

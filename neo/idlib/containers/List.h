@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idList, the array that grows. Adding can move the elements: don't keep a pointer to one while you add.
+
+===============================================================================
+*/
+
 #ifndef __LIST_H__
 #define __LIST_H__
 

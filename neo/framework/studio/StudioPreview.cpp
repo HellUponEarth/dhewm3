@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Studio Editor (whole file)
 // Live previews of the material and FX editors: one model and one light in a private render world,
 // rendered into a corner of the frame and captured into an image that the ImGui panel shows. It uses
 // the engine's own renderer, so a preview looks exactly like the material or particle does in game.
@@ -31,7 +30,12 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 static const int STUDIO_PREVIEW_SIZE = 256;
 
-studioPreview::studioPreview( const char *name ) {
+/*
+====================
+idStudioPreview::idStudioPreview
+====================
+*/
+idStudioPreview::idStudioPreview( const char *name ) {
 	imageName = name;
 	world = NULL;
 	entity = light = -1;
@@ -47,7 +51,12 @@ studioPreview::studioPreview( const char *name ) {
 	startTime = 0;
 }
 
-void studioPreview::SetModel( idRenderModel *newModel, const idMaterial *shader, bool reframe ) {
+/*
+====================
+idStudioPreview::SetModel
+====================
+*/
+void idStudioPreview::SetModel( idRenderModel *newModel, const idMaterial *shader, bool reframe ) {
 	model = newModel;
 	customShader = shader;
 	modelDirty = true;
@@ -59,7 +68,12 @@ void studioPreview::SetModel( idRenderModel *newModel, const idMaterial *shader,
 	}
 }
 
-void studioPreview::DropModel( void ) {
+/*
+====================
+idStudioPreview::DropModel
+====================
+*/
+void idStudioPreview::DropModel( void ) {
 	if ( world && entity >= 0 ) {
 		world->FreeEntityDef( entity );
 	}
@@ -69,12 +83,22 @@ void studioPreview::DropModel( void ) {
 	modelDirty = false;
 }
 
-void studioPreview::Restart( void ) {
+/*
+====================
+idStudioPreview::Restart
+====================
+*/
+void idStudioPreview::Restart( void ) {
 	startTime = com_frameTime;
 	modelDirty = true;
 }
 
-void studioPreview::Free( void ) {
+/*
+====================
+idStudioPreview::Free
+====================
+*/
+void idStudioPreview::Free( void ) {
 	if ( world ) {
 		renderSystem->FreeRenderWorld( world );
 		world = NULL;
@@ -84,14 +108,25 @@ void studioPreview::Free( void ) {
 	ready = false;
 }
 
-// the capture target exists from the start, so looking it up never tries to load a file of that name
+/*
+====================
+StudioEditorPreviewImage
+
+	The capture target exists from the start, so looking it up never tries to load a file of that name
+====================
+*/
 static void StudioEditorPreviewImage( idImage *image ) {
 	byte data[8][8][4];
 	memset( data, 0, sizeof( data ) );
 	image->GenerateImage( (byte *)data, 8, 8, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
 }
 
-void studioPreview::Render( void ) {
+/*
+====================
+idStudioPreview::Render
+====================
+*/
+void idStudioPreview::Render( void ) {
 	if ( !wanted ) {
 		return;
 	}
@@ -168,7 +203,12 @@ void studioPreview::Render( void ) {
 	ready = true;
 }
 
-void studioPreview::DrawWidget( float size, const char *emptyText ) {
+/*
+====================
+idStudioPreview::DrawWidget
+====================
+*/
+void idStudioPreview::DrawWidget( float size, const char *emptyText ) {
 	const ImVec2 pos = ImGui::GetCursorScreenPos();
 	ImGui::InvisibleButton( "##preview", ImVec2( size, size ) );
 	ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -194,14 +234,19 @@ void studioPreview::DrawWidget( float size, const char *emptyText ) {
 }
 
 /*
-================
+====================
 Studio_InputString
 
-An ImGui text field (or text box) that edits an idStr of any length.
-================
+	An ImGui text field (or text box) that edits an idStr of any length.
+====================
 */
 static idList<char> inputBuffer;
 
+/*
+====================
+InputStringResize
+====================
+*/
 static int InputStringResize( ImGuiInputTextCallbackData *data ) {
 	if ( data->EventFlag == ImGuiInputTextFlags_CallbackResize ) {
 		inputBuffer.SetNum( data->BufSize + 256 );
@@ -210,6 +255,11 @@ static int InputStringResize( ImGuiInputTextCallbackData *data ) {
 	return 0;
 }
 
+/*
+====================
+Studio_InputString
+====================
+*/
 bool Studio_InputString( const char *label, idStr &value, bool multiline, float height, int flags ) {
 	inputBuffer.SetNum( value.Length() + 256 );
 	memcpy( inputBuffer.Ptr(), value.c_str(), value.Length() + 1 );

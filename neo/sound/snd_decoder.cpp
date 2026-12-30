@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Turns Ogg Vorbis and ADPCM samples into 16 bit PCM. The Ogg part is stb_vorbis. New format: another case here and in
+	idSoundSample::Load.
+
+===============================================================================
+*/
+
 #if D3_IS_BIG_ENDIAN
   #define STB_VORBIS_BIG_ENDIAN
 #endif
@@ -55,37 +64,6 @@ const int MIN_OGGVORBIS_MEMORY				= 768 * 1024;
 
 // DG: this was only used with original Doom3's patched libvorbis
 // TODO: could use it in stb_vorbis setup_malloc() etc
-#if 0
-extern "C" {
-	void *_decoder_malloc( size_t size );
-	void *_decoder_calloc( size_t num, size_t size );
-	void *_decoder_realloc( void *memblock, size_t size );
-	void _decoder_free( void *memblock );
-}
-
-void *_decoder_malloc( size_t size ) {
-	void *ptr = decoderMemoryAllocator.Alloc( size );
-	assert( size == 0 || ptr != NULL );
-	return ptr;
-}
-
-void *_decoder_calloc( size_t num, size_t size ) {
-	void *ptr = decoderMemoryAllocator.Alloc( num * size );
-	assert( ( num * size ) == 0 || ptr != NULL );
-	memset( ptr, 0, num * size );
-	return ptr;
-}
-
-void *_decoder_realloc( void *memblock, size_t size ) {
-	void *ptr = decoderMemoryAllocator.Resize( (byte *)memblock, size );
-	assert( size == 0 || ptr != NULL );
-	return ptr;
-}
-
-void _decoder_free( void *memblock ) {
-	decoderMemoryAllocator.Free( (byte *)memblock );
-}
-#endif
 
 static const char* my_stbv_strerror(int stbVorbisError)
 {
@@ -531,7 +509,6 @@ int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int sampleOffset44k,
 			return 0;
 		}
 		if ( sample->nonCacheData == NULL ) {
-			//assert( false );	// this should never happen
 			/* DG: turned this assertion into a warning, because this can happen, at least with
 			 * the Classic Doom3 mod (when starting a new game). There idSoundCache::EndLevelLoad()
 			 * purges (with idSoundSample::PurgeSoundSample()) sound/music/cdoomtheme.ogg

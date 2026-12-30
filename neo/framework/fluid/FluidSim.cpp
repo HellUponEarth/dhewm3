@@ -11,9 +11,21 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Blood Fluid: see FluidSim.h
+/*
+===============================================================================
+
+	The blood simulation, see FluidSim.h: particles that keep their distance, held at walls and bodies, and a mesh around them.
+
+	A step:					idFluidSim::SubStep: BuildGrid, BuildNeighbours, then Collide
+	On the graphics card:	the Gpu functions pack the same step for Vulkan/vk_fluid.cpp
+	The mesh:				BuildSurfaces, MeshBrick
+	Stains:					MakeStains
+
+===============================================================================
+*/
+
 #include "FluidSim.h"
-#include "FluidGpu.h"	// Code Modification - GPU Blood Fluid
+#include "FluidGpu.h"
 
 #include <math.h>
 #include <string.h>
@@ -68,57 +80,106 @@ static const float STAIN_FINE		= 6.0f;
 static const float STAIN_COARSE	= 14.0f;
 static const float STAIN_SECONDS	= 300.0f;	// then the same place may get a fresh stain
 
-static inline float Dot( const Vec3 &a, const Vec3 &b ) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-static inline Vec3 Cross( const Vec3 &a, const Vec3 &b ) {
-	return Vec3( a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x );
+static inline float Dot( const vec3_t &a, const vec3_t &b ) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+/*
+====================
+Cross
+====================
+*/
+static inline vec3_t Cross( const vec3_t &a, const vec3_t &b ) {
+	return vec3_t( a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x );
 }
-static inline float Length( const Vec3 &a ) { return sqrtf( Dot( a, a ) ); }
-static inline Vec3 Normal( const Vec3 &a ) {
-	float l = Length( a );
-	return l > 1e-12f ? a * ( 1.0f / l ) : Vec3( 0.0f, 0.0f, 1.0f );
+static inline float Length( const vec3_t &a ) { return sqrtf( Dot( a, a ) ); }
+
+/*
+====================
+Normal
+====================
+*/
+static inline vec3_t Normal( const vec3_t &a ) {
+	const float l = Length( a );
+	return l > 1e-12f ? a * ( 1.0f / l ) : vec3_t( 0.0f, 0.0f, 1.0f );
 }
 static inline float ClampF( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }
-static inline Vec3 MinV( const Vec3 &a, const Vec3 &b ) { return Vec3( std::min( a.x, b.x ), std::min( a.y, b.y ), std::min( a.z, b.z ) ); }
-static inline Vec3 MaxV( const Vec3 &a, const Vec3 &b ) { return Vec3( std::max( a.x, b.x ), std::max( a.y, b.y ), std::max( a.z, b.z ) ); }
+static inline vec3_t MinV( const vec3_t &a, const vec3_t &b ) { return vec3_t( std::min( a.x, b.x ), std::min( a.y, b.y ), std::min( a.z, b.z ) ); }
+static inline vec3_t MaxV( const vec3_t &a, const vec3_t &b ) { return vec3_t( std::max( a.x, b.x ), std::max( a.y, b.y ), std::max( a.z, b.z ) ); }
 static inline int FloorI( float v ) { return (int)floorf( v ); }
 
-// 21 bits per axis: exact for every cell a Doom 3 map (+-65536 units) can have
+/*
+====================
+PackCell
+
+	21 bits per axis: exact for every cell a Doom 3 map (+-65536 units) can have
+====================
+*/
 static inline uint64_t PackCell( int x, int y, int z ) {
 	return ( (uint64_t)( (uint32_t)( x + ( 1 << 20 ) ) & 0x1fffff ) << 42 ) |
 		( (uint64_t)( (uint32_t)( y + ( 1 << 20 ) ) & 0x1fffff ) << 21 ) |
 		(uint64_t)( (uint32_t)( z + ( 1 << 20 ) ) & 0x1fffff );
 }
+
+/*
+====================
+UnpackCell
+====================
+*/
 static inline void UnpackCell( uint64_t k, int &x, int &y, int &z ) {
 	x = (int)( ( k >> 42 ) & 0x1fffff ) - ( 1 << 20 );
 	y = (int)( ( k >> 21 ) & 0x1fffff ) - ( 1 << 20 );
 	z = (int)( k & 0x1fffff ) - ( 1 << 20 );
 }
+
+/*
+====================
+Mix
+====================
+*/
 static inline uint64_t Mix( uint64_t k ) {
 	k ^= k >> 33; k *= 0xff51afd7ed558ccdULL;
 	k ^= k >> 33; k *= 0xc4ceb9fe1a85ec53ULL;
 	k ^= k >> 33;
 	return k;
 }
+
+/*
+====================
+Pressure
+====================
+*/
 static inline float Pressure( float density, bool contact ) {
 	return STIFFNESS * std::max( density - REST_DENSITY, ( contact ? LYING_TENSION : MAX_TENSION ) * REST_DENSITY );
 }
 
+/*
+====================
+HashFloat
+====================
+*/
 static inline float HashFloat( uint32_t &s ) {
 	s = s * 1664525u + 1013904223u;
 	return (float)( s >> 8 ) * ( 1.0f / 16777216.0f );
 }
 
-// ---- worker threads ----
-// Its own small pool because the engine's job system runs jobs inline on the main thread by default (com_jobs 0),
-// and the fluid must never cost the main thread time.
-class Pool {
+/*
+===============================================================================
+
+	idThreadPool
+
+	Its own small pool because the engine's job system runs jobs inline on the main thread by default (com_jobs 0),
+	and the fluid must never cost the main thread time.
+
+===============================================================================
+*/
+
+class idThreadPool {
 public:
-	explicit Pool( int threads ) : generation( 0 ), quit( false ), busy( 0 ), total( 0 ), grain( 1 ), next( 0 ), func( NULL ) {
+	explicit					idThreadPool( int threads ) : generation( 0 ), quit( false ), busy( 0 ), total( 0 ), grain( 1 ), next( 0 ), func( NULL ) {
 		for ( int i = 1; i < threads; i++ ) {
-			workers.push_back( std::thread( &Pool::Run, this, i ) );
+			workers.push_back( std::thread( &idThreadPool::Run, this, i ) );
 		}
 	}
-	~Pool() {
+								~idThreadPool() {
 		{
 			std::lock_guard<std::mutex> l( lock );
 			quit = true;
@@ -128,10 +189,10 @@ public:
 			workers[i].join();
 		}
 	}
-	int NumThreads() const { return (int)workers.size() + 1; }
+	int							NumThreads() const { return (int)workers.size() + 1; }
 
 	// f( first, end, thread ) for pieces of [0, count); returns when all are done
-	void For( int count, int piece, const std::function<void( int, int, int )> &f ) {
+	void						For( int count, int piece, const std::function<void( int, int, int )> &f ) {
 		if ( count <= 0 ) {
 			return;
 		}
@@ -156,17 +217,27 @@ public:
 		}
 		func = NULL;
 	}
+
 private:
-	void Work( int thread ) {
+	std::vector<std::thread>	workers;
+	std::mutex					lock;
+	std::condition_variable		wake, done;
+	unsigned					generation;
+	bool						quit;
+	int							busy, total, grain;
+	std::atomic<int>			next;
+	const std::function<void( int, int, int )> *	func;
+
+	void						Work( int thread ) {
 		for ( ;; ) {
-			int first = next.fetch_add( grain );
+			const int first = next.fetch_add( grain );
 			if ( first >= total ) {
 				return;
 			}
 			( *func )( first, std::min( first + grain, total ), thread );
 		}
 	}
-	void Run( int thread ) {
+	void						Run( int thread ) {
 		unsigned seen = 0;
 		for ( ;; ) {
 			{
@@ -187,57 +258,78 @@ private:
 			done.notify_one();
 		}
 	}
-	std::vector<std::thread> workers;
-	std::mutex lock;
-	std::condition_variable wake, done;
-	unsigned generation;
-	bool quit;
-	int busy, total, grain;
-	std::atomic<int> next;
-	const std::function<void( int, int, int )> *func;
 };
 
 // ---- triangles ----
-// "from Real-Time Collision Detection by Christer Ericson, published by Morgan Kaufmann Publishers, (c) 2005 Elsevier Inc", section 5.1.5
-static Vec3 ClosestOnTri( const Vec3 &p, const Vec3 &a, const Vec3 &b, const Vec3 &c ) {
-	Vec3 ab = b - a, ac = c - a, ap = p - a;
-	float d1 = Dot( ab, ap ), d2 = Dot( ac, ap );
-	if ( d1 <= 0.0f && d2 <= 0.0f ) return a;
-	Vec3 bp = p - b;
-	float d3 = Dot( ab, bp ), d4 = Dot( ac, bp );
-	if ( d3 >= 0.0f && d4 <= d3 ) return b;
-	float vc = d1 * d4 - d3 * d2;
-	if ( vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f ) return a + ab * ( d1 / ( d1 - d3 ) );
-	Vec3 cp = p - c;
-	float d5 = Dot( ab, cp ), d6 = Dot( ac, cp );
-	if ( d6 >= 0.0f && d5 <= d6 ) return c;
-	float vb = d5 * d2 - d1 * d6;
-	if ( vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f ) return a + ac * ( d2 / ( d2 - d6 ) );
-	float va = d3 * d6 - d5 * d4;
+
+/*
+====================
+ClosestOnTri
+
+	"from Real-Time Collision Detection by Christer Ericson, published by Morgan Kaufmann Publishers, (c) 2005 Elsevier Inc", section 5.1.5
+====================
+*/
+static vec3_t ClosestOnTri( const vec3_t &p, const vec3_t &a, const vec3_t &b, const vec3_t &c ) {
+	const vec3_t ab = b - a, ac = c - a, ap = p - a;
+	const float d1 = Dot( ab, ap ), d2 = Dot( ac, ap );
+	if ( d1 <= 0.0f && d2 <= 0.0f ) {
+		return a;
+	}
+	const vec3_t bp = p - b;
+	const float d3 = Dot( ab, bp ), d4 = Dot( ac, bp );
+	if ( d3 >= 0.0f && d4 <= d3 ) {
+		return b;
+	}
+	const float vc = d1 * d4 - d3 * d2;
+	if ( vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f ) {
+		return a + ab * ( d1 / ( d1 - d3 ) );
+	}
+	const vec3_t cp = p - c;
+	const float d5 = Dot( ab, cp ), d6 = Dot( ac, cp );
+	if ( d6 >= 0.0f && d5 <= d6 ) {
+		return c;
+	}
+	const float vb = d5 * d2 - d1 * d6;
+	if ( vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f ) {
+		return a + ac * ( d2 / ( d2 - d6 ) );
+	}
+	const float va = d3 * d6 - d5 * d4;
 	if ( va <= 0.0f && ( d4 - d3 ) >= 0.0f && ( d5 - d6 ) >= 0.0f ) {
 		return b + ( c - b ) * ( ( d4 - d3 ) / ( ( d4 - d3 ) + ( d5 - d6 ) ) );
 	}
-	float s = 1.0f / ( va + vb + vc );
+	const float s = 1.0f / ( va + vb + vc );
 	return a + ab * ( vb * s ) + ac * ( vc * s );
 }
 
-// does the triangle's plane pass through the cell? Together with the triangle's bounds this keeps big sloped
-// triangles out of most of the cells their bounding box covers.
-static bool PlaneTouchesCell( const TriMesh::Tri &t, const Vec3 &mid, float half ) {
-	float r = half * ( fabsf( t.n.x ) + fabsf( t.n.y ) + fabsf( t.n.z ) );
+/*
+====================
+PlaneTouchesCell
+
+	Does the triangle's plane pass through the cell? Together with the triangle's bounds this keeps big sloped
+	triangles out of most of the cells their bounding box covers.
+====================
+*/
+static bool PlaneTouchesCell( const idTriMesh::meshTri_t &t, const vec3_t &mid, float half ) {
+	const float r = half * ( fabsf( t.n.x ) + fabsf( t.n.y ) + fabsf( t.n.z ) );
 	return fabsf( Dot( t.n, mid ) - t.d ) <= r;
 }
 
-// separating axes of the triangle's edges with the box axes (Akenine-Moller): without them a long thin
-// diagonal floor triangle would fill every cell of its rectangle
-static bool EdgesTouchCell( const TriMesh::Tri &t, const Vec3 &mid, float half ) {
-	Vec3 v[3] = { t.a - mid, t.b - mid, t.c - mid };
+/*
+====================
+EdgesTouchCell
+
+	Separating axes of the triangle's edges with the box axes (Akenine-Moller): without them a long thin
+	diagonal floor triangle would fill every cell of its rectangle
+====================
+*/
+static bool EdgesTouchCell( const idTriMesh::meshTri_t &t, const vec3_t &mid, float half ) {
+	const vec3_t v[3] = { t.a - mid, t.b - mid, t.c - mid };
 	for ( int i = 0; i < 3; i++ ) {
-		Vec3 e = v[( i + 1 ) % 3] - v[i];
-		Vec3 axes[3] = { Vec3( 0.0f, -e.z, e.y ), Vec3( e.z, 0.0f, -e.x ), Vec3( -e.y, e.x, 0.0f ) };
+		const vec3_t e = v[( i + 1 ) % 3] - v[i];
+		const vec3_t axes[3] = { vec3_t( 0.0f, -e.z, e.y ), vec3_t( e.z, 0.0f, -e.x ), vec3_t( -e.y, e.x, 0.0f ) };
 		for ( int k = 0; k < 3; k++ ) {
-			float a = Dot( axes[k], v[0] ), b = Dot( axes[k], v[1] ), c = Dot( axes[k], v[2] );
-			float r = half * ( fabsf( axes[k].x ) + fabsf( axes[k].y ) + fabsf( axes[k].z ) );
+			const float a = Dot( axes[k], v[0] ), b = Dot( axes[k], v[1] ), c = Dot( axes[k], v[2] );
+			const float r = half * ( fabsf( axes[k].x ) + fabsf( axes[k].y ) + fabsf( axes[k].z ) );
 			if ( std::min( a, std::min( b, c ) ) > r || std::max( a, std::max( b, c ) ) < -r ) {
 				return false;
 			}
@@ -246,22 +338,27 @@ static bool EdgesTouchCell( const TriMesh::Tri &t, const Vec3 &mid, float half )
 	return true;
 }
 
-void TriMesh::Build( const std::vector<Vec3> &points, const std::vector<int> &indexes, const std::vector<uint8_t> &flags, float cell ) {
+/*
+====================
+idTriMesh::Build
+====================
+*/
+void idTriMesh::Build( const std::vector<vec3_t> &points, const std::vector<int> &indexes, const std::vector<uint8_t> &flags, float cell ) {
 	tris.clear();
 	refs.clear();
 	table.clear();
 	mask = 0;
 	invCell = 1.0f / cell;
-	mins = Vec3( 1e30f, 1e30f, 1e30f );
-	maxs = Vec3( -1e30f, -1e30f, -1e30f );
+	mins = vec3_t( 1e30f, 1e30f, 1e30f );
+	maxs = vec3_t( -1e30f, -1e30f, -1e30f );
 	std::vector<std::pair<uint64_t, int> > pairs;
 	for ( size_t i = 0; i + 2 < indexes.size(); i += 3 ) {
-		Tri t;
+		meshTri_t t;
 		t.a = points[indexes[i]];
 		t.b = points[indexes[i + 1]];
 		t.c = points[indexes[i + 2]];
-		Vec3 n = Cross( t.c - t.a, t.b - t.a );		// clockwise is the front
-		float l = Length( n );
+		const vec3_t n = Cross( t.c - t.a, t.b - t.a );		// clockwise is the front
+		const float l = Length( n );
 		if ( !( l > 1e-4f ) ) {
 			continue;		// degenerate
 		}
@@ -270,14 +367,14 @@ void TriMesh::Build( const std::vector<Vec3> &points, const std::vector<int> &in
 		t.flags = i / 3 < flags.size() ? flags[i / 3] : 0;
 		const int index = (int)tris.size();
 		tris.push_back( t );
-		Vec3 lo = MinV( t.a, MinV( t.b, t.c ) ), hi = MaxV( t.a, MaxV( t.b, t.c ) );
+		const vec3_t lo = MinV( t.a, MinV( t.b, t.c ) ), hi = MaxV( t.a, MaxV( t.b, t.c ) );
 		mins = MinV( mins, lo );
 		maxs = MaxV( maxs, hi );
 		const float half = 0.5f * cell + 0.05f;
 		for ( int x = FloorI( lo.x * invCell ); x <= FloorI( hi.x * invCell ); x++ ) {
 			for ( int y = FloorI( lo.y * invCell ); y <= FloorI( hi.y * invCell ); y++ ) {
 				for ( int z = FloorI( lo.z * invCell ); z <= FloorI( hi.z * invCell ); z++ ) {
-					Vec3 mid( ( x + 0.5f ) * cell, ( y + 0.5f ) * cell, ( z + 0.5f ) * cell );
+					const vec3_t mid( ( x + 0.5f ) * cell, ( y + 0.5f ) * cell, ( z + 0.5f ) * cell );
 					if ( PlaneTouchesCell( t, mid, half ) && EdgesTouchCell( t, mid, half ) ) {
 						pairs.push_back( std::make_pair( PackCell( x, y, z ), index ) );
 					}
@@ -297,7 +394,7 @@ void TriMesh::Build( const std::vector<Vec3> &points, const std::vector<int> &in
 	while ( size < (uint32_t)cells * 2 ) {
 		size *= 2;
 	}
-	Cell none = { 0, 0, 0 };
+	const meshCell_t none = { 0, 0, 0 };
 	table.assign( size, none );
 	mask = size - 1;
 	refs.resize( pairs.size() );
@@ -318,7 +415,12 @@ void TriMesh::Build( const std::vector<Vec3> &points, const std::vector<int> &in
 	}
 }
 
-const TriMesh::Cell *TriMesh::Find( uint64_t key ) const {
+/*
+====================
+idTriMesh::Find
+====================
+*/
+const idTriMesh::meshCell_t *idTriMesh::Find( uint64_t key ) const {
 	uint32_t h = (uint32_t)Mix( key ) & mask;
 	while ( table[h].count ) {
 		if ( table[h].key == key ) {
@@ -329,28 +431,34 @@ const TriMesh::Cell *TriMesh::Find( uint64_t key ) const {
 	return NULL;
 }
 
-// triangles a particle moving from p0 to p1 could touch from their front
-int TriMesh::Gather( const Vec3 &p0, const Vec3 &p1, float radius, int *list, int maxList ) const {
+/*
+====================
+idTriMesh::Gather
+
+	Triangles a particle moving from p0 to p1 could touch from their front
+====================
+*/
+int idTriMesh::Gather( const vec3_t &p0, const vec3_t &p1, float radius, int *list, int maxList ) const {
 	if ( table.empty() ) {
 		return 0;
 	}
-	Vec3 r( radius, radius, radius );
-	Vec3 lo = MinV( p0, p1 ) - r, hi = MaxV( p0, p1 ) + r;
+	const vec3_t r( radius, radius, radius );
+	const vec3_t lo = MinV( p0, p1 ) - r, hi = MaxV( p0, p1 ) + r;
 	int num = 0;
-	int x1 = FloorI( hi.x * invCell ), y1 = FloorI( hi.y * invCell ), z1 = FloorI( hi.z * invCell );
-	int x0 = FloorI( lo.x * invCell ), y0 = FloorI( lo.y * invCell ), z0 = FloorI( lo.z * invCell );
+	const int x1 = FloorI( hi.x * invCell ), y1 = FloorI( hi.y * invCell ), z1 = FloorI( hi.z * invCell );
+	const int x0 = FloorI( lo.x * invCell ), y0 = FloorI( lo.y * invCell ), z0 = FloorI( lo.z * invCell );
 	const bool several = x0 != x1 || y0 != y1 || z0 != z1;
 	for ( int x = x0; x <= x1; x++ ) {
 		for ( int y = y0; y <= y1; y++ ) {
 			for ( int z = z0; z <= z1; z++ ) {
-				const Cell *c = Find( PackCell( x, y, z ) );
+				const meshCell_t *c = Find( PackCell( x, y, z ) );
 				if ( !c ) {
 					continue;
 				}
 				for ( int i = 0; i < c->count; i++ ) {
 					const int index = refs[c->first + i];
-					const Tri &t = tris[index];
-					float d0 = Dot( t.n, p0 ) - t.d, d1 = Dot( t.n, p1 ) - t.d;
+					const meshTri_t &t = tris[index];
+					const float d0 = Dot( t.n, p0 ) - t.d, d1 = Dot( t.n, p1 ) - t.d;
 					if ( std::min( d0, d1 ) > radius || std::max( d0, d1 ) < -radius ) {
 						continue;
 					}
@@ -372,19 +480,40 @@ int TriMesh::Gather( const Vec3 &p0, const Vec3 &p1, float radius, int *list, in
 }
 
 // ---- simulation ----
-Sim::Sim( int threads ) : pool( new Pool( std::max( 1, threads ) ) ), cols( NULL ), limitScale( 1.0f ), incomingRate( 0.0f ), freshVerts( 0.0f ), cellSizeUsed( 0.0f ), elsewhere( 0 ), rng( 12345 ), clock( 0.0f ), numBricks( 0 ), numSlots( 0 ), meshCell( 0.0f ) {
+
+/*
+====================
+idFluidSim::idFluidSim
+====================
+*/
+idFluidSim::idFluidSim( int threads ) : pool( new idThreadPool( std::max( 1, threads ) ) ), cols( NULL ), limitScale( 1.0f ), incomingRate( 0.0f ), freshVerts( 0.0f ), cellSizeUsed( 0.0f ), elsewhere( 0 ), rng( 12345 ), clock( 0.0f ), numBricks( 0 ), numSlots( 0 ), meshCell( 0.0f ) {
 	memset( &stats, 0, sizeof( stats ) );
 	threadTouches.resize( pool->NumThreads() );
 }
 
-Sim::~Sim() {
+/*
+====================
+idFluidSim::~idFluidSim
+====================
+*/
+idFluidSim::~idFluidSim() {
 }
 
-float Sim::Random() {
+/*
+====================
+idFluidSim::Random
+====================
+*/
+float idFluidSim::Random() {
 	return HashFloat( rng );
 }
 
-void Sim::Reset() {
+/*
+====================
+idFluidSim::Reset
+====================
+*/
+void idFluidSim::Reset() {
 	parts.clear();
 	stainFine.clear();
 	stainCoarse.clear();
@@ -402,32 +531,42 @@ void Sim::Reset() {
 	memset( &stats, 0, sizeof( stats ) );
 }
 
-void Sim::SetWorld( std::shared_ptr<const TriMesh> w ) {
+/*
+====================
+idFluidSim::SetWorld
+====================
+*/
+void idFluidSim::SetWorld( std::shared_ptr<const idTriMesh> w ) {
 	world = w;
 }
 
-void Sim::Spawn( const std::vector<Emit> &emits, float dt ) {
+/*
+====================
+idFluidSim::Spawn
+====================
+*/
+void idFluidSim::Spawn( const std::vector<emit_t> &emits, float dt ) {
 	const int limit = std::max( 64, (int)( settings.maxParticles * limitScale ) );
 	stats.limit = limit;
 	for ( size_t e = 0; e < emits.size(); e++ ) {
-		const Emit &em = emits[e];
+		const emit_t &em = emits[e];
 		// Resting blood makes room in time (Recycle), so this only matters while nearly all blood is in motion.
 		// Then thin out instead of cutting off: every wound still bleeds a little.
-		float room = ( limit - (float)( elsewhere + parts.size() ) ) / ( 0.12f * limit );
-		float want = em.count * ClampF( room, 0.0f, 1.0f );
+		const float room = ( limit - (float)( elsewhere + parts.size() ) ) / ( 0.12f * limit );
+		const float want = em.count * ClampF( room, 0.0f, 1.0f );
 		int count = (int)want + ( Random() < want - (int)want ? 1 : 0 );
 		count = std::min( count, limit - elsewhere - (int)parts.size() );
-		Vec3 dir = Normal( em.dir );
-		Vec3 side = Normal( fabsf( dir.z ) < 0.9f ? Cross( dir, Vec3( 0.0f, 0.0f, 1.0f ) ) : Cross( dir, Vec3( 1.0f, 0.0f, 0.0f ) ) );
-		Vec3 up = Cross( side, dir );
+		const vec3_t dir = Normal( em.dir );
+		const vec3_t side = Normal( fabsf( dir.z ) < 0.9f ? Cross( dir, vec3_t( 0.0f, 0.0f, 1.0f ) ) : Cross( dir, vec3_t( 1.0f, 0.0f, 0.0f ) ) );
+		const vec3_t up = Cross( side, dir );
 		for ( int i = 0; i < count; i++ ) {
-			Particle p;
-			float a = Random() * 6.2831853f;
-			float r = sqrtf( Random() ) * em.radius;
+			particle_t p;
+			const float a = Random() * 6.2831853f;
+			const float r = sqrtf( Random() ) * em.radius;
 			// spread: angle to dir up to 90 degrees, denser in the middle
-			float angle = em.spread * 1.5708f * sqrtf( Random() );
-			float b = Random() * 6.2831853f;
-			Vec3 d = dir * cosf( angle ) + ( side * cosf( b ) + up * sinf( b ) ) * sinf( angle );
+			const float angle = em.spread * 1.5708f * sqrtf( Random() );
+			const float b = Random() * 6.2831853f;
+			const vec3_t d = dir * cosf( angle ) + ( side * cosf( b ) + up * sinf( b ) ) * sinf( angle );
 			// a jet keeps together because all of it is equally fast; sprays are uneven
 			const float vary = 0.45f * ClampF( em.spread * 4.0f, 0.0f, 1.0f );
 			p.v = em.baseVelocity + d * ( em.speed * ( 1.0f - vary * 0.9f + vary * 1.1f * Random() ) );
@@ -435,7 +574,7 @@ void Sim::Spawn( const std::vector<Emit> &emits, float dt ) {
 			// The opening may be wider than the room it is in, and the head start may cross a wall: begin where
 			// a straight line from the wound still is in front of everything.
 			p.old = em.origin;
-			p.n = Vec3( 0.0f, 0.0f, 1.0f );
+			p.n = vec3_t( 0.0f, 0.0f, 1.0f );
 			p.age = p.rest = 0.0f;
 			p.dry = 1.0f;
 			p.density = REST_DENSITY;
@@ -447,7 +586,7 @@ void Sim::Spawn( const std::vector<Emit> &emits, float dt ) {
 			p.contact = p.asleep = p.dead = p.lone = p.recycled = false;
 			p.active = true;
 			if ( world ) {
-				Vec3 n;
+				vec3_t n;
 				bool kill = false;
 				CollideMesh( *world, em.origin, p.p, n, kill );
 			}
@@ -459,7 +598,12 @@ void Sim::Spawn( const std::vector<Emit> &emits, float dt ) {
 	}
 }
 
-void Sim::BuildGrid() {
+/*
+====================
+idFluidSim::BuildGrid
+====================
+*/
+void idFluidSim::BuildGrid() {
 	const int n = (int)parts.size();
 	uint32_t size = 1024;
 	while ( size < (uint32_t)n * 2 ) {
@@ -472,7 +616,7 @@ void Sim::BuildGrid() {
 	bucketStart.assign( size + 1, 0 );
 	const float inv = 1.0f / H;
 	for ( int i = 0; i < n; i++ ) {
-		const Vec3 &p = parts[i].p;
+		const vec3_t &p = parts[i].p;
 		cellKey[i] = PackCell( FloorI( p.x * inv ), FloorI( p.y * inv ), FloorI( p.z * inv ) );
 		bucket[i] = (uint32_t)Mix( cellKey[i] ) & bmask;
 		bucketStart[bucket[i] + 1]++;
@@ -488,7 +632,12 @@ void Sim::BuildGrid() {
 	bucketStart.push_back( n );
 }
 
-void Sim::BuildNeighbours() {
+/*
+====================
+idFluidSim::BuildNeighbours
+====================
+*/
+void idFluidSim::BuildNeighbours() {
 	const int n = (int)parts.size();
 	const uint32_t bmask = (uint32_t)bucketStart.size() - 3;		// size - 1, see BuildGrid
 	neighbours.resize( (size_t)n * MAX_NEIGHBOURS );
@@ -515,7 +664,7 @@ void Sim::BuildNeighbours() {
 	gridY.resize( n + 4 );
 	gridZ.resize( n + 4 );
 	for ( int o = 0; o < n; o++ ) {
-		const Vec3 &p = parts[order[o]].p;
+		const vec3_t &p = parts[order[o]].p;
 		gridX[o] = p.x;
 		gridY[o] = p.y;
 		gridZ[o] = p.z;
@@ -525,7 +674,7 @@ void Sim::BuildNeighbours() {
 		int ranges[27][2], numRanges = 0;
 		for ( int at = first; at < end; at++ ) {
 			const int i = order[at];
-			Particle &p = parts[i];
+			particle_t &p = parts[i];
 			p.active = !p.asleep || marks[bucket[i]] != 0;
 			if ( !p.active ) {
 				continue;
@@ -581,10 +730,10 @@ void Sim::BuildNeighbours() {
 				}
 #endif
 				for ( ; o < stop && num < MAX_NEIGHBOURS; o++ ) {
-					Vec3 d = Vec3( gridX[o], gridY[o], gridZ[o] ) - p.p;
-					float r2 = Dot( d, d );
+					const vec3_t d = vec3_t( gridX[o], gridY[o], gridZ[o] ) - p.p;
+					const float r2 = Dot( d, d );
 					if ( r2 < H * H && o != at ) {
-						float q = 1.0f - sqrtf( r2 ) * ( 1.0f / H );
+						const float q = 1.0f - sqrtf( r2 ) * ( 1.0f / H );
 						density += q * q;
 						list[num++] = order[o];
 					}
@@ -597,7 +746,12 @@ void Sim::BuildNeighbours() {
 	} );
 }
 
-void Sim::SubStep( float dt ) {
+/*
+====================
+idFluidSim::SubStep
+====================
+*/
+void idFluidSim::SubStep( float dt ) {
 	const int n = (int)parts.size();
 	if ( n == 0 ) {
 		return;
@@ -606,11 +760,11 @@ void Sim::SubStep( float dt ) {
 	const float invDt = 1.0f / dt;
 
 	for ( int i = 0; i < n; i++ ) {
-		Particle &p = parts[i];
+		particle_t &p = parts[i];
 		p.old = p.p;
 		if ( !p.asleep ) {
 			p.v += settings.gravity * dt;
-			float s2 = Dot( p.v, p.v );
+			const float s2 = Dot( p.v, p.v );
 			if ( s2 > MAX_SPEED * MAX_SPEED ) {
 				p.v *= MAX_SPEED / sqrtf( s2 );
 			}
@@ -623,29 +777,29 @@ void Sim::SubStep( float dt ) {
 	shift.resize( n );
 	pool->For( n, 256, [&]( int first, int end, int ) {
 		for ( int i = first; i < end; i++ ) {
-			const Particle &p = parts[i];
-			shift[i] = Vec3();
+			const particle_t &p = parts[i];
+			shift[i] = vec3_t();
 			if ( !p.active ) {
 				continue;
 			}
 			const int *list = &neighbours[(size_t)i * MAX_NEIGHBOURS];
 			const float pi = Pressure( p.density, p.contact );
-			Vec3 push, visc;
+			vec3_t push, visc;
 			float weight = 0.0f;
 			for ( int k = 0; k < numNeighbours[i]; k++ ) {
-				const Particle &o = parts[list[k]];
-				Vec3 d = o.p - p.p;
+				const particle_t &o = parts[list[k]];
+				vec3_t d = o.p - p.p;
 				float r = Length( d );
-				float q = 1.0f - r * ( 1.0f / H );
+				const float q = 1.0f - r * ( 1.0f / H );
 				if ( r < 1e-4f ) {
 					// exactly on top of each other: part them along a direction both agree on
-					d = i < list[k] ? Vec3( 0.0f, 0.0f, 1.0f ) : Vec3( 0.0f, 0.0f, -1.0f );
+					d = i < list[k] ? vec3_t( 0.0f, 0.0f, 1.0f ) : vec3_t( 0.0f, 0.0f, -1.0f );
 					r = 1.0f;
 				}
 				const float pj = Pressure( o.density, o.contact );
 				// Force of a pair is the same for both, so momentum is kept although all particles are
 				// moved at once (which is what allows threads).
-				float f = ( 0.5f * ( pi + pj ) * q + STIFFNESS_NEAR * q * q * q ) * dtScale;
+				const float f = ( 0.5f * ( pi + pj ) * q + STIFFNESS_NEAR * q * q * q ) * dtScale;
 				push -= d * ( f / r );
 				visc += ( o.v - p.v ) * q;
 				weight += q;
@@ -653,7 +807,7 @@ void Sim::SubStep( float dt ) {
 			if ( weight > 0.0f ) {
 				push += visc * ( VISCOSITY * dt / std::max( weight, 1.0f ) );
 			}
-			float l2 = Dot( push, push );
+			const float l2 = Dot( push, push );
 			if ( l2 > MAX_SHIFT * MAX_SHIFT ) {
 				push *= MAX_SHIFT / sqrtf( l2 );
 			}
@@ -666,7 +820,7 @@ void Sim::SubStep( float dt ) {
 	}
 	pool->For( n, 128, [&]( int first, int end, int thread ) {
 		for ( int i = first; i < end; i++ ) {
-			Particle &p = parts[i];
+			particle_t &p = parts[i];
 			if ( !p.active && p.asleep && colMask.empty() ) {
 				continue;
 			}
@@ -676,7 +830,7 @@ void Sim::SubStep( float dt ) {
 				uint64_t m = wake ? 0 : ColliderMask( p.p );
 				for ( int c = 0; m && !wake; c++, m >>= 1 ) {
 					if ( m & 1 ) {
-						const Collider &k = ( *cols )[c];
+						const collider_t &k = ( *cols )[c];
 						wake = k.moved && p.p.x > k.mins.x && p.p.y > k.mins.y && p.p.z > k.mins.z &&
 							p.p.x < k.maxs.x && p.p.y < k.maxs.y && p.p.z < k.maxs.z;
 					}
@@ -689,16 +843,22 @@ void Sim::SubStep( float dt ) {
 				continue;		// moves from the next sub step on
 			}
 			p.p += shift[i];
-			Contact c;
-			bool hit = Collide( p, c );
+			contact_t c;
+			const bool hit = Collide( p, c );
 			p.v = ( p.p - p.old ) * invDt;
 			Finish( p, c, hit, dt, threadTouches[thread] );
 		}
 	} );
 }
 
-// moves to so that the way from -> to stays in front of the mesh, at least RADIUS away from it
-bool Sim::CollideMesh( const TriMesh &mesh, const Vec3 &from, Vec3 &to, Vec3 &n, bool &kill ) const {
+/*
+====================
+idFluidSim::CollideMesh
+
+	Moves to so that the way from -> to stays in front of the mesh, at least RADIUS away from it
+====================
+*/
+bool idFluidSim::CollideMesh( const idTriMesh &mesh, const vec3_t &from, vec3_t &to, vec3_t &n, bool &kill ) const {
 	enum { MAX_LIST = 96 };
 	int list[MAX_LIST];
 	const int num = mesh.Gather( from, to, CONTACT_RANGE, list, MAX_LIST );
@@ -706,24 +866,24 @@ bool Sim::CollideMesh( const TriMesh &mesh, const Vec3 &from, Vec3 &to, Vec3 &n,
 		return false;
 	}
 	bool hit = false;
-	Vec3 sum;
-	Vec3 start = from, target = to;
+	vec3_t sum;
+	vec3_t start = from, target = to;
 	// 1. sweep the middle of the particle, sliding along what it hits, so nothing fast passes through a wall
 	for ( int pass = 0; pass < 3; pass++ ) {
 		float best = 1.0f;
 		int bestTri = -1;
 		for ( int i = 0; i < num; i++ ) {
-			const TriMesh::Tri &t = mesh.tris[list[i]];
-			float d0 = Dot( t.n, start ) - t.d, d1 = Dot( t.n, target ) - t.d;
+			const idTriMesh::meshTri_t &t = mesh.tris[list[i]];
+			const float d0 = Dot( t.n, start ) - t.d, d1 = Dot( t.n, target ) - t.d;
 			if ( d0 < -0.02f || d1 >= 0.0f || d1 >= d0 ) {
 				continue;
 			}
-			float f = ClampF( d0 / ( d0 - d1 ), 0.0f, 1.0f );
+			const float f = ClampF( d0 / ( d0 - d1 ), 0.0f, 1.0f );
 			if ( f >= best ) {
 				continue;
 			}
-			Vec3 x = start + ( target - start ) * f;
-			Vec3 q = ClosestOnTri( x, t.a, t.b, t.c ) - x;
+			const vec3_t x = start + ( target - start ) * f;
+			const vec3_t q = ClosestOnTri( x, t.a, t.b, t.c ) - x;
 			if ( Dot( q, q ) > 0.05f * 0.05f ) {
 				continue;		// passes the plane beside the triangle; a little overlap closes the seams
 			}
@@ -733,15 +893,15 @@ bool Sim::CollideMesh( const TriMesh &mesh, const Vec3 &from, Vec3 &to, Vec3 &n,
 		if ( bestTri < 0 ) {
 			break;
 		}
-		const TriMesh::Tri &t = mesh.tris[bestTri];
+		const idTriMesh::meshTri_t &t = mesh.tris[bestTri];
 		if ( t.flags & TRI_KILLS ) {
 			kill = true;
 			return true;
 		}
 		hit = true;
 		sum += t.n;
-		Vec3 x = start + ( target - start ) * best;
-		Vec3 rest = target - x;
+		const vec3_t x = start + ( target - start ) * best;
+		vec3_t rest = target - x;
 		rest -= t.n * Dot( rest, t.n );
 		start = x + t.n * ( 0.03f - ( Dot( t.n, x ) - t.d ) );
 		target = pass < 2 ? start + rest : start;
@@ -750,18 +910,18 @@ bool Sim::CollideMesh( const TriMesh &mesh, const Vec3 &from, Vec3 &to, Vec3 &n,
 	for ( int pass = 0; pass < 3; pass++ ) {
 		bool moved = false;
 		for ( int i = 0; i < num; i++ ) {
-			const TriMesh::Tri &t = mesh.tris[list[i]];
-			float d = Dot( t.n, target ) - t.d;
+			const idTriMesh::meshTri_t &t = mesh.tris[list[i]];
+			const float d = Dot( t.n, target ) - t.d;
 			if ( d < -0.05f || d > CONTACT_RANGE ) {
 				continue;
 			}
-			Vec3 away = target - ClosestOnTri( target, t.a, t.b, t.c );
-			float l2 = Dot( away, away );
+			const vec3_t away = target - ClosestOnTri( target, t.a, t.b, t.c );
+			const float l2 = Dot( away, away );
 			if ( l2 > CONTACT_RANGE * CONTACT_RANGE ) {
 				continue;
 			}
-			float l = sqrtf( l2 );
-			Vec3 dir = l > 0.02f && d > 0.0f ? away * ( 1.0f / l ) : t.n;
+			const float l = sqrtf( l2 );
+			const vec3_t dir = l > 0.02f && d > 0.0f ? away * ( 1.0f / l ) : t.n;
 			if ( t.flags & TRI_KILLS ) {
 				kill = true;
 				return true;
@@ -781,11 +941,11 @@ bool Sim::CollideMesh( const TriMesh &mesh, const Vec3 &from, Vec3 &to, Vec3 &n,
 	}
 	// 3. in tight corners the pushes can fight each other: never end up behind a surface
 	for ( int i = 0; hit && i < num; i++ ) {
-		const TriMesh::Tri &t = mesh.tris[list[i]];
-		float d0 = Dot( t.n, from ) - t.d, d1 = Dot( t.n, target ) - t.d;
+		const idTriMesh::meshTri_t &t = mesh.tris[list[i]];
+		const float d0 = Dot( t.n, from ) - t.d, d1 = Dot( t.n, target ) - t.d;
 		if ( d0 >= 0.0f && d1 < 0.0f ) {
-			Vec3 x = from + ( target - from ) * ( d0 / ( d0 - d1 ) );
-			Vec3 q = ClosestOnTri( x, t.a, t.b, t.c ) - x;
+			const vec3_t x = from + ( target - from ) * ( d0 / ( d0 - d1 ) );
+			const vec3_t q = ClosestOnTri( x, t.a, t.b, t.c ) - x;
 			if ( Dot( q, q ) < 0.05f * 0.05f ) {
 				target = from;
 				break;
@@ -799,15 +959,31 @@ bool Sim::CollideMesh( const TriMesh &mesh, const Vec3 &from, Vec3 &to, Vec3 &n,
 	return hit;
 }
 
-static Vec3 ToLocal( const Vec3 &p, const Vec3 &origin, const Vec3 axis[3] ) {
-	Vec3 d = p - origin;
-	return Vec3( Dot( d, axis[0] ), Dot( d, axis[1] ), Dot( d, axis[2] ) );
+/*
+====================
+ToLocal
+====================
+*/
+static vec3_t ToLocal( const vec3_t &p, const vec3_t &origin, const vec3_t axis[3] ) {
+	const vec3_t d = p - origin;
+	return vec3_t( Dot( d, axis[0] ), Dot( d, axis[1] ), Dot( d, axis[2] ) );
 }
-static Vec3 RotateOut( const Vec3 &p, const Vec3 axis[3] ) {
+
+/*
+====================
+RotateOut
+====================
+*/
+static vec3_t RotateOut( const vec3_t &p, const vec3_t axis[3] ) {
 	return axis[0] * p.x + axis[1] * p.y + axis[2] * p.z;
 }
 
-bool Sim::Collide( Particle &p, Contact &c ) const {
+/*
+====================
+idFluidSim::Collide
+====================
+*/
+bool idFluidSim::Collide( particle_t &p, contact_t &c ) const {
 	bool hit = false;
 	c.collider = -1;
 	c.kill = false;
@@ -822,14 +998,14 @@ bool Sim::Collide( Particle &p, Contact &c ) const {
 		if ( !( m & 1 ) ) {
 			continue;
 		}
-		const Collider &k = ( *cols )[i];
+		const collider_t &k = ( *cols )[i];
 		if ( p.p.x < k.mins.x || p.p.y < k.mins.y || p.p.z < k.mins.z || p.p.x > k.maxs.x || p.p.y > k.maxs.y || p.p.z > k.maxs.z ) {
 			continue;
 		}
 		// in the collider's own space it stands still: a door that closes pushes, a lift carries
-		Vec3 from = ToLocal( p.old, k.prevOrigin, k.prevAxis );
-		Vec3 to = ToLocal( p.p, k.origin, k.axis );
-		Vec3 n;
+		vec3_t from = ToLocal( p.old, k.prevOrigin, k.prevAxis );
+		vec3_t to = ToLocal( p.p, k.origin, k.axis );
+		vec3_t n;
 		bool h = false;
 		if ( k.mesh ) {
 			bool kill = false;
@@ -843,17 +1019,17 @@ bool Sim::Collide( Particle &p, Contact &c ) const {
 			float best = 1e30f;
 			for ( int a = 0; a < 3; a++ ) {
 				inside = inside && fabsf( f[a] ) < e[a] - 0.05f;
-				float depth = e[a] + CONTACT_RANGE - fabsf( t[a] );
+				const float depth = e[a] + CONTACT_RANGE - fabsf( t[a] );
 				near0 = near0 && depth > 0.0f;
 				// Leave through the side it came from; without one, through the nearest.
-				float cost = depth + ( fabsf( f[a] ) >= e[a] - 0.05f ? -1000.0f : 0.0f );
+				const float cost = depth + ( fabsf( f[a] ) >= e[a] - 0.05f ? -1000.0f : 0.0f );
 				if ( cost < best ) {
 					best = cost;
 					face = a;
 				}
 			}
 			if ( near0 && !inside ) {
-				float s = ( fabsf( f[face] ) >= e[face] - 0.05f ? f[face] : t[face] ) < 0.0f ? -1.0f : 1.0f;
+				const float s = ( fabsf( f[face] ) >= e[face] - 0.05f ? f[face] : t[face] ) < 0.0f ? -1.0f : 1.0f;
 				if ( t[face] * s < e[face] + RADIUS ) {
 					t[face] = s * ( e[face] + RADIUS );
 				}
@@ -862,14 +1038,14 @@ bool Sim::Collide( Particle &p, Contact &c ) const {
 			}
 		}
 		if ( h ) {
-			Vec3 before = p.p;
+			const vec3_t before = p.p;
 			p.p = k.origin + RotateOut( to, k.axis );
 			c.n = RotateOut( n, k.axis );
 			c.collider = i;
 			hit = true;
 			if ( world ) {
 				// pushed by a door or body: still not through the wall behind it
-				Vec3 wn;
+				vec3_t wn;
 				bool kill = false;
 				if ( CollideMesh( *world, p.old, p.p, wn, kill ) && Dot( before - p.p, before - p.p ) > 0.0f ) {
 					c.kill = kill;
@@ -880,8 +1056,14 @@ bool Sim::Collide( Particle &p, Contact &c ) const {
 	return hit;
 }
 
-// velocity after the move: what the surface does to the blood
-void Sim::Finish( Particle &p, const Contact &c, bool hit, float dt, std::vector<TouchEvent> &touches ) {
+/*
+====================
+idFluidSim::Finish
+
+	Velocity after the move: what the surface does to the blood
+====================
+*/
+void idFluidSim::Finish( particle_t &p, const contact_t &c, bool hit, float dt, std::vector<touchEvent_t> &touches ) {
 	p.age += dt;
 	if ( c.kill || p.age > 60.0f || ( !p.contact && !hit && p.age > MAX_AGE_AIR ) ) {
 		p.dead = true;
@@ -899,19 +1081,19 @@ void Sim::Finish( Particle &p, const Contact &c, bool hit, float dt, std::vector
 		}
 		return;
 	}
-	const Collider *k = c.collider >= 0 ? &( *cols )[c.collider] : NULL;
-	Vec3 g = Normal( settings.gravity );
-	Vec3 surface;		// velocity of what it touches
+	const collider_t *k = c.collider >= 0 ? &( *cols )[c.collider] : NULL;
+	const vec3_t g = Normal( settings.gravity );
+	vec3_t surface;		// velocity of what it touches
 	if ( k && k->moved ) {
-		Vec3 local = ToLocal( p.p, k->origin, k->axis );
+		const vec3_t local = ToLocal( p.p, k->origin, k->axis );
 		surface = ( p.p - ( k->prevOrigin + RotateOut( local, k->prevAxis ) ) ) * ( 1.0f / dt );
 	}
-	Vec3 before = p.v;
-	Vec3 v = p.v - surface;
+	const vec3_t before = p.v;
+	vec3_t v = p.v - surface;
 	const float up = -Dot( c.n, g );		// 1 = floor, 0 = wall, -1 = ceiling
 
 	// The push out of the surface is not a bounce, and blood clings: only a real pull lifts it off.
-	float vn = Dot( v, c.n );
+	const float vn = Dot( v, c.n );
 	bool letGo = false;
 	if ( up < -0.3f ) {
 		p.hang -= dt;
@@ -933,7 +1115,7 @@ void Sim::Finish( Particle &p, const Contact &c, bool hit, float dt, std::vector
 		// A run gets thinner on its way because it leaves blood on the wall, until what is left sticks.
 		p.run -= speed * dt;
 		if ( p.run <= 0.0f ) {
-			v = Vec3();
+			v = vec3_t();
 			speed = 0.0f;
 			p.p = p.old + surface * dt;
 		}
@@ -956,11 +1138,11 @@ void Sim::Finish( Particle &p, const Contact &c, bool hit, float dt, std::vector
 	// blood on whatever it touches, once per place
 	// (in the space of a door or lift, else its motion would make every place new again and again)
 	const float inv = 1.0f / STAIN_FINE;
-	const Vec3 place = k ? ToLocal( p.p, k->origin, k->axis ) : p.p;
+	const vec3_t place = k ? ToLocal( p.p, k->origin, k->axis ) : p.p;
 	uint64_t key = Mix( PackCell( FloorI( place.x * inv ), FloorI( place.y * inv ), FloorI( place.z * inv ) ) ) ^ ( (uint64_t)( k ? k->id + 2 : 1 ) << 1 );
 	if ( key != p.stainKey ) {
 		p.stainKey = key;
-		TouchEvent t = { p.p - c.n * RADIUS, place, c.n, before - surface, k ? k->id : -1, k && !k->mesh, 1.0f };
+		const touchEvent_t t = { p.p - c.n * RADIUS, place, c.n, before - surface, k ? k->id : -1, k && !k->mesh, 1.0f };
 		touches.push_back( t );
 	}
 
@@ -969,7 +1151,12 @@ void Sim::Finish( Particle &p, const Contact &c, bool hit, float dt, std::vector
 	p.asleep = p.rest > SLEEP_TIME;
 }
 
-void Sim::PrepareColliders( const std::vector<Collider> &colliders ) {
+/*
+====================
+idFluidSim::PrepareColliders
+====================
+*/
+void idFluidSim::PrepareColliders( const std::vector<collider_t> &colliders ) {
 	cols = &colliders;
 	colMask.clear();
 	if ( colliders.empty() ) {
@@ -979,10 +1166,10 @@ void Sim::PrepareColliders( const std::vector<Collider> &colliders ) {
 	colMask.assign( 1024, 0 );
 	const float inv = 1.0f / 64.0f;
 	for ( size_t i = 0; i < colliders.size() && i < 64; i++ ) {
-		const Collider &c = colliders[i];
-		int x0 = FloorI( c.mins.x * inv ), x1 = FloorI( c.maxs.x * inv );
-		int y0 = FloorI( c.mins.y * inv ), y1 = FloorI( c.maxs.y * inv );
-		int z0 = FloorI( c.mins.z * inv ), z1 = FloorI( c.maxs.z * inv );
+		const collider_t &c = colliders[i];
+		const int x0 = FloorI( c.mins.x * inv ), x1 = FloorI( c.maxs.x * inv );
+		const int y0 = FloorI( c.mins.y * inv ), y1 = FloorI( c.maxs.y * inv );
+		const int z0 = FloorI( c.mins.z * inv ), z1 = FloorI( c.maxs.z * inv );
 		if ( (double)( x1 - x0 + 1 ) * ( y1 - y0 + 1 ) * ( z1 - z0 + 1 ) > 4096.0 ) {
 			for ( size_t b = 0; b < colMask.size(); b++ ) {
 				colMask[b] |= (uint64_t)1 << i;
@@ -999,7 +1186,12 @@ void Sim::PrepareColliders( const std::vector<Collider> &colliders ) {
 	}
 }
 
-uint64_t Sim::ColliderMask( const Vec3 &p ) const {
+/*
+====================
+idFluidSim::ColliderMask
+====================
+*/
+uint64_t idFluidSim::ColliderMask( const vec3_t &p ) const {
 	if ( colMask.empty() ) {
 		return 0;
 	}
@@ -1007,23 +1199,29 @@ uint64_t Sim::ColliderMask( const Vec3 &p ) const {
 	return colMask[Mix( PackCell( FloorI( p.x * inv ), FloorI( p.y * inv ), FloorI( p.z * inv ) ) ) & 1023];
 }
 
-// Stains are smaller than the liquid that makes them: they are what is left of it, not a halo around it.
-// Many particles touch the same spot. Small stains are made on first touch; where a lot of blood arrives they
-// give way to few big ones, so a pool costs a handful of decals and not hundreds.
-void Sim::MakeStains( const std::vector<TouchEvent> &touches, std::vector<Stain> &stains ) {
+/*
+====================
+idFluidSim::MakeStains
+
+	Stains are smaller than the liquid that makes them: they are what is left of it, not a halo around it.
+	Many particles touch the same spot. Small stains are made on first touch; where a lot of blood arrives they
+	give way to few big ones, so a pool costs a handful of decals and not hundreds.
+====================
+*/
+void idFluidSim::MakeStains( const std::vector<touchEvent_t> &touches, std::vector<stain_t> &stains ) {
 	// Finer blood leaves finer stains, but not in proportion: a floor would need several times as many.
 	const float stainScale = powf( settings.fineness, 0.7f );
 	for ( size_t i = 0; i < touches.size(); i++ ) {
-		const TouchEvent &t = touches[i];
-		Vec3 a( fabsf( t.normal.x ), fabsf( t.normal.y ), fabsf( t.normal.z ) );
+		const touchEvent_t &t = touches[i];
+		const vec3_t a( fabsf( t.normal.x ), fabsf( t.normal.y ), fabsf( t.normal.z ) );
 		uint64_t side = a.x > a.y && a.x > a.z ? ( t.normal.x > 0.0f ? 1 : 2 ) : ( a.y > a.z ? ( t.normal.y > 0.0f ? 3 : 4 ) : ( t.normal.z > 0.0f ? 5 : 6 ) );
 		// by the game's id: the index of a collider changes whenever another one comes into range
 		side |= (uint64_t)( t.collider + 1 ) << 4;
-		StainCell *cell[2];
+		stainCell_t *cell[2];
 		for ( int l = 0; l < 2; l++ ) {
 			const float inv = 1.0f / ( ( l ? STAIN_COARSE : STAIN_FINE ) * stainScale );
 			uint64_t key = Mix( PackCell( FloorI( t.place.x * inv ), FloorI( t.place.y * inv ), FloorI( t.place.z * inv ) ) ) ^ Mix( side );
-			StainCell &c = ( l ? stainCoarse : stainFine )[key];
+			stainCell_t &c = ( l ? stainCoarse : stainFine )[key];
 			if ( c.amount == 0.0f || clock - c.time > STAIN_SECONDS ) {
 				c.amount = 0.0f;
 				c.level = 0;
@@ -1046,7 +1244,7 @@ void Sim::MakeStains( const std::vector<TouchEvent> &touches, std::vector<Stain>
 			size = 2.5f + 2.5f * Random();
 		}
 		if ( size > 0.0f ) {
-			Stain s;
+			stain_t s;
 			s.pos = t.pos;
 			s.normal = t.normal;
 			s.velocity = t.velocity;
@@ -1063,9 +1261,15 @@ void Sim::MakeStains( const std::vector<TouchEvent> &touches, std::vector<Stain>
 	}
 }
 
-// Fresh blood never waits for old blood: when the pool gets full, the blood that has been lying around longest
-// dries up at once, what is far from the player first. Its decals stay, so a floor doesn't get clean.
-void Sim::Recycle( int incoming, const Vec3 &viewOrigin ) {
+/*
+====================
+idFluidSim::Recycle
+
+	Fresh blood never waits for old blood: when the pool gets full, the blood that has been lying around longest
+	dries up at once, what is far from the player first. Its decals stay, so a floor doesn't get clean.
+====================
+*/
+void idFluidSim::Recycle( int incoming, const vec3_t &viewOrigin ) {
 	const int limit = std::max( 1, stats.limit );
 	// Blood goes on coming for the time the old takes to go, so look ahead that long.
 	incomingRate += ( incoming - incomingRate ) * 0.2f;
@@ -1076,7 +1280,7 @@ void Sim::Recycle( int incoming, const Vec3 &viewOrigin ) {
 	}
 	oldest.clear();
 	for ( size_t i = 0; i < parts.size(); i++ ) {
-		const Particle &p = parts[i];
+		const particle_t &p = parts[i];
 		if ( p.recycled ) {
 			excess--;			// already on its way
 		} else if ( p.asleep ) {
@@ -1095,29 +1299,40 @@ void Sim::Recycle( int incoming, const Vec3 &viewOrigin ) {
 	}
 }
 
-// a collider in sub step s
-Collider Sim::ColliderAt( const Collider &full, int s, int steps ) {
-	Collider c = full;
+/*
+====================
+idFluidSim::ColliderAt
+
+	A collider in sub step s
+====================
+*/
+collider_t idFluidSim::ColliderAt( const collider_t &full, int s, int steps ) {
+	collider_t c = full;
 	if ( !full.moved ) {
 		return c;
 	}
-	float f0 = (float)s / steps, f1 = (float)( s + 1 ) / steps;
+	const float f0 = (float)s / steps, f1 = (float)( s + 1 ) / steps;
 	c.prevOrigin = full.prevOrigin + ( full.origin - full.prevOrigin ) * f0;
 	c.origin = full.prevOrigin + ( full.origin - full.prevOrigin ) * f1;
 	for ( int side = 0; side < 2; side++ ) {
-		Vec3 *out = side ? c.axis : c.prevAxis;
-		float f = side ? f1 : f0;
+		vec3_t *out = side ? c.axis : c.prevAxis;
+		const float f = side ? f1 : f0;
 		// blended and made square again: good enough for the few degrees of one frame
 		out[0] = Normal( full.prevAxis[0] + ( full.axis[0] - full.prevAxis[0] ) * f );
-		Vec3 y = full.prevAxis[1] + ( full.axis[1] - full.prevAxis[1] ) * f;
+		const vec3_t y = full.prevAxis[1] + ( full.axis[1] - full.prevAxis[1] ) * f;
 		out[1] = Normal( y - out[0] * Dot( y, out[0] ) );
 		out[2] = Cross( out[0], out[1] );
 	}
 	return c;
 }
 
-void Sim::Step( float seconds, const std::vector<Emit> &emits, const std::vector<Collider> &colliders,
-				const Vec3 &viewOrigin, std::vector<Stain> &stains, std::vector<Mesh> &meshes ) {
+/*
+====================
+idFluidSim::Step
+====================
+*/
+void idFluidSim::Step( float seconds, const std::vector<emit_t> &emits, const std::vector<collider_t> &colliders,
+				const vec3_t &viewOrigin, std::vector<stain_t> &stains, std::vector<mesh_t> &meshes ) {
 	std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
 	clock += seconds;
 	const bool tick = FloorI( clock / DRY_TICK ) != FloorI( ( clock - seconds ) / DRY_TICK );
@@ -1141,7 +1356,7 @@ void Sim::Step( float seconds, const std::vector<Emit> &emits, const std::vector
 		const float inv = 1.0f / ( H * 2.0f );
 		sortKeys.clear();
 		for ( size_t i = 0; i < parts.size(); i++ ) {
-			const Vec3 &p = parts[i].p;
+			const vec3_t &p = parts[i].p;
 			if ( !parts[i].dead ) {
 				sortKeys.push_back( std::make_pair( PackCell( FloorI( p.x * inv ), FloorI( p.y * inv ), FloorI( p.z * inv ) ), (int)i ) );
 			}
@@ -1160,7 +1375,7 @@ void Sim::Step( float seconds, const std::vector<Emit> &emits, const std::vector
 	const int steps = (int)ClampF( ceilf( seconds / SUB_STEP - 0.01f ), 1.0f, (float)MAX_SUB_STEPS );
 	const float dt = std::min( seconds / steps, SUB_STEP * 1.25f );
 	// Colliders give their motion for the whole step; hand each sub step its share.
-	std::vector<Collider> sub = colliders;
+	std::vector<collider_t> sub = colliders;
 	for ( int s = 0; s < steps; s++ ) {
 		for ( size_t i = 0; i < sub.size(); i++ ) {
 			sub[i] = ColliderAt( colliders[i], s, steps );
@@ -1184,7 +1399,7 @@ void Sim::Step( float seconds, const std::vector<Emit> &emits, const std::vector
 	// All blood shrinks on the same tick: a pool whose particles changed one by one would need a new mesh in
 	// every frame for seconds.
 	for ( size_t i = 0; i < parts.size(); i++ ) {
-		Particle &p = parts[i];
+		particle_t &p = parts[i];
 		if ( p.asleep ) {
 			p.rest += seconds;
 			uint32_t seed = p.seed;
@@ -1217,11 +1432,17 @@ void Sim::Step( float seconds, const std::vector<Emit> &emits, const std::vector
 	cols = NULL;
 }
 
-// The machine decides how much blood it can afford. New vertices count too: the main thread copies them and
-// the graphics card gets them, and neither shows up in the time measured here.
-// While there is still more blood than the last limit allows, that limit has not shown yet what it saves:
-// lowering it further would end with next to no blood.
-void Sim::AdjustLimit( int particles ) {
+/*
+====================
+idFluidSim::AdjustLimit
+
+	The machine decides how much blood it can afford. New vertices count too: the main thread copies them and
+	the graphics card gets them, and neither shows up in the time measured here.
+	While there is still more blood than the last limit allows, that limit has not shown yet what it saves:
+	lowering it further would end with next to no blood.
+====================
+*/
+void idFluidSim::AdjustLimit( int particles ) {
 	if ( stats.msec > settings.maxMsec || freshVerts > MAX_FRESH_VERTS ) {
 		if ( (float)particles < 1.02f * settings.maxParticles * limitScale ) {
 			limitScale = std::max( MIN_LIMIT_SCALE, limitScale * 0.99f );
@@ -1231,25 +1452,40 @@ void Sim::AdjustLimit( int particles ) {
 	}
 }
 
-// Code Modification - GPU Blood Fluid ////////////////////////////////////////////////////////////////////
 // Step() in two halves around the graphics card, which does what lies between them. The random numbers, limits and stains are
 // made by the code above, so both ways bleed the same.
 
-static inline void Put( float out[4], const Vec3 &v, float w ) {
+/*
+====================
+Put
+====================
+*/
+static inline void Put( float out[4], const vec3_t &v, float w ) {
 	out[0] = v.x;
 	out[1] = v.y;
 	out[2] = v.z;
 	out[3] = w;
 }
 
-bool Sim::GpuTick( float seconds ) {
+/*
+====================
+idFluidSim::GpuTick
+====================
+*/
+bool idFluidSim::GpuTick( float seconds ) {
 	clock += seconds;
 	return FloorI( clock / DRY_TICK ) != FloorI( ( clock - seconds ) / DRY_TICK );
 }
 
-// present: drops that may be on the graphics card when the packet gets there
-void Sim::GpuPacketBegin( GpuPacket &out, float seconds, const std::vector<Emit> &emits, const std::vector<Collider> &colliders,
-		const std::vector<uint32_t> &colliderMeshes, int present, const GpuResult &last ) {
+/*
+====================
+idFluidSim::GpuPacketBegin
+
+	present: drops that may be on the graphics card when the packet gets there
+====================
+*/
+void idFluidSim::GpuPacketBegin( gpuPacket_t &out, float seconds, const std::vector<emit_t> &emits, const std::vector<collider_t> &colliders,
+		const std::vector<uint32_t> &colliderMeshes, int present, const gpuResult_t &last ) {
 	out.steps = (int)ClampF( ceilf( seconds / SUB_STEP - 0.01f ), 1.0f, (float)MAX_SUB_STEPS );
 	out.dt = std::min( seconds / out.steps, SUB_STEP * 1.25f );
 
@@ -1258,8 +1494,8 @@ void Sim::GpuPacketBegin( GpuPacket &out, float seconds, const std::vector<Emit>
 	Spawn( emits, seconds );	// also sets the limit
 	out.drops.resize( parts.size() );
 	for ( size_t i = 0; i < parts.size(); i++ ) {
-		const Particle &p = parts[i];
-		GpuDrop &d = out.drops[i];
+		const particle_t &p = parts[i];
+		gpuDrop_t &d = out.drops[i];
 		Put( d.pos, p.p, 0.0f );
 		Put( d.vel, p.v, 0.0f );
 		Put( d.normal, p.n, p.hang );
@@ -1297,8 +1533,8 @@ void Sim::GpuPacketBegin( GpuPacket &out, float seconds, const std::vector<Emit>
 	out.colliders.resize( colliders.size() * out.steps );
 	for ( int s = 0; s < out.steps; s++ ) {
 		for ( size_t i = 0; i < colliders.size(); i++ ) {
-			const Collider c = ColliderAt( colliders[i], s, out.steps );
-			GpuCollider &g = out.colliders[s * colliders.size() + i];
+			const collider_t c = ColliderAt( colliders[i], s, out.steps );
+			gpuCollider_t &g = out.colliders[s * colliders.size() + i];
 			Put( g.halfExtents, c.halfExtents, c.moved ? 1.0f : 0.0f );
 			Put( g.origin, c.origin, 0.0f );
 			Put( g.prevOrigin, c.prevOrigin, 0.0f );
@@ -1316,17 +1552,22 @@ void Sim::GpuPacketBegin( GpuPacket &out, float seconds, const std::vector<Emit>
 	}
 }
 
-void Sim::GpuResultEnd( const GpuResult &r, std::vector<Stain> &stains ) {
-	std::vector<TouchEvent> touches( r.touches.size() );
+/*
+====================
+idFluidSim::GpuResultEnd
+====================
+*/
+void idFluidSim::GpuResultEnd( const gpuResult_t &r, std::vector<stain_t> &stains ) {
+	std::vector<touchEvent_t> touches( r.touches.size() );
 	for ( size_t i = 0; i < r.touches.size(); i++ ) {
-		const GpuTouch &g = r.touches[i];
-		TouchEvent &t = touches[i];
+		const gpuTouch_t &g = r.touches[i];
+		touchEvent_t &t = touches[i];
 		uint32_t id;
 		memcpy( &id, &g.pos[3], 4 );
-		t.pos = Vec3( g.pos );
-		t.place = Vec3( g.place );
-		t.normal = Vec3( g.normal );
-		t.velocity = Vec3( g.velocity );
+		t.pos = vec3_t( g.pos );
+		t.place = vec3_t( g.place );
+		t.normal = vec3_t( g.normal );
+		t.velocity = vec3_t( g.velocity );
 		t.collider = (int)id - 2;
 		t.body = g.place[3] != 0.0f;
 		t.amount = 1.0f;
@@ -1341,16 +1582,22 @@ void Sim::GpuResultEnd( const GpuResult &r, std::vector<Stain> &stains ) {
 	AdjustLimit( r.drops );
 }
 
-// triangles, the hash of their cells and the lists of the cells, as fluid_collide.comp reads them
-void Sim::GpuFlatten( const TriMesh &mesh, GpuMesh &out ) {
+/*
+====================
+idFluidSim::GpuFlatten
+
+	Triangles, the hash of their cells and the lists of the cells, as fluid_collide.comp reads them
+====================
+*/
+void idFluidSim::GpuFlatten( const idTriMesh &mesh, gpuMesh_t &out ) {
 	out.tris.resize( mesh.tris.size() );
 	for ( size_t i = 0; i < mesh.tris.size(); i++ ) {
-		const TriMesh::Tri &t = mesh.tris[i];
-		GpuTri &g = out.tris[i];
+		const idTriMesh::meshTri_t &t = mesh.tris[i];
+		gpuTri_t &g = out.tris[i];
 		Put( g.a, t.a, t.n.x );
 		Put( g.b, t.b, t.n.y );
 		Put( g.c, t.c, t.n.z );
-		Put( g.d, Vec3( t.d, ( t.flags & TRI_KILLS ) ? 1.0f : 0.0f, 0.0f ), 0.0f );
+		Put( g.d, vec3_t( t.d, ( t.flags & TRI_KILLS ) ? 1.0f : 0.0f, 0.0f ), 0.0f );
 	}
 	out.refs.resize( mesh.refs.size() );
 	for ( size_t i = 0; i < mesh.refs.size(); i++ ) {
@@ -1360,7 +1607,7 @@ void Sim::GpuFlatten( const TriMesh &mesh, GpuMesh &out ) {
 	out.mask = mesh.mask;
 	out.cells.assign( mesh.table.size() * 4, 0 );
 	for ( size_t i = 0; i < mesh.table.size(); i++ ) {
-		const TriMesh::Cell &c = mesh.table[i];
+		const idTriMesh::meshCell_t &c = mesh.table[i];
 		if ( c.count == 0 ) {
 			continue;
 		}
@@ -1382,14 +1629,20 @@ void Sim::GpuFlatten( const TriMesh &mesh, GpuMesh &out ) {
 		out.cells[h * 4 + 3] = (uint32_t)c.count;
 	}
 }
-// End of Code Modification - GPU Blood Fluid /////////////////////////////////////////////////////////////
 
 // ---- surface ----
-// how far a particle's ball is squeezed or stretched, and along what
-// shape: the normal of what it lies on, or its velocity when it flies
-// Fine drops are stretched more, or a thin stream would be a row of beads, and get thinner (width) as they get longer:
-// near the eye they would look like pills.
-static inline void BlobShape( const Vec3 &shape, bool contact, float fineness, Vec3 &axis, float &k, float &reach, float &width ) {
+
+/*
+====================
+BlobShape
+
+	How far a particle's ball is squeezed or stretched, and along what
+	shape: the normal of what it lies on, or its velocity when it flies
+	Fine drops are stretched more, or a thin stream would be a row of beads, and get thinner (width) as they get longer:
+	near the eye they would look like pills.
+====================
+*/
+static inline void BlobShape( const vec3_t &shape, bool contact, float fineness, vec3_t &axis, float &k, float &reach, float &width ) {
 	width = 1.0f;
 	reach = BLOB_RADIUS;
 	if ( contact ) {
@@ -1397,21 +1650,31 @@ static inline void BlobShape( const Vec3 &shape, bool contact, float fineness, V
 		k = BLOB_FLATTEN * BLOB_FLATTEN - 1.0f;
 		return;
 	}
-	float speed = Length( shape );
-	float len = ClampF( speed * fineness * ( 1.0f / 260.0f ), 1.0f, 1.0f + std::min( fineness, 2.0f ) );
-	axis = speed > 1.0f ? shape * ( 1.0f / speed ) : Vec3( 0.0f, 0.0f, 1.0f );
+	const float speed = Length( shape );
+	const float len = ClampF( speed * fineness * ( 1.0f / 260.0f ), 1.0f, 1.0f + std::min( fineness, 2.0f ) );
+	axis = speed > 1.0f ? shape * ( 1.0f / speed ) : vec3_t( 0.0f, 0.0f, 1.0f );
 	width = powf( len, -0.3f * ClampF( fineness - 1.0f, 0.0f, 1.0f ) );
 	k = width * width / ( len * len ) - 1.0f;
 	reach = BLOB_RADIUS * len;
 }
 
+/*
+====================
+FloatBits
+====================
+*/
 static inline uint64_t FloatBits( float f ) {
 	uint32_t u;
 	memcpy( &u, &f, 4 );
 	return u;
 }
 
-int Sim::FindBrick( const std::vector<int> &table, const std::vector<Brick> &list, uint64_t key ) {
+/*
+====================
+idFluidSim::FindBrick
+====================
+*/
+int idFluidSim::FindBrick( const std::vector<int> &table, const std::vector<brick_t> &list, uint64_t key ) {
 	if ( table.empty() ) {
 		return -1;
 	}
@@ -1424,7 +1687,12 @@ int Sim::FindBrick( const std::vector<int> &table, const std::vector<Brick> &lis
 	return -1;
 }
 
-int Sim::AddBrick( uint64_t key ) {
+/*
+====================
+idFluidSim::AddBrick
+====================
+*/
+int idFluidSim::AddBrick( uint64_t key ) {
 	size_t mask = brickTable.size() - 1;
 	size_t at = (size_t)Mix( key ) & mask;
 	for ( ; brickTable[at] >= 0; at = ( at + 1 ) & mask ) {
@@ -1436,7 +1704,7 @@ int Sim::AddBrick( uint64_t key ) {
 	if ( (int)bricks.size() < numBricks ) {
 		bricks.resize( numBricks + numBricks / 2 );
 	}
-	Brick &b = bricks[index];		// its vectors keep their memory from an earlier step
+	brick_t &b = bricks[index];		// its vectors keep their memory from an earlier step
 	b.key = key;
 	b.signature = 0;
 	b.count = 0;
@@ -1455,7 +1723,12 @@ int Sim::AddBrick( uint64_t key ) {
 	return index;
 }
 
-void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
+/*
+====================
+idFluidSim::BuildSurfaces
+====================
+*/
+void idFluidSim::BuildSurfaces( const vec3_t &viewOrigin, std::vector<mesh_t> &meshes ) {
 	const float cell = settings.cellSize;
 	const float inv = 1.0f / cell;
 	const int n = (int)parts.size();
@@ -1468,8 +1741,8 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 
 	if ( cell != meshCell ) {
 		// The grid itself changed, so nothing of the old meshes fits anymore.
-		for ( std::unordered_map<uint64_t, Region>::iterator it = regions.begin(); it != regions.end(); ++it ) {
-			Mesh m;
+		for ( std::unordered_map<uint64_t, region_t>::iterator it = regions.begin(); it != regions.end(); ++it ) {
+			mesh_t m;
 			m.slot = it->second.slot;
 			meshes.push_back( m );
 			freeSlots.push_back( it->second.slot );
@@ -1480,9 +1753,9 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 	}
 
 	// Bricks a particle's blob reaches: brick b computes the nodes 8b-1 .. 8b+8.
-	struct Range {
+	struct range_t {
 		static void Of( float p, float reach, float inv, int &b0, int &b1 ) {
-			int lo = (int)ceilf( ( p - reach ) * inv ), hi = FloorI( ( p + reach ) * inv );
+			const int lo = (int)ceilf( ( p - reach ) * inv ), hi = FloorI( ( p + reach ) * inv );
 			b0 = FloorI( (float)( lo - 1 ) / BRICK );
 			b1 = FloorI( (float)( hi + 1 ) / BRICK );
 		}
@@ -1490,8 +1763,8 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 	// A drop on its own needs no field: it gets a ready made ball. Sprays are mostly such drops, and a brick
 	// for each of them would cost ten times as much as the drop. The drops are in regions of their own:
 	// a drop that flies over a pool must not make the pool's mesh new.
-	struct Drop {
-		static bool Is( const Particle &p ) { return p.lone && !p.contact && !p.asleep; }
+	struct drop_t {
+		static bool Is( const particle_t &p ) { return p.lone && !p.contact && !p.asleep; }
 	};
 	const uint64_t DROPS = (uint64_t)1 << 63;		// PackCell leaves this bit free
 	const float regionSize = cell * BRICK * REGION;
@@ -1502,8 +1775,8 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 	// the same copy, so they still fit together.
 	pool->For( n, 1024, [&]( int first, int end, int ) {
 		for ( int i = first; i < end; i++ ) {
-			Particle &p = parts[i];
-			const Vec3 d = p.p - p.shownPos;
+			particle_t &p = parts[i];
+			const vec3_t d = p.p - p.shownPos;
 			const float slack = 0.08f + 0.0007f * Length( p.p - viewOrigin );
 			if ( Dot( d, d ) > slack * slack || p.contact != p.shownContact || ( p.contact && Dot( p.n, p.shownShape ) < 0.98f ) ) {
 				p.shownPos = p.p;
@@ -1518,24 +1791,24 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 	std::unordered_map<uint64_t, uint64_t> found;
 	std::vector<std::pair<uint64_t, int> > drops;
 	for ( int i = 0; i < n; i++ ) {
-		const Particle &p = parts[i];
+		const particle_t &p = parts[i];
 		if ( p.dead ) {
 			continue;
 		}
-		if ( Drop::Is( p ) ) {
+		if ( drop_t::Is( p ) ) {
 			const float r = 1.0f / dropRegionSize;
 			const uint64_t key = DROPS | PackCell( FloorI( p.p.x * r ), FloorI( p.p.y * r ), FloorI( p.p.z * r ) );
 			drops.push_back( std::make_pair( key, i ) );
 			found[key] += Mix( FloatBits( p.p.x ) ^ Mix( FloatBits( p.p.y ) ^ Mix( FloatBits( p.p.z ) ) ) );
 			continue;
 		}
-		Vec3 axis;
+		vec3_t axis;
 		float k, reach, width;
 		BlobShape( p.shownShape, p.shownContact, settings.fineness, axis, k, reach, width );
 		int x0, x1, y0, y1, z0, z1;
-		Range::Of( p.shownPos.x, reach, inv, x0, x1 );
-		Range::Of( p.shownPos.y, reach, inv, y0, y1 );
-		Range::Of( p.shownPos.z, reach, inv, z0, z1 );
+		range_t::Of( p.shownPos.x, reach, inv, x0, x1 );
+		range_t::Of( p.shownPos.y, reach, inv, y0, y1 );
+		range_t::Of( p.shownPos.z, reach, inv, z0, z1 );
 		uint64_t s = Mix( FloatBits( p.shownPos.x ) | ( FloatBits( p.shownPos.y ) << 32 ) ) ^ Mix( FloatBits( p.shownPos.z ) + ( FloatBits( p.dry ) << 32 ) );
 		s = Mix( s + ( p.shownContact ? 1 : 2 ) );
 		for ( int x = x0; x <= x1; x++ ) {
@@ -1557,7 +1830,7 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 	}
 
 	// 2. nearest regions first when there are more than meshes
-	for ( std::unordered_map<uint64_t, Region>::iterator it = regions.begin(); it != regions.end(); ++it ) {
+	for ( std::unordered_map<uint64_t, region_t>::iterator it = regions.begin(); it != regions.end(); ++it ) {
 		it->second.seen = false;
 	}
 	std::vector<std::pair<float, uint64_t> > wanted;
@@ -1569,7 +1842,7 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 			x -= x >= ( 1 << 20 ) ? ( 1 << 21 ) : 0;
 		}
 		const float size = ( it->first & DROPS ) ? dropRegionSize : regionSize;
-		float dist = Length( Vec3( ( x + 0.5f ) * size, ( y + 0.5f ) * size, ( z + 0.5f ) * size ) - viewOrigin );
+		const float dist = Length( vec3_t( ( x + 0.5f ) * size, ( y + 0.5f ) * size, ( z + 0.5f ) * size ) - viewOrigin );
 		if ( dist < settings.viewDistance + size ) {
 			// an existing region wins a tie, so meshes do not flip between two regions
 			wanted.push_back( std::make_pair( regions.count( it->first ) ? dist - size : dist, it->first ) );
@@ -1580,14 +1853,14 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 		wanted.resize( settings.maxSurfaces );
 	}
 	for ( size_t i = 0; i < wanted.size(); i++ ) {
-		std::unordered_map<uint64_t, Region>::iterator it = regions.find( wanted[i].second );
+		std::unordered_map<uint64_t, region_t>::iterator it = regions.find( wanted[i].second );
 		if ( it != regions.end() ) {
 			it->second.seen = true;
 		}
 	}
-	for ( std::unordered_map<uint64_t, Region>::iterator it = regions.begin(); it != regions.end(); ) {
+	for ( std::unordered_map<uint64_t, region_t>::iterator it = regions.begin(); it != regions.end(); ) {
 		if ( !it->second.seen ) {
-			Mesh m;
+			mesh_t m;
 			m.slot = it->second.slot;
 			meshes.push_back( m );
 			freeSlots.push_back( it->second.slot );
@@ -1599,12 +1872,12 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 
 	// 3. the regions that need a new mesh
 	std::unordered_map<uint64_t, int> known;		// region to index in dirtyRegions, -1 = its mesh is still right
-	std::vector<Region *> dirtyRegions;
+	std::vector<region_t *> dirtyRegions;
 	for ( size_t i = 0; i < wanted.size(); i++ ) {
 		const uint64_t key = wanted[i].second;
-		std::unordered_map<uint64_t, Region>::iterator it = regions.find( key );
+		std::unordered_map<uint64_t, region_t>::iterator it = regions.find( key );
 		if ( it == regions.end() ) {
-			Region r;
+			region_t r;
 			if ( freeSlots.empty() ) {
 				r.slot = numSlots++;
 			} else {
@@ -1631,7 +1904,7 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 	std::vector<std::vector<int> > regionBricks( dirtyRegions.size() );
 	int refs = 0;
 	for ( int b = 0; b < numBricks; b++ ) {
-		Brick &brick = bricks[b];
+		brick_t &brick = bricks[b];
 		std::unordered_map<uint64_t, int>::const_iterator r = known.find( brick.regionKey );
 		if ( r == known.end() ) {
 			continue;		// too far away
@@ -1659,14 +1932,14 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 		bricks[work[i]].count = 0;
 	}
 	for ( size_t i = 0; i < brickRefs.size(); i++ ) {
-		Brick &brick = bricks[brickRefs[i].first];
+		brick_t &brick = bricks[brickRefs[i].first];
 		if ( brick.dirty ) {
 			brickParts[brick.first + brick.count++] = brickRefs[i].second;
 		}
 	}
 	pool->For( (int)work.size(), 4, [&]( int first, int end, int ) {
 		for ( int i = first; i < end; i++ ) {
-			Brick &brick = bricks[work[i]];
+			brick_t &brick = bricks[work[i]];
 			int x, y, z;
 			UnpackCell( brick.key, x, y, z );
 			MeshBrick( x, y, z, brickParts.data() + brick.first, brick.count, brick.mesh );
@@ -1685,10 +1958,10 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 	}
 	pool->For( (int)dirtyRegions.size(), 1, [&]( int first, int end, int ) {
 		for ( int r = first; r < end; r++ ) {
-			Mesh &m = meshes[base + r];
+			mesh_t &m = meshes[base + r];
 			m.slot = dirtyRegions[r]->slot;
-			m.mins = Vec3( 1e30f, 1e30f, 1e30f );
-			m.maxs = Vec3( -1e30f, -1e30f, -1e30f );
+			m.mins = vec3_t( 1e30f, 1e30f, 1e30f );
+			m.maxs = vec3_t( -1e30f, -1e30f, -1e30f );
 			size_t verts = 0, indexes = 0;
 			for ( size_t b = 0; b < regionBricks[r].size(); b++ ) {
 				verts += bricks[regionBricks[r][b]].mesh.verts.size();
@@ -1697,7 +1970,7 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 			m.verts.reserve( verts );
 			m.indexes.reserve( indexes );
 			for ( size_t b = 0; b < regionBricks[r].size(); b++ ) {
-				const Mesh &from = bricks[regionBricks[r][b]].mesh;
+				const mesh_t &from = bricks[regionBricks[r][b]].mesh;
 				if ( from.verts.empty() ) {
 					continue;
 				}
@@ -1717,27 +1990,33 @@ void Sim::BuildSurfaces( const Vec3 &viewOrigin, std::vector<Mesh> &meshes ) {
 	} );
 	stats.surfaces = (int)regions.size();
 	stats.verts = 0;
-	for ( std::unordered_map<uint64_t, Region>::iterator it = regions.begin(); it != regions.end(); ++it ) {
+	for ( std::unordered_map<uint64_t, region_t>::iterator it = regions.begin(); it != regions.end(); ++it ) {
 		stats.verts += it->second.numVerts;
 	}
 }
 
-// the ball of a single drop, stretched along its flight like the blob it would be in the field
-void Sim::AddDrop( const Particle &p, Mesh &out ) const {
+/*
+====================
+idFluidSim::AddDrop
+
+	The ball of a single drop, stretched along its flight like the blob it would be in the field
+====================
+*/
+void idFluidSim::AddDrop( const particle_t &p, mesh_t &out ) const {
 	enum { RINGS = 4, SEGMENTS = 6 };		// two tips and three rings: a drop is a few pixels
-	Vec3 axis;
+	vec3_t axis;
 	float k, reach, width;
 	BlobShape( p.v, false, settings.fineness, axis, k, reach, width );
 	float r = BLOB_RADIUS * sqrtf( 1.0f - powf( BLOB_ISO, 1.0f / 3.0f ) );
 	const float len = r * reach / BLOB_RADIUS;
 	r *= width;
-	Vec3 u = Normal( fabsf( axis.z ) < 0.9f ? Cross( axis, Vec3( 0.0f, 0.0f, 1.0f ) ) : Cross( axis, Vec3( 1.0f, 0.0f, 0.0f ) ) );
-	Vec3 w = Cross( axis, u );
+	const vec3_t u = Normal( fabsf( axis.z ) < 0.9f ? Cross( axis, vec3_t( 0.0f, 0.0f, 1.0f ) ) : Cross( axis, vec3_t( 1.0f, 0.0f, 0.0f ) ) );
+	const vec3_t w = Cross( axis, u );
 	const int base = (int)out.verts.size();
 	const float big = std::max( r, len );
-	out.mins = MinV( out.mins, p.p - Vec3( big, big, big ) );
-	out.maxs = MaxV( out.maxs, p.p + Vec3( big, big, big ) );
-	Vertex v;
+	out.mins = MinV( out.mins, p.p - vec3_t( big, big, big ) );
+	out.maxs = MaxV( out.maxs, p.p + vec3_t( big, big, big ) );
+	vertex_t v;
 	v.pos = p.p + axis * len;
 	v.normal = axis;
 	out.verts.push_back( v );
@@ -1748,7 +2027,7 @@ void Sim::AddDrop( const Particle &p, Mesh &out ) const {
 		const float a = 3.14159265f * i / RINGS, ca = cosf( a ), sa = sinf( a );
 		for ( int j = 0; j < SEGMENTS; j++ ) {
 			const float b = 6.2831853f * j / SEGMENTS;
-			Vec3 side = u * cosf( b ) + w * sinf( b );
+			const vec3_t side = u * cosf( b ) + w * sinf( b );
 			v.pos = p.p + axis * ( ca * len ) + side * ( sa * r );
 			v.normal = Normal( axis * ( ca / len ) + side * ( sa / r ) );
 			out.verts.push_back( v );
@@ -1769,8 +2048,14 @@ void Sim::AddDrop( const Particle &p, Mesh &out ) const {
 	}
 }
 
-// surface nets: one vertex per cell the surface passes through, one quad per crossed edge
-void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh &out ) const {
+/*
+====================
+idFluidSim::MeshBrick
+
+	Surface nets: one vertex per cell the surface passes through, one quad per crossed edge
+====================
+*/
+void idFluidSim::MeshBrick( int bx, int by, int bz, const int *list, int numList, mesh_t &out ) const {
 	const int N = BRICK + 2;				// nodes -1 .. 8
 	const int C = BRICK + 1;				// cells -1 .. 7
 	const float cell = settings.cellSize;
@@ -1781,21 +2066,21 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 	memset( field, 0, sizeof( field ) );
 	out.verts.clear();
 	out.indexes.clear();
-	out.mins = Vec3( 1e30f, 1e30f, 1e30f );
-	out.maxs = Vec3( -1e30f, -1e30f, -1e30f );
+	out.mins = vec3_t( 1e30f, 1e30f, 1e30f );
+	out.maxs = vec3_t( -1e30f, -1e30f, -1e30f );
 
 	// Half of the bricks only touch the thin outside of the field. Add up the most every particle could give to
 	// the nearest node in here; often that is not enough for a surface, and nothing has to be computed.
 	{
-		const Vec3 lo( base[0] * cell, base[1] * cell, base[2] * cell );
-		const Vec3 hi = lo + Vec3( ( N - 1 ) * cell, ( N - 1 ) * cell, ( N - 1 ) * cell );
+		const vec3_t lo( base[0] * cell, base[1] * cell, base[2] * cell );
+		const vec3_t hi = lo + vec3_t( ( N - 1 ) * cell, ( N - 1 ) * cell, ( N - 1 ) * cell );
 		float most = 0.0f;
 		for ( int l = 0; l < numList && most <= BLOB_ISO; l++ ) {
-			const Particle &p = parts[list[l]];
-			Vec3 axis;
+			const particle_t &p = parts[list[l]];
+			vec3_t axis;
 			float k, reach, width;
 			BlobShape( p.shownShape, p.shownContact, settings.fineness, axis, k, reach, width );
-			const Vec3 d = p.shownPos - MaxV( lo, MinV( hi, p.shownPos ) );
+			const vec3_t d = p.shownPos - MaxV( lo, MinV( hi, p.shownPos ) );
 			const float u = 1.0f - Dot( d, d ) / ( reach * reach );
 			most += u > 0.0f ? p.dry * u * u * u : 0.0f;
 		}
@@ -1804,11 +2089,11 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 		}
 	}
 
-	Vec3 lying;
+	vec3_t lying;
 	int used0[3] = { N, N, N }, used1[3] = { -1, -1, -1 };
 	for ( int l = 0; l < numList; l++ ) {
-		const Particle &p = parts[list[l]];
-		Vec3 axis;
+		const particle_t &p = parts[list[l]];
+		vec3_t axis;
 		float k, reach, width;
 		BlobShape( p.shownShape, p.shownContact, settings.fineness, axis, k, reach, width );
 		const float invR2 = 1.0f / ( BLOB_RADIUS * BLOB_RADIUS * width * width );
@@ -1888,7 +2173,7 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 				for ( int k = 0; k < 8; k++ ) {
 					f[k] = field[( z + ( k >> 2 ) ) * N + y + ( ( k >> 1 ) & 1 )][x + ( k & 1 )];
 				}
-				Vec3 pos;
+				vec3_t pos;
 				int crossings = 0;
 				for ( int a = 0; a < 3; a++ ) {
 					for ( int k = 0; k < 8; k++ ) {
@@ -1896,7 +2181,7 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 						if ( k == k2 || ( ( inside >> k ) & 1 ) == ( ( inside >> k2 ) & 1 ) ) {
 							continue;
 						}
-						Vec3 e( (float)( k & 1 ), (float)( ( k >> 1 ) & 1 ), (float)( k >> 2 ) );
+						vec3_t e( (float)( k & 1 ), (float)( ( k >> 1 ) & 1 ), (float)( k >> 2 ) );
 						( &e.x )[a] = ( BLOB_ISO - f[k] ) / ( f[k2] - f[k] );
 						pos += e;
 						crossings++;
@@ -1904,7 +2189,7 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 				}
 				pos *= 1.0f / crossings;
 				// slope of the field at that point, from the corners of the cell
-				Vec3 slope;
+				vec3_t slope;
 				for ( int a = 0; a < 3; a++ ) {
 					const int b = ( a + 1 ) % 3, c = ( a + 2 ) % 3;
 					const float tb = ( &pos.x )[b], tc = ( &pos.x )[c];
@@ -1912,8 +2197,8 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 					( &slope.x )[a] = ( f[o] - f[0] ) * ( 1.0f - tb ) * ( 1.0f - tc ) + ( f[o | B] - f[B] ) * tb * ( 1.0f - tc ) +
 						( f[o | D] - f[D] ) * ( 1.0f - tb ) * tc + ( f[o | B | D] - f[B | D] ) * tb * tc;
 				}
-				Vertex v;
-				v.pos = Vec3( ( base[0] + x + pos.x ) * cell, ( base[1] + y + pos.y ) * cell, ( base[2] + z + pos.z ) * cell );
+				vertex_t v;
+				v.pos = vec3_t( ( base[0] + x + pos.x ) * cell, ( base[1] + y + pos.y ) * cell, ( base[2] + z + pos.z ) * cell );
 				v.normal = Normal( -slope );
 				index[( z * C + y ) * C + x] = (int)out.verts.size();
 				out.verts.push_back( v );
@@ -1934,9 +2219,9 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 				continue;
 			}
 			for ( int l = 0; l < numList; l++ ) {
-				const Particle &p = parts[list[l]];
-				Vec3 d = out.verts[v].pos - p.shownPos;
-				float h = Dot( d, p.shownShape );
+				const particle_t &p = parts[list[l]];
+				const vec3_t d = out.verts[v].pos - p.shownPos;
+				const float h = Dot( d, p.shownShape );
 				if ( p.shownContact && h < -RADIUS - 0.03f && h > -RADIUS - 2.0f && Dot( d, d ) - h * h < 1.6f * 1.6f ) {
 					buried[v] = 1;
 					break;
@@ -1966,7 +2251,7 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 						std::swap( q[1], q[3] );		// clockwise from outside
 					}
 					// split along the shorter diagonal
-					Vec3 d0 = out.verts[q[0]].pos - out.verts[q[2]].pos, d1 = out.verts[q[1]].pos - out.verts[q[3]].pos;
+					const vec3_t d0 = out.verts[q[0]].pos - out.verts[q[2]].pos, d1 = out.verts[q[1]].pos - out.verts[q[3]].pos;
 					const int s = Dot( d0, d0 ) <= Dot( d1, d1 ) ? 0 : 1;
 					const int tri[6] = { q[s], q[s + 1], q[s + 2], q[s], q[s + 2], q[( s + 3 ) & 3] };
 					out.indexes.insert( out.indexes.end(), tri, tri + 6 );
@@ -1985,7 +2270,7 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 		}
 		out.indexes[i] = r;
 	}
-	std::vector<Vertex> verts( kept );
+	std::vector<vertex_t> verts( kept );
 	for ( size_t v = 0; v < remap.size(); v++ ) {
 		if ( remap[v] >= 0 ) {
 			verts[remap[v]] = out.verts[v];
@@ -1997,4 +2282,3 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 }
 
 }
-// End of Code Modification - Blood Fluid

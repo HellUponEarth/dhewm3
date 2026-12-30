@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Code Modification - Alpha Textures: the alpha test of perforated surfaces (grates, fences, foliage), shared by the
+// the alpha test of perforated surfaces (grates, fences, foliage), shared by the
 // visibility buffer (visbuffer_alpha.frag) and the forward depth fill (stage.frag), which must agree about
 // which pixels a surface covers.
 //
@@ -16,13 +16,25 @@
 
 // hash12 by David Hoskins, "Hash without Sine": https://www.shadertoy.com/view/4djSRW
 // Copyright (c) 2014 David Hoskins, MIT license, see README.md
+
+/*
+====================
+AlphaHash
+====================
+*/
 float AlphaHash( vec2 p ) {
 	vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
 	p3 += dot( p3, p3.yzx + 33.33 );
 	return fract( ( p3.x + p3.y ) * p3.z );
 }
 
-// lod: textureQueryLod().y, dx and dy: the texture coordinates' screen space derivatives
+/*
+====================
+AlphaTestPasses
+
+	lod: textureQueryLod().y, dx and dy: the texture coordinates' screen space derivatives
+====================
+*/
 bool AlphaTestPasses( float alpha, float reference, float lod, vec2 uv, vec2 dx, vec2 dy ) {
 	float minified = clamp( lod, 0.0, 1.0 );
 	if ( minified <= 0.0 || reference <= 0.0 || reference >= 1.0 ) {
@@ -38,4 +50,3 @@ bool AlphaTestPasses( float alpha, float reference, float lod, vec2 uv, vec2 dx,
 	float spread = h < 0.5 ? 2.0 * h * reference : reference + ( 2.0 * h - 1.0 ) * ( 1.0 - reference );
 	return alpha > mix( reference, spread, minified );
 }
-// End of Code Modification - Alpha Textures

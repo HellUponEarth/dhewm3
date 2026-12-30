@@ -26,16 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Makes as few triangles as possible out of flat surfaces: all edges between the vertices of a plane are sorted by length,
+	the shortest that cross no other are kept. OptimizeGroupList is the entry.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 //#pragma optimize( "", off )
 
 
 // #ifdef WIN32 // DG: this caused trouble, especially with SDL2
-#if 0
-#include <windows.h>
-#include <GL/gl.h>
-#endif
 
 #include "tools/compilers/dmap/dmap.h"
 
@@ -44,7 +49,6 @@ If you have questions concerning this license or the applicable additional terms
   New vertexes will be created where edges cross.
 
   optimization requires an accurate t junction fixer.
-
 
 
 */
@@ -62,7 +66,6 @@ static	optEdge_t	optEdges[MAX_OPT_EDGES];
 static bool IsTriangleValid( const optVertex_t *v1, const optVertex_t *v2, const optVertex_t *v3 );
 static bool IsTriangleDegenerate( const optVertex_t *v1, const optVertex_t *v2, const optVertex_t *v3 );
 
-static idRandom orandom;
 
 /*
 ==============
@@ -221,91 +224,6 @@ static optVertex_t *FindOptVertex( idDrawVert *v, optimizeGroup_t *opt ) {
 	optBounds.AddPoint( vert->pv );
 
 	return vert;
-}
-
-/*
-================
-DrawAllEdges
-================
-*/
-static	void DrawAllEdges( void ) {
-	int		i;
-
-	if ( !dmapGlobals.drawflag ) {
-		return;
-	}
-
-	Draw_ClearWindow();
-
-	qglBegin( GL_LINES );
-	for ( i = 0 ; i < numOptEdges ; i++ ) {
-		if ( optEdges[i].v1 == NULL ) {
-			continue;
-		}
-		qglColor3f( 1, 0, 0 );
-		qglVertex3fv( optEdges[i].v1->pv.ToFloatPtr() );
-		qglColor3f( 0, 0, 0 );
-		qglVertex3fv( optEdges[i].v2->pv.ToFloatPtr() );
-	}
-	qglEnd();
-	qglFlush();
-
-//	GLimp_SwapBuffers();
-}
-
-/*
-================
-DrawVerts
-================
-*/
-static void DrawVerts( optIsland_t *island ) {
-	optVertex_t	*vert;
-
-	if ( !dmapGlobals.drawflag ) {
-		return;
-	}
-
-	qglEnable( GL_BLEND );
-	qglBlendFunc( GL_ONE, GL_ONE );
-	qglColor3f( 0.3f, 0.3f, 0.3f );
-	qglPointSize( 3 );
-	qglBegin( GL_POINTS );
-	for ( vert = island->verts ; vert ; vert = vert->islandLink ) {
-		qglVertex3fv( vert->pv.ToFloatPtr() );
-	}
-	qglEnd();
-	qglDisable( GL_BLEND );
-	qglFlush();
-}
-
-/*
-================
-DrawEdges
-================
-*/
-static	void DrawEdges( optIsland_t *island ) {
-	optEdge_t	*edge;
-
-	if ( !dmapGlobals.drawflag ) {
-		return;
-	}
-
-	Draw_ClearWindow();
-
-	qglBegin( GL_LINES );
-	for ( edge = island->edges ; edge ; edge = edge->islandLink ) {
-		if ( edge->v1 == NULL ) {
-			continue;
-		}
-		qglColor3f( 1, 0, 0 );
-		qglVertex3fv( edge->v1->pv.ToFloatPtr() );
-		qglColor3f( 0, 0, 0 );
-		qglVertex3fv( edge->v2->pv.ToFloatPtr() );
-	}
-	qglEnd();
-	qglFlush();
-
-//	GLimp_SwapBuffers();
 }
 
 //=================================================================
@@ -476,14 +394,6 @@ static	bool TryAddNewEdge( optVertex_t *v1, optVertex_t *v2, optIsland_t *island
 		}
 	}
 
-	if ( dmapGlobals.drawflag ) {
-		qglBegin( GL_LINES );
-		qglColor3f( 0, ( 128 + orandom.RandomInt( 127 ) )/ 255.0, 0 );
-		qglVertex3fv( v1->pv.ToFloatPtr() );
-		qglVertex3fv( v2->pv.ToFloatPtr() );
-		qglEnd();
-		qglFlush();
-	}
 	// add it
 	e = AllocEdge();
 
@@ -535,7 +445,6 @@ static	void AddInteriorEdges( optIsland_t *island ) {
 	int				numLengths;
 	int				i;
 
-	DrawVerts( island );
 
 	// count the verts
 	c_verts = 0;
@@ -586,7 +495,6 @@ static	void AddInteriorEdges( optIsland_t *island ) {
 
 	Mem_Free( lengths );
 }
-
 
 
 //==================================================================
@@ -683,20 +591,6 @@ static	void RemoveIfColinear( optVertex_t *ov, optIsland_t *island ) {
 		return;
 	}
 
-	if ( dmapGlobals.drawflag ) {
-		qglBegin( GL_LINES );
-		qglColor3f( 1, 1, 0 );
-		qglVertex3fv( v1->pv.ToFloatPtr() );
-		qglVertex3fv( v2->pv.ToFloatPtr() );
-		qglEnd();
-		qglFlush();
-		qglBegin( GL_LINES );
-		qglColor3f( 0, 1, 1 );
-		qglVertex3fv( v2->pv.ToFloatPtr() );
-		qglVertex3fv( v3->pv.ToFloatPtr() );
-		qglEnd();
-		qglFlush();
-	}
 
 	// replace the two edges with a single edge
 	UnlinkEdge( e1, island );
@@ -840,7 +734,6 @@ Returns false if it is either front or back facing
 =================
 */
 static bool IsTriangleDegenerate( const optVertex_t *v1, const optVertex_t *v2, const optVertex_t *v3 ) {
-#if 1
 	idVec3	d1, d2, normal;
 
 	d1 = v2->pv - v1->pv;
@@ -850,9 +743,6 @@ static bool IsTriangleDegenerate( const optVertex_t *v1, const optVertex_t *v2, 
 		return true;
 	}
 	return false;
-#else
-	return (bool)!IsTriangleValid( v1, v2, v3 );
-#endif
 }
 
 
@@ -958,23 +848,7 @@ static void CreateOptTri( optVertex_t *first, optEdge_t *e1, optEdge_t *e2, optI
 		return;
 	}
 
-//DrawEdges( island );
-
 		// identify the third edge
-	if ( dmapGlobals.drawflag ) {
-		qglColor3f(1,1,0);
-		qglBegin( GL_LINES );
-		qglVertex3fv( e1->v1->pv.ToFloatPtr() );
-		qglVertex3fv( e1->v2->pv.ToFloatPtr() );
-		qglEnd();
-		qglFlush();
-		qglColor3f(0,1,1);
-		qglBegin( GL_LINES );
-		qglVertex3fv( e2->v1->pv.ToFloatPtr() );
-		qglVertex3fv( e2->v2->pv.ToFloatPtr() );
-		qglEnd();
-		qglFlush();
-	}
 
 	for ( opposite = second->edges ; opposite ; ) {
 		if ( opposite != e1 && ( opposite->v1 == third || opposite->v2 == third ) ) {
@@ -995,14 +869,6 @@ static void CreateOptTri( optVertex_t *first, optEdge_t *e1, optEdge_t *e2, optI
 		return;
 	}
 
-	if ( dmapGlobals.drawflag ) {
-		qglColor3f(1,0,1);
-		qglBegin( GL_LINES );
-		qglVertex3fv( opposite->v1->pv.ToFloatPtr() );
-		qglVertex3fv( opposite->v2->pv.ToFloatPtr() );
-		qglEnd();
-		qglFlush();
-	}
 
 	// create new triangle
 	optTri = (optTri_t *)Mem_Alloc( sizeof( *optTri ) );
@@ -1013,14 +879,6 @@ static void CreateOptTri( optVertex_t *first, optEdge_t *e1, optEdge_t *e2, optI
 	optTri->next = island->tris;
 	island->tris = optTri;
 
-	if ( dmapGlobals.drawflag ) {
-		qglColor3f( 1, 1, 1 );
-		qglPointSize( 4 );
-		qglBegin( GL_POINTS );
-		qglVertex3fv( optTri->midpoint.ToFloatPtr() );
-		qglEnd();
-		qglFlush();
-	}
 
 	// find the midpoint, and scan through all the original triangles to
 	// see if it is inside any of them
@@ -1034,25 +892,6 @@ static void CreateOptTri( optVertex_t *first, optEdge_t *e1, optEdge_t *e2, optI
 	} else {
 		optTri->filled = false;
 	}
-	if ( dmapGlobals.drawflag ) {
-		if ( optTri->filled ) {
-			qglColor3f( ( 128 + orandom.RandomInt( 127 ) )/ 255.0, 0, 0 );
-		} else {
-			qglColor3f( 0, ( 128 + orandom.RandomInt( 127 ) ) / 255.0, 0 );
-		}
-		qglBegin( GL_TRIANGLES );
-		qglVertex3fv( optTri->v[0]->pv.ToFloatPtr() );
-		qglVertex3fv( optTri->v[1]->pv.ToFloatPtr() );
-		qglVertex3fv( optTri->v[2]->pv.ToFloatPtr() );
-		qglEnd();
-		qglColor3f( 1, 1, 1 );
-		qglBegin( GL_LINE_LOOP );
-		qglVertex3fv( optTri->v[0]->pv.ToFloatPtr() );
-		qglVertex3fv( optTri->v[1]->pv.ToFloatPtr() );
-		qglVertex3fv( optTri->v[2]->pv.ToFloatPtr() );
-		qglEnd();
-		qglFlush();
-	}
 
 	// link the triangle to it's edges
 	LinkTriToEdge( optTri, e1 );
@@ -1061,27 +900,6 @@ static void CreateOptTri( optVertex_t *first, optEdge_t *e1, optEdge_t *e2, optI
 }
 
 // debugging tool
-#if 0
-static void ReportNearbyVertexes( const optVertex_t *v, const optIsland_t *island ) {
-	const optVertex_t	*ov;
-	float		d;
-	idVec3		vec;
-
-	common->Printf( "verts near 0x%p (%f, %f)\n", v,  v->pv[0], v->pv[1] );
-	for ( ov = island->verts ; ov ; ov = ov->islandLink ) {
-		if ( ov == v ) {
-			continue;
-		}
-
-		vec = ov->pv - v->pv;
-
-		d = vec.Length();
-		if ( d < 1 ) {
-			common->Printf( "0x%p = (%f, %f)\n", ov, ov->pv[0], ov->pv[1] );
-		}
-	}
-}
-#endif
 
 /*
 ====================
@@ -1114,23 +932,6 @@ static void BuildOptTriangles( optIsland_t *island ) {
 			continue;
 		}
 
-#if 0
-if ( dmapGlobals.drawflag && ov == (optVertex_t *)0x1845a60 ) {
-for ( e1 = ov->edges ; e1 ; e1 = e1Next ) {
-	qglBegin( GL_LINES );
-	qglColor3f( 0,1,0 );
-	qglVertex3fv( e1->v1->pv.ToFloatPtr() );
-	qglVertex3fv( e1->v2->pv.ToFloatPtr() );
-	qglEnd();
-	qglFlush();
-	if ( e1->v1 == ov ) {
-		e1Next = e1->v1link;
-	} else if ( e1->v2 == ov ) {
-		e1Next = e1->v2link;
-	}
-}
-}
-#endif
 		for ( e1 = ov->edges ; e1 ; e1 = e1Next ) {
 			if ( e1->v1 == ov ) {
 				second = e1->v2;
@@ -1208,7 +1009,6 @@ for ( e1 = ov->edges ; e1 ; e1 = e1Next ) {
 		ov->emited = true;
 	}
 }
-
 
 
 /*
@@ -1352,32 +1152,6 @@ void AddEdgeIfNotAlready( optVertex_t *v1, optVertex_t *v2 ) {
 }
 
 
-
-/*
-=================
-DrawOriginalEdges
-=================
-*/
-static void DrawOriginalEdges( int numOriginalEdges, originalEdges_t *originalEdges ) {
-	int		i;
-
-	if ( !dmapGlobals.drawflag ) {
-		return;
-	}
-	Draw_ClearWindow();
-
-	qglBegin( GL_LINES );
-	for ( i = 0 ; i < numOriginalEdges ; i++ ) {
-		qglColor3f( 1, 0, 0 );
-		qglVertex3fv( originalEdges[i].v1->pv.ToFloatPtr() );
-		qglColor3f( 0, 0, 0 );
-		qglVertex3fv( originalEdges[i].v2->pv.ToFloatPtr() );
-	}
-	qglEnd();
-	qglFlush();
-}
-
-
 typedef struct edgeCrossing_s {
 	struct edgeCrossing_s	*next;
 	optVertex_t		*ov;
@@ -1490,16 +1264,6 @@ void SplitOriginalEdgesAtCrossings( optimizeGroup_t *opt ) {
 	crossings = (edgeCrossing_t **)Mem_ClearedAlloc( numOriginalEdges * sizeof( *crossings ) );
 
 	for ( i = 0 ; i < numOriginalEdges ; i++ ) {
-		if ( dmapGlobals.drawflag ) {
-			DrawOriginalEdges( numOriginalEdges, originalEdges );
-			qglBegin( GL_LINES );
-			qglColor3f( 0, 1, 0 );
-			qglVertex3fv( originalEdges[i].v1->pv.ToFloatPtr() );
-			qglColor3f( 0, 0, 1 );
-			qglVertex3fv( originalEdges[i].v2->pv.ToFloatPtr() );
-			qglEnd();
-			qglFlush();
-		}
 		for ( j = i+1 ; j < numOriginalEdges ; j++ ) {
 			optVertex_t	*v1, *v2, *v3, *v4;
 			optVertex_t	*newVert;
@@ -1554,15 +1318,6 @@ void SplitOriginalEdgesAtCrossings( optimizeGroup_t *opt ) {
 
 				continue;
 			}
-#if 0
-if ( newVert && newVert != v1 && newVert != v2 && newVert != v3 && newVert != v4 ) {
-common->Printf( "lines %i (%i to %i) and %i (%i to %i) cross at new point %i\n", i, v1 - optVerts, v2 - optVerts,
-		   j, v3 - optVerts, v4 - optVerts, newVert - optVerts );
-} else if ( newVert ) {
-common->Printf( "lines %i (%i to %i) and %i (%i to %i) intersect at old point %i\n", i, v1 - optVerts, v2 - optVerts,
-		  j, v3 - optVerts, v4 - optVerts, newVert - optVerts );
-}
-#endif
 			if ( newVert != v1 && newVert != v2 ) {
 				cross = (edgeCrossing_t *)Mem_ClearedAlloc( sizeof( *cross ) );
 				cross->ov = newVert;
@@ -1620,7 +1375,6 @@ common->Printf( "lines %i (%i to %i) and %i (%i to %i) intersect at old point %i
 					}
 				}
 				if ( l == numCross ) {
-//common->Printf( "line %i fragment from point %i to %i\n", i, sorted[j] - optVerts, sorted[k] - optVerts );
 					AddEdgeIfNotAlready( sorted[j], sorted[k] );
 				}
 			}
@@ -1702,7 +1456,6 @@ static void CullUnusedVerts( optIsland_t *island ) {
 }
 
 
-
 /*
 ====================
 OptimizeIsland
@@ -1718,7 +1471,6 @@ static void OptimizeIsland( optIsland_t *island ) {
 	// add space-filling fake edges so we have a complete
 	// triangulation of a convex hull before optimization
 	AddInteriorEdges( island );
-	DrawEdges( island );
 
 	// determine all the possible triangles, and decide if
 	// the are filled or empty
@@ -1727,19 +1479,16 @@ static void OptimizeIsland( optIsland_t *island ) {
 	// remove interior vertexes that have filled triangles
 	// between all their edges
 	RemoveInteriorEdges( island );
-	DrawEdges( island );
 
 	ValidateEdgeCounts( island );
 
 	// remove vertexes that only have two colinear edges
 	CombineColinearEdges( island );
 	CullUnusedVerts( island );
-	DrawEdges( island );
 
 	// add new internal edges between the remaining exterior edges
 	// to give us a full triangulation again
 	AddInteriorEdges( island );
-	DrawEdges( island );
 
 	// determine all the possible triangles, and decide if
 	// the are filled or empty
@@ -1748,48 +1497,6 @@ static void OptimizeIsland( optIsland_t *island ) {
 	// make mapTri_t out of the filled optTri_t
 	RegenerateTriangles( island );
 }
-
-/*
-================
-AddVertexToIsland_r
-================
-*/
-#if 0
-static void AddVertexToIsland_r( optVertex_t *vert, optIsland_t *island ) {
-	optEdge_t	*e;
-
-	// we can't just check islandLink, because the
-	// last vert will have a NULL
-	if ( vert->addedToIsland ) {
-		return;
-	}
-	vert->addedToIsland = true;
-	vert->islandLink = island->verts;
-	island->verts = vert;
-
-	for ( e = vert->edges ; e ; ) {
-		if ( !e->addedToIsland ) {
-			e->addedToIsland = true;
-
-			e->islandLink = island->edges;
-			island->edges = e;
-		}
-
-		if ( e->v1 == vert ) {
-			AddVertexToIsland_r( e->v2, island );
-			e = e->v1link;
-			continue;
-		}
-		if ( e->v2 == vert ) {
-			AddVertexToIsland_r( e->v1, island );
-			e = e->v2link;
-			continue;
-		}
-		common->Error( "AddVertexToIsland_r: mislinked vert" );
-	}
-
-}
-#endif
 
 /*
 ====================
@@ -1805,36 +1512,11 @@ doing this, because PointInSourceTris() can give a bad answer if
 the source list has triangles not used in the optimization
 ====================
 */
-#if 0
-static void SeparateIslands( optimizeGroup_t *opt ) {
-	int		i;
-	optIsland_t	island;
-	int		numIslands;
-
-	DrawAllEdges();
-
-	numIslands = 0;
-	for ( i = 0 ; i < numOptVerts ; i++ ) {
-		if ( optVerts[i].addedToIsland ) {
-			continue;
-		}
-		numIslands++;
-		memset( &island, 0, sizeof( island ) );
-		island.group = opt;
-		AddVertexToIsland_r( &optVerts[i], &island );
-		OptimizeIsland( &island );
-	}
-	if ( dmapGlobals.verbose ) {
-		common->Printf( "%6i islands\n", numIslands );
-	}
-}
-#endif
 
 static void DontSeparateIslands( optimizeGroup_t *opt ) {
 	int		i;
 	optIsland_t	island;
 
-	DrawAllEdges();
 
 	memset( &island, 0, sizeof( island ) );
 	island.group = opt;
@@ -1853,40 +1535,6 @@ static void DontSeparateIslands( optimizeGroup_t *opt ) {
 	OptimizeIsland( &island );
 }
 
-
-/*
-====================
-PointInSourceTris
-
-This is a sloppy bounding box check
-====================
-*/
-#if 0
-static bool PointInSourceTris( float x, float y, float z, optimizeGroup_t *opt ) {
-	mapTri_t	*tri;
-	idBounds	b;
-	idVec3		p;
-
-	if ( !opt->material->IsDrawn() ) {
-		return false;
-	}
-
-	p[0] = x;
-	p[1] = y;
-	p[2] = z;
-	for ( tri = opt->triList ; tri ; tri = tri->next ) {
-		b.Clear();
-		b.AddPoint( tri->v[0].xyz );
-		b.AddPoint( tri->v[1].xyz );
-		b.AddPoint( tri->v[2].xyz );
-
-		if ( b.ContainsPoint( p ) ) {
-			return true;
-		}
-	}
-	return false;
-}
-#endif
 
 /*
 ====================
@@ -1910,13 +1558,7 @@ static	void OptimizeOptList( optimizeGroup_t *opt ) {
 	AddOriginalEdges( opt );
 	SplitOriginalEdgesAtCrossings( opt );
 
-#if 0
-	// seperate any discontinuous areas for individual optimization
-	// to reduce the scope of the problem
-	SeparateIslands( opt );
-#else
 	DontSeparateIslands( opt );
-#endif
 
 	// now free the hash verts
 	FreeTJunctionHash();

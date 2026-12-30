@@ -29,6 +29,15 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	Traces a trace model that turns around an axis. Edges and vertices move on circles, the angle is solved with
+	r = tan( angle / 2 ), and turns over 180 degrees are split up in Rotation180.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Trace model vs. polygonal model collision detection.
 
 ===============================================================================

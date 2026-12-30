@@ -57,19 +57,36 @@ static const ktx2Format_t ktx2Formats[] = {
 };
 static const int NUM_KTX2_FORMATS = sizeof( ktx2Formats ) / sizeof( ktx2Formats[0] );
 
-// the files are little endian, like every platform the Vulkan renderer runs on
+/*
+====================
+Get32
+
+	The files are little endian, like every platform the Vulkan renderer runs on
+====================
+*/
 static unsigned int Get32( const byte *p ) {
 	unsigned int v;
 	memcpy( &v, p, 4 );
 	return LittleInt( v );
 }
 
+/*
+====================
+Put32
+====================
+*/
 static void Put32( byte *p, unsigned int v ) {
 	v = LittleInt( v );
 	memcpy( p, &v, 4 );
 }
 
-// 64 bit in the file. Nothing we read is that large: too large values come back as -1.
+/*
+====================
+Get64
+
+	64 bit in the file. Nothing we read is that large: too large values come back as -1.
+====================
+*/
 static int Get64( const byte *p ) {
 	const unsigned int low = Get32( p ), high = Get32( p + 4 );
 	return high || low > 0x7fffffffu ? -1 : (int)low;
@@ -83,6 +100,11 @@ static int Get64( const byte *p ) {
 ================================================================================================
 */
 
+/*
+====================
+R_ImageCacheFile_LevelBytes
+====================
+*/
 int R_ImageCacheFile_LevelBytes( const imageCacheFile_t &info, int level ) {
 	const int w = Max( info.width >> level, 1 ), h = Max( info.height >> level, 1 );
 	if ( info.blockBytes == 64 ) {
@@ -91,6 +113,11 @@ int R_ImageCacheFile_LevelBytes( const imageCacheFile_t &info, int level ) {
 	return ( ( w + 3 ) / 4 ) * ( ( h + 3 ) / 4 ) * info.blockBytes;
 }
 
+/*
+====================
+R_ImageCacheFile_BytesFrom
+====================
+*/
 int R_ImageCacheFile_BytesFrom( const imageCacheFile_t &info, int first ) {
 	int bytes = 0;
 	for ( int level = first; level < info.levels; level++ ) {
@@ -99,6 +126,11 @@ int R_ImageCacheFile_BytesFrom( const imageCacheFile_t &info, int first ) {
 	return bytes;
 }
 
+/*
+====================
+R_ImageCacheFile_CountLevels
+====================
+*/
 int R_ImageCacheFile_CountLevels( int width, int height ) {
 	int levels = 1;
 	while ( ( width >> levels ) > 0 || ( height >> levels ) > 0 ) {
@@ -115,6 +147,11 @@ int R_ImageCacheFile_CountLevels( int width, int height ) {
 ================================================================================================
 */
 
+/*
+====================
+R_ImageCacheFile_Open
+====================
+*/
 idFile *R_ImageCacheFile_Open( idStr &name ) {
 	const idStr ktx2 = name + ".ktx2", dds = name + ".dds";
 	bool second;
@@ -123,12 +160,23 @@ idFile *R_ImageCacheFile_Open( idStr &name ) {
 	return f;
 }
 
-// Forward where possible: going back inside a .pk4 opens the file again, which only the main thread may do.
+/*
+====================
+SkipTo
+
+	Forward where possible: going back inside a .pk4 opens the file again, which only the main thread may do.
+====================
+*/
 static bool SkipTo( idFile *f, int offset ) {
 	const int ahead = offset - f->Tell();
 	return ahead == 0 || ( ahead > 0 ? f->Seek( ahead, FS_SEEK_CUR ) : f->Seek( offset, FS_SEEK_SET ) ) == 0;
 }
 
+/*
+====================
+ReadDDSHeader
+====================
+*/
 static bool ReadDDSHeader( idFile *f, const byte *start, imageCacheFile_t &info ) {
 	byte data[4 + sizeof( ddsFileHeader_t )];
 	memcpy( data, start, KTX2_HEADER_BYTES );
@@ -175,7 +223,13 @@ static bool ReadDDSHeader( idFile *f, const byte *start, imageCacheFile_t &info 
 	return offset <= f->Length();
 }
 
-// finds a value in the key/value block; values are strings that end with a 0
+/*
+====================
+FindValue
+
+	Finds a value in the key/value block; values are strings that end with a 0
+====================
+*/
 static const char *FindValue( const byte *data, int size, const char *key ) {
 	int at = 0;
 	while ( at + 4 <= size ) {
@@ -194,6 +248,11 @@ static const char *FindValue( const byte *data, int size, const char *key ) {
 	return NULL;
 }
 
+/*
+====================
+ReadKTX2Header
+====================
+*/
 static bool ReadKTX2Header( idFile *f, const byte *start, const char *name, imageCacheFile_t &info ) {
 	info.ktx2 = true;
 	const int vkFormat = Get32( start + 12 );
@@ -271,6 +330,11 @@ static bool ReadKTX2Header( idFile *f, const byte *start, const char *name, imag
 	return true;
 }
 
+/*
+====================
+R_ImageCacheFile_ReadHeader
+====================
+*/
 bool R_ImageCacheFile_ReadHeader( idFile *f, const char *name, imageCacheFile_t &info ) {
 	memset( &info, 0, sizeof( info ) );
 	byte start[KTX2_HEADER_BYTES];		// shorter than the .dds header
@@ -283,7 +347,13 @@ bool R_ImageCacheFile_ReadHeader( idFile *f, const char *name, imageCacheFile_t 
 	return ReadDDSHeader( f, start, info );
 }
 
-// the one piece of the file that holds the levels from first down to 1x1
+/*
+====================
+PieceOf
+
+	The one piece of the file that holds the levels from first down to 1x1
+====================
+*/
 static void PieceOf( const imageCacheFile_t &info, int first, int &offset, int &bytes ) {
 	// a .ktx2 starts with the smallest level, a .dds with the largest
 	const int start = info.ktx2 ? info.levels - 1 : first;
@@ -292,6 +362,11 @@ static void PieceOf( const imageCacheFile_t &info, int first, int &offset, int &
 	bytes = info.offset[last] + info.bytes[last] - offset;
 }
 
+/*
+====================
+R_ImageCacheFile_BufferBytes
+====================
+*/
 int R_ImageCacheFile_BufferBytes( const imageCacheFile_t &info, int first ) {
 	const int plain = R_ImageCacheFile_BytesFrom( info, first );
 	if ( !info.ktx2 ) {
@@ -302,6 +377,11 @@ int R_ImageCacheFile_BufferBytes( const imageCacheFile_t &info, int first ) {
 	return plain + bytes;
 }
 
+/*
+====================
+R_ImageCacheFile_ReadLevels
+====================
+*/
 bool R_ImageCacheFile_ReadLevels( idFile *f, const imageCacheFile_t &info, int first, byte *buffer ) {
 	int offset, bytes;
 	PieceOf( info, first, offset, bytes );
@@ -334,24 +414,44 @@ bool R_ImageCacheFile_ReadLevels( idFile *f, const imageCacheFile_t &info, int f
 ================================================================================================
 */
 
+/*
+====================
+AppendBytes
+====================
+*/
 static void AppendBytes( idList<byte> &list, const void *data, int size ) {
 	const int at = list.Num();
 	list.SetNum( at + size, false );
 	memcpy( list.Ptr() + at, data, size );
 }
 
+/*
+====================
+Append32
+====================
+*/
 static void Append32( idList<byte> &list, unsigned int v ) {
 	byte b[4];
 	Put32( b, v );
 	AppendBytes( list, b, 4 );
 }
 
+/*
+====================
+AppendPadding
+====================
+*/
 static void AppendPadding( idList<byte> &list, int alignment ) {
 	while ( list.Num() % alignment ) {
 		list.Append( 0 );
 	}
 }
 
+/*
+====================
+AppendValue
+====================
+*/
 static void AppendValue( idList<byte> &list, const char *key, const char *value ) {
 	const int keyBytes = idStr::Length( key ) + 1, valueBytes = idStr::Length( value ) + 1;
 	Append32( list, keyBytes + valueBytes );
@@ -360,7 +460,13 @@ static void AppendValue( idList<byte> &list, const char *key, const char *value 
 	AppendPadding( list, 4 );
 }
 
-// Khronos' basic data format descriptor: which bits of a block hold which channel. Required by the specification, not read by us.
+/*
+====================
+AppendFormatDescriptor
+
+	Khronos' basic data format descriptor: which bits of a block hold which channel. Required by the specification, not read by us.
+====================
+*/
 static void AppendFormatDescriptor( idList<byte> &list, const ktx2Format_t &format ) {
 	typedef struct { int bit, length, channel; unsigned int upper; } sample_t;
 	static const sample_t color64[] = { { 0, 63, 0, 0xffffffffu } };
@@ -390,6 +496,11 @@ static void AppendFormatDescriptor( idList<byte> &list, const ktx2Format_t &form
 	}
 }
 
+/*
+====================
+BuildKTX2
+====================
+*/
 static bool BuildKTX2( idList<byte> &file, imageCacheFile_t &info, const byte *levels ) {
 	const ktx2Format_t *format = &ktx2Formats[NUM_KTX2_FORMATS - 1];	// every uncompressed kind is stored as RGBA8
 	for ( int i = 0; i < NUM_KTX2_FORMATS; i++ ) {
@@ -453,6 +564,11 @@ static bool BuildKTX2( idList<byte> &file, imageCacheFile_t &info, const byte *l
 	return true;
 }
 
+/*
+====================
+BuildDDS
+====================
+*/
 static void BuildDDS( idList<byte> &file, imageCacheFile_t &info, const byte *levels ) {
 	const bool compressed = info.blockBytes != 64;
 	ddsFileHeader_t header;
@@ -498,6 +614,11 @@ static void BuildDDS( idList<byte> &file, imageCacheFile_t &info, const byte *le
 	}
 }
 
+/*
+====================
+R_ImageCacheFile_Write
+====================
+*/
 bool R_ImageCacheFile_Write( idStr &name, imageCacheFile_t &info, const byte *levels, bool ktx2 ) {
 	idList<byte> file;
 	if ( ktx2 ) {

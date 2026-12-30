@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 5: screen space directional occlusion (Ritschel et al. 2009),
+// screen space directional occlusion (Ritschel et al. 2009),
 // at half resolution. A few points in the hemisphere above each pixel are projected into the view; the
 // ones behind the visible surface are occluded. What's left gives the visibility (fraction open) and the
 // bent normal (average open direction), which the lighting pass turns into contact shadows per light:
@@ -33,8 +33,8 @@ void main() {
 	float w = texelFetch( viewDepth, pixel, 0 ).r;
 	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
 	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
-	vec3 t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
-	vec3 b = cross( n, t );
+	vec3 t, b;
+	Basis( n, t, b );
 
 	float noise = InterleavedGradientNoise( vec2( half_ ), lc.options.y );
 	float radius = lc.ssdo.x;
@@ -69,4 +69,3 @@ void main() {
 	bent = open > 0.0 ? normalize( bent ) : n;
 	imageStore( ssdoOut, half_, vec4( bent * 0.5 + 0.5, visibility ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 5

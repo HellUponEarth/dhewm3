@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
 // Frame graph: parallel command recording, graphics + async compute submission, and the dynamic
 // resolution scaler. See "Frame graph" in vk_local.h for the rules passes follow.
 //
@@ -22,19 +21,17 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 // NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/vulkan.h>
-// Code Modification - Vulkan Renderer Pass Times
 #include <algorithm>
-#include <mutex>	// Code Modification - Benchmark
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
-// End of Code Modification - Vulkan Renderer Pass Times
 
 #include "sys/platform.h"
-#include "framework/CrashReport.h"	// Code Modification - Crash Reports
+#include "framework/CrashReport.h"
 #include "framework/JobSystem.h"
 #include "renderer/tr_local.h"
-#include "renderer/RenderStats.h"	// Code Modification - Benchmark
+#include "renderer/RenderStats.h"
 
 #include "framework/FrameTimes.h"
 #include "renderer/Vulkan/vk_local.h"
@@ -48,29 +45,26 @@ idCVar r_vkDynamicResolution( "r_vkDynamicResolution", "1", CVAR_RENDERER | CVAR
 idCVar r_vkDynResTargetMs( "r_vkDynResTargetMs", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: GPU frame time the dynamic resolution aims for, in milliseconds; 0 = the display "
 	"refresh rate (r_displayRefresh, 60 Hz when unset)" );
-// Code Modification - Vulkan Renderer Dynamic Resolution Fix: half resolution looked like a depth of field
+// half resolution looked like a depth of field
 // blur at 1080p; 0.75 keeps the upscaled image sharp
 idCVar r_vkDynResMin( "r_vkDynResMin", "0.75", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: smallest dynamic resolution scale per axis", 0.25f, 1.0f );
-// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 idCVar r_vkDynResMax( "r_vkDynResMax", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: largest dynamic resolution scale per axis (below 1 renders below the output size "
 	"all the time)", 0.25f, 1.0f );
 idCVar r_vkShowGraph( "r_vkShowGraph", "0", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: print the passes of the next frame graph and the dynamic resolution state" );
-// Code Modification - Vulkan Renderer Pass Times: per pass GPU times for profiling (the user's 1080p 60 FPS
+// per pass GPU times for profiling (the user's 1080p 60 FPS
 // target); reads the timers dynamic resolution already takes, so it costs nothing but the printing
 idCVar r_vkPassTimes( "r_vkPassTimes", "0", CVAR_RENDERER | CVAR_INTEGER,
 	"Vulkan renderer: every this many frames, print each pass's average GPU time (ms per frame), 0 = off", 0, 100000 );
-// End of Code Modification - Vulkan Renderer Pass Times
 
 extern idCVar r_displayRefresh;
 
 const int VK_MAX_PASSES = 64;
 // frame times averaged by the dynamic resolution scaler
-// Code Modification - Vulkan Renderer Dynamic Resolution Fix: longer average (was 4)
+// longer average (was 4)
 const int VK_DYNRES_HISTORY = 8;
-// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 
 typedef struct {
 	const char *				name;
@@ -80,14 +74,13 @@ typedef struct {
 	int							waitFor[4];		// passes on the other queue, -1 = unused
 	nvrhi::CommandListHandle	lists[VK_MAX_FRAMES];	// per frame slot, reused
 	uint64_t					submitted;		// submission instance once submitted, 0 = not yet
-	bool						countAsync;		// Code Modification - Async BLAS Builds
-	int							timer;			// Code Modification - Vulkan Renderer Dynamic Resolution Fix: its timed span, -1 = none
+	bool						countAsync;
+	int							timer;			// its timed span, -1 = none
 } vkGraphPass_t;
 
-// Code Modification - Vulkan Renderer Dynamic Resolution Fix: timed spans per frame slot (the frame list's
+// timed spans per frame slot (the frame list's
 // submissions and the graphics queue passes of every view)
 const int VK_MAX_TIMED_SPANS = 256;
-// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 
 static struct {
 	vkGraphPass_t				passes[VK_MAX_PASSES];
@@ -98,15 +91,13 @@ static struct {
 	float						history[VK_DYNRES_HISTORY];
 	int							historyCount;
 	int							historyNext;
-	int							settleFrames;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
-	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
+	int							settleFrames;
 	nvrhi::TimerQueryHandle		spanTimers[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];
 	int							spansUsed[VK_MAX_FRAMES];
 	bool						spansLost[VK_MAX_FRAMES];	// ran out of timers: not a sample
-	const char *				spanNames[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// Code Modification - Vulkan Renderer Pass Times
-	bool						spanDetail[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// Code Modification - Benchmark: not part of the frame's sum
-	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
-	byte						spanBeside[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// Code Modification - Async BLAS Builds: 1 = async work the frame waits for, 2 = graphics passes that run beside it
+	const char *				spanNames[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];
+	bool						spanDetail[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// not part of the frame's sum
+	byte						spanBeside[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// 1 = async work the frame waits for, 2 = graphics passes that run beside it
 } vkg;
 
 /*
@@ -117,31 +108,39 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_Graph_Init
+====================
+*/
 void VK_Graph_Init( void ) {
 	memset( vkg.history, 0, sizeof( vkg.history ) );
 	vkg.historyCount = 0;
 	vkg.historyNext = 0;
-	vkg.settleFrames = 0;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
+	vkg.settleFrames = 0;
 	vkg.numPasses = 0;
 	vkg.begun = false;
-	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: created on first use
+	// created on first use
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
 		vkg.spansUsed[i] = 0;
 		vkg.spansLost[i] = false;
 	}
 	vkr.frameListSpan = -1;
-	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	vkr.gpuFrameMs = 0.0f;
 	vkr.renderScale = 1.0f;
 }
 
+/*
+====================
+VK_Graph_Shutdown
+====================
+*/
 void VK_Graph_Shutdown( void ) {
 	for ( int i = 0; i < VK_MAX_PASSES; i++ ) {
 		for ( int j = 0; j < VK_MAX_FRAMES; j++ ) {
 			vkg.passes[i].lists[j] = nullptr;
 		}
 	}
-	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
 		for ( int j = 0; j < VK_MAX_TIMED_SPANS; j++ ) {
 			vkg.spanTimers[i][j] = nullptr;
@@ -149,7 +148,6 @@ void VK_Graph_Shutdown( void ) {
 		vkg.spansUsed[i] = 0;
 		vkg.spansLost[i] = false;
 	}
-	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	vkg.numPasses = 0;
 	vkg.begun = false;
 }
@@ -162,11 +160,21 @@ void VK_Graph_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Graph_Begin
+====================
+*/
 void VK_Graph_Begin( void ) {
 	vkg.numPasses = 0;
 	vkg.begun = true;
 }
 
+/*
+====================
+VK_Graph_AddPass
+====================
+*/
 int VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void *data ) {
 	if ( !vkg.begun || vkg.numPasses >= VK_MAX_PASSES ) {
 		common->Warning( "Vulkan: frame graph pass '%s' dropped", name );
@@ -181,19 +189,27 @@ int VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void
 		pass.waitFor[i] = -1;
 	}
 	pass.submitted = 0;
-	pass.countAsync = false;	// Code Modification - Async BLAS Builds
-	pass.timer = -1;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
+	pass.countAsync = false;
+	pass.timer = -1;
 	return vkg.numPasses++;
 }
 
-// Code Modification - Async BLAS Builds
+/*
+====================
+VK_Graph_CountAsync
+====================
+*/
 void VK_Graph_CountAsync( int pass ) {
 	if ( pass >= 0 && pass < vkg.numPasses ) {
 		vkg.passes[pass].countAsync = true;
 	}
 }
-// End of Code Modification - Async BLAS Builds
 
+/*
+====================
+VK_Graph_DependsOn
+====================
+*/
 void VK_Graph_DependsOn( int pass, int mustFinish ) {
 	if ( pass < 0 || mustFinish < 0 || pass >= vkg.numPasses || mustFinish >= pass ) {
 		return;		// unknown, or not earlier: submission order can't satisfy it
@@ -221,6 +237,11 @@ void VK_Graph_DependsOn( int pass, int mustFinish ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_NvrhiQueue
+====================
+*/
 static nvrhi::CommandQueue VK_NvrhiQueue( vkQueue_t queue ) {
 	if ( queue == VKQ_ASYNC && vkr.asyncCompute ) {
 		return nvrhi::CommandQueue::Compute;
@@ -228,10 +249,16 @@ static nvrhi::CommandQueue VK_NvrhiQueue( vkQueue_t queue ) {
 	return nvrhi::CommandQueue::Graphics;
 }
 
-// the command list of a pass for the current frame slot, created on first use
+/*
+====================
+VK_PassList
+
+	The command list of a pass for the current frame slot, created on first use
+====================
+*/
 static nvrhi::ICommandList *VK_PassList( vkGraphPass_t &pass ) {
 	nvrhi::CommandListHandle &list = pass.lists[vkr.frameIndex];
-	nvrhi::CommandQueue queue = VK_NvrhiQueue( pass.queue );
+	const nvrhi::CommandQueue queue = VK_NvrhiQueue( pass.queue );
 	if ( list && list->getDesc().queueType != queue ) {
 		list = nullptr;		// r_vkAsyncCompute changed with vid_restart; never mid frame
 	}
@@ -243,23 +270,34 @@ static nvrhi::ICommandList *VK_PassList( vkGraphPass_t &pass ) {
 	return list;
 }
 
-// job: records the passes [begin, end)
+/*
+====================
+VK_RecordPassesJob
+
+	job: records the passes [begin, end)
+====================
+*/
 static void VK_RecordPassesJob( void *data, int begin, int end ) {
 	nvrhi::ICommandList **lists = (nvrhi::ICommandList **)data;
 	for ( int i = begin; i < end; i++ ) {
-		vkGraphPass_t &pass = vkg.passes[i];
+		const vkGraphPass_t &pass = vkg.passes[i];
 		nvrhi::ICommandList *cmd = lists[i];
 		cmd->open();
-		VK_Graph_BeginSpan( cmd, pass.timer );	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
+		VK_Graph_BeginSpan( cmd, pass.timer );
 		cmd->beginMarker( pass.name );
-		VK_Checkpoint( cmd, pass.name );	// Code Modification - Crash Reports
+		VK_Checkpoint( cmd, pass.name );
 		pass.func( cmd, pass.data );
 		cmd->endMarker();
-		VK_Graph_EndSpan( cmd, pass.timer );	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
+		VK_Graph_EndSpan( cmd, pass.timer );
 		cmd->close();
 	}
 }
 
+/*
+====================
+VK_Graph_Execute
+====================
+*/
 void VK_Graph_Execute( void ) {
 	if ( !vkg.begun ) {
 		return;
@@ -272,7 +310,7 @@ void VK_Graph_Execute( void ) {
 	idStepWatch steps;
 	// command lists are created on the main thread (device calls), recording may be spread over workers
 	nvrhi::ICommandList *lists[VK_MAX_PASSES];
-	// Code Modification - Async BLAS Builds: from the pass it waits for up to the first graphics pass that waits for async work
+	// from the pass it waits for up to the first graphics pass that waits for async work
 	int besideFirst = VK_MAX_PASSES, besideLast = -1;
 	for ( int i = 0; i < vkg.numPasses; i++ ) {
 		const vkGraphPass_t &pass = vkg.passes[i];
@@ -295,15 +333,13 @@ void VK_Graph_Execute( void ) {
 			}
 		}
 	}
-	// End of Code Modification - Async BLAS Builds
 	for ( int i = 0; i < vkg.numPasses; i++ ) {
 		lists[i] = VK_PassList( vkg.passes[i] );
-		// Code Modification - Vulkan Renderer Dynamic Resolution Fix: the graphics queue's passes count toward
+		// the graphics queue's passes count toward
 		// the frame's GPU time; async compute overlaps them and doesn't
-		// Code Modification - Benchmark: while passes are being measured, async compute gets a time too, outside the sum
+		// while passes are being measured, async compute gets a time too, outside the sum
 		vkg.passes[i].timer = VK_NvrhiQueue( vkg.passes[i].queue ) == nvrhi::CommandQueue::Graphics ? VK_Graph_TakeSpan( vkg.passes[i].name )
 			: VK_Graph_TakeDetailSpan( vkg.passes[i].name );
-		// Code Modification - Async BLAS Builds
 		if ( vkg.passes[i].countAsync && vkg.passes[i].timer < 0 ) {
 			vkg.passes[i].timer = VK_Graph_TakeSpan( vkg.passes[i].name );
 		}
@@ -316,9 +352,6 @@ void VK_Graph_Execute( void ) {
 				vkg.spanBeside[vkr.frameIndex][span] = 1;
 			}
 		}
-		// End of Code Modification - Async BLAS Builds
-		// End of Code Modification - Benchmark
-		// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	}
 	if ( r_vkParallelRecording.GetBool() && jobSystem && jobSystem->IsMultithreaded() && vkg.numPasses > 1 ) {
 		jobSystem->ParallelFor( "vkRecordPasses", VK_RecordPassesJob, lists, vkg.numPasses, 1 );
@@ -341,11 +374,11 @@ void VK_Graph_Execute( void ) {
 	for ( int i = 0; i <= vkg.numPasses; i++ ) {
 		bool flush = ( i == vkg.numPasses );
 		if ( !flush && batchCount > 0 ) {
-			vkGraphPass_t &pass = vkg.passes[i];
+			const vkGraphPass_t &pass = vkg.passes[i];
 			if ( VK_NvrhiQueue( pass.queue ) != batchQueue ) {
 				flush = true;
 			}
-			// Code Modification - Async BLAS Builds: a batch signals when all of it is done. The scene upload alone lets the async
+			// a batch signals when all of it is done. The scene upload alone lets the async
 			// queue start while the graphics queue goes on with the visibility buffer and the materials.
 			for ( int j = i; j < vkg.numPasses && !flush; j++ ) {
 				if ( vkg.passes[j].countAsync && VK_NvrhiQueue( vkg.passes[j].queue ) != batchQueue ) {
@@ -354,10 +387,9 @@ void VK_Graph_Execute( void ) {
 					}
 				}
 			}
-			// End of Code Modification - Async BLAS Builds
 			// a pass that waits for the other queue starts a new batch, the wait goes in front of it
 			for ( int w = 0; w < 4 && !flush; w++ ) {
-				int dep = pass.waitFor[w];
+				const int dep = pass.waitFor[w];
 				if ( dep >= 0 && VK_NvrhiQueue( vkg.passes[dep].queue ) != batchQueue ) {
 					flush = true;
 				}
@@ -377,18 +409,18 @@ void VK_Graph_Execute( void ) {
 			break;
 		}
 
-		vkGraphPass_t &pass = vkg.passes[i];
-		nvrhi::CommandQueue queue = VK_NvrhiQueue( pass.queue );
+		const vkGraphPass_t &pass = vkg.passes[i];
+		const nvrhi::CommandQueue queue = VK_NvrhiQueue( pass.queue );
 		if ( batchCount == 0 ) {
 			batchQueue = queue;
 			batchFirst = i;
 			// cross queue waits go in front of the batch
 			for ( int w = 0; w < 4; w++ ) {
-				int dep = pass.waitFor[w];
+				const int dep = pass.waitFor[w];
 				if ( dep < 0 ) {
 					continue;
 				}
-				nvrhi::CommandQueue depQueue = VK_NvrhiQueue( vkg.passes[dep].queue );
+				const nvrhi::CommandQueue depQueue = VK_NvrhiQueue( vkg.passes[dep].queue );
 				if ( depQueue != queue && vkg.passes[dep].submitted ) {
 					vkr.device->queueWaitForCommandList( queue, depQueue, vkg.passes[dep].submitted );
 				}
@@ -435,14 +467,19 @@ void VK_Graph_Execute( void ) {
 ================================================================================================
 */
 
-// Code Modification - Vulkan Renderer Dynamic Resolution Fix ///////////////////////////////////////////
 // A frame's GPU time is the sum of timed spans around each piece of work it submits to the graphics queue
 // (every submission of the frame list and every graphics pass of every view), not one span from its first
 // to its last command: the GPU idles between submissions while the CPU runs the game and records the next
 // view, and with vsync the frames are spread out, so one span measured CPU time and waits (3-48 ms at a few
 // ms of work) and kept the scale at its minimum.
 
-// a timer for a span of the current frame (main thread only), -1 when they ran out
+/*
+====================
+VK_Graph_TakeSpan
+
+	A timer for a span of the current frame (main thread only), -1 when they ran out
+====================
+*/
 int VK_Graph_TakeSpan( const char *name ) {
 	const int slot = vkr.frameIndex;
 	if ( vkg.spansUsed[slot] >= VK_MAX_TIMED_SPANS ) {
@@ -457,15 +494,21 @@ int VK_Graph_TakeSpan( const char *name ) {
 			return -1;
 		}
 	}
-	vkg.spanNames[slot][vkg.spansUsed[slot]] = name;	// Code Modification - Vulkan Renderer Pass Times
-	vkg.spanDetail[slot][vkg.spansUsed[slot]] = false;	// Code Modification - Benchmark
-	vkg.spanBeside[slot][vkg.spansUsed[slot]] = 0;	// Code Modification - Async BLAS Builds
+	vkg.spanNames[slot][vkg.spansUsed[slot]] = name;
+	vkg.spanDetail[slot][vkg.spansUsed[slot]] = false;
+	vkg.spanBeside[slot][vkg.spansUsed[slot]] = 0;
 	return vkg.spansUsed[slot]++;
 }
 
-// Code Modification - Benchmark: a time that isn't added to the frame's total, because it is a part of another
-// span (glass or particles in the frame list) or overlaps the graphics queue (async compute). Only taken while
-// somebody looks at the pass times: each one splits the frame list's rendering in two.
+/*
+====================
+VK_Graph_TakeDetailSpan
+
+	A time that isn't added to the frame's total, because it is a part of another
+	span (glass or particles in the frame list) or overlaps the graphics queue (async compute). Only taken while
+	somebody looks at the pass times: each one splits the frame list's rendering in two.
+====================
+*/
 int VK_Graph_TakeDetailSpan( const char *name ) {
 	if ( r_vkPassTimes.GetInteger() <= 0 && !R_Stats_Collecting() ) {
 		return -1;
@@ -480,22 +523,29 @@ int VK_Graph_TakeDetailSpan( const char *name ) {
 	}
 	return span;
 }
-// End of Code Modification - Benchmark
 
+/*
+====================
+VK_Graph_BeginSpan
+====================
+*/
 void VK_Graph_BeginSpan( nvrhi::ICommandList *cmd, int span ) {
 	if ( span >= 0 ) {
 		cmd->beginTimerQuery( vkg.spanTimers[vkr.frameIndex][span] );
 	}
 }
 
+/*
+====================
+VK_Graph_EndSpan
+====================
+*/
 void VK_Graph_EndSpan( nvrhi::ICommandList *cmd, int span ) {
 	if ( span >= 0 ) {
 		cmd->endTimerQuery( vkg.spanTimers[vkr.frameIndex][span] );
 	}
 }
-// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix ///////////////////////////////////
 
-// Code Modification - Benchmark ///////////////////////////////////////////////////////////////////////
 // The numbers of a capture. The back end (render thread) adds to them and the benchmark reads them on the main
 // thread, hence the lock; it is only taken while a capture runs.
 typedef struct {
@@ -507,12 +557,12 @@ typedef struct {
 static struct {
 	std::mutex									lock;
 	bool										collecting;
-	int											skipFrames;		// recorded before the capture started
+	int											skipFrames;	// recorded before the capture started
 	int											frames;
 	double										gpuMs;
 	double										gpuWholeMs;
 	float										gpuWorstMs;
-	std::unordered_map<std::string, vkPassSum_t> passes;
+	std::unordered_map<std::string, vkPassSum_t>	passes;
 	double										frontEndMs;
 	int											frontEndFrames;
 	double										backEndMs;
@@ -527,16 +577,31 @@ static struct {
 
 static bool vkHoldResolution;
 
+/*
+====================
+R_Stats_HoldResolution
+====================
+*/
 void R_Stats_HoldResolution( bool hold ) {
 	vkHoldResolution = hold;
 }
 
-// Code Modification - Lumen GI: r_vkGIAuto keeps still then too
+/*
+====================
+VK_Graph_ResolutionHeld
+
+	r_vkGIAuto keeps still then too
+====================
+*/
 bool VK_Graph_ResolutionHeld( void ) {
 	return vkHoldResolution;
 }
-// End of Code Modification - Lumen GI
 
+/*
+====================
+R_Stats_View
+====================
+*/
 bool R_Stats_View( idVec3 &origin, idMat3 &axis ) {
 	if ( !tr.primaryWorld ) {
 		return false;
@@ -546,10 +611,20 @@ bool R_Stats_View( idVec3 &origin, idMat3 &axis ) {
 	return true;
 }
 
+/*
+====================
+R_Stats_Collecting
+====================
+*/
 bool R_Stats_Collecting( void ) {
 	return vkStats.collecting;
 }
 
+/*
+====================
+R_Stats_Begin
+====================
+*/
 void R_Stats_Begin( void ) {
 	std::lock_guard<std::mutex> guard( vkStats.lock );
 	vkStats.skipFrames = VK_MAX_FRAMES + 1;
@@ -572,11 +647,21 @@ void R_Stats_Begin( void ) {
 	vkStats.collecting = true;
 }
 
+/*
+====================
+R_Stats_Frames
+====================
+*/
 int R_Stats_Frames( void ) {
 	std::lock_guard<std::mutex> guard( vkStats.lock );
 	return vkStats.frames;
 }
 
+/*
+====================
+R_Stats_AddFrontEnd
+====================
+*/
 void R_Stats_AddFrontEnd( double ms ) {
 	if ( !vkStats.collecting ) {
 		return;
@@ -586,6 +671,11 @@ void R_Stats_AddFrontEnd( double ms ) {
 	vkStats.frontEndFrames++;
 }
 
+/*
+====================
+R_Stats_AddBackEnd
+====================
+*/
 void R_Stats_AddBackEnd( double ms ) {
 	if ( !vkStats.collecting ) {
 		return;
@@ -595,6 +685,11 @@ void R_Stats_AddBackEnd( double ms ) {
 	vkStats.backEndFrames++;
 }
 
+/*
+====================
+VK_Graph_AddSceneStats
+====================
+*/
 void VK_Graph_AddSceneStats( int clusters, int instances ) {
 	if ( !vkStats.collecting ) {
 		return;
@@ -605,6 +700,11 @@ void VK_Graph_AddSceneStats( int clusters, int instances ) {
 	vkStats.statFrames++;
 }
 
+/*
+====================
+VK_Graph_AddCopiedBytes
+====================
+*/
 void VK_Graph_AddCopiedBytes( uint64_t bytes ) {
 	if ( !vkStats.collecting ) {
 		return;
@@ -614,6 +714,11 @@ void VK_Graph_AddCopiedBytes( uint64_t bytes ) {
 	vkStats.copiedFrames++;
 }
 
+/*
+====================
+VK_Stats_AddFrame
+====================
+*/
 static void VK_Stats_AddFrame( int slot, int used, const float *spanMs, float ms, float wholeMs ) {
 	if ( !vkStats.collecting ) {
 		return;
@@ -643,6 +748,11 @@ static void VK_Stats_AddFrame( int slot, int used, const float *spanMs, float ms
 	VK_Graph_RenderSize( vkr.width, vkr.height, &vkStats.renderWidth, &vkStats.renderHeight );
 }
 
+/*
+====================
+R_Stats_End
+====================
+*/
 void R_Stats_End( renderStats_t &stats, idList<renderPassTime_t> &passes ) {
 	std::lock_guard<std::mutex> guard( vkStats.lock );
 	vkStats.collecting = false;
@@ -678,35 +788,52 @@ void R_Stats_End( renderStats_t &stats, idList<renderPassTime_t> &passes ) {
 		passes.Insert( t, at );
 	}
 }
-// End of Code Modification - Benchmark ////////////////////////////////////////////////////////////////
 
-// Code Modification - Volumetric Gas: what the gas passes took, for their own limit (r_vkGasBudgetMs)
+// what the gas passes took, for their own limit (r_vkGasBudgetMs)
 static float vkGasPassMs;
 
+/*
+====================
+VK_Graph_GasMs
+====================
+*/
 float VK_Graph_GasMs( void ) {
 	return vkGasPassMs;
 }
-// End of Code Modification - Volumetric Gas
 
-// Code Modification - GPU Blood Fluid: the same for r_vkBloodFluidMs
+// the same for r_vkBloodFluidMs
 static float vkFluidPassMs;
 
+/*
+====================
+VK_Graph_FluidMs
+====================
+*/
 float VK_Graph_FluidMs( void ) {
 	return vkFluidPassMs;
 }
-// End of Code Modification - GPU Blood Fluid
 
+/*
+====================
+VK_DynResTargetMs
+====================
+*/
 static float VK_DynResTargetMs( void ) {
 	float target = r_vkDynResTargetMs.GetFloat();
 	if ( target <= 0.0f ) {
-		int hz = r_displayRefresh.GetInteger();
+		const int hz = r_displayRefresh.GetInteger();
 		target = 1000.0f / ( hz > 0 ? hz : 60 );
 	}
 	return target;
 }
 
+/*
+====================
+VK_Graph_FrameSlotReused
+====================
+*/
 void VK_Graph_FrameSlotReused( int frameIndex ) {
-	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: the sum of the frame's timed spans
+	// the sum of the frame's timed spans
 	const int used = vkg.spansUsed[frameIndex];
 	const bool lost = vkg.spansLost[frameIndex];
 	vkg.spansUsed[frameIndex] = 0;
@@ -716,8 +843,8 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	}
 	float ms = 0.0f;
 	bool complete = !lost;
-	float asyncMs = 0.0f, besideMs = 0.0f;	// Code Modification - Async BLAS Builds
-	float spanMs[VK_MAX_TIMED_SPANS];	// Code Modification - Vulkan Renderer Pass Times
+	float asyncMs = 0.0f, besideMs = 0.0f;
+	float spanMs[VK_MAX_TIMED_SPANS];
 	// From the start of the frame's first pass to the end of its last one. What this is longer than the sum, the
 	// graphics queue waited for async compute, or the card worked for another program. Ticks wrap around, hence
 	// the differences to the first one
@@ -742,42 +869,35 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 				longestTicks = end - begin;	// the most exact one to get the length of a tick from
 				msPerTick = spanMs[i] / (float)longestTicks;
 			}
-			// Code Modification - Async BLAS Builds
 			asyncMs += vkg.spanBeside[frameIndex][i] == 1 ? spanMs[i] : 0.0f;
 			besideMs += vkg.spanBeside[frameIndex][i] == 2 ? spanMs[i] : 0.0f;
-			// End of Code Modification - Async BLAS Builds
-			// Code Modification - Benchmark: details are part of another span or of another queue
+			// details are part of another span or of another queue
 			if ( !vkg.spanDetail[frameIndex][i] ) {
 				ms += spanMs[i];
 			}
 		} else if ( !vkg.spanDetail[frameIndex][i] ) {
-			// End of Code Modification - Benchmark
 			complete = false;	// lost (device lost, or never submitted)
 		}
 		vkr.device->resetTimerQuery( timer );
 	}
-	ms += Max( asyncMs - besideMs, 0.0f );	// Code Modification - Async BLAS Builds: what the graphics queue had to wait
+	ms += Max( asyncMs - besideMs, 0.0f );	// what the graphics queue had to wait
 	if ( !complete || ms <= 0.0f || ms > 1000.0f ) {
 		return;		// not a whole frame, or a hitch (level load): not a sample
 	}
-	VK_Stats_AddFrame( frameIndex, used, spanMs, ms, ( (float)endTick - (float)startTick ) * msPerTick );	// Code Modification - Benchmark
-	// Code Modification - Volumetric Gas
+	VK_Stats_AddFrame( frameIndex, used, spanMs, ms, ( (float)endTick - (float)startTick ) * msPerTick );
 	vkGasPassMs = 0.0f;
 	for ( int i = 0; i < used; i++ ) {
 		if ( vkg.spanNames[frameIndex][i] && !idStr::Cmpn( vkg.spanNames[frameIndex][i], "gas", 3 ) ) {
 			vkGasPassMs += spanMs[i];
 		}
 	}
-	// End of Code Modification - Volumetric Gas
-	// Code Modification - GPU Blood Fluid
 	vkFluidPassMs = 0.0f;
 	for ( int i = 0; i < used; i++ ) {
 		if ( vkg.spanNames[frameIndex][i] && !idStr::Cmpn( vkg.spanNames[frameIndex][i], "blood", 5 ) ) {
 			vkFluidPassMs += spanMs[i];
 		}
 	}
-	// End of Code Modification - GPU Blood Fluid
-	// Code Modification - Vulkan Renderer Pass Times: the average per pass name (a pass of several views
+	// the average per pass name (a pass of several views
 	// adds up) over r_vkPassTimes frames, sorted by cost
 	{
 		static std::unordered_map<std::string, double> totals;
@@ -790,13 +910,12 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 			frameTotal = 0.0;
 		} else {
 			for ( int i = 0; i < used; i++ ) {
-				// Code Modification - Benchmark: details are marked, they don't add up to the total
+				// details are marked, they don't add up to the total
 				std::string spanName = vkg.spanNames[frameIndex][i] ? vkg.spanNames[frameIndex][i] : "?";
 				if ( vkg.spanDetail[frameIndex][i] ) {
 					spanName = "(" + spanName + ")";
 				}
 				totals[spanName] += spanMs[i];
-				// End of Code Modification - Benchmark
 			}
 			frameTotal += ms;
 			if ( ++frames >= every ) {
@@ -820,17 +939,14 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 			}
 		}
 	}
-	// End of Code Modification - Vulkan Renderer Pass Times
-	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	vkr.gpuFrameMs = ms;
 
-	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: frames recorded before the last scale
+	// frames recorded before the last scale
 	// change are not samples of the new scale
 	if ( vkg.settleFrames > 0 ) {
 		vkg.settleFrames--;
 		return;
 	}
-	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	vkg.history[vkg.historyNext] = ms;
 	vkg.historyNext = ( vkg.historyNext + 1 ) % VK_DYNRES_HISTORY;
 	if ( vkg.historyCount < VK_DYNRES_HISTORY ) {
@@ -839,7 +955,7 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 
 	float minScale = r_vkDynResMin.GetFloat();
 	float maxScale = Max( minScale, r_vkDynResMax.GetFloat() );
-	// Code Modification - FSR Upscaling: its setting is where the resolution starts, and it still looks right at half
+	// its setting is where the resolution starts, and it still looks right at half
 	const float fsrScale = VK_Fsr_Scale();
 	if ( fsrScale > 0.0f ) {
 		minScale = 0.5f;
@@ -847,15 +963,13 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	}
 	// a new, lower limit counts at once
 	vkr.renderScale = Min( vkr.renderScale, maxScale );
-	// End of Code Modification - FSR Upscaling
-	if ( !r_vkDynamicResolution.GetBool() || vkHoldResolution ) {	// Code Modification - Benchmark
+	if ( !r_vkDynamicResolution.GetBool() || vkHoldResolution ) {
 		vkr.renderScale = maxScale;
 		return;
 	}
 	if ( vkg.historyCount < VK_DYNRES_HISTORY ) {
 		return;
 	}
-	// Code Modification - Vulkan Renderer Dynamic Resolution Fix ///////////////////////////////////////
 	// The old controller reacted to an average that still held the frames before its last change, so it
 	// overshot down, crept back up and kept pulsing between sharp and blurry. Now: after a change it waits
 	// for a full history measured at the new scale, it only acts outside a dead band around the target
@@ -866,7 +980,7 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	}
 	avg /= VK_DYNRES_HISTORY;
 
-	float target = VK_DynResTargetMs();
+	const float target = VK_DynResTargetMs();
 	float wanted = vkr.renderScale;
 	if ( avg > target ) {
 		wanted = Max( vkr.renderScale * idMath::Sqrt( target / avg ), vkr.renderScale * 0.9f );
@@ -881,13 +995,16 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 		vkg.historyCount = 0;
 		vkg.settleFrames = VK_MAX_FRAMES;
 	}
-	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix ///////////////////////////////////
 }
 
+/*
+====================
+VK_Graph_RenderSize
+====================
+*/
 void VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height ) {
-	float scale = vkr.renderScale > 0.0f ? vkr.renderScale : 1.0f;
+	const float scale = vkr.renderScale > 0.0f ? vkr.renderScale : 1.0f;
 	*width = Max( 1, (int)( outputWidth * scale + 0.5f ) );
 	*height = Max( 1, (int)( outputHeight * scale + 0.5f ) );
 }
 
-// End of Code Modification - Vulkan Renderer /////////////////////////////////////////////////////////

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Particles: the GPU sparks (vk_sparks.cpp). One invocation per live
+// the GPU sparks (vk_sparks.cpp). One invocation per live
 // spark of a burst. The spark leaves its emitter within a narrow cone around the emitter's direction at about
 // the stage's speed, then flies under gravity with ray queries against the solid world (particle_trace.glsl):
 // it bounces off what it hits and comes to rest when it is too slow. Its head is where it is now, its tail
@@ -44,7 +44,13 @@ layout( std430, set = 0, binding = 384 ) buffer Vertexes { float vertexes[]; };
 #include "particle_trace.glsl"
 #include "glow_quad.glsl"
 
-// a direction within the cone of half angle cone around dir, uniform over the cone's cap
+/*
+====================
+ConeDirection
+
+	A direction within the cone of half angle cone around dir, uniform over the cone's cap
+====================
+*/
 vec3 ConeDirection( vec3 dir, float cone, inout uint state ) {
 	float cosMax = cos( cone );
 	float z = mix( 1.0, cosMax, Random( state ) );
@@ -56,8 +62,14 @@ vec3 ConeDirection( vec3 dir, float cone, inout uint state ) {
 	return normalize( dir * z + ( x * cos( a ) + y * sin( a ) ) * r );
 }
 
-// where the spark is at an age: the free flight until it hits something, then the bounces (FlyWith counts the
-// first hit as its first bounce)
+/*
+====================
+SparkPosition
+
+	Where the spark is at an age: the free flight until it hits something, then the bounces (FlyWith counts the
+	first hit as its first bounce)
+====================
+*/
 vec3 SparkPosition( vec3 origin, vec3 velocity, vec3 accel, float age, uint steps, uint maxBounces ) {
 	if ( age <= 0.0 ) {
 		return origin;
@@ -97,4 +109,3 @@ void main() {
 
 	WriteCapsule( index * 4u, head, tail, sc.up.w, sc.camera.xyz, sc.right.xyz, sc.up.xyz, color );
 }
-// End of Code Modification - Vulkan Renderer Particles

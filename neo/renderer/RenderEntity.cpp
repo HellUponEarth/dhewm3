@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderEntityLocal and idRenderLightLocal, the renderer's own record of a model or light in the world. The game only
+	holds their number, see idRenderWorldLocal::AddEntityDef.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "renderer/tr_local.h"

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Lumen GI: the yardstick (r_vkGIReference 1): the indirect light of every gather pixel by brute force. Random
+// the yardstick (r_vkGIReference 1): the indirect light of every gather pixel by brute force. Random
 // paths with the same ray tracing world, materials and lights as the real time passes, but no cache, no
 // probes and no filter, averaged for as long as the camera stands still. Too slow to play with.
 #extension GL_GOOGLE_include_directive : require
@@ -36,6 +36,12 @@ struct Sums { vec4 r; vec4 g; vec4 b; };
 layout( std430, set = 0, binding = 409 ) buffer Reference { Sums sums[]; };
 
 uint seed;
+
+/*
+====================
+Random
+====================
+*/
 float Random() {
 	seed = PcgHash( seed );
 	return float( seed >> 8u ) / 16777216.0;
@@ -102,4 +108,3 @@ void main() {
 	imageStore( shB, g, b * scale );
 	imageStore( guide, g, where );
 }
-// End of Code Modification - Lumen GI

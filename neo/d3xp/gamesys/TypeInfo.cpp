@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Prints and compares all members of all objects, from what the TypeInfo tool found out. Finds members that a Save
+	function forgot (testSaveGame).
+
+===============================================================================
+*/
+
 // This is real evil but allows the code to inspect arbitrary class variables.
 #define private		public
 #define protected	public

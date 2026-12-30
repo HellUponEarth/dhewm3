@@ -88,6 +88,11 @@ static struct vkRTAOState_t {
 ================================================================================================
 */
 
+/*
+====================
+VK_RTAO_LayoutDesc
+====================
+*/
 static nvrhi::BindingLayoutDesc VK_RTAO_LayoutDesc( void ) {
 	nvrhi::BindingLayoutDesc desc;
 	desc.visibility = nvrhi::ShaderType::Compute;
@@ -96,6 +101,11 @@ static nvrhi::BindingLayoutDesc VK_RTAO_LayoutDesc( void ) {
 	return desc;
 }
 
+/*
+====================
+VK_RTAO_Pipeline
+====================
+*/
 static void VK_RTAO_Pipeline( int pass, const char *shader, const nvrhi::BindingLayoutDesc &layout, bool bindless ) {
 	const vkShaderBinary_t *bin = VK_FindShaderBinary( shader );
 	if ( !bin ) {
@@ -117,6 +127,11 @@ static void VK_RTAO_Pipeline( int pass, const char *shader, const nvrhi::Binding
 	vkao.passes[pass][1].pipeline = p.pipeline;
 }
 
+/*
+====================
+VK_RTAO_Init
+====================
+*/
 void VK_RTAO_Init( void ) {
 	vkao.initialized = false;
 	vkao.serial = 0;
@@ -160,6 +175,11 @@ void VK_RTAO_Init( void ) {
 	}
 }
 
+/*
+====================
+VK_RTAO_Shutdown
+====================
+*/
 void VK_RTAO_Shutdown( void ) {
 	vkao = vkRTAOState_t();
 }
@@ -172,6 +192,11 @@ void VK_RTAO_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_RTAO_Target
+====================
+*/
 static nvrhi::TextureHandle VK_RTAO_Target( const char *name, nvrhi::Format format ) {
 	nvrhi::TextureDesc desc;
 	desc.width = Max( ( vkr.width + 1 ) / 2, 1 );
@@ -184,6 +209,11 @@ static nvrhi::TextureHandle VK_RTAO_Target( const char *name, nvrhi::Format form
 	return vkr.device->createTexture( desc );
 }
 
+/*
+====================
+VK_RTAO_EnsureTargets
+====================
+*/
 static bool VK_RTAO_EnsureTargets( void ) {
 	if ( !vkao.rays || (int)vkao.rays->getDesc().width != ( vkr.width + 1 ) / 2 || (int)vkao.rays->getDesc().height != ( vkr.height + 1 ) / 2 ) {
 		vkao.rays = VK_RTAO_Target( "RTAO rays", nvrhi::Format::R8_UNORM );
@@ -194,7 +224,13 @@ static bool VK_RTAO_EnsureTargets( void ) {
 	return vkao.rays && vkao.history[0] && vkao.history[1];
 }
 
-// makes a pass's binding set again when something in it was replaced
+/*
+====================
+VK_RTAO_EnsureSet
+
+	Makes a pass's binding set again when something in it was replaced
+====================
+*/
 static bool VK_RTAO_EnsureSet( int pass, int turn, const nvrhi::BindingSetDesc &desc ) {
 	for ( const nvrhi::BindingSetItem &item : desc.bindings ) {
 		if ( !item.resourceHandle && item.type != nvrhi::ResourceType::PushConstants ) {
@@ -217,6 +253,11 @@ static bool VK_RTAO_EnsureSet( int pass, int turn, const nvrhi::BindingSetDesc &
 ================================================================================================
 */
 
+/*
+====================
+VK_RTAO_Dispatch
+====================
+*/
 static void VK_RTAO_Dispatch( nvrhi::ICommandList *cmd, int pass, int turn ) {
 	nvrhi::ComputeState state;
 	state.pipeline = vkao.passes[pass][turn].pipeline;
@@ -231,6 +272,11 @@ static void VK_RTAO_Dispatch( nvrhi::ICommandList *cmd, int pass, int turn ) {
 	cmd->dispatch( vkao.groups[0], vkao.groups[1] );
 }
 
+/*
+====================
+VK_RTAOPass
+====================
+*/
 static void VK_RTAOPass( nvrhi::ICommandList *cmd, void * ) {
 	VK_RTAO_Dispatch( cmd, RTAO_TRACE, vkr.frameSerial & 1 );
 	if ( vkao.temporal ) {
@@ -240,12 +286,12 @@ static void VK_RTAOPass( nvrhi::ICommandList *cmd, void * ) {
 }
 
 /*
-==================
+====================
 VK_RTAO_AddPass
 
-Fills in.output, half the render resolution, 1 = open. False: r_vkRTAO is off or there is no ray tracing world, and the
-caller has to do without.
-==================
+	Fills in.output, half the render resolution, 1 = open. False: r_vkRTAO is off or there is no ray tracing world, and the
+	caller has to do without.
+====================
 */
 bool VK_RTAO_AddPass( const viewDef_t *view, const vkRTAOInputs_t &in ) {
 	if ( !r_vkRTAO.GetBool() || !vkao.initialized || in.tlasPass < 0 || !in.tlas || !VK_RTAO_EnsureTargets() ) {

@@ -1,10 +1,16 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Code Modification - Glass Reflections: the lookup in the reflection probes, moved here unchanged from
+// the lookup in the reflection probes, moved here unchanged from
 // reflect_trace.comp. Needs gi_common.glsl with the volumes, reflect_common.glsl, probeCubes (binding 26),
 // probeInfos (27), samplers and TRILINEAR_CLAMP.
 
-// probes around p (trilinear, DDGI style weights), rescaled to the GI at p; false without a valid probe
+/*
+====================
+SampleProbes
+
+	Probes around p (trilinear, DDGI style weights), rescaled to the GI at p; false without a valid probe
+====================
+*/
 bool SampleProbes( vec3 p, vec3 n, vec3 v, vec3 dir, float roughness, out vec3 color ) {
 	float spacing = rc.probeParams.x;
 	vec3 grid = p / spacing;
@@ -51,4 +57,3 @@ bool SampleProbes( vec3 p, vec3 n, vec3 v, vec3 dir, float roughness, out vec3 c
 	}
 	return true;
 }
-// End of Code Modification - Glass Reflections

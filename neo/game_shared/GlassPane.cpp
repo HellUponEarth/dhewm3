@@ -43,9 +43,9 @@ static const char *	CRACK_MATERIAL			= "textures/decals/whitesquare128";
 static const idVec2	CRACK_ST( 0.473f, 0.973f );		// on the paint, the middle of the picture is empty
 
 /*
-================
+====================
 idGlassPane::idGlassPane
-================
+====================
 */
 idGlassPane::idGlassPane( void ) {
 	self = NULL;
@@ -54,20 +54,20 @@ idGlassPane::idGlassPane( void ) {
 }
 
 /*
-================
+====================
 idGlassPane::~idGlassPane
-================
+====================
 */
 idGlassPane::~idGlassPane( void ) {
 	planes.DeleteContents( true );
 }
 
 /*
-================
+====================
 idGlassPane::Init
 
-Every flat part of the model becomes a sheet of its own.
-================
+	Every flat part of the model becomes a sheet of its own.
+====================
 */
 bool idGlassPane::Init( idBrittleFracture *owner, const idRenderModel *model ) {
 	self = owner;
@@ -168,12 +168,12 @@ bool idGlassPane::Init( idBrittleFracture *owner, const idRenderModel *model ) {
 }
 
 /*
-================
+====================
 idGlassPane::OpenSeams
 
-A window bent around a corner is several flat sheets next to each other. There is no frame
-between them, so nothing may stay hanging there.
-================
+	A window bent around a corner is several flat sheets next to each other. There is no frame
+	between them, so nothing may stay hanging there.
+====================
 */
 void idGlassPane::OpenSeams( void ) {
 	for ( int i = 0; i < planes.Num(); i++ ) {
@@ -197,9 +197,9 @@ void idGlassPane::OpenSeams( void ) {
 }
 
 /*
-================
+====================
 idGlassPane::HasRimEdge
-================
+====================
 */
 bool idGlassPane::HasRimEdge( const glassPlane_t &plane, const idVec3 &start, const idVec3 &end ) const {
 	for ( int i = 0; i < plane.sheet.tris.Num() * 3; i++ ) {
@@ -219,9 +219,9 @@ bool idGlassPane::HasRimEdge( const glassPlane_t &plane, const idVec3 &start, co
 }
 
 /*
-================
+====================
 idGlassPane::NearestPlane
-================
+====================
 */
 int idGlassPane::NearestPlane( const idVec3 &point ) const {
 	int best = 0;
@@ -242,9 +242,9 @@ int idGlassPane::NearestPlane( const idVec3 &point ) const {
 }
 
 /*
-================
+====================
 idGlassPane::AddHit
-================
+====================
 */
 void idGlassPane::AddHit( const idVec3 &point, const idVec3 &dir, const float radius, const float impulse, const float duration, const bool through, const float maxSpeed, const idVec3 &drift ) {
 	glassHit_t hit;
@@ -288,12 +288,12 @@ void idGlassPane::AddHit( const idVec3 &point, const idVec3 &dir, const float ra
 }
 
 /*
-================
+====================
 idGlassPane::Push
 
-The game measures pushes to suit crates and bodies. For the glass only the kind of blow
-counts: how wide, how sudden, and roughly how hard.
-================
+	The game measures pushes to suit crates and bodies. For the glass only the kind of blow
+	counts: how wide, how sudden, and roughly how hard.
+====================
 */
 void idGlassPane::Push( idEntity *pusher, const idVec3 &point, const idVec3 &impulse ) {
 	idVec3 dir = impulse;
@@ -322,11 +322,11 @@ void idGlassPane::Push( idEntity *pusher, const idVec3 &point, const idVec3 &imp
 }
 
 /*
-================
+====================
 idGlassPane::Touch
 
-Broken glass doesn't stop anyone, so whoever walks into it has to clear it away.
-================
+	Broken glass doesn't stop anyone, so whoever walks into it has to clear it away.
+====================
 */
 void idGlassPane::Touch( idEntity *other, const idVec3 &origin ) {
 	if ( !standing || hits.Num() >= MAX_WAITING_HITS ) {
@@ -354,11 +354,11 @@ void idGlassPane::Touch( idEntity *other, const idVec3 &origin ) {
 }
 
 /*
-================
+====================
 idGlassPane::FindIntruder
 
-Someone coming through the pane while a force field of the level breaks it.
-================
+	Someone coming through the pane while a force field of the level breaks it.
+====================
 */
 bool idGlassPane::FindIntruder( idVec3 &point ) const {
 	const idBounds &bounds = self->bounds;
@@ -384,12 +384,12 @@ bool idGlassPane::FindIntruder( idVec3 &point ) const {
 }
 
 /*
-================
+====================
 idGlassPane::AddBlast
 
-Puts the pushes of one blast together again. They all point away from the blast, so the
-place that is pushed most squarely is the one closest to it.
-================
+	Puts the pushes of one blast together again. They all point away from the blast, so the
+	place that is pushed most squarely is the one closest to it.
+====================
 */
 void idGlassPane::AddBlast( void ) {
 	if ( pushes.Num() == 0 ) {
@@ -437,12 +437,12 @@ void idGlassPane::AddBlast( void ) {
 }
 
 /*
-================
+====================
 idGlassPane::BitArea
 
-So that the whole window makes about g_glassBits of them. A small one makes fewer, because
-bits below half a centimeter can't be seen, and a wall of glass makes more.
-================
+	So that the whole window makes about g_glassBits of them. A small one makes fewer, because
+	bits below half a centimeter can't be seen, and a wall of glass makes more.
+====================
 */
 float idGlassPane::BitArea( void ) const {
 	float area = 0.0f;
@@ -453,26 +453,20 @@ float idGlassPane::BitArea( void ) const {
 }
 
 /*
-================
+====================
 GetPoly
 
-The winding in the plane of its glass, counterclockwise.
-================
+	The winding in the plane of its glass, counterclockwise.
+====================
 */
 static void GetPoly( const idFixedWinding &w, const idVec3 &origin, const idMat3 &axis, idGlassBits::glassPoly_t &poly ) {
 	poly.numPoints = Min( w.GetNumPoints(), (int)( sizeof( poly.points ) / sizeof( poly.points[0] ) ) - 1 );
-	float area = 0.0f;
 	for ( int i = 0; i < poly.numPoints; i++ ) {
 		const idVec5 &p = w[i];
 		const idVec3 d = p.ToVec3() - origin;
 		poly.points[i].Set( d * axis[0], d * axis[1], p.s, p.t );
 	}
-	for ( int i = 0; i < poly.numPoints; i++ ) {
-		const idVec4 &a = poly.points[i];
-		const idVec4 &b = poly.points[( i + 1 ) % poly.numPoints];
-		area += a.x * b.y - a.y * b.x;
-	}
-	if ( area < 0.0f ) {
+	if ( poly.SignedArea() < 0.0f ) {
 		for ( int i = 0; i < poly.numPoints / 2; i++ ) {
 			idSwap( poly.points[i], poly.points[poly.numPoints - 1 - i] );
 		}
@@ -480,12 +474,12 @@ static void GetPoly( const idFixedWinding &w, const idVec3 &origin, const idMat3
 }
 
 /*
-================
+====================
 idGlassPane::DropPiece
 
-The cracks decide what comes loose. On the way out it breaks up: a part falls as shards, which
-last until they hit the floor, the rest is bits at once.
-================
+	The cracks decide what comes loose. On the way out it breaks up: a part falls as shards, which
+	last until they hit the floor, the rest is bits at once.
+====================
 */
 void idGlassPane::DropPiece( const int planeNum, const int pieceNum ) {
 	glassPlane_t &plane = *planes[planeNum];
@@ -534,12 +528,12 @@ void idGlassPane::DropPiece( const int planeNum, const int pieceNum ) {
 }
 
 /*
-================
+====================
 idGlassPane::ShardLanded
 
-Large ones burst where they hit something. The small ones may slide on, and once they lie still
-they need no rigid body any more.
-================
+	Large ones burst where they hit something. The small ones may slide on, and once they lie still
+	they need no rigid body any more.
+====================
 */
 bool idGlassPane::ShardLanded( const shard_t *shard ) {
 	const bool resting = shard->physicsObj.IsAtRest() || gameLocal.time - shard->droppedTime > MAX_SHARD_TIME;
@@ -571,12 +565,12 @@ bool idGlassPane::ShardLanded( const shard_t *shard ) {
 }
 
 /*
-================
+====================
 idGlassPane::DropLoose
 
-The cracks have stopped. What the frame doesn't hold falls, what it barely holds
-follows a little later.
-================
+	The cracks have stopped. What the frame doesn't hold falls, what it barely holds
+	follows a little later.
+====================
 */
 void idGlassPane::DropLoose( const int planeNum ) {
 	idGlassSheet &sheet = planes[planeNum]->sheet;
@@ -618,12 +612,12 @@ void idGlassPane::DropLoose( const int planeNum ) {
 }
 
 /*
-================
+====================
 idGlassPane::GetConvexParts
 
-Joins the triangles of a piece into as few convex polygons as a simple search finds.
-All corners stay, so that polygons next to each other meet without gaps.
-================
+	Joins the triangles of a piece into as few convex polygons as a simple search finds.
+	All corners stay, so that polygons next to each other meet without gaps.
+====================
 */
 void idGlassPane::GetConvexParts( const glassPlane_t &plane, const int pieceNum, idList<idFixedWinding> &windings ) const {
 	typedef struct clipEdge_s {
@@ -724,11 +718,11 @@ void idGlassPane::GetConvexParts( const glassPlane_t &plane, const int pieceNum,
 }
 
 /*
-================
+====================
 idGlassPane::UpdateShards
 
-What still stands, as shards.
-================
+	What still stands, as shards.
+====================
 */
 void idGlassPane::UpdateShards( void ) {
 	idList<idFixedWinding> windings;
@@ -750,9 +744,9 @@ void idGlassPane::UpdateShards( void ) {
 }
 
 /*
-================
+====================
 idGlassPane::Think
-================
+====================
 */
 bool idGlassPane::Think( void ) {
 	static int	stepTime = -1;
@@ -824,9 +818,9 @@ bool idGlassPane::Think( void ) {
 }
 
 /*
-================
+====================
 AddGlassQuad
-================
+====================
 */
 static void AddGlassQuad( srfTriangles_t *tris, const idVec3 *xyz, const idVec2 *st, const idVec3 &normal, const dword color, const bool backSides ) {
 	static const int quadIndexes[12] = { 0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3 };
@@ -848,11 +842,11 @@ static void AddGlassQuad( srfTriangles_t *tris, const idVec3 *xyz, const idVec2 
 }
 
 /*
-================
+====================
 AddBrokenEdge
 
-The broken edge shows how thick the glass is.
-================
+	The broken edge shows how thick the glass is.
+====================
 */
 static void AddBrokenEdge( srfTriangles_t *tris, const idVec3 &a, const idVec3 &b, const idVec2 &stA, const idVec2 &stB, const idVec3 &normal, const dword color, const bool backSides ) {
 	const idVec3 thick = normal * GLASS_HALF_THICKNESS;
@@ -864,11 +858,11 @@ static void AddBrokenEdge( srfTriangles_t *tris, const idVec3 &a, const idVec3 &
 }
 
 /*
-================
+====================
 AddCrack
 
-Light from either side of the pane shows it, and the dark tint of the pane doesn't.
-================
+	Light from either side of the pane shows it, and the dark tint of the pane doesn't.
+====================
 */
 static void AddCrack( srfTriangles_t *tris, const idVec3 &a, const idVec3 &b, const idVec3 &normal, const bool backSides ) {
 	const idVec2 st[4] = { CRACK_ST, CRACK_ST, CRACK_ST, CRACK_ST };
@@ -882,9 +876,9 @@ static void AddCrack( srfTriangles_t *tris, const idVec3 &a, const idVec3 &b, co
 }
 
 /*
-================
+====================
 idGlassPane::NumBrokenEdges
-================
+====================
 */
 int idGlassPane::NumBrokenEdges( void ) const {
 	int numEdges = 0;
@@ -904,11 +898,11 @@ int idGlassPane::NumBrokenEdges( void ) const {
 }
 
 /*
-================
+====================
 idGlassPane::AddBrokenEdges
 
-For the same surface as the shards.
-================
+	For the same surface as the shards.
+====================
 */
 void idGlassPane::AddBrokenEdges( srfTriangles_t *tris, const renderEntity_t *renderEntity, const bool backSides ) const {
 	const dword color = self->ShardColor( NULL, renderEntity );
@@ -945,9 +939,9 @@ void idGlassPane::AddBrokenEdges( srfTriangles_t *tris, const renderEntity_t *re
 }
 
 /*
-================
+====================
 idGlassPane::AddCracks
-================
+====================
 */
 void idGlassPane::AddCracks( idRenderModel *model ) const {
 	const idMaterial *material = declManager->FindMaterial( CRACK_MATERIAL );
@@ -989,9 +983,9 @@ void idGlassPane::AddCracks( idRenderModel *model ) const {
 }
 
 /*
-================
+====================
 idGlassPane::Save
-================
+====================
 */
 void idGlassPane::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( random.GetSeed() );
@@ -1031,12 +1025,12 @@ void idGlassPane::Save( idSaveGame *savefile ) const {
 }
 
 /*
-================
+====================
 idGlassPane::Restore
 
-In savegame version 2 the pane kept bullet marks and falling pieces itself. They are read over:
-the pieces were only there for some seconds.
-================
+	In savegame version 2 the pane kept bullet marks and falling pieces itself. They are read over:
+	the pieces were only there for some seconds.
+====================
 */
 void idGlassPane::Restore( idRestoreGame *savefile, idBrittleFracture *owner ) {
 	int num;

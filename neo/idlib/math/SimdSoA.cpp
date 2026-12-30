@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - SIMD SoA Math: Whole file is new. Scalar reference kernels, CPU detection, dispatch and
+// Scalar reference kernels, CPU detection, dispatch and
 // the self test of idSIMDSoA (see SimdSoA.h).
 
 #include "sys/platform.h"
@@ -46,8 +46,8 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===============================================================================
 */
 
-typedef float			soaF;
-typedef bool			soaM;
+typedef float			soaFloat_t;
+typedef bool			soaMask_t;
 #define SOA_LINKAGE				static
 #define SOA_W					1
 #define SOA_FN( name )			name##_Scalar
@@ -77,6 +77,11 @@ static ID_INLINE int SOA_STORE_NOT_MASK( unsigned char *out, bool m ) { *out = m
 static int		soaLevel = -1;
 static int		soaSupported = -1;
 
+/*
+====================
+SoA_DetectLevel
+====================
+*/
 static int SoA_DetectLevel( void ) {
 #if SOA_X86
 	unsigned int r[4] = { 0, 0, 0, 0 };	// eax, ebx, ecx, edx
@@ -124,6 +129,11 @@ static int SoA_DetectLevel( void ) {
 #endif
 }
 
+/*
+====================
+idSIMDSoA::Init
+====================
+*/
 void idSIMDSoA::Init( int maxLevel ) {
 	if ( soaSupported < 0 ) {
 		soaSupported = SoA_DetectLevel();
@@ -134,6 +144,11 @@ void idSIMDSoA::Init( int maxLevel ) {
 	}
 }
 
+/*
+====================
+idSIMDSoA::GetLevel
+====================
+*/
 int idSIMDSoA::GetLevel( void ) {
 	if ( soaLevel < 0 ) {
 		Init();
@@ -141,6 +156,11 @@ int idSIMDSoA::GetLevel( void ) {
 	return soaLevel;
 }
 
+/*
+====================
+idSIMDSoA::GetSupportedLevel
+====================
+*/
 int idSIMDSoA::GetSupportedLevel( void ) {
 	if ( soaSupported < 0 ) {
 		Init();
@@ -148,6 +168,11 @@ int idSIMDSoA::GetSupportedLevel( void ) {
 	return soaSupported;
 }
 
+/*
+====================
+idSIMDSoA::GetLevelName
+====================
+*/
 const char *idSIMDSoA::GetLevelName( int level ) {
 	switch ( level ) {
 		case LEVEL_SCALAR:	return "scalar";
@@ -157,12 +182,23 @@ const char *idSIMDSoA::GetLevelName( int level ) {
 	return "?";
 }
 
-// vector part [0, vecEnd) at the current level, the tail always in scalar code
+/*
+====================
+SoA_Width
+
+	Vector part [0, vecEnd) at the current level, the tail always in scalar code
+====================
+*/
 static int SoA_Width( int level ) {
 	return level == idSIMDSoA::LEVEL_AVX2 ? 8 : ( level == idSIMDSoA::LEVEL_SSE41 ? 4 : 1 );
 }
 
-static int SoA_CullBoxesLevel( int level, const idPlane *planes, int numPlanes, const idBoundsSoA &boxes, unsigned char *visible ) {
+/*
+====================
+SoA_CullBoxesLevel
+====================
+*/
+static int SoA_CullBoxesLevel( int level, const idPlane *planes, int numPlanes, const boundsSoA_t &boxes, unsigned char *visible ) {
 	assert( numPlanes >= 0 && numPlanes <= 32 );
 	const float *pl = planes[0].ToFloatPtr();	// idPlane is 4 floats: a, b, c, d
 	const int vecEnd = boxes.num - boxes.num % SoA_Width( level );
@@ -175,7 +211,12 @@ static int SoA_CullBoxesLevel( int level, const idPlane *planes, int numPlanes, 
 	return count + CullBoxes_Scalar( pl, numPlanes, boxes, visible, level == idSIMDSoA::LEVEL_SCALAR ? 0 : vecEnd, boxes.num );
 }
 
-static int SoA_CullSpheresLevel( int level, const idPlane *planes, int numPlanes, const idSpheresSoA &s, unsigned char *visible ) {
+/*
+====================
+SoA_CullSpheresLevel
+====================
+*/
+static int SoA_CullSpheresLevel( int level, const idPlane *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible ) {
 	const float *pl = planes[0].ToFloatPtr();
 	const int vecEnd = s.num - s.num % SoA_Width( level );
 	int count = 0;
@@ -187,7 +228,12 @@ static int SoA_CullSpheresLevel( int level, const idPlane *planes, int numPlanes
 	return count + CullSpheres_Scalar( pl, numPlanes, s, visible, level == idSIMDSoA::LEVEL_SCALAR ? 0 : vecEnd, s.num );
 }
 
-static int SoA_OBBLevel( int level, const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const idBoundsSoA &boxes, unsigned char *overlap ) {
+/*
+====================
+SoA_OBBLevel
+====================
+*/
+static int SoA_OBBLevel( int level, const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const boundsSoA_t &boxes, unsigned char *overlap ) {
 	float obb[27];
 	for ( int k = 0; k < 3; k++ ) {
 		obb[k] = center[k];
@@ -211,6 +257,11 @@ static int SoA_OBBLevel( int level, const idVec3 &center, const idMat3 &axis, co
 	return count + OBBOverlapsBoxes_Scalar( obb, boxes, overlap, level == idSIMDSoA::LEVEL_SCALAR ? 0 : vecEnd, boxes.num );
 }
 
+/*
+====================
+SoA_TransformLevel
+====================
+*/
 static void SoA_TransformLevel( int level, const float m[12], const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int num ) {
 	const int vecEnd = num - num % SoA_Width( level );
 	if ( level == idSIMDSoA::LEVEL_AVX2 ) {
@@ -221,6 +272,11 @@ static void SoA_TransformLevel( int level, const float m[12], const float *x, co
 	TransformPoints_Scalar( m, x, y, z, ox, oy, oz, level == idSIMDSoA::LEVEL_SCALAR ? 0 : vecEnd, num );
 }
 
+/*
+====================
+SoA_LerpLevel
+====================
+*/
 static void SoA_LerpLevel( int level, const float *a, const float *b, float t, float *out, int num ) {
 	const int vecEnd = num - num % SoA_Width( level );
 	if ( level == idSIMDSoA::LEVEL_AVX2 ) {
@@ -231,22 +287,47 @@ static void SoA_LerpLevel( int level, const float *a, const float *b, float t, f
 	Lerp_Scalar( a, b, t, out, level == idSIMDSoA::LEVEL_SCALAR ? 0 : vecEnd, num );
 }
 
-int idSIMDSoA::CullBoxes( const idPlane *planes, int numPlanes, const idBoundsSoA &boxes, unsigned char *visible ) {
+/*
+====================
+idSIMDSoA::CullBoxes
+====================
+*/
+int idSIMDSoA::CullBoxes( const idPlane *planes, int numPlanes, const boundsSoA_t &boxes, unsigned char *visible ) {
 	return SoA_CullBoxesLevel( GetLevel(), planes, numPlanes, boxes, visible );
 }
 
-int idSIMDSoA::CullSpheres( const idPlane *planes, int numPlanes, const idSpheresSoA &spheres, unsigned char *visible ) {
+/*
+====================
+idSIMDSoA::CullSpheres
+====================
+*/
+int idSIMDSoA::CullSpheres( const idPlane *planes, int numPlanes, const spheresSoA_t &spheres, unsigned char *visible ) {
 	return SoA_CullSpheresLevel( GetLevel(), planes, numPlanes, spheres, visible );
 }
 
-int idSIMDSoA::OBBOverlapsBoxes( const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const idBoundsSoA &boxes, unsigned char *overlap ) {
+/*
+====================
+idSIMDSoA::OBBOverlapsBoxes
+====================
+*/
+int idSIMDSoA::OBBOverlapsBoxes( const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const boundsSoA_t &boxes, unsigned char *overlap ) {
 	return SoA_OBBLevel( GetLevel(), center, axis, extents, boxes, overlap );
 }
 
+/*
+====================
+idSIMDSoA::TransformPoints
+====================
+*/
 void idSIMDSoA::TransformPoints( const float m[12], const float *x, const float *y, const float *z, float *outX, float *outY, float *outZ, int num ) {
 	SoA_TransformLevel( GetLevel(), m, x, y, z, outX, outY, outZ, num );
 }
 
+/*
+====================
+idSIMDSoA::Lerp
+====================
+*/
 void idSIMDSoA::Lerp( const float *a, const float *b, float t, float *out, int num ) {
 	SoA_LerpLevel( GetLevel(), a, b, t, out, num );
 }
@@ -259,10 +340,20 @@ void idSIMDSoA::Lerp( const float *a, const float *b, float t, float *out, int n
 ===============================================================================
 */
 
+/*
+====================
+SoA_Seconds
+====================
+*/
 static double SoA_Seconds( void ) {
 	return (double)clock() / CLOCKS_PER_SEC;
 }
 
+/*
+====================
+idSIMDSoA::Test
+====================
+*/
 bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 	const int num = 100003;	// not a multiple of 8, so the scalar tail runs too
 	const int reps = 20;
@@ -281,8 +372,8 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 		mxx[i] = mnx[i] + rnd.RandomFloat() * 256.0f; mxy[i] = mny[i] + rnd.RandomFloat() * 256.0f; mxz[i] = mnz[i] + rnd.RandomFloat() * 256.0f;
 		rad[i] = rnd.RandomFloat() * 128.0f;
 	}
-	idBoundsSoA boxes = { mnx, mny, mnz, mxx, mxy, mxz, num };
-	idSpheresSoA spheres = { mnx, mny, mnz, rad, num };
+	const boundsSoA_t boxes = { mnx, mny, mnz, mxx, mxy, mxz, num };
+	const spheresSoA_t spheres = { mnx, mny, mnz, rad, num };
 
 	// a frustum like box of 6 outward facing planes, slightly rotated
 	idPlane planes[6];
@@ -295,8 +386,8 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 	for ( int i = 0; i < 6; i++ ) {
 		planes[i].Normalize();
 	}
-	idMat3 axis = idAngles( 20.0f, 35.0f, 10.0f ).ToMat3();
-	idVec3 center( 300.0f, -200.0f, 100.0f ), extents( 800.0f, 300.0f, 200.0f );
+	const idMat3 axis = idAngles( 20.0f, 35.0f, 10.0f ).ToMat3();
+	const idVec3 center( 300.0f, -200.0f, 100.0f ), extents( 800.0f, 300.0f, 200.0f );
 	float mat[12] = { 0.8f, -0.6f, 0.0f, 10.0f, 0.6f, 0.8f, 0.0f, -20.0f, 0.0f, 0.0f, 1.0f, 30.0f };
 
 	bool ok = true;
@@ -309,25 +400,39 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 		double maxErr = 0.0;
 
 		double t0 = SoA_Seconds();
-		for ( int r = 0; r < reps; r++ ) counts[0] = SoA_CullBoxesLevel( level, planes, 6, boxes, out );
+		for ( int r = 0; r < reps; r++ ) {
+			counts[0] = SoA_CullBoxesLevel( level, planes, 6, boxes, out );
+		}
 		times[0] = SoA_Seconds() - t0;
 		SoA_CullBoxesLevel( 0, planes, 6, boxes, ref );
-		for ( int i = 0; i < num; i++ ) mismatches += ref[i] != out[i];
+		for ( int i = 0; i < num; i++ ) {
+			mismatches += ref[i] != out[i];
+		}
 
 		t0 = SoA_Seconds();
-		for ( int r = 0; r < reps; r++ ) counts[1] = SoA_CullSpheresLevel( level, planes, 6, spheres, out );
+		for ( int r = 0; r < reps; r++ ) {
+			counts[1] = SoA_CullSpheresLevel( level, planes, 6, spheres, out );
+		}
 		times[1] = SoA_Seconds() - t0;
 		SoA_CullSpheresLevel( 0, planes, 6, spheres, ref );
-		for ( int i = 0; i < num; i++ ) mismatches += ref[i] != out[i];
+		for ( int i = 0; i < num; i++ ) {
+			mismatches += ref[i] != out[i];
+		}
 
 		t0 = SoA_Seconds();
-		for ( int r = 0; r < reps; r++ ) counts[2] = SoA_OBBLevel( level, center, axis, extents, boxes, out );
+		for ( int r = 0; r < reps; r++ ) {
+			counts[2] = SoA_OBBLevel( level, center, axis, extents, boxes, out );
+		}
 		times[2] = SoA_Seconds() - t0;
 		SoA_OBBLevel( 0, center, axis, extents, boxes, ref );
-		for ( int i = 0; i < num; i++ ) mismatches += ref[i] != out[i];
+		for ( int i = 0; i < num; i++ ) {
+			mismatches += ref[i] != out[i];
+		}
 
 		t0 = SoA_Seconds();
-		for ( int r = 0; r < reps; r++ ) SoA_TransformLevel( level, mat, mnx, mny, mnz, tx, ty, tz, num );
+		for ( int r = 0; r < reps; r++ ) {
+			SoA_TransformLevel( level, mat, mnx, mny, mnz, tx, ty, tz, num );
+		}
 		times[3] = SoA_Seconds() - t0;
 		SoA_TransformLevel( 0, mat, mnx, mny, mnz, rx, ry, rz, num );
 		for ( int i = 0; i < num; i++ ) {
@@ -335,7 +440,9 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 		}
 
 		t0 = SoA_Seconds();
-		for ( int r = 0; r < reps; r++ ) SoA_LerpLevel( level, mnx, mxx, 0.3f, tx, num );
+		for ( int r = 0; r < reps; r++ ) {
+			SoA_LerpLevel( level, mnx, mxx, 0.3f, tx, num );
+		}
 		times[4] = SoA_Seconds() - t0;
 		SoA_LerpLevel( 0, mnx, mxx, 0.3f, rx, num );
 		for ( int i = 0; i < num; i++ ) {
@@ -362,4 +469,3 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 	return ok;
 }
 
-// End of Code Modification - SIMD SoA Math

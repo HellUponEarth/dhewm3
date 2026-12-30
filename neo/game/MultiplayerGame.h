@@ -117,9 +117,6 @@ public:
 	// draws mp hud, scoredboard, etc..
 	bool			Draw( int clientNum );
 
-	// updates a player vote
-	void			PlayerVote( int clientNum, playerVote_t vote );
-
 	// updates frag counts and potentially ends the match in sudden death
 	void			PlayerDeath( idPlayer *dead, idPlayer *killer, bool telefrag );
 
@@ -199,8 +196,6 @@ public:
 		VOTE_RESET		// tell clients to reset vote state
 	} vote_result_t;
 
-	static void		Vote_f( const idCmdArgs &args );
-	static void		CallVote_f( const idCmdArgs &args );
 	void			ClientCallVote( vote_flags_t voteIndex, const char *voteValue );
 	void			ServerCallVote( int clientNum, const idBitMsg &msg );
 	void			ClientStartVote( int clientNum, const char *voteString );
@@ -353,7 +348,6 @@ private:
 	// scores in TDM
 	void			TeamScore( int entityNumber, int team, int delta );
 	void			VoiceChat( const idCmdArgs &args, bool team );
-	void			DumpTourneyLine( void );
 	void			SuddenRespawn( void );
 };
 

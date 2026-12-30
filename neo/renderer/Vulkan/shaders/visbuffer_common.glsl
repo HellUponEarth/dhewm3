@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Code Modification - Vulkan Renderer: bindings shared by the GPU-driven culling and visibility buffer
+// bindings shared by the GPU-driven culling and visibility buffer
 // shaders. NVRHI's Vulkan binding offsets: SRV 0+, samplers 128+, constant buffers 256+, UAV 384+.
 #include "scene.glsl"
 
@@ -17,13 +17,25 @@ const uint COUNTER_TOTAL			= 0u;
 const uint COUNTER_PHASE1			= 2u;
 const uint COUNTER_VISIBLE			= 4u;
 
-// world space box of a sphere under an instance transform (uniform scale assumed by the radius)
+/*
+====================
+InstanceScale
+
+	World space box of a sphere under an instance transform (uniform scale assumed by the radius)
+====================
+*/
 float InstanceScale( const vec4 rows[3] ) {
 	return max( length( vec3( rows[0].x, rows[1].x, rows[2].x ) ),
 		max( length( vec3( rows[0].y, rows[1].y, rows[2].y ) ), length( vec3( rows[0].z, rows[1].z, rows[2].z ) ) ) );
 }
 
-// a world space box against the frustum planes (normals point out)
+/*
+====================
+BoxInFrustum
+
+	A world space box against the frustum planes (normals point out)
+====================
+*/
 bool BoxInFrustum( vec3 center, vec3 extents ) {
 	for ( int i = 0; i < 5; i++ ) {
 		vec4 p = view.frustum[i];
@@ -33,4 +45,3 @@ bool BoxInFrustum( vec3 center, vec3 extents ) {
 	}
 	return true;
 }
-// End of Code Modification - Vulkan Renderer

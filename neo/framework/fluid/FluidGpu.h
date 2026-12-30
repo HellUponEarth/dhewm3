@@ -14,7 +14,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #ifndef __FLUIDGPU_H__
 #define __FLUIDGPU_H__
 
-// Code Modification - GPU Blood Fluid: what the fluid's thread (framework/FluidService.cpp) and the renderer
+// what the fluid's thread (framework/FluidService.cpp) and the renderer
 // (renderer/Vulkan/vk_fluid.cpp) hand to each other when the blood is simulated on the graphics card.
 //
 // Why there still is a thread: throwing new drops, choosing the places of stains and telling the game which meshes changed
@@ -35,17 +35,17 @@ const int GPU_HISTOGRAM		= 128;		// HISTOGRAM
 const int GPU_MAX_TOUCHES	= 4096;
 
 // ---- the same in fluid_common.glsl ----
-struct GpuDrop {
+struct gpuDrop_t {
 	float		pos[4], vel[4], normal[4], shownPos[4], shape[4], old[4];
 	uint32_t	bits[4];
 };
-struct GpuTri { float a[4], b[4], c[4], d[4]; };
-struct GpuCollider {
+struct gpuTri_t { float a[4], b[4], c[4], d[4]; };
+struct gpuCollider_t {
 	float		halfExtents[4], origin[4], axis[3][4], prevOrigin[4], prevAxis[3][4], mins[4], maxs[4];
 	uint32_t	mesh[4];
 };
-struct GpuTouch { float pos[4], place[4], normal[4], velocity[4]; };
-struct GpuRegion {
+struct gpuTouch_t { float pos[4], place[4], normal[4], velocity[4]; };
+struct gpuRegion_t {
 	uint32_t	key, hash, drops, unused;
 	int32_t		mins[3], maxs[3];		// game units * 16
 	uint32_t	first[2], count[2];		// vertexes, indexes
@@ -53,43 +53,43 @@ struct GpuRegion {
 };
 // ---- end of what is the same ----
 
-// one TriMesh with its place in the renderer's buffers. They only grow, until a packet has another epoch.
-struct GpuMesh {
+// one idTriMesh with its place in the renderer's buffers. They only grow, until a packet has another epoch.
+struct gpuMesh_t {
 	uint32_t				firstTri, firstCell, firstRef;
-	uint32_t				mask;		// cells - 1
-	std::vector<GpuTri>		tris;
-	std::vector<uint32_t>	cells;		// 4 each
+	uint32_t				mask;	// cells - 1
+	std::vector<gpuTri_t>	tris;
+	std::vector<uint32_t>	cells;	// 4 each
 	std::vector<uint32_t>	refs;
 };
 
-struct GpuPacket {
-	uint32_t	epoch;			// another one: all blood and all meshes are gone
-	uint32_t	number;			// 1, 2, 3..
-	float		seconds, dt;
-	int			steps;
-	float		gravity[3], view[3];
-	float		viewDistance, drySeconds, cellSize, scale, fineness;
-	int			maxDrops;		// never more than that
-	int			bound;			// no more can exist after this packet
-	bool		dryTick;
-	float		recycleBucket, recycleShare;
-	uint32_t	worldCell, worldMask;	// first, number - 1; 0 = no level
-	int			numColliders;
-	std::vector<GpuDrop>		drops;			// new ones
-	std::vector<GpuCollider>	colliders;		// numColliders for every sub step
-	std::vector<std::shared_ptr<const GpuMesh> > meshes;	// new ones
+struct gpuPacket_t {
+	uint32_t					epoch;		// another one: all blood and all meshes are gone
+	uint32_t					number;		// 1, 2, 3..
+	float						seconds, dt;
+	int							steps;
+	float						gravity[3], view[3];
+	float						viewDistance, drySeconds, cellSize, scale, fineness;
+	int							maxDrops;	// never more than that
+	int							bound;		// no more can exist after this packet
+	bool						dryTick;
+	float						recycleBucket, recycleShare;
+	uint32_t					worldCell, worldMask;	// first, number - 1; 0 = no level
+	int							numColliders;
+	std::vector<gpuDrop_t>		drops;		// new ones
+	std::vector<gpuCollider_t>	colliders;	// numColliders for every sub step
+	std::vector<std::shared_ptr<const gpuMesh_t> >	meshes;	// new ones
 };
 
-struct GpuResult {
-	uint32_t	epoch;
-	uint32_t	number;			// the last packet in it
-	uint64_t	set;			// for VK_Fluid_Collected()
-	int			drops, awake, recycled, regionsFull;
-	int			verts, indexes;
-	float		msec;			// of the graphics card
-	uint32_t	histogram[GPU_HISTOGRAM];
-	std::vector<GpuRegion>	regions;	// the ones with a mesh
-	std::vector<GpuTouch>	touches;
+struct gpuResult_t {
+	uint32_t					epoch;
+	uint32_t					number;	// the last packet in it
+	uint64_t					set;	// for VK_Fluid_Collected()
+	int							drops, awake, recycled, regionsFull;
+	int							verts, indexes;
+	float						msec;	// of the graphics card
+	uint32_t					histogram[GPU_HISTOGRAM];
+	std::vector<gpuRegion_t>	regions;	// the ones with a mesh
+	std::vector<gpuTouch_t>		touches;
 };
 
 }
@@ -99,8 +99,8 @@ struct GpuResult {
 bool		VK_Fluid_Wanted( void );		// r_vkBloodFluid, and the graphics card can do it
 int			VK_Fluid_Backlog( void );		// packets no frame has taken yet
 float		VK_Fluid_BudgetMs( void );
-void		VK_Fluid_Submit( std::unique_ptr<fluid::GpuPacket> packet );
-bool		VK_Fluid_TakeResult( std::unique_ptr<fluid::GpuResult> &result );
+void		VK_Fluid_Submit( std::unique_ptr<fluid::gpuPacket_t> packet );
+bool		VK_Fluid_TakeResult( std::unique_ptr<fluid::gpuResult_t> &result );
 void		VK_Fluid_DropQueues( void );	// packets and results
 // called from the renderer's back end when there is a result; NULL = nobody listens. It returns after a running call ended.
 void		VK_Fluid_SetListener( void (*listener)( void ) );
@@ -110,12 +110,11 @@ void		VK_Fluid_Collected( uint64_t set );
 inline bool		VK_Fluid_Wanted( void ) { return false; }
 inline int		VK_Fluid_Backlog( void ) { return 0; }
 inline float	VK_Fluid_BudgetMs( void ) { return 0.0f; }
-inline void		VK_Fluid_Submit( std::unique_ptr<fluid::GpuPacket> ) {}
-inline bool		VK_Fluid_TakeResult( std::unique_ptr<fluid::GpuResult> & ) { return false; }
+inline void		VK_Fluid_Submit( std::unique_ptr<fluid::gpuPacket_t> ) {}
+inline bool		VK_Fluid_TakeResult( std::unique_ptr<fluid::gpuResult_t> & ) { return false; }
 inline void		VK_Fluid_DropQueues( void ) {}
 inline void		VK_Fluid_SetListener( void (*)( void ) ) {}
 inline void		VK_Fluid_Collected( uint64_t ) {}
 #endif
-// End of Code Modification - GPU Blood Fluid
 
 #endif /* !__FLUIDGPU_H__ */

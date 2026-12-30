@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	One connection over UDP. Unreliable messages go out once, reliable ones are repeated until the other side has them.
+	Packets over the MTU are sent in fragments.
+
+===============================================================================
+*/
+
 #ifndef __MSGCHANNEL_H__
 #define __MSGCHANNEL_H__
 

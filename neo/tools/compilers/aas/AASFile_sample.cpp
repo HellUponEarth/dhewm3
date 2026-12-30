@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Questions about places: which area is this point in, where does a line leave the areas.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Common.h"
 

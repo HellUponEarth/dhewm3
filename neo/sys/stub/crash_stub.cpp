@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Crash Reports: Whole file is new. The systems without a crash watcher; the POSIX builds
+// The systems without a crash watcher; the POSIX builds
 // print a backtrace from their signal handler instead (sys/posix/posix_main.cpp).
 
 #include "sys/platform.h"
@@ -24,4 +24,3 @@ unsigned int Sys_CrashTime( void ) { return (unsigned int)Sys_Milliseconds(); }
 crashThread_t *Sys_CrashInitThread( const char * ) { return NULL; }
 void Sys_CrashReport( crashKind_t, const char * ) {}
 
-// End of Code Modification - Crash Reports

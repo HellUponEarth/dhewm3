@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Slow Frame Log
 // Where the time of a frame goes, on the processor and on the graphics card. While the game runs slower than
 // com_slowLogFps it writes that to the log by itself, so nobody has to type a command in the middle of a fight.
 // The benchmark reads the same sums.
@@ -74,7 +73,16 @@ void		ViewStep_Model( const char *name, double ms );
 bool		SlowLog_Measuring( void );
 void		SceneStep_Model( const char *name, double ms, size_t copiedBytes );
 
-// adds the time since the last call (or since it was made) to a step
+/*
+===============================================================================
+
+	idStepWatch
+
+	Adds the time since the last call (or since it was made) to a step
+
+===============================================================================
+*/
+
 class idStepWatch {
 public:
 				idStepWatch( void );
@@ -83,7 +91,16 @@ private:
 	double		last;
 };
 
-// the same for the steps of a view; does nothing when it is off
+/*
+===============================================================================
+
+	idViewStepWatch
+
+	The same for the steps of a view; does nothing when it is off
+
+===============================================================================
+*/
+
 class idViewStepWatch {
 public:
 	explicit	idViewStepWatch( bool on );
@@ -106,4 +123,3 @@ void		SlowLog_File( const char *name );		// a file was opened; from any thread
 void		SlowLog_LevelStarts( void );			// a level is loaded, its first frame comes next
 
 #endif /* !__FRAMETIMES_H__ */
-// End of Code Modification - Slow Frame Log

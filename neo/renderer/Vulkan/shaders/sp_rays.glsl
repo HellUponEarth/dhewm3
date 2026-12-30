@@ -1,17 +1,28 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Code Modification - Lumen GI: one ray of the bounce light: through the depth buffer as far as that knows the way, then through
+// one ray of the bounce light: through the depth buffer as far as that knows the way, then through
 // the ray tracing world, its light from the radiance cache. Shared by the screen probes (sp_trace.glsl) and the fast
 // gather (gi_fast.comp). Needs viewDepth, ids, gNormal, gEmissive, gAlbedo, pyramid, gParams, RAY_WORLD, RAY_MISS and
 // sp_common.glsl first.
 
+/*
+====================
+ToPixels
+====================
+*/
 vec2 ToPixels( vec4 clip ) {
 	vec2 ndc = clip.xy / clip.w;
 	return vec2( ( ndc.x + 1.0 ) * 0.5 * lc.renderSize.x, ( 1.0 - ndc.y ) * 0.5 * lc.renderSize.y );
 }
 
-// walks the nearest depth pyramid. True: the ray hits what pixel px shows, at distance t. False: nothing is in the way
-// up to t, what follows isn't known (behind something, off screen, end of the walk).
+/*
+====================
+TraceScreen
+
+	Walks the nearest depth pyramid. True: the ray hits what pixel px shows, at distance t. False: nothing is in the way
+	up to t, what follows isn't known (behind something, off screen, end of the walk).
+====================
+*/
 bool TraceScreen( vec3 origin, vec3 dir, float tMax, out float t, out ivec2 px ) {
 	t = 0.0;
 	px = ivec2( 0 );
@@ -78,7 +89,13 @@ bool TraceScreen( vec3 origin, vec3 dir, float tMax, out float t, out ivec2 px )
 	return false;
 }
 
-// the light a ray brings from a cache entry, or from its surface while the entry has none
+/*
+====================
+EntryRadiance
+
+	The light a ray brings from a cache entry, or from its surface while the entry has none
+====================
+*/
 vec3 EntryRadiance( uint index, vec3 p, vec3 n, vec3 albedo, vec3 emissive, vec3 dir, out float change ) {
 	change = 0.0;
 	bool shaded;
@@ -94,8 +111,14 @@ vec3 EntryRadiance( uint index, vec3 p, vec3 n, vec3 albedo, vec3 emissive, vec3
 	return radiance;
 }
 
-// the part of a ray that the depth buffer can answer. rgb: radiance, a: distance; false: go on in the world from start.
-// reach: how far to walk, gc.spParams2.x at most is what the depth buffer is good for
+/*
+====================
+ScreenRay
+
+	The part of a ray that the depth buffer can answer. rgb: radiance, a: distance; false: go on in the world from start.
+	reach: how far to walk, gc.spParams2.x at most is what the depth buffer is good for
+====================
+*/
 bool ScreenRay( vec3 origin, vec3 dir, float reach, out vec4 result, out float change, out float start ) {
 	result = vec4( 0.0 );
 	change = 0.0;
@@ -109,18 +132,16 @@ bool ScreenRay( vec3 origin, vec3 dir, float reach, out vec4 result, out float c
 		start = max( t * 0.98 - 1.0, 0.0 );
 		return false;
 	}
-	// Code Modification - Glowing Screens
 	if ( ScreenGlowsAt( origin, dir, t ) ) {
 		start = max( t - 3.0, 0.0 );
 		return false;
 	}
-	// End of Code Modification - Glowing Screens
 	vec3 p = ReconstructPosition( PixelToNdc( px ), texelFetch( viewDepth, px, 0 ).r );
 	vec3 n = DecodeNormal( texelFetch( gNormal, px, 0 ).rg );
 	vec3 albedo = vec3( 0.0 ), emissive = vec3( 0.0 );
-	uint index = CacheFindReady( p, n );	// Code Modification - Late Textures
+	uint index = CacheFindReady( p, n );
 	if ( index == ~0u ) {
-		albedo = ToLinear( texelFetch( gAlbedo, px, 0 ).rgb );	// Code Modification - Linear Light
+		albedo = ToLinear( texelFetch( gAlbedo, px, 0 ).rgb );
 		vec2 params = texelFetch( gParams, px, 0 ).rg;
 		if ( uint( params.g * 255.0 + 0.5 ) == SHADING_PBR ) {
 			albedo *= 1.0 - params.r;
@@ -132,11 +153,17 @@ bool ScreenRay( vec3 origin, vec3 dir, float reach, out vec4 result, out float c
 	return true;
 }
 
-// the rest of it, up to reach. kind: RAY_WORLD or RAY_MISS
+/*
+====================
+WorldRay
+
+	The rest of it, up to reach. kind: RAY_WORLD or RAY_MISS
+====================
+*/
 vec4 WorldRay( vec3 origin, vec3 dir, float start, float reach, out uint kind, out float change ) {
 	change = 0.0;
 	SceneHit hit;
-	SceneHitSource source;	// Code Modification - Late Textures
+	SceneHitSource source;
 	if ( TraceSceneSurface( origin + dir * start, dir, max( reach - start, 1.0 ), hit, source ) ) {
 		kind = RAY_WORLD;
 		float t = hit.t + start;
@@ -153,4 +180,3 @@ vec4 WorldRay( vec3 origin, vec3 dir, float start, float reach, out uint kind, o
 	}
 	return vec4( rest, reach );
 }
-// End of Code Modification - Lumen GI

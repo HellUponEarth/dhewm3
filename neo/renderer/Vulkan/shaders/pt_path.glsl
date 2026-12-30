@@ -9,17 +9,22 @@ layout( std430, set = 0, binding = 24 ) readonly buffer Reservoirs { Reservoir r
 const float PT_HIT_BIAS = 0.5;		// world units off a hit surface for the next rays
 const float PT_MAX_RADIANCE = 16.0;	// indirect radiance clamp (fireflies)
 
-// shading frame around n
-void Basis( vec3 n, out vec3 t, out vec3 b ) {
-	t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
-	b = cross( n, t );
-}
-
+/*
+====================
+SmithG1
+====================
+*/
 float SmithG1( float nx, float a2 ) {
 	return 2.0 * nx / ( nx + sqrt( a2 + ( 1.0 - a2 ) * nx * nx ) );
 }
 
-// one light of the cell at a hit, diffuse, with its shadow ray (next event estimation)
+/*
+====================
+HitDirect
+
+	One light of the cell at a hit, diffuse, with its shadow ray (next event estimation)
+====================
+*/
 vec3 HitDirect( SceneHit h, inout uint state ) {
 	uint base, count;
 	if ( !CellLights( h.position, base, count ) ) {
@@ -27,7 +32,7 @@ vec3 HitDirect( SceneHit h, inout uint state ) {
 	}
 	uint pick = min( uint( Rand( state ) * float( count ) ), count - 1u );
 	Light l = lights[lightGrid[base + 1u + pick]];
-	vec3 light = ToLinear( LightColorAt( l, h.position ) );	// Code Modification - Linear Light
+	vec3 light = ToLinear( LightColorAt( l, h.position ) );
 	if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
 		return vec3( 0.0 );
 	}
@@ -38,21 +43,33 @@ vec3 HitDirect( SceneHit h, inout uint state ) {
 		}
 		light *= nl;
 		if ( ( l.flags & LIGHT_NO_SHADOWS ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
-			light *= TraceShadowMask( h.position + h.normal * PT_HIT_BIAS, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
+			light *= TraceShadowMask( h.position + h.normal * PT_HIT_BIAS, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// casters by light
 		}
 	}
 	return light * float( count );
 }
 
-// A wall that shares its cache cell with a monitor finds the monitor's light in it, which is far too bright for a reflection.
-// Nothing else glows brighter than white.
+/*
+====================
+MonitorCell
+
+	A wall that shares its cache cell with a monitor finds the monitor's light in it, which is far too bright for a reflection.
+	Nothing else glows brighter than white.
+====================
+*/
 bool MonitorCell( uint index ) {
 	vec3 emissive = vec3( unpackHalf2x16( cacheEntries[index].emissiveRG ), unpackHalf2x16( cacheEntries[index].emissiveB ).x );
-	return Luma( emissive ) > 1.0;
+	return Luminance( emissive ) > 1.0;
 }
 
-// radiance leaving a hit towards the ray; bouncesLeft more diffuse bounces follow it. A reflection needs its light on the
-// texture at the hit: the cache has one color for a whole cell, which showed as colored squares on smooth metal.
+/*
+====================
+HitRadiance
+
+	Radiance leaving a hit towards the ray; bouncesLeft more diffuse bounces follow it. A reflection needs its light on the
+	texture at the hit: the cache has one color for a whole cell, which showed as colored squares on smooth metal.
+====================
+*/
 vec3 HitRadiance( SceneHit h, vec3 dir, bool reflection, int bouncesLeft, inout uint state ) {
 	if ( h.backFace ) {
 		return vec3( 0.0 );		// inside a closed mesh: no light
@@ -99,23 +116,46 @@ vec3 HitRadiance( SceneHit h, vec3 dir, bool reflection, int bouncesLeft, inout 
 	return radiance;
 }
 
-// The light a hit sends into a diffuse or a specular ray. Monitors light the room with many times the light of their picture
-// (SCREEN_LIGHT in GlassReflections.cpp); a reflection takes that back, like reflect_trace.comp, and shows the picture itself.
+/*
+====================
+LobeScale
+
+	The light a hit sends into a diffuse or a specular ray. Monitors light the room with many times the light of their picture
+	(SCREEN_LIGHT in GlassReflections.cpp); a reflection takes that back, like reflect_trace.comp, and shows the picture itself.
+====================
+*/
 float LobeScale( SceneHit h, bool specular ) {
 	return specular ? h.mirror : 1.0;
 }
 
-// how much of a texture a ray sees at its hit, for giRayCone: a pixel, widened by the roughness, in a reflection
+/*
+====================
+LobeCone
+
+	How much of a texture a ray sees at its hit, for giRayCone: a pixel, widened by the roughness, in a reflection
+====================
+*/
 float LobeCone( PTSurface s, bool specular ) {
 	return specular ? 2.0 * lc.renderSize.z + s.roughness * s.roughness : -1.0;
 }
 
+/*
+====================
+ClampRadiance
+====================
+*/
 vec3 ClampRadiance( vec3 c ) {
-	float l = Luma( c );
+	float l = Luminance( c );
 	return l > PT_MAX_RADIANCE ? c * ( PT_MAX_RADIANCE / l ) : c;
 }
 
-// the direct light of the pixel's reservoir, with its shadow ray: diffuse divided by the diffuse albedo, and specular
+/*
+====================
+ReservoirLight
+
+	The direct light of the pixel's reservoir, with its shadow ray: diffuse divided by the diffuse albedo, and specular
+====================
+*/
 void ReservoirLight( ivec2 pixel, PTSurface s, vec3 origin, vec3 albedoD, inout uint state, out vec3 diffuse, out vec3 specular ) {
 	diffuse = vec3( 0.0 );
 	specular = vec3( 0.0 );
@@ -127,7 +167,7 @@ void ReservoirLight( ivec2 pixel, PTSurface s, vec3 origin, vec3 albedoD, inout 
 			float visibility = 1.0;
 			if ( ( l.flags & ( LIGHT_AMBIENT | LIGHT_NO_SHADOWS ) ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
 				vec3 target = l.origin.xyz;
-				if ( l.origin.w > 0.0 ) {	// Code Modification - Lamp Sizes
+				if ( l.origin.w > 0.0 ) {
 					// soft shadows: a point of a light sized disc facing the surface
 					vec3 ld = normalize( target - s.p );
 					vec3 t, b;
@@ -135,7 +175,7 @@ void ReservoirLight( ivec2 pixel, PTSurface s, vec3 origin, vec3 albedoD, inout 
 					float a = Rand( state ) * 6.28318531;
 					target += ( t * cos( a ) + b * sin( a ) ) * ( sqrt( Rand( state ) ) * LampRadius( l, s.p ) );
 				}
-				visibility = TraceShadowMask( origin, target, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
+				visibility = TraceShadowMask( origin, target, ShadowMaskOfLight( l.flags ) );	// casters by light
 			}
 			diffuse += diff * ( r.W * visibility ) / albedoD;
 			specular += ( total - diff ) * ( r.W * visibility );

@@ -227,12 +227,22 @@ idVec3 idTetFlesh::SkinHome( void ) const {
 	return middle / tetra.numNodes;
 }
 
+/*
+====================
+idTetFlesh::Shift
+====================
+*/
 void idTetFlesh::Shift( const idVec3 &move ) {
 	for ( int i = 0; i < flesh.numNodes; i++ ) {
 		flesh.nodes[i].pos += move;
 	}
 }
 
+/*
+====================
+idTetFlesh::Push
+====================
+*/
 void idTetFlesh::Push( const idVec3 &speed ) {
 	for ( int i = 0; i < flesh.numNodes; i++ ) {
 		flesh.nodes[i].vel += speed;
@@ -278,6 +288,11 @@ void idTetFlesh::Throw( const idVec3 &push, const idVec3 &lead, float stray ) {
 	Kick( vec3_origin, stray );
 }
 
+/*
+====================
+idTetFlesh::Shatter
+====================
+*/
 void idTetFlesh::Shatter( float share ) {
 	flesh.Shatter( 1.0f - share, gameLocal.random );
 }

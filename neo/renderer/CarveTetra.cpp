@@ -55,9 +55,9 @@ typedef struct tetShape_s {
 } tetShape_t;
 
 /*
-=====================
+====================
 tetShape_s::Init
-=====================
+====================
 */
 void tetShape_s::Init( const tetraFlesh_t &tetra, const int tet ) {
 	const short *n = tetra.tets[tet];
@@ -72,9 +72,9 @@ void tetShape_s::Init( const tetraFlesh_t &tetra, const int tet ) {
 }
 
 /*
-=====================
+====================
 tetShape_s::Weights
-=====================
+====================
 */
 float tetShape_s::Weights( const idVec3 &p, float weight[4] ) const {
 	const idVec3 d = p - origin;
@@ -86,17 +86,22 @@ float tetShape_s::Weights( const idVec3 &p, float weight[4] ) const {
 	return ( least < 0.0f ) ? -least : 0.0f;
 }
 
+/*
+====================
+TetCenter
+====================
+*/
 static idVec3 TetCenter( const tetraFlesh_t &tetra, const int tet ) {
 	const short *n = tetra.tets[tet];
 	return ( tetra.nodes[n[0]].rest + tetra.nodes[n[1]].rest + tetra.nodes[n[2]].rest + tetra.nodes[n[3]].rest ) * 0.25f;
 }
 
 /*
-=====================
+====================
 FindTetraJoint
 
 	The joint for a node as this grain sees it, a new one if there is none
-=====================
+====================
 */
 static int FindTetraJoint( tetraFlesh_t &tetra, const int node, const int grain ) {
 	for ( int i = 0; i < tetra.numJoints; i++ ) {
@@ -134,9 +139,9 @@ static int FindTetraJoint( tetraFlesh_t &tetra, const int node, const int grain 
 }
 
 /*
-=====================
+====================
 idCarveModel::FillTetra
-=====================
+====================
 */
 bool idCarveModel::FillTetra( const carveHole_t &hole, tetraFlesh_t &tetra ) {
 	memset( &tetra, 0, sizeof( tetra ) );

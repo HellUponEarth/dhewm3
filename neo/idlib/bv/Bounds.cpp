@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Axis aligned box: cutting rays, bounding what a moving shape touches, projecting onto an axis.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/bv/Bounds.h"

@@ -18,7 +18,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "sound/snd_doppler.h"
 #include "sound/snd_wavebake.h"
 
-// Code Modification - Ray Traced Sound ////////////////////////////////////////////////////////////////
 /*
 ===============================================================================
 
@@ -66,6 +65,16 @@ typedef struct {
 } channelAcoustics_t;
 
 const int RT_MAX_PORTALS = 10;				// the most that idSoundWorldLocal::ResolveOrigin follows
+
+/*
+===============================================================================
+
+	idSoundTracer
+
+	The tracer thread and what it found out, see above.
+
+===============================================================================
+*/
 
 class idSoundTracer {
 public:
@@ -115,44 +124,31 @@ private:
 
 	// one half is read by the main thread while the tracer thread fills the other one
 	typedef struct {
-		idAcousticScene		scene;
-		idAcousticListener	listener;
+		idAcousticScene				scene;
+		idAcousticListener			listener;
 		idAcousticArray<source_t>	sources;
-		bool				ready;				// the scene and the listener are complete
-		bool				hasWaves;
-		waveListener_t		waveListener;
+		bool						ready;	// the scene and the listener are complete
+		bool						hasWaves;
+		waveListener_t				waveListener;
 	} half_t;
 
 	typedef struct {
 		const idRenderModel *	model;
-		const void *		signature;			// changes when the model is reloaded or its memory is reused
-		int					numIndexes;
-		int					changes;			// how often it was copied again
-		int					lastUsed;			// update
-		idAcousticMesh *	mesh;
+		const void *			signature;	// changes when the model is reloaded or its memory is reused
+		int						numIndexes;
+		int						changes;	// how often it was copied again
+		int						lastUsed;	// update
+		idAcousticMesh *		mesh;
 	} meshEntry_t;
-
-	void					FreeWaveEffect( void );
-	static int				ThreadMain( void *data );
-	void					RunUpdate( void );
-	bool					IsBusy( void );
-	void					WaitUntilIdle( void );
-	void					StartThread( void );
-	void					StopThread( void );
-	void					FreeMeshes( void );
-	void					FreeUnusedMeshes( void );
-
-	idAcousticMesh *		FindMesh( const idRenderModel *model, int &triBudget );
-	static bool				WindowOnTheWay( const idAcousticScene &scene, const idVec3 &source, const idVec3 *points, int numPoints, const idVec3 &listener );
-
-	half_t					halves[2];
-	int						front;				// the main thread's half
 
 	typedef struct {
 		const idAcousticMesh *	mesh;
-		idVec3				origin;
-		idMat3				axis;
+		idVec3					origin;
+		idMat3					axis;
 	} jobInstance_t;
+
+	half_t					halves[2];
+	int						front;				// the main thread's half
 
 	// the job of the tracer thread, written while it is idle
 	bool					jobReady;			// every part of the level is in it
@@ -204,8 +200,20 @@ private:
 	ALuint					waveCenterSlot;		// waveSlot plays into this one, 0 = straight to the speakers
 	ALuint					waveCenterEffect;
 	bool					waveFailed;
+
+	void					FreeWaveEffect( void );
+	static int				ThreadMain( void *data );
+	void					RunUpdate( void );
+	bool					IsBusy( void );
+	void					WaitUntilIdle( void );
+	void					StartThread( void );
+	void					StopThread( void );
+	void					FreeMeshes( void );
+	void					FreeUnusedMeshes( void );
+
+	idAcousticMesh *		FindMesh( const idRenderModel *model, int &triBudget );
+	static bool				WindowOnTheWay( const idAcousticScene &scene, const idVec3 &source, const idVec3 *points, int numPoints, const idVec3 &listener );
 };
 
-// End of Code Modification - Ray Traced Sound /////////////////////////////////////////////////////////
 
 #endif /* !__SND_RAYTRACE_H__ */

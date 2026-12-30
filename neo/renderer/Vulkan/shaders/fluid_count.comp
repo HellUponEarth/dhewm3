@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: the single numbers between the passes
+// the single numbers between the passes
 #include "fluid_common.glsl"
 layout( local_size_x = 1 ) in;
 
@@ -43,4 +43,3 @@ void main() {
 			break;
 	}
 }
-// End of Code Modification - GPU Blood Fluid

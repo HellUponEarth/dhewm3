@@ -124,10 +124,6 @@ public:
 	void					ParticleTexCoords( particleGen_t *g, idDrawVert *verts ) const;
 	void					ParticleColors( particleGen_t *g, idDrawVert *verts ) const;
 
-	const char *			GetCustomPathName();
-	const char *			GetCustomPathDesc();
-	int						NumCustomPathParms();
-	void					SetCustomPathType( const char *p );
 	void					operator=( const idParticleStage &src );
 
 

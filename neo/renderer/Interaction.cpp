@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idInteraction: one light on one entity, see Interaction.h.
+
+	Is a surface lit:			CreateInteraction makes the list, once
+	Every frame:				AddActiveInteraction hands lit surfaces and shadow casters to the view's light
+	Cutting out lit triangles:	R_CreateLightTris. Only fog, blend lights and translucent surfaces still need it,
+								R_WholeSurfaceIsEnough decides
+	How much is there:			the command showInteractionMemory
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
@@ -52,8 +66,14 @@ static idCVar r_movingLightLists( "r_movingLightLists", "0", CVAR_RENDERER | CVA
 // a hundred times the triangles id's had, and a room full of them comes into view at once.
 static const int WHOLE_SURFACE_TRIANGLES = 256;
 
-// Small surfaces at rest keep their lists: those are made once, and their bounds drop lights with nothing lit in view.
-// So does the level itself, whose surfaces reach through whole rooms.
+/*
+====================
+R_WholeSurfaceIsEnough
+
+	Small surfaces at rest keep their lists: those are made once, and their bounds drop lights with nothing lit in view.
+	So does the level itself, whose surfaces reach through whole rooms.
+====================
+*/
 static bool R_WholeSurfaceIsEnough( const idRenderEntityLocal *entityDef, const idRenderLightLocal *lightDef, const idMaterial *shader, const srfTriangles_t *tri ) {
 	if ( r_movingLightLists.GetBool() || entityDef->dynamicModel || shader->Coverage() == MC_TRANSLUCENT ) {
 		return false;
@@ -923,13 +943,13 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 			interactionGenerated = true;
 		}
 
-		// Code Modification - Vulkan Renderer Stage 12: the renderer traces shadow rays against the original
+		// Code Modification - Vulkan Renderer: the renderer traces shadow rays against the original
 		// surfaces (R_ShadowMap_AddCaster), so no stencil shadow volume is built. A surface that only casts a
 		// shadow (no light surface) must still keep the interaction from being made empty.
 		if ( HasShadows() && shader->SurfaceCastsShadow() && tri->silEdges != NULL ) {
 			interactionGenerated = true;
 		}
-		// End of Code Modification - Vulkan Renderer Stage 12
+		// End of Code Modification - Vulkan Renderer
 
 		// free the cull information when it's no longer needed
 		if ( sint->lightTris != LIGHT_TRIS_DEFERRED ) {
@@ -1059,7 +1079,7 @@ void idInteraction::AddActiveInteraction( void ) {
 				R_GlobalShaderOverride( &shader );
 				const bool local = !lightDef->parms.noShadows && sint->shader->TestMaterialFlag( MF_NOSELFSHADOW );
 				R_LinkLightSurf( local ? &vLight->localInteractions : &vLight->globalInteractions, sint->ambientTris,
-					vEntity, lightDef, shader, lightScissor, false );
+					vEntity, shader, lightScissor );
 			} else {
 			// End of Code Modification - Parallel Monsters
 
@@ -1094,26 +1114,6 @@ void idInteraction::AddActiveInteraction( void ) {
 					// touch the ambient surface so it won't get purged
 					vertexCache.Touch( lightTris->ambientCache );
 
-					// regenerate the lighting cache (for non-vertex program cards) if it has been purged
-					if ( !lightTris->lightingCache ) {
-						if ( !R_CreateLightingCache( entityDef, lightDef, lightTris ) ) {
-							// skip if we are out of vertex memory
-							continue;
-						}
-					}
-					// touch the light surface so it won't get purged
-					// (vertex program cards won't have a light cache at all)
-					if ( lightTris->lightingCache ) {
-						vertexCache.Touch( lightTris->lightingCache );
-					}
-
-					if ( !lightTris->indexCache && r_useIndexBuffers.GetBool() ) {
-						vertexCache.Alloc( lightTris->indexes, lightTris->numIndexes * sizeof( lightTris->indexes[0] ), &lightTris->indexCache, true );
-					}
-					if ( lightTris->indexCache ) {
-						vertexCache.Touch( lightTris->indexCache );
-					}
-
 					// add the surface to the light list
 
 					const idMaterial *shader = sint->shader;
@@ -1123,20 +1123,20 @@ void idInteraction::AddActiveInteraction( void ) {
 					// there are surfaces with NOSELFSHADOW
 					if ( sint->shader->Coverage() == MC_TRANSLUCENT ) {
 						R_LinkLightSurf( &vLight->translucentInteractions, lightTris,
-							vEntity, lightDef, shader, lightScissor, false );
+							vEntity, shader, lightScissor );
 					} else if ( !lightDef->parms.noShadows && sint->shader->TestMaterialFlag(MF_NOSELFSHADOW) ) {
 						R_LinkLightSurf( &vLight->localInteractions, lightTris,
-							vEntity, lightDef, shader, lightScissor, false );
+							vEntity, shader, lightScissor );
 					} else {
 						R_LinkLightSurf( &vLight->globalInteractions, lightTris,
-							vEntity, lightDef, shader, lightScissor, false );
+							vEntity, shader, lightScissor );
 					}
 				}
 			}
 			}	// Code Modification - Parallel Monsters
 		}
 
-		// Code Modification - Vulkan Renderer Stage 12: collect the original surfaces as shadow casters; the
+		// Code Modification - Vulkan Renderer: collect the original surfaces as shadow casters; the
 		// renderer traces its shadow rays against them. Uses the same "does this surface cast a shadow" test
 		// as CreateInteraction(). Stencil shadow volumes are no longer built or drawn.
 		if ( HasShadows() && sint->ambientTris && sint->shader && sint->shader->SurfaceCastsShadow()
@@ -1144,7 +1144,7 @@ void idInteraction::AddActiveInteraction( void ) {
 			R_ShadowMap_AddCaster( vLight, vEntity, lightDef, sint->shader, sint->ambientTris,
 				sint->shader->TestMaterialFlag( MF_NOSELFSHADOW ), shadowScissor );
 		}
-		// End of Code Modification - Vulkan Renderer Stage 12
+		// End of Code Modification - Vulkan Renderer
 	}
 }
 

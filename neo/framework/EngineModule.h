@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Engine Modules: Whole file is new.
 #ifndef __ENGINEMODULE_H__
 #define __ENGINEMODULE_H__
 
@@ -40,6 +39,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 
 class idDeclManager;
+
+/*
+===============================================================================
+
+	idEngineModule
+
+	One module that is compiled in from outside of this repository, see above.
+
+===============================================================================
+*/
 
 class idEngineModule {
 public:
@@ -77,4 +86,3 @@ void	EngineModules_EndLevelLoad( void );
 void	EngineModules_List( void );	// prints the compiled-in modules at startup
 
 #endif /* !__ENGINEMODULE_H__ */
-// End of Code Modification - Engine Modules

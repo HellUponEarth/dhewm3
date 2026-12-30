@@ -1,0 +1,475 @@
+# game-anim
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/game/anim/Anim.cpp
+
+- method `const char *idAnimManager::JointName( int index ) const`
+- method `idAnimManager::idAnimManager( void )`
+- method `idAnimManager::~idAnimManager( void )`
+- method `idMD5Anim *idAnimManager::GetAnim( const char *name )`
+- method `int idAnimManager::JointIndex( const char *name )`
+- method `void idAnimManager::FlushUnusedAnims( void )`
+- method `void idAnimManager::ListAnims( void ) const`
+- method `void idAnimManager::ReloadAnims( void )`
+- method `void idAnimManager::Shutdown( void )`
+- method `bool idMD5Anim::LoadAnim( const char *filename )`
+- method `bool idMD5Anim::Reload( void )`
+- method `const char *idMD5Anim::Name( void ) const` idMD5Anim::TotalMovementDelta
+- method `const idVec3 &idMD5Anim::TotalMovementDelta( void ) const`
+- method `idMD5Anim::idMD5Anim( void )`
+- method `idMD5Anim::~idMD5Anim( void )`
+- method `int idMD5Anim::Length( void ) const`
+- method `int idMD5Anim::NumFrames( void ) const`
+- method `int idMD5Anim::NumJoints( void ) const`
+- method `int idMD5Anim::NumRefs( void ) const`
+- method `size_t idMD5Anim::Allocated( void ) const`
+- method `void idMD5Anim::CheckModelHierarchy( const idRenderModel *model ) const`
+- method `void idMD5Anim::ConvertTimeToFrame( int time, int cyclecount, frameBlend_t &frame ) const`
+- method `void idMD5Anim::DecreaseRefs( void ) const`
+- method `void idMD5Anim::Free( void )`
+- method `void idMD5Anim::GetBounds( idBounds &bounds, int currentTime, int cyclecount ) const`
+- method `void idMD5Anim::GetInterpolatedFrame( frameBlend_t &frame, idJointQuat *joints, const int *index, int numIndexes ) const`
+- method `void idMD5Anim::GetOrigin( idVec3 &offset, int currentTime, int cyclecount ) const`
+- method `void idMD5Anim::GetOriginRotation( idQuat &rotation, int time, int cyclecount ) const`
+- method `void idMD5Anim::GetSingleFrame( int framenum, idJointQuat *joints, const int *index, int numIndexes ) const`
+- method `void idMD5Anim::IncreaseRefs( void ) const`
+
+## neo/game/anim/Anim.h
+
+- enum `enum AFJointModType_t` idAFPoseJointMod
+- enum `enum frameCommandType_t`
+- enum `enum jointModTransform_t` joint modifier modes. make sure to change script/doom_defs.script if you add any, or change their order.
+- typedef `typedef enum AFJointModType_t AFJointModType_t` idAFPoseJointMod
+- typedef `typedef enum frameCommandType_t frameCommandType_t`
+- typedef `typedef enum jointModTransform_t jointModTransform_t` joint modifier modes. make sure to change script/doom_defs.script if you add any, or change their order.
+- typedef `typedef struct animFlags_t animFlags_t`
+- typedef `typedef struct frameBlend_t frameBlend_t`
+- typedef `typedef struct frameCommand_t frameCommand_t`
+- typedef `typedef struct frameLookup_t frameLookup_t`
+- typedef `typedef struct jointAnimInfo_t jointAnimInfo_t`
+- typedef `typedef struct jointInfo_t jointInfo_t`
+- typedef `typedef struct jointMod_t jointMod_t`
+- function `int FRAME2MS( int framenum )` for converting from 24 frames per second to milliseconds
+- constant `AF_JOINTMOD_AXIS = 0`
+- constant `AF_JOINTMOD_BOTH = 2`
+- constant `AF_JOINTMOD_ORIGIN = 1`
+- constant `FC_AVIGAME = 40`
+- constant `FC_BEGINATTACK = 18`
+- constant `FC_CREATEMISSILE = 21`
+- constant `FC_DIRECTDAMAGE = 17`
+- constant `FC_DISABLE_CLIP = 34`
+- constant `FC_DISABLE_EYE_FOCUS = 28`
+- constant `FC_DISABLE_GRAVITY = 30`
+- constant `FC_DISABLE_LEG_IK = 38`
+- constant `FC_DISABLE_WALK_IK = 36`
+- constant `FC_ENABLE_CLIP = 33`
+- constant `FC_ENABLE_EYE_FOCUS = 27`
+- constant `FC_ENABLE_GRAVITY = 31`
+- constant `FC_ENABLE_LEG_IK = 37`
+- constant `FC_ENABLE_WALK_IK = 35`
+- constant `FC_ENDATTACK = 19`
+- constant `FC_EVENTFUNCTION = 2`
+- constant `FC_FIREMISSILEATTARGET = 23`
+- constant `FC_FOOTSTEP = 24`
+- constant `FC_FX = 29`
+- constant `FC_JUMP = 32`
+- constant `FC_LAUNCHMISSILE = 22`
+- constant `FC_LEFTFOOT = 25`
+- constant `FC_MELEE = 16`
+- constant `FC_MUZZLEFLASH = 20`
+- constant `FC_RECORDDEMO = 39`
+- constant `FC_RIGHTFOOT = 26`
+- constant `FC_SCRIPTFUNCTION = 0`
+- constant `FC_SCRIPTFUNCTIONOBJECT = 1`
+- constant `FC_SKIN = 13`
+- constant `FC_SOUND = 3`
+- constant `FC_SOUND_BODY = 6`
+- constant `FC_SOUND_BODY2 = 7`
+- constant `FC_SOUND_BODY3 = 8`
+- constant `FC_SOUND_CHATTER = 12`
+- constant `FC_SOUND_GLOBAL = 11`
+- constant `FC_SOUND_ITEM = 10`
+- constant `FC_SOUND_VOICE = 4`
+- constant `FC_SOUND_VOICE2 = 5`
+- constant `FC_SOUND_WEAPON = 9`
+- constant `FC_TRIGGER = 14`
+- constant `FC_TRIGGER_SMOKE_PARTICLE = 15`
+- constant `JOINTMOD_LOCAL = 1` modifies the joint's position or orientation in joint local space
+- constant `JOINTMOD_LOCAL_OVERRIDE = 2` sets the joint's position or orientation in joint local space
+- constant `JOINTMOD_NONE = 0` no modification
+- constant `JOINTMOD_WORLD = 3` modifies joint's position or orientation in model space
+- constant `JOINTMOD_WORLD_OVERRIDE = 4` sets the joint's position or orientation in model space
+- constant `const int ANIMCHANNEL_ALL` animation channels. make sure to change script/doom_defs.script if you add any channels, or change their order
+- constant `const int ANIMCHANNEL_EYELIDS`
+- constant `const int ANIMCHANNEL_HEAD`
+- constant `const int ANIMCHANNEL_LEGS`
+- constant `const int ANIMCHANNEL_TORSO`
+- constant `const int ANIM_MaxAnimsPerChannel`
+- constant `const int ANIM_MaxSyncedAnims`
+- constant `const int ANIM_NumAnimChannels` animation channels these can be changed by modmakers and licensees to be whatever they need.
+- macro `#define ANIM_QX`
+- macro `#define ANIM_QY`
+- macro `#define ANIM_QZ`
+- macro `#define ANIM_TX`
+- macro `#define ANIM_TY`
+- macro `#define ANIM_TZ`
+- struct `struct animFlags_t`
+- member `bool animFlags_t::ai_no_turn`
+- member `bool animFlags_t::anim_turn`
+- member `bool animFlags_t::prevent_idle_override`
+- member `bool animFlags_t::random_cycle_start`
+- struct `struct frameBlend_t`
+- member `float frameBlend_t::backlerp`
+- member `float frameBlend_t::frontlerp`
+- member `int frameBlend_t::cycleCount` how many times the anim has wrapped to the begining (0 for clamped anims)
+- member `int frameBlend_t::frame1`
+- member `int frameBlend_t::frame2`
+- struct `struct frameCommand_t`
+- member `const function_t *frameCommand_t::function`
+- member `const idDeclSkin *frameCommand_t::skin`
+- member `const idSoundShader *frameCommand_t::soundShader`
+- member `frameCommandType_t frameCommand_t::type`
+- member `idStr *frameCommand_t::string`
+- member `int frameCommand_t::index`
+- struct `struct frameLookup_t`
+- member `int frameLookup_t::firstCommand`
+- member `int frameLookup_t::num`
+- class `class idAFPoseJointMod`
+- method `idAFPoseJointMod::idAFPoseJointMod( void )`
+- member `AFJointModType_t idAFPoseJointMod::mod`
+- member `idMat3 idAFPoseJointMod::axis`
+- member `idVec3 idAFPoseJointMod::origin`
+- class `class idAnim`
+- member `animFlags_t idAnim::flags`
+- member `const class idDeclModelDef *idAnim::modelDef`
+- member `const idMD5Anim *[3] idAnim::anims`
+- member `idList<frameCommand_t> idAnim::frameCommands`
+- member `idList<frameLookup_t> idAnim::frameLookup`
+- member `idStr idAnim::name`
+- member `idStr idAnim::realname`
+- member `int idAnim::numAnims`
+- class `class idAnimBlend`
+- member `bool idAnimBlend::allowFrameCommands`
+- member `bool idAnimBlend::allowMove`
+- member `const class idDeclModelDef *idAnimBlend::modelDef`
+- member `float idAnimBlend::blendEndValue`
+- member `float idAnimBlend::blendStartValue`
+- member `float idAnimBlend::rate`
+- member `float[3] idAnimBlend::animWeights`
+- member `int idAnimBlend::blendDuration`
+- member `int idAnimBlend::blendStartTime`
+- member `int idAnimBlend::endtime`
+- member `int idAnimBlend::starttime`
+- member `int idAnimBlend::timeOffset`
+- member `short idAnimBlend::animNum`
+- member `short idAnimBlend::cycle`
+- member `short idAnimBlend::frame`
+- class `class idAnimManager`
+- method `void idAnimManager::ClearAnimsInUse( void )`
+- variable `static bool idAnimManager::forceExport`
+- member `idHashIndex idAnimManager::jointnamesHash`
+- member `idHashTable<idMD5Anim *> idAnimManager::animations`
+- member `idStrList idAnimManager::jointnames`
+- class `class idAnimator`
+- method `int idAnimator::NumExtraJoints( void ) const`
+- member `bool idAnimator::forceUpdate`
+- member `bool idAnimator::removeOriginOffset`
+- member `bool idAnimator::stoppedAnimatingUpdate`
+- member `const idDeclModelDef *idAnimator::modelDef`
+- member `float idAnimator::AFPoseBlendWeight`
+- member `idAnimBlend[5][3] idAnimator::channels`
+- member `idBounds idAnimator::AFPoseBounds`
+- member `idBounds idAnimator::frameBounds`
+- member `idEntity *idAnimator::entity`
+- member `idJointMat *idAnimator::joints`
+- member `idList<idAFPoseJointMod> idAnimator::AFPoseJointMods`
+- member `idList<idJointQuat> idAnimator::AFPoseJointFrame`
+- member `idList<int> idAnimator::AFPoseJoints`
+- member `idList<jointMod_t *> idAnimator::jointMods`
+- member `int idAnimator::AFPoseTime`
+- member `int idAnimator::lastTransformTime` mutable because the value is updated in CreateFrame
+- member `int idAnimator::numExtraJoints` Deep Cuts
+- member `int idAnimator::numJoints`
+- class `class idDeclModelDef : idDecl`
+- member `const idDeclSkin *idDeclModelDef::skin`
+- member `idList<idAnim *> idDeclModelDef::anims`
+- member `idList<int> idDeclModelDef::jointParents`
+- member `idList<int>[5] idDeclModelDef::channelJoints`
+- member `idList<jointInfo_t> idDeclModelDef::joints`
+- member `idRenderModel *idDeclModelDef::modelHandle`
+- member `idVec3 idDeclModelDef::offset`
+- class `class idMD5Anim`
+- method `size_t idMD5Anim::Size( void ) const`
+- member `idList<float> idMD5Anim::componentFrames`
+- member `idList<idBounds> idMD5Anim::bounds`
+- member `idList<idJointQuat> idMD5Anim::baseFrame`
+- member `idList<jointAnimInfo_t> idMD5Anim::jointInfo`
+- member `idStr idMD5Anim::name`
+- member `idVec3 idMD5Anim::totaldelta`
+- member `int idMD5Anim::animLength`
+- member `int idMD5Anim::frameRate`
+- member `int idMD5Anim::numAnimatedComponents`
+- member `int idMD5Anim::numFrames`
+- member `int idMD5Anim::numJoints`
+- member `int idMD5Anim::ref_count`
+- class `class idModelExport`
+- variable `static bool idModelExport::initialized`
+- member `bool idModelExport::force`
+- member `idStr idModelExport::commandLine`
+- member `idStr idModelExport::dest`
+- member `idStr idModelExport::src`
+- struct `struct jointAnimInfo_t`
+- member `int jointAnimInfo_t::animBits`
+- member `int jointAnimInfo_t::firstComponent`
+- member `int jointAnimInfo_t::nameIndex`
+- member `int jointAnimInfo_t::parentNum`
+- struct `struct jointInfo_t`
+- member `int jointInfo_t::channel`
+- member `jointHandle_t jointInfo_t::num`
+- member `jointHandle_t jointInfo_t::parentNum`
+- struct `struct jointMod_t`
+- member `idMat3 jointMod_t::mat`
+- member `idVec3 jointMod_t::pos`
+- member `jointHandle_t jointMod_t::jointnum`
+- member `jointModTransform_t jointMod_t::transform_axis`
+- member `jointModTransform_t jointMod_t::transform_pos`
+
+## neo/game/anim/Anim_Blend.cpp
+
+- function `const idDeclModelDef *ANIM_GetModelDefFromEntityDef( const idDict *args )`
+- variable `static const char *[5] channelNames`
+- method `bool idAnim::GetBounds( idBounds &bounds, int animNum, int time, int cyclecount ) const`
+- method `bool idAnim::GetOrigin( idVec3 &offset, int animNum, int time, int cyclecount ) const`
+- method `bool idAnim::GetOriginRotation( idQuat &rotation, int animNum, int currentTime, int cyclecount ) const`
+- method `bool idAnim::HasFrameCommands( void ) const`
+- method `const animFlags_t &idAnim::GetAnimFlags( void ) const`
+- method `const char *idAnim::AddFrameCommand( const class idDeclModelDef *modelDef, int framenum, idLexer &src, const idDict *def )` Returns NULL if no error.
+- method `const char *idAnim::FullName( void ) const`
+- method `const char *idAnim::Name( void ) const`
+- method `const idDeclModelDef *idAnim::ModelDef( void ) const`
+- method `const idMD5Anim *idAnim::MD5Anim( int num ) const` index 0 will never be NULL. Any anim >= NumAnims will return NULL.
+- method `const idVec3 &idAnim::TotalMovementDelta( void ) const`
+- method `idAnim::idAnim( const idDeclModelDef *modelDef, const idAnim *anim )`
+- method `idAnim::idAnim( void )`
+- method `idAnim::~idAnim( void )`
+- method `int idAnim::FindFrameForFrameCommand( frameCommandType_t framecommand, const frameCommand_t **command ) const` returns first frame (zero based) that command occurs. returns -1 if not found.
+- method `int idAnim::Length( void ) const`
+- method `int idAnim::NumAnims( void ) const`
+- method `int idAnim::NumFrames( void ) const`
+- method `void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const`
+- method `void idAnim::SetAnim( const idDeclModelDef *modelDef, const char *sourcename, const char *animname, int num, const idMD5Anim *[3] md5anims )`
+- method `void idAnim::SetAnimFlags( const animFlags_t &animflags )`
+- method `bool idAnimBlend::AddBounds( int currentTime, idBounds &bounds, bool removeOriginOffset ) const`
+- method `bool idAnimBlend::BlendAnim( int currentTime, int channel, int numJoints, idJointQuat *blendFrame, float &blendWeight, bool removeOrigin, bool overrideBlend, bool printInfo ) const`
+- method `bool idAnimBlend::FrameHasChanged( int currentTime ) const`
+- method `bool idAnimBlend::IsDone( int currentTime ) const`
+- method `bool idAnimBlend::SetSyncedAnimWeight( int num, float weight )`
+- method `const char *idAnimBlend::AnimFullName( void ) const` idAnimBlend::FullName
+- method `const char *idAnimBlend::AnimName( void ) const`
+- method `const idAnim *idAnimBlend::Anim( void ) const`
+- method `const idAnim *idAnimBlend::StartBlend( const idDeclModelDef *modelDef, int animnum, int currenttime, int blendtime )` What SetFrame, CycleAnim and PlayAnim have in common. Returns NULL if the model can't play the anim.
+- method `float idAnimBlend::GetWeight( int currenttime ) const`
+- method `idAnimBlend::idAnimBlend( void )`
+- method `int idAnimBlend::AnimNum( void ) const`
+- method `int idAnimBlend::AnimTime( int currenttime ) const`
+- method `int idAnimBlend::GetCycleCount( void ) const`
+- method `int idAnimBlend::GetEndTime( void ) const`
+- method `int idAnimBlend::GetFrameNumber( int currenttime ) const`
+- method `int idAnimBlend::GetStartTime( void ) const`
+- method `int idAnimBlend::Length( void ) const`
+- method `int idAnimBlend::NumFrames( void ) const`
+- method `int idAnimBlend::NumSyncedAnims( void ) const`
+- method `int idAnimBlend::PlayLength( void ) const`
+- method `void idAnimBlend::AllowFrameCommands( bool allow )`
+- method `void idAnimBlend::BlendDelta( int fromtime, int totime, idVec3 &blendDelta, float &blendWeight ) const`
+- method `void idAnimBlend::BlendDeltaRotation( int fromtime, int totime, idQuat &blendDelta, float &blendWeight ) const`
+- method `void idAnimBlend::BlendOrigin( int currentTime, idVec3 &blendPos, float &blendWeight, bool removeOriginOffset ) const`
+- method `void idAnimBlend::CallFrameCommands( idEntity *ent, int fromtime, int totime ) const`
+- method `void idAnimBlend::Clear( int currentTime, int clearTime )`
+- method `void idAnimBlend::CycleAnim( const idDeclModelDef *modelDef, int animnum, int currenttime, int blendtime )`
+- method `void idAnimBlend::PlayAnim( const idDeclModelDef *modelDef, int animnum, int currenttime, int blendtime )`
+- method `void idAnimBlend::Reset( const idDeclModelDef *_modelDef )`
+- method `void idAnimBlend::Restore( idRestoreGame *savefile, const idDeclModelDef *modelDef )` unarchives object from save game file
+- method `void idAnimBlend::Save( idSaveGame *savefile ) const` archives object for save game file
+- method `void idAnimBlend::SetCycleCount( int count )`
+- method `void idAnimBlend::SetFrame( const idDeclModelDef *modelDef, int animnum, int frame, int currenttime, int blendtime )`
+- method `void idAnimBlend::SetStartTime( int startTime )`
+- method `void idAnimBlend::SetWeight( float newweight, int currenttime, int blendtime )`
+- method `bool idAnimator::BlendAFPose( idJointQuat *blendFrame ) const`
+- method `bool idAnimator::CreateFrame( int animtime, bool force )`
+- method `bool idAnimator::FrameHasChanged( int animtime ) const`
+- method `bool idAnimator::GetBounds( int currentTime, idBounds &bounds )`
+- method `bool idAnimator::GetDeltaRotation( int fromtime, int totime, idMat3 &delta ) const`
+- method `bool idAnimator::GetJointLocalTransform( jointHandle_t jointHandle, int currentTime, idVec3 &offset, idMat3 &axis )`
+- method `bool idAnimator::GetJointTransform( jointHandle_t jointHandle, int currenttime, idVec3 &offset, idMat3 &axis )` idAnimator::GetJointTransform> gamex86.dll!idAnimator::ForceUpdate() Line 4268 C++
+- method `bool idAnimator::HasAnim( const char *name ) const`
+- method `bool idAnimator::IsAnimating( int currentTime ) const`
+- method `bool idAnimator::RemoveOrigin( void ) const`
+- method `const animFlags_t idAnimator::GetAnimFlags( int animnum ) const`
+- method `const char *idAnimator::AnimFullName( int animnum ) const`
+- method `const char *idAnimator::AnimName( int animnum ) const`
+- method `const char *idAnimator::GetJointName( jointHandle_t handle ) const`
+- method `const idAnim *idAnimator::GetAnim( int index ) const`
+- method `const idDeclModelDef *idAnimator::ModelDef( void ) const`
+- method `const idVec3 &idAnimator::TotalMovementDelta( int animnum ) const`
+- method `idAnimBlend *idAnimator::CurrentAnim( int channelNum )`
+- method `idAnimator::idAnimator( void )`
+- method `idAnimator::~idAnimator( void )`
+- method `idEntity *idAnimator::GetEntity( void ) const`
+- method `idRenderModel *idAnimator::ModelHandle( void ) const`
+- method `idRenderModel *idAnimator::SetModel( const char *modelname )`
+- method `int idAnimator::AnimLength( int animnum ) const`
+- method `int idAnimator::GetAnim( const char *name ) const`
+- method `int idAnimator::GetChannelForJoint( jointHandle_t joint ) const`
+- method `int idAnimator::NumAnims( void ) const`
+- method `int idAnimator::NumFrames( int animnum ) const`
+- method `int idAnimator::NumJoints( void ) const`
+- method `int idAnimator::NumSyncedAnims( int animnum ) const`
+- method `jointHandle_t idAnimator::GetFirstChild( const char *name ) const`
+- method `jointHandle_t idAnimator::GetFirstChild( jointHandle_t jointnum ) const`
+- method `jointHandle_t idAnimator::GetJointHandle( const char *name ) const`
+- method `jointMod_t *idAnimator::FindOrAddJointMod( jointHandle_t jointnum )` The list is sorted by joint. A new entry changes nothing yet.
+- method `size_t idAnimator::Allocated( void ) const`
+- method `size_t idAnimator::Size( void ) const`
+- method `void idAnimator::Clear( int channelNum, int currentTime, int cleartime )`
+- method `void idAnimator::ClearAFPose( void )`
+- method `void idAnimator::ClearAllAnims( int currentTime, int cleartime )`
+- method `void idAnimator::ClearAllJoints( void )`
+- method `void idAnimator::ClearForceUpdate( void )`
+- method `void idAnimator::ClearJoint( jointHandle_t jointnum )`
+- method `void idAnimator::CycleAnim( int channelNum, int animnum, int currenttime, int blendtime )`
+- method `void idAnimator::FinishAFPose( int animnum, const idBounds &bounds, const int time )`
+- method `void idAnimator::ForceUpdate( void )`
+- method `void idAnimator::FreeData( void )`
+- method `void idAnimator::GetDelta( int fromtime, int totime, idVec3 &delta ) const`
+- method `void idAnimator::GetJointList( const char *jointnames, idList<jointHandle_t> &jointList ) const`
+- method `void idAnimator::GetJoints( int *numJoints, idJointMat **jointsPtr )`
+- method `void idAnimator::GetOrigin( int currentTime, idVec3 &pos ) const`
+- method `void idAnimator::InitAFPose( void )`
+- method `void idAnimator::PlayAnim( int channelNum, int animnum, int currenttime, int blendTime )`
+- method `void idAnimator::PushAnims( int channel, int currentTime, int blendTime )`
+- method `void idAnimator::RemoveOriginOffset( bool remove )`
+- method `void idAnimator::Restore( idRestoreGame *savefile )` unarchives object from save game file
+- method `void idAnimator::Save( idSaveGame *savefile ) const` archives object for save game file
+- method `void idAnimator::ServiceAnims( int fromtime, int totime )`
+- method `void idAnimator::SetAFPoseBlendWeight( float blendWeight )`
+- method `void idAnimator::SetAFPoseJointMod( const jointHandle_t jointNum, const AFJointModType_t mod, const idMat3 &axis, const idVec3 &origin )`
+- method `void idAnimator::SetEntity( idEntity *ent )`
+- method `void idAnimator::SetExtraJoints( int num )` joints that only a cut model has, after those of the skeleton. GetJoints counts them, NumJoints doesn't; idTearManager::PoseFlaps moves them.
+- method `void idAnimator::SetFrame( int channelNum, int animnum, int frame, int currenttime, int blendtime )`
+- method `void idAnimator::SetJointAxis( jointHandle_t jointnum, jointModTransform_t transform_type, const idMat3 &mat )`
+- method `void idAnimator::SetJointPos( jointHandle_t jointnum, jointModTransform_t transform_type, const idVec3 &pos )`
+- method `void idAnimator::SyncAnimChannels( int channelNum, int fromChannelNum, int currenttime, int blendTime )` copies the current anim from fromChannelNum to channelNum. the copied anim will have frame commands disabled to avoid executing them twice.
+- method `bool idDeclModelDef::HasAnim( const char *name ) const`
+- method `bool idDeclModelDef::ParseAnim( idLexer &src, int numDefaultAnims )`
+- method `const char *idDeclModelDef::GetJointName( int jointHandle ) const`
+- method `const char *idDeclModelDef::GetModelName( void ) const`
+- method `const idAnim *idDeclModelDef::GetAnim( int index ) const`
+- method `const idDeclSkin *idDeclModelDef::GetDefaultSkin( void ) const`
+- method `const idDeclSkin *idDeclModelDef::GetSkin( void ) const`
+- method `const idJointQuat *idDeclModelDef::GetDefaultPose( void ) const`
+- method `const idList<jointInfo_t> &idDeclModelDef::Joints( void ) const`
+- method `const idVec3 &idDeclModelDef::GetVisualOffset( void ) const`
+- method `const int *idDeclModelDef::GetChannelJoints( int channel ) const`
+- method `const int *idDeclModelDef::JointParents( void ) const`
+- method `const jointInfo_t *idDeclModelDef::FindJoint( const char *name ) const`
+- method `const jointInfo_t *idDeclModelDef::GetJoint( int jointHandle ) const`
+- method `idDeclModelDef::idDeclModelDef( void )`
+- method `idDeclModelDef::~idDeclModelDef( void )`
+- method `idRenderModel *idDeclModelDef::ModelHandle( void ) const`
+- method `int idDeclModelDef::GetAnim( const char *name ) const`
+- method `int idDeclModelDef::GetSpecificAnim( const char *name ) const` Gets the exact anim for the name, without randomization.
+- method `int idDeclModelDef::NumAnims( void ) const`
+- method `int idDeclModelDef::NumJoints( void ) const`
+- method `int idDeclModelDef::NumJointsOnChannel( int channel ) const`
+- method `virtual bool idDeclModelDef::Parse( const char *text, const int textLength )`
+- method `virtual const char *idDeclModelDef::DefaultDefinition( void ) const`
+- method `virtual size_t idDeclModelDef::Size( void ) const`
+- method `virtual void idDeclModelDef::FreeData( void )`
+- method `void idDeclModelDef::CopyDecl( const idDeclModelDef *decl )`
+- method `void idDeclModelDef::GetJointList( const char *jointnames, idList<jointHandle_t> &jointList ) const`
+- method `void idDeclModelDef::SetupJoints( int *numJoints, idJointMat **jointList, idBounds &frameBounds, bool removeOriginOffset ) const`
+- method `void idDeclModelDef::Touch( void ) const`
+- method `virtual const char *idGameEdit::ANIM_GetAnimNameFromEntityDef( const idDict *args, int animNum )`
+- method `virtual const idMD5Anim *idGameEdit::ANIM_GetAnim( const char *fileName )`
+- method `virtual const idMD5Anim *idGameEdit::ANIM_GetAnimFromEntityDef( const char *classname, const char *animname )`
+- method `virtual const idVec3 &idGameEdit::ANIM_GetModelOffsetFromEntityDef( const char *classname )`
+- method `virtual idRenderModel *idGameEdit::ANIM_CreateMeshForAnim( idRenderModel *model, const char *classname, const char *animname, int frame, bool remove_origin_offset )`
+- method `virtual idRenderModel *idGameEdit::ANIM_GetModelFromEntityDef( const char *classname )` Animation system calls for non-game based skeletal rendering.
+- method `virtual idRenderModel *idGameEdit::ANIM_GetModelFromEntityDef( const idDict *args )`
+- method `virtual idRenderModel *idGameEdit::ANIM_GetModelFromName( const char *modelName )`
+- method `virtual int idGameEdit::ANIM_GetLength( const idMD5Anim *anim )`
+- method `virtual int idGameEdit::ANIM_GetNumAnimsFromEntityDef( const idDict *args )`
+- method `virtual int idGameEdit::ANIM_GetNumFrames( const idMD5Anim *anim )`
+- method `virtual void idGameEdit::ANIM_CreateAnimFrame( const idRenderModel *model, const idMD5Anim *anim, int numJoints, idJointMat *frame, int time, const idVec3 &offset, bool remove_origin_offset )`
+
+## neo/game/anim/Anim_Import.cpp
+
+- variable `static exporterInterface_t Maya_ConvertModel`
+- variable `static exporterShutdown_t Maya_Shutdown`
+- variable `static idStr Maya_Error` Maya conversion functions
+- variable `static uintptr_t importDLL`
+- method `bool idModelExport::ConvertMayaToMD5( void )` Checks if a Maya model should be converted to an MD5, and converts if if the time/date or version number has changed.
+- method `bool idModelExport::ExportAnim( const char *anim )`
+- method `bool idModelExport::ExportModel( const char *model )`
+- method `bool idModelExport::ParseOptions( idLexer &lex )`
+- method `idModelExport::idModelExport( void )`
+- method `int idModelExport::ExportDefFile( const char *filename )`
+- method `int idModelExport::ExportModels( const char *pathname, const char *extension )`
+- method `int idModelExport::ParseExportSection( idParser &parser )`
+- method `static bool idModelExport::CheckMayaInstall( void )` Determines if Maya is installed on the user's machine
+- method `static void idModelExport::LoadMayaDll( void )` Checks to see if we can load the Maya export dll
+- method `static void idModelExport::Shutdown( void )`
+- method `void idModelExport::Reset( void )`
+
+## neo/game/anim/Anim_Testmodel.cpp
+
+- method `idTestModel::idTestModel( void )`
+- method `idTestModel::~idTestModel( void )`
+- method `static idClass *idTestModel::CreateInstance( void )` MODEL TESTING Model viewing can begin with either "testmodel &lt;modelname>" The names must be the full pathname after the basedir, like "models/weapons/v_launch/tris.md3" or "players/male/tris.md3" Extension will default to ".ase" if not specified. Testmodel will create a fake entity 100 units in front of the current view position, directly facing the viewer. It will remain immobile, so you can ...
+- method `static void idTestModel::ArgCompletion_TestAnim( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `static void idTestModel::ArgCompletion_TestModel( const idCmdArgs &args, void (*)(const char *) callback )`
+- method `static void idTestModel::KeepTestModel_f( const idCmdArgs &args )` Makes the current test model permanent, allowing you to place multiple test models
+- method `static void idTestModel::TestAnim_f( const idCmdArgs &args )`
+- method `static void idTestModel::TestBlend_f( const idCmdArgs &args )`
+- method `static void idTestModel::TestModelNextAnim_f( const idCmdArgs &args )`
+- method `static void idTestModel::TestModelNextFrame_f( const idCmdArgs &args )`
+- method `static void idTestModel::TestModelPrevAnim_f( const idCmdArgs &args )`
+- method `static void idTestModel::TestModelPrevFrame_f( const idCmdArgs &args )`
+- method `static void idTestModel::TestModel_f( const idCmdArgs &args )` Creates a static modelDef in front of the current position, which can then be moved around
+- method `static void idTestModel::TestParticleStopTime_f( const idCmdArgs &args )`
+- method `static void idTestModel::TestShaderParm_f( const idCmdArgs &args )` Sets a shaderParm on an existing testModel
+- method `static void idTestModel::TestSkin_f( const idCmdArgs &args )` Sets a skin on an existing testModel
+- method `virtual bool idTestModel::ShouldConstructScriptObjectAtSpawn( void ) const` Called during idEntity::Spawn to see if it should construct the script object or not. Overridden by subclasses that need to spawn the script object themselves.
+- method `virtual idTypeInfo *idTestModel::GetType( void ) const` MODEL TESTING Model viewing can begin with either "testmodel &lt;modelname>" The names must be the full pathname after the basedir, like "models/weapons/v_launch/tris.md3" or "players/male/tris.md3" Extension will default to ".ase" if not specified. Testmodel will create a fake entity 100 units in front of the current view position, directly facing the viewer. It will remain immobile, so you can ...
+- method `virtual void idTestModel::Think( void )`
+- method `void idTestModel::BlendAnim( const idCmdArgs &args )`
+- method `void idTestModel::Event_Footstep( void )`
+- method `void idTestModel::NextAnim( const idCmdArgs &args )`
+- method `void idTestModel::NextFrame( const idCmdArgs &args )`
+- method `void idTestModel::PrevAnim( const idCmdArgs &args )`
+- method `void idTestModel::PrevFrame( const idCmdArgs &args )`
+- method `void idTestModel::Restore( idRestoreGame *savefile )`
+- method `void idTestModel::Save( idSaveGame *savefile )`
+- method `void idTestModel::Spawn( void )`
+- method `void idTestModel::StartAnim( void )` Shows "anim", on the head too if that has it.
+- method `void idTestModel::TestAnim( const idCmdArgs &args )`
+
+## neo/game/anim/Anim_Testmodel.h
+
+- class `class idTestModel : idAnimatedEntity`
+- variable `static idEventFunc<idTestModel>[] idTestModel::eventCallbacks`
+- variable `static idTypeInfo idTestModel::Type`
+- member `idAnim idTestModel::customAnim`
+- member `idAnimator *idTestModel::headAnimator`
+- member `idEntityPtr<idEntity> idTestModel::head`
+- member `idList<copyJoints_t> idTestModel::copyJoints`
+- member `idPhysics_Parametric idTestModel::physicsObj`
+- member `idStr idTestModel::animname`
+- member `int idTestModel::anim`
+- member `int idTestModel::animtime`
+- member `int idTestModel::frame`
+- member `int idTestModel::headAnim`
+- member `int idTestModel::mode`
+- member `int idTestModel::starttime`

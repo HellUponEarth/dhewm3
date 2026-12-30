@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: post-process edge anti-aliasing on the tone
+// post-process edge anti-aliasing on the tone
 // mapped image (r_vkEdgeAA), for when the temporal AA is off or leaves stair steps (sub pixel motion,
 // GUI surfaces in the world). Luma edges are found in the 3x3 neighborhood; the edge's orientation picks
 // the side to blend with; a search along the edge in both directions finds where it ends, and the pixel's
@@ -24,26 +24,53 @@ layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D aaOut;
 const int SEARCH_STEPS = 10;
 const float SEARCH_STEP_SIZE[SEARCH_STEPS] = float[]( 1.0, 1.0, 1.0, 1.0, 1.5, 2.0, 2.0, 2.0, 4.0, 8.0 );
 
-// perceptual luma of the display referred image
+/*
+====================
+Luma
+
+	Perceptual luma of the display referred image
+====================
+*/
 float Luma( vec3 c ) {
 	return sqrt( dot( c, vec3( 0.299, 0.587, 0.114 ) ) );
 }
 
+/*
+====================
+FetchColor
+====================
+*/
 vec3 FetchColor( ivec2 p ) {
 	return texelFetch( toned, clamp( p, ivec2( 0 ), pc.outRect.zw - 1 ), 0 ).rgb;
 }
 
+/*
+====================
+FetchLuma
+====================
+*/
 float FetchLuma( ivec2 p ) {
 	return Luma( FetchColor( p ) );
 }
 
-// bilinear sample at an output pixel position (pixel centers at .5), kept inside the view's area
+/*
+====================
+SampleColor
+
+	Bilinear sample at an output pixel position (pixel centers at .5), kept inside the view's area
+====================
+*/
 vec3 SampleColor( vec2 pos ) {
 	vec2 lo = vec2( 0.5 );
 	vec2 hi = vec2( pc.outRect.zw ) - 0.5;
 	return textureLod( sampler2D( toned, linearClamp ), clamp( pos, lo, hi ) / pc.sizes.xy, 0.0 ).rgb;
 }
 
+/*
+====================
+SampleLuma
+====================
+*/
 float SampleLuma( vec2 pos ) {
 	return Luma( SampleColor( pos ) );
 }
@@ -129,4 +156,3 @@ void main() {
 	vec2 samplePos = center + ( horizontal ? vec2( 0.0, offset * stepLength ) : vec2( offset * stepLength, 0.0 ) );
 	imageStore( aaOut, p, vec4( SampleColor( samplePos ), 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

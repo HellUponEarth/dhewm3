@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Curved surfaces of the maps, divided into triangles until they are smooth enough.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/geometry/Surface_Patch.h"
@@ -376,7 +384,6 @@ void idSurface_Patch::GenerateNormals( void ) {
 				count++;
 			}
 			if ( count == 0 ) {
-				//idLib::common->Printf("bad normal\n");
 				count = 1;
 			}
 			verts[j * width + i].normal = sum;

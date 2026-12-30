@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 10 ///////////////////////////////////////////////////////
 //
 // The path tracer of the Vulkan renderer (r_vkPathTracing, off by default): it replaces the deferred
 // lighting, the GI final gather's use and the reflections of the main 3D view with one path per pixel and
@@ -60,7 +59,7 @@ idCVar r_vkPTSpecularAlpha( "r_vkPTSpecularAlpha", "0.1", CVAR_RENDERER | CVAR_F
 idCVar r_vkPTPhiLuminance( "r_vkPTPhiLuminance", "4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "denoiser luminance edge stopping (standard deviations)" );
 idCVar r_vkPTPhiNormal( "r_vkPTPhiNormal", "128", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "denoiser normal edge stopping (power of N.N)" );
 
-// Code Modification - Path Reuse: ReSTIR GI and ReSTIR PT, adapted from https://github.com/yuphin/Lumen
+// ReSTIR GI and ReSTIR PT, adapted from https://github.com/yuphin/Lumen
 idCVar r_vkPTReuse( "r_vkPTReuse", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"pixels share the paths of their bounce light: 0 = each keeps its own, 1 = all but smooth reflections and near hits (ReSTIR GI), 2 = all (ReSTIR PT)", 0, 2 );
 idCVar r_vkPTReuseTemporal( "r_vkPTReuseTemporal", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "path reuse: keep good paths from the last frames" );
@@ -76,9 +75,7 @@ idCVar r_vkPTReuseRoughness( "r_vkPTReuseRoughness", "0.25", CVAR_RENDERER | CVA
 	"path reuse: reflections of smoother surfaces are traced again instead of sharing a hit", 0.0f, 1.0f );
 idCVar r_vkPTReuseDistance( "r_vkPTReuseDistance", "8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"path reuse: hits nearer than this are traced again instead of shared (world units)", 0.0f, 256.0f );
-// End of Code Modification - Path Reuse
 
-// Code Modification - Path Tracing Step Down
 idCVar r_vkPTAuto( "r_vkPTAuto", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"path tracing uses fewer samples while the GPU needs more than 90% of r_vkPTAutoMs per frame, and hands over to the normal lighting when that isn't enough" );
 idCVar r_vkPTAutoMs( "r_vkPTAutoMs", "16.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "GPU time per frame that r_vkPTAuto aims for", 4.0f, 100.0f );
@@ -92,7 +89,13 @@ static struct vkPTLoad_t {
 	float	ms;
 } vkptLoad;
 
-// Slower to come back each time: a room that is too much for the card must not flip between two kinds of lighting.
+/*
+====================
+VK_PT_UpdateLoad
+
+	Slower to come back each time: a room that is too much for the card must not flip between two kinds of lighting.
+====================
+*/
 static int VK_PT_UpdateLoad( void ) {
 	vkPTLoad_t &l = vkptLoad;
 	if ( !r_vkPTAuto.GetBool() || VK_Graph_ResolutionHeld() ) {
@@ -124,7 +127,6 @@ static int VK_PT_UpdateLoad( void ) {
 	}
 	return l.load;
 }
-// End of Code Modification - Path Tracing Step Down
 
 static const int VK_PT_MAX_ITERATIONS = 5;
 
@@ -134,13 +136,11 @@ typedef struct {
 	float		params2[4];
 	float		denoise[4];
 	uint32_t	denoise2[4];
-	// Code Modification - Path Reuse
 	uint32_t	reuse[4];
 	float		reuse2[4];
 	float		prevInvRows[3][4];
 	float		prevW0[4];
 	float		prevViewOrigin[4];
-	// End of Code Modification - Path Reuse
 } vkPTConstants_t;
 
 const uint32_t VK_PT_HISTORY	= 1;
@@ -150,19 +150,18 @@ const uint32_t VK_PT_TEMPORAL	= 8;
 const uint32_t VK_PT_VOLUMES	= 16;
 const uint32_t VK_PT_DENOISE_HISTORY	= 32;
 
-// Code Modification - Path Reuse: REUSE_* in pt_reuse_common.glsl, and the size of a PackedPath
+// REUSE_* in pt_reuse_common.glsl, and the size of a PackedPath
 const uint32_t VK_PT_REUSE_REPLAY	= 1;
 const uint32_t VK_PT_REUSE_ASK		= 2;
 const uint32_t VK_PT_REUSE_SPATIAL	= 4;
 const uint32_t VK_PT_REUSE_TEMPORAL	= 8;
 const int VK_PT_PATH_BYTES			= 32;
-// End of Code Modification - Path Reuse
 
 enum {
 	PTP_RESTIR,
 	PTP_SPATIAL,
 	PTP_TRACE,
-	PTP_REUSE_TRACE,	// Code Modification - Path Reuse: these two instead of PTP_TRACE
+	PTP_REUSE_TRACE,	// these two instead of PTP_TRACE
 	PTP_REUSE_SPATIAL,
 	PTP_TEMPORAL,
 	PTP_ATROUS,		// variant: iteration * 2 + parity
@@ -189,7 +188,7 @@ static struct {
 
 	// render resolution targets (window size)
 	nvrhi::BufferHandle				resInitial, resFinal[2];
-	nvrhi::BufferHandle				paths[2];		// Code Modification - Path Reuse: while r_vkPTReuse is on
+	nvrhi::BufferHandle				paths[2];		// while r_vkPTReuse is on
 	nvrhi::TextureHandle			guide[2], noisyD, noisyS, accD, accS, pingD[2], pingS[2], histD[2], histS[2], moments[2], length[2];
 	int								targetWidth, targetHeight;
 
@@ -206,11 +205,9 @@ static struct {
 	int								historyWidth, historyHeight;
 	bool							historyDenoised;
 
-	// Code Modification - Path Reuse
 	bool							reuse;
 	bool							historyReused;
 	float							prevInvRows[3][4], prevW0[4], prevViewOrigin[4];	// of the last path traced frame
-	// End of Code Modification - Path Reuse
 } vkpt;
 
 /*
@@ -221,35 +218,32 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_PT_Common
+====================
+*/
 static void VK_PT_Common( nvrhi::BindingSetDesc &d, bool scene ) {
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkpt.in.lightingConstants ) );
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 2, vkpt.constants ) );
 	VK_GI_WorldItems( d );	// GI constants (slot 1), surfaces, volumes, radiance cache
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_Material_GBuffer( VK_GBUFFER_NORMAL ) ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 5, VK_Material_GBuffer( VK_GBUFFER_ALBEDO ) ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 6, VK_Material_GBuffer( VK_GBUFFER_SPECULAR ) ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 7, VK_Material_GBuffer( VK_GBUFFER_PARAMS ) ) );
+	VK_Refl_GBufferItems( d );
 	if ( scene ) {
-		nvrhi::IBuffer *buffers[6] = {
-			VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-			VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-		for ( int i = 0; i < 6; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, buffers[i] ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, vkpt.in.tlas ) );
+		VK_AddSceneItems( d, vkpt.in.tlas );
 		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkpt.in.lights ) );
 		VK_GI_LightGridItems( d );	// slot 21
-		for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-		}
+		VK_AddSamplers( d );
 	}
 }
 
+/*
+====================
+VK_PT_Fill
+====================
+*/
 static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
-	int cur = variant & 1, prev = cur ^ 1;
-	vkPTPass_t &p = vkpt.passes[pass];
+	const int cur = variant & 1, prev = cur ^ 1;
+	const vkPTPass_t &p = vkpt.passes[pass];
 	VK_PT_Common( d, p.bindless );
 	if ( p.pushBytes > 0 ) {
 		d.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, p.pushBytes ) );
@@ -272,7 +266,6 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, vkpt.noisyD ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, vkpt.noisyS ) );
 			break;
-		// Code Modification - Path Reuse
 		case PTP_REUSE_TRACE:
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 18, VK_Material_GBuffer( VK_GBUFFER_MOTION ) ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 23, vkpt.guide[prev] ) );
@@ -289,7 +282,6 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, vkpt.noisyD ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, vkpt.noisyS ) );
 			break;
-		// End of Code Modification - Path Reuse
 		case PTP_TEMPORAL:
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 18, VK_Material_GBuffer( VK_GBUFFER_MOTION ) ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 23, vkpt.guide[prev] ) );
@@ -306,7 +298,7 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 17, vkpt.length[cur] ) );
 			break;
 		case PTP_ATROUS: {
-			int iteration = variant >> 1;
+			const int iteration = variant >> 1;
 			nvrhi::ITexture *inD = iteration == 0 ? vkpt.accD.Get() : vkpt.pingD[( iteration - 1 ) & 1].Get();
 			nvrhi::ITexture *inS = iteration == 0 ? vkpt.accS.Get() : vkpt.pingS[( iteration - 1 ) & 1].Get();
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 31, inD ) );
@@ -320,7 +312,7 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 		}
 		case PTP_COMPOSE: {
 			// source: 0 raw samples, 1 temporal accumulation, 2 + n the n-th a-trous output
-			int source = variant >> 1;
+			const int source = variant >> 1;
 			nvrhi::ITexture *d0 = source == 0 ? vkpt.noisyD.Get() : source == 1 ? vkpt.accD.Get() : vkpt.pingD[( source - 2 ) & 1].Get();
 			nvrhi::ITexture *s0 = source == 0 ? vkpt.noisyS.Get() : source == 1 ? vkpt.accS.Get() : vkpt.pingS[( source - 2 ) & 1].Get();
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 8, VK_Material_GBuffer( VK_GBUFFER_EMISSIVE ) ) );
@@ -332,51 +324,23 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 	}
 }
 
-// the binding layout from a set description: only the slots and types matter (as in vk_reflections.cpp)
-static nvrhi::BindingLayoutDesc VK_PT_LayoutFromSet( const nvrhi::BindingSetDesc &set ) {
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = nvrhi::ShaderType::Compute;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( const nvrhi::BindingSetItem &item : set.bindings ) {
-		if ( item.type == nvrhi::ResourceType::PushConstants ) {
-			desc.addItem( nvrhi::BindingLayoutItem::PushConstants( item.slot, item.range.byteSize ) );
-			continue;
-		}
-		bool found = false;
-		for ( nvrhi::BindingLayoutItem &existing : desc.bindings ) {
-			if ( existing.slot == item.slot && existing.type == item.type ) {
-				existing.setSize( Max( (uint32_t)existing.size, item.arrayElement + 1 ) );
-				found = true;
-				break;
-			}
-		}
-		if ( !found ) {
-			nvrhi::BindingLayoutItem li = {};
-			li.slot = item.slot;
-			li.type = item.type;
-			li.size = (uint16_t)( item.arrayElement + 1 );
-			desc.addItem( li );
-		}
-	}
-	return desc;
-}
-
+/*
+====================
+VK_PT_Set
+====================
+*/
 static nvrhi::IBindingSet *VK_PT_Set( int pass, int variant ) {
 	vkPTPass_t &p = vkpt.passes[pass];
 	nvrhi::BindingSetDesc desc;
 	VK_PT_Fill( pass, variant, desc );
-	for ( const nvrhi::BindingSetItem &item : desc.bindings ) {
-		if ( item.type != nvrhi::ResourceType::PushConstants && !item.resourceHandle ) {
-			return NULL;
-		}
-	}
-	if ( !p.sets[variant] || p.setDescs[variant] != desc ) {
-		p.sets[variant] = vkr.device->createBindingSet( desc, p.layout );
-		p.setDescs[variant] = desc;
-	}
-	return p.sets[variant];
+	return VK_KeepSet( p.sets[variant], p.setDescs[variant], desc, p.layout );
 }
 
+/*
+====================
+VK_PT_ForgetSets
+====================
+*/
 static void VK_PT_ForgetSets( void ) {
 	for ( int p = 0; p < PTP_COUNT; p++ ) {
 		for ( int i = 0; i < VK_PT_VARIANTS; i++ ) {
@@ -394,32 +358,35 @@ static void VK_PT_ForgetSets( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_PT_SetupPass
+====================
+*/
 static void VK_PT_SetupPass( int index, const char *shader, bool bindless, int pushBytes ) {
 	vkPTPass_t &pass = vkpt.passes[index];
 	pass.shader = shader;
 	pass.bindless = bindless;
 	pass.pushBytes = pushBytes;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( shader );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", shader );
+	nvrhi::ShaderHandle cs = VK_LoadShader( shader );
+	if ( !cs ) {
 		return;
 	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 	// the layout comes from a description of the set (only slots and types count, resources may be missing)
-	vkPathTracerInputs_t saved = vkpt.in;
+	const vkPathTracerInputs_t saved = vkpt.in;
 	memset( &vkpt.in, 0, sizeof( vkpt.in ) );
 	nvrhi::BindingSetDesc probe;
 	VK_PT_Fill( index, 2, probe );
 	vkpt.in = saved;
-	pass.layout = vkr.device->createBindingLayout( VK_PT_LayoutFromSet( probe ) );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( pass.layout );
-	if ( bindless ) {
-		desc.addBindingLayout( VK_BindlessLayout() );
-	}
-	pass.pipeline = cs ? vkr.device->createComputePipeline( desc ) : nullptr;
+	pass.layout = VK_LayoutFromSet( probe );
+	pass.pipeline = VK_CreateComputePipeline( cs, pass.layout, bindless );
 }
 
+/*
+====================
+VK_PT_Init
+====================
+*/
 void VK_PT_Init( void ) {
 	vkpt.initialized = false;
 	vkpt.targetWidth = vkpt.targetHeight = 0;
@@ -446,23 +413,21 @@ void VK_PT_Init( void ) {
 			return;
 		}
 	}
-	nvrhi::BufferDesc cb;
-	cb.byteSize = sizeof( vkPTConstants_t );
-	cb.isConstantBuffer = true;
-	cb.debugName = "path tracing constants";
-	cb.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	cb.keepInitialState = true;
-	vkpt.constants = vkr.device->createBuffer( cb );
+	vkpt.constants = VK_CreateConstants( "path tracing constants", sizeof( vkPTConstants_t ) );
 	vkpt.initialized = true;
 }
 
+/*
+====================
+VK_PT_Shutdown
+====================
+*/
 void VK_PT_Shutdown( void ) {
 	vkpt.initialized = false;
-	// Code Modification - Vulkan Renderer vid_restart Fix: the last view's inputs are raw pointers to resources of other modules,
+	// the last view's inputs are raw pointers to resources of other modules,
 	// which vid_restart destroys. The probe sets that Init() builds read them (BindingSetItem::ConstantBuffer
 	// asks the buffer for its description), so a stale pointer crashed the second Init().
 	memset( &vkpt.in, 0, sizeof( vkpt.in ) );
-	// End of Code Modification - Vulkan Renderer vid_restart Fix
 	VK_PT_ForgetSets();
 	for ( int p = 0; p < PTP_COUNT; p++ ) {
 		vkpt.passes[p].pipeline = nullptr;
@@ -487,18 +452,11 @@ void VK_PT_Shutdown( void ) {
 ================================================================================================
 */
 
-static nvrhi::TextureHandle VK_PT_Texture( const char *name, nvrhi::Format format ) {
-	nvrhi::TextureDesc desc;
-	desc.width = Max( vkr.width, 1 );
-	desc.height = Max( vkr.height, 1 );
-	desc.format = format;
-	desc.isUAV = true;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createTexture( desc );
-}
-
+/*
+====================
+VK_PT_Reservoirs
+====================
+*/
 static nvrhi::BufferHandle VK_PT_Reservoirs( const char *name, int bytes = 16 ) {
 	nvrhi::BufferDesc desc;
 	desc.byteSize = (uint64_t)Max( vkr.width, 1 ) * Max( vkr.height, 1 ) * bytes;
@@ -510,6 +468,11 @@ static nvrhi::BufferHandle VK_PT_Reservoirs( const char *name, int bytes = 16 ) 
 	return vkr.device->createBuffer( desc );
 }
 
+/*
+====================
+VK_PT_EnsureTargets
+====================
+*/
 static void VK_PT_EnsureTargets( void ) {
 	if ( vkpt.resInitial && vkpt.targetWidth == vkr.width && vkpt.targetHeight == vkr.height ) {
 		return;
@@ -517,26 +480,32 @@ static void VK_PT_EnsureTargets( void ) {
 	vkpt.resInitial = VK_PT_Reservoirs( "light reservoirs" );
 	vkpt.resFinal[0] = VK_PT_Reservoirs( "light reservoirs 0" );
 	vkpt.resFinal[1] = VK_PT_Reservoirs( "light reservoirs 1" );
-	vkpt.noisyD = VK_PT_Texture( "path traced diffuse", nvrhi::Format::RGBA16_FLOAT );
-	vkpt.noisyS = VK_PT_Texture( "path traced specular", nvrhi::Format::RGBA16_FLOAT );
-	vkpt.accD = VK_PT_Texture( "accumulated diffuse", nvrhi::Format::RGBA16_FLOAT );
-	vkpt.accS = VK_PT_Texture( "accumulated specular", nvrhi::Format::RGBA16_FLOAT );
+	vkpt.noisyD = VK_CreateImage( "path traced diffuse", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpt.noisyS = VK_CreateImage( "path traced specular", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpt.accD = VK_CreateImage( "accumulated diffuse", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpt.accS = VK_CreateImage( "accumulated specular", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 	for ( int i = 0; i < 2; i++ ) {
-		vkpt.guide[i] = VK_PT_Texture( "path tracing guide", nvrhi::Format::RGBA16_FLOAT );
-		vkpt.pingD[i] = VK_PT_Texture( "filtered diffuse", nvrhi::Format::RGBA16_FLOAT );
-		vkpt.pingS[i] = VK_PT_Texture( "filtered specular", nvrhi::Format::RGBA16_FLOAT );
-		vkpt.histD[i] = VK_PT_Texture( "diffuse history", nvrhi::Format::RGBA16_FLOAT );
-		vkpt.histS[i] = VK_PT_Texture( "specular history", nvrhi::Format::RGBA16_FLOAT );
-		vkpt.moments[i] = VK_PT_Texture( "denoiser moments", nvrhi::Format::RGBA16_FLOAT );
-		vkpt.length[i] = VK_PT_Texture( "denoiser history length", nvrhi::Format::R16_FLOAT );
+		vkpt.guide[i] = VK_CreateImage( "path tracing guide", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkpt.pingD[i] = VK_CreateImage( "filtered diffuse", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkpt.pingS[i] = VK_CreateImage( "filtered specular", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkpt.histD[i] = VK_CreateImage( "diffuse history", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkpt.histS[i] = VK_CreateImage( "specular history", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkpt.moments[i] = VK_CreateImage( "denoiser moments", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkpt.length[i] = VK_CreateImage( "denoiser history length", vkr.width, vkr.height, nvrhi::Format::R16_FLOAT );
 	}
 	vkpt.targetWidth = vkr.width;
 	vkpt.targetHeight = vkr.height;
 	vkpt.historySerial = 0;
-	vkpt.paths[0] = vkpt.paths[1] = nullptr;	// Code Modification - Path Reuse: the window has a new size
+	vkpt.paths[0] = vkpt.paths[1] = nullptr;	// the window has a new size
 }
 
-// Code Modification - Path Reuse: 64 bytes per pixel, 127 MB at 1080p, that only its users pay for
+/*
+====================
+VK_PT_EnsurePaths
+
+	64 bytes per pixel, 127 MB at 1080p, that only its users pay for
+====================
+*/
 static void VK_PT_EnsurePaths( void ) {
 	if ( vkpt.reuse == ( vkpt.paths[0] != nullptr ) ) {
 		return;
@@ -555,7 +524,6 @@ static void VK_PT_EnsurePaths( void ) {
 		}
 	}
 }
-// End of Code Modification - Path Reuse
 
 /*
 ================================================================================================
@@ -565,6 +533,11 @@ static void VK_PT_EnsurePaths( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_PT_Dispatch
+====================
+*/
 static void VK_PT_Dispatch( nvrhi::ICommandList *cmd, int pass, int variant, bool bindless, const void *push = NULL, int pushBytes = 0 ) {
 	nvrhi::IBindingSet *set = VK_PT_Set( pass, variant );
 	if ( !set ) {
@@ -583,18 +556,22 @@ static void VK_PT_Dispatch( nvrhi::ICommandList *cmd, int pass, int variant, boo
 	cmd->dispatch( ( vkpt.width + 7 ) / 8, ( vkpt.height + 7 ) / 8 );
 }
 
+/*
+====================
+VK_PT_Pass
+====================
+*/
 static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkpt.constants, &vkpt.frameConstants, sizeof( vkpt.frameConstants ) );
-	int cur = vkpt.cur;
+	const int cur = vkpt.cur;
 	VK_PT_Dispatch( cmd, PTP_RESTIR, cur, true );
 	VK_PT_Dispatch( cmd, PTP_SPATIAL, cur, true );
-	// Code Modification - Path Reuse
 	if ( vkpt.reuse ) {
 		VK_PT_Dispatch( cmd, PTP_REUSE_TRACE, cur, true );
 		VK_PT_Dispatch( cmd, PTP_REUSE_SPATIAL, cur, true );
-	} else
-	// End of Code Modification - Path Reuse
-	VK_PT_Dispatch( cmd, PTP_TRACE, cur, true );
+	} else {
+		VK_PT_Dispatch( cmd, PTP_TRACE, cur, true );
+	}
 	int source = 0;
 	if ( vkpt.denoise ) {
 		VK_PT_Dispatch( cmd, PTP_TEMPORAL, cur, false );
@@ -611,7 +588,7 @@ static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 		}
 	}
 	// compose variants: the source's index into the ping-pong chain matters only by parity past the first two
-	int composeSource = source < 2 ? source : 2 + ( ( source - 2 ) & 1 );
+	const int composeSource = source < 2 ? source : 2 + ( ( source - 2 ) & 1 );
 	VK_PT_Dispatch( cmd, PTP_COMPOSE, composeSource * 2 + cur, false );
 }
 
@@ -623,24 +600,25 @@ static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_PT_AddPasses
+====================
+*/
 bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	if ( !vkpt.initialized || !r_vkPathTracing.GetBool() || !VK_Backend_IsHistoryView() || !VK_GI_Active()
 		|| !in.tlasReal || !in.lights || !in.litImage || in.renderWidth <= 0 || in.renderHeight <= 0 ) {
 		vkpt.historySerial = 0;
 		return false;
 	}
-	// Code Modification - Path Tracing Step Down
 	const int load = VK_PT_UpdateLoad();
 	if ( load == VK_PT_LOAD_OFF ) {
 		vkpt.historySerial = 0;
 		return false;
 	}
-	// End of Code Modification - Path Tracing Step Down
 	VK_PT_EnsureTargets();
-	// Code Modification - Path Reuse
 	vkpt.reuse = r_vkPTReuse.GetInteger() > 0;
 	VK_PT_EnsurePaths();
-	// End of Code Modification - Path Reuse
 	vkpt.in = in;
 	vkpt.width = Min( in.renderWidth, vkpt.targetWidth );
 	vkpt.height = Min( in.renderHeight, vkpt.targetHeight );
@@ -650,7 +628,7 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 
 	// last frame's reservoirs and history: same size, path traced the frame before; the denoiser's history
 	// also needs the a-trous pass that writes it
-	bool history = vkpt.historySerial != 0 && vkpt.historySerial + 1 == vkr.frameSerial
+	const bool history = vkpt.historySerial != 0 && vkpt.historySerial + 1 == vkr.frameSerial
 		&& vkpt.historyWidth == vkpt.width && vkpt.historyHeight == vkpt.height;
 
 	vkPTConstants_t &c = vkpt.frameConstants;
@@ -678,7 +656,6 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 		c.params[2] |= VK_PT_DENOISE_HISTORY;
 	}
 
-	// Code Modification - Path Reuse
 	if ( vkpt.reuse ) {
 		const int neighbors = r_vkPTReuseNeighbors.GetInteger() >> load;
 		c.reuse[0] = ( r_vkPTReuse.GetInteger() > 1 ? VK_PT_REUSE_REPLAY : 0 )
@@ -699,9 +676,8 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	memcpy( vkpt.prevW0, in.w0, sizeof( vkpt.prevW0 ) );
 	memcpy( vkpt.prevViewOrigin, in.viewOrigin, sizeof( vkpt.prevViewOrigin ) );
 	vkpt.historyReused = vkpt.reuse;
-	// End of Code Modification - Path Reuse
 
-	int pass = VK_Graph_AddPass( "path tracing", VKQ_GRAPHICS, VK_PT_Pass, NULL );
+	const int pass = VK_Graph_AddPass( "path tracing", VKQ_GRAPHICS, VK_PT_Pass, NULL );
 	if ( in.tlasPass >= 0 ) {
 		VK_Graph_DependsOn( pass, in.tlasPass );
 	}
@@ -713,4 +689,3 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	vkpt.historyDenoised = vkpt.denoise;
 	return true;
 }
-// End of Code Modification - Vulkan Renderer Stage 10 ////////////////////////////////////////////////

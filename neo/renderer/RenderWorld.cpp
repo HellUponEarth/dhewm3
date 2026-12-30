@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderWorldLocal: the functions the game calls, see RenderWorld.h for what each one does.
+
+	An entity or light changes:	UpdateEntityDef, UpdateLightDef
+	A frame:					RenderScene. It ends in R_RenderView (tr_main.cpp)
+	Bullets and use:			Trace, ModelTrace, GuiTrace
+	Blood and bullet holes:		ProjectDecalOntoWorld, ProjectDecal, ProjectOverlay
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/Session.h"
@@ -254,7 +267,13 @@ int c_callbackUpdate;
 idCVar r_skipUnchangedPose( "r_skipUnchangedPose", "1", CVAR_RENDERER | CVAR_BOOL,
 	"keep the skinned snapshot of an animated entity whose update has the same pose and parms as the last one" );
 
-// 0 = no joints; never 0 otherwise
+/*
+====================
+R_JointsHash
+
+	0 = no joints; never 0 otherwise
+====================
+*/
 static uint64_t R_JointsHash( const renderEntity_t *re ) {
 	if ( !re->joints || re->numJoints <= 0 ) {
 		return 0;
@@ -667,6 +686,11 @@ int idRenderWorldLocal::NoteJoinedDecal( const idFixedWinding &winding, const id
 // End of Code Modification - Joined Decals
 
 // Code Modification - Decal Volumes
+/*
+====================
+R_HasTranslucentSurface
+====================
+*/
 static bool R_HasTranslucentSurface( const idRenderModel *model ) {
 	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
 		const idMaterial *shader = model->Surface( i )->shader;
@@ -867,6 +891,11 @@ typedef struct {
 
 static idList<pendingOverlay_t>	pendingOverlays;
 
+/*
+====================
+R_DropPendingOverlays
+====================
+*/
 static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t entity ) {
 	for ( int i = pendingOverlays.Num() - 1; i >= 0; i-- ) {
 		if ( pendingOverlays[i].world == world && ( entity < 0 || pendingOverlays[i].entity == entity ) ) {
@@ -875,6 +904,11 @@ static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t en
 	}
 }
 
+/*
+====================
+R_ProjectPendingOverlays
+====================
+*/
 void R_ProjectPendingOverlays( void ) {
 	for ( int i = 0; i < pendingOverlays.Num(); i++ ) {
 		const pendingOverlay_t o = pendingOverlays[i];
@@ -902,6 +936,11 @@ idRenderWorldLocal::ProjectSkinOverlay
 ====================
 */
 // Code Modification - Blood On Bodies
+/*
+====================
+idRenderWorldLocal::ProjectSkinOverlay
+====================
+*/
 void idRenderWorldLocal::ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id ) {
 	idRenderEntityLocal *def = entityHandle >= 0 && entityHandle < entityDefs.Num() ? entityDefs[entityHandle] : NULL;
 	if ( !def || def->parms.hModel->IsDynamicModel() != DM_CACHED ) {
@@ -1043,6 +1082,11 @@ struct sceneScope_t {
 	~sceneScope_t( void ) { sceneDepth--; }
 };
 
+/*
+====================
+R_FrontEndBusy
+====================
+*/
 bool R_FrontEndBusy( void ) {
 	return sceneDepth > 0 || tr.currentRenderCrop > 0;
 }
@@ -1183,19 +1227,6 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 		WriteRenderView( renderView );
 	}
 
-#if 0
-	for ( int i = 0 ; i < entityDefs.Num() ; i++ ) {
-		idRenderEntityLocal	*def = entityDefs[i];
-		if ( !def ) {
-			continue;
-		}
-		if ( def->parms.callback ) {
-			continue;
-		}
-		if ( def->parms.hModel->IsDynamicModel() == DM_CONTINUOUS ) {
-		}
-	}
-#endif
 
 	R_Interp_RestoreWorld( this );	// Code Modification - Uncapped Frame Rate
 
@@ -1375,8 +1406,7 @@ int idRenderWorldLocal::BoundsInAreas( const idBounds &bounds, int *areas, int m
 	int numAreas = 0;
 
 	assert( areas );
-	//assert( bounds[0][0] <= bounds[1][0] && bounds[0][1] <= bounds[1][1] && bounds[0][2] <= bounds[1][2] );
-	// DG: apparently this happens sometimes.. handle it more gracefully than an assertion.
+	// DG: apparently this happens sometimes, so warn instead of asserting
 	if ( bounds[0][0] > bounds[1][0] || bounds[0][1] > bounds[1][1] || bounds[0][2] > bounds[1][2] ) {
 		common->Warning( "idRenderWorld::BoundsInAreas() called with invalid bounds: { { %f %f %f }, { %f %f %f } } !",
 		                 bounds[0][0], bounds[0][1], bounds[0][2], bounds[1][0], bounds[1][1], bounds[1][2] );
@@ -1477,6 +1507,11 @@ guiPoint_t	idRenderWorldLocal::GuiTrace( qhandle_t entityHandle, const idVec3 st
 // Code Modification - Fast Model Traces: 0 = not possible, trace the snapshot, 1 = traced, 2 = traced, but compare with the snapshot
 extern idCVar r_fastModelTrace;
 
+/*
+====================
+R_ModelTracePose
+====================
+*/
 static int R_ModelTracePose( idRenderEntityLocal *def, const idVec3 &start, const idVec3 &end, const float radius, modelTrace_t &trace ) {
 	// inside a view the snapshot is there already
 	if ( r_fastModelTrace.GetInteger() == 0 || tr.viewDef || !def->parms.joints || !def->parms.hModel ) {
@@ -1536,7 +1571,6 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 	trace.fraction = 1.0f;
 
 	if ( entityHandle < 0 || entityHandle >= entityDefs.Num() ) {
-//		common->Error( "idRenderWorld::ModelTrace: index = %i", entityHandle );
 		return false;
 	}
 
@@ -1632,24 +1666,38 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 	return ( trace.fraction < 1.0f );
 }
 
-/*
-===================
-idRenderWorldLocal::Trace
-===================
-*/
 // FIXME: _D3XP added those.
-const char* playerModelExcludeList[] = {
+static const char* playerModelExcludeList[] = {
 	"models/md5/characters/player/d3xp_spplayer.md5mesh",
 	"models/md5/characters/player/head/d3xp_head.md5mesh",
 	"models/md5/weapons/pistol_world/worldpistol.md5mesh",
 	NULL
 };
 
-const char* playerMaterialExcludeList[] = {
+static const char* playerMaterialExcludeList[] = {
 	"muzzlesmokepuff",
 	NULL
 };
 
+/*
+====================
+R_NameInList
+====================
+*/
+static bool R_NameInList( const char *name, const char * const *list ) {
+	for ( ; *list; list++ ) {
+		if ( !idStr::Cmp( name, *list ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+===================
+idRenderWorldLocal::Trace
+===================
+*/
 bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, bool skipDynamic, bool skipPlayer /*_D3XP*/ ) const {
 	areaReference_t * ref;
 	idRenderEntityLocal *def;
@@ -1695,24 +1743,9 @@ bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const 
 					continue;
 				}
 
-#if 1	/* _D3XP addition. could use a cleaner approach */
-				if ( skipPlayer ) {
-					idStr name = model->Name();
-					const char *exclude;
-					int k;
-
-					for ( k = 0; playerModelExcludeList[k]; k++ ) {
-						exclude = playerModelExcludeList[k];
-						if ( name == exclude ) {
-							break;
-						}
-					}
-
-					if ( playerModelExcludeList[k] ) {
-						continue;
-					}
+				if ( skipPlayer && R_NameInList( model->Name(), playerModelExcludeList ) ) {
+					continue;
 				}
-#endif
 
 				model = R_EntityDefDynamicModel( def );
 				if ( !model ) {
@@ -1738,24 +1771,9 @@ bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const 
 					continue;
 				}
 
-#if 1 /* _D3XP addition. could use a cleaner approach */
-				if ( skipPlayer ) {
-					idStr name = shader->GetName();
-					const char *exclude;
-					int k;
-
-					for ( k = 0; playerMaterialExcludeList[k]; k++ ) {
-						exclude = playerMaterialExcludeList[k];
-						if ( name == exclude ) {
-							break;
-						}
-					}
-
-					if ( playerMaterialExcludeList[k] ) {
-						continue;
-					}
+				if ( skipPlayer && R_NameInList( shader->GetName(), playerMaterialExcludeList ) ) {
+					continue;
 				}
-#endif
 
 				tri = surf->geometry;
 
@@ -2098,56 +2116,6 @@ void idRenderWorldLocal::PushVolumeIntoTree_r( idRenderEntityLocal *def, idRende
 
 	// exact check all the points against the node plane
 	front = back = false;
-#ifdef MACOS_X	//loop unrolling & pre-fetching for performance
-	const idVec3 norm = node->plane.Normal();
-	const float plane3 = node->plane[3];
-	float D0, D1, D2, D3;
-
-	for ( i = 0 ; i < numPoints - 4; i+=4 ) {
-		D0 = points[i+0] * norm + plane3;
-		D1 = points[i+1] * norm + plane3;
-		if ( !front && D0 >= 0.0f ) {
-			front = true;
-		} else if ( !back && D0 <= 0.0f ) {
-			back = true;
-		}
-		D2 = points[i+1] * norm + plane3;
-		if ( !front && D1 >= 0.0f ) {
-			front = true;
-		} else if ( !back && D1 <= 0.0f ) {
-			back = true;
-		}
-		D3 = points[i+1] * norm + plane3;
-		if ( !front && D2 >= 0.0f ) {
-			front = true;
-		} else if ( !back && D2 <= 0.0f ) {
-			back = true;
-		}
-
-		if ( !front && D3 >= 0.0f ) {
-			front = true;
-		} else if ( !back && D3 <= 0.0f ) {
-			back = true;
-		}
-		if ( back && front ) {
-			break;
-		}
-	}
-	if(!(back && front)) {
-		for (; i < numPoints ; i++ ) {
-			float d;
-			d = points[i] * node->plane.Normal() + node->plane[3];
-			if ( d >= 0.0f ) {
-				front = true;
-			} else if ( d <= 0.0f ) {
-				back = true;
-			}
-			if ( back && front ) {
-				break;
-			}
-		}
-	}
-#else
 	for ( i = 0 ; i < numPoints ; i++ ) {
 		float d;
 
@@ -2161,7 +2129,6 @@ void idRenderWorldLocal::PushVolumeIntoTree_r( idRenderEntityLocal *def, idRende
 			break;
 		}
 	}
-#endif
 	if ( front ) {
 		nodeNum = node->children[0];
 		if ( nodeNum ) {	// 0 = solid
@@ -2549,17 +2516,6 @@ void idRenderWorldLocal::DebugScreenRect( const idVec4 &color, const idScreenRec
 	for ( i = 0; i < 4; i++ ) {
 		DebugLine( color, p[i], p[(i+1)&3], false );
 	}
-}
-
-/*
-================
-idRenderWorldLocal::DrawTextLength
-
-  returns the length of the given text
-================
-*/
-float idRenderWorldLocal::DrawTextLength( const char *text, float scale, int len ) {
-	return RB_DrawTextLength( text, scale, len );
 }
 
 /*

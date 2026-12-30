@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 10: the path tracer's shading pass, one path per pixel.
+// the path tracer's shading pass, one path per pixel.
 //   direct light: the pixel's ReSTIR reservoir (one light, its contribution weight) with one shadow ray
 //   indirect: one ray from the G-buffer surface, diffuse (cosine) or specular (GGX visible normals, Heitz
 //     2018) chosen by the lobes' reflectance; at each hit its emissive plus one light of the hit's grid
@@ -16,7 +16,7 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #include "lighting_common.glsl"
 #include "pbr_brdf.glsl"
-#include "wet_surface.glsl"	// Code Modification - Wet Surfaces
+#include "wet_surface.glsl"
 #define GI_SAMPLE_VOLUMES
 layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
 layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
@@ -67,8 +67,8 @@ void main() {
 
 	// one indirect path
 	vec3 f0 = SpecularF0( s );
-	float pd = Luma( DiffuseAlbedo( s ) );
-	float ps = Luma( f0 );
+	float pd = Luminance( DiffuseAlbedo( s ) );
+	float ps = Luminance( f0 );
 	float specProb = ( pd + ps ) > 0.0 ? clamp( ps / ( pd + ps ), 0.1, 0.9 ) : 0.5;
 	bool specLobe = Rand( state ) < specProb;
 	vec3 dir;
@@ -111,4 +111,3 @@ void main() {
 	imageStore( outDiffuse, pixel, vec4( diffuse, 0.0 ) );
 	imageStore( outSpecular, pixel, vec4( specular, specLobe ? hitDistance : 0.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 10

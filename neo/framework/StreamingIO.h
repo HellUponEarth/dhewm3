@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Streaming I/O: Whole file is new. See framework/StreamingIO.cpp.
+// See framework/StreamingIO.cpp.
 
 #ifndef __FRAMEWORK_STREAMINGIO_H__
 #define __FRAMEWORK_STREAMINGIO_H__
@@ -58,11 +58,9 @@ typedef bool		( *streamIOReader_t )( idFile *file, void *dest, void *data );
 int					StreamIO_ReadWith( idFile *file, int length, void *dest, int priority, streamIOReader_t reader, void *data );
 streamIOStatus_t	StreamIO_Status( int handle );
 void				StreamIO_Release( int handle );	// cancels a queued read, waits for one in progress
-int					StreamIO_Pending( void );		// queued and reading requests
 
 // statistics since StreamIO_Init(): finished reads, their megabytes and the I/O thread's time reading
 void				StreamIO_GetStats( int &reads, double &megabytes, double &readMsec );
 
 #endif /* !__FRAMEWORK_STREAMINGIO_H__ */
 
-// End of Code Modification - Streaming I/O

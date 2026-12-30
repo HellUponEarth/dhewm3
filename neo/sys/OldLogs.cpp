@@ -17,7 +17,13 @@ namespace fs = std::filesystem;
 
 static const size_t	OLDLOGS_KEPT = 200;		// a playthrough in short sittings, at some hundred KB each
 
-// only files named by OldLogs_Keep are ever deleted, whatever else the player puts into the folder
+/*
+====================
+IsOldLog
+
+	only files named by OldLogs_Keep are ever deleted, whatever else the player puts into the folder
+====================
+*/
 static bool IsOldLog( const std::string &name ) {
 	static const char pattern[] = "0000-00-00_00-00-00.txt";
 	if ( name.size() != sizeof( pattern ) - 1 ) {
@@ -31,6 +37,11 @@ static bool IsOldLog( const std::string &name ) {
 	return true;
 }
 
+/*
+====================
+DeleteOldest
+====================
+*/
 static void DeleteOldest( const fs::path &logs ) {
 	std::error_code error;
 	std::vector<fs::path> old;
@@ -50,6 +61,11 @@ static void DeleteOldest( const fs::path &logs ) {
 	}
 }
 
+/*
+====================
+OldLogs_Keep
+====================
+*/
 void OldLogs_Keep( const char *folder, const char *logName ) {
 	try {
 		const fs::path log = fs::path( folder ) / logName;

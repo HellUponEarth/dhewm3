@@ -34,7 +34,8 @@ public:
 		int						numPoints;
 		idVec4					points[16];
 
-		float					Area( void ) const;
+		float					SignedArea( void ) const;		// > 0 if the corners go around counterclockwise
+		float					Area( void ) const { return idMath::Fabs( SignedArea() ); }
 		idVec2					Center( void ) const;
 	} glassPoly_t;
 

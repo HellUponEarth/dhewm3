@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Compiles the script language to statements (statement_t) for the interpreter, in one pass.
+
+	New operator:			idCompiler::opcodes and its OP_ value, then the case in idInterpreter::Execute
+	New statement:			ParseStatement. Expressions: GetExpression, GetTerm
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Timer.h"
 #include "framework/FileSystem.h"
@@ -816,38 +827,6 @@ void idCompiler::ParseName( idStr &name ) {
 
 /*
 ============
-idCompiler::SkipOutOfFunction
-
-For error recovery, pops out of nested braces
-============
-*/
-void idCompiler::SkipOutOfFunction( void ) {
-	while( braceDepth ) {
-		parserPtr->SkipBracedSection( false );
-		braceDepth--;
-	}
-	NextToken();
-}
-
-/*
-============
-idCompiler::SkipToSemicolon
-
-For error recovery
-============
-*/
-void idCompiler::SkipToSemicolon( void ) {
-	do {
-		if ( CheckToken( ";" ) ) {
-			return;
-		}
-
-		NextToken();
-	} while( !eof );
-}
-
-/*
-============
 idCompiler::CheckType
 
 Parses a variable type, including functions types
@@ -1313,7 +1292,6 @@ idVarDef *idCompiler::ParseValue( void ) {
 				Error( "Unknown value \"%s::%s\"", namespaceDef->GlobalName(), name.c_str() );
 			}
 		}
-		//def = LookupDef( name, basetype );
 	}
 
 	return def;
@@ -1468,14 +1446,6 @@ bool idCompiler::TypeMatches( etype_t type1, etype_t type2 ) const {
 	if ( type1 == type2 ) {
 		return true;
 	}
-
-	//if ( ( type1 == ev_entity ) && ( type2 == ev_object ) ) {
-	//	return true;
-	//}
-
-	//if ( ( type2 == ev_entity ) && ( type1 == ev_object ) ) {
-	//	return true;
-	//}
 
 	return false;
 }
@@ -2282,16 +2252,8 @@ void idCompiler::ParseFunctionDef( idTypeDef *returnType, const char *name ) {
 	}
 
 // Disabled code since it caused a function to fall through to the next function when last statement is in the form "if ( x ) { return; }"
-#if 0
-	// don't bother adding a return opcode if the "return" statement was used.
-	if ( ( func->firstStatement == gameLocal.program.NumStatements() ) || ( gameLocal.program.GetStatement( gameLocal.program.NumStatements() - 1 ).op != OP_RETURN ) ) {
-		// emit an end of statements opcode
-		EmitOpcode( OP_RETURN, 0, 0 );
-	}
-#else
 	// always emit the return opcode
 	EmitOpcode( OP_RETURN, 0, 0 );
-#endif
 
 	// record the number of statements in the function
 	func->numStatements = gameLocal.program.NumStatements() - func->firstStatement;

@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Long range routes: travel times from area to area, kept per cluster and per goal in a cache.
+
+	Route to a goal:		RouteToGoalArea. Doors and other obstacles: SetAreaState, AddObstacle
+	Nearest hiding place:	FindNearestGoal
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "Game_local.h"
 

@@ -29,6 +29,14 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	Walks the tree of a model with the volume of a trace and hands each node's polygons and brushes to the tests.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Trace model vs. polygonal model collision detection.
 
 ===============================================================================

@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Vulkan Texture Compression ///////////////////////////////////////////////////////
 //
 // The CPU version of bc_compress.comp's block encoder, the same algorithm. vk_glemu.cpp uses it for the
 // texture levels whose size isn't a multiple of the 4x4 block (the 2x2 and 1x1 mipmaps, odd sized images):
@@ -26,20 +25,36 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 namespace vkbc {
 
+/*
+====================
+Pack565
+====================
+*/
 inline uint32_t Pack565( const float c[3] ) {
-	float r = c[0] < 0.0f ? 0.0f : ( c[0] > 1.0f ? 1.0f : c[0] );
-	float g = c[1] < 0.0f ? 0.0f : ( c[1] > 1.0f ? 1.0f : c[1] );
-	float b = c[2] < 0.0f ? 0.0f : ( c[2] > 1.0f ? 1.0f : c[2] );
+	const float r = c[0] < 0.0f ? 0.0f : ( c[0] > 1.0f ? 1.0f : c[0] );
+	const float g = c[1] < 0.0f ? 0.0f : ( c[1] > 1.0f ? 1.0f : c[1] );
+	const float b = c[2] < 0.0f ? 0.0f : ( c[2] > 1.0f ? 1.0f : c[2] );
 	return ( (uint32_t)( r * 31.0f + 0.5f ) << 11 ) | ( (uint32_t)( g * 63.0f + 0.5f ) << 5 ) | (uint32_t)( b * 31.0f + 0.5f );
 }
 
+/*
+====================
+Unpack565
+====================
+*/
 inline void Unpack565( uint32_t v, float c[3] ) {
 	c[0] = (float)( ( v >> 11 ) & 31u ) / 31.0f;
 	c[1] = (float)( ( v >> 5 ) & 63u ) / 63.0f;
 	c[2] = (float)( v & 31u ) / 31.0f;
 }
 
-// texels: 16 RGB in 0..1; out: endpoints word, indices
+/*
+====================
+EncodeColor
+
+	texels: 16 RGB in 0..1; out: endpoints word, indices
+====================
+*/
 inline void EncodeColor( const float texels[16][3], uint32_t out[2] ) {
 	float lo[3], hi[3], mean[3] = { 0.0f, 0.0f, 0.0f };
 	for ( int c = 0; c < 3; c++ ) {
@@ -52,11 +67,11 @@ inline void EncodeColor( const float texels[16][3], uint32_t out[2] ) {
 			mean[c] += texels[i][c] / 16.0f;
 		}
 	}
-	float extent[3] = { hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2] };
-	int main = ( extent[1] >= extent[0] && extent[1] >= extent[2] ) ? 1 : ( extent[0] >= extent[2] ? 0 : 2 );
+	const float extent[3] = { hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2] };
+	const int main = ( extent[1] >= extent[0] && extent[1] >= extent[2] ) ? 1 : ( extent[0] >= extent[2] ? 0 : 2 );
 	float cov[3] = { 0.0f, 0.0f, 0.0f };
 	for ( int i = 0; i < 16; i++ ) {
-		float dm = texels[i][main] - mean[main];
+		const float dm = texels[i][main] - mean[main];
 		for ( int c = 0; c < 3; c++ ) {
 			cov[c] += ( texels[i][c] - mean[c] ) * dm;
 		}
@@ -65,7 +80,7 @@ inline void EncodeColor( const float texels[16][3], uint32_t out[2] ) {
 	for ( int c = 0; c < 3; c++ ) {
 		a[c] = cov[c] < 0.0f ? hi[c] : lo[c];
 		b[c] = cov[c] < 0.0f ? lo[c] : hi[c];
-		float inset = ( b[c] - a[c] ) / 16.0f;
+		const float inset = ( b[c] - a[c] ) / 16.0f;
 		a[c] += inset;
 		b[c] -= inset;
 	}
@@ -92,7 +107,7 @@ inline void EncodeColor( const float texels[16][3], uint32_t out[2] ) {
 			for ( uint32_t k = 0; k < 4; k++ ) {
 				float dist = 0.0f;
 				for ( int c = 0; c < 3; c++ ) {
-					float d = texels[i][c] - palette[k][c];
+					const float d = texels[i][c] - palette[k][c];
 					dist += d * d;
 				}
 				if ( dist < bestDist ) {
@@ -107,6 +122,11 @@ inline void EncodeColor( const float texels[16][3], uint32_t out[2] ) {
 	out[1] = indices;
 }
 
+/*
+====================
+EncodeAlpha
+====================
+*/
 inline void EncodeAlpha( const float alphas[16], uint32_t out[2] ) {
 	float lo = alphas[0], hi = alphas[0];
 	for ( int i = 0; i < 16; i++ ) {
@@ -116,7 +136,7 @@ inline void EncodeAlpha( const float alphas[16], uint32_t out[2] ) {
 	uint32_t a0 = (uint32_t)( hi * 255.0f + 0.5f ), a1 = (uint32_t)( lo * 255.0f + 0.5f );
 	uint64_t bits = a0 | ( a1 << 8 );
 	if ( a0 != a1 ) {
-		float f0 = a0 / 255.0f, f1 = a1 / 255.0f;
+		const float f0 = a0 / 255.0f, f1 = a1 / 255.0f;
 		for ( int i = 0; i < 16; i++ ) {
 			float t = ( alphas[i] - f1 ) / ( f0 - f1 );
 			t = t < 0.0f ? 0.0f : ( t > 1.0f ? 1.0f : t );
@@ -129,7 +149,13 @@ inline void EncodeAlpha( const float alphas[16], uint32_t out[2] ) {
 	out[1] = (uint32_t)( bits >> 32 );
 }
 
-// a whole level: rgba (w * h * 4 bytes) into BC1 (8 bytes per block) or BC3 (16 bytes per block) blocks
+/*
+====================
+EncodeLevel
+
+	A whole level: rgba (w * h * 4 bytes) into BC1 (8 bytes per block) or BC3 (16 bytes per block) blocks
+====================
+*/
 inline void EncodeLevel( const uint8_t *rgba, int w, int h, bool bc3, uint8_t *blocks ) {
 	const int bw = ( w + 3 ) / 4, bh = ( h + 3 ) / 4;
 	for ( int by = 0; by < bh; by++ ) {
@@ -158,12 +184,18 @@ inline void EncodeLevel( const uint8_t *rgba, int w, int h, bool bc3, uint8_t *b
 	}
 }
 
-// Code Modification - Image Cache: a slower, better encoder for the image cache (Image_load.cpp), which encodes
+// a slower, better encoder for the image cache (Image_load.cpp), which encodes
 // each image once and keeps the result on disk. It starts from EncodeColor's endpoints, then refines them twice
 // by least squares over the chosen palette indices and keeps whichever endpoints give the smaller error.
 // Endpoints of a block are fitted in the 0..1 range of each channel.
 
-// palette indices (2 bits per texel) and the summed squared error for the endpoints c0 > c1 (565)
+/*
+====================
+ColorIndices
+
+	Palette indices (2 bits per texel) and the summed squared error for the endpoints c0 > c1 (565)
+====================
+*/
 inline float ColorIndices( const float texels[16][3], uint32_t c0, uint32_t c1, uint32_t &indices ) {
 	indices = 0;
 	float e0[3], e1[3], palette[4][3];
@@ -173,7 +205,7 @@ inline float ColorIndices( const float texels[16][3], uint32_t c0, uint32_t c1, 
 		float err = 0.0f;
 		for ( int i = 0; i < 16; i++ ) {
 			for ( int c = 0; c < 3; c++ ) {
-				float d = texels[i][c] - e0[c];
+				const float d = texels[i][c] - e0[c];
 				err += d * d;
 			}
 		}
@@ -192,7 +224,7 @@ inline float ColorIndices( const float texels[16][3], uint32_t c0, uint32_t c1, 
 		for ( uint32_t k = 0; k < 4; k++ ) {
 			float dist = 0.0f;
 			for ( int c = 0; c < 3; c++ ) {
-				float d = texels[i][c] - palette[k][c];
+				const float d = texels[i][c] - palette[k][c];
 				dist += d * d;
 			}
 			if ( dist < bestDist ) {
@@ -206,6 +238,11 @@ inline float ColorIndices( const float texels[16][3], uint32_t c0, uint32_t c1, 
 	return err;
 }
 
+/*
+====================
+EncodeColorRefined
+====================
+*/
 inline void EncodeColorRefined( const float texels[16][3], uint32_t out[2] ) {
 	uint32_t first[2];
 	EncodeColor( texels, first );
@@ -218,7 +255,7 @@ inline void EncodeColorRefined( const float texels[16][3], uint32_t out[2] ) {
 	for ( int iteration = 0; iteration < 2 && bestErr > 0.0f && c0 != c1; iteration++ ) {
 		float aa = 0.0f, ab = 0.0f, bb = 0.0f, at[3] = { 0.0f, 0.0f, 0.0f }, bt[3] = { 0.0f, 0.0f, 0.0f };
 		for ( int i = 0; i < 16; i++ ) {
-			float w = weight[( indices >> ( 2 * i ) ) & 3], v = 1.0f - w;
+			const float w = weight[( indices >> ( 2 * i ) ) & 3], v = 1.0f - w;
 			aa += w * w;
 			ab += w * v;
 			bb += v * v;
@@ -227,7 +264,7 @@ inline void EncodeColorRefined( const float texels[16][3], uint32_t out[2] ) {
 				bt[c] += v * texels[i][c];
 			}
 		}
-		float det = aa * bb - ab * ab;
+		const float det = aa * bb - ab * ab;
 		if ( det < 1e-6f ) {
 			break;
 		}
@@ -245,7 +282,7 @@ inline void EncodeColorRefined( const float texels[16][3], uint32_t out[2] ) {
 			n1 = t;
 		}
 		uint32_t newIndices;
-		float err = ColorIndices( texels, n0, n1, newIndices );
+		const float err = ColorIndices( texels, n0, n1, newIndices );
 		if ( err >= bestErr ) {
 			break;
 		}
@@ -258,8 +295,14 @@ inline void EncodeColorRefined( const float texels[16][3], uint32_t out[2] ) {
 	}
 }
 
-// block rows [rowBegin, rowEnd) of a level, with the refined color encoder (the image cache splits a level's
-// rows over worker threads)
+/*
+====================
+EncodeRowsRefined
+
+	Block rows [rowBegin, rowEnd) of a level, with the refined color encoder (the image cache splits a level's
+	rows over worker threads)
+====================
+*/
 inline void EncodeRowsRefined( const uint8_t *rgba, int w, int h, bool bc3, uint8_t *blocks, int rowBegin, int rowEnd ) {
 	const int bw = ( w + 3 ) / 4;
 	for ( int by = rowBegin; by < rowEnd; by++ ) {
@@ -287,9 +330,7 @@ inline void EncodeRowsRefined( const uint8_t *rgba, int w, int h, bool bc3, uint
 		}
 	}
 }
-// End of Code Modification - Image Cache
 
 } // namespace vkbc
 
 #endif // !__VK_BCENCODE_H__
-// End of Code Modification - Vulkan Texture Compression /////////////////////////////////////////////////

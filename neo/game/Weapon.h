@@ -108,7 +108,6 @@ public:
 	void					LowerWeapon( void );
 	void					RaiseWeapon( void );
 	void					HideWeapon( void );
-	void					ShowWeapon( void );
 	void					HideWorldModel( void );
 	void					ShowWorldModel( void );
 	void					OwnerDied( void );
@@ -148,7 +147,6 @@ public:
 	void					ResetAmmoClip( void );
 	int						ClipSize( void ) const;
 	int						LowAmmo( void ) const;
-	int						AmmoRequired( void ) const;
 
 	virtual void			WriteToSnapshot( idBitMsgDelta &msg ) const;
 	virtual void			ReadFromSnapshot( const idBitMsgDelta &msg );

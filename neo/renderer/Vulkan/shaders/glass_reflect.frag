@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Glass Reflections: the mirror image in a pane of glass, one ray per pixel, in place of the static
+// the mirror image in a pane of glass, one ray per pixel, in place of the static
 // cube map of the original material stage. The ray's closest hit is shaded by the first source that has it:
 //   1. the point is on screen: the lit image
 //   2. its texture times the light that arrives there, from entries of the world radiance cache that belong to the
@@ -14,7 +14,7 @@
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
-#extension GL_KHR_shader_subgroup_quad : require	// Code Modification - Shared Glass Rays
+#extension GL_KHR_shader_subgroup_quad : require
 #include "lighting_common.glsl"
 #define GI_SAMPLE_VOLUMES
 layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
@@ -65,7 +65,13 @@ struct GlassHit {
 	float	t;
 };
 
-// the closest hit with its textures at the level that the pixel's cone covers
+/*
+====================
+TraceGlass
+
+	The closest hit with its textures at the level that the pixel's cone covers
+====================
+*/
 bool TraceGlass( vec3 origin, vec3 dir, float tMax, float viewDistance, out GlassHit hit ) {
 	rayQueryEXT q;
 	rayQueryInitializeEXT( q, tlas, gl_RayFlagsNoneEXT, RT_MASK_GLASS, origin, 0.0, dir, tMax );
@@ -118,20 +124,26 @@ bool TraceGlass( vec3 origin, vec3 dir, float tMax, float viewDistance, out Glas
 		vec2 size = vec2( textureSize( textures2D[nonuniformEXT( code & 0xffffffu )], 0 ) );
 		float lod = max( footprint + 0.5 * log2( size.x * size.y ), 0.0 );
 		vec4 rows[2] = { surfaces[instanceIndex].diffuseMatrix[0], surfaces[instanceIndex].diffuseMatrix[1] };
-		hit.albedo = ToLinear( SampleLod( code, TransformSTRows( rows, st ), lod ).rgb * surfaces[instanceIndex].diffuseColor.rgb );	// Code Modification - Linear Light
+		hit.albedo = ToLinear( SampleLod( code, TransformST( rows, st ), lod ).rgb * surfaces[instanceIndex].diffuseColor.rgb );
 	}
 	if ( ( flags & SURFACE_EMISSIVE ) != 0u ) {
 		uint code = surfaces[instanceIndex].emissiveTexture;
 		vec2 size = vec2( textureSize( textures2D[nonuniformEXT( code & 0xffffffu )], 0 ) );
 		float lod = max( footprint + 0.5 * log2( size.x * size.y ), 0.0 );
 		vec4 rows[2] = { surfaces[instanceIndex].emissiveMatrix[0], surfaces[instanceIndex].emissiveMatrix[1] };
-		hit.emissive = ToLinear( SampleLod( code, TransformSTRows( rows, st ), lod ).rgb * surfaces[instanceIndex].emissiveColor.rgb );	// Code Modification - Linear Light
+		hit.emissive = ToLinear( SampleLod( code, TransformST( rows, st ), lod ).rgb * surfaces[instanceIndex].emissiveColor.rgb );
 	}
 	return true;
 }
 
-// this frame's lit image at a world position; coverage falls to 0 at the edges of the screen and is 0 where something else
-// is in front
+/*
+====================
+ScreenRadiance
+
+	This frame's lit image at a world position; coverage falls to 0 at the edges of the screen and is 0 where something else
+	is in front
+====================
+*/
 vec3 ScreenRadiance( vec3 p, out float coverage ) {
 	coverage = 0.0;
 	vec4 clip = lc.viewProj * vec4( p, 1.0 );
@@ -156,13 +168,13 @@ vec3 ScreenRadiance( vec3 p, out float coverage ) {
 	light arriving at a hit, from cache entries with a white surface
 */
 
-void GlassCacheKey( ivec3 q, uint level, uint face, out uint key, out uint bucket ) {
-	uint h = PcgHash( uint( q.x ) ^ PcgHash( uint( q.y ) ^ PcgHash( uint( q.z ) ^ PcgHash( ( level * 6u + face ) ^ GLASS_CACHE_SALT ) ) ) );
-	key = h | 1u;
-	bucket = ( PcgHash( h ^ 0x9e3779b9u ) & ( gc.cacheParams.x - 1u ) ) & ~( GI_CACHE_BUCKET - 1u );
-}
+/*
+====================
+GlassCacheRead
 
-// the light in a cell that some glass ray has asked for; false when there is none yet
+	The light in a cell that some glass ray has asked for; false when there is none yet
+====================
+*/
 bool GlassCacheRead( uint key, uint bucket, out vec3 light ) {
 	light = vec3( 0.0 );
 	for ( uint i = 0u; i < GI_CACHE_BUCKET; i++ ) {
@@ -177,6 +189,11 @@ bool GlassCacheRead( uint key, uint bucket, out vec3 light ) {
 	return false;
 }
 
+/*
+====================
+ArrivingLight
+====================
+*/
 vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 	// the cells of CacheCell()
 	float level = clamp( floor( log2( max( length( p - lc.viewOrigin.xyz ) / gc.cacheParams2.y, 1.0 ) ) ), 0.0, 7.0 );
@@ -187,8 +204,8 @@ vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 	// lifted off the surface: Doom 3's walls lie on the borders of these cells and would flicker between two of them
 	ivec3 q = ivec3( floor( ( p + n * ( 0.25 * size ) ) / size ) );
 	uint key, bucket;
-	GlassCacheKey( q, uint( level ), face, key, bucket );
-	if ( !gl_HelperInvocation ) {	// Code Modification - Shared Glass Rays: a helper can't write, and reads nonsense back
+	CacheKey( q, ( uint( level ) * 6u + face ) ^ GLASS_CACHE_SALT, key, bucket );
+	if ( !gl_HelperInvocation ) {	// a helper can't write, and reads nonsense back
 		CacheFindOrInsertKey( key, bucket, size, p, n, vec3( 1.0 ), vec3( 0.0 ), 1u );
 	}
 
@@ -205,7 +222,7 @@ vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 		ivec3 c = q;
 		c[u] = base.x + o.x;
 		c[v] = base.y + o.y;
-		GlassCacheKey( c, uint( level ), face, key, bucket );
+		CacheKey( c, ( uint( level ) * 6u + face ) ^ GLASS_CACHE_SALT, key, bucket );
 		vec3 light;
 		if ( GlassCacheRead( key, bucket, light ) ) {
 			sum += light * weight;
@@ -218,25 +235,41 @@ vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 	return ( glass.options.y & GLASS_VOLUMES ) != 0u ? SampleIrradianceVolumes( p, n, toEye ) : vec3( 0.0 );
 }
 
-// Code Modification - Shared Glass Rays: with GLASS_SHARED the four pixels of a 2x2 block split the rays between them and
-// tell each other what they found, so a pane needs a quarter of the rays. Dirt, refraction and the picture behind the
-// glass stay at full resolution. Helper pixels at the pane's border trace their share too, or a block would miss it.
-// Quad operations only work where all four pixels go: these calls belong to the top level of the functions, and nothing
-// may return early before the last of them.
+/*
+====================
+QuadLane
+
+	With GLASS_SHARED the four pixels of a 2x2 block split the rays between them and
+	tell each other what they found, so a pane needs a quarter of the rays. Dirt, refraction and the picture behind the
+	glass stay at full resolution. Helper pixels at the pane's border trace their share too, or a block would miss it.
+	Quad operations only work where all four pixels go: these calls belong to the top level of the functions, and nothing
+	may return early before the last of them.
+====================
+*/
 uint QuadLane() {
 	uvec2 p = uvec2( gl_FragCoord.xy );
 	return ( p.x & 1u ) | ( ( p.y & 1u ) << 1u );
 }
 
+/*
+====================
+QuadSum
+====================
+*/
 vec4 QuadSum( vec4 v ) {
 	v += subgroupQuadSwapHorizontal( v );
 	return v + subgroupQuadSwapVertical( v );
 }
-// End of Code Modification - Shared Glass Rays
 
 #include "glass_window.glsl"
 
-// what the pane mirrors in one direction
+/*
+====================
+MirrorImage
+
+	What the pane mirrors in one direction
+====================
+*/
 vec3 MirrorImage( vec3 pane, vec3 n, vec3 toEye, float viewDistance ) {
 	vec3 dir = reflect( -toEye, n );
 	// a bent normal must not send the ray through the pane
@@ -264,7 +297,7 @@ vec3 MirrorImage( vec3 pane, vec3 n, vec3 toEye, float viewDistance ) {
 	} else if ( ( glass.options.y & GLASS_PROBES ) == 0u || !SampleProbes( inPosition, pane, toEye, dir, 0.0, radiance ) ) {
 		radiance = ( glass.options.y & GLASS_VOLUMES ) != 0u ? SampleIrradianceVolumes( inPosition, dir, toEye ) : vec3( 0.0 );
 	}
-	// Code Modification - Linear Light: the pane is added to the finished picture, in display values
+	// the pane is added to the finished picture, in display values
 	// Seen straight on, a pane shows 15% of the room, and of a dim room nobody would see that. So a dim mirror image gets
 	// brighter, a bright one stays as it is. Not for blood: on its dark red this looks like a grey film.
 	vec3 image = min( ToDisplay( radiance ), vec3( MAX_RADIANCE ) );
@@ -272,8 +305,14 @@ vec3 MirrorImage( vec3 pane, vec3 n, vec3 toEye, float viewDistance ) {
 	return image * mix( 1.0, clamp( pow( max( peak, 1e-4 ), -0.6 ), 1.0, 9.0 ), glass.shine.z );
 }
 
-// The mirror image as it goes onto the picture. A window brings what is behind it along; for other panes the lit image has
-// it, without the smoke and glass in between.
+/*
+====================
+PaneShine
+
+	The mirror image as it goes onto the picture. A window brings what is behind it along; for other panes the lit image has
+	it, without the smoke and glass in between.
+====================
+*/
 vec3 PaneShine( vec3 through, vec3 mirrored ) {
 	vec3 surface = through;
 	if ( ( glass.options.y & GLASS_WINDOW ) == 0u ) {
@@ -322,7 +361,7 @@ void main() {
 	}
 	outColor = vec4( through, inColor.a );
 	bool dim = max( tint.r, max( tint.g, tint.b ) ) < 1.0 / 512.0;
-	// Code Modification - Shared Glass Rays: another pixel of the block mirrors each frame, the temporal filter evens
+	// another pixel of the block mirrors each frame, the temporal filter evens
 	// out what is left of the blocks
 	if ( share ) {
 		vec4 mirrored = vec4( 0.0 );
@@ -340,10 +379,8 @@ void main() {
 		outColor.rgb = through + PaneShine( through, mirrored.rgb / mirrored.w * tint );
 		return;
 	}
-	// End of Code Modification - Shared Glass Rays
 	if ( gl_HelperInvocation || dim ) {
 		return;
 	}
 	outColor.rgb = through + PaneShine( through, MirrorImage( pane, n, toEye, viewDistance ) * tint );
 }
-// End of Code Modification - Glass Reflections

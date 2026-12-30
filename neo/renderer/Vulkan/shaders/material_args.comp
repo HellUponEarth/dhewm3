@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 4: turns the material tile counts into one indirect dispatch
+// turns the material tile counts into one indirect dispatch
 // per material type (x split over y past 65535 groups, like vis_args.comp). Also clamps the counts to the
 // list capacity, which the material passes read.
 layout( local_size_x = 1 ) in;
@@ -23,4 +23,3 @@ void main() {
 		args[type * 3u + 2u] = 1u;
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 4

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A convex polygon in a plane, for the obstacles of monster steering.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Lib.h"
 #include "framework/Common.h"

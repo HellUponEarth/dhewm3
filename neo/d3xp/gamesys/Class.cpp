@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idClass, the base of all game objects, gives C++ what the maps and scripts need: types by name, and events that can be
+	called by name or posted for later.
+
+	Events:					PostEventMS (later), ProcessEvent (now), CancelEvents
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SysCvar.h"
 #include "script/Script_Thread.h"
@@ -466,25 +477,7 @@ void * idClass::operator new( size_t s ) {
 }
 
 void * idClass::operator new( size_t s, int, int, char *, int ) {
-	intptr_t *p;
-
-	s += sizeof( intptr_t );
-	p = (intptr_t *)Mem_Alloc( s );
-	*p = s;
-	memused += s;
-	numobjects++;
-
-#ifdef ID_DEBUG_UNINITIALIZED_MEMORY
-	unsigned int *ptr = (unsigned int *)p;
-	int size = s;
-	assert( ( size & (sizeof(intptr_t) - 1) ) == 0 );
-	size >>= 3;
-	for ( int i = 1; i < size; i++ ) {
-		ptr[i] = 0xcdcdcdcd;
-	}
-#endif
-
-	return p + 1;
+	return operator new( s );
 }
 
 #ifdef ID_DEBUG_MEMORY
@@ -594,20 +587,6 @@ const char *idClass::GetClassname( void ) const {
 
 	type = GetType();
 	return type->classname;
-}
-
-/*
-================
-idClass::GetSuperclass
-
-Returns the text classname of the superclass.
-================
-*/
-const char *idClass::GetSuperclass( void ) const {
-	idTypeInfo *cls;
-
-	cls = GetType();
-	return cls->superclass;
 }
 
 /*

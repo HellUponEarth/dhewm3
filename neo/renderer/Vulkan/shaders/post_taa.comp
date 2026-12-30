@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 9: temporal anti-aliasing and upscaling (TAAU). Every output
+// temporal anti-aliasing and upscaling (TAAU). Every output
 // pixel takes the render resolution samples around it (each rendered with this frame's sub pixel jitter,
 // weighted by its distance to the pixel), and the history reprojected with the motion vectors (the
 // closest surface of the 3x3 neighborhood, the jitter difference taken out), read with a Catmull-Rom
@@ -20,6 +20,11 @@ layout( set = 0, binding = 3 ) uniform texture2D history;		// last frame's outpu
 layout( set = 0, binding = 128 ) uniform sampler linearClamp;
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outHistory;
 
+/*
+====================
+SceneSample
+====================
+*/
 vec3 SceneSample( ivec2 p ) {
 	p = clamp( p, ivec2( 0 ), pc.sceneRect.zw - 1 );
 	return max( texelFetch( scene, pc.sceneRect.xy + p, 0 ).rgb, vec3( 0.0 ) );
@@ -28,6 +33,12 @@ vec3 SceneSample( ivec2 p ) {
 // Catmull-Rom with 5 bilinear taps (the corners are dropped), inside the history's used area.
 // After SampleTextureCatmullRom by Matt Pettineo: https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1
 // Copyright (c) 2019 MJP, MIT license, see README.md
+
+/*
+====================
+SampleHistory
+====================
+*/
 vec3 SampleHistory( vec2 pos ) {
 	vec2 texSize = pc.sizes.xy;
 	vec2 lo = vec2( 0.5 ), hi = vec2( pc.outRect.zw ) - 0.5;
@@ -130,4 +141,3 @@ void main() {
 	}
 	imageStore( outHistory, o, vec4( result, 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 9

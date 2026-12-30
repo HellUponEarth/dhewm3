@@ -11,10 +11,20 @@ layout( local_size_x = 8 ) in;
 
 uint first;
 
+/*
+====================
+Order
+====================
+*/
 uint Order( uint i ) {
 	return volumes[indexes[first + i]].order;
 }
 
+/*
+====================
+SiftDown
+====================
+*/
 void SiftDown( uint i, uint count ) {
 	uint moved = indexes[first + i];
 	uint order = volumes[moved].order;

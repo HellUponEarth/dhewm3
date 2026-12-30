@@ -24,13 +24,14 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "idlib/hashing/MD4.h"
 #include "framework/FileSystem.h"
 #include "framework/DeclSkin.h"
+#include "idlib/containers/UnionFind.h"
 #include "renderer/ModelManager.h"
 #include "renderer/RenderWorld_local.h"
 #include "renderer/tr_local.h"
 #include "renderer/LevelDecals.h"
 #include "renderer/WallPanels.h"
 
-// Code Modification - Wall Panels: see WallPanels.h
+// see WallPanels.h
 
 idCVar r_wallPanels( "r_wallPanels", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "put modelled panels in place of flat wall pictures that a mod has panels for (wallpanels/*.txt), used when a level loads" );
 
@@ -64,15 +65,15 @@ struct placedModel_t {
 
 // one flat piece of wall with one placement of the picture
 struct panelFace_t {
-	idVec3						normal;
-	idVec3						s, t;		// world vectors along one whole picture
-	idVec3						origin;		// where the picture's corner (0,0) is
-	idVec3						point;		// a corner of the first triangle, close by unlike the origin
-	idVec2						pointSt;
-	std::vector<int>			tris;		// first index of each triangle
-	std::vector<idVec2>			st;			// three for each triangle, in this face's picture coordinates
-	std::map<std::pair<int, int>, float> covered;	// copy of the picture -> covered part of it
-	std::map<std::pair<int, int>, std::vector<std::vector<idVec2>>> pieces;	// the same as polygons, 0..1 inside the copy
+	idVec3															normal;
+	idVec3															s, t;	// world vectors along one whole picture
+	idVec3															origin;	// where the picture's corner (0,0) is
+	idVec3															point;	// a corner of the first triangle, close by unlike the origin
+	idVec2															pointSt;
+	std::vector<int>												tris;	// first index of each triangle
+	std::vector<idVec2>												st;		// three for each triangle, in this face's picture coordinates
+	std::map<std::pair<int, int>, float>							covered;	// copy of the picture -> covered part of it
+	std::map<std::pair<int, int>, std::vector<std::vector<idVec2>>>	pieces;	// the same as polygons, 0..1 inside the copy
 };
 
 std::unordered_map<std::string, panelDef_t>	panelDefs;
@@ -89,7 +90,13 @@ const int PANEL_MAX_COPIES = 64;		// pictures along one triangle, against absurd
 
 typedef std::vector<idDrawVert> panelPoly_t;
 
-// keeps the part of the polygon with side * st[axis] >= side * value
+/*
+====================
+ClipPoly
+
+	Keeps the part of the polygon with side * st[axis] >= side * value
+====================
+*/
 void ClipPoly( panelPoly_t &poly, int axis, float value, float side ) {
 	panelPoly_t out;
 	const int num = (int)poly.size();
@@ -111,6 +118,11 @@ void ClipPoly( panelPoly_t &poly, int axis, float value, float side ) {
 	poly.swap( out );
 }
 
+/*
+====================
+PolyArea
+====================
+*/
 float PolyArea( const panelPoly_t &poly ) {
 	float area = 0.0f;
 	for ( size_t i = 0; i < poly.size(); i++ ) {
@@ -120,6 +132,11 @@ float PolyArea( const panelPoly_t &poly ) {
 	return idMath::Fabs( area ) * 0.5f;
 }
 
+/*
+====================
+CellRange
+====================
+*/
 void CellRange( const idVec2 *st, int cell[4] ) {
 	for ( int k = 0; k < 2; k++ ) {
 		cell[k] = (int)floorf( Min( st[0][k], Min( st[1][k], st[2][k] ) ) + 0.002f );
@@ -127,6 +144,11 @@ void CellRange( const idVec2 *st, int cell[4] ) {
 	}
 }
 
+/*
+====================
+CellPoly
+====================
+*/
 panelPoly_t CellPoly( const srfTriangles_t *tri, int index, const idVec2 *st, int x, int y ) {
 	panelPoly_t poly( 3 );
 	for ( int k = 0; k < 3; k++ ) {
@@ -140,7 +162,13 @@ panelPoly_t CellPoly( const srfTriangles_t *tri, int index, const idVec2 *st, in
 	return poly;
 }
 
-// the picture's placement on a triangle, false if it is bent, skewed or has no area
+/*
+====================
+TrianglePlacement
+
+	The picture's placement on a triangle, false if it is bent, skewed or has no area
+====================
+*/
 bool TrianglePlacement( const srfTriangles_t *tri, int index, panelFace_t &face ) {
 	const idDrawVert &a = tri->verts[tri->indexes[index]], &b = tri->verts[tri->indexes[index + 1]], &c = tri->verts[tri->indexes[index + 2]];
 	const idVec3 e1 = b.xyz - a.xyz, e2 = c.xyz - a.xyz;
@@ -162,16 +190,15 @@ bool TrianglePlacement( const srfTriangles_t *tri, int index, panelFace_t &face 
 	return s > 1.0f && t > 1.0f && idMath::Fabs( face.s * face.t ) < 0.02f * s * t;
 }
 
-int FindRoot( std::vector<int> &parent, int i ) {
-	while ( parent[i] != i ) {
-		i = parent[i] = parent[parent[i]];
-	}
-	return i;
-}
+/*
+====================
+FindBentPictures
 
-// Some door frames bend one picture around an arch, whose curve no panel fits. A panel on the straight pieces would break off
-// where the curve begins, so small pieces that run on into a curved or skewed one stay flat with it. Larger walls keep their
-// panels.
+	Some door frames bend one picture around an arch, whose curve no panel fits. A panel on the straight pieces would break off
+	where the curve begins, so small pieces that run on into a curved or skewed one stay flat with it. Larger walls keep their
+	panels.
+====================
+*/
 void FindBentPictures( const srfTriangles_t *tri, std::vector<bool> &bent ) {
 	const int numTris = tri->numIndexes / 3;
 	std::vector<panelFace_t> placement( numTris );
@@ -227,7 +254,7 @@ void FindBentPictures( const srfTriangles_t *tri, std::vector<bool> &bent ) {
 					touched[a] = touched[a] || normals[b] * f.normal > 0.93f;
 				} else if ( k > j && f.normal * placement[b].normal > 0.999f
 					&& ( f.s - placement[b].s ).LengthSqr() < Square( 0.01f * f.s.Length() ) && ( f.t - placement[b].t ).LengthSqr() < Square( 0.01f * f.t.Length() ) ) {
-					parent[FindRoot( parent, a )] = FindRoot( parent, b );
+					parent[UnionFind_Root( parent, a )] = UnionFind_Root( parent, b );
 				}
 			}
 		}
@@ -237,13 +264,13 @@ void FindBentPictures( const srfTriangles_t *tri, std::vector<bool> &bent ) {
 	for ( int i = 0; i < numTris; i++ ) {
 		if ( placed[i] ) {
 			const idVec3 &a = tri->verts[tri->indexes[3 * i]].xyz;
-			const int root = FindRoot( parent, i );
+			const int root = UnionFind_Root( parent, i );
 			area[root] += 0.5f * ( tri->verts[tri->indexes[3 * i + 1]].xyz - a ).Cross( tri->verts[tri->indexes[3 * i + 2]].xyz - a ).Length();
 			touches[root] = touches[root] || touched[i];
 		}
 	}
 	for ( int i = 0; i < numTris; i++ ) {
-		const int root = FindRoot( parent, i );
+		const int root = UnionFind_Root( parent, i );
 		bent[i] = placed[i] && touches[root] && area[root] <= PANEL_BENT_PART * placement[i].s.Length() * placement[i].t.Length();
 	}
 }
@@ -251,7 +278,13 @@ void FindBentPictures( const srfTriangles_t *tri, std::vector<bool> &bent ) {
 // One convex piece of wall inside a copy of the picture, in the panel's own y and z, counter-clockwise seen from the room.
 typedef std::vector<idVec2> panelPiece_t;
 
-// keeps the part of the polygon on the left of the line from a to b, in y and z
+/*
+====================
+ClipModelPoly
+
+	Keeps the part of the polygon on the left of the line from a to b, in y and z
+====================
+*/
 void ClipModelPoly( panelPoly_t &poly, const idVec2 &a, const idVec2 &b ) {
 	panelPoly_t out;
 	const idVec2 d = b - a;
@@ -290,6 +323,11 @@ struct panelRim_t {
 	idDrawVert					a, b;
 };
 
+/*
+====================
+CopyTris
+====================
+*/
 srfTriangles_t *CopyTris( const std::vector<idDrawVert> &verts, const std::vector<glIndex_t> &indexes ) {
 	srfTriangles_t *out = R_AllocStaticTriSurf();
 	out->numVerts = (int)verts.size();
@@ -301,7 +339,13 @@ srfTriangles_t *CopyTris( const std::vector<idDrawVert> &verts, const std::vecto
 	return out;
 }
 
-// Finds the edges of a polygon that lie on the line from p in the direction d.
+/*
+====================
+AddRims
+
+	Finds the edges of a polygon that lie on the line from p in the direction d.
+====================
+*/
 void AddRims( const idDrawVert *poly, int num, const idVec2 &p, const idVec2 &d, float tolerance, std::vector<panelRim_t> &rims ) {
 	for ( int j = 0; j < num; j++ ) {
 		panelRim_t rim;
@@ -323,9 +367,15 @@ void AddRims( const idDrawVert *poly, int num, const idVec2 &p, const idVec2 &d,
 	}
 }
 
-// Closes the recesses that the cut from a to b opens, from their floor up to the wall's plane. Only the topmost surface
-// counts, and places less than shallowest deep stay open. Of a side in PANEL_SIDE_PARTS equal
-// parts only those with their bit in parts are closed.
+/*
+====================
+CloseRecesses
+
+	Closes the recesses that the cut from a to b opens, from their floor up to the wall's plane. Only the topmost surface
+	counts, and places less than shallowest deep stay open. Of a side in PANEL_SIDE_PARTS equal
+	parts only those with their bit in parts are closed.
+====================
+*/
 void CloseRecesses( const std::vector<panelRim_t> &rims, const idVec2 &a, const idVec2 &b, std::vector<idDrawVert> &verts, std::vector<glIndex_t> &indexes, float shallowest, int parts ) {
 	std::vector<float> stops;
 	const float partLength = ( b - a ).Length() / PANEL_SIDE_PARTS;
@@ -382,8 +432,14 @@ void CloseRecesses( const std::vector<panelRim_t> &rims, const idVec2 &a, const 
 	}
 }
 
-// Cuts a panel to the shape of a wall that shows only a part of the picture. The cut can run through a recess, without closed
-// sides one could look past the panel into the void. The level's own walls get them in R_WallPanels_CloseEnds().
+/*
+====================
+ClipTris
+
+	Cuts a panel to the shape of a wall that shows only a part of the picture. The cut can run through a recess, without closed
+	sides one could look past the panel into the void. The level's own walls get them in R_WallPanels_CloseEnds().
+====================
+*/
 srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiece_t> &pieces, float width, float height, bool closed ) {
 	std::vector<idDrawVert> verts;
 	std::vector<glIndex_t> indexes;
@@ -453,7 +509,7 @@ srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiec
 		for ( size_t e = 0; e < sides && closed; e++ ) {
 			const idVec2 &a = piece[e], &b = piece[( e + 1 ) % sides];
 			const idVec2 mid = ( a + b ) * 0.5f;
-			idVec2 d = b - a;
+			const idVec2 d = b - a;
 			const float length = d.Length();
 			bool open = length > 0.05f;
 			// a whole panel ends at the picture's edge by itself
@@ -482,7 +538,13 @@ srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiec
 	return CopyTris( verts, indexes );
 }
 
-// The scaled copy of a panel's model. The scale is in the vertexes, because an entity's axis has to stay a rotation.
+/*
+====================
+ScaledModel
+
+	The scaled copy of a panel's model. The scale is in the vertexes, because an entity's axis has to stay a rotation.
+====================
+*/
 idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bool mirrored, const std::vector<panelPiece_t> *pieces, bool closed, idList<idRenderModel *> &models ) {
 	idStr name = va( "_panel_%s_%d_%d%s", def.model.c_str(), idMath::FtoiFast( width * 16.0f + 0.5f ), idMath::FtoiFast( height * 16.0f + 0.5f ), mirrored ? "_m" : "" );
 	if ( pieces ) {
@@ -556,7 +618,13 @@ idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bo
 	return copy;
 }
 
-// Puts a panel into the model of an entity (a light, a mover), so that it moves with the entity and gets its shader parms.
+/*
+====================
+AddToModel
+
+	Puts a panel into the model of an entity (a light, a mover), so that it moves with the entity and gets its shader parms.
+====================
+*/
 void AddToModel( const wallPanel_t &panel, idRenderModel *model ) {
 	for ( int i = 0; i < panel.model->NumSurfaces(); i++ ) {
 		const modelSurface_t *from = panel.model->Surface( i );
@@ -583,7 +651,13 @@ void AddToModel( const wallPanel_t &panel, idRenderModel *model ) {
 	}
 }
 
-// Puts a joint around a straight pipe wherever its picture starts anew. The pipe itself stays as it is.
+/*
+====================
+AddJoints
+
+	Puts a joint around a straight pipe wherever its picture starts anew. The pipe itself stays as it is.
+====================
+*/
 void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel ) {
 	const idRenderModel *source = renderModelManager->CheckModel( def.model.c_str() );
 	if ( !source ) {
@@ -647,7 +721,13 @@ void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idLi
 	}
 }
 
-// Takes away what stood at the spots of placed models and puts the models there.
+/*
+====================
+PlaceModels
+
+	Takes away what stood at the spots of placed models and puts the models there.
+====================
+*/
 void PlaceModels( const idMaterial *material, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel ) {
 	if ( material->Coverage() != MC_OPAQUE ) {
 		return;		// blood and papers stay
@@ -699,6 +779,11 @@ void PlaceModels( const idMaterial *material, srfTriangles_t *&tri, int area, id
 	}
 }
 
+/*
+====================
+ParseFile
+====================
+*/
 void ParseFile( const char *fileName ) {
 	idLexer src( fileName, LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWPATHNAMES | LEXFL_NOFATALERRORS );
 	idToken token;
@@ -807,7 +892,13 @@ struct stepTop_t {
 	bool						valid;
 };
 
-// fits a rectangle around the triangles, one of its sides runs along one of their edges
+/*
+====================
+MeasureStep
+
+	Fits a rectangle around the triangles, one of its sides runs along one of their edges
+====================
+*/
 void MeasureStep( const srfTriangles_t *tri, stepTop_t &top ) {
 	float best = idMath::INFINITY, area = 0.0f;
 	top.valid = false;
@@ -846,8 +937,14 @@ void MeasureStep( const srfTriangles_t *tri, stepTop_t &top ) {
 		&& top.width >= STEP_LEAST_WIDTH && top.depth >= STEP_LEAST_DEPTH && top.depth <= STEP_MOST_DEPTH;
 }
 
-// A step's front is where the next lower step lies. The lowest step looks away from the one above it. A lone flat piece could
-// be a shelf or a floor and stays as it is.
+/*
+====================
+FindFront
+
+	A step's front is where the next lower step lies. The lowest step looks away from the one above it. A lone flat piece could
+	be a shelf or a floor and stays as it is.
+====================
+*/
 bool FindFront( std::vector<stepTop_t> &tops, size_t self ) {
 	stepTop_t &top = tops[self];
 	const idVec3 across( -top.along.y, top.along.x, 0.0f );
@@ -871,7 +968,13 @@ bool FindFront( std::vector<stepTop_t> &tops, size_t self ) {
 	return found;
 }
 
-// Puts modelled treads on the stairs in tri and takes the flat tops away. The risers and undersides stay.
+/*
+====================
+ReplaceSteps
+
+	Puts modelled treads on the stairs in tri and takes the flat tops away. The risers and undersides stay.
+====================
+*/
 void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel ) {
 	// triangles that share an edge and look up belong to one top
 	std::vector<int> up, parent;
@@ -898,13 +1001,13 @@ void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, in
 			}
 			const std::pair<std::map<std::pair<corner_t, corner_t>, int>::iterator, bool> added = edges.insert( std::make_pair( std::make_pair( from, to ), self ) );
 			if ( !added.second ) {
-				parent[FindRoot( parent, self )] = FindRoot( parent, added.first->second );
+				parent[UnionFind_Root( parent, self )] = UnionFind_Root( parent, added.first->second );
 			}
 		}
 	}
 	std::map<int, stepTop_t> groups;
 	for ( size_t i = 0; i < up.size(); i++ ) {
-		groups[FindRoot( parent, (int)i )].tris.push_back( up[i] );
+		groups[UnionFind_Root( parent, (int)i )].tris.push_back( up[i] );
 	}
 	std::vector<stepTop_t> tops;
 	for ( std::map<int, stepTop_t>::iterator it = groups.begin(); it != groups.end(); ++it ) {
@@ -988,6 +1091,11 @@ void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, in
 
 }	// namespace
 
+/*
+====================
+R_WallPanels_BeginMap
+====================
+*/
 bool R_WallPanels_BeginMap( const char *mapName ) {
 	panelDefs.clear();
 	stepDefs.clear();
@@ -1009,6 +1117,11 @@ bool R_WallPanels_BeginMap( const char *mapName ) {
 	return !panelDefs.empty() || !stepDefs.empty() || !placedModels.empty();
 }
 
+/*
+====================
+R_WallPanels_Replace
+====================
+*/
 void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel ) {
 	if ( ( panelDefs.empty() && stepDefs.empty() && placedModels.empty() ) || !material || !tri || tri->numIndexes < 3 ) {
 		return;
@@ -1268,7 +1381,13 @@ void R_WallPanels_Replace( const idMaterial *material, srfTriangles_t *&tri, int
 	}
 }
 
-// How far the panel reaches into the room under a triangle, whose corners are given in the panel's own space.
+/*
+====================
+PanelFront
+
+	How far the panel reaches into the room under a triangle, whose corners are given in the panel's own space
+====================
+*/
 static float PanelFront( const idRenderModel *model, const idVec3 corner[3] ) {
 	const idVec2 lo( Min( corner[0].y, Min( corner[1].y, corner[2].y ) ), Min( corner[0].z, Min( corner[1].z, corner[2].z ) ) );
 	const idVec2 hi( Max( corner[0].y, Max( corner[1].y, corner[2].y ) ), Max( corner[0].z, Max( corner[1].z, corner[2].z ) ) );
@@ -1286,6 +1405,11 @@ static float PanelFront( const idRenderModel *model, const idVec3 corner[3] ) {
 	return front;
 }
 
+/*
+====================
+R_WallPanels_LiftDecals
+====================
+*/
 void R_WallPanels_LiftDecals( idRenderModel *model, int area, const idList<wallPanel_t> &panels ) {
 	const float DECAL_FARTHEST = 1.0f;		// from the wall
 	const float PLATE_FARTHEST = 0.3f;		// a solid thing this thin is a picture too, the sides of a thicker one would tear off
@@ -1354,7 +1478,13 @@ struct panelSide_t {
 	std::vector<panelRim_t>		rims;
 };
 
-// Lists the sides at which a recess ends.
+/*
+====================
+FindSides
+
+	Lists the sides at which a recess ends.
+====================
+*/
 static void FindSides( const idRenderModel *model, const std::vector<panelPiece_t> &pieces, std::vector<panelSide_t> &sides ) {
 	for ( size_t k = 0; k < pieces.size(); k++ ) {
 		for ( size_t e = 0; e < pieces[k].size(); e++ ) {
@@ -1384,6 +1514,11 @@ static void FindSides( const idRenderModel *model, const std::vector<panelPiece_
 	}
 }
 
+/*
+====================
+R_WallPanels_CloseEnds
+====================
+*/
 void R_WallPanels_CloseEnds( const idRenderWorld &world, idList<wallPanel_t> &panels, idList<idRenderModel *> &models ) {
 	const float BESIDE = 0.5f;		// how far from the picture's edge and the wall's plane to look for the wall
 	struct ends_t {
@@ -1476,6 +1611,11 @@ void R_WallPanels_CloseEnds( const idRenderWorld &world, idList<wallPanel_t> &pa
 	}
 }
 
+/*
+====================
+R_WallPanels_Turned
+====================
+*/
 void R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis ) {
 	// in double: after an hour a float only knows the angle to a tenth of a degree, and the blades would stutter
 	const float angle = (float)fmod( time * 0.001 * panel.spin, 360.0 );
@@ -1484,6 +1624,11 @@ void R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, id
 	origin = panel.middle + ( panel.origin - panel.middle ) * turn;
 }
 
+/*
+====================
+R_WallPanels_OfLight
+====================
+*/
 const wallPanel_t *R_WallPanels_OfLight( const idList<wallPanel_t> &panels, const idVec3 &lightOrigin ) {
 	const float FARTHEST = 64.0f;	// a duct is not deeper
 	for ( int i = 0; i < panels.Num(); i++ ) {
@@ -1500,6 +1645,11 @@ const wallPanel_t *R_WallPanels_OfLight( const idList<wallPanel_t> &panels, cons
 	return NULL;
 }
 
+/*
+====================
+R_WallPanels_EndMap
+====================
+*/
 void R_WallPanels_EndMap( const idList<wallPanel_t> &panels ) {
 	if ( panels.Num() ) {
 		int tris = 0;
@@ -1516,4 +1666,3 @@ void R_WallPanels_EndMap( const idList<wallPanel_t> &panels ) {
 	panelModels.clear();
 	cutPieces.clear();
 }
-// End of Code Modification - Wall Panels

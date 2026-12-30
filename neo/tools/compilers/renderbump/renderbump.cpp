@@ -123,29 +123,6 @@ ResizeWindow
 ===============
 */
 static void ResizeWindow( int width, int height ) {
-#if defined(WIN32) && defined(ID_ALLOW_TOOLS)
-	int	winWidth, winHeight;
-	if ( glConfig.isFullscreen ) {
-		winWidth = width;
-		winHeight = height;
-	} else {
-		RECT	r;
-
-		// adjust width and height for window border
-		r.bottom = height;
-		r.left = 0;
-		r.top = 0;
-		r.right = width;
-
-		AdjustWindowRect (&r, WINDOW_STYLE|WS_SYSMENU, FALSE);
-		winHeight = r.bottom - r.top;
-		winWidth = r.right - r.left;
-
-	}
-	SetWindowPos( win32.hWnd, HWND_TOP, 0, 0, winWidth, winHeight, SWP_SHOWWINDOW );
-
-	// FIXME: ??? qwglMakeCurrent( win32.hDC, win32.hGLRC );
-#endif
 }
 
 /*
@@ -154,26 +131,6 @@ RestoreWindow
 ===============
 */
 static void RestoreWindow( void ) {
-#if defined(WIN32) && defined(ID_ALLOW_TOOLS)
-	int	winWidth, winHeight;
-	if ( glConfig.isFullscreen ) {
-		winWidth = oldWidth;
-		winHeight = oldHeight;
-	} else {
-		RECT	r;
-
-		// adjust width and height for window border
-		r.bottom = oldHeight;
-		r.left = 0;
-		r.top = 0;
-		r.right = oldWidth;
-
-		AdjustWindowRect (&r, WINDOW_STYLE|WS_SYSMENU, FALSE);
-		winHeight = r.bottom - r.top;
-		winWidth = r.right - r.left;
-	}
-	SetWindowPos( win32.hWnd, HWND_TOP, 0, 0, winWidth, winHeight, SWP_SHOWWINDOW );
-#endif
 }
 
 /*
@@ -778,32 +735,9 @@ static void RasterizeTriangle( const srfTriangles_t *lowMesh, const idVec3 *lowM
 				tangents[1] += bary[k] * lowMesh->verts[ index ].tangents[1];
 			}
 
-#if 0
-			// this doesn't seem to make much difference
-			// an argument can be made that these should not be normalized, because the interpolation
-			// of the light position at rasterization time will be linear, not spherical
-			normal.Normalize();
-			tangents[0].Normalize();
-			tangents[1].Normalize();
-#endif
-
 			// find the best triangle in the high poly model for this
 			// sampledNormal will  normalized
 			if ( !SampleHighMesh( rb, point, traceNormal, sampledNormal, sampledColor ) ) {
-#if 0
-				// put bright red where all traces missed for debugging.
-				// for production use, it is better to leave it blank so
-				// the outlining fills it in
-				globalDest[0] = 255;
-				globalDest[1] = 0;
-				globalDest[2] = 0;
-				globalDest[3] = 255;
-
-				localDest[0] = 255;
-				localDest[1] = 0;
-				localDest[2] = 0;
-				localDest[3] = 255;
-#endif
 				continue;
 			}
 
@@ -923,7 +857,7 @@ RenderBumpTriangles
 static void RenderBumpTriangles( srfTriangles_t *lowMesh, renderBump_t *rb ) {
 	int		i, j;
 
-	// Code Modification - Vulkan Renderer Stage 12: the progress display used the GL renderer's 2D
+	// Code Modification - Vulkan Renderer: the progress display used the GL renderer's 2D
 	// setup; the qgl calls below are no-ops under the Vulkan renderer, the bake itself is CPU only
 	qglDisable( GL_CULL_FACE );
 
@@ -1006,15 +940,6 @@ static void WriteRenderBump( renderBump_t *rb, int outLinePixels ) {
 
 	width = rb->width;
 	height = rb->height;
-
-#if 0
-	// save the non-outlined version
-	filename = source;
-	filename.setFileExtension();
-	filename.append( "_nooutline.tga" );
-	common->Printf( "writing %s\n", filename.c_str() );
-	WriteTGA( filename, globalPic, width, height );
-#endif
 
 	// outline the image several times to help bilinear filtering across disconnected
 	// edges, and mip-mapping
@@ -1351,11 +1276,11 @@ void RenderBumpFlat_f( const idCmdArgs &args ) {
 	idBounds	bounds;
 	srfTriangles_t	*mesh;
 
-	// Code Modification - Vulkan Renderer Stage 12: renderbumpFlat rasterizes the model with the GL
+	// Code Modification - Vulkan Renderer: renderbumpFlat rasterizes the model with the GL
 	// renderer and reads the pixels back; that renderer is gone, so the command is unavailable
 	common->Warning( "renderbumpFlat needs the removed OpenGL renderer and is not available; use renderbump" );
 	return;
-	// End of Code Modification - Vulkan Renderer Stage 12
+	// End of Code Modification - Vulkan Renderer
 
 	// update the screen as we print
 	common->SetRefreshOnPrint( true );
@@ -1462,7 +1387,6 @@ void RenderBumpFlat_f( const idCmdArgs &args ) {
 	memset( sumBuffer, 0, width * height * 4 * 4 );
 
 	flat = false;
-//flat = true;
 
 	for ( sample = 0 ; sample < 16 ; sample++ ) {
 		float	xOff, yOff;

@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Moves other things out of the way of a door, lift or train. If one can't move, the pusher is blocked and nothing moves.
+
+	Entry:					idPush::ClipPush, ClipTranslationalPush, ClipRotationalPush
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "physics/Physics_Actor.h"
 #include "Entity.h"

@@ -71,12 +71,10 @@ typedef struct {
 	srfTriangles_t *		lightTris;
 
 	// so we can check ambientViewCount before adding lightTris, and get
-	// at the shared vertex and possibly shadowVertex caches
+	// at the shared vertex cache
 	srfTriangles_t *		ambientTris;
 
 	const idMaterial *		shader;
-
-	int						expCulled;			// only for the experimental shadow buffer renderer
 
 	srfCullInfo_t			cullInfo;
 } surfaceInteraction_t;

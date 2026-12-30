@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Inverse kinematics: idIK_Walk puts feet on uneven ground, idIK_Reach puts a hand on a target. Set up by ik_ keys of
+	the entityDef.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 

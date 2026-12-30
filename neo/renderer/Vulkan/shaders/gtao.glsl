@@ -11,7 +11,13 @@ const float HALF_PI = 1.57079633;
 const int GTAO_SLICES = 2;
 const int GTAO_STEPS = 6;	// per side of a slice
 
-// acos with an error below 0.0003 rad, for the horizon angles
+/*
+====================
+FastAcos
+
+	Acos with an error below 0.0003 rad, for the horizon angles
+====================
+*/
 float FastAcos( float x ) {
 	float a = abs( x );
 	float r = ( -0.0187293 * a + 0.0742610 ) * a - 0.2121144;
@@ -19,7 +25,13 @@ float FastAcos( float x ) {
 	return x < 0.0 ? PI - r : r;
 }
 
-// w: view distance of the pixel, p: its world position, n: its normal. 1 = open
+/*
+====================
+ScreenVisibility
+
+	w: view distance of the pixel, p: its world position, n: its normal. 1 = open
+====================
+*/
 float ScreenVisibility( ivec2 half_, ivec2 pixel, float w, vec3 p, vec3 n ) {
 	vec2 ndc = PixelToNdc( pixel );
 	vec3 v = normalize( lc.viewOrigin.xyz - p );

@@ -318,7 +318,6 @@ public:
 	void				AdvanceRenderDemo( bool singleFrameOnly );
 	void				RunGameTic();
 
-	void				FinishCmdLoad();
 	void				LoadLoadingGui(const char *mapName);
 
 	void				DemoShot( const char *name );
@@ -347,7 +346,6 @@ public:
 	bool				HandleSaveGameMenuCommand( idCmdArgs &args, int &icmd );
 	void				HandleInGameCommands( const char *menuCommand );
 	void				HandleMainMenuCommands( const char *menuCommand );
-	void				HandleChatMenuCommands( const char *menuCommand );
 	void				HandleIntroMenuCommands( const char *menuCommand );
 	void				HandleRestartMenuCommands( const char *menuCommand );
 	void				HandleMsgCommands( const char *menuCommand );

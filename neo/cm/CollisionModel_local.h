@@ -29,6 +29,15 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	The data of a collision model: vertices, edges, polygons and brushes, sorted into a tree of axis aligned nodes.
+	cm_traceWork_t carries everything one trace needs, so that traces share nothing.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Trace model vs. polygonal model collision detection.
 
 ===============================================================================
@@ -427,7 +436,6 @@ private:			// CollisionMap_load.cpp
 	void			FindInternalEdgesOnPolygon( cm_model_t *model, cm_polygon_t *p1, cm_polygon_t *p2 );
 	void			FindInternalPolygonEdges( cm_model_t *model, cm_node_t *node, cm_polygon_t *polygon );
 	void			FindInternalEdges( cm_model_t *model, cm_node_t *node );
-	void			FindContainedEdges( cm_model_t *model, cm_polygon_t *p );
 					// loading of proc BSP tree
 	void			ParseProcNodes( idLexer *src );
 	void			LoadProcBSP( const char *name );

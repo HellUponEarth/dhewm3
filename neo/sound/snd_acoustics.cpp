@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Ray Traced Sound ////////////////////////////////////////////////////////////////
 // See snd_acoustics.h. This code runs on the sound tracer's thread and, for sounds that just started, on the
 // main thread, so it only touches the data it is given: no engine calls, no idHeap.
 //
@@ -66,11 +65,20 @@ float AcousticAbsorption( int material, int band ) {
 	return acousticMaterials[material & ~ACOUSTIC_TWOSIDED].absorption[band];
 }
 
-// idRandom only has 15 good bits and lives on the main thread
+/*
+===============================================================================
+
+	idAcousticRandom
+
+	idRandom only has 15 good bits and lives on the main thread
+
+===============================================================================
+*/
+
 class idAcousticRandom {
 public:
-	idAcousticRandom( int seed ) { state = (unsigned int)seed * 2654435769u + 1013904223u; Float(); }
-	float	Float( void ) {		// 0 <= x < 1
+					idAcousticRandom( int seed ) { state = (unsigned int)seed * 2654435769u + 1013904223u; Float(); }
+	float			Float( void ) {	// 0 <= x < 1
 		state ^= state << 13;
 		state ^= state >> 17;
 		state ^= state << 5;
@@ -79,14 +87,14 @@ public:
 		}
 		return ( state >> 8 ) * ( 1.0f / 16777216.0f );
 	}
-	idVec3	Direction( void ) {
-		float z = Float() * 2.0f - 1.0f;
-		float a = Float() * idMath::TWO_PI;
-		float r = sqrtf( Max( 0.0f, 1.0f - z * z ) );
+	idVec3			Direction( void ) {
+		const float z = Float() * 2.0f - 1.0f;
+		const float a = Float() * idMath::TWO_PI;
+		const float r = sqrtf( Max( 0.0f, 1.0f - z * z ) );
 		return idVec3( r * cosf( a ), r * sinf( a ), z );
 	}
 private:
-	unsigned int state;
+	unsigned int	state;
 };
 
 /*
@@ -114,12 +122,22 @@ static const int BVH_BINS		= 12;
 static const int BVH_LEAF		= 4;
 static const int BVH_MAX_DEPTH	= 48;		// deeper parts become one big leaf, so the traversal stacks never overflow
 
+/*
+====================
+ClearBin
+====================
+*/
 static void ClearBin( buildBin_t &b ) {
 	b.mins[0] = b.mins[1] = b.mins[2] = FLT_MAX;
 	b.maxs[0] = b.maxs[1] = b.maxs[2] = -FLT_MAX;
 	b.count = 0;
 }
 
+/*
+====================
+GrowBin
+====================
+*/
 static void GrowBin( buildBin_t &b, const float mins[3], const float maxs[3], int count ) {
 	for ( int i = 0; i < 3; i++ ) {
 		b.mins[i] = Min( b.mins[i], mins[i] );
@@ -128,24 +146,34 @@ static void GrowBin( buildBin_t &b, const float mins[3], const float maxs[3], in
 	b.count += count;
 }
 
+/*
+====================
+BinArea
+====================
+*/
 static float BinArea( const buildBin_t &b ) {
 	if ( !b.count ) {
 		return 0.0f;
 	}
-	float x = b.maxs[0] - b.mins[0], y = b.maxs[1] - b.mins[1], z = b.maxs[2] - b.mins[2];
+	const float x = b.maxs[0] - b.mins[0], y = b.maxs[1] - b.mins[1], z = b.maxs[2] - b.mins[2];
 	return x * y + y * z + z * x;
 }
 
+/*
+====================
+BinForCenter
+====================
+*/
 static ID_INLINE int BinForCenter( float center, float mins, float scale ) {
 	return idMath::ClampInt( 0, BVH_BINS - 1, (int)( ( center - mins ) * scale ) );
 }
 
 /*
-===============
+====================
 BuildNodes_r
 
-Binned surface area heuristic. Reorders the items so that a leaf's are next to each other.
-===============
+	Binned surface area heuristic. Reorders the items so that a leaf's are next to each other.
+====================
 */
 static void BuildNodes_r( idAcousticArray<acousticNode_t> &nodes, buildItem_t *items, int first, int count, int depth ) {
 	const int nodeNum = nodes.Num();
@@ -211,7 +239,7 @@ static void BuildNodes_r( idAcousticArray<acousticNode_t> &nodes, buildItem_t *i
 		middle = first;
 		for ( int i = first; i < first + count; i++ ) {
 			if ( BinForCenter( items[i].center[bestAxis], centers.mins[bestAxis], scale ) < bestSplit ) {
-				buildItem_t t = items[i];
+				const buildItem_t t = items[i];
 				items[i] = items[middle];
 				items[middle] = t;
 				middle++;
@@ -232,11 +260,21 @@ static void BuildNodes_r( idAcousticArray<acousticNode_t> &nodes, buildItem_t *i
 // A position the level can't have. Not a number and infinity would send the builder's bins out of their array.
 static const float MAX_COORD = 1000000.0f;
 
+/*
+====================
+SanePosition
+====================
+*/
 static bool SanePosition( const idVec3 &v ) {
 	// written so that a NaN fails
 	return idMath::Fabs( v.x ) < MAX_COORD && idMath::Fabs( v.y ) < MAX_COORD && idMath::Fabs( v.z ) < MAX_COORD;
 }
 
+/*
+====================
+HitBox
+====================
+*/
 static ID_INLINE bool HitBox( const acousticNode_t &n, const idVec3 &start, const idVec3 &inv, float minDist, float maxDist, float &enter ) {
 	float t0 = ( n.mins[0] - start.x ) * inv.x, t1 = ( n.maxs[0] - start.x ) * inv.x;
 	float tn = Min( t0, t1 ), tf = Max( t0, t1 );
@@ -253,6 +291,11 @@ static ID_INLINE bool HitBox( const acousticNode_t &n, const idVec3 &start, cons
 	return enter <= Min( tf, maxDist ) * 1.00001f + 0.001f;
 }
 
+/*
+====================
+InverseDir
+====================
+*/
 static ID_INLINE idVec3 InverseDir( const idVec3 &dir ) {
 	idVec3 inv;
 	for ( int i = 0; i < 3; i++ ) {
@@ -271,11 +314,11 @@ static ID_INLINE idVec3 InverseDir( const idVec3 &dir ) {
 */
 
 /*
-===============
+====================
 idAcousticMesh::AddTriangle
 
-outside: any vector that points to the side the surface is seen from
-===============
+	outside: any vector that points to the side the surface is seen from
+====================
 */
 void idAcousticMesh::AddTriangle( const idVec3 &a, const idVec3 &b, const idVec3 &c, const idVec3 &outside, int material ) {
 	if ( !SanePosition( a ) || !SanePosition( b ) || !SanePosition( c ) ) {
@@ -296,9 +339,9 @@ void idAcousticMesh::AddTriangle( const idVec3 &a, const idVec3 &b, const idVec3
 }
 
 /*
-===============
+====================
 idAcousticMesh::Build
-===============
+====================
 */
 void idAcousticMesh::Build( void ) {
 	nodes.Clear();
@@ -342,9 +385,9 @@ void idAcousticMesh::Build( void ) {
 */
 
 /*
-===============
+====================
 idAcousticScene::AddInstance
-===============
+====================
 */
 void idAcousticScene::AddInstance( const idAcousticMesh *mesh, const idVec3 &origin, const idMat3 &axis ) {
 	if ( !mesh->nodes.Num() ) {
@@ -364,9 +407,9 @@ void idAcousticScene::AddInstance( const idAcousticMesh *mesh, const idVec3 &ori
 }
 
 /*
-===============
+====================
 idAcousticScene::Build
-===============
+====================
 */
 void idAcousticScene::Build( void ) {
 	nodes.Clear();
@@ -395,11 +438,11 @@ void idAcousticScene::Build( void ) {
 }
 
 /*
-===============
+====================
 idAcousticScene::TraceInstance
 
-hit.dist is the longest distance that still counts, and shrinks to the hit
-===============
+	hit.dist is the longest distance that still counts, and shrinks to the hit
+====================
 */
 bool idAcousticScene::TraceInstance( const acousticInstance_t &inst, const idVec3 &worldStart, const idVec3 &worldDir, float minDist,
 		bool frontOnly, bool any, acousticHit_t &hit ) const {
@@ -492,9 +535,9 @@ bool idAcousticScene::TraceInstance( const acousticInstance_t &inst, const idVec
 }
 
 /*
-===============
+====================
 idAcousticScene::TraceScene
-===============
+====================
 */
 bool idAcousticScene::TraceScene( const idVec3 &start, const idVec3 &dir, float minDist, float maxDist, bool frontOnly, bool any, acousticHit_t &hit ) const {
 	hit.dist = maxDist;
@@ -543,18 +586,18 @@ bool idAcousticScene::TraceScene( const idVec3 &start, const idVec3 &dir, float 
 }
 
 /*
-===============
+====================
 idAcousticScene::Trace
-===============
+====================
 */
 bool idAcousticScene::Trace( const idVec3 &start, const idVec3 &dir, float minDist, float maxDist, acousticHit_t &hit ) const {
 	return TraceScene( start, dir, minDist, maxDist, false, false, hit );
 }
 
 /*
-===============
+====================
 idAcousticScene::Open
-===============
+====================
 */
 bool idAcousticScene::Open( const idVec3 &start, const idVec3 &end ) const {
 	idVec3 dir = end - start;
@@ -584,9 +627,9 @@ bool idAcousticScene::NothingBetween( const idVec3 &start, const idVec3 &end ) c
 }
 
 /*
-===============
+====================
 idAcousticScene::OpenVia
-===============
+====================
 */
 bool idAcousticScene::OpenVia( const idVec3 &start, const idVec3 &middle, const idVec3 &end ) const {
 	idVec3 dir = middle - start;
@@ -608,12 +651,12 @@ bool idAcousticScene::OpenVia( const idVec3 &start, const idVec3 &middle, const 
 }
 
 /*
-===============
+====================
 idAcousticScene::Transmission
 
-Counts the solids that begin on the way. Each costs what its material takes, the panels of one wall that are
-less than a hand apart only once.
-===============
+	Counts the solids that begin on the way. Each costs what its material takes, the panels of one wall that are
+	less than a hand apart only once.
+====================
 */
 void idAcousticScene::Transmission( const idVec3 &start, const idVec3 &end, float energy[ACOUSTIC_BANDS] ) const {
 	static const int	MAX_WALLS = 8;
@@ -646,11 +689,11 @@ void idAcousticScene::Transmission( const idVec3 &start, const idVec3 &end, floa
 }
 
 /*
-===============
+====================
 idAcousticScene::GlassBetween
 
-A window in an opening. The level's openings often lie exactly in the pane, so both ends reach a bit farther.
-===============
+	A window in an opening. The level's openings often lie exactly in the pane, so both ends reach a bit farther.
+====================
 */
 bool idAcousticScene::GlassBetween( const idVec3 &start, const idVec3 &end ) const {
 	static const int	MAX_HITS = 16;
@@ -686,21 +729,21 @@ bool idAcousticScene::GlassBetween( const idVec3 &start, const idVec3 &end ) con
 */
 
 /*
-===============
+====================
 idAcousticListener::Trace
 
-Sound paths work the same in both directions, so the rays start at the listener: one set of them finds the
-places that reflect sound to the listener, for every source.
+	Sound paths work the same in both directions, so the rays start at the listener: one set of them finds the
+	places that reflect sound to the listener, for every source.
 
-The room's reverb comes from the same rays. A ray's energy falls with every wall by what the wall absorbs, so
-the average loss per meter travelled is how fast an echo dies away in these rooms.
-===============
+	The room's reverb comes from the same rays. A ray's energy falls with every wall by what the wall absorbs, so
+	the average loss per meter travelled is how fast an echo dies away in these rooms.
+====================
 */
-void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &_origin, int _numRays, int numBounces, float absorptionScale, int seed ) {
+void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &listenerOrigin, int maxRays, int numBounces, float absorptionScale, int seed ) {
 	const float MAX_RAY = 8192.0f;		// Doom units
 
-	origin = _origin;
-	numRays = idMath::ClampInt( 16, ACOUSTIC_MAX_RAYS, _numRays );
+	origin = listenerOrigin;
+	numRays = idMath::ClampInt( 16, ACOUSTIC_MAX_RAYS, maxRays );
 	numBounces = idMath::ClampInt( 1, ACOUSTIC_MAX_BOUNCES, numBounces );
 	bounces.Clear();
 	bounces.Reserve( numRays * numBounces );
@@ -727,7 +770,7 @@ void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &_ori
 		const idVec3 firstDir = dir;
 		idVec3 start = origin;
 		float energy[ACOUSTIC_BANDS] = { 1.0f, 1.0f, 1.0f };
-		float minDist = 0.0f;
+		const float minDist = 0.0f;
 
 		for ( int k = 0; k < numBounces; k++ ) {
 			acousticHit_t hit;
@@ -814,11 +857,11 @@ void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &_ori
 	// the first echo comes from the nearest walls: the distance a tenth of the rays stay below
 	room.firstEcho = 0.0f;
 	if ( firstDist.Num() ) {
-		int below = firstDist.Num() / 10;
+		const int below = firstDist.Num() / 10;
 		for ( int i = 0; i <= below; i++ ) {
 			for ( int j = i + 1; j < firstDist.Num(); j++ ) {
 				if ( firstDist[j] < firstDist[i] ) {
-					float t = firstDist[i];
+					const float t = firstDist[i];
 					firstDist[i] = firstDist[j];
 					firstDist[j] = t;
 				}
@@ -829,17 +872,17 @@ void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &_ori
 }
 
 /*
-===============
+====================
 idAcousticListener::TracePath
 
-direct: rays from around the source to the listener. Where they are blocked the walls let a little through,
-mostly low frequencies, and sound bends around the edge of whatever is in the way: the shortest detour over
-one point is searched and costs what Maekawa's formula says for a detour of that length, again least for low
-frequencies.
+	direct: rays from around the source to the listener. Where they are blocked the walls let a little through,
+	mostly low frequencies, and sound bends around the edge of whatever is in the way: the shortest detour over
+	one point is searched and costs what Maekawa's formula says for a detour of that length, again least for low
+	frequencies.
 
-indirect: every place where one of the listener's rays met a wall and that has a clear line to the source
-reflects some of its sound.
-===============
+	indirect: every place where one of the listener's rays met a wall and that has a clear line to the source
+	reflects some of its sound.
+====================
 */
 void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &source, bool quick, bool echoInSight, int seed, acousticPath_t &path ) const {
 	const int	SOURCE_RAYS		= quick ? 4 : 12;
@@ -847,7 +890,7 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 
 	idAcousticRandom random( seed );
 
-	idVec3 toSource = source - origin;
+	const idVec3 toSource = source - origin;
 	const float dist = sqrtf( toSource.LengthSqr() );
 	const idVec3 straight = dist > 0.1f ? toSource * ( 1.0f / dist ) : idVec3( 0.0f, 0.0f, 1.0f );
 	path.directDir = straight;
@@ -941,7 +984,7 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 			bentMid = e;
 		}
 	}
-	idVec3 dir = straight * straightMid + bentDir * bentMid;
+	const idVec3 dir = straight * straightMid + bentDir * bentMid;
 	const float dirLength = sqrtf( dir.LengthSqr() );
 	if ( dirLength > 1e-6f ) {
 		path.directDir = dir * ( 1.0f / dirLength );
@@ -966,7 +1009,7 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 	float dirWeight = 0.0f;
 	for ( int i = (int)( random.Float() * step ); i < bounces.Num(); i += step ) {
 		const acousticBounce_t &bounce = bounces[i];
-		idVec3 leg = source - bounce.point;
+		const idVec3 leg = source - bounce.point;
 		const float legLength = sqrtf( leg.LengthSqr() );
 		const float cosine = ( leg * bounce.normal ) / Max( 0.01f, legLength );
 		if ( cosine <= 0.0f || !scene.Open( source, bounce.point ) ) {
@@ -988,4 +1031,3 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 	}
 }
 
-// End of Code Modification - Ray Traced Sound /////////////////////////////////////////////////////////

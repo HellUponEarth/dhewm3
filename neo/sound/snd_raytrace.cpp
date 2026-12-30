@@ -11,12 +11,11 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Ray Traced Sound ////////////////////////////////////////////////////////////////
 // See snd_raytrace.h.
 
 #include "sys/platform.h"
 
-#include "sys/sys_sdl.h"
+#include "sys/sdl_threads.h"
 #include "sys/sys_public.h"
 #include "framework/CVarSystem.h"
 #include "framework/DeclManager.h"
@@ -61,30 +60,15 @@ static const int	RT_MAX_CHANGES		= 16;		// a model that changes more often (fall
 static const int	RT_KEEP_UPDATES		= 1200;		// copies nobody needed for a minute are freed
 static const float	RT_MIN_SIZE			= 24.0f;	// Doom units; smaller things don't block sound
 
-#if !defined( ID_DEDICATED ) && ( SDL_VERSION_ATLEAST( 3, 0, 0 ) || SDL_VERSION_ATLEAST( 2, 0, 9 ) )
+#if !defined( ID_DEDICATED ) && ID_SDL_THREADS
 	#define RT_HAVE_THREADS 1
 #else
 	#define RT_HAVE_THREADS 0
 #endif
 
 #if RT_HAVE_THREADS
-#if SDL_VERSION_ATLEAST( 3, 0, 0 )
-typedef SDL_Mutex		rtMutex_t;
-typedef SDL_Condition	rtCond_t;
-#define RtCondCreate	SDL_CreateCondition
-#define RtCondDestroy	SDL_DestroyCondition
-#define RtCondWait		SDL_WaitCondition
-#define RtCondBroadcast	SDL_BroadcastCondition
-#else
-typedef SDL_mutex		rtMutex_t;
-typedef SDL_cond		rtCond_t;
-#define RtCondCreate	SDL_CreateCond
-#define RtCondDestroy	SDL_DestroyCond
-#define RtCondWait		SDL_CondWait
-#define RtCondBroadcast	SDL_CondBroadcast
-#endif
-#define RT_LOCK()		SDL_LockMutex( (rtMutex_t *)lock )
-#define RT_UNLOCK()		SDL_UnlockMutex( (rtMutex_t *)lock )
+#define RT_LOCK()		SDL_LockMutex( (sdlMutex_t *)lock )
+#define RT_UNLOCK()		SDL_UnlockMutex( (sdlMutex_t *)lock )
 #endif
 
 /*
@@ -95,6 +79,11 @@ typedef SDL_cond		rtCond_t;
 ================================================================================================
 */
 
+/*
+====================
+idSoundTracer::idSoundTracer
+====================
+*/
 idSoundTracer::idSoundTracer( void ) {
 	front = 0;
 	halves[0].ready = halves[1].ready = false;
@@ -121,11 +110,21 @@ idSoundTracer::idSoundTracer( void ) {
 	memset( lastEffect, 0, sizeof( lastEffect ) );
 }
 
+/*
+====================
+idSoundTracer::~idSoundTracer
+====================
+*/
 idSoundTracer::~idSoundTracer( void ) {
 	StopThread();
 	FreeMeshes();
 }
 
+/*
+====================
+idSoundTracer::StartThread
+====================
+*/
 void idSoundTracer::StartThread( void ) {
 	if ( thread || noThread ) {
 		return;
@@ -133,8 +132,8 @@ void idSoundTracer::StartThread( void ) {
 	quit = busy = false;
 #if RT_HAVE_THREADS
 	lock = SDL_CreateMutex();
-	wake = RtCondCreate();
-	done = RtCondCreate();
+	wake = SDL_COND_CREATE();
+	done = SDL_COND_CREATE();
 	if ( lock && wake && done ) {
 		thread = SDL_CreateThread( ThreadMain, "soundTracer", this );
 	}
@@ -148,52 +147,67 @@ void idSoundTracer::StartThread( void ) {
 #endif
 }
 
+/*
+====================
+idSoundTracer::StopThread
+====================
+*/
 void idSoundTracer::StopThread( void ) {
 #if RT_HAVE_THREADS
 	if ( thread ) {
 		RT_LOCK();
 		quit = true;
-		RtCondBroadcast( (rtCond_t *)wake );
+		SDL_COND_BROADCAST( (sdlCond_t *)wake );
 		RT_UNLOCK();
 		SDL_WaitThread( (SDL_Thread *)thread, NULL );
 		thread = NULL;
 	}
 	if ( wake ) {
-		RtCondDestroy( (rtCond_t *)wake );
+		SDL_COND_DESTROY( (sdlCond_t *)wake );
 	}
 	if ( done ) {
-		RtCondDestroy( (rtCond_t *)done );
+		SDL_COND_DESTROY( (sdlCond_t *)done );
 	}
 	if ( lock ) {
-		SDL_DestroyMutex( (rtMutex_t *)lock );
+		SDL_DestroyMutex( (sdlMutex_t *)lock );
 	}
 	lock = wake = done = NULL;
 	busy = false;
 #endif
 }
 
+/*
+====================
+idSoundTracer::ThreadMain
+====================
+*/
 int idSoundTracer::ThreadMain( void *data ) {
 #if RT_HAVE_THREADS
 	idSoundTracer *self = (idSoundTracer *)data;
-	SDL_LockMutex( (rtMutex_t *)self->lock );
+	SDL_LockMutex( (sdlMutex_t *)self->lock );
 	while ( 1 ) {
 		while ( !self->busy && !self->quit ) {
-			RtCondWait( (rtCond_t *)self->wake, (rtMutex_t *)self->lock );
+			SDL_COND_WAIT( (sdlCond_t *)self->wake, (sdlMutex_t *)self->lock );
 		}
 		if ( self->quit ) {
 			break;
 		}
-		SDL_UnlockMutex( (rtMutex_t *)self->lock );
+		SDL_UnlockMutex( (sdlMutex_t *)self->lock );
 		self->RunUpdate();
-		SDL_LockMutex( (rtMutex_t *)self->lock );
+		SDL_LockMutex( (sdlMutex_t *)self->lock );
 		self->busy = false;
-		RtCondBroadcast( (rtCond_t *)self->done );
+		SDL_COND_BROADCAST( (sdlCond_t *)self->done );
 	}
-	SDL_UnlockMutex( (rtMutex_t *)self->lock );
+	SDL_UnlockMutex( (sdlMutex_t *)self->lock );
 #endif
 	return 0;
 }
 
+/*
+====================
+idSoundTracer::IsBusy
+====================
+*/
 bool idSoundTracer::IsBusy( void ) {
 #if RT_HAVE_THREADS
 	if ( thread ) {
@@ -206,12 +220,17 @@ bool idSoundTracer::IsBusy( void ) {
 	return false;
 }
 
+/*
+====================
+idSoundTracer::WaitUntilIdle
+====================
+*/
 void idSoundTracer::WaitUntilIdle( void ) {
 #if RT_HAVE_THREADS
 	if ( thread ) {
 		RT_LOCK();
 		while ( busy ) {
-			RtCondWait( (rtCond_t *)done, (rtMutex_t *)lock );
+			SDL_COND_WAIT( (sdlCond_t *)done, (sdlMutex_t *)lock );
 		}
 		RT_UNLOCK();
 	}
@@ -219,12 +238,12 @@ void idSoundTracer::WaitUntilIdle( void ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::WindowOnTheWay
 
-Follows the portals like the original sound system does. Only glass counts: the corners and crates that the
-straight lines between the portals cut through don't close an opening, and doors block their portal themselves.
-===============
+	Follows the portals like the original sound system does. Only glass counts: the corners and crates that the
+	straight lines between the portals cut through don't close an opening, and doors block their portal themselves.
+====================
 */
 bool idSoundTracer::WindowOnTheWay( const idAcousticScene &scene, const idVec3 &source, const idVec3 *points, int numPoints, const idVec3 &listener ) {
 	for ( int i = 0; i <= numPoints && numPoints > 0; i++ ) {
@@ -236,11 +255,11 @@ bool idSoundTracer::WindowOnTheWay( const idAcousticScene &scene, const idVec3 &
 }
 
 /*
-===============
+====================
 idSoundTracer::RunUpdate
 
-The tracer thread's work. The back half and the job belong to it until busy is false again.
-===============
+	The tracer thread's work. The back half and the job belong to it until busy is false again.
+====================
 */
 void idSoundTracer::RunUpdate( void ) {
 	const double start = Sys_MillisecondsPrecise();
@@ -279,10 +298,20 @@ void idSoundTracer::RunUpdate( void ) {
 ================================================================================================
 */
 
+/*
+====================
+ModelKey
+====================
+*/
 static int ModelKey( const idRenderModel *model ) {
 	return (int)( ( (uintptr_t)model >> 4 ) & 0x7fffffff );
 }
 
+/*
+====================
+idSoundTracer::FreeMeshes
+====================
+*/
 void idSoundTracer::FreeMeshes( void ) {
 	for ( int i = 0; i < meshes.Num(); i++ ) {
 		delete meshes[i].mesh;
@@ -295,12 +324,12 @@ void idSoundTracer::FreeMeshes( void ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::FreeUnusedMeshes
 
-Only while the thread is idle and its last result was collected: the front scene was built after the old meshes
-had been replaced, and the back one is emptied here.
-===============
+	Only while the thread is idle and its last result was collected: the front scene was built after the old meshes
+	had been replaced, and the back one is emptied here.
+====================
 */
 void idSoundTracer::FreeUnusedMeshes( void ) {
 	halves[front ^ 1].scene.Clear();
@@ -315,9 +344,9 @@ void idSoundTracer::FreeUnusedMeshes( void ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::Reset
-===============
+====================
 */
 void idSoundTracer::Reset( void ) {
 	WaitUntilIdle();
@@ -339,11 +368,11 @@ void idSoundTracer::Reset( void ) {
 }
 
 /*
-===============
+====================
 AcousticMaterial
 
--1: sound passes through
-===============
+	-1: sound passes through
+====================
 */
 static int AcousticMaterial( const idMaterial *shader ) {
 	if ( !shader || !shader->IsDrawn() || shader->Deform() != DFRM_NONE ) {
@@ -379,11 +408,11 @@ static int AcousticMaterial( const idMaterial *shader ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::CopyModel
 
-The tracer thread works on copies, because the renderer frees and reloads its models whenever it wants.
-===============
+	The tracer thread works on copies, because the renderer frees and reloads its models whenever it wants.
+====================
 */
 bool idSoundTracer::CopyModel( const idRenderModel *model, idAcousticMesh *mesh ) {
 	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
@@ -410,11 +439,11 @@ bool idSoundTracer::CopyModel( const idRenderModel *model, idAcousticMesh *mesh 
 }
 
 /*
-===============
+====================
 idSoundTracer::FindMesh
 
-NULL when it isn't copied yet and the budget is used up
-===============
+	NULL when it isn't copied yet and the budget is used up
+====================
 */
 idAcousticMesh *idSoundTracer::FindMesh( const idRenderModel *model, int &triBudget ) {
 	const void *signature = NULL;
@@ -476,11 +505,11 @@ idAcousticMesh *idSoundTracer::FindMesh( const idRenderModel *model, int &triBud
 */
 
 /*
-===============
+====================
 idSoundTracer::UpdateConfig
 
-When the sound system starts: the configs and the command line have been read, OpenAL's reverb isn't set up yet
-===============
+	When the sound system starts: the configs and the command line have been read, OpenAL's reverb isn't set up yet
+====================
 */
 void idSoundTracer::UpdateConfig( void ) {
 	if ( s_rtVersion.GetInteger() < 1 ) {
@@ -491,26 +520,46 @@ void idSoundTracer::UpdateConfig( void ) {
 	}
 }
 
+/*
+====================
+idSoundTracer::IsEnabled
+====================
+*/
 bool idSoundTracer::IsEnabled( void ) {
 	return s_rayTracing.GetBool();
 }
 
+/*
+====================
+idSoundTracer::OcclusionEnabled
+====================
+*/
 bool idSoundTracer::OcclusionEnabled( void ) {
 	return s_rayTracing.GetBool() && s_rtOcclusion.GetBool();
 }
 
+/*
+====================
+idSoundTracer::ReverbEnabled
+====================
+*/
 bool idSoundTracer::ReverbEnabled( void ) {
 	return s_rayTracing.GetBool() && s_rtReverb.GetBool();
 }
 
+/*
+====================
+idSoundTracer::WavesEnabled
+====================
+*/
 bool idSoundTracer::WavesEnabled( void ) {
 	return s_rayTracing.GetBool() && s_rtOcclusion.GetBool() && s_waves.GetBool();
 }
 
 /*
-===============
+====================
 FollowWave
-===============
+====================
 */
 static void FollowWave( wavePath_t &wave, const wavePath_t &target, float blend ) {
 	if ( target.weight > 0.0f ) {
@@ -526,9 +575,9 @@ static void FollowWave( wavePath_t &wave, const wavePath_t &target, float blend 
 }
 
 /*
-===============
+====================
 idSoundTracer::Collect
-===============
+====================
 */
 void idSoundTracer::Collect( idSoundWorldLocal *world ) {
 	const int now = Sys_Milliseconds();
@@ -587,12 +636,12 @@ void idSoundTracer::Collect( idSoundWorldLocal *world ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::EmitterUpdate
 
-After idSoundEmitterLocal::Spatialize. A sound that just started can't wait for the tracer thread, a shot
-behind a wall would be heard clearly for a moment, so it gets a quick estimate right here.
-===============
+	After idSoundEmitterLocal::Spatialize. A sound that just started can't wait for the tracer thread, a shot
+	behind a wall would be heard clearly for a moment, so it gets a quick estimate right here.
+====================
 */
 void idSoundTracer::EmitterUpdate( idSoundEmitterLocal *emitter ) {
 	emitterAcoustics_t &a = emitter->acoustics;
@@ -627,9 +676,9 @@ void idSoundTracer::EmitterUpdate( idSoundEmitterLocal *emitter ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::StartUpdate
-===============
+====================
 */
 void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 	const int now = Sys_Milliseconds();
@@ -766,7 +815,7 @@ void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 	if ( thread ) {
 		RT_LOCK();
 		busy = true;
-		RtCondBroadcast( (rtCond_t *)wake );
+		SDL_COND_BROADCAST( (sdlCond_t *)wake );
 		RT_UNLOCK();
 		return;
 	}
@@ -775,9 +824,9 @@ void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::PrintInfo
-===============
+====================
 */
 void idSoundTracer::PrintInfo( const idSoundWorldLocal *world ) {
 	WaitUntilIdle();		// new meshes may still be building
@@ -837,13 +886,9 @@ void idSoundTracer::PrintInfo( const idSoundWorldLocal *world ) {
 */
 
 /*
-===============
-idSoundTracer::ChannelAcoustics
-
-Two ways to the listener, each with the original falloff over its own distance: the straight one with what the
-walls let through or what bends around them, and the one through the rooms (the portals the original sound
-system follows) with what the rooms reflect. In the open this is exactly the original volume.
-===============
+====================
+DistanceFalloff
+====================
 */
 static float DistanceFalloff( float distance, float minDistance, float maxDistance ) {
 	if ( distance >= maxDistance ) {
@@ -856,6 +901,15 @@ static float DistanceFalloff( float distance, float minDistance, float maxDistan
 	return idSoundSystemLocal::s_quadraticFalloff.GetBool() ? frac * frac : frac;
 }
 
+/*
+====================
+idSoundTracer::ChannelAcoustics
+
+	Two ways to the listener, each with the original falloff over its own distance: the straight one with what the
+	walls let through or what bends around them, and the one through the rooms (the portals the original sound
+	system follows) with what the rooms reflect. In the open this is exactly the original volume.
+====================
+*/
 void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float minDistance, float maxDistance, channelAcoustics_t &out ) const {
 	// An open doorway passes on this much even when no ray of the listener finds the way. The level's portals
 	// also lead through windows, whose glass must not count as open.
@@ -963,11 +1017,11 @@ void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float 
 }
 
 /*
-===============
+====================
 idSoundTracer::ReverbSend
 
-Close to a source it drowns its own echo, beyond the critical distance the echo is louder.
-===============
+	Close to a source it drowns its own echo, beyond the critical distance the echo is louder.
+====================
 */
 float idSoundTracer::ReverbSend( float distance ) const {
 	const float ratio = distance / Max( 0.05f, room.criticalDistance );
@@ -975,11 +1029,11 @@ float idSoundTracer::ReverbSend( float distance ) const {
 }
 
 /*
-===============
+====================
 idSoundTracer::SetFilter
 
-One filter object is enough: a source copies its settings when it is attached
-===============
+	One filter object is enough: a source copies its settings when it is attached
+====================
 */
 void idSoundTracer::SetFilter( float gain, float gainHF ) {
 	if ( !filter && !alFailed ) {
@@ -999,11 +1053,11 @@ void idSoundTracer::SetFilter( float gain, float gainHF ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::UpdateReverb
 
-Describes the traced room to OpenAL's reverb
-===============
+	Describes the traced room to OpenAL's reverb
+====================
 */
 void idSoundTracer::UpdateReverb( ALuint slot, const idMat3 &listenerAxis ) {
 	if ( !effect && !alFailed ) {
@@ -1083,16 +1137,16 @@ void idSoundTracer::UpdateReverb( ALuint slot, const idMat3 &listenerAxis ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::SendWaves
 
-The low part of a source, around its own filter. OpenAL's filters can't let only low sounds through that steeply,
-so they go over an equalizer that turns everything else down and a slot that turns all of it down once more.
+	The low part of a source, around its own filter. OpenAL's filters can't let only low sounds through that steeply,
+	so they go over an equalizer that turns everything else down and a slot that turns all of it down once more.
 
-Waves this long reach both ears equally loud. OpenAL would pan them like any other sound, on headphones nearly
-all to one ear, so a second slot plays them from the middle. The rest of the sound tells where it comes from.
-Surround speakers don't need that: every ear hears each of them, and the middle would be the center speaker alone.
-===============
+	Waves this long reach both ears equally loud. OpenAL would pan them like any other sound, on headphones nearly
+	all to one ear, so a second slot plays them from the middle. The rest of the sound tells where it comes from.
+	Surround speakers don't need that: every ear hears each of them, and the middle would be the center speaker alone.
+====================
 */
 bool idSoundTracer::SendWaves( ALuint source, float gain ) {
 	if ( !waveSlot && !waveFailed && gain > 0.0f ) {
@@ -1147,9 +1201,9 @@ bool idSoundTracer::SendWaves( ALuint source, float gain ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::FreeWaveEffect
-===============
+====================
 */
 void idSoundTracer::FreeWaveEffect( void ) {
 	if ( waveSlot ) {
@@ -1174,9 +1228,9 @@ void idSoundTracer::FreeWaveEffect( void ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::ShowWaves
-===============
+====================
 */
 void idSoundTracer::ShowWaves( idSoundWorldLocal *world ) {
 	if ( halves[front].ready ) {
@@ -1185,9 +1239,9 @@ void idSoundTracer::ShowWaves( idSoundWorldLocal *world ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::BakeWaves
-===============
+====================
 */
 void idSoundTracer::BakeWaves( const idSoundWorldLocal *world, bool stop ) {
 	if ( stop ) {
@@ -1198,9 +1252,9 @@ void idSoundTracer::BakeWaves( const idSoundWorldLocal *world, bool stop ) {
 }
 
 /*
-===============
+====================
 idSoundTracer::FreeAL
-===============
+====================
 */
 void idSoundTracer::FreeAL( void ) {
 	FreeWaveEffect();
@@ -1215,4 +1269,3 @@ void idSoundTracer::FreeAL( void ) {
 	effectSet = false;
 }
 
-// End of Code Modification - Ray Traced Sound /////////////////////////////////////////////////////////

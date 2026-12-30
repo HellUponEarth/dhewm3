@@ -25,6 +25,16 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	The animation system: idMD5Anim (file) - idAnim (what a model def makes of it, with frame commands) - idAnimBlend (one
+	playing) - idAnimator (all that play on one entity).
+
+===============================================================================
+*/
+
 #ifndef __ANIM_H__
 #define __ANIM_H__
 
@@ -262,7 +272,6 @@ public:
 	const idVec3			&TotalMovementDelta( void ) const;
 	const char				*Name( void ) const;
 
-	void					GetFrameBlend( int framenum, frameBlend_t &frame ) const;	// frame 1 is first frame
 	void					ConvertTimeToFrame( int time, int cyclecount, frameBlend_t &frame ) const;
 
 	void					GetOrigin( idVec3 &offset, int currentTime, int cyclecount ) const;
@@ -409,6 +418,7 @@ private:
 	void						SetFrame( const idDeclModelDef *modelDef, int animnum, int frame, int currenttime, int blendtime );
 	void						CycleAnim( const idDeclModelDef *modelDef, int animnum, int currenttime, int blendtime );
 	void						PlayAnim( const idDeclModelDef *modelDef, int animnum, int currenttime, int blendtime );
+	const idAnim *				StartBlend( const idDeclModelDef *modelDef, int animnum, int currenttime, int blendtime );
 	bool						BlendAnim( int currentTime, int channel, int numJoints, idJointQuat *blendFrame, float &blendWeight, bool removeOrigin, bool overrideBlend, bool printInfo ) const;
 	void						BlendOrigin( int currentTime, idVec3 &blendPos, float &blendWeight, bool removeOriginOffset ) const;
 	void						BlendDelta( int fromtime, int totime, idVec3 &blendDelta, float &blendWeight ) const;
@@ -422,7 +432,6 @@ public:
 	const char					*AnimName( void ) const;
 	const char					*AnimFullName( void ) const;
 	float						GetWeight( int currenttime ) const;
-	float						GetFinalWeight( void ) const;
 	void						SetWeight( float newweight, int currenttime, int blendtime );
 	int							NumSyncedAnims( void ) const;
 	bool						SetSyncedAnimWeight( int num, float weight );
@@ -431,8 +440,6 @@ public:
 	bool						FrameHasChanged( int currentTime ) const;
 	int							GetCycleCount( void ) const;
 	void						SetCycleCount( int count );
-	void						SetPlaybackRate( int currentTime, float newRate );
-	float						GetPlaybackRate( void ) const;
 	void						SetStartTime( int startTime );
 	int							GetStartTime( void ) const;
 	int							GetEndTime( void ) const;
@@ -441,7 +448,6 @@ public:
 	int							NumFrames( void ) const;
 	int							Length( void ) const;
 	int							PlayLength( void ) const;
-	void						AllowMovement( bool allow );
 	void						AllowFrameCommands( bool allow );
 	const idAnim				*Anim( void ) const;
 	int							AnimNum( void ) const;
@@ -580,6 +586,7 @@ private:
 
 	idAnimBlend					channels[ ANIM_NumAnimChannels ][ ANIM_MaxAnimsPerChannel ];
 	idList<jointMod_t *>		jointMods;
+	jointMod_t *				FindOrAddJointMod( jointHandle_t jointnum );
 	int							numJoints;
 	idJointMat *				joints;
 	int							numExtraJoints;		// Code Modification - Deep Cuts

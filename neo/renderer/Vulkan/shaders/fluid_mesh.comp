@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: Sim::MeshBrick, one work group per brick of 8 x 8 x 8 cells. Surface nets: one
+// Sim::MeshBrick, one work group per brick of 8 x 8 x 8 cells. Surface nets: one
 // vertex per cell the surface passes through, one quad per crossed edge.
 #include "fluid_common.glsl"
 #include "vertex_format.glsl"
@@ -33,27 +33,53 @@ shared int maxs[3];
 shared uint hash;
 shared uint firstVertex, firstIndex, numVertexes, numIndexes, region;
 
+/*
+====================
+NodeAt
+====================
+*/
 uint NodeAt( ivec3 n ) {
 	return uint( ( n.z * N + n.y ) * N + n.x );
 }
 
+/*
+====================
+CellAt
+====================
+*/
 uint CellAt( ivec3 c ) {
 	return uint( ( c.z * C + c.y ) * C + c.x );
 }
 
+/*
+====================
+CellVertex
+====================
+*/
 vec3 CellVertex( uint cell ) {		// in cells, from the brick's first node
 	uint q = cellPos[cell];
 	int i = int( cell );
 	return vec3( i % C, ( i / C ) % C, i / ( C * C ) ) + vec3( q & 1023u, ( q >> 10u ) & 1023u, q >> 20u ) * ( 1.0 / 1023.0 );
 }
 
+/*
+====================
+CellFields
+====================
+*/
 void CellFields( ivec3 c, out float f[8] ) {
 	for ( int k = 0; k < 8; k++ ) {
 		f[k] = float( field[NodeAt( c + ivec3( k & 1, ( k >> 1 ) & 1, k >> 2 ) )] ) * ( 1.0 / FIELD );
 	}
 }
 
-// slope of the field at a point of a cell, from the cell's corners
+/*
+====================
+CellNormal
+
+	Slope of the field at a point of a cell, from the cell's corners
+====================
+*/
 vec3 CellNormal( float f[8], vec3 pos ) {
 	vec3 slope;
 	for ( int a = 0; a < 3; a++ ) {
@@ -66,15 +92,31 @@ vec3 CellNormal( float f[8], vec3 pos ) {
 	return SafeNormal( -slope );
 }
 
+/*
+====================
+IsBuried
+====================
+*/
 bool IsBuried( uint cell ) {
 	return ( buried[cell >> 5u] & ( 1u << ( cell & 31u ) ) ) != 0u;
 }
 
+/*
+====================
+VertexNumber
+====================
+*/
 uint VertexNumber( uint cell ) {
 	return usedBefore[cell >> 5u] + bitCount( used[cell >> 5u] & ( ( 1u << ( cell & 31u ) ) - 1u ) );
 }
 
-// the four cells around the edge that begins at a node; counter clockwise around the axis
+/*
+====================
+QuadCells
+
+	The four cells around the edge that begins at a node; counter clockwise around the axis
+====================
+*/
 void QuadCells( uint quad, out uint q[4], out bool flip, out bool crossed ) {
 	int axis = int( quad % 3u );
 	int n = int( quad / 3u );
@@ -323,4 +365,3 @@ void main() {
 		}
 	}
 }
-// End of Code Modification - GPU Blood Fluid

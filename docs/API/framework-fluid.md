@@ -1,0 +1,388 @@
+# framework-fluid
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/framework/fluid/FluidGpu.h (ours)
+
+- constant `const int fluid::GPU_HISTOGRAM` HISTOGRAM
+- constant `const int fluid::GPU_MAX_REGIONS` fluid_common.glsl MAX_REGIONS
+- constant `const int fluid::GPU_MAX_TOUCHES`
+- struct `struct fluid::gpuCollider_t`
+- member `float[3][4] fluid::gpuCollider_t::axis`
+- member `float[3][4] fluid::gpuCollider_t::prevAxis`
+- member `float[4] fluid::gpuCollider_t::halfExtents`
+- member `float[4] fluid::gpuCollider_t::maxs`
+- member `float[4] fluid::gpuCollider_t::mins`
+- member `float[4] fluid::gpuCollider_t::origin`
+- member `float[4] fluid::gpuCollider_t::prevOrigin`
+- member `uint32_t[4] fluid::gpuCollider_t::mesh`
+- struct `struct fluid::gpuDrop_t` ---- the same in fluid_common.glsl ----
+- member `float[4] fluid::gpuDrop_t::normal`
+- member `float[4] fluid::gpuDrop_t::old`
+- member `float[4] fluid::gpuDrop_t::pos`
+- member `float[4] fluid::gpuDrop_t::shape`
+- member `float[4] fluid::gpuDrop_t::shownPos`
+- member `float[4] fluid::gpuDrop_t::vel`
+- member `uint32_t[4] fluid::gpuDrop_t::bits`
+- struct `struct fluid::gpuMesh_t` one idTriMesh with its place in the renderer's buffers. They only grow, until a packet has another epoch.
+- member `std::vector<gpuTri_t> fluid::gpuMesh_t::tris`
+- member `std::vector<uint32_t> fluid::gpuMesh_t::cells` 4 each
+- member `std::vector<uint32_t> fluid::gpuMesh_t::refs`
+- member `uint32_t fluid::gpuMesh_t::firstCell`
+- member `uint32_t fluid::gpuMesh_t::firstRef`
+- member `uint32_t fluid::gpuMesh_t::firstTri`
+- member `uint32_t fluid::gpuMesh_t::mask` cells - 1
+- struct `struct fluid::gpuPacket_t`
+- member `bool fluid::gpuPacket_t::dryTick`
+- member `float fluid::gpuPacket_t::cellSize`
+- member `float fluid::gpuPacket_t::drySeconds`
+- member `float fluid::gpuPacket_t::dt`
+- member `float fluid::gpuPacket_t::fineness`
+- member `float fluid::gpuPacket_t::recycleBucket`
+- member `float fluid::gpuPacket_t::recycleShare`
+- member `float fluid::gpuPacket_t::scale`
+- member `float fluid::gpuPacket_t::seconds`
+- member `float fluid::gpuPacket_t::viewDistance`
+- member `float[3] fluid::gpuPacket_t::gravity`
+- member `float[3] fluid::gpuPacket_t::view`
+- member `int fluid::gpuPacket_t::bound` no more can exist after this packet
+- member `int fluid::gpuPacket_t::maxDrops` never more than that
+- member `int fluid::gpuPacket_t::numColliders`
+- member `int fluid::gpuPacket_t::steps`
+- member `std::vector<gpuCollider_t> fluid::gpuPacket_t::colliders` numColliders for every sub step
+- member `std::vector<gpuDrop_t> fluid::gpuPacket_t::drops` new ones
+- member `std::vector<std::shared_ptr<const gpuMesh_t>> fluid::gpuPacket_t::meshes` new ones
+- member `uint32_t fluid::gpuPacket_t::epoch` another one: all blood and all meshes are gone
+- member `uint32_t fluid::gpuPacket_t::number` 1, 2, 3..
+- member `uint32_t fluid::gpuPacket_t::worldCell` first, number - 1; 0 = no level
+- member `uint32_t fluid::gpuPacket_t::worldMask` first, number - 1; 0 = no level
+- struct `struct fluid::gpuRegion_t`
+- member `int32_t[3] fluid::gpuRegion_t::maxs` game units * 16
+- member `int32_t[3] fluid::gpuRegion_t::mins` game units * 16
+- member `uint32_t fluid::gpuRegion_t::drops`
+- member `uint32_t fluid::gpuRegion_t::hash`
+- member `uint32_t fluid::gpuRegion_t::key`
+- member `uint32_t fluid::gpuRegion_t::unused`
+- member `uint32_t[2] fluid::gpuRegion_t::count` vertexes, indexes
+- member `uint32_t[2] fluid::gpuRegion_t::first` vertexes, indexes
+- member `uint32_t[2] fluid::gpuRegion_t::unused2`
+- struct `struct fluid::gpuResult_t`
+- member `float fluid::gpuResult_t::msec` of the graphics card
+- member `int fluid::gpuResult_t::awake`
+- member `int fluid::gpuResult_t::drops`
+- member `int fluid::gpuResult_t::indexes`
+- member `int fluid::gpuResult_t::recycled`
+- member `int fluid::gpuResult_t::regionsFull`
+- member `int fluid::gpuResult_t::verts`
+- member `std::vector<gpuRegion_t> fluid::gpuResult_t::regions` the ones with a mesh
+- member `std::vector<gpuTouch_t> fluid::gpuResult_t::touches`
+- member `uint32_t fluid::gpuResult_t::epoch`
+- member `uint32_t fluid::gpuResult_t::number` the last packet in it
+- member `uint32_t[128] fluid::gpuResult_t::histogram`
+- member `uint64_t fluid::gpuResult_t::set` for VK_Fluid_Collected()
+- struct `struct fluid::gpuTouch_t`
+- member `float[4] fluid::gpuTouch_t::normal`
+- member `float[4] fluid::gpuTouch_t::place`
+- member `float[4] fluid::gpuTouch_t::pos`
+- member `float[4] fluid::gpuTouch_t::velocity`
+- struct `struct fluid::gpuTri_t`
+- member `float[4] fluid::gpuTri_t::a`
+- member `float[4] fluid::gpuTri_t::b`
+- member `float[4] fluid::gpuTri_t::c`
+- member `float[4] fluid::gpuTri_t::d`
+
+## neo/framework/fluid/FluidSim.cpp (ours)
+
+- macro `#define FLUID_SSE2`
+- method `static bool fluid::EdgesTouchCell( const idTriMesh::meshTri_t &t, const vec3_t &mid, float half )` Separating axes of the triangle's edges with the box axes (Akenine-Moller): without them a long thin diagonal floor triangle would fill every cell of its rectangle
+- method `static bool fluid::PlaneTouchesCell( const idTriMesh::meshTri_t &t, const vec3_t &mid, float half )` Does the triangle's plane pass through the cell? Together with the triangle's bounds this keeps big sloped triangles out of most of the cells their bounding box covers.
+- method `static float fluid::ClampF( float v, float lo, float hi )`
+- method `static float fluid::Dot( const vec3_t &a, const vec3_t &b )`
+- method `static float fluid::HashFloat( uint32_t &s )`
+- method `static float fluid::Length( const vec3_t &a )`
+- method `static float fluid::Pressure( float density, bool contact )`
+- method `static int fluid::FloorI( float v )`
+- method `static uint64_t fluid::FloatBits( float f )`
+- method `static uint64_t fluid::Mix( uint64_t k )`
+- method `static uint64_t fluid::PackCell( int x, int y, int z )` 21 bits per axis: exact for every cell a Doom 3 map (+-65536 units) can have
+- method `static vec3_t fluid::ClosestOnTri( const vec3_t &p, const vec3_t &a, const vec3_t &b, const vec3_t &c )` "from Real-Time Collision Detection by Christer Ericson, published by Morgan Kaufmann Publishers, (c) 2005 Elsevier Inc", section 5.1.5
+- method `static vec3_t fluid::Cross( const vec3_t &a, const vec3_t &b )`
+- method `static vec3_t fluid::MaxV( const vec3_t &a, const vec3_t &b )`
+- method `static vec3_t fluid::MinV( const vec3_t &a, const vec3_t &b )`
+- method `static vec3_t fluid::Normal( const vec3_t &a )`
+- method `static vec3_t fluid::RotateOut( const vec3_t &p, const vec3_t[3] axis )`
+- method `static vec3_t fluid::ToLocal( const vec3_t &p, const vec3_t &origin, const vec3_t[3] axis )`
+- method `static void fluid::BlobShape( const vec3_t &shape, bool contact, float fineness, vec3_t &axis, float &k, float &reach, float &width )` How far a particle's ball is squeezed or stretched, and along what shape: the normal of what it lies on, or its velocity when it flies Fine drops are stretched more, or a thin stream would be a row of beads, and get thinner (width) as they get longer: near the eye they would look like pills.
+- method `static void fluid::Put( float[4] out, const vec3_t &v, float w )`
+- method `static void fluid::UnpackCell( uint64_t k, int &x, int &y, int &z )`
+- constant `static const float fluid::BLOB_FLATTEN` lying blood is this much flatter than a ball
+- constant `static const float fluid::BLOB_ISO`
+- constant `static const float fluid::BLOB_RADIUS` reach of a particle in the surface field
+- constant `static const float fluid::CONTACT_RANGE`
+- constant `static const float fluid::DRY_TICK` drying changes the mesh at this rate, not every frame
+- constant `static const float fluid::DRY_TIME` from wet to gone once it starts to dry
+- constant `static const float fluid::FLOOR_DRAG` per second: blood is viscous and sticks to what it runs over
+- constant `static const float fluid::H` ---- constants of the liquid ---- smoothing length: how far particles feel each other
+- constant `static const float fluid::LYING_TENSION` blood that wets a surface spreads instead of standing up like jelly
+- constant `static const float fluid::MAX_AGE_AIR` flying this long means it left the level
+- constant `static const float fluid::MAX_FRESH_VERTS` per step, see the end of Step()
+- constant `static const float fluid::MAX_SHIFT` a sub step's pressure never moves a particle further
+- constant `static const float fluid::MAX_SPEED`
+- constant `static const float fluid::MAX_TENSION` limits how hard thin blood contracts (of REST_DENSITY)
+- constant `static const float fluid::MIN_LIMIT_SCALE` a slow machine still gets this share of the particles
+- constant `static const float fluid::RADIUS` distance a particle keeps from surfaces
+- constant `static const float fluid::RECYCLE_TIME` the same when its place is needed for fresh blood
+- constant `static const float fluid::REST_DENSITY` sum of (1-r/h)^2 at a spacing of about h/2
+- constant `static const float fluid::SLEEP_SPEED`
+- constant `static const float fluid::SLEEP_TIME`
+- constant `static const float fluid::STAIN_COARSE`
+- constant `static const float fluid::STAIN_FINE`
+- constant `static const float fluid::STAIN_SECONDS` then the same place may get a fresh stain
+- constant `static const float fluid::STIFFNESS` per 1/120 s sub step
+- constant `static const float fluid::STIFFNESS_NEAR`
+- constant `static const float fluid::SUB_STEP`
+- constant `static const float fluid::VISCOSITY`
+- constant `static const float fluid::WALL_DRAG` gravity / this = speed of a run down a wall
+- constant `static const int fluid::BRICK` cells per side
+- constant `static const int fluid::MAX_NEIGHBOURS`
+- constant `static const int fluid::MAX_SUB_STEPS`
+- constant `static const int fluid::REGION` bricks per side
+- method `bool fluid::idFluidSim::Collide( particle_t &p, contact_t &c ) const`
+- method `bool fluid::idFluidSim::CollideMesh( const idTriMesh &mesh, const vec3_t &from, vec3_t &to, vec3_t &n, bool &kill ) const` Moves to so that the way from -> to stays in front of the mesh, at least RADIUS away from it
+- method `bool fluid::idFluidSim::GpuTick( float seconds )` what the processor still does when the graphics card has the drops true = this step dries blood
+- method `float fluid::idFluidSim::Random( void )`
+- method `fluid::idFluidSim::idFluidSim( int threads )`
+- method `fluid::idFluidSim::~idFluidSim( void )`
+- method `int fluid::idFluidSim::AddBrick( uint64_t key )`
+- method `static collider_t fluid::idFluidSim::ColliderAt( const collider_t &full, int subStep, int steps )` A collider in sub step s
+- method `static int fluid::idFluidSim::FindBrick( const std::vector<int> &table, const std::vector<brick_t> &list, uint64_t key )`
+- method `static void fluid::idFluidSim::GpuFlatten( const idTriMesh &mesh, gpuMesh_t &out )` Triangles, the hash of their cells and the lists of the cells, as fluid_collide.comp reads them
+- method `uint64_t fluid::idFluidSim::ColliderMask( const vec3_t &p ) const`
+- method `void fluid::idFluidSim::AddDrop( const particle_t &p, mesh_t &out ) const` The ball of a single drop, stretched along its flight like the blob it would be in the field
+- method `void fluid::idFluidSim::AdjustLimit( int particles )` The machine decides how much blood it can afford. New vertices count too: the main thread copies them and the graphics card gets them, and neither shows up in the time measured here. While there is still more blood than the last limit allows, that limit has not shown yet what it saves: lowering it further would end with next to no blood.
+- method `void fluid::idFluidSim::BuildGrid( void )`
+- method `void fluid::idFluidSim::BuildNeighbours( void )`
+- method `void fluid::idFluidSim::BuildSurfaces( const vec3_t &viewOrigin, std::vector<mesh_t> &meshes )`
+- method `void fluid::idFluidSim::Finish( particle_t &p, const contact_t &c, bool hit, float dt, std::vector<touchEvent_t> &touches )` Velocity after the move: what the surface does to the blood
+- method `void fluid::idFluidSim::GpuPacketBegin( gpuPacket_t &out, float seconds, const std::vector<emit_t> &emits, const std::vector<collider_t> &colliders, const std::vector<uint32_t> &colliderMeshes, int present, const gpuResult_t &last )` present: drops that may be on the graphics card when the packet gets there
+- method `void fluid::idFluidSim::GpuResultEnd( const gpuResult_t &result, std::vector<stain_t> &stains )`
+- method `void fluid::idFluidSim::MakeStains( const std::vector<touchEvent_t> &touches, std::vector<stain_t> &stains )` Stains are smaller than the liquid that makes them: they are what is left of it, not a halo around it. Many particles touch the same spot. Small stains are made on first touch; where a lot of blood arrives they give way to few big ones, so a pool costs a handful of decals and not hundreds.
+- method `void fluid::idFluidSim::MeshBrick( int bx, int by, int bz, const int *list, int numList, mesh_t &out ) const` Surface nets: one vertex per cell the surface passes through, one quad per crossed edge
+- method `void fluid::idFluidSim::PrepareColliders( const std::vector<collider_t> &colliders )`
+- method `void fluid::idFluidSim::Recycle( int incoming, const vec3_t &viewOrigin )` Fresh blood never waits for old blood: when the pool gets full, the blood that has been lying around longest dries up at once, what is far from the player first. Its decals stay, so a floor doesn't get clean.
+- method `void fluid::idFluidSim::Reset( void )`
+- method `void fluid::idFluidSim::SetWorld( std::shared_ptr<const idTriMesh> world )`
+- method `void fluid::idFluidSim::Spawn( const std::vector<emit_t> &emits, float dt )`
+- method `void fluid::idFluidSim::Step( float seconds, const std::vector<emit_t> &emits, const std::vector<collider_t> &colliders, const vec3_t &viewOrigin, std::vector<stain_t> &stains, std::vector<mesh_t> &meshes )` advances the fluid and builds the meshes that changed. New stains are added to stains, changed meshes to meshes.
+- method `void fluid::idFluidSim::SubStep( float dt )`
+- class `class fluid::idThreadPool` Its own small pool because the engine's job system runs jobs inline on the main thread by default (com_jobs 0), and the fluid must never cost the main thread time.
+- method `fluid::idThreadPool::idThreadPool( int threads )`
+- method `fluid::idThreadPool::~idThreadPool( void )`
+- method `int fluid::idThreadPool::NumThreads( void ) const`
+- method `void fluid::idThreadPool::For( int count, int piece, const std::function<void (int, int, int)> &f )` f( first, end, thread ) for pieces of [0, count); returns when all are done
+- method `void fluid::idThreadPool::Run( int thread )`
+- method `void fluid::idThreadPool::Work( int thread )`
+- member `bool fluid::idThreadPool::quit`
+- member `const std::function<void (int, int, int)> *fluid::idThreadPool::func`
+- member `int fluid::idThreadPool::busy`
+- member `int fluid::idThreadPool::grain`
+- member `int fluid::idThreadPool::total`
+- member `std::atomic<int> fluid::idThreadPool::next`
+- member `std::condition_variable fluid::idThreadPool::done`
+- member `std::condition_variable fluid::idThreadPool::wake`
+- member `std::mutex fluid::idThreadPool::lock`
+- member `std::vector<std::thread> fluid::idThreadPool::workers`
+- member `unsigned int fluid::idThreadPool::generation`
+- method `const meshCell_t *fluid::idTriMesh::Find( uint64_t key ) const`
+- method `int fluid::idTriMesh::Gather( const vec3_t &p0, const vec3_t &p1, float radius, int *list, int maxList ) const` Triangles a particle moving from p0 to p1 could touch from their front
+- method `void fluid::idTriMesh::Build( const std::vector<vec3_t> &points, const std::vector<int> &indexes, const std::vector<uint8_t> &flags, float cell )`
+
+## neo/framework/fluid/FluidSim.h (ours)
+
+- constant `fluid::TRI_KILLS = 1` flags of a triangle sky: blood that reaches it is gone
+- struct `struct fluid::collider_t`
+- member `bool fluid::collider_t::moved`
+- member `int fluid::collider_t::id` the game's number, reported with stains; >= 0
+- member `std::shared_ptr<const idTriMesh> fluid::collider_t::mesh` NULL = box
+- member `vec3_t fluid::collider_t::halfExtents`
+- member `vec3_t fluid::collider_t::maxs` world, covers both transforms
+- member `vec3_t fluid::collider_t::mins` world, covers both transforms
+- member `vec3_t fluid::collider_t::origin`
+- member `vec3_t fluid::collider_t::prevOrigin`
+- member `vec3_t[3] fluid::collider_t::axis` row i = local axis i in world space
+- member `vec3_t[3] fluid::collider_t::prevAxis`
+- struct `struct fluid::emit_t`
+- member `float fluid::emit_t::radius` of the opening
+- member `float fluid::emit_t::speed`
+- member `float fluid::emit_t::spread` 0 = jet, 1 = half sphere
+- member `int fluid::emit_t::count`
+- member `vec3_t fluid::emit_t::baseVelocity` of the wound itself
+- member `vec3_t fluid::emit_t::dir` normalized
+- member `vec3_t fluid::emit_t::origin`
+- class `class fluid::idFluidSim` The simulation itself: takes what bleeds and what is in the way, gives back surfaces and stains.
+- method `bool fluid::idFluidSim::ParticleAsleep( int i ) const`
+- method `const stats_t &fluid::idFluidSim::GetStats( void ) const`
+- method `int fluid::idFluidSim::NumParticles( void ) const` for tests
+- method `vec3_t fluid::idFluidSim::ParticlePos( int i ) const`
+- method `vec3_t fluid::idFluidSim::ParticleVel( int i ) const`
+- member `const std::vector<collider_t> *fluid::idFluidSim::cols`
+- member `float fluid::idFluidSim::cellSizeUsed`
+- member `float fluid::idFluidSim::clock`
+- member `float fluid::idFluidSim::freshVerts` new vertices per step, smoothed
+- member `float fluid::idFluidSim::incomingRate` new particles per step, smoothed
+- member `float fluid::idFluidSim::limitScale` of maxParticles, lowered while steps take too long
+- member `float fluid::idFluidSim::meshCell` cell size the regions were made with
+- member `int fluid::idFluidSim::elsewhere` drops that count but are on the graphics card
+- member `int fluid::idFluidSim::numBricks`
+- member `int fluid::idFluidSim::numSlots`
+- member `settings_t fluid::idFluidSim::settings`
+- member `stats_t fluid::idFluidSim::stats`
+- member `std::shared_ptr<const idTriMesh> fluid::idFluidSim::world`
+- member `std::unique_ptr<idThreadPool> fluid::idFluidSim::pool`
+- member `std::unordered_map<uint64_t, region_t> fluid::idFluidSim::regions`
+- member `std::unordered_map<uint64_t, stainCell_t> fluid::idFluidSim::stainCoarse`
+- member `std::unordered_map<uint64_t, stainCell_t> fluid::idFluidSim::stainFine`
+- member `std::vector<brick_t> fluid::idFluidSim::bricks` the first numBricks are in use
+- member `std::vector<brick_t> fluid::idFluidSim::oldBricks` the first numBricks are in use
+- member `std::vector<float> fluid::idFluidSim::gridX`
+- member `std::vector<float> fluid::idFluidSim::gridY`
+- member `std::vector<float> fluid::idFluidSim::gridZ`
+- member `std::vector<int> fluid::idFluidSim::brickParts`
+- member `std::vector<int> fluid::idFluidSim::brickTable` hash of the keys, -1 = free
+- member `std::vector<int> fluid::idFluidSim::bucketStart`
+- member `std::vector<int> fluid::idFluidSim::freeSlots`
+- member `std::vector<int> fluid::idFluidSim::neighbours`
+- member `std::vector<int> fluid::idFluidSim::numNeighbours`
+- member `std::vector<int> fluid::idFluidSim::oldBrickTable` hash of the keys, -1 = free
+- member `std::vector<int> fluid::idFluidSim::order`
+- member `std::vector<particle_t> fluid::idFluidSim::parts`
+- member `std::vector<particle_t> fluid::idFluidSim::sorted`
+- member `std::vector<std::pair<float, int>> fluid::idFluidSim::oldest`
+- member `std::vector<std::pair<int, int>> fluid::idFluidSim::brickRefs` brick, particle
+- member `std::vector<std::pair<uint64_t, int>> fluid::idFluidSim::sortKeys`
+- member `std::vector<std::vector<touchEvent_t>> fluid::idFluidSim::threadTouches`
+- member `std::vector<uint32_t> fluid::idFluidSim::bucket`
+- member `std::vector<uint64_t> fluid::idFluidSim::cellKey`
+- member `std::vector<uint64_t> fluid::idFluidSim::colMask`
+- member `std::vector<uint64_t> fluid::idFluidSim::gone` cells where blood dried up in the last step
+- member `std::vector<uint8_t> fluid::idFluidSim::activeMarks`
+- member `std::vector<vec3_t> fluid::idFluidSim::shift`
+- member `uint32_t fluid::idFluidSim::rng`
+- struct `struct fluid::idFluidSim::brick_t` The surface grid is made in bricks of 8 cells. They are kept from step to step: after a fight most blood lies still, and only the bricks something moved in are made again.
+- member `bool fluid::idFluidSim::brick_t::dirty`
+- member `bool fluid::idFluidSim::brick_t::meshed`
+- member `int fluid::idFluidSim::brick_t::count`
+- member `int fluid::idFluidSim::brick_t::first`
+- member `mesh_t fluid::idFluidSim::brick_t::mesh`
+- member `uint64_t fluid::idFluidSim::brick_t::key`
+- member `uint64_t fluid::idFluidSim::brick_t::regionKey`
+- member `uint64_t fluid::idFluidSim::brick_t::signature`
+- struct `struct fluid::idFluidSim::contact_t`
+- member `bool fluid::idFluidSim::contact_t::kill`
+- member `int fluid::idFluidSim::contact_t::collider`
+- member `vec3_t fluid::idFluidSim::contact_t::n`
+- struct `struct fluid::idFluidSim::particle_t`
+- member `bool fluid::idFluidSim::particle_t::active` takes part in this sub step
+- member `bool fluid::idFluidSim::particle_t::asleep`
+- member `bool fluid::idFluidSim::particle_t::contact`
+- member `bool fluid::idFluidSim::particle_t::dead`
+- member `bool fluid::idFluidSim::particle_t::lone` nothing near it
+- member `bool fluid::idFluidSim::particle_t::recycled` dries up now, to make room
+- member `bool fluid::idFluidSim::particle_t::shownContact` what the surface was last made with, see BuildSurfaces
+- member `float fluid::idFluidSim::particle_t::age`
+- member `float fluid::idFluidSim::particle_t::density`
+- member `float fluid::idFluidSim::particle_t::dry` 1 = wet, falls to 0 while it dries
+- member `float fluid::idFluidSim::particle_t::hang` ceilings: seconds until it lets go
+- member `float fluid::idFluidSim::particle_t::rest` seconds of lying still
+- member `float fluid::idFluidSim::particle_t::run` walls: units it still runs down before it sticks
+- member `int fluid::idFluidSim::particle_t::collider` -1 = world, -2 = no contact
+- member `uint32_t fluid::idFluidSim::particle_t::seed`
+- member `uint64_t fluid::idFluidSim::particle_t::stainKey` the last place it left blood on
+- member `vec3_t fluid::idFluidSim::particle_t::n` contact normal
+- member `vec3_t fluid::idFluidSim::particle_t::old`
+- member `vec3_t fluid::idFluidSim::particle_t::p`
+- member `vec3_t fluid::idFluidSim::particle_t::shownPos`
+- member `vec3_t fluid::idFluidSim::particle_t::shownShape`
+- member `vec3_t fluid::idFluidSim::particle_t::v`
+- struct `struct fluid::idFluidSim::region_t`
+- member `bool fluid::idFluidSim::region_t::seen`
+- member `int fluid::idFluidSim::region_t::numVerts`
+- member `int fluid::idFluidSim::region_t::slot`
+- member `uint64_t fluid::idFluidSim::region_t::signature`
+- struct `struct fluid::idFluidSim::stainCell_t`
+- member `float fluid::idFluidSim::stainCell_t::amount`
+- member `float fluid::idFluidSim::stainCell_t::time`
+- member `int fluid::idFluidSim::stainCell_t::level`
+- struct `struct fluid::idFluidSim::touchEvent_t` collider: the game's id, -1 = the level
+- member `bool fluid::idFluidSim::touchEvent_t::body` collider: the game's id, -1 = the level
+- member `float fluid::idFluidSim::touchEvent_t::amount` collider: the game's id, -1 = the level
+- member `int fluid::idFluidSim::touchEvent_t::collider` collider: the game's id, -1 = the level
+- member `vec3_t fluid::idFluidSim::touchEvent_t::normal` collider: the game's id, -1 = the level
+- member `vec3_t fluid::idFluidSim::touchEvent_t::place` collider: the game's id, -1 = the level
+- member `vec3_t fluid::idFluidSim::touchEvent_t::pos` collider: the game's id, -1 = the level
+- member `vec3_t fluid::idFluidSim::touchEvent_t::velocity` collider: the game's id, -1 = the level
+- class `class fluid::idTriMesh` One-sided triangle soup with a sparse grid; clockwise from the front, like Doom 3's collision models.
+- member `float fluid::idTriMesh::invCell`
+- member `std::vector<int> fluid::idTriMesh::refs`
+- member `std::vector<meshCell_t> fluid::idTriMesh::table` open addressing, count 0 = free
+- member `std::vector<meshTri_t> fluid::idTriMesh::tris`
+- member `uint32_t fluid::idTriMesh::mask`
+- member `vec3_t fluid::idTriMesh::maxs`
+- member `vec3_t fluid::idTriMesh::mins`
+- struct `struct fluid::idTriMesh::meshCell_t`
+- member `int fluid::idTriMesh::meshCell_t::count`
+- member `int fluid::idTriMesh::meshCell_t::first`
+- member `uint64_t fluid::idTriMesh::meshCell_t::key`
+- struct `struct fluid::idTriMesh::meshTri_t`
+- member `float fluid::idTriMesh::meshTri_t::d`
+- member `uint8_t fluid::idTriMesh::meshTri_t::flags`
+- member `vec3_t fluid::idTriMesh::meshTri_t::a`
+- member `vec3_t fluid::idTriMesh::meshTri_t::b`
+- member `vec3_t fluid::idTriMesh::meshTri_t::c`
+- member `vec3_t fluid::idTriMesh::meshTri_t::n`
+- struct `struct fluid::mesh_t`
+- member `int fluid::mesh_t::slot`
+- member `std::vector<int> fluid::mesh_t::indexes` clockwise from outside; empty = the slot is free
+- member `std::vector<vertex_t> fluid::mesh_t::verts`
+- member `vec3_t fluid::mesh_t::maxs`
+- member `vec3_t fluid::mesh_t::mins`
+- struct `struct fluid::settings_t`
+- method `fluid::settings_t::settings_t( void )`
+- member `float fluid::settings_t::cellSize` size of a surface mesh cell
+- member `float fluid::settings_t::drySeconds` how long resting blood stays 3D before it dries into its decal
+- member `float fluid::settings_t::fineness` drops are this much smaller, against the level, than what stains and runs were made for
+- member `float fluid::settings_t::maxMsec` time one step may take before the particle limit is lowered
+- member `float fluid::settings_t::viewDistance` no surface mesh beyond this
+- member `int fluid::settings_t::maxParticles`
+- member `int fluid::settings_t::maxSurfaces` how many mesh regions may exist at once
+- member `vec3_t fluid::settings_t::gravity`
+- struct `struct fluid::stain_t`
+- member `float fluid::stain_t::size`
+- member `int fluid::stain_t::collider` -1 = the world
+- member `vec3_t fluid::stain_t::normal`
+- member `vec3_t fluid::stain_t::pos`
+- member `vec3_t fluid::stain_t::velocity`
+- struct `struct fluid::stats_t`
+- member `float fluid::stats_t::msec`
+- member `int fluid::stats_t::awake`
+- member `int fluid::stats_t::limit`
+- member `int fluid::stats_t::particles`
+- member `int fluid::stats_t::surfaces`
+- member `int fluid::stats_t::verts`
+- struct `struct fluid::vec3_t`
+- method `fluid::vec3_t::vec3_t( const float *v )`
+- method `fluid::vec3_t::vec3_t( float inX, float inY, float inZ )`
+- method `fluid::vec3_t::vec3_t( void )`
+- method `vec3_t &fluid::vec3_t::operator*=( float s )`
+- method `vec3_t &fluid::vec3_t::operator+=( const vec3_t &b )`
+- method `vec3_t &fluid::vec3_t::operator-=( const vec3_t &b )`
+- method `vec3_t fluid::vec3_t::operator*( float s ) const`
+- method `vec3_t fluid::vec3_t::operator+( const vec3_t &b ) const`
+- method `vec3_t fluid::vec3_t::operator-( const vec3_t &b ) const`
+- method `vec3_t fluid::vec3_t::operator-( void ) const`
+- member `float fluid::vec3_t::x`
+- member `float fluid::vec3_t::y`
+- member `float fluid::vec3_t::z`
+- struct `struct fluid::vertex_t`
+- member `vec3_t fluid::vertex_t::normal`
+- member `vec3_t fluid::vertex_t::pos`

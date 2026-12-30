@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - SIMD SoA Math: Whole file is new. Declarations shared by the SimdSoA*.cpp files only.
+// Declarations shared by the SimdSoA*.cpp files only.
 
 #ifndef __MATH_SIMDSOA_LOCAL_H__
 #define __MATH_SIMDSOA_LOCAL_H__
@@ -21,15 +21,14 @@ bool	SoA_HaveSSE41Kernels( void );
 bool	SoA_HaveAVX2Kernels( void );
 
 #define SOA_DECLARE_LEVEL( suffix ) \
-	int		CullBoxes_##suffix( const float *planes, int numPlanes, const idBoundsSoA &b, unsigned char *visible, int begin, int end ); \
-	int		CullSpheres_##suffix( const float *planes, int numPlanes, const idSpheresSoA &s, unsigned char *visible, int begin, int end ); \
-	int		OBBOverlapsBoxes_##suffix( const float *obb, const idBoundsSoA &b, unsigned char *overlap, int begin, int end ); \
+	int		CullBoxes_##suffix( const float *planes, int numPlanes, const boundsSoA_t &b, unsigned char *visible, int begin, int end ); \
+	int		CullSpheres_##suffix( const float *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible, int begin, int end ); \
+	int		OBBOverlapsBoxes_##suffix( const float *obb, const boundsSoA_t &b, unsigned char *overlap, int begin, int end ); \
 	void	TransformPoints_##suffix( const float *m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int begin, int end ); \
 	void	Lerp_##suffix( const float *a, const float *b, float t, float *out, int begin, int end );
 
 SOA_DECLARE_LEVEL( SSE41 )
 SOA_DECLARE_LEVEL( AVX2 )
 
-// End of Code Modification - SIMD SoA Math
 
 #endif /* !__MATH_SIMDSOA_LOCAL_H__ */

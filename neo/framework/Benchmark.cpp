@@ -12,7 +12,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 */
 
 
-// Code Modification - Benchmark: this whole file is new.
 // Frame rate problems were found by playing until something felt slow and then guessing at the cause. This runs the
 // same views of a level the same way every time and writes down what each drawing step costs, so that the most
 // expensive one gets fixed first and a change can be compared with the build before it.
@@ -34,7 +33,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "framework/Session_local.h"
 #include "renderer/RenderStats.h"
 #include "framework/Benchmark.h"
-#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
+#include "framework/FrameTimes.h"
 
 bool GLimp_SetSwapInterval( int swapInterval );	// sys/glimp.cpp
 
@@ -81,8 +80,8 @@ typedef struct {
 	renderStats_t				stats;
 	idList<renderPassTime_t>	passes;
 	float						frameMs;	// real time from frame to frame
-	float						times[FRAMETIME_COUNT];	// per frame	// Code Modification - Slow Frame Log
-	float						tics;		// per frame	// Code Modification - Slow Frame Log
+	float						times[FRAMETIME_COUNT];	// per frame
+	float						tics;		// per frame
 	float						steps[RENDERSTEP_COUNT];	// per frame, of the recording
 	float						memoryRequests, memoryMs;	// per frame
 	int							memoryHeld;
@@ -99,8 +98,8 @@ typedef struct {
 	int							frames;			// in the current state
 	int							stateTime;		// Sys_Milliseconds() when it began
 	double						measureStart;
-	double						startTimes[FRAMETIME_COUNT];	// Code Modification - Slow Frame Log
-	int							startTics;		// Code Modification - Slow Frame Log
+	double						startTimes[FRAMETIME_COUNT];
+	int							startTics;
 	double						startSteps[RENDERSTEP_COUNT];
 	int							startRequests;
 	double						startMemoryMs;
@@ -110,16 +109,31 @@ typedef struct {
 
 static benchmark_t	bench;
 
+/*
+====================
+Benchmark_Active
+====================
+*/
 bool Benchmark_Active( void ) {
 	return bench.state != BENCHMARK_OFF;
 }
 
+/*
+====================
+SetState
+====================
+*/
 static void SetState( benchmarkState_t state ) {
 	bench.state = state;
 	bench.frames = 0;
 	bench.stateTime = Sys_Milliseconds();
 }
 
+/*
+====================
+ViewFileName
+====================
+*/
 static idStr ViewFileName( const char *map ) {
 	idStr name = map;
 	name.StripFileExtension();
@@ -127,11 +141,11 @@ static idStr ViewFileName( const char *map ) {
 }
 
 /*
-=================
+====================
 ReadViews
 
-One view per line: x y z pitch yaw roll "name" ["console commands"]
-=================
+	One view per line: x y z pitch yaw roll "name" ["console commands"]
+====================
 */
 static void ReadViews( void ) {
 	idLexer src( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT );
@@ -166,12 +180,12 @@ static void ReadViews( void ) {
 }
 
 /*
-=================
+====================
 MakeViews
 
-A tour for levels without a list: places where somebody stands (monsters, items, players), as far apart from each
-other as possible, looking in four directions.
-=================
+	A tour for levels without a list: places where somebody stands (monsters, items, players), as far apart from each
+	other as possible, looking in four directions.
+====================
 */
 static void MakeViews( void ) {
 	idMapFile map;
@@ -224,9 +238,9 @@ static void MakeViews( void ) {
 }
 
 /*
-=================
+====================
 WriteResults
-=================
+====================
 */
 static void WriteResults( void ) {
 	int numValid = 0, numSlow = 0;
@@ -277,10 +291,8 @@ static void WriteResults( void ) {
 			file->Printf( "  at setviewpos %.0f %.0f %.0f %.0f %.0f 0\n", view.origin.x, view.origin.y, view.origin.z, view.angles.pitch, view.angles.yaw );
 			file->Printf( "  processor per frame: building the view %.2f ms, recording it %.2f ms; frame to frame %.2f ms\n",
 				r.stats.frontEndMs, r.stats.backEndMs, r.frameMs );
-			// Code Modification - Slow Frame Log
 			file->Printf( "  game logic per frame: %.2f ms in %.2f tics; waiting for the render thread %.2f ms, for the graphics card %.2f ms, for the display %.2f ms\n",
 				r.times[FRAMETIME_GAME], r.tics, r.times[FRAMETIME_SYNC], r.times[FRAMETIME_GPUWAIT], r.times[FRAMETIME_DISPLAY] );
-			// End of Code Modification - Slow Frame Log
 			file->Printf( "  recording:" );
 			for ( int j = 0; j < RENDERSTEP_FIRST_VIEW; j++ ) {
 				file->Printf( "%s %s %.2f", j ? "," : "", RenderStep_Name( (renderStep_t)j ), r.steps[j] );
@@ -311,6 +323,11 @@ static void WriteResults( void ) {
 	common->Printf( "%d of %d views are over %.1f ms. Everything is in %s\n", numSlow, numValid, BENCHMARK_TARGET_MS, fileName.c_str() );
 }
 
+/*
+====================
+Finish
+====================
+*/
 static void Finish( const char *why ) {
 	if ( bench.state == BENCHMARK_MEASURE ) {
 		renderStats_t stats;
@@ -334,9 +351,9 @@ static void Finish( const char *why ) {
 }
 
 /*
-=================
+====================
 Benchmark_f
-=================
+====================
 */
 static void Benchmark_f( const idCmdArgs &args ) {
 	if ( args.Argc() < 2 ) {
@@ -376,12 +393,22 @@ static void Benchmark_f( const idCmdArgs &args ) {
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "devmap %s\n", bench.map.c_str() ) );
 }
 
+/*
+====================
+BenchmarkStop_f
+====================
+*/
 static void BenchmarkStop_f( const idCmdArgs &args ) {
 	if ( bench.state != BENCHMARK_OFF ) {
 		Finish( "stopped" );
 	}
 }
 
+/*
+====================
+BenchmarkAdd_f
+====================
+*/
 static void BenchmarkAdd_f( const idCmdArgs &args ) {
 	idVec3 origin;
 	idMat3 axis;
@@ -405,18 +432,34 @@ static void BenchmarkAdd_f( const idCmdArgs &args ) {
 	common->Printf( "benchmarkAdd: '%s' is in %s\n", name.c_str(), fileName.c_str() );
 }
 
+/*
+====================
+Benchmark_Init
+====================
+*/
 void Benchmark_Init( void ) {
 	cmdSystem->AddCommand( "benchmark", Benchmark_f, CMD_FL_SYSTEM, "measures what each drawing step costs in a level: benchmark <map> [number of monsters]", idCmdSystem::ArgCompletion_MapName );
 	cmdSystem->AddCommand( "benchmarkAdd", BenchmarkAdd_f, CMD_FL_SYSTEM, "adds the current view to the level's benchmark" );
 	cmdSystem->AddCommand( "benchmarkStop", BenchmarkStop_f, CMD_FL_SYSTEM, "ends the benchmark and writes down what it has" );
 }
 
+/*
+====================
+GoToView
+====================
+*/
 static void GoToView( const benchmarkView_t &view ) {
 	cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "setviewpos %f %f %f %f %f 0\n", view.origin.x, view.origin.y, view.origin.z,
 		view.angles.pitch, view.angles.yaw ) );
 }
 
-// cutscenes and scripted cameras show something else than the player's view
+/*
+====================
+ShowsView
+
+	Cutscenes and scripted cameras show something else than the player's view
+====================
+*/
 static bool ShowsView( const benchmarkView_t &view ) {
 	idVec3 origin;
 	idMat3 axis;
@@ -428,6 +471,11 @@ static bool ShowsView( const benchmarkView_t &view ) {
 	return off.ToVec2().LengthSqr() < Square( 32.0f ) && idMath::Fabs( off.z ) < 80.0f;
 }
 
+/*
+====================
+SpawnMonsters
+====================
+*/
 static void SpawnMonsters( const benchmarkView_t &view ) {
 	const idAngles yaw( 0.0f, view.angles.yaw, 0.0f );
 	const idVec3 forward = yaw.ToForward();
@@ -440,6 +488,11 @@ static void SpawnMonsters( const benchmarkView_t &view ) {
 	}
 }
 
+/*
+====================
+Benchmark_Frame
+====================
+*/
 void Benchmark_Frame( void ) {
 	if ( bench.state == BENCHMARK_OFF ) {
 		return;
@@ -447,7 +500,7 @@ void Benchmark_Frame( void ) {
 	bench.frames++;
 	const int seconds = ( Sys_Milliseconds() - bench.stateTime ) / 1000;
 
-	// Code Modification - Monster Crowds: com_fixedTic 1 gives every frame one step of the game, so a slow test machine
+	// com_fixedTic 1 gives every frame one step of the game, so a slow test machine
 	// animates and updates the monsters like a game at 60 FPS
 	if ( !sessLocal.IsPlayingSinglePlayer( true ) ) {
 		// the level is loading, or the player left it
@@ -505,7 +558,6 @@ void Benchmark_Frame( void ) {
 			} else {
 				R_Stats_Begin();
 				bench.measureStart = Sys_MillisecondsPrecise();
-				// Code Modification - Slow Frame Log
 				for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
 					bench.startTimes[i] = FrameTimes_Ms( (frameTime_t)i );
 				}
@@ -515,7 +567,6 @@ void Benchmark_Frame( void ) {
 				}
 				int held;
 				VK_MemoryRequests( bench.startRequests, bench.startMemoryMs, held );
-				// End of Code Modification - Slow Frame Log
 				SetState( BENCHMARK_MEASURE );
 				break;
 			}
@@ -541,7 +592,6 @@ void Benchmark_Frame( void ) {
 			benchmarkResult_t result;
 			result.name = view.name;
 			result.frameMs = (float)( ( Sys_MillisecondsPrecise() - bench.measureStart ) / Max( 1, bench.frames ) );
-			// Code Modification - Slow Frame Log
 			for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
 				result.times[i] = (float)( ( FrameTimes_Ms( (frameTime_t)i ) - bench.startTimes[i] ) / Max( 1, bench.frames ) );
 			}
@@ -554,7 +604,6 @@ void Benchmark_Frame( void ) {
 			VK_MemoryRequests( requests, memoryMs, result.memoryHeld );
 			result.memoryRequests = (float)( requests - bench.startRequests ) / Max( 1, bench.frames );
 			result.memoryMs = (float)( memoryMs - bench.startMemoryMs ) / Max( 1, bench.frames );
-			// End of Code Modification - Slow Frame Log
 			R_Stats_End( result.stats, result.passes );
 			result.valid = result.stats.frames > 0;
 			bench.results.Append( result );
@@ -575,4 +624,3 @@ void Benchmark_Frame( void ) {
 			break;
 	}
 }
-// End of Code Modification - Benchmark

@@ -64,9 +64,9 @@ static const float	DOOR_BREAK_DIST	= 0.65f;
 static const char *	bendDoor_SnapshotName = "_BendDoor_Snapshot_";
 
 /*
-================
+====================
 idBendDoor::idBendDoor
-================
+====================
 */
 idBendDoor::idBendDoor( void ) {
 	type = NULL;
@@ -81,9 +81,9 @@ idBendDoor::idBendDoor( void ) {
 }
 
 /*
-================
+====================
 idBendDoor::~idBendDoor
-================
+====================
 */
 idBendDoor::~idBendDoor( void ) {
 	if ( modelDefHandle != -1 ) {
@@ -95,9 +95,9 @@ idBendDoor::~idBendDoor( void ) {
 }
 
 /*
-================
+====================
 idBendDoor::Create
-================
+====================
 */
 idBendDoor *idBendDoor::Create( idAnimatedEntity *owner ) {
 	if ( !g_bendDoors.GetBool() || gameLocal.isMultiplayer || owner->GetAnimator()->ModelHandle() == NULL ) {
@@ -132,9 +132,9 @@ idBendDoor *idBendDoor::Create( idAnimatedEntity *owner ) {
 }
 
 /*
-================
+====================
 idBendDoor::Init
-================
+====================
 */
 bool idBendDoor::Init( void ) {
 	if ( !LoadSurfaces( type->model ) ) {
@@ -165,11 +165,11 @@ bool idBendDoor::Init( void ) {
 }
 
 /*
-================
+====================
 idBendDoor::LoadSurfaces
 
-The renderer may keep the vertexes on the graphics card only, so read them from the file.
-================
+	The renderer may keep the vertexes on the graphics card only, so read them from the file.
+====================
 */
 bool idBendDoor::LoadSurfaces( const char *fileName ) {
 	idLexer parser( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS );
@@ -246,11 +246,11 @@ bool idBendDoor::LoadSurfaces( const char *fileName ) {
 }
 
 /*
-================
+====================
 idBendDoor::SetTangents
 
-Smooth over all vertexes in the same place, as the renderer does for animated models.
-================
+	Smooth over all vertexes in the same place, as the renderer does for animated models.
+====================
 */
 void idBendDoor::SetTangents( bendSurface_t &surf ) const {
 	const int num = surf.verts.Num();
@@ -295,12 +295,12 @@ void idBendDoor::SetTangents( bendSurface_t &surf ) const {
 }
 
 /*
-================
+====================
 idBendDoor::Subdivide
 
-Always halves an edge in the middle and stops at the same length everywhere, so triangles
-on both sides of an edge end up with the same corners.
-================
+	Always halves an edge in the middle and stops at the same length everywhere, so triangles
+	on both sides of an edge end up with the same corners.
+====================
 */
 void idBendDoor::Subdivide( bendSurface_t &surf ) const {
 	idHashIndex hash;
@@ -357,11 +357,11 @@ void idBendDoor::Subdivide( bendSurface_t &surf ) const {
 }
 
 /*
-================
+====================
 idBendDoor::BuildLattice
 
-The frame is grid 0, held by the wall around it, the door is grid 1, held by the frame.
-================
+	The frame is grid 0, held by the wall around it, the door is grid 1, held by the frame.
+====================
 */
 void idBendDoor::BuildLattice( void ) {
 	const int *cells = type->frameCells;
@@ -406,11 +406,11 @@ void idBendDoor::BuildLattice( void ) {
 }
 
 /*
-================
+====================
 idBendDoor::SetPushers
 
-Returns true as long as there are blows to come.
-================
+	Returns true as long as there are blows to come.
+====================
 */
 bool idBendDoor::SetPushers( const int time ) {
 	idRandom2 random( seed );
@@ -451,9 +451,9 @@ bool idBendDoor::SetPushers( const int time ) {
 }
 
 /*
-================
+====================
 idBendDoor::Think
-================
+====================
 */
 void idBendDoor::Think( void ) {
 	if ( asleep ) {
@@ -471,9 +471,9 @@ void idBendDoor::Think( void ) {
 }
 
 /*
-================
+====================
 idBendDoor::Present
-================
+====================
 */
 void idBendDoor::Present( void ) {
 	if ( self->IsHidden() ) {
@@ -502,9 +502,9 @@ void idBendDoor::Present( void ) {
 }
 
 /*
-================
+====================
 idBendDoor::ModelCallback
-================
+====================
 */
 bool idBendDoor::ModelCallback( renderEntity_t *renderEntity, const renderView_t *renderView ) {
 	idBendDoor *door = static_cast<idBendDoor *>( renderEntity->callbackData );
@@ -518,9 +518,9 @@ bool idBendDoor::ModelCallback( renderEntity_t *renderEntity, const renderView_t
 }
 
 /*
-================
+====================
 idBendDoor::UpdateModel
-================
+====================
 */
 void idBendDoor::UpdateModel( void ) {
 	idRenderModel *model = renderEntity.hModel;
@@ -588,9 +588,9 @@ void idBendDoor::UpdateModel( void ) {
 }
 
 /*
-================
+====================
 idBendDoor::Save
-================
+====================
 */
 void idBendDoor::Save( idSaveGame *savefile ) const {
 	savefile->WriteString( type->model );
@@ -607,11 +607,11 @@ void idBendDoor::Save( idSaveGame *savefile ) const {
 }
 
 /*
-================
+====================
 idBendDoor::Restore
 
-Everything but the bend itself is made again from the model.
-================
+	Everything but the bend itself is made again from the model.
+====================
 */
 idBendDoor *idBendDoor::Restore( idRestoreGame *savefile, idAnimatedEntity *owner ) {
 	idStr model;

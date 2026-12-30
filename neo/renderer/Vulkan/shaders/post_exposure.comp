@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 9: exposure. One group averages the log luminance of 64x64
+// exposure. One group averages the log luminance of 64x64
 // points of the image and moves the auto exposure towards key / average (r_vkAutoExposure), at a rate
 // independent of the frame rate. The buffer keeps the adapted exposure across frames: x the exposure to
 // apply (manual exposure included), y the auto part, z the average luminance.
@@ -45,4 +45,3 @@ void main() {
 		exposureState = vec4( pc.exposure.x * autoExposure, autoExposure, average, 0.0 );
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 9

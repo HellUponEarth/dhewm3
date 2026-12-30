@@ -25,6 +25,16 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	Entities that are too small for a file of their own: spawn points, teleporters, spring and force fields, func_static,
+	func_smoke, areaportals, locations, beams, earthquakes, shakers...
+
+===============================================================================
+*/
+
 /*
 
 Various utility objects and functions.

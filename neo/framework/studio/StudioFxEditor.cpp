@@ -27,7 +27,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Studio Editor (whole file)
 // Studio's FX editor: create particle effects and change existing ones. It edits the particle
 // decl's stages in memory, the way id's particle editor did, so the live preview and every emitter
 // in the map show each change at once; Save writes the decl into its .prt file (new effects go to
@@ -79,17 +78,25 @@ enum fxEdPending_t {
 	FXPENDING_OPEN
 };
 
-class studioFxEditor {
-public:
-							studioFxEditor( void );
+/*
+===============================================================================
 
+	idStudioFxEditor
+
+	The particle editor: changes a particle decl and shows it live.
+
+===============================================================================
+*/
+
+class idStudioFxEditor {
+public:
 	bool					open;
 	bool					focused;
 	idStr					name;			// the particle decl being edited ("" = none)
 	bool					modified;		// in memory edits that Save hasn't written yet
 	int						stage;
 
-	studioPreview			preview;
+	idStudioPreview			preview;
 
 	// undo: copies of all stages, one step per finished edit
 	fxEdSnapshot_t			snapshot;
@@ -114,11 +121,18 @@ public:
 	idList<int>				materialList;
 	int						materialListCount;
 	idStr					materialListFilter;
+
+							idStudioFxEditor( void );
 };
 
-static studioFxEditor *fx = NULL;
+static idStudioFxEditor *fx = NULL;
 
-studioFxEditor::studioFxEditor( void ) : preview( "_studioFxPreview" ) {
+/*
+====================
+idStudioFxEditor::idStudioFxEditor
+====================
+*/
+idStudioFxEditor::idStudioFxEditor( void ) : preview( "_studioFxPreview" ) {
 	open = focused = false;
 	modified = false;
 	stage = 0;
@@ -143,6 +157,11 @@ studioFxEditor::studioFxEditor( void ) : preview( "_studioFxPreview" ) {
 ===============================================================================
 */
 
+/*
+====================
+EditedDecl
+====================
+*/
 static idDeclParticle *EditedDecl( void ) {
 	if ( !fx->name.Length() ) {
 		return NULL;
@@ -153,12 +172,12 @@ static idDeclParticle *EditedDecl( void ) {
 }
 
 /*
-================
+====================
 StageBounds
 
-idDeclParticle::GetStageBounds is private, so the same sampling is done here (with fewer
-samples, since it runs while a value is dragged) to keep culling and framing right.
-================
+	idDeclParticle::GetStageBounds is private, so the same sampling is done here (with fewer
+	samples, since it runs while a value is dragged) to keep culling and framing right.
+====================
 */
 static void StageBounds( idParticleStage *stage ) {
 	stage->bounds.Clear();
@@ -208,7 +227,13 @@ static void StageBounds( idParticleStage *stage ) {
 	stage->bounds.ExpandSelf( maxSize + 8.0f + stage->boundsExpansion );
 }
 
-// after any change to the decl's stages: derived values, the preview and the map's emitters
+/*
+====================
+DeclChanged
+
+	After any change to the decl's stages: derived values, the preview and the map's emitters
+====================
+*/
 static void DeclChanged( idDeclParticle *decl, bool reframe ) {
 	decl->bounds.Clear();
 	for ( int i = 0; i < decl->stages.Num(); i++ ) {
@@ -225,6 +250,11 @@ static void DeclChanged( idDeclParticle *decl, bool reframe ) {
 	Studio_ParticleChanged( decl->GetName() );
 }
 
+/*
+====================
+Capture
+====================
+*/
 static void Capture( idDeclParticle *decl, fxEdSnapshot_t &out ) {
 	out.stages.Clear();
 	for ( int i = 0; i < decl->stages.Num(); i++ ) {
@@ -233,6 +263,11 @@ static void Capture( idDeclParticle *decl, fxEdSnapshot_t &out ) {
 	out.depthHack = decl->depthHack;
 }
 
+/*
+====================
+Restore
+====================
+*/
 static void Restore( idDeclParticle *decl, const fxEdSnapshot_t &in ) {
 	decl->stages.DeleteContents( true );
 	for ( int i = 0; i < in.stages.Num(); i++ ) {
@@ -245,12 +280,22 @@ static void Restore( idDeclParticle *decl, const fxEdSnapshot_t &in ) {
 	DeclChanged( decl, false );
 }
 
+/*
+====================
+Edited
+====================
+*/
 static void Edited( idDeclParticle *decl ) {
 	fx->modified = true;
 	fx->editedSinceSnapshot = true;
 	DeclChanged( decl, false );
 }
 
+/*
+====================
+CommitUndo
+====================
+*/
 static void CommitUndo( bool force ) {
 	if ( !fx->editedSinceSnapshot || ( !force && ImGui::IsAnyItemActive() ) ) {
 		return;
@@ -268,6 +313,11 @@ static void CommitUndo( bool force ) {
 	fx->editedSinceSnapshot = false;
 }
 
+/*
+====================
+UndoRedo
+====================
+*/
 static void UndoRedo( bool isRedo ) {
 	idDeclParticle *decl = EditedDecl();
 	if ( !decl ) {
@@ -289,6 +339,11 @@ static void UndoRedo( bool isRedo ) {
 	ImGui::ClearActiveID();
 }
 
+/*
+====================
+ResetUndo
+====================
+*/
 static void ResetUndo( idDeclParticle *decl ) {
 	fx->undo.Clear();
 	fx->redo.Clear();
@@ -298,6 +353,11 @@ static void ResetUndo( idDeclParticle *decl ) {
 	}
 }
 
+/*
+====================
+OpenParticle
+====================
+*/
 static bool OpenParticle( const char *name ) {
 	const idDecl *decl = declManager->FindType( DECL_PARTICLE, name, false );
 	if ( !decl ) {
@@ -315,7 +375,13 @@ static bool OpenParticle( const char *name ) {
 	return true;
 }
 
-// throws away the in-memory edits: the decl is parsed again from its saved text
+/*
+====================
+RevertParticle
+
+	Throws away the in-memory edits: the decl is parsed again from its saved text
+====================
+*/
 static void RevertParticle( void ) {
 	idDeclParticle *decl = EditedDecl();
 	if ( !decl ) {
@@ -332,6 +398,11 @@ static void RevertParticle( void ) {
 	ImGui::ClearActiveID();
 }
 
+/*
+====================
+SaveParticle
+====================
+*/
 static bool SaveParticle( void ) {
 	idDeclParticle *decl = EditedDecl();
 	if ( !decl ) {
@@ -348,6 +419,11 @@ static bool SaveParticle( void ) {
 	return true;
 }
 
+/*
+====================
+CleanParticleName
+====================
+*/
 static idStr CleanParticleName( const char *in ) {
 	idStr n = in;
 	n.StripLeading( ' ' );
@@ -358,7 +434,13 @@ static idStr CleanParticleName( const char *in ) {
 	return n;
 }
 
-// "New" makes a one stage effect, "Save as" copies the edited one under the new name
+/*
+====================
+CreateParticle
+
+	"New" makes a one stage effect, "Save as" copies the edited one under the new name
+====================
+*/
 static bool CreateParticle( const char *rawName, bool copyCurrent ) {
 	const idStr name = CleanParticleName( rawName );
 	if ( !name.Length() || name.Find( '"' ) >= 0 || name.Find( '{' ) >= 0 ) {
@@ -426,15 +508,31 @@ static bool CreateParticle( const char *rawName, bool copyCurrent ) {
 ===============================================================================
 */
 
-static bool ParticleParm( const char *label, idParticleParm &parm, float speed, float minValue, float maxValue, const char *help ) {
-	bool changed = false;
-	ImGui::PushID( label );
+/*
+====================
+Labeled
+====================
+*/
+static bool Labeled( const char *label, const char *help ) {
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted( label );
 	if ( help && ImGui::IsItemHovered() ) {
 		ImGui::SetTooltip( "%s", help );
 	}
 	ImGui::SameLine( 130.0f );
+	ImGui::SetNextItemWidth( 220.0f );
+	return true;
+}
+
+/*
+====================
+ParticleParm
+====================
+*/
+static bool ParticleParm( const char *label, idParticleParm &parm, float speed, float minValue, float maxValue, const char *help ) {
+	bool changed = false;
+	ImGui::PushID( label );
+	Labeled( label, help );
 	if ( parm.table ) {
 		// a table from a .tbl decl: kept unless replaced by plain numbers
 		ImGui::TextDisabled( "table %s", parm.table->GetName() );
@@ -445,7 +543,6 @@ static bool ParticleParm( const char *label, idParticleParm &parm, float speed, 
 		}
 	} else {
 		float v[2] = { parm.from, parm.to };
-		ImGui::SetNextItemWidth( 220.0f );
 		if ( ImGui::DragFloat2( "##ft", v, speed, minValue, maxValue, "%.2f" ) ) {
 			parm.from = v[0];
 			parm.to = v[1];
@@ -459,17 +556,11 @@ static bool ParticleParm( const char *label, idParticleParm &parm, float speed, 
 	return changed;
 }
 
-static bool Labeled( const char *label, const char *help ) {
-	ImGui::AlignTextToFramePadding();
-	ImGui::TextUnformatted( label );
-	if ( help && ImGui::IsItemHovered() ) {
-		ImGui::SetTooltip( "%s", help );
-	}
-	ImGui::SameLine( 130.0f );
-	ImGui::SetNextItemWidth( 220.0f );
-	return true;
-}
-
+/*
+====================
+DrawStage
+====================
+*/
 static bool DrawStage( idDeclParticle *decl, idParticleStage *s ) {
 	bool changed = false;
 
@@ -612,6 +703,11 @@ static bool DrawStage( idDeclParticle *decl, idParticleStage *s ) {
 	return changed;
 }
 
+/*
+====================
+RefreshList
+====================
+*/
 static void RefreshList( void ) {
 	const int count = declManager->GetNumDecls( DECL_PARTICLE );
 	if ( count == fx->listCount && fx->listFilter == fx->filter ) {
@@ -628,6 +724,11 @@ static void RefreshList( void ) {
 	}
 }
 
+/*
+====================
+Request
+====================
+*/
 static void Request( fxEdPending_t what, const char *name ) {
 	fx->pending = what;
 	fx->pendingName = name;
@@ -641,6 +742,11 @@ static void Request( fxEdPending_t what, const char *name ) {
 	fx->pending = FXPENDING_NONE;
 }
 
+/*
+====================
+RunPending
+====================
+*/
 static void RunPending( void ) {
 	if ( fx->pending == FXPENDING_OPEN ) {
 		OpenParticle( fx->pendingName );
@@ -648,6 +754,11 @@ static void RunPending( void ) {
 	fx->pending = FXPENDING_NONE;
 }
 
+/*
+====================
+DrawParticleList
+====================
+*/
 static void DrawParticleList( void ) {
 	ImGui::SetNextItemWidth( -FLT_MIN );
 	ImGui::InputTextWithHint( "##fxfilter", "Filter effects", fx->filter, sizeof( fx->filter ) );
@@ -673,6 +784,11 @@ static void DrawParticleList( void ) {
 	ImGui::EndChild();
 }
 
+/*
+====================
+DrawStageList
+====================
+*/
 static void DrawStageList( idDeclParticle *decl ) {
 	bool changed = false;
 	ImGui::BeginChild( "##stages", ImVec2( 0, ImGui::GetFrameHeightWithSpacing() * Min( Max( decl->stages.Num(), 2 ), 5 ) + 8.0f ), ImGuiChildFlags_Borders );
@@ -739,6 +855,11 @@ static void DrawStageList( idDeclParticle *decl ) {
 	}
 }
 
+/*
+====================
+RefreshMaterialList
+====================
+*/
 static void RefreshMaterialList( void ) {
 	const int count = declManager->GetNumDecls( DECL_MATERIAL );
 	if ( count == fx->materialListCount && fx->materialListFilter == fx->materialFilter ) {
@@ -755,6 +876,11 @@ static void RefreshMaterialList( void ) {
 	}
 }
 
+/*
+====================
+DrawPopups
+====================
+*/
 static void DrawPopups( idDeclParticle *decl ) {
 	if ( fx->nameRequest ) {
 		fx->nameRequest = false;
@@ -845,6 +971,11 @@ static void DrawPopups( idDeclParticle *decl ) {
 	}
 }
 
+/*
+====================
+StartNameRequest
+====================
+*/
 static void StartNameRequest( bool copy ) {
 	fx->nameIsCopy = copy;
 	fx->nameRequest = true;
@@ -858,6 +989,11 @@ static void StartNameRequest( bool copy ) {
 	}
 }
 
+/*
+====================
+DrawToolbarRow
+====================
+*/
 static void DrawToolbarRow( idDeclParticle *decl ) {
 	if ( ImGui::Button( "New..." ) ) {
 		StartNameRequest( false );
@@ -920,12 +1056,22 @@ static void DrawToolbarRow( idDeclParticle *decl ) {
 ===============================================================================
 */
 
+/*
+====================
+EnsureEditor
+====================
+*/
 static void EnsureEditor( void ) {
 	if ( !fx ) {
-		fx = new studioFxEditor;
+		fx = new idStudioFxEditor;
 	}
 }
 
+/*
+====================
+StudioFxEditor_Open
+====================
+*/
 void StudioFxEditor_Open( const char *particleName ) {
 	EnsureEditor();
 	fx->open = true;
@@ -935,14 +1081,29 @@ void StudioFxEditor_Open( const char *particleName ) {
 	ImGui::SetWindowFocus( "FX Editor##studio" );
 }
 
+/*
+====================
+StudioFxEditor_IsOpen
+====================
+*/
 bool StudioFxEditor_IsOpen( void ) {
 	return fx && fx->open;
 }
 
+/*
+====================
+StudioFxEditor_HasFocus
+====================
+*/
 bool StudioFxEditor_HasFocus( void ) {
 	return fx && fx->open && fx->focused;
 }
 
+/*
+====================
+StudioFxEditor_Draw
+====================
+*/
 void StudioFxEditor_Draw( void ) {
 	if ( !fx || !fx->open ) {
 		if ( fx ) {
@@ -970,7 +1131,7 @@ void StudioFxEditor_Draw( void ) {
 		}
 	}
 
-	// Code Modification - Studio GPU Effects: the Vulkan renderer's embers and sparks get their own page
+	// the Vulkan renderer's embers and sparks get their own page
 	bool gpuPage = false;
 	if ( ImGui::BeginTabBar( "##fxpages" ) ) {
 		if ( ImGui::BeginTabItem( "Particles" ) ) {
@@ -988,7 +1149,6 @@ void StudioFxEditor_Draw( void ) {
 		ImGui::End();
 		return;
 	}
-	// End of Code Modification - Studio GPU Effects
 
 	DrawToolbarRow( decl );
 	ImGui::Separator();
@@ -1036,12 +1196,22 @@ void StudioFxEditor_Draw( void ) {
 	ImGui::End();
 }
 
+/*
+====================
+StudioFxEditor_RenderPreview
+====================
+*/
 void StudioFxEditor_RenderPreview( void ) {
 	if ( fx && fx->open ) {
 		fx->preview.Render();
 	}
 }
 
+/*
+====================
+StudioFxEditor_ReleasePreview
+====================
+*/
 void StudioFxEditor_ReleasePreview( void ) {
 	if ( fx ) {
 		fx->preview.Free();
@@ -1049,6 +1219,11 @@ void StudioFxEditor_ReleasePreview( void ) {
 	}
 }
 
+/*
+====================
+StudioFxEditor_Shutdown
+====================
+*/
 void StudioFxEditor_Shutdown( void ) {
 	if ( !fx ) {
 		return;

@@ -11,7 +11,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - Original Doom 3: Whole file is new. See framework/OriginalDoom3.h.
+// See framework/OriginalDoom3.h.
 
 #include "sys/platform.h"
 #include "idlib/Str.h"
@@ -40,16 +40,14 @@ struct originalValue_t {
 static const originalValue_t originalValues[] = {
 	// --- gore ---
 	{ "g_gore", "0" },
-	{ "g_bloodFluid", "0" },	// Code Modification - Blood Fluid
-	{ "g_tear", "0" },	// Code Modification - Flesh Tearing
-	// Code Modification - Weapon Wounds
+	{ "g_bloodFluid", "0" },
+	{ "g_tear", "0" },
 	{ "g_tearWounds", "0" },
 	{ "g_tearJaw", "0" },
 	{ "g_tearDangle", "0" },
 	{ "g_severedEyes", "0" },
-	// End of Code Modification - Weapon Wounds
 	{ "g_guts", "0" },
-	{ "g_goreSounds", "0" },	// Code Modification - Gore Sounds
+	{ "g_goreSounds", "0" },
 	{ "g_organs", "0" },
 	{ "g_bloodTracks", "0" },	// foot prints and smears
 	{ "g_bloodOnGun", "0" },
@@ -62,7 +60,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_bendDoors", "0" },
 	{ "g_wallHoles", "0" },	// shots dent metal walls, and go through walls at 8X and 16X
 	{ "g_oneHeadshotKill", "0" },
-	{ "g_bleedDamage", "0" },	// Code Modification - Bleed Damage
+	{ "g_bleedDamage", "0" },
 	{ "g_headshotScale", "1" },
 	{ "g_enemyDamageScale", "1" },
 	{ "g_pistolDamageScale", "1" },
@@ -93,25 +91,34 @@ static const originalValue_t originalValues[] = {
 	{ "g_unlimitedAmmo", "0" },
 	{ "g_physicsJolt", "0" },
 	{ "g_hitmarker", "0" },
-	// Code Modification - Scarier Visuals: failing lamps change what the player can see, flinching monsters where they get hit
+	// failing lamps change what the player can see, flinching monsters where they get hit
 	{ "g_lampFailures", "0" },
-	{ "g_scares", "0" },	// Code Modification - Horror Director
+	{ "g_scares", "0" },
 	{ "g_livingMonsters", "0" },
-	{ "g_woundReact", "0" },	// Code Modification - Wound Reactions
-	{ "g_slowDeath", "0" },	// Code Modification - Slow Deaths
+	{ "g_woundReact", "0" },
+	{ "g_slowDeath", "0" },
 	{ "g_corpseTwitch", "0" },
 	{ "g_corpseScare", "0" },
 	{ "g_strideWarp", "0" },
-	{ "g_ragdollTension", "0" },	// Code Modification - Ragdoll Tension
-	{ "g_aiThinkRate", "0" },	// Code Modification - Entity Component System: monsters decide in every tic. g_aiBatchSteering only spreads work over the cores
+	{ "g_ragdollTension", "0" },
+	{ "g_aiThinkRate", "0" },	// monsters decide in every tic. g_aiBatchSteering only spreads work over the cores
 	{ "g_flashlightLag", "0" },
-	// End of Code Modification - Scarier Visuals
 };
 
+/*
+====================
+Com_OriginalDoom3
+====================
+*/
 bool Com_OriginalDoom3( void ) {
 	return com_originalDoom3.GetBool() && Com_IsDoom3Profile();
 }
 
+/*
+====================
+Com_ApplyOriginalDoom3
+====================
+*/
 void Com_ApplyOriginalDoom3( void ) {
 	if ( !Com_OriginalDoom3() ) {
 		return;
@@ -123,6 +130,11 @@ void Com_ApplyOriginalDoom3( void ) {
 	common->Printf( "Original Doom 3: %d settings overridden for this run, your own values are kept\n", num );
 }
 
+/*
+====================
+Com_EndOriginalDoom3
+====================
+*/
 void Com_EndOriginalDoom3( void ) {
 	if ( !com_originalDoom3.GetBool() ) {
 		return;
@@ -131,11 +143,22 @@ void Com_EndOriginalDoom3( void ) {
 	com_originalDoom3.SetBool( false );
 }
 
+/*
+====================
+IsGameContentDir
+====================
+*/
 static bool IsGameContentDir( const char *gameDir ) {
 	return idStr::Icmp( gameDir, BASE_GAMEDIR ) == 0 || idStr::Icmp( gameDir, "d3xp" ) == 0;
 }
 
-// name = prefix, then exactly numDigits digits, then ".pk4"
+/*
+====================
+IsNumberedPak
+
+	name = prefix, then exactly numDigits digits, then ".pk4"
+====================
+*/
 static bool IsNumberedPak( const char *name, const char *prefix, int numDigits ) {
 	const int prefixLen = idStr::Length( prefix );
 	if ( idStr::Length( name ) != prefixLen + numDigits + 4 || idStr::Icmpn( name, prefix, prefixLen ) != 0 ) {
@@ -149,6 +172,11 @@ static bool IsNumberedPak( const char *name, const char *prefix, int numDigits )
 	return idStr::Icmp( name + prefixLen + numDigits, ".pk4" ) == 0;
 }
 
+/*
+====================
+Com_OriginalAllowsPak
+====================
+*/
 bool Com_OriginalAllowsPak( const char *gameDir, const char *pakName ) {
 	if ( !Com_OriginalDoom3() || !IsGameContentDir( gameDir ) ) {
 		return true;
@@ -158,6 +186,11 @@ bool Com_OriginalAllowsPak( const char *gameDir, const char *pakName ) {
 	return IsNumberedPak( pakName, "pak", 3 ) || IsNumberedPak( pakName, "game", 2 );
 }
 
+/*
+====================
+Com_OriginalAllowsLooseFile
+====================
+*/
 bool Com_OriginalAllowsLooseFile( const char *gameDir, const char *relativePath, bool isFolder ) {
 	if ( !Com_OriginalDoom3() || !IsGameContentDir( gameDir ) ) {
 		return true;

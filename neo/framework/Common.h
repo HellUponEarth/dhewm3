@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What every other module may ask of the main program: messages, errors, time and optional engine functions for the
+	game library (GetAdditionalFunction). The game sees this file, so adding a virtual function breaks old mods.
+
+===============================================================================
+*/
+
 #ifndef __COMMON_H__
 #define __COMMON_H__
 
@@ -74,7 +83,6 @@ extern idCVar		com_makingBuild;
 extern idCVar		com_updateLoadSize;
 extern idCVar		com_enableDebuggerServer;
 extern idCVar		com_dbgClientAdr;
-extern idCVar		com_dbgServerAdr;
 
 extern int			time_gameFrame;			// game logic time
 extern int			time_gameDraw;			// game present time

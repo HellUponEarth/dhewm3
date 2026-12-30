@@ -11,7 +11,6 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
-// Code Modification - GPU Deformation /////////////////////////////////////////////////////////////////
 //
 // Wind motion of foliage and cloth on the GPU (r_vkDeform): materials with "sway" or "flutter" (see
 // idMaterial::GetGpuDeform()). The GPU scene keeps every static model once in its static pool; for a
@@ -66,7 +65,7 @@ static struct {
 	nvrhi::BufferHandle			jobs;
 	uint64_t					jobCapacity;
 	nvrhi::BindingSetHandle		set;
-	const void *				setKey[3];
+	nvrhi::BindingSetDesc		setDesc;		// what the set was made from
 
 	// this view's jobs, recorded by the scene upload pass
 	std::vector<vkDeformJob_t>	viewJobs;
@@ -75,51 +74,47 @@ static struct {
 	bool						ready;		// the view's set and buffers exist
 } vkd;
 
+/*
+====================
+VK_Deform_Init
+====================
+*/
 void VK_Deform_Init( void ) {
 	vkd.initialized = false;
 	vkd.jobCapacity = 0;
 	vkd.set = nullptr;
-	memset( vkd.setKey, 0, sizeof( vkd.setKey ) );
 	vkd.viewJobs.clear();
 	vkd.ready = false;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "deform.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader deform.comp is missing" );
+	vkd.shader = VK_LoadShader( "deform.comp" );
+	if ( !vkd.shader ) {
 		return;
 	}
-	vkd.shader = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
 	layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 1 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vkd.layout = vkr.device->createBindingLayout( layout );
 
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( vkd.shader ).addBindingLayout( vkd.layout );
-	vkd.pipeline = vkd.shader ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vkd.pipeline = VK_CreateComputePipeline( vkd.shader, vkd.layout );
 	if ( !vkd.pipeline ) {
 		common->Warning( "Vulkan: the GPU deformation pipeline failed" );
 		return;
 	}
-	nvrhi::BufferDesc cb;
-	cb.byteSize = sizeof( vkDeformConstants_t );
-	cb.isConstantBuffer = true;
-	cb.debugName = "deform constants";
-	cb.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	cb.keepInitialState = true;
-	vkd.constants = vkr.device->createBuffer( cb );
+	vkd.constants = VK_CreateConstants( "deform constants", sizeof( vkDeformConstants_t ) );
 	vkd.initialized = vkd.constants != nullptr;
 }
 
+/*
+====================
+VK_Deform_Shutdown
+====================
+*/
 void VK_Deform_Shutdown( void ) {
 	vkd.initialized = false;
 	vkd.ready = false;
 	vkd.set = nullptr;
-	memset( vkd.setKey, 0, sizeof( vkd.setKey ) );
 	vkd.jobs = nullptr;
 	vkd.jobCapacity = 0;
 	vkd.constants = nullptr;
@@ -129,16 +124,31 @@ void VK_Deform_Shutdown( void ) {
 	vkd.viewJobs.clear();
 }
 
+/*
+====================
+VK_Deform_Wanted
+====================
+*/
 bool VK_Deform_Wanted( const idMaterial *material ) {
 	return vkd.initialized && material && material->GetGpuDeform() != GPUDEFORM_NONE && r_vkDeform.GetBool();
 }
 
+/*
+====================
+VK_Deform_BeginView
+====================
+*/
 void VK_Deform_BeginView( void ) {
 	vkd.viewJobs.clear();
 	vkd.maxCount = 0;
 	vkd.ready = false;
 }
 
+/*
+====================
+VK_Deform_AddJob
+====================
+*/
 void VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[16], const idBounds &bounds,
 		uint32_t staticFirst, uint32_t dynamicFirst, uint32_t count ) {
 	vkDeformJob_t job;
@@ -154,8 +164,8 @@ void VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[16], 
 	job.parms[3] = material->GetGpuDeform() == GPUDEFORM_SWAY ? bounds[0][2] : bounds[1][2];
 	// the wind blows horizontally in the world; the model sees it through the inverse of its rotation
 	// (Doom 3 model matrices are rotations and translations, so the inverse is the transpose)
-	float yaw = DEG2RAD( r_vkWindYaw.GetFloat() );
-	idVec3 windWorld( idMath::Cos( yaw ), idMath::Sin( yaw ), 0.0f );
+	const float yaw = DEG2RAD( r_vkWindYaw.GetFloat() );
+	const idVec3 windWorld( idMath::Cos( yaw ), idMath::Sin( yaw ), 0.0f );
 	idVec3 windModel;
 	for ( int i = 0; i < 3; i++ ) {
 		// modelMatrix is column major (OpenGL): column i is the model's axis i in the world
@@ -175,15 +185,27 @@ void VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[16], 
 	vkd.maxCount = Max( vkd.maxCount, count );
 }
 
-// how far a deformed surface can leave its bounds (for the culling bounds)
+/*
+====================
+VK_Deform_MaxOffset
+
+	How far a deformed surface can leave its bounds (for the culling bounds)
+====================
+*/
 float VK_Deform_MaxOffset( const idMaterial *material ) {
 	const float *parms = material->GetGpuDeformParms();
-	float strength = Max( 0.0f, r_vkWindStrength.GetFloat() );
+	const float strength = Max( 0.0f, r_vkWindStrength.GetFloat() );
 	// sway: the height factor is clamped to 2, squared 4, and the lean plus oscillation reach 1.5
 	return parms[0] * strength * ( material->GetGpuDeform() == GPUDEFORM_SWAY ? 6.0f : 1.35f );
 }
 
-// main thread, after the view's scene is built: buffers and the binding set for the upload pass
+/*
+====================
+VK_Deform_PrepareView
+
+	Main thread, after the view's scene is built: buffers and the binding set for the upload pass
+====================
+*/
 void VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *dynamicVertices ) {
 	vkd.ready = false;
 	if ( vkd.viewJobs.empty() ) {
@@ -194,29 +216,18 @@ void VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertice
 		while ( capacity < vkd.viewJobs.size() ) {
 			capacity *= 2;
 		}
-		nvrhi::BufferDesc desc;
-		desc.byteSize = capacity * sizeof( vkDeformJob_t );
-		desc.structStride = sizeof( vkDeformJob_t );
-		desc.debugName = "deform jobs";
-		desc.initialState = nvrhi::ResourceStates::ShaderResource;
-		desc.keepInitialState = true;
-		vkd.jobs = vkr.device->createBuffer( desc );
+		vkd.jobs = VK_CreateBuffer( "deform jobs", capacity * sizeof( vkDeformJob_t ), sizeof( vkDeformJob_t ), false );
 		vkd.jobCapacity = vkd.jobs ? capacity : 0;
 		if ( !vkd.jobs ) {
 			return;
 		}
 	}
-	const void *key[3] = { vkd.jobs.Get(), staticVertices, dynamicVertices };
-	if ( !vkd.set || memcmp( key, vkd.setKey, sizeof( key ) ) ) {
-		nvrhi::BindingSetDesc desc;
-		desc.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkd.constants ) );
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkd.jobs ) );
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, staticVertices ) );
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, dynamicVertices ) );
-		vkd.set = vkr.device->createBindingSet( desc, vkd.layout );
-		memcpy( vkd.setKey, key, sizeof( key ) );
-	}
-	if ( !vkd.set ) {
+	nvrhi::BindingSetDesc desc;
+	desc.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkd.constants ) );
+	desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkd.jobs ) );
+	desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, staticVertices ) );
+	desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, dynamicVertices ) );
+	if ( !VK_KeepSet( vkd.set, vkd.setDesc, desc, vkd.layout ) ) {
 		return;
 	}
 	vkd.viewConstants.time[0] = view ? view->floatTime : 0.0f;
@@ -225,8 +236,14 @@ void VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertice
 	vkd.ready = true;
 }
 
-// in the scene upload pass, after the dynamic pool's upload: the deformed vertexes overwrite their
-// reserved ranges
+/*
+====================
+VK_Deform_Record
+
+	In the scene upload pass, after the dynamic pool's upload: the deformed vertexes overwrite their
+	reserved ranges
+====================
+*/
 void VK_Deform_Record( nvrhi::ICommandList *cmd ) {
 	if ( !vkd.ready || vkd.viewJobs.empty() ) {
 		return;
@@ -239,4 +256,3 @@ void VK_Deform_Record( nvrhi::ICommandList *cmd ) {
 	cmd->setComputeState( state );
 	cmd->dispatch( ( vkd.maxCount + 63 ) / 64, (uint32_t)vkd.viewJobs.size(), 1 );
 }
-// End of Code Modification - GPU Deformation //////////////////////////////////////////////////////////

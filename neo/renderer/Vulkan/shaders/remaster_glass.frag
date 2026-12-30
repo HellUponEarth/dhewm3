@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Remaster Glass (Vulkan): the program that materials name d3remaster_glass.vfp,
+// the program that materials name d3remaster_glass.vfp,
 // which the Vulkan renderer can't run (ARB programs are gone). Same look: refraction through the normal
 // map, a blurred and lightened frosted border on each texture tile broken up by the frost pattern, the
 // colour map as a tint, the additive map as grime, and a Schlick Fresnel reflection of the cube map.
@@ -24,10 +24,11 @@ layout( location = 3 ) in vec3 inToEye;
 
 layout( location = 0 ) out vec4 outColor;
 
-vec4 Tex2D( ivec4 info, vec2 uv ) {
-	return texture( sampler2D( textures2D[info.x], samplers[info.y] ), uv );
-}
-
+/*
+====================
+SceneAt
+====================
+*/
 vec3 SceneAt( vec2 uv ) {
 	uv = clamp( uv, 0.0, 1.0 ) * parms.extra[3].xy;
 	return textureLod( sampler2D( textures2D[parms.tex1Info.x], samplers[parms.tex1Info.y] ), uv, 0.0 ).rgb;
@@ -120,4 +121,3 @@ void main() {
 	}
 	outColor = vec4( col, 1.0 );
 }
-// End of Code Modification - Remaster Glass (Vulkan)
