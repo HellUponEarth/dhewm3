@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 
 #include "Projectile.h"
+#include "WallDamage.h"	// Code Modification - Wall Holes
 
 // Code Modification - Projectile Light Shadows: the renderer (r_vkProjectileLightShadows) lets lights
 // marked with this parm cast shadows even when their material says noshadows. Same value as
@@ -401,6 +402,7 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 		if ( fuse <= 0 ) {
 			// run physics for 1 second
 			RunPhysics();
+			wallDamage.FinishPass( this );	// Code Modification - Wall Holes
 			PostEventMS( &EV_Remove, spawnArgs.GetInt( "remove_time", "1500" ) );
 		} else if ( spawnArgs.GetBool( "detonate_on_fuse" ) ) {
 			fuse -= timeSinceFire;
@@ -459,6 +461,7 @@ void idProjectile::Think( void ) {
 
 	// run physics
 	RunPhysics();
+	wallDamage.FinishPass( this );	// Code Modification - Wall Holes
 
 	Present();
 
@@ -539,6 +542,12 @@ bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity ) {
 		return true;
 	}
 
+	// Code Modification - Wall Holes
+	if ( wallDamage.PassProjectile( this, collision, velocity ) ) {
+		return true;
+	}
+	// End of Code Modification - Wall Holes
+
 	// direction of projectile
 	dir = velocity;
 	dir.Normalize();
@@ -604,6 +613,8 @@ bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity ) {
 		}
 	}
 
+	wallDamage.BulletHit( this, damageDefName, collision );	// Code Modification - Wall Holes
+
 	// if the projectile causes a damage effect
 	if ( spawnArgs.GetBool( "impact_damage_effect" ) ) {
 		// if the hit entity has a special damage effect
@@ -654,8 +665,9 @@ void idProjectile::DefaultDamageEffect( idEntity *soundEnt, const idDict &projec
 	if ( *decal == '\0' ) {
 		decal = projectileDef.GetString( "mtr_detonate" );
 	}
-	if ( *decal != '\0' ) {
-		gameLocal.ProjectDecal( collision.c.point, -collision.c.normal, 8.0f, true, projectileDef.GetFloat( "decal_size", "6.0" ), decal );
+	const float markSize = wallDamage.MarkSize( collision.c.point );	// Code Modification - Wall Holes
+	if ( *decal != '\0' && markSize > 0.0f ) {	// Code Modification - Wall Holes
+		gameLocal.ProjectDecal( collision.c.point, -collision.c.normal, 8.0f, true, projectileDef.GetFloat( "decal_size", "6.0" ) * markSize, decal );
 	}
 }
 

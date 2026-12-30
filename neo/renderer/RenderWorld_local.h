@@ -84,6 +84,7 @@ typedef struct {
 } areaNode_t;
 
 
+#include "renderer/WallHoles.h"	// Code Modification - Wall Holes
 #include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
 
 class idRenderWorldLocal : public idRenderWorld {
@@ -113,6 +114,7 @@ public:
 	virtual void			ProjectDryingOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime );	// Code Modification - Blood Tracks
 	virtual void			ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id );	// Code Modification - Blood On Bodies
 	virtual bool			ProjectPool( const idVec3 &origin, const idVec3 &normal, const float radius, const float depth, const idMaterial *material, const int startTime, const int id );	// Code Modification - Blood On Bodies
+	virtual void			CutWallHole( const wallHole_t &hole );	// Code Modification - Wall Holes
 	virtual void			RemoveDecals( qhandle_t entityHandle );
 
 	virtual void			SetRenderView( const renderView_t *renderView );
@@ -170,7 +172,9 @@ public:
 	idScreenRect *			areaScreenRect;
 
 	doublePortal_t *		doublePortals;
-	int						numInterAreaPortals;
+	int						numInterAreaPortals;	// Code Modification - Wall Holes: those of holes included, they are the last ones
+
+	idWallHoles				wallHoles;			// Code Modification - Wall Holes
 
 	idList<idRenderModel *>	localModels;
 	idList<wallPanel_t>		wallPanels;			// Code Modification - Wall Panels: drawn in place of flat walls

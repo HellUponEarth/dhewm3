@@ -1428,7 +1428,7 @@ static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 			// 86,000 triangles, again for each piece torn off it. The picture is the same either way.
 			const bool dynamicModel = surf->space && surf->space->hModel && surf->space->hModel->IsDynamicModel() != DM_STATIC;
 			// Stains of blood get no meshlets either: they are made in the middle of a fight, and lie flat on what is drawn anyway.
-			const bool meshlets = !dynamicModel && !( surf->dsFlags & DSF_PROJECTED_DECAL );
+			const bool meshlets = !dynamicModel && !( surf->dsFlags & DSF_PROJECTED_DECAL ) && !tri->cutGeometry;	// Code Modification - Wall Holes: cutGeometry
 			// what fits into one meshlet is quicker made than copied for the thread
 			const bool onThread = meshlets && tri->numIndexes / 3 > VK_MESHLET_MAX_TRIS;
 			slot = VK_RegisterStatic( block, tri, verts, indexes, meshlets && !onThread );

@@ -1636,6 +1636,7 @@ void				R_AllocStaticTriSurfVerts( srfTriangles_t *tri, int numVerts );
 void				R_AllocStaticTriSurfIndexes( srfTriangles_t *tri, int numIndexes );
 void				R_AllocStaticTriSurfShadowVerts( srfTriangles_t *tri, int numVerts );
 void				R_AllocStaticTriSurfPlanes( srfTriangles_t *tri, int numIndexes );
+silEdge_t *			R_AllocStaticTriSurfSilEdges( int numSilEdges );	// Code Modification - Wall Holes
 void				R_ResizeStaticTriSurfVerts( srfTriangles_t *tri, int numVerts );
 void				R_ResizeStaticTriSurfIndexes( srfTriangles_t *tri, int numIndexes );
 void				R_ResizeStaticTriSurfShadowVerts( srfTriangles_t *tri, int numVerts );
@@ -1798,6 +1799,7 @@ void	R_RenderThread_Sync( void );
 bool	R_RenderThread_Syncing( void );
 // true while a kicked back end has not finished, main thread only
 bool	R_RenderThread_Busy( void );
+void	R_CutPendingWallHoles( void );		// Code Modification - Wall Holes: those of idRenderWorldLocal::CutWallHole(), once per frame
 void	R_ProjectPendingOverlays( void );	// after the last game tic of a frame, see idRenderWorldLocal::ProjectOverlay()
 // Code Modification - Cinematic Threading: true while frames are handed to the render thread (r_renderThread as
 // applied at the last EndFrame), also when the main thread ends up running one of these back ends itself

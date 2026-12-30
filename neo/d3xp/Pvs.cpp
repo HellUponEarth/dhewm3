@@ -860,6 +860,7 @@ idPVS::Shutdown
 ================
 */
 void idPVS::Shutdown( void ) {
+	joined.Clear();	// Code Modification - Wall Holes
 	if ( connectedAreas ) {
 		delete[] connectedAreas;
 		connectedAreas = NULL;
@@ -1066,8 +1067,41 @@ pvsHandle_t idPVS::SetupCurrentPVS( const int *sourceAreas, const int numSourceA
 		}
 	}
 
+	// Code Modification - Wall Holes: what is behind a hole, even if every door to it is closed. Only that one area, more
+	// can hardly be seen through a hole.
+	for ( i = 0; i < joined.Num(); i += 2 ) {
+		const int a = joined[i], b = joined[i + 1];
+		byte *bits = currentPVS[handle.i].pvs;
+		if ( bits[a>>3] & ( 1 << (a&7) ) ) {
+			bits[b>>3] |= 1 << (b&7);
+		} else if ( bits[b>>3] & ( 1 << (b&7) ) ) {
+			bits[a>>3] |= 1 << (a&7);
+		}
+	}
+	// End of Code Modification - Wall Holes
+
 	return handle;
 }
+
+// Code Modification - Wall Holes
+/*
+================
+idPVS::JoinAreas
+================
+*/
+void idPVS::JoinAreas( int area1, int area2 ) {
+	if ( area1 < 0 || area2 < 0 || area1 >= numAreas || area2 >= numAreas ) {
+		return;
+	}
+	for ( int i = 0; i < joined.Num(); i += 2 ) {
+		if ( ( joined[i] == area1 && joined[i + 1] == area2 ) || ( joined[i] == area2 && joined[i + 1] == area1 ) ) {
+			return;
+		}
+	}
+	joined.Append( area1 );
+	joined.Append( area2 );
+}
+// End of Code Modification - Wall Holes
 
 /*
 ================

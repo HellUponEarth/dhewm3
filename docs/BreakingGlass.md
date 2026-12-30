@@ -42,3 +42,36 @@ for some tics. At most 56 shards per pane fall as rigid bodies at a time. A larg
 makes about 5,500 bits: while they fly, for about a second, they cost 1 to 2 ms of processor time per frame, most of it
 for sending them to the graphics card (measured on the cloud machine). Lying still they cost no processor time, only
 about 10,000 small see-through triangles where they can be seen. An entity keeps at most 12,000 bits.
+
+## Dents and holes in walls
+
+Shots break the walls of a level the way their material would. `g_wallHoles 0` switches it off, and so does the
+"Original Doom 3" mode. Multiplayer and cutscenes never have it.
+
+| `g_gore` | Metal walls | Rock, brick, concrete |
+| --- | --- | --- |
+| 5 (16X) | Every gun and explosion bends them, then tears them open | Every gun and explosion breaks pieces out |
+| 4 (8X) | They bend | Shotguns and explosions break pieces out |
+| 1 to 3 | They bend, less at lower levels | The usual marks |
+| 0 | The usual marks | The usual marks |
+
+Hardly any material of the game says what it is made of, so a wall is metal unless its type or its name says otherwise:
+see `IsMetal()`.
+
+Where a room lies within 64 units behind the wall a hole goes right through. If not, rock gets a crater, and only the
+sheet of a metal wall tears. Floors only get shallow ones. Shots, sight and light pass through a hole; players and
+monsters don't, because the collision model of the level stays whole. Nobody can leave a level early or dig through it
+either: a dent is never deeper than `MAX_BEND`, or half of a wall that has nothing behind it, however often it is hit.
+All of it is saved. Movers, doors and other entities made of brushes don't get any.
+
+- `neo/game_shared/WallDamage` has the rules: which shot does how much (`BulletBend()`, `BulletRadius()`, `BlastForce()`),
+  whether there is enough wall around it, and what passes through. The limits are at the top: 1,000 hits in a level, 120 holes
+  between two areas. The shapes of the dents come from the lattice that also bends doors (`BendLattice.h`): when the first
+  level starts, `BendPlate()` presses eight plates in, and every hit uses one of them, turned and scaled.
+- `neo/renderer/WallHoles` cuts holes into the triangles of the level, adds their inside, joins the two areas with a portal,
+  and moves the corners of what bends.
+
+A hit costs about 3 ms of processor time once, on the cloud machine, and at most one is worked on per frame if they take
+longer than `r_holeMsec`. Where dozens of shots hit the same place it can take 15 ms. The plates take about 0.3 s of
+processor time, spread over the job threads, once per start of the game. `r_showHoles 1` prints the times. Without hits there
+is no cost.

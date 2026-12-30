@@ -320,6 +320,29 @@ typedef enum {
 } portalConnection_t;
 
 
+// Code Modification - Wall Holes
+const int WALL_BEND_POINTS = 17;		// along each side of a dent
+
+// What a shot or an explosion does to a wall: metal bends first, and then there may be a hole
+typedef struct {
+	idVec3				origin;			// on the surface of the wall
+	idVec3				dir;			// into the wall
+	float				depth;			// with backRadius the thickness of the wall
+	float				radius;			// 0 = no hole
+	float				backRadius;		// on the far side, 0 = a crater that doesn't go through
+	int					seed;			// the same seed gives the same ragged shape
+	const idMaterial *	lining;			// the inside
+	bool				torn;			// sheet metal with its edges folded back, not something that crumbles
+	float				bend;			// how deep the wall is pressed in, 0 = not at all
+	idVec3				bendMiddle;		// of the rectangle that moves, on the surface of the wall
+	float				bendSize[2];	// half its sides, along the two normal vectors of dir
+	float				bendFall;		// what lies this deep in the wall doesn't move any more, 0 = both sides of the wall do
+	int					bendTurn;		// quarters of a turn that the shape is laid on with
+	const idVec3 *		bendShape;		// WALL_BEND_POINTS squared moves, left and down and into the wall, 1 at the deepest
+	bool				atOnce;			// out of a savegame: everything is there in the first picture, however long it takes
+} wallHole_t;
+// End of Code Modification - Wall Holes
+
 class idRenderWorld {
 public:
 	virtual					~idRenderWorld() {};
@@ -511,6 +534,12 @@ public:
 	// Returns false when the renderer can't do that ( r_decalVolumes 0 ).
 	virtual bool			ProjectPool( const idVec3 &origin, const idVec3 &normal, const float radius, const float depth, const idMaterial *material, const int startTime, const int id ) = 0;
 	// End of Code Modification - Blood On Bodies
+
+	// Code Modification - Wall Holes: cuts the walls of the level and what is modelled on them, see renderer/WallHoles.h.
+	// Only the picture: collision stays as it is. The holes are gone when the level starts again, a savegame has to keep them.
+	// Appended last so the vtable order is unchanged.
+	virtual void			CutWallHole( const wallHole_t &hole ) = 0;
+	// End of Code Modification - Wall Holes
 };
 
 #endif /* !__RENDERWORLD_H__ */

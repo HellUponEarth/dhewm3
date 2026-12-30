@@ -596,6 +596,7 @@ void idRenderSystemLocal::BeginFrame( int windowWidth, int windowHeight ) {
 	// Code Modification - Texture Streaming: uploads finished reads and starts new ones while the back end is idle
 	R_ImageStreaming_Update();
 	// End of Code Modification - Texture Streaming
+	R_CutPendingWallHoles();	// Code Modification - Wall Holes: nothing is drawn now, the geometry of the level may change
 
 	// DG: r_lockSurfaces only works properly if r_useScissor is disabled
 	if ( r_lockSurfaces.IsModified() ) {

@@ -1021,7 +1021,7 @@ NumPortals
 ==============
 */
 int idRenderWorldLocal::NumPortals( void ) const {
-	return numInterAreaPortals;
+	return numInterAreaPortals - wallHoles.NumPortals();	// Code Modification - Wall Holes: the game only knows those of the level
 }
 
 /*

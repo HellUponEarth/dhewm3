@@ -40,6 +40,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ai/AI.h"
 #include "Tear.h"	// Code Modification - Flesh Tearing
 #include "Bleeding.h"	// Code Modification - Bleed Damage
+#include "WallDamage.h"	// Code Modification - Wall Holes
 
 // Code Modification - Gameplay Options
 static idCVar g_playerDamageScale( "g_playerDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -1520,7 +1521,7 @@ bool idActor::CanSee( idEntity *ent, bool useFov ) const {
 
 	eye = GetEyePosition();
 
-	gameLocal.clip.TracePoint( tr, eye, toPos, MASK_OPAQUE, this );
+	wallDamage.TracePoint( tr, eye, toPos, MASK_OPAQUE, this );	// Code Modification - Wall Holes
 	if ( tr.fraction >= 1.0f || ( gameLocal.GetTraceEntity( tr ) == ent ) ) {
 		return true;
 	}
@@ -1541,7 +1542,7 @@ bool idActor::PointVisible( const idVec3 &point ) const {
 	end = point;
 	end[2] += 1.0f;
 
-	gameLocal.clip.TracePoint( results, start, end, MASK_OPAQUE, this );
+	wallDamage.TracePoint( results, start, end, MASK_OPAQUE, this );	// Code Modification - Wall Holes
 	return ( results.fraction >= 1.0f );
 }
 

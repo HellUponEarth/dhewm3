@@ -65,6 +65,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ecs/Ecs.h"	// Code Modification - Entity Component System
 #include "ecs/AISystems.h"
 #include "MapGlass.h"	// Code Modification - Breaking Glass
+#include "WallDamage.h"	// Code Modification - Wall Holes
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
 
@@ -730,6 +731,8 @@ void idGameLocal::SaveGame( idFile *f ) {
 
 	// write out pending events
 	idEvent::Save( &savegame );
+
+	wallDamage.Save( &savegame );	// Code Modification - Wall Holes
 
 	savegame.Close();
 }
@@ -1677,6 +1680,12 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// Read out pending events
 	idEvent::Restore( &savegame );
 
+	// Code Modification - Wall Holes
+	if ( savegame.GetInternalSavegameVersion() >= 6 ) {
+		wallDamage.Restore( &savegame );
+	}
+	// End of Code Modification - Wall Holes
+
 	savegame.RestoreObjects();
 
 	mpGame.Reset();
@@ -1704,6 +1713,7 @@ void idGameLocal::MapClear( bool clearClients ) {
 	bleeding.Clear();	// Code Modification - Bleed Damage
 	goreSounds.Clear();	// Code Modification - Gore Sounds
 	tearManager.Clear();	// Code Modification - Flesh Tearing
+	wallDamage.Clear();	// Code Modification - Wall Holes
 	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
@@ -4034,6 +4044,8 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 	if ( radius < 1 ) {
 		radius = 1;
 	}
+
+	wallDamage.Explosion( origin, *damageDef );	// Code Modification - Wall Holes
 
 	bounds = idBounds( origin ).Expand( radius );
 
