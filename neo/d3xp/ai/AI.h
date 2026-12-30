@@ -325,6 +325,7 @@ public:
 
 protected:
 	friend class			idFigure;			// Code Modification - Horror Director: turns it where it has to stand
+	friend class			idHorrorDirector;	// Code Modification - Fight Pace: sees when it attacks, and the way it would come
 	// navigation
 	idAAS *					aas;
 	int						travelFlags;
@@ -533,6 +534,7 @@ protected:
 	float					TravelDistance( const idVec3 &start, const idVec3 &end ) const;
 	int						PointReachableAreaNum( const idVec3 &pos, const float boundsScale = 2.0f ) const;
 	bool					PathToGoal( aasPath_t &path, int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin ) const;
+	bool					CanReachEnemy( void );		// Code Modification - Fight Pace: was part of Event_CanReachEnemy
 	void					DrawRoute( void ) const;
 	bool					GetMovePos( idVec3 &seekPos );
 	bool					MoveDone( void ) const;

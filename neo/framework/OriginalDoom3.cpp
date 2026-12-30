@@ -95,6 +95,7 @@ static const originalValue_t originalValues[] = {
 	// failing lamps change what the player can see, flinching monsters where they get hit
 	{ "g_lampFailures", "0" },
 	{ "g_scares", "0" },
+	{ "g_fightPace", "0" },	// monsters attack when their scripts say so
 	{ "g_livingMonsters", "0" },
 	{ "g_woundReact", "0" },
 	{ "g_slowDeath", "0" },
