@@ -444,6 +444,8 @@ single idProgram.
 
 ***********************************************************************/
 
+class idMapFile;	// Code Modification - Precache Spawns
+
 class idProgram {
 private:
 	idStrList									fileList;
@@ -533,6 +535,10 @@ public:
 	void										ReturnEntity( idEntity *ent );
 
 	int											NumFilenames( void ) { return fileList.Num( ); }
+
+	// Code Modification - Precache Spawns: what the scripts of this level can spawn (PrecacheSpawns.cpp)
+	void										PrecacheSpawns( const idMapFile *map );
+	// End of Code Modification - Precache Spawns
 };
 
 /*

@@ -56,6 +56,7 @@ void idRenderWorldLocal::FreeWorld() {
 	joinedDecals.Clear();	// Code Modification - Joined Decals
 	decalVolumes.Clear();	// Code Modification - Decal Volumes
 	levelDecals.Clear();	// Code Modification - Decal Volumes
+	ClearMeshesAhead();		// Code Modification - Meshes Ahead
 	int i;
 
 	// this will free all the lightDefs and entityDefs

@@ -1358,6 +1358,7 @@ void idGameLocal::MapPopulate( void ) {
 	}
 	// parse the key/value pairs and spawn entities
 	SpawnMapEntities();
+	program.PrecacheSpawns( mapFile );	// Code Modification - Precache Spawns
 
 	// mark location entities in all connected areas
 	SpreadLocations();
@@ -1507,6 +1508,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 			}
 		}
 	}
+
+	program.PrecacheSpawns( mapFile );	// Code Modification - Precache Spawns
 
 	savegame.ReadDict( &si );
 	SetServerInfo( si );
@@ -1697,6 +1700,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// End of Code Modification - Wall Holes
 
 	savegame.RestoreObjects();
+	wallDamage.RestoreEntities();	// Code Modification - Wall Holes
 
 	mpGame.Reset();
 

@@ -65,9 +65,36 @@ const uint LIGHT_PARALLEL		= 8u;
 // the light's bit in the masks of a tile, when it has one
 const uint LIGHT_FLASHLIGHT		= 64u;
 const uint LIGHT_HELD			= 128u;	// carried by the player
-const uint LIGHT_FILL_SHADOWS	= 256u;	// LIGHT_NO_SHADOWS for all but lighting.comp
+const uint LIGHT_FILL_SHADOWS	= 256u;	// LIGHT_NO_SHADOWS for the bounce light, fog and smoke
 const uint LIGHT_HAS_SLOT		= 1u << 26u;
 const uint LIGHT_SLOT_SHIFT		= 27u;
+
+/*
+====================
+CastsShadows
+
+	Lamps that id marked "noshadows" cast shadows in the direct light as well.
+====================
+*/
+bool CastsShadows( Light l ) {
+	return ( l.flags & ( LIGHT_NO_SHADOWS | LIGHT_FILL_SHADOWS ) ) != LIGHT_NO_SHADOWS;
+}
+
+/*
+====================
+ShadowRayEnd
+
+	Where a shadow ray towards a lamp ends. id put the "noshadows" lamps into their fixtures and grates, as nothing
+	blocked them, so those rays stop short of the lamp.
+====================
+*/
+vec3 ShadowRayEnd( Light l, vec3 from, vec3 lamp ) {
+	if ( ( l.flags & LIGHT_FILL_SHADOWS ) == 0u ) {
+		return lamp;
+	}
+	vec3 toLamp = lamp - from;
+	return lamp - toLamp * min( 16.0 / max( length( toLamp ), 1.0 ), 0.25 );
+}
 
 const uint LIGHT_TILE			= 16u;	// pixels per light tile side
 // in an entry of the tile lists: a shadowed light that gets to none of the tile's pixels

@@ -54,6 +54,7 @@ weapon does is text you can edit without building anything.
 | Player: walking, damage, inventory, PDA | `game/Player.cpp`; how the body moves: `game/physics/Physics_Player.cpp` |
 | Weapons | `game/Weapon.cpp`; what flies out of them: `game/Projectile.cpp` |
 | Monsters | `game/ai/AI.cpp`; finding a way: `game/ai/AI_pathing.cpp`; what scripts can call: `game/ai/AI_events.cpp` |
+| Loading what the scripts of a level spawn | `game_shared/PrecacheSpawns.cpp` |
 | How often monsters think | `game_shared/ecs/AISystems.cpp` |
 | Damage by body part, pain, ragdolls | `game/Actor.cpp`, `game/AFEntity.cpp` |
 | Doors, lifts, trains | `game/Mover.cpp` |
@@ -106,7 +107,9 @@ for people who want the original game.
 | Loading and compressing textures | `renderer/Image_load.cpp`, `renderer/Image_files.cpp`; the cache of compressed ones: `renderer/ImageCacheFile.cpp`; loading while you play: `renderer/ImageStreaming.cpp` |
 | Models | `renderer/Model.cpp`, `renderer/Model_md5.cpp`, `renderer/Model_iqm.cpp`; monsters skinned on the card: `renderer/GpuSkinning.cpp`, `renderer/Vulkan/vk_skin.cpp` |
 | Real 3D from flat textures | `renderer/ReliefMesh.cpp`; models in place of wall pictures: `renderer/WallPanels.cpp` |
+| Holes and dents in walls | what a shot does: `game_shared/WallDamage.cpp`; how the wall is cut: `renderer/WallHoles.cpp` |
 | What gets drawn at all | `renderer/tr_main.cpp`, `renderer/tr_light.cpp`, `renderer/RenderWorld_portals.cpp` |
+| Copying the next rooms to the card before they are seen | `renderer/MeshesAhead.cpp`, `VK_Scene_MeshesAhead` in `renderer/Vulkan/vk_scene.cpp` |
 | Order of the passes | `renderer/Vulkan/vk_backend.cpp` |
 | A new pass: buffers, images, bindings, loading a shader | the helpers in `renderer/Vulkan/vk_common.cpp`; a short pass to copy: `renderer/Vulkan/vk_sss.cpp` |
 | Lights and shadows | `renderer/Vulkan/vk_lighting.cpp`, `renderer/Vulkan/shaders/lighting.comp` |

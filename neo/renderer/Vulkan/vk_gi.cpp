@@ -118,6 +118,10 @@ idCVar r_vkGIVolumeShare( "r_vkGIVolumeShare", "2", CVAR_RENDERER | CVAR_INTEGER
 idCVar r_vkGIAuto( "r_vkGIAuto", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"r_vkGIMode 1 and 2: fewer bounce light and reflection rays while the GPU needs more than 90% of r_vkGIAutoMs per frame" );
 idCVar r_vkGIAutoMs( "r_vkGIAutoMs", "16.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "GPU time per frame that r_vkGIAuto aims for", 4.0f, 100.0f );
+// The levels are being relit so that every glowing surface has a light entity (user, 2026-12-30). There the glow must not light
+// the room a second time; it also was the noisiest light of the path tracer, which only finds a lamp by chance.
+idCVar r_vkGlowLight( "r_vkGlowLight", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"glowing materials light the room by themselves (bounce light, path tracing); 0 = only light entities do, for relit levels" );
 // no cost of its own but a second look into the cache's bucket for rays that do need them
 idCVar r_vkGILateTextures( "r_vkGILateTextures", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"bounce light rays read the textures of what they hit only where the radiance cache has no fresh light yet (same picture); 0 = always" );
@@ -187,6 +191,7 @@ const uint32_t VK_GIF_SCREENS		= 32;
 const uint32_t VK_GIF_LATE_TEXTURES	= 64;
 const uint32_t VK_GIF_ONE_RAY		= 128;
 const uint32_t VK_GIF_CONTACT		= 256;
+const uint32_t VK_GIF_NO_GLOW_LIGHT	= 512;
 const uint32_t VK_SPF_HISTORY		= 1;
 const uint32_t VK_SPF_SCREEN_TRACE	= 2;
 const uint32_t VK_SPF_FILTER		= 4;
@@ -1959,6 +1964,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 		c.spParams3[2] = (uint32_t)( vkr.frameSerial / (uint64_t)vkgi.probeCascades );
 	}
 	c.cacheParams3[1] |= r_vkGILateTextures.GetBool() ? VK_GIF_LATE_TEXTURES : 0;
+	c.cacheParams3[1] |= r_vkGlowLight.GetBool() ? 0 : VK_GIF_NO_GLOW_LIGHT;
 	c.cacheParams3[1] |= vkgi.contact && !vkgi.referenceActive ? VK_GIF_CONTACT : 0;
 	c.cacheParams3[1] |= vkgi.mode == 2 ? VK_GIF_ONE_RAY : 0;
 	if ( view->giSurroundings ) {

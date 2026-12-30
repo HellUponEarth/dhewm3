@@ -100,8 +100,20 @@ typedef struct {
 #include "renderer/WallHoles.h"	// Code Modification - Wall Holes
 #include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
 
+// Code Modification - Meshes Ahead: how far the search for meshes to copy has come (MeshesAhead.cpp)
+typedef struct {
+	bool			started;		// the player has seen the level
+	int				fromArea;		// the areas around this one, the nearest first
+	idList<int>		areas;
+	int				next;			// index into areas
+	int				doneFrame;		// when all of them had been looked through
+} meshesAhead_t;
+// End of Code Modification - Meshes Ahead
+
 class idRenderWorldLocal : public idRenderWorld {
 public:
+	meshesAhead_t			meshesAhead;	// Code Modification - Meshes Ahead
+
 							idRenderWorldLocal();
 	virtual					~idRenderWorldLocal();
 
@@ -128,6 +140,7 @@ public:
 	virtual void			ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id );	// Code Modification - Blood On Bodies
 	virtual bool			ProjectPool( const idVec3 &origin, const idVec3 &normal, const float radius, const float depth, const idMaterial *material, const int startTime, const int id );	// Code Modification - Blood On Bodies
 	virtual void			CutWallHole( const wallHole_t &hole );	// Code Modification - Wall Holes
+	virtual idRenderModel *	OwnModel( idRenderModel *model );		// Code Modification - Wall Holes
 	virtual void			RemoveDecals( qhandle_t entityHandle );
 
 	virtual void			SetRenderView( const renderView_t *renderView );
@@ -276,6 +289,8 @@ public:
 	void					BuildConnectedAreas( void );
 	void					FindViewLightsAndEntities( void );
 	void					AddGlassReflections( void );	// Code Modification - Glass Reflections
+	void					AddMeshesAhead( void );		// Code Modification - Meshes Ahead
+	void					ClearMeshesAhead( void );	// Code Modification - Meshes Ahead
 
 	int						NumPortals( void ) const;
 	qhandle_t				FindPortal( const idBounds &b ) const;

@@ -819,7 +819,7 @@ private:
 	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials
 	idStr				pbrImageName;		// empty = no map
-	mutable idImage *	pbrImage;			// loaded on first use unless r_pbr was on when parsed
+	mutable idImage *	pbrImage;			// loaded with the material
 	float				pbrRoughness;		// < 0 = from the map
 	float				pbrMetalness;		// < 0 = from the map
 	// End of Code Modification - PBR Materials
@@ -844,7 +844,7 @@ private:
 	float				subsurfaceStrength;		// < 0 = not set in the material (r_sssAutoMaterials decides), 0 = never
 	float				subsurfaceWidth;		// scale of r_sssWidth
 	idStr				subsurfaceImageName;	// empty = no map
-	mutable idImage *	subsurfaceImage;		// loaded on first use
+	mutable idImage *	subsurfaceImage;		// loaded with the material
 	mutable int			subsurfaceAutoGen;		// r_sssAutoMaterials generation the cached match belongs to
 	mutable bool		subsurfaceAutoMatch;
 	// End of Code Modification - Subsurface Scattering

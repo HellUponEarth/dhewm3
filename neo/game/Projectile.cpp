@@ -665,7 +665,7 @@ void idProjectile::DefaultDamageEffect( idEntity *soundEnt, const idDict &projec
 	if ( *decal == '\0' ) {
 		decal = projectileDef.GetString( "mtr_detonate" );
 	}
-	const float markSize = wallDamage.MarkSize( collision.c.point );	// Code Modification - Wall Holes
+	const float markSize = wallDamage.MarkSize( collision );	// Code Modification - Wall Holes
 	if ( *decal != '\0' && markSize > 0.0f ) {	// Code Modification - Wall Holes
 		gameLocal.ProjectDecal( collision.c.point, -collision.c.normal, 8.0f, true, projectileDef.GetFloat( "decal_size", "6.0" ) * markSize, decal );
 	}

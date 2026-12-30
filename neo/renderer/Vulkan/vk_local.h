@@ -792,6 +792,7 @@ const std::vector<const srfTriangles_t *> &	VK_Scene_DecalMeshes( void );	// of 
 int								VK_Scene_NumJoinedDecals( void );
 int								VK_Scene_NumTransmittingDecals( void );	// the last ones of those
 const std::vector<vkGpuGeometry_t> &	VK_Scene_GeometryTable( void );
+const std::vector<int> &	VK_Scene_AheadGeometry( void );		// indexes into it: not in the view, but soon (MeshesAhead.cpp)
 const std::vector<vkGpuInstance_t> &	VK_Scene_InstanceTable( void );
 bool					VK_Scene_HasScreens( void );
 const viewEntity_t *	VK_Scene_InstanceSpace( int instance );

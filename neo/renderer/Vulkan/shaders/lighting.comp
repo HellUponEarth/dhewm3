@@ -283,11 +283,7 @@ float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penu
 			rayOrigin += toLamp * min( 2.5 * bodySize / max( reach, 1.0 ), 0.9 );
 		}
 	}
-	// id put these lamps into their fixtures and grates, as nothing blocked them
-	if ( ( l.flags & LIGHT_FILL_SHADOWS ) != 0u ) {
-		vec3 toLamp = target - rayOrigin;
-		target -= toLamp * min( 16.0 / max( length( toLamp ), 1.0 ), 0.25 );
-	}
+	target = ShadowRayEnd( l, rayOrigin, target );
 	float blocker;
 	float visible = TraceShadowBlocker( rayOrigin, target, ShadowMaskOfLight( l.flags ), blocker );	// casters by light
 	if ( visible <= 0.0 ) {
@@ -467,7 +463,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 			color *= linear ? ToLinear( contactShadow ) : contactShadow;
 		}
 		shown += sqrt( Luminance( color ) );
-		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & ( LIGHT_NO_SHADOWS | LIGHT_FILL_SHADOWS ) ) != LIGHT_NO_SHADOWS ) {
+		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && CastsShadows( l ) ) {
 			// counts like a light whose ray was blocked, so the sums are those of the pixels beside it
 			if ( dark ) {
 				open += color;

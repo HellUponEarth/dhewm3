@@ -453,6 +453,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_decalVolumesGroups "1"` r_decalVolumes: each 8x8 pixels drop the decals that don't reach them first. The picture is the same, 0 is only for comparing the speed
 - cvar `r_decalVolumesPerBlock "64"` r_decalVolumes: decals that a block of the view (32 pixels wide) can have, the newest are kept. Higher = no gaps in piles of blood, lower = a fixed cost for the worst pixel
 - cvar `r_decalVolumesRays "1"` r_decalVolumes: decals are in reflections and tint the bounce light
+- cvar `r_vkShowDecalBlocks "0"` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - struct `struct decalGrid_t` one of the two grids
 - member `const void *[6] decalGrid_t::setKey`
 - member `nvrhi::BindingSetHandle decalGrid_t::set`
@@ -1891,6 +1892,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Glass_BeginView( const viewDef_t *view, bool lit )` before the translucent surfaces of a view that was lit
 - function `void VK_Glass_Init( void )` Real-time reflections on glass (vk_glass.cpp, the front end's part is GlassReflections.cpp) after VK_Reflections_Init
 - function `void VK_Glass_Shutdown( void )`
+- variable `idCVar r_vkReflRayLength` length of the reflection rays (world units)
 - variable `static struct vkgl`
 - member `bool initialized`
 - member `const viewDef_t *view` the view that glass can be drawn in, NULL: none
@@ -2243,7 +2245,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked )` Takes the pieces that get a number out of the stacked decals, which are the first numStacked of the list, and the ones that are out of view.
 - function `void VK_LevelDecals_Init( void )` The level's own decals by number (vk_level_decals.cpp)
 - function `void VK_LevelDecals_Shutdown( void )`
-- variable `idCVar r_vkShowDecalBlocks` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - variable `static vkLevelDecals_t vkld`
 - constant `const int MAX_NUMBERS` of a byte: 0 is no decal, 255 stays free
 - constant `const uint32_t LEVEL_BUFFERS` binding numbers no other set of the material passes has
@@ -3879,7 +3880,6 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkReflProbes "1"` reflection probes (ray traced captures)
 - cvar `r_vkReflRT "1"` ray traced reflections on smooth surfaces
 - cvar `r_vkReflRTRoughness "0.3"` roughest surface that gets ray traced reflections
-- cvar `r_vkReflRayLength "4096"` length of the reflection rays (world units)
 - cvar `r_vkReflResolution "2"` pixels per reflection ray along each side (1 = every pixel, 2 = a quarter of them)
 - cvar `r_vkReflTemporal "1"` temporal accumulation of the reflections
 - cvar `r_vkReflections "1"` reflections: screen space, ray traced on smooth surfaces, reflection probes (Vulkan, needs r_vkGI)
@@ -3958,12 +3958,14 @@ Made by tools/api/api.py, see [README](README.md).
 - function `uint32_t VK_Relief_PoolTriangles( void )` Asked by VK_Scene_Init, before VK_Relief_Init
 - function `void VK_Relief_BeginFrame( void )` first view of a frame: finished meshes replace the ones they were made for
 - function `void VK_Relief_BeginView( const viewDef_t *view, bool historyView )`
+- function `void VK_Relief_CopySurface( const srfTriangles_t *from, srfTriangles_t *to )` to is another surface with the same shape as from.
 - function `void VK_Relief_EndLevelLoad( void )` waits for the height fields and caches them
 - function `void VK_Relief_EndView( void )` hands new work to the background threads
 - function `void VK_Relief_FreeSurface( const srfTriangles_t *tri )` a surface of a static model (propGeometry) goes away
 - function `void VK_Relief_FreeWorld( const idList<idRenderModel *> &models )`
 - function `void VK_Relief_Init( void )`
 - function `void VK_Relief_LoadWorld( const idList<idRenderModel *> &models )` the map models of a render world were loaded / are about to be freed
+- function `void VK_Relief_MoveSurface( const srfTriangles_t *from, srfTriangles_t *to )` Wall holes: to is from with a hole in it, and shows from's mesh until its own is made
 - function `void VK_Relief_Shutdown( void )` Before VK_Scene_Shutdown. The height data doesn't live on the GPU and stays for a vid_restart.
 - variable `static struct reliefState_s vkrl` named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two files that use the same variable name
 - variable `static struct reliefThreads_s vkrq` named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two files that use the same variable name

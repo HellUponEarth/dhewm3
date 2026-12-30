@@ -32,6 +32,7 @@ const float	HOLE_FRONT = 6.0f;			// modelled walls stand out of the flat one by 
 const float	HOLE_LINING_SIZE = 24.0f;	// units that the picture of the inside covers
 const float	HOLE_SLIVER = 1e-4f;		// smaller pieces are dropped
 const int	MAX_CUT_VERTS = 60000;		// a surface with more stays as it is, the light code can't take much more
+const int	MAX_BEND_TRIS = 3000;		// what is this fine already takes no more dents: one more would hardly show, but cost a hitch
 const float	BEND_SMALL = 12.0f;			// a dent smaller than this has half as many squares
 const float	HOLE_WELD = 0.005f;			// corners closer together are one
 
@@ -47,14 +48,21 @@ typedef struct {
 } holeSurface_t;
 
 /*
-================
-idWallShape
+===============================================================================
 
-The part of a wall that changes, a box with dir as its depth
-================
+	idWallShape
+
+	The part of a wall that changes, a box with dir as its depth.
+
+===============================================================================
 */
 class idWallShape {
 public:
+	idVec3						origin, dir, left, down;
+	float						zMin, zMax;			// what is cut, along dir
+	float						size;				// half the side of a square around everything
+	float						reach;				// from the middle to the farthest point that counts, 0 = like SizeUpTo()
+
 	virtual						~idWallShape( void ) {}
 
 	idVec3						ToLocal( const idVec3 &p ) const { const idVec3 v = p - origin; return idVec3( v * left, v * down, v * dir ); }
@@ -70,26 +78,22 @@ public:
 	// after everything was cut
 	virtual void				Move( idDrawVert &v ) const {}
 
-	idVec3						origin, dir, left, down;
-	float						zMin, zMax;			// what is cut, along dir
-	float						size;				// half the side of a square around everything
-	float						reach;				// from the middle to the farthest point that counts, 0 = like SizeUpTo()
-
 protected:
 	bool						IsSmall( const holePoly_t &poly, const float limit ) const;
 	bool						ClipToBox( const holePoly_t &poly, std::vector<holePoly_t> &out, holePoly_t &inside ) const;
 };
 
+/*
+===============================================================================
+
+	idHoleShape
+
+	A hole: outlines from the front of the wall to the back, and the inside between them.
+
+===============================================================================
+*/
 class idHoleShape : public idWallShape {
 public:
-	void						Init( const wallHole_t &hole );
-
-	virtual float				SizeUpTo( const int axis, const float z ) const { return z < depth * 0.5f ? frontSize : size; }
-	virtual bool				Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) const;
-	void						SnapRims( const std::vector<holeSurface_t> &surfaces );
-	srfTriangles_t *			Lining( int firstRing, int lastRing ) const;
-	void						MiddleWinding( idWinding &w ) const;
-
 	float						depth;
 	bool						through;
 	bool						torn;
@@ -98,11 +102,28 @@ public:
 	float						frontSize;			// around the outlines of the front half, the back can be much wider
 	idVec3						ring[HOLE_RINGS][HOLE_SIDES];	// x, y across, z along dir
 
+	void						Init( const wallHole_t &hole );
+
+	virtual float				SizeUpTo( const int axis, const float z ) const { return z < depth * 0.5f ? frontSize : size; }
+	virtual bool				Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) const;
+	void						SnapRims( const std::vector<holeSurface_t> &surfaces );
+	srfTriangles_t *			Lining( int firstRing, int lastRing ) const;
+	void						MiddleWinding( idWinding &w ) const;
+
 private:
 	void						AddFace( srfTriangles_t *tri, const idVec3 corner[3], const idVec3 &toward ) const;
 	void						AddFlaps( srfTriangles_t *tri, int rim ) const;
 };
 
+/*
+===============================================================================
+
+	idBendShape
+
+	A dent: a grid of moves that is laid over a rectangle of the wall.
+
+===============================================================================
+*/
 class idBendShape : public idWallShape {
 public:
 	void						Init( const wallHole_t &hole );
@@ -114,16 +135,22 @@ public:
 	idVec3						MoveAt( const float x, const float y, idVec3 &alongX, idVec3 &alongY ) const;
 
 private:
-	idVec3						Point( const int x, const int y ) const;
-
 	int							cells;				// along each side
 	float						half[2];
 	int							turn;
 	float						deep;
 	float						fall;
+	float						ahead;				// like fall, in front
 	const idVec3 *				shape;
+
+	idVec3						Point( const int x, const int y ) const;
 };
 
+/*
+====================
+PolyArea
+====================
+*/
 float PolyArea( const holePoly_t &p ) {
 	float area = 0.0f;
 	for ( size_t i = 2; i < p.size(); i++ ) {
@@ -132,7 +159,13 @@ float PolyArea( const holePoly_t &p ) {
 	return area * 0.5f;
 }
 
-// Splits a polygon at a plane. Pieces that are too small to be seen are left out.
+/*
+====================
+SplitPoly
+
+	Splits a polygon at a plane. Pieces that are too small to be seen are left out.
+====================
+*/
 void SplitPoly( const holePoly_t &p, const idVec3 &normal, const float dist, holePoly_t &front, holePoly_t &back ) {
 	front.clear();
 	back.clear();
@@ -162,11 +195,22 @@ void SplitPoly( const holePoly_t &p, const idVec3 &normal, const float dist, hol
 	}
 }
 
+/*
+====================
+Mix
+====================
+*/
 float Mix( const float a, const float b, const float f ) {
 	return a + ( b - a ) * f;
 }
 
-// Noise on a grid of random numbers that closes in x
+/*
+====================
+GridNoise
+
+	Noise on a grid of random numbers that closes in x
+====================
+*/
 float GridNoise( const float *grid, const int width, const int height, const float x, const float y ) {
 	const int xi = (int)x % width;
 	const int xn = ( xi + 1 ) % width;
@@ -179,12 +223,12 @@ float GridNoise( const float *grid, const int width, const int height, const flo
 }
 
 /*
-================
+====================
 idHoleShape::Init
 
-Two layers of noise with uneven corners look like broken off chunks. The seed is part of the hole, so that a loaded game
-has the same holes.
-================
+	Two layers of noise with uneven corners look like broken off chunks. The seed is part of the hole, so that a loaded game
+	has the same holes.
+====================
 */
 void idHoleShape::Init( const wallHole_t &hole ) {
 	const int COARSE_X = 10, COARSE_Y = 5, FINE_X = 19, FINE_Y = 8;
@@ -221,9 +265,9 @@ void idHoleShape::Init( const wallHole_t &hole ) {
 			}
 		} else if ( through ) {
 			// narrow a third of the way in, and wide where the bullet came out
-			const float throat = 0.6f * hole.radius;
-			const float out = Max( 0.0f, ( f - 0.3f ) / 0.7f );
-			radius = f < 0.3f ? Mix( hole.radius, throat, idMath::Sqrt( f / 0.3f ) ) : Mix( throat, hole.backRadius, out * out );
+			const float throat = WALL_THROAT * hole.radius;
+			const float out = Max( 0.0f, ( f - WALL_THROAT_DEPTH ) / ( 1.0f - WALL_THROAT_DEPTH ) );
+			radius = f < WALL_THROAT_DEPTH ? Mix( hole.radius, throat, idMath::Sqrt( f / WALL_THROAT_DEPTH ) ) : Mix( throat, hole.backRadius, out * out );
 		} else {
 			radius = k == HOLE_RINGS - 1 ? 0.0f : hole.radius * idMath::Pow( 1.0f - f * f * f, 0.6f );
 		}
@@ -255,6 +299,11 @@ void idHoleShape::Init( const wallHole_t &hole ) {
 	zMax = through ? depth + HOLE_FRONT : depth;
 }
 
+/*
+====================
+idWallShape::WorldBounds
+====================
+*/
 idBounds idWallShape::WorldBounds( void ) const {
 	idBounds bounds;
 	bounds.Clear();
@@ -265,11 +314,11 @@ idBounds idWallShape::WorldBounds( void ) const {
 }
 
 /*
-================
+====================
 idWallShape::Touches
 
-Whether a triangle reaches into the box. It may say yes to one that only comes close.
-================
+	Whether a triangle reaches into the box. It may say yes to one that only comes close.
+====================
 */
 bool idWallShape::Touches( const idVec3 tri[3] ) const {
 	idVec3 p[3];
@@ -309,12 +358,12 @@ bool idWallShape::Touches( const idVec3 tri[3] ) const {
 }
 
 /*
-================
+====================
 idWallShape::IsSmall
 
-Pieces that an earlier shot left are not split again unless they have to be. Otherwise every shot at the same place would
-double their number.
-================
+	Pieces that an earlier shot left are not split again unless they have to be. Otherwise every shot at the same place would
+	double their number.
+====================
 */
 bool idWallShape::IsSmall( const holePoly_t &poly, const float limit ) const {
 	idBounds bounds;
@@ -326,11 +375,11 @@ bool idWallShape::IsSmall( const holePoly_t &poly, const float limit ) const {
 }
 
 /*
-================
+====================
 idWallShape::ClipToBox
 
-Returns false, and adds nothing, if the polygon lies outside.
-================
+	Returns false, and adds nothing, if the polygon lies outside.
+====================
 */
 bool idWallShape::ClipToBox( const holePoly_t &poly, std::vector<holePoly_t> &out, holePoly_t &inside ) const {
 	const size_t first = out.size();
@@ -362,13 +411,13 @@ bool idWallShape::ClipToBox( const holePoly_t &poly, std::vector<holePoly_t> &ou
 }
 
 /*
-================
+====================
 idHoleShape::Cut
 
-First a square around the hole is cut out, which keeps the many small pieces near the hole and the rest of a wall in a few
-large ones. Then every side of the outline is one wedge between the middle and two corners of the outline.
-Returns false, and adds nothing, if the hole passes beside it: the pieces round an earlier hole would multiply otherwise.
-================
+	First a square around the hole is cut out, which keeps the many small pieces near the hole and the rest of a wall in a few
+	large ones. Then every side of the outline is one wedge between the middle and two corners of the outline.
+	Returns false, and adds nothing, if the hole passes beside it: the pieces round an earlier hole would multiply otherwise.
+====================
 */
 bool idHoleShape::Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) const {
 	const size_t first = out.size();
@@ -455,11 +504,11 @@ bool idHoleShape::Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) co
 }
 
 /*
-================
+====================
 idHoleShape::SnapRims
 
-The edge of the inside goes where the wall is really drawn, which on a modelled wall is in front of or behind the flat one.
-================
+	The edge of the inside goes where the wall is really drawn, which on a modelled wall is in front of or behind the flat one.
+====================
 */
 void idHoleShape::SnapRims( const std::vector<holeSurface_t> &surfaces ) {
 	// most triangles are nowhere near the corner in question
@@ -527,11 +576,11 @@ void idHoleShape::SnapRims( const std::vector<holeSurface_t> &surfaces ) {
 }
 
 /*
-================
+====================
 idHoleShape::Lining
 
-The inside between two of the outlines.
-================
+	The inside between two of the outlines.
+====================
 */
 srfTriangles_t *idHoleShape::Lining( int firstRing, int lastRing ) const {
 	srfTriangles_t *tri = R_AllocStaticTriSurf();
@@ -560,11 +609,11 @@ srfTriangles_t *idHoleShape::Lining( int firstRing, int lastRing ) const {
 }
 
 /*
-================
+====================
 idHoleShape::AddFace
 
-One triangle of the inside, seen from the side that toward points to.
-================
+	One triangle of the inside, seen from the side that toward points to.
+====================
 */
 void idHoleShape::AddFace( srfTriangles_t *tri, const idVec3 corner[3], const idVec3 &toward ) const {
 	idVec3 n = ( corner[1] - corner[0] ).Cross( corner[2] - corner[0] );
@@ -596,12 +645,12 @@ void idHoleShape::AddFace( srfTriangles_t *tri, const idVec3 corner[3], const id
 }
 
 /*
-================
+====================
 idHoleShape::AddFlaps
 
-The metal that was in the way of the shot is still there: it split from the middle, and the points of the star are folded
-along the shot. Each one hangs on to three or four corners of the outline.
-================
+	The metal that was in the way of the shot is still there: it split from the middle, and the points of the star are folded
+	along the shot. Each one hangs on to three or four corners of the outline.
+====================
 */
 void idHoleShape::AddFlaps( srfTriangles_t *tri, int rim ) const {
 	idRandom2 random( idMath::Ftoi( ring[0][0].x * 1000.0f ) + rim );
@@ -639,9 +688,9 @@ void idHoleShape::AddFlaps( srfTriangles_t *tri, int rim ) const {
 }
 
 /*
-================
+====================
 idBendShape::Init
-================
+====================
 */
 void idBendShape::Init( const wallHole_t &hole ) {
 	origin = hole.bendMiddle;
@@ -655,14 +704,21 @@ void idBendShape::Init( const wallHole_t &hole ) {
 	reach = idMath::Sqrt( Square( half[0] ) + Square( half[1] ) );
 	deep = hole.bend;
 	fall = hole.bendFall;
+	ahead = hole.bendFront;
 	shape = hole.bendShape;
-	zMin = -HOLE_FRONT;
+	zMin = ahead > 0.0f ? -ahead : -HOLE_FRONT;
 	// the flaps of a hole stick out on the far side
 	zMax = fall > 0.0f ? fall : hole.depth + Max( HOLE_FRONT, 2.0f * hole.backRadius );
 	cells = size < BEND_SMALL ? ( WALL_BEND_POINTS - 1 ) / 2 : WALL_BEND_POINTS - 1;
 }
 
-// The shape as it is laid on
+/*
+====================
+idBendShape::Point
+
+	The shape as it is laid on
+====================
+*/
 idVec3 idBendShape::Point( const int x, const int y ) const {
 	const int last = WALL_BEND_POINTS - 1;
 	idVec3 p;
@@ -682,12 +738,12 @@ idVec3 idBendShape::Point( const int x, const int y ) const {
 }
 
 /*
-================
+====================
 idBendShape::MoveAt
 
-A smooth curve through the points (Catmull, Rom, 1974), and how it changes from place to place: straight lines between them
-would show in every reflection.
-================
+	A smooth curve through the points (Catmull, Rom, 1974), and how it changes from place to place: straight lines between them
+	would show in every reflection.
+====================
 */
 idVec3 idBendShape::MoveAt( const float x, const float y, idVec3 &alongX, idVec3 &alongY ) const {
 	const int last = WALL_BEND_POINTS - 1;
@@ -725,11 +781,11 @@ idVec3 idBendShape::MoveAt( const float x, const float y, idVec3 &alongX, idVec3
 }
 
 /*
-================
+====================
 idBendShape::Cut
 
-Squares, whose corners can follow the bend.
-================
+	Squares, whose corners can follow the bend.
+====================
 */
 bool idBendShape::Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) const {
 	const float step[2] = { 2.0f * half[0] / cells, 2.0f * half[1] / cells };
@@ -784,16 +840,21 @@ bool idBendShape::Cut( const holePoly_t &poly, std::vector<holePoly_t> &out ) co
 }
 
 /*
-================
+====================
 idBendShape::Move
-================
+====================
 */
 void idBendShape::Move( idDrawVert &v ) const {
 	const idVec3 p = ToLocal( v.xyz );
 	if ( idMath::Fabs( p.x ) > half[0] || idMath::Fabs( p.y ) > half[1] || p.z < zMin - HOLE_WELD || p.z > zMax ) {
 		return;
 	}
-	const float f = fall > 0.0f ? idMath::ClampFloat( 0.0f, 1.0f, 1.0f - p.z / fall ) : 1.0f;
+	float f = 1.0f;
+	if ( p.z > 0.0f && fall > 0.0f ) {
+		f = 1.0f - p.z / fall;
+	} else if ( p.z < 0.0f && ahead > 0.0f ) {
+		f = Max( 0.0f, 1.0f + p.z / ahead );
+	}
 	idVec3 alongX, alongY;
 	const idVec3 move = MoveAt( p.x, p.y, alongX, alongY ) * f;
 	v.xyz += left * move.x + down * move.y + dir * move.z;
@@ -813,7 +874,13 @@ void idBendShape::Move( idDrawVert &v ) const {
 	v.normal.Normalize();
 }
 
-// Around the hole, in the middle of the wall. Larger than the hole, so that nothing at its edge is left out.
+/*
+====================
+idHoleShape::MiddleWinding
+
+	Around the hole, in the middle of the wall. Larger than the hole, so that nothing at its edge is left out.
+====================
+*/
 void idHoleShape::MiddleWinding( idWinding &w ) const {
 	w.Clear();
 	for ( int i = 0; i < 8; i++ ) {
@@ -823,12 +890,14 @@ void idHoleShape::MiddleWinding( idWinding &w ) const {
 }
 
 /*
-================
-idHolePoints
+===============================================================================
 
-The corners of all pieces of a surface. A modelled wall has hundreds of triangles in the way of a hole, so they are sorted into
-squares across it. What lies outside is in the squares at the border.
-================
+	idHolePoints
+
+	The corners of all pieces of a surface. A modelled wall has hundreds of triangles in the way of a hole, so they are
+	sorted into squares across it. What lies outside is in the squares at the border.
+
+===============================================================================
 */
 class idHolePoints {
 public:
@@ -840,7 +909,7 @@ public:
 	void						Near( const idBounds &bounds, std::vector<int> &out ) const;
 
 private:
-	enum { SQUARES = 24 };
+	static const int			SQUARES = 24;
 
 	idVec3						axis[2];
 	float						start[2];
@@ -850,6 +919,11 @@ private:
 	int							Square( int a, float d ) const { return idMath::ClampInt( 0, SQUARES - 1, idMath::Ftoi( idMath::Floor( ( d - start[a] ) * scale ) ) ); }
 };
 
+/*
+====================
+idHolePoints::Init
+====================
+*/
 void idHolePoints::Init( const idVec3 &origin, const idVec3 &left, const idVec3 &down, float size ) {
 	axis[0] = left;
 	axis[1] = down;
@@ -858,6 +932,11 @@ void idHolePoints::Init( const idVec3 &origin, const idVec3 &left, const idVec3 
 	scale = SQUARES / ( 2.0f * size );
 }
 
+/*
+====================
+idHolePoints::Weld
+====================
+*/
 void idHolePoints::Weld( idVec3 &p ) {
 	const float d[2] = { p * axis[0], p * axis[1] };
 	const int x1 = Square( 0, d[0] + HOLE_WELD ), y1 = Square( 1, d[1] + HOLE_WELD );
@@ -876,6 +955,11 @@ void idHolePoints::Weld( idVec3 &p ) {
 	list.push_back( p );
 }
 
+/*
+====================
+idHolePoints::Near
+====================
+*/
 void idHolePoints::Near( const idBounds &bounds, std::vector<int> &out ) const {
 	int from[2], to[2];
 	for ( int a = 0; a < 2; a++ ) {
@@ -898,13 +982,13 @@ void idHolePoints::Near( const idBounds &bounds, std::vector<int> &out ) const {
 }
 
 /*
-================
+====================
 AddEdgePoints
 
-Puts the corners of other pieces into the edges that they lie on. Otherwise single pixels between the pieces show what is
-behind them, and the texture relief takes every such edge for the end of the wall.
-Returns false if there are none.
-================
+	Puts the corners of other pieces into the edges that they lie on. Otherwise single pixels between the pieces show what is
+	behind them, and the texture relief takes every such edge for the end of the wall.
+	Returns false if there are none.
+====================
 */
 bool AddEdgePoints( holePoly_t &poly, const idHolePoints &all ) {
 	const std::vector<idVec3> &points = all.list;
@@ -950,7 +1034,13 @@ bool AddEdgePoints( holePoly_t &poly, const idHolePoints &all ) {
 	return true;
 }
 
-// A corner on a straight line gives an empty triangle, unless the triangles go round a point in the middle
+/*
+====================
+NeedsFan
+
+	A corner on a straight line gives an empty triangle, unless the triangles go round a point in the middle
+====================
+*/
 bool NeedsFan( const holePoly_t &poly ) {
 	const int num = (int)poly.size();
 	for ( int i = 0; i < num && num > 3; i++ ) {
@@ -964,15 +1054,15 @@ bool NeedsFan( const holePoly_t &poly ) {
 }
 
 /*
-================
-CopyTris
+====================
+ReplaceTris
 
-The surface with some of its triangles exchanged for pieces. The rest was worked out when the level was loaded and is still
-right, so it is copied: a hole costs the same in a large room as in a small one, and the light on the wall doesn't change. A
-surface that loses everything keeps one empty triangle, because the numbers of the other surfaces must stay.
-================
+	The surface with some of its triangles exchanged for pieces. The rest was worked out when the level was loaded and is still
+	right, so it is copied: a hole costs the same in a large room as in a small one, and the light on the wall doesn't change. A
+	surface that loses everything keeps one empty triangle, because the numbers of the other surfaces must stay.
+====================
 */
-srfTriangles_t *CopyTris( const srfTriangles_t *from, const std::vector<bool> &gone, const std::vector<holePoly_t> &pieces, const std::vector<int> &pieceTris,
+srfTriangles_t *ReplaceTris( const srfTriangles_t *from, const std::vector<bool> &gone, const std::vector<holePoly_t> &pieces, const std::vector<int> &pieceTris,
 		const std::vector<bool> &fans ) {
 	const int numTris = from->numIndexes / 3;
 	int numVerts = from->numVerts, numIndexes = 3;
@@ -1049,11 +1139,11 @@ srfTriangles_t *CopyTris( const srfTriangles_t *from, const std::vector<bool> &g
 }
 
 /*
-================
+====================
 CutSurface
 
-Returns NULL if nothing of it was hit.
-================
+	Returns NULL if nothing of it was hit.
+====================
 */
 srfTriangles_t *CutSurface( const idWallShape &shape, const holeSurface_t &from, const srfTriangles_t *tri ) {
 	if ( tri->numVerts > MAX_CUT_VERTS ) {
@@ -1170,15 +1260,86 @@ srfTriangles_t *CutSurface( const idWallShape &shape, const holeSurface_t &from,
 			v.tangents[1] = v.tangents[1] * toModel;
 		}
 	}
-	return CopyTris( tri, gone, pieces, pieceTris, fans );
+	return ReplaceTris( tri, gone, pieces, pieceTris, fans );
 }
 
 /*
-================
+====================
+AddTouched
+
+	The surfaces of one entity that a box around a change touches.
+====================
+*/
+int AddTouched( idRenderEntityLocal *def, const idWallShape &shape, const idBounds &bounds, std::vector<holeSurface_t> &surfaces ) {
+	int numTris = 0;
+	for ( int s = 0; s < def->parms.hModel->NumSurfaces(); s++ ) {
+		const modelSurface_t *surf = def->parms.hModel->Surface( s );
+		const srfTriangles_t *tri = surf->geometry;
+		holeSurface_t found;
+		found.def = def;
+		found.surface = s;
+		found.shader = R_RemapShaderBySkin( surf->shader, def->parms.customSkin, def->parms.customShader );
+		// a screen or a flare has to stay the square that it is
+		if ( !tri || !tri->verts || !tri->numIndexes || !found.shader || found.shader->HasGui() || found.shader->Deform() != DFRM_NONE ) {
+			continue;
+		}
+		idBounds box;
+		box.FromTransformedBounds( tri->bounds, def->parms.origin, def->parms.axis );
+		if ( !box.IntersectsBounds( bounds ) ) {
+			continue;
+		}
+		for ( int i = 0; i < tri->numIndexes / 3; i++ ) {
+			idVec3 corner[3];
+			for ( int j = 0; j < 3; j++ ) {
+				corner[j] = tri->verts[tri->indexes[i * 3 + j]].xyz * def->parms.axis + def->parms.origin;
+			}
+			if ( !shape.Touches( corner ) ) {
+				continue;
+			}
+			found.tris.push_back( i );
+			numTris++;
+		}
+		if ( !found.tris.empty() ) {
+			surfaces.push_back( found );
+		}
+	}
+	return numTris;
+}
+
+/*
+====================
+LoadPolys
+
+	The triangles that were found, in world space. Apart from finding them, because a spot that is too fine for another dent is left
+	alone, and copying thousands of triangles only to find that out took most of the time.
+====================
+*/
+void LoadPolys( std::vector<holeSurface_t> &surfaces ) {
+	for ( size_t s = 0; s < surfaces.size(); s++ ) {
+		holeSurface_t &found = surfaces[s];
+		const renderEntity_t &parms = found.def->parms;
+		const srfTriangles_t *tri = parms.hModel->Surface( found.surface )->geometry;
+
+		found.polys.resize( found.tris.size() );
+		for ( size_t i = 0; i < found.tris.size(); i++ ) {
+			for ( int j = 0; j < 3; j++ ) {
+				idDrawVert v = tri->verts[tri->indexes[found.tris[i] * 3 + j]];
+				v.xyz = v.xyz * parms.axis + parms.origin;
+				v.normal = v.normal * parms.axis;
+				v.tangents[0] = v.tangents[0] * parms.axis;
+				v.tangents[1] = v.tangents[1] * parms.axis;
+				found.polys[i].push_back( v );
+			}
+		}
+	}
+}
+
+/*
+====================
 FindSurfaces
 
-What a box around a change of a wall touches.
-================
+	What a box around a change of a wall touches.
+====================
 */
 int FindSurfaces( idRenderWorldLocal *world, const idWallShape &shape, const int *areas, int numAreas, std::vector<holeSurface_t> &surfaces ) {
 	const idBounds bounds = shape.WorldBounds();
@@ -1195,51 +1356,19 @@ int FindSurfaces( idRenderWorldLocal *world, const idWallShape &shape, const int
 			if ( !box.IntersectsBounds( bounds ) ) {
 				continue;
 			}
-			for ( int s = 0; s < def->parms.hModel->NumSurfaces(); s++ ) {
-				const modelSurface_t *surf = def->parms.hModel->Surface( s );
-				const srfTriangles_t *tri = surf->geometry;
-				holeSurface_t found;
-				found.def = def;
-				found.surface = s;
-				found.shader = R_RemapShaderBySkin( surf->shader, def->parms.customSkin, def->parms.customShader );
-				if ( !tri || !tri->verts || !found.shader ) {
-					continue;
-				}
-				box.FromTransformedBounds( tri->bounds, def->parms.origin, def->parms.axis );
-				if ( !box.IntersectsBounds( bounds ) ) {
-					continue;
-				}
-				for ( int i = 0; i < tri->numIndexes / 3; i++ ) {
-					idVec3 corner[3];
-					for ( int j = 0; j < 3; j++ ) {
-						corner[j] = tri->verts[tri->indexes[i * 3 + j]].xyz * def->parms.axis + def->parms.origin;
-					}
-					if ( !shape.Touches( corner ) ) {
-						continue;
-					}
-					holePoly_t poly;
-					for ( int j = 0; j < 3; j++ ) {
-						idDrawVert v = tri->verts[tri->indexes[i * 3 + j]];
-						v.xyz = corner[j];
-						v.normal = v.normal * def->parms.axis;
-						v.tangents[0] = v.tangents[0] * def->parms.axis;
-						v.tangents[1] = v.tangents[1] * def->parms.axis;
-						poly.push_back( v );
-					}
-					found.tris.push_back( i );
-					found.polys.push_back( poly );
-					numTris++;
-				}
-				if ( !found.tris.empty() ) {
-					surfaces.push_back( found );
-				}
-			}
+			numTris += AddTouched( def, shape, bounds, surfaces );
 		}
 	}
 	return numTris;
 }
 
-// Lists of lit triangles that were made from a surface which is no longer drawn
+/*
+====================
+FreeInteractionsOf
+
+	Lists of lit triangles that were made from a surface which is no longer drawn
+====================
+*/
 void FreeInteractionsOf( idRenderEntityLocal *def, const srfTriangles_t *tri ) {
 	idInteraction *next;
 	for ( idInteraction *inter = def->firstInteraction; inter; inter = next ) {
@@ -1253,23 +1382,40 @@ void FreeInteractionsOf( idRenderEntityLocal *def, const srfTriangles_t *tri ) {
 	}
 }
 
+/*
+====================
+CopySurfaces
+====================
+*/
+void CopySurfaces( const idRenderModel *from, idRenderModelStatic *to ) {
+	for ( int i = 0; i < from->NumSurfaces(); i++ ) {
+		modelSurface_t surf = *from->Surface( i );
+		const srfTriangles_t *tri = surf.geometry;
+		if ( tri ) {
+			surf.geometry = ReplaceTris( tri, std::vector<bool>( tri->numIndexes / 3, false ), std::vector<holePoly_t>(), std::vector<int>(), std::vector<bool>() );
+			VK_Relief_CopySurface( tri, surf.geometry );
+		}
+		to->AddSurface( surf );
+	}
+}
+
 }	// namespace
 
 /*
-================
+====================
 idWallHoles::idWallHoles
-================
+====================
 */
 idWallHoles::idWallHoles( void ) {
 	numPortals = 0;
 }
 
 /*
-================
+====================
 idWallHoles::KeepOriginal
 
-A restarted level is not read again, it goes on with the models it has.
-================
+	A restarted level is not read again, it goes on with the models it has.
+====================
 */
 void idWallHoles::KeepOriginal( idRenderModelStatic *model, int surface ) {
 	for ( int i = 0; i < originals.Num(); i++ ) {
@@ -1286,27 +1432,20 @@ void idWallHoles::KeepOriginal( idRenderModelStatic *model, int surface ) {
 }
 
 /*
-================
-idWallHoles::OwnModel
+====================
+idWallHoles::OwnPanel
 
-The panels of a level share their models, so the one with the hole needs a copy.
-================
+	The panels of a level share their models, so the one with the hole needs a copy.
+====================
 */
-idRenderModelStatic *idWallHoles::OwnModel( idRenderEntityLocal *def ) {
+idRenderModelStatic *idWallHoles::OwnPanel( idRenderEntityLocal *def ) {
 	idRenderModelStatic *model = static_cast<idRenderModelStatic *>( def->parms.hModel );
 	if ( def->worldArea >= 0 || models.FindIndex( model ) >= 0 ) {
 		return model;
 	}
 	idRenderModelStatic *copy = new idRenderModelStatic;
 	copy->InitEmpty( va( "_holed_%s", model->Name() ) );
-	for ( int i = 0; i < model->surfaces.Num(); i++ ) {
-		modelSurface_t surf = model->surfaces[i];
-		if ( surf.geometry ) {
-			surf.geometry = CopyTris( surf.geometry, std::vector<bool>( surf.geometry->numIndexes / 3, false ), std::vector<holePoly_t>(), std::vector<int>(), std::vector<bool>() );
-			VK_Relief_CopySurface( model->surfaces[i].geometry, surf.geometry );
-		}
-		copy->AddSurface( surf );
-	}
+	CopySurfaces( model, copy );
 	copy->bounds = model->bounds;
 	models.Append( copy );
 	R_FreeEntityDefDerivedData( def, true, true );
@@ -1316,11 +1455,11 @@ idRenderModelStatic *idWallHoles::OwnModel( idRenderEntityLocal *def ) {
 }
 
 /*
-================
+====================
 idWallHoles::AddLining
 
-Like a wall panel it is put into its area directly, because its bounds lie inside the solid wall.
-================
+	Like a wall panel it is put into its area directly, because its bounds lie inside the solid wall.
+====================
 */
 void idWallHoles::AddLining( idRenderWorldLocal *world, srfTriangles_t *tri, const idMaterial *material, int area ) {
 	idRenderEntityLocal *def = new idRenderEntityLocal;
@@ -1363,11 +1502,11 @@ void idWallHoles::AddLining( idRenderWorldLocal *world, srfTriangles_t *tri, con
 }
 
 /*
-================
+====================
 idWallHoles::AddPortal
 
-What lies behind the wall is only drawn, lit and heard if the areas are joined.
-================
+	What lies behind the wall is only drawn, lit and heard if the areas are joined.
+====================
 */
 bool idWallHoles::AddPortal( idRenderWorldLocal *world, const idWinding &w, int front, int back ) {
 	if ( numPortals >= MAX_HOLE_PORTALS ) {
@@ -1395,13 +1534,13 @@ bool idWallHoles::AddPortal( idRenderWorldLocal *world, const idWinding &w, int 
 }
 
 /*
-================
+====================
 RelightThrough
 
-The lights of a level only reach the areas that they were seen to shine into when it was loaded. All others go by their size,
-so they are behind the wall already.
-Returns how many had to be looked at again.
-================
+	The lights of a level only reach the areas that they were seen to shine into when it was loaded. All others go by their size,
+	so they are behind the wall already.
+	Returns how many had to be looked at again.
+====================
 */
 static int RelightThrough( idRenderWorldLocal *world, const idVec3 &middle, int front, int back ) {
 	int numLights = 0;
@@ -1430,12 +1569,12 @@ static int RelightThrough( idRenderWorldLocal *world, const idVec3 &middle, int 
 }
 
 /*
-================
+====================
 idWallHoles::Exchange
-================
+====================
 */
 void idWallHoles::Exchange( idRenderEntityLocal *def, int surface, srfTriangles_t *with ) {
-	idRenderModelStatic *model = OwnModel( def );
+	idRenderModelStatic *model = OwnPanel( def );
 	srfTriangles_t *old = model->surfaces[surface].geometry;
 	FreeInteractionsOf( def, old );
 	VK_Relief_MoveSurface( old, with );
@@ -1450,9 +1589,121 @@ void idWallHoles::Exchange( idRenderEntityLocal *def, int surface, srfTriangles_
 }
 
 /*
-================
+====================
+idWallHoles::OwnModel
+====================
+*/
+idRenderModel *idWallHoles::OwnModel( idRenderModel *model ) {
+	if ( !model || model->IsDynamicModel() != DM_STATIC || model->IsDefaultModel() ) {
+		return NULL;
+	}
+	for ( int i = 0; i < models.Num(); i++ ) {
+		if ( models[i] == model ) {
+			return model;
+		}
+	}
+	// The game asks while a picture may be drawn from the shared one, so the surfaces come with the next frame. They are there
+	// before anything looks at the copy.
+	copy_t copy;
+	copy.from = model;
+	copy.model = new idRenderModelStatic;
+	copy.model->InitEmpty( model->Name() );
+	copy.model->bounds = model->Bounds();
+	models.Append( copy.model );
+	empty.Append( copy );
+	return copy.model;
+}
+
+/*
+====================
+idWallHoles::FillCopies
+====================
+*/
+void idWallHoles::FillCopies( void ) {
+	for ( int i = 0; i < empty.Num(); i++ ) {
+		CopySurfaces( empty[i].from, empty[i].model );
+		empty[i].model->bounds = empty[i].from->Bounds();
+	}
+	empty.SetNum( 0, false );
+}
+
+/*
+====================
+idWallHoles::CutModel
+
+	Several entities can have the model in several worlds, but only their lit triangles know about it. What moves in the meantime
+	doesn't matter, as everything is in the space of the model.
+====================
+*/
+void idWallHoles::CutModel( const wallHole_t &hole ) {
+	const double start = Sys_MillisecondsPrecise();
+	idRenderModelStatic *model = static_cast<idRenderModelStatic *>( hole.model );
+	idRenderEntityLocal still;
+	int numTris = 0;
+
+	still.parms.hModel = model;
+	still.parms.axis.Identity();
+	for ( int pass = 0; pass < 2; pass++ ) {
+		idHoleShape cut;
+		idBendShape bend;
+		std::vector<holeSurface_t> surfaces;
+		const idWallShape &shape = pass ? static_cast<const idWallShape &>( bend ) : cut;
+
+		if ( pass ? hole.bend <= 0.0f || !hole.bendShape : hole.radius <= 0.0f || !hole.lining ) {
+			continue;
+		}
+		if ( pass ) {
+			bend.Init( hole );
+		} else {
+			cut.Init( hole );
+		}
+		numTris += AddTouched( &still, shape, shape.WorldBounds(), surfaces );
+		if ( surfaces.empty() || numTris > MAX_BEND_TRIS ) {
+			continue;
+		}
+		LoadPolys( surfaces );
+		if ( !pass ) {
+			cut.SnapRims( surfaces );
+		}
+		for ( size_t i = 0; i < surfaces.size(); i++ ) {
+			srfTriangles_t *&geometry = model->surfaces[surfaces[i].surface].geometry;
+			srfTriangles_t *with = CutSurface( shape, surfaces[i], geometry );
+			if ( !with ) {
+				continue;
+			}
+			for ( int w = 0; w < tr.worlds.Num(); w++ ) {
+				for ( int e = 0; e < tr.worlds[w]->entityDefs.Num(); e++ ) {
+					idRenderEntityLocal *def = tr.worlds[w]->entityDefs[e];
+					if ( def && def->parms.hModel == model ) {
+						FreeInteractionsOf( def, geometry );
+						def->lastModifiedFrameNum = tr.frameCount;
+					}
+				}
+			}
+			VK_Relief_MoveSurface( geometry, with );
+			R_FreeStaticTriSurf( geometry );
+			geometry = with;
+		}
+		if ( !pass ) {
+			// it moves with the entity, so it is part of the model
+			modelSurface_t inside;
+			inside.id = model->surfaces.Num();
+			inside.shader = hole.lining;
+			inside.geometry = cut.Lining( 0, HOLE_RINGS - 1 );
+			R_CleanupTriangles( inside.geometry, true, true, false );
+			inside.geometry->cutGeometry = true;
+			model->AddSurface( inside );
+		}
+	}
+	if ( r_showHoles.GetBool() ) {
+		common->Printf( "model %s: %s, %d triangles, %.2f ms\n", hole.radius > 0.0f ? "hole" : "bend", model->Name(), numTris, Sys_MillisecondsPrecise() - start );
+	}
+}
+
+/*
+====================
 idWallHoles::Bend
-================
+====================
 */
 void idWallHoles::Bend( idRenderWorldLocal *world, const wallHole_t &hole ) {
 	const double start = Sys_MillisecondsPrecise();
@@ -1466,6 +1717,10 @@ void idWallHoles::Bend( idRenderWorldLocal *world, const wallHole_t &hole ) {
 	shape.Init( hole );
 	const int numAreas = world->BoundsInAreas( shape.WorldBounds().Expand( 1.0f ), areas, 16 );
 	const int numTris = FindSurfaces( world, shape, areas, numAreas, surfaces );
+	if ( numTris > MAX_BEND_TRIS ) {
+		surfaces.clear();
+	}
+	LoadPolys( surfaces );
 	for ( size_t i = 0; i < surfaces.size(); i++ ) {
 		idRenderEntityLocal *def = surfaces[i].def;
 		srfTriangles_t *bent = CutSurface( shape, surfaces[i], def->parms.hModel->Surface( surfaces[i].surface )->geometry );
@@ -1479,9 +1734,9 @@ void idWallHoles::Bend( idRenderWorldLocal *world, const wallHole_t &hole ) {
 }
 
 /*
-================
+====================
 idWallHoles::Cut
-================
+====================
 */
 bool idWallHoles::Cut( idRenderWorldLocal *world, const wallHole_t &hole ) {
 	const double start = Sys_MillisecondsPrecise();
@@ -1509,6 +1764,7 @@ bool idWallHoles::Cut( idRenderWorldLocal *world, const wallHole_t &hole ) {
 		back = front;
 	}
 
+	LoadPolys( surfaces );
 	shape.SnapRims( surfaces );
 	for ( size_t i = 0; i < surfaces.size(); i++ ) {
 		idRenderEntityLocal *def = surfaces[i].def;
@@ -1542,19 +1798,24 @@ bool idWallHoles::Cut( idRenderWorldLocal *world, const wallHole_t &hole ) {
 }
 
 /*
-================
+====================
 idWallHoles::CutPending
 
-A shotgun makes more than a dozen holes at once. Nobody sees that some come a few frames later, but everybody would
-feel it if all were cut in one.
-================
+	A shotgun makes more than a dozen holes at once. Nobody sees that some come a few frames later, but everybody would
+	feel it if all were cut in one.
+====================
 */
 void idWallHoles::CutPending( idRenderWorldLocal *world ) {
 	const double start = Sys_MillisecondsPrecise();
 	int done = 0;
 
+	FillCopies();
 	while ( done < pending.Num() && ( !done || pending[done].atOnce || Sys_MillisecondsPrecise() - start < r_holeMsec.GetFloat() ) ) {
 		const wallHole_t &hole = pending[done++];
+		if ( hole.model ) {
+			CutModel( hole );
+			continue;
+		}
 		if ( hole.radius > 0.0f ) {
 			Cut( world, hole );
 		}
@@ -1570,9 +1831,9 @@ void idWallHoles::CutPending( idRenderWorldLocal *world ) {
 }
 
 /*
-================
+====================
 idWallHoles::Restore
-================
+====================
 */
 void idWallHoles::Restore( idRenderWorldLocal *world ) {
 	for ( int i = 0; i < originals.Num(); i++ ) {
@@ -1581,6 +1842,7 @@ void idWallHoles::Restore( idRenderWorldLocal *world ) {
 		geometry = originals[i].geometry;
 	}
 	originals.Clear();
+	empty.Clear();
 	models.DeleteContents( true );
 	pending.Clear();
 
@@ -1599,18 +1861,27 @@ void idWallHoles::Restore( idRenderWorldLocal *world ) {
 }
 
 /*
-================
+====================
 idRenderWorldLocal::CutWallHole
-================
+====================
 */
 void idRenderWorldLocal::CutWallHole( const wallHole_t &hole ) {
 	wallHoles.Queue( hole );
 }
 
 /*
-================
+====================
+idRenderWorldLocal::OwnModel
+====================
+*/
+idRenderModel *idRenderWorldLocal::OwnModel( idRenderModel *model ) {
+	return wallHoles.OwnModel( model );
+}
+
+/*
+====================
 R_CutPendingWallHoles
-================
+====================
 */
 void R_CutPendingWallHoles( void ) {
 	for ( int i = 0; i < tr.worlds.Num(); i++ ) {

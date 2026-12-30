@@ -652,6 +652,12 @@ int VK_RT_AddPasses( int scenePass ) {
 		return -1;
 	}
 
+	// a few of the meshes that the next rooms need
+	const std::vector<int> &ahead = VK_Scene_AheadGeometry();
+	for ( size_t i = 0; i < ahead.size(); i++ ) {
+		VK_StaticBlas( VK_Scene_GeometrySlot( ahead[i] ), geometries[ahead[i]], false );
+	}
+
 	// this frame slot's TLAS, grown as needed
 	const int slot = vkr.frameIndex;
 	if ( !vkrt.tlas[slot] || vkrt.tlasCapacity[slot] < vkrt.instances.size() ) {
