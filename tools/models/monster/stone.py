@@ -20,7 +20,7 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.p
 import ase, lwo, ma, relief
 from rebuild import Game, blocks, norm, strip
 
-ROCK = re.compile(r'^textures/(rock/|david/(?!emit|cavsolar)\w*(sharprock|lavascroll|rock)|hell/(sharprock|rock|hhrubble|greenrocks|lava1sharprock|lava\w*rock|dirt02|cracked|bloodsharprock)|caves/rubble)|^models/mapobjects/steve_temp/tooth2sharprock')   # breaks into chips
+ROCK = re.compile(r'^textures/(rock/|erebus/ereb_caverock|david/(?!emit|cavsolar)\w*(sharprock|lavascroll|rock)|hell/(sharprock|rock|hhrubble|greenrocks|lava1sharprock|lava\w*rock|dirt02|cracked|bloodsharprock)|caves/rubble)|^models/mapobjects/steve_temp/tooth2sharprock')   # breaks into chips
 CARVED = re.compile(r'^textures/(caves/(?!metalswatch|cavf|cavwaf)|hell/(?!clouds|emit|lava1move|hellanustube|lavasharpy|wood))')   # cut stone, bark and flesh: round where it is smooth, no chips
 SOLID = 'd3r_models/stone_collision'   # invisible, and sounds like stone under the player's feet
 
@@ -152,7 +152,7 @@ def main():
         if not any(o in os.path.basename(p) for o in a.over): have |= {n.lower() for n in zipfile.ZipFile(p).namelist()}
     air = {k for k, b in stock.items() if re.search(r'(?i)\bnonsolid\b', b)}; work = a.out+'_files'
     for n in G.list('.lwo')+G.list('.ase')+G.list('.ma'):
-        if n in have or a.addon and n not in G.new or a.only and not any(o in n for o in a.only) or not re.match('models/(mapobjects|mal|outdoors%s)/' % ('|david|patj|ctf' if a.addon else ''), n): continue
+        if n in have or a.addon and n not in G.new or a.only and not any(o in n for o in a.only) or not re.match('models/(mapobjects|mal|outdoors%s)/' % ('|david|patj|ctf|ted' if a.addon else ''), n): continue
         data = G.read(n)
         try: P, T, UV, C, M = load(data, n)
         except Exception as e: print('unreadable', n, repr(e)); continue
