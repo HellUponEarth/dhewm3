@@ -161,6 +161,7 @@ edit that file by hand. More in [VulkanRenderer.md](VulkanRenderer.md).
 | Work on several processor cores | `framework/JobSystem.h`, [EngineCore.md](EngineCore.md) |
 | Quake 4 and Prey | `framework/GameProfile.cpp`, `framework/EngineModule.h`; Quake 4's effects: `renderer/EffectSystem.cpp`, its decls: `framework/DeclQ4Types.cpp` |
 | Measuring speed | `framework/Benchmark.cpp`, `framework/FrameTimes.cpp` |
+| Building the game arranged for how it is played | `sys/cmake/ProfileGuided.cmake`, [ProfileGuidedOptimization.md](ProfileGuidedOptimization.md) |
 | Studio's editors | `framework/studio/Studio.cpp`, `StudioFxEditor.cpp`, `StudioMaterialEditor.cpp` next to it |
 | Crash reports | `sys/crash_public.h`, [CrashReports.md](CrashReports.md) |
 
