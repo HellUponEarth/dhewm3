@@ -505,6 +505,7 @@ typedef struct viewDef_s {
 	bool				isSubview;				// true if this view is not the main view
 	bool				isMirror;				// the portal is a mirror, invert the face culling
 	bool				isXraySubview;
+	bool				isSecondEye;			// Code Modification - Two Eyes: the same moment as the view before it, from the right eye
 
 	bool				isEditor;
 

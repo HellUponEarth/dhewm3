@@ -36,6 +36,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
+#include "renderer/RenderStats.h"
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -606,7 +607,7 @@ VK_PT_AddPasses
 ====================
 */
 bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
-	if ( !vkpt.initialized || !r_vkPathTracing.GetBool() || !VK_Backend_IsHistoryView() || !VK_GI_Active()
+	if ( !vkpt.initialized || !r_vkPathTracing.GetBool() || R_Stats_Eyes() > 0 || !VK_Backend_IsHistoryView() || !VK_GI_Active()
 		|| !in.tlasReal || !in.lights || !in.litImage || in.renderWidth <= 0 || in.renderHeight <= 0 ) {
 		vkpt.historySerial = 0;
 		return false;

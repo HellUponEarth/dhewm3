@@ -1175,8 +1175,10 @@ VK_EnsureBackBuffer
 ====================
 */
 void VK_EnsureBackBuffer( void ) {
-	const int w = Max( glConfig.vidWidth, 1 );
-	const int h = Max( glConfig.vidHeight, 1 );
+	// glConfig has the window's size again when the render thread gets here
+	const bool eyes = R_Stats_Eyes() > 0;
+	const int w = eyes ? EYE_WIDTH * 2 : Max( glConfig.vidWidth, 1 );
+	const int h = eyes ? EYE_HEIGHT : Max( glConfig.vidHeight, 1 );
 	if ( vkr.backColor && vkr.width == w && vkr.height == h ) {
 		return;
 	}

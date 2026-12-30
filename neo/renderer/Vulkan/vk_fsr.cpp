@@ -26,6 +26,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
+#include "renderer/RenderStats.h"
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -128,7 +129,8 @@ VK_Fsr_Scale
 */
 float VK_Fsr_Scale( void ) {
 	static const float scales[5] = { 0.0f, 1.0f, 1.0f / 1.5f, 1.0f / 1.7f, 0.5f };
-	return vkfsr.failed ? 0.0f : scales[idMath::ClampInt( 0, 4, r_vkFSR.GetInteger() )];
+	// FSR keeps one history, two eyes would need one each
+	return vkfsr.failed || R_Stats_Eyes() > 0 ? 0.0f : scales[idMath::ClampInt( 0, 4, r_vkFSR.GetInteger() )];
 }
 
 /*

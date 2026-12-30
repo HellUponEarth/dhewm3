@@ -1283,6 +1283,15 @@ bool VK_Backend_IsHistoryView( void ) {
 
 /*
 ====================
+VK_Backend_IsSecondEye
+====================
+*/
+bool VK_Backend_IsSecondEye( void ) {
+	return vkb.view && vkb.view->isSecondEye;
+}
+
+/*
+====================
 VK_DrawSurface
 
 	Records one draw of a surface with the given uniforms and GL state bits; program is a VK_PROGRAM_*,
@@ -2697,9 +2706,11 @@ static void VK_DrawView( const viewDef_t *view ) {
 	// the first main 3D view of the frame keeps the history the
 	// next frame reads (last frame's visibility, transforms, VRCS image); subviews (mirrors, cameras, drawn
 	// before it) and GUI 3D views (drawn after it) render through the same passes without touching it
-	vkb.historyView = vkb.is3D && !view->isSubview && vkb.historyViewSerial != vkr.frameSerial
+	vkb.historyView = vkb.is3D && !view->isSubview && ( vkb.historyViewSerial != vkr.frameSerial || view->isSecondEye )
 		&& !( view->renderView.q4.viewFlags & Q4VIEW_PORTAL_SKY );	// the sky camera comes first
 	if ( vkb.historyView ) {
+		// the eyes take turns: each one goes on from what the other left, a few pixels beside it
+		vkr.historySerial += vkb.historyViewSerial + 1 >= vkr.frameSerial ? 1 : 2;
 		vkb.historyViewSerial = vkr.frameSerial;
 	}
 
@@ -2760,7 +2771,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		VK_Sparks_AddPasses( view, tlasPass );	// GPU sparks
 		VK_Gas_AddPasses( view );
 		// for the next frames, this one's scene was built already
-		if ( vkb.historyView ) {
+		if ( vkb.historyView && !view->isSecondEye ) {
 			VK_Fluid_AddPasses();
 		}
 		steps.Step( RENDERSTEP_EFFECTS );

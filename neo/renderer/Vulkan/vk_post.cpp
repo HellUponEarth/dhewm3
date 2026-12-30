@@ -46,6 +46,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "sys/platform.h"
 #include "framework/GameProfile.h"
 #include "renderer/tr_local.h"
+#include "renderer/RenderStats.h"
 #include "renderer/RenderWorld_local.h"	// mapName
 
 #include "renderer/Vulkan/vk_local.h"
@@ -1027,7 +1028,7 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 
 	// history from the frame before, at the same output size
 	vkpp.current ^= 1;
-	bool historyValid = vkpp.haveHistory && vkpp.historySerial + 1 == vkr.frameSerial
+	bool historyValid = vkpp.haveHistory && vkpp.historySerial + 1 == vkr.historySerial
 		&& vkpp.historyOut[0] == vkpp.outRect[2] && vkpp.historyOut[1] == vkpp.outRect[3];
 
 	// the jitter: Halton (2, 3) over 8 frames per render pixel, scaled up when the render resolution is low
@@ -1142,10 +1143,11 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.taa[1] = ( vkpp.haveHistory && lit ) ? 1.0f : 0.0f;
 	// the reconstruction kernel widens with the upscale so it covers a render pixel
 	c.taa[2] = Max( 1.0f, (float)outW / vkpp.sceneRect[2] );
+	const bool headset = R_Stats_Eyes() > 0;	// without what makes people sick in one
 	c.motionBlur[0] = r_vkMotionBlur.GetFloat();
 	c.motionBlur[1] = r_vkMotionBlurMax.GetFloat();
 	c.motionBlur[2] = (float)r_vkMotionBlurSamples.GetInteger();
-	c.motionBlur[3] = lit && r_vkMotionBlur.GetFloat() > 0.0f ? 1.0f : 0.0f;
+	c.motionBlur[3] = lit && !headset && r_vkMotionBlur.GetFloat() > 0.0f ? 1.0f : 0.0f;
 	c.exposure[0] = vkpp.level ? VK_Look_Exposure( view ) : 1.0f;
 	c.exposure[1] = r_vkAutoExposure.GetBool() ? 1.0f : 0.0f;
 	c.exposure[2] = r_vkExposureKey.GetFloat();
@@ -1158,14 +1160,14 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.bloom[1] = r_vkBloomThreshold.GetFloat();
 	c.bloom[2] = r_vkBloomKnee.GetFloat();
 	c.bloom[3] = (float)bloomLevels;
-	c.lens[0] = r_vkChromaticAberration.GetFloat();
-	c.lens[1] = r_vkVignette.GetFloat();
+	c.lens[0] = headset ? 0.0f : r_vkChromaticAberration.GetFloat();
+	c.lens[1] = headset ? 0.0f : r_vkVignette.GetFloat();
 	c.lens[2] = r_vkSaturation.GetFloat();
 	c.lens[3] = 1.0f;
 	if ( vkpp.level ) {
 		c.lens[3] = VK_Look_Contrast( view );
 	}
-	c.film[0] = r_vkFilmGrain.GetFloat();
+	c.film[0] = headset ? 0.0f : r_vkFilmGrain.GetFloat();
 	c.film[1] = r_vkSharpen.GetFloat();
 	c.film[2] = (float)( vkr.frameSerial & 1023 );
 	c.film[3] = (float)r_vkToneMap.GetInteger();
@@ -1176,7 +1178,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.sizes[3] = (float)vkr.height;
 	memcpy( c.mood, vkpp.mood, sizeof( c.mood ) );
 	memcpy( c.fear, vkpp.fear, sizeof( c.fear ) );
-	vkpp.useDof = lit && ( r_vkDOF.GetBool() || vkpp.cinematicDof ) && r_vkDOFStrength.GetFloat() > 0.0f;
+	vkpp.useDof = lit && !headset && ( r_vkDOF.GetBool() || vkpp.cinematicDof ) && r_vkDOFStrength.GetFloat() > 0.0f;
 	vkpp.useShafts = lit && r_vkGodRays.GetFloat() > 0.0f && vkpp.numShaftSources > 0;
 	vkpp.useEdgeAA = r_vkEdgeAA.GetBool();
 	// the targets were made in VK_Post_BeginView (on the thread that makes resources)
@@ -1326,7 +1328,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 
 	// this frame's output is the next frame's history
 	vkpp.haveHistory = true;
-	vkpp.historySerial = vkr.frameSerial;
+	vkpp.historySerial = vkr.historySerial;
 	vkpp.historyOut[0] = outW;
 	vkpp.historyOut[1] = outH;
 	vkpp.prevJitter[0] = vkpp.jitter[0];

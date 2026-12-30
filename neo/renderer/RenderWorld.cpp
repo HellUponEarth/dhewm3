@@ -1093,6 +1093,27 @@ bool R_FrontEndBusy( void ) {
 }
 // End of Code Modification - Render Thread
 
+// Code Modification - Two Eyes
+/*
+====================
+SetupEye
+
+	Moves the view to one eye and to its half of the picture. Real headsets look a little outward with each eye, which
+	needs lopsided projections; for the cost, the size and the angle count (vrTest, framework/Benchmark.cpp).
+====================
+*/
+static void SetupEye( viewDef_t *view, int eye ) {
+	const int width = tr.renderCrops[tr.currentRenderCrop].width / 2;
+	view->viewport.x1 = eye * width;
+	view->viewport.x2 = view->viewport.x1 + width - 1;
+	view->scissor.x1 = 0;
+	view->scissor.x2 = width - 1;
+	view->renderView.fov_y = EYE_FOV_Y;
+	view->renderView.fov_x = 2.0f * RAD2DEG( idMath::ATan( idMath::Tan( DEG2RAD( EYE_FOV_Y * 0.5f ) ) * EYE_WIDTH / EYE_HEIGHT ) );
+	view->renderView.vieworg += view->renderView.viewaxis[1] * ( eye ? -0.5f * EYE_DISTANCE : 0.5f * EYE_DISTANCE );
+}
+// End of Code Modification - Two Eyes
+
 void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	const sceneScope_t scope;	// Code Modification - Render Thread
 	// Code Modification - Render Thread: the back end is idle before this touches renderer state
@@ -1164,6 +1185,11 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	parms->scissor.y2 = parms->viewport.y2 - parms->viewport.y1;
 
 
+	const int eyes = renderView->viewID != 0 && mapName.Length() > 0 ? R_Stats_Eyes() : 0;	// Code Modification - Two Eyes
+	if ( eyes > 0 ) {
+		SetupEye( parms, 0 );	// Code Modification - Two Eyes
+	}
+
 	parms->isSubview = false;
 	parms->initialViewAreaOrigin = renderView->vieworg;
 	parms->floatTime = parms->renderView.time * 0.001f;
@@ -1220,7 +1246,22 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	// for mirrors / portals / shadows / environment maps
 	// this will also cause any necessary entities and lights to be
 	// updated to the demo file
+	// Code Modification - Two Eyes: copied before the first one fills in its surfaces and lights
+	viewDef_t *secondEye = NULL;
+	if ( eyes > 1 ) {
+		secondEye = (viewDef_t *)R_FrameAlloc( sizeof( *secondEye ) );
+		*secondEye = *parms;
+		secondEye->renderView.vieworg = renderView->vieworg;
+		secondEye->isSecondEye = true;
+		SetupEye( secondEye, 1 );
+	}
+	// End of Code Modification - Two Eyes
 	R_RenderView( parms );
+	// Code Modification - Two Eyes
+	if ( secondEye ) {
+		R_RenderView( secondEye );
+	}
+	// End of Code Modification - Two Eyes
 
 	// now write delete commands for any modified-but-not-visible entities, and
 	// add the renderView command to the demo

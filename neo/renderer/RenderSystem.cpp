@@ -47,6 +47,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/GuiModel.h"
 #include "renderer/VertexCache.h"
 #include "renderer/RenderWorld_local.h"
+#include "renderer/RenderStats.h"	// Code Modification - Two Eyes
 
 #include "renderer/tr_local.h"
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
@@ -480,6 +481,14 @@ void idRenderSystemLocal::BeginFrame( int windowWidth, int windowHeight ) {
 		windowWidth = tiledViewport[0];
 		windowHeight = tiledViewport[1];
 	}
+
+	// Code Modification - Two Eyes: the picture gets the size of a headset's screens, the window shows it smaller
+	R_Stats_BeginEyes();
+	if ( R_Stats_Eyes() > 0 && !tiledViewport[0] ) {
+		windowWidth = EYE_WIDTH * 2;
+		windowHeight = EYE_HEIGHT;
+	}
+	// End of Code Modification - Two Eyes
 
 	// DG: save the original size, so editors don't mess up the game viewport
 	//     with their tiny (texture-preview etc) viewports.

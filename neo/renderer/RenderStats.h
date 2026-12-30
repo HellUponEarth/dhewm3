@@ -56,7 +56,18 @@ void	R_Stats_HoldResolution( bool hold );
 // the camera of the last main view, false = there was none
 bool	R_Stats_View( idVec3 &origin, idMat3 &axis );
 
+// What a headset would have to show, drawn into the window: one or both eyes side by side, at the size of a Quest 3's
+// screens. For the benchmark's vrTest only, there is no headset support behind it. 0 eyes = the normal picture.
+// The scale is what the 3D view is drawn at, per axis. The settings stay as they are.
+static const int	EYE_WIDTH = 2064;
+static const int	EYE_HEIGHT = 2208;
+static const float	EYE_FOV_Y = 96.0f;
+static const float	EYE_DISTANCE = 2.5f;	// between the eyes, 63 mm
+void	R_Stats_SetEyes( int eyes, float scale );	// from the next frame on
+int		R_Stats_Eyes( void );
+
 // called by the renderer
+void	R_Stats_BeginEyes( void );		// at the start of a frame, while the render thread rests: it reads them too
 bool	R_Stats_Collecting( void );
 void	R_Stats_AddFrontEnd( double ms );
 void	R_Stats_AddBackEnd( double ms );

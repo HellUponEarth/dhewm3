@@ -1884,11 +1884,11 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	vkgi.gatherHeight = ( in.renderHeight + scale - 1 ) / scale;
 	vkgi.historyView = VK_Backend_IsHistoryView();
 	// the probes and the cache shading follow the main view; subviews (mirrors, cameras) read them
-	vkgi.worldUpdate = vkgi.historyView;
+	vkgi.worldUpdate = vkgi.historyView && !VK_Backend_IsSecondEye();
 	VK_GI_CheckSetKey();
 
 	// history: the previous main view of the last frame at the same render size
-	const bool continuous = vkgi.lastHistorySerial + 1 == vkr.frameSerial && vkgi.historyWidth == in.renderWidth
+	const bool continuous = vkgi.lastHistorySerial + 1 == vkr.historySerial && vkgi.historyWidth == in.renderWidth
 		&& vkgi.historyHeight == in.renderHeight;
 	const bool history = vkgi.historyView && continuous;
 
@@ -2099,7 +2099,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 
 	if ( vkgi.historyView ) {
 		vkgi.swapPending = r_vkSwapHistory.GetBool();
-		vkgi.lastHistorySerial = vkr.frameSerial;
+		vkgi.lastHistorySerial = vkr.historySerial;
 		vkgi.historyWidth = in.renderWidth;
 		vkgi.historyHeight = in.renderHeight;
 		memcpy( vkgi.prevViewProj, viewProj, sizeof( vkgi.prevViewProj ) );
