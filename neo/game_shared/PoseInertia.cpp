@@ -25,6 +25,7 @@ idCVar g_smoothAnims( "g_smoothAnims", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL
 static const float	INERTIA_RATE		= 28.0f;	// per second; half of the difference is gone after 60 ms, nearly all after 200
 static const float	INERTIA_END			= 8.0f;		// rate * time after which nothing is left to see
 static const int	INERTIA_MAX_GAP		= 50;		// msec without a pose, then the old one says nothing any more
+static const int	INERTIA_MIN_AGE		= 30;		// msec; a monster that just appeared must not ease out of its default pose
 static const float	INERTIA_MAX_MOVE	= 48.0f;	// units a joint may jump, more is meant to be a jump
 static const float	INERTIA_MAX_TURNVEL	= 12.0f;	// radians per second
 static const float	INERTIA_MAX_MOVEVEL	= 200.0f;
@@ -78,6 +79,7 @@ idPoseInertia::Reset
 */
 void idPoseInertia::Reset( void ) {
 	numPoses = 0;
+	firstTime = 0;
 	times[0] = times[1] = times[2] = 0;
 	starts[0] = starts[1] = 0;
 	offsetTime = 0;
@@ -177,6 +179,9 @@ void idPoseInertia::Smooth( idJointQuat *pose, int numJoints, int time, int star
 	if ( numPoses > 0 && ( numJoints != poses[0].Num() || time < times[0] || time - times[0] > INERTIA_MAX_GAP ) ) {
 		Reset();
 	}
+	if ( numPoses == 0 ) {
+		firstTime = time;
+	}
 	if ( numPoses == 0 || time > times[0] ) {
 		// the oldest list is used again
 		poses[2].Swap( poses[1] );
@@ -190,8 +195,7 @@ void idPoseInertia::Smooth( idJointQuat *pose, int numJoints, int time, int star
 	}
 	starts[0] = start;
 
-	// not with fewer poses: a monster that just appeared must not ease out of its default pose
-	if ( numPoses > 2 && starts[0] != starts[1] ) {
+	if ( numPoses > 2 && time - firstTime >= INERTIA_MIN_AGE && starts[0] != starts[1] ) {
 		Begin( pose );
 	}
 	if ( active ) {

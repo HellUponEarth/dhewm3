@@ -55,6 +55,7 @@ private:
 	idList<idJointQuat>		poses[3];	// as shown in this tic and in the two before
 	int						times[3];
 	int						numPoses;
+	int						firstTime;	// of the first pose
 	int						starts[2];	// of this tic and the one before
 
 	idList<jointOffset_t>	offsets;
