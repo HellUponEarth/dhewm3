@@ -80,6 +80,7 @@ or 8 (AVX2 + FMA) items per instruction:
   light and decal binning. The separating axis test on the 6 face axes never misses an overlap. It can
   report a few extra overlaps that only an edge axis would separate.
 * `TransformPoints` (3x4 matrix) and `Lerp` (pose blending on SoA float streams).
+* `CullBoxGroups`, `LineSides` and `SplitPairs`: the collision detection, see below.
 
 Only `SimdSoA_SSE41.cpp` and `SimdSoA_AVX2.cpp` are compiled for those instruction sets. The level is
 chosen at runtime from CPUID and OS support, so the engine and game DLLs still run on CPUs without AVX2,
@@ -94,6 +95,27 @@ Measured in the development container (a 4-core x86-64 CPU with AVX2), the speed
 times for box culling, 9 to 16 times for sphere culling, 3 to 6 times for the OBB test, and no item differed
 from the reference. The OBB test was also compared with an exact separating axis test (`idBox`) on
 1 million pairs and missed no overlap.
+
+### Collision detection (`cm/`)
+
+A trace looks at every polygon of the BSP nodes it passes, and on Doom 3's levels about 97% of them are thrown out by
+their contents, bounds or plane. Two steps are done eight at a time:
+
+* **Throwing out polygons and brushes.** Each node with 3 or more keeps a second copy of what decides that, eight
+  polygons side by side (`cm_refGroups_t`, built by `GroupReferences` when a model is loaded). `CullBoxGroups` throws
+  out a group without touching the polygons. Its tests have some slack for rounding, and what passes goes through id's
+  tests as before, so the outcome of a trace doesn't depend on it.
+* **Which corner passes which edge at which side.** `LineSides` finds the signs `CM_SetEdgeSidedness` and
+  `CM_SetVertexSidedness` calculate one by one, for all corners or edges of the moving body. Same order of additions, no
+  fused multiply-add: the signs are the same to the last bit. `SplitPairs` then picks the few edges that can hit.
+
+`com_simdSoA 0` is id's former path. Whoever changes a rejection test in `TranslateTrmThroughPolygon`,
+`RotateTrmThroughPolygon`, `TestTrmInPolygon` or `TestTrmVertsInBrush` has to look at `SetupWideTrace` too: it may only
+throw out what those would. Polygons, brushes and nodes must not change after `GroupReferences`.
+The second copy takes 4 to 8 MB in the levels measured; loading takes as long as before.
+
+Compared with the former code on 8 levels, all results were the same bit for bit. Checks near each other, as in play,
+took between the same time and 40% of it: most gain for bullets and sight lines in detailed rooms, least for rotations.
 
 ## Frame pipelining (`renderer/RenderThread.cpp`)
 

@@ -401,6 +401,8 @@ void idCollisionModelManagerLocal::FreeModel( cm_model_t *model ) {
 	Mem_Free( model->polygonBlock );
 	// free block allocated brushes
 	Mem_Free( model->brushBlock );
+	// Code Modification - Wide Collision
+	Mem_Free( model->refGroups );
 	// free edges
 	Mem_Free( model->edges );
 	// free vertices
@@ -563,6 +565,7 @@ cm_model_t *idCollisionModelManagerLocal::AllocModel( void ) {
 	model->brushRefBlocks = NULL;
 	model->polygonBlock = NULL;
 	model->brushBlock = NULL;
+	model->refGroups = NULL;	// Code Modification - Wide Collision
 	model->numPolygons = model->polygonMemory =
 	model->numBrushes = model->brushMemory =
 	model->numNodes = model->numBrushRefs =
@@ -3005,6 +3008,138 @@ void idCollisionModelManagerLocal::OptimizeArrays( cm_model_t *model ) {
 	}
 }
 
+// Code Modification - Wide Collision
+/*
+================
+CM_NumRefGroups
+================
+*/
+template< class ref_t >
+static int CM_NumRefGroups( const ref_t *refs ) {
+	int num = 0;
+
+	for ( ; refs; refs = refs->next ) {
+		num++;
+	}
+	return num < CM_MIN_GROUP_REFS ? 0 : ( num + SOA_BOX_GROUP - 1 ) / SOA_BOX_GROUP;
+}
+
+/*
+================
+CM_SetGroupItem
+================
+*/
+static void CM_SetGroupItem( const cm_refGroups_t *groups, int num, void *item, const idBounds &bounds, const idPlane &plane, int contents ) {
+	boxGroupSoA_t &g = groups->boxes[num / SOA_BOX_GROUP];
+	const int i = num % SOA_BOX_GROUP;
+
+	g.minX[i] = bounds[0][0];
+	g.minY[i] = bounds[0][1];
+	g.minZ[i] = bounds[0][2];
+	g.maxX[i] = bounds[1][0];
+	g.maxY[i] = bounds[1][1];
+	g.maxZ[i] = bounds[1][2];
+	g.normalX[i] = plane[0];
+	g.normalY[i] = plane[1];
+	g.normalZ[i] = plane[2];
+	g.planeD[i] = plane[3];
+	g.contents[i] = contents;
+	groups->items[num] = item;
+}
+
+/*
+================
+CM_CountRefGroups_r
+================
+*/
+static void CM_CountRefGroups_r( const cm_node_t *node, int &numLists, int &numGroups ) {
+	for ( ; node; node = node->children[1] ) {
+		const int polygonGroups = CM_NumRefGroups( node->polygons );
+		const int brushGroups = CM_NumRefGroups( node->brushes );
+		numLists += ( polygonGroups > 0 ) + ( brushGroups > 0 );
+		numGroups += polygonGroups + brushGroups;
+		if ( node->planeType == -1 ) {
+			break;
+		}
+		CM_CountRefGroups_r( node->children[0], numLists, numGroups );
+	}
+}
+
+/*
+================
+CM_FillRefGroups_r
+
+  takes the memory for the groups of each node from lists, boxes and items
+================
+*/
+static void CM_FillRefGroups_r( cm_node_t *node, cm_refGroups_t *&lists, boxGroupSoA_t *&boxes, void **&items ) {
+	const idPlane noPlane( 0.0f, 0.0f, 0.0f, 0.0f );	// a brush has no single plane, this one never throws it out
+	int i;
+
+	for ( ; node; node = node->children[1] ) {
+		for ( int brushes = 0; brushes < 2; brushes++ ) {
+			const int num = brushes ? CM_NumRefGroups( node->brushes ) : CM_NumRefGroups( node->polygons );
+			if ( num == 0 ) {
+				continue;
+			}
+			cm_refGroups_t *groups = lists++;
+			groups->numGroups = num;
+			groups->boxes = boxes;
+			groups->items = items;
+			boxes += num;
+			items += num * SOA_BOX_GROUP;
+			i = 0;
+			if ( brushes ) {
+				for ( const cm_brushRef_t *bref = node->brushes; bref; bref = bref->next ) {
+					CM_SetGroupItem( groups, i++, bref->b, bref->b->bounds, noPlane, bref->b->contents );
+				}
+				node->brushGroups = groups;
+			} else {
+				for ( const cm_polygonRef_t *pref = node->polygons; pref; pref = pref->next ) {
+					CM_SetGroupItem( groups, i++, pref->p, pref->p->bounds, pref->p->plane, pref->p->contents );
+				}
+				node->polygonGroups = groups;
+			}
+		}
+		if ( node->planeType == -1 ) {
+			break;
+		}
+		CM_FillRefGroups_r( node->children[0], lists, boxes, items );
+	}
+}
+
+/*
+================
+idCollisionModelManagerLocal::GroupReferences
+
+  Call this when the polygons, brushes and nodes of a model are final: nothing may change them afterwards.
+================
+*/
+void idCollisionModelManagerLocal::GroupReferences( cm_model_t *model ) {
+	const int cacheLine = 64;
+	int numLists = 0, numGroups = 0;
+
+	if ( idSIMDSoA::GetSupportedLevel() == idSIMDSoA::LEVEL_SCALAR ) {
+		return;
+	}
+	CM_CountRefGroups_r( model->node, numLists, numGroups );
+	if ( numGroups == 0 ) {
+		return;
+	}
+
+	const int size = numLists * sizeof( cm_refGroups_t ) + numGroups * SOA_BOX_GROUP * sizeof( void * ) +
+						cacheLine + numGroups * sizeof( boxGroupSoA_t );
+	model->refGroups = Mem_ClearedAlloc( size );
+	model->usedMemory += size;
+
+	cm_refGroups_t *lists = (cm_refGroups_t *)model->refGroups;
+	void **items = (void **)( lists + numLists );
+	// the boxes start on a cache line
+	boxGroupSoA_t *boxes = (boxGroupSoA_t *)( ( (size_t)( items + numGroups * SOA_BOX_GROUP ) + cacheLine - 1 ) & ~(size_t)( cacheLine - 1 ) );
+	CM_FillRefGroups_r( model->node, lists, boxes, items );
+}
+// End of Code Modification - Wide Collision
+
 /*
 ================
 idCollisionModelManagerLocal::FinishModel
@@ -3035,6 +3170,8 @@ void idCollisionModelManagerLocal::FinishModel( cm_model_t *model ) {
 						model->numNodes * sizeof(cm_node_t) +
 						model->numPolygonRefs * sizeof(cm_polygonRef_t) +
 						model->numBrushRefs * sizeof(cm_brushRef_t);
+	// Code Modification - Wide Collision
+	GroupReferences( model );
 }
 
 /*

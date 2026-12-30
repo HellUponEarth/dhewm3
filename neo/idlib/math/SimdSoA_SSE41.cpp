@@ -39,6 +39,22 @@ typedef __m128			soaMask_t;
 #define SOA_MASK_NONE()			_mm_setzero_ps()
 #define SOA_MASK_OR( a, b )		_mm_or_ps( a, b )
 
+#define SOA_MASK_ALL( m )		( _mm_movemask_ps( m ) == 0xf )
+#define SOA_NOT_MASK_BITS( m )	( ~_mm_movemask_ps( m ) & 0xf )
+#define SOA_SIGN_BITS( a )		_mm_movemask_ps( a )
+
+// lanes whose integer has none of the bits
+static ID_INLINE __m128 SOA_NO_BITS( const int *p, int bits ) {
+	const __m128i v = _mm_and_si128( _mm_loadu_si128( (const __m128i *)p ), _mm_set1_epi32( bits ) );
+	return _mm_castsi128_ps( _mm_cmpeq_epi32( v, _mm_setzero_si128() ) );
+}
+// one bit for each lane that has some, but not all, of its own bits in 'bits'
+static ID_INLINE int SOA_SPLIT_BITS( const unsigned int *p, unsigned int bits ) {
+	const __m128i m = _mm_loadu_si128( (const __m128i *)p );
+	const __m128i v = _mm_and_si128( m, _mm_set1_epi32( (int)bits ) );
+	const __m128i same = _mm_or_si128( _mm_cmpeq_epi32( v, _mm_setzero_si128() ), _mm_cmpeq_epi32( v, m ) );
+	return ~_mm_movemask_ps( _mm_castsi128_ps( same ) ) & 0xf;
+}
 // writes 1 for lanes NOT set in the mask, returns how many
 static ID_INLINE int SOA_STORE_NOT_MASK( unsigned char *out, __m128 m ) {
 	const int bits = ~_mm_movemask_ps( m ) & 0xf;
@@ -59,6 +75,9 @@ int CullSpheres_SSE41( const float *, int, const spheresSoA_t &, unsigned char *
 int OBBOverlapsBoxes_SSE41( const float *, const boundsSoA_t &, unsigned char *, int, int ) { return 0; }
 void TransformPoints_SSE41( const float *, const float *, const float *, const float *, float *, float *, float *, int, int ) {}
 void Lerp_SSE41( const float *, const float *, float, float *, int, int ) {}
+void CullBoxGroups_SSE41( const boxGroupQuery_t &, const boxGroupSoA_t *, int, unsigned char * ) {}
+void LineSides_SSE41( const float *, int, const linesSoA_t &, unsigned int * ) {}
+unsigned int SplitPairs_SSE41( unsigned int, const unsigned int *, int ) { return 0; }
 
 #endif
 

@@ -18,6 +18,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "idlib/math/Plane.h"
 #include "idlib/math/Matrix.h"
 #include "idlib/math/Angles.h"
+#include "idlib/math/Pluecker.h"
 #include "idlib/math/Random.h"
 #include "idlib/Str.h"
 
@@ -62,6 +63,11 @@ typedef bool			soaMask_t;
 #define SOA_CMPGT( a, b )		( (a) > (b) )
 #define SOA_MASK_NONE()			false
 #define SOA_MASK_OR( a, b )		( (a) || (b) )
+#define SOA_MASK_ALL( m )		( m )
+#define SOA_NOT_MASK_BITS( m )	( (m) ? 0 : 1 )
+#define SOA_SIGN_BITS( a )		( (int)FLOATSIGNBITSET( a ) )
+static ID_INLINE bool SOA_NO_BITS( const int *p, int bits ) { return ( *p & bits ) == 0; }
+static ID_INLINE int SOA_SPLIT_BITS( const unsigned int *p, unsigned int bits ) { return ( *p & bits ) != 0 && ( *p & bits ) != *p; }
 static ID_INLINE int SOA_STORE_NOT_MASK( unsigned char *out, bool m ) { *out = m ? 0 : 1; return m ? 0 : 1; }
 
 #include "idlib/math/SimdSoA_kernels.inl"
@@ -289,6 +295,52 @@ static void SoA_LerpLevel( int level, const float *a, const float *b, float t, f
 
 /*
 ====================
+SoA_CullBoxGroupsLevel
+====================
+*/
+static void SoA_CullBoxGroupsLevel( int level, const boxGroupQuery_t &query, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed ) {
+	if ( level == idSIMDSoA::LEVEL_AVX2 ) {
+		CullBoxGroups_AVX2( query, groups, numGroups, passed );
+	} else if ( level == idSIMDSoA::LEVEL_SSE41 ) {
+		CullBoxGroups_SSE41( query, groups, numGroups, passed );
+	} else {
+		CullBoxGroups_Scalar( query, groups, numGroups, passed );
+	}
+}
+
+/*
+====================
+SoA_LineSidesLevel
+====================
+*/
+static void SoA_LineSidesLevel( int level, const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides ) {
+	assert( lines.num >= 0 && lines.num <= SOA_MAX_LINES );
+	if ( level == idSIMDSoA::LEVEL_AVX2 ) {
+		LineSides_AVX2( pl, numPl, lines, sides );
+	} else if ( level == idSIMDSoA::LEVEL_SSE41 ) {
+		LineSides_SSE41( pl, numPl, lines, sides );
+	} else {
+		LineSides_Scalar( pl, numPl, lines, sides );
+	}
+}
+
+/*
+====================
+SoA_SplitPairsLevel
+====================
+*/
+static unsigned int SoA_SplitPairsLevel( int level, unsigned int sides, const unsigned int *pairMasks, int num ) {
+	assert( num >= 0 && num <= SOA_MAX_LINES );
+	if ( level == idSIMDSoA::LEVEL_AVX2 ) {
+		return SplitPairs_AVX2( sides, pairMasks, num );
+	} else if ( level == idSIMDSoA::LEVEL_SSE41 ) {
+		return SplitPairs_SSE41( sides, pairMasks, num );
+	}
+	return SplitPairs_Scalar( sides, pairMasks, num );
+}
+
+/*
+====================
 idSIMDSoA::CullBoxes
 ====================
 */
@@ -333,6 +385,33 @@ void idSIMDSoA::Lerp( const float *a, const float *b, float t, float *out, int n
 }
 
 /*
+====================
+idSIMDSoA::CullBoxGroups
+====================
+*/
+void idSIMDSoA::CullBoxGroups( const boxGroupQuery_t &query, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed ) {
+	SoA_CullBoxGroupsLevel( GetLevel(), query, groups, numGroups, passed );
+}
+
+/*
+====================
+idSIMDSoA::LineSides
+====================
+*/
+void idSIMDSoA::LineSides( const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides ) {
+	SoA_LineSidesLevel( GetLevel(), pl, numPl, lines, sides );
+}
+
+/*
+====================
+idSIMDSoA::SplitPairs
+====================
+*/
+unsigned int idSIMDSoA::SplitPairs( unsigned int sides, const unsigned int *pairMasks, int num ) {
+	return SoA_SplitPairsLevel( GetLevel(), sides, pairMasks, num );
+}
+
+/*
 ===============================================================================
 
 	Self test
@@ -347,6 +426,93 @@ SoA_Seconds
 */
 static double SoA_Seconds( void ) {
 	return (double)clock() / CLOCKS_PER_SEC;
+}
+
+/*
+====================
+SoA_TestCollisionLevel
+
+	The kernels of the collision detection. The sides have to be those of idPluecker to the last bit: many of the lines
+	here share an end point, so that the sign hangs on the rounding. Returns the number of wrong answers.
+====================
+*/
+static int SoA_TestCollisionLevel( int level, double &ms ) {
+	const int numGroups = 512;
+	idRandom rnd( 4321 );
+	int wrong = 0;
+
+	boxGroupSoA_t *groups = (boxGroupSoA_t *)calloc( numGroups, sizeof( boxGroupSoA_t ) );
+	unsigned char *passed = (unsigned char *)malloc( numGroups );
+	unsigned char *ref = (unsigned char *)malloc( numGroups );
+	if ( !groups || !passed || !ref ) {
+		free( groups ); free( passed ); free( ref );
+		return 1;
+	}
+	for ( int g = 0; g < numGroups; g++ ) {
+		for ( int i = 0; i < SOA_BOX_GROUP; i++ ) {
+			const idVec3 center( rnd.CRandomFloat() * 512.0f, rnd.CRandomFloat() * 512.0f, rnd.CRandomFloat() * 256.0f );
+			idVec3 normal( rnd.CRandomFloat(), rnd.CRandomFloat(), rnd.CRandomFloat() );
+			normal.Normalize();
+			groups[g].minX[i] = center.x - rnd.RandomFloat() * 128.0f; groups[g].maxX[i] = center.x + rnd.RandomFloat() * 128.0f;
+			groups[g].minY[i] = center.y - rnd.RandomFloat() * 128.0f; groups[g].maxY[i] = center.y + rnd.RandomFloat() * 128.0f;
+			groups[g].minZ[i] = center.z - rnd.RandomFloat() * 128.0f; groups[g].maxZ[i] = center.z + rnd.RandomFloat() * 128.0f;
+			groups[g].normalX[i] = normal.x;
+			groups[g].normalY[i] = normal.y;
+			groups[g].normalZ[i] = normal.z;
+			groups[g].planeD[i] = -( normal * center );
+			groups[g].contents[i] = 1 << rnd.RandomInt( 3 );
+		}
+	}
+	boxGroupQuery_t query = { { -200.0f, -150.0f, -100.0f }, { 100.0f, 250.0f, 120.0f }, 3, { 0.6f, -0.8f, 0.0f }, 0.1f,
+		{ { 0.8f, 0.6f, 0.0f, 10.0f }, { 0.0f, 0.0f, 1.0f, 5.0f } }, { 100.0f, 60.0f }, { -50.0f, 50.0f, 10.0f }, { 40.0f, 30.0f, 20.0f }, 1.0f };
+	const double t0 = SoA_Seconds();
+	for ( int r = 0; r < 200; r++ ) {
+		SoA_CullBoxGroupsLevel( level, query, groups, numGroups, passed );
+	}
+	ms = ( SoA_Seconds() - t0 ) * 1000.0 / 200;
+	SoA_CullBoxGroupsLevel( idSIMDSoA::LEVEL_SCALAR, query, groups, numGroups, ref );
+	for ( int g = 0; g < numGroups; g++ ) {
+		wrong += passed[g] != ref[g];
+	}
+	free( groups );
+	free( passed );
+	free( ref );
+
+	for ( int r = 0; r < 2000; r++ ) {
+		linesSoA_t lines;
+		idPluecker pl[8], other[SOA_MAX_LINES];
+		idVec3 ends[8];
+		unsigned int sides[8], masks[SOA_MAX_LINES];
+
+		memset( &lines, 0, sizeof( lines ) );
+		memset( masks, 0, sizeof( masks ) );
+		lines.num = 1 + rnd.RandomInt( SOA_MAX_LINES );
+		for ( int i = 0; i < 8; i++ ) {
+			ends[i].Set( rnd.CRandomFloat() * 4096.0f, rnd.CRandomFloat() * 4096.0f, rnd.CRandomFloat() * 1024.0f );
+		}
+		for ( int i = 0; i < 8; i++ ) {
+			pl[i].FromLine( ends[i], ends[( i + 1 ) & 7] );
+		}
+		for ( int k = 0; k < lines.num; k++ ) {
+			const idVec3 dir( rnd.CRandomFloat(), rnd.CRandomFloat(), rnd.CRandomFloat() );
+			other[k].FromRay( ends[k & 7] + dir * ( k & 8 ? 1.0f : 0.0f ), dir );
+			for ( int j = 0; j < 6; j++ ) {
+				lines.p[j][k] = other[k][j];
+			}
+			masks[k] = ( 1u << rnd.RandomInt( 32 ) ) | ( 1u << rnd.RandomInt( 32 ) );
+		}
+		SoA_LineSidesLevel( level, pl[0].ToFloatPtr(), 8, lines, sides );
+		for ( int i = 0; i < 8; i++ ) {
+			const unsigned int split = SoA_SplitPairsLevel( level, sides[i], masks, lines.num );
+			for ( int k = 0; k < lines.num; k++ ) {
+				const float d = pl[i].PermutedInnerProduct( other[k] );
+				wrong += ( ( sides[i] >> k ) & 1 ) != FLOATSIGNBITSET( d );
+				const unsigned int both = sides[i] & masks[k];
+				wrong += ( ( split >> k ) & 1 ) != (unsigned int)( both != 0 && both != masks[k] );
+			}
+		}
+	}
+	return wrong;
 }
 
 /*
@@ -392,6 +558,7 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 
 	bool ok = true;
 	double refTimes[5] = { 0, 0, 0, 0, 0 };
+	double refCollision = 0.0;
 	const int supported = GetSupportedLevel();
 	for ( int level = 0; level <= supported; level++ ) {
 		int counts[3];
@@ -461,6 +628,16 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 			times[0] * 1000.0 / reps, refTimes[0] / Max( times[0], 1e-9 ), times[1] * 1000.0 / reps, refTimes[1] / Max( times[1], 1e-9 ),
 			times[2] * 1000.0 / reps, refTimes[2] / Max( times[2], 1e-9 ), times[3] * 1000.0 / reps, refTimes[3] / Max( times[3], 1e-9 ),
 			times[4] * 1000.0 / reps, refTimes[4] / Max( times[4], 1e-9 ), mismatches, maxErr, levelOk ? "OK" : "FAILED" );
+		print( line );
+
+		double ms;
+		const int wrong = SoA_TestCollisionLevel( level, ms );
+		if ( level == 0 ) {
+			refCollision = ms;
+		}
+		ok &= wrong == 0;
+		idStr::snPrintf( line, sizeof( line ), "soa %-20s collision, 4096 polygons: ms %.4f (x%.1f) | wrong answers %d %s", GetLevelName( level ),
+			ms, refCollision / Max( ms, 1e-9 ), wrong, wrong == 0 ? "OK" : "FAILED" );
 		print( line );
 	}
 	free( f );
