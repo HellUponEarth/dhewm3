@@ -142,6 +142,7 @@ edit that file by hand. More in [VulkanRenderer.md](VulkanRenderer.md).
 | Main menu commands | `framework/Session_menu.cpp`; the menu itself is a `.gui` in the pk4s |
 | F10 settings menu | `framework/Dhewm3SettingsMenu.cpp` |
 | Launcher | `framework/Launcher.cpp` |
+| Graphics presets for each card | `framework/GraphicsPresets.cpp`, [GraphicsPresets.md](GraphicsPresets.md) |
 | New kind of GUI window | `ui/Window.cpp`, `AllocWindow` |
 | How GUIs are drawn | `ui/DeviceContext.cpp` |
 | Sound volume, echo, streaming | `sound/snd_world.cpp`, `sound/snd_system.cpp` |

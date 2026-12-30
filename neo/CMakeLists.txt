@@ -829,6 +829,7 @@ set(src_framework
 	framework/DeclTable.cpp
 	framework/Dhewm3SettingsMenu.cpp
 	framework/Launcher.cpp # Code Modification - Game Launcher
+	framework/GraphicsPresets.cpp # Code Modification - Graphics Presets
 	framework/GameProfile.cpp # Code Modification - Game Profiles
 	framework/OriginalDoom3.cpp # Code Modification - Original Doom 3
 	framework/DeclGuide.cpp # Code Modification - Quake 4 Support

@@ -46,6 +46,10 @@ bool	Com_RunStartupLauncher( bool commandLineSelectsGame );
 // Returns true if anything was set. Does nothing after the first call.
 bool	Com_ApplyLauncherGraphics( void );
 
+// Puts a preset of GraphicsPresets.h, picked in the game, into the launcher's saved rows. Without it the launcher would
+// bring its former ones back at the next start. Does nothing if the launcher leaves the graphics alone.
+void	Com_SaveLauncherPreset( int preset );
+
 // True when the editor to start is Studio (the in-engine editor, all builds) rather than Radiant.
 bool	Com_LauncherStartsStudio( void );
 
