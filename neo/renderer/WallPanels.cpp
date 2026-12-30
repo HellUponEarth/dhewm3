@@ -899,6 +899,7 @@ const float BEND_SAG = 0.12f;				// units, a panel is split so often that no par
 const int	BEND_MAX_STEPS = 48;			// along one picture
 const float BEND_ROUND = 0.5f;				// how far the facets of the level are rounded towards their normals, a half makes circles
 const float BEND_MOST_STRETCH = 3.0f;
+const float BEND_SLIVER = 4.0f;				// square units, a triangle without width in the picture may be this large
 const float BEND_SAME = 0.05f;				// units, curved copies that differ less share a model
 
 // The part of one copy of the picture that lies on one triangle of the level. The place, the normal and the pull towards the
@@ -1566,7 +1567,17 @@ void BendPanels( const panelDef_t &def, srfTriangles_t *&tri, int area, idList<w
 			const float det = d1.x * d2.y - d2.x * d1.y;
 			int cell[4];
 			CellRange( st, cell );
-			if ( idMath::Fabs( det ) < 1e-7f || cell[2] - cell[0] > PANEL_MAX_COPIES || cell[3] - cell[1] > PANEL_MAX_COPIES ) {
+			if ( idMath::Fabs( det ) < 1e-7f ) {
+				// The level compiler leaves slivers without any width in the picture where it closes gaps between edges. The panels
+				// beside one cover it, and it must not keep a whole shaft flat.
+				const float size = ( v[1]->xyz - v[0]->xyz ).Cross( v[2]->xyz - v[0]->xyz ).Length() * 0.5f;
+				if ( size < BEND_SLIVER ) {
+					continue;
+				}
+				good = false;
+				break;
+			}
+			if ( cell[2] - cell[0] > PANEL_MAX_COPIES || cell[3] - cell[1] > PANEL_MAX_COPIES ) {
 				good = false;
 				break;
 			}
