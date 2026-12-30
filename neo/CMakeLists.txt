@@ -1109,6 +1109,7 @@ set(src_game_shared
 	game_shared/Organs.cpp
 	game_shared/physics/JoltRagdoll.cpp
 	game_shared/physics/JoltWorld.cpp
+	game_shared/PoseInertia.cpp
 	game_shared/PrecacheSpawns.cpp
 	game_shared/ProcAnim.cpp
 	game_shared/RemasterExplore.cpp

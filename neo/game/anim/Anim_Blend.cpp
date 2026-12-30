@@ -3170,6 +3170,7 @@ idAnimator::FreeData
 =====================
 */
 void idAnimator::FreeData( void ) {
+	inertia.Reset();	// Code Modification - Smooth Animations
 	int	i, j;
 
 	if ( entity ) {
@@ -4124,6 +4125,35 @@ bool idAnimator::FrameHasChanged( int currentTime ) const {
 	return false;
 }
 
+// Code Modification - Smooth Animations
+/*
+=====================
+idAnimator::SmoothPose
+
+Only for the bodies of living monsters and people. A ragdoll must stay where physics puts it, and in a cutscene
+the camera may cut to a pose that has nothing to do with the last one.
+=====================
+*/
+void idAnimator::SmoothPose( idJointQuat *pose, int currentTime ) {
+	if ( !g_smoothAnims.GetBool() || !entity || !entity->IsType( idAI::Type ) || AFPoseJoints.Num() || gameLocal.inCinematic ) {
+		inertia.Reset();
+		return;
+	}
+	if ( currentTime != gameLocal.time ) {
+		return;
+	}
+
+	// blinking is no reason to move the body
+	int start = 0;
+	for ( int i = 0; i < ANIM_NumAnimChannels; i++ ) {
+		if ( i != ANIMCHANNEL_EYELIDS ) {
+			start = start * 31 + channels[ i ][ 0 ].AnimNum() * 1021 + channels[ i ][ 0 ].GetStartTime();
+		}
+	}
+	inertia.Smooth( pose, modelDef->Joints().Num(), currentTime, start );
+}
+// End of Code Modification - Smooth Animations
+
 /*
 =====================
 idAnimator::CreateFrame
@@ -4254,6 +4284,10 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 		// no animations were updated
 		return false;
 	}
+
+	// Code Modification - Smooth Animations: the body flows into the next animation instead of snapping to it
+	SmoothPose( jointFrame, currentTime );
+	// End of Code Modification - Smooth Animations
 
 	// convert the joint quaternions to rotation matrices
 	SIMDProcessor->ConvertJointQuatsToJointMats( joints, jointFrame, numJoints );

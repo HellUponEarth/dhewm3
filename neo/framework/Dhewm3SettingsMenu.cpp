@@ -2605,6 +2605,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_crawlSpeed", "Crawling Speed", OT_FLOAT, 5.0f, 200.0f ),
 	CVarOption( "g_procAnimStagger", "Hits Push Monsters Off Balance (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
 	CVarOption( "g_strideWarp", "Steps Match the Speed (no sliding feet)", OT_BOOL ),
+	CVarOption( "g_smoothAnims", "Monsters Flow From One Move Into the Next (off = original, they snap)", OT_BOOL ),	// Code Modification - Smooth Animations
 	CVarOption( "g_physicsJolt", "Jolt Physics for Loose Objects (from the next level load)", OT_BOOL ),
 	CVarOption( "g_physicsJoltRagdolls", "Jolt Physics for Falling Bodies Too", OT_BOOL ),
 	CVarOption( "g_ragdollTension", "Muscle Tension of the Dying (0 = limp at once)", OT_FLOAT, 0.0f, 3.0f ),

@@ -98,6 +98,7 @@ for people who want the original game.
 | Supplies on and off the main path | `game_shared/RemasterExplore.cpp` |
 | Cloth | `game_shared/Cloth.cpp` |
 | Monsters that flinch and breathe on top of their animations | `game_shared/ProcAnim.cpp` |
+| Monsters that flow from one animation into the next | `game_shared/PoseInertia.cpp` |
 
 ### Graphics
 
