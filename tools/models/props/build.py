@@ -65,7 +65,7 @@ def PAGES(*a): import fittings; return fittings.page_print(*a)
 def STRIPES(*a): import delta; return delta.stripes(*a)
 
 CSCOPE = dict(rusty=.8, skins={'': None}, old=None, paint={'': (166, 168, 160)}, frame=(78, 80, 86), lamp=(186, 200, 206), glow=(.7, .82, .9), look=dict(blank=1, kept=.6, accent=(204, 138, 34)))
-MFS = dict(rusty=1.0, skins={'': None}, old=None, paint={'': (27, 39, 55)}, frame=(42, 43, 43), look=dict(blank=1, kept=.6, accent=(206, 150, 28)))
+MFS = dict(rusty=1.0, skins={'': None}, old=None, paint={'': (38, 47, 57)}, frame=(42, 43, 43), look=dict(blank=1, kept=.6, accent=(206, 150, 28)))
 INK, PALE, ORANGE = (24, 24, 24), (196, 196, 190), (206, 116, 44)
 LAB = 'models/mapobjects/lab/'
 CARRY = dict(zoom=2.5, size=2048, rusty=.7, skins={'': None}, old=None, frame=(80, 82, 82), lamp=(196, 194, 184), glow=(0, 0, 0))
@@ -515,7 +515,7 @@ PROPS = {
     # what a marine picks up or carries
     'aircannister': dict(CARRY, path=ITEM+'aircannister/aircannister.lwo', make=('carried', 'air_tank'), solid=('carried', 'ATANK'), rusty=1.0, paint={'': (40, 58, 40)}, frame=(98, 100, 98), look=dict(accent=(176, 82, 22), print=1), decals=[(t, '@6', a, z, h, c) for a in (-9.4, 9.4) for t, z, h, c in ((BLK*3, 22.0, 1.9, (40, 92, 60)), ('OXYGEN', 21.7, 1.0, PALE), ('WARNING', 3.6, 1.2, INK), ('HIGH PRESSURE', 2.4, .7, INK))]),
     'bfg_ammo': dict(CARRY, path=ITEM+'bfg_ammo/bfg_ammo.lwo', make=('carried', 'bfg_cell'), quads=('carried', 'bfg_glass'), solid=('carried', 'BCELL'), paint={'': (188, 142, 20)}, frame=(62, 64, 64)),
-    'bfg_case': dict(CARRY, zoom=1, size=4096, path=ITEM+'bfg_case/bfg_case.lwo', make=('carried', 'bfg_case'), solid=('carried', 'BFCASE'), rusty=1.0, paint={'': (120, 118, 104)}, frame=(58, 60, 60), look=dict(rubber=(26, 26, 26), print=1), decals=[(t, '+z', 0, y, h, c) for t, y, h, c in (('PROPERTY OF UAC', 1.6, 1.5, PALE), ('DELTA WEAPONS LAB', -.8, 1.1, PALE), ('BFG 9000', -4.4, 2.6, (206, 150, 28)), ('AUTHORIZED PERSONNEL ONLY', -7.0, .8, PALE))]),
+    'bfg_case': dict(CARRY, zoom=1, size=4096, path=ITEM+'bfg_case/bfg_case.lwo', make=('carried', 'bfg_case'), solid=('carried', 'BFCASE'), rusty=1.0, paint={'': (60, 59, 52)}, frame=(58, 60, 60), look=dict(rubber=(26, 26, 26), print=1), decals=[(t, '+z', 0, y, h, c) for t, y, h, c in (('PROPERTY OF UAC', 1.6, 1.5, PALE), ('DELTA WEAPONS LAB', -.8, 1.1, PALE), ('BFG 9000', -4.4, 2.6, (206, 150, 28)), ('AUTHORIZED PERSONNEL ONLY', -7.0, .8, PALE))]),
     'flashlight2_world': dict(CARRY, zoom=5, path=ITEM+'flashlight/flashlight2_world.lwo', make=('carried', 'torch'), solid=('carried', 'TORCH'), paint={'': (92, 20, 16)}, frame=(40, 40, 42), look=dict(accent=(150, 150, 146), rubber=(24, 24, 24))),
     'keycard': dict(CARRY, zoom=4, path=ITEM+'keycard/keycard.lwo', make=('carried', 'key_plug'), solid=('carried', 'KPLUG'), paint={'': (186, 88, 24)}, frame=(88, 98, 92)),
     'lantern_world': dict(CARRY, path=ITEM+'lantern/lantern_world.lwo', make=('carried', 'lantern'), quads=('carried', 'lantern_light'), solid=('carried', 'LANTERN'), paint={'': (52, 60, 68)}, frame=(70, 74, 78), lamp=(214, 214, 204)),
