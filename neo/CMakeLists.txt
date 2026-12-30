@@ -573,7 +573,7 @@ if(WIN32)
 	set(sys_libs ${sys_libs}
 		winmm
 		iphlpapi
-		wsock32
+		ws2_32 # Code Modification - Modern Multiplayer: IPv6, was wsock32
 		ole32
 	)
 endif()
@@ -864,6 +864,8 @@ set(src_framework
 	framework/async/AsyncClient.cpp
 	framework/async/AsyncNetwork.cpp
 	framework/async/AsyncServer.cpp
+	framework/async/Introduction.cpp # Code Modification - Modern Multiplayer
+	framework/async/RouterPort.cpp # Code Modification - Modern Multiplayer
 	framework/async/MsgChannel.cpp
 	framework/async/NetworkSystem.cpp
 	framework/async/ServerScan.cpp
@@ -1120,6 +1122,7 @@ set(src_game_shared
 	game_shared/GlassBits.cpp
 	game_shared/GlassPane.cpp
 	game_shared/MapGlass.cpp
+	game_shared/NetSmooth.cpp
 	game_shared/GlassSheet.cpp
 	game_shared/Gore.cpp
 	game_shared/GoreLevel.cpp
@@ -1368,6 +1371,7 @@ elseif(APPLE)
 		sys/events.cpp
 		sys/sys_local.cpp
 		sys/posix/posix_net.cpp
+		sys/net_address.cpp # Code Modification - Modern Multiplayer
 		sys/posix/posix_main.cpp
 		sys/OldLogs.cpp # Code Modification - Slow Frame Log
 		sys/stub/crash_stub.cpp # Code Modification - Crash Reports
@@ -1393,6 +1397,7 @@ elseif(WIN32)
 		sys/win32/win_main.cpp
 		sys/OldLogs.cpp # Code Modification - Slow Frame Log
 		sys/win32/win_net.cpp
+		sys/net_address.cpp # Code Modification - Modern Multiplayer
 		sys/win32/win_shared.cpp
 		sys/win32/win_syscon.cpp
 	)
@@ -1423,6 +1428,7 @@ else()
 		sys/events.cpp
 		sys/sys_local.cpp
 		sys/posix/posix_net.cpp
+		sys/net_address.cpp # Code Modification - Modern Multiplayer
 		sys/posix/posix_main.cpp
 		sys/OldLogs.cpp # Code Modification - Slow Frame Log
 		sys/stub/crash_stub.cpp # Code Modification - Crash Reports
@@ -1533,6 +1539,34 @@ endfunction()
 add_library(zstd STATIC libs/zstd/zstd.c)
 # End of Code Modification - KTX2 Textures
 
+# Code Modification - Modern Multiplayer: miniupnpc (BSD) asks home routers for an open port
+set(src_miniupnpc
+	libs/miniupnpc/src/addr_is_reserved.c
+	libs/miniupnpc/src/connecthostport.c
+	libs/miniupnpc/src/igd_desc_parse.c
+	libs/miniupnpc/src/minisoap.c
+	libs/miniupnpc/src/minissdpc.c
+	libs/miniupnpc/src/miniupnpc.c
+	libs/miniupnpc/src/miniwget.c
+	libs/miniupnpc/src/minixml.c
+	libs/miniupnpc/src/portlistingparse.c
+	libs/miniupnpc/src/receivedata.c
+	libs/miniupnpc/src/upnpcommands.c
+	libs/miniupnpc/src/upnpdev.c
+	libs/miniupnpc/src/upnperrors.c
+	libs/miniupnpc/src/upnpreplyparse.c
+)
+add_library(miniupnpc STATIC ${src_miniupnpc})
+target_include_directories(miniupnpc PRIVATE libs/miniupnpc libs/miniupnpc/include)
+target_compile_definitions(miniupnpc PRIVATE MINIUPNP_STATICLIB)
+if(MSVC)
+	target_compile_definitions(miniupnpc PRIVATE _CRT_SECURE_NO_WARNINGS _WINSOCK_DEPRECATED_NO_WARNINGS)
+endif()
+if(NOT WIN32)
+	target_compile_definitions(miniupnpc PRIVATE _GNU_SOURCE _DEFAULT_SOURCE MINIUPNPC_SET_SOCKET_TIMEOUT MINIUPNPC_GET_SRC_ADDR)
+endif()
+# End of Code Modification - Modern Multiplayer
+
 if(CORE)
 	add_executable(${DHEWM3BINARY} WIN32 MACOSX_BUNDLE
 		${src_core}
@@ -1614,6 +1648,7 @@ endif()
 
 	target_link_libraries(${DHEWM3BINARY}
 		zstd # Code Modification - KTX2 Textures
+		miniupnpc # Code Modification - Modern Multiplayer
 		idlib
 		${OPENAL_LIBRARY}
 		${CURL_LIBRARY}
@@ -1656,6 +1691,7 @@ endif()
 	# End of Code Modification - Jolt Physics
 	target_link_libraries(${DHEWM3BINARY}ded
 		zstd # Code Modification - KTX2 Textures
+		miniupnpc # Code Modification - Modern Multiplayer
 		idlib
 		${CURL_LIBRARY}
 		${SDLx_LIBRARY}

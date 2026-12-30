@@ -210,6 +210,8 @@ public:
 	bool					AnimDone( int channel, int blendFrames ) const;
 	virtual void			SpawnGibs( const idVec3 &dir, const char *damageDefName );
 
+	idEntity*				GetHeadEntity() { return head.GetEntity(); }	// Code Modification - Modern Multiplayer: like d3xp
+
 protected:
 	friend class			idAnimState;
 	friend class			idTearManager;	// Code Modification - Flesh Tearing: heads and attachments go with the part that came off

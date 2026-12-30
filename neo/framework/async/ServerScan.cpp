@@ -167,7 +167,7 @@ int idServerScan::InfoResponse( networkServer_t &server ) {
 
 		// check for duplicate servers
 		for ( int i = 0; i < Num() ; i++ ) {
-			if ( memcmp( &(*this)[ i ].adr, &server.adr, sizeof(netadr_t) ) == 0 ) {
+			if ( Sys_CompareNetAdr( (*this)[ i ].adr, server.adr ) ) {	// Code Modification - Modern Multiplayer
 				common->DPrintf( "idServerScan::InfoResponse LAN_SCAN: duplicate server %s\n", serv.c_str() );
 				return true;
 			}

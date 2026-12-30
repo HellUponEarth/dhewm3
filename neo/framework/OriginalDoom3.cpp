@@ -63,6 +63,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_steamLeaks", "0" },
 	{ "g_fireSpread", "0" },
 	{ "g_oneHeadshotKill", "0" },
+	{ "si_rewind", "0" },	// multiplayer: shots hit where the shooter saw the others
 	{ "g_bleedDamage", "0" },
 	{ "g_headshotScale", "1" },
 	{ "g_enemyDamageScale", "1" },

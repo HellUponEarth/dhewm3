@@ -99,6 +99,7 @@ idProjectile::idProjectile( void ) {
 	fl.networkSync		= true;
 
 	netSyncPhysics		= false;
+	netShotTime			= 0;	// Code Modification - Modern Multiplayer
 }
 
 /*
@@ -442,6 +443,7 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 
 	UpdateVisuals();
 
+	netShotTime = gameLocal.time;	// Code Modification - Modern Multiplayer
 	state = LAUNCHED;
 }
 
@@ -461,7 +463,16 @@ void idProjectile::Think( void ) {
 	}
 
 	// run physics
+	// Code Modification - Modern Multiplayer: bullets hit the others where the shooter saw them when the shot was fired
+	const bool rewind = gameLocal.isServer && gameLocal.isMultiplayer && spawnArgs.GetBool( "net_instanthit" );
+	if ( rewind ) {
+		idNetRewind::Begin( owner.GetEntity(), netShotTime );
+	}
 	RunPhysics();
+	if ( rewind ) {
+		idNetRewind::End();
+	}
+	// End of Code Modification - Modern Multiplayer
 	wallDamage.FinishPass( this );	// Code Modification - Wall Holes
 
 	Present();
