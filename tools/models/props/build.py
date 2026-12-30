@@ -280,7 +280,7 @@ def bake(name, scale):
     from kit import bpy, reset, cull_hidden, unwrap, finish_normals, tris, link, Matrix, MATS
     import ase, lwo
     p = PROPS[name]; res = p['size']//scale; mod, fn, *arg = p['make']; mirror = p.get('mirror'); reset(); o = getattr(importlib.import_module(mod), fn)(*arg)
-    dead = 0 if p.get('closed') else cull_hidden(o) if mirror else cull_hidden(o, mirrored=False); unwrap(o, res, max(3, res//512), p.get('cuts', ())); finish_normals(o); S = bpy.context.scene; S.render.engine = 'CYCLES'; S.cycles.use_denoising = False
+    dead = 0 if p.get('closed') else cull_hidden(o) if mirror else cull_hidden(o, mirrored=False); unwrap(o, res, max(3, res//512), p.get('cuts', ())); finish_normals(o, p.get('sharp')); S = bpy.context.scene; S.render.engine = 'CYCLES'; S.cycles.use_denoising = False
     print('INFO', name, tris(o)*(4 if mirror == 'quarter' else 2 if mirror else 1), 'triangles, hidden ones removed', dead, flush=True); me = o.data; objs = [o]; os.makedirs('maps', exist_ok=True)
     for x, y in ([(-1, -1)] if mirror == 'turned' else [(-1, 1)] if mirror else [])+([(1, -1), (-1, -1)] if mirror == 'quarter' else []):
         m = link(bpy.data.objects.new('twin', me.copy())); m.data.transform(Matrix.Diagonal((x, y, 1, 1))); objs.append(m)
