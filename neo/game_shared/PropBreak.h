@@ -53,12 +53,15 @@ private:
 	typedef struct {
 		idEntityPtr<idEntity>	prop;
 		float					damage;
+		idList<idVec3>			hits;		// in the space of the prop, cardboard has holes there
 	} wear_t;
+
+	static const int			MAX_HITS = 12;	// remembered of one prop
 
 	idList<wear_t>				worn;		// hit, but not broken yet
 	idList< idEntityPtr<idDebris> >	pieces;	// oldest first
 
-	bool						Wear( idEntity *prop, const float damage );
+	bool						Wear( idEntity *prop, const float damage, const idVec3 *hit = NULL );
 	bool						ShatterScreens( idEntity *prop, const idVec3 &point, const float reach, const idVec3 &dir, const float force );
 	void						Litter( idDebris *piece );
 };
