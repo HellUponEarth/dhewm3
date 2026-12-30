@@ -60,6 +60,8 @@ def ink_of(kind):
     if k == 'tall': return 18.8, 18.8, [('-x+x-y+y', arrow(x, 24, 20, 8), BLACK) for x in (-12.4, 12.4)]+[('+z', rect(4, -7, 15, 7), WHITE)]+[('+z', q, BLACK) for q in bars(5, -6, 2.4, 6, 20)]+[('-x+x', rr(-5, 52, 5, 52.6, .1, 2), RED), ('-x+x', rr(-5, 58.6, 5, 59.2, .1, 2), RED)]
     if k == 'cups': return 9.1, 7.5, [('-x+x-y+y', q, GREEN) for q in (rr(-6.4, 35.4, -1, 40, .3, 3), rr(1, 35.4, 6.4, 40, .3, 3), rr(-6.8, 17.2, 6.8, 17.9, .3, 2), rr(-6.8, 26.3, 6.8, 27, .3, 2), arrow(-4.4, 3, 6, 3), arrow(4.4, 3, 6, 3))]
     if k == 'paper': return 9.2, 13.7, [('-y+y', rect(-8.2, -7.9, 8.2, -6.9), BLUE), ('-x+x', rect(-12, -7.6, 12, -6.6), RED), ('-x+x', rect(-12, -6.3, 12, -5.9), BLUE)]+[('-y', q, GREY) for q in bars(2, -5.8, 2.2, 7, 14)]
+    if k == 'archive': return 11.6, 17.1, [('-y+y', rect(-9, 4, 6, 14), WHITE), ('-x+x', rect(-13, 14.9, 13, 15.4), GREY)]+[('-y+y', q, BLACK) for q in bars(-8, 9.6, 3, 9, 22)]+[('-y+y', rr(-8, z, x, z+.4, .1, 2), RED) for z, x in ((8.2, 4), (7.2, 1), (6.2, 3))]
+    if k == 'soap': return 10.1, 4.7, [('-y+y', rect(-9.4, .5, 9.4, 4.3), GREEN), ('+z', rect(-9.4, -4, 9.4, 4), GREEN)]+[('-y+y', [(7+r*math.cos(a), 1.7+r*math.sin(a)) for a, r in ((i*math.pi/12, 1.9 if i % 2 else 1.4) for i in range(24))], WHITE), ('+z', [(6.4+r*math.cos(a), -1.6+r*math.sin(a)) for a, r in ((i*math.pi/12, 2.2 if i % 2 else 1.7) for i in range(24))], WHITE)]
     if k == 'paper6': return 9.1, 14.8, [('-y+y', rect(-7, -5, 0, 1), WHITE), ('-x+x', rect(-12, -6.6, 12, -5.4), BLUE), ('-x+x', rect(-12, -5, 12, -4.6), RED)]+[('-y+y', q, BLACK) for q in bars(-6.4, -4.4, 2, 8, 15)]
 def inside(q, a, b):
     import numpy as np
