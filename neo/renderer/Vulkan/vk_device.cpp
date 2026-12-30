@@ -64,6 +64,9 @@ idCVar r_vkValidation( "r_vkValidation", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_A
 idCVar r_vkAsyncCompute( "r_vkAsyncCompute", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: run the async passes (TLAS, light grid, GI, particles) on a compute-only queue so they "
 	"overlap the graphics passes; 0 runs them on the graphics queue (needs vid_restart)" );
+idCVar r_vkCopyQueue( "r_vkCopyQueue", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: new meshes and textures are copied to the graphics card by its copy queue, while it goes on drawing; "
+	"0, or a card without one: between two pieces of drawing (needs vid_restart)" );
 idCVar r_vkDevice( "r_vkDevice", "-1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: index of the physical device to use, -1 picks the best one (needs vid_restart)" );
 
@@ -79,6 +82,8 @@ static struct {
 	// a queue family that computes but doesn't draw (AMD, NVIDIA, Intel all have one): async compute
 	int							computeFamily;	// -1 = none, async passes run on the graphics queue
 	vk::Queue					computeQueue;
+	int							copyFamily;		// one that only copies, -1 = none
+	vk::Queue					copyQueue;
 	vk::PipelineCache			pipelineCache;	// loaded from / saved to VK_PIPELINE_CACHE_FILE
 	nvrhi::vulkan::DeviceHandle	nvrhiDevice;	// unwrapped, for the semaphore functions
 
@@ -524,6 +529,25 @@ static int VK_FindAsyncComputeFamily( vk::PhysicalDevice pd ) {
 
 /*
 ====================
+VK_FindCopyFamily
+
+	The copy engine shows up as a family that can do nothing else. The video families can copy as well, but belong to the decoder.
+====================
+*/
+static int VK_FindCopyFamily( vk::PhysicalDevice pd ) {
+	const vk::QueueFlags allowed = vk::QueueFlagBits::eTransfer | vk::QueueFlagBits::eSparseBinding | vk::QueueFlagBits::eProtected;
+	const std::vector<vk::QueueFamilyProperties> families = pd.getQueueFamilyProperties();
+	for ( size_t i = 0; i < families.size(); i++ ) {
+		const vk::QueueFlags flags = families[i].queueFlags;
+		if ( ( flags & vk::QueueFlagBits::eTransfer ) && ( flags & allowed ) == flags && families[i].queueCount > 0 ) {
+			return (int)i;
+		}
+	}
+	return -1;
+}
+
+/*
+====================
 VK_CheckDevice
 ====================
 */
@@ -808,7 +832,7 @@ static bool VK_CreateDevice( void ) {
 	emesh.taskShader = smesh.taskShader;
 
 	const float priority = 1.0f;
-	vk::DeviceQueueCreateInfo qinfos[2];
+	vk::DeviceQueueCreateInfo qinfos[3];
 	qinfos[0].queueFamilyIndex = native.queueFamily;
 	qinfos[0].queueCount = 1;
 	qinfos[0].pQueuePriorities = &priority;
@@ -819,6 +843,13 @@ static bool VK_CreateDevice( void ) {
 		qinfos[1].queueCount = 1;
 		qinfos[1].pQueuePriorities = &priority;
 		numQueueInfos = 2;
+	}
+	native.copyFamily = r_vkCopyQueue.GetBool() ? VK_FindCopyFamily( pd ) : -1;
+	if ( native.copyFamily >= 0 ) {
+		qinfos[numQueueInfos].queueFamilyIndex = (uint32_t)native.copyFamily;
+		qinfos[numQueueInfos].queueCount = 1;
+		qinfos[numQueueInfos].pQueuePriorities = &priority;
+		numQueueInfos++;
 	}
 
 	idList<const char *> extNames;
@@ -885,6 +916,10 @@ static bool VK_CreateDevice( void ) {
 		native.computeQueue = native.device.getQueue( (uint32_t)native.computeFamily, 0 );
 	}
 	vkr.asyncCompute = native.computeFamily >= 0;
+	if ( native.copyFamily >= 0 ) {
+		native.copyQueue = native.device.getQueue( (uint32_t)native.copyFamily, 0 );
+	}
+	vkr.copyQueue = native.copyFamily >= 0;
 	VK_LoadPipelineCache();
 
 	vk::PhysicalDeviceProperties props = pd.getProperties();
@@ -935,6 +970,10 @@ static bool VK_CreateDevice( void ) {
 		ndesc.computeQueue = native.computeQueue;
 		ndesc.computeQueueIndex = native.computeFamily;
 	}
+	if ( native.copyFamily >= 0 ) {
+		ndesc.transferQueue = native.copyQueue;
+		ndesc.transferQueueIndex = native.copyFamily;
+	}
 	ndesc.pipelineCache = native.pipelineCache;
 	ndesc.instanceExtensions = instExtNames.Ptr();
 	ndesc.numInstanceExtensions = instExtNames.Num();
@@ -958,8 +997,9 @@ static bool VK_CreateDevice( void ) {
 		CrashReport_GpuDevice( vkr.deviceName, vkr.driverVersion );
 	}
 
-	common->Printf( "Vulkan device: %s, Vulkan %s, driver %s, async compute %s\n", vkr.deviceName, vkr.apiVersion,
-		vkr.driverVersion, vkr.asyncCompute ? "on" : "off (no compute-only queue)" );
+	common->Printf( "Vulkan device: %s, Vulkan %s, driver %s, async compute %s, copy queue %s\n", vkr.deviceName, vkr.apiVersion,
+		vkr.driverVersion, vkr.asyncCompute ? "on" : "off (no compute-only queue)",
+		vkr.copyQueue ? "on" : r_vkCopyQueue.GetBool() ? "off (no copy-only queue)" : "off" );
 	return true;
 }
 
@@ -1652,9 +1692,80 @@ nvrhi::ICommandList *VK_UploadList( void ) {
 	if ( !vkr.uploadOpen ) {
 		vkr.uploadList->open();
 		vkr.uploadOpen = true;
-		vkr.uploadBytes = 0;
 	}
 	return vkr.uploadList;
+}
+
+/*
+====================
+VK_CopyList
+
+	What is recorded here runs on the copy queue while the graphics card draws, before the frame and upload lists recorded so far.
+	Only for new resources and for parts of buffers that no frame in flight reads, and everything that is written to such a buffer
+	has to come this way: the two queues know nothing of each other's order.
+====================
+*/
+nvrhi::ICommandList *VK_CopyList( void ) {
+	if ( !vkr.copyQueue ) {
+		return VK_FrameList();
+	}
+	if ( !vkr.copyOpen ) {
+		vkr.copyList->open();
+		vkr.copyOpen = true;
+	}
+	return vkr.copyList;
+}
+
+/*
+====================
+VK_SubmitCopies
+====================
+*/
+static uint64_t VK_SubmitCopies( void ) {
+	vkr.copyList->close();
+	vkr.copyOpen = false;
+	return vkr.device->executeCommandList( vkr.copyList, nvrhi::CommandQueue::Copy );
+}
+
+/*
+====================
+VK_ExecuteCopies
+
+	The next work for the graphics queue waits until the copies are done. The compute queue waits for the graphics queue's
+	scene upload in turn. Called as early as possible: the card is still busy with the frame before, so the wait is over
+	by the time it matters.
+====================
+*/
+void VK_ExecuteCopies( void ) {
+	if ( vkr.copyOpen ) {
+		vkr.device->queueWaitForCommandList( nvrhi::CommandQueue::Graphics, nvrhi::CommandQueue::Copy, VK_SubmitCopies() );
+		vkr.copyAhead = 0;	// it was submitted earlier, so it is done as well
+	}
+}
+
+/*
+====================
+VK_ExecuteCopiesAhead
+
+	Nothing waits for these before VK_WaitForCopiesAhead()
+====================
+*/
+void VK_ExecuteCopiesAhead( void ) {
+	if ( vkr.copyOpen ) {
+		vkr.copyAhead = VK_SubmitCopies();
+	}
+}
+
+/*
+====================
+VK_WaitForCopiesAhead
+====================
+*/
+void VK_WaitForCopiesAhead( void ) {
+	if ( vkr.copyAhead ) {
+		vkr.device->queueWaitForCommandList( nvrhi::CommandQueue::Graphics, nvrhi::CommandQueue::Copy, vkr.copyAhead );
+		vkr.copyAhead = 0;
+	}
 }
 
 /*
@@ -1663,12 +1774,13 @@ VK_ExecuteUploads
 ====================
 */
 static void VK_ExecuteUploads( void ) {
+	VK_ExecuteCopies();
 	if ( vkr.uploadOpen ) {
 		vkr.uploadList->close();
 		vkr.device->executeCommandList( vkr.uploadList );
 		vkr.uploadOpen = false;
-		vkr.uploadBytes = 0;
 	}
+	vkr.uploadBytes = 0;
 }
 
 /*
@@ -1932,6 +2044,7 @@ static void VK_Cleanup( void ) {
 	}
 	vkr.frameList = nullptr;
 	vkr.uploadList = nullptr;
+	vkr.copyList = nullptr;
 	vkr.backFramebuffer = nullptr;
 	vkr.backColor = nullptr;
 	vkr.backDepth = nullptr;
@@ -1956,6 +2069,9 @@ static void VK_Cleanup( void ) {
 	native.computeQueue = nullptr;
 	native.computeFamily = -1;
 	vkr.asyncCompute = false;
+	native.copyQueue = nullptr;
+	native.copyFamily = -1;
+	vkr.copyQueue = false;
 
 	if ( native.device ) {
 		native.device.destroy();
@@ -1980,6 +2096,9 @@ static void VK_Cleanup( void ) {
 	vkr.window = nullptr;
 	vkr.frameOpen = false;
 	vkr.uploadOpen = false;
+	vkr.uploadBytes = 0;
+	vkr.copyOpen = false;
+	vkr.copyAhead = 0;
 }
 
 /*
@@ -2037,6 +2156,9 @@ bool VK_Init( void *sdlWindow ) {
 	VK_CreateSemaphores();
 	vkr.frameList = vkr.device->createCommandList();
 	vkr.uploadList = vkr.device->createCommandList();
+	if ( vkr.copyQueue ) {
+		vkr.copyList = vkr.device->createCommandList( nvrhi::CommandListParameters().setQueueType( nvrhi::CommandQueue::Copy ) );
+	}
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
 		vkr.frames[i].done = vkr.device->createEventQuery();
 		vkr.frames[i].submitted = false;

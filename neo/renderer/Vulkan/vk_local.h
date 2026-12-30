@@ -18,7 +18,8 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // Frame model: one NVRHI command list per frame ("frame list"), opened by the first back end command
 // and executed at RC_SWAP_BUFFERS. Texture data that the engine hands over while no frame is being
 // recorded (level loading) goes into a separate upload list that is executed in front of the next
-// frame, or earlier when it grew large. At most VK_MAX_FRAMES frames are in flight.
+// frame, or earlier when it grew large. New meshes and textures go into a third list that the card's copy
+// queue runs beside the drawing (VK_CopyList). At most VK_MAX_FRAMES frames are in flight.
 //
 // Image orientation: all render targets are stored top-down (row 0 is the top row, as NVRHI's
 // viewport convention expects). OpenGL rectangles (viewport, scissor, glCopyTexSubImage2D,
@@ -224,7 +225,10 @@ typedef struct {
 	nvrhi::CommandListHandle	uploadList;
 	bool						frameOpen;
 	bool						uploadOpen;
-	uint64_t					uploadBytes;	// bytes recorded into the upload list since it was opened
+	uint64_t					uploadBytes;	// bytes recorded into the upload and copy lists since they were last executed
+	nvrhi::CommandListHandle	copyList;		// for the copy queue, NULL without one
+	bool						copyOpen;
+	uint64_t					copyAhead;		// submission of the copy queue that no view needs yet, 0 = none
 
 	// swapchain images wrapped as NVRHI textures (owned by vk_device.cpp's native swapchain)
 	int							numSwapImages;
@@ -261,6 +265,7 @@ typedef struct {
 
 	// capabilities (all required by the minimum spec, kept for reporting)
 	bool						asyncCompute;	// a compute-only queue exists (r_vkAsyncCompute)
+	bool						copyQueue;		// a copy-only queue exists (r_vkCopyQueue)
 	bool						rayQuery;
 	bool						meshShader;
 	float						maxAnisotropy;
@@ -284,6 +289,11 @@ double					VK_GpuWaitMs( void );		// so far, since it was taken
 double					VK_TakeGpuWaitMs( void );
 // where texture uploads go right now: the frame list while a frame is recorded, else the upload list
 nvrhi::ICommandList *	VK_UploadList( void );
+// the copy queue's list, the frame list without such a queue
+nvrhi::ICommandList *	VK_CopyList( void );
+void					VK_ExecuteCopies( void );
+void					VK_ExecuteCopiesAhead( void );
+void					VK_WaitForCopiesAhead( void );
 // counts staged upload bytes and executes the upload list early when it grew large (not during a frame)
 void					VK_NoteUpload( uint64_t bytes );
 void					VK_WaitIdleChecked( const char *where );	// quits with an error on a lost device

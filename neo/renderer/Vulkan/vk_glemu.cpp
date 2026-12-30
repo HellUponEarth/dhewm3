@@ -97,6 +97,8 @@ typedef struct {
 	uint32_t				definedLevels;	// bit per level that received data
 	bool					renderTarget;	// created as render target (copies from the screen)
 	bool					wantRenderTarget;// sticky: a copy from the screen went into it once
+	bool					untouched;		// new: only the copy queue has worked on it, if anyone
+	bool					copied;			// the copy queue has written to it
 
 	int						slot;			// bindless slot, -1 = none
 	bool					descDirty;		// the slot's descriptor must be (re)written before use
@@ -415,6 +417,8 @@ static bool VK_DefineTexture( vkTexObj_t *obj, GLenum target, const vkFormatInfo
 	obj->levels = desc.mipLevels;
 	obj->definedLevels = 0;
 	obj->renderTarget = desc.isRenderTarget;
+	obj->untouched = vkr.copyQueue && !desc.isRenderTarget;
+	obj->copied = false;
 	obj->descDirty = true;
 	return true;
 }
@@ -560,6 +564,22 @@ static void VK_ConvertPixels( byte *out, const void *pixels, int w, int h, int d
 
 /*
 ====================
+VK_LeaveCopyQueue
+
+	Before the graphics queue writes to a texture. NVRHI counts one without a submitted write as empty, and what the copy
+	queue has still to write would be thrown away.
+====================
+*/
+static void VK_LeaveCopyQueue( vkTexObj_t *obj ) {
+	if ( obj->copied ) {
+		VK_ExecuteCopies();
+		obj->copied = false;
+	}
+	obj->untouched = false;
+}
+
+/*
+====================
 VK_WriteRegion
 
 	Writes tightly packed data (RGBA8 or BC blocks) into a region of one subresource
@@ -567,7 +587,6 @@ VK_WriteRegion
 */
 static void VK_WriteRegion( vkTexObj_t *obj, int face, int level, int x, int y, int z, int w, int h, int d,
 							const byte *data, int blockBytes ) {
-	nvrhi::ICommandList *cmd = VK_UploadList();
 	const int lw = Max( obj->width >> level, 1 );
 	const int lh = Max( obj->height >> level, 1 );
 	const int ld = Max( obj->depth >> level, 1 );
@@ -580,7 +599,16 @@ static void VK_WriteRegion( vkTexObj_t *obj, int face, int level, int x, int y, 
 		depthPitch = rowPitch * h;
 	}
 
-	if ( x == 0 && y == 0 && z == 0 && w == lw && h == lh && d == ld ) {
+	const bool whole = x == 0 && y == 0 && z == 0 && w == lw && h == lh && d == ld;
+	// a copy queue may only be able to write whole levels
+	const bool byCopyQueue = whole && obj->untouched;
+	if ( byCopyQueue ) {
+		obj->copied = true;
+	} else {
+		VK_LeaveCopyQueue( obj );
+	}
+	nvrhi::ICommandList *cmd = byCopyQueue ? VK_CopyList() : VK_UploadList();
+	if ( whole ) {
 		cmd->writeTexture( obj->tex, face, level, data, rowPitch, depthPitch );
 	} else {
 		// NVRHI writes whole subresources: stage the region in a temporary texture and copy it over
@@ -707,6 +735,7 @@ vkTextureRef_t VK_GetTexture( unsigned int texnum ) {
 	}
 	VK_UpdateDescriptor( obj );
 	obj->slotUsedSerial = vkr.frameSerial;
+	obj->untouched = false;
 
 	vkTextureRef_t ref;
 	ref.slot = obj->slot;
@@ -833,6 +862,7 @@ static void APIENTRY VKGL_GenTextures( GLsizei n, GLuint *textures ) {
 		obj->levels = 0;
 		obj->definedLevels = 0;
 		obj->renderTarget = obj->wantRenderTarget = false;
+		obj->untouched = obj->copied = false;
 		obj->slot = -1;
 		obj->descDirty = true;
 		obj->slotUsedSerial = 0;
@@ -1014,7 +1044,6 @@ VK_Compress_Write
 ====================
 */
 static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int h, const byte *rgba ) {
-	nvrhi::ICommandList *cmd = VK_UploadList();
 	const bool bc3 = obj->format == nvrhi::Format::BC3_UNORM;
 	const int bw = ( w + 3 ) / 4, bh = ( h + 3 ) / 4;
 	// a level that ends in partial blocks (small mipmaps, odd sizes) can't take the GPU encoder's block copy:
@@ -1059,6 +1088,8 @@ static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int 
 		return false;
 	}
 
+	VK_LeaveCopyQueue( obj );
+	nvrhi::ICommandList *cmd = VK_UploadList();
 	cmd->writeTexture( source, 0, 0, rgba, (size_t)w * 4, (size_t)w * 4 * h );
 	nvrhi::ComputeState state;
 	state.pipeline = vkCompress.pipeline;
@@ -1286,6 +1317,7 @@ static void VK_CopyFromScreen( vkTexObj_t *obj, int face, int level, int xoffset
 	if ( !vkr.backColor || w <= 0 || h <= 0 ) {
 		return;
 	}
+	VK_LeaveCopyQueue( obj );
 	VK_Backend_CopyToTexture( obj->tex, level, face, xoffset, yoffset, vkr.backColor, x, y, w, h );
 	if ( !( obj->definedLevels & ( 1u << level ) ) ) {
 		obj->definedLevels |= 1u << level;

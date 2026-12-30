@@ -353,6 +353,8 @@ void VK_Graph_Execute( void ) {
 			}
 		}
 	}
+	// a new texture must have its layout before a pass that names it is recorded
+	VK_ExecuteCopies();
 	if ( r_vkParallelRecording.GetBool() && jobSystem && jobSystem->IsMultithreaded() && vkg.numPasses > 1 ) {
 		jobSystem->ParallelFor( "vkRecordPasses", VK_RecordPassesJob, lists, vkg.numPasses, 1 );
 	} else {
