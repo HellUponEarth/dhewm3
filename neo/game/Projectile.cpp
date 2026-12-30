@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Projectile.h"
 #include "WallDamage.h"	// Code Modification - Wall Holes
+#include "FireSpread.h"	// Code Modification - Spreading Fire
 
 // Code Modification - Projectile Light Shadows: the renderer (r_vkProjectileLightShadows) lets lights
 // marked with this parm cast shadows even when their material says noshadows. Same value as
@@ -614,6 +615,7 @@ bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity ) {
 	}
 
 	wallDamage.BulletHit( this, damageDefName, collision );	// Code Modification - Wall Holes
+	fireSpread.BulletHit( damageDefName, collision, owner.GetEntity() );	// Code Modification - Spreading Fire
 
 	// if the projectile causes a damage effect
 	if ( spawnArgs.GetBool( "impact_damage_effect" ) ) {

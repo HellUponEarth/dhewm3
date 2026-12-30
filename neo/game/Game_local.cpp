@@ -82,6 +82,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "MapGlass.h"	// Code Modification - Breaking Glass
 #include "WallDamage.h"	// Code Modification - Wall Holes
 #include "SteamLeaks.h"	// Code Modification - Steam Leaks
+#include "FireSpread.h"	// Code Modification - Spreading Fire
 
 #ifndef GAME_DLL
 #include "tools/compilers/aas/AASFileManager.h"
@@ -1040,6 +1041,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	idOrgan::Precache();		// Code Modification - Organs
 	idTearManager::Precache();		// Code Modification - Flesh Tearing
 	idSteamLeaks::Precache();		// Code Modification - Steam Leaks
+	idFireSpread::Precache();		// Code Modification - Spreading Fire
 
 	if ( !sameMap ) {
 		mapFile->RemovePrimitiveData();
@@ -1578,6 +1580,7 @@ void idGameLocal::MapClear( bool clearClients ) {
 	tearManager.Clear();	// Code Modification - Flesh Tearing
 	wallDamage.Clear();	// Code Modification - Wall Holes
 	steamLeaks.Clear();	// Code Modification - Steam Leaks
+	fireSpread.Clear();	// Code Modification - Spreading Fire
 	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
@@ -2487,6 +2490,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		goreSounds.Think();	// Code Modification - Gore Sounds: dying breaths
 		deathThroes.Think();	// Code Modification - Slow Deaths
 		steamLeaks.Think();	// Code Modification - Steam Leaks
+		fireSpread.Think();	// Code Modification - Spreading Fire
 		// End of Code Modification - Gore
 
 		timer_events.Stop();
@@ -3724,6 +3728,7 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 	}
 
 	wallDamage.Explosion( origin, *damageDef );	// Code Modification - Wall Holes
+	fireSpread.Explosion( origin, damageDefName, *damageDef, inflictor, attacker );	// Code Modification - Spreading Fire
 
 	bounds = idBounds( origin ).Expand( radius );
 

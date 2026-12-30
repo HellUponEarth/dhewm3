@@ -547,6 +547,12 @@ public:
 	// it can't have any. It belongs to the world, lasts as long as the level, and has the name of the shared one, for savegames.
 	virtual idRenderModel *	OwnModel( idRenderModel *model ) = 0;
 	// End of Code Modification - Wall Holes
+
+	// Code Modification - Spreading Fire: how much of an entity is burnt black, 0 to 1. It stays with the entity until it is freed.
+	// Not a member of renderEntity_t: game libraries of other games have their own copy of that.
+	// Appended last so the vtable order is unchanged.
+	virtual void			SetCharred( qhandle_t entityHandle, const float charred ) = 0;
+	// End of Code Modification - Spreading Fire
 };
 
 #endif /* !__RENDERWORLD_H__ */

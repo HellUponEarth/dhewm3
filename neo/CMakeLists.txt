@@ -1096,6 +1096,7 @@ set(src_game_shared
 	game_shared/DeathThroes.cpp
 	game_shared/ecs/AISystems.cpp
 	game_shared/ecs/Ecs.cpp
+	game_shared/FireSpread.cpp
 	game_shared/Flesh.cpp
 	game_shared/GlassBits.cpp
 	game_shared/GlassPane.cpp

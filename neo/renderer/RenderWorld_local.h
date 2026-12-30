@@ -141,6 +141,7 @@ public:
 	virtual bool			ProjectPool( const idVec3 &origin, const idVec3 &normal, const float radius, const float depth, const idMaterial *material, const int startTime, const int id );	// Code Modification - Blood On Bodies
 	virtual void			CutWallHole( const wallHole_t &hole );	// Code Modification - Wall Holes
 	virtual idRenderModel *	OwnModel( idRenderModel *model );		// Code Modification - Wall Holes
+	virtual void			SetCharred( qhandle_t entityHandle, const float charred );	// Code Modification - Spreading Fire
 	virtual void			RemoveDecals( qhandle_t entityHandle );
 
 	virtual void			SetRenderView( const renderView_t *renderView );
