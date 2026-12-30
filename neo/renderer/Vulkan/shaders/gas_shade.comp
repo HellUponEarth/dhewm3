@@ -11,9 +11,10 @@ layout( local_size_x = 10, local_size_y = 10, local_size_z = 10 ) in;
 layout( set = 0, binding = 47 ) uniform texture3D velocityIn;
 layout( set = 0, binding = 48 ) uniform texture3D densityIn;
 layout( set = 0, binding = 52 ) uniform texture3D lightIn;
-layout( set = 0, binding = 409, rgba16f ) uniform writeonly image3D shadedOut;
-layout( set = 0, binding = 410, r16f ) uniform writeonly image3D heatOut;
+layout( set = 0, binding = 409, rgba16f ) uniform image3D shadedOut;
+layout( set = 0, binding = 410, r16f ) uniform image3D heatOut;
 layout( std430, set = 0, binding = 412 ) writeonly buffer Stats { uint stats[]; };
+layout( push_constant ) uniform Parms { vec4 share; } pc;	// x: of the new state in the picture, the rest is what it showed
 
 shared uint maxDensity;
 shared uint maxHeat;
@@ -105,7 +106,12 @@ void main() {
 	}
 	ivec3 t = GasBrick( b.slot ) * 10 + ivec3( gl_LocalInvocationID );
 	vec3 light = density.a > 0.0 ? LightAt( cell ) : vec3( 0.0 );
-	imageStore( shadedOut, t, vec4( density.rgb * light, density.a ) * gas.look.x );
+	vec4 shaded = vec4( density.rgb * light, density.a ) * gas.look.x;
+	if ( pc.share.x < 1.0 ) {
+		shaded = mix( imageLoad( shadedOut, t ), shaded, pc.share.x );
+		heat = mix( imageLoad( heatOut, t ).r, heat, pc.share.x );
+	}
+	imageStore( shadedOut, t, shaded );
 	imageStore( heatOut, t, vec4( heat ) );
 	memoryBarrierShared();
 	barrier();

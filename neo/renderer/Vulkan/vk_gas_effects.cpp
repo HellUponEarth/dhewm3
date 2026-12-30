@@ -76,6 +76,8 @@ idCVar r_vkGasSprites( "r_vkGasSprites", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_
 	"how much of the original smoke and fire pictures is drawn in the volumetric gas, carried by it (0 = gas alone)", 0.0f, 1.0f );
 static idCVar r_vkGasPush( "r_vkGasPush", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"how hard the player, monsters and moving things push volumetric gas, 0 = not at all", 0.0f, 4.0f );
+static idCVar r_vkGasHalfRate( "r_vkGasHalfRate", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"volumetric gas moves in every second frame, twice as far, and the picture blends in between: about 40% less work for moving it. 0 = in every frame" );
 static idCVar r_vkGasDistance( "r_vkGasDistance", "1600", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"particle effects further away than this stay sprites (units)", 128.0f, 2000.0f );
 
@@ -146,7 +148,10 @@ static struct vkGasFront_s {
 	int														level;
 	int														builtLevel;
 	int														lastTime;	// msec
-	int														stepMsec;
+	int														waited;		// msec that the gas hasn't moved by yet
+	float													waitedStep;	// the same in seconds, without the excess of slow frames
+	int														stepMsec;	// what the effects feed in this frame, 0 = the gas doesn't move
+	bool													halfStep;	// this frame ends the last one's step
 	int														turn;		// counts these frames: without a 3D view (a menu, loading) the gas stands still
 	std::shared_ptr<const idVkGasMesh>						world;
 	std::unordered_map<const idRenderModel *, gasModel_t>	models;
@@ -1301,6 +1306,35 @@ static void Gas_ChooseEffects( const idRenderWorldLocal *world, const viewDef_t 
 	gasf.candidates.resize( kept );
 }
 
+// slower frames than this take a whole step each: a step of two of them would smear
+static const int GAS_HALF_RATE_MSEC = 28;
+
+/*
+====================
+Gas_ScheduleStep
+
+	Does the gas move in this frame? At half rate a step takes in the time of two frames, and so do the effects that feed
+	it: the smoke is as fast and as thick as at the full rate
+====================
+*/
+static void Gas_ScheduleStep( vkGasFrame_t &f, int passed ) {
+	gasf.waited += passed;
+	gasf.waitedStep += Min( passed * 0.001f, 1.0f / 30.0f );	// longer steps smear; slow frames slow the smoke down a little
+	gasf.stepMsec = 0;
+	f.step = 0.0f;
+	f.spread = false;
+	if ( gasf.halfStep ) {
+		gasf.halfStep = false;
+		return;
+	}
+	f.step = gasf.waitedStep;
+	f.spread = r_vkGasHalfRate.GetBool() && f.step > 0.0f && passed <= GAS_HALF_RATE_MSEC;
+	gasf.halfStep = f.spread;
+	gasf.stepMsec = gasf.waited;
+	gasf.waited = 0;
+	gasf.waitedStep = 0.0f;
+}
+
 /*
 ====================
 VK_Gas_FrontEnd
@@ -1327,6 +1361,7 @@ void VK_Gas_FrontEnd( const viewDef_t *view ) {
 	f.sprites.clear();
 	if ( !VK_Gas_Wanted() || !VK_IsActive() || !vkGasReady.load() ) {
 		gasf.stages.clear();
+		gasf.halfStep = false;
 		return;
 	}
 	const int time = view->renderView.time;
@@ -1337,16 +1372,16 @@ void VK_Gas_FrontEnd( const viewDef_t *view ) {
 		gasf.lastTime = time;
 		common->DPrintf( "volumetric gas: %d wall triangles in %d ms\n", (int)( gasf.world->verts.size() / 3 ), Sys_Milliseconds() - start );
 	}
-	int step = time - gasf.lastTime;
-	if ( step < 0 || step > 1000 ) {
-		step = 0;		// a new game, or a long stop
+	int passed = time - gasf.lastTime;
+	if ( passed < 0 || passed > 1000 ) {
+		passed = 0;		// a new game, or a long stop
 	}
 	gasf.lastTime = time;
-	gasf.stepMsec = step;
+	Gas_ScheduleStep( f, passed );
 	f.frameCount = tr.frameCount;
 	f.level = gasf.level;
 	f.time = time * 0.001f;
-	f.dt = step * 0.001f;
+	f.dt = passed * 0.001f;
 	f.viewOrigin = view->renderView.vieworg;
 	for ( int i = 0; i < 5; i++ ) {
 		f.frustum[i] = view->frustum[i];
@@ -1363,7 +1398,7 @@ void VK_Gas_FrontEnd( const viewDef_t *view ) {
 	Gas_ChooseEffects( world, view, idMath::ClampInt( 0, VK_GAS_QUALITIES - 1, vkGasQuality.load() ) );
 	gasf.fillBlocks.clear();
 	for ( const gasCandidate_t &c : gasf.candidates ) {
-		Gas_Emit( c, &view->renderView, f.dt );
+		Gas_Emit( c, &view->renderView, gasf.stepMsec * 0.001f );
 	}
 	if ( gasf.stages.size() > 8192 ) {
 		for ( auto it = gasf.stages.begin(); it != gasf.stages.end(); ) {

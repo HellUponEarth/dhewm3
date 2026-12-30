@@ -112,6 +112,8 @@ typedef struct {
 	int									level;		// changes with every level load
 	float								time;		// seconds
 	float								dt;			// 0 while the game is paused
+	float								step;		// seconds that the gas moves on by in this frame, 0 = not at all
+	bool								spread;		// the next frame does the second half of that step
 	idVec3								viewOrigin;
 	idPlane								frustum[5];		// of the view, positive sides face outward
 	std::vector<uint8_t>				seenAreas;		// per area of the level: the view reaches into it

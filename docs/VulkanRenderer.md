@@ -136,6 +136,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkGasBudgetMs` / `r_vkGasBlocks` / `r_vkGasDistance` | `4` / `3840` / `1600` | The gas: most GPU milliseconds per frame before it lowers its own quality (0 = no limit), most blocks of 8x8x8 cells (about 34 KB of video memory each), and how far away effects become gas. |
 | `r_vkGasDensity` / `r_vkGasFire` / `r_vkGasHaze` / `r_vkGasShadows` | `1` / `0.05` / `1` / `1` | Thickness of the smoke, brightness of the fire, heat distortion, smoke shadows on the level. |
 | `r_vkGasHiddenRate` / `r_vkGasSolves` | `8` / `3` | Cost of moving the gas: smoke out of sight moves in every Nth step only, in longer ones (`1` = like the rest), and rounds of the pressure solve. The former, dearer way: `1` / `5`. |
+| `r_vkGasHalfRate` | `1` | The gas moves in every second frame, twice as far, and the picture blends in between: about 40% less work for moving it. `0` = in every frame. |
 | `r_vkGasSprites` | `1` | How much of the original smoke and fire pictures is drawn in the gas, carried by it. Smoke gets half of it, and pictures that lie flat along walls and ceilings are never drawn: the gas is there instead. `0` = gas alone, and the pass that carries them doesn't run. |
 | `r_vkGasPush` | `1` | How hard the player, monsters and moving things push the gas (0 to 4, `0` = not at all). A fire or steam jet they pass leans over for about a second. |
 | `r_vkGasTurbulence` / `r_vkGasBuoyancy` | `220` / `260` | How hard the gas swirls and how fast hot gas rises (units / s^2). |
@@ -691,8 +692,14 @@ Levels without such a sky and `r_vkMarsSky 0` run none of it.
   carries every particle (the nearest 4,096) through the gas and round walls; the front end reads the drift back two or
   three frames later and moves the quads by it. The gas then has 60% less glow and 45% less smoke, so both together are
   about as bright and thick as the original. The quads cost their old overdraw on top of the gas budget.
-* **Step**: advection, forces, divergence with the expansion of explosions, warm started red-black pressure, once per frame;
-  steps are at most 1/30 s. Paused time stops the gas.
+* **Step**: advection, forces, divergence with the expansion of explosions, warm started red-black pressure. Time beyond 1/30 s
+  per frame is left out. Paused time stops the gas.
+* **Half rate** (`r_vkGasHalfRate 1`): a step covers the time of two frames and its work is spread over them. The first frame
+  moves the gas and takes in the puffs, the second one solves the pressure and lights it. What the picture reads goes half
+  of the way to the new state in the second frame and the other half in the next one, so it changes in every frame, one to
+  two frames later than at the full rate. Embers and the original pictures move in every frame. Frames longer than 28 ms take a
+  whole step each. In the burning room of Communications (lavapipe) moving the gas took 61 instead of 98 ms per frame, with
+  the same spread and thickness of the smoke and no more flicker between frames.
 * **Light**: the light grid with up to 3 ray traced shadows per sample, the smoke's own shadow and the irradiance volumes,
   for a quarter of the blocks per frame. Needs GI or volumetric fog; without them smoke has a constant dim light.
 * **Picture**: a ray march per pixel, drawn before the translucent surfaces, which are dimmed by the share of the
