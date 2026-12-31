@@ -365,6 +365,10 @@ void idSessionLocal::Clear() {
 	msgIgnoreButtons = false;
 
 	bytesNeededForMapLoad = 0;
+	// Code Modification - Loading Bar
+	bytesLoaded = bytesLoadedLastTime = 0.0;
+	lastReadCount = 0;
+	// End of Code Modification - Loading Bar
 
 #if ID_CONSOLE_LOCK
 	emptyDrawCount = 0;
@@ -1624,6 +1628,85 @@ void idSessionLocal::SetBytesNeededForMapLoad( const char *mapName, int bytesNee
 	}
 }
 
+// Code Modification - Loading Bar: the bar compares the bytes read with the size id wrote down for the level. Remade
+// textures and models read far more than that, several GB: the bar was full long before the level was ready, and started
+// again from empty each time the 32 bit count of bytes overflowed. Now the count has no limit, and each level's size is
+// remembered from its last load, with whatever mods it had.
+static const char *LOAD_SIZES_FILE = "loadsizes.txt";		// "level" "KB read", in the save folder
+
+static void Session_ReadLoadSizes( idDict &sizes ) {
+	char *text;
+	const int length = fileSystem->ReadFile( LOAD_SIZES_FILE, (void **)&text );
+	if ( length <= 0 ) {
+		return;
+	}
+	idLexer src( text, length, LOAD_SIZES_FILE, LEXFL_NOERRORS | LEXFL_NOWARNINGS | LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT );
+	idToken level, size;
+	while ( src.ReadToken( &level ) && src.ReadToken( &size ) ) {
+		sizes.Set( level, size );
+	}
+	fileSystem->FreeFile( text );
+}
+
+/*
+===============
+idSessionLocal::BeginLoadingBar
+===============
+*/
+void idSessionLocal::BeginLoadingBar( const char *mapName ) {
+	idDict sizes;
+	Session_ReadLoadSizes( sizes );
+	bytesLoadedLastTime = sizes.GetInt( mapName ) * 1024.0;
+	bytesLoaded = 0.0;
+	lastReadCount = fileSystem->GetReadCount();
+}
+
+/*
+===============
+idSessionLocal::RememberLoadSize
+===============
+*/
+void idSessionLocal::RememberLoadSize( const char *mapName ) {
+	LoadingBarFraction();		// counts the last bytes
+	// a few percent don't show on the bar and aren't worth a write
+	if ( idMath::Fabs( bytesLoaded - bytesLoadedLastTime ) < 0.03 * bytesLoaded ) {
+		return;
+	}
+	idDict sizes;
+	Session_ReadLoadSizes( sizes );
+	sizes.SetInt( mapName, (int)( bytesLoaded / 1024.0 ) );
+	idFile *f = fileSystem->OpenFileWrite( LOAD_SIZES_FILE );
+	if ( f == NULL ) {
+		return;
+	}
+	for ( int i = 0; i < sizes.GetNumKeyVals(); i++ ) {
+		const idKeyValue *kv = sizes.GetKeyVal( i );
+		f->Printf( "\"%s\" \"%s\"\n", kv->GetKey().c_str(), kv->GetValue().c_str() );
+	}
+	fileSystem->CloseFile( f );
+}
+
+/*
+===============
+idSessionLocal::LoadingBarFraction
+
+Never full: work without reading follows the last file, and ExecuteMapChange() fills the bar when the level is ready.
+===============
+*/
+float idSessionLocal::LoadingBarFraction( void ) {
+	const int count = fileSystem->GetReadCount();
+	bytesLoaded += (unsigned int)count - (unsigned int)lastReadCount;		// right across an overflow of the count
+	lastReadCount = count;
+
+	if ( bytesLoadedLastTime > 0.0 ) {
+		return Min( (float)( bytesLoaded / bytesLoadedLastTime ), 0.95f );
+	}
+	// the first load only has id's size: past 70 % the bar gets slower and slower instead of waiting at the end
+	const float f = (float)( bytesLoaded / bytesNeededForMapLoad );
+	return f < 0.7f ? f : Min( 1.0f - 0.21f / f, 0.95f );
+}
+// End of Code Modification - Loading Bar
+
 /*
 ===============
 idSessionLocal::ExecuteMapChange
@@ -1716,6 +1799,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	} else {
 		bytesNeededForMapLoad = 30 * 1024 * 1024;
 	}
+	BeginLoadingBar( reloadingSameMap ? "" : mapString.c_str() );	// Code Modification - Loading Bar
 
 	ClearWipe();
 
@@ -1794,6 +1878,9 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		declManager->EndLevelLoad();
 		EngineModules_EndLevelLoad(); // Code Modification - Engine Modules
 		SetBytesNeededForMapLoad( mapString.c_str(), fileSystem->GetReadCount() );
+		if ( !idAsyncNetwork::IsActive() ) {	// Code Modification - Loading Bar: on a pure server the file with the sizes can't be read
+			RememberLoadSize( mapString );
+		}
 	}
 	uiManager->EndLevelLoad();
 	StreamIO_EndLevelLoad();	// Code Modification - Parallel File Reads
@@ -2657,9 +2744,7 @@ void idSessionLocal::PacifierUpdate() {
 	lastPacifierTime = time;
 
 	if ( guiLoading && bytesNeededForMapLoad ) {
-		float n = fileSystem->GetReadCount();
-		float pct = ( n / bytesNeededForMapLoad );
-		// pct = idMath::ClampFloat( 0.0f, 100.0f, pct );
+		const float pct = LoadingBarFraction();	// Code Modification - Loading Bar
 		guiLoading->SetStateFloat( "map_loading", pct );
 		guiLoading->StateChanged( com_frameTime );
 	}
