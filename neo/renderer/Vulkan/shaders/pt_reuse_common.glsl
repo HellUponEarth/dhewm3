@@ -141,6 +141,32 @@ float TargetOfLight( PTSurface s, vec3 light, bool specular ) {
 
 /*
 ====================
+LobeDensity
+
+	How likely a ray of one lobe of the surface goes into dir, per solid angle
+====================
+*/
+float LobeDensity( PTSurface s, bool specular, vec3 dir ) {
+	float nl = dot( s.n, dir );
+	if ( nl <= 0.0 ) {
+		return 0.0;
+	}
+	if ( !specular ) {
+		return nl / PBR_PI;
+	}
+	float nv = dot( s.n, s.v );
+	if ( nv <= 0.0 ) {
+		return 0.0;
+	}
+	float alpha = max( s.roughness * s.roughness, 0.002 );
+	float a2 = alpha * alpha;
+	float nh = clamp( dot( s.n, normalize( s.v + dir ) ), 0.0, 1.0 );
+	float d = nh * nh * ( a2 - 1.0 ) + 1.0;
+	return a2 / ( PBR_PI * d * d ) * SmithG1( nv, a2 ) / ( 4.0 * nv );
+}
+
+/*
+====================
 LobeLight
 
 	What a surface sends to the eye of light from dir, and how likely its own rays go there. Both per solid angle, with the
@@ -150,28 +176,19 @@ LobeLight
 vec3 LobeLight( PTSurface s, bool specular, vec3 dir, out float pdf ) {
 	vec3 f0 = SpecularF0( s );
 	float share = SpecularShare( s, f0 );
-	float nl = dot( s.n, dir );
+	float density = LobeDensity( s, specular, dir );
 	pdf = 0.0;
-	if ( nl <= 0.0 ) {
+	if ( density <= 0.0 ) {
 		return vec3( 0.0 );
 	}
 	if ( !specular ) {
-		pdf = ( 1.0 - share ) * nl / PBR_PI;
-		return vec3( nl / PBR_PI );
-	}
-	float nv = dot( s.n, s.v );
-	if ( nv <= 0.0 ) {
-		return vec3( 0.0 );
+		pdf = ( 1.0 - share ) * density;
+		return vec3( density );
 	}
 	float alpha = max( s.roughness * s.roughness, 0.002 );
-	float a2 = alpha * alpha;
-	vec3 h = normalize( s.v + dir );
-	vec3 fresnel = s.pbr || s.wet ? PBR_F_Schlick( f0, clamp( dot( s.v, h ), 0.0, 1.0 ) ) : f0;
-	float nh = clamp( dot( s.n, h ), 0.0, 1.0 );
-	float d = nh * nh * ( a2 - 1.0 ) + 1.0;
-	float density = a2 / ( PBR_PI * d * d ) * SmithG1( nv, a2 ) / ( 4.0 * nv );
+	vec3 fresnel = s.pbr || s.wet ? PBR_F_Schlick( f0, clamp( dot( s.v, normalize( s.v + dir ) ), 0.0, 1.0 ) ) : f0;
 	pdf = share * density;
-	return fresnel * ( density * SmithG1( nl, a2 ) );
+	return fresnel * ( density * SmithG1( dot( s.n, dir ), alpha * alpha ) );
 }
 
 /*
@@ -179,11 +196,22 @@ vec3 LobeLight( PTSurface s, bool specular, vec3 dir, out float pdf ) {
 Reconnectable
 
 	A hit can serve another surface when that one scatters widely and isn't right next to it: otherwise the light changes
-	too much between the two.
+	too much between the two. PAIR_FOOTPRINT asks it of the area that one of the surface's rays stands for at the hit, measured
+	in the area a pixel covers on the surface, so that no distance has to be tuned for a level (Lin, Kettunen and Wyman 2026,
+	"ReSTIR PT Enhanced", section 4). Our hits scatter diffusely, so the paper's second footprint, the one seen from the hit,
+	never applies. Without the flag: a least roughness and a least distance.
 ====================
 */
-bool Reconnectable( PTSurface s, bool specular, float dist ) {
-	return ( !specular || s.roughness >= pt.reuse2.x ) && dist >= pt.reuse2.y;
+bool Reconnectable( PTSurface s, bool specular, vec3 dir, float dist, vec3 hitNormal ) {
+	if ( specular && s.roughness < pt.reuse2.x ) {
+		return false;
+	}
+	if ( ( pt.pair.x & PAIR_FOOTPRINT ) == 0u ) {
+		return dist >= pt.reuse2.y;
+	}
+	float footprint = dist * dist / max( LobeDensity( s, specular, dir ) * abs( dot( hitNormal, dir ) ), 1e-6 );
+	float pixel = 4.0 * PBR_PI * s.w * s.w / max( dot( s.n, s.v ), 0.05 );
+	return footprint >= pt.pair2.x * pixel;
 }
 
 /*
@@ -272,7 +300,7 @@ bool TracePath( PTSurface s, vec3 origin, uint seed, out Path path, out Shifted 
 	path.hit = hit.position;
 	path.normal = hit.normal;
 	path.flags = PATH_SEEN | ( found.specular ? PATH_SPECULAR : 0u ) | ( scale != 1.0 ? PATH_SCREEN : 0u );
-	if ( Reconnectable( s, found.specular, hit.t ) ) {
+	if ( Reconnectable( s, found.specular, dir, hit.t, hit.normal ) ) {
 		found.light = lobe * path.radiance;
 		path.weight = 1.0 / pdf;
 	} else {
@@ -304,10 +332,13 @@ bool ReconnectPath( PTSurface s, vec3 origin, Path path, vec3 pathOrigin, out Sh
 	vec3 from = path.hit - pathOrigin;
 	float dist = length( to );
 	float pathDist = length( from );
-	if ( !Reconnectable( s, shifted.specular, dist ) || pathDist <= 0.0 ) {
+	if ( dist <= 0.0 || pathDist <= 0.0 ) {
 		return false;
 	}
 	to /= dist;
+	if ( !Reconnectable( s, shifted.specular, to, dist, path.normal ) ) {
+		return false;
+	}
 	float facing = -dot( path.normal, to );
 	float pathFacing = -dot( path.normal, from ) / pathDist;
 	if ( facing <= 0.0 || pathFacing <= 0.0 ) {

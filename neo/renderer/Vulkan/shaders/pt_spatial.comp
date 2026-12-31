@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // ReSTIR spatial reuse. A pixel merges the reservoirs of
-// pt.params2.w random neighbors within pt.params2.z pixels that show a similar surface (view distance,
+// pt.params2.w random neighbors within pt.params2.z cells that show a similar surface (view distance,
 // normal), each neighbor's light re-weighted by its target at this pixel. The result is the reservoir the
 // shading pass uses and next frame's temporal input.
 #extension GL_GOOGLE_include_directive : require
@@ -31,12 +31,13 @@ layout( set = 0, binding = 33 ) uniform texture2D curGuide;		// octahedral norma
 layout( std430, set = 0, binding = 394 ) writeonly buffer OutReservoirs { Reservoir outReservoirs[]; };
 
 void main() {
-	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
-	ivec2 size = ivec2( lc.renderSize.xy );
-	if ( any( greaterThanEqual( pixel, size ) ) ) {
+	ivec2 cell = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 size = GridSize();
+	if ( any( greaterThanEqual( cell, size ) ) ) {
 		return;
 	}
-	uint index = uint( pixel.y ) * uint( size.x ) + uint( pixel.x );
+	ivec2 pixel = GridPixel( cell );
+	uint index = GridIndex( cell );
 	Reservoir own = inReservoirs[index];
 	if ( ( pt.params.z & PT_SPATIAL ) == 0u || !HasSurface( pixel ) ) {
 		outReservoirs[index] = own;
@@ -66,15 +67,15 @@ void main() {
 	for ( int i = 0; i < samples; i++ ) {
 		float a = Rand( state ) * 6.28318531;
 		float d = sqrt( Rand( state ) ) * pt.params2.z;
-		ivec2 q = pixel + ivec2( round( vec2( cos( a ), sin( a ) ) * d ) );
-		if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, size ) ) || q == pixel ) {
+		ivec2 q = cell + ivec2( round( vec2( cos( a ), sin( a ) ) * d ) );
+		if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, size ) ) || q == cell ) {
 			continue;
 		}
-		vec4 g = texelFetch( curGuide, q, 0 );
+		vec4 g = texelFetch( curGuide, GridPixel( q ), 0 );
 		if ( g.z <= 0.0 || abs( g.z - s.w ) > 0.1 * s.w || dot( OctDecode( g.xy ), s.n ) < 0.9 ) {
 			continue;
 		}
-		Reservoir nr = inReservoirs[uint( q.y ) * uint( size.x ) + uint( q.x )];
+		Reservoir nr = inReservoirs[GridIndex( q )];
 		if ( nr.light == PT_NO_LIGHT ) {
 			r.M += nr.M;	// its candidates found nothing: they still count
 			continue;

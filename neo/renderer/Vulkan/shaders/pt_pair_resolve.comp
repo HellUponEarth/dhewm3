@@ -1,0 +1,249 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Paired path reuse, second half (pt_pair_common.glsl): a cell adds the light of its own path and of its partners' paths
+// to the direct light that pt_reuse_trace.comp left in the images. Every path counts by how likely the cell that found it
+// was to find it, against how likely this cell was (pairwise weights of Lin et al. 2022, "Generalized Resampled Importance
+// Sampling"). No ray and no move here: pt_pair_shift.comp left both directions of every pair in pairData.
+//
+// All paths are added with their colors instead of one being chosen by its brightness: that takes the colored grain out
+// (section 6.3 of "ReSTIR PT Enhanced"). With PAIR_KEEP one of them is chosen as well, for the next frame to start from.
+// Paths then travel from cell to cell over the frames, which is where most of the gain comes from, and where the same path
+// can end up in many cells. pt_repeats.comp counts those for the next frame.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "pbr_brdf.glsl"
+#include "wet_surface.glsl"
+#include "hair_surface.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "gi_trace.glsl"
+#include "light_eval.glsl"
+#include "pt_common.glsl"
+#include "pt_gbuffer.glsl"
+#include "ggx_vndf.glsl"
+#include "pt_path.glsl"
+#include "pt_reuse_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 33 ) uniform texture2D curGuide;		// octahedral normal, view distance, roughness
+layout( std430, set = 0, binding = 34 ) readonly buffer Paths { PackedPath paths[]; };
+layout( std430, set = 0, binding = 36 ) readonly buffer PairData { uint pairData[]; };
+layout( set = 0, binding = 396, rgba16f ) uniform image2D ioDiffuse;	// illumination / diffuse albedo
+layout( set = 0, binding = 397, rgba16f ) uniform image2D ioSpecular;	// radiance, a: hit distance
+layout( std430, set = 0, binding = 404 ) writeonly buffer OutPaths { PackedPath outPaths[]; };	// with PAIR_KEEP
+layout( set = 0, binding = 406, r32ui ) uniform writeonly uimage2D outSeeds;	// the seed of the path a cell keeps, 0: none
+
+#include "pt_pair_common.glsl"
+
+/*
+====================
+LoadMoved
+====================
+*/
+Moved LoadMoved( uint cellIndex, int k ) {
+	uint slot = PairSlot( cellIndex, k );
+	vec2 jd = unpackHalf2x16( pairData[slot + 1u] );
+	Moved moved;
+	moved.jacobian = jd.x;
+	moved.dist = abs( jd.y );
+	moved.specular = jd.y < 0.0;
+	moved.light = vec3( 0.0 );
+	moved.target = 0.0;
+	if ( jd.x > 0.0 ) {
+		moved.light = UnpackRGB9E5( pairData[slot] );
+		moved.target = uintBitsToFloat( pairData[slot + 2u] );
+	}
+	return moved;
+}
+
+/*
+====================
+ReplayedHere
+
+	A partner's replayed path as this cell keeps it. Its light is all that was kept of it; the hit and what leaves the hit
+	follow from the seed.
+====================
+*/
+Path ReplayedHere( PTSurface s, vec3 origin, Path theirs, Moved moved ) {
+	Path path = theirs;
+	uint state = theirs.seed;
+	bool specular;
+	vec3 dir;
+	SampleLobe( s, state, specular, dir );
+	float pdf;
+	vec3 lobe = LobeLight( s, specular, dir, pdf );
+	path.hit = origin + dir * moved.dist;
+	path.normal = -dir;
+	path.radiance = vec3( 0.0 );
+	for ( int i = 0; i < 3; i++ ) {
+		if ( lobe[i] > 0.0 ) {
+			path.radiance[i] = moved.light[i] * pdf / lobe[i];
+		}
+	}
+	path.flags = PATH_LIGHT | PATH_REPLAY | ( specular ? PATH_SPECULAR : 0u );
+	return path;
+}
+
+void main() {
+	ivec2 cell = ivec2( gl_GlobalInvocationID.xy );
+	// Never true. Mesa's software driver (25.2, used for tests) crashes in the irradiance volumes when only some of a group's
+	// pixels have fetched gc before: this makes all of them fetch it.
+	if ( gc.probeParams.x > 1024u ) {
+		return;
+	}
+	if ( any( greaterThanEqual( cell, GridSize() ) ) ) {
+		return;
+	}
+	uint index = GridIndex( cell );
+	bool keep = ( pt.pair.x & PAIR_KEEP ) != 0u;
+	ivec2 pixel = GridPixel( cell );
+	PTSurface s;
+	bool lit = HasSurface( pixel );
+	if ( lit ) {
+		s = LoadSurface( pixel );
+		lit = !s.unlit;
+	}
+	if ( !lit ) {
+		if ( keep ) {
+			outPaths[index] = paths[index];
+		}
+		imageStore( outSeeds, cell, uvec4( 0u ) );
+		return;
+	}
+	vec3 origin = PathOrigin( s );
+	vec4 guide = texelFetch( curGuide, pixel, 0 );
+	uint state = RngSeed( pixel, pt.params.x, 6u );
+	int partners = min( int( pt.pair.y ), PT_MAX_LINKS );
+
+	Path own = UnpackPath( paths[index] );
+	Shifted ownLight;
+	ownLight.light = vec3( 0.0 );
+	ownLight.target = 0.0;
+	ownLight.specular = false;
+	if ( ( own.flags & PATH_LIGHT ) != 0u ) {
+		ownLight = OwnPath( s, origin, own );
+	}
+
+	// who is a partner this frame
+	ivec2 q[PT_MAX_LINKS];
+	bool paired[PT_MAX_LINKS];
+	float pairs = 0.0;
+	for ( int k = 0; k < partners; k++ ) {
+		paired[k] = Partner( cell, k, guide, q[k] );
+		pairs += paired[k] ? 1.0 : 0.0;
+	}
+
+	vec3 diffuse = vec3( 0.0 );
+	vec3 specular = vec3( 0.0 );
+	float specularMost = 0.0;	// the brightest reflection gives the denoiser its distance
+	float specularDist = 0.0;
+	float ownShare = pairs > 0.0 ? 0.0 : 1.0;
+	float samples = own.samples;
+	float weightSum = 0.0;		// for the path that is kept
+	int chosen = -1;
+	float chosenTarget = ownLight.target;
+	for ( int k = 0; k < partners; k++ ) {
+		if ( !paired[k] ) {
+			continue;
+		}
+		uint theirIndex = GridIndex( q[k] );
+		PackedPath theirs = paths[theirIndex];
+		float theirSamples = float( ( theirs.data.z >> 16u ) & 0xffu );
+		samples += theirSamples;
+
+		// this cell's path: how likely the partner was to find it
+		Moved there = LoadMoved( index, k );
+		float mine = own.samples * ownLight.target / pairs;
+		float fromThere = theirSamples * there.target * there.jacobian;
+		ownShare += mine + fromThere > 0.0 ? mine / ( mine + fromThere ) / pairs : 1.0 / pairs;
+
+		// the partner's path
+		Moved here = LoadMoved( theirIndex, k );
+		if ( here.jacobian <= 0.0 || theirs.hitWeight.w <= 0.0 ) {
+			continue;
+		}
+		float theirTarget = uintBitsToFloat( pairData[PairSlot( theirIndex, partners )] );
+		float fromThem = theirSamples * theirTarget / here.jacobian;
+		float fromHere = own.samples * here.target / pairs;
+		float share = fromThem / ( fromThem + fromHere ) / pairs;
+		float weight = share * theirs.hitWeight.w * here.jacobian;
+		if ( Broken( vec3( weight ) ) ) {
+			continue;
+		}
+		vec3 light = here.light * weight;
+		if ( here.specular ) {
+			specular += light;
+			float l = Luminance( light );
+			if ( l > specularMost ) {
+				specularMost = l;
+				specularDist = here.dist;
+			}
+		} else {
+			diffuse += light;
+		}
+		if ( keep && ReservoirAdd( weightSum, here.target * weight, state ) ) {
+			chosen = k;
+			chosenTarget = here.target;
+		}
+	}
+	if ( ownLight.target > 0.0 ) {
+		float weight = ownShare * own.weight;
+		vec3 light = ownLight.light * weight;
+		if ( ownLight.specular ) {
+			specular += light;
+			if ( Luminance( light ) > specularMost ) {
+				specularDist = length( own.hit - origin );
+			}
+		} else {
+			diffuse += light;
+		}
+		if ( keep && ReservoirAdd( weightSum, ownLight.target * weight, state ) ) {
+			chosen = -1;
+			chosenTarget = ownLight.target;
+		}
+	}
+
+	if ( keep ) {
+		Path kept = own;
+		if ( chosen >= 0 ) {
+			Path theirs = UnpackPath( paths[GridIndex( q[chosen] )] );
+			kept = ( theirs.flags & PATH_REPLAY ) != 0u ? ReplayedHere( s, origin, theirs, LoadMoved( GridIndex( q[chosen] ), chosen ) ) : theirs;
+			kept.flags |= PATH_SEEN;	// pt_pair_shift.comp asked
+		}
+		kept.weight = chosenTarget > 0.0 ? weightSum / chosenTarget : 0.0;
+		if ( kept.weight <= 0.0 || Broken( vec3( kept.weight ) ) || Broken( kept.radiance ) ) {
+			kept.weight = 0.0;
+			kept.flags = 0u;
+		}
+		kept.samples = samples;
+		outPaths[index] = PackPath( kept );
+		imageStore( outSeeds, cell, uvec4( ( kept.flags & PATH_LIGHT ) != 0u ? kept.seed | 1u : 0u ) );
+	} else {
+		imageStore( outSeeds, cell, uvec4( ( own.flags & PATH_LIGHT ) != 0u ? own.seed | 1u : 0u ) );
+	}
+
+	diffuse = ClampRadiance( diffuse );
+	specular = ClampRadiance( specular );
+	if ( !Broken( diffuse ) && Luminance( diffuse ) > 0.0 ) {
+		vec4 c = imageLoad( ioDiffuse, cell );
+		imageStore( ioDiffuse, cell, vec4( c.rgb + diffuse, c.a ) );
+	}
+	if ( !Broken( specular ) && Luminance( specular ) > 0.0 ) {
+		vec4 c = imageLoad( ioSpecular, cell );
+		imageStore( ioSpecular, cell, vec4( c.rgb + specular, specularDist ) );
+	}
+}

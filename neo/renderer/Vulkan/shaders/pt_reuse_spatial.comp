@@ -48,36 +48,40 @@ const int MAX_NEIGHBORS = 8;
 PixelIndex
 ====================
 */
-uint PixelIndex( ivec2 pixel ) {
-	return uint( pixel.y ) * uint( lc.renderSize.x ) + uint( pixel.x );
+uint PixelIndex( ivec2 cell ) {
+	return GridIndex( cell );
 }
 
 /*
 ====================
 Neighbor
 
-	A random pixel around this one that shows a similar surface
+	A random cell around this one that shows a similar surface
 ====================
 */
-bool Neighbor( ivec2 pixel, PTSurface s, inout uint state, out ivec2 q ) {
+bool Neighbor( ivec2 cell, PTSurface s, inout uint state, out ivec2 q ) {
 	float a = Rand( state ) * 6.28318531;
 	float d = sqrt( Rand( state ) ) * pt.reuse2.z;
-	q = pixel + ivec2( round( vec2( cos( a ), sin( a ) ) * d ) );
-	if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, ivec2( lc.renderSize.xy ) ) ) || q == pixel ) {
+	q = cell + ivec2( round( vec2( cos( a ), sin( a ) ) * d ) );
+	if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, GridSize() ) ) || q == cell ) {
 		return false;
 	}
-	vec4 g = texelFetch( curGuide, q, 0 );
+	vec4 g = texelFetch( curGuide, GridPixel( q ), 0 );
 	return g.z > 0.0 && abs( g.z - s.w ) <= 0.1 * s.w && dot( OctDecode( g.xy ), s.n ) >= 0.9;
 }
 
 void main() {
-	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 cell = ivec2( gl_GlobalInvocationID.xy );
 	// Never true. Mesa's software driver (25.2, used for tests) crashes in the irradiance volumes when only some of a group's
 	// pixels have fetched gc before: this makes all of them fetch it.
 	if ( gc.probeParams.x > 1024u ) {
 		return;
 	}
-	if ( any( greaterThanEqual( pixel, ivec2( lc.renderSize.xy ) ) ) || !HasSurface( pixel ) ) {
+	if ( any( greaterThanEqual( cell, GridSize() ) ) ) {
+		return;
+	}
+	ivec2 pixel = GridPixel( cell );
+	if ( !HasSurface( pixel ) ) {
 		return;
 	}
 	PTSurface s = LoadSurface( pixel );
@@ -87,7 +91,7 @@ void main() {
 	vec3 origin = PathOrigin( s );
 	uint state = RngSeed( pixel, pt.params.x, 6u );
 
-	Path own = UnpackPath( paths[PixelIndex( pixel )] );
+	Path own = UnpackPath( paths[PixelIndex( cell )] );
 	Path chosen = own;
 	Shifted light;
 	light.light = vec3( 0.0 );
@@ -109,7 +113,7 @@ void main() {
 		int wanted = min( int( pt.reuse.y ), MAX_NEIGHBORS );
 		for ( int i = 0; i < wanted; i++ ) {
 			ivec2 q;
-			if ( !Neighbor( pixel, s, state, q ) ) {
+			if ( !Neighbor( cell, s, state, q ) ) {
 				continue;
 			}
 			neighbors[count] = q;
@@ -118,7 +122,7 @@ void main() {
 			if ( ( path.flags & PATH_LIGHT ) == 0u ) {
 				continue;	// it found nothing, which counts below
 			}
-			PTSurface there = LoadSurface( q );
+			PTSurface there = LoadSurface( GridPixel( q ) );
 			vec3 thereOrigin = PathOrigin( there );
 			path.flags &= ~PATH_SEEN;
 			Path before = path;
@@ -148,7 +152,7 @@ void main() {
 			all += ( pt.reuse.x & REUSE_REPLAY ) != 0u ? samples * light.target : 0.0;
 			continue;
 		}
-		PTSurface there = LoadSurface( neighbors[i] );
+		PTSurface there = LoadSurface( GridPixel( neighbors[i] ) );
 		vec3 thereOrigin = PathOrigin( there );
 		Path path = chosen;
 		Shifted theirs;
@@ -166,10 +170,10 @@ void main() {
 		return;
 	}
 	if ( light.specular ) {
-		vec4 c = imageLoad( ioSpecular, pixel );
-		imageStore( ioSpecular, pixel, vec4( c.rgb + arrived, length( chosen.hit - origin ) ) );
+		vec4 c = imageLoad( ioSpecular, cell );
+		imageStore( ioSpecular, cell, vec4( c.rgb + arrived, length( chosen.hit - origin ) ) );
 	} else {
-		vec4 c = imageLoad( ioDiffuse, pixel );
-		imageStore( ioDiffuse, pixel, vec4( c.rgb + arrived, c.a ) );
+		vec4 c = imageLoad( ioDiffuse, cell );
+		imageStore( ioDiffuse, cell, vec4( c.rgb + arrived, c.a ) );
 	}
 }

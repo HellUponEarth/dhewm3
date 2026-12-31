@@ -200,6 +200,12 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkPTReuseNeighbors` / `r_vkPTReuseRadius` | `3` / `20` | Neighbors whose paths a pixel looks at (0 = none), and how many pixels away. |
 | `r_vkPTReuseRays` | `1` | Ask with rays which neighbors see the chosen path; 0 is faster and darkens corners. |
 | `r_vkPTReuseRoughness` / `r_vkPTReuseDistance` | `0.25` / `8` | Reflections at least this rough and hits at least this far (world units) are shared by their hit, the others by their random numbers (ReSTIR PT) or not at all (ReSTIR GI). |
+| `r_vkPTReusePaired` | `0` | Neighbors share paths as partners by a table, and a pixel shows the light of all their paths (after "ReSTIR PT Enhanced"). One ray a partner instead of one more than neighbors. `0` = as before. |
+| `r_vkPTReuseFootprint` | `0.02` | Paired sharing: a hit is shared when one ray stands for at least this many hundredths of a pixel's area there; `0` = by `r_vkPTReuseDistance`. |
+| `r_vkPTReuseKeep` | `0` | Paired sharing: a pixel starts the next frame from a path it took from its partners (experimental). |
+| `r_vkPTReuseRepeats` / `r_vkPTReuseRepeatsHistory` / `r_vkPTReuseRepeatsPower` | `1` / `1` / `0.1` | With `r_vkPTReuseKeep`: where many pixels hold a copy of the same path it is kept for a shorter time, down to this history, this soon. |
+| `r_vkPTHalfRes` | `0` | Trace one pixel of every 2 x 2 block, a different one each frame, and fill in the rest for the denoiser: `1` = always, `2` = while `r_vkPTAuto` needs to save time. A quarter of the rays, about twice the noise before the denoiser. |
+| `r_vkPTSort` | `0` | The trace pass runs as a ray generation shader and the card sorts its rays by what they hit before shading them (shader execution reordering). `1` = where the card sorts (RTX 40 and newer), `2` = the same shader without sorting, to compare. |
 | `r_vkPTDenoise` / `r_vkPTFilterIterations` / `r_vkPTHistoryFrames` | `1` / `4` / `32` | Denoiser on/off, a-trous iterations, longest temporal history. |
 | `r_vkPTDiffuseAlpha` / `r_vkPTSpecularAlpha` | `0.05` / `0.1` | Least share of the new frame in the denoiser history. |
 | `r_vkPTPhiLuminance` / `r_vkPTPhiNormal` | `4` / `128` | Denoiser edge stopping: luminance tolerance in standard deviations, normal power. |
@@ -899,6 +905,38 @@ the temporal upscale brings the result to the output resolution. Subviews keep t
   Measured on two levels with the software driver (320x180): the same average light as without it (within 3 percent for
   ReSTIR GI), the bounce light flickers about 40 to 45 percent less after the denoiser, and the path tracing pass takes 1.8 (GI) to
   2.1 (PT) times as long. ReSTIR PT was not clearly cleaner than GI there, hence the default. Not measured on a GPU yet.
+* **Paired sharing** (`r_vkPTReusePaired 1`, off by default), written from the paper "ReSTIR PT Enhanced" (Lin, Kettunen and
+  Wyman, 2026), not from NVIDIA's code. Tables give every pixel its partners, and the partner's entry leads back
+  (`VK_PT_MakeLinks`: neighbors that change places in 2 x 2 blocks until they are spread like a bell curve; the tables are laid
+  over the screen turned and moved anew each frame). `pt_pair_shift.comp` moves every pixel's path to its partners, with one ray
+  each that asks whether the hit is in sight, and keeps what they would see of it; `pt_pair_resolve.comp` then has both
+  directions of every pair and adds the light of all paths, each weighted by who was how likely to find it (pairwise
+  weights). No path is chosen by its brightness there, which takes colored grain out. Also from the paper: the test of when a
+  hit may be shared goes by the area a ray stands for (`r_vkPTReuseFootprint`), and `pt_repeats.comp` counts the copies of a
+  path in the 17 x 17 pixels around, which shortens its history when `r_vkPTReuseKeep` lets paths travel from pixel to pixel.
+  Not taken from the paper: one reservoir for direct and indirect light, Russian roulette, compacted replays, the forced
+  connection to a light, the second motion vector. Memory: 4 + 12 bytes a partner for every traced pixel (83 MB at 1080p with
+  3 partners), tables 0.8 MB.
+  Measured like the sharing above (software driver, two levels, picture rendered at 213x120): average light within 2 percent
+  of path tracing without sharing, noise per frame the same as the former sharing (0.57 against 0.59 and 0.33 against 0.31
+  of the light), the sharing step 38 to 44 ms against 38 to 49. The paper's gain of 2 to 3 times is over a sharing that moves
+  every path both ways; ours never did, so the pairs save one ray of four, not half the work. With 2 partners the step took
+  26 ms and with 1 partner 18, and the noise of a still view did not rise (`r_vkPTReuseNeighbors`). Not measured on a GPU.
+* **Half resolution** (`r_vkPTHalfRes`): the passes before the denoiser work on a grid of cells (`pt_common.glsl`), one cell a
+  pixel, or one a block of 2 x 2 pixels of which a different one is traced each frame, all four in four frames. Reservoirs and
+  paths are kept by cell. `pt_upsample.comp` gives every pixel the light of the traced pixels around it that show its surface
+  (depth, normal, roughness), so the denoiser gets a full picture and its history stays by pixel. The light is stored without
+  the surface's color, so textures stay sharp; edges of shadows and reflections are softer until the four frames have passed.
+  Measured as above: the path tracing pass took 53 to 60 ms instead of 110, the average light stayed within 2 percent, the
+  error of one frame before the denoiser was 1.4 to 2.1 times as high, and the same as at full resolution once 128 frames
+  were averaged. How it looks in motion with AMD's denoiser has to be seen in game.
+* **Sorted rays** (`r_vkPTSort`): `compile_shaders.py` builds `pt_trace.comp` and `pt_reuse_trace.comp` a second and third time
+  as ray generation shaders (`.rgen`, `.sort.rgen`). They still ask with ray queries; the sorted one calls
+  `reorderThreadNV` between finding a hit and reading its textures (`TraceScene` in `gi_trace.glsl`), with the hit's instance
+  as the hint, so that rays that go on alike run together. Needs `VK_KHR_ray_tracing_pipeline` and
+  `VK_NV_ray_tracing_invocation_reorder`; the log says at start whether the card sorts. The pipelines are made when the
+  option is first turned on. The software driver cannot sort: there the unsorted ray generation shader gave the same
+  picture and time as the compute shader, and Vulkan's validation layer had nothing to say. The gain is unmeasured.
 * **Reflections** (`HitRadiance()` in `pt_path.glsl`): monitors and door panels give the room 160 times the light of their picture
   (`r_vkScreenGlow`); a reflected ray takes that back and shows the picture as the eye sees it. It also reads the light at its
   hit on the texture there instead of the one color of a cache cell, and doesn't use a cell that a wall shares with a monitor.
@@ -926,8 +964,7 @@ the noise per frame down from 0.034 to 0.019; one bounce of indirect light (14 p
 matches a CPU Monte Carlo integral within 0.1 percent; temporal accumulation (with and without history),
 an a-trous iteration and the compose pass match CPU evaluations within half float precision.
 
-Not yet: shader execution reordering (needs `VK_NV_ray_tracing_invocation_reorder` and ray tracing
-pipelines; ray queries in compute are used now), opacity micromaps, sun/sky sampling beyond Doom 3's
+Not yet: opacity micromaps, sun/sky sampling beyond Doom 3's
 lights, the trained ray reconstruction, path traced translucency. Needs a check in game: light flicker from
 the reservoir key when two lights share a position.
 

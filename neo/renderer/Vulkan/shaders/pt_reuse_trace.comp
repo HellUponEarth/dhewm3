@@ -9,6 +9,14 @@
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
+// compile_shaders.py builds this file three times: as the compute shader, as a ray generation shader (PT_RAYGEN) and as one
+// that sorts its rays (PT_SORT, r_vkPTSort)
+#ifdef PT_RAYGEN
+#extension GL_EXT_ray_tracing : require
+#ifdef PT_SORT
+#extension GL_NV_shader_invocation_reorder : require
+#endif
+#endif
 #include "lighting_common.glsl"
 #include "pbr_brdf.glsl"
 #include "wet_surface.glsl"
@@ -32,11 +40,14 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 #include "pt_path.glsl"
 #include "pt_reuse_common.glsl"
 
+#ifndef PT_RAYGEN
 layout( local_size_x = 8, local_size_y = 8 ) in;
+#endif
 
 layout( set = 0, binding = 18 ) uniform texture2D motion;		// uv now - uv last frame
 layout( set = 0, binding = 23 ) uniform texture2D prevGuide;	// last frame: octahedral normal, view distance
 layout( std430, set = 0, binding = 34 ) readonly buffer PrevPaths { PackedPath prevPaths[]; };
+layout( set = 0, binding = 37 ) uniform texture2D prevRepeats;	// last frame: share of the cells around a cell with a copy of its path
 layout( std430, set = 0, binding = 404 ) writeonly buffer OutPaths { PackedPath outPaths[]; };
 layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D outDiffuse;		// direct light / diffuse albedo
 layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D outSpecular;
@@ -104,35 +115,47 @@ PreviousPath
 	Last frame's path of the same surface
 ====================
 */
-bool PreviousPath( ivec2 pixel, ivec2 size, PTSurface s, out Path path, out vec3 origin ) {
+bool PreviousPath( ivec2 pixel, PTSurface s, out Path path, out vec3 origin ) {
 	vec2 uv = ( vec2( pixel ) + 0.5 ) * lc.renderSize.zw - texelFetch( motion, pixel, 0 ).rg;
 	ivec2 prev = ivec2( floor( uv * lc.renderSize.xy ) );
-	if ( any( lessThan( prev, ivec2( 0 ) ) ) || any( greaterThanEqual( prev, size ) ) ) {
+	if ( any( lessThan( prev, ivec2( 0 ) ) ) || any( greaterThanEqual( prev, ivec2( lc.renderSize.xy ) ) ) ) {
 		return false;
 	}
+	ivec2 prevCell = PrevGridCell( prev );
+	prev = PrevGridPixel( prevCell );
 	vec4 g = texelFetch( prevGuide, prev, 0 );
 	if ( g.z <= 0.0 || abs( g.z - s.w ) >= 0.1 * s.w || dot( OctDecode( g.xy ), s.n ) <= 0.9 ) {
 		return false;
 	}
-	path = UnpackPath( prevPaths[uint( prev.y ) * uint( size.x ) + uint( prev.x )] );
-	path.samples = min( path.samples, float( pt.reuse.z ) );
+	path = UnpackPath( prevPaths[GridIndex( prevCell )] );
+	// a path that many cells around hold a copy of counts for less, down to pt.pair2.y: new ones take its place sooner
+	float most = float( pt.reuse.z );
+	if ( ( pt.pair.x & PAIR_REPEATS ) != 0u ) {
+		float repeats = texelFetch( prevRepeats, prevCell, 0 ).r;
+		most = repeats > 0.0 ? mix( most, min( most, pt.pair2.y ), pow( repeats, pt.pair2.z ) ) : most;
+	}
+	path.samples = min( path.samples, most );
 	path.flags &= ~PATH_SEEN;
 	origin = PrevOrigin( prev, g );
 	return path.samples > 0.0;
 }
 
 void main() {
-	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+#ifdef PT_RAYGEN
+	ivec2 cell = ivec2( gl_LaunchIDEXT.xy );
+#else
+	ivec2 cell = ivec2( gl_GlobalInvocationID.xy );
+#endif
 	// Never true. Mesa's software driver (25.2, used for tests) crashes in the irradiance volumes when only some of a group's
 	// pixels have fetched gc before: this makes all of them fetch it.
 	if ( gc.probeParams.x > 1024u ) {
 		return;
 	}
-	ivec2 size = ivec2( lc.renderSize.xy );
-	if ( any( greaterThanEqual( pixel, size ) ) ) {
+	if ( any( greaterThanEqual( cell, GridSize() ) ) ) {
 		return;
 	}
-	uint index = uint( pixel.y ) * uint( size.x ) + uint( pixel.x );
+	ivec2 pixel = GridPixel( cell );
+	uint index = GridIndex( cell );
 	PackedPath none;
 	none.hitWeight = vec4( 0.0 );
 	none.data = uvec4( 0u );
@@ -144,16 +167,16 @@ void main() {
 	}
 	if ( !lit ) {
 		outPaths[index] = none;
-		imageStore( outDiffuse, pixel, vec4( 0.0 ) );
-		imageStore( outSpecular, pixel, vec4( 0.0 ) );
+		imageStore( outDiffuse, cell, vec4( 0.0 ) );
+		imageStore( outSpecular, cell, vec4( 0.0 ) );
 		return;
 	}
 	uint state = RngSeed( pixel, pt.params.x, 2u );
 	vec3 origin = PathOrigin( s );
 	vec3 diffuse, specular;
-	ReservoirLight( pixel, s, origin, max( DiffuseAlbedo( s ), vec3( 0.01 ) ), state, diffuse, specular );
-	imageStore( outDiffuse, pixel, vec4( diffuse, 0.0 ) );
-	imageStore( outSpecular, pixel, vec4( specular, 0.0 ) );
+	ReservoirLight( index, s, origin, max( DiffuseAlbedo( s ), vec3( 0.01 ) ), state, diffuse, specular );
+	imageStore( outDiffuse, cell, vec4( diffuse, 0.0 ) );
+	imageStore( outSpecular, cell, vec4( specular, 0.0 ) );
 
 	// this frame's path
 	Path chosen;
@@ -169,7 +192,7 @@ void main() {
 	bool both = false;		// last frame's reservoir could have held the chosen path as well
 	Path prev;
 	vec3 prevOrigin;
-	if ( ( pt.params.z & PT_HISTORY ) != 0u && ( pt.reuse.x & REUSE_TEMPORAL ) != 0u && PreviousPath( pixel, size, s, prev, prevOrigin ) ) {
+	if ( ( pt.params.z & PT_HISTORY ) != 0u && ( pt.reuse.x & REUSE_TEMPORAL ) != 0u && PreviousPath( pixel, s, prev, prevOrigin ) ) {
 		bool replay = ( prev.flags & PATH_REPLAY ) != 0u;
 		bool alive = true;
 		if ( ( prev.flags & PATH_LIGHT ) != 0u && !replay ) {

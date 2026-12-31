@@ -1,0 +1,107 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Path tracing at half resolution (r_vkPTHalfRes): the passes before this one traced one pixel of every block of 2 x 2, a
+// different one each frame. Here every pixel of the picture takes the light of the traced pixels around it that show its
+// surface, nearer ones first, and the denoiser goes on as if all had been traced. The light is kept without the color of
+// the surface (pt_trace.comp), so textures stay as sharp as they are; what gets softer are the edges of shadows and
+// reflections, until the four frames of a block have come by in the denoiser's history.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+#define PT_NO_LIGHTS
+#include "pt_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 33 ) uniform texture2D curGuide;		// octahedral normal, view distance, roughness
+layout( set = 0, binding = 39 ) uniform texture2D tracedDiffuse;	// a texel a cell
+layout( set = 0, binding = 40 ) uniform texture2D tracedSpecular;
+layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D outDiffuse;	// rgb: illumination / diffuse albedo
+layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D outSpecular;	// rgb: radiance, a: hit distance
+
+/*
+====================
+Likeness
+
+	How much a traced pixel shows the surface of this one
+====================
+*/
+float Likeness( vec4 g, vec3 n, ivec2 cell ) {
+	vec4 t = texelFetch( curGuide, GridPixel( cell ), 0 );
+	if ( t.z <= 0.0 ) {
+		return 0.0;
+	}
+	float depth = abs( t.z - g.z ) / ( 0.05 * g.z );
+	float facing = max( dot( OctDecode( t.xy ), n ), 0.0 );
+	float rough = abs( t.w - g.w ) * 4.0;
+	return exp( -depth * depth - rough * rough ) * pow( facing, 32.0 );
+}
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( pixel, ivec2( lc.renderSize.xy ) ) ) ) {
+		return;
+	}
+	vec4 g = texelFetch( curGuide, pixel, 0 );
+	if ( g.z <= 0.0 ) {
+		imageStore( outDiffuse, pixel, vec4( 0.0 ) );
+		imageStore( outSpecular, pixel, vec4( 0.0 ) );
+		return;
+	}
+	vec3 n = OctDecode( g.xy );
+	ivec2 size = GridSize();
+	// where the pixel lies between the traced ones
+	vec2 at = ( vec2( pixel ) - vec2( pt.grid.y & 1u, pt.grid.y >> 1u ) ) / float( pt.grid.x );
+	ivec2 base = ivec2( floor( at ) );
+	vec2 f = at - vec2( base );
+
+	vec3 diffuse = vec3( 0.0 );
+	vec4 specular = vec4( 0.0 );
+	float sum = 0.0, most = 0.0;
+	for ( int i = 0; i < 4; i++ ) {
+		ivec2 o = ivec2( i & 1, i >> 1 );
+		ivec2 cell = base + o;
+		if ( any( lessThan( cell, ivec2( 0 ) ) ) || any( greaterThanEqual( cell, size ) ) ) {
+			continue;
+		}
+		float w = ( o.x == 1 ? f.x : 1.0 - f.x ) * ( o.y == 1 ? f.y : 1.0 - f.y ) * Likeness( g, n, cell );
+		if ( w <= 0.0 ) {
+			continue;
+		}
+		vec4 s = texelFetch( tracedSpecular, cell, 0 );
+		diffuse += texelFetch( tracedDiffuse, cell, 0 ).rgb * w;
+		specular.rgb += s.rgb * w;
+		// the distance of a reflection is not a thing to average: the nearest sample's
+		if ( w > most ) {
+			most = w;
+			specular.a = s.a;
+		}
+		sum += w;
+	}
+	if ( sum < 1e-4 ) {
+		// an edge, a wire, a grate: nothing next to it shows this surface. Look further, and take any pixel before none
+		diffuse = vec3( 0.0 );
+		specular = vec4( 0.0 );
+		sum = most = 0.0;
+		ivec2 nearest = clamp( ivec2( floor( at + 0.5 ) ), ivec2( 0 ), size - 1 );
+		for ( int i = 0; i < 9; i++ ) {
+			ivec2 cell = nearest + ivec2( i % 3, i / 3 ) - 1;
+			if ( any( lessThan( cell, ivec2( 0 ) ) ) || any( greaterThanEqual( cell, size ) ) ) {
+				continue;
+			}
+			float w = Likeness( g, n, cell ) + ( cell == nearest ? 1e-6 : 0.0 );
+			vec4 s = texelFetch( tracedSpecular, cell, 0 );
+			diffuse += texelFetch( tracedDiffuse, cell, 0 ).rgb * w;
+			specular.rgb += s.rgb * w;
+			if ( w > most ) {
+				most = w;
+				specular.a = s.a;
+			}
+			sum += w;
+		}
+	}
+	imageStore( outDiffuse, pixel, vec4( diffuse / sum, 0.0 ) );
+	imageStore( outSpecular, pixel, vec4( specular.rgb / sum, specular.a ) );
+}

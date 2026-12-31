@@ -493,7 +493,7 @@ static const char *vkRequiredDeviceExtensions[] = {
 extern idCVar r_vkOpacityMicromaps;
 
 static const char *vkOptionalDeviceExtensions[] = {
-	VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME,		// path tracing mode (later stage)
+	VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME,		// the path tracer's sorted rays (r_vkPTSort)
 	VK_EXT_DEPTH_CLIP_ENABLE_EXTENSION_NAME,
 	VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
 	VK_EXT_DEVICE_FAULT_EXTENSION_NAME,
@@ -926,6 +926,46 @@ static bool VK_CreateDevice( void ) {
 			}
 		}
 	}
+	// Ray generation shaders, and the card sorting their rays before they are shaded (r_vkPTSort). Every RTX card takes the
+	// sorting extension; only those from the RTX 40 series on really sort, which the hint tells.
+	vkr.rayPipelines = false;
+	vkr.raySorting = 0;
+	vk::PhysicalDeviceRayTracingPipelineFeaturesKHR rayPipelines;
+	vk::PhysicalDeviceRayTracingInvocationReorderFeaturesNV raySorting;
+	// NVRHI hands every such pipeline a (empty) list of libraries, which takes VK_KHR_pipeline_library
+	if ( VK_HasExtension( exts, VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME ) && VK_HasExtension( exts, VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME ) ) {
+		vk::PhysicalDeviceFeatures2 query;
+		query.pNext = &rayPipelines;
+		pd.getFeatures2( &query );
+		if ( rayPipelines.rayTracingPipeline ) {
+			vkr.rayPipelines = true;
+			rayPipelines = vk::PhysicalDeviceRayTracingPipelineFeaturesKHR();
+			rayPipelines.rayTracingPipeline = VK_TRUE;
+			rayPipelines.pNext = const_cast<void *>( dinfo.pNext );
+			dinfo.pNext = &rayPipelines;
+			native.deviceExtensions.Append( VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME );
+			if ( VK_HasExtension( exts, VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME ) ) {
+				query.pNext = &raySorting;
+				pd.getFeatures2( &query );
+				if ( raySorting.rayTracingInvocationReorder ) {
+					vk::PhysicalDeviceRayTracingInvocationReorderPropertiesNV hint;
+					vk::PhysicalDeviceProperties2 props2;
+					props2.pNext = &hint;
+					pd.getProperties2( &props2 );
+					vkr.raySorting = hint.rayTracingInvocationReorderReorderingHint == vk::RayTracingInvocationReorderModeNV::eReorder ? 2 : 1;
+					raySorting.pNext = const_cast<void *>( dinfo.pNext );
+					dinfo.pNext = &raySorting;
+					native.deviceExtensions.Append( VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME );
+				}
+			}
+			extNames.Clear();		// the list may have moved the strings
+			for ( int i = 0; i < native.deviceExtensions.Num(); i++ ) {
+				extNames.Append( native.deviceExtensions[i].c_str() );
+			}
+		}
+	}
+	common->Printf( "Vulkan: ray generation shaders %s, sorted rays (r_vkPTSort) %s\n", vkr.rayPipelines ? "yes" : "no",
+		vkr.raySorting == 2 ? "yes" : vkr.raySorting == 1 ? "accepted, but this card doesn't sort" : "no" );
 	dinfo.queueCreateInfoCount = numQueueInfos;
 	dinfo.pQueueCreateInfos = qinfos;
 	dinfo.enabledExtensionCount = extNames.Num();

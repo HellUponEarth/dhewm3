@@ -5,7 +5,8 @@
 # building the engine needs no shader compiler.
 # Run it after changing a shader: python3 compile_shaders.py  (needs glslangValidator from the Vulkan SDK
 # or the glslang-tools package). Every *.vert / *.frag / *.comp / *.mesh / *.task file is compiled, and those that include
-# half.glsl a second time with 16-bit maths, under the name with ".16" behind it.
+# half.glsl a second time with 16-bit maths, under the name with ".16" behind it. Those with "#ifdef PT_RAYGEN" are compiled
+# as ray generation shaders too, under the names with ".rgen" and ".sort.rgen" in place of ".comp".
 import os, subprocess, sys, tempfile
 
 here = os.path.dirname( os.path.abspath( __file__ ) )
@@ -50,8 +51,14 @@ table = []
 builds = []		# name in the table, file, options
 for name in sources:
 	builds.append( ( name, name, [] ) )
-	if '#include "half.glsl"' in open( os.path.join( here, name ) ).read():
+	text = open( os.path.join( here, name ) ).read()
+	if '#include "half.glsl"' in text:
 		builds.append( ( name + '.16', name, [ '-DHALF_FLOATS' ] ) )
+	# a compute shader that can also run as a ray generation shader, with and without sorting its rays (r_vkPTSort)
+	if '#ifdef PT_RAYGEN' in text:
+		stem = name[:-len( '.comp' )]
+		builds.append( ( stem + '.rgen', name, [ '-S', 'rgen', '-DPT_RAYGEN' ] ) )
+		builds.append( ( stem + '.sort.rgen', name, [ '-S', 'rgen', '-DPT_RAYGEN', '-DPT_SORT' ] ) )
 
 with tempfile.TemporaryDirectory() as tmp:
 	for name, source, options in builds:
