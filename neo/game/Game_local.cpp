@@ -51,6 +51,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/FileSystem.h"
 #include "renderer/ModelManager.h"
 #include "renderer/ScreenColor.h"	// Code Modification - Screen Lights
+#include "ui/ScreenButtons.h" // Code Modification - Play Bot
+#include "PlayBot.h" // Code Modification - Play Bot
 
 #include "gamesys/SysCvar.h"
 #include "gamesys/SysCmds.h"
@@ -114,6 +116,7 @@ idAASFileManager *			AASFileManager = NULL;
 idCollisionModelManager *	collisionModelManager = NULL;
 idJobSystem *				jobSystem = NULL; // Code Modification - Job System
 const screenColorService_t *screenColors = NULL; // Code Modification - Screen Lights
+const screenButtonsService_t *screenButtons = NULL; // Code Modification - Play Bot
 const gameRateService_t *	gameRate = NULL; // Code Modification - Game Steps
 idCVar *					idCVar::staticVars = NULL;
 
@@ -166,6 +169,11 @@ extern "C" ID_GAME_API gameExport_t *GetGameAPI( gameImport_t *import ) {
 			screenColors = static_cast<const screenColorService_t *>( import->importEx->GetEngineExtension( SCREEN_COLOR_EXTENSION, SCREEN_COLOR_VERSION ) );
 		}
 		// End of Code Modification - Screen Lights
+		// Code Modification - Play Bot
+		if ( import->importEx ) {
+			screenButtons = static_cast<const screenButtonsService_t *>( import->importEx->GetEngineExtension( SCREEN_BUTTONS_EXTENSION, SCREEN_BUTTONS_VERSION ) );
+		}
+		// End of Code Modification - Play Bot
 		// Code Modification - Game Steps
 		if ( import->importEx ) {
 			gameRate = static_cast<const gameRateService_t *>( import->importEx->GetEngineExtension( GAME_RATE_EXTENSION, GAME_RATE_VERSION ) );
@@ -2627,6 +2635,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 
 		// see if a target_sessionCommand has forced a changelevel
 		if ( sessionCommand.Length() ) {
+			idPlayBot::SessionCommand( sessionCommand );	// Code Modification - Play Bot: notes that the level is finished
 			idStr::Copynz( ret.sessionCommand, sessionCommand, sizeof( ret.sessionCommand ) );
 			break;
 		}

@@ -991,6 +991,7 @@ set(src_ui
 	ui/MarkerWindow.cpp
 	ui/RegExp.cpp
 	ui/RenderWindow.cpp
+	ui/ScreenButtons.cpp
 	ui/SimpleWindow.cpp
 	ui/SliderWindow.cpp
 	ui/UserInterface.cpp
@@ -1138,6 +1139,8 @@ set(src_game_shared
 	game_shared/Organs.cpp
 	game_shared/physics/JoltRagdoll.cpp
 	game_shared/physics/JoltWorld.cpp
+	game_shared/PlayBot.cpp
+	game_shared/PlayBotGrid.cpp
 	game_shared/PoseInertia.cpp
 	game_shared/PrecacheSpawns.cpp
 	game_shared/ProcAnim.cpp

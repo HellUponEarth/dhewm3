@@ -211,6 +211,7 @@ typedef struct {
 
 class idPlayer : public idActor {
 	friend class			idCoop;	// Code Modification - Co-op
+	friend class idPlayBot;		// Code Modification - Play Bot: looks at what the player is focused on
 
 public:
 	enum {

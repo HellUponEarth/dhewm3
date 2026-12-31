@@ -48,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/Window.h"
 
 #include "ui/UserInterfaceLocal.h"
+#include "ui/ScreenButtons.h"	// Code Modification - Play Bot
 
 #include "renderer/tr_local.h" // glConfig for winWidth/winHeight
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
@@ -69,6 +70,7 @@ idUserInterfaceManager *	uiManager = &uiManagerLocal;
 void idUserInterfaceManagerLocal::Init() {
 	screenRect = idRectangle(0, 0, 640, 480);
 	dc.Init();
+	UI_InitScreenButtons();	// Code Modification - Play Bot: before the game library is loaded
 }
 
 void idUserInterfaceManagerLocal::Shutdown() {

@@ -52,6 +52,9 @@ public:
 						// from the gui's coordinates to those of the whole screen (both 640 x 480)
 	static void			ToScreen( const idUserInterface *gui, float &x, float &y );
 
+						// who gets a click at this place, also used for the screens in the levels (ScreenButtons.cpp)
+	static idWindow *	FindClicked( idWindow *window, float x, float y, bool &blocked );
+
 private:
 	typedef struct {
 		idStr			text;
@@ -60,7 +63,6 @@ private:
 
 	static void			CollectLabels( idWindow *window, idList<label_t> &labels );
 	static void			CollectValues( idWindow *window, idWindow *desktop, const idList<label_t> &labels, idList<guiTarget_t> &targets );
-	static idWindow *	FindClicked( idWindow *window, float x, float y, bool &blocked );
 	static bool			IsValue( idWindow *window );
 	static bool			IsList( idWindow *window );
 	static idRectangle	ScreenRect( const idWindow *window, const idRectangle &rect );

@@ -53,6 +53,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ai/AI.h"
 #include "WorldSpawn.h"
 #include "Player.h"
+#include "PlayBot.h" // Code Modification - Play Bot
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Camera.h"
@@ -7610,6 +7611,7 @@ void idPlayer::Think( void ) {
 	// grab out usercmd
 	usercmd_t oldCmd = usercmd;
 	usercmd = gameLocal.usercmds[ entityNumber ];
+	idPlayBot::Think( this );	// Code Modification - Play Bot: g_playBot holds the controls instead of the player
 	buttonMask &= usercmd.buttons;
 	usercmd.buttons &= ~buttonMask;
 
