@@ -1803,6 +1803,7 @@ static CVarOption videoOptionsImmediately[] = {
 	// End of Code Modification - Scarier Visuals
 	CVarOption( "r_sss", "Skin Subsurface Scattering", OT_BOOL ),
 	CVarOption( "r_sssStrength", "Subsurface Scattering Strength", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "r_sssTransmit", "Light Through Thin Skin (0 = off)", OT_FLOAT, 0.0f, 4.0f ),	// Code Modification - Skin Transmission
 
 	CVarOption( "Renderer: Reflections and Surfaces" ),
 	CVarOption( "r_vkReflections", "Reflections (needs Global Illumination)", OT_BOOL ),

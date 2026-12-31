@@ -1549,6 +1549,10 @@ void					VK_SSS_Init( void );
 void					VK_SSS_Shutdown( void );
 // blurs the skin pixels of the main view's lit image; returns the last pass, -1 when off
 int						VK_SSS_AddPasses( const viewDef_t *view, nvrhi::ITexture *litImage, int renderWidth, int renderHeight );
+// light through thin skin (r_sssTransmit): constants of the lighting pass, which sends the rays
+void					VK_SSS_PrepareTransmission( bool shadowRays );
+void					VK_SSS_WriteTransmission( nvrhi::ICommandList *cmd );
+nvrhi::IBuffer *		VK_SSS_TransmissionConstants( void );
 
 // virtual texturing (vk_vt.cpp, VirtualTexture.cpp)
 const uint32_t VK_VT_FEEDBACK		= 1;	// write the page requests of this view
