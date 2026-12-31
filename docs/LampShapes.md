@@ -13,7 +13,7 @@ Code: `neo/renderer/LampShapes.h` (overview and where to start a change), `LampS
 |---|---|---|
 | Shadows | every lamp is a ball: the same soft edge all around | a tube softens shadows along its length and keeps them sharp across it; a panel softens both ways by its sides |
 | Highlights on smooth surfaces (PBR materials, `r_pbr 1`) | a dot | a streak under a tube, a patch under a panel, a round spot under a bulb, larger and weaker the closer and bigger the lamp |
-| Where the light goes | the same in all directions | by the lamp's profile: most straight out from a ceiling or wall lamp, less to the sides, none back into what it hangs on |
+| Where the light goes | the same in all directions | by the lamp's profile: more straight out from a ceiling or wall lamp, less back into what it hangs on |
 
 ## The shape of a lamp
 
@@ -47,17 +47,20 @@ of a product:
 
 | Name | Lamp | Given to |
 |---|---|---|
-| `bulkhead` | bulb under a dome on a wall or ceiling | bulbs |
-| `tube` | bare tube on a batten: evenly around it, nothing out of its ends | tubes |
-| `panel` | flat glowing panel | panels |
+| `bulkhead` | bulb under a dome on a wall or ceiling: 8 % more straight out, a quarter into its wall | bulbs |
+| `tube` | bare tube on a batten: 3 % more straight out, the batten shades what is behind | tubes |
+| `panel` | flat glowing panel: 9 % more straight out, a tenth behind it | panels |
 | `downlight` | bulb deep in a can, a cone | by name only |
 
-**Brightness.** A profile only moves light about, it does not add or remove any on purpose. Every profile is scaled
-so that a room keeps the brightness its lights were tuned for: its mean over the directions the lamp faces counts in
-full and the light it no longer throws back at its own ceiling or wall is handed out again for six tenths
-(`LAMP_PROFILE_BACK` in `LampShapes.cpp`). That figure was fitted in a test room: over seven views, the mean brightness
-with profiles was within 1 % of the one without, single views between -12 % and +14 %, because the light sits in
-other places now. A room lit mostly by the wall behind its lamps gets darker, one lit from above its floor brighter.
+The three that lights get by themselves are careful: **to the sides they leave the light exactly as it was**, add a
+little straight out of the lamp and take light from the wall or ceiling the lamp hangs on. More than that little made
+the test room brighter than its lights were tuned for. A real lamp is weaker to its sides, but
+the lamp of a lift or a closet lights its doors and walls from the side, and with the game's weak bounce light they went
+dark. A measured file or `downlight`, named in a block, is used as it is.
+
+**Brightness.** A measured profile is scaled so that a room keeps the brightness its lights were tuned for: its mean
+over the directions the lamp faces counts in full and the light it no longer throws back at its own ceiling or wall is
+handed out again for six tenths (`LAMP_PROFILE_BACK` in `LampShapes.cpp`, fitted in a test room).
 
 No photometric file of a manufacturer is part of this repository: they belong to their makers. Files you add are yours
 to check.
