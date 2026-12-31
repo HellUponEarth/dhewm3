@@ -15,6 +15,7 @@ enum D3ImGuiWindow {
 	D3_ImGuiWin_Settings    = 1, // advanced dhewm3 settings menu
 	D3_ImGuiWin_Demo        = 2, // ImGui demo window
 	D3_ImGuiWin_Studio       = 4, // Code Modification - Studio Editor: the in-engine level editor (framework/studio)
+	D3_ImGuiWin_HDRSetup    = 8, // Code Modification - HDR Setup: the picture setup with its test pictures (framework/HDRSetup.cpp)
 	// next should be 4, then 8, etc so a bitmask can be used
 };
 

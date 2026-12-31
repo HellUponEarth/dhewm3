@@ -1657,6 +1657,7 @@ void					VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int w
 extern idCVar r_vkHDROutput;
 extern idCVar r_vkHDRPaperWhite;
 extern idCVar r_vkHDRPeak;
+extern idCVar r_vkHDRTest;
 
 // what is left of a surface's light when it is burnt, see idRenderWorld::SetCharred(). Less than this and a heap
 // of burnt pieces is a black hole without any shape, as the contrast of the picture takes the rest

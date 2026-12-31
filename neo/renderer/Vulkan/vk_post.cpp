@@ -40,6 +40,10 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //   god rays        before the tone map: the glow mask (emissive G-buffer, the void) blurred toward the
 //                   brightest lights on screen, added before the exposure (r_vkGodRays)
 //   edge AA         after the tone map: luma edge search and blend, before the final pass (r_vkEdgeAA)
+//
+// and what a camera lens does with a strong lamp, added before the tone map (r_vkLensFlare, r_vkLensStreak, r_vkLensDirt):
+//   lens mask       what shines by itself and brightly, at half resolution, blurred down a chain of its own
+//   lens            ghosts, a ring and a streak made from that chain, and the dirt on the glass that the lamp lights up
 
 #include <nvrhi/nvrhi.h>
 
@@ -85,6 +89,18 @@ idCVar r_vkExposureSpeed( "r_vkExposureSpeed", "1.5", CVAR_RENDERER | CVAR_FLOAT
 idCVar r_vkBloom( "r_vkBloom", "0.15", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "bloom intensity (0 = off)", 0.0f, 4.0f );
 idCVar r_vkBloomThreshold( "r_vkBloomThreshold", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "brightness where bloom starts" );
 idCVar r_vkBloomKnee( "r_vkBloomKnee", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "softness of the bloom threshold" );
+// The lens: six small passes at half resolution and below, about 50 texture reads per half resolution pixel in all (some
+// 0.15 ms at 1080p on an RTX 2060 by the count of reads, not measured), and 8 MB for its pictures and the dirt. With all
+// three at 0 nothing of it runs. Only what shines by itself reaches it, a lamp, a screen, the sun, and only above
+// r_vkLensThreshold: a wall is never bright enough, however much light falls on it, so a dark room stays as dark as it is.
+idCVar r_vkLensFlare( "r_vkLensFlare", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"lens flares of strong lamps: faint copies of the lamp across the picture and a ring (0 = off)", 0.0f, 4.0f );
+idCVar r_vkLensStreak( "r_vkLensStreak", "0.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"lens: the bluish streak sideways through a strong lamp (0 = off)", 0.0f, 4.0f );
+idCVar r_vkLensDirt( "r_vkLensDirt", "0.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"lens: dust and smudges on the glass that light up around a strong lamp (0 = off)", 0.0f, 4.0f );
+idCVar r_vkLensThreshold( "r_vkLensThreshold", "0.7", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"lens: how bright a lamp must glow before the lens shows it (1 = white; higher = only the strongest lamps)", 0.05f, 8.0f );
 // the scene is in Doom 3's gamma space, where the ACES fit lifts
 // the mid tones by about half (0.18 becomes 0.28) and washes out the dark. Mode 2 keeps every value below the
 // knee as the old renderer showed it and only rolls the overbright highlights off; it is the default.
@@ -168,6 +184,7 @@ extern idCVar r_vkShowGBuffer;
 extern idCVar r_vkShowLighting;
 
 static const int VK_POST_BLOOM_MIPS = 6;
+static const int VK_POST_LENS_MIPS = 5;		// of the lens chain; its levels have the bloom chain's sizes
 
 // std140, mirrors PostConstants in post_common.glsl
 typedef struct {
@@ -189,6 +206,8 @@ typedef struct {
 	float		shaftSource[4][4];	// uv, reach, fade
 	float		shaftColor[4][4];	// tint
 	float		edgeAA[4];			// on, threshold, smallest contrast, sub pixel
+	float		flare[4];			// ghosts and ring, streak, dirt, threshold
+	float		flare2[4];			// levels of the lens chain, width / height, unused, on
 	float		mood[4];			// tint, on
 	float		fear[4];			// fear, heart beat, time
 } vkPostConstants_t;
@@ -217,6 +236,9 @@ enum {
 	PP_EXPOSURE,
 	PP_BLOOM_DOWN,		// one set per level
 	PP_BLOOM_UP,		// one set per level
+	PP_LENS_MASK,
+	PP_LENS_DOWN,		// one set per level; the bloom's downsample shader
+	PP_LENS,
 	PP_TONEMAP,
 	PP_DOF_FOCUS,
 	PP_DOF_COC,
@@ -258,6 +280,11 @@ static struct {
 	// (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays,
 	// 16 MB for edge AA)
 	nvrhi::TextureHandle			dofHalf, dofBlur, dofOut, shaftMask, shafts, edgeOut;
+	// the lens: its light at half resolution, and the dirt on its glass (kept over a change of the window's size)
+	nvrhi::TextureHandle			lens, lensMask, lensDirt;
+	idList<byte>					lensDirtPixels;	// until they are uploaded
+	bool							lensDirtPending;
+	bool							useLens;
 	nvrhi::BufferHandle				focus;
 	bool							clearFocus;
 	bool							useDof, useShafts, useEdgeAA;
@@ -402,7 +429,27 @@ static void VK_Post_Fill( int pass, int level, nvrhi::BindingSetDesc &d ) {
 			// the god rays (the TAA history stands in
 			// before they are first made: the pass doesn't read it while r_vkGodRays is off)
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, vkpp.shafts ? vkpp.shafts.Get() : vkpp.history[0].Get() ) );
+			// the lens light, with the same stand in
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 4, vkpp.lens ? vkpp.lens.Get() : vkpp.history[0].Get() ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkpp.toned ) );
+			break;
+		case PP_LENS_MASK:
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, VK_Post_Image() ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_GBuffer( VK_GBUFFER_EMISSIVE ) ) );
+			VK_Post_SceneItems( d );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 5, vkpp.exposure ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkpp.lensMask, nvrhi::Format::UNKNOWN, VK_Post_Mip( 0 ) ) );
+			break;
+		case PP_LENS_DOWN:
+			// never level 0, where the shader would apply the bloom's threshold
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkpp.lensMask, nvrhi::Format::UNKNOWN, VK_Post_Mip( Max( level, 1 ) - 1 ) ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, vkpp.exposure ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkpp.lensMask, nvrhi::Format::UNKNOWN, VK_Post_Mip( Max( level, 1 ) ) ) );
+			break;
+		case PP_LENS:
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkpp.lensMask ) );	// every level
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, vkpp.lensDirt ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkpp.lens ) );
 			break;
 		case PP_DOF_FOCUS:
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
@@ -615,7 +662,12 @@ void VK_Post_Init( void ) {
 		.setDebugName( "dof focus" ).setInitialState( nvrhi::ResourceStates::ShaderResource ).setKeepInitialState( true ) );
 	vkpp.clearFocus = true;
 	vkpp.useDof = vkpp.useShafts = vkpp.useEdgeAA = false;
+	vkpp.useLens = false;
+	vkpp.lensDirtPending = false;
 	vkpp.numShaftSources = 0;
+	VK_Post_SetupPass( PP_LENS_MASK, "post_lens_mask.comp", sizeof( vkHalfParms_t ) );
+	VK_Post_SetupPass( PP_LENS_DOWN, "post_bloom_down.comp", sizeof( vkBloomParms_t ) );
+	VK_Post_SetupPass( PP_LENS, "post_lens.comp", sizeof( vkHalfParms_t ) );
 	VK_Post_SetupPass( PP_DOF_FOCUS, "post_dof_focus.comp", 0 );
 	VK_Post_SetupPass( PP_DOF_COC, "post_dof_coc.comp", sizeof( vkHalfParms_t ) );
 	VK_Post_SetupPass( PP_DOF_BLUR, "post_dof_blur.comp", sizeof( vkHalfParms_t ) );
@@ -663,6 +715,9 @@ void VK_Post_Shutdown( void ) {
 	vkpp.constants = vkpp.exposure = nullptr;
 	vkpp.history[0] = vkpp.history[1] = vkpp.blurred = vkpp.toned = vkpp.bloomDown = vkpp.bloomUp = nullptr;
 	vkpp.dofHalf = vkpp.dofBlur = vkpp.dofOut = vkpp.shaftMask = vkpp.shafts = vkpp.edgeOut = nullptr;
+	vkpp.lens = vkpp.lensMask = vkpp.lensDirt = nullptr;
+	vkpp.lensDirtPixels.Clear();
+	vkpp.lensDirtPending = false;
 	vkpp.focus = nullptr;
 	vkpp.targetWidth = vkpp.targetHeight = 0;
 	vkpp.haveHistory = false;
@@ -696,6 +751,84 @@ static void VK_Post_EnsureTargets( void ) {
 	vkpp.haveHistory = false;
 	// the optional targets follow the window size
 	vkpp.dofHalf = vkpp.dofBlur = vkpp.dofOut = vkpp.shaftMask = vkpp.shafts = vkpp.edgeOut = nullptr;
+	vkpp.lens = vkpp.lensMask = nullptr;
+}
+
+/*
+====================
+VK_Post_LensDirtSpot
+
+	Adds a round spot with a soft rim to the dirt. ring: how much brighter its edge is than its middle, as
+	a grain of dust out of focus looks.
+====================
+*/
+static void VK_Post_LensDirtSpot( float *dirt, int width, int height, float x, float y, float radius, float stretch, float angle,
+								  float amount, float ring ) {
+	const float c = idMath::Cos( angle ), s = idMath::Sin( angle );
+	const int reach = (int)( radius * Max( stretch, 1.0f ) ) + 2;
+	const int x1 = Max( (int)x - reach, 0 ), x2 = Min( (int)x + reach, width - 1 );
+	const int y1 = Max( (int)y - reach, 0 ), y2 = Min( (int)y + reach, height - 1 );
+	for ( int py = y1; py <= y2; py++ ) {
+		for ( int px = x1; px <= x2; px++ ) {
+			const float dx = px - x, dy = py - y;
+			const float along = ( dx * c + dy * s ) / stretch, across = dy * c - dx * s;
+			const float d = idMath::Sqrt( along * along + across * across ) / radius;
+			if ( d >= 1.0f ) {
+				continue;
+			}
+			const float rim = 1.0f - Square( Square( d ) );	// flat, then falling off at the edge
+			dirt[py * width + px] += amount * rim * ( 1.0f + ring * Square( d ) );
+		}
+	}
+}
+
+/*
+====================
+VK_Post_MakeLensDirt
+
+	The glass in front of the camera: grains of dust out of focus, a few smudges of a thumb and fine scratches.
+	The same every time. 1 = this spot of the glass throws all the light that falls on it into the picture.
+====================
+*/
+static const int VK_POST_DIRT_WIDTH = 1024;
+static const int VK_POST_DIRT_HEIGHT = 576;
+
+static void VK_Post_MakeLensDirt( idList<byte> &pixels ) {
+	const int width = VK_POST_DIRT_WIDTH, height = VK_POST_DIRT_HEIGHT;
+	idList<float> dirt;
+	dirt.SetNum( width * height );
+	memset( dirt.Ptr(), 0, width * height * sizeof( float ) );
+	idRandom random( 1993 );
+	// dust: many small grains, few large ones
+	for ( int i = 0; i < 420; i++ ) {
+		const float size = random.RandomFloat();
+		const float radius = 2.5f + 30.0f * size * size * size;
+		VK_Post_LensDirtSpot( dirt.Ptr(), width, height, random.RandomFloat() * width, random.RandomFloat() * height, radius, 1.0f, 0.0f,
+			( 0.05f + 0.25f * random.RandomFloat() ) * ( 1.0f - 0.6f * size ), 0.8f );
+	}
+	// smudges: wide, faint and drawn out
+	for ( int i = 0; i < 26; i++ ) {
+		VK_Post_LensDirtSpot( dirt.Ptr(), width, height, random.RandomFloat() * width, random.RandomFloat() * height, 14.0f + 46.0f * random.RandomFloat(),
+			1.5f + 3.0f * random.RandomFloat(), random.RandomFloat() * idMath::PI, 0.03f + 0.06f * random.RandomFloat(), 0.0f );
+	}
+	// scratches: rows of tiny spots along a slightly bent line
+	for ( int i = 0; i < 36; i++ ) {
+		float x = random.RandomFloat() * width, y = random.RandomFloat() * height;
+		float angle = random.RandomFloat() * idMath::TWO_PI;
+		const float bend = random.CRandomFloat() * 0.01f;
+		const float amount = 0.04f + 0.10f * random.RandomFloat();
+		const int steps = 30 + random.RandomInt( 150 );
+		for ( int j = 0; j < steps; j++ ) {
+			VK_Post_LensDirtSpot( dirt.Ptr(), width, height, x, y, 1.1f, 1.0f, 0.0f, amount, 0.0f );
+			x += idMath::Cos( angle );
+			y += idMath::Sin( angle );
+			angle += bend;
+		}
+	}
+	pixels.SetNum( width * height );
+	for ( int i = 0; i < width * height; i++ ) {
+		pixels[i] = (byte)idMath::ClampInt( 0, 255, (int)( dirt[i] * 255.0f + 0.5f ) );
+	}
 }
 
 /*
@@ -705,7 +838,7 @@ VK_Post_EnsureEffectTargets
 	Made when an effect is first turned on
 ====================
 */
-static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA ) {
+static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA, bool lens ) {
 	const int halfW = ( vkr.width + 1 ) / 2, halfH = ( vkr.height + 1 ) / 2;
 	if ( dof && !vkpp.dofOut ) {
 		vkpp.dofHalf = VK_CreateImage( "dof half", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
@@ -718,6 +851,16 @@ static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA ) {
 	}
 	if ( edgeAA && !vkpp.edgeOut ) {
 		vkpp.edgeOut = VK_CreateImage( "edge aa", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	}
+	if ( lens && !vkpp.lens ) {
+		vkpp.lens = VK_CreateImage( "lens", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
+		vkpp.lensMask = VK_CreateImage( "lens mask", halfW, halfH, nvrhi::Format::RGBA16_FLOAT, VK_POST_LENS_MIPS );
+	}
+	if ( lens && !vkpp.lensDirt ) {
+		vkpp.lensDirt = VK_CreateImage( "lens dirt", VK_POST_DIRT_WIDTH, VK_POST_DIRT_HEIGHT, nvrhi::Format::R8_UNORM );
+		// the render thread uploads them (VK_Post_Resolve): the flag last, it may be looking already
+		VK_Post_MakeLensDirt( vkpp.lensDirtPixels );
+		vkpp.lensDirtPending = true;
 	}
 }
 
@@ -1004,6 +1147,15 @@ void VK_Look_Shine( const viewDef_t *view, float shine[4] ) {
 
 /*
 ====================
+VK_Post_LensOn
+====================
+*/
+static bool VK_Post_LensOn( void ) {
+	return r_vkLensFlare.GetFloat() > 0.0f || r_vkLensStreak.GetFloat() > 0.0f || r_vkLensDirt.GetFloat() > 0.0f;
+}
+
+/*
+====================
 VK_Post_BeginView
 ====================
 */
@@ -1080,7 +1232,7 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	const float beat = fmodf( vkpp.fear[2] * ( 1.0f + 0.7f * vkpp.fear[0] ), 1.0f );
 	vkpp.fear[1] = Max( expf( -Square( ( beat - 0.15f ) / 0.07f ) ), 0.7f * expf( -Square( ( beat - 0.4f ) / 0.08f ) ) );
 	vkpp.mood[3] = r_vkLevelTint.GetFloat() > 0.0f || vkpp.fear[0] > 0.0f ? 1.0f : 0.0f;
-	VK_Post_EnsureEffectTargets( r_vkDOF.GetBool() || vkpp.cinematicDof, r_vkGodRays.GetFloat() > 0.0f, r_vkEdgeAA.GetBool() );
+	VK_Post_EnsureEffectTargets( r_vkDOF.GetBool() || vkpp.cinematicDof, r_vkGodRays.GetFloat() > 0.0f, r_vkEdgeAA.GetBool(), VK_Post_LensOn() );
 
 	vkpp.active = true;
 	return true;
@@ -1168,6 +1320,19 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.exposure2[2] = frameTime;
 	// the up chain adds one level each step: the intensity is shared out over them
 	c.bloom[0] = bloomLevels > 0 ? r_vkBloom.GetFloat() / bloomLevels : 0.0f;
+	// the lens chain, like the bloom's: levels while the smallest stays at least 2 pixels
+	int lensLevels = 0;
+	while ( lensLevels < VK_POST_LENS_MIPS && ( outW >> ( lensLevels + 1 ) ) >= 2 && ( outH >> ( lensLevels + 1 ) ) >= 2 ) {
+		lensLevels++;
+	}
+	vkpp.useLens = lit && !headset && VK_Post_LensOn() && vkpp.lens && vkpp.lensMask && vkpp.lensDirt && lensLevels > 0;
+	c.flare[0] = r_vkLensFlare.GetFloat();
+	c.flare[1] = r_vkLensStreak.GetFloat();
+	c.flare[2] = r_vkLensDirt.GetFloat();
+	c.flare[3] = r_vkLensThreshold.GetFloat();
+	c.flare2[0] = (float)lensLevels;
+	c.flare2[1] = (float)outW / Max( outH, 1 );
+	c.flare2[3] = vkpp.useLens ? 1.0f : 0.0f;
 	c.bloom[1] = r_vkBloomThreshold.GetFloat();
 	c.bloom[2] = r_vkBloomKnee.GetFloat();
 	c.bloom[3] = (float)bloomLevels;
@@ -1283,6 +1448,31 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 		VK_Post_Dispatch( cmd, PP_BLOOM_UP, level, usedW, usedH, 8, &bp, sizeof( bp ) );
 	}
 
+	// the lens, added by the tone map
+	if ( vkpp.lensDirtPending ) {
+		cmd->writeTexture( vkpp.lensDirt, 0, 0, vkpp.lensDirtPixels.Ptr(), VK_POST_DIRT_WIDTH, VK_POST_DIRT_WIDTH * VK_POST_DIRT_HEIGHT );
+		vkpp.lensDirtPending = false;
+	}
+	if ( vkpp.useLens ) {
+		VK_Post_Dispatch( cmd, PP_LENS_MASK, 0, hp.halfSize[0], hp.halfSize[1], 8, &hp, sizeof( hp ) );
+		for ( int level = 1; level < lensLevels; level++ ) {
+			int texW, texH, usedW, usedH, sTexW, sTexH, sUsedW, sUsedH;
+			VK_Post_BloomLevel( level, &texW, &texH, &usedW, &usedH );
+			VK_Post_BloomLevel( level - 1, &sTexW, &sTexH, &sUsedW, &sUsedH );
+			vkBloomParms_t bp;
+			bp.destSize[0] = usedW;
+			bp.destSize[1] = usedH;
+			bp.level = level;
+			bp.pad = 0;
+			bp.sourceScale[0] = (float)sUsedW / sTexW;
+			bp.sourceScale[1] = (float)sUsedH / sTexH;
+			bp.sourceTexel[0] = 1.0f / sTexW;
+			bp.sourceTexel[1] = 1.0f / sTexH;
+			VK_Post_Dispatch( cmd, PP_LENS_DOWN, level, usedW, usedH, 8, &bp, sizeof( bp ) );
+		}
+		VK_Post_Dispatch( cmd, PP_LENS, 0, hp.halfSize[0], hp.halfSize[1], 8, &hp, sizeof( hp ) );
+	}
+
 	// god rays, added by the tone map
 	if ( vkpp.useShafts ) {
 		VK_Post_Dispatch( cmd, PP_SHAFT_MASK, 0, hp.halfSize[0], hp.halfSize[1], 8, &hp, sizeof( hp ) );
@@ -1293,7 +1483,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	{
 		int texW, texH, usedW, usedH;
 		VK_Post_BloomLevel( 0, &texW, &texH, &usedW, &usedH );
-		// + the god ray texture's scale
+		// + the god ray texture's scale, which is the lens texture's too
 		float tp[8] = { (float)usedW / texW, (float)usedH / texH, 1.0f / texW, 1.0f / texH,
 			hp.halfScale[0], hp.halfScale[1], hp.halfTexel[0], hp.halfTexel[1] };
 		// variant 1 reads the up chain, 0 the first downsample (a one level chain, or no bloom)

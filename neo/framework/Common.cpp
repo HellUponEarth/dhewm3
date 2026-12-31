@@ -76,6 +76,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "framework/Benchmark.h"	// Code Modification - Benchmark
 #include "framework/VoiceControl.h"	// Code Modification - Voice Controls
+#include "framework/HDRSetup.h"	// Code Modification - HDR Setup
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
@@ -2394,6 +2395,7 @@ void idCommonLocal::InitCommands( void ) {
 	// build helpers
 	Benchmark_Init();	// Code Modification - Benchmark
 	Voice_Init();	// Code Modification - Voice Controls
+	HDRSetup_Init();	// Code Modification - HDR Setup
 	cmdSystem->AddCommand( "startBuild", Com_StartBuild_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "prepares to make a build" );
 	cmdSystem->AddCommand( "finishBuild", Com_FinishBuild_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "finishes the build process" );
 

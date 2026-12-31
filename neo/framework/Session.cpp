@@ -63,6 +63,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 #include "framework/studio/Studio.h" // Code Modification - Studio Editor
 #include "framework/VoiceControl.h" // Code Modification - Voice Controls
+#include "framework/HDRSetup.h" // Code Modification - HDR Setup
 
 #if defined(__AROS__)
 #define CDKEY_FILEPATH CDKEY_FILE
@@ -2783,6 +2784,8 @@ void idSessionLocal::Draw() {
 
 	// draw debug graphs
 	DrawCmdGraph();
+
+	HDRSetup_Draw();	// Code Modification - HDR Setup: its test picture covers the game, the console stays on top
 
 	// draw the half console / notify console on top of everything
 	if ( !fullConsole ) {

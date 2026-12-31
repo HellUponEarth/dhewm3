@@ -16,13 +16,40 @@ layout( push_constant ) uniform PresentParms {
 	ivec4	sourceSize;		// x, y = source size, z, w = target size
 	vec4	gamma;			// x = brightness, y = 1 / gamma, z = knee of the tone curve, w = output mode
 	ivec4	view;			// where the 3D view lies in the source, z = 0: no 3D view
-	vec4	nits;			// x = paper white, y = brightest
+	vec4	nits;			// x = paper white, y = brightest, z = 1: the test picture for y
 } pc;
 
 layout( location = 0 ) in vec2 inUV;
 layout( location = 0 ) out vec4 outColor;
 
+const float SIGNAL_MAX_NITS = 10000.0;	// the most HDR10 can ask for
+
+/*
+====================
+PeakTest
+
+	The test picture of hdrSetup: a square that asks for more than any monitor has, with a cross of pc.nits.y in it.
+	A monitor shows both as bright as it can, so the cross is gone as soon as pc.nits.y is at or above what that is.
+	The square is small, because large bright areas make many monitors dim the whole picture.
+====================
+*/
+bool PeakTest( out vec3 nits ) {
+	vec2 size = vec2( pc.sourceSize.zw );
+	vec2 d = abs( gl_FragCoord.xy - size * vec2( 0.5, 0.4 ) ) / size.y;
+	if ( max( d.x, d.y ) > 0.16 ) {
+		return false;
+	}
+	bool cross = max( d.x, d.y ) < 0.11 && min( d.x, d.y ) < 0.035;
+	nits = vec3( cross ? pc.nits.y : SIGNAL_MAX_NITS );
+	return true;
+}
+
 void main() {
+	vec3 test;
+	if ( pc.nits.z > 0.5 && PeakTest( test ) ) {
+		outColor = vec4( HdrEncode( test, pc.gamma.w ), 1.0 );
+		return;
+	}
 	ivec2 p = ivec2( gl_FragCoord.xy * vec2( pc.sourceSize.xy ) / vec2( pc.sourceSize.zw ) );
 	p = clamp( p, ivec2( 0 ), pc.sourceSize.xy - 1 );
 	vec3 c = texelFetch( source, p, 0 ).rgb;

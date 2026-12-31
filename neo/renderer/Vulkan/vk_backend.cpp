@@ -3314,7 +3314,7 @@ static bool VK_PresentHDR( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb ) {
 		{ vkr.width, vkr.height, vkr.swapWidth, vkr.swapHeight },
 		{ r_brightness.GetFloat(), 1.0f / ( r_gamma.GetFloat() > 0.1f ? r_gamma.GetFloat() : 1.0f ), cvarSystem->GetCVarFloat( "r_vkToneMapKnee" ), (float)vkr.hdrOutput },
 		{ view[0], view[1], view[2], view[3] },
-		{ r_vkHDRPaperWhite.GetFloat(), r_vkHDRPeak.GetFloat(), 0.0f, 0.0f }
+		{ r_vkHDRPaperWhite.GetFloat(), r_vkHDRPeak.GetFloat(), r_vkHDRTest.GetBool() ? 1.0f : 0.0f, 0.0f }
 	};
 	cmd->setPushConstants( &pc, sizeof( pc ) );
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
