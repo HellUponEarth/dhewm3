@@ -1970,6 +1970,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Glass_Init( void )` Real-time reflections on glass (vk_glass.cpp, the front end's part is GlassReflections.cpp) after VK_Reflections_Init
 - function `void VK_Glass_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, bool packed )` What VK_Glass_Draw can ask for
 - function `void VK_Glass_Shutdown( void )`
+- variable `idCVar r_vkReflRayLength` length of the reflection rays (world units)
 - variable `static struct vkgl`
 - member `bool initialized`
 - member `const viewDef_t *view` the view that glass can be drawn in, NULL: none
@@ -3029,7 +3030,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Material_DrawDebug( nvrhi::ICommandList *cmd )` r_vkShowGBuffer
 - function `void VK_Material_Init( void )` Materials (vk_material.cpp) Compute material evaluation from the visibility buffer into the G-buffer: 1. classify: 8x8 tiles -> per material type tile lists, VRCS shading rate per tile 2. one indirect dispatch per material type: reconstruct the pixel's triangle, interpolate its attributes with analytic gradients, evaluate the material (once per VRCS group), write the G-buffer and per pixel ...
 - function `void VK_Material_Shutdown( void )`
-- variable `idCVar r_vkLiquidBody` brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)
 - variable `static const char *[4] vkDecalNames` premultiplied albedo, normal and specular hold weighted sums, so half floats; roughness: r roughness, g metalness, both * coverage, a coverage
 - variable `static const char *[6] vkGBufferNames`
 - variable `static const nvrhi::Format[4] vkDecalFormats`
@@ -4008,7 +4008,6 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkReflProbes "1"` reflection probes (ray traced captures)
 - cvar `r_vkReflRT "1"` ray traced reflections on smooth surfaces
 - cvar `r_vkReflRTRoughness "0.3"` roughest surface that gets ray traced reflections
-- cvar `r_vkReflRayLength "4096"` length of the reflection rays (world units)
 - cvar `r_vkReflResolution "2"` pixels per reflection ray along each side (1 = every pixel, 2 = a quarter of them)
 - cvar `r_vkReflTemporal "1"` temporal accumulation of the reflections
 - cvar `r_vkReflections "1"` reflections: screen space, ray traced on smooth surfaces, reflection probes (Vulkan, needs r_vkGI)
@@ -4508,6 +4507,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkFlesh "1"` wet film on the skin of monsters, on flesh and on eyes; with r_sss demons' skin also lets light through. 0 = off
 - cvar `r_vkKeepPoses "1"` keep posed monsters and their index lists on the graphics card until the pose changes; 0 = send and pose them in every frame
 - cvar `r_vkKeepScene "1"` Vulkan renderer: send only the parts of the surface tables that changed, and work out materials and shadow casters once per view
+- cvar `r_vkLiquidBody "0.28"` brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)
 - cvar `r_vkLiquidDepth "1.6"` blood and other decalTransmittance materials: how strongly their thickness darkens the surface below, 1 = as measured, higher = darker
 - cvar `r_vkLiquidGloss "0.12"` blood and other decalTransmittance materials: share of the light reflected when looked at straight on, 0 = the material's specular map (real blood: 0.022)
 - cvar `r_vkMarsSkyLight "1"` how strongly the sky of Mars (r_vkMarsSky) lights rooms and mirrors through the bounce light: 0 = not at all, 1 = as bright as it looks

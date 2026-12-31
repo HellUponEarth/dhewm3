@@ -1776,6 +1776,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idInteraction *idInteraction::entityPrev`
 - member `idInteraction *idInteraction::lightNext` for lightDef chains
 - member `idInteraction *idInteraction::lightPrev`
+- member `idInteraction *idInteraction::tableNext` in the same slot of the world's table
 - member `idRenderEntityLocal *idInteraction::entityDef` get space from here, if NULL, it is a pre-generated shadow volume from dmap
 - member `idRenderLightLocal *idInteraction::lightDef`
 - member `int idInteraction::dynamicModelFrameCount` so we can tell if a callback model animated
@@ -4904,8 +4905,10 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const int MAX_JOINED_DECALS`
 - cvar `r_decalMaxOverlap "8"` wet decals (blood) that may lie on one spot; the oldest one covered by a new decal is removed (0 = no limit)
 - cvar `r_skipUnchangedPose "1"` keep the skinned snapshot of an animated entity whose update has the same pose and parms as the last one
+- method `idInteraction *idRenderWorldLocal::FindInteraction( const idRenderLightLocal *ldef, const idRenderEntityLocal *edef ) const` Only with an interactionTable. NULL if the two have no interaction. Worker threads call it as well.
 - method `idRenderWorldLocal::idRenderWorldLocal( void )`
 - method `idRenderWorldLocal::~idRenderWorldLocal( void )`
+- method `int idRenderWorldLocal::InteractionSlot( const idRenderLightLocal *ldef, const idRenderEntityLocal *edef ) const` The entities a light touches mostly follow each other in the list, so their slots do too.
 - method `int idRenderWorldLocal::NoteJoinedDecal( const idFixedWinding &winding, const idVec3 &projectionOrigin, const idMaterial *material, int startTime, int &replacedId )` Returns the id for a new decal (0 = it isn't tracked) and the id of the decal it replaces (0 = none).
 - method `virtual bool idRenderWorldLocal::FastWorldTrace( modelTrace_t &trace, const idVec3 &start, const idVec3 &end ) const`
 - method `virtual bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle, const idVec3 &start, const idVec3 &end, const float radius ) const`
@@ -4954,12 +4957,14 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLight_t *rlight )` The generation of all the derived interaction data will usually be deferred until it is visible in a scene Does not write to the demo file, which will only be done for visible lights
 - method `void idRenderWorldLocal::AddEntityRefToArea( idRenderEntityLocal *def, portalArea_t *area )` This is called by R_PushVolumeIntoTree and also directly for the world model references that are precalculated.
 - method `void idRenderWorldLocal::AddLightRefToArea( idRenderLightLocal *light, portalArea_t *area )`
+- method `void idRenderWorldLocal::AddToInteractionTable( idInteraction *inter )`
 - method `void idRenderWorldLocal::BoundsInAreas_r( int nodeNum, const idBounds &bounds, int *areas, int *numAreas, int maxAreas ) const`
 - method `void idRenderWorldLocal::FreeInteractions( void )`
 - method `void idRenderWorldLocal::PushVolumeIntoTree( idRenderEntityLocal *def, idRenderLightLocal *light, int numPoints, const idVec3 (*) points )`
 - method `void idRenderWorldLocal::PushVolumeIntoTree_r( idRenderEntityLocal *def, idRenderLightLocal *light, const idSphere *sphere, int numPoints, const idVec3 (*) points, int nodeNum )` PushVolumeIntoTree Used for both light volumes and model volumes. This does not clip the points by the planes, so some slop occurs. tr.viewCount should be bumped before calling, allowing it to prevent double checking areas. We might alternatively choose to do this with an area flow.
 - method `void idRenderWorldLocal::RecurseProcBSP_r( modelTrace_t *results, int parentNodeNum, int nodeNum, float p1f, float p2f, const idVec3 &p1, const idVec3 &p2 ) const` idRenderWorldLocal::RecurseProcBSP
-- method `void idRenderWorldLocal::ResizeInteractionTable( void )` the table was thrown away as soon as a level got 100 entities or lights more than it started with. From then on every light searched the interaction list of every entity it might touch, in every frame: 8 ms next to the crane of Mars City Underground.
+- method `void idRenderWorldLocal::RemoveFromInteractionTable( idInteraction *inter )`
+- method `void idRenderWorldLocal::ResizeInteractionTable( int size )` Makes the table if there is none, and puts every interaction of the world into it.
 - struct `struct pendingOverlay_t` blood that runs down a body needs its posed vertexes, and posing them again in the middle of a game tic waited for the render thread and the graphics card. Such an overlay is put on after the last tic of the frame instead, before anything is drawn, so nobody sees a difference.
 - member `const idMaterial *pendingOverlay_t::material`
 - member `const idRenderModel *pendingOverlay_t::model`
@@ -5272,7 +5277,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idBlockAlloc<areaReference_t, 1024> idRenderWorldLocal::areaReferenceAllocator`
 - member `idBlockAlloc<idInteraction, 256> idRenderWorldLocal::interactionAllocator`
 - member `idDecalVolumes idRenderWorldLocal::decalVolumes` Decal Volumes
-- member `idInteraction **idRenderWorldLocal::interactionTable` all light / entity interactions are referenced here for fast lookup without having to crawl the doubly linked lists. EnntityDefs are sequential for better cache access, because the table is accessed by light in idRenderWorldLocal::CreateLightDefInteractions() Growing this table is time consuming, so we add a pad value to the number of entityDefs and lightDefs
+- member `idInteraction **idRenderWorldLocal::interactionTable` all light / entity interactions are referenced here for fast lookup without having to crawl the doubly linked lists. EnntityDefs are sequential for better cache access, because the table is accessed by light in idRenderWorldLocal::CreateLightDefInteractions() it had a pointer for every light with every entity, 286 MB in Delta 1 with 82,000 of them in use, and was given up when it got too ...
 - member `idLevelDecals idRenderWorldLocal::levelDecals` Decal Volumes
 - member `idList<idRenderEntityLocal *> idRenderWorldLocal::entityDefs`
 - member `idList<idRenderLightLocal *> idRenderWorldLocal::lightDefs`
@@ -5286,8 +5291,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idStr idRenderWorldLocal::mapName` ie: maps/tim_dm2.proc, written to demoFile
 - member `idWallHoles idRenderWorldLocal::wallHoles` Wall Holes
 - member `int idRenderWorldLocal::connectedAreaNum` incremented every time a door portal state changes
-- member `int idRenderWorldLocal::interactionTableHeight` lightDefs
-- member `int idRenderWorldLocal::interactionTableWidth` entityDefs
+- member `int idRenderWorldLocal::interactionTableCount` interactions in it
+- member `int idRenderWorldLocal::interactionTableSize` a power of two
 - member `int idRenderWorldLocal::lastDecalId`
 - member `int idRenderWorldLocal::numAreaNodes`
 - member `int idRenderWorldLocal::numInterAreaPortals` those of holes included, they are the last ones
