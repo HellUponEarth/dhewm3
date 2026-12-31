@@ -167,7 +167,8 @@ void VK_Weather_MaterialAmounts( const idMaterial *material, const char *mapName
 		return;
 	}
 	amounts[0] = 0.6f;
-	amounts[1] = 0.7f;
+	// more takes the light out of narrow rooms: at 0.7 a corridor of Mars City Underground came out 8 % darker
+	amounts[1] = 0.45f;
 	static const char * const metal[] = { "metal", "steel", "iron", "pipe", "duct", "vent", "grate", "grill", "girder", "beam", "rail",
 		"tank", "barrel", "drum", "panel", "plate", "trim", "mach", "pump", "valve", "cable", "chain", "crane", "hatch", "locker",
 		"base_", "mcity", "enpro", "recyc", "stor", "comm", "monorail", "delta", "alphalabs", "site3", "rust", NULL };
